@@ -16,6 +16,7 @@
 #include <scene/3d/PhScene3dArchive.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
 #include <scene/3d/components/physics/PhActuatorComponent3d.hpp>
 #include <scene/3d/components/physics/PhColliderComponent3d.hpp>
@@ -265,6 +266,151 @@ TEST(PhModelParts, StandAsLargeAsTheModelIsSaidToBe) {
   model.setScale(0.01f);
   EXPECT_TRUE(topOf().isApprox(before * 0.01f, 1e-5f)) << topOf();
   EXPECT_FLOAT_EQ(xOf(model, "meshes/Top"), 100.0f);
+}
+
+namespace {
+
+// The paths of all that is under the node, and of what is drawn where.
+void addPaths(const PhNode3d &node, const std::string &path,
+              std::map<std::string, Eigen::Vector3f> &found) {
+  for (const auto *child : node.children()) {
+    const std::string at =
+        path.empty() ? child->name() : path + "/" + child->name();
+    found[at] = (child->worldMatrix().toEigen() * Eigen::Vector4f(1, 2, 3, 1))
+                    .head<3>();
+    addPaths(*child, at, found);
+  }
+}
+
+std::map<std::string, Eigen::Vector3f>
+placesOf(const PhSceneContainer3dResource &model) {
+  std::map<std::string, Eigen::Vector3f> found;
+  if (const auto root = PhScene3dArchive::instantiateContainer(model))
+    addPaths(*root, {}, found);
+  return found;
+}
+
+std::vector<std::string>
+pathsOf(const std::map<std::string, Eigen::Vector3f> &places) {
+  std::vector<std::string> paths;
+  for (const auto &[path, place] : places)
+    paths.push_back(path);
+  return paths;
+}
+
+Ph3dDecodeNode nodeOf(std::string name, int parent,
+                      std::vector<int> primitives = {}) {
+  Ph3dDecodeNode node;
+  node.name = std::move(name);
+  node.parent = parent;
+  node.primitives = std::move(primitives);
+  return node;
+}
+
+const PhQuaternionf kQuarter(0.70710678f, 0.70710678f, 0.0f, 0.0f);
+
+} // namespace
+
+// As a site writes a model: turned, turned again by what it came from, and each
+// thing a node around its mesh.
+TEST(PhModelNodes, WhatOnlyWrapsAnotherIsLeftOut) {
+  PartsModel model;
+  Ph3dDecodeResult &file = model.codec.file;
+  file.primitives = {triangle("Dress", 1.0f), triangle("Hat", 2.0f)};
+  file.nodes = {nodeOf("Sketchfab_model", -1),  nodeOf("a.fbx", 0),
+                nodeOf("RootNode", 1),          nodeOf("Dress", 2),
+                nodeOf("Dress_Blue_0", 3, {0}), nodeOf("Hat", 2),
+                nodeOf("Object_9", 5, {1})};
+  file.nodes[0].rotation = kQuarter;
+  file.nodes[1].scale = PhVector3f(0.5f, 0.5f, 0.5f);
+  file.nodes[1].position = PhVector3f(0.0f, 1.0f, 2.0f);
+  file.nodes[2].position = PhVector3f(4.0f, 0.0f, 0.0f);
+  file.nodes[3].position = PhVector3f(0.0f, 5.0f, 0.0f);
+  file.nodes[3].scale = PhVector3f(1.0f, 2.0f, 3.0f);
+  file.nodes[5].position = PhVector3f(0.0f, 6.0f, 0.0f);
+  file.nodes[6].rotation = kQuarter;
+  ASSERT_TRUE(model.loadSource("a.parts"));
+
+  EXPECT_FALSE(model.foldEmptyNodes());
+  const auto before = placesOf(model);
+  EXPECT_EQ(before.size(), 7u);
+  model.setFoldEmptyNodes(true);
+  const auto after = placesOf(model);
+  EXPECT_EQ(pathsOf(after), (std::vector<std::string>{
+                                "RootNode", "RootNode/Dress", "RootNode/Hat"}));
+  const std::string wrapped = "Sketchfab_model/a.fbx/RootNode";
+  EXPECT_TRUE(after.at("RootNode").isApprox(before.at(wrapped), 1e-5f));
+  EXPECT_TRUE(after.at("RootNode/Dress")
+                  .isApprox(before.at(wrapped + "/Dress/Dress_Blue_0"), 1e-5f));
+  EXPECT_TRUE(after.at("RootNode/Hat")
+                  .isApprox(before.at(wrapped + "/Hat/Object_9"), 1e-5f));
+  // The file's own are as they were.
+  EXPECT_EQ(model.nodeCount(), 8u);
+}
+
+// The two turns undo each other, so nothing is between the things and the root.
+TEST(PhModelNodes, TheRootTakesWhatStandsWhereItDoes) {
+  PartsModel model;
+  Ph3dDecodeResult &file = model.codec.file;
+  file.primitives = {triangle("A", 1.0f), triangle("B", 2.0f)};
+  file.nodes = {nodeOf("Sketchfab_model", -1), nodeOf("a.fbx", 0),
+                nodeOf("A", 1, {0}), nodeOf("B", 1, {1})};
+  file.nodes[0].rotation = kQuarter;
+  file.nodes[1].rotation = kQuarter.inverse();
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  model.setFoldEmptyNodes(true);
+  EXPECT_EQ(pathsOf(placesOf(model)), (std::vector<std::string>{"A", "B"}));
+
+  // Of one thing it is the thing.
+  file.nodes = {nodeOf("Apple", -1, {0})};
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  const auto apple = PhScene3dArchive::instantiateContainer(model);
+  EXPECT_EQ(apple->childCount(), 0u);
+  EXPECT_NE(apple->getComponent<PhMeshComponent3d>(), nullptr);
+}
+
+TEST(PhModelNodes, APivotAndAShearStay) {
+  PartsModel model;
+  Ph3dDecodeResult &file = model.codec.file;
+  file.primitives = {triangle("A", 1.0f)};
+  // A wheel turns about its own place, which is not its mesh's.
+  file.nodes = {nodeOf("Car", -1), nodeOf("Wheel", 0), nodeOf("Tyre", 1, {0}),
+                nodeOf("Body", 0), nodeOf("Paint", 3, {0})};
+  file.nodes[1].position = PhVector3f(1.0f, 0.0f, 0.0f);
+  file.nodes[2].position = PhVector3f(0.0f, 1.0f, 0.0f);
+  // Drawn out along what the one in it is turned from.
+  file.nodes[3].scale = PhVector3f(1.0f, 3.0f, 1.0f);
+  file.nodes[4].rotation = PhQuaternionf(0.9238795f, 0.3826834f, 0.0f, 0.0f);
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  model.setFoldEmptyNodes(true);
+  EXPECT_EQ(
+      pathsOf(placesOf(model)),
+      (std::vector<std::string>{"Body", "Body/Paint", "Wheel", "Wheel/Tyre"}));
+}
+
+// A skin and a clip find their nodes by path, and a clip may be another file's.
+TEST(PhModelNodes, WhatSkinsAndClipsNameStays) {
+  PartsModel model;
+  Ph3dDecodeResult &file = model.codec.file;
+  file.primitives = {triangle("A", 1.0f)};
+  file.nodes = {nodeOf("Top", -1),       nodeOf("Armature", 0),
+                nodeOf("Hips", 1),       nodeOf("Door", 0),
+                nodeOf("Hinge", 3),      nodeOf("Lamp", 0),
+                nodeOf("Lamp_0", 5, {0})};
+  file.skins.resize(1);
+  file.skins[0].joints = {2};
+  file.animations.resize(1);
+  file.animations[0].channels.resize(1);
+  Ph3dDecodeChannel &channel = file.animations[0].channels[0];
+  channel.node = 4;
+  channel.times = {0.0f};
+  channel.values = {0.0f, 0.0f, 0.0f};
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  model.setFoldEmptyNodes(true);
+  EXPECT_EQ(
+      pathsOf(placesOf(model)),
+      (std::vector<std::string>{"Top", "Top/Armature", "Top/Armature/Hips",
+                                "Top/Door", "Top/Door/Hinge", "Top/Lamp"}));
 }
 
 TEST(PhModelBounds, HoldEverythingThatIsDrawn) {

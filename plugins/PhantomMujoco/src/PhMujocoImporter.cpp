@@ -3404,5 +3404,9 @@ std::unique_ptr<PhNode3d> importMujocoDrop(const PhDropPayload &payload,
 
   const std::string &file =
       payload.sourcePath.empty() ? payload.path : payload.sourcePath;
-  return importMujocoScene(file, visuals.get());
+  auto root = importMujocoScene(file, visuals.get());
+  if (root)
+    root->setName(
+        PhFilePath::toUtf8(PhFilePath::fromUtf8(payload.path).stem()));
+  return root;
 }

@@ -1815,9 +1815,22 @@ TEST(PhAssetOverridesTest, AModelsTexturesReopenWithTheirEdits) {
 
     first.as.saveAssets();
     const PhAsset untouched = PhAsset::load(assetFile.string());
-    EXPECT_TRUE(untouched.overrides.isNull());
+    EXPECT_EQ(untouched.overrides.size(), 1u);
+    EXPECT_TRUE(untouched.overrides.value("foldEmptyNodes", false))
+        << "what a model that comes in starts with";
     EXPECT_TRUE(untouched.subresourceOverrides.isNull())
         << "opening the model recorded an edit nobody made";
+
+    // Said otherwise, it stays so however often its file comes in.
+    model->setFoldEmptyNodes(false);
+    first.as.saveAssets();
+    EXPECT_TRUE(PhAsset::load(assetFile.string()).overrides.isNull());
+    ASSERT_TRUE(first.as.reimport(assetFile.string()));
+    ASSERT_TRUE(first.as
+                    .importAsset(gltf.string(), p.assets.string(),
+                                 PhAssetMode::Reference)
+                    .succeeded);
+    EXPECT_TRUE(PhAsset::load(assetFile.string()).overrides.isNull());
 
     model->findTexture("textures/0")->setWrapU(PhTextureWrap::ClampToEdge);
     first.as.saveAssets();

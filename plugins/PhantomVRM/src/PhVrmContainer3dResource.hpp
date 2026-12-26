@@ -23,6 +23,7 @@ public:
   std::string getNodePathOf(int source) const;
 
   void finishInstance(PhNode3d &root) const override;
+  bool isFoldable() const override { return false; }
 
 protected:
   Ph3dCodecInterface *codecFor(const std::string &path) const override;

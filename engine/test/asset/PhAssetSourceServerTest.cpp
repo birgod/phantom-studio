@@ -301,8 +301,10 @@ TEST_F(PhAssetSourceServerTest, AModelBringsTheFilesItNames) {
                                      {}};
   const std::string path = add(what, variant);
   EXPECT_EQ(PhFilePath::shorten(path),
-            "assets://Online Assets/Box_ 1_2/Box_1k.asset");
+            "assets://Online Assets/Box_ 1_2/Box_ 1_2.asset");
   const fs::path folder = PhFilePath::resolve(path).parent_path();
+  EXPECT_FALSE(fs::exists(folder / "Box_1k.asset"));
+  EXPECT_TRUE(fs::exists(folder / "Box_ 1_2.gltf"));
   EXPECT_TRUE(fs::exists(folder / "Box.bin"));
   EXPECT_TRUE(fs::exists(folder / "textures" / "box.png"));
   EXPECT_EQ(PhFilePath::shorten(server().findBrought(what, variant)),

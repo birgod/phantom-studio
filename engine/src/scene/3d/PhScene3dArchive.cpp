@@ -25,6 +25,7 @@
 #include "resource/PhResourceServer.hpp"
 #include "resource/animation/PhAnimationClipResource.hpp"
 #include "scene/3d/PhComponent3d.hpp"
+#include "scene/3d/PhModelNodeFolding.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhAnimationComponent3d.hpp"
@@ -268,10 +269,13 @@ void addContainerPhysics(const PhSceneContainer3dResource &container,
   }
 }
 
-std::unique_ptr<PhNode3d>
-buildContainerNode(const PhSceneContainer3dResource &container,
-                   const PhSceneContainer3dResource::Node &cnode,
-                   MadeNodes &made) {
+// The nodes to build, by the container's ids of them.
+using NodesById =
+    std::unordered_map<std::string, const PhSceneContainer3dResource::Node *>;
+
+std::unique_ptr<PhNode3d> buildContainerNode(
+    const PhSceneContainer3dResource &container, const NodesById &nodes,
+    const PhSceneContainer3dResource::Node &cnode, MadeNodes &made) {
   auto node = std::make_unique<PhNode3d>(cnode.name);
   made[cnode.id] = node.get();
   node->transform() = cnode.transform;
@@ -300,8 +304,9 @@ buildContainerNode(const PhSceneContainer3dResource &container,
   }
 
   for (const auto &childId : cnode.childIds)
-    if (const auto *child = container.findNode(childId))
-      node->addChild(buildContainerNode(container, *child, made));
+    if (const auto child = nodes.find(childId); child != nodes.end())
+      node->addChild(
+          buildContainerNode(container, nodes, *child->second, made));
 
   return node;
 }
@@ -341,7 +346,8 @@ rigContainerNode(const PhSceneContainer3dResource &container,
 
 std::unique_ptr<PhNode3d>
 buildContainer(const PhSceneContainer3dResource &container) {
-  const auto &nodes = container.nodes();
+  const bool folds = container.foldEmptyNodes() && container.isFoldable();
+  const auto nodes = folds ? phFoldedModelNodes(container) : container.nodes();
   if (nodes.empty()) {
     // No explicit hierarchy: synthesize one node holding every primitive.
     if (container.primitives().empty())
@@ -351,14 +357,17 @@ buildContainer(const PhSceneContainer3dResource &container) {
     for (const auto &prim : container.primitives())
       synthetic.primitiveIds.push_back(prim.id);
     MadeNodes made;
-    return buildContainerNode(container, synthetic, made);
+    return buildContainerNode(container, {}, synthetic, made);
   }
 
   // Roots = nodes never referenced as another node's child.
   std::unordered_set<std::string> childIds;
-  for (const auto &n : nodes)
+  NodesById byId;
+  for (const auto &n : nodes) {
+    byId.emplace(n.id, &n);
     for (const auto &c : n.childIds)
       childIds.insert(c);
+  }
   std::vector<const PhSceneContainer3dResource::Node *> roots;
   for (const auto &n : nodes)
     if (!childIds.contains(n.id))
@@ -368,14 +377,14 @@ buildContainer(const PhSceneContainer3dResource &container) {
 
   MadeNodes made;
   if (roots.size() == 1) {
-    auto root = buildContainerNode(container, *roots[0], made);
+    auto root = buildContainerNode(container, byId, *roots[0], made);
     return rigContainerNode(container, made, std::move(root));
   }
 
   // Multiple roots: wrap them under one node.
   auto wrapper = std::make_unique<PhNode3d>("Model");
   for (const auto *root : roots)
-    wrapper->addChild(buildContainerNode(container, *root, made));
+    wrapper->addChild(buildContainerNode(container, byId, *root, made));
   return rigContainerNode(container, made, std::move(wrapper));
 }
 

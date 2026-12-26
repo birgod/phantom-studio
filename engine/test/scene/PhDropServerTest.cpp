@@ -418,6 +418,13 @@ TEST(PhDropServerTest, AFragmentResolvesToThePublishedSubresource) {
   payload.fragment = "class:Whatever";
   EXPECT_EQ(drops.resolveResource(payload), container);
 
+  // The whole of it is called what its asset is.
+  payload.fragment.clear();
+  payload.typeName = "SceneContainer3dResource";
+  const PhDropOutcome whole = drops.resolve(PhDropTarget::Scene3d, payload);
+  ASSERT_NE(whole.node3d, nullptr);
+  EXPECT_EQ(whole.node3d->name(), "cube");
+
   fs::remove_all(dir);
   engine.finalize();
 }

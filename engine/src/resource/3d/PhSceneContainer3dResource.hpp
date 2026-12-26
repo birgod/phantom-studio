@@ -166,6 +166,14 @@ public:
   // False for a format that says how large its things are and builds its own
   // nodes (a robot's), which scale() does not reach.
   virtual bool isScalable() const { return true; }
+  // Whether a model built from it does without the empty nodes the file wraps
+  // its own in (phFoldedModelNodes). Models placed before keep the nodes they
+  // were built with.
+  bool foldEmptyNodes() const;
+  void setFoldEmptyNodes(bool fold);
+  // False also for a format that names its nodes by their places in the file
+  // (a VRM's bones).
+  virtual bool isFoldable() const { return isScalable(); }
 
   // A mesh or an image of the file let go while nothing used it is read
   // back from the file, once for all of them.

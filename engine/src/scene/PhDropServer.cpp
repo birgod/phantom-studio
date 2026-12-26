@@ -547,6 +547,9 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     return outcome;
   }
   outcome.node3d = PhScene3dArchive::instantiateContainer(*container);
+  // The root is the engine's, not the file's: it has no name of its own.
+  if (outcome.node3d)
+    outcome.node3d->setName(baseName);
   return outcome;
 }
 

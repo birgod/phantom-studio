@@ -31,6 +31,7 @@
 #include <scene/3d/components/physics/PhJointComponent3d.hpp>
 #include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
 #include <scene/3d/components/physics/PhTactileSensorComponent3d.hpp>
+#include <scene/PhDropServer.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include "PhTestProviders.hpp"
 
@@ -91,6 +92,21 @@ TEST(PhantomMujocoImportTest, DeclinesNonMjcfXml) {
   std::unique_ptr<PhNode3d> root(importMujocoScene(path.string()));
   std::filesystem::remove(path);
   EXPECT_EQ(root, nullptr);
+}
+
+TEST(PhantomMujocoImportTest, APlacedModelIsCalledWhatItsFileIs) {
+  const auto path =
+      std::filesystem::temp_directory_path() / "phantom_mujoco_arm.xml";
+  std::ofstream(path) << "<mujoco><worldbody>"
+                         R"(<geom type="sphere" size="1"/>)"
+                         "</worldbody></mujoco>";
+  PhDropServer drops;
+  PhDropPayload payload;
+  payload.path = path.string();
+  const auto root = importMujocoDrop(payload, drops);
+  std::filesystem::remove(path);
+  ASSERT_NE(root, nullptr);
+  EXPECT_EQ(root->name(), "phantom_mujoco_arm");
 }
 
 TEST(PhantomMujocoImportTest, AModelIsReadAgainByAReload) {

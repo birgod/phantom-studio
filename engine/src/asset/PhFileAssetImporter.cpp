@@ -40,6 +40,10 @@ PhImportedAsset makeAssetFor(const fs::path &dataPath,
   imported.asset.originalName = originalName.empty()
                                     ? pathString(dataPath.stem())
                                     : std::move(originalName);
+  // Only what comes in from here on: one that is there already is placed again
+  // as it was before.
+  if (imported.asset.typeName == "SceneContainer3dResource")
+    imported.asset.overrides["foldEmptyNodes"] = true;
   return imported;
 }
 

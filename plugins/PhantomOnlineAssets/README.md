@@ -49,6 +49,8 @@ A model from Sketchfab is in whatever units its author had in mind, and the site
 
 The size is the **Scale** property of the model's asset, not its file, and any other model has that property too. Changing it is for the models placed from then on; those in a scene already keep the size they have there.
 
+A model's asset is called what the site calls the model, and so is what is placed in a scene. Tools and sites wrap a model in nodes that hold nothing but the next one; the asset's **Fold Empty Nodes** leaves those out, and is on for a model that comes in from a site or a file. The nodes its bones, animations and physics are on stay, with all above them: a model with a skeleton keeps most of its own. Untick it for the hierarchy as the file has it.
+
 ## Credits
 
 An export has a `credits.txt` beside the program when anything in the project is from one of these sites: what it is called, by whom, where it is from, its licence, and whether that allows no commercial use. A show whose audience never sees that file may need the credits somewhere else too.

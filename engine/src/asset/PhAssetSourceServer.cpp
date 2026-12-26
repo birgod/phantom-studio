@@ -475,9 +475,20 @@ std::string PhAssetSourceServer::bring(const PhOnlineAssetDownload &download,
       PH_LOG_INFO("{}: its longest side is {:.3g} m at a scale of {}",
                   asset.name, download.longestSide() * scale, scale);
   };
+  // Called what the site calls it: a site has one name for every model's file
+  // ("scene.gltf"), and what is placed in a scene is named after its asset.
+  const auto named = [&](const std::string &path) -> std::string {
+    const fs::path file = PhFilePath::fromUtf8(path);
+    const std::string name = assets->uniqueAssetBaseName(
+        textOf(file.parent_path()), phAssetFileName(asset.name), path);
+    if (name == textOf(file.stem()) || !assets->renameAsset(path, name))
+      return path;
+    return textOf(file.parent_path() / PhFilePath::fromUtf8(name + ".asset"));
+  };
   if (isAlone) {
     bringToScale(result.path);
-    return result.path;
+    return asset.kind == PhOnlineAssetKind::Model ? named(result.path)
+                                                  : result.path;
   }
 
   // The asset made of one of the files.
@@ -492,11 +503,12 @@ std::string PhAssetSourceServer::bring(const PhOnlineAssetDownload &download,
   };
   if (!isMaterial) {
     const std::string main = assetOf(variant.main);
-    if (main.empty())
+    if (main.empty()) {
       error = std::format("{} has nothing in it that can be used.", asset.name);
-    else
-      bringToScale(main);
-    return main;
+      return {};
+    }
+    bringToScale(main);
+    return asset.kind == PhOnlineAssetKind::Model ? named(main) : main;
   }
 
   const std::string name = assets->uniqueNewAssetName(

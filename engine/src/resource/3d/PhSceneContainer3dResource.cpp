@@ -69,6 +69,7 @@ struct PhSceneContainer3dResource::Impl {
   std::map<std::string, PhVariant> variants;
   std::vector<Ph3dDecodeVariantSet> variantSets;
   float scale = 1.0f;
+  bool foldEmptyNodes = false;
   // Every part there has been, by the id it is published under: one a variant
   // leaves out is itself again when it comes back.
   std::unordered_map<std::string, std::shared_ptr<PhResource>> parts;
@@ -397,6 +398,17 @@ void PhSceneContainer3dResource::setScale(float scale) {
     return;
   _impl->scale = scale;
   notifyPropertyChanged("scale");
+}
+
+bool PhSceneContainer3dResource::foldEmptyNodes() const {
+  return _impl->foldEmptyNodes;
+}
+
+void PhSceneContainer3dResource::setFoldEmptyNodes(bool fold) {
+  if (fold == _impl->foldEmptyNodes)
+    return;
+  _impl->foldEmptyNodes = fold;
+  notifyPropertyChanged("foldEmptyNodes");
 }
 
 void PhSceneContainer3dResource::setVariants(
@@ -1319,6 +1331,16 @@ PH_REGISTRATION {
             "whose units are not metres. Models placed in a scene before keep "
             "their size.")
       .readOnlyProperty("isScalable", &PhSceneContainer3dResource::isScalable)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .property("foldEmptyNodes", &PhSceneContainer3dResource::foldEmptyNodes,
+                &PhSceneContainer3dResource::setFoldEmptyNodes)
+      .meta(PhMeta::EditorVisibleWhen, "isFoldable")
+      .meta(PhMeta::Description,
+            "Leaves out the nodes that hold nothing but one other node, which "
+            "tools wrap a model in. Those its bones, animations and physics "
+            "are on stay. Models placed in a scene before keep their nodes.")
+      .readOnlyProperty("isFoldable", &PhSceneContainer3dResource::isFoldable)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .readOnlyProperty("variantSets", &variantChoices)

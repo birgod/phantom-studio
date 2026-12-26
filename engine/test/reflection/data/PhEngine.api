@@ -4803,6 +4803,8 @@ type Resource.SceneContainer3dResource : ResourceContainer
   method prepareGpuResources() -> void
   method primitiveCount() -> unsigned long
   method textureCount() -> unsigned long
+  property foldEmptyNodes: bool
+  property isFoldable: bool [readonly] [transient]
   property isGpuReady: bool [readonly]
   property isLoaded: bool [readonly]
   property isScalable: bool [readonly] [transient]
