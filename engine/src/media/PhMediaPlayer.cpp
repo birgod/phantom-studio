@@ -55,6 +55,7 @@ struct Line {
   double tempo = 0.0;   // what it was recorded at; 0 goes by time
   double counted = 0.0; // by the tempo of the music, at `time`
   bool starts = true;   // it stands at `position` until then
+  bool isKept = false;  // the sound goes by it, and not by itself
 
   bool isVaried() const { return rate != 1.0 || tempo > 0.0; }
   double at(double when, double countedThen) const {
@@ -169,11 +170,12 @@ public:
   }
 
   int read(float *out, int frames, int channels) override {
+    // To be paused in this block, it gives no more than up to there: the rest
+    // stays in the ring for when it goes on. Read first: what stops it forgets
+    // the pause last (setPlaying).
+    const int64_t pause = _pauseFrame.load();
     if (!_playing.load())
       return 0;
-    // To be paused in this block, it gives no more than up to there: the rest
-    // stays in the ring for when it goes on.
-    const int64_t pause = _pauseFrame.load();
     const int64_t left =
         pause == kNoFrame ? INT64_MAX : pause - _clock->mixFrame();
     if (left <= 0)
@@ -196,7 +198,10 @@ public:
     }
 
     const Line line = lineOfBlock(frames);
-    if (!_varied.load() && _anchored.load() && line.isVaried()) {
+    // Stopped meanwhile, there is no line any more either.
+    if (!_playing.load())
+      return 0;
+    if (!_varied.load() && line.isKept && line.isVaried()) {
       _varied.store(true);
       _speed.reset();
       _next = static_cast<double>(_headAt);
@@ -277,9 +282,15 @@ public:
   }
 
   void setPlaying(bool playing) {
+    if (!playing)
+      _playing.store(false);
+    {
+      std::lock_guard clockLock(_clockMtx);
+      _line.isKept = false;
+    }
     _pauseFrame.store(kNoFrame);
-    _anchored.store(false);
-    _playing.store(playing);
+    if (playing)
+      _playing.store(true);
   }
 
   // Play what `line` says is heard at each moment. The ring runs on through a
@@ -289,9 +300,9 @@ public:
     {
       std::lock_guard clockLock(_clockMtx);
       _line = line;
+      _line.isKept = true;
       _isCounted = false;
     }
-    _anchored.store(true);
     _playing.store(true);
   }
   // Nothing from mix frame `mixFrame` on; kNoFrame lets it go on.
@@ -454,7 +465,7 @@ private:
     // Never all of it: the decoder pushes a chunk at a time.
     const auto most = static_cast<int64_t>(_capacity / _channels / 2);
     const Line line = lineOfBlock(frames);
-    if (!_varied.load() && !(_anchored.load() && line.isVaried()))
+    if (!_varied.load() && !(line.isKept && line.isVaried()))
       return held >= std::min(frames + anchorOffset(line), most);
     const double from = placeOf(line, 0);
     const double to = placeOf(line, frames);
@@ -467,7 +478,7 @@ private:
   // positive is late (skip that much), negative is early (that much silence).
   // Requires _mtx.
   int64_t anchorOffset(const Line &line) const {
-    if (!_anchored.load() || !_clock)
+    if (!line.isKept || !_clock)
       return 0;
     // Counted from its start, which may be still to come.
     const double expected =
@@ -526,7 +537,6 @@ private:
   Line _line;
   bool _isCounted = false; // by the music, at its start
   std::atomic<bool> _playing{false};
-  std::atomic<bool> _anchored{false};
   std::atomic<int64_t> _pauseFrame{kNoFrame};
 
   std::mutex _tapMtx;
@@ -567,6 +577,9 @@ struct PhMediaPlayer::Impl {
   Line line;
   // To be anchored where the wall clock is held, as soon as that is decoded.
   std::atomic<bool> launching{false};
+  // Which clock it goes by and what that says are changed together, and read so
+  // by the other thread. Locked within commandMutex, never around it.
+  std::mutex clockMutex;
 
   // To be paused at that moment of the mix clock, where it will have got to
   // `pausePosition`: the decode thread does it, while commands come on others.
@@ -650,11 +663,14 @@ struct PhMediaPlayer::Impl {
 
   // Decode thread.
   std::jthread thread;
-  std::atomic<double> seekRequest{std::nan("")};
-  // Where the last seek was asked to go, and whether the decode thread has
-  // got there. Its two streams' ends, mirrored for cue readiness.
-  double seekTarget = 0.0;
-  std::atomic<bool> seeking{false};
+  // Where the last seek was asked to go, how many were, and the last of them
+  // the decode thread is done with: another may be asked for while it is at
+  // one. Asked for with commandMutex held.
+  std::atomic<double> seekTarget{0.0};
+  std::atomic<uint64_t> seekAsked{0};
+  std::atomic<uint64_t> seekDone{0};
+  bool isSeeking() const { return seekDone.load() != seekAsked.load(); }
+  // Its two streams' ends, mirrored for cue readiness.
   std::atomic<bool> videoEnded{false};
   std::atomic<bool> audioEnded{false};
 
@@ -693,9 +709,11 @@ struct PhMediaPlayer::Impl {
   }
 
   double masterClock() {
+    const std::lock_guard lock(clockMutex);
     return std::min(runningClock(), pausePosition.load());
   }
 
+  // With clockMutex held.
   double runningClock() {
     if (anchored.load())
       return anchoredClock();
@@ -723,11 +741,12 @@ struct PhMediaPlayer::Impl {
                     server->music().counted(mixTime),
                     starts};
     {
+      const std::lock_guard clockLock(clockMutex);
       const std::lock_guard lock(lineMutex);
       line = next;
+      launching.store(false);
+      anchored.store(true);
     }
-    launching.store(false);
-    anchored.store(true);
     if (soundSource)
       soundSource->follow(next);
   }
@@ -759,11 +778,11 @@ struct PhMediaPlayer::Impl {
   }
 
   bool isCued() {
-    if (seeking.load() || !std::isnan(seekRequest.load()))
+    if (isSeeking())
       return false;
     // A keyframe seek lands before the target, so what has been decoded since
     // has to reach it -- a queue of frames before it is not ready.
-    const double target = seekTarget;
+    const double target = seekTarget.load();
     const bool video = !info.hasVideo || videoEnded.load() ||
                        videoQueuedUntil() >= target - kCueTolerance;
     const bool audio = !soundSource || audioEnded.load() ||
@@ -774,11 +793,12 @@ struct PhMediaPlayer::Impl {
 
   // Held at `position` until it is decoded, and on from there.
   void launchFrom(double position) {
+    if (soundSource)
+      soundSource->setPlaying(false);
+    const std::lock_guard lock(clockMutex);
     anchored.store(false);
     launching.store(true);
     wallSet(position, false);
-    if (soundSource)
-      soundSource->setPlaying(false);
   }
   void launchIfReady() {
     if (!launching.load() || !isCued())
@@ -892,6 +912,7 @@ struct PhMediaPlayer::Impl {
   // Back on the movie's own clock, from where the anchor had got to. The ring
   // is left alone: what is in it is still the next audio.
   void releaseAnchor() {
+    const std::lock_guard lock(clockMutex);
     if (!anchored.load())
       return;
     wallSet(anchoredClock(), true);
@@ -900,9 +921,8 @@ struct PhMediaPlayer::Impl {
 
   // The commands; each with commandMutex held.
   void goTo(double seconds) {
-    seekTarget = seconds;
-    seeking.store(true);
-    seekRequest.store(seconds);
+    seekTarget.store(seconds);
+    seekAsked.fetch_add(1);
   }
   // It is not to be paused after all.
   void keepOn() {
@@ -911,14 +931,19 @@ struct PhMediaPlayer::Impl {
     if (soundSource)
       soundSource->pauseAt(PhMediaSoundSource::kNoFrame);
   }
-  void pause() {
-    const double at = masterClock();
-    anchored.store(false);
-    launching.store(false);
-    state.store(PhPlaybackState::Paused);
-    wallSet(at, false);
+  void pause() { hold(PhPlaybackState::Paused, masterClock()); }
+  // It stands at `position`. The pause it was told is forgotten last: until it
+  // stands, it is still to come.
+  void hold(PhPlaybackState as, double position) {
     if (soundSource)
       soundSource->setPlaying(false);
+    {
+      const std::lock_guard lock(clockMutex);
+      anchored.store(false);
+      launching.store(false);
+      state.store(as);
+      wallSet(position, false);
+    }
     keepOn();
   }
   void pauseIfDue() {
@@ -994,7 +1019,7 @@ struct PhMediaPlayer::Impl {
   // Whether the picture the clock names is known: one after it has been
   // decoded, or there are no more to come.
   bool pictureSettled() {
-    if (seeking.load() || !std::isnan(seekRequest.load()))
+    if (isSeeking())
       return false;
     // Looping, the end is where the next lap's first picture comes.
     if (videoEnded.load() && !(loop && info.duration > 0.0))
@@ -1006,7 +1031,7 @@ struct PhMediaPlayer::Impl {
   // it that is coming.
   bool soundReady(bool holds) {
     // What it holds until a seek is done is from before it.
-    if (seeking.load() || !std::isnan(seekRequest.load()))
+    if (isSeeking())
       return false;
     if (holds)
       return true;
@@ -1026,7 +1051,8 @@ struct PhMediaPlayer::Impl {
     return videoQueue.empty() ? -1.0 : videoQueue.back().pts;
   }
 
-  void doSeek(double sec) {
+  // The seek that was asked for as number `asked`.
+  void doSeek(double sec, uint64_t asked) {
     videoEnded.store(false);
     audioEnded.store(false);
     lapOffset = 0.0;
@@ -1037,8 +1063,15 @@ struct PhMediaPlayer::Impl {
     if (soundSource)
       soundSource->reset(landed);
     // The picture is held at the target, not at the keyframe the seek landed
-    // on, so the frames decoded on the way are let go as they arrive.
-    wallSet(sec, state.load() == PhPlaybackState::Playing && !launching.load());
+    // on, so the frames decoded on the way are let go as they arrive. Not when
+    // it was sent elsewhere meanwhile: that one is next.
+    const std::lock_guard lock(commandMutex);
+    if (seekAsked.load() == asked) {
+      const std::lock_guard clockLock(clockMutex);
+      wallSet(sec,
+              state.load() == PhPlaybackState::Playing && !launching.load());
+    }
+    seekDone.store(asked);
   }
 
   // Back to where it goes round for the next lap, leaving what is queued and
@@ -1092,14 +1125,19 @@ void PhMediaPlayer::Impl::decodeLoop(std::stop_token stopToken) {
   while (!stopToken.stop_requested()) {
     keepCount();
     pauseIfDue();
-    double sr = seekRequest.exchange(std::nan(""));
-    if (!std::isnan(sr)) {
+    if (isSeeking()) {
+      double target = 0.0;
+      uint64_t asked = 0;
+      {
+        const std::lock_guard lock(commandMutex);
+        target = seekTarget.load();
+        asked = seekAsked.load();
+      }
       before.reset();
       heldFrames = 0;
-      doSeek(sr);
+      doSeek(target, asked);
       decVideoEof = decAudioEof = false;
-      decVideoPts = decAudioPts = sr;
-      seeking.store(false);
+      decVideoPts = decAudioPts = target;
     }
     launchIfReady();
 
@@ -1123,7 +1161,7 @@ void PhMediaPlayer::Impl::decodeLoop(std::stop_token stopToken) {
       } else if (st == PhPlaybackState::Playing && isOver()) {
         // Unless a command came meanwhile.
         const std::lock_guard lock(commandMutex);
-        if (!seeking.load() && state.load() == PhPlaybackState::Playing)
+        if (!isSeeking() && state.load() == PhPlaybackState::Playing)
           state.store(PhPlaybackState::Ended);
       } else {
         std::this_thread::sleep_for(std::chrono::milliseconds(8));
@@ -1369,20 +1407,17 @@ void PhMediaPlayer::pause() {
 
 void PhMediaPlayer::stop() {
   const std::lock_guard lock(_impl->commandMutex);
-  _impl->keepOn();
-  _impl->anchored.store(false);
-  _impl->launching.store(false);
-  _impl->state.store(PhPlaybackState::Stopped);
-  if (_impl->soundSource)
-    _impl->soundSource->setPlaying(false);
   _impl->goTo(0.0);
-  _impl->wallSet(0.0, false);
+  _impl->hold(PhPlaybackState::Stopped, 0.0);
 }
 
 void PhMediaPlayer::seek(double seconds) {
   const std::lock_guard lock(_impl->commandMutex);
   _impl->keepOn();
   seconds = _impl->brought(seconds);
+  // Over, it is no longer: it shows what is there, and goes on from it.
+  if (_impl->state.load() == PhPlaybackState::Ended)
+    _impl->hold(PhPlaybackState::Paused, seconds);
   _impl->goTo(seconds);
   if (_impl->state.load() != PhPlaybackState::Playing)
     return;
@@ -1390,8 +1425,11 @@ void PhMediaPlayer::seek(double seconds) {
   if (_impl->isVaried()) {
     _impl->launchFrom(seconds);
   } else if (_impl->anchored.load()) {
-    _impl->anchored.store(false);
-    _impl->wallSet(seconds, true);
+    {
+      const std::lock_guard clockLock(_impl->clockMutex);
+      _impl->anchored.store(false);
+      _impl->wallSet(seconds, true);
+    }
     if (_impl->soundSource)
       _impl->soundSource->setPlaying(true);
   }
@@ -1412,8 +1450,8 @@ void PhMediaPlayer::playAt(double mixTime, double position) {
   // the anchor skips whatever arrives late. A movie that has gone on since is
   // not there any more, nor one that has lapped, which is on a later lap's
   // time.
-  if (!(isCued() && _impl->seekTarget == position) || _impl->lapped.load() ||
-      _impl->state.load() == PhPlaybackState::Ended ||
+  if (!(isCued() && _impl->seekTarget.load() == position) ||
+      _impl->lapped.load() || _impl->state.load() == PhPlaybackState::Ended ||
       std::abs(_impl->masterClock() - position) > kSamePlace)
     _impl->goTo(position);
   _impl->anchor(mixTime, position, true);
@@ -1431,7 +1469,7 @@ bool PhMediaPlayer::pauseAt(double mixTime) {
   _impl->pausePosition.store(
       _impl->anchored.load()
           ? _impl->lineAt(std::max(mixTime, _impl->server->mixTime()))
-          : _impl->runningClock() +
+          : _impl->masterClock() +
                 std::max(0.0, mixTime - _impl->server->mixTime()));
   _impl->pauseMoment.store(mixTime);
   if (_impl->soundSource)

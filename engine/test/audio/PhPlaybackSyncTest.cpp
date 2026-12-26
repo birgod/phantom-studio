@@ -96,6 +96,16 @@ std::string toneMovie(int sampleRate, const std::string &name) {
   return std::system(make.c_str()) == 0 ? path : std::string();
 }
 
+// Three seconds of moving pictures without a sound.
+std::string silentMovie(const std::string &name) {
+  const std::string path = moviePath(name).string();
+  const std::string make =
+      "ffmpeg -v error -y -f lavfi -i testsrc=s=64x64:r=30:d=3 -an "
+      "-pix_fmt yuvj420p -c:v mjpeg \"" +
+      path + "\"";
+  return std::system(make.c_str()) == 0 ? path : std::string();
+}
+
 template <typename Done> bool waitFor(Done &&done) {
   const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while (!done() && std::chrono::steady_clock::now() < end)
@@ -541,6 +551,78 @@ TEST_F(PhPlaybackSyncTest, ACuedMovieShowsThePictureItWasCuedTo) {
   EXPECT_NEAR(back.ptsSec, 0.5, 1.0 / 30.0)
       << "not the picture it was showing when it stopped";
   movie.close();
+}
+
+// A movie that is over shows what it is sent to, stands there, and goes on from
+// there -- as a sound does.
+TEST_F(PhPlaybackSyncTest, AMovieThatIsOverGoesOnFromWhereItIsSent) {
+  const std::string path = silentMovie("silent.mov");
+  if (path.empty())
+    GTEST_SKIP() << "ffmpeg is not available to make a test movie";
+  PhMediaPlayer movie;
+  movie.setSourcePath(path);
+  if (!movie.open())
+    GTEST_SKIP() << "no decoder for the test movie";
+  movie.seek(2.8);
+  movie.play();
+  ASSERT_TRUE(
+      waitFor([&] { return movie.playbackState() == PhPlaybackState::Ended; }));
+
+  movie.seek(1.0);
+  EXPECT_EQ(movie.playbackState(), PhPlaybackState::Paused);
+  EXPECT_NEAR(movie.position(), 1.0, 1e-9);
+  ASSERT_TRUE(waitFor([&] { return movie.isCued(); }));
+  EXPECT_NEAR(movie.acquireFrame().ptsSec, 1.0, 1.0 / 30.0);
+  EXPECT_NEAR(movie.position(), 1.0, 1e-9);
+
+  movie.play();
+  ASSERT_TRUE(waitFor([&] { return movie.position() > 1.1; }));
+  EXPECT_LT(movie.position(), 2.8) << "not from where it was";
+  EXPECT_GT(movie.acquireFrame().ptsSec, 1.0);
+}
+
+// Sent elsewhere while it is on its way, a movie is not ready before it is
+// there: whoever waits for it would start without it.
+TEST_F(PhPlaybackSyncTest, AMovieSentElsewhereOnItsWayIsReadyOnlyThere) {
+  const std::string path = silentMovie("silent.mov");
+  if (path.empty())
+    GTEST_SKIP() << "ffmpeg is not available to make a test movie";
+  PhMediaPlayer movie;
+  movie.setSourcePath(path);
+  if (!movie.open())
+    GTEST_SKIP() << "no decoder for the test movie";
+  using Clock = std::chrono::steady_clock;
+  const auto spin = [](Clock::duration time) {
+    for (const auto end = Clock::now() + time; Clock::now() < end;)
+      std::this_thread::yield();
+  };
+  // How long it takes to get somewhere.
+  Clock::duration way{};
+  constexpr int kMeasured = 5;
+  for (int i = 0; i < kMeasured; ++i) {
+    const auto start = Clock::now();
+    movie.cue(i % 2 ? 0.5 : 2.5);
+    ASSERT_TRUE(waitFor([&] { return movie.isCued(); }));
+    way += (Clock::now() - start) / kMeasured;
+  }
+  constexpr int kTimes = 60;
+  int early = 0;
+  for (int i = 0; i < kTimes; ++i) {
+    movie.cue(2.5);
+    spin(way * i / kTimes);
+    movie.cue(0.5);
+    const auto end = Clock::now() + std::chrono::seconds(5);
+    while (!movie.isCued() && Clock::now() < end)
+      std::this_thread::yield();
+    ASSERT_TRUE(movie.isCued());
+    // Ready once, it stays so: nothing was taken from it.
+    bool isEarly = false;
+    for (const auto until = Clock::now() + way; Clock::now() < until;)
+      isEarly |= !movie.isCued();
+    early += isEarly;
+    EXPECT_NEAR(movie.acquireFrame().ptsSec, 0.5, 1.0 / 30.0);
+  }
+  EXPECT_EQ(early, 0);
 }
 
 // An MP4 made the ordinary way (libx264 with B-frames, AAC) starts each stream
