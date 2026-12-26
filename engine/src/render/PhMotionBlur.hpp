@@ -4,6 +4,7 @@
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <functional>
 #include <memory>
 
 class PhGpuCommandBuffer;
@@ -19,13 +20,17 @@ struct PhViewMotion {
   // The furthest a point is drawn out to either side, in pixels.
   float maxRadius = 0.0f;
   bool multisampled = false; // the picture, unlike its depth
+  // Whether the camera moved, or only what it sees may have.
+  bool isCameras = true;
+  // The moment before, for what is seen (PhMotionTrack).
+  double previousTime = 0.0;
 };
 
 // Draws a view out along the way the camera moved: near things further than far
 // ones, by how far each is. Before a lens bends it and before any tone curve.
 //
-// ⚠️ Only the camera's own movement. What moves in front of a still camera is
-// sharp, and what wrote no depth is drawn out as what is behind it is.
+// What moved by itself goes its own way where `drawMoved` says how far. ⚠️ What
+// wrote no depth is drawn out as what is behind it is.
 class PH_API PhMotionBlur {
 public:
   PhMotionBlur();
@@ -34,9 +39,11 @@ public:
   PhMotionBlur(const PhMotionBlur &) = delete;
   PhMotionBlur &operator=(const PhMotionBlur &) = delete;
 
-  // As PhDepthOfField::render.
+  // As PhDepthOfField::render. `drawMoved` draws the things that moved
+  // (phDrawMeshMotion) into the pass that is open meanwhile; none when empty.
   bool render(PhGpuCommandBuffer &commands, PhGpuTexture &picture,
-              PhGpuTexture &metres, const PhViewMotion &motion);
+              PhGpuTexture &metres, const PhViewMotion &motion,
+              const std::function<void()> &drawMoved = {});
 
 private:
   struct Impl;

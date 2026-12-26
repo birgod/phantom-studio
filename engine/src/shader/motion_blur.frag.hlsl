@@ -18,7 +18,8 @@ cbuffer MotionBlurBlock : register(b0, space3)
     float4 start[3]; // PhMotionBlur.cpp's pathOf: rows x, y and w
     float4 along[3];
     float4 amount;   // x: of the way moved, y: the furthest, in pixels, z: whether
-                     // the picture had several samples
+                     // the picture had several samples, w: whether speedMap
+                     // has what moved by itself
     int4 sizes;      // xy: the picture, z: pixels across a tile
     float4 texel;    // xy: one texel of the picture's copy in uv
 };
@@ -33,20 +34,24 @@ struct Input
 static const float kNothing = 60000.0;
 
 #if defined(PH_MOTION_SPEED)
-// colorMap: metres along the view.
+// colorMap: metres along the view. speedMap: mesh_motion.frag.hlsl's.
 float4 main(Input input) : SV_Target
 {
     const int2 here = int2(input.position.xy);
     float metres = colorMap.Load(int3(here, 0)).r;
+    int2 seen = here; // whose distance that is
     // The edge of a near thing has its colour in it where the one sample of the
     // depth has missed it, and would stay behind.
     if (amount.z > 0.0) {
         const int2 beside[4] = {int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1)};
         [unroll]
         for (int i = 0; i < 4; ++i) {
-            const float other = colorMap.Load(int3(clamp(here + beside[i], 0, sizes.xy - 1), 0)).r;
-            if (other > 0.0 && (metres <= 0.0 || other < metres))
+            const int2 there = clamp(here + beside[i], 0, sizes.xy - 1);
+            const float other = colorMap.Load(int3(there, 0)).r;
+            if (other > 0.0 && (metres <= 0.0 || other < metres)) {
                 metres = other;
+                seen = there;
+            }
         }
     }
     const float2 now = float2(2.0, -2.0) * input.position.xy / float2(sizes.xy) + float2(-1.0, 1.0);
@@ -58,7 +63,14 @@ float4 main(Input input) : SV_Target
                                        : (dot(far, far) > 0.0 ? far * kNothing + near : near);
     // What the camera has passed was at its edge.
     const float2 was = before.xy / max(before.z, 1e-3);
-    float2 speed = (now - was) * float2(0.5, -0.5) * float2(sizes.xy) * amount.x;
+    float2 came = now - was;
+    if (amount.w > 0.0 && metres > 0.0) {
+        // Not where something else is before it.
+        const float4 moved = speedMap.Load(int3(seen, 0));
+        if (moved.w > 0.5 && abs(moved.z - metres) < 0.01 + 0.01 * metres)
+            came = moved.xy;
+    }
+    float2 speed = came * float2(0.5, -0.5) * float2(sizes.xy) * amount.x;
     const float way = length(speed);
     if (way > amount.y)
         speed *= amount.y / way;

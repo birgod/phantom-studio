@@ -73,6 +73,9 @@ public:
   // The other half: takes those textures' new frames, once per step.
   void onUpdateContent() override;
   void renderDepth3d(const PhDepthRender3dContext &context) override;
+  bool takeMotion3d(double time, double previousTime) override;
+  void renderMotion3d(PhGpuCommandBuffer &commandBuffer,
+                      const PhMotionView &view) override;
   uint64_t depthSignature() const override;
   // Only where a material moves the vertices off the mesh.
   PhAABB worldBounds() const override;

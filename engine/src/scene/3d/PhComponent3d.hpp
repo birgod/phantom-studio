@@ -23,6 +23,7 @@ class PhGpuSampler;
 class PhGpuTexture;
 class PhMeshRenderBatch3d;
 struct PhFogUniform;
+struct PhMotionView;
 
 // Which pass render3d is being driven from. Lets components branch on context
 // (e.g. draw editor-only helpers) without the scene needing per-type knowledge.
@@ -285,6 +286,14 @@ public:
   virtual void peelPose() {}
 
   virtual void renderDepth3d(const PhDepthRender3dContext &context) {}
+
+  // For motion blur, once or more for each step that is drawn: whether what it
+  // draws is elsewhere than at `previousTime`, the step drawn before. Then
+  // renderMotion3d draws how far it came (phDrawMeshMotion). ⚠️ What moves and
+  // does not say so is blurred as if it stood still.
+  virtual bool takeMotion3d(double time, double previousTime) { return false; }
+  virtual void renderMotion3d(PhGpuCommandBuffer &commandBuffer,
+                              const PhMotionView &view) {}
 
   // Hash of everything renderDepth3d would rasterize (geometry identity, its
   // data version, where it sits). Projector occlusion maps are re-rendered only

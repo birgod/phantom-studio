@@ -7,7 +7,9 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "math/PhCubeFace.hpp"
 #include "render/PhLensWarp.hpp"
+#include "render/PhMeshMotion.hpp"
 #include "render/PhPostProcessChain.hpp"
+#include "render/PhViewLines.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
 #include "scene/3d/PhLightSource3d.hpp"
@@ -339,7 +341,7 @@ motionOf(const PhMotionBlurSettings &settings,
   }
   track.time = time;
   track.viewProjection = now;
-  if (!track.moving || now.toEigen() == track.previous.toEigen())
+  if (!track.moving)
     return std::nullopt;
 
   const auto ahead = [](const PhMatrix4f &matrix) {
@@ -363,6 +365,8 @@ motionOf(const PhMotionBlurSettings &settings,
   PhViewMotion motion;
   motion.viewProjection = viewProjection;
   motion.eye = eye;
+  motion.isCameras = now.toEigen() != track.previous.toEigen();
+  motion.previousTime = track.previousTime;
   motion.previous = PhMatrix4f(Eigen::Matrix4f(
       (shown * track.previous.toEigen().cast<double>()).cast<float>()));
   // A step that took longer than a frame moved further than one is open for.
@@ -1055,7 +1059,17 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       });
   const bool colorRead = std::ranges::any_of(
       transparent, [](const auto *c) { return c->readsSceneColor(); });
-  const bool blurs = view.focus || view.motion;
+  std::vector<PhComponent3d *> moved;
+  if (view.motion) {
+    // What is seen through has no distance to tell it by.
+    PhRender3dContext solid = context;
+    solid.pass = PhRender3dPass::Opaque;
+    for (auto *component : drawnComponents(rootNode(), solid, view.without))
+      if (component->takeMotion3d(context.time, view.motion->previousTime))
+        moved.push_back(component);
+  }
+  const bool moves = view.motion && (view.motion->isCameras || !moved.empty());
+  const bool blurs = view.focus || moves;
 
   // Not a face of a panorama: each would end at its own edges.
   if (const auto &occlusion = _impl->frameEffects.ambientOcclusion;
@@ -1148,13 +1162,25 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       _impl->depthOfField->render(commandBuffer, *target.color,
                                   *context.sceneDepth, *view.focus);
     }
-    if (context.sceneDepth && view.motion) {
+    if (context.sceneDepth && moves) {
       if (!_impl->motionBlur)
         _impl->motionBlur = std::make_unique<PhMotionBlur>();
       PhViewMotion motion = *view.motion;
       motion.multisampled = msaa;
+      std::function<void()> drawMoved;
+      const auto lines = phViewLines(motion.viewProjection, motion.eye);
+      if (!moved.empty() && lines)
+        drawMoved = [&] {
+          PhMotionView seen;
+          seen.viewProjection = motion.viewProjection;
+          seen.previous = motion.previous;
+          seen.eye = motion.eye;
+          seen.ahead = PhVector3f(Eigen::Vector3f(lines->ahead.cast<float>()));
+          for (auto *component : moved)
+            component->renderMotion3d(commandBuffer, seen);
+        };
       _impl->motionBlur->render(commandBuffer, *target.color,
-                                *context.sceneDepth, motion);
+                                *context.sceneDepth, motion, drawMoved);
     }
     if (!view.withOverlay)
       return true;

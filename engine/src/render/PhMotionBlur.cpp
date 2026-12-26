@@ -3,6 +3,7 @@
 #include "core/PhByteArray.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "render/PhMeshMotion.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhScreenPasses.hpp"
 #include "render/PhViewLines.hpp"
@@ -31,7 +32,7 @@ struct Block {
 enum Pass { Speed, Tiles, Reach, Gather };
 
 PhScreenPasses &passes() {
-  static PhScreenPasses all("PhMotionBlur", {{"motion_speed", 1, {kSpeed}},
+  static PhScreenPasses all("PhMotionBlur", {{"motion_speed", 2, {kSpeed}},
                                              {"motion_tiles", 1, {kSpeed}},
                                              {"motion_reach", 1, {kSpeed}},
                                              {"motion_gather", 3, {kColor}}});
@@ -68,13 +69,16 @@ struct PhMotionBlur::Impl {
   std::unique_ptr<PhGpuTexture> sharp; // the picture as it came
   std::unique_ptr<PhGpuTexture> speed;
   std::unique_ptr<PhGpuTexture> tiles[2];
+  std::unique_ptr<PhGpuTexture> moved; // how far the things that moved did
+  std::unique_ptr<PhGpuTexture> movedDepth;
 };
 
 PhMotionBlur::PhMotionBlur() : _impl(std::make_unique<Impl>()) {}
 PhMotionBlur::~PhMotionBlur() = default;
 
 bool PhMotionBlur::render(PhGpuCommandBuffer &commands, PhGpuTexture &picture,
-                          PhGpuTexture &metres, const PhViewMotion &motion) {
+                          PhGpuTexture &metres, const PhViewMotion &motion,
+                          const std::function<void()> &drawMoved) {
   // Less than this is not to be seen.
   if (motion.maxRadius < 0.5f || motion.share <= 0.0f)
     return true;
@@ -97,10 +101,35 @@ bool PhMotionBlur::render(PhGpuCommandBuffer &commands, PhGpuTexture &picture,
       !PhScreenPasses::ensure(own.tiles[1], kSpeed, across, down))
     return false;
 
+  if (drawMoved) {
+    if (!PhScreenPasses::ensure(own.moved, PhMotionFormat, width, height) ||
+        !PhScreenPasses::ensure(own.movedDepth, PhGpuTextureFormat::D32F, width,
+                                height))
+      return false;
+    PhGpuColorTargetInfo color;
+    color.texture = own.moved.get();
+    color.clear = true;
+    color.clearColor = PhColor(0.0f, 0.0f, 0.0f, 0.0f);
+    PhGpuDepthStencilTargetInfo depth;
+    depth.texture = own.movedDepth.get();
+    depth.clearDepthEnabled = true;
+    depth.storeDepth = false;
+    if (!commands.beginRenderPass(&color, 1, &depth))
+      return false;
+    PhGpuViewport viewport;
+    viewport.w = static_cast<float>(width);
+    viewport.h = static_cast<float>(height);
+    commands.setViewport(viewport);
+    commands.setScissor(PhGpuScissor{0, 0, width, height});
+    drawMoved();
+    commands.endRenderPass();
+  }
+
   // To either side of where it is now, so half of the way each.
   block.amount[0] = motion.share * 0.5f;
   block.amount[1] = motion.maxRadius;
   block.amount[2] = motion.multisampled ? 1.0f : 0.0f;
+  block.amount[3] = drawMoved ? 1.0f : 0.0f;
   block.sizes[0] = width;
   block.sizes[1] = height;
   block.sizes[2] = tile;
@@ -109,8 +138,9 @@ bool PhMotionBlur::render(PhGpuCommandBuffer &commands, PhGpuTexture &picture,
   const PhByteArray bytes(reinterpret_cast<const uint8_t *>(&block),
                           sizeof(block));
 
-  if (!passes().draw(commands, Speed, {&metres}, {own.speed.get()}, width,
-                     height, bytes) ||
+  if (!passes().draw(commands, Speed,
+                     {&metres, drawMoved ? own.moved.get() : &metres},
+                     {own.speed.get()}, width, height, bytes) ||
       !passes().draw(commands, Tiles, {own.speed.get()}, {own.tiles[0].get()},
                      across, down, bytes) ||
       !passes().draw(commands, Reach, {own.tiles[0].get()},

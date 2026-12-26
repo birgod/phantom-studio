@@ -74,7 +74,7 @@ struct PhDepthOfFieldSettings {
   bool useLens = true;
 };
 
-// What moving a camera leaves unsharp.
+// What moving leaves unsharp, the camera or things before it.
 struct PhMotionBlurSettings {
   // How long the shutter is open, in degrees of a frame: 360 is all of it.
   float shutterAngle = 180.0f;

@@ -12,6 +12,7 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhMeshDepth.hpp"
+#include "render/PhMeshMotion.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhVertexOffset.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
@@ -358,6 +359,8 @@ struct PhMeshRendererComponent3d::Impl {
       return live[slot].get();
     return slot < materials.size() ? materials[slot].get() : nullptr;
   }
+
+  PhMotionTrack motion;
 
   bool castShadows = true;
   bool receiveShadows = true;
@@ -799,6 +802,18 @@ uint64_t PhMeshRendererComponent3d::depthSignature() const {
     if (const auto *material = _impl->drawnAt(slot))
       phCombineMeshDepth(signature, *material, contentTime());
   return signature;
+}
+
+bool PhMeshRendererComponent3d::takeMotion3d(double time, double previousTime) {
+  return node() &&
+         _impl->motion.step(time, previousTime, node()->worldMatrix());
+}
+
+void PhMeshRendererComponent3d::renderMotion3d(
+    PhGpuCommandBuffer &commandBuffer, const PhMotionView &view) {
+  if (PhMesh3dResource *mesh = node() ? _impl->resolveMesh(*this) : nullptr)
+    phDrawMeshMotion(commandBuffer, mesh->view(), view, node()->worldMatrix(),
+                     _impl->motion.previous());
 }
 
 void PhMeshRendererComponent3d::renderDepth3d(

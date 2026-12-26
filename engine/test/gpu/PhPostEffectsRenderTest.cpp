@@ -1052,6 +1052,56 @@ TEST_F(PhPostEffectsRender, MotionBlurIsAsLongAsTheMovement) {
     }
 }
 
+// So is one that moves before a camera that does not.
+TEST_F(PhPostEffectsRender, MotionBlurOfWhatMovesByItself) {
+  MovingStage stage;
+  stage.ball({0.0f, 0.0f, 10.0f}, 0.2f, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  PhNode3d *const ball = stage.scene.rootNode()->getChild(
+      stage.scene.rootNode()->childCount() - 1);
+  const PhImage sharp = stage.drawAt(0.5);
+  if (!sharp.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  const auto moveBall = [&](double at) {
+    ball->transform().setPosition({-1.4f, 0.0f, 10.0f});
+    stage.drawAt(at);
+    ball->transform().setPosition({0.0f, 0.0f, 10.0f});
+    return stage.drawAt(at + 1.0 / 60.0);
+  };
+  const auto [first, last] = litSpan(sharp);
+  const PhImage blurred = moveBall(1.0);
+  const float way = 1.4f * pixelsAt(10.0f);
+  const auto [from, to] = litSpan(blurred);
+  EXPECT_NEAR(first - from, way / 2, 1.6f);
+  EXPECT_NEAR(to - last, way / 2, 1.6f);
+  EXPECT_NEAR(lightOf(blurred) / lightOf(sharp), 1.0, 0.12);
+  // Drawn once more, the step is the same one.
+  EXPECT_LT(difference(blurred, stage.render()), 2);
+  // At rest again it is sharp.
+  EXPECT_LT(difference(sharp, stage.drawAt(1.0 + 2.0 / 60.0)), 2);
+
+  // Behind something else it is not seen to move.
+  stage.ball({0.0f, 0.0f, 5.0f}, 0.4f, PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  const PhImage covered = stage.drawAt(2.0);
+  EXPECT_LT(difference(covered, moveBall(3.0)), 3);
+}
+
+// A camera that goes along with it sees it sharp, and all else drawn out.
+TEST_F(PhPostEffectsRender, MotionBlurSparesWhatTheCameraFollows) {
+  MovingStage stage;
+  stage.ball({0.0f, 0.0f, 10.0f}, 0.2f, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  PhNode3d *const ball = stage.scene.rootNode()->getChild(
+      stage.scene.rootNode()->childCount() - 1);
+  const PhImage sharp = stage.drawAt(0.5);
+  if (!sharp.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  ball->transform().setPosition({-1.4f, 0.0f, 10.0f});
+  stage.camera->node()->transform().setPosition({-1.4f, 0.0f, 0.0f});
+  stage.drawAt(1.0);
+  ball->transform().setPosition({0.0f, 0.0f, 10.0f});
+  stage.camera->node()->transform().setPosition({0.0f, 0.0f, 0.0f});
+  EXPECT_LT(difference(sharp, stage.drawAt(1.0 + 1.0 / 60.0)), 3);
+}
+
 // Half the shutter, half the way; the same movement in twice the time as much
 // again less; and no more than it may.
 TEST_F(PhPostEffectsRender, MotionBlurIsWhatTheShutterSees) {
