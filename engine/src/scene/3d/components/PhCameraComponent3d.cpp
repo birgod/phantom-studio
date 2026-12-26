@@ -233,6 +233,11 @@ struct PhCameraComponent3d::Impl {
   // Read by the scene's render thread while the editor may set it.
   std::atomic<AntiAliasing> antiAliasing{AntiAliasing::FXAA};
 
+  PhStereoLayout stereoLayout = PhStereoLayout::None;
+  bool squeezed = false;
+  float eyeDistance = 0.064f;
+  float convergenceDistance = 3.0f;
+
   // Render target (null = main viewport)
   PhRef<PhRenderTextureResource> targetTexture;
 };
@@ -360,7 +365,23 @@ std::optional<PhPictureRay3d>
 PhCameraComponent3d::pictureToRay(const PhVector2f &uv, float aspect) const {
   if (aspect <= 0.0f)
     aspect = aspectRatio();
-  PhVector2f straight = uv;
+  // In whose picture it is, and where there. Both eyes are all over the others:
+  // there it is seen from between them.
+  const PhStereoLayout layout = stereoLayout();
+  bool right = layout == PhStereoLayout::RightEye;
+  PhVector2f at = uv;
+  if (phHalvesPicture(layout)) {
+    const bool across = layout == PhStereoLayout::SideBySide;
+    float &along = across ? at.x() : at.y();
+    right = along >= 0.5f;
+    along = 2.0f * along - (right ? 1.0f : 0.0f);
+    if (!isSqueezed())
+      aspect *= across ? 0.5f : 2.0f;
+  }
+  const bool isOneEyes = phHalvesPicture(layout) ||
+                         layout == PhStereoLayout::LeftEye ||
+                         layout == PhStereoLayout::RightEye;
+  PhVector2f straight = at;
   if (bendsPicture()) {
     // Back through the lens to where it is in the straight picture the bent one
     // was made from (PhLensWarp).
@@ -371,13 +392,16 @@ PhCameraComponent3d::pictureToRay(const PhVector2f &uv, float aspect) const {
     if (!lens.isValid())
       return std::nullopt;
     const PhVector2f ideal = lens.undistort(
-        {(uv.x() * static_cast<float>(width) - 0.5f - lens.cx) / lens.fx,
-         (uv.y() * static_cast<float>(height) - 0.5f - lens.cy) / lens.fy});
+        {(at.x() * static_cast<float>(width) - 0.5f - lens.cx) / lens.fx,
+         (at.y() * static_cast<float>(height) - 0.5f - lens.cy) / lens.fy});
     const PhIdealFrame frame = lens.straightFrame();
     straight = {(ideal.x() - frame.left) / frame.width(),
                 (ideal.y() - frame.top) / frame.height()};
   }
-  return rayThrough(getViewProjectionMatrix(aspect), straight);
+  PhMatrix4f viewProjection = getViewProjectionMatrix(aspect);
+  if (isOneEyes)
+    viewProjection = viewProjection * eye(right).aside;
+  return rayThrough(viewProjection, straight);
 }
 
 std::optional<PhPictureRay3d>
@@ -609,6 +633,72 @@ bool PhCameraComponent3d::bendsPicture() const {
   return _impl->drawDistortion && intrinsics().hasDistortion();
 }
 
+PhStereoLayout PhCameraComponent3d::stereoLayout() const {
+  return _impl->stereoLayout;
+}
+
+void PhCameraComponent3d::setStereoLayout(PhStereoLayout layout) {
+  if (_impl->stereoLayout == layout)
+    return;
+  _impl->stereoLayout = layout;
+  notifyPropertyChanged("stereoLayout");
+}
+
+bool PhCameraComponent3d::isSqueezed() const { return _impl->squeezed; }
+
+void PhCameraComponent3d::setSqueezed(bool squeezed) {
+  if (_impl->squeezed == squeezed)
+    return;
+  _impl->squeezed = squeezed;
+  notifyPropertyChanged("squeezed");
+}
+
+float PhCameraComponent3d::eyeDistance() const { return _impl->eyeDistance; }
+
+void PhCameraComponent3d::setEyeDistance(float metres) {
+  metres = std::max(metres, 0.0f);
+  if (_impl->eyeDistance == metres)
+    return;
+  _impl->eyeDistance = metres;
+  notifyPropertyChanged("eyeDistance");
+}
+
+float PhCameraComponent3d::convergenceDistance() const {
+  return _impl->convergenceDistance;
+}
+
+void PhCameraComponent3d::setConvergenceDistance(float metres) {
+  metres = std::max(metres, 0.0f);
+  if (_impl->convergenceDistance == metres)
+    return;
+  _impl->convergenceDistance = metres;
+  notifyPropertyChanged("convergenceDistance");
+}
+
+PhCameraComponent3d::Eye PhCameraComponent3d::eye(bool right) const {
+  const PhMatrix4f world = eyeMatrix();
+  const Eigen::Vector3f middle = world.toEigen().block<3, 1>(0, 3);
+  const Eigen::Vector3f across = world.toEigen().block<3, 1>(0, 0).normalized();
+  const Eigen::Vector3f ahead = world.toEigen().block<3, 1>(0, 2).normalized();
+  const float side = (right ? 0.5f : -0.5f) * _impl->eyeDistance;
+
+  // The scene goes the other way, less the further it is, so that what is
+  // where the two meet stays where it was. Neither eye is turned: turned ones
+  // would see the edges of a flat thing at two heights.
+  Eigen::Matrix4f aside = Eigen::Matrix4f::Identity();
+  aside.block<3, 1>(0, 3) = -side * across;
+  if (_impl->convergenceDistance > 0.0f) {
+    const Eigen::Vector3f lean = across * (side / _impl->convergenceDistance);
+    aside.block<3, 3>(0, 0) += lean * ahead.transpose();
+    aside.block<3, 1>(0, 3) -= lean * ahead.dot(middle);
+  }
+  Eye eye;
+  eye.aside = PhMatrix4f(aside);
+  const Eigen::Vector3f position = middle + side * across;
+  eye.position = {position.x(), position.y(), position.z()};
+  return eye;
+}
+
 bool PhCameraComponent3d::isWithoutLens() const {
   return !_impl->optics.lens().get();
 }
@@ -820,6 +910,60 @@ PH_REGISTRATION {
           PhMeta::Description,
           "Whether pictures of this camera bend as the lens does, to lie over "
           "what the real lens saw. Costs a pass.")
+      .beginEnum<PhStereoLayout>("StereoLayout")
+      .value("None", PhStereoLayout::None)
+      .value("SideBySide", PhStereoLayout::SideBySide)
+      .value("OverUnder", PhStereoLayout::OverUnder)
+      .value("LeftEye", PhStereoLayout::LeftEye)
+      .value("RightEye", PhStereoLayout::RightEye)
+      .value("Anaglyph", PhStereoLayout::Anaglyph)
+      .value("Checkerboard", PhStereoLayout::Checkerboard)
+      .endEnum()
+      .property("stereoLayout", &PhCameraComponent3d::stereoLayout,
+                &PhCameraComponent3d::setStereoLayout)
+      .meta(PhMeta::Description,
+            "Sees with two eyes, and how their pictures are laid into one: the "
+            "left one on the left or at the top. Anaglyph is for red and cyan "
+            "glasses, Checkerboard for displays that take it. The scene is "
+            "drawn once for each eye.")
+      .property("squeezed", &PhCameraComponent3d::isSqueezed,
+                &PhCameraComponent3d::setSqueezed)
+      .meta(PhMeta::EditorVisibleWhen, "halvesPicture")
+      .meta(PhMeta::Description,
+            "Each eye sees all the camera frames, pressed into its half of the "
+            "picture, for displays that stretch it again. Off: each half is a "
+            "picture as it is, so the resolution is that of the two together.")
+      .property("eyeDistance", &PhCameraComponent3d::eyeDistance,
+                &PhCameraComponent3d::setEyeDistance)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Step, 0.001)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::EditorVisibleWhen, "isStereo")
+      .meta(PhMeta::Description, "Between the two eyes. People's are about "
+                                 "0.064 apart.")
+      .property("convergenceDistance",
+                &PhCameraComponent3d::convergenceDistance,
+                &PhCameraComponent3d::setConvergenceDistance)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::EditorVisibleWhen, "isStereo")
+      .meta(PhMeta::Description,
+            "What is so far ahead is on the screen for both eyes. What is "
+            "nearer stands out of it, what is further lies behind. 0: both "
+            "look straight ahead, and all stands out.")
+      .readOnlyProperty("isStereo",
+                        [](const PhCameraComponent3d &c) {
+                          return c.stereoLayout() != PhStereoLayout::None;
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("halvesPicture",
+                        [](const PhCameraComponent3d &c) {
+                          return phHalvesPicture(c.stereoLayout());
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
       .property("takesPointer", &PhCameraComponent3d::takesPointer,
                 &PhCameraComponent3d::setTakesPointer)
       .meta(PhMeta::Description,

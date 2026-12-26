@@ -88,7 +88,7 @@ public:
   PhRenderTextureResource &texture() const;
   // Drawn with it where the picture asks for them; null where it does not.
   // ⚠️ They have no texture before the first frame, nor of a camera whose lens
-  // bends its picture.
+  // bends its picture or that has both eyes in it.
   PhViewPasses *passes() const;
 
   // Whether the scene has drawn into it yet. Until then the texture holds

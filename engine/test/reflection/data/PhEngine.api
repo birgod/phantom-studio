@@ -5946,24 +5946,30 @@ type Scene3d.CameraComponent3d : Component3d
   property antiAliasing: CameraAntiAliasing
   property aperture: float [readonly] [transient]
   property aspectRatio: float [readonly]
+  property convergenceDistance: float [m]
   property cullingEnabled: bool
   property cullingMask: unsigned int
   property distortion: LensDistortion
   property distortionCoefficients: List<float>
   property drawDistortion: bool
+  property eyeDistance: float [m]
   property farPlane: float
   property fieldOfView: float [deg]
   property focus: float
   property focusDistance: float [readonly] [transient]
+  property halvesPicture: bool [readonly] [transient]
   property hasLens: bool [readonly] [transient]
   property intrinsics: CameraIntrinsics [transient]
   property iris: float
+  property isStereo: bool [readonly] [transient]
   property lens: Ref<LensResource>
   property lensShift: Vector2f
   property nearPlane: float
   property pixelAspect: float
   property projectionType: ProjectionType
   property resolution: Vector2i
+  property squeezed: bool
+  property stereoLayout: StereoLayout
   property takesPointer: bool
   property targetTexture: Ref<RenderTextureResource>
   property withoutLens: bool [readonly] [transient]
@@ -8579,6 +8585,7 @@ enum SplineEnding: Stop=0 Repeat=1 Return=2
 enum SplineInterpolation: Linear=0 Bezier=1 CatmullRom=2 Monotone=3
 enum SpritePlayMode: Loop=0 Once=1 BackAndForth=2
 enum SqlAccess: Read=0 Write=1
+enum StereoLayout: None=0 SideBySide=1 OverUnder=2 LeftEye=3 RightEye=4 Anaglyph=5 Checkerboard=6
 enum TableBetween: Step=0 Linear=1 Smooth=2
 enum TableEdit: SetValue=0 SetRow=1 AddRow=2 RemoveRow=3 Clear=4 Reset=5 SetColumn=6
 enum TableKeep: Last=0 Mean=1 Loudest=2

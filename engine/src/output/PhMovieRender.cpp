@@ -559,7 +559,7 @@ PhDiagnostic phRenderMovie(
       }
       if (!hasPasses) {
         error = "there is no depth of what this camera sees; one whose lens "
-                "bends its picture has none";
+                "bends its picture has none, nor one with both eyes in it";
         break;
       }
       if (format.passes)

@@ -5,6 +5,7 @@
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhStereoPicture.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 
 #include <memory>
@@ -148,6 +149,29 @@ public:
   bool drawDistortion() const;
   void setDrawDistortion(bool draw);
   bool bendsPicture() const;
+
+  // Two eyes beside each other in place of one, and how their pictures are laid
+  // into the camera's. The editor's own view through it has one.
+  PhStereoLayout stereoLayout() const;
+  void setStereoLayout(PhStereoLayout layout);
+  // Each eye sees all the camera frames, pressed into its half of the picture,
+  // rather than the middle of it that has the half's shape.
+  bool isSqueezed() const;
+  void setSqueezed(bool squeezed);
+  // Between the two, in metres.
+  float eyeDistance() const;
+  void setEyeDistance(float metres);
+  // How far ahead things are in the same place for both, as on the screen; what
+  // is nearer stands out of it. 0: nowhere, both look straight ahead.
+  float convergenceDistance() const;
+  void setConvergenceDistance(float metres);
+  // One of them: where it is, and what to multiply onto the right of a
+  // view-projection of the camera for what it sees.
+  struct Eye {
+    PhMatrix4f aside = PhMatrix4f::Identity();
+    PhVector3f position{0.0f, 0.0f, 0.0f};
+  };
+  Eye eye(bool right) const;
 
   // What was typed, read or not: what is saved.
   float typedFieldOfView() const;

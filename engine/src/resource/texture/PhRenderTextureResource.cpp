@@ -10,6 +10,7 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhLensWarp.hpp"
 #include "render/PhPostProcessChain.hpp"
+#include "render/PhStereoPicture.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -103,6 +104,7 @@ struct PhRenderTextureResource::Impl {
   bool sceneTargetsWanted = false;
   PhPostProcessChain postProcess;
   std::unique_ptr<PhLensWarp> lensWarp;
+  std::unique_ptr<PhStereoPicture> stereo;
 
   Settings requestedSettings() const {
     std::lock_guard lock(settingsMutex);
@@ -242,6 +244,14 @@ PhLensWarp &PhRenderTextureResource::lensWarp() {
 }
 
 void PhRenderTextureResource::releaseLensWarp() { _impl->lensWarp.reset(); }
+
+PhStereoPicture &PhRenderTextureResource::stereoPicture() {
+  if (!_impl->stereo)
+    _impl->stereo = std::make_unique<PhStereoPicture>();
+  return *_impl->stereo;
+}
+
+void PhRenderTextureResource::releaseStereoPicture() { _impl->stereo.reset(); }
 
 PhPostProcessChain &PhRenderTextureResource::postProcessChain() {
   return _impl->postProcess;
@@ -448,6 +458,7 @@ void PhRenderTextureResource::onDisable() {
   _impl->msaaSceneTarget.reset();
   _impl->msaaDepthTarget.reset();
   _impl->lensWarp.reset();
+  _impl->stereo.reset();
   _impl->postProcess.invalidate();
   // Nothing is built any more, so the next build takes the settings as they
   // are by then, and only the targets its users ask for again.

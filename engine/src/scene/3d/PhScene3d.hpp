@@ -29,6 +29,7 @@ class PhNode3d;
 class PhPhysicsWorldComponent3d;
 class PhCameraComponent3d;
 class PhLightComponent3d;
+class PhStereoPicture;
 class PhViewPasses;
 class PhPanoramaRenderer;
 class PhPanoramicCameraComponent3d;
@@ -191,6 +192,14 @@ public:
   // Draw every feed asked of this scene's cameras from outside it
   // (PhCameraFeed). Opens its own passes, so it must run outside any.
   void renderCameraFeeds(PhGpuCommandBuffer &commandBuffer);
+
+  // What both eyes of `camera` see, laid into `target` through `eyes`, which
+  // the caller keeps: graded as `chain` grades, without its effects. Opens its
+  // own passes, so it must run outside any.
+  bool renderStereo(PhGpuCommandBuffer &commandBuffer,
+                    PhCameraComponent3d &camera, PhStereoPicture &eyes,
+                    const PhPostProcessChain &chain, const PhColor &background,
+                    PhGpuTexture &target);
 
   // The same six views and fold, into a target the caller names -- for a
   // viewer that wants the picture without the camera having been given a
@@ -371,8 +380,11 @@ private:
   void renderFacesLocked(PhGpuCommandBuffer &commandBuffer, SceneView view,
                          PhPanoramaRenderer &faces, const PhColor &background,
                          float nearPlane, float farPlane);
+  // One of a camera's two eyes, and what goes by its pictures knows it by.
+  struct SceneEye;
   void lookThroughLocked(SceneView &view, const PhCameraComponent3d &camera,
-                         uint32_t width, uint32_t height);
+                         uint32_t width, uint32_t height,
+                         const SceneEye *eye = nullptr);
   bool renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
                              const SceneView &view,
                              const PhScene3dTarget &target);
@@ -401,5 +413,11 @@ private:
                               PhCameraComponent3d &camera,
                               PhRenderTextureResource &target,
                               bool withProjectors = true,
-                              PhViewPasses *passes = nullptr);
+                              PhViewPasses *passes = nullptr,
+                              const SceneEye *eye = nullptr);
+  bool renderStereoLocked(PhGpuCommandBuffer &commandBuffer,
+                          PhCameraComponent3d &camera, PhStereoPicture &eyes,
+                          const PhPostProcessChain &chain,
+                          const PhColor &background, PhGpuTexture &target,
+                          bool withProjectors, PhViewPasses *passes);
 };

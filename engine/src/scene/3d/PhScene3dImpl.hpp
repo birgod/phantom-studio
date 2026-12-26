@@ -25,6 +25,7 @@
 #include "scene/3d/PhEditorOverlayRenderer.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhScenePointers3d.hpp"
+#include "scene/3d/components/PhCameraComponent3d.hpp"
 
 #include <memory>
 #include <mutex>
@@ -79,6 +80,11 @@ struct PhScene3dCameraTrack {
 };
 
 // Where a scene is seen from and how, one picture of it.
+struct PhScene3d::SceneEye {
+  PhCameraComponent3d::Eye eye;
+  std::string name;
+};
+
 struct PhScene3d::SceneView {
   PhMatrix4f viewProjection = PhMatrix4f::Identity();
   PhVector3f cameraPosition{0.0f, 0.0f, 0.0f};

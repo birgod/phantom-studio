@@ -8,6 +8,7 @@
 #include "render/PhLensWarp.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhSceneDepth.hpp"
+#include "render/PhStereoPicture.hpp"
 #include "scene/3d/PhOutlineRenderer.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
@@ -63,6 +64,7 @@ struct PhScene3dRenderer::Impl {
   PhOutlineRenderer outline;
   PhPostProcessChain postProcess;
   std::unique_ptr<PhLensWarp> lensWarp;
+  std::unique_ptr<PhStereoPicture> stereo;
   PhShadingMode shadingMode = PhShadingMode::Full;
   bool pipelinedReadback = false;
   // Where the picture goes instead of being read back (setSharedTarget).
@@ -360,6 +362,19 @@ bool PhScene3dRenderer::renderImpl(
     // and they read the same maps and environment everything else does.
     scene.renderPanoramicCameras(*commandBuffer);
   }
+
+  // What both of its eyes see. A depth camera has one, and the editor's own
+  // view is for working in.
+  if (!selectedNodes && camera->stereoLayout() != PhStereoLayout::None &&
+      _impl->shadingMode == PhShadingMode::Full && !_impl->depthReadback) {
+    if (!_impl->stereo)
+      _impl->stereo = std::make_unique<PhStereoPicture>();
+    return scene.renderStereo(*commandBuffer, *camera, *_impl->stereo,
+                              _impl->postProcess, _impl->clearColor,
+                              *_impl->displayTarget) &&
+           _impl->finish(*commandBuffer);
+  }
+  _impl->stereo.reset();
 
   // Selection outline: rasterize selected silhouettes into the mask before the
   // viewport pass; composited after it (below).

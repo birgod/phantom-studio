@@ -13,6 +13,7 @@
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhScreenPasses.hpp"
 #include "render/PhScreenReflections.hpp"
+#include "render/PhStereoPicture.hpp"
 #include "render/PhTemporalAntialias.hpp"
 #include "render/PhViewLines.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
@@ -322,21 +323,20 @@ constexpr float kCutCosine = 0.7f;
 // Nor did one that was not looked through for so long, in seconds.
 constexpr double kLongestStep = 0.5;
 
-// How `camera` moved up to `time`, for a view of it drawn with
-// `viewProjection`. ⚠️ A step is drawn several times, for its views and its
-// outputs: each sees the movement since the step before, not since the last
-// drawing.
+// How what sees by `now`, known by `name`, moved up to `time`, for a view of it
+// drawn with `viewProjection`. ⚠️ A step is drawn several times, for its views
+// and its outputs: each sees the movement since the step before, not since the
+// last drawing.
 PhViewMotion
 motionOf(const PhMotionBlurSettings *blur,
          std::unordered_map<std::string, PhScene3dCameraTrack> &tracks,
-         const PhCameraComponent3d &camera, double time, double frameSeconds,
-         const PhMatrix4f &viewProjection, const PhVector3f &eye,
-         float viewHeight) {
+         const std::string &name, const PhMatrix4f &now, double time,
+         double frameSeconds, const PhMatrix4f &viewProjection,
+         const PhVector3f &eye, float viewHeight) {
   std::erase_if(tracks, [&](const auto &entry) {
     return std::abs(time - entry.second.time) > kLongestStep;
   });
-  const PhMatrix4f now = camera.viewProjectionMatrix();
-  const auto [entry, added] = tracks.try_emplace(camera.id());
+  const auto [entry, added] = tracks.try_emplace(name);
   PhScene3dCameraTrack &track = entry->second;
   if (added || time < track.time) {
     track = {};
@@ -867,7 +867,12 @@ bool PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
 // What `view` has of being taken by a real camera, for a picture so large.
 void PhScene3d::lookThroughLocked(SceneView &view,
                                   const PhCameraComponent3d &camera,
-                                  uint32_t width, uint32_t height) {
+                                  uint32_t width, uint32_t height,
+                                  const SceneEye *eye) {
+  const std::string name = eye ? camera.id() + eye->name : camera.id();
+  PhMatrix4f own = camera.viewProjectionMatrix();
+  if (eye)
+    own = own * eye->eye.aside;
   const PhPostEffects &effects = _impl->frameEffects;
   const float pixels = static_cast<float>(height);
   if (effects.depthOfField)
@@ -880,13 +885,12 @@ void PhScene3d::lookThroughLocked(SceneView &view,
   if (blurs || steadies || effects.reflections || view.passes)
     view.motion =
         motionOf(blurs ? &*effects.motionBlur : nullptr, _impl->cameraTracks,
-                 camera, contentTime(), 1.0 / std::max(resolvedFps(), 1.0f),
+                 name, own, contentTime(), 1.0 / std::max(resolvedFps(), 1.0f),
                  view.viewProjection, view.cameraPosition, pixels);
   // Through a lens more is drawn than the camera's own picture has.
-  const bool isWider =
-      view.viewProjection.toEigen() != camera.viewProjectionMatrix().toEigen();
+  const bool isWider = view.viewProjection.toEigen() != own.toEigen();
   view.name =
-      std::format("{}{} {}x{}", camera.id(), isWider ? "+" : "", width, height);
+      std::format("{}{} {}x{}", name, isWider ? "+" : "", width, height);
   view.reflections = effects.reflections;
   const auto moveAside = [&](const PhVector2f &offset) {
     Eigen::Matrix4f aside = Eigen::Matrix4f::Identity();
@@ -912,7 +916,7 @@ void PhScene3d::lookThroughLocked(SceneView &view,
   // The first picture stands alone, so it is where it should be.
   if (!view.motion->isKnown)
     return;
-  view.steadied->step = _impl->cameraTracks.at(camera.id()).steps;
+  view.steadied->step = _impl->cameraTracks.at(name).steps;
   const PhVector2f offset = PhTemporalAntialias::offset(view.steadied->step);
   view.steadied->offset = offset;
   moveAside(offset);
@@ -1719,9 +1723,36 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
                                        PhCameraComponent3d &camera,
                                        PhRenderTextureResource &target,
                                        bool withProjectors,
-                                       PhViewPasses *passes) {
+                                       PhViewPasses *passes,
+                                       const SceneEye *eye) {
   auto *cam = &camera;
   auto *rt = &target;
+  // The picture is whole, overlays and all.
+  const auto finish = [&](PhGpuTexture &color) {
+    rt->generateMipmaps(commandBuffer);
+
+    // This scene's picture of this step, for whoever passes it on to say where
+    // it came from (output statistics).
+    PhFrameStamp stamp =
+        PhFrameStamp::drawn(id(), PhSceneBoard::stepCount(id()));
+    if (_impl->plateFrame) {
+      stamp.plate = _impl->plateFrame;
+      stamp.plateSequence = _impl->plateFrame->sequence;
+      stamp.plateTimeNs = _impl->plateFrame->captureTimeNs;
+    }
+    color.setContentStamp(stamp);
+    return true;
+  };
+  if (!eye && cam->stereoLayout() != PhStereoLayout::None) {
+    rt->syncTargets();
+    PhGpuTexture *color = rt->colorTarget();
+    return color && color->isValid() &&
+           renderStereoLocked(commandBuffer, camera, rt->stereoPicture(),
+                              rt->postProcessChain(), rt->clearColor(), *color,
+                              withProjectors, passes) &&
+           finish(*color);
+  }
+  rt->releaseStereoPicture();
   {
     // Settings changed since the last frame take effect here, before any
     // target is fetched; the targets then stay as they are for the rest of the
@@ -1784,10 +1815,13 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     SceneView view;
     // The camera's frame, cropped to the target's shape when it has another.
     view.viewProjection = cam->getViewProjectionMatrix(aspect);
+    if (eye)
+      view.viewProjection = view.viewProjection * eye->eye.aside;
     if (warp)
       view.viewProjection = warp->overscan() * view.viewProjection;
     view.cameraPosition =
-        PhVector3f(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
+        eye ? eye->eye.position
+            : PhVector3f(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
     view.cameraForward = cameraForwardAxis(*cam);
     view.withProjectors = withProjectors;
     view.layers = cam->cullingMask();
@@ -1801,7 +1835,8 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
       view.passes = passes;
     // A projector throws its picture through a lens of its own.
     if (withProjectors)
-      lookThroughLocked(view, *cam, into.color->width(), into.color->height());
+      lookThroughLocked(view, *cam, into.color->width(), into.color->height(),
+                        eye);
     if (!renderSceneViewLocked(commandBuffer, view, into))
       return false;
 
@@ -1842,21 +1877,42 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
       renderNode(rootNode(), context);
       commandBuffer.endRenderPass();
     }
-    // From the finished picture, overlays and all.
-    rt->generateMipmaps(commandBuffer);
-
-    // This scene's picture of this step, for whoever passes it on to say where
-    // it came from (output statistics).
-    PhFrameStamp stamp =
-        PhFrameStamp::drawn(id(), PhSceneBoard::stepCount(id()));
-    if (_impl->plateFrame) {
-      stamp.plate = _impl->plateFrame;
-      stamp.plateSequence = _impl->plateFrame->sequence;
-      stamp.plateTimeNs = _impl->plateFrame->captureTimeNs;
-    }
-    color->setContentStamp(stamp);
+    return finish(*color);
   }
-  return true;
+}
+
+bool PhScene3d::renderStereo(PhGpuCommandBuffer &commandBuffer,
+                             PhCameraComponent3d &camera, PhStereoPicture &eyes,
+                             const PhPostProcessChain &chain,
+                             const PhColor &background, PhGpuTexture &target) {
+  std::lock_guard<std::mutex> lock(_impl->renderMutex);
+  return renderStereoLocked(commandBuffer, camera, eyes, chain, background,
+                            target, /*withProjectors=*/true,
+                            /*passes=*/nullptr);
+}
+
+bool PhScene3d::renderStereoLocked(PhGpuCommandBuffer &commandBuffer,
+                                   PhCameraComponent3d &camera,
+                                   PhStereoPicture &eyes,
+                                   const PhPostProcessChain &chain,
+                                   const PhColor &background,
+                                   PhGpuTexture &target, bool withProjectors,
+                                   PhViewPasses *passes) {
+  if (!eyes.prepare(camera.stereoLayout(), camera.isSqueezed(), target,
+                    background, chain))
+    return false;
+  // Two depths in one picture are neither's.
+  if (eyes.draws(false) && eyes.draws(true))
+    passes = nullptr;
+  for (const bool right : {false, true}) {
+    if (!eyes.draws(right))
+      continue;
+    const SceneEye eye{camera.eye(right), right ? " right" : " left"};
+    if (!renderCameraIntoLocked(commandBuffer, camera, eyes.eye(right),
+                                withProjectors, passes, &eye))
+      return false;
+  }
+  return eyes.render(commandBuffer, target);
 }
 
 void PhScene3d::renderNode(PhNode3d *node, const PhRender3dContext &context) {

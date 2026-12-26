@@ -1219,6 +1219,44 @@ TEST_F(PhMovieRenderTest, EachThingHasItsShareOfAPoint) {
     }
 }
 
+// Both eyes' pictures make one frame; the depth of two places does not.
+TEST_F(PhMovieRenderTest, APictureOfBothEyesHasNoDepth) {
+  constexpr const char *kRoom = "scenes/room.scene";
+  bool isFirst = true;
+  for (const auto &[layout, passes] :
+       {std::pair(PhStereoLayout::SideBySide, false),
+        {PhStereoLayout::SideBySide, true},
+        {PhStereoLayout::RightEye, true}}) {
+    SCOPED_TRACE(std::format("layout {} passes {}", int(layout), passes));
+    if (!std::exchange(isFirst, false)) {
+      TearDown();
+      SetUp();
+    }
+    auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+    auto room = std::make_shared<PhScene3d>();
+    auto *eye = room->rootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    camera->setStereoLayout(layout);
+    eye->addComponent(camera);
+    ASSERT_TRUE(scenes.registerScene(kRoom, room));
+    settings.scenes = {kRoom};
+    settings.duration = 0.1;
+    settings.passes = passes;
+    codec->isDeep = passes;
+    const PhDiagnostic result = phRenderMovie(settings);
+    if (passes && layout == PhStereoLayout::SideBySide) {
+      EXPECT_EQ(result.severity, PhSeverity::Error);
+      EXPECT_NE(result.message.find("both eyes"), std::string::npos)
+          << result.message;
+    } else {
+      EXPECT_EQ(result.severity, PhSeverity::Ok) << result.message;
+      EXPECT_FALSE(codec->written.frames.empty());
+      EXPECT_EQ(codec->written.distances.empty(), !passes);
+    }
+    scenes.unregisterScene(kRoom);
+  }
+}
+
 TEST_F(PhMovieRenderTest, OnlyADeepPictureOfA3DSceneHasPasses) {
   settings.passes = true;
   PhDiagnostic result = phRenderMovie(settings);
