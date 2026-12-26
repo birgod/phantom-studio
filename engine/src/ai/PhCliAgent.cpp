@@ -85,6 +85,63 @@ PhCliAgent::completeTurn(const PhAgentTurn &turn,
   return out;
 }
 
+PhAiResponse PhCliAgent::complete(const PhAiRequest &request,
+                                  const PhAiProvider::TokenCallback &onToken) {
+  PhAiResponse stopped;
+  stopped.errorMessage = "Cancelled";
+  if (request.stop.stop_requested())
+    return stopped;
+
+  std::string instructions;
+  std::vector<const PhAiMessage *> said;
+  for (const auto &message : request.messages) {
+    if (message.role != PhAiRole::System) {
+      said.push_back(&message);
+      continue;
+    }
+    if (!instructions.empty())
+      instructions += "\n";
+    instructions += message.content;
+  }
+
+  PhAgentTurn turn;
+  for (const auto *message : said) {
+    if (!turn.message.empty())
+      turn.message += "\n\n";
+    // Who said it matters only once somebody answered.
+    if (said.size() > 1)
+      turn.message += std::string(phAiRoleName(message->role)) + ": ";
+    turn.message += message->content;
+    for (const auto &image : message->images) {
+      PhAgentAttachment picture;
+      picture.kind = PhAgentAttachment::Kind::Image;
+      picture.name = "image" + std::to_string(turn.attachments.size() + 1);
+      picture.mimeType = image.mimeType;
+      picture.base64 = image.base64;
+      turn.attachments.push_back(std::move(picture));
+    }
+    for (const auto &document : message->documents) {
+      PhAgentAttachment file;
+      file.kind = PhAgentAttachment::Kind::Document;
+      file.name = document.name;
+      file.mimeType = document.mimeType;
+      file.base64 = document.base64;
+      turn.attachments.push_back(std::move(file));
+    }
+  }
+
+  setModel(request.model);
+  setSystemPrompt(instructions);
+  _completion = true;
+  PhAiResponse out;
+  {
+    const std::stop_callback stop(request.stop, [this] { cancel(); });
+    out = completeTurn(turn, onToken);
+  }
+  _completion = false;
+  return request.stop.stop_requested() ? stopped : out;
+}
+
 PhMcpServer *PhCliAgent::mcpServer() const {
   return _mcpServer ? _mcpServer
                     : PhEngine::instance().findSubsystem<PhMcpServer>();

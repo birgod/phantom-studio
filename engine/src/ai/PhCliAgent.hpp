@@ -62,6 +62,11 @@ public:
   // (streamed to onToken as it comes) and its token counts.
   PhAiResponse completeTurn(const PhAgentTurn &turn,
                             const PhAiProvider::TokenCallback &onToken = {});
+  // A provider's complete() as one turn: the system messages are the prompt,
+  // the rest of the conversation is said in the message with its pictures and
+  // documents attached, and `request.stop` ends it.
+  PhAiResponse complete(const PhAiRequest &request,
+                        const PhAiProvider::TokenCallback &onToken = {});
 
 protected:
   // A turn's events come from the reader and from MCP tool calls on the HTTP
@@ -97,6 +102,9 @@ protected:
   // sees the catalog) and its own read-only tools.
   std::vector<std::string> readOnlyToolNames() const;
   bool cancelled() const { return _cancelled.load(); }
+  // The turn is a complete(): nobody continues its conversation, so a CLI
+  // that keeps conversations need not keep this one.
+  bool isCompletion() const { return _completion; }
 
   // --- the engine's tools ---
   PhMcpServer *mcpServer() const;
@@ -145,6 +153,7 @@ private:
   std::string _model;
   std::string _systemPrompt;
   bool _replacesBuiltInAgent = false;
+  bool _completion = false;
   ApprovalCallback _approval;
   PhAgentTools _tools;
   std::string _mcpAgent;
