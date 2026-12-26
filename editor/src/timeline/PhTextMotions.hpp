@@ -55,9 +55,8 @@ PH_EDITOR_API const Motion *find(std::string_view id);
 // The Text on the layer that is, or that has, `object`; null when there is
 // none.
 PH_EDITOR_API PhTextLayerComponent *textOf(PhObject &object);
-// How many a text has of them.
-PH_EDITOR_API int countOf(const std::string &text, Animator::Unit unit);
-// Whether it is anything else than a motion of all of the text at once.
+// Whether it is anything else than a motion of all of the text at once. The
+// words of a Japanese one are its phrases.
 PH_EDITOR_API bool takes(const PhTextLayerComponent &text, const Motion &motion,
                          Animator::Unit unit);
 

@@ -79,17 +79,6 @@ PhTimeline withTracks(int count) {
 
 } // namespace
 
-TEST(PhTextMotions, LettersWordsAndLinesAreCounted) {
-  const std::string text = "Ab  c\nde\n\n\xE3\x81\x8C f"; // the kana for "ga"
-  EXPECT_EQ(PhTextMotions::countOf(text, Unit::Letters), 7);
-  EXPECT_EQ(PhTextMotions::countOf(text, Unit::Characters), 10);
-  EXPECT_EQ(PhTextMotions::countOf(text, Unit::Words), 5);
-  EXPECT_EQ(PhTextMotions::countOf(text, Unit::Lines), 3);
-  for (const Unit unit :
-       {Unit::Letters, Unit::Characters, Unit::Words, Unit::Lines})
-    EXPECT_EQ(PhTextMotions::countOf("", unit), 0);
-}
-
 TEST(PhTextMotions, OnlyWhatGoesOneAfterTheOtherIsTaken) {
   PhTextLayerComponent text;
   text.setText("Title");
@@ -101,6 +90,25 @@ TEST(PhTextMotions, OnlyWhatGoesOneAfterTheOtherIsTaken) {
   EXPECT_FALSE(PhTextMotions::takes(text, motion("typeIn"), Unit::Words));
   text.setText("");
   EXPECT_FALSE(PhTextMotions::takes(text, motion("riseIn"), Unit::Letters));
+  EXPECT_FALSE(PhTextMotions::takes(text, motion("riseIn"), Unit::Words));
+}
+
+TEST(PhTextMotions, WordsOfAJapaneseTextAreItsPhrases) {
+  PhTextLayerComponent text;
+  const auto unit = [&](const char *words) {
+    text.setText(words);
+    return PhTextMotions::setupOf(motion("riseIn"), Unit::Words, text)
+        .animator->unit();
+  };
+  EXPECT_EQ(unit("今日は天気がいいですね"), Unit::Phrases);
+  EXPECT_TRUE(PhTextMotions::takes(text, motion("riseIn"), Unit::Words));
+  // Each half a second, the next one a tenth after it begins.
+  EXPECT_NEAR(
+      PhTextMotions::setupOf(motion("riseIn"), Unit::Words, text).seconds, 0.7,
+      1e-9);
+  EXPECT_EQ(unit("Two Words"), Unit::Words);
+  EXPECT_EQ(unit("次回予告"), Unit::Words);
+  EXPECT_FALSE(PhTextMotions::takes(text, motion("riseIn"), Unit::Words));
 }
 
 // However long the text is, each letter has its time, and all of it no more

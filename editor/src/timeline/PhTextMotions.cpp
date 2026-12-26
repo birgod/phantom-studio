@@ -14,7 +14,6 @@
 #include <scene/composite/components/PhTextLayerComponent.hpp>
 
 #include <QString>
-#include <QTextBoundaryFinder>
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -231,8 +230,15 @@ const std::vector<Motion> &motions() {
   return all;
 }
 
-Unit unitOf(const Motion &motion, Unit unit) {
-  return motion.types && unit == Unit::Letters ? Unit::Characters : unit;
+// The words of a text with no spaces between them are its phrases.
+Unit unitOf(const Motion &motion, Unit unit, const PhTextLayerComponent &text) {
+  if (unit == Unit::Letters)
+    return motion.types ? Unit::Characters : unit;
+  const std::string &all = text.text();
+  return unit == Unit::Words && Animator::countOf(all, Unit::Phrases) >
+                                    Animator::countOf(all, unit)
+             ? Unit::Phrases
+             : unit;
 }
 
 // How many times as long words and lines wait for the one before.
@@ -367,29 +373,11 @@ PhTextLayerComponent *textOf(PhObject &object) {
   return nullptr;
 }
 
-int countOf(const std::string &text, Unit unit) {
-  const QString all = QString::fromStdString(text);
-  int count = 0;
-  if (unit == Unit::Lines) {
-    for (const QString &line : all.split('\n'))
-      count += line.isEmpty() ? 0 : 1;
-  } else if (unit == Unit::Words) {
-    const QString words = all.simplified();
-    count = words.isEmpty() ? 0 : static_cast<int>(words.count(' ')) + 1;
-  } else {
-    QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, all);
-    for (qsizetype from = 0, to; (to = finder.toNextBoundary()) >= 0; from = to)
-      if (all[from] != '\n' &&
-          (unit == Unit::Characters || !all[from].isSpace()))
-        ++count;
-  }
-  return count;
-}
-
 bool takes(const PhTextLayerComponent &text, const Motion &motion, Unit unit) {
   if (unit != Unit::Letters)
-    return !motion.types && countOf(text.text(), unit) > 1;
-  return countOf(text.text(), unit) > 0;
+    return !motion.types &&
+           Animator::countOf(text.text(), unitOf(motion, unit, text)) > 1;
+  return Animator::countOf(text.text(), unit) > 0;
 }
 
 Setup setupOf(const Motion &motion, Unit unit,
@@ -398,7 +386,7 @@ Setup setupOf(const Motion &motion, Unit unit,
   setup.animator = std::make_shared<Animator>();
   Animator &animator = *setup.animator;
   const auto size = static_cast<float>(text.fontSize());
-  animator.setUnit(unitOf(motion, unit));
+  animator.setUnit(unitOf(motion, unit, text));
   animator.setOrder(motion.order);
   animator.setPosition(motion.position * size);
   animator.setRotation(motion.rotation);
@@ -407,7 +395,8 @@ Setup setupOf(const Motion &motion, Unit unit,
   animator.setLetterSpacing(motion.spacing * size);
   animator.setRecolors(motion.recolors);
 
-  const int count = std::max(countOf(text.text(), animator.unit()), 1);
+  const int count =
+      std::max(Animator::countOf(text.text(), animator.unit()), 1);
   const double after = motion.after * pauseOf(unit);
   const double longest =
       std::max(motion.each, motion.types ? kLongestTyped : kLongest);
