@@ -120,6 +120,7 @@ ph_compile_shaders(PhEngineShaders
         "dof_gather.frag|depth_of_field.frag.hlsl|PH_DOF_GATHER"
         "dof_smooth.frag|depth_of_field.frag.hlsl|PH_DOF_SMOOTH"
         "dof_mix.frag|depth_of_field.frag.hlsl|PH_DOF_MIX"
+        "temporal.frag|temporal.frag.hlsl|"
         "motion_speed.frag|motion_blur.frag.hlsl|PH_MOTION_SPEED"
         "motion_tiles.frag|motion_blur.frag.hlsl|PH_MOTION_TILES"
         "motion_reach.frag|motion_blur.frag.hlsl|PH_MOTION_REACH"

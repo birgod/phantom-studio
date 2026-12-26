@@ -8,7 +8,9 @@
 #include "math/PhCubeFace.hpp"
 #include "render/PhLensWarp.hpp"
 #include "render/PhMeshMotion.hpp"
+#include "render/PhMotionPicture.hpp"
 #include "render/PhPostProcessChain.hpp"
+#include "render/PhTemporalAntialias.hpp"
 #include "render/PhViewLines.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
@@ -35,6 +37,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -321,7 +324,7 @@ constexpr double kLongestStep = 0.5;
 // outputs: each sees the movement since the step before, not since the last
 // drawing.
 PhViewMotion
-motionOf(const PhMotionBlurSettings &settings,
+motionOf(const PhMotionBlurSettings *blur,
          std::unordered_map<std::string, PhScene3dCameraTrack> &tracks,
          const PhCameraComponent3d &camera, double time, double frameSeconds,
          const PhMatrix4f &viewProjection, const PhVector3f &eye,
@@ -338,6 +341,7 @@ motionOf(const PhMotionBlurSettings &settings,
     track.previous = track.viewProjection;
     track.previousTime = track.time;
     track.moving = true;
+    ++track.steps;
   }
   track.time = time;
   track.viewProjection = now;
@@ -371,10 +375,12 @@ motionOf(const PhMotionBlurSettings &settings,
   motion.previousTime = track.previousTime;
   motion.previous = PhMatrix4f(Eigen::Matrix4f(
       (shown * track.previous.toEigen().cast<double>()).cast<float>()));
+  if (!blur)
+    return motion;
   // A step that took longer than a frame moved further than one is open for.
-  motion.share = static_cast<float>(settings.shutterAngle / 360.0 *
-                                    frameSeconds / (time - track.previousTime));
-  motion.maxRadius = settings.maxBlur * 0.5f * viewHeight;
+  motion.share = static_cast<float>(blur->shutterAngle / 360.0 * frameSeconds /
+                                    (time - track.previousTime));
+  motion.maxRadius = blur->maxBlur * 0.5f * viewHeight;
   return motion;
 }
 
@@ -850,23 +856,47 @@ bool PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
   view.requests = &_impl->frameRequests;
   if (mode == PhScene3dRenderMode::Runtime &&
       shadingMode == PhShadingMode::Full && target.color)
-    lookThroughLocked(view, camera, target.color->height());
+    lookThroughLocked(view, camera, target.color->width(),
+                      target.color->height());
   return renderSceneViewLocked(commandBuffer, view, target);
 }
 
-// What `view` has of being taken by a real camera, for a picture so high.
+// What `view` has of being taken by a real camera, for a picture so large.
 void PhScene3d::lookThroughLocked(SceneView &view,
                                   const PhCameraComponent3d &camera,
-                                  uint32_t height) {
+                                  uint32_t width, uint32_t height) {
   const PhPostEffects &effects = _impl->frameEffects;
   const float pixels = static_cast<float>(height);
   if (effects.depthOfField)
     view.focus = focusOf(*effects.depthOfField, camera, view.viewProjection,
                          view.cameraPosition, view.cameraForward, pixels);
-  if (effects.motionBlur)
-    view.motion = motionOf(*effects.motionBlur, _impl->cameraTracks, camera,
-                           contentTime(), 1.0 / std::max(resolvedFps(), 1.0f),
+  if (effects.motionBlur || effects.temporal)
+    view.motion = motionOf(effects.motionBlur ? &*effects.motionBlur : nullptr,
+                           _impl->cameraTracks, camera, contentTime(),
+                           1.0 / std::max(resolvedFps(), 1.0f),
                            view.viewProjection, view.cameraPosition, pixels);
+  if (!effects.temporal)
+    return;
+  SceneView::Steadied steadied;
+  steadied.straight = view.viewProjection;
+  // Through a lens more is drawn than the camera's own picture has.
+  const bool isWider =
+      view.viewProjection.toEigen() != camera.viewProjectionMatrix().toEigen();
+  steadied.view = camera.id() + (isWider ? "+" : "");
+  view.steadied = std::move(steadied);
+  // The first picture stands alone, so it is where it should be.
+  if (!view.motion->isKnown)
+    return;
+  const PhVector2f offset =
+      PhTemporalAntialias::offset(_impl->cameraTracks.at(camera.id()).steps);
+  view.steadied->offset = offset;
+  Eigen::Matrix4f aside = Eigen::Matrix4f::Identity();
+  aside(0, 3) = 2.0f * offset.x() / static_cast<float>(width);
+  aside(1, 3) = 2.0f * offset.y() / static_cast<float>(height);
+  // The one before too, so that what stands still is where it was.
+  for (PhMatrix4f *each : {&view.viewProjection, &view.motion->viewProjection,
+                           &view.motion->previous})
+    *each = PhMatrix4f(Eigen::Matrix4f(aside * each->toEigen()));
 }
 
 // The one way a view is drawn, whoever looks: the viewport, a camera's texture
@@ -1073,8 +1103,10 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
         moved.push_back(component);
   }
   const bool moves = view.motion && view.motion->isKnown &&
+                     view.motion->share > 0.0f &&
                      (view.motion->isCameras || !moved.empty());
-  const bool blurs = view.focus || moves;
+  // What is done to the finished picture by its depth.
+  const bool isWorkedOn = view.focus || moves || view.steadied;
 
   // Not a face of a panorama: each would end at its own edges.
   if (const auto &occlusion = _impl->frameEffects.ambientOcclusion;
@@ -1096,7 +1128,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   // SDL samples no multisampled texture, so the depth comes from the opaque
   // things drawn once more, by one sample: into the target the real pass
   // resolves over. What they look like, likewise.
-  if ((depthRead || colorRead || blurs) && msaa) {
+  if ((depthRead || colorRead || isWorkedOn) && msaa) {
     if (!begin(target.color, nullptr, target.depth, target.clear, true))
       return false;
     PhRender3dContext single = context;
@@ -1123,7 +1155,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   PhGpuTexture *const color = msaa ? target.msaaColor : target.color;
   PhGpuTexture *const depth = msaa ? target.msaaDepth : target.depth;
   if (!begin(color, msaa ? target.color : nullptr, depth, target.clear,
-             broken || ((target.keepsDepth || blurs) && !msaa)))
+             broken || ((target.keepsDepth || isWorkedOn) && !msaa)))
     return false;
   // The backdrop goes down first, with depth off, so the geometry covers it.
   drawBackdrop(context.sampleCount);
@@ -1143,7 +1175,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     }
     if (colorRead)
       takeColor();
-    if (!begin(color, nullptr, depth, false, target.keepsDepth || blurs))
+    if (!begin(color, nullptr, depth, false, target.keepsDepth || isWorkedOn))
       return false;
   }
   if (fog && !(broken && colorRead))
@@ -1157,10 +1189,40 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   }
   context.lighting = &lighting;
 
-  if (blurs) {
+  if (isWorkedOn) {
     commandBuffer.endRenderPass();
     if (!depthRead && !msaa)
       takeDepth();
+    PhGpuTexture *movedPicture = nullptr;
+    const auto lines =
+        moved.empty() ? std::nullopt
+                      : phViewLines(view.viewProjection, view.cameraPosition);
+    if (lines && (moves || view.steadied)) {
+      if (!_impl->motionPicture)
+        _impl->motionPicture = std::make_unique<PhMotionPicture>();
+      PhMotionView seen;
+      seen.viewProjection = view.motion->viewProjection;
+      seen.previous = view.motion->previous;
+      seen.eye = view.motion->eye;
+      seen.ahead = PhVector3f(Eigen::Vector3f(lines->ahead.cast<float>()));
+      movedPicture = _impl->motionPicture->render(
+          commandBuffer, static_cast<int>(target.color->width()),
+          static_cast<int>(target.color->height()), [&] {
+            for (auto *component : moved)
+              component->renderMotion3d(commandBuffer, seen);
+          });
+    }
+    if (context.sceneDepth && view.steadied) {
+      if (!_impl->temporal)
+        _impl->temporal = std::make_unique<PhTemporalAntialias>();
+      _impl->temporal->render(commandBuffer,
+                              std::format("{} {}x{}", view.steadied->view,
+                                          target.color->width(),
+                                          target.color->height()),
+                              context.time, *_impl->frameEffects.temporal,
+                              *target.color, *context.sceneDepth, movedPicture,
+                              *view.motion, view.steadied->offset);
+    }
     if (context.sceneDepth && view.focus) {
       if (!_impl->depthOfField)
         _impl->depthOfField = std::make_unique<PhDepthOfField>();
@@ -1172,20 +1234,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
         _impl->motionBlur = std::make_unique<PhMotionBlur>();
       PhViewMotion motion = *view.motion;
       motion.multisampled = msaa;
-      std::function<void()> drawMoved;
-      const auto lines = phViewLines(motion.viewProjection, motion.eye);
-      if (!moved.empty() && lines)
-        drawMoved = [&] {
-          PhMotionView seen;
-          seen.viewProjection = motion.viewProjection;
-          seen.previous = motion.previous;
-          seen.eye = motion.eye;
-          seen.ahead = PhVector3f(Eigen::Vector3f(lines->ahead.cast<float>()));
-          for (auto *component : moved)
-            component->renderMotion3d(commandBuffer, seen);
-        };
       _impl->motionBlur->render(commandBuffer, *target.color,
-                                *context.sceneDepth, motion, drawMoved);
+                                *context.sceneDepth, motion, movedPicture);
     }
     if (!view.withOverlay)
       return true;
@@ -1197,6 +1247,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
 
   if (view.withOverlay) {
     context.pass = PhRender3dPass::Overlay;
+    if (view.steadied)
+      context.viewProjection = view.steadied->straight;
     context.projectors = nullptr;
     context.sceneDepth = nullptr;
     context.sceneColor = nullptr;
@@ -1613,7 +1665,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     view.withOverlay = warp != nullptr;
     // A projector throws its picture through a lens of its own.
     if (withProjectors)
-      lookThroughLocked(view, *cam, into.color->height());
+      lookThroughLocked(view, *cam, into.color->width(), into.color->height());
     if (!renderSceneViewLocked(commandBuffer, view, into))
       return false;
 

@@ -6,6 +6,8 @@
 //   PH_MOTION_GATHER  the picture drawn out
 // A speed is half the way a point is drawn out, in pixels.
 
+#include "motion_path.hlsli"
+
 Texture2D colorMap : register(t0, space2);
 SamplerState colorSmp : register(s0, space2);
 Texture2D speedMap : register(t1, space2);
@@ -15,7 +17,7 @@ SamplerState reachSmp : register(s2, space2);
 
 cbuffer MotionBlurBlock : register(b0, space3)
 {
-    float4 start[3]; // PhMotionBlur.cpp's pathOf: rows x, y and w
+    float4 start[3]; // phWasAt's
     float4 along[3];
     float4 amount;   // x: of the way moved, y: the furthest, in pixels, z: whether
                      // the picture had several samples, w: whether speedMap
@@ -29,9 +31,6 @@ struct Input
     float2 uv : TEXCOORD0;
     float4 position : SV_Position;
 };
-
-// Where nothing was drawn, in what a half float holds.
-static const float kNothing = 60000.0;
 
 #if defined(PH_MOTION_SPEED)
 // colorMap: metres along the view. speedMap: mesh_motion.frag.hlsl's.
@@ -55,21 +54,8 @@ float4 main(Input input) : SV_Target
         }
     }
     const float2 now = float2(2.0, -2.0) * input.position.xy / float2(sizes.xy) + float2(-1.0, 1.0);
-    const float3 at = float3(now, 1.0);
-    const float3 far = float3(dot(along[0].xyz, at), dot(along[1].xyz, at), dot(along[2].xyz, at));
-    const float3 near = float3(dot(start[0].xyz, at), dot(start[1].xyz, at), dot(start[2].xyz, at));
-    // Nothing is infinitely far: only turning the camera moves it.
-    const float3 before = metres > 0.0 ? near + metres * far
-                                       : (dot(far, far) > 0.0 ? far * kNothing + near : near);
-    // What the camera has passed was at its edge.
-    const float2 was = before.xy / max(before.z, 1e-3);
-    float2 came = now - was;
-    if (amount.w > 0.0 && metres > 0.0) {
-        // Not where something else is before it.
-        const float4 moved = speedMap.Load(int3(seen, 0));
-        if (moved.w > 0.5 && abs(moved.z - metres) < 0.01 + 0.01 * metres)
-            came = moved.xy;
-    }
+    const float4 moved = amount.w > 0.0 ? speedMap.Load(int3(seen, 0)) : 0.0;
+    const float2 came = phCame(start, along, now, metres, moved);
     float2 speed = came * float2(0.5, -0.5) * float2(sizes.xy) * amount.x;
     const float way = length(speed);
     if (way > amount.y)

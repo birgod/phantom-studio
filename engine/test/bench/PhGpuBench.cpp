@@ -15,6 +15,7 @@
 #include "render/PhLighting3d.hpp"
 #include "render/PhMeshDepth.hpp"
 #include "render/PhMotionBlur.hpp"
+#include "render/PhMotionPicture.hpp"
 #include "render/PhParticleSystem.hpp"
 #include "render/PhPointOps.hpp"
 #include "render/PhPostProcessChain.hpp"

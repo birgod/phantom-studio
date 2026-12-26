@@ -82,6 +82,12 @@ struct PhMotionBlurSettings {
   float maxBlur = 0.1f;
 };
 
+// Edges and thin lines smoothed over several pictures.
+struct PhTemporalAntialiasSettings {
+  // How much of the pictures before stays in each, 0..0.98.
+  float steadiness = 0.93f;
+};
+
 // How much of the light from all round is kept from corners and creases.
 struct PhAmbientOcclusionSettings {
   // Metres: what is further than this from a point keeps nothing from it.
@@ -99,6 +105,7 @@ struct PhAmbientOcclusionSettings {
 // the view (PhScene3d), the others by PhPostProcessChain.
 struct PhPostEffects {
   std::optional<PhAmbientOcclusionSettings> ambientOcclusion;
+  std::optional<PhTemporalAntialiasSettings> temporal;
   std::optional<PhDepthOfFieldSettings> depthOfField;
   std::optional<PhMotionBlurSettings> motionBlur;
   std::optional<PhBloomSettings> bloom;

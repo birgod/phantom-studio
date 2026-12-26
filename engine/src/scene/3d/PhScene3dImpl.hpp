@@ -13,11 +13,13 @@
 #include "render/PhLightBuffer.hpp"
 #include "render/PhLightMapBaker.hpp"
 #include "render/PhMotionBlur.hpp"
+#include "render/PhMotionPicture.hpp"
 #include "render/PhPanoramaRenderer.hpp"
 #include "render/PhPostEffects.hpp"
 #include "render/PhSceneColor.hpp"
 #include "render/PhSceneDepth.hpp"
 #include "render/PhSkyboxRenderer.hpp"
+#include "render/PhTemporalAntialias.hpp"
 #include "scene/3d/PhEditorOverlayRenderer.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhScenePointers3d.hpp"
@@ -71,6 +73,7 @@ struct PhScene3dCameraTrack {
   double previousTime = 0.0;
   PhMatrix4f previous = PhMatrix4f::Identity();
   bool moving = false; // there is a previous one
+  uint32_t steps = 0;  // since it began
 };
 
 // Where a scene is seen from and how, one picture of it.
@@ -92,6 +95,13 @@ struct PhScene3d::SceneView {
   std::optional<PhFocus> focus;
   // Moving while the shutter is open.
   std::optional<PhViewMotion> motion;
+  // Laid over the pictures before it, and drawn a little to one side for that.
+  struct Steadied {
+    std::string view;                             // whose pictures those are
+    PhMatrix4f straight = PhMatrix4f::Identity(); // viewProjection without
+    PhVector2f offset{0.0f, 0.0f};                // how far, in pixels
+  };
+  std::optional<Steadied> steadied;
   // Null where nothing after the pass reads them.
   PhRender3dRequests *requests = nullptr;
 };
@@ -160,7 +170,9 @@ struct PhScene3d::Impl {
   std::unique_ptr<PhAmbientOcclusion> ambientOcclusion;
   std::unique_ptr<PhDepthOfField> depthOfField;
   std::unique_ptr<PhMotionBlur> motionBlur;
-  // By the camera's id, while there is motion blur.
+  std::unique_ptr<PhTemporalAntialias> temporal;
+  std::unique_ptr<PhMotionPicture> motionPicture;
+  // By the camera's id, while an effect goes by how it moves.
   std::unordered_map<std::string, PhScene3dCameraTrack> cameraTracks;
 
   std::vector<PhComponent3d *> priorityHandlers;

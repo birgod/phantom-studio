@@ -6950,6 +6950,9 @@ type Scene3d.TactileSensorComponent3d : Component3d
   property taxelTangent2: List<Vector3f>
   property triangles: List<unsigned int>
   property values: List<float> [readonly] [transient]
+type Scene3d.TemporalAntialiasComponent3d : PostEffect3d
+  constructor()
+  property steadiness: float
 type Scene3d.TendonComponent3d : Component3d
   constructor()
   property attachments: List<PhysicsTendonAttachment>

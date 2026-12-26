@@ -371,7 +371,7 @@ private:
                          PhPanoramaRenderer &faces, const PhColor &background,
                          float nearPlane, float farPlane);
   void lookThroughLocked(SceneView &view, const PhCameraComponent3d &camera,
-                         uint32_t height);
+                         uint32_t width, uint32_t height);
   bool renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
                              const SceneView &view,
                              const PhScene3dTarget &target);
