@@ -188,6 +188,29 @@ std::vector<PhTimeline::Sample> PhTimeline::sampleTrack(size_t track,
   return out;
 }
 
+std::vector<PhTimeline::Ended>
+PhTimeline::sampleEnded(size_t track, double since, double time) const {
+  std::vector<Ended> out;
+  if (track >= _tracks.size() || _tracks[track].muted ||
+      _tracks[track].kind != PhTimelineTrackKind::Animation)
+    return out;
+  for (const auto &clip : _tracks[track].clips) {
+    const double end = clip.start + clip.footprint();
+    if (time < clip.start || clip.activeAt(time) || end <= since)
+      continue;
+    // One that goes round is at its beginning again at the very end.
+    const double last = clip.animation.loop() ? end - 1e-9 : end;
+    for (auto &sample : clip.animation.sampleAll(clip.localTime(last))) {
+      const auto it = std::ranges::find(out, sample.path, &Ended::path);
+      if (it == out.end())
+        out.push_back({std::move(sample), end});
+      else if (it->end <= end)
+        *it = {std::move(sample), end};
+    }
+  }
+  return out;
+}
+
 PH_REGISTRATION {
   PhType<PhTimelineClip>("TimelineClip")
       .module("Animation")

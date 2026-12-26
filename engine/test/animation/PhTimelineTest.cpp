@@ -175,6 +175,73 @@ TEST(PhTimelineTest, TracksSampleTheirOwnPaths) {
   EXPECT_TRUE(tl.sampleTrack(3, 0.0).empty());
 }
 
+// What a clip came to is there after it too, though it was seen last a while
+// before its end, or not at all.
+TEST(PhTimelinePlayerTest, AClipLeavesItsTargetAsItEnds) {
+  PhScene3d scene;
+  auto *target = scene.createNode("Cube");
+  target->setId("cube");
+  const auto x = [&] { return target->transform().position().x(); };
+  PhTimeline tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Animation);
+  track.target = "cube";
+  addAnimClip(track, clipX(0.0, 10.0), 1.0);
+  addAnimClip(track, clipX(20.0, 30.0), 4.0);
+  // Another for the same, listed later, that ends before the second does.
+  auto &other = tl.addTrack(PhTimelineTrackKind::Animation);
+  other.target = "cube";
+  addAnimClip(other, clipX(50.0, 60.0), 2.5);
+  tl.setDuration(10.0);
+  PhTimelinePlayer p;
+  p.setTimeline(tl);
+
+  p.play();
+  p.advance(1.9);
+  p.evaluate(&scene);
+  EXPECT_NEAR(x(), 9.0, 1e-4);
+  p.advance(0.2);
+  p.evaluate(&scene);
+  EXPECT_NEAR(x(), 10.0, 1e-4);
+  // Then it is whoever's sets it.
+  target->transform().setPosition(PhVector3f(7.0f, 0.0f, 0.0f));
+  p.advance(0.2);
+  p.evaluate(&scene);
+  EXPECT_NEAR(x(), 7.0, 1e-4);
+  p.pause();
+
+  // Put past some, before them, and back between them.
+  const auto at = [&](double time) {
+    p.setTime(time);
+    p.evaluate(&scene);
+    return x();
+  };
+  EXPECT_NEAR(at(9.0), 30.0, 1e-4);
+  EXPECT_NEAR(at(3.8), 60.0, 1e-4);
+  EXPECT_NEAR(at(2.2), 10.0, 1e-4);
+  EXPECT_NEAR(at(4.5), 25.0, 1e-4) << "one is playing";
+  target->transform().setPosition(PhVector3f(7.0f, 0.0f, 0.0f));
+  EXPECT_NEAR(at(0.5), 7.0, 1e-4) << "before all of them";
+
+  // Another timeline is seen for the first time where it is.
+  EXPECT_NEAR(at(9.0), 30.0, 1e-4);
+  auto tracks = tl.tracks();
+  tracks[0].clips[1].animation = clipX(20.0, 40.0);
+  tl.setTracks(tracks);
+  p.setTimeline(tl);
+  p.evaluate(&scene);
+  EXPECT_NEAR(x(), 40.0, 1e-4);
+  tracks[0].clips[1].animation.setLoop(true);
+  tl.setTracks(tracks);
+  p.setTimeline(tl);
+  p.evaluate(&scene);
+  EXPECT_NEAR(x(), 40.0, 1e-3) << "not at its beginning again";
+  tracks[0].muted = true;
+  tl.setTracks(tracks);
+  p.setTimeline(tl);
+  p.evaluate(&scene);
+  EXPECT_NEAR(x(), 60.0, 1e-4);
+}
+
 // Without a clock of its own, a timeline counts what it is advanced by.
 TEST(PhTimelinePlayerTest, AdvanceClampsThenLoops) {
   PhScene3d scene;

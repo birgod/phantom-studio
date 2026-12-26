@@ -137,6 +137,13 @@ public:
   // One track's samples at time t, later clips overriding the same path;
   // empty for a muted track or one that is not Animation.
   std::vector<Sample> sampleTrack(size_t track, double time) const;
+  // What its clips that ended after `since` and before `time` came to, of each
+  // path the one that ended last. They have no say in it any more, but a look
+  // that comes after them has not seen them end.
+  struct Ended : Sample {
+    double end = 0.0;
+  };
+  std::vector<Ended> sampleEnded(size_t track, double since, double time) const;
 
 private:
   std::vector<PhTimelineTrack> _tracks;

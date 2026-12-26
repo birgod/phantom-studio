@@ -257,7 +257,8 @@ private:
   void syncActivationBindings();
   void dispatchActivation();
   // Each Animation track writes its samples to its target (one without a
-  // target animates nothing).
+  // target animates nothing). A clip that was passed since the last look leaves
+  // its target as it ends, once: whoever sets it after that has it.
   void applyAnimationTracks(PhScene *scene);
 
   double now() const { return _clock ? _clock() : _ownClock; }
@@ -417,6 +418,8 @@ private:
   std::map<Watched, Watch> _watched;
   std::vector<PhTimelineTake> _takes;
   std::optional<PhTimeline> _overlay; // the timeline with the takes in it
+  // Where the tracks were written last; none yet of this timeline.
+  std::optional<double> _written;
 
   // Markers: the unwrapped time the last look reached, and where it was
   // started: one there turns nothing.

@@ -54,12 +54,15 @@ PhScenePlayer *sceneOf(PhTransport *transport) {
 
 void PhTimelinePlayer::setTimeline(PhTimeline timeline) {
   _timeline = std::move(timeline);
+  _written.reset();
   if (_overlay)
     overlayTakes();
 }
 
 void PhTimelinePlayer::setTimelineOverride(
     std::shared_ptr<const PhTimeline> timeline) {
+  if (_timelineOverride != timeline)
+    _written.reset();
   _timelineOverride = std::move(timeline);
 }
 
@@ -1050,24 +1053,48 @@ void PhTimelinePlayer::evaluate(PhScene *scene) {
 
 void PhTimelinePlayer::applyAnimationTracks(PhScene *scene) {
   const PhTimeline &tl = _overlay ? *_overlay : activeTimeline();
-  for (size_t i = 0; i < tl.tracks().size(); ++i) {
-    const std::string &target = tl.tracks()[i].target;
-    if (target.empty() || tl.tracks()[i].kind != PhTimelineTrackKind::Animation)
-      continue;
-    for (const auto &sample : tl.sampleTrack(i, _time)) {
-      if (!sample.value.isValid())
-        continue;
-      // It is somebody else's now.
-      if (const auto it = _watched.find(Watched{target, sample.path});
-          it != _watched.end() && it->second.touched)
-        continue;
-      PhAnimationBinding &binding =
-          _trackBindings.try_emplace({target, sample.path}, sample.path, target)
-              .first->second;
-      binding.resolve(scene);
-      binding.apply(sample.value);
+  const auto write = [&](const std::string &target,
+                         const PhTimeline::Sample &sample) {
+    if (!sample.value.isValid())
+      return;
+    // It is somebody else's now.
+    if (const auto it = _watched.find(Watched{target, sample.path});
+        it != _watched.end() && it->second.touched)
+      return;
+    PhAnimationBinding &binding =
+        _trackBindings.try_emplace({target, sample.path}, sample.path, target)
+            .first->second;
+    binding.resolve(scene);
+    binding.apply(sample.value);
+  };
+  // Put back, it has passed all that is before it anew.
+  const double since = _written && *_written <= _time
+                           ? *_written
+                           : -std::numeric_limits<double>::infinity();
+  _written = _time;
+  std::map<std::pair<std::string, std::string>, PhTimeline::Ended> ended;
+  const auto forTracks = [&](auto &&f) {
+    for (size_t i = 0; i < tl.tracks().size(); ++i)
+      if (const PhTimelineTrack &track = tl.tracks()[i];
+          !track.target.empty() && track.kind == PhTimelineTrackKind::Animation)
+        f(i, track.target);
+  };
+  forTracks([&](size_t i, const std::string &target) {
+    for (auto &sample : tl.sampleEnded(i, since, _time)) {
+      const auto [it, isNew] = ended.try_emplace({target, sample.path}, sample);
+      if (!isNew && it->second.end <= sample.end)
+        it->second = std::move(sample);
     }
-  }
+  });
+  forTracks([&](size_t i, const std::string &target) {
+    for (const auto &sample : tl.sampleTrack(i, _time)) {
+      if (!ended.empty())
+        ended.erase({target, sample.path});
+      write(target, sample);
+    }
+  });
+  for (const auto &[key, sample] : ended)
+    write(key.first, sample);
 }
 
 void PhTimelinePlayer::dispatchActivation() {
