@@ -1741,6 +1741,12 @@ void PhOutlinerModel::notifyObjectEdited() {
 void PhOutlinerModel::rebuild() { syncTree(); }
 
 void PhOutlinerModel::syncTree() {
+  std::vector<std::string> shown;
+  if (_selection)
+    for (const auto &id : _selection->current().objectIds())
+      if (indexFromObjectId(QString::fromStdString(id)).isValid())
+        shown.push_back(id);
+
   // Build the wanted tree into scratch storage, then put the live tree back.
   auto liveItems = std::move(_items);
   auto liveRoots = std::move(_roots);
@@ -1761,6 +1767,23 @@ void PhOutlinerModel::syncTree() {
   emitDataChangedForVisible();
   QTimer::singleShot(0, this, [this] { emitDataChangedForVisible(); });
   _lastSignature = buildSignature();
+  deselectGone(shown);
+}
+
+void PhOutlinerModel::deselectGone(std::span<const std::string> shown) {
+  if (shown.empty() || !_selection)
+    return;
+  const auto selection = _selection->current();
+  const auto directory = latestObjectDirectoryForSceneId(selection.sceneId);
+  if (!directory)
+    return;
+  std::vector<std::string> gone;
+  for (const std::string &id : shown)
+    if (!directory->findObject(id))
+      gone.push_back(id);
+  if (!gone.empty())
+    _selection->pick(selection.kind, selection.sceneId, gone,
+                     PhSelectOp::Remove);
 }
 
 void PhOutlinerModel::reconcileChildren(

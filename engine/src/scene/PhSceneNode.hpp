@@ -152,8 +152,9 @@ public:
   // conflict with, or empty when it may be added. See PhComponentRules.hpp.
   std::string componentConflict(const std::string &typeName) const;
   std::string componentConflict(const PhComponent &component) const;
-  // At `index` among the components (past the end appends). Ignored when it
-  // is not this kind's or conflicts with one already here.
+  // At `index` among the components (past the end appends), and off the node it
+  // was on. Ignored when it is not this kind's or conflicts with one already
+  // here.
   void insertNodeComponent(std::shared_ptr<PhComponent> component,
                            size_t index);
   // Puts a component already here at `index` (clamped), without detaching it:

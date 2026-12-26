@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -358,6 +359,9 @@ private:
   // insert/remove/move instead of a full reset (a reset collapses the QML
   // TreeView and flashes a collapsed frame).
   void syncTree();
+  // Of `shown`, selected and listed until now, those the scene has no more (an
+  // undo took them out) leave the selection. Not those a search hides.
+  void deselectGone(std::span<const std::string> shown);
   void reconcileChildren(Item *liveParent, const std::vector<Item *> &wanted,
                          std::vector<std::unique_ptr<Item>> &scratch);
   void adoptSubtree(Item *root, std::vector<std::unique_ptr<Item>> &from);

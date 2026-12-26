@@ -159,7 +159,7 @@ private:
   // Overlay attachment: the gizmo in Select mode, the node's shape editor in
   // Edit mode, the crop tool in Crop mode. Detach always removes all of them,
   // so a mode or selection change never leaves a stale overlay behind.
-  void detachOverlays(const std::string &nodeId);
+  void detachOverlays();
   void attachOverlay(const std::string &nodeId);
   // The pen on the scene, and off it, done with what it was drawing.
   void attachPen();

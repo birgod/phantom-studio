@@ -109,9 +109,10 @@ Rectangle {
         // as the current row without reporting the already-applied selection
         // back to the shared model. Empty key clears the selection.
         function onExternalSelectionRequested(stableKey) {
-            if (stableKey)
-                outlinerPanel.selectByStableKey(stableKey, false)
-            else
+            if (stableKey) {
+                if (outlinerPanel.selectByStableKey(stableKey, false))
+                    treeView.positionViewAtRow(treeView.currentRow, TableView.Contain)
+            } else
                 selModel.clearCurrentIndex()
         }
 

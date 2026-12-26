@@ -441,6 +441,22 @@ TEST(PhComponentEditsTest, AComponentMovesToAnotherNodeInOneStep) {
   EXPECT_EQ(other->componentCount(), 1u);
 }
 
+TEST(PhComponentEditsTest, AComponentIsOnOneNodeAtATime) {
+  // As the editor's gizmo goes from node to node: the one it was on may have
+  // been taken out of the scene by an undo, and is destroyed later.
+  Lights t(0);
+  auto light = std::make_shared<PhLightComponent3d>();
+  auto undone = std::make_unique<PhNode3d>("Undone");
+  undone->addComponent(light);
+  t.node->addComponent(light);
+  EXPECT_EQ(undone->componentCount(), 0u);
+  undone.reset();
+  EXPECT_EQ(light->node(), t.node);
+
+  t.node->addComponent(light);
+  EXPECT_EQ(t.node->componentCount(), 1u) << "and not twice on one";
+}
+
 TEST(PhComponentEditsTest, AComponentDoesNotGoWhereItCannot) {
   PhScene3d scene;
   PhCommandServer commands;

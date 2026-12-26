@@ -146,7 +146,7 @@ void PhSceneCompositeView::setSelectedNodeId(std::string objectId) {
   if (_selectedObjectId == objectId)
     return;
 
-  detachOverlays(_selectedObjectId);
+  detachOverlays();
   // The editor belongs to the node that was selected; the new one resolves its
   // own (or none). Dropping it here keeps nudge/delete from reaching a detached
   // overlay in the window before attachOverlay's callback lands.
@@ -170,17 +170,16 @@ void PhSceneCompositeView::setSelectedNodeId(std::string objectId) {
   update();
 }
 
-void PhSceneCompositeView::detachOverlays(const std::string &nodeId) {
+void PhSceneCompositeView::detachOverlays() {
   if (!_hasSceneComposite)
     return;
   auto gizmo = _gizmoComponent;
   auto editor = _editComponent;
   auto crop = _cropComponent;
-  runSceneTask([gizmo, editor, crop, nodeId](PhScene &scene) {
+  runSceneTask([gizmo, editor, crop](PhScene &scene) {
     if (scene.sceneType() != PhScene::SceneType::SceneComposite)
       return;
     auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
-    auto *node = findLayerById(&sceneComposite, nodeId);
     for (PhLayerComponent *overlay :
          {static_cast<PhLayerComponent *>(gizmo.get()),
           static_cast<PhLayerComponent *>(editor.get()),
@@ -188,7 +187,8 @@ void PhSceneCompositeView::detachOverlays(const std::string &nodeId) {
       if (!overlay)
         continue;
       sceneComposite.removePriorityEventHandler(overlay);
-      if (node)
+      // Off the node itself, which an undo may have taken out of the scene.
+      if (auto *node = overlay->ownerNode())
         node->removeComponent(overlay);
     }
   });
@@ -421,7 +421,7 @@ void PhSceneCompositeView::pushSnapEnabled() {
 void PhSceneCompositeView::setToolMode(ToolMode mode) {
   if (mode == _toolMode)
     return;
-  detachOverlays(_selectedObjectId);
+  detachOverlays();
   if (_toolMode == Pen) {
     detachPen();
     unsetCursor();

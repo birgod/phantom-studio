@@ -416,14 +416,14 @@ void PhScene3dView::setSelectedNodeId(std::string objectId) {
 
   if (_gizmoComponent && _hasScene3d) {
     auto gizmo = _gizmoComponent;
-    const std::string selectedId = _selectedObjectId;
-    runSceneTask([gizmo, selectedId](PhScene &scene) {
+    runSceneTask([gizmo](PhScene &scene) {
       if (scene.sceneType() != PhScene::SceneType::Scene3D)
         return;
       auto &scene3d = static_cast<PhScene3d &>(scene);
       scene3d.removePriorityEventHandler(gizmo.get());
-      if (auto *selected = findNode3dById(&scene3d, selectedId))
-        selected->detachComponent(gizmo.get());
+      // Off the node itself, which an undo may have taken out of the scene.
+      if (auto *selected = gizmo->ownerNode())
+        selected->removeComponent(gizmo.get());
     });
   }
 

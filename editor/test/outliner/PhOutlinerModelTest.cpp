@@ -484,6 +484,35 @@ TEST_F(PhOutlinerModelTest, ModifierClicksBuildASet) {
   EXPECT_FALSE(set.highlighted("Parent"));
 }
 
+TEST_F(PhOutlinerModelTest, WhatAnUndoTakesOutIsNoLongerSelected) {
+  SetScene set("outliner-gone-selection-test");
+  ASSERT_TRUE(set.sceneIndex.isValid());
+  set.model.clickItem(set.row("B"), false, false, {});
+  set.model.clickItem(set.row("C"), true, false, {});
+
+  auto *root = set.scene->rootNode();
+  auto runtime = set.scenes->findRuntimeForSceneId(set.scene->id());
+  std::vector<std::unique_ptr<PhSceneNode>> taken;
+  auto take = [&](const char *name) {
+    runtime->runTaskSync([&](PhScene &) {
+      taken.push_back(root->takeChildNode(root->findChildNode(name)));
+    });
+    set.model.refresh();
+  };
+  take("C");
+  EXPECT_EQ(set.selection.current().objectIds(),
+            std::vector<std::string>{set.id("B")});
+
+  // One a search hides is there all the same.
+  set.model.setSearchText("D");
+  EXPECT_EQ(set.selection.activeId(), set.id("B"));
+  set.model.setSearchText("");
+
+  take("B");
+  EXPECT_EQ(set.selection.kind(), PhSelectionModel::Kind::Scene);
+  EXPECT_EQ(set.selection.sceneId(), set.scene->id());
+}
+
 TEST_F(PhOutlinerModelTest, EditsOnASelectedRowApplyToTheWholeSet) {
   SetScene set("outliner-set-edits-test");
   ASSERT_TRUE(set.sceneIndex.isValid());

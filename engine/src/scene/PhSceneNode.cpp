@@ -327,6 +327,10 @@ void PhSceneNode::insertNodeComponent(std::shared_ptr<PhComponent> component,
                 component->typeName());
     return;
   }
+  // One node's at a time: the one that had it lets go of it, or it would take
+  // it along when it goes.
+  if (auto *before = component->ownerNode())
+    before->removeComponent(component.get());
   component->setOwnerNode(this);
   index = std::min(index, _impl->components.size());
   _impl->components.insert(_impl->components.begin() +

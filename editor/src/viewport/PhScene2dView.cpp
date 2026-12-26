@@ -72,9 +72,10 @@ void PhScene2dView::setActiveNode(std::string objectId) {
   // The gizmo goes with the active node: off the old one, onto the new.
   if (_hasScene && _gizmo)
     runSceneTask(
-        [gizmo = _gizmo, from = _activeId, to = objectId, ids = _selectedIds,
+        [gizmo = _gizmo, to = objectId, ids = _selectedIds,
          mode = static_cast<PhTransformGizmoMode>(_gizmoMode)](PhScene &scene) {
-          if (auto *node = dynamic_cast<PhNode2d *>(scene.findObjectById(from)))
+          // Off the node itself, which an undo may have taken out of the scene.
+          if (auto *node = gizmo->ownerNode())
             node->removeComponent(gizmo.get());
           gizmo->setSelection(ids);
           gizmo->setMode(mode);
