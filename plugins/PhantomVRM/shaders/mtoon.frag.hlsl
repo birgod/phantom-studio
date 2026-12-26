@@ -5,13 +5,17 @@
 // surface, and with PH_MTOON_OUTLINE its outline, coloured by outlineColor
 // and as much of the surface's light as outlineLightingMix says.
 
-// The material's eight maps, then the environment's two, then the shadow and
-// cookie atlases lighting.hlsli declares (PhVrmMToonMaterial3dResource's
-// fragmentSamplerCount: 12).
+// The material's eight maps, then the environment's two, then what
+// lighting.hlsli declares: the shadow and cookie atlases and the view's
+// occlusion (PhVrmMToonMaterial3dResource's fragmentSamplerCount: 13), and
+// after all of the pictures the buffer of the lights.
 #define PH_SHADOW_TEX_REG t10
 #define PH_SHADOW_SMP_REG s10
 #define PH_COOKIE_TEX_REG t11
 #define PH_COOKIE_SMP_REG s11
+#define PH_OCCLUSION_TEX_REG t12
+#define PH_OCCLUSION_SMP_REG s12
+#define PH_LIGHTS_REG t13
 #include "environment.hlsli"
 #include "lighting.hlsli"
 #include "normal_map.hlsli"
@@ -115,8 +119,23 @@ float linearStep(float a, float b, float x)
     return saturate((x - a) / max(b - a, 1e-4));
 }
 
+// The pictures the surface or its outline does not look at. For Metal
+// shadercross numbers the buffer of the lights by how many pictures are read,
+// so each is, where the shader never comes.
+float4 unusedMaps(float2 uv)
+{
+    return emissiveMap.SampleLevel(emissiveSmp, uv, 0) +
+           matcapMap.SampleLevel(matcapSmp, uv, 0) +
+           rimMultiplyMap.SampleLevel(rimMultiplySmp, uv, 0) +
+           envReflectionMap.SampleLevel(envReflectionSmp, uv, 0) +
+           occlusionMap.SampleLevel(occlusionSmp, uv, 0);
+}
+
 float4 main(Input input) : SV_Target
 {
+    if (maps.x < 0) // it never is
+        return unusedMaps(input.texCoord);
+
     float2 uv = surfaceUv(input);
     float4 base = baseColorMap.Sample(baseColorSmp, uv);
     float3 lit = decoded(base.rgb) * baseColor.rgb * input.vertexColor.rgb;
@@ -136,13 +155,19 @@ float4 main(Input input) : SV_Target
     const float3 facet = phFacet(input.worldPos);
 
     // Each light steps from the shade colour to the lit one; only the first
-    // brings the shade, so a second light does not shade the first's light.
+    // of those that light this mesh brings the shade, so a second light does
+    // not shade the first's light.
     // A light's colour is its radiance over pi: the engine's lights are
     // physical, and a lambert surface under one of intensity pi shows its
     // albedo -- MToon's light of colour 1.
     float3 direct = (float3)0.0;
     float3 lightColor = (float3)0.0;
-    for (int i = 0; i < lightCount.x; ++i)
+    int first;
+    PhLightWalk all = phAllLights();
+    phNextLight(all, first);
+    PhLightWalk walk = phLightsAt(input.worldPos);
+    int i;
+    while (phNextLight(walk, i))
     {
         PhLightSample light;
         if (!phSampleLight(i, input.worldPos, light))
@@ -151,7 +176,7 @@ float4 main(Input input) : SV_Target
         float step = linearStep(-1.0 + toony, 1.0 - toony, NdotL + shift);
         step *= phShadowFactor(i, input.worldPos, saturate(NdotL), facet);
         float3 color = light.radiance / 3.14159265359;
-        direct += (i == 0 ? lerp(shade, lit, step) : lit * step) * color;
+        direct += (i == first ? lerp(shade, lit, step) : lit * step) * color;
         lightColor += color;
     }
 

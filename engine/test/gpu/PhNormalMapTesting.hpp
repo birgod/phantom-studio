@@ -49,6 +49,7 @@ protected:
   }
 
   PhScene3d scene;
+  std::vector<PhLightComponent3d *> lights; // from above, from below
 
   // Seen from above, and lit from both sides, less from below.
   void SetUp() override {
@@ -78,6 +79,7 @@ protected:
     light->setLightType(PhLightComponent3d::LightType::Directional);
     light->setCastShadows(false);
     light->setIntensity(intensity);
+    lights.push_back(light.get());
     node->addComponent(light);
   }
 

@@ -123,7 +123,7 @@ public:
                             PhGpuCommandBuffer &cb,
                             const PhMaterialRenderContext &ctx) const;
 
-  static constexpr uint32_t kSamplerCount = 12;
+  static constexpr uint32_t kSamplerCount = 13;
   static constexpr uint32_t kEnvironmentSlot = 8;
 
 protected:

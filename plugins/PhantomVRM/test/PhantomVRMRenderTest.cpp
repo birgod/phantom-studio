@@ -20,7 +20,9 @@ protected:
   }
 
   // Its shade goes over into its light all the way.
-  std::shared_ptr<PhMaterial3dResource> toon(const Texture &map) const {
+  std::shared_ptr<PhMaterial3dResource>
+  toon(const Texture &map,
+       const PhColor &shade = PhColor(0.0f, 0.0f, 0.0f, 1.0f)) const {
     const PhVariant made = type->create();
     const auto [as, owner] =
         PhVariantCast::toObject(made, typeid(PhMaterial3dResource));
@@ -38,6 +40,7 @@ protected:
     set("shadingToony", PhVariant(0.0f));
     set("baseColor",
         PhVariant(std::make_shared<PhColor>(0.4f, 0.4f, 0.4f, 1.0f)));
+    set("shadeColor", PhVariant(std::make_shared<PhColor>(shade)));
     set("doubleSided", PhVariant(true));
     if (map)
       set("normalMap",
@@ -51,6 +54,56 @@ protected:
 TEST_F(PhVrmMToonRender, LeansAsItsVerticesWould) {
   expectLeansAsItsVerticesWould(
       [this](const Texture &map) { return toon(map); });
+}
+
+// What is between a light and it keeps the light off, and nothing else does.
+TEST_F(PhVrmMToonRender, IsInTheShadowOfWhatIsBeforeALight) {
+  const Pose &pose = poses().front();
+  const auto look = [&] {
+    return seen(plane(false, false, false), toon(nullptr), pose);
+  };
+  const PhColor lit = look();
+  lights[0]->setCastShadows(true);
+  EXPECT_LT(apart(look(), lit), 0.012f);
+
+  // On the way from the light, and out of the camera's.
+  auto *blocker = add("Blocker");
+  blocker->transform().setPosition({1.5f, 1.5f, -1.0f});
+  blocker->transform().setScale({0.4f, 0.4f, 0.4f});
+  auto resource =
+      std::make_shared<PhMesh3dResource>(plane(false, false, false));
+  auto shape = std::make_shared<PhMeshComponent3d>();
+  shape->setMesh(PhRef<PhMesh3dResource>(resource));
+  blocker->addComponent(std::move(shape));
+  auto shown = std::make_shared<PhMeshRendererComponent3d>();
+  shown->setMaterials({toon(nullptr)});
+  blocker->addComponent(std::move(shown));
+  const PhColor shadowed = look();
+  // As dark as without that light.
+  lights[0]->node()->setActive(false);
+  const PhColor want = look();
+  EXPECT_GT(apart(want, lit), 0.1f);
+  EXPECT_LT(apart(shadowed, want), 0.012f)
+      << shadowed.r << " and not " << want.r << ", lit " << lit.r;
+}
+
+// The first light brings the shade: the first that lights it, not one that is
+// for other things.
+TEST_F(PhVrmMToonRender, IsShadedByTheFirstLightThatLightsIt) {
+  const Pose &pose = poses().front();
+  const auto look = [&](const PhColor &shade) {
+    return seen(plane(false, false, false), toon(nullptr, shade), pose);
+  };
+  const PhColor grey(0.4f, 0.4f, 0.4f, 1.0f);
+  // Only the light from below is left, which the side that is seen is away
+  // from.
+  lights[0]->node()->setActive(false);
+  const PhColor want = look(grey);
+  EXPECT_GT(want.r, look(PhColor(0.0f, 0.0f, 0.0f, 1.0f)).r + 0.05f);
+
+  lights[0]->node()->setActive(true);
+  lights[0]->setAffects(2);
+  EXPECT_LT(apart(look(grey), want), 0.012f);
 }
 
 TEST_F(PhVrmMToonRender, IsLitOnTheSideThatIsSeen) {
