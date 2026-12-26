@@ -183,6 +183,143 @@ TEST_F(PhCodexMcp, RecognizesStructuredCodexFailureWithoutReportingDone) {
   EXPECT_EQ(failures[0].text, "MCP startup failed");
 }
 
+// A reconnection is told as an error and is none.
+TEST_F(PhCodexMcp, ReportsAFailureOnceAndNoReconnection) {
+  std::vector<PhAgentEvent> seen;
+  const auto turn = [&](const std::string &last) {
+    seen.clear();
+    agent.setProgram(
+        program("#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' "
+                "'{\"type\":\"error\",\"message\":\"Reconnecting... 1/5\"}' '" +
+                last + "'\n"));
+    agent.runTurn("hi", [&](const PhAgentEvent &e) { seen.push_back(e); });
+  };
+  turn(R"({"type":"turn.failed","error":{"message":"Model not supported"}})");
+  ASSERT_EQ(seen.size(), 1u);
+  EXPECT_EQ(seen[0].text, "Model not supported");
+  turn(R"({"type":"turn.completed"})");
+  ASSERT_EQ(seen.size(), 1u);
+  EXPECT_EQ(seen[0].type, PhAgentEvent::Type::Done);
+}
+
+// The items as Codex 0.180 writes them: a script's own `tool_call` says
+// nothing, a file change only comes finished.
+TEST_F(PhCodexMcp, ShowsWhatCodexRanItself) {
+  agent.setProgram(program(R"SH(#!/bin/sh
+cat >/dev/null
+cat <<'END'
+{"type":"item.started","item":{"id":"item_1","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"ls","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"command_execution","command":"ls","aggregated_output":"a.txt\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_1","type":"tool_call","tool":"exec"}}
+{"type":"item.completed","item":{"id":"item_3","type":"file_change","changes":[{"path":"a.txt","kind":"update"}],"status":"failed"}}
+{"type":"item.completed","item":{"id":"item_4","type":"reasoning","text":"Hm"}}
+{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":20}}
+END
+)SH"));
+  run();
+  ASSERT_EQ(events.size(), 6u);
+  EXPECT_EQ(events[0].type, PhAgentEvent::Type::ToolCall);
+  EXPECT_EQ(events[0].toolName, "shell");
+  EXPECT_EQ(events[0].toolArgs["command"], "ls");
+  EXPECT_EQ(events[1].type, PhAgentEvent::Type::ToolResult);
+  EXPECT_EQ(events[1].toolId, events[0].toolId);
+  EXPECT_EQ(events[1].toolResult, "a.txt\n");
+  EXPECT_FALSE(events[1].toolError);
+  EXPECT_EQ(events[2].type, PhAgentEvent::Type::ToolCall);
+  EXPECT_EQ(events[2].toolName, "edit");
+  EXPECT_TRUE(events[3].toolError);
+}
+
+TEST_F(PhCodexMcp, ResumesTheConversationWithItsNewInstructionsAndUsage) {
+  agent.setProgram(program("#!/usr/bin/env " PH_TEST_PYTHON R"PY(
+import json, pathlib, sys
+args = sys.argv[1:]
+log = pathlib.Path(__file__).parent / 'log'
+turns = log.read_text().splitlines() if log.exists() else []
+with open(log, 'a') as f: f.write(json.dumps([args, sys.stdin.read()]) + '\n')
+print(json.dumps(dict(type='thread.started', thread_id='thread-7')))
+print(json.dumps(dict(type='turn.started')))
+n = len(turns) + 1
+print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=100 * n, output_tokens=10 * n))))
+)PY"));
+  const auto turns = [&] {
+    std::vector<Json> out;
+    std::ifstream file(directory / "log");
+    for (std::string line; std::getline(file, line);)
+      out.push_back(Json::fromJson(line));
+    return out;
+  };
+  run();
+  const Json state = agent.saveState();
+  agent.reset();
+  EXPECT_TRUE(agent.saveState().isNull());
+  agent.restoreState(state);
+  events.clear();
+  run();
+  ASSERT_GE(events.size(), 1u);
+  EXPECT_EQ(events[0].contextTokens, 100);
+  EXPECT_EQ(events[0].outputTokens, 10);
+  agent.setSystemPrompt("Speak French.");
+  run();
+  run();
+  const auto said = turns();
+  ASSERT_EQ(said.size(), 4u);
+  const auto ends = [](const Json &args) {
+    const auto n = args.size();
+    return args[n - 3].asString() + " " + args[n - 2].asString() + " " +
+           args[n - 1].asString();
+  };
+  EXPECT_NE(ends(said[0][0]), "resume thread-7 -");
+  EXPECT_EQ(ends(said[1][0]), "resume thread-7 -");
+  // Codex keeps the instructions a conversation began with.
+  EXPECT_EQ(said[1][1], "--literal prompt");
+  EXPECT_NE(said[2][1].asString().find("Speak French."), std::string::npos);
+  EXPECT_EQ(said[3][1], "--literal prompt");
+  EXPECT_EQ(said[0][0].toJson().find("--ephemeral"), std::string::npos);
+}
+
+TEST_F(PhCodexMcp, ForgetsAConversationCodexNoLongerHas) {
+  agent.setProgram(program(
+      "#!/bin/sh\ncat >/dev/null\necho 'Error: thread/resume failed: no "
+      "rollout found for thread id x (code -32600)' >&2\nexit 1\n"));
+  agent.restoreState(Json::object({{"sessionId", "x"}}));
+  std::vector<PhAgentEvent> seen;
+  agent.runTurn("hi", [&](const PhAgentEvent &e) { seen.push_back(e); });
+  ASSERT_EQ(seen.size(), 1u);
+  EXPECT_NE(seen[0].text.find("starts a new one"), std::string::npos);
+  EXPECT_TRUE(agent.saveState().isNull());
+}
+
+// What an LLM or Vision node asks: the system prompt, the conversation and
+// its pictures, and nothing kept.
+TEST_F(PhCodexMcp, CompletesAConversationWithItsPictures) {
+  agent.setProgram(program("#!/usr/bin/env " PH_TEST_PYTHON R"PY(
+import json, os, pathlib, sys
+args = sys.argv[1:]
+assert '--ephemeral' in args and 'resume' not in args
+picture = args[args.index('--image') + 1]
+assert args[args.index('--image') + 2].startswith('--')
+assert pathlib.Path(picture).read_bytes() == b'abc'
+assert any(a == 'developer_instructions="Be brief."' for a in args)
+message = sys.stdin.read()
+print(json.dumps(dict(type='thread.started', thread_id='t')))
+print(json.dumps(dict(type='turn.started')))
+print(json.dumps(dict(type='item.completed', item=dict(id='i', type='agent_message', text=picture + '|' + message))))
+print(json.dumps(dict(type='turn.completed')))
+)PY"));
+  PhAiRequest request;
+  request.messages = {{PhAiRole::System, "Be brief."},
+                      {PhAiRole::User, "What is it?"}};
+  request.messages[1].images.push_back({"image/png", "YWJj"});
+  const auto reply = agent.complete(request);
+  ASSERT_TRUE(reply.ok) << reply.errorMessage;
+  const auto bar = reply.message.content.find('|');
+  EXPECT_EQ(reply.message.content.substr(bar + 1), "What is it?");
+  EXPECT_FALSE(fs::exists(reply.message.content.substr(0, bar)));
+  EXPECT_TRUE(agent.saveState().isNull());
+}
+
 TEST_F(PhCodexMcp,
        CancellationWhileAwaitingApprovalCannotExecuteOrEmitAfterReturn) {
   agent.setProgram(program(kClient));

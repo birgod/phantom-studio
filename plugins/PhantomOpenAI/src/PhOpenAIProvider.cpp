@@ -10,6 +10,7 @@
 #include "PhOpenAISettings.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <vector>
 
@@ -33,13 +34,6 @@ std::string embeddingModel() {
 }
 
 using Json = PhArchive;
-
-std::string lastUserText(const PhAiRequest &request) {
-  for (auto it = request.messages.rbegin(); it != request.messages.rend(); ++it)
-    if (it->role == PhAiRole::User)
-      return it->content;
-  return {};
-}
 
 std::vector<std::string> uniqueSortedModels(std::vector<std::string> models,
                                             const std::string &fallback) {
@@ -78,7 +72,14 @@ std::vector<std::string> readCodexAppServerModels() {
 
   std::vector<std::string> models;
   std::string line;
-  while (proc.readLine(line)) {
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(15);
+  while (std::chrono::steady_clock::now() < deadline) {
+    if (!proc.readLineFor(line, std::chrono::milliseconds(500))) {
+      if (!proc.isRunning())
+        break;
+      continue;
+    }
     bool ok = false;
     const Json j = Json::fromJson(line, &ok);
     if (!ok || j.value("id", 0) != 2)
@@ -217,15 +218,18 @@ std::vector<float> PhOpenAIProvider::embed(const std::string &text) {
 std::string PhCodexProvider::defaultModel() const { return {}; }
 
 std::vector<std::string> PhCodexProvider::modelNames() const {
-  std::vector<std::string> models = readCodexAppServerModels();
-  return models.empty() ? std::vector<std::string>{"gpt-5.5"}
-                        : std::move(models);
+  // None when Codex cannot say: which models an account has changes, and one
+  // it has not is refused.
+  return readCodexAppServerModels();
 }
 
 PhAiResponse PhCodexProvider::complete(const PhAiRequest &request) {
-  PhCodexAgent agent;
-  agent.setModel(request.model);
-  return agent.completeTurn({lastUserText(request), {}});
+  return complete(request, {});
+}
+
+PhAiResponse PhCodexProvider::complete(const PhAiRequest &request,
+                                       const TokenCallback &onToken) {
+  return PhCodexAgent().complete(request, onToken);
 }
 
 std::unique_ptr<PhAgentBackend>
