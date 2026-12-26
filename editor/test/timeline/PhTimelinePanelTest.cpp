@@ -24,8 +24,10 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QTest>
+#include <cmath>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -523,10 +525,10 @@ TEST_F(PhTimelinePanelTest, AKeysHandlesAreDraggedInTheGraph) {
   settle();
   panel->setProperty("pxPerSec", 120.0);
   panel->setProperty("selProp", QVariantMap{{"track", 1}, {"path", "level"}});
-  panel->setProperty("selKey", QVariantMap{{"track", 1},
-                                           {"clip", 0},
-                                           {"path", "level"},
-                                           {"local", 1.0}});
+  panel->setProperty(
+      "selKeys",
+      QVariantList{QVariantMap{
+          {"track", 1}, {"clip", 0}, {"path", "level"}, {"local", 1.0}}});
   panel->setProperty("graphMode", true);
   settle();
   QQuickItem *graph = box("graphView");
@@ -583,7 +585,8 @@ TEST_F(PhTimelinePanelTest, AKeyIsEasedFromItsMenu) {
   settle();
   // Picks "part" or "title > part", and answers what had a mark before.
   const auto pick = [&](const QString &title, const QString &part) {
-    model.showKeyMenu(1, 0, "level", 0.5);
+    model.showKeyMenu({QVariantMap{
+        {"track", 1}, {"clip", 0}, {"path", "level"}, {"local", 0.5}}});
     QStringList marked;
     QAction *found = nullptr;
     for (QWidget *widget : QApplication::topLevelWidgets()) {
@@ -693,4 +696,180 @@ TEST_F(PhTimelinePanelTest, AutoKeyIsSwitchedInTheBarAndShownAtThePlayhead) {
   settle();
   EXPECT_FALSE(model.autoKey());
   EXPECT_EQ(panel->property("playheadColor").value<QColor>(), before);
+}
+
+// Two objects with keys on a track each, opened: one row of `level` on the
+// first (at 1, 2 and 4), and one of `level` on the second (at 2).
+TEST_F(PhTimelinePanelTest, SeveralKeysAreSelectedMovedAndPasted) {
+  PhTimeline tl = timeline->timeline();
+  auto tracks = tl.tracks();
+  for (const char *name : {"A", "B"}) {
+    PhTimelineTrack track;
+    track.name = name;
+    PhTimelineClip moved;
+    for (const double time : {1.0, 2.0, 4.0})
+      if (track.name == "A" || time == 2.0)
+        moved.animation.setKeyframe("level", "float", 0,
+                                    PhKeyframe(time, time));
+    track.clips.push_back(moved);
+    tracks.push_back(track);
+  }
+  tl.setTracks(tracks);
+  timeline->setTimeline(tl);
+  model.refresh();
+  settle();
+  panel->setProperty("pxPerSec", 120.0);
+  for (const int track : {1, 2})
+    QMetaObject::invokeMethod(panel.get(), "toggleExpanded",
+                              Q_ARG(QVariant, track));
+  settle();
+  window.grabWindow(); // the rows are put in their places
+  // The middles of the two rows.
+  const double top = number("toolbarH") + number("rulerH");
+  const double lane = number("laneH"), row = number("propH");
+  const int a = static_cast<int>(top + 2 * lane + 0.5 * row);
+  const int b = static_cast<int>(top + 3 * lane + 1.5 * row);
+  using Times = std::vector<double>;
+  const auto times = [&](int track) {
+    Times out;
+    const PhTimeline now = timeline->timeline();
+    const auto &clip = now.tracks()[static_cast<size_t>(track)].clips[0];
+    for (const PhKeyframe &key :
+         clip.animation.tracks()[0].channels()[0].keys())
+      out.push_back(std::round(key.time * 1e6) * 1e-6);
+    return out;
+  };
+  const auto selected = [&] {
+    return panel->property("selKeys").toList().size();
+  };
+  const auto click = [&](QPoint at, Qt::KeyboardModifiers modifiers = {}) {
+    QTest::mouseClick(&window, Qt::LeftButton, modifiers, at);
+    settle();
+    window.grabWindow();
+  };
+  const auto press = [&](Qt::Key key, Qt::KeyboardModifiers modifiers = {}) {
+    QTest::keyClick(&window, key, modifiers);
+    settle();
+    window.grabWindow();
+  };
+  ASSERT_EQ(times(1), (Times{1.0, 2.0, 4.0}));
+
+  click(at(1.0, a));
+  EXPECT_EQ(selected(), 1);
+  click(at(2.0, a), Qt::ShiftModifier);
+  click(at(2.0, b), Qt::ControlModifier);
+  EXPECT_EQ(selected(), 3);
+  click(at(2.0, a), Qt::ControlModifier);
+  EXPECT_EQ(selected(), 2);
+  click(at(4.0, a));
+  EXPECT_EQ(selected(), 1);
+
+  // A band over both rows, which moves no playhead.
+  const double playhead = model.playhead();
+  drag(at(0.8, a - 8), at(2.2, b + 6), Qt::ShiftModifier);
+  EXPECT_EQ(selected(), 4) << "with the one there was";
+  EXPECT_EQ(model.playhead(), playhead);
+  EXPECT_TRUE(panel->property("band").isNull());
+  click(at(3.0, a));
+  EXPECT_EQ(selected(), 0);
+  EXPECT_NEAR(model.playhead(), 3.0, 0.01);
+  drag(at(0.8, a - 8), at(2.2, b + 6), Qt::ControlModifier);
+  EXPECT_EQ(selected(), 3);
+
+  // Dragged by one of them, all go, and stay selected where they are.
+  drag(at(2.0, a), at(2.5, a), Qt::AltModifier);
+  window.grabWindow();
+  EXPECT_EQ(times(1), (Times{1.5, 2.5, 4.0}));
+  EXPECT_EQ(times(2), (Times{2.5}));
+  EXPECT_EQ(selected(), 3);
+  EXPECT_EQ(number("keysBy"), 0.0);
+  // Not farther back than the first can.
+  drag(at(2.5, b), at(0.0, b), Qt::AltModifier);
+  window.grabWindow();
+  EXPECT_EQ(times(1), (Times{0.0, 1.0, 4.0}));
+  EXPECT_EQ(times(2), (Times{1.0}));
+  if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
+      !file.isEmpty())
+    EXPECT_TRUE(window.grabWindow().save(file));
+
+  // Copied and pasted at the playhead, each onto its own; what is selected
+  // then is what was pasted. The tracks animate nothing here, so they are
+  // pasted one track at a time.
+  click(at(0.0, a));
+  EXPECT_EQ(selected(), 1) << "of several, the one clicked on";
+  click(at(1.0, a), Qt::ShiftModifier);
+  press(Qt::Key_C, Qt::ControlModifier);
+  model.setPlayhead(6.0);
+  press(Qt::Key_V, Qt::ControlModifier);
+  EXPECT_EQ(times(1), (Times{0.0, 1.0, 4.0, 6.0, 7.0}));
+  EXPECT_EQ(selected(), 2);
+  press(Qt::Key_X, Qt::ControlModifier);
+  EXPECT_EQ(times(1), (Times{0.0, 1.0, 4.0}));
+  EXPECT_EQ(selected(), 0);
+  click(at(3.0, b));
+  press(Qt::Key_V, Qt::ControlModifier);
+  EXPECT_EQ(times(2), (Times{1.0, 3.0, 4.0})) << "onto the track clicked on";
+
+  press(Qt::Key_A, Qt::ControlModifier);
+  EXPECT_EQ(selected(), 6);
+  press(Qt::Key_Escape);
+  EXPECT_EQ(selected(), 0);
+  press(Qt::Key_A, Qt::ControlModifier);
+  press(Qt::Key_Delete);
+  EXPECT_TRUE(times(1).empty());
+  EXPECT_TRUE(times(2).empty());
+}
+
+TEST_F(PhTimelinePanelTest, SeveralKeysAreSelectedAndMovedInTheGraph) {
+  PhTimeline tl = timeline->timeline();
+  auto &track = tl.addTrack(PhTimelineTrackKind::Animation, "Moved");
+  PhTimelineClip moved;
+  for (const double time : {1.0, 2.0, 4.0})
+    moved.animation.setKeyframe("level", "float", 0, PhKeyframe(time, time));
+  track.clips.push_back(moved);
+  timeline->setTimeline(tl);
+  model.refresh();
+  settle();
+  panel->setProperty("pxPerSec", 120.0);
+  panel->setProperty("selTrack", 1);
+  panel->setProperty("graphMode", true);
+  settle();
+  QQuickItem *graph = box("graphView");
+  ASSERT_NE(graph, nullptr);
+  const auto place = [&](double time, double value) {
+    QVariant x, y;
+    QMetaObject::invokeMethod(graph, "xAt", Q_RETURN_ARG(QVariant, x),
+                              Q_ARG(QVariant, time));
+    QMetaObject::invokeMethod(graph, "yAt", Q_RETURN_ARG(QVariant, y),
+                              Q_ARG(QVariant, value));
+    return graph->mapToScene({x.toDouble(), y.toDouble()}).toPoint();
+  };
+  const auto keys = [&] {
+    return timeline->timeline()
+        .tracks()[1]
+        .clips[0]
+        .animation.tracks()[0]
+        .channels()[0]
+        .keys();
+  };
+  drag(place(0.5, 0.9), place(2.5, 2.5), Qt::ShiftModifier);
+  EXPECT_EQ(panel->property("selKeys").toList().size(), 2);
+  // In time alone.
+  drag(place(1.0, 1.0), place(2.0, 3.0), Qt::AltModifier);
+  ASSERT_EQ(keys().size(), 3u);
+  EXPECT_NEAR(keys()[0].time, 2.0, 0.01);
+  EXPECT_NEAR(keys()[1].time, 3.0, 0.01);
+  EXPECT_EQ(keys()[0].value, 1.0);
+  EXPECT_EQ(panel->property("selKeys").toList().size(), 2);
+  if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
+      !file.isEmpty()) {
+    QTest::qWait(50);
+    EXPECT_TRUE(window.grabWindow().save(file));
+  }
+  // One alone in value too.
+  QTest::mouseClick(&window, Qt::LeftButton, {}, place(3.0, 2.0));
+  settle();
+  EXPECT_EQ(panel->property("selKeys").toList().size(), 1);
+  drag(place(3.0, 2.0), place(3.0, 3.0), Qt::AltModifier);
+  EXPECT_NEAR(keys()[1].value, 3.0, 0.1);
 }

@@ -42,7 +42,9 @@
 #include "PhFakeShaderCompiler.hpp"
 #include "PhTestScripts.hpp"
 
+#include <QClipboard>
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QStringList>
 #include <QVariantMap>
 #include <chrono>
@@ -93,6 +95,12 @@ QVariantList keysOf(const PhTimelineModel &model, int track,
     if (p.toMap()["path"].toString() == path)
       return p.toMap()["keys"].toList();
   return {};
+}
+
+// A key as the panel says it, of a track's one clip.
+QVariant keyRef(int track, const QString &path, double local) {
+  return QVariantMap{
+      {"track", track}, {"clip", 0}, {"path", path}, {"local", local}};
 }
 
 // What "Add Property" offers for a track, in its order.
@@ -433,7 +441,7 @@ TEST_F(PhTimelineModelTest, AnAnimationsClipIsEditedInItsAsset) {
   EXPECT_EQ(trackAt(model, 0)["target"].toString().toStdString(), cube->id());
   EXPECT_EQ(keysOf(model, 0, "position").size(), 2);
 
-  model.moveKeys(0, 0, "position", 2.0, 1.5);
+  model.moveKeys({keyRef(0, "position", 2.0)}, -0.5);
   settle();
   EXPECT_DOUBLE_EQ(clip->length(), 1.5);
   model.setTimelineDuration(4.0);
@@ -655,6 +663,110 @@ TEST_F(PhTimelineModelTest, ANodeIsAnimatedInOneStep) {
   EXPECT_TRUE(model.canAnimate());
 }
 
+// Several keys go together, each time as one step; and from the clipboard onto
+// the track that is selected, or the one of what they animated.
+TEST_F(PhTimelineModelTest, SeveralKeysAreMovedCopiedAndPasted) {
+  auto *timeline = addTimeline({cube->id(), other->id()});
+  open();
+  select(timeline->node());
+  QVariantList placed;
+  QObject::connect(&model, &PhTimelineModel::keysPlaced, &model,
+                   [&](const QVariantList &keys) { placed = keys; });
+  const auto times = [&](int track, const QString &path) {
+    std::vector<double> out;
+    for (const QVariant &key : keysOf(model, track, path))
+      out.push_back(key.toMap()["time"].toDouble());
+    return out;
+  };
+  using Times = std::vector<double>;
+  for (const double time : {0.0, 1.0}) {
+    model.setPlayhead(time);
+    model.addKey(0, "position");
+    model.addKey(0, "scale");
+  }
+  settle();
+  ASSERT_EQ(times(0, "position"), (Times{0.0, 1.0}));
+
+  const QVariantList last{keyRef(0, "position", 1.0), keyRef(0, "scale", 1.0)};
+  model.moveKeys(last, 1.0);
+  settle();
+  EXPECT_EQ(times(0, "position"), (Times{0.0, 2.0}));
+  EXPECT_EQ(times(0, "scale"), (Times{0.0, 2.0}));
+  EXPECT_EQ(placed, (QVariantList{keyRef(0, "position", 2.0),
+                                  keyRef(0, "scale", 2.0)}));
+  // Nowhere is no step.
+  model.moveKeys(placed, 0.0);
+  commands->undo();
+  settle();
+  EXPECT_EQ(times(0, "scale"), (Times{0.0, 1.0}));
+
+  // Copied, and pasted where the playhead is.
+  model.copyKeys({keyRef(0, "position", 0.0), keyRef(0, "position", 1.0),
+                  keyRef(0, "scale", 1.0)});
+  model.setPlayhead(3.0);
+  EXPECT_TRUE(model.pasteKeys(1, {}));
+  settle();
+  EXPECT_EQ(times(1, "position"), (Times{3.0, 4.0}));
+  EXPECT_EQ(times(1, "scale"), (Times{4.0}));
+  EXPECT_EQ(times(0, "position"), (Times{0.0, 1.0}));
+  EXPECT_EQ(placed.size(), 3);
+  EXPECT_TRUE(model.pasteKeys(-1, {}));
+  settle();
+  EXPECT_EQ(times(0, "position"), (Times{0.0, 1.0, 3.0, 4.0}));
+  commands->undo();
+  commands->undo();
+  settle();
+  EXPECT_EQ(times(0, "position"), (Times{0.0, 1.0}));
+  EXPECT_TRUE(times(1, "position").empty());
+
+  // Those of one property go onto another of its type; of another type, onto
+  // their own.
+  model.copyKeys({keyRef(0, "position", 1.0)});
+  model.setPlayhead(2.0);
+  EXPECT_TRUE(model.pasteKeys(0, "scale"));
+  settle();
+  EXPECT_EQ(times(0, "scale"), (Times{0.0, 1.0, 2.0}));
+  EXPECT_EQ(times(0, "position"), (Times{0.0, 1.0}));
+  EXPECT_TRUE(model.pasteKeys(0, "visible"));
+  settle();
+  EXPECT_EQ(times(0, "position"), (Times{0.0, 1.0, 2.0}));
+
+  // A track is made for what has none.
+  model.deleteTrack(0);
+  model.copyKeys({});
+  EXPECT_TRUE(model.pasteKeys(-1, {}));
+  settle();
+  ASSERT_EQ(model.tracks().size(), 2);
+  EXPECT_EQ(trackAt(model, 1)["target"].toString().toStdString(), cube->id());
+  EXPECT_EQ(times(1, "position"), (Times{2.0}));
+
+  QGuiApplication::clipboard()->setText("a text about something else");
+  EXPECT_FALSE(model.pasteKeys(-1, {}));
+}
+
+// And into a clip, onto the track of what its Animation reaches.
+TEST_F(PhTimelineModelTest, KeysAreCopiedBetweenATimelineAndAClip) {
+  const auto clip = clipAsset(positionClip(), "Slide");
+  animationOn(cube)->setClip(clip);
+  auto *timeline = addTimeline({other->id()});
+  open();
+  select(cube);
+  model.copyKeys({keyRef(0, "position", 0.0), keyRef(0, "position", 2.0)});
+  model.setPlayhead(5.0);
+  EXPECT_TRUE(model.pasteKeys(0, {}));
+  settle();
+  EXPECT_EQ(keysOf(model, 0, "position").size(), 4);
+  EXPECT_DOUBLE_EQ(clip->length(), 7.0);
+
+  select(timeline->node());
+  model.setPlayhead(1.0);
+  EXPECT_TRUE(model.pasteKeys(0, {}));
+  settle();
+  const auto keys = keysOf(model, 0, "position");
+  ASSERT_EQ(keys.size(), 2);
+  EXPECT_EQ(keys[1].toMap()["time"].toDouble(), 3.0);
+}
+
 // A clip that came with a model is shown, and edited as a copy.
 TEST_F(PhTimelineModelTest, AModelsClipIsEditedAsACopy) {
   auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
@@ -672,7 +784,7 @@ TEST_F(PhTimelineModelTest, AModelsClipIsEditedAsACopy) {
   select(cube);
   EXPECT_TRUE(model.showsClip());
   EXPECT_TRUE(model.readOnly());
-  model.moveKeys(0, 0, "position", 2.0, 1.5);
+  model.moveKeys({keyRef(0, "position", 2.0)}, -0.5);
   model.setLoop(true);
   settle();
   EXPECT_DOUBLE_EQ(walk->length(), 2.0);
@@ -1155,7 +1267,9 @@ TEST_F(PhTimelineModelTest, TheTempoIsSetTakenFromTheClockAndUndone) {
 int main(int argc, char **argv) {
   // The snapshots under test arrive as queued connections, and without a
   // QCoreApplication processEvents() delivers nothing.
-  QCoreApplication app(argc, argv);
+  // For its clipboard, one of its own: not that of whoever runs this.
+  qputenv("QT_QPA_PLATFORM", "offscreen");
+  QGuiApplication app(argc, argv);
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }

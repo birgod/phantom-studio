@@ -3,6 +3,7 @@
 #include "common/PhEditorApi.hpp"
 #include "common/PhSelectionModel.hpp"
 #include "timeline/PhAutoKey.hpp"
+#include "timeline/PhKeyEdits.hpp"
 #include "timeline/PhTimelineOwner.hpp"
 
 #include <QElapsedTimer>
@@ -217,11 +218,16 @@ public:
   Q_INVOKABLE void setTrackTarget(int track, const QString &objectId);
   // Keys the target's current value of `path` at the playhead.
   Q_INVOKABLE void addKey(int track, const QString &path);
-  // An empty path moves / deletes the keys of every property at that time.
-  Q_INVOKABLE void moveKeys(int track, int clip, const QString &path,
-                            double from, double to);
-  Q_INVOKABLE void deleteKeys(int track, int clip, const QString &path,
-                              double time);
+  // Keys are {track, clip, path, local}, `local` by the clip's own time. Moved
+  // by as many seconds of the timeline.
+  Q_INVOKABLE void moveKeys(const QVariantList &keys, double by);
+  Q_INVOKABLE void deleteKeys(const QVariantList &keys);
+  // On the clipboard, and from it to the playhead: those of one track onto
+  // `track`, else each onto the track of what it animates. Those of one
+  // property onto `path` when that is given and of the same type. False when
+  // the clipboard has none.
+  Q_INVOKABLE void copyKeys(const QVariantList &keys);
+  Q_INVOKABLE bool pasteKeys(int track, const QString &path);
   Q_INVOKABLE void moveChannelKey(int track, int clip, const QString &path,
                                   int channel, double from, double to,
                                   double value);
@@ -237,8 +243,8 @@ public:
   Q_INVOKABLE void showTrackMenu(int track);
   Q_INVOKABLE void showAddTrackMenu();
   Q_INVOKABLE void showPropertyMenu(int track, const QString &path);
-  Q_INVOKABLE void showKeyMenu(int track, int clip, const QString &path,
-                               double time);
+  // Of all of them, opened on the last.
+  Q_INVOKABLE void showKeyMenu(const QVariantList &keys);
 
 signals:
   void changed();
@@ -249,6 +255,8 @@ signals:
   void clipSelectionRequested(int track, int clip);
   void trackRenameRequested(int track);
   void trackExpandRequested(int track);
+  // The keys an edit moved or put in, where they are now.
+  void keysPlaced(const QVariantList &keys);
   // The node of a timeline a clip plays is to be selected, and so shown here.
   void nodeRequested(const QString &nodeId, const QString &sceneId);
 
@@ -297,9 +305,14 @@ private:
     Keep, // what is there, also what was set by hand and is on no key yet
   };
   void postTimelineEdit(std::function<bool(PhScene &, PhTimeline &)> edit,
-                        After after = After::Show);
+                        After after = After::Show,
+                        std::function<void()> published = {});
+  // One that answers which keys it left where (keysPlaced).
+  void postKeysEdit(
+      std::function<bool(PhScene &, PhTimeline &, PhKeyEdits::Keys &placed)>
+          edit);
   // Puts the scene where the playhead is, by what was edited.
-  void showEdited();
+  void showEdited(std::function<void()> published = {});
   void publishSnapshot(Snapshot snapshot);
   // Has the keys made where the playhead is, of what is shown now.
   void aimAutoKey();
@@ -315,6 +328,7 @@ private:
   // The "add a clip here" entries of a lane's menu: one per candidate, or a
   // marker, or a disabled line saying there is nothing to add.
   void addClipActions(QMenu &menu, int track, double time);
+  void addPasteAction(QMenu &menu, int track, const QString &path);
 
   PhCommandServer *_cs = nullptr;
   uint64_t _historyCallbackId = 0;

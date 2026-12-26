@@ -44,7 +44,9 @@
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
 
+#include <QClipboard>
 #include <QCursor>
+#include <QGuiApplication>
 #include <QIcon>
 #include <QMenu>
 #include <QPainter>
@@ -55,6 +57,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -72,6 +75,24 @@ constexpr int kCurveSamples = 96;
 constexpr int kEaseSamples = 32;
 // Two key times this close are one key.
 constexpr double kKeyEpsilon = 1e-6;
+
+// Keys as the panel says them.
+PhKeyEdits::Keys keysOf(const QVariantList &keys) {
+  PhKeyEdits::Keys out;
+  for (const QVariant &each : keys) {
+    const QVariantMap key = each.toMap();
+    out.push_back({key["track"].toInt(), key["clip"].toInt(),
+                   key["path"].toString().toStdString(),
+                   key["local"].toDouble()});
+  }
+  return out;
+}
+
+std::optional<PhTimeline> copiedKeys() {
+  const auto *clipboard = QGuiApplication::clipboard();
+  return clipboard ? PhKeyEdits::fromText(clipboard->text().toStdString())
+                   : std::nullopt;
+}
 
 template <typename F> void transportOf(PhObject *owner, F &&f) {
   if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
@@ -159,6 +180,56 @@ PhObject *targetOf(PhScene &scene, const std::string &id) {
   PhAnimationBinding binding("current[]", id);
   binding.resolve(&scene);
   return binding.object();
+}
+
+// Which track of `timeline`, what `owner` plays, copied keys go on: `chosen`
+// when it is one they can, else the one for what they animate, made when there
+// is none. What cannot be keyed there is taken out of them; -1 when that is
+// all.
+int trackForKeys(PhScene &scene, PhObject *owner, PhTimeline &timeline,
+                 PhTimelineTrack &copied, int chosen, const std::string &path) {
+  const auto &tracks = timeline.tracks();
+  const int count = static_cast<int>(tracks.size());
+  int index = -1;
+  if (chosen >= 0 && chosen < count &&
+      tracks[static_cast<size_t>(chosen)].kind ==
+          PhTimelineTrackKind::Animation)
+    index = chosen;
+  for (int i = 0; i < count && index < 0; ++i)
+    if (const auto &each = tracks[static_cast<size_t>(i)];
+        each.kind == PhTimelineTrackKind::Animation && !copied.target.empty() &&
+        each.target == copied.target)
+      index = i;
+
+  PhObject *object =
+      targetOf(scene, index < 0 ? copied.target
+                                : tracks[static_cast<size_t>(index)].target);
+  if (index < 0 && !object)
+    return -1;
+  PhAnimationClip &keys = copied.clips[0].animation;
+  auto properties = keys.tracks();
+  if (object)
+    std::erase_if(properties, [&](PhAnimationTrack &property) {
+      const auto takes = [&](const std::string &at) {
+        const auto keyable = keyableAt(*object, at);
+        return keyable && keyable->first == property.typeName();
+      };
+      if (properties.size() == 1 && !path.empty() && takes(path))
+        property.setPath(path);
+      return !takes(property.path());
+    });
+  const bool any = !properties.empty();
+  keys.setTracks(std::move(properties));
+  if (!any || index >= 0)
+    return any ? index : -1;
+
+  if (auto *host = dynamic_cast<PhAnimationHost *>(owner))
+    return PhClipTimeline::objectTrack(timeline, *host, *object);
+  if (!isTimeline(owner))
+    return -1;
+  timeline.addTrack(PhTimelineTrackKind::Animation, copied.name).target =
+      copied.target;
+  return count;
 }
 
 const PhTimelinePlayer *playerOf(PhObject *obj) {
@@ -830,7 +901,8 @@ QString PhTimelineModel::timecodeAt(double seconds) const {
 // the edit and refresh the snapshot. A timeline is taken whole, by the asset
 // when one plays; a clip takes back its keys and its length.
 void PhTimelineModel::postTimelineEdit(
-    std::function<bool(PhScene &, PhTimeline &)> edit, After after) {
+    std::function<bool(PhScene &, PhTimeline &)> edit, After after,
+    std::function<void()> published) {
   auto rt = runtime();
   if (!rt || !_cs)
     return;
@@ -841,12 +913,33 @@ void PhTimelineModel::postTimelineEdit(
       },
       _cs, true, "Edit " + _snapshot.name.toStdString());
   if (after == After::Show)
-    showEdited();
+    showEdited(std::move(published));
   else
-    refresh();
+    runAndSnapshot({}, std::move(published));
 }
 
-void PhTimelineModel::showEdited() {
+void PhTimelineModel::postKeysEdit(
+    std::function<bool(PhScene &, PhTimeline &, PhKeyEdits::Keys &)> edit) {
+  // Filled on the scene's thread, and read here once that is done.
+  auto placed = std::make_shared<PhKeyEdits::Keys>();
+  postTimelineEdit(
+      [edit = std::move(edit), placed](PhScene &scene, PhTimeline &tl) {
+        return edit(scene, tl, *placed);
+      },
+      After::Show,
+      [this, placed] {
+        QVariantList keys;
+        for (const PhKeyEdits::Key &key : *placed) {
+          keys.push_back(QVariantMap{{"track", key.track},
+                                     {"clip", key.clip},
+                                     {"path", QString::fromStdString(key.path)},
+                                     {"local", key.time}});
+        }
+        emit keysPlaced(keys);
+      });
+}
+
+void PhTimelineModel::showEdited(std::function<void()> published) {
   auto rt = runtime();
   if (!rt)
     return;
@@ -854,7 +947,7 @@ void PhTimelineModel::showEdited() {
     if (auto *owner = findOwner(scene, selected))
       scrub(owner, playhead);
   });
-  refresh();
+  runAndSnapshot({}, std::move(published));
 }
 
 void PhTimelineModel::setPlayhead(double time) {
@@ -1236,20 +1329,51 @@ void PhTimelineModel::addKey(int track, const QString &path) {
   emit trackExpandRequested(track);
 }
 
-void PhTimelineModel::moveKeys(int track, int clip, const QString &path,
-                               double from, double to) {
-  const std::string p = path.toStdString();
-  postTimelineEdit([track, clip, p, from, to](PhScene &, PhTimeline &tl) {
-    return PhTimelineEdits::moveKeys(tl, track, clip, p, from, to);
+void PhTimelineModel::moveKeys(const QVariantList &keys, double by) {
+  postKeysEdit([moved = keysOf(keys), by](PhScene &, PhTimeline &tl,
+                                          PhKeyEdits::Keys &placed) mutable {
+    const bool changed = PhKeyEdits::move(tl, moved, by);
+    placed = moved;
+    return changed;
   });
 }
 
-void PhTimelineModel::deleteKeys(int track, int clip, const QString &path,
-                                 double time) {
-  const std::string p = path.toStdString();
-  postTimelineEdit([track, clip, p, time](PhScene &, PhTimeline &tl) {
-    return PhTimelineEdits::deleteKeys(tl, track, clip, p, time);
+void PhTimelineModel::deleteKeys(const QVariantList &keys) {
+  postTimelineEdit([keys = keysOf(keys)](PhScene &, PhTimeline &tl) {
+    return PhKeyEdits::remove(tl, keys);
   });
+}
+
+void PhTimelineModel::copyKeys(const QVariantList &keys) {
+  auto rt = runtime();
+  std::string text;
+  if (rt)
+    rt->runTaskSync([&](PhScene &scene) {
+      if (PhObject *owner = findOwner(scene, _selected))
+        text = PhKeyEdits::toText(
+            PhKeyEdits::copy(timelineOf(owner), keysOf(keys)));
+    });
+  if (auto *clipboard = QGuiApplication::clipboard();
+      clipboard && !text.empty())
+    clipboard->setText(QString::fromStdString(text));
+}
+
+bool PhTimelineModel::pasteKeys(int track, const QString &path) {
+  auto copied = copiedKeys();
+  if (!copied || !_snapshot.hasTarget || _snapshot.readOnly)
+    return false;
+  postKeysEdit([copied = std::move(*copied), track, path = path.toStdString(),
+                time = _playhead, selected = _selected](
+                   PhScene &scene, PhTimeline &tl, PhKeyEdits::Keys &placed) {
+    placed = PhKeyEdits::paste(
+        tl, copied, time, [&](PhTimeline &to, PhTimelineTrack &from) {
+          const bool one = copied.tracks().size() == 1;
+          return trackForKeys(scene, findOwner(scene, selected), to, from,
+                              one ? track : -1, one ? path : std::string{});
+        });
+    return !placed.empty();
+  });
+  return true;
 }
 
 void PhTimelineModel::moveChannelKey(int track, int clip, const QString &path,
@@ -1748,7 +1872,19 @@ void PhTimelineModel::showLaneMenu(int track, double time) {
   }
   menu->addAction(tr("Move Playhead Here"), this,
                   [this, time] { setPlayhead(time); });
+  if (static_cast<PhTimelineTrackKind>(trackAt(track)["kind"].toInt()) ==
+      PhTimelineTrackKind::Animation)
+    addPasteAction(*menu, track, {});
   menu->popup(QCursor::pos());
+}
+
+void PhTimelineModel::addPasteAction(QMenu &menu, int track,
+                                     const QString &path) {
+  QAction *paste =
+      menu.addAction(tr("Paste Keys at Playhead"), this,
+                     [this, track, path] { pasteKeys(track, path); });
+  paste->setShortcut(QKeySequence::Paste);
+  paste->setEnabled(!_snapshot.readOnly && copiedKeys().has_value());
 }
 
 void PhTimelineModel::showAddTrackMenu() {
@@ -1861,46 +1997,54 @@ void PhTimelineModel::showPropertyMenu(int track, const QString &path) {
   menu->addAction(tr("Add Key at Playhead"), this,
                   [this, track, path] { addKey(track, path); })
       ->setEnabled(hasTarget);
+  addPasteAction(*menu, track, path);
   menu->addSeparator();
   menu->addAction(tr("Remove Property"), this,
                   [this, track, path] { removeProperty(track, path); });
   menu->popup(QCursor::pos());
 }
 
-void PhTimelineModel::showKeyMenu(int track, int clip, const QString &path,
-                                  double time) {
-  const QVariantList clips = trackAt(track)["clips"].toList();
-  if (clip < 0 || clip >= clips.size())
+void PhTimelineModel::showKeyMenu(const QVariantList &keys) {
+  // Each as the snapshot has it.
+  QVariantList shown;
+  for (const PhKeyEdits::Key &wanted : keysOf(keys))
+    for (const QVariant &property :
+         trackAt(wanted.track)["properties"].toList())
+      if (const QVariantMap row = property.toMap();
+          row["path"].toString().toStdString() == wanted.path)
+        for (const QVariant &each : row["keys"].toList())
+          if (const QVariantMap key = each.toMap();
+              key["clip"] == wanted.clip &&
+              std::abs(key["local"].toDouble() - wanted.time) < kKeyEpsilon)
+            shown.push_back(key);
+  if (shown.isEmpty())
     return;
-  const QVariantMap c = clips[clip].toMap();
-  const double at = c["start"].toDouble() + time / c["timeScale"].toDouble();
-  const std::string p = path.toStdString();
+  const double at = shown.back().toMap()["time"].toDouble();
 
   auto *menu = new QMenu(qobject_cast<QWidget *>(QObject::parent()));
   menu->setAttribute(Qt::WA_DeleteOnClose);
   menu->addAction(tr("Move Playhead to Key"), this,
                   [this, at] { setPlayhead(at); });
   menu->addSeparator();
-  // What it does now.
-  int interpNow = -1, easingNow = -1;
-  for (const QVariant &property : trackAt(track)["properties"].toList())
-    if (const QVariantMap row = property.toMap(); row["path"] == path)
-      for (const QVariant &each : row["keys"].toList())
-        if (const QVariantMap key = each.toMap();
-            key["clip"] == clip &&
-            std::abs(key["local"].toDouble() - time) < kKeyEpsilon) {
-          interpNow = key["interp"].toInt();
-          easingNow = key["easing"].toInt();
-        }
+  // What they do now, when it is the same.
+  const auto now = [&](const char *what) {
+    const int first = shown[0].toMap()[what].toInt();
+    return std::ranges::all_of(shown,
+                               [&](const QVariant &key) {
+                                 return key.toMap()[what].toInt() == first;
+                               })
+               ? first
+               : -1;
+  };
+  const int interpNow = now("interp"), easingNow = now("easing");
   const auto add = [&](QMenu *to, const QString &name, PhKeyInterp interp,
                        std::optional<PhKeyEase> ease = {}) {
-    QAction *action =
-        to->addAction(name, this, [this, track, clip, p, time, interp, ease] {
-          postTimelineEdit([=](PhScene &, PhTimeline &tl) {
-            return PhTimelineEdits::setKeyInterp(tl, track, clip, p, time,
-                                                 interp, ease);
+    QAction *action = to->addAction(name, this, [this, keys, interp, ease] {
+      postTimelineEdit(
+          [keys = keysOf(keys), interp, ease](PhScene &, PhTimeline &tl) {
+            return PhKeyEdits::setInterp(tl, keys, interp, ease);
           });
-        });
+    });
     action->setCheckable(true);
     action->setChecked(interpNow == static_cast<int>(interp) &&
                        (interp != PhKeyInterp::Eased ||
@@ -1941,16 +2085,24 @@ void PhTimelineModel::showKeyMenu(int track, int clip, const QString &path,
   addEases(tr("Ease In Out"), [](const auto &family) { return family.inOut; });
   // By handles in the graph, which begin as what it does now.
   std::optional<PhKeyEase> handles;
-  if (interpNow == static_cast<int>(PhKeyInterp::Eased))
+  if (interpNow == static_cast<int>(PhKeyInterp::Eased) && easingNow >= 0)
     handles = PhKeyEase::like(static_cast<PhTweenEasing>(easingNow));
   else if (interpNow == static_cast<int>(PhKeyInterp::Linear))
     handles = PhKeyEase::like(PhTweenEasing::Linear);
   add(menu, tr("Custom Curve"), PhKeyInterp::Handles, handles);
   menu->addSeparator();
+  menu->addAction(tr("Cut"), this,
+                  [this, keys] {
+                    copyKeys(keys);
+                    deleteKeys(keys);
+                  })
+      ->setShortcut(QKeySequence::Cut);
+  menu->addAction(tr("Copy"), this, [this, keys] { copyKeys(keys); })
+      ->setShortcut(QKeySequence::Copy);
   QAction *del =
-      menu->addAction(tr("Delete Key"), this, [this, track, clip, path, time] {
-        deleteKeys(track, clip, path, time);
-      });
+      menu->addAction(shown.size() > 1 ? tr("Delete %1 Keys").arg(shown.size())
+                                       : tr("Delete Key"),
+                      this, [this, keys] { deleteKeys(keys); });
   del->setShortcut(QKeySequence::Delete);
   menu->popup(QCursor::pos());
 }

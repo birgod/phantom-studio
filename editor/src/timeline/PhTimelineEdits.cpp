@@ -351,46 +351,6 @@ bool addKey(PhTimeline &timeline, int track, double time,
   return true;
 }
 
-bool moveKeys(PhTimeline &timeline, int track, int clip,
-              const std::string &path, double from, double to) {
-  auto tracks = timeline.tracks();
-  PhTimelineClip *c = clipIn(tracks, track, clip);
-  to = std::max(to, 0.0);
-  if (!c || std::abs(from - to) < kKeyEpsilon)
-    return false;
-  const bool changed = forChannels(*c, path, [&](PhAnimationChannel &ch) {
-    const int i = keyAt(ch, from);
-    if (i < 0)
-      return false;
-    PhKeyframe key = ch.keys()[static_cast<size_t>(i)];
-    ch.removeKey(static_cast<size_t>(i));
-    key.time = to;
-    ch.insertKey(key);
-    return true;
-  });
-  if (changed)
-    timeline.setTracks(std::move(tracks));
-  return changed;
-}
-
-bool deleteKeys(PhTimeline &timeline, int track, int clip,
-                const std::string &path, double time) {
-  auto tracks = timeline.tracks();
-  PhTimelineClip *c = clipIn(tracks, track, clip);
-  if (!c)
-    return false;
-  const bool changed = forChannels(*c, path, [&](PhAnimationChannel &ch) {
-    const int i = keyAt(ch, time);
-    if (i < 0)
-      return false;
-    ch.removeKey(static_cast<size_t>(i));
-    return true;
-  });
-  if (changed)
-    timeline.setTracks(std::move(tracks));
-  return changed;
-}
-
 bool setKeyInterp(PhTimeline &timeline, int track, int clip,
                   const std::string &path, double time, PhKeyInterp interp,
                   const std::optional<PhKeyEase> &ease) {

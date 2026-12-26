@@ -2,6 +2,7 @@
 
 #include "PhEditor.hpp"
 #include "PhEngine.hpp"
+#include "timeline/PhKeyEdits.hpp"
 #include <animation/PhTimeline.hpp>
 #include <reflection/PhVariant.hpp>
 
@@ -17,6 +18,8 @@ const bool g_engineAttached =
 } // namespace
 
 namespace {
+
+using PhKeyEdits::Keys;
 
 PhTimelineClip clipAt(double start, double duration,
                       const std::string &reference = {}) {
@@ -233,10 +236,12 @@ TEST(PhTimelineEdits, AKeyPastASizedClipStretchesItInItsOwnTime) {
                                        PhVariant(1.0)));
 }
 
-TEST(PhTimelineEdits, MovingAPropertysKeyMovesEveryChannelOfIt) {
+TEST(PhKeyEdits, MovingAPropertysKeyMovesEveryChannelOfIt) {
   PhTimeline timeline = animatedTimeline();
 
-  ASSERT_TRUE(PhTimelineEdits::moveKeys(timeline, 0, 0, "position", 1.0, 2.0));
+  Keys keys{{0, 0, "position", 1.0}};
+  ASSERT_TRUE(PhKeyEdits::move(timeline, keys, 1.0));
+  EXPECT_EQ(keys, (Keys{{0, 0, "position", 2.0}}));
   for (size_t c = 0; c < 3; ++c) {
     EXPECT_DOUBLE_EQ(channelOf(timeline, "position", c).keys()[1].time, 2.0);
     EXPECT_DOUBLE_EQ(channelOf(timeline, "position", c).keys()[1].value,
@@ -244,11 +249,145 @@ TEST(PhTimelineEdits, MovingAPropertysKeyMovesEveryChannelOfIt) {
   }
   // The other property's key at that time stays.
   EXPECT_DOUBLE_EQ(channelOf(timeline, "opacity", 0).keys()[0].time, 1.0);
-  EXPECT_FALSE(PhTimelineEdits::moveKeys(timeline, 0, 0, "position", 1.0, 3.0));
+  Keys gone{{0, 0, "position", 1.0}};
+  EXPECT_FALSE(PhKeyEdits::move(timeline, gone, 1.0));
+}
 
-  // No path: the key at that time on every property.
-  ASSERT_TRUE(PhTimelineEdits::moveKeys(timeline, 0, 0, "", 0.0, 0.25));
-  EXPECT_DOUBLE_EQ(channelOf(timeline, "position", 2).keys()[0].time, 0.25);
+TEST(PhKeyEdits, SeveralKeysMoveTogether) {
+  PhTimeline timeline = animatedTimeline();
+  // Onto where the next of them was, and past the one that stays.
+  timeline = [&] {
+    auto tracks = timeline.tracks();
+    auto &clip = tracks[0].clips[0];
+    clip.animation.setKeyframe("opacity", "float", 0, PhKeyframe(2.0, 0.75));
+    clip.animation.setKeyframe("opacity", "float", 0, PhKeyframe(3.0, 1.0));
+    // Twice as fast, a second of the timeline is two of its own.
+    PhTimelineClip fast;
+    fast.start = 5.0;
+    fast.timeScale = 2.0;
+    fast.animation.setKeyframe("opacity", "float", 0, PhKeyframe(4.0, 0.0));
+    tracks[0].clips.push_back(fast);
+    PhTimeline with;
+    with.setTracks(std::move(tracks));
+    return with;
+  }();
+  Keys keys{{0, 0, "opacity", 1.0},
+            {0, 0, "opacity", 2.0},
+            {0, 0, "position", 1.0},
+            {0, 1, "opacity", 4.0}};
+  ASSERT_TRUE(PhKeyEdits::move(timeline, keys, 1.0));
+  EXPECT_EQ(keys, (Keys{{0, 0, "opacity", 2.0},
+                        {0, 0, "opacity", 3.0},
+                        {0, 0, "position", 2.0},
+                        {0, 1, "opacity", 6.0}}));
+  const auto &opacity = channelOf(timeline, "opacity", 0).keys();
+  ASSERT_EQ(opacity.size(), 2u) << "one is where another was, and replaced it";
+  EXPECT_EQ(opacity[0].value, 0.5);
+  EXPECT_EQ(opacity[1].value, 0.75);
+  EXPECT_EQ(clipOf(timeline, 0, 1)
+                .animation.findTrack("opacity")
+                ->channels()[0]
+                .keys()[0]
+                .time,
+            6.0);
+
+  // Back as far as the first of them can, and the others as far apart.
+  ASSERT_TRUE(PhKeyEdits::move(timeline, keys, -10.0));
+  EXPECT_EQ(keys, (Keys{{0, 0, "opacity", 0.0},
+                        {0, 0, "opacity", 1.0},
+                        {0, 0, "position", 0.0},
+                        {0, 1, "opacity", 2.0}}));
+  EXPECT_FALSE(PhKeyEdits::move(timeline, keys, -1.0));
+}
+
+TEST(PhKeyEdits, KeysAreCopiedAsTextAndPasted) {
+  PhTimeline timeline = animatedTimeline();
+  const Keys all{
+      {0, 0, "position", 0.0}, {0, 0, "position", 1.0}, {0, 0, "opacity", 1.0}};
+  PhKeyEase ease;
+  ease.easing = PhTweenEasing::EaseOutBounce;
+  ASSERT_TRUE(
+      PhKeyEdits::setInterp(timeline, {all[0]}, PhKeyInterp::Eased, ease));
+  const PhTimeline before = timeline;
+  const auto copied =
+      PhKeyEdits::fromText(PhKeyEdits::toText(PhKeyEdits::copy(timeline, all)));
+  ASSERT_TRUE(copied);
+  ASSERT_EQ(copied->tracks().size(), 1u);
+  EXPECT_EQ(copied->tracks()[0].target, "cube");
+  EXPECT_FALSE(PhKeyEdits::fromText("phantomKeys, a word in a text"));
+  EXPECT_FALSE(PhKeyEdits::fromText(""));
+  EXPECT_EQ(PhKeyEdits::toText(PhKeyEdits::copy(timeline, {})), "");
+
+  // As far apart, and with their eases.
+  const auto onto = [](int track) {
+    return [track](PhTimeline &, PhTimelineTrack &) { return track; };
+  };
+  EXPECT_EQ(PhKeyEdits::paste(timeline, *copied, 3.0, onto(0)),
+            (Keys{{0, 0, "position", 3.0},
+                  {0, 0, "position", 4.0},
+                  {0, 0, "opacity", 4.0}}));
+  const auto &y = channelOf(timeline, "position", 1).keys();
+  ASSERT_EQ(y.size(), 4u);
+  EXPECT_EQ(y[2].ease, ease);
+  EXPECT_EQ(y[3].time, 4.0);
+  EXPECT_EQ(y[3].value, 2.0);
+
+  // Slower in a clip twice as fast, whose length reaches to the last of them.
+  timeline.addTrack(PhTimelineTrackKind::Animation);
+  auto tracks = timeline.tracks();
+  tracks[1].clips.push_back(clipAt(2.0, 1.5));
+  tracks[1].clips[0].timeScale = 2.0;
+  timeline.setTracks(tracks);
+  EXPECT_EQ(PhKeyEdits::paste(timeline, *copied, 3.0, onto(1)),
+            (Keys{{1, 0, "position", 2.0},
+                  {1, 0, "position", 4.0},
+                  {1, 0, "opacity", 4.0}}));
+  EXPECT_EQ(clipOf(timeline, 1, 0).duration, 2.0);
+
+  // Onto one that has the property as another type, that is left out; onto a
+  // track of another kind or none, all.
+  PhTimeline other;
+  other.addTrack(PhTimelineTrackKind::Animation).clips.emplace_back();
+  other.addTrack(PhTimelineTrackKind::Audio);
+  tracks = other.tracks();
+  tracks[0].clips[0].animation.setKeyframe("position", "float", 0, {0.0, 1.0});
+  other.setTracks(tracks);
+  EXPECT_EQ(PhKeyEdits::paste(other, *copied, 0.0, onto(0)),
+            (Keys{{0, 0, "opacity", 1.0}}));
+  EXPECT_TRUE(PhKeyEdits::paste(other, *copied, 0.0, onto(1)).empty());
+  EXPECT_TRUE(PhKeyEdits::paste(other, *copied, 0.0, onto(-1)).empty());
+
+  // Taken away, what is left is what was there.
+  ASSERT_TRUE(PhKeyEdits::remove(timeline, {{0, 0, "position", 3.0},
+                                            {0, 0, "position", 4.0},
+                                            {0, 0, "opacity", 4.0}}));
+  EXPECT_EQ(PhKeyEdits::toText(PhKeyEdits::copy(timeline, all)),
+            PhKeyEdits::toText(PhKeyEdits::copy(before, all)));
+  EXPECT_EQ(channelOf(timeline, "position", 0).keys().size(), 2u);
+  EXPECT_FALSE(PhKeyEdits::remove(timeline, {{0, 0, "position", 3.0}}));
+}
+
+// A key's slopes are by its clip's time.
+TEST(PhKeyEdits, ACurveIsAsSteepWhereItIsPasted) {
+  PhTimeline timeline;
+  auto &track = timeline.addTrack(PhTimelineTrackKind::Animation);
+  track.clips.push_back(clipAt(0.0, 0.0));
+  track.clips[0].timeScale = 2.0;
+  PhKeyframe steep(2.0, 1.0);
+  steep.interp = PhKeyInterp::Bezier;
+  steep.outTangent = 3.0;
+  track.clips[0].animation.setKeyframe("level", "float", 0, steep);
+  const PhTimeline copied = PhKeyEdits::copy(timeline, {{0, 0, "level", 2.0}});
+  EXPECT_EQ(copied.tracks()[0]
+                .clips[0]
+                .animation.tracks()[0]
+                .channels()[0]
+                .keys()[0]
+                .outTangent,
+            6.0);
+  PhKeyEdits::paste(timeline, copied, 4.0,
+                    [](PhTimeline &, PhTimelineTrack &) { return 0; });
+  EXPECT_EQ(channelOf(timeline, "level", 0).keys()[1].outTangent, 3.0);
 }
 
 TEST(PhTimelineEdits, KeysAreDeletedAndTheirInterpolationSet) {
@@ -261,10 +400,11 @@ TEST(PhTimelineEdits, KeysAreDeletedAndTheirInterpolationSet) {
   EXPECT_FALSE(PhTimelineEdits::setKeyInterp(timeline, 0, 0, "position", 1.0,
                                              PhKeyInterp::Constant));
 
-  ASSERT_TRUE(PhTimelineEdits::deleteKeys(timeline, 0, 0, "", 1.0));
+  const Keys last{{0, 0, "position", 1.0}, {0, 0, "opacity", 1.0}};
+  ASSERT_TRUE(PhKeyEdits::remove(timeline, last));
   EXPECT_EQ(channelOf(timeline, "position", 0).keys().size(), 1u);
   EXPECT_TRUE(channelOf(timeline, "opacity", 0).keys().empty());
-  EXPECT_FALSE(PhTimelineEdits::deleteKeys(timeline, 0, 0, "", 1.0));
+  EXPECT_FALSE(PhKeyEdits::remove(timeline, last));
 }
 
 TEST(PhTimelineEdits, AKeyIsEasedIntoTheNext) {
@@ -282,7 +422,8 @@ TEST(PhTimelineEdits, AKeyIsEasedIntoTheNext) {
                                             PhKeyInterp::Eased, ease));
 
   // It goes along where the key does.
-  ASSERT_TRUE(PhTimelineEdits::moveKeys(timeline, 0, 0, "position", 0.0, 0.5));
+  Keys first{{0, 0, "position", 0.0}};
+  ASSERT_TRUE(PhKeyEdits::move(timeline, first, 0.5));
   EXPECT_EQ(channelOf(timeline, "position", 2).keys()[0].ease, ease);
 
   // Its handles are one channel's, across no farther than the two keys.

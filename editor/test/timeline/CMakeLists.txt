@@ -24,7 +24,7 @@ target_include_directories(PhTimelineModelTest PRIVATE
     ${CMAKE_SOURCE_DIR}/engine/test/scripting)
 
 target_link_libraries(PhTimelineModelTest PRIVATE
-    PhEditor PhEngine Qt6::Core GTest::gtest)
+    PhEditor PhEngine Qt6::Gui GTest::gtest)
 
 set_target_properties(PhTimelineModelTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -32,6 +32,7 @@ set_target_properties(PhTimelineModelTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+ph_test_use_offscreen_platform(PhTimelineModelTest)
 ph_gtest_discover_tests(PhTimelineModelTest)
 
 # The panel itself, shown on such a scene and clicked.

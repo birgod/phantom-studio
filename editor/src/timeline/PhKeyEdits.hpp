@@ -1,0 +1,53 @@
+#pragma once
+
+#include "common/PhEditorApi.hpp"
+#include <animation/PhTimeline.hpp>
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// Edits of several keys of a timeline at once, whatever properties, tracks and
+// clips they are of: what PhTimelineEdits does with one. A value and nothing
+// else, as there.
+namespace PhKeyEdits {
+
+// A key of each channel of a property, by its clip's own time.
+struct Key {
+  int track = -1;
+  int clip = -1;
+  std::string path;
+  double time = 0.0;
+  bool operator==(const Key &) const = default;
+};
+using Keys = std::vector<Key>;
+
+// Moves them all by as many seconds of the timeline, no farther back than the
+// first of them can go, which is where its clip begins; a key where one of them
+// comes to is replaced. `keys` are then where they are.
+PH_EDITOR_API bool move(PhTimeline &timeline, Keys &keys, double by);
+PH_EDITOR_API bool remove(PhTimeline &timeline, const Keys &keys);
+// How each leads into the next one (PhTimelineEdits::setKeyInterp).
+PH_EDITOR_API bool setInterp(PhTimeline &timeline, const Keys &keys,
+                             PhKeyInterp interp,
+                             const std::optional<PhKeyEase> &ease = {});
+
+// The keys by themselves: an Animation track for each that has some, named and
+// pointed as that is, with one clip, in which the first key of all is at 0.
+PH_EDITOR_API PhTimeline copy(const PhTimeline &timeline, const Keys &keys);
+// Puts copied ones in, the first at `time`. `trackFor` answers which track one
+// of the copied goes on, -1 for none, and may add that to the timeline and
+// change what is to go there. A property that is keyed as another type there is
+// left out. Answers what was put in.
+using TrackFor = std::function<int(PhTimeline &, PhTimelineTrack &copied)>;
+PH_EDITOR_API Keys paste(PhTimeline &timeline, const PhTimeline &copied,
+                         double time, const TrackFor &trackFor);
+
+// Copied keys as text, for the clipboard; nothing of a text about something
+// else.
+PH_EDITOR_API std::string toText(const PhTimeline &copied);
+PH_EDITOR_API std::optional<PhTimeline> fromText(std::string_view text);
+
+} // namespace PhKeyEdits

@@ -81,15 +81,8 @@ int clipForKey(const PhTimeline &timeline, int track, double time);
 bool addKey(PhTimeline &timeline, int track, double time,
             const std::string &path, const std::string &typeName,
             const PhVariant &value);
-// Every channel's key of `path` at local time `from` moves to `to` (clamped
-// at 0); an empty path moves them on every path of the clip, as a summary row
-// of a property group does.
-bool moveKeys(PhTimeline &timeline, int track, int clip,
-              const std::string &path, double from, double to);
-bool deleteKeys(PhTimeline &timeline, int track, int clip,
-                const std::string &path, double time);
-// How the key leads into the next one: with `ease` where that has a part in
-// it, else with the one it has.
+// How the key of every channel leads into the next one: with `ease` where that
+// has a part in it, else with the one it has.
 bool setKeyInterp(PhTimeline &timeline, int track, int clip,
                   const std::string &path, double time, PhKeyInterp interp,
                   const std::optional<PhKeyEase> &ease = {});
