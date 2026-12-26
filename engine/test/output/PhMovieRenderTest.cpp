@@ -77,6 +77,7 @@ public:
   std::chrono::milliseconds delay{0};
   size_t failsAt = SIZE_MAX;
   bool light = false; // what it asks its pictures as
+  bool halfFloats = false;
 
   const char *name() const override { return "Memory"; }
   const std::vector<std::string> &extensions() const override {
@@ -87,6 +88,7 @@ public:
               std::string &) const override {
     if (light)
       format.color.transfer = PhColorTransfer::Linear;
+    format.halfFloats = halfFloats;
     return true;
   }
   std::unique_ptr<PhMovieWriter> create(const std::filesystem::path &,
@@ -108,7 +110,7 @@ private:
         return false;
       written.frames.emplace_back(
           rgba, rgba + size_t(written.format.width) * written.format.height *
-                           phMovieBytesPerPixel(written.format.color));
+                           phMovieBytesPerPixel(written.format));
       return true;
     }
     bool writeSound(const float *samples, int frames) override {
@@ -677,6 +679,32 @@ TEST_F(PhMovieRenderTest, LightIsWhatTheColoursStandFor) {
     EXPECT_NEAR(lightAt(frame, 10, 1), 1.0f, 0.002f);
     EXPECT_NEAR(lightAt(frame, 10, 2), 0.0f, 0.001f);
     EXPECT_EQ(lightAt(frame, 50, 1), 0.0f);
+  }
+}
+
+// A signal in half floats is the one in 8 bits, only finer; so is the mean of
+// several pictures.
+TEST_F(PhMovieRenderTest, ASignalMayBeAskedForInHalfFloats) {
+  for (const int samples : {1, 4}) {
+    if (samples > 1) {
+      TearDown();
+      SetUp();
+    }
+    settings.duration = 0.1;
+    settings.alpha = true;
+    settings.samples = samples;
+    codec->halfFloats = true;
+    canvasLayer->getComponent<PhCanvasLayerComponent>()->setBackgroundColor(
+        PhColor(0.0f, 0.0f, 0.0f, 0.0f));
+    addBox(PhColor(1.0f, 0.5f, 0.0f, 1.0f), 0.5f);
+    const PhDiagnostic result = phRenderMovie(settings);
+    ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+    const auto &frame = codec->written.frames.back();
+    ASSERT_EQ(frame.size(), size_t(kSize) * kSize * 8);
+    EXPECT_NEAR(lightAt(frame, 10, 0), 0.5f, 0.004f) << samples;
+    EXPECT_NEAR(lightAt(frame, 10, 1), 0.25f, 0.004f) << samples;
+    EXPECT_NEAR(lightAt(frame, 10, 3), 0.5f, 0.004f) << samples;
+    EXPECT_EQ(lightAt(frame, 50, 3), 0.0f) << samples;
   }
 }
 

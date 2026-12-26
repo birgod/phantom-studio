@@ -155,7 +155,7 @@ public:
     const size_t size =
         static_cast<size_t>(_format.width) *
         static_cast<size_t>(_format.height) *
-        static_cast<size_t>(phMovieBytesPerPixel(_format.color));
+        static_cast<size_t>(phMovieBytesPerPixel(_format));
     std::vector<uint8_t> picture(pixels, pixels + size);
     std::string name =
         PhFilePath::toUtf8(PhImageSequenceCodec::framePath(_path, _number++));

@@ -39,9 +39,10 @@
 //                                          project's settings (Export)
 //                  [--render <file>]       draw the show into a movie,
 //                                          every frame of it however long that
-//                                          takes, and stop: .mp4, or .png or
-//                                          .exr (linear light) for numbered
-//                                          pictures (shot.####.png) and a .wav.
+//                                          takes, and stop: .mp4, .mov (ProRes),
+//                                          or .png or .exr (linear light) for
+//                                          numbered pictures (shot.####.png)
+//                                          and a .wav.
 //                                          With it:
 //                    --duration <seconds>  how long (needed)
 //                    [--from <seconds>]    where in the show it begins
@@ -52,9 +53,9 @@
 //                    [--fps <rate>]        60, 59.94, 60000/1001 (default: the
 //                                          scene's)
 //                    [--bitrate <Mbps>]
-//                    [--color sdr|pq|hlg]  what an .mp4 carries (default: sdr)
+//                    [--color sdr|pq|hlg]  what a movie carries (default: sdr)
 //                    [--alpha]             keep what shows nothing see-through
-//                                          (.png, .exr)
+//                                          (.mov, .png, .exr)
 //                    [--samples <count>]   each frame the mean of so many
 //                                          pictures, up to 256 (default: 1):
 //                                          smooth edges, and what moves

@@ -113,7 +113,7 @@ const std::vector<std::string> &PhMp4MovieCodec::extensions() const {
 bool PhMp4MovieCodec::accept(const std::filesystem::path &,
                              PhMovieFormat &format, std::string &error) const {
   if (format.alpha)
-    error = "an MP4 holds nothing see-through; .png and .exr do";
+    error = "an MP4 holds nothing see-through; .mov, .png and .exr do";
   else if (format.width % 2 != 0 || format.height % 2 != 0)
     error = "an MP4's width and height are even numbers";
   else if (std::string why;

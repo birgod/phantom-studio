@@ -175,6 +175,19 @@ TEST_F(PhMovieRenderModelTest, TheFileFollowsTheFormatUntilItIsChosen) {
   EXPECT_EQ(model.file(), "project://renders/second.png");
 }
 
+TEST_F(PhMovieRenderModelTest, AMovIsOneFileThatMayBeSeeThroughOrHdr) {
+  PhMovieRenderModel model;
+  model.prepare(asset("Wall.asset"));
+  const int mov = indexOf(model.formats(), "MOV");
+  ASSERT_GE(mov, 0);
+  model.setFormat(mov);
+  EXPECT_TRUE(model.file().endsWith("/renders/Wall.mov"))
+      << model.file().toStdString();
+  EXPECT_TRUE(model.takesAlpha());
+  EXPECT_EQ(model.colors(), QStringList({"SDR", "HDR (PQ)", "HDR (HLG)"}));
+  EXPECT_TRUE(model.problem().isEmpty()) << model.problem().toStdString();
+}
+
 TEST_F(PhMovieRenderModelTest, TheSamplesStayWhateverIsRendered) {
   PhMovieRenderModel model;
   model.prepare(asset("Wall.asset"));

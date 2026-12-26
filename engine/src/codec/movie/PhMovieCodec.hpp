@@ -28,14 +28,35 @@ struct PhMovieFormat {
   // Whether what shows nothing is see-through. The colour is then given scaled
   // by its coverage; without, the coverage given means nothing.
   bool alpha = false;
+  // Whether the signal is given as half floats, for a format that keeps more
+  // of it than 8 bits. accept() asks for it.
+  bool halfFloats = false;
   // The number of the first frame, where the format numbers them.
   int64_t firstFrame = 0;
 };
 
-// How pictures of such a colour are given: four channels of 8 bits for SDR,
-// RGB10A2 words for PQ and HLG, half floats for light.
-inline constexpr int phMovieBytesPerPixel(const PhColorSpace &color) {
-  return color.transfer == PhColorTransfer::Linear ? 8 : 4;
+// How its pictures are given: four channels of 8 bits for SDR, RGB10A2 words
+// for PQ and HLG, half floats for light and for a signal that asks for them.
+inline constexpr int phMovieBytesPerPixel(const PhMovieFormat &format) {
+  return format.halfFloats || format.color.transfer == PhColorTransfer::Linear
+             ? 8
+             : 4;
+}
+
+// What files call a signal by (ITU-T H.273).
+struct PhMovieColorCodes {
+  int primaries = 1;
+  int transfer = 1;
+  int matrix = 1;
+};
+inline constexpr PhMovieColorCodes
+phMovieColorCodes(const PhColorSpace &color) {
+  const int wide = color.primaries == PhColorPrimaries::BT2020 ? 9 : 1;
+  return {wide,
+          color.transfer == PhColorTransfer::Pq    ? 16
+          : color.transfer == PhColorTransfer::Hlg ? 18
+                                                   : 1,
+          wide};
 }
 
 // A movie being written, on one thread. A frame's sound is given after it.

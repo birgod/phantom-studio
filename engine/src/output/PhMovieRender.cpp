@@ -221,10 +221,10 @@ public:
     _color = format.color;
     _alpha = format.alpha;
     _surface = device.newTexture();
-    _surface->setFormat(_color.isHdr() ? PhGpuTextureFormat::RGB10A2
-                        : _color.transfer == PhColorTransfer::Linear
-                            ? PhGpuTextureFormat::RGBA16F
-                            : PhGpuTextureFormat::RGBA8);
+    _pixelBytes = static_cast<size_t>(phMovieBytesPerPixel(format));
+    _surface->setFormat(_pixelBytes == 8 ? PhGpuTextureFormat::RGBA16F
+                        : _color.isHdr() ? PhGpuTextureFormat::RGB10A2
+                                         : PhGpuTextureFormat::RGBA8);
     _surface->setSize(static_cast<uint32_t>(format.width),
                       static_cast<uint32_t>(format.height));
     _surface->setUsage(PhGpuTextureUsage::ColorTarget |
@@ -232,8 +232,7 @@ public:
     if (!_surface->create())
       return "no GPU memory for the picture";
     _pixels.resize(static_cast<size_t>(format.width) *
-                   static_cast<size_t>(format.height) *
-                   static_cast<size_t>(phMovieBytesPerPixel(_color)));
+                   static_cast<size_t>(format.height) * _pixelBytes);
     if (ofSeveral)
       return _mean.open(device, format, *_surface);
     return {};
@@ -268,15 +267,14 @@ public:
 
   // Whether anything in the picture read last is see-through.
   bool isSeeThrough() const {
-    const size_t pixel = static_cast<size_t>(phMovieBytesPerPixel(_color));
-    if (pixel == 4) {
-      for (size_t i = 3; i < _pixels.size(); i += pixel)
+    if (_pixelBytes == 4) {
+      for (size_t i = 3; i < _pixels.size(); i += _pixelBytes)
         if (_pixels[i] != 255)
           return true;
       return false;
     }
     constexpr uint8_t kOne = 0x3c; // the high byte of a half's 1.0
-    for (size_t i = 7; i < _pixels.size(); i += pixel)
+    for (size_t i = 7; i < _pixels.size(); i += _pixelBytes)
       if (_pixels[i] < kOne)
         return true;
     return false;
@@ -288,6 +286,7 @@ private:
   Mean _mean;
   PhColorSpace _color;
   bool _alpha = false;
+  size_t _pixelBytes = 4;
   std::vector<uint8_t> _pixels;
 };
 

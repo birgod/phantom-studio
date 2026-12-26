@@ -371,6 +371,8 @@ type Codec.PlyCodec : PointCloudCodecInterface
 type Codec.PngCodec : ImageCodecInterface
   constructor()
 type Codec.PointCloudCodecInterface [abstract]
+type Codec.ProResCodec : MovieCodecInterface
+  constructor()
 type Codec.RadianceCodec : ImageCodecInterface
   constructor()
 type Codec.SplatCodecInterface [abstract]
