@@ -542,17 +542,25 @@ inline void ph3dMirrorDepth(Ph3dDecodeResult &result) {
     }
 }
 
-// The result as a pile of meshes in model space: each primitive moved to where
-// every node that draws it puts it (a copy per node, or as many as the node
-// has), and the hierarchy, skins, animations, cameras, lights and physics
-// dropped. For a reader that wants geometry only -- a robot's link mesh -- and
-// not a model to animate. A skinned mesh stays as it was bound.
-inline void ph3dFlatten(Ph3dDecodeResult &result) {
-  if (result.nodes.empty())
-    return;
-  std::vector<Eigen::Matrix4f> world(result.nodes.size());
-  for (size_t i = 0; i < result.nodes.size(); ++i) {
-    const Ph3dDecodeNode &node = result.nodes[i];
+// Where one of a node's copies stands, by the node.
+inline Eigen::Matrix4f ph3dCopyMatrix(const Ph3dDecodeCopies &copies,
+                                      size_t index) {
+  Eigen::Matrix4f at = Eigen::Matrix4f::Identity();
+  if (index < copies.rotations.size())
+    at.topLeftCorner<3, 3>() =
+        copies.rotations[index].toEigen().toRotationMatrix();
+  if (index < copies.scales.size())
+    at.topLeftCorner<3, 3>() *= copies.scales[index].toEigen().asDiagonal();
+  at.topRightCorner<3, 1>() = copies.positions[index].toEigen();
+  return at;
+}
+
+// Where each node stands in model space.
+inline std::vector<Eigen::Matrix4f>
+ph3dWorldMatrices(const std::vector<Ph3dDecodeNode> &nodes) {
+  std::vector<Eigen::Matrix4f> world(nodes.size());
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const Ph3dDecodeNode &node = nodes[i];
     Eigen::Matrix4f local = Eigen::Matrix4f::Identity();
     local.topLeftCorner<3, 3>() = node.rotation.toEigen().toRotationMatrix() *
                                   node.scale.toEigen().asDiagonal();
@@ -562,6 +570,18 @@ inline void ph3dFlatten(Ph3dDecodeResult &result) {
                    ? Eigen::Matrix4f(world[node.parent] * local)
                    : local;
   }
+  return world;
+}
+
+// The result as a pile of meshes in model space: each primitive moved to where
+// every node that draws it puts it (a copy per node, or as many as the node
+// has), and the hierarchy, skins, animations, cameras, lights and physics
+// dropped. For a reader that wants geometry only -- a robot's link mesh -- and
+// not a model to animate. A skinned mesh stays as it was bound.
+inline void ph3dFlatten(Ph3dDecodeResult &result) {
+  if (result.nodes.empty())
+    return;
+  const std::vector<Eigen::Matrix4f> world = ph3dWorldMatrices(result.nodes);
   std::vector<Ph3dDecodePrimitive> placed;
   const auto place = [&](int index, const Eigen::Matrix4f &at) {
     if (index < 0 || static_cast<size_t>(index) >= result.primitives.size())
@@ -601,17 +621,9 @@ inline void ph3dFlatten(Ph3dDecodeResult &result) {
       continue;
     }
     const Ph3dDecodeCopies &copies = result.copies[node.copies];
-    for (size_t c = 0; c < copies.positions.size(); ++c) {
-      Eigen::Matrix4f at = Eigen::Matrix4f::Identity();
-      if (c < copies.rotations.size())
-        at.topLeftCorner<3, 3>() =
-            copies.rotations[c].toEigen().toRotationMatrix();
-      if (c < copies.scales.size())
-        at.topLeftCorner<3, 3>() *= copies.scales[c].toEigen().asDiagonal();
-      at.topRightCorner<3, 1>() = copies.positions[c].toEigen();
+    for (size_t c = 0; c < copies.positions.size(); ++c)
       for (int index : node.primitives)
-        place(index, world[i] * at);
-    }
+        place(index, world[i] * ph3dCopyMatrix(copies, c));
   }
   result.primitives = std::move(placed);
   result.nodes.clear();

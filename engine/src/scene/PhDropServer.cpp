@@ -540,6 +540,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
         mats.push_back(std::move(m));
       mr->setMaterials(std::move(mats));
       node->addComponent(std::move(mr));
+      node->transform().setScale(container->scale());
       outcome.node3d = std::move(node);
       return outcome;
     }

@@ -384,8 +384,15 @@ buildContainer(const PhSceneContainer3dResource &container) {
 std::unique_ptr<PhNode3d> PhScene3dArchive::instantiateContainer(
     const PhSceneContainer3dResource &container) {
   std::unique_ptr<PhNode3d> root = buildContainer(container);
-  if (root)
-    container.finishInstance(*root);
+  if (!root)
+    return nullptr;
+  container.finishInstance(*root);
+  // As someone who scales the whole model by hand would.
+  if (const float scale = container.scale(); scale != 1.0f) {
+    PhTransformf &at = root->transform();
+    at.setPosition(at.position() * scale);
+    at.setScale(at.scale() * scale);
+  }
   return root;
 }
 

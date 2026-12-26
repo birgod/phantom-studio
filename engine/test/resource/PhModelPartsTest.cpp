@@ -1,4 +1,5 @@
 #include <codec/3d/Ph3dCodec.hpp>
+#include <codec/3d/PhModelBounds.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/3d/PhCollisionShapeResource.hpp>
 #include <resource/3d/PhCopyPlaces3dResource.hpp>
@@ -19,6 +20,7 @@
 #include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
 #include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
 
+#include <cmath>
 #include <map>
 #include <string>
 #include <utility>
@@ -222,6 +224,80 @@ TEST(PhModelParts, StandWhereTheirNodesDo) {
   EXPECT_FLOAT_EQ(dish->areaHeight(), 0.5f);
   EXPECT_EQ(root->findByPath("None")->getComponent<PhLightComponent3d>(),
             nullptr);
+}
+
+// It is the model that is scaled, wherever its nodes are; its meshes are the
+// file's.
+TEST(PhModelParts, StandAsLargeAsTheModelIsSaidToBe) {
+  PartsModel model;
+  Ph3dDecodeResult &file = model.codec.file;
+  file.primitives = {triangle("Top", 100.0f)};
+  file.nodes.resize(2);
+  file.nodes[0].name = "Table";
+  file.nodes[0].primitives = {0};
+  file.nodes[0].position = PhVector3f(300.0f, 0.0f, 0.0f);
+  file.nodes[0].scale = PhVector3f(2.0f, 2.0f, 2.0f);
+  file.nodes[1].name = "Top";
+  file.nodes[1].parent = 0;
+  file.nodes[1].position = PhVector3f(0.0f, 50.0f, 0.0f);
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  for (const float wrong : {0.0f, -1.0f, std::nanf("")})
+    model.setScale(wrong);
+  EXPECT_FLOAT_EQ(model.scale(), 1.0f);
+  const auto topOf = [&model] {
+    const auto root = PhScene3dArchive::instantiateContainer(model);
+    PhNode3d *top = root->findByPath("Top");
+    if (!top)
+      top = root->findByPath("Table/Top");
+    return (top->worldMatrix().toEigen() * Eigen::Vector4f(1, 0, 0, 1))
+        .head<3>()
+        .eval();
+  };
+  const Eigen::Vector3f before = topOf();
+  EXPECT_FLOAT_EQ(before.x(), 302.0f);
+  EXPECT_FLOAT_EQ(before.y(), 100.0f);
+  model.setScale(0.01f);
+  EXPECT_TRUE(topOf().isApprox(before * 0.01f, 1e-5f)) << topOf();
+  EXPECT_FLOAT_EQ(xOf(model, "meshes/Top"), 100.0f);
+}
+
+TEST(PhModelBounds, HoldEverythingThatIsDrawn) {
+  Ph3dDecodeResult file;
+  EXPECT_FALSE(ph3dBounds(file).isValid());
+  file.primitives = {triangle("", 2.0f)};
+  EXPECT_FLOAT_EQ(ph3dBounds(file).max.x(), 2.0f);
+
+  // Where a node and the one above it put it; what no node draws is not there.
+  file.primitives.push_back(triangle("", 1000.0f));
+  file.nodes.resize(2);
+  file.nodes[0].scale = PhVector3f(0.5f, 0.5f, 0.5f);
+  file.nodes[1].parent = 0;
+  file.nodes[1].position = PhVector3f(4.0f, 6.0f, 0.0f);
+  file.nodes[1].primitives = {0};
+  PhAABB bounds = ph3dBounds(file);
+  EXPECT_FLOAT_EQ(bounds.min.x(), 2.0f);
+  EXPECT_FLOAT_EQ(bounds.max.x(), 3.0f);
+  EXPECT_FLOAT_EQ(bounds.max.y(), 3.0f);
+
+  // Many times over.
+  file.copies.resize(1);
+  file.copies[0].positions = {PhVector3f(0.0f, 0.0f, 0.0f),
+                              PhVector3f(0.0f, 0.0f, 20.0f)};
+  file.nodes[1].copies = 0;
+  bounds = ph3dBounds(file);
+  EXPECT_FLOAT_EQ(bounds.min.z(), 0.0f);
+  EXPECT_FLOAT_EQ(bounds.max.z(), 10.0f);
+  file.nodes[1].copies = -1;
+
+  // A skinned one is where its joints are, not the node that draws it.
+  file.skins.resize(1);
+  file.skins[0].joints = {0};
+  file.nodes[1].skin = 0;
+  file.primitives[0].mesh.joints.resize(3);
+  file.primitives[0].mesh.weights.resize(3, PhVector4f(1.0f, 0, 0, 0));
+  bounds = ph3dBounds(file);
+  EXPECT_FLOAT_EQ(bounds.min.x(), 0.0f);
+  EXPECT_FLOAT_EQ(bounds.max.x(), 1.0f);
 }
 
 // What refers to a skin finds it again by what the file calls it.

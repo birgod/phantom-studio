@@ -20,6 +20,7 @@ struct PhUrdfPose;
 class PhUrdfContainer3dResource : public PhSceneContainer3dResource {
 public:
   bool loadSource(const std::string &path) override;
+  bool isScalable() const override { return false; }
 
   // Container-local ids for the `index`th visual of `link`, and for the
   // material drawing its sub-mesh `slot`.

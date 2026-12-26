@@ -64,6 +64,7 @@ struct PhSceneContainer3dResource::Impl {
   std::mutex refillMutex;
   std::map<std::string, PhVariant> variants;
   std::vector<Ph3dDecodeVariantSet> variantSets;
+  float scale = 1.0f;
   // Every part there has been, by the id it is published under: one a variant
   // leaves out is itself again when it comes back.
   std::unordered_map<std::string, std::shared_ptr<PhResource>> parts;
@@ -381,6 +382,15 @@ std::map<std::string, PhVariant> PhSceneContainer3dResource::variants() const {
 const std::vector<Ph3dDecodeVariantSet> &
 PhSceneContainer3dResource::variantSets() const {
   return _impl->variantSets;
+}
+
+float PhSceneContainer3dResource::scale() const { return _impl->scale; }
+
+void PhSceneContainer3dResource::setScale(float scale) {
+  if (!std::isfinite(scale) || scale <= 0.0f || scale == _impl->scale)
+    return;
+  _impl->scale = scale;
+  notifyPropertyChanged("scale");
 }
 
 void PhSceneContainer3dResource::setVariants(
@@ -1265,6 +1275,19 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which versions of its parts are taken, where the file offers "
             "several and not the ones it says.")
+      .property("scale", &PhSceneContainer3dResource::scale,
+                &PhSceneContainer3dResource::setScale)
+      .meta(PhMeta::Min, 0.000001)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Decimals, 6)
+      .meta(PhMeta::EditorVisibleWhen, "isScalable")
+      .meta(PhMeta::Description,
+            "How large the model stands, by what the file says: for a file "
+            "whose units are not metres. Models placed in a scene before keep "
+            "their size.")
+      .readOnlyProperty("isScalable", &PhSceneContainer3dResource::isScalable)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
       .readOnlyProperty("variantSets", &variantChoices)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)

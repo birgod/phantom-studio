@@ -157,6 +157,14 @@ public:
   std::map<std::string, PhVariant> variants() const;
   void setVariants(std::map<std::string, PhVariant> variants);
   const std::vector<Ph3dDecodeVariantSet> &variantSets() const;
+  // How large a model built from it stands, by what the file says: for a file
+  // whose units are not metres, or not known. The meshes themselves stay as
+  // they are, and models placed before keep the size they were built with.
+  float scale() const;
+  void setScale(float scale);
+  // False for a format that says how large its things are and builds its own
+  // nodes (a robot's), which scale() does not reach.
+  virtual bool isScalable() const { return true; }
 
   // A mesh or an image of the file let go while nothing used it is read
   // back from the file, once for all of them.

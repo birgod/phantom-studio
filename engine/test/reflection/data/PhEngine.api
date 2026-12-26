@@ -4804,6 +4804,8 @@ type Resource.SceneContainer3dResource : ResourceContainer
   method textureCount() -> unsigned long
   property isGpuReady: bool [readonly]
   property isLoaded: bool [readonly]
+  property isScalable: bool [readonly] [transient]
+  property scale: float
   property variantSets: Variant [readonly] [transient]
   property variants: Variant
 type Resource.ScreenCaptureResource : DeviceResource
