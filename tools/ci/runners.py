@@ -62,6 +62,18 @@ def on_macos(job: dict) -> bool:
     return any(label.startswith("macos") for label in job.get("labels") or [])
 
 
+def newest_beside(info: dict) -> int:
+    """The newest run of those in the run's concurrency group: a pull
+    request's are its own, all others of a branch share one, however they were
+    started (ci.yml)."""
+    of_pull_request = info["event"] == "pull_request"
+    runs = api(f"actions/workflows/{info['workflow_id']}/runs", "-X", "GET",
+               "-f", f"branch={info['head_branch']}", "-f", "per_page=100")["workflow_runs"]
+    return max((run["id"] for run in runs
+                if (run["event"] == "pull_request") == of_pull_request),
+               default=info["id"])
+
+
 def excuse(run: int, attempt: int) -> int:
     failed = failed_jobs(run, attempt)
     if not failed:
@@ -88,11 +100,9 @@ def rerun(run: int, attempt: int) -> int:
         print(f"Attempt {attempt} of {MAX_ATTEMPTS}: no more")
         return 0
     info = api(f"actions/runs/{run}")
-    newest = api(f"actions/workflows/{info['workflow_id']}/runs", "-X", "GET",
-                 "-f", f"branch={info['head_branch']}", "-f", f"event={info['event']}",
-                 "-f", "per_page=1")["workflow_runs"]
-    if newest and newest[0]["id"] != run:
-        print(f"Run {newest[0]['id']} is newer: leaving this one")
+    newest = newest_beside(info)
+    if newest > run:
+        print(f"Run {newest} is newer: leaving this one")
         return 0
     gh("run", "rerun", str(run), "--failed", "--repo", os.environ["GH_REPO"])
     print(f"Running the failed jobs again (attempt {attempt + 1})")
