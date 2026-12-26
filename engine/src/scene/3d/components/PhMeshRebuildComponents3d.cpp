@@ -4,6 +4,7 @@
 #include "core/PhMeshBoolean.hpp"
 #include "core/PhMeshRebuild.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/PhSceneMeta.hpp"
@@ -85,6 +86,83 @@ PhMeshModifierComponent3d::Mesh PhMeshCutComponent3d::modify(const Mesh &mesh) {
   else
     report(counted(*made));
   return made;
+}
+
+// ── Fracture ─────────────────────────────────────────────────────────────────
+
+void PhMeshFractureComponent3d::setCount(int count) {
+  change(_count, std::clamp(count, 1, MostPieces), "count");
+}
+void PhMeshFractureComponent3d::setGap(float metres) {
+  change(_gap, std::max(metres, 0.0f), "gap");
+}
+void PhMeshFractureComponent3d::setFaceSlot(int slot) {
+  change(_faceSlot, std::max(slot, 0), "faceSlot");
+}
+
+PhMeshModifierComponent3d::Mesh
+PhMeshFractureComponent3d::modify(const Mesh &mesh) {
+  _pieces.clear();
+  _apart.reset();
+  if (isLines(*mesh)) {
+    report(noLines());
+    return mesh;
+  }
+  PhMeshRebuild::Break how{.gap = _gap,
+                           .slot = static_cast<uint32_t>(_faceSlot)};
+  const auto seeds =
+      PhMeshRebuild::scatter(mesh, _count, static_cast<uint32_t>(_seed));
+  _pieces = PhMeshRebuild::fracture(mesh, seeds, how);
+  if (_pieces.empty()) {
+    report(
+        PhDiagnostic::warning("Nothing of it is left: the gap is too wide."));
+    return std::make_shared<PhMesh3d>();
+  }
+  // By slot, not by piece: each lot is drawn by itself.
+  std::vector<PhMeshRebuild::Part> parts;
+  for (const Mesh &piece : _pieces)
+    parts.push_back({piece, PhMatrix4f::Identity()});
+  const Mesh made = PhMeshRebuild::bySlot(PhMeshRebuild::join(parts));
+  if (how.left > 0)
+    report(PhDiagnostic::warning(std::format(
+        "{} pieces. Some are open: the mesh has holes there. Put a Close Holes "
+        "before it.",
+        _pieces.size())));
+  else
+    report(PhDiagnostic::ok(std::format(
+        "{} pieces, {} triangles.", _pieces.size(), made->indexCount() / 3)));
+  return made;
+}
+
+std::shared_ptr<const PhMeshModifierComponent3d::Pieces>
+PhMeshFractureComponent3d::pieces() {
+  if (_apart || _pieces.empty())
+    return _apart;
+  auto apart = std::make_shared<Pieces>();
+  for (const Mesh &piece : _pieces) {
+    const PhAABB &box = piece->localBounds();
+    const PhVector3f middle = (box.min + box.max) * 0.5f;
+    std::vector<PhMesh3d::Vertex> vertices(piece->vertices().begin(),
+                                           piece->vertices().end());
+    for (PhMesh3d::Vertex &vertex : vertices)
+      vertex.position = vertex.position - middle;
+    auto own = std::make_shared<PhMesh3d>(*piece);
+    own->setVertexData(
+        PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                    vertices.size() * sizeof(vertices[0])),
+        static_cast<uint32_t>(vertices.size()));
+    apart->shapeOf.push_back(static_cast<uint32_t>(apart->shapes.size()));
+    apart->shapes.push_back(std::make_shared<PhMesh3dResource>(std::move(own)));
+    apart->places.push_back(middle);
+  }
+  _apart = std::move(apart);
+  return _apart;
+}
+
+void PhMeshFractureComponent3d::onUnload() {
+  _pieces.clear();
+  _apart.reset();
+  PhMeshModifierComponent3d::onUnload();
 }
 
 // ── Close holes ──────────────────────────────────────────────────────────────
@@ -442,6 +520,35 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleEquals, "true")
       .meta(PhMeta::Description,
             "Which of the renderer's materials that face has, from 0.");
+
+  using Fracture = PhMeshFractureComponent3d;
+  PhType<Fracture>("MeshFractureComponent3d")
+      .module("Scene3d")
+      .constructor<>()
+      .base<PhMeshModifierComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Geometry")
+      .typeMeta(PhMeta::RequiresComponents, "MeshComponent3d")
+      .typeMeta(PhMeta::Label, "Fracture")
+      .typeMeta(PhMeta::Description,
+                "Breaks the mesh into pieces. To move them, add Mesh Copies "
+                "with the layout Pieces and switch the renderer off; with Copy "
+                "Bodies and a Rigid Body they fall apart.")
+      .property("count", &Fracture::count, &Fracture::setCount)
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Max, Fracture::MostPieces)
+      .meta(PhMeta::Description,
+            "How many pieces, about: one that would be in two parts is two.")
+      .property("seed", &Fracture::seed, &Fracture::setSeed)
+      .meta(PhMeta::Description, "Another number breaks it another way.")
+      .property("gap", &Fracture::gap, &Fracture::setGap)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.001)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description, "How wide the cracks between them are.")
+      .property("faceSlot", &Fracture::faceSlot, &Fracture::setFaceSlot)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "Which of the renderer's materials the faces inside have, from 0.");
 
   using Close = PhMeshCloseHolesComponent3d;
   PhType<Close>("MeshCloseHolesComponent3d")

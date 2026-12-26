@@ -10,6 +10,7 @@
 #include <limits>
 #include <memory>
 #include <span>
+#include <vector>
 
 // What gives a mesh other triangles: cut off, closed, laid anew, of several
 // one. As in PhMeshModify, each takes a mesh and gives another, or the same one
@@ -34,6 +35,22 @@ struct PH_API Slab {
 PH_API Mesh cut(const Mesh &mesh, const Slab &slab, bool close,
                 uint32_t slot = 0, int *left = nullptr);
 
+struct PH_API Break {
+  // How far the pieces are cut apart, in units.
+  float gap = 0.0f;
+  uint32_t slot = 0; // of the faces inside
+  // How many cuts were left open, since the mesh is open there itself.
+  int left = 0;
+};
+// The mesh in pieces: around each seed what is nearer to it than to any other,
+// closed where it is cut. What does not hang together there is several.
+PH_API std::vector<Mesh>
+fracture(const Mesh &mesh, std::span<const PhVector3f> seeds, Break &how);
+// Places in it, or between parts of it, for seeds: the same for the same
+// `seed`, wherever it runs.
+PH_API std::vector<PhVector3f> scatter(const Mesh &mesh, int count,
+                                       uint32_t seed);
+
 struct PH_API Holes {
   int found = 0;
   int closed = 0;
@@ -57,6 +74,8 @@ struct PH_API Part {
 };
 // All of them as one, the triangles facing the same way. Lines are left out.
 PH_API Mesh join(std::span<const Part> parts);
+// The same mesh with one sub-mesh for each material slot.
+PH_API Mesh bySlot(const Mesh &mesh);
 
 // Where `solid` is above 0, in a box of `size` about the origin, closed at its
 // sides. `cell`, `mostCells` and `used` as for remesh().

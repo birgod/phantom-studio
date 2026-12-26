@@ -1,12 +1,17 @@
 #include "core/PhMeshRebuild.hpp"
 
 #include "core/PhMeshParts.hpp"
+#include "core/PhPrimitiveMesh3d.hpp"
+#include "os/PhThread.hpp"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
+#include <iterator>
 #include <numbers>
 #include <optional>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -119,13 +124,78 @@ std::vector<uint32_t> filled(const std::vector<std::vector<uint32_t>> &rings,
   return out;
 }
 
+// The rim of an opening in a plane, not filled yet: its edges go round as those
+// of the faces that end at it do.
+struct Cap {
+  Vector3f normal; // of the face that will close it
+  uint32_t slot = 0;
+  std::vector<Segment> edges;
+};
+
+// Triangles, and which of their vertices are in one place. That is kept from
+// cut to cut: finding it out again takes longer than the cut, and what was one
+// place might be two. So are the openings: filled before the next cut, it would
+// break them up ever more.
+struct Welded {
+  Soup soup;
+  Points points;
+  std::vector<PhColor> colors; // by point
+  std::vector<Cap> caps;
+
+  bool isEmpty() const { return soup.indices.empty() && caps.empty(); }
+};
+Welded welded(Soup soup) {
+  Welded out;
+  out.points = pointsOf(soup.vertices);
+  out.colors.resize(out.points.at.size());
+  for (size_t v = 0; v < soup.vertices.size(); ++v)
+    out.colors[out.points.of[v]] = soup.vertices[v].color;
+  out.soup = std::move(soup);
+  return out;
+}
+
+// The ring, either way round, as a fan about its middle, where all of it can be
+// seen from there: so are most cuts, and it is far sooner done.
+std::vector<uint32_t> fan(std::vector<uint32_t> ring, std::vector<Vector3f> &at,
+                          const Vector3f &normal) {
+  Vector3f middle = Vector3f::Zero();
+  for (const uint32_t point : ring)
+    middle += at[point];
+  middle /= static_cast<float>(ring.size());
+  float whole = 0.0f;
+  for (size_t i = 0; i < ring.size(); ++i)
+    whole += (at[ring[i]] - middle)
+                 .cross(at[ring[(i + 1) % ring.size()]] - middle)
+                 .dot(normal);
+  if (whole < 0.0f)
+    std::ranges::reverse(ring);
+  double turned = 0.0;
+  for (size_t i = 0; i < ring.size(); ++i) {
+    const Vector3f a = at[ring[i]] - middle,
+                   b = at[ring[(i + 1) % ring.size()]] - middle;
+    const float area = a.cross(b).dot(normal);
+    if (area <= 1e-6f * a.norm() * b.norm())
+      return {};
+    turned += std::atan2(area, a.dot(b));
+  }
+  if (turned > 3.0 * std::numbers::pi)
+    return {};
+  const auto last = static_cast<uint32_t>(at.size());
+  at.push_back(middle);
+  std::vector<uint32_t> out;
+  out.reserve(ring.size() * 3);
+  for (size_t i = 0; i < ring.size(); ++i)
+    out.insert(out.end(), {ring[i], ring[(i + 1) % ring.size()], last});
+  return out;
+}
+
 // Triangles of points as a flat face that is added to a mesh.
-void addFace(Soup &soup, const std::vector<uint32_t> &triangles,
-             const std::vector<Vector3f> &at,
-             const std::vector<PhColor> &colorOf, const Vector3f &normal,
-             uint32_t slot) {
+void addFace(Welded &mesh, const std::vector<uint32_t> &triangles,
+             const Vector3f &normal, uint32_t slot) {
   if (triangles.empty())
     return;
+  Soup &soup = mesh.soup;
+  const std::vector<Vector3f> &at = mesh.points.at;
   int axis = 0;
   normal.cwiseAbs().maxCoeff(&axis);
   const Vector3f along =
@@ -137,16 +207,22 @@ void addFace(Soup &soup, const std::vector<uint32_t> &triangles,
   for (const uint32_t point : triangles) {
     const auto [held, added] = vertexOf.try_emplace(
         point, static_cast<uint32_t>(soup.vertices.size()));
-    if (added)
+    if (added) {
       soup.vertices.push_back(
           {PhVector3f(at[point]), PhVector3f(normal),
-           point < colorOf.size() ? colorOf[point]
-                                  : PhColor(1.0f, 1.0f, 1.0f, 1.0f),
+           point < mesh.colors.size() ? mesh.colors[point]
+                                      : PhColor(1.0f, 1.0f, 1.0f, 1.0f),
            PhVector2f(at[point].dot(along), -at[point].dot(up))});
+      mesh.points.of.push_back(point);
+    }
     soup.indices.push_back(held->second);
   }
 }
 
+PhColor mixed(const PhColor &a, const PhColor &b, float t) {
+  return PhColor(std::lerp(a.r, b.r, t), std::lerp(a.g, b.g, t),
+                 std::lerp(a.b, b.b, t), std::lerp(a.a, b.a, t));
+}
 Vertex mixed(const Vertex &a, const Vertex &b, float t) {
   Vertex out;
   out.position = PhVector3f(
@@ -156,73 +232,93 @@ Vertex mixed(const Vertex &a, const Vertex &b, float t) {
   out.normal = normal.squaredNorm() > 1e-20f
                    ? PhVector3f(Vector3f(normal.normalized()))
                    : a.normal;
-  out.color = PhColor(
-      std::lerp(a.color.r, b.color.r, t), std::lerp(a.color.g, b.color.g, t),
-      std::lerp(a.color.b, b.color.b, t), std::lerp(a.color.a, b.color.a, t));
+  out.color = mixed(a.color, b.color, t);
   out.texCoord = PhVector2f(std::lerp(a.texCoord.x(), b.texCoord.x(), t),
                             std::lerp(a.texCoord.y(), b.texCoord.y(), t));
   return out;
 }
 
-// What is on the side of the plane that `normal` points to stays.
-Soup clipped(const Soup &soup, const Vector3f &normal, float offset, bool close,
-             uint32_t slot, float winding, int &left) {
-  const Points points = pointsOf(soup.vertices);
-  std::vector<float> above(points.at.size());
-  float most = 0.0f;
+// How far from a plane is still on it.
+float nearOf(const Points &points, float offset) {
+  float most = std::abs(offset);
   for (const Vector3f &at : points.at)
     most = std::max(most, at.cwiseAbs().maxCoeff());
-  const float near = std::max(most, std::abs(offset)) * 2e-6f;
+  return most * 2e-6f;
+}
+
+// What is on the side of the plane that `normal` points to stays.
+Welded clipped(const Welded &mesh, const Vector3f &normal, float offset,
+               bool close, uint32_t slot) {
+  const Soup &soup = mesh.soup;
+  const Points &points = mesh.points;
+  std::vector<float> above(points.at.size());
+  const float near = nearOf(points, offset);
   for (size_t p = 0; p < above.size(); ++p) {
     above[p] = points.at[p].dot(normal) - offset;
     if (std::abs(above[p]) <= near)
       above[p] = 0.0f;
   }
 
-  Soup out;
+  Welded out;
+  std::vector<Vector3f> &at = out.points.at;
   std::vector<uint32_t> kept(soup.vertices.size(), kNone);
-  // The points of the cut are numbered after those there were.
-  std::vector<Vector3f> at = points.at;
-  std::vector<PhColor> colorOf(at.size());
+  std::vector<uint32_t> keptPoint(points.at.size(), kNone);
   Pairs cutPoints(64), cutVertices(64);
   std::vector<Segment> segments;
   struct Corner {
     uint32_t vertex, point;
     bool isOnPlane;
   };
-  const auto whole = [&](uint32_t v) {
-    if (kept[v] == kNone) {
-      kept[v] = static_cast<uint32_t>(out.vertices.size());
-      out.vertices.push_back(soup.vertices[v]);
-      colorOf[points.of[v]] = soup.vertices[v].color;
+  const auto put = [&](const Vertex &vertex, uint32_t point) {
+    out.soup.vertices.push_back(vertex);
+    out.points.of.push_back(point);
+    return static_cast<uint32_t>(out.soup.vertices.size() - 1);
+  };
+  const auto wholePoint = [&](uint32_t point) {
+    if (keptPoint[point] == kNone) {
+      keptPoint[point] = static_cast<uint32_t>(at.size());
+      at.push_back(points.at[point]);
+      out.colors.push_back(mesh.colors[point]);
     }
-    return Corner{kept[v], points.of[v], above[points.of[v]] == 0.0f};
+    return keptPoint[point];
+  };
+  // The same whichever face asks, or they would not meet.
+  const auto betweenPoints = [&](uint32_t a, uint32_t b) {
+    if (a > b)
+      std::swap(a, b);
+    bool added = false;
+    uint32_t &point = cutPoints.at(a, b, added);
+    if (added) {
+      const float t = above[a] / (above[a] - above[b]);
+      point = static_cast<uint32_t>(at.size());
+      at.push_back(points.at[a] * (1.0f - t) + points.at[b] * t);
+      out.colors.push_back(mixed(mesh.colors[a], mesh.colors[b], t));
+    }
+    return point;
+  };
+  const auto whole = [&](uint32_t v) {
+    const uint32_t before = points.of[v], point = wholePoint(before);
+    if (kept[v] == kNone)
+      kept[v] = put(soup.vertices[v], point);
+    return Corner{kept[v], point, above[before] == 0.0f};
   };
   const auto between = [&](uint32_t a, uint32_t b) {
-    // The same way round whichever triangle asks, or they would not meet.
     if (points.of[a] > points.of[b])
       std::swap(a, b);
-    const float da = above[points.of[a]], db = above[points.of[b]];
-    const float t = da / (da - db);
+    const uint32_t point = betweenPoints(points.of[a], points.of[b]);
     bool added = false;
-    uint32_t &point = cutPoints.at(points.of[a], points.of[b], added);
-    if (added) {
-      point = static_cast<uint32_t>(at.size());
-      at.push_back(points.at[points.of[a]] * (1.0f - t) +
-                   points.at[points.of[b]] * t);
-      colorOf.push_back(mixed(soup.vertices[a], soup.vertices[b], t).color);
-    }
     uint32_t &vertex = cutVertices.at(a, b, added);
     if (added) {
-      vertex = static_cast<uint32_t>(out.vertices.size());
-      out.vertices.push_back(mixed(soup.vertices[a], soup.vertices[b], t));
-      out.vertices.back().position = PhVector3f(at[point]);
+      const float da = above[points.of[a]], db = above[points.of[b]];
+      Vertex made = mixed(soup.vertices[a], soup.vertices[b], da / (da - db));
+      made.position = PhVector3f(at[point]);
+      vertex = put(made, point);
     }
     return Corner{vertex, point, true};
   };
 
   for (const auto &range : soup.ranges) {
-    const auto first = static_cast<uint32_t>(out.indices.size());
+    const auto first = static_cast<uint32_t>(out.soup.indices.size());
     for (uint32_t i = range.firstIndex; i < range.firstIndex + range.indexCount;
          i += 3) {
       std::array<uint32_t, 3> corner;
@@ -247,7 +343,7 @@ Soup clipped(const Soup &soup, const Vector3f &normal, float offset, bool close,
       }
       for (size_t k = 1; k + 1 < count; ++k)
         for (const Corner &one : {polygon[0], polygon[k], polygon[k + 1]})
-          out.indices.push_back(one.vertex);
+          out.soup.indices.push_back(one.vertex);
       if (highest > 0.0f)
         for (size_t k = 0; k < count; ++k) {
           const Corner &a = polygon[k], &b = polygon[(k + 1) % count];
@@ -255,9 +351,46 @@ Soup clipped(const Soup &soup, const Vector3f &normal, float offset, bool close,
             segments.emplace_back(a.point, b.point);
         }
     }
-    const auto many = static_cast<uint32_t>(out.indices.size()) - first;
+    const auto many = static_cast<uint32_t>(out.soup.indices.size()) - first;
     if (many > 0)
-      out.ranges.push_back({first, many, 0, range.materialSlotIndex});
+      out.soup.ranges.push_back({first, many, 0, range.materialSlotIndex});
+  }
+  // What was open before is cut as well, and what that takes off its rim is a
+  // part of the new one.
+  for (const Cap &cap : mesh.caps) {
+    Cap rest{cap.normal, cap.slot, {}};
+    std::vector<std::pair<uint32_t, int>> ends; // on the plane: more go out
+    for (const auto &[a, b] : cap.edges) {
+      if (above[a] <= 0.0f && above[b] <= 0.0f)
+        continue;
+      const uint32_t from =
+                         above[a] < 0.0f ? betweenPoints(a, b) : wholePoint(a),
+                     to = above[b] < 0.0f ? betweenPoints(a, b) : wholePoint(b);
+      rest.edges.emplace_back(from, to);
+      if (above[a] <= 0.0f)
+        ends.emplace_back(from, 1);
+      if (above[b] <= 0.0f)
+        ends.emplace_back(to, -1);
+    }
+    // Along the line it was cut at, from where it goes in to where it comes
+    // out.
+    const Vector3f along = cap.normal.cross(normal);
+    std::ranges::sort(ends, {}, [&](const std::pair<uint32_t, int> &end) {
+      return std::pair(at[end.first].dot(along), end.first);
+    });
+    int open = 0;
+    for (size_t i = 0; i + 1 < ends.size(); ++i) {
+      open -= ends[i].second;
+      const uint32_t a = ends[i].first, b = ends[i + 1].first;
+      if (a == b)
+        continue;
+      for (int k = 0; k < std::abs(open); ++k) {
+        rest.edges.push_back(open > 0 ? Segment(a, b) : Segment(b, a));
+        segments.push_back(open > 0 ? Segment(b, a) : Segment(a, b));
+      }
+    }
+    if (!rest.edges.empty())
+      out.caps.push_back(std::move(rest));
   }
   if (!close || segments.empty())
     return out;
@@ -284,12 +417,27 @@ Soup clipped(const Soup &soup, const Vector3f &normal, float offset, bool close,
       time -= a < b ? 1 : -1;
     }
   }
-  const auto rings = ringsOf(open, left);
-  if (!rings.empty()) {
-    const auto triangles = filled(rings, at, -normal * winding);
-    addFace(out, triangles, at, colorOf, -normal, slot);
-  }
+  if (!open.empty())
+    out.caps.push_back({-normal, slot, std::move(open)});
   return out;
+}
+
+// Fills what the cuts opened. `left` counts the rims that do not close, since
+// the mesh is open there itself.
+void closeCaps(Welded &mesh, float winding, int &left) {
+  for (const Cap &cap : mesh.caps) {
+    const auto rings = ringsOf(cap.edges, left);
+    if (rings.empty())
+      continue;
+    const Vector3f normal = cap.normal * winding;
+    std::vector<uint32_t> triangles;
+    if (rings.size() == 1 && rings[0].size() > 4)
+      triangles = fan(rings[0], mesh.points.at, normal);
+    if (triangles.empty())
+      triangles = filled(rings, mesh.points.at, normal);
+    addFace(mesh, triangles, cap.normal, cap.slot);
+  }
+  mesh.caps.clear();
 }
 
 struct Nearest {
@@ -353,18 +501,294 @@ Mesh cut(const Mesh &mesh, const Slab &slab, bool close, uint32_t slot,
     return mesh;
   if (slab.from >= high || slab.to <= low || slab.from >= slab.to)
     return std::make_shared<PhMesh3d>();
-  Soup soup = soupOf(*mesh);
-  const float winding = windingOf(soup);
+  Welded rest = welded(soupOf(*mesh));
+  const float winding = windingOf(rest.soup);
   int open = 0;
   if (cutsLow)
-    soup = clipped(soup, way, slab.from, close, slot, winding, open);
+    rest = clipped(rest, way, slab.from, close, slot);
   if (cutsHigh)
-    soup = clipped(soup, -way, -slab.to, close, slot, winding, open);
+    rest = clipped(rest, -way, -slab.to, close, slot);
+  closeCaps(rest, winding, open);
+  const Soup &soup = rest.soup;
   if (left)
     *left = open;
   if (soup.indices.empty())
     return std::make_shared<PhMesh3d>();
   return meshOf(soup.vertices, soup.indices, soup.ranges);
+}
+
+namespace {
+
+// Each part of it that hangs together by itself.
+void takeApart(const Welded &mesh, std::vector<Mesh> &parts) {
+  const Soup &soup = mesh.soup;
+  const Points &points = mesh.points;
+  std::vector<uint32_t> root(points.at.size());
+  for (uint32_t i = 0; i < root.size(); ++i)
+    root[i] = i;
+  const auto rootOf = [&](uint32_t point) {
+    while (root[point] != point)
+      point = root[point] = root[root[point]];
+    return point;
+  };
+  for (size_t i = 0; i + 2 < soup.indices.size(); i += 3)
+    for (int k = 1; k < 3; ++k)
+      root[rootOf(points.of[soup.indices[i + k]])] =
+          rootOf(points.of[soup.indices[i]]);
+  std::vector<uint32_t> partOf(points.at.size(), kNone);
+  uint32_t count = 0;
+  for (const uint32_t index : soup.indices)
+    if (uint32_t &part = partOf[rootOf(points.of[index])]; part == kNone)
+      part = count++;
+  if (count == 1) {
+    parts.push_back(meshOf(soup.vertices, soup.indices, soup.ranges));
+    return;
+  }
+  std::vector<Soup> each(count);
+  std::vector<uint32_t> moved(soup.vertices.size(), kNone);
+  for (size_t v = 0; v < soup.vertices.size(); ++v)
+    if (const uint32_t part = partOf[rootOf(points.of[v])]; part != kNone) {
+      moved[v] = static_cast<uint32_t>(each[part].vertices.size());
+      each[part].vertices.push_back(soup.vertices[v]);
+    }
+  for (const auto &range : soup.ranges) {
+    std::vector<uint32_t> before;
+    for (const Soup &part : each)
+      before.push_back(static_cast<uint32_t>(part.indices.size()));
+    for (uint32_t i = range.firstIndex; i < range.firstIndex + range.indexCount;
+         ++i) {
+      const uint32_t v = soup.indices[i];
+      each[partOf[rootOf(points.of[v])]].indices.push_back(moved[v]);
+    }
+    for (uint32_t p = 0; p < count; ++p)
+      if (const auto now = static_cast<uint32_t>(each[p].indices.size());
+          now > before[p])
+        each[p].ranges.push_back(
+            {before[p], now - before[p], 0, range.materialSlotIndex});
+  }
+  for (const Soup &part : each)
+    parts.push_back(meshOf(part.vertices, part.indices, part.ranges));
+}
+
+struct Plane {
+  Vector3f normal; // what it points to stays
+  float offset = 0.0f;
+};
+// Whether something is beyond it.
+bool takes(const Plane &plane, const Points &points) {
+  const float near = nearOf(points, plane.offset);
+  return std::ranges::any_of(points.at, [&](const Vector3f &at) {
+    return at.dot(plane.normal) - plane.offset < -near;
+  });
+}
+
+// What is nearer to one seed than to any other.
+struct Cell {
+  size_t seed = 0;
+  std::vector<Plane> planes;
+  Eigen::AlignedBox3f box;
+};
+
+// Of a box about everything, which is soon cut.
+Cell cellOf(const Welded &about, std::span<const PhVector3f> seeds, size_t i,
+            float gap) {
+  Cell cell{.seed = i, .planes = {}, .box = {}};
+  const Vector3f seed = seeds[i].toEigen();
+  std::vector<std::pair<float, uint32_t>> others;
+  for (size_t j = 0; j < seeds.size(); ++j)
+    if (j != i)
+      others.emplace_back((seeds[j].toEigen() - seed).norm(),
+                          static_cast<uint32_t>(j));
+  // The near ones first: those after them have nothing to take any more.
+  std::ranges::sort(others);
+  Welded rest = about;
+  for (const auto &[apart, j] : others) {
+    float reach = 0.0f;
+    for (const Vector3f &at : rest.points.at)
+      reach = std::max(reach, (at - seed).norm());
+    const float side = (apart - gap) * 0.5f;
+    if (side >= reach)
+      break;
+    if (apart < 1e-6f) {
+      // Of two in one place the first has it all.
+      if (j < i)
+        return cell;
+      continue;
+    }
+    const Vector3f way = (seeds[j].toEigen() - seed) / apart;
+    const Plane plane{-way, -(way.dot(seed) + side)};
+    if (!takes(plane, rest.points))
+      continue;
+    rest = clipped(rest, plane.normal, plane.offset, true, 0);
+    cell.planes.push_back(plane);
+    if (rest.isEmpty())
+      return cell;
+  }
+  for (const Vector3f &at : rest.points.at)
+    cell.box.extend(at);
+  return cell;
+}
+
+struct Breaking {
+  uint32_t slot = 0;
+  float winding = 1.0f;
+  float margin = 0.0f;
+  std::vector<std::vector<Mesh>> pieces; // by seed
+  std::atomic<int> left{0};
+};
+
+// Halves the cells, and the mesh with them, down to one: each cut goes over
+// little more than what is there.
+void breakUp(const Welded &mesh, std::span<Cell> cells, int threads,
+             Breaking &to) {
+  if (mesh.isEmpty() || cells.empty())
+    return;
+  if (cells.size() == 1) {
+    Welded rest;
+    const Welded *piece = &mesh;
+    for (const Plane &plane : cells[0].planes)
+      if (takes(plane, piece->points)) {
+        rest = clipped(*piece, plane.normal, plane.offset, true, to.slot);
+        piece = &rest;
+      }
+    if (piece != &rest)
+      rest = mesh;
+    int left = 0;
+    closeCaps(rest, to.winding, left);
+    to.left += left;
+    if (!rest.soup.indices.empty())
+      takeApart(rest, to.pieces[cells[0].seed]);
+    return;
+  }
+  Eigen::AlignedBox3f middles;
+  for (const Cell &cell : cells)
+    middles.extend(cell.box.center());
+  int axis = 0;
+  middles.sizes().maxCoeff(&axis);
+  std::ranges::sort(cells, {}, [&](const Cell &cell) {
+    return std::pair(cell.box.center()[axis], cell.seed);
+  });
+  const auto half = [&](std::span<Cell> those, int own) {
+    float low = kNowhere, high = -kNowhere;
+    for (const Cell &cell : those) {
+      low = std::min(low, cell.box.min()[axis] - to.margin);
+      high = std::max(high, cell.box.max()[axis] + to.margin);
+    }
+    // None of these openings is left in the end.
+    Welded rest;
+    const Welded *part = &mesh;
+    for (const Plane &plane : {Plane{Vector3f::Unit(axis), low},
+                               Plane{-Vector3f::Unit(axis), -high}})
+      if (takes(plane, part->points)) {
+        rest = clipped(*part, plane.normal, plane.offset, true, to.slot);
+        part = &rest;
+      }
+    breakUp(*part, those, own, to);
+  };
+  const auto low = cells.first(cells.size() / 2),
+             high = cells.subspan(cells.size() / 2);
+  if (threads < 2) {
+    half(low, 1);
+    half(high, 1);
+    return;
+  }
+  std::jthread other([&] { half(low, threads / 2); });
+  half(high, threads - threads / 2);
+}
+
+} // namespace
+
+std::vector<Mesh> fracture(const Mesh &mesh, std::span<const PhVector3f> seeds,
+                           Break &how) {
+  how.left = 0;
+  if (!isSurface(mesh))
+    return {};
+  if (seeds.empty())
+    return {mesh};
+  const Welded whole = welded(soupOf(*mesh));
+  Eigen::AlignedBox3f box;
+  for (const Vector3f &at : whole.points.at)
+    box.extend(at);
+  const float size = std::max(box.diagonal().norm(), 1e-6f);
+  const Vector3f sides = box.sizes() + Vector3f::Constant(size * 0.02f);
+  Welded about = welded(soupOf(
+      *PhPrimitiveMesh3d::makeBoxGeometry(sides.x(), sides.y(), sides.z())));
+  for (Vector3f &at : about.points.at)
+    at += box.center();
+  for (size_t v = 0; v < about.soup.vertices.size(); ++v)
+    about.soup.vertices[v].position =
+        PhVector3f(about.points.at[about.points.of[v]]);
+  const int threads =
+      std::max(static_cast<int>(PhThread::backgroundComputeThreads()), 1);
+  std::vector<Cell> cells(seeds.size());
+  {
+    std::atomic<size_t> next{0};
+    const auto work = [&] {
+      for (size_t i = next++; i < cells.size(); i = next++)
+        cells[i] = cellOf(about, seeds, i, how.gap);
+    };
+    std::vector<std::jthread> others;
+    for (int i = 1; i < std::min(threads, static_cast<int>(cells.size())); ++i)
+      others.emplace_back(work);
+    work();
+  }
+  std::erase_if(cells, [](const Cell &cell) { return cell.box.isEmpty(); });
+
+  Breaking to;
+  to.slot = how.slot;
+  to.winding = windingOf(whole.soup);
+  to.margin = size * 1e-4f;
+  to.pieces.resize(seeds.size());
+  breakUp(whole, cells, threads, to);
+  how.left = to.left;
+  std::vector<Mesh> pieces;
+  for (auto &of : to.pieces)
+    std::ranges::move(of, std::back_inserter(pieces));
+  return pieces;
+}
+
+std::vector<PhVector3f> scatter(const Mesh &mesh, int count, uint32_t seed) {
+  std::vector<PhVector3f> places;
+  if (!isSurface(mesh) || count <= 0)
+    return places;
+  const Soup soup = soupOf(*mesh);
+  const auto corner = [&](size_t index) {
+    return soup.vertices[soup.indices[index]].position.toEigen();
+  };
+  std::vector<double> upTo;
+  double area = 0.0;
+  for (size_t i = 0; i + 2 < soup.indices.size(); i += 3) {
+    const Vector3f a = corner(i);
+    area += (corner(i + 1) - a).cross(corner(i + 2) - a).norm();
+    upTo.push_back(area);
+  }
+  if (!(area > 0.0))
+    return places;
+  // What <random> gives is not the same everywhere.
+  uint64_t state = mixed(uint64_t(seed) + 0x9e3779b97f4a7c15ull);
+  const auto draw = [&] {
+    state += 0x9e3779b97f4a7c15ull;
+    return double(mixed(state) >> 11) * 0x1p-53;
+  };
+  const auto onIt = [&] {
+    const auto found = std::ranges::upper_bound(upTo, draw() * area);
+    const size_t i = size_t(std::min<ptrdiff_t>(found - upTo.begin(),
+                                                ptrdiff_t(upTo.size()) - 1)) *
+                     3;
+    float u = float(draw()), v = float(draw());
+    if (u + v > 1.0f) {
+      u = 1.0f - u;
+      v = 1.0f - v;
+    }
+    const Vector3f a = corner(i);
+    return Vector3f(a + (corner(i + 1) - a) * u + (corner(i + 2) - a) * v);
+  };
+  for (int i = 0; i < count; ++i) {
+    // Between two of its places it is mostly in it.
+    const Vector3f from = onIt(), to = onIt();
+    places.emplace_back(Vector3f(from + (to - from) * float(draw())));
+  }
+  return places;
 }
 
 Mesh closeHoles(const Mesh &mesh, int mostEdges, Holes *holes) {
@@ -373,15 +797,13 @@ Mesh closeHoles(const Mesh &mesh, int mostEdges, Holes *holes) {
     *holes = count;
   if (!isSurface(mesh))
     return mesh;
-  Soup soup = soupOf(*mesh);
+  Welded whole = welded(soupOf(*mesh));
+  Soup &soup = whole.soup;
+  Points &points = whole.points;
   const float winding = windingOf(soup);
-  Points points = pointsOf(soup.vertices);
   const Edges edges = edgesOf(soup.indices, points.of);
   std::vector<Segment> open;
   std::unordered_map<uint32_t, uint32_t> slotAt; // by a point of the edge
-  std::vector<PhColor> colorOf(points.at.size());
-  for (size_t v = 0; v < soup.vertices.size(); ++v)
-    colorOf[points.of[v]] = soup.vertices[v].color;
   for (const Edge &edge : edges.all) {
     if (edge.faces % 2 == 0 || edge.a == edge.b)
       continue;
@@ -423,8 +845,7 @@ Mesh closeHoles(const Mesh &mesh, int mostEdges, Holes *holes) {
                                            static_cast<uint32_t>(had)});
       points.at.push_back(middle);
     }
-    addFace(soup, triangles, points.at, colorOf, normal * winding,
-            slotAt[ring.front()]);
+    addFace(whole, triangles, normal * winding, slotAt[ring.front()]);
     points.at.resize(had);
     ++count.closed;
   }
@@ -644,6 +1065,26 @@ Mesh remesh(const Mesh &mesh, float cell, float grow, int mostCells,
     }
     return vertex;
   });
+}
+
+Mesh bySlot(const Mesh &mesh) {
+  if (!isSurface(mesh) || mesh->subMeshes().size() < 2)
+    return mesh;
+  Soup soup = soupOf(*mesh);
+  std::ranges::stable_sort(soup.ranges, {},
+                           &PhMesh3d::PhSubMesh3d::materialSlotIndex);
+  std::vector<uint32_t> indices;
+  std::vector<PhMesh3d::PhSubMesh3d> ranges;
+  for (const auto &range : soup.ranges) {
+    const auto from = soup.indices.begin() + range.firstIndex;
+    if (ranges.empty() ||
+        ranges.back().materialSlotIndex != range.materialSlotIndex)
+      ranges.push_back({static_cast<uint32_t>(indices.size()), 0, 0,
+                        range.materialSlotIndex});
+    indices.insert(indices.end(), from, from + range.indexCount);
+    ranges.back().indexCount += range.indexCount;
+  }
+  return meshOf(soup.vertices, indices, ranges);
 }
 
 Mesh join(std::span<const Part> parts) {

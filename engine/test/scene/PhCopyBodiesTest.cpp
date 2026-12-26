@@ -10,6 +10,7 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
+#include <scene/3d/components/PhMeshRebuildComponents3d.hpp>
 #include <scene/3d/components/physics/PhColliderComponent3d.hpp>
 #include <scene/3d/components/physics/PhCopyBodiesComponent3d.hpp>
 #include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
@@ -39,6 +40,11 @@ constexpr double kStep = 1.0 / 60.0;
 
 PhVector3f placeOf(const PhMeshCopy &copy) {
   return {copy.rows[3], copy.rows[7], copy.rows[11]};
+}
+
+PhVector3f through(const PhMatrix4f &matrix, const PhVector3f &p) {
+  const auto at = matrix * PhVector4f(p.x(), p.y(), p.z(), 1.0f);
+  return {at(0), at(1), at(2)};
 }
 
 void expectNear(const PhVector3f &is, const PhVector3f &wanted,
@@ -328,6 +334,39 @@ TEST(PhCopyBodies, ThoseThatFillAMeshFallApart) {
   stage.answer(told, {0.0f, -1.0f, 0.0f});
   ASSERT_TRUE(stage.bodies->drawn());
   expectNear(placeOf((*stage.bodies->drawn())[3]), {10.5f, 0.0f, 0.0f});
+  stage.scene->stop();
+}
+
+TEST(PhCopyBodies, WhatIsBrokenFallsApart) {
+  Stage stage;
+  stage.node->transform().setRotation(
+      PhQuaternionf::fromEulerYXZ(PhVector3f(0.0f, 1.0f, 0.0f)));
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(2.0f, 4.0f, 1.0f))));
+  stage.node->addComponent(mesh);
+  auto fracture = std::make_shared<PhMeshFractureComponent3d>();
+  fracture->setCount(12);
+  stage.node->addComponent(fracture);
+  stage.copies->change(&S::layout, PhMeshCopyLayout::Pieces, "layout");
+  stage.bodies->setShape(PhCopyBodyShape::Hull);
+  stage.addRigid(Motion::Dynamic);
+  stage.scene->start();
+  const auto told = stage.step();
+  const auto pieces = PhMeshModifierComponent3d::piecesOn(*stage.node);
+  ASSERT_TRUE(pieces);
+  ASSERT_GE(told.bodies.size(), 10u);
+  ASSERT_EQ(told.bodies.size(), pieces->places.size());
+  EXPECT_EQ(told.shapes.size(), pieces->shapes.size()) << "each its own hull";
+  // Each where it was in the whole, turned with the node.
+  for (size_t i = 0; i < told.bodies.size(); ++i)
+    expectNear(told.bodies[i].worldTransform.position(),
+               through(stage.node->worldMatrix(), pieces->places[i]));
+  stage.answer(told, {0.0f, -1.0f, 0.0f});
+  ASSERT_TRUE(stage.bodies->drawn());
+  expectNear(placeOf((*stage.bodies->drawn())[3]),
+             told.bodies[3].worldTransform.position() +
+                 PhVector3f(0.0f, -1.0f, 0.0f));
   stage.scene->stop();
 }
 

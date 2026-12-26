@@ -24,6 +24,7 @@
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
 #include <scene/3d/components/PhMeshModifierComponents3d.hpp>
+#include <scene/3d/components/PhMeshRebuildComponents3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhMorphTargetsComponent3d.hpp>
 #include <scene/3d/components/PhParticleComponent3d.hpp>
@@ -1059,6 +1060,32 @@ TEST_F(PhMeshCopiesRender, LetterByLetterItIsTheText) {
       expectSame(whole.render(), apart.render(), "beside");
     }
   }
+}
+
+TEST_F(PhMeshCopiesRender, WhatIsBrokenLooksWholeUntilItIsMoved) {
+  std::array<PhImage, 3> drawn;
+  for (int as = 0; as < 3; ++as) {
+    Stage stage;
+    auto *node =
+        stage.show(std::make_shared<PhMesh3dResource>(
+                       PhPrimitiveMesh3d::makeBoxGeometry(1.6f, 1.2f, 0.8f)),
+                   pbr({0.9f, 0.3f, 0.2f, 1.0f}));
+    node->transform().setPosition({0.1f, 1.0f, 0.2f});
+    node->transform().setRotation(
+        PhQuaternionf::fromEulerYXZ(PhVector3f(0.1f, 0.6f, 0.05f)));
+    if (as > 0)
+      node->addComponent(std::make_shared<PhMeshFractureComponent3d>());
+    if (as == 2) {
+      node->getComponent<PhMeshRendererComponent3d>()->setEnabled(false);
+      stage.set(&S::layout, Layout::Pieces);
+      stage.copies->setSource(PhRef<PhNode3d>(node));
+      EXPECT_GE(stage.placed().size(), 25u);
+      EXPECT_EQ(stage.copies->status().severity, PhSeverity::Ok);
+    }
+    drawn[as] = stage.render();
+  }
+  expectSame(drawn[0], drawn[1], "in one mesh");
+  expectSame(drawn[0], drawn[2], "piece by piece");
 }
 
 TEST_F(PhMeshCopiesRender, AnEffectorMovesTheLettersNearIt) {

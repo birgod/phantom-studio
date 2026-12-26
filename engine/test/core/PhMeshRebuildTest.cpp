@@ -373,3 +373,100 @@ TEST(PhMeshRebuild, APictureLiesOnTheMesh) {
             << "its middle is in front";
   }
 }
+
+// Together the pieces are what there was: nothing is lost, and nothing twice.
+TEST(PhMeshRebuild, WhatIsBrokenIsAllThereInClosedPieces) {
+  const Mesh ball = PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 32, 16);
+  const Mesh ring = PhPrimitiveMesh3d::makeTorusGeometry(1.0f, 0.3f, 32, 16);
+  const Mesh box = PhPrimitiveMesh3d::makeBoxGeometry(1, 2, 3);
+  for (const Mesh &mesh : {ball, ring, box}) {
+    const auto seeds = PhMeshRebuild::scatter(mesh, 40, 7);
+    ASSERT_EQ(seeds.size(), 40u);
+    PhMeshRebuild::Break how{.slot = 1};
+    const auto pieces = PhMeshRebuild::fracture(mesh, seeds, how);
+    EXPECT_EQ(how.left, 0);
+    EXPECT_GE(pieces.size(), 30u);
+    double volume = 0.0;
+    for (const Mesh &piece : pieces) {
+      EXPECT_EQ(openEdges(piece), 0);
+      const double own = volumeOf(piece);
+      EXPECT_GT(own, 0.0);
+      volume += own;
+      // Each about one seed.
+      PhVector3f middle = PhVector3f::Zero();
+      for (const auto &vertex : piece->vertices())
+        middle = middle + vertex.position / float(piece->vertexCount());
+      const auto nearest =
+          std::ranges::min_element(seeds, {}, [&](const PhVector3f &seed) {
+            return (seed - middle).norm();
+          });
+      for (const auto &vertex : piece->vertices()) {
+        const float own = (vertex.position - *nearest).norm();
+        for (const PhVector3f &other : seeds)
+          ASSERT_GT((vertex.position - other).norm(), own - 1e-4f);
+      }
+    }
+    EXPECT_NEAR(volume, volumeOf(mesh), volumeOf(mesh) * 1e-4);
+
+    // The same again, wherever it runs, and otherwise by another number.
+    PhMeshRebuild::Break again{.slot = 1};
+    const auto twice = PhMeshRebuild::fracture(
+        mesh, PhMeshRebuild::scatter(mesh, 40, 7), again);
+    ASSERT_EQ(twice.size(), pieces.size());
+    for (size_t i = 0; i < twice.size(); ++i)
+      EXPECT_TRUE(std::ranges::equal(
+          twice[i]->vertices(), pieces[i]->vertices(), {},
+          &PhMesh3d::Vertex::position, &PhMesh3d::Vertex::position));
+    EXPECT_NE(PhMeshRebuild::scatter(mesh, 40, 8)[0].x(), seeds[0].x());
+
+    // With cracks between them there is less.
+    PhMeshRebuild::Break wide{.gap = 0.02f};
+    double rest = 0.0;
+    for (const Mesh &piece : PhMeshRebuild::fracture(mesh, seeds, wide))
+      rest += volumeOf(piece);
+    EXPECT_LT(rest, volume * 0.98);
+    EXPECT_GT(rest, volume * 0.5);
+  }
+}
+
+TEST(PhMeshRebuild, PartsThatDoNotHangTogetherAreSeveral) {
+  const Mesh box = PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1);
+  const std::vector<PhMeshRebuild::Part> parts{{box, movedBy(-2, 0, 0)},
+                                               {box, movedBy(2, 0, 0), 1}};
+  const Mesh two = PhMeshRebuild::join(parts);
+  PhMeshRebuild::Break how{.slot = 2};
+  const PhVector3f seeds[] = {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.4f}};
+  const auto pieces = PhMeshRebuild::fracture(two, seeds, how);
+  ASSERT_EQ(pieces.size(), 4u);
+  for (const Mesh &piece : pieces) {
+    EXPECT_EQ(openEdges(piece), 0);
+    EXPECT_NEAR(piece->localBounds().max.x() - piece->localBounds().min.x(),
+                1.0f, 1e-5f);
+    ASSERT_EQ(piece->subMeshes().size(), 2u);
+    EXPECT_EQ(piece->subMeshes().back().materialSlotIndex, 2u);
+  }
+  std::vector<PhMeshRebuild::Part> all;
+  for (const Mesh &piece : pieces)
+    all.push_back({piece, movedBy(0, 0, 0)});
+  const Mesh whole = PhMeshRebuild::bySlot(PhMeshRebuild::join(all));
+  ASSERT_EQ(whole->subMeshes().size(), 3u);
+  EXPECT_NEAR(volumeOf(whole), 2.0, 1e-4);
+
+  // Two in one place are one.
+  const PhVector3f same[] = {{0.1f, 0.0f, 0.0f}, {0.1f, 0.0f, 0.0f}};
+  EXPECT_EQ(PhMeshRebuild::fracture(box, same, how).size(), 1u);
+}
+
+// Fine and into many, there is still none that a cut leaves open.
+TEST(PhMeshRebuild, ManySmallPiecesAreClosedToo) {
+  const Mesh ball = PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 128, 64);
+  PhMeshRebuild::Break how;
+  const auto pieces = PhMeshRebuild::fracture(
+      ball, PhMeshRebuild::scatter(ball, 1000, 1), how);
+  EXPECT_EQ(how.left, 0);
+  EXPECT_GE(pieces.size(), 990u);
+  double volume = 0.0;
+  for (const Mesh &piece : pieces)
+    volume += volumeOf(piece);
+  EXPECT_NEAR(volume, volumeOf(ball), volumeOf(ball) * 1e-3);
+}

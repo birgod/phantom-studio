@@ -1049,7 +1049,8 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
     d.status.warning(
         PhMeshModifierComponent3d::hasPieces(*d.whole())
             ? "There is nothing to be seen of what they are pieces of."
-            : "Choose the node with the Text 3D, or add this beside one.");
+            : "Choose the node with the Text 3D or the Fracture, or add this "
+              "beside one.");
   else if (shapes == 0 && d.shapes)
     d.status.warning("There is no mesh under the node with the shapes.");
   else if (shapes == 0)
@@ -1448,9 +1449,9 @@ PH_REGISTRATION {
             "the source sends out, as large and turned as that is. Volume: in "
             "a grid that fills the source's mesh. Steps: each the same move, "
             "turn and size on from the one before it, as in a spiral. "
-            "Pieces: each letter of the source's Text 3D, or of the one "
-            "beside this, in its own place, for Copy Effectors to move them "
-            "one by one; switch its renderer off.")
+            "Pieces: each letter of the source's Text 3D or each piece of its "
+            "Fracture, or of the one beside this, in its own place, for Copy "
+            "Effectors to move them one by one; switch its renderer off.")
       .readOnlyProperty("isCounted",
                         [](const C &c) {
                           const Layout layout = c.settings().layout;

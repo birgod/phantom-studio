@@ -25,7 +25,8 @@ enum class PhMeshCopyLayout {
   Volume,    // in a grid that fills a mesh another node shows
   Steps,     // each the same step on from the one before it
   Pieces,    // each piece of what another node shows in its own place: the
-             // letters of a text (PhTextComponent3d)
+             // letters of a text (PhTextComponent3d), or what a
+             // fracture leaves (PhMeshFractureComponent3d)
 };
 
 // Which of several meshes each copy is, while no data says.

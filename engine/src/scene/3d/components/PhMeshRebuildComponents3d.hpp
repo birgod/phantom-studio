@@ -41,6 +41,37 @@ private:
   int _faceSlot = 0;
 };
 
+// Broken into pieces, which still stand where they were. Mesh Copies makes each
+// of them one of its own (PhMeshCopyLayout::Pieces), for effectors to move and
+// physics to throw about.
+class PH_API PhMeshFractureComponent3d : public PhMeshModifierComponent3d {
+public:
+  static constexpr int MostPieces = 2000;
+
+  int count() const { return _count; }
+  void setCount(int count);
+  int seed() const { return _seed; }
+  void setSeed(int seed) { change(_seed, seed, "seed"); }
+  float gap() const { return _gap; }
+  void setGap(float metres);
+  int faceSlot() const { return _faceSlot; }
+  void setFaceSlot(int slot);
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+  bool takesApart() const override { return true; }
+  std::shared_ptr<const Pieces> pieces() override;
+  void onUnload() override;
+
+private:
+  int _count = 30;
+  int _seed = 0;
+  float _gap = 0.0f;
+  int _faceSlot = 0;
+  std::vector<Mesh> _pieces;
+  std::shared_ptr<const Pieces> _apart; // of those, once asked for
+};
+
 // Puts a face over each hole, as a scan has them.
 class PH_API PhMeshCloseHolesComponent3d : public PhMeshModifierComponent3d {
 public:

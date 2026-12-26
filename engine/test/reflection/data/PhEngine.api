@@ -6480,6 +6480,12 @@ type Scene3d.MeshDisplaceComponent3d : MeshModifierComponent3d
   property size: float [m]
   property source: MeshDisplaceSource
   property speed: float [/s]
+type Scene3d.MeshFractureComponent3d : MeshModifierComponent3d
+  constructor()
+  property count: int
+  property faceSlot: int
+  property gap: float [m]
+  property seed: int
 type Scene3d.MeshJoinComponent3d : MeshModifierComponent3d
   constructor()
   property ownSlots: bool
