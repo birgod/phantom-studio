@@ -15,7 +15,10 @@
 
 #include <algorithm>
 
-PhTimelineLayerComponent::PhTimelineLayerComponent() { setName("Timeline"); }
+PhTimelineLayerComponent::PhTimelineLayerComponent() {
+  setName("Timeline");
+  PhTimelineTrial::setWrite(_player, *this);
+}
 
 PhTimelineLayerComponent::~PhTimelineLayerComponent() = default;
 
@@ -112,7 +115,7 @@ std::string PhTimelineLayerComponent::lastMarker() const {
 void PhTimelineLayerComponent::evaluateNow() {
   syncTimelineOverride();
   if (auto *s = scene())
-    _player.evaluate(s);
+    PhTimelineTrial::show(*this, *s, _player);
 }
 
 void PhTimelineLayerComponent::onLoad() {
@@ -121,8 +124,11 @@ void PhTimelineLayerComponent::onLoad() {
 }
 
 void PhTimelineLayerComponent::onUnload() {
-  if (!isStarted() && _player.isPlaying())
-    _player.stop();
+  if (!isStarted()) {
+    if (_player.isPlaying())
+      _player.stop();
+    _trial.end(*this, scene(), _player);
+  }
   PhLayerComponent::onUnload();
 }
 
@@ -140,13 +146,13 @@ void PhTimelineLayerComponent::onUpdateContent() {
 
 void PhTimelineLayerComponent::onEnabledChanged(bool enabled) {
   if (!enabled && !isStarted())
-    _trial.end(_player);
+    _trial.end(*this, scene(), _player);
 }
 
 void PhTimelineLayerComponent::onStart() {
   syncTimelineOverride();
   // From where it is, as it is set to: not because it was being tried.
-  _trial.end(_player);
+  _trial.end(*this, scene(), _player);
   PhTimelineTrial::setClock(_player);
   PhTimelineTrial::setMusic(_player);
   applyMusic();
@@ -245,7 +251,9 @@ PH_REGISTRATION {
             "Make keys of what is done to the properties of its recording "
             "tracks while it plays.")
       .method("play", &PhTimelineLayerComponent::play)
-      .meta(PhMeta::Description, "Works while the scene is stopped, to try it.")
+      .meta(PhMeta::Description,
+            "Works while the scene is stopped, to try it: what it "
+            "animates is back when it is stopped.")
       .method("pause", &PhTimelineLayerComponent::pause)
       .method("stop", &PhTimelineLayerComponent::stop)
       .method("cue", &PhTimelineLayerComponent::cue)

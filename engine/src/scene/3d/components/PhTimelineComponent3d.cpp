@@ -15,7 +15,10 @@
 
 #include <algorithm>
 
-PhTimelineComponent3d::PhTimelineComponent3d() { setName("Timeline"); }
+PhTimelineComponent3d::PhTimelineComponent3d() {
+  setName("Timeline");
+  PhTimelineTrial::setWrite(_player, *this);
+}
 
 PhTimelineComponent3d::~PhTimelineComponent3d() = default;
 
@@ -112,7 +115,7 @@ std::string PhTimelineComponent3d::lastMarker() const {
 void PhTimelineComponent3d::evaluateNow() {
   syncTimelineOverride();
   if (auto *s = scene())
-    _player.evaluate(s);
+    PhTimelineTrial::show(*this, *s, _player);
 }
 
 void PhTimelineComponent3d::onLoad() {
@@ -121,8 +124,11 @@ void PhTimelineComponent3d::onLoad() {
 }
 
 void PhTimelineComponent3d::onUnload() {
-  if (!isStarted() && _player.isPlaying())
-    _player.stop();
+  if (!isStarted()) {
+    if (_player.isPlaying())
+      _player.stop();
+    _trial.end(*this, scene(), _player);
+  }
   PhComponent3d::onUnload();
 }
 
@@ -140,13 +146,13 @@ void PhTimelineComponent3d::onUpdateContent() {
 
 void PhTimelineComponent3d::onEnabledChanged(bool enabled) {
   if (!enabled && !isStarted())
-    _trial.end(_player);
+    _trial.end(*this, scene(), _player);
 }
 
 void PhTimelineComponent3d::onStart() {
   syncTimelineOverride();
   // From where it is, as it is set to: not because it was being tried.
-  _trial.end(_player);
+  _trial.end(*this, scene(), _player);
   PhTimelineTrial::setClock(_player);
   PhTimelineTrial::setMusic(_player);
   applyMusic();
@@ -245,7 +251,9 @@ PH_REGISTRATION {
             "Make keys of what is done to the properties of its recording "
             "tracks while it plays.")
       .method("play", &PhTimelineComponent3d::play)
-      .meta(PhMeta::Description, "Works while the scene is stopped, to try it.")
+      .meta(PhMeta::Description,
+            "Works while the scene is stopped, to try it: what it "
+            "animates is back when it is stopped.")
       .method("pause", &PhTimelineComponent3d::pause)
       .method("stop", &PhTimelineComponent3d::stop)
       .method("cue", &PhTimelineComponent3d::cue)

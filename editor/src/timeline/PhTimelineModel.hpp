@@ -84,8 +84,8 @@ class PH_EDITOR_API PhTimelineModel : public QObject {
   // What is changed on what it animates becomes keys at the playhead
   // (PhAutoKey). Of the panel, whatever it shows.
   Q_PROPERTY(bool autoKey READ autoKey WRITE setAutoKey NOTIFY changed)
-  // The clip is in the scene at the playhead, over what the scene is, which is
-  // back when that ends (PhAnimationPreview). Auto key goes with it, and off
+  // It is in the scene at the playhead, over what the scene is, which is back
+  // when that ends (PhAnimationPreview). Auto key goes with it, and off
   // when it is left.
   Q_PROPERTY(bool previewing READ previewing WRITE setPreviewing NOTIFY changed)
   // It is an animation clip: its keys edit as a timeline's do, and there is
@@ -396,6 +396,9 @@ private:
   // Runs while a clip plays in a scene that stands still.
   QTimer _mover;
   QElapsedTimer _sinceMove; // since it last moved on
+  // The id of what this panel has in the scene's preview, to be ended when it
+  // is left. On the scene's thread alone, so another for each scene.
+  std::shared_ptr<std::string> _shownId = std::make_shared<std::string>();
   // The scene has yet to show the last move: a slow one drops moves rather
   // than fall behind.
   std::shared_ptr<std::atomic<bool>> _movePending =

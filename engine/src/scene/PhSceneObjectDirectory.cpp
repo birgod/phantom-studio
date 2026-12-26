@@ -1,6 +1,7 @@
 #include "scene/PhSceneObjectDirectory.hpp"
 
 #include "PhEngine.hpp"
+#include "animation/PhPreviewValues.hpp"
 #include "core/PhObject.hpp"
 #include "expression/PhObjectExpressions.hpp"
 #include "graph/PhContainerNode.hpp"
@@ -247,6 +248,16 @@ int componentIndexOf(const PhComponent *component) {
   const size_t index = owner->getComponentIndex(component);
   return index == SIZE_MAX ? -1 : static_cast<int>(index);
 }
+bool ownSwitch(const PhObject &object, const char *name, bool current) {
+  const PhPropertyInfo *property =
+      object.previewValues()
+          ? object.typeInfo()->resolveProperty(name, nullptr, nullptr)
+          : nullptr;
+  return property
+             ? PhPreviewValues::savedValue(object, *property, current).toBool()
+             : current;
+}
+
 } // namespace
 
 const PhSceneObjectDirectoryEntry *
@@ -329,7 +340,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
       entry.decidedProperties = layer->placedProperties();
     if (auto *parent = node->parentNode())
       entry.parentId = parent->id();
-    entry.active = node->isActive();
+    entry.active = ownSwitch(object, "active", node->isActive());
     entry.tag = node->tag();
     entry.siblingIndex = siblingIndexOf(node);
     entry.hiddenInHierarchy = !phIsListed(*node);
@@ -342,7 +353,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
     entry.objectKind = PhSceneObjectKind::Component;
     if (auto *node = component->ownerNode())
       entry.parentId = node->id();
-    entry.active = component->isEnabled();
+    entry.active = ownSwitch(object, "enabled", component->isEnabled());
     entry.siblingIndex = componentIndexOf(component);
     entry.hiddenInHierarchy = component->hasFlag(PhComponentFlag::EditorOnly);
   } else if (auto *node = dynamic_cast<const PhGraphNode *>(&object)) {

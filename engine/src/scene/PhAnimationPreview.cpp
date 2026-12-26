@@ -1,5 +1,6 @@
 #include "scene/PhAnimationPreview.hpp"
 
+#include "animation/PhAnimationBinding.hpp"
 #include "animation/PhPreviewValues.hpp"
 #include "command/PhCommand.hpp"
 #include "command/property/PhPropertyEditSession.hpp"
@@ -52,47 +53,56 @@ PhAnimationPreview::~PhAnimationPreview() {
     --g_showing;
 }
 
-PhAnimationHost *PhAnimationPreview::host() const {
-  return dynamic_cast<PhAnimationHost *>(_host.get());
+void PhAnimationPreview::show(PhAnimationHost &host, double time) {
+  show(dynamic_cast<PhObject &>(host), [&] {
+    host.sample(std::max(time, 0.0),
+                [this](const PhAnimationBinding &binding,
+                       const PhVariant &value) { put(binding, value); });
+  });
 }
 
-void PhAnimationPreview::show(PhAnimationHost &host, double time) {
-  if (_isShowing && this->host() != &host)
+void PhAnimationPreview::show(PhObject &shown,
+                              const std::function<void()> &place) {
+  if (_isShowing && this->shown() != &shown)
     end();
+  begin(shown);
+  Held before = std::exchange(_held, {});
+  place();
+  // What this one does not move goes back.
+  std::erase_if(before,
+                [&](const auto &each) { return _held.contains(each.first); });
+  letGo(before);
+}
+
+void PhAnimationPreview::begin(PhObject &shown) {
   if (!std::exchange(_isShowing, true))
     ++g_showing;
-  _host = PhRef<PhObject>(dynamic_cast<PhObject *>(&host));
-  _time = std::max(time, 0.0);
+  else if (this->shown())
+    return;
+  _shown = PhRef<PhObject>(&shown);
+}
 
-  std::vector<Held> held;
-  host.sample(_time,
-              [&](const PhAnimationBinding &binding, const PhVariant &value) {
-                PhObject &object = *binding.object();
-                PhPreviewValues::hold(object, binding.property());
-                for (std::string &name :
-                     PhPreviewValues::namesOf(object, binding.property()))
-                  held.emplace_back(PhRef<PhObject>(&object), std::move(name));
-                binding.apply(value);
-              });
-  // What this one does not move goes back.
-  std::swap(_held, held);
-  for (const auto &[object, name] : held)
-    if (std::ranges::none_of(_held, [&](const Held &each) {
-          return each.first.get() == object.get() && each.second == name;
-        }))
-      if (PhObject *left = object.get())
-        PhPreviewValues::letGo(*left, name);
+void PhAnimationPreview::put(const PhAnimationBinding &binding,
+                             const PhVariant &value) {
+  PhObject *object = binding.object();
+  if (!_isShowing || !object)
+    return;
+  hold(*object, std::string(binding.property()));
+  binding.apply(value);
 }
 
 void PhAnimationPreview::end() {
   if (!std::exchange(_isShowing, false))
     return;
   --g_showing;
-  for (const auto &[object, name] : std::exchange(_held, {}))
+  _shown.reset();
+  letGo(std::exchange(_held, {}));
+}
+
+void PhAnimationPreview::letGo(const Held &held) {
+  for (const auto &[key, object] : held)
     if (PhObject *left = object.get())
-      PhPreviewValues::letGo(*left, name);
-  _host.reset();
-  _time = 0.0;
+      PhPreviewValues::letGo(*left, key.second);
 }
 
 PhAnimationPreview *PhAnimationPreview::over(const PhObject &object) {
@@ -110,7 +120,8 @@ PhAnimationPreview *PhAnimationPreview::over(const PhObject &object) {
 void PhAnimationPreview::hold(PhObject &object, const std::string &property) {
   PhPreviewValues::hold(object, property);
   for (std::string &name : PhPreviewValues::namesOf(object, property))
-    _held.emplace_back(PhRef<PhObject>(&object), std::move(name));
+    _held.insert_or_assign({&object, std::move(name)},
+                           PhRef<PhObject>(&object));
 }
 
 std::unique_ptr<PhCommand>

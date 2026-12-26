@@ -960,12 +960,12 @@ Rectangle {
         PhButton {
             objectName: "preview"
             anchors.verticalCenter: parent.verticalCenter
-            visible: timelineModel.showsClip && timelineModel.targetable
+            visible: timelineModel.targetable
             text: "Preview"
             highlighted: timelineModel.previewing
             toolTip: timelineModel.previewing
-                     ? "The clip is shown at the playhead. Leave, and the scene is as it was."
-                     : "Show the clip at the playhead"
+                     ? "It is shown at the playhead. Leave, and the scene is as it was."
+                     : "Show it at the playhead, without changing the scene"
             onClicked: timelineModel.previewing = !timelineModel.previewing
         }
         PhComboBox {

@@ -54,7 +54,7 @@ public:
   void pause();
   void resume();
 
-  // The clip that is being looked at in it, while it stands still.
+  // The clip or timeline looked at in it, while it stands still.
   PhAnimationPreview &animationPreview() const;
 
   SceneType sceneType() const;

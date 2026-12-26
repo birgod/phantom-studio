@@ -6,7 +6,9 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhAnimationComponent3d.hpp>
+#include <scene/3d/components/PhTimelineComponent3d.hpp>
 #include <scene/PhAnimationPreview.hpp>
+#include <scene/PhSceneObjectDirectory.hpp>
 
 #include <memory>
 #include <string>
@@ -163,4 +165,173 @@ TEST_F(PhAnimationPreviewTest, TheSceneStartsFromItsOwn) {
   scene.start();
   EXPECT_FALSE(preview.isShowing());
   EXPECT_EQ(at(), PhVector3f(1.0f, 2.0f, 3.0f));
+}
+
+namespace {
+
+// A Timeline that has x of the body go from 0 to 10 between the seconds 1 and
+// 2, and the prop active between 1 and 3.
+class PhTimelinePreviewTest : public PhAnimationPreviewTest {
+protected:
+  void SetUp() override {
+    PhAnimationPreviewTest::SetUp();
+    timeline->setAutoPlay(false);
+    PhTimeline tl;
+    auto &moves = tl.addTrack(PhTimelineTrackKind::Animation);
+    moves.target = body->id();
+    auto &move = moves.clips.emplace_back();
+    move.start = 1.0;
+    move.animation = *clip->clip();
+    auto &shows = tl.addTrack(PhTimelineTrackKind::Activation);
+    auto &show = shows.clips.emplace_back();
+    show.start = 1.0;
+    show.duration = 2.0;
+    show.reference = prop->id();
+    timeline->setTimeline(tl);
+    timeline->player().setClock([this] { return clock; });
+  }
+
+  static PhTimelineComponent3d *timelineOn(PhNode3d *node) {
+    return static_cast<PhTimelineComponent3d *>(
+        node->createComponent("TimelineComponent3d"));
+  }
+  void look(double time) {
+    timeline->setTime(time);
+    timeline->evaluateNow();
+  }
+  void expectItsOwn() {
+    EXPECT_FALSE(preview.isShowing());
+    EXPECT_EQ(at(), PhVector3f(1.0f, 2.0f, 3.0f));
+    EXPECT_TRUE(prop->isActive());
+  }
+
+  double clock = 0.0;
+  PhNode3d *prop = scene.createNode("Prop");
+  PhTimelineComponent3d *timeline = timelineOn(scene.createNode("Show"));
+};
+
+} // namespace
+
+TEST_F(PhTimelinePreviewTest, WhatIsShownIsNotWhatIsSaved) {
+  const PhArchive before = scene.saveArchive();
+  look(1.5);
+  EXPECT_EQ(preview.shown(), timeline);
+  EXPECT_NEAR(at().x(), 5.0f, 1e-4f);
+  EXPECT_TRUE(prop->isActive());
+  look(4.0);
+  EXPECT_FALSE(prop->isActive());
+  EXPECT_TRUE(buildSceneObjectDirectory(scene).findObject(prop->id())->active);
+  EXPECT_TRUE(scene.saveArchive() == before);
+  preview.end();
+  expectItsOwn();
+}
+
+// As if it had played up to there, wherever it was looked at before.
+TEST_F(PhTimelinePreviewTest, BetweenItsClipsItIsAsTheyLeaveIt) {
+  look(1.5);
+  look(2.5);
+  EXPECT_NEAR(at().x(), 10.0f, 1e-4f);
+  look(2.6);
+  EXPECT_NEAR(at().x(), 10.0f, 1e-4f) << "though they were over before";
+  look(0.5);
+  EXPECT_EQ(at(), PhVector3f(1.0f, 2.0f, 3.0f)) << "not moved yet";
+}
+
+TEST_F(PhTimelinePreviewTest, WhatItNoLongerActivatesIsBack) {
+  look(0.5);
+  EXPECT_FALSE(prop->isActive());
+  PhTimeline tl = timeline->timeline();
+  auto tracks = tl.tracks();
+  tracks.pop_back();
+  tl.setTracks(tracks);
+  timeline->setTimeline(tl);
+  look(0.5);
+  EXPECT_TRUE(prop->isActive());
+}
+
+// Tried by a script or an agent: seen as it plays and where it pauses, and gone
+// when it is stopped.
+TEST_F(PhTimelinePreviewTest, PlayedWhileTheSceneIsStoppedItIsOnlyShown) {
+  scene.load();
+  const PhArchive before = scene.saveArchive();
+  timeline->play();
+  scene.updateContent();
+  clock = 1.5;
+  scene.updateContent();
+  EXPECT_NEAR(at().x(), 5.0f, 1e-4f);
+  timeline->pause();
+  scene.updateContent();
+  EXPECT_NEAR(at().x(), 5.0f, 1e-4f);
+  EXPECT_TRUE(scene.saveArchive() == before);
+  timeline->stop();
+  scene.updateContent();
+  expectItsOwn();
+  scene.updateContent();
+  expectItsOwn();
+
+  timeline->play();
+  scene.updateContent();
+  clock = 4.0;
+  scene.updateContent();
+  timeline->pause();
+  preview.end();
+  scene.updateContent();
+  expectItsOwn();
+  timeline->play();
+  scene.updateContent();
+  EXPECT_NEAR(at().x(), 10.0f, 1e-4f) << "what is over by then, too";
+  timeline->stop();
+  scene.updateContent();
+  expectItsOwn();
+}
+
+// One it plays sets things by itself too.
+TEST_F(PhTimelinePreviewTest, SoIsWhatATimelineInItMoves) {
+  auto *whole = timelineOn(scene.createNode("Whole"));
+  whole->setAutoPlay(false);
+  PhTimeline tl;
+  auto &parts = tl.addTrack(PhTimelineTrackKind::Timeline);
+  auto &part = parts.clips.emplace_back();
+  part.duration = 4.0;
+  part.reference = timeline->id();
+  whole->setTimeline(tl);
+  whole->player().setClock([this] { return clock; });
+  scene.load();
+  for (const double time : {1.5, 1.5, 2.5, 2.5}) {
+    whole->setTime(time);
+    whole->evaluateNow();
+    EXPECT_NEAR(at().x(), time < 2.0 ? 5.0f : 10.0f, 1e-4f);
+  }
+  preview.end();
+  expectItsOwn();
+  whole->setTime(0.0);
+  whole->play();
+  scene.updateContent();
+  clock = 1.5;
+  scene.updateContent();
+  EXPECT_NEAR(at().x(), 5.0f, 0.6f) << "a little later, for its part";
+  EXPECT_EQ(preview.shown(), whole);
+  whole->stop();
+  for (int i = 0; i < 3; ++i)
+    scene.updateContent();
+  expectItsOwn();
+}
+
+TEST_F(PhTimelinePreviewTest, RemovedItLeavesTheSceneAsItWas) {
+  scene.load();
+  look(1.5);
+  timeline->node()->removeComponent(timeline);
+  scene.flushPendingDeletions();
+  expectItsOwn();
+}
+
+TEST_F(PhTimelinePreviewTest, InASceneThatRunsItIsTheScene) {
+  timeline->play();
+  look(1.5);
+  scene.start();
+  expectItsOwn();
+  timeline->setTime(1.5);
+  timeline->evaluateNow();
+  EXPECT_NEAR(at().x(), 5.0f, 1e-4f);
+  EXPECT_FALSE(preview.isShowing());
 }

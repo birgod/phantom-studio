@@ -34,8 +34,10 @@ bool animates(PhScene &scene, PhObject *timeline, const PhObject *node) {
       });
 }
 
-PhScene *sceneOf(const PhAnimationHost &host) {
-  const PhSceneNode *node = host.animatedNode();
+// Of a component; a graph's Animation node only gives out values.
+PhScene *sceneOf(PhObject *owner) {
+  const auto *component = dynamic_cast<const PhComponent *>(owner);
+  const PhSceneNode *node = component ? component->ownerNode() : nullptr;
   return node ? node->scene() : nullptr;
 }
 
@@ -92,18 +94,25 @@ PhTimeline timelineOf(PhObject *owner) {
 }
 
 bool canPreview(PhObject *owner) {
-  const auto *host = dynamic_cast<PhAnimationHost *>(owner);
-  const PhScene *scene = host ? sceneOf(*host) : nullptr;
+  const PhScene *scene = sceneOf(owner);
   return scene && scene->sceneState() == PhScene::SceneState::Stopped;
 }
 
 PhAnimationPreview *previewOf(PhObject *owner) {
-  const auto *host = dynamic_cast<PhAnimationHost *>(owner);
-  PhScene *scene = host ? sceneOf(*host) : nullptr;
+  const PhScene *scene = sceneOf(owner);
   return scene && scene->animationPreview().isShowing() &&
-                 scene->animationPreview().host() == host
+                 scene->animationPreview().shown() == owner
              ? &scene->animationPreview()
              : nullptr;
+}
+
+void endPreview(PhScene &scene) {
+  PhObject *shown = scene.animationPreview().shown();
+  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(shown))
+    c3->pause();
+  else if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(shown))
+    c2->pause();
+  scene.animationPreview().end();
 }
 
 void scrub(PhObject *owner, double time) {
@@ -116,7 +125,7 @@ void scrub(PhObject *owner, double time) {
   } else if (auto *host = dynamic_cast<PhAnimationHost *>(owner)) {
     // Standing still, the scene is not to become what the clip has.
     if (canPreview(owner)) {
-      sceneOf(*host)->animationPreview().show(*host, time);
+      sceneOf(owner)->animationPreview().show(*host, time);
       return;
     }
     host->setTime(time);

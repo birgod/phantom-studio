@@ -747,8 +747,15 @@ void PhTimelineModel::setSelection(
     const PhSelectionModel::Selection &selection) {
   standStill();
   // Within the scene what is shown next ends it (runAndSnapshot).
-  if (const auto rt = runtime(); rt && _sceneId != selection.sceneId)
-    rt->postTask([](PhScene &scene) { scene.animationPreview().end(); });
+  if (const auto rt = runtime(); _sceneId != selection.sceneId) {
+    if (rt)
+      rt->postTask([shownId = _shownId](PhScene &scene) {
+        const PhObject *shown = scene.animationPreview().shown();
+        if (shown && shown->id() == *shownId)
+          endPreview(scene);
+      });
+    _shownId = std::make_shared<std::string>();
+  }
   _sceneId = selection.sceneId;
   _selected.objectId = selection.activeId();
   _picked = selection.objectIds();
@@ -785,15 +792,19 @@ void PhTimelineModel::runAndSnapshot(
     return;
   }
   QPointer<PhTimelineModel> guard(this);
-  rt->postTask([guard, selected = _selected, edit = std::move(edit),
-                published = std::move(published),
+  rt->postTask([guard, selected = _selected, shownId = _shownId,
+                edit = std::move(edit), published = std::move(published),
                 variables =
                     phRefCandidates("VariablesResource")](PhScene &scene) {
     PhObject *owner = findOwner(scene, selected);
-    if (scene.animationPreview().isShowing() && !previewOf(owner))
-      scene.animationPreview().end();
+    // Not one a script or an agent has begun, which this panel never showed.
+    if (const PhAnimationPreview &preview = scene.animationPreview();
+        preview.isShowing() && !previewOf(owner) &&
+        (!preview.shown() || preview.shown()->id() == *shownId))
+      endPreview(scene);
     if (owner && edit)
       edit(scene, owner);
+    *shownId = previewOf(owner) ? owner->id() : std::string();
 
     Snapshot snapshot;
     snapshot.hasTarget = owner && hasShown(owner);
@@ -972,9 +983,12 @@ void PhTimelineModel::showEdited(std::function<void()> published) {
   auto rt = runtime();
   if (!rt)
     return;
-  rt->postTask([selected = _selected, playhead = _playhead](PhScene &scene) {
-    if (auto *owner = findOwner(scene, selected))
+  rt->postTask([selected = _selected, playhead = _playhead,
+                shownId = _shownId](PhScene &scene) {
+    if (auto *owner = findOwner(scene, selected)) {
       scrub(owner, playhead);
+      *shownId = owner->id();
+    }
   });
   runAndSnapshot({}, std::move(published));
 }
@@ -1004,11 +1018,11 @@ void PhTimelineModel::setPreviewing(bool on) {
   standStill();
   if (!on)
     setAutoKey(false);
-  runAndSnapshot([on, time = _playhead](PhScene &, PhObject *owner) {
+  runAndSnapshot([on, time = _playhead](PhScene &scene, PhObject *owner) {
     if (on)
       scrub(owner, time);
-    else if (PhAnimationPreview *preview = previewOf(owner))
-      preview->end();
+    else if (previewOf(owner))
+      endPreview(scene);
   });
 }
 
@@ -1044,7 +1058,9 @@ void PhTimelineModel::play() {
     emit changed();
     return;
   }
-  runAndSnapshot([](PhScene &, PhObject *owner) {
+  runAndSnapshot([](PhScene &scene, PhObject *owner) {
+    if (canPreview(owner))
+      scene.animationPreview().begin(*owner);
     transportOf(owner, [](auto &t) { t.play(); });
   });
 }
@@ -1069,10 +1085,12 @@ void PhTimelineModel::moveOn() {
     }
   }
   emit playheadChanged();
-  rt->postTask([selected = _selected, time = _playhead,
+  rt->postTask([selected = _selected, time = _playhead, shownId = _shownId,
                 pending = _movePending](PhScene &scene) {
-    if (auto *owner = findOwner(scene, selected))
+    if (auto *owner = findOwner(scene, selected)) {
       scrub(owner, time);
+      *shownId = owner->id();
+    }
     *pending = false;
   });
 }
@@ -1100,15 +1118,15 @@ void PhTimelineModel::pause() {
 void PhTimelineModel::stop() {
   standStill();
   _playhead = 0.0;
-  runAndSnapshot([](PhScene &, PhObject *owner) {
+  runAndSnapshot([](PhScene &scene, PhObject *owner) {
     // Stopped, an Animation is back at the clip it is set to, and the panel
     // stays at the one it shows.
     const auto shown = clipOf(owner);
     transportOf(owner, [](auto &t) { t.stop(); });
     if (auto *host = dynamic_cast<PhAnimationHost *>(owner))
       host->show(shown);
-    if (PhAnimationPreview *preview = previewOf(owner))
-      preview->end();
+    if (previewOf(owner))
+      endPreview(scene);
     else if (!canPreview(owner))
       scrub(owner, 0.0);
   });

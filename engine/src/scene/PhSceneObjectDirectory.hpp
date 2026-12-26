@@ -95,6 +95,7 @@ struct PH_API PhSceneObjectDirectoryEntry {
   // Nodes only: the components it keeps for plugins that are not loaded.
   std::vector<PhSceneAbsentComponent> absentComponents;
   int siblingIndex = -1;
+  // Its own, whatever a preview shows (PhAnimationPreview).
   bool active = true;
   bool hiddenInHierarchy = false;
   bool locked = false;            // self lock

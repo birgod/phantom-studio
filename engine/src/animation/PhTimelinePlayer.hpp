@@ -190,8 +190,16 @@ public:
   // and a timeline arranged to no tempo.
   void setMusicCount(Count count);
 
+  // Told what goes where, in place of its being put there.
+  using Write =
+      std::function<void(const PhAnimationBinding &, const PhVariant &)>;
+  void setWrite(Write write) { _write = std::move(write); }
+
   void resolve(PhScene *scene);
   void evaluate(PhScene *scene);
+  // What its clips that are over have left is no longer in place: the next look
+  // puts it there again.
+  void passAnew() { _written.reset(); }
 
   // A stretch of this timeline that is a clip of another.
   struct Part {
@@ -260,6 +268,7 @@ private:
   // target animates nothing). A clip that was passed since the last look leaves
   // its target as it ends, once: whoever sets it after that has it.
   void applyAnimationTracks(PhScene *scene);
+  void write(const PhAnimationBinding &binding, const PhVariant &value) const;
 
   double now() const { return _clock ? _clock() : _ownClock; }
   PhTransport *transport(const std::string &reference) const;
@@ -351,6 +360,7 @@ private:
   // sampled, each resolving its object lazily as the others do.
   std::map<std::pair<std::string, std::string>, PhAnimationBinding>
       _trackBindings;
+  Write _write;
   std::shared_ptr<PhTransport> _music;
   std::map<std::string, PhTransport *> _pinned;     // setTransport()
   std::map<std::string, PhTransport *> _transports; // resolved by evaluate

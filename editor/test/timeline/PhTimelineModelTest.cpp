@@ -723,6 +723,98 @@ TEST_F(PhTimelineModelTest, AutoKeyLeavesTheSceneAsItIs) {
   EXPECT_FLOAT_EQ(cube->transform().scale().x(), 1.0f);
 }
 
+// A Timeline is looked at in the same way, and what is keyed in it is not the
+// scene's either.
+TEST_F(PhTimelineModelTest, TheSceneIsBackWhenATimelineIsLeft) {
+  cube->transform().setPosition({1.0f, 0.0f, 0.0f});
+  auto *timeline = addTimeline({cube->id()});
+  PhTimeline tl = timeline->timeline();
+  auto tracks = tl.tracks();
+  tracks[0].clips.emplace_back().animation = positionClip();
+  tl.setTracks(tracks);
+  timeline->setTimeline(tl);
+  open();
+  runtime->markSaved();
+  const auto x = [&] { return cube->transform().position().x(); };
+  const auto look = [&] {
+    model.setPlayhead(1.0);
+    settle();
+    EXPECT_TRUE(model.previewing());
+    EXPECT_NEAR(x(), 5.0f, 1e-4f);
+    EXPECT_FALSE(runtime->refreshModified());
+  };
+  select(timeline->node());
+  EXPECT_FALSE(model.previewing());
+  look();
+  model.setPreviewing(false);
+  settle();
+  EXPECT_FLOAT_EQ(x(), 1.0f);
+  look();
+  select(cube);
+  EXPECT_TRUE(model.previewing()) << "still what is shown";
+  select(other);
+  EXPECT_FLOAT_EQ(x(), 1.0f);
+
+  select(timeline->node());
+  model.setAutoKey(true);
+  settle();
+  EXPECT_TRUE(model.previewing());
+  place(cube, 8.0f);
+  EXPECT_EQ(keysIn(*timeline, 0, "position"),
+            (Keys{{0.0, 0.0}, {1.0, 8.0}, {2.0, 10.0}}));
+  model.setPreviewing(false);
+  settle();
+  EXPECT_FALSE(model.autoKey());
+  EXPECT_FLOAT_EQ(x(), 1.0f);
+}
+
+// Playing, it is left as well; one that something else than the panel plays is
+// not the panel's to end.
+TEST_F(PhTimelineModelTest, APlayingTimelineStopsWhenItIsLeft) {
+  cube->transform().setPosition({1.0f, 0.0f, 0.0f});
+  auto *timeline = addTimeline({cube->id()});
+  PhTimeline tl = timeline->timeline();
+  auto tracks = tl.tracks();
+  tracks[0].clips.emplace_back().animation = positionClip();
+  tl.setTracks(tracks);
+  timeline->setTimeline(tl);
+  open();
+  scene->load();
+  double clock = 0.0;
+  timeline->player().setClock([&clock] { return clock; });
+  const auto x = [&] { return cube->transform().position().x(); };
+  const auto leave = [&](const std::function<void()> &how) {
+    select(timeline->node());
+    model.play();
+    settle();
+    EXPECT_TRUE(model.previewing());
+    clock += 1.0;
+    settle();
+    EXPECT_NEAR(x(), 5.0f, 1e-3f);
+    how();
+    settle();
+    EXPECT_FALSE(timeline->playing());
+    EXPECT_FLOAT_EQ(x(), 1.0f);
+    timeline->setTime(0.0);
+  };
+  leave([&] { select(other); });
+  leave([&] { model.setPreviewing(false); });
+  leave([&] { model.stop(); });
+
+  select(other);
+  timeline->play();
+  settle();
+  clock += 1.0;
+  settle();
+  model.refresh();
+  settle();
+  EXPECT_TRUE(timeline->playing());
+  EXPECT_NEAR(x(), 5.0f, 1e-3f);
+  timeline->stop();
+  settle();
+  EXPECT_FLOAT_EQ(x(), 1.0f);
+}
+
 // A gizmo turns the rotation; the panel has the angles. One track is for both.
 TEST_F(PhTimelineModelTest, AutoKeyKeysATurnOnce) {
   const auto turn = clipAsset({}, "Turn");
@@ -1522,7 +1614,7 @@ TEST_F(PhTimelineModelTest, AutoKeyKeysWhatIsChanged) {
   commands->redo();
   settle();
   EXPECT_EQ(keysIn(*timeline, 0, "position"), (Keys{{0.0, 2.0}, {1.0, 5.0}}));
-  EXPECT_FLOAT_EQ(cube->transform().position().x(), 5.0f);
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 3.5f) << "at 0.5";
 }
 
 // Changed for the first time later on, it goes there from what it was.

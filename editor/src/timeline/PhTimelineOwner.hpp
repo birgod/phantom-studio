@@ -74,12 +74,14 @@ using Edit = std::function<bool(PhScene &, PhTimeline &)>;
 std::vector<PhScenePropertyEdit> edited(PhScene &scene, PhObject *owner,
                                         const Edit &edit);
 
-// Puts the scene where that time of it is: for good, but for an Animation in a
-// scene that stands still, which is only shown (PhAnimationPreview).
+// Puts the scene where that time of it is: for good, but in a scene that stands
+// still, which only shows it (PhAnimationPreview).
 void scrub(PhObject *owner, double time);
 bool canPreview(PhObject *owner);
 // The one showing `owner`, null when none does.
 PhAnimationPreview *previewOf(PhObject *owner);
+// Whatever is shown in `scene` plays on no longer, and the scene is as it was.
+void endPreview(PhScene &scene);
 bool playingOf(PhObject *owner);
 bool recordingOf(PhObject *owner);
 double timeOf(PhObject *owner);

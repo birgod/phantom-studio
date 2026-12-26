@@ -67,6 +67,16 @@ void PhTimelinePlayer::setTimelineOverride(
 }
 
 void PhTimelinePlayer::syncActivationBindings() {
+  // What no clip names any more is left as it is, not inactive for good.
+  std::erase_if(_activationBindings, [&](const PhAnimationBinding &binding) {
+    return std::ranges::none_of(
+        activeTimeline().tracks(), [&](const PhTimelineTrack &track) {
+          return !track.muted &&
+                 track.kind == PhTimelineTrackKind::Activation &&
+                 std::ranges::count(track.clips, binding.objectId(),
+                                    &PhTimelineClip::reference) > 0;
+        });
+  });
   auto has = [&](const std::string &id) {
     for (const auto &b : _activationBindings)
       if (b.objectId() == id)
@@ -755,6 +765,7 @@ void PhTimelinePlayer::playPart(const Part &part) {
 
 void PhTimelinePlayer::cuePart(double position, bool shown) {
   cue(wrap(position));
+  passAnew();
   _resting = !shown;
 }
 
@@ -864,7 +875,7 @@ void PhTimelinePlayer::deactivateLeft(double clock) {
     part->resolve(_scene); // it may not have looked yet
     for (const PhAnimationBinding &binding : part->_activationBindings)
       if (!kept.contains(binding.objectId()))
-        binding.apply(PhVariant(false));
+        write(binding, PhVariant(false));
   }
 }
 
@@ -1053,8 +1064,8 @@ void PhTimelinePlayer::evaluate(PhScene *scene) {
 
 void PhTimelinePlayer::applyAnimationTracks(PhScene *scene) {
   const PhTimeline &tl = _overlay ? *_overlay : activeTimeline();
-  const auto write = [&](const std::string &target,
-                         const PhTimeline::Sample &sample) {
+  const auto put = [&](const std::string &target,
+                       const PhTimeline::Sample &sample) {
     if (!sample.value.isValid())
       return;
     // It is somebody else's now.
@@ -1065,7 +1076,7 @@ void PhTimelinePlayer::applyAnimationTracks(PhScene *scene) {
         _trackBindings.try_emplace({target, sample.path}, sample.path, target)
             .first->second;
     binding.resolve(scene);
-    binding.apply(sample.value);
+    write(binding, sample.value);
   };
   // Put back, it has passed all that is before it anew.
   const double since = _written && *_written <= _time
@@ -1090,11 +1101,19 @@ void PhTimelinePlayer::applyAnimationTracks(PhScene *scene) {
     for (const auto &sample : tl.sampleTrack(i, _time)) {
       if (!ended.empty())
         ended.erase({target, sample.path});
-      write(target, sample);
+      put(target, sample);
     }
   });
   for (const auto &[key, sample] : ended)
-    write(key.first, sample);
+    put(key.first, sample);
+}
+
+void PhTimelinePlayer::write(const PhAnimationBinding &binding,
+                             const PhVariant &value) const {
+  if (_write)
+    _write(binding, value);
+  else
+    binding.apply(value);
 }
 
 void PhTimelinePlayer::dispatchActivation() {
@@ -1112,7 +1131,7 @@ void PhTimelinePlayer::dispatchActivation() {
       if (active)
         break;
     }
-    b.apply(PhVariant(active));
+    write(b, PhVariant(active));
   }
 }
 
