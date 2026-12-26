@@ -16,6 +16,7 @@
 #include <map>
 #include <numbers>
 #include <string>
+#include <system_error>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
@@ -61,9 +62,26 @@ std::string sourceTextureName(const ufbx_texture &texture) {
   return fallbackTextureName(texture.filename);
 }
 
-// Decode an embedded texture into the result's shared table, once per source
-// texture. Only embedded content is reachable here -- a texture the file only
-// names a path for has no pixels to take.
+// The file of a texture that is not inside the model. First where it lies as
+// seen from the model, which holds wherever the two are taken together, then
+// where it lay on the computer that wrote the model.
+std::vector<uint8_t> readTextureFile(const ufbx_texture &texture) {
+  for (const ufbx_string &name :
+       {texture.filename, texture.absolute_filename}) {
+    const auto path = PhFilePath::fromUtf8(toString(name));
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(path, error))
+      continue;
+    std::ifstream file(path, std::ios::binary);
+    std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file),
+                               std::istreambuf_iterator<char>()};
+    if (!bytes.empty())
+      return bytes;
+  }
+  return {};
+}
+
+// Decode a texture into the result's shared table, once per source texture.
 int takeTexture(const ufbx_material_map &map, Ph3dDecodeResult &out,
                 std::unordered_map<const ufbx_texture *, int> &seen) {
   const ufbx_texture *texture = map.texture;
@@ -80,16 +98,7 @@ int takeTexture(const ufbx_material_map &map, Ph3dDecodeResult &out,
       reinterpret_cast<const uint8_t *>(texture->content.data);
   size_t size = texture->content.size;
   if (size == 0) {
-    const std::string path = toString(texture->absolute_filename.length > 0
-                                          ? texture->absolute_filename
-                                          : texture->filename);
-    if (path.empty())
-      return -1;
-    std::ifstream file(PhFilePath::fromUtf8(path), std::ios::binary);
-    if (!file)
-      return -1;
-    fileBytes.assign(std::istreambuf_iterator<char>(file),
-                     std::istreambuf_iterator<char>());
+    fileBytes = readTextureFile(*texture);
     if (fileBytes.empty())
       return -1;
     bytes = fileBytes.data();

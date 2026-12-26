@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -1407,6 +1408,63 @@ C: "OP",41,33, "TransparencyFactor"
   EXPECT_FLOAT_EQ(other.materials[1].specularWeight, 0.1f);
   EXPECT_FLOAT_EQ(other.materials[1].baseColor.a, 1.0f);
   EXPECT_EQ(other.materials[1].metalnessRoughnessMap, -1);
+}
+
+// A model and its textures are often taken to another computer together. The
+// full path the model holds is of the one it was made on.
+TEST(PhModelMaterialImport, FbxTexturesAreFoundBesideTheModel) {
+  ModelFixture fixture;
+  std::filesystem::create_directories(fixture.dir() / "maps");
+  std::filesystem::create_directories(fixture.dir() / "elsewhere");
+  const std::string elsewhere =
+      fixture.writePng("elsewhere/a.png", {0.0f, 0.0f, 1.0f, 1.0f});
+  if (elsewhere.empty() || fixture.writePng("maps/a.png").empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  const auto textured = [](int id, const std::string &full,
+                           const std::string &relative) {
+    const std::string material = std::to_string(id);
+    const std::string texture = std::to_string(id + 100);
+    return std::pair{
+        "Material: " + material + ", \"Material::M" + material +
+            "\", \"\" {\n}\nTexture: " + texture + ", \"Texture::T" + texture +
+            "\", \"\" {\n FileName: \"" + full + "\"\n RelativeFilename: \"" +
+            relative + "\"\n}\n",
+        "C: \"OP\"," + texture + "," + material + ", \"DiffuseColor\"\n"};
+  };
+  const std::string gone = R"(D:\Work\maps\a.png)";
+  const std::pair<std::string, std::string> all[] = {
+      textured(30, gone, R"(maps\a.png)"),
+      textured(31, elsewhere, R"(maps\a.png)"),
+      textured(32, elsewhere, R"(gone\a.png)"),
+      textured(33, gone, R"(gone\a.png)"),
+  };
+  std::string objects, connections;
+  for (const auto &[object, connection] : all) {
+    objects += object;
+    connections += connection;
+  }
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(fixture.write("beside.fbx", R"(; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+ FBXHeaderVersion: 1003
+ FBXVersion: 7400
+}
+Objects:  {
+)" + objects + "}\nConnections:  {\n" + connections + "}\n"),
+                     "fbx", result));
+  ASSERT_EQ(result.materials.size(), 4u);
+  const auto redAndBlue = [&](int material) {
+    const int map = result.materials[material].baseColorMap;
+    if (map < 0)
+      return std::pair{-1, -1};
+    const uint8_t *data = result.textures[map].data.data();
+    return std::pair{int(data[0]), int(data[2])};
+  };
+  const std::pair beside{255, 0}, away{0, 255}, none{-1, -1};
+  EXPECT_EQ(redAndBlue(0), beside);
+  EXPECT_EQ(redAndBlue(1), beside);
+  EXPECT_EQ(redAndBlue(2), away);
+  EXPECT_EQ(redAndBlue(3), none);
 }
 
 TEST(PhModelMaterialImport, ObjRoughnessAndMetalnessTexturesBecomeOne) {
