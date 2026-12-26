@@ -351,9 +351,14 @@ std::string PhAssetSourceServer::picture(const std::string &source,
   if (!fetch(asset.picture, use->headers(), part, 0, kMostPicture, {},
              use.stop(), {}, error))
     return {};
-  fs::rename(part, file, failed);
-  if (failed)
-    fs::remove(part, failed);
+  // The other one's stays, if that was first: somebody may be reading it.
+  static std::mutex placing;
+  {
+    std::lock_guard lock(placing);
+    if (!fs::is_regular_file(file, failed))
+      fs::rename(part, file, failed);
+  }
+  fs::remove(part, failed);
   return fs::is_regular_file(file, failed) ? textOf(file) : std::string();
 }
 

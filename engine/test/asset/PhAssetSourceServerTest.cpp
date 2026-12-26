@@ -119,8 +119,11 @@ protected:
       std::ifstream in(top / "web" / request.path.substr(1), std::ios::binary);
       if (!in)
         return reply.set(404, "");
-      reply.set(200, std::string(std::istreambuf_iterator<char>(in), {}),
-                "application/octet-stream");
+      const std::string content(std::istreambuf_iterator<char>(in), {});
+      in.close();
+      if (const auto happens = std::exchange(meanwhile, {}))
+        happens();
+      reply.set(200, content, "application/octet-stream");
     });
     ASSERT_TRUE(web.start(PhEndpoint(PhIpAddress::loopback(), 0)));
     fs::create_directories(top / "web");
@@ -221,6 +224,7 @@ protected:
   fs::path top;
   PhHttpServer web;
   std::atomic<int> asked{0};
+  std::function<void()> meanwhile; // as the next request is answered
   std::string agent;
   std::shared_ptr<Site> site;
 };
@@ -625,6 +629,26 @@ TEST_F(PhAssetSourceServerTest, APictureIsFetchedOnce) {
   offerPicture("16k+.png", "png");
   what.picture = url("16k%2B.png");
   EXPECT_NE(server().picture("Site", what, {}), "");
+}
+
+// Two that are fetched side by side may have the same one. The file of the first
+// that comes is being read by then, and stays.
+TEST_F(PhAssetSourceServerTest, APictureThatIsThereIsNotReplaced) {
+  auto what = asset(PhOnlineAssetKind::Model, "Box");
+  what.picture = offer("same.png", "the later").url;
+  std::string there;
+  meanwhile = [&] {
+    offer("same.png", "the first");
+    there = server().picture("Site", what, {});
+  };
+  const std::string file = server().picture("Site", what, {});
+  EXPECT_EQ(asked, 2);
+  EXPECT_NE(file, "");
+  EXPECT_EQ(there, file);
+  const fs::path kept = PhFilePath::fromUtf8(file);
+  EXPECT_EQ(bytesOf(kept), "the first");
+  for (const auto &entry : fs::directory_iterator(kept.parent_path()))
+    EXPECT_NE(entry.path().extension(), ".part");
 }
 
 TEST_F(PhAssetSourceServerTest, ASourceThatGoesEndsWhatRunsInIt) {
