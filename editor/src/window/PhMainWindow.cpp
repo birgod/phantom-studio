@@ -1010,6 +1010,11 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
             _assetModel->refresh();
             _assetModel->selectByPath(path);
           });
+  connect(onlineAssetsModel, &PhOnlineAssetsModel::shown, _assetModel,
+          [this](const QString &path) {
+            _dockManager->openPanel(kAssetsPanel);
+            _assetModel->selectByPath(path);
+          });
   createPanel(QStringLiteral("sceneFlow"), tr("Scene Flow"),
               "qrc:/src/sceneflow/SceneFlowPanel.qml",
               {{"sceneFlowModel", _sceneFlowModel}},

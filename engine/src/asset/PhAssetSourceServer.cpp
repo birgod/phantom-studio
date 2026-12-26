@@ -2,7 +2,6 @@
 
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
-#include "asset/PhAssetTypeDesc.hpp"
 #include "asset/PhOnlineAssetFiles.hpp"
 #include "codec/3d/Ph3dCodec.hpp"
 #include "codec/3d/PhModelBounds.hpp"
@@ -139,6 +138,17 @@ float longestSideOf(const fs::path &file) {
   const PhAABB bounds = ph3dBounds(model);
   return bounds.isValid() ? (bounds.max - bounds.min).toEigen().maxCoeff()
                           : 0.0f;
+}
+
+// What it is on its site. Every file that came for a material or a model says
+// it is from there too: a picture, which is all an environment is.
+PhOnlineAssetKind kindOf(const PhAsset &asset) {
+  if (asset.typeName == kMaterialType)
+    return PhOnlineAssetKind::Material;
+  const fs::path file = PhFilePath::fromUtf8(asset.source);
+  return Ph3dCodecForExtension(textOf(file.extension()))
+             ? PhOnlineAssetKind::Model
+             : PhOnlineAssetKind::Environment;
 }
 
 struct Entry {
@@ -567,20 +577,27 @@ std::string PhAssetSourceServer::bring(const PhOnlineAssetDownload &download,
   return path;
 }
 
+std::vector<PhBroughtAsset> PhAssetSourceServer::brought() const {
+  const auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
+  std::vector<PhBroughtAsset> all;
+  if (!assets)
+    return all;
+  for (const PhAsset *known : assets->allAssets())
+    if (!known->origin.provider.empty() && !known->origin.id.empty())
+      all.push_back(
+          {kindOf(*known), known->origin, assets->pathForId(known->id)});
+  return all;
+}
+
 std::string
 PhAssetSourceServer::findBrought(const PhOnlineAsset &asset,
                                  const PhOnlineAssetVariant &variant) const {
-  const auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
-  if (!assets)
-    return {};
-  const std::string type = asset.kind == PhOnlineAssetKind::Material
-                               ? kMaterialType
-                               : PhAssetTypes::typeForFile(variant.main);
-  for (const PhAsset *known : assets->allAssets())
-    if (known->origin.provider == asset.origin.provider &&
-        known->origin.id == asset.origin.id &&
-        known->origin.variant == variant.name && known->typeName == type)
-      return assets->pathForId(known->id);
+  for (const PhBroughtAsset &each : brought())
+    if (each.kind == asset.kind &&
+        each.origin.provider == asset.origin.provider &&
+        each.origin.id == asset.origin.id &&
+        each.origin.variant == variant.name)
+      return each.path;
   return {};
 }
 

@@ -5,6 +5,7 @@
 #include "onlineassets/PhOnlineAssetsModel.hpp"
 #include "theme/PhTheme.hpp"
 #include <PhEngine.hpp>
+#include <asset/PhAssetServer.hpp>
 #include <asset/PhAssetSourceServer.hpp>
 #include <network/PhEndpoint.hpp>
 #include <network/PhHttpServer.hpp>
@@ -258,6 +259,8 @@ protected:
     model = std::make_unique<PhOnlineAssetsModel>();
     QObject::connect(model.get(), &PhOnlineAssetsModel::added,
                      [this](const QString &path) { added = path; });
+    QObject::connect(model.get(), &PhOnlineAssetsModel::shown,
+                     [this](const QString &path) { shown = path; });
   }
   void TearDown() override {
     isSlow = false;
@@ -377,6 +380,7 @@ protected:
   QWidget widget;
   std::unique_ptr<PhOnlineAssetsModel> model;
   QString added;
+  QString shown;
   QString warnings;
   QQmlEngine engine;
   QQuickWindow window;
@@ -501,13 +505,92 @@ TEST_F(PhOnlineAssetsPanelTest, TheChosenOneBecomesTheProjects) {
   // Once more, it is only shown.
   const QString first = std::exchange(added, {});
   model->addToProject();
-  EXPECT_EQ(added, first);
+  EXPECT_EQ(added, "");
+  EXPECT_EQ(shown, first);
   EXPECT_EQ(model->fetching(), "");
 
   // The next one is offered in the size that was picked.
   model->choose("sky8");
   ASSERT_TRUE(until([this] { return model->variant() >= 0; }));
   EXPECT_EQ(model->variant(), 0);
+}
+
+TEST_F(PhOnlineAssetsPanelTest, WhatTheProjectHasIsMarked) {
+  sources().addSource(site);
+  open();
+  bringUp();
+  ASSERT_TRUE(ready());
+  const auto marked = [this] {
+    std::vector<int> rows;
+    for (int row = 0; row < model->rowCount(); ++row)
+      if (model->data(model->index(row), PhOnlineAssetsModel::InProjectRole)
+              .toBool())
+        rows.push_back(row);
+    return rows;
+  };
+  // Of the first few tiles, those with a mark in sight.
+  const auto marksShown = [this] {
+    int count = 0;
+    const auto all = item("grid")
+                         ->property("contentItem")
+                         .value<QQuickItem *>()
+                         ->childItems();
+    for (QQuickItem *tile : all)
+      if (auto *mark = tile->findChild<QQuickItem *>("inProject"))
+        count += mark->isVisible();
+    return count;
+  };
+  const std::vector<int> none;
+  EXPECT_EQ(marked(), none);
+  EXPECT_EQ(marksShown(), 0);
+
+  model->choose("sky2");
+  ASSERT_TRUE(until([this] { return model->variant() >= 0; }));
+  model->setVariant(2); // 4k
+  EXPECT_EQ(item("add")->property("text"), "Add to Project");
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("add"), "click"));
+  ASSERT_TRUE(until([this] { return !added.isEmpty(); }));
+  ASSERT_TRUE(until([&] { return marked() == std::vector{2}; }));
+  EXPECT_EQ(marksShown(), 1);
+  EXPECT_TRUE(model->isInProject());
+  EXPECT_EQ(item("add")->property("text"), "Show in Project");
+  EXPECT_TRUE(item("variant")
+                  ->property("currentText")
+                  .toString()
+                  .startsWith("\u2713 4k"));
+  picture("PH_PANEL_IMAGE_IN_PROJECT");
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("add"), "click"));
+  EXPECT_EQ(shown, added);
+
+  // Another size of it can still be had.
+  model->setVariant(0);
+  EXPECT_FALSE(model->isInProject());
+  EXPECT_EQ(item("add")->property("text"), "Add to Project");
+  EXPECT_TRUE(item("add")->isEnabled());
+
+  // Chosen again it is in the size the project has, and the next one in the
+  // size that was picked.
+  model->choose("sky3");
+  ASSERT_TRUE(until([this] { return model->variant() >= 0; }));
+  EXPECT_EQ(model->variant(), 0);
+  model->choose("sky2");
+  ASSERT_TRUE(until([this] { return model->variant() >= 0; }));
+  EXPECT_EQ(model->variant(), 2);
+  model->choose("sky3");
+  ASSERT_TRUE(until([this] { return model->variant() >= 0; }));
+  EXPECT_EQ(model->variant(), 0);
+
+  // It goes by the project that is open.
+  auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
+  ASSERT_TRUE(PhProject::create(text(top / "other"), "Other"));
+  ASSERT_NE(PhEngine::instance().openProject(text(top / "other")), nullptr);
+  EXPECT_TRUE(until([&] { return marked() == none; }));
+  ASSERT_NE(PhEngine::instance().openProject(text(top / "project")), nullptr);
+  EXPECT_TRUE(until([&] { return marked() == std::vector{2}; }));
+
+  ASSERT_TRUE(assets.deleteAsset(added.toStdString()));
+  EXPECT_TRUE(until([&] { return marked() == none; }));
+  EXPECT_EQ(marksShown(), 0);
 }
 
 // Those nobody may take out again are shown to who agreed to that, and only for

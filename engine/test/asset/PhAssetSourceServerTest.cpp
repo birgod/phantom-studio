@@ -221,6 +221,14 @@ protected:
     return path;
   }
 
+  static std::vector<std::string> thingsBrought(PhOnlineAssetKind kind) {
+    std::vector<std::string> paths;
+    for (const PhBroughtAsset &each : server().brought())
+      if (each.kind == kind)
+        paths.push_back(PhFilePath::shorten(each.path));
+    return paths;
+  }
+
   fs::path top;
   PhHttpServer web;
   std::atomic<int> asked{0};
@@ -310,6 +318,9 @@ TEST_F(PhAssetSourceServerTest, AModelBringsTheFilesItNames) {
   EXPECT_EQ(PhFilePath::shorten(server().findBrought(what, variant)),
             PhFilePath::shorten(path));
   EXPECT_NE(assets().openAsset(path), nullptr);
+  EXPECT_EQ(thingsBrought(PhOnlineAssetKind::Model),
+            std::vector<std::string>{
+                "assets://Online Assets/Box_ 1_2/Box_ 1_2.asset"});
 }
 
 // A triangle whose longest side is 400 of whatever its author had in mind, and
@@ -449,6 +460,9 @@ TEST_F(PhAssetSourceServerTest, AMaterialIsMadeOfItsMaps) {
             "assets://Online Assets/Bricks/Bricks.asset");
   EXPECT_EQ(PhFilePath::shorten(server().findBrought(what, variant)),
             PhFilePath::shorten(path));
+  EXPECT_EQ(
+      thingsBrought(PhOnlineAssetKind::Material),
+      std::vector<std::string>{"assets://Online Assets/Bricks/Bricks.asset"});
 
   // From its files.
   const std::string project = text(top / "project");
@@ -470,6 +484,11 @@ TEST_F(PhAssetSourceServerTest, AMaterialIsMadeOfItsMaps) {
   other.origin.id = "another";
   EXPECT_EQ(PhFilePath::shorten(add(other, variant)),
             "assets://Online Assets/Bricks 1/Bricks.asset");
+
+  // Its maps alone are not the material.
+  ASSERT_TRUE(assets().deleteAsset(path));
+  EXPECT_EQ(server().findBrought(what, variant), "");
+  EXPECT_NE(server().findBrought(other, variant), "");
 }
 
 TEST_F(PhAssetSourceServerTest, AFileThatIsNotWhatItShouldBeIsRefused) {

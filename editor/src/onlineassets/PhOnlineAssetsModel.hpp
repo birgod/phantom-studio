@@ -12,8 +12,10 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <set>
 #include <stop_token>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -77,9 +79,11 @@ class PH_EDITOR_API PhOnlineAssetsModel : public QAbstractListModel {
   // {id, name, kind} and what PhAssetOrigins::describe says of it; empty for
   // none.
   Q_PROPERTY(QVariantMap chosen READ chosen NOTIFY chosenChanged)
-  // Its sizes: [{name, bytes}]; empty while they are asked for.
+  // Its sizes: [{name, bytes, isInProject}]; empty while they are asked for.
   Q_PROPERTY(QVariantList variants READ variants NOTIFY chosenChanged)
   Q_PROPERTY(int variant READ variant WRITE setVariant NOTIFY chosenChanged)
+  // The project has the chosen one in the chosen size.
+  Q_PROPERTY(bool isInProject READ isInProject NOTIFY chosenChanged)
 
   // One is fetched at a time: its name, and how far it is, from 0 to 1.
   Q_PROPERTY(QString fetching READ fetching NOTIFY fetchingChanged)
@@ -97,7 +101,8 @@ public:
     ProtectedRole,
     NonCommercialRole,
     RestrictedRole,
-    LicenseRole, // PhAssetOrigins::licenseLabel
+    LicenseRole,   // PhAssetOrigins::licenseLabel
+    InProjectRole, // in one size or another
   };
 
   explicit PhOnlineAssetsModel(QObject *parent = nullptr);
@@ -145,6 +150,7 @@ public:
   QVariantList variants() const;
   int variant() const { return _variant; }
   void setVariant(int index);
+  bool isInProject() const;
   QString fetching() const { return _fetching; }
   double progress() const { return _progress; }
   QString fetchError() const { return _fetchError; }
@@ -162,6 +168,7 @@ public:
   // The chosen one, in the chosen size, made the project's. One it has is only
   // shown.
   Q_INVOKABLE void addToProject();
+  Q_INVOKABLE void showInProject();
   Q_INVOKABLE void cancelFetching();
   // The page of the chosen one, its licence, or the source's own.
   Q_INVOKABLE void openLink(const QString &url);
@@ -176,6 +183,8 @@ signals:
   void fetchingChanged();
   // The asset to use, in the project.
   void added(const QString &path);
+  // The person wants to see where in the project it is.
+  void shown(const QString &path);
 
 protected:
   bool eventFilter(QObject *watched, QEvent *event) override;
@@ -187,6 +196,12 @@ private:
   };
 
   void readSources();
+  // From any thread: something in the project changed. It is looked at once,
+  // when all that is going on now is done.
+  void noteProject();
+  void readProject();
+  // The sizes the project has it in; null for none.
+  const std::set<std::string> *broughtOf(const PhOnlineAsset &asset) const;
   void ask(size_t offset);
   // Unless they are known. A source that does not answer has none to show.
   void askCategories();
@@ -228,6 +243,11 @@ private:
   std::unique_ptr<PhOnlineAsset> _chosen;
   std::vector<PhOnlineAssetVariant> _variants;
   int _variant = -1;
+  // What the project has: the sizes, by site, the site's id and kind.
+  std::map<std::tuple<std::string, std::string, PhOnlineAssetKind>,
+           std::set<std::string>>
+      _brought;
+  QTimer _looking;
   // The size picked last, kept from one to the next.
   std::string _size = "2k";
 
@@ -238,6 +258,9 @@ private:
   std::stop_source _stopFetching;
 
   uint64_t _connection = 0;
+  uint64_t _assetsConnection = 0;
+  uint64_t _openedConnection = 0;
+  uint64_t _closingConnection = 0;
   // Declared last: joined first, while what they post back to still exists.
   std::unique_ptr<PhWorkLine> _asking;
   std::unique_ptr<PhWorkLine> _sorting; // the categories

@@ -57,7 +57,7 @@ An export has a `credits.txt` beside the program when anything in the project is
 
 ## Adding one
 
-Turn the plugin on in Settings > Plugins and open the Online Assets panel. Under the search field you can narrow the list down to a category and, where a site has several, a licence, and choose what comes first. Each picture has its licence in the lower right corner, and below the list the chosen one has links to that licence and to its page on the site. Pick a size and press **Add to Project**. It goes under `assets://Online Assets`:
+Turn the plugin on in Settings > Plugins and open the Online Assets panel. Under the search field you can narrow the list down to a category and, where a site has several, a licence, and choose what comes first. Each picture has its licence in the lower right corner and a check mark in the upper left one when the open project has it already, and below the list the chosen one has links to that licence and to its page on the site. Pick a size and press **Add to Project**. It goes under `assets://Online Assets`:
 
 | | |
 |---|---|
@@ -65,7 +65,7 @@ Turn the plugin on in Settings > Plugins and open the Online Assets panel. Under
 | Material | a folder with a PBR material and its maps |
 | Environment | one `.hdr` or `.exr` file, for the texture of an Environment component |
 
-Adding the same one in the same size again shows the one the project has. The Assets panel has the licence on its picture too, and names the author and links to the page of the selected one. Each asset says in its `.asset` file, under `[origin]`, which site, author and licence it is from, with `isProtected` that nobody may be able to take it out, and with `isNonCommercial` that it is not for commercial use. A file copied out of the project by hand, and imported again, no longer says so.
+A size the project has is marked in the list of sizes, and with it chosen the button is **Show in Project**, which shows it in the Assets panel. The Assets panel has the licence on its picture too, and names the author and links to the page of the selected one. Each asset says in its `.asset` file, under `[origin]`, which site, author and licence it is from, with `isProtected` that nobody may be able to take it out, and with `isNonCommercial` that it is not for commercial use. A file copied out of the project by hand, and imported again, no longer says so.
 
 ambientCG gives a zip for each size, and only what is used of it comes into the project. The PBR material takes some maps together, so these are made into one PNG each: roughness with metalness, and opacity with the colour. A material with an opacity map is cut out where it is less than half opaque (its Alpha Cutoff).
 

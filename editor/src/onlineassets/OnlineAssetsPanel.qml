@@ -304,6 +304,7 @@ Rectangle {
                 required property bool isProtected
                 required property string license
                 required property bool isRestricted
+                required property bool isInProject
                 readonly property bool isChosen: root.chosen.id === assetId
 
                 width: grid.cellWidth
@@ -343,6 +344,22 @@ Rectangle {
                             visible: tile.isProtected
                             source: "image://phicon/lock?color=%23e0b050"
                         }
+                        Rectangle {
+                            objectName: "inProject"
+                            x: 4; y: 4
+                            width: 16; height: 16
+                            radius: 8
+                            visible: tile.isInProject
+                            // Seen on any picture, whatever the theme.
+                            color: "#2f9e54"
+                            border { width: 1; color: "#f0f0f0" }
+                            Image {
+                                anchors.centerIn: parent
+                                width: 12; height: 12
+                                sourceSize: Qt.size(24, 24)
+                                source: "image://phicon/check?color=%23ffffff"
+                            }
+                        }
                         PhLicenseBadge {
                             objectName: "licenseBadge"
                             margin: 5
@@ -365,6 +382,10 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     onClicked: onlineAssetsModel.choose(tile.assetId)
+                }
+                PhToolTip {
+                    text: qsTr("In the project")
+                    hovered: mouse.containsMouse && tile.isInProject
                 }
             }
 
@@ -447,15 +468,19 @@ Rectangle {
                 labelWidth: 0
                 enabled: count > 0
                 model: onlineAssetsModel.variants.map(
-                    each => each.name + "  " + root.sizeLabel(each.bytes))
+                    each => (each.isInProject ? "\u2713 " : "")
+                            + each.name + "  " + root.sizeLabel(each.bytes))
                 currentIndex: onlineAssetsModel.variant
                 onActivated: index => onlineAssetsModel.variant = index
             }
             PhButton {
                 objectName: "add"
-                text: qsTr("Add to Project")
-                enabled: onlineAssetsModel.variant >= 0 && onlineAssetsModel.fetching === ""
-                onClicked: onlineAssetsModel.addToProject()
+                text: onlineAssetsModel.isInProject ? qsTr("Show in Project")
+                                                    : qsTr("Add to Project")
+                enabled: onlineAssetsModel.isInProject
+                         || onlineAssetsModel.variant >= 0 && onlineAssetsModel.fetching === ""
+                onClicked: onlineAssetsModel.isInProject ? onlineAssetsModel.showInProject()
+                                                         : onlineAssetsModel.addToProject()
             }
         }
 

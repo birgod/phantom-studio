@@ -5,6 +5,7 @@
 #include "onlineassets/PhWorkLine.hpp"
 #include "settings/PhEditorUiState.hpp"
 #include <PhEngine.hpp>
+#include <asset/PhAssetServer.hpp>
 #include <asset/PhAssetSourceServer.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhFile.hpp>
@@ -120,12 +121,26 @@ PhOnlineAssetsModel::PhOnlineAssetsModel(QObject *parent)
   if (auto *sources = server())
     _connection =
         sources->changed().connect([this](const auto &) { readSources(); });
+  _looking.setSingleShot(true);
+  _looking.setInterval(0);
+  connect(&_looking, &QTimer::timeout, this, &PhOnlineAssetsModel::readProject);
+  const auto note = [this](const auto &) { noteProject(); };
+  if (auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>())
+    _assetsConnection = assets->changed().connect(note);
+  _openedConnection = PhEditor::engine().projectOpened().connect(note);
+  _closingConnection = PhEditor::engine().projectClosing().connect(note);
   readSources();
+  readProject();
 }
 
 PhOnlineAssetsModel::~PhOnlineAssetsModel() {
   if (auto *sources = server())
     sources->changed().disconnect(_connection);
+  auto &engine = PhEditor::engine();
+  if (auto *assets = engine.findSubsystem<PhAssetServer>())
+    assets->changed().disconnect(_assetsConnection);
+  engine.projectOpened().disconnect(_openedConnection);
+  engine.projectClosing().disconnect(_closingConnection);
 }
 
 int PhOnlineAssetsModel::rowCount(const QModelIndex &parent) const {
@@ -154,6 +169,8 @@ QVariant PhOnlineAssetsModel::data(const QModelIndex &index, int role) const {
     return row.asset.origin.isRestricted();
   case LicenseRole:
     return PhAssetOrigins::licenseLabel(row.asset.origin);
+  case InProjectRole:
+    return broughtOf(row.asset) != nullptr;
   default:
     return {};
   }
@@ -167,7 +184,8 @@ QHash<int, QByteArray> PhOnlineAssetsModel::roleNames() const {
           {ProtectedRole, "isProtected"},
           {NonCommercialRole, "isNonCommercial"},
           {RestrictedRole, "isRestricted"},
-          {LicenseRole, "license"}};
+          {LicenseRole, "license"},
+          {InProjectRole, "isInProject"}};
 }
 
 bool PhOnlineAssetsModel::canFetchMore(const QModelIndex &parent) const {
@@ -231,6 +249,31 @@ void PhOnlineAssetsModel::readSources() {
     choose({});
     refresh();
   }
+}
+
+void PhOnlineAssetsModel::noteProject() {
+  post(this, [](PhOnlineAssetsModel &model) { model._looking.start(); });
+}
+
+void PhOnlineAssetsModel::readProject() {
+  decltype(_brought) now;
+  if (server())
+    for (const PhBroughtAsset &each : server()->brought())
+      now[{each.origin.provider, each.origin.id, each.kind}].insert(
+          each.origin.variant);
+  if (now == _brought)
+    return;
+  _brought = std::move(now);
+  if (!_rows.empty())
+    emit dataChanged(index(0), index(rowCount() - 1), {InProjectRole});
+  emit chosenChanged();
+}
+
+const std::set<std::string> *
+PhOnlineAssetsModel::broughtOf(const PhOnlineAsset &asset) const {
+  const auto found =
+      _brought.find({asset.origin.provider, asset.origin.id, asset.kind});
+  return found == _brought.end() ? nullptr : &found->second;
 }
 
 void PhOnlineAssetsModel::setSource(const QString &source) {
@@ -525,11 +568,21 @@ QVariantMap PhOnlineAssetsModel::chosen() const {
 }
 
 QVariantList PhOnlineAssetsModel::variants() const {
+  const auto *brought = _chosen ? broughtOf(*_chosen) : nullptr;
   QVariantList all;
   for (const PhOnlineAssetVariant &variant : _variants)
-    all << QVariantMap{{"name", fromText(variant.name)},
-                       {"bytes", static_cast<double>(variant.size())}};
+    all << QVariantMap{
+        {"name", fromText(variant.name)},
+        {"bytes", static_cast<double>(variant.size())},
+        {"isInProject", brought && brought->contains(variant.name)}};
   return all;
+}
+
+bool PhOnlineAssetsModel::isInProject() const {
+  const auto *brought =
+      _chosen && _variant >= 0 ? broughtOf(*_chosen) : nullptr;
+  return brought &&
+         brought->contains(_variants[static_cast<size_t>(_variant)].name);
 }
 
 void PhOnlineAssetsModel::choose(const QString &id) {
@@ -571,8 +624,16 @@ void PhOnlineAssetsModel::choose(const QString &id) {
 void PhOnlineAssetsModel::showVariants(
     std::vector<PhOnlineAssetVariant> variants) {
   _variants = std::move(variants);
-  const auto same =
-      std::ranges::find(_variants, _size, &PhOnlineAssetVariant::name);
+  auto same = std::ranges::find(_variants, _size, &PhOnlineAssetVariant::name);
+  // In a size the project has it in, when that is another one: it is marked in
+  // the list, and this is where it is found.
+  const auto *brought = _chosen ? broughtOf(*_chosen) : nullptr;
+  if (brought && !brought->contains(_size))
+    if (const auto there = std::ranges::find_if(
+            _variants,
+            [&](const auto &each) { return brought->contains(each.name); });
+        there != _variants.end())
+      same = there;
   _variant = _variants.empty() ? -1
              : same == _variants.end()
                  ? 0
@@ -589,7 +650,20 @@ void PhOnlineAssetsModel::setVariant(int index) {
   emit chosenChanged();
 }
 
+void PhOnlineAssetsModel::showInProject() {
+  if (!server() || !_chosen || _variant < 0)
+    return;
+  if (const std::string there = server()->findBrought(
+          *_chosen, _variants[static_cast<size_t>(_variant)]);
+      !there.empty())
+    emit shown(inProject(there));
+}
+
 void PhOnlineAssetsModel::addToProject() {
+  // As it is now, should a change not be read yet.
+  readProject();
+  if (isInProject())
+    return showInProject();
   auto *sources = server();
   const std::string root = projectRoot();
   if (!sources || !_chosen || _variant < 0 || !_fetching.isEmpty() ||
@@ -599,11 +673,6 @@ void PhOnlineAssetsModel::addToProject() {
     return;
   const PhOnlineAsset asset = *_chosen;
   const PhOnlineAssetVariant variant = _variants[static_cast<size_t>(_variant)];
-  if (const std::string there = sources->findBrought(asset, variant);
-      !there.empty()) {
-    emit added(inProject(there));
-    return;
-  }
 
   std::optional<double> scale;
   if (!_hasRealSizes && !autoScalesModels())

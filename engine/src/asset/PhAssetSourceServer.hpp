@@ -29,6 +29,14 @@ struct PH_API PhAssetSourceInfo {
   std::string settingsSection;
 };
 
+// One of the project's assets that is from a site: the material, the model or
+// the picture itself, not the files that came along for it.
+struct PH_API PhBroughtAsset {
+  PhOnlineAssetKind kind = PhOnlineAssetKind::Model;
+  PhAssetOrigin origin;
+  std::string path;
+};
+
 // Files fetched and not yet the project's. They are deleted with this.
 class PH_API PhOnlineAssetDownload {
 public:
@@ -115,8 +123,9 @@ public:
   // it (its scale property, not its file); without one, by its likelyScale().
   std::string bring(const PhOnlineAssetDownload &download, std::string &error,
                     std::optional<double> scale = {});
-  // The one brought before, wherever it is in the project by now. Empty for
-  // none.
+  // What the project has from sites by now, wherever it is in it.
+  std::vector<PhBroughtAsset> brought() const;
+  // The path of this one of them. Empty for none.
   std::string findBrought(const PhOnlineAsset &asset,
                           const PhOnlineAssetVariant &variant) const;
 
