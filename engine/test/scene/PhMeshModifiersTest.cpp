@@ -12,6 +12,7 @@
 #include <scene/3d/components/PhMeshRebuildComponents3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhMeshTableComponents3d.hpp>
+#include <scene/3d/components/PhMeshWeightComponent3d.hpp>
 #include <scene/3d/components/PhMorphTargetsComponent3d.hpp>
 
 #include <algorithm>
@@ -608,4 +609,222 @@ TEST(PhMeshModifiers, AMeshIsWrittenToATable) {
   to->setFaces(PhRef<PhTableResource>(points));
   shape.drawn();
   EXPECT_EQ(to->status().severity, PhSeverity::Error);
+}
+
+// How far up each point of a flat sheet is, by where it was before.
+static float heightAt(const std::shared_ptr<PhMesh3d> &mesh, float x, float z) {
+  float height = 0.0f, nearest = 1e9f;
+  for (const auto &vertex : mesh->vertices()) {
+    const float far =
+        std::hypot(vertex.position.x() - x, vertex.position.z() - z);
+    if (far < nearest) {
+      nearest = far;
+      height = vertex.position.y();
+    }
+  }
+  return height;
+}
+
+// A sheet of 2 by 2 m, lifted by 1 m wherever nothing holds it back.
+struct Sheet : Shape {
+  std::shared_ptr<PhMeshWeightComponent3d> weight;
+  std::shared_ptr<PhMeshDisplaceComponent3d> lift;
+  std::shared_ptr<PhImageTextureResource> white =
+      std::make_shared<PhImageTextureResource>();
+
+  Sheet() : Shape(grid()) {
+    PhImage image(1, 1, PhPixelFormat::RGBA8);
+    std::fill_n(image.data(), 4, uint8_t(255));
+    white->setImage(std::make_shared<PhImage>(std::move(image)));
+    weight = add<PhMeshWeightComponent3d>();
+    lift = add<PhMeshDisplaceComponent3d>();
+    lift->setSource(PhMeshDisplaceSource::Picture);
+    lift->setPicture(PhRef<PhTextureResource>(white));
+    lift->setMiddle(0.0f);
+    lift->setAmount(1.0f);
+  }
+  static std::shared_ptr<PhMesh3d> grid() {
+    constexpr int kCells = 20;
+    std::vector<PhMesh3d::Vertex> vertices;
+    std::vector<uint32_t> indices;
+    for (int j = 0; j <= kCells; ++j)
+      for (int i = 0; i <= kCells; ++i) {
+        const float u = float(i) / kCells, v = float(j) / kCells;
+        vertices.push_back({{u * 2.0f - 1.0f, 0.0f, v * 2.0f - 1.0f},
+                            {0.0f, 1.0f, 0.0f},
+                            {1.0f, 1.0f, 1.0f, 1.0f},
+                            {u, v}});
+        if (i == kCells || j == kCells)
+          continue;
+        const uint32_t at = uint32_t(j * (kCells + 1) + i);
+        for (const uint32_t corner : {at, at + kCells + 1, at + 1, at + 1,
+                                      at + kCells + 1, at + kCells + 2})
+          indices.push_back(corner);
+      }
+    auto mesh = std::make_shared<PhMesh3d>();
+    mesh->setVertexData(
+        PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                    vertices.size() * sizeof(vertices[0])),
+        uint32_t(vertices.size()));
+    mesh->setIndexData(
+        PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
+                    indices.size() * sizeof(indices[0])),
+        uint32_t(indices.size()));
+    return mesh;
+  }
+};
+
+TEST(PhMeshModifiers, AWeightSaysHowMuchOfTheRestThereIs) {
+  Sheet sheet;
+  sheet.weight->setEnabled(false);
+  EXPECT_NEAR(heightAt(sheet.drawn(), 0.5f, 0.5f), 1.0f, 1e-4f);
+  sheet.weight->setEnabled(true);
+  // Along X from -1 to 1, softly at both ends.
+  sheet.weight->change(&PhFalloff::direction, PhFalloffAxis::X, "direction");
+  sheet.weight->setLength(2.0f);
+  auto made = sheet.drawn();
+  EXPECT_NEAR(heightAt(made, -1.0f, 0.0f), 0.0f, 1e-4f);
+  EXPECT_NEAR(heightAt(made, 0.0f, 0.0f), 0.5f, 1e-4f);
+  EXPECT_NEAR(heightAt(made, 0.5f, 0.0f), 0.84375f, 1e-4f);
+  EXPECT_NEAR(heightAt(made, 1.0f, 0.0f), 1.0f, 1e-4f);
+  // It is lit as the slope it is.
+  for (const auto &vertex : made->vertices())
+    if (std::abs(vertex.position.x()) < 1e-4f &&
+        std::abs(vertex.position.z()) < 0.5f) {
+      const PhVector3f slope(-0.75f, 1.0f, 0.0f);
+      EXPECT_GT(vertex.normal.toEigen().dot(slope.toEigen().normalized()),
+                0.999f);
+    }
+  EXPECT_EQ(sheet.drawn(), made) << "nothing changed, nothing done";
+
+  sheet.weight->setInverted(true);
+  EXPECT_NEAR(heightAt(sheet.drawn(), 0.5f, 0.0f), 0.15625f, 1e-4f);
+  sheet.weight->setStrength(0.5f);
+  EXPECT_NEAR(heightAt(sheet.drawn(), 0.5f, 0.0f), 0.578125f, 1e-4f);
+  sheet.weight->setStrength(0.0f);
+  EXPECT_NEAR(heightAt(sheet.drawn(), 0.5f, 0.0f), 1.0f, 1e-4f);
+}
+
+TEST(PhMeshModifiers, AWeightsAreaGoesWithItsNode) {
+  Sheet sheet;
+  auto *area = sheet.scene.rootNode()->createChild("Area");
+  sheet.node->transform().setPosition({5.0f, 0.0f, 0.0f});
+  area->transform().setPosition({5.5f, 0.0f, 0.0f});
+  area->transform().setScale({2.0f, 1.0f, 1.0f});
+  sheet.weight->setWhere(PhRef<PhNode3d>(area));
+  sheet.weight->change(&PhFalloff::area, PhFalloffArea::Sphere, "area");
+  sheet.weight->change(&PhFalloff::falloff, 0.0f, "falloff");
+  sheet.weight->setRadius(0.25f);
+  auto made = sheet.drawn();
+  EXPECT_NEAR(heightAt(made, 0.5f, 0.0f), 1.0f, 1e-4f);
+  EXPECT_NEAR(heightAt(made, 0.1f, 0.0f), 1.0f, 1e-4f);
+  EXPECT_NEAR(heightAt(made, -0.1f, 0.0f), 0.0f, 1e-4f);
+  EXPECT_NEAR(heightAt(made, 0.5f, 0.3f), 0.0f, 1e-4f);
+  area->transform().setPosition({4.5f, 0.0f, 0.0f});
+  made = sheet.drawn();
+  EXPECT_NEAR(heightAt(made, 0.5f, 0.0f), 0.0f, 1e-4f);
+  EXPECT_NEAR(heightAt(made, -0.5f, 0.0f), 1.0f, 1e-4f);
+}
+
+TEST(PhMeshModifiers, WeightsGoTogetherAndByPicturesAndNoise) {
+  Sheet sheet;
+  // Black on the left and white on the right.
+  PhImage image(2, 1, PhPixelFormat::RGBA8);
+  for (int i = 0; i < 8; ++i)
+    image.data()[i] = i < 3 ? 0 : 255;
+  auto picture = std::make_shared<PhImageTextureResource>();
+  picture->setImage(std::make_shared<PhImage>(std::move(image)));
+  sheet.weight->setSource(PhMeshWeightSource::Picture);
+  EXPECT_NEAR(heightAt(sheet.drawn(), -0.9f, 0.0f), 1.0f, 1e-4f)
+      << "without a picture it holds nothing back";
+  EXPECT_EQ(sheet.weight->status().severity, PhSeverity::Info);
+  sheet.weight->setPicture(PhRef<PhTextureResource>(picture));
+  auto made = sheet.drawn();
+  EXPECT_NEAR(heightAt(made, -0.9f, 0.0f), 0.0f, 1e-3f);
+  EXPECT_NEAR(heightAt(made, 0.0f, 0.0f), 0.5f, 1e-3f);
+  EXPECT_NEAR(heightAt(made, 0.9f, 0.0f), 1.0f, 1e-3f);
+
+  // A second after the first, both before what they weigh.
+  sheet.lift->setEnabled(false);
+  auto second = sheet.add<PhMeshWeightComponent3d>();
+  second->change(&PhFalloff::area, PhFalloffArea::Everywhere, "area");
+  auto lift = sheet.add<PhMeshDisplaceComponent3d>();
+  lift->setSource(PhMeshDisplaceSource::Picture);
+  lift->setPicture(PhRef<PhTextureResource>(sheet.white));
+  lift->setMiddle(0.0f);
+  lift->setAmount(1.0f);
+  second->setStrength(0.25f);
+  second->setMix(PhMeshWeightMix::Add);
+  made = sheet.drawn();
+  EXPECT_NEAR(heightAt(made, -0.9f, 0.0f), 0.25f, 1e-3f);
+  EXPECT_NEAR(heightAt(made, 0.0f, 0.0f), 0.75f, 1e-3f);
+  EXPECT_NEAR(heightAt(made, 0.9f, 0.0f), 1.0f, 1e-3f);
+  second->setMix(PhMeshWeightMix::Subtract);
+  made = sheet.drawn();
+  EXPECT_NEAR(heightAt(made, -0.9f, 0.0f), 0.0f, 1e-3f);
+  EXPECT_NEAR(heightAt(made, 0.0f, 0.0f), 0.25f, 1e-3f);
+  second->setMix(PhMeshWeightMix::Multiply);
+  second->setInverted(true);
+  second->setStrength(1.0f);
+  EXPECT_NEAR(heightAt(sheet.drawn(), 0.9f, 0.0f), 0.0f, 1e-3f);
+
+  // Noise: here more, there less, and all or none where it is told so.
+  second->setEnabled(false);
+  sheet.weight->setSource(PhMeshWeightSource::Noise);
+  sheet.weight->setContrast(1.0f);
+  made = sheet.drawn();
+  int all = 0, none = 0;
+  for (const auto &vertex : made->vertices()) {
+    all += vertex.position.y() > 0.999f;
+    none += vertex.position.y() < 0.001f;
+  }
+  EXPECT_GT(all, 40);
+  EXPECT_GT(none, 40);
+  EXPECT_GT(all + none, int(made->vertexCount()) * 9 / 10);
+}
+
+TEST(PhMeshModifiers, WhereThereAreOtherTrianglesTheyAreWeighedAnew) {
+  Sheet sheet;
+  sheet.weight->change(&PhFalloff::direction, PhFalloffAxis::X, "direction");
+  sheet.weight->setLength(2.0f);
+  sheet.lift->setEnabled(false);
+  auto subdivide = sheet.add<PhMeshSubdivideComponent3d>();
+  subdivide->setRound(false);
+  subdivide->setLevels(1);
+  auto lift = sheet.add<PhMeshDisplaceComponent3d>();
+  lift->setSource(PhMeshDisplaceSource::Picture);
+  lift->setPicture(PhRef<PhTextureResource>(sheet.white));
+  lift->setMiddle(0.0f);
+  auto twice = sheet.add<PhMeshDisplaceComponent3d>();
+  for (auto &each : {lift, twice}) {
+    each->setSource(PhMeshDisplaceSource::Picture);
+    each->setPicture(PhRef<PhTextureResource>(sheet.white));
+    each->setMiddle(0.0f);
+    each->setAmount(0.001f);
+  }
+  const auto made = sheet.drawn();
+  EXPECT_EQ(trianglesIn(made), 800u * 4);
+  EXPECT_NEAR(heightAt(made, 0.05f, 0.0f), 0.002f * 0.537438f, 2e-6f);
+  EXPECT_NEAR(heightAt(made, -1.0f, 0.0f), 0.0f, 1e-7f);
+  EXPECT_EQ(sheet.drawn(), made) << "nothing changed, nothing done";
+
+  // A solid stays whole where its corners are several points in one place.
+  Shape box;
+  auto weight = box.add<PhMeshWeightComponent3d>();
+  weight->setSource(PhMeshWeightSource::Picture);
+  PhImage image(2, 2, PhPixelFormat::RGBA8);
+  for (int i = 0; i < 16; ++i)
+    image.data()[i] = uint8_t(i * 37 % 256);
+  auto picture = std::make_shared<PhImageTextureResource>();
+  picture->setImage(std::make_shared<PhImage>(std::move(image)));
+  weight->setPicture(PhRef<PhTextureResource>(picture));
+  box.add<PhMeshDeformComponent3d>()->setAngle(70.0f);
+  const auto twisted = box.drawn();
+  const auto before = box.mesh->mesh()->vertices();
+  const auto after = twisted->vertices();
+  ASSERT_EQ(after.size(), before.size());
+  for (size_t a = 0; a < after.size(); ++a)
+    for (size_t b = 0; b < a; ++b)
+      if ((before[a].position - before[b].position).norm() < 1e-6f)
+        EXPECT_LT((after[a].position - after[b].position).norm(), 1e-6f);
 }

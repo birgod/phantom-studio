@@ -6522,6 +6522,29 @@ type Scene3d.MeshToTableComponent3d : MeshModifierComponent3d
   property faces: Ref<TableResource>
   property onePerPlace: bool
   property points: Ref<TableResource>
+type Scene3d.MeshWeightComponent3d : MeshModifierComponent3d
+  constructor()
+  property area: FalloffArea
+  property boxSize: Vector3f [m]
+  property contrast: float
+  property direction: FalloffAxis
+  property falloff: float
+  property falloffCurve: AnimationChannel
+  property hasArea: bool [readonly] [transient]
+  property invert: bool
+  property isBox: bool [readonly] [transient]
+  property isLinear: bool [readonly] [transient]
+  property isSphere: bool [readonly] [transient]
+  property length: float [m]
+  property mix: MeshWeightMix
+  property picture: Ref<TextureResource>
+  property radius: float [m]
+  property seed: int
+  property size: float [m]
+  property source: MeshWeightSource
+  property speed: float [/s]
+  property strength: float
+  property where: Ref<Node3d>
 type Scene3d.MetaballsComponent3d : MeshModifierComponent3d
   constructor()
   property cell: float [m]
@@ -8314,6 +8337,8 @@ enum MeshFacing: Keep=0 Outward=1 Inward=2
 enum MeshLayoutKind: Flat=0 Box=1 Cylinder=2 Sphere=3
 enum MeshProjectionShading: Shaded=0 Depth=1 Normal=2
 enum MeshTopology: Triangles=0 Lines=1
+enum MeshWeightMix: Multiply=0 Add=1 Subtract=2
+enum MeshWeightSource: Area=0 Noise=1 Picture=2
 enum MlDevice: Auto=0 Cpu=1 Cuda=2 Metal=3 DirectML=4
 enum MonoDepthValues: Relative=0 Metres=1
 enum MouseButton: Left=0 Right=1 Middle=2 Back=3 Forward=4

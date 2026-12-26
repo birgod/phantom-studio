@@ -1,6 +1,7 @@
 #pragma once
 
 #include "animation/PhAnimationChannel.hpp"
+#include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <array>
@@ -38,6 +39,10 @@ struct PH_API PhFalloff {
   float areaCode() const;
   // 1 where it works outside, and 2 where there is a curve.
   float howCode() const;
+  // How much of it there is at `at` in the area's own frame, `half` the way
+  // through it, with its curve() at hand: as shader/area_share.hlsli has it.
+  float share(const PhVector3f &at, const PhVector3f &half,
+              const Curve &curve) const;
 
   bool hasCurve(const PhAnimationChannel &curve) const;
 };

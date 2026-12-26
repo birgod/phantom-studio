@@ -20,6 +20,7 @@
 #include <cmath>
 #include <format>
 #include <numbers>
+#include <utility>
 
 namespace {
 
@@ -116,6 +117,9 @@ void PhMeshModifierComponent3d::lateUpdateContent() {
     mesh.reset();
   const bool hadMesh = mesh != nullptr;
 
+  // How much of what is done now each point gets; null for all of it.
+  Weights weights;
+  std::vector<PhMeshModifierComponent3d *> weighing;
   for (PhMeshModifierComponent3d *each : all) {
     const bool changed = each->lookAround();
     if (each->needsMesh() && !mesh) {
@@ -127,15 +131,43 @@ void PhMeshModifierComponent3d::lateUpdateContent() {
                   : "The Mesh beside it has none chosen."));
       continue;
     }
-    if (!each->_current || changed ||
+    if (each->weighs()) {
+      if (!each->_current || changed)
+        each->_weighed.clear();
+      each->_current = true;
+      weights = each->weightsOn(mesh, weights);
+      weighing.push_back(each);
+      continue;
+    }
+    if (!each->_current || changed || each->_weights != weights ||
         (each->takesMesh() && each->_source != mesh)) {
       each->_source = each->takesMesh() ? mesh : nullptr;
       each->_made = each->modify(mesh);
+      each->_weights = weights;
       each->_current = true;
+      if (weights && each->_source)
+        if (Mesh part = PhMeshModify::partWay(mesh, each->_made, *weights))
+          each->_made = std::move(part);
+      each->_points = weights && each->_made && each->_made->isValid()
+                          ? PhMeshModify::verticesOf(*each->_made).size()
+                          : 0;
     }
     mesh = each->_made;
     if (mesh && !mesh->isValid())
       mesh.reset();
+    // Other triangles have other points, which are weighed anew.
+    if (weights && mesh && each->_points != weights->size()) {
+      weights.reset();
+      for (auto *one : weighing)
+        weights = one->weightsOn(mesh, weights);
+    }
+  }
+  // Those of meshes that are no more go.
+  for (auto *each : weighing) {
+    std::erase_if(each->_weighed,
+                  [](const Weighed &one) { return !one.isUsed; });
+    for (Weighed &one : each->_weighed)
+      one.isUsed = false;
   }
   if (!mesh) {
     // Nothing is what it came to, and not the mesh there was.
@@ -158,6 +190,19 @@ void PhMeshModifierComponent3d::lateUpdateContent() {
     _drawn->prepareGpuResources();
 }
 
+PhMeshModifierComponent3d::Weights
+PhMeshModifierComponent3d::weightsOn(const Mesh &mesh, const Weights &before) {
+  for (Weighed &each : _weighed)
+    if (each.mesh == mesh && each.before == before) {
+      each.isUsed = true;
+      return each.weights;
+    }
+  auto weights =
+      std::make_shared<const std::vector<float>>(weigh(*mesh, before.get()));
+  _weighed.push_back({mesh, before, weights, true});
+  return weights;
+}
+
 bool PhMeshModifierComponent3d::hasMaterial(uint32_t slot) const {
   const auto *renderer =
       node() ? node()->getComponent<PhMeshRendererComponent3d>() : nullptr;
@@ -169,6 +214,8 @@ void PhMeshModifierComponent3d::onUnload() {
   _drawn.reset();
   _source.reset();
   _made.reset();
+  _weights.reset();
+  _weighed.clear();
   _current = false;
   PhComponent3d::onUnload();
 }
@@ -442,30 +489,9 @@ PhMeshDisplaceComponent3d::modify(const Mesh &mesh) {
       return static_cast<float>(sum / whole) * _amount;
     });
   }
-  // The picture, repeated, and between its pixels.
-  const int width = _image->width(), height = _image->height();
-  const auto light = [&](int x, int y) {
-    const PhColor color = _image->getPixel(((x % width) + width) % width,
-                                           ((y % height) + height) % height);
-    return color.r * 0.2126f + color.g * 0.7152f + color.b * 0.0722f;
-  };
   return PhMeshModify::displace(mesh, [&](const PhMesh3d::Vertex &vertex) {
-    // 1 is the last of it and not the first again: an edge keeps its side.
-    const auto place = [](float uv, int size) {
-      const float within = uv >= 0.0f && uv <= 1.0f ? uv : uv - std::floor(uv);
-      return within * static_cast<float>(size) - 0.5f;
-    };
-    const float x = std::clamp(place(vertex.texCoord.x(), width), 0.0f,
-                               static_cast<float>(width - 1)),
-                y = std::clamp(place(vertex.texCoord.y(), height), 0.0f,
-                               static_cast<float>(height - 1));
-    const int left = static_cast<int>(x), top = static_cast<int>(y);
-    const int right = std::min(left + 1, width - 1),
-              below = std::min(top + 1, height - 1);
-    const float level = std::lerp(
-        std::lerp(light(left, top), light(right, top), x - left),
-        std::lerp(light(left, below), light(right, below), x - left), y - top);
-    return (level - _middle) * _amount;
+    return (PhMeshModify::brightness(*_image, vertex.texCoord) - _middle) *
+           _amount;
   });
 }
 

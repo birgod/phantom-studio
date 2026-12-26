@@ -74,6 +74,14 @@ protected:
   // As if a setting were another: it is asked again in the next step.
   void startAgain() { _current = false; }
 
+  // One that changes no mesh, but says how much of what comes after it each of
+  // PhMeshModify::verticesOf() gets, 0 to 1, given what was said before it.
+  virtual bool weighs() const { return false; }
+  virtual std::vector<float> weigh(const PhMesh3d &,
+                                   const std::vector<float> *) {
+    return {};
+  }
+
   // One that takes the mesh apart: as it is after its last change.
   virtual bool takesApart() const { return false; }
   virtual std::shared_ptr<const Pieces> pieces() { return nullptr; }
@@ -93,9 +101,23 @@ protected:
   }
 
 private:
+  using Weights = std::shared_ptr<const std::vector<float>>;
+  // The weights of `mesh`, with those `before` it; the same as long as nothing
+  // about them is another.
+  Weights weightsOn(const Mesh &mesh, const Weights &before);
+
   PhStatus _status;
   bool _current = false;
   Mesh _source, _made;
+  Weights _weights;   // that _made goes by
+  size_t _points = 0; // how many it has to be weighed, where there are any
+  // What weightsOn() was asked for in this step, and in the one before.
+  struct Weighed {
+    Mesh mesh;
+    Weights before, weights;
+    bool isUsed = false;
+  };
+  std::vector<Weighed> _weighed;
   // Of the last one alone: what is drawn.
   std::shared_ptr<PhMesh3dResource> _drawn;
 };

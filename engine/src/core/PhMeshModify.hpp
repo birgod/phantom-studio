@@ -10,6 +10,9 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <vector>
+
+class PhImage;
 
 // What is done to a mesh as a whole: each takes one and gives another, or the
 // same one back where there is nothing to do. Vertices in one place are one
@@ -60,6 +63,19 @@ PH_API Mesh move(const Mesh &mesh,
 PH_API Mesh
 displace(const Mesh &mesh,
          const std::function<float(const PhMesh3d::Vertex &)> &height);
+
+// Its vertices as what is done to it has them, one after the other.
+PH_API std::vector<PhMesh3d::Vertex> verticesOf(const PhMesh3d &mesh);
+
+// As far from `from` to `to`, which something here made of it, as `shares` says
+// for each of verticesOf(from), 0 to 1; for several in one place, the mean.
+// Null where `to` has other triangles: there is no way between the two.
+PH_API Mesh partWay(const Mesh &from, const Mesh &to,
+                    std::span<const float> shares);
+
+// How bright a picture is at a texture coordinate, between its pixels; outside
+// of 0 to 1 it is repeated.
+PH_API float brightness(const PhImage &picture, const PhVector2f &uv);
 
 // ── Metaballs ────────────────────────────────────────────────────────────────
 

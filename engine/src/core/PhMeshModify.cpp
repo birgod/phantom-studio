@@ -1,5 +1,6 @@
 #include "core/PhMeshModify.hpp"
 
+#include "core/PhImage.hpp"
 #include "core/PhMeshParts.hpp"
 
 #include <algorithm>
@@ -611,6 +612,81 @@ Mesh displace(const Mesh &mesh,
       to[v] += way[p] * (far[p] / static_cast<float>(count[p]) / length);
   }
   return turned(*mesh, soup, points, to);
+}
+
+std::vector<Vertex> verticesOf(const PhMesh3d &mesh) {
+  if (mesh.topology() == PhMesh3d::Topology::Lines) {
+    const auto held = mesh.vertices();
+    return {held.begin(), held.end()};
+  }
+  return soupOf(mesh).vertices;
+}
+
+Mesh partWay(const Mesh &from, const Mesh &to, std::span<const float> shares) {
+  if (!from || !to || from->topology() != to->topology())
+    return nullptr;
+  if (from == to)
+    return to;
+  if (from->topology() == PhMesh3d::Topology::Lines) {
+    const auto old = from->vertices(), now = to->vertices();
+    if (old.size() != now.size() || shares.size() != old.size())
+      return nullptr;
+    std::vector<Vertex> out(now.begin(), now.end());
+    for (size_t v = 0; v < out.size(); ++v)
+      out[v].position = PhVector3f(
+          Vector3f(old[v].position.toEigen() +
+                   (now[v].position - old[v].position).toEigen() * shares[v]));
+    return withVertices(*to, out);
+  }
+  Soup soup = soupOf(*from);
+  const Soup made = soupOf(*to);
+  if (made.vertices.size() != soup.vertices.size() ||
+      made.indices != soup.indices || shares.size() != soup.vertices.size())
+    return nullptr;
+  const Points points = pointsOf(soup.vertices);
+  std::vector<float> share(points.at.size(), 0.0f);
+  std::vector<uint32_t> count(points.at.size(), 0);
+  for (size_t v = 0; v < shares.size(); ++v) {
+    share[points.of[v]] += shares[v];
+    ++count[points.of[v]];
+  }
+  std::vector<Vector3f> at(soup.vertices.size());
+  bool moves = false;
+  for (size_t v = 0; v < at.size(); ++v) {
+    const uint32_t p = points.of[v];
+    const Vector3f old = soup.vertices[v].position.toEigen();
+    const Vector3f now = made.vertices[v].position.toEigen();
+    moves |= old != now;
+    at[v] = old + (now - old) * (share[p] / static_cast<float>(count[p]));
+    // Whatever else it was given, but its normal, which goes by the place.
+    const PhVector3f position = soup.vertices[v].position,
+                     normal = soup.vertices[v].normal;
+    soup.vertices[v] = made.vertices[v];
+    soup.vertices[v].position = position;
+    soup.vertices[v].normal = normal;
+  }
+  return moves ? turned(*to, soup, points, at) : to;
+}
+
+float brightness(const PhImage &picture, const PhVector2f &uv) {
+  const int width = picture.width(), height = picture.height();
+  const auto light = [&](int x, int y) {
+    const PhColor color = picture.getPixel(x, y);
+    return color.r * 0.2126f + color.g * 0.7152f + color.b * 0.0722f;
+  };
+  // 1 is the last of it and not the first again: an edge keeps its side.
+  const auto place = [](float at, int size) {
+    const float within = at >= 0.0f && at <= 1.0f ? at : at - std::floor(at);
+    return std::clamp(within * static_cast<float>(size) - 0.5f, 0.0f,
+                      static_cast<float>(size - 1));
+  };
+  const float x = place(uv.x(), width), y = place(uv.y(), height);
+  const int left = static_cast<int>(x), top = static_cast<int>(y);
+  const int right = std::min(left + 1, width - 1),
+            below = std::min(top + 1, height - 1);
+  return std::lerp(std::lerp(light(left, top), light(right, top), x - left),
+                   std::lerp(light(left, below), light(right, below), x - left),
+                   y - top);
 }
 
 Mesh metaballs(std::span<const Ball> balls, float reach, float cell,
