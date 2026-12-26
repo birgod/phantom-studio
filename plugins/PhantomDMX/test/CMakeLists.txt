@@ -2,6 +2,7 @@ add_executable(PhantomDMXTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomDMXTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhDmxGdtfTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhDmxInputTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhDmxRecordingTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhDmxUsbProTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDmxFixtures.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDmxGdtf.cpp
@@ -11,6 +12,7 @@ add_executable(PhantomDMXTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDmxOutputResource.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDmxPackets.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDmxReceiveNode.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDmxRecording.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDmxSendNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDmxTransmitter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDmxUsbPro.cpp

@@ -51,6 +51,16 @@ When several send the same universe, those with the highest priority count (sACN
 
 Consoles that look for Art-Net nodes find the asset. Not read: sACN's per-address priority and universe synchronization, and RDM.
 
+## Record and play back
+
+A **Sensor Recorder** with the DMX Input as its device records what the console sends to an MCAP file, and a **Sensor Playback** of that file stands in for the console: a DMX Receive node reads it the same way.
+
+To light the stage with it, choose the Sensor Playback as the **Source** of a DMX Output. Its universes are sent on by their numbers, with whatever protocol the output has. The source is under everything else: a fixture's channel follows it until something commands that channel, and again once it is released. When the take ends the lights stay as they were left.
+
+The source may also be the DMX Input itself, to pass a console on: from Art-Net to sACN, or to USB. Do not send on to everyone with the protocol it is heard with: the input would hear its own levels, and the status says so.
+
+A take can be opened in Foxglove too, as `phantom_msgs/msg/DmxUniverse`.
+
 ## USB
 
 With **Protocol** on Usb Pro, both assets use an ENTTEC DMX USB Pro, or an interface that speaks as it does, plugged into this computer: choose its **Serial Port**. It has one socket, so a DMX Output sends one **Universe** of its fixtures through it, or a DMX Input hears one, and not both at once.

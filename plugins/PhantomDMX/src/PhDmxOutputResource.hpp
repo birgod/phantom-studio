@@ -44,6 +44,10 @@ enum class PhDmxOnStop : uint8_t {
 // write() (the DMX Send node). A channel of a fixture is the fixture's: what is
 // written there does not show.
 //
+// It may also send on what a source hears or plays: a DMX Input, or a Sensor
+// Playback of what one heard. That is under everything else: what is written
+// shows over it, and a fixture's channel while something commands it.
+//
 // It sends while in use (PhDmxTransmitter says when) and says what it sends as
 // its status, with what is wrong in the list. A change to the list, the rate or
 // the priority goes on air without a gap.
@@ -100,6 +104,10 @@ public:
 
   PhDmxOnStop onStop() const;
   void setOnStop(PhDmxOnStop onStop);
+
+  // Whose universes are sent on, by their numbers. In use while this is.
+  PhRef<PhSensorSourceResource> source() const;
+  void setSource(PhRef<PhSensorSourceResource> source);
 
   // Levels as they are, from `address` (1 to 512) of a universe on; what would
   // reach past its end is left out. They stay until they are cleared. From any

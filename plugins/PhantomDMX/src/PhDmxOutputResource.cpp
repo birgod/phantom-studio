@@ -7,6 +7,7 @@
 #include <network/PhUdpSocket.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhDmxGdtfResource.hpp"
+#include "PhDmxInputResource.hpp"
 #include "PhDmxTransmitter.hpp"
 
 #include <algorithm>
@@ -27,6 +28,11 @@ using Clock = PhDeviceResource::Clock;
 // few are one that is not there, and after more the socket is opened again.
 constexpr int kFailing = 3;
 constexpr int kMostFailures = 10;
+// How often a source is looked at, which tells nobody when it has something.
+constexpr auto kLook = std::chrono::milliseconds(2);
+// A console sends its universes one after the other: they go on together once
+// it pauses, or after this long.
+constexpr auto kGather = std::chrono::milliseconds(8);
 
 // Made for each asset object and not saved: two computers that run one project
 // (a show and its backup) are two sources.
@@ -94,6 +100,7 @@ struct PhDmxOutputResource::Impl {
 
   std::vector<Channel> channels;
   std::map<int, Written> written;
+  std::shared_ptr<PhSensorSourceResource> source;
   std::string patch;
   std::string problem; // the first of the list's, for the status
   size_t problems = 0;
@@ -107,23 +114,56 @@ struct PhDmxOutputResource::Impl {
     wake.notify_all();
   }
 
-  // With `idle`, as if nothing were commanded or written.
+  std::vector<std::shared_ptr<PhDmxSensor>> sourceSensors() const {
+    std::shared_ptr<PhSensorSourceResource> from;
+    {
+      std::lock_guard lock(mutex);
+      from = source;
+    }
+    std::vector<std::shared_ptr<PhDmxSensor>> found;
+    if (from)
+      for (const auto &sensor : from->sensors())
+        if (auto dmx = phSensorCast<PhDmxSensor>(sensor))
+          found.push_back(std::move(dmx));
+    return found;
+  }
+  // Another one once the source has said anything.
+  uint64_t heard() const {
+    uint64_t count = 0;
+    for (const auto &sensor : sourceSensors())
+      count += sensor->frameCount();
+    return count;
+  }
+
+  // With `idle`, as if nothing were commanded, written or heard.
   PhDmxLevels levels(bool idle = false) const {
+    PhDmxLevels passed;
+    for (const auto &sensor : sourceSensors())
+      if (const auto frame = sensor->latest())
+        passed[frame->universe] = idle ? PhDmxUniverse{} : frame->levels;
     std::lock_guard lock(mutex);
     PhDmxLevels out;
     const auto isUniverse = [&](int universe) {
       return universe >= phDmxFirstUniverse(protocol) &&
              universe <= phDmxLastUniverse(protocol);
     };
+    std::erase_if(passed,
+                  [&](const auto &each) { return !isUniverse(each.first); });
+    out = passed;
     for (const auto &[universe, block] : written)
-      if (isUniverse(universe))
-        out[universe] = idle ? PhDmxUniverse{} : block.levels;
+      if (isUniverse(universe)) {
+        PhDmxUniverse &to = out[universe];
+        for (size_t i = 0; !idle && i < to.size(); ++i)
+          if (block.used[i])
+            to[i] = block.levels[i];
+      }
     for (const Channel &c : channels) {
       if (!isUniverse(c.universe))
         continue;
-      const double level = !idle && c.actuator && c.actuator->hasTarget()
-                               ? c.actuator->target()
-                               : c.idle;
+      const bool isCommanded = !idle && c.actuator && c.actuator->hasTarget();
+      if (!isCommanded && !idle && passed.contains(c.universe))
+        continue; // the source's
+      const double level = isCommanded ? c.actuator->target() : c.idle;
       PhDmxUniverse &to = out[c.universe];
       const size_t size = c.indices.size();
       const auto most = static_cast<double>((uint64_t{1} << (8 * size)) - 1);
@@ -151,16 +191,13 @@ public:
     const auto end = Clock::now() + budget;
     PhSacnSource source;
     float rate = 0.0f;
-    {
-      // Released actuators say nothing, so it looks again each turn anyway.
-      std::unique_lock lock(_impl.mutex);
-      _impl.wake.wait_until(lock, std::min(end, _transmitter.nextDue()),
-                            [&] { return _impl.changed; });
-    }
+    // Released actuators say nothing, so it looks again each turn anyway.
+    waitUntil(std::min(end, _transmitter.nextDue()));
     if (const auto frame = _transmitter.nextFrame(); frame > Clock::now()) {
       std::this_thread::sleep_until(std::min(end, frame));
       if (frame > end)
         return true;
+      gather(); // it may be in the middle of its next
     }
     {
       // Only now: what changed while it waited goes with this frame.
@@ -215,6 +252,74 @@ protected:
   PhDmxOutputResource::Impl &_impl;
 
 private:
+  // Until then, or something changed or was heard.
+  void waitUntil(Clock::time_point due) {
+    for (bool isSourced = true; isSourced;) {
+      {
+        std::unique_lock lock(_impl.mutex);
+        isSourced = _impl.source != nullptr;
+        const auto until =
+            isSourced ? std::min(due, Clock::now() + kLook) : due;
+        if (_impl.wake.wait_until(lock, until, [&] { return _impl.changed; }))
+          return;
+      }
+      if (gather() || Clock::now() >= due)
+        return;
+    }
+  }
+
+  // Whether the source has said something, and then all that it says at once.
+  bool gather() {
+    uint64_t heard = _impl.heard();
+    if (heard == _heard)
+      return false;
+    const auto latest = Clock::now() + kGather;
+    do {
+      _heard = heard;
+      std::this_thread::sleep_for(kLook);
+      heard = _impl.heard();
+    } while (heard != _heard && Clock::now() < latest);
+    _heard = heard;
+    return true;
+  }
+
+  // What is wrong with the source.
+  std::string sourceTrouble() const {
+    std::shared_ptr<PhSensorSourceResource> source;
+    PhDmxProtocol protocol;
+    bool isHeardHere = false; // what is sent comes back to this computer
+    {
+      std::lock_guard lock(_impl.mutex);
+      source = _impl.source;
+      protocol = _impl.protocol;
+      isHeardHere = protocol != PhDmxProtocol::UsbPro && _impl.host.empty();
+    }
+    if (!source)
+      return {};
+    const auto sensors = _impl.sourceSensors();
+    if (sensors.empty())
+      return "The source has no DMX: choose a DMX Input, or a Sensor Playback "
+             "of what one heard.";
+    if (const auto *input =
+            dynamic_cast<const PhDmxInputResource *>(source.get());
+        input && isHeardHere && input->protocol() == protocol)
+      return "The source hears what is sent here too, and its levels cannot "
+             "go down again: send to a host, or with another protocol.";
+    PhDmxLevels left;
+    for (const auto &sensor : sensors)
+      if (const auto frame = sensor->latest();
+          frame && (frame->universe < phDmxFirstUniverse(protocol) ||
+                    frame->universe > phDmxLastUniverse(protocol)))
+        left[frame->universe];
+    if (left.empty())
+      return {};
+    return std::format("Universe {} of the source is not sent: {} has {} to "
+                       "{}.",
+                       rangesOf(left), phDmxNameOf(protocol),
+                       phDmxFirstUniverse(protocol),
+                       phDmxLastUniverse(protocol));
+  }
+
   PhDmxTransmitter::Send sender() {
     return [this](int universe, const std::string &packet) {
       _failures = send(universe, packet) ? 0 : _failures + 1;
@@ -236,9 +341,12 @@ private:
                                       problems - 1));
     if (const std::string wrong = trouble(levels); !wrong.empty())
       return PhDiagnostic::warning(wrong);
+    if (const std::string wrong = sourceTrouble(); !wrong.empty())
+      return PhDiagnostic::warning(wrong);
     if (levels.empty())
-      return PhDiagnostic::info("Nothing to send yet: list the fixtures, or "
-                                "write to it with a DMX Send node.");
+      return PhDiagnostic::info(
+          "Nothing to send yet: list the fixtures, choose a source, or write "
+          "to it with a DMX Send node.");
     return PhDiagnostic::ok(std::format("Sending universe{} {} {}.",
                                         levels.size() == 1 ? "" : "s",
                                         rangesOf(levels), way()));
@@ -247,6 +355,7 @@ private:
   PhStatus &_status;
   PhDmxTransmitter _transmitter;
   int _failures = 0;
+  uint64_t _heard = 0; // of the source
 };
 
 class NetworkOutput final : public OutputDriver {
@@ -760,6 +869,23 @@ void PhDmxOutputResource::setOnStop(PhDmxOnStop onStop) {
   notifyPropertyChanged("onStop");
 }
 
+PhRef<PhSensorSourceResource> PhDmxOutputResource::source() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->source;
+}
+void PhDmxOutputResource::setSource(PhRef<PhSensorSourceResource> source) {
+  auto next = source.shared();
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->source == next)
+      return;
+    // The old one goes once nothing is locked.
+    _impl->source.swap(next);
+  }
+  _impl->touch();
+  notifyPropertyChanged("source");
+}
+
 void PhDmxOutputResource::setPort(int port) {
   {
     std::lock_guard lock(_impl->mutex);
@@ -932,6 +1058,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The channels each fixture takes, and what is wrong in the list.")
+      .property("source", &PhDmxOutputResource::source,
+                &PhDmxOutputResource::setSource)
+      .meta(PhMeta::Description,
+            "A DMX Input, or a Sensor Playback of what one heard, whose "
+            "universes are sent on as they are. A fixture's channel is the "
+            "source's until something commands it.")
       .property("rate", &PhDmxOutputResource::rate,
                 &PhDmxOutputResource::setRate)
       .meta(PhMeta::Min, 1.0f)
