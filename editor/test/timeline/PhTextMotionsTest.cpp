@@ -1,8 +1,11 @@
 #include "timeline/PhTextMotions.hpp"
 
 #include <animation/PhTimeline.hpp>
+#include <resource/font/PhFileFontResource.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
 
+#include <filesystem>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
@@ -109,6 +112,33 @@ TEST(PhTextMotions, WordsOfAJapaneseTextAreItsPhrases) {
   EXPECT_EQ(unit("Two Words"), Unit::Words);
   EXPECT_EQ(unit("次回予告"), Unit::Words);
   EXPECT_FALSE(PhTextMotions::takes(text, motion("riseIn"), Unit::Words));
+}
+
+TEST(PhTextMotions, LinesAreThoseItIsWrappedIn) {
+  std::string path;
+  for (const char *each : {"C:/Windows/Fonts/arial.ttf",
+                           "/System/Library/Fonts/Supplemental/Arial.ttf",
+                           "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                           "/usr/share/fonts/TTF/DejaVuSans.ttf",
+                           "/usr/share/fonts/dejavu/DejaVuSans.ttf"})
+    if (path.empty() && std::filesystem::exists(each))
+      path = each;
+  if (path.empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  auto font = std::make_shared<PhFileFontResource>();
+  font->setSourcePath(path);
+  PhTextLayerComponent text;
+  text.setFont(PhRef<PhFontResource>(font));
+  text.setFontSize(100);
+  text.setText("aa aa aa");
+  EXPECT_FALSE(PhTextMotions::takes(text, motion("riseIn"), Unit::Lines));
+  text.setWrapLength(text.contentSize().x() * 0.5f);
+  ASSERT_EQ(text.lineCount(), 3);
+  EXPECT_TRUE(PhTextMotions::takes(text, motion("riseIn"), Unit::Lines));
+  const auto setup =
+      PhTextMotions::setupOf(motion("riseIn"), Unit::Lines, text);
+  EXPECT_EQ(setup.animator->unit(), Unit::Lines);
+  EXPECT_NEAR(setup.seconds, 0.5 + 2 * 0.16, 1e-9) << "of three";
 }
 
 TEST(PhTextMotions, NumbersAreListedAsTheyAreWritten) {

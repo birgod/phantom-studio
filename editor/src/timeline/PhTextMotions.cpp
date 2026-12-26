@@ -238,13 +238,18 @@ const std::vector<Motion> &motions() {
   return all;
 }
 
+int countOf(const PhTextLayerComponent &text, Unit unit) {
+  // Which lines there are is only known of a text that is wrapped.
+  return unit == Unit::Lines ? text.lineCount()
+                             : Animator::countOf(text.text(), unit);
+}
+
 // The words of a text with no spaces between them are its phrases.
 Unit unitOf(const Motion &motion, Unit unit, const PhTextLayerComponent &text) {
   if (unit == Unit::Letters)
     return motion.types ? Unit::Characters : unit;
-  const std::string &all = text.text();
-  return unit == Unit::Words && Animator::countOf(all, Unit::Phrases) >
-                                    Animator::countOf(all, unit)
+  return unit == Unit::Words &&
+                 countOf(text, Unit::Phrases) > countOf(text, unit)
              ? Unit::Phrases
              : unit;
 }
@@ -440,9 +445,8 @@ PhTextLayerComponent *textOf(PhObject &object) {
 
 bool takes(const PhTextLayerComponent &text, const Motion &motion, Unit unit) {
   if (unit != Unit::Letters)
-    return !motion.types &&
-           Animator::countOf(text.text(), unitOf(motion, unit, text)) > 1;
-  return Animator::countOf(text.text(), unit) > 0;
+    return !motion.types && countOf(text, unitOf(motion, unit, text)) > 1;
+  return countOf(text, unit) > 0;
 }
 
 Setup setupOf(const Motion &motion, Unit unit,
@@ -460,8 +464,7 @@ Setup setupOf(const Motion &motion, Unit unit,
   animator.setLetterSpacing(motion.spacing * size);
   animator.setRecolors(motion.recolors);
 
-  const int count =
-      std::max(Animator::countOf(text.text(), animator.unit()), 1);
+  const int count = std::max(countOf(text, animator.unit()), 1);
   const double after = motion.after * pauseOf(unit);
   const double longest =
       std::max(motion.each, motion.types ? kLongestTyped : kLongest);

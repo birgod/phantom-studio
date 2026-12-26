@@ -588,7 +588,7 @@ GridLayout {
             onCommit: t => { if (!(field.pMixed && t === "")) field.doCommit(t) }
         } }
 
-    // Phrases opt-in via widget meta; its source is whether anything moves them.
+    // Phrases opt-in via widget meta; its source is whether they are used.
     Component { id: phrasesEditor
         PhPhrasesField {
             text: field.pMixed ? "" : (prop.value ?? "")

@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Phantom 1.0
 
-// A text that may be moved phrase by phrase (the "phrases" widget): the field
+// A text that may go by its phrases (the "phrases" widget): the field
 // it is typed in and, below, how it is parted. A click between two letters
 // parts them, and one on the line between two phrases puts them together.
 //
@@ -13,8 +13,8 @@ ColumnLayout {
 
     property string text: ""
     property string placeholderText: ""
-    // Something moves its phrases. They are shown as well while any was
-    // corrected, as that is in the text whatever moves it.
+    // Something moves its phrases, or it is wrapped at them. They are shown as
+    // well while any was corrected, as that is in the text whatever uses it.
     property bool isMoved: false
     signal commit(string text)
 
