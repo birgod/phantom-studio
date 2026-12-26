@@ -225,7 +225,29 @@ print(json.dumps(dict(event='result',result=dict(status='SUCCESS',response='',de
   run();
   ASSERT_EQ(count(PhAgentEvent::Type::Error), 1);
   EXPECT_EQ(count(PhAgentEvent::Type::Done), 0);
-  EXPECT_NE(events[0].text.find("permissions.allow"), std::string::npos);
+  EXPECT_NE(events[0].text.find("CallMcpTool"), std::string::npos);
+
+  // One that said what it could not do has answered.
+  script(R"PY(
+json.loads(sys.stdin.readline())
+print(json.dumps(dict(event='result',result=dict(status='SUCCESS',response='I may not run that.',denied_actions=[dict(action='command')]))))
+)PY");
+  run();
+  EXPECT_EQ(count(PhAgentEvent::Type::Error), 0);
+  EXPECT_EQ(count(PhAgentEvent::Type::Done), 1);
+}
+
+TEST_F(PhAntigravity, ForgetsAConversationTheCliNoLongerHas) {
+  script(R"PY(
+json.loads(sys.stdin.readline())
+print(json.dumps(dict(event='result',result=dict(status='ERROR',conversation_id='gone',error='conversation "gone" not found'))))
+sys.exit(1)
+)PY");
+  agent.restoreState(Json::object({{"sessionId", "gone"}}));
+  run();
+  ASSERT_EQ(count(PhAgentEvent::Type::Error), 1);
+  EXPECT_NE(events[0].text.find("starts a new one"), std::string::npos);
+  EXPECT_TRUE(agent.saveState().isNull());
 }
 
 TEST_F(PhAntigravity,
@@ -241,6 +263,8 @@ assert json.loads((plugin/'plugin.json').read_text())['name']=='phantom'
 mcp=json.loads((plugin/'mcp_config.json').read_text())['mcpServers']['phantom']
 assert mcp['headers']['Authorization']=='Bearer fixture-token'
 assert '--dangerously-skip-permissions' not in args
+assert '--no-server' in args
+assert json.loads(args[args.index('--settings')+1])=={'permissions':{'allow':['mcp(phantom_phantom/*)']}}
 assert 'fixture-token' not in ' '.join(args)
 json.loads(sys.stdin.readline())
 headers=dict(mcp['headers'], **{'Content-Type':'application/json'})
@@ -291,9 +315,7 @@ TEST_F(PhAntigravity, DISABLED_InstalledCliUsesAuthenticatedMcpAndResumes) {
                   Json::object(
                       {{"ServerName", "phantom_phantom"},
                        {"ToolName", step == 0 ? "read_probe" : "write_probe"},
-                       {"Arguments", Json::object({{"value", step}})},
-                       {"toolSummary", "Fixture check"},
-                       {"toolAction", "Checking fixture"}})}})}}));
+                       {"Arguments", Json::object({{"value", step}})}})}})}}));
     } else {
       parts.push(Json::object({{"text", "Fixture complete"}}));
     }
@@ -314,12 +336,7 @@ TEST_F(PhAntigravity, DISABLED_InstalledCliUsesAuthenticatedMcpAndResumes) {
   const auto profile = directory / "profile";
   fs::create_directories(profile / "antigravity-cli");
   std::ofstream(profile / "antigravity-cli/settings.json")
-      << Json::object(
-             {{"modelProvider", "gemini"},
-              {"permissions",
-               Json::object(
-                   {{"allow", Json::array({"mcp(phantom_phantom/*)"})}})}})
-             .toJson();
+      << Json::object({{"modelProvider", "gemini"}}).toJson();
   script(R"PY(
 import os,pathlib
 root=pathlib.Path(__file__).parent
@@ -331,7 +348,7 @@ args=['bwrap','--bind','/','/','--bind',str(profile),str(pathlib.Path.home()/'.g
       'agy',*sys.argv[1:],'--print-timeout','20s']
 os.execvp(args[0],args)
 )PY");
-  agent.setModel("gemini-3.8-flash-medium");
+  agent.setModel("gemini-4-hydrogen-medium");
   run();
   checkMcp();
   EXPECT_EQ(requests.load(), 4);

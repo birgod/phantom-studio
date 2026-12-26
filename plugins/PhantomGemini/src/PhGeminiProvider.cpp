@@ -126,9 +126,9 @@ std::vector<float> PhGeminiProvider::embed(const std::string &text) {
 std::string PhAntigravityProvider::defaultModel() const { return {}; }
 
 std::vector<std::string> PhAntigravityProvider::modelNames() const {
-  std::vector<std::string> models = readAntigravityModels();
-  return models.empty() ? std::vector<std::string>{"gemini-3.8-flash-medium"}
-                        : std::move(models);
+  // None when the CLI cannot say: its models change, and it refuses one it no
+  // longer has.
+  return readAntigravityModels();
 }
 
 PhAiResponse PhAntigravityProvider::complete(const PhAiRequest &request) {
@@ -137,30 +137,7 @@ PhAiResponse PhAntigravityProvider::complete(const PhAiRequest &request) {
 
 PhAiResponse PhAntigravityProvider::complete(const PhAiRequest &request,
                                              const TokenCallback &onToken) {
-  PhAiResponse out;
-  for (const auto &message : request.messages)
-    if (!message.images.empty() || !message.documents.empty()) {
-      out.errorMessage = "Antigravity CLI supports text input only; use Gemini "
-                         "API for images and PDFs";
-      return out;
-    }
-  PhAntigravityAgent agent;
-  agent.setModel(request.model);
-  std::string instructions;
-  for (const auto &message : request.messages)
-    if (message.role == PhAiRole::System)
-      instructions += message.content + "\n";
-  agent.setSystemPrompt(instructions);
-
-  std::string prompt;
-  for (const auto &message : request.messages) {
-    if (message.role == PhAiRole::System)
-      continue;
-    if (!prompt.empty())
-      prompt += "\n\n";
-    prompt += std::string(phAiRoleName(message.role)) + ": " + message.content;
-  }
-  return agent.completeTurn({prompt, {}}, onToken);
+  return PhAntigravityAgent().complete(request, onToken);
 }
 
 std::unique_ptr<PhAgentBackend>

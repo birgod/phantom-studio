@@ -15,4 +15,4 @@ cmake -B build -DPH_ENABLE_GEMINI=ON
 ## Notes
 
 - The API provider needs a Gemini API key: the setting, `GEMINI_API_KEY` or `GOOGLE_API_KEY`, in that order.
-- The Antigravity provider needs the `agy` CLI installed and signed in. To let it call Phantom's MCP tools, add `mcp(phantom_phantom/*)` to `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`; Phantom still asks before edits.
+- The Antigravity provider needs the `agy` CLI installed and signed in. It is allowed Phantom's MCP tools for its own runs only, without touching your settings; your deny rules still apply, and Phantom asks before edits.

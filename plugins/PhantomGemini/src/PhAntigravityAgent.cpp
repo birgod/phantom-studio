@@ -98,13 +98,12 @@ void PhAntigravityAgent::runTurn(const PhAgentTurn &turn,
     return;
   }
   const bool hasMcp = !mcpUrl().empty();
-  std::vector<std::string> args{"--input-format",
-                                "stream-json",
-                                "--output-format",
-                                "stream-json",
-                                "--disable-slash-commands",
-                                "--print-timeout",
-                                "0"};
+  // --no-server: a shared server, where the user has one, would outlive the
+  // process that cancel() ends and go on with the turn.
+  std::vector<std::string> args{"--no-server",     "--input-format",
+                                "stream-json",     "--output-format",
+                                "stream-json",     "--disable-slash-commands",
+                                "--print-timeout", "0"};
   if (hasMcp) {
     registerMcpAgent({}, approvingToolCalls(emit));
     try {
@@ -132,7 +131,14 @@ void PhAntigravityAgent::runTurn(const PhAgentTurn &turn,
                 Json::object({{kMcpServerName,
                                Json::object({{"serverUrl", mcpUrl()},
                                              {"headers", mcpHeaders()}})}})}}));
-      args.insert(args.end(), {"--add-dir", root.string()});
+      // Without a rule a print-mode run refuses every MCP call. Phantom asks
+      // for its own; the user's deny rules still win over this one.
+      const Json settings = Json::object(
+          {{"permissions",
+            Json::object(
+                {{"allow", Json::array({"mcp(" + kServerName + "/*)"})}})}});
+      args.insert(args.end(), {"--add-dir", root.string(), "--settings",
+                               settings.toJson()});
     } catch (const std::exception &error) {
       stopProcess();
       emit(PhAgentEvent::error(
@@ -253,26 +259,30 @@ void PhAntigravityAgent::runTurn(const PhAgentTurn &turn,
         _sessionId = session;
       if (result.value("status", std::string()) != "SUCCESS") {
         failed = true;
-        emit(PhAgentEvent::error(result.value(
+        const auto error = result.value(
             "error", "Antigravity run ended with status " +
-                         result.value("status", std::string("missing")))));
+                         result.value("status", std::string("missing")));
+        if (error.find("conversation \"" + _sessionId + "\" not found") !=
+            std::string::npos) {
+          _sessionId.clear();
+          _outputTokens = 0;
+          emit(PhAgentEvent::error("Antigravity CLI no longer has this "
+                                   "conversation; the next message starts a "
+                                   "new one."));
+        } else {
+          emit(PhAgentEvent::error(error));
+        }
         continue;
       }
-      if (result["denied_actions"].isArray() &&
+      // A refused tool has its card. It is the turn's failure only when that
+      // left nothing to say.
+      if (!streamed && result.value("response", std::string()).empty() &&
+          result["denied_actions"].isArray() &&
           !result["denied_actions"].empty()) {
         failed = true;
-        std::string message =
+        emit(PhAgentEvent::error(
             "Antigravity CLI could not obtain tool permission: " +
-            result["denied_actions"].toJson();
-        for (const auto &action : result["denied_actions"].elements())
-          if (action.value("action", std::string()) == "mcp") {
-            message += ". For Phantom MCP, add mcp(" + kServerName +
-                       "/*) to permissions.allow in "
-                       "~/.gemini/antigravity-cli/settings.json. "
-                       "Phantom still asks before edits.";
-            break;
-          }
-        emit(PhAgentEvent::error(message));
+            result["denied_actions"].toJson()));
         continue;
       }
       if (!streamed) {
