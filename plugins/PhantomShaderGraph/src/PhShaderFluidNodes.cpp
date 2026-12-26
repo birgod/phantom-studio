@@ -120,7 +120,80 @@ bool PhShaderCarryNode::holdsData(PhShaderWriter &out) const {
   return out.holdsData("picture");
 }
 
+PhShaderDatamoshNode::PhShaderDatamoshNode() {
+  setName("Datamosh");
+  addInput("picture", kPhShaderPicture);
+  addInput("amount", "float");
+  addInput("strength", "float");
+  addInput("renew", "float");
+  addOutput("picture", kPhShaderPicture);
+}
+
+int PhShaderDatamoshNode::drawPicture(PhShaderWriter &out) const {
+  out.usesTime();
+  const int before = out.previousOwn();
+  const int now = out.passOf("picture", /*mipmaps=*/true);
+  const int earlier = out.previous("picture");
+  // A texel for each block.
+  const int moved =
+      out.draw({.divisor = static_cast<int>(_block), .data = true}, [&] {
+        out.line(
+            std::format("return float4(phFluidMotion({}, {}, at.uv), 1.0);",
+                        out.readPass(now), out.readPass(earlier)));
+      });
+  return out.draw({.data = holdsData(out)}, [&] {
+    out.line(std::format("float4 now = phGraphSample({}, at.uv);",
+                         out.readPass(now)));
+    out.line(std::format("return phFluidMosh({}, now, {}, at.uv, {}, {}, {}, "
+                         "phGraphTime());",
+                         textureOf(out.readPass(before)),
+                         textureOf(out.readPass(moved)), out.input("amount", 1),
+                         out.input("strength", 1), out.input("renew", 1)));
+  });
+}
+
+bool PhShaderDatamoshNode::holdsData(PhShaderWriter &out) const {
+  return out.holdsData("picture");
+}
+
 PH_REGISTRATION {
+  using Mosh = PhShaderDatamoshNode;
+  PhType<Mosh>("ShaderDatamoshNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhLayerShaderResource::kFamily)
+      .typeMeta(PhMeta::Category, "Picture")
+      .typeMeta(PhMeta::Description,
+                "A video that lost its pictures and kept what moves in it: "
+                "the last one stays and is pushed about in blocks. Set the "
+                "amount to 0 for the picture as it is, and to 1 just before a "
+                "cut: what comes after moves what was there. The layer's own "
+                "picture when none is wired in. Its result is a picture, for "
+                "Sample to read. What reads it is redrawn all the time.")
+      .beginEnum<Mosh::Block>("ShaderDatamoshBlock")
+      .value("Small", Mosh::Block::Small)
+      .value("Medium", Mosh::Block::Medium)
+      .value("Large", Mosh::Block::Large)
+      .endEnum()
+      .property("amount", &Mosh::amount, &Mosh::setAmount)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "How many of the blocks are left as they were.")
+      .property("strength", &Mosh::strength, &Mosh::setStrength)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description,
+            "How far they are pushed: 1 is as far as what is there moves.")
+      .property("renew", &Mosh::renew, &Mosh::setRenew)
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description,
+            "How long it takes for half of them to show the picture of now.")
+      .property("block", &Mosh::block, &Mosh::setBlock)
+      .meta(PhMeta::Description,
+            "How large a block is: 8, 16 or 32 pixels of the layer.");
   PhType<PhShaderFluidNode>("ShaderFluidNode")
       .module("ShaderGraph")
       .constructor<>()

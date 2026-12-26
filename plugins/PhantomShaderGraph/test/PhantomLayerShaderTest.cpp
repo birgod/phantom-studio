@@ -121,9 +121,9 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
         "ShaderPosterizeNode",    "ShaderPictureMosaicNode",
         "ShaderDelayNode",        "ShaderSlitScanNode",
         "ShaderFluidNode",        "ShaderCarryNode",
-        "ShaderGrowNode",         "ShaderMedianNode",
-        "ShaderStreaksNode",      "ShaderBlockGlitchNode",
-        "ShaderLensFlareNode"}) {
+        "ShaderDatamoshNode",     "ShaderGrowNode",
+        "ShaderMedianNode",       "ShaderStreaksNode",
+        "ShaderBlockGlitchNode",  "ShaderLensFlareNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, layers)) << layers;
     EXPECT_FALSE(isOffered(surface.graph, layers)) << layers;
   }
@@ -3884,6 +3884,60 @@ TEST_F(PhLayerShaderRender, AFluidIsStirredByWhatMoves) {
       EXPECT_LT(above, 0.02f);
     }
   }
+}
+
+TEST_F(PhLayerShaderRender, AMoshKeepsThePictureAndMovesItAsTheNextOneDoes) {
+  addPicture();
+  const auto spots = [](int x, int y, int by) {
+    const float level = 0.5f + 0.25f * std::sin((x - by) * 0.45f) +
+                        0.25f * std::sin(y * 0.38f + (x - by) * 0.11f);
+    return PhColor(level, level, level, 1.0f);
+  };
+  const auto sprites = [&](int by) {
+    sprite->setTexture(PhRef<PhTextureResource>(
+        textureOf([&](int x, int y) { return spots(x, y, by); })));
+  };
+  LayerDrawing drawing;
+  auto *mosh = drawing.add<PhShaderDatamoshNode>();
+  mosh->setRenew(1e6f);
+  mosh->setBlock(PhShaderDatamoshNode::Block::Small);
+  showOf(drawing, mosh);
+  show(drawing);
+  drawn->reset();
+  double now = 0.0;
+  const auto next = [&] {
+    scene.advanceContent(now += 1.0 / 30.0);
+    return picture();
+  };
+  // How far what is shown is from the spots, had they moved so far.
+  const auto wrong = [&](const PhImage &image, int by) {
+    double sum = 0.0;
+    int count = 0;
+    for (int y = 12; y < 52; ++y)
+      for (int x = 20; x < 52; ++x, ++count)
+        sum += std::abs(image.getPixel(x, y).g - spots(x, y, by).g);
+    return sum / count;
+  };
+  sprites(0);
+  EXPECT_LT(wrong(next(), 0), 0.01) << "there was none before it";
+  EXPECT_LT(wrong(next(), 0), 0.01);
+  // It goes along with what moves, though it never sees it again.
+  PhImage image;
+  for (int by = 1; by <= 8; ++by) {
+    sprites(by);
+    image = next();
+  }
+  EXPECT_LT(wrong(image, 8), 0.5 * wrong(image, 0));
+  // Of something else that holds still, nothing is to be seen.
+  sprite->setTexture(
+      PhRef<PhTextureResource>(flatTexture(PhColor(1.0f, 0.0f, 0.0f, 1.0f))));
+  const PhImage cut = next();
+  EXPECT_LT(std::abs(cut.getPixel(32, 32).r - cut.getPixel(32, 32).g), 0.02f);
+  // Until none is to be left as it was.
+  mosh->setAmount(0.0f);
+  show(drawing);
+  next();
+  EXPECT_COLOR(next().getPixel(32, 32), 1.0f, 0.0f, 0.0f);
 }
 
 // Without a flow it stays where it is, and fades by time and not by frames.

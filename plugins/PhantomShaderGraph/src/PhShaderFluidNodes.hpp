@@ -55,3 +55,30 @@ private:
   float _halfLife = 2.0f;
   float _renew = 0.25f;
 };
+
+// A picture of before that is pushed about by what moves in the one of now.
+class PhShaderDatamoshNode : public PhShaderNode {
+public:
+  // How many pixels of the layer a block is wide and high.
+  enum class Block { Small = 8, Medium = 16, Large = 32 };
+
+  PhShaderDatamoshNode();
+  void write(PhShaderWriter &) const override {}
+  int drawPicture(PhShaderWriter &out) const override;
+  bool holdsData(PhShaderWriter &out) const override;
+
+  float amount() const { return _amount; }
+  void setAmount(float v) { change(_amount, v, "amount"); }
+  float strength() const { return _strength; }
+  void setStrength(float v) { change(_strength, v, "strength"); }
+  float renew() const { return _renew; }
+  void setRenew(float v) { change(_renew, v, "renew"); }
+  Block block() const { return _block; }
+  void setBlock(Block v) { change(_block, v, "block"); }
+
+private:
+  float _amount = 1.0f;
+  float _strength = 1.0f;
+  float _renew = 4.0f;
+  Block _block = Block::Medium;
+};

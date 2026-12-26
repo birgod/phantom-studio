@@ -397,4 +397,29 @@ float4 phFluidCarry(Texture2D before, SamplerState beforeSamples, float4 now,
     return lerp(carried, now + (1.0 - now.a) * carried, taken);
 }
 
+// What a video looks like that lost its whole pictures and kept what moves:
+// the last one, pushed about block by block. `amount`: how many of the blocks,
+// each of them renewed within `renew` seconds by half.
+float4 phFluidMosh(Texture2D before, float4 now, Texture2D moved, float2 uv,
+                   float amount, float strength, float renew, float time)
+{
+    const float seconds = phGraphFrameTime();
+    if (seconds <= 0.0)
+        return now;
+    const int2 block = int2(uv * float2(phFluidSize(moved)));
+    const int moment = int(phGraphFraction(time / 4096.0) * 4096000.0);
+    const float3 dice = phGraphHash3(int3(block, moment));
+    if (phGraphHash(int3(block, -7)) >= amount ||
+        dice.x < 1.0 - exp2(-seconds / max(renew, 1e-6)))
+        return now;
+    // By whole pixels, or it would blur. What is less than one is one now and
+    // then.
+    const int2 size = phFluidSize(before);
+    const float3 way = moved.Load(int3(block, 0)).xyz;
+    const int2 shift = int2(floor(
+        way.xy * way.z * strength * seconds * float(size.y) + dice.yz));
+    return before.Load(
+        int3(clamp(int2(uv * float2(size)) - shift, 0, size - 1), 0));
+}
+
 #endif
