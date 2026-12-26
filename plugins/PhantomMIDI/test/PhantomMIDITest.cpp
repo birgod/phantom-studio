@@ -64,6 +64,11 @@ public:
     std::lock_guard lock(_mutex);
     return _sent;
   }
+  // When the mix clock had each of those sent: the test itself may look late.
+  std::vector<double> sentAt() const {
+    std::lock_guard lock(_mutex);
+    return _sentAt;
+  }
 
   std::vector<std::string> inputs() override {
     std::lock_guard lock(_mutex);
@@ -97,8 +102,10 @@ private:
   struct FakeOutput : Output {
     explicit FakeOutput(FakePorts &ports) : ports(ports) {}
     bool send(const Bytes &bytes, std::string &) override {
+      const auto *mix = PhEngine::instance().findSubsystem<PhAudioServer>();
       std::lock_guard lock(ports._mutex);
       ports._sent.push_back(bytes);
+      ports._sentAt.push_back(mix ? mix->mixTime() : 0.0);
       return true;
     }
     FakePorts &ports;
@@ -115,6 +122,7 @@ private:
   std::vector<std::string> _names;
   Receive _receive;
   std::vector<Bytes> _sent;
+  std::vector<double> _sentAt;
 };
 
 bool eventually(const std::function<bool()> &is,
@@ -632,10 +640,8 @@ TEST_F(PhMidiMixTest, AScoreIsPlayedAsItIsHeard) {
   event.value = 1.0f;
   const int64_t due = server->mixFrame() + server->sampleRate() / 5;
   log->add(event, due);
-  EXPECT_TRUE(rig.ports->sent().empty());
   ASSERT_TRUE(eventually([&] { return !rig.ports->sent().empty(); }));
-  EXPECT_NEAR(server->mixTime() - double(due) / server->sampleRate(), 0.0,
-              0.05);
+  EXPECT_NEAR(rig.ports->sentAt()[0], double(due) / server->sampleRate(), 0.05);
   EXPECT_EQ(rig.ports->sent()[0], (Bytes{0x92, 60, 127}));
   // Taken away, it lets go of what it holds.
   rig.device->removeScore(log);
@@ -702,13 +708,12 @@ TEST_F(PhMidiMixTest, TheClockIsSent) {
   Rig rig;
   rig.device->setSendsClock(true);
   server->music().play();
-  const auto ticks = [&] {
-    const auto sent = rig.ports->sent();
-    return std::count(sent.begin(), sent.end(), Bytes{0xF8});
-  };
-  ASSERT_TRUE(eventually([&] { return ticks() >= 24; }));
-  EXPECT_NEAR(server->music().position(), 1.0, 0.1);
-  EXPECT_EQ(rig.ports->sent()[0], (Bytes{0xFA}));
+  // The start, and a quarter of them.
+  ASSERT_TRUE(eventually([&] { return rig.ports->sent().size() >= 25; }));
+  const auto sent = rig.ports->sent();
+  EXPECT_EQ(sent[0], (Bytes{0xFA}));
+  EXPECT_EQ(std::count(sent.begin(), sent.begin() + 25, Bytes{0xF8}), 24);
+  EXPECT_NEAR(server->music().positionAt(rig.ports->sentAt()[24]), 1.0, 0.1);
   server->music().stop();
   EXPECT_TRUE(
       eventually([&] { return rig.ports->sent().back() == Bytes{0xFC}; }));
