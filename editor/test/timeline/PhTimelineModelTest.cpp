@@ -30,6 +30,7 @@
 #include <scene/PhSceneServer.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhLottieLayerComponent.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
@@ -1695,4 +1696,165 @@ TEST_F(PhTimelineModelTest, WhatATimelineAnimatesShowsIt) {
   place(cube, 4.0f);
   EXPECT_TRUE(keysIn(*first, 0, "position").empty());
   EXPECT_EQ(keysIn(*second, 0, "position"), (Keys{{0.0, 4.0}}));
+}
+
+// Of several layers and the Timeline, picked in any order, the layers move:
+// each on a track of its own, one step to undo, their keys then selected.
+TEST_F(PhTimelineModelTest, AMotionIsPutOnAllThatIsSelected) {
+  auto composite = std::make_shared<PhSceneComposite>();
+  auto *canvas = composite->createLayer("Canvas");
+  canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
+  canvas->setSize(PhVector2f(1000.0f, 600.0f));
+  canvas->setPosition(PhVector2f(500.0f, 300.0f));
+  std::vector<PhLayer *> layers;
+  for (const float x : {-200.0f, 0.0f, 200.0f}) {
+    auto *layer = canvas->createChild("Layer");
+    layer->setSize(PhVector2f(100.0f, 50.0f));
+    layer->setPosition(PhVector2f(x, 0.0f));
+    layers.push_back(layer);
+  }
+  layers[1]->setOpacity(0.5f);
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  timeline->setAutoPlay(false);
+  auto *host = composite->createLayer("Timeline");
+  host->addComponent(timeline);
+  ASSERT_TRUE(scenes->registerScene(sceneName, composite));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  ASSERT_NE(runtime, nullptr);
+  model.setCommandServer(commands);
+  const auto pick = [&](std::vector<PhLayer *> picked) {
+    std::vector<std::string> ids;
+    for (const PhLayer *layer : picked)
+      ids.push_back(layer->id());
+    PhSelectionModel selection;
+    selection.pick(PhSelectionModel::Kind::Node, composite->id(), ids,
+                   PhSelectOp::Replace);
+    model.setSelection(selection.current());
+    settle();
+  };
+  QVariantList placed;
+  QObject::connect(&model, &PhTimelineModel::keysPlaced, &model,
+                   [&](const QVariantList &keys) { placed = keys; });
+
+  pick({host});
+  ASSERT_TRUE(model.hasTarget());
+  EXPECT_EQ(model.motionTargets(-1).size(), 1) << "there is nothing else";
+  pick({host, layers[0], layers[1], layers[2]});
+  ASSERT_TRUE(model.hasTarget()) << "whichever of them is the active one";
+  const QStringList targets = model.motionTargets(-1);
+  ASSERT_EQ(targets.size(), 3);
+  for (int i = 0; i < 3; ++i)
+    EXPECT_EQ(targets[i].toStdString(), layers[static_cast<size_t>(i)]->id());
+
+  model.putMotion("flyInLeft", targets);
+  settle();
+  ASSERT_EQ(model.tracks().size(), 3);
+  EXPECT_EQ(placed.size(), 6);
+  // Its middle is that much to the left of the canvas's edge.
+  for (const PhLayer *layer : layers)
+    EXPECT_NEAR(layer->position().x(), -560.0f, 0.01f) << "at the playhead";
+  model.setPlayhead(2.0);
+  settle();
+  EXPECT_NEAR(layers[2]->position().x(), 200.0f, 0.01f);
+  model.staggerKeys(placed, 0.2, false);
+  settle();
+  EXPECT_NEAR(keysOf(model, 2, "position")[0].toMap()["time"].toDouble(), 0.4,
+              1e-9);
+
+  // On the tracks they have now, and as each of them was.
+  model.setPlayhead(0.0);
+  settle();
+  model.putMotion("fadeIn", targets);
+  settle();
+  EXPECT_EQ(model.tracks().size(), 3);
+  EXPECT_FLOAT_EQ(layers[1]->opacity(), 0.0f);
+  commands->undo();
+  settle();
+  EXPECT_FLOAT_EQ(layers[1]->opacity(), 0.5f) << "to be seen again";
+  commands->redo();
+  settle();
+  EXPECT_FLOAT_EQ(layers[1]->opacity(), 0.0f);
+  model.setPlayhead(1.0);
+  settle();
+  EXPECT_FLOAT_EQ(layers[0]->opacity(), 1.0f);
+  EXPECT_FLOAT_EQ(layers[1]->opacity(), 0.5f);
+
+  for (int i = 0; i < 3; ++i)
+    commands->undo();
+  settle();
+  EXPECT_EQ(model.tracks().size(), 0) << "three steps";
+  EXPECT_FLOAT_EQ(layers[1]->opacity(), 0.5f);
+  EXPECT_FLOAT_EQ(layers[2]->position().x(), 200.0f);
+
+  // Of one, what the selected track animates.
+  pick({layers[0], host});
+  EXPECT_EQ(model.motionTargets(-1), QStringList{targets[0]});
+  // They go in the order they are listed in, whichever is the active one.
+  PhSelectionModel fromBelow;
+  const std::vector<std::string> rows{layers[0]->id(), layers[1]->id(),
+                                      layers[2]->id(), host->id()};
+  fromBelow.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector{rows[3]}, PhSelectOp::Replace);
+  fromBelow.pickRange(PhSelectionModel::Kind::Node, composite->id(), rows[0],
+                      rows, false);
+  model.setSelection(fromBelow.current());
+  settle();
+  EXPECT_EQ(fromBelow.activeId(), rows[0]);
+  EXPECT_EQ(model.motionTargets(-1), targets);
+  model.putMotion("popIn", {targets[1]});
+  settle();
+  pick({host});
+  EXPECT_EQ(model.motionTargets(0), QStringList{targets[1]});
+  // Where a layout has it, it does what leaves its place alone.
+  layers[1]->setPlacement(PhLayerPlacement{});
+  placed.clear();
+  model.putMotion("flyInTop", {targets[1]}, 0);
+  settle();
+  EXPECT_TRUE(placed.isEmpty());
+  model.putMotion("fadeOut", {targets[1]}, 0);
+  settle();
+  EXPECT_EQ(placed.size(), 2);
+}
+
+// A 3D node has no opacity: it pops, turns and hops, by its own way up.
+TEST_F(PhTimelineModelTest, AMotionIsPutOnANodeAndInAnAnimationsClip) {
+  auto *arm = cube->createChild("Arm");
+  cube->transform().setScale(PhVector3f(2.0f, 2.0f, 2.0f));
+  auto clip = std::make_shared<PhAnimationClipResource>();
+  auto *animation = static_cast<PhAnimationComponent3d *>(
+      cube->createComponent("AnimationComponent3d"));
+  animation->setAutoPlay(false);
+  animation->setClip(PhRef<PhAnimationClipResource>(clip));
+  open();
+  select(cube);
+  ASSERT_TRUE(model.showsClip());
+  const QStringList armId{QString::fromStdString(arm->id())};
+  model.putMotion("fadeIn", armId);
+  settle();
+  EXPECT_TRUE(clip->clip()->tracks().empty());
+
+  model.putMotion("popIn", armId);
+  settle();
+  ASSERT_EQ(clip->clip()->tracks().size(), 1u);
+  EXPECT_EQ(clip->clip()->tracks()[0].path(), "Arm:scale");
+  model.putMotion("hop", armId);
+  settle();
+  // It is one unit high where nothing is drawn, half a one in its parent.
+  const Keys none;
+  EXPECT_NE(keysIn(clip->clip()->tracks(), "Arm:position"), none);
+  const auto &height = clip->clip()->tracks()[1].channels()[1].keys();
+  ASSERT_EQ(height.size(), 3u);
+  EXPECT_NEAR(height[1].value, 0.2, 1e-6);
+  // It is shown popping in, and the scene is what it was.
+  EXPECT_TRUE(model.previewing());
+  EXPECT_FLOAT_EQ(arm->transform().scale().x(), 0.0f);
+  model.setPreviewing(false);
+  settle();
+  EXPECT_FLOAT_EQ(arm->transform().scale().x(), 1.0f);
+
+  // What the clip does not reach is left as it is.
+  model.putMotion("popIn", {QString::fromStdString(other->id())});
+  settle();
+  EXPECT_EQ(clip->clip()->tracks().size(), 2u);
 }

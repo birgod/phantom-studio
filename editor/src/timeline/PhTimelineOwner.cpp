@@ -182,8 +182,12 @@ QString targetName(PhObject *obj) {
 }
 bool hasShown(PhObject *owner) { return isTimeline(owner) || clipOf(owner); }
 
-PhObject *findOwner(PhScene &scene, const Selected &selected) {
-  PhObject *obj = scene.findObjectById(selected.objectId);
+namespace {
+
+// That behind one of what is selected; `shownId` is what was shown until then.
+PhObject *ownerOf(PhScene &scene, const std::string &objectId,
+                  const std::string &shownId) {
+  PhObject *obj = scene.findObjectById(objectId);
   if (!obj || isTimeline(obj) || playsClips(obj))
     return obj;
   auto *selectedNode = dynamic_cast<PhSceneNode *>(nodeOf(obj));
@@ -196,13 +200,53 @@ PhObject *findOwner(PhScene &scene, const Selected &selected) {
     for (PhComponent *component : node->nodeComponents())
       if (playsClips(component))
         return component;
-  if (PhObject *shown = scene.findObjectById(selected.ownerId);
+  if (PhObject *shown = scene.findObjectById(shownId);
       isTimeline(shown) && animates(scene, shown, selectedNode))
     return shown;
   for (PhObject *each : scene.collectObjects())
     if (isTimeline(each) && animates(scene, each, selectedNode))
       return each;
   return nullptr;
+}
+
+} // namespace
+
+PhObject *findOwner(PhScene &scene, const Selected &selected) {
+  PhObject *owner = ownerOf(scene, selected.objectId, selected.ownerId);
+  for (size_t i = 0; !owner && i < selected.otherIds.size(); ++i)
+    owner = ownerOf(scene, selected.otherIds[i], selected.ownerId);
+  return owner;
+}
+
+int trackOf(const PhTimeline &timeline, const PhObject &object,
+            const std::string &path) {
+  int found = -1;
+  const auto &tracks = timeline.tracks();
+  for (size_t i = 0; i < tracks.size(); ++i) {
+    if (tracks[i].kind != PhTimelineTrackKind::Animation ||
+        tracks[i].target != object.id())
+      continue;
+    if (tracks[i].keys(path))
+      return static_cast<int>(i);
+    if (found < 0)
+      found = static_cast<int>(i);
+  }
+  return found;
+}
+
+int trackFor(PhTimeline &timeline, PhObject *owner, PhObject &object,
+             const std::string &path) {
+  if (const auto *host = dynamic_cast<const PhAnimationHost *>(owner))
+    return PhClipTimeline::objectTrack(timeline, *host, object);
+  if (!isTimeline(owner))
+    return -1;
+  if (const int track = trackOf(timeline, object, path); track >= 0)
+    return track;
+  timeline
+      .addTrack(PhTimelineTrackKind::Animation,
+                targetName(&object).toStdString())
+      .target = object.id();
+  return static_cast<int>(timeline.tracks().size()) - 1;
 }
 
 bool reaches(PhScene &scene, PhObject *owner, PhObject &object) {

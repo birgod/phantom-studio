@@ -1,0 +1,571 @@
+#include "timeline/PhMotionPresets.hpp"
+
+#include "timeline/PhKeyables.hpp"
+#include <animation/PhAnimationValueAdapter.hpp>
+#include <animation/PhTimeline.hpp>
+#include <core/PhNode.hpp>
+#include <math/PhAABB.hpp>
+#include <math/PhRect.hpp>
+#include <reflection/PhVariant.hpp>
+#include <scene/2d/PhNode2d.hpp>
+#include <scene/2d/PhScene2d.hpp>
+#include <scene/3d/PhComponent3d.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace PhMotionPresets {
+
+namespace {
+
+using enum PhTweenEasing;
+
+// Two key times this close are one key.
+constexpr double kKeyEpsilon = 1e-6;
+// Eased keys that take no longer than this from the first to the last are a
+// motion of these, or as good as one: a move across the scene takes longer.
+constexpr double kLongest = 1.5;
+
+Part from(Of of, double amount, PhTweenEasing easing) {
+  const double rest = of == Of::Opacity || of == Of::Scale ? 1.0 : 0.0;
+  return {of, {{0.0, amount, easing}, {1.0, rest}}};
+}
+
+Part to(Of of, double amount, PhTweenEasing easing) {
+  const double rest = of == Of::Opacity || of == Of::Scale ? 1.0 : 0.0;
+  return {of, {{0.0, rest, easing}, {1.0, amount}}};
+}
+
+const std::vector<Preset> &presets() {
+  using enum Of;
+  static const std::vector<Preset> all = {
+      {"fadeIn", "Fade", Kind::In, 0.5, {from(Opacity, 0.0, EaseOutQuad)}},
+      {"popIn", "Pop", Kind::In, 0.5, {from(Scale, 0.0, EaseOutBack)}},
+      {"zoomIn",
+       "Zoom",
+       Kind::In,
+       0.5,
+       {from(Scale, 1.5, EaseOutCubic), from(Opacity, 0.0, EaseOutQuad)}},
+      {"spinIn",
+       "Spin",
+       Kind::In,
+       0.6,
+       {from(Scale, 0.0, EaseOutCubic), from(Spin, -180.0, EaseOutCubic)}},
+      {"dropIn", "Drop", Kind::In, 0.9, {from(OutsideTop, 1.0, EaseOutBounce)}},
+      {"slideInLeft",
+       "Slide from Left",
+       Kind::In,
+       0.5,
+       {from(Left, 1.0, EaseOutCubic), from(Opacity, 0.0, EaseOutQuad)}},
+      {"slideInRight",
+       "Slide from Right",
+       Kind::In,
+       0.5,
+       {from(Right, 1.0, EaseOutCubic), from(Opacity, 0.0, EaseOutQuad)}},
+      {"slideInTop",
+       "Slide from Top",
+       Kind::In,
+       0.5,
+       {from(Top, 1.0, EaseOutCubic), from(Opacity, 0.0, EaseOutQuad)}},
+      {"slideInBottom",
+       "Slide from Bottom",
+       Kind::In,
+       0.5,
+       {from(Bottom, 1.0, EaseOutCubic), from(Opacity, 0.0, EaseOutQuad)}},
+      {"flyInLeft",
+       "Fly in from Left",
+       Kind::In,
+       0.6,
+       {from(OutsideLeft, 1.0, EaseOutCubic)}},
+      {"flyInRight",
+       "Fly in from Right",
+       Kind::In,
+       0.6,
+       {from(OutsideRight, 1.0, EaseOutCubic)}},
+      {"flyInTop",
+       "Fly in from Top",
+       Kind::In,
+       0.6,
+       {from(OutsideTop, 1.0, EaseOutCubic)}},
+      {"flyInBottom",
+       "Fly in from Bottom",
+       Kind::In,
+       0.6,
+       {from(OutsideBottom, 1.0, EaseOutCubic)}},
+
+      {"fadeOut", "Fade", Kind::Out, 0.5, {to(Opacity, 0.0, EaseInQuad)}},
+      {"popOut", "Pop", Kind::Out, 0.4, {to(Scale, 0.0, EaseInBack)}},
+      {"zoomOut",
+       "Zoom",
+       Kind::Out,
+       0.5,
+       {to(Scale, 1.5, EaseInCubic), to(Opacity, 0.0, EaseInQuad)}},
+      {"spinOut",
+       "Spin",
+       Kind::Out,
+       0.6,
+       {to(Scale, 0.0, EaseInCubic), to(Spin, 180.0, EaseInCubic)}},
+      {"slideOutLeft",
+       "Slide to Left",
+       Kind::Out,
+       0.5,
+       {to(Left, 1.0, EaseInCubic), to(Opacity, 0.0, EaseInQuad)}},
+      {"slideOutRight",
+       "Slide to Right",
+       Kind::Out,
+       0.5,
+       {to(Right, 1.0, EaseInCubic), to(Opacity, 0.0, EaseInQuad)}},
+      {"slideOutTop",
+       "Slide to Top",
+       Kind::Out,
+       0.5,
+       {to(Top, 1.0, EaseInCubic), to(Opacity, 0.0, EaseInQuad)}},
+      {"slideOutBottom",
+       "Slide to Bottom",
+       Kind::Out,
+       0.5,
+       {to(Bottom, 1.0, EaseInCubic), to(Opacity, 0.0, EaseInQuad)}},
+      {"flyOutLeft",
+       "Fly out to Left",
+       Kind::Out,
+       0.6,
+       {to(OutsideLeft, 1.0, EaseInCubic)}},
+      {"flyOutRight",
+       "Fly out to Right",
+       Kind::Out,
+       0.6,
+       {to(OutsideRight, 1.0, EaseInCubic)}},
+      {"flyOutTop",
+       "Fly out to Top",
+       Kind::Out,
+       0.6,
+       {to(OutsideTop, 1.0, EaseInCubic)}},
+      {"flyOutBottom",
+       "Fly out to Bottom",
+       Kind::Out,
+       0.6,
+       {to(OutsideBottom, 1.0, EaseInCubic)}},
+
+      {"pulse",
+       "Pulse",
+       Kind::Emphasis,
+       0.6,
+       {{Scale,
+         {{0.0, 1.0, EaseInOutSine}, {0.5, 1.15, EaseInOutSine}, {1.0, 1.0}}}}},
+      {"hop",
+       "Hop",
+       Kind::Emphasis,
+       0.8,
+       {{Top,
+         {{0.0, 0.0, EaseOutQuad}, {0.35, 0.4, EaseOutBounce}, {1.0, 0.0}}}}},
+      {"shake",
+       "Shake",
+       Kind::Emphasis,
+       0.6,
+       {{Right,
+         {{0.0, 0.0, EaseInOutSine},
+          {0.12, -0.05, EaseInOutSine},
+          {0.3, 0.05, EaseInOutSine},
+          {0.48, -0.035, EaseInOutSine},
+          {0.66, 0.025, EaseInOutSine},
+          {0.84, -0.01, EaseInOutSine},
+          {1.0, 0.0}}}}},
+      {"swing",
+       "Swing",
+       Kind::Emphasis,
+       0.9,
+       {{Sway,
+         {{0.0, 0.0, EaseInOutSine},
+          {0.2, 12.0, EaseInOutSine},
+          {0.45, -8.0, EaseInOutSine},
+          {0.7, 4.0, EaseInOutSine},
+          {1.0, 0.0}}}}},
+      {"turn",
+       "Full Turn",
+       Kind::Emphasis,
+       1.0,
+       {{Spin, {{0.0, 0.0, EaseInOutCubic}, {1.0, 360.0}}}}},
+      {"blink",
+       "Blink",
+       Kind::Emphasis,
+       0.8,
+       {{Opacity,
+         {{0.0, 1.0, EaseInOutSine},
+          {0.25, 0.0, EaseInOutSine},
+          {0.5, 1.0, EaseInOutSine},
+          {0.75, 0.0, EaseInOutSine},
+          {1.0, 1.0}}}}},
+  };
+  return all;
+}
+
+bool isOutside(Of of) { return of >= Of::OutsideLeft; }
+
+const std::optional<Subject::Value> &valueOf(const Subject &subject, Of of) {
+  switch (of) {
+  case Of::Opacity:
+    return subject.opacity;
+  case Of::Scale:
+    return subject.scale;
+  case Of::Spin:
+  case Of::Sway:
+    return subject.rotation;
+  default:
+    return subject.position;
+  }
+}
+
+double dot(const std::array<double, 3> &a, const std::array<double, 3> &b) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+// How far `position` is to the right of where the subject is now, and how far
+// up, in units of the picture.
+std::pair<double, double> besideNow(const Subject &subject,
+                                    const std::vector<double> &position) {
+  std::array<double, 3> by{};
+  for (size_t i = 0; i < std::min<size_t>(3, position.size()); ++i)
+    by[i] = position[i] - subject.position->numbers[i];
+  // The two need not be at a right angle, as in a parent that is turned and
+  // stretched.
+  const double rr = dot(subject.right, subject.right);
+  const double uu = dot(subject.up, subject.up);
+  const double ru = dot(subject.right, subject.up);
+  const double whole = rr * uu - ru * ru;
+  if (std::abs(whole) < 1e-12)
+    return {0.0, 0.0};
+  const double r = dot(by, subject.right), u = dot(by, subject.up);
+  return {(r * uu - u * ru) / whole, (u * rr - r * ru) / whole};
+}
+
+// The numbers of a step of something that is `rest` otherwise.
+std::vector<double> numbersAt(const Subject &subject, Of of, double amount,
+                              std::vector<double> rest) {
+  switch (of) {
+  case Of::Opacity:
+  case Of::Scale:
+    for (double &number : rest)
+      number *= amount;
+    return rest;
+  case Of::Spin:
+    rest[subject.spin] += amount;
+    return rest;
+  case Of::Sway:
+    rest[subject.sway] += amount;
+    return rest;
+  default:
+    break;
+  }
+  const bool isAcross = of == Of::Left || of == Of::Right ||
+                        of == Of::OutsideLeft || of == Of::OutsideRight;
+  const bool isBack = of == Of::Left || of == Of::Bottom ||
+                      of == Of::OutsideLeft || of == Of::OutsideBottom;
+  double far = isAcross ? subject.width : subject.height;
+  if (isOutside(of)) {
+    const auto side =
+        static_cast<size_t>(of) - static_cast<size_t>(Of::OutsideLeft);
+    const auto [across, upwards] = besideNow(subject, rest);
+    const double beside = isAcross ? across : upwards;
+    // As far as from where it is now, less what it is nearer to that side; and
+    // a little more, for what is drawn over its edges.
+    far =
+        std::max(0.0, (*subject.outside)[side] + (isBack ? beside : -beside)) +
+        0.1 * far;
+  }
+  const std::array<double, 3> &way = isAcross ? subject.right : subject.up;
+  for (size_t i = 0; i < std::min<size_t>(3, rest.size()); ++i)
+    rest[i] += way[i] * far * amount * (isBack ? -1.0 : 1.0);
+  return rest;
+}
+
+// How a property is when no motion of these has it, seen from `time` of the
+// clip, and until when the one lasts that is there.
+struct Rest {
+  std::vector<double> numbers;
+  double until;
+};
+Rest restAt(const PhAnimationTrack &property, double time, double longest,
+            const std::vector<double> &now) {
+  Rest rest{now, time};
+  if (property.channels().empty() || property.channels()[0].empty())
+    return rest;
+  const std::vector<PhKeyframe> &keys = property.channels()[0].keys();
+  const auto leadsOn = [&](size_t i) {
+    return keys[i].interp == PhKeyInterp::Eased ||
+           keys[i].interp == PhKeyInterp::Handles;
+  };
+  // Before the first key it is as it is at that.
+  size_t first = 0;
+  while (first + 1 < keys.size() && keys[first + 1].time <= time + kKeyEpsilon)
+    ++first;
+  size_t last = first;
+  while (first > 0 && leadsOn(first - 1))
+    --first;
+  while (last + 1 < keys.size() && leadsOn(last))
+    ++last;
+  if (first == last || keys[last].time - keys[first].time > longest)
+    return rest;
+  // One that goes out holds what it came to, and began as it was. So does one
+  // that came in, with another after it: that slows down where it gets to.
+  const bool isGone = keys[last].interp == PhKeyInterp::Constant &&
+                      keys[last - 1].progress(0.5) < 0.5 + kKeyEpsilon;
+  if (time > keys[last].time + kKeyEpsilon && !isGone)
+    return rest;
+  const double at = keys[isGone ? first : last].time;
+  for (size_t c = 0; c < std::min(now.size(), property.channels().size()); ++c)
+    rest.numbers[c] = property.channels()[c].evaluate(at);
+  if (time >= keys[first].time - kKeyEpsilon)
+    rest.until = std::max(time, keys[last].time);
+  return rest;
+}
+
+// What a key of `path` takes, when that is of this type and may be changed.
+std::optional<Subject::Value> valueAt(PhNode &node, const char *path,
+                                      const char *typeName) {
+  if (node.isPropertyLocked(path))
+    return std::nullopt;
+  const auto keyable = PhKeyables::keyableAt(node, path);
+  if (!keyable || keyable->first != typeName)
+    return std::nullopt;
+  const auto *adapter = PhAnimationAdapterRegistry::find(typeName);
+  if (!adapter)
+    adapter = PhAnimationAdapterRegistry::scalarFallback();
+  return Subject::Value{path, typeName, adapter->numbersOf(keyable->second)};
+}
+
+// A side of something with nothing to be seen of it.
+bool isNothing(double side) { return !(side > 1e-4) || !std::isfinite(side); }
+
+void include(std::optional<PhRectf> &bounds, const PhRectf &more) {
+  bounds = bounds ? bounds->merged(more) : more;
+}
+
+void addBounds(const PhLayer &layer, std::optional<PhRectf> &bounds) {
+  include(bounds, layer.shownBounds());
+  for (const PhLayer *child : layer.children())
+    if (child->isActive())
+      addBounds(*child, bounds);
+}
+
+void addBounds(const PhNode2d &node, std::optional<PhRectf> &bounds) {
+  if (const auto own = PhScene2d::worldBounds(node))
+    include(bounds, *own);
+  for (const PhNode2d *child : node.children())
+    if (child->isActive())
+      addBounds(*child, bounds);
+}
+
+void addBounds(const PhNode3d &node, PhAABB &bounds) {
+  for (const PhComponent3d *component : node.allComponents())
+    if (component && component->isEnabled())
+      if (const PhAABB own = component->worldBounds(); own.isValid()) {
+        bounds.expand(own.min);
+        bounds.expand(own.max);
+      }
+  for (const PhNode3d *child : node.children())
+    if (child->isActive())
+      addBounds(*child, bounds);
+}
+
+// A direction of the world in the frame of a parent placed by `world`.
+std::array<double, 3> toParent(const PhMatrix4f &world, double x, double y) {
+  const double a = world(0, 0), b = world(0, 1);
+  const double c = world(1, 0), d = world(1, 1);
+  const double whole = a * d - b * c;
+  if (std::abs(whole) < 1e-9)
+    return {x, y, 0.0};
+  return {(d * x - b * y) / whole, (a * y - c * x) / whole, 0.0};
+}
+
+void measure(Subject &subject, const PhLayer &layer) {
+  // The canvas has its y downwards.
+  subject.up = {0.0, -1.0, 0.0};
+  if (const PhLayer *parent = layer.parent()) {
+    const PhMatrix4f world = parent->worldMatrix();
+    subject.right = toParent(world, 1.0, 0.0);
+    subject.up = toParent(world, 0.0, -1.0);
+  }
+  std::optional<PhRectf> bounds;
+  addBounds(layer, bounds);
+  // One that is popping in is of no size as yet.
+  const bool isFlat = isNothing(bounds->width()) || isNothing(bounds->height());
+  subject.width = isFlat ? layer.size().x() : bounds->width();
+  subject.height = isFlat ? layer.size().y() : bounds->height();
+
+  for (const PhLayer *above = layer.parent(); above; above = above->parent())
+    if (above->getComponent<PhCanvasLayerComponent>()) {
+      const PhRectf canvas = above->worldBounds();
+      const PhVector2f half(static_cast<float>(subject.width) / 2.0f,
+                            static_cast<float>(subject.height) / 2.0f);
+      const PhRectf own =
+          isFlat ? PhRectf(bounds->center() - half, half * 2.0f) : *bounds;
+      subject.outside = {
+          own.max().x() - canvas.min().x(), canvas.max().x() - own.min().x(),
+          own.max().y() - canvas.min().y(), canvas.max().y() - own.min().y()};
+      break;
+    }
+}
+
+void measure(Subject &subject, const PhNode2d &node) {
+  if (const PhNode2d *parent = node.parent()) {
+    const PhMatrix4f world = parent->worldMatrix();
+    subject.right = toParent(world, 1.0, 0.0);
+    subject.up = toParent(world, 0.0, 1.0);
+  }
+  std::optional<PhRectf> bounds;
+  addBounds(node, bounds);
+  if (bounds && !isNothing(bounds->width()) && !isNothing(bounds->height())) {
+    subject.width = bounds->width();
+    subject.height = bounds->height();
+  }
+}
+
+void measure(Subject &subject, const PhNode3d &node) {
+  const PhVector3f right =
+      node.worldDirectionToParent(PhVector3f(1.0f, 0.0f, 0.0f));
+  const PhVector3f up =
+      node.worldDirectionToParent(PhVector3f(0.0f, 1.0f, 0.0f));
+  subject.right = {right.x(), right.y(), right.z()};
+  subject.up = {up.x(), up.y(), up.z()};
+  // Round about Y, as on a turntable, and over about Z.
+  subject.spin = 1;
+  subject.sway = 2;
+  PhAABB bounds;
+  addBounds(node, bounds);
+  if (!bounds.isValid())
+    return;
+  const PhVector3f size = bounds.max - bounds.min;
+  if (!isNothing(size.x()) && !isNothing(size.y())) {
+    subject.width = size.x();
+    subject.height = size.y();
+  }
+}
+
+} // namespace
+
+std::span<const Preset> all() { return presets(); }
+
+const Preset *find(std::string_view id) {
+  const auto it = std::ranges::find_if(
+      presets(), [&](const Preset &preset) { return preset.id == id; });
+  return it == presets().end() ? nullptr : &*it;
+}
+
+Subject subjectOf(PhObject &object) {
+  Subject subject;
+  auto *layer = dynamic_cast<PhLayer *>(&object);
+  auto *node2d = dynamic_cast<PhNode2d *>(&object);
+  auto *node3d = dynamic_cast<PhNode3d *>(&object);
+  if (!layer && !node2d && !node3d)
+    return subject;
+  auto &node =
+      static_cast<PhNode &>(layer ? static_cast<PhNode &>(*layer)
+                                  : (node2d ? static_cast<PhNode &>(*node2d)
+                                            : static_cast<PhNode &>(*node3d)));
+  const char *vector = node3d ? "Vector3f" : "Vector2f";
+  subject.opacity = valueAt(node, "opacity", "float");
+  subject.position = valueAt(node, "position", vector);
+  subject.scale = valueAt(node, "scale", vector);
+  subject.rotation = node3d ? valueAt(node, "eulerAngles", "Vector3f")
+                            : valueAt(node, "rotation", "float");
+  if (layer)
+    measure(subject, *layer);
+  else if (node2d)
+    measure(subject, *node2d);
+  else
+    measure(subject, *node3d);
+  return subject;
+}
+
+bool takes(const Subject &subject, const Preset &preset) {
+  return std::ranges::all_of(preset.parts, [&](const Part &part) {
+    return valueOf(subject, part.of) &&
+           (!isOutside(part.of) || subject.outside);
+  });
+}
+
+std::string pathOf(const Subject &subject, const Preset &preset) {
+  const auto &value = valueOf(subject, preset.parts.front().of);
+  return value ? value->path : std::string();
+}
+
+PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
+                     const Preset &preset, const Subject &subject) {
+  PhKeyEdits::Keys placed;
+  auto tracks = timeline.tracks();
+  if (track < 0 || track >= static_cast<int>(tracks.size()) ||
+      tracks[static_cast<size_t>(track)].kind !=
+          PhTimelineTrackKind::Animation ||
+      !takes(subject, preset))
+    return placed;
+  time = std::max(time, 0.0);
+  PhTimelineTrack &target = tracks[static_cast<size_t>(track)];
+  // A model's clip turns a node by its "rotation". With angles beside that the
+  // two would take turns.
+  if (std::ranges::any_of(preset.parts, [&](const Part &part) {
+        const std::string &path = valueOf(subject, part.of)->path;
+        return path == "eulerAngles" && target.keys("rotation");
+      }))
+    return placed;
+  // They stay in one clip, that of the first.
+  PhTimelineClip &clip = target.clipToKeyAt(time);
+  const int index = static_cast<int>(&clip - target.clips.data());
+  const double scale = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
+  const double begin = std::max(0.0, clip.localTime(time));
+  const double length = preset.seconds * scale;
+  clip.reachTo(begin + length);
+
+  for (const Part &part : preset.parts) {
+    const Subject::Value &value = *valueOf(subject, part.of);
+    PhAnimationTrack &property =
+        clip.animation.track(value.path, value.typeName);
+    if (property.typeName() != value.typeName)
+      continue;
+    const size_t channels = value.numbers.size();
+    property.ensureChannels(channels);
+    const Rest rest = restAt(property, begin, kLongest * scale, value.numbers);
+    const double end = std::max(begin + length, rest.until);
+    for (size_t c = 0; c < channels; ++c) {
+      PhAnimationChannel &channel = property.channel(c);
+      std::vector<PhKeyframe> keys = channel.keys();
+      std::erase_if(keys, [&](const PhKeyframe &key) {
+        return key.time > begin - kKeyEpsilon && key.time < end + kKeyEpsilon;
+      });
+      // It comes in all at once, not on its way from what was before.
+      if (preset.kind == Kind::In)
+        for (size_t i = keys.size(); i-- > 0;)
+          if (keys[i].time < begin) {
+            keys[i].interp = PhKeyInterp::Constant;
+            break;
+          }
+      channel.setKeys(std::move(keys));
+    }
+    for (size_t s = 0; s < part.steps.size(); ++s) {
+      const Step &step = part.steps[s];
+      const bool isLast = s + 1 == part.steps.size();
+      const std::vector<double> numbers =
+          numbersAt(subject, part.of, step.amount, rest.numbers);
+      const double at = begin + step.at * length;
+      for (size_t c = 0; c < channels; ++c) {
+        PhKeyframe key(at, numbers[c],
+                       !isLast ? PhKeyInterp::Eased
+                       // What is gone stays so until something has it back.
+                       : preset.kind == Kind::Out ? PhKeyInterp::Constant
+                                                  : PhKeyInterp::Auto);
+        if (!isLast)
+          key.ease.easing = step.easing;
+        property.channel(c).insertKey(key);
+      }
+      placed.push_back({track, index, value.path, at});
+    }
+  }
+  if (!placed.empty())
+    timeline.setTracks(std::move(tracks));
+  return placed;
+}
+
+} // namespace PhMotionPresets

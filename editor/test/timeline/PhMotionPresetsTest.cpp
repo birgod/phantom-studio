@@ -1,0 +1,289 @@
+#include "timeline/PhMotionPresets.hpp"
+
+#include <animation/PhTimeline.hpp>
+
+#include <cmath>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using PhMotionPresets::Preset;
+using PhMotionPresets::Subject;
+
+// A layer of 200 by 100 with its middle at (500, 400) of a canvas of 1920 by
+// 1080, whose y goes down.
+Subject layer() {
+  Subject subject;
+  subject.opacity = {"opacity", "float", {0.8}};
+  subject.position = {"position", "Vector2f", {500.0, 400.0}};
+  subject.scale = {"scale", "Vector2f", {2.0, 1.0}};
+  subject.rotation = {"rotation", "float", {30.0}};
+  subject.up = {0.0, -1.0, 0.0};
+  subject.width = 200.0;
+  subject.height = 100.0;
+  subject.outside = {600.0, 1520.0, 450.0, 730.0};
+  return subject;
+}
+
+PhTimeline withTrack() {
+  PhTimeline timeline;
+  timeline.addTrack(PhTimelineTrackKind::Animation, "Layer");
+  return timeline;
+}
+
+const Preset &preset(const char *id) {
+  const Preset *found = PhMotionPresets::find(id);
+  EXPECT_NE(found, nullptr) << id;
+  return *found;
+}
+
+const std::vector<PhKeyframe> &keysOf(const PhTimeline &timeline,
+                                      const std::string &path,
+                                      size_t channel = 0) {
+  static const std::vector<PhKeyframe> none;
+  const auto *property =
+      timeline.tracks()[0].clips[0].animation.findTrack(path);
+  return property ? property->channels()[channel].keys() : none;
+}
+
+double valueAt(const PhTimeline &timeline, const std::string &path, double time,
+               size_t channel = 0) {
+  const PhTimelineClip &clip = timeline.tracks()[0].clips[0];
+  return clip.animation.findTrack(path)->channels()[channel].evaluate(
+      clip.localTime(time));
+}
+
+// The subject as the timeline has it at a time: what is read of it there.
+Subject layerAt(const PhTimeline &timeline, double time) {
+  Subject subject = layer();
+  for (auto *value :
+       {&subject.opacity, &subject.position, &subject.scale, &subject.rotation})
+    if (!keysOf(timeline, (*value)->path).empty())
+      for (size_t c = 0; c < (*value)->numbers.size(); ++c)
+        (*value)->numbers[c] = valueAt(timeline, (*value)->path, time, c);
+  // It is out of the picture by as much as it has moved.
+  const Subject still = layer();
+  const double x = subject.position->numbers[0] - still.position->numbers[0];
+  const double y = subject.position->numbers[1] - still.position->numbers[1];
+  subject.outside = {600.0 + x, 1520.0 - x, 450.0 + y, 730.0 - y};
+  return subject;
+}
+
+PhKeyEdits::Keys put(PhTimeline &timeline, double time, const char *id) {
+  const Subject now =
+      timeline.tracks()[0].clips.empty() ? layer() : layerAt(timeline, time);
+  return PhMotionPresets::put(timeline, 0, time, preset(id), now);
+}
+
+} // namespace
+
+// Each begins and ends as its kind says, whatever it does between.
+TEST(PhMotionPresets, EachComesInGoesOutOrEndsAsItWas) {
+  std::set<std::string> ids;
+  for (const Preset &each : PhMotionPresets::all()) {
+    const std::string id = each.id;
+    SCOPED_TRACE(id);
+    EXPECT_TRUE(ids.insert(id).second) << "twice";
+    ASSERT_TRUE(PhMotionPresets::takes(layer(), each));
+    PhTimeline timeline = withTrack();
+    const auto keys = PhMotionPresets::put(timeline, 0, 1.0, each, layer());
+    ASSERT_GE(keys.size(), 2u);
+    const double end = 1.0 + each.seconds;
+    const Subject rest = layer();
+    bool isOtherFirst = false, isOtherLast = false;
+    for (const auto *value :
+         {&rest.opacity, &rest.position, &rest.scale, &rest.rotation}) {
+      const std::string &path = (*value)->path;
+      if (keysOf(timeline, path).empty())
+        continue;
+      EXPECT_DOUBLE_EQ(keysOf(timeline, path).front().time, 1.0);
+      EXPECT_NEAR(keysOf(timeline, path).back().time, end, 1e-9);
+      for (size_t c = 0; c < (*value)->numbers.size(); ++c) {
+        const double was = (*value)->numbers[c];
+        isOtherFirst |= std::abs(valueAt(timeline, path, 1.0, c) - was) > 1e-6;
+        isOtherLast |= std::abs(valueAt(timeline, path, end, c) - was) > 1e-6;
+      }
+    }
+    using enum PhMotionPresets::Kind;
+    const auto kind = each.kind;
+    EXPECT_EQ(isOtherFirst, kind == In);
+    // All the way round is as it was, by another number.
+    EXPECT_EQ(isOtherLast, kind == Out || id == "turn");
+  }
+  EXPECT_EQ(PhMotionPresets::find("nothing"), nullptr);
+}
+
+TEST(PhMotionPresets, OneIsOrdinaryEasedKeys) {
+  PhTimeline timeline = withTrack();
+  const auto keys = put(timeline, 2.0, "popIn");
+  ASSERT_EQ(keys.size(), 2u);
+  EXPECT_EQ(keys[0], (PhKeyEdits::Key{0, 0, "scale", 2.0}));
+  EXPECT_EQ(keys[1], (PhKeyEdits::Key{0, 0, "scale", 2.5}));
+  for (size_t c : {0u, 1u}) {
+    const auto &scale = keysOf(timeline, "scale", c);
+    ASSERT_EQ(scale.size(), 2u);
+    EXPECT_EQ(scale[0].interp, PhKeyInterp::Eased);
+    EXPECT_EQ(scale[0].ease.easing, PhTweenEasing::EaseOutBack);
+    EXPECT_DOUBLE_EQ(scale[0].value, 0.0);
+    EXPECT_DOUBLE_EQ(scale[1].value, c == 0 ? 2.0 : 1.0) << "as wide as it was";
+    EXPECT_EQ(scale[1].interp, PhKeyInterp::Auto);
+  }
+  // Past where it ends, on the way.
+  EXPECT_GT(valueAt(timeline, "scale", 2.3), 2.05);
+}
+
+// From beside where it is: by its own size, or out of the picture.
+TEST(PhMotionPresets, OneThatMovesKnowsHowFar) {
+  const auto start = [](const char *id, const Subject &subject) {
+    PhTimeline timeline = withTrack();
+    PhMotionPresets::put(timeline, 0, 0.0, preset(id), subject);
+    return std::pair(valueAt(timeline, "position", 0.0, 0),
+                     valueAt(timeline, "position", 0.0, 1));
+  };
+  using At = std::pair<double, double>;
+  EXPECT_EQ(start("slideInLeft", layer()), At(300.0, 400.0));
+  EXPECT_EQ(start("slideInRight", layer()), At(700.0, 400.0));
+  EXPECT_EQ(start("slideInTop", layer()), At(500.0, 300.0));
+  EXPECT_EQ(start("slideInBottom", layer()), At(500.0, 500.0));
+  // With a tenth of its size over.
+  EXPECT_EQ(start("flyInLeft", layer()), At(-120.0, 400.0));
+  EXPECT_EQ(start("flyInRight", layer()), At(2040.0, 400.0));
+  EXPECT_EQ(start("flyInTop", layer()), At(500.0, -60.0));
+  EXPECT_EQ(start("flyInBottom", layer()), At(500.0, 1140.0));
+
+  // In a parent that is turned to the right by a quarter and twice as big, to
+  // the right of the picture is up in it.
+  Subject turned = layer();
+  turned.right = {0.0, -0.5, 0.0};
+  turned.up = {-0.5, 0.0, 0.0};
+  EXPECT_EQ(start("slideInLeft", turned), At(500.0, 500.0));
+  EXPECT_EQ(start("flyInTop", turned), At(270.0, 400.0));
+
+  // In no canvas there is no outside.
+  Subject free = layer();
+  free.outside.reset();
+  EXPECT_FALSE(PhMotionPresets::takes(free, preset("flyInLeft")));
+  EXPECT_TRUE(PhMotionPresets::takes(free, preset("slideInLeft")));
+  free.opacity.reset();
+  EXPECT_FALSE(PhMotionPresets::takes(free, preset("slideInLeft")));
+  EXPECT_TRUE(PhMotionPresets::takes(free, preset("popIn")));
+  PhTimeline timeline = withTrack();
+  EXPECT_TRUE(
+      PhMotionPresets::put(timeline, 0, 0.0, preset("fadeIn"), free).empty());
+  EXPECT_TRUE(timeline.tracks()[0].clips.empty());
+}
+
+// One after another is tried in the same place, where the thing is not to be
+// seen for the one before.
+TEST(PhMotionPresets, OneTakesThePlaceOfAnother) {
+  PhTimeline timeline = withTrack();
+  put(timeline, 1.0, "fadeIn");
+  put(timeline, 1.0, "slideInLeft");
+  ASSERT_EQ(keysOf(timeline, "opacity").size(), 2u);
+  EXPECT_DOUBLE_EQ(valueAt(timeline, "opacity", 1.0), 0.0);
+  EXPECT_DOUBLE_EQ(valueAt(timeline, "opacity", 1.5), 0.8);
+  // A longer one, and a shorter again.
+  put(timeline, 1.0, "dropIn");
+  ASSERT_EQ(keysOf(timeline, "position").size(), 2u);
+  EXPECT_NEAR(keysOf(timeline, "position")[1].time, 1.9, 1e-9);
+  put(timeline, 1.0, "flyInRight");
+  ASSERT_EQ(keysOf(timeline, "position").size(), 2u);
+  EXPECT_NEAR(keysOf(timeline, "position")[1].time, 1.6, 1e-9);
+  EXPECT_NEAR(valueAt(timeline, "position", 1.0, 0), 2040.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 1.0, 1), 400.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 3.0, 0), 500.0, 1e-6);
+
+  // From half way of one, and from before it.
+  put(timeline, 1.25, "fadeIn");
+  EXPECT_DOUBLE_EQ(valueAt(timeline, "opacity", 1.2), 0.0);
+  EXPECT_DOUBLE_EQ(valueAt(timeline, "opacity", 1.75), 0.8);
+  PhTimeline later = withTrack();
+  put(later, 3.0, "fadeIn");
+  put(later, 1.0, "blink");
+  EXPECT_DOUBLE_EQ(valueAt(later, "opacity", 1.0), 0.8);
+  EXPECT_EQ(keysOf(later, "opacity").size(), 7u) << "what is later is kept";
+}
+
+// What went out is gone until something has it back, and that knows what it
+// was.
+TEST(PhMotionPresets, WhatWentOutComesBackAsItWas) {
+  PhTimeline timeline = withTrack();
+  put(timeline, 0.0, "flyInLeft");
+  put(timeline, 2.0, "flyOutLeft");
+  put(timeline, 4.0, "flyInRight");
+  put(timeline, 6.0, "flyOutTop");
+  EXPECT_NEAR(valueAt(timeline, "position", 0.0), -120.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 1.5), 500.0, 1e-6);
+  // Not across the picture meanwhile.
+  EXPECT_NEAR(valueAt(timeline, "position", 2.6), -120.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 3.9), -120.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 4.0), 2040.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 5.0), 500.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 5.0, 1), 400.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 9.0, 1), -60.0, 1e-6);
+
+  // One that came in and is to come in again is there until then, and is what
+  // it was for all that is put between the two.
+  PhTimeline twice = withTrack();
+  put(twice, 0.0, "popIn");
+  put(twice, 4.0, "popIn");
+  EXPECT_DOUBLE_EQ(valueAt(twice, "scale", 3.9), 2.0);
+  EXPECT_DOUBLE_EQ(valueAt(twice, "scale", 4.0), 0.0);
+  put(twice, 2.0, "pulse");
+  EXPECT_DOUBLE_EQ(valueAt(twice, "scale", 2.0), 2.0);
+  EXPECT_NEAR(valueAt(twice, "scale", 2.3), 2.3, 1e-9);
+  EXPECT_DOUBLE_EQ(valueAt(twice, "scale", 5.0), 2.0);
+}
+
+// A move of its own is no motion to be replaced.
+TEST(PhMotionPresets, OneInAMoveLeavesTheMove) {
+  PhTimeline timeline = withTrack();
+  auto tracks = timeline.tracks();
+  auto &position =
+      tracks[0].clips.emplace_back().animation.track("position", "Vector2f");
+  position.ensureChannels(2);
+  for (size_t c : {0u, 1u})
+    for (const double time : {0.0, 4.0}) {
+      PhKeyframe key(time, 100.0 * time, PhKeyInterp::Eased);
+      key.ease.easing = PhTweenEasing::Linear;
+      position.channel(c).insertKey(key);
+    }
+  timeline.setTracks(tracks);
+  put(timeline, 1.0, "shake");
+  EXPECT_NEAR(valueAt(timeline, "position", 1.0), 100.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 1.6), 100.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 4.0), 400.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 0.0), 0.0, 1e-6);
+}
+
+// In a clip that begins later, plays at double speed and has a set length.
+TEST(PhMotionPresets, OneIsPutByTheTimeOfItsClip) {
+  PhTimeline timeline = withTrack();
+  auto tracks = timeline.tracks();
+  PhTimelineClip clip;
+  clip.start = 1.0;
+  clip.duration = 1.2;
+  clip.timeScale = 2.0;
+  tracks[0].clips.push_back(clip);
+  timeline.setTracks(tracks);
+  const auto keys = put(timeline, 2.0, "fadeOut");
+  ASSERT_EQ(keys.size(), 2u);
+  EXPECT_DOUBLE_EQ(keys[0].time, 2.0);
+  EXPECT_DOUBLE_EQ(keys[1].time, 3.0);
+  EXPECT_DOUBLE_EQ(valueAt(timeline, "opacity", 2.5), 0.0);
+  EXPECT_NEAR(timeline.tracks()[0].clips[0].duration, 1.5, 1e-9);
+
+  // A track that keys something else by that name has none of it.
+  tracks = withTrack().tracks();
+  tracks[0].clips.emplace_back().animation.track("opacity", "Vector2f");
+  timeline.setTracks(tracks);
+  EXPECT_TRUE(PhMotionPresets::put(timeline, 0, 0.0, preset("fadeIn"), layer())
+                  .empty());
+  EXPECT_TRUE(PhMotionPresets::put(timeline, 3, 0.0, preset("fadeIn"), layer())
+                  .empty());
+}

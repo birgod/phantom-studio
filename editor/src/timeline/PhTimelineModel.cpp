@@ -7,6 +7,7 @@
 #include "timeline/PhAutoKey.hpp"
 #include "timeline/PhClipTimeline.hpp"
 #include "timeline/PhKeyables.hpp"
+#include "timeline/PhMotionPresets.hpp"
 #include "timeline/PhTimelineEdits.hpp"
 #include "timeline/PhTimelineOwner.hpp"
 #include <PhEngine.hpp>
@@ -749,6 +750,9 @@ void PhTimelineModel::setSelection(
     rt->postTask([](PhScene &scene) { scene.animationPreview().end(); });
   _sceneId = selection.sceneId;
   _selected.objectId = selection.activeId();
+  _picked = selection.objectIds();
+  _selected.otherIds = _picked;
+  std::erase(_selected.otherIds, _selected.objectId);
   _notice.clear();
   refresh();
 }
@@ -921,15 +925,21 @@ QString PhTimelineModel::timecodeAt(double seconds) const {
 void PhTimelineModel::postTimelineEdit(
     std::function<bool(PhScene &, PhTimeline &)> edit, After after,
     std::function<void()> published) {
-  auto rt = runtime();
-  if (!rt || !_cs)
-    return;
-  rt->postPropertyEdits(
-      0,
+  postEdits(
       [selected = _selected, edit = std::move(edit)](PhScene &scene) {
         return edited(scene, findOwner(scene, selected), edit);
       },
-      _cs, true, "Edit " + _snapshot.name.toStdString());
+      after, std::move(published));
+}
+
+void PhTimelineModel::postEdits(
+    std::function<std::vector<PhScenePropertyEdit>(PhScene &)> edits,
+    After after, std::function<void()> published) {
+  auto rt = runtime();
+  if (!rt || !_cs)
+    return;
+  rt->postPropertyEdits(0, std::move(edits), _cs, true,
+                        "Edit " + _snapshot.name.toStdString());
   if (after == After::Show)
     showEdited(std::move(published));
   else
@@ -944,17 +954,17 @@ void PhTimelineModel::postKeysEdit(
       [edit = std::move(edit), placed](PhScene &scene, PhTimeline &tl) {
         return edit(scene, tl, *placed);
       },
-      After::Show,
-      [this, placed] {
-        QVariantList keys;
-        for (const PhKeyEdits::Key &key : *placed) {
-          keys.push_back(QVariantMap{{"track", key.track},
-                                     {"clip", key.clip},
-                                     {"path", QString::fromStdString(key.path)},
-                                     {"local", key.time}});
-        }
-        emit keysPlaced(keys);
-      });
+      After::Show, [this, placed] { tellPlaced(*placed); });
+}
+
+void PhTimelineModel::tellPlaced(const PhKeyEdits::Keys &placed) {
+  QVariantList keys;
+  for (const PhKeyEdits::Key &key : placed)
+    keys.push_back(QVariantMap{{"track", key.track},
+                               {"clip", key.clip},
+                               {"path", QString::fromStdString(key.path)},
+                               {"local", key.time}});
+  emit keysPlaced(keys);
 }
 
 void PhTimelineModel::showEdited(std::function<void()> published) {
@@ -1475,6 +1485,76 @@ void PhTimelineModel::removeProperty(int track, const QString &path) {
   });
 }
 
+QStringList PhTimelineModel::motionTargets(int track) const {
+  QStringList ids;
+  auto rt = runtime();
+  if (!rt || !_snapshot.hasTarget || _snapshot.readOnly)
+    return ids;
+  const QString animated = trackAt(track)["target"].toString();
+  rt->runTaskSync([&](PhScene &scene) {
+    const PhObject *own = nodeOf(findOwner(scene, _selected));
+    const bool isOne = _selected.otherIds.empty();
+    if (isOne && !animated.isEmpty()) {
+      ids << animated;
+      return;
+    }
+    for (const std::string &id : _picked)
+      if (PhObject *obj = scene.findObjectById(id))
+        if (obj = nodeOf(obj); isOne || obj != own)
+          ids << QString::fromStdString(obj->id());
+  });
+  ids.removeDuplicates();
+  return ids;
+}
+
+void PhTimelineModel::putMotion(const QString &motion,
+                                const QStringList &objectIds, int track) {
+  const auto *preset = PhMotionPresets::find(motion.toStdString());
+  if (!preset || _snapshot.readOnly)
+    return;
+  auto placed = std::make_shared<PhKeyEdits::Keys>();
+  postEdits(
+      [preset, objectIds, track, time = _playhead, selected = _selected,
+       placed](PhScene &scene) {
+        PhObject *owner = findOwner(scene, selected);
+        std::vector<PhScenePropertyEdit> shown;
+        auto edits = edited(scene, owner, [&](PhScene &, PhTimeline &tl) {
+          for (const QString &id : objectIds) {
+            PhObject *obj = scene.findObjectById(id.toStdString());
+            if (!obj)
+              continue;
+            const auto subject = PhMotionPresets::subjectOf(*obj);
+            if (!PhMotionPresets::takes(subject, *preset))
+              continue;
+            const int on =
+                track >= 0
+                    ? track
+                    : trackFor(tl, owner, *obj,
+                               PhMotionPresets::pathOf(subject, *preset));
+            const auto keys =
+                PhMotionPresets::put(tl, on, time, *preset, subject);
+            if (keys.empty())
+              continue;
+            placed->insert(placed->end(), keys.begin(), keys.end());
+            for (auto &sample : tl.sampleTrack(static_cast<size_t>(on), time))
+              if (std::ranges::find(keys, sample.path,
+                                    &PhKeyEdits::Key::path) != keys.end())
+                shown.push_back({PhRef<PhObject>(obj), sample.path,
+                                 std::move(sample.value)});
+          }
+          return !placed->empty();
+        });
+        // What it looks like as it begins is a part of the step: with the keys
+        // undone it is to be seen again. Not where that is only shown, over
+        // what the scene is.
+        if (!edits.empty() && !canPreview(owner))
+          edits.insert(edits.end(), std::make_move_iterator(shown.begin()),
+                       std::make_move_iterator(shown.end()));
+        return edits;
+      },
+      After::Show, [this, placed] { tellPlaced(*placed); });
+}
+
 void PhTimelineModel::setLoop(bool loop) {
   auto rt = runtime();
   if (!rt || !_cs)
@@ -1690,6 +1770,8 @@ void PhTimelineModel::showAsset(const std::shared_ptr<PhResource> &asset) {
     // The one that plays it, where its node has another besides.
     _sceneId = sceneId;
     _selected.objectId = ownerId;
+    _selected.otherIds.clear();
+    _picked = {ownerId};
     _notice.clear();
     refresh();
     return;
@@ -1698,6 +1780,8 @@ void PhTimelineModel::showAsset(const std::shared_ptr<PhResource> &asset) {
       std::dynamic_pointer_cast<PhAnimationClipResource>(asset) != nullptr;
   _sceneId.clear();
   _selected.objectId.clear();
+  _selected.otherIds.clear();
+  _picked.clear();
   _notice = (isClip ? tr("Nothing in the open scenes plays “%1”.\nTo edit it, "
                          "put it on a node's Animation component.")
                     : tr("Nothing in the open scenes plays “%1”.\nTo edit it, "
@@ -1945,6 +2029,74 @@ void PhTimelineModel::showLaneMenu(int track, double time) {
   menu->popup(QCursor::pos());
 }
 
+void PhTimelineModel::addMotionActions(QMenu &menu,
+                                       const QStringList &objectIds,
+                                       int track) {
+  QStringList names;
+  std::vector<const PhMotionPresets::Preset *> taken;
+  if (auto rt = runtime(); rt && !objectIds.isEmpty() && !_snapshot.readOnly)
+    rt->runTaskSync([&](PhScene &scene) {
+      std::vector<PhMotionPresets::Subject> subjects;
+      for (const QString &id : objectIds)
+        if (PhObject *obj = scene.findObjectById(id.toStdString())) {
+          names << PhTimelineOwner::targetName(obj);
+          subjects.push_back(PhMotionPresets::subjectOf(*obj));
+        }
+      for (const auto &preset : PhMotionPresets::all())
+        if (std::ranges::any_of(subjects, [&](const auto &subject) {
+              return PhMotionPresets::takes(subject, preset);
+            }))
+          taken.push_back(&preset);
+    });
+  if (taken.empty()) {
+    menu.addAction(names.isEmpty()
+                       ? tr("Select what is to move")
+                       : tr("%1 cannot be moved").arg(names.join(", ")))
+        ->setEnabled(false);
+    return;
+  }
+  // What they go on, as it may be something else than the track looked at.
+  menu.addAction(names.size() > 1 ? tr("On %1 objects").arg(names.size())
+                                  : tr("On %1").arg(names.front()))
+      ->setEnabled(false);
+  menu.addSeparator();
+  using enum PhMotionPresets::Kind;
+  const std::pair<PhMotionPresets::Kind, QString> kinds[] = {
+      {In, tr("In")}, {Out, tr("Out")}, {Emphasis, tr("Emphasis")}};
+  for (const auto &[kind, title] : kinds) {
+    QMenu *sub = menu.addMenu(title);
+    // Those that differ by a side are together.
+    QString family;
+    for (const auto *preset : taken) {
+      if (preset->kind != kind)
+        continue;
+      const QString name = tr(preset->name);
+      const QString first = name.contains(' ') && kind != Emphasis
+                                ? name.section(' ', 0, 0)
+                                : QString();
+      if (first != family && !sub->isEmpty())
+        sub->addSeparator();
+      family = first;
+      sub->addAction(name, this,
+                     [this, objectIds, track, id = QString(preset->id)] {
+                       putMotion(id, objectIds, track);
+                     });
+    }
+    sub->menuAction()->setVisible(!sub->isEmpty());
+  }
+}
+
+void PhTimelineModel::showMotionMenu(int track) {
+  auto *menu = new QMenu(qobject_cast<QWidget *>(QObject::parent()));
+  menu->setAttribute(Qt::WA_DeleteOnClose);
+  const QStringList targets = motionTargets(track);
+  // Of several for one object the track that is selected, if it is for that.
+  const bool isOnTrack =
+      targets.size() == 1 && trackAt(track)["target"].toString() == targets[0];
+  addMotionActions(*menu, targets, isOnTrack ? track : -1);
+  menu->popup(QCursor::pos());
+}
+
 void PhTimelineModel::addPasteAction(QMenu &menu, int track,
                                      const QString &path) {
   QAction *paste =
@@ -2027,6 +2179,8 @@ void PhTimelineModel::openTrackMenu(int track) {
     addPropertyActions(
         *add, animatable, keyed,
         [this, track](const QString &path) { addKey(track, path); });
+    if (!current.isEmpty())
+      addMotionActions(*menu->addMenu(tr("Motion")), {current}, track);
     menu->addSeparator();
   }
   // A clip's track is an object it moves: not renamed, moved or deleted here.

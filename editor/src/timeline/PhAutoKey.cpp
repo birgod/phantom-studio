@@ -48,44 +48,17 @@ PhObject *ownerFor(const PhAutoKey::Aim &aim, PhObject &object) {
   return clip && PhTimelineOwner::isImported(*clip) ? nullptr : owner;
 }
 
-bool hasKeys(const PhTimelineTrack &track, const std::string &path) {
-  return std::ranges::any_of(track.clips, [&](const PhTimelineClip &clip) {
-    return std::ranges::any_of(
-        clip.animation.tracks(),
-        [&](const PhAnimationTrack &keys) { return keys.path() == path; });
-  });
-}
-
-// Of the tracks for `object` the one that has keys at `path`, or else the
-// first; -1 when there is none.
-int trackOf(const PhTimeline &timeline, const PhObject &object,
-            const std::string &path) {
-  int found = -1;
-  const auto &tracks = timeline.tracks();
-  for (size_t i = 0; i < tracks.size(); ++i) {
-    if (tracks[i].kind != PhTimelineTrackKind::Animation ||
-        tracks[i].target != object.id())
-      continue;
-    if (hasKeys(tracks[i], path))
-      return static_cast<int>(i);
-    if (found < 0)
-      found = static_cast<int>(i);
-  }
-  return found;
-}
-
 int trackOf(PhTimeline &timeline, PhObject *owner, const PhObject &object,
             const std::string &path) {
   const auto *host = dynamic_cast<const PhAnimationHost *>(owner);
   return host ? PhClipTimeline::objectTrack(timeline, *host, object)
-              : trackOf(timeline, object, path);
+              : PhTimelineOwner::trackOf(timeline, object, path);
 }
 
 bool hasKeys(PhTimeline &timeline, PhObject *owner, const PhObject &object,
              const std::string &path) {
   const int track = trackOf(timeline, owner, object, path);
-  return track >= 0 &&
-         hasKeys(timeline.tracks()[static_cast<size_t>(track)], path);
+  return track >= 0 && timeline.tracks()[static_cast<size_t>(track)].keys(path);
 }
 
 // The name an edit of `property` is keyed by. A gizmo turns the "rotation",
@@ -119,23 +92,17 @@ bool isSwitch(const std::string &path) {
 
 bool keyChange(PhTimeline &timeline, PhObject *owner, PhObject &object,
                const PhKeyables::Change &change, double time) {
-  const auto *host = dynamic_cast<const PhAnimationHost *>(owner);
   int track = trackOf(timeline, owner, object, change.path);
   const auto at = [&](int i) -> const PhTimelineTrack & {
     return timeline.tracks()[static_cast<size_t>(i)];
   };
-  const bool isKeyed = track >= 0 && hasKeys(at(track), change.path);
+  const bool isKeyed = track >= 0 && at(track).keys(change.path);
   if (!isKeyed && isSwitch(change.path))
     return false;
-  if (track < 0 && host)
+  if (track < 0)
+    track = PhTimelineOwner::trackFor(timeline, owner, object, change.path);
+  if (track < 0)
     return false;
-  if (track < 0) {
-    timeline
-        .addTrack(PhTimelineTrackKind::Animation,
-                  PhTimelineOwner::targetName(&object).toStdString())
-        .target = object.id();
-    track = static_cast<int>(timeline.tracks().size()) - 1;
-  }
   if (!PhTimelineEdits::addKey(timeline, track, time, change.path,
                                change.typeName, change.now))
     return false;

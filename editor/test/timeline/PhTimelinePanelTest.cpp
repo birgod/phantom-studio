@@ -1145,3 +1145,44 @@ TEST_F(PhTimelinePanelTest, AClosedTracksKeysAreSelectedAndMovedTogether) {
   settle();
   EXPECT_EQ(panel->property("closedLanes").toList().size(), 2);
 }
+
+TEST_F(PhTimelinePanelTest, AMotionIsPickedFromItsMenuAndSelected) {
+  PhNode3d *cube = scene->createNode("Cube");
+  model.addTrack(PhTimelineTrackKind::Animation, "Moves");
+  settle();
+  model.setTrackTarget(1, QString::fromStdString(cube->id()));
+  settle();
+  QQuickItem *button = box("motion");
+  ASSERT_NE(button, nullptr);
+  EXPECT_TRUE(button->isVisible());
+  EXPECT_TRUE(button->isEnabled());
+  panel->setProperty("selTrack", 1);
+  settle();
+  QMetaObject::invokeMethod(button, "clicked");
+  settle();
+  auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+  ASSERT_NE(menu, nullptr);
+  const auto under = [](const QMenu &of, const QString &text) -> QAction * {
+    for (QAction *action : of.actions())
+      if (action->text() == text)
+        return action;
+    return nullptr;
+  };
+  EXPECT_NE(under(*menu, "On Cube"), nullptr);
+  QAction *in = under(*menu, "In");
+  ASSERT_TRUE(in && in->menu());
+  EXPECT_EQ(under(*in->menu(), "Fade"), nullptr) << "a node has no opacity";
+  QAction *pop = under(*in->menu(), "Pop");
+  ASSERT_NE(pop, nullptr);
+  // By the mouse, as it is picked.
+  QTest::mouseClick(menu, Qt::LeftButton, {},
+                    menu->actionGeometry(in).center());
+  ASSERT_TRUE(QTest::qWaitFor([&] { return in->menu()->isVisible(); }));
+  QTest::mouseMove(in->menu(), in->menu()->actionGeometry(pop).center());
+  QTest::mouseClick(in->menu(), Qt::LeftButton, {},
+                    in->menu()->actionGeometry(pop).center());
+  settle();
+  EXPECT_EQ(QApplication::activePopupWidget(), nullptr);
+  EXPECT_EQ(panel->property("selKeys").toList().size(), 2);
+  EXPECT_FALSE(timeline->timeline().tracks()[1].clips.empty());
+}

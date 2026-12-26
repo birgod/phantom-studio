@@ -29,17 +29,29 @@ struct Selected {
   std::string objectId;
   // What was shown until then.
   std::string ownerId;
+  // What else is selected.
+  std::vector<std::string> otherIds;
 };
 // The owner behind a selection: the object itself when it is one, otherwise
 // the selected node's first Timeline component, its Animation, or that of the
 // nearest node above it: what is under an animated node is animated there. Else
-// a Timeline elsewhere that animates the node, the one shown before others.
+// a Timeline elsewhere that animates the node, the one shown before others. Of
+// several that are selected that of the active one, or else of another.
 PhObject *findOwner(PhScene &scene, const Selected &selected);
 
 // Whether `owner` can animate `object`, or does: a Timeline what it is on and
 // each node something of which it has a track for, whatever of that; an
 // Animation what its paths reach. Not itself.
 bool reaches(PhScene &scene, PhObject *owner, PhObject &object);
+
+// Of the tracks of a Timeline for `object` the one that has keys at `path`, or
+// else the first; -1 when there is none.
+int trackOf(const PhTimeline &timeline, const PhObject &object,
+            const std::string &path);
+// The track `owner`, whose timeline that is, has or is given for the keys of
+// `object`; -1 when it cannot reach it.
+int trackFor(PhTimeline &timeline, PhObject *owner, PhObject &object,
+             const std::string &path);
 
 // The clip shown of one that plays them: the one it is at.
 std::shared_ptr<PhAnimationClipResource> clipOf(PhObject *obj);

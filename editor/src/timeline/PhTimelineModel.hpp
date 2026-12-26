@@ -19,6 +19,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 class PhAnimationClipResource;
 class PhObject;
@@ -251,6 +252,14 @@ public:
                                  int channel, double time, QPointF leave,
                                  QPointF arrive);
   Q_INVOKABLE void removeProperty(int track, const QString &path);
+  // Puts one of PhMotionPresets on each of the objects that takes it, at the
+  // playhead: on `track` when that is given, else on the track for it, made
+  // when there is none. What is selected then is their keys (keysPlaced).
+  Q_INVOKABLE void putMotion(const QString &motion,
+                             const QStringList &objectIds, int track = -1);
+  // What that is offered for: several objects that are selected, without the
+  // one the timeline is on; else what `track` animates; else the one selected.
+  Q_INVOKABLE QStringList motionTargets(int track) const;
 
   // Context menus, shown at the cursor (native, as the other panels' are).
   Q_INVOKABLE void showClipMenu(int track, int clip);
@@ -258,6 +267,8 @@ public:
   Q_INVOKABLE void showTrackMenu(int track);
   Q_INVOKABLE void showAddTrackMenu();
   Q_INVOKABLE void showPropertyMenu(int track, const QString &path);
+  // The motions for motionTargets().
+  Q_INVOKABLE void showMotionMenu(int track);
   // Of all of them, opened on the last.
   Q_INVOKABLE void showKeyMenu(const QVariantList &keys);
 
@@ -326,6 +337,11 @@ private:
   void postTimelineEdit(std::function<bool(PhScene &, PhTimeline &)> edit,
                         After after = After::Show,
                         std::function<void()> published = {});
+  // What that is made of: all that `edits` sets is one step to undo.
+  void
+  postEdits(std::function<std::vector<PhScenePropertyEdit>(PhScene &)> edits,
+            After after, std::function<void()> published = {});
+  void tellPlaced(const PhKeyEdits::Keys &placed);
   // One that answers which keys it left where (keysPlaced).
   void postKeysEdit(
       std::function<bool(PhScene &, PhTimeline &, PhKeyEdits::Keys &placed)>
@@ -348,11 +364,14 @@ private:
   // marker, or a disabled line saying there is nothing to add.
   void addClipActions(QMenu &menu, int track, double time);
   void addPasteAction(QMenu &menu, int track, const QString &path);
+  // The motions any of the objects takes.
+  void addMotionActions(QMenu &menu, const QStringList &objectIds, int track);
 
   PhCommandServer *_cs = nullptr;
   uint64_t _historyCallbackId = 0;
   std::string _sceneId;
   PhTimelineOwner::Selected _selected;
+  std::vector<std::string> _picked; // all that is selected, in its order
 
   // Said in place of a timeline until something else is selected.
   QString _notice;

@@ -1,0 +1,108 @@
+#pragma once
+
+#include "common/PhEditorApi.hpp"
+#include "timeline/PhKeyEdits.hpp"
+#include <math/PhTween.hpp>
+
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+class PhObject;
+class PhTimeline;
+
+// Motions ready to be put on something: coming in, going out, and ones that
+// have it noticed where it is. What they put there is ordinary keys, made from
+// what the thing looks like now, which are moved, eased and staggered as any.
+namespace PhMotionPresets {
+
+enum class Kind {
+  In,       // from not being there to how it looks now
+  Out,      // and from that to not being there
+  Emphasis, // from how it looks now back to it
+};
+
+// What of a thing changes. Of the first two a step has a part, 1 being how it
+// is; of the turns the degrees beside how it is; of the ways how far it is
+// along them, as many times as it is wide or high, or else as it is far to go
+// until it is out of the picture.
+enum class Of {
+  Opacity,
+  Scale,
+  Spin,
+  Sway,
+  Left,
+  Right,
+  Top,
+  Bottom,
+  OutsideLeft,
+  OutsideRight,
+  OutsideTop,
+  OutsideBottom,
+};
+
+struct Step {
+  double at; // of the length of the motion, 0..1
+  double amount;
+  // The way to the next one.
+  PhTweenEasing easing = PhTweenEasing::Linear;
+};
+
+struct Part {
+  Of of;
+  std::vector<Step> steps;
+};
+
+struct Preset {
+  const char *id;
+  const char *name;
+  Kind kind;
+  double seconds; // from its first key to its last
+  std::vector<Part> parts;
+};
+
+PH_EDITOR_API std::span<const Preset> all();
+PH_EDITOR_API const Preset *find(std::string_view id);
+
+// What a motion is put on, as it is now. What it does not have, or what is not
+// its own to change, is left out.
+struct Subject {
+  struct Value {
+    std::string path;
+    std::string typeName;
+    std::vector<double> numbers;
+  };
+  std::optional<Value> opacity, position, scale, rotation;
+  // The number of its rotation it spins round by, and the one it sways by.
+  size_t spin = 0;
+  size_t sway = 0;
+
+  // One unit of the picture to the right, and one up, in the numbers of its
+  // position; and how many of them it is wide and high.
+  std::array<double, 3> right{1.0, 0.0, 0.0};
+  std::array<double, 3> up{0.0, 1.0, 0.0};
+  double width = 1.0;
+  double height = 1.0;
+  // How many it is from being out of the picture, by the left, the right, the
+  // top and the bottom. Not of something in no canvas.
+  std::optional<std::array<double, 4>> outside;
+};
+PH_EDITOR_API Subject subjectOf(PhObject &object);
+// Whether there is all of it that the motion changes.
+PH_EDITOR_API bool takes(const Subject &subject, const Preset &preset);
+// The first property the motion changes.
+PH_EDITOR_API std::string pathOf(const Subject &subject, const Preset &preset);
+
+// Keys the motion on an Animation track, its first key at `time`. Where one
+// begins there already, or is under way, this one takes its place, and what it
+// comes to or starts from is what that did: at its beginning a thing that fades
+// in is not to be seen, and that is not how it looks. Answers what was keyed.
+PH_EDITOR_API PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
+                                   const Preset &preset,
+                                   const Subject &subject);
+
+} // namespace PhMotionPresets

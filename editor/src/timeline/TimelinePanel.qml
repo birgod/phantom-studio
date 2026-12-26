@@ -1042,6 +1042,16 @@ Rectangle {
             toolTip: "Add a clip to the selected track at the playhead"
             onClicked: timelineModel.showLaneMenu(root.selTrack, timelineModel.playhead)
         }
+        PhButton {
+            objectName: "motion"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: timelineModel.targetable
+            enabled: root.editable
+            text: "Motion"
+            toolTip: "Have what is selected fade in, slide out, shake...: puts ordinary keys at the "
+                     + "playhead, to be changed as any"
+            onClicked: timelineModel.showMotionMenu(root.selProp ? root.selProp.track : root.selTrack)
+        }
 
         Rectangle { width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter
                     color: theme.color.timeline.laneBorder }
