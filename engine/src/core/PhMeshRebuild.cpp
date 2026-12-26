@@ -16,7 +16,6 @@
 #include <vector>
 
 #include <Eigen/Geometry>
-#include <tesselator.h>
 
 using namespace PhMeshParts;
 using Eigen::Vector3f;
@@ -26,101 +25,6 @@ namespace {
 bool isSurface(const PhMeshRebuild::Mesh &mesh) {
   return mesh && mesh->isValid() &&
          mesh->topology() == PhMesh3d::Topology::Triangles;
-}
-
-using Segment = std::pair<uint32_t, uint32_t>;
-
-// Segments one after the other until they come round. What touches itself at a
-// point is a ring on either side of it. `left` counts those that end somewhere.
-std::vector<std::vector<uint32_t>> ringsOf(const std::vector<Segment> &segments,
-                                           int &left) {
-  std::unordered_map<uint32_t, std::vector<uint32_t>> to;
-  for (const auto &[a, b] : segments)
-    to[a].push_back(b);
-  std::vector<std::vector<uint32_t>> rings;
-  for (const auto &[start, unused] : segments) {
-    while (!to[start].empty()) {
-      std::vector<uint32_t> path{start};
-      std::unordered_map<uint32_t, size_t> place{{start, 0}};
-      for (;;) {
-        auto &next = to[path.back()];
-        if (next.empty()) {
-          ++left;
-          break;
-        }
-        const uint32_t here = next.back();
-        next.pop_back();
-        const auto [seen, isNew] = place.try_emplace(here, path.size());
-        if (isNew) {
-          path.push_back(here);
-          continue;
-        }
-        const size_t from = seen->second;
-        if (path.size() - from > 2)
-          rings.emplace_back(path.begin() + static_cast<ptrdiff_t>(from),
-                             path.end());
-        for (size_t i = from + 1; i < path.size(); ++i)
-          place.erase(path[i]);
-        path.resize(from + 1);
-        if (from == 0)
-          break;
-      }
-    }
-  }
-  return rings;
-}
-
-// Triangles within the rings, counterclockwise about `normal`: each corner a
-// point of `at`, or one that is new, where rings cross, and is put there. Parts
-// that overlap are one, and a ring the other way round is a hole.
-std::vector<uint32_t> filled(const std::vector<std::vector<uint32_t>> &rings,
-                             std::vector<Vector3f> &at,
-                             const Vector3f &normal) {
-  std::vector<uint32_t> out;
-  TESStesselator *tess = tessNewTess(nullptr);
-  if (!tess)
-    return out;
-  // Rather than slivers between points in one line.
-  tessSetOption(tess, TESS_CONSTRAINED_DELAUNAY_TRIANGULATION, 1);
-  std::vector<uint32_t> given;
-  // As the library was built, which it cannot tell of what it is given.
-  std::vector<TESSreal> numbers;
-  for (const auto &ring : rings) {
-    numbers.clear();
-    for (const uint32_t point : ring) {
-      given.push_back(point);
-      numbers.insert(numbers.end(), at[point].data(), at[point].data() + 3);
-    }
-    tessAddContour(tess, 3, numbers.data(), sizeof(TESSreal) * 3,
-                   static_cast<int>(ring.size()));
-  }
-  const TESSreal way[3] = {normal.x(), normal.y(), normal.z()};
-  if (tessTesselate(tess, TESS_WINDING_NONZERO, TESS_POLYGONS, 3, 3, way)) {
-    const TESSreal *vertices = tessGetVertices(tess);
-    const TESSindex *numbersOf = tessGetVertexIndices(tess);
-    const int vertexCount = tessGetVertexCount(tess);
-    std::vector<uint32_t> pointOf;
-    for (int i = 0; i < vertexCount; ++i) {
-      if (numbersOf[i] != TESS_UNDEF) {
-        pointOf.push_back(given[static_cast<size_t>(numbersOf[i])]);
-        continue;
-      }
-      pointOf.push_back(static_cast<uint32_t>(at.size()));
-      at.emplace_back(static_cast<float>(vertices[i * 3]),
-                      static_cast<float>(vertices[i * 3 + 1]),
-                      static_cast<float>(vertices[i * 3 + 2]));
-    }
-    const TESSindex *triangles = tessGetElements(tess);
-    for (int i = 0; i < tessGetElementCount(tess) * 3; i += 3) {
-      if (triangles[i] == TESS_UNDEF || triangles[i + 1] == TESS_UNDEF ||
-          triangles[i + 2] == TESS_UNDEF)
-        continue;
-      for (int k = 0; k < 3; ++k)
-        out.push_back(pointOf[static_cast<size_t>(triangles[i + k])]);
-    }
-  }
-  tessDeleteTess(tess);
-  return out;
 }
 
 // The rim of an opening in a plane, not filled yet: its edges go round as those
@@ -796,24 +700,7 @@ Mesh extrude(const Mesh &mesh, const Push &push, int *count) {
     return mesh;
   Soup soup = soupOf(*mesh);
   const Points points = pointsOf(soup.vertices);
-  // Those at the pole of a ball that have two corners in one place would come
-  // between their neighbours.
-  std::vector<uint32_t> indices;
-  indices.reserve(soup.indices.size());
-  for (auto &range : soup.ranges) {
-    const auto first = static_cast<uint32_t>(indices.size());
-    for (uint32_t i = range.firstIndex; i < range.firstIndex + range.indexCount;
-         i += 3) {
-      const uint32_t a = soup.indices[i], b = soup.indices[i + 1],
-                     c = soup.indices[i + 2];
-      if (points.of[a] != points.of[b] && points.of[b] != points.of[c] &&
-          points.of[c] != points.of[a])
-        indices.insert(indices.end(), {a, b, c});
-    }
-    range.firstIndex = first;
-    range.indexCount = static_cast<uint32_t>(indices.size()) - first;
-  }
-  soup.indices = std::move(indices);
+  dropEmpty(soup, points);
   const Edges edges = edgesOf(soup.indices, points.of);
   const float winding = windingOf(soup);
   const size_t triangles = soup.indices.size() / 3;

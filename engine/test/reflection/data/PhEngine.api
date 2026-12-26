@@ -6404,6 +6404,12 @@ type Scene3d.MediaPlayerComponent3d : Component3d
   property source: Ref<Resource>
   property tempo: double [bpm]
   property volume: float
+type Scene3d.MeshBevelComponent3d : MeshModifierComponent3d
+  constructor()
+  property edgeSlot: int
+  property over: float [deg]
+  property steps: int
+  property width: float [m]
 type Scene3d.MeshBooleanComponent3d : MeshModifierComponent3d
   constructor()
   property operation: MeshBooleanOperation

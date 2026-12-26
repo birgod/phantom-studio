@@ -103,6 +103,10 @@ struct Points {
 
 Points pointsOf(const std::vector<Vertex> &vertices);
 
+// Without the triangles that have two corners in one place, as a ball has at
+// its poles: they would come between their neighbours.
+void dropEmpty(Soup &soup, const Points &points);
+
 // 1 where a triangle's corners go round so that they face its normals, -1
 // where they go the other way.
 float windingOf(const Soup &soup);
@@ -122,6 +126,19 @@ struct Edges {
 };
 Edges edgesOf(const std::vector<uint32_t> &indices,
               const std::vector<uint32_t> &pointOf);
+
+using Segment = std::pair<uint32_t, uint32_t>;
+
+// Segments one after the other until they come round. What touches itself at a
+// point is a ring on either side of it. `left` counts those that end somewhere.
+std::vector<std::vector<uint32_t>> ringsOf(const std::vector<Segment> &segments,
+                                           int &left);
+// Triangles within the rings, counterclockwise about `normal`: each corner a
+// point of `at`, or one that is new, where rings cross, and is put there. Parts
+// that overlap are one, and a ring the other way round is a hole.
+std::vector<uint32_t> filled(const std::vector<std::vector<uint32_t>> &rings,
+                             std::vector<Eigen::Vector3f> &at,
+                             const Eigen::Vector3f &normal);
 
 // Numbers at the corners of a grid of cubes, and the surface where they go
 // through 0: what is above is within it. Naive surface nets, a vertex in each

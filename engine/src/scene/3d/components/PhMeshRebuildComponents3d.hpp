@@ -114,6 +114,30 @@ private:
   int _sideSlot = 0;
 };
 
+// Takes the edges off the mesh, straight or rounded, so that they catch the
+// light. How much of each goes is weighed by a Mesh Weight before it.
+class PH_API PhMeshBevelComponent3d : public PhMeshModifierComponent3d {
+public:
+  float width() const { return _width; }
+  void setWidth(float metres);
+  int steps() const { return _steps; }
+  void setSteps(int steps);
+  float over() const { return _over; }
+  void setOver(float degrees);
+  int edgeSlot() const { return _edgeSlot; }
+  void setEdgeSlot(int slot);
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+  bool heedsWeights() const override { return true; }
+
+private:
+  float _width = 0.05f;
+  int _steps = 3;
+  float _over = 30.0f;
+  int _edgeSlot = 0;
+};
+
 // The mesh and its image in a plane, as one.
 class PH_API PhMeshMirrorComponent3d : public PhMeshModifierComponent3d {
 public:

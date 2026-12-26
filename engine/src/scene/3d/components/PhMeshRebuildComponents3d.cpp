@@ -209,6 +209,40 @@ PhMeshExtrudeComponent3d::modify(const Mesh &mesh) {
   return made;
 }
 
+// ── Bevel ────────────────────────────────────────────────────────────────────
+
+void PhMeshBevelComponent3d::setWidth(float metres) {
+  change(_width, std::max(metres, 0.0f), "width");
+}
+void PhMeshBevelComponent3d::setSteps(int steps) {
+  change(_steps, std::clamp(steps, 1, 16), "steps");
+}
+void PhMeshBevelComponent3d::setOver(float degrees) {
+  change(_over, std::clamp(degrees, 1.0f, 179.0f), "over");
+}
+void PhMeshBevelComponent3d::setEdgeSlot(int slot) {
+  change(_edgeSlot, std::max(slot, 0), "edgeSlot");
+}
+
+PhMeshModifierComponent3d::Mesh
+PhMeshBevelComponent3d::modify(const Mesh &mesh) {
+  if (isLines(*mesh)) {
+    report(noLines());
+    return mesh;
+  }
+  PhMeshRebuild::Bevel how{.width = _width,
+                           .steps = _steps,
+                           .over = _over,
+                           .slot = static_cast<uint32_t>(_edgeSlot)};
+  if (weights())
+    how.much = *weights();
+  int count = 0;
+  Mesh made = PhMeshRebuild::bevel(mesh, how, &count);
+  report(PhDiagnostic::ok(
+      std::format("{} edges, {} triangles.", count, made->indexCount() / 3)));
+  return made;
+}
+
 // ── Mirror ───────────────────────────────────────────────────────────────────
 
 PhMeshModifierComponent3d::Mesh
@@ -666,6 +700,41 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "Which of the renderer's materials the sides have, from 0.");
+
+  using Bevel = PhMeshBevelComponent3d;
+  PhType<Bevel>("MeshBevelComponent3d")
+      .module("Scene3d")
+      .constructor<>()
+      .base<PhMeshModifierComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Geometry")
+      .typeMeta(PhMeta::RequiresComponents, "MeshComponent3d")
+      .typeMeta(PhMeta::Label, "Bevel")
+      .typeMeta(PhMeta::Description,
+                "Takes the edges off the mesh, straight or rounded, so that "
+                "they catch the light. Put a Mesh Weight before it for some "
+                "to lose more than others.")
+      .property("width", &Bevel::width, &Bevel::setWidth)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How far from the edge each face ends. Less is taken off where "
+            "there is no room for it.")
+      .property("steps", &Bevel::steps, &Bevel::setSteps)
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Max, 16)
+      .meta(PhMeta::Description, "1 cuts the edges off straight, more round "
+                                 "them.")
+      .property("over", &Bevel::over, &Bevel::setOver)
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Max, 179)
+      .meta(PhMeta::Unit, "deg")
+      .meta(PhMeta::Description, "Edges that bend more than this lose theirs.")
+      .property("edgeSlot", &Bevel::edgeSlot, &Bevel::setEdgeSlot)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "Which of the renderer's materials is where the edges were, from "
+            "0.");
 
   using Mirror = PhMeshMirrorComponent3d;
   PhType<Mirror>("MeshMirrorComponent3d")

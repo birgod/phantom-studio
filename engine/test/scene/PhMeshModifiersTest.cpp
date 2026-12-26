@@ -829,6 +829,45 @@ TEST(PhMeshModifiers, WhereThereAreOtherTrianglesTheyAreWeighedAnew) {
         EXPECT_LT((after[a].position - after[b].position).norm(), 1e-6f);
 }
 
+TEST(PhMeshModifiers, EdgesAreTakenOffAsMuchAsTheyAreWeighed) {
+  Shape box;
+  auto weight = box.add<PhMeshWeightComponent3d>();
+  weight->setSource(PhMeshWeightSource::Picture);
+  weight->setEnabled(false);
+  auto bevel = box.add<PhMeshBevelComponent3d>();
+  bevel->setWidth(0.1f);
+  bevel->setSteps(1);
+  bevel->setEdgeSlot(1);
+  // How many vertices are still at a corner of the box.
+  const auto corners = [](const std::shared_ptr<PhMesh3d> &mesh) {
+    return std::ranges::count_if(mesh->vertices(), [](const auto &vertex) {
+      const PhVector3f &p = vertex.position;
+      return std::min({std::abs(p.x()), std::abs(p.y()), std::abs(p.z())}) >
+             0.499f;
+    });
+  };
+  const auto whole = box.drawn();
+  EXPECT_EQ(bevel->status().severity, PhSeverity::Ok);
+  ASSERT_EQ(whole->subMeshes().size(), 2u);
+  EXPECT_EQ(whole->subMeshes()[1].materialSlotIndex, 1u);
+  EXPECT_EQ(corners(whole), 0);
+  EXPECT_EQ(box.drawn(), whole) << "nothing changed, nothing done";
+
+  // Black: none of it.
+  PhImage image(1, 1, PhPixelFormat::RGBA8);
+  std::fill_n(image.data(), 4, uint8_t(0));
+  image.data()[3] = 255;
+  auto black = std::make_shared<PhImageTextureResource>();
+  black->setImage(std::make_shared<PhImage>(std::move(image)));
+  weight->setPicture(PhRef<PhTextureResource>(black));
+  weight->setEnabled(true);
+  EXPECT_EQ(corners(box.drawn()), 24);
+
+  weight->setEnabled(false);
+  bevel->setOver(100.0f);
+  EXPECT_EQ(box.drawn(), box.mesh->mesh());
+}
+
 TEST(PhMeshModifiers, FacesGoOutAsFarAsTheyAreWeighed) {
   Sheet sheet;
   sheet.weight->change(&PhFalloff::direction, PhFalloffAxis::X, "direction");

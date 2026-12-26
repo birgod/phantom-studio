@@ -1,4 +1,5 @@
 #include <core/PhMesh3d.hpp>
+#include <core/PhMeshExtrude.hpp>
 #include <core/PhMeshModify.hpp>
 #include <core/PhMeshRebuild.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
@@ -525,6 +526,120 @@ TEST(PhMeshRebuild, FacesArePushedOutOnSidesOfTheirOwn) {
   EXPECT_NEAR(grown->localBounds().max.y(), 1.0f, 1e-3f);
   EXPECT_EQ(PhMeshRebuild::extrude(box, {.share = 0.0f}), box);
   EXPECT_EQ(PhMeshRebuild::extrude(box, {.distance = 0.0f}), box);
+}
+
+TEST(PhMeshRebuild, EdgesAreCutOffStraight) {
+  const Mesh box = PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1);
+  int count = 0;
+  const Mesh cut =
+      PhMeshRebuild::bevel(box, {.width = 0.1f, .steps = 1, .slot = 2}, &count);
+  EXPECT_EQ(count, 12);
+  EXPECT_EQ(openEdges(cut), 0);
+  EXPECT_GT(worstNormal(cut), 0.999f);
+  // Two triangles a face and an edge, one a corner.
+  EXPECT_EQ(trianglesIn(cut), 6u * 2u + 12u * 2u + 8u);
+  // A prism off each edge, and five sixths of the cube at each corner.
+  EXPECT_NEAR(volumeOf(cut), 1.0 - 12 * 0.005 * 0.8 - 8 * 0.001 * 5 / 6, 1e-5);
+  EXPECT_NEAR(cut->localBounds().max.x(), 0.5f, 1e-6f);
+  ASSERT_EQ(cut->subMeshes().size(), 2u);
+  EXPECT_EQ(cut->subMeshes()[1].materialSlotIndex, 2u);
+
+  EXPECT_EQ(PhMeshRebuild::bevel(box, {.width = 0.0f}), box);
+  EXPECT_EQ(PhMeshRebuild::bevel(box, {.over = 91.0f}), box);
+  // The end of a sheet is no edge.
+  const Mesh sheet = PhPrimitiveMesh3d::makePlaneGeometry();
+  EXPECT_EQ(PhMeshRebuild::bevel(sheet, {}), sheet);
+}
+
+TEST(PhMeshRebuild, EdgesAreRounded) {
+  const Mesh box = PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1);
+  const Mesh round = PhMeshRebuild::bevel(box, {.width = 0.1f, .steps = 8});
+  EXPECT_EQ(openEdges(round), 0);
+  EXPECT_GT(worstNormal(round), 0.98f);
+  // All of it is a tenth away from a box of 0.8.
+  for (const auto &vertex : round->vertices()) {
+    const PhVector3f &p = vertex.position;
+    const PhVector3f away(p.x() - std::clamp(p.x(), -0.4f, 0.4f),
+                          p.y() - std::clamp(p.y(), -0.4f, 0.4f),
+                          p.z() - std::clamp(p.z(), -0.4f, 0.4f));
+    ASSERT_NEAR(away.length(), 0.1f, 1e-4f);
+    ASSERT_GT(away.normalized().dot(vertex.normal), 0.999f);
+  }
+  const double pi = std::numbers::pi;
+  EXPECT_NEAR(volumeOf(round),
+              0.512 + 6 * 0.064 + 12 * 0.8 * pi * 0.0025 + 4 / 3. * pi * 0.001,
+              1e-3);
+  // With more than there is room for, it is a ball.
+  const Mesh ball = PhMeshRebuild::bevel(box, {.width = 3.0f, .steps = 16});
+  EXPECT_EQ(openEdges(ball), 0);
+  EXPECT_NEAR(volumeOf(ball), kSphere, 0.01);
+  for (const auto &vertex : ball->vertices())
+    ASSERT_NEAR(vertex.position.length(), 0.5f, 0.01f);
+}
+
+TEST(PhMeshRebuild, OnlyEdgesThatBendAreCut) {
+  // The rims of a cylinder, and not its side.
+  const Mesh cylinder = PhPrimitiveMesh3d::makeCylinderGeometry(0.5f, 1.0f, 32);
+  int count = 0;
+  const Mesh cut =
+      PhMeshRebuild::bevel(cylinder, {.width = 0.1f, .steps = 1}, &count);
+  EXPECT_EQ(count, 64);
+  EXPECT_EQ(openEdges(cut), 0);
+  // A prism of 32 sides, and a frustum at each end of it.
+  const double inner = 0.5 * std::cos(std::numbers::pi / 32) - 0.1,
+               outer = inner + 0.1, area = 32 * std::tan(std::numbers::pi / 32);
+  EXPECT_NEAR(
+      volumeOf(cut),
+      area * (outer * outer * 0.8 +
+              2 * 0.1 / 3 * (outer * outer + inner * inner + outer * inner)),
+      1e-4);
+  // Its side is as round as it was.
+  EXPECT_NEAR(worstNormal(cut), worstNormal(cylinder), 0.01f);
+
+  // As wide as it is weighed: the edges below keep theirs.
+  const Mesh box = PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1);
+  std::vector<float> much;
+  for (const auto &vertex : box->vertices())
+    much.push_back(vertex.position.y() > 0.0f ? 1.0f : 0.0f);
+  const Mesh top =
+      PhMeshRebuild::bevel(box, {.width = 0.1f, .steps = 4, .much = much});
+  EXPECT_EQ(openEdges(top), 0);
+  int below = 0;
+  for (const auto &vertex : top->vertices())
+    if (vertex.position.y() < -0.499f) {
+      ++below;
+      EXPECT_NEAR(std::abs(vertex.position.x()), 0.5f, 1e-5f);
+    }
+  EXPECT_GT(below, 0);
+}
+
+TEST(PhMeshRebuild, InnerCornersAreFilledAndThinPartsKeepTheirShape) {
+  // An L, 0.2 thick, whose inner edge gets more where others get less.
+  const auto solid = [](std::vector<PhVector2f> outline) {
+    const std::vector<PhMeshExtrude::Outline> outlines{outline};
+    return PhMeshExtrude::meshOf(PhMeshExtrude::extrude(outlines, {}), 0);
+  };
+  const std::vector<PhVector2f> shape{{0, 0},       {1, 0},    {1, 0.2f},
+                                      {0.2f, 0.2f}, {0.2f, 1}, {0, 1}};
+  const Mesh l = solid(shape);
+  ASSERT_NEAR(volumeOf(l), 0.36, 1e-5);
+  for (const int steps : {1, 2, 5}) {
+    SCOPED_TRACE(steps);
+    int count = 0;
+    const Mesh made =
+        PhMeshRebuild::bevel(l, {.width = 0.05f, .steps = steps}, &count);
+    EXPECT_EQ(count, 18);
+    EXPECT_EQ(openEdges(made), 0);
+    EXPECT_GT(worstNormal(made), steps == 1 ? 0.999f : 0.7f);
+    EXPECT_LT(volumeOf(made), 0.36);
+    EXPECT_GT(volumeOf(made), 0.33);
+  }
+  // Its arms are 0.2 wide, so no more than half of that is taken off.
+  const Mesh most = PhMeshRebuild::bevel(l, {.width = 1.0f, .steps = 4});
+  EXPECT_EQ(openEdges(most), 0);
+  EXPECT_GT(worstNormal(most), 0.0f) << "nothing is turned over";
+  EXPECT_GT(volumeOf(most), 0.36 * 0.7);
+  EXPECT_LE(most->localBounds().max.x(), l->localBounds().max.x() + 1e-5f);
 }
 
 TEST(PhMeshRebuild, AMirroredHalfMeetsItsImage) {

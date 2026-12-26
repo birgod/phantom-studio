@@ -67,6 +67,18 @@ struct PH_API Push {
 // The faces pushed out of it, on sides of their own. `count` is how many.
 PH_API Mesh extrude(const Mesh &mesh, const Push &push, int *count = nullptr);
 
+struct PH_API Bevel {
+  // How far from the edge each face ends; less where there is no room for it.
+  float width = 0.05f;
+  int steps = 1;      // 1 cuts it off straight, more round it
+  float over = 30.0f; // degrees: edges that bend more than this are cut
+  uint32_t slot = 0;  // of what is where the edges were
+  std::span<const float> much; // by vertex of PhMeshModify::verticesOf()
+};
+// The edges cut off, or rounded. The end of a sheet is no edge. `count` is how
+// many there were.
+PH_API Mesh bevel(const Mesh &mesh, const Bevel &how, int *count = nullptr);
+
 // The mesh and its image in the plane `at` along an axis, as one. With `cut`
 // only what is above the plane counts, or, with `below`, beneath it, and the
 // two halves meet there.
