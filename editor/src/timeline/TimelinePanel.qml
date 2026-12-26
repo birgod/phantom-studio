@@ -497,6 +497,28 @@ Rectangle {
             if (!had[keyId(found[j])]) all.push(found[j]);
         selKeys = all;
     }
+    function endBand() {
+        if (!band) return;
+        band = null;
+        showSelectedKeys();
+    }
+    // Selected without a press on one of them: their track is the one selected,
+    // and so the one the graph shows, the first of theirs when it was another.
+    function showSelectedKeys() {
+        if (graphMode || !selKeys.length) return;
+        var at = selProp ? selProp.track : selTrack, first = Infinity, onIt = false;
+        for (var i = 0; i < selKeys.length; ++i) {
+            var k = selKeys[i];
+            if (k.track === at && (!selProp || k.path === selProp.path)) return;
+            onIt = onIt || k.track === at;
+            first = Math.min(first, k.track);
+        }
+        selProp = null; // it has none of them
+        if (onIt) return;
+        selTrack = first;
+        selClip = -1;
+        pendingSelection = null;
+    }
     // Those of them there are, as they are there.
     function presentKeys(keys) {
         var out = [], there = {}, tracks = {};
@@ -723,6 +745,7 @@ Rectangle {
             root.settleKeys();
             root.keysPlacing = false;
             root.selKeys = root.presentKeys(keys);
+            root.showSelectedKeys();
         }
         function onStaggerRequested() {
             root.keysPlacing = false;
@@ -760,6 +783,7 @@ Rectangle {
             event.accepted = true;
         } else if (event.key === Qt.Key_A && ctrl) {
             root.selKeys = root.graphMode ? graphView.graphKeys(null) : root.laneKeys(null);
+            root.showSelectedKeys();
             event.accepted = true;
         } else if (event.key === Qt.Key_Escape && root.selKeys.length) {
             root.selKeys = [];
@@ -886,8 +910,8 @@ Rectangle {
             if (panel.band) panel.dragBand(at.x, at.y);
             else timelineModel.playhead = panel.placeOfX(at.x, mouse.modifiers);
         }
-        onReleased: panel.band = null
-        onCanceled: panel.band = null
+        onReleased: panel.endBand()
+        onCanceled: panel.endBand()
     }
     component Band: Rectangle {
         property var area: null
@@ -1907,14 +1931,14 @@ Rectangle {
                                     }
                                     onReleased: {
                                         root.snapTime = -1;
-                                        root.band = null;
+                                        root.endBand();
                                         if (!clip.dragging) return;
                                         clip.settling = true;
                                         clip.dragging = false;
                                         timelineModel.moveClip(lane.trackIndex, clip.clipModel.index,
                                                                 clip.liveStart);
                                     }
-                                    onCanceled: { clip.dragging = false; root.snapTime = -1; root.band = null; }
+                                    onCanceled: { clip.dragging = false; root.snapTime = -1; root.endBand(); }
                                     onDoubleClicked: timelineModel.playhead = clip.clipModel.start
                                 }
 

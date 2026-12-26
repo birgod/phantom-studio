@@ -1008,6 +1008,45 @@ TEST_F(PhTimelinePanelTest, AClosedTracksKeysAreSelectedAndMovedTogether) {
   click(at(1.0, laneY(1) - 6));
   EXPECT_EQ(selected(), 0);
 
+  // A band alone has the track of its keys selected, and its curves in the
+  // graph: that there is when it is one of them, else the first.
+  const auto track = [&] { return panel->property("selTrack").toInt(); };
+  const auto curves = [&] {
+    panel->setProperty("graphMode", true);
+    settle();
+    const auto shown = box("graphView")->property("curves").toList().size();
+    panel->setProperty("graphMode", false);
+    settle();
+    return shown;
+  };
+  const auto unselect = [&] {
+    QMetaObject::invokeMethod(panel.get(), "select", Q_ARG(QVariant, -1),
+                              Q_ARG(QVariant, -1));
+    settle();
+  };
+  unselect();
+  EXPECT_EQ(curves(), 0);
+  drag(at(0.5, laneY(2)), at(2.4, keyY(2)), Qt::ShiftModifier);
+  EXPECT_EQ(track(), 2);
+  EXPECT_EQ(curves(), 2) << "level and width";
+  drag(at(0.5, laneY(1)), at(2.4, keyY(1)), Qt::ShiftModifier);
+  EXPECT_EQ(track(), 2) << "some are still its";
+  EXPECT_EQ(selected(), 8);
+  unselect();
+  QTest::keyClick(&window, Qt::Key_A, Qt::ControlModifier);
+  EXPECT_EQ(track(), 1);
+  // A property without any of them gives way to those that have some.
+  unselect();
+  panel->setProperty("selTrack", 2);
+  panel->setProperty("selProp", QVariantMap{{"track", 2}, {"path", "level"}});
+  drag(at(3.5, laneY(2)), at(4.4, keyY(2)), Qt::ShiftModifier);
+  EXPECT_EQ(selected(), 1) << "of width";
+  EXPECT_EQ(track(), 2);
+  EXPECT_EQ(curves(), 2);
+  unselect();
+  drag(at(0.5, laneY(2)), at(0.7, keyY(2)), Qt::ShiftModifier);
+  EXPECT_EQ(track(), -1) << "over no key";
+
   // A band begins on a clip too, and the clip stays.
   drag(at(0.5, laneY(1)), at(2.4, keyY(2)), Qt::ShiftModifier);
   EXPECT_EQ(selected(), 8);
