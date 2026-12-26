@@ -1273,25 +1273,61 @@ void PhAssetBrowserModel::importInto(const QStringList &sourceUrls,
 }
 
 bool PhAssetBrowserModel::reimport(const QString &assetPath) {
+  return reimportAll({assetPath}).isEmpty();
+}
+
+QStringList PhAssetBrowserModel::reimportAll(const QStringList &assetPaths) {
   if (!_as)
-    return false;
-  if (const PhAsset *asset = _as->findByPath(assetPath.toStdString())) {
-    const QString source =
-        QString::fromStdString(PhAssetServer::resolveSource(*asset));
-    if (needsConversion(source)) {
-      convertInBackground(source, [this, assetPath] {
-        // Unless it was deleted meanwhile, or the project closed.
-        if (findNode(assetPath))
-          reimport(assetPath);
-      });
-      return true;
+    return assetPaths;
+  QStringList failed;
+  std::vector<std::string> done;
+  for (const QString &assetPath : assetPaths) {
+    const std::string path = assetPath.toStdString();
+    if (const PhAsset *asset = _as->findByPath(path)) {
+      const QString source =
+          QString::fromStdString(PhAssetServer::resolveSource(*asset));
+      if (needsConversion(source)) {
+        convertInBackground(source, [this, assetPath] {
+          // Unless it was deleted meanwhile, or the project closed.
+          if (findNode(assetPath))
+            reimport(assetPath);
+        });
+        continue;
+      }
     }
+    if (_as->reimport(path))
+      done.push_back(path);
+    else
+      failed << assetPath;
   }
-  if (!_as->reimport(assetPath.toStdString()))
-    return false;
-  _as->openAsset(assetPath.toStdString());
+  if (done.empty())
+    return failed;
+  // Now, for the list below to be of what the files hold, as are the pictures.
+  if (_rs)
+    _rs->processQueuedReloads();
+  for (const std::string &path : done) {
+    _as->openAsset(path);
+    if (const PhAsset *asset = _as->findByPath(path); asset && _ts)
+      _ts->invalidate(asset->id);
+  }
   refresh();
-  return true;
+  return failed;
+}
+QStringList PhAssetBrowserModel::reimportablesFor(const QString &path) const {
+  QStringList assets;
+  if (_as)
+    for (const QString &target : targetsFor(path))
+      if (_as->isReimportable(target.toStdString()))
+        assets << target;
+  return assets;
+}
+
+void PhAssetBrowserModel::reimportInteractive(const QString &path) {
+  QStringList failed;
+  for (const QString &asset : reimportAll(reimportablesFor(path)))
+    failed << QFileInfo(asset).completeBaseName();
+  if (!failed.isEmpty())
+    emit importFailed(tr("Failed to reimport: %1").arg(failed.join(", ")));
 }
 
 bool PhAssetBrowserModel::openAsset(const QString &assetPath) {
@@ -2161,6 +2197,11 @@ void PhAssetBrowserModel::populateContextMenu(QMenu &menu, int row,
       const QString deletePath = pathForMenu(row, treePath);
       menu.addAction(tr("Delete"), this,
                      [this, deletePath] { deleteInteractive(deletePath); });
+      if (!reimportablesFor(deletePath).isEmpty()) {
+        menu.addSeparator();
+        menu.addAction(tr("Reimport"), this,
+                       [this, deletePath] { reimportInteractive(deletePath); });
+      }
     }
     addAssetActions(menu, treePath.isEmpty() ? pathForRow(row) : treePath);
   }

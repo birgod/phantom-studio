@@ -1,5 +1,6 @@
 #include <codec/3d/Ph3dCodec.hpp>
 #include <codec/3d/PhModelBounds.hpp>
+#include <core/PhImage.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/3d/PhCollisionShapeResource.hpp>
 #include <resource/3d/PhCopyPlaces3dResource.hpp>
@@ -8,6 +9,8 @@
 #include <resource/3d/PhPhysicsMaterialResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/3d/PhSkin3dResource.hpp>
+#include <resource/PhResourceServer.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
 #include <resource/texture/PhTextureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3dArchive.hpp>
@@ -43,11 +46,14 @@ public:
     static const std::vector<std::string> none;
     return none;
   }
+  bool readable = true;
   // What it holds with "red" taken of its one set, where it has another.
   Ph3dDecodeResult red;
 
   bool decode(const std::string & /*filepath*/, Ph3dDecodeResult &out,
               const Ph3dDecodeParams &params) const override {
+    if (!readable)
+      return false;
     out = file;
     if (const auto it = params.find("variants"); it != params.end())
       if (const auto picks =
@@ -357,6 +363,76 @@ TEST(PhModelParts, StayThemselvesInAnotherVariant) {
   EXPECT_FLOAT_EQ(xOf(model, "meshes/Body"), 1.0f);
   EXPECT_EQ(model.findMesh("meshes/Roof"), roof);
   EXPECT_FLOAT_EQ(paint->baseColor().g, 1.0f);
+}
+
+// The file was written anew by what made it: what shows the model shows that,
+// without being told of other parts.
+TEST(PhModelParts, StayThemselvesWhenTheirFileIsReadAgain) {
+  PartsModel model;
+  auto &codec = model.codec;
+  codec.file.primitives = {triangle("Body", 1.0f), triangle("Roof", 2.0f)};
+  codec.file.materials.resize(1);
+  codec.file.materials[0].key = "Paint";
+  codec.file.primitives[0].material = 0;
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  model.load();
+  const auto body = model.findMesh("meshes/Body");
+  const auto paint = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      model.findMaterial("materials/Paint"));
+  ASSERT_NE(paint, nullptr);
+  model.setScale(0.5f);
+
+  codec.file.primitives = {triangle("Rack", 5.0f), triangle("Body", 3.0f)};
+  codec.file.primitives[1].material = 0;
+  codec.file.materials[0].baseColor = PhColor(1.0f, 0.0f, 0.0f, 1.0f);
+  model.reload();
+  EXPECT_EQ(model.findMesh("meshes/Body"), body);
+  EXPECT_FLOAT_EQ(xOf(model, "meshes/Body"), 3.0f);
+  EXPECT_FLOAT_EQ(xOf(model, "meshes/Rack"), 5.0f);
+  EXPECT_EQ(model.findMesh("meshes/Roof"), nullptr);
+  EXPECT_EQ(model.findMaterial("materials/Paint"), paint);
+  EXPECT_FLOAT_EQ(paint->baseColor().g, 0.0f);
+  EXPECT_FLOAT_EQ(model.scale(), 0.5f);
+
+  // Half written, or gone: the model stays what it was, and is read where the
+  // file went to.
+  codec.readable = false;
+  model.reload();
+  EXPECT_FLOAT_EQ(xOf(model, "meshes/Body"), 3.0f);
+  model.sourceMoved("b.parts");
+  EXPECT_EQ(model.sourcePath(), "b.parts");
+
+  // One that could not be read at first is there once it can.
+  PartsModel late;
+  late.codec.readable = false;
+  EXPECT_FALSE(late.loadSource("a.parts"));
+  late.load();
+  late.codec.readable = true;
+  late.codec.file = codec.file;
+  late.reload();
+  EXPECT_FLOAT_EQ(xOf(late, "meshes/Body"), 3.0f);
+}
+
+// A format that makes its parts anew: they are found by their names, and what
+// shows one from before still has it whole.
+TEST(PhModelParts, ANewOneTakesThePlaceOfTheOneBefore) {
+  PhResourceServer server;
+  ASSERT_TRUE(server.initialize());
+  PartsModel model;
+  model.setId("car");
+  const auto before = std::make_shared<PhImageTextureResource>();
+  before->setImage(PhImage::createSolid(2, 2, PhColor(1.0f, 0.0f, 0.0f, 1.0f)));
+  model.addTexture("skin", "Skin", before);
+  model.publishInto(server);
+  model.publishInto(server);
+  EXPECT_EQ(server.findById("car#tex:skin"), before);
+
+  const auto after = std::make_shared<PhImageTextureResource>();
+  model.addTexture("skin", "Skin", after);
+  model.publishInto(server);
+  EXPECT_EQ(server.findById("car#tex:skin"), after);
+  EXPECT_NE(before->image(), nullptr);
+  server.finalize();
 }
 
 TEST(PhModelParts, OfferTheirVariantsToChooseFrom) {

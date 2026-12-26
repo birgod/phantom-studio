@@ -197,8 +197,12 @@ public:
   bool importSources(const ImportSources &sources, PhImportClash clash);
   Q_INVOKABLE bool importAsReference(const QString &sourceUrl);
   Q_INVOKABLE bool importAsCopy(const QString &sourceUrl);
-  // Re-run the importer that produced this asset.
+  // Re-run the importer that produced this asset, and read again what is open
+  // of it.
   Q_INVOKABLE bool reimport(const QString &assetPath);
+  // The same for what `path` stands for -- the whole selection when it is part
+  // of it -- leaving out what no import made; says what failed.
+  Q_INVOKABLE void reimportInteractive(const QString &path);
   Q_INVOKABLE void importWithDialog(const QStringList &sourceUrls);
   // Files dropped on `path` import into this folder: the folder itself, the
   // one an asset is in, or (empty path) the one the grid shows. Empty when
@@ -336,6 +340,10 @@ private:
   void popUpContextMenu(int row, const QString &treePath);
   QString pathForMenu(int row, const QString &treePath) const;
   bool isReadOnlyTarget(int row, const QString &treePath) const;
+  // Returns those that failed.
+  QStringList reimportAll(const QStringList &assetPaths);
+  // What of targetsFor(path) can be reimported.
+  QStringList reimportablesFor(const QString &path) const;
   // Append the verbs the asset's reflected type declares through
   // method_meta("assetAction"). No per-type editor code.
   void addAssetActions(class QMenu &menu, const QString &path);

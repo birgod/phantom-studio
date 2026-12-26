@@ -415,6 +415,15 @@ void PhResourceServer::destroy(const std::string &id) {
   resource->unload();
 }
 
+void PhResourceServer::forget(const std::string &id) {
+  std::shared_ptr<PhResource> resource; // let go of outside the lock
+  std::unique_lock lock(_impl->cacheMutex);
+  if (const auto it = _impl->cache.find(id); it != _impl->cache.end()) {
+    resource = std::move(it->second);
+    _impl->cache.erase(it);
+  }
+}
+
 void PhResourceServer::destroyAll() {
   std::unordered_map<std::string, std::shared_ptr<PhResource>> snapshot;
   {

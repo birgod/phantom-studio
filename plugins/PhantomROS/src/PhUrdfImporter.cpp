@@ -300,6 +300,7 @@ void PhUrdfContainer3dResource::setVisualSimplifyError(float metres) {
 }
 
 bool PhUrdfContainer3dResource::loadSource(const std::string &path) {
+  setOwnSource(path);
   if (!looksLikeUrdf(path))
     return false;
   PhUrdfRobot robot;

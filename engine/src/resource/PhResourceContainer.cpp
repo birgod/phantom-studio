@@ -80,8 +80,11 @@ void PhResourceContainer::publishInto(PhResourceServer &rs) const {
     if (!entry.resource)
       continue;
     const std::string gid = PhSubAsset::makeId(owner, entry.id);
-    if (rs.isCreated(gid))
-      continue;
+    if (const auto published = rs.findById(gid)) {
+      if (published == entry.resource)
+        continue;
+      rs.forget(gid); // the container has another in its place
+    }
     rs.createInternal(gid, [r = entry.resource]() { return r; });
   }
 }

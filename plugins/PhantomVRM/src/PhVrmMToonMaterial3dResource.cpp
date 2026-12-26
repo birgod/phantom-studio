@@ -76,8 +76,10 @@ PhVrmMToonMaterial3dResource::PhVrmMToonMaterial3dResource()
 std::shared_ptr<PhVrmMToonMaterial3dResource>
 PhVrmMToonMaterial3dResource::fromVrm(
     const PhVrmMToon &m,
-    const std::function<std::shared_ptr<PhTextureResource>(int)> &textureOf) {
-  auto material = std::make_shared<PhVrmMToonMaterial3dResource>();
+    const std::function<std::shared_ptr<PhTextureResource>(int)> &textureOf,
+    std::shared_ptr<PhVrmMToonMaterial3dResource> material) {
+  if (!material)
+    material = std::make_shared<PhVrmMToonMaterial3dResource>();
   const auto map = [&](int index) {
     return PhRef<PhTextureResource>(index >= 0 ? textureOf(index) : nullptr);
   };

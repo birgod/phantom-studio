@@ -416,6 +416,14 @@ std::shared_ptr<const PhArchive> withMembers(const PhArchive &state,
   return patched;
 }
 
+// Whether what is edited of an asset is its file as a whole: reading that again
+// would lose what was not saved yet.
+bool isDocument(const std::string &typeName) {
+  return isSceneType(typeName) ||
+         PhTypeRegistry::isDerivedFrom(typeName, "TextResource") ||
+         PhTypeRegistry::isDerivedFrom(typeName, "GraphModelResource");
+}
+
 void applyArchive(PhResource &resource, const PhArchive &overrides) {
   if (!overrides.isObject() || overrides.size() == 0)
     return;
@@ -835,6 +843,7 @@ bool PhAssetServer::reimport(const std::string &assetPath) {
     result.assets.front().asset.originalName = previous.originalName;
   }
   // Keep the original id so every existing reference stays valid.
+  std::vector<std::string> registered;
   for (auto &imported : result.assets) {
     if (imported.assetPath == previous.source ||
         canonicalPath(imported.assetPath) == canonicalPath(assetPath)) {
@@ -845,10 +854,38 @@ bool PhAssetServer::reimport(const std::string &assetPath) {
     }
     imported.asset.importer = importer->name();
     imported.asset.importOptions = previous.importOptions;
-    if (imported.asset.save(imported.assetPath))
-      loadAsset(imported.assetPath);
+    if (!imported.asset.save(imported.assetPath))
+      continue;
+    loadAsset(imported.assetPath);
+    registered.push_back(imported.assetPath);
+    readOpenAgain(imported.asset);
   }
+  notifyChanged(registered);
   return true;
+}
+
+void PhAssetServer::readOpenAgain(const PhAsset &asset) {
+  PhResourceServer *rs = resourceServer();
+  const auto open = rs ? rs->findById(asset.id) : nullptr;
+  if (!open || isDocument(asset.typeName))
+    return;
+  // Of another type now (a plugin that knows the format was turned on): the
+  // next to open it gets that.
+  if (open->typeInfo() != PhTypeRegistry::findType(asset.typeName)) {
+    rs->forget(asset.id);
+    return;
+  }
+  // One that could not be read is not reloaded but loaded.
+  if (open->loadStatus() == PhResourceStatus::Failed)
+    open->requestLoad();
+  else
+    rs->queueReload(asset.id);
+}
+
+bool PhAssetServer::isReimportable(const std::string &assetPath) const {
+  const PhAsset *asset = findByPath(assetPath);
+  return asset && !asset->importer.empty() && !mountFor(assetPath) &&
+         !isDocument(asset->typeName);
 }
 
 bool PhAssetServer::setOrigin(const std::string &assetPath,

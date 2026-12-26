@@ -10,6 +10,8 @@
 #include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <os/PhFilePath.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <scene/3d/PhFileImporter3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
@@ -245,6 +247,74 @@ TEST_F(PhAssetLabelsTest, AModelSlowToReadIsConvertedInTheBackground) {
 
   assets->unloadAsset((root + "/Arm.asset").toStdString());
   Ph3dCodecs().remove("test-slow");
+}
+
+// The model was exported again under its name: reimported, it is listed with
+// the parts it has now, and what was changed on them here is still changed.
+TEST_F(PhAssetLabelsTest, AReimportedModelIsWhatItsFileHolds) {
+  class ExportCodec : public Ph3dCodecInterface {
+  public:
+    const char *name() const override { return "test-export"; }
+    const std::vector<std::string> &extensions() const override {
+      static const std::vector<std::string> extensions{"obj"};
+      return extensions;
+    }
+    bool decode(const std::string &, Ph3dDecodeResult &out,
+                const Ph3dDecodeParams &) const override {
+      out = file;
+      return true;
+    }
+    Ph3dDecodeResult file;
+  };
+  const auto primitive = [](const char *key) {
+    Ph3dDecodePrimitive made;
+    made.key = key;
+    made.material = 0;
+    made.mesh.vertices.resize(3);
+    return made;
+  };
+
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString root = dir.filePath("project");
+  std::filesystem::create_directories(root.toStdString());
+  const QString source = dir.filePath("Arm.obj");
+  std::ofstream(source.toStdString()) << "x";
+  auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
+  auto &resources = PhEngine::instance().getSubsystem<PhResourceServer>();
+  const auto codec = std::make_shared<ExportCodec>();
+  codec->file.materials.resize(1);
+  codec->file.materials[0].key = "Paint";
+  codec->file.primitives = {primitive("Body")};
+  Ph3dCodecs().add(codec);
+  model.setAssetServer(&assets);
+  model.setResourceServer(&resources);
+  model.setRootPath(root);
+  ASSERT_TRUE(model.importAsReference(source));
+
+  const QString asset = root + "/Arm.asset";
+  const auto container = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+      assets.openAsset(asset.toStdString()));
+  ASSERT_NE(container, nullptr);
+  const auto paint = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      container->findMaterial("materials/Paint"));
+  ASSERT_NE(paint, nullptr);
+  paint->setBaseMetalness(0.25f);
+
+  codec->file.primitives = {primitive("Body"), primitive("Hand")};
+  codec->file.materials[0].baseMetalness = 0.75f;
+  codec->file.materials[0].specularRoughness = 0.125f;
+  EXPECT_FALSE(model.hasPath(asset + "#mesh:meshes/Hand"));
+  model.reimportInteractive(asset);
+  EXPECT_TRUE(model.hasPath(asset + "#mesh:meshes/Hand"));
+  EXPECT_EQ(assets.openAsset(asset.toStdString()), container);
+  EXPECT_EQ(container->findMaterial("materials/Paint"), paint);
+  EXPECT_FLOAT_EQ(paint->specularRoughness(), 0.125f) << "as in the file";
+  EXPECT_FLOAT_EQ(paint->baseMetalness(), 0.25f) << "as it was set here";
+  EXPECT_TRUE(assets.isAssetModified(asset.toStdString()));
+
+  Ph3dCodecs().remove("test-export");
+  assets.unloadProjectAssets();
 }
 
 // A search that nothing matched took the project's own folder out of the tree

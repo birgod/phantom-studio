@@ -1752,6 +1752,7 @@ std::string PhMujocoContainer3dResource::flexMaterialId(int flexIndex) {
 }
 
 bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
+  setOwnSource(path);
   if (!looksLikeMjcf(path))
     return false;
 

@@ -101,21 +101,31 @@ void PhVrmContainer3dResource::finishInstance(PhNode3d &root) const {
 }
 
 std::shared_ptr<PhMaterial3dResource>
-PhVrmContainer3dResource::createMaterial(size_t index,
+PhVrmContainer3dResource::createMaterial(size_t index, const std::string &id,
                                          const Ph3dDecodeMaterial &decoded,
                                          const TextureOf &textureOf) {
   const auto model = vrm();
   if (!model || index >= model->materials.size() || !model->materials[index])
     return nullptr;
   auto material = PhVrmMToonMaterial3dResource::fromVrm(
-      *model->materials[index], textureOf);
-  auto outline = std::make_shared<PhVrmMToonOutlineMaterial3dResource>();
+      *model->materials[index], textureOf,
+      part<PhVrmMToonMaterial3dResource>("mat:" + id));
+  const std::string outlineId =
+      "materials/" + std::to_string(index) + "/outline";
+  auto outline = part<PhVrmMToonOutlineMaterial3dResource>("mat:" + outlineId);
   outline->setSurface(PhRef<PhVrmMToonMaterial3dResource>(material));
   const std::string name =
       decoded.name.empty() ? "Material " + std::to_string(index) : decoded.name;
-  addMaterial("materials/" + std::to_string(index) + "/outline",
-              name + " Outline", std::move(outline));
+  addMaterial(outlineId, name + " Outline", std::move(outline));
   return material;
+}
+
+void PhVrmContainer3dResource::onReload() {
+  {
+    const std::lock_guard lock(_mutex);
+    _modelPath.clear();
+  }
+  PhSceneContainer3dResource::onReload();
 }
 
 Ph3dCodecInterface *

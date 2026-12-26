@@ -1936,6 +1936,62 @@ TEST(PhAssetOverridesTest, ReimportKeepsTheEdits) {
   EXPECT_EQ(kept.find("magFilter")->asString(), "Nearest") << kept.toJson();
 }
 
+// What a scene shows of it is the file as it is now, and what was changed on it
+// by hand, saved or not, still is.
+TEST(PhAssetOverridesTest, WhatIsOpenIsReadAgainByAReimport) {
+  TempProject p;
+  const fs::path png = p.root / "label.png";
+  const auto paint = [](const fs::path &path, int width) {
+    return PhWriteImage(
+        path.string(),
+        *PhImage::createSolid(width, 4, PhColor(1.0f, 0.0f, 0.0f, 1.0f)));
+  };
+  ASSERT_TRUE(paint(png, 8));
+  const std::string asset = (p.assets / "label.asset").string();
+  Session session(p.assets);
+  ASSERT_TRUE(
+      session.as.importAsset(png.string(), p.assets.string()).succeeded);
+  const auto texture = std::dynamic_pointer_cast<PhImageTextureResource>(
+      session.as.openAsset(asset));
+  ASSERT_NE(texture, nullptr);
+  ASSERT_TRUE(texture->waitLoaded(std::chrono::seconds(5)));
+  ASSERT_EQ(texture->image()->width(), 8);
+  texture->setMagFilter(PhTextureFilter::Nearest);
+
+  ASSERT_TRUE(paint(p.assets / "label.png", 16));
+  EXPECT_TRUE(session.as.isReimportable(asset));
+  ASSERT_TRUE(session.as.reimport(asset));
+  session.rs.processQueuedReloads();
+  ASSERT_TRUE(session.rs.waitForLoads(std::chrono::seconds(5)));
+  EXPECT_EQ(session.as.openAsset(asset), texture);
+  EXPECT_EQ(texture->image()->width(), 16);
+  EXPECT_EQ(texture->magFilter(), PhTextureFilter::Nearest);
+}
+
+// A text is edited as a whole: reading it again would lose what is not saved.
+TEST(PhAssetOverridesTest, AReimportLeavesAnOpenTextAsItIsEdited) {
+  TempProject p;
+  const fs::path file = p.root / "external" / "notes.txt";
+  std::ofstream(file) << "from the file";
+  const std::string asset = (p.assets / "notes.asset").string();
+  Session session(p.assets);
+  ASSERT_TRUE(
+      session.as.importAsset(file.string(), p.assets.string()).succeeded);
+  const auto text =
+      std::dynamic_pointer_cast<PhTextResource>(session.as.openAsset(asset));
+  ASSERT_NE(text, nullptr);
+  text->setText("not saved yet");
+
+  EXPECT_FALSE(session.as.isReimportable(asset)) << "nothing to offer";
+  EXPECT_TRUE(session.as.reimport(asset));
+  session.rs.processQueuedReloads();
+  EXPECT_EQ(text->text(), "not saved yet");
+
+  const std::string made = (p.assets / "made.asset").string();
+  ASSERT_TRUE(session.as.createAsset("PbrMaterial3dResource", made));
+  EXPECT_FALSE(session.as.isReimportable(made));
+}
+
 // ── Whether an asset needs saving ───────────────────────────────────────────
 
 // Asked of the asset -- would saving it write anything? -- not of what was done

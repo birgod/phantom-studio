@@ -99,6 +99,9 @@ public:
   void keepWithinBudget();
 
   void destroy(const std::string &id);
+  // The id is free for another resource; what holds the one it was keeps it as
+  // it is (destroy() empties it).
+  void forget(const std::string &id);
   void destroyAll();
 
   std::shared_ptr<PhResource> findById(const std::string &id) const;

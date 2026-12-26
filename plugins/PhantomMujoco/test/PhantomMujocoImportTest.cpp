@@ -93,6 +93,24 @@ TEST(PhantomMujocoImportTest, DeclinesNonMjcfXml) {
   EXPECT_EQ(root, nullptr);
 }
 
+TEST(PhantomMujocoImportTest, AModelIsReadAgainByAReload) {
+  const auto path =
+      std::filesystem::temp_directory_path() / "phantom_mujoco_again.xml";
+  const auto write = [&](const char *geoms) {
+    std::ofstream(path) << "<mujoco><worldbody>" << geoms
+                        << "</worldbody></mujoco>";
+  };
+  write(R"(<geom type="sphere" size="1"/>)");
+  PhMujocoContainer3dResource visuals;
+  ASSERT_TRUE(visuals.loadSource(path.string()));
+  visuals.load();
+  EXPECT_EQ(visuals.meshCount(), 1u);
+  write(R"(<geom type="sphere" size="1"/><geom type="box" size="1 2 3"/>)");
+  visuals.reload();
+  EXPECT_EQ(visuals.meshCount(), 2u);
+  std::filesystem::remove(path);
+}
+
 TEST(PhantomMujocoImportTest,
      ImportsOfficialHundredHumanoidsWithSharedResources) {
   PhMujocoContainer3dResource visuals;

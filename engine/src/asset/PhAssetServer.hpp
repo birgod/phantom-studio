@@ -133,8 +133,15 @@ public:
                      PhAssetMode mode = PhAssetMode::Copy) const;
 
   // Re-run the importer that produced this asset, with the options it was
-  // imported with. Keeps the asset's id so existing references survive.
+  // imported with. Keeps the asset's id so existing references survive. What
+  // is open of it is read again at the next safe point
+  // (PhResourceServer::queueReload), its edits staying -- but for a text, a
+  // graph or a scene, whose edits are the file: PhResource::reload() is what
+  // drops those.
   bool reimport(const std::string &assetPath);
+  // Whether that has something to do for it: a file made it that is not itself
+  // what is edited here, and it is not a plugin's.
+  bool isReimportable(const std::string &assetPath) const;
 
   // Say where an asset is from, and write that into its .asset.
   bool setOrigin(const std::string &assetPath, const PhAssetOrigin &origin);
@@ -354,6 +361,8 @@ private:
   // compared (nothing has been done to it yet).
   PendingSave pendingSave(const std::string &canonicalPath,
                           bool forSaving = false);
+  // What is open of a reimported asset takes what its file is now.
+  void readOpenAgain(const PhAsset &asset);
   // Tell an open resource where its file went, without that reading as an
   // edit on the next save.
   void followSourceMove(const std::string &assetId, PhResource &resource,

@@ -293,6 +293,32 @@ TEST(Urdf, LinksSitWhereTfWouldPutThem) {
       expected.block<3, 3>(0, 0), 1e-5f));
 }
 
+TEST(Urdf, IsReadAgainByAReload) {
+  TempTree tree;
+  const auto robot = [&](const char *links) {
+    return tree.write("arm.urdf",
+                      std::string("<robot name=\"arm\">") + links + "</robot>");
+  };
+  const char *kBase = R"(<link name="base"><visual><geometry>
+    <box size="1 1 1"/></geometry></visual></link>)";
+  const char *kHand = R"(<link name="hand"><visual><geometry>
+    <sphere radius="1"/></geometry></visual></link>)";
+  const fs::path urdf = robot(kBase);
+  PhUrdfContainer3dResource visuals;
+  ASSERT_TRUE(visuals.loadSource(urdf.string()));
+  visuals.load();
+  const std::string hand = PhUrdfContainer3dResource::visualMeshId("hand", 0);
+  EXPECT_EQ(visuals.findMesh(hand), nullptr);
+  robot((std::string(kBase) + kHand).c_str());
+  visuals.reload();
+  EXPECT_NE(visuals.findMesh(hand), nullptr);
+
+  // One it cannot read leaves it as it is.
+  robot("<link name=");
+  visuals.reload();
+  EXPECT_NE(visuals.findMesh(hand), nullptr);
+}
+
 TEST(Urdf, MeshesTurnIntoTheScenesAxesAndScale) {
   TempTree tree;
   tree.write("bot/package.xml", packageXml("bot"));

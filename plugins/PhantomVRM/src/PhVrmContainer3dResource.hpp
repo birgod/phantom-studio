@@ -15,8 +15,8 @@
 // (PhVrmSpringBoneComponent3d), and MToon materials with their outlines.
 class PhVrmContainer3dResource : public PhSceneContainer3dResource {
 public:
-  // What VRM adds, read from the file the contents came from (once per file);
-  // null when that is no VRM.
+  // What VRM adds, read from the file the contents came from (once per read of
+  // it); null when that is no VRM.
   std::shared_ptr<const PhVrmModel> vrm() const;
   // Where the glTF node of that index stands in a model built from here
   // (getNodePath); empty for none.
@@ -29,8 +29,10 @@ protected:
   // MToon for each material the VRM draws so, and its outline beside it
   // ("materials/<i>/outline").
   std::shared_ptr<PhMaterial3dResource>
-  createMaterial(size_t index, const Ph3dDecodeMaterial &decoded,
+  createMaterial(size_t index, const std::string &id,
+                 const Ph3dDecodeMaterial &decoded,
                  const TextureOf &textureOf) override;
+  void onReload() override;
 
 private:
   mutable std::mutex _mutex;

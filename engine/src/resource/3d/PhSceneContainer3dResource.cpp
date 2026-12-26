@@ -60,6 +60,10 @@ struct PhSceneContainer3dResource::Impl {
   bool gpuReady = false;
   // The file read last: what a mesh or an image let go is read back from.
   std::string sourcePath;
+  // The file it is of, read or not: what a reload reads.
+  std::string givenPath;
+  // A format of its own reads it (setOwnSource).
+  bool ownSource = false;
   // One read of the file at a time, however many let-go parts ask at once.
   std::mutex refillMutex;
   std::map<std::string, PhVariant> variants;
@@ -333,6 +337,8 @@ PhSceneContainer3dResource::createFor(const std::string &path) {
 }
 
 bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {
+  _impl->givenPath = filepath;
+  _impl->ownSource = false;
   if (!codecFor(filepath) && !isCooked(filepath)) {
     const std::string extension =
         PhFilePath::toUtf8(PhFilePath::fromUtf8(filepath).extension());
@@ -398,28 +404,58 @@ void PhSceneContainer3dResource::setVariants(
   if (_impl->variants == variants)
     return;
   _impl->variants = std::move(variants);
-  if (_impl->loaded && !_impl->sourcePath.empty()) {
-    Ph3dDecodeResult result;
-    if (decode(_impl->sourcePath, result)) {
-      const auto apply = [&] {
-        const std::lock_guard lock(_impl->refillMutex);
-        for (const Entry &entry : resourceEntries())
-          _impl->parts[entry.id] = entry.resource;
-        applyDecodeResult(std::move(result));
-      };
-      // What was changed on the parts is on them again after.
-      if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
-        assets->changeParts(*this, apply);
-      else
-        apply();
-    } else {
-      PH_LOG_ERROR("PhSceneContainer3dResource: could not read '{}' again for "
-                   "another variant of it",
-                   _impl->sourcePath);
-    }
-  }
+  if (_impl->loaded && !_impl->sourcePath.empty())
+    readAgain();
   notifyPropertyChanged("variants");
   notifyPropertyChanged("variantSets");
+}
+
+bool PhSceneContainer3dResource::readAgain() {
+  Ph3dDecodeResult result;
+  if (!decode(_impl->givenPath, result)) {
+    PH_LOG_ERROR("PhSceneContainer3dResource: could not read '{}' again; it "
+                 "stays as it was",
+                 _impl->givenPath);
+    return false;
+  }
+  changeContents([&] {
+    const std::lock_guard lock(_impl->refillMutex);
+    for (const Entry &entry : resourceEntries())
+      _impl->parts[entry.id] = entry.resource;
+    _impl->sourcePath = _impl->givenPath;
+    applyDecodeResult(std::move(result));
+  });
+  return true;
+}
+
+void PhSceneContainer3dResource::changeContents(
+    const std::function<void()> &change) {
+  if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
+    assets->changeParts(*this, change);
+  else
+    change();
+}
+
+void PhSceneContainer3dResource::onReload() {
+  if (_impl->givenPath.empty())
+    return;
+  if (_impl->ownSource)
+    changeContents([this] { loadSource(std::string(_impl->givenPath)); });
+  else if (!readAgain())
+    return;
+  notifyPropertyChanged("variantSets");
+}
+
+void PhSceneContainer3dResource::sourceMoved(const std::string &newPath) {
+  const std::lock_guard lock(_impl->refillMutex);
+  _impl->givenPath = newPath;
+  if (!_impl->sourcePath.empty())
+    _impl->sourcePath = newPath;
+}
+
+void PhSceneContainer3dResource::setOwnSource(const std::string &path) {
+  _impl->givenPath = path;
+  _impl->ownSource = true;
 }
 
 bool PhSceneContainer3dResource::canRefillContent() const {
@@ -589,8 +625,8 @@ void PhSceneContainer3dResource::finishInstance(PhNode3d & /*root*/) const {}
 
 std::shared_ptr<PhMaterial3dResource>
 PhSceneContainer3dResource::createMaterial(
-    size_t /*index*/, const Ph3dDecodeMaterial & /*decoded*/,
-    const TextureOf & /*textureOf*/) {
+    size_t /*index*/, const std::string & /*id*/,
+    const Ph3dDecodeMaterial & /*decoded*/, const TextureOf & /*textureOf*/) {
   return nullptr;
 }
 
@@ -698,13 +734,10 @@ void PhSceneContainer3dResource::onEnable() {
 
 void PhSceneContainer3dResource::onDisable() {}
 
-template <typename T>
-std::shared_ptr<T>
-PhSceneContainer3dResource::part(const std::string &id) const {
-  if (const auto it = _impl->parts.find(id); it != _impl->parts.end())
-    if (auto kept = std::dynamic_pointer_cast<T>(it->second))
-      return kept;
-  return std::make_shared<T>();
+std::shared_ptr<PhResource>
+PhSceneContainer3dResource::partBefore(const std::string &id) const {
+  const auto it = _impl->parts.find(id);
+  return it == _impl->parts.end() ? nullptr : it->second;
 }
 
 bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
@@ -760,7 +793,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     const std::string index = std::to_string(i);
     materialIds[i] = "materials/" + materialNames[i];
     const std::string name = src.name.empty() ? "Material " + index : src.name;
-    if (auto own = createMaterial(i, src, textureOf)) {
+    if (auto own = createMaterial(i, materialIds[i], src, textureOf)) {
       addMaterial(materialIds[i], name, std::move(own));
       continue;
     }

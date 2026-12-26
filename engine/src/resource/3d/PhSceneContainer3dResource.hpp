@@ -149,6 +149,7 @@ public:
   createFor(const std::string &path);
 
   bool loadFromFile(const std::string &filepath);
+  void sourceMoved(const std::string &newPath) override;
   // Which of the versions the file offers of its parts are taken, by the names
   // variantSets() has; what is not named is as the file says. A loaded one is
   // read again: a part the file still has is the same resource as before, so
@@ -232,15 +233,28 @@ protected:
   // binary) answers with that one.
   virtual Ph3dCodecInterface *codecFor(const std::string &path) const;
   // The material made of the file's material `index`, for a format with its
-  // own (a VRM's MToon); null for the engine's PBR one. `textureOf` finds a
-  // texture by its index in the file (Ph3dDecodeTexture::source). The file's
-  // path is sourcePath() by then.
+  // own (a VRM's MToon); null for the engine's PBR one. It is published as
+  // `id` ("materials/..."): the one it had before the file was read again is
+  // part<T>("mat:" + id). `textureOf` finds a texture by its index in the file
+  // (Ph3dDecodeTexture::source). The file's path is sourcePath() by then.
   using TextureOf =
       std::function<std::shared_ptr<PhTextureResource>(int source)>;
   virtual std::shared_ptr<PhMaterial3dResource>
-  createMaterial(size_t index, const Ph3dDecodeMaterial &decoded,
-                 const TextureOf &textureOf);
+  createMaterial(size_t index, const std::string &id,
+                 const Ph3dDecodeMaterial &decoded, const TextureOf &textureOf);
 
+  // The part that was published under `id` before the file was read again, to
+  // take what it is now: what shows it goes on showing it. A new one when there
+  // was none of that type.
+  template <typename T> std::shared_ptr<T> part(const std::string &id) const {
+    if (auto before = std::dynamic_pointer_cast<T>(partBefore(id)))
+      return before;
+    return std::make_shared<T>();
+  }
+
+  // The file is read again, the parts and their edits staying what they were.
+  // One that cannot be read leaves the contents as they are.
+  void onReload() override;
   void onEnable() override;
   void onDisable() override;
 
@@ -251,15 +265,20 @@ protected:
                         const std::string &materialId);
 
   // For subclasses that fill the container from a format the 3D codecs do not
-  // cover (a plugin importer, say) instead of going through loadFromFile.
+  // cover (a plugin importer, say) instead of going through loadFromFile. Its
+  // loadSource() says first where it reads from: a reload calls it again, and
+  // its parts are then new ones, which what was built before does not show.
+  void setOwnSource(const std::string &path);
   void markSceneContentsLoaded();
 
 private:
   bool applyDecodeResult(Ph3dDecodeResult &&result);
   bool decode(const std::string &path, Ph3dDecodeResult &result) const;
-  // The part of the name the file had before it was read again, which takes
-  // what it is now; a new one otherwise.
-  template <typename T> std::shared_ptr<T> part(const std::string &id) const;
+  // Reads the file again, for its parts to take what they are now.
+  bool readAgain();
+  // `change`, with what was changed on the parts by hand on them again after.
+  void changeContents(const std::function<void()> &change);
+  std::shared_ptr<PhResource> partBefore(const std::string &id) const;
   // The file's nodes under `root`, and its skins and animations, which name
   // the nodes by path under it.
   void addHierarchy(Node root, const Ph3dDecodeResult &result);

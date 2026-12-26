@@ -77,10 +77,12 @@ public:
 
   PhVrmMToonMaterial3dResource();
 
-  // As a VRM describes it, its textures found by glTF index.
+  // As a VRM describes it, its textures found by glTF index: `material` made
+  // so, or a new one.
   static std::shared_ptr<PhVrmMToonMaterial3dResource> fromVrm(
       const PhVrmMToon &mtoon,
-      const std::function<std::shared_ptr<PhTextureResource>(int)> &textureOf);
+      const std::function<std::shared_ptr<PhTextureResource>(int)> &textureOf,
+      std::shared_ptr<PhVrmMToonMaterial3dResource> material = nullptr);
 
   // Another of the same, for one avatar alone (an expression tinting it).
   std::shared_ptr<PhVrmMToonMaterial3dResource> copy() const;

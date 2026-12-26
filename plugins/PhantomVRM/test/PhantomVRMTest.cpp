@@ -176,6 +176,35 @@ TEST(PhVrmContainer3dResource, AFileReadOutsideTheAssetsIsAVrmToo) {
   fs::remove(path);
 }
 
+// Exported again under its name: an avatar standing in a scene is drawn with
+// the materials it had, which take what the file says now.
+TEST(PhVrmContainer3dResource, ReadAgainItsMaterialsStayTheOnesInUse) {
+  const fs::path path = writeGlb("PhantomVRMTest-again.vrm", legacySkeleton());
+  PhVrmContainer3dResource container;
+  ASSERT_TRUE(container.loadFromFile(PhFilePath::toUtf8(path)));
+  container.load();
+  const auto model = container.vrm();
+  std::vector<std::shared_ptr<PhMaterial3dResource>> before;
+  for (const auto &entry : container.materials())
+    before.push_back(entry.material);
+  ASSERT_FALSE(before.empty());
+  std::shared_ptr<PhVrmMToonMaterial3dResource> toon;
+  for (const auto &material : before)
+    if (!toon)
+      toon = std::dynamic_pointer_cast<PhVrmMToonMaterial3dResource>(material);
+  ASSERT_NE(toon, nullptr);
+  const bool twoSided = toon->doubleSided();
+  toon->setDoubleSided(!twoSided);
+
+  container.reload();
+  EXPECT_NE(container.vrm(), model) << "read again too";
+  ASSERT_EQ(container.materials().size(), before.size());
+  for (size_t i = 0; i < before.size(); ++i)
+    EXPECT_EQ(container.materials()[i].material, before[i]) << i;
+  EXPECT_EQ(toon->doubleSided(), twoSided);
+  fs::remove(path);
+}
+
 TEST(PhVrmContainer3dResource, AGlbWithoutVrmIsAPlainModel) {
   Json json = legacySkeleton();
   json.remove("extensions");
