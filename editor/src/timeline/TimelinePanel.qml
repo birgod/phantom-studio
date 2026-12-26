@@ -89,6 +89,21 @@ Rectangle {
     // How far the selected keys are being dragged, in seconds; after they are let
     // go too, until the snapshot with them moved.
     property real keysBy: 0
+    // And stretched: how many times as far from `keysAbout` they are.
+    property real keysScale: 1
+    property real keysAbout: 0
+    // From the first of the selected keys to the last; null when they are at one
+    // time, or cannot be moved.
+    readonly property var keysSpan: {
+        if (!editable || selKeys.length < 2) return null;
+        var first = Infinity, last = -Infinity;
+        for (var i = 0; i < selKeys.length; ++i) {
+            var t = keyTime(selKeys[i]);
+            first = Math.min(first, t);
+            last = Math.max(last, t);
+        }
+        return last - first > 1e-6 ? { first: first, last: last } : null;
+    }
     // A rubber band over keys, in what it is drawn on: {x0, y0, x1, y1, before},
     // `before` the keys selected as it began; null when there is none.
     property var band: null
@@ -298,13 +313,33 @@ Rectangle {
     function extendsSelection(mouse) {
         return (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0;
     }
+    function keyClip(k) {
+        var t = trackData[k.track];
+        return t && t.clips[k.clip] || { start: 0, timeScale: 1 };
+    }
+    function keyTime(k) { return keyClip(k).start + k.local / keyClip(k).timeScale; }
+    // Where a key is drawn: a selected one goes along with a drag.
+    function shownTime(time, selected) {
+        return selected ? keysAbout + (time - keysAbout) * keysScale + keysBy : time;
+    }
+    function settleKeys() { keysBy = 0; keysScale = 1; }
+    // How far they can be stretched about a time: the first stays inside its
+    // clip's start.
+    function keysReach(about) {
+        var reach = Infinity;
+        for (var i = 0; i < selKeys.length; ++i) {
+            var before = about - keyTime(selKeys[i]);
+            if (before > 1e-6)
+                reach = Math.min(reach, (about - keyClip(selKeys[i]).start) / before);
+        }
+        return reach;
+    }
     // The first of the selected keys, from where its clip begins: how far back
     // they can go.
     function keysRoom() {
         var room = Infinity;
         for (var i = 0; i < selKeys.length; ++i)
-            room = Math.min(room, selKeys[i].local
-                                  / trackData[selKeys[i].track].clips[selKeys[i].clip].timeScale);
+            room = Math.min(room, selKeys[i].local / keyClip(selKeys[i]).timeScale);
         return room;
     }
     function moveSelectedKeys() {
@@ -387,7 +422,7 @@ Rectangle {
         if (json !== trackJson) {
             trackJson = json;
             trackData = timelineModel.tracks;
-            keysBy = 0;
+            settleKeys();
             if (selKeys.length) selKeys = presentKeys(selKeys);
         }
         var cjson = JSON.stringify(timelineModel.candidates);
@@ -555,7 +590,7 @@ Rectangle {
         }
         // They are drawn where they are now, by the snapshot this comes after.
         function onKeysPlaced(keys) {
-            root.keysBy = 0;
+            root.settleKeys();
             root.selKeys = root.presentKeys(keys);
             for (var i = 0; i < keys.length && !root.graphMode; ++i)
                 if (!root.isExpanded(keys[i].track)) root.toggleExpanded(keys[i].track);
@@ -1147,6 +1182,79 @@ Rectangle {
                         timelineModel.playhead = root.placeOfX(mouse.x + lanesView.contentX, mouse.modifiers);
                 }
             }
+
+            // How far the selected keys reach: either end is dragged to have them
+            // closer together or farther apart, the other staying where it is.
+            Item {
+                id: keysSpan
+                visible: root.keysSpan !== null
+                readonly property var span: root.keysSpan || ({ first: 0, last: 0 })
+                readonly property real from: root.xOf(root.shownTime(span.first, true)) - lanesView.contentX
+                readonly property real to: root.xOf(root.shownTime(span.last, true)) - lanesView.contentX
+                Rectangle {
+                    x: keysSpan.from
+                    width: keysSpan.to - keysSpan.from
+                    height: 3
+                    color: theme.color.timeline.clipSelected
+                    opacity: 0.6
+                }
+                Repeater {
+                    model: 2
+                    Item {
+                        id: spanEnd
+                        objectName: index ? "keysLast" : "keysFirst"
+                        x: (index ? keysSpan.to : keysSpan.from) - width / 2
+                        width: 12
+                        height: 12
+                        Rectangle {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 5; height: parent.height; radius: 1
+                            color: theme.color.timeline.clipSelected
+                        }
+                        MouseArea {
+                            id: spanArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.SizeHorCursor
+                            property real pressX: 0
+                            property real end: 0
+                            property real reach: 1
+                            property bool dragging: false
+                            property var edges: []
+                            onPressed: function (mouse) {
+                                root.forceActiveFocus();
+                                root.settleKeys();
+                                end = index ? keysSpan.span.last : keysSpan.span.first;
+                                root.keysAbout = index ? keysSpan.span.first : keysSpan.span.last;
+                                reach = root.keysReach(root.keysAbout);
+                                pressX = mapToItem(ruler, mouse.x, 0).x;
+                                edges = root.snapEdges(-1, -1);
+                                dragging = false;
+                            }
+                            onPositionChanged: function (mouse) {
+                                if (!pressed) return;
+                                var dx = mapToItem(ruler, mouse.x, 0).x - pressX;
+                                if (!dragging && Math.abs(dx) < 3) return;
+                                dragging = true;
+                                var t = root.snapped(end + dx / root.pxPerSec, edges, mouse.modifiers);
+                                // Not onto one another, nor past the end that stays.
+                                root.keysScale = Math.min(reach, Math.max(0.01,
+                                    (t - root.keysAbout) / (end - root.keysAbout)));
+                            }
+                            onReleased: {
+                                root.snapTime = -1;
+                                if (root.keysScale !== 1)
+                                    timelineModel.stretchKeys(root.selKeys, root.keysAbout, root.keysScale);
+                            }
+                            onCanceled: { root.settleKeys(); root.snapTime = -1; }
+                        }
+                        PhToolTip {
+                            text: "Drag to stretch the selected keys"
+                            hovered: spanArea.containsMouse && !spanArea.pressed
+                        }
+                    }
+                }
+            }
         }
 
         // Track headers, scrolled with the lanes.
@@ -1732,7 +1840,7 @@ Rectangle {
                                                 lane.trackIndex, keyModel.clip, propLane.prop.path, keyModel.local)
                                             property bool dragging: false
                                             width: 14; height: 14
-                                            x: root.xOf(keyModel.time + (selected ? root.keysBy : 0)) - width / 2
+                                            x: root.xOf(root.shownTime(keyModel.time, selected)) - width / 2
                                             y: (root.propH - height) / 2
                                             z: selected ? 2 : 1
 
@@ -2012,6 +2120,7 @@ Rectangle {
                 function onGraphModeChanged() { if (root.graphMode) { graphView.fitValues(); graph.requestPaint(); } }
                 function onSelKeysChanged() { if (root.graphMode) graph.requestPaint(); }
                 function onKeysByChanged() { if (root.graphMode) graph.requestPaint(); }
+                function onKeysScaleChanged() { if (root.graphMode) graph.requestPaint(); }
             }
 
             Canvas {
@@ -2094,7 +2203,7 @@ Rectangle {
                                                                       curves[c].path, keys[j].local);
                             ctx.fillStyle = selected ? theme.color.timeline.clipSelected : curves[c].color;
                             ctx.beginPath();
-                            ctx.arc(gv.xAt(held ? d.liveTime : keys[j].time + (selected ? root.keysBy : 0)),
+                            ctx.arc(gv.xAt(held ? d.liveTime : root.shownTime(keys[j].time, selected)),
                                     gv.yAt(held ? d.liveValue : keys[j].value),
                                     selected ? 5 : 4, 0, 2 * Math.PI);
                             ctx.fill();

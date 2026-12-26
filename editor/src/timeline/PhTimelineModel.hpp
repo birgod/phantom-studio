@@ -221,6 +221,9 @@ public:
   // Keys are {track, clip, path, local}, `local` by the clip's own time. Moved
   // by as many seconds of the timeline.
   Q_INVOKABLE void moveKeys(const QVariantList &keys, double by);
+  // To `by` times as far from `about`, a time of the timeline.
+  Q_INVOKABLE void stretchKeys(const QVariantList &keys, double about,
+                               double by);
   Q_INVOKABLE void deleteKeys(const QVariantList &keys);
   // On the clipboard, and from it to the playhead: those of one track onto
   // `track`, else each onto the track of what it animates. Those of one

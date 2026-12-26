@@ -28,6 +28,11 @@ using Keys = std::vector<Key>;
 // first of them can go, which is where its clip begins; a key where one of them
 // comes to is replaced. `keys` are then where they are.
 PH_EDITOR_API bool move(PhTimeline &timeline, Keys &keys, double by);
+// Moves each to `by` times as far from `about`, a time of the timeline, as it
+// is: closer together below 1, farther apart above, and no farther than the
+// first of them can go. Not for 0 or less.
+PH_EDITOR_API bool stretch(PhTimeline &timeline, Keys &keys, double about,
+                           double by);
 PH_EDITOR_API bool remove(PhTimeline &timeline, const Keys &keys);
 // How each leads into the next one (PhTimelineEdits::setKeyInterp).
 PH_EDITOR_API bool setInterp(PhTimeline &timeline, const Keys &keys,

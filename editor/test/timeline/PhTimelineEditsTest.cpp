@@ -6,6 +6,7 @@
 #include <animation/PhTimeline.hpp>
 #include <reflection/PhVariant.hpp>
 
+#include <cmath>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -298,6 +299,52 @@ TEST(PhKeyEdits, SeveralKeysMoveTogether) {
                         {0, 0, "position", 0.0},
                         {0, 1, "opacity", 2.0}}));
   EXPECT_FALSE(PhKeyEdits::move(timeline, keys, -1.0));
+}
+
+TEST(PhKeyEdits, KeysAreStretchedAboutATime) {
+  PhTimeline timeline;
+  auto &track = timeline.addTrack(PhTimelineTrackKind::Animation);
+  track.clips.push_back(clipAt(1.0, 0.0));
+  for (const double time : {1.0, 2.0, 3.0, 5.0}) {
+    PhKeyframe key(time, time, PhKeyInterp::Bezier);
+    key.outTangent = 2.0;
+    track.clips[0].animation.setKeyframe("level", "float", 0, key);
+  }
+  // Twice as fast: at 2 on the timeline.
+  track.clips.push_back(clipAt(0.0, 0.0));
+  track.clips[1].timeScale = 2.0;
+  track.clips[1].animation.setKeyframe("level", "float", 0, {4.0, 0.0});
+
+  // On the timeline from 2, 3 and 4, and 2, about the first.
+  Keys keys{{0, 0, "level", 1.0},
+            {0, 0, "level", 2.0},
+            {0, 0, "level", 3.0},
+            {0, 1, "level", 4.0}};
+  ASSERT_TRUE(PhKeyEdits::stretch(timeline, keys, 2.0, 1.5));
+  EXPECT_EQ(keys, (Keys{{0, 0, "level", 1.0},
+                        {0, 0, "level", 2.5},
+                        {0, 0, "level", 4.0},
+                        {0, 1, "level", 4.0}}));
+  const auto &level = channelOf(timeline, "level", 0).keys();
+  ASSERT_EQ(level.size(), 4u);
+  EXPECT_EQ(level[1].value, 2.0);
+  EXPECT_NEAR(level[1].outTangent, 2.0 / 1.5, 1e-9) << "as much over more time";
+  EXPECT_EQ(level[3].time, 5.0) << "one that was not selected";
+  EXPECT_EQ(level[3].outTangent, 2.0);
+
+  // About the last, no farther than the first can go.
+  ASSERT_TRUE(PhKeyEdits::stretch(timeline, keys, 5.0, 10.0));
+  EXPECT_NEAR(keys[0].time, 0.0, 1e-9);
+  EXPECT_NEAR(keys[1].time, 2.0, 1e-9);
+  EXPECT_NEAR(keys[2].time, 4.0, 1e-9);
+  EXPECT_NEAR(keys[3].time, 2.0, 1e-9);
+
+  const Keys before = keys;
+  for (const double by : {1.0, 0.0, -1.0, std::nan("")})
+    EXPECT_FALSE(PhKeyEdits::stretch(timeline, keys, 1.0, by)) << by;
+  Keys alone{keys[0]};
+  EXPECT_FALSE(PhKeyEdits::stretch(timeline, alone, 1.0, 3.0)) << "it is there";
+  EXPECT_EQ(keys, before);
 }
 
 TEST(PhKeyEdits, KeysAreCopiedAsTextAndPasted) {

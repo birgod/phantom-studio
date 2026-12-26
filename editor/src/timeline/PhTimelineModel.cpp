@@ -1338,6 +1338,17 @@ void PhTimelineModel::moveKeys(const QVariantList &keys, double by) {
   });
 }
 
+void PhTimelineModel::stretchKeys(const QVariantList &keys, double about,
+                                  double by) {
+  postKeysEdit(
+      [stretched = keysOf(keys), about, by](PhScene &, PhTimeline &tl,
+                                            PhKeyEdits::Keys &placed) mutable {
+        const bool changed = PhKeyEdits::stretch(tl, stretched, about, by);
+        placed = stretched;
+        return changed;
+      });
+}
+
 void PhTimelineModel::deleteKeys(const QVariantList &keys) {
   postTimelineEdit([keys = keysOf(keys)](PhScene &, PhTimeline &tl) {
     return PhKeyEdits::remove(tl, keys);

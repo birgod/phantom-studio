@@ -69,51 +69,76 @@ PhKeyframe atRate(PhKeyframe frame, double rate) {
   return frame;
 }
 
-} // namespace
-
-bool move(PhTimeline &timeline, Keys &keys, double by) {
+// Puts each key where `timeOf(key, clip)` says, by the clip's own time, and has
+// its slopes as steep as `rate` makes them. `keys` are then where they are.
+template <typename F>
+bool place(PhTimeline &timeline, Keys &keys, double rate, F &&timeOf) {
   auto tracks = timeline.tracks();
-  double first = std::numeric_limits<double>::infinity();
-  for (const Key &key : keys)
-    if (const auto *clip = clipOf(tracks, key))
-      first = std::min(first, key.time / scaleOf(*clip));
-  if (!std::isfinite(first))
-    return false;
-  by = std::max(by, -first);
-  if (std::abs(by) < kKeyEpsilon)
+  const auto placed = [&](const Key &key) {
+    return std::max(0.0, timeOf(key, *clipOf(tracks, key)));
+  };
+  if (std::ranges::none_of(keys, [&](const Key &key) {
+        return clipOf(tracks, key) &&
+               std::abs(placed(key) - key.time) >= kKeyEpsilon;
+      }))
     return false;
 
   // All are taken out before the first is put back, which may be where another
   // of them was.
-  const auto timeOf = [&](const Key &key) {
-    return std::max(0.0, key.time + by * scaleOf(*clipOf(tracks, key)));
-  };
-  struct Moved {
+  struct Taken {
     Key key;
     size_t channel;
     PhKeyframe frame;
   };
-  std::vector<Moved> all;
+  std::vector<Taken> all;
   if (!take(tracks, keys,
             [&](const Key &key, size_t channel, const PhKeyframe &frame) {
-              all.push_back({key, channel, frame});
+              all.push_back({key, channel, atRate(frame, rate)});
             }))
     return false;
-  for (Moved &moved : all) {
-    moved.frame.time = timeOf(moved.key);
-    PhAnimationChannel &channel = clipOf(tracks, moved.key)
-                                      ->animation.findTrack(moved.key.path)
-                                      ->channel(moved.channel);
+  for (Taken &each : all) {
+    each.frame.time = placed(each.key);
+    PhAnimationChannel &channel = clipOf(tracks, each.key)
+                                      ->animation.findTrack(each.key.path)
+                                      ->channel(each.channel);
     for (size_t i = channel.keys().size(); i-- > 0;)
-      if (std::abs(channel.keys()[i].time - moved.frame.time) < kKeyEpsilon)
+      if (std::abs(channel.keys()[i].time - each.frame.time) < kKeyEpsilon)
         channel.removeKey(i);
-    channel.insertKey(moved.frame);
+    channel.insertKey(each.frame);
   }
   for (Key &key : keys)
     if (clipOf(tracks, key))
-      key.time = timeOf(key);
+      key.time = placed(key);
   timeline.setTracks(std::move(tracks));
   return true;
+}
+
+} // namespace
+
+bool move(PhTimeline &timeline, Keys &keys, double by) {
+  for (const Key &key : keys)
+    if (const auto *clip = clipOf(timeline.tracks(), key))
+      by = std::max(by, -key.time / scaleOf(*clip));
+  return place(timeline, keys, 1.0,
+               [by](const Key &key, const PhTimelineClip &clip) {
+                 return key.time + by * scaleOf(clip);
+               });
+}
+
+bool stretch(PhTimeline &timeline, Keys &keys, double about, double by) {
+  if (!std::isfinite(about) || !std::isfinite(by) || by <= 0.0)
+    return false;
+  for (const Key &key : keys)
+    if (const auto *clip = clipOf(timeline.tracks(), key)) {
+      const double before = about - (clip->start + key.time / scaleOf(*clip));
+      if (before > kKeyEpsilon)
+        by = std::min(by, std::max(1.0, (about - clip->start) / before));
+    }
+  return place(timeline, keys, 1.0 / by,
+               [about, by](const Key &key, const PhTimelineClip &clip) {
+                 const double from = (about - clip.start) * scaleOf(clip);
+                 return from + (key.time - from) * by;
+               });
 }
 
 bool remove(PhTimeline &timeline, const Keys &keys) {

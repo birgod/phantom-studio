@@ -788,9 +788,32 @@ TEST_F(PhTimelinePanelTest, SeveralKeysAreSelectedMovedAndPasted) {
   window.grabWindow();
   EXPECT_EQ(times(1), (Times{0.0, 1.0, 4.0}));
   EXPECT_EQ(times(2), (Times{1.0}));
+
+  // By an end of what they reach over, closer together and farther apart.
+  press(Qt::Key_A, Qt::ControlModifier);
+  const auto end = [&](const char *name) {
+    const QQuickItem *item = box(name);
+    return item->mapToScene({item->width() / 2, item->height() / 2}).toPoint();
+  };
+  ASSERT_TRUE(box("keysLast")->isVisible());
+  const QPoint last = end("keysLast");
+  drag(last, last - QPoint(240, 0), Qt::AltModifier);
+  window.grabWindow();
+  EXPECT_EQ(times(1), (Times{0.0, 0.5, 2.0}));
+  EXPECT_EQ(times(2), (Times{0.5}));
+  EXPECT_EQ(number("keysScale"), 1.0);
+  EXPECT_EQ(selected(), 4);
   if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
       !file.isEmpty())
     EXPECT_TRUE(window.grabWindow().save(file));
+  drag(end("keysLast"), last, Qt::AltModifier);
+  window.grabWindow();
+  EXPECT_EQ(times(1), (Times{0.0, 1.0, 4.0}));
+  // The first is at the beginning already.
+  drag(end("keysFirst") + QPoint(2, 0), end("keysFirst") - QPoint(100, 0),
+       Qt::AltModifier);
+  EXPECT_EQ(times(1), (Times{0.0, 1.0, 4.0}));
+  EXPECT_EQ(number("keysScale"), 1.0);
 
   // Copied and pasted at the playhead, each onto its own; what is selected
   // then is what was pasted. The tracks animate nothing here, so they are
