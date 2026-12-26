@@ -8,6 +8,7 @@
 #include "timeline/PhClipTimeline.hpp"
 #include "timeline/PhKeyables.hpp"
 #include "timeline/PhMotionPresets.hpp"
+#include "timeline/PhShapeMotions.hpp"
 #include "timeline/PhTextMotions.hpp"
 #include "timeline/PhTimelineEdits.hpp"
 #include "timeline/PhTimelineOwner.hpp"
@@ -1658,31 +1659,12 @@ constexpr std::pair<const char *, PhTextMotions::Animator::Unit> kTextUnits[] =
 
 } // namespace
 
-void PhTimelineModel::putTextMotion(const QString &motion, const QString &unit,
-                                    const QStringList &objectIds) {
-  auto rt = runtime();
-  const auto *found = PhTextMotions::find(motion.toStdString());
-  const auto *of = std::ranges::find_if(
-      kTextUnits, [&](const auto &each) { return unit == each.first; });
-  if (!rt || !_cs || _snapshot.readOnly || !found || of == std::end(kTextUnits))
-    return;
-  std::vector<std::string> ids;
-  for (const QString &id : objectIds)
-    ids.push_back(id.toStdString());
-  auto keys = std::make_shared<PhKeyEdits::Keys>();
-  rt->postTask([found, by = of->second, ids, keys, time = _playhead,
-                selected = _selected, cs = _cs,
-                name = "Edit " + _snapshot.name.toStdString()](PhScene &scene) {
-    auto placed = PhTextMotions::placed(scene, findOwner(scene, selected), ids,
-                                        *found, by, time, name);
-    *keys = std::move(placed.keys);
-    if (placed.step)
-      cs->execute(std::move(placed.step));
-  });
-  showEdited([this, keys] { tellPlaced(*keys); });
-}
-
-void PhTimelineModel::putCountUp(int number, const QStringList &objectIds) {
+void PhTimelineModel::putPlaced(
+    const QStringList &objectIds,
+    std::function<PhMotionSteps::Placed(PhScene &, PhObject *owner,
+                                        const std::vector<std::string> &,
+                                        double, std::string)>
+        make) {
   auto rt = runtime();
   if (!rt || !_cs || _snapshot.readOnly)
     return;
@@ -1690,16 +1672,46 @@ void PhTimelineModel::putCountUp(int number, const QStringList &objectIds) {
   for (const QString &id : objectIds)
     ids.push_back(id.toStdString());
   auto keys = std::make_shared<PhKeyEdits::Keys>();
-  rt->postTask([number, ids, keys, time = _playhead, selected = _selected,
-                cs = _cs,
+  rt->postTask([make = std::move(make), ids = std::move(ids), keys,
+                time = _playhead, selected = _selected, cs = _cs,
                 name = "Edit " + _snapshot.name.toStdString()](PhScene &scene) {
-    auto placed = PhTextMotions::countedUp(scene, findOwner(scene, selected),
-                                           ids, number, time, name);
+    auto placed = make(scene, findOwner(scene, selected), ids, time, name);
     *keys = std::move(placed.keys);
     if (placed.step)
       cs->execute(std::move(placed.step));
   });
   showEdited([this, keys] { tellPlaced(*keys); });
+}
+
+void PhTimelineModel::putTextMotion(const QString &motion, const QString &unit,
+                                    const QStringList &objectIds) {
+  const auto *found = PhTextMotions::find(motion.toStdString());
+  const auto *of = std::ranges::find_if(
+      kTextUnits, [&](const auto &each) { return unit == each.first; });
+  if (found && of != std::end(kTextUnits))
+    putPlaced(objectIds, [found, by = of->second](
+                             PhScene &scene, PhObject *owner, const auto &ids,
+                             double time, const std::string &name) {
+      return PhTextMotions::placed(scene, owner, ids, *found, by, time, name);
+    });
+}
+
+void PhTimelineModel::putCountUp(int number, const QStringList &objectIds) {
+  putPlaced(objectIds, [number](PhScene &scene, PhObject *owner,
+                                const auto &ids, double time,
+                                const std::string &name) {
+    return PhTextMotions::countedUp(scene, owner, ids, number, time, name);
+  });
+}
+
+void PhTimelineModel::putShapeMotion(const QString &motion,
+                                     const QStringList &objectIds) {
+  if (const auto *found = PhShapeMotions::find(motion.toStdString()))
+    putPlaced(objectIds, [found](PhScene &scene, PhObject *owner,
+                                 const auto &ids, double time,
+                                 const std::string &name) {
+      return PhShapeMotions::placed(scene, owner, ids, *found, time, name);
+    });
 }
 
 void PhTimelineModel::setLoop(bool loop) {
@@ -2188,6 +2200,7 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
   QStringList names;
   std::vector<const PhMotionPresets::Preset *> taken;
   bool hasText = false;
+  bool hasShapes = false;
   if (auto rt = runtime(); rt && !objectIds.isEmpty() && !_snapshot.readOnly)
     rt->runTaskSync([&](PhScene &scene) {
       std::vector<PhMotionPresets::Subject> subjects;
@@ -2205,8 +2218,12 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
         PhObject *obj = scene.findObjectById(id.toStdString());
         return obj && PhTextMotions::textOf(*obj);
       });
+      hasShapes = std::ranges::any_of(objectIds, [&](const QString &id) {
+        PhObject *obj = scene.findObjectById(id.toStdString());
+        return obj && !PhShapeMotions::shapesOf(*obj).empty();
+      });
     });
-  if (taken.empty() && !hasText) {
+  if (taken.empty() && !hasText && !hasShapes) {
     menu.addAction(names.isEmpty()
                        ? tr("Select what is to move")
                        : tr("%1 cannot be moved").arg(names.join(", ")))
@@ -2245,6 +2262,23 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
   if (hasText) {
     addTextMotionActions(menu, objectIds);
     addCountUpActions(menu, objectIds);
+  }
+  if (hasShapes)
+    addShapeMotionActions(menu, objectIds);
+}
+
+void PhTimelineModel::addShapeMotionActions(QMenu &menu,
+                                            const QStringList &objectIds) {
+  menu.addSeparator();
+  QMenu *sub = menu.addMenu(tr("Draw"));
+  const auto motions = PhShapeMotions::all();
+  for (size_t i = 0; i < motions.size(); ++i) {
+    if (i > 0 && motions[i].kind != motions[i - 1].kind)
+      sub->addSeparator();
+    sub->addAction(tr(motions[i].name), this,
+                   [this, objectIds, id = QString(motions[i].id)] {
+                     putShapeMotion(id, objectIds);
+                   });
   }
 }
 

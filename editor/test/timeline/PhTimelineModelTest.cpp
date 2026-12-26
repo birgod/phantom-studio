@@ -38,8 +38,10 @@
 #include <scene/composite/components/PhAnimationLayerComponent.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhLottieLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
+#include <scene/composite/components/PhShapePartLayerComponents.hpp>
 #include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
 #include <scene/composite/components/PhTextCounterLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
@@ -63,6 +65,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -2421,6 +2424,233 @@ TEST_F(PhTimelineModelTest, ANumberInATextCountsUp) {
   settle();
   EXPECT_EQ(commands->cursorPosition(), steps);
   EXPECT_EQ(layers[0]->nodeComponents().size(), 1u);
+}
+
+// The line of a shape is drawn, and then what is in it comes.
+TEST_F(PhTimelineModelTest, AShapeIsDrawnOnAndOff) {
+  using Shape = PhShapeLayerComponent;
+  auto composite = std::make_shared<PhSceneComposite>();
+  auto *canvas = composite->createLayer("Canvas");
+  canvas->setSize({1920.0f, 1080.0f});
+  canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f);
+  const auto shapeOn = [&](PhLayer *layer) {
+    layer->setSize({200.0f, 100.0f});
+    auto shape = std::make_shared<Shape>();
+    layer->addComponent(shape);
+    layer->addComponent(std::make_shared<PhRendererLayerComponent>());
+    shape->setFillColor(red);
+    return shape.get();
+  };
+  auto *lined = canvas->createChild("Lined");
+  Shape *line = shapeOn(lined);
+  line->setFill(Shape::Fill::None);
+  line->setLineWidth(4.0f);
+  line->setLineEnd(0.5f);
+  auto more = std::make_shared<PhShapeLineLayerComponent>();
+  lined->addComponent(more);
+  // Two shapes and what is none under one layer, at twice the size.
+  auto *logo = canvas->createChild("Logo");
+  logo->setScale({2.0f, 2.0f});
+  Shape *first = shapeOn(logo->createChild("First"));
+  first->setFillOpacity(0.8f);
+  logo->createChild("Empty");
+  // What a text goes along, and is not drawn itself.
+  logo->createChild("Way")->addComponent(std::make_shared<Shape>());
+  Shape *second = shapeOn(logo->createChild("Second"));
+  auto *hidden = logo->createChild("Hidden");
+  shapeOn(hidden);
+  hidden->setActive(false);
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  timeline->setAutoPlay(false);
+  auto *host = composite->createLayer("Timeline");
+  host->addComponent(timeline);
+  ASSERT_TRUE(scenes->registerScene(sceneName, composite));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  ASSERT_NE(runtime, nullptr);
+  model.setCommandServer(commands);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector{lined->id(), logo->id(), host->id()},
+                 PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  ASSERT_TRUE(model.hasTarget());
+  QVariantList placed;
+  QObject::connect(&model, &PhTimelineModel::keysPlaced, &model,
+                   [&](const QVariantList &keys) { placed = keys; });
+  const auto at = [&](double time) {
+    model.setPlayhead(time);
+    settle();
+  };
+  const QStringList targets = model.motionTargets(-1);
+  ASSERT_EQ(targets.size(), 2);
+
+  // A line goes to where it ended, and each of several does.
+  at(1.0);
+  const size_t steps = commands->cursorPosition();
+  model.setAutoKey(true);
+  model.putShapeMotion("drawOn", {targets[0]});
+  settle();
+  EXPECT_EQ(commands->cursorPosition(), steps + 1);
+  ASSERT_EQ(model.tracks().size(), 2);
+  EXPECT_EQ(placed.size(), 4);
+  EXPECT_FLOAT_EQ(line->lineEnd(), 0.0f);
+  EXPECT_FLOAT_EQ(more->lineEnd(), 0.0f);
+  at(3.0);
+  EXPECT_FLOAT_EQ(line->lineEnd(), 0.5f);
+  EXPECT_FLOAT_EQ(more->lineEnd(), 1.0f);
+  EXPECT_FLOAT_EQ(line->lineWidth(), 4.0f);
+  // Off the way it came on, and on again after that.
+  model.putShapeMotion("drawOff", {targets[0]});
+  settle();
+  at(4.0);
+  EXPECT_FLOAT_EQ(line->lineStart(), 0.5f);
+  EXPECT_FLOAT_EQ(line->lineEnd(), 0.5f);
+  at(5.0);
+  model.putShapeMotion("drawOn", {targets[0]});
+  settle();
+  EXPECT_FLOAT_EQ(line->lineStart(), 0.0f);
+  EXPECT_FLOAT_EQ(line->lineEnd(), 0.0f);
+  at(4.9);
+  EXPECT_FLOAT_EQ(line->lineStart(), 0.5f) << "not on its way";
+  at(7.0);
+  EXPECT_FLOAT_EQ(line->lineEnd(), 0.5f);
+  for (int i = 0; i < 3; ++i)
+    commands->undo();
+  settle();
+  EXPECT_EQ(model.tracks().size(), 0);
+  EXPECT_FLOAT_EQ(line->lineStart(), 0.0f);
+  EXPECT_FLOAT_EQ(line->lineEnd(), 0.5f);
+
+  // Those without one get it for as long as it takes.
+  at(1.0);
+  model.putShapeMotion("drawOn", {targets[1], targets[1]});
+  settle();
+  model.setAutoKey(false);
+  EXPECT_EQ(commands->cursorPosition(), steps + 1);
+  ASSERT_EQ(model.tracks().size(), 2);
+  EXPECT_TRUE(keysOf(model, 0, "lineColor").empty());
+  EXPECT_EQ(placed.size(), 16);
+  EXPECT_NEAR(keysOf(model, 0, "lineEnd")[0].toMap()["time"].toDouble(), 1.0,
+              1e-9);
+  EXPECT_NEAR(keysOf(model, 1, "lineEnd")[0].toMap()["time"].toDouble(), 1.08,
+              1e-9);
+  for (Shape *shape : {first, second}) {
+    EXPECT_EQ(shape->lineColor(), red);
+    EXPECT_FLOAT_EQ(shape->lineWidth(), 1.5f) << "3 pixels of the canvas";
+    EXPECT_FLOAT_EQ(shape->lineEnd(), 0.0f);
+    EXPECT_FLOAT_EQ(shape->fillOpacity(), 0.0f);
+  }
+  at(1.6);
+  EXPECT_GT(first->lineEnd(), 0.5f);
+  EXPECT_FLOAT_EQ(first->fillOpacity(), 0.0f);
+  EXPECT_FLOAT_EQ(first->lineWidth(), 1.5f);
+  const auto isThere = [&] {
+    EXPECT_FLOAT_EQ(first->lineWidth(), 0.0f);
+    EXPECT_FLOAT_EQ(first->fillOpacity(), 0.8f);
+    EXPECT_FLOAT_EQ(second->fillOpacity(), 1.0f);
+  };
+  at(3.0);
+  isThere();
+
+  // Put there again it takes its own place, in the colour it has by now.
+  first->setLineColor(PhColor::White);
+  at(1.0);
+  model.putShapeMotion("drawOnMiddle", {targets[1]});
+  settle();
+  EXPECT_EQ(first->lineColor(), PhColor::White);
+  EXPECT_EQ(keysOf(model, 0, "lineWidth").size(), 3);
+  EXPECT_EQ(keysOf(model, 0, "fillOpacity").size(), 3);
+  EXPECT_FLOAT_EQ(first->lineStart(), 0.5f);
+  EXPECT_FLOAT_EQ(first->lineEnd(), 0.5f);
+  at(3.0);
+  isThere();
+  EXPECT_FLOAT_EQ(first->lineStart(), 0.0f);
+  EXPECT_FLOAT_EQ(first->lineEnd(), 1.0f);
+
+  for (const char *motion : {"drawBack", "drawOffMiddle", "drawOff"}) {
+    SCOPED_TRACE(motion);
+    model.putShapeMotion(motion, {targets[1]});
+    settle();
+    isThere();
+    at(3.3);
+    EXPECT_NEAR(first->lineWidth(), 1.5f, 0.01f);
+    at(5.0);
+    EXPECT_FLOAT_EQ(first->fillOpacity(), 0.0f);
+    EXPECT_FLOAT_EQ(first->lineWidth(), 0.0f);
+    EXPECT_NEAR(first->lineEnd(), first->lineStart(), 1e-6f);
+    // And on once more.
+    at(6.0);
+    model.putShapeMotion("drawOn", {targets[1]});
+    settle();
+    EXPECT_FLOAT_EQ(first->lineStart(), 0.0f);
+    EXPECT_FLOAT_EQ(first->lineWidth(), 1.5f);
+    at(9.0);
+    isThere();
+    commands->undo();
+    settle();
+    at(3.0);
+  }
+
+  // There is nothing to draw on a layer that shows nothing.
+  const size_t now = commands->cursorPosition();
+  model.putShapeMotion("drawOn", {QString::fromStdString(host->id())});
+  model.putShapeMotion("none", targets);
+  settle();
+  EXPECT_EQ(commands->cursorPosition(), now);
+}
+
+// In a clip it is only shown, over a shape that stays as it is.
+TEST_F(PhTimelineModelTest, AShapeIsDrawnOnInAnAnimationsClip) {
+  auto composite = std::make_shared<PhSceneComposite>();
+  auto *host = composite->createLayer("Host");
+  auto clip = std::make_shared<PhAnimationClipResource>();
+  auto animation = std::make_shared<PhAnimationLayerComponent>();
+  animation->setAutoPlay(false);
+  animation->setClip(PhRef<PhAnimationClipResource>(clip));
+  host->addComponent(animation);
+  std::vector<PhShapeLayerComponent *> shapes;
+  for (const char *name : {"One", "Two"}) {
+    auto *layer = host->createChild(name);
+    auto shape = std::make_shared<PhShapeLayerComponent>();
+    layer->addComponent(shape);
+    layer->addComponent(std::make_shared<PhRendererLayerComponent>());
+    shapes.push_back(shape.get());
+  }
+  shapes[1]->setLocked(true);
+  ASSERT_TRUE(scenes->registerScene(sceneName, composite));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  ASSERT_NE(runtime, nullptr);
+  model.setCommandServer(commands);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector{host->id()}, PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  ASSERT_TRUE(model.showsClip());
+
+  for (const char *motion : {"drawOn", "drawOnMiddle", "drawOn"}) {
+    model.putShapeMotion(motion, {QString::fromStdString(host->id())});
+    settle();
+  }
+  std::set<std::string> paths;
+  for (const auto &track : clip->clip()->tracks())
+    paths.insert(track.path());
+  EXPECT_EQ(paths.size(), 4u);
+  for (const std::string &path : paths)
+    EXPECT_EQ(path.find("Two"), std::string::npos) << path << " is locked";
+  EXPECT_TRUE(model.previewing());
+  EXPECT_FLOAT_EQ(shapes[0]->fillOpacity(), 0.0f);
+  EXPECT_FLOAT_EQ(shapes[0]->lineStart(), 0.0f);
+  EXPECT_FLOAT_EQ(shapes[0]->lineWidth(), 3.0f);
+  model.setPreviewing(false);
+  settle();
+  EXPECT_FLOAT_EQ(shapes[0]->fillOpacity(), 1.0f);
+  EXPECT_FLOAT_EQ(shapes[0]->lineWidth(), 0.0f);
+  EXPECT_FLOAT_EQ(shapes[0]->lineEnd(), 1.0f);
 }
 
 // A 3D node has no opacity: it pops, turns and hops, by its own way up.

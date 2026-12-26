@@ -2,12 +2,9 @@
 
 #include "timeline/PhTimelineOwner.hpp"
 #include <animation/PhTimeline.hpp>
-#include <command/PhCommandGroup.hpp>
 #include <command/component/PhAddComponentCommand.hpp>
-#include <command/property/PhSetPropertyCommand.hpp>
 #include <core/PhCodePoints.hpp>
 #include <core/PhLog.hpp>
-#include <core/PhNode.hpp>
 #include <font/PhTextLayout.hpp>
 #include <font/PhTextNumber.hpp>
 #include <reflection/PhPropertyInfo.hpp>
@@ -21,7 +18,6 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
-#include <ranges>
 #include <utility>
 
 namespace PhTextMotions {
@@ -32,6 +28,7 @@ using enum PhTweenEasing;
 using Unit = Animator::Unit;
 using Order = Animator::Order;
 using Counter = PhTextCounterLayerComponent;
+using PhMotionSteps::valueAt;
 
 constexpr double kKeyEpsilon = 1e-6;
 // What is too short to be seen.
@@ -313,19 +310,6 @@ std::vector<Run> runsOf(const PhTimeline &timeline, int track,
   return runs;
 }
 
-// What the keys make of it, also after the last of them.
-std::optional<PhVariant> valueAt(const PhTimeline &timeline, int track,
-                                 const std::string &path, double time) {
-  const auto index = static_cast<size_t>(track);
-  for (auto &sample : timeline.sampleTrack(index, time))
-    if (sample.path == path)
-      return std::move(sample.value);
-  for (auto &ended : timeline.sampleEnded(index, -1.0, time))
-    if (ended.path == path)
-      return std::move(ended.value);
-  return std::nullopt;
-}
-
 bool isUnderWay(const PhTimeline &timeline, int track, const std::string &path,
                 double time) {
   return std::ranges::any_of(runsOf(timeline, track, path), [&](const Run &r) {
@@ -334,13 +318,6 @@ bool isUnderWay(const PhTimeline &timeline, int track, const std::string &path,
 }
 
 // ── The step ─────────────────────────────────────────────────────────────────
-
-// Has its keys already: Auto Key is to see no edits in it.
-class PhPutTextMotion final : public PhCommandGroup {
-public:
-  using PhCommandGroup::PhCommandGroup;
-  void forEachEdit(const EditVisitor &) const override {}
-};
 
 // What it is made of, while the scene is as it will be.
 struct Making {
@@ -372,29 +349,10 @@ struct Making {
   // Has the scene as it was. None where `edits`, of the timeline, are none.
   std::unique_ptr<PhCommand> step(const std::string &name,
                                   std::vector<PhScenePropertyEdit> edits) {
-    std::erase_if(edits, [](const PhScenePropertyEdit &edit) {
-      const auto *node = dynamic_cast<PhNode *>(edit.target.get());
-      return node && node->isPropertyLocked(edit.name);
-    });
-    // Each knows what it changes from while all is as it is now.
-    std::vector<std::unique_ptr<PhCommand>> sets;
-    if (!edits.empty()) {
+    if (!edits.empty())
       edits.insert(edits.end(), std::make_move_iterator(settings.begin()),
                    std::make_move_iterator(settings.end()));
-      for (PhScenePropertyEdit &edit : edits)
-        sets.push_back(std::make_unique<PhSetPropertyCommand>(
-            edit.target.get(), std::move(edit.name), std::move(edit.value)));
-    }
-    for (const auto &add : std::views::reverse(added))
-      add->undo();
-    if (sets.empty())
-      return nullptr;
-    auto made = std::make_unique<PhPutTextMotion>(name);
-    for (auto &add : added)
-      made->add(std::move(add));
-    for (auto &set : sets)
-      made->add(std::move(set));
-    return made;
+    return PhMotionSteps::stepOf(name, std::move(added), std::move(edits));
   }
 };
 

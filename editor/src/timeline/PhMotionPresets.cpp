@@ -579,4 +579,20 @@ PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
   return placed;
 }
 
+double restOf(const PhTimeline &timeline, int track, const std::string &path,
+              double time, double now) {
+  if (track < 0 || track >= static_cast<int>(timeline.tracks().size()))
+    return now;
+  // The clip a motion would be put in there.
+  PhTimelineTrack looked = timeline.tracks()[static_cast<size_t>(track)];
+  const PhTimelineClip &clip = looked.clipToKeyAt(time);
+  const PhAnimationTrack *property = clip.animation.findTrack(path);
+  if (!property)
+    return now;
+  const double scale = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
+  return restAt(*property, std::max(0.0, clip.localTime(time)),
+                kLongest * scale, {now})
+      .numbers[0];
+}
+
 } // namespace PhMotionPresets

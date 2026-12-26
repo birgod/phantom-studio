@@ -4,6 +4,7 @@
 #include "common/PhSelectionModel.hpp"
 #include "timeline/PhAutoKey.hpp"
 #include "timeline/PhKeyEdits.hpp"
+#include "timeline/PhMotionSteps.hpp"
 #include "timeline/PhTimelineOwner.hpp"
 
 #include <QElapsedTimer>
@@ -269,6 +270,10 @@ public:
   // Has the numbers in their texts count from 0 to what is written: one of
   // them, the first being 1, or with 0 each.
   Q_INVOKABLE void putCountUp(int number, const QStringList &objectIds);
+  // Draws the lines of their Shapes, or of those under them, with one of
+  // PhShapeMotions.
+  Q_INVOKABLE void putShapeMotion(const QString &motion,
+                                  const QStringList &objectIds);
   // What that is offered for: several objects that are selected, without the
   // one the timeline is on; else what `track` animates; else the one selected.
   Q_INVOKABLE QStringList motionTargets(int track) const;
@@ -381,6 +386,14 @@ private:
   // And those of the texts among them.
   void addTextMotionActions(QMenu &menu, const QStringList &objectIds);
   void addCountUpActions(QMenu &menu, const QStringList &objectIds);
+  void addShapeMotionActions(QMenu &menu, const QStringList &objectIds);
+  // Puts what `make` makes of the objects, at the time of the playhead, as the
+  // step of that name.
+  void putPlaced(const QStringList &objectIds,
+                 std::function<PhMotionSteps::Placed(
+                     PhScene &, PhObject *owner,
+                     const std::vector<std::string> &, double, std::string)>
+                     make);
   // Of a component that of its node, which is what moves; else its own.
   QString nodeIdOf(const QString &objectId) const;
 

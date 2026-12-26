@@ -1,9 +1,8 @@
 #pragma once
 
 #include "common/PhEditorApi.hpp"
-#include "timeline/PhKeyEdits.hpp"
 #include "timeline/PhMotionPresets.hpp"
-#include <command/PhCommand.hpp>
+#include "timeline/PhMotionSteps.hpp"
 #include <math/PhTween.hpp>
 #include <math/PhVector.hpp>
 #include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
@@ -84,12 +83,8 @@ PH_EDITOR_API void join(PhTimeline &timeline, std::span<const Mover> movers);
 
 // The motion for each of the objects that takes it, keyed at `time` of what
 // `owner` plays. Where one of its kind begins there or is under way, this one
-// takes its place. The step is null when there is nothing to do, and Auto Key
-// has nothing to add to it.
-struct Placed {
-  std::unique_ptr<PhCommand> step;
-  PhKeyEdits::Keys keys;
-};
+// takes its place.
+using PhMotionSteps::Placed;
 PH_EDITOR_API Placed placed(PhScene &scene, PhObject *owner,
                             const std::vector<std::string> &objectIds,
                             const Motion &motion, Animator::Unit unit,

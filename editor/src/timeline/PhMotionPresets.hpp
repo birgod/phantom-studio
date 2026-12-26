@@ -107,4 +107,9 @@ PH_EDITOR_API PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
                                    const Preset &preset,
                                    const Subject &subject);
 
+// How the number that `path` of a track is keyed with is when no motion of
+// these has it, seen from `time`, where it is `now`.
+PH_EDITOR_API double restOf(const PhTimeline &timeline, int track,
+                            const std::string &path, double time, double now);
+
 } // namespace PhMotionPresets
