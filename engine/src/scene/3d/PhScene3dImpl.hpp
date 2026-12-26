@@ -170,6 +170,9 @@ struct PhScene3d::Impl {
   // The view being drawn's.
   PhSceneDepth sceneDepth;
   PhSceneColor sceneColor;
+  // What surfaces that scatter light get of it, and their depth.
+  std::unique_ptr<PhGpuTexture> given;
+  std::unique_ptr<PhGpuTexture> givenDepth;
   PhFogRenderer fog;
   // Once a view asks for them.
   std::unique_ptr<PhAmbientOcclusion> ambientOcclusion;

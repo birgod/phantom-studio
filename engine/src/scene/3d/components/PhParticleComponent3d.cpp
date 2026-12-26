@@ -372,6 +372,10 @@ bool PhParticleComponent3d::replacesWhatIsBehind() const {
          material()->replacesWhatIsBehind();
 }
 
+bool PhParticleComponent3d::scattersLight() const {
+  return mesh() && !material()->isTransparent() && material()->scattersLight();
+}
+
 void PhParticleComponent3d::render3d(const PhRender3dContext &context) {
   const bool copies = mesh() != nullptr;
   if (context.pass == PhRender3dPass::Transparent && (!copies || hasBands())) {

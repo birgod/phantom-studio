@@ -116,7 +116,16 @@ struct PhPbrSurface
     float transmission;
     float3 behind;
 #endif
+#ifdef PH_SURFACE_SUBSURFACE
+    // How much of what is not metal light goes into and comes out of beside.
+    float subsurface;
+#endif
 };
+
+#ifdef PH_SURFACE_SUBSURFACE
+// The light that goes into it there, of white; phShadePbr leaves it out.
+static float3 phGiven = (float3)0.0;
+#endif
 
 #ifdef PH_SURFACE_TRANSMISSION
 // How much of `behind` phShadePbr has sent on to the eye.
@@ -143,6 +152,8 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
     // How much of it scatters light.
 #ifdef PH_SURFACE_TRANSMISSION
     const float body = (1.0 - metalness) * (1.0 - surface.transmission);
+#elif defined(PH_SURFACE_SUBSURFACE)
+    const float body = (1.0 - metalness) * (1.0 - surface.subsurface);
 #else
     const float body = 1.0 - metalness;
 #endif
@@ -253,6 +264,10 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
         float diffuseTerm = phDiffuseOrenNayar(NdotL, NdotV, dot(light.L, V),
                                                surface.diffuseRoughness);
         float3 diffuse = kD * albedo * (diffuseTerm / PH_PI);
+#ifdef PH_SURFACE_SUBSURFACE
+        phGiven += ((float3)1.0 - F) * light.radiance *
+                   (NdotL / PH_PI * shadow * lamp * coatAttenuation * underFuzz);
+#endif
 
         if (phIsAreaLight(i))
         {
@@ -331,6 +346,10 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
 
         float3 kD_ibl = ((float3)1.0 - F_ibl) * body;
         float3 diffuseIBL = kD_ibl * albedo * irradiance;
+#ifdef PH_SURFACE_SUBSURFACE
+        phGiven += ((float3)1.0 - F_ibl) * irradiance *
+                   (occlusion * coatAttenuation * underFuzz);
+#endif
 
         ambient = (diffuseIBL + specularIBL) * occlusion * coatAttenuation;
         if (coatWeight > 0.0)
@@ -343,6 +362,9 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
         ambient = ambientColor.rgb * albedo * occlusion * coatAttenuation;
 #ifdef PH_SURFACE_TRANSMISSION
         ambient *= lerp(1.0 - surface.transmission, 1.0, metalness);
+#elif defined(PH_SURFACE_SUBSURFACE)
+        ambient *= lerp(1.0 - surface.subsurface, 1.0, metalness);
+        phGiven += ambientColor.rgb * (occlusion * coatAttenuation * underFuzz);
 #endif
     }
     ambient += below.rgb * mirrors * coatAttenuation + above.rgb * coatMirrors;

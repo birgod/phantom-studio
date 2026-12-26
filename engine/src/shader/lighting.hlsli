@@ -47,7 +47,8 @@ cbuffer LightBlock : register(PH_LIGHT_REG, PH_LIGHT_SPACE)
     float4 occlusionParams;
     // Of occlusionMap. x: 1 what a surface is to a mirrored ray is drawn, in
     // place of its colour, 2 what it mirrors is there; y=whether the occlusion
-    // is, z=how many rows further down
+    // is, z=how many rows further down, w=1 the light that surfaces it scatters
+    // in get is drawn, in place of their colour
     float4 mirrorParams;
     // The room the environment is, when it is one: the world to -1..1 each way
     // by rows, then xyz=where it was taken from, w=1 for a room

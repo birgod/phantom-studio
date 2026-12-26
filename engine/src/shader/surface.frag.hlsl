@@ -2,7 +2,8 @@
 //   PH_SURFACE_UNLIT  texture * colour, no lighting
 //   PH_SURFACE_LIT    Lambert + Blinn-Phong, direct light only
 //   PH_SURFACE_PBR    OpenPBR-leaning microfacet model
-// and PBR once more with PH_SURFACE_TRANSMISSION, for what is seen through.
+// and PBR once more with PH_SURFACE_TRANSMISSION, for what is seen through, and
+// with PH_SURFACE_SUBSURFACE, for what light goes into.
 //
 // The three share the vertex inputs, the texture-sampling helpers and (for the
 // lit ones) the scene light loop, so those are written once here rather than
@@ -102,6 +103,13 @@ SamplerState anisotropySmp : register(s5, space2);
 #define PH_BEHIND_DEPTH_TEX_REG t7
 #define PH_BEHIND_DEPTH_SMP_REG s7
 #include "transmission.hlsli"
+#elif defined(PH_SURFACE_SUBSURFACE)
+// Here the light it gets, in place of the first of them.
+#define PH_GIVEN_TEX_REG t6
+#define PH_GIVEN_SMP_REG s6
+#include "subsurface.hlsli"
+Texture2D fuzzRoughnessMap : register(t7, space2);
+SamplerState fuzzRoughnessSmp : register(s7, space2);
 #else
 Texture2D fuzzColorMap : register(t6, space2);
 SamplerState fuzzColorSmp : register(s6, space2);
@@ -175,8 +183,15 @@ cbuffer MaterialBlock : register(b0, space3)
                                // z=geometryThickness, w: 1 what is behind is
                                // there
     float4 transmissionColor;  // rgb, w=1 when the opacity counts
-    float4 behindRows[4];      // PhBehindView
+    float4 behindRows[4];      // PhSpotView
     float4 behindArea;
+#endif
+#ifdef PH_SURFACE_SUBSURFACE
+    float4 subsurfaceParams; // x=subsurfaceWeight, w: 1 the light is there
+    float4 subsurfaceColor;
+    float4 subsurfaceRadius; // rgb, metres
+    float4 givenRows[4];     // PhSpotView
+    float4 givenArea;
 #endif
 };
 #endif
@@ -394,7 +409,7 @@ float4 main(Input input) : SV_Target
     surface.fuzzWeight = fuzzColor.w;
     surface.fuzzColor = fuzzColor.rgb;
     surface.fuzzRoughness = detailParams.x;
-#ifndef PH_SURFACE_TRANSMISSION
+#if !defined(PH_SURFACE_TRANSMISSION) && !defined(PH_SURFACE_SUBSURFACE)
     if (flags3.y != 0)
     {
         const float3 fibres = mapToLinear(
@@ -405,6 +420,8 @@ float4 main(Input input) : SV_Target
         surface.fuzzWeight = min(surface.fuzzWeight * most, 1.0);
         surface.fuzzColor = most > 0.0 ? tint / most : (float3)0.0;
     }
+#endif
+#ifndef PH_SURFACE_TRANSMISSION
     if (flags3.w != 0)
         surface.fuzzRoughness *=
             fuzzRoughnessMap.Sample(fuzzRoughnessSmp, mapUv(input, 7)).a;
@@ -436,7 +453,7 @@ float4 main(Input input) : SV_Target
     surface.emission = surfaceEmissive(input, emissionColor.rgb,
                                        surfaceParams.w, flags2.x);
 #ifdef PH_SURFACE_TRANSMISSION
-    PhBehindView view;
+    PhSpotView view;
     view.rows = behindRows;
     view.area = behindArea;
     const float ior = max(surface.specularIor, 1.0);
@@ -468,6 +485,26 @@ float4 main(Input input) : SV_Target
         return drawn;
     return lerp(phWideBehind(saturate(phSpotOf(view, input.worldPos).xy), 0.0), drawn,
                 saturate(alpha));
+#elif defined(PH_SURFACE_SUBSURFACE)
+    PhSpotView view;
+    view.rows = givenRows;
+    view.area = givenArea;
+    surface.subsurface = subsurfaceParams.x;
+    float3 light = phShadePbr(surface, input.worldPos, V);
+    const bool scatters = surface.subsurface * (1.0 - metalness) > 0.0;
+    if (mirrorParams.w > 0.5)
+        return float4(phGiven,
+                      scatters ? dot(givenRows[3], float4(input.worldPos, 1.0)) : 0.0);
+    if (mirrorParams.x == 1.0)
+        return float4(light, alpha);
+    if (scatters)
+    {
+        if (subsurfaceParams.w > 0.5)
+            phGiven = phScattered(view, input.worldPos, phGiven,
+                                  phScatterLength(subsurfaceColor.rgb, subsurfaceRadius.rgb));
+        light += phGiven * subsurfaceColor.rgb * (surface.subsurface * (1.0 - metalness));
+    }
+    return float4(phFogged(light, input.worldPos), alpha);
 #else
     return float4(phFogged(phShadePbr(surface, input.worldPos, V), input.worldPos),
                   alpha);

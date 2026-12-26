@@ -30,7 +30,8 @@ void phDrawPlacedMesh(
   const auto add = [&](size_t slot, uint32_t count, uint32_t first,
                        int32_t offset) {
     if (auto *material = materialAt(slot);
-        material && material->isTransparent() == transparent)
+        material && material->isTransparent() == transparent &&
+        (!context.onlyScattering || material->scattersLight()))
       draws.push_back({material, count, first, offset});
   };
   const auto &subMeshes = mesh.mesh().subMeshes();
@@ -64,6 +65,7 @@ void phDrawPlacedMesh(
   drawn.viewport = context.viewport();
   drawn.sceneDepth = context.sceneDepth;
   drawn.sceneColor = context.sceneColor;
+  drawn.given = context.given;
 
   // What hides what is behind it needs no order.
   PhMeshPlacements placed = placements;

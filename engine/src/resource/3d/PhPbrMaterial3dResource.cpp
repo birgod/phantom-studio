@@ -65,6 +65,36 @@ struct PbrTransmissionBlock {
 static_assert(sizeof(PbrTransmissionBlock) == 576,
               "PbrTransmissionBlock must be 576 bytes");
 
+// The same with PH_SURFACE_SUBSURFACE (std140, 592 bytes).
+struct PbrSubsurfaceBlock {
+  PbrMaterialBlock surface;
+  float subsurfaceParams[4]; // subsurfaceWeight, w = 1 when the light is there
+  float subsurfaceColor[4];
+  float subsurfaceRadius[4]; // rgb, metres
+  float givenRows[4][4];     // as behindRows
+  float givenArea[4];
+};
+static_assert(sizeof(PbrSubsurfaceBlock) == 592,
+              "PbrSubsurfaceBlock must be 592 bytes");
+
+// The world to x, y and w of the view, and to metres along it: PhSpotView's.
+static bool writeSpotRows(const PhMaterialRenderContext &ctx,
+                          float (&rows)[4][4]) {
+  const auto lines = phViewLines(ctx.viewProjection, ctx.cameraPosition);
+  if (!lines || ctx.viewport.w() <= 0.0f)
+    return false;
+  constexpr int kRows[] = {0, 1, 3};
+  for (int row = 0; row < 3; ++row)
+    for (int column = 0; column < 4; ++column)
+      rows[row][column] = ctx.viewProjection(kRows[row], column);
+  const PhVector3f ahead{Eigen::Vector3f(lines->ahead.cast<float>())};
+  rows[3][0] = ahead.x();
+  rows[3][1] = ahead.y();
+  rows[3][2] = ahead.z();
+  rows[3][3] = -ahead.dot(ctx.cameraPosition);
+  return true;
+}
+
 // What a draw reads, written by the setters on the engine's thread. ⚠️ A
 // setter that writes here calls publish(), or the change is never drawn.
 struct PbrMaterialParams {
@@ -93,6 +123,11 @@ struct PbrMaterialParams {
   PhColor transmissionColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float transmissionDepth = 0.0f;
   float geometryThickness = 0.1f;
+
+  float subsurfaceWeight = 0.0f;
+  PhColor subsurfaceColor = PhColor(0.8f, 0.8f, 0.8f, 1.0f);
+  float subsurfaceRadius = 0.01f;
+  PhColor subsurfaceRadiusScale = PhColor(1.0f, 0.5f, 0.25f, 1.0f);
 
   PhColor emissionColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   float emissionLuminance = 0.0f;
@@ -174,6 +209,8 @@ struct PhPbrMaterial3dResource::Impl : PbrMaterialParams {
   // Whether the draw being made is with the shader of what is seen through; a
   // draw's alone, under the GPU lock.
   bool letsLightPass = false;
+  // Or of what light goes into.
+  bool scatters = false;
 };
 
 PhPbrMaterial3dResource::PhPbrMaterial3dResource()
@@ -480,6 +517,52 @@ void PhPbrMaterial3dResource::setGeometryThickness(float v) {
   notifyPropertyChanged("geometryThickness");
 }
 
+float PhPbrMaterial3dResource::subsurfaceWeight() const {
+  return _impl->subsurfaceWeight;
+}
+void PhPbrMaterial3dResource::setSubsurfaceWeight(float v) {
+  v = std::clamp(v, 0.0f, 1.0f);
+  if (_impl->subsurfaceWeight == v)
+    return;
+  _impl->subsurfaceWeight = v;
+  _impl->publish();
+  notifyPropertyChanged("subsurfaceWeight");
+}
+
+PhColor PhPbrMaterial3dResource::subsurfaceColor() const {
+  return _impl->subsurfaceColor;
+}
+void PhPbrMaterial3dResource::setSubsurfaceColor(const PhColor &c) {
+  if (_impl->subsurfaceColor == c)
+    return;
+  _impl->subsurfaceColor = c;
+  _impl->publish();
+  notifyPropertyChanged("subsurfaceColor");
+}
+
+float PhPbrMaterial3dResource::subsurfaceRadius() const {
+  return _impl->subsurfaceRadius;
+}
+void PhPbrMaterial3dResource::setSubsurfaceRadius(float v) {
+  v = std::max(v, 0.0f);
+  if (_impl->subsurfaceRadius == v)
+    return;
+  _impl->subsurfaceRadius = v;
+  _impl->publish();
+  notifyPropertyChanged("subsurfaceRadius");
+}
+
+PhColor PhPbrMaterial3dResource::subsurfaceRadiusScale() const {
+  return _impl->subsurfaceRadiusScale;
+}
+void PhPbrMaterial3dResource::setSubsurfaceRadiusScale(const PhColor &c) {
+  if (_impl->subsurfaceRadiusScale == c)
+    return;
+  _impl->subsurfaceRadiusScale = c;
+  _impl->publish();
+  notifyPropertyChanged("subsurfaceRadiusScale");
+}
+
 PhColor PhPbrMaterial3dResource::emissionColor() const {
   return _impl->emissionColor;
 }
@@ -637,11 +720,17 @@ bool PhPbrMaterial3dResource::readsSceneDepth() const {
 bool PhPbrMaterial3dResource::readsSceneColor() const {
   return replacesWhatIsBehind();
 }
+bool PhPbrMaterial3dResource::scattersLight() const {
+  return _impl->drawn.get()->subsurfaceWeight > 0.0f && !isTransparent();
+}
 void PhPbrMaterial3dResource::beginDraw() {
   _impl->letsLightPass = replacesWhatIsBehind();
+  _impl->scatters = !_impl->letsLightPass && scattersLight();
 }
 const char *PhPbrMaterial3dResource::fragmentShaderName() const {
-  return _impl->letsLightPass ? "surface_pbr_transmission" : "surface_pbr";
+  return _impl->letsLightPass ? "surface_pbr_transmission"
+         : _impl->scatters    ? "surface_pbr_subsurface"
+                              : "surface_pbr";
 }
 
 void PhPbrMaterial3dResource::bindParameters(
@@ -722,6 +811,32 @@ void PhPbrMaterial3dResource::bindParameters(
 
   p->writePlacements(mb.uvAxes, mb.uvOffsets);
 
+  if (_impl->scatters) {
+    PbrSubsurfaceBlock sb{};
+    sb.surface = mb;
+    // In place of the fuzz's colour map.
+    constexpr uint32_t kGiven = static_cast<uint32_t>(PhPbrMap::FuzzColor);
+    auto *const sampler = PhSceneDepth::sampler();
+    const bool hasRows = writeSpotRows(ctx, sb.givenRows);
+    const bool isThere = ctx.given && sampler && hasRows;
+    if (isThere)
+      cb.bindFragmentSampler(kGiven, *ctx.given, *sampler);
+    else
+      bindTexture(cb, kGiven, nullptr);
+    sb.givenArea[2] = ctx.viewport.z();
+    sb.givenArea[3] = ctx.viewport.w();
+    sb.subsurfaceParams[0] = p->subsurfaceWeight;
+    sb.subsurfaceParams[3] = isThere ? 1.0f : 0.0f;
+    sb.subsurfaceColor[0] = p->subsurfaceColor.r;
+    sb.subsurfaceColor[1] = p->subsurfaceColor.g;
+    sb.subsurfaceColor[2] = p->subsurfaceColor.b;
+    sb.subsurfaceRadius[0] = p->subsurfaceRadius * p->subsurfaceRadiusScale.r;
+    sb.subsurfaceRadius[1] = p->subsurfaceRadius * p->subsurfaceRadiusScale.g;
+    sb.subsurfaceRadius[2] = p->subsurfaceRadius * p->subsurfaceRadiusScale.b;
+    PhByteArray sbData(reinterpret_cast<const uint8_t *>(&sb), sizeof(sb));
+    cb.pushFragmentUniformData(0, sbData);
+    return;
+  }
   if (!_impl->letsLightPass) {
     PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
     cb.pushFragmentUniformData(0, mbData);
@@ -735,21 +850,11 @@ void PhPbrMaterial3dResource::bindParameters(
   constexpr uint32_t kDepth = static_cast<uint32_t>(PhPbrMap::FuzzRoughness);
   auto *const colorSampler = PhSceneColor::sampler();
   auto *const depthSampler = PhSceneDepth::sampler();
-  const auto lines = phViewLines(ctx.viewProjection, ctx.cameraPosition);
   const bool isThere = ctx.sceneColor && ctx.sceneDepth && colorSampler &&
-                       depthSampler && lines && ctx.viewport.w() > 0.0f;
+                       depthSampler && writeSpotRows(ctx, tb.behindRows);
   if (isThere) {
     cb.bindFragmentSampler(kColor, *ctx.sceneColor, *colorSampler);
     cb.bindFragmentSampler(kDepth, *ctx.sceneDepth, *depthSampler);
-    constexpr int kRows[] = {0, 1, 3};
-    for (int row = 0; row < 3; ++row)
-      for (int column = 0; column < 4; ++column)
-        tb.behindRows[row][column] = ctx.viewProjection(kRows[row], column);
-    const PhVector3f ahead{Eigen::Vector3f(lines->ahead.cast<float>())};
-    tb.behindRows[3][0] = ahead.x();
-    tb.behindRows[3][1] = ahead.y();
-    tb.behindRows[3][2] = ahead.z();
-    tb.behindRows[3][3] = -ahead.dot(ctx.cameraPosition);
     std::ranges::copy_n(ctx.viewport.data(), 4, tb.behindArea);
   } else {
     bindTexture(cb, kColor, nullptr);
@@ -962,6 +1067,32 @@ PH_REGISTRATION {
             "How far light goes inside a surface that lets it through. The "
             "further, the more what is behind is moved; 0 is a pane, which "
             "moves nothing.")
+      .property("subsurfaceWeight", &PhPbrMaterial3dResource::subsurfaceWeight,
+                &PhPbrMaterial3dResource::setSubsurfaceWeight)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How much of the surface light goes into, to come out beside, as "
+            "of skin, wax and marble: shadows on it get soft, each colour by "
+            "its own. The base colour is what the rest has.")
+      .property("subsurfaceColor", &PhPbrMaterial3dResource::subsurfaceColor,
+                &PhPbrMaterial3dResource::setSubsurfaceColor)
+      .meta(PhMeta::Description, "The colour of the light that comes out.")
+      .property("subsurfaceRadius", &PhPbrMaterial3dResource::subsurfaceRadius,
+                &PhPbrMaterial3dResource::setSubsurfaceRadius)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.001)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How far light goes inside before it is turned. About a "
+            "millimetre for skin, a centimetre for wax.")
+      .property("subsurfaceRadiusScale",
+                &PhPbrMaterial3dResource::subsurfaceRadiusScale,
+                &PhPbrMaterial3dResource::setSubsurfaceRadiusScale)
+      .meta(PhMeta::Description,
+            "How much of that each colour goes. With the most red, the edges "
+            "of shadows glow red, as on skin.")
       .property("uvScale", &PhPbrMaterial3dResource::uvScale,
                 &PhPbrMaterial3dResource::setUvScale)
       .meta(PhMeta::Description,

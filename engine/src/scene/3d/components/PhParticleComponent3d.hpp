@@ -60,6 +60,7 @@ public:
   bool readsSceneDepth() const override;
   bool readsSceneColor() const override;
   bool replacesWhatIsBehind() const override;
+  bool scattersLight() const override;
   void render3d(const PhRender3dContext &context) override;
   uint64_t depthSignature() const override;
   void renderDepth3d(const PhDepthRender3dContext &context) override;

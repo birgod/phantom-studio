@@ -79,6 +79,8 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
     out.mirrorParams[1] = occlusion->occludes ? 1.0f : 0.0f;
     out.mirrorParams[2] = static_cast<float>(occlusion->firstRow);
   }
+  if (lighting->drawsGiven)
+    out.mirrorParams[3] = 1.0f;
   if (lighting->drawsSeen)
     out.mirrorParams[0] = 1.0f;
 

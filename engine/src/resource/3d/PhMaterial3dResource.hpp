@@ -60,6 +60,9 @@ struct PhMaterialRenderContext {
   PhGpuTexture *sceneDepth = nullptr;
   // And what that looks like (PhRender3dContext::sceneColor).
   PhGpuTexture *sceneColor = nullptr;
+  // The light that what scatters it gets, in this view, from the corner of the
+  // texture on (PhRender3dContext::given). Null where nobody drew it.
+  PhGpuTexture *given = nullptr;
 };
 
 class PH_API PhMaterial3dResource : public PhResource {
@@ -102,6 +105,10 @@ public:
   // draws, as through glass that bends it, and it writes its depth. So it is
   // drawn before the others of its order, which it would wipe out.
   virtual bool replacesWhatIsBehind() const { return false; }
+
+  // Light goes into it and comes out beside, as of skin and wax: it is opaque,
+  // and what it gets is drawn before (PhFrameLighting::drawsGiven).
+  virtual bool scattersLight() const { return false; }
 
   // Where its shadow has holes: where `texture`'s alpha (read
   // where `placement` has it) times `alpha` falls below `cutoff` -- hair cards,

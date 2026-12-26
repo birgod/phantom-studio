@@ -453,6 +453,7 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
   materialContext.shadingMode = context.shadingMode;
   materialContext.sampleCount = context.sampleCount;
   materialContext.viewport = context.viewport();
+  materialContext.given = context.given;
 
   for (const auto &group : _impl->groups) {
     auto *mesh = group.key.mesh;
@@ -601,6 +602,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   ctx.viewport = context.viewport();
   ctx.sceneDepth = context.sceneDepth;
   ctx.sceneColor = context.sceneColor;
+  ctx.given = context.given;
 
   auto *vb = view.vertexBuffer();
   auto *ib = view.indexBuffer();
@@ -616,7 +618,8 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   // the opaque depth laid down first.
   const bool wantTransparent = context.pass == PhRender3dPass::Transparent;
   auto matchesPass = [&](PhMaterial3dResource *mat) {
-    return mat && mat->isTransparent() == wantTransparent;
+    return mat && mat->isTransparent() == wantTransparent &&
+           (!context.onlyScattering || mat->scattersLight());
   };
 
   // What this pass draws: each slot over the whole mesh when it has no
@@ -656,7 +659,8 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
 
   // Projector overlays composite onto the opaque surfaces only; a translucent
   // material's blended pass does not receive them, and lines are no surface.
-  if (wantTransparent || ctx.topology != PhMesh3d::Topology::Triangles)
+  if (wantTransparent || context.onlyScattering ||
+      ctx.topology != PhMesh3d::Topology::Triangles)
     return;
   if (!_impl->receiveProjectors || !context.projectors ||
       context.projectors->empty() || !ensureProjectorPipeline(ctx.sampleCount))
@@ -787,6 +791,14 @@ bool PhMeshRendererComponent3d::replacesWhatIsBehind() const {
   for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
     if (auto *mat = _impl->drawnAt(slot);
         mat && mat->isTransparent() && mat->replacesWhatIsBehind())
+      return true;
+  return false;
+}
+
+bool PhMeshRendererComponent3d::scattersLight() const {
+  for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
+    if (auto *mat = _impl->drawnAt(slot);
+        mat && !mat->isTransparent() && mat->scattersLight())
       return true;
   return false;
 }

@@ -10,6 +10,7 @@
 #include "render/PhMeshMotion.hpp"
 #include "render/PhMotionPicture.hpp"
 #include "render/PhPostProcessChain.hpp"
+#include "render/PhScreenPasses.hpp"
 #include "render/PhScreenReflections.hpp"
 #include "render/PhTemporalAntialias.hpp"
 #include "render/PhViewLines.hpp"
@@ -1128,6 +1129,53 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
           renderDepthNode(rootNode(), depth);
         });
     lighting.occlusion = _impl->ambientOcclusion->data();
+  }
+  // What light goes into is drawn alone before, with what it gets: nothing
+  // before it there hides what comes out beside.
+  if (view.shadingMode == PhShadingMode::Full) {
+    PhRender3dContext scattering = context;
+    scattering.pass = PhRender3dPass::Opaque;
+    scattering.projectors = nullptr;
+    scattering.sampleCount = PhGpuSampleCount::Count1;
+    scattering.onlyScattering = true;
+    scattering.viewportX = scattering.viewportY = 0.0f;
+    std::vector<PhComponent3d *> scatter =
+        drawnComponents(rootNode(), scattering, view.without);
+    std::erase_if(scatter, [](const auto *c) { return !c->scattersLight(); });
+    const auto width = static_cast<uint32_t>(viewport.w);
+    const auto height = static_cast<uint32_t>(viewport.h);
+    if (!scatter.empty() &&
+        PhScreenPasses::ensure(_impl->given, PhPostProcessChain::HdrFormat,
+                               width, height) &&
+        PhScreenPasses::ensure(_impl->givenDepth, PhGpuTextureFormat::D32F,
+                               width, height)) {
+      PhGpuColorTargetInfo light;
+      light.texture = _impl->given.get();
+      light.clear = true;
+      light.clearColor = PhColor(0.0f, 0.0f, 0.0f, 0.0f);
+      PhGpuDepthStencilTargetInfo depth;
+      depth.texture = _impl->givenDepth.get();
+      depth.clearDepthEnabled = true;
+      if (commandBuffer.beginRenderPass(&light, 1, &depth)) {
+        PhGpuViewport whole;
+        whole.w = viewport.w;
+        whole.h = viewport.h;
+        commandBuffer.setViewport(whole);
+        commandBuffer.setScissor(
+            {0, 0, static_cast<int32_t>(width), static_cast<int32_t>(height)});
+        lighting.drawsGiven = true;
+        lit.clear();
+        for (auto *component : scatter) {
+          PhStepProfile::Work work(*component, PhStepWork::Drawing);
+          scattering.lighting = lightingOf(*component);
+          component->render3d(scattering);
+        }
+        lighting.drawsGiven = false;
+        lit.clear();
+        commandBuffer.endRenderPass();
+        context.given = _impl->given.get();
+      }
+    }
   }
   if (mirrors) {
     if (!_impl->reflections)

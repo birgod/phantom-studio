@@ -1114,6 +1114,12 @@ bool PhMeshCopiesComponent3d::replacesWhatIsBehind() const {
   });
 }
 
+bool PhMeshCopiesComponent3d::scattersLight() const {
+  return _impl->anyMaterial([](const auto &material) {
+    return !material.isTransparent() && material.scattersLight();
+  });
+}
+
 void PhMeshCopiesComponent3d::prepareView3d(const PhRender3dContext &context) {
   for (const auto &each : _impl->drawn)
     each->copies.sort(context.commandBuffer, context.viewProjection,

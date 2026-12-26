@@ -4471,6 +4471,10 @@ type Resource.PbrMaterial3dResource : SurfaceMaterial3dResource
   property specularRoughnessAnisotropy: float
   property specularRoughnessAnisotropyMap: Ref<TextureResource>
   property specularWeight: float
+  property subsurfaceColor: Color
+  property subsurfaceRadius: float [m]
+  property subsurfaceRadiusScale: Color
+  property subsurfaceWeight: float
   property transmissionColor: Color
   property transmissionDepth: float [m]
   property transmissionWeight: float

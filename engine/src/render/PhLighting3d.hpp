@@ -190,6 +190,9 @@ struct PhFrameLighting {
   // What a surface is to a mirrored ray is drawn, in place of its colour
   // (PhScreenReflections).
   bool drawsSeen = false;
+  // The light that surfaces it scatters in get is drawn, in place of their
+  // colour (PhMaterial3dResource::scattersLight).
+  bool drawsGiven = false;
   // One texel of the atlas, in uv, for the filter kernel to step by.
   float shadowTexelSize = 0.0f;
   // Tiles along one edge of the atlas: what turns "five tiles further on" into
@@ -219,7 +222,8 @@ struct PhLightUniformBlock {
   // lamps.
   float occlusionParams[4];
   // x = 1 PhFrameLighting::drawsSeen, 2 PhOcclusionRenderData::mirrors,
-  // y = whether there is occlusion, z = its firstRow
+  // y = whether there is occlusion, z = its firstRow,
+  // w = 1 PhFrameLighting::drawsGiven
   float mirrorParams[4];
   // The room the environment is (PhEnvironmentRenderData::isRoom): the world
   // to it by rows, then xyz = where it was taken from, w = 1 when it is one.

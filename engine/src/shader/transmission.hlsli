@@ -10,6 +10,8 @@
 // Only what the camera sees unbent can be there, and nothing that is itself
 // seen through.
 
+#include "view_spot.hlsli"
+
 #if !defined(PH_BEHIND_TEX_REG) || !defined(PH_BEHIND_SMP_REG) || \
     !defined(PH_BEHIND_DEPTH_TEX_REG) || !defined(PH_BEHIND_DEPTH_SMP_REG)
 #error "define PH_BEHIND_ and PH_BEHIND_DEPTH_ TEX_REG and SMP_REG before including transmission.hlsli"
@@ -24,22 +26,7 @@ SamplerState behindDepthSmp : register(PH_BEHIND_DEPTH_SMP_REG, space2);
 // As far as what is not there is taken to be, in metres.
 #define PH_BEHIND_NOTHING 1e4
 
-struct PhBehindView
-{
-    float4 rows[4]; // the world to x, y and w of the view, and to metres
-    float4 area;    // where in the target it is, and how large, in pixels
-};
-
-// Where in the view a point is, from its corner at the top; z=w.
-float3 phSpotOf(PhBehindView view, float3 world)
-{
-    const float4 at = float4(world, 1.0);
-    const float w = dot(view.rows[2], at);
-    return float3(0.5 + 0.5 * dot(view.rows[0], at) / w,
-                  0.5 - 0.5 * dot(view.rows[1], at) / w, w);
-}
-
-float phMetresBehind(PhBehindView view, float2 spot)
+float phMetresBehind(PhSpotView view, float2 spot)
 {
     float2 whole;
     behindDepthMap.GetDimensions(whole.x, whole.y);
@@ -93,22 +80,20 @@ float4 phWideBehind(float2 spot, float wide)
 
 // How wide what is `apart` metres behind a point is spread, in pixels, when
 // light that comes through goes apart by `spread` a metre.
-float phSpreadBehind(PhBehindView view, float w, float spread, float apart)
+float phSpreadBehind(PhSpotView view, float w, float spread, float apart)
 {
-    const float pixels =
-        length(view.rows[1].xyz) * 0.5 * view.area.w / (w + length(view.rows[2].xyz) * apart);
-    return min(spread * apart * pixels, 0.25 * view.area.w);
+    return min(spread * apart * phPixelsPerMetre(view, w, apart), 0.25 * view.area.w);
 }
 
 // The way to the eye, which without perspective is the same everywhere.
-float3 phBackToEye(PhBehindView view, float3 V)
+float3 phBackToEye(PhSpotView view, float3 V)
 {
     return dot(view.rows[2].xyz, view.rows[2].xyz) > 1e-12 ? V : -view.rows[3].xyz;
 }
 
 // Where to read what is behind at `spot`: there, or in the middle of its pixel
 // where one beside it is of something before the surface.
-float2 phClearOf(PhBehindView view, float2 spot, float metres)
+float2 phClearOf(PhSpotView view, float2 spot, float metres)
 {
     const float2 corner = floor(spot * view.area.zw - 0.5) + 0.5;
     bool clear = true;
@@ -121,7 +106,7 @@ float2 phClearOf(PhBehindView view, float2 spot, float metres)
 
 // `V` points to the eye, `N` faces it. `thickness` is how far the ray goes
 // inside, in metres; at 0 it is a pane so thin that nothing moves.
-float4 phSeenBehind(PhBehindView view, float3 worldPos, float3 N, float3 V, float roughness,
+float4 phSeenBehind(PhSpotView view, float3 worldPos, float3 N, float3 V, float roughness,
                     float ior, float thickness)
 {
     const float metres = dot(view.rows[3], float4(worldPos, 1.0));

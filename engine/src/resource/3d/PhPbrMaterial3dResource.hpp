@@ -26,7 +26,8 @@ class PhTextureResource;
 // pass: the specification finds that out by following it.
 //
 // Not implemented: base weight, coat colour, darkening and anisotropy, what
-// transmission scatters and disperses, subsurface and thin film. Adding one is
+// transmission scatters and disperses, which way subsurface scatters and thin
+// film. Adding one is
 // adding a parameter and a lobe, not a rename.
 class PH_API PhPbrMaterial3dResource : public PhSurfaceMaterial3dResource {
 private:
@@ -119,6 +120,22 @@ public:
   float geometryThickness() const;
   void setGeometryThickness(float metres);
 
+  // Subsurface (OpenPBR subsurface_*): how much of what is not metal light goes
+  // into, to come out again beside, which softens shadows and creases: skin,
+  // wax, marble, milk. Light does not come through from the other side. Not of
+  // one that is transparent, and without the fuzz's colour map.
+  float subsurfaceWeight() const;
+  void setSubsurfaceWeight(float v);
+  // How much of the light comes out again.
+  PhColor subsurfaceColor() const;
+  void setSubsurfaceColor(const PhColor &color);
+  // How far it goes inside before it is turned, in metres, and how much of
+  // that each colour does.
+  float subsurfaceRadius() const;
+  void setSubsurfaceRadius(float metres);
+  PhColor subsurfaceRadiusScale() const;
+  void setSubsurfaceRadiusScale(const PhColor &scale);
+
   // Emission (OpenPBR emission_*). Luminance is relative here, on the same
   // footing as a light's intensity, until the renderer carries absolute units.
   PhColor emissionColor() const;
@@ -196,6 +213,7 @@ public:
   bool readsSceneDepth() const override;
   bool readsSceneColor() const override;
   bool replacesWhatIsBehind() const override;
+  bool scattersLight() const override;
 
 protected:
   std::optional<ShadowCutout> alphaSource() const override;
@@ -204,7 +222,8 @@ protected:
   const char *fragmentShaderName() const override;
   // 11 material maps, the environment's 2, the two atlases and the view's
   // occlusion: as many as a stage may have. Of one that is seen through, what
-  // is behind it is where the fuzz's two maps are.
+  // is behind it is where the fuzz's two maps are; of one that scatters light,
+  // the light it gets is where the first is.
   uint32_t fragmentSamplerCount() const override { return 16; }
   bool usesLighting() const override { return true; }
   bool usesEnvironment() const override { return true; }

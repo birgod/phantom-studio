@@ -141,6 +141,10 @@ struct PhRender3dContext {
   PhGpuTexture *sceneDepth = nullptr;
   // And what they look like, likewise (readsSceneColor); see PhSceneColor.
   PhGpuTexture *sceneColor = nullptr;
+  // The light that what scatters it gets (scattersLight); null in the pass that
+  // draws that, for which `onlyScattering` says that the rest is left out.
+  PhGpuTexture *given = nullptr;
+  bool onlyScattering = false;
   // The air between, in the Transparent pass: what is drawn there fogs itself
   // (shader/fog.hlsli), as the opaque things have been. Null for none.
   const PhFogUniform *fog = nullptr;
@@ -276,6 +280,9 @@ public:
   virtual bool readsSceneDepth() const { return false; }
   // Likewise PhRender3dContext::sceneColor. ⚠️ And a copy of the whole picture.
   virtual bool readsSceneColor() const { return false; }
+  // Some of what it draws scatters light (PhMaterial3dResource::scattersLight):
+  // it is drawn once more before, with PhRender3dContext::onlyScattering.
+  virtual bool scattersLight() const { return false; }
 
   // After every component's content update of the step, and before anything
   // is drawn: the pose is final -- animation (update), then IK and
