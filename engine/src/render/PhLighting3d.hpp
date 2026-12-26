@@ -141,6 +141,12 @@ struct PhOcclusionRenderData {
   int height = 0;
   float radius = 0.0f;
   float direct = 0.0f; // how much of it holds for the lamps too
+  // What the view mirrors of itself (PhScreenReflections) is in the same
+  // texture, for the PBR shader has no room for another: as large as the
+  // picture, with the occlusion, if any, below it.
+  bool mirrors = false;
+  bool occludes = true;
+  int firstRow = 0; // of the occlusion
 };
 
 // How a shader finds the lights of a place in the view (PhLightGrid).
@@ -181,6 +187,9 @@ struct PhFrameLighting {
   PhGpuSampler *cookieSampler = nullptr;
   // Of the view being drawn, or null. Borrowed for the length of it.
   const PhOcclusionRenderData *occlusion = nullptr;
+  // What a surface is to a mirrored ray is drawn, in place of its colour
+  // (PhScreenReflections).
+  bool drawsSeen = false;
   // One texel of the atlas, in uv, for the filter kernel to step by.
   float shadowTexelSize = 0.0f;
   // Tiles along one edge of the atlas: what turns "five tiles further on" into
@@ -206,9 +215,12 @@ struct PhLightUniformBlock {
   float shadowParams[4];
   // A point of the world to x, y and w of the view, and to metres along it.
   float occlusionView[4][4];
-  // xy = the picture's size (0 when there is no occlusion), z = metres,
-  // w = how much of it holds for the lamps.
+  // xy = the picture's size, z = metres, w = how much of it holds for the
+  // lamps.
   float occlusionParams[4];
+  // x = 1 PhFrameLighting::drawsSeen, 2 PhOcclusionRenderData::mirrors,
+  // y = whether there is occlusion, z = its firstRow
+  float mirrorParams[4];
   // The room the environment is (PhEnvironmentRenderData::isRoom): the world
   // to it by rows, then xyz = where it was taken from, w = 1 when it is one.
   float environmentRoom[4][4];
@@ -217,7 +229,7 @@ struct PhLightUniformBlock {
   float gridRows[3][4];
   float gridDepths[4]; // x = scale, y = offset
 };
-static_assert(sizeof(PhLightUniformBlock) == 320,
+static_assert(sizeof(PhLightUniformBlock) == 336,
               "PhLightUniformBlock must match LightBlock in lighting.hlsli");
 
 // A point light shines everywhere, so its map is six: one 90-degree view down

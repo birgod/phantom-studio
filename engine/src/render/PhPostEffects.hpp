@@ -88,6 +88,15 @@ struct PhTemporalAntialiasSettings {
   float steadiness = 0.93f;
 };
 
+// What surfaces mirror of what the picture itself shows.
+struct PhScreenReflectionsSettings {
+  // The roughest that does, 0..1; it fades out towards it.
+  float maxRoughness = 0.5f;
+  float distance = 30.0f; // metres: what is further away is not mirrored
+  // Metres: how far back things go that are only seen from the front.
+  float thickness = 0.3f;
+};
+
 // How much of the light from all round is kept from corners and creases.
 struct PhAmbientOcclusionSettings {
   // Metres: what is further than this from a point keeps nothing from it.
@@ -105,6 +114,7 @@ struct PhAmbientOcclusionSettings {
 // the view (PhScene3d), the others by PhPostProcessChain.
 struct PhPostEffects {
   std::optional<PhAmbientOcclusionSettings> ambientOcclusion;
+  std::optional<PhScreenReflectionsSettings> reflections;
   std::optional<PhTemporalAntialiasSettings> temporal;
   std::optional<PhDepthOfFieldSettings> depthOfField;
   std::optional<PhMotionBlurSettings> motionBlur;

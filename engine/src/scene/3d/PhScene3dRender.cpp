@@ -10,6 +10,7 @@
 #include "render/PhMeshMotion.hpp"
 #include "render/PhMotionPicture.hpp"
 #include "render/PhPostProcessChain.hpp"
+#include "render/PhScreenReflections.hpp"
 #include "render/PhTemporalAntialias.hpp"
 #include "render/PhViewLines.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
@@ -870,25 +871,27 @@ void PhScene3d::lookThroughLocked(SceneView &view,
   if (effects.depthOfField)
     view.focus = focusOf(*effects.depthOfField, camera, view.viewProjection,
                          view.cameraPosition, view.cameraForward, pixels);
-  if (effects.motionBlur || effects.temporal)
+  if (effects.motionBlur || effects.temporal || effects.reflections)
     view.motion = motionOf(effects.motionBlur ? &*effects.motionBlur : nullptr,
                            _impl->cameraTracks, camera, contentTime(),
                            1.0 / std::max(resolvedFps(), 1.0f),
                            view.viewProjection, view.cameraPosition, pixels);
+  // Through a lens more is drawn than the camera's own picture has.
+  const bool isWider =
+      view.viewProjection.toEigen() != camera.viewProjectionMatrix().toEigen();
+  view.name =
+      std::format("{}{} {}x{}", camera.id(), isWider ? "+" : "", width, height);
+  view.reflections = effects.reflections;
   if (!effects.temporal)
     return;
   SceneView::Steadied steadied;
   steadied.straight = view.viewProjection;
-  // Through a lens more is drawn than the camera's own picture has.
-  const bool isWider =
-      view.viewProjection.toEigen() != camera.viewProjectionMatrix().toEigen();
-  steadied.view = camera.id() + (isWider ? "+" : "");
   view.steadied = std::move(steadied);
   // The first picture stands alone, so it is where it should be.
   if (!view.motion->isKnown)
     return;
-  const PhVector2f offset =
-      PhTemporalAntialias::offset(_impl->cameraTracks.at(camera.id()).steps);
+  view.steadied->step = _impl->cameraTracks.at(camera.id()).steps;
+  const PhVector2f offset = PhTemporalAntialias::offset(view.steadied->step);
   view.steadied->offset = offset;
   Eigen::Matrix4f aside = Eigen::Matrix4f::Identity();
   aside(0, 3) = 2.0f * offset.x() / static_cast<float>(width);
@@ -1105,8 +1108,10 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   const bool moves = view.motion && view.motion->isKnown &&
                      view.motion->share > 0.0f &&
                      (view.motion->isCameras || !moved.empty());
-  // What is done to the finished picture by its depth.
-  const bool isWorkedOn = view.focus || moves || view.steadied;
+  const bool mirrors = view.reflections && view.motion &&
+                       view.shadingMode == PhShadingMode::Full && !target.tile;
+  // What is done to the finished picture, or by its depth.
+  const bool isWorkedOn = view.focus || moves || view.steadied || mirrors;
 
   // Not a face of a panorama: each would end at its own edges.
   if (const auto &occlusion = _impl->frameEffects.ambientOcclusion;
@@ -1123,6 +1128,26 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
           renderDepthNode(rootNode(), depth);
         });
     lighting.occlusion = _impl->ambientOcclusion->data();
+  }
+  if (mirrors) {
+    if (!_impl->reflections)
+      _impl->reflections = std::make_unique<PhScreenReflections>();
+    const PhOcclusionRenderData *const occlusion = lighting.occlusion;
+    const auto *const found = _impl->reflections->render(
+        commandBuffer, view.name, context.time,
+        view.steadied ? view.steadied->step : 0, *view.reflections,
+        view.viewProjection, view.cameraPosition, static_cast<int>(viewport.w),
+        static_cast<int>(viewport.h), *view.motion, occlusion, [&] {
+          lighting.occlusion = nullptr;
+          lighting.drawsSeen = true;
+          PhRender3dContext seen = context;
+          seen.projectors = nullptr;
+          seen.sampleCount = PhGpuSampleCount::Count1;
+          drawOpaque(seen);
+          lighting.drawsSeen = false;
+          lit.clear();
+        });
+    lighting.occlusion = found ? found : occlusion;
   }
 
   // SDL samples no multisampled texture, so the depth comes from the opaque
@@ -1182,6 +1207,14 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     _impl->fog.draw(commandBuffer, *fog, fogView);
   if (fog)
     context.fog = &air;
+  // What is mirrored was found for what is behind these.
+  PhOcclusionRenderData unmirrored;
+  if (lighting.occlusion && lighting.occlusion->mirrors) {
+    unmirrored = *lighting.occlusion;
+    unmirrored.mirrors = false;
+    lighting.occlusion = &unmirrored;
+    lit.clear();
+  }
   for (auto *component : transparent) {
     PhStepProfile::Work work(*component, PhStepWork::Drawing);
     context.lighting = lightingOf(*component);
@@ -1215,14 +1248,16 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     if (context.sceneDepth && view.steadied) {
       if (!_impl->temporal)
         _impl->temporal = std::make_unique<PhTemporalAntialias>();
-      _impl->temporal->render(commandBuffer,
-                              std::format("{} {}x{}", view.steadied->view,
-                                          target.color->width(),
-                                          target.color->height()),
-                              context.time, *_impl->frameEffects.temporal,
-                              *target.color, *context.sceneDepth, movedPicture,
-                              *view.motion, view.steadied->offset);
+      _impl->temporal->render(commandBuffer, view.name, context.time,
+                              *_impl->frameEffects.temporal, *target.color,
+                              *context.sceneDepth, movedPicture, *view.motion,
+                              view.steadied->offset);
     }
+    if (context.sceneDepth && mirrors)
+      _impl->reflections->keep(commandBuffer, view.name, context.time,
+                               view.steadied ? view.steadied->straight
+                                             : view.viewProjection,
+                               *target.color, *context.sceneDepth);
     if (context.sceneDepth && view.focus) {
       if (!_impl->depthOfField)
         _impl->depthOfField = std::make_unique<PhDepthOfField>();

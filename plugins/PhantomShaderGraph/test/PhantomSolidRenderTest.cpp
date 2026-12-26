@@ -17,6 +17,7 @@
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhMotionBlurComponent3d.hpp>
+#include <scene/3d/components/PhScreenReflectionsComponent3d.hpp>
 #include <scene/3d/components/PhSolidComponent3d.hpp>
 #include "PhShaderGraphTesting.hpp"
 #include "PhShaderInputNodes.hpp"
@@ -394,4 +395,47 @@ TEST_F(PhSolidRender, IsBlurredAsTheMeshIs) {
   EXPECT_LT(moving.mean, 1.0f);
   EXPECT_LT(moving.far, kSize * kSize / 250);
   EXPECT_LT(between(meshAtRest, solidAtRest).far, kSize * kSize / 250);
+}
+
+// A graph's material mirrors what is in the picture as the built-in one does.
+TEST_F(PhSolidRender, MirrorsAsTheMeshDoes) {
+  Drawing drawing(PhSolidGraphResource::kFamily);
+  auto *shape = drawing.add<PhShaderSolidBoxNode>();
+  shape->setSize({1.8f, 0.4f, 1.8f});
+  auto *output = outputOf(drawing, shape);
+  output->setMetalness(1.0f);
+  output->setRoughness(0.1f);
+  compile(drawing);
+  auto *mesh = show(PhPrimitiveMesh3d::makeBoxGeometry(1.8f, 0.4f, 1.8f));
+  auto metal = std::make_shared<PhPbrMaterial3dResource>();
+  metal->setBaseColor(kColor);
+  metal->setBaseMetalness(1.0f);
+  metal->setSpecularRoughness(0.1f);
+  mesh->getComponent<PhMeshRendererComponent3d>()->setMaterials({metal});
+  auto *solid = showSolid();
+  show(PhPrimitiveMesh3d::makeBoxGeometry(0.8f, 1.0f, 0.4f))
+      ->transform()
+      .setPosition({0.0f, 0.9f, 0.6f});
+  for (PhNode3d *node : {mesh, solid})
+    node->transform().setPosition({0.0f, 0.2f, 0.0f});
+  double time = 1.0;
+  const auto seen = [&](PhNode3d *shown) {
+    mesh->setActive(shown == mesh);
+    solid->setActive(shown == solid);
+    time += 5.0;
+    PhImage image;
+    for (int step = 0; step < 4; ++step) {
+      scene.advanceContent(time += 1.0 / 60.0);
+      image = picture();
+    }
+    return image;
+  };
+  const PhImage before = seen(mesh);
+  add("Reflections")
+      ->addComponent(std::make_shared<PhScreenReflectionsComponent3d>());
+  const PhImage expected = seen(mesh);
+  EXPECT_GT(between(before, expected).far, 500);
+  const auto off = between(expected, seen(solid));
+  EXPECT_LT(off.mean, 1.0f);
+  EXPECT_LT(off.far, kSize * kSize / 250);
 }

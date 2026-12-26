@@ -14,6 +14,7 @@
 #include "environment.hlsli"
 #include "fuzz.hlsli"
 #include "lighting.hlsli"
+#include "mirrored.hlsli"
 
 #if !defined(PH_IRRADIANCE_TEX_REG) || !defined(PH_IRRADIANCE_SMP_REG) || \
     !defined(PH_REFLECTION_TEX_REG) || !defined(PH_REFLECTION_SMP_REG)
@@ -111,9 +112,21 @@ struct PhPbrSurface
     float3 emission; // linear
 };
 
+// Whether it is the coat that mirrors what is in the view: there is one ray for
+// both. Brushed metal has none, it would have to be many.
+bool phCoatMirrors(PhPbrSurface surface) { return surface.coatWeight >= 0.5; }
+float3 phSeenSurface(PhPbrSurface surface)
+{
+    if (phCoatMirrors(surface))
+        return phSeenOf(surface.coatNormal, surface.coatRoughness);
+    return phSeenOf(surface.normal, surface.anisotropy > 0.0 ? 1.0 : surface.roughness);
+}
+
 // `V` points from the surface to the eye, normalized.
 float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
 {
+    if (mirrorParams.x == 1.0)
+        return phSeenSurface(surface);
     float3 albedo = surface.baseColor;
     float metalness = surface.metalness;
     // The lesser of what the material says and the view shows: both are of the
@@ -274,6 +287,19 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
     // this roughness and weights it by the analytic BRDF response. Without one
     // it falls back to the flat ambient colour, which is the same term with all
     // the direction thrown away.
+    // What the view shows of it is taken from there, and is as bright as it is
+    // there: the creases round the surface do not darken it again.
+    const float4 found = phMirroredHere(worldPos);
+    const float4 below = phCoatMirrors(surface) ? (float4)0.0 : found;
+    const float4 above = phCoatMirrors(surface) ? found : (float4)0.0;
+
+    // Split sum: the prefiltered radiance times the BRDF's response over the
+    // hemisphere. Fresnel here uses the roughness-aware form, so a rough
+    // surface does not gain a rim it should not have.
+    const float3 F_ibl = F0 + (max((float3)(1.0 - specularRoughness), F0) - F0) *
+                                  pow(clamp(1.0 - NdotV, 0.0, 1.0), 5.0);
+    const float2 dfg = phEnvBRDFApprox(NdotV, specularRoughness);
+    const float3 mirrors = F_ibl * dfg.x + dfg.y;
     float3 ambient;
     if (phHasEnvironment())
     {
@@ -284,14 +310,7 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
         else
             prefiltered =
                 phMirroredAround(worldPos, reflect(-V, N), specularRoughness);
-
-        // Split sum: the prefiltered radiance times the BRDF's response over
-        // the hemisphere. Fresnel here uses the roughness-aware form, so a
-        // rough surface does not gain a rim it should not have.
-        float3 F_ibl = F0 + (max((float3)(1.0 - specularRoughness), F0) - F0) *
-                                pow(clamp(1.0 - NdotV, 0.0, 1.0), 5.0);
-        float2 dfg = phEnvBRDFApprox(NdotV, specularRoughness);
-        float3 specularIBL = prefiltered * (F_ibl * dfg.x + dfg.y);
+        float3 specularIBL = prefiltered * mirrors * (1.0 - below.a);
 
         float3 kD_ibl = ((float3)1.0 - F_ibl) * (1.0 - metalness);
         float3 diffuseIBL = kD_ibl * albedo * irradiance;
@@ -300,12 +319,13 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
         if (coatWeight > 0.0)
             ambient += phMirroredAround(worldPos, reflect(-V, coatN),
                                         coatRoughness) *
-                       (coatMirrors * occlusion);
+                       (coatMirrors * occlusion * (1.0 - above.a));
     }
     else
     {
         ambient = ambientColor.rgb * albedo * occlusion * coatAttenuation;
     }
+    ambient += below.rgb * mirrors * coatAttenuation + above.rgb * coatMirrors;
     if (fuzzy)
         ambient = ambient * underFuzz + fuzzTint * phLightAround(N) * occlusion;
     return ambient + Lo * underFuzz + fuzzTint * fuzzLight + surface.emission;

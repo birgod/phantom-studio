@@ -18,6 +18,7 @@
 #include "render/PhPostEffects.hpp"
 #include "render/PhSceneColor.hpp"
 #include "render/PhSceneDepth.hpp"
+#include "render/PhScreenReflections.hpp"
 #include "render/PhSkyboxRenderer.hpp"
 #include "render/PhTemporalAntialias.hpp"
 #include "scene/3d/PhEditorOverlayRenderer.hpp"
@@ -95,11 +96,15 @@ struct PhScene3d::SceneView {
   std::optional<PhFocus> focus;
   // Moving while the shutter is open.
   std::optional<PhViewMotion> motion;
+  // Whose picture it is, for what goes by those before it.
+  std::string name;
+  // Mirrors what the picture before shows.
+  std::optional<PhScreenReflectionsSettings> reflections;
   // Laid over the pictures before it, and drawn a little to one side for that.
   struct Steadied {
-    std::string view;                             // whose pictures those are
     PhMatrix4f straight = PhMatrix4f::Identity(); // viewProjection without
     PhVector2f offset{0.0f, 0.0f};                // how far, in pixels
+    uint32_t step = 0;                            // which picture it is
   };
   std::optional<Steadied> steadied;
   // Null where nothing after the pass reads them.
@@ -171,6 +176,7 @@ struct PhScene3d::Impl {
   std::unique_ptr<PhDepthOfField> depthOfField;
   std::unique_ptr<PhMotionBlur> motionBlur;
   std::unique_ptr<PhTemporalAntialias> temporal;
+  std::unique_ptr<PhScreenReflections> reflections;
   std::unique_ptr<PhMotionPicture> motionPicture;
   // By the camera's id, while an effect goes by how it moves.
   std::unordered_map<std::string, PhScene3dCameraTrack> cameraTracks;

@@ -1171,6 +1171,14 @@ set_target_properties(PhTemporalAntialiasRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhTemporalAntialiasRenderTest PROPERTIES ${PH_GPU_TEST})
+add_executable(PhScreenReflectionsRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScreenReflectionsRenderTest.cpp)
+target_link_libraries(PhScreenReflectionsRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhScreenReflectionsRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhScreenReflectionsRenderTest PROPERTIES ${PH_GPU_TEST})
 add_executable(PhShapeLayersRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShapeLayersRenderTest.cpp)
 target_link_libraries(PhShapeLayersRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhShapeLayersRenderTest PROPERTIES

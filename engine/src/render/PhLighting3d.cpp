@@ -75,7 +75,12 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
     out.occlusionParams[1] = static_cast<float>(occlusion->height);
     out.occlusionParams[2] = occlusion->radius;
     out.occlusionParams[3] = occlusion->direct;
+    out.mirrorParams[0] = occlusion->mirrors ? 2.0f : 0.0f;
+    out.mirrorParams[1] = occlusion->occludes ? 1.0f : 0.0f;
+    out.mirrorParams[2] = static_cast<float>(occlusion->firstRow);
   }
+  if (lighting->drawsSeen)
+    out.mirrorParams[0] = 1.0f;
 
   out.shadowParams[0] = lighting->shadowTexelSize;
   out.shadowParams[1] = static_cast<float>(lighting->shadowTilesPerSide);

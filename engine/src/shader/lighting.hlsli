@@ -2,7 +2,7 @@
 #define PH_LIGHTING_HLSLI
 
 // Scene lighting, shared by every built-in surface shader.
-// Must match PhLightUniformBlock in PhLighting3d.hpp (std140, 320 bytes) and
+// Must match PhLightUniformBlock in PhLighting3d.hpp (std140, 336 bytes) and
 // PhPackedLight in PhLightBuffer.hpp.
 
 #include "area_light.hlsli"
@@ -43,8 +43,12 @@ cbuffer LightBlock : register(PH_LIGHT_REG, PH_LIGHT_SPACE)
     float4 shadowParams;                       // x=one atlas texel in uv
     // The world to x, y and w of the view, and to metres along it, by rows
     float4 occlusionView[4];
-    // xy=the picture's size (0: no occlusion), z=metres, w=share of the lamps'
+    // xy=the picture's size, z=metres, w=share of the lamps'
     float4 occlusionParams;
+    // Of occlusionMap. x: 1 what a surface is to a mirrored ray is drawn, in
+    // place of its colour, 2 what it mirrors is there; y=whether the occlusion
+    // is, z=how many rows further down
+    float4 mirrorParams;
     // The room the environment is, when it is one: the world to -1..1 each way
     // by rows, then xyz=where it was taken from, w=1 for a room
     float4 environmentRoom[4];
@@ -185,7 +189,7 @@ SamplerState occlusionSmp : register(PH_OCCLUSION_SMP_REG, space2);
 // measuring -- gets all.
 float phAmbientOcclusion(float3 worldPos)
 {
-    if (occlusionParams.x < 0.5)
+    if (mirrorParams.y < 0.5)
         return 1.0;
     const float4 at = float4(worldPos, 1.0);
     const float metres = dot(occlusionView[3], at);
@@ -212,7 +216,7 @@ float phAmbientOcclusion(float3 worldPos)
         const int2 step = int2(i & 1, i >> 1);
         const float2 there =
             occlusionMap.SampleLevel(occlusionSmp,
-                                     (float2(clamp(corner + step, 0, last)) + 0.5) / whole, 0.0).rg;
+                                     (float2(clamp(corner + step, 0, last)) + float2(0.5, mirrorParams.z + 0.5)) / whole, 0.0).rg;
         const float2 share = lerp(1.0 - between, between, float2(step));
         const float weight =
             there.y <= 0.0 ? 0.0
@@ -227,6 +231,24 @@ float phAmbientOcclusion(float3 worldPos)
 
 // How much of a lamp's light there is where there is `open` of that from all
 // round.
+// What of the view the surface at `worldPos` mirrors, times how sure that is,
+// which is in a (reflections.frag.hlsl).
+float4 phMirroredHere(float3 worldPos)
+{
+    if (mirrorParams.x < 1.5)
+        return 0.0;
+    const float4 at = float4(worldPos, 1.0);
+    const float w = dot(occlusionView[2], at);
+    if (w <= 0.0)
+        return 0.0;
+    const float2 screen = float2(dot(occlusionView[0], at), dot(occlusionView[1], at)) / w;
+    float2 whole;
+    occlusionMap.GetDimensions(whole.x, whole.y);
+    const float2 pixel = floor(float2(screen.x + 1.0, 1.0 - screen.y) * 0.5 * occlusionParams.xy);
+    return occlusionMap.SampleLevel(
+        occlusionSmp, (clamp(pixel, 0.0, occlusionParams.xy - 1.0) + 0.5) / whole, 0.0);
+}
+
 float phLampOcclusion(float open) { return lerp(1.0, open, occlusionParams.w); }
 #endif
 

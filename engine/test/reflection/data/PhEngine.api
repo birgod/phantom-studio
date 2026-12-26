@@ -6852,6 +6852,11 @@ type Scene3d.Scene3d : Scene
   property stepDevice: Ref<SensorSourceResource>
   property stepSensor: string
 type Scene3d.SceneExporter3dInterface [abstract]
+type Scene3d.ScreenReflectionsComponent3d : PostEffect3d
+  constructor()
+  property distance: float [m]
+  property maxRoughness: float
+  property thickness: float [m]
 type Scene3d.SensorComponent3d : Component3d
   constructor()
   method sensorOptions() -> string
