@@ -7920,6 +7920,7 @@ type SceneComposite.TextAnimatorLayerComponent : LayerComponent
   property falloff: TextAnimatorFalloff
   property leaving: bool
   property letterSpacing: float [px]
+  property masked: bool
   property offset: float
   property opacity: float
   property order: TextAnimatorOrder

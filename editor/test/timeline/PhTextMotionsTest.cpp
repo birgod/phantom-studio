@@ -181,7 +181,7 @@ TEST(PhTextMotions, EachIsSetUpForItsText) {
           setup.seconds / (1.0 + (count - 1) * (1.0 - animator.overlap()));
       EXPECT_NEAR(takes, each.each, 1e-3 * each.each + 1e-4);
       EXPECT_TRUE(animator.opacity() == 0.0f || animator.scale().x() == 0.0f ||
-                  animator.drawn() == 0.0f)
+                  animator.drawn() == 0.0f || animator.masked())
           << "to be seen before it is there";
     }
   }
@@ -206,6 +206,27 @@ TEST(PhTextMotions, DrawsTheLineAroundALetterOnAndOff) {
   EXPECT_FLOAT_EQ(PhTextMotions::setupOf(motion("riseIn"), Unit::Letters, text)
                       .animator->drawn(),
                   1.0f);
+}
+
+// Further than its line is high, and in a column across that.
+TEST(PhTextMotions, RevealsALetterFromBehindItsLine) {
+  PhTextLayerComponent text;
+  text.setFontSize(100);
+  text.setText("Title");
+  const auto way = [&](const char *id) {
+    const auto setup = PhTextMotions::setupOf(motion(id), Unit::Letters, text);
+    EXPECT_TRUE(setup.animator->masked()) << id;
+    EXPECT_FLOAT_EQ(setup.animator->opacity(), 1.0f) << id;
+    return setup.animator->position();
+  };
+  EXPECT_EQ(way("revealUp"), PhVector2f(0.0f, -125.0f));
+  EXPECT_EQ(way("revealDown"), PhVector2f(0.0f, 125.0f));
+  EXPECT_EQ(way("hideUp"), PhVector2f(0.0f, 125.0f));
+  EXPECT_EQ(way("hideDown"), PhVector2f(0.0f, -125.0f));
+  text.setVertical(true);
+  EXPECT_EQ(way("revealUp"), PhVector2f(-125.0f, 0.0f));
+  EXPECT_FALSE(PhTextMotions::setupOf(motion("riseIn"), Unit::Letters, text)
+                   .animator->masked());
 }
 
 // What comes in is hidden before that, unless it was there already.

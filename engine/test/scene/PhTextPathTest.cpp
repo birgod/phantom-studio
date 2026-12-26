@@ -147,6 +147,21 @@ TEST_F(PhTextPathTest, StandsOnThePathWhichMayGoTheOtherWay) {
   expectAt(foot(all[1]), 0.0f, 25.0f);
 }
 
+TEST_F(PhTextPathTest, WhereALetterIsSeenGoesWithIt) {
+  draw({{0.5f, 0.0f}, {0.5f, 1.0f}}, false);
+  PhTextLayout layout;
+  layout.width = 0.5f;
+  layout.glyphs.push_back({.codepoint = U'a', .advance = 0.5f});
+  const Animator::Text what{layout, PhTextAlign::Left, 20.0f, 0.7f};
+  auto all = Animator::arranged(what, {});
+  const PhVectorTransform before = all[0].places;
+  all[0].windows = {before};
+  lead->lookAround();
+  lead->lead(all, what, {0.0f, 0.0f});
+  EXPECT_NE(all[0].places, before);
+  EXPECT_EQ(all[0].windows[0], all[0].places);
+}
+
 TEST_F(PhTextPathTest, GoesAroundAClosedOneAgain) {
   draw({{0.0f, 0.0f}, {0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 0.0f}}, true);
   lead->setOffset(1.0f);

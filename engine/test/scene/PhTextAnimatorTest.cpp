@@ -1055,3 +1055,120 @@ TEST(PhTextOutlineTest, IsDrawnAndThenFilled) {
   EXPECT_GT(lineAt(1.0f).area, all.area);
   EXPECT_FLOAT_EQ(lineAt(0.0f).area, 0.0f);
 }
+
+// As if they came from behind the edges of their place.
+TEST(PhTextMaskTest, IsSeenOnlyWithinItsPlace) {
+  const PhTextLayout layout = laidOut(U"ab cd");
+  // As wide as each is, but for a hair at either side, and a gap below.
+  std::vector<PhRectf> covers(5, PhRectf(0.05f, 0.0f, 0.4f, 0.8f));
+  covers[1] = PhRectf(0.05f, -0.2f, 0.4f, 0.8f);
+  covers[2] = PhRectf();
+  const auto windows = [&](const std::vector<const Animator *> &animators) {
+    std::vector<std::vector<PhVectorTransform>> all;
+    for (const auto &letter :
+         Animator::arranged({.layout = layout,
+                             .align = PhTextAlign::Left,
+                             .fontSize = 100.0f,
+                             .capHeight = 0.8f,
+                             .color = PhColor(1.0f, 1.0f, 1.0f, 1.0f),
+                             .covers = covers,
+                             .beyond = 2.0f},
+                            animators))
+      all.push_back(letter.windows);
+    return all;
+  };
+  const auto expectBox = [](const PhVectorTransform &window, float x0, float y0,
+                            float x1, float y1) {
+    const PhVector2f a = PhVectorTransforms::moved(window, {0.0f, 0.0f});
+    const PhVector2f b = PhVectorTransforms::moved(window, {1.0f, 1.0f});
+    EXPECT_NEAR(a.x(), x0, 1e-3f);
+    EXPECT_NEAR(a.y(), y0, 1e-3f);
+    EXPECT_NEAR(b.x(), x1, 1e-3f);
+    EXPECT_NEAR(b.y(), y1, 1e-3f);
+  };
+  Animator letters;
+  letters.setSelection(Selection::Range);
+  letters.setEnd(0.2f);
+  letters.setPosition({0.0f, -30.0f});
+  EXPECT_TRUE(windows({&letters})[0].empty());
+  letters.setMasked(true);
+  auto all = windows({&letters});
+  ASSERT_EQ(all[0].size(), 1u);
+  expectBox(all[0][0], -2.0f, -22.0f, 52.0f, 82.0f);
+  for (size_t i = 1; i < 5; ++i)
+    EXPECT_TRUE(all[i].empty()) << "one that does not move is all there: " << i;
+
+  // A word that moves has the places of its letters with it, and its own not.
+  Animator words;
+  words.setUnit(Unit::Words);
+  words.setSelection(Selection::Range);
+  words.setEnd(0.5f);
+  words.setPosition({10.0f, 5.0f});
+  words.setMasked(true);
+  all = windows({&words, &letters});
+  ASSERT_EQ(all[0].size(), 2u);
+  expectBox(all[0][0], 8.0f, -17.0f, 62.0f, 87.0f);
+  expectBox(all[0][1], -2.0f, -22.0f, 102.0f, 82.0f);
+  ASSERT_EQ(all[1].size(), 1u);
+  EXPECT_TRUE(all[3].empty());
+
+  if (findFont().empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  PhLayer layer("Text");
+  auto text = addText(layer, "I");
+  auto mover = addAnimator(layer);
+  mover->setOverlap(1.0f);
+  mover->setMasked(true);
+  const PhVector2f size = text->contentSize();
+  struct Seen {
+    float least = 1e9f, most = -1e9f, area = 0.0f;
+  };
+  const auto seen = [&](const PhShape2d &shape) {
+    Seen all;
+    const size_t stride = shape.floatsPerVertex();
+    const auto at = [&](size_t i) {
+      const float *v = &shape.vertices[shape.indices[i] * stride];
+      return PhVector2f(v[0] * size.x(), v[1] * size.y());
+    };
+    for (size_t i = 0; i + 2 < shape.indices.size(); i += 3) {
+      const PhVector2f a(at(i + 1) - at(i)), b(at(i + 2) - at(i));
+      all.area += std::abs(a.x() * b.y() - a.y() * b.x()) * 0.5f;
+      for (size_t k = i; k < i + 3; ++k) {
+        all.least = std::min(all.least, at(k).y());
+        all.most = std::max(all.most, at(k).y());
+      }
+    }
+    return all;
+  };
+  const auto movedBy = [&](float x, float y) {
+    mover->setPosition({x, y});
+    text->onUpdateContent();
+    return seen(*text->shape());
+  };
+  const Seen rest = movedBy(0.0f, 0.0f);
+  const float height = rest.most - rest.least;
+  // An I is a bar: half of it is there halfway.
+  const Seen half = movedBy(0.0f, -height * 0.5f);
+  EXPECT_NEAR(half.area, rest.area * 0.5f, rest.area * 0.01f);
+  EXPECT_NEAR(half.least, rest.least, 0.05f);
+  EXPECT_NEAR(half.most, rest.most - height * 0.5f, 0.05f);
+  const Seen above = movedBy(0.0f, height * 0.25f);
+  EXPECT_NEAR(above.area, rest.area * 0.75f, rest.area * 0.01f);
+  EXPECT_NEAR(above.most, rest.most, 0.05f);
+  EXPECT_FLOAT_EQ(movedBy(0.0f, -height * 1.1f).area, 0.0f);
+  EXPECT_FLOAT_EQ(movedBy(size.x() * 1.5f, 0.0f).area, 0.0f);
+  mover->setMasked(false);
+  EXPECT_NEAR(movedBy(0.0f, -height * 1.1f).area, rest.area, 0.1f);
+
+  // The line around it as well, which is all there once the letter is.
+  text->setOutlineWidth(6.0f);
+  movedBy(0.0f, 0.0f);
+  const Seen line = seen(*text->overlays()[0].shape);
+  mover->setMasked(true);
+  movedBy(0.0f, 1e-3f);
+  EXPECT_NEAR(seen(*text->overlays()[0].shape).area, line.area, 0.5f);
+  movedBy(0.0f, -height * 0.5f);
+  EXPECT_NEAR(seen(*text->overlays()[0].shape).least, line.least, 0.05f);
+  // It is cut off, not closed: about half of it is left.
+  EXPECT_LT(seen(*text->overlays()[0].shape).area, line.area * 0.6f);
+}

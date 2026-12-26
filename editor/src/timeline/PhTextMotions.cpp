@@ -37,6 +37,9 @@ constexpr double kInstant = 1e-3;
 constexpr double kLongest = 2.5;
 constexpr double kLongestTyped = 10.0;
 
+// Further than anything written in a line is high, in sizes of the font.
+constexpr float kPastItsLine = 1.25f;
+
 constexpr const char *kCountUp = "Count Up";
 constexpr double kCountSeconds = 2.0;
 
@@ -81,6 +84,22 @@ const std::vector<Motion> &motions() {
        .easing = EaseOutCubic,
        .position = {1.0f, 0.0f},
        .opacity = 0.0f},
+      {.id = "revealUp",
+       .name = "Reveal Up",
+       .kind = Kind::In,
+       .each = 0.7,
+       .after = 0.04,
+       .easing = EaseOutCubic,
+       .position = {0.0f, -kPastItsLine},
+       .masked = true},
+      {.id = "revealDown",
+       .name = "Reveal Down",
+       .kind = Kind::In,
+       .each = 0.7,
+       .after = 0.04,
+       .easing = EaseOutCubic,
+       .position = {0.0f, kPastItsLine},
+       .masked = true},
       {.id = "popIn",
        .name = "Pop In",
        .kind = Kind::In,
@@ -176,6 +195,22 @@ const std::vector<Motion> &motions() {
        .easing = EaseInCubic,
        .position = {-1.0f, 0.0f},
        .opacity = 0.0f},
+      {.id = "hideUp",
+       .name = "Hide Up",
+       .kind = Kind::Out,
+       .each = 0.6,
+       .after = 0.04,
+       .easing = EaseInCubic,
+       .position = {0.0f, kPastItsLine},
+       .masked = true},
+      {.id = "hideDown",
+       .name = "Hide Down",
+       .kind = Kind::Out,
+       .each = 0.6,
+       .after = 0.04,
+       .easing = EaseInCubic,
+       .position = {0.0f, -kPastItsLine},
+       .masked = true},
       {.id = "popOut",
        .name = "Pop Out",
        .kind = Kind::Out,
@@ -445,7 +480,12 @@ Setup setupOf(const Motion &motion, Unit unit,
   const auto size = static_cast<float>(text.fontSize());
   animator.setUnit(unitOf(motion, unit, text));
   animator.setOrder(motion.order);
-  animator.setPosition(motion.position * size);
+  // A word in a column is higher than that: it comes from beside it, a line
+  // before the one that is above it otherwise.
+  const bool isBeside = motion.masked && text.isVertical();
+  const PhVector2f way =
+      isBeside ? PhVector2f(motion.position.y(), 0.0f) : motion.position;
+  animator.setPosition(PhVector2f(way * size));
   animator.setRotation(motion.rotation);
   animator.setScale({motion.scale, motion.scale});
   animator.setOpacity(motion.opacity);
@@ -453,6 +493,7 @@ Setup setupOf(const Motion &motion, Unit unit,
   animator.setRecolors(motion.recolors);
   animator.setDrawn(motion.drawn);
   animator.setDrawnFrom(motion.drawnFrom);
+  animator.setMasked(motion.masked);
 
   const int count = std::max(countOf(text, animator.unit()), 1);
   const double after = motion.after * pauseOf(unit);

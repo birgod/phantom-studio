@@ -19,6 +19,7 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -115,6 +116,57 @@ PhGlyphMesh lineAlong(const PhGlyphContours &edges, float part,
                         std::back_inserter(all));
   auto [points, indices] = PhOutlines::triangles(all, false);
   return {std::move(points), std::move(indices)};
+}
+
+// What of it lies in a square from 0 to 1 once it is moved by `places`. Nothing
+// where that is all of it.
+std::optional<PhGlyphMesh> within(const PhGlyphMesh &mesh,
+                                  const PhVectorTransform &places) {
+  constexpr float kHair = 1e-4f; // for what ends right at an edge
+  // How far each point is inside of one of the four edges.
+  const auto depth = [&](const PhVector2f &p, int edge) {
+    const PhVector2f at = PhVectorTransforms::moved(places, p);
+    const float along = edge < 2 ? at.x() : at.y();
+    return (edge % 2 ? 1.0f - along : along) + kHair;
+  };
+  std::optional<PhGlyphMesh> result;
+  for (int edge = 0; edge < 4; ++edge) {
+    const PhGlyphMesh &from = result ? *result : mesh;
+    std::vector<float> depths;
+    depths.reserve(from.vertices.size());
+    for (const PhVector2f &p : from.vertices)
+      depths.push_back(depth(p, edge));
+    if (std::ranges::all_of(depths, [](float d) { return d >= 0.0f; }))
+      continue;
+    PhGlyphMesh cut;
+    cut.vertices = from.vertices;
+    for (size_t i = 0; i + 2 < from.indices.size(); i += 3) {
+      uint32_t corners[4];
+      int count = 0;
+      for (int k = 0; k < 3; ++k) {
+        const uint32_t a = from.indices[i + k],
+                       b = from.indices[i + (k + 1) % 3];
+        const bool isIn = depths[a] >= 0.0f;
+        if (isIn)
+          corners[count++] = a;
+        if (isIn == (depths[b] >= 0.0f))
+          continue;
+        // Always from the one inside, so that the next triangle has the same.
+        const uint32_t in = isIn ? a : b, out = isIn ? b : a;
+        const PhVector2f &p = from.vertices[in], &q = from.vertices[out];
+        corners[count++] = static_cast<uint32_t>(cut.vertices.size());
+        cut.vertices.push_back(PhVector2f(
+            p + (q - p) * (depths[in] / (depths[in] - depths[out]))));
+      }
+      for (int k = 2; k < count; ++k)
+        cut.indices.insert(cut.indices.end(),
+                           {corners[0], corners[k - 1], corners[k]});
+    }
+    if (cut.indices.empty())
+      return PhGlyphMesh();
+    result = std::move(cut);
+  }
+  return result;
 }
 
 // Each takes as long as some ten thousands of pixels do.
@@ -698,13 +750,28 @@ void PhTextLayerComponent::rebuild() {
         return animator->unit() == PhTextAnimatorLayerComponent::Unit::Phrases;
       }))
     phrases = _impl->shownPhrases();
-  const PhTextAnimatorLayerComponent::Text text{.layout = layout,
-                                                .align = _impl->align,
-                                                .fontSize = fs,
-                                                .capHeight = _impl->capHeight,
-                                                .color = color(),
-                                                .outlineColor = outlineColor(),
-                                                .phrases = phrases};
+  std::vector<PhRectf> covers;
+  if (std::ranges::any_of(_impl->animators, [](const auto *animator) {
+        return animator->masked();
+      }))
+    for (const PhPositionedGlyph &glyph : layout.glyphs) {
+      const std::vector<PhVector2f> &all = font.glyphMesh(glyph.glyph).vertices;
+      PhRectf &cover = covers.emplace_back();
+      if (!all.empty())
+        cover = PhRectf(all.front(), {0.0f, 0.0f});
+      for (const PhVector2f &p : all)
+        cover.expand(p);
+    }
+  const PhTextAnimatorLayerComponent::Text text{
+      .layout = layout,
+      .align = _impl->align,
+      .fontSize = fs,
+      .capHeight = _impl->capHeight,
+      .color = color(),
+      .outlineColor = outlineColor(),
+      .phrases = phrases,
+      .covers = covers,
+      .beyond = std::max(_impl->outlineWidth, 0.0f) * 0.5f};
   auto letters = PhTextAnimatorLayerComponent::arranged(text, _impl->animators);
   if (_impl->path) {
     const PhVector2f &pivot = layer()->pivot();
@@ -775,14 +842,27 @@ void PhTextLayerComponent::rebuild() {
                                      *back),
           places)));
     }
+    const auto putSeen = [&](PhShape2d &shape, const PhGlyphMesh &mesh,
+                             const PhColor &with) {
+      std::optional<PhGlyphMesh> rest;
+      for (const PhVectorTransform &window : letters[i].windows) {
+        const auto back = PhVectorTransforms::inverted(window);
+        if (!back)
+          return;
+        if (auto less = within(rest ? *rest : mesh,
+                               PhVectorTransforms::joined(places, *back)))
+          rest = std::move(less);
+      }
+      put(shape, rest ? *rest : mesh, places, with);
+    };
     if (_impl->shape.layout == PhVertexLayout2d::Pos || own.a > 0.0f)
-      put(_impl->shape, font.glyphMesh(letter), places, own);
+      putSeen(_impl->shape, font.glyphMesh(letter), own);
     if ((hasLine || unfinished != letters.end()) &&
         (_impl->outline.layout == PhVertexLayout2d::Pos || line.a > 0.0f)) {
       const auto part = begun.find(i);
-      put(_impl->outline,
-          part != begun.end() ? part->second : _impl->lines.of.at(letter),
-          places, line);
+      putSeen(_impl->outline,
+              part != begun.end() ? part->second : _impl->lines.of.at(letter),
+              line);
     }
   }
   if (!_impl->path || _impl->parts.empty())

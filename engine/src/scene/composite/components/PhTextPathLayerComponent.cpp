@@ -131,10 +131,12 @@ void TextPath::lead(std::span<PhTextAnimatorLayerComponent::Letter> letters,
     const PhVector2f up(-place.way.y(), place.way.x());
     const PhVector2f at(place.at - corner + up * _distance);
     const PhVector2f x = _perpendicular ? place.way : PhVector2f(1.0f, 0.0f);
-    letter.places = PhVectorTransforms::joined(
-        PhVectorTransforms::joined(
-            letter.places, {1.0f, 0.0f, 0.0f, 1.0f, -letter.middle.x(), 0.0f}),
+    const PhVectorTransform there = PhVectorTransforms::joined(
+        {1.0f, 0.0f, 0.0f, 1.0f, -letter.middle.x(), 0.0f},
         {x.x(), x.y(), -x.y(), x.x(), at.x(), at.y()});
+    letter.places = PhVectorTransforms::joined(letter.places, there);
+    for (PhVectorTransform &window : letter.windows)
+      window = PhVectorTransforms::joined(window, there);
   };
   for (size_t first = 0, end; first < count; first = end) {
     for (end = first; end < count && glyphs[end].line == glyphs[first].line;)

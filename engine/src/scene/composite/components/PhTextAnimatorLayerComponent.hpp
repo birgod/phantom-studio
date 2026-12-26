@@ -3,6 +3,7 @@
 #include "core/PhColor.hpp"
 #include "core/PhVectorPath.hpp"
 #include "font/PhTextLayout.hpp"
+#include "math/PhRect.hpp"
 #include "math/PhTween.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
@@ -130,6 +131,10 @@ public:
   // is as the letter is, and gone once that is there. 0 goes by the font size.
   float drawnWidth() const { return _drawnWidth; }
   void setDrawnWidth(float width);
+  // Those that move are only seen within their place in the text, as if they
+  // came from behind its edges: as high as what is written in their line.
+  bool masked() const { return _masked; }
+  void setMasked(bool masked) { change(_masked, masked, "masked"); }
 
   bool hasLiveContent() const override;
   void onRewind() override;
@@ -144,6 +149,10 @@ public:
     PhColor outlineColor{0.0f, 0.0f, 0.0f, 1.0f};
     // Of what is laid out, where anything moves its phrases.
     std::span<const uint32_t> phrases{};
+    // What each glyph covers, for a font size of 1, where anything masks them,
+    // and how far in pixels the line around it goes beyond that.
+    std::span<const PhRectf> covers{};
+    float beyond = 0.0f;
   };
   struct Letter {
     // From the glyph's own outline to pixels, the first line's baseline at 0.
@@ -156,6 +165,9 @@ public:
     float drawn = 1.0f;
     DrawnFrom drawnFrom = DrawnFrom::Start;
     float drawnWidth = 0.0f;
+    // It is only seen within each of these, which are what becomes of a square
+    // from 0 to 1.
+    std::vector<PhVectorTransform> windows{};
   };
   // One for each glyph of the layout, as all of them together have it.
   static std::vector<Letter>
@@ -209,5 +221,6 @@ private:
   PhColor _outlineColor{1.0f, 0.5f, 0.0f, 1.0f};
   float _drawn = 1.0f, _drawnWidth = 0.0f;
   DrawnFrom _drawnFrom = DrawnFrom::Start;
+  bool _masked = false;
   PhContentPace _playing, _wiggling;
 };

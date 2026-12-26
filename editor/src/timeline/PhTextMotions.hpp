@@ -44,6 +44,7 @@ struct Motion {
   float spacing = 0.0f;
   float drawn = 1.0f;
   Animator::DrawnFrom drawnFrom = Animator::DrawnFrom::Start;
+  bool masked = false;
   bool recolors = false;
   Animator::Order order = Animator::Order::Forward;
   // Of letters only, the spaces between them with a turn of their own.

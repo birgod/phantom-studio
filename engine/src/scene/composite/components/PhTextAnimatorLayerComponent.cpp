@@ -331,7 +331,39 @@ Animator::arranged(const Text &text,
                                : PhVector2f(middle, base),
                     1.0f,
                     DrawnFrom::Start,
-                    0.0f};
+                    0.0f,
+                    {}};
+    }
+  }
+
+  // Where each is before anything moves it, and all that is in its line.
+  struct Extent {
+    PhVector2f least{std::numeric_limits<float>::max(),
+                     std::numeric_limits<float>::max()};
+    PhVector2f most{std::numeric_limits<float>::lowest(),
+                    std::numeric_limits<float>::lowest()};
+    void add(const PhVector2f &p) {
+      least = {std::min(least.x(), p.x()), std::min(least.y(), p.y())};
+      most = {std::max(most.x(), p.x()), std::max(most.y(), p.y())};
+    }
+  };
+  std::vector<Extent> covered, lines;
+  if (text.covers.size() == count &&
+      std::ranges::any_of(animators, &Animator::_masked)) {
+    covered.resize(count);
+    for (size_t i = 0; i < count; ++i) {
+      const size_t line = static_cast<size_t>(std::max(glyphs[i].line, 0));
+      lines.resize(std::max(lines.size(), line + 1));
+      const PhRectf &box = text.covers[i];
+      if (box.isEmpty())
+        continue;
+      for (const float x : {box.min().x(), box.max().x()})
+        for (const float y : {box.min().y(), box.max().y()}) {
+          const PhVector2f at =
+              PhVectorTransforms::moved(letters[i].places, {x, y});
+          covered[i].add(at);
+          lines[line].add(at);
+        }
     }
   }
 
@@ -348,6 +380,9 @@ Animator::arranged(const Text &text,
       float base = 0.0f;
       PhVectorTransform turned = PhVectorTransforms::kIdentity;
       PhVector2f moved{0.0f, 0.0f};
+      bool isMasked = false;
+      Extent seen;
+      size_t line = 0;
     };
     std::vector<Piece> pieces(of.count);
     for (size_t i = 0; i < count; ++i) {
@@ -358,6 +393,13 @@ Animator::arranged(const Text &text,
       piece.to =
           std::max(piece.to, along[i] + glyphs[i].advance * text.fontSize);
       piece.base = glyphs[i].baseline * text.fontSize;
+      if (covered.empty())
+        continue;
+      piece.line = static_cast<size_t>(std::max(glyphs[i].line, 0));
+      if (covered[i].least.x() <= covered[i].most.x()) {
+        piece.seen.add(covered[i].least);
+        piece.seen.add(covered[i].most);
+      }
     }
     for (size_t a = 0; a < animators.size(); ++a) {
       const Animator &animator = *animators[a];
@@ -368,6 +410,7 @@ Animator::arranged(const Text &text,
       };
       for (int i = 0; i < of.count; ++i) {
         Piece &piece = pieces[i];
+        piece.isMasked |= animator._masked && amounts[a][i] != 0.0f;
         piece.moved = PhVector2f(
             piece.moved.x() + animator._position.x() * part(i, Channel::X),
             piece.moved.y() + animator._position.y() * part(i, Channel::Y));
@@ -425,10 +468,31 @@ Animator::arranged(const Text &text,
       if (of.of[i] < 0)
         continue;
       const Piece &piece = pieces[of.of[i]];
-      PhVectorTransform &places = letters[i].places;
-      places = PhVectorTransforms::joined(places, piece.turned);
-      places[4] += piece.moved.x();
-      places[5] += piece.moved.y();
+      Letter &letter = letters[i];
+      const auto move = [&](PhVectorTransform &places) {
+        places = PhVectorTransforms::joined(places, piece.turned);
+        places[4] += piece.moved.x();
+        places[5] += piece.moved.y();
+      };
+      move(letter.places);
+      std::ranges::for_each(letter.windows, move);
+      if (!piece.isMasked || covered.empty() ||
+          piece.seen.least.x() > piece.seen.most.x())
+        continue;
+      // As long as it is and as high as its line.
+      Extent window = piece.seen;
+      const Extent &line = lines[piece.line];
+      if (isVertical) {
+        window.add({line.least.x(), -piece.to});
+        window.add({line.most.x(), -piece.from});
+      } else {
+        window.add({piece.from, line.least.y()});
+        window.add({piece.to, line.most.y()});
+      }
+      const PhVector2f by(text.beyond, text.beyond);
+      const PhVector2f least(window.least - by), most(window.most + by);
+      letter.windows.push_back({most.x() - least.x(), 0.0f, 0.0f,
+                                most.y() - least.y(), least.x(), least.y()});
     }
   }
   return letters;
@@ -632,6 +696,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Of that line, if the text has no outline of its own: it is as the "
             "letter is, and gone once that is there. 0 goes by the font size.")
+      .property("masked", &Animator::masked, &Animator::setMasked)
+      .meta(PhMeta::Description,
+            "Those that move are only seen within their place in the text, as "
+            "if they came from behind its edges.")
       .property("wiggle", &Animator::wiggle, &Animator::setWiggle)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
