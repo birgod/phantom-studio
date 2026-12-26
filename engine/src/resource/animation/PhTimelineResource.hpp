@@ -1,25 +1,25 @@
 #pragma once
 
 #include "animation/PhTimeline.hpp"
+#include "core/PhSnapshot.hpp"
 #include "reflection/PhApi.hpp"
 #include "resource/PhResource.hpp"
 
-#include <string>
+#include <memory>
 
-// Asset wrapper for a reusable multi-track timeline. Holds a PhTimeline (the
-// pure concept) and gives it residency + asset identity so multiple timeline
-// players can share it. Authored timelines are stored as reflected instance
-// data (.res).
+// A timeline as an asset, for several Timeline components to play. What it
+// names, it names by the ids of a scene's objects. Replaced whole, as an
+// animation clip is (PhAnimationClipResource).
 class PH_API PhTimelineResource : public PhResource {
 public:
-  PhTimelineResource() = default;
+  PhTimelineResource();
 
-  const PhTimeline &timeline() const { return _timeline; }
-  PhTimeline &timeline() { return _timeline; }
+  // Never null.
+  std::shared_ptr<const PhTimeline> timeline() const { return _timeline.get(); }
   void setTimeline(PhTimeline timeline);
 
-  double duration() const { return _timeline.effectiveDuration(); }
+  double duration() const { return timeline()->effectiveDuration(); }
 
 private:
-  PhTimeline _timeline;
+  PhSnapshot<PhTimeline> _timeline;
 };

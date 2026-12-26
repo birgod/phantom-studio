@@ -2314,8 +2314,14 @@ void PhGraphModel::setNodePosition(const QString &id, qreal x, qreal y) {
 void PhGraphModel::newNodeAsset(const QString &id, const QString &name,
                                 const QString &typeName) {
   if (const QString made = PhEditor::instance().newAsset(typeName);
-      !made.isEmpty())
-    setNodeProperty(id, name, made);
+      !made.isEmpty() && hasCurrentGraphScene())
+    applyGraphPropertyEdit(
+        [nodeId = id.toStdString(), propertyName = name.toStdString(),
+         made = made.toStdString(), resource = phResolveResourceById(made)](
+            PhGraph &scene) -> std::optional<PhScenePropertyEdit> {
+          return phMakeNewAssetEdit(scene.findNodeRecursive(nodeId),
+                                    propertyName, made, resource);
+        });
 }
 
 void PhGraphModel::setNodeProperty(const QString &id, const QString &name,

@@ -1,0 +1,202 @@
+#include "scene/PhAnimationHost.hpp"
+
+#include "core/PhLog.hpp"
+#include "scene/PhComponent.hpp"
+
+#include <algorithm>
+#include <utility>
+
+PhAnimationHost::~PhAnimationHost() = default;
+
+void PhAnimationHost::setClip(PhRef<PhAnimationClipResource> clip) {
+  if (_clip.get() == clip.get())
+    return;
+  _clip = clip.shared();
+  changeTo(_clip, playing() ? _fade : 0.0);
+  notifyChanged("clip");
+}
+
+void PhAnimationHost::setClips(std::vector<Clip> clips) {
+  _clips = std::move(clips);
+  notifyChanged("clips");
+}
+
+std::vector<PhAnimationHost::Clip> PhAnimationHost::playableClips() const {
+  std::vector<Clip> all;
+  if (_clip)
+    all.push_back(_clip);
+  for (const Clip &clip : _clips)
+    if (clip && std::ranges::find(all, clip) == all.end())
+      all.push_back(clip);
+  return all;
+}
+
+void PhAnimationHost::setAutoPlay(bool autoPlay) {
+  if (_autoPlay == autoPlay)
+    return;
+  _autoPlay = autoPlay;
+  notifyChanged("autoPlay");
+}
+
+void PhAnimationHost::setSpeed(double speed) {
+  if (_player.speed() == speed)
+    return;
+  _player.setSpeed(speed);
+  notifyChanged("speed");
+}
+
+void PhAnimationHost::setFade(double seconds) {
+  seconds = std::max(seconds, 0.0);
+  if (_fade == seconds)
+    return;
+  _fade = seconds;
+  notifyChanged("fade");
+}
+
+std::string PhAnimationHost::playingClip() const {
+  return _current ? _current->name() : std::string();
+}
+
+void PhAnimationHost::setTime(double time) {
+  _player.setTime(std::max(time, 0.0));
+  _isPlaced = true;
+}
+
+void PhAnimationHost::changeTo(const Clip &clip, double fade) {
+  _current = clip;
+  if (_current && !_current->isLoaded())
+    _current->load();
+  _player.changeTo(_current ? _current->clip() : nullptr, fade);
+}
+
+bool PhAnimationHost::refresh() {
+  if (!_current)
+    return false;
+  auto clip = _current->clip();
+  if (clip == _player.clip())
+    return false;
+  _player.setClip(std::move(clip));
+  return true;
+}
+
+void PhAnimationHost::play() {
+  if (!_current)
+    changeTo(_clip, 0.0);
+  if (_current)
+    _player.play();
+}
+
+void PhAnimationHost::pause() { _player.pause(); }
+
+void PhAnimationHost::stop() {
+  _player.stop();
+  if (_current != _clip)
+    changeTo(_clip, 0.0);
+}
+
+bool PhAnimationHost::playClip(const std::string &name, double fade) {
+  for (const Clip &clip : playableClips())
+    if (clip->name() == name || clip->id() == name) {
+      if (!playing() || !_current)
+        fade = 0.0;
+      else if (fade < 0.0)
+        fade = _fade;
+      changeTo(clip, fade);
+      _player.play();
+      return true;
+    }
+  const auto *node = animatedNode();
+  PH_LOG_WARN("Animation on '{}' has no clip named '{}'",
+              node ? node->name() : "", name);
+  return false;
+}
+
+void PhAnimationHost::show(Clip clip) {
+  _player.stop();
+  changeTo(clip, 0.0);
+}
+
+void PhAnimationHost::evaluateNow() {
+  if (!_current)
+    changeTo(_clip, 0.0);
+  refresh();
+  _isPlaced = false;
+  _player.evaluate(nodeFinder());
+}
+
+void PhAnimationHost::start() {
+  _player.stop();
+  changeTo(_clip, 0.0);
+  _isPlaced = false;
+  if (_autoPlay)
+    play();
+}
+
+void PhAnimationHost::step(double deltaTime) {
+  const bool isDue = refresh() || std::exchange(_isPlaced, false) ||
+                     _player.playing() || _player.isFading();
+  const bool isOver = _player.advance(deltaTime);
+  // Standing still it writes nothing, and what it moved is anyone's.
+  if (isDue)
+    _player.evaluate(nodeFinder());
+  if (isOver)
+    _finished.notify({playingClip()});
+}
+
+PhAnimationNodeFinder PhAnimationHost::nodeFinder() const {
+  return [node = animatedNode()](const std::string &path) -> PhObject * {
+    if (!node)
+      return nullptr;
+    const size_t hash = path.rfind('#');
+    PhSceneNode *owner = node->findNodeByPath(path.substr(0, hash));
+    if (!owner || hash == std::string::npos)
+      return owner;
+    return owner->findNodeComponent(path.substr(hash + 1));
+  };
+}
+
+std::optional<std::string>
+PhAnimationHost::pathOf(const PhObject &object) const {
+  const auto *component = dynamic_cast<const PhComponent *>(&object);
+  const PhSceneNode *root = animatedNode();
+  const PhSceneNode *node = component
+                                ? component->ownerNode()
+                                : dynamic_cast<const PhSceneNode *>(&object);
+  std::string path;
+  for (; node && node != root; node = node->parentNode())
+    path = path.empty() ? node->name() : node->name() + "/" + path;
+  if (!node)
+    return std::nullopt;
+  if (component)
+    path += "#" + component->typeName();
+  // Names are not always a way back: siblings share one, and one may hold a
+  // character that ends a part of the path.
+  if (path.find_first_of(":[") != std::string::npos ||
+      nodeFinder()(path) != &object)
+    return std::nullopt;
+  return path;
+}
+
+bool PhAnimationHost::animates(const PhObject &object,
+                               std::string_view property) const {
+  const PhAnimationNodeFinder find = nodeFinder();
+  for (const Clip &clip : playableClips())
+    for (const auto keys = clip->clip();
+         const PhAnimationTrack &track : keys->tracks()) {
+      const PhAnimationBinding binding(track.path(), "");
+      if (binding.property() == property &&
+          find(std::string(binding.nodePath())) == &object)
+        return true;
+    }
+  return false;
+}
+
+PH_REGISTRATION {
+  PhType<PhAnimationFinished>("AnimationFinished")
+      .module("Animation")
+      .typeMeta(PhMeta::Description,
+                "An animation clip has come to its end. One that loops never "
+                "does.")
+      .constructor<>()
+      .property("clip", &PhAnimationFinished::clip);
+}

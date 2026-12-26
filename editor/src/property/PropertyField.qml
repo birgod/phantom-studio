@@ -1049,6 +1049,10 @@ GridLayout {
                                       ?? field.refCandidatesFor(prop.refTypeName ?? "")
             onCommitId: id => field.commitRef(pName, id)
             onCommitAsset: path => field.commitRefAsset(pName, path)
+            // One that can be made from here (PhMeta::NewAsset).
+            readonly property string newAsset: field.commitNewAsset !== null ? (pMeta.newAsset ?? "") : ""
+            newLabel: newAsset !== "" ? editor.newAssetLabel(newAsset) : ""
+            onNewRequested: field.commitNewAsset(pName, newAsset)
         } }
 
     // List (sequential container): generic per-element editor with optional

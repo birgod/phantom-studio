@@ -83,7 +83,7 @@ void PhAnimationBinding::resolve(PhScene *scene,
                                  const PhAnimationNodeFinder &findNode) {
   if (_resolved.isValid())
     return;
-  if (_objectId.empty() && findNode && colonOf(_path) != std::string::npos) {
+  if (_objectId.empty() && findNode) {
     if (auto *obj = findNode(std::string(nodePath())))
       _resolved = obj;
     else

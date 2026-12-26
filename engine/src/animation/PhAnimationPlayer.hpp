@@ -2,71 +2,74 @@
 
 #include "animation/PhAnimationBinding.hpp"
 #include "animation/PhAnimationClip.hpp"
+#include "core/PhTransport.hpp"
 #include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
 
+#include <map>
+#include <memory>
 #include <string>
-#include <vector>
 
-class PhScene;
-
-// Scene-side playback core: owns a clip, a playhead, and a path-keyed binding
-// table. advance() moves the playhead; evaluate() samples the clip into
-// {path, value} pairs and writes each onto the object bound to that path via
-// reflection. Component-agnostic so 2D/3D/graph hosts can share it. (Clips
-// arranged in time are a timeline's: PhTimelinePlayer.)
+/**
+ * @brief Plays a clip on what a host finds for its paths
+ *
+ * advance() moves the playhead, evaluate() writes what the clip has there. It
+ * knows of no scene and no asset: PhAnimationHost is what a component is, and a
+ * timeline arranges clips of its own (PhTimelinePlayer).
+ */
 class PH_API PhAnimationPlayer {
 public:
-  PhAnimationPlayer() = default;
+  using Clip = std::shared_ptr<const PhAnimationClip>;
 
-  // ── Source: the embedded clip ────────────────────────────────────────────
-  PhAnimationClip &clip() { return _clip; }
-  const PhAnimationClip &clip() const { return _clip; }
+  PhAnimationPlayer();
+
+  // Never null.
+  const Clip &clip() const { return _clip; }
+  // In place of the one there is, the playhead staying: another version of it,
+  // as edited.
+  void setClip(Clip clip);
   void setClip(PhAnimationClip clip);
-  // Non-owning external clip (e.g. a resource's clip); overrides the embedded
-  // clip while set. The caller keeps it alive.
-  void setClipOverride(const PhAnimationClip *clip);
-  const PhAnimationClip &activeClip() const {
-    return _clipOverride ? *_clipOverride : _clip;
-  }
+  // Goes to another, from its beginning. The one before plays on under it for
+  // `fade` seconds and gives way; what only the new one moves goes there from
+  // where it is.
+  void changeTo(Clip clip, double fade = 0.0);
+  bool isFading() const { return _fade > 0.0; }
 
-  // ── Bindings (path -> object id) ─────────────────────────────────────────
-  std::vector<PhAnimationBinding> &bindings() { return _bindings; }
-  const std::vector<PhAnimationBinding> &bindings() const { return _bindings; }
-  void setBindings(std::vector<PhAnimationBinding> bindings);
-  // Bind one path, or every source path, to a target object id.
-  void setTarget(const std::string &path, const std::string &objectId);
-  void setTargetAll(const std::string &objectId);
-
-  // ── Playback ─────────────────────────────────────────────────────────────
-  bool playing() const { return _playing; }
-  void setPlaying(bool playing) { _playing = playing; }
-  void play() { _playing = true; }
-  void pause() { _playing = false; }
+  // One that ended begins again.
+  void play();
+  void pause();
   void stop();
+  PhPlaybackState state() const { return _state; }
+  bool playing() const { return _state == PhPlaybackState::Playing; }
 
   double time() const { return _time; }
   void setTime(double time) { _time = time; }
   double speed() const { return _speed; }
   void setSpeed(double speed) { _speed = speed; }
-  double duration() const { return activeClip().effectiveDuration(); }
+  double duration() const { return _clip->effectiveDuration(); }
 
-  void advance(double deltaTime);
-  // `findNode` finds the nodes path-addressed tracks name, relative to the
-  // host (see PhAnimationBinding).
-  void resolve(PhScene *scene, const PhAnimationNodeFinder &findNode = {});
-  void evaluate(PhScene *scene, const PhAnimationNodeFinder &findNode = {});
+  // True when that brought it to its end, where it stays.
+  bool advance(double deltaTime);
+  void evaluate(const PhAnimationNodeFinder &findNode);
 
 private:
-  PhAnimationBinding *findBinding(const std::string &path);
-  // Ensure a binding exists for every path the clip animates (default target
-  // applied).
-  void syncBindings();
+  void endFade();
+  // What the binding of `path` has now, as its own copy.
+  PhVariant valueNow(const PhAnimationTrack &track,
+                     const PhAnimationBinding &binding) const;
 
-  PhAnimationClip _clip;
-  const PhAnimationClip *_clipOverride = nullptr; // non-owning
-  std::vector<PhAnimationBinding> _bindings;      // keyed by path
-  std::string _defaultTarget;
+  Clip _clip;
+  std::map<std::string, PhAnimationBinding> _bindings; // by path
   double _time = 0.0;
   double _speed = 1.0;
-  bool _playing = false;
+  PhPlaybackState _state = PhPlaybackState::Stopped;
+
+  // While one gives way to another.
+  double _fade = 0.0; // how long that takes; 0 when none does
+  double _faded = 0.0;
+  Clip _before; // null when it was a fade itself that was left
+  double _beforeTime = 0.0;
+  // What each path had as the fade began, read by the evaluate after it.
+  std::map<std::string, PhVariant> _held;
+  bool _holds = false;
 };

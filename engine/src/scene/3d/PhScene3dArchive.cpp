@@ -307,7 +307,7 @@ buildContainerNode(const PhSceneContainer3dResource &container,
 }
 
 // What makes a model move once it is built: its skins bend under its root, and
-// its first animation plays there (the others are the container's to choose).
+// its first animation plays there, the others there to be gone over to.
 std::unique_ptr<PhNode3d>
 rigContainerNode(const PhSceneContainer3dResource &container,
                  const MadeNodes &made, std::unique_ptr<PhNode3d> root) {
@@ -327,8 +327,13 @@ rigContainerNode(const PhSceneContainer3dResource &container,
     root->addComponent(std::make_shared<PhBonesComponent3d>());
   if (!container.animations().empty()) {
     auto animation = std::make_shared<PhAnimationComponent3d>();
-    animation->setClipResource(
-        PhRef<PhAnimationClipResource>(container.animations().front().clip));
+    std::vector<PhAnimationHost::Clip> clips;
+    for (const auto &each : container.animations())
+      clips.push_back(each.clip);
+    animation->setClip(clips.front());
+    // The one alone is `clip` already: a list of it would only be a row more.
+    if (clips.size() > 1)
+      animation->setClips(std::move(clips));
     root->addComponent(std::move(animation));
   }
   return root;

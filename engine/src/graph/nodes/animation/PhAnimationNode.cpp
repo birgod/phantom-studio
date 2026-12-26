@@ -1,16 +1,19 @@
 #include "graph/nodes/animation/PhAnimationNode.hpp"
 
+#include "animation/PhAnimationClip.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/animation/PhAnimationClipResource.hpp"
 
 #include <algorithm>
 
 struct PhAnimationNode::Impl {
-  PhAnimationClip clip;
+  PhRef<PhAnimationClipResource> clip;
+  std::string track;
   double localTime = 0.0;
   double speed = 1.0;
-  int trackIndex = 0;
   bool autoPlay = true;
   bool playing = false;
   bool pendingSample = false;
@@ -19,6 +22,12 @@ struct PhAnimationNode::Impl {
   uint64_t finishedCount = 0;
   uint64_t lastPlayRevision = 0;
   uint64_t lastStopRevision = 0;
+
+  // What it plays now; none without a clip.
+  std::shared_ptr<const PhAnimationClip> keys() const {
+    const auto *resource = clip.get();
+    return resource ? resource->clip() : nullptr;
+  }
 };
 
 PhAnimationNode::PhAnimationNode() : _impl(std::make_unique<Impl>()) {
@@ -36,10 +45,32 @@ PhAnimationNode::PhAnimationNode() : _impl(std::make_unique<Impl>()) {
 
 PhAnimationNode::~PhAnimationNode() = default;
 
-const PhAnimationClip &PhAnimationNode::clip() const { return _impl->clip; }
-void PhAnimationNode::setClip(PhAnimationClip clip) {
+PhRef<PhAnimationClipResource> PhAnimationNode::clip() const {
+  return _impl->clip;
+}
+void PhAnimationNode::setClip(PhRef<PhAnimationClipResource> clip) {
+  if (_impl->clip.get() == clip.get())
+    return;
   _impl->clip = std::move(clip);
+  if (auto *resource = _impl->clip.get(); resource && !resource->isLoaded())
+    resource->load();
   notifyPropertyChanged("clip");
+}
+
+const std::string &PhAnimationNode::track() const { return _impl->track; }
+void PhAnimationNode::setTrack(const std::string &path) {
+  if (_impl->track == path)
+    return;
+  _impl->track = path;
+  notifyPropertyChanged("track");
+}
+
+std::string PhAnimationNode::trackOptions() const {
+  std::string options = "\tFirst";
+  if (const auto keys = _impl->keys())
+    for (const PhAnimationTrack &track : keys->tracks())
+      options += "\n" + track.path();
+  return options;
 }
 
 bool PhAnimationNode::autoPlay() const { return _impl->autoPlay; }
@@ -50,29 +81,12 @@ void PhAnimationNode::setAutoPlay(bool autoPlay) {
   notifyPropertyChanged("autoPlay");
 }
 
-bool PhAnimationNode::loop() const { return _impl->clip.loop(); }
-void PhAnimationNode::setLoop(bool loop) {
-  if (_impl->clip.loop() == loop)
-    return;
-  _impl->clip.setLoop(loop);
-  notifyPropertyChanged("loop");
-}
-
 double PhAnimationNode::speed() const { return _impl->speed; }
 void PhAnimationNode::setSpeed(double speed) {
   if (_impl->speed == speed)
     return;
   _impl->speed = speed;
   notifyPropertyChanged("speed");
-}
-
-int PhAnimationNode::trackIndex() const { return _impl->trackIndex; }
-void PhAnimationNode::setTrackIndex(int index) {
-  index = std::max(0, index);
-  if (_impl->trackIndex == index)
-    return;
-  _impl->trackIndex = index;
-  notifyPropertyChanged("trackIndex");
 }
 
 bool PhAnimationNode::running() const { return _impl->playing; }
@@ -93,8 +107,9 @@ void PhAnimationNode::onUpdate(double deltaTime) {
   if (!_impl->playing)
     return;
   _impl->localTime += std::max(0.0, deltaTime) * _impl->speed;
-  const double dur = _impl->clip.effectiveDuration();
-  if (dur > 0.0 && !_impl->clip.loop() && _impl->localTime >= dur) {
+  const auto keys = _impl->keys();
+  const double dur = keys ? keys->effectiveDuration() : 0.0;
+  if (dur > 0.0 && !keys->loop() && _impl->localTime >= dur) {
     _impl->localTime = dur;
     _impl->playing = false;
     _impl->pendingFinished = true;
@@ -127,16 +142,17 @@ void PhAnimationNode::process() {
     return;
 
   const double rawTime = external ? timeIn->value().toReal() : _impl->localTime;
-  const double dur = _impl->clip.effectiveDuration();
-  const double ct = _impl->clip.mapTime(rawTime);
+  const auto keys = _impl->keys();
+  const double dur = keys ? keys->effectiveDuration() : 0.0;
+  const double ct = keys ? keys->mapTime(rawTime) : 0.0;
 
-  const auto &tracks = _impl->clip.tracks();
-  if (_impl->trackIndex >= 0 &&
-      _impl->trackIndex < static_cast<int>(tracks.size())) {
-    const auto &track = tracks[static_cast<size_t>(_impl->trackIndex)];
-    if (!track.empty())
+  if (keys && !keys->tracks().empty()) {
+    const PhAnimationTrack *track = _impl->track.empty()
+                                        ? &keys->tracks().front()
+                                        : keys->findTrack(_impl->track);
+    if (track && !track->empty())
       if (auto *out = findOutput("value"))
-        out->setValue(track.sample(ct));
+        out->setValue(track->sample(ct));
   }
   if (auto *out = findOutput("time"))
     out->setValue(ct);
@@ -165,13 +181,21 @@ PH_REGISTRATION {
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Animation")
       .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Description,
+                "What one track of an animation clip has as it plays, as a "
+                "value. To play a clip on nodes, call `playClip` of their "
+                "Animation component.")
       .property("clip", &PhAnimationNode::clip, &PhAnimationNode::setClip)
+      .meta(PhMeta::NewAsset, "AnimationClipResource")
+      .property("track", &PhAnimationNode::track, &PhAnimationNode::setTrack)
+      .meta(PhMeta::OptionsMethod, "trackOptions")
+      .meta(PhMeta::Description,
+            "The one whose value is output, by its path in the clip.")
+      .method("trackOptions", &PhAnimationNode::trackOptions)
+      .meta(PhMeta::ReadOnly)
       .property("autoPlay", &PhAnimationNode::autoPlay,
                 &PhAnimationNode::setAutoPlay)
-      .property("loop", &PhAnimationNode::loop, &PhAnimationNode::setLoop)
       .property("speed", &PhAnimationNode::speed, &PhAnimationNode::setSpeed)
-      .property("trackIndex", &PhAnimationNode::trackIndex,
-                &PhAnimationNode::setTrackIndex)
       .readOnlyProperty("running", &PhAnimationNode::running)
       .readOnlyProperty("time", &PhAnimationNode::time);
 }

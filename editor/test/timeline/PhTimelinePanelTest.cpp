@@ -6,6 +6,7 @@
 #include <animation/PhKeyframe.hpp>
 #include <animation/PhTimeline.hpp>
 #include <command/PhCommandServer.hpp>
+#include <resource/animation/PhAnimationClipResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhTimelineComponent3d.hpp>
@@ -629,6 +630,43 @@ TEST_F(PhTimelinePanelTest, AKeyIsEasedFromItsMenu) {
   EXPECT_EQ(pick("", "Linear"), "Custom Curve");
   EXPECT_EQ(pick("", "Hold"), "Linear");
   EXPECT_EQ(key().interp, PhKeyInterp::Constant);
+}
+
+// Selected, a node without an animation offers to make one; with one, the bar
+// has its clips, and nothing that arranges a timeline.
+TEST_F(PhTimelinePanelTest, AnAnimationHasItsClipsInTheBar) {
+  PhNode3d *cube = scene->createNode("Cube");
+  const auto select = [&] {
+    PhSelectionModel selection;
+    selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                   std::vector<std::string>{cube->id()}, PhSelectOp::Replace);
+    model.setSelection(selection.current());
+    settle();
+  };
+  EXPECT_FALSE(box("clipBox")->isVisible()) << "a timeline";
+  select();
+  EXPECT_TRUE(box("animate")->isVisible());
+
+  const auto clip = [](const char *name) {
+    auto asset = std::make_shared<PhAnimationClipResource>();
+    asset->setName(name);
+    return asset;
+  };
+  model.useClip(clip("Idle"));
+  settle();
+  model.useClip(clip("Run"));
+  settle();
+  EXPECT_FALSE(box("animate")->isVisible());
+  EXPECT_FALSE(box("record")->isVisible());
+  EXPECT_FALSE(box("beats")->isVisible());
+  EXPECT_TRUE(box("addProperty")->isVisible());
+  EXPECT_FALSE(box("editCopy")->isVisible());
+  QQuickItem *clips = box("clipBox");
+  ASSERT_TRUE(clips->isVisible());
+  EXPECT_EQ(clips->property("count").toInt(), 3) << "and a new one";
+  EXPECT_EQ(clips->property("displayText").toString(), "Run");
+  pick(clips, 0);
+  EXPECT_EQ(clips->property("displayText").toString(), "Idle");
 }
 
 int main(int argc, char **argv) {

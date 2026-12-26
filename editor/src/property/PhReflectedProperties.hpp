@@ -84,6 +84,11 @@ phMakeValueEdit(PhObject *object, std::string propName, const QVariant &value);
 std::optional<PhScenePropertyEdit>
 phMakeRefEdit(PhObject *object, std::string propName, const std::string &id,
               std::shared_ptr<PhResource> resource);
+// An asset just made for the row (PhMeta::NewAsset): referred to, or named by
+// its id where the row keeps ids.
+std::optional<PhScenePropertyEdit>
+phMakeNewAssetEdit(PhObject *object, std::string propName,
+                   const std::string &id, std::shared_ptr<PhResource> resource);
 std::optional<PhScenePropertyEdit>
 phMakeRefListElementEdit(PhObject *object, std::string propName, int index,
                          const std::string &id,
@@ -123,6 +128,10 @@ phRelativeChange(const QVariant &value);
 
 // "MeshRendererComponent3d" -> "Mesh Renderer".
 QString phDisplayTypeName(const QString &typeName);
+
+// "frameRate" -> "Frame Rate", "_vec" -> "Vec": what PhNaming.humanize is to a
+// panel's QML, for the menus made here.
+QString phHumanizeName(const QString &name);
 
 // A type name without the C++ "Ph" prefix, by the engine's own rule
 // (PhTypeTraits::reflectedName): "PhNode3d" -> "Node3d", while

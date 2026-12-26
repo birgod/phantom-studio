@@ -297,8 +297,8 @@ TEST(PhTimelineResourceTest, RegisteredAndHoldsTimeline) {
               rampClip("x", 0.0, 10.0));
   res.setTimeline(tl);
   EXPECT_NEAR(res.duration(), 1.0, 1e-6);
-  ASSERT_EQ(res.timeline().tracks().size(), 1u);
-  EXPECT_NEAR(sampleP(res.timeline(), 0.5, "x"), 5.0, 1e-6);
+  ASSERT_EQ(res.timeline()->tracks().size(), 1u);
+  EXPECT_NEAR(sampleP(*res.timeline(), 0.5, "x"), 5.0, 1e-6);
 }
 
 TEST(PhTimelineComponent3dTest, PlaysAndDrivesTheTracksTarget) {

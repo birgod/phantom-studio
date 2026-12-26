@@ -508,6 +508,11 @@ void PhEditor::revealResource(const QString &resourceId) {
   _host->revealAsset(QString::fromStdString(path));
 }
 
+void PhEditor::openAsset(const QString &assetPath) {
+  if (_host && !assetPath.isEmpty())
+    _host->openAsset(assetPath);
+}
+
 QString PhEditor::newAsset(const QString &typeName) {
   const QString path = phCreateAskedAsset(typeName);
   if (path.isEmpty())

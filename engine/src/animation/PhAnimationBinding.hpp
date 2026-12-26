@@ -17,18 +17,17 @@ class PhVariant;
 // names joined by '/'); null when there is none.
 using PhAnimationNodeFinder = std::function<PhObject *(const std::string &)>;
 
-// Binds one animated property path to a concrete scene object by id. Bindings
-// live on the player (scene side), never in the clip/sequence, so a source
-// stays object-agnostic and reusable. Self-describing (carries its own path) so
-// it works uniformly whether the source is a clip or a sequence. Resolution is
-// lazy and weak: a deleted target becomes invalid and its samples are skipped.
+// One animated property, and the object of a scene that has it. Bindings are
+// the player's, never in the clip or the timeline. Resolution is lazy and weak:
+// a deleted target becomes invalid and its samples are skipped.
 //
-// A path may also name its node, relative to the player's host, before a colon:
-// "Armature/Hips:rotation" (Godot's NodePath). Such a binding needs no object
-// id -- the host finds the node -- which is what lets an imported clip play on
-// every copy of its model. An object id, when set, still wins. What the node
-// part means is the host's: a 3D one reads "Body#MorphTargetsComponent3d" as
-// that node's component of that type.
+// The object is one of two. A clip's path names it, relative to the host that
+// plays the clip, before a colon -- "Armature/Hips:rotation" (Godot's NodePath)
+// -- and the host finds it, which is what lets one clip play on every copy of a
+// model. With nothing before the property it is the host itself, and
+// "Body#MorphTargetsComponent3d" is that node's component of that type
+// (PhAnimationHost). A timeline names its objects by id instead, and an id,
+// when set, wins.
 //
 // The property may name one entry of a map it holds, in brackets:
 // "Body#MorphTargetsComponent3d:weights[Smile]" -- the rest of the map stays as

@@ -23,6 +23,11 @@ PhAnimationTrack *PhAnimationClip::findTrack(const std::string &path) {
   return nullptr;
 }
 
+const PhAnimationTrack *
+PhAnimationClip::findTrack(const std::string &path) const {
+  return const_cast<PhAnimationClip *>(this)->findTrack(path);
+}
+
 bool PhAnimationClip::removeTrack(const std::string &path) {
   auto it =
       std::find_if(_tracks.begin(), _tracks.end(),

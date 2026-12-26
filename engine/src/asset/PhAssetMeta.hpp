@@ -15,7 +15,7 @@ inline constexpr PhMetaKey<std::string> AssetPreview{"assetPreview"};
 inline constexpr PhMetaKey<std::string> AssetIcon{"assetIcon"};
 inline constexpr PhMetaKey<std::string> AssetColor{"assetColor"};
 // Type-level. What an asset of the type opens in when it is not a scene:
-// "text", "script", "graph".
+// "text", "script", "graph", "timeline".
 inline constexpr PhMetaKey<std::string> AssetEditor{"assetEditor"};
 // Type-level, on a scene: "2D", "3D", "Composite", "Graph".
 inline constexpr PhMetaKey<std::string> SceneKind{"sceneKind"};

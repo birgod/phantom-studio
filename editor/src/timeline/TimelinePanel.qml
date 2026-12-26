@@ -5,9 +5,10 @@ import PhantomEditor
 // The Timeline panel: a Timeline component's tracks of clips, arranged in
 // time. Reads read-only snapshots from timelineModel (context property) and
 // routes every edit (scrub, transport, clip, track and key edits) back
-// through it; the model marshals them onto the scene runtime. An Animation
-// component's clip (or a graph Animation node's) shows as one Animation track:
-// its keys and curves edit as a timeline's do, its arrangement stays as it is.
+// through it; the model marshals them onto the scene runtime. Of a node
+// with an Animation component, and of what is under it, it shows the clip the
+// Animation is at: a track for each object the clip moves, with nothing to
+// arrange. A clip is chosen, or made, at the left of the toolbar.
 //
 // Clips are placed by dropping a player (or, on an Activation track, a node)
 // from the outliner onto a lane, or from the lane's right-click menu; a
@@ -82,10 +83,10 @@ Rectangle {
     property var selKey: null
     // The lanes show curves instead of clips and keys.
     property bool graphMode: false
-    // Keys and clips can be changed: not while an asset plays in its place.
+    // Keys and clips can be changed: not those of a clip that came with a model.
     readonly property bool editable: timelineModel.hasTarget && !timelineModel.readOnly
-    // Clips and tracks can be arranged: a clip owner's one clip cannot.
-    readonly property bool arrangeable: editable && !timelineModel.single
+    // There are clips and tracks to arrange: an animation clip has none.
+    readonly property bool arrangeable: editable && !timelineModel.showsClip
     readonly property bool canRecord: arrangeable && trackData.some(function (t) { return t.record; })
 
     readonly property real viewWidth: Math.max(lanesView.width, 1)
@@ -302,14 +303,18 @@ Rectangle {
         if (selKey && !keyStillThere(selKey))
             selKey = null;
 
-        var target = timelineModel.hasTarget ? timelineModel.targetName : "";
+        var target = timelineModel.hasTarget ? timelineModel.targetName + "/" + timelineModel.clipId : "";
         if (target !== fittedFor) {
             fittedFor = target;
             selTrack = -1; selClip = -1; pendingSelection = null; renamingTrack = -1;
             selProp = null; selKey = null;
-            // A clip owner's one track opens to its properties: they are all
-            // there is to it.
-            expanded = timelineModel.single ? ({ 0: true }) : ({});
+            // An animation clip opens to its properties, being nothing else,
+            // unless it moves a whole skeleton.
+            var opened = {};
+            if (timelineModel.showsClip && trackData.length <= 6)
+                for (var i = 0; i < trackData.length; ++i)
+                    opened[i] = true;
+            expanded = opened;
             needsFit = true;
             Qt.callLater(fitView);
         }
@@ -596,9 +601,46 @@ Rectangle {
             toolTip: "Stop"
             onClicked: timelineModel.stop()
         }
+        PhComboBox {
+            id: clipBox
+            objectName: "clipBox"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: timelineModel.clips.length > 0
+            width: 170
+            height: root.fieldH
+            readonly property var clips: timelineModel.clips
+            readonly property int shownIndex: root.indexOfId(clips, timelineModel.clipId)
+            model: clips.map(function (c) { return c.name; }).concat(["New Clip..."])
+            currentIndex: shownIndex
+            displayText: shownIndex >= 0 ? clips[shownIndex].name : ""
+            onActivated: function (i) {
+                if (i < clips.length) timelineModel.chooseClip(clips[i].id);
+                else timelineModel.newClip();
+                currentIndex = Qt.binding(function () { return clipBox.shownIndex; });
+            }
+            PhToolTip { text: "The clip shown, of those the Animation plays"; hovered: clipBox.hovered && !clipBox.popup.visible }
+        }
+        PhButton {
+            objectName: "addProperty"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: timelineModel.showsClip && timelineModel.targetable && !timelineModel.readOnly
+            text: "+ Property"
+            toolTip: "Key something of this object, or of one under it, at the playhead"
+            onClicked: timelineModel.showAddPropertyMenu()
+        }
+        PhButton {
+            objectName: "editCopy"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: timelineModel.readOnly
+            text: "Edit a Copy..."
+            toolTip: "This clip comes with a model, and is made again from its file. "
+                     + "Copy it into a clip of the project, which plays in its place."
+            onClicked: timelineModel.editCopy()
+        }
         PhButton {
             objectName: "record"
             anchors.verticalCenter: parent.verticalCenter
+            visible: !timelineModel.showsClip
             width: 34
             enabled: timelineModel.recording || root.canRecord
             contentItem: RecordDot { on: timelineModel.recording; faint: !parent.enabled }
@@ -609,12 +651,14 @@ Rectangle {
         }
         PhButton {
             anchors.verticalCenter: parent.verticalCenter
+            visible: !timelineModel.showsClip
             text: "+ Track"
             enabled: root.arrangeable
             onClicked: timelineModel.showAddTrackMenu()
         }
         PhButton {
             anchors.verticalCenter: parent.verticalCenter
+            visible: !timelineModel.showsClip
             text: "+ Clip"
             enabled: root.arrangeable && root.selectedTrackData !== null
             toolTip: "Add a clip to the selected track at the playhead"
@@ -638,7 +682,8 @@ Rectangle {
             onCommit: function (v) { timelineModel.setTimelineDuration(v); }
             onFinished: root.forceActiveFocus()
             PhToolTip {
-                text: "Seconds or m:ss. 0 follows the clips."
+                text: timelineModel.showsClip ? "Seconds or m:ss. 0 ends at the last key."
+                                              : "Seconds or m:ss. 0 follows the clips."
                 hovered: parent.hovered
             }
         }
@@ -646,7 +691,8 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             text: "Fit"
             enabled: root.editable && timelineModel.clipsEnd > 0
-            toolTip: "Set the length to where the last clip ends"
+            toolTip: timelineModel.showsClip ? "Set the length to where the last key is"
+                                             : "Set the length to where the last clip ends"
             onClicked: timelineModel.fitDurationToClips()
         }
         PhCheckBox {
@@ -663,6 +709,7 @@ Rectangle {
         PhButton {
             objectName: "beats"
             anchors.verticalCenter: parent.verticalCenter
+            visible: !timelineModel.showsClip
             text: root.inBeats ? Number(timelineModel.tempo.toFixed(2)) + "  " + beatsPopup.signature
                                : "Beats"
             enabled: root.arrangeable
@@ -821,9 +868,9 @@ Rectangle {
                      + (root.inBeats ? root.beatText(timelineModel.playhead, true) + "   " : "")
                      + root.timeText(timelineModel.playhead)
                      + " / " + root.timeText(timelineModel.duration)
-                     + (timelineModel.readOnly ? "   (plays an asset: read-only here)" : "")
+                     + (timelineModel.readOnly ? "   (comes with a model: read-only)" : "")
                      + (timelineModel.chasing ? "   " + timelineModel.chaseStatus : ""))
-                  : "No timeline selected"
+                  : ""
         }
     }
 
@@ -1015,15 +1062,10 @@ Rectangle {
                                         PhLabel {
                                             width: parent.width; elide: Text.ElideRight
                                             font.pixelSize: theme.font.size.tiny
-                                            color: headerGroup.animation && (modelData.targetMissing
-                                                                             || !modelData.target)
-                                                   ? theme.color.timeline.clipMissing
-                                                   : theme.color.timeline.trackMeta
-                                            text: !headerGroup.animation ? modelData.kindName
-                                                : modelData.targetMissing ? "⚠ missing: " + modelData.targetName
-                                                : modelData.target ? "→ " + modelData.targetName
-                                                : !timelineModel.targetable ? "Outputs its values to the graph"
-                                                : "No target: drop an object here"
+                                            visible: text !== ""
+                                            color: modelData.noteWarns ? theme.color.timeline.clipMissing
+                                                                       : theme.color.timeline.trackMeta
+                                            text: headerGroup.animation ? modelData.note : modelData.kindName
                                         }
                                     }
                                     PhTextField {
@@ -1060,7 +1102,7 @@ Rectangle {
                                 PhButton {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 24; height: 20
-                                    // A clip owner's one track is not muted here.
+                                    // An animation clip's tracks are not muted.
                                     opacity: root.arrangeable ? 1 : 0
                                     enabled: root.arrangeable
                                     text: modelData.muted ? "M" : "•"
@@ -2276,10 +2318,23 @@ Rectangle {
         }
     }
 
-    PhLabel {
+    Column {
         anchors.centerIn: parent
         visible: !timelineModel.hasTarget
-        color: "#666"
-        text: "Select an object with a Timeline or Animation component"
+        spacing: 10
+        PhLabel {
+            anchors.horizontalCenter: parent.horizontalCenter
+            horizontalAlignment: Text.AlignHCenter
+            color: theme.color.textMuted
+            text: timelineModel.emptyText
+        }
+        PhButton {
+            objectName: "animate"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: timelineModel.canAnimate
+            text: "Animate..."
+            toolTip: "Make an animation clip for it, and an Animation component that plays the clip"
+            onClicked: timelineModel.newClip()
+        }
     }
 }

@@ -3,9 +3,6 @@
 #include <math/PhVector.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/animation/PhAnimationClipResource.hpp>
-#include <scene/3d/PhNode3d.hpp>
-#include <scene/3d/PhScene3d.hpp>
-#include <scene/3d/components/PhAnimationComponent3d.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 
 #include <memory>
@@ -38,50 +35,27 @@ TEST(PhAnimationResourceTest, TypeIsRegistered) {
   EXPECT_NE(PhTypeRegistry::getType<PhAnimationClipResource>(), nullptr);
 }
 
-TEST(PhAnimationResourceTest, DurationFromClip) {
+// Said, or as long as its keys go.
+TEST(PhAnimationResourceTest, ItIsAsLongAsItsKeysUnlessSaid) {
   auto res = makeClipResource(10.0);
-  EXPECT_DOUBLE_EQ(res->duration(), 1.0);
+  EXPECT_DOUBLE_EQ(res->duration(), 0.0);
+  EXPECT_DOUBLE_EQ(res->length(), 1.0);
+  res->setDuration(3.0);
+  EXPECT_DOUBLE_EQ(res->length(), 3.0);
 }
 
-TEST(PhAnimationResourceTest, SharedClipDrivesComponent) {
-  PhScene3d scene;
-  auto *target = scene.createNode("Cube");
-  target->setId("cube");
-  auto *host = scene.createNode("Anim");
-  auto *player = static_cast<PhAnimationComponent3d *>(
-      host->createComponent("AnimationComponent3d"));
+// Scenes play it on their own threads: what one of them holds stays as it was.
+TEST(PhAnimationResourceTest, AnEditMakesAnotherClip) {
+  auto res = makeClipResource(10.0);
+  const auto before = res->clip();
+  res->setLoop(true);
+  EXPECT_NE(res->clip(), before);
+  EXPECT_FALSE(before->loop());
+  EXPECT_EQ(res->clip()->tracks().size(), 1u);
 
-  auto res = makeClipResource(100.0);
-  player->setClipResource(PhRef<PhAnimationClipResource>(res));
-  player->setTargetId("cube");
-
-  player->setTime(0.5);
-  player->evaluateNow();
-  EXPECT_NEAR(target->transform().position().x(), 50.0f, 1e-4);
-}
-
-TEST(PhAnimationResourceTest, ResourceOverridesEmbeddedClip) {
-  PhScene3d scene;
-  auto *target = scene.createNode("Cube");
-  target->setId("cube");
-  auto *host = scene.createNode("Anim");
-  auto *player = static_cast<PhAnimationComponent3d *>(
-      host->createComponent("AnimationComponent3d"));
-
-  player->setClip(makeXClip(10.0)); // embedded
-  auto res = makeClipResource(100.0);
-  player->setClipResource(PhRef<PhAnimationClipResource>(res)); // wins
-  player->setTargetId("cube");
-
-  player->setTime(1.0);
-  player->evaluateNow();
-  EXPECT_NEAR(target->transform().position().x(), 100.0f, 1e-4);
-
-  // Clearing the resource falls back to the embedded clip.
-  player->setClipResource(PhRef<PhAnimationClipResource>(nullptr));
-  player->setTargetId("cube");
-  player->evaluateNow();
-  EXPECT_NEAR(target->transform().position().x(), 10.0f, 1e-4);
+  const auto same = res->clip();
+  res->setLoop(true);
+  EXPECT_EQ(res->clip(), same) << "nothing changed";
 }
 
 TEST(PhAnimationResourceTest, InstanceDataRoundTrip) {
@@ -93,10 +67,10 @@ TEST(PhAnimationResourceTest, InstanceDataRoundTrip) {
   PhAnimationClipResource restored;
   ASSERT_TRUE(PhReflectionArchive::load(&restored, ti, node));
 
-  ASSERT_EQ(restored.clip().tracks().size(), 1u);
-  EXPECT_EQ(restored.clip().tracks()[0].path(), "position");
-  EXPECT_DOUBLE_EQ(restored.duration(), 1.0);
-  auto v = restored.clip().sampleAll(1.0);
+  ASSERT_EQ(restored.clip()->tracks().size(), 1u);
+  EXPECT_EQ(restored.clip()->tracks()[0].path(), "position");
+  EXPECT_DOUBLE_EQ(restored.length(), 1.0);
+  auto v = restored.clip()->sampleAll(1.0);
   ASSERT_EQ(v.size(), 1u);
   auto vec = v[0].value.getAs<PhVector3f>();
   ASSERT_TRUE(vec);

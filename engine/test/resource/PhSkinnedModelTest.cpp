@@ -298,7 +298,8 @@ TEST(PhSkinnedModel, TheAnimationTurnsTheJointByItsPath) {
   ASSERT_TRUE(container->loadFromFile(fixture.path()));
   ASSERT_EQ(container->animations().size(), 1u);
   EXPECT_EQ(container->animations()[0].name, "Wave");
-  const PhAnimationClip &clip = container->animations()[0].clip->clip();
+  const auto held = container->animations()[0].clip->clip();
+  const PhAnimationClip &clip = *held;
   ASSERT_EQ(clip.tracks().size(), 2u);
   EXPECT_EQ(clip.tracks()[0].path(), "Armature/Bone0/Bone1:rotation");
 
@@ -312,7 +313,7 @@ TEST(PhSkinnedModel, TheAnimationTurnsTheJointByItsPath) {
   player.setClip(clip);
   // Halfway: the clip loops, so its end is its start again.
   player.setTime(0.5);
-  player.evaluate(nullptr, [&](const std::string &path) -> PhObject * {
+  player.evaluate([&](const std::string &path) -> PhObject * {
     return root->findByPath(path);
   });
   PhNode3d *bone1 = root->findByPath("Armature/Bone0/Bone1");
@@ -329,7 +330,8 @@ TEST(PhSkinnedModel, TheAnimationMovesTheBlendShapesWeights) {
   Fixture fixture;
   auto container = std::make_shared<PhSceneContainer3dResource>();
   ASSERT_TRUE(container->loadFromFile(fixture.path()));
-  const PhAnimationClip &clip = container->animations()[0].clip->clip();
+  const auto held = container->animations()[0].clip->clip();
+  const PhAnimationClip &clip = *held;
   ASSERT_EQ(clip.tracks().size(), 2u);
   EXPECT_EQ(clip.tracks()[1].path(),
             "Armature/Mesh#MorphTargetsComponent3d:weights[Reach]");
@@ -345,7 +347,7 @@ TEST(PhSkinnedModel, TheAnimationMovesTheBlendShapesWeights) {
   PhAnimationPlayer player;
   player.setClip(clip);
   player.setTime(0.25);
-  player.evaluate(nullptr, animation->nodeFinder());
+  player.evaluate(animation->nodeFinder());
   EXPECT_NEAR(morphs->getWeight("Reach"), 0.25, 1e-5);
   // The rest of the map as it was: one entry written.
   EXPECT_EQ(morphs->weights().size(), 1u);
@@ -466,7 +468,8 @@ TEST(PhSkinnedModel, AnFbxsBlendShapesAndTheirWeights) {
   fs::remove_all(dir, ec);
 
   ASSERT_EQ(container->animations().size(), 1u);
-  const PhAnimationClip &clip = container->animations()[0].clip->clip();
+  const auto held = container->animations()[0].clip->clip();
+  const PhAnimationClip &clip = *held;
   const PhAnimationTrack *weight = nullptr;
   for (const auto &track : clip.tracks())
     if (track.path().ends_with("#MorphTargetsComponent3d:weights[Smile]"))
@@ -495,7 +498,7 @@ TEST(PhSkinnedModel, AnFbxsBlendShapesAndTheirWeights) {
   PhAnimationPlayer player;
   player.setClip(clip);
   player.setTime(0.5);
-  player.evaluate(nullptr, animation->nodeFinder());
+  player.evaluate(animation->nodeFinder());
   EXPECT_NEAR(morphs->getWeight("Smile"), 0.5, 1e-3);
   morphs->morph();
   ASSERT_NE(morphs->morphedMesh(), nullptr);
@@ -679,13 +682,13 @@ TEST(PhSkinnedModel, AnFbxCharacterStandsBendsAndDances) {
   EXPECT_LT(height, 2.5f);
 
   // Halfway through the take, the vertices have moved.
-  const PhAnimationClip &clip = container->animations()[0].clip->clip();
+  const auto held = container->animations()[0].clip->clip();
+  const PhAnimationClip &clip = *held;
   PhAnimationPlayer player;
   player.setClip(clip);
   player.setTime(clip.effectiveDuration() * 0.5);
-  player.evaluate(nullptr, [&](const std::string &p) -> PhObject * {
-    return root->findByPath(p);
-  });
+  player.evaluate(
+      [&](const std::string &p) -> PhObject * { return root->findByPath(p); });
   skins.front()->deform();
   const PhAABB moved = skins.front()->skinnedMesh()->localBounds();
   EXPECT_GT((moved.min - bounds.min).norm() + (moved.max - bounds.max).norm(),

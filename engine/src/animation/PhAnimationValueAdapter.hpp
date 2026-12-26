@@ -47,6 +47,12 @@ public:
   // component-wise (quaternion slerp) override this.
   virtual PhVariant sample(const std::vector<PhAnimationChannel> &channels,
                            double time) const;
+
+  // `part` of the way (0..1) from one value to another: what is between two
+  // clips while one gives way to the other. A value there is nothing between
+  // -- a flag, a whole one -- is the second at once.
+  virtual PhVariant blend(const PhVariant &from, const PhVariant &to,
+                          double part) const;
 };
 
 // Global registry keyed by reflected type name ("float", "Vector3f", ...).

@@ -26,6 +26,7 @@
 #include "performance/PhPerformanceModel.hpp"
 #include "pianoroll/PhPianoRollModel.hpp"
 #include "property/PhPropertyModel.hpp"
+#include "property/PhReflectedProperties.hpp"
 #include "sceneflow/PhSceneFlowModel.hpp"
 #include "script/PhLspClient.hpp"
 #include "script/PhTextEditorModel.hpp"
@@ -270,6 +271,7 @@ const QString kPropertiesPanel = QStringLiteral("properties");
 const QString kAssetsPanel = QStringLiteral("assets");
 const QString kLogPanel = QStringLiteral("log");
 const QString kPianoRollPanel = QStringLiteral("pianoRoll");
+const QString kTimelinePanel = QStringLiteral("timeline");
 const QString kCueGridPanel = QStringLiteral("cueGrid");
 const QString kPluginPanelPrefix = QStringLiteral("plugin:");
 
@@ -954,13 +956,12 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               "qrc:/src/history/CommandHistoryPanel.qml",
               {{"historyModel", _historyModel}},
               besidePanel(kLogPanel, DockArea::Center));
-  // The Timeline panel edits a Timeline component's tracks, and an Animation
-  // component's (or node's) clip as one of them.
-  DockPanel *timelinePanel =
-      createPanel(QStringLiteral("timeline"), tr("Timeline"),
-                  "qrc:/src/timeline/TimelinePanel.qml",
-                  {{"timelineModel", _timelineModel}},
-                  besidePanel(kLogPanel, DockArea::Center));
+  // The Timeline panel edits a Timeline component's tracks, and the keys of an
+  // Animation's clips.
+  DockPanel *timelinePanel = createPanel(
+      kTimelinePanel, tr("Timeline"), "qrc:/src/timeline/TimelinePanel.qml",
+      {{"timelineModel", _timelineModel}},
+      besidePanel(kLogPanel, DockArea::Center));
   // Clips are placed by dropping a player dragged from the outliner.
   if (auto *qw = qobject_cast<QQuickWidget *>(timelinePanel->widget()))
     qw->setAcceptDrops(true);
@@ -1447,6 +1448,11 @@ void PhMainWindow::openAssetEditor(const QString &assetPath,
   if (surface == QLatin1String("pianoRoll")) {
     if (_pianoRollModel->showAsset(assetPath))
       _dockManager->openPanel(kPianoRollPanel);
+    return;
+  }
+  if (surface == QLatin1String("timeline")) {
+    _timelineModel->showAsset(phResolveAssetResource(assetPath));
+    _dockManager->openPanel(kTimelinePanel);
     return;
   }
   if (surface == QLatin1String("cueGrid")) {
@@ -2021,21 +2027,32 @@ void PhMainWindow::revealSceneNode(const QString &nodeId,
 }
 
 void PhMainWindow::revealAsset(const QString &assetPath) {
-  if (!_assetModel || assetPath.isEmpty())
+  if (!hasAssetRow(assetPath))
     return;
+  // Both halves of "go to it": the row is selected where it lives, and the
+  // asset is opened the way double-clicking it in the browser would -- which
+  // for a script is its text.
+  _assetModel->revealPath(assetPath);
+  _assetModel->openOrActivatePath(assetPath);
+}
+
+void PhMainWindow::openAsset(const QString &assetPath) {
+  if (hasAssetRow(assetPath))
+    _assetModel->openOrActivatePath(assetPath);
+}
+
+bool PhMainWindow::hasAssetRow(const QString &assetPath) {
+  if (!_assetModel || assetPath.isEmpty())
+    return false;
   // One just made from elsewhere (a property's New ...) has no row yet.
   if (!_assetModel->hasPath(assetPath))
     _assetModel->refresh();
   if (!_assetModel->hasPath(assetPath)) {
     PH_LOG_WARN("Cannot show '{}': the asset browser has no row for it",
                 assetPath.toStdString());
-    return;
+    return false;
   }
-  // Both halves of "go to it": the row is selected where it lives, and the
-  // asset is opened the way double-clicking it in the browser would -- which
-  // for a script is its text.
-  _assetModel->revealPath(assetPath);
-  _assetModel->openOrActivatePath(assetPath);
+  return true;
 }
 
 void PhMainWindow::moveSceneInOrder(const QString &sourcePath,

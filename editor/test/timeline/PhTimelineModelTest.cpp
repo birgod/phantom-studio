@@ -13,6 +13,10 @@
 #include <core/PhGradient.hpp>
 #include <core/PhProviderServer.hpp>
 #include <math/PhVector.hpp>
+#include <resource/3d/PhSceneContainer3dResource.hpp>
+#include <resource/PhResourceServer.hpp>
+#include <resource/animation/PhAnimationClipResource.hpp>
+#include <resource/animation/PhTimelineResource.hpp>
 #include <resource/control/PhVariablesResource.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/vector/PhLottieResource.hpp>
@@ -197,12 +201,12 @@ TEST_F(PhTimelineModelTest, ATimelineTrackShowsItsTargetPropertiesAndKeys) {
 
   select(host);
   ASSERT_TRUE(model.hasTarget());
-  EXPECT_FALSE(model.single());
+  EXPECT_FALSE(model.showsClip());
   EXPECT_FALSE(model.readOnly());
   EXPECT_TRUE(model.targetable());
   ASSERT_EQ(model.tracks().size(), 1);
   const QVariantMap t = trackAt(model, 0);
-  EXPECT_EQ(t["targetName"].toString(), QStringLiteral("Cube"));
+  EXPECT_EQ(t["note"].toString(), QStringLiteral("→ Cube"));
   EXPECT_FALSE(t["targetMissing"].toBool());
   ASSERT_EQ(propertiesOf(model, 0).size(), 1);
   // One diamond per time, however many channels are keyed there.
@@ -293,7 +297,7 @@ TEST_F(PhTimelineModelTest, WhatTheBasesDeclareCanBeKeyed) {
 }
 
 // A scripted object's type is its script's class. What it extends is still
-// there to animate, after what the script exports.
+// there to animate: what places it first, then what the script exports.
 TEST_F(PhTimelineModelTest, AScriptedNodeKeepsWhatItExtends) {
   auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
   ASSERT_NE(scripting, nullptr);
@@ -310,7 +314,8 @@ TEST_F(PhTimelineModelTest, AScriptedNodeKeepsWhatItExtends) {
 
   const QStringList paths = keyablePaths(model, 0);
   ASSERT_FALSE(paths.isEmpty());
-  EXPECT_EQ(paths.front(), QStringLiteral("speed"));
+  EXPECT_EQ(paths.front(), QStringLiteral("position"));
+  EXPECT_LT(paths.indexOf("speed"), paths.indexOf("active"));
   for (const char *path : {"position", "rotation", "scale", "active"})
     EXPECT_EQ(paths.count(path), 1) << path;
 
@@ -319,49 +324,307 @@ TEST_F(PhTimelineModelTest, AScriptedNodeKeepsWhatItExtends) {
   scripting->unregisterLanguage(language->name());
 }
 
-// An Animation component is one track holding its clip: its keys, its target
-// and its loop are edited in place, and its arrangement is not.
-TEST_F(PhTimelineModelTest, AnAnimationComponentIsOneTrackOfItsClip) {
-  auto *host = scene->createNode("Animated");
-  auto *animation = static_cast<PhAnimationComponent3d *>(
-      host->createComponent("AnimationComponent3d"));
-  ASSERT_NE(animation, nullptr);
-  animation->setAutoPlay(false);
-  animation->setClip(positionClip());
-  animation->setTargetId(cube->id());
-  open();
+namespace {
 
-  select(host);
+std::shared_ptr<PhAnimationClipResource> clipAsset(const PhAnimationClip &clip,
+                                                   const char *name) {
+  auto asset = std::make_shared<PhAnimationClipResource>();
+  asset->setName(name);
+  asset->setClip(clip);
+  return asset;
+}
+
+PhAnimationComponent3d *animationOn(PhNode3d *node) {
+  auto *animation = static_cast<PhAnimationComponent3d *>(
+      node->createComponent("AnimationComponent3d"));
+  animation->setAutoPlay(false);
+  return animation;
+}
+
+std::vector<std::string> pathsOf(const PhAnimationClipResource &asset) {
+  std::vector<std::string> paths;
+  for (const auto &track : asset.tracks())
+    paths.push_back(track.path());
+  return paths;
+}
+
+} // namespace
+
+// The clip an Animation plays: its keys, its length and its loop are the
+// asset's, whoever else plays it.
+TEST_F(PhTimelineModelTest, AnAnimationsClipIsEditedInItsAsset) {
+  const auto clip = clipAsset(positionClip(), "Slide");
+  animationOn(cube)->setClip(clip);
+  open();
+  select(cube);
   ASSERT_TRUE(model.hasTarget());
-  EXPECT_TRUE(model.single());
-  EXPECT_TRUE(model.targetable());
+  EXPECT_TRUE(model.showsClip());
+  EXPECT_FALSE(model.readOnly());
+  EXPECT_EQ(model.clips().size(), 1);
+  EXPECT_EQ(model.clipId().toStdString(), clip->id());
   ASSERT_EQ(model.tracks().size(), 1);
+  EXPECT_EQ(trackAt(model, 0)["name"].toString(), "Cube");
   EXPECT_EQ(trackAt(model, 0)["target"].toString().toStdString(), cube->id());
   EXPECT_EQ(keysOf(model, 0, "position").size(), 2);
 
   model.moveKeys(0, 0, "position", 2.0, 1.5);
   settle();
-  {
-    PhAnimationClip clip = animation->clip();
-    const auto &x = clip.findTrack("position")->channels()[0].keys();
-    ASSERT_EQ(x.size(), 2u);
-    EXPECT_DOUBLE_EQ(x[1].time, 1.5);
-  }
-
-  model.setTrackTarget(0, QString::fromStdString(other->id()));
+  EXPECT_DOUBLE_EQ(clip->length(), 1.5);
+  model.setTimelineDuration(4.0);
   settle();
-  EXPECT_EQ(animation->targetId(), other->id());
-
+  EXPECT_DOUBLE_EQ(clip->length(), 4.0);
   model.setLoop(true);
   settle();
-  EXPECT_TRUE(animation->clip().loop());
+  EXPECT_TRUE(clip->loop());
   EXPECT_TRUE(model.loop());
+  for (int i = 0; i < 3; ++i)
+    commands->undo();
+  settle();
+  EXPECT_FALSE(clip->loop());
+  EXPECT_DOUBLE_EQ(clip->length(), 2.0);
+  EXPECT_EQ(keysOf(model, 0, "position").size(), 2);
 
-  // A second track, or a clip of its own, is not something it holds.
+  // There is nothing in it to arrange.
   model.addTrack(PhTimelineTrackKind::Animation, QStringLiteral("More"));
+  model.moveClip(0, 0, 1.0);
   settle();
   EXPECT_EQ(model.tracks().size(), 1);
-  EXPECT_EQ(animation->clip().tracks().size(), 1u);
+  EXPECT_DOUBLE_EQ(clip->length(), 2.0);
+}
+
+// What is under an animated node is animated there: selected, it shows the same
+// clip, and keyed, it has a track of its own.
+TEST_F(PhTimelineModelTest, WhatIsUnderAnAnimatedNodeIsKeyedInItsClip) {
+  const auto clip = clipAsset(positionClip(), "Wave");
+  animationOn(cube)->setClip(clip);
+  auto *arm = scene->createNode("Arm");
+  arm->moveNodeTo(*cube);
+  arm->transform().setPosition(PhVector3f(0.0f, 3.0f, 0.0f));
+  open();
+  select(arm);
+  ASSERT_TRUE(model.showsClip());
+  EXPECT_EQ(model.targetName(), "Cube");
+
+  model.setPlayhead(1.0);
+  settle();
+  model.keyObject(QString::fromStdString(arm->id()), "position");
+  settle();
+  EXPECT_EQ(pathsOf(*clip),
+            (std::vector<std::string>{"position", "Arm:position"}));
+  ASSERT_EQ(model.tracks().size(), 2);
+  EXPECT_EQ(trackAt(model, 1)["name"].toString(), "Arm");
+  ASSERT_EQ(keysOf(model, 1, "position").size(), 1);
+  EXPECT_DOUBLE_EQ(
+      clip->clip()->findTrack("Arm:position")->channels()[1].keys()[0].value,
+      3.0);
+  EXPECT_DOUBLE_EQ(
+      clip->clip()->findTrack("Arm:position")->channels()[1].keys()[0].time,
+      1.0);
+
+  // Something the paths do not reach is not keyed in it.
+  model.keyObject(QString::fromStdString(other->id()), "position");
+  settle();
+  EXPECT_EQ(clip->tracks().size(), 2u);
+}
+
+// A node was given another name: its track says so, and is pointed at it.
+TEST_F(PhTimelineModelTest, ATrackThatFindsNothingIsPointedAtSomethingElse) {
+  PhAnimationClip keys = positionClip();
+  keys.recordValue("Arm:active", "bool", 0.0, PhVariant(true));
+  const auto clip = clipAsset(keys, "Wave");
+  animationOn(cube)->setClip(clip);
+  auto *limb = scene->createNode("Limb");
+  limb->moveNodeTo(*cube);
+  open();
+  select(cube);
+  ASSERT_EQ(model.tracks().size(), 2);
+  EXPECT_TRUE(trackAt(model, 1)["targetMissing"].toBool());
+  EXPECT_EQ(trackAt(model, 1)["note"].toString(), "⚠ missing: Arm");
+
+  // Another track is for the cube, and none can be for what is elsewhere.
+  model.setTrackTarget(1, QString::fromStdString(cube->id()));
+  model.setTrackTarget(1, QString::fromStdString(other->id()));
+  settle();
+  EXPECT_EQ(pathsOf(*clip),
+            (std::vector<std::string>{"position", "Arm:active"}));
+
+  model.setTrackTarget(1, QString::fromStdString(limb->id()));
+  settle();
+  EXPECT_EQ(pathsOf(*clip),
+            (std::vector<std::string>{"position", "Limb:active"}));
+  EXPECT_FALSE(trackAt(model, 1)["targetMissing"].toBool());
+}
+
+TEST_F(PhTimelineModelTest, AnyOfTheClipsIsShown) {
+  const auto idle = clipAsset(positionClip(), "Idle");
+  const auto run = clipAsset({}, "Run");
+  auto *animation = animationOn(cube);
+  animation->setClip(idle);
+  animation->setClips({run});
+  open();
+  select(cube);
+  EXPECT_EQ(model.clips().size(), 2);
+  EXPECT_EQ(model.clipId().toStdString(), idle->id());
+  model.chooseClip(QString::fromStdString(run->id()));
+  settle();
+  EXPECT_EQ(model.clipId().toStdString(), run->id());
+  EXPECT_EQ(animation->clip().get(), idle.get())
+      << "what it plays is as it was";
+
+  model.addKey(0, "position");
+  model.stop();
+  settle();
+  EXPECT_EQ(run->tracks().size(), 1u);
+  EXPECT_EQ(model.clipId().toStdString(), run->id()) << "stopped, still shown";
+}
+
+// An animation is tried without starting the scene, and the Animation is not
+// left playing for when it does start.
+TEST_F(PhTimelineModelTest, AClipPlaysInASceneThatStandsStill) {
+  auto *animation = animationOn(cube);
+  animation->setClip(clipAsset(positionClip(), "Slide"));
+  open();
+  select(cube);
+  model.setPlayhead(1.9);
+  model.play();
+  EXPECT_TRUE(model.playing());
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (model.playing() && std::chrono::steady_clock::now() < deadline)
+    settle();
+  settle(); // the last move
+  EXPECT_FALSE(model.playing()) << "ends with the clip";
+  EXPECT_DOUBLE_EQ(model.playhead(), 2.0);
+  EXPECT_NEAR(cube->transform().position().x(), 10.0f, 1e-3f);
+  EXPECT_FALSE(animation->playing());
+
+  model.play();
+  EXPECT_LT(model.playhead(), 2.0) << "from the beginning again";
+  model.pause();
+  EXPECT_FALSE(model.playing());
+}
+
+// From a node with nothing on it, one step makes it animated, and one undo
+// takes that back.
+TEST_F(PhTimelineModelTest, ANodeIsAnimatedInOneStep) {
+  open();
+  select(cube);
+  EXPECT_FALSE(model.hasTarget());
+  EXPECT_TRUE(model.canAnimate());
+  EXPECT_TRUE(model.emptyText().contains("Cube"));
+
+  const auto clip = clipAsset({}, "Spin");
+  model.useClip(clip);
+  settle();
+  auto *animation = cube->getComponent<PhAnimationComponent3d>();
+  ASSERT_NE(animation, nullptr);
+  EXPECT_EQ(animation->clip().get(), clip.get());
+  EXPECT_TRUE(model.showsClip());
+  ASSERT_EQ(model.tracks().size(), 1) << "its own track, to key";
+  model.addKey(0, "rotation");
+  settle();
+  EXPECT_EQ(pathsOf(*clip), std::vector<std::string>{"rotation"});
+
+  // Another is one more to play.
+  model.useClip(clipAsset({}, "Roll"));
+  settle();
+  EXPECT_EQ(model.clips().size(), 2);
+  EXPECT_EQ(animation->clip().get(), clip.get());
+
+  for (int i = 0; i < 3; ++i)
+    commands->undo();
+  settle();
+  EXPECT_EQ(cube->getComponent<PhAnimationComponent3d>(), nullptr);
+  EXPECT_TRUE(model.canAnimate());
+}
+
+// A clip that came with a model is shown, and edited as a copy.
+TEST_F(PhTimelineModelTest, AModelsClipIsEditedAsACopy) {
+  auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
+  ASSERT_NE(resources, nullptr);
+  const auto walk = clipAsset(positionClip(), "Walk");
+  auto container = std::make_shared<PhSceneContainer3dResource>();
+  resources->createInternal("timeline-model-test-model",
+                            [container] { return container; });
+  container->addResource("Walk", "Walk", "AnimationClipResource", walk);
+  container->publishInto(*resources);
+  auto *animation = animationOn(cube);
+  animation->setClip(walk);
+  animation->setClips({walk, clipAsset({}, "Run")});
+  open();
+  select(cube);
+  EXPECT_TRUE(model.showsClip());
+  EXPECT_TRUE(model.readOnly());
+  model.moveKeys(0, 0, "position", 2.0, 1.5);
+  model.setLoop(true);
+  settle();
+  EXPECT_DOUBLE_EQ(walk->length(), 2.0);
+  EXPECT_FALSE(walk->loop());
+
+  const auto copy = clipAsset({}, "Walk Copy");
+  model.replaceWithCopy(copy);
+  settle();
+  EXPECT_FALSE(model.readOnly());
+  EXPECT_EQ(model.clipId().toStdString(), copy->id());
+  EXPECT_DOUBLE_EQ(copy->length(), 2.0);
+  EXPECT_EQ(animation->clip().get(), copy.get());
+  EXPECT_EQ(animation->clips()[0], copy);
+  commands->undo();
+  settle();
+  EXPECT_EQ(animation->clip().get(), walk.get());
+  EXPECT_EQ(animation->clips()[0], walk) << "both in one step";
+  resources->destroy(walk->id());
+  resources->destroy("timeline-model-test-model");
+}
+
+// An asset opened is shown on what plays it, or said to be played by nothing.
+TEST_F(PhTimelineModelTest, AnAssetIsShownOnWhatPlaysIt) {
+  const auto idle = clipAsset(positionClip(), "Idle");
+  const auto run = clipAsset({}, "Run");
+  auto *animation = animationOn(cube);
+  animation->setClip(idle);
+  animation->setClips({run});
+  auto *timeline = addTimeline({cube->id()});
+  auto show = std::make_shared<PhTimelineResource>();
+  show->setName("Show");
+  timeline->setTimelineResource(PhRef<PhTimelineResource>(show));
+  open();
+  select(other);
+
+  model.showAsset(run);
+  settle();
+  EXPECT_EQ(model.targetName(), "Cube");
+  EXPECT_EQ(model.clipId().toStdString(), run->id());
+  model.showAsset(show);
+  settle();
+  EXPECT_TRUE(model.hasTarget());
+  EXPECT_FALSE(model.showsClip());
+
+  model.showAsset(clipAsset({}, "Lost"));
+  settle();
+  EXPECT_FALSE(model.hasTarget());
+  EXPECT_TRUE(model.emptyText().contains("Lost"));
+  select(cube);
+  EXPECT_TRUE(model.showsClip());
+}
+
+// A Timeline that plays an asset is edited there.
+TEST_F(PhTimelineModelTest, ATimelineAssetIsEditedInItsPlace) {
+  auto *timeline = addTimeline({cube->id()});
+  auto show = std::make_shared<PhTimelineResource>();
+  timeline->setTimelineResource(PhRef<PhTimelineResource>(show));
+  open();
+  select(timeline->node());
+  EXPECT_FALSE(model.readOnly());
+  EXPECT_EQ(model.tracks().size(), 0) << "the asset's, not its own";
+  model.addTrack(PhTimelineTrackKind::Marker, QStringLiteral("Cues"));
+  settle();
+  EXPECT_EQ(model.tracks().size(), 1);
+  ASSERT_EQ(show->timeline()->tracks().size(), 1u);
+  EXPECT_EQ(show->timeline()->tracks()[0].name, "Cues");
+  commands->undo();
+  settle();
+  EXPECT_EQ(model.tracks().size(), 0);
 }
 
 // A Lottie layer is played by a Media track's clip, and led by its position.
@@ -647,7 +910,7 @@ TEST_F(PhTimelineModelTest, AVariableIsKeyedAsAPropertyIs) {
   auto *timeline = addTimeline({show->id()});
   open();
   select(timeline->node());
-  EXPECT_EQ(trackAt(model, 0)["targetName"].toString(), "Show");
+  EXPECT_EQ(trackAt(model, 0)["note"].toString(), "→ Show");
   EXPECT_EQ(keyablePaths(model, 0),
             (QStringList{"current[level]", "current[tint]", "current[at]",
                          "current[on]"}));

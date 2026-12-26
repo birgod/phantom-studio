@@ -1,18 +1,11 @@
 #include <animation/PhAnimationClip.hpp>
 #include <animation/PhKeyframe.hpp>
-#include <command/PhCommandServer.hpp>
-#include <command/animation/PhSetKeyframeCommand.hpp>
 #include <math/PhVector.hpp>
 #include <reflection/PhVariant.hpp>
-#include <scene/3d/PhNode3d.hpp>
-#include <scene/3d/PhScene3d.hpp>
-#include <scene/3d/components/PhAnimationComponent3d.hpp>
 
 #include <memory>
 
 #include <gtest/gtest.h>
-
-// --- Pure clip authoring ---
 
 TEST(PhAnimationAuthoringTest, RecordVectorValueKeysEveryChannel) {
   PhAnimationClip clip;
@@ -74,54 +67,4 @@ TEST(PhAnimationAuthoringTest, SetAndRemoveKeyframe) {
 
   EXPECT_TRUE(clip.removeTrack("x"));
   EXPECT_EQ(clip.tracks().size(), 0u);
-}
-
-// --- Undoable command through PhCommandServer ---
-
-namespace {
-PhAnimationComponent3d *addPlayer(PhNode3d *node) {
-  return static_cast<PhAnimationComponent3d *>(
-      node->createComponent("AnimationComponent3d"));
-}
-} // namespace
-
-TEST(PhAnimationAuthoringTest, RecordCommandIsUndoable) {
-  PhScene3d scene;
-  auto *host = scene.createNode("Anim");
-  auto *player = addPlayer(host);
-
-  PhCommandServer cs;
-  PhVariant v(std::make_shared<PhVector3f>(4.0f, 0.0f, 0.0f));
-  cs.execute(PhSetKeyframeCommand::record(player, "position", "Vector3f", 0.0,
-                                          v, PhKeyInterp::Linear));
-
-  ASSERT_EQ(player->player().clip().tracks().size(), 1u);
-  EXPECT_EQ(player->player().clip().tracks()[0].path(), "position");
-
-  cs.undo();
-  EXPECT_EQ(player->player().clip().tracks().size(), 0u);
-
-  cs.redo();
-  ASSERT_EQ(player->player().clip().tracks().size(), 1u);
-}
-
-TEST(PhAnimationAuthoringTest, AutoKeyFromLivePropertyValue) {
-  PhScene3d scene;
-  auto *target = scene.createNode("Cube");
-  target->setId("cube");
-  target->transform().setPosition(PhVector3f(7.0f, 8.0f, 9.0f));
-  auto *host = scene.createNode("Anim");
-  auto *player = addPlayer(host);
-
-  // Read the target's current property value and record it as a keyframe.
-  PhVariant current = target->getProperty("position");
-  PhCommandServer cs;
-  cs.execute(PhSetKeyframeCommand::record(player, "position", "Vector3f", 1.0,
-                                          current));
-
-  const auto *track = player->player().clip().findTrack("position");
-  ASSERT_NE(track, nullptr);
-  EXPECT_NEAR(track->channels()[0].evaluate(1.0), 7.0, 1e-5);
-  EXPECT_NEAR(track->channels()[1].evaluate(1.0), 8.0, 1e-5);
-  EXPECT_NEAR(track->channels()[2].evaluate(1.0), 9.0, 1e-5);
 }

@@ -335,7 +335,7 @@ bool PhScene3dPreview::openAnimation(
     animation = added.get();
     root->addComponent(std::move(added));
   }
-  animation->setClipResource(PhRef<PhAnimationClipResource>(std::move(clip)));
+  animation->setClip(PhRef<PhAnimationClipResource>(std::move(clip)));
   if (!_impl->setupScene(std::move(root)))
     return false;
   _impl->animation = animation;
@@ -429,7 +429,7 @@ double PhScene3dPreview::duration() const {
     const double life = settings->lifetime.maxCoeff();
     return std::max(settings->rate > 0.0f ? life * 2.0 : life, 1.0);
   }
-  return _impl->animation ? _impl->animation->player().duration() : 0.0;
+  return _impl->animation ? _impl->animation->length() : 0.0;
 }
 
 double PhScene3dPreview::stillTime() const {

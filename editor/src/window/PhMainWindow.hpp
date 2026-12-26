@@ -94,6 +94,7 @@ public:
   void removePanel(const PhPanelDescriptor &desc) override;
   void removeWorkbench(const PhWorkbenchDescriptor &desc) override;
   void revealAsset(const QString &assetPath) override;
+  void openAsset(const QString &assetPath) override;
   void revealSceneNode(const QString &nodeId, const QString &sceneId) override;
 
   // SIGINT / SIGTERM: what Quit keeps (open scenes, window, layout) without
@@ -151,6 +152,8 @@ private:
   // A dot on the Log tab while it holds errors nobody has looked at.
   void updateLogPanelBadge();
 
+  // Whether the asset browser has the file, looking again for one made since.
+  bool hasAssetRow(const QString &assetPath);
   void setupMenuBar();
   // The bar along the foot of the window, below every workbench, there or not
   // as its settings say (PhStatusBarSettings).

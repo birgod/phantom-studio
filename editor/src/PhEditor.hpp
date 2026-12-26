@@ -76,6 +76,8 @@ public:
   // Show an asset in the asset browser: navigate to its folder and select it.
   // The host owns that panel; this is how anything else asks.
   virtual void revealAsset(const QString &assetPath) = 0;
+  // Open it where its type is edited, leaving what is selected as it is.
+  virtual void openAsset(const QString &assetPath) = 0;
   // Select a scene node and bring it into view, as an outliner double-click
   // does.
   virtual void revealSceneNode(const QString &nodeId,
@@ -257,6 +259,9 @@ public:
   // script's, because "which asset is this" is the same question every time.
   // A reference to a scene object instead selects it, as the outliner would.
   Q_INVOKABLE void revealResource(const QString &resourceId);
+  // Open an asset file where its type is edited: the panel of whatever refers
+  // to it stays, which revealing it would replace with the asset's own.
+  void openAsset(const QString &assetPath);
   // Make an asset of `typeName` where the person says, then open it once the
   // caller has used it: the id to choose, empty when nothing was made. What a
   // property's "New ..." choice does (PhMeta::NewAsset).

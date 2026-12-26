@@ -391,6 +391,13 @@ QString phDisplayTypeName(const QString &typeName) {
       break;
     }
   }
+  return s.isEmpty() ? typeName : phHumanizeName(s);
+}
+
+QString phHumanizeName(const QString &name) {
+  QString s = name;
+  while (s.size() > 1 && s.startsWith('_'))
+    s.remove(0, 1);
   // Insert spaces at lower->upper and letter->digit boundaries.
   QString out;
   for (int i = 0; i < s.size(); ++i) {
@@ -404,7 +411,9 @@ QString phDisplayTypeName(const QString &typeName) {
     }
     out += c;
   }
-  return out.isEmpty() ? typeName : out;
+  if (!out.isEmpty())
+    out[0] = out[0].toUpper();
+  return out;
 }
 
 namespace {
@@ -2988,14 +2997,13 @@ void PhPropertyModel::applyObjectEdit(
 
 void PhPropertyModel::newObjectAsset(const QString &name,
                                      const QString &typeName) {
-  if (const QString id = PhEditor::instance().newAsset(typeName); !id.isEmpty())
-    setObjectProperty(name, id);
-}
-
-void PhPropertyModel::newComponentAsset(int componentIndex, const QString &name,
-                                        const QString &typeName) {
-  if (const QString id = PhEditor::instance().newAsset(typeName); !id.isEmpty())
-    setComponentProperty(componentIndex, name, id);
+  const QString id = PhEditor::instance().newAsset(typeName);
+  if (id.isEmpty())
+    return;
+  applyObjectEdit([name = name.toStdString(), id = id.toStdString(),
+                   resource = resolveResourceById(id)](PhObject *object) {
+    return phMakeNewAssetEdit(object, name, id, resource);
+  });
 }
 
 void PhPropertyModel::setObjectProperty(const QString &name,
@@ -6541,6 +6549,19 @@ phMakeRefEdit(PhObject *object, std::string propName, const std::string &id,
 }
 
 std::optional<PhScenePropertyEdit>
+phMakeNewAssetEdit(PhObject *object, std::string propName,
+                   const std::string &id,
+                   std::shared_ptr<PhResource> resource) {
+  auto *type = object ? object->typeInfo() : nullptr;
+  const auto *prop =
+      type ? type->resolveProperty(propName, nullptr, nullptr) : nullptr;
+  if (prop && prop->refType())
+    return phMakeRefEdit(object, std::move(propName), id, std::move(resource));
+  return phMakeValueEdit(object, std::move(propName),
+                         QString::fromStdString(id));
+}
+
+std::optional<PhScenePropertyEdit>
 phMakeRefListElementEdit(PhObject *object, std::string propName, int index,
                          const std::string &id,
                          std::shared_ptr<PhResource> resource) {
@@ -6818,6 +6839,26 @@ void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
       return;
     }
   }
+}
+
+void PhPropertyModel::newComponentAsset(int componentIndex, const QString &name,
+                                        const QString &typeName) {
+  auto runtime = runtimeForSceneId(_sceneId);
+  const std::string nodeId = _nodeId;
+  const QString id = PhEditor::instance().newAsset(typeName);
+  if (id.isEmpty() || nodeId.empty() || !runtime)
+    return;
+  postEdit(
+      runtime, 0,
+      [nodeId, componentIndex](PhScene &scene) -> PhObject * {
+        return componentAt(findSceneNodeById<PhSceneNode>(scene, nodeId),
+                           componentIndex);
+      },
+      [name = name.toStdString(), id = id.toStdString(),
+       resource = resolveResourceById(id)](PhObject *object) {
+        return phMakeNewAssetEdit(object, name, id, resource);
+      });
+  refreshAfterRuntimePropertyEdit(runtime, [this] { refreshFromLocalEdit(); });
 }
 
 bool PhPropertyModel::scenePlaying() const { return _scenePlaying; }

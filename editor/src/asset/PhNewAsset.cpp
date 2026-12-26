@@ -4,12 +4,16 @@
 #include "property/PhReflectedProperties.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAsset.hpp>
+#include <asset/PhAssetMeta.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <asset/PhAssetTypeDesc.hpp>
 #include <os/PhFilePath.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
 
 #include <QDir>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QTimer>
 
 namespace {
@@ -18,9 +22,12 @@ QString assetsRoot() {
   return QString::fromStdString(PhFilePath::toUtf8(PhFilePath::assetsRoot()));
 }
 
-// The type's own file format, which is what the person names: a .graph, not
-// the .asset beside it.
+// What the person names is the file a new one is kept in, a .graph and not the
+// .asset beside it: of the type's own format, or the .res of its properties.
 QString sourceExtension(const QString &typeName) {
+  const PhTypeInfo *type = PhTypeRegistry::findType(typeName.toStdString());
+  if (!type || !type->inheritedMeta(PhMeta::CreatesSourceFile))
+    return QStringLiteral(".res");
   const auto &extensions =
       PhAssetTypes::describe(typeName.toStdString()).extensions;
   return extensions.empty() ? QStringLiteral(".asset")
@@ -65,35 +72,38 @@ phAskNewAssetFile(const QString &title, const QString &filter,
 }
 
 void phOpenMadeAsset(const QString &assetPath) {
-  const PhAsset *asset =
-      PhEditor::engine().getSubsystem<PhAssetServer>().findByPath(
-          assetPath.toStdString());
-  if (!asset)
-    return;
-  QTimer::singleShot(0, &PhEditor::instance(),
-                     [id = QString::fromStdString(asset->id)] {
-                       PhEditor::instance().revealResource(id);
-                     });
+  QTimer::singleShot(0, &PhEditor::instance(), [assetPath] {
+    PhEditor::instance().openAsset(assetPath);
+  });
 }
 
 QString phNewAssetLabel(const QString &typeName) {
   return QObject::tr("New %1...").arg(phDisplayTypeName(typeName));
 }
 
-QString phCreateAskedAsset(const QString &typeName) {
+QString phCreateAskedAsset(const QString &typeName, const QString &name) {
   const QString words = phDisplayTypeName(typeName);
   const QString extension = sourceExtension(typeName);
   const QString title = QObject::tr("New %1").arg(words);
+  static const QRegularExpression kNotInFileNames(
+      QStringLiteral("[\\\\/:*?\"<>|]"));
+  auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
+  // One that is free, or the dialog asks whether to replace what is there,
+  // which this never does.
+  const QString suggestion = QString::fromStdString(assets.uniqueNewAssetName(
+      typeName.toStdString(), assetsRoot().toStdString(),
+      (name.isEmpty() ? QObject::tr("New %1").arg(words)
+                      : QString(name).replace(kNotInFileNames, " "))
+          .toStdString()));
   const QString chosen =
       phAskNewAssetFile(title, QStringLiteral("%1 (*%2)").arg(words, extension),
-                        QObject::tr("New %1").arg(words) + extension);
+                        suggestion + extension);
   if (chosen.isEmpty())
     return {};
   const QFileInfo info(chosen);
   const QString directory = info.absolutePath();
   if (!QDir().mkpath(directory))
     return {};
-  auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
   // Free in its folder whatever it was called: an asset of another type could
   // be sitting on the name.
   const QString base = QString::fromStdString(

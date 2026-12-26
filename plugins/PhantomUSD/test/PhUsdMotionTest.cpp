@@ -53,12 +53,12 @@ public:
   void play(double seconds) const {
     ASSERT_EQ(_container->animations().size(), 1u);
     PhAnimationPlayer player;
-    PhAnimationClip clip = _container->animations()[0].clip->clip();
+    PhAnimationClip clip = *_container->animations()[0].clip->clip();
     clip.setLoop(false);
     player.setClip(clip);
     player.setTime(seconds);
     player.evaluate(
-        nullptr, _root->getComponent<PhAnimationComponent3d>()->nodeFinder());
+        _root->getComponent<PhAnimationComponent3d>()->nodeFinder());
   }
 
   // Where the vertices of a node's mesh are drawn, in the scene.
@@ -205,8 +205,7 @@ TEST(PhUsdMotion, BendsAMeshWithItsSkeleton) {
   expectAmong(points, PhVector3f(0, 2, 0));
 
   // The stage's first frame is where the clip begins.
-  for (const auto &track :
-       model.container().animations()[0].clip->clip().tracks())
+  for (const auto &track : model.container().animations()[0].clip->tracks())
     EXPECT_NEAR(track.endTime(), 1.0, 1e-6) << track.path();
   model.play(1.0);
   points = model.drawn("Arm/Strip");
@@ -489,8 +488,7 @@ def Xform "Spin"
   for (const double seconds : {0.0, 0.1, 0.25, 0.5, 0.8, 1.0})
     expectAt(seconds);
   // A line needs no more than its ends.
-  for (const auto &track :
-       model.container().animations()[0].clip->clip().tracks())
+  for (const auto &track : model.container().animations()[0].clip->tracks())
     if (track.path().ends_with(":position"))
       EXPECT_LE(track.channels().at(2).keys().size(), 3u);
 }

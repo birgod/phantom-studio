@@ -257,6 +257,7 @@ PH_REGISTRATION {
           [](PhNode3d &n, const PhQuaternionf &v) {
             n.transform().setRotation(v);
           })
+      .meta(PhMeta::Label, "Rotation (Quaternion)")
       .property(
           "scale", [](const PhNode3d &n) { return n.transform().scale(); },
           [](PhNode3d &n, const PhVector3f &v) { n.transform().setScale(v); })

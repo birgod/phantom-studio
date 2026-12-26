@@ -30,6 +30,9 @@ type Animation.AnimationClip
   property frameRate: FrameRate
   property loop: bool
   property tracks: List<AnimationTrack>
+type Animation.AnimationFinished
+  constructor()
+  property clip: string
 type Animation.AnimationTrack
   constructor()
   property channels: List<AnimationChannel>
@@ -788,13 +791,13 @@ type Graph.AnalyzePointsNode : GraphNode
   constructor()
 type Graph.AnimationNode : GraphNode
   constructor()
+  method trackOptions() -> string [reads]
   property autoPlay: bool
-  property clip: AnimationClip
-  property loop: bool
+  property clip: Ref<AnimationClipResource>
   property running: bool [readonly]
   property speed: double
   property time: double [readonly]
-  property trackIndex: int
+  property track: string
 type Graph.ArpeggiatorNode : RhythmNode
   constructor()
   property octaves: int
@@ -3547,8 +3550,11 @@ type Resource.AiModelResource : Resource
   property filePath: string [readonly]
 type Resource.AnimationClipResource : Resource
   constructor()
-  property clip: AnimationClip
-  property duration: double [readonly]
+  property duration: double [s]
+  property frameRate: FrameRate
+  property length: double [s] [readonly] [transient]
+  property loop: bool
+  property tracks: List<AnimationTrack>
 type Resource.ArtNetTimecodeResource : DeviceResource
   constructor()
   property freewheel: double
@@ -5145,7 +5151,7 @@ type Resource.TextureResource : Resource [abstract]
   property wrapV: TextureWrap
 type Resource.TimelineResource : Resource
   constructor()
-  property duration: double [readonly]
+  property duration: double [s] [readonly]
   property timeline: Timeline
 type Resource.TorusMesh3dResource : PrimitiveMesh3dResource
   constructor()
@@ -5552,6 +5558,22 @@ type Scene.SceneStateEvent
   property assetPath: string
   property sceneId: string
   property state: SceneState
+type Scene2d.AnimationComponent2d : Component2d
+  constructor()
+  method pause() -> void
+  method play() -> void
+  method playClip(name: string, fade: double = default) -> bool
+  method stop() -> void
+  property autoPlay: bool
+  property clip: Ref<AnimationClipResource>
+  property clips: List<Ref<AnimationClipResource>>
+  property fade: double [s]
+  property length: double [s] [readonly] [transient]
+  property playing: bool [readonly] [transient]
+  property playingClip: string [readonly] [transient]
+  property speed: double
+  property time: double [s] [transient]
+  signal finished(AnimationFinished)
 type Scene2d.CameraComponent2d : Component2d
   constructor()
   method pictureToWorld(uv: Vector2f, pictureAspect: float) -> Vector2f [reads]
@@ -5833,14 +5855,18 @@ type Scene3d.AnimationComponent3d : Component3d
   constructor()
   method pause() -> void
   method play() -> void
+  method playClip(name: string, fade: double = default) -> bool
   method stop() -> void
   property autoPlay: bool
-  property bindings: List<AnimationBinding>
-  property clip: AnimationClip
-  property clipResource: Ref<AnimationClipResource>
-  property playing: bool [readonly]
+  property clip: Ref<AnimationClipResource>
+  property clips: List<Ref<AnimationClipResource>>
+  property fade: double [s]
+  property length: double [s] [readonly] [transient]
+  property playing: bool [readonly] [transient]
+  property playingClip: string [readonly] [transient]
   property speed: double
-  property targetId: string
+  property time: double [s] [transient]
+  signal finished(AnimationFinished)
 type Scene3d.AudioListenerComponent3d : Component3d
   constructor()
   property headphones: bool
@@ -7088,14 +7114,18 @@ type SceneComposite.AnimationLayerComponent : LayerComponent
   constructor()
   method pause() -> void
   method play() -> void
+  method playClip(name: string, fade: double = default) -> bool
   method stop() -> void
   property autoPlay: bool
-  property bindings: List<AnimationBinding>
-  property clip: AnimationClip
-  property clipResource: Ref<AnimationClipResource>
-  property playing: bool [readonly]
+  property clip: Ref<AnimationClipResource>
+  property clips: List<Ref<AnimationClipResource>>
+  property fade: double [s]
+  property length: double [s] [readonly] [transient]
+  property playing: bool [readonly] [transient]
+  property playingClip: string [readonly] [transient]
   property speed: double
-  property targetId: string
+  property time: double [s] [transient]
+  signal finished(AnimationFinished)
 type SceneComposite.AudioInputLayerComponent : LayerComponent
   constructor()
   property bus: string

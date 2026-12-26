@@ -11,8 +11,8 @@
 
 // A reusable, self-contained animation: a set of property tracks plus timing
 // metadata. Pure data with no residency, no scene knowledge and a deterministic
-// sampleAll(t), so it is unit-testable and can be embedded, generated
-// procedurally, or wrapped by a PhAnimationClipResource for asset sharing.
+// sampleAll(t). What an asset holds (PhAnimationClipResource), and what a
+// timeline has on its Animation tracks.
 class PH_API PhAnimationClip {
 public:
   struct Sample {
@@ -29,6 +29,7 @@ public:
   // Track for a property path, creating one bound to typeName if absent.
   PhAnimationTrack &track(const std::string &path, const std::string &typeName);
   PhAnimationTrack *findTrack(const std::string &path);
+  const PhAnimationTrack *findTrack(const std::string &path) const;
   bool removeTrack(const std::string &path);
 
   // --- Authoring ---

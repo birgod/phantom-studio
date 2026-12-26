@@ -126,6 +126,10 @@ public:
   // Led smoothly into the next key, it would switch halfway between the two
   // instead of on the second.
   PhKeyInterp recordedInterp() const override { return PhKeyInterp::Constant; }
+  PhVariant blend(const PhVariant &, const PhVariant &to,
+                  double) const override {
+    return to;
+  }
 };
 
 // Rotations interpolate by slerp between adjacent key quaternions, not per
@@ -153,6 +157,19 @@ public:
     PhQuaternionf q(static_cast<float>(i[0]), static_cast<float>(i[1]),
                     static_cast<float>(i[2]), static_cast<float>(i[3]));
     return PhVariant(std::make_shared<PhQuaternionf>(q.normalized()));
+  }
+  PhVariant blend(const PhVariant &from, const PhVariant &to,
+                  double part) const override {
+    const auto rotationOf = [this](const PhVariant &value) {
+      const std::vector<double> n = numbersOf(value);
+      return PhQuaternionf(static_cast<float>(n[0]), static_cast<float>(n[1]),
+                           static_cast<float>(n[2]), static_cast<float>(n[3]))
+          .normalized();
+    };
+    return PhVariant(std::make_shared<PhQuaternionf>(
+        rotationOf(from)
+            .slerp(rotationOf(to), static_cast<float>(part))
+            .normalized()));
   }
 
   PhVariant sample(const std::vector<PhAnimationChannel> &channels,

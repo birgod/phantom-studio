@@ -1,6 +1,7 @@
 #include "scene/3d/components/PhTimelineComponent3d.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "audio/PhMusicalClock.hpp"
 #include "audio/PhMusicalTransport.hpp"
 #include "audio/device/PhAudioServer.hpp"
@@ -41,7 +42,7 @@ void PhTimelineComponent3d::syncTimelineOverride() {
   if (auto *resource = _timelineRef.get()) {
     if (!resource->isLoaded())
       resource->load();
-    _player.setTimelineOverride(&resource->timeline());
+    _player.setTimelineOverride(resource->timeline());
   } else {
     _player.setTimelineOverride(nullptr);
   }
@@ -110,6 +111,7 @@ std::string PhTimelineComponent3d::lastMarker() const {
 }
 
 void PhTimelineComponent3d::evaluateNow() {
+  syncTimelineOverride();
   if (auto *s = scene())
     _player.evaluate(s);
 }
@@ -155,6 +157,8 @@ void PhTimelineComponent3d::onUpdate(double deltaTime) {
   auto *s = scene();
   if (!s)
     return;
+  // An edit of the asset makes another timeline of it.
+  syncTimelineOverride();
   _player.advance(deltaTime);
   _player.evaluate(s);
   if (!_player.isPlaying())
@@ -170,8 +174,15 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::PresetCategory, "3D")
       .property("timelineResource", &PhTimelineComponent3d::timelineResource,
                 &PhTimelineComponent3d::setTimelineResource)
+      .meta(PhMeta::Label, "Timeline Asset")
+      .meta(PhMeta::NewAsset, "TimelineResource")
+      .meta(PhMeta::Description,
+            "A timeline shared as an asset, played instead of its own.")
       .property("timeline", &PhTimelineComponent3d::timeline,
                 &PhTimelineComponent3d::setTimeline)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Description,
+            "Its tracks, clips and keys, edited in the Timeline panel.")
       .property("autoPlay", &PhTimelineComponent3d::autoPlay,
                 &PhTimelineComponent3d::setAutoPlay)
       .property("loop", &PhTimelineComponent3d::loop,

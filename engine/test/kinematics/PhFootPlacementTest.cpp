@@ -312,7 +312,7 @@ TEST(PhFootPlacementComponent3d, ARealRigDancesOverAStep) {
   int checked = 0;
   for (double time = 0.0; time < 6.0; time += 0.25) {
     player.setTime(time);
-    player.evaluate(nullptr, findNode);
+    player.evaluate(findNode);
     Vec3 under[2];
     float shin[2], thigh[2];
     for (int s = 0; s < 2; ++s) {

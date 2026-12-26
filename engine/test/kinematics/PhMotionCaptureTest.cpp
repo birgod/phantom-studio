@@ -364,9 +364,8 @@ TEST(PhBvh, ImportsAsAStillFigureWithItsSkeletonAndTake) {
   PhAnimationPlayer player;
   player.setClip(container->animations()[0].clip->clip());
   player.setTime(0.0);
-  player.evaluate(nullptr, [&](const std::string &p) -> PhObject * {
-    return root->findByPath(p);
-  });
+  player.evaluate(
+      [&](const std::string &p) -> PhObject * { return root->findByPath(p); });
   EXPECT_LT((root->findByPath("Hips")->transform().position().toEigen() -
              Vec3(0, 0.9f, 0))
                 .norm(),
@@ -1380,9 +1379,8 @@ TEST(PhMotionRecorderComponent3d, WritesABvhThatComesBackAsTheSameMotion) {
   PhAnimationPlayer player;
   player.setClip(container->animations()[0].clip->clip());
   player.setTime(0.0);
-  player.evaluate(nullptr, [&](const std::string &p) -> PhObject * {
-    return back->findByPath(p);
-  });
+  player.evaluate(
+      [&](const std::string &p) -> PhObject * { return back->findByPath(p); });
   std::function<void(PhNode3d &)> check = [&](PhNode3d &n) {
     if (expected.contains(n.name()))
       EXPECT_LT((inFrame(*back, n) - expected[n.name()]).norm(), 1e-4f)
@@ -1451,7 +1449,7 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
   recorder->setRecording(true);
   for (double time : {0.0, 1.3, 2.9, 4.4, 6.1}) {
     player.setTime(time);
-    player.evaluate(nullptr, findNode);
+    player.evaluate(findNode);
     retarget->updateNodeContent();
     for (auto [from, to] : {std::pair{Bone::LeftUpperArm, Bone::LeftLowerArm},
                             std::pair{Bone::LeftLowerArm, Bone::LeftHand},
@@ -1482,9 +1480,8 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
   PhAnimationPlayer replay;
   replay.setClip(take->animations()[0].clip->clip());
   replay.setTime(0.0);
-  replay.evaluate(nullptr, [&](const std::string &p) -> PhObject * {
-    return back->findByPath(p);
-  });
+  replay.evaluate(
+      [&](const std::string &p) -> PhObject * { return back->findByPath(p); });
   size_t checked = 0;
   std::function<void(PhNode3d &)> check = [&](PhNode3d &n) {
     if (recorded.contains(n.name())) {
@@ -1503,7 +1500,7 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
   retarget->setReachHands(1.0);
   for (double time : {0.7, 2.2, 3.6, 5.3}) {
     player.setTime(time);
-    player.evaluate(nullptr, findNode);
+    player.evaluate(findNode);
     retarget->updateNodeContent();
     EXPECT_NE(retarget->status().message.find("2 hands reaching"),
               std::string::npos);

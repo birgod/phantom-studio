@@ -29,6 +29,9 @@ RowLayout {
     // from the outliner, or from another such field -- is then accepted when
     // it is one of them, or the node one of them sits on.
     property var choiceIds: null
+    // What a button that makes one says; none without it.
+    property string newLabel: ""
+    signal newRequested()
     signal commitId(string id)
 
     readonly property string outlinerDragKey: "application/x-phantom-outliner-node"
@@ -132,6 +135,7 @@ RowLayout {
         Text {
             anchors { left: thumbChip.visible ? thumbChip.right : parent.left
                       right: revealButton.visible ? revealButton.left
+                             : newButton.visible ? newButton.left
                              : searchButton.visible ? searchButton.left : parent.right
                       verticalCenter: parent.verticalCenter; leftMargin: 4; rightMargin: 2 }
             text: !root.hasValue && root.emptyName.length > 0 ? root.emptyName : root.valueName
@@ -180,7 +184,8 @@ RowLayout {
             id: revealButton
             visible: root.hasValue && root.currentId.length > 0
             anchors {
-                right: searchButton.visible ? searchButton.left : parent.right
+                right: newButton.visible ? newButton.left
+                       : searchButton.visible ? searchButton.left : parent.right
                 top: parent.top; bottom: parent.bottom; margins: 1
             }
             width: 22; radius: 2
@@ -195,6 +200,29 @@ RowLayout {
                 anchors.fill: parent; hoverEnabled: true
                 onClicked: editor.revealResource(root.currentId)
             }
+        }
+
+        Rectangle {
+            id: newButton
+            objectName: "newAsset"
+            visible: root.newLabel !== "" && !root.readOnly
+            anchors {
+                right: searchButton.visible ? searchButton.left : parent.right
+                top: parent.top; bottom: parent.bottom; margins: 1
+            }
+            width: 22; radius: 2
+            color: newArea.containsMouse ? theme.color.control.hover : "transparent"
+            Image {
+                anchors.centerIn: parent
+                source: "image://phicon/plus?color=%23999999"
+                sourceSize: Qt.size(12, 12)
+            }
+            MouseArea {
+                id: newArea
+                anchors.fill: parent; hoverEnabled: true
+                onClicked: root.newRequested()
+            }
+            PhToolTip { text: root.newLabel; hovered: newArea.containsMouse }
         }
 
         Rectangle {

@@ -1,18 +1,17 @@
 #include <animation/PhAnimationBinding.hpp>
 #include <animation/PhAnimationClip.hpp>
+#include <animation/PhAnimationPlayer.hpp>
 #include <animation/PhKeyframe.hpp>
 #include <core/PhColor.hpp>
+#include <math/PhQuaternion.hpp>
 #include <math/PhVector.hpp>
-#include <reflection/PhTypeRegistry.hpp>
 #include <scene/3d/PhNode3d.hpp>
-#include <scene/3d/PhScene3d.hpp>
-#include <scene/3d/components/PhAnimationComponent3d.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
-#include <serialization/PhReflectionArchive.hpp>
 
 #include <map>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -21,140 +20,122 @@
 
 namespace {
 
-// A clip with one "position" track moving x from 0 to 10 over 1 second.
-PhAnimationClip makePositionClip() {
-  PhAnimationClip clip;
-  auto &track = clip.track("position", "Vector3f");
-  track.ensureChannels(3);
-  track.channel(0).insertKey({0.0, 0.0, PhKeyInterp::Linear});
-  track.channel(0).insertKey({1.0, 10.0, PhKeyInterp::Linear});
-  track.channel(1).insertKey({0.0, 0.0});
-  track.channel(2).insertKey({0.0, 0.0});
+// position.x stands at `x` for a second.
+std::shared_ptr<const PhAnimationClip> standingAt(double x,
+                                                  const char *track = "") {
+  auto clip = std::make_shared<PhAnimationClip>();
+  const std::string path = std::string(track) + "position";
+  for (double time : {0.0, 1.0})
+    clip->recordValue(path, "Vector3f", time,
+                      PhVariant(std::make_shared<PhVector3f>(
+                          static_cast<float>(x), 0.0f, 0.0f)),
+                      PhKeyInterp::Linear);
+  clip->setLoop(true);
   return clip;
 }
 
-PhAnimationComponent3d *addPlayer(PhNode3d *node) {
-  return static_cast<PhAnimationComponent3d *>(
-      node->createComponent("AnimationComponent3d"));
-}
+struct Played {
+  PhNode3d node{"Body"};
+  PhAnimationPlayer player;
+
+  float x() const { return node.transform().position().x(); }
+  void step(double seconds) {
+    player.advance(seconds);
+    player.evaluate([this](const std::string &) { return &node; });
+  }
+};
 
 } // namespace
 
-TEST(PhAnimationPlayerTest, ComponentTypeIsRegistered) {
-  EXPECT_NE(PhTypeRegistry::getType<PhAnimationComponent3d>(), nullptr);
+TEST(PhAnimationPlayerTest, OneClipGivesWayToAnother) {
+  Played it;
+  it.player.changeTo(standingAt(0.0));
+  it.player.play();
+  it.step(0.1);
+  it.player.changeTo(standingAt(10.0), 1.0);
+  EXPECT_TRUE(it.player.isFading());
+  float last = it.x();
+  for (int i = 0; i < 9; ++i) {
+    it.step(0.1);
+    EXPECT_GT(it.x(), last) << i;
+    EXPECT_LT(it.x(), 10.0f) << i;
+    last = it.x();
+  }
+  it.step(0.2);
+  EXPECT_FALSE(it.player.isFading());
+  EXPECT_FLOAT_EQ(it.x(), 10.0f);
 }
 
-TEST(PhAnimationPlayerTest, EvaluateDrivesBoundNodeProperty) {
-  PhScene3d scene;
-  auto *target = scene.createNode("Cube");
-  target->setId("cube");
-  auto *host = scene.createNode("Anim");
-  auto *player = addPlayer(host);
-  ASSERT_NE(player, nullptr);
-
-  player->setClip(makePositionClip());
-  player->setTargetId("cube");
-
-  player->setTime(0.5);
-  player->evaluateNow();
-  EXPECT_NEAR(target->transform().position().x(), 5.0f, 1e-4);
-
-  player->setTime(1.0);
-  player->evaluateNow();
-  EXPECT_NEAR(target->transform().position().x(), 10.0f, 1e-4);
+// Left halfway for a third, it goes on from where it stood.
+TEST(PhAnimationPlayerTest, AFadeThatIsLeftDoesNotJump) {
+  Played it;
+  it.player.changeTo(standingAt(0.0));
+  it.player.play();
+  it.step(0.1);
+  it.player.changeTo(standingAt(10.0), 1.0);
+  it.step(0.5);
+  const float left = it.x();
+  it.player.changeTo(standingAt(0.0), 1.0);
+  it.step(0.001);
+  EXPECT_NEAR(it.x(), left, 0.1f);
+  it.step(1.0);
+  EXPECT_FLOAT_EQ(it.x(), 0.0f);
 }
 
-TEST(PhAnimationPlayerTest, AutoPlaysAndAdvancesOnUpdate) {
-  PhScene3d scene;
-  auto *target = scene.createNode("Cube");
-  target->setId("cube");
-  auto *host = scene.createNode("Anim");
-  auto *player = addPlayer(host);
-  player->setClip(makePositionClip());
-  player->setTargetId("cube");
-  player->setAutoPlay(true);
-
-  scene.start(); // onStart -> resolve + play
-  EXPECT_TRUE(player->playing());
-
-  scene.update(0.5);
-  EXPECT_NEAR(target->transform().position().x(), 5.0f, 1e-4);
-
-  scene.update(0.5);
-  EXPECT_NEAR(target->transform().position().x(), 10.0f, 1e-4);
-  // Non-looping clip auto-stops at the end.
-  EXPECT_FALSE(player->playing());
+// What only the new one moves goes there from where it is.
+TEST(PhAnimationPlayerTest, WhatTheFirstDidNotMoveComesFromWhereItIs) {
+  Played it;
+  it.node.transform().setPosition(PhVector3f(-10.0f, 0.0f, 0.0f));
+  it.player.play();
+  it.player.changeTo(standingAt(10.0), 1.0);
+  it.step(0.001);
+  EXPECT_NEAR(it.x(), -10.0f, 0.2f);
+  it.step(0.5);
+  EXPECT_GT(it.x(), -9.0f);
+  EXPECT_LT(it.x(), 9.0f);
 }
 
-// A looping clip plays on, its time going round within it -- where in the
-// clip the playhead is, as a timeline panel shows it, not how long it has
-// played. Before, the time ran on past the end and only the sampling wrapped.
-TEST(PhAnimationPlayerTest, ALoopingClipsTimeGoesRoundWithinIt) {
-  PhScene3d scene;
-  auto *target = scene.createNode("Cube");
-  target->setId("cube");
-  auto *host = scene.createNode("Anim");
-  auto *player = addPlayer(host);
-  PhAnimationClip clip = makePositionClip();
-  clip.setLoop(true);
-  player->setClip(clip);
-  player->setTargetId("cube");
-  player->setAutoPlay(true);
-
-  scene.start();
-  scene.update(0.75);
-  scene.update(0.5); // 1.25s in: a quarter into the second pass
-  EXPECT_TRUE(player->playing());
-  EXPECT_NEAR(player->time(), 0.25, 1e-9);
-  EXPECT_NEAR(target->transform().position().x(), 2.5f, 1e-4);
+// Halfway between two rotations is a rotation: the numbers of the two may be
+// of opposite signs, and their mean then nothing at all.
+TEST(PhAnimationPlayerTest, ARotationTurnsAsItFades) {
+  const auto turned = [](float angle, float sign) {
+    const PhQuaternionf q(PhVector3f::UnitY(), angle);
+    auto clip = std::make_shared<PhAnimationClip>();
+    PhAnimationTrack &track = clip->track("rotation", "Quaternionf");
+    track.ensureChannels(4);
+    const float parts[] = {q.w(), q.x(), q.y(), q.z()};
+    for (size_t i = 0; i < 4; ++i)
+      track.channel(i).insertKey({0.0, sign * parts[i]});
+    return clip;
+  };
+  constexpr float kQuarter = std::numbers::pi_v<float> / 2.0f;
+  Played it;
+  it.player.changeTo(turned(0.0f, 1.0f));
+  it.player.play();
+  it.step(0.0);
+  it.player.changeTo(turned(kQuarter, -1.0f), 1.0);
+  it.step(0.0);
+  it.step(0.5);
+  const auto rotation = it.node.transform().rotation().toEigen();
+  EXPECT_NEAR(rotation.norm(), 1.0f, 1e-5f);
+  const float angle = rotation.angularDistance(Eigen::Quaternionf::Identity());
+  EXPECT_GT(angle, 0.1f);
+  EXPECT_LT(angle, kQuarter - 0.1f);
 }
 
-TEST(PhAnimationPlayerTest, UnresolvedTargetIsNoOp) {
-  PhScene3d scene;
-  auto *host = scene.createNode("Anim");
-  auto *player = addPlayer(host);
-  player->setClip(makePositionClip());
-  player->setTargetId("does-not-exist");
-
-  player->setTime(0.5);
-  EXPECT_NO_THROW(player->evaluateNow()); // must not crash
-}
-
-TEST(PhAnimationPlayerTest, StopRewinds) {
-  PhScene3d scene;
-  auto *host = scene.createNode("Anim");
-  auto *player = addPlayer(host);
-  player->setClip(makePositionClip());
-  player->player().play();
-  player->setTime(0.7);
-  player->stop();
-  EXPECT_FALSE(player->playing());
-  EXPECT_DOUBLE_EQ(player->time(), 0.0);
-}
-
-TEST(PhAnimationPlayerTest, ComponentSerializesClipAndBinding) {
-  PhScene3d scene;
-  auto *host = scene.createNode("Anim");
-  auto *player = addPlayer(host);
-  player->setClip(makePositionClip());
-  player->setTargetId("cube");
-  player->setAutoPlay(false);
-  player->setSpeed(2.0);
-
-  auto *ti = PhTypeRegistry::getType<PhAnimationComponent3d>();
-  ASSERT_NE(ti, nullptr);
-  PhArchive node = PhReflectionArchive::save(player, ti);
-
-  PhAnimationComponent3d restored;
-  ASSERT_TRUE(PhReflectionArchive::load(&restored, ti, node));
-
-  EXPECT_EQ(restored.targetId(), "cube");
-  EXPECT_EQ(restored.autoPlay(), false);
-  EXPECT_DOUBLE_EQ(restored.speed(), 2.0);
-  ASSERT_EQ(restored.player().clip().tracks().size(), 1u);
-  EXPECT_EQ(restored.player().clip().tracks()[0].path(), "position");
-  ASSERT_EQ(restored.player().bindings().size(), 1u);
-  EXPECT_EQ(restored.player().bindings()[0].objectId(), "cube");
+TEST(PhAnimationPlayerTest, OnlyTheAdvanceThatEndsItSaysSo) {
+  Played it;
+  PhAnimationClip clip = *standingAt(1.0);
+  clip.setLoop(false);
+  it.player.setClip(clip);
+  it.player.play();
+  EXPECT_FALSE(it.player.advance(0.6));
+  EXPECT_TRUE(it.player.advance(0.6));
+  EXPECT_FALSE(it.player.playing());
+  EXPECT_DOUBLE_EQ(it.player.time(), 1.0);
+  EXPECT_FALSE(it.player.advance(0.6));
+  it.player.play();
+  EXPECT_DOUBLE_EQ(it.player.time(), 0.0) << "one that ended begins again";
 }
 
 // A path names its node (the host reads it: "Body#MorphTargetsComponent3d" is

@@ -114,9 +114,8 @@ public:
   PhTimeline &timeline() { return _timeline; }
   const PhTimeline &timeline() const { return _timeline; }
   void setTimeline(PhTimeline timeline);
-  // Non-owning external timeline (e.g. a resource's); overrides the embedded
-  // timeline while set. The caller keeps it alive.
-  void setTimelineOverride(const PhTimeline *timeline);
+  // Another's timeline (an asset's), played instead of its own while set.
+  void setTimelineOverride(std::shared_ptr<const PhTimeline> timeline);
   const PhTimeline &activeTimeline() const {
     return _timelineOverride ? *_timelineOverride : _timeline;
   }
@@ -345,7 +344,7 @@ private:
   void endRanges();
 
   PhTimeline _timeline;
-  const PhTimeline *_timelineOverride = nullptr;       // non-owning
+  std::shared_ptr<const PhTimeline> _timelineOverride;
   std::vector<PhAnimationBinding> _activationBindings; // keyed by object id
   // Animation tracks' bindings, by {target id, path}: made as they are first
   // sampled, each resolving its object lazily as the others do.

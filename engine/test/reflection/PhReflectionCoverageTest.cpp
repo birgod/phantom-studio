@@ -199,8 +199,8 @@ TEST(ReflectionCoverage, ReferredTypesAreDeclared) {
 }
 
 // "New ..." makes an asset of the named type and chooses it, so the type has to
-// be one an asset can be made of, and the property one the editor offers
-// choices for: without PhMeta::OptionsMethod the entry has no list to sit in.
+// be one an asset can be made of, and the property one that takes it: a
+// reference to the type, or an id among choices (PhMeta::OptionsMethod).
 TEST(ReflectionCoverage, NewAssetNamesACreatableType) {
   std::set<std::string> found;
   for (PhTypeInfo *type : sortedTypes())
@@ -210,8 +210,10 @@ TEST(ReflectionCoverage, NewAssetNamesACreatableType) {
       if (name.empty())
         continue;
       const PhTypeInfo *made = PhTypeRegistry::findType(name);
+      const PhTypeInfo *referred = prop->refType();
       if (!made || !made->meta(PhMeta::Creatable) ||
-          prop->meta(PhMeta::OptionsMethod).empty())
+          !(referred ? made->isDerivedFrom(referred)
+                     : !prop->meta(PhMeta::OptionsMethod).empty()))
         found.insert(std::format("{}::{}", type->name(), prop->name()));
     }
   EXPECT_TRUE(found.empty()) << [&] {

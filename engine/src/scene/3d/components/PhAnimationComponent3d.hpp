@@ -1,79 +1,12 @@
 #pragma once
 
-#include "animation/PhAnimationBinding.hpp"
-#include "animation/PhAnimationClip.hpp"
-#include "animation/PhAnimationPlayer.hpp"
-#include "core/PhRef.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/3d/PhComponent3d.hpp"
+#include "scene/PhAnimationHost.hpp"
 
-#include <string>
-#include <vector>
-
-class PhAnimationClipResource;
-
-// Plays an animation clip in a 3D scene and drives other objects' reflected
-// properties through the shared PhAnimationplayer. A thin host: all timing /
-// binding / apply logic lives in PhAnimationPlayer so a 2D/graph host can reuse
-// it. Clip is embedded for now; a PhAnimationClipResource reference is added
-// later.
-class PH_API PhAnimationComponent3d : public PhComponent3d {
+// Animation clips played on a node of a 3D scene (PhAnimationHost).
+class PH_API PhAnimationComponent3d : public PhAnimationHostOf<PhComponent3d> {
 public:
   PhAnimationComponent3d();
-  // Out-of-line so the referenced resource is destroyed where its type is
-  // complete (headers that only forward-declare it stay valid).
   ~PhAnimationComponent3d() override;
-
-  PhAnimationPlayer &player() { return _player; }
-  const PhAnimationPlayer &player() const { return _player; }
-
-  // Reflected surface (serialization / editor).
-  PhAnimationClip clip() const { return _player.clip(); }
-  void setClip(PhAnimationClip clip) { _player.setClip(std::move(clip)); }
-  std::vector<PhAnimationBinding> bindings() const {
-    return _player.bindings();
-  }
-  void setBindings(std::vector<PhAnimationBinding> bindings) {
-    _player.setBindings(std::move(bindings));
-  }
-
-  // Optional shared clip asset. When set it drives playback (via the player's
-  // clip override); otherwise the embedded clip is used.
-  PhRef<PhAnimationClipResource> clipResource() const;
-  void setClipResource(PhRef<PhAnimationClipResource> resource);
-
-  bool autoPlay() const { return _autoPlay; }
-  void setAutoPlay(bool autoPlay) { _autoPlay = autoPlay; }
-  double speed() const { return _player.speed(); }
-  void setSpeed(double speed) { _player.setSpeed(speed); }
-  bool playing() const { return _player.playing(); }
-  double time() const { return _player.time(); }
-  void setTime(double time) { _player.setTime(time); }
-
-  // Convenience: bind every track to one target object id.
-  std::string targetId() const;
-  void setTargetId(const std::string &objectId);
-
-  void play() { _player.play(); }
-  void pause() { _player.pause(); }
-  void stop() { _player.stop(); }
-  // Sample at the current time and apply immediately (editor scrub / tests).
-  void evaluateNow();
-  // What path-addressed tracks name: nodes below this component's node, and
-  // after a '#' a component of one by its type
-  // ("Body#MorphTargetsComponent3d").
-  PhAnimationNodeFinder nodeFinder() const;
-
-protected:
-  void onStart() override;
-  void onUpdate(double deltaTime) override;
-
-private:
-  PhScene *scene() const;
-  // Point the player at the resource's clip when one is set.
-  void syncClipOverride();
-
-  PhAnimationPlayer _player;
-  PhRef<PhAnimationClipResource> _clipRef;
-  bool _autoPlay = true;
 };

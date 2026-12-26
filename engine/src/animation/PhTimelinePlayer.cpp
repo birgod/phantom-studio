@@ -58,8 +58,9 @@ void PhTimelinePlayer::setTimeline(PhTimeline timeline) {
     overlayTakes();
 }
 
-void PhTimelinePlayer::setTimelineOverride(const PhTimeline *timeline) {
-  _timelineOverride = timeline;
+void PhTimelinePlayer::setTimelineOverride(
+    std::shared_ptr<const PhTimeline> timeline) {
+  _timelineOverride = std::move(timeline);
 }
 
 void PhTimelinePlayer::syncActivationBindings() {

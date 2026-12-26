@@ -67,13 +67,8 @@ bool isDriven(const PhObject &object, std::string_view property,
                 return true;
     } else if (const auto *animation =
                    dynamic_cast<const PhAnimationLayerComponent *>(each)) {
-      for (const PhAnimationBinding &binding : animation->player().bindings())
-        if (isIt(binding.property()) &&
-            (binding.objectId() == object.id() || binding.object() == &object ||
-             // One that names its node, and has not looked for it yet.
-             (binding.objectId().empty() && !binding.valid() &&
-              !binding.nodePath().empty())))
-          return true;
+      if (animation->animates(object, property))
+        return true;
     }
   }
   return false;

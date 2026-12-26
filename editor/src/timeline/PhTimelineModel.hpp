@@ -3,16 +3,22 @@
 #include "common/PhEditorApi.hpp"
 #include "common/PhSelectionModel.hpp"
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointF>
 #include <QString>
+#include <QStringList>
+#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
 
+class PhAnimationClipResource;
 class PhObject;
+class PhResource;
 class PhTimeline;
 enum class PhTimelineTrackKind;
 class PhScene;
@@ -21,13 +27,13 @@ class PhCommandServer;
 class QMenu;
 
 // Editor bridge for the Timeline panel. Given the current selection it finds a
-// PhTimelineComponent (2D/3D) on the selected node -- or else a clip's owner,
-// an Animation component or a graph's Animation node, shown as a timeline of
-// one Animation track (`single`) -- and publishes a read-only snapshot of its
-// tracks, clips and keys for the QML panel. Every mutation (scrub, transport,
-// clip and key edits) is marshalled onto the owning scene runtime thread;
-// edits route through the command system for undo. Results flow back as a
-// refreshed snapshot on the GUI thread.
+// Timeline component on the selected node -- or else an Animation there or
+// above it, or a graph's Animation node, whose clip is shown as a timeline with
+// a track for each object it moves (`showsClip`, PhClipTimeline) -- and
+// publishes a read-only snapshot of its tracks, clips and keys for the QML
+// panel. Every mutation (scrub, transport, clip and key edits) is marshalled
+// onto the owning scene runtime thread; edits route through the command system
+// for undo. Results flow back as a refreshed snapshot on the GUI thread.
 //
 // The snapshot also carries what a clip can point at: the scene's audio
 // players, media players and nodes (`candidates`, keyed "audio" / "media" /
@@ -69,12 +75,17 @@ class PH_EDITOR_API PhTimelineModel : public QObject {
   Q_PROPERTY(bool playing READ playing NOTIFY changed)
   // It makes keys, on its `record` tracks, of what is done as it plays.
   Q_PROPERTY(bool recording READ recording NOTIFY changed)
-  // The selection is a clip's owner (an Animation component, a graph's
-  // Animation node), shown as one Animation track holding its clip: its
-  // keys edit as a timeline's do, its arrangement does not.
-  Q_PROPERTY(bool single READ single NOTIFY changed)
-  // It plays a timeline or clip asset, which this panel does not edit yet.
+  // It is an animation clip: its keys edit as a timeline's do, and there is
+  // nothing in it to arrange.
+  Q_PROPERTY(bool showsClip READ showsClip NOTIFY changed)
+  // The clips the Animation plays, {id, name}, and the one shown.
+  Q_PROPERTY(QVariantList clips READ clips NOTIFY changed)
+  Q_PROPERTY(QString clipId READ clipId NOTIFY changed)
+  // The clip came with a model, and is made again from its file.
   Q_PROPERTY(bool readOnly READ readOnly NOTIFY changed)
+  // With nothing to show: why, and whether newClip() would begin one.
+  Q_PROPERTY(QString emptyText READ emptyText NOTIFY changed)
+  Q_PROPERTY(bool canAnimate READ canAnimate NOTIFY changed)
   // Its Animation tracks can be pointed at an object (a graph node's clip
   // animates none: it outputs its values).
   Q_PROPERTY(bool targetable READ targetable NOTIFY changed)
@@ -107,14 +118,21 @@ public:
   int beatUnit() const { return _snapshot.beatUnit; }
   double firstBar() const { return _snapshot.firstBar; }
   double playhead() const { return _playhead; }
-  bool playing() const { return _snapshot.playing; }
+  bool playing() const { return _snapshot.playing || _preview.isActive(); }
   bool recording() const { return _snapshot.recording; }
-  bool single() const { return _snapshot.single; }
+  bool showsClip() const { return _snapshot.showsClip; }
+  QVariantList clips() const { return _snapshot.clips; }
+  QString clipId() const { return _snapshot.clipId; }
+  QString emptyText() const;
+  bool canAnimate() const { return _snapshot.canAnimate; }
   bool readOnly() const { return _snapshot.readOnly; }
   bool targetable() const { return _snapshot.targetable; }
 
   void setPlayhead(double time);
 
+  // An Animation plays here in a scene that stands still too, without it being
+  // started: its clip at the playhead, moved on. A Timeline, which starts
+  // sounds and scenes, plays with the scene it is in.
   Q_INVOKABLE void play();
   Q_INVOKABLE void pause();
   Q_INVOKABLE void stop();
@@ -165,6 +183,26 @@ public:
                             double firstBar);
   // The tempo and time signature the musical clock has now.
   Q_INVOKABLE void takeBeatsFromClock();
+
+  // ── Clips ─────────────────────────────────────────────────────────────────
+  // Shows another of `clips` where the playhead is; goes over to it when the
+  // Animation plays.
+  Q_INVOKABLE void chooseClip(const QString &id);
+  // Asks where to make one, and has what is selected play it (useClip).
+  Q_INVOKABLE void newClip();
+  // The clip of the asset is the Animation's, or one more of them; a node
+  // without an Animation is given one. One step to undo.
+  void useClip(const std::shared_ptr<PhAnimationClipResource> &clip);
+  // A clip that is read-only is copied into an asset, asked for, that plays in
+  // its place.
+  Q_INVOKABLE void editCopy();
+  void replaceWithCopy(const std::shared_ptr<PhAnimationClipResource> &copy);
+  // Shows a clip or timeline asset on what plays it in the open scenes, or says
+  // that nothing does.
+  void showAsset(const std::shared_ptr<PhResource> &asset);
+  // Keys what the Animation reaches: its node, what is on it and under it.
+  Q_INVOKABLE void showAddPropertyMenu();
+  void keyObject(const QString &objectId, const QString &path);
 
   // ── Animation tracks ──────────────────────────────────────────────────────
   Q_INVOKABLE void setTrackTarget(int track, const QString &objectId);
@@ -219,7 +257,10 @@ private:
     bool recording = false;
     bool loop = false;
     bool hasTarget = false;
-    bool single = false;
+    bool showsClip = false;
+    QVariantList clips;
+    QString clipId;
+    bool canAnimate = false;
     bool readOnly = false;
     bool targetable = false;
     bool chasing = false;
@@ -242,7 +283,15 @@ private:
   // answers whether it changed anything, so a no-op leaves no undo step. (A
   // drag in the panel is shown there and posted once, when it ends.)
   void postTimelineEdit(std::function<bool(PhScene &, PhTimeline &)> edit);
+  // Puts the scene where the playhead is, by what was edited.
+  void showEdited();
   void publishSnapshot(Snapshot snapshot);
+  void advancePreview();
+  void endPreview();
+  void addKeyables(QMenu &menu, const QVariantMap &entry);
+  void addPropertyActions(QMenu &menu, const QVariantList &properties,
+                          const QStringList &keyed,
+                          const std::function<void(const QString &)> &add);
 
   QVariantMap trackAt(int track) const;
   QVariantList candidatesFor(int kind) const;
@@ -255,6 +304,17 @@ private:
   std::string _sceneId;
   std::string _objectId;
 
+  // Said in place of a timeline until something else is selected.
+  QString _notice;
+
   Snapshot _snapshot;
   double _playhead = 0.0;
+
+  // Runs while a clip plays in a scene that stands still.
+  QTimer _preview;
+  QElapsedTimer _previewed; // since it last moved on
+  // The scene has yet to show the last move: a slow one drops moves rather
+  // than fall behind.
+  std::shared_ptr<std::atomic<bool>> _previewPending =
+      std::make_shared<std::atomic<bool>>(false);
 };

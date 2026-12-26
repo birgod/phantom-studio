@@ -145,6 +145,7 @@ public:
                   [&](const auto &each) { return each.id == desc.id; });
   }
   void revealAsset(const QString &) override {}
+  void openAsset(const QString &) override {}
   void revealSceneNode(const QString &, const QString &) override {}
   QStringList panelIds() const {
     QStringList ids;

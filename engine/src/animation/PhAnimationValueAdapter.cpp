@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <unordered_map>
 
 PhVariant
@@ -16,6 +17,18 @@ PhAnimationValueAdapter::sample(const std::vector<PhAnimationChannel> &channels,
   }
   return compose(
       std::span<const double>(values.data(), static_cast<size_t>(n)));
+}
+
+PhVariant PhAnimationValueAdapter::blend(const PhVariant &from,
+                                         const PhVariant &to,
+                                         double part) const {
+  if (isWhole())
+    return to;
+  std::vector<double> numbers = numbersOf(from);
+  const std::vector<double> ends = numbersOf(to);
+  for (size_t i = 0; i < numbers.size(); ++i)
+    numbers[i] = std::lerp(numbers[i], ends[i], part);
+  return compose(numbers);
 }
 
 std::vector<double>
