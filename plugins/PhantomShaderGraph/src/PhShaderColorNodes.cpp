@@ -65,6 +65,28 @@ void PhShaderChannelMixerNode::write(PhShaderWriter &out) const {
                   out.input("blue", 3)));
 }
 
+PhShaderColorCurvesNode::PhShaderColorCurvesNode() {
+  setName("Color Curves");
+  addInput("color", "float4");
+  addInput("blacks", "float4");
+  addInput("shadows", "float4");
+  addInput("midtones", "float4");
+  addInput("lights", "float4");
+  addInput("whites", "float4");
+  addOutput("color", "float4");
+}
+void PhShaderColorCurvesNode::write(PhShaderWriter &out) const {
+  const std::string color = out.local("color");
+  out.line(std::format("float4 {} = {};", color, out.input("color", 4)));
+  std::string points;
+  for (const char *point :
+       {"blacks", "shadows", "midtones", "lights", "whites"})
+    points += std::format(", ({}).rgb", out.input(point, 4));
+  out.set(
+      "color", 4,
+      std::format("float4(phGraphCurves({0}.rgb{1}), {0}.a)", color, points));
+}
+
 PhShaderWhiteBalanceNode::PhShaderWhiteBalanceNode() {
   setName("White Balance");
   addInput("color", "float4");
@@ -162,6 +184,33 @@ PH_REGISTRATION {
                 &PhShaderChannelMixerNode::setBlue)
       .meta(PhMeta::Description,
             "How much of the red, the green and the blue goes into the blue.");
+  PhType<PhShaderColorCurvesNode>("ShaderColorCurvesNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "Color")
+      .typeMeta(PhMeta::Description,
+                "Bends red, green and blue each along a line of its own, "
+                "through what five levels of it become. A grey bends all "
+                "three alike; a tinted one tints only that part of the "
+                "picture.")
+      .property("color", &PhShaderColorCurvesNode::color,
+                &PhShaderColorCurvesNode::setColor)
+      .property("blacks", &PhShaderColorCurvesNode::blacks,
+                &PhShaderColorCurvesNode::setBlacks)
+      .meta(PhMeta::Description, "What 0 becomes.")
+      .property("shadows", &PhShaderColorCurvesNode::shadows,
+                &PhShaderColorCurvesNode::setShadows)
+      .meta(PhMeta::Description, "What a quarter becomes.")
+      .property("midtones", &PhShaderColorCurvesNode::midtones,
+                &PhShaderColorCurvesNode::setMidtones)
+      .meta(PhMeta::Description, "What a half becomes.")
+      .property("lights", &PhShaderColorCurvesNode::lights,
+                &PhShaderColorCurvesNode::setLights)
+      .meta(PhMeta::Description, "What three quarters becomes.")
+      .property("whites", &PhShaderColorCurvesNode::whites,
+                &PhShaderColorCurvesNode::setWhites)
+      .meta(PhMeta::Description, "What 1 becomes.");
   PhType<PhShaderWhiteBalanceNode>("ShaderWhiteBalanceNode")
       .module("ShaderGraph")
       .constructor<>()

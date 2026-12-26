@@ -386,6 +386,35 @@ float2 phGraphSpherize(float2 uv, float2 center, float amount, float radius)
                        center);
 }
 
+// As between mirrors that meet in the centre: `slices` times the same, each
+// with its image beside it. The first begins at that angle.
+float2 phGraphKaleidoscope(float2 uv, float2 center, float slices,
+                           float degrees)
+{
+    const float2 p = phGraphFrom(uv, center);
+    const float count = max(round(slices), 1.0);
+    const float part = phGraphFraction(
+        (phGraphAround(p) - degrees / 360.0) * count);
+    const float turn = degrees / 360.0 + (0.5 - abs(0.5 - part)) / count;
+    float s, c;
+    sincos(turn * kPhGraphTurn, s, c);
+    return phGraphBack(length(p) * float2(c, s), center);
+}
+
+// Out and in from the centre, a wave every `wave` heights, `phase` of them on.
+float2 phGraphRipple(float2 uv, float2 center, float amount, float wave,
+                     float phase)
+{
+    const float2 p = phGraphFrom(uv, center);
+    const float away = length(p) * 0.5;
+    if (away < 1e-5)
+        return uv;
+    const float shift =
+        amount * sin(phGraphFraction(away / max(wave, 1e-5) - phase) *
+                     kPhGraphTurn);
+    return phGraphBack(p * (1.0 + shift / away), center);
+}
+
 float2 phGraphToPolar(float2 uv, float2 center)
 {
     float2 p = phGraphFrom(uv, center);
@@ -492,6 +521,62 @@ float phGraphFill(float distance, float softness)
                            max(phGraphPixelWidth(distance), softness));
 }
 #endif
+
+// ── Tiles ────────────────────────────────────────────────────────────────────
+
+struct PhGraphTile
+{
+    float2 uv;  // in the tile, 0 to 1
+    float edge; // how far its edge is, in rows
+    float cell; // a random number of its own, 0 to 1
+};
+
+// `count` rows, a tile as many times as wide as it is high; every other row
+// half a tile on where they are laid as bricks.
+PhGraphTile phGraphBricks(float2 uv, float count, float ratio, float along)
+{
+    const float wide = max(ratio, 1e-3);
+    float2 p = uv * float2(phGraphAspect(), 1.0) * max(count, 0.0);
+    p.x /= wide;
+    const float row = floor(p.y);
+    p.x += along * phGraphFraction(row * 0.5) * 2.0;
+    const float2 cell = floor(p);
+    PhGraphTile tile;
+    tile.uv = p - cell;
+    const float2 near = min(tile.uv, 1.0 - tile.uv) * float2(wide, 1.0);
+    tile.edge = min(near.x, near.y);
+    tile.cell = phGraphHash(int3((int2)cell, 0));
+    return tile;
+}
+
+// A honeycomb, each cell a corner on top and as wide as 1 of `count`.
+PhGraphTile phGraphHexagons(float2 uv, float count)
+{
+    const float2 p = uv * float2(phGraphAspect(), 1.0) * max(count, 0.0);
+    // Two grids of middles, one between the other.
+    const float2 apart = float2(1.0, 1.7320508);
+    const float2 one = p - (floor(p / apart) + 0.5) * apart;
+    const float2 other = p - round(p / apart) * apart;
+    const float2 from = dot(one, one) < dot(other, other) ? one : other;
+    PhGraphTile tile;
+    tile.uv = from / float2(1.0, 1.1547005) + 0.5;
+    const float2 way = abs(from);
+    tile.edge = max(0.5 - max(way.x, dot(way, float2(0.5, 0.8660254))), 0.0);
+    tile.cell = phGraphHash(int3((int2)round((p - from) / apart * 2.0), 1));
+    return tile;
+}
+
+// How far it is, in rows, from a line that winds without an end: on every
+// square two quarters of a circle, this way or that.
+float phGraphTruchet(float2 uv, float count, int seed)
+{
+    const float2 p = uv * float2(phGraphAspect(), 1.0) * max(count, 0.0);
+    const float2 cell = floor(p);
+    float2 at = p - cell;
+    if (phGraphHash(int3((int2)cell, seed)) < 0.5)
+        at.x = 1.0 - at.x;
+    return min(abs(length(at) - 0.5), abs(length(1.0 - at) - 0.5));
+}
 
 // ── Gradients ────────────────────────────────────────────────────────────────
 
@@ -614,6 +699,37 @@ float3 phGraphCones(float2 white)
                                       -0.7502, 1.7135, 0.0367,
                                       0.0389, -0.0685, 1.0296);
     return mul(toCones, phGraphXyz(white));
+}
+
+// Along a smooth line through what 0, a quarter, a half, three quarters and 1
+// become. It rises wherever they do, and goes straight on past both ends.
+float3 phGraphCurves(float3 x, float3 y0, float3 y1, float3 y2, float3 y3,
+                     float3 y4)
+{
+    const float3 y[5] = {y0, y1, y2, y3, y4};
+    // Starts with something in it for Metal's compiler, as the median's does.
+    float3 rise[5] = (float3[5])0;
+    rise[0] = y1 - y0;
+    rise[4] = y4 - y3;
+    int i;
+    for (i = 1; i < 4; ++i)
+    {
+        // The harmonic mean of the ways there and on, and level at a peak.
+        const float3 a = y[i] - y[i - 1];
+        const float3 b = y[i + 1] - y[i];
+        const float3 both = a * b;
+        rise[i] = 2.0 * max(both, 0.0) * sign(a + b) / max(abs(a + b), 1e-6);
+    }
+    float3 along = y0 + 4.0 * (min(x, 0.0) * rise[0] +
+                               max(x - 1.0, 0.0) * rise[4]);
+    for (i = 0; i < 4; ++i)
+    {
+        const float3 t = saturate(x * 4.0 - i);
+        const float3 way = y[i + 1] - y[i];
+        along += t * (rise[i] + t * (3.0 * way - 2.0 * rise[i] - rise[i + 1] +
+                                     t * (rise[i] + rise[i + 1] - 2.0 * way)));
+    }
+    return along;
 }
 
 // The colours as they would be had the light they were taken in, of so many

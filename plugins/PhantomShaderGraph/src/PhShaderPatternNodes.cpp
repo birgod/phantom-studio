@@ -65,6 +65,54 @@ void PhShaderShapeNode::write(PhShaderWriter &out) const {
                       out.local("out_distance"), out.input("softness", 1)));
 }
 
+PhShaderTilesNode::PhShaderTilesNode() {
+  setName("Tiles");
+  addInput("uv", "float2");
+  addInput("count", "float");
+  addInput("ratio", "float");
+  addInput("gap", "float");
+  addOutput("mask", "float");
+  addOutput("uv", "float2");
+  addOutput("edge", "float");
+  addOutput("cell", "float");
+}
+void PhShaderTilesNode::write(PhShaderWriter &out) const {
+  const std::string tile = out.local("tile");
+  out.line(std::format(
+      "PhGraphTile {} = {};", tile,
+      _layout == Layout::Hexagons
+          ? std::format("phGraphHexagons({}, {})", out.uv(),
+                        out.input("count", 1))
+          : std::format("phGraphBricks({}, {}, {}, {})", out.uv(),
+                        out.input("count", 1), out.input("ratio", 1),
+                        _layout == Layout::Bricks ? "0.5" : "0.0")));
+  out.set("uv", 2, tile + ".uv");
+  out.set("edge", 1, tile + ".edge");
+  out.set("cell", 1, tile + ".cell");
+  out.set("mask", 1,
+          std::format("{}({} * 0.5 - {}.edge, 0.0)",
+                      out.hasPixels() ? "phGraphFill" : "phGraphHardFill",
+                      out.input("gap", 1), tile));
+}
+
+PhShaderTruchetNode::PhShaderTruchetNode() {
+  setName("Truchet");
+  addInput("uv", "float2");
+  addInput("count", "float");
+  addInput("lineWidth", "float");
+  addOutput("mask", "float");
+  addOutput("distance", "float");
+}
+void PhShaderTruchetNode::write(PhShaderWriter &out) const {
+  out.set("distance", 1,
+          std::format("phGraphTruchet({}, {}, {})", out.uv(),
+                      out.input("count", 1), _seed));
+  out.set("mask", 1,
+          std::format("{}({} - {} * 0.5, 0.0)",
+                      out.hasPixels() ? "phGraphFill" : "phGraphHardFill",
+                      out.local("out_distance"), out.input("lineWidth", 1)));
+}
+
 PH_REGISTRATION {
   using Shape = PhShaderShapeNode::Shape;
   PhType<PhShaderVoronoiNode>("ShaderVoronoiNode")
@@ -140,4 +188,66 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How wide the mask's edge is, in the same heights. At 0 it is a "
             "pixel.");
+  using Layout = PhShaderTilesNode::Layout;
+  PhType<PhShaderTilesNode>("ShaderTilesNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "Texture")
+      .typeMeta(PhMeta::Description,
+                "Tiles, bricks or a honeycomb on the UV map or the layer: a "
+                "mask, 1 on a tile and 0 between them, a UV of each tile's "
+                "own, how far its edge is, and a random number of its own, 0 "
+                "to 1.")
+      .beginEnum<Layout>("ShaderTileLayout")
+      .value("Grid", Layout::Grid)
+      .value("Bricks", Layout::Bricks)
+      .value("Hexagons", Layout::Hexagons)
+      .endEnum()
+      .property("layout", &PhShaderTilesNode::layout,
+                &PhShaderTilesNode::setLayout)
+      .property("count", &PhShaderTilesNode::count,
+                &PhShaderTilesNode::setCount)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 1.0)
+      .meta(PhMeta::Description,
+            "How many rows there are to the height of the layer or the UV "
+            "map. Of hexagons, how many go beside one another over as much.")
+      .property("ratio", &PhShaderTilesNode::ratio,
+                &PhShaderTilesNode::setRatio)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description,
+            "How many times as wide as high a tile is. Not for hexagons.")
+      .property("gap", &PhShaderTilesNode::gap, &PhShaderTilesNode::setGap)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How wide the joint between two is, 1 being as wide as a row.");
+  PhType<PhShaderTruchetNode>("ShaderTruchetNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "Texture")
+      .typeMeta(PhMeta::Description,
+                "Lines that wind and meet without an end, on the UV map or the "
+                "layer: a mask, 1 on a line, and how far the middle of the "
+                "nearest one is, 1 being a row.")
+      .property("count", &PhShaderTruchetNode::count,
+                &PhShaderTruchetNode::setCount)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 1.0)
+      .meta(PhMeta::Description,
+            "How many rows there are to the height of the layer or the UV "
+            "map.")
+      .property("lineWidth", &PhShaderTruchetNode::lineWidth,
+                &PhShaderTruchetNode::setLineWidth)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description, "How wide a line is, 1 being a row.")
+      .property("seed", &PhShaderTruchetNode::seed,
+                &PhShaderTruchetNode::setSeed)
+      .meta(PhMeta::Description, "Another number has them wind another way.");
 }

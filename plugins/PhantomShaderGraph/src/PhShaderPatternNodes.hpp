@@ -49,3 +49,44 @@ private:
   float _rounding = 0.0f;
   float _softness = 0.0f;
 };
+
+// What a wall or a floor is laid with.
+class PhShaderTilesNode : public PhShaderNode {
+public:
+  enum class Layout { Grid, Bricks, Hexagons };
+
+  PhShaderTilesNode();
+  void write(PhShaderWriter &out) const override;
+  Layout layout() const { return _layout; }
+  void setLayout(Layout v) { change(_layout, v, "layout"); }
+  float count() const { return _count; }
+  void setCount(float v) { change(_count, v, "count"); }
+  float ratio() const { return _ratio; }
+  void setRatio(float v) { change(_ratio, v, "ratio"); }
+  float gap() const { return _gap; }
+  void setGap(float v) { change(_gap, v, "gap"); }
+
+private:
+  Layout _layout = Layout::Bricks;
+  float _count = 8.0f;
+  float _ratio = 2.0f;
+  float _gap = 0.08f;
+};
+
+// Quarters of circles that meet at random: a line that winds without an end.
+class PhShaderTruchetNode : public PhShaderNode {
+public:
+  PhShaderTruchetNode();
+  void write(PhShaderWriter &out) const override;
+  float count() const { return _count; }
+  void setCount(float v) { change(_count, v, "count"); }
+  float lineWidth() const { return _lineWidth; }
+  void setLineWidth(float v) { change(_lineWidth, v, "lineWidth"); }
+  int seed() const { return _seed; }
+  void setSeed(int v) { change(_seed, v, "seed"); }
+
+private:
+  float _count = 10.0f;
+  float _lineWidth = 0.2f;
+  int _seed = 0;
+};

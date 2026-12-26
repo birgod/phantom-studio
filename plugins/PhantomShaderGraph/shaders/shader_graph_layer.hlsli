@@ -808,6 +808,15 @@ float phGraphWithin(float2 uv, float level)
     return lerp(one.x * one.y, other.x * other.y, level - larger);
 }
 
+// The light there beyond the threshold, all of it where it is 1.
+float3 phGraphGlare(Picture picture, float2 uv, float level, float threshold)
+{
+    const float4 texel = picture.SampleLevel(uv, level);
+    const float3 color = texel.rgb * texel.a * phGraphWithin(uv, level);
+    return color * saturate((phGraphLuma(color) - threshold) /
+                            max(1.0 - threshold, 0.05));
+}
+
 // Light that runs out of what is brighter than `threshold`, along `lines` lines
 // that cross there, as a star filter has it.
 float4 phGraphStreaks(Picture picture, float2 uv, float threshold,
@@ -833,16 +842,55 @@ float4 phGraphStreaks(Picture picture, float2 uv, float threshold,
             const float turn = radians(angle) + kPhGraphTurn * 0.5 * k / count;
             const float2 from =
                 uv + float2(cos(turn), -sin(turn)) * part * length * pixel;
-            const float4 texel = picture.SampleLevel(from, level);
-            const float3 color =
-                texel.rgb * texel.a * phGraphWithin(from, level);
-            const float luma = phGraphLuma(color);
-            light += color * weight *
-                     saturate((luma - threshold) / max(1.0 - threshold, 0.05));
+            light += weight * phGraphGlare(picture, from, level, threshold);
         }
     }
     light *= strength / total;
     // There where the picture itself is not, too.
+    const float alpha = saturate(max(here.a, phGraphLuma(light)));
+    return float4((here.rgb * here.a + light) / max(alpha, 1e-6), alpha);
+}
+
+// Light that goes to and fro in a lens: pictures of what is bright on the other
+// side of the middle, one further out than the other, and a ring around it.
+float4 phGraphLensFlare(Picture picture, float2 uv, float threshold,
+                        float ghosts, float spread, float halo, float fringe,
+                        float strength)
+{
+    const float4 here = picture.SampleLevel(uv, 0.0);
+    const float2 way = uv - 0.5;
+    const int count = clamp((int)round(ghosts), 0, 8);
+    float3 light = (float3)0.0;
+    int c;
+    for (int i = 0; i < count; ++i)
+    {
+        const float place = max(spread, 0.0) * (i + 1.0) / count;
+        if (place < 1e-3)
+            continue;
+        // Fainter the larger it is: it is the same light.
+        const float faint = 1.0 / (1.0 + place * place);
+        for (c = 0; c < 3; ++c)
+        {
+            // Red bends the least.
+            const float at = place * (1.0 + (1 - c) * fringe);
+            light[c] += faint * phGraphGlare(picture, 0.5 - way / at,
+                                             max(1.0 - log2(at), 0.0) + 1.0,
+                                             threshold)[c];
+        }
+    }
+    const float2 heights = way * float2(phGraphAspect(), 1.0);
+    const float away = length(heights);
+    if (halo > 0.0 && away > 1e-5)
+    {
+        const float2 outwards = heights / away / float2(phGraphAspect(), 1.0);
+        for (c = 0; c < 3; ++c)
+        {
+            const float at = halo * (1.0 + (1 - c) * fringe);
+            light[c] += 0.5 * phGraphGlare(picture, uv - outwards * at, 2.0,
+                                           threshold)[c];
+        }
+    }
+    light *= strength;
     const float alpha = saturate(max(here.a, phGraphLuma(light)));
     return float4((here.rgb * here.a + light) / max(alpha, 1e-6), alpha);
 }

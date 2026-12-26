@@ -97,9 +97,11 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
         "ShaderBlendNode",        "ShaderChromaKeyNode",
         "ShaderLumaKeyNode",      "ShaderPixelWidthNode",
         "ShaderTwirlNode",        "ShaderSpherizeNode",
+        "ShaderKaleidoscopeNode", "ShaderRippleNode",
+        "ShaderTilesNode",        "ShaderTruchetNode",
         "ShaderContrastNode",     "ShaderChannelMixerNode",
         "ShaderWhiteBalanceNode", "ShaderColorTemperatureNode",
-        "ShaderTurnNode"}) {
+        "ShaderColorCurvesNode",  "ShaderTurnNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, both)) << both;
     EXPECT_TRUE(isOffered(surface.graph, both)) << both;
   }
@@ -120,7 +122,8 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
         "ShaderDelayNode",        "ShaderSlitScanNode",
         "ShaderFluidNode",        "ShaderCarryNode",
         "ShaderGrowNode",         "ShaderMedianNode",
-        "ShaderStreaksNode",      "ShaderBlockGlitchNode"}) {
+        "ShaderStreaksNode",      "ShaderBlockGlitchNode",
+        "ShaderLensFlareNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, layers)) << layers;
     EXPECT_FALSE(isOffered(surface.graph, layers)) << layers;
   }
@@ -965,6 +968,35 @@ TEST_F(PhLayerShaderRender, TwirlsAndBulgesAreRoundOnAWideLayer) {
     const float turn = -150.0f * left * left * 3.14159265f / 180.0f;
     return PhVector2f(off.x() * std::cos(turn) - off.y() * std::sin(turn),
                       off.x() * std::sin(turn) + off.y() * std::cos(turn));
+  });
+
+  // Rings: out by as much as the wave has it that far from the middle.
+  auto *ripple = drawing.add<PhShaderRippleNode>();
+  ripple->setAmount(0.03f);
+  ripple->setWave(0.25f);
+  ripple->setPhase(0.4f);
+  drawing.wire(ripple, "uv", drawing.output, "color");
+  show(drawing);
+  expect([](const PhVector2f &off) {
+    const float away = off.norm();
+    return PhVector2f(
+        off *
+        (1.0f +
+         0.03f * std::sin((away / 0.25f - 0.4f) * 2.0f * 3.14159265f) / away));
+  });
+
+  // Three slices of 60 degrees from 30 on, and their images.
+  auto *mirrors = drawing.add<PhShaderKaleidoscopeNode>();
+  mirrors->setSlices(3.0f);
+  mirrors->setAngle(30.0f);
+  drawing.wire(mirrors, "uv", drawing.output, "color");
+  show(drawing);
+  expect([](const PhVector2f &off) {
+    constexpr float kDegrees = 180.0f / 3.14159265f;
+    float turn = std::atan2(off.y(), off.x()) * kDegrees - 30.0f;
+    turn -= std::floor(turn / 120.0f) * 120.0f;
+    turn = (30.0f + std::min(turn, 120.0f - turn)) / kDegrees;
+    return PhVector2f(off.norm() * std::cos(turn), off.norm() * std::sin(turn));
   });
 
   auto *ball = drawing.add<PhShaderSpherizeNode>();
@@ -2962,6 +2994,55 @@ TEST_F(PhLayerShaderRender, StreaksRunOutOfWhatIsBright) {
   }
   EXPECT_GT(there, 1.0f);
   EXPECT_NEAR(here / there, 1.0f, 0.1f);
+}
+
+TEST_F(PhLayerShaderRender, AFlareIsOnTheOtherSideAndARing) {
+  addPicture();
+  const auto lightAt = [&](int left, int top) {
+    sprite->setTexture(PhRef<PhTextureResource>(textureOf([&](int x, int y) {
+      const float level =
+          std::abs(x - left) < 4 && std::abs(y - top) < 4 ? 1.0f : 0.1f;
+      return PhColor(level, level, level, 1.0f);
+    })));
+  };
+  LayerDrawing drawing;
+  PhShaderLensFlareNode *flare = nullptr;
+  only<PhShaderLensFlareNode>(drawing, [&](auto &node) {
+    flare = &node;
+    node.setGhosts(1.0f);
+    node.setSpread(1.0f);
+    node.setHalo(0.0f);
+    node.setFringe(0.0f);
+    node.setStrength(1.0f);
+  });
+  lightAt(48, 20);
+  show(drawing);
+  const PhImage one = picture();
+  EXPECT_GT(one.getPixel(15, 43).g, 0.3f);
+  EXPECT_NEAR(one.getPixel(48, 20).g, 1.0f, 0.01f) << "it stays there";
+  EXPECT_NEAR(one.getPixel(15, 20).g, 0.1f, 0.01f);
+  EXPECT_NEAR(one.getPixel(48, 43).g, 0.1f, 0.01f);
+
+  flare->setSpread(0.5f);
+  show(drawing);
+  const PhImage nearer = picture();
+  EXPECT_GT(nearer.getPixel(23, 38).g, 0.3f);
+  EXPECT_NEAR(nearer.getPixel(12, 46).g, 0.1f, 0.02f);
+
+  flare->setGhosts(0.0f);
+  flare->setHalo(0.3f);
+  lightAt(32, 32);
+  show(drawing);
+  const PhImage ring = picture();
+  const int away = 19; // 0.3 of 64
+  for (const auto &[x, y] : {std::pair{31 + away, 31},
+                             {32 - away, 32},
+                             {32, 32 - away},
+                             {31, 31 + away},
+                             {31 + 14, 31 + 14}})
+    EXPECT_GT(ring.getPixel(x, y).g, 0.25f) << x << ", " << y;
+  EXPECT_NEAR(ring.getPixel(62, 32).g, 0.1f, 0.02f);
+  EXPECT_NEAR(ring.getPixel(41, 32).g, 0.1f, 0.02f);
 }
 
 TEST_F(PhLayerShaderRender, BlockGlitchMovesSomeBlocksAndOthersLater) {

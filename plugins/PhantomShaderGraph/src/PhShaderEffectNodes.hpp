@@ -149,6 +149,37 @@ private:
   float _strength = 1.0f;
 };
 
+// Light that goes to and fro in a lens.
+class PhShaderLensFlareNode : public PhShaderEffectNode {
+public:
+  PhShaderLensFlareNode();
+  float threshold() const { return _threshold; }
+  void setThreshold(float v) { change(_threshold, v, "threshold"); }
+  float ghosts() const { return _ghosts; }
+  void setGhosts(float v) { change(_ghosts, v, "ghosts"); }
+  float spread() const { return _spread; }
+  void setSpread(float v) { change(_spread, v, "spread"); }
+  float halo() const { return _halo; }
+  void setHalo(float v) { change(_halo, v, "halo"); }
+  float fringe() const { return _fringe; }
+  void setFringe(float v) { change(_fringe, v, "fringe"); }
+  float strength() const { return _strength; }
+  void setStrength(float v) { change(_strength, v, "strength"); }
+
+protected:
+  std::string effect(PhShaderWriter &out, const std::string &picture,
+                     const std::string &uv) const override;
+  bool readsSmaller() const override { return true; }
+
+private:
+  float _threshold = 0.8f;
+  float _ghosts = 4.0f;
+  float _spread = 1.2f;
+  float _halo = 0.4f;
+  float _fringe = 0.03f;
+  float _strength = 0.3f;
+};
+
 // Blocks of the picture that are not where they belong.
 class PhShaderBlockGlitchNode : public PhShaderEffectNode {
 public:

@@ -139,6 +139,45 @@ TEST_F(PhShaderToolsRender, ContrastAndChannelsAreOfWhatIsSeen) {
                      0.02f);
 }
 
+TEST_F(PhShaderToolsRender, CurvesGoThroughTheirPointsWithoutABump) {
+  Drawing drawing;
+  auto *curves = drawing.add<PhShaderColorCurvesNode>();
+  const auto grey = [](float v) { return PhColor(v, v, v, 1.0f); };
+  const auto bent = [&](float v) {
+    curves->setColor(grey(v));
+    return of(drawing, curves, "color");
+  };
+  for (const float v : {0.0f, 0.1f, 0.25f, 0.4f, 0.66f, 0.9f, 1.0f}) {
+    SCOPED_TRACE(v);
+    EXPECT_VECTOR_NEAR(bent(v), PhVector3f(v, v, v), 0.02f);
+  }
+  // Red alone gets more contrast, green is upside down, blue is flat and then
+  // not.
+  curves->setBlacks(PhColor(0.0f, 1.0f, 0.3f, 1.0f));
+  curves->setShadows(PhColor(0.1f, 0.75f, 0.3f, 1.0f));
+  curves->setMidtones(PhColor(0.5f, 0.5f, 0.3f, 1.0f));
+  curves->setLights(PhColor(0.9f, 0.25f, 0.8f, 1.0f));
+  curves->setWhites(PhColor(1.0f, 0.0f, 0.8f, 1.0f));
+  EXPECT_VECTOR_NEAR(bent(0.0f), PhVector3f(0.0f, 1.0f, 0.3f), 0.02f);
+  EXPECT_VECTOR_NEAR(bent(0.25f), PhVector3f(0.1f, 0.75f, 0.3f), 0.02f);
+  EXPECT_VECTOR_NEAR(bent(0.5f), PhVector3f(0.5f, 0.5f, 0.3f), 0.02f);
+  EXPECT_VECTOR_NEAR(bent(0.75f), PhVector3f(0.9f, 0.25f, 0.8f), 0.02f);
+  EXPECT_VECTOR_NEAR(bent(1.0f), PhVector3f(1.0f, 0.0f, 0.8f), 0.02f);
+  // Between them, worked out in Python by the same cubic.
+  EXPECT_VECTOR_NEAR(bent(0.66f), PhVector3f(0.7914f, 0.34f, 0.6523f), 0.02f);
+  EXPECT_VECTOR_NEAR(bent(0.9f), PhVector3f(0.9658f, 0.1f, 0.8f), 0.02f);
+  float before = 0.0f;
+  for (int i = 0; i <= 10; ++i) {
+    SCOPED_TRACE(i);
+    const PhVector3f color = bent(i / 10.0f);
+    EXPECT_GE(color.x(), before - 0.005f) << "it only rises";
+    before = color.x();
+    EXPECT_NEAR(color.y(), 1.0f - i / 10.0f, 0.02f);
+    EXPECT_GE(color.z(), 0.29f) << "nor goes past its points";
+    EXPECT_LE(color.z(), 0.81f);
+  }
+}
+
 TEST_F(PhShaderToolsRender, KnowsTheColourOfLight) {
   Drawing drawing;
   auto *glow = drawing.add<PhShaderColorTemperatureNode>();

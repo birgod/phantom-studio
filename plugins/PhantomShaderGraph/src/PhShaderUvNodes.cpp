@@ -34,6 +34,37 @@ void PhShaderTwirlNode::write(PhShaderWriter &out) const {
                       out.input("radius", 1)));
 }
 
+PhShaderKaleidoscopeNode::PhShaderKaleidoscopeNode() {
+  setName("Kaleidoscope");
+  addInput("uv", "float2");
+  addInput("center", "float2");
+  addInput("slices", "float");
+  addInput("angle", "float");
+  addOutput("uv", "float2");
+}
+void PhShaderKaleidoscopeNode::write(PhShaderWriter &out) const {
+  out.set("uv", 2,
+          std::format("phGraphKaleidoscope({}, {}, {}, {})", out.uv(),
+                      out.input("center", 2), out.input("slices", 1),
+                      out.input("angle", 1)));
+}
+
+PhShaderRippleNode::PhShaderRippleNode() {
+  setName("Ripple");
+  addInput("uv", "float2");
+  addInput("center", "float2");
+  addInput("amount", "float");
+  addInput("wave", "float");
+  addInput("phase", "float");
+  addOutput("uv", "float2");
+}
+void PhShaderRippleNode::write(PhShaderWriter &out) const {
+  out.set("uv", 2,
+          std::format("phGraphRipple({}, {}, {}, {}, {})", out.uv(),
+                      out.input("center", 2), out.input("amount", 1),
+                      out.input("wave", 1), out.input("phase", 1)));
+}
+
 PhShaderSpherizeNode::PhShaderSpherizeNode() {
   setName("Spherize");
   addInput("uv", "float2");
@@ -109,6 +140,54 @@ PH_REGISTRATION {
       .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "How far it reaches, in heights of the layer or the UV map.");
+  PhType<PhShaderKaleidoscopeNode>("ShaderKaleidoscopeNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "UV")
+      .typeMeta(PhMeta::Description,
+                "Shows a slice of what is read with it over and over around a "
+                "point, each beside its mirror image. With one slice it is a "
+                "mirror.")
+      .property("center", &PhShaderKaleidoscopeNode::center,
+                &PhShaderKaleidoscopeNode::setCenter)
+      .property("slices", &PhShaderKaleidoscopeNode::slices,
+                &PhShaderKaleidoscopeNode::setSlices)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Step, 1.0)
+      .meta(PhMeta::Description,
+            "How often it is there, its image not counted.")
+      .property("angle", &PhShaderKaleidoscopeNode::angle,
+                &PhShaderKaleidoscopeNode::setAngle)
+      .meta(PhMeta::Unit, "deg")
+      .meta(PhMeta::Description,
+            "Where the slice that is shown begins, counterclockwise from the "
+            "right.");
+  PhType<PhShaderRippleNode>("ShaderRippleNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "UV")
+      .typeMeta(PhMeta::Description,
+                "Bends what is read with it in rings around a point, as water "
+                "does where a stone fell in. Wire a Time into the phase for "
+                "them to run outwards.")
+      .property("center", &PhShaderRippleNode::center,
+                &PhShaderRippleNode::setCenter)
+      .property("amount", &PhShaderRippleNode::amount,
+                &PhShaderRippleNode::setAmount)
+      .meta(PhMeta::Step, 0.005)
+      .meta(PhMeta::Description,
+            "How far it is moved, in heights of the layer or the UV map.")
+      .property("wave", &PhShaderRippleNode::wave, &PhShaderRippleNode::setWave)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How far it is from one ring to the next, in the same heights.")
+      .property("phase", &PhShaderRippleNode::phase,
+                &PhShaderRippleNode::setPhase)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description, "How many rings further out they are.");
   PhType<PhShaderSpherizeNode>("ShaderSpherizeNode")
       .module("ShaderGraph")
       .constructor<>()

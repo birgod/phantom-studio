@@ -38,6 +38,45 @@ private:
   float _radius = 0.5f;
 };
 
+// The same over and over around a point, each beside its image.
+class PhShaderKaleidoscopeNode : public PhShaderNode {
+public:
+  PhShaderKaleidoscopeNode();
+  void write(PhShaderWriter &out) const override;
+  const PhVector2f &center() const { return _center; }
+  void setCenter(const PhVector2f &v) { change(_center, v, "center"); }
+  float slices() const { return _slices; }
+  void setSlices(float v) { change(_slices, v, "slices"); }
+  float angle() const { return _angle; }
+  void setAngle(float v) { change(_angle, v, "angle"); }
+
+private:
+  PhVector2f _center = PhVector2f(0.5f, 0.5f);
+  float _slices = 6.0f;
+  float _angle = 0.0f;
+};
+
+// Rings, as where a stone fell into water.
+class PhShaderRippleNode : public PhShaderNode {
+public:
+  PhShaderRippleNode();
+  void write(PhShaderWriter &out) const override;
+  const PhVector2f &center() const { return _center; }
+  void setCenter(const PhVector2f &v) { change(_center, v, "center"); }
+  float amount() const { return _amount; }
+  void setAmount(float v) { change(_amount, v, "amount"); }
+  float wave() const { return _wave; }
+  void setWave(float v) { change(_wave, v, "wave"); }
+  float phase() const { return _phase; }
+  void setPhase(float v) { change(_phase, v, "phase"); }
+
+private:
+  PhVector2f _center = PhVector2f(0.5f, 0.5f);
+  float _amount = 0.02f;
+  float _wave = 0.1f;
+  float _phase = 0.0f;
+};
+
 // Bulging, or hollow.
 class PhShaderSpherizeNode : public PhShaderNode {
 public:

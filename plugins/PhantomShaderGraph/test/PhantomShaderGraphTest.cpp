@@ -259,6 +259,8 @@ TEST_F(PhShaderCrossTest, EveryNodeCompiles) {
       choice = "operation", choices = 3;
     else if (name == "ShaderShapeNode")
       choice = "shape", choices = 3;
+    else if (name == "ShaderTilesNode")
+      choice = "layout", choices = 3;
     else if (name == "ShaderPanoramaNode")
       choice = "layout", choices = 3;
     else if (name == "ShaderPolarNode")
@@ -796,6 +798,73 @@ TEST_F(PhShaderGraphRender, ACellKnowsItsMiddleAndItsEdge) {
     most = std::max(most, random);
   }
   EXPECT_GT(most - least, 0.2f);
+}
+
+TEST_F(PhShaderGraphRender, ATileKnowsWhereItIs) {
+  Drawing drawing;
+  auto *tiles = drawing.add<PhShaderTilesNode>();
+  using Layout = PhShaderTilesNode::Layout;
+  auto *uv = drawing.add<PhShaderVector2Node>();
+  drawing.wire(uv, "out", tiles, "uv");
+  tiles->setCount(4.0f);
+  tiles->setRatio(2.0f);
+  tiles->setGap(0.2f);
+  const auto within = [&](float x, float y) {
+    uv->setValue({x, y});
+    const PhColor read = at(drawing, tiles, "uv");
+    return PhVector2f(read.r, read.g);
+  };
+  const auto expect = [&](const PhVector2f &is, float x, float y) {
+    EXPECT_NEAR(is.x(), x, 0.01f);
+    EXPECT_NEAR(is.y(), y, 0.01f);
+  };
+  // Half as wide as the map, and a quarter as high.
+  tiles->setLayout(Layout::Grid);
+  expect(within(0.1f, 0.05f), 0.2f, 0.2f);
+  expect(within(0.6f, 0.3f), 0.2f, 0.2f);
+  // The second row half a brick on.
+  tiles->setLayout(Layout::Bricks);
+  expect(within(0.1f, 0.05f), 0.2f, 0.2f);
+  expect(within(0.6f, 0.3f), 0.7f, 0.2f);
+  EXPECT_NEAR(at(drawing, tiles, "edge").r, 0.2f, 0.01f) << "above it";
+  EXPECT_NEAR(at(drawing, tiles, "mask").r, 1.0f, 0.01f);
+  uv->setValue({0.6f, 0.26f}); // in the joint
+  EXPECT_NEAR(at(drawing, tiles, "edge").r, 0.04f, 0.01f);
+  EXPECT_NEAR(at(drawing, tiles, "mask").r, 0.0f, 0.01f);
+  const float one = at(drawing, tiles, "cell").r;
+  uv->setValue({0.45f, 0.45f});
+  EXPECT_NEAR(at(drawing, tiles, "cell").r, one, 0.01f) << "the same brick";
+
+  // A honeycomb: from the middle of one it is half a cell to the next, and in a
+  // corner of three it is on the edge of all.
+  tiles->setLayout(Layout::Hexagons);
+  tiles->setCount(1.0f);
+  expect(within(1.0f, 0.0f), 0.5f, 0.5f);
+  EXPECT_NEAR(at(drawing, tiles, "edge").r, 0.5f, 0.01f);
+  expect(within(0.5f, 0.8660254f), 0.5f, 0.5f);
+  EXPECT_NEAR(at(drawing, tiles, "edge").r, 0.5f, 0.01f);
+  uv->setValue({0.5f, 0.2886751f});
+  EXPECT_NEAR(at(drawing, tiles, "edge").r, 0.0f, 0.01f);
+}
+
+TEST_F(PhShaderGraphRender, ALineOfTruchetGoesOnInTheNextSquare) {
+  Drawing drawing;
+  auto *truchet = drawing.add<PhShaderTruchetNode>();
+  truchet->setCount(1.0f);
+  auto *uv = drawing.add<PhShaderVector2Node>();
+  drawing.wire(uv, "out", truchet, "uv");
+  for (int cell = 0; cell < 4; ++cell) {
+    // It crosses every edge in the middle, whichever way it turns.
+    uv->setValue({cell + 0.5f, 0.0f});
+    EXPECT_NEAR(at(drawing, truchet, "distance").r, 0.0f, 0.01f);
+    EXPECT_NEAR(at(drawing, truchet, "mask").r, 1.0f, 0.01f);
+    uv->setValue({float(cell), 0.5f});
+    EXPECT_NEAR(at(drawing, truchet, "distance").r, 0.0f, 0.01f);
+    // And goes by the middle of the square on both sides.
+    uv->setValue({cell + 0.5f, 0.5f});
+    EXPECT_NEAR(at(drawing, truchet, "distance").r, 0.2071f, 0.01f);
+    EXPECT_NEAR(at(drawing, truchet, "mask").r, 0.0f, 0.01f);
+  }
 }
 
 // With what stands beside it keeping light out too, which both read of the

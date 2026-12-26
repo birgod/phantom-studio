@@ -64,6 +64,33 @@ private:
   PhVector3f _blue = PhVector3f(0.0f, 0.0f, 1.0f);
 };
 
+// Each channel along a line of its own, through five points.
+class PhShaderColorCurvesNode : public PhShaderNode {
+public:
+  PhShaderColorCurvesNode();
+  void write(PhShaderWriter &out) const override;
+  const PhColor &color() const { return _color; }
+  void setColor(const PhColor &v) { change(_color, v, "color"); }
+  const PhColor &blacks() const { return _blacks; }
+  void setBlacks(const PhColor &v) { change(_blacks, v, "blacks"); }
+  const PhColor &shadows() const { return _shadows; }
+  void setShadows(const PhColor &v) { change(_shadows, v, "shadows"); }
+  const PhColor &midtones() const { return _midtones; }
+  void setMidtones(const PhColor &v) { change(_midtones, v, "midtones"); }
+  const PhColor &lights() const { return _lights; }
+  void setLights(const PhColor &v) { change(_lights, v, "lights"); }
+  const PhColor &whites() const { return _whites; }
+  void setWhites(const PhColor &v) { change(_whites, v, "whites"); }
+
+private:
+  PhColor _color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  PhColor _blacks = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+  PhColor _shadows = PhColor(0.25f, 0.25f, 0.25f, 1.0f);
+  PhColor _midtones = PhColor(0.5f, 0.5f, 0.5f, 1.0f);
+  PhColor _lights = PhColor(0.75f, 0.75f, 0.75f, 1.0f);
+  PhColor _whites = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+};
+
 // As taken in another light.
 class PhShaderWhiteBalanceNode : public PhShaderNode {
 public:

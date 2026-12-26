@@ -105,6 +105,22 @@ std::string PhShaderStreaksNode::effect(PhShaderWriter &out,
                      out.input("strength", 1));
 }
 
+PhShaderLensFlareNode::PhShaderLensFlareNode()
+    : PhShaderEffectNode("Lens Flare", {{"threshold", "float"},
+                                        {"ghosts", "float"},
+                                        {"spread", "float"},
+                                        {"halo", "float"},
+                                        {"fringe", "float"},
+                                        {"strength", "float"}}) {}
+std::string PhShaderLensFlareNode::effect(PhShaderWriter &out,
+                                          const std::string &picture,
+                                          const std::string &uv) const {
+  return std::format(
+      "phGraphLensFlare({}, {}, {}, {}, {}, {}, {}, {})", picture, uv,
+      out.input("threshold", 1), out.input("ghosts", 1), out.input("spread", 1),
+      out.input("halo", 1), out.input("fringe", 1), out.input("strength", 1));
+}
+
 PhShaderBlockGlitchNode::PhShaderBlockGlitchNode()
     : PhShaderEffectNode(
           "Block Glitch",
@@ -409,6 +425,51 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description, "How bright they are.");
+  PhType<PhShaderLensFlareNode>("ShaderLensFlareNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhLayerShaderResource::kFamily)
+      .typeMeta(PhMeta::Category, "Picture")
+      .typeMeta(PhMeta::Description,
+                "What is bright is seen again on the other side of the middle, "
+                "and as a ring, as in a lens that faces the light.")
+      .property("threshold", &PhShaderLensFlareNode::threshold,
+                &PhShaderLensFlareNode::setThreshold)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description, "How bright it is that makes one.")
+      .property("ghosts", &PhShaderLensFlareNode::ghosts,
+                &PhShaderLensFlareNode::setGhosts)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 8.0)
+      .meta(PhMeta::Step, 1.0)
+      .meta(PhMeta::Description, "How many pictures of the light there are.")
+      .property("spread", &PhShaderLensFlareNode::spread,
+                &PhShaderLensFlareNode::setSpread)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description,
+            "How far from the middle the furthest is: at 1 as far as the light "
+            "itself, on the other side.")
+      .property("halo", &PhShaderLensFlareNode::halo,
+                &PhShaderLensFlareNode::setHalo)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "How far the ring is from the middle for a light that is there, in "
+            "heights of the layer; 0 for none.")
+      .property("fringe", &PhShaderLensFlareNode::fringe,
+                &PhShaderLensFlareNode::setFringe)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 0.5)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description, "How far apart the colours are.")
+      .property("strength", &PhShaderLensFlareNode::strength,
+                &PhShaderLensFlareNode::setStrength)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description, "How bright it is.");
   PhType<PhShaderBlockGlitchNode>("ShaderBlockGlitchNode")
       .module("ShaderGraph")
       .constructor<>()
