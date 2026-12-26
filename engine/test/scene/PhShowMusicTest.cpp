@@ -17,6 +17,7 @@
 #include "network/PhUdpSocket.hpp"
 #include "settings/PhSettingsServer.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -34,13 +35,8 @@ using Told = PhShowMusic::Told;
 constexpr int64_t kSecond = 1'000'000'000;
 
 // This machine's, but 80 s behind.
-int64_t there() { return PhHostClock::now() - 80 * kSecond; }
-
-// Where music told of is by now, in quarters.
-double quarterOf(const Told &told) {
-  return told.quarter +
-         static_cast<double>(there() - told.atNs) * 1e-9 * told.tempo / 60.0;
-}
+constexpr int64_t kBehind = 80 * kSecond;
+int64_t there() { return PhHostClock::now() - kBehind; }
 
 class PhShowMusicTest : public ::testing::Test {
 protected:
@@ -93,6 +89,14 @@ protected:
       std::this_thread::sleep_for(2ms);
     }
     return true;
+  }
+  // Where music told of is by now, in quarters. The sound is no further than it
+  // was last taken to, and stands still while a busy machine leaves the test
+  // waiting.
+  double quarterOf(const Told &told) const {
+    const int64_t now = std::min(PhHostClock::now(), pumpedTo) - kBehind;
+    return told.quarter +
+           static_cast<double>(now - told.atNs) * 1e-9 * told.tempo / 60.0;
   }
   void goOn(std::chrono::milliseconds time) {
     const auto end = std::chrono::steady_clock::now() + time;
