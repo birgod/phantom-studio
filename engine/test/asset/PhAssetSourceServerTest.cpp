@@ -365,6 +365,9 @@ TEST_F(PhAssetSourceServerTest, AModelOfUnknownSizeIsBroughtToOne) {
   EXPECT_TRUE(assets().setOverride(path, "scale", PhArchive(0.5)));
   EXPECT_FLOAT_EQ(scaleOf(path), 0.5f);
   EXPECT_FALSE(assets().setOverride("assets://none.asset", "scale", {}));
+  ASSERT_TRUE(assets().reimport(path));
+  EXPECT_FLOAT_EQ(PhAsset::load(path).overrides.value("scale", 0.0f), 0.5f);
+  EXPECT_EQ(PhAsset::load(path).origin.id, "large");
 
   what.origin.id = "as it is";
   EXPECT_FLOAT_EQ(scaleOf(bring(0.0f).second), 1.0f);

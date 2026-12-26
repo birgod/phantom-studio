@@ -38,6 +38,7 @@
 #include <filesystem>
 #include <ranges>
 #include <sstream>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -798,16 +799,24 @@ bool PhAssetServer::reimport(const std::string &assetPath) {
   if (previous.importer.empty())
     return false; // internally authored: nothing to re-run
 
-  PhAssetImporter *importer = nullptr;
-  for (const auto &candidate : _importers)
-    if (candidate && candidate->name() == previous.importer)
-      importer = candidate.get();
-  if (!importer)
-    return false;
-
+  const auto importerCalled = [this](std::string_view name) {
+    PhAssetImporter *found = nullptr;
+    for (const auto &candidate : _importers)
+      if (candidate && candidate->name() == name)
+        found = candidate.get();
+    return found;
+  };
   // Re-run against the file the asset already points at, in place.
   PhImportContext context;
   context.sourcePath = resolveSource(previous);
+  PhAssetImporter *importer = importerCalled(previous.importer);
+  // What came with a folder is one file of it, taken as any file is.
+  if (importer &&
+      !importer->canImport(PhImportProbe::forPath(context.sourcePath)))
+    importer = importerCalled(PhFileAssetImporter().name());
+  if (!importer)
+    return false;
+
   context.targetDir =
       pathString(pathFromString(canonicalPath(assetPath)).parent_path());
   context.mode = previous.mode;

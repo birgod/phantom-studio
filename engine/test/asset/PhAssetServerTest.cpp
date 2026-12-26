@@ -23,7 +23,9 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -934,6 +936,57 @@ TEST(PhAssetImporterTest, ReimportStaysWithTheAssetWhateverItsName) {
   ASSERT_NE(as.findByPath(obj.path), nullptr);
   EXPECT_EQ(as.findByPath(obj.path)->id, obj.mainAssetId);
   EXPECT_EQ(as.findByPath((p.assets / "mug.asset").string())->id, picture);
+}
+
+// One file of an imported folder is read again on its own: the others, and
+// those of its name, stay as they are.
+TEST(PhAssetImporterTest, WhatCameWithAFolderIsReimportable) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  writeFile(p.root / "a" / "model" / "mug.obj", "obj");
+  writeFile(p.root / "a" / "model" / "mug.png", "png");
+  writeFile(p.root / "a" / "model" / "maps" / "wood.png", "wood");
+  ASSERT_TRUE(
+      as.importAsset((p.root / "a" / "model").string(), p.assets.string())
+          .succeeded);
+  const fs::path folder = p.assets / "model";
+  const auto filesOf = [&folder] {
+    std::set<std::string> found;
+    for (const auto &entry : fs::recursive_directory_iterator(folder))
+      found.insert(entry.path().lexically_relative(folder).generic_string());
+    return found;
+  };
+  const std::set<std::string> files = filesOf();
+  const std::vector<std::string> paths = {
+      (folder / "mug.asset").string(), (folder / "mug.png.asset").string(),
+      (folder / "maps" / "wood.asset").string()};
+  std::map<std::string, PhAsset> before;
+  for (const std::string &path : paths) {
+    ASSERT_NE(as.findByPath(path), nullptr) << path;
+    ASSERT_TRUE(as.setOverride(path, "note", PhArchive(path)));
+    PhAssetOrigin origin;
+    origin.provider = "Site";
+    origin.id = path;
+    ASSERT_TRUE(as.setOrigin(path, origin));
+    before[path] = *as.findByPath(path);
+  }
+
+  // Twice: it is found again after the first time too.
+  for (int i = 0; i < 2; ++i)
+    for (const std::string &path : paths)
+      EXPECT_TRUE(as.reimport(path)) << path;
+  for (const std::string &path : paths) {
+    const PhAsset after = PhAsset::load(path);
+    EXPECT_EQ(after.id, before[path].id);
+    EXPECT_EQ(after.source, before[path].source);
+    EXPECT_EQ(after.typeName, before[path].typeName);
+    EXPECT_EQ(after.originalName, before[path].originalName);
+    EXPECT_EQ(after.origin, before[path].origin);
+    EXPECT_EQ(after.overrides.value("note", ""), path);
+  }
+  EXPECT_EQ(filesOf(), files);
+  EXPECT_EQ(firstLine(folder / "mug.png"), "png");
 }
 
 TEST(PhAssetImporterTest, ReimportRejectsInternalAssets) {
