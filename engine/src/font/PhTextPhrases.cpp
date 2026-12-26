@@ -60,9 +60,12 @@ bool isLikely(std::u32string_view text, size_t at) {
 }
 
 // Of a part with no spaces. `at` is where in the whole text each character is,
-// without the joiners.
+// without the marks put between them, and `cuts` those that are after a zero
+// width space: one of them begins a phrase, and what is around it is told as if
+// nothing had been put there.
 void part(std::u32string_view text, const std::vector<uint32_t> &at,
-          bool isJapanese, std::vector<uint32_t> &starts) {
+          const std::vector<size_t> &cuts, bool isJapanese,
+          std::vector<uint32_t> &starts) {
   size_t begin = 0; // of the phrase it is in
   const auto add = [&](size_t i) {
     if (i > begin && at[i - 1] + 1 == at[i]) {
@@ -71,6 +74,10 @@ void part(std::u32string_view text, const std::vector<uint32_t> &at,
     }
   };
   for (size_t i = 1; i < text.size(); ++i) {
+    if (std::ranges::binary_search(cuts, i)) {
+      begin = i;
+      continue;
+    }
     const char32_t last = text[i - 1], next = text[i];
     if (isOneOf(kFollowing, next))
       continue;
@@ -88,11 +95,13 @@ void part(std::u32string_view text, const std::vector<uint32_t> &at,
     size_t begins = i;
     while (begins > 0 && isOneOf(kOpening, text[begins - 1]))
       --begins;
-    // No phrase is a single hiragana, though the weights find one in "hai".
+    // No phrase is a single hiragana, though the weights find one in "hai":
+    // but for one that was parted from its word by hand.
     size_t first = begin;
     while (first < begins && isOneOf(kOpening, text[first]))
       ++first;
-    if (first + 1 == begins && isHiragana(last))
+    if (first + 1 == begins && isHiragana(last) &&
+        !std::ranges::binary_search(cuts, begin))
       continue;
     add(begins);
   }
@@ -108,12 +117,15 @@ std::vector<uint32_t> phPhraseStarts(std::u32string_view text) {
     return starts;
   std::u32string some;
   std::vector<uint32_t> at;
+  std::vector<size_t> cuts;
   for (size_t i = 0; i <= text.size(); ++i) {
-    if (i == text.size() || phIsSpace(text[i]) ||
-        text[i] == kPhZeroWidthSpace) {
-      part(some, at, isJapanese, starts);
+    if (i == text.size() || phIsSpace(text[i])) {
+      part(some, at, cuts, isJapanese, starts);
       some.clear();
       at.clear();
+      cuts.clear();
+    } else if (text[i] == kPhZeroWidthSpace) {
+      cuts.push_back(some.size());
     } else if (text[i] != kPhWordJoiner) {
       some.push_back(text[i]);
       at.push_back(static_cast<uint32_t>(i));

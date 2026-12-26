@@ -79,6 +79,12 @@ TEST(PhTextPhrases, ATextSaysOtherwise) {
   EXPECT_EQ(parted(U"新作\u200B発表会です"), U"新作\u200B発表会です")
       << "a space, though not to be seen";
   EXPECT_TRUE(phPhraseStarts(U"\u2060\u2060").empty());
+  // The rest is parted as it was.
+  EXPECT_EQ(parted(U"今日は天気\u200Bがいい"), U"今日は|天気\u200Bが|いい");
+  EXPECT_EQ(parted(U"最新の\u200Bモーショングラフィックス"),
+            U"最新の\u200Bモーショングラフィックス");
+  EXPECT_EQ(parted(U"あなたの毎日を、もっと楽\u200Bしく。"),
+            U"あなたの|毎日を、|もっと|楽\u200Bしく。");
 }
 
 TEST(PhTextPhrases, AnythingCanBeAsked) {

@@ -13,7 +13,8 @@
 // has only such are none.
 //
 // It is a guess, by the weights of BudouX. A ZERO WIDTH SPACE in the text parts
-// it, and a WORD JOINER keeps together what is on both sides of it.
+// it, as a space does, and a WORD JOINER keeps together what is on both sides
+// of it. Neither changes what is told of the rest.
 std::vector<uint32_t> PH_API phPhraseStarts(std::u32string_view text);
 
 inline constexpr char32_t kPhZeroWidthSpace = U'\u200B';
