@@ -282,7 +282,12 @@ private:
   // Undoable copy-edit of the owner's whole "timeline" property. The edit
   // answers whether it changed anything, so a no-op leaves no undo step. (A
   // drag in the panel is shown there and posted once, when it ends.)
-  void postTimelineEdit(std::function<bool(PhScene &, PhTimeline &)> edit);
+  enum class After {
+    Show, // what the timeline has at the playhead now
+    Keep, // what is there, also what was set by hand and is on no key yet
+  };
+  void postTimelineEdit(std::function<bool(PhScene &, PhTimeline &)> edit,
+                        After after = After::Show);
   // Puts the scene where the playhead is, by what was edited.
   void showEdited();
   void publishSnapshot(Snapshot snapshot);

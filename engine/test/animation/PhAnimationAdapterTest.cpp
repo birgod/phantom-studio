@@ -258,10 +258,77 @@ TEST(PhAnimationAdapterTest, AGradientIsKeyedAsAWhole) {
     EXPECT_NEAR(middle[1].position, 0.75f, 1e-6f);
     EXPECT_NEAR(middle[0].color.r, 0.5f, 1e-6f);
     EXPECT_NEAR(middle[0].color.a, 0.75f, 1e-6f);
-    // One with fewer stops is there at once.
+    // One with fewer stops is come to as well.
     EXPECT_EQ(at(2.9).size(), 2u);
     EXPECT_EQ(at(3.0).size(), 1u);
   }
+}
+
+// A stop more in the next key grows out of the colours there are, and one less
+// goes back into them: nothing jumps, not at the keys either.
+TEST(PhAnimationAdapterTest, AGradientGrowsAStop) {
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), blue(0.0f, 0.0f, 1.0f, 1.0f),
+      green(0.0f, 1.0f, 0.0f, 1.0f), white(1.0f, 1.0f, 1.0f, 1.0f);
+  using Stops = std::vector<PhGradientStop>;
+  const auto moved = [](const Stops &from, const Stops &to, double time) {
+    PhAnimationClip clip;
+    const auto key = [&clip](double at, const Stops &stops) {
+      clip.recordValue("paint", "Gradient", at,
+                       PhVariant(std::make_shared<PhGradient>(stops)),
+                       PhKeyInterp::Linear);
+    };
+    key(0.0, from);
+    key(1.0, to);
+    const PhVariant value = clip.sampleAll(time)[0].value;
+    return *value.getAs<PhGradient>();
+  };
+  const auto off = [](const PhGradient &a, const PhGradient &b) {
+    float most = 0.0f;
+    for (int i = 0; i <= 200; ++i) {
+      const float at = (static_cast<float>(i) + 0.37f) / 201.0f;
+      const PhColor x = a.color(at), y = b.color(at);
+      most = std::max({most, std::abs(x.r - y.r), std::abs(x.g - y.g),
+                       std::abs(x.b - y.b), std::abs(x.a - y.a)});
+    }
+    return most;
+  };
+
+  // The others stay where they are while it comes.
+  const Stops two{{0.0f, red}, {1.0f, blue}};
+  const Stops three{{0.0f, red}, {0.25f, green}, {1.0f, blue}};
+  const PhGradient half = moved(two, three, 0.5);
+  ASSERT_EQ(half.stops().size(), 3u);
+  EXPECT_FLOAT_EQ(half.stops()[0].position, 0.0f);
+  EXPECT_FLOAT_EQ(half.stops()[1].position, 0.25f);
+  EXPECT_FLOAT_EQ(half.stops()[2].position, 1.0f);
+  EXPECT_NEAR(half.stops()[1].color.r, 0.375f, 1e-5f);
+  EXPECT_NEAR(half.stops()[1].color.g, 0.5f, 1e-5f);
+  EXPECT_NEAR(half.stops()[1].color.b, 0.125f, 1e-5f);
+
+  // Whatever the two have: beyond the ends, an edge, one only, all moved.
+  const std::vector<Stops> all{
+      two,
+      three,
+      {{0.4f, white}},
+      {{0.3f, green}, {0.6f, red}},
+      {{0.0f, red}, {0.5f, red}, {0.5f, blue}, {1.0f, blue}},
+      {{0.0f, red}, {0.5f, red}, {0.5f, green}, {0.5f, blue}, {1.0f, blue}},
+      {{0.1f, blue}, {0.2f, green}, {0.7f, white}, {0.8f, red}, {0.9f, green}}};
+  for (size_t i = 0; i < all.size(); ++i)
+    for (size_t j = 0; j < all.size(); ++j) {
+      EXPECT_LT(off(moved(all[i], all[j], 0.0), PhGradient(all[i])), 1e-6f);
+      EXPECT_LT(off(moved(all[i], all[j], 1e-5), PhGradient(all[i])), 5e-3f)
+          << i << " to " << j;
+      EXPECT_LT(off(moved(all[i], all[j], 1.0 - 1e-5), PhGradient(all[j])),
+                5e-3f)
+          << i << " to " << j;
+    }
+
+  // As they come where there are too many to look for the nearest.
+  Stops many;
+  for (int i = 0; i < 70000; ++i)
+    many.push_back({static_cast<float>(i) / 70000.0f, i % 2 ? red : blue});
+  EXPECT_EQ(moved(two, many, 0.5).stops().size(), many.size());
 }
 
 // Among other values by name it is plain data, which a file and a script have.

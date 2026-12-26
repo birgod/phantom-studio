@@ -8,7 +8,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <limits>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -315,36 +318,128 @@ public:
     return numbers;
   }
   PhVariant compose(std::span<const double> numbers) const override {
-    std::vector<PhGradientStop> stops;
-    for (size_t i = 0; i + kStop <= numbers.size(); i += kStop) {
-      const auto at = [&](size_t part) {
-        return static_cast<float>(numbers[i + part]);
-      };
-      stops.push_back({at(0), PhColor(at(1), at(2), at(3), at(4))});
-    }
-    return PhVariant(std::make_shared<PhGradient>(std::move(stops)));
+    return variantOf(stopsOf(numbers));
   }
 
-  // Each stop goes to the one of its place in the order. With more or fewer in
-  // the next key it stays as it is until that.
+  // Each stop goes to the one of its place in the order. Where one key has more
+  // of them, those it has more come out of the other's colours where they are,
+  // or go into them.
   PhVariant sample(const std::vector<PhAnimationChannel> &channels,
                    double time) const override {
     if (channels.empty() || channels[0].empty())
       return {};
     const auto &keys = channels[0].keys();
     const PhAnimationChannel::Place place = channels[0].placeAt(time);
-    const auto &from = keys[place.key].numbers.values();
-    std::vector<double> numbers(from.begin(), from.end());
-    if (place.part > 0.0)
-      if (const auto &to = keys[place.key + 1].numbers.values();
-          to.size() == from.size())
-        for (size_t i = 0; i < numbers.size(); ++i)
-          numbers[i] += (to[i] - numbers[i]) * place.progress;
-    return compose(numbers);
+    Stops from = stopsOf(std::span(keys[place.key].numbers.values()));
+    if (place.part <= 0.0)
+      return variantOf(std::move(from));
+    Stops to = stopsOf(std::span(keys[place.key + 1].numbers.values()));
+    if (from.empty() || to.empty())
+      return variantOf(std::move(from));
+    if (from.size() < to.size())
+      from = withAsMany(from, to);
+    else if (to.size() < from.size())
+      to = withAsMany(to, from);
+    const auto part = static_cast<float>(place.progress);
+    for (size_t i = 0; i < from.size(); ++i)
+      from[i] = between(from[i], to[i], part);
+    return variantOf(std::move(from));
   }
 
 private:
+  using Stops = std::vector<PhGradientStop>;
   static constexpr size_t kStop = 5;
+  // Beyond as many pairs to try, the stops go together as they come.
+  static constexpr size_t kMostPairs = 1 << 16;
+
+  static PhVariant variantOf(Stops stops) {
+    return PhVariant(std::make_shared<PhGradient>(std::move(stops)));
+  }
+  template <typename Number>
+  static Stops stopsOf(std::span<const Number> numbers) {
+    Stops stops;
+    stops.reserve(numbers.size() / kStop);
+    for (size_t i = 0; i + kStop <= numbers.size(); i += kStop) {
+      const auto at = [&](size_t part) {
+        return static_cast<float>(numbers[i + part]);
+      };
+      stops.push_back({at(0), PhColor(at(1), at(2), at(3), at(4))});
+    }
+    return stops;
+  }
+  // Past either too, as an easing that goes too far has it.
+  static PhGradientStop between(const PhGradientStop &from,
+                                const PhGradientStop &to, float part) {
+    const auto mix = [part](float a, float b) { return a + (b - a) * part; };
+    const PhColor &a = from.color, &b = to.color;
+    return {
+        mix(from.position, to.position),
+        PhColor(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b), mix(a.a, b.a))};
+  }
+
+  // The same colours with as many stops as `many` has: each of its own is the
+  // partner of one of those, the nearest there are in the same order, and
+  // between them is one more for each that is left, on the line there already
+  // is.
+  static Stops withAsMany(const Stops &few, const Stops &many) {
+    const std::vector<size_t> partners = partnersOf(few, many);
+    Stops stops;
+    stops.reserve(many.size());
+    for (size_t i = 0, next = 0; i < many.size(); ++i) {
+      if (next < few.size() && partners[next] == i) {
+        stops.push_back(few[next++]);
+        continue;
+      }
+      const PhGradientStop &before = few[next > 0 ? next - 1 : 0];
+      const PhGradientStop &after = few[std::min(next, few.size() - 1)];
+      const float width = after.position - before.position;
+      if (next > 0 && next < few.size()) {
+        const float part =
+            width > 0.0f
+                ? std::clamp((many[i].position - before.position) / width, 0.0f,
+                             1.0f)
+                : 0.0f;
+        stops.push_back(between(before, after, part));
+      } else {
+        // Beyond them all, where the colour is that of the last one.
+        const PhGradientStop &last = next > 0 ? before : after;
+        stops.push_back({next > 0 ? std::max(many[i].position, last.position)
+                                  : std::min(many[i].position, last.position),
+                         last.color});
+      }
+    }
+    return stops;
+  }
+
+  // For each of `few` the one of `many` it goes to: in the same order, with the
+  // least way to go for all of them together.
+  static std::vector<size_t> partnersOf(const Stops &few, const Stops &many) {
+    std::vector<size_t> partners(few.size());
+    std::iota(partners.begin(), partners.end(), size_t{0});
+    if (few.size() > kMostPairs / many.size())
+      return partners;
+    // Of two at one place it is the one more like it.
+    const auto way = [&](size_t i, size_t j) {
+      const PhColor &a = few[i].color, &b = many[j].color;
+      const double colors = std::abs(a.r - b.r) + std::abs(a.g - b.g) +
+                            std::abs(a.b - b.b) + std::abs(a.a - b.a);
+      return std::abs(few[i].position - many[j].position) + colors * 1e-3;
+    };
+    // The least for the first i of the few among the first j of the many.
+    const size_t row = many.size() + 1;
+    std::vector<double> least((few.size() + 1) * row,
+                              std::numeric_limits<double>::infinity());
+    std::fill_n(least.begin(), row, 0.0);
+    for (size_t i = 1; i <= few.size(); ++i)
+      for (size_t j = i; j <= many.size(); ++j)
+        least[i * row + j] =
+            std::min(least[i * row + j - 1],
+                     least[(i - 1) * row + j - 1] + way(i - 1, j - 1));
+    for (size_t i = few.size(), j = many.size(); i > 0; --j)
+      if (j == i || least[i * row + j] < least[i * row + j - 1])
+        partners[--i] = j - 1;
+    return partners;
+  }
 };
 
 } // namespace

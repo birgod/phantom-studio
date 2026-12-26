@@ -1197,7 +1197,7 @@ QString PhTimelineModel::timecodeAt(double seconds) const {
 // the edit and refresh the snapshot. A timeline is taken whole, by the asset
 // when one plays; a clip takes back its keys and its length.
 void PhTimelineModel::postTimelineEdit(
-    std::function<bool(PhScene &, PhTimeline &)> edit) {
+    std::function<bool(PhScene &, PhTimeline &)> edit, After after) {
   auto rt = runtime();
   if (!rt || !_cs)
     return;
@@ -1245,7 +1245,10 @@ void PhTimelineModel::postTimelineEdit(
         return edits;
       },
       _cs, true, "Edit " + _snapshot.name.toStdString());
-  showEdited();
+  if (after == After::Show)
+    showEdited();
+  else
+    refresh();
 }
 
 void PhTimelineModel::showEdited() {
@@ -1591,17 +1594,21 @@ void PhTimelineModel::setTrackTarget(int track, const QString &objectId) {
 void PhTimelineModel::addKey(int track, const QString &path) {
   const std::string p = path.toStdString();
   const double time = _playhead;
-  postTimelineEdit([track, p, time](PhScene &scene, PhTimeline &tl) {
-    // The value to key is the target's, as it is now -- read here, on the
-    // scene's thread, where the object lives.
-    if (track < 0 || track >= static_cast<int>(tl.tracks().size()))
-      return false;
-    PhObject *obj =
-        targetOf(scene, tl.tracks()[static_cast<size_t>(track)].target);
-    const auto keyable = obj ? keyableAt(*obj, p) : std::nullopt;
-    return keyable && PhTimelineEdits::addKey(tl, track, time, p,
-                                              keyable->first, keyable->second);
-  });
+  // Of several that were changed, the others are still to be keyed.
+  postTimelineEdit(
+      [track, p, time](PhScene &scene, PhTimeline &tl) {
+        // The value to key is the target's, as it is now -- read here, on the
+        // scene's thread, where the object lives.
+        if (track < 0 || track >= static_cast<int>(tl.tracks().size()))
+          return false;
+        PhObject *obj =
+            targetOf(scene, tl.tracks()[static_cast<size_t>(track)].target);
+        const auto keyable = obj ? keyableAt(*obj, p) : std::nullopt;
+        return keyable &&
+               PhTimelineEdits::addKey(tl, track, time, p, keyable->first,
+                                       keyable->second);
+      },
+      After::Keep);
   emit trackExpandRequested(track);
 }
 
@@ -1967,19 +1974,20 @@ void PhTimelineModel::keyObject(const QString &objectId, const QString &path) {
   for (int i = 0; i < _snapshot.tracks.size(); ++i)
     if (trackAt(i)["target"].toString() == objectId)
       row = i;
-  postTimelineEdit([ownerId = _objectId, id = objectId.toStdString(),
-                    p = path.toStdString(),
-                    time = _playhead](PhScene &scene, PhTimeline &tl) {
-    auto *host = dynamic_cast<PhAnimationHost *>(findOwner(scene, ownerId));
-    PhObject *obj = scene.findObjectById(id);
-    if (!host || !obj)
-      return false;
-    const auto keyable = keyableAt(*obj, p);
-    const int track = PhClipTimeline::objectTrack(tl, *host, *obj);
-    return keyable && track >= 0 &&
-           PhTimelineEdits::addKey(tl, track, time, p, keyable->first,
-                                   keyable->second);
-  });
+  postTimelineEdit(
+      [ownerId = _objectId, id = objectId.toStdString(), p = path.toStdString(),
+       time = _playhead](PhScene &scene, PhTimeline &tl) {
+        auto *host = dynamic_cast<PhAnimationHost *>(findOwner(scene, ownerId));
+        PhObject *obj = scene.findObjectById(id);
+        if (!host || !obj)
+          return false;
+        const auto keyable = keyableAt(*obj, p);
+        const int track = PhClipTimeline::objectTrack(tl, *host, *obj);
+        return keyable && track >= 0 &&
+               PhTimelineEdits::addKey(tl, track, time, p, keyable->first,
+                                       keyable->second);
+      },
+      After::Keep);
   emit trackExpandRequested(row);
 }
 

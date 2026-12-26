@@ -253,6 +253,36 @@ TEST_F(PhTimelineModelTest, AKeyRecordsTheTargetsValueAndAnUndoIsShown) {
   EXPECT_EQ(keysOf(model, 0, "position").size(), 2);
 }
 
+// Where more than one property was changed they are keyed one after another:
+// the first key does not put the others back to what the timeline has.
+TEST_F(PhTimelineModelTest, AKeyLeavesWhatIsNotKeyedYet) {
+  auto *timeline = addTimeline({cube->id()});
+  open();
+  select(timeline->node());
+  for (const char *path : {"position", "scale"})
+    model.addKey(0, path);
+  settle();
+  model.setPlayhead(1.0);
+  settle();
+  cube->transform().setPosition(PhVector3f(7.0f, 0.0f, 0.0f));
+  cube->transform().setScale(PhVector3f(3.0f, 3.0f, 3.0f));
+  model.addKey(0, "position");
+  settle();
+  EXPECT_FLOAT_EQ(cube->transform().scale().x(), 3.0f);
+  model.addKey(0, "scale");
+  settle();
+  EXPECT_EQ(keysOf(model, 0, "scale").size(), 2);
+
+  model.setPlayhead(0.0);
+  settle();
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 0.0f);
+  EXPECT_FLOAT_EQ(cube->transform().scale().x(), 1.0f);
+  model.setPlayhead(1.0);
+  settle();
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 7.0f);
+  EXPECT_FLOAT_EQ(cube->transform().scale().x(), 3.0f);
+}
+
 // What a base declares is offered too: switching a node or a component off and
 // on is keyed like anything else, and the key plays.
 TEST_F(PhTimelineModelTest, WhatTheBasesDeclareCanBeKeyed) {
@@ -421,10 +451,20 @@ TEST_F(PhTimelineModelTest, WhatIsUnderAnAnimatedNodeIsKeyedInItsClip) {
       clip->clip()->findTrack("Arm:position")->channels()[1].keys()[0].time,
       1.0);
 
+  // What was changed besides stays as it is until it has its own key.
+  cube->transform().setPosition(PhVector3f(8.0f, 0.0f, 0.0f));
+  model.keyObject(QString::fromStdString(arm->id()), "scale");
+  settle();
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 8.0f);
+  model.addKey(0, "position");
+  settle();
+  EXPECT_EQ(keysOf(model, 0, "position").size(), 3);
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 8.0f);
+
   // Something the paths do not reach is not keyed in it.
   model.keyObject(QString::fromStdString(other->id()), "position");
   settle();
-  EXPECT_EQ(clip->tracks().size(), 2u);
+  EXPECT_EQ(clip->tracks().size(), 3u);
 }
 
 // A node was given another name: its track says so, and is pointed at it.
