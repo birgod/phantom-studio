@@ -73,6 +73,22 @@ PhMeshModifierComponent3d::meshNow(const PhNode3d &node) {
   return made ? made->mesh() : nullptr;
 }
 
+bool PhMeshModifierComponent3d::hasPieces(const PhNode3d &node) {
+  return std::ranges::any_of(
+      modifiersOf(node), [](const auto *each) { return each->takesApart(); });
+}
+
+std::shared_ptr<const PhMeshModifierComponent3d::Pieces>
+PhMeshModifierComponent3d::piecesOn(const PhNode3d &node) {
+  const auto all = modifiersOf(node);
+  const auto last =
+      std::ranges::find_if(all.rbegin(), all.rend(),
+                           [](const auto *each) { return each->takesApart(); });
+  if (last == all.rend() || !meshNow(node))
+    return nullptr;
+  return (*last)->pieces();
+}
+
 void PhMeshModifierComponent3d::lateUpdateContent() {
   PhNode3d *owner = node();
   auto *component = owner ? owner->getComponent<PhMeshComponent3d>() : nullptr;

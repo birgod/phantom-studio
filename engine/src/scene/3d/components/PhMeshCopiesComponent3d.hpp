@@ -18,9 +18,11 @@ class PhSurfaceMaterial3dResource;
 
 // One mesh, or several, many times over, drawn at once: in a grid, a circle or
 // a line, along a spline (PhSplineComponent3d), all over what another node
-// shows or inside of it, or as data from outside says (PhPlaceCopiesNode). Each
-// can be moved, turned, sized, coloured and hidden by that data in any of the
-// layouts, and by the effectors near it (PhCopyEffectorComponent3d).
+// shows or inside of it, or as data from outside says (PhPlaceCopiesNode). Or
+// the pieces of what a node shows, as the letters of a text
+// (PhTextComponent3d), each once. Each can be moved, turned, sized, coloured
+// and hidden by that data in any of the layouts, and by the effectors near it
+// (PhCopyEffectorComponent3d).
 class PH_API PhMeshCopiesComponent3d : public PhComponent3d {
 private:
   struct Impl;
@@ -60,8 +62,9 @@ public:
   }
 
   // What the Surface, Points, Spline and Particles layouts stand on, and the
-  // Volume one fills. Particles later in the scene than this are those of the
-  // frame before.
+  // Volume one fills; the Pieces are of what is there, and with no source of
+  // what is beside this. Particles later in the scene than this are those of
+  // the frame before.
   PhRef<PhNode3d> source() const;
   void setSource(PhRef<PhNode3d> source);
   bool sourceColor() const;

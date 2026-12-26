@@ -4,6 +4,7 @@
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPanelPainter.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/font/PhFontResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/PhSceneMeta.hpp"
@@ -67,7 +68,8 @@ bool PhTextComponent3d::lookAround() {
   const bool ownSides = hasMaterial(1);
   if (face == _face && ownSides == _ownSides)
     return false;
-  if (face != _face)
+  // Which slot the sides have is in the meshes.
+  if (face != _face || ownSides != _ownSides)
     _letters.clear();
   _face = std::move(face);
   _ownSides = ownSides;
@@ -101,7 +103,8 @@ void PhTextComponent3d::makeLetters(const PhTextLayout &layout) {
   std::atomic<size_t> next{0};
   const auto make = [&] {
     for (size_t i = next++; i < work.size(); i = next++)
-      *work[i].letter = PhMeshExtrude::extrude(work[i].outlines, settings);
+      work[i].letter->solid =
+          PhMeshExtrude::extrude(work[i].outlines, settings);
   };
   std::vector<std::jthread> others;
   for (size_t i = 1;
@@ -109,6 +112,64 @@ void PhTextComponent3d::makeLetters(const PhTextLayout &layout) {
        ++i)
     others.emplace_back(make);
   make();
+}
+
+PhTextComponent3d::Corner
+PhTextComponent3d::cornerOf(const PhTextLayout &layout) const {
+  const float width = layout.width * _size;
+  Corner corner;
+  corner.left = _align == PhTextAlign::Left    ? 0.0f
+                : _align == PhTextAlign::Right ? -width
+                                               : width * -0.5f;
+  corner.top = layout.height * _size * 0.5f;
+  corner.baseline = corner.top - _face->metrics().ascent * _size;
+  return corner;
+}
+
+std::shared_ptr<const PhMeshModifierComponent3d::Pieces>
+PhTextComponent3d::pieces() {
+  if (!_face || !_face->isReady())
+    return nullptr;
+  From from{_text,        _face,       _size,  _depth,   _bevel,
+            _lineSpacing, _bevelSteps, _align, _ownSides};
+  if (from == _apartFrom)
+    return _apart;
+  _apartFrom = std::move(from);
+  const PhTextLayout layout = phLayoutText(*_face, _text, _align, _lineSpacing);
+  makeLetters(layout);
+  const Corner corner = cornerOf(layout);
+  auto letters = std::make_shared<Pieces>();
+  std::unordered_map<char32_t, uint32_t> shapes;
+  for (const PhPositionedGlyph &glyph : layout.glyphs) {
+    Letter &letter = _letters.at(glyph.codepoint);
+    if (letter.solid.faces.empty())
+      continue;
+    if (!letter.mesh) {
+      PhMeshExtrude::Solid solid = letter.solid;
+      PhAABB box;
+      for (const PhMesh3d::Vertex &vertex : solid.vertices)
+        box.expand(vertex.position);
+      letter.middle = PhVector3f((box.min.x() + box.max.x()) * 0.5f,
+                                 (box.min.y() + box.max.y()) * 0.5f, 0.0f);
+      for (PhMesh3d::Vertex &vertex : solid.vertices) {
+        vertex.position = vertex.position - letter.middle;
+        vertex.texCoord = {vertex.texCoord.x() / _size,
+                           vertex.texCoord.y() / _size};
+      }
+      letter.mesh = std::make_shared<PhMesh3dResource>(
+          PhMeshExtrude::meshOf(solid, _ownSides ? 1 : 0));
+    }
+    const auto [shape, isNew] = shapes.try_emplace(
+        glyph.codepoint, static_cast<uint32_t>(letters->shapes.size()));
+    if (isNew)
+      letters->shapes.push_back(letter.mesh);
+    letters->shapeOf.push_back(shape->second);
+    letters->places.emplace_back(
+        corner.left + glyph.x * _size + letter.middle.x(),
+        corner.baseline + glyph.y * _size + letter.middle.y(), 0.0f);
+  }
+  _apart = letters->places.empty() ? nullptr : std::move(letters);
+  return _apart;
 }
 
 PhMeshModifierComponent3d::Mesh PhTextComponent3d::modify(const Mesh &) {
@@ -125,7 +186,7 @@ PhMeshModifierComponent3d::Mesh PhTextComponent3d::modify(const Mesh &) {
   std::unordered_set<char32_t> used;
   size_t vertexCount = 0, faceCount = 0, sideCount = 0, missing = 0;
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    const Letter &solid = _letters.at(glyph.codepoint);
+    const PhMeshExtrude::Solid &solid = _letters.at(glyph.codepoint).solid;
     vertexCount += solid.vertices.size();
     faceCount += solid.faces.size();
     sideCount += solid.sides.size();
@@ -144,11 +205,7 @@ PhMeshModifierComponent3d::Mesh PhTextComponent3d::modify(const Mesh &) {
   }
 
   const float width = layout.width * _size, height = layout.height * _size;
-  const float left = _align == PhTextAlign::Left    ? 0.0f
-                     : _align == PhTextAlign::Right ? -width
-                                                    : width * -0.5f;
-  const float top = height * 0.5f;
-  const float baseline = top - _face->metrics().ascent * _size;
+  const auto [left, top, baseline] = cornerOf(layout);
   // A picture on the faces covers the whole text; one on the sides is as large
   // as a letter.
   const float across = width > 0.0f ? 1.0f / width : 0.0f;
@@ -159,7 +216,7 @@ PhMeshModifierComponent3d::Mesh PhTextComponent3d::modify(const Mesh &) {
   whole.faces.reserve(faceCount);
   whole.sides.reserve(sideCount);
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    const Letter &solid = _letters.at(glyph.codepoint);
+    const PhMeshExtrude::Solid &solid = _letters.at(glyph.codepoint).solid;
     const auto first = static_cast<uint32_t>(whole.vertices.size());
     const float x = left + glyph.x * _size, y = baseline + glyph.y * _size;
     for (PhMesh3d::Vertex vertex : solid.vertices) {
@@ -191,6 +248,8 @@ PhMeshModifierComponent3d::Mesh PhTextComponent3d::modify(const Mesh &) {
 
 void PhTextComponent3d::onUnload() {
   _letters.clear();
+  _apart.reset();
+  _apartFrom = {};
   _face.reset();
   PhMeshModifierComponent3d::onUnload();
 }

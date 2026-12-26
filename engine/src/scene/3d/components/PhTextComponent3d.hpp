@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 class PhFontFace;
 class PhFontResource;
@@ -46,12 +47,28 @@ protected:
   Mesh modify(const Mesh &mesh) override;
   bool lookAround() override;
   bool needsMesh() const override { return false; }
+  // Its letters, in the order they are read; what shows nothing, as a space, is
+  // not among them. A picture on the faces is as large as a letter.
+  bool takesApart() const override { return true; }
+  std::shared_ptr<const Pieces> pieces() override;
   void onUnload() override;
 
 private:
-  using Letter = PhMeshExtrude::Solid;
+  struct Letter {
+    PhMeshExtrude::Solid solid;
+    // By itself, and where its middle is from the pen; made when asked for.
+    std::shared_ptr<PhMesh3dResource> mesh;
+    PhVector3f middle;
+  };
   // Makes those of `layout` that are not there yet.
   void makeLetters(const PhTextLayout &layout);
+  // Where the pen begins in the node's space, and the top of the text.
+  struct Corner {
+    float left = 0.0f;
+    float top = 0.0f;
+    float baseline = 0.0f;
+  };
+  Corner cornerOf(const PhTextLayout &layout) const;
 
   std::string _text = "Text";
   PhRef<PhFontResource> _font;
@@ -68,4 +85,17 @@ private:
   // Each by itself, its pen at the origin: a text that changes from step to
   // step is mostly of the same ones.
   std::unordered_map<char32_t, Letter> _letters;
+
+  // pieces(), and what they were made of.
+  std::shared_ptr<const Pieces> _apart;
+  struct From {
+    std::string text;
+    std::shared_ptr<const PhFontFace> face;
+    float size = 0.0f, depth = 0.0f, bevel = 0.0f, lineSpacing = 0.0f;
+    int bevelSteps = 0;
+    PhTextAlign align = PhTextAlign::Center;
+    bool ownSides = false;
+    bool operator==(const From &) const = default;
+  };
+  From _apartFrom;
 };

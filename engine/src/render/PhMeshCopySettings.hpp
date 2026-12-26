@@ -24,6 +24,8 @@ enum class PhMeshCopyLayout {
   Particles, // one on each particle another node sends out
   Volume,    // in a grid that fills a mesh another node shows
   Steps,     // each the same step on from the one before it
+  Pieces,    // each piece of what another node shows in its own place: the
+             // letters of a text (PhTextComponent3d)
 };
 
 // Which of several meshes each copy is, while no data says.
@@ -108,7 +110,7 @@ struct PH_API PhMeshCopySettings {
   // as the first: past them there is nothing to see, and soon no number for it.
   uint32_t mostSteps() const;
   // How many there are, with `points` in the cloud, or room for so many
-  // particles, or so many places inside, and `given` in the data.
+  // particles, or so many places inside, or pieces, and `given` in the data.
   uint32_t copies(size_t points, size_t given) const;
   // Every how manyth point of a cloud has one, so that they are within
   // maxCopies and spread over all of it.
@@ -121,7 +123,7 @@ struct PH_API PhMeshCopySettings {
   // The first `count` of them: in the node's space, or on a source each in
   // its own place there. On a spline in the space `path` is in, each turned
   // and sized by `stand` where it is; without one there are none. In a volume
-  // the same, one at each of the places `inside`.
+  // and of pieces the same, one at each of the places `inside`.
   std::vector<PhMeshCopy>
   place(uint32_t count, const PhMeshCopyData &data,
         const PhSplinePath3d *path = nullptr,

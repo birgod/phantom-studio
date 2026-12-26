@@ -440,7 +440,7 @@ TEST(PhMeshCopiesComponent, EveryLayoutIsSaved) {
   for (const Layout layout :
        {Layout::Grid, Layout::Circle, Layout::Line, Layout::Surface,
         Layout::Points, Layout::Given, Layout::Spline, Layout::Particles,
-        Layout::Volume, Layout::Steps}) {
+        Layout::Volume, Layout::Steps, Layout::Pieces}) {
     PhMeshCopiesComponent3d saved, loaded;
     saved.change(&PhMeshCopySettings::layout, layout, "layout");
     // One that is not the one there is.

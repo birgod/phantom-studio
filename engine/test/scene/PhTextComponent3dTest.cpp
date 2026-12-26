@@ -230,3 +230,45 @@ TEST_F(PhTextComponent3dTest, EveryLetterIsClosed) {
                          << bevel;
     }
 }
+
+TEST_F(PhTextComponent3dTest, ItsLettersOneByOneAreTheWholeOfIt) {
+  text->setText("abba c\nab");
+  const auto whole = drawn();
+  ASSERT_TRUE(whole);
+  const auto letters = PhMeshModifierComponent3d::piecesOn(*node);
+  ASSERT_TRUE(letters);
+  // Each once, and nothing for the space and the new line.
+  ASSERT_EQ(letters->shapes.size(), 3u);
+  EXPECT_EQ(letters->shapeOf, (std::vector<uint32_t>{0, 1, 1, 0, 2, 0, 1}));
+  ASSERT_EQ(letters->places.size(), 7u);
+  PhAABB bounds;
+  uint32_t indices = 0;
+  for (size_t i = 0; i < letters->places.size(); ++i) {
+    const auto mesh = letters->shapes[letters->shapeOf[i]]->mesh();
+    ASSERT_TRUE(mesh);
+    const PhAABB box = mesh->localBounds();
+    // About its own middle.
+    EXPECT_LT((box.min + box.max).norm(), 1e-5f) << i;
+    bounds.expand(box.min + letters->places[i]);
+    bounds.expand(box.max + letters->places[i]);
+    indices += mesh->indexCount();
+  }
+  const PhAABB expected = whole->localBounds();
+  EXPECT_LT((bounds.min - expected.min).norm(), 1e-5f);
+  EXPECT_LT((bounds.max - expected.max).norm(), 1e-5f);
+  EXPECT_EQ(indices, whole->indexCount());
+
+  EXPECT_EQ(PhMeshModifierComponent3d::piecesOn(*node), letters)
+      << "nothing changed";
+  // One more of those there are is another text of the same letters.
+  text->setText("abba c\naba");
+  const auto more = PhMeshModifierComponent3d::piecesOn(*node);
+  ASSERT_TRUE(more);
+  EXPECT_EQ(more->places.size(), 8u);
+  EXPECT_EQ(more->shapes, letters->shapes);
+  text->setSize(1.0f);
+  EXPECT_NE(PhMeshModifierComponent3d::piecesOn(*node)->shapes[0],
+            letters->shapes[0]);
+  text->setText(" \n ");
+  EXPECT_FALSE(PhMeshModifierComponent3d::piecesOn(*node));
+}

@@ -36,6 +36,21 @@ public:
   // when it has none.
   static std::shared_ptr<PhMesh3d> meshNow(const PhNode3d &node);
 
+  // A mesh taken apart, for each piece to be moved by itself (Mesh Copies). The
+  // modifiers after the one that did it have no part in them.
+  struct Pieces {
+    // Each once, about the middle of it.
+    std::vector<std::shared_ptr<PhMesh3dResource>> shapes;
+    // Where they stand in the node's space, and which of the shapes each is.
+    std::vector<PhVector3f> places;
+    std::vector<uint32_t> shapeOf;
+  };
+  // Of what a node's modifiers make now; another only when something of it is.
+  // Null where none of them takes it apart, or nothing is left.
+  static std::shared_ptr<const Pieces> piecesOn(const PhNode3d &node);
+  // Whether one of them does.
+  static bool hasPieces(const PhNode3d &node);
+
   void lateUpdateContent() override;
 
   // What it came to, or why not.
@@ -55,6 +70,13 @@ protected:
   // that it takes one all the same, it is not asked again for another.
   virtual bool needsMesh() const { return true; }
   virtual bool takesMesh() const { return needsMesh(); }
+
+  // As if a setting were another: it is asked again in the next step.
+  void startAgain() { _current = false; }
+
+  // One that takes the mesh apart: as it is after its last change.
+  virtual bool takesApart() const { return false; }
+  virtual std::shared_ptr<const Pieces> pieces() { return nullptr; }
 
   // Whether the renderer beside it has a material in that slot.
   bool hasMaterial(uint32_t slot) const;

@@ -160,6 +160,7 @@ Eigen::Affine3f placeOf(const PhMeshCopySettings &s, uint32_t i,
   case PhMeshCopyLayout::Particles:
   case PhMeshCopyLayout::Volume:
   case PhMeshCopyLayout::Steps:
+  case PhMeshCopyLayout::Pieces:
     break;
   }
   return place;
@@ -214,6 +215,9 @@ uint32_t PhMeshCopySettings::copies(size_t points, size_t given) const {
   case PhMeshCopyLayout::Steps:
     wanted = std::min<uint64_t>(std::max(count, 0), mostSteps());
     break;
+  case PhMeshCopyLayout::Pieces:
+    wanted = points;
+    break;
   case PhMeshCopyLayout::Given:
     wanted = given;
     break;
@@ -245,7 +249,8 @@ PhMeshCopySettings::place(uint32_t count, const PhMeshCopyData &data,
                           const std::vector<PhVector3f> *inside) const {
   std::vector<PhMeshCopy> copies(count);
   const bool onSpline = layout == PhMeshCopyLayout::Spline;
-  const bool isWithin = layout == PhMeshCopyLayout::Volume;
+  const bool isWithin =
+      layout == PhMeshCopyLayout::Volume || layout == PhMeshCopyLayout::Pieces;
   if ((onSpline && !(path && path->isValid())) || (isWithin && !inside))
     return copies;
   const PhVector3f here(0.0f, 0.0f, 0.0f), whole(1.0f, 1.0f, 1.0f);
@@ -326,7 +331,8 @@ PH_REGISTRATION {
       .value("Spline", PhMeshCopyLayout::Spline)
       .value("Particles", PhMeshCopyLayout::Particles)
       .value("Volume", PhMeshCopyLayout::Volume)
-      .value("Steps", PhMeshCopyLayout::Steps);
+      .value("Steps", PhMeshCopyLayout::Steps)
+      .value("Pieces", PhMeshCopyLayout::Pieces);
   PhEnum<PhMeshCopyChoice>("MeshCopyChoice")
       .module("Render")
       .value("InTurn", PhMeshCopyChoice::InTurn)

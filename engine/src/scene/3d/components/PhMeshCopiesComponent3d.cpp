@@ -18,6 +18,7 @@
 #include "scene/3d/PhShownPoints3d.hpp"
 #include "scene/3d/components/PhCopyEffectorComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhMeshModifierComponents3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhParticleComponent3d.hpp"
 #include "scene/3d/components/PhSolidComponent3d.hpp"
@@ -258,7 +259,7 @@ struct PhMeshCopiesComponent3d::Impl {
   }
   // Every material they are drawn with, until `is` says so of one.
   template <typename F> bool anyMaterial(F &&is) const {
-    if (!shapes) {
+    if (!shapes && !isApart()) {
       for (size_t slot = 0; slot < slots(); ++slot)
         if (is(*materialAt(slot)))
           return true;
@@ -278,6 +279,32 @@ struct PhMeshCopiesComponent3d::Impl {
   bool isInVolume() const {
     return settings.layout == PhMeshCopyLayout::Volume;
   }
+  bool isApart() const { return settings.layout == PhMeshCopyLayout::Pieces; }
+  // Whose pieces they are.
+  const PhNode3d *whole() const { return source ? source.get() : self->node(); }
+  // Those as last looked at.
+  using Apart = PhMeshModifierComponent3d::Pieces;
+  std::shared_ptr<const Apart> apart;
+  void takeApart() {
+    const PhNode3d *owner = isApart() ? whole() : nullptr;
+    apart = owner ? PhMeshModifierComponent3d::piecesOn(*owner) : nullptr;
+  }
+  // The places they are given one by one: inside of what they fill, or of the
+  // pieces.
+  std::shared_ptr<const std::vector<PhVector3f>> givenPlaces() const {
+    if (!isApart())
+      return filling.places;
+    return apart ? std::shared_ptr<const std::vector<PhVector3f>>(
+                       apart, &apart->places)
+                 : nullptr;
+  }
+  // Which of so many shapes each is: a piece its own, unless the data says.
+  uint32_t shapeOf(uint32_t i, uint32_t shapes,
+                   const PhMeshCopyData &data) const {
+    return apart && data.shapes.empty() && i < apart->shapeOf.size()
+               ? apart->shapeOf[i]
+               : settings.shapeOf(i, shapes, data);
+  }
   // What each has of its own; null for nothing.
   std::shared_ptr<const PhMeshCopyData> given() const {
     if (data || settings.layout != PhMeshCopyLayout::Given)
@@ -289,6 +316,7 @@ struct PhMeshCopiesComponent3d::Impl {
   PhMatrix4f settingsFrame(const PhNode3d &node) const {
     return isOnSpline()   ? PhMatrix4f::Identity()
            : isInVolume() ? filling.frame
+           : isApart()    ? whole()->worldMatrix()
                           : node.worldMatrix();
   }
   // From the space `copies` are placed in to the world.
@@ -310,6 +338,16 @@ struct PhMeshCopiesComponent3d::Impl {
   // All that is copied, shape by shape. Looked up each time: nodes come and go.
   std::vector<Piece> pieces() const {
     std::vector<Piece> pieces;
+    if (isApart()) {
+      if (apart && whole()) {
+        const auto *renderer =
+            whole()->getComponent<PhMeshRendererComponent3d>();
+        for (const auto &mesh : apart->shapes)
+          pieces.push_back({static_cast<uint32_t>(pieces.size()), mesh,
+                            PhMatrix4f::Identity(), renderer});
+      }
+      return pieces;
+    }
     const PhNode3d *group = shapes.get();
     if (!group) {
       if (auto mesh = shape())
@@ -546,7 +584,7 @@ void PhMeshCopiesComponent3d::Impl::share(std::vector<PhMeshCopy> all,
   std::vector<std::vector<PhMeshCopy>> copies(shapes);
   std::vector<std::vector<uint32_t>> numbers(shapes);
   for (uint32_t i = 0; i < made; ++i) {
-    const uint32_t shape = settings.shapeOf(i, shapes, data);
+    const uint32_t shape = shapeOf(i, shapes, data);
     copies[shape].push_back(all[i]);
     numbers[shape].push_back(i);
   }
@@ -786,8 +824,9 @@ const PhMeshCopiesComponent3d::Places &PhMeshCopiesComponent3d::places() const {
   static const PhMeshCopyData kNone;
   const auto given = d.given();
   const PhMeshCopyData &data = given ? *given : kNone;
+  d.takeApart();
   d.fill();
-  Impl::From from{d.settings, given, d.along(), d.filling.places};
+  Impl::From from{d.settings, given, d.along(), d.givenPlaces()};
   const bool areKnown = owner && !d.settings.isOnSource();
   if (owner) {
     from.world = d.settingsFrame(*owner);
@@ -809,7 +848,7 @@ const PhMeshCopiesComponent3d::Places &PhMeshCopiesComponent3d::places() const {
                                        from.stand, from.inside.get());
     if (from.shapes > 1)
       for (uint32_t i = 0; i < from.count; ++i)
-        d.places.shapes.push_back(d.settings.shapeOf(i, from.shapes, data));
+        d.places.shapes.push_back(d.shapeOf(i, from.shapes, data));
     if (!d.isOnSpline()) {
       const Eigen::Affine3f world = affine(from.world);
       for (PhMeshCopy &copy : d.places.copies) {
@@ -826,6 +865,7 @@ const PhMeshCopiesComponent3d::Places &PhMeshCopiesComponent3d::places() const {
 std::vector<std::vector<PhMeshCopiesComponent3d::Part>>
 PhMeshCopiesComponent3d::copiedShapes() const {
   std::vector<std::vector<Part>> shapes;
+  _impl->takeApart();
   for (Piece &piece : _impl->pieces()) {
     shapes.resize(piece.shape + 1);
     Part part{std::move(piece.mesh), piece.own, {}};
@@ -887,6 +927,7 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
   PhNode3d *owner = node();
   if (!owner)
     return;
+  d.takeApart();
   const bool onSource = d.settings.isOnSource();
   const std::vector<Piece> pieces = d.pieces();
   const uint32_t shapes = Impl::shapesIn(pieces);
@@ -904,11 +945,15 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
   if (shapes > 0 && onSource)
     ground = d.ground();
   d.fill();
-  const auto &inside = d.filling.places;
+  const auto inside = d.givenPlaces();
   d.mirrored = ground
                    ? ground->mirrored
                    : d.isInVolume() && d.settings.align &&
                          affine(d.filling.frame).linear().determinant() < 0.0f;
+  // Turned and sized as the whole is, and not as this node.
+  if (d.isApart())
+    d.mirrored = (d.whole()->worldMatrix().determinant() < 0.0f) !=
+                 (owner->worldMatrix().determinant() < 0.0f);
   // Along a spline they are put in the world here, by the CPU.
   const bool onSpline = d.isOnSpline();
   const auto path = d.along();
@@ -1000,7 +1045,12 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
     }
   }
 
-  if (shapes == 0 && d.shapes)
+  if (shapes == 0 && d.isApart())
+    d.status.warning(
+        PhMeshModifierComponent3d::hasPieces(*d.whole())
+            ? "There is nothing to be seen of what they are pieces of."
+            : "Choose the node with the Text 3D, or add this beside one.");
+  else if (shapes == 0 && d.shapes)
     d.status.warning("There is no mesh under the node with the shapes.");
   else if (shapes == 0)
     d.status.info("Choose the mesh to copy, or add a Mesh beside it.");
@@ -1397,7 +1447,10 @@ PH_REGISTRATION {
             "Spline, as large as its points are. Particles: on each particle "
             "the source sends out, as large and turned as that is. Volume: in "
             "a grid that fills the source's mesh. Steps: each the same move, "
-            "turn and size on from the one before it, as in a spiral.")
+            "turn and size on from the one before it, as in a spiral. "
+            "Pieces: each letter of the source's Text 3D, or of the one "
+            "beside this, in its own place, for Copy Effectors to move them "
+            "one by one; switch its renderer off.")
       .readOnlyProperty("isCounted",
                         [](const C &c) {
                           const Layout layout = c.settings().layout;
@@ -1413,7 +1466,8 @@ PH_REGISTRATION {
                         [](const C &c) {
                           return c.settings().isOnSource() ||
                                  c.settings().layout == Layout::Spline ||
-                                 c.settings().layout == Layout::Volume;
+                                 c.settings().layout == Layout::Volume ||
+                                 c.settings().layout == Layout::Pieces;
                         })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)

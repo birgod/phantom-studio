@@ -6,6 +6,7 @@
 #include <core/PhMesh3d.hpp>
 #include <core/PhPointCloud.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
+#include <render/PhPanelPainter.hpp>
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
@@ -28,6 +29,7 @@
 #include <scene/3d/components/PhParticleComponent3d.hpp>
 #include <scene/3d/components/PhPointCloudRendererComponent3d.hpp>
 #include <scene/3d/components/PhSplineComponent3d.hpp>
+#include <scene/3d/components/PhTextComponent3d.hpp>
 
 #include <algorithm>
 #include <array>
@@ -1005,6 +1007,87 @@ TEST_F(PhMeshCopiesRender, FillingABoxTheyAreAGrid) {
     EXPECT_GE(filling.copies->touch(ray).copy, 0);
     EXPECT_EQ(filling.copies->touch(ray).copy, grid.copies->touch(ray).copy);
   }
+}
+
+TEST_F(PhMeshCopiesRender, LetterByLetterItIsTheText) {
+  if (!PhPanelPainter::systemFace())
+    GTEST_SKIP() << "no font on this machine";
+  const auto write = [](Stage &stage, bool isDrawn) {
+    auto *node = stage.add("Text");
+    auto text = std::make_shared<PhTextComponent3d>();
+    text->setText("Hello\nworld");
+    text->setSize(0.8f);
+    text->setDepth(0.2f);
+    node->addComponent(std::make_shared<PhMeshComponent3d>());
+    node->addComponent(text);
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterials(std::vector<std::shared_ptr<PhMaterial3dResource>>{
+        pbr({0.9f, 0.3f, 0.2f, 1.0f}), pbr({0.2f, 0.4f, 0.9f, 1.0f})});
+    renderer->setEnabled(isDrawn);
+    node->addComponent(renderer);
+    node->transform().setPosition({0.1f, 1.0f, 0.2f});
+    node->transform().setRotation(
+        PhQuaternionf::fromEulerYXZ(PhVector3f(0.1f, 0.3f, 0.05f)));
+    return node;
+  };
+  // Mirrored too: neither is to be turned inside out.
+  for (const float mirror : {1.0f, -1.0f}) {
+    SCOPED_TRACE(mirror);
+    Stage whole, apart;
+    write(whole, true)->transform().setScale({mirror, 1.0f, 1.0f});
+    // The copies are asked for before the text has been at it.
+    auto *node = write(apart, false);
+    node->transform().setScale({mirror, 1.0f, 1.0f});
+    apart.set(&S::layout, Layout::Pieces);
+    EXPECT_TRUE(apart.placed().empty());
+    EXPECT_EQ(apart.copies->status().severity, PhSeverity::Warning);
+    apart.copies->setSource(PhRef<PhNode3d>(node));
+    // Where the node itself is does not matter.
+    apart.node->transform().setPosition({30.0f, 0.0f, 0.0f});
+    EXPECT_EQ(apart.placed().size(), 10u);
+    EXPECT_EQ(apart.copies->status().severity, PhSeverity::Ok);
+    ASSERT_EQ(apart.copies->copiedShapes().size(), 7u); // Helowrd
+    whole.placed();
+    expectSame(whole.render(), apart.render(), std::to_string(mirror));
+
+    // Beside the text it needs no source.
+    if (mirror > 0.0f) {
+      auto beside = std::make_shared<PhMeshCopiesComponent3d>();
+      beside->change(&S::layout, Layout::Pieces, "layout");
+      apart.node->setActive(false);
+      node->addComponent(beside);
+      expectSame(whole.render(), apart.render(), "beside");
+    }
+  }
+}
+
+TEST_F(PhMeshCopiesRender, AnEffectorMovesTheLettersNearIt) {
+  if (!PhPanelPainter::systemFace())
+    GTEST_SKIP() << "no font on this machine";
+  Stage stage;
+  auto text = std::make_shared<PhTextComponent3d>();
+  text->setText("HHHHH");
+  text->setSize(1.0f); // some 0.7 m from one to the next
+  stage.node->addComponent(std::make_shared<PhMeshComponent3d>());
+  stage.node->addComponent(text);
+  stage.set(&S::layout, Layout::Pieces);
+  const auto before = stage.placed();
+  ASSERT_EQ(before.size(), 5u);
+  auto effector = stage.affect(PhCopyEffectorKind::Move, PhFalloffArea::Sphere);
+  effector->node()->transform().setScale({0.2f, 0.2f, 0.2f});
+  effector->node()->transform().setPosition(placeOf(before[1]));
+  const auto after = stage.placed();
+  ASSERT_EQ(after.size(), 5u);
+  for (size_t i = 0; i < 5; ++i) {
+    const float gone = (placeOf(after[i]) - placeOf(before[i])).norm();
+    if (i == 1)
+      EXPECT_GT(gone, 0.1f);
+    else
+      EXPECT_LT(gone, 1e-4f) << i;
+  }
+  // Another text of as many letters is in their place at once.
+  text->setText("IIIII");
+  EXPECT_NE(stage.placed()[4].rows[3], before[4].rows[3]);
 }
 
 TEST_F(PhMeshCopiesRender, StepByStepTheyGoWithTheNode) {
