@@ -263,6 +263,10 @@ public:
   // iris, highlight and lashes, each its own mesh, lie on one another): lower
   // first, ties in the tree's order.
   virtual int transparentOrder() const { return 0; }
+  // Some of what it draws there replaces what is behind it
+  // (PhMaterial3dResource::replacesWhatIsBehind): before the others of its
+  // order.
+  virtual bool replacesWhatIsBehind() const { return false; }
   // For what draws in the transparent pass, before a view is drawn and outside
   // any render pass: the GPU's work that depends on where it is seen from, an
   // order from the back. `context` is that pass's, without its depth.

@@ -48,6 +48,10 @@ Ph3dDecodeResult model() {
   made.materials[1].fuzzWeight = 0.6f;
   made.materials[1].fuzzColor = PhColor(0.9f, 0.8f, 0.7f, 1.0f);
   made.materials[1].fuzzRoughness = 0.2f;
+  made.materials[1].transmissionWeight = 0.8f;
+  made.materials[1].transmissionColor = PhColor(0.2f, 0.7f, 0.4f, 1.0f);
+  made.materials[1].transmissionDepth = 0.3f;
+  made.materials[1].geometryThickness = 0.6f;
   made.materials[1].key = "Second";
   Ph3dDecodePrimitive primitive;
   primitive.material = 0;
@@ -166,6 +170,10 @@ TEST(PhCookedModel, ComesBackWhole) {
   EXPECT_FLOAT_EQ(is.materials[1].fuzzWeight, 0.6f);
   EXPECT_FLOAT_EQ(is.materials[1].fuzzColor.g, 0.8f);
   EXPECT_FLOAT_EQ(is.materials[1].fuzzRoughness, 0.2f);
+  EXPECT_FLOAT_EQ(is.materials[1].transmissionWeight, 0.8f);
+  EXPECT_FLOAT_EQ(is.materials[1].transmissionColor.g, 0.7f);
+  EXPECT_FLOAT_EQ(is.materials[1].transmissionDepth, 0.3f);
+  EXPECT_FLOAT_EQ(is.materials[1].geometryThickness, 0.6f);
   EXPECT_EQ(is.materials[1].specularRoughnessAnisotropyMap, 2);
   EXPECT_EQ(is.materials[1].fuzzColorMap, 0);
   EXPECT_EQ(is.materials[1].fuzzRoughnessMap, 1);

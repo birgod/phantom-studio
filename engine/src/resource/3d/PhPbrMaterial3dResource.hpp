@@ -22,9 +22,12 @@ class PhTextureResource;
 // ambient occlusion is `geometryOcclusion`, in the `geometry_*` family, because
 // it describes the surface's geometry rather than its substance.
 //
-// Not implemented: base weight, coat colour, darkening and anisotropy,
-// transmission, subsurface and thin film. Adding one is adding a parameter and
-// a lobe, not a rename.
+// So is `geometryThickness`, how far light goes inside a surface that lets it
+// pass: the specification finds that out by following it.
+//
+// Not implemented: base weight, coat colour, darkening and anisotropy, what
+// transmission scatters and disperses, subsurface and thin film. Adding one is
+// adding a parameter and a lobe, not a rename.
 class PH_API PhPbrMaterial3dResource : public PhSurfaceMaterial3dResource {
 private:
   struct Impl;
@@ -95,6 +98,26 @@ public:
   void setFuzzColor(const PhColor &color);
   float fuzzRoughness() const;
   void setFuzzRoughness(float v);
+
+  // Transmission (OpenPBR transmission_*): how much of what is not metal lets
+  // light through, bent by the index of refraction and blurred by the
+  // roughness: glass, water, ice. It is then drawn after the opaque things and
+  // shows those alone, as the camera sees them: nothing else that is seen
+  // through, and nothing outside the picture. It has no fuzz maps, and its
+  // shadow is solid.
+  float transmissionWeight() const;
+  void setTransmissionWeight(float v);
+  // What is left of white light that comes through: after so many metres
+  // inside, or whatever way it goes at a depth of 0.
+  PhColor transmissionColor() const;
+  void setTransmissionColor(const PhColor &color);
+  float transmissionDepth() const;
+  void setTransmissionDepth(float metres);
+  // How far light goes inside before it comes out again, in metres. The
+  // further, the more what is behind is moved. 0 is a pane, which moves
+  // nothing.
+  float geometryThickness() const;
+  void setGeometryThickness(float metres);
 
   // Emission (OpenPBR emission_*). Luminance is relative here, on the same
   // footing as a light's intensity, until the renderer carries absolute units.
@@ -169,13 +192,19 @@ public:
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
   bool hasLiveTexture() const override;
   void updateTextures() override;
+  bool isTransparent() const override;
+  bool readsSceneDepth() const override;
+  bool readsSceneColor() const override;
+  bool replacesWhatIsBehind() const override;
 
 protected:
   std::optional<ShadowCutout> alphaSource() const override;
   bool readsSecondTexCoords() const override;
-  const char *fragmentShaderName() const override { return "surface_pbr"; }
+  void beginDraw() override;
+  const char *fragmentShaderName() const override;
   // 11 material maps, the environment's 2, the two atlases and the view's
-  // occlusion: as many as a stage may have.
+  // occlusion: as many as a stage may have. Of one that is seen through, what
+  // is behind it is where the fuzz's two maps are.
   uint32_t fragmentSamplerCount() const override { return 16; }
   bool usesLighting() const override { return true; }
   bool usesEnvironment() const override { return true; }

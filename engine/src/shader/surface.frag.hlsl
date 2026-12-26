@@ -2,6 +2,7 @@
 //   PH_SURFACE_UNLIT  texture * colour, no lighting
 //   PH_SURFACE_LIT    Lambert + Blinn-Phong, direct light only
 //   PH_SURFACE_PBR    OpenPBR-leaning microfacet model
+// and PBR once more with PH_SURFACE_TRANSMISSION, for what is seen through.
 //
 // The three share the vertex inputs, the texture-sampling helpers and (for the
 // lit ones) the scene light loop, so those are written once here rather than
@@ -93,10 +94,20 @@ Texture2D geometryOcclusionMap : register(t4, space2);
 SamplerState geometryOcclusionSmp : register(s4, space2);
 Texture2D anisotropyMap : register(t5, space2);
 SamplerState anisotropySmp : register(s5, space2);
+#ifdef PH_SURFACE_TRANSMISSION
+// There are no more than sixteen, and glass has no fibres: in place of the two
+// maps of those is what is behind.
+#define PH_BEHIND_TEX_REG t6
+#define PH_BEHIND_SMP_REG s6
+#define PH_BEHIND_DEPTH_TEX_REG t7
+#define PH_BEHIND_DEPTH_SMP_REG s7
+#include "transmission.hlsli"
+#else
 Texture2D fuzzColorMap : register(t6, space2);
 SamplerState fuzzColorSmp : register(s6, space2);
 Texture2D fuzzRoughnessMap : register(t7, space2);
 SamplerState fuzzRoughnessSmp : register(s7, space2);
+#endif
 Texture2D coatWeightMap : register(t8, space2);
 SamplerState coatWeightSmp : register(s8, space2);
 Texture2D coatRoughnessMap : register(t9, space2);
@@ -159,6 +170,14 @@ cbuffer MaterialBlock : register(b0, space3)
                            // z=fuzz colour map is linear, w=useFuzzRoughnessMap
     float4 uvAxes[11];     // see mapUv
     float4 uvOffsets[6];
+#ifdef PH_SURFACE_TRANSMISSION
+    float4 transmissionParams; // x=transmissionWeight, y=transmissionDepth,
+                               // z=geometryThickness, w: 1 what is behind is
+                               // there
+    float4 transmissionColor;  // rgb, w=1 when the opacity counts
+    float4 behindRows[4];      // PhBehindView
+    float4 behindArea;
+#endif
 };
 #endif
 
@@ -375,6 +394,7 @@ float4 main(Input input) : SV_Target
     surface.fuzzWeight = fuzzColor.w;
     surface.fuzzColor = fuzzColor.rgb;
     surface.fuzzRoughness = detailParams.x;
+#ifndef PH_SURFACE_TRANSMISSION
     if (flags3.y != 0)
     {
         const float3 fibres = mapToLinear(
@@ -388,6 +408,7 @@ float4 main(Input input) : SV_Target
     if (flags3.w != 0)
         surface.fuzzRoughness *=
             fuzzRoughnessMap.Sample(fuzzRoughnessSmp, mapUv(input, 7)).a;
+#endif
     surface.anisotropy = detailParams.y;
     surface.tangent = float3(1.0, 0.0, 0.0);
     if (detailParams.y > 0.0)
@@ -414,8 +435,43 @@ float4 main(Input input) : SV_Target
     surface.normal = N;
     surface.emission = surfaceEmissive(input, emissionColor.rgb,
                                        surfaceParams.w, flags2.x);
+#ifdef PH_SURFACE_TRANSMISSION
+    PhBehindView view;
+    view.rows = behindRows;
+    view.area = behindArea;
+    const float ior = max(surface.specularIor, 1.0);
+    const float thickness = transmissionParams.z;
+    const bool isThere = transmissionParams.w > 0.5;
+    float4 behind;
+    if (isThere)
+        behind = phSeenBehind(view, input.worldPos, N, V, surface.roughness, ior, thickness);
+    else
+        // Nobody took a picture: what is all round, then.
+        behind = float4(phMirroredAround(
+            input.worldPos,
+            thickness > 0.0 ? refract(-V, N, 1.0 / ior) : -V, surface.roughness), 1.0);
+    // The air up to here is in that already, and comes over all of this below.
+    const float cover = phFogCoverOf(input.worldPos);
+    const float3 left = phLeftOfLight(transmissionColor.rgb, transmissionParams.y, thickness);
+    surface.transmission = transmissionParams.x;
+    surface.behind =
+        max(behind.rgb - fogLight.rgb * cover, 0.0) / max(1.0 - cover, 1e-3) * left;
+    const float3 shaded =
+        phFogged(phShadePbr(surface, input.worldPos, V), input.worldPos);
+    // Nothing blends this: where nothing is behind, as much as comes through is
+    // left open, and what is of less than full opacity has what is behind it
+    // unbent.
+    const float through =
+        dot(phSentThrough * left, (float3)(1.0 / 3.0)) * (1.0 - cover);
+    const float4 drawn = float4(shaded, 1.0 - through * (1.0 - behind.a));
+    if (transmissionColor.w < 0.5 || !isThere)
+        return drawn;
+    return lerp(phWideBehind(saturate(phSpotOf(view, input.worldPos).xy), 0.0), drawn,
+                saturate(alpha));
+#else
     return float4(phFogged(phShadePbr(surface, input.worldPos, V), input.worldPos),
                   alpha);
+#endif
 #endif
 
 #endif // PH_SURFACE_UNLIT

@@ -454,7 +454,7 @@ drawnComponents(PhNode3d *node, const PhRender3dContext &context,
   collectDrawn(node, context, without, drawn);
   if (context.pass == PhRender3dPass::Transparent)
     std::ranges::stable_sort(drawn, {}, [](const PhComponent3d *c) {
-      return c->transparentOrder();
+      return std::pair(c->transparentOrder(), !c->replacesWhatIsBehind());
     });
   return drawn;
 }

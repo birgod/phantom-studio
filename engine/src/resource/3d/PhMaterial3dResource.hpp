@@ -98,6 +98,10 @@ public:
   virtual bool readsSceneDepth() const { return false; }
   // Likewise PhMaterialRenderContext::sceneColor.
   virtual bool readsSceneColor() const { return false; }
+  // Transparent, but it blends nothing: what is behind it is in the colour it
+  // draws, as through glass that bends it, and it writes its depth. So it is
+  // drawn before the others of its order, which it would wipe out.
+  virtual bool replacesWhatIsBehind() const { return false; }
 
   // Where its shadow has holes: where `texture`'s alpha (read
   // where `placement` has it) times `alpha` falls below `cutoff` -- hair cards,

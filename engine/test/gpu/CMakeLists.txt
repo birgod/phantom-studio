@@ -1179,6 +1179,14 @@ set_target_properties(PhScreenReflectionsRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhScreenReflectionsRenderTest PROPERTIES ${PH_GPU_TEST})
+add_executable(PhTransmissionRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTransmissionRenderTest.cpp)
+target_link_libraries(PhTransmissionRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhTransmissionRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhTransmissionRenderTest PROPERTIES ${PH_GPU_TEST})
 add_executable(PhShapeLayersRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShapeLayersRenderTest.cpp)
 target_link_libraries(PhShapeLayersRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhShapeLayersRenderTest PROPERTIES

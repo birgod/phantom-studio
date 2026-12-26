@@ -70,11 +70,13 @@ struct SurfacePipelineEntry {
 
 // Key: (fragment shader, doubleSided, transparent, sampleCount, instanced,
 // wireframe, topology, mirrored, vertex shader, front faces culled, depth
-// written though transparent, additive). The shading mode is folded in as the
+// written though transparent, additive, second texture coordinates, nothing
+// blended though transparent). The shading mode is folded in as the
 // shader name plus the fill mode, which is all of it that reaches the pipeline.
 using SurfacePipelineKey =
     std::tuple<std::string, bool, bool, PhGpuSampleCount, int, bool,
-               PhMesh3d::Topology, bool, std::string, bool, bool, bool, bool>;
+               PhMesh3d::Topology, bool, std::string, bool, bool, bool, bool,
+               bool>;
 
 // A shader by name: the engine's, or one at a path of its own.
 std::string shaderPath(std::string_view name, std::string_view stage) {
@@ -142,6 +144,7 @@ struct PhSurfaceMaterial3dResource::Impl {
   PhGpuSampleCount pipelineSampleCount = PhGpuSampleCount::Count1;
   bool pipelineMirrored = false;
   bool pipelineSecondTexCoords = false;
+  bool pipelineReplaces = false;
 };
 
 // Fragment uniform block for the unlit shader, which is what wireframe draws
@@ -303,6 +306,10 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   const char *shader = shaderNameFor(ctx);
   const bool secondTexCoords = ctx.secondTexCoords && readsSecondTexCoords() &&
                                shader != std::string_view("surface_unlit");
+  // Only its own shader has what is behind.
+  const bool replaces = transparent && !additive &&
+                        shader == std::string_view(fragmentShaderName()) &&
+                        replacesWhatIsBehind();
   const bool sameState =
       _impl->pipelineGeneration == surfacePipelineCache().generation &&
       _impl->pipelineShader == shader &&
@@ -313,7 +320,8 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
       _impl->pipelineTopology == ctx.topology &&
       _impl->pipelineSampleCount == ctx.sampleCount &&
       _impl->pipelineMirrored == ctx.mirrored &&
-      _impl->pipelineSecondTexCoords == secondTexCoords;
+      _impl->pipelineSecondTexCoords == secondTexCoords &&
+      _impl->pipelineReplaces == replaces;
   PhGpuPipeline *&activePipeline =
       _impl->pipelines[static_cast<size_t>(placing)];
   if (sameState && activePipeline && activePipeline->isValid())
@@ -331,6 +339,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   _impl->pipelineSampleCount = ctx.sampleCount;
   _impl->pipelineMirrored = ctx.mirrored;
   _impl->pipelineSecondTexCoords = secondTexCoords;
+  _impl->pipelineReplaces = replaces;
 
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->device())
@@ -354,7 +363,8 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
                                cullsFrontFaces(),
                                transparentDepth,
                                additive,
-                               secondTexCoords};
+                               secondTexCoords,
+                               replaces};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
     constexpr const char *kPlacings[] = {"", "_instanced", "_placed"};
@@ -441,8 +451,9 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
     // do not write it, so overlapping alpha layers all composite instead of one
     // occluding the rest.
     const bool transparent = std::get<2>(key);
-    desc.depthWriteEnable = !transparent || std::get<10>(key);
-    if (transparent) {
+    const bool replaces = std::get<13>(key);
+    desc.depthWriteEnable = !transparent || std::get<10>(key) || replaces;
+    if (transparent && !replaces) {
       const bool add = std::get<11>(key);
       desc.blendEnable = true;
       desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;

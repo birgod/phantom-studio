@@ -1108,6 +1108,12 @@ bool PhMeshCopiesComponent3d::readsSceneColor() const {
   });
 }
 
+bool PhMeshCopiesComponent3d::replacesWhatIsBehind() const {
+  return _impl->anyMaterial([](const auto &material) {
+    return material.isTransparent() && material.replacesWhatIsBehind();
+  });
+}
+
 void PhMeshCopiesComponent3d::prepareView3d(const PhRender3dContext &context) {
   for (const auto &each : _impl->drawn)
     each->copies.sort(context.commandBuffer, context.viewProjection,

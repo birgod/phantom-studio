@@ -84,6 +84,8 @@ ph_compile_shaders(PhEngineShaders
         "surface_pbr_uv2.frag|surface.frag.hlsl|PH_SURFACE_PBR PH_SURFACE_UV2"
         "surface_lit_uv2.frag|surface.frag.hlsl|PH_SURFACE_LIT PH_SURFACE_UV2"
         "surface_pbr.frag|surface.frag.hlsl|PH_SURFACE_PBR"
+        "surface_pbr_transmission.frag|surface.frag.hlsl|PH_SURFACE_PBR PH_SURFACE_TRANSMISSION"
+        "surface_pbr_transmission_uv2.frag|surface.frag.hlsl|PH_SURFACE_PBR PH_SURFACE_TRANSMISSION PH_SURFACE_UV2"
         "surface_lit.frag|surface.frag.hlsl|PH_SURFACE_LIT"
         "surface_unlit.frag|surface.frag.hlsl|PH_SURFACE_UNLIT"
         "projector.frag|projector.frag.hlsl|"

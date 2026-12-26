@@ -120,6 +120,7 @@ public:
   int transparentOrder() const override;
   bool readsSceneDepth() const override;
   bool readsSceneColor() const override;
+  bool replacesWhatIsBehind() const override;
   void prepareView3d(const PhRender3dContext &context) override;
   void render3d(const PhRender3dContext &context) override;
   uint64_t depthSignature() const override;

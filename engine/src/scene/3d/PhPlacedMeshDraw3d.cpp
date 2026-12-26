@@ -44,7 +44,8 @@ void phDrawPlacedMesh(
     return;
   if (transparent)
     std::ranges::stable_sort(draws, {}, [](const Draw &draw) {
-      return draw.material->renderOrder();
+      return std::pair(draw.material->renderOrder(),
+                       !draw.material->replacesWhatIsBehind());
     });
 
   PhMaterialRenderContext drawn;

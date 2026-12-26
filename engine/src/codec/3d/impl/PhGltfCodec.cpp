@@ -707,6 +707,37 @@ Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
         material, "KHR_materials_sheen", "sheenRoughnessFactor", 0.0));
   }
 
+  // A picture of where it is seen through has nowhere to go; all of it so
+  // would be wrong, too, where that says otherwise.
+  constexpr std::string_view kThrough = "KHR_materials_transmission";
+  constexpr std::string_view kInside = "KHR_materials_volume";
+  if (extensionMap(material, kThrough, "transmissionTexture", decoding)
+          .texture < 0)
+    result.transmissionWeight =
+        std::clamp(static_cast<float>(extensionNumber(
+                       material, kThrough, "transmissionFactor", 0.0)),
+                   0.0f, 1.0f);
+  else
+    PH_LOG_WARN("glTF material '{}' says with a texture where it is seen "
+                "through, which is not supported: it is not seen through",
+                result.name);
+  if (result.transmissionWeight > 0.0f) {
+    result.geometryThickness = static_cast<float>(
+        extensionNumber(material, kInside, "thicknessFactor", 0.0));
+    const auto depth = static_cast<float>(
+        extensionNumber(material, kInside, "attenuationDistance", 0.0));
+    // There the base colour is what light has that goes in, and what is
+    // inside takes more of it. Here one colour says both, so where it has the
+    // other the first is lost.
+    result.transmissionColor =
+        PhColor(result.baseColor.r, result.baseColor.g, result.baseColor.b);
+    if (depth > 0.0f && result.geometryThickness > 0.0f) {
+      result.transmissionDepth = depth;
+      result.transmissionColor = extensionColor(
+          material, kInside, "attenuationColor", PhColor(1.0f, 1.0f, 1.0f));
+    }
+  }
+
   std::array<Map, kPhPbrMaps> maps;
   const auto at = [&](PhPbrMap map) -> Map & {
     return maps[static_cast<size_t>(map)];
@@ -1132,10 +1163,11 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   // (Draco or meshopt compression, Basis textures): what arrives is missing
   // what it encodes, so say so rather than hand back an empty model quietly.
   static constexpr std::string_view kRead[] = {
-      "KHR_mesh_quantization", "KHR_materials_emissive_strength",
-      "KHR_materials_ior",     "KHR_materials_clearcoat",
-      "KHR_materials_sheen",   "KHR_materials_anisotropy",
-      "KHR_texture_transform", "EXT_texture_webp"};
+      "KHR_mesh_quantization",      "KHR_materials_emissive_strength",
+      "KHR_materials_ior",          "KHR_materials_clearcoat",
+      "KHR_materials_sheen",        "KHR_materials_anisotropy",
+      "KHR_materials_transmission", "KHR_materials_volume",
+      "KHR_texture_transform",      "EXT_texture_webp"};
   for (uint32_t i = 0; i < model.extensions_required_count; ++i)
     if (const auto name = view(model.extensions_required[i]);
         std::ranges::find(kRead, name) == std::end(kRead))

@@ -5,7 +5,11 @@
 #include "core/PhByteArray.hpp"
 #include "core/PhSnapshot.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhSceneColor.hpp"
+#include "render/PhSceneDepth.hpp"
+#include "render/PhViewLines.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
@@ -47,6 +51,20 @@ struct PbrMaterialBlock {
 static_assert(sizeof(PbrMaterialBlock) == 464,
               "PbrMaterialBlock must be 464 bytes");
 
+// The same with PH_SURFACE_TRANSMISSION (std140, 576 bytes).
+struct PbrTransmissionBlock {
+  PbrMaterialBlock surface;
+  float transmissionParams[4]; // transmissionWeight, transmissionDepth,
+                               // geometryThickness, 1 when what is behind is
+                               // there
+  float transmissionColor[4];  // rgb, 1 when the opacity counts
+  float behindRows[4][4];      // the world to x, y and w of the view, and to
+                               // metres along it
+  float behindArea[4];         // where in the target it is, and how large
+};
+static_assert(sizeof(PbrTransmissionBlock) == 576,
+              "PbrTransmissionBlock must be 576 bytes");
+
 // What a draw reads, written by the setters on the engine's thread. ⚠️ A
 // setter that writes here calls publish(), or the change is never drawn.
 struct PbrMaterialParams {
@@ -70,6 +88,11 @@ struct PbrMaterialParams {
   float fuzzWeight = 0.0f;
   PhColor fuzzColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float fuzzRoughness = 0.5f;
+
+  float transmissionWeight = 0.0f;
+  PhColor transmissionColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float transmissionDepth = 0.0f;
+  float geometryThickness = 0.1f;
 
   PhColor emissionColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   float emissionLuminance = 0.0f;
@@ -148,6 +171,9 @@ struct PhPbrMaterial3dResource::Impl : PbrMaterialParams {
     drawn.set(std::make_shared<const PbrMaterialParams>(
         static_cast<const PbrMaterialParams &>(*this)));
   }
+  // Whether the draw being made is with the shader of what is seen through; a
+  // draw's alone, under the GPU lock.
+  bool letsLightPass = false;
 };
 
 PhPbrMaterial3dResource::PhPbrMaterial3dResource()
@@ -407,6 +433,53 @@ PhUvPlacement PhPbrMaterial3dResource::placementOf(PhPbrMap map) const {
   return _impl->placementOf(map);
 }
 
+float PhPbrMaterial3dResource::transmissionWeight() const {
+  return _impl->transmissionWeight;
+}
+void PhPbrMaterial3dResource::setTransmissionWeight(float v) {
+  v = std::clamp(v, 0.0f, 1.0f);
+  if (_impl->transmissionWeight == v)
+    return;
+  _impl->transmissionWeight = v;
+  _impl->publish();
+  notifyPropertyChanged("transmissionWeight");
+}
+
+PhColor PhPbrMaterial3dResource::transmissionColor() const {
+  return _impl->transmissionColor;
+}
+void PhPbrMaterial3dResource::setTransmissionColor(const PhColor &c) {
+  if (_impl->transmissionColor == c)
+    return;
+  _impl->transmissionColor = c;
+  _impl->publish();
+  notifyPropertyChanged("transmissionColor");
+}
+
+float PhPbrMaterial3dResource::transmissionDepth() const {
+  return _impl->transmissionDepth;
+}
+void PhPbrMaterial3dResource::setTransmissionDepth(float v) {
+  v = std::max(v, 0.0f);
+  if (_impl->transmissionDepth == v)
+    return;
+  _impl->transmissionDepth = v;
+  _impl->publish();
+  notifyPropertyChanged("transmissionDepth");
+}
+
+float PhPbrMaterial3dResource::geometryThickness() const {
+  return _impl->geometryThickness;
+}
+void PhPbrMaterial3dResource::setGeometryThickness(float v) {
+  v = std::max(v, 0.0f);
+  if (_impl->geometryThickness == v)
+    return;
+  _impl->geometryThickness = v;
+  _impl->publish();
+  notifyPropertyChanged("geometryThickness");
+}
+
 PhColor PhPbrMaterial3dResource::emissionColor() const {
   return _impl->emissionColor;
 }
@@ -551,6 +624,26 @@ PhRef<PhTextureResource> PhPbrMaterial3dResource::coatNormalMap() const {
 
 // ── Binding ──────────────────────────────────────────────────────────────────
 
+// Light added to what is behind has nothing to show of it.
+bool PhPbrMaterial3dResource::replacesWhatIsBehind() const {
+  return !additive() && _impl->drawn.get()->transmissionWeight > 0.0f;
+}
+bool PhPbrMaterial3dResource::isTransparent() const {
+  return PhSurfaceMaterial3dResource::isTransparent() || replacesWhatIsBehind();
+}
+bool PhPbrMaterial3dResource::readsSceneDepth() const {
+  return replacesWhatIsBehind();
+}
+bool PhPbrMaterial3dResource::readsSceneColor() const {
+  return replacesWhatIsBehind();
+}
+void PhPbrMaterial3dResource::beginDraw() {
+  _impl->letsLightPass = replacesWhatIsBehind();
+}
+const char *PhPbrMaterial3dResource::fragmentShaderName() const {
+  return _impl->letsLightPass ? "surface_pbr_transmission" : "surface_pbr";
+}
+
 void PhPbrMaterial3dResource::bindParameters(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
   const auto p = _impl->drawn.get();
@@ -629,8 +722,49 @@ void PhPbrMaterial3dResource::bindParameters(
 
   p->writePlacements(mb.uvAxes, mb.uvOffsets);
 
-  PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
-  cb.pushFragmentUniformData(0, mbData);
+  if (!_impl->letsLightPass) {
+    PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
+    cb.pushFragmentUniformData(0, mbData);
+    return;
+  }
+
+  PbrTransmissionBlock tb{};
+  tb.surface = mb;
+  // In place of the fuzz's maps.
+  constexpr uint32_t kColor = static_cast<uint32_t>(PhPbrMap::FuzzColor);
+  constexpr uint32_t kDepth = static_cast<uint32_t>(PhPbrMap::FuzzRoughness);
+  auto *const colorSampler = PhSceneColor::sampler();
+  auto *const depthSampler = PhSceneDepth::sampler();
+  const auto lines = phViewLines(ctx.viewProjection, ctx.cameraPosition);
+  const bool isThere = ctx.sceneColor && ctx.sceneDepth && colorSampler &&
+                       depthSampler && lines && ctx.viewport.w() > 0.0f;
+  if (isThere) {
+    cb.bindFragmentSampler(kColor, *ctx.sceneColor, *colorSampler);
+    cb.bindFragmentSampler(kDepth, *ctx.sceneDepth, *depthSampler);
+    constexpr int kRows[] = {0, 1, 3};
+    for (int row = 0; row < 3; ++row)
+      for (int column = 0; column < 4; ++column)
+        tb.behindRows[row][column] = ctx.viewProjection(kRows[row], column);
+    const PhVector3f ahead{Eigen::Vector3f(lines->ahead.cast<float>())};
+    tb.behindRows[3][0] = ahead.x();
+    tb.behindRows[3][1] = ahead.y();
+    tb.behindRows[3][2] = ahead.z();
+    tb.behindRows[3][3] = -ahead.dot(ctx.cameraPosition);
+    std::ranges::copy_n(ctx.viewport.data(), 4, tb.behindArea);
+  } else {
+    bindTexture(cb, kColor, nullptr);
+    bindTexture(cb, kDepth, nullptr);
+  }
+  tb.transmissionParams[0] = p->transmissionWeight;
+  tb.transmissionParams[1] = p->transmissionDepth;
+  tb.transmissionParams[2] = p->geometryThickness;
+  tb.transmissionParams[3] = isThere ? 1.0f : 0.0f;
+  tb.transmissionColor[0] = p->transmissionColor.r;
+  tb.transmissionColor[1] = p->transmissionColor.g;
+  tb.transmissionColor[2] = p->transmissionColor.b;
+  tb.transmissionColor[3] = transparent() ? 1.0f : 0.0f;
+  PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
+  cb.pushFragmentUniformData(0, tbData);
 }
 
 // Fragment uniform block for the Lit shader, which is what the simple view
@@ -660,6 +794,10 @@ void PhPbrMaterial3dResource::bindSimpleParameters(
   mb.baseColor[1] = p->baseColor.g;
   mb.baseColor[2] = p->baseColor.b;
   mb.baseColor[3] = p->baseColor.a;
+
+  // It bends nothing, so what is seen through is as thin as it may be.
+  mb.baseColor[3] *=
+      1.0f - 0.75f * p->transmissionWeight * (1.0f - p->baseMetalness);
 
   // Blinn-Phong has no metalness and no index of refraction, so the two
   // controls it does have are read off the ones that survive translation: a
@@ -791,6 +929,39 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How far in from the edges the fibres are seen: low for the thin "
             "rim of satin, high for felt.")
+      .property("transmissionWeight",
+                &PhPbrMaterial3dResource::transmissionWeight,
+                &PhPbrMaterial3dResource::setTransmissionWeight)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How much light the surface lets through, as glass, water and ice "
+            "do. What is behind shows, bent by specularIor and blurred by "
+            "specularRoughness; other things that are seen through do not.")
+      .property("transmissionColor",
+                &PhPbrMaterial3dResource::transmissionColor,
+                &PhPbrMaterial3dResource::setTransmissionColor)
+      .meta(PhMeta::Description, "The colour of the light that comes through.")
+      .property("transmissionDepth",
+                &PhPbrMaterial3dResource::transmissionDepth,
+                &PhPbrMaterial3dResource::setTransmissionDepth)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "After how far inside the light has that colour: what is thicker "
+            "is darker. 0 gives it the colour however thick it is.")
+      .property("geometryThickness",
+                &PhPbrMaterial3dResource::geometryThickness,
+                &PhPbrMaterial3dResource::setGeometryThickness)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How far light goes inside a surface that lets it through. The "
+            "further, the more what is behind is moved; 0 is a pane, which "
+            "moves nothing.")
       .property("uvScale", &PhPbrMaterial3dResource::uvScale,
                 &PhPbrMaterial3dResource::setUvScale)
       .meta(PhMeta::Description,

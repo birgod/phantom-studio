@@ -122,6 +122,11 @@ struct Ph3dDecodeMaterial {
   PhColor fuzzColor = {1.0f, 1.0f, 1.0f, 1.0f};
   float fuzzRoughness = 0.5f;
 
+  float transmissionWeight = 0.0f;
+  PhColor transmissionColor = {1.0f, 1.0f, 1.0f, 1.0f};
+  float transmissionDepth = 0.0f;
+  float geometryThickness = 0.1f;
+
   PhColor emissionColor = {0.0f, 0.0f, 0.0f, 1.0f};
   float emissionLuminance = 0.0f;
 

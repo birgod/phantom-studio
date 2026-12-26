@@ -367,6 +367,11 @@ bool PhParticleComponent3d::readsSceneColor() const {
          material()->isTransparent() && material()->readsSceneColor();
 }
 
+bool PhParticleComponent3d::replacesWhatIsBehind() const {
+  return mesh() && material()->isTransparent() &&
+         material()->replacesWhatIsBehind();
+}
+
 void PhParticleComponent3d::render3d(const PhRender3dContext &context) {
   const bool copies = mesh() != nullptr;
   if (context.pass == PhRender3dPass::Transparent && (!copies || hasBands())) {

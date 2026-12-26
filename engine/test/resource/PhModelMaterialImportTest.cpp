@@ -208,6 +208,44 @@ TEST(PhModelMaterialImport, GltfSheenAndAnisotropyReachTheDescription) {
   EXPECT_FLOAT_EQ(plain.specularRoughnessAnisotropy, 0.0f);
 }
 
+// Glass is seen through, and what is inside it takes light as it goes. Without
+// a volume it is a pane.
+TEST(PhModelMaterialImport, GltfTransmissionReachesTheDescription) {
+  ModelFixture fixture;
+  const std::string path = fixture.write("glass.gltf", gltfWithMaterials(R"([{
+    "name": "Bottle",
+    "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0},
+    "extensions": {
+      "KHR_materials_transmission": {"transmissionFactor": 0.9},
+      "KHR_materials_volume": {
+        "thicknessFactor": 0.4, "attenuationDistance": 0.2,
+        "attenuationColor": [0.1, 0.6, 0.3]
+      }
+    }
+  }, {
+    "name": "Window",
+    "pbrMetallicRoughness": {"baseColorFactor": [0.9, 0.8, 0.7, 1]},
+    "extensions": {"KHR_materials_transmission": {"transmissionFactor": 1}}
+  }, {"name": "Wall"}])"));
+
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.materials.size(), 3u);
+  const auto &bottle = result.materials[0];
+  EXPECT_FLOAT_EQ(bottle.transmissionWeight, 0.9f);
+  EXPECT_FLOAT_EQ(bottle.geometryThickness, 0.4f);
+  EXPECT_FLOAT_EQ(bottle.transmissionDepth, 0.2f);
+  EXPECT_FLOAT_EQ(bottle.transmissionColor.g, 0.6f);
+
+  const auto &window = result.materials[1];
+  EXPECT_FLOAT_EQ(window.transmissionWeight, 1.0f);
+  EXPECT_FLOAT_EQ(window.geometryThickness, 0.0f);
+  EXPECT_FLOAT_EQ(window.transmissionDepth, 0.0f);
+  EXPECT_FLOAT_EQ(window.transmissionColor.g, 0.8f);
+
+  EXPECT_FLOAT_EQ(result.materials[2].transmissionWeight, 0.0f);
+}
+
 // Their textures too. The colour and the roughness of the sheen are as the file
 // has them; how much smoother a surface is one way goes by its roughness, so
 // for the anisotropy both are worked out for each pixel.

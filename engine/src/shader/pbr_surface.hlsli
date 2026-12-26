@@ -110,7 +110,18 @@ struct PhPbrSurface
     float occlusion;
     float3 normal;   // world space, normalized
     float3 emission; // linear
+#ifdef PH_SURFACE_TRANSMISSION
+    // How much of what is not metal lets light through in place of scattering
+    // it back, and the light that comes from behind that way.
+    float transmission;
+    float3 behind;
+#endif
 };
+
+#ifdef PH_SURFACE_TRANSMISSION
+// How much of `behind` phShadePbr has sent on to the eye.
+static float3 phSentThrough = (float3)0.0;
+#endif
 
 // Whether it is the coat that mirrors what is in the view: there is one ray for
 // both. Brushed metal has none, it would have to be many.
@@ -129,6 +140,12 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
         return phSeenSurface(surface);
     float3 albedo = surface.baseColor;
     float metalness = surface.metalness;
+    // How much of it scatters light.
+#ifdef PH_SURFACE_TRANSMISSION
+    const float body = (1.0 - metalness) * (1.0 - surface.transmission);
+#else
+    const float body = 1.0 - metalness;
+#endif
     // The lesser of what the material says and the view shows: both are of the
     // same creases.
     const float open = phAmbientOcclusion(worldPos);
@@ -232,7 +249,7 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
             continue;
 
         float3 F = phFresnelSchlick(VdotH, F0);
-        float3 kD = ((float3)1.0 - F) * (1.0 - metalness);
+        float3 kD = ((float3)1.0 - F) * body;
         float diffuseTerm = phDiffuseOrenNayar(NdotL, NdotV, dot(light.L, V),
                                                surface.diffuseRoughness);
         float3 diffuse = kD * albedo * (diffuseTerm / PH_PI);
@@ -312,7 +329,7 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
                 phMirroredAround(worldPos, reflect(-V, N), specularRoughness);
         float3 specularIBL = prefiltered * mirrors * (1.0 - below.a);
 
-        float3 kD_ibl = ((float3)1.0 - F_ibl) * (1.0 - metalness);
+        float3 kD_ibl = ((float3)1.0 - F_ibl) * body;
         float3 diffuseIBL = kD_ibl * albedo * irradiance;
 
         ambient = (diffuseIBL + specularIBL) * occlusion * coatAttenuation;
@@ -324,10 +341,20 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
     else
     {
         ambient = ambientColor.rgb * albedo * occlusion * coatAttenuation;
+#ifdef PH_SURFACE_TRANSMISSION
+        ambient *= lerp(1.0 - surface.transmission, 1.0, metalness);
+#endif
     }
     ambient += below.rgb * mirrors * coatAttenuation + above.rgb * coatMirrors;
+#ifdef PH_SURFACE_TRANSMISSION
+    phSentThrough = saturate((float3)1.0 - mirrors) *
+                    (surface.transmission * (1.0 - metalness) * coatAttenuation * underFuzz);
+#endif
     if (fuzzy)
         ambient = ambient * underFuzz + fuzzTint * phLightAround(N) * occlusion;
+#ifdef PH_SURFACE_TRANSMISSION
+    ambient += surface.behind * phSentThrough;
+#endif
     return ambient + Lo * underFuzz + fuzzTint * fuzzLight + surface.emission;
 }
 

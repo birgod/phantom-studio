@@ -770,6 +770,10 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     material->setFuzzWeight(src.fuzzWeight);
     material->setFuzzColor(src.fuzzColor);
     material->setFuzzRoughness(src.fuzzRoughness);
+    material->setTransmissionWeight(src.transmissionWeight);
+    material->setTransmissionColor(src.transmissionColor);
+    material->setTransmissionDepth(src.transmissionDepth);
+    material->setGeometryThickness(src.geometryThickness);
     material->setEmissionColor(src.emissionColor);
     material->setEmissionLuminance(src.emissionLuminance);
     material->setGeometryOcclusion(src.geometryOcclusion);
