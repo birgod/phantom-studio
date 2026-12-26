@@ -3,7 +3,6 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetMeta.hpp"
 #include "audio/PhMusicalClock.hpp"
-#include "audio/PhMusicalTransport.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/animation/PhTimelineResource.hpp"
@@ -116,21 +115,40 @@ void PhTimelineLayerComponent::evaluateNow() {
     _player.evaluate(s);
 }
 
+void PhTimelineLayerComponent::onLoad() {
+  PhLayerComponent::onLoad();
+  PhTimelineTrial::setClock(_player);
+}
+
+void PhTimelineLayerComponent::onUnload() {
+  if (!isStarted() && _player.isPlaying())
+    _player.stop();
+  PhLayerComponent::onUnload();
+}
+
+bool PhTimelineLayerComponent::hasLiveContent() const {
+  return !isStarted() && _player.isPlaying();
+}
+
+void PhTimelineLayerComponent::onUpdateContent() {
+  PhLayerComponent::onUpdateContent();
+  if (isStarted() || !scene())
+    return;
+  syncTimelineOverride();
+  _trial.step(*this, *scene(), _player);
+}
+
+void PhTimelineLayerComponent::onEnabledChanged(bool enabled) {
+  if (!enabled && !isStarted())
+    _trial.end(_player);
+}
+
 void PhTimelineLayerComponent::onStart() {
   syncTimelineOverride();
-  // The mix clock, so the players it starts are started on their own clock.
-  if (auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>()) {
-    _player.setClock([this, audio] {
-      // It runs once somebody asks for the output, which nobody has where
-      // nothing is heard: a timeline of lamps and moves goes on all the same.
-      if (const double time = audio->mixTime();
-          time > 0.0 || !(_player.isPlaying() || _player.chasing()))
-        return time;
-      audio->outputDevice();
-      return audio->mixTime();
-    });
-    _player.setMusic(std::make_shared<PhMusicalTransport>(audio->music()));
-  }
+  // From where it is, as it is set to: not because it was being tried.
+  _trial.end(_player);
+  PhTimelineTrial::setClock(_player);
+  PhTimelineTrial::setMusic(_player);
   applyMusic();
   applyChase();
   // One that another timeline plays does nothing until that one says so.
@@ -227,6 +245,7 @@ PH_REGISTRATION {
             "Make keys of what is done to the properties of its recording "
             "tracks while it plays.")
       .method("play", &PhTimelineLayerComponent::play)
+      .meta(PhMeta::Description, "Works while the scene is stopped, to try it.")
       .method("pause", &PhTimelineLayerComponent::pause)
       .method("stop", &PhTimelineLayerComponent::stop)
       .method("cue", &PhTimelineLayerComponent::cue)

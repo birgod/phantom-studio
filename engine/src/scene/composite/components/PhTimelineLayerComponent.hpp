@@ -4,6 +4,7 @@
 #include "core/PhRef.hpp"
 #include "core/PhTransportProvider.hpp"
 #include "reflection/PhApi.hpp"
+#include "scene/PhTimelineTrial.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 
 #include <string>
@@ -82,6 +83,9 @@ public:
   bool recording() const { return _player.recording(); }
   void setRecording(bool recording);
 
+  // Playing while the scene is stopped (PhTimelineTrial), it has to be drawn.
+  bool hasLiveContent() const override;
+
   // The last marker played through, and how many have been.
   std::string lastMarker() const;
   int64_t markerCount() const {
@@ -89,9 +93,13 @@ public:
   }
 
 protected:
+  void onLoad() override;
+  void onUnload() override;
   void onStart() override;
   void onStop() override;
   void onUpdate(double deltaTime) override;
+  void onUpdateContent() override;
+  void onEnabledChanged(bool enabled) override;
 
 private:
   PhScene *scene() const;
@@ -100,6 +108,7 @@ private:
   void applyMusic();
 
   PhTimelinePlayer _player;
+  PhTimelineTrial _trial;
   PhRef<PhTimelineResource> _timelineRef;
   bool _autoPlay = true;
   bool _followsMusic = false;

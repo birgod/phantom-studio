@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "animation/PhTimelinePlayer.hpp"
 #include "command/PhCommandServer.hpp"
+#include "core/PhNode.hpp"
 #include "core/PhObject.hpp"
 #include "reflection/PhVariant.hpp"
 #include "scene/PhScene.hpp"
@@ -41,7 +42,9 @@ void phKeepRecorded(PhObject &component, PhScene *scene,
       player.setTimeline(std::move(*written));
     return;
   }
-  runtime->keepThroughStop(component.id(), "timeline");
+  if (const auto *node = dynamic_cast<const PhNode *>(&component);
+      node && node->isStarted())
+    runtime->keepThroughStop(component.id(), "timeline");
   // After this step: when the scene is just stopping, once it is as it was.
   runtime->postPropertyEdits(
       0,

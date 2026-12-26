@@ -544,6 +544,47 @@ TEST_F(PhTimelineModelTest, AClipPlaysInASceneThatStandsStill) {
   EXPECT_FALSE(model.playing());
 }
 
+// So is a timeline, which plays itself; the panel shows where it is.
+TEST_F(PhTimelineModelTest, ATimelinePlaysInASceneThatStandsStill) {
+  auto *timeline = addTimeline({cube->id()});
+  PhTimeline tl = timeline->timeline();
+  auto tracks = tl.tracks();
+  tracks[0].clips.emplace_back().animation = positionClip();
+  tl.setTracks(tracks);
+  timeline->setTimeline(tl);
+  open();
+  scene->load();
+  select(timeline->node());
+  double clock = 0.0;
+  timeline->player().setClock([&clock] { return clock; });
+  model.play();
+  settle();
+  EXPECT_TRUE(model.playing());
+  clock = 1.0;
+  settle();
+  model.refresh(); // as the panel does while it plays
+  settle();
+  EXPECT_DOUBLE_EQ(model.playhead(), 1.0);
+  EXPECT_NEAR(cube->transform().position().x(), 5.0f, 1e-3f);
+  model.pause();
+  settle();
+  EXPECT_FALSE(model.playing());
+  EXPECT_FALSE(scene->hasLiveContent());
+  model.play();
+  clock = 3.0;
+  settle();
+  clock = 9.0;
+  settle();
+  model.refresh();
+  settle();
+  EXPECT_FALSE(model.playing()) << "over";
+  EXPECT_DOUBLE_EQ(model.playhead(), 2.0);
+  model.stop();
+  settle();
+  EXPECT_DOUBLE_EQ(model.playhead(), 0.0);
+  EXPECT_NEAR(cube->transform().position().x(), 0.0f, 1e-3f);
+}
+
 // From a node with nothing on it, one step makes it animated, and one undo
 // takes that back.
 TEST_F(PhTimelineModelTest, ANodeIsAnimatedInOneStep) {

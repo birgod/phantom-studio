@@ -936,6 +936,19 @@ set_target_properties(PhTimelineRecordingTest PROPERTIES
 
 ph_gtest_discover_tests(PhTimelineRecordingTest)
 
+add_executable(PhTimelineTrialTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhTimelineTrialTest.cpp)
+
+target_link_libraries(PhTimelineTrialTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhTimelineTrialTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhTimelineTrialTest)
+
 add_executable(PhSpectralTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSpectralTest.cpp)
 target_link_libraries(PhSpectralTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhSpectralTest PROPERTIES
