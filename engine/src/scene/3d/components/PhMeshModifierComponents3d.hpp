@@ -81,6 +81,12 @@ protected:
                                    const std::vector<float> *) {
     return {};
   }
+  // One that heeds what was said itself, by weights(), and not by going only a
+  // part of the way: that needs the triangles there were.
+  virtual bool heedsWeights() const { return false; }
+  // For each of PhMeshModify::verticesOf(), while modify() is at it; null for
+  // all of it.
+  const std::vector<float> *weights() const { return _weights.get(); }
 
   // One that takes the mesh apart: as it is after its last change.
   virtual bool takesApart() const { return false; }

@@ -461,12 +461,94 @@ TEST(PhMeshRebuild, PartsThatDoNotHangTogetherAreSeveral) {
 TEST(PhMeshRebuild, ManySmallPiecesAreClosedToo) {
   const Mesh ball = PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 128, 64);
   PhMeshRebuild::Break how;
-  const auto pieces = PhMeshRebuild::fracture(
-      ball, PhMeshRebuild::scatter(ball, 1000, 1), how);
+  const auto pieces =
+      PhMeshRebuild::fracture(ball, PhMeshRebuild::scatter(ball, 1000, 1), how);
   EXPECT_EQ(how.left, 0);
   EXPECT_GE(pieces.size(), 990u);
   double volume = 0.0;
   for (const Mesh &piece : pieces)
     volume += volumeOf(piece);
   EXPECT_NEAR(volume, volumeOf(ball), volumeOf(ball) * 1e-3);
+}
+
+TEST(PhMeshRebuild, FacesArePushedOutOnSidesOfTheirOwn) {
+  const Mesh box = PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1);
+  const auto pushed = [&](PhMeshRebuild::Push push, int faces, double volume) {
+    int count = 0;
+    const Mesh made = PhMeshRebuild::extrude(box, push, &count);
+    EXPECT_EQ(count, faces);
+    EXPECT_EQ(openEdges(made), 0);
+    EXPECT_NEAR(volumeOf(made), volume, 1e-5);
+    EXPECT_GT(worstNormal(made), 0.99f);
+    return made;
+  };
+  // The box, and one half as deep on each side of it.
+  const Mesh cross = pushed({.distance = 0.5f, .slot = 2}, 6, 4.0);
+  ASSERT_EQ(cross->subMeshes().size(), 2u);
+  EXPECT_EQ(cross->subMeshes().back().materialSlotIndex, 2u);
+  EXPECT_EQ(trianglesIn(cross), 12u + 6u * 4u * 2u);
+  EXPECT_NEAR(cross->localBounds().max.x(), 1.0f, 1e-6f);
+  pushed({.distance = 0.5f, .within = -1.0f}, 12, 4.0);
+  pushed({.distance = -0.1f}, 6, 0.4);
+  // To a point each: pyramids.
+  int count = 0;
+  const Mesh star =
+      PhMeshRebuild::extrude(box, {.distance = 0.5f, .inset = 1.0f}, &count);
+  EXPECT_EQ(openEdges(star), 0);
+  EXPECT_NEAR(volumeOf(star), 2.0, 1e-5);
+
+  // Some of them, the same ones again, and others by another number.
+  const Mesh ball = PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 32, 16);
+  const auto some = [&](uint32_t seed) {
+    return PhMeshRebuild::extrude(ball,
+                                  {.distance = 0.1f,
+                                   .within = -1.0f,
+                                   .share = 0.5f,
+                                   .spread = 1.0f,
+                                   .seed = seed},
+                                  &count);
+  };
+  const Mesh one = some(1);
+  EXPECT_NEAR(count, 480, 60);
+  EXPECT_EQ(openEdges(one), 0);
+  EXPECT_GT(volumeOf(one), volumeOf(ball));
+  EXPECT_DOUBLE_EQ(volumeOf(some(1)), volumeOf(one));
+  EXPECT_NE(volumeOf(some(2)), volumeOf(one));
+
+  // As one, all of a ball only grows; and none is no change.
+  const Mesh grown =
+      PhMeshRebuild::extrude(ball, {.distance = 0.5f, .within = 180.0f});
+  // But for the ones at the poles that are nothing.
+  EXPECT_EQ(trianglesIn(grown), 32u * 15u * 2u);
+  EXPECT_EQ(openEdges(grown), 0);
+  EXPECT_NEAR(grown->localBounds().max.y(), 1.0f, 1e-3f);
+  EXPECT_EQ(PhMeshRebuild::extrude(box, {.share = 0.0f}), box);
+  EXPECT_EQ(PhMeshRebuild::extrude(box, {.distance = 0.0f}), box);
+}
+
+TEST(PhMeshRebuild, AMirroredHalfMeetsItsImage) {
+  const Mesh ball = PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 32, 16);
+  for (int axis = 0; axis < 3; ++axis)
+    for (const bool below : {false, true}) {
+      const Mesh whole = PhMeshRebuild::mirror(ball, axis, 0.0f, true, below);
+      EXPECT_EQ(openEdges(whole), 0);
+      EXPECT_NEAR(volumeOf(whole), volumeOf(ball), 1e-4);
+      EXPECT_GT(worstNormal(whole), 0.97f);
+      // More than half of it, twice: two balls that run into one another, or
+      // what is left where they do.
+      const float at = below ? 0.2f : -0.2f;
+      const Mesh long_ = PhMeshRebuild::mirror(ball, axis, at, true, below);
+      EXPECT_EQ(openEdges(long_), 0);
+      const auto size = long_->localBounds().max - long_->localBounds().min;
+      EXPECT_NEAR(size.toEigen()[axis], 1.4f, 1e-4f);
+      EXPECT_GT(volumeOf(long_), volumeOf(ball) * 1.2);
+    }
+  // All of it, twice, and a face that lies in the plane is not left within.
+  const Mesh box = PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1);
+  EXPECT_NEAR(volumeOf(PhMeshRebuild::mirror(box, 0, 2.0f, false, false)), 2.0,
+              1e-5);
+  const Mesh two = PhMeshRebuild::mirror(box, 0, 0.5f, true, true);
+  EXPECT_NEAR(volumeOf(two), 2.0, 1e-5);
+  EXPECT_EQ(trianglesIn(two), 20u);
+  EXPECT_FALSE(PhMeshRebuild::mirror(box, 0, 0.7f, true, false)->isValid());
 }

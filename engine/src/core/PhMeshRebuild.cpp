@@ -791,6 +791,276 @@ std::vector<PhVector3f> scatter(const Mesh &mesh, int count, uint32_t seed) {
   return places;
 }
 
+Mesh extrude(const Mesh &mesh, const Push &push, int *count) {
+  if (count)
+    *count = 0;
+  if (!isSurface(mesh))
+    return mesh;
+  Soup soup = soupOf(*mesh);
+  const Points points = pointsOf(soup.vertices);
+  // Those at the pole of a ball that have two corners in one place would come
+  // between their neighbours.
+  std::vector<uint32_t> indices;
+  indices.reserve(soup.indices.size());
+  for (auto &range : soup.ranges) {
+    const auto first = static_cast<uint32_t>(indices.size());
+    for (uint32_t i = range.firstIndex; i < range.firstIndex + range.indexCount;
+         i += 3) {
+      const uint32_t a = soup.indices[i], b = soup.indices[i + 1],
+                     c = soup.indices[i + 2];
+      if (points.of[a] != points.of[b] && points.of[b] != points.of[c] &&
+          points.of[c] != points.of[a])
+        indices.insert(indices.end(), {a, b, c});
+    }
+    range.firstIndex = first;
+    range.indexCount = static_cast<uint32_t>(indices.size()) - first;
+  }
+  soup.indices = std::move(indices);
+  const Edges edges = edgesOf(soup.indices, points.of);
+  const float winding = windingOf(soup);
+  const size_t triangles = soup.indices.size() / 3;
+  const auto pointAt = [&](size_t corner) {
+    return points.of[soup.indices[corner]];
+  };
+  // As long as the triangle is large.
+  std::vector<Vector3f> normals(triangles);
+  for (size_t t = 0; t < triangles; ++t) {
+    const Vector3f a = points.at[pointAt(t * 3)];
+    normals[t] = (points.at[pointAt(t * 3 + 1)] - a)
+                     .cross(points.at[pointAt(t * 3 + 2)] - a) *
+                 winding;
+  }
+
+  // Which go together.
+  std::vector<uint32_t> face(triangles);
+  for (uint32_t t = 0; t < triangles; ++t)
+    face[t] = t;
+  const auto faceOf = [&](uint32_t t) {
+    while (face[t] != t)
+      t = face[t] = face[face[t]];
+    return t;
+  };
+  if (push.within >= 0.0f) {
+    const float most =
+        std::min(push.within, 180.0f) * std::numbers::pi_v<float> / 180.0f;
+    for (const Edge &edge : edges.all) {
+      if (edge.faces != 2 || edge.a == edge.b)
+        continue;
+      const uint32_t a = edge.corners[0] / 3, b = edge.corners[1] / 3;
+      const float bend = std::atan2(normals[a].cross(normals[b]).norm(),
+                                    normals[a].dot(normals[b]));
+      if (bend <= most + 1e-4f)
+        face[faceOf(a)] = faceOf(b);
+    }
+  }
+
+  // By the first triangle of each: what it is made of, and how far it goes.
+  struct Face {
+    Vector3f middle = Vector3f::Zero();
+    double area = 0.0, much = 0.0;
+    float distance = 0.0f;
+    bool goes = false;
+  };
+  std::vector<Face> faces(triangles);
+  const bool isWeighed = push.much.size() == soup.vertices.size();
+  for (uint32_t t = 0; t < triangles; ++t) {
+    Face &of = faces[faceOf(t)];
+    const float area = normals[t].norm();
+    for (size_t k = 0; k < 3; ++k) {
+      of.middle += points.at[pointAt(t * 3 + k)] * (area / 3.0f);
+      of.much += isWeighed
+                     ? double(push.much[soup.indices[t * 3 + k]]) * area / 3.0
+                     : area / 3.0;
+    }
+    of.area += area;
+  }
+  int gone = 0;
+  uint32_t number = 0;
+  std::vector<bool> isKnown(triangles);
+  for (uint32_t t = 0; t < triangles; ++t) {
+    const uint32_t f = faceOf(t);
+    if (isKnown[f])
+      continue;
+    isKnown[f] = true;
+    // By the order they come in, whichever triangle stands for each.
+    const auto draw = [&](uint64_t what) {
+      const uint64_t bits =
+          mixed(mixed((uint64_t(push.seed) << 32 | number) + 1) + what);
+      return float(double(bits >> 11) * 0x1p-53);
+    };
+    ++number;
+    Face &of = faces[f];
+    if (!(of.area > 0.0) || draw(1) >= push.share)
+      continue;
+    of.middle /= static_cast<float>(of.area);
+    of.much /= of.area;
+    of.distance =
+        push.distance * float(of.much) * (1.0f - push.spread * draw(2));
+    of.goes = of.much > 0.0 && (of.distance != 0.0f || push.inset != 0.0f);
+    gone += of.goes ? 1 : 0;
+  }
+  if (count)
+    *count = gone;
+  if (gone == 0)
+    return mesh;
+
+  // Its points by themselves, out along the way the face is there.
+  Pairs held(soup.indices.size());
+  std::vector<Vector3f> out;
+  std::vector<std::pair<uint32_t, uint32_t>> ofOut; // face and point
+  std::vector<uint32_t> outOf(soup.indices.size(), kNone);
+  const auto offset = static_cast<uint32_t>(points.at.size());
+  for (uint32_t t = 0; t < triangles; ++t) {
+    const uint32_t f = faceOf(t);
+    if (!faces[f].goes)
+      continue;
+    for (size_t k = 0; k < 3; ++k) {
+      bool added = false;
+      // Numbers of points and of faces do not meet, so the pair has an order.
+      uint32_t &point = held.at(pointAt(t * 3 + k), offset + f, added);
+      if (added) {
+        point = static_cast<uint32_t>(out.size());
+        out.push_back(Vector3f::Zero());
+        ofOut.emplace_back(f, pointAt(t * 3 + k));
+      }
+      out[point] += normals[t];
+      outOf[t * 3 + k] = point;
+    }
+  }
+  for (size_t p = 0; p < out.size(); ++p) {
+    const Face &of = faces[ofOut[p].first];
+    const Vector3f from = points.at[ofOut[p].second];
+    const Vector3f way = out[p].squaredNorm() > 1e-30f
+                             ? Vector3f(out[p].normalized())
+                             : Vector3f(Vector3f::Zero());
+    const float inset = push.inset * float(of.much);
+    out[p] = from + (of.middle - from) * inset + way * of.distance;
+  }
+
+  // The sides first: they are where the corners were.
+  std::vector<uint32_t> sides;
+  std::vector<Vertex> &vertices = soup.vertices;
+  for (size_t corner = 0; corner < soup.indices.size(); ++corner) {
+    const auto t = static_cast<uint32_t>(corner / 3);
+    if (outOf[corner] == kNone)
+      continue;
+    const Edge &edge = edges.all[edges.from[corner]];
+    if (edge.a == edge.b ||
+        (edge.faces == 2 &&
+         faceOf(edge.corners[0] / 3) == faceOf(edge.corners[1] / 3)))
+      continue;
+    const size_t next = corner % 3 == 2 ? corner - 2 : corner + 1;
+    const Vector3f a = points.at[pointAt(corner)], b = points.at[pointAt(next)],
+                   up = out[outOf[corner]], upNext = out[outOf[next]];
+    // Of both halves, since one may be nothing where it goes to a point.
+    const Vector3f cross =
+        ((b - a).cross(upNext - a) + (upNext - a).cross(up - a)) * winding;
+    const PhVector3f normal(cross.squaredNorm() > 1e-30f
+                                ? Vector3f(cross.normalized())
+                                : Vector3f(normals[t].normalized()));
+    const float length = (b - a).norm();
+    const auto first = static_cast<uint32_t>(vertices.size());
+    const PhColor colorA = vertices[soup.indices[corner]].color,
+                  colorB = vertices[soup.indices[next]].color;
+    vertices.push_back({PhVector3f(a), normal, colorA, PhVector2f(0.0f, 0.0f)});
+    vertices.push_back(
+        {PhVector3f(b), normal, colorB, PhVector2f(length, 0.0f)});
+    vertices.push_back({PhVector3f(upNext), normal, colorB,
+                        PhVector2f(length, -(upNext - b).norm())});
+    vertices.push_back(
+        {PhVector3f(up), normal, colorA, PhVector2f(0.0f, -(up - a).norm())});
+    sides.insert(sides.end(),
+                 {first, first + 1, first + 2, first, first + 2, first + 3});
+  }
+  // Then the faces themselves, on vertices no other has.
+  Pairs moved(soup.indices.size());
+  const auto many = static_cast<uint32_t>(vertices.size());
+  for (size_t corner = 0; corner < soup.indices.size(); ++corner) {
+    if (outOf[corner] == kNone)
+      continue;
+    bool added = false;
+    uint32_t &index =
+        moved.at(soup.indices[corner],
+                 many + faceOf(static_cast<uint32_t>(corner / 3)), added);
+    if (added) {
+      index = static_cast<uint32_t>(vertices.size());
+      Vertex vertex = vertices[soup.indices[corner]];
+      vertex.position = PhVector3f(out[outOf[corner]]);
+      vertices.push_back(vertex);
+    }
+    soup.indices[corner] = index;
+  }
+  if (!sides.empty()) {
+    soup.ranges.push_back({static_cast<uint32_t>(soup.indices.size()),
+                           static_cast<uint32_t>(sides.size()), 0, push.slot});
+    soup.indices.insert(soup.indices.end(), sides.begin(), sides.end());
+  }
+  return bySlot(meshOf(vertices, soup.indices, soup.ranges));
+}
+
+Mesh mirror(const Mesh &mesh, int axis, float at, bool cut, bool below) {
+  if (!isSurface(mesh))
+    return mesh;
+  const Vector3f way = Vector3f::Unit(axis);
+  Mesh half = mesh;
+  if (cut) {
+    Slab slab{.way = PhVector3f(way)};
+    (below ? slab.to : slab.from) = at;
+    half = PhMeshRebuild::cut(mesh, slab, false, 0);
+    if (!half->isValid())
+      return half;
+  }
+  Soup soup = soupOf(*half);
+  float most = std::abs(at);
+  for (const Vertex &vertex : soup.vertices)
+    most = std::max(most, std::abs(vertex.position.toEigen()[axis]));
+  const float near = most * 4e-6f;
+  const auto isOnPlane = [&](const Vertex &vertex) {
+    return std::abs(vertex.position.toEigen()[axis] - at) <= near;
+  };
+  const auto count = static_cast<uint32_t>(soup.vertices.size());
+  for (uint32_t v = 0; v < count; ++v) {
+    if (isOnPlane(soup.vertices[v])) {
+      Vector3f place = soup.vertices[v].position.toEigen(),
+               normal = soup.vertices[v].normal.toEigen();
+      place[axis] = at;
+      soup.vertices[v].position = PhVector3f(place);
+      // Smooth across it, unless it comes to an edge there.
+      if (cut && std::abs(normal[axis]) < 0.35f) {
+        normal[axis] = 0.0f;
+        soup.vertices[v].normal = PhVector3f(Vector3f(normal.normalized()));
+      }
+    }
+    Vertex image = soup.vertices[v];
+    Vector3f place = image.position.toEigen(), normal = image.normal.toEigen();
+    place[axis] = at * 2.0f - place[axis];
+    normal[axis] = -normal[axis];
+    image.position = PhVector3f(place);
+    image.normal = PhVector3f(normal);
+    soup.vertices.push_back(image);
+  }
+  std::vector<uint32_t> indices;
+  std::vector<PhMesh3d::PhSubMesh3d> ranges;
+  for (const auto &range : soup.ranges) {
+    const auto first = static_cast<uint32_t>(indices.size());
+    for (uint32_t i = range.firstIndex; i < range.firstIndex + range.indexCount;
+         i += 3) {
+      const uint32_t a = soup.indices[i], b = soup.indices[i + 1],
+                     c = soup.indices[i + 2];
+      // One in the plane would be within.
+      if (cut && isOnPlane(soup.vertices[a]) && isOnPlane(soup.vertices[b]) &&
+          isOnPlane(soup.vertices[c]))
+        continue;
+      indices.insert(indices.end(), {a, b, c, a + count, c + count, b + count});
+    }
+    if (const auto many = static_cast<uint32_t>(indices.size()) - first)
+      ranges.push_back({first, many, 0, range.materialSlotIndex});
+  }
+  if (indices.empty())
+    return std::make_shared<PhMesh3d>();
+  return meshOf(soup.vertices, indices, ranges);
+}
+
 Mesh closeHoles(const Mesh &mesh, int mostEdges, Holes *holes) {
   Holes count;
   if (holes)

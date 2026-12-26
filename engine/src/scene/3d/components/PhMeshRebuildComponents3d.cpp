@@ -165,6 +165,64 @@ void PhMeshFractureComponent3d::onUnload() {
   PhMeshModifierComponent3d::onUnload();
 }
 
+// ── Extrude Faces ────────────────────────────────────────────────────────────
+
+void PhMeshExtrudeComponent3d::setWithin(float degrees) {
+  change(_within, std::clamp(degrees, 0.0f, 180.0f), "within");
+}
+void PhMeshExtrudeComponent3d::setInset(float share) {
+  change(_inset, std::clamp(share, 0.0f, 1.0f), "inset");
+}
+void PhMeshExtrudeComponent3d::setShare(float share) {
+  change(_share, std::clamp(share, 0.0f, 1.0f), "share");
+}
+void PhMeshExtrudeComponent3d::setSpread(float share) {
+  change(_spread, std::clamp(share, 0.0f, 1.0f), "spread");
+}
+void PhMeshExtrudeComponent3d::setSideSlot(int slot) {
+  change(_sideSlot, std::max(slot, 0), "sideSlot");
+}
+
+PhMeshModifierComponent3d::Mesh
+PhMeshExtrudeComponent3d::modify(const Mesh &mesh) {
+  if (isLines(*mesh)) {
+    report(noLines());
+    return mesh;
+  }
+  PhMeshRebuild::Push push{.distance = _distance,
+                           .inset = _inset,
+                           .within =
+                               _faces == PhMeshFaces::Flat ? _within : -1.0f,
+                           .share = _share,
+                           .spread = _spread,
+                           .seed = static_cast<uint32_t>(_seed),
+                           .slot = static_cast<uint32_t>(_sideSlot)};
+  if (weights())
+    push.much = *weights();
+  int count = 0;
+  Mesh made = PhMeshRebuild::extrude(mesh, push, &count);
+  report(PhDiagnostic::ok(
+      std::format("{} faces, {} triangles.", count, made->indexCount() / 3)));
+  return made;
+}
+
+// ── Mirror ───────────────────────────────────────────────────────────────────
+
+PhMeshModifierComponent3d::Mesh
+PhMeshMirrorComponent3d::modify(const Mesh &mesh) {
+  if (isLines(*mesh)) {
+    report(noLines());
+    return mesh;
+  }
+  Mesh made =
+      PhMeshRebuild::mirror(mesh, static_cast<int>(_axis), _at, _cut, _below);
+  report(made->isValid()
+             ? counted(*made)
+             : PhDiagnostic::warning("None of it is on that side of the "
+                                     "plane."));
+  return made;
+}
+
 // ── Close holes ──────────────────────────────────────────────────────────────
 
 void PhMeshCloseHolesComponent3d::setMostEdges(int edges) {
@@ -549,6 +607,89 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "Which of the renderer's materials the faces inside have, from 0.");
+
+  PhEnum<PhMeshFaces>("MeshFaces")
+      .module("Scene3d")
+      .value("Triangles", PhMeshFaces::Triangles)
+      .value("Flat", PhMeshFaces::Flat);
+
+  using Extrude = PhMeshExtrudeComponent3d;
+  PhType<Extrude>("MeshExtrudeComponent3d")
+      .module("Scene3d")
+      .constructor<>()
+      .base<PhMeshModifierComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Geometry")
+      .typeMeta(PhMeta::RequiresComponents, "MeshComponent3d")
+      .typeMeta(PhMeta::Label, "Extrude Faces")
+      .typeMeta(PhMeta::Description,
+                "Pushes the faces of the mesh out, on sides of their own. Put "
+                "a Mesh Weight before it for some to go further than others.")
+      .property("faces", &Extrude::faces, &Extrude::setFaces)
+      .meta(PhMeta::Description,
+            "Triangles: each by itself. Flat: those that are in one plane, or "
+            "nearly, as one.")
+      .property("within", &Extrude::within, &Extrude::setWithin)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 180)
+      .meta(PhMeta::Unit, "deg")
+      .meta(PhMeta::EditorVisibleWhen, "faces")
+      .meta(PhMeta::EditorVisibleEquals, "Flat")
+      .meta(PhMeta::Description,
+            "Triangles that bend less than this against one another go as one.")
+      .property("distance", &Extrude::distance, &Extrude::setDistance)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description, "How far out they go; below 0, into it.")
+      .property("inset", &Extrude::inset, &Extrude::setInset)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::Description,
+            "How much smaller they get: 1 brings each to a point.")
+      .property("share", &Extrude::share, &Extrude::setShare)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::Description, "How many of them go at all.")
+      .property("spread", &Extrude::spread, &Extrude::setSpread)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::Description,
+            "0 pushes all of them as far, 1 each by a random part of it.")
+      .property("seed", &Extrude::seed, &Extrude::setSeed)
+      .meta(PhMeta::Description, "Another number chooses others.")
+      .property("sideSlot", &Extrude::sideSlot, &Extrude::setSideSlot)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "Which of the renderer's materials the sides have, from 0.");
+
+  using Mirror = PhMeshMirrorComponent3d;
+  PhType<Mirror>("MeshMirrorComponent3d")
+      .module("Scene3d")
+      .constructor<>()
+      .base<PhMeshModifierComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Geometry")
+      .typeMeta(PhMeta::RequiresComponents, "MeshComponent3d")
+      .typeMeta(PhMeta::Label, "Mirror")
+      .typeMeta(PhMeta::Description,
+                "Adds the image of the mesh in a plane, as one mesh with it.")
+      .property("axis", &Mirror::axis, &Mirror::setAxis)
+      .meta(PhMeta::Description,
+            "Which way it is mirrored, in the node's own directions.")
+      .property("at", &Mirror::at, &Mirror::setAt)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description, "Where along that the plane is.")
+      .property("cut", &Mirror::cut, &Mirror::setCut)
+      .meta(PhMeta::Description,
+            "Only what is on one side counts, and the halves meet in the "
+            "plane. Off, all of it is there twice.")
+      .property("below", &Mirror::below, &Mirror::setBelow)
+      .meta(PhMeta::EditorVisibleWhen, "cut")
+      .meta(PhMeta::EditorVisibleEquals, "true")
+      .meta(PhMeta::Description,
+            "Keeps the side before the plane instead of the one behind it.");
 
   using Close = PhMeshCloseHolesComponent3d;
   PhType<Close>("MeshCloseHolesComponent3d")

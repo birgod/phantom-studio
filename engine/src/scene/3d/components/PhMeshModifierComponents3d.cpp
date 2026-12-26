@@ -142,10 +142,10 @@ void PhMeshModifierComponent3d::lateUpdateContent() {
     if (!each->_current || changed || each->_weights != weights ||
         (each->takesMesh() && each->_source != mesh)) {
       each->_source = each->takesMesh() ? mesh : nullptr;
-      each->_made = each->modify(mesh);
       each->_weights = weights;
+      each->_made = each->modify(mesh);
       each->_current = true;
-      if (weights && each->_source)
+      if (weights && each->_source && !each->heedsWeights())
         if (Mesh part = PhMeshModify::partWay(mesh, each->_made, *weights))
           each->_made = std::move(part);
       each->_points = weights && each->_made && each->_made->isValid()

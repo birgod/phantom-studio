@@ -6480,6 +6480,16 @@ type Scene3d.MeshDisplaceComponent3d : MeshModifierComponent3d
   property size: float [m]
   property source: MeshDisplaceSource
   property speed: float [/s]
+type Scene3d.MeshExtrudeComponent3d : MeshModifierComponent3d
+  constructor()
+  property distance: float [m]
+  property faces: MeshFaces
+  property inset: float
+  property seed: int
+  property share: float
+  property sideSlot: int
+  property spread: float
+  property within: float [deg]
 type Scene3d.MeshFractureComponent3d : MeshModifierComponent3d
   constructor()
   property count: int
@@ -6496,6 +6506,12 @@ type Scene3d.MeshLayoutComponent3d : MeshModifierComponent3d
   property hasAxis: bool [readonly] [transient]
   property kind: MeshLayoutKind
   property repeat: Vector2f
+type Scene3d.MeshMirrorComponent3d : MeshModifierComponent3d
+  constructor()
+  property at: float [m]
+  property axis: MeshDeformAxis
+  property below: bool
+  property cut: bool
 type Scene3d.MeshModifierComponent3d : Component3d [abstract]
   property status: Diagnostic [readonly] [transient]
 type Scene3d.MeshNormalsComponent3d : MeshModifierComponent3d
@@ -8339,6 +8355,7 @@ enum MeshCopyLayout: Grid=0 Circle=1 Line=2 Surface=3 Points=4 Given=5 Spline=6 
 enum MeshDeformAxis: X=0 Y=1 Z=2
 enum MeshDeformKind: Twist=0 Bend=1 Taper=2
 enum MeshDisplaceSource: Noise=0 Picture=1
+enum MeshFaces: Triangles=0 Flat=1
 enum MeshFacing: Keep=0 Outward=1 Inward=2
 enum MeshLayoutKind: Flat=0 Box=1 Cylinder=2 Sphere=3
 enum MeshProjectionShading: Shaded=0 Depth=1 Normal=2

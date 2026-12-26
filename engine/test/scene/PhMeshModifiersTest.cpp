@@ -828,3 +828,43 @@ TEST(PhMeshModifiers, WhereThereAreOtherTrianglesTheyAreWeighedAnew) {
       if ((before[a].position - before[b].position).norm() < 1e-6f)
         EXPECT_LT((after[a].position - after[b].position).norm(), 1e-6f);
 }
+
+TEST(PhMeshModifiers, FacesGoOutAsFarAsTheyAreWeighed) {
+  Sheet sheet;
+  sheet.weight->change(&PhFalloff::direction, PhFalloffAxis::X, "direction");
+  sheet.weight->setLength(2.0f);
+  sheet.lift->setEnabled(false);
+  auto extrude = sheet.add<PhMeshExtrudeComponent3d>();
+  extrude->setFaces(PhMeshFaces::Triangles);
+  extrude->setDistance(1.0f);
+  extrude->setSideSlot(1);
+  const auto made = sheet.drawn();
+  EXPECT_EQ(extrude->status().severity, PhSeverity::Ok);
+  ASSERT_EQ(made->subMeshes().size(), 2u);
+  EXPECT_EQ(made->subMeshes()[1].materialSlotIndex, 1u);
+  // Highest where all of it counts, and none where nothing does.
+  const auto highestAt = [&](float x) {
+    float highest = -1.0f;
+    for (const auto &vertex : made->vertices())
+      if (std::abs(vertex.position.x() - x) < 0.051f)
+        highest = std::max(highest, vertex.position.y());
+    return highest;
+  };
+  EXPECT_LT(highestAt(-1.0f), 0.05f);
+  EXPECT_NEAR(highestAt(0.0f), 0.5f, 0.1f);
+  EXPECT_GT(highestAt(1.0f), 0.95f);
+  EXPECT_EQ(sheet.drawn(), made) << "nothing changed, nothing done";
+
+  // What comes after it is weighed by the new points.
+  auto mirror = sheet.add<PhMeshMirrorComponent3d>();
+  mirror->setAxis(PhMeshDeformAxis::Y);
+  mirror->setAt(1.0f);
+  mirror->setCut(false);
+  const auto both = sheet.drawn();
+  EXPECT_EQ(trianglesIn(both), trianglesIn(made) * 2);
+  EXPECT_NEAR(both->localBounds().max.y(), 2.0f, 1e-3f);
+  mirror->setCut(true);
+  mirror->setAt(5.0f);
+  sheet.drawn();
+  EXPECT_EQ(mirror->status().severity, PhSeverity::Warning);
+}

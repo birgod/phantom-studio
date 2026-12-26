@@ -51,6 +51,26 @@ fracture(const Mesh &mesh, std::span<const PhVector3f> seeds, Break &how);
 PH_API std::vector<PhVector3f> scatter(const Mesh &mesh, int count,
                                        uint32_t seed);
 
+struct PH_API Push {
+  float distance = 0.1f; // out; below 0 into it
+  float inset = 0.0f;    // 0 as large as it was, 1 a point
+  // Triangles that bend less than this against one another go as one; below 0
+  // each goes by itself.
+  float within = 1.0f; // degrees
+  float share = 1.0f;  // of them that go at all
+  float spread = 0.0f; // how much less far some of them go, 0 to 1
+  uint32_t seed = 0;
+  uint32_t slot = 0;           // of the sides
+  std::span<const float> much; // by vertex of PhMeshModify::verticesOf()
+};
+// The faces pushed out of it, on sides of their own. `count` is how many.
+PH_API Mesh extrude(const Mesh &mesh, const Push &push, int *count = nullptr);
+
+// The mesh and its image in the plane `at` along an axis, as one. With `cut`
+// only what is above the plane counts, or, with `below`, beneath it, and the
+// two halves meet there.
+PH_API Mesh mirror(const Mesh &mesh, int axis, float at, bool cut, bool below);
+
 struct PH_API Holes {
   int found = 0;
   int closed = 0;

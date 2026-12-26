@@ -72,6 +72,70 @@ private:
   std::shared_ptr<const Pieces> _apart; // of those, once asked for
 };
 
+// Which triangles go as one.
+enum class PhMeshFaces : uint8_t {
+  Triangles, // each by itself
+  Flat,      // those that bend less than an angle against one another
+};
+
+// Pushes the faces out of the mesh, on sides of their own: panels, spikes, a
+// city out of a grid. How far each goes is weighed by a Mesh Weight before it.
+class PH_API PhMeshExtrudeComponent3d : public PhMeshModifierComponent3d {
+public:
+  PhMeshFaces faces() const { return _faces; }
+  void setFaces(PhMeshFaces faces) { change(_faces, faces, "faces"); }
+  float within() const { return _within; }
+  void setWithin(float degrees);
+  float distance() const { return _distance; }
+  void setDistance(float metres) { change(_distance, metres, "distance"); }
+  float inset() const { return _inset; }
+  void setInset(float share);
+  float share() const { return _share; }
+  void setShare(float share);
+  float spread() const { return _spread; }
+  void setSpread(float share);
+  int seed() const { return _seed; }
+  void setSeed(int seed) { change(_seed, seed, "seed"); }
+  int sideSlot() const { return _sideSlot; }
+  void setSideSlot(int slot);
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+  bool heedsWeights() const override { return true; }
+
+private:
+  PhMeshFaces _faces = PhMeshFaces::Flat;
+  float _within = 1.0f;
+  float _distance = 0.1f;
+  float _inset = 0.0f;
+  float _share = 1.0f;
+  float _spread = 0.0f;
+  int _seed = 0;
+  int _sideSlot = 0;
+};
+
+// The mesh and its image in a plane, as one.
+class PH_API PhMeshMirrorComponent3d : public PhMeshModifierComponent3d {
+public:
+  PhMeshDeformAxis axis() const { return _axis; }
+  void setAxis(PhMeshDeformAxis axis) { change(_axis, axis, "axis"); }
+  float at() const { return _at; }
+  void setAt(float metres) { change(_at, metres, "at"); }
+  bool cut() const { return _cut; }
+  void setCut(bool cut) { change(_cut, cut, "cut"); }
+  bool below() const { return _below; }
+  void setBelow(bool below) { change(_below, below, "below"); }
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+
+private:
+  PhMeshDeformAxis _axis = PhMeshDeformAxis::X;
+  float _at = 0.0f;
+  bool _cut = true;
+  bool _below = false;
+};
+
 // Puts a face over each hole, as a scan has them.
 class PH_API PhMeshCloseHolesComponent3d : public PhMeshModifierComponent3d {
 public:
