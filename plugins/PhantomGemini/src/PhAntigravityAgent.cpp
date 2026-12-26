@@ -162,15 +162,12 @@ void PhAntigravityAgent::runTurn(const PhAgentTurn &turn,
       turn.message + phAgentAttachmentsAsText(turn.attachments);
   const std::string prompt =
       systemPrompt().empty() ? message : systemPrompt() + "\n\n" + message;
-  if (!proc->writeLine(
-          Json::object({{"event", "user"},
-                        {"message", Json::object({{"content", prompt}})}})
-              .toJson())) {
-    stopProcess();
-    if (!cancelled())
-      emit(PhAgentEvent::error("failed to send message to Antigravity CLI"));
-    return;
-  }
+  // This fails when the CLI ended without reading it: what it left to read and
+  // its exit code then say why.
+  proc->writeLine(
+      Json::object(
+          {{"event", "user"}, {"message", Json::object({{"content", prompt}})}})
+          .toJson());
   proc->closeStdin();
 
   bool done = false;

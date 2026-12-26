@@ -220,12 +220,9 @@ void PhCodexAgent::runTurn(const PhAgentTurn &turn,
   if (resuming && systemPrompt() != _instructed)
     message = "<instructions>\nThese replace your earlier instructions.\n" +
               systemPrompt() + "\n</instructions>\n\n" + message;
-  if (!proc->write(message)) {
-    stopProcess();
-    if (!cancelled())
-      emit(PhAgentEvent::error("failed to send message to Codex"));
-    return;
-  }
+  // This fails when Codex ended without reading it: what it left to read and
+  // its exit code then say why.
+  proc->write(message);
   proc->closeStdin();
 
   bool done = false;

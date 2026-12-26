@@ -513,5 +513,39 @@ TEST(PhCodexAgent, ReportsCodexNonJsonErrorOutput) {
   EXPECT_NE(error.find("Codex exited with code 2"), std::string::npos);
   EXPECT_NE(error.find("unexpected argument"), std::string::npos);
 }
+
+// More than a pipe holds: the write fails once the program has ended.
+const std::string kUnread(1 << 20, 'x');
+
+TEST(PhCodexAgent, WhatOneSaidThatEndedBeforeReadingThePromptIsHeard) {
+  PhCodexAgent agent;
+  agent.setProgram(writeFakeCodex());
+
+  std::string text;
+  bool done = false;
+  agent.runTurn(kUnread, [&](const PhAgentEvent &e) {
+    if (e.type == PhAgentEvent::Type::AssistantText)
+      text = e.text;
+    else if (e.type == PhAgentEvent::Type::Done)
+      done = true;
+  });
+
+  EXPECT_EQ(text, "codex reply");
+  EXPECT_TRUE(done);
+}
+
+TEST(PhCodexAgent, WhyOneEndedBeforeReadingThePromptIsReported) {
+  PhCodexAgent agent;
+  agent.setProgram(writeFailingCodex());
+
+  std::string error;
+  agent.runTurn(kUnread, [&](const PhAgentEvent &e) {
+    if (e.type == PhAgentEvent::Type::Error)
+      error = e.text;
+  });
+
+  EXPECT_NE(error.find("Codex exited with code 2"), std::string::npos) << error;
+  EXPECT_NE(error.find("unexpected argument"), std::string::npos) << error;
+}
 #endif
 } // namespace

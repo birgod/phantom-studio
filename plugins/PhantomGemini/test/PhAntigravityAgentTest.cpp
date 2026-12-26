@@ -193,6 +193,28 @@ TEST_F(PhAntigravity, ReportsMalformedAndTruncatedStreams) {
   }
 }
 
+// More than a pipe holds: the write fails once the program has ended.
+TEST_F(PhAntigravity, HearsOneThatEndedBeforeReadingThePrompt) {
+  const std::string unread(1 << 20, 'x');
+  script(R"PY(
+print(json.dumps(dict(event='result', result=dict(status='SUCCESS', response='early reply'))))
+)PY");
+  run(unread);
+  EXPECT_EQ(count(PhAgentEvent::Type::Error), 0);
+  EXPECT_EQ(count(PhAgentEvent::Type::Done), 1);
+  ASSERT_EQ(count(PhAgentEvent::Type::AssistantText), 1);
+  EXPECT_EQ(events[0].text, "early reply");
+
+  script("print('unexpected argument')\nsys.exit(2)\n");
+  run(unread);
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0].type, PhAgentEvent::Type::Error);
+  EXPECT_NE(events[0].text.find("exited with code 2"), std::string::npos)
+      << events[0].text;
+  EXPECT_NE(events[0].text.find("unexpected argument"), std::string::npos)
+      << events[0].text;
+}
+
 TEST_F(PhAntigravity, RejectsUnsupportedAttachmentsBeforeLaunching) {
   agent.setProgram("should-not-launch");
   PhAgentAttachment image;
