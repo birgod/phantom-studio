@@ -7,6 +7,7 @@
 #include <network/PhHttpServer.hpp>
 #include <os/PhEnvironment.hpp>
 #include <os/PhFilePath.hpp>
+#include <reflection/PhReflection.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/texture/PhTextureResource.hpp>
@@ -20,6 +21,7 @@
 #include <atomic>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -29,12 +31,14 @@ namespace {
 constexpr const char *kAssets = R"({
   "old_chair": {"name": "Old Chair", "type": 2, "tags": ["seat"],
     "categories": ["furniture"], "authors": {"Ann": "All", "Ben": "Photos"},
-    "download_count": 10, "description": "An old chair",
+    "download_count": 10, "date_published": 300, "description": "An old chair",
     "thumbnail_url": "https://cdn/x.png?width=256&format=webp&v=1"},
   "brick_wall": {"name": "Brick Wall", "type": 1, "tags": ["red", "chair rail"],
-    "categories": ["wall"], "authors": {"Ann": "All"}, "download_count": 30},
+    "categories": ["wall", "collection: the_shed"], "authors": {"Ann": "All"},
+    "download_count": 30, "date_published": 100},
   "bakery": {"name": "Bakery", "type": 0, "tags": ["indoor"],
-    "categories": ["urban"], "authors": {"Ben": "All"}, "download_count": 20},
+    "categories": ["urban"], "authors": {"Ben": "All"}, "download_count": 20,
+    "date_published": 200},
   "later": {"name": "Later", "type": 9}
 })";
 
@@ -64,6 +68,17 @@ constexpr const char *kHdri = R"({
            "1k": {"exr": {"url": "https://dl/bakery_1k.exr", "size": 3},
                   "hdr": {"url": "https://dl/16k%2B/bakery_1k.hdr", "size": 4}}}
 })";
+
+std::vector<std::string> namesOf(PhAssetSource &site,
+                                 std::optional<PhOnlineAssetKind> kind,
+                                 std::string &error) {
+  std::vector<PhOnlineAssetCategory> all;
+  EXPECT_TRUE(site.categories(kind, {}, all, error)) << error;
+  std::vector<std::string> names;
+  for (const PhOnlineAssetCategory &each : all)
+    names.push_back(each.name);
+  return names;
+}
 
 class PhantomOnlineAssetsTest : public ::testing::Test {
 protected:
@@ -127,6 +142,27 @@ TEST_F(PhantomOnlineAssetsTest, TheListIsAskedForOnceAndSearchedHere) {
   EXPECT_EQ(found({.offset = 1, .limit = 1}), Ids{"bakery"});
   EXPECT_EQ(total, 3u);
   EXPECT_EQ(found({.offset = 9}), Ids{});
+  EXPECT_EQ(asked, 1);
+}
+
+TEST_F(PhantomOnlineAssetsTest, TheListIsSortedAndInCategories) {
+  using Sort = PhOnlineAssetSort;
+  EXPECT_EQ(site->sorts().front(), Sort::Relevance);
+  EXPECT_EQ(found({.sort = Sort::Newest}),
+            (Ids{"old_chair", "bakery", "brick_wall"}));
+  EXPECT_EQ(found({.sort = Sort::Name}),
+            (Ids{"bakery", "brick_wall", "old_chair"}));
+  EXPECT_EQ(found({.words = "chair", .sort = Sort::Popular}),
+            (Ids{"brick_wall", "old_chair"}));
+
+  std::string error;
+  EXPECT_EQ(namesOf(*site, {}, error),
+            (Ids{"Collection: The Shed", "Furniture", "Urban", "Wall"}))
+      << error;
+  EXPECT_EQ(namesOf(*site, PhOnlineAssetKind::Model, error), Ids{"Furniture"});
+  EXPECT_EQ(found({.category = "collection: the_shed"}), Ids{"brick_wall"});
+  EXPECT_EQ(found({.kind = PhOnlineAssetKind::Model, .category = "wall"}),
+            Ids{});
   EXPECT_EQ(asked, 1);
 }
 
@@ -243,6 +279,15 @@ protected:
                                   : kCgList,
                 "application/json");
     });
+    web.get("/api/v3/categories",
+            [](const PhHttpServer::Request &, PhHttpServer::Reply &reply) {
+              reply.set(200, R"([
+        {"id": "wood", "title": "Wood", "type": "material"},
+        {"id": "bricks", "title": "Bricks", "type": "material"},
+        {"id": "outdoor-hdri", "title": "Outdoor", "type": "hdri"},
+        {"id": "leaking", "title": "Leaking", "type": "decal"}])",
+                        "application/json");
+            });
     ASSERT_TRUE(web.start(PhEndpoint(PhIpAddress::loopback(), 0)));
     site = std::make_unique<PhAmbientCg>("http://127.0.0.1:" +
                                          std::to_string(web.port()));
@@ -309,6 +354,22 @@ TEST_F(PhantomAmbientCgTest, TheSiteSearches) {
   ASSERT_TRUE(
       site->search({.kind = PhOnlineAssetKind::Environment}, {}, page, error));
   EXPECT_EQ(asked.param("type"), "hdri");
+}
+
+TEST_F(PhantomAmbientCgTest, TheSiteSortsAndHasCategories) {
+  PhOnlineAssetPage page;
+  ASSERT_TRUE(site->search({}, {}, page, error)) << error;
+  EXPECT_EQ(asked.param("sort"), "popular");
+  EXPECT_FALSE(asked.params.contains("category"));
+  ASSERT_TRUE(site->search(
+      {.category = "a&b", .sort = PhOnlineAssetSort::Newest}, {}, page, error));
+  EXPECT_EQ(asked.param("sort"), "latest");
+  EXPECT_EQ(asked.param("category"), "a&b");
+  ASSERT_TRUE(site->search({.sort = PhOnlineAssetSort::Name}, {}, page, error));
+  EXPECT_EQ(asked.param("sort"), "alphabet");
+  EXPECT_EQ(namesOf(*site, {}, error), (Names{"Bricks", "Outdoor", "Wood"}));
+  EXPECT_EQ(namesOf(*site, PhOnlineAssetKind::Environment, error),
+            Names{"Outdoor"});
 }
 
 TEST_F(PhantomAmbientCgTest, ASizeIsAnArchive) {
@@ -394,6 +455,14 @@ protected:
       if (request.path == "/api/v1/downloads/g/")
         reply.set(200, R"({"filePath": "https://cdn/chair.glb?signed"})",
                   "application/json");
+      else if (request.path == "/api/v1/categories/")
+        reply.set(200, R"({"results": [
+          {"slug": "material", "children": [{"slug": "wood", "name": "Wood"}]},
+          {"slug": "model", "children": [
+            {"slug": "vehicle", "name": "Vehicles", "active": true},
+            {"slug": "animals", "name": "Animals", "active": true},
+            {"slug": "old", "name": "Old", "active": false}]}]})",
+                  "application/json");
       else if (request.path == "/api/v1/search/")
         reply.set(
             200, query == "asset_base_id:gone" ? R"({"results": []})" : kBkList,
@@ -459,6 +528,32 @@ TEST_F(PhantomBlendKitTest, WhoAgreedToItFindsRoyaltyFreeModelsToo) {
   EXPECT_FALSE(license.version.empty());
   EXPECT_FALSE(license.terms.empty());
   EXPECT_TRUE(license.isProtected);
+}
+
+TEST_F(PhantomBlendKitTest, ItsModelsAreSortedAndFiltered) {
+  const auto queryOf = [this](const PhOnlineAssetQuery &query) {
+    PhOnlineAssetPage page;
+    EXPECT_TRUE(site->search(query, {}, page, error)) << error;
+    return asked.param("query");
+  };
+  EXPECT_TRUE(queryOf({.category = "vehicle",
+                       .sort = PhOnlineAssetSort::Popular,
+                       .withRestricted = true})
+                  .ends_with("sexualizedContent:false "
+                             "category_subtree:vehicle order:-downloads"));
+  EXPECT_TRUE(queryOf({.sort = PhOnlineAssetSort::Newest})
+                  .ends_with(" order:-created"));
+  const auto licenses = site->licenses();
+  ASSERT_EQ(licenses.size(), 2u);
+  EXPECT_FALSE(licenses[0].isRestricted);
+  EXPECT_TRUE(licenses[1].isRestricted);
+  EXPECT_NE(queryOf({.license = licenses[0].id, .withRestricted = true})
+                .find(" license:cc_zero "),
+            std::string::npos);
+  EXPECT_NE(queryOf({.license = licenses[1].id, .withRestricted = true})
+                .find(" license:royalty_free "),
+            std::string::npos);
+  EXPECT_EQ(namesOf(*site, {}, error), (Names{"Animals", "Vehicles"}));
 }
 
 TEST_F(PhantomBlendKitTest, AModelIsLocatedWhenItIsWanted) {
@@ -528,6 +623,11 @@ protected:
       asked = request;
       if (request.path == "/v3/search")
         reply.set(200, request.param("cursor").empty() ? kSfList : kSfRest,
+                  "application/json");
+      else if (request.path == "/v3/categories")
+        reply.set(200, R"({"results": [
+          {"slug": "weapons-military", "name": "Weapons & Military"},
+          {"slug": "architecture", "name": "Architecture"}]})",
                   "application/json");
       else if (request.header("Authorization") != "Token mine")
         reply.set(401, "{}", "application/json");
@@ -612,6 +712,36 @@ TEST_F(PhantomSketchfabTest, WhoAgreedToItFindsNonCommercialModelsToo) {
   EXPECT_FALSE(license.isProtected);
 }
 
+TEST_F(PhantomSketchfabTest, ItsModelsAreSortedAndFiltered) {
+  PhOnlineAssetPage page;
+  ASSERT_TRUE(site->search({.words = "chair",
+                            .category = "architecture",
+                            .license = "CC-BY-SA-4.0",
+                            .sort = PhOnlineAssetSort::Newest},
+                           {}, page, error))
+      << error;
+  EXPECT_EQ(asked.param("categories"), "architecture");
+  EXPECT_EQ(asked.param("license"), "by-sa");
+  EXPECT_EQ(asked.param("sort_by"), "-publishedAt");
+  ASSERT_TRUE(
+      site->search({.words = "chair", .sort = PhOnlineAssetSort::Relevance}, {},
+                   page, error));
+  EXPECT_FALSE(asked.params.contains("sort_by"));
+  EXPECT_FALSE(asked.params.contains("license"));
+  EXPECT_EQ(namesOf(*site, {}, error),
+            (Names{"Architecture", "Weapons & Military"}));
+
+  const auto licenses = site->licenses();
+  ASSERT_EQ(licenses.size(), 5u);
+  EXPECT_EQ(std::ranges::count_if(licenses,
+                                  [](const PhOnlineAssetLicense &each) {
+                                    return each.isRestricted;
+                                  }),
+            2);
+  EXPECT_FALSE(site->hasRealSizes());
+  EXPECT_NE(PhTypeRegistry::findType(site->settingsSection()), nullptr);
+}
+
 TEST_F(PhantomSketchfabTest, AModelIsGivenToWhoHasAnAccount) {
   PhOnlineAssetPage page;
   ASSERT_TRUE(site->search({}, {}, page, error)) << error;
@@ -645,7 +775,7 @@ TEST_F(PhantomSketchfabTest, AModelIsGivenToWhoHasAnAccount) {
   answers = 0;
   signIn("");
   EXPECT_FALSE(site->locate(file, {}, error));
-  EXPECT_NE(error.find("Settings > Credentials"), std::string::npos) << error;
+  EXPECT_NE(error.find("Settings > Online Assets"), std::string::npos) << error;
   EXPECT_EQ(answers, 0);
 }
 
@@ -728,6 +858,32 @@ protected:
       EXPECT_TRUE(resource->waitLoaded(std::chrono::seconds(30))) << path;
     return resource;
   }
+  // Every order and the first category of each kind have something.
+  void expectFilters(const std::string &site) {
+    const PhAssetSourceInfo info = server().sources().at(0);
+    std::string error;
+    for (const PhOnlineAssetSort sort : info.sorts)
+      EXPECT_FALSE(server()
+                       .search(site, {.sort = sort, .limit = 1}, {}, error)
+                       .assets.empty())
+          << static_cast<int>(sort) << ": " << error;
+    for (const PhOnlineAssetKind kind : info.kinds) {
+      const auto all = server().categories(site, kind, {}, error);
+      ASSERT_FALSE(all.empty()) << error;
+      EXPECT_FALSE(
+          server()
+              .search(site, {.kind = kind, .category = all[0].id}, {}, error)
+              .assets.empty())
+          << all[0].id << ": " << error;
+    }
+    for (const PhOnlineAssetLicense &license : info.licenses) {
+      const auto page = server().search(
+          site, {.license = license.id, .withRestricted = true}, {}, error);
+      EXPECT_FALSE(page.assets.empty()) << license.id << ": " << error;
+      for (const PhOnlineAsset &asset : page.assets)
+        EXPECT_EQ(asset.origin.license, license.id);
+    }
+  }
   void addOneOfEach(const std::string &site) {
     EXPECT_NE(add(site, {.kind = PhOnlineAssetKind::Model, .limit = 1}),
               nullptr);
@@ -749,6 +905,7 @@ TEST_F(PhantomOnlineAssetsLiveTest, PolyHavenGivesAssetsThatOpen) {
   server().addSource(
       std::make_shared<PhPolyHaven>("https://api.polyhaven.com", agent));
   addOneOfEach(PhPolyHaven::kName);
+  expectFilters(PhPolyHaven::kName);
   server().removeSource(PhPolyHaven::kName);
 }
 
@@ -756,6 +913,7 @@ TEST_F(PhantomOnlineAssetsLiveTest, AmbientCgGivesAssetsThatOpen) {
   server().addSource(
       std::make_shared<PhAmbientCg>("https://ambientcg.com", agent));
   addOneOfEach(PhAmbientCg::kName);
+  expectFilters(PhAmbientCg::kName);
   const auto fence = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
       add(PhAmbientCg::kName,
           {.words = "metal walkway", .kind = PhOnlineAssetKind::Material}));
@@ -780,6 +938,7 @@ TEST_F(PhantomOnlineAssetsLiveTest, BlendKitGivesModelsThatOpen) {
   };
   EXPECT_TRUE(std::ranges::any_of(both.assets, isProtected)) << error;
   EXPECT_FALSE(std::ranges::all_of(both.assets, isProtected));
+  expectFilters(PhBlendKit::kName);
   server().removeSource(PhBlendKit::kName);
 }
 
@@ -811,6 +970,7 @@ TEST_F(PhantomOnlineAssetsLiveTest, SketchfabGivesModelsThatOpen) {
     ASSERT_NE(model, nullptr);
     EXPECT_FALSE(model->meshes().empty());
   }
+  expectFilters(PhSketchfab::kName);
   server().removeSource(PhSketchfab::kName);
 }
 

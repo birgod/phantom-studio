@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -22,6 +23,10 @@ struct PH_API PhAssetSourceInfo {
   std::string credit;
   std::vector<PhOnlineAssetKind> kinds;
   PhRestrictedLicense restrictedLicense;
+  std::vector<PhOnlineAssetLicense> licenses;
+  std::vector<PhOnlineAssetSort> sorts;
+  bool hasRealSizes = true;
+  std::string settingsSection;
 };
 
 // Files fetched and not yet the project's. They are deleted with this.
@@ -38,6 +43,10 @@ public:
   // Holds the variant's files, by their paths, and has the asset's name. They
   // are what was in the variant's archives by now.
   const std::string &folder() const { return _folder; }
+  // Of a model from a site that does not say how large its things are
+  // (PhAssetSource::hasRealSizes): the longest side of the box around it, in
+  // what its file has for a metre. 0 for any other.
+  float longestSide() const { return _longestSide; }
 
 private:
   friend class PhAssetSourceServer;
@@ -45,6 +54,7 @@ private:
   PhOnlineAsset _asset;
   PhOnlineAssetVariant _variant;
   std::string _folder;
+  float _longestSide = 0.0f;
 };
 
 // The asset sites there are (PhAssetSource), and the way from one of them into
@@ -78,6 +88,9 @@ public:
   PhOnlineAssetPage search(const std::string &source,
                            const PhOnlineAssetQuery &query,
                            std::stop_token stop, std::string &error);
+  std::vector<PhOnlineAssetCategory>
+  categories(const std::string &source, std::optional<PhOnlineAssetKind> kind,
+             std::stop_token stop, std::string &error);
   std::vector<PhOnlineAssetVariant> variants(const std::string &source,
                                              const PhOnlineAsset &asset,
                                              std::stop_token stop,
@@ -95,8 +108,11 @@ public:
 
   // Makes it the project's, under assets://Online Assets, and says in each
   // asset where it is from. The path of the asset to use; empty, with `error`,
-  // when it cannot be.
-  std::string bring(const PhOnlineAssetDownload &download, std::string &error);
+  // when it cannot be. A model whose size its site does not say is made so
+  // large that its longest side is `size` metres (its scale property, not its
+  // file); 0 leaves it as its file has it.
+  std::string bring(const PhOnlineAssetDownload &download, std::string &error,
+                    float size = 0.0f);
   // The one brought before, wherever it is in the project by now. Empty for
   // none.
   std::string findBrought(const PhOnlineAsset &asset,

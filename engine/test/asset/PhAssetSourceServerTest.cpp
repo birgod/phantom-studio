@@ -11,6 +11,7 @@
 #include "network/PhHttpServer.hpp"
 #include "os/PhFilePath.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
+#include "resource/3d/PhSceneContainer3dResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "PhProject.hpp"
 
@@ -21,8 +22,10 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 
 #include <gtest/gtest.h>
@@ -62,6 +65,18 @@ public:
     return true;
   }
 
+  bool categories(std::optional<PhOnlineAssetKind> kind, std::stop_token,
+                  std::vector<PhOnlineAssetCategory> &categories,
+                  std::string &error) override {
+    if (kind == PhOnlineAssetKind::Material) {
+      error = "no answer";
+      return false;
+    }
+    categories = {{"chairs", "Chairs"}};
+    return true;
+  }
+  bool hasRealSizes() const override { return isMeasured; }
+
   void unpacked(PhOnlineAssetVariant &variant) const override {
     if (sorts)
       sorts(variant);
@@ -74,6 +89,7 @@ public:
 
   std::function<void(PhOnlineAssetVariant &)> sorts;
   std::function<bool(PhOnlineAssetFile &, std::string &)> finds;
+  bool isMeasured = true;
   std::atomic<bool> waits{false};
   std::atomic<bool> isSearching{false};
 };
@@ -288,6 +304,85 @@ TEST_F(PhAssetSourceServerTest, AModelBringsTheFilesItNames) {
   EXPECT_EQ(PhFilePath::shorten(server().findBrought(what, variant)),
             PhFilePath::shorten(path));
   EXPECT_NE(assets().openAsset(path), nullptr);
+}
+
+// A triangle whose longest side is 400 of whatever its author had in mind.
+TEST_F(PhAssetSourceServerTest, AModelOfUnknownSizeIsBroughtToOne) {
+  const float corners[9] = {0, 0, 0, 200, 0, 0, 0, 100, 0};
+  const std::string gltf = R"({"asset":{"version":"2.0"},
+    "buffers":[{"uri":"Box.bin","byteLength":36}],
+    "bufferViews":[{"buffer":0,"byteLength":36}],
+    "accessors":[{"bufferView":0,"componentType":5126,"count":3,
+                  "type":"VEC3","min":[0,0,0],"max":[200,100,0]}],
+    "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+    "nodes":[{"mesh":0,"scale":[2,2,2]}],"scenes":[{"nodes":[0]}],"scene":0})";
+  const PhOnlineAssetVariant variant{
+      "1k",
+      {offer("Box.gltf", gltf),
+       offer("Box.bin", std::string(reinterpret_cast<const char *>(corners),
+                                    sizeof(corners)))},
+      "Box.gltf",
+      {}};
+  auto what = asset(PhOnlineAssetKind::Model, "Box");
+  const auto bring = [&](float size) {
+    std::string error;
+    const auto download =
+        server().download("Site", what, variant, {}, {}, error);
+    EXPECT_NE(download, nullptr) << error;
+    if (!download)
+      return std::pair(0.0f, std::string());
+    return std::pair(download->longestSide(),
+                     server().bring(*download, error, size));
+  };
+  const auto scaleOf = [&](const std::string &path) {
+    const auto model = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+        assets().openAsset(path));
+    EXPECT_NE(model, nullptr);
+    if (!model)
+      return 0.0f;
+    EXPECT_TRUE(model->waitLoaded(std::chrono::seconds(30)));
+    return model->scale();
+  };
+
+  // As it is, from a site whose sizes are right.
+  auto [side, path] = bring(1.0f);
+  EXPECT_FLOAT_EQ(side, 0.0f);
+  EXPECT_FLOAT_EQ(scaleOf(path), 1.0f);
+
+  site->isMeasured = false;
+  EXPECT_FALSE(server().sources().at(0).hasRealSizes);
+  what.origin.id = "large";
+  std::tie(side, path) = bring(2.0f);
+  EXPECT_FLOAT_EQ(side, 400.0f);
+  // Of its .asset, along with where it is from.
+  const PhAsset saved = PhAsset::load(path);
+  EXPECT_EQ(saved.origin.id, "large");
+  EXPECT_FLOAT_EQ(saved.overrides.value("scale", 0.0f), 0.005f);
+  EXPECT_FLOAT_EQ(scaleOf(path), 0.005f);
+
+  // One that is open has it at once.
+  const auto open = assets().openAsset(path);
+  EXPECT_TRUE(assets().setOverride(path, "scale", PhArchive(0.5)));
+  EXPECT_FLOAT_EQ(scaleOf(path), 0.5f);
+  EXPECT_FALSE(assets().setOverride("assets://none.asset", "scale", {}));
+
+  what.origin.id = "as it is";
+  EXPECT_FLOAT_EQ(scaleOf(bring(0.0f).second), 1.0f);
+}
+
+TEST_F(PhAssetSourceServerTest, ASiteSaysWhatItSortsItsThingsInto) {
+  std::string error;
+  const auto all =
+      server().categories("Site", PhOnlineAssetKind::Model, {}, error);
+  ASSERT_EQ(all.size(), 1u) << error;
+  EXPECT_EQ(all[0].id, "chairs");
+  EXPECT_EQ(all[0].name, "Chairs");
+  EXPECT_TRUE(server()
+                  .categories("Site", PhOnlineAssetKind::Material, {}, error)
+                  .empty());
+  EXPECT_EQ(error, "no answer");
+  EXPECT_TRUE(server().categories("Other", {}, {}, error).empty());
+  EXPECT_NE(error.find("Other is not here"), std::string::npos) << error;
 }
 
 TEST_F(PhAssetSourceServerTest, TheCreditsNameEachWorkOnce) {

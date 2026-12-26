@@ -853,6 +853,34 @@ bool PhAssetServer::setOrigin(const std::string &assetPath,
   return known->second.save(known->first);
 }
 
+bool PhAssetServer::setOverride(const std::string &assetPath,
+                                const std::string &property,
+                                const PhArchive &value) {
+  if (refuseReadOnly(assetPath, "change"))
+    return false;
+  const auto known = _byPath.find(canonicalPath(assetPath));
+  // An asset with a data file of its own has its values there.
+  if (known == _byPath.end() || known->second.mode == PhAssetMode::Internal)
+    return false;
+  PhAsset &asset = known->second;
+  if (!asset.overrides.isObject())
+    asset.overrides = PhArchive::object();
+  asset.overrides[property] = value;
+  std::shared_ptr<PhResource> open;
+  {
+    std::lock_guard lock(_baselineMutex);
+    if (const auto it = _baselines.find(asset.id); it != _baselines.end())
+      open = it->second.resource.lock();
+  }
+  if (open) {
+    PhArchive one = PhArchive::object();
+    one[property] = value;
+    applyArchive(*open, one);
+    _modifiedCheckOwed = true;
+  }
+  return asset.save(known->first);
+}
+
 bool PhAssetServer::createAsset(const std::string &typeName,
                                 const std::string &assetPath,
                                 const std::string &sourceExtension,

@@ -14,6 +14,7 @@
 #include <QApplication>
 #include <QBuffer>
 #include <QImage>
+#include <QJSValue>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -25,6 +26,8 @@
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <random>
 #include <string>
 #include <thread>
@@ -43,9 +46,29 @@ class Editor : public QObject {
   Q_OBJECT
   Q_PROPERTY(bool projectOpen MEMBER projectOpen NOTIFY changed)
 public:
+  Q_INVOKABLE void requestSettings(const QString &section) { asked = section; }
+
   bool projectOpen = true;
+  QString asked; // the settings section
 signals:
   void changed();
+};
+
+// Takes the choice it is told to, where a menu would be.
+class Menu : public QObject {
+  Q_OBJECT
+public:
+  Q_INVOKABLE void showChoiceMenu(const QStringList &options, int current,
+                                  const QJSValue &done, QQuickItem *) {
+    offered = options;
+    was = current;
+    if (const auto index = options.indexOf(choice); index >= 0)
+      done.call({static_cast<int>(index)});
+  }
+
+  QString choice;
+  QStringList offered;
+  int was = -1;
 };
 
 // A hundred environments, each a red picture.
@@ -79,8 +102,40 @@ public:
                                      true}
                : PhRestrictedLicense{};
   }
+  std::vector<PhOnlineAssetLicense> licenses() const override {
+    if (!isFiltering)
+      return {};
+    return {
+        {"CC0-1.0", "CC0"}, {"CC-BY-4.0", "CC BY"}, {"NC", "CC BY-NC", true}};
+  }
+  std::vector<PhOnlineAssetSort> sorts() const override {
+    if (!isFiltering)
+      return {};
+    return {PhOnlineAssetSort::Relevance, PhOnlineAssetSort::Popular,
+            PhOnlineAssetSort::Newest, PhOnlineAssetSort::Name};
+  }
+  bool hasRealSizes() const override { return !isFiltering; }
+  std::string settingsSection() const override {
+    return isFiltering ? "SiteSettings" : "";
+  }
+  bool categories(std::optional<PhOnlineAssetKind> kind, std::stop_token,
+                  std::vector<PhOnlineAssetCategory> &categories,
+                  std::string &) override {
+    ++categoryRequests;
+    if (isFiltering && kind != PhOnlineAssetKind::Environment)
+      categories = {{"chairs", "Chairs"}, {"tables", "Tables"}};
+    return true;
+  }
+  PhOnlineAssetQuery last() {
+    std::lock_guard lock(_mutex);
+    return _last;
+  }
   bool search(const PhOnlineAssetQuery &query, std::stop_token,
               PhOnlineAssetPage &page, std::string &error) override {
+    {
+      std::lock_guard lock(_mutex);
+      _last = query;
+    }
     ++searches;
     if (fails) {
       error = "cannot reach the site";
@@ -102,7 +157,8 @@ public:
       PhOnlineAsset asset;
       asset.id = "sky" + std::to_string(i);
       asset.name = "Sky " + std::to_string(i);
-      asset.kind = PhOnlineAssetKind::Environment;
+      asset.kind = isFiltering ? PhOnlineAssetKind::Model
+                               : PhOnlineAssetKind::Environment;
       asset.picture = _picture;
       asset.origin = {"Site",
                       asset.id,
@@ -138,13 +194,18 @@ public:
   std::string version = "2026-01-01"; // of its licence
   std::atomic<bool> isSelling{false};
   std::atomic<bool> isNonCommercial{false};
+  // Its models are of any size, and there is more to choose by.
+  std::atomic<bool> isFiltering{false};
   std::atomic<int> searches{0};
+  std::atomic<int> categoryRequests{0};
   std::atomic<bool> fails{false};
   std::atomic<bool> hidesTotal{false};
   std::atomic<int> passesOver{0}; // every so many of what it has
 
 private:
   const std::string _picture;
+  std::mutex _mutex;
+  PhOnlineAssetQuery _last;
 };
 
 class PhOnlineAssetsPanelTest : public ::testing::Test {
@@ -238,6 +299,7 @@ protected:
     engine.addImageProvider("phicon", new PhIconProvider);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("editorState", &editor);
+    engine.rootContext()->setContextProperty("editor", &menu);
     engine.rootContext()->setContextProperty("onlineAssetsModel", model.get());
     QObject::connect(&engine, &QQmlEngine::warnings, &engine,
                      [this](const QList<QQmlError> &errors) {
@@ -263,6 +325,36 @@ protected:
   QQuickItem *item(const char *name) {
     return panel->findChild<QQuickItem *>(name);
   }
+  void pick(const char *name, const QString &choice) {
+    menu.choice = choice;
+    ASSERT_TRUE(QMetaObject::invokeMethod(item(name), "open"));
+    EXPECT_TRUE(menu.offered.contains(choice))
+        << menu.offered.join(", ").toStdString();
+    ASSERT_TRUE(ready());
+  }
+  // What a panel this wide shows is in it and does not lie over another.
+  void expectRowsFit(int width) {
+    panel->setSize(QSizeF(width, 420));
+    window.grabWindow();
+    for (const auto &row : {std::vector{"source", "account", "search"},
+                            std::vector{"kind", "category", "license", "sort"},
+                            std::vector{"fitsModels", "modelSizeField"}}) {
+      double end = 0.0;
+      for (const char *name : row) {
+        QQuickItem *each = item(name);
+        ASSERT_NE(each, nullptr) << name;
+        if (!each->isVisible())
+          continue;
+        const QRectF at = each->mapRectToItem(
+            panel.get(), QRectF(0.0, 0.0, each->width(), each->height()));
+        EXPECT_GE(at.left(), end) << name << " at " << width;
+        EXPECT_GT(at.width(), 20.0) << name << " at " << width;
+        end = at.right();
+      }
+      EXPECT_LE(end, width);
+    }
+    panel->setSize(QSizeF(560, 420));
+  }
   // A panel docked small has what agrees to a licence in sight too.
   void expectAnswerInSmallPanel(const char *variable) {
     panel->setSize(QSizeF(260, 190));
@@ -281,6 +373,7 @@ protected:
   std::shared_ptr<Site> site;
   PhTheme theme;
   Editor editor;
+  Menu menu;
   QWidget widget;
   std::unique_ptr<PhOnlineAssetsModel> model;
   QString added;
@@ -513,6 +606,93 @@ TEST_F(PhOnlineAssetsPanelTest, WhatIsNotForCommercialUseSaysSo) {
   EXPECT_TRUE(model->chosen().isEmpty());
   ASSERT_TRUE(ready());
   EXPECT_FALSE(isNonCommercial(1));
+}
+
+TEST_F(PhOnlineAssetsPanelTest, WhatIsListedCanBeNarrowedAndSorted) {
+  site->isFiltering = true;
+  site->isNonCommercial = true;
+  sources().addSource(site);
+  open();
+  EXPECT_FALSE(item("category")->isVisible());
+  bringUp();
+  ASSERT_TRUE(ready());
+  ASSERT_TRUE(until([this] { return !model->categories().isEmpty(); }));
+  EXPECT_TRUE(item("searchIcon")->isVisible());
+  EXPECT_EQ(item("category")->property("currentText"), "All Categories");
+  EXPECT_EQ(item("license")->property("currentText"), "All Licenses");
+  EXPECT_EQ(item("sort")->property("currentText"), "Best Match");
+  picture("PH_PANEL_IMAGE_FILTERS");
+  expectRowsFit(260);
+
+  pick("category", "Tables");
+  EXPECT_EQ(site->last().category, "tables");
+  EXPECT_EQ(item("category")->property("currentText"), "Tables");
+  pick("license", "CC BY");
+  EXPECT_EQ(site->last().license, "CC-BY-4.0");
+  EXPECT_FALSE(menu.offered.contains("CC BY-NC"));
+  pick("sort", "Newest");
+  EXPECT_EQ(site->last().sort, PhOnlineAssetSort::Newest);
+  EXPECT_EQ(site->last().category, "tables");
+
+  // The licence to agree to can be chosen once it is agreed to, and is not
+  // chosen any more once it is left out.
+  model->agreeToLicense();
+  pick("license", "CC BY-NC");
+  EXPECT_EQ(site->last().license, "NC");
+  model->leaveRestrictedOut();
+  ASSERT_TRUE(ready());
+  EXPECT_EQ(site->last().license, "");
+  EXPECT_EQ(item("license")->property("currentText"), "All Licenses");
+
+  // Each kind has categories of its own, asked for once.
+  pick("category", "All Categories");
+  EXPECT_EQ(site->last().category, "");
+  pick("category", "Tables");
+  pick("kind", "Environments");
+  EXPECT_EQ(site->last().category, "");
+  EXPECT_TRUE(until([this] { return site->categoryRequests == 2; }));
+  EXPECT_FALSE(item("category")->isVisible());
+  pick("kind", "All Kinds");
+  EXPECT_TRUE(item("category")->isVisible());
+  EXPECT_EQ(site->last().sort, PhOnlineAssetSort::Newest);
+  EXPECT_EQ(site->categoryRequests, 2);
+
+  ASSERT_TRUE(item("account")->isVisible());
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("account"), "click"));
+  EXPECT_EQ(editor.asked, "SiteSettings");
+}
+
+TEST_F(PhOnlineAssetsPanelTest, AModelOfUnknownSizeIsGivenOne) {
+  site->isFiltering = true;
+  sources().addSource(site);
+  open();
+  bringUp();
+  ASSERT_TRUE(ready());
+  EXPECT_FALSE(item("modelSize")->isVisible());
+  model->choose("sky1");
+  ASSERT_TRUE(until([this] { return model->variant() >= 0; }));
+  ASSERT_TRUE(item("modelSize")->isVisible());
+  EXPECT_TRUE(item("fitsModels")->property("checked").toBool());
+  EXPECT_DOUBLE_EQ(item("modelSizeField")->property("value").toDouble(), 1.0);
+  picture("PH_PANEL_IMAGE_SIZE");
+  expectRowsFit(260);
+  panel->setSize(QSizeF(260, 300));
+  picture("PH_PANEL_IMAGE_SIZE_SMALL");
+  panel->setSize(QSizeF(560, 420));
+
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("modelSizeField"), "commit",
+                                        Q_ARG(double, 2.5)));
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("fitsModels"), "click"));
+  EXPECT_FALSE(model->fitsModels());
+  EXPECT_FALSE(item("modelSizeField")->isEnabled());
+
+  // Remembered.
+  panel.reset();
+  model = std::make_unique<PhOnlineAssetsModel>();
+  EXPECT_FALSE(model->fitsModels());
+  EXPECT_DOUBLE_EQ(model->modelSize(), 2.5);
+  model->setFitsModels(true);
+  model->setModelSize(1.0);
 }
 
 TEST_F(PhOnlineAssetsPanelTest, FetchingCanBeCancelledAndASiteCanFail) {

@@ -4,6 +4,9 @@
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
 #include "asset/PhOnlineAssetFiles.hpp"
+#include "codec/3d/Ph3dCodec.hpp"
+#include "codec/3d/PhModelBounds.hpp"
+#include "codec/PhCodecs.hpp"
 #include "core/PhString.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhTls.hpp"
@@ -122,6 +125,17 @@ bool fetch(const std::string &url, const PhHttpClient::Headers &headers,
     return true;
   fs::remove(target, failed);
   return false;
+}
+
+// The longest side of the box around the model in `file`; 0 for none.
+float longestSideOf(const fs::path &file) {
+  const auto *codec = Ph3dCodecForExtension(textOf(file.extension()));
+  Ph3dDecodeResult model;
+  if (!codec || !codec->decode(textOf(file), model))
+    return 0.0f;
+  const PhAABB bounds = ph3dBounds(model);
+  return bounds.isValid() ? (bounds.max - bounds.min).toEigen().maxCoeff()
+                          : 0.0f;
 }
 
 struct Entry {
@@ -258,7 +272,9 @@ std::vector<PhAssetSourceInfo> PhAssetSourceServer::sources() const {
   std::vector<PhAssetSourceInfo> all;
   for (const auto &[number, source] : inOrder)
     all.push_back({source->name(), source->website(), source->credit(),
-                   source->kinds(), source->restrictedLicense()});
+                   source->kinds(), source->restrictedLicense(),
+                   source->licenses(), source->sorts(), source->hasRealSizes(),
+                   source->settingsSection()});
   return all;
 }
 
@@ -279,6 +295,22 @@ PhOnlineAssetPage PhAssetSourceServer::search(const std::string &source,
   PhOnlineAssetPage page;
   return use->search(query, use.stop(), page, error) ? page
                                                      : PhOnlineAssetPage{};
+}
+
+std::vector<PhOnlineAssetCategory>
+PhAssetSourceServer::categories(const std::string &source,
+                                std::optional<PhOnlineAssetKind> kind,
+                                std::stop_token stop, std::string &error) {
+  error.clear();
+  const Impl::Use use(*_impl, source, stop);
+  if (!use) {
+    error = Impl::gone(source);
+    return {};
+  }
+  std::vector<PhOnlineAssetCategory> found;
+  if (!use->categories(kind, use.stop(), found, error))
+    return {};
+  return found;
 }
 
 std::vector<PhOnlineAssetVariant>
@@ -379,11 +411,15 @@ std::shared_ptr<const PhOnlineAssetDownload> PhAssetSourceServer::download(
                         error) ||
       !phCombineMaps(folder, download->_variant, error))
     return nullptr;
+  // Here, where nobody waits for it: a large model takes a while to read.
+  if (asset.kind == PhOnlineAssetKind::Model && !use->hasRealSizes())
+    download->_longestSide =
+        longestSideOf(folder / PhFilePath::fromUtf8(download->_variant.main));
   return download;
 }
 
 std::string PhAssetSourceServer::bring(const PhOnlineAssetDownload &download,
-                                       std::string &error) {
+                                       std::string &error, float size) {
   error.clear();
   auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   if (!assets || !PhEngine::instance().project()) {
@@ -417,8 +453,16 @@ std::string PhAssetSourceServer::bring(const PhOnlineAssetDownload &download,
   origin.name = asset.name;
   for (const PhImportedAsset &imported : result.assets)
     assets->setOrigin(imported.assetPath, origin);
-  if (isAlone)
+  const auto bringToSize = [&](const std::string &path) {
+    if (size <= 0.0f || download.longestSide() <= 0.0f)
+      return;
+    const float scale = size / download.longestSide();
+    assets->setOverride(path, "scale", PhArchive(static_cast<double>(scale)));
+  };
+  if (isAlone) {
+    bringToSize(result.path);
     return result.path;
+  }
 
   // The asset made of one of the files.
   const fs::path folder = PhFilePath::resolve(result.path);
@@ -434,6 +478,8 @@ std::string PhAssetSourceServer::bring(const PhOnlineAssetDownload &download,
     const std::string main = assetOf(variant.main);
     if (main.empty())
       error = std::format("{} has nothing in it that can be used.", asset.name);
+    else
+      bringToSize(main);
     return main;
   }
 

@@ -26,7 +26,16 @@ Rectangle {
         case "Model":       return qsTr("Models")
         case "Material":    return qsTr("Materials")
         case "Environment": return qsTr("Environments")
-        default:            return qsTr("All")
+        default:            return qsTr("All Kinds")
+        }
+    }
+
+    function sortLabel(sort) {
+        switch (sort) {
+        case "Popular": return qsTr("Most Popular")
+        case "Newest":  return qsTr("Newest")
+        case "Name":    return qsTr("Name")
+        default:        return qsTr("Best Match")
         }
     }
 
@@ -49,6 +58,22 @@ Rectangle {
             enabled: link.url !== ""
             onTapped: onlineAssetsModel.openLink(link.url)
         }
+    }
+
+    // One of [{id, name}], or with "" all of them.
+    component Filter: PhComboField {
+        property var choices: []
+        property string all: ""
+        property string chosenId: ""
+        signal picked(string id)
+
+        labelWidth: 0
+        Layout.preferredWidth: 1
+        visible: choices.length > 0
+        model: [all].concat(choices.map(each => each.name))
+        currentIndex: chosenId === ""
+                      ? 0 : choices.findIndex(each => each.id === chosenId) + 1
+        onActivated: index => picked(index === 0 ? "" : choices[index - 1].id)
     }
 
     // Opaque cover while there is nothing to list.
@@ -79,36 +104,91 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 6
 
-            PhComboBox {
-                Layout.preferredWidth: 120
-                Layout.preferredHeight: 24
-                font.pixelSize: theme.font.size.normal
+            PhComboField {
+                objectName: "source"
+                Layout.fillWidth: false
+                Layout.preferredWidth: 100
+                labelWidth: 0
                 visible: onlineAssetsModel.sources.length > 1
                 model: onlineAssetsModel.sources
                 currentIndex: onlineAssetsModel.sources.indexOf(onlineAssetsModel.source)
                 onActivated: index => onlineAssetsModel.source = onlineAssetsModel.sources[index]
             }
-            PhComboBox {
-                objectName: "kind"
-                Layout.preferredWidth: 110
-                Layout.preferredHeight: 24
-                font.pixelSize: theme.font.size.normal
-                model: onlineAssetsModel.kinds.map(root.kindLabel)
-                currentIndex: onlineAssetsModel.kinds.indexOf(onlineAssetsModel.kind)
-                onActivated: index => onlineAssetsModel.kind = onlineAssetsModel.kinds[index]
+            PhToolButton {
+                objectName: "account"
+                implicitWidth: 24; implicitHeight: 24
+                visible: onlineAssetsModel.settingsSection !== ""
+                toolTip: qsTr("The account for %1, in the settings").arg(onlineAssetsModel.source)
+                onClicked: editorState.requestSettings(onlineAssetsModel.settingsSection)
+                Image {
+                    anchors.centerIn: parent
+                    width: 14; height: 14
+                    sourceSize: Qt.size(28, 28)
+                    source: "image://phicon/settings?color=%23cccccc"
+                }
             }
+
             PhTextField {
                 objectName: "search"
                 Layout.fillWidth: true
+                implicitHeight: 24
+                rightPadding: 24
                 placeholderText: qsTr("Search %1").arg(onlineAssetsModel.source)
                 text: onlineAssetsModel.search
                 onTextEdited: onlineAssetsModel.search = text
+                Image {
+                    objectName: "searchIcon"
+                    anchors { right: parent.right; rightMargin: 6
+                              verticalCenter: parent.verticalCenter }
+                    width: 14; height: 14
+                    sourceSize: Qt.size(28, 28)
+                    source: "image://phicon/search?color=%23777777"
+                }
             }
             PhBusyIndicator {
                 Layout.preferredWidth: 16
                 Layout.preferredHeight: 16
                 running: visible
                 visible: onlineAssetsModel.state === "searching"
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            PhComboField {
+                objectName: "kind"
+                Layout.preferredWidth: 1
+                labelWidth: 0
+                // One kind and "all" are the same.
+                visible: onlineAssetsModel.kinds.length > 2
+                model: onlineAssetsModel.kinds.map(root.kindLabel)
+                currentIndex: onlineAssetsModel.kinds.indexOf(onlineAssetsModel.kind)
+                onActivated: index => onlineAssetsModel.kind = onlineAssetsModel.kinds[index]
+            }
+            Filter {
+                objectName: "category"
+                all: qsTr("All Categories")
+                choices: onlineAssetsModel.categories
+                chosenId: onlineAssetsModel.category
+                onPicked: id => onlineAssetsModel.category = id
+            }
+            Filter {
+                objectName: "license"
+                all: qsTr("All Licenses")
+                choices: onlineAssetsModel.licenses
+                chosenId: onlineAssetsModel.license
+                onPicked: id => onlineAssetsModel.license = id
+            }
+            PhComboField {
+                objectName: "sort"
+                Layout.preferredWidth: 1
+                labelWidth: 0
+                visible: onlineAssetsModel.sorts.length > 1
+                model: onlineAssetsModel.sorts.map(root.sortLabel)
+                currentIndex: onlineAssetsModel.sorts.indexOf(onlineAssetsModel.sort)
+                onActivated: index => onlineAssetsModel.sort = onlineAssetsModel.sorts[index]
             }
         }
 
@@ -314,7 +394,9 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 color: theme.color.textMuted
-                text: qsTr("Nothing fits \"%1\"").arg(onlineAssetsModel.search)
+                text: onlineAssetsModel.search !== ""
+                      ? qsTr("Nothing fits \"%1\"").arg(onlineAssetsModel.search)
+                      : qsTr("Nothing fits what is chosen above")
             }
         }
 
@@ -366,11 +448,13 @@ Rectangle {
                     text: qsTr("Not for commercial use")
                 }
             }
-            PhComboBox {
+            PhComboField {
                 objectName: "variant"
+                // Gives way in a narrow panel.
+                Layout.minimumWidth: 60
                 Layout.preferredWidth: 120
-                Layout.preferredHeight: 24
-                font.pixelSize: theme.font.size.normal
+                Layout.maximumWidth: 120
+                labelWidth: 0
                 enabled: count > 0
                 model: onlineAssetsModel.variants.map(
                     each => each.name + "  " + root.sizeLabel(each.bytes))
@@ -383,6 +467,46 @@ Rectangle {
                 enabled: onlineAssetsModel.variant >= 0 && onlineAssetsModel.fetching === ""
                 onClicked: onlineAssetsModel.addToProject()
             }
+        }
+
+        // How large the thing is, where its file does not say.
+        RowLayout {
+            objectName: "modelSize"
+            Layout.fillWidth: true
+            visible: root.isAnyChosen && root.chosen.kind === "Model"
+                     && !onlineAssetsModel.hasRealSizes
+            spacing: 6
+            PhCheckBox {
+                id: fits
+                objectName: "fitsModels"
+                Layout.fillWidth: true
+                Layout.maximumWidth: implicitWidth
+                Component.onCompleted: contentItem.elide = Text.ElideRight
+                text: qsTr("Scale its longest side to")
+                checked: onlineAssetsModel.fitsModels
+                onToggled: {
+                    onlineAssetsModel.fitsModels = checked
+                    checked = Qt.binding(() => onlineAssetsModel.fitsModels)
+                }
+                HoverHandler { id: fitsHover }
+                PhToolTip {
+                    text: qsTr("%1 does not say how large its models are, and some come a hundred times too large. The model's Scale can be changed later in its properties.").arg(onlineAssetsModel.source)
+                    hovered: fitsHover.hovered
+                }
+            }
+            PhFloatField {
+                objectName: "modelSizeField"
+                Layout.fillWidth: false
+                Layout.preferredWidth: 60
+                enabled: onlineAssetsModel.fitsModels
+                opacity: enabled ? 1 : 0.4
+                value: onlineAssetsModel.modelSize
+                step: 0.01
+                min: 0.01; max: 1000
+                onCommit: metres => onlineAssetsModel.modelSize = metres
+            }
+            PhLabel { text: qsTr("m"); color: theme.color.textMuted }
+            Item { Layout.fillWidth: true; Layout.preferredWidth: 0 }
         }
 
         RowLayout {

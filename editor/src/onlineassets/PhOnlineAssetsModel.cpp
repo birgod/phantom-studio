@@ -17,7 +17,9 @@
 #include <QUrl>
 #include <QWidget>
 #include <algorithm>
+#include <array>
 #include <optional>
+#include <utility>
 
 namespace {
 
@@ -65,6 +67,26 @@ std::optional<PhOnlineAssetKind> kindCalled(const QString &name) {
   return std::nullopt;
 }
 
+constexpr std::array<std::pair<PhOnlineAssetSort, const char *>, 4> kSorts = {
+    {{PhOnlineAssetSort::Relevance, "Relevance"},
+     {PhOnlineAssetSort::Popular, "Popular"},
+     {PhOnlineAssetSort::Newest, "Newest"},
+     {PhOnlineAssetSort::Name, "Name"}}};
+
+QString sortName(PhOnlineAssetSort sort) {
+  for (const auto &[each, name] : kSorts)
+    if (each == sort)
+      return QString::fromLatin1(name);
+  return {};
+}
+
+std::optional<PhOnlineAssetSort> sortCalled(const QString &name) {
+  for (const auto &[sort, each] : kSorts)
+    if (name == QLatin1String(each))
+      return sort;
+  return std::nullopt;
+}
+
 // What PhEditorUiState::agreedAssetLicenses has of one.
 std::string agreementTo(const PhRestrictedLicense &license) {
   return license.name + " " + license.version;
@@ -85,6 +107,7 @@ QString inProject(const std::string &path) {
 
 PhOnlineAssetsModel::PhOnlineAssetsModel(QObject *parent)
     : QAbstractListModel(parent), _asking(std::make_unique<PhWorkLine>()),
+      _sorting(std::make_unique<PhWorkLine>()),
       _choosing(std::make_unique<PhWorkLine>()),
       _downloading(std::make_unique<PhWorkLine>()) {
   for (int i = 0; i < kPictureLines; ++i)
@@ -165,6 +188,10 @@ void PhOnlineAssetsModel::readSources() {
   _website.clear();
   _restricted = {};
   _kinds.clear();
+  _licenses.clear();
+  _sorts.clear();
+  _hasRealSizes = true;
+  _settingsSection.clear();
   for (const PhAssetSourceInfo &source : all) {
     if (fromText(source.name) != _source)
       continue;
@@ -174,11 +201,26 @@ void PhOnlineAssetsModel::readSources() {
     _kinds << QString();
     for (const PhOnlineAssetKind kind : source.kinds)
       _kinds << kindName(kind);
+    _licenses = source.licenses;
+    for (const PhOnlineAssetSort sort : source.sorts)
+      _sorts << sortName(sort);
+    _hasRealSizes = source.hasRealSizes;
+    _settingsSection = fromText(source.settingsSection);
   }
   if (!_kinds.contains(_kind))
     _kind.clear();
+  // Each site has categories of its own; a licence and an order, many have.
+  if (_source != before)
+    _category.clear();
+  if (std::ranges::none_of(licenses(), [this](const QVariant &each) {
+        return each.toMap()["id"] == _license;
+      }))
+    _license.clear();
+  if (!_sorts.contains(_sort))
+    _sort = _sorts.value(0);
   emit sourcesChanged();
   emit queryChanged(); // withRestricted is the source's
+  emit categoriesChanged();
   if (_source != before) {
     choose({});
     refresh();
@@ -189,6 +231,7 @@ void PhOnlineAssetsModel::setSource(const QString &source) {
   if (source == _source || !_sources.contains(source))
     return;
   _source = source;
+  _category.clear();
   choose({});
   readSources();
   refresh();
@@ -229,6 +272,10 @@ void PhOnlineAssetsModel::leaveRestrictedOut() {
   phPersistUiState();
   if (_chosen && _chosen->origin.isRestricted())
     choose({});
+  if (std::ranges::any_of(_licenses, [this](const auto &each) {
+        return each.isRestricted && fromText(each.id) == _license;
+      }))
+    _license.clear();
   emit queryChanged();
   refresh();
 }
@@ -237,8 +284,82 @@ void PhOnlineAssetsModel::setKind(const QString &kind) {
   if (kind == _kind)
     return;
   _kind = kind;
+  _category.clear();
+  emit queryChanged();
+  emit categoriesChanged();
+  refresh();
+}
+
+QVariantList PhOnlineAssetsModel::categories() const {
+  QVariantList all;
+  if (const auto known = _categories.find({_source, _kind});
+      known != _categories.end())
+    for (const PhOnlineAssetCategory &each : known->second)
+      all << QVariantMap{{"id", fromText(each.id)},
+                         {"name", fromText(each.name)}};
+  return all;
+}
+
+void PhOnlineAssetsModel::setCategory(const QString &id) {
+  if (id == _category)
+    return;
+  _category = id;
   emit queryChanged();
   refresh();
+}
+
+QVariantList PhOnlineAssetsModel::licenses() const {
+  const bool withAll = withRestricted();
+  QVariantList all;
+  for (const PhOnlineAssetLicense &each : _licenses)
+    if (withAll || !each.isRestricted)
+      all << QVariantMap{{"id", fromText(each.id)},
+                         {"name", fromText(each.name)}};
+  return all.size() > 1 ? all : QVariantList();
+}
+
+void PhOnlineAssetsModel::setLicense(const QString &id) {
+  if (id == _license)
+    return;
+  _license = id;
+  emit queryChanged();
+  refresh();
+}
+
+void PhOnlineAssetsModel::setSort(const QString &sort) {
+  if (sort == _sort || !_sorts.contains(sort))
+    return;
+  _sort = sort;
+  emit queryChanged();
+  refresh();
+}
+
+bool PhOnlineAssetsModel::fitsModels() const {
+  const PhEditorUiState *state = phUiState();
+  return state && state->onlineModelsFit;
+}
+
+void PhOnlineAssetsModel::setFitsModels(bool fits) {
+  PhEditorUiState *state = phUiState();
+  if (!state || state->onlineModelsFit == fits)
+    return;
+  state->onlineModelsFit = fits;
+  phPersistUiState();
+  emit modelSizeChanged();
+}
+
+double PhOnlineAssetsModel::modelSize() const {
+  const PhEditorUiState *state = phUiState();
+  return state ? state->onlineModelSize : 1.0;
+}
+
+void PhOnlineAssetsModel::setModelSize(double metres) {
+  PhEditorUiState *state = phUiState();
+  if (!state || !(metres > 0.0) || state->onlineModelSize == metres)
+    return;
+  state->onlineModelSize = metres;
+  phPersistUiState();
+  emit modelSizeChanged();
 }
 
 void PhOnlineAssetsModel::setSearch(const QString &words) {
@@ -284,8 +405,30 @@ void PhOnlineAssetsModel::refresh() {
     setState({});
     return;
   }
-  if (_isUp)
+  if (_isUp) {
     ask(0);
+    askCategories();
+  }
+}
+
+void PhOnlineAssetsModel::askCategories() {
+  const std::pair of(_source, _kind);
+  if (_categories.contains(of)) {
+    _sorting->clear();
+    return;
+  }
+  _sorting->addInstead([self = QPointer(this), sources = server(), of,
+                        source = _source.toStdString(),
+                        kind = kindCalled(_kind)](std::stop_token stop) {
+    std::string error;
+    auto found = sources->categories(source, kind, stop, error);
+    if (stop.stop_requested() || !error.empty())
+      return;
+    post(self, [found = std::move(found), of](PhOnlineAssetsModel &model) {
+      model._categories[of] = found;
+      emit model.categoriesChanged();
+    });
+  });
 }
 
 void PhOnlineAssetsModel::ask(size_t offset) {
@@ -293,6 +436,9 @@ void PhOnlineAssetsModel::ask(size_t offset) {
   PhOnlineAssetQuery query;
   query.words = _search.toStdString();
   query.kind = kindCalled(_kind);
+  query.category = _category.toStdString();
+  query.license = _license.toStdString();
+  query.sort = sortCalled(_sort);
   query.offset = offset;
   query.withRestricted = withRestricted();
   setState(QStringLiteral("searching"));
@@ -460,6 +606,8 @@ void PhOnlineAssetsModel::addToProject() {
     return;
   }
 
+  const float size =
+      !_hasRealSizes && fitsModels() ? static_cast<float>(modelSize()) : 0.0f;
   const uint64_t fetch = ++_fetch;
   _fetching = fromText(asset.name);
   _progress = 0.0;
@@ -467,7 +615,7 @@ void PhOnlineAssetsModel::addToProject() {
   emit fetchingChanged();
   _stopFetching = std::stop_source();
   _downloading->add([self = QPointer(this), sources, root, fetch, asset,
-                     variant, source = _source.toStdString(),
+                     variant, size, source = _source.toStdString(),
                      mine = _stopFetching.get_token()](std::stop_token stop) {
     // Ended by the person, and by the editor closing.
     std::stop_source either;
@@ -494,21 +642,22 @@ void PhOnlineAssetsModel::addToProject() {
         error);
     if (stop.stop_requested())
       return;
-    post(self, [download, error, root, fetch](PhOnlineAssetsModel &model) {
-      // Cancelled, and said so already.
-      if (model._fetch != fetch || model._fetching.isEmpty())
-        return;
-      if (!download)
-        return model.endFetching(fromText(error));
-      // It was for the project that was open.
-      if (projectRoot() != root)
-        return model.endFetching({});
-      std::string why;
-      const std::string path = server()->bring(*download, why);
-      model.endFetching(fromText(why));
-      if (!path.empty())
-        emit model.added(inProject(path));
-    });
+    post(self,
+         [download, error, root, fetch, size](PhOnlineAssetsModel &model) {
+           // Cancelled, and said so already.
+           if (model._fetch != fetch || model._fetching.isEmpty())
+             return;
+           if (!download)
+             return model.endFetching(fromText(error));
+           // It was for the project that was open.
+           if (projectRoot() != root)
+             return model.endFetching({});
+           std::string why;
+           const std::string path = server()->bring(*download, why, size);
+           model.endFetching(fromText(why));
+           if (!path.empty())
+             emit model.added(inProject(path));
+         });
   });
 }
 

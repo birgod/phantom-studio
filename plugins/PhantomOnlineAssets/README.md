@@ -33,7 +33,7 @@ The API is the one the site's own add-ons use. It has no public description, so 
 
 ## Sketchfab
 
-Anybody can search it, but it gives a model only to who has an account there, which is free. Sign in on the site, copy the API token from [its settings](https://sketchfab.com/settings/password), and put it in Settings > Credentials as the secret `Sketchfab`. It stays on this machine and is sent to Sketchfab alone.
+Anybody can search it, but it gives a model only to who has an account there, which is free. Sign in on the site, copy the API token from [its settings](https://sketchfab.com/settings/password), and put it in **Settings > Online Assets**: the gear beside the site in the panel opens that page. It stays on this machine and is sent to Sketchfab alone. A token kept as the secret `Sketchfab` in Settings > Credentials, or given with `--secret`, is used when that field is empty.
 
 Shown are the models that may be used in any work, sold or not: CC0, CC BY and CC BY-SA. Those that may not be changed and those under Sketchfab's own licences are left out. What the two others ask for:
 
@@ -45,13 +45,17 @@ Models that are not for commercial use (CC BY-NC and CC BY-NC-SA) are left out a
 - Not to be used in work that is mainly for commercial advantage or payment, whether the model is changed or not. Work for a client, a paid show and an application that is sold are most likely that; studies, tests and a hobby are most likely not. The licence draws no exact line, so ask the author when in doubt: they may allow it.
 - An export of a project with one of them is made, with a warning that names it, and `credits.txt` says it of each. Before a project becomes paid work, look for `isNonCommercial = true` in its `.asset` files, or at that warning, and replace what is there.
 
+A model from Sketchfab is in whatever units its author had in mind, and the site does not say which: one may come out a kilometre long. So the panel has the longest side of what you add made 1 m, or the size you give there, or leaves it as it is if you untick that. The other three sites have their models in metres, and nothing is done to those.
+
+The size is the **Scale** property of the model's asset, not its file, and any other model has that property too. Changing it is for the models placed from then on; those in a scene already keep the size they have there.
+
 ## Credits
 
 An export has a `credits.txt` beside the program when anything in the project is from one of these sites: what it is called, by whom, where it is from, its licence, and whether that allows no commercial use. A show whose audience never sees that file may need the credits somewhere else too.
 
 ## Adding one
 
-Turn the plugin on in Settings > Plugins and open the Online Assets panel. Pick a size and press **Add to Project**. It goes under `assets://Online Assets`:
+Turn the plugin on in Settings > Plugins and open the Online Assets panel. Under the search field you can narrow the list down to a category and, where a site has several, a licence, and choose what comes first. Pick a size and press **Add to Project**. It goes under `assets://Online Assets`:
 
 | | |
 |---|---|
@@ -75,6 +79,8 @@ Nothing is asked of a site before the panel is opened.
 ## Another site
 
 Implement `PhAssetSource` (engine/src/asset/PhAssetSource.hpp) and hand it to `PhAssetSourceServer::addSource`. The site is then in the panel with the others. If it has assets that nobody may take out of a work, or that are not for commercial use, `restrictedLicense()` says what is to be agreed to, and `PhAssetOrigin::isProtected` or `isNonCommercial` marks each of them.
+
+The rest is there for a site that has it: `categories()`, `licenses()` and `sorts()` are what the panel offers to narrow and sort the list by, `hasRealSizes()` says no where a model may be of any size, and `settingsSection()` names the settings section its account is given in.
 
 ## Dependencies
 

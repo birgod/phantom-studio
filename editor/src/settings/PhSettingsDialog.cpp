@@ -16,10 +16,17 @@
 
 namespace {
 QPointer<QDialog> g_settingsDialog;
-}
+QPointer<PhSettingsModel> g_settingsModel;
 
-void phShowSettingsDialog(QWidget *parent) {
+void showSection(const QString &section) {
+  if (g_settingsModel && !section.isEmpty())
+    g_settingsModel->setCurrentSection(section);
+}
+} // namespace
+
+void phShowSettingsDialog(QWidget *parent, const QString &section) {
   if (g_settingsDialog) {
+    showSection(section);
     g_settingsDialog->show();
     g_settingsDialog->raise();
     g_settingsDialog->activateWindow();
@@ -44,6 +51,7 @@ void phShowSettingsDialog(QWidget *parent) {
   // first) would be deleted first and every `settingsModel.x` binding would
   // re-evaluate against null on the way out.
   auto *model = new PhSettingsModel(view);
+  g_settingsModel = model;
   // Parented alongside the settings model, for the same reason: a section page
   // (PhMeta::SettingsPage) binds to it and must not outlive its bindings.
   auto *plugins = new PhPluginModel(view);
@@ -62,6 +70,7 @@ void phShowSettingsDialog(QWidget *parent) {
   ctx->setContextProperty("outputBindingModel", outputBindings);
   ctx->setContextProperty("audioMixModel", audioMix);
   view->setSource(QUrl("qrc:/src/settings/SettingsWindow.qml"));
+  showSection(section); // after the page chose its first one
 
   auto *layout = new QVBoxLayout(dialog);
   layout->setContentsMargins(0, 0, 0, 0);

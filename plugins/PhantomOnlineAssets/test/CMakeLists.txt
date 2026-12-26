@@ -2,6 +2,7 @@ add_executable(PhantomOnlineAssetsTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomOnlineAssetsTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAmbientCg.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhBlendKit.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhOnlineAssetsSettings.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPolyHaven.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhSiteApi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhSketchfab.cpp

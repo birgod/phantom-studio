@@ -138,6 +138,12 @@ public:
 
   // Say where an asset is from, and write that into its .asset.
   bool setOrigin(const std::string &assetPath, const PhAssetOrigin &origin);
+  // Say what a property of an imported asset is in place of what its file
+  // gives, and write that into its .asset, as saveOverrides() would once it is
+  // edited: without reading the file, however large it is. What is open of it
+  // has the value too.
+  bool setOverride(const std::string &assetPath, const std::string &property,
+                   const PhArchive &value);
 
   // Create a blank .asset of the given type at assetPath.
   //

@@ -93,17 +93,45 @@ PhHttpClient::Headers PhAmbientCg::headers() const {
   return {{"User-Agent", _userAgent}};
 }
 
+bool PhAmbientCg::categories(std::optional<PhOnlineAssetKind> kind,
+                             std::stop_token stop,
+                             std::vector<PhOnlineAssetCategory> &categories,
+                             std::string &error) {
+  PhArchive answer;
+  if (!phAskSite(_api, "/api/v3/categories", headers(), std::move(stop), answer,
+                 error))
+    return false;
+  if (!answer.isArray()) {
+    error = std::format("{} did not answer as it should", _api);
+    return false;
+  }
+  for (const PhArchive &said : answer.elements()) {
+    const std::string type = said.value("type", "");
+    const std::string id = said.value("id", "");
+    const auto of = std::ranges::find(kKinds, type, &Kind::type);
+    if (of != kKinds.end() && (!kind || of->kind == *kind) && !id.empty())
+      categories.push_back({id, said.value("title", id.c_str())});
+  }
+  phSortCategories(categories);
+  return true;
+}
+
 bool PhAmbientCg::search(const PhOnlineAssetQuery &query, std::stop_token stop,
                          PhOnlineAssetPage &page, std::string &error) {
   std::string types;
   for (const Kind &each : kKinds)
     if (!query.kind || *query.kind == each.kind)
       types += (types.empty() ? "" : ",") + std::string(each.type);
-  const std::string path = std::format(
-      "/api/v3/assets?type={}&q={}&sort=popular&limit={}&offset={}"
+  std::string path = std::format(
+      "/api/v3/assets?type={}&q={}&sort={}&limit={}&offset={}"
       "&include=type,title,url,tags,thumbnails",
       types, phUrlEncode(query.words),
+      query.sort == PhOnlineAssetSort::Newest ? "latest"
+      : query.sort == PhOnlineAssetSort::Name ? "alphabet"
+                                              : "popular",
       std::clamp(query.limit, size_t{1}, kMostAtOnce), query.offset);
+  if (!query.category.empty())
+    path += "&category=" + phUrlEncode(query.category);
   PhArchive answer;
   if (!phAskSite(_api, path, headers(), std::move(stop), answer, error))
     return false;

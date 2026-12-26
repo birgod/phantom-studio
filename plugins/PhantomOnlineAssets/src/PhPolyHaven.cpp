@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <format>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <utility>
 
@@ -47,6 +48,19 @@ PhOnlineAssetFile fileOf(const PhArchive &said, std::string path) {
 std::string nameInUrl(const std::string &url) {
   const std::string path = url.substr(0, url.find_first_of("?#"));
   return phUrlDecode(path.substr(path.rfind('/') + 1));
+}
+
+// "collection: the_shed": "Collection: The Shed".
+std::string titleOf(std::string id) {
+  bool isStart = true;
+  for (char &c : id) {
+    if (c == '_')
+      c = ' ';
+    if (isStart && c >= 'a' && c <= 'z')
+      c = static_cast<char>(c - 'a' + 'A');
+    isStart = c == ' ' || c == '-';
+  }
+  return id;
 }
 
 // The first of these formats a size of something comes in.
@@ -115,15 +129,34 @@ bool PhPolyHaven::readList(std::stop_token stop, std::string &error) {
     each.text = asset.name + "\n" + said.value("category", "");
     for (const std::string &tag : asset.tags)
       each.text += "\n" + tag;
-    for (const std::string &category : phTextsOf(said["categories"]))
+    each.categories = phTextsOf(said["categories"]);
+    for (const std::string &category : each.categories)
       each.text += "\n" + category;
     each.text = PhString::toLower(each.text);
     each.downloads = said.value<int64_t>("download_count", 0);
+    each.published = said.value<int64_t>("date_published", 0);
     list.push_back(std::move(each));
   }
   std::ranges::stable_sort(list, std::ranges::greater{}, &Listed::downloads);
   _list = std::move(list);
   _readAt = now;
+  return true;
+}
+
+bool PhPolyHaven::categories(std::optional<PhOnlineAssetKind> kind,
+                             std::stop_token stop,
+                             std::vector<PhOnlineAssetCategory> &categories,
+                             std::string &error) {
+  std::lock_guard lock(_mutex);
+  if (!readList(std::move(stop), error))
+    return false;
+  std::set<std::string> ids;
+  for (const Listed &each : _list)
+    if (!kind || each.asset.kind == *kind)
+      ids.insert(each.categories.begin(), each.categories.end());
+  for (const std::string &id : ids)
+    categories.push_back({id, titleOf(id)});
+  phSortCategories(categories);
   return true;
 }
 
@@ -140,6 +173,9 @@ bool PhPolyHaven::search(const PhOnlineAssetQuery &query, std::stop_token stop,
   for (const Listed &each : _list) {
     if (query.kind && each.asset.kind != *query.kind)
       continue;
+    if (!query.category.empty() &&
+        std::ranges::count(each.categories, query.category) == 0)
+      continue;
     const auto isIn = [&](const std::string &text) {
       return std::ranges::all_of(words, [&](std::string_view word) {
         return text.find(word) != std::string::npos;
@@ -151,6 +187,21 @@ bool PhPolyHaven::search(const PhOnlineAssetQuery &query, std::stop_token stop,
       others.push_back(&each);
   }
   called.insert(called.end(), others.begin(), others.end());
+  switch (query.sort.value_or(PhOnlineAssetSort::Relevance)) {
+  case PhOnlineAssetSort::Relevance:
+    break;
+  case PhOnlineAssetSort::Popular:
+    std::ranges::stable_sort(called, std::ranges::greater{},
+                             &Listed::downloads);
+    break;
+  case PhOnlineAssetSort::Newest:
+    std::ranges::stable_sort(called, std::ranges::greater{},
+                             &Listed::published);
+    break;
+  case PhOnlineAssetSort::Name:
+    std::ranges::stable_sort(called, {}, &Listed::name);
+    break;
+  }
   page.total = called.size();
   for (size_t i = query.offset;
        i < called.size() && page.assets.size() < query.limit; ++i)

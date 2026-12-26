@@ -562,8 +562,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           &PhMainWindow::requestSceneOpen);
   connect(_editorState, &PhEditorState::scenePlaybackRequested, this,
           &PhMainWindow::controlScenePlayback);
-  connect(_editorState, &PhEditorState::settingsRequested, this,
-          [this] { phShowSettingsDialog(this); });
+  connect(
+      _editorState, &PhEditorState::settingsRequested, this,
+      [this](const QString &section) { phShowSettingsDialog(this, section); });
   PhLog::addSink(std::make_shared<PhQtLogSink>(_logModel));
 
   _assetModel = new PhAssetBrowserModel(this);

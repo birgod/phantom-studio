@@ -21,6 +21,7 @@ constexpr const char *kFileType = "gltf_godot";
 
 constexpr const char *kLicenses = "https://www.blendkit.com/docs/licenses/";
 constexpr const char *kRoyaltyFree = "BlendKit Royalty Free";
+constexpr const char *kCc0 = "CC0-1.0";
 
 const PhArchive *modelFile(const PhArchive &asset) {
   if (const PhArchive *files = asset.find("files"); files && files->isArray())
@@ -68,8 +69,37 @@ PhRestrictedLicense PhBlendKit::restrictedLicense() const {
       .isProtected = true};
 }
 
+std::vector<PhOnlineAssetLicense> PhBlendKit::licenses() const {
+  return {{kCc0, "CC0"}, {kRoyaltyFree, "Royalty Free", true}};
+}
+
 PhHttpClient::Headers PhBlendKit::headers() const {
   return {{"User-Agent", _userAgent}};
+}
+
+// They are a tree, for each type of asset one: those right under the models,
+// which hold what is further down as well.
+bool PhBlendKit::categories(std::optional<PhOnlineAssetKind>,
+                            std::stop_token stop,
+                            std::vector<PhOnlineAssetCategory> &categories,
+                            std::string &error) {
+  PhArchive answer;
+  if (!phAskSite(_api, "/api/v1/categories/", headers(), std::move(stop),
+                 answer, error))
+    return false;
+  if (const PhArchive *types = resultsOf(answer))
+    for (const PhArchive &type : types->elements()) {
+      const PhArchive *children = type.find("children");
+      if (type.value("slug", "") != "model" || !children ||
+          !children->isArray())
+        continue;
+      for (const PhArchive &said : children->elements())
+        if (const std::string id = said.value("slug", "");
+            !id.empty() && said.value("active", true))
+          categories.push_back({id, said.value("name", id.c_str())});
+    }
+  phSortCategories(categories);
+  return true;
 }
 
 bool PhBlendKit::search(const PhOnlineAssetQuery &query, std::stop_token stop,
@@ -79,12 +109,23 @@ bool PhBlendKit::search(const PhOnlineAssetQuery &query, std::stop_token stop,
   std::ranges::replace_if(
       words, [](char c) { return c == '+' || c == ':'; }, ' ');
   const size_t size = std::clamp(query.limit, size_t{1}, kMostAtOnce);
+  std::string license;
+  if (query.license == kRoyaltyFree)
+    license = "+license:royalty_free";
+  else if (query.license == kCc0 || !query.withRestricted)
+    license = "+license:cc_zero";
+  std::string rest;
+  if (!query.category.empty())
+    rest += "+category_subtree:" + phUrlEncode(query.category);
+  if (query.sort == PhOnlineAssetSort::Popular)
+    rest += "+order:-downloads";
+  else if (query.sort == PhOnlineAssetSort::Newest)
+    rest += "+order:-created";
   const std::string path =
       std::format("/api/v1/search/?query={}+asset_type:model{}+is_free:true"
-                  "+verification_status:validated+sexualizedContent:false"
+                  "+verification_status:validated+sexualizedContent:false{}"
                   "&page_size={}&page={}",
-                  phUrlEncode(PhString::trim(words)),
-                  query.withRestricted ? "" : "+license:cc_zero", size,
+                  phUrlEncode(PhString::trim(words)), license, rest, size,
                   query.offset / size + 1);
   PhArchive answer;
   if (!phAskSite(_api, path, headers(), std::move(stop), answer, error))
@@ -123,7 +164,7 @@ bool PhBlendKit::search(const PhOnlineAssetQuery &query, std::stop_token stop,
         author && author->isObject())
       if (std::string who = author->value("fullName", ""); !who.empty())
         asset.origin.authors = {std::move(who)};
-    asset.origin.license = isRoyaltyFree ? kRoyaltyFree : "CC0-1.0";
+    asset.origin.license = isRoyaltyFree ? kRoyaltyFree : kCc0;
     asset.origin.licenseUrl = kLicenses;
     asset.origin.isProtected = isRoyaltyFree;
     page.assets.push_back(std::move(asset));

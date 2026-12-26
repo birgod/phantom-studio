@@ -30,11 +30,38 @@ struct PhOnlineAsset {
   PhAssetOrigin origin;
 };
 
+// What comes first in a list.
+enum class PhOnlineAssetSort : uint8_t {
+  Relevance, // what fits the words best; without any, as the site has it
+  Popular,
+  Newest,
+  Name,
+};
+
+// One of the groups a site sorts its things into.
+struct PhOnlineAssetCategory {
+  std::string id;
+  std::string name;
+};
+
+// A licence some of a site's things are under.
+struct PhOnlineAssetLicense {
+  std::string id; // as PhAssetOrigin::license has it
+  std::string name;
+  // Of PhAssetSource::restrictedLicense().
+  bool isRestricted = false;
+};
+
 struct PhOnlineAssetQuery {
   // All of them are to fit. Empty: what the site would show first.
   std::string words;
   // None for every kind.
   std::optional<PhOnlineAssetKind> kind;
+  // Ids of PhAssetSource::categories() and licenses(). Empty for all.
+  std::string category;
+  std::string license;
+  // One of PhAssetSource::sorts(). None for the first of them.
+  std::optional<PhOnlineAssetSort> sort;
   size_t offset = 0;
   size_t limit = 60;
   // Also those of PhAssetSource::restrictedLicense(). Whoever asks for them
@@ -127,21 +154,38 @@ public:
   virtual std::string credit() const { return {}; }
   virtual std::vector<PhOnlineAssetKind> kinds() const = 0;
   virtual PhRestrictedLicense restrictedLicense() const { return {}; }
+  // What there is to choose from, if anything. Empty where all is under one.
+  virtual std::vector<PhOnlineAssetLicense> licenses() const { return {}; }
+  // The orders it can list in, the one it does by itself first.
+  virtual std::vector<PhOnlineAssetSort> sorts() const { return {}; }
+  // Whether a model is as large as the thing it shows. False where that is up
+  // to who made it: what comes from there may be brought to a size.
+  virtual bool hasRealSizes() const { return true; }
+  // The settings section (its reflected name) an account there is given in.
+  // Empty for a site that needs none.
+  virtual std::string settingsSection() const { return {}; }
   // What every request to the site carries, those for files too: nothing
   // secret, a file may be at another host.
   virtual PhHttpClient::Headers headers() const { return {}; }
 
-  // Both ask the network and wait. False, with `error`, when there is no
+  // These ask the network and wait. False, with `error`, when there is no
   // answer; soon after `stop` is asked.
   virtual bool search(const PhOnlineAssetQuery &query, std::stop_token stop,
                       PhOnlineAssetPage &page, std::string &error) = 0;
+  // Those things of `kind` are in, or of any kind, by their names. Every one
+  // may be asked for as PhOnlineAssetQuery::category with that kind.
+  virtual bool categories(std::optional<PhOnlineAssetKind> /*kind*/,
+                          std::stop_token, std::vector<PhOnlineAssetCategory> &,
+                          std::string & /*error*/) {
+    return true;
+  }
   // The smallest first.
   virtual bool variants(const PhOnlineAsset &asset, std::stop_token stop,
                         std::vector<PhOnlineAssetVariant> &variants,
                         std::string &error) = 0;
   // Right before `file` is fetched: puts its address in `url`, and its size if
   // it is another, for a site that gives one only to who is about to use it.
-  // Asks the network, like the two above.
+  // Asks the network, like those above.
   virtual bool locate(PhOnlineAssetFile &, std::stop_token, std::string &) {
     return true;
   }

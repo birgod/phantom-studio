@@ -2,6 +2,7 @@
 
 #include <asset/PhAssetSource.hpp>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,8 +23,15 @@ public:
   std::string website() const override { return "https://ambientcg.com"; }
   std::string credit() const override { return "Assets from ambientCG.com"; }
   std::vector<PhOnlineAssetKind> kinds() const override;
+  std::vector<PhOnlineAssetSort> sorts() const override {
+    return {PhOnlineAssetSort::Popular, PhOnlineAssetSort::Newest,
+            PhOnlineAssetSort::Name};
+  }
   PhHttpClient::Headers headers() const override;
 
+  bool categories(std::optional<PhOnlineAssetKind> kind, std::stop_token stop,
+                  std::vector<PhOnlineAssetCategory> &categories,
+                  std::string &error) override;
   bool search(const PhOnlineAssetQuery &query, std::stop_token stop,
               PhOnlineAssetPage &page, std::string &error) override;
   bool variants(const PhOnlineAsset &asset, std::stop_token stop,

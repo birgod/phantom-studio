@@ -10,9 +10,11 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <stop_token>
 #include <string>
+#include <utility>
 #include <vector>
 
 class PhWorkLine;
@@ -40,6 +42,29 @@ class PH_EDITOR_API PhOnlineAssetsModel : public QAbstractListModel {
   Q_PROPERTY(QStringList kinds READ kinds NOTIFY sourcesChanged)
   Q_PROPERTY(QString kind READ kind WRITE setKind NOTIFY queryChanged)
   Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY queryChanged)
+  // [{id, name}] of the kind, once the source has said them; `category` is an
+  // id, or "" for all of them.
+  Q_PROPERTY(QVariantList categories READ categories NOTIFY categoriesChanged)
+  Q_PROPERTY(
+      QString category READ category WRITE setCategory NOTIFY queryChanged)
+  // [{id, name}], where there is more than one to choose from: the restricted
+  // ones once they are agreed to. `license` is an id, or "" for all of them.
+  Q_PROPERTY(QVariantList licenses READ licenses NOTIFY queryChanged)
+  Q_PROPERTY(QString license READ license WRITE setLicense NOTIFY queryChanged)
+  // What the source can list by: "Relevance", "Popular", "Newest", "Name".
+  Q_PROPERTY(QStringList sorts READ sorts NOTIFY sourcesChanged)
+  Q_PROPERTY(QString sort READ sort WRITE setSort NOTIFY queryChanged)
+
+  // False where a model's file does not say how large the thing is: with
+  // `fitsModels` its longest side is then made `modelSize` metres as it is
+  // added. Both are remembered.
+  Q_PROPERTY(bool hasRealSizes READ hasRealSizes NOTIFY sourcesChanged)
+  Q_PROPERTY(bool fitsModels READ fitsModels WRITE setFitsModels NOTIFY
+                 modelSizeChanged)
+  Q_PROPERTY(double modelSize READ modelSize WRITE setModelSize NOTIFY
+                 modelSizeChanged)
+  // The settings section the source's account is given in; "" for none.
+  Q_PROPERTY(QString settingsSection READ settingsSection NOTIFY sourcesChanged)
 
   // "", "searching", "ready" or "failed", and then `error`.
   Q_PROPERTY(QString state READ state NOTIFY stateChanged)
@@ -95,6 +120,21 @@ public:
   void setKind(const QString &kind);
   QString search() const { return _search; }
   void setSearch(const QString &words);
+  QVariantList categories() const;
+  QString category() const { return _category; }
+  void setCategory(const QString &id);
+  QVariantList licenses() const;
+  QString license() const { return _license; }
+  void setLicense(const QString &id);
+  QStringList sorts() const { return _sorts; }
+  QString sort() const { return _sort; }
+  void setSort(const QString &sort);
+  bool hasRealSizes() const { return _hasRealSizes; }
+  bool fitsModels() const;
+  void setFitsModels(bool fits);
+  double modelSize() const;
+  void setModelSize(double metres);
+  QString settingsSection() const { return _settingsSection; }
   QString state() const { return _state; }
   QString error() const { return _error; }
   int total() const { return _total; }
@@ -127,6 +167,8 @@ public:
 signals:
   void sourcesChanged();
   void queryChanged();
+  void categoriesChanged();
+  void modelSizeChanged();
   void stateChanged();
   void chosenChanged();
   void fetchingChanged();
@@ -144,6 +186,8 @@ private:
 
   void readSources();
   void ask(size_t offset);
+  // Unless they are known. A source that does not answer has none to show.
+  void askCategories();
   void showPage(PhOnlineAssetPage page, size_t offset);
   void showVariants(std::vector<PhOnlineAssetVariant> variants);
   void endFetching(const QString &error);
@@ -157,6 +201,16 @@ private:
   QStringList _kinds;
   QString _kind;
   QString _search;
+  // What the sources said, by their name and the kind.
+  std::map<std::pair<QString, QString>, std::vector<PhOnlineAssetCategory>>
+      _categories;
+  QString _category;
+  std::vector<PhOnlineAssetLicense> _licenses;
+  QString _license;
+  QStringList _sorts;
+  QString _sort;
+  bool _hasRealSizes = true;
+  QString _settingsSection;
   QString _state;
   QString _error;
   int _total = 0;
@@ -184,6 +238,7 @@ private:
   uint64_t _connection = 0;
   // Declared last: joined first, while what they post back to still exists.
   std::unique_ptr<PhWorkLine> _asking;
+  std::unique_ptr<PhWorkLine> _sorting; // the categories
   std::unique_ptr<PhWorkLine> _choosing;
   std::unique_ptr<PhWorkLine> _downloading;
   std::vector<std::unique_ptr<PhWorkLine>> _picturing;

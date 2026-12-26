@@ -1,7 +1,9 @@
 #include "PhSiteApi.hpp"
 
+#include <core/PhString.hpp>
 #include <core/PhVersion.hpp>
 
+#include <algorithm>
 #include <format>
 #include <utility>
 
@@ -27,7 +29,7 @@ bool phAskSite(const std::string &api, const std::string &path,
   }
   bool isJson = false;
   answer = PhArchive::fromJson(response.body, &isJson);
-  if (!isJson || !answer.isObject()) {
+  if (!isJson || !(answer.isObject() || answer.isArray())) {
     error = std::format("{}{} did not answer as it should", api, path);
     return false;
   }
@@ -41,4 +43,10 @@ std::vector<std::string> phTextsOf(const PhArchive &list) {
       if (each.isString())
         texts.push_back(each.asString());
   return texts;
+}
+
+void phSortCategories(std::vector<PhOnlineAssetCategory> &categories) {
+  std::ranges::sort(categories, {}, [](const PhOnlineAssetCategory &each) {
+    return PhString::toLower(each.name);
+  });
 }

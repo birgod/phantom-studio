@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,7 +17,6 @@
 // agreed to it also what is not for commercial use: CC BY-NC and CC BY-NC-SA.
 class PhSketchfab : public PhAssetSource {
 public:
-  // Also what the token is called among this machine's secrets.
   static constexpr const char *kName = "Sketchfab";
 
   // Another address, another program's name and a token given here are for a
@@ -31,8 +31,21 @@ public:
     return {PhOnlineAssetKind::Model};
   }
   PhRestrictedLicense restrictedLicense() const override;
+  std::vector<PhOnlineAssetLicense> licenses() const override;
+  std::vector<PhOnlineAssetSort> sorts() const override {
+    return {PhOnlineAssetSort::Relevance, PhOnlineAssetSort::Popular,
+            PhOnlineAssetSort::Newest};
+  }
+  // Each is in the units its author drew it in, and nothing says which.
+  bool hasRealSizes() const override { return false; }
+  std::string settingsSection() const override {
+    return "OnlineAssetsSettings";
+  }
   PhHttpClient::Headers headers() const override;
 
+  bool categories(std::optional<PhOnlineAssetKind> kind, std::stop_token stop,
+                  std::vector<PhOnlineAssetCategory> &categories,
+                  std::string &error) override;
   bool search(const PhOnlineAssetQuery &query, std::stop_token stop,
               PhOnlineAssetPage &page, std::string &error) override;
   bool variants(const PhOnlineAsset &asset, std::stop_token stop,

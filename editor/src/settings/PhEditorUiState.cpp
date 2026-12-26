@@ -100,5 +100,9 @@ PH_REGISTRATION {
                 &PhEditorUiState::packageApprovedProjects)
       .meta(PhMeta::EditorVisible, false)
       .property("agreedAssetLicenses", &PhEditorUiState::agreedAssetLicenses)
+      .meta(PhMeta::EditorVisible, false)
+      .property("onlineModelsFit", &PhEditorUiState::onlineModelsFit)
+      .meta(PhMeta::EditorVisible, false)
+      .property("onlineModelSize", &PhEditorUiState::onlineModelSize)
       .meta(PhMeta::EditorVisible, false);
 }

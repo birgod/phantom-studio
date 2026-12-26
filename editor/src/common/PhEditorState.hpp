@@ -91,7 +91,10 @@ public:
   Q_INVOKABLE void requestWorkbenchMenu(const QString &id) {
     emit workbenchMenuRequested(id);
   }
-  Q_INVOKABLE void requestSettings() { emit settingsRequested(); }
+  // At a section, by its reflected name, or wherever they open by themselves.
+  Q_INVOKABLE void requestSettings(const QString &section = {}) {
+    emit settingsRequested(section);
+  }
   // A new scene of `typeName` in the project's assets, opened.
   Q_INVOKABLE void requestNewScene(const QString &typeName) {
     emit newSceneRequested(typeName);
@@ -130,7 +133,7 @@ signals:
   void dockWorkbenchRequested();
   void newWorkbenchRequested();
   void workbenchMenuRequested(const QString &id);
-  void settingsRequested();
+  void settingsRequested(const QString &section);
   void newSceneRequested(const QString &typeName);
   void openSceneRequested(const QString &path);
   void scenePlaybackRequested(const QString &sceneId, const QString &action);

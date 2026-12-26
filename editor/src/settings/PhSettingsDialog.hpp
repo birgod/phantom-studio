@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QString>
+
 class QWidget;
 
 // Opens the settings window: a native, resizable, non-modal QDialog hosting
@@ -9,4 +11,6 @@ class QWidget;
 // are written straight to their scope's file, so there is nothing to confirm
 // and no reason to block the rest of the editor while they are open.
 // Calling it again raises the existing window instead of opening a second one.
-void phShowSettingsDialog(QWidget *parent);
+// `section`: the one to show, by its reflected name; empty for the one it is
+// at.
+void phShowSettingsDialog(QWidget *parent, const QString &section = {});

@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,8 +29,15 @@ public:
   std::string website() const override { return "https://polyhaven.com"; }
   std::string credit() const override { return "Powered by Poly Haven"; }
   std::vector<PhOnlineAssetKind> kinds() const override;
+  std::vector<PhOnlineAssetSort> sorts() const override {
+    return {PhOnlineAssetSort::Relevance, PhOnlineAssetSort::Popular,
+            PhOnlineAssetSort::Newest, PhOnlineAssetSort::Name};
+  }
   PhHttpClient::Headers headers() const override;
 
+  bool categories(std::optional<PhOnlineAssetKind> kind, std::stop_token stop,
+                  std::vector<PhOnlineAssetCategory> &categories,
+                  std::string &error) override;
   bool search(const PhOnlineAssetQuery &query, std::stop_token stop,
               PhOnlineAssetPage &page, std::string &error) override;
   bool variants(const PhOnlineAsset &asset, std::stop_token stop,
@@ -41,7 +49,9 @@ private:
     PhOnlineAsset asset;
     std::string name; // in lower case
     std::string text; // all there is to look for words in, in lower case
+    std::vector<std::string> categories;
     int64_t downloads = 0;
+    int64_t published = 0; // seconds since 1970
   };
 
   // Under _mutex.

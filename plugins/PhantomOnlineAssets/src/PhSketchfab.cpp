@@ -2,7 +2,7 @@
 
 #include <core/PhString.hpp>
 #include <network/PhUrl.hpp>
-#include <settings/PhCredentialSettings.hpp>
+#include "PhOnlineAssetsSettings.hpp"
 #include "PhSiteApi.hpp"
 
 #include <algorithm>
@@ -15,23 +15,26 @@
 namespace {
 
 struct License {
-  const char *label; // as a search has it
+  const char *label; // as a search says it
+  const char *slug;  // as one asks for it
   const char *id;    // SPDX's
+  const char *name;
   const char *url;
   bool isNonCommercial = false;
 };
 // Left out: those that allow no changes, and the site's own.
 constexpr std::array<License, 5> kLicenses = {
-    {{"CC0 Public Domain", "CC0-1.0",
+    {{"CC0 Public Domain", "cc0", "CC0-1.0", "CC0",
       "https://creativecommons.org/publicdomain/zero/1.0/"},
-     {"CC Attribution", "CC-BY-4.0",
+     {"CC Attribution", "by", "CC-BY-4.0", "CC BY",
       "https://creativecommons.org/licenses/by/4.0/"},
-     {"CC Attribution-ShareAlike", "CC-BY-SA-4.0",
+     {"CC Attribution-ShareAlike", "by-sa", "CC-BY-SA-4.0", "CC BY-SA",
       "https://creativecommons.org/licenses/by-sa/4.0/"},
-     {"CC Attribution-NonCommercial", "CC-BY-NC-4.0",
+     {"CC Attribution-NonCommercial", "by-nc", "CC-BY-NC-4.0", "CC BY-NC",
       "https://creativecommons.org/licenses/by-nc/4.0/", true},
-     {"CC Attribution-NonCommercial-ShareAlike", "CC-BY-NC-SA-4.0",
-      "https://creativecommons.org/licenses/by-nc-sa/4.0/", true}}};
+     {"CC Attribution-NonCommercial-ShareAlike", "by-nc-sa", "CC-BY-NC-SA-4.0",
+      "CC BY-NC-SA", "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      true}}};
 
 // The API gives 24 in one answer, and some of them are passed over: it is asked
 // this often at most to fill a page.
@@ -76,17 +79,50 @@ PhRestrictedLicense PhSketchfab::restrictedLicense() const {
       .isNonCommercial = true};
 }
 
+std::vector<PhOnlineAssetLicense> PhSketchfab::licenses() const {
+  std::vector<PhOnlineAssetLicense> licenses;
+  for (const License &each : kLicenses)
+    licenses.push_back({each.id, each.name, each.isNonCommercial});
+  return licenses;
+}
+
 PhHttpClient::Headers PhSketchfab::headers() const {
   return {{"User-Agent", _userAgent}};
 }
 
+bool PhSketchfab::categories(std::optional<PhOnlineAssetKind>,
+                             std::stop_token stop,
+                             std::vector<PhOnlineAssetCategory> &categories,
+                             std::string &error) {
+  PhArchive answer;
+  if (!phAskSite(_api, "/v3/categories", headers(), std::move(stop), answer,
+                 error))
+    return false;
+  if (const PhArchive *results = answer.find("results");
+      results && results->isArray())
+    for (const PhArchive &said : results->elements())
+      if (const std::string id = said.value("slug", ""); !id.empty())
+        categories.push_back({id, said.value("name", id.c_str())});
+  phSortCategories(categories);
+  return true;
+}
+
 bool PhSketchfab::search(const PhOnlineAssetQuery &query, std::stop_token stop,
                          PhOnlineAssetPage &page, std::string &error) {
+  std::string path = "/v3/search?type=models&downloadable=true";
+  if (!query.words.empty())
+    path += "&q=" + phUrlEncode(query.words);
+  if (query.sort == PhOnlineAssetSort::Newest)
+    path += "&sort_by=-publishedAt";
+  else if (query.sort == PhOnlineAssetSort::Popular || query.words.empty())
+    path += "&sort_by=-likeCount";
+  if (!query.category.empty())
+    path += "&categories=" + phUrlEncode(query.category);
   // It takes one licence or none: the others are passed over below.
-  const std::string path =
-      "/v3/search?type=models&downloadable=true" +
-      (query.words.empty() ? "&sort_by=-likeCount"
-                           : "&q=" + phUrlEncode(query.words));
+  if (const auto license =
+          std::ranges::find(kLicenses, query.license, &License::id);
+      license != kLicenses.end())
+    path += std::string("&license=") + license->slug;
   page.next = query.offset;
   for (int answers = 0; answers < kMostAnswers; ++answers) {
     if (!addAnswer(path, query.withRestricted, stop, page, error))
@@ -180,13 +216,12 @@ bool PhSketchfab::variants(const PhOnlineAsset &asset, std::stop_token,
 
 bool PhSketchfab::locate(PhOnlineAssetFile &file, std::stop_token stop,
                          std::string &error) {
-  const std::string token(
-      PhString::trim(_token.empty() ? phSecret(kName).value_or("") : _token));
+  const std::string token = _token.empty() ? phSketchfabToken() : _token;
   if (token.empty()) {
     error = std::format(
-        "{0} gives models only to who has an account there: copy your API "
-        "token from https://sketchfab.com/settings/password into Settings > "
-        "Credentials, as the secret '{0}'",
+        "{} gives models only to who has an account there: copy your API token "
+        "from https://sketchfab.com/settings/password into Settings > Online "
+        "Assets",
         kName);
     return false;
   }
@@ -197,9 +232,8 @@ bool PhSketchfab::locate(PhOnlineAssetFile &file, std::stop_token stop,
   if (!phAskSite(_api, phSplitUrl(file.url).second, signedIn, std::move(stop),
                  answer, error)) {
     if (error.ends_with("answered 401"))
-      error = std::format("{0} does not know the API token in the secret "
-                          "'{0}' (Settings > Credentials)",
-                          kName);
+      error = std::format(
+          "{} does not know the API token in Settings > Online Assets", kName);
     return false;
   }
   const PhArchive &gltf = std::as_const(answer)["gltf"];

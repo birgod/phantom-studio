@@ -2,6 +2,7 @@
 
 #include <asset/PhAssetSource.hpp>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -27,8 +28,16 @@ public:
     return {PhOnlineAssetKind::Model};
   }
   PhRestrictedLicense restrictedLicense() const override;
+  std::vector<PhOnlineAssetLicense> licenses() const override;
+  std::vector<PhOnlineAssetSort> sorts() const override {
+    return {PhOnlineAssetSort::Relevance, PhOnlineAssetSort::Popular,
+            PhOnlineAssetSort::Newest};
+  }
   PhHttpClient::Headers headers() const override;
 
+  bool categories(std::optional<PhOnlineAssetKind> kind, std::stop_token stop,
+                  std::vector<PhOnlineAssetCategory> &categories,
+                  std::string &error) override;
   bool search(const PhOnlineAssetQuery &query, std::stop_token stop,
               PhOnlineAssetPage &page, std::string &error) override;
   bool variants(const PhOnlineAsset &asset, std::stop_token stop,

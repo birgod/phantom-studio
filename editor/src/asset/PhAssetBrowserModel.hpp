@@ -420,7 +420,7 @@ private:
   int _selectedRow = -1;
   PhSelectionSet _selection;
   QString _searchText;
-  double _viewZoom = 1.0;
+  double _viewZoom = 0.4;
   int _sortKey = SortName;
   bool _sortAscending = true;
   QStringList _cutPaths;
