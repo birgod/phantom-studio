@@ -961,3 +961,193 @@ TEST(PhSensorRecording, WhoIsThereAsWhatIsRememberedBeginsIsInIt) {
   ASSERT_EQ(played.latest()->objects.size(), 1u);
   EXPECT_NEAR(played.latest()->objects[0].position.x(), 0.25f, 1e-5f);
 }
+
+namespace {
+
+// Each of what `sensor` says between the start and the end of a take, as a
+// playback says it again.
+template <typename Frame>
+std::vector<std::shared_ptr<const Frame>>
+takenAndPlayed(const std::string &name, const std::vector<Frame> &frames,
+               std::shared_ptr<PhSensorOf<Frame>> *into = nullptr) {
+  const auto file = testFile(name);
+  std::string error;
+  PhSensorOf<Frame> sensor(name, 64);
+  PhSensorRecordingWriter writer;
+  EXPECT_TRUE(writer.open(file, "Test", "Test", error)) << error;
+  EXPECT_TRUE(writer.record(sensor));
+  for (const Frame &frame : frames)
+    sensor.publish(frame);
+  EXPECT_TRUE(writer.record(sensor));
+  writer.close();
+  if (const char *dump = std::getenv("PHANTOM_SENSOR_RECORDING_DUMP"))
+    std::filesystem::copy_file(
+        file, std::filesystem::path(dump) / name,
+        std::filesystem::copy_options::overwrite_existing);
+
+  PhSensorRecordingReader reader;
+  EXPECT_TRUE(reader.open(file, error)) << error;
+  std::vector<std::shared_ptr<const Frame>> played;
+  const auto codec = phSensorRecordingCodec(Frame::kKind);
+  if (!codec || reader.sensors().size() != 1)
+    return played;
+  auto to =
+      std::static_pointer_cast<PhSensorOf<Frame>>(codec->makeSensor(name));
+  reader.read(0, [&](size_t, int64_t, uint64_t sequence,
+                     std::span<const std::byte> data) {
+    EXPECT_TRUE(codec->play(*to, data, sequence));
+    played.push_back(to->latest());
+    // Cut short anywhere, it is not read.
+    PhSensorOf<Frame> none(name);
+    EXPECT_FALSE(codec->play(none, data.first(data.size() - 1), 0));
+    return true;
+  });
+  if (into)
+    *into = to;
+  return played;
+}
+
+} // namespace
+
+// ROS's axes are x forward, y left, z up: what is a metre to the right of a
+// tracker is at y = -1, and a turn to the right about the way up is negative
+// about z.
+TEST(PhSensorRecording, APoseIsWrittenInRosAxes) {
+  PhPoseFrame frame;
+  frame.position = PhVector3f(1.0f, 2.0f, 3.0f);
+  frame.rotation = PhQuaternionf(PhVector3f(0.0f, 1.0f, 0.0f), 0.5f);
+  const auto played = takenAndPlayed<PhPoseFrame>("pose.mcap", {frame});
+  ASSERT_EQ(played.size(), 1u);
+  EXPECT_EQ(played[0]->position, frame.position);
+  EXPECT_FLOAT_EQ(played[0]->rotation.w(), frame.rotation.w());
+  EXPECT_FLOAT_EQ(played[0]->rotation.y(), frame.rotation.y());
+
+  PhPoseSensor sensor("Pose");
+  sensor.publish(frame);
+  const auto codec = phSensorRecordingCodec("Pose");
+  EXPECT_STREQ(codec->schemaName(), "geometry_msgs/msg/PoseStamped");
+  uint64_t seen = 0;
+  std::vector<PhRecordedSample> samples;
+  codec->take(sensor, seen, "pose", 0, samples);
+  ASSERT_EQ(samples.size(), 1u);
+  PhCdrReader cdr(samples[0].data);
+  phReadRosHeader(cdr);
+  const double wanted[7] = {
+      3.0, -1.0, 2.0, 0.0, 0.0, -std::sin(0.25f), std::cos(0.25f)};
+  for (const double each : wanted)
+    EXPECT_NEAR(cdr.read<double>(), each, 1e-6);
+}
+
+TEST(PhSensorRecording, ARangeAndALensReadBack) {
+  PhRangeFrame range;
+  range.range = 1.25f;
+  range.minRange = 0.1f;
+  range.maxRange = 4.0f;
+  const auto ranges = takenAndPlayed<PhRangeFrame>("range.mcap", {range});
+  ASSERT_EQ(ranges.size(), 1u);
+  EXPECT_EQ(ranges[0]->range, 1.25f);
+  EXPECT_EQ(ranges[0]->minRange, 0.1f);
+  EXPECT_EQ(ranges[0]->maxRange, 4.0f);
+
+  PhLensEncoderFrame lens;
+  lens.zoom = 0.25f;
+  lens.focus = 0.5f;
+  lens.iris = 0.75f;
+  lens.hasIris = true;
+  const auto lenses = takenAndPlayed<PhLensEncoderFrame>("lens.mcap", {lens});
+  ASSERT_EQ(lenses.size(), 1u);
+  EXPECT_EQ(lenses[0]->zoom, 0.25f);
+  EXPECT_EQ(lenses[0]->focus, 0.5f);
+  EXPECT_EQ(lenses[0]->iris, 0.75f);
+  EXPECT_TRUE(lenses[0]->hasIris);
+}
+
+TEST(PhSensorRecording, ATimecodeKeepsItsRateAndStopsWithTheTake) {
+  std::vector<PhTimecodeFrame> frames(3);
+  frames[0].timecode = PhTimecode(1, 2, 3, 4, PhFrameRate::Fps_2997, true);
+  frames[0].timecode.setUserBits(0x12345678u);
+  frames[1].timecode = PhTimecode(23, 59, 59, 24, PhFrameRate::Fps_25);
+  frames[1].speed = -0.5;
+  frames[2].timecode = PhTimecode(0, 0, 1, 2, PhFrameRate::Fps_Custom);
+  frames[2].timecode.setCustomFps(12.5f);
+  std::shared_ptr<PhTimecodeSensor> sensor;
+  const auto played = takenAndPlayed("timecode.mcap", frames, &sensor);
+  ASSERT_EQ(played.size(), 3u);
+  for (size_t i = 0; i < 3; ++i) {
+    const PhTimecode &is = played[i]->timecode, &was = frames[i].timecode;
+    EXPECT_EQ(is.rate(), was.rate()) << i;
+    EXPECT_EQ(is.dropFrame(), was.dropFrame()) << i;
+    EXPECT_EQ(is.toFrameNumber(), was.toFrameNumber()) << i;
+    EXPECT_EQ(is.userBits(), was.userBits()) << i;
+    EXPECT_EQ(played[i]->speed, frames[i].speed) << i;
+    EXPECT_TRUE(played[i]->running) << i;
+  }
+  EXPECT_FLOAT_EQ(played[2]->timecode.customFps(), 12.5f);
+  phSensorRecordingCodec("Timecode")->rest(*sensor);
+  EXPECT_FALSE(sensor->latest()->running);
+  EXPECT_EQ(sensor->latest()->timecode.seconds(), 1);
+}
+
+TEST(PhSensorRecording, ACardLiesThereUntilTheTakeEnds) {
+  PhTagFrame frame;
+  frame.present = true;
+  frame.tag = {"04A1B2C3", PhRfidTechnology::Felica, "Card", {45, 4, 0}};
+  std::shared_ptr<PhTagSensor> sensor;
+  const auto played = takenAndPlayed<PhTagFrame>("tag.mcap", {frame}, &sensor);
+  ASSERT_EQ(played.size(), 1u);
+  EXPECT_TRUE(played[0]->present);
+  EXPECT_EQ(played[0]->tag, frame.tag);
+  phSensorRecordingCodec("Tag")->rest(*sensor);
+  EXPECT_FALSE(sensor->latest()->present);
+  EXPECT_EQ(sensor->latest()->tag.uid, "04A1B2C3") << "which one left";
+
+  // One that was put there before the take is in it.
+  PhTagSensor reader("Tag", 8);
+  reader.publish(frame);
+  EXPECT_TRUE(phSensorRecordingCodec("Tag")->standing(reader, "tag", 5));
+  frame.present = false;
+  reader.publish(frame);
+  EXPECT_FALSE(phSensorRecordingCodec("Tag")->standing(reader, "tag", 5));
+}
+
+TEST(PhSensorRecording, ABodyAndAFaceReadBack) {
+  auto joints = std::make_shared<std::vector<PhSkeletonJoint>>();
+  joints->push_back({"hips", -1, PhVector3f(0.0f, 1.0f, 0.0f)});
+  joints->push_back({"spine", 0, PhVector3f(0.0f, 1.2f, 0.1f),
+                     PhQuaternionf(PhVector3f(1.0f, 0.0f, 0.0f), 0.3f)});
+  std::vector<PhSkeletonFrame> bodies(3);
+  for (size_t i = 0; i < bodies.size(); ++i) {
+    bodies[i].joints = joints;
+    bodies[i].positions = {PhVector3f(0.1f * float(i), 1.0f, 0.0f),
+                           PhVector3f(0.0f, 1.2f, 0.3f)};
+    bodies[i].rotations = {
+        PhQuaternionf(PhVector3f(0.0f, 0.0f, 1.0f), 0.1f * float(i)),
+        PhQuaternionf::Identity()};
+  }
+  bodies[1].rotations.clear(); // points only
+  bodies[1].confidence = {1.0f, 0.5f};
+  auto others = std::make_shared<std::vector<PhSkeletonJoint>>(*joints);
+  others->back().name = "chest";
+  bodies[2].joints = others;
+  const auto played = takenAndPlayed("skeleton.mcap", bodies);
+  ASSERT_EQ(played.size(), 3u);
+  ASSERT_EQ(played[0]->joints->size(), 2u);
+  EXPECT_EQ((*played[0]->joints)[1].name, "spine");
+  EXPECT_EQ((*played[0]->joints)[1].parent, 0);
+  EXPECT_EQ((*played[0]->joints)[1].restPosition, (*joints)[1].restPosition);
+  EXPECT_EQ((*played[0]->joints)[1].restRotation.x(),
+            (*joints)[1].restRotation.x());
+  EXPECT_EQ(played[0]->joints, played[1]->joints) << "the same one";
+  EXPECT_NE(played[1]->joints, played[2]->joints) << "another";
+  EXPECT_TRUE(played[1]->rotations.empty());
+  EXPECT_EQ(played[1]->confidence, bodies[1].confidence);
+  EXPECT_EQ(played[2]->positions, bodies[2].positions);
+  EXPECT_EQ(played[2]->rotations[0].z(), bodies[2].rotations[0].z());
+
+  PhExpressionFrame face;
+  face.weights = {{"aa", 0.5f}, {"blink", 1.0f}};
+  const auto faces =
+      takenAndPlayed<PhExpressionFrame>("expressions.mcap", {face});
+  ASSERT_EQ(faces.size(), 1u);
+  EXPECT_EQ(faces[0]->weights, face.weights);
+}
