@@ -29,6 +29,7 @@ find_package(pugixml REQUIRED CONFIG GLOBAL)
 find_package(freetype REQUIRED CONFIG)
 find_package(harfbuzz REQUIRED CONFIG)
 find_package(sheenbidi REQUIRED CONFIG)
+find_package(libunibreak REQUIRED CONFIG)
 # Linux uses the system's fontconfig: Qt loads it into the same process, and it
 # reads the system's fonts.conf and cache, which a copy of another version
 # misreads. Through pkg-config: find_package would also take a Conan-generated
@@ -339,6 +340,8 @@ target_link_libraries(PhEngine
         Freetype::Freetype
         harfbuzz::harfbuzz
         sheenbidi::sheenbidi
+        # Its headers are only for the file below.
+        $<LINK_ONLY:libunibreak::libunibreak>
         Fontconfig::Fontconfig
         # Its headers are only for the two files below.
         $<LINK_ONLY:thorvg::internal>
@@ -375,6 +378,10 @@ set_source_files_properties(
     PROPERTIES
         INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:thorvg::thorvg,INTERFACE_INCLUDE_DIRECTORIES>;$<TARGET_PROPERTY:thorvg::internal,INTERFACE_INCLUDE_DIRECTORIES>"
         COMPILE_DEFINITIONS "TVG_STATIC;NOMINMAX")
+set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/font/PhTextLayout.cpp
+    PROPERTIES
+        INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:libunibreak::libunibreak,INTERFACE_INCLUDE_DIRECTORIES>")
 # Without type information, as ThorVG is (see its header). The precompiled
 # header has it.
 if(NOT MSVC)

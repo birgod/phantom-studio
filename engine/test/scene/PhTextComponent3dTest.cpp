@@ -178,6 +178,27 @@ TEST_F(PhTextComponent3dTest, SaysWhatIsWrong) {
 
 // Every letter there is on a keyboard and a few with many strokes, thin ones
 // next to thick ones, with more taken off than some have.
+TEST_F(PhTextComponent3dTest, GoesOnInTheNextLineAndDown) {
+  text->setText("one two three");
+  const PhAABB one = drawn()->localBounds();
+  const float wide = one.max.x() - one.min.x(),
+              high = one.max.y() - one.min.y();
+  text->setWrapLength(wide * 0.7f);
+  const PhAABB two = drawn()->localBounds();
+  EXPECT_LE(two.max.x() - two.min.x(), wide * 0.7f);
+  EXPECT_GT(two.max.y() - two.min.y(), high * 1.5f);
+  text->setWrapLength(0.0f);
+
+  text->setVertical(true);
+  text->setAlign(PhTextAlign::Left);
+  const PhAABB down = drawn()->localBounds();
+  EXPECT_NEAR(down.max.y() - down.min.y(), wide, wide * 0.02f);
+  EXPECT_NEAR(down.max.x(), -down.min.x(), 0.1f);
+  EXPECT_LE(down.max.y(), 0.02f) << "it begins at the node";
+  text->setAlign(PhTextAlign::Right);
+  EXPECT_GE(drawn()->localBounds().min.y(), -0.02f) << "and ends there";
+}
+
 TEST_F(PhTextComponent3dTest, EveryLetterIsClosed) {
   const auto face = PhPanelPainter::systemFace();
   std::vector<char32_t> letters;

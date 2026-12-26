@@ -66,6 +66,10 @@ struct PhGlyphBitmap {
 // face creation is serialized process-wide (PhFontLibrary).
 class PH_API PhFontFace {
 public:
+  // How far above the baseline the top is of the square, one em wide, that a
+  // Chinese or Japanese letter fills.
+  static constexpr float kSquareTop = 0.88f;
+
   PhFontFace();
   ~PhFontFace();
 
@@ -109,6 +113,12 @@ public:
   std::vector<PhShapedGlyph> shape(std::span<const char32_t> text, size_t from,
                                    size_t count, uint32_t script,
                                    bool isRightToLeft, bool ligatures) const;
+  // The same for a line that goes down, of characters that stand upright in it:
+  // `advance` is downwards, and `x` and `y` are off a pen in the middle of the
+  // line. Brackets and such are as the font has them for that, if it has.
+  std::vector<PhShapedGlyph> shapeDown(std::span<const char32_t> text,
+                                       size_t from, size_t count,
+                                       uint32_t script, bool ligatures) const;
 
 private:
   struct Impl;

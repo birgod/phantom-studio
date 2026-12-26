@@ -250,4 +250,249 @@ TEST_F(PhTextShapingTest, NothingAndEmptyLinesHavePlacesToo) {
   ASSERT_EQ(phLayoutText(_font, "\U000F0000").glyphs.size(), 1u);
 }
 
+// ── Lines no longer than they may be ────────────────────────────────────────
+
+PhTextSettings wrapped(float length, PhTextAlign align = PhTextAlign::Left) {
+  PhTextSettings settings;
+  settings.wrapLength = length;
+  settings.align = align;
+  return settings;
+}
+// The characters of each line, one after the other as they are read.
+std::vector<std::u32string> linesOf(const PhTextLayout &layout) {
+  std::vector<std::pair<uint32_t, const PhPositionedGlyph *>> order;
+  for (const PhPositionedGlyph &glyph : layout.glyphs)
+    order.emplace_back(glyph.cluster, &glyph);
+  std::ranges::stable_sort(order, {},
+                           [](const auto &each) { return each.first; });
+  std::vector<std::u32string> lines(layout.lineCount);
+  for (const auto &[cluster, glyph] : order)
+    lines[glyph->line] += glyph->codepoint;
+  return lines;
+}
+using Lines = std::vector<std::u32string>;
+
+TEST_F(PhFontTest, WordsGoOnInTheNextLine) {
+  const float hello = phLayoutText(_font, "hello").width;
+  const std::string text = "hello hello  hello";
+  const PhTextLayout two = phLayoutText(_font, text, wrapped(hello * 2.5f));
+  EXPECT_EQ(linesOf(two), (Lines{U"hello hello", U"hello"}));
+  // As wide as it may be, and not as it is.
+  EXPECT_FLOAT_EQ(two.width, hello * 2.5f);
+  EXPECT_NEAR(two.glyphs[11].baseline, -_font.metrics().lineHeight, 1e-5f);
+  EXPECT_FLOAT_EQ(two.glyphs[11].x, two.glyphs[0].x);
+  // Which it was of the text is as before.
+  EXPECT_EQ(two.glyphs[11].cluster, 13u);
+  // Just as long is not too long, and the spaces behind it do not count.
+  EXPECT_EQ(linesOf(phLayoutText(_font, text, wrapped(hello))),
+            (Lines{U"hello", U"hello", U"hello"}));
+  EXPECT_EQ(phLayoutText(_font, "hello   ", wrapped(hello)).lineCount, 1);
+  // Aligned within that width.
+  const PhTextLayout right =
+      phLayoutText(_font, "hello", wrapped(hello * 3, PhTextAlign::Right));
+  EXPECT_NEAR(right.glyphs[0].x, two.glyphs[0].x + hello * 2, 1e-5f);
+  // With none, or one that is never reached, nothing is another.
+  EXPECT_EQ(phLayoutText(_font, text, wrapped(0)).width,
+            phLayoutText(_font, text).width);
+  EXPECT_EQ(linesOf(phLayoutText(_font, text, wrapped(1000))),
+            Lines{U"hello hello  hello"});
+}
+
+TEST_F(PhFontTest, WhatIsTooLongByItselfIsTakenApart) {
+  const float m = phLayoutText(_font, "m").width;
+  EXPECT_EQ(linesOf(phLayoutText(_font, "a mmmmm a", wrapped(m * 2.2f))),
+            (Lines{U"a", U"mm", U"mm", U"m a"}));
+  // A letter there has to be in each.
+  EXPECT_EQ(linesOf(phLayoutText(_font, "mmm", wrapped(m * 0.1f))),
+            (Lines{U"m", U"m", U"m"}));
+  // Its mark is not a letter.
+  const PhTextLayout marked = phLayoutText(_font, "m\u0323m", wrapped(m));
+  EXPECT_EQ(marked.lineCount, 2);
+  // What is asked for by hand stays, and an empty line is one.
+  EXPECT_EQ(linesOf(phLayoutText(_font, "a\n\nmmm\n", wrapped(m * 2.2f))),
+            (Lines{U"a", U"", U"mm", U"m", U""}));
+  EXPECT_EQ(phLayoutText(_font, "   ", wrapped(m * 0.1f)).lineCount, 1);
+  EXPECT_EQ(phLayoutText(_font, "", wrapped(m)).lineCount, 1);
+  PhTextSettings apart = wrapped(m * 2.2f);
+  apart.letterSpacing = m * 0.5f;
+  EXPECT_EQ(phLayoutText(_font, "mm", apart).lineCount, 2);
+}
+
+TEST_F(PhTextShapingTest, EachLineGoesTheWayItIsReadByItself) {
+  // Two words of Hebrew, the first of which is above the other.
+  const std::string text = "\u05D0\u05D1 \u05D2\u05D3";
+  const float word = phLayoutText(_font, "\u05D0\u05D1").width;
+  EXPECT_EQ(clustersOf(phLayoutText(_font, text)), (Clusters{4, 3, 2, 1, 0}));
+  EXPECT_EQ(clustersOf(phLayoutText(_font, text, wrapped(word * 1.4f))),
+            (Clusters{1, 0, 4, 3}));
+}
+
+// ── Chinese and Japanese ────────────────────────────────────────────────────
+
+class PhJapaneseTextTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    if (!_font.open("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"))
+      GTEST_SKIP() << "no Noto Sans CJK on host";
+  }
+  static PhTextSettings down(float length = 0.0f) {
+    PhTextSettings settings;
+    settings.isVertical = true;
+    settings.wrapLength = length;
+    return settings;
+  }
+  // The middle of what is drawn of a glyph, where it stands.
+  PhVector2f middleOf(const PhPositionedGlyph &glyph) const {
+    PhVector2f least(1e9f, 1e9f), most(-1e9f, -1e9f);
+    for (const auto &contour : _font.glyphContours(glyph.glyph))
+      for (const PhVector2f &p : contour) {
+        const auto &[a, b, c, d] = glyph.shape;
+        const PhVector2f at(glyph.x + a * p.x() + c * p.y(),
+                            glyph.y + b * p.x() + d * p.y());
+        least = {std::min(least.x(), at.x()), std::min(least.y(), at.y())};
+        most = {std::max(most.x(), at.x()), std::max(most.y(), at.y())};
+      }
+    return PhVector2f((least + most) * 0.5f);
+  }
+  static bool lies(const PhPositionedGlyph &glyph) {
+    return glyph.shape == std::array<float, 4>{0.0f, -1.0f, 1.0f, 0.0f};
+  }
+  static bool stands(const PhPositionedGlyph &glyph) {
+    return glyph.shape[1] == 0.0f && glyph.shape[3] == 1.0f;
+  }
+  PhFontFace _font;
+};
+
+TEST_F(PhJapaneseTextTest, NoLineBeginsOrEndsWithWhatMayNotBeThere) {
+  EXPECT_EQ(linesOf(phLayoutText(_font, "春夏秋冬春夏", wrapped(4))),
+            (Lines{U"春夏秋冬", U"春夏"}));
+  // A full stop, a small letter and a long sound take the one before along.
+  EXPECT_EQ(linesOf(phLayoutText(_font, "春夏秋冬。春", wrapped(4))),
+            (Lines{U"春夏秋", U"冬。春"}));
+  EXPECT_EQ(linesOf(phLayoutText(_font, "あいうしゃ", wrapped(4))),
+            (Lines{U"あいう", U"しゃ"}));
+  EXPECT_EQ(linesOf(phLayoutText(_font, "アイウキー", wrapped(4))),
+            (Lines{U"アイウ", U"キー"}));
+  // A bracket goes with what is in it.
+  EXPECT_EQ(linesOf(phLayoutText(_font, "春夏秋「冬」", wrapped(4))),
+            (Lines{U"春夏秋", U"「冬」"}));
+  // Words of Latin letters within are not taken apart, nor numbers.
+  EXPECT_EQ(linesOf(phLayoutText(_font, "春夏秋stage冬", wrapped(4))),
+            (Lines{U"春夏秋", U"stage冬"}));
+  // One that is set in stays so.
+  EXPECT_EQ(linesOf(phLayoutText(_font, "　春夏秋冬", wrapped(4))),
+            (Lines{U"　春夏秋", U"冬"}));
+}
+
+TEST_F(PhJapaneseTextTest, LinesGoDownAndFromRightToLeft) {
+  const PhTextLayout two = phLayoutText(_font, "春夏\n秋", down());
+  ASSERT_EQ(two.glyphs.size(), 3u);
+  EXPECT_TRUE(two.isVertical);
+  const PhFontMetrics &m = _font.metrics();
+  EXPECT_FLOAT_EQ(two.height, 2.0f);
+  EXPECT_NEAR(two.width, m.ascent - m.descent + m.lineHeight, 1e-5f);
+  EXPECT_FLOAT_EQ(two.top, 0.0f);
+  // Each in the middle of a square of its own, one below the other.
+  const PhVector2f spring = middleOf(two.glyphs[0]),
+                   summer = middleOf(two.glyphs[1]),
+                   autumn = middleOf(two.glyphs[2]);
+  EXPECT_NEAR(spring.y(), -0.5f, 0.05f);
+  EXPECT_NEAR(summer.y(), -1.5f, 0.05f);
+  EXPECT_NEAR(autumn.y(), -0.5f, 0.05f);
+  EXPECT_NEAR(spring.x(), two.glyphs[0].baseline, 0.05f);
+  EXPECT_NEAR(spring.x() - autumn.x(), m.lineHeight, 0.05f);
+  EXPECT_FLOAT_EQ(two.glyphs[1].along, 1.0f);
+  EXPECT_EQ(two.glyphs[2].line, 1);
+  EXPECT_NEAR(two.lastBaseline, two.glyphs[2].baseline, 1e-5f);
+
+  // Right is the bottom.
+  PhTextSettings settings = down();
+  settings.align = PhTextAlign::Right;
+  const PhTextLayout ends = phLayoutText(_font, "春夏\n秋", settings);
+  EXPECT_NEAR(middleOf(ends.glyphs[2]).y(), -1.5f, 0.05f);
+  EXPECT_FLOAT_EQ(ends.glyphs[2].along, 1.0f);
+
+  EXPECT_EQ(linesOf(phLayoutText(_font, "春夏秋冬。春", down(4))),
+            (Lines{U"春夏秋", U"冬。春"}));
+}
+
+TEST_F(PhJapaneseTextTest, SomeAreOthersInLinesThatGoDown) {
+  const PhTextLayout across = phLayoutText(_font, "「ー。っ"),
+                     along = phLayoutText(_font, "「ー。っ", down());
+  ASSERT_EQ(along.glyphs.size(), 4u);
+  for (size_t i = 0; i < 4; ++i) {
+    EXPECT_NE(along.glyphs[i].glyph, across.glyphs[i].glyph) << i;
+    EXPECT_TRUE(stands(along.glyphs[i])) << i;
+  }
+  // A full stop is at the upper right of its square.
+  const PhVector2f stop = middleOf(along.glyphs[2]);
+  EXPECT_GT(stop.x(), along.glyphs[2].baseline + 0.2f);
+  EXPECT_GT(stop.y(), -2.5f);
+}
+
+TEST_F(PhJapaneseTextTest, LatinLettersLieAndShortNumbersStand) {
+  const PhTextLayout text = phLayoutText(_font, "春AB夏", down());
+  ASSERT_EQ(text.glyphs.size(), 4u);
+  EXPECT_TRUE(stands(text.glyphs[0]));
+  EXPECT_TRUE(lies(text.glyphs[1]));
+  EXPECT_TRUE(lies(text.glyphs[2]));
+  EXPECT_TRUE(stands(text.glyphs[3]));
+  // Read from top to bottom, in the middle of the line.
+  EXPECT_LT(middleOf(text.glyphs[2]).y(), middleOf(text.glyphs[1]).y());
+  EXPECT_NEAR(middleOf(text.glyphs[1]).x(), text.glyphs[1].baseline, 0.02f);
+  EXPECT_NEAR(text.height, 2.0f + phLayoutText(_font, "AB").width, 1e-4f);
+
+  const PhTextLayout date = phLayoutText(_font, "2026年12月5日", down());
+  ASSERT_EQ(date.glyphs.size(), 10u);
+  EXPECT_TRUE(lies(date.glyphs[0])); // too long
+  const PhPositionedGlyph &one = date.glyphs[5], &two = date.glyphs[6];
+  EXPECT_TRUE(stands(one));
+  EXPECT_TRUE(stands(two));
+  // Side by side, no wider than a letter, and as one of them.
+  EXPECT_EQ(one.cluster, two.cluster);
+  EXPECT_LT(middleOf(one).x(), middleOf(two).x());
+  EXPECT_NEAR(middleOf(one).y(), middleOf(two).y(), 0.02f);
+  EXPECT_NEAR((middleOf(one).x() + middleOf(two).x()) * 0.5f, one.baseline,
+              0.05f);
+  EXPECT_FLOAT_EQ(one.advance + two.advance, 1.0f);
+  EXPECT_LE(one.shape[0], 1.0f);
+  EXPECT_TRUE(stands(date.glyphs[8]));
+  EXPECT_NEAR(middleOf(date.glyphs[8]).x(), one.baseline, 0.05f);
+
+  PhTextSettings none = down();
+  none.uprightDigits = 0;
+  EXPECT_TRUE(lies(phLayoutText(_font, "12月", none).glyphs[0]));
+  // Of a word, or with a point in it, they lie as the rest does.
+  EXPECT_TRUE(lies(phLayoutText(_font, "A4", down()).glyphs[1]));
+  EXPECT_TRUE(lies(phLayoutText(_font, "3.5度", down()).glyphs[0]));
+  EXPECT_TRUE(stands(phLayoutText(_font, "春 12 夏", down()).glyphs[2]));
+}
+
+TEST_F(PhFontTest, AFontWithoutSuchLinesHasThemToo) {
+  // None of these has what a font says of them, nor brackets for them.
+  PhTextSettings settings;
+  settings.isVertical = true;
+  const PhTextLayout text = phLayoutText(_font, "\u00A9\u2122\nab", settings);
+  ASSERT_EQ(text.glyphs.size(), 4u);
+  EXPECT_FLOAT_EQ(text.glyphs[0].advance, 1.0f);
+  EXPECT_FLOAT_EQ(text.glyphs[1].y, text.glyphs[0].y - 1.0f);
+  EXPECT_NEAR(text.glyphs[0].x +
+                  _font.glyphMetrics(text.glyphs[0].glyph).advance * 0.5f,
+              text.glyphs[0].baseline, 1e-5f);
+  EXPECT_FLOAT_EQ(text.glyphs[2].shape[1], -1.0f);
+}
+
+TEST(PhTextDownTest, ALetterMadeOfPartsIsWhereTheOthersAre) {
+  // Of this font most are, and each has the place of one of its parts.
+  PhFontFace font;
+  if (!font.open("/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf"))
+    GTEST_SKIP() << "no Droid Sans Fallback on host";
+  PhTextSettings settings;
+  settings.isVertical = true;
+  const PhTextLayout text = phLayoutText(font, "吾輩は猫", settings);
+  ASSERT_EQ(text.glyphs.size(), 4u);
+  for (const PhPositionedGlyph &glyph : text.glyphs)
+    EXPECT_NEAR(glyph.y + glyph.along, -0.86f, 0.02f) << glyph.cluster;
+}
+
 } // namespace

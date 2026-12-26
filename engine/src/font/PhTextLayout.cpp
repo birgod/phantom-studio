@@ -1,11 +1,14 @@
 #include "font/PhTextLayout.hpp"
 
+#include "font/PhVerticalOrientation.hpp"
+
 #include <algorithm>
 #include <optional>
 #include <span>
 #include <utility>
 
 #include <SheenBidi/SheenBidi.h>
+#include <linebreak.h>
 
 std::vector<char32_t> phDecodeUtf8(const std::string &utf8) {
   std::vector<char32_t> out;
@@ -56,116 +59,428 @@ struct Run {
   bool isRightToLeft = false;
 };
 
-// Those of a line, from left to right.
-std::vector<Run> runsOf(std::span<const char32_t> line) {
-  constexpr char32_t kFirstRightToLeft = 0x590;
-  std::vector<Run> ways;
-  if (line.empty())
-    return ways;
-  SBCodepointSequence sequence{SBStringEncodingUTF32, line.data(), line.size()};
-  if (std::ranges::all_of(line,
-                          [](char32_t c) { return c < kFirstRightToLeft; })) {
-    ways.push_back({0, line.size(), 0, false});
-  } else if (SBAlgorithmRef algorithm = SBAlgorithmCreate(&sequence)) {
-    for (size_t at = 0; at < line.size();) {
-      SBParagraphRef paragraph = SBAlgorithmCreateParagraph(
-          algorithm, at, line.size() - at, SBLevelDefaultLTR);
-      if (!paragraph)
-        break;
-      const size_t length = SBParagraphGetLength(paragraph);
-      if (SBLineRef shown = SBParagraphCreateLine(paragraph, at, length)) {
-        const SBRun *runs = SBLineGetRunsPtr(shown);
-        for (size_t i = 0; i < SBLineGetRunCount(shown); ++i)
-          ways.push_back(
-              {runs[i].offset, runs[i].length, 0, runs[i].level % 2 == 1});
-        SBLineRelease(shown);
+// What is between two line ends of the text, and which way its parts go.
+class Paragraph {
+public:
+  explicit Paragraph(std::span<const char32_t> text) : _text(text) {
+    constexpr char32_t kFirstRightToLeft = 0x590;
+    if (text.empty())
+      return;
+    SBCodepointSequence sequence{SBStringEncodingUTF32, text.data(),
+                                 text.size()};
+    if (std::ranges::any_of(text,
+                            [](char32_t c) { return c >= kFirstRightToLeft; }))
+      if (SBAlgorithmRef algorithm = SBAlgorithmCreate(&sequence)) {
+        for (size_t at = 0; at < text.size();) {
+          SBParagraphRef part = SBAlgorithmCreateParagraph(
+              algorithm, at, text.size() - at, SBLevelDefaultLTR);
+          if (!part)
+            break;
+          const size_t length = SBParagraphGetLength(part);
+          _parts.push_back({part, at, length});
+          if (length == 0)
+            break;
+          at += length;
+        }
+        SBAlgorithmRelease(algorithm);
       }
-      SBParagraphRelease(paragraph);
-      if (length == 0)
+    if (SBScriptLocatorRef locator = SBScriptLocatorCreate()) {
+      SBScriptLocatorLoadCodepoints(locator, &sequence);
+      const SBScriptAgent *agent = SBScriptLocatorGetAgent(locator);
+      while (SBScriptLocatorMoveNext(locator))
+        _scripts.push_back({agent->offset, agent->length,
+                            SBScriptGetUnicodeTag(agent->script), false});
+      SBScriptLocatorRelease(locator);
+    }
+  }
+  ~Paragraph() {
+    for (const Part &part : _parts)
+      SBParagraphRelease(part.paragraph);
+  }
+  Paragraph(const Paragraph &) = delete;
+  Paragraph &operator=(const Paragraph &) = delete;
+
+  std::span<const char32_t> text() const { return _text; }
+
+  // Those of a line of it, from left to right.
+  std::vector<Run> runs(size_t from, size_t to) const {
+    std::vector<Run> ways, runs;
+    if (from >= to)
+      return runs;
+    if (_parts.empty())
+      ways.push_back({from, to - from, 0, false});
+    for (const Part &part : _parts) {
+      const size_t first = std::max(from, part.from);
+      const size_t last = std::min(to, part.from + part.count);
+      if (first >= last)
+        continue;
+      if (SBLineRef line =
+              SBParagraphCreateLine(part.paragraph, first, last - first)) {
+        const SBRun *each = SBLineGetRunsPtr(line);
+        for (size_t i = 0; i < SBLineGetRunCount(line); ++i)
+          ways.push_back(
+              {each[i].offset, each[i].length, 0, each[i].level % 2 == 1});
+        SBLineRelease(line);
+      }
+    }
+    for (const Run &way : ways) {
+      const size_t before = runs.size();
+      auto script =
+          std::ranges::upper_bound(_scripts, way.from, {}, &Run::from);
+      if (script != _scripts.begin())
+        --script;
+      for (; script != _scripts.end() && script->from < way.from + way.count;
+           ++script) {
+        const size_t first = std::max(way.from, script->from);
+        const size_t last =
+            std::min(way.from + way.count, script->from + script->count);
+        if (first < last)
+          runs.push_back(
+              {first, last - first, script->script, way.isRightToLeft});
+      }
+      if (way.isRightToLeft)
+        std::reverse(runs.begin() + static_cast<ptrdiff_t>(before), runs.end());
+    }
+    return runs;
+  }
+
+private:
+  struct Part {
+    SBParagraphRef paragraph;
+    size_t from, count;
+  };
+  std::span<const char32_t> _text;
+  std::vector<Part> _parts; // none where all goes from left to right
+  std::vector<Run> _scripts;
+};
+
+// A glyph of a line: `x` and `y` are off the pen, which goes along its baseline
+// or down its middle.
+struct Placed {
+  PhShapedGlyph glyph;
+  std::array<float, 4> shape{1.0f, 0.0f, 0.0f, 1.0f};
+  bool isRightToLeft = false;
+};
+
+// Lines that go down.
+class Down {
+public:
+  Down(const PhFontFace &font, const PhTextSettings &settings)
+      : _font(font), _digits(settings.uprightDigits),
+        _ligatures(settings.letterSpacing == 0.0f) {
+    const float capital = font.glyphMetrics(U'H').bearingY;
+    _middle = capital > 0.0f
+                  ? capital * 0.5f
+                  : (font.metrics().ascent + font.metrics().descent) * 0.5f;
+  }
+
+  void place(std::span<const char32_t> text, const Run &run,
+             std::vector<Placed> &to) const {
+    enum class Way { Upright, Sideways, Digits };
+    struct Stretch {
+      size_t from, count;
+      Way way;
+    };
+    std::vector<Stretch> stretches;
+    const size_t end = run.from + run.count;
+    for (size_t i = run.from; i < end;) {
+      if (const size_t digits = digitsAt(text, run, i); digits > 0) {
+        stretches.push_back({i, digits, Way::Digits});
+        i += digits;
+        continue;
+      }
+      Way way = liesDown(text[i]) ? Way::Sideways : Way::Upright;
+      const bool goesOn =
+          !stretches.empty() && stretches.back().way != Way::Digits;
+      // It is of the letter before it.
+      if (goesOn && isMark(text[i]))
+        way = stretches.back().way;
+      if (goesOn && stretches.back().way == way)
+        ++stretches.back().count;
+      else
+        stretches.push_back({i, 1, way});
+      ++i;
+    }
+    if (run.isRightToLeft)
+      std::ranges::reverse(stretches);
+    for (const auto &[from, count, way] : stretches)
+      switch (way) {
+      case Way::Upright:
+        placeUpright(text, from, count, run, to);
         break;
-      at += length;
-    }
-    SBAlgorithmRelease(algorithm);
+      case Way::Sideways:
+        for (const PhShapedGlyph &glyph : _font.shape(
+                 text, from, count, run.script, run.isRightToLeft, _ligatures))
+          to.push_back(lying(glyph, _middle, run.isRightToLeft));
+        break;
+      case Way::Digits:
+        placeDigits(text, from, count, run, to);
+        break;
+      }
   }
 
-  std::vector<Run> scripts;
-  if (SBScriptLocatorRef locator = SBScriptLocatorCreate()) {
-    SBScriptLocatorLoadCodepoints(locator, &sequence);
-    const SBScriptAgent *agent = SBScriptLocatorGetAgent(locator);
-    while (SBScriptLocatorMoveNext(locator))
-      scripts.push_back({agent->offset, agent->length,
-                         SBScriptGetUnicodeTag(agent->script), false});
-    SBScriptLocatorRelease(locator);
+private:
+  static bool liesDown(char32_t c) {
+    return phVerticalOrientation(c) == PhVerticalOrientation::Sideways;
+  }
+  // Those that go with any letter: joiners, variation selectors, and what is
+  // put over or under it.
+  static bool isMark(char32_t c) {
+    return (c >= 0x300 && c <= 0x36F) || c == 0x200C || c == 0x200D ||
+           (c >= 0x20D0 && c <= 0x20F0) || (c >= 0x3099 && c <= 0x309A) ||
+           (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0xE0100 && c <= 0xE01EF);
+  }
+  static bool isDigit(char32_t c) { return c >= U'0' && c <= U'9'; }
+
+  // How many digits stand side by side from there on: a number by itself, and
+  // not a part of a word that lies.
+  size_t digitsAt(std::span<const char32_t> text, const Run &run,
+                  size_t at) const {
+    size_t end = at;
+    while (end < run.from + run.count && isDigit(text[end]))
+      ++end;
+    const auto isApart = [&](size_t i) {
+      return text[i] == U' ' || !liesDown(text[i]);
+    };
+    if (end == at || end - at > static_cast<size_t>(std::max(_digits, 0)) ||
+        (at > 0 && !isApart(at - 1)) || (end < text.size() && !isApart(end)))
+      return 0;
+    return end - at;
   }
 
-  std::vector<Run> runs;
-  for (const Run &way : ways) {
-    const size_t first = runs.size();
-    for (const Run &script : scripts) {
-      const size_t from = std::max(way.from, script.from);
-      const size_t to =
-          std::min(way.from + way.count, script.from + script.count);
-      if (from < to)
-        runs.push_back({from, to - from, script.script, way.isRightToLeft});
-    }
-    if (way.isRightToLeft)
-      std::reverse(runs.begin() + static_cast<ptrdiff_t>(first), runs.end());
+  // Turned to the right, `middle` above its baseline on the pen's line.
+  static Placed lying(PhShapedGlyph glyph, float middle, bool isRightToLeft) {
+    const float x = glyph.y - middle, y = -glyph.x;
+    glyph.x = x;
+    glyph.y = y;
+    return {glyph, {0.0f, -1.0f, 1.0f, 0.0f}, isRightToLeft};
   }
-  return runs;
+
+  void placeUpright(std::span<const char32_t> text, size_t from, size_t count,
+                    const Run &run, std::vector<Placed> &to) const {
+    for (const PhShapedGlyph &glyph :
+         _font.shapeDown(text, from, count, run.script, _ligatures)) {
+      const char32_t c = text[glyph.cluster];
+      // One that the font has only for lines across.
+      if (phVerticalOrientation(c) == PhVerticalOrientation::Transformed &&
+          glyph.glyph == _font.glyphOf(c)) {
+        constexpr float kMiddle = PhFontFace::kSquareTop - 0.5f;
+        to.push_back(lying({glyph.glyph, glyph.cluster,
+                            _font.glyphMetrics(glyph.glyph).advance},
+                           kMiddle, run.isRightToLeft));
+      } else {
+        to.push_back({glyph, {1.0f, 0.0f, 0.0f, 1.0f}, run.isRightToLeft});
+      }
+    }
+  }
+
+  // As one letter, no wider than the others are.
+  void placeDigits(std::span<const char32_t> text, size_t from, size_t count,
+                   const Run &run, std::vector<Placed> &to) const {
+    const std::vector<PhShapedGlyph> digits =
+        _font.shape(text, from, count, run.script, false, _ligatures);
+    float width = 0.0f;
+    for (const PhShapedGlyph &digit : digits)
+      width += digit.advance;
+    const float narrower = width > 1.0f ? 1.0f / width : 1.0f;
+    float pen = width * -0.5f;
+    for (const PhShapedGlyph &each : digits) {
+      PhShapedGlyph digit = each;
+      digit.x = (pen + digit.x) * narrower;
+      digit.y -= PhFontFace::kSquareTop;
+      pen += digit.advance;
+      // The pen goes on after the last.
+      digit.advance = &each == &digits.back() ? 1.0f : 0.0f;
+      digit.cluster = static_cast<uint32_t>(from);
+      to.push_back({digit, {narrower, 0.0f, 0.0f, 1.0f}, run.isRightToLeft});
+    }
+  }
+
+  const PhFontFace &_font;
+  int _digits;
+  bool _ligatures;
+  float _middle = 0.0f; // of its capitals, above the baseline
+};
+
+bool isSpace(char32_t c) { return c == U' ' || c == U'\t' || c == U'\u3000'; }
+
+// After which characters a line may end.
+std::vector<bool> breaksIn(std::span<const char32_t> text) {
+  // Small kana do not begin a line, nor what is as wide as a letter elsewhere.
+  const bool isJapanese = std::ranges::any_of(text, [](char32_t c) {
+    return (c >= 0x3040 && c <= 0x30FF) || (c >= 0x3400 && c <= 0x9FFF) ||
+           (c >= 0x20000 && c <= 0x3FFFF);
+  });
+  std::vector<char> found(text.size());
+  static_assert(sizeof(utf32_t) == sizeof(char32_t));
+  set_linebreaks_utf32(reinterpret_cast<const utf32_t *>(text.data()),
+                       text.size(), isJapanese ? "ja-strict" : "en-strict",
+                       found.data());
+  std::vector<bool> breaks(text.size());
+  for (size_t i = 0; i < text.size(); ++i)
+    breaks[i] =
+        found[i] == LINEBREAK_ALLOWBREAK || found[i] == LINEBREAK_MUSTBREAK;
+  return breaks;
+}
+
+// From which character to which each line goes that is no longer than
+// `longest`, without the spaces it is broken at. `placed` is all of the text.
+std::vector<std::pair<size_t, size_t>>
+linesOf(std::span<const char32_t> text, const std::vector<Placed> &placed,
+        float longest, float letterSpacing) {
+  const size_t count = text.size();
+  // A letter with all that is one with it is not taken apart.
+  std::vector<float> wide(count, 0.0f);
+  std::vector<bool> begins(count + 1, false);
+  begins[0] = begins[count] = true;
+  for (const Placed &each : placed) {
+    wide[each.glyph.cluster] += each.glyph.advance;
+    begins[each.glyph.cluster] = true;
+  }
+  const std::vector<bool> breaks = breaksIn(text);
+  longest += 1e-4f;
+
+  std::vector<std::pair<size_t, size_t>> lines;
+  size_t from = 0;
+  do {
+    size_t to = count, good = from;
+    float width = 0.0f;
+    bool isBlank = true; // so far: there is nothing to go on after
+    for (size_t at = from, next; at < count; at = next) {
+      for (next = at + 1; !begins[next];)
+        ++next;
+      width += wide[at] + (at > from ? letterSpacing : 0.0f);
+      if (!isSpace(text[at])) {
+        if (width > longest && !isBlank) {
+          to = good > from ? good : at;
+          break;
+        }
+        isBlank = false;
+      }
+      if (breaks[next - 1] && !isBlank)
+        good = next;
+    }
+    size_t shown = to;
+    if (to < count || width > longest)
+      while (shown > from && isSpace(text[shown - 1]))
+        --shown;
+    lines.emplace_back(from, shown);
+    from = to;
+  } while (from < count);
+  return lines;
 }
 
 } // namespace
 
 PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
-                          PhTextAlign align, float lineSpacing,
-                          float letterSpacing) {
+                          const PhTextSettings &settings) {
   PhTextLayout layout;
   const PhFontMetrics &m = font.metrics();
   if (m.unitsPerEm <= 0)
     return layout;
 
   const std::vector<char32_t> text = phDecodeUtf8(utf8);
-  const float lineHeight = m.lineHeight * lineSpacing;
-  struct Line {
-    size_t first = 0; // glyph
-    float width = 0.0f;
+  const float lineHeight = m.lineHeight * settings.lineSpacing;
+  const Down down(font, settings);
+  const auto place = [&](const Paragraph &paragraph, size_t from, size_t to) {
+    std::vector<Placed> placed;
+    for (const Run &run : paragraph.runs(from, to)) {
+      if (settings.isVertical) {
+        down.place(paragraph.text(), run, placed);
+        continue;
+      }
+      for (const PhShapedGlyph &glyph :
+           font.shape(paragraph.text(), run.from, run.count, run.script,
+                      run.isRightToLeft, settings.letterSpacing == 0.0f))
+        placed.push_back({glyph, {1.0f, 0.0f, 0.0f, 1.0f}, run.isRightToLeft});
+    }
+    return placed;
   };
-  std::vector<Line> lines;
+
+  std::vector<float> lengths; // of the lines
+  // `from` is where the paragraph is in the text.
+  const auto addLine = [&](const std::vector<Placed> &placed,
+                           const Paragraph &paragraph, size_t from) {
+    const int number = static_cast<int>(lengths.size());
+    const float baseline = -static_cast<float>(number) * lineHeight;
+    float pen = 0.0f;
+    std::optional<uint32_t> cluster;
+    for (const auto &[glyph, shape, isRightToLeft] : placed) {
+      if (cluster && *cluster != glyph.cluster)
+        pen += settings.letterSpacing;
+      cluster = glyph.cluster;
+      PhPositionedGlyph &one = layout.glyphs.emplace_back();
+      one.glyph = glyph.glyph;
+      one.codepoint = paragraph.text()[glyph.cluster];
+      one.cluster = static_cast<uint32_t>(from + glyph.cluster);
+      one.x = settings.isVertical ? glyph.x : pen + glyph.x;
+      one.y = settings.isVertical ? glyph.y - pen : baseline + glyph.y;
+      one.baseline = settings.isVertical ? 0.0f : baseline;
+      one.advance = glyph.advance;
+      one.along = pen;
+      one.shape = shape;
+      one.line = number;
+      one.isRightToLeft = isRightToLeft;
+      pen += glyph.advance;
+    }
+    lengths.push_back(pen);
+  };
   for (size_t from = 0; from <= text.size();) {
     const size_t to = static_cast<size_t>(
         std::find(text.begin() + static_cast<ptrdiff_t>(from), text.end(),
                   U'\n') -
         text.begin());
-    const std::span<const char32_t> line(text.data() + from, to - from);
-    const int number = static_cast<int>(lines.size());
-    const float baseline = -static_cast<float>(number) * lineHeight;
-    lines.push_back({layout.glyphs.size(), 0.0f});
-    float pen = 0.0f;
-    std::optional<uint32_t> cluster;
-    for (const Run &run : runsOf(line))
-      for (const PhShapedGlyph &glyph :
-           font.shape(line, run.from, run.count, run.script, run.isRightToLeft,
-                      letterSpacing == 0.0f)) {
-        if (cluster && *cluster != glyph.cluster)
-          pen += letterSpacing;
-        cluster = glyph.cluster;
-        layout.glyphs.push_back({glyph.glyph, line[glyph.cluster],
-                                 static_cast<uint32_t>(from + glyph.cluster),
-                                 pen + glyph.x, baseline + glyph.y, baseline,
-                                 glyph.advance, number, run.isRightToLeft});
-        pen += glyph.advance;
-      }
-    lines.back().width = pen;
-    layout.width = std::max(layout.width, pen);
+    const Paragraph paragraph({text.data() + from, to - from});
+    const std::vector<Placed> all = place(paragraph, 0, to - from);
+    const bool wraps = settings.wrapLength > 0.0f && !all.empty();
+    const auto lines =
+        wraps ? linesOf(paragraph.text(), all, settings.wrapLength,
+                        settings.letterSpacing)
+              : std::vector<std::pair<size_t, size_t>>{{0, to - from}};
+    if (lines.size() == 1 && lines[0].second == to - from)
+      addLine(all, paragraph, from);
+    else
+      for (const auto &[first, last] : lines)
+        addLine(place(paragraph, first, last), paragraph, from);
     from = to + 1;
   }
 
-  if (align != PhTextAlign::Left)
-    for (PhPositionedGlyph &glyph : layout.glyphs)
-      glyph.x += (layout.width - lines[glyph.line].width) *
-                 (align == PhTextAlign::Center ? 0.5f : 1.0f);
-  layout.lineCount = static_cast<int>(lines.size());
-  layout.lastBaseline = static_cast<float>(1 - layout.lineCount) * lineHeight;
-  layout.height = m.ascent - m.descent - layout.lastBaseline;
+  const float longest =
+      std::max(settings.wrapLength, std::ranges::max(lengths));
+  layout.lineCount = static_cast<int>(lengths.size());
+  layout.isVertical = settings.isVertical;
+  const float across = m.ascent - m.descent +
+                       static_cast<float>(layout.lineCount - 1) * lineHeight;
+  // Where the middle of the first line that goes down is.
+  const float right = across - (m.ascent - m.descent) * 0.5f;
+  for (PhPositionedGlyph &glyph : layout.glyphs) {
+    const float over = longest - lengths[glyph.line];
+    const float by = settings.align == PhTextAlign::Left     ? 0.0f
+                     : settings.align == PhTextAlign::Center ? over * 0.5f
+                                                             : over;
+    if (!settings.isVertical) {
+      glyph.x += by;
+      continue;
+    }
+    glyph.along += by;
+    glyph.y -= by;
+    glyph.baseline = right - static_cast<float>(glyph.line) * lineHeight;
+    glyph.x += glyph.baseline;
+  }
+  const float last = static_cast<float>(1 - layout.lineCount) * lineHeight;
+  layout.width = settings.isVertical ? across : longest;
+  layout.height = settings.isVertical ? longest : across;
+  layout.top = settings.isVertical ? 0.0f : m.ascent;
+  layout.lastBaseline = settings.isVertical ? right + last : last;
   return layout;
+}
+
+PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
+                          PhTextAlign align, float lineSpacing,
+                          float letterSpacing) {
+  PhTextSettings settings;
+  settings.align = align;
+  settings.lineSpacing = lineSpacing;
+  settings.letterSpacing = letterSpacing;
+  return phLayoutText(font, utf8, settings);
 }

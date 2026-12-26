@@ -61,6 +61,18 @@ public:
   void setLetterSpacing(float spacing);
   float letterSpacing() const;
 
+  // How long a line may be, in pixels of the layer, before it goes on in the
+  // next; 0 for as long as it is. The layer is as wide then, and one made wider
+  // or narrower has its lines broken anew. Not along a path.
+  void setWrapLength(float length);
+  float wrapLength() const;
+  // Lines that go down, from right to left. Not along a path.
+  void setVertical(bool vertical);
+  bool isVertical() const;
+  // Numbers of so many digits at most stand upright in those, side by side.
+  void setUprightDigits(int digits);
+  int uprightDigits() const;
+
   // A line around each letter, in pixels of the layer: half of its width lies
   // outside of them. None at 0.
   void setOutlineWidth(float width);
@@ -104,7 +116,8 @@ private:
   void updateContentSize();
   void syncLayerSize();
   // On an external node resize, refit fontSize so node.size == contentSize
-  // stays consistent (the resize scales the text, aspect-locked).
-  void syncFontSizeToLayer();
+  // stays consistent (the resize scales the text, aspect-locked). Of a text
+  // whose lines are wrapped it is how long they may be that changes.
+  void syncTextToLayer();
   void rebuild();
 };

@@ -9,6 +9,7 @@
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhTextAnimatorLayerComponent.hpp"
 #include "scene/composite/components/PhTextLayerComponent.hpp"
+#include "serialization/PhReflectionArchive.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -504,6 +505,137 @@ TEST(PhTextAnimatorTest, TheTextIsMadeOfWhatTheySay) {
   text->onUpdateContent();
   EXPECT_EQ(text->shape()->vertices, still);
   EXPECT_STREQ(text->material()->shaderKey(), "text_poly");
+}
+
+TEST(PhTextAnimatorTest, LinesThatGoDownAreMovedAlongThem) {
+  PhTextLayout layout;
+  layout.isVertical = true;
+  for (uint32_t i = 0; i < 3; ++i)
+    layout.glyphs.push_back({.codepoint = U'\u6625',
+                             .cluster = i,
+                             .x = 0.5f,
+                             .y = -0.8f - static_cast<float>(i),
+                             .baseline = 1.0f,
+                             .advance = 1.0f,
+                             .along = static_cast<float>(i)});
+  // As one of them that lies.
+  layout.glyphs[2].shape = {0.0f, -1.0f, 1.0f, 0.0f};
+  const auto of = [&](const Animator &animator, PhTextAlign align) {
+    const Animator *all[] = {&animator};
+    return Animator::arranged(
+        {layout, align, 100.0f, 0.8f, PhColor(1.0f, 1.0f, 1.0f, 1.0f)}, all);
+  };
+  Animator still;
+  auto letters = of(still, PhTextAlign::Left);
+  EXPECT_FLOAT_EQ(xOf(letters[1]), 50.0f);
+  EXPECT_FLOAT_EQ(yOf(letters[1]), -180.0f);
+  EXPECT_EQ(letters[1].middle, PhVector2f(100.0f, -150.0f));
+  EXPECT_FLOAT_EQ(letters[2].places[1], -100.0f);
+
+  Animator apart;
+  apart.setLetterSpacing(10.0f);
+  letters = of(apart, PhTextAlign::Left);
+  EXPECT_FLOAT_EQ(xOf(letters[2]), 50.0f);
+  EXPECT_FLOAT_EQ(yOf(letters[1]), -190.0f);
+  EXPECT_FLOAT_EQ(yOf(letters[2]), -300.0f);
+  EXPECT_FLOAT_EQ(yOf(of(apart, PhTextAlign::Right)[0]), -60.0f);
+
+  // Each about its middle, which stays.
+  Animator larger;
+  larger.setScale({2.0f, 2.0f});
+  letters = of(larger, PhTextAlign::Left);
+  EXPECT_FLOAT_EQ(xOf(letters[0]), 0.0f);
+  EXPECT_FLOAT_EQ(yOf(letters[0]), -110.0f);
+}
+
+TEST(PhTextWrapTest, TheLayerIsAsWideAsItsLinesMayBe) {
+  if (findFont().empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  PhLayer layer("Text");
+  auto text = addText(layer, "one two three four");
+  const PhVector2f whole = layer.size();
+  text->setWrapLength(std::round(whole.x() * 0.6f));
+  EXPECT_FLOAT_EQ(layer.size().x(), std::round(whole.x() * 0.6f));
+  EXPECT_GT(layer.size().y(), whole.y() * 1.5f);
+  const float two = layer.size().y();
+
+  // Made wider, it has fewer lines and letters of the same size.
+  layer.setSize({whole.x() + 10.0f, 5.0f});
+  EXPECT_EQ(text->fontSize(), 100);
+  EXPECT_FLOAT_EQ(text->wrapLength(), whole.x() + 10.0f);
+  EXPECT_FLOAT_EQ(layer.size().x(), whole.x() + 10.0f);
+  EXPECT_FLOAT_EQ(layer.size().y(), whole.y());
+  layer.setSize({std::round(whole.x() * 0.6f), 5.0f});
+  EXPECT_FLOAT_EQ(layer.size().y(), two);
+  // Larger letters have less of the text in a line.
+  text->setFontSize(200);
+  EXPECT_FLOAT_EQ(layer.size().x(), std::round(whole.x() * 0.6f));
+  EXPECT_GT(layer.size().y(), two * 2.5f);
+
+  // Without, its size is that of the letters as ever.
+  text->setWrapLength(0.0f);
+  text->setFontSize(100);
+  EXPECT_FLOAT_EQ(layer.size().x(), whole.x());
+  layer.setSize({whole.x() * 0.5f, whole.y() * 0.5f});
+  EXPECT_EQ(text->fontSize(), 50);
+  text->setWrapLength(-1.0f);
+  EXPECT_FLOAT_EQ(text->wrapLength(), 0.0f);
+}
+
+TEST(PhTextWrapTest, LinesThatGoDownAreWithinTheLayer) {
+  if (findFont().empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  PhLayer layer("Text");
+  auto text = addText(layer, "Hxgj \u00A9\u2122 12\nH");
+  const PhVector2f across = layer.size();
+  text->setVertical(true);
+  text->onUpdateContent();
+  EXPECT_GT(layer.size().y(), layer.size().x());
+  EXPECT_NEAR(layer.size().x(), across.y(), 1e-3f);
+  const auto isWithin = [&] {
+    const auto &vertices = text->shape()->vertices;
+    EXPECT_FALSE(vertices.empty());
+    for (const float at : vertices)
+      if (at < -1e-4f || at > 1.0001f)
+        return false;
+    return true;
+  };
+  EXPECT_TRUE(isWithin());
+  const std::vector<float> still = text->shape()->vertices;
+  addAnimator(layer);
+  text->onUpdateContent();
+  ASSERT_EQ(text->shape()->vertices.size(), still.size());
+  for (size_t i = 0; i < still.size(); ++i)
+    ASSERT_NEAR(text->shape()->vertices[i], still[i], 1e-5f);
+  // Its letters are looked for one below the other.
+  const auto parts = text->shownParts();
+  ASSERT_GE(parts.size(), 3u);
+  const PhVector2f first = PhVectorTransforms::moved(parts[1], {0.5f, 0.5f}),
+                   second = PhVectorTransforms::moved(parts[2], {0.5f, 0.5f});
+  EXPECT_NEAR(first.x(), second.x(), 1e-4f);
+  EXPECT_GT(first.y(), second.y());
+
+  // Made shorter, it has more lines.
+  text->setWrapLength(layer.size().y());
+  const float width = layer.size().x();
+  layer.setSize({width, layer.size().y() * 0.5f});
+  EXPECT_GT(layer.size().x(), width);
+}
+
+TEST(PhTextWrapTest, IsKeptInAFile) {
+  PhTextLayerComponent text;
+  text.setWrapLength(320.0f);
+  text.setVertical(true);
+  text.setUprightDigits(9);
+  EXPECT_EQ(text.uprightDigits(), 4);
+  text.setUprightDigits(3);
+  auto *type = PhTypeRegistry::getType<PhTextLayerComponent>();
+  PhTextLayerComponent read;
+  PhReflectionArchive::load(&read, type,
+                            PhReflectionArchive::save(&text, type));
+  EXPECT_FLOAT_EQ(read.wrapLength(), 320.0f);
+  EXPECT_TRUE(read.isVertical());
+  EXPECT_EQ(read.uprightDigits(), 3);
 }
 
 TEST(PhTextAnimatorTest, GoesOnByItselfAndStartsOver) {

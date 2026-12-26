@@ -11,6 +11,8 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
+#include <span>
 #include <unordered_map>
 #include <utility>
 
@@ -182,6 +184,48 @@ struct PhFontFace::Impl {
   mutable std::unordered_map<PhGlyph, PhGlyphMesh> meshCache;
   mutable std::map<std::pair<PhGlyph, int>, PhGlyphBitmap> bitmapCache;
 
+  bool measuresDown = false; // has what lines that go down need
+  // Of a TrueType font that has it, how far below the top of its place each
+  // glyph begins. HarfBuzz takes that of a part where a glyph is made of parts.
+  std::span<const uint8_t> vmtx; // in fileData
+  size_t vmtxPairs = 0;          // glyphs with an advance there as well
+  std::optional<float> topBearing(PhGlyph glyph) const {
+    const size_t of = static_cast<size_t>(glyph);
+    const size_t at = of < vmtxPairs ? of * 4 + 2 : vmtxPairs * 2 + of * 2;
+    if (vmtxPairs == 0 || at + 2 > vmtx.size())
+      return std::nullopt;
+    return static_cast<float>(
+               static_cast<int16_t>(vmtx[at] << 8 | vmtx[at + 1])) /
+           static_cast<float>(metrics.unitsPerEm);
+  }
+
+  // Hands over each glyph of it, with its place.
+  template <typename Take>
+  void shape(std::span<const char32_t> text, size_t from, size_t count,
+             uint32_t script, hb_direction_t direction, bool ligatures,
+             Take &&take) const {
+    hb_buffer_t *buffer = hb_buffer_create();
+    hb_buffer_add_utf32(buffer, reinterpret_cast<const uint32_t *>(text.data()),
+                        static_cast<int>(text.size()),
+                        static_cast<unsigned>(from), static_cast<int>(count));
+    hb_buffer_set_script(buffer, hb_script_from_iso15924_tag(script));
+    hb_buffer_set_direction(buffer, direction);
+    hb_buffer_guess_segment_properties(buffer);
+    const hb_feature_t apart[] = {
+        {HB_TAG('l', 'i', 'g', 'a'), 0, HB_FEATURE_GLOBAL_START,
+         HB_FEATURE_GLOBAL_END},
+        {HB_TAG('c', 'l', 'i', 'g'), 0, HB_FEATURE_GLOBAL_START,
+         HB_FEATURE_GLOBAL_END}};
+    hb_shape(shaper, buffer, apart, ligatures ? 0 : 2);
+    unsigned made = 0;
+    const hb_glyph_info_t *infos = hb_buffer_get_glyph_infos(buffer, &made);
+    const hb_glyph_position_t *places =
+        hb_buffer_get_glyph_positions(buffer, &made);
+    for (unsigned i = 0; i < made; ++i)
+      take(infos[i], places[i]);
+    hb_buffer_destroy(buffer);
+  }
+
   // Assumes mutex held.
   const PhGlyphContours &contoursLocked(PhGlyph glyph) const {
     auto it = contourCache.find(glyph);
@@ -253,6 +297,26 @@ bool PhFontFace::open(const std::string &file, int index) {
       hb_font_set_var_named_instance(_impl->shaper,
                                      static_cast<unsigned>(instance - 1));
     hb_font_make_immutable(_impl->shaper);
+    hb_blob_t *down =
+        hb_face_reference_table(shaped, HB_TAG('v', 'm', 't', 'x'));
+    unsigned size = 0;
+    const char *bytes = hb_blob_get_data(down, &size);
+    _impl->measuresDown = size > 0;
+    hb_blob_t *outlines =
+        hb_face_reference_table(shaped, HB_TAG('g', 'l', 'y', 'f'));
+    hb_blob_t *header =
+        hb_face_reference_table(shaped, HB_TAG('v', 'h', 'e', 'a'));
+    unsigned headerSize = 0;
+    const auto *of = reinterpret_cast<const uint8_t *>(
+        hb_blob_get_data(header, &headerSize));
+    if (hb_blob_get_length(outlines) > 0 && headerSize >= 36 &&
+        index >> 16 == 0) {
+      _impl->vmtx = {reinterpret_cast<const uint8_t *>(bytes), size};
+      _impl->vmtxPairs = static_cast<size_t>(of[34] << 8 | of[35]);
+    }
+    hb_blob_destroy(header);
+    hb_blob_destroy(outlines);
+    hb_blob_destroy(down);
   }
   hb_face_destroy(shaped);
   _impl->ready = true;
@@ -271,6 +335,9 @@ void PhFontFace::close() {
     _impl->face = nullptr;
   }
   _impl->fileData.clear();
+  _impl->measuresDown = false;
+  _impl->vmtx = {};
+  _impl->vmtxPairs = 0;
   _impl->metrics = {};
   _impl->ready = false;
 }
@@ -300,32 +367,65 @@ PhFontFace::shape(std::span<const char32_t> text, size_t from, size_t count,
       std::ranges::reverse(glyphs);
     return glyphs;
   }
-  hb_buffer_t *buffer = hb_buffer_create();
-  hb_buffer_add_utf32(buffer, reinterpret_cast<const uint32_t *>(text.data()),
-                      static_cast<int>(text.size()),
-                      static_cast<unsigned>(from), static_cast<int>(count));
-  hb_buffer_set_script(buffer, hb_script_from_iso15924_tag(script));
-  hb_buffer_set_direction(buffer,
-                          isRightToLeft ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
-  hb_buffer_guess_segment_properties(buffer);
-  const hb_feature_t apart[] = {
-      {HB_TAG('l', 'i', 'g', 'a'), 0, HB_FEATURE_GLOBAL_START,
-       HB_FEATURE_GLOBAL_END},
-      {HB_TAG('c', 'l', 'i', 'g'), 0, HB_FEATURE_GLOBAL_START,
-       HB_FEATURE_GLOBAL_END}};
-  hb_shape(_impl->shaper, buffer, apart, ligatures ? 0 : 2);
-  unsigned made = 0;
-  const hb_glyph_info_t *infos = hb_buffer_get_glyph_infos(buffer, &made);
-  const hb_glyph_position_t *places =
-      hb_buffer_get_glyph_positions(buffer, &made);
   const float em = 1.0f / static_cast<float>(_impl->metrics.unitsPerEm);
-  glyphs.reserve(made);
-  for (unsigned i = 0; i < made; ++i)
-    glyphs.push_back({PhGlyph{infos[i].codepoint}, infos[i].cluster,
-                      static_cast<float>(places[i].x_advance) * em,
-                      static_cast<float>(places[i].x_offset) * em,
-                      static_cast<float>(places[i].y_offset) * em});
-  hb_buffer_destroy(buffer);
+  _impl->shape(
+      text, from, count, script,
+      isRightToLeft ? HB_DIRECTION_RTL : HB_DIRECTION_LTR, ligatures,
+      [&](const hb_glyph_info_t &info, const hb_glyph_position_t &place) {
+        glyphs.push_back({PhGlyph{info.codepoint}, info.cluster,
+                          static_cast<float>(place.x_advance) * em,
+                          static_cast<float>(place.x_offset) * em,
+                          static_cast<float>(place.y_offset) * em});
+      });
+  return glyphs;
+}
+
+std::vector<PhShapedGlyph> PhFontFace::shapeDown(std::span<const char32_t> text,
+                                                 size_t from, size_t count,
+                                                 uint32_t script,
+                                                 bool ligatures) const {
+  std::vector<PhShapedGlyph> glyphs;
+  if (!_impl->ready || count == 0)
+    return glyphs;
+  const float em = 1.0f / static_cast<float>(_impl->metrics.unitsPerEm);
+  if (_impl->shaper)
+    _impl->shape(
+        text, from, count, script, HB_DIRECTION_TTB, ligatures,
+        [&](const hb_glyph_info_t &info, const hb_glyph_position_t &place) {
+          glyphs.push_back({PhGlyph{info.codepoint}, info.cluster,
+                            static_cast<float>(-place.y_advance) * em,
+                            static_cast<float>(place.x_offset) * em,
+                            static_cast<float>(place.y_offset) * em});
+        });
+  else
+    for (size_t i = from; i < from + count; ++i)
+      glyphs.push_back({glyphOf(text[i]), static_cast<uint32_t>(i)});
+  if (_impl->measuresDown) {
+    for (size_t i = 0; i < glyphs.size(); ++i) {
+      PhShapedGlyph &glyph = glyphs[i];
+      // A mark is where the shaping puts it.
+      const bool isAlone =
+          (i == 0 || glyphs[i - 1].cluster != glyph.cluster) &&
+          (i + 1 == glyphs.size() || glyphs[i + 1].cluster != glyph.cluster);
+      if (const auto top = _impl->topBearing(glyph.glyph); top && isAlone)
+        glyph.y = -(glyphMetrics(glyph.glyph).bearingY + *top);
+    }
+    return glyphs;
+  }
+  // The font says nothing of such lines: each letter has a square of its own,
+  // and a mark goes on from it as it would in a line across.
+  float pen = 0.0f;
+  for (size_t i = 0; i < glyphs.size(); ++i) {
+    PhShapedGlyph &glyph = glyphs[i];
+    const float width = glyphMetrics(glyph.glyph).advance;
+    const bool isMark = i > 0 && glyphs[i - 1].cluster == glyph.cluster;
+    if (!isMark)
+      pen = width * -0.5f;
+    glyph.advance = isMark ? 0.0f : 1.0f;
+    glyph.x = pen;
+    glyph.y = -kSquareTop;
+    pen += width;
+  }
   return glyphs;
 }
 

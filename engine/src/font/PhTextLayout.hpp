@@ -3,16 +3,37 @@
 #include "font/PhFontFace.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
 
+// In lines that go down, Left is the top and Right the bottom.
 enum class PhTextAlign { Left, Center, Right };
+
+struct PhTextSettings {
+  PhTextAlign align = PhTextAlign::Left;
+  float lineSpacing = 1.0f; // scales the font's line height
+  // Added between a letter and the next, with which there are no ligatures.
+  float letterSpacing = 0.0f;
+  // How long a line may be before it goes on in the next, in em; 0 for as long
+  // as it is. Where it is broken is as Unicode has it: between words, between
+  // most letters of Chinese and Japanese, and within a word that is too long by
+  // itself. The spaces there are left out.
+  float wrapLength = 0.0f;
+  // The lines go down, from right to left. Latin letters lie on their side.
+  bool isVertical = false;
+  // Numbers of so many digits at most stand upright in those, side by side.
+  int uprightDigits = 2;
+};
 
 // A glyph placed by layout, those of a line from left to right as they are
 // drawn, whichever way it is read. Positions are em-normalized; multiply by the
 // pixel size to get local pixels. The baseline of line 0 is at y = 0; +Y is up,
 // so each subsequent line sits at a more negative y.
+//
+// Lines that go down begin at y = 0, those of one from top to bottom, and the
+// last of them is at the left, from x = 0 on.
 //
 // Glyphs with the same `cluster` are of the same characters, as a letter and
 // the marks on it, and stay together. They are next to one another.
@@ -22,16 +43,22 @@ struct PhPositionedGlyph {
   uint32_t cluster = 0;   // which of the text that is, line ends included
   float x = 0.0f;         // where its origin goes
   float y = 0.0f;
-  float baseline = 0.0f; // of its line
-  float advance = 0.0f;
+  float baseline = 0.0f; // of its line; the x of the middle of one going down
+  float advance = 0.0f;  // along the line
+  float along = 0.0f;    // from its beginning, in a line that goes down
+  // What turns the glyph, or makes it narrower, before it goes to x and y: the
+  // point (u, v) of it is at (a u + c v, b u + d v).
+  std::array<float, 4> shape{1.0f, 0.0f, 0.0f, 1.0f};
   int line = 0;
   bool isRightToLeft = false;
 };
 
 struct PhTextLayout {
   std::vector<PhPositionedGlyph> glyphs;
-  float width = 0.0f;  // em-normalized widest line
+  float width = 0.0f;  // em-normalized widest line, or as wide as it may be
   float height = 0.0f; // em-normalized total block height
+  float top = 0.0f;    // the y of its upper side
+  bool isVertical = false;
   float lastBaseline = 0.0f;
   int lineCount = 0;
 };
@@ -41,9 +68,10 @@ std::vector<char32_t> PH_API phDecodeUtf8(const std::string &utf8);
 
 // Lay out text as the font wants it: joined letters, ligatures, marks, kerning,
 // and each script in the direction it is read. '\n' starts a new line.
-// All outputs are em-normalized; lineSpacing scales the font line height, and
-// letterSpacing is added between a letter and the next, with which there are no
-// ligatures.
+// All outputs are em-normalized.
+PhTextLayout PH_API phLayoutText(const PhFontFace &font,
+                                 const std::string &utf8,
+                                 const PhTextSettings &settings);
 PhTextLayout PH_API phLayoutText(const PhFontFace &font,
                                  const std::string &utf8,
                                  PhTextAlign align = PhTextAlign::Left,

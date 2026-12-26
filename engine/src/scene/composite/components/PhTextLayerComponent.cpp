@@ -49,6 +49,9 @@ struct PhTextLayerComponent::Impl {
   PhTextAlign align = PhTextAlign::Left;
   float lineSpacing = 1.0f;
   float letterSpacing = 0.0f;
+  float wrapLength = 0.0f;
+  bool isVertical = false;
+  int uprightDigits = 2;
   PhTextLayout layout;
   PhVector2f contentSize{0.0f, 0.0f};
   float capHeight = 0.0f; // of the font, for a size of 1
@@ -90,6 +93,9 @@ struct PhTextLayerComponent::Impl {
   bool syncingLayerSize = false;
   bool layoutDirty = true;
   bool dirty = true;
+
+  // A text along a path is one line as long as it is.
+  bool wraps() const { return wrapLength > 0.0f && !path; }
 };
 
 void PhTextLayerComponent::Impl::makeLines() {
@@ -132,7 +138,7 @@ void PhTextLayerComponent::onOwnerChanged() {
       [this](const PhPropertyChangeEvent &event) {
         if (event.propertyPath != "size" || _impl->syncingLayerSize)
           return;
-        syncFontSizeToLayer();
+        syncTextToLayer();
       });
   if (updateLayout())
     syncLayerSize();
@@ -155,6 +161,8 @@ void PhTextLayerComponent::setFontSize(int pixelSize) {
     return;
   _impl->fontSize = pixelSize;
   _impl->dirty = true;
+  if (_impl->wraps())
+    _impl->layoutDirty = true;
   if (updateLayout()) {
     updateContentSize();
     syncLayerSize();
@@ -210,6 +218,41 @@ void PhTextLayerComponent::setLetterSpacing(float spacing) {
 float PhTextLayerComponent::letterSpacing() const {
   return _impl->letterSpacing;
 }
+
+void PhTextLayerComponent::setWrapLength(float length) {
+  length = std::max(length, 0.0f);
+  if (!std::isfinite(length) || _impl->wrapLength == length)
+    return;
+  _impl->wrapLength = length;
+  _impl->layoutDirty = true;
+  _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("wrapLength");
+}
+float PhTextLayerComponent::wrapLength() const { return _impl->wrapLength; }
+
+void PhTextLayerComponent::setVertical(bool vertical) {
+  if (_impl->isVertical == vertical)
+    return;
+  _impl->isVertical = vertical;
+  _impl->layoutDirty = true;
+  _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("vertical");
+}
+bool PhTextLayerComponent::isVertical() const { return _impl->isVertical; }
+
+void PhTextLayerComponent::setUprightDigits(int digits) {
+  digits = std::clamp(digits, 0, 4);
+  if (_impl->uprightDigits == digits)
+    return;
+  _impl->uprightDigits = digits;
+  _impl->layoutDirty = true;
+  _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("uprightDigits");
+}
+int PhTextLayerComponent::uprightDigits() const { return _impl->uprightDigits; }
 
 void PhTextLayerComponent::setOutlineWidth(float width) {
   width = std::max(width, 0.0f);
@@ -280,8 +323,16 @@ bool PhTextLayerComponent::updateLayout() {
   std::shared_ptr<const PhFontFace> face = _impl->font->face();
   if (!face->isReady())
     return false;
-  _impl->layout = phLayoutText(*face, _impl->text, _impl->align,
-                               _impl->lineSpacing, _impl->letterSpacing);
+  PhTextSettings settings;
+  settings.align = _impl->align;
+  settings.lineSpacing = _impl->lineSpacing;
+  settings.letterSpacing = _impl->letterSpacing;
+  if (_impl->wraps())
+    settings.wrapLength =
+        _impl->wrapLength / static_cast<float>(_impl->fontSize);
+  settings.isVertical = _impl->isVertical && !_impl->path;
+  settings.uprightDigits = _impl->uprightDigits;
+  _impl->layout = phLayoutText(*face, _impl->text, settings);
   const float capital = face->glyphMetrics(U'H').bearingY;
   _impl->capHeight = capital > 0.0f ? capital : face->metrics().ascent;
   _impl->laidOutWith = std::move(face);
@@ -309,10 +360,22 @@ void PhTextLayerComponent::syncLayerSize() {
   _impl->syncingLayerSize = false;
 }
 
-void PhTextLayerComponent::syncFontSizeToLayer() {
+void PhTextLayerComponent::syncTextToLayer() {
   auto *node = layer();
   if (!node || _impl->layout.glyphs.empty())
     return;
+
+  if (_impl->wraps()) {
+    const bool isVertical = _impl->layout.isVertical;
+    const float length = isVertical ? node->size().y() : node->size().x();
+    const float was =
+        isVertical ? _impl->contentSize.y() : _impl->contentSize.x();
+    if (std::abs(length - was) > 1e-3f)
+      setWrapLength(std::max(length, 1.0f));
+    // As high as it then is, whatever was asked for.
+    syncLayerSize();
+    return;
+  }
 
   // Largest fontSize whose content fits the node box, aspect-locked.
   float fitted = std::numeric_limits<float>::max();
@@ -359,16 +422,16 @@ void PhTextLayerComponent::rebuild() {
   const PhFontFace &font = *_impl->laidOutWith;
   const PhTextLayout &layout = _impl->layout;
   const float fs = static_cast<float>(_impl->fontSize);
-  const float ascent = font.metrics().ascent * fs;
+  const float top = _impl->layout.top * fs;
   const bool hasLine = _impl->outlineWidth > 0.0f;
   // Normalize pixel-space glyph coords to the node [0,1] frame so the generic
   // renderer's getRenderMatrix (node.size == contentSize) reproduces the exact
   // pixel placement (pivot cancels; fontSize cancels — geometry is scale-free).
   // `places` takes a glyph's outline to pixels.
   const auto inLayer = [&](const PhVectorTransform &places) {
-    return PhVectorTransform{
-        places[0] / cw, places[1] / ch, places[2] / cw,
-        places[3] / ch, places[4] / cw, places[5] / ch + 1.0f - ascent / ch};
+    return PhVectorTransform{places[0] / cw, places[1] / ch,
+                             places[2] / cw, places[3] / ch,
+                             places[4] / cw, places[5] / ch + 1.0f - top / ch};
   };
   const auto put = [&](PhShape2d &shape, const PhGlyphMesh &mesh,
                        const PhVectorTransform &places, const PhColor &own) {
@@ -404,7 +467,9 @@ void PhTextLayerComponent::rebuild() {
     _impl->makeLines();
   if (_impl->animators.empty() && !_impl->path) {
     for (const PhPositionedGlyph &pg : layout.glyphs) {
-      const PhVectorTransform places{fs, 0.0f, 0.0f, fs, pg.x * fs, pg.y * fs};
+      const auto &[a, b, c, d] = pg.shape;
+      const PhVectorTransform places{a * fs, b * fs,    c * fs,
+                                     d * fs, pg.x * fs, pg.y * fs};
       put(_impl->shape, font.glyphMesh(pg.glyph), places, color());
       if (hasLine)
         put(_impl->outline, _impl->lines.of.at(pg.glyph), places,
@@ -418,7 +483,7 @@ void PhTextLayerComponent::rebuild() {
   if (_impl->path) {
     const PhVector2f &pivot = layer()->pivot();
     _impl->path->lead(letters, text,
-                      {-pivot.x() * cw, (1.0f - pivot.y()) * ch - ascent});
+                      {-pivot.x() * cw, (1.0f - pivot.y()) * ch - top});
   }
   // Those with colours of their own have them in the shape.
   if (std::ranges::any_of(
@@ -437,10 +502,23 @@ void PhTextLayerComponent::rebuild() {
     if (!std::ranges::all_of(places, [](float m) { return std::isfinite(m); }))
       continue;
     const PhGlyph letter = layout.glyphs[i].glyph;
-    _impl->parts.push_back(inLayer(PhVectorTransforms::joined(
-        {layout.glyphs[i].advance, 0.0f, 0.0f, font.metrics().ascent - descent,
-         0.0f, descent},
-        places)));
+    const PhPositionedGlyph &glyph = layout.glyphs[i];
+    if (!layout.isVertical) {
+      _impl->parts.push_back(inLayer(PhVectorTransforms::joined(
+          {glyph.advance, 0.0f, 0.0f, font.metrics().ascent - descent, 0.0f,
+           descent},
+          places)));
+    } else if (const auto &[a, b, c, d] = glyph.shape;
+               const auto back = PhVectorTransforms::inverted(
+                   {a, b, c, d, glyph.x, glyph.y})) {
+      // Its part of the line, which is not how the glyph lies in it.
+      _impl->parts.push_back(inLayer(PhVectorTransforms::joined(
+          PhVectorTransforms::joined({1.0f, 0.0f, 0.0f, glyph.advance,
+                                      glyph.baseline - 0.5f,
+                                      -glyph.along - glyph.advance},
+                                     *back),
+          places)));
+    }
     if (_impl->shape.layout == PhVertexLayout2d::Pos || own.a > 0.0f)
       put(_impl->shape, font.glyphMesh(letter), places, own);
     if (hasLine &&
@@ -484,8 +562,8 @@ PhTextLayerComponent::overlays() const {
 
 void PhTextLayerComponent::onUpdateContent() {
   _impl->animators.clear();
-  _impl->path = nullptr;
   std::vector<uint64_t> arranged;
+  const auto *pathBefore = std::exchange(_impl->path, nullptr);
   if (const PhLayer *on = layer())
     for (auto *component : on->allComponents()) {
       if (!component || !component->isEnabled())
@@ -505,6 +583,11 @@ void PhTextLayerComponent::onUpdateContent() {
     }
   if (arranged != _impl->arranged) {
     _impl->arranged = std::move(arranged);
+    _impl->dirty = true;
+  }
+  if (!pathBefore != !_impl->path &&
+      (_impl->wrapLength > 0.0f || _impl->isVertical)) {
+    _impl->layoutDirty = true;
     _impl->dirty = true;
   }
   if (_impl->font && _impl->laidOutWith &&
@@ -561,6 +644,26 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Added between a letter and the next, as a part of the font size: "
             "0.1 is a tenth of it.")
+      .property("wrapLength", &PhTextLayerComponent::wrapLength,
+                &PhTextLayerComponent::setWrapLength)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "How long a line may be, in pixels of the layer, before it goes on "
+            "in the next. 0 is as long as it is. Not for a text along a path.")
+      .property("vertical", &PhTextLayerComponent::isVertical,
+                &PhTextLayerComponent::setVertical)
+      .meta(PhMeta::Description,
+            "Lines go down, and from right to left. Aligned left they begin at "
+            "the top. Not for a text along a path.")
+      .property("uprightDigits", &PhTextLayerComponent::uprightDigits,
+                &PhTextLayerComponent::setUprightDigits)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 4)
+      .meta(PhMeta::EditorVisibleWhen, "vertical")
+      .meta(PhMeta::EditorVisibleEquals, "true")
+      .meta(PhMeta::Description,
+            "Numbers of so many digits at most stand upright in such lines, "
+            "side by side. Longer ones lie, as Latin letters do.")
       .property("outlineWidth", &PhTextLayerComponent::outlineWidth,
                 &PhTextLayerComponent::setOutlineWidth)
       .meta(PhMeta::Min, 0)

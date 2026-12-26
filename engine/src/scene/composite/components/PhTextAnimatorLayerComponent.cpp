@@ -250,9 +250,11 @@ Animator::arranged(const Text &text,
   }
 
   // First how far apart they are: all else is about where they then are.
+  // That is from left to right, or down.
+  const bool isVertical = text.layout.isVertical;
   std::vector<float> along(count);
   for (size_t i = 0; i < count; ++i)
-    along[i] = glyphs[i].x * text.fontSize;
+    along[i] = (isVertical ? glyphs[i].along : glyphs[i].x) * text.fontSize;
   std::vector<float> after(count, 0.0f);
   bool spaced = false;
   for (size_t a = 0; a < animators.size(); ++a) {
@@ -298,12 +300,21 @@ Animator::arranged(const Text &text,
       from = std::min(from, along[end]);
       to = std::max(to, along[end] + glyphs[end].advance * text.fontSize);
     }
-    for (size_t i = first; i < end; ++i)
-      letters[i] = {{text.fontSize, 0.0f, 0.0f, text.fontSize, along[i],
-                     glyphs[i].y * text.fontSize},
-                    text.color,
-                    text.outlineColor,
-                    {(from + to) * 0.5f, glyphs[i].baseline * text.fontSize}};
+    for (size_t i = first; i < end; ++i) {
+      const PhPositionedGlyph &glyph = glyphs[i];
+      const float size = text.fontSize, middle = (from + to) * 0.5f;
+      const auto &[a, b, c, d] = glyph.shape;
+      PhVectorTransform places{a * size, b * size, c * size,
+                               d * size, along[i], glyph.y * size};
+      if (isVertical) {
+        places[4] = glyph.x * size;
+        places[5] = (glyph.y + glyph.along) * size - along[i];
+      }
+      const float base = glyph.baseline * size;
+      letters[i] = {places, text.color, text.outlineColor,
+                    isVertical ? PhVector2f(base, -middle)
+                               : PhVector2f(middle, base)};
+    }
   }
 
   // Letters within their word, and that within its line. Those of one kind turn
@@ -341,9 +352,13 @@ Animator::arranged(const Text &text,
         piece.moved = PhVector2f(
             piece.moved.x() + animator._position.x() * part(i, Channel::X),
             piece.moved.y() + animator._position.y() * part(i, Channel::Y));
-        const PhVector2f anchor(
-            std::lerp(piece.from, piece.to, animator._anchor.x()),
-            piece.base + animator._anchor.y() * text.capHeight * text.fontSize);
+        const float x = animator._anchor.x(), y = animator._anchor.y();
+        const PhVector2f anchor =
+            isVertical
+                ? PhVector2f(piece.base + (x - 0.5f) * text.fontSize,
+                             -std::lerp(piece.to, piece.from, y))
+                : PhVector2f(std::lerp(piece.from, piece.to, x),
+                             piece.base + y * text.capHeight * text.fontSize);
         const float larger = part(i, Channel::Scale);
         piece.turned = PhVectorTransforms::joined(
             piece.turned,

@@ -56,6 +56,25 @@ void PhTextComponent3d::setAlign(PhTextAlign align) {
 void PhTextComponent3d::setLineSpacing(float lines) {
   change(_lineSpacing, std::max(lines, 0.01f), "lineSpacing");
 }
+void PhTextComponent3d::setWrapLength(float metres) {
+  change(_wrapLength, std::max(metres, 0.0f), "wrapLength");
+}
+void PhTextComponent3d::setVertical(bool vertical) {
+  change(_isVertical, vertical, "vertical");
+}
+void PhTextComponent3d::setUprightDigits(int digits) {
+  change(_uprightDigits, std::clamp(digits, 0, 4), "uprightDigits");
+}
+
+PhTextLayout PhTextComponent3d::layoutOf() const {
+  PhTextSettings settings;
+  settings.align = _align;
+  settings.lineSpacing = _lineSpacing;
+  settings.wrapLength = _wrapLength / _size;
+  settings.isVertical = _isVertical;
+  settings.uprightDigits = _uprightDigits;
+  return phLayoutText(*_face, _text, settings);
+}
 
 bool PhTextComponent3d::lookAround() {
   std::shared_ptr<const PhFontFace> face;
@@ -83,14 +102,16 @@ void PhTextComponent3d::makeLetters(const PhTextLayout &layout) {
   };
   std::vector<Work> work;
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    const auto [made, isNew] = _letters.try_emplace(glyph.glyph);
+    const auto [made, isNew] = _letters.try_emplace(Glyph(glyph));
     if (!isNew)
       continue;
     Work &one =
         work.emplace_back(_face->glyphContours(glyph.glyph), &made->second);
+    const auto &[a, b, c, d] = glyph.shape;
     for (PhMeshExtrude::Outline &outline : one.outlines)
       for (PhVector2f &point : outline)
-        point = {point.x() * _size, point.y() * _size};
+        point = {(a * point.x() + c * point.y()) * _size,
+                 (b * point.x() + d * point.y()) * _size};
   }
   PhMeshExtrude::Settings settings;
   settings.depth = _depth;
@@ -116,13 +137,15 @@ void PhTextComponent3d::makeLetters(const PhTextLayout &layout) {
 
 PhTextComponent3d::Corner
 PhTextComponent3d::cornerOf(const PhTextLayout &layout) const {
-  const float width = layout.width * _size;
+  const float width = layout.width * _size, height = layout.height * _size;
+  // How much of it is before the node, along the lines.
+  const float before = _align == PhTextAlign::Left    ? 0.0f
+                       : _align == PhTextAlign::Right ? 1.0f
+                                                      : 0.5f;
   Corner corner;
-  corner.left = _align == PhTextAlign::Left    ? 0.0f
-                : _align == PhTextAlign::Right ? -width
-                                               : width * -0.5f;
-  corner.top = layout.height * _size * 0.5f;
-  corner.baseline = corner.top - _face->metrics().ascent * _size;
+  corner.left = width * (layout.isVertical ? -0.5f : -before);
+  corner.top = height * (layout.isVertical ? before : 0.5f);
+  corner.baseline = corner.top - layout.top * _size;
   return corner;
 }
 
@@ -130,18 +153,19 @@ std::shared_ptr<const PhMeshModifierComponent3d::Pieces>
 PhTextComponent3d::pieces() {
   if (!_face || !_face->isReady())
     return nullptr;
-  From from{_text,        _face,       _size,  _depth,   _bevel,
-            _lineSpacing, _bevelSteps, _align, _ownSides};
+  From from{_text,          _face,        _size,       _depth,
+            _bevel,         _lineSpacing, _wrapLength, _bevelSteps,
+            _uprightDigits, _align,       _ownSides,   _isVertical};
   if (from == _apartFrom)
     return _apart;
   _apartFrom = std::move(from);
-  const PhTextLayout layout = phLayoutText(*_face, _text, _align, _lineSpacing);
+  const PhTextLayout layout = layoutOf();
   makeLetters(layout);
   const Corner corner = cornerOf(layout);
   auto letters = std::make_shared<Pieces>();
-  std::unordered_map<PhGlyph, uint32_t> shapes;
+  std::unordered_map<Glyph, uint32_t, HashOf> shapes;
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    Letter &letter = _letters.at(glyph.glyph);
+    Letter &letter = _letters.at(Glyph(glyph));
     if (letter.solid.faces.empty())
       continue;
     if (!letter.mesh) {
@@ -160,7 +184,7 @@ PhTextComponent3d::pieces() {
           PhMeshExtrude::meshOf(solid, _ownSides ? 1 : 0));
     }
     const auto [shape, isNew] = shapes.try_emplace(
-        glyph.glyph, static_cast<uint32_t>(letters->shapes.size()));
+        Glyph(glyph), static_cast<uint32_t>(letters->shapes.size()));
     if (isNew)
       letters->shapes.push_back(letter.mesh);
     letters->shapeOf.push_back(shape->second);
@@ -179,19 +203,19 @@ PhMeshModifierComponent3d::Mesh PhTextComponent3d::modify(const Mesh &) {
                                        "that would do."));
     return nullptr;
   }
-  const PhTextLayout layout = phLayoutText(*_face, _text, _align, _lineSpacing);
+  const PhTextLayout layout = layoutOf();
 
   makeLetters(layout);
 
-  std::unordered_set<PhGlyph> used;
+  std::unordered_set<Glyph, HashOf> used;
   size_t vertexCount = 0, faceCount = 0, sideCount = 0;
   std::unordered_set<char32_t> absent;
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    const PhMeshExtrude::Solid &solid = _letters.at(glyph.glyph).solid;
+    const PhMeshExtrude::Solid &solid = _letters.at(Glyph(glyph)).solid;
     vertexCount += solid.vertices.size();
     faceCount += solid.faces.size();
     sideCount += solid.sides.size();
-    used.insert(glyph.glyph);
+    used.insert(Glyph(glyph));
     if (glyph.glyph == PhGlyph{})
       absent.insert(glyph.codepoint);
   }
@@ -218,7 +242,7 @@ PhMeshModifierComponent3d::Mesh PhTextComponent3d::modify(const Mesh &) {
   whole.faces.reserve(faceCount);
   whole.sides.reserve(sideCount);
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    const PhMeshExtrude::Solid &solid = _letters.at(glyph.glyph).solid;
+    const PhMeshExtrude::Solid &solid = _letters.at(Glyph(glyph)).solid;
     const auto first = static_cast<uint32_t>(whole.vertices.size());
     const float x = left + glyph.x * _size, y = baseline + glyph.y * _size;
     for (PhMesh3d::Vertex vertex : solid.vertices) {
@@ -311,5 +335,24 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.01)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
-            "From one line to the next, against what the font asks for.");
+            "From one line to the next, against what the font asks for.")
+      .property("wrapLength", &Text::wrapLength, &Text::setWrapLength)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How long a line may be before it goes on in the next. 0 is as "
+            "long as it is.")
+      .property("vertical", &Text::isVertical, &Text::setVertical)
+      .meta(PhMeta::Description,
+            "Lines go down, and from right to left. Aligned left they begin at "
+            "the node, and right they end there.")
+      .property("uprightDigits", &Text::uprightDigits, &Text::setUprightDigits)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 4)
+      .meta(PhMeta::EditorVisibleWhen, "vertical")
+      .meta(PhMeta::EditorVisibleEquals, "true")
+      .meta(PhMeta::Description,
+            "Numbers of so many digits at most stand upright in such lines, "
+            "side by side. Longer ones lie, as Latin letters do.");
 }

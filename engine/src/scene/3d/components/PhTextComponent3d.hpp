@@ -4,6 +4,8 @@
 #include "font/PhTextLayout.hpp" // PhTextAlign
 #include "scene/3d/components/PhMeshModifierComponents3d.hpp"
 
+#include <array>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -42,6 +44,16 @@ public:
   void setAlign(PhTextAlign align);
   float lineSpacing() const { return _lineSpacing; }
   void setLineSpacing(float lines);
+  // How long a line may be before it goes on in the next, in metres; 0 for as
+  // long as it is.
+  float wrapLength() const { return _wrapLength; }
+  void setWrapLength(float metres);
+  // Lines that go down, from right to left.
+  bool isVertical() const { return _isVertical; }
+  void setVertical(bool vertical);
+  // Numbers of so many digits at most stand upright in those, side by side.
+  int uprightDigits() const { return _uprightDigits; }
+  void setUprightDigits(int digits);
 
 protected:
   Mesh modify(const Mesh &mesh) override;
@@ -60,6 +72,23 @@ private:
     std::shared_ptr<PhMesh3dResource> mesh;
     PhVector3f middle;
   };
+  // One of the font's, as it lies in its line (PhPositionedGlyph::shape).
+  struct Glyph {
+    PhGlyph glyph{};
+    std::array<float, 4> shape{};
+    explicit Glyph(const PhPositionedGlyph &of)
+        : glyph(of.glyph), shape(of.shape) {}
+    bool operator==(const Glyph &) const = default;
+  };
+  struct HashOf {
+    size_t operator()(const Glyph &of) const {
+      size_t hash = static_cast<size_t>(of.glyph);
+      for (const float each : of.shape)
+        hash = hash * 31 + std::hash<float>()(each);
+      return hash;
+    }
+  };
+  PhTextLayout layoutOf() const;
   // Makes those of `layout` that are not there yet.
   void makeLetters(const PhTextLayout &layout);
   // Where the pen begins in the node's space, and the top of the text.
@@ -78,23 +107,27 @@ private:
   int _bevelSteps = 3;
   PhTextAlign _align = PhTextAlign::Center;
   float _lineSpacing = 1.0f;
+  float _wrapLength = 0.0f;
+  bool _isVertical = false;
+  int _uprightDigits = 2;
 
   // Held, so that a font chosen meanwhile does not close it.
   std::shared_ptr<const PhFontFace> _face;
   bool _ownSides = true; // the renderer has a material for them
   // Each by itself, its pen at the origin: a text that changes from step to
   // step is mostly of the same ones.
-  std::unordered_map<PhGlyph, Letter> _letters;
+  std::unordered_map<Glyph, Letter, HashOf> _letters;
 
   // pieces(), and what they were made of.
   std::shared_ptr<const Pieces> _apart;
   struct From {
     std::string text;
     std::shared_ptr<const PhFontFace> face;
-    float size = 0.0f, depth = 0.0f, bevel = 0.0f, lineSpacing = 0.0f;
-    int bevelSteps = 0;
+    float size = 0.0f, depth = 0.0f, bevel = 0.0f, lineSpacing = 0.0f,
+          wrapLength = 0.0f;
+    int bevelSteps = 0, uprightDigits = 0;
     PhTextAlign align = PhTextAlign::Center;
-    bool ownSides = false;
+    bool ownSides = false, isVertical = false;
     bool operator==(const From &) const = default;
   };
   From _apartFrom;

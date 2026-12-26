@@ -7072,6 +7072,9 @@ type Scene3d.TextComponent3d : MeshModifierComponent3d
   property lineSpacing: float
   property size: float [m]
   property text: string
+  property uprightDigits: int
+  property vertical: bool
+  property wrapLength: float [m]
 type Scene3d.TimelineComponent3d : Component3d
   constructor()
   method cue(time: double) -> void
@@ -7904,6 +7907,9 @@ type SceneComposite.TextLayerComponent : LayerComponent
   property outlineJoin: ShapeLineJoin
   property outlineWidth: float
   property text: string
+  property uprightDigits: int
+  property vertical: bool
+  property wrapLength: float
 type SceneComposite.TextPathLayerComponent : LayerComponent
   constructor()
   property distance: float
