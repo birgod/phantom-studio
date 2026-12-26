@@ -72,6 +72,52 @@ std::string PhShaderRgbShiftNode::effect(PhShaderWriter &out,
                      out.input("shift", 2));
 }
 
+PhShaderGrowNode::PhShaderGrowNode()
+    : PhShaderEffectNode("Grow", {{"radius", "float"}}) {}
+std::string PhShaderGrowNode::effect(PhShaderWriter &out,
+                                     const std::string &picture,
+                                     const std::string &uv) const {
+  return std::format("phGraphGrow({}, {}, {})", picture, uv,
+                     out.input("radius", 1));
+}
+
+PhShaderMedianNode::PhShaderMedianNode()
+    : PhShaderEffectNode("Median", {{"radius", "float"}}) {}
+std::string PhShaderMedianNode::effect(PhShaderWriter &out,
+                                       const std::string &picture,
+                                       const std::string &uv) const {
+  return std::format("phGraphMedian({}, {}, {})", picture, uv,
+                     out.input("radius", 1));
+}
+
+PhShaderStreaksNode::PhShaderStreaksNode()
+    : PhShaderEffectNode("Streaks", {{"threshold", "float"},
+                                     {"length", "float"},
+                                     {"lines", "float"},
+                                     {"angle", "float"},
+                                     {"strength", "float"}}) {}
+std::string PhShaderStreaksNode::effect(PhShaderWriter &out,
+                                        const std::string &picture,
+                                        const std::string &uv) const {
+  return std::format("phGraphStreaks({}, {}, {}, {}, {}, {}, {})", picture, uv,
+                     out.input("threshold", 1), out.input("length", 1),
+                     out.input("lines", 1), out.input("angle", 1),
+                     out.input("strength", 1));
+}
+
+PhShaderBlockGlitchNode::PhShaderBlockGlitchNode()
+    : PhShaderEffectNode(
+          "Block Glitch",
+          {{"amount", "float"}, {"blockSize", "float"}, {"rate", "float"}}) {}
+std::string PhShaderBlockGlitchNode::effect(PhShaderWriter &out,
+                                            const std::string &picture,
+                                            const std::string &uv) const {
+  out.usesTime();
+  return std::format("phGraphBlockGlitch({}, {}, {}, {}, {}, phGraphTime())",
+                     picture, uv, out.input("amount", 1),
+                     out.input("blockSize", 1), out.input("rate", 1));
+}
+
 PhShaderHalftoneNode::PhShaderHalftoneNode()
     : PhShaderEffectNode("Halftone",
                          {{"dotSize", "float"}, {"angle", "float"}}) {}
@@ -297,6 +343,98 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How far red goes, to the right and up, in the layer's own size; "
             "blue goes as far the other way.");
+  PhType<PhShaderGrowNode>("ShaderGrowNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhLayerShaderResource::kFamily)
+      .typeMeta(PhMeta::Category, "Picture")
+      .typeMeta(PhMeta::Description,
+                "Light parts of the picture grow and dark ones shrink, or the "
+                "other way round below 0: an outline out of letters, thin "
+                "lines made thick.")
+      .property("radius", &PhShaderGrowNode::radius,
+                &PhShaderGrowNode::setRadius)
+      .meta(PhMeta::Unit, "px")
+      .meta(PhMeta::Description, "How far they grow, in the layer's own size; "
+                                 "below 0 they shrink. Exact up to 6.");
+  PhType<PhShaderMedianNode>("ShaderMedianNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhLayerShaderResource::kFamily)
+      .typeMeta(PhMeta::Category, "Picture")
+      .typeMeta(PhMeta::Description,
+                "Specks go and edges stay: against noise, or for a picture "
+                "that looks cut out of paper.")
+      .property("radius", &PhShaderMedianNode::radius,
+                &PhShaderMedianNode::setRadius)
+      .meta(PhMeta::Unit, "px")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description,
+            "How large what goes may be, in the layer's own size: 2 looks at "
+            "the 25 pixels around each.");
+  PhType<PhShaderStreaksNode>("ShaderStreaksNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhLayerShaderResource::kFamily)
+      .typeMeta(PhMeta::Category, "Picture")
+      .typeMeta(PhMeta::Description,
+                "Lines of light that run out of what is bright, as a star "
+                "filter before a lens has them.")
+      .property("threshold", &PhShaderStreaksNode::threshold,
+                &PhShaderStreaksNode::setThreshold)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description, "How bright it is that they come from.")
+      .property("length", &PhShaderStreaksNode::length,
+                &PhShaderStreaksNode::setLength)
+      .meta(PhMeta::Unit, "px")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description, "How far they reach, in the layer's own size.")
+      .property("lines", &PhShaderStreaksNode::lines,
+                &PhShaderStreaksNode::setLines)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, 8.0)
+      .meta(PhMeta::Step, 1.0)
+      .meta(PhMeta::Description, "How many lines cross there: 1 is a long one "
+                                 "across, 2 a cross, 3 a star.")
+      .property("angle", &PhShaderStreaksNode::angle,
+                &PhShaderStreaksNode::setAngle)
+      .meta(PhMeta::Unit, "deg")
+      .meta(PhMeta::Description, "Which way the first one runs: 0 across.")
+      .property("strength", &PhShaderStreaksNode::strength,
+                &PhShaderStreaksNode::setStrength)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description, "How bright they are.");
+  PhType<PhShaderBlockGlitchNode>("ShaderBlockGlitchNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhLayerShaderResource::kFamily)
+      .typeMeta(PhMeta::Category, "Picture")
+      .typeMeta(PhMeta::Description,
+                "Blocks of the picture jump to where they do not belong, as "
+                "when a part of it was lost on the way.")
+      .property("amount", &PhShaderBlockGlitchNode::amount,
+                &PhShaderBlockGlitchNode::setAmount)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description, "How many of them.")
+      .property("blockSize", &PhShaderBlockGlitchNode::blockSize,
+                &PhShaderBlockGlitchNode::setBlockSize)
+      .meta(PhMeta::Unit, "px")
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Description,
+            "How high the large ones are, in the layer's own size.")
+      .property("rate", &PhShaderBlockGlitchNode::rate,
+                &PhShaderBlockGlitchNode::setRate)
+      .meta(PhMeta::Unit, "/s")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description, "How often others do.");
   PhType<PhShaderHalftoneNode>("ShaderHalftoneNode")
       .module("ShaderGraph")
       .constructor<>()

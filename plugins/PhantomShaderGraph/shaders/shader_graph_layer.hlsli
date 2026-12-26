@@ -744,6 +744,135 @@ float4 phGraphDirectionalBlur(Picture picture, float2 uv, float radius,
     return float4(phGraphMean(sum, (float3)0.0), sum.a / total);
 }
 
+// The brightest of what is near, or below 0 the darkest, each colour by itself:
+// light parts grow or shrink, and so does what is there at all.
+float4 phGraphGrow(Picture picture, float2 uv, float radius)
+{
+    // Every pixel up to this far; beyond it they are read further apart.
+    const int kMost = 6;
+    const float reach = abs(radius);
+    const int steps = clamp((int)ceil(reach - 0.01), 1, kMost);
+    const float2 next = reach / steps / max(phLayer.xy, 1e-6);
+    const float side = radius < 0.0 ? -1.0 : 1.0;
+    float4 most = (float4)-1e30;
+    for (int y = -steps; y <= steps; ++y)
+        for (int x = -steps; x <= steps; ++x)
+        {
+            if (x * x + y * y > steps * steps + 1)
+                continue;
+            const float4 texel =
+                picture.SampleLevel(uv + float2(x, y) * next, 0.0);
+            most = max(most, float4(texel.rgb * texel.a, texel.a) * side);
+        }
+    return float4(phGraphMean(most * side, (float3)0.0), most.a * side);
+}
+
+// Of the 25 pixels around, the one in the middle once they are sorted, each
+// colour by itself: specks go, and an edge stays where it is.
+float4 phGraphMedian(Picture picture, float2 uv, float radius)
+{
+    const float2 next = max(radius, 0.0) / 2.0 / max(phLayer.xy, 1e-6);
+    float4 near[25];
+    int i;
+    for (i = 0; i < 25; ++i)
+        near[i] = picture.SampleLevel(
+            uv + float2(i % 5 - 2, i / 5 - 2) * next, 0.0);
+    float4 median = near[12];
+    for (i = 0; i < 25; ++i)
+    {
+        float4 below = (float4)0.0;
+        float4 upTo = (float4)0.0;
+        for (int k = 0; k < 25; ++k)
+        {
+            below += 1.0 - step(near[i], near[k]);
+            upTo += step(near[k], near[i]);
+        }
+        // As many are less as may be, and with those like it more than half.
+        const float4 isIt = step(below, 12.0) * step(13.0, upTo);
+        median = lerp(median, near[i], isIt);
+    }
+    return median;
+}
+
+// How much of what is read there is of the picture: past its edge it goes on,
+// but no light comes from there. Between the two it fades as a texel does.
+float phGraphWithin(float2 uv, float level)
+{
+    const float2 inside = (0.5 - abs(uv - 0.5)) * phLayer.xy;
+    // A level between two is a mix of both.
+    const float larger = floor(level);
+    const float2 one = saturate(inside * exp2(-larger) + 0.5);
+    const float2 other = saturate(inside * exp2(-larger - 1.0) + 0.5);
+    return lerp(one.x * one.y, other.x * other.y, level - larger);
+}
+
+// Light that runs out of what is brighter than `threshold`, along `lines` lines
+// that cross there, as a star filter has it.
+float4 phGraphStreaks(Picture picture, float2 uv, float threshold,
+                      float length, float lines, float angle, float strength)
+{
+    const int kReads = 32;
+    const float4 here = picture.SampleLevel(uv, 0.0);
+    const int count = clamp((int)round(lines), 1, 8);
+    const float2 pixel = 1.0 / max(phLayer.xy, 1e-6);
+    const float gap = max(length, 0.0) / kReads;
+    // Between two reads nothing is missed, nor is there a step: the smaller
+    // picture has a pixel for more than that.
+    const float level = max(log2(max(gap, 1e-3)) + 0.5, 0.0);
+    float3 light = (float3)0.0;
+    float total = 0.0;
+    for (int i = 0; i < kReads; ++i)
+    {
+        const float part = (i + 0.5) / kReads;
+        const float weight = (1.0 - part) * exp(-3.0 * part);
+        total += weight;
+        for (int k = 0; k < count * 2; ++k)
+        {
+            const float turn = radians(angle) + kPhGraphTurn * 0.5 * k / count;
+            const float2 from =
+                uv + float2(cos(turn), -sin(turn)) * part * length * pixel;
+            const float4 texel = picture.SampleLevel(from, level);
+            const float3 color =
+                texel.rgb * texel.a * phGraphWithin(from, level);
+            const float luma = phGraphLuma(color);
+            light += color * weight *
+                     saturate((luma - threshold) / max(1.0 - threshold, 0.05));
+        }
+    }
+    light *= strength / total;
+    // There where the picture itself is not, too.
+    const float alpha = saturate(max(here.a, phGraphLuma(light)));
+    return float4((here.rgb * here.a + light) / max(alpha, 1e-6), alpha);
+}
+
+// A picture that came through in part: blocks of it that are somewhere else,
+// some with their colours apart, and others again `rate` times a second.
+float4 phGraphBlockGlitch(Picture picture, float2 uv, float amount, float size,
+                          float rate, float time)
+{
+    amount = saturate(amount);
+    const int frame = (int)floor(phGraphFraction(time * rate / 4096.0) * 4096.0);
+    const float2 block = max(size, 1.0) / max(phLayer.xy, 1e-6);
+    // Large ones and small ones, wider than they are high.
+    float2 way = (float2)0.0;
+    float apart = 0.0;
+    for (int i = 0; i < 2; ++i)
+    {
+        const float scale = i == 0 ? 1.0 : 0.37;
+        const int2 cell = (int2)floor(uv / (block * float2(2.5, 1.0) * scale));
+        const float3 dice = phGraphHash3(int3(cell, frame * 2 + i));
+        if (dice.x < amount * 0.5)
+        {
+            way += (dice.yz - 0.5) * block * float2(6.0, 1.5) * scale;
+            apart += frac(dice.x * 97.0) * 0.5;
+        }
+    }
+    const float2 shift = float2(apart * block.x, 0.0);
+    const float4 here = picture.SampleLevel(uv + way, 0.0);
+    return float4(picture.SampleLevel(uv + way + shift, 0.0).r, here.g,
+                  picture.SampleLevel(uv + way - shift, 0.0).b, here.a);
+}
+
 // Out from a point, or around it: the further off, the longer, `amount` times
 // as long as it is far.
 float4 phGraphRadialBlur(Picture picture, float2 uv, float2 center,

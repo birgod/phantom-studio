@@ -91,6 +91,85 @@ private:
   PhVector2f _shift = PhVector2f(4.0f, 0.0f);
 };
 
+// Light parts grow, or shrink.
+class PhShaderGrowNode : public PhShaderEffectNode {
+public:
+  PhShaderGrowNode();
+  float radius() const { return _radius; }
+  void setRadius(float v) { change(_radius, v, "radius"); }
+
+protected:
+  std::string effect(PhShaderWriter &out, const std::string &picture,
+                     const std::string &uv) const override;
+
+private:
+  float _radius = 4.0f;
+};
+
+// Specks go, edges stay.
+class PhShaderMedianNode : public PhShaderEffectNode {
+public:
+  PhShaderMedianNode();
+  float radius() const { return _radius; }
+  void setRadius(float v) { change(_radius, v, "radius"); }
+
+protected:
+  std::string effect(PhShaderWriter &out, const std::string &picture,
+                     const std::string &uv) const override;
+
+private:
+  float _radius = 2.0f;
+};
+
+// Lines of light out of what is bright.
+class PhShaderStreaksNode : public PhShaderEffectNode {
+public:
+  PhShaderStreaksNode();
+  float threshold() const { return _threshold; }
+  void setThreshold(float v) { change(_threshold, v, "threshold"); }
+  float length() const { return _length; }
+  void setLength(float v) { change(_length, v, "length"); }
+  float lines() const { return _lines; }
+  void setLines(float v) { change(_lines, v, "lines"); }
+  float angle() const { return _angle; }
+  void setAngle(float v) { change(_angle, v, "angle"); }
+  float strength() const { return _strength; }
+  void setStrength(float v) { change(_strength, v, "strength"); }
+
+protected:
+  std::string effect(PhShaderWriter &out, const std::string &picture,
+                     const std::string &uv) const override;
+  bool readsSmaller() const override { return true; }
+
+private:
+  float _threshold = 0.7f;
+  float _length = 120.0f;
+  float _lines = 2.0f;
+  float _angle = 0.0f;
+  float _strength = 1.0f;
+};
+
+// Blocks of the picture that are not where they belong.
+class PhShaderBlockGlitchNode : public PhShaderEffectNode {
+public:
+  PhShaderBlockGlitchNode();
+  float amount() const { return _amount; }
+  void setAmount(float v) { change(_amount, v, "amount"); }
+  float blockSize() const { return _blockSize; }
+  void setBlockSize(float v) { change(_blockSize, v, "blockSize"); }
+  float rate() const { return _rate; }
+  void setRate(float v) { change(_rate, v, "rate"); }
+
+protected:
+  std::string effect(PhShaderWriter &out, const std::string &picture,
+                     const std::string &uv) const override;
+
+private:
+  float _amount = 0.3f;
+  float _blockSize = 48.0f;
+  float _rate = 12.0f;
+};
+
 // Dots of ink.
 class PhShaderHalftoneNode : public PhShaderEffectNode {
 public:

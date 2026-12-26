@@ -50,6 +50,7 @@
 #include <PhProject.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -117,7 +118,9 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
         "ShaderRadialBlurNode",   "ShaderTiltShiftNode",
         "ShaderPosterizeNode",    "ShaderPictureMosaicNode",
         "ShaderDelayNode",        "ShaderSlitScanNode",
-        "ShaderFluidNode",        "ShaderCarryNode"}) {
+        "ShaderFluidNode",        "ShaderCarryNode",
+        "ShaderGrowNode",         "ShaderMedianNode",
+        "ShaderStreaksNode",      "ShaderBlockGlitchNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, layers)) << layers;
     EXPECT_FALSE(isOffered(surface.graph, layers)) << layers;
   }
@@ -2853,6 +2856,137 @@ TEST_F(PhLayerShaderRender, BilateralAndKuwaharaSmoothButForEdges) {
     EXPECT_NEAR(smooth.getPixel(31, 30).r, 0.25f, 0.04f);
     EXPECT_NEAR(smooth.getPixel(32, 30).r, 0.75f, 0.04f);
   }
+}
+
+TEST_F(PhLayerShaderRender, GrowMakesLightPartsLargerOrSmaller) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(textureOf([](int x, int) {
+    return x >= 20 && x < 40 ? PhColor(0.8f, 0.6f, 0.4f, 1.0f)
+                             : PhColor(0.2f, 0.2f, 0.2f, 1.0f);
+  })));
+  for (const int by : {4, -4, 0}) {
+    SCOPED_TRACE(by);
+    LayerDrawing drawing;
+    only<PhShaderGrowNode>(drawing,
+                           [&](auto &node) { node.setRadius(float(by)); });
+    show(drawing);
+    const PhImage grown = picture();
+    EXPECT_COLOR(grown.getPixel(20 - by, 30), 0.8f, 0.6f, 0.4f);
+    EXPECT_COLOR(grown.getPixel(39 + by, 30), 0.8f, 0.6f, 0.4f);
+    EXPECT_COLOR(grown.getPixel(19 - by, 30), 0.2f, 0.2f, 0.2f);
+    EXPECT_COLOR(grown.getPixel(40 + by, 30), 0.2f, 0.2f, 0.2f);
+  }
+}
+
+TEST_F(PhLayerShaderRender, MedianTakesSpecksAwayAndLeavesEdges) {
+  addPicture();
+  // One in ten pixels is quite another; a mean would keep a part of it.
+  const auto level = [](int x, int y) {
+    const bool speck = (x * 7 + y * 3) % 10 == 0;
+    return speck ? float((x + y) % 2) : x < 32 ? 0.25f : 0.75f;
+  };
+  sprite->setTexture(PhRef<PhTextureResource>(textureOf([&](int x, int y) {
+    const float is = level(x, y);
+    return PhColor(is, is, is, 1.0f);
+  })));
+  LayerDrawing drawing;
+  only<PhShaderMedianNode>(drawing, [](auto &) {});
+  show(drawing);
+  const PhImage clean = picture();
+  for (int y = 2; y < 62; ++y)
+    for (int x = 2; x < 62; ++x) {
+      std::array<float, 25> near;
+      for (int i = 0; i < 25; ++i)
+        near[i] = level(x + i % 5 - 2, y + i / 5 - 2);
+      std::ranges::nth_element(near, near.begin() + 12);
+      ASSERT_NEAR(clean.getPixel(x, y).g, near[12], 0.01f) << x << ", " << y;
+      // Beside the edge specks may tip it, but there are none left.
+      if (x != 31 && x != 32) {
+        ASSERT_NEAR(near[12], x < 32 ? 0.25f : 0.75f, 0.01f);
+      }
+    }
+}
+
+TEST_F(PhLayerShaderRender, StreaksRunOutOfWhatIsBright) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(textureOf([](int x, int y) {
+    const float level = std::abs(x - 32) < 3 && std::abs(y - 32) < 3 ? 1.0f
+                        : x < 10                                     ? 0.5f
+                                                                     : 0.0f;
+    return PhColor(level, level, level, 1.0f);
+  })));
+  LayerDrawing drawing;
+  PhShaderStreaksNode *streak = nullptr;
+  only<PhShaderStreaksNode>(drawing, [&](auto &node) {
+    streak = &node;
+    node.setLength(22.0f); // so short that it reads the picture itself
+    node.setLines(1.0f);
+    node.setStrength(2.0f);
+  });
+  show(drawing);
+  const PhImage streaks = picture();
+  const float near = streaks.getPixel(38, 32).g,
+              far = streaks.getPixel(46, 32).g;
+  EXPECT_GT(near, 0.2f);
+  EXPECT_GT(far, 0.02f);
+  EXPECT_LT(far, near);
+  EXPECT_NEAR(streaks.getPixel(26, 32).g, near, 0.02f) << "both ways";
+  EXPECT_LT(streaks.getPixel(32, 42).g, 0.01f) << "and no other";
+  EXPECT_NEAR(streaks.getPixel(5, 10).g, 0.5f, 0.01f) << "not bright enough";
+  EXPECT_LT(streaks.getPixel(14, 10).g, 0.01f);
+  for (int x = 36; x < 60; ++x)
+    EXPECT_LE(streaks.getPixel(x + 1, 32).g, streaks.getPixel(x, 32).g)
+        << "without a step up at " << x;
+
+  // Past the edge there is no more of what is bright there.
+  const auto beside = [&](int left, int size) {
+    sprite->setTexture(PhRef<PhTextureResource>(textureOf([&](int x, int y) {
+      const bool lit = x >= left && x < left + size && y >= 32 && y < 32 + size;
+      return lit ? PhColor(1.0f, 1.0f, 1.0f, 1.0f)
+                 : PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+    })));
+    return picture();
+  };
+  const PhImage middle = beside(32, 4), edge = beside(0, 4);
+  for (int x = 5; x < 30; ++x)
+    EXPECT_NEAR(edge.getPixel(x, 34).g, middle.getPixel(32 + x, 34).g, 0.01f)
+        << x;
+  // Nor in the smaller pictures long ones read, to a read or so.
+  streak->setLength(120.0f);
+  show(drawing);
+  const PhImage longMiddle = beside(32, 16), longEdge = beside(0, 16);
+  float there = 0.0f, here = 0.0f;
+  for (int x = 16; x < 32; ++x) {
+    there += longMiddle.getPixel(32 + x, 40).g;
+    here += longEdge.getPixel(x, 40).g;
+  }
+  EXPECT_GT(there, 1.0f);
+  EXPECT_NEAR(here / there, 1.0f, 0.1f);
+}
+
+TEST_F(PhLayerShaderRender, BlockGlitchMovesSomeBlocksAndOthersLater) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(textureOf(
+      [](int x, int y) { return PhColor(x / 63.0f, y / 63.0f, 0.5f, 1.0f); })));
+  const auto moved = [&](float amount) {
+    LayerDrawing drawing;
+    only<PhShaderBlockGlitchNode>(drawing, [&](auto &node) {
+      node.setAmount(amount);
+      node.setBlockSize(8.0f);
+    });
+    show(drawing);
+    const PhImage image = picture();
+    int count = 0;
+    for (int y = 0; y < 64; ++y)
+      for (int x = 0; x < 64; ++x)
+        count += std::abs(image.getPixel(x, y).g - y / 63.0f) > 0.012f;
+    return count;
+  };
+  EXPECT_EQ(moved(0.0f), 0);
+  const int some = moved(0.3f), many = moved(1.0f);
+  EXPECT_GT(some, 200);
+  EXPECT_LT(some, 2200);
+  EXPECT_GT(many, some);
 }
 
 TEST_F(PhLayerShaderRender, RgbShiftMovesRedAndBlueApart) {
