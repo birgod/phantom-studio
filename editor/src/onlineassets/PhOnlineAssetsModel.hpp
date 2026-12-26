@@ -55,14 +55,14 @@ class PH_EDITOR_API PhOnlineAssetsModel : public QAbstractListModel {
   Q_PROPERTY(QStringList sorts READ sorts NOTIFY sourcesChanged)
   Q_PROPERTY(QString sort READ sort WRITE setSort NOTIFY queryChanged)
 
-  // False where a model's file does not say how large the thing is: with
-  // `fitsModels` its longest side is then made `modelSize` metres as it is
-  // added. Both are remembered.
+  // False where a model's file does not say how large the thing is: it is then
+  // multiplied as it is added, by `modelScale`, or with `autoScalesModels` by
+  // what its size tells. Both are remembered.
   Q_PROPERTY(bool hasRealSizes READ hasRealSizes NOTIFY sourcesChanged)
-  Q_PROPERTY(bool fitsModels READ fitsModels WRITE setFitsModels NOTIFY
-                 modelSizeChanged)
-  Q_PROPERTY(double modelSize READ modelSize WRITE setModelSize NOTIFY
-                 modelSizeChanged)
+  Q_PROPERTY(bool autoScalesModels READ autoScalesModels WRITE
+                 setAutoScalesModels NOTIFY modelScaleChanged)
+  Q_PROPERTY(double modelScale READ modelScale WRITE setModelScale NOTIFY
+                 modelScaleChanged)
   // The settings section the source's account is given in; "" for none.
   Q_PROPERTY(QString settingsSection READ settingsSection NOTIFY sourcesChanged)
 
@@ -132,10 +132,10 @@ public:
   QString sort() const { return _sort; }
   void setSort(const QString &sort);
   bool hasRealSizes() const { return _hasRealSizes; }
-  bool fitsModels() const;
-  void setFitsModels(bool fits);
-  double modelSize() const;
-  void setModelSize(double metres);
+  bool autoScalesModels() const;
+  void setAutoScalesModels(bool isAuto);
+  double modelScale() const;
+  void setModelScale(double scale);
   QString settingsSection() const { return _settingsSection; }
   QString state() const { return _state; }
   QString error() const { return _error; }
@@ -170,7 +170,7 @@ signals:
   void sourcesChanged();
   void queryChanged();
   void categoriesChanged();
-  void modelSizeChanged();
+  void modelScaleChanged();
   void stateChanged();
   void chosenChanged();
   void fetchingChanged();

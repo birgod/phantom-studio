@@ -340,32 +340,32 @@ void PhOnlineAssetsModel::setSort(const QString &sort) {
   refresh();
 }
 
-bool PhOnlineAssetsModel::fitsModels() const {
+bool PhOnlineAssetsModel::autoScalesModels() const {
   const PhEditorUiState *state = phUiState();
-  return state && state->onlineModelsFit;
+  return !state || state->onlineModelsAutoScale;
 }
 
-void PhOnlineAssetsModel::setFitsModels(bool fits) {
+void PhOnlineAssetsModel::setAutoScalesModels(bool isAuto) {
   PhEditorUiState *state = phUiState();
-  if (!state || state->onlineModelsFit == fits)
+  if (!state || state->onlineModelsAutoScale == isAuto)
     return;
-  state->onlineModelsFit = fits;
+  state->onlineModelsAutoScale = isAuto;
   phPersistUiState();
-  emit modelSizeChanged();
+  emit modelScaleChanged();
 }
 
-double PhOnlineAssetsModel::modelSize() const {
+double PhOnlineAssetsModel::modelScale() const {
   const PhEditorUiState *state = phUiState();
-  return state ? state->onlineModelSize : 1.0;
+  return state ? state->onlineModelScale : 1.0;
 }
 
-void PhOnlineAssetsModel::setModelSize(double metres) {
+void PhOnlineAssetsModel::setModelScale(double scale) {
   PhEditorUiState *state = phUiState();
-  if (!state || !(metres > 0.0) || state->onlineModelSize == metres)
+  if (!state || !(scale > 0.0) || state->onlineModelScale == scale)
     return;
-  state->onlineModelSize = metres;
+  state->onlineModelScale = scale;
   phPersistUiState();
-  emit modelSizeChanged();
+  emit modelScaleChanged();
 }
 
 void PhOnlineAssetsModel::setSearch(const QString &words) {
@@ -605,8 +605,9 @@ void PhOnlineAssetsModel::addToProject() {
     return;
   }
 
-  const float size =
-      !_hasRealSizes && fitsModels() ? static_cast<float>(modelSize()) : 0.0f;
+  std::optional<double> scale;
+  if (!_hasRealSizes && !autoScalesModels())
+    scale = modelScale();
   const uint64_t fetch = ++_fetch;
   _fetching = fromText(asset.name);
   _progress = 0.0;
@@ -614,7 +615,7 @@ void PhOnlineAssetsModel::addToProject() {
   emit fetchingChanged();
   _stopFetching = std::stop_source();
   _downloading->add([self = QPointer(this), sources, root, fetch, asset,
-                     variant, size, source = _source.toStdString(),
+                     variant, scale, source = _source.toStdString(),
                      mine = _stopFetching.get_token()](std::stop_token stop) {
     // Ended by the person, and by the editor closing.
     std::stop_source either;
@@ -642,7 +643,7 @@ void PhOnlineAssetsModel::addToProject() {
     if (stop.stop_requested())
       return;
     post(self,
-         [download, error, root, fetch, size](PhOnlineAssetsModel &model) {
+         [download, error, root, fetch, scale](PhOnlineAssetsModel &model) {
            // Cancelled, and said so already.
            if (model._fetch != fetch || model._fetching.isEmpty())
              return;
@@ -652,7 +653,7 @@ void PhOnlineAssetsModel::addToProject() {
            if (projectRoot() != root)
              return model.endFetching({});
            std::string why;
-           const std::string path = server()->bring(*download, why, size);
+           const std::string path = server()->bring(*download, why, scale);
            model.endFetching(fromText(why));
            if (!path.empty())
              emit model.added(inProject(path));

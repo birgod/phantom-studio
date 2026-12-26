@@ -101,8 +101,9 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("agreedAssetLicenses", &PhEditorUiState::agreedAssetLicenses)
       .meta(PhMeta::EditorVisible, false)
-      .property("onlineModelsFit", &PhEditorUiState::onlineModelsFit)
+      .property("onlineModelsAutoScale",
+                &PhEditorUiState::onlineModelsAutoScale)
       .meta(PhMeta::EditorVisible, false)
-      .property("onlineModelSize", &PhEditorUiState::onlineModelSize)
+      .property("onlineModelScale", &PhEditorUiState::onlineModelScale)
       .meta(PhMeta::EditorVisible, false);
 }

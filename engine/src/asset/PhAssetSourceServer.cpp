@@ -7,6 +7,7 @@
 #include "codec/3d/Ph3dCodec.hpp"
 #include "codec/3d/PhModelBounds.hpp"
 #include "codec/PhCodecs.hpp"
+#include "core/PhLog.hpp"
 #include "core/PhString.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhTls.hpp"
@@ -35,6 +36,8 @@ namespace {
 
 constexpr const char *kMaterialType = "PbrMaterial3dResource";
 constexpr const char *kPlace = "assets://Online Assets";
+// Few things are as long, in metres.
+constexpr float kLongThing = 100.0f;
 constexpr int64_t kMostPicture = 8ll * 1024 * 1024;
 // For a file whose size the site does not say.
 constexpr int64_t kMostFile = 4ll * 1024 * 1024 * 1024;
@@ -212,6 +215,10 @@ PhOnlineAssetDownload::PhOnlineAssetDownload(PhOnlineAsset asset,
                                              std::string folder)
     : _asset(std::move(asset)), _variant(std::move(variant)),
       _folder(std::move(folder)) {}
+
+double PhOnlineAssetDownload::likelyScale() const {
+  return _longestSide > kLongThing ? 0.01 : 1.0;
+}
 
 PhOnlineAssetDownload::~PhOnlineAssetDownload() {
   // The folder is alone in one made for it.
@@ -424,7 +431,8 @@ std::shared_ptr<const PhOnlineAssetDownload> PhAssetSourceServer::download(
 }
 
 std::string PhAssetSourceServer::bring(const PhOnlineAssetDownload &download,
-                                       std::string &error, float size) {
+                                       std::string &error,
+                                       std::optional<double> given) {
   error.clear();
   auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   if (!assets || !PhEngine::instance().project()) {
@@ -458,14 +466,17 @@ std::string PhAssetSourceServer::bring(const PhOnlineAssetDownload &download,
   origin.name = asset.name;
   for (const PhImportedAsset &imported : result.assets)
     assets->setOrigin(imported.assetPath, origin);
-  const auto bringToSize = [&](const std::string &path) {
-    if (size <= 0.0f || download.longestSide() <= 0.0f)
-      return;
-    const float scale = size / download.longestSide();
-    assets->setOverride(path, "scale", PhArchive(static_cast<double>(scale)));
+  const double scale = given.value_or(download.likelyScale());
+  const auto bringToScale = [&](const std::string &path) {
+    if (scale > 0.0 && scale != 1.0)
+      assets->setOverride(path, "scale", PhArchive(scale));
+    // For whoever wonders where it is in the scene.
+    if (download.longestSide() > 0.0f)
+      PH_LOG_INFO("{}: its longest side is {:.3g} m at a scale of {}",
+                  asset.name, download.longestSide() * scale, scale);
   };
   if (isAlone) {
-    bringToSize(result.path);
+    bringToScale(result.path);
     return result.path;
   }
 
@@ -484,7 +495,7 @@ std::string PhAssetSourceServer::bring(const PhOnlineAssetDownload &download,
     if (main.empty())
       error = std::format("{} has nothing in it that can be used.", asset.name);
     else
-      bringToSize(main);
+      bringToScale(main);
     return main;
   }
 

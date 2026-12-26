@@ -66,10 +66,11 @@ public:
   // Licences of asset sites someone agreed to here, and whose assets are shown
   // since (PhOnlineAssetsModel): their name and the version of their text.
   std::vector<std::string> agreedAssetLicenses;
-  // Whether a model from a site that does not say how large it is gets its
-  // longest side made `onlineModelSize` metres as it is added.
-  bool onlineModelsFit = true;
-  double onlineModelSize = 1.0;
+  // A model from a site that does not say how large it is is multiplied, as it
+  // is added, by what its size tells (PhOnlineAssetDownload::likelyScale), or
+  // by `onlineModelScale`.
+  bool onlineModelsAutoScale = true;
+  double onlineModelScale = 0.01;
 };
 
 // The live instance, or nullptr before the settings server is up.

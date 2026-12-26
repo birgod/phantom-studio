@@ -47,6 +47,9 @@ public:
   // (PhAssetSource::hasRealSizes): the longest side of the box around it, in
   // what its file has for a metre. 0 for any other.
   float longestSide() const { return _longestSide; }
+  // What brings such a model to metres, as far as its size tells: 0.01 for one
+  // of more than a hundred, which is most likely made in centimetres.
+  double likelyScale() const;
 
 private:
   friend class PhAssetSourceServer;
@@ -108,11 +111,10 @@ public:
 
   // Makes it the project's, under assets://Online Assets, and says in each
   // asset where it is from. The path of the asset to use; empty, with `error`,
-  // when it cannot be. A model whose size its site does not say is made so
-  // large that its longest side is `size` metres (its scale property, not its
-  // file); 0 leaves it as its file has it.
+  // when it cannot be. A model is made `scale` times as large as its file has
+  // it (its scale property, not its file); without one, by its likelyScale().
   std::string bring(const PhOnlineAssetDownload &download, std::string &error,
-                    float size = 0.0f);
+                    std::optional<double> scale = {});
   // The one brought before, wherever it is in the project by now. Empty for
   // none.
   std::string findBrought(const PhOnlineAsset &asset,

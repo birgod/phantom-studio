@@ -310,17 +310,18 @@ TEST_F(PhAssetSourceServerTest, AModelBringsTheFilesItNames) {
   EXPECT_NE(assets().openAsset(path), nullptr);
 }
 
-// A triangle whose longest side is 400 of whatever its author had in mind.
-TEST_F(PhAssetSourceServerTest, AModelOfUnknownSizeIsBroughtToOne) {
+// A triangle whose longest side is 400 of whatever its author had in mind, and
+// one of 40.
+TEST_F(PhAssetSourceServerTest, AModelOfUnknownSizeIsScaled) {
   const float corners[9] = {0, 0, 0, 200, 0, 0, 0, 100, 0};
-  const std::string gltf = R"({"asset":{"version":"2.0"},
+  std::string gltf = R"({"asset":{"version":"2.0"},
     "buffers":[{"uri":"Box.bin","byteLength":36}],
     "bufferViews":[{"buffer":0,"byteLength":36}],
     "accessors":[{"bufferView":0,"componentType":5126,"count":3,
                   "type":"VEC3","min":[0,0,0],"max":[200,100,0]}],
     "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
     "nodes":[{"mesh":0,"scale":[2,2,2]}],"scenes":[{"nodes":[0]}],"scene":0})";
-  const PhOnlineAssetVariant variant{
+  PhOnlineAssetVariant variant{
       "1k",
       {offer("Box.gltf", gltf),
        offer("Box.bin", std::string(reinterpret_cast<const char *>(corners),
@@ -328,7 +329,7 @@ TEST_F(PhAssetSourceServerTest, AModelOfUnknownSizeIsBroughtToOne) {
       "Box.gltf",
       {}};
   auto what = asset(PhOnlineAssetKind::Model, "Box");
-  const auto bring = [&](float size) {
+  const auto bring = [&](std::optional<double> scale) {
     std::string error;
     const auto download =
         server().download("Site", what, variant, {}, {}, error);
@@ -336,7 +337,7 @@ TEST_F(PhAssetSourceServerTest, AModelOfUnknownSizeIsBroughtToOne) {
     if (!download)
       return std::pair(0.0f, std::string());
     return std::pair(download->longestSide(),
-                     server().bring(*download, error, size));
+                     server().bring(*download, error, scale));
   };
   const auto scaleOf = [&](const std::string &path) {
     const auto model = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
@@ -348,15 +349,15 @@ TEST_F(PhAssetSourceServerTest, AModelOfUnknownSizeIsBroughtToOne) {
     return model->scale();
   };
 
-  // As it is, from a site whose sizes are right.
-  auto [side, path] = bring(1.0f);
+  // Not measured, from a site whose sizes are right.
+  auto [side, path] = bring({});
   EXPECT_FLOAT_EQ(side, 0.0f);
   EXPECT_FLOAT_EQ(scaleOf(path), 1.0f);
 
   site->isMeasured = false;
   EXPECT_FALSE(server().sources().at(0).hasRealSizes);
   what.origin.id = "large";
-  std::tie(side, path) = bring(2.0f);
+  std::tie(side, path) = bring(0.005);
   EXPECT_FLOAT_EQ(side, 400.0f);
   // Of its .asset, along with where it is from.
   const PhAsset saved = PhAsset::load(path);
@@ -374,7 +375,21 @@ TEST_F(PhAssetSourceServerTest, AModelOfUnknownSizeIsBroughtToOne) {
   EXPECT_EQ(PhAsset::load(path).origin.id, "large");
 
   what.origin.id = "as it is";
-  EXPECT_FLOAT_EQ(scaleOf(bring(0.0f).second), 1.0f);
+  EXPECT_FLOAT_EQ(scaleOf(bring(1.0).second), 1.0f);
+  EXPECT_FLOAT_EQ(PhAsset::load(server().findBrought(what, variant))
+                      .overrides.value("scale", 0.0f),
+                  0.0f)
+      << "nothing was changed";
+
+  // Not told, it goes by how large the thing would be.
+  what.origin.id = "in centimetres";
+  EXPECT_FLOAT_EQ(scaleOf(bring({}).second), 0.01f);
+  what.origin.id = "in metres";
+  gltf.replace(gltf.find("[2,2,2]"), 7, "[0.2,0.2,0.2]");
+  variant.files[0] = offer("Box.gltf", gltf);
+  std::tie(side, path) = bring({});
+  EXPECT_FLOAT_EQ(side, 40.0f);
+  EXPECT_FLOAT_EQ(scaleOf(path), 1.0f);
 }
 
 TEST_F(PhAssetSourceServerTest, ASiteSaysWhatItSortsItsThingsInto) {

@@ -465,37 +465,38 @@ Rectangle {
             Layout.fillWidth: true
             visible: root.isAnyChosen && root.chosen.kind === "Model"
                      && !onlineAssetsModel.hasRealSizes
-            spacing: 6
+            spacing: 12
             PhCheckBox {
-                id: fits
-                objectName: "fitsModels"
+                objectName: "autoScale"
+                // Gives way in a narrow panel.
                 Layout.fillWidth: true
                 Layout.maximumWidth: implicitWidth
                 Component.onCompleted: contentItem.elide = Text.ElideRight
-                text: qsTr("Scale its longest side to")
-                checked: onlineAssetsModel.fitsModels
+                text: qsTr("Automatic scale")
+                checked: onlineAssetsModel.autoScalesModels
                 onToggled: {
-                    onlineAssetsModel.fitsModels = checked
-                    checked = Qt.binding(() => onlineAssetsModel.fitsModels)
+                    onlineAssetsModel.autoScalesModels = checked
+                    checked = Qt.binding(() => onlineAssetsModel.autoScalesModels)
                 }
-                HoverHandler { id: fitsHover }
+                HoverHandler { id: autoHover }
                 PhToolTip {
-                    text: qsTr("%1 does not say how large its models are, and some come a hundred times too large. The model's Scale can be changed later in its properties.").arg(onlineAssetsModel.source)
-                    hovered: fitsHover.hovered
+                    text: qsTr("%1 does not say how large its models are. One of more than 100 m is taken to be made in centimetres and scaled by 0.01; any other stays as it is. The model's Scale can be changed later in its properties.").arg(onlineAssetsModel.source)
+                    hovered: autoHover.hovered
                 }
             }
             PhFloatField {
-                objectName: "modelSizeField"
+                objectName: "modelScale"
                 Layout.fillWidth: false
-                Layout.preferredWidth: 60
-                enabled: onlineAssetsModel.fitsModels
-                opacity: enabled ? 1 : 0.4
-                value: onlineAssetsModel.modelSize
+                Layout.preferredWidth: 110
+                visible: !onlineAssetsModel.autoScalesModels
+                label: qsTr("Scale")
+                labelWidth: 36
+                value: onlineAssetsModel.modelScale
+                decimals: 4
                 step: 0.01
-                min: 0.01; max: 1000
-                onCommit: metres => onlineAssetsModel.modelSize = metres
+                min: 0.0001; max: 10000
+                onCommit: scale => onlineAssetsModel.modelScale = scale
             }
-            PhLabel { text: qsTr("m"); color: theme.color.textMuted }
             Item { Layout.fillWidth: true; Layout.preferredWidth: 0 }
         }
 

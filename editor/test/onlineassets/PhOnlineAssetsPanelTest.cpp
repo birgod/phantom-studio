@@ -338,7 +338,7 @@ protected:
     window.grabWindow();
     for (const auto &row : {std::vector{"source", "account", "search"},
                             std::vector{"kind", "category", "license", "sort"},
-                            std::vector{"fitsModels", "modelSizeField"}}) {
+                            std::vector{"autoScale", "modelScale"}}) {
       double end = 0.0;
       for (const char *name : row) {
         QQuickItem *each = item(name);
@@ -671,7 +671,7 @@ TEST_F(PhOnlineAssetsPanelTest, WhatIsListedCanBeNarrowedAndSorted) {
   EXPECT_EQ(editor.asked, "SiteSettings");
 }
 
-TEST_F(PhOnlineAssetsPanelTest, AModelOfUnknownSizeIsGivenOne) {
+TEST_F(PhOnlineAssetsPanelTest, AModelOfUnknownSizeIsScaled) {
   site->isFiltering = true;
   sources().addSource(site);
   open();
@@ -681,27 +681,32 @@ TEST_F(PhOnlineAssetsPanelTest, AModelOfUnknownSizeIsGivenOne) {
   model->choose("sky1");
   ASSERT_TRUE(until([this] { return model->variant() >= 0; }));
   ASSERT_TRUE(item("modelSize")->isVisible());
-  EXPECT_TRUE(item("fitsModels")->property("checked").toBool());
-  EXPECT_DOUBLE_EQ(item("modelSizeField")->property("value").toDouble(), 1.0);
+  EXPECT_TRUE(item("autoScale")->property("checked").toBool());
+  EXPECT_FALSE(item("modelScale")->isVisible());
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("autoScale"), "click"));
+  EXPECT_FALSE(model->autoScalesModels());
+  ASSERT_TRUE(item("modelScale")->isVisible());
+  EXPECT_DOUBLE_EQ(item("modelScale")->property("value").toDouble(), 0.01);
   picture("PH_PANEL_IMAGE_SIZE");
   expectRowsFit(260);
   panel->setSize(QSizeF(260, 300));
   picture("PH_PANEL_IMAGE_SIZE_SMALL");
   panel->setSize(QSizeF(560, 420));
 
-  ASSERT_TRUE(QMetaObject::invokeMethod(item("modelSizeField"), "commit",
-                                        Q_ARG(double, 2.5)));
-  ASSERT_TRUE(QMetaObject::invokeMethod(item("fitsModels"), "click"));
-  EXPECT_FALSE(model->fitsModels());
-  EXPECT_FALSE(item("modelSizeField")->isEnabled());
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("modelScale"), "commit",
+                                        Q_ARG(double, 0.5)));
+  model->addToProject();
+  ASSERT_TRUE(until([this] { return !added.isEmpty(); }));
+  EXPECT_DOUBLE_EQ(
+      PhAsset::load(added.toStdString()).overrides.value("scale", 0.0), 0.5);
 
   // Remembered.
   panel.reset();
   model = std::make_unique<PhOnlineAssetsModel>();
-  EXPECT_FALSE(model->fitsModels());
-  EXPECT_DOUBLE_EQ(model->modelSize(), 2.5);
-  model->setFitsModels(true);
-  model->setModelSize(1.0);
+  EXPECT_DOUBLE_EQ(model->modelScale(), 0.5);
+  EXPECT_FALSE(model->autoScalesModels());
+  model->setAutoScalesModels(true);
+  model->setModelScale(0.01);
 }
 
 TEST_F(PhOnlineAssetsPanelTest, FetchingCanBeCancelledAndASiteCanFail) {
