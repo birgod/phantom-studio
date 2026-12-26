@@ -47,6 +47,7 @@
 #include "environment.hlsli"
 #include "lighting.hlsli"
 #endif
+#include "facing.hlsli"
 #include "normal_map.hlsli"
 #endif
 
@@ -142,7 +143,7 @@ cbuffer MaterialBlock : register(b0, space3)
     float4 baseColor;     // rgb=colour, a=opacity
     float4 litParams;     // x=specular, y=shininess, z=emissionLuminance,
                           // w=alphaCutoff (0: none)
-    float4 cameraPos;     // xyz=camera world position, w=1 when mirrored
+    float4 cameraPos;     // xyz=camera world position, w=facing
     float4 emissionColor; // rgb=emission
     int4 flags;           // x=useBaseColorMap, y=useNormalMap,
                           // z=useEmissionColorMap (2: it is linear), w=base
@@ -158,7 +159,7 @@ cbuffer MaterialBlock : register(b0, space3)
     float4 baseColor;      // rgb=colour, a=opacity
     float4 surfaceParams;  // x=baseMetalness, y=specularRoughness,
                            // z=geometryOcclusion, w=emissionLuminance
-    float4 cameraPos;      // xyz=camera world position, w=1 when mirrored
+    float4 cameraPos;      // xyz=camera world position, w=facing
     int4 flags;            // x=useBaseColorMap, y=useNormalMap,
                            // z=useMetalnessRoughnessMap,
                            // w=useGeometryOcclusionMap
@@ -244,10 +245,9 @@ float2 mapUv(Input input, int map)
            (map % 2 == 0 ? offsets.xy : offsets.zw);
 }
 
-// What is mirrored has its triangles the other way round.
 float3 ofSeenSide(Input input, float3 normal)
 {
-    return input.frontFace == (cameraPos.w < 0.5) ? normal : -normal;
+    return phIsOutside(input.frontFace, cameraPos.w) ? normal : -normal;
 }
 
 // The normal of the side that is seen.

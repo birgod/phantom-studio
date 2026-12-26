@@ -1,3 +1,4 @@
+#include <scene/3d/components/PhUvCameraComponent3d.hpp>
 #include "PhShaderInputNodes.hpp"
 #include "PhShaderLightNodes.hpp"
 #include "PhShaderLogicNodes.hpp"
@@ -320,6 +321,62 @@ TEST_F(PhShaderLightRender, LightsTheSideThatIsSeen) {
                       kSize * kSize / 250)
                 << "behind " << behind << ", mirrored " << mirrored;
       }
+}
+
+// By its texture coordinates, whichever way round they and it lie.
+TEST_F(PhShaderLightRender, LaidOutItIsLitFromOutside) {
+  floor->setActive(false);
+  auto camera = std::make_shared<PhUvCameraComponent3d>();
+  auto *eye = add("Flat");
+  eye->transform().setPosition({0.5f, 3.0f, -4.0f});
+  eye->addComponent(camera);
+  lamp({-0.6f, 1.6f, 0.4f}, PhColor(0.9f, 0.8f, 0.6f, 1.0f));
+  const auto sheet = resource(PhPrimitiveMesh3d::makePlaneGeometry(2.0f, 2.0f));
+  const auto laidOut = [&](std::shared_ptr<PhMaterial3dResource> look,
+                           float mirrored) {
+    auto *node = show(sheet, std::move(look));
+    node->transform().setPosition({0.0f, 0.6f, 0.0f});
+    node->transform().setScale({1.0f, 1.0f, mirrored});
+    camera->setSubject(PhRef<PhNode3d>(node));
+    PhScene3dRenderer view;
+    view.setSize(kSize, kSize);
+    view.postProcess().setToneMapping(PhToneMapping::None);
+    PhImage image(kSize, kSize, PhPixelFormat::RGBA8);
+    const bool drawn = view.render(scene, *camera) && view.image();
+    EXPECT_TRUE(drawn);
+    if (drawn)
+      std::memcpy(image.data(), view.image()->data(),
+                  size_t(kSize) * kSize * 4);
+    node->setActive(false);
+    return image;
+  };
+  auto *sun = scene.rootNode()->findChild("Sun");
+  ASSERT_TRUE(sun);
+  for (const Shading shading : {Shading::Pbr, Shading::Custom}) {
+    SCOPED_TRACE(int(shading));
+    Drawing drawing;
+    if (shading == Shading::Custom) {
+      custom(drawing);
+    } else {
+      auto *surface = drawing.add<PhShaderSurfaceNode>();
+      surface->setBaseColor(PhColor(0.7f, 0.4f, 0.2f, 1.0f));
+      surface->setRoughness(0.5f);
+    }
+    compile(drawing);
+    for (const float mirrored : {1.0f, -1.0f}) {
+      SCOPED_TRACE(mirrored);
+      const PhImage lit = laidOut(material, mirrored);
+      sun->setActive(false);
+      EXPECT_GT(between(lit, laidOut(material, mirrored)).far,
+                kSize * kSize / 2);
+      sun->setActive(true);
+      if (shading == Shading::Pbr) {
+        const auto off = between(laidOut(plain(), mirrored), lit);
+        EXPECT_LT(off.mean, 1.0f);
+        EXPECT_LT(off.far, kSize * kSize / 250);
+      }
+    }
+  }
 }
 
 TEST_F(PhShaderLightRender, LightsAddUp) {

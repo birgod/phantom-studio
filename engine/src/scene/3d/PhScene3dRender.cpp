@@ -15,6 +15,7 @@
 #include "render/PhScreenReflections.hpp"
 #include "render/PhStereoPicture.hpp"
 #include "render/PhTemporalAntialias.hpp"
+#include "render/PhUvPicture.hpp"
 #include "render/PhViewLines.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
@@ -34,6 +35,7 @@
 #include "scene/3d/components/PhProjectorComponent3d.hpp"
 #include "scene/3d/components/PhReflectionProbeComponent3d.hpp"
 #include "scene/3d/components/PhTransformGizmoComponent3d.hpp"
+#include "scene/3d/components/PhUvCameraComponent3d.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
@@ -954,7 +956,11 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
           defaultHeadlight(view.cameraPosition, view.cameraForward));
   }
   lighting.lights = lights;
-  _impl->lightBuffer.fill(lighting, &view.viewProjection);
+  // Laid out, neighbours in the picture are not in the room: no part of it is
+  // lit by some of the lights only.
+  _impl->lightBuffer.fill(lighting,
+                          view.laidOut ? nullptr : &view.viewProjection);
+  lighting.isLaidOut = view.laidOut != nullptr;
   if (_impl->hasFrameEnvironment)
     lighting.environment = &_impl->frameEnvironment;
 
@@ -1044,11 +1050,20 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     const uint32_t layers = component.node()->shownLayers();
     return lightingIn(layers, probeFor(_impl->frameProbes, component, layers));
   };
+  const auto shown = [&](const PhRender3dContext &pass) {
+    if (!view.laidOut)
+      return drawnComponents(rootNode(), pass, view.without);
+    std::vector<PhComponent3d *> meshes = drawnComponents(view.laidOut, pass);
+    std::erase_if(meshes, [](PhComponent3d *component) {
+      return !dynamic_cast<PhMeshRendererComponent3d *>(component);
+    });
+    return meshes;
+  };
   const auto drawOpaque = [&](PhRender3dContext opaque) {
     PhMeshRenderBatch3d batch;
     opaque.pass = PhRender3dPass::Opaque;
     opaque.meshBatch = &batch;
-    for (auto *component : drawnComponents(rootNode(), opaque, view.without)) {
+    for (auto *component : shown(opaque)) {
       PhStepProfile::Work work(*component, PhStepWork::Drawing);
       opaque.lighting = lightingOf(*component);
       component->render3d(opaque);
@@ -1067,7 +1082,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       context.sceneColor = _impl->sceneColor.texture();
   };
   const auto drawBackdrop = [&](PhGpuSampleCount samples) {
-    if (_impl->hasFrameEnvironment && _impl->frameEnvironment.showBackground &&
+    if (!view.laidOut && _impl->hasFrameEnvironment &&
+        _impl->frameEnvironment.showBackground &&
         (_impl->frameSkyLayers & view.layers))
       _impl->skyboxRenderer.render(commandBuffer, _impl->frameEnvironment,
                                    view.viewProjection, view.cameraPosition,
@@ -1075,7 +1091,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   };
   // Over the opaque part; what blends over that fogs itself.
   const PhFogSettings *const fog =
-      _impl->frameFog && view.shadingMode == PhShadingMode::Full &&
+      _impl->frameFog && !view.laidOut &&
+              view.shadingMode == PhShadingMode::Full &&
               (_impl->frameFogLayers & view.layers)
           ? &*_impl->frameFog
           : nullptr;
@@ -1098,8 +1115,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   };
 
   context.pass = PhRender3dPass::Transparent;
-  const std::vector<PhComponent3d *> transparent =
-      drawnComponents(rootNode(), context, view.without);
+  const std::vector<PhComponent3d *> transparent = shown(context);
   for (auto *component : transparent) {
     PhStepProfile::Work work(*component, PhStepWork::Drawing);
     context.lighting = lightingOf(*component);
@@ -1108,12 +1124,16 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   context.lighting = &lighting;
   // The view's lighting is only all there after this.
   lit.clear();
+  // Laid out, nothing is behind anything.
   const bool depthRead =
-      fog || std::ranges::any_of(transparent, [](const auto *c) {
+      fog ||
+      (!view.laidOut && std::ranges::any_of(transparent, [](const auto *c) {
         return c->readsSceneDepth();
+      }));
+  const bool colorRead =
+      !view.laidOut && std::ranges::any_of(transparent, [](const auto *c) {
+        return c->readsSceneColor();
       });
-  const bool colorRead = std::ranges::any_of(
-      transparent, [](const auto *c) { return c->readsSceneColor(); });
   std::vector<PhComponent3d *> moved;
   if (view.motion) {
     // What is seen through has no distance to tell it by.
@@ -1136,7 +1156,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
 
   // Not a face of a panorama: each would end at its own edges.
   if (const auto &occlusion = _impl->frameEffects.ambientOcclusion;
-      occlusion && view.shadingMode == PhShadingMode::Full && !target.tile) {
+      occlusion && !view.laidOut && view.shadingMode == PhShadingMode::Full &&
+      !target.tile) {
     if (!_impl->ambientOcclusion)
       _impl->ambientOcclusion = std::make_unique<PhAmbientOcclusion>();
     _impl->ambientOcclusion->render(
@@ -1152,7 +1173,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   }
   // What light goes into is drawn alone before, with what it gets: nothing
   // before it there hides what comes out beside.
-  if (view.shadingMode == PhShadingMode::Full) {
+  if (view.shadingMode == PhShadingMode::Full && !view.laidOut) {
     PhRender3dContext scattering = context;
     scattering.pass = PhRender3dPass::Opaque;
     scattering.projectors = nullptr;
@@ -1465,15 +1486,16 @@ void PhScene3d::collectTargetCameras(PhNode3d *node,
 
 namespace {
 
-void collectPanoramicCameras(PhNode3d *node,
-                             std::vector<PhPanoramicCameraComponent3d *> &out) {
+// The cameras of a kind that have a texture to draw into.
+template <typename Camera>
+void collectCamerasWithTarget(PhNode3d *node, std::vector<Camera *> &out) {
   if (!node || !node->isActiveInHierarchy())
     return;
-  for (auto *camera : node->getComponents<PhPanoramicCameraComponent3d>())
+  for (auto *camera : node->getComponents<Camera>())
     if (camera && camera->isEnabled() && camera->targetTexture().get())
       out.push_back(camera);
   for (size_t i = 0; i < node->childCount(); ++i)
-    collectPanoramicCameras(node->getChild(i), out);
+    collectCamerasWithTarget(node->getChild(i), out);
 }
 
 } // namespace
@@ -1557,7 +1579,8 @@ PhScene3d::feedCameras(const PhSceneObjectDirectory &directory) const {
   for (const auto &entry : directory.objects) {
     // By name first: finding an object walks the tree.
     if (entry.typeName != "CameraComponent3d" &&
-        entry.typeName != "ProjectorComponent3d")
+        entry.typeName != "ProjectorComponent3d" &&
+        entry.typeName != "UvCameraComponent3d")
       continue;
     PhVector2i resolution(0, 0);
     // A finger on what a projector throws is one on the scene as well.
@@ -1568,7 +1591,10 @@ PhScene3d::feedCameras(const PhSceneObjectDirectory &directory) const {
       pointable = camera->takesPointer();
     } else if (auto *projector = dynamic_cast<PhProjectorComponent3d *>(object))
       resolution = projector->resolution();
-    else
+    else if (auto *flat = dynamic_cast<PhUvCameraComponent3d *>(object)) {
+      resolution = flat->resolution();
+      pointable = false; // a point of it is on no line into the scene
+    } else
       continue;
     // A component is known by the node it is on.
     const auto *node = directory.findObject(entry.parentId);
@@ -1600,8 +1626,12 @@ bool PhScene3d::hasOffscreenCameras() {
   if (!cameras.empty())
     return true;
   std::vector<PhPanoramicCameraComponent3d *> panoramas;
-  collectPanoramicCameras(rootNode(), panoramas);
-  return !panoramas.empty();
+  collectCamerasWithTarget(rootNode(), panoramas);
+  if (!panoramas.empty())
+    return true;
+  std::vector<PhUvCameraComponent3d *> flat;
+  collectCamerasWithTarget(rootNode(), flat);
+  return !flat.empty();
 }
 
 bool PhScene3d::offscreenTargetsStale() {
@@ -1617,8 +1647,12 @@ bool PhScene3d::offscreenTargetsStale() {
   for (auto *camera : cameras)
     targets.push_back(camera->targetTexture().get());
   std::vector<PhPanoramicCameraComponent3d *> panoramas;
-  collectPanoramicCameras(rootNode(), panoramas);
+  collectCamerasWithTarget(rootNode(), panoramas);
   for (auto *camera : panoramas)
+    targets.push_back(camera->targetTexture().get());
+  std::vector<PhUvCameraComponent3d *> flat;
+  collectCamerasWithTarget(rootNode(), flat);
+  for (auto *camera : flat)
     targets.push_back(camera->targetTexture().get());
 
   for (auto *rt : targets) {
@@ -1639,6 +1673,7 @@ void PhScene3d::renderOffscreenCameras(PhGpuCommandBuffer &commandBuffer) {
   // the runtime's mode: they are part of the show, not of the editor.
   prepareLightMaps(commandBuffer, PhScene3dRenderMode::Runtime);
   prepareEnvironment(commandBuffer, PhScene3dRenderMode::Runtime);
+  renderUvCameras(commandBuffer);
   renderTargetTextures(commandBuffer);
   renderCameraFeeds(commandBuffer);
   renderPanoramicCameras(commandBuffer);
@@ -1648,7 +1683,7 @@ void PhScene3d::renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
   std::vector<PhPanoramicCameraComponent3d *> cameras;
-  collectPanoramicCameras(rootNode(), cameras);
+  collectCamerasWithTarget(rootNode(), cameras);
 
   for (auto *camera : cameras) {
     auto *rt = camera->targetTexture().get();
@@ -1705,6 +1740,13 @@ void PhScene3d::renderCameraFeeds(PhGpuCommandBuffer &commandBuffer) {
         feed->markFrame();
       continue;
     }
+    if (auto *flat = dynamic_cast<PhUvCameraComponent3d *>(source)) {
+      if (flat->isEnabled() && flat->node() &&
+          flat->node()->isActiveInHierarchy() &&
+          renderUvCameraIntoLocked(commandBuffer, *flat, feed->texture()))
+        feed->markFrame();
+      continue;
+    }
     auto *camera = dynamic_cast<PhCameraComponent3d *>(source);
     PhNode3d *node = camera ? camera->node() : nullptr;
     if (!camera || !camera->isEnabled() || !node ||
@@ -1719,6 +1761,118 @@ void PhScene3d::renderCameraFeeds(PhGpuCommandBuffer &commandBuffer) {
   }
 }
 
+// The picture in `target` is whole, overlays and all.
+bool PhScene3d::finishTextureLocked(PhGpuCommandBuffer &commandBuffer,
+                                    PhRenderTextureResource &target) {
+  target.generateMipmaps(commandBuffer);
+
+  // This scene's picture of this step, for whoever passes it on to say where it
+  // came from (output statistics).
+  PhFrameStamp stamp = PhFrameStamp::drawn(id(), PhSceneBoard::stepCount(id()));
+  if (_impl->plateFrame) {
+    stamp.plate = _impl->plateFrame;
+    stamp.plateSequence = _impl->plateFrame->sequence;
+    stamp.plateTimeNs = _impl->plateFrame->captureTimeNs;
+  }
+  target.colorTarget()->setContentStamp(stamp);
+  return true;
+}
+
+void PhScene3d::renderUvCameras(PhGpuCommandBuffer &commandBuffer) {
+  std::lock_guard<std::mutex> lock(_impl->renderMutex);
+
+  std::vector<PhUvCameraComponent3d *> cameras;
+  collectCamerasWithTarget(rootNode(), cameras);
+  for (auto *camera : cameras)
+    if (auto *rt = camera->targetTexture().get();
+        rt && renderUvCameraIntoLocked(commandBuffer, *camera, *rt))
+      _impl->offscreenVersions[rt] = rt->version();
+}
+
+bool PhScene3d::renderUvCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
+                                         const PhUvCameraComponent3d &camera,
+                                         PhRenderTextureResource &target) {
+  target.syncTargets();
+  PhGpuTexture *color = target.colorTarget();
+  return color && color->isValid() &&
+         renderUvPictureLocked(commandBuffer, camera, target.uvPicture(),
+                               target.postProcessChain(), target.clearColor(),
+                               *color) &&
+         finishTextureLocked(commandBuffer, target);
+}
+
+bool PhScene3d::renderUvPicture(PhGpuCommandBuffer &commandBuffer,
+                                const PhUvCameraComponent3d &camera,
+                                PhUvPicture &picture,
+                                const PhPostProcessChain &chain,
+                                const PhColor &background,
+                                PhGpuTexture &target) {
+  std::lock_guard<std::mutex> lock(_impl->renderMutex);
+  return renderUvPictureLocked(commandBuffer, camera, picture, chain,
+                               background, target);
+}
+
+bool PhScene3d::renderUvPictureLocked(PhGpuCommandBuffer &commandBuffer,
+                                      const PhUvCameraComponent3d &camera,
+                                      PhUvPicture &picture,
+                                      const PhPostProcessChain &chain,
+                                      const PhColor &background,
+                                      PhGpuTexture &target) {
+  if (!camera.node() || !picture.prepare(target, chain))
+    return false;
+  PhRenderTextureResource &flat = picture.picture();
+  flat.syncTargets();
+  PhGpuTexture *color = flat.colorTarget();
+  PhGpuTexture *scene = flat.sceneTarget();
+  PhGpuTexture *depth = flat.depthTarget();
+  if (!color || !color->isValid() || !scene || !scene->isValid() || !depth ||
+      !depth->isValid())
+    return false;
+
+  PhNode3d nothing("Nothing");
+  PhNode3d *const subject = camera.subject().get();
+  const PhMatrix4f place = camera.node()->worldMatrix();
+  SceneView view;
+  view.laidOut = subject && subject->isActiveInHierarchy() ? subject : &nothing;
+  view.cameraPosition = PhVector3f(place(0, 3), place(1, 3), place(2, 3));
+  view.cameraForward =
+      PhVector3f(place(0, 2), place(1, 2), place(2, 2)).normalized();
+  // To no place in the picture: see laid_out.hlsli.
+  Eigen::Matrix4f aside = Eigen::Matrix4f::Zero();
+  if (const auto sample = PhPictureSample::current()) {
+    aside(0, 3) =
+        2.0f * sample->offset.x() / static_cast<float>(color->width());
+    aside(1, 3) =
+        2.0f * sample->offset.y() / static_cast<float>(color->height());
+  }
+  view.viewProjection = PhMatrix4f(aside);
+
+  PhScene3dTarget into;
+  into.color = scene;
+  into.depth = depth;
+  into.clearColor = flat.sceneClearColor();
+  if (!renderSceneViewLocked(commandBuffer, view, into))
+    return false;
+
+  // What a lens does, and light that spills over in a picture, is none of a
+  // texture's. Nor would FXAA know its edges from the seams.
+  gradeView(flat.postProcessChain());
+  PhPostEffects effects = flat.postProcessChain().effects();
+  effects.bloom.reset();
+  effects.lens.reset();
+  flat.postProcessChain().setEffects(std::move(effects));
+  flat.postProcessChain().setFxaaEnabled(false);
+  if (!flat.postProcess(commandBuffer))
+    return false;
+
+  PhUvPicture::Finish finish;
+  finish.border = camera.border();
+  finish.flipsX = camera.flipsX();
+  finish.flipsY = camera.flipsY();
+  finish.background = background;
+  return picture.render(commandBuffer, finish, target);
+}
+
 bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
                                        PhCameraComponent3d &camera,
                                        PhRenderTextureResource &target,
@@ -1727,22 +1881,6 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
                                        const SceneEye *eye) {
   auto *cam = &camera;
   auto *rt = &target;
-  // The picture is whole, overlays and all.
-  const auto finish = [&](PhGpuTexture &color) {
-    rt->generateMipmaps(commandBuffer);
-
-    // This scene's picture of this step, for whoever passes it on to say where
-    // it came from (output statistics).
-    PhFrameStamp stamp =
-        PhFrameStamp::drawn(id(), PhSceneBoard::stepCount(id()));
-    if (_impl->plateFrame) {
-      stamp.plate = _impl->plateFrame;
-      stamp.plateSequence = _impl->plateFrame->sequence;
-      stamp.plateTimeNs = _impl->plateFrame->captureTimeNs;
-    }
-    color.setContentStamp(stamp);
-    return true;
-  };
   if (!eye && cam->stereoLayout() != PhStereoLayout::None) {
     rt->syncTargets();
     PhGpuTexture *color = rt->colorTarget();
@@ -1750,7 +1888,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
            renderStereoLocked(commandBuffer, camera, rt->stereoPicture(),
                               rt->postProcessChain(), rt->clearColor(), *color,
                               withProjectors, passes) &&
-           finish(*color);
+           finishTextureLocked(commandBuffer, target);
   }
   rt->releaseStereoPicture();
   {
@@ -1877,7 +2015,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
       renderNode(rootNode(), context);
       commandBuffer.endRenderPass();
     }
-    return finish(*color);
+    return finishTextureLocked(commandBuffer, target);
   }
 }
 

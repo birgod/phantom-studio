@@ -193,6 +193,9 @@ struct PhFrameLighting {
   // The light that surfaces it scatters in get is drawn, in place of their
   // colour (PhMaterial3dResource::scattersLight).
   bool drawsGiven = false;
+  // What is drawn lies where its texture coordinates say, whichever way round
+  // that turns it, and is lit from outside (PhUvCameraComponent3d).
+  bool isLaidOut = false;
   // One texel of the atlas, in uv, for the filter kernel to step by.
   float shadowTexelSize = 0.0f;
   // Tiles along one edge of the atlas: what turns "five tiles further on" into

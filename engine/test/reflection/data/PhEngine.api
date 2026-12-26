@@ -7176,6 +7176,14 @@ type Scene3d.TwoBoneIkComponent3d : Component3d
   property target: Ref<Node3d>
   property tip: Ref<Node3d>
   property weight: double
+type Scene3d.UvCameraComponent3d : Component3d
+  constructor()
+  property border: int [px]
+  property flipsX: bool
+  property flipsY: bool
+  property resolution: Vector2i
+  property subject: Ref<Node3d>
+  property targetTexture: Ref<RenderTextureResource>
 type Scene3d.ViewTransformComponent3d : PostEffect3d
   constructor()
   method displayOptions() -> string

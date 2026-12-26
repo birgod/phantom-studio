@@ -11,6 +11,7 @@
 #include "render/PhLensWarp.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhStereoPicture.hpp"
+#include "render/PhUvPicture.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -105,6 +106,7 @@ struct PhRenderTextureResource::Impl {
   PhPostProcessChain postProcess;
   std::unique_ptr<PhLensWarp> lensWarp;
   std::unique_ptr<PhStereoPicture> stereo;
+  std::unique_ptr<PhUvPicture> uv;
 
   Settings requestedSettings() const {
     std::lock_guard lock(settingsMutex);
@@ -252,6 +254,12 @@ PhStereoPicture &PhRenderTextureResource::stereoPicture() {
 }
 
 void PhRenderTextureResource::releaseStereoPicture() { _impl->stereo.reset(); }
+
+PhUvPicture &PhRenderTextureResource::uvPicture() {
+  if (!_impl->uv)
+    _impl->uv = std::make_unique<PhUvPicture>();
+  return *_impl->uv;
+}
 
 PhPostProcessChain &PhRenderTextureResource::postProcessChain() {
   return _impl->postProcess;
@@ -459,6 +467,7 @@ void PhRenderTextureResource::onDisable() {
   _impl->msaaDepthTarget.reset();
   _impl->lensWarp.reset();
   _impl->stereo.reset();
+  _impl->uv.reset();
   _impl->postProcess.invalidate();
   // Nothing is built any more, so the next build takes the settings as they
   // are by then, and only the targets its users ask for again.

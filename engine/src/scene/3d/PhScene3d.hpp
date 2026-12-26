@@ -30,6 +30,8 @@ class PhPhysicsWorldComponent3d;
 class PhCameraComponent3d;
 class PhLightComponent3d;
 class PhStereoPicture;
+class PhUvCameraComponent3d;
+class PhUvPicture;
 class PhViewPasses;
 class PhPanoramaRenderer;
 class PhPanoramicCameraComponent3d;
@@ -175,6 +177,8 @@ public:
   // views from where it stands, folded into the layout it was asked for. Opens
   // its own passes, so it must run outside any.
   void renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer);
+  // And every UV camera.
+  void renderUvCameras(PhGpuCommandBuffer &commandBuffer);
 
   // Offscreen cameras: a camera with a target texture, a panoramic one, the
   // feeds asked of them (PhScene::beginRenderEpoch). The pass lights them with
@@ -200,6 +204,12 @@ public:
                     PhCameraComponent3d &camera, PhStereoPicture &eyes,
                     const PhPostProcessChain &chain, const PhColor &background,
                     PhGpuTexture &target);
+
+  // What a UV camera makes of its subject, through `picture`, as above.
+  bool renderUvPicture(PhGpuCommandBuffer &commandBuffer,
+                       const PhUvCameraComponent3d &camera,
+                       PhUvPicture &picture, const PhPostProcessChain &chain,
+                       const PhColor &background, PhGpuTexture &target);
 
   // The same six views and fold, into a target the caller names -- for a
   // viewer that wants the picture without the camera having been given a
@@ -415,6 +425,16 @@ private:
                               bool withProjectors = true,
                               PhViewPasses *passes = nullptr,
                               const SceneEye *eye = nullptr);
+  bool finishTextureLocked(PhGpuCommandBuffer &commandBuffer,
+                           PhRenderTextureResource &target);
+  bool renderUvCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
+                                const PhUvCameraComponent3d &camera,
+                                PhRenderTextureResource &target);
+  bool renderUvPictureLocked(PhGpuCommandBuffer &commandBuffer,
+                             const PhUvCameraComponent3d &camera,
+                             PhUvPicture &picture,
+                             const PhPostProcessChain &chain,
+                             const PhColor &background, PhGpuTexture &target);
   bool renderStereoLocked(PhGpuCommandBuffer &commandBuffer,
                           PhCameraComponent3d &camera, PhStereoPicture &eyes,
                           const PhPostProcessChain &chain,

@@ -1,3 +1,5 @@
+#include "laid_out.hlsli"
+
 static const int MAX_PROJECTORS = 4;
 
 cbuffer ProjectorTransformBlock : register(b0, space1)
@@ -34,6 +36,7 @@ Output main(Input input)
         output.projectorClip[i] = mul(projectorViewProjection[i], worldPosition);
     output.worldPosition = worldPosition.xyz;
     output.worldNormal = mul((float3x3)model, input.normal);
-    output.position = mul(mvp, localPosition);
+    output.position = phIsLaidOut(mvp) ? phLaidOut(mvp, input.texCoord)
+                                       : mul(mvp, localPosition);
     return output;
 }

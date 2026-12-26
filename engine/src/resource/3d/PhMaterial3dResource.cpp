@@ -3,7 +3,14 @@
 #include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhCutoutShader.hpp"
+#include "render/PhLighting3d.hpp"
 #include "render/PhVertexOffset.hpp"
+
+float PhMaterialRenderContext::facing() const {
+  if (lighting && lighting->isLaidOut)
+    return 2.0f;
+  return mirrored ? 1.0f : 0.0f;
+}
 
 struct PhMaterial3dResource::Impl {
   int renderOrder = 0;

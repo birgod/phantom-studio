@@ -38,6 +38,7 @@
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/3d/components/PhPanoramicCameraComponent3d.hpp"
 #include "scene/3d/components/PhProjectorComponent3d.hpp"
+#include "scene/3d/components/PhUvCameraComponent3d.hpp"
 #include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
 #include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
@@ -2013,12 +2014,18 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
                 ? nullptr
                 : findSceneObjectById<PhPanoramicCameraComponent3d>(
                       *scene3d, request.cameraId);
-        if (panoramic) {
+        // Nor is a UV camera.
+        auto *flat = camera || panoramic || request.eye.enabled
+                         ? nullptr
+                         : findSceneObjectById<PhUvCameraComponent3d>(
+                               *scene3d, request.cameraId);
+        if (panoramic || flat) {
           state.renderer3d.setSize(request.width, request.height);
           state.renderer3d.setClearColor(request.clearColor);
           state.renderer3d.setShadingMode(request.shadingMode);
           state.renderer3d.setPipelinedReadback(pipelineReadback);
-          if (state.renderer3d.render(*scene3d, *panoramic)) {
+          if (panoramic ? state.renderer3d.render(*scene3d, *panoramic)
+                        : state.renderer3d.render(*scene3d, *flat)) {
             rendered = true;
             image = state.renderer3d.image();
           }

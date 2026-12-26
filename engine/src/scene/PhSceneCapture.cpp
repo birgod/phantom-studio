@@ -21,6 +21,7 @@
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/3d/components/PhPanoramicCameraComponent3d.hpp"
 #include "scene/3d/components/PhProjectorComponent3d.hpp"
+#include "scene/3d/components/PhUvCameraComponent3d.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
@@ -70,6 +71,7 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
   PhSceneCaptureResult result;
   PhCameraComponent3d *camera = nullptr;
   PhPanoramicCameraComponent3d *panoramic = nullptr;
+  PhUvCameraComponent3d *flat = nullptr;
   PhProjectorComponent3d *projector = nullptr;
   PhColor clear = kClear;
   float aspect = 0.0f;
@@ -82,6 +84,7 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
     camera = dynamic_cast<PhCameraComponent3d *>(object);
     panoramic = dynamic_cast<PhPanoramicCameraComponent3d *>(object);
     projector = dynamic_cast<PhProjectorComponent3d *>(object);
+    flat = dynamic_cast<PhUvCameraComponent3d *>(object);
     if (auto *node = dynamic_cast<PhNode3d *>(object)) {
       camera = node->getComponent<PhCameraComponent3d>();
       panoramic =
@@ -89,11 +92,14 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
       projector = camera || panoramic
                       ? nullptr
                       : node->getComponent<PhProjectorComponent3d>();
+      flat = camera || panoramic || projector
+                 ? nullptr
+                 : node->getComponent<PhUvCameraComponent3d>();
     }
-    if (!camera && !panoramic && !projector) {
+    if (!camera && !panoramic && !projector && !flat) {
       result.error = request.viewId +
-                     " is not a camera, panoramic camera or projector, nor a "
-                     "node holding one";
+                     " is not a camera, panoramic or UV camera or projector, "
+                     "nor a node holding one";
       return result;
     }
     source = request.viewId;
@@ -124,7 +130,7 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
   // scene: capturing must not add a node the outliner, the file or undo would
   // see.
   std::unique_ptr<PhNode3d> rig;
-  if (!camera && !panoramic) {
+  if (!camera && !panoramic && !flat) {
     rig = std::make_unique<PhNode3d>("SceneCaptureEye");
     auto eye = std::make_shared<PhCameraComponent3d>();
     rig->addComponent(eye);
@@ -146,6 +152,8 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
 
   if (panoramic)
     aspect = phEnvLayoutAspect(panoramic->layout());
+  else if (flat)
+    aspect = flat->aspectRatio();
   else if (!(aspect > 0.0f))
     aspect = camera->aspectRatio();
   const auto [width, height] = sizeFor(aspect, request.size);
@@ -162,6 +170,7 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
   {
     std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
     ok = panoramic          ? renderer.render(scene, *panoramic)
+         : flat             ? renderer.render(scene, *flat)
          : request.overlays ? renderer.renderEditor(scene, *camera, {})
                             : renderer.render(scene, *camera);
     if (ok)
@@ -172,12 +181,16 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
     return result;
   }
 
-  const PhNode3d *eyeNode = panoramic ? panoramic->node() : camera->node();
+  const PhNode3d *eyeNode = panoramic ? panoramic->node()
+                            : flat    ? flat->node()
+                                      : camera->node();
   if (eyeNode)
     setEye(result, *eyeNode);
   result.source = source;
   if (panoramic) {
     result.projection = "panoramic";
+  } else if (flat) {
+    result.projection = "uv";
   } else {
     const bool ortho = camera->projectionType() ==
                        PhCameraComponent3d::ProjectionType::Orthographic;

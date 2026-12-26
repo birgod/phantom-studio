@@ -86,5 +86,5 @@ private:
   std::vector<uint8_t> blockOf(const PhShaderGraphProgram &program,
                                const PhShaderGraphInputs::Given &given,
                                const PhVector3f &camera, double time,
-                               bool mirrored = false) const;
+                               float facing = 0.0f) const;
 };

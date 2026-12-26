@@ -16,6 +16,7 @@
 #define PH_OCCLUSION_TEX_REG t12
 #define PH_OCCLUSION_SMP_REG s12
 #define PH_LIGHTS_REG t13
+#include "facing.hlsli"
 #include "environment.hlsli"
 #include "lighting.hlsli"
 #include "normal_map.hlsli"
@@ -99,8 +100,7 @@ float3 surfaceNormal(Input input, float2 uv)
         t.xy *= shading.w;
         N = phLeantNormal(N, input.worldPos, uv, t);
     }
-    // What is mirrored has its triangles the other way round.
-    return input.frontFace == (maps.y == 0) ? N : -N;
+    return phIsOutside(input.frontFace, float(maps.y)) ? N : -N;
 }
 
 // The light from everywhere in a direction: the environment, or the flat

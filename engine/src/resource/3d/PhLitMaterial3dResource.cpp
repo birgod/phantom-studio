@@ -16,7 +16,7 @@
 struct LitMaterialBlock {
   float baseColor[4];     // rgb=colour, a=opacity
   float litParams[4];     // specular, shininess, emissionLuminance
-  float cameraPos[4];     // xyz=camera world position, w=1 when mirrored
+  float cameraPos[4];     // xyz=camera world position, w=facing()
   float emissionColor[4]; // rgb=emissive
   int32_t flags[4];       // useBaseColor, useNormal, emissionMapFlag,
                           // base colour map holds linear light
@@ -171,7 +171,7 @@ void PhLitMaterial3dResource::bindParameters(
   mb.cameraPos[0] = ctx.cameraPosition.x();
   mb.cameraPos[1] = ctx.cameraPosition.y();
   mb.cameraPos[2] = ctx.cameraPosition.z();
-  mb.cameraPos[3] = ctx.mirrored ? 1.0f : 0.0f;
+  mb.cameraPos[3] = ctx.facing();
 
   mb.emissionColor[0] = p->emissionColor.r;
   mb.emissionColor[1] = p->emissionColor.g;

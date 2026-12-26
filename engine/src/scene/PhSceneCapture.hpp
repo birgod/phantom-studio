@@ -16,7 +16,8 @@ struct PhSceneRenderRequest;
 struct PhSceneCaptureRequest {
   // The scene. SceneServer.capture finds it from viewId when this is empty.
   std::string sceneId;
-  // 3D: a camera, panoramic camera or projector (or the node holding one).
+  // 3D: a camera, panoramic or UV camera or projector (or the node holding
+  // one).
   // 2D: a canvas node, captured at its own resolution; in a free 2D scene
   // (PhScene2d), a camera (or the node holding one), at its shape.
   // Empty: what the editor is showing.
@@ -41,8 +42,8 @@ struct PhSceneCaptureResult {
   std::string error;
   // "editor", "free", "region", or the id looked through.
   std::string source;
-  // 3D: "perspective", "orthographic" or "panoramic", and the eye in world
-  // space.
+  // 3D: "perspective", "orthographic", "panoramic" or "uv", and the eye in
+  // world space.
   std::string projection;
   PhVector3f position = PhVector3f::Zero();
   PhVector3f forward = PhVector3f::Zero();

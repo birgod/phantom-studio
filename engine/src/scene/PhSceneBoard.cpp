@@ -112,7 +112,8 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
       continue;
     for (const auto &entry : scene.directory->objects) {
       if (entry.typeName == "CameraComponent3d" ||
-          entry.typeName == "CameraComponent2d") {
+          entry.typeName == "CameraComponent2d" ||
+          entry.typeName == "UvCameraComponent3d") {
         const auto *node = scene.directory->findObject(entry.parentId);
         const std::string &name =
             node && !node->name.empty() ? node->name : entry.name;

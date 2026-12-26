@@ -20,6 +20,8 @@
 // shader that asks where the thing it is on is; with PH_SURFACE_UV2 the mesh's
 // second texture coordinates.
 
+#include "laid_out.hlsli"
+
 #if defined(PH_PLACED)
 #include "placements.hlsli"
 
@@ -157,9 +159,13 @@ Output main(Input input)
     output.modelZ = model[2];
 #endif
 #if defined(PH_INSTANCED) || defined(PH_PLACED)
-    output.position = mul(viewProjection, worldPos);
+    output.position = phIsLaidOut(viewProjection)
+        ? phLaidOut(viewProjection, input.texCoord)
+        : mul(viewProjection, worldPos);
 #else
-    output.position = mul(mvp, float4(input.position, 1.0));
+    output.position = phIsLaidOut(mvp)
+        ? phLaidOut(mvp, input.texCoord)
+        : mul(mvp, float4(input.position, 1.0));
 #endif
     return output;
 }

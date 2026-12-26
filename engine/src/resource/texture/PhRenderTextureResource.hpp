@@ -11,6 +11,7 @@
 class PhGpuCommandBuffer;
 class PhLensWarp;
 class PhStereoPicture;
+class PhUvPicture;
 
 // Format of the colour target: what samplers read and what the post-process
 // chain resolves into. The scene itself always renders in
@@ -88,6 +89,8 @@ public:
   // The same for the two eyes of a camera that has them.
   PhStereoPicture &stereoPicture();
   void releaseStereoPicture();
+  // And for a UV camera.
+  PhUvPicture &uvPicture();
 
   // Multisampling of the scene pass, asked for by the camera rendering into
   // this before the frame's syncTargets(), like the other settings. Not a

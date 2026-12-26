@@ -11,6 +11,7 @@
 class PhScene3d;
 class PhCameraComponent3d;
 class PhPanoramicCameraComponent3d;
+class PhUvCameraComponent3d;
 class PhNode3d;
 class PhPostProcessChain;
 class PhGpuTexture;
@@ -76,6 +77,8 @@ public:
   // overloads above. It gets its own: six views folded into its layout, then
   // the same grading and readback everything else gets.
   bool render(PhScene3d &scene, PhPanoramicCameraComponent3d &camera);
+  // Nor has a UV camera.
+  bool render(PhScene3d &scene, PhUvCameraComponent3d &camera);
   bool renderEditor(PhScene3d &scene, PhCameraComponent3d &camera,
                     const std::vector<PhNode3d *> &selectedNodes);
 

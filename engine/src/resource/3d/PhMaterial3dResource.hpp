@@ -63,6 +63,9 @@ struct PhMaterialRenderContext {
   // The light that what scatters it gets, in this view, from the corner of the
   // texture on (PhRender3dContext::given). Null where nobody drew it.
   PhGpuTexture *given = nullptr;
+
+  // Which side of a triangle is outside, as facing.hlsli takes it.
+  PH_API float facing() const;
 };
 
 class PH_API PhMaterial3dResource : public PhResource {

@@ -4,6 +4,7 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhPanoramicCameraComponent3d.hpp>
+#include <scene/3d/components/PhUvCameraComponent3d.hpp>
 #include <scene/PhCameraFeed.hpp>
 
 #include <QCoreApplication>
@@ -68,9 +69,13 @@ void PhCameraPreview::resolveCamera(std::string nodeObjectId) {
     auto *panoramic = node && !camera
                           ? node->getComponent<PhPanoramicCameraComponent3d>()
                           : nullptr;
+    auto *flat = node && !camera && !panoramic
+                     ? node->getComponent<PhUvCameraComponent3d>()
+                     : nullptr;
 
     std::string cameraId = camera      ? camera->id()
                            : panoramic ? panoramic->id()
+                           : flat      ? flat->id()
                                        : std::string{};
     std::string name = node ? node->name() : std::string{};
     // A panorama's shape is its layout's, so the preview comes out 2:1 for an
@@ -78,6 +83,7 @@ void PhCameraPreview::resolveCamera(std::string nodeObjectId) {
     // before the picture does.
     const qreal aspect = camera      ? camera->aspectRatio()
                          : panoramic ? phEnvLayoutAspect(panoramic->layout())
+                         : flat      ? flat->aspectRatio()
                                      : 16.0f / 9.0f;
     // The scene's own background, not the viewport's. What the editor paints
     // behind the grid is the editor's choice; what a camera renders behind the

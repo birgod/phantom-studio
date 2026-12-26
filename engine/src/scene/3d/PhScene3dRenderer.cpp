@@ -9,10 +9,12 @@
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhSceneDepth.hpp"
 #include "render/PhStereoPicture.hpp"
+#include "render/PhUvPicture.hpp"
 #include "scene/3d/PhOutlineRenderer.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/3d/components/PhPanoramicCameraComponent3d.hpp"
+#include "scene/3d/components/PhUvCameraComponent3d.hpp"
 
 #include <cmath>
 
@@ -65,6 +67,7 @@ struct PhScene3dRenderer::Impl {
   PhPostProcessChain postProcess;
   std::unique_ptr<PhLensWarp> lensWarp;
   std::unique_ptr<PhStereoPicture> stereo;
+  std::unique_ptr<PhUvPicture> uv;
   PhShadingMode shadingMode = PhShadingMode::Full;
   bool pipelinedReadback = false;
   // Where the picture goes instead of being read back (setSharedTarget).
@@ -304,6 +307,27 @@ bool PhScene3dRenderer::render(PhScene3d &scene,
   return _impl->finish(*commandBuffer);
 }
 
+bool PhScene3dRenderer::render(PhScene3d &scene,
+                               PhUvCameraComponent3d &camera) {
+  _impl->depthValid = false;
+  _impl->depthDrawn = false;
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!isReady() || !gs || !gs->device())
+    return false;
+  auto commandBuffer = gs->device()->acquireCommandBuffer();
+  if (!commandBuffer || !commandBuffer->isValid())
+    return false;
+
+  scene.prepareLightMaps(*commandBuffer, PhScene3dRenderMode::Runtime);
+  scene.prepareEnvironment(*commandBuffer, PhScene3dRenderMode::Runtime);
+  if (!_impl->uv)
+    _impl->uv = std::make_unique<PhUvPicture>();
+  return scene.renderUvPicture(*commandBuffer, camera, *_impl->uv,
+                               _impl->postProcess, _impl->clearColor,
+                               *_impl->displayTarget) &&
+         _impl->finish(*commandBuffer);
+}
+
 bool PhScene3dRenderer::renderEditor(
     PhScene3d &scene, PhCameraComponent3d &camera,
     const std::vector<PhNode3d *> &selectedNodes) {
@@ -356,6 +380,7 @@ bool PhScene3dRenderer::renderImpl(
   // Once per step: a second view of the same step (a camera preview beside the
   // main view, an output) would only draw the same pictures again.
   if (scene.claimOffscreenFrame()) {
+    scene.renderUvCameras(*commandBuffer);
     scene.renderTargetTextures(*commandBuffer);
     scene.renderCameraFeeds(*commandBuffer);
     // Panoramas last among the offscreen work: each is six full scene passes,

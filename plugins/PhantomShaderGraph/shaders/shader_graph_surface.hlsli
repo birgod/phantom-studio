@@ -14,6 +14,7 @@ float3 phGraphToSignal(float3 color)
 }
 float3 phGraphFromSignal(float3 signal) { return pow(max(signal, 0.0), 2.2); }
 
+#include "facing.hlsli"
 #include "environment.hlsli"
 #include "normal_map.hlsli"
 #include "shader_graph.hlsli"
@@ -234,13 +235,13 @@ PhGraphPoint phGraphPoint(PhGraphInput input)
     at.object[0] = input.objectX;
     at.object[1] = input.objectY;
     at.object[2] = input.objectZ;
-    const bool mirrored = phGraphObjectTurn(at) < 0.0;
+    // Its matrix says which way round it is, but not that it is laid out flat.
+    const float facing = max(phParams.y, phGraphObjectTurn(at) < 0.0 ? 1.0 : 0.0);
 #else
     // Not told where its shadow is drawn, which is not lit.
-    const bool mirrored = phParams.y > 0.5;
+    const float facing = phParams.y;
 #endif
-    // What is mirrored has its triangles the other way round.
-    at.front = input.front != mirrored;
+    at.front = phIsOutside(input.front, facing);
 #ifdef PH_GRAPH_OFFSET
     at.position = input.rest;
     at.normal = phGraphMovedNormal(at);

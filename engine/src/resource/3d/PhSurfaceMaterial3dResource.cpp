@@ -296,7 +296,9 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   // the process-wide cache means the previous one is still there to switch
   // back to.
   const PhShadingMode mode = ctx.shadingMode;
-  const bool doubleSided = _impl->doubleSided;
+  // Laid out flat, a part may lie either way round.
+  const bool doubleSided =
+      _impl->doubleSided || (ctx.lighting && ctx.lighting->isLaidOut);
   // A material drawn as another's pass (an outline) is as transparent as it.
   const bool transparent = isTransparent();
   const bool additive = _impl->additive;

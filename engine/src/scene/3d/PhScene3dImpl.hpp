@@ -99,6 +99,9 @@ struct PhScene3d::SceneView {
   uint32_t layers = 0xffffffffu;
   // Not shown, nor what is under it.
   const PhNode3d *without = nullptr;
+  // Its meshes and those under it are laid out flat by their texture
+  // coordinates, and nothing else is shown.
+  PhNode3d *laidOut = nullptr;
   // Through a lens that is sharp at one distance only.
   std::optional<PhFocus> focus;
   // Moving while the shutter is open.
