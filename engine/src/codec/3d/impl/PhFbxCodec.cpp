@@ -272,7 +272,10 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
       mapReal(pbr.specular_rotation, 0.0f) * -360.0f;
 
   result.coatWeight = mapReal(pbr.coat_factor, 0.0f);
-  result.coatRoughness = mapReal(pbr.coat_roughness, 0.1f);
+  // 3ds Max may have how glossy it is instead.
+  result.coatRoughness = pbr.coat_glossiness.has_value
+                             ? 1.0f - mapReal(pbr.coat_glossiness, 0.0f)
+                             : mapReal(pbr.coat_roughness, 0.1f);
   result.coatIor = mapReal(pbr.coat_ior, 1.5f);
 
   // Where a shader has only the colour, ufbx says whether that is any.
@@ -314,16 +317,20 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
     return taken;
   };
   result.coatWeightMap = numberMap(pbr.coat_factor, result.coatWeight);
+  const ufbx_material_map &coatRough =
+      pbr.coat_glossiness.texture ? pbr.coat_glossiness : pbr.coat_roughness;
   if (result.coatWeight > 0.0f) {
-    result.coatRoughnessMap =
-        numberMap(pbr.coat_roughness, result.coatRoughness);
+    const int rough = numberMap(coatRough, result.coatRoughness);
     // Green is read of it.
-    if (result.coatRoughnessMap >= 0)
-      widenGrey(out.textures[result.coatRoughnessMap]);
-    if (pbr.coat_glossiness.texture)
-      PH_LOG_WARN("PhFbxCodec: '{}' has a texture of how glossy its coat is, "
-                  "which is not read; one of its roughness is",
-                  result.name);
+    if (rough >= 0 && pbr.coat_glossiness.texture)
+      result.coatRoughnessMap = makeTexture<3>(
+          out, made, "Coat Roughness", rough, -1, 1.0f,
+          [](const auto &gloss, const auto &) -> std::array<float, 3> {
+            const float value = 1.0f - gloss[0];
+            return {value, value, value};
+          });
+    else if (rough >= 0)
+      widenGrey(out.textures[result.coatRoughnessMap = rough]);
     // It may be one of heights, which is no normal map.
     const int normals = takeTexture(pbr.coat_normal, out, seen);
     if (normals >= 0 && !isGrey(out.textures[normals]))
@@ -435,7 +442,7 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
        result.geometryOcclusionMap);
   lies(PhPbrMap::EmissionColor, pbr.emission_color, result.emissionColorMap);
   lies(PhPbrMap::CoatWeight, pbr.coat_factor, result.coatWeightMap);
-  lies(PhPbrMap::CoatRoughness, pbr.coat_roughness, result.coatRoughnessMap);
+  lies(PhPbrMap::CoatRoughness, coatRough, result.coatRoughnessMap);
   lies(PhPbrMap::CoatNormal, pbr.coat_normal, result.coatNormalMap);
   lies(PhPbrMap::FuzzColor, tint >= 0 ? pbr.sheen_color : pbr.sheen_factor,
        result.fuzzColorMap);

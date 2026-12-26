@@ -1111,6 +1111,11 @@ TEST(PhModelMaterialImport, FbxCoatTexturesReachTheMaterial) {
     return "C: \"OP\"," + std::to_string(child) + "," + std::to_string(parent) +
            ", \"3dsMax|Parameters|" + on + "\"\n";
   };
+  // What it calls roughness is then how glossy it is.
+  const std::string glossy = "  P: \"3dsMax|Parameters|coat_roughness_inv\", "
+                             "\"Bool\", \"\", \"A\",1\n";
+  const std::string off = "  P: \"3dsMax|Parameters|coat_roughness_map_on\", "
+                          "\"Bool\", \"\", \"A\",0\n";
   const std::string path = fixture.write(
       "coat.fbx",
       R"(; FBX 7.4.0 project file
@@ -1124,14 +1129,25 @@ Objects:  {
                    number("coating", "0") + number("coat_roughness", "0.3")) +
           material(31, "Bumpy",
                    number("coating", "0.5") + number("coat_roughness", "0.3")) +
-          material(32, "Bare", number("coating", "0")) + texture(40, "a.png") +
-          texture(41, "grey.png") + "}\nConnections:  {\n" +
-          put(41, 30, "coating_map") + put(41, 30, "coat_roughness_map") +
-          put(40, 30, "coat_bump_map") + put(41, 31, "coat_bump_map") +
-          put(40, 32, "coat_bump_map") + "}\n");
+          material(32, "Bare", number("coating", "0")) +
+          material(33, "Glossy",
+                   number("coating", "1") + number("coat_roughness", "0.8") +
+                       glossy) +
+          material(34, "Glossy Map",
+                   number("coating", "1") + number("coat_roughness", "0.8") +
+                       glossy) +
+          material(35, "Glossy Map Off",
+                   number("coating", "1") + number("coat_roughness", "0.8") +
+                       glossy + off) +
+          texture(40, "a.png") + texture(41, "grey.png") +
+          "}\nConnections:  {\n" + put(41, 30, "coating_map") +
+          put(41, 30, "coat_roughness_map") + put(40, 30, "coat_bump_map") +
+          put(41, 31, "coat_bump_map") + put(40, 32, "coat_bump_map") +
+          put(41, 34, "coat_roughness_map") +
+          put(41, 35, "coat_roughness_map") + "}\n");
   Ph3dDecodeResult result;
   ASSERT_TRUE(decode(path, "fbx", result));
-  ASSERT_EQ(result.materials.size(), 3u);
+  ASSERT_EQ(result.materials.size(), 6u);
   const auto &all = result.materials[0];
   EXPECT_EQ(all.name, "All");
   EXPECT_FLOAT_EQ(all.coatWeight, 1.0f);
@@ -1154,6 +1170,19 @@ Objects:  {
   const auto &bare = result.materials[2];
   EXPECT_FLOAT_EQ(bare.coatWeight, 0.0f);
   EXPECT_EQ(bare.coatNormalMap, -1);
+  // The glossier, the less rough; the picture itself stays as it is for others.
+  EXPECT_NEAR(result.materials[3].coatRoughness, 0.2f, 1e-6f);
+  EXPECT_EQ(result.materials[3].coatRoughnessMap, -1);
+  const auto &glossyMap = result.materials[4];
+  EXPECT_FLOAT_EQ(glossyMap.coatRoughness, 1.0f);
+  ASSERT_GE(glossyMap.coatRoughnessMap, 0);
+  EXPECT_NE(glossyMap.coatRoughnessMap, all.coatRoughnessMap);
+  const auto &turned = result.textures[glossyMap.coatRoughnessMap];
+  ASSERT_EQ(turned.channels, 3);
+  EXPECT_EQ(turned.data.data()[1], 255 - 90);
+  EXPECT_EQ(result.textures[all.coatRoughnessMap].data.data()[1], 90);
+  EXPECT_NEAR(result.materials[5].coatRoughness, 0.2f, 1e-6f);
+  EXPECT_EQ(result.materials[5].coatRoughnessMap, -1);
 }
 
 // Cloth and brushed metal, which other programs have a texture for each number
