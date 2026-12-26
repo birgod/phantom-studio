@@ -131,6 +131,8 @@ public:
     return text.c_str();
   }
 
+  bool isHeavy() const override { return true; }
+
 protected:
   std::vector<std::byte> encode(const PhCameraFrame &frame,
                                 const PhRosHeader &header) const override {
@@ -281,6 +283,8 @@ public:
   PhMatrix4f defaultToDevice() const override {
     return phSensorScannerToOptical();
   }
+
+  bool isHeavy() const override { return true; }
 
 protected:
   std::vector<std::byte> encode(const PhPointCloudFrame &frame,

@@ -1,4 +1,5 @@
 #include "codec/PhCodecs.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhPointCloud.hpp"
 #include "device/range/PhRange.hpp"
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <string>
@@ -330,6 +332,137 @@ public:
   }
 };
 } // namespace
+
+// Several pictures are written at a time, some in less than others, and come
+// out as they went in: also among samples that take no time at all.
+TEST(PhPictureRecording, PicturesStayInTheirOrder) {
+  constexpr int kPictures = 24;
+  PhCameraSensor camera("Color");
+  PhRangeSensor range("Range", 8);
+  PhSensorRecordingMemory memory;
+  memory.setLimits(3600.0, 1u << 30);
+  PhSensorRecordingWriter writer;
+  const auto file = PhFilePath::resolve("user://in order.mcap");
+  const auto fileOfMemory = PhFilePath::resolve("user://in order too.mcap");
+  std::string error;
+  ASSERT_TRUE(writer.open(file, "Fake", "Lab", error)) << error;
+  for (const PhSensor *sensor :
+       std::initializer_list<const PhSensor *>{&camera, &range}) {
+    ASSERT_TRUE(writer.record(*sensor));
+    ASSERT_TRUE(memory.record(*sensor));
+  }
+  const int64_t now = PhHostClock::now(); // it listens from before this
+  for (int i = 0; i < kPictures; ++i) {
+    // The first of each four is the largest.
+    const int size = i % 4 == 0 ? 1200 : 40;
+    PhCameraFrame frame;
+    frame.stamp.hostTimeNs = now + i * 1000;
+    frame.stamp.sequence = static_cast<uint64_t>(i);
+    frame.image = pictureOf(size, size, PhPixelFormat::R8,
+                            [&](int x, int) { return i * 10 + x % 3; });
+    camera.publish(frame);
+    PhRangeFrame reading;
+    reading.stamp.hostTimeNs = now + i * 1000 + 1;
+    reading.range = static_cast<float>(i);
+    range.publish(reading);
+    for (const PhSensor *sensor :
+         std::initializer_list<const PhSensor *>{&camera, &range}) {
+      writer.record(*sensor);
+      memory.record(*sensor);
+    }
+    // Those still at work are counted.
+    EXPECT_EQ(writer.counts().messages, 2u * (i + 1));
+    EXPECT_EQ(memory.counts().messages, 2u * (i + 1));
+  }
+  EXPECT_EQ(writer.counts().lost, 0u);
+  EXPECT_EQ(writer.counts().lastNs - writer.counts().firstNs,
+            (kPictures - 1) * 1000 + 1);
+  writer.close();
+  const auto take = memory.take();
+  ASSERT_TRUE(take);
+  EXPECT_EQ(take->counts().messages, 2u * kPictures);
+  ASSERT_TRUE(take->write(fileOfMemory, "Fake", "Lab", error)) << error;
+
+  for (const auto &path : {file, fileOfMemory}) {
+    PhSensorRecordingReader reader;
+    ASSERT_TRUE(reader.open(path, error)) << error;
+    PhCameraSensor color("Color");
+    PhRangeSensor distance("Range");
+    int pictures = 0, readings = 0;
+    ASSERT_TRUE(reader.read(0, [&](size_t which, int64_t, uint64_t sequence,
+                                   std::span<const std::byte> data) {
+      const std::string &kind = reader.sensors()[which].kind;
+      if (kind == PhRangeFrame::kKind) {
+        EXPECT_TRUE(phSensorRecordingCodec(kind)->play(distance, data, 0));
+        EXPECT_EQ(distance.latest()->range, readings++);
+        return true;
+      }
+      EXPECT_TRUE(phSensorRecordingCodec(kind)->play(color, data, sequence));
+      EXPECT_NEAR(color.latest()->image->data()[0], pictures * 10, 3);
+      EXPECT_EQ(readings, pictures++);
+      return true;
+    }));
+    EXPECT_EQ(pictures, kPictures);
+    EXPECT_EQ(readings, kPictures);
+    reader.close();
+    std::filesystem::remove(path);
+  }
+}
+
+// They are read ahead, and seen when they are due.
+TEST(PhPictureRecording, PicturesArePlayedInTheirTime) {
+  constexpr int kPictures = 20;
+  constexpr int64_t kStep = 20'000'000;
+  const std::string path = "user://in time.mcap";
+  std::string error;
+  {
+    PhCameraSensor camera("Color");
+    PhSensorRecordingWriter writer;
+    ASSERT_TRUE(writer.open(PhFilePath::resolve(path), "Fake", "Lab", error))
+        << error;
+    writer.record(camera);
+    for (int i = 0; i < kPictures; ++i) {
+      PhCameraFrame frame;
+      frame.stamp.hostTimeNs = PhHostClock::now() + i * kStep;
+      frame.image = pictureOf(400, 300, PhPixelFormat::RGB8,
+                              [&](int, int) { return i * 10; });
+      camera.publish(frame);
+      writer.record(camera);
+    }
+  }
+  PhSensorPlaybackResource playback;
+  playback.setPath(path);
+  const auto color = playback.find<PhCameraSensor>("Color");
+  ASSERT_TRUE(color);
+  playback.enable();
+  std::vector<std::pair<int, int64_t>> seen;
+  uint64_t count = 0;
+  ASSERT_TRUE(waitFor([&] {
+    if (color->frameCount() != count) {
+      count = color->frameCount();
+      const auto frame = color->latest();
+      seen.emplace_back(frame->image->data()[0], frame->stamp.hostTimeNs);
+    }
+    return count >= 2 * kPictures; // and again from the start
+  })) << playback.status().message;
+  // Stopped with pictures still being read.
+  playback.disable();
+  // None before its time: the last of a round is some 19 steps after its first.
+  int64_t first = 0;
+  int last = -1;
+  for (const auto &[value, at] : seen) {
+    const int index = (value + 5) / 10;
+    if (index < last || last < 0)
+      first = at - index * kStep;
+    else
+      EXPECT_GT(index, last);
+    last = index;
+    if (index == kPictures - 1)
+      EXPECT_GT(at - first, (kPictures - 1) * kStep * 3 / 4);
+  }
+  std::error_code ignored;
+  std::filesystem::remove(PhFilePath::resolve(path), ignored);
+}
 
 TEST(PhPictureRecording, OnlyTheSensorsThatAreNamedAreRecorded) {
   auto device = std::make_shared<TwoPictures>();

@@ -13,6 +13,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // Sensor samples recorded to an MCAP file and played back from one.
@@ -145,6 +146,14 @@ struct PhRecordedSample {
   uint64_t sequence = 0;
 };
 
+// One that is still to be written: `write` makes its bytes, on any thread and
+// while the codec it came from is there.
+struct PhSampleToWrite {
+  int64_t timeNs = 0;
+  uint64_t sequence = 0;
+  std::function<std::vector<std::byte>()> write;
+};
+
 // How one kind of sample is written to a recording and read back.
 class PH_API PhSensorRecordingCodec {
 public:
@@ -163,13 +172,21 @@ public:
   // something else wrote. A scanner's frame turned into the device's.
   virtual PhMatrix4f defaultToDevice() const { return PhMatrix4f::Identity(); }
 
+  // Whether one takes long to write or to read: pictures and clouds. Several
+  // are then worked on at a time, which the codec must be able to do.
+  virtual bool isHeavy() const { return false; }
+
   // Every sample `sensor` published after `seen` (a frameCount()), oldest
   // first, appended to `out`; `seen` moves to the newest. A sample's time is
   // its host time plus `epochOffsetNs`. Returns how many fell out of the
   // sensor's history before they were taken.
-  virtual uint64_t take(const PhSensor &sensor, uint64_t &seen,
-                        const std::string &frameId, int64_t epochOffsetNs,
-                        std::vector<PhRecordedSample> &out) const = 0;
+  virtual uint64_t collect(const PhSensor &sensor, uint64_t &seen,
+                           const std::string &frameId, int64_t epochOffsetNs,
+                           std::vector<PhSampleToWrite> &out) const = 0;
+  // The same, written at once.
+  uint64_t take(const PhSensor &sensor, uint64_t &seen,
+                const std::string &frameId, int64_t epochOffsetNs,
+                std::vector<PhRecordedSample> &out) const;
 
   // What `sensor` said before a take began and still holds as it does, at
   // `timeNs`: someone who stands still, and is not told of again. Nothing for a
@@ -184,6 +201,11 @@ public:
   // moment is then what there is at it (`standing`).
   virtual bool holds() const { return false; }
 
+  // Reads one, on any thread, for what is returned to publish it, once. Null
+  // when it does not read.
+  using Publish = std::function<void(PhSensor &)>;
+  virtual Publish read(std::span<const std::byte> data, uint64_t sequence,
+                       uint32_t round = 0) const = 0;
   // Read one and publish it on `sensor`. False when it does not read. `round`
   // counts how often the take has been played before: what has an id has
   // another each time, being someone else to whoever follows it.
@@ -203,9 +225,9 @@ public:
     return std::make_shared<PhSensorOf<Frame>>(name, 8);
   }
 
-  uint64_t take(const PhSensor &sensor, uint64_t &seen,
-                const std::string &frameId, int64_t epochOffsetNs,
-                std::vector<PhRecordedSample> &out) const override {
+  uint64_t collect(const PhSensor &sensor, uint64_t &seen,
+                   const std::string &frameId, int64_t epochOffsetNs,
+                   std::vector<PhSampleToWrite> &out) const override {
     if (sensor.kind() != Frame::kKind)
       return 0;
     const auto &typed = static_cast<const PhSensorOf<Frame> &>(sensor);
@@ -224,7 +246,7 @@ public:
     const uint64_t lost = newest - seen - frames.size();
     seen = newest;
     for (const auto &frame : frames) {
-      PhRecordedSample sample;
+      PhSampleToWrite sample;
       sample.timeNs = frame->stamp.hostTimeNs + epochOffsetNs;
       sample.sequence = frame->stamp.sequence;
       // The header says when it was measured, as ROS's does: the device's
@@ -232,24 +254,37 @@ public:
       // reached the host. The message's own time is always the host's.
       const int64_t measured =
           frame->stamp.deviceTimeNs ? frame->stamp.deviceTimeNs : sample.timeNs;
-      sample.data = encode(*frame, PhRosHeader{measured, frameId});
+      sample.write = [this, frame, header = PhRosHeader{measured, frameId}] {
+        return encode(*frame, header);
+      };
       out.push_back(std::move(sample));
     }
     return lost;
+  }
+
+  Publish read(std::span<const std::byte> data, uint64_t sequence,
+               uint32_t round = 0) const override {
+    const auto frame = std::make_shared<Frame>();
+    if (!decode(data, *frame))
+      return nullptr;
+    if (round > 0)
+      renumber(*frame, round);
+    frame->stamp.sequence = sequence;
+    frame->stamp.hostTimeNs = 0; // the time it is played
+    return [frame](PhSensor &sensor) {
+      if (sensor.kind() == Frame::kKind)
+        static_cast<PhSensorOf<Frame> &>(sensor).publish(std::move(*frame));
+    };
   }
 
   bool play(PhSensor &sensor, std::span<const std::byte> data,
             uint64_t sequence, uint32_t round = 0) const override {
     if (sensor.kind() != Frame::kKind)
       return false;
-    Frame frame;
-    if (!decode(data, frame))
+    const Publish publish = read(data, sequence, round);
+    if (!publish)
       return false;
-    if (round > 0)
-      renumber(frame, round);
-    frame.stamp.sequence = sequence;
-    frame.stamp.hostTimeNs = 0; // the time it is played
-    static_cast<PhSensorOf<Frame> &>(sensor).publish(std::move(frame));
+    publish(sensor);
     return true;
   }
 

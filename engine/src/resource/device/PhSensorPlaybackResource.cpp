@@ -2,6 +2,7 @@
 
 #include "asset/PhAssetMeta.hpp"
 #include "device/sensor/PhSensorRecording.hpp"
+#include "device/sensor/PhSensorWorkers.hpp"
 #include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
@@ -9,7 +10,10 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <deque>
 #include <format>
+#include <future>
 #include <mutex>
 #include <thread>
 
@@ -17,6 +21,8 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
+// Samples read before they are due, of those that take no time.
+constexpr size_t kMostAhead = 256;
 constexpr auto kLongestWait = std::chrono::milliseconds(20);
 constexpr auto kBetweenReports = std::chrono::seconds(1);
 // A take of one instant played over and over would publish without a pause.
@@ -78,24 +84,42 @@ struct PhSensorPlaybackResource::Impl {
           target.codec->rest(*target.sensor);
     };
 
+    // What was read and is not due yet. Pictures and clouds take longer to read
+    // than there is between two of them: several are worked on at a time.
+    struct Ahead {
+      size_t target = 0;
+      double due = 0.0; // seconds into the take
+      uint64_t sequence = 0;
+      std::vector<std::byte> data;
+      std::future<PhSensorRecordingCodec::Publish> heavy;
+      bool isReady() const {
+        return !heavy.valid() || heavy.wait_for(std::chrono::seconds(0)) ==
+                                     std::future_status::ready;
+      }
+    };
+    PhSensorWorkers workers;
+
     for (uint32_t round = firstRound; !stop.stop_requested(); ++round) {
       // Where in the take the clock is: re-anchored when the rate changes.
       double anchorMedia = 0.0;
       auto anchorWall = Clock::now();
       float pace = rate.load();
+      const auto now = [&] {
+        const auto wall = Clock::now();
+        const float wanted = std::max(rate.load(), 0.01f);
+        if (wanted != pace) {
+          anchorMedia += secondsOf(wall - anchorWall) * pace;
+          anchorWall = wall;
+          pace = wanted;
+        }
+        return anchorMedia + secondsOf(wall - anchorWall) * pace;
+      };
       // Until the take is `due` seconds in; false when it is to stop.
       const auto waitUntil = [&](double due) {
         for (;;) {
           if (stop.stop_requested())
             return false;
-          const auto now = Clock::now();
-          const float wanted = std::max(rate.load(), 0.01f);
-          if (wanted != pace) {
-            anchorMedia += secondsOf(now - anchorWall) * pace;
-            anchorWall = now;
-            pace = wanted;
-          }
-          const double at = anchorMedia + secondsOf(now - anchorWall) * pace;
+          const double at = now();
           position = static_cast<float>(std::min(at, length));
           if (at >= due)
             return true;
@@ -105,17 +129,27 @@ struct PhSensorPlaybackResource::Impl {
               std::min<Clock::duration>(wait, kLongestWait));
         }
       };
-      const bool ok = reader.read(start, [&](size_t index, int64_t timeNs,
-                                             uint64_t sequence,
-                                             std::span<const std::byte> data) {
-        if (!waitUntil(static_cast<double>(timeNs - start) / 1e9))
+      std::deque<Ahead> ahead;
+      size_t heavy = 0;
+      // Plays the first of them when it is due; false when it is to stop.
+      const auto playNext = [&] {
+        if (!waitUntil(ahead.front().due))
           return false;
-        const Target &target = targets[index];
-        if (target.sensor && target.codec &&
-            target.codec->play(*target.sensor, data, sequence, round))
-          ++played;
-        else
-          ++unread;
+        Ahead next = std::move(ahead.front());
+        ahead.pop_front();
+        const Target &target = targets[next.target];
+        bool isRead = false;
+        if (next.heavy.valid()) {
+          --heavy;
+          const auto publish = next.heavy.get();
+          isRead = publish != nullptr;
+          if (isRead)
+            publish(*target.sensor);
+        } else if (target.sensor && target.codec) {
+          isRead = target.codec->play(*target.sensor, next.data, next.sequence,
+                                      round);
+        }
+        ++(isRead ? played : unread);
         owner->setStreaming(true);
         if (Clock::now() - lastReport >= kBetweenReports) {
           lastReport = Clock::now();
@@ -123,7 +157,34 @@ struct PhSensorPlaybackResource::Impl {
                                           position.load(), length));
         }
         return true;
+      };
+      const bool ok = reader.read(start, [&](size_t index, int64_t timeNs,
+                                             uint64_t sequence,
+                                             std::span<const std::byte> data) {
+        const Target &target = targets[index];
+        Ahead next;
+        next.target = index;
+        next.due = static_cast<double>(timeNs - start) / 1e9;
+        next.sequence = sequence;
+        next.data.assign(data.begin(), data.end());
+        if (target.sensor && target.codec && target.codec->isHeavy()) {
+          next.heavy = workers.start(
+              [codec = target.codec, data = std::move(next.data), sequence,
+               round] { return codec->read(data, sequence, round); });
+          ++heavy;
+        }
+        ahead.push_back(std::move(next));
+        // One that is due and still being read is not waited for while others
+        // could be begun.
+        while (!ahead.empty() &&
+               (ahead.size() >= kMostAhead || heavy >= workers.most() ||
+                (ahead.front().due <= now() && ahead.front().isReady())))
+          if (!playNext())
+            return false;
+        return !stop.stop_requested();
       });
+      while (!ahead.empty() && playNext()) {
+      }
       if (stop.stop_requested())
         break;
       if (!ok) {
