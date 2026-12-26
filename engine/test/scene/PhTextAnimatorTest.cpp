@@ -1,4 +1,5 @@
 #include "font/PhFontFace.hpp"
+#include "font/PhTextPhrases.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "render/PhMaterial2d.hpp"
 #include "render/PhShape2d.hpp"
@@ -64,9 +65,14 @@ std::vector<Animator::Letter> arranged(const std::u32string &text,
                                        std::vector<const Animator *> animators,
                                        PhTextAlign align = PhTextAlign::Left) {
   const PhTextLayout layout = laidOut(text);
-  return Animator::arranged(
-      {layout, align, 100.0f, 0.8f, PhColor(1.0f, 1.0f, 1.0f, 1.0f)},
-      animators);
+  const std::vector<uint32_t> phrases = phPhraseStarts(text);
+  return Animator::arranged({.layout = layout,
+                             .align = align,
+                             .fontSize = 100.0f,
+                             .capHeight = 0.8f,
+                             .color = PhColor(1.0f, 1.0f, 1.0f, 1.0f),
+                             .phrases = phrases},
+                            animators);
 }
 float xOf(const Animator::Letter &letter) { return letter.places[4]; }
 float yOf(const Animator::Letter &letter) { return letter.places[5]; }
@@ -275,6 +281,78 @@ TEST(PhTextAnimatorTest, SpacesAreNotWaitedFor) {
   animator.setPosition({0.0f, 10.0f});
   EXPECT_EQ(heights(arranged(U"a b\nc", {&animator})),
             (std::vector<float>{0, 0, 0, -90}));
+}
+
+TEST(PhTextAnimatorTest, PhrasesTakeTheirTurnWithoutSpaces) {
+  Animator animator;
+  animator.setPosition({0.0f, 100.0f});
+  animator.setEasing(PhTweenEasing::Linear);
+  animator.setOverlap(0.0f);
+  animator.setProgress(0.5f);
+  // Two phrases, which are one word.
+  const std::u32string text = U"\u60F3\u3044\u3092\u304B\u305F\u3061\u306B";
+  ASSERT_EQ(phPhraseStarts(text), std::vector<uint32_t>{3});
+  animator.setUnit(Unit::Phrases);
+  EXPECT_EQ(heights(arranged(text, {&animator})),
+            (std::vector<float>{0, 0, 0, 100, 100, 100, 100}));
+  animator.setUnit(Unit::Words);
+  EXPECT_EQ(heights(arranged(text, {&animator})),
+            (std::vector<float>(7, 50.0f)));
+  // Of a text with spaces they are the words, and a line ends one.
+  animator.setUnit(Unit::Phrases);
+  EXPECT_EQ(heights(arranged(U"ab cd", {&animator})),
+            (std::vector<float>{0, 0, 0, 100, 100}));
+  EXPECT_EQ(heights(arranged(U"ab\ncd", {&animator})),
+            (std::vector<float>{0, 0, 0, 0}));
+  // Kept together, that takes no turn; and parted.
+  EXPECT_EQ(
+      heights(arranged(U"\u60F3\u3044\u3092\u2060\u304B\u305F", {&animator})),
+      (std::vector<float>(6, 50.0f)));
+  EXPECT_EQ(heights(arranged(U"\u60F3\u200B\u3044", {&animator})),
+            (std::vector<float>{0, 0, 100}));
+  animator.setUnit(Unit::Letters);
+  EXPECT_EQ(heights(arranged(U"a\u2060b", {&animator})),
+            (std::vector<float>{0, 0, 100}));
+}
+
+TEST(PhTextAnimatorTest, UnitsAreCountedWithoutAFont) {
+  const std::string text = "Ab  c\nde\n\n\xE3\x81\x8C f"; // the kana for "ga"
+  EXPECT_EQ(Animator::countOf(text, Unit::Letters), 7);
+  EXPECT_EQ(Animator::countOf(text, Unit::Characters), 10);
+  EXPECT_EQ(Animator::countOf(text, Unit::Words), 5);
+  EXPECT_EQ(Animator::countOf(text, Unit::Phrases), 5);
+  EXPECT_EQ(Animator::countOf(text, Unit::Lines), 3);
+  // With its voice mark apart it is one letter still, and so is a family.
+  EXPECT_EQ(Animator::countOf("\xE3\x81\x8B\xE3\x82\x99", Unit::Letters), 1);
+  EXPECT_EQ(Animator::countOf("\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x91\xA7",
+                              Unit::Letters),
+            1);
+  for (const Unit unit : {Unit::Letters, Unit::Characters, Unit::Words,
+                          Unit::Phrases, Unit::Lines})
+    EXPECT_EQ(Animator::countOf("", unit), 0);
+}
+
+// A joiner is not to be seen, whatever the font has for it.
+TEST(PhTextAnimatorTest, AJoinerTakesNoPlace) {
+  if (findFont().empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  PhLayer layer("Text");
+  auto text = addText(layer, "AB");
+  auto animator = addAnimator(layer);
+  animator->setUnit(Unit::Phrases);
+  animator->setProgress(1.0f);
+  text->onUpdateContent();
+  const float width = text->contentSize().x();
+  const size_t vertices = text->shape()->vertices.size();
+  for (const char *joined : {"A\xE2\x81\xA0"
+                             "B",
+                             "A\xE2\x80\x8B"
+                             "B"}) {
+    text->setText(joined);
+    text->onUpdateContent();
+    EXPECT_NEAR(text->contentSize().x(), width, 8.0f) << "but for the kerning";
+    EXPECT_EQ(text->shape()->vertices.size(), vertices);
+  }
 }
 
 TEST(PhTextAnimatorTest, APieceTurnsAboutItsOwnAnchor) {

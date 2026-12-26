@@ -1,5 +1,6 @@
 #include "scene/composite/components/PhTextLayerComponent.hpp"
 
+#include "font/PhTextPhrases.hpp"
 #include "os/PhParallel.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhDrawing.hpp"
@@ -55,6 +56,9 @@ struct PhTextLayerComponent::Impl {
   PhTextLayout layout;
   PhVector2f contentSize{0.0f, 0.0f};
   float capHeight = 0.0f; // of the font, for a size of 1
+  // Where its phrases begin, once anything has asked: it takes longer than all
+  // else that is done to it in a frame.
+  std::optional<std::vector<uint32_t>> phrases;
 
   PhRef<PhFontResource> font;
   // The face the layout and the glyphs are from: held, so a face chosen
@@ -148,6 +152,7 @@ void PhTextLayerComponent::setText(const std::string &text) {
   if (_impl->text == text)
     return;
   _impl->text = text;
+  _impl->phrases.reset();
   _impl->layoutDirty = true;
   _impl->dirty = true;
   updateLayout();
@@ -477,8 +482,22 @@ void PhTextLayerComponent::rebuild() {
     }
     return;
   }
+  if (!_impl->phrases &&
+      std::ranges::any_of(_impl->animators, [](const auto *animator) {
+        return animator->unit() == PhTextAnimatorLayerComponent::Unit::Phrases;
+      })) {
+    const std::vector<char32_t> points = phDecodeUtf8(_impl->text);
+    _impl->phrases = phPhraseStarts({points.data(), points.size()});
+  }
   const PhTextAnimatorLayerComponent::Text text{
-      layout, _impl->align, fs, _impl->capHeight, color(), outlineColor()};
+      .layout = layout,
+      .align = _impl->align,
+      .fontSize = fs,
+      .capHeight = _impl->capHeight,
+      .color = color(),
+      .outlineColor = outlineColor(),
+      .phrases = _impl->phrases ? std::span<const uint32_t>(*_impl->phrases)
+                                : std::span<const uint32_t>()};
   auto letters = PhTextAnimatorLayerComponent::arranged(text, _impl->animators);
   if (_impl->path) {
     const PhVector2f &pivot = layer()->pivot();

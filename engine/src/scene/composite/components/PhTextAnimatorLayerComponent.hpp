@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
 #include <vector>
 
 // Moves the letters of the PhTextLayerComponent it is beside, each by itself:
@@ -19,8 +20,10 @@
 class PH_API PhTextAnimatorLayerComponent : public PhLayerModifierComponent {
 public:
   // What is moved as one piece, about its own anchor. Characters are letters
-  // and the spaces between them, which take their turn as well.
-  enum class Unit { Letters, Words, Lines, Characters };
+  // and the spaces between them, which take their turn as well. Phrases are
+  // words, and those of a text that has no spaces between them as well as they
+  // can be told (phPhraseStarts).
+  enum class Unit { Letters, Words, Lines, Characters, Phrases };
   // How it is said how much of it each has: one after the other gets to its
   // place in the text (or leaves it), or by where in the text it is.
   enum class Selection { Sequence, Range };
@@ -125,6 +128,8 @@ public:
     float capHeight = 0.7f; // for a font size of 1
     PhColor color;
     PhColor outlineColor{0.0f, 0.0f, 0.0f, 1.0f};
+    // Of what is laid out, where anything moves its phrases.
+    std::span<const uint32_t> phrases{};
   };
   struct Letter {
     // From the glyph's own outline to pixels, the first line's baseline at 0.
@@ -138,6 +143,10 @@ public:
   static std::vector<Letter>
   arranged(const Text &text,
            std::span<const PhTextAnimatorLayerComponent *const> animators);
+
+  // How many of them there are in a text, before it is laid out in a font: a
+  // letter there is with the marks on it, and ligatures are none.
+  static int countOf(const std::string &text, Unit unit);
 
 private:
   // One of the things done, each of which wiggles by itself.

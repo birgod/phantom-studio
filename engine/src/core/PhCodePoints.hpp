@@ -19,3 +19,6 @@ PH_API char32_t phUpperCase(char32_t point);
 PH_API char32_t phLowerCase(char32_t point);
 // Space of any kind, the ideographic among it.
 PH_API bool phIsSpace(char32_t point);
+// What is drawn on or about the character before it, of the marks of most
+// scripts and of emoji, a joiner among them.
+PH_API bool phIsMark(char32_t point);

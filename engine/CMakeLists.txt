@@ -30,6 +30,7 @@ find_package(freetype REQUIRED CONFIG)
 find_package(harfbuzz REQUIRED CONFIG)
 find_package(sheenbidi REQUIRED CONFIG)
 find_package(libunibreak REQUIRED CONFIG)
+find_package(budoux REQUIRED CONFIG)
 # Linux uses the system's fontconfig: Qt loads it into the same process, and it
 # reads the system's fonts.conf and cache, which a copy of another version
 # misreads. Through pkg-config: find_package would also take a Conan-generated
@@ -342,6 +343,7 @@ target_link_libraries(PhEngine
         sheenbidi::sheenbidi
         # Its headers are only for the file below.
         $<LINK_ONLY:libunibreak::libunibreak>
+        budoux::budoux
         Fontconfig::Fontconfig
         # Its headers are only for the two files below.
         $<LINK_ONLY:thorvg::internal>

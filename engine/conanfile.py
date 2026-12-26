@@ -27,6 +27,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("harfbuzz/15.2.0")
         self.requires("sheenbidi/3.1.0")
         self.requires("libunibreak/8.0.1")
+        self.requires("budoux/0.11.0")
         # Linux uses the system's (engine/CMakeLists.txt says why).
         if self.settings.os != "Linux":
             self.requires("fontconfig/2.18.4")

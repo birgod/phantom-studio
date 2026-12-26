@@ -1,5 +1,7 @@
 #include "scene/composite/components/PhTextAnimatorLayerComponent.hpp"
 
+#include "core/PhCodePoints.hpp"
+#include "font/PhTextPhrases.hpp"
 #include "math/PhNoise.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/PhSceneMeta.hpp"
@@ -20,17 +22,15 @@ using Unit = Animator::Unit;
 using Order = Animator::Order;
 using Falloff = Animator::Falloff;
 
-bool isSpace(char32_t c) {
-  return c == U' ' || (c >= U'\t' && c <= U'\r') || c == U'\u00a0' ||
-         (c >= U'\u2000' && c <= U'\u200b') || c == U'\u3000';
-}
+bool isSpace(char32_t c) { return phIsSpace(c) || c == kPhZeroWidthSpace; }
 
 // Which one each glyph is of, from 0 on; -1 for a space between them.
 struct Units {
   std::vector<int> of;
   int count = 0;
 };
-Units unitsOf(const PhTextLayout &layout, Unit unit) {
+Units unitsOf(const PhTextLayout &layout, Unit unit,
+              std::span<const uint32_t> phrases) {
   Units units;
   units.of.assign(layout.glyphs.size(), -1);
   // As they are read, which is not always from left to right.
@@ -42,18 +42,23 @@ Units unitsOf(const PhTextLayout &layout, Unit unit) {
   bool begins = true;
   bool isBlank = false;
   std::optional<uint32_t> cluster;
+  auto phrase = phrases.begin();
   for (const size_t i : order) {
     const PhPositionedGlyph &glyph = layout.glyphs[i];
-    // A mark goes with its letter.
-    if (std::exchange(cluster, glyph.cluster) == glyph.cluster) {
+    // A mark goes with its letter, and what only joins two with the first.
+    if (std::exchange(cluster, glyph.cluster) == glyph.cluster ||
+        (glyph.codepoint == kPhWordJoiner && units.count > 0)) {
       units.of[i] = isBlank ? -1 : units.count - 1;
       continue;
     }
-    isBlank = (unit == Unit::Letters || unit == Unit::Words) &&
+    isBlank = unit != Unit::Characters && unit != Unit::Lines &&
               isSpace(glyph.codepoint);
     if (glyph.line != line)
       begins = true;
     line = glyph.line;
+    if (unit == Unit::Phrases)
+      for (; phrase != phrases.end() && *phrase <= glyph.cluster; ++phrase)
+        begins = true;
     if (isBlank) {
       begins = true;
       continue;
@@ -238,14 +243,14 @@ Animator::arranged(const Text &text,
                    std::span<const Animator *const> animators) {
   const std::vector<PhPositionedGlyph> &glyphs = text.layout.glyphs;
   const size_t count = glyphs.size();
-  constexpr Unit kUnits[] = {Unit::Letters, Unit::Characters, Unit::Words,
-                             Unit::Lines};
+  constexpr Unit kUnits[] = {Unit::Letters, Unit::Characters, Unit::Phrases,
+                             Unit::Words, Unit::Lines};
   Units units[std::size(kUnits)];
   std::vector<std::vector<float>> amounts;
   for (const Animator *animator : animators) {
     Units &of = units[static_cast<size_t>(animator->_unit)];
     if (of.of.empty())
-      of = unitsOf(text.layout, animator->_unit);
+      of = unitsOf(text.layout, animator->_unit, text.phrases);
     amounts.push_back(animator->amounts(of.count));
   }
 
@@ -317,7 +322,8 @@ Animator::arranged(const Text &text,
     }
   }
 
-  // Letters within their word, and that within its line. Those of one kind turn
+  // Letters within their phrase, that within its word and that within its line,
+  // as a word with no spaces in it has several phrases. Those of one kind turn
   // about where they are in the text, wherever another has moved them.
   for (const Unit unit : kUnits) {
     const Units &of = units[static_cast<size_t>(unit)];
@@ -402,6 +408,30 @@ Animator::arranged(const Text &text,
   return letters;
 }
 
+int Animator::countOf(const std::string &text, Unit unit) {
+  const std::vector<char32_t> points = phDecodeUtf8(text);
+  // As if each were a glyph of its own.
+  PhTextLayout layout;
+  int line = 0;
+  uint32_t cluster = 0;
+  for (size_t i = 0; i < points.size(); ++i) {
+    if (points[i] == U'\n') {
+      ++line;
+      continue;
+    }
+    // What is joined to the one before is of that.
+    const bool isJoined = i > 0 && points[i - 1] == 0x200D;
+    if (!isJoined && !phIsMark(points[i]))
+      cluster = static_cast<uint32_t>(i);
+    layout.glyphs.push_back(
+        {.codepoint = points[i], .cluster = cluster, .line = line});
+  }
+  std::vector<uint32_t> phrases;
+  if (unit == Unit::Phrases)
+    phrases = phPhraseStarts({points.data(), points.size()});
+  return unitsOf(layout, unit, phrases).count;
+}
+
 PH_REGISTRATION {
   PhType<Animator>("TextAnimatorLayerComponent")
       .module("SceneComposite")
@@ -419,6 +449,7 @@ PH_REGISTRATION {
       .value("Words", Unit::Words)
       .value("Lines", Unit::Lines)
       .value("Characters", Unit::Characters)
+      .value("Phrases", Unit::Phrases)
       .endEnum()
       .beginEnum<Animator::Selection>("TextAnimatorSelection")
       .value("Sequence", Animator::Selection::Sequence)
@@ -442,7 +473,10 @@ PH_REGISTRATION {
       .property("unit", &Animator::unit, &Animator::setUnit)
       .meta(PhMeta::Description,
             "What moves as one piece. Words are what is between spaces. "
-            "Characters are letters too, but spaces take their turn as well.")
+            "Phrases are too, and parts of a Japanese text, which has none: "
+            "put a zero width space (U+200B) where it is to be parted, and a "
+            "word joiner (U+2060) where not. Characters are letters, but "
+            "spaces take their turn as well.")
       .property("selection", &Animator::selection, &Animator::setSelection)
       .meta(PhMeta::Description,
             "Sequence brings one after the other to its place in the text. "
