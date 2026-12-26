@@ -265,6 +265,14 @@ TEST_F(PhBrowserBundleTest, APageUsesWhatIsInTheAssetsAndNothingElse) {
   EXPECT_EQ(page->title(), "module 42 404 206 \"n\"");
 }
 
+TEST_F(PhBrowserBundleTest, APageInAFolderFindsWhatIsBesideIt) {
+  write("lib/beside.css", "html{background:#00ff00}");
+  write("lib/inside.html",
+        "<!doctype html><link rel=stylesheet href=beside.css>");
+  page->show("assets://lib/inside.html");
+  EXPECT_TRUE(page->becomes(0x00ff00ffu)) << std::hex << page->middle();
+}
+
 TEST_F(PhBrowserBundleTest, ItIsLoadedAgainWhenAFileItUsesChanges) {
   write("style.css", "html{background:#00ff00}");
   write("styled.html", "<!doctype html><link rel=stylesheet href=style.css>");

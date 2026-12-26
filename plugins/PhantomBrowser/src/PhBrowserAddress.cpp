@@ -60,10 +60,12 @@ PhBrowserAddress ofFile(std::string_view written, std::string_view suffix) {
   fs::path root = fs::weakly_canonical(PhFilePath::assetsRoot(), error);
   if (error || !isWithin(file, root))
     root = file.parent_path();
-  return {.url =
-              kPhBrowserSite +
-              encodedPath(PhFilePath::toUtf8(file.lexically_relative(root))) +
-              std::string(suffix),
+  // With the slashes of an address, whatever the system's are.
+  const std::u8string path = file.lexically_relative(root).generic_u8string();
+  return {.url = kPhBrowserSite +
+                 encodedPath({reinterpret_cast<const char *>(path.data()),
+                              path.size()}) +
+                 std::string(suffix),
           .root = root};
 }
 
