@@ -1061,7 +1061,8 @@ void PhSceneRuntime::applyControl(Control control, double late) {
     _impl->player->stopped(mixNow());
     _impl->hold.forget();
     restorePlayBaseline();
-    // What prefabs show is in no baseline, and is made anew from their files.
+    // What prefabs and models show is in no baseline, and is made anew from
+    // their files.
     PhPrefabUse::refreshAll(*_impl->scene);
     // Solver state was built from the played scene; the next start rebuilds it
     // from the restored one.

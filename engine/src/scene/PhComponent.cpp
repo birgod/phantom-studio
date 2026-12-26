@@ -72,5 +72,6 @@ PH_REGISTRATION {
   PhEnum<PhComponentFlag>("ComponentFlag")
       .module("Scene")
       .flags()
-      .value("EditorOnly", PhComponentFlag::EditorOnly);
+      .value("EditorOnly", PhComponentFlag::EditorOnly)
+      .value("OfModel", PhComponentFlag::OfModel);
 }

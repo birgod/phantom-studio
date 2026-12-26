@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -153,27 +154,35 @@ public:
   // Which of the versions the file offers of its parts are taken, by the names
   // variantSets() has; what is not named is as the file says. A loaded one is
   // read again: a part the file still has is the same resource as before, so
-  // what shows it shows what it is now. Models placed before keep the nodes
-  // they were built with.
+  // what shows it shows what it is now.
+  //
+  // What was built from it before keeps the nodes and the size it was built
+  // with, here as with the two below; a PhModelComponent3d builds it anew.
   std::map<std::string, PhVariant> variants() const;
   void setVariants(std::map<std::string, PhVariant> variants);
   const std::vector<Ph3dDecodeVariantSet> &variantSets() const;
   // How large a model built from it stands, by what the file says: for a file
   // whose units are not metres, or not known. The meshes themselves stay as
-  // they are, and models placed before keep the size they were built with.
+  // they are.
   float scale() const;
   void setScale(float scale);
   // False for a format that says how large its things are and builds its own
   // nodes (a robot's), which scale() does not reach.
   virtual bool isScalable() const { return true; }
   // Whether a model built from it does without the empty nodes the file wraps
-  // its own in (phFoldedModelNodes). Models placed before keep the nodes they
-  // were built with.
+  // its own in (phFoldedModelNodes).
   bool foldEmptyNodes() const;
   void setFoldEmptyNodes(bool fold);
   // False also for a format that names its nodes by their places in the file
   // (a VRM's bones).
   virtual bool isFoldable() const { return isScalable(); }
+
+  // Another whenever a model built from it would come out otherwise, but for
+  // its scale(). From any thread.
+  uint64_t contentsVersion() const;
+  // Held by whoever reads the contents on another thread than the one they may
+  // be changing on: a scene that builds a model while its file is read again.
+  std::unique_lock<std::recursive_mutex> lockContents() const;
 
   // A mesh or an image of the file let go while nothing used it is read
   // back from the file, once for all of them.

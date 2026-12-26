@@ -89,7 +89,8 @@ public:
   // Whether the node is under a use of that prefab, which another one there
   // would never end.
   static bool isInside(const PhSceneNode &node, const std::string &path);
-  // Every one in the scene is brought up to date.
+  // Every one in the scene is brought up to date, and every other thing whose
+  // nodes are made from something outside it (PhPartHolder).
   static void refreshAll(PhScene &scene);
   // Makes `node`, an empty one, a use of the prefab, placed as the prefab is,
   // with these values. False when there is no such prefab, or not for this kind

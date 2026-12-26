@@ -4,11 +4,13 @@
 #include "common/PhSelectionModel.hpp"
 #include <PhEngine.hpp>
 #include <os/PhFilePath.hpp>
+#include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/vector/PhLottieResource.hpp>
 #include <resource/vector/PhSvgResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhSceneExporter3d.hpp>
+#include <scene/3d/components/PhModelComponent3d.hpp>
 #include <scene/PhSceneNodeArchive.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
@@ -380,6 +382,45 @@ TEST_F(PhOutlinerModelTest, WhatAPrefabShowsIsListedOnlyWhileItIsEdited) {
   EXPECT_EQ(childDisplays(model, inside), QStringList("Tube"));
   scenes->unregisterScene(sceneName);
   std::filesystem::remove(file);
+}
+
+TEST_F(PhOutlinerModelTest, AModelIsOneRowUntilItIsUnpacked) {
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  const auto file =
+      std::filesystem::temp_directory_path() / "PhOutlinerModelTest.obj";
+  std::ofstream(file) << "o Left\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+                         "o Right\nv 3 0 0\nv 4 0 0\nv 3 1 0\nf 4 5 6\n";
+  auto container = std::make_shared<PhSceneContainer3dResource>();
+  ASSERT_TRUE(container->loadSource(PhFilePath::toUtf8(file)));
+  std::filesystem::remove(file);
+
+  constexpr auto sceneName = "outliner-model-test";
+  auto scene = std::make_shared<PhScene3d>();
+  auto placed = PhModelComponent3d::place(container);
+  ASSERT_NE(placed, nullptr);
+  placed->setName("Pair");
+  const PhNode3d *node = scene->rootNode()->addChild(std::move(placed));
+  ASSERT_GT(node->childCount(), 0u);
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  ASSERT_TRUE(scenes->loadScene(scene->id()));
+
+  PhOutlinerModel model;
+  const auto shown = [&] {
+    scenes->findRuntimeForSceneId(scene->id())->flush();
+    model.refresh();
+    return findChildIndex(model, findSceneIndex(model, sceneName), "Pair");
+  };
+  ASSERT_TRUE(shown().isValid());
+  EXPECT_EQ(model.rowCount(shown()), 0);
+  EXPECT_EQ(model.prefabState(shown()), "model");
+  // What is a prefab's to do is nothing to it.
+  model.changePrefab(shown(), "edit");
+  EXPECT_EQ(model.prefabState(shown()), "model");
+  model.changePrefab(shown(), "detach");
+  EXPECT_EQ(model.prefabState(shown()), "");
+  EXPECT_EQ(model.rowCount(shown()), static_cast<int>(node->childCount()));
+  scenes->unregisterScene(sceneName);
 }
 
 TEST_F(PhOutlinerModelTest, AnSvgBecomesShapesUnderItsLayer) {

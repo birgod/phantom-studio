@@ -40,6 +40,7 @@
 #include "scene/3d/PhScene3dArchive.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
+#include "scene/3d/components/PhModelComponent3d.hpp"
 #include "scene/PhComponent.hpp"
 #include "scene/PhObjectPreset.hpp"
 #include "scene/composite/PhLayer.hpp"
@@ -546,7 +547,13 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     }
     return outcome;
   }
-  outcome.node3d = PhScene3dArchive::instantiateContainer(*container);
+  // An asset's is one part, which follows the asset. A file that is no asset
+  // has none to follow, and is the nodes that are in it.
+  const auto *assets = assetServer();
+  const PhAsset *asset = assets ? assets->findByPath(payload.path) : nullptr;
+  outcome.node3d = asset && asset->id == container->id()
+                       ? PhModelComponent3d::place(container)
+                       : PhScene3dArchive::instantiateContainer(*container);
   // The root is the engine's, not the file's: it has no name of its own.
   if (outcome.node3d)
     outcome.node3d->setName(baseName);

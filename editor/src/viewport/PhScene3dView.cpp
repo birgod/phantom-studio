@@ -12,6 +12,7 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhModelComponent3d.hpp>
 #include <scene/PhSceneEdits.hpp>
 #include <settings/PhSettingsServer.hpp>
 
@@ -24,6 +25,7 @@
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <algorithm>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -658,6 +660,18 @@ void PhScene3dView::dropMaterial(std::shared_ptr<MaterialDrag> drag,
                      : nullptr;
         if (!renderer)
           return;
+        // What a model's asset has on its nodes is no edit's to change there.
+        if (auto *model = PhModelComponent3d::madeBy(*renderer)) {
+          PhVariant materials = model->materialsWith(
+              *drag->material, *renderer,
+              allSlots ? std::nullopt : std::optional(hit.slot));
+          if (cs)
+            cs->execute(std::make_unique<PhSetPropertyCommand>(
+                model, "materials", std::move(materials)));
+          else
+            model->setMaterials(materials);
+          return;
+        }
         const Materials before = renderer->materials();
         Materials after =
             withMaterial(before, drag->material, hit.slot, allSlots);

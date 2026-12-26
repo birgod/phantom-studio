@@ -186,11 +186,12 @@ void restoreNode(PhSceneNode &node, const PhArchive &archive,
     PhReflectionArchive::load(&node, type, archive, &refs);
 
   // Only components the archive could have represented are candidates for
-  // removal. Editor-only ones and those of unregistered types are skipped on
-  // save, so treating them as "missing from the archive" would delete them.
+  // removal. Editor-only ones, a model's and those of unregistered types are
+  // skipped on save, so treating them as "missing from the archive" would
+  // delete them.
   std::map<std::string, PhComponent *> existing;
   for (auto *c : node.nodeComponents())
-    if (c && !c->hasFlag(PhComponentFlag::EditorOnly) && c->typeInfo())
+    if (c && phIsListed(*c) && c->typeInfo())
       existing[c->id()] = c;
 
   addComponents(
@@ -228,7 +229,7 @@ PhArchive PhSceneNodeArchive::saveNode(const PhSceneNode &node,
 
   PhArchive comps = PhArchive::array();
   for (auto *c : node.nodeComponents()) {
-    if (c->hasFlag(PhComponentFlag::EditorOnly))
+    if (!phIsListed(*c))
       continue;
     if (PhTypeInfo *ct = c->typeInfo())
       comps.push(PhReflectionArchive::save(c, ct, &refs));

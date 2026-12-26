@@ -21,7 +21,8 @@ class PhTypeInfo;
 // knows.
 //
 // A node is saved as its reflected values, "components" (each one's own) and
-// "children". Editor-only components and NotSerializable nodes are left out.
+// "children". Editor-only components, those of a model used as one
+// part, and NotSerializable nodes are left out.
 namespace PhSceneNodeArchive {
 
 // An empty node of the kind being read.

@@ -69,6 +69,7 @@ PH_REGISTRATION {
       .params({"parent", "asset"})
       .typeMeta(PhMeta::Description,
                 "Puts an asset in a 3D scene under `parent`, as dropping it "
-                "there does: a model becomes its node tree, a prefab a "
-                "use of it. The asset by its path (.asset or its file) or id.");
+                "there does: a model becomes one node that follows its asset "
+                "(DetachPrefabCommand makes it its node tree), a prefab a use "
+                "of it. The asset by its path (.asset or its file) or id.");
 }

@@ -4542,10 +4542,21 @@ std::string_view channelsOf(std::string_view kind) {
   return {};
 }
 
+// What a value names one of by its id: a texture, a material. Null for any
+// other kind.
+PhTypeInfo *resourceTypeOf(std::string_view kind) {
+  if (kind == "picture")
+    return PhTypeRegistry::getType<PhTextureResource>();
+  if (kind == "material")
+    return PhTypeRegistry::getType<PhMaterial3dResource>();
+  return nullptr;
+}
+
 // Whether a value a graph declares (PhMeta::Widget "parameters") has a row.
 bool isParameterKind(const std::string &kind) {
   return isTypedKind(kind) || isNumberKind(kind) || kind == "choice" ||
-         kind == "gradient" || kind == "picture" || !channelsOf(kind).empty();
+         kind == "gradient" || resourceTypeOf(kind) ||
+         !channelsOf(kind).empty();
 }
 
 QVariantMap channelValues(std::string_view channels, const PhVariant &value) {
@@ -4585,11 +4596,11 @@ PhVariant gradientOf(const QVariant &typed) {
   return stops.empty() ? PhVariant() : PhGradient(std::move(stops)).toPlain();
 }
 
-// Of a texture; `unset` says what is there without one.
-void offerPictures(QVariantMap &row, const QString &id, const QString &unset) {
+// `unset` says what is there without one.
+void offerResources(QVariantMap &row, const PhTypeInfo &type, const QString &id,
+                    const QString &unset) {
   row["typeName"] = QStringLiteral("ref");
-  row["refTypeName"] = QString::fromStdString(
-      PhTypeRegistry::getType<PhTextureResource>()->name());
+  row["refTypeName"] = QString::fromStdString(type.name());
   row["value"] = id;
   row["valueName"] = objectRefDisplayName(id.toStdString());
   row["emptyName"] = unset;
@@ -4632,8 +4643,8 @@ QVariantMap typedRow(const std::string &rowName, const std::string &name,
     offerAssets(row);
   else if (kind == "node")
     offerNodes(row, row["value"].toString(), unsetNode);
-  else if (kind == "picture")
-    offerPictures(row, row["value"].toString(), QObject::tr("None"));
+  else if (const PhTypeInfo *type = resourceTypeOf(kind))
+    offerResources(row, *type, row["value"].toString(), QObject::tr("None"));
   return row;
 }
 
@@ -4702,7 +4713,7 @@ void appendMemberRows(const PhPropertyInfo *property, const PhVariant &value,
           !label.empty())
         row["label"] = QString::fromStdString(label);
       if (const std::string empty = memberText(*parameter, "empty");
-          kind == "picture" && !empty.empty())
+          resourceTypeOf(kind) && !empty.empty())
         row["emptyName"] = QString::fromStdString(empty);
       if (kind == "choice") {
         // One of the lines of "options", as PhMeta::OptionsMethod has them.
@@ -4807,9 +4818,8 @@ makeMemberEdit(PhObject *object, std::string_view row, const QVariant &typed,
         }
   if (kind.empty())
     return std::nullopt;
-  if (dropped &&
-      (kind != "picture" || !dropped->typeInfo()->isOfferedFor(
-                                PhTypeRegistry::getType<PhTextureResource>())))
+  const PhTypeInfo *wanted = resourceTypeOf(kind);
+  if (dropped && (!wanted || !dropped->typeInfo()->isOfferedFor(wanted)))
     return std::nullopt;
   const auto given = property->getValue(owner).getAs<Members>();
   auto changed = std::make_shared<Members>(given ? *given : Members());
@@ -5745,7 +5755,7 @@ QVariantList buildComponentSnapshot(PhSceneNode *node) {
   auto comps = node->nodeComponents();
   for (int i = 0; i < static_cast<int>(comps.size()); ++i) {
     auto *comp = comps[i];
-    if (comp->hasFlag(PhComponentFlag::EditorOnly))
+    if (!phIsListed(*comp))
       continue;
     auto *typeInfo = comp->typeInfo();
 
@@ -7181,9 +7191,7 @@ void PhPropertyModel::moveComponentOnNode(int index, int before, int step) {
           return;
         const auto all = node->nodeComponents();
         const int count = static_cast<int>(all.size());
-        auto shown = [&all](int i) {
-          return !all[i]->hasFlag(PhComponentFlag::EditorOnly);
-        };
+        auto shown = [&all](int i) { return phIsListed(*all[i]); };
         int to = index;
         if (step != 0) {
           // The next card that way: an editor-only component has none.

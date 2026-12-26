@@ -26,9 +26,9 @@ enum class PhNodeFlag : uint32_t {
   HiddenInHierarchy = 1u << 1,
   NotSerializable = 1u << 2,
   NotSelectable = 1u << 3,
-  // Made from a prefab that is used in this scene (PhPrefabUse): drawn and
-  // played as any, and neither the scene's to save nor a person's to pick --
-  // the node the prefab is on is.
+  // Made from a prefab that is used in this scene (PhPrefabUse), or from a
+  // model that is (PhPartHolder): drawn and played as any, and neither the
+  // scene's to save nor a person's to pick -- the node the prefab is on is.
   OfPrefab = 1u << 4,
 };
 

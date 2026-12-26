@@ -57,6 +57,7 @@
 #include <scene/3d/components/PhMediaPlayerComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhModelComponent3d.hpp>
 #include <scene/PhSceneObjectDirectory.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
@@ -1857,6 +1858,54 @@ TEST(PhPropertyEdits, AModelAssetRowSaysWhatItsDefaultIs) {
         << row.value("emptyName").toString().toStdString();
     EXPECT_TRUE(row.contains("candidateIds"));
   }
+}
+
+// A model's materials are there by their names, each to choose another in
+// place of, or to drop it there.
+TEST_F(PhPropertyEditsTest, AModelsMaterialsHaveRows) {
+  const auto path =
+      std::filesystem::temp_directory_path() / "PhPropertyEditsModel.obj";
+  std::ofstream(path) << "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+  auto model = std::make_shared<PhSceneContainer3dResource>();
+  ASSERT_TRUE(model->loadSource(path.string()));
+  std::filesystem::remove(path);
+  const auto node = PhModelComponent3d::place(model);
+  ASSERT_NE(node, nullptr);
+  auto &part = *node->getComponent<PhModelComponent3d>();
+  const auto shown = [&] {
+    for (const QVariant &row : phReflectedPropertiesFor(
+             &part, PhTypeRegistry::getType<PhModelComponent3d>()))
+      if (row.toMap()["name"].toString().startsWith("member:materials/"))
+        return row.toMap();
+    return QVariantMap();
+  };
+  const auto apply = [&](const std::optional<PhScenePropertyEdit> &edit) {
+    return edit && part.setProperty(edit->name, edit->value);
+  };
+  ASSERT_FALSE(shown().isEmpty());
+  EXPECT_EQ(shown()["typeName"].toString(), "ref");
+  EXPECT_EQ(shown()["refTypeName"].toString(), "Material3dResource");
+  EXPECT_EQ(shown()["emptyName"].toString(), "The model's own");
+
+  auto &server = PhEngine::instance().getSubsystem<PhResourceServer>();
+  const auto gold = server.create<PhLitMaterial3dResource>("model-row");
+  gold->setName("Gold");
+  const std::string name = shown()["name"].toString().toStdString();
+  ASSERT_TRUE(apply(phMakeRefEdit(&part, name, gold->id(), gold)));
+  EXPECT_EQ(shown()["valueName"].toString(), "Gold");
+  EXPECT_EQ(
+      node->getComponentInChildren<PhMeshRendererComponent3d>()->getMaterialAt(
+          0),
+      gold);
+  const auto texture = server.create<PhImageTextureResource>("model-row-no");
+  EXPECT_FALSE(phMakeRefEdit(&part, name, texture->id(), texture));
+  ASSERT_TRUE(apply(phMakeRefEdit(&part, name, "", nullptr)));
+  EXPECT_NE(
+      node->getComponentInChildren<PhMeshRendererComponent3d>()->getMaterialAt(
+          0),
+      gold);
+  server.destroy("model-row");
+  server.destroy("model-row-no");
 }
 
 // What a Lottie file leaves open: a gradient has the gradient's editor, and a

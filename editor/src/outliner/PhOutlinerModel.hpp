@@ -190,10 +190,10 @@ public:
   Q_INVOKABLE bool canDelete(const QModelIndex &index) const;
   Q_INVOKABLE bool canSavePrefab(const QModelIndex &index) const;
   // Of the prefab used on the node, or the one being edited that it is in:
-  // "linked", "editing", or nothing.
+  // "linked", "editing", or nothing. "model" for a model used as one part.
   Q_INVOKABLE QString prefabState(const QModelIndex &index) const;
   // "edit" and "detach" for a linked one, "save" and "discard" for one that is
-  // being edited.
+  // being edited; "detach" for a model.
   Q_INVOKABLE void changePrefab(const QModelIndex &index,
                                 const QString &action);
   // Whether there is an SVG on the node, and what makes it Shape layers under

@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -64,6 +65,10 @@ struct PhSceneContainer3dResource::Impl {
   std::string givenPath;
   // A format of its own reads it (setOwnSource).
   bool ownSource = false;
+  // Whoever changes what a model is built from, or reads it to build one. Taken
+  // before the one below; the same thread may hold it already.
+  mutable std::recursive_mutex contentsMutex;
+  std::atomic<uint64_t> contentsVersion{0};
   // One read of the file at a time, however many let-go parts ask at once.
   std::mutex refillMutex;
   std::map<std::string, PhVariant> variants;
@@ -359,7 +364,9 @@ bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {
     return false;
   }
 
+  const auto contents = lockContents();
   const std::lock_guard lock(_impl->refillMutex);
+  ++_impl->contentsVersion;
   // Before the contents are made: a format's own materials read the file.
   _impl->sourcePath = filepath;
   _impl->parts.clear();
@@ -408,6 +415,7 @@ void PhSceneContainer3dResource::setFoldEmptyNodes(bool fold) {
   if (fold == _impl->foldEmptyNodes)
     return;
   _impl->foldEmptyNodes = fold;
+  ++_impl->contentsVersion;
   notifyPropertyChanged("foldEmptyNodes");
 }
 
@@ -442,10 +450,24 @@ bool PhSceneContainer3dResource::readAgain() {
 
 void PhSceneContainer3dResource::changeContents(
     const std::function<void()> &change) {
-  if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
-    assets->changeParts(*this, change);
-  else
+  const auto changeAlone = [&] {
+    const auto contents = lockContents();
+    ++_impl->contentsVersion;
     change();
+  };
+  if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
+    assets->changeParts(*this, changeAlone);
+  else
+    changeAlone();
+}
+
+uint64_t PhSceneContainer3dResource::contentsVersion() const {
+  return _impl->contentsVersion;
+}
+
+std::unique_lock<std::recursive_mutex>
+PhSceneContainer3dResource::lockContents() const {
+  return std::unique_lock(_impl->contentsMutex);
 }
 
 void PhSceneContainer3dResource::onReload() {
@@ -1249,6 +1271,7 @@ bool PhSceneContainer3dResource::loadSource(const std::string &path) {
 
 void PhSceneContainer3dResource::markSceneContentsLoaded() {
   _impl->loaded = true;
+  ++_impl->contentsVersion;
 }
 
 namespace {
@@ -1273,9 +1296,8 @@ PhVariant variantChoices(const PhSceneContainer3dResource &container) {
          PhVariant(shared ? set.name + " (" + set.owner + ")" : set.name)},
         {"type", PhVariant(std::string("choice"))},
         {"options", PhVariant(options)},
-        {"description", PhVariant("Which version of " + set.owner +
-                                  " is taken. Models placed in a scene before "
-                                  "keep the nodes they were built with.")},
+        {"description",
+         PhVariant("Which version of " + set.owner + " is taken.")},
     }));
   }
   return PhVariant(std::move(choices));
@@ -1328,8 +1350,8 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "isScalable")
       .meta(PhMeta::Description,
             "How large the model stands, by what the file says: for a file "
-            "whose units are not metres. Models placed in a scene before keep "
-            "their size.")
+            "whose units are not metres. Every use of the model in a scene "
+            "follows, but for those that were unpacked.")
       .readOnlyProperty("isScalable", &PhSceneContainer3dResource::isScalable)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
@@ -1339,7 +1361,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Leaves out the nodes that hold nothing but one other node, which "
             "tools wrap a model in. Those its bones, animations and physics "
-            "are on stay. Models placed in a scene before keep their nodes.")
+            "are on stay.")
       .readOnlyProperty("isFoldable", &PhSceneContainer3dResource::isFoldable)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)

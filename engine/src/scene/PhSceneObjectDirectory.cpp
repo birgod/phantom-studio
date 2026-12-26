@@ -355,7 +355,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
       entry.parentId = node->id();
     entry.active = ownSwitch(object, "enabled", component->isEnabled());
     entry.siblingIndex = componentIndexOf(component);
-    entry.hiddenInHierarchy = component->hasFlag(PhComponentFlag::EditorOnly);
+    entry.hiddenInHierarchy = !phIsListed(*component);
   } else if (auto *node = dynamic_cast<const PhGraphNode *>(&object)) {
     entry.objectKind = PhSceneObjectKind::GraphNode;
     // Groups nest their sub-graph: report the owning group so the outliner

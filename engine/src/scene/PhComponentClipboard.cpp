@@ -11,7 +11,7 @@ constexpr const char *kComponentKey = "component";
 
 std::string phCopyComponent(const PhNode &object) {
   auto *component = dynamic_cast<const PhComponent *>(&object);
-  if (!component || component->hasFlag(PhComponentFlag::EditorOnly))
+  if (!component || !phIsListed(*component))
     return {};
   const std::string kind = phComponentFamily(component->typeInfo());
   PhArchive values = PhSceneNodeArchive::saveComponent(*component);

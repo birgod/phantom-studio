@@ -35,6 +35,8 @@ std::string refusal(const Drop &drop, bool copy) {
     return "A component goes onto a node of its own kind";
   if (component->hasFlag(PhComponentFlag::EditorOnly))
     return "The editor's own components stay where they are";
+  if (component->hasFlag(PhComponentFlag::OfModel))
+    return "It is part of the model on that node";
   if (!copy && drop.source == drop.target)
     return "It is already on that node";
   if (drop.target->isLockedInHierarchy())

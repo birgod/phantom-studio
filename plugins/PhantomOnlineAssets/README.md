@@ -47,9 +47,11 @@ Models that are not for commercial use (CC BY-NC and CC BY-NC-SA) are left out a
 
 A model from Sketchfab is in whatever units its author had in mind, and the site does not say which: one may come out a kilometre long. So a model of more than 100 m is taken to be made in centimetres and scaled by 0.01, and any other stays as it is. That is a guess: a chair made in centimetres is 90 m high and stays so, and a whole town in metres comes out too small. Untick **Automatic scale** and the panel has a **Scale** to multiply by instead; both are remembered. The log says how long the model is after that. The other three sites have their models in metres, and nothing is done to those.
 
-The size is the **Scale** property of the model's asset, not its file, and any other model has that property too. Changing it is for the models placed from then on; those in a scene already keep the size they have there.
+The size is the **Scale** property of the model's asset, not its file, and any other model has that property too. Changing it changes every use of the model in a scene, too.
 
 A model's asset is called what the site calls the model, and so is what is placed in a scene. Tools and sites wrap a model in nodes that hold nothing but the next one; the asset's **Fold Empty Nodes** leaves those out, and is on for a model that comes in from a site or a file. The nodes its bones, animations and physics are on stay, with all above them: a model with a skeleton keeps most of its own. Untick it for the hierarchy as the file has it.
+
+A model you place is one node. What is in it is made from the asset, so it follows when you change those two, or reimport the asset. Its **Model** component has the materials that are drawn in place of the model's own, and a material you drop on it goes there. To change the nodes in it, right-click it in the Outliner and choose **Unpack Model**: they are then nodes as any, and no longer follow the asset. Models placed before there was such a component are nodes as any already; place them again for them to follow.
 
 ## Credits
 

@@ -154,8 +154,8 @@ bool isEditorObject(PhObject *obj) {
   if (auto *node = dynamic_cast<PhSceneNode *>(obj))
     return node->hasFlag(PhNodeFlag::EditorOnly) || !phIsListed(*node);
   if (auto *component = dynamic_cast<PhComponent *>(obj))
-    return component->hasFlag(PhComponentFlag::EditorOnly) ||
-           !component->ownerNode() || isEditorObject(component->ownerNode());
+    return !phIsListed(*component) || !component->ownerNode() ||
+           isEditorObject(component->ownerNode());
   return false;
 }
 

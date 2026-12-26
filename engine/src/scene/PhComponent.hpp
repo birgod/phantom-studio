@@ -14,6 +14,9 @@ class PhSceneNode;
 // from the inspector.
 enum class PhComponentFlag : uint32_t {
   EditorOnly = 1u << 0,
+  // Made from the model on this node (PhModelComponent3d): drawn and played as
+  // any, and neither the scene's to save nor a person's to edit.
+  OfModel = 1u << 1,
 };
 
 /**
@@ -89,3 +92,10 @@ protected:
   virtual void onOwnerChanged() {}
   void onEnabledChanged(bool enabled) override;
 };
+
+// Whether the component is the scene's own: saved with it, and shown to a
+// person among those of its node.
+inline bool phIsListed(const PhComponent &component) {
+  return !component.hasFlag(PhComponentFlag::EditorOnly) &&
+         !component.hasFlag(PhComponentFlag::OfModel);
+}

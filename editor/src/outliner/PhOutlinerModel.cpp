@@ -36,6 +36,7 @@
 #include <scene/PhComponentEdits.hpp>
 #include <scene/PhDropServer.hpp>
 #include <scene/PhObjectPreset.hpp>
+#include <scene/PhPartHolder.hpp>
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneEdits.hpp>
 #include <scene/PhSceneNodeArchive.hpp>
@@ -191,6 +192,14 @@ PhPrefabUse *prefabOf(const PhSceneNode &node) {
       return use;
   PhPrefabUse *around = PhPrefabUse::around(node);
   return around && around->isEditing() ? around : nullptr;
+}
+
+// Whether what is on the node is made from something else than the scene, a
+// model's file.
+bool isOnePart(const PhSceneNode &node) {
+  return std::ranges::any_of(node.nodeComponents(), [](auto *component) {
+    return dynamic_cast<PhPartHolder *>(component);
+  });
 }
 
 bool runtimeIsDescendantOf(PhSceneNode *node, PhSceneNode *ancestor) {
@@ -1002,6 +1011,8 @@ QString PhOutlinerModel::prefabState(const QModelIndex &index) const {
           if (const auto *node = findSceneNodeById<PhSceneNode>(scene, id))
             if (const PhPrefabUse *use = prefabOf(*node))
               state = use->isEditing() ? "editing" : "linked";
+            else if (isOnePart(*node))
+              state = "model";
         });
   return state;
 }
@@ -1123,9 +1134,9 @@ void PhOutlinerModel::changePrefab(const QModelIndex &index,
       [cs = _cs, action, id = item->objectId.toStdString()](PhScene &scene) {
         auto *node = findSceneNodeById<PhSceneNode>(scene, id);
         PhPrefabUse *use = node ? prefabOf(*node) : nullptr;
-        if (!use)
+        if (!use && (!node || action != "detach" || !isOnePart(*node)))
           return;
-        if (use->isEditing()) {
+        if (use && use->isEditing()) {
           if (action == "save")
             use->save();
           else if (action == "discard")
@@ -2068,6 +2079,8 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
     if (state == "linked") {
       offer(tr("Edit Prefab"), "edit");
       offer(tr("Detach from Prefab"), "detach");
+    } else if (state == "model") {
+      offer(tr("Unpack Model"), "detach");
     } else {
       offer(tr("Save Prefab"), "save");
       offer(tr("Discard Changes to Prefab"), "discard");

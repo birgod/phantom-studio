@@ -6617,6 +6617,13 @@ type Scene3d.MetaballsComponent3d : MeshModifierComponent3d
   property cell: float [m]
   property radius: float [m]
   property reach: float
+type Scene3d.ModelComponent3d : Component3d
+  constructor()
+  property materialSlots: Variant [readonly] [transient]
+  property materials: Variant
+  property model: Ref<SceneContainer3dResource>
+  property modelScale: float
+  property status: Diagnostic [readonly]
 type Scene3d.MorphTargetsComponent3d : Component3d
   constructor()
   method getWeight(target: string) -> double [reads]
@@ -8336,7 +8343,7 @@ enum Collect: Groups=0 Latest=1
 enum CollisionShapeType: Box=0 Sphere=1 Capsule=2 Cylinder=3 Ellipsoid=4 Plane=5 ConvexHull=6 TriangleMesh=7 HeightField=8
 enum ColorMode: Attribute=0 Constant=1 Intensity=2 Height=3
 enum CompareOperation: Greater=0 Less=1 GreaterEqual=2 LessEqual=3 Equal=4 NotEqual=5 ApproximatelyEqual=6 ApproximatelyNotEqual=7
-enum ComponentFlag [flags]: EditorOnly=1
+enum ComponentFlag [flags]: EditorOnly=1 OfModel=2
 enum ContainerType: Sequential=0 Associative=1 Set=2
 enum ConversationStoreKind: Memory=0 File=1 Database=2
 enum CopyBodyShape: Box=0 Sphere=1 Hull=2

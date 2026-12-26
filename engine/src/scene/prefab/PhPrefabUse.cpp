@@ -20,6 +20,7 @@
 #include "reflection/PhTypeRegistry.hpp"
 #include "resource/PhResource.hpp"
 #include "scene/PhComponent.hpp"
+#include "scene/PhPartHolder.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneNode.hpp"
 #include "scene/PhSceneNodeArchive.hpp"
@@ -348,7 +349,7 @@ struct PhPrefabUse::Impl {
   }
 
   // Marks what the prefab made, or makes it nodes as any. What a prefab in it
-  // made, or rows of one, stays theirs.
+  // made, rows of one, or a model, stays theirs.
   static void mark(PhSceneNode &node, bool made) {
     node.setFlags(made ? node.flags() | kMade : node.flags() & ~kMade);
     for (PhSceneNode *child : node.childNodes()) {
@@ -356,6 +357,8 @@ struct PhPrefabUse::Impl {
       const bool isTheirs = std::ranges::any_of(components, [&](auto *each) {
         if (auto *rows = dynamic_cast<PhPrefabRowsHolder *>(each))
           return rows->prefabRows().made(*child);
+        if (auto *part = dynamic_cast<PhPartHolder *>(each))
+          return part->madeNode(*child);
         PhPrefabUse *use = each ? PhPrefabUse::of(*each) : nullptr;
         return use && use->content() == child && !use->isEditing();
       });
@@ -793,7 +796,8 @@ void PhPrefabUse::refreshAll(PhScene &scene) {
   std::vector<PhRef<PhObject>> held;
   for (PhObject *object : scene.collectObjects())
     if (dynamic_cast<PhPrefabHolder *>(object) ||
-        dynamic_cast<PhPrefabRowsHolder *>(object))
+        dynamic_cast<PhPrefabRowsHolder *>(object) ||
+        dynamic_cast<PhPartHolder *>(object))
       held.emplace_back(object);
   // One that is made again takes those in it away.
   for (const PhRef<PhObject> &each : held)
@@ -801,6 +805,8 @@ void PhPrefabUse::refreshAll(PhScene &scene) {
       holder->prefabUse().prepare();
     else if (auto *rows = dynamic_cast<PhPrefabRowsHolder *>(each.get()))
       rows->prefabRows().prepare();
+    else if (auto *part = dynamic_cast<PhPartHolder *>(each.get()))
+      part->preparePart();
 }
 
 void PhPrefabUse::pose(PhSceneNode &node, const std::string &path) {

@@ -10,6 +10,7 @@
 #include "scene/3d/PhScene3dArchive.hpp"
 #include "scene/3d/PhScene3dPreview.hpp"
 #include "scene/PhComponent.hpp"
+#include "scene/PhPartHolder.hpp"
 #include "scene/PhSceneNodeArchive.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/composite/PhLayer.hpp"
@@ -50,6 +51,8 @@ private:
     for (PhComponent *component : node.nodeComponents()) {
       if (PhPrefabUse *use = PhPrefabUse::of(*component))
         use->prepare();
+      if (auto *part = dynamic_cast<PhPartHolder *>(component))
+        part->preparePart();
       hold(*component);
     }
     for (PhSceneNode *child : node.childNodes())
