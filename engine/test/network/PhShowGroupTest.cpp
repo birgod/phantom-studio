@@ -55,6 +55,27 @@ std::function<int64_t()> clockOf(int64_t aheadNs, double ppm = 0.0) {
   };
 }
 
+// How far off, in ms, `follower` is from the leader's clock at the most, of
+// `count` times it is asked. The two are read one after the other: what lies
+// between is theirs, not an error.
+double worstOf(const PhShowGroup &follower,
+               const std::function<int64_t()> &follows,
+               const std::function<int64_t()> &leads, int count) {
+  double worst = 0.0;
+  for (int i = 0; i < count;) {
+    const int64_t before = leads();
+    const int64_t said = follower.leaderTime(follows());
+    const int64_t after = leads();
+    if (after - before < kMs / 20) {
+      worst = std::max(worst, std::abs(static_cast<double>(
+                                  said - before - (after - before) / 2)));
+      ++i;
+    }
+    std::this_thread::sleep_for(1ms);
+  }
+  return worst * 1e-6;
+}
+
 class PhShowGroupTest : public ::testing::Test {
 protected:
   const int port = freePort();
@@ -88,19 +109,9 @@ TEST_F(PhShowGroupTest, AFollowerFindsItsLeaderAndGoesByItsClock) {
       << follower->problem();
   EXPECT_TRUE(waitFor([&] { return leader->state() == State::Leading; }));
   std::this_thread::sleep_for(1500ms);
-  // Read one after the other: what lies between is theirs, not an error.
-  double worst = 0.0;
-  for (int i = 0; i < 200; ++i) {
-    const int64_t before = leads();
-    const int64_t said = follower->leaderTime(follows());
-    const int64_t after = leads();
-    if (after - before < kMs / 20)
-      worst = std::max(worst, std::abs(static_cast<double>(
-                                  said - before - (after - before) / 2)));
-    std::this_thread::sleep_for(1ms);
-  }
-  EXPECT_LT(worst * 1e-6, 0.3) << "ms";
-  RecordProperty("worstUs", std::to_string(worst * 1e-3));
+  const double worst = worstOf(*follower, follows, leads, 200);
+  EXPECT_LT(worst, 0.3) << "ms";
+  RecordProperty("worstUs", std::to_string(worst * 1e3));
   const auto here = follower->contentSeconds(follows());
   const auto there = leader->contentSeconds(leads());
   ASSERT_TRUE(here && there);
@@ -189,60 +200,63 @@ TEST_F(PhShowGroupTest, TwoOfOneNameAreToldApart) {
   EXPECT_EQ(all[2].remark, "Another machine has this name");
 }
 
-// The way between the two, which holds packets up.
+// The way between the two, which holds packets up: as long as it is told to and
+// no longer, or the clocks are off by what this added. So it does not go by a
+// short sleep, which is one of milliseconds on Windows.
 class Relay {
 public:
   Relay(int to, std::function<std::chrono::microseconds(bool back)> delay)
       : _to(PhIpAddress::loopback(), static_cast<uint16_t>(to)),
         _delay(std::move(delay)) {
-    _front.bind(PhEndpoint(PhIpAddress::loopback(), 0));
-    _behind.bind(PhEndpoint(PhIpAddress::loopback(), 0));
-    _front.setBlocking(false);
-    _behind.setBlocking(false);
+    _socket.bind(PhEndpoint(PhIpAddress::loopback(), 0));
+    _socket.setBlocking(false);
     _thread = std::jthread([this](std::stop_token stop) { run(stop); });
   }
-  int port() const { return _front.localEndpoint().port(); }
+  int port() const { return _socket.localEndpoint().port(); }
 
 private:
+  using Clock = std::chrono::steady_clock;
   struct Held {
-    std::chrono::steady_clock::time_point due;
+    Clock::time_point due;
     bool back;
     std::string packet;
   };
   void run(std::stop_token stop) {
     std::vector<char> buffer(2000);
-    PhEndpoint from;
+    PhEndpoint follower;
     while (!stop.stop_requested()) {
-      const auto now = std::chrono::steady_clock::now();
-      for (const bool back : {false, true}) {
-        PhEndpoint sender;
-        while (true) {
-          const long size =
-              (back ? _behind : _front)
-                  .receiveFrom(buffer.data(), buffer.size(), sender);
-          if (size <= 0)
-            break;
-          if (!back)
-            from = sender;
-          _held.push_back(
-              {now + _delay(back), back,
-               std::string(buffer.data(), static_cast<size_t>(size))});
-        }
+      PhEndpoint sender;
+      while (true) {
+        const long size =
+            _socket.receiveFrom(buffer.data(), buffer.size(), sender);
+        if (size <= 0)
+          break;
+        const bool back = sender.port() == _to.port();
+        if (!back)
+          follower = sender;
+        _held.push_back(
+            {Clock::now() + _delay(back), back,
+             std::string(buffer.data(), static_cast<size_t>(size))});
       }
+      auto next = Clock::now() + 20ms;
       std::erase_if(_held, [&](const Held &held) {
-        if (held.due > now)
+        if (held.due > Clock::now()) {
+          next = std::min(next, held.due);
           return false;
-        (held.back ? _front : _behind)
-            .sendTo(held.packet.data(), held.packet.size(),
-                    held.back ? from : _to);
+        }
+        _socket.sendTo(held.packet.data(), held.packet.size(),
+                       held.back ? follower : _to);
         return true;
       });
-      std::this_thread::sleep_for(20us);
+      if (next - Clock::now() > 4ms)
+        _socket.waitReadable(1ms);
+      else
+        std::this_thread::yield();
     }
   }
   PhEndpoint _to;
   std::function<std::chrono::microseconds(bool)> _delay;
-  PhUdpSocket _front, _behind;
+  PhUdpSocket _socket;
   std::deque<Held> _held;
   std::jthread _thread;
 };
@@ -267,12 +281,7 @@ TEST_F(PhShowGroupTest, ANetworkThatHoldsPacketsUpDoesNotShakeTheClock) {
   ASSERT_TRUE(waitFor([&] { return follower.state() == State::Following; }))
       << follower.problem();
   std::this_thread::sleep_for(2s);
-  double worst = 0.0;
-  for (int i = 0; i < 1000; ++i) {
-    const int64_t error = follower.leaderTime(PhHostClock::now()) - leads();
-    worst = std::max(worst, std::abs(static_cast<double>(error)) * 1e-6);
-    std::this_thread::sleep_for(1ms);
-  }
+  const double worst = worstOf(follower, PhHostClock::now, leads, 1000);
   EXPECT_LT(worst, 0.6) << "ms";
   RecordProperty("worstUs", std::to_string(worst * 1e3));
 }
