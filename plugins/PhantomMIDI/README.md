@@ -47,6 +47,10 @@ To send it, wire a Timecode Generator's `timecode` and `running` to a **MIDI Tim
 
 With **Follows Clock** on, the music (the tempo, bars and beats that the Music nodes and Music tracks go by) starts, stops and keeps up with the MIDI clock heard on the input. With **Sends Clock** on, the output is told where the music is: ticks, start, stop, and the place to go on from.
 
+## Recording
+
+A **Sensor Recorder** with the MIDI Device as its device records what is played and turned to an MCAP file, and a **Sensor Playback** of that file stands in for the device in the MIDI Control, MIDI Note and MIDI SysEx nodes. Keys still held down when the take ends are let go of. MIDI to Notes and the names in expressions follow a real device only.
+
 MIDI files (`.mid`) are not this plugin's: they are assets of the engine, played by a Note Clip Player and written by a Note Recorder.
 
 ## Dependencies

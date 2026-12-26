@@ -6,6 +6,7 @@ add_executable(PhantomMIDITest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMidiNodes.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMidiNoteNodes.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMidiPorts.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMidiRecording.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMidiTimecode.cpp
 )
 

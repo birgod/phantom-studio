@@ -81,6 +81,7 @@ public:
   float initial() const { return _initial; }
   void setInitial(float initial);
 
+  void onStart() override;
   void process() override;
 
 private:
@@ -91,6 +92,7 @@ private:
   float _minimum = 0.0f;
   float _maximum = 1.0f;
   float _initial = 0.0f;
+  std::optional<float> _last; // heard here
 };
 
 // A key or a pad. With `note` set, "pressed" and "released" fire on the steps

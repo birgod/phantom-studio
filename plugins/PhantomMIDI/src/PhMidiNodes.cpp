@@ -87,6 +87,7 @@ void PhMidiControlNode::setKind(PhMidiControlKind kind) {
   if (_kind == kind)
     return;
   _kind = kind;
+  _last.reset();
   notifyPropertyChanged("kind");
 }
 
@@ -95,6 +96,7 @@ void PhMidiControlNode::setNumber(int number) {
   if (_number == number)
     return;
   _number = number;
+  _last.reset();
   notifyPropertyChanged("number");
 }
 
@@ -117,6 +119,11 @@ void PhMidiControlNode::setInitial(float initial) {
     return;
   _initial = initial;
   notifyPropertyChanged("initial");
+}
+
+void PhMidiControlNode::onStart() {
+  PhMidiListenNode::onStart();
+  _last.reset();
 }
 
 void PhMidiControlNode::process() {
@@ -143,16 +150,18 @@ void PhMidiControlNode::process() {
       setChannel(m.channel);
       setLearn(false);
     }
-    changed = changed ||
-              (m.type == type() && isChannel(m) &&
-               (m.type == PhMidiType::PitchBend ||
-                m.type == PhMidiType::ChannelPressure || m.number == _number));
+    if (m.type == type() && isChannel(m) &&
+        (m.type == PhMidiType::PitchBend ||
+         m.type == PhMidiType::ChannelPressure || m.number == _number)) {
+      _last = m.level();
+      changed = true;
+    }
   }
   // The device's memory rather than the message's value: it also knows where
-  // the knob was left before this node was there.
+  // the knob was left before this node was there. A take that is played has no
+  // such memory.
   const auto *midi = dynamic_cast<const PhMidiDeviceResource *>(device().get());
-  const auto level =
-      midi ? midi->heard(type(), channel(), _number) : std::nullopt;
+  const auto level = midi ? midi->heard(type(), channel(), _number) : _last;
   findOutput("value")->setValue(
       level ? _minimum + *level * (_maximum - _minimum) : _initial);
   if (changed)

@@ -5,6 +5,8 @@
 #include <audio/dsp/PhAudioNotes.hpp>
 #include <core/PhHostClock.hpp>
 #include <graph/PhGraphPort.hpp>
+#include <resource/device/PhSensorPlaybackResource.hpp>
+#include <resource/device/PhSensorRecorderResource.hpp>
 #include <scene/PhTimecodeChase.hpp>
 #include "PhMidi.hpp"
 #include "PhMidiClock.hpp"
@@ -12,12 +14,14 @@
 #include "PhMidiNodes.hpp"
 #include "PhMidiNoteNodes.hpp"
 #include "PhMidiPorts.hpp"
+#include "PhMidiRecording.hpp"
 #include "PhMidiTimecode.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -883,6 +887,71 @@ TEST(PhMidiControlNode, FollowsAKnob) {
   EXPECT_EQ(late.kind(), PhMidiControlKind::PitchBend);
   EXPECT_EQ(late.channel(), 3);
   EXPECT_FLOAT_EQ(late.findOutput("value")->value().toFloat(), 0.5f);
+}
+
+TEST(PhMidiRecording, WhatWasPlayedIsPlayedAgain) {
+  for (auto &codec : phMidiRecordingCodecs())
+    phRegisterSensorRecordingCodec(codec);
+  const auto file =
+      std::filesystem::temp_directory_path() / "phantom midi take.mcap";
+  {
+    Rig rig;
+    PhSensorRecorderResource recorder;
+    recorder.setDevice(PhRef<PhSensorSourceResource>(rig.device));
+    recorder.setPath(file.string());
+    recorder.startRecording();
+    rig.ports->play({0xB4, 21, 127});
+    rig.ports->play({0x90, 60, 100});
+    rig.ports->play({0x80, 60, 0});
+    rig.ports->play({0x90, 62, 127}); // and held
+    rig.ports->play({0xE2, 0x00, 0x40});
+    rig.ports->play({0xF0, 0x7E, 1, 0xF7});
+    std::this_thread::sleep_for(30ms);
+    recorder.stopRecording();
+  }
+
+  auto take = std::make_shared<PhSensorPlaybackResource>();
+  take->setPath(file.string());
+  take->setRepeat(false);
+  const PhRef<PhSensorSourceResource> device(take);
+  PhMidiControlNode knob, bend;
+  knob.setDevice(device);
+  knob.setNumber(21);
+  knob.setInitial(0.25f);
+  bend.setDevice(device);
+  bend.setKind(PhMidiControlKind::PitchBend);
+  PhMidiNoteNode key;
+  key.setDevice(device);
+  key.setNote(62);
+  PhMidiExclusiveNode exclusive;
+  exclusive.setDevice(device);
+  for (PhGraphNode *node :
+       std::initializer_list<PhGraphNode *>{&knob, &bend, &key, &exclusive})
+    node->startNode();
+  knob.process();
+  EXPECT_FLOAT_EQ(knob.findOutput("value")->value().toFloat(), 0.25f);
+  uint64_t pressed = key.findOutput("pressed")->revision();
+  uint64_t released = key.findOutput("released")->revision();
+  int presses = 0, releases = 0;
+  take->enable();
+  EXPECT_TRUE(eventually([&] {
+    for (PhGraphNode *node :
+         std::initializer_list<PhGraphNode *>{&knob, &bend, &key, &exclusive})
+      node->process();
+    presses += pulses(key, "pressed", pressed);
+    releases += pulses(key, "released", released);
+    return releases == 1;
+  })) << "the held key was not let go";
+  EXPECT_EQ(presses, 1);
+  EXPECT_FALSE(key.findOutput("on")->value().toBool());
+  EXPECT_FLOAT_EQ(knob.findOutput("value")->value().toFloat(), 1.0f);
+  EXPECT_FLOAT_EQ(bend.findOutput("value")->value().toFloat(), 0.5f);
+  EXPECT_EQ(exclusive.findOutput("bytes")->value().toString(), "F0 7E 01 F7");
+  take->disable();
+  std::error_code ignored;
+  std::filesystem::remove(file, ignored);
+  phUnregisterSensorRecordingCodec(PhMidiFrame::kKind);
+  phUnregisterSensorRecordingCodec(PhMidiBytesFrame::kKind);
 }
 
 TEST(PhMidiNoteNode, ATapBetweenTwoStepsIsBothEdges) {
