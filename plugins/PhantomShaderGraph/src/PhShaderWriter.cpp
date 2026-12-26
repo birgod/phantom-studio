@@ -55,6 +55,26 @@ std::string lightRegisters(size_t slot) {
   return code + "#include \"pbr_surface.hlsli\"\n";
 }
 
+// Reads all pictures of a shader that is lit, which it never comes to: on Metal
+// the buffer of the lights is counted from those that are left of what is
+// declared, which SDL does not know.
+std::string declaredWithLights(size_t textures, bool depth, bool color) {
+  std::string code = "float4 phGraphDeclared()\n{\n"
+                     "    float4 all = phReadLightMaps();\n";
+  const auto read = [&](const std::string &texture,
+                        const std::string &sampler) {
+    code += std::format("    all += {}.SampleLevel({}, (float2)0.0, 0.0);\n",
+                        texture, sampler);
+  };
+  for (size_t i = 0; i < textures; ++i)
+    read(std::format("phTexture{}", i), std::format("phSampler{}", i));
+  if (depth)
+    read("phSceneDepth", "phSceneDepthSampler");
+  if (color)
+    read("phSceneColor", "phSceneColorSampler");
+  return code + "    return all;\n}\n";
+}
+
 } // namespace
 
 int phShaderWidth(const std::string &type) {
@@ -1194,6 +1214,8 @@ std::string PhShaderWriter::assembleSolid(const Shader &shader) const {
   code += declareTextures(textures, "PH_SOLID_READS");
   code += "#include \"shader_graph_solid.hlsli\"\n" + shader.code;
   code += "PhSolid phSolidGraph(PhGraphPoint at)\n{\n" + shader.body + "}\n";
+  code += "#if !defined(PH_SOLID_DEPTH) && !defined(PH_SOLID_FIELD)\n" +
+          declaredWithLights(textures, false, false) + "#endif\n";
   return code;
 }
 
@@ -1266,13 +1288,17 @@ std::string PhShaderWriter::assemble(const Shader &shader,
   code += layer ? "#include \"shader_graph_layer.hlsli\"\n"
                 : "#include \"shader_graph_surface.hlsli\"\n";
   if (lit)
-    code += "#include \"shader_graph_light.hlsli\"\n";
+    code +=
+        "#include \"shader_graph_light.hlsli\"\n" +
+        declaredWithLights(textures, shader.reads.depth, shader.reads.color);
   code += shader.code;
   // What goes on from frame to frame is checked: a number that is none would
   // stay, and spread.
   const bool kept = pass && pass->kept;
   code += kept ? "float4 phDrawn(PhGraphInput input)\n{\n"
                : "float4 main(PhGraphInput input) : SV_Target\n{\n";
+  if (lit)
+    code += "    if (phTextures.w != 0)\n        return phGraphDeclared();\n";
   code += "    PhGraphPoint at = phGraphPoint(input);\n";
   code += shader.body;
   code += "}\n";

@@ -772,7 +772,9 @@ float4 phGraphGrow(Picture picture, float2 uv, float radius)
 float4 phGraphMedian(Picture picture, float2 uv, float radius)
 {
     const float2 next = max(radius, 0.0) / 2.0 / max(phLayer.xy, 1e-6);
-    float4 near[25];
+    // Of one that starts with nothing in it Metal's compiler (macOS 27.3) leaves
+    // out what is written to it.
+    float4 near[25] = (float4[25])0;
     int i;
     for (i = 0; i < 25; ++i)
         near[i] = picture.SampleLevel(

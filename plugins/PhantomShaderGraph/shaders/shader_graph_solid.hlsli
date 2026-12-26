@@ -400,8 +400,16 @@ float4 main(PhGraphInput input, out float depth : SV_Depth) : SV_Target
 
 #else
 
+float4 phGraphDeclared(); // the generated shader's
+
 float4 main(PhGraphInput input, out float depth : SV_Depth) : SV_Target
 {
+    // Never so for a solid.
+    if (phTextures.w != 0)
+    {
+        depth = 0.0;
+        return phGraphDeclared();
+    }
     float3 seenAlong;
     const float3 met = phSolidMet(input, seenAlong, depth);
     const PhSolid solid = phSolidGraph(phSolidPoint(met));
