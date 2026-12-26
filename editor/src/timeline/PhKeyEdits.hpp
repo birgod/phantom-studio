@@ -33,6 +33,12 @@ PH_EDITOR_API bool move(PhTimeline &timeline, Keys &keys, double by);
 // first of them can go. Not for 0 or less.
 PH_EDITOR_API bool stretch(PhTimeline &timeline, Keys &keys, double about,
                            double by);
+// Has the keys of one track after another begin `step` seconds later, the first
+// of them where the first key of all is: from the top, or `upwards` from the
+// bottom. Those of one track go as they are, by as much, and no farther back
+// than their clips begin. Of a single track it is one property after another.
+PH_EDITOR_API bool stagger(PhTimeline &timeline, Keys &keys, double step,
+                           bool upwards = false);
 PH_EDITOR_API bool remove(PhTimeline &timeline, const Keys &keys);
 // How each leads into the next one (PhTimelineEdits::setKeyInterp).
 PH_EDITOR_API bool setInterp(PhTimeline &timeline, const Keys &keys,

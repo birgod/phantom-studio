@@ -1349,6 +1349,17 @@ void PhTimelineModel::stretchKeys(const QVariantList &keys, double about,
       });
 }
 
+void PhTimelineModel::staggerKeys(const QVariantList &keys, double step,
+                                  bool upwards) {
+  postKeysEdit(
+      [staggered = keysOf(keys), step,
+       upwards](PhScene &, PhTimeline &tl, PhKeyEdits::Keys &placed) mutable {
+        const bool changed = PhKeyEdits::stagger(tl, staggered, step, upwards);
+        placed = staggered;
+        return changed;
+      });
+}
+
 void PhTimelineModel::deleteKeys(const QVariantList &keys) {
   postTimelineEdit([keys = keysOf(keys)](PhScene &, PhTimeline &tl) {
     return PhKeyEdits::remove(tl, keys);
@@ -2102,6 +2113,11 @@ void PhTimelineModel::showKeyMenu(const QVariantList &keys) {
     handles = PhKeyEase::like(PhTweenEasing::Linear);
   add(menu, tr("Custom Curve"), PhKeyInterp::Handles, handles);
   menu->addSeparator();
+  const PhKeyEdits::Keys all = keysOf(keys);
+  menu->addAction(tr("Stagger..."), this, &PhTimelineModel::staggerRequested)
+      ->setEnabled(std::ranges::any_of(all, [&](const PhKeyEdits::Key &key) {
+        return key.track != all[0].track || key.path != all[0].path;
+      }));
   menu->addAction(tr("Cut"), this,
                   [this, keys] {
                     copyKeys(keys);

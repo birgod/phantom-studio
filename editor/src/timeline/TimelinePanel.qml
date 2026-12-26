@@ -92,6 +92,18 @@ Rectangle {
     // And stretched: how many times as far from `keysAbout` they are.
     property real keysScale: 1
     property real keysAbout: 0
+    // Handed to be moved, until they are (onKeysPlaced): where they are said to
+    // be is not where they are then.
+    property bool keysPlacing: false
+    // Seconds the keys of each track begin after those of the one before.
+    property real staggerStep: 0.1
+    property bool staggerUpwards: false
+    function staggerKeys(step) {
+        if (!(step >= 0) || keysPlacing || !editable) return;
+        staggerStep = step;
+        keysPlacing = true;
+        timelineModel.staggerKeys(selKeys, step, staggerUpwards);
+    }
     // From the first of the selected keys to the last; null when they are at one
     // time, or cannot be moved.
     readonly property var keysSpan: {
@@ -591,9 +603,14 @@ Rectangle {
         // They are drawn where they are now, by the snapshot this comes after.
         function onKeysPlaced(keys) {
             root.settleKeys();
+            root.keysPlacing = false;
             root.selKeys = root.presentKeys(keys);
             for (var i = 0; i < keys.length && !root.graphMode; ++i)
                 if (!root.isExpanded(keys[i].track)) root.toggleExpanded(keys[i].track);
+        }
+        function onStaggerRequested() {
+            root.keysPlacing = false;
+            staggerPopup.open();
         }
         function onTrackRenameRequested(track) { root.renamingTrack = track; }
         function onTrackExpandRequested(track) {
@@ -1253,6 +1270,57 @@ Rectangle {
                             hovered: spanArea.containsMouse && !spanArea.pressed
                         }
                     }
+                }
+            }
+        }
+
+        // Over the headers, so that the keys are seen as they are put in turn.
+        Popup {
+            id: staggerPopup
+            objectName: "staggerPopup"
+            x: 8
+            y: root.rulerH
+            margins: 4
+            padding: 10
+            onOpened: staggerField.forceActiveFocus()
+            onClosed: root.forceActiveFocus()
+            background: Rectangle {
+                color: theme.color.overlay
+                border.color: theme.color.border
+                radius: theme.metric.radius
+            }
+            contentItem: Column {
+                spacing: 6
+                Row {
+                    spacing: 6
+                    PhLabel {
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: theme.color.timeline.label
+                        text: "Each later by"
+                    }
+                    TimeField {
+                        id: staggerField
+                        objectName: "staggerStep"
+                        value: root.staggerStep
+                        onCommit: function (v) { root.staggerStep = v; }
+                        onAccepted: root.staggerKeys(parsed())
+                        Keys.onEscapePressed: staggerPopup.close()
+                        PhToolTip {
+                            text: "Seconds from the first key of one track to that of the next; 0 has them begin together"
+                            hovered: parent.hovered
+                        }
+                    }
+                }
+                PhCheckBox {
+                    objectName: "staggerUpwards"
+                    text: "From the bottom"
+                    checked: root.staggerUpwards
+                    onToggled: root.staggerUpwards = checked
+                }
+                PhButton {
+                    objectName: "stagger"
+                    text: "Stagger"
+                    onClicked: root.staggerKeys(staggerField.parsed())
                 }
             }
         }

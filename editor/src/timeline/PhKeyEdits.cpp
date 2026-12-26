@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <utility>
 
 namespace PhKeyEdits {
@@ -138,6 +139,54 @@ bool stretch(PhTimeline &timeline, Keys &keys, double about, double by) {
                [about, by](const Key &key, const PhTimelineClip &clip) {
                  const double from = (about - clip.start) * scaleOf(clip);
                  return from + (key.time - from) * by;
+               });
+}
+
+bool stagger(PhTimeline &timeline, Keys &keys, double step, bool upwards) {
+  if (!std::isfinite(step) || step < 0.0)
+    return false;
+  const auto &tracks = timeline.tracks();
+  const bool ofOneTrack = std::ranges::all_of(
+      keys, [&](const Key &key) { return key.track == keys[0].track; });
+  // Where its property is among those of its track, as they first come.
+  const auto rowOf = [&](const Key &key) {
+    std::vector<std::string> paths;
+    for (const auto &clip : tracks[static_cast<size_t>(key.track)].clips)
+      for (const PhAnimationTrack &property : clip.animation.tracks())
+        if (std::ranges::find(paths, property.path()) == paths.end())
+          paths.push_back(property.path());
+    return static_cast<int>(std::ranges::find(paths, key.path) - paths.begin());
+  };
+  const auto groupOf = [&](const Key &key) {
+    return ofOneTrack ? rowOf(key) : key.track;
+  };
+
+  constexpr double kNone = std::numeric_limits<double>::infinity();
+  struct Group {
+    double first = kNone; // on the timeline
+    double room = kNone;  // back to where its clip begins
+    double by = 0.0;
+  };
+  std::map<int, Group> groups; // from the top
+  double first = kNone;
+  for (const Key &key : keys)
+    if (const auto *clip = clipOf(tracks, key)) {
+      const double since = key.time / scaleOf(*clip);
+      Group &group = groups[groupOf(key)];
+      group.first = std::min(group.first, clip->start + since);
+      group.room = std::min(group.room, since);
+      first = std::min(first, clip->start + since);
+    }
+  size_t turn = 0;
+  for (auto &[row, group] : groups) {
+    const size_t nth = upwards ? groups.size() - 1 - turn : turn;
+    group.by = std::max(first + static_cast<double>(nth) * step - group.first,
+                        -group.room);
+    ++turn;
+  }
+  return place(timeline, keys, 1.0,
+               [&](const Key &key, const PhTimelineClip &clip) {
+                 return key.time + groups[groupOf(key)].by * scaleOf(clip);
                });
 }
 

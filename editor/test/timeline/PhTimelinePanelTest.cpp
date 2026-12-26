@@ -815,6 +815,50 @@ TEST_F(PhTimelinePanelTest, SeveralKeysAreSelectedMovedAndPasted) {
   EXPECT_EQ(times(1), (Times{0.0, 1.0, 4.0}));
   EXPECT_EQ(number("keysScale"), 1.0);
 
+  // Put in turn, by a time asked for: again by another, and from the bottom.
+  press(Qt::Key_A, Qt::ControlModifier);
+  emit model.staggerRequested();
+  settle();
+  QQuickItem *step = under(window.contentItem(), "staggerStep");
+  ASSERT_NE(step, nullptr);
+  ASSERT_TRUE(QTest::qWaitFor([&] { return step->hasActiveFocus(); }));
+  EXPECT_EQ(step->property("text").toString(), "0.100");
+  const auto stagger = [&](const char *seconds) {
+    step->setProperty("text", seconds);
+    QMetaObject::invokeMethod(under(window.contentItem(), "stagger"),
+                              "clicked");
+    settle();
+  };
+  stagger("0.5");
+  EXPECT_EQ(times(1), (Times{0.0, 1.0, 4.0}));
+  EXPECT_EQ(times(2), (Times{0.5}));
+  EXPECT_EQ(selected(), 4);
+  step->setProperty("text", "1.5");
+  press(Qt::Key_Return);
+  EXPECT_EQ(times(2), (Times{1.5}));
+  if (const QString file = qEnvironmentVariable("PH_POPUP_IMAGE");
+      !file.isEmpty()) {
+    QTest::qWait(200);
+    EXPECT_TRUE(window.grabWindow().save(file));
+  }
+  panel->setProperty("staggerUpwards", true);
+  stagger("1");
+  EXPECT_EQ(times(1), (Times{1.0, 2.0, 5.0}));
+  EXPECT_EQ(times(2), (Times{0.0}));
+  panel->setProperty("staggerUpwards", false);
+  stagger("nothing");
+  EXPECT_EQ(times(2), (Times{0.0}));
+  press(Qt::Key_Escape);
+  ASSERT_TRUE(QTest::qWaitFor([&] { return panel->hasActiveFocus(); }));
+  for (int i = 0; i < 3; ++i)
+    PhEngine::instance().findSubsystem<PhCommandServer>()->undo();
+  settle();
+  model.refresh();
+  settle();
+  window.grabWindow();
+  EXPECT_EQ(times(1), (Times{0.0, 1.0, 4.0}));
+  EXPECT_EQ(times(2), (Times{1.0}));
+
   // Copied and pasted at the playhead, each onto its own; what is selected
   // then is what was pasted. The tracks animate nothing here, so they are
   // pasted one track at a time.

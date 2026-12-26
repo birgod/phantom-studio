@@ -224,6 +224,10 @@ public:
   // To `by` times as far from `about`, a time of the timeline.
   Q_INVOKABLE void stretchKeys(const QVariantList &keys, double about,
                                double by);
+  // Those of one track after another, or of one property after another when
+  // they are of one track (PhKeyEdits::stagger).
+  Q_INVOKABLE void staggerKeys(const QVariantList &keys, double step,
+                               bool upwards);
   Q_INVOKABLE void deleteKeys(const QVariantList &keys);
   // On the clipboard, and from it to the playhead: those of one track onto
   // `track`, else each onto the track of what it animates. Those of one
@@ -260,6 +264,8 @@ signals:
   void trackExpandRequested(int track);
   // The keys an edit moved or put in, where they are now.
   void keysPlaced(const QVariantList &keys);
+  // How much later each is to begin is to be asked for.
+  void staggerRequested();
   // The node of a timeline a clip plays is to be selected, and so shown here.
   void nodeRequested(const QString &nodeId, const QString &sceneId);
 

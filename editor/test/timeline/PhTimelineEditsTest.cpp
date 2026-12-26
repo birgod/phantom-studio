@@ -347,6 +347,73 @@ TEST(PhKeyEdits, KeysAreStretchedAboutATime) {
   EXPECT_EQ(keys, before);
 }
 
+TEST(PhKeyEdits, KeysAreStaggeredByTrack) {
+  PhTimeline timeline;
+  for (int i = 0; i < 3; ++i) {
+    auto &track = timeline.addTrack(PhTimelineTrackKind::Animation);
+    track.clips.push_back(clipAt(0.0, 0.0));
+    for (const double time : {1.0, 2.0, 5.0})
+      track.clips[0].animation.setKeyframe("level", "float", 0, {time, time});
+  }
+  const auto time = [&](int track, size_t key) {
+    return clipOf(timeline, track, 0)
+        .animation.tracks()[0]
+        .channels()[0]
+        .keys()[key]
+        .time;
+  };
+  // In whatever order they were picked.
+  Keys keys;
+  for (const int track : {2, 0, 1})
+    for (const double at : {2.0, 1.0})
+      keys.push_back({track, 0, "level", at});
+  ASSERT_TRUE(PhKeyEdits::stagger(timeline, keys, 0.5));
+  for (int track = 0; track < 3; ++track) {
+    EXPECT_DOUBLE_EQ(time(track, 0), 1.0 + 0.5 * track);
+    EXPECT_DOUBLE_EQ(time(track, 1), 2.0 + 0.5 * track);
+    EXPECT_DOUBLE_EQ(time(track, 2), 5.0) << "one that was not selected";
+  }
+  EXPECT_EQ(keys[0], (PhKeyEdits::Key{2, 0, "level", 3.0}));
+  EXPECT_FALSE(PhKeyEdits::stagger(timeline, keys, 0.5)) << "they are";
+  // By another time, not by that much more; and from the bottom.
+  ASSERT_TRUE(PhKeyEdits::stagger(timeline, keys, 0.25, true));
+  for (int track = 0; track < 3; ++track)
+    EXPECT_DOUBLE_EQ(time(track, 0), 1.5 - 0.25 * track);
+  ASSERT_TRUE(PhKeyEdits::stagger(timeline, keys, 0.0));
+  for (int track = 0; track < 3; ++track)
+    EXPECT_DOUBLE_EQ(time(track, 1), 2.0);
+  for (const double step : {-0.5, std::nan("")})
+    EXPECT_FALSE(PhKeyEdits::stagger(timeline, keys, step)) << step;
+  Keys none;
+  EXPECT_FALSE(PhKeyEdits::stagger(timeline, none, 0.5));
+
+  // A clip twice as fast that begins later: as long on the timeline, and no
+  // earlier than that.
+  auto tracks = timeline.tracks();
+  tracks[1].clips[0].start = 3.0;
+  tracks[1].clips[0].timeScale = 2.0;
+  timeline.setTracks(tracks);
+  Keys two{{0, 0, "level", 1.0}, {1, 0, "level", 1.0}, {1, 0, "level", 2.0}};
+  ASSERT_TRUE(PhKeyEdits::stagger(timeline, two, 2.25));
+  EXPECT_EQ(
+      two,
+      (Keys{{0, 0, "level", 1.0}, {1, 0, "level", 0.5}, {1, 0, "level", 1.5}}));
+  ASSERT_TRUE(PhKeyEdits::stagger(timeline, two, 1.0));
+  EXPECT_EQ(two[1].time, 0.0);
+  EXPECT_EQ(two[2].time, 1.0);
+}
+
+TEST(PhKeyEdits, KeysOfOneTrackAreStaggeredByProperty) {
+  PhTimeline timeline = animatedTimeline();
+  Keys keys{
+      {0, 0, "opacity", 1.0}, {0, 0, "position", 0.0}, {0, 0, "position", 1.0}};
+  // The rows are position and opacity.
+  ASSERT_TRUE(PhKeyEdits::stagger(timeline, keys, 0.5));
+  EXPECT_EQ(keys, (Keys{{0, 0, "opacity", 0.5},
+                        {0, 0, "position", 0.0},
+                        {0, 0, "position", 1.0}}));
+}
+
 TEST(PhKeyEdits, KeysAreCopiedAsTextAndPasted) {
   PhTimeline timeline = animatedTimeline();
   const Keys all{
