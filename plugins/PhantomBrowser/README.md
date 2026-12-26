@@ -85,3 +85,4 @@ cmake -B build -DPH_ENABLE_BROWSER=ON
 - Cookies and what pages store are kept per machine, in the user's local folder
   (`browser/profile-N`), beside Chromium's log.
 - `PH_BROWSER_STDERR=1` shows what Chromium writes in the terminal (Linux, macOS).
+- `PH_BROWSER_NO_GPU=1` has pages drawn as on a machine without a graphics card.

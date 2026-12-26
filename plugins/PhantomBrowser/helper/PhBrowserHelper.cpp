@@ -21,6 +21,7 @@
 #include "PhHelperScripts.hpp"
 #include "PhProjectFiles.hpp"
 
+#include <cstdlib>
 #include <filesystem>
 #include <map>
 
@@ -112,6 +113,11 @@ public:
                                 "HardwareMediaKeyHandling,BackForwardCache");
     line->AppendSwitchWithValue("password-store", "basic");
     line->AppendSwitch("use-mock-keychain");
+    // As on a machine without a graphics card, for whoever works on this.
+    if (std::getenv("PH_BROWSER_NO_GPU")) {
+      line->AppendSwitch("disable-gpu");
+      line->AppendSwitch("disable-gpu-compositing");
+    }
     phHelperSwitches(line);
   }
 

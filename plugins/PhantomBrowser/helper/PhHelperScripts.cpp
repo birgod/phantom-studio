@@ -101,6 +101,21 @@ constexpr const char *kEars = R"js(
   };
 }))js";
 
+// Calls `drawn` once something the page has drawn is there to see, or once it
+// is known to have nothing to draw: a blank one never does. By its turns to
+// draw and not by time, as those wait for what was drawn where that takes long.
+constexpr const char *kWatcher = R"js(
+((drawn) => {
+  new PerformanceObserver(drawn).observe({type: 'paint', buffered: true});
+  let turns = 10;
+  const blank = () => turns-- > 0 ? requestAnimationFrame(blank) : drawn();
+  if (document.readyState === 'complete')
+    blank();
+  else
+    addEventListener('load', blank, {once: true});
+  return true;
+}))js";
+
 void ran(CefRefPtr<CefFrame> frame, int id, bool ok, const CefString &text) {
   auto message = CefProcessMessage::Create(PhHelperScripts::kRan);
   const auto arguments = message->GetArgumentList();
@@ -184,6 +199,10 @@ public:
       say(browser, frame, arguments);
       return true;
     }
+    if (message->GetName() == PhHelperScripts::kWatch) {
+      watch(frame);
+      return true;
+    }
     if (message->GetName() != PhHelperScripts::kRun)
       return false;
     run(frame, arguments->GetInt(0), arguments->GetString(1).ToString(),
@@ -214,6 +233,34 @@ private:
                     CefV8Value::CreateBool(arguments->GetBool(2))});
     }
     context->Exit();
+  }
+
+  static void watch(CefRefPtr<CefFrame> frame) {
+    const auto drawn = [frame] {
+      frame->SendProcessMessage(
+          PID_BROWSER, CefProcessMessage::Create(PhHelperScripts::kDrawn));
+    };
+    const auto context = frame->GetV8Context();
+    if (!context || !context->Enter()) {
+      drawn();
+      return;
+    }
+    CefRefPtr<CefV8Value> watcher;
+    CefRefPtr<CefV8Exception> why;
+    // A page may have put something else in the place of what this uses.
+    const bool watched =
+        context->Eval(kWatcher, "phantom-watcher", 1, watcher, why) &&
+        watcher && watcher->IsFunction() &&
+        watcher->ExecuteFunction(
+            nullptr, {CefV8Value::CreateFunction(
+                         "drawn", new Native([drawn](const CefV8ValueList &,
+                                                     CefString &) {
+                           drawn();
+                           return CefV8Value::CreateUndefined();
+                         }))});
+    context->Exit();
+    if (!watched)
+      drawn();
   }
 
   static void run(CefRefPtr<CefFrame> frame, int id, const std::string &code,

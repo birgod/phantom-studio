@@ -352,7 +352,7 @@ TEST_F(PhBrowserBundleTest, NothingIsShownBeforeThePageIs) {
   EXPECT_EQ(before(late, 0x0000ffffu), "");
   // One from the project, which is there at once.
   write("quick.html", coloured("#ff0000"));
-  for (int i = 0; i < 5; ++i) {
+  for (int i = 0; i < 20; ++i) {
     Page quick;
     quick.show("assets://quick.html");
     EXPECT_EQ(before(quick, 0xff0000ffu), "");
@@ -362,6 +362,19 @@ TEST_F(PhBrowserBundleTest, NothingIsShownBeforeThePageIs) {
   EXPECT_TRUE(waitFor([&] { return asked == 2; }, 10s));
   std::this_thread::sleep_for(150ms);
   EXPECT_EQ(page->middle(), 0x00ff00ffu);
+}
+
+// Nor is one kept back for good that never draws anything, or that has changed
+// what it is watched with.
+TEST_F(PhBrowserBundleTest, AnEmptyPageIsShownToo) {
+  write("empty.html", "<!doctype html>");
+  page->show("assets://empty.html");
+  EXPECT_TRUE(page->becomes(0xffffffffu)) << page->status().message;
+  write("odd.html", "<!doctype html><script>PerformanceObserver=null;"
+                    "requestAnimationFrame=null</script>");
+  Page odd;
+  odd.show("assets://odd.html");
+  EXPECT_TRUE(odd.becomes(0xffffffffu)) << odd.status().message;
 }
 
 TEST_F(PhBrowserBundleTest, WhatIsNoPageIsAnError) {

@@ -14,6 +14,10 @@ inline constexpr const char *kRun = "ph-run";
 inline constexpr const char *kRan = "ph-ran";
 // To the page's phantom.on(name) listeners: [name, value, whether it is kept].
 inline constexpr const char *kSay = "ph-say";
+// To the page: to say so once there is something of it to see. From it: there
+// is.
+inline constexpr const char *kWatch = "ph-watch";
+inline constexpr const char *kDrawn = "ph-drawn";
 // From the page, by phantom.send(name, value): [name, value].
 inline constexpr const char *kMessage = "ph-message";
 

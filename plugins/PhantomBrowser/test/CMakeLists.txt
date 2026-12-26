@@ -32,3 +32,11 @@ set_target_properties(PhantomBrowserBundleTest PROPERTIES
 )
 add_dependencies(PhantomBrowserBundleTest PhantomBrowser)
 ph_gtest_discover_tests(PhantomBrowserBundleTest PROPERTIES RUN_SERIAL TRUE)
+# Pictures come at other moments without a graphics card, which the machine this
+# is worked on has.
+add_test(NAME PhBrowserBundleTest.NothingIsShownBeforeThePageIsWithoutGpu
+    COMMAND PhantomBrowserBundleTest
+        --gtest_filter=PhBrowserBundleTest.NothingIsShownBeforeThePageIs
+    WORKING_DIRECTORY "$<TARGET_FILE_DIR:PhantomBrowserBundleTest>")
+set_tests_properties(PhBrowserBundleTest.NothingIsShownBeforeThePageIsWithoutGpu
+    PROPERTIES RUN_SERIAL TRUE ENVIRONMENT "PH_BROWSER_NO_GPU=1")

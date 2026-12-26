@@ -213,9 +213,10 @@ void PhHelperPage::OnPaint(CefRefPtr<CefBrowser>, PaintElementType type,
     return;
   }
   // The empty page a browser begins with, dark or white as the system is, is
-  // nothing to show: there is no picture until a page has come, or the one
-  // there was.
-  if (!_everArrived)
+  // nothing to show, nor is what a page is before it has drawn anything, which
+  // comes too without a graphics card: there is no picture until then, or the
+  // one there was.
+  if (!_everDrawn)
     return;
   // Drawn before it was resized; another follows. A scale that does not divide
   // the size has the page a little larger than the picture.
@@ -313,9 +314,9 @@ bool PhHelperPage::isWanted(const std::string &url) const {
 
 void PhHelperPage::arrive() {
   _arrived = true;
-  // It may have been drawn before word of it came.
-  if (!std::exchange(_everArrived, true))
-    _browser->GetHost()->Invalidate(PET_VIEW);
+  if (!_everDrawn)
+    _browser->GetMainFrame()->SendProcessMessage(
+        PID_RENDERER, CefProcessMessage::Create(PhHelperScripts::kWatch));
   for (const auto &[name, value] : _kept)
     tell(name, value, true);
   for (auto &how : std::exchange(_said, {}))
@@ -410,6 +411,12 @@ bool PhHelperPage::OnProcessMessageReceived(
   const auto arguments = message->GetArgumentList();
   if (message->GetName() == PhHelperScripts::kRan) {
     ran(arguments->GetInt(0), arguments->GetBool(1), arguments->GetString(2));
+    return true;
+  }
+  if (message->GetName() == PhHelperScripts::kDrawn) {
+    // Drawn before word of it came, and maybe not again.
+    if (!std::exchange(_everDrawn, true))
+      _browser->GetHost()->Invalidate(PET_VIEW);
     return true;
   }
   if (message->GetName() == PhHelperScripts::kMessage) {
