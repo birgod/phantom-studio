@@ -258,9 +258,12 @@ private:
   int play(float *out, int from, int to, int channels) {
     if (_jumped.exchange(false))
       jump();
-    double phase =
-        std::max(0.0, _phase.load(std::memory_order_acquire) +
-                          _nudged.exchange(0.0, std::memory_order_acq_rel));
+    double before = _phase.load(std::memory_order_acquire);
+    // Paused since this block began, and maybe put there to be paused at.
+    if (_paused.load(std::memory_order_acquire))
+      return 0;
+    double phase = std::max(
+        0.0, before + _nudged.exchange(0.0, std::memory_order_acq_rel));
     const double step = moves();
     // It stands still, which is not heard.
     if (step <= 0.0) {
@@ -297,7 +300,8 @@ private:
       _toldStep.store(step, std::memory_order_relaxed);
       _told.fetch_add(1, std::memory_order_release);
     }
-    _phase.store(phase, std::memory_order_release);
+    // Put elsewhere meanwhile, it goes on from there.
+    _phase.compare_exchange_strong(before, phase, std::memory_order_acq_rel);
     if (f > from) {
       const float *last = out + static_cast<size_t>(f - 1) * channels;
       _lastChannels = std::min(channels, kMaxChannels);

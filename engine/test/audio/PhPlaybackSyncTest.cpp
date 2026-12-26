@@ -10,6 +10,7 @@
 #include <audio/PhAudioPlayer.hpp>
 #include <audio/PhMusicalClock.hpp>
 #include <audio/device/PhAudioServer.hpp>
+#include <audio/device/PhAudioSource.hpp>
 #include <audio/device/PhNullAudioBackend.hpp>
 #include <core/PhImage.hpp>
 #include <graph/PhGraphPort.hpp>
@@ -28,6 +29,7 @@
 #include <scene/graph/PhGraphScene.hpp>
 #include <scene/graph/nodes/scene/PhTransportNode.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -932,6 +934,47 @@ TEST_F(PhPlaybackSyncTest, AClipGoesWithTheTempoOfTheMusic) {
                   1e-5)
           << frame - faster;
   music.setTempo(120.0);
+}
+
+// Told where to be while the device thread is in the middle of a block, that
+// is where it is once the block is over.
+TEST_F(PhPlaybackSyncTest, AClipIsWhereItWasPutWhileABlockWasRead) {
+  PhAudioPlayer player;
+  player.setAutoRegister(false); // read here, by a thread of its own
+  player.setClip(rampClip(rate));
+  player.setLoop(true);
+  player.open();
+  std::atomic<bool> running{true};
+  std::atomic<int> blocks{0};
+  std::thread device([&] {
+    std::vector<float> out(kBlock * 2);
+    while (running) {
+      player.voice()->read(out.data(), kBlock, 2);
+      ++blocks;
+    }
+  });
+  const auto waitForBlocks = [&](int count) {
+    for (const int end = blocks + count; blocks < end;)
+      std::this_thread::yield();
+  };
+  int cues = 0, stops = 0;
+  for (int i = 0; i < 200; ++i) {
+    player.seek(0.8);
+    player.play();
+    waitForBlocks(2);
+    player.cue(0.25);
+    waitForBlocks(2);
+    cues += std::abs(player.position() - 0.25) < 1.0 / rate;
+    player.play();
+    waitForBlocks(2);
+    player.stop();
+    waitForBlocks(2);
+    stops += player.playbackState() == PhPlaybackState::Stopped;
+  }
+  running = false;
+  device.join();
+  EXPECT_EQ(cues, 200);
+  EXPECT_EQ(stops, 200);
 }
 
 // Round a part of it: what is before that is heard once, and it is the sample
