@@ -31,6 +31,8 @@ public:
   enum class Order { Forward, Backward, FromMiddle, ToMiddle, Random };
   // Over a range, from its start to its end.
   enum class Falloff { Square, RampUp, RampDown, Triangle, Round, Smooth };
+  // Where on an outline the part of it is that is drawn.
+  enum class DrawnFrom { Start, Middle, End };
 
   Unit unit() const { return _unit; }
   void setUnit(Unit unit) { change(_unit, unit, "unit"); }
@@ -117,6 +119,18 @@ public:
     change(_outlineColor, color, "outlineColor");
   }
 
+  // How much of each is drawn: its outline first, which is all there at
+  // kOutlined, and then what is inside of it. 1 is all.
+  static constexpr float kOutlined = 0.6f;
+  float drawn() const { return _drawn; }
+  void setDrawn(float part);
+  DrawnFrom drawnFrom() const { return _drawnFrom; }
+  void setDrawnFrom(DrawnFrom from) { change(_drawnFrom, from, "drawnFrom"); }
+  // Of that line in pixels of the layer, where the text has none of its own: it
+  // is as the letter is, and gone once that is there. 0 goes by the font size.
+  float drawnWidth() const { return _drawnWidth; }
+  void setDrawnWidth(float width);
+
   bool hasLiveContent() const override;
   void onRewind() override;
   void lookAround() override;
@@ -138,6 +152,10 @@ public:
     PhColor outlineColor;
     // Where the middle of its foot is, wherever it is moved from there.
     PhVector2f middle{0.0f, 0.0f};
+    // As drawn() has it, and the others where that is less than 1.
+    float drawn = 1.0f;
+    DrawnFrom drawnFrom = DrawnFrom::Start;
+    float drawnWidth = 0.0f;
   };
   // One for each glyph of the layout, as all of them together have it.
   static std::vector<Letter>
@@ -158,7 +176,8 @@ private:
     Spacing,
     Opacity,
     Color,
-    OutlineColor
+    OutlineColor,
+    Drawn
   };
 
   bool isDone() const;
@@ -188,5 +207,7 @@ private:
   PhColor _color{1.0f, 0.5f, 0.0f, 1.0f};
   bool _recolorsOutline = false;
   PhColor _outlineColor{1.0f, 0.5f, 0.0f, 1.0f};
+  float _drawn = 1.0f, _drawnWidth = 0.0f;
+  DrawnFrom _drawnFrom = DrawnFrom::Start;
   PhContentPace _playing, _wiggling;
 };

@@ -951,3 +951,107 @@ TEST(PhTextOutlineTest, FadesAndIsColouredWithItsLetter) {
   EXPECT_EQ(text->overlays()[0].shape->layout, PhVertexLayout2d::PosPaint);
   EXPECT_LT(text->overlays()[0].shape->indices.size(), both);
 }
+
+// First the line around it and then what is inside.
+TEST(PhTextOutlineTest, IsDrawnAndThenFilled) {
+  using From = Animator::DrawnFrom;
+  Animator animator;
+  animator.setOverlap(0.0f);
+  animator.setEasing(PhTweenEasing::Linear);
+  animator.setDrawn(0.0f);
+  animator.setDrawnFrom(From::End);
+  animator.setDrawnWidth(3.0f);
+  animator.setProgress(0.75f);
+  auto letters = arranged(U"ab", {&animator});
+  EXPECT_FLOAT_EQ(letters[0].drawn, 1.0f);
+  EXPECT_FLOAT_EQ(letters[1].drawn, 0.5f);
+  EXPECT_EQ(letters[1].drawnFrom, From::End);
+  EXPECT_FLOAT_EQ(letters[1].drawnWidth, 3.0f);
+  EXPECT_EQ(letters[1].color, letters[0].color);
+  Animator other;
+  other.setOverlap(1.0f);
+  other.setDrawn(0.5f);
+  letters = arranged(U"ab", {&animator, &other});
+  EXPECT_FLOAT_EQ(letters[1].drawn, 0.25f) << "each has its part";
+  animator.setDrawn(std::numeric_limits<float>::quiet_NaN());
+  animator.setDrawnWidth(std::numeric_limits<float>::infinity());
+  EXPECT_FLOAT_EQ(animator.drawn(), 0.0f);
+  EXPECT_FLOAT_EQ(animator.drawnWidth(), 3.0f);
+
+  if (findFont().empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  PhLayer layer("Text");
+  auto text = addText(layer, "I");
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f);
+  text->setColor(red);
+  auto mover = addAnimator(layer);
+  mover->setOverlap(1.0f);
+  mover->setDrawnWidth(4.0f);
+  const PhVector2f size = text->contentSize();
+  struct Seen {
+    float area = 0.0f, least = 1e9f, most = -1e9f, alpha = 0.0f;
+  };
+  // What there is of a shape in pixels, and how opaque it is.
+  const auto seen = [&](const PhShape2d *shape) {
+    Seen all;
+    if (!shape || shape->empty())
+      return all;
+    const size_t stride = shape->floatsPerVertex();
+    const auto at = [&](size_t i) {
+      const float *v = &shape->vertices[shape->indices[i] * stride];
+      return PhVector2f(v[0] * size.x(), v[1] * size.y());
+    };
+    for (size_t i = 0; i + 2 < shape->indices.size(); i += 3) {
+      const PhVector2f a(at(i + 1) - at(i)), b(at(i + 2) - at(i));
+      all.area += std::abs(a.x() * b.y() - a.y() * b.x()) * 0.5f;
+      all.least =
+          std::min({all.least, at(i).y(), at(i + 1).y(), at(i + 2).y()});
+      all.most = std::max({all.most, at(i).y(), at(i + 1).y(), at(i + 2).y()});
+    }
+    all.alpha = shape->layout == PhVertexLayout2d::PosPaint
+                    ? shape->vertices[stride - 1]
+                    : 1.0f;
+    return all;
+  };
+  const auto lineAt = [&](float drawn) {
+    mover->setDrawn(drawn);
+    text->onUpdateContent();
+    return text->overlays().empty() ? Seen() : seen(text->overlays()[0].shape);
+  };
+  const auto inside = [&] { return seen(text->shape()); };
+
+  EXPECT_FLOAT_EQ(lineAt(1.0f).area, 0.0f) << "it has no outline of its own";
+  const Seen whole = inside();
+  EXPECT_FLOAT_EQ(lineAt(0.0f).area, 0.0f);
+  EXPECT_FLOAT_EQ(inside().area, 0.0f);
+  const Seen all = lineAt(0.6f);
+  EXPECT_FLOAT_EQ(inside().area, 0.0f) << "only its outline";
+  EXPECT_FLOAT_EQ(all.alpha, 1.0f);
+  EXPECT_NEAR(all.most - all.least, whole.most - whole.least + 4.0f, 0.1f);
+  for (const From from : {From::Start, From::Middle, From::End}) {
+    mover->setDrawnFrom(from);
+    // With a round end on either side of it, and a corner here and there.
+    EXPECT_NEAR(lineAt(0.3f).area, all.area * 0.5f + 12.6f, 8.0f);
+    EXPECT_NEAR(lineAt(0.5999f).area, all.area, 8.0f) << "nothing jumps";
+    EXPECT_FLOAT_EQ(inside().area, 0.0f);
+  }
+  EXPECT_LT(lineAt(0.8f).alpha, 1.0f);
+  EXPECT_NEAR(inside().alpha, 0.5f, 1e-5f);
+  EXPECT_NEAR(inside().area, whole.area, 0.1f);
+
+  // The two parts of the line from either end are all of it.
+  mover->setDrawnFrom(From::Start);
+  const Seen first = lineAt(0.3f);
+  mover->setDrawnFrom(From::End);
+  const Seen last = lineAt(0.3f);
+  EXPECT_NEAR(std::max(first.most, last.most), all.most, 0.1f);
+  EXPECT_NEAR(std::min(first.least, last.least), all.least, 0.1f);
+
+  // One with an outline has that drawn, in its colour, and keeps it.
+  text->setOutlineWidth(8.0f);
+  EXPECT_NEAR(lineAt(0.6f).area, all.area * 2.0f, 40.0f);
+  EXPECT_EQ(text->overlays()[0].shape->layout, PhVertexLayout2d::Pos);
+  EXPECT_FLOAT_EQ(lineAt(0.8f).alpha, 1.0f);
+  EXPECT_GT(lineAt(1.0f).area, all.area);
+  EXPECT_FLOAT_EQ(lineAt(0.0f).area, 0.0f);
+}

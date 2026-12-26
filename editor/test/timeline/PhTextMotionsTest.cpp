@@ -180,11 +180,32 @@ TEST(PhTextMotions, EachIsSetUpForItsText) {
       const double takes =
           setup.seconds / (1.0 + (count - 1) * (1.0 - animator.overlap()));
       EXPECT_NEAR(takes, each.each, 1e-3 * each.each + 1e-4);
-      EXPECT_TRUE(animator.opacity() == 0.0f || animator.scale().x() == 0.0f)
+      EXPECT_TRUE(animator.opacity() == 0.0f || animator.scale().x() == 0.0f ||
+                  animator.drawn() == 0.0f)
           << "to be seen before it is there";
     }
   }
   EXPECT_EQ(PhTextMotions::find("none"), nullptr);
+}
+
+TEST(PhTextMotions, DrawsTheLineAroundALetterOnAndOff) {
+  PhTextLayerComponent text;
+  text.setText("Title");
+  const auto from = [&](const char *id) {
+    const auto setup = PhTextMotions::setupOf(motion(id), Unit::Letters, text);
+    EXPECT_FLOAT_EQ(setup.animator->drawn(), 0.0f) << id;
+    EXPECT_FLOAT_EQ(setup.animator->opacity(), 1.0f) << id;
+    return setup.animator->drawnFrom();
+  };
+  using From = Animator::DrawnFrom;
+  EXPECT_EQ(from("drawOn"), From::Start);
+  EXPECT_EQ(from("drawOnMiddle"), From::Middle);
+  // The way it came, and back again.
+  EXPECT_EQ(from("drawOff"), From::End);
+  EXPECT_EQ(from("drawBack"), From::Start);
+  EXPECT_FLOAT_EQ(PhTextMotions::setupOf(motion("riseIn"), Unit::Letters, text)
+                      .animator->drawn(),
+                  1.0f);
 }
 
 // What comes in is hidden before that, unless it was there already.

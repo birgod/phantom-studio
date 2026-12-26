@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <unordered_map>
 #include <utility>
@@ -41,6 +42,89 @@ PhGlyphMesh lineAround(const PhGlyphContours &contours, float width,
   }
   auto [points, indices] = PhOutlines::triangles(rings, false);
   return {std::move(points), std::move(indices)};
+}
+
+// Without points of its curves that are no further than `off` from the line
+// between those that stay.
+PhOutlines::Outline thinned(const PhOutlines::Outline &ring, float off) {
+  constexpr size_t kLongest = 64; // of such a line, in points
+  const size_t count = ring.size();
+  PhOutlines::Outline kept;
+  for (size_t from = 0, to; from < count; from = to) {
+    kept.push_back(ring[from]);
+    const PhVector2f &a = ring[from];
+    const auto isStraight = [&](size_t end) {
+      const PhVector2f along(ring[end % count] - a);
+      const float length = along.norm();
+      for (size_t i = from + 1; i < end; ++i) {
+        const PhVector2f there(ring[i] - a);
+        const float far = there.dot(along);
+        if (!(far >= 0.0f && far <= length * length) ||
+            std::abs(there.x() * along.y() - there.y() * along.x()) >
+                off * length)
+          return false;
+      }
+      return length > 0.0f;
+    };
+    for (to = from + 1;
+         to < count && to < from + kLongest && isStraight(to + 1);)
+      ++to;
+  }
+  return kept.size() < 3 ? ring : kept;
+}
+
+// What lies between two places on the way around a ring, 0 to 1 of its length.
+PhOutlines::Outline cut(const PhOutlines::Outline &ring, float from, float to) {
+  std::vector<float> far = {0.0f}; // of each point, and of the first again
+  for (size_t i = 0; i < ring.size(); ++i)
+    far.push_back(far.back() + (ring[(i + 1) % ring.size()] - ring[i]).norm());
+  const float begins = from * far.back(), ends = to * far.back();
+  PhOutlines::Outline piece;
+  for (size_t i = 0; i < ring.size(); ++i) {
+    const PhVector2f &a = ring[i], &b = ring[(i + 1) % ring.size()];
+    const float length = far[i + 1] - far[i];
+    if (!(length > 0.0f) || far[i + 1] <= begins || far[i] >= ends)
+      continue;
+    const auto at = [&](float there) {
+      return PhVector2f(a + (b - a) * ((there - far[i]) / length));
+    };
+    if (piece.empty())
+      piece.push_back(far[i] >= begins ? a : at(begins));
+    piece.push_back(far[i + 1] <= ends ? b : at(ends));
+  }
+  return piece;
+}
+
+// The same as lineAround of so much of each of the edges.
+PhGlyphMesh lineAlong(const PhGlyphContours &edges, float part,
+                      PhTextAnimatorLayerComponent::DrawnFrom from, float width,
+                      PhOutlines::Pen::Join join, float off) {
+  using From = PhTextAnimatorLayerComponent::DrawnFrom;
+  PhOutlines::Pen pen;
+  pen.width = width;
+  pen.join = join;
+  pen.cap = PhOutlines::Pen::Cap::Round;
+  pen.tolerance = off;
+  const float begins = from == From::Start ? 0.0f
+                       : from == From::End ? 1.0f - part
+                                           : 0.5f - part * 0.5f;
+  std::vector<PhOutlines::Outline> all;
+  for (const PhOutlines::Outline &ring : edges)
+    if (const auto piece = cut(ring, begins, begins + part); piece.size() > 1)
+      std::ranges::move(PhOutlines::around(piece, false, pen),
+                        std::back_inserter(all));
+  auto [points, indices] = PhOutlines::triangles(all, false);
+  return {std::move(points), std::move(indices)};
+}
+
+// Each takes as long as some ten thousands of pixels do.
+template <typename Work> void eachLetter(size_t count, const Work &work) {
+  constexpr int kPixelsOfALetter = 25000;
+  const int most = static_cast<int>(std::min<size_t>(count, 50000));
+  phParallelRows(kPixelsOfALetter, most, [&](int first, int last) {
+    for (int i = first; i < last; ++i)
+      work(static_cast<size_t>(i));
+  });
 }
 
 } // namespace
@@ -101,7 +185,21 @@ struct PhTextLayerComponent::Impl {
     Join join = Join::Round;
     std::unordered_map<PhGlyph, PhGlyphMesh> of;
   } lines;
-  void makeLines(); // of all letters of the layout
+  // Of all letters of the layout, or of those of them that `letters` has with
+  // their whole outline and not yet all of what is inside.
+  void
+  makeLines(float width,
+            std::span<const PhTextAnimatorLayerComponent::Letter> letters = {});
+  // The edges of those of which a part is drawn, for a font size of 1.
+  struct Edges {
+    std::shared_ptr<const PhFontFace> face;
+    float off = 0.0f; // at most
+    std::unordered_map<PhGlyph, PhGlyphContours> of;
+  } edges;
+  // The line so far around each letter that is on its way, of that width.
+  std::unordered_map<size_t, PhGlyphMesh>
+  makeParts(std::span<const PhTextAnimatorLayerComponent::Letter> letters,
+            float width);
 
   std::vector<const PhTextAnimatorLayerComponent *> animators;
   const PhTextPathLayerComponent *path = nullptr; // with one to run along
@@ -117,24 +215,63 @@ struct PhTextLayerComponent::Impl {
   bool wraps() const { return wrapLength > 0.0f && !path; }
 };
 
-void PhTextLayerComponent::Impl::makeLines() {
-  const float width = outlineWidth / static_cast<float>(fontSize);
+void PhTextLayerComponent::Impl::makeLines(
+    float width,
+    std::span<const PhTextAnimatorLayerComponent::Letter> letters) {
+  width /= static_cast<float>(fontSize);
   if (lines.face != laidOutWith || lines.width != width ||
       lines.join != outlineJoin)
     lines = {laidOutWith, width, outlineJoin, {}};
   std::vector<std::pair<const PhGlyphContours *, PhGlyphMesh *>> missing;
-  for (const PhPositionedGlyph &glyph : layout.glyphs)
-    if (const auto [at, isNew] = lines.of.try_emplace(glyph.glyph); isNew)
-      missing.emplace_back(&laidOutWith->glyphContours(glyph.glyph),
-                           &at->second);
-  // Where the width moves that is all of them in every frame, and each takes
-  // as long as some ten thousands of pixels do.
-  constexpr int kPixelsOfALetter = 25000;
-  const int count = static_cast<int>(std::min<size_t>(missing.size(), 50000));
-  phParallelRows(kPixelsOfALetter, count, [&](int first, int last) {
-    for (int i = first; i < last; ++i)
-      *missing[i].second = lineAround(*missing[i].first, width, outlineJoin);
+  for (size_t i = 0; i < layout.glyphs.size(); ++i) {
+    if (!letters.empty() &&
+        (letters[i].drawn < PhTextAnimatorLayerComponent::kOutlined ||
+         letters[i].drawn >= 1.0f))
+      continue;
+    const PhGlyph glyph = layout.glyphs[i].glyph;
+    if (const auto [at, isNew] = lines.of.try_emplace(glyph); isNew)
+      missing.emplace_back(&laidOutWith->glyphContours(glyph), &at->second);
+  }
+  // Where the width moves that is all of them in every frame.
+  eachLetter(missing.size(), [&](size_t i) {
+    *missing[i].second = lineAround(*missing[i].first, width, outlineJoin);
   });
+}
+
+std::unordered_map<size_t, PhGlyphMesh> PhTextLayerComponent::Impl::makeParts(
+    std::span<const PhTextAnimatorLayerComponent::Letter> letters,
+    float width) {
+  width /= static_cast<float>(fontSize);
+  // Less than can be seen, as they are made anew in every frame, and that takes
+  // ten times as long with all the points a letter has.
+  const float off =
+      std::clamp(0.0625f / static_cast<float>(fontSize), 1e-4f, 1e-3f);
+  if (edges.face != laidOutWith || edges.off != off)
+    edges = {laidOutWith, off, {}};
+  std::unordered_map<size_t, PhGlyphMesh> parts;
+  std::vector<std::pair<size_t, PhGlyphMesh *>> under;
+  std::vector<std::pair<const PhGlyphContours *, PhGlyphContours *>> missing;
+  for (size_t i = 0; i < letters.size(); ++i) {
+    if (letters[i].drawn <= 0.0f ||
+        letters[i].drawn >= PhTextAnimatorLayerComponent::kOutlined)
+      continue;
+    under.emplace_back(i, &parts[i]);
+    const PhGlyph glyph = layout.glyphs[i].glyph;
+    if (const auto [at, isNew] = edges.of.try_emplace(glyph); isNew)
+      missing.emplace_back(&laidOutWith->glyphContours(glyph), &at->second);
+  }
+  eachLetter(missing.size(), [&](size_t i) {
+    for (const auto &ring : PhOutlines::enclosed(*missing[i].first))
+      missing[i].second->push_back(thinned(ring, off));
+  });
+  eachLetter(under.size(), [&](size_t i) {
+    const auto &[which, mesh] = under[i];
+    const auto &letter = letters[which];
+    *mesh = lineAlong(edges.of.at(layout.glyphs[which].glyph),
+                      letter.drawn / PhTextAnimatorLayerComponent::kOutlined,
+                      letter.drawnFrom, width, outlineJoin, off);
+  });
+  return parts;
 }
 
 PhTextLayerComponent::PhTextLayerComponent() : _impl(std::make_unique<Impl>()) {
@@ -543,7 +680,7 @@ void PhTextLayerComponent::rebuild() {
   };
 
   if (hasLine)
-    _impl->makeLines();
+    _impl->makeLines(_impl->outlineWidth);
   if (_impl->animators.empty() && !_impl->path && !_impl->counted) {
     for (const PhPositionedGlyph &pg : layout.glyphs) {
       const auto &[a, b, c, d] = pg.shape;
@@ -574,6 +711,34 @@ void PhTextLayerComponent::rebuild() {
     _impl->path->lead(letters, text,
                       {-pivot.x() * cw, (1.0f - pivot.y()) * ch - top});
   }
+  // Those of which only a part is drawn are without what is inside, and in a
+  // text with no outline have a line of their own until that is there.
+  const auto unfinished = std::ranges::find_if(
+      letters, [](const auto &letter) { return letter.drawn < 1.0f; });
+  std::unordered_map<size_t, PhGlyphMesh> begun;
+  if (unfinished != letters.end()) {
+    const float width = hasLine ? _impl->outlineWidth
+                        : unfinished->drawnWidth > 0.0f
+                            ? unfinished->drawnWidth
+                            : std::max(fs / 40.0f, 1.0f);
+    begun = _impl->makeParts(letters, width);
+    if (!hasLine)
+      _impl->makeLines(width, letters);
+    constexpr float kOutlined = PhTextAnimatorLayerComponent::kOutlined;
+    for (auto &letter : letters) {
+      const float inside =
+          std::max((letter.drawn - kOutlined) / (1.0f - kOutlined), 0.0f);
+      if (!hasLine) {
+        letter.outlineColor = letter.color;
+        letter.outlineColor.a *= 1.0f - inside * inside;
+      }
+      if (letter.drawn <= 0.0f)
+        letter.outlineColor.a = 0.0f;
+      letter.color.a *= inside;
+    }
+    if (!hasLine)
+      _impl->outline.layout = PhVertexLayout2d::PosPaint;
+  }
   // Those with colours of their own have them in the shape.
   if (std::ranges::any_of(
           letters, [&](const auto &letter) { return letter.color != color(); }))
@@ -588,7 +753,8 @@ void PhTextLayerComponent::rebuild() {
     _impl->parts.push_back(PhVectorTransforms::kIdentity);
   const float descent = font.metrics().descent;
   for (size_t i = 0; i < letters.size(); ++i) {
-    const auto &[places, own, line, middle] = letters[i];
+    const auto &places = letters[i].places;
+    const PhColor &own = letters[i].color, &line = letters[i].outlineColor;
     if (!std::ranges::all_of(places, [](float m) { return std::isfinite(m); }))
       continue;
     const PhGlyph letter = layout.glyphs[i].glyph;
@@ -611,9 +777,13 @@ void PhTextLayerComponent::rebuild() {
     }
     if (_impl->shape.layout == PhVertexLayout2d::Pos || own.a > 0.0f)
       put(_impl->shape, font.glyphMesh(letter), places, own);
-    if (hasLine &&
-        (_impl->outline.layout == PhVertexLayout2d::Pos || line.a > 0.0f))
-      put(_impl->outline, _impl->lines.of.at(letter), places, line);
+    if ((hasLine || unfinished != letters.end()) &&
+        (_impl->outline.layout == PhVertexLayout2d::Pos || line.a > 0.0f)) {
+      const auto part = begun.find(i);
+      put(_impl->outline,
+          part != begun.end() ? part->second : _impl->lines.of.at(letter),
+          places, line);
+    }
   }
   if (!_impl->path || _impl->parts.empty())
     return;

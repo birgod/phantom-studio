@@ -112,6 +112,21 @@ const std::vector<Motion> &motions() {
        .easing = EaseOutExpo,
        .opacity = 0.0f,
        .types = true},
+      {.id = "drawOn",
+       .name = "Draw On",
+       .kind = Kind::In,
+       .each = 1.2,
+       .after = 0.08,
+       .easing = EaseInOutSine,
+       .drawn = 0.0f},
+      {.id = "drawOnMiddle",
+       .name = "Draw On from the Middle",
+       .kind = Kind::In,
+       .each = 1.2,
+       .after = 0.08,
+       .easing = EaseInOutSine,
+       .drawn = 0.0f,
+       .drawnFrom = Animator::DrawnFrom::Middle},
       {.id = "gatherIn",
        .name = "Gather",
        .kind = Kind::In,
@@ -193,6 +208,21 @@ const std::vector<Motion> &motions() {
        .opacity = 0.0f,
        .order = Order::Backward,
        .types = true},
+      {.id = "drawOff",
+       .name = "Draw Off",
+       .kind = Kind::Out,
+       .each = 1.0,
+       .after = 0.06,
+       .easing = EaseInOutSine,
+       .drawn = 0.0f,
+       .drawnFrom = Animator::DrawnFrom::End},
+      {.id = "drawBack",
+       .name = "Draw Back",
+       .kind = Kind::Out,
+       .each = 1.0,
+       .after = 0.06,
+       .easing = EaseInOutSine,
+       .drawn = 0.0f},
       {.id = "scatterOut",
        .name = "Scatter",
        .kind = Kind::Out,
@@ -421,6 +451,8 @@ Setup setupOf(const Motion &motion, Unit unit,
   animator.setOpacity(motion.opacity);
   animator.setLetterSpacing(motion.spacing * size);
   animator.setRecolors(motion.recolors);
+  animator.setDrawn(motion.drawn);
+  animator.setDrawnFrom(motion.drawnFrom);
 
   const int count = std::max(countOf(text, animator.unit()), 1);
   const double after = motion.after * pauseOf(unit);

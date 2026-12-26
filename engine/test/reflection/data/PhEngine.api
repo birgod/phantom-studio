@@ -7911,6 +7911,9 @@ type SceneComposite.TextAnimatorLayerComponent : LayerComponent
   property amount: float
   property anchor: Vector2f
   property color: Color
+  property drawn: float
+  property drawnFrom: TextAnimatorDrawnFrom
+  property drawnWidth: float [px]
   property duration: float [s]
   property easing: TweenEasing
   property end: float
@@ -8583,6 +8586,7 @@ enum TensorLayout: NCHW=1 NHWC=2
 enum TestPatternArea: All=0 TopLeft=1 TopRight=2 BottomLeft=3 BottomRight=4
 enum TestPatternKind: Black=0 White=1 GrayCode=2 CircleGrid=3 Color=4 Crosshair=5
 enum TextAlign: Left=0 Center=1 Right=2
+enum TextAnimatorDrawnFrom: Start=0 Middle=1 End=2
 enum TextAnimatorFalloff: Square=0 RampUp=1 RampDown=2 Triangle=3 Round=4 Smooth=5
 enum TextAnimatorOrder: Forward=0 Backward=1 FromMiddle=2 ToMiddle=3 Random=4
 enum TextAnimatorSelection: Sequence=0 Range=1

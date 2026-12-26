@@ -162,6 +162,14 @@ void Animator::setWiggleSpeed(float speed) {
 void Animator::setOpacity(float opacity) {
   change(_opacity, std::clamp(opacity, 0.0f, 1.0f), "opacity");
 }
+void Animator::setDrawn(float part) {
+  if (std::isfinite(part))
+    change(_drawn, std::clamp(part, 0.0f, 1.0f), "drawn");
+}
+void Animator::setDrawnWidth(float width) {
+  if (std::isfinite(width))
+    change(_drawnWidth, std::max(width, 0.0f), "drawnWidth");
+}
 
 // ── Time ─────────────────────────────────────────────────────────────────────
 
@@ -316,9 +324,14 @@ Animator::arranged(const Text &text,
         places[5] = (glyph.y + glyph.along) * size - along[i];
       }
       const float base = glyph.baseline * size;
-      letters[i] = {places, text.color, text.outlineColor,
+      letters[i] = {places,
+                    text.color,
+                    text.outlineColor,
                     isVertical ? PhVector2f(base, -middle)
-                               : PhVector2f(middle, base)};
+                               : PhVector2f(middle, base),
+                    1.0f,
+                    DrawnFrom::Start,
+                    0.0f};
     }
   }
 
@@ -373,6 +386,19 @@ Animator::arranged(const Text &text,
                 {1.0f + (animator._scale.x() - 1.0f) * larger,
                  1.0f + (animator._scale.y() - 1.0f) * larger}));
       }
+      if (animator._drawn < 1.0f)
+        for (size_t i = 0; i < count; ++i) {
+          if (of.of[i] < 0)
+            continue;
+          const float by =
+              std::lerp(1.0f, animator._drawn,
+                        std::clamp(part(of.of[i], Channel::Drawn), 0.0f, 1.0f));
+          if (by >= 1.0f)
+            continue;
+          letters[i].drawn *= by;
+          letters[i].drawnFrom = animator._drawnFrom;
+          letters[i].drawnWidth = animator._drawnWidth;
+        }
       if (animator._opacity == 1.0f && !animator._recolors &&
           !animator._recolorsOutline)
         continue;
@@ -469,6 +495,11 @@ PH_REGISTRATION {
       .value("Triangle", Falloff::Triangle)
       .value("Round", Falloff::Round)
       .value("Smooth", Falloff::Smooth)
+      .endEnum()
+      .beginEnum<Animator::DrawnFrom>("TextAnimatorDrawnFrom")
+      .value("Start", Animator::DrawnFrom::Start)
+      .value("Middle", Animator::DrawnFrom::Middle)
+      .value("End", Animator::DrawnFrom::End)
       .endEnum()
       .property("unit", &Animator::unit, &Animator::setUnit)
       .meta(PhMeta::Description,
@@ -584,6 +615,23 @@ PH_REGISTRATION {
                 &Animator::setOutlineColor)
       .meta(PhMeta::EditorVisibleWhen, "recolorOutline")
       .meta(PhMeta::EditorVisibleEquals, true)
+      .property("drawn", &Animator::drawn, &Animator::setDrawn)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How much of each is drawn. At 0 there is nothing, at 0.6 its "
+            "outline, and from there on what is inside comes.")
+      .property("drawnFrom", &Animator::drawnFrom, &Animator::setDrawnFrom)
+      .meta(PhMeta::Description,
+            "Where the line around a letter begins to be drawn. One that "
+            "leaves from the end runs off the way it was drawn.")
+      .property("drawnWidth", &Animator::drawnWidth, &Animator::setDrawnWidth)
+      .meta(PhMeta::Unit, "px")
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "Of that line, if the text has no outline of its own: it is as the "
+            "letter is, and gone once that is there. 0 goes by the font size.")
       .property("wiggle", &Animator::wiggle, &Animator::setWiggle)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
