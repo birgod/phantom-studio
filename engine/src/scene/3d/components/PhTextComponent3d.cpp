@@ -83,11 +83,11 @@ void PhTextComponent3d::makeLetters(const PhTextLayout &layout) {
   };
   std::vector<Work> work;
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    const auto [made, isNew] = _letters.try_emplace(glyph.codepoint);
+    const auto [made, isNew] = _letters.try_emplace(glyph.glyph);
     if (!isNew)
       continue;
     Work &one =
-        work.emplace_back(_face->glyphContours(glyph.codepoint), &made->second);
+        work.emplace_back(_face->glyphContours(glyph.glyph), &made->second);
     for (PhMeshExtrude::Outline &outline : one.outlines)
       for (PhVector2f &point : outline)
         point = {point.x() * _size, point.y() * _size};
@@ -139,9 +139,9 @@ PhTextComponent3d::pieces() {
   makeLetters(layout);
   const Corner corner = cornerOf(layout);
   auto letters = std::make_shared<Pieces>();
-  std::unordered_map<char32_t, uint32_t> shapes;
+  std::unordered_map<PhGlyph, uint32_t> shapes;
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    Letter &letter = _letters.at(glyph.codepoint);
+    Letter &letter = _letters.at(glyph.glyph);
     if (letter.solid.faces.empty())
       continue;
     if (!letter.mesh) {
@@ -160,7 +160,7 @@ PhTextComponent3d::pieces() {
           PhMeshExtrude::meshOf(solid, _ownSides ? 1 : 0));
     }
     const auto [shape, isNew] = shapes.try_emplace(
-        glyph.codepoint, static_cast<uint32_t>(letters->shapes.size()));
+        glyph.glyph, static_cast<uint32_t>(letters->shapes.size()));
     if (isNew)
       letters->shapes.push_back(letter.mesh);
     letters->shapeOf.push_back(shape->second);
@@ -183,17 +183,19 @@ PhMeshModifierComponent3d::Mesh PhTextComponent3d::modify(const Mesh &) {
 
   makeLetters(layout);
 
-  std::unordered_set<char32_t> used;
-  size_t vertexCount = 0, faceCount = 0, sideCount = 0, missing = 0;
+  std::unordered_set<PhGlyph> used;
+  size_t vertexCount = 0, faceCount = 0, sideCount = 0;
+  std::unordered_set<char32_t> absent;
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    const PhMeshExtrude::Solid &solid = _letters.at(glyph.codepoint).solid;
+    const PhMeshExtrude::Solid &solid = _letters.at(glyph.glyph).solid;
     vertexCount += solid.vertices.size();
     faceCount += solid.faces.size();
     sideCount += solid.sides.size();
-    if (used.insert(glyph.codepoint).second &&
-        !_face->hasGlyph(glyph.codepoint))
-      ++missing;
+    used.insert(glyph.glyph);
+    if (glyph.glyph == PhGlyph{})
+      absent.insert(glyph.codepoint);
   }
+  const size_t missing = absent.size();
   // A text of ever other letters does not keep them all.
   constexpr size_t kMostKept = 256;
   if (_letters.size() > std::max(kMostKept, used.size()))
@@ -216,7 +218,7 @@ PhMeshModifierComponent3d::Mesh PhTextComponent3d::modify(const Mesh &) {
   whole.faces.reserve(faceCount);
   whole.sides.reserve(sideCount);
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    const PhMeshExtrude::Solid &solid = _letters.at(glyph.codepoint).solid;
+    const PhMeshExtrude::Solid &solid = _letters.at(glyph.glyph).solid;
     const auto first = static_cast<uint32_t>(whole.vertices.size());
     const float x = left + glyph.x * _size, y = baseline + glyph.y * _size;
     for (PhMesh3d::Vertex vertex : solid.vertices) {

@@ -160,11 +160,9 @@ void addMark(PhLaserLines &lines, const PhDrawing::Mark &mark,
       break;
     // Where PhPaintMesh::textAt has them.
     const PhTextLayout layout = phLayoutText(*face, mark.text, mark.align);
-    float last = 0.0f;
-    for (const PhPositionedGlyph &glyph : layout.glyphs)
-      last = std::min(last, glyph.y);
     const PhFontMetrics &metrics = face->metrics();
-    const float middle = (metrics.ascent + metrics.descent + last) * 0.5f;
+    const float middle =
+        (metrics.ascent + metrics.descent + layout.lastBaseline) * 0.5f;
     const float left = mark.align == PhTextAlign::Left ? 0.0f
                        : mark.align == PhTextAlign::Center
                            ? layout.width * -0.5f
@@ -182,14 +180,14 @@ void addMark(PhLaserLines &lines, const PhDrawing::Mark &mark,
     };
     for (const PhPositionedGlyph &glyph : layout.glyphs) {
       if (!middles) {
-        for (const auto &contour : face->glyphContours(glyph.codepoint))
+        for (const auto &contour : face->glyphContours(glyph.glyph))
           put(glyph, contour, true);
         continue;
       }
-      const auto [letter, isNew] = middles->try_emplace(glyph.codepoint);
+      const auto [letter, isNew] = middles->try_emplace(glyph.glyph);
       if (isNew)
         letter->second = phLaserMiddle(
-            PhOutlines::enclosed(face->glyphContours(glyph.codepoint)), true);
+            PhOutlines::enclosed(face->glyphContours(glyph.glyph)), true);
       for (const PhLaserWay &way : letter->second)
         put(glyph, way.points, way.closed);
     }

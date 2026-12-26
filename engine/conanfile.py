@@ -24,6 +24,8 @@ class PhantomEngineConan(ConanFile):
         self.requires("openexr/3.5.5")
         self.requires("libyuv/1999")
         self.requires("freetype/2.15.0")
+        self.requires("harfbuzz/15.2.0")
+        self.requires("sheenbidi/3.1.0")
         # Linux uses the system's (engine/CMakeLists.txt says why).
         if self.settings.os != "Linux":
             self.requires("fontconfig/2.18.4")
@@ -54,6 +56,10 @@ class PhantomEngineConan(ConanFile):
         self.options["openjph"].with_executables = False
         self.options["openjph"].with_tiff = False
         self.options["spdlog"].use_std_fmt = True
+        # It reads the fonts itself (PhFontFace).
+        self.options["harfbuzz"].with_freetype = False
+        self.options["harfbuzz"].with_glib = False
+        self.options["harfbuzz"].with_subset = False
         self.options["sdl"].audio = False
         self.options["sdl"].opengl = False
         self.options["sdl"].opengles = False

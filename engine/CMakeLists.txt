@@ -27,6 +27,8 @@ find_package(yaml-cpp REQUIRED CONFIG)
 # their conanfiles do not carry pugixml.
 find_package(pugixml REQUIRED CONFIG GLOBAL)
 find_package(freetype REQUIRED CONFIG)
+find_package(harfbuzz REQUIRED CONFIG)
+find_package(sheenbidi REQUIRED CONFIG)
 # Linux uses the system's fontconfig: Qt loads it into the same process, and it
 # reads the system's fonts.conf and cache, which a copy of another version
 # misreads. Through pkg-config: find_package would also take a Conan-generated
@@ -335,6 +337,8 @@ target_link_libraries(PhEngine
         convection-kernels::convection-kernels
         bcdec::bcdec
         Freetype::Freetype
+        harfbuzz::harfbuzz
+        sheenbidi::sheenbidi
         Fontconfig::Fontconfig
         # Its headers are only for the two files below.
         $<LINK_ONLY:thorvg::internal>

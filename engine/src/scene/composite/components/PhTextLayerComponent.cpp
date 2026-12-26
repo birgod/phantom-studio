@@ -77,7 +77,7 @@ struct PhTextLayerComponent::Impl {
     std::shared_ptr<const PhFontFace> face;
     float width = 0.0f;
     Join join = Join::Round;
-    std::unordered_map<char32_t, PhGlyphMesh> of;
+    std::unordered_map<PhGlyph, PhGlyphMesh> of;
   } lines;
   void makeLines(); // of all letters of the layout
 
@@ -99,8 +99,8 @@ void PhTextLayerComponent::Impl::makeLines() {
     lines = {laidOutWith, width, outlineJoin, {}};
   std::vector<std::pair<const PhGlyphContours *, PhGlyphMesh *>> missing;
   for (const PhPositionedGlyph &glyph : layout.glyphs)
-    if (const auto [at, isNew] = lines.of.try_emplace(glyph.codepoint); isNew)
-      missing.emplace_back(&laidOutWith->glyphContours(glyph.codepoint),
+    if (const auto [at, isNew] = lines.of.try_emplace(glyph.glyph); isNew)
+      missing.emplace_back(&laidOutWith->glyphContours(glyph.glyph),
                            &at->second);
   // Where the width moves that is all of them in every frame, and each takes
   // as long as some ten thousands of pixels do.
@@ -405,9 +405,9 @@ void PhTextLayerComponent::rebuild() {
   if (_impl->animators.empty() && !_impl->path) {
     for (const PhPositionedGlyph &pg : layout.glyphs) {
       const PhVectorTransform places{fs, 0.0f, 0.0f, fs, pg.x * fs, pg.y * fs};
-      put(_impl->shape, font.glyphMesh(pg.codepoint), places, color());
+      put(_impl->shape, font.glyphMesh(pg.glyph), places, color());
       if (hasLine)
-        put(_impl->outline, _impl->lines.of.at(pg.codepoint), places,
+        put(_impl->outline, _impl->lines.of.at(pg.glyph), places,
             outlineColor());
     }
     return;
@@ -436,7 +436,7 @@ void PhTextLayerComponent::rebuild() {
     const auto &[places, own, line, middle] = letters[i];
     if (!std::ranges::all_of(places, [](float m) { return std::isfinite(m); }))
       continue;
-    const char32_t letter = layout.glyphs[i].codepoint;
+    const PhGlyph letter = layout.glyphs[i].glyph;
     _impl->parts.push_back(inLayer(PhVectorTransforms::joined(
         {layout.glyphs[i].advance, 0.0f, 0.0f, font.metrics().ascent - descent,
          0.0f, descent},

@@ -144,20 +144,28 @@ void TextPath::lead(std::span<PhTextAnimatorLayerComponent::Letter> letters,
         put(letters[i], left + letters[i].middle.x());
       continue;
     }
-    const auto half = [&](size_t i) {
-      return glyphs[i].advance * text.fontSize * 0.5f;
+    // Marks go where their letter does.
+    std::vector<size_t> number(end - first, 0);
+    for (size_t i = first + 1; i < end; ++i)
+      number[i - first] = number[i - first - 1] +
+                          (glyphs[i].cluster != glyphs[i - 1].cluster ? 1 : 0);
+    const auto half = [&](size_t of) {
+      float width = 0.0f;
+      for (size_t i = first; i < end; ++i)
+        width += number[i - first] == of ? glyphs[i].advance : 0.0f;
+      return width * text.fontSize * 0.5f;
     };
-    const float begins = letters[first].middle.x() - half(first);
-    const float ends = letters[end - 1].middle.x() + half(end - 1);
+    const float begins = letters[first].middle.x() - half(0);
+    const float ends = letters[end - 1].middle.x() + half(number.back());
     // All the way around, the last one is as far from the first.
     const bool isAround = _along.isClosed() && to - from >= length;
-    const size_t gaps = end - first - (isAround ? 0 : 1);
+    const size_t gaps = number.back() + (isAround ? 1 : 0);
     const float wider =
         gaps > 0 ? (to - from - (ends - begins)) / static_cast<float>(gaps)
                  : 0.0f;
     for (size_t i = first; i < end; ++i)
       put(letters[i], from + _offset * length + letters[i].middle.x() - begins +
-                          wider * static_cast<float>(i - first));
+                          wider * static_cast<float>(number[i - first]));
   }
 }
 

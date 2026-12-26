@@ -206,9 +206,32 @@ std::vector<float> PhPanelPainter::places(const std::string &text,
   if (!_impl->face || points.empty())
     return places;
   const PhTextLayout layout = phLayoutText(*_impl->face, text);
-  for (size_t i = 0; i < std::min(points.size(), layout.glyphs.size()); ++i)
-    places[i] = layout.glyphs[i].x * height;
-  places.back() = layout.width * height;
+  // The characters of a glyph, or of several, lie side by side in it, in the
+  // direction they are read.
+  std::vector<uint32_t> starts;
+  for (const PhPositionedGlyph &glyph : layout.glyphs)
+    starts.push_back(glyph.cluster);
+  std::ranges::sort(starts);
+  float pen = 0.0f;
+  for (size_t i = 0, next; i < layout.glyphs.size(); i = next) {
+    const PhPositionedGlyph &first = layout.glyphs[i];
+    float width = 0.0f;
+    for (next = i; next < layout.glyphs.size() &&
+                   layout.glyphs[next].cluster == first.cluster;
+         ++next)
+      width += layout.glyphs[next].advance;
+    const auto after = std::ranges::upper_bound(starts, first.cluster);
+    const size_t end = after == starts.end() ? points.size() : *after;
+    const auto many = static_cast<float>(end - first.cluster);
+    for (size_t k = first.cluster; k < end; ++k) {
+      const float part = static_cast<float>(k - first.cluster) / many;
+      places[k] =
+          (pen + width * (first.isRightToLeft ? 1.0f - part : part)) * height;
+      if (k + 1 == points.size())
+        places.back() = (pen + (first.isRightToLeft ? 0.0f : width)) * height;
+    }
+    pen += width;
+  }
   return places;
 }
 

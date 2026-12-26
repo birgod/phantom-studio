@@ -14,6 +14,8 @@
 #include <unordered_map>
 #include <utility>
 
+#include <hb-ot.h>
+#include <hb.h>
 #include <tesselator.h>
 
 namespace {
@@ -171,28 +173,29 @@ void buildMesh(const PhGlyphContours &contours, PhGlyphMesh &mesh) {
 struct PhFontFace::Impl {
   std::vector<unsigned char> fileData; // backs FT_New_Memory_Face
   FT_Face face = nullptr;
+  hb_font_t *shaper = nullptr; // reads fileData too; never changed
   PhFontMetrics metrics;
   bool ready = false;
 
   mutable std::mutex mutex; // guards face glyph slot + caches
-  mutable std::unordered_map<char32_t, PhGlyphContours> contourCache;
-  mutable std::unordered_map<char32_t, PhGlyphMesh> meshCache;
-  mutable std::map<std::pair<char32_t, int>, PhGlyphBitmap> bitmapCache;
+  mutable std::unordered_map<PhGlyph, PhGlyphContours> contourCache;
+  mutable std::unordered_map<PhGlyph, PhGlyphMesh> meshCache;
+  mutable std::map<std::pair<PhGlyph, int>, PhGlyphBitmap> bitmapCache;
 
   // Assumes mutex held.
-  const PhGlyphContours &contoursLocked(char32_t cp) const {
-    auto it = contourCache.find(cp);
+  const PhGlyphContours &contoursLocked(PhGlyph glyph) const {
+    auto it = contourCache.find(glyph);
     if (it != contourCache.end())
       return it->second;
 
     PhGlyphContours contours;
     if (ready) {
-      FT_UInt gi = FT_Get_Char_Index(face, cp);
-      if (FT_Load_Glyph(face, gi, FT_LOAD_NO_SCALE) == 0)
+      if (FT_Load_Glyph(face, static_cast<FT_UInt>(glyph), FT_LOAD_NO_SCALE) ==
+          0)
         extractContours(face, static_cast<double>(metrics.unitsPerEm),
                         contours);
     }
-    return contourCache.emplace(cp, std::move(contours)).first->second;
+    return contourCache.emplace(glyph, std::move(contours)).first->second;
   }
 };
 
@@ -233,6 +236,25 @@ bool PhFontFace::open(const std::string &file, int index) {
   _impl->metrics.ascent = _impl->face->ascender / upem;
   _impl->metrics.descent = _impl->face->descender / upem;
   _impl->metrics.lineHeight = _impl->face->height / upem;
+  // The number of a variable font has the one of its instances above bit 16.
+  hb_blob_t *blob =
+      hb_blob_create(reinterpret_cast<const char *>(_impl->fileData.data()),
+                     static_cast<unsigned>(_impl->fileData.size()),
+                     HB_MEMORY_MODE_READONLY, nullptr, nullptr);
+  hb_face_t *shaped =
+      hb_face_create(blob, static_cast<unsigned>(index) & 0xffff);
+  hb_blob_destroy(blob);
+  // None in what is no OpenType; that is laid out letter by letter.
+  if (hb_face_get_glyph_count(shaped) > 0) {
+    _impl->shaper = hb_font_create(shaped);
+    hb_font_set_scale(_impl->shaper, _impl->metrics.unitsPerEm,
+                      _impl->metrics.unitsPerEm);
+    if (const int instance = index >> 16; instance > 0)
+      hb_font_set_var_named_instance(_impl->shaper,
+                                     static_cast<unsigned>(instance - 1));
+    hb_font_make_immutable(_impl->shaper);
+  }
+  hb_face_destroy(shaped);
   _impl->ready = true;
   return true;
 }
@@ -242,6 +264,7 @@ void PhFontFace::close() {
   _impl->contourCache.clear();
   _impl->meshCache.clear();
   _impl->bitmapCache.clear();
+  hb_font_destroy(std::exchange(_impl->shaper, nullptr));
   if (_impl->face) {
     std::lock_guard<std::mutex> ll(PhFontLibrary::instance().mutex());
     FT_Done_Face(_impl->face);
@@ -252,20 +275,67 @@ void PhFontFace::close() {
   _impl->ready = false;
 }
 
-bool PhFontFace::hasGlyph(char32_t codepoint) const {
+PhGlyph PhFontFace::glyphOf(char32_t codepoint) const {
   if (!_impl->ready)
-    return false;
+    return {};
   std::lock_guard<std::mutex> lk(_impl->mutex);
-  return FT_Get_Char_Index(_impl->face, codepoint) != 0;
+  return PhGlyph{FT_Get_Char_Index(_impl->face, codepoint)};
 }
 
-PhGlyphMetrics PhFontFace::glyphMetrics(char32_t codepoint) const {
+std::vector<PhShapedGlyph>
+PhFontFace::shape(std::span<const char32_t> text, size_t from, size_t count,
+                  uint32_t script, bool isRightToLeft, bool ligatures) const {
+  std::vector<PhShapedGlyph> glyphs;
+  if (!_impl->ready || count == 0)
+    return glyphs;
+  if (!_impl->shaper) {
+    for (size_t i = from; i < from + count; ++i) {
+      if (i > from)
+        glyphs.back().advance += kerning(text[i - 1], text[i]);
+      const PhGlyph glyph = glyphOf(text[i]);
+      glyphs.push_back({glyph, static_cast<uint32_t>(i),
+                        glyphMetrics(glyph).advance, 0.0f, 0.0f});
+    }
+    if (isRightToLeft)
+      std::ranges::reverse(glyphs);
+    return glyphs;
+  }
+  hb_buffer_t *buffer = hb_buffer_create();
+  hb_buffer_add_utf32(buffer, reinterpret_cast<const uint32_t *>(text.data()),
+                      static_cast<int>(text.size()),
+                      static_cast<unsigned>(from), static_cast<int>(count));
+  hb_buffer_set_script(buffer, hb_script_from_iso15924_tag(script));
+  hb_buffer_set_direction(buffer,
+                          isRightToLeft ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
+  hb_buffer_guess_segment_properties(buffer);
+  const hb_feature_t apart[] = {
+      {HB_TAG('l', 'i', 'g', 'a'), 0, HB_FEATURE_GLOBAL_START,
+       HB_FEATURE_GLOBAL_END},
+      {HB_TAG('c', 'l', 'i', 'g'), 0, HB_FEATURE_GLOBAL_START,
+       HB_FEATURE_GLOBAL_END}};
+  hb_shape(_impl->shaper, buffer, apart, ligatures ? 0 : 2);
+  unsigned made = 0;
+  const hb_glyph_info_t *infos = hb_buffer_get_glyph_infos(buffer, &made);
+  const hb_glyph_position_t *places =
+      hb_buffer_get_glyph_positions(buffer, &made);
+  const float em = 1.0f / static_cast<float>(_impl->metrics.unitsPerEm);
+  glyphs.reserve(made);
+  for (unsigned i = 0; i < made; ++i)
+    glyphs.push_back({PhGlyph{infos[i].codepoint}, infos[i].cluster,
+                      static_cast<float>(places[i].x_advance) * em,
+                      static_cast<float>(places[i].x_offset) * em,
+                      static_cast<float>(places[i].y_offset) * em});
+  hb_buffer_destroy(buffer);
+  return glyphs;
+}
+
+PhGlyphMetrics PhFontFace::glyphMetrics(PhGlyph glyph) const {
   PhGlyphMetrics m;
   if (!_impl->ready)
     return m;
   std::lock_guard<std::mutex> lk(_impl->mutex);
-  FT_UInt gi = FT_Get_Char_Index(_impl->face, codepoint);
-  if (FT_Load_Glyph(_impl->face, gi, FT_LOAD_NO_SCALE) != 0)
+  if (FT_Load_Glyph(_impl->face, static_cast<FT_UInt>(glyph),
+                    FT_LOAD_NO_SCALE) != 0)
     return m;
   float upem = static_cast<float>(_impl->metrics.unitsPerEm);
   const FT_Glyph_Metrics &gm = _impl->face->glyph->metrics;
@@ -290,35 +360,35 @@ float PhFontFace::kerning(char32_t left, char32_t right) const {
   return kv.x / static_cast<float>(_impl->metrics.unitsPerEm);
 }
 
-const PhGlyphContours &PhFontFace::glyphContours(char32_t codepoint) const {
+const PhGlyphContours &PhFontFace::glyphContours(PhGlyph glyph) const {
   std::lock_guard<std::mutex> lk(_impl->mutex);
-  return _impl->contoursLocked(codepoint);
+  return _impl->contoursLocked(glyph);
 }
 
-const PhGlyphMesh &PhFontFace::glyphMesh(char32_t codepoint) const {
+const PhGlyphMesh &PhFontFace::glyphMesh(PhGlyph glyph) const {
   std::lock_guard<std::mutex> lk(_impl->mutex);
-  auto it = _impl->meshCache.find(codepoint);
+  auto it = _impl->meshCache.find(glyph);
   if (it != _impl->meshCache.end())
     return it->second;
   PhGlyphMesh mesh;
-  buildMesh(_impl->contoursLocked(codepoint), mesh);
-  return _impl->meshCache.emplace(codepoint, std::move(mesh)).first->second;
+  buildMesh(_impl->contoursLocked(glyph), mesh);
+  return _impl->meshCache.emplace(glyph, std::move(mesh)).first->second;
 }
 
-PhGlyphBitmap PhFontFace::glyphBitmap(char32_t codepoint, int pixelSize) const {
+PhGlyphBitmap PhFontFace::glyphBitmap(PhGlyph glyph, int pixelSize) const {
   if (!_impl->ready || pixelSize <= 0)
     return {};
 
   std::lock_guard<std::mutex> lk(_impl->mutex);
-  auto key = std::make_pair(codepoint, pixelSize);
+  auto key = std::make_pair(glyph, pixelSize);
   auto cached = _impl->bitmapCache.find(key);
   if (cached != _impl->bitmapCache.end())
     return cached->second;
 
   PhGlyphBitmap result;
-  FT_UInt gi = FT_Get_Char_Index(_impl->face, codepoint);
   FT_Set_Pixel_Sizes(_impl->face, 0, static_cast<FT_UInt>(pixelSize));
-  if (FT_Load_Glyph(_impl->face, gi, FT_LOAD_RENDER) == 0) {
+  if (FT_Load_Glyph(_impl->face, static_cast<FT_UInt>(glyph), FT_LOAD_RENDER) ==
+      0) {
     const FT_Bitmap &bmp = _impl->face->glyph->bitmap;
     if (bmp.width > 0 && bmp.rows > 0 && bmp.pixel_mode == FT_PIXEL_MODE_GRAY) {
       auto img = std::make_shared<PhImage>(static_cast<int>(bmp.width),

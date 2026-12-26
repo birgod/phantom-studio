@@ -71,9 +71,14 @@ protected:
                           : align == PhTextAlign::Center ? 0.5f
                                                          : 1.0f);
       for (int i = 0; i < lines[line]; ++i)
-        layout.glyphs.push_back({U'a', left + static_cast<float>(i) * 0.5f,
-                                 -static_cast<float>(line), 0.5f,
-                                 static_cast<int>(line)});
+        layout.glyphs.push_back(
+            {.codepoint = U'a',
+             .cluster = static_cast<uint32_t>(layout.glyphs.size()),
+             .x = left + static_cast<float>(i) * 0.5f,
+             .y = -static_cast<float>(line),
+             .baseline = -static_cast<float>(line),
+             .advance = 0.5f,
+             .line = static_cast<int>(line)});
     }
     const Animator::Text what{layout, align, 20.0f, 0.7f};
     auto all = Animator::arranged(what, animators);

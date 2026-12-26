@@ -168,4 +168,86 @@ TEST_F(PhFontTest, LettersAreSetApart) {
   EXPECT_NEAR(apart.glyphs[3].x + apart.glyphs[3].advance, apart.width, 1e-5f);
 }
 
+// What a text looks like is up to the font, so of these there are only those
+// that DejaVu Sans has.
+class PhTextShapingTest : public PhFontTest {
+protected:
+  void SetUp() override {
+    PhFontTest::SetUp();
+    if (!IsSkipped() && _path.find("DejaVuSans.ttf") == std::string::npos)
+      GTEST_SKIP() << "no DejaVu Sans on host";
+  }
+  // Which characters are drawn, from left to right.
+  static std::vector<uint32_t> clustersOf(const PhTextLayout &layout) {
+    std::vector<uint32_t> clusters;
+    for (const PhPositionedGlyph &glyph : layout.glyphs)
+      clusters.push_back(glyph.cluster);
+    return clusters;
+  }
+  using Clusters = std::vector<uint32_t>;
+};
+
+TEST_F(PhTextShapingTest, LettersThatGoTogetherAreOneUnlessSetApart) {
+  const PhTextLayout one = phLayoutText(_font, "afib");
+  EXPECT_EQ(clustersOf(one), (Clusters{0, 1, 3}));
+  EXPECT_NE(one.glyphs[1].glyph, _font.glyphOf(U'f'));
+  EXPECT_EQ(one.glyphs[0].glyph, _font.glyphOf(U'a'));
+  const PhTextLayout apart =
+      phLayoutText(_font, "afib", PhTextAlign::Left, 1.0f, 0.1f);
+  EXPECT_EQ(clustersOf(apart), (Clusters{0, 1, 2, 3}));
+}
+
+TEST_F(PhTextShapingTest, ArabicJoinsAndGoesFromRightToLeft) {
+  // beh, yeh, teh
+  const std::u32string letters = U"\u0628\u064A\u062A";
+  const PhTextLayout word = phLayoutText(_font, "\u0628\u064A\u062A");
+  ASSERT_EQ(clustersOf(word), (Clusters{2, 1, 0}));
+  for (const PhPositionedGlyph &glyph : word.glyphs) {
+    EXPECT_TRUE(glyph.isRightToLeft);
+    EXPECT_EQ(glyph.codepoint, letters[glyph.cluster]);
+    EXPECT_NE(glyph.glyph, PhGlyph{});
+    // Each is another than it is by itself.
+    EXPECT_NE(glyph.glyph, _font.glyphOf(glyph.codepoint));
+  }
+  EXPECT_LT(word.glyphs[0].x, word.glyphs[2].x);
+}
+
+TEST_F(PhTextShapingTest, EachPartGoesTheWayItIsRead) {
+  // Hebrew within English, and a number within that, which is read as ever.
+  EXPECT_EQ(clustersOf(phLayoutText(_font, "a \u05D0\u05D1 12 b")),
+            (Clusters{0, 1, 5, 6, 4, 3, 2, 7, 8}));
+  // One that begins with Hebrew has what comes after it on the left.
+  EXPECT_EQ(clustersOf(phLayoutText(_font, "\u05D0 a")), (Clusters{2, 1, 0}));
+  // Each line by itself; the numbers go on over its end.
+  const PhTextLayout two = phLayoutText(_font, "\u05D0\u05D1\nab");
+  EXPECT_EQ(clustersOf(two), (Clusters{1, 0, 3, 4}));
+  EXPECT_EQ(two.glyphs[2].line, 1);
+  EXPECT_FLOAT_EQ(two.glyphs[2].baseline, two.lastBaseline);
+  EXPECT_LT(two.lastBaseline, 0.0f);
+}
+
+TEST_F(PhTextShapingTest, AMarkStaysOnItsLetter) {
+  // There is no such letter with that mark, so it is put on it.
+  const std::string text = "x\u0323y";
+  const PhTextLayout close = phLayoutText(_font, text),
+                     apart = phLayoutText(_font, text, PhTextAlign::Left, 1.0f,
+                                          0.5f);
+  ASSERT_EQ(clustersOf(close), (Clusters{0, 0, 2}));
+  EXPECT_NEAR(apart.glyphs[1].x - apart.glyphs[0].x,
+              close.glyphs[1].x - close.glyphs[0].x, 1e-6f);
+  EXPECT_NEAR(apart.width, close.width + 0.5f, 1e-5f);
+  // Where it is put is not where the line is.
+  EXPECT_FLOAT_EQ(close.glyphs[1].baseline, 0.0f);
+  EXPECT_FLOAT_EQ(close.lastBaseline, 0.0f);
+}
+
+TEST_F(PhTextShapingTest, NothingAndEmptyLinesHavePlacesToo) {
+  const PhTextLayout none = phLayoutText(_font, "");
+  EXPECT_EQ(none.lineCount, 1);
+  EXPECT_TRUE(none.glyphs.empty());
+  EXPECT_EQ(phLayoutText(_font, "a\n\nb\n").lineCount, 4);
+  EXPECT_FALSE(_font.hasGlyph(U'\U000F0000'));
+  ASSERT_EQ(phLayoutText(_font, "\U000F0000").glyphs.size(), 1u);
+}
+
 } // namespace

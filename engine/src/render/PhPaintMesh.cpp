@@ -287,7 +287,7 @@ void PhPaintMesh::text(const PhFontFace &face, const std::string &text,
   const float baseline = rect.y() + rect.height() * 0.5f +
                          (metrics.ascent + metrics.descent) * 0.5f * size;
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    const PhGlyphMesh &mesh = face.glyphMesh(glyph.codepoint);
+    const PhGlyphMesh &mesh = face.glyphMesh(glyph.glyph);
     const auto base = static_cast<uint32_t>(_vertices.size() / 2);
     for (const PhVector2f &v : mesh.vertices)
       vertex(x + (glyph.x + v.x()) * size, baseline - (glyph.y + v.y()) * size);
@@ -302,16 +302,14 @@ void PhPaintMesh::textAt(const PhFontFace &face, const std::string &text,
   const PhTextLayout layout = phLayoutText(face, text, align);
   if (layout.glyphs.empty())
     return;
-  float last = 0.0f;
-  for (const PhPositionedGlyph &glyph : layout.glyphs)
-    last = std::min(last, glyph.y);
   const PhFontMetrics &metrics = face.metrics();
-  const float middle = (metrics.ascent + metrics.descent + last) * 0.5f;
+  const float middle =
+      (metrics.ascent + metrics.descent + layout.lastBaseline) * 0.5f;
   const float left = align == PhTextAlign::Left     ? 0.0f
                      : align == PhTextAlign::Center ? layout.width * -0.5f
                                                     : -layout.width;
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    const PhGlyphMesh &mesh = face.glyphMesh(glyph.codepoint);
+    const PhGlyphMesh &mesh = face.glyphMesh(glyph.glyph);
     const auto base = static_cast<uint32_t>(_vertices.size() / 2);
     for (const PhVector2f &v : mesh.vertices)
       vertex(at.x() + (left + glyph.x + v.x()) * height,

@@ -10,6 +10,8 @@
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <optional>
+#include <utility>
 
 namespace {
 
@@ -30,23 +32,36 @@ struct Units {
 };
 Units unitsOf(const PhTextLayout &layout, Unit unit) {
   Units units;
-  units.of.reserve(layout.glyphs.size());
+  units.of.assign(layout.glyphs.size(), -1);
+  // As they are read, which is not always from left to right.
+  std::vector<size_t> order(layout.glyphs.size());
+  std::iota(order.begin(), order.end(), size_t{0});
+  std::ranges::stable_sort(order, {},
+                           [&](size_t i) { return layout.glyphs[i].cluster; });
   int line = -1;
   bool begins = true;
-  for (const PhPositionedGlyph &glyph : layout.glyphs) {
+  bool isBlank = false;
+  std::optional<uint32_t> cluster;
+  for (const size_t i : order) {
+    const PhPositionedGlyph &glyph = layout.glyphs[i];
+    // A mark goes with its letter.
+    if (std::exchange(cluster, glyph.cluster) == glyph.cluster) {
+      units.of[i] = isBlank ? -1 : units.count - 1;
+      continue;
+    }
+    isBlank = (unit == Unit::Letters || unit == Unit::Words) &&
+              isSpace(glyph.codepoint);
     if (glyph.line != line)
       begins = true;
     line = glyph.line;
-    if ((unit == Unit::Letters || unit == Unit::Words) &&
-        isSpace(glyph.codepoint)) {
-      units.of.push_back(-1);
+    if (isBlank) {
       begins = true;
       continue;
     }
     if (begins || unit == Unit::Letters || unit == Unit::Characters)
       ++units.count;
     begins = false;
-    units.of.push_back(units.count - 1);
+    units.of[i] = units.count - 1;
   }
   return units;
 }
@@ -254,7 +269,9 @@ Animator::arranged(const Text &text,
       if (const int unit = of.of[i]; unit >= 0)
         by = animator._letterSpacing *
              animator.ofChannel(amounts[a][unit], unit, Channel::Spacing);
-      after[i] += by;
+      // Nothing comes between a letter and its marks.
+      if (i + 1 == count || glyphs[i + 1].cluster != glyphs[i].cluster)
+        after[i] += by;
     }
   }
   for (size_t from = 0, to; spaced && from < count; from = to) {
@@ -272,13 +289,22 @@ Animator::arranged(const Text &text,
   }
 
   std::vector<Letter> letters(count);
-  for (size_t i = 0; i < count; ++i)
-    letters[i] = {{text.fontSize, 0.0f, 0.0f, text.fontSize, along[i],
-                   glyphs[i].y * text.fontSize},
-                  text.color,
-                  text.outlineColor,
-                  {along[i] + glyphs[i].advance * text.fontSize * 0.5f,
-                   glyphs[i].y * text.fontSize}};
+  for (size_t first = 0, end; first < count; first = end) {
+    // Of a letter and its marks as one.
+    float from = std::numeric_limits<float>::max(),
+          to = std::numeric_limits<float>::lowest();
+    for (end = first;
+         end < count && glyphs[end].cluster == glyphs[first].cluster; ++end) {
+      from = std::min(from, along[end]);
+      to = std::max(to, along[end] + glyphs[end].advance * text.fontSize);
+    }
+    for (size_t i = first; i < end; ++i)
+      letters[i] = {{text.fontSize, 0.0f, 0.0f, text.fontSize, along[i],
+                     glyphs[i].y * text.fontSize},
+                    text.color,
+                    text.outlineColor,
+                    {(from + to) * 0.5f, glyphs[i].baseline * text.fontSize}};
+  }
 
   // Letters within their word, and that within its line. Those of one kind turn
   // about where they are in the text, wherever another has moved them.
@@ -301,7 +327,7 @@ Animator::arranged(const Text &text,
       piece.from = std::min(piece.from, along[i]);
       piece.to =
           std::max(piece.to, along[i] + glyphs[i].advance * text.fontSize);
-      piece.base = glyphs[i].y * text.fontSize;
+      piece.base = glyphs[i].baseline * text.fontSize;
     }
     for (size_t a = 0; a < animators.size(); ++a) {
       const Animator &animator = *animators[a];

@@ -84,7 +84,7 @@ private:
   bool _ownSides = true; // the renderer has a material for them
   // Each by itself, its pen at the origin: a text that changes from step to
   // step is mostly of the same ones.
-  std::unordered_map<char32_t, Letter> _letters;
+  std::unordered_map<PhGlyph, Letter> _letters;
 
   // pieces(), and what they were made of.
   std::shared_ptr<const Pieces> _apart;

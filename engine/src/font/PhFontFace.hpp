@@ -5,10 +5,15 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
 class PhImage;
+
+// Which glyph of a face: its own number of it, not a character's. 0 is the one
+// it has for what it does not have.
+enum class PhGlyph : uint32_t {};
 
 // All metrics are em-normalized (divided by unitsPerEm) so they are independent
 // of pixel size. Baseline is at y = 0, +Y is up.
@@ -38,6 +43,16 @@ struct PhGlyphMesh {
   std::vector<uint32_t> indices;
 };
 
+// One glyph of a text as the font wants it written, em-normalized. What it is
+// of begins at the character `cluster`; several may be of one, and one of
+// several.
+struct PhShapedGlyph {
+  PhGlyph glyph{};
+  uint32_t cluster = 0;
+  float advance = 0.0f;
+  float x = 0.0f, y = 0.0f; // off the pen
+};
+
 // A rasterized glyph (8-bit coverage) plus its placement relative to the pen.
 struct PhGlyphBitmap {
   std::shared_ptr<PhImage> image; // R8 coverage
@@ -64,12 +79,36 @@ public:
   bool isReady() const;
 
   const PhFontMetrics &metrics() const;
-  bool hasGlyph(char32_t codepoint) const;
-  PhGlyphMetrics glyphMetrics(char32_t codepoint) const;
+  // The glyph a character has by itself, wherever it stands.
+  PhGlyph glyphOf(char32_t codepoint) const;
+  bool hasGlyph(char32_t codepoint) const {
+    return glyphOf(codepoint) != PhGlyph{};
+  }
+  PhGlyphMetrics glyphMetrics(PhGlyph glyph) const;
+  const PhGlyphContours &glyphContours(PhGlyph glyph) const;
+  const PhGlyphMesh &glyphMesh(PhGlyph glyph) const;
+  PhGlyphBitmap glyphBitmap(PhGlyph glyph, int pixelSize) const;
+  // Of a character by itself.
+  PhGlyphMetrics glyphMetrics(char32_t codepoint) const {
+    return glyphMetrics(glyphOf(codepoint));
+  }
+  const PhGlyphContours &glyphContours(char32_t codepoint) const {
+    return glyphContours(glyphOf(codepoint));
+  }
+  const PhGlyphMesh &glyphMesh(char32_t codepoint) const {
+    return glyphMesh(glyphOf(codepoint));
+  }
+  PhGlyphBitmap glyphBitmap(char32_t codepoint, int pixelSize) const {
+    return glyphBitmap(glyphOf(codepoint), pixelSize);
+  }
   float kerning(char32_t left, char32_t right) const; // em-normalized
-  const PhGlyphContours &glyphContours(char32_t codepoint) const;
-  const PhGlyphMesh &glyphMesh(char32_t codepoint) const;
-  PhGlyphBitmap glyphBitmap(char32_t codepoint, int pixelSize) const;
+
+  // `count` characters of a text from `from` on, all in one script (a tag of
+  // ISO 15924) and one direction, as they are drawn from left to right. Those
+  // around them count where letters join. `ligatures` may draw several as one.
+  std::vector<PhShapedGlyph> shape(std::span<const char32_t> text, size_t from,
+                                   size_t count, uint32_t script,
+                                   bool isRightToLeft, bool ligatures) const;
 
 private:
   struct Impl;

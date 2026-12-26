@@ -17,6 +17,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -35,13 +36,20 @@ PhTextLayout laidOut(const std::u32string &text) {
   PhTextLayout layout;
   int line = 0;
   float x = 0.0f;
-  for (const char32_t c : text) {
+  for (size_t cluster = 0; cluster < text.size(); ++cluster) {
+    const char32_t c = text[cluster];
     if (c == U'\n') {
       ++line;
       x = 0.0f;
       continue;
     }
-    layout.glyphs.push_back({c, x, -static_cast<float>(line), 0.5f, line});
+    layout.glyphs.push_back({.codepoint = c,
+                             .cluster = static_cast<uint32_t>(cluster),
+                             .x = x,
+                             .y = -static_cast<float>(line),
+                             .baseline = -static_cast<float>(line),
+                             .advance = 0.5f,
+                             .line = line});
     x += 0.5f;
     layout.width = std::max(layout.width, x);
   }
@@ -115,6 +123,45 @@ TEST(PhTextAnimatorTest, SpacesTakeTheirTurnAmongCharacters) {
   EXPECT_EQ(heights(arranged(U"a b\nc", {&animator})),
             (std::vector<float>{100, 100, 0, -100}))
       << "the end of a line is none";
+}
+
+TEST(PhTextAnimatorTest, LettersTakeTheirTurnAsTheyAreRead) {
+  // Three that are read from right to left, the middle one with a mark on it.
+  PhTextLayout layout;
+  for (const auto &[cluster, x, y, advance] : {std::tuple{2u, 0.0f, 0.0f, 0.5f},
+                                               {1u, 0.7f, 0.3f, 0.0f},
+                                               {1u, 0.5f, 0.0f, 0.5f},
+                                               {0u, 1.0f, 0.0f, 0.5f}})
+    layout.glyphs.push_back({.codepoint = U'\u05D0',
+                             .cluster = cluster,
+                             .x = x,
+                             .y = y,
+                             .advance = advance,
+                             .isRightToLeft = true});
+  layout.width = 1.5f;
+  layout.lineCount = 1;
+  const auto with = [&](const Animator &animator) {
+    const Animator *one = &animator;
+    return Animator::arranged({layout, PhTextAlign::Left, 100.0f, 0.8f,
+                               PhColor(1.0f, 1.0f, 1.0f, 1.0f)},
+                              {&one, 1});
+  };
+  Animator animator;
+  animator.setSelection(Selection::Range);
+  animator.setPosition({0.0f, 100.0f});
+  animator.setEnd(0.5f);
+  EXPECT_EQ(heights(with(animator)), (std::vector<float>{0, 80, 50, 100}));
+
+  // Set apart, the mark stays where it is on its letter.
+  Animator spacing;
+  spacing.setLetterSpacing(10.0f);
+  std::vector<float> places, middles;
+  for (const auto &letter : with(spacing)) {
+    places.push_back(xOf(letter));
+    middles.push_back(letter.middle.x());
+  }
+  EXPECT_EQ(places, (std::vector<float>{0, 80, 60, 120}));
+  EXPECT_EQ(middles, (std::vector<float>{25, 85, 85, 145}));
 }
 
 TEST(PhTextAnimatorTest, ARangeTakesLettersAtOnce) {
