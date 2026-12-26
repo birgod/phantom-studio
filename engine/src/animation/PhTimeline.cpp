@@ -31,6 +31,21 @@ namespace {
 constexpr double kKeyEpsilon = 1e-6;
 } // namespace
 
+bool PhTimelineClip::reaches(double local) const {
+  return (duration <= 0.0 ||
+          local <= localTime(start + duration) + kKeyEpsilon) &&
+         (animation.duration() <= 0.0 ||
+          local <= animation.duration() + kKeyEpsilon);
+}
+
+void PhTimelineClip::reachTo(double local) {
+  const double scale = timeScale > 1e-9 ? timeScale : 1.0;
+  if (duration > 0.0)
+    duration = std::max(duration, (local - from) / scale);
+  if (animation.duration() > 0.0)
+    animation.setDuration(std::max(animation.duration(), local));
+}
+
 bool PhTimelineTrack::keys(const std::string &path) const {
   return kind == PhTimelineTrackKind::Animation &&
          std::ranges::any_of(clips, [&](const PhTimelineClip &clip) {
@@ -85,11 +100,12 @@ PhTimelineClip &PhTimelineTrack::clipToKeyAt(double time) {
     first.animation.setTracks(std::move(animated));
     if (first.duration > 0.0)
       first.duration += earlier;
+    if (first.animation.duration() > 0.0)
+      first.animation.setDuration(first.animation.duration() + shift);
     first.start = time;
   }
   auto &clip = clips[static_cast<size_t>(index)];
-  if (clip.duration > 0.0 && time > clip.start + clip.duration)
-    clip.duration = time - clip.start;
+  clip.reachTo(clip.localTime(time));
   return clip;
 }
 

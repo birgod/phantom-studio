@@ -119,9 +119,6 @@ void writeInto(PhTimelineClip &clip, const PhTimelineTake &take,
     }
     track.channel(c).setKeys(std::move(keys));
   }
-  // One with a length of its own plays no keys past it.
-  if (clip.animation.duration() > 0.0 && clip.animation.duration() < to)
-    clip.animation.setDuration(to);
 }
 
 } // namespace

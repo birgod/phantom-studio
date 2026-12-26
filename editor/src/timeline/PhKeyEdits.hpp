@@ -26,7 +26,8 @@ using Keys = std::vector<Key>;
 
 // Moves them all by as many seconds of the timeline, no farther back than the
 // first of them can go, which is where its clip begins; a key where one of them
-// comes to is replaced. `keys` are then where they are.
+// comes to is replaced. A clip of a set length is made longer for one that
+// would leave it past its end. `keys` are then where they are.
 PH_EDITOR_API bool move(PhTimeline &timeline, Keys &keys, double by);
 // Moves each to `by` times as far from `about`, a time of the timeline, as it
 // is: closer together below 1, farther apart above, and no farther than the

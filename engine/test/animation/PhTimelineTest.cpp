@@ -1276,6 +1276,21 @@ TEST(PhTimelineTakeTest, ItGoesIntoTheClipsThatAreThere) {
   EXPECT_NEAR(sampleP(late, 6.0, "level"), 1.0, 1e-6);
 }
 
+TEST(PhTimelineTakeTest, AnAnimationsOwnLengthReachesToItsEnd) {
+  PhTimeline tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Animation);
+  track.target = "node";
+  PhAnimationClip clip = rampClip("level", 0.0, 1.0);
+  clip.setDuration(1.0);
+  addAnimClip(track, clip, 1.0);
+  track.clips[0].duration = 1.0;
+  ASSERT_TRUE(
+      takeOf("level", [](double t) { return t; }, 1.5, 4.0).writeTo(tl));
+  EXPECT_NEAR(tl.tracks()[0].clips[0].duration, 3.0, 1e-9);
+  EXPECT_NEAR(tl.tracks()[0].clips[0].animation.duration(), 3.0, 1e-9);
+  EXPECT_NEAR(sampleP(tl, 3.75, "level"), 3.75, 0.03);
+}
+
 TEST(PhTimelineTakeTest, ASwitchIsKeyedWhereItSwitches) {
   PhTimeline tl;
   auto &track = tl.addTrack(PhTimelineTrackKind::Animation);

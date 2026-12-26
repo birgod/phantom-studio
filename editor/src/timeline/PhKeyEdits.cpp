@@ -90,18 +90,22 @@ bool place(PhTimeline &timeline, Keys &keys, double rate, F &&timeOf) {
     Key key;
     size_t channel;
     PhKeyframe frame;
+    bool within; // its clip, which it stays in
   };
   std::vector<Taken> all;
   if (!take(tracks, keys,
             [&](const Key &key, size_t channel, const PhKeyframe &frame) {
-              all.push_back({key, channel, atRate(frame, rate)});
+              all.push_back({key, channel, atRate(frame, rate),
+                             clipOf(tracks, key)->reaches(frame.time)});
             }))
     return false;
   for (Taken &each : all) {
     each.frame.time = placed(each.key);
-    PhAnimationChannel &channel = clipOf(tracks, each.key)
-                                      ->animation.findTrack(each.key.path)
-                                      ->channel(each.channel);
+    PhTimelineClip &clip = *clipOf(tracks, each.key);
+    if (each.within)
+      clip.reachTo(each.frame.time);
+    PhAnimationChannel &channel =
+        clip.animation.findTrack(each.key.path)->channel(each.channel);
     for (size_t i = channel.keys().size(); i-- > 0;)
       if (std::abs(channel.keys()[i].time - each.frame.time) < kKeyEpsilon)
         channel.removeKey(i);
@@ -280,8 +284,7 @@ Keys paste(PhTimeline &timeline, const PhTimeline &copied, double time,
       continue;
     // They stay in one clip, that of the first.
     PhTimelineClip &clip = to.clipToKeyAt(time + first);
-    if (clip.duration > 0.0)
-      clip.duration = std::max(clip.duration, time + last - clip.start);
+    clip.reachTo(clip.localTime(time + last));
     const double scale = scaleOf(clip);
     const int clipIndex = static_cast<int>(&clip - to.clips.data());
     for (const PhAnimationTrack &property : from.clips[0].animation.tracks()) {

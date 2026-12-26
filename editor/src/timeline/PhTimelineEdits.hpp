@@ -90,7 +90,8 @@ bool setKeyInterp(PhTimeline &timeline, int track, int clip,
 bool setKeyHandles(PhTimeline &timeline, int track, int clip,
                    const std::string &path, int channel, double time,
                    const PhVector2f &leave, const PhVector2f &arrive);
-// One channel's key, moved in time and value (a curve-editor drag).
+// One channel's key, moved in time and value (a curve-editor drag); its clip
+// reaches as far when it was in it.
 bool moveChannelKey(PhTimeline &timeline, int track, int clip,
                     const std::string &path, int channel, double from,
                     double to, double value);

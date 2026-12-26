@@ -301,6 +301,109 @@ TEST(PhKeyEdits, SeveralKeysMoveTogether) {
   EXPECT_FALSE(PhKeyEdits::move(timeline, keys, -1.0));
 }
 
+// Of a clip that begins at 1 and is 4 long, twice as fast, with keys at 1, 6
+// and 7 of its own time and one it has been cut off before, at 10.
+TEST(PhKeyEdits, AClipReachesToTheKeysThatWouldLeaveIt) {
+  PhTimeline before;
+  auto &track = before.addTrack(PhTimelineTrackKind::Animation);
+  track.clips.push_back(clipAt(1.0, 4.0));
+  track.clips[0].timeScale = 2.0;
+  for (const double time : {1.0, 6.0, 7.0, 10.0})
+    track.clips[0].animation.setKeyframe("level", "float", 0, {time, time});
+  const auto length = [](const PhTimeline &timeline) {
+    return clipOf(timeline, 0, 0).duration;
+  };
+
+  PhTimeline timeline = before;
+  Keys keys{{0, 0, "level", 6.0}, {0, 0, "level", 7.0}};
+  ASSERT_TRUE(PhKeyEdits::move(timeline, keys, 0.5));
+  EXPECT_DOUBLE_EQ(length(timeline), 4.0) << "it ends there";
+  ASSERT_TRUE(PhKeyEdits::move(timeline, keys, 0.5));
+  EXPECT_DOUBLE_EQ(length(timeline), 4.5);
+  EXPECT_EQ(keys[1].time, 9.0);
+  // Its length was set, and stays.
+  ASSERT_TRUE(PhKeyEdits::move(timeline, keys, -2.0));
+  EXPECT_DOUBLE_EQ(length(timeline), 4.5);
+
+  // What was past its end is not brought back into it.
+  timeline = before;
+  keys = {{0, 0, "level", 1.0}, {0, 0, "level", 10.0}};
+  ASSERT_TRUE(PhKeyEdits::move(timeline, keys, 0.5));
+  EXPECT_DOUBLE_EQ(length(timeline), 4.0);
+
+  timeline = before;
+  keys = {{0, 0, "level", 1.0}, {0, 0, "level", 7.0}};
+  ASSERT_TRUE(PhKeyEdits::stretch(timeline, keys, 1.5, 2.0));
+  EXPECT_EQ(keys[1].time, 13.0);
+  EXPECT_DOUBLE_EQ(length(timeline), 6.5);
+
+  timeline = before;
+  auto tracks = timeline.tracks();
+  tracks.push_back(tracks[0]);
+  timeline.setTracks(tracks);
+  keys = {{0, 0, "level", 7.0}, {1, 0, "level", 7.0}};
+  ASSERT_TRUE(PhKeyEdits::stagger(timeline, keys, 1.0));
+  EXPECT_DOUBLE_EQ(length(timeline), 4.0);
+  EXPECT_DOUBLE_EQ(clipOf(timeline, 1, 0).duration, 4.5);
+
+  timeline = before;
+  ASSERT_TRUE(PhTimelineEdits::moveChannelKey(timeline, 0, 0, "level", 0, 7.0,
+                                              9.0, 0.0));
+  EXPECT_DOUBLE_EQ(length(timeline), 4.5);
+  ASSERT_TRUE(PhTimelineEdits::moveChannelKey(timeline, 0, 0, "level", 0, 10.0,
+                                              11.0, 0.0));
+  EXPECT_DOUBLE_EQ(length(timeline), 4.5);
+}
+
+// A layer of a Lottie: its animation has a length too, and plays no key past
+// that.
+TEST(PhKeyEdits, AnAnimationsOwnLengthReachesToItsKeys) {
+  PhTimeline before;
+  auto &track = before.addTrack(PhTimelineTrackKind::Animation);
+  track.clips.push_back(clipAt(0.0, 2.0));
+  track.clips[0].animation.setDuration(2.0);
+  for (const double time : {0.0, 2.0})
+    track.clips[0].animation.setKeyframe(
+        "level", "float", 0, PhKeyframe(time, time, PhKeyInterp::Linear));
+  const auto reaches = [](const PhTimeline &timeline, double end,
+                          const char *what) {
+    SCOPED_TRACE(what);
+    const PhTimelineClip &clip = clipOf(timeline, 0, 0);
+    EXPECT_DOUBLE_EQ(clip.duration, end);
+    EXPECT_DOUBLE_EQ(clip.animation.duration(), end);
+    const auto samples = timeline.sampleTrack(0, end);
+    ASSERT_EQ(samples.size(), 1u);
+    EXPECT_EQ(samples[0].value.getValue<float>(), 5.0f);
+  };
+  // Every one of them puts a key of 5 at 3.
+  PhTimeline timeline = before;
+  ASSERT_TRUE(PhTimelineEdits::addKey(timeline, 0, 3.0, "level", "float",
+                                      PhVariant(5.0f)));
+  reaches(timeline, 3.0, "keyed");
+  timeline = before;
+  ASSERT_TRUE(PhTimelineEdits::moveChannelKey(timeline, 0, 0, "level", 0, 2.0,
+                                              3.0, 5.0));
+  reaches(timeline, 3.0, "dragged");
+  Keys keys{{0, 0, "level", 3.0}};
+  ASSERT_TRUE(PhKeyEdits::move(timeline, keys, 1.0));
+  reaches(timeline, 4.0, "moved");
+  const PhTimeline copied = PhKeyEdits::copy(timeline, keys);
+  timeline = before;
+  PhKeyEdits::paste(timeline, copied, 3.0,
+                    [](PhTimeline &, PhTimelineTrack &) { return 0; });
+  reaches(timeline, 3.0, "pasted");
+
+  // Drawn back to a key before it, it still ends where it did.
+  timeline = before;
+  auto tracks = timeline.tracks();
+  tracks[0].clips[0].start = 1.0;
+  timeline.setTracks(tracks);
+  ASSERT_TRUE(PhTimelineEdits::addKey(timeline, 0, 0.0, "level", "float",
+                                      PhVariant(5.0f)));
+  EXPECT_DOUBLE_EQ(clipOf(timeline, 0, 0).duration, 3.0);
+  EXPECT_DOUBLE_EQ(clipOf(timeline, 0, 0).animation.duration(), 3.0);
+}
+
 TEST(PhKeyEdits, KeysAreStretchedAboutATime) {
   PhTimeline timeline;
   auto &track = timeline.addTrack(PhTimelineTrackKind::Animation);

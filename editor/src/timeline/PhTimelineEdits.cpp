@@ -411,6 +411,7 @@ bool moveChannelKey(PhTimeline &timeline, int track, int clip,
   if (!c || path.empty())
     return false;
   to = std::max(to, 0.0);
+  const bool within = c->reaches(from);
   int seen = 0;
   const bool changed = forChannels(*c, path, [&](PhAnimationChannel &ch) {
     if (seen++ != channel)
@@ -427,6 +428,8 @@ bool moveChannelKey(PhTimeline &timeline, int track, int clip,
     ch.insertKey(key);
     return true;
   });
+  if (changed && within)
+    c->reachTo(to);
   if (changed)
     timeline.setTracks(std::move(tracks));
   return changed;

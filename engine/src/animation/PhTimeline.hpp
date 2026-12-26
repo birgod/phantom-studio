@@ -55,6 +55,11 @@ struct PH_API PhTimelineClip {
   // Map a timeline time to this clip's local time.
   double localTime(double time) const;
   bool activeAt(double time) const;
+  // Whether a key at `local`, a time of its own, is before its end, where a
+  // length is set: its own, or its animation's, which plays no keys past that.
+  bool reaches(double local) const;
+  // Makes those longer that end before it.
+  void reachTo(double local);
 };
 
 // One lane of clips of a single kind.
@@ -76,9 +81,10 @@ struct PH_API PhTimelineTrack {
   // The clip a key at `time` belongs in: the one over it, else the last one
   // starting before it; -1 when it comes before every clip (or there are none).
   int clipForKey(double time) const;
-  // That clip, reaching to `time`: stretched when its length is set and ends
-  // before; made, from the start, when there is none; and the first one drawn
-  // back when it begins later, its keys staying where they are.
+  // That clip, reaching to `time`: stretched when a length is set and ends
+  // before (PhTimelineClip::reachTo); made, from the start, when there is none;
+  // and the first one drawn back when it begins later, its keys staying where
+  // they are.
   PhTimelineClip &clipToKeyAt(double time);
 };
 

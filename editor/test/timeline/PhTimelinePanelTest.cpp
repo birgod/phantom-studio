@@ -1058,6 +1058,12 @@ TEST_F(PhTimelinePanelTest, AClosedTracksKeysAreSelectedAndMovedTogether) {
   }
   EXPECT_EQ(selected(), 8);
   EXPECT_FALSE(open(1)) << "it stays closed";
+  // Past the end of its clip, that reaches as far.
+  click(at(4.0, keyY(2)));
+  drag(at(4.0, keyY(2)), at(6.5, keyY(2)), Qt::AltModifier);
+  EXPECT_NEAR(timeline->timeline().tracks()[2].clips[0].duration, 6.5, 1e-6);
+  EXPECT_EQ(timeline->timeline().tracks()[1].clips[0].duration, 6.0);
+  EXPECT_EQ(selected(), 1);
   window.grabWindow();
   QTest::qWait(50);
   if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
