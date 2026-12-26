@@ -162,11 +162,41 @@ struct Placed {
   bool isRightToLeft = false;
 };
 
+// Has digits be as wide as each other, where that is asked for.
+class EvenDigits {
+public:
+  EvenDigits(const PhFontFace &font, bool isOn) {
+    for (size_t kind = 0; isOn && kind < kZeros.size(); ++kind)
+      for (char32_t i = 0; i < 10; ++i)
+        _widths[kind] = std::max(_widths[kind],
+                                 font.glyphMetrics(kZeros[kind] + i).advance);
+  }
+  std::vector<PhShapedGlyph> operator()(std::vector<PhShapedGlyph> glyphs,
+                                        std::span<const char32_t> text) const {
+    for (PhShapedGlyph &glyph : glyphs)
+      for (size_t kind = 0; kind < kZeros.size(); ++kind) {
+        const char32_t c = text[glyph.cluster];
+        // Not a mark on one.
+        if (_widths[kind] <= 0.0f || glyph.advance <= 0.0f ||
+            c < kZeros[kind] || c >= kZeros[kind] + 10)
+          continue;
+        glyph.x += (_widths[kind] - glyph.advance) * 0.5f;
+        glyph.advance = _widths[kind];
+      }
+    return glyphs;
+  }
+
+private:
+  static constexpr std::array<char32_t, 2> kZeros{U'0', U'\uFF10'};
+  std::array<float, 2> _widths{};
+};
+
 // Lines that go down.
 class Down {
 public:
-  Down(const PhFontFace &font, const PhTextSettings &settings)
-      : _font(font), _digits(settings.uprightDigits),
+  Down(const PhFontFace &font, const PhTextSettings &settings,
+       const EvenDigits &evened)
+      : _font(font), _evened(evened), _digits(settings.uprightDigits),
         _ligatures(settings.letterSpacing == 0.0f) {
     const float capital = font.glyphMetrics(U'H').bearingY;
     _middle = capital > 0.0f
@@ -209,8 +239,10 @@ public:
         placeUpright(text, from, count, run, to);
         break;
       case Way::Sideways:
-        for (const PhShapedGlyph &glyph : _font.shape(
-                 text, from, count, run.script, run.isRightToLeft, _ligatures))
+        for (const PhShapedGlyph &glyph :
+             _evened(_font.shape(text, from, count, run.script,
+                                 run.isRightToLeft, _ligatures),
+                     text))
           to.push_back(lying(glyph, _middle, run.isRightToLeft));
         break;
       case Way::Digits:
@@ -297,6 +329,7 @@ private:
   }
 
   const PhFontFace &_font;
+  const EvenDigits &_evened;
   int _digits;
   bool _ligatures;
   float _middle = 0.0f; // of its capitals, above the baseline
@@ -381,7 +414,8 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
 
   const std::vector<char32_t> text = phDecodeUtf8(utf8);
   const float lineHeight = m.lineHeight * settings.lineSpacing;
-  const Down down(font, settings);
+  const EvenDigits evened(font, settings.evenDigits);
+  const Down down(font, settings, evened);
   const auto place = [&](const Paragraph &paragraph, size_t from, size_t to) {
     std::vector<Placed> placed;
     for (const Run &run : paragraph.runs(from, to)) {
@@ -390,8 +424,9 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
         continue;
       }
       for (const PhShapedGlyph &glyph :
-           font.shape(paragraph.text(), run.from, run.count, run.script,
-                      run.isRightToLeft, settings.letterSpacing == 0.0f))
+           evened(font.shape(paragraph.text(), run.from, run.count, run.script,
+                             run.isRightToLeft, settings.letterSpacing == 0.0f),
+                  paragraph.text()))
         placed.push_back({glyph, {1.0f, 0.0f, 0.0f, 1.0f}, run.isRightToLeft});
     }
     return placed;

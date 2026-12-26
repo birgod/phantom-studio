@@ -7933,6 +7933,13 @@ type SceneComposite.TextAnimatorLayerComponent : LayerComponent
   property wiggle: float
   property wigglePhase: float
   property wiggleSpeed: float
+type SceneComposite.TextCounterLayerComponent : LayerComponent
+  constructor()
+  property evenDigits: bool
+  property from: double
+  property number: int
+  property progress: float
+  property status: Diagnostic [readonly] [transient]
 type SceneComposite.TextFieldLayerComponent : ControlLayerComponent
   constructor()
   property value: string

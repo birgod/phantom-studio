@@ -19,6 +19,7 @@
 class PhShape2d;
 class PhMaterial2d;
 class PhFontResource;
+struct PhTextSettings;
 
 // Draws a text string in a 2D scene via the source/renderer split: contributes
 // the glyph geometry (vector triangles) and the text material to the node's
@@ -117,6 +118,8 @@ protected:
 
 private:
   bool updateLayout();
+  // Lays out what a Text Counter makes of the text, where the text is.
+  void showCounted(const PhFontFace &face, const PhTextSettings &settings);
   void updateContentSize();
   void syncLayerSize();
   // On an external node resize, refit fontSize so node.size == contentSize

@@ -1,5 +1,6 @@
 #include "scene/composite/components/PhTextLayerComponent.hpp"
 
+#include "core/PhCodePoints.hpp"
 #include "font/PhTextPhrases.hpp"
 #include "os/PhParallel.hpp"
 #include "reflection/PhReflection.hpp"
@@ -11,6 +12,7 @@
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/components/PhTextAnimatorLayerComponent.hpp"
+#include "scene/composite/components/PhTextCounterLayerComponent.hpp"
 #include "scene/composite/components/PhTextPathLayerComponent.hpp"
 
 #include <algorithm>
@@ -54,6 +56,9 @@ struct PhTextLayerComponent::Impl {
   bool isVertical = false;
   int uprightDigits = 2;
   PhTextLayout layout;
+  // Of what is laid out, where that is something else than the text.
+  std::optional<PhTextCounterLayerComponent::Counted> counted;
+  uint64_t countedRevision = 0; // of what counted; 0 where nothing does
   PhVector2f contentSize{0.0f, 0.0f};
   float capHeight = 0.0f; // of the font, for a size of 1
   // Where its phrases begin, once anything has asked: it takes longer than all
@@ -337,7 +342,17 @@ bool PhTextLayerComponent::updateLayout() {
         _impl->wrapLength / static_cast<float>(_impl->fontSize);
   settings.isVertical = _impl->isVertical && !_impl->path;
   settings.uprightDigits = _impl->uprightDigits;
+  const PhLayer *on = layer();
+  const auto *counter =
+      on ? on->getEnabledComponent<PhTextCounterLayerComponent>() : nullptr;
+  settings.evenDigits = counter && counter->evenDigits();
   _impl->layout = phLayoutText(*face, _impl->text, settings);
+  _impl->counted.reset();
+  if (counter && counter->progress() != 1.0f) {
+    const std::vector<char32_t> points = phDecodeUtf8(_impl->text);
+    _impl->counted = counter->counted({points.data(), points.size()});
+    showCounted(*face, settings);
+  }
   const float capital = face->glyphMetrics(U'H').bearingY;
   _impl->capHeight = capital > 0.0f ? capital : face->metrics().ascent;
   _impl->laidOutWith = std::move(face);
@@ -345,6 +360,31 @@ bool PhTextLayerComponent::updateLayout() {
   updateContentSize();
   syncLayerSize();
   return true;
+}
+
+void PhTextLayerComponent::showCounted(const PhFontFace &face,
+                                       const PhTextSettings &settings) {
+  PhTextLayout shown =
+      phLayoutText(face, phFromCodePoints(_impl->counted->text), settings);
+  // What does not change stays where it is, on the side it is aligned to.
+  const float wider = _impl->layout.width - shown.width;
+  const float higher = _impl->layout.height - shown.height;
+  const float part = settings.align == PhTextAlign::Left     ? 0.0f
+                     : settings.align == PhTextAlign::Center ? 0.5f
+                                                             : 1.0f;
+  for (PhPositionedGlyph &glyph : shown.glyphs) {
+    if (!shown.isVertical) {
+      glyph.x += wider * part;
+      continue;
+    }
+    glyph.x += wider;
+    glyph.baseline += wider;
+    glyph.y -= higher * part;
+    glyph.along += higher * part;
+  }
+  shown.width = _impl->layout.width;
+  shown.height = _impl->layout.height;
+  _impl->layout = std::move(shown);
 }
 
 void PhTextLayerComponent::updateContentSize() {
@@ -470,7 +510,7 @@ void PhTextLayerComponent::rebuild() {
 
   if (hasLine)
     _impl->makeLines();
-  if (_impl->animators.empty() && !_impl->path) {
+  if (_impl->animators.empty() && !_impl->path && !_impl->counted) {
     for (const PhPositionedGlyph &pg : layout.glyphs) {
       const auto &[a, b, c, d] = pg.shape;
       const PhVectorTransform places{a * fs, b * fs,    c * fs,
@@ -489,15 +529,18 @@ void PhTextLayerComponent::rebuild() {
     const std::vector<char32_t> points = phDecodeUtf8(_impl->text);
     _impl->phrases = phPhraseStarts({points.data(), points.size()});
   }
-  const PhTextAnimatorLayerComponent::Text text{
-      .layout = layout,
-      .align = _impl->align,
-      .fontSize = fs,
-      .capHeight = _impl->capHeight,
-      .color = color(),
-      .outlineColor = outlineColor(),
-      .phrases = _impl->phrases ? std::span<const uint32_t>(*_impl->phrases)
-                                : std::span<const uint32_t>()};
+  // Those of the text as it is written, so that they stay the same.
+  std::vector<uint32_t> phrases;
+  if (_impl->phrases)
+    phrases = _impl->counted ? _impl->counted->moved(*_impl->phrases)
+                             : *_impl->phrases;
+  const PhTextAnimatorLayerComponent::Text text{.layout = layout,
+                                                .align = _impl->align,
+                                                .fontSize = fs,
+                                                .capHeight = _impl->capHeight,
+                                                .color = color(),
+                                                .outlineColor = outlineColor(),
+                                                .phrases = phrases};
   auto letters = PhTextAnimatorLayerComponent::arranged(text, _impl->animators);
   if (_impl->path) {
     const PhVector2f &pivot = layer()->pivot();
@@ -512,7 +555,8 @@ void PhTextLayerComponent::rebuild() {
         return letter.outlineColor != outlineColor();
       }))
     _impl->outline.layout = PhVertexLayout2d::PosPaint;
-  // Letters that only come and go are looked for where they belong as well.
+  // Letters that only come and go are looked for where they belong as well, and
+  // a number is where it will be.
   if (!_impl->path)
     _impl->parts.push_back(PhVectorTransforms::kIdentity);
   const float descent = font.metrics().descent;
@@ -593,6 +637,7 @@ void PhTextLayerComponent::onUpdateContent() {
   _impl->animators.clear();
   std::vector<uint64_t> arranged;
   const auto *pathBefore = std::exchange(_impl->path, nullptr);
+  uint64_t counted = 0;
   if (const PhLayer *on = layer())
     for (auto *component : on->allComponents()) {
       if (!component || !component->isEnabled())
@@ -608,8 +653,18 @@ void PhTextLayerComponent::onUpdateContent() {
         if (path->leads() && !_impl->path)
           _impl->path = path;
         arranged.push_back(path->revision());
+      } else if (auto *counter =
+                     dynamic_cast<PhTextCounterLayerComponent *>(component);
+                 counter && counted == 0) {
+        counter->lookAround();
+        counted = counter->revision();
       }
     }
+  if (counted != _impl->countedRevision) {
+    _impl->countedRevision = counted;
+    _impl->layoutDirty = true;
+    _impl->dirty = true;
+  }
   if (arranged != _impl->arranged) {
     _impl->arranged = std::move(arranged);
     _impl->dirty = true;

@@ -25,6 +25,9 @@ struct PhTextSettings {
   bool isVertical = false;
   // Numbers of so many digits at most stand upright in those, side by side.
   int uprightDigits = 2;
+  // Each digit is as wide as the widest of its kind, in the middle of that: a
+  // number takes as much room as any other of as many.
+  bool evenDigits = false;
 };
 
 // A glyph placed by layout, those of a line from left to right as they are
