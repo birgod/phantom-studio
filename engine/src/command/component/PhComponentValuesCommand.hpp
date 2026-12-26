@@ -23,6 +23,7 @@ public:
   void execute() override;
   void undo() override;
   std::string name() const override { return _name; }
+  void forEachEdit(const EditVisitor &visit) const override;
 
   // Whether anything differs. A command that changes nothing need not be run.
   bool changesAnything() const { return !_edits.empty(); }

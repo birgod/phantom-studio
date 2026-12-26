@@ -42,4 +42,9 @@ public:
   }
 
   std::string name() const override { return _name; }
+
+  void forEachEdit(const EditVisitor &visit) const override {
+    for (const auto &cmd : _commands)
+      cmd->forEachEdit(visit);
+  }
 };

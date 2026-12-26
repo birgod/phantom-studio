@@ -37,6 +37,7 @@
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 #include "PhFakeScriptLanguage.hpp"
 #include "PhFakeShaderCompiler.hpp"
 #include "PhTestScripts.hpp"
@@ -49,7 +50,9 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -167,6 +170,39 @@ protected:
       runtime->flush();
       QCoreApplication::processEvents();
     }
+  }
+
+  // As a panel or a handle does it, to be undone.
+  void set(PhObject *object, const char *property, PhVariant value) {
+    runtime->postPropertyEdit(
+        0,
+        [=](PhScene &) -> std::optional<PhScenePropertyEdit> {
+          return PhScenePropertyEdit{PhRef<PhObject>(object), property, value};
+        },
+        commands);
+    settle();
+  }
+  void place(PhNode3d *node, float x) {
+    set(node, "position",
+        PhVariant(std::make_shared<PhVector3f>(x, 0.0f, 0.0f)));
+  }
+  // The time and the value of each key of a property's first channel.
+  using Keys = std::vector<std::pair<double, double>>;
+  static Keys keysIn(const std::vector<PhAnimationTrack> &tracks,
+                     const std::string &path) {
+    Keys keys;
+    for (const PhAnimationTrack &track : tracks)
+      if (track.path() == path)
+        for (const PhKeyframe &key : track.channels()[0].keys())
+          keys.emplace_back(key.time, key.value);
+    return keys;
+  }
+  static Keys keysIn(const PhTimelineComponent3d &timeline, size_t track,
+                     const std::string &path) {
+    const PhTimeline tl = timeline.timeline();
+    return track < tl.tracks().size() && !tl.tracks()[track].clips.empty()
+               ? keysIn(tl.tracks()[track].clips[0].animation.tracks(), path)
+               : Keys();
   }
 
   const char *sceneName = "timeline-model-test";
@@ -1122,4 +1158,220 @@ int main(int argc, char **argv) {
   QCoreApplication app(argc, argv);
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
+}
+
+// ── Auto key ─────────────────────────────────────────────────────────────────
+
+// What is changed is keyed at the playhead, and one undo takes both back.
+TEST_F(PhTimelineModelTest, AutoKeyKeysWhatIsChanged) {
+  auto *timeline = addTimeline({cube->id()});
+  open();
+  select(timeline->node());
+  place(cube, 1.0f);
+  EXPECT_TRUE(keysIn(*timeline, 0, "position").empty()) << "it is off";
+
+  model.setAutoKey(true);
+  settle();
+  EXPECT_TRUE(model.autoKey());
+  place(cube, 2.0f);
+  EXPECT_EQ(keysIn(*timeline, 0, "position"), (Keys{{0.0, 2.0}}));
+  model.setPlayhead(1.0);
+  settle();
+  const size_t steps = commands->cursorPosition();
+  place(cube, 5.0f);
+  EXPECT_EQ(keysIn(*timeline, 0, "position"), (Keys{{0.0, 2.0}, {1.0, 5.0}}));
+  EXPECT_EQ(commands->cursorPosition(), steps + 1);
+  EXPECT_EQ(keysOf(model, 0, "position").size(), 2) << "it is shown";
+  // Again, where there is a key: that is the one.
+  place(cube, 6.0f);
+  EXPECT_EQ(keysIn(*timeline, 0, "position"), (Keys{{0.0, 2.0}, {1.0, 6.0}}));
+
+  model.setPlayhead(0.5);
+  settle();
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 4.0f);
+  commands->undo();
+  commands->undo();
+  settle();
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 2.0f);
+  EXPECT_EQ(keysIn(*timeline, 0, "position"), (Keys{{0.0, 2.0}}));
+  commands->redo();
+  settle();
+  EXPECT_EQ(keysIn(*timeline, 0, "position"), (Keys{{0.0, 2.0}, {1.0, 5.0}}));
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 5.0f);
+}
+
+// Changed for the first time later on, it goes there from what it was.
+TEST_F(PhTimelineModelTest, AutoKeyStartsFromWhatItWas) {
+  auto *timeline = addTimeline({cube->id()});
+  open();
+  select(timeline->node());
+  place(cube, 3.0f);
+  model.setAutoKey(true);
+  model.setPlayhead(2.0);
+  settle();
+  place(cube, 7.0f);
+  EXPECT_EQ(keysIn(*timeline, 0, "position"), (Keys{{0.0, 3.0}, {2.0, 7.0}}));
+  // Only once: a property that has keys has a beginning.
+  model.setPlayhead(4.0);
+  settle();
+  place(cube, 9.0f);
+  EXPECT_EQ(keysIn(*timeline, 0, "position"),
+            (Keys{{0.0, 3.0}, {2.0, 7.0}, {4.0, 9.0}}));
+
+  // Where its clip begins, if that is not the timeline's beginning.
+  PhTimeline tl = timeline->timeline();
+  auto tracks = tl.tracks();
+  tracks[0].clips[0].start = 1.0;
+  tl.setTracks(tracks);
+  timeline->setTimeline(tl);
+  set(cube, "scale", PhVariant(std::make_shared<PhVector3f>(2.0f, 2.0f, 2.0f)));
+  EXPECT_EQ(keysIn(*timeline, 0, "scale"), (Keys{{0.0, 1.0}, {3.0, 2.0}}));
+}
+
+// A gesture is keyed as it ends, by what it came to; so are several objects at
+// once, each on its own track.
+TEST_F(PhTimelineModelTest, AutoKeyWaitsForTheEndOfAGesture) {
+  auto *timeline = addTimeline({cube->id(), other->id()});
+  open();
+  select(timeline->node());
+  model.setAutoKey(true);
+  settle();
+  const size_t steps = commands->cursorPosition();
+  const auto drag = [&](float x) {
+    runtime->postPropertyEdits(
+        5,
+        [=, this](PhScene &) {
+          const PhVariant to(std::make_shared<PhVector3f>(x, 0.0f, 0.0f));
+          return std::vector<PhScenePropertyEdit>{
+              {PhRef<PhObject>(cube), "position", to},
+              {PhRef<PhObject>(other), "position", to}};
+        },
+        commands);
+    settle();
+  };
+  runtime->beginPropertyEdit(5);
+  drag(1.0f);
+  drag(2.0f);
+  EXPECT_TRUE(keysIn(*timeline, 0, "position").empty());
+  runtime->endPropertyEdit(5, commands);
+  settle();
+  EXPECT_EQ(keysIn(*timeline, 0, "position"), (Keys{{0.0, 2.0}}));
+  EXPECT_EQ(keysIn(*timeline, 1, "position"), (Keys{{0.0, 2.0}}));
+  EXPECT_EQ(commands->cursorPosition(), steps + 1);
+}
+
+// What is on an animated node is animated with it, on a track of its own. What
+// the timeline has nothing of is not, nor is the timeline itself, nor something
+// that is switched off to see the rest.
+TEST_F(PhTimelineModelTest, AutoKeyKnowsWhatIsAnimated) {
+  auto *light = cube->createComponent("LightComponent3d");
+  auto *timeline = addTimeline({cube->id()});
+  open();
+  select(timeline->node());
+  model.setAutoKey(true);
+  settle();
+  set(light, "intensity", PhVariant(4.0f));
+  ASSERT_EQ(timeline->timeline().tracks().size(), 2u);
+  EXPECT_EQ(timeline->timeline().tracks()[1].target, light->id());
+  EXPECT_EQ(keysIn(*timeline, 1, "intensity"), (Keys{{0.0, 4.0}}));
+
+  const PhVariant before(std::make_shared<PhTimeline>(timeline->timeline()));
+  place(other, 5.0f);
+  set(timeline, "loop", PhVariant(true));
+  set(cube, "name", PhVariant(std::string("Box")));
+  set(cube, "active", PhVariant(false));
+  set(cube, "locked", PhVariant(true));
+  set(cube, "locked", PhVariant(false));
+  EXPECT_TRUE(PhReflectionArchive::valueEquals(
+      timeline->getProperty("timeline"), before));
+  // A switch that has keys gets more of them.
+  model.addKey(0, "active");
+  settle();
+  model.setPlayhead(1.0);
+  settle();
+  set(cube, "active", PhVariant(true));
+  EXPECT_EQ(keysIn(*timeline, 0, "active"), (Keys{{0.0, 0.0}, {1.0, 1.0}}));
+
+  // Locked, the timeline is left as it is, and the edit is made.
+  timeline->setLocked(true);
+  place(cube, 8.0f);
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 8.0f);
+  EXPECT_TRUE(keysIn(*timeline, 0, "position").empty());
+}
+
+// While it plays the playhead is nowhere in particular; that is for recording.
+TEST_F(PhTimelineModelTest, AutoKeyMakesNoneWhileItPlays) {
+  auto *timeline = addTimeline({cube->id()});
+  open();
+  scene->load();
+  select(timeline->node());
+  model.setTimelineDuration(5.0);
+  model.setAutoKey(true);
+  settle();
+  double clock = 0.0;
+  timeline->player().setClock([&clock] { return clock; });
+  model.play();
+  settle();
+  clock = 1.5;
+  settle();
+  place(cube, 4.0f);
+  EXPECT_TRUE(keysIn(*timeline, 0, "position").empty());
+  model.pause();
+  settle();
+  place(cube, 5.0f);
+  const Keys keys = keysIn(*timeline, 0, "position");
+  ASSERT_EQ(keys.size(), 2u);
+  EXPECT_DOUBLE_EQ(keys[1].first, model.playhead());
+  EXPECT_DOUBLE_EQ(keys[1].second, 5.0);
+}
+
+// An animation clip takes them as well, of all that its paths reach.
+TEST_F(PhTimelineModelTest, AutoKeyKeysInAnAnimationsClip) {
+  const auto clip = clipAsset(positionClip(), "Wave");
+  animationOn(cube)->setClip(clip);
+  auto *arm = scene->createNode("Arm");
+  arm->moveNodeTo(*cube);
+  open();
+  select(arm);
+  model.setAutoKey(true);
+  model.setPlayhead(1.0);
+  settle();
+  place(arm, 3.0f);
+  EXPECT_EQ(keysIn(clip->tracks(), "Arm:position"),
+            (Keys{{0.0, 0.0}, {1.0, 3.0}}));
+  place(cube, 8.0f);
+  EXPECT_EQ(keysIn(clip->tracks(), "position"),
+            (Keys{{0.0, 0.0}, {1.0, 8.0}, {2.0, 10.0}}));
+  place(other, 8.0f);
+  EXPECT_EQ(clip->tracks().size(), 2u);
+  commands->undo();
+  commands->undo();
+  settle();
+  EXPECT_EQ(keysIn(clip->tracks(), "position"),
+            (Keys{{0.0, 0.0}, {2.0, 10.0}}));
+}
+
+// Something that a Timeline elsewhere animates shows that one, so that it can
+// be changed there; of several the one shown before.
+TEST_F(PhTimelineModelTest, WhatATimelineAnimatesShowsIt) {
+  auto *first = addTimeline({cube->id()});
+  auto *second = addTimeline({cube->id()});
+  first->node()->setName("First");
+  second->node()->setName("Second");
+  open();
+  select(cube);
+  EXPECT_EQ(model.targetName(), "First");
+  select(second->node());
+  select(cube);
+  EXPECT_EQ(model.targetName(), "Second");
+  select(other);
+  EXPECT_FALSE(model.hasTarget());
+  select(cube);
+  EXPECT_EQ(model.targetName(), "Second");
+
+  model.setAutoKey(true);
+  settle();
+  place(cube, 4.0f);
+  EXPECT_TRUE(keysIn(*first, 0, "position").empty());
+  EXPECT_EQ(keysIn(*second, 0, "position"), (Keys{{0.0, 4.0}}));
 }

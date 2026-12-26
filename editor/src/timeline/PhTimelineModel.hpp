@@ -2,6 +2,8 @@
 
 #include "common/PhEditorApi.hpp"
 #include "common/PhSelectionModel.hpp"
+#include "timeline/PhAutoKey.hpp"
+#include "timeline/PhTimelineOwner.hpp"
 
 #include <QElapsedTimer>
 #include <QObject>
@@ -14,6 +16,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 class PhAnimationClipResource;
@@ -29,7 +32,8 @@ class QMenu;
 // Editor bridge for the Timeline panel. Given the current selection it finds a
 // Timeline component on the selected node -- or else an Animation there or
 // above it, or a graph's Animation node, whose clip is shown as a timeline with
-// a track for each object it moves (`showsClip`, PhClipTimeline) -- and
+// a track for each object it moves (`showsClip`, PhClipTimeline), or a Timeline
+// that animates the node from elsewhere (PhTimelineOwner::findOwner) -- and
 // publishes a read-only snapshot of its tracks, clips and keys for the QML
 // panel. Every mutation (scrub, transport, clip and key edits) is marshalled
 // onto the owning scene runtime thread; edits route through the command system
@@ -75,6 +79,9 @@ class PH_EDITOR_API PhTimelineModel : public QObject {
   Q_PROPERTY(bool playing READ playing NOTIFY changed)
   // It makes keys, on its `record` tracks, of what is done as it plays.
   Q_PROPERTY(bool recording READ recording NOTIFY changed)
+  // What is changed on what it animates becomes keys at the playhead
+  // (PhAutoKey). Of the panel, whatever it shows.
+  Q_PROPERTY(bool autoKey READ autoKey WRITE setAutoKey NOTIFY changed)
   // It is an animation clip: its keys edit as a timeline's do, and there is
   // nothing in it to arrange.
   Q_PROPERTY(bool showsClip READ showsClip NOTIFY changed)
@@ -120,6 +127,8 @@ public:
   double playhead() const { return _playhead; }
   bool playing() const { return _snapshot.playing || _preview.isActive(); }
   bool recording() const { return _snapshot.recording; }
+  bool autoKey() const { return _autoKey; }
+  void setAutoKey(bool autoKey);
   bool showsClip() const { return _snapshot.showsClip; }
   QVariantList clips() const { return _snapshot.clips; }
   QString clipId() const { return _snapshot.clipId; }
@@ -131,8 +140,8 @@ public:
   void setPlayhead(double time);
 
   // An Animation plays here in a scene that stands still too, without it being
-  // started: its clip at the playhead, moved on. A Timeline, which starts
-  // sounds and scenes, plays with the scene it is in.
+  // started: its clip at the playhead, moved on. A Timeline does so by itself
+  // (PhTimelineTrial).
   Q_INVOKABLE void play();
   Q_INVOKABLE void pause();
   Q_INVOKABLE void stop();
@@ -248,6 +257,7 @@ private:
     QVariantList tracks;
     QVariantMap candidates;
     QString name;
+    std::string ownerId;
     double duration = 0.0;
     double timelineDuration = 0.0;
     double clipsEnd = 0.0;
@@ -291,6 +301,8 @@ private:
   // Puts the scene where the playhead is, by what was edited.
   void showEdited();
   void publishSnapshot(Snapshot snapshot);
+  // Has the keys made where the playhead is, of what is shown now.
+  void aimAutoKey();
   void advancePreview();
   void endPreview();
   void addKeyables(QMenu &menu, const QVariantMap &entry);
@@ -307,13 +319,18 @@ private:
   PhCommandServer *_cs = nullptr;
   uint64_t _historyCallbackId = 0;
   std::string _sceneId;
-  std::string _objectId;
+  PhTimelineOwner::Selected _selected;
 
   // Said in place of a timeline until something else is selected.
   QString _notice;
 
   Snapshot _snapshot;
   double _playhead = 0.0;
+
+  bool _autoKey = false;
+  // The command server's too.
+  std::shared_ptr<PhAutoKey> _autoKeys;
+  std::optional<PhAutoKey::Aim> _aim; // as it was told last
 
   // Runs while a clip plays in a scene that stands still.
   QTimer _preview;

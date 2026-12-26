@@ -1,7 +1,10 @@
 #include "command/property/PhEditPathCommand.hpp"
 
+#include "PhEngine.hpp"
 #include "animation/PhAnimationBinding.hpp"
 #include "animation/PhTimeline.hpp"
+#include "command/PhCommandFollower.hpp"
+#include "command/PhCommandServer.hpp"
 #include "core/PhVectorPath.hpp"
 #include "expression/PhObjectExpressions.hpp"
 #include "render/PhVectorShape2d.hpp"
@@ -27,6 +30,13 @@
 #include <utility>
 
 namespace {
+
+// Whether the edit of that path makes a key of it, after which it is animated.
+bool isKeyedByThis(PhShapeLayerComponent &shape) {
+  const auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>();
+  const auto follower = commands ? commands->follower() : nullptr;
+  return follower && follower->follows(shape, "vectorShape");
+}
 
 // How far a side of the layer may be from the path that reaches to it: a
 // straight line has half a pixel to both sides.
@@ -195,7 +205,7 @@ PhEditPathCommand::PhEditPathCommand(PhShapeLayerComponent &shape,
   const auto all = box && layer->scene() ? layer->scene()->collectObjects()
                                          : std::vector<PhObject *>();
   const auto places = box ? placesOn(*layer) : std::vector<Place>();
-  if (!box || !mayChange(*layer, shape, places, all)) {
+  if (!box || isKeyedByThis(shape) || !mayChange(*layer, shape, places, all)) {
     change(&shape, "vectorShape", valueOf(before), valueOf(after));
     return;
   }
@@ -245,6 +255,11 @@ void PhEditPathCommand::execute() {
 void PhEditPathCommand::undo() {
   for (auto change = _changes.rbegin(); change != _changes.rend(); ++change)
     change->undo();
+}
+
+void PhEditPathCommand::forEachEdit(const EditVisitor &visit) const {
+  for (const auto &change : _changes)
+    change.forEachEdit(visit);
 }
 
 bool PhEditPathCommand::canMerge(const PhCommand *other) const {

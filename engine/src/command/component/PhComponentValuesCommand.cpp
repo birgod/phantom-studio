@@ -96,6 +96,11 @@ void PhComponentValuesCommand::execute() {
     edit->execute();
 }
 
+void PhComponentValuesCommand::forEachEdit(const EditVisitor &visit) const {
+  for (const auto &edit : _edits)
+    edit->forEachEdit(visit);
+}
+
 void PhComponentValuesCommand::undo() {
   for (auto it = _edits.rbegin(); it != _edits.rend(); ++it)
     (*it)->undo();

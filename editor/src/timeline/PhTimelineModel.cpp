@@ -4,8 +4,11 @@
 #include "asset/PhNewAsset.hpp"
 #include "core/PhTimecode.hpp"
 #include "property/PhReflectedProperties.hpp"
+#include "timeline/PhAutoKey.hpp"
 #include "timeline/PhClipTimeline.hpp"
+#include "timeline/PhKeyables.hpp"
 #include "timeline/PhTimelineEdits.hpp"
+#include "timeline/PhTimelineOwner.hpp"
 #include <PhEngine.hpp>
 #include <animation/PhAnimationBinding.hpp>
 #include <animation/PhAnimationClip.hpp>
@@ -20,16 +23,10 @@
 #include <core/PhObject.hpp>
 #include <core/PhRef.hpp>
 #include <core/PhTransport.hpp>
-#include <graph/nodes/animation/PhAnimationNode.hpp>
 #include <math/PhTween.hpp>
-#include <reflection/PhMeta.hpp>
-#include <reflection/PhPropertyInfo.hpp>
-#include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhVariant.hpp>
-#include <resource/PhResourceContainer.hpp>
 #include <resource/animation/PhAnimationClipResource.hpp>
 #include <resource/animation/PhTimelineResource.hpp>
-#include <resource/control/PhVariablesResource.hpp>
 #include <scene/3d/components/PhAudioSourceComponent3d.hpp>
 #include <scene/3d/components/PhMediaPlayerComponent3d.hpp>
 #include <scene/3d/components/PhTimelineComponent3d.hpp>
@@ -59,8 +56,10 @@
 #include <cmath>
 #include <map>
 #include <optional>
-#include <set>
 #include <vector>
+
+using namespace PhKeyables;
+using namespace PhTimelineOwner;
 
 namespace {
 
@@ -73,153 +72,6 @@ constexpr int kCurveSamples = 96;
 constexpr int kEaseSamples = 32;
 // Two key times this close are one key.
 constexpr double kKeyEpsilon = 1e-6;
-
-QString displayName(PhObject *obj);
-
-// What the panel edits is one of two things: a Timeline component's timeline,
-// or the animation clip of something that plays one -- an Animation component,
-// a graph's Animation node -- shown as a timeline (PhClipTimeline), so the same
-// rows, keys and curves edit both.
-bool isTimeline(PhObject *obj) {
-  return dynamic_cast<PhTimelineComponent3d *>(obj) ||
-         dynamic_cast<PhTimelineLayerComponent *>(obj);
-}
-
-bool playsClips(PhObject *obj) {
-  return dynamic_cast<PhAnimationHost *>(obj) ||
-         dynamic_cast<PhAnimationNode *>(obj);
-}
-
-// The clip shown of one that plays them: the one it is at.
-std::shared_ptr<PhAnimationClipResource> clipOf(PhObject *obj) {
-  if (auto *host = dynamic_cast<PhAnimationHost *>(obj))
-    return host->current() ? host->current() : host->clip().shared();
-  if (auto *node = dynamic_cast<PhAnimationNode *>(obj))
-    return node->clip().shared();
-  return nullptr;
-}
-
-// The asset a Timeline component plays in place of its own.
-std::shared_ptr<PhTimelineResource> timelineAssetOf(PhObject *obj) {
-  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(obj))
-    return c3->timelineResource().shared();
-  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(obj))
-    return c2->timelineResource().shared();
-  return nullptr;
-}
-
-// A clip that came with a model is made again from its file each time: what
-// would be keyed in it would be gone.
-bool isImported(const PhAnimationClipResource &clip) {
-  return PhResourceContainer::ownerOf(clip) != nullptr;
-}
-
-// A property of `obj`, its type's own or a base's; null when it has none.
-const PhPropertyInfo *propertyOf(const PhObject &obj, const std::string &name) {
-  PhTypeInfo *type = obj.typeInfo();
-  return type ? type->resolveProperty(name, nullptr, nullptr) : nullptr;
-}
-
-std::string typeNameOf(const PhPropertyInfo &property) {
-  return property.type() ? property.type()->name() : std::string();
-}
-
-// The node a component is on; the object itself when it is none.
-PhObject *nodeOf(PhObject *obj) {
-  if (auto *component = dynamic_cast<PhComponent *>(obj))
-    if (PhSceneNode *node = component->ownerNode())
-      return node;
-  return obj;
-}
-
-// The owner behind a selection: the object itself when it is one, otherwise
-// the selected node's first Timeline component, its Animation, or that of the
-// nearest node above it: what is under an animated node is animated there.
-PhObject *findOwner(PhScene &scene, const std::string &objectId) {
-  PhObject *obj = scene.findObjectById(objectId);
-  if (!obj || isTimeline(obj) || playsClips(obj))
-    return obj;
-  auto *selected = dynamic_cast<PhSceneNode *>(nodeOf(obj));
-  if (!selected)
-    return nullptr;
-  for (PhComponent *component : selected->nodeComponents())
-    if (isTimeline(component))
-      return component;
-  for (PhSceneNode *node = selected; node; node = node->parentNode())
-    for (PhComponent *component : node->nodeComponents())
-      if (playsClips(component))
-        return component;
-  return nullptr;
-}
-
-// Whether there is a timeline or a clip to show of it.
-bool hasShown(PhObject *owner) { return isTimeline(owner) || clipOf(owner); }
-
-// The timeline as the panel shows it: a Timeline component's (the one that
-// plays), or a clip's.
-PhTimeline timelineOf(PhObject *owner) {
-  if (const auto asset = timelineAssetOf(owner))
-    return *asset->timeline();
-  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
-    return c3->player().activeTimeline();
-  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
-    return c2->player().activeTimeline();
-  if (const auto clip = clipOf(owner))
-    return PhClipTimeline::of(*clip->clip(),
-                              dynamic_cast<PhAnimationHost *>(owner));
-  return {};
-}
-
-void scrub(PhObject *owner, double time) {
-  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner)) {
-    c3->setTime(time);
-    c3->evaluateNow();
-  } else if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner)) {
-    c2->setTime(time);
-    c2->evaluateNow();
-  } else if (auto *host = dynamic_cast<PhAnimationHost *>(owner)) {
-    host->setTime(time);
-    host->evaluateNow();
-  }
-}
-
-bool playingOf(PhObject *owner) {
-  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
-    return c3->playing();
-  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
-    return c2->playing();
-  if (auto *host = dynamic_cast<PhAnimationHost *>(owner))
-    return host->playing();
-  if (auto *node = dynamic_cast<PhAnimationNode *>(owner))
-    return node->running();
-  return false;
-}
-
-bool recordingOf(PhObject *owner) {
-  return isTimeline(owner) && owner->getProperty("recording").toBool();
-}
-
-double timeOf(PhObject *owner) {
-  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
-    return c3->time();
-  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
-    return c2->time();
-  if (auto *host = dynamic_cast<PhAnimationHost *>(owner))
-    return host->time();
-  if (auto *node = dynamic_cast<PhAnimationNode *>(owner))
-    return node->time();
-  return 0.0;
-}
-
-// A Timeline component loops itself; a clip says whether it does.
-bool loopOf(PhObject *owner) {
-  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
-    return c3->loop();
-  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
-    return c2->loop();
-  const auto clip = clipOf(owner);
-  return clip && clip->loop();
-}
 
 template <typename F> void transportOf(PhObject *owner, F &&f) {
   if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
@@ -283,22 +135,6 @@ bool isEditorObject(PhObject *obj) {
   return false;
 }
 
-// What a person calls an object: a component by the node it sits on.
-QString displayName(PhObject *obj) {
-  const PhObject *named = nodeOf(obj);
-  const std::string &name = named->name();
-  return QString::fromStdString(name.empty() ? named->id() : name);
-}
-
-// "Renderer", of RendererComponent3d.
-QString componentName(const PhObject &component) {
-  QString type = QString::fromStdString(component.typeName());
-  for (const char *suffix : {"Component3d", "Component2d", "LayerComponent"})
-    if (type.endsWith(QLatin1String(suffix)))
-      type.chop(static_cast<int>(qstrlen(suffix)));
-  return type;
-}
-
 // How long a player plays: its transport's word once it has opened its source,
 // else what the component says.
 double playerLength(PhObject *obj) {
@@ -311,27 +147,6 @@ double playerLength(PhObject *obj) {
       return std::max(v.toReal(), 0.0);
   }
   return 0.0;
-}
-
-// What an Animation track's target is called: a node by its name, a component
-// by its node's and its type's ("Cube › Renderer").
-QString targetName(PhObject *obj) {
-  return dynamic_cast<PhComponent *>(obj)
-             ? displayName(obj) + QStringLiteral(" › ") + componentName(*obj)
-             : displayName(obj);
-}
-
-// What the numbers of a variable are keyed as; empty for one without any.
-std::string keyTypeOf(const PhVariablesResource &variables,
-                      const std::string &name) {
-  static const std::map<std::string, std::string> types = {
-      {"number", "double"},
-      {"bool", "bool"},
-      {"color", "Color"},
-      {"vec2", "Vector2f"},
-      {"vec3", "Vector3f"}};
-  const auto type = types.find(variables.typeOf(name));
-  return type == types.end() ? std::string() : type->second;
 }
 
 // What an Animation track animates: an object of the scene, or a Variables
@@ -441,192 +256,6 @@ QVariantMap candidatesOf(PhScene &scene, PhObject *owner,
   out["scenes"] = scenes;
   out["objects"] = objects;
   return out;
-}
-
-// A value a graph declares, one member of a property that is an object by name
-// (PhMeta::Widget "parameters"), as a key of it goes by.
-struct Member {
-  std::string name;
-  std::string path;     // PhAnimationBinding's
-  std::string typeName; // the adapter's
-  PhVariant value;      // what it is now, of that type
-};
-
-std::vector<double> numbersOf(const PhVariant &value) {
-  if (value.isNumeric())
-    return {value.toDouble()};
-  if (value.isBool())
-    return {value.toBool() ? 1.0 : 0.0};
-  std::vector<double> numbers;
-  if (const auto list = value.getAs<std::vector<PhVariant>>())
-    for (const PhVariant &number : *list)
-      numbers.push_back(number.isNumeric() ? number.toDouble() : 0.0);
-  return numbers;
-}
-
-std::vector<Member> membersOf(PhObject &obj, const PhPropertyInfo &property) {
-  using Members = std::map<std::string, PhVariant>;
-  // PhShaderGraphParameter::type, in the adapters' names.
-  static const std::map<std::string, std::string> types = {
-      {"float", "float"}, {"float2", "Vector2f"}, {"float3", "Vector3f"},
-      {"color", "Color"}, {"bool", "bool"},       {"gradient", "Gradient"}};
-  std::vector<Member> out;
-  const std::string source = property.meta(PhMeta::WidgetSource);
-  if (source.empty() || !propertyOf(obj, source))
-    return out;
-  const auto declared = obj.getProperty(source).getAs<std::vector<PhVariant>>();
-  const auto set = obj.getProperty(property.name()).getAs<Members>();
-  if (!declared)
-    return out;
-  for (const PhVariant &entry : *declared) {
-    const auto fields = entry.getAs<Members>();
-    if (!fields || !fields->contains("name") || !fields->contains("type"))
-      continue;
-    const auto type = types.find(fields->at("type").toString());
-    if (type == types.end())
-      continue;
-    const std::string name = fields->at("name").toString();
-    auto *adapter = PhAnimationAdapterRegistry::find(type->second);
-    if (!adapter)
-      adapter = PhAnimationAdapterRegistry::scalarFallback();
-    const bool isWhole = adapter->isWhole();
-    const auto read = [&](const PhVariant &value) {
-      return isWhole ? adapter->numbersOf(value) : numbersOf(value);
-    };
-    // What is set, and the graph's own for the numbers that are not.
-    std::vector<double> numbers;
-    if (const auto own = fields->find("default"); own != fields->end())
-      numbers = read(own->second);
-    if (set && set->contains(name)) {
-      std::vector<double> given = read(set->at(name));
-      if (!isWhole && given.size() < numbers.size())
-        given.insert(given.end(),
-                     numbers.begin() +
-                         static_cast<std::ptrdiff_t>(given.size()),
-                     numbers.end());
-      if (!given.empty())
-        numbers = std::move(given);
-    }
-    if (!isWhole)
-      numbers.resize(static_cast<size_t>(adapter->channelCount()));
-    out.push_back({name, property.name() + "[" + name + "]", type->second,
-                   adapter->compose(numbers)});
-  }
-  return out;
-}
-
-bool holdsMembers(const PhPropertyInfo &property) {
-  return property.meta(PhMeta::Widget) == "parameters";
-}
-
-// A path has no row in the panel, being edited in the view, and is keyed all
-// the same while the object is drawn by it.
-bool isKeyedWhole(PhObject &obj, const PhPropertyInfo &property) {
-  const auto *adapter = PhAnimationAdapterRegistry::find(typeNameOf(property));
-  if (!adapter || !adapter->isWhole())
-    return false;
-  const std::string when = property.meta(PhMeta::EditorVisibleWhen);
-  return when.empty() ||
-         obj.getProperty(when) == property.meta(PhMeta::EditorVisibleEquals);
-}
-
-// The properties of `obj` a key can be set on, its type's own first and then
-// each base's: writable, a row the panel shows, and of a type an animation
-// adapter takes (a vector, a colour, a rotation, a flag) or a plain number. The
-// values its graph declares are offered one by one.
-QVariantList animatableOf(PhObject *obj) {
-  // 32- and 64-bit integers by the names reflection gives them
-  // (PhTypeTraits::integerName): int64_t is "long" on every platform.
-  static const std::set<std::string> numbers = {
-      "float", "double", "int", "unsigned int", "long", "unsigned long"};
-  // Numbers whose bits are the value: nothing lies between two of them.
-  static const std::set<std::string> masks = {"flags", "layer"};
-  QVariantList out;
-  std::set<std::string> seen;
-  if (!obj || !obj->typeInfo())
-    return out;
-  if (const auto *variables = dynamic_cast<PhVariablesResource *>(obj)) {
-    for (const std::string &name : variables->names()) {
-      const std::string typeName = keyTypeOf(*variables, name);
-      if (typeName.empty())
-        continue;
-      QVariantMap m;
-      m["path"] = QString::fromStdString("current[" + name + "]");
-      m["label"] = QString::fromStdString(name);
-      m["typeName"] = QString::fromStdString(typeName);
-      m["declaredBy"] = QString::fromStdString(variables->name());
-      out.push_back(m);
-    }
-    return out;
-  }
-  for (const PhTypeInfo *type : obj->typeInfo()->lineage()) {
-    for (const PhPropertyInfo &property : type->properties()) {
-      const std::string &name = property.name();
-      // A type that declares a base's property again answers for it, also when
-      // its answer is that there is nothing to key.
-      if (!seen.insert(name).second || masks.contains(name) ||
-          property.isReadOnly() ||
-          (!property.meta(PhMeta::EditorVisible) &&
-           !isKeyedWhole(*obj, property)))
-        continue;
-      if (holdsMembers(property)) {
-        for (const Member &member : membersOf(*obj, property)) {
-          QVariantMap m;
-          m["path"] = QString::fromStdString(member.path);
-          m["label"] = QString::fromStdString(member.name);
-          m["typeName"] = QString::fromStdString(member.typeName);
-          m["declaredBy"] = QString::fromStdString(type->name());
-          out.push_back(m);
-        }
-        continue;
-      }
-      const std::string typeName = typeNameOf(property);
-      if (!PhAnimationAdapterRegistry::find(typeName) &&
-          !numbers.contains(typeName))
-        continue;
-      QVariantMap m;
-      const std::string label = property.meta(PhMeta::Label);
-      m["path"] = QString::fromStdString(name);
-      m["label"] = label.empty() ? phHumanizeName(QString::fromStdString(name))
-                                 : QString::fromStdString(label);
-      m["typeName"] = QString::fromStdString(typeName);
-      m["declaredBy"] = QString::fromStdString(type->name());
-      out.push_back(m);
-    }
-  }
-  // What most keys are for comes first, as the panel's card has it.
-  std::ranges::stable_sort(
-      out, {},
-      [order = phNodeTransformProperties(obj->typeInfo())](const QVariant &m) {
-        return std::ranges::find(order,
-                                 m.toMap()["path"].toString().toStdString()) -
-               order.begin();
-      });
-  return out;
-}
-
-// What a key at `path` takes: the type it is keyed as, and the value now.
-std::optional<std::pair<std::string, PhVariant>>
-keyableAt(PhObject &obj, const std::string &path) {
-  const PhAnimationBinding binding(path, "");
-  if (const auto *variables = dynamic_cast<PhVariablesResource *>(&obj)) {
-    const std::string variable(binding.key());
-    const std::string typeName = keyTypeOf(*variables, variable);
-    return typeName.empty()
-               ? std::nullopt
-               : std::optional(std::pair(typeName, variables->value(variable)));
-  }
-  const std::string name(binding.property());
-  const PhPropertyInfo *property = propertyOf(obj, name);
-  if (!property)
-    return std::nullopt;
-  if (binding.key().empty())
-    return std::pair(typeNameOf(*property), obj.getProperty(name));
-  if (holdsMembers(*property))
-    for (const Member &member : membersOf(obj, *property))
-      if (member.path == path)
-        return std::pair(member.typeName, member.value);
-  return std::nullopt;
 }
 
 // What a channel of a property is called: "x", "r", ... or "value".
@@ -992,24 +621,25 @@ QIcon easingIcon(PhTweenEasing easing, const QPalette &palette) {
 
 } // namespace
 
-PhTimelineModel::PhTimelineModel(QObject *parent) : QObject(parent) {
+PhTimelineModel::PhTimelineModel(QObject *parent)
+    : QObject(parent), _autoKeys(std::make_shared<PhAutoKey>()) {
   _preview.setTimerType(Qt::PreciseTimer);
   _preview.setInterval(16);
   connect(&_preview, &QTimer::timeout, this, &PhTimelineModel::advancePreview);
 }
 
-PhTimelineModel::~PhTimelineModel() {
-  if (_cs && _historyCallbackId)
-    _cs->historyChanged().disconnect(_historyCallbackId);
-}
+PhTimelineModel::~PhTimelineModel() { setCommandServer(nullptr); }
 
 void PhTimelineModel::setCommandServer(PhCommandServer *cs) {
   if (_cs && _historyCallbackId)
     _cs->historyChanged().disconnect(_historyCallbackId);
+  if (_cs && _cs->follower() == _autoKeys)
+    _cs->setFollower(nullptr);
   _cs = cs;
   _historyCallbackId = 0;
   if (!_cs)
     return;
+  _cs->setFollower(_autoKeys);
   // The callback comes from whichever thread ran the command; the snapshot is
   // read by a task on the scene's own thread, queued after the change.
   QPointer<PhTimelineModel> guard(this);
@@ -1037,7 +667,7 @@ void PhTimelineModel::setSelection(
     const PhSelectionModel::Selection &selection) {
   endPreview();
   _sceneId = selection.sceneId;
-  _objectId = selection.activeId();
+  _selected.objectId = selection.activeId();
   _notice.clear();
   refresh();
 }
@@ -1049,6 +679,9 @@ void PhTimelineModel::publishSnapshot(Snapshot snapshot) {
   if (snapshot.playing || _snapshot.playing)
     _playhead = snapshot.time;
   _snapshot = std::move(snapshot);
+  if (_snapshot.hasTarget)
+    _selected.ownerId = _snapshot.ownerId;
+  aimAutoKey();
   emit changed();
   emit playheadChanged();
 }
@@ -1062,21 +695,20 @@ void PhTimelineModel::runAndSnapshot(
     return;
   }
   QPointer<PhTimelineModel> guard(this);
-  const std::string objectId = _objectId;
-  rt->postTask([guard, objectId, edit = std::move(edit),
+  rt->postTask([guard, selected = _selected, edit = std::move(edit),
                 published = std::move(published),
                 variables =
                     phRefCandidates("VariablesResource")](PhScene &scene) {
-    PhObject *owner = findOwner(scene, objectId);
+    PhObject *owner = findOwner(scene, selected);
     if (owner && edit)
       edit(scene, owner);
 
     Snapshot snapshot;
     snapshot.hasTarget = owner && hasShown(owner);
-    PhObject *selected = scene.findObjectById(objectId);
-    if (PhObject *obj = owner      ? owner
-                        : selected ? nodeOf(selected)
-                                   : nullptr;
+    PhObject *picked = scene.findObjectById(selected.objectId);
+    if (PhObject *obj = owner    ? owner
+                        : picked ? nodeOf(picked)
+                                 : nullptr;
         obj && !snapshot.hasTarget) {
       auto *node = dynamic_cast<PhSceneNode *>(obj);
       snapshot.name = displayName(obj);
@@ -1084,6 +716,7 @@ void PhTimelineModel::runAndSnapshot(
           owner || (node && !isEditorObject(node) && makeAnimation(*node));
     }
     if (snapshot.hasTarget) {
+      snapshot.ownerId = owner->id();
       snapshot.name = displayName(owner);
       auto *host = dynamic_cast<PhAnimationHost *>(owner);
       if (const auto clip = clipOf(owner)) {
@@ -1159,9 +792,9 @@ void PhTimelineModel::follow() {
       rt->lifecycleSnapshot().sceneState != PhScene::SceneState::Running)
     return;
   QPointer<PhTimelineModel> guard(this);
-  rt->postTask([guard, objectId = _objectId, playing = _snapshot.playing,
+  rt->postTask([guard, selected = _selected, playing = _snapshot.playing,
                 recording = _snapshot.recording](PhScene &scene) {
-    PhObject *owner = findOwner(scene, objectId);
+    PhObject *owner = findOwner(scene, selected);
     if (!owner ||
         (playingOf(owner) == playing && recordingOf(owner) == recording))
       return;
@@ -1201,48 +834,10 @@ void PhTimelineModel::postTimelineEdit(
   auto rt = runtime();
   if (!rt || !_cs)
     return;
-  const std::string objectId = _objectId;
-
   rt->postPropertyEdits(
       0,
-      [objectId, edit = std::move(edit)](PhScene &scene) {
-        std::vector<PhScenePropertyEdit> edits;
-        PhObject *owner = findOwner(scene, objectId);
-        if (!owner)
-          return edits;
-        if (isTimeline(owner)) {
-          const auto asset = timelineAssetOf(owner);
-          PhObject *held = asset ? asset.get() : owner;
-          const auto now = held->getProperty("timeline").getAs<PhTimeline>();
-          if (!now)
-            return edits;
-          PhTimeline edited = *now;
-          if (edit(scene, edited))
-            edits.push_back({PhRef<PhObject>(held), "timeline",
-                             PhVariant(std::make_shared<PhTimeline>(edited))});
-          return edits;
-        }
-
-        const auto clip = clipOf(owner);
-        if (!clip || isImported(*clip))
-          return edits;
-        const auto now = clip->clip();
-        const auto *host = dynamic_cast<PhAnimationHost *>(owner);
-        PhTimeline timeline = PhClipTimeline::of(*now, host);
-        if (!edit(scene, timeline))
-          return edits;
-        const auto edited = PhClipTimeline::edited(*now, host, scene, timeline);
-        if (!edited)
-          return edits;
-        const PhRef<PhObject> target(clip.get());
-        if (edited->duration() != now->duration())
-          edits.push_back({target, "duration", PhVariant(edited->duration())});
-        else
-          edits.push_back(
-              {target, "tracks",
-               PhVariant(std::make_shared<std::vector<PhAnimationTrack>>(
-                   edited->tracks()))});
-        return edits;
+      [selected = _selected, edit = std::move(edit)](PhScene &scene) {
+        return edited(scene, findOwner(scene, selected), edit);
       },
       _cs, true, "Edit " + _snapshot.name.toStdString());
   if (after == After::Show)
@@ -1255,8 +850,8 @@ void PhTimelineModel::showEdited() {
   auto rt = runtime();
   if (!rt)
     return;
-  rt->postTask([objectId = _objectId, playhead = _playhead](PhScene &scene) {
-    if (auto *owner = findOwner(scene, objectId))
+  rt->postTask([selected = _selected, playhead = _playhead](PhScene &scene) {
+    if (auto *owner = findOwner(scene, selected))
       scrub(owner, playhead);
   });
   refresh();
@@ -1268,6 +863,33 @@ void PhTimelineModel::setPlayhead(double time) {
   emit playheadChanged();
   runAndSnapshot(
       [time = _playhead](PhScene &, PhObject *owner) { scrub(owner, time); });
+  aimAutoKey();
+}
+
+void PhTimelineModel::setAutoKey(bool autoKey) {
+  if (_autoKey == autoKey)
+    return;
+  _autoKey = autoKey;
+  aimAutoKey();
+  emit changed();
+}
+
+void PhTimelineModel::aimAutoKey() {
+  std::optional<PhAutoKey::Aim> aim;
+  if (_autoKey && _snapshot.hasTarget && !_snapshot.readOnly && !playing())
+    aim = PhAutoKey::Aim{_sceneId, _snapshot.ownerId, _playhead};
+  if (aim == _aim)
+    return;
+  _aim = aim;
+  const auto rt = runtime();
+  if (!rt) {
+    _autoKeys->aimAt(std::move(aim));
+    return;
+  }
+  // After the edits that are on their way, which were made before this.
+  rt->postTask([keys = _autoKeys, aim = std::move(aim)](PhScene &) {
+    keys->aimAt(aim);
+  });
 }
 
 void PhTimelineModel::play() {
@@ -1280,6 +902,7 @@ void PhTimelineModel::play() {
       _playhead = 0.0;
     _previewed.start();
     _preview.start();
+    aimAutoKey();
     emit changed();
     return;
   }
@@ -1308,9 +931,9 @@ void PhTimelineModel::advancePreview() {
     }
   }
   emit playheadChanged();
-  rt->postTask([objectId = _objectId, time = _playhead,
+  rt->postTask([selected = _selected, time = _playhead,
                 pending = _previewPending](PhScene &scene) {
-    if (auto *owner = findOwner(scene, objectId))
+    if (auto *owner = findOwner(scene, selected))
       scrub(owner, time);
     *pending = false;
   });
@@ -1322,6 +945,7 @@ void PhTimelineModel::endPreview() {
   _preview.stop();
   // A task a closed scene never ran would hold the next one still.
   _previewPending = std::make_shared<std::atomic<bool>>(false);
+  aimAutoKey();
   emit changed();
 }
 
@@ -1664,11 +1288,11 @@ void PhTimelineModel::setLoop(bool loop) {
   auto rt = runtime();
   if (!rt || !_cs)
     return;
-  const std::string objectId = _objectId;
   rt->postPropertyEdit(
       0,
-      [objectId, loop](PhScene &scene) -> std::optional<PhScenePropertyEdit> {
-        PhObject *owner = findOwner(scene, objectId);
+      [selected = _selected,
+       loop](PhScene &scene) -> std::optional<PhScenePropertyEdit> {
+        PhObject *owner = findOwner(scene, selected);
         if (!owner || loopOf(owner) == loop)
           return std::nullopt;
         const auto clip = clipOf(owner);
@@ -1720,8 +1344,8 @@ void PhTimelineModel::useClip(
   auto rt = runtime();
   if (!rt || !_cs)
     return;
-  rt->postTask([objectId = _objectId, clip, cs = _cs](PhScene &scene) {
-    PhObject *owner = findOwner(scene, objectId);
+  rt->postTask([selected = _selected, clip, cs = _cs](PhScene &scene) {
+    PhObject *owner = findOwner(scene, selected);
     const auto set = [&](PhScenePropertyEdit edit) {
       if (const auto *node = dynamic_cast<PhNode *>(owner);
           node && node->isPropertyLocked(edit.name))
@@ -1748,9 +1372,8 @@ void PhTimelineModel::useClip(
         set(std::move(*edit));
       return;
     }
-    PhObject *selected = scene.findObjectById(objectId);
-    auto *node =
-        selected ? dynamic_cast<PhSceneNode *>(nodeOf(selected)) : nullptr;
+    PhObject *picked = scene.findObjectById(selected.objectId);
+    auto *node = picked ? dynamic_cast<PhSceneNode *>(nodeOf(picked)) : nullptr;
     auto component = node ? makeAnimation(*node) : nullptr;
     if (!component || node->isLockedInHierarchy())
       return;
@@ -1767,7 +1390,7 @@ void PhTimelineModel::editCopy() {
     return;
   std::shared_ptr<PhAnimationClipResource> source;
   rt->runTaskSync(
-      [&](PhScene &scene) { source = clipOf(findOwner(scene, _objectId)); });
+      [&](PhScene &scene) { source = clipOf(findOwner(scene, _selected)); });
   if (!source)
     return;
   const QString path =
@@ -1786,8 +1409,8 @@ void PhTimelineModel::replaceWithCopy(
   auto rt = runtime();
   if (!rt || !_cs)
     return;
-  rt->postTask([objectId = _objectId, copy, cs = _cs](PhScene &scene) {
-    PhObject *owner = findOwner(scene, objectId);
+  rt->postTask([selected = _selected, copy, cs = _cs](PhScene &scene) {
+    PhObject *owner = findOwner(scene, selected);
     const auto source = clipOf(owner);
     if (!source || source == copy)
       return;
@@ -1840,7 +1463,7 @@ void PhTimelineModel::showAsset(const std::shared_ptr<PhResource> &asset) {
   if (auto rt = runtime()) {
     bool isShown = false;
     rt->runTaskSync([&](PhScene &scene) {
-      PhObject *owner = findOwner(scene, _objectId);
+      PhObject *owner = findOwner(scene, _selected);
       if ((isShown = plays(owner)))
         show(owner);
     });
@@ -1875,7 +1498,7 @@ void PhTimelineModel::showAsset(const std::shared_ptr<PhResource> &asset) {
                        QString::fromStdString(sceneId));
     // The one that plays it, where its node has another besides.
     _sceneId = sceneId;
-    _objectId = ownerId;
+    _selected.objectId = ownerId;
     _notice.clear();
     refresh();
     return;
@@ -1883,7 +1506,7 @@ void PhTimelineModel::showAsset(const std::shared_ptr<PhResource> &asset) {
   const bool isClip =
       std::dynamic_pointer_cast<PhAnimationClipResource>(asset) != nullptr;
   _sceneId.clear();
-  _objectId.clear();
+  _selected.objectId.clear();
   _notice = (isClip ? tr("Nothing in the open scenes plays “%1”.\nTo edit it, "
                          "put it on a node's Animation component.")
                     : tr("Nothing in the open scenes plays “%1”.\nTo edit it, "
@@ -1907,7 +1530,7 @@ void PhTimelineModel::showAddPropertyMenu() {
   QVariantMap tree;
   rt->runTaskSync([&](PhScene &scene) {
     if (auto *host =
-            dynamic_cast<PhAnimationHost *>(findOwner(scene, _objectId)))
+            dynamic_cast<PhAnimationHost *>(findOwner(scene, _selected)))
       if (PhSceneNode *node = host->animatedNode())
         tree = keyableTree(*host, *node);
   });
@@ -1975,9 +1598,11 @@ void PhTimelineModel::keyObject(const QString &objectId, const QString &path) {
     if (trackAt(i)["target"].toString() == objectId)
       row = i;
   postTimelineEdit(
-      [ownerId = _objectId, id = objectId.toStdString(), p = path.toStdString(),
+      [selected = _selected, id = objectId.toStdString(),
+       p = path.toStdString(),
        time = _playhead](PhScene &scene, PhTimeline &tl) {
-        auto *host = dynamic_cast<PhAnimationHost *>(findOwner(scene, ownerId));
+        auto *host =
+            dynamic_cast<PhAnimationHost *>(findOwner(scene, selected));
         PhObject *obj = scene.findObjectById(id);
         if (!host || !obj)
           return false;

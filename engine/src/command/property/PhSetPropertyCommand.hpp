@@ -48,6 +48,7 @@ public:
   void execute() override;
   void undo() override;
   std::string name() const override { return "Set " + _propertyName; }
+  void forEachEdit(const EditVisitor &visit) const override;
 
   bool canMerge(const PhCommand *other) const override;
   void mergeWith(PhCommand *other) override;

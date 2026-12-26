@@ -1,6 +1,10 @@
 #pragma once
 
+#include <functional>
 #include <string>
+
+class PhObject;
+class PhVariant;
 
 class PhCommand {
 public:
@@ -13,6 +17,12 @@ public:
   // One that cannot is not run and leaves no step to undo, and whoever asked
   // for it is told why -- not a success that changed nothing.
   virtual std::string whyNot() const { return {}; }
+
+  // The properties it sets by themselves, each with what it was before. None
+  // for a command that does something else, or more than that.
+  using EditVisitor = std::function<void(
+      PhObject &object, const std::string &property, const PhVariant &before)>;
+  virtual void forEachEdit(const EditVisitor &) const {}
 
   virtual bool canMerge(const PhCommand *) const { return false; }
   virtual void mergeWith(PhCommand *) {}

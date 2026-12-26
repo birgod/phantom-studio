@@ -11,6 +11,7 @@
 #include <vector>
 
 class PhCommand;
+class PhCommandFollower;
 
 // Gets work onto the thread a command belongs to and waits for it. A command is
 // executed on the thread that owns what it edits -- a scene's runtime thread --
@@ -61,6 +62,10 @@ public:
   void endGroup();
 
   void clear();
+
+  // Asked after each new step what belongs to it besides (null for nobody).
+  void setFollower(std::shared_ptr<PhCommandFollower> follower);
+  std::shared_ptr<PhCommandFollower> follower() const;
 
   // Drops what was executed through `dispatch`, once the thread behind it will
   // run nothing more (its scene closed): it can no longer be undone or redone,

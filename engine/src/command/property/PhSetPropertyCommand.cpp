@@ -67,6 +67,11 @@ void PhSetPropertyCommand::execute() { applyValue(_newValue); }
 
 void PhSetPropertyCommand::undo() { applyValue(_oldValue); }
 
+void PhSetPropertyCommand::forEachEdit(const EditVisitor &visit) const {
+  if (PhObject *target = _targetRef.get())
+    visit(*target, _propertyName, _oldValue);
+}
+
 bool PhSetPropertyCommand::canMerge(const PhCommand *other) const {
   if (_mergeKey == 0)
     return false;

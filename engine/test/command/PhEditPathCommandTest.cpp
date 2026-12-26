@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "animation/PhTimeline.hpp"
+#include "command/PhCommandFollower.hpp"
 #include "command/PhCommandServer.hpp"
 #include "expression/PhObjectExpressions.hpp"
 #include "scene/composite/PhLayer.hpp"
@@ -14,6 +15,7 @@
 #include "scene/composite/components/PhTimelineLayerComponent.hpp"
 
 #include <memory>
+#include <string_view>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -281,4 +283,22 @@ TEST_F(PhEditPathCommandTest, KeysOfThePathOrTheSizeKeepIt) {
   EXPECT_EQ(layer->position(), position);
   expectNear(layer->pivot(), {0.25f, 0.5f}, 1e-4f);
   expectNear(whereItIs(), seen);
+}
+
+// A path that this makes a key of is animated from then on: it does not take
+// the layer along for once.
+TEST_F(PhEditPathCommandTest, AnEditThatIsKeyedLeavesTheLayer) {
+  struct Keys : PhCommandFollower {
+    bool follows(PhObject &, std::string_view property) override {
+      return property == "vectorShape";
+    }
+    std::unique_ptr<PhCommand> after(const PhCommand &) override {
+      return nullptr;
+    }
+  };
+  commands->setFollower(std::make_shared<Keys>());
+  expectLeftAlone();
+  commands->setFollower(nullptr);
+  movePoint(2, {2.0f, 0.5f});
+  expectNear(layer->size(), {800.0f, 200.0f});
 }

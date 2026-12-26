@@ -20,7 +20,8 @@ class PhVectorShape2d;
 // with it what is under the layer and how it moves.
 //
 // The layer stays as it is where something goes by its size: an animation or an
-// expression of that or of the path, a layout, a soft edge, or a component that
+// expression of that or of the path (also one this edit begins:
+// PhCommandFollower), a layout, a soft edge, or a component that
 // is not one of a shape.
 class PH_API PhEditPathCommand : public PhCommand {
 public:
@@ -31,6 +32,7 @@ public:
   void execute() override;
   void undo() override;
   std::string name() const override { return "Edit Path"; }
+  void forEachEdit(const EditVisitor &visit) const override;
 
   bool canMerge(const PhCommand *other) const override;
   void mergeWith(PhCommand *other) override;

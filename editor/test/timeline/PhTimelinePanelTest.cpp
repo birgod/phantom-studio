@@ -677,3 +677,20 @@ int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }
+
+TEST_F(PhTimelinePanelTest, AutoKeyIsSwitchedInTheBarAndShownAtThePlayhead) {
+  QQuickItem *button = box("autoKey");
+  ASSERT_NE(button, nullptr);
+  const QColor before = panel->property("playheadColor").value<QColor>();
+  const QPoint middle =
+      button->mapToScene(QPointF(button->width() / 2, button->height() / 2))
+          .toPoint();
+  QTest::mouseClick(&window, Qt::LeftButton, {}, middle);
+  settle();
+  EXPECT_TRUE(model.autoKey());
+  EXPECT_NE(panel->property("playheadColor").value<QColor>(), before);
+  QTest::mouseClick(&window, Qt::LeftButton, {}, middle);
+  settle();
+  EXPECT_FALSE(model.autoKey());
+  EXPECT_EQ(panel->property("playheadColor").value<QColor>(), before);
+}

@@ -156,6 +156,24 @@ Rectangle {
         }
     }
 
+    // The key that is made by itself, and whether it is.
+    component KeyDiamond: Item {
+        property bool on: false
+        property bool faint: false
+        implicitWidth: 10; implicitHeight: 10
+        Rectangle {
+            anchors.centerIn: parent
+            width: 8; height: 8; rotation: 45
+            opacity: parent.faint ? 0.4 : 1
+            color: parent.on ? theme.color.timeline.recording : "transparent"
+            border.width: 1.5
+            border.color: parent.on ? theme.color.timeline.recording : theme.color.timeline.trackName
+        }
+    }
+    // Where what is changed is keyed, the playhead says so.
+    readonly property color playheadColor: timelineModel.autoKey && editable
+                                           ? theme.color.timeline.recording : theme.color.timeline.playhead
+
     function xOf(time) { return time * pxPerSec; }
     function timeOfX(px) { return Math.max(0, px / pxPerSec); }
     function tickTime(n) { return tickOrigin + n * tickStep; }
@@ -638,6 +656,17 @@ Rectangle {
             onClicked: timelineModel.editCopy()
         }
         PhButton {
+            objectName: "autoKey"
+            anchors.verticalCenter: parent.verticalCenter
+            width: 34
+            enabled: timelineModel.autoKey || root.editable
+            contentItem: KeyDiamond { on: timelineModel.autoKey; faint: !parent.enabled }
+            toolTip: timelineModel.autoKey ? "Stop making keys of what is changed"
+                                           : "Auto key: what is changed on what is animated here "
+                                             + "becomes a key at the playhead"
+            onClicked: timelineModel.autoKey = !timelineModel.autoKey
+        }
+        PhButton {
             objectName: "record"
             anchors.verticalCenter: parent.verticalCenter
             visible: !timelineModel.showsClip
@@ -963,7 +992,7 @@ Rectangle {
                     x: root.xOf(timelineModel.playhead) - 5
                     y: parent.height - 10
                     width: 11; height: 10; radius: 2
-                    color: theme.color.timeline.playhead
+                    color: root.playheadColor
                 }
             }
             MouseArea {
@@ -1701,7 +1730,7 @@ Rectangle {
             // Playhead.
             Rectangle {
                 width: 1
-                color: theme.color.timeline.playhead
+                color: root.playheadColor
                 height: lanesView.contentHeight
                 x: root.xOf(timelineModel.playhead)
             }
@@ -1977,7 +2006,7 @@ Rectangle {
 
                     // Playhead.
                     var phx = Math.round(gv.xAt(timelineModel.playhead)) + 0.5;
-                    ctx.strokeStyle = theme.color.timeline.playhead;
+                    ctx.strokeStyle = root.playheadColor;
                     ctx.lineWidth = 1;
                     ctx.beginPath(); ctx.moveTo(phx, 0); ctx.lineTo(phx, h); ctx.stroke();
                 }

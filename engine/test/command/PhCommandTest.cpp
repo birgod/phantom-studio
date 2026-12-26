@@ -1,3 +1,4 @@
+#include <command/PhCommandFollower.hpp>
 #include <command/PhCommandServer.hpp>
 #include <command/component/PhAddComponentCommand.hpp>
 #include <command/component/PhRemoveComponentCommand.hpp>
@@ -18,6 +19,7 @@
 #include <serialization/PhReflectionArchive.hpp>
 
 #include <memory>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -752,4 +754,127 @@ TEST(PhSetPropertyCommandTest, Works2dNode) {
   EXPECT_FLOAT_EQ(node.position().x(), 3.0f);
   cmd.undo();
   EXPECT_FLOAT_EQ(node.position().x(), 0.0f);
+}
+
+// ============================================================================
+// PhCommandFollower
+// ============================================================================
+
+namespace {
+
+// Counts each x that a node is given, and what it was.
+struct CountingFollower : PhCommandFollower {
+  int count = 0;
+  int asked = 0;
+  std::vector<float> before;
+
+  bool follows(PhObject &, std::string_view property) override {
+    return property == "position";
+  }
+  std::unique_ptr<PhCommand> after(const PhCommand &done) override {
+    ++asked;
+    int edits = 0;
+    done.forEachEdit([&](PhObject &object, const std::string &property,
+                         const PhVariant &was) {
+      if (!follows(object, property))
+        return;
+      ++edits;
+      before.push_back(was.getAs<PhVector3f>()->x());
+    });
+    return edits ? std::make_unique<CounterCommand>(&count, edits) : nullptr;
+  }
+};
+
+} // namespace
+
+// What it adds is of the step it follows: one undo and one redo for both.
+TEST(PhCommandFollowerTest, WhatItAddsIsOfTheSameStep) {
+  PhCommandServer cs;
+  const auto follower = std::make_shared<CountingFollower>();
+  cs.setFollower(follower);
+  PhNode3d a, b;
+  const auto place = [&](PhNode3d &node, float x, uint64_t mergeKey = 0) {
+    cs.execute(std::make_unique<PhSetPropertyCommand>(
+        &node, "position", vec3(x, 0.0f, 0.0f), mergeKey));
+  };
+  place(a, 1.0f);
+  EXPECT_EQ(follower->asked, 0) << "no scene is this thread's";
+
+  const PhCommandDispatchScope scope(std::make_shared<const PhCommandDispatch>(
+      [](const std::function<void()> &run) { run(); }));
+  place(a, 2.0f);
+  EXPECT_EQ(follower->count, 1);
+  EXPECT_EQ(follower->before, std::vector<float>{1.0f});
+  EXPECT_EQ(cs.historyNames().size(), 2u);
+  EXPECT_EQ(cs.historyNames().back(), "Set position");
+  cs.undo();
+  EXPECT_EQ(follower->count, 0);
+  EXPECT_FLOAT_EQ(a.transform().position().x(), 1.0f);
+  cs.redo();
+  EXPECT_EQ(follower->count, 1);
+  EXPECT_FLOAT_EQ(a.transform().position().x(), 2.0f);
+  EXPECT_EQ(follower->asked, 1) << "not for what is done again";
+
+  // A group is asked about once, as it ends, with all that is in it.
+  {
+    PhCommandGroupScope group(&cs, 2, "Move");
+    place(a, 3.0f);
+    place(b, 3.0f);
+    EXPECT_EQ(follower->asked, 1);
+  }
+  EXPECT_EQ(follower->asked, 2);
+  EXPECT_EQ(follower->count, 3);
+  EXPECT_EQ(cs.historyNames().back(), "Move");
+  cs.undo();
+  EXPECT_EQ(follower->count, 1);
+
+  // Nothing to add to: the step is as it would be.
+  cs.execute(std::make_unique<PhSetPropertyCommand>(&a, "scale",
+                                                    vec3(2.0f, 2.0f, 2.0f)));
+  EXPECT_EQ(follower->count, 1);
+  cs.undo();
+  EXPECT_FLOAT_EQ(a.transform().scale().x(), 1.0f);
+}
+
+// Edits that are taken together stay so, whether the first was followed or not.
+TEST(PhCommandFollowerTest, StepsThatMergeStillDo) {
+  PhCommandServer cs;
+  const auto follower = std::make_shared<CountingFollower>();
+  PhNode3d a;
+  const PhCommandDispatchScope scope(std::make_shared<const PhCommandDispatch>(
+      [](const std::function<void()> &run) { run(); }));
+  const auto nudge = [&](float x) {
+    cs.execute(std::make_unique<PhSetPropertyCommand>(&a, "position",
+                                                      vec3(x, 0.0f, 0.0f), 7));
+  };
+  nudge(1.0f);
+  cs.setFollower(follower);
+  nudge(2.0f);
+  nudge(3.0f);
+  EXPECT_EQ(cs.historyNames().size(), 1u);
+  EXPECT_EQ(follower->count, 2);
+  cs.undo();
+  EXPECT_EQ(follower->count, 0);
+  EXPECT_FLOAT_EQ(a.transform().position().x(), 0.0f);
+  EXPECT_FALSE(cs.canUndo());
+  cs.redo();
+  EXPECT_EQ(follower->count, 2);
+  EXPECT_FLOAT_EQ(a.transform().position().x(), 3.0f);
+}
+
+// What a closed scene's thread did goes, and what was added to it.
+TEST(PhCommandFollowerTest, AForgottenSceneTakesWhatWasAddedAlong) {
+  PhCommandServer cs;
+  cs.setFollower(std::make_shared<CountingFollower>());
+  PhNode3d a;
+  const auto dispatch = std::make_shared<const PhCommandDispatch>(
+      [](const std::function<void()> &run) { run(); });
+  {
+    const PhCommandDispatchScope scope(dispatch);
+    cs.execute(std::make_unique<PhSetPropertyCommand>(&a, "position",
+                                                      vec3(1.0f, 0.0f, 0.0f)));
+  }
+  cs.forget(*dispatch);
+  EXPECT_FALSE(cs.canUndo());
+  EXPECT_TRUE(cs.historyNames().empty());
 }

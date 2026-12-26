@@ -1,6 +1,7 @@
 #include "command/PhCommandServer.hpp"
 
 #include "command/PhCommand.hpp"
+#include "command/PhCommandFollower.hpp"
 #include "command/PhCommandGroup.hpp"
 #include "core/PhLog.hpp"
 #include "reflection/PhReflection.hpp"
@@ -57,6 +58,11 @@ public:
       _inner->mergeWith(o->_inner.get());
   }
 
+  void forEachEdit(const EditVisitor &visit) const override {
+    if (_inner)
+      _inner->forEachEdit(visit);
+  }
+
   bool runsThrough(const PhCommandDispatch &dispatch) const {
     return _dispatch.get() == &dispatch;
   }
@@ -74,10 +80,49 @@ private:
   std::string _name;
 };
 
+// A step, and what PhCommandFollower had to add to it. By its name, and what it
+// takes in, it is the step alone.
+class PhFollowedCommand final : public PhCommand {
+public:
+  explicit PhFollowedCommand(std::shared_ptr<PhCommand> step)
+      : _step(std::move(step)) {}
+
+  void add(std::unique_ptr<PhCommand> cmd) { _added.push_back(std::move(cmd)); }
+  void forEachPart(const std::function<void(PhCommand &)> &visit) {
+    visit(*_step);
+    for (auto &cmd : _added)
+      visit(*cmd);
+  }
+
+  void execute() override {
+    _step->execute();
+    for (auto &cmd : _added)
+      cmd->execute();
+  }
+  void undo() override {
+    for (auto it = _added.rbegin(); it != _added.rend(); ++it)
+      (*it)->undo();
+    _step->undo();
+  }
+  std::string name() const override { return _step->name(); }
+
+  bool canMerge(const PhCommand *other) const override {
+    return _step->canMerge(other);
+  }
+  void mergeWith(PhCommand *other) override { _step->mergeWith(other); }
+
+private:
+  std::shared_ptr<PhCommand> _step;
+  std::vector<std::unique_ptr<PhCommand>> _added;
+};
+
 // The commands an entry of the history is made of.
 void forEachCommand(PhCommand &entry,
                     const std::function<void(PhCommand &)> &visit) {
-  if (auto *group = dynamic_cast<PhCommandGroup *>(&entry))
+  if (auto *followed = dynamic_cast<PhFollowedCommand *>(&entry))
+    followed->forEachPart(
+        [&](PhCommand &part) { forEachCommand(part, visit); });
+  else if (auto *group = dynamic_cast<PhCommandGroup *>(&entry))
     group->forEachCommand(visit);
   else
     visit(entry);
@@ -119,6 +164,25 @@ struct PhCommandServer::Impl {
   }
 
   std::stack<std::unique_ptr<PhCommandGroup>> groupStack;
+
+  std::shared_ptr<PhCommandFollower> follower;
+
+  // Runs what the follower has to add to `done`, and puts it into the entry of
+  // the history that has that.
+  void follow(const PhCommand &done, std::shared_ptr<PhCommand> &entry) {
+    // Without a dispatch no scene is this thread's to look into.
+    if (!follower || !tCurrentDispatch)
+      return;
+    std::unique_ptr<PhCommand> added = follower->after(done);
+    if (!added)
+      return;
+    added = std::make_unique<PhDispatchedCommand>(std::move(added),
+                                                  tCurrentDispatch);
+    added->execute();
+    if (!dynamic_cast<PhFollowedCommand *>(entry.get()))
+      entry = std::make_shared<PhFollowedCommand>(std::move(entry));
+    static_cast<PhFollowedCommand &>(*entry).add(std::move(added));
+  }
 
   PhSignal<PhHistoryChangedEvent> historyChanged;
 
@@ -166,6 +230,7 @@ void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
       if (prev && prev->canMerge(cmd.get())) {
         prev->mergeWith(cmd.get());
         cmd->execute();
+        _impl->follow(*cmd, _impl->history[_impl->cursor - 1]);
         changed = _impl->historyState();
         handled = true;
       }
@@ -176,7 +241,9 @@ void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
 
       cmd->execute();
 
-      _impl->history.push_back(std::move(cmd));
+      std::shared_ptr<PhCommand> entry = std::move(cmd);
+      _impl->follow(*entry, entry);
+      _impl->history.push_back(std::move(entry));
       _impl->cursor = _impl->history.size();
       _impl->trim(released);
 
@@ -268,7 +335,9 @@ void PhCommandServer::endGroup() {
       _impl->groupStack.top()->add(std::move(group));
     } else {
       _impl->discardRedo(released);
-      _impl->history.push_back(std::move(group));
+      std::shared_ptr<PhCommand> entry = std::move(group);
+      _impl->follow(*entry, entry);
+      _impl->history.push_back(std::move(entry));
       _impl->cursor = _impl->history.size();
       _impl->trim(released);
 
@@ -340,6 +409,16 @@ void PhCommandServer::forget(const PhCommandDispatch &dispatch) {
   released.clear();
   if (changed)
     _impl->historyChanged.notify(*changed);
+}
+
+void PhCommandServer::setFollower(std::shared_ptr<PhCommandFollower> follower) {
+  std::lock_guard lock(_impl->mutex);
+  _impl->follower = std::move(follower);
+}
+
+std::shared_ptr<PhCommandFollower> PhCommandServer::follower() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->follower;
 }
 
 size_t PhCommandServer::cursorPosition() const {
