@@ -340,10 +340,10 @@ TEST_F(PhMovieColorSpaceTest, AMoviePlayingFollows) {
   if (!phIsYuvFormat(asFiled->format()))
     GTEST_SKIP() << "the decoder here hands out no YUV";
   EXPECT_FALSE(asFiled->yuvEncoding().fullRange);
-  // An encoder may round it to the next code, which is more than three apart
-  // once it is a log that is undone.
+  // An encoder may round it to a code beside it (Windows' own to the second),
+  // which is more than three apart once it is a log that is undone.
   const int luma = asFiled->data()[0];
-  EXPECT_NEAR(luma, kLuma, 1);
+  EXPECT_NEAR(luma, kLuma, 2);
   const uint64_t count = source->frameCount();
   source->acquireFrame();
   EXPECT_EQ(source->frameCount(), count) << "it is not playing";

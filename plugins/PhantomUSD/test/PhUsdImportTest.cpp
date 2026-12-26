@@ -156,6 +156,7 @@ TEST_F(PhUsdImport, BringsInEveryTileOfATexture) {
   _files.png("work/skin.1002.png", {4, 5, 6});
   std::ifstream original(_source);
   std::string text(std::istreambuf_iterator<char>(original), {});
+  original.close(); // Windows does not remove what is open
   const std::string wood = "../lib/wood.png";
   text.replace(text.find(wood), wood.size(), "./skin.<UDIM>.png");
   const std::string source =
