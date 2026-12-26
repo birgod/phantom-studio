@@ -42,11 +42,16 @@ jobs:
         run: python3 tools/ci/lint.py "$BASE"
 
   # What the change reaches: the engine builds everywhere with the plugins
-  # every engine change builds, a plugin where it builds (tools/ci/plan.py).
+  # every engine change builds, a plugin where it builds (tools/ci/plan.py). A
+  # push to main is compared with the last one that passed, not the one before
+  # it, whose run it may have cancelled (tools/ci/passed.py).
   plan:
     name: Plan
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       build: ${{ steps.plan.outputs.build }}
@@ -58,8 +63,10 @@ jobs:
       - name: Plan
         id: plan
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
           PLUGINS: ${{ inputs.plugins }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           # A pull request from a fork gets no secret, so no plugin that needs one.
           SECRETS: >-
             ${{ secrets.DECKLINK_SDK_URL != '' && 'DECKLINK_SDK_URL' || '' }}
@@ -68,11 +75,15 @@ jobs:
             ${{ secrets.NDI_SDK_WINDOWS_URL != '' && 'NDI_SDK_WINDOWS_URL' || '' }}
             ${{ secrets.EDSDK_URL != '' && 'EDSDK_URL' || '' }}
         run: |
-          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             python3 tools/ci/plan.py --plugins "$PLUGINS" --secrets "$SECRETS"
-          else
-            python3 tools/ci/plan.py --plugins "$PLUGINS" --secrets "$SECRETS" "$BASE"
+            exit
           fi
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            BASE=$(python3 tools/ci/passed.py "$GITHUB_REF_NAME")
+          fi
+          # Nothing has passed: everything.
+          python3 tools/ci/plan.py --secrets "$SECRETS" "${BASE:---all}"
 
   build:
     name: Build

@@ -2,6 +2,7 @@
 """Says what CI builds: which platforms, and which plugins on each.
 
     tools/ci/plan.py <base commit>        a change: what it touched decides
+                                          (for main, tools/ci/passed.py says from where)
     tools/ci/plan.py --all                everything CI can build (nightly)
     tools/ci/plan.py --list <platform>    the plugins a change to the engine builds there
 
@@ -15,9 +16,9 @@ to $GITHUB_OUTPUT, or prints them.
 
 The plugins' plugin.toml [build] says where each builds (platforms) and when
 (ci): "pr" with every change to the engine, "changed" when it or a plugin it
-depends on changed and every night, "manual" only when asked (an SDK CI does
-not have, a toolchain it does not set up). An SDK CI fetches comes with a
-secret, which a pull request from a fork does not get.
+depends on changed, until that has passed, and every night, "manual" only when
+asked (an SDK CI does not have, a toolchain it does not set up). An SDK CI
+fetches comes with a secret, which a pull request from a fork does not get.
 """
 
 import argparse

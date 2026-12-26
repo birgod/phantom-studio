@@ -37,7 +37,7 @@ platforms = ["windows-x64"]  # leave out for all: linux-x64, linux-arm64, window
                              # macos-arm64. Elsewhere it has no PH_ENABLE_ option.
 requires = ["sdk:FOO_SDK_DIR"]  # what CI would need, for whoever reads it
 ci = "changed"   # pr: with every change to the engine (light, no heavy dependencies)
-                 # changed: when it changes, and every night (the default)
+                 # changed: when it changes, until that passes, and every night (the default)
                  # manual: only when asked (an SDK CI does not have)
 
 # Optional: another plugin it needs. link = true links that plugin's library
