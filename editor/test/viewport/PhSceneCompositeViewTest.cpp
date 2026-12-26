@@ -498,6 +498,99 @@ TEST_P(PhSceneCompositeViewCropTest, GradientModeFollowsTheSelectedGradient) {
   view.clearScene();
 }
 
+// Two clicks on a colour of the gradient have the panel ask for another, once
+// the button is up, and Delete is the chosen colour's.
+TEST(PhSceneCompositeViewGradientTest, AColourIsAskedForAndTakenAway) {
+  auto scene = std::make_shared<PhSceneComposite>();
+  auto *node = scene->rootLayer()->createChild("Shape");
+  node->setSize({200.0f, 100.0f});
+  auto shape = std::make_shared<PhShapeLayerComponent>();
+  shape->setFill(PhShapeLayerComponent::Fill::Linear);
+  const PhColor middle(0.0f, 1.0f, 0.0f, 0.5f);
+  shape->setFillGradient(PhGradient({{0.0f, PhColor(1.0f, 0.0f, 0.0f)},
+                                     {0.25f, middle},
+                                     {1.0f, PhColor(0.0f, 0.0f, 1.0f)}}));
+  node->addComponent(shape);
+  auto runtime = std::make_shared<PhSceneRuntime>(scene);
+  runtime->setThreaded(false);
+  PhSelectionModel selection;
+  PhSceneCompositeView view;
+  view.setSize(QSizeF(800, 600));
+  view.setSceneId(scene->id());
+  view.setRuntime(runtime);
+  view.setSelectionModel(&selection);
+  selection.selectObjectId(PhSelectionModel::Kind::Node, node->id(),
+                           scene->id());
+  view.setToolMode(PhSceneCompositeView::Gradient);
+  PhGradientEditLayerComponent *tool = nullptr;
+  ASSERT_TRUE(waitUntil([&] {
+    runtime->runTaskSync([&](PhScene &) {
+      tool = node->getComponent<PhGradientEditLayerComponent>();
+    });
+    return tool != nullptr;
+  }));
+  std::vector<QColor> asked;
+  QObject::connect(&view, &PhSceneCompositeView::gradientColorRequested,
+                   [&](const QColor &color) { asked.push_back(color); });
+  QPointF at;
+  runtime->runTaskSync([&](PhScene &) {
+    PhVector2f local;
+    ASSERT_TRUE(tool->stopAt(1, local));
+    const PhMatrix4f &m = node->renderMatrix();
+    const PhVector2f seen = scene->worldToViewport(
+        {m(0, 0) * local.x() + m(0, 1) * local.y() + m(0, 3),
+         m(1, 0) * local.x() + m(1, 1) * local.y() + m(1, 3)});
+    at = QPointF(seen.x(), seen.y());
+  });
+  const auto send = [&](QEvent::Type type) {
+    const bool up = type == QEvent::MouseButtonRelease;
+    QMouseEvent event(type, at, at, Qt::LeftButton,
+                      up ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&view, &event);
+    runtime->runTaskSync([](PhScene &) {});
+    QCoreApplication::processEvents();
+  };
+  // Under the mouse, until that leaves.
+  const auto hover = [&](QEvent::Type type) {
+    QHoverEvent event(type, at, at, at);
+    QCoreApplication::sendEvent(&view, &event);
+    runtime->runTaskSync([](PhScene &) {});
+    return tool->desiredCursor();
+  };
+  EXPECT_TRUE(waitUntil([&] {
+    return hover(QEvent::HoverMove) == PhCursorShape::Move &&
+           view.cursor().shape() == Qt::SizeAllCursor;
+  }));
+  EXPECT_TRUE(waitUntil(
+      [&] { return hover(QEvent::HoverLeave) == PhCursorShape::Default; }));
+
+  send(QEvent::MouseButtonPress);
+  send(QEvent::MouseButtonRelease);
+  send(QEvent::MouseButtonPress);
+  send(QEvent::MouseButtonDblClick);
+  EXPECT_TRUE(asked.empty()) << "the button is still down";
+  send(QEvent::MouseButtonRelease);
+  EXPECT_TRUE(waitUntil([&] { return !asked.empty(); }));
+  ASSERT_EQ(asked.size(), 1u);
+  EXPECT_NEAR(asked[0].greenF(), 1.0, 1e-3);
+  EXPECT_NEAR(asked[0].alphaF(), 0.5, 1e-3);
+
+  view.setGradientColor(QColor::fromRgbF(1.0f, 1.0f, 0.0f, 1.0f));
+  runtime->runTaskSync([&](PhScene &) {
+    const PhGradient gradient = shape->fillGradient();
+    ASSERT_EQ(gradient.stops().size(), 3u);
+    EXPECT_EQ(gradient.stops()[1].color, PhColor(1.0f, 1.0f, 0.0f, 1.0f));
+  });
+  view.deleteEditSelection();
+  runtime->runTaskSync([&](PhScene &) {
+    EXPECT_EQ(shape->fillGradient().stops().size(), 2u);
+    EXPECT_NE(scene->findObjectById(node->id()), nullptr);
+  });
+  selection.clear();
+  runtime->flush();
+  view.clearScene();
+}
+
 INSTANTIATE_TEST_SUITE_P(RuntimeModes, PhSceneCompositeViewCropTest,
                          ::testing::Bool());
 } // namespace

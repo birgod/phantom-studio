@@ -489,12 +489,23 @@ void PhSceneCompositeView::selectAllEditPoints() {
 }
 
 void PhSceneCompositeView::deleteEditSelection() {
-  auto editor = _editComponent;
-  if (_toolMode != Edit || !editor)
+  auto editor = _toolMode == Edit ? _editComponent : modeTool();
+  if (!editor)
     return;
   runSceneTask([editor](PhScene &scene) {
     if (scene.sceneType() == PhScene::SceneType::SceneComposite)
       editor->removeSelection();
+  });
+  update();
+}
+
+void PhSceneCompositeView::setGradientColor(const QColor &color) {
+  if (!_gradientComponent)
+    return;
+  runSceneTask([tool = _gradientComponent,
+                chosen = PhColor(color.redF(), color.greenF(), color.blueF(),
+                                 color.alphaF())](PhScene &) {
+    tool->answerColorRequest(chosen);
   });
   update();
 }
@@ -597,11 +608,14 @@ void PhSceneCompositeView::onViewportResized(uint32_t w, uint32_t h) {
 
 void PhSceneCompositeView::onHoverLeft() {
   auto controller = _canvasController;
-  postSceneTask([controller, pen = _penComponent](PhScene &scene) {
+  postSceneTask([controller, pen = _penComponent,
+                 gradient = _gradientComponent](PhScene &scene) {
     if (controller)
       controller->resetDrag(); // its release may have gone elsewhere
     if (pen)
       pen->leave();
+    if (gradient)
+      gradient->leave();
     if (scene.sceneType() != PhScene::SceneType::SceneComposite)
       return;
     static_cast<PhSceneComposite &>(scene).setHoverLayer(nullptr);
@@ -802,6 +816,19 @@ void PhSceneCompositeView::onAfterMouseRelease(
     // It may have closed the path.
     if (_toolMode == Pen)
       runPen([](PhPenLayerComponent &, PhSceneComposite &) {});
+    // Two clicks on a colour ask for another. Not before the button is up: a
+    // window that opens under it would take the release.
+    if (_toolMode == Gradient && _gradientComponent) {
+      QPointer<PhSceneCompositeView> view(this);
+      auto asked = std::make_shared<std::optional<PhColor>>();
+      runSceneTask([tool = _gradientComponent,
+                    asked](PhScene &) { *asked = tool->takeColorRequest(); },
+                   [view, asked] {
+                     if (view && *asked)
+                       emit view->gradientColorRequested(QColor::fromRgbF(
+                           (*asked)->r, (*asked)->g, (*asked)->b, (*asked)->a));
+                   });
+    }
   }
   refreshViewState(true);
 }
@@ -920,12 +947,13 @@ void PhSceneCompositeView::mouseDoubleClickEvent(QMouseEvent *e) {
     setToolMode(Select);
     return;
   }
-  if (_toolMode == Edit && _editComponent) {
+  auto editor = _toolMode == Edit       ? _editComponent
+                : _toolMode == Gradient ? modeTool()
+                                        : nullptr;
+  if (editor) {
     const PhVector2f mouse(static_cast<float>(e->position().x()),
                            static_cast<float>(e->position().y()));
-    runSceneTask([editor = _editComponent, mouse](PhScene &) {
-      editor->doubleClick(mouse);
-    });
+    runSceneTask([editor, mouse](PhScene &) { editor->doubleClick(mouse); });
     update();
     return;
   }

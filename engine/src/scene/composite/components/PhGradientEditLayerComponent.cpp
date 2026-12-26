@@ -33,15 +33,24 @@ static constexpr float kFocusApartPx = 18.0f;
 static constexpr float kFocusSnapPx = 8.0f;
 static constexpr float kAngleStep = std::numbers::pi_v<float> / 12.0f;
 static constexpr int kRimPieces = 96;
+// The colours are this far beside the way, clear of its ends, and those of an
+// angular one this far off the place where it ends and begins anew.
+static constexpr float kStopApartPx = 20.0f;
+static constexpr float kSeamPx = 8.0f;
+static constexpr float kStopSnapPx = 5.0f; // onto another one
+static constexpr float kStopStep = 0.05f;
+static constexpr size_t kLeastStops = 2; // else it is no gradient
 
 static constexpr float kWayPx = 1.5f;
 static constexpr float kRimPx = 1.0f;
 static constexpr float kEndPx = 12.0f;
 static constexpr float kSidePx = 9.0f;
+static constexpr float kStopPx = 12.0f;
 static constexpr float kHaloPx = 2.0f; // around everything, on each side
 
 static const PhColor kLineColor{1.0f, 1.0f, 1.0f, 1.0f};
 static const PhColor kHotColor{1.0f, 0.9f, 0.2f, 1.0f};
+static const PhColor kChosenColor{0.25f, 0.65f, 1.0f, 1.0f};
 static const PhColor kHaloColor{0.0f, 0.0f, 0.0f, 0.5f};
 static const PhColor kOtherColor{1.0f, 1.0f, 1.0f, 0.5f};
 static const PhColor kOtherHaloColor{0.0f, 0.0f, 0.0f, 0.25f};
@@ -114,6 +123,55 @@ struct Places {
   }
 };
 
+// A gradient as it is drawn: where, and in which colours.
+struct Look {
+  Places places;
+  PhGradient colors;
+
+  static Look of(const Source &source) {
+    return {Places::of(source),
+            std::visit(
+                [](auto *it) {
+                  if constexpr (requires { it->lineGradient(); })
+                    return it->lineGradient();
+                  else
+                    return it->fillGradient();
+                },
+                source)};
+  }
+  void applyTo(const Source &source) const {
+    places.applyTo(source);
+    std::visit(
+        [this](auto *it) {
+          if constexpr (requires { it->lineGradient(); })
+            it->setLineGradient(colors);
+          else
+            it->setFillGradient(colors);
+        },
+        source);
+  }
+};
+
+// Those stops, with one of them elsewhere, and which it is then. It goes past
+// another one only once it is past its place: two at one place are a hard edge.
+std::pair<PhGradient, int> movedStop(const PhGradient &from, int which,
+                                     float position) {
+  std::vector<PhGradientStop> stops = from.stops();
+  PhGradientStop stop = stops[static_cast<size_t>(which)];
+  if (position == stop.position)
+    return {from, which};
+  stops.erase(stops.begin() + which);
+  const bool back = position < stop.position;
+  stop.position = position;
+  const auto at = back ? std::ranges::upper_bound(stops, position, {},
+                                                  &PhGradientStop::position)
+                       : std::ranges::lower_bound(stops, position, {},
+                                                  &PhGradientStop::position);
+  const int index = static_cast<int>(at - stops.begin());
+  stops.insert(at, stop);
+  return {PhGradient(std::move(stops)), index};
+}
+
 float distanceToLine(const PhVector2f &p, const PhVector2f &a,
                      const PhVector2f &b) {
   const PhVector2f ab(b - a);
@@ -124,6 +182,12 @@ float distanceToLine(const PhVector2f &p, const PhVector2f &a,
   return PhVector2f(a + ab * at - p).norm();
 }
 
+bool isAngular(const Source &source) {
+  return std::visit(
+      [](auto *of) { return of->isGradientRound() && !of->hasGradientEnds(); },
+      source);
+}
+
 PhColor opaque(PhColor color) {
   color.a = 1.0f;
   return color;
@@ -132,10 +196,16 @@ PhColor opaque(PhColor color) {
 } // namespace
 
 struct PhGradientEditLayerComponent::Impl {
-  // A handle of the gradient that a component has.
+  struct Hit {
+    Handle handle = Handle::None;
+    int stop = -1; // of the colours
+
+    bool operator==(const Hit &) const = default;
+  };
+  // Something of the gradient that a component has.
   struct Taken {
     std::string id;
-    Handle handle = Handle::None;
+    Hit hit;
   };
 
   PhPrimitiveBatch batch;
@@ -148,12 +218,37 @@ struct PhGradientEditLayerComponent::Impl {
   PhVector2f pressViewport{0.0f, 0.0f};
   PhVector2f pressLocal{0.0f, 0.0f};
   PhVector2f grip{0.0f, 0.0f}; // from the mouse to the handle
-  Places before;
+  Look before;
+
+  int chosen = -1; // of the colours of the active one
+  // The colour that is dragged: which of those it was, or was made among, and
+  // where the mouse has taken it, past the ends too.
+  PhGradient dragStops;
+  int dragStop = -1;
+  float mouseAlong = 0.0f;
+  float dragAlong = 0.0f;
+
+  // The gradients that the last two presses were on: a click may have gone on
+  // to another one before it turned out to be the first of two.
+  std::string pressedId, pressedBeforeId;
+
+  struct ColorRequest {
+    std::string id;
+    PhGradientStop stop;
+  };
+  std::optional<ColorRequest> asked; // not taken yet
+  std::optional<ColorRequest> open;
 
   void letGo() {
     drag = Handle::None;
     dragMoved = false;
     takenUp = false;
+    dragStop = -1;
+  }
+  void activate(const std::string &id) {
+    if (activeId != id)
+      chosen = -1;
+    activeId = id;
   }
 
   // The gradients of a node, the one in front first.
@@ -199,16 +294,110 @@ struct PhGradientEditLayerComponent::Impl {
   // Where a handle is seen, in the node's local frame.
   PhVector2f place(const PhGradientEditLayerComponent &tool,
                    const Source &source, Handle handle) const;
-  // What of the gradient is under the mouse: a handle, the nearest one, or the
-  // way. One that is not the active has its ends only.
-  Handle hit(const PhGradientEditLayerComponent &tool, const Source &source,
-             bool isActive, const PhVector2f &mouse) const;
+  // How far along the gradient the mouse is, which may be past its ends: along
+  // its way, or as a clock goes around an angular one.
+  static float along(const PhGradientEditLayerComponent &tool,
+                     const Source &source, const PhVector2f &local);
+  // Where a colour is seen beside the gradient and, if asked for, the place
+  // that it is of. Both in the viewport.
+  static PhVector2f stopPlace(const PhGradientEditLayerComponent &tool,
+                              const Source &source, float position,
+                              PhVector2f *of = nullptr);
+  // How long it is there.
+  static float pixelsAlong(const PhGradientEditLayerComponent &tool,
+                           const Source &source);
+  // The rim of a round one in the viewport.
+  static std::vector<PhVector2f> rimOf(const PhGradientEditLayerComponent &tool,
+                                       const Source &source);
+  static float distanceToRim(const PhGradientEditLayerComponent &tool,
+                             const Source &source, const PhVector2f &mouse);
+
+  // What of the gradient is under the mouse: a handle or a colour, the nearest
+  // one, or the way. One that is not the active has its ends only.
+  Hit hit(const PhGradientEditLayerComponent &tool, const Source &source,
+          bool isActive, const PhVector2f &mouse) const;
   Taken hitAny(const PhGradientEditLayerComponent &tool,
                const PhVector2f &mouse) const;
   // Onto the edges and the middles of the layer itself, or what else there is.
   PhVector2f snapped(const PhGradientEditLayerComponent &tool,
                      const PhVector2f &local, bool disableSnap) const;
+
+  // What was done to a gradient, as one step to undo.
+  static void commit(const Source &source, const Look &was);
 };
+
+float PhGradientEditLayerComponent::Impl::along(
+    const PhGradientEditLayerComponent &tool, const Source &source,
+    const PhVector2f &local) {
+  const PhVector2f at =
+      Places::of(source).inGradient(local, tool.layer()->size());
+  if (!isAngular(source))
+    return at.x();
+  const float turns =
+      std::atan2(-at.y(), at.x()) / (2.0f * std::numbers::pi_v<float>);
+  return turns < 0.0f ? turns + 1.0f : turns;
+}
+
+float PhGradientEditLayerComponent::Impl::pixelsAlong(
+    const PhGradientEditLayerComponent &tool, const Source &source) {
+  const Places places = Places::of(source);
+  const float radius = PhVector2f(tool.localToViewport(places.end) -
+                                  tool.localToViewport(places.start))
+                           .norm();
+  return isAngular(source) ? radius * 2.0f * std::numbers::pi_v<float> : radius;
+}
+
+PhVector2f PhGradientEditLayerComponent::Impl::stopPlace(
+    const PhGradientEditLayerComponent &tool, const Source &source,
+    float position, PhVector2f *of) {
+  const Places places = Places::of(source);
+  const PhVector2f size = tool.layer()->size();
+  const auto seen = [&](const PhVector2f &inGradient) {
+    return tool.localToViewport(places.inLayer(inGradient, size));
+  };
+  PhVector2f at, out;
+  if (isAngular(source)) {
+    // Its first and its last colour are at one place: each on its side of it.
+    const float off =
+        std::min(kSeamPx / std::max(pixelsAlong(tool, source), 1.0f), 0.25f);
+    const float angle = -2.0f * std::numbers::pi_v<float> *
+                        std::clamp(position, off, 1.0f - off);
+    at = seen({std::cos(angle), std::sin(angle)});
+    out = at - tool.localToViewport(places.start);
+  } else {
+    at = seen({position, 0.0f});
+    out = seen({position, -1.0f}) - at; // away from the handle at the side
+  }
+  if (of)
+    *of = at;
+  const float has = out.norm();
+  return at + (has > 0.0f ? PhVector2f(out * (kStopApartPx / has))
+                          : PhVector2f(0.0f, kStopApartPx));
+}
+
+std::vector<PhVector2f> PhGradientEditLayerComponent::Impl::rimOf(
+    const PhGradientEditLayerComponent &tool, const Source &source) {
+  const Places places = Places::of(source);
+  const PhVector2f size = tool.layer()->size();
+  std::vector<PhVector2f> rim;
+  for (int i = 0; i < kRimPieces; ++i) {
+    const float angle = 2.0f * std::numbers::pi_v<float> *
+                        static_cast<float>(i) / static_cast<float>(kRimPieces);
+    rim.push_back(tool.localToViewport(
+        places.inLayer({std::cos(angle), std::sin(angle)}, size)));
+  }
+  return rim;
+}
+
+float PhGradientEditLayerComponent::Impl::distanceToRim(
+    const PhGradientEditLayerComponent &tool, const Source &source,
+    const PhVector2f &mouse) {
+  const std::vector<PhVector2f> rim = rimOf(tool, source);
+  float nearest = distanceToLine(mouse, rim.back(), rim.front());
+  for (size_t i = 1; i < rim.size(); ++i)
+    nearest = std::min(nearest, distanceToLine(mouse, rim[i - 1], rim[i]));
+  return nearest;
+}
 
 PhVector2f PhGradientEditLayerComponent::Impl::place(
     const PhGradientEditLayerComponent &tool, const Source &source,
@@ -243,10 +432,10 @@ PhVector2f PhGradientEditLayerComponent::Impl::place(
   }
 }
 
-Handle PhGradientEditLayerComponent::Impl::hit(
+PhGradientEditLayerComponent::Impl::Hit PhGradientEditLayerComponent::Impl::hit(
     const PhGradientEditLayerComponent &tool, const Source &source,
     bool isActive, const PhVector2f &mouse) const {
-  Handle best = Handle::None;
+  Hit best;
   float nearest = kHandleHitPx;
   for (const Handle handle : handlesOf(source)) {
     if (!isActive && handle != Handle::Start && handle != Handle::End)
@@ -256,16 +445,31 @@ Handle PhGradientEditLayerComponent::Impl::hit(
             .norm();
     if (off <= nearest) {
       nearest = off;
-      best = handle;
+      best = {handle};
     }
   }
-  if (best != Handle::None)
+  const Look look = Look::of(source);
+  if (isActive) {
+    const auto &stops = look.colors.stops();
+    for (int i = 0; i < static_cast<int>(stops.size()); ++i) {
+      const float position = stops[static_cast<size_t>(i)].position;
+      const float off =
+          PhVector2f(stopPlace(tool, source, position) - mouse).norm();
+      // Of those at one place, the one that is chosen.
+      if (off < nearest || (off == nearest && i == chosen)) {
+        nearest = off;
+        best = {Handle::Stop, i};
+      }
+    }
+  }
+  if (best.handle != Handle::None)
     return best;
-  const Places places = Places::of(source);
-  return distanceToLine(mouse, tool.localToViewport(places.start),
-                        tool.localToViewport(places.end)) <= kWayHitPx
-             ? Handle::Way
-             : Handle::None;
+  const bool onWay =
+      distanceToLine(mouse, tool.localToViewport(look.places.start),
+                     tool.localToViewport(look.places.end)) <= kWayHitPx ||
+      (isActive && isAngular(source) &&
+       distanceToRim(tool, source, mouse) <= kWayHitPx);
+  return {onWay ? Handle::Way : Handle::None};
 }
 
 PhGradientEditLayerComponent::Impl::Taken
@@ -275,14 +479,13 @@ PhGradientEditLayerComponent::Impl::hitAny(
   if (!first)
     return {};
   // The one with the handles before those that lie over it.
-  if (const Handle handle = hit(tool, *first, true, mouse);
-      handle != Handle::None)
-    return {componentOf(*first)->id(), handle};
+  if (const Hit on = hit(tool, *first, true, mouse); on.handle != Handle::None)
+    return {componentOf(*first)->id(), on};
   for (const Source &source : sourcesOf(tool.layer()))
     if (source != *first)
-      if (const Handle handle = hit(tool, source, false, mouse);
-          handle != Handle::None)
-        return {componentOf(source)->id(), handle};
+      if (const Hit on = hit(tool, source, false, mouse);
+          on.handle != Handle::None)
+        return {componentOf(source)->id(), on};
   return {};
 }
 
@@ -324,7 +527,7 @@ bool PhGradientEditLayerComponent::isDragging() const {
 }
 
 PhCursorShape PhGradientEditLayerComponent::desiredCursor() const {
-  return isDragging() || _impl->hot.handle != Handle::None
+  return isDragging() || _impl->hot.hit.handle != Handle::None
              ? PhCursorShape::Move
              : PhCursorShape::Default;
 }
@@ -346,6 +549,33 @@ bool PhGradientEditLayerComponent::handleAt(Handle handle,
   return true;
 }
 
+bool PhGradientEditLayerComponent::stopAt(int stop, PhVector2f &local) const {
+  const std::optional<Source> source = _impl->active(layer());
+  if (!source)
+    return false;
+  const PhGradient colors = Look::of(*source).colors;
+  if (stop < 0 || static_cast<size_t>(stop) >= colors.stops().size())
+    return false;
+  const PhVector2f at = Impl::stopPlace(
+      *this, *source, colors.stops()[static_cast<size_t>(stop)].position);
+  local = viewportToLocal(at.x(), at.y());
+  return true;
+}
+
+int PhGradientEditLayerComponent::selectedStop() const {
+  const std::optional<Source> source = _impl->active(layer());
+  // An undo may have taken it away.
+  return source && componentOf(*source)->id() == _impl->activeId &&
+                 _impl->chosen <
+                     static_cast<int>(Look::of(*source).colors.stops().size())
+             ? _impl->chosen
+             : -1;
+}
+
+bool PhGradientEditLayerComponent::hasSelection() const {
+  return selectedStop() >= 0;
+}
+
 std::vector<PhVector2f> PhGradientEditLayerComponent::controlPoints() const {
   std::vector<PhVector2f> points;
   if (const std::optional<Source> source = _impl->active(layer()))
@@ -359,6 +589,8 @@ void PhGradientEditLayerComponent::onStop() { _impl->batch.invalidate(); }
 void PhGradientEditLayerComponent::onOwnerChanged() {
   _impl->letGo();
   _impl->hot = {};
+  _impl->chosen = -1;
+  _impl->asked.reset();
 }
 
 // ---------------------------------------------------------------------------
@@ -373,27 +605,35 @@ bool PhGradientEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
   if (e.action == PhMouseButtonEvent::Action::Press) {
     const Impl::Taken taken = d.hitAny(*this, mouse);
     d.hot = taken;
-    if (taken.handle == Handle::None)
+    d.chosen = taken.hit.stop;
+    d.pressedBeforeId = std::exchange(d.pressedId, taken.id);
+    if (taken.hit.handle == Handle::None)
       return false;
     d.takenUp = componentOf(*d.active(layer()))->id() != taken.id;
     d.activeId = taken.id;
     const Source source = *d.active(layer());
-    d.drag = taken.handle;
+    d.drag = taken.hit.handle;
     d.dragMoved = false;
     d.pressViewport = mouse;
     d.pressLocal = viewportToLocal(e.x, e.y);
-    d.grip = d.place(*this, source, taken.handle) - d.pressLocal;
-    d.before = Places::of(source);
+    d.grip = d.place(*this, source, taken.hit.handle) - d.pressLocal;
+    d.before = Look::of(source);
+    if (d.drag == Handle::Stop) {
+      d.dragStops = d.before.colors;
+      d.dragStop = taken.hit.stop;
+      d.mouseAlong = Impl::along(*this, source, d.pressLocal);
+      d.dragAlong =
+          d.dragStops.stops()[static_cast<size_t>(d.dragStop)].position;
+    }
     return true;
   }
 
   if (e.action != PhMouseButtonEvent::Action::Release || !isDragging())
     return false;
-  if (d.dragMoved || d.takenUp) {
-    finish();
-    return true;
-  }
+  const bool click = !d.dragMoved && !d.takenUp && d.drag != Handle::Stop;
   finish();
+  if (!click)
+    return true;
   // A click where another gradient lies under this one goes on to that.
   const std::vector<Source> sources = Impl::sourcesOf(layer());
   const auto at = std::ranges::find(sources, d.activeId, [](const Source &of) {
@@ -404,33 +644,132 @@ bool PhGradientEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
   const auto first = static_cast<size_t>(at - sources.begin());
   for (size_t i = 1; i < sources.size(); ++i) {
     const Source &next = sources[(first + i) % sources.size()];
-    if (d.hit(*this, next, false, mouse) == Handle::None)
+    if (d.hit(*this, next, false, mouse).handle == Handle::None)
       continue;
-    d.activeId = componentOf(next)->id();
+    d.activate(componentOf(next)->id());
     break;
   }
   return true;
 }
 
+bool PhGradientEditLayerComponent::onDoubleClick(
+    const PhVector2f &viewportMouse) {
+  auto &d = *_impl;
+  // The press of the second click is no drag of its own.
+  d.letGo();
+  if (!d.pressedBeforeId.empty())
+    d.activate(d.pressedBeforeId);
+  const std::optional<Source> source = d.active(layer());
+  if (!source || componentOf(*source)->id() != d.activeId)
+    return false;
+  const Impl::Hit on = d.hit(*this, *source, true, viewportMouse);
+  d.hot = {d.activeId, on};
+  const Look look = Look::of(*source);
+  if (on.handle == Handle::Stop) {
+    d.chosen = on.stop;
+    d.asked = {d.activeId, look.colors.stops()[static_cast<size_t>(on.stop)]};
+    return true;
+  }
+  // The colours of an angular one are around it, and not along its way.
+  if (on.handle != Handle::Way ||
+      (isAngular(*source) &&
+       Impl::distanceToRim(*this, *source, viewportMouse) > kWayHitPx))
+    return false;
+
+  // In the colour that is there already, and dragged on while it is held.
+  const PhVector2f local =
+      viewportToLocal(viewportMouse.x(), viewportMouse.y());
+  const float at = std::clamp(Impl::along(*this, *source, local), 0.0f, 1.0f);
+  std::vector<PhGradientStop> stops = look.colors.stops();
+  const auto place =
+      std::ranges::upper_bound(stops, at, {}, &PhGradientStop::position);
+  d.chosen = static_cast<int>(place - stops.begin());
+  stops.insert(place, {at, look.colors.color(at)});
+  d.before = look;
+  d.dragStops = PhGradient(std::move(stops));
+  Look{look.places, d.dragStops}.applyTo(*source);
+  d.drag = Handle::Stop;
+  d.dragStop = d.chosen;
+  d.pressViewport = viewportMouse;
+  d.mouseAlong = d.dragAlong = at;
+  d.hot = {d.activeId, {Handle::Stop, d.chosen}};
+  return true;
+}
+
+void PhGradientEditLayerComponent::removeSelection() {
+  auto &d = *_impl;
+  const int chosen = selectedStop();
+  if (chosen < 0 || isDragging())
+    return;
+  const Source source = *d.active(layer());
+  const Look before = Look::of(source);
+  std::vector<PhGradientStop> stops = before.colors.stops();
+  if (stops.size() <= kLeastStops)
+    return;
+  stops.erase(stops.begin() + chosen);
+  d.chosen = std::min(chosen, static_cast<int>(stops.size()) - 1);
+  d.hot = {};
+  Look{before.places, PhGradient(std::move(stops))}.applyTo(source);
+  Impl::commit(source, before);
+}
+
+std::optional<PhColor> PhGradientEditLayerComponent::takeColorRequest() {
+  auto &d = *_impl;
+  if (!d.asked)
+    return std::nullopt;
+  d.open = std::exchange(d.asked, std::nullopt);
+  return d.open->stop.color;
+}
+
+void PhGradientEditLayerComponent::answerColorRequest(const PhColor &color) {
+  auto &d = *_impl;
+  const auto request = std::exchange(d.open, std::nullopt);
+  if (!request || isDragging())
+    return;
+  for (const Source &source : Impl::sourcesOf(layer())) {
+    if (componentOf(source)->id() != request->id)
+      continue;
+    const Look before = Look::of(source);
+    std::vector<PhGradientStop> stops = before.colors.stops();
+    const auto at = std::ranges::find(stops, request->stop);
+    if (at == stops.end())
+      return;
+    at->color = color;
+    Look{before.places, PhGradient(std::move(stops))}.applyTo(source);
+    Impl::commit(source, before);
+    return;
+  }
+}
+
+void PhGradientEditLayerComponent::leave() {
+  if (!isDragging())
+    _impl->hot = {};
+}
+
 void PhGradientEditLayerComponent::finish() {
   auto &d = *_impl;
   const std::optional<Source> source = d.active(layer());
-  const bool moved = isDragging() && d.dragMoved;
+  // A colour may also have been made by the two clicks that began it.
+  const bool dragged = isDragging();
   d.letGo();
   // Another one is there to be edited once the one that was dragged is gone.
-  if (!moved || !source || componentOf(*source)->id() != d.activeId)
-    return;
+  if (dragged && source && componentOf(*source)->id() == d.activeId)
+    Impl::commit(*source, d.before);
+}
+
+void PhGradientEditLayerComponent::Impl::commit(const Source &source,
+                                                const Look &was) {
   auto *cs = PhEngine::instance().findSubsystem<PhCommandServer>();
   if (!cs)
     return; // nothing to record it in: the drag simply stands
 
-  // Back to where the drag began, so the commands carry the whole change and
+  // Back to what it was, so the commands carry the whole change and
   // undo returns to it.
-  const Places after = Places::of(*source);
-  const Places &before = d.before;
-  before.applyTo(*source);
+  const Look now = Look::of(source);
+  was.applyTo(source);
+  const Places &before = was.places, &after = now.places;
   std::vector<std::unique_ptr<PhCommand>> commands;
-  PhLayerComponent *target = componentOf(*source);
+  PhLayerComponent *target = componentOf(source);
   const auto set = [&](const char *name, PhVariant from, PhVariant to) {
     commands.push_back(std::make_unique<PhSetPropertyCommand>(
         target, name, std::move(from), std::move(to)));
@@ -446,6 +785,12 @@ void PhGradientEditLayerComponent::finish() {
   setPlace("gradientFocus", before.focus, after.focus);
   if (before.aspect != after.aspect)
     set("gradientAspect", PhVariant(before.aspect), PhVariant(after.aspect));
+  if (was.colors != now.colors)
+    set(std::holds_alternative<PhShapeLineLayerComponent *>(source)
+            ? "lineGradient"
+            : "fillGradient",
+        PhVariant(std::make_shared<PhGradient>(was.colors)),
+        PhVariant(std::make_shared<PhGradient>(now.colors)));
   PhCommandGroupScope group(cs, commands.size(), "Move Gradient");
   for (auto &command : commands)
     cs->execute(std::move(command));
@@ -489,7 +834,38 @@ bool PhGradientEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
     return other + PhVector2f(turned.x() / size.x(), turned.y() / size.y());
   };
 
-  Places now = d.before;
+  if (d.drag == Handle::Stop) {
+    float by = Impl::along(*this, *source, local);
+    std::swap(by, d.mouseAlong);
+    by = d.mouseAlong - by;
+    // The shorter way past where an angular one begins anew.
+    if (isAngular(*source))
+      by -= std::round(by);
+    d.dragAlong += by;
+    float at = d.dragAlong;
+    auto *scene = dynamic_cast<PhSceneComposite *>(layer()->scene());
+    if (shift)
+      at = std::round(at / kStopStep) * kStopStep;
+    else if (!alt && scene && scene->isSnapEnabled()) {
+      // Onto another one, which makes a hard edge of the two.
+      float nearest =
+          kStopSnapPx / std::max(Impl::pixelsAlong(*this, *source), 1.0f);
+      const auto &stops = d.dragStops.stops();
+      for (size_t i = 0; i < stops.size(); ++i)
+        if (const float off = std::abs(stops[i].position - d.dragAlong);
+            off < nearest && static_cast<int>(i) != d.dragStop) {
+          nearest = off;
+          at = stops[i].position;
+        }
+    }
+    auto [colors, index] =
+        movedStop(d.dragStops, d.dragStop, std::clamp(at, 0.0f, 1.0f));
+    d.chosen = index;
+    Look{d.before.places, std::move(colors)}.applyTo(*source);
+    return true;
+  }
+
+  Places now = d.before.places;
   if (d.drag == Handle::End) {
     now.end = endAt(now.start);
   } else if (d.drag == Handle::Start && !round) {
@@ -521,8 +897,10 @@ bool PhGradientEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
       const PhVector2f pixels = product(by, size);
       by[std::abs(pixels.x()) > std::abs(pixels.y()) ? 1 : 0] = 0.0f;
     }
-    now.start = d.snapped(*this, PhVector2f(d.before.start + by), alt || shift);
-    now.end = d.before.end + PhVector2f(now.start - d.before.start);
+    now.start =
+        d.snapped(*this, PhVector2f(d.before.places.start + by), alt || shift);
+    now.end =
+        d.before.places.end + PhVector2f(now.start - d.before.places.start);
   }
   now.applyTo(*source);
   return true;
@@ -549,9 +927,11 @@ void PhGradientEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
   pixels(0, 3) = -1.0f;
   pixels(1, 1) = -2.0f / vpH;
   pixels(1, 3) = 1.0f;
-  const auto seen = [&](const PhVector2f &local) {
-    const PhVector2f p = localToViewport(local);
+  const auto flat = [](const PhVector2f &p) {
     return PhVector3f(p.x(), p.y(), 0.0f);
+  };
+  const auto seen = [&](const PhVector2f &local) {
+    return flat(localToViewport(local));
   };
 
   auto &batch = _impl->batch;
@@ -581,38 +961,44 @@ void PhGradientEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
     point(seen(places.end), kSidePx * 0.6f, color, kOtherHaloColor);
   }
 
-  const Places places = Places::of(*active);
-  const PhVector2f size = node->size();
+  const auto [places, colors] = Look::of(*active);
   const std::vector<Handle> handles = Impl::handlesOf(*active);
   const auto has = [&](Handle handle) {
     return std::ranges::find(handles, handle) != handles.end();
   };
-  const Handle hot = isDragging() ? _impl->drag
-                     : _impl->hot.id == componentOf(*active)->id()
-                         ? _impl->hot.handle
-                         : Handle::None;
+  const int chosen = selectedStop();
+  Impl::Hit hot;
+  if (isDragging())
+    hot = {_impl->drag, _impl->drag == Handle::Stop ? chosen : -1};
+  else if (_impl->hot.id == componentOf(*active)->id())
+    hot = _impl->hot.hit;
   const auto colorOf = [&](Handle handle) {
-    return handle == hot ? kHotColor : kLineColor;
+    return handle == hot.handle ? kHotColor : kLineColor;
   };
 
   // The rim of a round one, as far as it reaches each way.
   if (has(Handle::Aspect)) {
-    std::vector<PhVector3f> rim;
-    for (int i = 0; i < kRimPieces; ++i) {
-      const float angle = 2.0f * std::numbers::pi_v<float> *
-                          static_cast<float>(i) /
-                          static_cast<float>(kRimPieces);
-      rim.push_back(
-          seen(places.inLayer({std::cos(angle), std::sin(angle)}, size)));
-    }
+    const std::vector<PhVector2f> rim = Impl::rimOf(*this, *active);
     // Cut off at their ends: round ones would lie over one another, and show
     // as beads in what can be seen through.
     for (const auto &[width, color] :
          {std::pair(kRimPx + 2.0f * kHaloPx, kOtherHaloColor),
           std::pair(kRimPx, kOtherColor)})
       for (size_t i = 0; i < rim.size(); ++i)
-        batch.addLine(rim[i], rim[(i + 1) % rim.size()], width, color,
-                      PhGpuLineCap::Butt);
+        batch.addLine(flat(rim[i]), flat(rim[(i + 1) % rim.size()]), width,
+                      color, PhGpuLineCap::Butt);
+  }
+  const auto &stops = colors.stops();
+  const auto frameOf = [&](int i) {
+    return hot == Impl::Hit{Handle::Stop, i} ? kHotColor
+           : i == chosen                     ? kChosenColor
+                                             : kLineColor;
+  };
+  for (int i = 0; i < static_cast<int>(stops.size()); ++i) {
+    PhVector2f of;
+    const PhVector2f at = Impl::stopPlace(
+        *this, *active, stops[static_cast<size_t>(i)].position, &of);
+    line(flat(of), flat(at), kRimPx, frameOf(i), kOtherHaloColor);
   }
   const PhVector3f start = seen(places.start), end = seen(places.end);
   line(start, end, kWayPx, colorOf(Handle::Way), kHaloColor);
@@ -621,17 +1007,10 @@ void PhGradientEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
     line(start, seen(_impl->place(*this, *active, Handle::Focus)), kRimPx,
          kLineColor, kHaloColor);
   // Both ends in the colours that are there.
-  const PhGradient colors = std::visit(
-      [](auto *of) {
-        if constexpr (requires { of->lineGradient(); })
-          return of->lineGradient();
-        else
-          return of->fillGradient();
-      },
-      *active);
-  const auto swatch = [&](const PhVector3f &at, Handle handle, float along) {
+  const auto swatch = [&, &ofGradient = colors](const PhVector3f &at,
+                                                Handle handle, float along) {
     point(at, kEndPx, colorOf(handle), kHaloColor);
-    batch.addPoint(at, kEndPx - 5.0f, opaque(colors.color(along)));
+    batch.addPoint(at, kEndPx - 5.0f, opaque(ofGradient.color(along)));
   };
   swatch(start, Handle::Start, 0.0f);
   swatch(end, Handle::End, 1.0f);
@@ -643,6 +1022,26 @@ void PhGradientEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
       if (handle == Handle::Focus)
         batch.addPoint(at, kSidePx - 5.0f, opaque(colors.color(0.0f)));
     }
+
+  // The colours, each a square on its stem, the chosen one over the others.
+  const auto square = [&](const PhVector2f &at, float width,
+                          const PhColor &color) {
+    const PhVector2f half(width / 2.0f, 0.0f);
+    batch.addLine(flat(at - half), flat(at + half), width, color,
+                  PhGpuLineCap::Butt);
+  };
+  const auto stop = [&](int i) {
+    const PhGradientStop &shown = stops[static_cast<size_t>(i)];
+    const PhVector2f at = Impl::stopPlace(*this, *active, shown.position);
+    square(at, kStopPx + 2.0f * kHaloPx, kHaloColor);
+    square(at, kStopPx, frameOf(i));
+    square(at, kStopPx - (i == chosen ? 5.0f : 3.0f), opaque(shown.color));
+  };
+  for (int i = 0; i < static_cast<int>(stops.size()); ++i)
+    if (i != chosen)
+      stop(i);
+  if (chosen >= 0)
+    stop(chosen);
 
   batch.flush(cb, pixels, vpW, vpH);
 }

@@ -11,6 +11,7 @@
 #include <scene/composite/components/PhShapeEditLayerComponent.hpp>
 #include <scene/composite/components/PhTransformGizmoLayerComponent.hpp>
 
+#include <QColor>
 #include <QPointF>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
@@ -85,10 +86,13 @@ public:
 
   // Edit mode: arrow-key nudge of the active editor's selected points. dirX and
   // dirY are -1/0/1 in screen orientation (up = +screen); fine uses a smaller
-  // step. Delete removes them where the editor supports it.
+  // step. Delete removes them where the editor supports it, and the chosen
+  // colour in Gradient mode.
   Q_INVOKABLE void nudgeEditSelection(int dirX, int dirY, bool fine);
   Q_INVOKABLE void deleteEditSelection();
   Q_INVOKABLE void selectAllEditPoints();
+  // Gradient mode: the answer to gradientColorRequested.
+  Q_INVOKABLE void setGradientColor(const QColor &color);
 
   // Pen mode: whether a path is being drawn, being done with it as it is, and
   // taking its last point back.
@@ -97,6 +101,8 @@ public:
   Q_INVOKABLE void takeBackPathPoint();
 
 signals:
+  // Another one is to be chosen for this colour of the gradient.
+  void gradientColorRequested(const QColor &color);
   void viewChanged();
   void toolModeChanged();
   void selectionEditableChanged();
@@ -106,8 +112,8 @@ signals:
 
 protected:
   // A double-click on a croppable picture crops it, and one while cropping is
-  // done, the way a slide editor has it. In Edit mode it is the shape editor's,
-  // and in Pen mode the path is done.
+  // done, the way a slide editor has it. In Edit and Gradient mode it is
+  // theirs, and in Pen mode the path is done.
   void mouseDoubleClickEvent(QMouseEvent *e) override;
   bool event(QEvent *e) override;
   void onViewportResized(uint32_t w, uint32_t h) override;

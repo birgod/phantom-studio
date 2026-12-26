@@ -14,6 +14,10 @@ Rectangle {
 
         ViewportEditKeys { id: editKeys; view: sceneCompositeView }
 
+        onGradientColorRequested: (color) => editor.showColorDialog(
+            color, (r, g, b, a) => sceneCompositeView.setGradientColor(Qt.rgba(r, g, b, a)),
+            sceneCompositeView)
+
         Keys.onPressed: (event) => {
             // Taken by the scene: every key is its input, none an edit.
             if (sceneCompositeView.inputCaptured)
@@ -62,6 +66,14 @@ Rectangle {
                     event.accepted = true
                     return
                 }
+            }
+            // With the gradient's handles there, Delete is its chosen colour's,
+            // and never the layer's.
+            if (sceneCompositeView.toolMode === PhSceneCompositeView.Gradient
+                    && (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace)) {
+                sceneCompositeView.deleteEditSelection()
+                event.accepted = true
+                return
             }
             if (editKeys.handle(event))
                 return
@@ -233,7 +245,7 @@ Rectangle {
         ViewportToolButton {
             icon: "gradient"
             label: sceneCompositeView.selectionHasGradient
-                   ? qsTr("Gradient (G) — drag where it starts and ends, click again for the one below")
+                   ? qsTr("Gradient (G) — drag its ends and colours, double-click its line for a new colour or a colour to change it, Delete takes one away")
                    : qsTr("Only a shape with a gradient has one to move")
             active: sceneCompositeView.selectionHasGradient
             checked: sceneCompositeView.toolMode === PhSceneCompositeView.Gradient
