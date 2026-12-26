@@ -266,6 +266,9 @@ public:
   // the Text Animator that is made for it.
   Q_INVOKABLE void putTextMotion(const QString &motion, const QString &unit,
                                  const QStringList &objectIds);
+  // Has the numbers in their texts count from 0 to what is written: one of
+  // them, the first being 1, or with 0 each.
+  Q_INVOKABLE void putCountUp(int number, const QStringList &objectIds);
   // What that is offered for: several objects that are selected, without the
   // one the timeline is on; else what `track` animates; else the one selected.
   Q_INVOKABLE QStringList motionTargets(int track) const;
@@ -377,6 +380,7 @@ private:
   void addMotionActions(QMenu &menu, const QStringList &objectIds, int track);
   // And those of the texts among them.
   void addTextMotionActions(QMenu &menu, const QStringList &objectIds);
+  void addCountUpActions(QMenu &menu, const QStringList &objectIds);
   // Of a component that of its node, which is what moves; else its own.
   QString nodeIdOf(const QString &objectId) const;
 

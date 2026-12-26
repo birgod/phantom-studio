@@ -1682,6 +1682,26 @@ void PhTimelineModel::putTextMotion(const QString &motion, const QString &unit,
   showEdited([this, keys] { tellPlaced(*keys); });
 }
 
+void PhTimelineModel::putCountUp(int number, const QStringList &objectIds) {
+  auto rt = runtime();
+  if (!rt || !_cs || _snapshot.readOnly)
+    return;
+  std::vector<std::string> ids;
+  for (const QString &id : objectIds)
+    ids.push_back(id.toStdString());
+  auto keys = std::make_shared<PhKeyEdits::Keys>();
+  rt->postTask([number, ids, keys, time = _playhead, selected = _selected,
+                cs = _cs,
+                name = "Edit " + _snapshot.name.toStdString()](PhScene &scene) {
+    auto placed = PhTextMotions::countedUp(scene, findOwner(scene, selected),
+                                           ids, number, time, name);
+    *keys = std::move(placed.keys);
+    if (placed.step)
+      cs->execute(std::move(placed.step));
+  });
+  showEdited([this, keys] { tellPlaced(*keys); });
+}
+
 void PhTimelineModel::setLoop(bool loop) {
   auto rt = runtime();
   if (!rt || !_cs)
@@ -2222,8 +2242,10 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
     }
     sub->menuAction()->setVisible(!sub->isEmpty());
   }
-  if (hasText)
+  if (hasText) {
     addTextMotionActions(menu, objectIds);
+    addCountUpActions(menu, objectIds);
+  }
 }
 
 void PhTimelineModel::addTextMotionActions(QMenu &menu,
@@ -2257,6 +2279,40 @@ void PhTimelineModel::addTextMotionActions(QMenu &menu,
                      });
     }
   }
+}
+
+void PhTimelineModel::addCountUpActions(QMenu &menu,
+                                        const QStringList &objectIds) {
+  std::vector<std::string> numbers;
+  int texts = 0; // with any
+  if (auto rt = runtime())
+    rt->runTaskSync([&](PhScene &scene) {
+      for (const QString &object : objectIds)
+        if (PhObject *obj = scene.findObjectById(object.toStdString()))
+          if (const auto *text = PhTextMotions::textOf(*obj))
+            if (auto its = PhTextMotions::numbersOf(*text); !its.empty()) {
+              numbers = std::move(its);
+              ++texts;
+            }
+    });
+  menu.addSeparator();
+  // Of several texts each of the numbers, as they are others in each.
+  if (texts != 1 || numbers.size() == 1) {
+    menu.addAction(tr("Count Up"), this,
+                   [this, objectIds] { putCountUp(0, objectIds); })
+        ->setEnabled(texts > 0);
+    return;
+  }
+  QMenu *sub = menu.addMenu(tr("Count Up"));
+  sub->addAction(tr("All Numbers"), this,
+                 [this, objectIds] { putCountUp(0, objectIds); });
+  sub->addSeparator();
+  constexpr size_t kMostListed = 20;
+  for (size_t i = 0; i < std::min(numbers.size(), kMostListed); ++i)
+    sub->addAction(QString::fromStdString(numbers[i]), this,
+                   [this, objectIds, number = static_cast<int>(i) + 1] {
+                     putCountUp(number, objectIds);
+                   });
 }
 
 void PhTimelineModel::showMotionMenu(int track) {

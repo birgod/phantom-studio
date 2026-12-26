@@ -41,6 +41,7 @@
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
+#include <scene/composite/components/PhTextCounterLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
 #include <scripting/PhScriptHost.hpp>
@@ -2335,6 +2336,91 @@ TEST_F(PhTimelineModelTest, ATextIsMovedByAnAnimationsClip) {
   settle();
   EXPECT_EQ(layer->getComponent<Animator>(), nullptr);
   EXPECT_TRUE(clip->clip()->tracks().empty());
+}
+
+TEST_F(PhTimelineModelTest, ANumberInATextCountsUp) {
+  using Counter = PhTextCounterLayerComponent;
+  auto composite = std::make_shared<PhSceneComposite>();
+  std::vector<PhLayer *> layers;
+  for (const char *words : {"In 2026: 1,250,000", "No number"}) {
+    layers.push_back(composite->createLayer("Title"));
+    auto text = std::make_shared<PhTextLayerComponent>();
+    text->setText(words);
+    layers.back()->addComponent(text);
+  }
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  timeline->setAutoPlay(false);
+  auto *host = composite->createLayer("Timeline");
+  host->addComponent(timeline);
+  ASSERT_TRUE(scenes->registerScene(sceneName, composite));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  ASSERT_NE(runtime, nullptr);
+  model.setCommandServer(commands);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector{layers[0]->id(), layers[1]->id(), host->id()},
+                 PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  ASSERT_TRUE(model.hasTarget());
+  QVariantList placed;
+  QObject::connect(&model, &PhTimelineModel::keysPlaced, &model,
+                   [&](const QVariantList &keys) { placed = keys; });
+  const auto at = [&](double time) {
+    model.setPlayhead(time);
+    settle();
+  };
+  const QStringList targets = model.motionTargets(-1);
+  ASSERT_EQ(targets.size(), 2);
+
+  at(1.0);
+  const size_t steps = commands->cursorPosition();
+  model.setAutoKey(true);
+  model.putCountUp(2, targets);
+  settle();
+  model.setAutoKey(false);
+  auto *counter = layers[0]->getComponent<Counter>();
+  ASSERT_NE(counter, nullptr);
+  EXPECT_EQ(layers[1]->getComponent<Counter>(), nullptr);
+  EXPECT_EQ(commands->cursorPosition(), steps + 1);
+  EXPECT_EQ(counter->number(), 2);
+  EXPECT_FLOAT_EQ(counter->progress(), 0.0f);
+  ASSERT_EQ(model.tracks().size(), 1);
+  EXPECT_EQ(model.tracks()[0].toMap()["name"].toString(), "Title › Count Up");
+  EXPECT_EQ(placed.size(), 2);
+  const auto keys = keysOf(model, 0, "progress");
+  ASSERT_EQ(keys.size(), 2);
+  EXPECT_NEAR(keys[0].toMap()["time"].toDouble(), 1.0, 1e-9);
+  EXPECT_NEAR(keys[1].toMap()["time"].toDouble(), 3.0, 1e-9);
+  at(2.0);
+  EXPECT_GT(counter->progress(), 0.5f) << "fast at first";
+  at(4.0);
+  EXPECT_FLOAT_EQ(counter->progress(), 1.0f);
+
+  // Again on the same one, which a text has one of.
+  at(5.0);
+  model.putCountUp(0, targets);
+  settle();
+  EXPECT_EQ(layers[0]->nodeComponents().size(), 2u);
+  EXPECT_EQ(counter->number(), 0);
+  EXPECT_FLOAT_EQ(counter->progress(), 0.0f);
+  EXPECT_EQ(model.tracks().size(), 1);
+  EXPECT_EQ(keysOf(model, 0, "progress").size(), 4);
+  commands->undo();
+  settle();
+  EXPECT_EQ(counter->number(), 2);
+  EXPECT_FLOAT_EQ(counter->progress(), 1.0f);
+  commands->undo();
+  settle();
+  EXPECT_EQ(layers[0]->getComponent<Counter>(), nullptr);
+  EXPECT_EQ(model.tracks().size(), 0);
+
+  // There is no third one.
+  model.putCountUp(3, targets);
+  settle();
+  EXPECT_EQ(commands->cursorPosition(), steps);
+  EXPECT_EQ(layers[0]->nodeComponents().size(), 1u);
 }
 
 // A 3D node has no opacity: it pops, turns and hops, by its own way up.

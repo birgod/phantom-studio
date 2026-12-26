@@ -111,6 +111,14 @@ TEST(PhTextMotions, WordsOfAJapaneseTextAreItsPhrases) {
   EXPECT_FALSE(PhTextMotions::takes(text, motion("riseIn"), Unit::Words));
 }
 
+TEST(PhTextMotions, NumbersAreListedAsTheyAreWritten) {
+  PhTextLayerComponent text;
+  EXPECT_TRUE(PhTextMotions::numbersOf(text).empty());
+  text.setText("2026年の売上 1億2,500万円");
+  EXPECT_EQ(PhTextMotions::numbersOf(text),
+            (std::vector<std::string>{"2026", "1億2,500万"}));
+}
+
 // However long the text is, each letter has its time, and all of it no more
 // than a few seconds.
 TEST(PhTextMotions, EachIsSetUpForItsText) {

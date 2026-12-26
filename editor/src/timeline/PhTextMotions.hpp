@@ -95,4 +95,14 @@ PH_EDITOR_API Placed placed(PhScene &scene, PhObject *owner,
                             const Motion &motion, Animator::Unit unit,
                             double time, const std::string &name);
 
+// The numbers in a text, as they are written there.
+PH_EDITOR_API std::vector<std::string>
+numbersOf(const PhTextLayerComponent &text);
+// The same for one of them, the first being 1, or with 0 for each: from 0 to
+// what is written, by a Text Counter beside the Text.
+PH_EDITOR_API Placed countedUp(PhScene &scene, PhObject *owner,
+                               const std::vector<std::string> &objectIds,
+                               int number, double time,
+                               const std::string &name);
+
 } // namespace PhTextMotions

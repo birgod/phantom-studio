@@ -5,12 +5,16 @@
 #include <command/PhCommandGroup.hpp>
 #include <command/component/PhAddComponentCommand.hpp>
 #include <command/property/PhSetPropertyCommand.hpp>
+#include <core/PhCodePoints.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhNode.hpp>
+#include <font/PhTextLayout.hpp>
+#include <font/PhTextNumber.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneNode.hpp>
+#include <scene/composite/components/PhTextCounterLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
 
 #include <QString>
@@ -27,6 +31,7 @@ namespace {
 using enum PhTweenEasing;
 using Unit = Animator::Unit;
 using Order = Animator::Order;
+using Counter = PhTextCounterLayerComponent;
 
 constexpr double kKeyEpsilon = 1e-6;
 // What is too short to be seen.
@@ -34,6 +39,9 @@ constexpr double kInstant = 1e-3;
 // A long text does not take longer than this, or than so much typed.
 constexpr double kLongest = 2.5;
 constexpr double kLongestTyped = 10.0;
+
+constexpr const char *kCountUp = "Count Up";
+constexpr double kCountSeconds = 2.0;
 
 const std::vector<Motion> &motions() {
   static const std::vector<Motion> all = {
@@ -329,20 +337,77 @@ public:
   void forEachEdit(const EditVisitor &) const override {}
 };
 
+// What it is made of, while the scene is as it will be.
+struct Making {
+  // On their layers while the keys are made, as a clip names its targets by
+  // where they are.
+  std::vector<std::unique_ptr<PhCommand>> added;
+  std::vector<PhScenePropertyEdit> settings;
+
+  // The track for its keys; -1 when it cannot be there, and then it is not.
+  int add(PhTimeline &timeline, PhObject *owner, PhSceneNode &node,
+          const std::shared_ptr<PhComponent> &component,
+          const std::string &path) {
+    auto add = std::make_unique<PhAddComponentCommand>(&node, component);
+    add->execute();
+    if (component->ownerNode() != &node)
+      return -1;
+    const PhTimeline without = timeline;
+    const int track =
+        PhTimelineOwner::trackFor(timeline, owner, *component, path);
+    if (track < 0) {
+      timeline = without;
+      add->undo();
+      return -1;
+    }
+    added.push_back(std::move(add));
+    return track;
+  }
+
+  // Has the scene as it was. None where `edits`, of the timeline, are none.
+  std::unique_ptr<PhCommand> step(const std::string &name,
+                                  std::vector<PhScenePropertyEdit> edits) {
+    std::erase_if(edits, [](const PhScenePropertyEdit &edit) {
+      const auto *node = dynamic_cast<PhNode *>(edit.target.get());
+      return node && node->isPropertyLocked(edit.name);
+    });
+    // Each knows what it changes from while all is as it is now.
+    std::vector<std::unique_ptr<PhCommand>> sets;
+    if (!edits.empty()) {
+      edits.insert(edits.end(), std::make_move_iterator(settings.begin()),
+                   std::make_move_iterator(settings.end()));
+      for (PhScenePropertyEdit &edit : edits)
+        sets.push_back(std::make_unique<PhSetPropertyCommand>(
+            edit.target.get(), std::move(edit.name), std::move(edit.value)));
+    }
+    for (const auto &add : std::views::reverse(added))
+      add->undo();
+    if (sets.empty())
+      return nullptr;
+    auto made = std::make_unique<PhPutTextMotion>(name);
+    for (auto &add : added)
+      made->add(std::move(add));
+    for (auto &set : sets)
+      made->add(std::move(set));
+    return made;
+  }
+};
+
 // A text has a track for each of its motions, called what that is; one with a
 // name somebody gave it keeps that.
 void nameTrack(PhTimeline &timeline, int track, PhObject &animator,
-               const Motion &motion) {
+               const char *motion) {
   auto tracks = timeline.tracks();
   std::string &name = tracks[static_cast<size_t>(track)].name;
   const std::string start =
       PhTimelineOwner::displayName(&animator).toStdString() + " › ";
   if (name != PhTimelineOwner::targetName(&animator).toStdString() &&
+      name != start + kCountUp &&
       std::ranges::none_of(motions(), [&](const Motion &each) {
         return name == start + each.name;
       }))
     return;
-  name = start + motion.name;
+  name = start + motion;
   timeline.setTracks(std::move(tracks));
 }
 
@@ -535,10 +600,7 @@ Placed placed(PhScene &scene, PhObject *owner,
   // Where that is only shown over what the scene is, that is to be the text as
   // it is without the motion.
   const bool isOnlyShown = PhTimelineOwner::canPreview(owner);
-  // On their layers while the keys are made, as a clip names its targets by
-  // where they are.
-  std::vector<std::unique_ptr<PhCommand>> added;
-  std::vector<PhScenePropertyEdit> settings;
+  Making making;
 
   const auto put = [&](PhTimeline &timeline, PhTextLayerComponent &text) {
     PhSceneNode *node = text.ownerNode();
@@ -559,25 +621,14 @@ Placed placed(PhScene &scene, PhObject *owner,
     }
     const bool isNew = !animator;
     if (isNew) {
-      auto add = std::make_unique<PhAddComponentCommand>(node, setup.animator);
-      add->execute();
       animator = setup.animator.get();
-      const PhTimeline without = timeline;
-      const bool isThere = animator->ownerNode() == node;
-      const int track = isThere ? PhTimelineOwner::trackFor(
-                                      timeline, owner, *animator, setup.path)
-                                : -1;
-      if (track < 0) {
-        timeline = without;
-        add->undo();
-        if (isThere)
-          PH_LOG_WARN("{}: an animation clip reaches only the first Text "
-                      "Animator of a layer that is under its own. Use a "
-                      "Timeline to put more than one motion on this text",
-                      node->name());
+      if (making.add(timeline, owner, *node, setup.animator, setup.path) < 0) {
+        PH_LOG_WARN("{}: an animation clip reaches only the first Text "
+                    "Animator of a layer that is under its own. Use a "
+                    "Timeline to put more than one motion on this text",
+                    node->name());
         return;
       }
-      added.push_back(std::move(add));
     }
 
     PhMotionPresets::Subject subject;
@@ -595,15 +646,15 @@ Placed placed(PhScene &scene, PhObject *owner,
         PhMotionPresets::put(timeline, track, time, preset, subject);
     // In a clip that says what it animates.
     if (isTimeline)
-      nameTrack(timeline, track, *animator, motion);
+      nameTrack(timeline, track, *animator, motion.name);
     result.keys.insert(result.keys.end(), keys.begin(), keys.end());
 
     // The way it is to be set up; how far it is comes after.
     if (!isNew)
       for (const PhPropertyInfo &each : animator->typeInfo()->properties())
         if (each.name() != setup.path)
-          settings.push_back({PhRef<PhObject>(animator), each.name(),
-                              setup.animator->getProperty(each.name())});
+          making.settings.push_back({PhRef<PhObject>(animator), each.name(),
+                                     setup.animator->getProperty(each.name())});
 
     std::vector<std::pair<Animator *, int>> movers;
     if (motion.kind == Kind::Emphasis)
@@ -626,7 +677,8 @@ Placed placed(PhScene &scene, PhObject *owner,
       if (isNew && each == animator)
         each->setProperty(path, value);
       else
-        settings.push_back({PhRef<PhObject>(each), path, std::move(value)});
+        making.settings.push_back(
+            {PhRef<PhObject>(each), path, std::move(value)});
     };
     if (isOnlyShown) {
       const double rest = motion.kind == Kind::In ? setup.to : setup.from;
@@ -646,31 +698,99 @@ Placed placed(PhScene &scene, PhObject *owner,
               put(timeline, *text);
         return !result.keys.empty();
       });
-  std::erase_if(edits, [](const PhScenePropertyEdit &edit) {
-    const auto *node = dynamic_cast<PhNode *>(edit.target.get());
-    return node && node->isPropertyLocked(edit.name);
-  });
-  auto step = std::make_unique<PhPutTextMotion>(name);
-  // Each knows what it changes from while all is as it is now.
-  std::vector<std::unique_ptr<PhCommand>> sets;
-  if (!edits.empty()) {
-    edits.insert(edits.end(), std::make_move_iterator(settings.begin()),
-                 std::make_move_iterator(settings.end()));
-    for (PhScenePropertyEdit &edit : edits)
-      sets.push_back(std::make_unique<PhSetPropertyCommand>(
-          edit.target.get(), std::move(edit.name), std::move(edit.value)));
-  }
-  for (const auto &add : std::views::reverse(added))
-    add->undo();
-  if (sets.empty()) {
+  result.step = making.step(name, std::move(edits));
+  if (!result.step)
     result.keys.clear();
+  return result;
+}
+
+std::vector<std::string> numbersOf(const PhTextLayerComponent &text) {
+  std::vector<std::string> all;
+  const std::vector<char32_t> points = phDecodeUtf8(text.text());
+  for (const PhTextNumber &number :
+       PhTextNumber::in({points.data(), points.size()}))
+    all.push_back(phFromCodePoints(number.written()));
+  return all;
+}
+
+Placed countedUp(PhScene &scene, PhObject *owner,
+                 const std::vector<std::string> &objectIds, int number,
+                 double time, const std::string &name) {
+  static const std::string kPath = "progress";
+  Placed result;
+  if (!owner)
     return result;
-  }
-  for (auto &add : added)
-    step->add(std::move(add));
-  for (auto &set : sets)
-    step->add(std::move(set));
-  result.step = std::move(step);
+  const bool isOnlyShown = PhTimelineOwner::canPreview(owner);
+  Making making;
+
+  const auto put = [&](PhTimeline &timeline, PhTextLayerComponent &text) {
+    PhSceneNode *node = text.ownerNode();
+    if (!node || node->isLockedInHierarchy() ||
+        std::ssize(numbersOf(text)) < std::max(number, 1))
+      return;
+    // A layer has one at most.
+    Counter *counter = nullptr;
+    for (PhComponent *component : node->nodeComponents())
+      if (auto *each = dynamic_cast<Counter *>(component))
+        counter = each;
+    const auto made = counter ? nullptr : std::make_shared<Counter>();
+    if (made) {
+      counter = made.get();
+      counter->setNumber(number);
+      if (making.add(timeline, owner, *node, made, kPath) < 0)
+        return;
+    } else if (counter->isLockedInHierarchy() ||
+               !PhTimelineOwner::reaches(scene, owner, *counter)) {
+      return;
+    }
+    const auto set = [&](const char *path, PhVariant value) {
+      if (made)
+        counter->setProperty(path, value);
+      else
+        making.settings.push_back(
+            {PhRef<PhObject>(counter), path, std::move(value)});
+    };
+
+    PhMotionPresets::Subject subject;
+    subject.progress = {kPath, "float", {0.0}};
+    const PhMotionPresets::Preset preset{
+        "countUp",
+        kCountUp,
+        Kind::In,
+        kCountSeconds,
+        {{PhMotionPresets::Of::Progress,
+          {{0.0, 0.0, EaseOutCubic}, {1.0, 1.0}}}}};
+    const int track =
+        PhTimelineOwner::trackFor(timeline, owner, *counter, kPath);
+    const auto keys =
+        PhMotionPresets::put(timeline, track, time, preset, subject);
+    if (PhTimelineOwner::isTimeline(owner))
+      nameTrack(timeline, track, *counter, kCountUp);
+    result.keys.insert(result.keys.end(), keys.begin(), keys.end());
+
+    if (counter->number() != number)
+      set("number", PhVariant(number));
+    if (!counter->isEnabled())
+      set("enabled", PhVariant(true));
+    // Where that is only shown over what the scene is, that is the text as it
+    // is written.
+    if (isOnlyShown)
+      set(kPath.c_str(), PhVariant(1.0f));
+    else if (auto value = valueAt(timeline, track, kPath, time))
+      set(kPath.c_str(), std::move(*value));
+  };
+
+  auto edits = PhTimelineOwner::edited(
+      scene, owner, [&](PhScene &, PhTimeline &timeline) {
+        for (const std::string &id : objectIds)
+          if (PhObject *object = scene.findObjectById(id))
+            if (PhTextLayerComponent *text = textOf(*object))
+              put(timeline, *text);
+        return !result.keys.empty();
+      });
+  result.step = making.step(name, std::move(edits));
+  if (!result.step)
+    result.keys.clear();
   return result;
 }
 
