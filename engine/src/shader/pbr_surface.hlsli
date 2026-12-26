@@ -27,6 +27,18 @@ SamplerState envIrradianceSmp : register(PH_IRRADIANCE_SMP_REG, space2);
 Texture2D envReflectionMap : register(PH_REFLECTION_TEX_REG, space2);
 SamplerState envReflectionSmp : register(PH_REFLECTION_SMP_REG, space2);
 
+// All that lights a surface is read from. For a shader that may do without some
+// of it, where it never comes: for Metal shadercross numbers the buffer of the
+// lights by how many pictures are read.
+float4 phReadLightMaps()
+{
+    return envIrradianceMap.SampleLevel(envIrradianceSmp, (float2)0.0, 0) +
+           envReflectionMap.SampleLevel(envReflectionSmp, (float2)0.0, 0) +
+           shadowAtlasMap.SampleLevel(shadowAtlasSmp, (float2)0.0, 0) +
+           cookieAtlasMap.SampleLevel(cookieAtlasSmp, (float2)0.0, 0) +
+           occlusionMap.SampleLevel(occlusionSmp, (float2)0.0, 0);
+}
+
 // The light that comes from all round onto what faces along `N`. Without an
 // environment the flat ambient colour, whichever way that is.
 float3 phLightAround(float3 N)

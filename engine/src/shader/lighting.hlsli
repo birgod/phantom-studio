@@ -127,8 +127,12 @@ PhLightWalk phAllLights()
     PhLightWalk walk;
     walk.word = -1;
     walk.left = 0;
-    walk.grid = 0;
-    walk.isInGrid = false;
+    // Not to look at, but so that the buffer is read before any loop, whatever
+    // the lights: Mesa's software renderer crashes where it is only read in
+    // one that no pixel goes through (25.2). isInGrid is false; said like this
+    // the compiler does not know, and leaves the reading there.
+    walk.grid = sceneLights.Load(0);
+    walk.isInGrid = lightCount.w < 0;
     return walk;
 }
 

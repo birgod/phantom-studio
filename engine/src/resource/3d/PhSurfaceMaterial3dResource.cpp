@@ -391,8 +391,10 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
     gpuShader->setFragmentSamplerCount(samplers);
     gpuShader->setFragmentStorageBufferCount(lit ? 1 : 0);
     // 0: per-draw material parameters, 1: per-frame scene lighting where it is
-    // lit, then the fog (one that declares none stays clear of it).
-    gpuShader->setFragmentUniformBufferCount(lit ? 3 : 2);
+    // lit, then the fog.
+    const bool fogged = substituted || usesFog();
+    gpuShader->setFragmentUniformBufferCount(1 + (lit ? 1 : 0) +
+                                             (fogged ? 1 : 0));
     if (!gpuShader->create() || !gpuShader->isValid())
       return false;
 

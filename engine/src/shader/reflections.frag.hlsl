@@ -88,7 +88,9 @@ static const int kCloser = 5;
 struct Output
 {
     float4 found : SV_Target0;
-    float wide : SV_Target1; // how wide what is mirrored is spread, in pixels
+    // x: how wide what is mirrored is spread, in pixels. Metal wants as many
+    // as the texture has.
+    float2 wide : SV_Target1;
 };
 
 int2 pixelOf(float2 screen)

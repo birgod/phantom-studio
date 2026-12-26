@@ -45,6 +45,7 @@ protected:
     return 3;
   } // the two atlases and the view's occlusion
   bool usesLighting() const override { return true; }
+  bool usesFog() const override { return false; }
   void bindParameters(PhGpuCommandBuffer &cb,
                       const PhMaterialRenderContext &ctx) override;
 };

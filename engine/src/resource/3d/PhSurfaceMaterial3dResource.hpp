@@ -164,6 +164,9 @@ protected:
   // Whether the fragment shader includes lighting.hlsli, so the base binds the
   // scene light block at slot 1 and reserves the uniform buffer for it.
   virtual bool usesLighting() const { return false; }
+  // Whether it declares the fog's block, the last. One that is lit has to say:
+  // for Metal the buffer of the lights comes after as many as there are.
+  virtual bool usesFog() const { return true; }
   // Whether the fragment shader reads the prefiltered environment. The base
   // binds it at the two sampler slots after the material's own, so a subclass
   // that says yes counts them in fragmentSamplerCount().
