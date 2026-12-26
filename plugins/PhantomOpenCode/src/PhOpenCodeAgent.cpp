@@ -100,51 +100,57 @@ Json PhOpenCodeAgent::request(const std::string &method, const Json &params,
                               const Incoming &incoming) {
   const auto proc = process();
   const int id = ++_nextId;
+  if (!proc)
+    throw std::runtime_error("OpenCode is not running");
+  // This fails when OpenCode ended without reading it: what it left to read
+  // and its exit code then say why.
+  proc->writeLine(Json::object({{"jsonrpc", "2.0"},
+                                {"id", id},
+                                {"method", method},
+                                {"params", params}})
+                      .toJson());
   std::string diagnostics;
-  if (proc && proc->writeLine(Json::object({{"jsonrpc", "2.0"},
-                                            {"id", id},
-                                            {"method", method},
-                                            {"params", params}})
-                                  .toJson())) {
-    std::string line;
-    while (proc->readLine(line)) {
-      const Json message = Json::fromJson(line);
-      if (!message.isObject()) {
-        if (!line.empty() && diagnostics.size() < 4096)
-          diagnostics +=
-              (diagnostics.empty() ? "" : "\n") + line.substr(0, 1024);
-        continue;
-      }
-      if (message.has("method")) {
-        const auto asked = message.value("method", std::string());
-        if (asked == "session/update") {
-          if (incoming.update)
-            incoming.update(message["params"]["update"]);
-        } else if (asked == "session/request_permission") {
-          answerPermission(message, incoming);
-        } else if (message.has("id")) {
-          proc->writeLine(
-              Json::object(
-                  {{"jsonrpc", "2.0"},
-                   {"id", message["id"]},
-                   {"error", Json::object({{"code", kMethodNotFound},
-                                           {"message", "Not supported"}})}})
-                  .toJson());
-        }
-        continue;
-      }
-      if (message.value("id", 0) != id)
-        continue;
-      if (!message.has("error"))
-        return message.value("result", Json::object());
-      const Json &error = message["error"];
-      std::string what = error.value("message", std::string("unknown error"));
-      if (error.value("code", 0) == kAuthRequired)
-        what += " (run `opencode auth login` in a terminal)";
-      throw std::runtime_error(what);
+  std::string line;
+  while (proc->readLine(line)) {
+    const Json message = Json::fromJson(line);
+    if (!message.isObject()) {
+      appendDiagnosticLine(diagnostics, line);
+      continue;
     }
+    if (message.has("method")) {
+      const auto asked = message.value("method", std::string());
+      if (asked == "session/update") {
+        if (incoming.update)
+          incoming.update(message["params"]["update"]);
+      } else if (asked == "session/request_permission") {
+        answerPermission(message, incoming);
+      } else if (message.has("id")) {
+        proc->writeLine(
+            Json::object(
+                {{"jsonrpc", "2.0"},
+                 {"id", message["id"]},
+                 {"error", Json::object({{"code", kMethodNotFound},
+                                         {"message", "Not supported"}})}})
+                .toJson());
+      }
+      continue;
+    }
+    if (message.value("id", 0) != id)
+      continue;
+    if (!message.has("error"))
+      return message.value("result", Json::object());
+    const Json &error = message["error"];
+    std::string what = error.value("message", std::string("unknown error"));
+    if (error.value("code", 0) == kAuthRequired)
+      what += " (run `opencode auth login` in a terminal)";
+    throw std::runtime_error(what);
   }
-  throw std::runtime_error("OpenCode ended unexpectedly" +
+  proc->closeStdin(); // nothing more to wait for
+  const int exitCode = proc->wait();
+  throw std::runtime_error("OpenCode " +
+                           (exitCode != 0
+                                ? "exited with code " + std::to_string(exitCode)
+                                : std::string("exited without answering")) +
                            (diagnostics.empty() ? "" : ": " + diagnostics));
 }
 

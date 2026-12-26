@@ -343,12 +343,30 @@ TEST_F(PhOpenCode, ReportsWhatWentWrongAndGoesOn) {
   agent.reset();
   run();
   ASSERT_EQ(events.size(), 1u);
-  EXPECT_NE(events[0].text.find("out of memory"), std::string::npos);
+  EXPECT_EQ(events[0].text, "OpenCode exited with code 3: out of memory");
 
   agent.setProgram((directory / "missing").string());
   run();
   ASSERT_EQ(events.size(), 1u);
   EXPECT_EQ(events[0].type, PhAgentEvent::Type::Error);
+}
+
+TEST_F(PhOpenCode, SaysWhyItEndedBeforeReadingThePrompt) {
+  script(R"PY(
+for line in sys.stdin:
+    message = json.loads(line)
+    if message['method'] == 'initialize':
+        send(id=message['id'], result={})
+        continue
+    send(id=message['id'], result=dict(sessionId='ses_1', **options()))
+    print('out of memory', flush=True)
+    os._exit(3)
+)PY");
+  // More than a pipe holds: the write fails once the program has ended.
+  run({std::string(1 << 20, 'x'), {}});
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0].type, PhAgentEvent::Type::Error);
+  EXPECT_EQ(events[0].text, "OpenCode exited with code 3: out of memory");
 }
 
 TEST_F(PhOpenCode, CancelsWithoutDoneOrErrorAndResumes) {
