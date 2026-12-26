@@ -166,7 +166,7 @@ GridLayout {
         var editor = fullEditorFor()
         // Text of one line is typed on the node as well; once it has several,
         // a one-line field would lose them, so the panel edits it.
-        if (compact && editor === textAreaEditor)
+        if (compact && (editor === textAreaEditor || editor === phrasesEditor))
             return String(prop.value ?? "").indexOf("\n") < 0 ? stringEditor
                                                               : summaryEditor
         if (compact && (editor === listEditor || editor === codeEditor
@@ -191,7 +191,8 @@ GridLayout {
         "audioInputDevice": audioDeviceEditor,
         "audioBus": audioBusEditor,
         "code": codeEditor,
-        "multiline": textAreaEditor
+        "multiline": textAreaEditor,
+        "phrases": phrasesEditor
     })
 
     function fullEditorFor() {
@@ -584,6 +585,15 @@ GridLayout {
             text: field.pMixed ? "" : (prop.value ?? "")
             placeholderText: field.pMixed ? "\u2014" : ""
             // Left empty, a mixed row stays as each object has it.
+            onCommit: t => { if (!(field.pMixed && t === "")) field.doCommit(t) }
+        } }
+
+    // Phrases opt-in via widget meta; its source is whether anything moves them.
+    Component { id: phrasesEditor
+        PhPhrasesField {
+            text: field.pMixed ? "" : (prop.value ?? "")
+            placeholderText: field.pMixed ? "\u2014" : ""
+            isMoved: prop.widgetSource === true
             onCommit: t => { if (!(field.pMixed && t === "")) field.doCommit(t) }
         } }
 

@@ -7900,6 +7900,7 @@ type SceneComposite.TextLayerComponent : LayerComponent
   property contentSize: Vector2f [readonly] [transient]
   property font: Ref<FontResource>
   property fontSize: int
+  property isMovedByPhrase: bool [readonly] [transient]
   property letterSpacing: float
   property lineSpacing: float
   property outlineBehind: bool

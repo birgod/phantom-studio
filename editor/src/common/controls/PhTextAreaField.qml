@@ -16,6 +16,8 @@ Rectangle {
     property real minimumHeight: 52
     property real maximumHeight: 260
 
+    // What is in the field, committed or not.
+    readonly property alias current: area.text
     // Whether someone is typing in it.
     readonly property bool editing: area.activeFocus
 

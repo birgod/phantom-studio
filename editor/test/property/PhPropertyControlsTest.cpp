@@ -3,6 +3,7 @@
 #include "animation/PhAnimationChannel.hpp"
 #include "audio/dsp/PhAudioFilter.hpp"
 #include "common/PhFilterResponse.hpp"
+#include "common/PhPhraseEdits.hpp"
 #include "core/PhGradient.hpp"
 #include "property/PhReflectedProperties.hpp"
 #include "resource/particle/PhParticleResource.hpp"
@@ -471,6 +472,188 @@ TEST(PhFilterResponse, ItIsWhatTheEngineMakesOfIt) {
     EXPECT_NEAR(levels[i].toDouble(),
                 curve.decibels(10.0 * std::pow(10.0, i), 48000.0), 1e-3);
   EXPECT_NEAR(levels[2].toDouble(), 6.0, 0.05);
+}
+
+// As it is shown: a bar where the engine parts it, "/" where a hand did, "_"
+// for a space, and "+" where a hand put it together.
+QString partedAs(const QString &text, int most = 400) {
+  QString out;
+  for (const QVariant &line : PhPhraseEdits().lines(text, most)) {
+    if (!out.isNull())
+      out += '\n';
+    for (const QVariant &phrase : line.toList()) {
+      const QString gap = phrase.toMap()["gap"].toString();
+      out += gap == "told"    ? "|"
+             : gap == "cut"   ? "/"
+             : gap == "space" ? "_"
+                              : "";
+      for (const QVariant &letter : phrase.toMap()["letters"].toList())
+        out += (letter.toMap()["isJoined"].toBool() ? "+" : "") +
+               letter.toMap()["text"].toString();
+    }
+    if (out.isNull())
+      out = "";
+  }
+  return out;
+}
+// Where a letter is in a text, for `toggled`.
+int placeOf(const QString &text, const QString &letter) {
+  for (const QVariant &line : PhPhraseEdits().lines(text, 400))
+    for (const QVariant &phrase : line.toList())
+      for (const QVariant &each : phrase.toMap()["letters"].toList())
+        if (each.toMap()["text"].toString() == letter)
+          return each.toMap()["at"].toInt();
+  return -1;
+}
+
+TEST(PhPhraseEdits, ATextIsShownAsItIsParted) {
+  EXPECT_EQ(partedAs("あなたの毎日を、\nもっと楽しく。"),
+            "あなたの|毎日を、\nもっと|楽しく。");
+  EXPECT_EQ(partedAs(" Two  words "), "Two_words");
+  EXPECT_EQ(partedAs("Two\r\nlines"), "Two\nlines");
+  EXPECT_EQ(partedAs("今日は\u2060天気が\u200Bいい"), "今日は+天気が/いい");
+  EXPECT_EQ(partedAs("Pic\u200Bture"), "Pic/ture");
+  EXPECT_EQ(partedAs("今日は天気がいい", 5), "今日は|天気");
+  EXPECT_EQ(partedAs(""), "");
+  // A letter of several characters is one.
+  const QString family = QString::fromUtf8("\xF0\x9F\x91\xA9\xE2\x80\x8D"
+                                           "\xF0\x9F\x91\xA7");
+  EXPECT_EQ(PhPhraseEdits()
+                .lines(family + "\u200B" + "か\u3099", 400)[0]
+                .toList()
+                .size(),
+            2);
+  EXPECT_EQ(partedAs(family + "\u200B" + "か\u3099"), family + "/か\u3099");
+}
+
+TEST(PhPhraseEdits, APlaceIsPartedAndPutTogetherAgain) {
+  const PhPhraseEdits edits;
+  const QString text = "もっと楽しく。\nあなたの毎日を";
+  // Where nothing is told, and back to nothing put there.
+  const QString cut = edits.toggled(text, placeOf(text, "し"));
+  EXPECT_EQ(partedAs(cut), "もっと|楽/しく。\nあなたの|毎日を");
+  EXPECT_EQ(edits.toggled(cut, placeOf(cut, "し")), text);
+  // Where the engine parts it.
+  const QString joined = edits.toggled(text, placeOf(text, "毎"));
+  EXPECT_EQ(partedAs(joined), "もっと|楽しく。\nあなたの+毎日を");
+  EXPECT_EQ(edits.toggled(joined, placeOf(joined, "毎")), text);
+  EXPECT_EQ(edits.plain(edits.toggled(joined, placeOf(joined, "し"))), text);
+  // Behind what takes two units.
+  const QString smile = QString::fromUtf8("\xF0\x9F\x98\x80") + "あいう";
+  EXPECT_EQ(partedAs(edits.toggled(smile, placeOf(smile, "う"))),
+            smile.chopped(1) + "/う");
+  EXPECT_EQ(edits.toggled(text, 0), text);
+  EXPECT_EQ(edits.toggled(text, 1000), text);
+}
+
+TEST(PhPhraseEdits, WhatWasCorrectedStaysAsTheTextIsTyped) {
+  const PhPhraseEdits edits;
+  const QString text = "AB\u200BCD\u2060EF";
+  EXPECT_EQ(edits.plain(text), "ABCDEF");
+  EXPECT_TRUE(edits.isCorrected(text));
+  EXPECT_FALSE(edits.isCorrected("ABCDEF"));
+  EXPECT_EQ(edits.retyped(text, "ABCDEF"), text);
+  EXPECT_EQ(edits.retyped(text, "ABCDEFG"), text + "G");
+  EXPECT_EQ(edits.retyped(text, "xABCDEF"), "x" + text);
+  EXPECT_EQ(edits.retyped(text, "ABxCDEF"), "AB\u200BxCD\u2060EF");
+  EXPECT_EQ(edits.retyped(text, "ABxyEF"), "AB\u200Bxy\u2060EF");
+  EXPECT_EQ(edits.retyped(text, "ABDEF"), "ABD\u2060EF");
+  EXPECT_EQ(edits.retyped(text, "ABEF"), "ABEF");
+  EXPECT_EQ(edits.retyped(text, ""), "");
+  EXPECT_EQ(edits.retyped("", "あ"), "あ");
+  // One that is pasted with its own.
+  EXPECT_EQ(edits.retyped("ABCD", "AB\u200BCD"), "AB\u200BCD");
+}
+
+// The text of a title, with its phrases under it.
+class PhPhrasesRowTest : public PhShapedRowTest {
+protected:
+  void showText(const QString &text, bool isMoved) {
+    show(QString(R"({name: "text", typeName: "string", value: "%1",
+        widgetSource: %2, meta: {widget: "phrases"}})")
+             .arg(QString(text).replace("\n", "\\n"),
+                  isMoved ? "true" : "false"));
+  }
+  void setText(const QString &text) {
+    // A script's object at first, and then what was set here.
+    const QVariant held = root->property("prop");
+    QVariantMap prop = held.canConvert<QVariantMap>()
+                           ? held.toMap()
+                           : held.value<QJSValue>().toVariant().toMap();
+    prop["value"] = text;
+    root->setProperty("prop", prop);
+    QTest::qWait(1);
+    window.grabWindow();
+  }
+  std::vector<QQuickItem *> named(const char *name) {
+    QList<QQuickItem *> items;
+    collectItems(root.get(), items);
+    std::vector<QQuickItem *> found;
+    for (auto *item : items)
+      if (item->objectName() == name && item->isVisible())
+        found.push_back(item);
+    return found;
+  }
+  QStringList phrases() {
+    QStringList all;
+    for (auto *item : named("phrase"))
+      all << item->property("text").toString();
+    return all;
+  }
+  void click(QQuickItem *item, double x) {
+    window.grabWindow();
+    QTest::mouseClick(
+        &window, Qt::LeftButton, Qt::NoModifier,
+        item->mapToScene(QPointF(item->width() * x, item->height() / 2))
+            .toPoint());
+  }
+  QString sentText() {
+    QCoreApplication::processEvents();
+    return root->property("sent").toString();
+  }
+};
+
+TEST_F(PhPhrasesRowTest, PhrasesArePartedAndPutTogetherByAClick) {
+  showText("今日は天気がいい", true);
+  ASSERT_EQ(phrases(), (QStringList{"今日は", "天気が", "いい"}));
+  EXPECT_TRUE(named("phrasesAutomatic").empty());
+  // After its second letter of three.
+  click(named("phrase")[1], 0.65);
+  EXPECT_EQ(sentText(), "今日は天気\u200Bがいい");
+  setText(sentText());
+  EXPECT_EQ(phrases(), (QStringList{"今日は", "天気", "が", "いい"}));
+  EXPECT_EQ(named("phrasesText")[0]->property("current").toString(),
+            "今日は天気がいい")
+      << "with nothing in it that is not to be seen";
+
+  click(named("phraseGap")[1], 0.5);
+  EXPECT_EQ(sentText(), "今日は\u2060天気\u200Bがいい");
+  setText(sentText());
+  EXPECT_EQ(phrases(), (QStringList{"今日は天気", "が", "いい"}));
+
+  ASSERT_EQ(named("phrasesAutomatic").size(), 1u);
+  click(named("phrasesAutomatic")[0], 0.5);
+  EXPECT_EQ(sentText(), "今日は天気がいい");
+}
+
+TEST_F(PhPhrasesRowTest, TypingKeepsWhatWasCorrected) {
+  showText("今日は天気\u200Bがいい", true);
+  auto *area = named("phrasesText")[0];
+  QMetaObject::invokeMethod(area, "startEditing");
+  QKeyEvent press(QEvent::KeyPress, 0, Qt::NoModifier, "ね");
+  QCoreApplication::sendEvent(window.activeFocusItem(), &press);
+  EXPECT_EQ(phrases().join(""), "今日は天気がいいね") << "as it is typed";
+  QMetaObject::invokeMethod(area, "finish");
+  EXPECT_EQ(sentText(), "今日は天気\u200Bがいいね");
+}
+
+TEST_F(PhPhrasesRowTest, OnlyATextMovedByThemShowsItsPhrases) {
+  showText("今日は天気がいい", false);
+  EXPECT_TRUE(phrases().isEmpty());
+  setText("今日は天気\u200Bがいい");
+  EXPECT_EQ(phrases().size(), 4) << "what is in the text can be seen";
+  showText("", true);
+  EXPECT_TRUE(phrases().isEmpty());
 }
 
 // What the field draws before the engine has the edit is what the engine

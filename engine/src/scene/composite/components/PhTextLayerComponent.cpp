@@ -555,6 +555,16 @@ void PhTextLayerComponent::rebuild() {
   _impl->frame = PhLayerFrame{around, {}};
 }
 
+bool PhTextLayerComponent::isMovedByPhrase() const {
+  const PhLayer *on = layer();
+  return on && std::ranges::any_of(on->allComponents(), [](auto *component) {
+           const auto *animator =
+               dynamic_cast<PhTextAnimatorLayerComponent *>(component);
+           return animator && animator->unit() ==
+                                  PhTextAnimatorLayerComponent::Unit::Phrases;
+         });
+}
+
 const PhShape2d *PhTextLayerComponent::shape() const { return &_impl->shape; }
 std::vector<PhVectorTransform> PhTextLayerComponent::shownParts() const {
   return _impl->parts;
@@ -646,6 +656,12 @@ PH_REGISTRATION {
       .endEnum()
       .property("text", &PhTextLayerComponent::text,
                 &PhTextLayerComponent::setText)
+      .meta(PhMeta::Widget, "phrases")
+      .meta(PhMeta::WidgetSource, "isMovedByPhrase")
+      .readOnlyProperty("isMovedByPhrase",
+                        &PhTextLayerComponent::isMovedByPhrase)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
       // Stored as a resource reference (id), resolved on load.
       .property("font", &PhTextLayerComponent::font,
                 &PhTextLayerComponent::setFont)

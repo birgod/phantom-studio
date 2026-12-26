@@ -315,6 +315,16 @@ TEST(PhTextAnimatorTest, PhrasesTakeTheirTurnWithoutSpaces) {
             (std::vector<float>{0, 0, 100}));
 }
 
+TEST(PhTextAnimatorTest, ATextTellsWhetherItIsMovedByPhrase) {
+  PhLayer layer("Text");
+  auto text = addText(layer, "AB");
+  EXPECT_FALSE(text->isMovedByPhrase());
+  auto animator = addAnimator(layer);
+  EXPECT_FALSE(text->isMovedByPhrase());
+  animator->setUnit(Unit::Phrases);
+  EXPECT_TRUE(text->isMovedByPhrase());
+}
+
 TEST(PhTextAnimatorTest, UnitsAreCountedWithoutAFont) {
   const std::string text = "Ab  c\nde\n\n\xE3\x81\x8C f"; // the kana for "ga"
   EXPECT_EQ(Animator::countOf(text, Unit::Letters), 7);

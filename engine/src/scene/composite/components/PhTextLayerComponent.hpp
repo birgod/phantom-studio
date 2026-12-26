@@ -85,6 +85,10 @@ public:
   void setOutlineBehind(bool behind);
   bool outlineBehind() const;
 
+  // Whether something on the layer moves it phrase by phrase, so that where
+  // they are parted is to be seen.
+  bool isMovedByPhrase() const;
+
   // Without the outline, which reaches past it.
   PhVector2f contentSize() const;
 
