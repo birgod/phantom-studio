@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Checks a change the way CI does, against the commit it starts from.
 
-    tools/ci/lint.py <base commit>
+    tools/ci/lint.py <base commit>    (for main, tools/ci/passed.py says which)
 
 - C++ formatting, on the lines the change touches only: older code that was
   never formatted does not fail the change that happens to sit next to it.
+  Not Objective-C, which .clang-format does not cover.
 - No file over 1 MiB added (CONTRIBUTING.md: large files are linked, not kept).
 - No comment pointing at documents that are not committed (polish/, agents/):
   whoever reads the code cannot open them.
@@ -19,7 +20,8 @@ import shutil
 import subprocess
 import sys
 
-SOURCE_SUFFIXES = (".c", ".cc", ".cpp", ".h", ".hpp", ".m", ".mm")
+FORMATTED_SUFFIXES = (".c", ".cc", ".cpp", ".h", ".hpp")
+SOURCE_SUFFIXES = (*FORMATTED_SUFFIXES, ".m", ".mm")
 MAX_ADDED_BYTES = 1024 * 1024
 UNCOMMITTED_DOCUMENT = re.compile(r"\b(polish/|agents/[\w-]+\.md)")
 ASSET_ICON = re.compile(r'^HEAD:([^:]+:\d+):.*\bAssetIcon,\s*"([^"]+)"')
@@ -46,7 +48,7 @@ def changed_files(base: str, status: str) -> list[str]:
 
 
 def check_format(base: str) -> list[str]:
-    files = [f for f in changed_files(base, "ACMR") if f.endswith(SOURCE_SUFFIXES)]
+    files = [f for f in changed_files(base, "ACMR") if f.endswith(FORMATTED_SUFFIXES)]
     if not files:
         return []
     tool = shutil.which("git-clang-format")
@@ -56,7 +58,8 @@ def check_format(base: str) -> list[str]:
         [tool, "--diff", base, "HEAD", "--", *files], capture_output=True, text=True
     )
     if "diff --git" not in result.stdout:
-        return []
+        # One file it cannot read, and it has looked at none.
+        return [f"git-clang-format: {result.stderr.strip()}"] if result.returncode else []
     print(result.stdout)
     return ["clang-format would change the lines above (run `git clang-format " + base + "`)"]
 

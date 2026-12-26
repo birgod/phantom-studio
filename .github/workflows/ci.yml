@@ -24,11 +24,16 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# A push to main is compared with the last one that passed, not the one before
+# it, whose run it may have cancelled (tools/ci/passed.py).
 jobs:
   lint:
     name: Lint
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,13 +43,17 @@ jobs:
         run: pip install --user -r tools/ci/requirements.txt
       - name: Lint
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python3 tools/ci/lint.py "$BASE"
+          BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            BASE=$(python3 tools/ci/passed.py main)
+          fi
+          python3 tools/ci/lint.py "$BASE"
 
   # What the change reaches: the engine builds everywhere with the plugins
-  # every engine change builds, a plugin where it builds (tools/ci/plan.py). A
-  # push to main is compared with the last one that passed, not the one before
-  # it, whose run it may have cancelled (tools/ci/passed.py).
+  # every engine change builds, a plugin where it builds (tools/ci/plan.py).
   plan:
     name: Plan
     runs-on: ubuntu-24.04
