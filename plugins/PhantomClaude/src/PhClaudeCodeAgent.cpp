@@ -26,6 +26,18 @@ std::string toolName(const std::string &cliName) {
   return cliName.starts_with(prefix) ? cliName.substr(prefix.size()) : cliName;
 }
 
+// Why a turn failed: its answer says so, or, when it did not get that far
+// (a conversation that is gone), its list of errors.
+std::string failureText(const Json &result) {
+  std::string text = result.value("result", std::string());
+  if (!text.empty())
+    return text;
+  for (const auto &error : result["errors"].elements())
+    if (error.isString())
+      text += (text.empty() ? "" : "\n") + error.asString();
+  return text.empty() ? "Claude Code error" : text;
+}
+
 // What --permission-prompt-tool calls before any tool that is not allowed
 // outright: Phantom's own and Claude Code's (Bash, Edit) alike. The answer is
 // Claude Code's decision object, as text.
@@ -248,24 +260,25 @@ void PhClaudeCodeAgent::runTurn(const PhAgentTurn &turn,
       {{"type", "user"},
        {"message",
         Json::object({{"role", "user"}, {"content", std::move(content)}})}});
-  if (!proc->writeLine(envelope.toJson())) {
-    if (!cancelled())
-      emit(PhAgentEvent::error("failed to send message to Claude Code"));
-    return;
-  }
+  // This fails when Claude Code ended without reading it: what it left to read
+  // and its exit code then say why.
+  proc->writeLine(envelope.toJson());
 
   // With partial messages the text arrives twice: as deltas, then inside the
   // finished message. Deltas win; the message only contributes tool uses.
   bool streamedText = false;
   int contextTokens = 0;
+  std::string diagnostics;
   std::string line;
   while (proc->readLine(line)) {
     if (line.empty())
       continue;
     bool ok = false;
     const Json j = Json::fromJson(line, &ok);
-    if (!ok)
+    if (!ok || !j.isObject()) {
+      appendDiagnosticLine(diagnostics, line);
       continue;
+    }
     const std::string type = j.value("type", std::string());
 
     if (type == "system") {
@@ -332,8 +345,7 @@ void PhClaudeCodeAgent::runTurn(const PhAgentTurn &turn,
       const bool isError = j.value("is_error", false) ||
                            j.value("subtype", std::string()) != "success";
       if (isError)
-        emit(PhAgentEvent::error(
-            j.value("result", std::string("Claude Code error"))));
+        emit(PhAgentEvent::error(failureText(j)));
       PhAgentEvent usage;
       usage.type = PhAgentEvent::Type::Usage;
       usage.contextTokens = contextTokens;
@@ -347,7 +359,13 @@ void PhClaudeCodeAgent::runTurn(const PhAgentTurn &turn,
     }
   }
 
+  proc->closeStdin(); // nothing more to wait for
+  const int exitCode = proc->wait();
   stopProcess();
   if (!cancelled())
-    emit(PhAgentEvent::error("Claude Code session ended unexpectedly"));
+    emit(PhAgentEvent::error(
+        "Claude Code " +
+        (exitCode != 0 ? "exited with code " + std::to_string(exitCode)
+                       : std::string("exited without completing the turn")) +
+        (diagnostics.empty() ? "" : ": " + diagnostics)));
 }

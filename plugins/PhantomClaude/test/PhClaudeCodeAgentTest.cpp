@@ -121,6 +121,19 @@ std::string writeSilentClaude() {
   return path;
 }
 
+// Ends without reading its message: says `said` and exits with `code`.
+std::string writeEndingClaude(const std::string &said, int code) {
+  namespace fs = std::filesystem;
+  const std::string path = (scratch() / "ph-ending-claude.sh").string();
+  std::ofstream out(path);
+  out << "#!/bin/sh\ncat >&2 <<'END'\n"
+      << said << "\nEND\nexit " << code << "\n";
+  out.close();
+  fs::permissions(path, fs::perms::owner_all | fs::perms::group_read |
+                            fs::perms::others_read);
+  return path;
+}
+
 std::vector<std::string> readLines(const std::string &path) {
   std::ifstream in(path);
   std::vector<std::string> lines;
@@ -248,6 +261,32 @@ TEST(PhClaudeCodeAgent, CancelEndsTheTurnWithoutAnError) {
   EXPECT_FALSE(error);
   EXPECT_LT(std::chrono::steady_clock::now() - started,
             std::chrono::seconds(5));
+}
+
+TEST(PhClaudeCodeAgent, SaysWhyItEnded) {
+  const auto errorsOf = [](const std::string &program) {
+    PhClaudeCodeAgent agent;
+    agent.setProgram(program);
+    std::vector<std::string> errors;
+    // More than a pipe holds: the write fails once the program has ended.
+    agent.runTurn(std::string(1 << 20, 'x'), [&](const PhAgentEvent &e) {
+      if (e.type == PhAgentEvent::Type::Error)
+        errors.push_back(e.text);
+    });
+    return errors;
+  };
+  using Errors = std::vector<std::string>;
+  EXPECT_EQ(errorsOf(writeEndingClaude("error: unknown option '--new'", 1)),
+            Errors{"Claude Code exited with code 1: "
+                   "error: unknown option '--new'"});
+  EXPECT_EQ(errorsOf(writeEndingClaude("", 0)),
+            Errors{"Claude Code exited without completing the turn"});
+  // As it answers when the conversation to resume is gone.
+  EXPECT_EQ(errorsOf(writeEndingClaude(
+                R"({"type":"result","subtype":"error_during_execution",)"
+                R"("is_error":true,"errors":["No conversation found"]})",
+                1)),
+            Errors{"No conversation found"});
 }
 
 TEST(PhClaudeCodeAgent, ParsesStreamJsonTurn) {

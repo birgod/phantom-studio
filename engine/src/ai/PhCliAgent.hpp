@@ -139,6 +139,10 @@ protected:
   bool processRunning() const;
   // Terminates the process and unregisters the MCP agent.
   void stopProcess();
+  // Keeps a line that is not the CLI's protocol: when it ends early, that is
+  // where it says why. No more than a message can show.
+  static void appendDiagnosticLine(std::string &diagnostics,
+                                   const std::string &line);
   // A turn starts uncancelled.
   void beginTurn() { _cancelled.store(false); }
 

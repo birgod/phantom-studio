@@ -20,14 +20,6 @@ const std::string kServerName =
 fs::path contextFolder(const std::string &id) {
   return fs::temp_directory_path() / ("phantom-agy-" + id);
 }
-
-void appendDiagnosticLine(std::string &diagnostics, const std::string &line) {
-  if (line.empty() || diagnostics.size() > 4096)
-    return;
-  if (!diagnostics.empty())
-    diagnostics.push_back('\n');
-  diagnostics += line.substr(0, 1024);
-}
 } // namespace
 
 PhAntigravityAgent::PhAntigravityAgent() : PhCliAgent(kProgram) {}

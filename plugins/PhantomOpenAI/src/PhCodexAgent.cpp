@@ -15,14 +15,6 @@ namespace {
 using Json = PhArchive;
 namespace fs = std::filesystem;
 
-void appendDiagnosticLine(std::string &diagnostics, const std::string &line) {
-  if (line.empty() || diagnostics.size() > 4096)
-    return;
-  if (!diagnostics.empty())
-    diagnostics.push_back('\n');
-  diagnostics += line.substr(0, 1024);
-}
-
 // A turn's pictures as the files --image takes, for as long as the turn runs.
 class PictureFiles {
 public:
