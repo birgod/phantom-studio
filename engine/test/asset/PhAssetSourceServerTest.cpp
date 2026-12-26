@@ -631,8 +631,8 @@ TEST_F(PhAssetSourceServerTest, APictureIsFetchedOnce) {
   EXPECT_NE(server().picture("Site", what, {}), "");
 }
 
-// Two that are fetched side by side may have the same one. The file of the first
-// that comes is being read by then, and stays.
+// Two that are fetched side by side may have the same one. The file of the
+// first that comes is being read by then, and stays.
 TEST_F(PhAssetSourceServerTest, APictureThatIsThereIsNotReplaced) {
   auto what = asset(PhOnlineAssetKind::Model, "Box");
   what.picture = offer("same.png", "the later").url;
