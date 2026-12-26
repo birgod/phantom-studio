@@ -22,6 +22,7 @@
 #include "scene/composite/PhSceneCompositeArchive.hpp"
 #include "scene/composite/components/PhPrefabLayerComponent.hpp"
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
+#include "scene/composite/components/PhShaderGraphLayerComponent.hpp"
 #include "scene/composite/components/PhSolidColorLayerComponent.hpp"
 #include "scene/composite/components/PhTextLayerComponent.hpp"
 #include "scene/prefab/PhPrefabServer.hpp"
@@ -365,6 +366,83 @@ TEST_F(PhPrefabTest, AnAnimationMovesWhatItLetsOut) {
   EXPECT_EQ(contentOf(one)->getComponent<PhSolidColorLayerComponent>()->color(),
             PhColor(0.5f, 0.25f, 0.0f, 1.0f));
   EXPECT_EQ(textOf(one), "Name");
+}
+
+// By its name, in brackets, as a timeline has it.
+TEST_F(PhPrefabTest, AValueOfAGraphIsLetOutToo) {
+  auto look = std::make_unique<PhLayer>("Look");
+  auto drawn = std::make_shared<PhShaderGraphLayerComponent>();
+  drawn->setValue("rays", PhVariant(12.0));
+  drawn->setValue("ink", PhVariant(std::make_shared<std::vector<PhVariant>>(
+                             std::vector<PhVariant>{0.1, 0.2, 0.3, 1.0})));
+  drawn->setValue("other", PhVariant(5.0));
+  look->addComponent(drawn);
+  PhPrefabDefinition made;
+  made.path = PhFilePath::shorten(pathOf("Look.prefab"));
+  made.root =
+      PhSceneNodeArchive::saveNode(*look, PhSceneNodeArchive::resolver());
+  made.controls = {"rays = @[" + drawn->id() + "].values[rays]: How many",
+                   "ink = @[" + drawn->id() + "].values[ink]",
+                   "speed = @[" + drawn->id() + "].values[speed]"};
+  ASSERT_TRUE(prefabs().write(made));
+
+  PhLayer *one = drop("Look.prefab");
+  PhLayer *two = drop("Look.prefab");
+  PhPrefabUse *use = PhPrefabUse::of(*useOf(one));
+  ASSERT_TRUE(use);
+  const auto valueOf = [&](PhLayer *layer, const std::string &name) {
+    const auto all =
+        contentOf(layer)->getComponent<PhShaderGraphLayerComponent>()->values();
+    const auto members = all.getAs<Members>();
+    const auto found = members->find(name);
+    return found == members->end() ? std::string("none")
+                                   : phValueText(found->second);
+  };
+  const std::string ink = valueOf(two, "ink");
+  EXPECT_EQ(use->controlNames(),
+            (std::vector<std::string>{"rays", "ink", "speed"}));
+  const PhVariant described = use->parameters();
+  const auto list = described.getAs<std::vector<PhVariant>>();
+  ASSERT_EQ(list->size(), 3u);
+  const auto first = list->at(0).getAs<Members>();
+  EXPECT_EQ(first->at("type").toString(), "float");
+  EXPECT_EQ(first->at("description").toString(), "How many");
+  EXPECT_EQ(first->at("default").toDouble(), 12.0);
+  EXPECT_EQ(list->at(1).getAs<Members>()->at("type").toString(), "float4");
+
+  // One use has it otherwise; what it does not name, and the other, stay.
+  use->setValues(valuesOf(
+      {{"rays", 30.0},
+       {"speed", 2.0},
+       {"ink", PhVariant(std::make_shared<PhColor>(1.0f, 0.0f, 0.0f, 1.0f))}}));
+  EXPECT_EQ(valueOf(one, "rays"), phValueText(PhVariant(30.0)));
+  EXPECT_EQ(valueOf(one, "speed"), phValueText(PhVariant(2.0)));
+  EXPECT_NE(valueOf(one, "ink"), ink);
+  EXPECT_EQ(valueOf(one, "other"), phValueText(PhVariant(5.0)));
+  EXPECT_EQ(valueOf(two, "rays"), phValueText(PhVariant(12.0)));
+  // And as the prefab has it again: one it gives none is the graph's own.
+  use->setValues(valuesOf({}));
+  EXPECT_EQ(valueOf(one, "rays"), phValueText(PhVariant(12.0)));
+  EXPECT_EQ(valueOf(one, "ink"), ink);
+  EXPECT_EQ(valueOf(one, "speed"), "none");
+
+  // As a person reads and writes them.
+  use->setEditing(true);
+  const auto shown = use->shownControls();
+  ASSERT_EQ(shown.size(), 3u);
+  EXPECT_TRUE(shown[0].ends_with(".values[rays]: How many")) << shown[0];
+  EXPECT_EQ(shown[0].find(drawn->id()), std::string::npos) << shown[0];
+  const auto lines = use->controls();
+  use->setControls({});
+  use->setShownControls(shown);
+  EXPECT_EQ(use->controls(), lines);
+  auto *own = contentOf(one)->getComponent<PhShaderGraphLayerComponent>();
+  EXPECT_TRUE(PhPrefabUse::canLetOut(*own, "values[other]"));
+  EXPECT_FALSE(PhPrefabUse::canLetOut(*own, "values[noSuchThing]"));
+  EXPECT_FALSE(PhPrefabUse::canLetOut(*own, "nothing[rays]"));
+  use->letOut(own->id(), "values[other]");
+  EXPECT_TRUE(use->isLetOut(own->id(), "values[other]"));
+  EXPECT_EQ(use->controlNames().back(), "other");
 }
 
 TEST_F(PhPrefabTest, OnlyWhatCanBeWrittenDownIsLetOut) {

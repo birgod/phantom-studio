@@ -34,6 +34,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 namespace {
@@ -48,7 +49,7 @@ constexpr const char *kLines = "__controls";
 struct Control {
   std::string name;
   std::string object;   // its id
-  std::string property; // "text", "position.x"
+  std::string property; // "text", "position.x", "values[glow]"
   std::string description;
   // Of the object as the prefab has it.
   std::string type = "any";
@@ -57,6 +58,33 @@ struct Control {
   std::optional<double> max;
   bool isThere = false;
 };
+
+// "values[glow]" is one of what a property holds by names, as a timeline has
+// it: a value of a graph. The property, and the name; empty for no such thing.
+std::pair<std::string, std::string> entryOf(const std::string &property) {
+  const size_t open = property.find('[');
+  if (open == std::string::npos || !property.ends_with(']'))
+    return {property, ""};
+  return {property.substr(0, open),
+          property.substr(open + 1, property.size() - open - 2)};
+}
+
+// "@[id].text" as an object's id and its property.
+std::optional<std::pair<std::string, std::string>>
+referenceFrom(const std::string &text) {
+  const size_t open = text.ends_with(']') ? text.rfind('[') : text.size();
+  const std::string entry = open < text.size() ? text.substr(open) : "";
+  if (entry == "[]")
+    return std::nullopt;
+  const PhExpression whole(text.substr(0, open));
+  const auto *one = whole.onlyReference();
+  if (!one || !one->byId || (!entry.empty() && one->part() >= 0))
+    return std::nullopt;
+  std::string property = one->property + entry;
+  if (one->part() >= 0)
+    property += std::string(".") + "xyzw"[one->part()];
+  return std::pair(one->object, property);
+}
 
 // One line: "title = @[id].text: what it is".
 std::optional<Control> controlFrom(const std::string &line) {
@@ -70,12 +98,8 @@ std::optional<Control> controlFrom(const std::string &line) {
     return std::nullopt;
   // A name in quotes may have a colon in it.
   for (size_t end = rest.find(':');; end = rest.find(':', end + 1)) {
-    const PhExpression whole(rest.substr(0, end));
-    if (const auto *one = whole.onlyReference(); one && one->byId) {
-      control.object = one->object;
-      control.property = one->property;
-      if (one->part() >= 0)
-        control.property += std::string(".") + "xyzw"[one->part()];
+    if (const auto one = referenceFrom(rest.substr(0, end))) {
+      std::tie(control.object, control.property) = *one;
       if (end != std::string::npos)
         control.description = PhString::trim(rest.substr(end + 1));
       return control;
@@ -131,9 +155,90 @@ std::string kindOf(PhPropertyInfo &property) {
 
 PhPropertyInfo *propertyOf(PhObject &object, const std::string &name) {
   void *owner = &object;
-  return object.typeInfo()
-             ? object.typeInfo()->resolveProperty(name, &object, &owner)
-             : nullptr;
+  return object.typeInfo() ? object.typeInfo()->resolveProperty(
+                                 entryOf(name).first, &object, &owner)
+                           : nullptr;
+}
+
+// What is known of a value of a graph; nothing while the graph is still to be
+// read.
+std::optional<PhGraphParameter> parameterOf(PhObject &object,
+                                            const std::string &property) {
+  const auto [holder, entry] = entryOf(property);
+  const PhPropertyInfo *found = propertyOf(object, property);
+  if (entry.empty() || !found || !found->states(PhMeta::WidgetSource))
+    return std::nullopt;
+  const PhVariant described =
+      PhPropertyEditSession::read(&object, found->meta(PhMeta::WidgetSource));
+  const auto list = described.getAs<std::vector<PhVariant>>();
+  if (!list)
+    return std::nullopt;
+  for (const PhVariant &each : *list) {
+    const auto one = each.getAs<Members>();
+    if (!one)
+      continue;
+    const auto text = [&](const char *key) {
+      const auto at = one->find(key);
+      return at == one->end() ? std::string() : at->second.toString();
+    };
+    const auto number = [&](const char *key) -> std::optional<double> {
+      const auto at = one->find(key);
+      return at == one->end() ? std::nullopt
+                              : std::optional(at->second.toDouble());
+    };
+    if (text("name") != entry)
+      continue;
+    const auto start = one->find("default");
+    return PhGraphParameter{.name = entry,
+                            .type = text("type"),
+                            .description = text("description"),
+                            .fallback = start == one->end() ? PhVariant()
+                                                            : start->second,
+                            .min = number("min"),
+                            .max = number("max")};
+  }
+  return std::nullopt;
+}
+
+// What is there; of a value of a graph that nobody gave one, nothing.
+PhVariant readOf(PhObject *object, const std::string &property) {
+  const auto [holder, entry] = entryOf(property);
+  const PhVariant all = PhPropertyEditSession::read(object, holder);
+  if (entry.empty())
+    return all;
+  const auto given = all.getAs<Members>();
+  const auto found = given ? given->find(entry) : Members::const_iterator();
+  return given && found != given->end() ? found->second : PhVariant();
+}
+
+bool writeTo(PhObject *object, const std::string &property,
+             const PhVariant &value) {
+  const auto [holder, entry] = entryOf(property);
+  if (entry.empty())
+    return PhPropertyEditSession::applyDirect(object, property, value);
+  const PhVariant all = PhPropertyEditSession::read(object, holder);
+  const auto given = all.getAs<Members>();
+  // A copy: others may hold the one that is there.
+  auto changed = std::make_shared<Members>(given ? *given : Members());
+  if (const auto numbers = PhNumericValue::from(value);
+      numbers && numbers->count() > 1)
+    (*changed)[entry] = PhVariant(std::make_shared<std::vector<PhVariant>>(
+        numbers->numbers.begin(), numbers->numbers.end()));
+  else if (value.isValid())
+    (*changed)[entry] = value;
+  else
+    changed->erase(entry);
+  return PhPropertyEditSession::applyDirect(object, holder,
+                                            PhVariant(std::move(changed)));
+}
+
+// By how many numbers it has, for one whose graph is still to be read.
+std::string kindOf(const PhVariant &value) {
+  const auto numbers = PhNumericValue::from(value);
+  if (!numbers)
+    return "any";
+  return numbers->count() == 1 ? "float"
+                               : std::format("float{}", numbers->count());
 }
 
 bool usesPrefab(const PhSceneNode &node, const std::string &path) {
@@ -192,6 +297,11 @@ struct PhPrefabUse::Impl {
         continue;
       }
       control.isThere = true;
+      if (!entryOf(control.property).second.empty()) {
+        control.start = readOf(object, control.property);
+        control.type = kindOf(control.start);
+        continue;
+      }
       control.type = kindOf(*property);
       control.start = plain(
           *property, PhPropertyEditSession::read(object, control.property));
@@ -210,6 +320,10 @@ struct PhPrefabUse::Impl {
                            : nullptr;
     if (!object)
       return;
+    if (!entryOf(control.property).second.empty()) {
+      writeTo(object, control.property, value);
+      return;
+    }
     // A number of a table that is to be read.
     if (control.type == "text" && !value.isString())
       if (const auto *property = propertyOf(*object, control.property);
@@ -314,7 +428,8 @@ struct PhPrefabUse::Impl {
   }
 
   std::string nameFor(const std::string &property) const {
-    std::string base = property;
+    const auto [holder, entry] = entryOf(property);
+    std::string base = entry.empty() ? holder : entry;
     std::ranges::replace(base, '.', ' ');
     std::string name = base;
     for (int n = 2; std::ranges::any_of(
@@ -365,14 +480,29 @@ void PhPrefabUse::setValues(const PhVariant &values) {
 
 PhVariant PhPrefabUse::parameters() const {
   std::vector<PhGraphParameter> described;
-  for (const Control &control : _impl->controls)
-    if (control.isThere)
-      described.push_back({.name = control.name,
-                           .type = control.type,
-                           .description = control.description,
-                           .fallback = control.start,
-                           .min = control.min,
-                           .max = control.max});
+  for (const Control &control : _impl->controls) {
+    if (!control.isThere)
+      continue;
+    PhGraphParameter one{.name = control.name,
+                         .type = control.type,
+                         .description = control.description,
+                         .fallback = control.start,
+                         .min = control.min,
+                         .max = control.max};
+    // Asked anew each time, for a graph is read after the scene is.
+    PhObject *object = PhObjectRegistry::find(control.object).get();
+    if (const auto of =
+            object ? parameterOf(*object, control.property) : std::nullopt) {
+      one.type = of->type;
+      one.min = of->min;
+      one.max = of->max;
+      if (one.description.empty())
+        one.description = of->description;
+      if (!one.fallback.isValid())
+        one.fallback = of->fallback;
+    }
+    described.push_back(std::move(one));
+  }
   return phDescribeParameters(described);
 }
 
@@ -461,10 +591,12 @@ std::vector<std::string> PhPrefabUse::shownControls() const {
       shown.push_back(line);
       continue;
     }
-    std::string text =
-        std::format("{} = {}", PhString::trim(line.substr(0, equals)),
-                    names.shown(std::format("@[{}].{}", control->object,
-                                            control->property)));
+    const auto [property, entry] = entryOf(control->property);
+    std::string text = std::format(
+        "{} = {}", PhString::trim(line.substr(0, equals)),
+        names.shown(std::format("@[{}].{}", control->object, property)));
+    if (!entry.empty())
+      text += "[" + entry + "]";
     if (!control->description.empty())
       text += ": " + control->description;
     shown.push_back(std::move(text));
@@ -481,10 +613,12 @@ void PhPrefabUse::setShownControls(const std::vector<std::string> &lines) {
     // What it is of ends at the first colon that leaves a whole reference.
     for (size_t end = line.find(':', equals); equals != std::string::npos;
          end = line.find(':', end + 1)) {
-      const std::string of = names.stored(PhString::trim(
+      const std::string said(PhString::trim(
           std::string_view(line).substr(equals + 1, end - equals - 1)));
-      const PhExpression whole(of);
-      if (const auto *one = whole.onlyReference(); one && one->byId) {
+      const size_t open = said.ends_with(']') ? said.rfind('[') : said.size();
+      const std::string of =
+          names.stored(said.substr(0, open)) + said.substr(open);
+      if (referenceFrom(of)) {
         kept = line.substr(0, equals + 1) + " " + of +
                (end == std::string::npos ? "" : line.substr(end));
         break;
@@ -506,6 +640,10 @@ bool PhPrefabUse::isLetOut(const std::string &objectId,
 
 bool PhPrefabUse::canLetOut(PhObject &object, const std::string &property) {
   PhPropertyInfo *found = propertyOf(object, property);
+  if (!entryOf(property).second.empty())
+    return found && !found->isReadOnly() &&
+           (parameterOf(object, property) ||
+            PhNumericValue::from(readOf(&object, property)));
   return found && !found->isReadOnly() &&
          PhExpression("@[" + object.id() + "]." + property).onlyReference() &&
          (kindOf(*found) != "any" ||
