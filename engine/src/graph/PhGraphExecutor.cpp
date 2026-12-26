@@ -853,10 +853,11 @@ void PhGraphExecutor::reset() {
 
 void PhGraphExecutor::startOver() {
   // A node counting its pulses from 0 again would not fire on a count its
-  // output still has.
+  // output still has, and one that looks afresh for what triggers it would take
+  // the last pulse of before, still on its input, for a new one.
   for (auto *node : phNodesSteppedWith(_impl->contents))
-    for (auto *output : node->outputs())
-      if (output->isExec())
-        output->forgetPulses();
+    for (auto *port : node->allPorts())
+      if (port->isExec())
+        port->forgetPulses();
   reset();
 }

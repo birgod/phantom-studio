@@ -316,6 +316,43 @@ TEST_F(SenderFixture, TheNodeSendsWithoutWaiting) {
   node.stopNode();
 }
 
+// Started again, a scene sends nothing for a trigger it had before.
+TEST_F(SenderFixture, ARestartedGraphDoesNotSendAgain) {
+  FakeEnd end;
+  hook->setUrl(end.url());
+  hook->enable();
+  PhGraphScene scene;
+  auto *button = scene.graph().createNode("ManualTriggerNode");
+  auto *send = scene.graph().createNode("WebhookSendNode");
+  ASSERT_TRUE(button && send);
+  static_cast<PhWebhookSendNode *>(send)->setWebhook(hook);
+  send->findInput("text")->setValue(PhVariant(std::string("hello")));
+  ASSERT_TRUE(
+      scene.graph().connectByPortNames(button, "fired", send, "trigger"));
+  const auto sent = [&](size_t count) {
+    return eventually([&] {
+      scene.update(0.016);
+      return end.seen().size() >= count &&
+             send->findOutput("waiting")->value().toInteger() == 0;
+    });
+  };
+  scene.start();
+  scene.update(0.016);
+  scene.graph().processNode(button);
+  ASSERT_TRUE(sent(1));
+
+  scene.stop();
+  scene.start();
+  for (int i = 0; i < 5; ++i)
+    scene.update(0.016);
+  EXPECT_EQ(send->findOutput("waiting")->value().toInteger(), 0);
+  // The next one it does send.
+  scene.graph().processNode(button);
+  ASSERT_TRUE(sent(2));
+  EXPECT_EQ(end.seen().size(), 2u);
+  scene.stop();
+}
+
 // A busy node's pulse waits a frame, and a later one took its place: of three
 // calls relayed a frame apart, the middle one was lost.
 TEST_F(SenderFixture, ARelayInAGraphPassesOnEveryCallInOrder) {

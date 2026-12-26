@@ -154,9 +154,20 @@ TEST_F(PhComputerPowerNodeTest, StoppingTheSceneKeepsTheComputerOn) {
   ASSERT_TRUE(pending());
   scene.stop();
   scene.start();
+  scene.update(0.1);
+  // The trigger of before is not one of now.
+  EXPECT_FALSE(pending());
   scene.update(5.0);
   scene.update(5.0);
-  EXPECT_TRUE(requests().empty());
+  EXPECT_FALSE(pending());
+
+  // The next one is, and the only one the system hears of.
+  pulse("trigger");
+  scene.update(0.1);
+  EXPECT_TRUE(pending());
+  scene.update(1.0);
+  ASSERT_TRUE(answered());
+  EXPECT_EQ(requests().size(), 1u);
 }
 
 TEST_F(PhComputerPowerNodeTest, ASecondTriggerDoesNotPutItOff) {

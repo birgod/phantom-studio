@@ -96,6 +96,7 @@ public:
   bool isQuiet() const;
   // Nothing waits, and the pulses given before are over.
   void reset();
-  // As reset(), before the nodes start again; what they fired is forgotten.
+  // As reset(), before the nodes start again; what they fired and what fired
+  // them is forgotten.
   void startOver();
 };
