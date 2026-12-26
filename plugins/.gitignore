@@ -106,6 +106,8 @@
 !PhantomOpenAI/**
 !PhantomOpenCASCADE/
 !PhantomOpenCASCADE/**
+!PhantomOpenCode/
+!PhantomOpenCode/**
 !PhantomOpenCV/
 !PhantomOpenCV/**
 !PhantomOpenColorIO/
