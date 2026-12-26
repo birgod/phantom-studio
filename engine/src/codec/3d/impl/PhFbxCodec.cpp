@@ -289,6 +289,11 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
   result.baseDiffuseRoughness = mapReal(pbr.diffuse_roughness, 0.0f);
   result.specularRoughness = roughnessOf(pbr.roughness, pbr.glossiness, 0.5f);
   result.specularWeight = mapReal(pbr.specular_factor, 1.0f);
+  // Blender's 0.5 is the usual reflection of an IOR of 1.5, and it writes half
+  // of it.
+  if (material.shader_type == UFBX_SHADER_BLENDER_PHONG)
+    result.specularWeight =
+        std::min(mapReal(material.fbx.specular_factor, 0.25f) * 4.0f, 1.0f);
   result.specularIor = mapReal(pbr.specular_ior, 1.5f);
   result.specularColor =
       mapColor(pbr.specular_color, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
@@ -318,7 +323,12 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
   result.geometryOcclusion = mapReal(pbr.ambient_occlusion, 1.0f);
 
   result.doubleSided = material.features.double_sided.enabled;
-  result.transparent = opacity < 1.0f || pbr.opacity.texture != nullptr;
+  // Of textures it is the alpha of the colour's that is read: another one shows
+  // nothing through, and need not be drawn as if it did.
+  result.transparent =
+      opacity < 1.0f ||
+      (pbr.opacity.texture && pbr.base_color.texture &&
+       isSameImage(*pbr.opacity.texture, *pbr.base_color.texture));
 
   result.baseColorMap = takeTexture(pbr.base_color, out, seen);
   result.normalMap = takeTexture(pbr.normal_map, out, seen);
@@ -523,6 +533,9 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   // scripts are; a missing sidecar must not fail the whole load.
   opts.load_external_files = true;
   opts.ignore_missing_external_files = true;
+  // Blender writes its materials as Phong ones, in a way of its own that gives
+  // back their roughness, metalness and opacity, numbers and textures.
+  opts.use_blender_pbr_material = true;
   // Whatever axes and units the file was saved in, into right handed, Y up and
   // metres; ph3dMirrorDepth takes it the rest of the way. The rotation lands
   // in the node transforms, which are baked into the vertices below. OBJ says

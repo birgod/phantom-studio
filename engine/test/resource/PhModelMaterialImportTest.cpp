@@ -1321,6 +1321,94 @@ Material: 37, "Material::Old", "" {
   EXPECT_EQ(result.materials[7].metalnessRoughnessMap, -1);
 }
 
+// Blender's exporter writes Phong materials, from which its own come back;
+// those of others stay what they are.
+TEST(PhModelMaterialImport, FbxOfBlenderHasItsRoughnessAndMetalness) {
+  ModelFixture fixture;
+  if (fixture.writeGreyPng("rough.png", 90).empty() ||
+      fixture.writeGreyPng("metal.png", 200).empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  const auto material = [](int id, const std::string &specular,
+                           const std::string &shininess,
+                           const std::string &metalness,
+                           const std::string &transparency) {
+    const auto number = [](const std::string &name, const std::string &value) {
+      return "  P: \"" + name + "\", \"Number\", \"\", \"A\"," + value + "\n";
+    };
+    return "Material: " + std::to_string(id) + R"(, "Material::M", "" {
+ ShadingModel: "Phong"
+ Properties70:  {
+  P: "DiffuseColor", "Color", "", "A",0.2,0.4,0.6
+  P: "SpecularColor", "Color", "", "A",0.2,0.4,0.6
+)" + number("SpecularFactor", specular) +
+           number("Shininess", shininess) +
+           number("ShininessExponent", shininess) +
+           number("ReflectionFactor", metalness) +
+           number("TransparencyFactor", transparency) + " }\n}\n";
+  };
+  const auto texture = [](int id, const std::string &file) {
+    return "Texture: " + std::to_string(id) + ", \"Texture::" + file +
+           "\", \"\" {\n RelativeFilename: \"" + file + "\"\n}\n";
+  };
+  const auto fileBy = [&](const std::string &creator) {
+    return R"(; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+ FBXHeaderVersion: 1003
+ FBXVersion: 7400
+ Creator: ")" +
+           creator + "\"\n}\nCreator: \"" + creator + R"("
+Objects:  {
+)" + material(30, "0.25", "49", "0.75", "0") +
+           material(31, "0.1", "25", "0", "0.4") +
+           material(32, "0.25", "25", "0", "0") +
+           material(33, "0.25", "25", "0", "0") + texture(40, "rough.png") +
+           texture(41, "metal.png") + R"(}
+Connections:  {
+C: "OP",40,31, "Shininess"
+C: "OP",41,31, "ReflectionFactor"
+C: "OP",40,32, "DiffuseColor"
+C: "OP",40,32, "TransparencyFactor"
+C: "OP",40,33, "DiffuseColor"
+C: "OP",41,33, "TransparencyFactor"
+}
+)";
+  };
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(
+      decode(fixture.write("blender.fbx",
+                           fileBy("Blender (stable FBX IO) - 4.0.2 - 5.8.13")),
+             "fbx", result));
+  ASSERT_EQ(result.materials.size(), 4u);
+  const auto &numbers = result.materials[0];
+  EXPECT_NEAR(numbers.specularRoughness, 0.3f, 1e-5f);
+  EXPECT_FLOAT_EQ(numbers.baseMetalness, 0.75f);
+  EXPECT_FLOAT_EQ(numbers.baseColor.a, 1.0f);
+  EXPECT_FALSE(numbers.transparent);
+  EXPECT_FLOAT_EQ(numbers.specularWeight, 1.0f);
+  EXPECT_FLOAT_EQ(numbers.specularColor.r, 1.0f);
+  const auto &textured = result.materials[1];
+  EXPECT_FLOAT_EQ(textured.specularRoughness, 1.0f);
+  EXPECT_FLOAT_EQ(textured.baseMetalness, 1.0f);
+  EXPECT_FLOAT_EQ(textured.baseColor.a, 0.6f);
+  EXPECT_TRUE(textured.transparent);
+  EXPECT_FLOAT_EQ(textured.specularWeight, 0.4f);
+  ASSERT_GE(textured.metalnessRoughnessMap, 0);
+  const auto &map = result.textures[textured.metalnessRoughnessMap];
+  EXPECT_EQ(map.data.data()[1], 90);
+  EXPECT_EQ(map.data.data()[2], 200);
+  EXPECT_TRUE(result.materials[2].transparent) << "by its colour's texture";
+  EXPECT_FALSE(result.materials[3].transparent) << "whose alpha is not read";
+
+  Ph3dDecodeResult other;
+  ASSERT_TRUE(decode(fixture.write("other.fbx", fileBy("Somebody Else")), "fbx",
+                     other));
+  ASSERT_EQ(other.materials.size(), 4u);
+  EXPECT_FLOAT_EQ(other.materials[0].baseMetalness, 0.0f);
+  EXPECT_FLOAT_EQ(other.materials[1].specularWeight, 0.1f);
+  EXPECT_FLOAT_EQ(other.materials[1].baseColor.a, 1.0f);
+  EXPECT_EQ(other.materials[1].metalnessRoughnessMap, -1);
+}
+
 TEST(PhModelMaterialImport, ObjRoughnessAndMetalnessTexturesBecomeOne) {
   ModelFixture fixture;
   if (fixture.writeGreyPng("rough.png", 90).empty() ||
