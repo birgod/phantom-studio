@@ -60,6 +60,9 @@ public:
   void setFillColor(const PhColor &c);
   PhGradient fillGradient() const;
   void setFillGradient(const PhGradient &gradient);
+  // Of the fill alone, 0 to 1.
+  float fillOpacity() const;
+  void setFillOpacity(float opacity);
   PhVector2f gradientStart() const;
   void setGradientStart(const PhVector2f &at);
   PhVector2f gradientEnd() const;

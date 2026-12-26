@@ -10,6 +10,7 @@
 #include "scene/composite/components/PhVectorShapeMaterial2d.hpp"
 
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <vector>
@@ -209,6 +210,41 @@ TEST(PhShapePartsTest, ASoftEdgeIsThatOfEveryFill) {
   EXPECT_EQ(both.at(0).shape, all.shape->shape()) << "the same edge for both";
   all.shape->setFadeWidth(0.0f);
   EXPECT_FALSE(materialOf(all.overlays().at(0)).usesTexture());
+}
+
+// A fill fades by itself, one colour as well as a gradient.
+TEST(PhShapePartsTest, AFillIsAsOpaqueAsItIsSetToBe) {
+  Fixture all;
+  all.shape->setFillColor(PhColor(1.0f, 0.0f, 0.0f, 0.5f));
+  all.shape->setLineWidth(4.0f);
+  auto fill = add<PhShapeFillLayerComponent>(all.layer);
+  EXPECT_EQ(all.drawnAsPaths(), 3u);
+  const auto alphaOf = [](const PhMaterial2d &material, size_t at) {
+    const PhByteArray block =
+        material.fragmentUniform(0.5f, false, PhColor(1.0f, 1.0f, 1.0f, 0.5f));
+    float alpha = 0.0f;
+    std::memcpy(&alpha, block.data() + at * sizeof(float), sizeof(float));
+    return alpha;
+  };
+  EXPECT_FLOAT_EQ(alphaOf(*all.shape->material(), 3), 0.125f);
+  all.shape->setFillOpacity(0.5f);
+  EXPECT_FLOAT_EQ(alphaOf(*all.shape->material(), 3), 0.0625f);
+  EXPECT_EQ(all.shape->fillColor(), PhColor(1.0f, 0.0f, 0.0f, 0.5f));
+
+  fill->setFillOpacity(0.25f);
+  const auto overlays = all.overlays();
+  const PhVectorPaint faded =
+      materialOf(overlays.at(1)).tinted(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  ASSERT_EQ(faded.stops.size(), 2u);
+  for (const auto &stop : faded.stops)
+    EXPECT_FLOAT_EQ(stop.color.a, 0.25f);
+  EXPECT_FLOAT_EQ(materialOf(overlays.at(0)).opacity, 1.0f) << "the line";
+
+  all.shape->setFillOpacity(-1.0f);
+  fill->setFillOpacity(std::numeric_limits<float>::quiet_NaN());
+  EXPECT_FLOAT_EQ(all.shape->fillOpacity(), 0.0f);
+  EXPECT_FLOAT_EQ(fill->fillOpacity(), 0.25f);
+  EXPECT_EQ(all.drawnAsPaths(), 2u) << "what is not seen is not drawn";
 }
 
 TEST(PhShapePartsTest, AreKeptInAFileInTheirOrder) {

@@ -80,6 +80,8 @@ public:
   }
   const PhColor &color() const { return material.fillColor; }
   bool setColor(const PhColor &color);
+  float opacity() const { return material.opacity; }
+  bool setOpacity(float opacity);
   const PhGradient &gradient() const { return _gradient; }
   bool setGradient(const PhGradient &gradient);
   const PhVector2f &start() const { return _ends.start; }
@@ -263,7 +265,12 @@ template <typename T> void phRegisterShapeFill(PhType<T> &type) {
       .meta(PhMeta::EditorVisibleWhen, "fill")
       .meta(PhMeta::EditorVisibleEquals, Fill::Solid)
       .property("fillGradient", &T::fillGradient, &T::setFillGradient)
-      .meta(PhMeta::EditorVisibleWhen, "hasGradient");
+      .meta(PhMeta::EditorVisibleWhen, "hasGradient")
+      .property("fillOpacity", &T::fillOpacity, &T::setFillOpacity)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Description,
+            "Of the fill alone, whichever it is: the lines stay as they are.");
   phRegisterShapeGradient(type, "fill");
 }
 // Those of a line, but for its width and colour.

@@ -7734,6 +7734,7 @@ type SceneComposite.ShapeFillLayerComponent : ShapePartLayerComponent
   property fill: ShapeFill
   property fillColor: Color
   property fillGradient: Gradient
+  property fillOpacity: float
   property gradientAspect: float
   property gradientEnd: Vector2f
   property gradientFocus: Vector2f
@@ -7753,6 +7754,7 @@ type SceneComposite.ShapeLayerComponent : LayerComponent
   property fill: ShapeFill
   property fillColor: Color
   property fillGradient: Gradient
+  property fillOpacity: float
   property gap: float
   property gradientAspect: float
   property gradientEnd: Vector2f

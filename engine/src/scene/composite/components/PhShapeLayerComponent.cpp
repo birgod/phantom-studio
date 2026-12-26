@@ -322,6 +322,12 @@ PhColor PhShapeLayerComponent::fillColor() const {
 void PhShapeLayerComponent::setFillColor(const PhColor &c) {
   changed(_impl->fill.paint.setColor(c), "fillColor");
 }
+float PhShapeLayerComponent::fillOpacity() const {
+  return _impl->fill.paint.opacity();
+}
+void PhShapeLayerComponent::setFillOpacity(float opacity) {
+  changed(_impl->fill.paint.setOpacity(opacity), "fillOpacity");
+}
 PhGradient PhShapeLayerComponent::fillGradient() const {
   return _impl->fill.paint.gradient();
 }

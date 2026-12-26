@@ -119,6 +119,15 @@ bool PhShapePaint::setColor(const PhColor &color) {
   material.fillColor = color;
   return true;
 }
+bool PhShapePaint::setOpacity(float opacity) {
+  if (!std::isfinite(opacity))
+    return false;
+  opacity = std::clamp(opacity, 0.0f, 1.0f);
+  if (material.opacity == opacity)
+    return false;
+  material.opacity = opacity;
+  return true;
+}
 bool PhShapePaint::setGradient(const PhGradient &gradient) {
   if (_gradient == gradient)
     return false;
@@ -225,7 +234,8 @@ void PhShapeFillPart::draw(PhVectorCanvas2d &canvas,
                            const PhShapeOutline &outline,
                            const PhVectorTransform &places,
                            const PhShapeProvider2d::Look &look) const {
-  if (_revision == outline.revision() && isSeen(outline))
+  if (_revision == outline.revision() && isSeen(outline) &&
+      paint.opacity() > 0.0f)
     canvas.fill(outline.path(), places, paintOf(paint, look));
 }
 

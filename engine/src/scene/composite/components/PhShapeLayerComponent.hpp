@@ -83,6 +83,9 @@ public:
   void setFillColor(const PhColor &c);
   PhGradient fillGradient() const;
   void setFillGradient(const PhGradient &gradient);
+  // Of the fill alone, 0 to 1.
+  float fillOpacity() const;
+  void setFillOpacity(float opacity);
   // Where the gradient begins and ends, in the layer's (0, 0)-(1, 1), Y up. A
   // radial one is a circle in pixels, from its middle to its rim, and an
   // angular one goes round its start, from the way to its end on.

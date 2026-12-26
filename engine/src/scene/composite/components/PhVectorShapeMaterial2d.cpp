@@ -15,7 +15,7 @@ static_assert(sizeof(MaskFragUniform) == 32);
 PhVectorPaint PhVectorShapeMaterial2d::tinted(const PhColor &tint) const {
   const auto by = [&](PhColor &color) {
     color = PhColor(color.r * tint.r, color.g * tint.g, color.b * tint.b,
-                    color.a * tint.a);
+                    color.a * tint.a * opacity);
   };
   PhVectorPaint result = paint;
   result.color = fillColor;
@@ -26,22 +26,23 @@ PhVectorPaint PhVectorShapeMaterial2d::tinted(const PhColor &tint) const {
 }
 
 PhByteArray
-PhVectorShapeMaterial2d::fragmentUniform(float opacity, bool hasTexture,
+PhVectorShapeMaterial2d::fragmentUniform(float layerOpacity, bool hasTexture,
                                          const PhColor &tint) const {
   if (hasGradient()) {
     PhGradientBlock2d block;
     block.setPaint(tinted(tint));
     block.setPlaces(PhVectorTransforms::joined(toShape, paint.toGradient));
-    block.focal[3] = opacity;
+    block.focal[3] = layerOpacity;
     block.rowX[3] = fadeGamma;
     return PhByteArray(reinterpret_cast<const uint8_t *>(&block),
                        sizeof(block));
   }
+  const PhColor color = tinted(tint).color;
   MaskFragUniform frag{};
-  frag.tint[0] = fillColor.r * tint.r;
-  frag.tint[1] = fillColor.g * tint.g;
-  frag.tint[2] = fillColor.b * tint.b;
-  frag.tint[3] = fillColor.a * tint.a * opacity;
+  frag.tint[0] = color.r;
+  frag.tint[1] = color.g;
+  frag.tint[2] = color.b;
+  frag.tint[3] = color.a * layerOpacity;
   frag.params[0] = fadeGamma;
   frag.params[1] = hasTexture ? 1.0f : 0.0f;
   return PhByteArray(reinterpret_cast<const uint8_t *>(&frag), sizeof(frag));

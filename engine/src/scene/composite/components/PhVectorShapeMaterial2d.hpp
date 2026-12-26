@@ -18,9 +18,10 @@ public:
   PhVectorPaint paint;
   PhVectorTransform toShape = PhVectorTransforms::kIdentity;
   float fadeGamma = 1.0f;
+  float opacity = 1.0f; // of the colour or the gradient
 
   bool hasGradient() const { return paint.kind != PhVectorPaint::Kind::Solid; }
-  // The colour or the gradient, times this one.
+  // The colour or the gradient as opaque as it is, times this one.
   PhVectorPaint tinted(const PhColor &tint) const;
 
   void setDistanceFieldTexture(PhTextureResource *texture) {
@@ -49,7 +50,7 @@ public:
   PhTextureResource *textureResource() const override {
     return _distanceFieldTexture;
   }
-  PhByteArray fragmentUniform(float opacity, bool hasTexture,
+  PhByteArray fragmentUniform(float layerOpacity, bool hasTexture,
                               const PhColor &tint) const override;
 
 private:
