@@ -1,0 +1,12 @@
+[plugin]
+id = "RTTrP"
+name = "RTTrP"
+version = "0.1.0"
+module = "RTTrP"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "RTTrPM, the protocol BlackTrax tells where people and things on stage are by, as a device: their places, turns and speeds, and the zones they are in."
+category = "Hardware"
+
+[build]
+ci = "pr"

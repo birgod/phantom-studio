@@ -154,6 +154,8 @@
 !PhantomRSLidar/**
 !PhantomRTABMap/
 !PhantomRTABMap/**
+!PhantomRTTrP/
+!PhantomRTTrP/**
 !PhantomURG/
 !PhantomURG/**
 !PhantomRust/
