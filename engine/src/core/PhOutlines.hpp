@@ -72,6 +72,10 @@ struct PH_API Pen {
 // What the pen covers along the line, as enclosed() gives it.
 PH_API std::vector<Outline> stroke(std::span<const PhVector2f> line,
                                    bool closed, const Pen &pen);
+// The same in fewer steps, for triangles(): outlines that enclose it together
+// and may go round a place more than once, but never the other way.
+PH_API std::vector<Outline> around(std::span<const PhVector2f> line,
+                                   bool closed, const Pen &pen);
 // What outlines as enclosed() gives them enclose, `by` further out everywhere,
 // or in where that is less than 0. The pen says how corners are there; its
 // width does not count.

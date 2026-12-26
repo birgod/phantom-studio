@@ -190,6 +190,86 @@ TEST(PhOutlinesTest, ABentLineIsInOnePieceAndHasNoSlits) {
   }
 }
 
+// Straight back over itself and off to a side.
+TEST(PhOutlinesTest, ALineThatGoesBackHasAllOfItsWidth) {
+  for (const float way : {1.0f, -1.0f})
+    for (const bool upright : {false, true}) {
+      std::vector<PhVector2f> line = {
+          {0, 0}, {80 * way, 0}, {30 * way, 0}, {30 * way, 30}};
+      if (upright)
+        for (PhVector2f &p : line)
+          p = PhVector2f(p.y(), p.x());
+      Pen pen;
+      pen.width = 12.0f;
+      pen.join = Pen::Join::Bevel;
+      EXPECT_NEAR(areaOf(stroke(line, false, pen)), 80.0 * 12.0 + 24.0 * 12.0,
+                  1e-2);
+      pen.join = Pen::Join::Round;
+      pen.tolerance = 0.001f;
+      EXPECT_NEAR(areaOf(stroke(line, false, pen)),
+                  80.0 * 12.0 + 24.0 * 12.0 + 18.0 * std::numbers::pi, 0.1);
+    }
+}
+
+// With round corners and ends it is where a disc has been, also in turns that
+// are tighter than it is wide.
+TEST(PhOutlinesTest, ALineIsWhereADiscHasBeen) {
+  uint32_t seed = 7;
+  const auto random = [&](float least, float most) {
+    seed = seed * 1664525u + 1013904223u;
+    return least + (most - least) * static_cast<float>(seed >> 8) / 16777216.0f;
+  };
+  for (int round = 0; round < 24; ++round) {
+    SCOPED_TRACE(round);
+    const bool closed = round % 2;
+    std::vector<PhVector2f> line;
+    if (round % 4 < 2) {
+      for (int i = 0; i < 12; ++i)
+        line.push_back({random(0.0f, 10.0f), random(0.0f, 10.0f)});
+    } else {
+      // A curve in steps far shorter than the line is wide, with a hook.
+      const float tight = random(0.2f, 3.0f);
+      for (int i = 0; i < 60; ++i)
+        line.push_back({5.0f + tight * std::cos(0.1f * i),
+                        5.0f + tight * std::sin(0.1f * i)});
+      line.push_back({random(0.0f, 10.0f), random(0.0f, 10.0f)});
+      // Straight back, some of the way.
+      const PhVector2f last = line.back(), before = line[line.size() - 2];
+      line.push_back(PhVector2f((last + before) * 0.5f));
+    }
+    Pen pen;
+    pen.width = random(0.1f, 2.0f);
+    pen.join = Pen::Join::Round;
+    pen.cap = Pen::Cap::Round;
+    pen.tolerance = 0.0002f;
+    std::vector<Outline> been;
+    const float half = pen.width * 0.5f;
+    for (size_t i = 0; i < line.size(); ++i) {
+      Outline disc;
+      for (int k = 0; k < 256; ++k) {
+        const float a = 2.0f * std::numbers::pi_v<float> * k / 256.0f;
+        disc.push_back({line[i].x() + half * std::cos(a),
+                        line[i].y() + half * std::sin(a)});
+      }
+      been.push_back(std::move(disc));
+      if (i + 1 == line.size() && !closed)
+        continue;
+      const PhVector2f &a = line[i], &b = line[(i + 1) % line.size()];
+      const PhVector2f along(b - a);
+      const PhVector2f off(PhVector2f(-along.y(), along.x()) *
+                           (half / along.norm()));
+      been.push_back({a - off, b - off, b + off, a + off});
+    }
+    const auto expected = enclosed(been);
+    const auto drawn = stroke(line, closed, pen);
+    const double hair = 0.003 * areaOf(expected);
+    EXPECT_NEAR(areaOf(without(drawn, expected)), 0.0, hair);
+    EXPECT_NEAR(areaOf(without(expected, drawn)), 0.0, hair);
+    EXPECT_NEAR(areaOf(triangles(around(line, closed, pen), false)),
+                areaOf(drawn), 1e-4);
+  }
+}
+
 TEST(PhOutlinesTest, WhatIsInOneAndNotInTheOther) {
   const std::vector<Outline> one = {box(0, 0, 4, 4)}, other = {box(1, 1, 5, 3)};
   EXPECT_NEAR(areaOf(without(one, other)), 10.0, 1e-5);
