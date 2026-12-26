@@ -1336,6 +1336,10 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     const int channels = std::max(1, format.channels);
     idleClock = std::jthread([this, rate, channels](std::stop_token stop) {
       PhThread::setCurrentThreadName("PhAudioIdle");
+      // As a device's own thread is: while it is late the mix clock stands
+      // still, and every timeline and movie with it.
+      PhThread::setCurrentThreadPriority(PhThread::Priority::High);
+      PhThread::setCurrentThreadPunctual();
       std::vector<float> discard(static_cast<size_t>(rate / 4 + 1) * channels);
       auto last = std::chrono::steady_clock::now();
       double owed = 0.0;
