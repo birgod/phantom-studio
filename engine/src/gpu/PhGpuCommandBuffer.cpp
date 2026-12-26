@@ -533,6 +533,12 @@ void PhGpuCommandBuffer::setStencilReference(uint8_t reference) {
     SDL_SetGPUStencilReference(_impl->renderPass, reference);
 }
 
+void PhGpuCommandBuffer::setBlendConstant(const PhColor &constant) {
+  if (_impl->renderPass)
+    SDL_SetGPUBlendConstants(_impl->renderPass,
+                             {constant.r, constant.g, constant.b, constant.a});
+}
+
 void PhGpuCommandBuffer::draw(uint32_t vertexCount, uint32_t instanceCount,
                               uint32_t firstVertex, uint32_t firstInstance) {
   if (!_impl->renderPass)

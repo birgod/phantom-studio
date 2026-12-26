@@ -72,6 +72,17 @@ struct PhMoviePasses {
   // Half floats: which way it faces in the world, zero where there is nothing,
   // and one that means nothing.
   const uint16_t *normals = nullptr;
+  // Which things are at each point, and for how many of the `samples` pictures
+  // the frame is the mean of: MostThings of them, the longest there first.
+  // Thing 0 is none, else it is the one before in `names`.
+  struct Share {
+    uint16_t thing = 0;
+    uint16_t samples = 0;
+  };
+  static constexpr int MostThings = 6;
+  const Share *shares = nullptr;
+  const std::vector<std::string> *names = nullptr;
+  int samples = 1;
 };
 
 // A movie being written, on one thread. A frame's sound is given after it.

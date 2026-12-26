@@ -86,6 +86,8 @@ SDL_GPUBlendFactor convertBlendFactor(PhGpuBlendFactor factor) {
     return SDL_GPU_BLENDFACTOR_DST_ALPHA;
   case PhGpuBlendFactor::OneMinusDstAlpha:
     return SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_ALPHA;
+  case PhGpuBlendFactor::Constant:
+    return SDL_GPU_BLENDFACTOR_CONSTANT_COLOR;
   default:
     return SDL_GPU_BLENDFACTOR_ZERO;
   }

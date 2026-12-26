@@ -14,6 +14,7 @@
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "graph/PhShaderGraphCompiler.hpp"
+#include "render/PhMeshDepth.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
@@ -102,8 +103,10 @@ DepthPipeline makeDepthPipeline(PhGpuDevice &device, const Program &program,
   PhGpuGraphicsPipelineDesc desc;
   desc.shader = made.shader.get();
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
-  desc.colorAttachmentFormats.push_back(motion ? PhMotionFormat
-                                               : PhGpuTextureFormat::R8);
+  if (motion)
+    desc.colorAttachmentFormats = {PhMotionFormat};
+  else
+    phLeaveMark(desc);
   desc.sampleCount = PhGpuSampleCount::Count1;
   desc.cullMode = turned ? PhGpuCullMode::Back : PhGpuCullMode::Front;
   desc.depthTestEnable = true;
@@ -250,6 +253,9 @@ bool PhSolidSurface3d::bindDepth(PhGpuCommandBuffer &commands,
                                  double time) {
   PhMotionView view;
   view.viewProjection = view.previous = viewProjection;
+  // One to the left all over, for the shader to give one (phLeaveMark).
+  for (int column = 0; column < 4; ++column)
+    view.previous(0, column) -= viewProjection(3, column);
   return bindRays(commands, view, place.world, time, false);
 }
 

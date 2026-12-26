@@ -47,7 +47,10 @@ private:
   std::vector<uint8_t> _bytes;
 };
 
-size_t sizeOf(const PhExrChannel &channel) { return channel.isWhole ? 4 : 2; }
+bool isWhole(const PhExrChannel &channel) {
+  return channel.isWhole || channel.values;
+}
+size_t sizeOf(const PhExrChannel &channel) { return isWhole(channel) ? 4 : 2; }
 
 // The colours and all else, by their names: the order the format has them in.
 std::vector<PhExrChannel> channelsOf(const PhExrPicture &picture) {
@@ -70,7 +73,7 @@ void writeHeader(Bytes &out, const PhExrPicture &picture,
   out.attribute("channels", "chlist", static_cast<int32_t>(listed));
   for (const PhExrChannel &channel : channels) {
     out.text(channel.name);
-    out.put(channel.isWhole ? kFloat : kHalf);
+    out.put(isWhole(channel) ? kFloat : kHalf);
     out.put<uint32_t>(0); // linear, and three bytes unused
     out.put<int32_t>(1);  // every pixel, both ways
     out.put<int32_t>(1);
@@ -97,6 +100,10 @@ void writeHeader(Bytes &out, const PhExrPicture &picture,
     out.put<int32_t>(picture.frameRate.numerator);
     out.put<uint32_t>(static_cast<uint32_t>(picture.frameRate.denominator));
   }
+  for (const auto &[name, value] : picture.texts) {
+    out.attribute(name, "string", static_cast<int32_t>(value.size()));
+    out.raw(reinterpret_cast<const uint8_t *>(value.data()), value.size());
+  }
   out.put<uint8_t>(0);
 }
 
@@ -115,8 +122,15 @@ void gatherLines(const PhExrPicture &picture, int first, int lines,
       const uint8_t *from =
           channel.first + static_cast<size_t>(y) * width * channel.stride;
       const size_t size = sizeOf(channel);
-      for (size_t x = 0; x < width; ++x, from += channel.stride, to += size)
-        std::memcpy(to, from, size);
+      for (size_t x = 0; x < width; ++x, from += channel.stride, to += size) {
+        if (!channel.values) {
+          std::memcpy(to, from, size);
+          continue;
+        }
+        uint16_t which = 0;
+        std::memcpy(&which, from, sizeof(which));
+        std::memcpy(to, channel.values + which, sizeof(float));
+      }
     }
 }
 

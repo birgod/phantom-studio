@@ -1,6 +1,7 @@
 #include "codec/movie/impl/PhImageSequenceCodec.hpp"
 
 #include "codec/PhCodecs.hpp"
+#include "codec/image/impl/PhCryptomatte.hpp"
 #include "codec/image/impl/PhExrWriter.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhImage.hpp"
@@ -96,6 +97,15 @@ struct Frame {
   std::vector<uint8_t> pixels;
   std::vector<float> distances;
   std::vector<uint16_t> normals;
+  std::vector<PhMoviePasses::Share> shares;
+  std::vector<std::string> names;
+  int samples = 1;
+
+  size_t bytes() const {
+    return pixels.size() + distances.size() * sizeof(float) +
+           normals.size() * sizeof(uint16_t) +
+           shares.size() * sizeof(PhMoviePasses::Share);
+  }
 };
 
 // Whatever the picture is written as, on a thread of its own: empty, or why it
@@ -140,6 +150,29 @@ std::string writeExr(const std::string &name, const PhMovieFormat &format,
           {kNormals[i], false,
            reinterpret_cast<const uint8_t *>(frame.normals.data() + i), 8});
   }
+  std::vector<float> ids{0.0f};
+  std::vector<float> parts;
+  if (!frame.shares.empty()) {
+    for (const std::string &thing : frame.names)
+      ids.push_back(phCryptomatteId(thing));
+    for (int i = 0; i <= frame.samples; ++i)
+      parts.push_back(static_cast<float>(i) /
+                      static_cast<float>(frame.samples));
+    for (int rank = 0; rank < PhMoviePasses::MostThings; ++rank) {
+      const PhMoviePasses::Share *share = frame.shares.data() + rank;
+      constexpr size_t kPoint =
+          PhMoviePasses::MostThings * sizeof(PhMoviePasses::Share);
+      picture.others.push_back(
+          {phCryptomatteChannel(rank, false), true,
+           reinterpret_cast<const uint8_t *>(&share->thing), kPoint,
+           ids.data()});
+      picture.others.push_back(
+          {phCryptomatteChannel(rank, true), true,
+           reinterpret_cast<const uint8_t *>(&share->samples), kPoint,
+           parts.data()});
+    }
+    picture.texts = phCryptomatteTexts(frame.names);
+  }
   const PhByteArray bytes = phEncodeExr(picture);
   std::ofstream file(PhFilePath::fromUtf8(name),
                      std::ios::binary | std::ios::trunc);
@@ -168,21 +201,28 @@ public:
   }
 
   bool writeFrame(const uint8_t *pixels) override {
-    // Compressing is most of the work, and each picture stands alone.
-    while (_writing.size() >= std::max(1u, std::thread::hardware_concurrency()))
-      settleOne();
-    if (!_error.empty())
-      return false;
     const size_t size = static_cast<size_t>(_format.width) *
                         static_cast<size_t>(_format.height) *
                         static_cast<size_t>(phMovieBytesPerPixel(_format));
     Frame frame = std::exchange(_next, {});
     frame.pixels.assign(pixels, pixels + size);
+    // Compressing is most of the work, and each picture stands alone. Large
+    // ones would fill the memory, so many at once.
+    constexpr size_t kMostBytes = size_t{2} << 30;
+    const size_t bytes = frame.bytes();
+    while (!_writing.empty() &&
+           (_writing.size() >= std::thread::hardware_concurrency() ||
+            _held + bytes > kMostBytes))
+      settleOne();
+    if (!_error.empty())
+      return false;
     std::string name =
         PhFilePath::toUtf8(PhImageSequenceCodec::framePath(_path, _number++));
-    _writing.push_back(std::async(std::launch::async,
-                                  isExr(_path) ? writeExr : writePng,
-                                  std::move(name), _format, std::move(frame)));
+    _writing.push_back(
+        {std::async(std::launch::async, isExr(_path) ? writeExr : writePng,
+                    std::move(name), _format, std::move(frame)),
+         bytes});
+    _held += bytes;
     return true;
   }
 
@@ -195,6 +235,12 @@ public:
       _next.distances.assign(passes.distances, passes.distances + count);
     if (passes.normals)
       _next.normals.assign(passes.normals, passes.normals + count);
+    if (passes.shares && passes.names) {
+      _next.shares.assign(
+          passes.shares, passes.shares + count / 4 * PhMoviePasses::MostThings);
+      _next.names = *passes.names;
+      _next.samples = std::max(1, passes.samples);
+    }
   }
 
   bool writeSound(const float *samples, int frames) override {
@@ -215,7 +261,8 @@ public:
 
 private:
   void settleOne() {
-    std::string error = _writing.front().get();
+    std::string error = _writing.front().error.get();
+    _held -= _writing.front().bytes;
     _writing.pop_front();
     if (_error.empty())
       _error = std::move(error);
@@ -224,7 +271,12 @@ private:
   const fs::path _path;
   const PhMovieFormat _format;
   int64_t _number;
-  std::deque<std::future<std::string>> _writing;
+  struct Writing {
+    std::future<std::string> error;
+    size_t bytes = 0;
+  };
+  std::deque<Writing> _writing;
+  size_t _held = 0; // by all of them
   SoundFile _sound;
   Frame _next;
   std::string _error;

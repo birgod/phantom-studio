@@ -9,7 +9,13 @@
 
 class PhGpuCommandBuffer;
 class PhMaterial3dResource;
+struct PhGpuGraphicsPipelineDesc;
 struct PhMeshPlacements;
+
+// What a pipeline into a depth map leaves in the colour beside it, an R8: the
+// blend constant, by which whoever draws tells things apart (PhViewPasses).
+// Its shader gives one.
+PH_API void phLeaveMark(PhGpuGraphicsPipelineDesc &pipeline);
 
 // A mesh into a depth map -- a light's, a projector's -- in the pass that is
 // open: solid, or with the holes the material of each slot says

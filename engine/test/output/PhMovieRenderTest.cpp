@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "codec/PhCodecs.hpp"
+#include "codec/image/impl/PhCryptomatte.hpp"
 #include "codec/image/impl/PhExrWriter.hpp"
 #include "codec/movie/impl/PhImageSequenceCodec.hpp"
 #include "core/PhImage.hpp"
@@ -13,6 +14,7 @@
 #include "os/PhFilePath.hpp"
 #include "output/PhMovieRenderReport.hpp"
 #include "output/PhMovieRenderServer.hpp"
+#include "output/PhThingShares.hpp"
 #include "render/PhPictureSample.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
@@ -21,12 +23,14 @@
 #include "resource/audio/PhAudioClipResource.hpp"
 #include "resource/media/PhMovieResource.hpp"
 #include "resource/particle/PhParticleResource.hpp"
+#include "resource/texture/PhImageTextureResource.hpp"
 #include "resource/vector/PhLottieResource.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhMeshCopiesComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/composite/PhLayer.hpp"
@@ -76,6 +80,9 @@ struct Written {
   // Of the last frame.
   std::vector<float> distances;
   std::vector<uint16_t> normals;
+  std::vector<PhMoviePasses::Share> shares;
+  std::vector<std::string> names;
+  int samples = 0;
   bool finished = false;
 };
 
@@ -132,6 +139,10 @@ private:
           size_t(written.format.width) * written.format.height * 4;
       written.distances.assign(passes.distances, passes.distances + count);
       written.normals.assign(passes.normals, passes.normals + count);
+      written.shares.assign(
+          passes.shares, passes.shares + count / 4 * PhMoviePasses::MostThings);
+      written.names = *passes.names;
+      written.samples = passes.samples;
     }
     bool writeSound(const float *samples, int frames) override {
       auto &sound = _codec.written.sound;
@@ -1059,6 +1070,155 @@ TEST_F(PhMovieRenderTest, APictureHoldsMoreThanItsColours) {
     }
 }
 
+// Hides what is behind it, and has no depth to tell it by.
+class Curtain : public PhMeshRendererComponent3d {
+public:
+  void renderDepth3d(const PhDepthRender3dContext &) override {}
+};
+
+// Each thing gives light of its own, all of one channel, on black: how much of
+// it there is at a point is the share the thing has there. With holes, moving,
+// of many copies, behind others, and beside more things than a byte counts.
+TEST_F(PhMovieRenderTest, EachThingHasItsShareOfAPoint) {
+  constexpr const char *kRoom = "scenes/room.scene";
+  bool isFirst = true;
+  for (const int samples : {1, 16})
+    for (const int others : {0, 300}) {
+      SCOPED_TRACE(std::format("samples {} others {}", samples, others));
+      if (!std::exchange(isFirst, false)) {
+        TearDown();
+        SetUp();
+      }
+      auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+      auto room = std::make_shared<PhScene3d>();
+      room->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+      const auto add = [&](const std::string &name, const PhVector3f &at) {
+        auto *node =
+            room->rootNode()->addChild(std::make_unique<PhNode3d>(name));
+        node->transform().setPosition(at);
+        return node;
+      };
+      for (int i = 0; i < others; ++i)
+        add(std::format("Other {}", i), {})
+            ->addComponent(std::make_shared<PhMeshComponent3d>());
+      auto *eye = add("Eye", {0.0f, 0.0f, -4.0f});
+      auto camera = std::make_shared<PhCameraComponent3d>();
+      camera->setAntiAliasing(PhCameraComponent3d::AntiAliasing::None);
+      eye->addComponent(camera);
+      eye->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
+
+      const auto box = [](float size) {
+        return PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+            PhPrimitiveMesh3d::makeBoxGeometry(size, size, 0.1f)));
+      };
+      const auto light = [](const PhColor &color) {
+        auto look = std::make_shared<PhUnlitMaterial3dResource>();
+        look->setBaseColor(color);
+        return look;
+      };
+      const auto show = [&](PhNode3d *node, float size, auto look,
+                            std::shared_ptr<PhMeshRendererComponent3d> by) {
+        auto shape = std::make_shared<PhMeshComponent3d>();
+        shape->setMesh(box(size));
+        node->addComponent(shape);
+        by->setMaterialAt(0, look);
+        node->addComponent(by);
+      };
+      const auto renderer = [] {
+        return std::make_shared<PhMeshRendererComponent3d>();
+      };
+      // Two of one name: one with holes, one that moves.
+      auto image = std::make_shared<PhImage>(8, 8, PhImage::Format::RGBA8);
+      for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x)
+          image->setPixel(x, y,
+                          PhColor(1.0f, 1.0f, 1.0f, (x + y) % 2 ? 1.0f : 0.0f));
+      auto texture = std::make_shared<PhImageTextureResource>();
+      texture->setImage(image);
+      // Wholly there or not at all.
+      texture->setMinFilter(PhTextureFilter::Nearest);
+      texture->setMagFilter(PhTextureFilter::Nearest);
+      texture->prepareGpuResources();
+      auto holes = light(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+      holes->setBaseColorMap(PhRef<PhTextureResource>(texture));
+      holes->setAlphaCutoff(0.5f);
+      auto *net = add("Red", {-0.8f, 0.7f, -0.3f});
+      net->setEulerAngles({0.0f, 0.0f, 17.0f});
+      show(net, 1.2f, holes, renderer());
+      auto *mover = add("Red", {});
+      mover->setEulerAngles({0.0f, 0.0f, 31.0f});
+      show(mover, 0.7f, light(PhColor(1.0f, 0.0f, 0.0f, 1.0f)), renderer());
+      auto moves = std::make_shared<Mover>();
+      moves->move = [&] {
+        mover->transform().setPosition(
+            {float(PhShowClock::now() * 1e-9) * 3.0f, -0.8f, 0.2f});
+      };
+      room->rootNode()->addComponent(moves);
+      auto *many = add("Green", {0.3f, 0.2f, 0.4f});
+      auto copies = std::make_shared<PhMeshCopiesComponent3d>();
+      copies->setMesh(box(0.5f));
+      copies->setMaterials({light(PhColor(0.0f, 1.0f, 0.0f, 1.0f))});
+      many->addComponent(copies);
+      show(add("Curtain", {0.7f, -0.2f, -0.6f}), 0.6f,
+           light(PhColor(0.0f, 0.0f, 1.0f, 1.0f)), std::make_shared<Curtain>());
+
+      ASSERT_TRUE(scenes.registerScene(kRoom, room));
+      settings.scenes = {kRoom};
+      settings.width = settings.height = kSize;
+      settings.samples = samples;
+      settings.shutterAngle = 180.0;
+      settings.duration = 0.1;
+      settings.passes = true;
+      codec->isDeep = codec->light = true;
+      const PhDiagnostic result = phRenderMovie(settings);
+      ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+      const Written &written = codec->written;
+      ASSERT_EQ(written.samples, samples);
+      ASSERT_EQ(written.shares.size(),
+                size_t(kSize) * kSize * PhMoviePasses::MostThings);
+      // Only what is seen has a name.
+      auto names = written.names;
+      std::ranges::sort(names);
+      EXPECT_EQ(names, (std::vector<std::string>{"Green", "Red"}));
+
+      const auto *halves =
+          reinterpret_cast<const uint16_t *>(written.frames.back().data());
+      // What the view makes of all the light there is (its tone mapping).
+      double whole = 0.0;
+      for (size_t i = 0; i < size_t(kSize) * kSize; ++i)
+        whole = std::max(whole, double(phHalfToFloat(halves[i * 4])));
+      EXPECT_NEAR(whole, 0.80, 0.01);
+      int seen[3] = {}, partly = 0;
+      double worst = 0.0;
+      for (size_t i = 0; i < size_t(kSize) * kSize; ++i) {
+        const auto *shares = &written.shares[i * PhMoviePasses::MostThings];
+        double there[2] = {};
+        for (int rank = 0; rank < PhMoviePasses::MostThings; ++rank) {
+          const auto [thing, count] = shares[rank];
+          EXPECT_EQ(thing == 0, count == 0);
+          if (rank > 0)
+            EXPECT_LE(count, shares[rank - 1].samples);
+          if (thing != 0)
+            there[written.names.at(thing - 1) == "Green"] +=
+                double(count) / samples;
+        }
+        for (int channel = 0; channel < 2; ++channel) {
+          const double light = phHalfToFloat(halves[i * 4 + channel]) / whole;
+          worst = std::max(worst, std::abs(light - there[channel]));
+          seen[channel] += there[channel] == 1.0;
+          partly += there[channel] > 0.0 && there[channel] < 1.0;
+        }
+        seen[2] += phHalfToFloat(halves[i * 4 + 2]) > 0.9 * whole;
+      }
+      for (const int points : seen)
+        EXPECT_GT(points, 50);
+      if (samples > 1)
+        EXPECT_GT(partly, 300);
+      EXPECT_LT(worst, 0.01);
+      scenes.unregisterScene(kRoom);
+    }
+}
+
 TEST_F(PhMovieRenderTest, OnlyADeepPictureOfA3DSceneHasPasses) {
   settings.passes = true;
   PhDiagnostic result = phRenderMovie(settings);
@@ -1227,6 +1387,65 @@ TEST(PhExrWriterTest, HoldsEveryHalf) {
   }
 }
 
+// The most first, one name one thing, whatever number it has in a picture.
+TEST(PhThingSharesTest, CountsByName) {
+  PhThingShares things;
+  things.begin(3);
+  // Point by point: always A; A, B, B; nothing, B, C.
+  const uint8_t first[] = {1, 0, 0, 255, 1, 0, 0, 255, 0, 0, 0, 0};
+  const uint8_t second[] = {2, 0, 0, 255, 1, 0, 0, 255, 1, 0, 0, 255};
+  things.add(first, {"A", "Unseen"});
+  things.add(second, {"B", "A"});
+  std::vector<std::string> many(300, "Unseen");
+  many[0] = "A";
+  many[298] = "B";
+  many[299] = "C";
+  const uint8_t third[] = {1, 0, 0, 255, 43, 1, 0, 255, 44, 1, 0, 255};
+  things.add(third, many);
+  things.end();
+  EXPECT_EQ(things.names(), (std::vector<std::string>{"A", "B", "C"}));
+  const auto at = [&](size_t point, size_t rank) {
+    const auto share =
+        things.shares()[point * PhMoviePasses::MostThings + rank];
+    return std::pair<int, int>(share.thing, share.samples);
+  };
+  EXPECT_EQ(at(0, 0), std::pair(1, 3));
+  EXPECT_EQ(at(0, 1), std::pair(0, 0));
+  EXPECT_EQ(at(1, 0), std::pair(2, 2));
+  EXPECT_EQ(at(1, 1), std::pair(1, 1));
+  EXPECT_EQ(at(2, 0), std::pair(2, 1));
+  EXPECT_EQ(at(2, 1), std::pair(3, 1));
+}
+
+// By the examples of its specification.
+TEST(PhCryptomatteTest, NamesThingsAsTheSpecificationDoes) {
+  EXPECT_EQ(phMurmurHash("torus"), 4053562365u);
+  EXPECT_FLOAT_EQ(phCryptomatteId("torus"), -1.54943624832e+30f);
+  constexpr const char *kPlain =
+      "\xd1\x80\xd0\xb0\xd0\xb2\xd0\xbd\xd0\xb8\xd0\xbd\xd0\xb0";
+  EXPECT_EQ(phMurmurHash(kPlain), 2518896926u);
+  EXPECT_FLOAT_EQ(phCryptomatteId(kPlain), -1.31926312124e-25f);
+  // An id is a number whatever the name.
+  for (int i = 0; i < 5000; ++i)
+    EXPECT_TRUE(std::isnormal(phCryptomatteId(std::to_string(i)))) << i;
+
+  EXPECT_EQ(phCryptomatteChannel(0, false), "CryptoObject00.r");
+  EXPECT_EQ(phCryptomatteChannel(0, true), "CryptoObject00.g");
+  EXPECT_EQ(phCryptomatteChannel(5, false), "CryptoObject02.b");
+  EXPECT_EQ(phCryptomatteChannel(5, true), "CryptoObject02.a");
+  const auto texts = phCryptomatteTexts({"bunny", "default", "a \"b\""});
+  ASSERT_EQ(texts.size(), 4u);
+  for (const auto &[name, value] : texts)
+    EXPECT_LE(name.size(), 31u) << name;
+  EXPECT_TRUE(texts[0].first.ends_with("/name"));
+  EXPECT_EQ(texts[0].second, "CryptoObject");
+  EXPECT_NE(texts[3].second.find(R"("bunny":"13851a76","default":"42c9679f")"),
+            std::string::npos)
+      << texts[3].second;
+  EXPECT_NE(texts[3].second.find(R"("a \"b\"":)"), std::string::npos)
+      << texts[3].second;
+}
+
 // More than the colours, in the order of the names, floats among halves.
 TEST(PhExrWriterTest, HoldsOtherChannelsByName) {
   constexpr int kWidth = 5;
@@ -1241,8 +1460,12 @@ TEST(PhExrWriterTest, HoldsOtherChannelsByName) {
       {"backward.u", true, reinterpret_cast<const uint8_t *>(&metres[1]), 8},
       {"Z", true, reinterpret_cast<const uint8_t *>(&metres[0]), 8},
       {"N.X", false, reinterpret_cast<const uint8_t *>(&pixels[0]), 8}};
+  picture.texts = {{"what/it/is", "a test"}};
   const PhByteArray file = phEncodeExr(picture);
   const uint8_t *data = file.data();
+  const std::string all(reinterpret_cast<const char *>(data), file.size());
+  EXPECT_NE(all.find(std::string("what/it/is\0string\0\6\0\0\0a test", 28)),
+            std::string::npos);
   size_t at = 8 + sizeof("channels") + sizeof("chlist") + 4;
   std::vector<std::string> names;
   std::vector<int> kinds;

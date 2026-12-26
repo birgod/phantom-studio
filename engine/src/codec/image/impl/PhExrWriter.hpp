@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Something else that a picture has at each point, in the file as `name`.
@@ -15,6 +16,9 @@ struct PhExrChannel {
   bool isWhole = false;           // floats rather than halves
   const uint8_t *first = nullptr; // at the first point,
   size_t stride = 0;              // and so many bytes on at the next
+  // Where there are any, what is at a point is a uint16_t: which of these
+  // floats the file has there.
+  const float *values = nullptr;
 };
 
 // An OpenEXR file of half floats, ZIP-compressed: linear light on BT.709
@@ -27,6 +31,8 @@ struct PhExrPicture {
   bool alpha = false;     // keep the fourth channel
   PhFrameRatio frameRate; // of the sequence it is in; 0 for none
   std::vector<PhExrChannel> others = {};
+  // What else the file says of itself, by names of up to 31 bytes.
+  std::vector<std::pair<std::string, std::string>> texts = {};
 };
 
 // Empty when it could not be compressed.

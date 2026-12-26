@@ -12,6 +12,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "os/PhFilePath.hpp"
+#include "output/PhThingShares.hpp"
 #include "render/PhOutputCompositor.hpp"
 #include "render/PhPictureSample.hpp"
 #include "render/PhScreenPasses.hpp"
@@ -293,12 +294,40 @@ public:
     for (size_t i = 0; i < _distances.size(); i += 4) {
       if (_distances[i + 3] <= 0.0f)
         _distances[i] = PhMoviePasses::Far;
-      _distances[i + 1] *= longer;
-      _distances[i + 2] *= longer;
+      // No finer than anyone can tell: the last digits of what stands still
+      // are noise, which no file packs.
+      constexpr float kSteps = 1024.0f; // to a pixel
+      for (const size_t way : {i + 1, i + 2})
+        _distances[way] =
+            std::round(_distances[way] * longer * kSteps) / kSteps;
     }
     return true;
   }
-  PhMoviePasses passes() const { return {_distances.data(), _normals.data()}; }
+  // Which things are where in the `index`th of the `count` pictures.
+  bool takeThings(PhGpuDevice &device, const PhViewPasses *passes, int index,
+                  int count) {
+    if (!passes || !passes->marks())
+      return false;
+    const size_t points = _pixels.size() / _pixelBytes;
+    _marks.resize(points * 4);
+    {
+      std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
+      auto marks = device.acquireCommandBuffer();
+      if (!marks || !passes->marks()->download(*marks, _marks.data()))
+        return false;
+    }
+    if (index == 0)
+      _things.begin(points);
+    _things.add(_marks.data(), passes->names());
+    if (index + 1 == count)
+      _things.end();
+    _samples = count;
+    return true;
+  }
+  PhMoviePasses passes() const {
+    return {_distances.data(), _normals.data(), _things.shares().data(),
+            &_things.names(), _samples};
+  }
 
   // Whether anything in the picture read last is see-through.
   bool isSeeThrough() const {
@@ -325,6 +354,9 @@ private:
   std::vector<uint8_t> _pixels;
   std::vector<float> _distances;
   std::vector<uint16_t> _normals;
+  std::vector<uint8_t> _marks;
+  PhThingShares _things;
+  int _samples = 1;
 };
 
 // What brings in a world that does not wait for a frame.
@@ -449,9 +481,10 @@ PhDiagnostic phRenderMovie(
     return failed(why);
   format.passes = settings.passes;
   if (format.passes && !codec->takesPasses(path))
-    return failed("only an .exr holds depth, normals and motion");
+    return failed("only an .exr holds depth, normals, motion and masks");
   if (format.passes && !view.hasPasses())
-    return failed("only a 3D scene's camera has depth, normals and motion");
+    return failed(
+        "only a 3D scene's camera has depth, normals, motion and masks");
 
   const int samples =
       std::clamp(settings.samples, 1, PhMovieRenderSettings::MostSamples);
@@ -504,6 +537,8 @@ PhDiagnostic phRenderMovie(
       if (wanted && format.passes && i == samples / 2)
         hasPasses = reader.takePasses(*device, view.passes(),
                                       1.0 / format.frameRate.toFps());
+      if (wanted && format.passes && hasPasses)
+        hasPasses = reader.takeThings(*device, view.passes(), i, samples);
     }
 
     if (wanted) {

@@ -41,8 +41,8 @@ class PH_EDITOR_API PhMovieRenderModel : public QObject {
   Q_PROPERTY(QStringList colors READ colors NOTIFY changed)
   Q_PROPERTY(bool alpha READ alpha NOTIFY changed)
   Q_PROPERTY(bool takesAlpha READ takesAlpha NOTIFY changed)
-  // Depth, normals and motion as well, where the format and the scene have
-  // them.
+  // Depth, normals, motion and masks as well, where the format and the scene
+  // have them.
   Q_PROPERTY(bool passes READ passes NOTIFY changed)
   Q_PROPERTY(bool takesPasses READ takesPasses NOTIFY changed)
   // How many pictures each frame is the mean of, and over how much of it.

@@ -1326,6 +1326,20 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       lighting.drawsSeen = false;
       lighting.occlusion = occlusion;
       lit.clear();
+
+      seen.pass = PhRender3dPass::Opaque;
+      const auto things = drawnComponents(rootNode(), seen, view.without);
+      std::vector<std::string> names;
+      for (const auto *component : things)
+        names.push_back(component->node() ? component->node()->name() : "");
+      PhDepthRender3dContext alone{commandBuffer, view.viewProjection,
+                                   context.mode, context.time};
+      alone.forView = true;
+      alone.layers = view.layers;
+      view.passes->mark(
+          commandBuffer, view.viewProjection, view.cameraPosition,
+          static_cast<int>(viewport.w), static_cast<int>(viewport.h), names,
+          [&](size_t thing) { things[thing]->renderDepth3d(alone); });
     }
     if (context.sceneDepth && view.steadied) {
       if (!_impl->temporal)

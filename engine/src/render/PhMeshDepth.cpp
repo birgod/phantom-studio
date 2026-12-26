@@ -52,7 +52,7 @@ PhVertexOffset::Made depthPipelineOf(std::unique_ptr<PhGpuShader> shader,
   PhGpuGraphicsPipelineDesc desc;
   desc.shader = shader.get();
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
-  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::R8);
+  phLeaveMark(desc);
   desc.sampleCount = PhGpuSampleCount::Count1;
   desc.depthTestEnable = true;
   desc.depthWriteEnable = true;
@@ -261,6 +261,15 @@ void drawMeshDepth(
 }
 
 } // namespace
+
+void phLeaveMark(PhGpuGraphicsPipelineDesc &pipeline) {
+  pipeline.colorAttachmentFormats = {PhGpuTextureFormat::R8};
+  pipeline.blendEnable = true;
+  pipeline.srcColorBlendFactor = pipeline.srcAlphaBlendFactor =
+      PhGpuBlendFactor::Constant;
+  pipeline.dstColorBlendFactor = pipeline.dstAlphaBlendFactor =
+      PhGpuBlendFactor::Zero;
+}
 
 void phDrawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,

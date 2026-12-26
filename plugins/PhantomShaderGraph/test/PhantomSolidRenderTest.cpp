@@ -3,7 +3,12 @@
 #include <core/PhImage.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhProviderServer.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
 #include <render/PhPostProcessChain.hpp>
+#include <render/PhViewPasses.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/graph/PhSolidGraphResource.hpp>
@@ -19,6 +24,7 @@
 #include <scene/3d/components/PhMotionBlurComponent3d.hpp>
 #include <scene/3d/components/PhScreenReflectionsComponent3d.hpp>
 #include <scene/3d/components/PhSolidComponent3d.hpp>
+#include <scene/PhCameraFeed.hpp>
 #include "PhShaderGraphTesting.hpp"
 #include "PhShaderInputNodes.hpp"
 #include "PhShaderSolidNodes.hpp"
@@ -31,6 +37,7 @@
 #include <functional>
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -395,6 +402,48 @@ TEST_F(PhSolidRender, IsBlurredAsTheMeshIs) {
   EXPECT_LT(moving.mean, 1.0f);
   EXPECT_LT(moving.far, kSize * kSize / 250);
   EXPECT_LT(between(meshAtRest, solidAtRest).far, kSize * kSize / 250);
+}
+
+// Told from the rest where the mesh is.
+TEST_F(PhSolidRender, IsMarkedWhereTheMeshIs) {
+  compileBall();
+  PhCameraFeedPicture wanted;
+  wanted.passes = true;
+  const auto feed =
+      PhCameraFeed::acquire(scene.id(), camera->id(), kSize, kSize, wanted);
+  auto &device = *PhEngine::instance().getSubsystem<PhGpuServer>().device();
+  // Its number at each point.
+  const auto marksOf = [&](PhNode3d *node, const char *name) {
+    node->setName(name);
+    above(*node);
+    std::vector<int> there(size_t(kSize) * kSize);
+    std::vector<uint8_t> marks(there.size() * 4);
+    auto drawing = device.acquireCommandBuffer();
+    scene.renderOffscreenCameras(*drawing);
+    drawing->submit(/*waitForIdle=*/true);
+    auto reading = device.acquireCommandBuffer();
+    if (!feed->passes()->marks() ||
+        !feed->passes()->marks()->download(*reading, marks.data()))
+      return std::vector<int>();
+    const auto &names = feed->passes()->names();
+    for (size_t i = 0; i < there.size(); ++i) {
+      const int number = marks[i * 4] | marks[i * 4 + 1] << 8;
+      there[i] = number > 0 && names.at(size_t(number) - 1) == name;
+    }
+    node->setActive(false);
+    return there;
+  };
+  const auto expected = marksOf(show(ball()), "Ball");
+  const auto drawn = marksOf(showSolid(), "Shape");
+  ASSERT_FALSE(expected.empty());
+  ASSERT_EQ(expected.size(), drawn.size());
+  int most = 0, off = 0;
+  for (size_t i = 0; i < drawn.size(); ++i) {
+    most += expected[i];
+    off += expected[i] != drawn[i];
+  }
+  EXPECT_GT(most, 1000);
+  EXPECT_LT(off, most / 50);
 }
 
 // A graph's material mirrors what is in the picture as the built-in one does.

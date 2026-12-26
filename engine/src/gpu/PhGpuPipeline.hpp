@@ -73,7 +73,8 @@ enum class PhGpuBlendFactor : uint8_t {
   SrcAlpha,
   OneMinusSrcAlpha,
   DstAlpha,
-  OneMinusDstAlpha
+  OneMinusDstAlpha,
+  Constant // PhGpuCommandBuffer::setBlendConstant
 };
 
 // Blend operation
