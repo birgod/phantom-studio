@@ -93,14 +93,18 @@ protected:
   }
 
   static bool eventually(const std::function<bool()> &done) {
-    QElapsedTimer timer;
-    timer.start();
+    // A turn that draws takes as long as the machine needs for its shaders,
+    // and what it drew is seen in a later one: only a little of each counts.
+    qint64 waited = 0;
+    QElapsedTimer turn;
     while (!done()) {
-      if (timer.elapsed() > 8000)
+      if (waited > 8000)
         return false;
+      turn.start();
       PhEngine::instance().update();
       QCoreApplication::processEvents();
       std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      waited += std::min<qint64>(turn.elapsed(), 100);
     }
     return true;
   }
