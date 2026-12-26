@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = 'ea27a9b2-fcd3-4309-b6f9-285f93623819'
+importOptions = ''
+importer = ''
+mode = 'Copy'
+originalName = ''
+source = 'assets://Cross Hatch Look.layershader'
+type = 'LayerShaderResource'

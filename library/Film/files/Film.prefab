@@ -1,0 +1,85 @@
+formatVersion: 2
+__type: Layer
+position:
+  __type: Vector2f
+  x: 0.0
+  "y": 0.0
+rotation: 0.0
+scale:
+  __type: Vector2f
+  x: 1.0
+  "y": 1.0
+size:
+  __type: Vector2f
+  x: 960.0
+  "y": 540.0
+pivot:
+  __type: Vector2f
+  x: 0.5
+  "y": 0.5
+opacity: 1.0
+active: true
+transformLocked: false
+tag: ""
+flags: 0
+enabled: true
+locked: false
+id: 14f9b104-b4e5-4c25-8053-df508be7723f
+name: Film
+components:
+  - __type: SpriteLayerComponent
+    texture: ec5321b8-dd75-4c9d-a8c8-493eb74a51dd
+    flipHorizontal: false
+    flipVertical: false
+    crop:
+      __type: TextureCrop2d
+      left: 0.0
+      top: 0.0
+      right: 0.0
+      bottom: 0.0
+    columns: 1
+    rows: 1
+    margin: 0
+    spacing: 0
+    sheet: ""
+    animation: ""
+    frame: 0
+    frameCount: 0
+    frameRate: 0.0
+    playMode: Loop
+    autoPlay: true
+    enabled: true
+    locked: false
+    id: 2ff84235-6061-490d-8093-a3509b018b03
+    name: ""
+  - __type: RendererLayerComponent
+    tint:
+      __type: Color
+      r: 1.0
+      g: 1.0
+      b: 1.0
+      a: 1.0
+    blendMode: Normal
+    enabled: true
+    locked: false
+    id: b0e4bc39-4981-4006-8d89-f587e46c0628
+    name: ""
+  - __type: ShaderGraphLayerComponent
+    graph: 6240ea9f-184e-4ffa-84b2-69285bcb9c71
+    values:
+      corners: 0.5
+      flicker: 0.07999999821186066
+      grain: 0.18000000715255737
+    textures:
+      {}
+    enabled: true
+    locked: false
+    id: f25b3dfb-12b0-4757-883e-aee5f6666e02
+    name: ""
+children:
+  []
+prefabControls:
+  - "picture = @[2ff84235-6061-490d-8093-a3509b018b03].texture: What is shown"
+  - "grain = @[f25b3dfb-12b0-4757-883e-aee5f6666e02].values[grain]: How much of it there is"
+  - "flicker = @[f25b3dfb-12b0-4757-883e-aee5f6666e02].values[flicker]: How much brighter and darker it gets"
+  - "corners = @[f25b3dfb-12b0-4757-883e-aee5f6666e02].values[corners]: How dark they are"

@@ -1,0 +1,85 @@
+formatVersion: 2
+__type: Layer
+position:
+  __type: Vector2f
+  x: 0.0
+  "y": 0.0
+rotation: 0.0
+scale:
+  __type: Vector2f
+  x: 1.0
+  "y": 1.0
+size:
+  __type: Vector2f
+  x: 960.0
+  "y": 540.0
+pivot:
+  __type: Vector2f
+  x: 0.5
+  "y": 0.5
+opacity: 1.0
+active: true
+transformLocked: false
+tag: ""
+flags: 0
+enabled: true
+locked: false
+id: fbae3a4e-1959-4fdb-9b1b-33f33918dd8d
+name: Dot Matrix
+components:
+  - __type: SpriteLayerComponent
+    texture: ec5321b8-dd75-4c9d-a8c8-493eb74a51dd
+    flipHorizontal: false
+    flipVertical: false
+    crop:
+      __type: TextureCrop2d
+      left: 0.0
+      top: 0.0
+      right: 0.0
+      bottom: 0.0
+    columns: 1
+    rows: 1
+    margin: 0
+    spacing: 0
+    sheet: ""
+    animation: ""
+    frame: 0
+    frameCount: 0
+    frameRate: 0.0
+    playMode: Loop
+    autoPlay: true
+    enabled: true
+    locked: false
+    id: fad1519d-fd8d-48e2-b4a1-25b0c7b8ce7a
+    name: ""
+  - __type: RendererLayerComponent
+    tint:
+      __type: Color
+      r: 1.0
+      g: 1.0
+      b: 1.0
+      a: 1.0
+    blendMode: Normal
+    enabled: true
+    locked: false
+    id: 308de2e8-dc67-455d-86a5-be6daeac6bcf
+    name: ""
+  - __type: ShaderGraphLayerComponent
+    graph: 18ccd761-5725-4b27-a1aa-25471b0d949f
+    values:
+      lamp: 0.800000011920929
+      "off": 0.05999999865889549
+      rows: 48.0
+    textures:
+      {}
+    enabled: true
+    locked: false
+    id: e9298b9b-413d-494c-8f59-221beeba4fee
+    name: ""
+children:
+  []
+prefabControls:
+  - "picture = @[fad1519d-fd8d-48e2-b4a1-25b0c7b8ce7a].texture: What is shown"
+  - "rows = @[e9298b9b-413d-494c-8f59-221beeba4fee].values[rows]: How many lamps there are to the height"
+  - "lamp = @[e9298b9b-413d-494c-8f59-221beeba4fee].values[lamp]: How large a lamp is, 1 touching the next"
+  - "off = @[e9298b9b-413d-494c-8f59-221beeba4fee].values[off]: How bright one is that is off"

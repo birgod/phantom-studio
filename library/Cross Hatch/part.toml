@@ -1,0 +1,28 @@
+description = 'A picture as drawn with a pen, in lines that cross where it is dark'
+formatVersion = 2
+is3d = false
+name = 'Cross Hatch'
+prefab = 'files/Cross Hatch.prefab'
+tags = [ 'effect', 'pen', 'drawing', 'sketch' ]
+
+[[files]]
+file = 'Cross Hatch.prefab'
+from = 'assets://Cross Hatch.prefab'
+
+[[files]]
+asset = 'ec5321b8-dd75-4c9d-a8c8-493eb74a51dd'
+file = 'View.asset'
+from = 'assets://View.asset'
+
+[[files]]
+asset = 'ea27a9b2-fcd3-4309-b6f9-285f93623819'
+file = 'Cross Hatch Look.asset'
+from = 'assets://Cross Hatch Look.asset'
+
+[[files]]
+file = 'View.jpg'
+from = 'assets://View.jpg'
+
+[[files]]
+file = 'Cross Hatch Look.layershader'
+from = 'assets://Cross Hatch Look.layershader'

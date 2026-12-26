@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = '18ccd761-5725-4b27-a1aa-25471b0d949f'
+importOptions = ''
+importer = ''
+mode = 'Copy'
+originalName = ''
+source = 'assets://Dot Matrix Look.layershader'
+type = 'LayerShaderResource'

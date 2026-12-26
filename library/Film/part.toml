@@ -1,0 +1,28 @@
+description = 'A picture as on old film: grain, flicker, faded colours and dark corners'
+formatVersion = 2
+is3d = false
+name = 'Film'
+prefab = 'files/Film.prefab'
+tags = [ 'effect', 'movie', 'vintage', 'grain' ]
+
+[[files]]
+file = 'Film.prefab'
+from = 'assets://Film.prefab'
+
+[[files]]
+asset = 'ec5321b8-dd75-4c9d-a8c8-493eb74a51dd'
+file = 'View.asset'
+from = 'assets://View.asset'
+
+[[files]]
+asset = '6240ea9f-184e-4ffa-84b2-69285bcb9c71'
+file = 'Film Look.asset'
+from = 'assets://Film Look.asset'
+
+[[files]]
+file = 'View.jpg'
+from = 'assets://View.jpg'
+
+[[files]]
+file = 'Film Look.layershader'
+from = 'assets://Film Look.layershader'

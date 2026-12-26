@@ -1,0 +1,28 @@
+description = 'A picture as on a wall of round lamps'
+formatVersion = 2
+is3d = false
+name = 'Dot Matrix'
+prefab = 'files/Dot Matrix.prefab'
+tags = [ 'effect', 'led', 'display', 'retro' ]
+
+[[files]]
+file = 'Dot Matrix.prefab'
+from = 'assets://Dot Matrix.prefab'
+
+[[files]]
+asset = 'ec5321b8-dd75-4c9d-a8c8-493eb74a51dd'
+file = 'View.asset'
+from = 'assets://View.asset'
+
+[[files]]
+asset = '18ccd761-5725-4b27-a1aa-25471b0d949f'
+file = 'Dot Matrix Look.asset'
+from = 'assets://Dot Matrix Look.asset'
+
+[[files]]
+file = 'View.jpg'
+from = 'assets://View.jpg'
+
+[[files]]
+file = 'Dot Matrix Look.layershader'
+from = 'assets://Dot Matrix Look.layershader'

@@ -1,0 +1,67 @@
+formatVersion: 2
+__type: Layer
+position:
+  __type: Vector2f
+  x: 0.0
+  "y": 0.0
+rotation: 0.0
+scale:
+  __type: Vector2f
+  x: 1.0
+  "y": 1.0
+size:
+  __type: Vector2f
+  x: 960.0
+  "y": 540.0
+pivot:
+  __type: Vector2f
+  x: 0.5
+  "y": 0.5
+opacity: 1.0
+active: true
+transformLocked: false
+tag: ""
+flags: 0
+enabled: true
+locked: false
+id: b59cd2f7-10d3-470a-8a85-e41aeb581a42
+name: Starburst
+components:
+  - __type: RendererLayerComponent
+    tint:
+      __type: Color
+      r: 1.0
+      g: 1.0
+      b: 1.0
+      a: 1.0
+    blendMode: Normal
+    enabled: true
+    locked: false
+    id: f94eaed4-a698-4d5a-b7f5-e85e375227f5
+    name: ""
+  - __type: ShaderGraphLayerComponent
+    graph: 560057f7-d05f-4067-a2bf-751eb7b1d9e6
+    values:
+      color:
+        - 1.0
+        - 0.8500000238418579
+        - 0.3499999940395355
+        - 1.0
+      rays: 16.0
+      reach: 1.0
+      speed: 10.0
+      width: 0.5
+    textures:
+      {}
+    enabled: true
+    locked: false
+    id: ffd1b6d2-5e91-4227-add3-eaf26ea7f27d
+    name: ""
+children:
+  []
+prefabControls:
+  - "color = @[ffd1b6d2-5e91-4227-add3-eaf26ea7f27d].values[color]: Of the rays"
+  - "rays = @[ffd1b6d2-5e91-4227-add3-eaf26ea7f27d].values[rays]: How many there are"
+  - "width = @[ffd1b6d2-5e91-4227-add3-eaf26ea7f27d].values[width]: How wide a ray is, 1 leaving nothing between them"
+  - "reach = @[ffd1b6d2-5e91-4227-add3-eaf26ea7f27d].values[reach]: How far they reach before they are gone, in halves of the height"
+  - "speed = @[ffd1b6d2-5e91-4227-add3-eaf26ea7f27d].values[speed]: How far it turns in a second, in degrees"

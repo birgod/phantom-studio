@@ -1,0 +1,95 @@
+formatVersion: 2
+__type: Layer
+position:
+  __type: Vector2f
+  x: 0.0
+  "y": 0.0
+rotation: 0.0
+scale:
+  __type: Vector2f
+  x: 1.0
+  "y": 1.0
+size:
+  __type: Vector2f
+  x: 960.0
+  "y": 540.0
+pivot:
+  __type: Vector2f
+  x: 0.5
+  "y": 0.5
+opacity: 1.0
+active: true
+transformLocked: false
+tag: ""
+flags: 0
+enabled: true
+locked: false
+id: 7048f41c-cb14-4092-a377-787b6ff083f0
+name: Cross Hatch
+components:
+  - __type: SpriteLayerComponent
+    texture: ec5321b8-dd75-4c9d-a8c8-493eb74a51dd
+    flipHorizontal: false
+    flipVertical: false
+    crop:
+      __type: TextureCrop2d
+      left: 0.0
+      top: 0.0
+      right: 0.0
+      bottom: 0.0
+    columns: 1
+    rows: 1
+    margin: 0
+    spacing: 0
+    sheet: ""
+    animation: ""
+    frame: 0
+    frameCount: 0
+    frameRate: 0.0
+    playMode: Loop
+    autoPlay: true
+    enabled: true
+    locked: false
+    id: 8f9d5d6c-0ecf-42d7-94b6-b35095d9fe96
+    name: ""
+  - __type: RendererLayerComponent
+    tint:
+      __type: Color
+      r: 1.0
+      g: 1.0
+      b: 1.0
+      a: 1.0
+    blendMode: Normal
+    enabled: true
+    locked: false
+    id: d47ed0f7-a891-4fe7-9034-ecc6812e2b54
+    name: ""
+  - __type: ShaderGraphLayerComponent
+    graph: ea27a9b2-fcd3-4309-b6f9-285f93623819
+    values:
+      ink:
+        - 0.07999999821186066
+        - 0.09000000357627869
+        - 0.1599999964237213
+        - 1.0
+      lines: 90.0
+      paper:
+        - 0.9599999785423279
+        - 0.9399999976158142
+        - 0.8799999952316284
+        - 1.0
+      weight: 1.0
+    textures:
+      {}
+    enabled: true
+    locked: false
+    id: c163681c-d5ab-4575-835c-f3d9f99f10f6
+    name: ""
+children:
+  []
+prefabControls:
+  - "picture = @[8f9d5d6c-0ecf-42d7-94b6-b35095d9fe96].texture: What is shown"
+  - "ink = @[c163681c-d5ab-4575-835c-f3d9f99f10f6].values[ink]: Of the lines"
+  - "paper = @[c163681c-d5ab-4575-835c-f3d9f99f10f6].values[paper]: Between them"
+  - "lines = @[c163681c-d5ab-4575-835c-f3d9f99f10f6].values[lines]: How many there are to the height"
+  - "weight = @[c163681c-d5ab-4575-835c-f3d9f99f10f6].values[weight]: How wide they get where it is dark"

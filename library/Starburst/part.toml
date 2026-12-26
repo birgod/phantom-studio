@@ -1,0 +1,19 @@
+description = 'Rays that turn around a point, to go behind a title'
+formatVersion = 2
+is3d = false
+name = 'Starburst'
+prefab = 'files/Starburst.prefab'
+tags = [ 'rays', 'sunburst', 'background', 'comic' ]
+
+[[files]]
+file = 'Starburst.prefab'
+from = 'assets://Starburst.prefab'
+
+[[files]]
+asset = '560057f7-d05f-4067-a2bf-751eb7b1d9e6'
+file = 'Starburst Look.asset'
+from = 'assets://Starburst Look.asset'
+
+[[files]]
+file = 'Starburst Look.layershader'
+from = 'assets://Starburst Look.layershader'

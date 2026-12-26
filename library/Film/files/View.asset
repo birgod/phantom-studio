@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = 'ec5321b8-dd75-4c9d-a8c8-493eb74a51dd'
+importOptions = ''
+importer = ''
+mode = 'Copy'
+originalName = ''
+source = 'assets://View.jpg'
+type = 'ImageTextureResource'

@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = '6240ea9f-184e-4ffa-84b2-69285bcb9c71'
+importOptions = ''
+importer = ''
+mode = 'Copy'
+originalName = ''
+source = 'assets://Film Look.layershader'
+type = 'LayerShaderResource'

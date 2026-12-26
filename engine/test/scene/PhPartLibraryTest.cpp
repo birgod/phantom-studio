@@ -346,7 +346,7 @@ TEST_F(PhPartLibraryTest, EveryPartThatComesAlongWorksInAProject) {
               << entry.path() << ": " << text.substr(at, 60);
       }
   }
-  EXPECT_GE(count, 6);
+  EXPECT_GE(count, 10);
 }
 
 } // namespace

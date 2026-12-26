@@ -18,6 +18,7 @@
 #include <resource/graph/PhShaderFunctionResource.hpp>
 #include <scene/3d/PhMaterial3dPreview.hpp>
 #include <scene/composite/PhLayerShaderPreview.hpp>
+#include <scene/prefab/PhPartLibrary.hpp>
 #include "PhShaderGraphTesting.hpp"
 #include "PhShaderInputNodes.hpp"
 #include "PhShaderMathNodes.hpp"
@@ -439,6 +440,34 @@ TEST_F(PhShaderPartsProject, WhatIsWrongInAFunctionIsSaidOfItsNode) {
   EXPECT_EQ(graph.issues()[0].node, part->id());
   EXPECT_NE(graph.issues()[0].message.find("circle"), std::string::npos)
       << text(graph.issues());
+}
+
+// The parts that come with the application, brought in as a person does.
+TEST_F(PhShaderPartsProject, WhatTheLibraryDrawsWithIsBuilt) {
+  auto &library = PhEngine::instance().getSubsystem<PhPartLibrary>();
+  int looks = 0;
+  for (const PhPart &part : library.parts()) {
+    if (part.isOwn)
+      continue;
+    SCOPED_TRACE(part.name);
+    std::string error;
+    ASSERT_NE(library.bring(part.prefab, error), "") << error;
+    const std::string folder =
+        "Parts/" + PhFilePath::toUtf8(PhFilePath::fromUtf8(part.id).filename());
+    for (const auto &entry : fs::directory_iterator(
+             project.path / "assets" / PhFilePath::fromUtf8(folder))) {
+      const std::string name = PhFilePath::toUtf8(entry.path().filename());
+      if (!name.ends_with(" Look.asset"))
+        continue;
+      ++looks;
+      auto look = std::dynamic_pointer_cast<PhLayerShaderResource>(
+          assets->openAsset("assets://" + folder + "/" + name));
+      ASSERT_TRUE(look) << name;
+      ASSERT_TRUE(settled(*look)) << name;
+      EXPECT_TRUE(look->program()) << name << ": " << text(look->issues());
+    }
+  }
+  EXPECT_GE(looks, 4);
 }
 
 TEST_F(PhShaderPartsProject, AFunctionIsNotInItself) {

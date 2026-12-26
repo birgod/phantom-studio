@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = '560057f7-d05f-4067-a2bf-751eb7b1d9e6'
+importOptions = ''
+importer = ''
+mode = 'Copy'
+originalName = ''
+source = 'assets://Starburst Look.layershader'
+type = 'LayerShaderResource'

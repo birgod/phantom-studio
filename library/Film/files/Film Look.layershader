@@ -1,0 +1,1486 @@
+__type: Graph
+enabled: true
+locked: false
+id: d76b5146-bfb0-4d4b-b49a-bbaf11841b49
+nodes:
+  - __type: ShaderLayerOutputNode
+    color:
+      __type: Color
+      r: 1.0
+      g: 1.0
+      b: 1.0
+      a: 1.0
+    opacity: 1.0
+    position:
+      __type: Vector2f
+      x: 2400.0
+      "y": 0.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: de4abc2f-f587-488e-b288-e3304ecf7de3
+    name: Layer Output
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: float3
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 474f30af-f841-423d-b575-0ff4146d09ec
+        name: color
+      - __type: GraphPort
+        direction: Input
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: b2580685-3727-4729-b034-1a749bcb842a
+        name: opacity
+  - __type: ShaderFloatNode
+    value: 0.18000000715255737
+    min: 0.0
+    max: 1.0
+    parameter: grain
+    description: How much of it there is
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 0.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 1231e93b-bcfb-4c2f-b0ca-da2dec44c05c
+    name: grain
+    ports:
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: b0539b78-837e-49e2-b36d-16ceeabe6062
+        name: out
+  - __type: ShaderFloatNode
+    value: 0.07999999821186066
+    min: 0.0
+    max: 1.0
+    parameter: flicker
+    description: How much brighter and darker it gets
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 190.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 7be78619-b295-41df-a873-a6904636567c
+    name: flicker
+    ports:
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 7d4076f1-0a3e-4b3f-9964-06889bff8e4b
+        name: out
+  - __type: ShaderFloatNode
+    value: 0.5
+    min: 0.0
+    max: 1.0
+    parameter: corners
+    description: How dark they are
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 380.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 545b3e5b-d107-4672-9e36-34e5d86cb9cb
+    name: corners
+    ports:
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: a5407d8e-bbf7-4c9d-bbe5-5cbf151e88ba
+        name: out
+  - __type: ShaderPictureNode
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 570.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 83d5bda3-bac7-4163-aa2c-fd86b14fbf26
+    name: Picture
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: float2
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 92cdc0ee-9732-4f77-96a7-25e1af6512a2
+        name: uv
+      - __type: GraphPort
+        direction: Output
+        dataType: float3
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: e36476b5-d6c7-4a53-8284-8905d5415ddd
+        name: color
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 3e12b42c-4f0e-44e5-96d3-49ca271a8d97
+        name: alpha
+      - __type: GraphPort
+        direction: Output
+        dataType: texture2d
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 8c1041a9-fda8-41cf-8914-cdfe464a4cbb
+        name: picture
+  - __type: ShaderColorCurvesNode
+    color:
+      __type: Color
+      r: 1.0
+      g: 1.0
+      b: 1.0
+      a: 1.0
+    blacks:
+      __type: Color
+      r: 0.05000000074505806
+      g: 0.03999999910593033
+      b: 0.07000000029802322
+      a: 1.0
+    shadows:
+      __type: Color
+      r: 0.20999999344348907
+      g: 0.2199999988079071
+      b: 0.25
+      a: 1.0
+    midtones:
+      __type: Color
+      r: 0.5299999713897705
+      g: 0.5
+      b: 0.4699999988079071
+      a: 1.0
+    lights:
+      __type: Color
+      r: 0.8399999737739563
+      g: 0.7799999713897705
+      b: 0.6800000071525574
+      a: 1.0
+    whites:
+      __type: Color
+      r: 0.9900000095367432
+      g: 0.949999988079071
+      b: 0.8500000238418579
+      a: 1.0
+    position:
+      __type: Vector2f
+      x: 240.0
+      "y": 0.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: b396f9a7-6de8-4684-9ad7-33f2e8f16734
+    name: Color Curves
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: float4
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 2afae347-5705-4413-80d0-45042e923f5a
+        name: color
+      - __type: GraphPort
+        direction: Input
+        dataType: float4
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: dc54137e-90f0-4fc8-a623-9921930ad6af
+        name: blacks
+      - __type: GraphPort
+        direction: Input
+        dataType: float4
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 8732a4b8-a8d3-4038-9679-7bfae13d6172
+        name: shadows
+      - __type: GraphPort
+        direction: Input
+        dataType: float4
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 839f9136-75b4-4585-a844-209f089e1f3e
+        name: midtones
+      - __type: GraphPort
+        direction: Input
+        dataType: float4
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 13caca8c-0381-46d3-9be1-a359a4f25107
+        name: lights
+      - __type: GraphPort
+        direction: Input
+        dataType: float4
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: af15687c-543c-4449-b8a5-230e99494718
+        name: whites
+      - __type: GraphPort
+        direction: Output
+        dataType: float4
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 58e945b0-e815-40dc-b634-b738bb4dd7ac
+        name: color
+  - __type: ShaderTimeNode
+    speed: 24.0
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 760.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: f7a69fbf-0d29-4610-b74f-f3d4a9a0704a
+    name: Time
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 4304ee45-d105-46f6-960b-9ec8b93160e9
+        name: speed
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: a690742e-1ea6-49d4-9a27-58e04b213163
+        name: time
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: d4d5e14b-9734-49a3-b1d9-fb5b4c7285b8
+        name: sine
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: df69f73b-1b2d-4326-b3bc-e0f99bd61664
+        name: cosine
+  - __type: ShaderFunctionNode
+    function: Floor
+    in: 0.0
+    position:
+      __type: Vector2f
+      x: 240.0
+      "y": 190.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 90e38b80-f500-47d3-81b6-81e743599e90
+    name: Function
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 3e0f11ae-782c-4e1d-85c0-170f390a7ab0
+        name: in
+      - __type: GraphPort
+        direction: Output
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 12617b01-6ccc-42d6-9ef7-afdc7603fc61
+        name: out
+  - __type: ShaderUvNode
+    tiling:
+      __type: Vector2f
+      x: 1.0
+      "y": 1.0
+    offset:
+      __type: Vector2f
+      x: 0.0
+      "y": 0.0
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 950.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: a464d5b7-fb8c-487f-a90f-76a35c5bc972
+    name: UV
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: float2
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 2890ae50-afc0-47ed-914d-5acb8ce49c65
+        name: tiling
+      - __type: GraphPort
+        direction: Input
+        dataType: float2
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 31fb90b6-32fa-470d-ac8a-55307e2ac283
+        name: offset
+      - __type: GraphPort
+        direction: Output
+        dataType: float2
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: b6a8ad81-f2fd-435b-ad56-4a72fd4affed
+        name: uv
+  - __type: ShaderLayerInfoNode
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 1140.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: a9f811b9-6cad-4a39-ac68-685d354b35cb
+    name: Layer
+    ports:
+      - __type: GraphPort
+        direction: Output
+        dataType: float2
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: fbf6c06a-8d52-46b3-9aa5-e8ddbf3a1b4e
+        name: size
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 413eccc6-4cb9-4dbc-b5a1-7b12567520f0
+        name: aspect
+  - __type: ShaderMathNode
+    operation: Multiply
+    a: 0.0
+    b: 1.0
+    position:
+      __type: Vector2f
+      x: 240.0
+      "y": 380.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 73e9fbd6-1e89-41a0-98d7-f3f1813075b8
+    name: Math
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: fad48a53-e030-48be-a1f4-1ec1fe5cbe09
+        name: a
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 8642e5dd-5740-4905-bca7-68111182e628
+        name: b
+      - __type: GraphPort
+        direction: Output
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 4456186d-6365-42ab-9d16-a7e66c8fbaf2
+        name: out
+  - __type: ShaderSplitNode
+    position:
+      __type: Vector2f
+      x: 480.0
+      "y": 0.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 0709d677-2f86-4cca-acd0-550c706c4d86
+    name: Split
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: db89e69a-b5b1-46a6-a496-c537c336d04e
+        name: in
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 3e4ab732-6071-428d-a018-4536774be190
+        name: x
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 4501b70f-b95d-4534-a746-a928f8699204
+        name: "y"
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 498f1774-654b-43c4-afa8-91cd1efb6c10
+        name: z
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: fa7d34dc-152c-4484-a291-33aafd01eda3
+        name: w
+  - __type: ShaderCombineNode
+    x: 0.0
+    "y": 0.0
+    z: 0.0
+    w: 1.0
+    position:
+      __type: Vector2f
+      x: 720.0
+      "y": 0.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: c6e77e86-19a0-432c-9552-8b021ec7e03d
+    name: Combine
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 90264e14-4470-4b13-9903-5cd318554144
+        name: x
+      - __type: GraphPort
+        direction: Input
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 690ffa89-c04a-4372-bbd2-5717e1da842d
+        name: "y"
+      - __type: GraphPort
+        direction: Input
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: d13a5888-138e-4868-928f-aa0d08905051
+        name: z
+      - __type: GraphPort
+        direction: Input
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: cf84f742-2c1f-4194-98cd-e303a3a4c487
+        name: w
+      - __type: GraphPort
+        direction: Output
+        dataType: float4
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 84a9419d-65c8-4d5a-ba59-c1fb0439cd70
+        name: xyzw
+      - __type: GraphPort
+        direction: Output
+        dataType: float3
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 3cb2b934-5505-4b97-94e4-bf24b159703b
+        name: xyz
+      - __type: GraphPort
+        direction: Output
+        dataType: float2
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 1bc4d16b-e092-4c78-8f49-47b7521375ac
+        name: xy
+  - __type: ShaderNoiseNode
+    scale: 0.7300000190734863
+    octaves: 1
+    position:
+      __type: Vector2f
+      x: 960.0
+      "y": 0.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 75959dc4-5695-4d94-b8e1-af412b086363
+    name: Noise
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 7e6ce01b-f256-4884-909f-212dca7bdf49
+        name: position
+      - __type: GraphPort
+        direction: Input
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 34114331-21d8-4117-b32f-1f63c8ed3e5a
+        name: scale
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: f135dbf9-27f1-46ca-92de-d2acf6e6c4fb
+        name: out
+  - __type: ShaderMathNode
+    operation: Subtract
+    a: 0.0
+    b: 0.5
+    position:
+      __type: Vector2f
+      x: 1200.0
+      "y": 0.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: ea1cc757-d5de-4813-b817-35e1c58d4d7f
+    name: Math
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: cb4ba22f-5866-414f-bf65-826dbffe3ed7
+        name: a
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: c0de553b-e0c1-4731-8436-adde6ff00d14
+        name: b
+      - __type: GraphPort
+        direction: Output
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 4afe0498-459a-4bd9-b97a-07cfb8eee7be
+        name: out
+  - __type: ShaderCombineNode
+    x: 0.5
+    "y": 0.5
+    z: 0.0
+    w: 1.0
+    position:
+      __type: Vector2f
+      x: 480.0
+      "y": 190.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 58aecee9-8827-4b6c-8c8e-4242aa5b6527
+    name: Combine
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 26f701ea-7dd6-4ffd-8ee4-9090a89a4051
+        name: x
+      - __type: GraphPort
+        direction: Input
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 0ba028e6-193b-4e6b-9133-cab27ecb56ba
+        name: "y"
+      - __type: GraphPort
+        direction: Input
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: e358a335-7bdc-4679-b90e-331dcb093f75
+        name: z
+      - __type: GraphPort
+        direction: Input
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: a073228a-376f-432b-ba8f-1eaae1acf1f5
+        name: w
+      - __type: GraphPort
+        direction: Output
+        dataType: float4
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 05fbe7aa-8e80-41bd-8f0e-b548b882d239
+        name: xyzw
+      - __type: GraphPort
+        direction: Output
+        dataType: float3
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 1c64e10d-1732-4759-9e0a-1a70a358ebd2
+        name: xyz
+      - __type: GraphPort
+        direction: Output
+        dataType: float2
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: c3399440-1d2f-4a6b-a3bf-f3e01e00deb1
+        name: xy
+  - __type: ShaderNoiseNode
+    scale: 0.7300000190734863
+    octaves: 1
+    position:
+      __type: Vector2f
+      x: 720.0
+      "y": 190.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 7f565129-0e0a-43ef-8bee-5a1bde67fd93
+    name: Noise
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 4168b29a-715f-46cd-aa9e-3430c852a9f4
+        name: position
+      - __type: GraphPort
+        direction: Input
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: a8b0ae24-4447-485e-ba17-2c3b27fb7802
+        name: scale
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 421d8d45-efc3-4ca5-a88d-bf48382cd7c1
+        name: out
+  - __type: ShaderMathNode
+    operation: Subtract
+    a: 0.0
+    b: 0.5
+    position:
+      __type: Vector2f
+      x: 960.0
+      "y": 190.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: b80f0de8-67ad-416b-ad4c-ad0ddee35b27
+    name: Math
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: a2bf0ce3-bc14-4c65-ba16-b624ff9fdaff
+        name: a
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 76df07f9-1ba1-4a30-b8f5-e89ab5d58fd5
+        name: b
+      - __type: GraphPort
+        direction: Output
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: b260ff10-8441-42f5-b5a3-9fab26cad575
+        name: out
+  - __type: ShaderMathNode
+    operation: Multiply
+    a: 0.0
+    b: 1.0
+    position:
+      __type: Vector2f
+      x: 1200.0
+      "y": 190.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: e93f62b5-f41b-4ce3-b09a-e64ec833a0d4
+    name: Math
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 84a67662-9a90-4e7d-b872-02acb80f5316
+        name: a
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: d68e9676-a6ff-4dae-b59b-0529cfa7b163
+        name: b
+      - __type: GraphPort
+        direction: Output
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 141cde08-64d1-4216-ac1f-4945273a89c7
+        name: out
+  - __type: ShaderMathNode
+    operation: Add
+    a: 1.0
+    b: 1.0
+    position:
+      __type: Vector2f
+      x: 1440.0
+      "y": 0.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 27916805-4b61-4976-82e4-18799bf0d767
+    name: Math
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: f0836600-1b3e-44f4-98ef-544826aa7bc3
+        name: a
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: a3fb2c2f-3749-4e0e-98ce-96d6a9268a57
+        name: b
+      - __type: GraphPort
+        direction: Output
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 9866f990-bf49-4ae0-ab38-1322180ad3d5
+        name: out
+  - __type: ShaderPolarNode
+    conversion: ToPolar
+    center:
+      __type: Vector2f
+      x: 0.5
+      "y": 0.5
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 1330.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 431f1190-7c84-466d-9496-5b26c05a4316
+    name: Polar Coordinates
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: float2
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 5fa9c135-b54b-4633-acfc-fdfb6515ef9a
+        name: uv
+      - __type: GraphPort
+        direction: Input
+        dataType: float2
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 85202fee-0dc5-4971-9e0a-57f17d9c2779
+        name: center
+      - __type: GraphPort
+        direction: Output
+        dataType: float2
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: fe2088fb-6b1c-4806-a84d-f9da42475f6c
+        name: uv
+  - __type: ShaderSplitNode
+    position:
+      __type: Vector2f
+      x: 240.0
+      "y": 570.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 4aba0bf5-2403-4ab0-b106-4d36f126b45e
+    name: Split
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 1e37c44c-0377-4748-8fba-fdc76fe1f025
+        name: in
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: a68cd8d9-324d-43f7-8505-d73242949904
+        name: x
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: abf4c59f-50c1-45d3-8fb0-bd60a5267e02
+        name: "y"
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: d399c479-2fb9-48b0-b73d-6b265a275c35
+        name: z
+      - __type: GraphPort
+        direction: Output
+        dataType: float
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 4f886e29-1097-482f-935c-eaaa6cff7fcf
+        name: w
+  - __type: ShaderSmoothstepNode
+    in: 0.0
+    from: 0.699999988079071
+    to: 2.200000047683716
+    position:
+      __type: Vector2f
+      x: 480.0
+      "y": 380.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 8e74c376-70a6-41db-97c0-84787159403f
+    name: Smoothstep
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 7835c939-f0b2-45af-b0a2-35a9488b09bb
+        name: in
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: cf54b83c-d548-4b83-8748-cbbd2002e794
+        name: from
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 7cb2e406-abe6-443e-a573-9312df5cf09e
+        name: to
+      - __type: GraphPort
+        direction: Output
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 23daa99b-57cd-41ee-9095-eb6153d5ad81
+        name: out
+  - __type: ShaderMathNode
+    operation: Multiply
+    a: 0.0
+    b: 1.0
+    position:
+      __type: Vector2f
+      x: 720.0
+      "y": 380.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 1f2feae9-e835-4eb2-89d5-0791b4e94e05
+    name: Math
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 69e81014-1732-4c84-949a-394a7b1a3614
+        name: a
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 3a912212-7b88-42f0-85db-878bce892fa7
+        name: b
+      - __type: GraphPort
+        direction: Output
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 65165c32-2035-47e2-af78-3cf2630635d4
+        name: out
+  - __type: ShaderFunctionNode
+    function: OneMinus
+    in: 0.0
+    position:
+      __type: Vector2f
+      x: 960.0
+      "y": 380.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 588f832b-b8b3-47cd-878a-89ead3322d78
+    name: Function
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: a81dd7e3-c8a4-4dbf-8205-698d47cbf187
+        name: in
+      - __type: GraphPort
+        direction: Output
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 3487ade6-1506-4550-9bbb-52299d42df25
+        name: out
+  - __type: ShaderMathNode
+    operation: Multiply
+    a: 0.0
+    b: 1.0
+    position:
+      __type: Vector2f
+      x: 1680.0
+      "y": 0.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 7ddd92bb-9a7a-4dd7-894a-7e5bf3809fd8
+    name: Math
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: d063c569-0ed2-432d-88a2-de51588ffd9d
+        name: a
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 491fe5ce-056a-4102-843b-7aaa48984f7b
+        name: b
+      - __type: GraphPort
+        direction: Output
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 47e788d7-dc82-4958-bb31-c85439845efa
+        name: out
+  - __type: ShaderMathNode
+    operation: Multiply
+    a: 0.0
+    b: 1.0
+    position:
+      __type: Vector2f
+      x: 1920.0
+      "y": 0.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: ce1e4229-0a74-488b-8195-991db6fc6072
+    name: Math
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: f07568c0-b906-4eaf-996a-e42e67f35720
+        name: a
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 79a0197d-dda7-44f3-90f7-da8e33e5322f
+        name: b
+      - __type: GraphPort
+        direction: Output
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: fdcd657c-c39f-41b5-af8f-46fda2c34c81
+        name: out
+  - __type: ShaderMathNode
+    operation: Multiply
+    a: 0.0
+    b: 1.0
+    position:
+      __type: Vector2f
+      x: 1440.0
+      "y": 190.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: dab7d82e-f97d-48f9-a9d9-48c8bdfb9341
+    name: Math
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 9a263a91-a47d-4825-bc0b-44fc31b719f0
+        name: a
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: ae5edcd1-51ff-46d9-ae35-f9689c4a4c6a
+        name: b
+      - __type: GraphPort
+        direction: Output
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: f3bd6a7d-f92b-44f8-8253-69ccc3409ea9
+        name: out
+  - __type: ShaderMathNode
+    operation: Add
+    a: 0.0
+    b: 1.0
+    position:
+      __type: Vector2f
+      x: 2160.0
+      "y": 0.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 38751515-29d3-4118-aac9-ae1ae39e977e
+    name: Math
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: b2d68b99-0f4c-456d-925a-5ce4c7c9f25b
+        name: a
+      - __type: GraphPort
+        direction: Input
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 47766102-88eb-404a-a669-4bc6a13cc57e
+        name: b
+      - __type: GraphPort
+        direction: Output
+        dataType: floatN
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: f301adef-f370-4f8a-a076-29fb6e058b32
+        name: out
+connections:
+  - __type: GraphConnection
+    fromPortId: e36476b5-d6c7-4a53-8284-8905d5415ddd
+    toPortId: 2afae347-5705-4413-80d0-45042e923f5a
+    id: 426f3a3d-ff00-4e7d-86da-73d54ed82ce1
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: a690742e-1ea6-49d4-9a27-58e04b213163
+    toPortId: 3e0f11ae-782c-4e1d-85c0-170f390a7ab0
+    id: 5b2e29ba-b5b2-4024-b414-fbf19d0e21ab
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: b6a8ad81-f2fd-435b-ad56-4a72fd4affed
+    toPortId: fad48a53-e030-48be-a1f4-1ec1fe5cbe09
+    id: 37506609-4867-4510-850d-aaca6616a085
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: fbf6c06a-8d52-46b3-9aa5-e8ddbf3a1b4e
+    toPortId: 8642e5dd-5740-4905-bca7-68111182e628
+    id: 953133d2-205a-49e6-877b-1ee2ff6225d5
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 4456186d-6365-42ab-9d16-a7e66c8fbaf2
+    toPortId: db89e69a-b5b1-46a6-a496-c537c336d04e
+    id: e03e89e5-fea4-459e-9e87-e6c2bd1d473e
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 3e4ab732-6071-428d-a018-4536774be190
+    toPortId: 90264e14-4470-4b13-9903-5cd318554144
+    id: 43b30d91-3c12-4297-9759-27e120859ee3
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 4501b70f-b95d-4534-a746-a928f8699204
+    toPortId: 690ffa89-c04a-4372-bbd2-5717e1da842d
+    id: f4f96814-0db6-4b4d-96e0-6af031dfdb5e
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 12617b01-6ccc-42d6-9ef7-afdc7603fc61
+    toPortId: d13a5888-138e-4868-928f-aa0d08905051
+    id: b2dc6cfe-00b8-487a-a84d-00eb23fb8227
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 3cb2b934-5505-4b97-94e4-bf24b159703b
+    toPortId: 7e6ce01b-f256-4884-909f-212dca7bdf49
+    id: d5de2543-98b1-4697-a9d0-b911519c6a8a
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: f135dbf9-27f1-46ca-92de-d2acf6e6c4fb
+    toPortId: cb4ba22f-5866-414f-bf65-826dbffe3ed7
+    id: 13499ce9-1f3c-4d8f-bc6c-3aff84b53bc8
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 12617b01-6ccc-42d6-9ef7-afdc7603fc61
+    toPortId: e358a335-7bdc-4679-b90e-331dcb093f75
+    id: aa7fbc01-0365-4372-afe0-5b4787788517
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 1c64e10d-1732-4759-9e0a-1a70a358ebd2
+    toPortId: 4168b29a-715f-46cd-aa9e-3430c852a9f4
+    id: 5c301ed6-e40d-44d7-8f90-0f5a70b462e3
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 421d8d45-efc3-4ca5-a88d-bf48382cd7c1
+    toPortId: a2bf0ce3-bc14-4c65-ba16-b624ff9fdaff
+    id: 14bc6aa2-c569-470c-b2f3-851c73d3ed62
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: b260ff10-8441-42f5-b5a3-9fab26cad575
+    toPortId: 84a67662-9a90-4e7d-b872-02acb80f5316
+    id: 104dbc9b-c408-4a1c-b162-fd31888bd06b
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 7d4076f1-0a3e-4b3f-9964-06889bff8e4b
+    toPortId: d68e9676-a6ff-4dae-b59b-0529cfa7b163
+    id: 63017aaa-9d74-4226-aafd-0235e6faa9c4
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 141cde08-64d1-4216-ac1f-4945273a89c7
+    toPortId: a3fb2c2f-3749-4e0e-98ce-96d6a9268a57
+    id: 20600b71-8ebe-4c88-a348-1c7291cc98c0
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: fe2088fb-6b1c-4806-a84d-f9da42475f6c
+    toPortId: 1e37c44c-0377-4748-8fba-fdc76fe1f025
+    id: 1648efef-d643-46da-ab7e-e79b986ad6f6
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: abf4c59f-50c1-45d3-8fb0-bd60a5267e02
+    toPortId: 7835c939-f0b2-45af-b0a2-35a9488b09bb
+    id: 14f3af1e-74d3-4c09-890d-8f5d2f523481
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 23daa99b-57cd-41ee-9095-eb6153d5ad81
+    toPortId: 69e81014-1732-4c84-949a-394a7b1a3614
+    id: 14f1a926-974f-4342-91f5-6edf1fd19916
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: a5407d8e-bbf7-4c9d-bbe5-5cbf151e88ba
+    toPortId: 3a912212-7b88-42f0-85db-878bce892fa7
+    id: 2a90a5b0-7eb3-4fec-a3a0-cffd7e823189
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 65165c32-2035-47e2-af78-3cf2630635d4
+    toPortId: a81dd7e3-c8a4-4dbf-8205-698d47cbf187
+    id: cdc12e17-815c-4102-8202-78bb32f6c0cd
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 58e945b0-e815-40dc-b634-b738bb4dd7ac
+    toPortId: d063c569-0ed2-432d-88a2-de51588ffd9d
+    id: 723bcb8b-d071-430d-9b9c-92501bbf35d3
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 9866f990-bf49-4ae0-ab38-1322180ad3d5
+    toPortId: 491fe5ce-056a-4102-843b-7aaa48984f7b
+    id: b86f9a56-03b7-42c8-a2e0-3ab0652a1efd
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 47e788d7-dc82-4958-bb31-c85439845efa
+    toPortId: f07568c0-b906-4eaf-996a-e42e67f35720
+    id: c1c9834a-9f69-4a91-8549-bff28ffa9c05
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 3487ade6-1506-4550-9bbb-52299d42df25
+    toPortId: 79a0197d-dda7-44f3-90f7-da8e33e5322f
+    id: 9de12e9f-a931-483d-b15a-4d71130d038d
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 4afe0498-459a-4bd9-b97a-07cfb8eee7be
+    toPortId: 9a263a91-a47d-4825-bc0b-44fc31b719f0
+    id: 7067fa73-9e48-4826-9e2a-c8ca9db69c7f
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: b0539b78-837e-49e2-b36d-16ceeabe6062
+    toPortId: ae5edcd1-51ff-46d9-ae35-f9689c4a4c6a
+    id: 13155c02-16ae-48e8-be46-5e7bb93236a1
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: fdcd657c-c39f-41b5-af8f-46fda2c34c81
+    toPortId: b2d68b99-0f4c-456d-925a-5ce4c7c9f25b
+    id: 1ee02219-9876-4946-a560-f02498bbe835
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: f3bd6a7d-f92b-44f8-8253-69ccc3409ea9
+    toPortId: 47766102-88eb-404a-a669-4bc6a13cc57e
+    id: 066d7d37-542c-40bf-a20a-430e4caae0a9
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: f301adef-f370-4f8a-a076-29fb6e058b32
+    toPortId: 474f30af-f841-423d-b575-0ff4146d09ec
+    id: 8affa943-5722-4c9e-8a8e-6a2fa571e3f5
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 3e12b42c-4f0e-44e5-96d3-49ca271a8d97
+    toPortId: b2580685-3727-4729-b034-1a749bcb842a
+    id: d3373a1a-7c32-47fb-afab-f0cb12689ca4
+    name: Connection
+formatVersion: 2
