@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -15,6 +16,7 @@ namespace {
 constexpr int kBlockLines = 16; // in one ZIP block
 constexpr uint8_t kZip = 3;
 constexpr int32_t kHalf = 1;
+constexpr int32_t kFloat = 2;
 
 class Bytes {
 public:
@@ -45,15 +47,30 @@ private:
   std::vector<uint8_t> _bytes;
 };
 
+size_t sizeOf(const PhExrChannel &channel) { return channel.isWhole ? 4 : 2; }
+
+// The colours and all else, by their names: the order the format has them in.
+std::vector<PhExrChannel> channelsOf(const PhExrPicture &picture) {
+  std::vector<PhExrChannel> channels = picture.others;
+  const std::string_view colours = picture.alpha ? "RGBA" : "RGB";
+  for (size_t i = 0; i < colours.size(); ++i)
+    channels.push_back(
+        {std::string(1, colours[i]), false, picture.halves + i * 2, 8});
+  std::ranges::sort(channels, {}, &PhExrChannel::name);
+  return channels;
+}
+
 void writeHeader(Bytes &out, const PhExrPicture &picture,
-                 std::string_view channels) {
+                 const std::vector<PhExrChannel> &channels) {
   out.put<uint32_t>(20000630); // the format's number
   out.put<uint32_t>(2);        // its version: scan lines, one part
-  out.attribute("channels", "chlist",
-                static_cast<int32_t>(channels.size()) * 18 + 1);
-  for (const char channel : channels) {
-    out.text(std::string_view(&channel, 1));
-    out.put(kHalf);
+  size_t listed = 1;
+  for (const PhExrChannel &channel : channels)
+    listed += channel.name.size() + 1 + 16;
+  out.attribute("channels", "chlist", static_cast<int32_t>(listed));
+  for (const PhExrChannel &channel : channels) {
+    out.text(channel.name);
+    out.put(channel.isWhole ? kFloat : kHalf);
     out.put<uint32_t>(0); // linear, and three bytes unused
     out.put<int32_t>(1);  // every pixel, both ways
     out.put<int32_t>(1);
@@ -85,16 +102,22 @@ void writeHeader(Bytes &out, const PhExrPicture &picture,
 
 // Of each line the channels one after another, in their names' order.
 void gatherLines(const PhExrPicture &picture, int first, int lines,
-                 const std::vector<int> &order, std::vector<uint8_t> &out) {
+                 const std::vector<PhExrChannel> &channels,
+                 std::vector<uint8_t> &out) {
   const auto width = static_cast<size_t>(picture.width);
-  out.resize(width * static_cast<size_t>(lines) * order.size() * 2);
+  size_t point = 0;
+  for (const PhExrChannel &channel : channels)
+    point += sizeOf(channel);
+  out.resize(width * static_cast<size_t>(lines) * point);
   uint8_t *to = out.data();
-  for (int y = first; y < first + lines; ++y) {
-    const uint8_t *line = picture.halves + static_cast<size_t>(y) * width * 8;
-    for (const int channel : order)
-      for (size_t x = 0; x < width; ++x, to += 2)
-        std::memcpy(to, line + x * 8 + channel * 2, 2);
-  }
+  for (int y = first; y < first + lines; ++y)
+    for (const PhExrChannel &channel : channels) {
+      const uint8_t *from =
+          channel.first + static_cast<size_t>(y) * width * channel.stride;
+      const size_t size = sizeOf(channel);
+      for (size_t x = 0; x < width; ++x, from += channel.stride, to += size)
+        std::memcpy(to, from, size);
+    }
 }
 
 // What the format has ZIP work on: the low bytes, then the high ones, each as
@@ -112,9 +135,7 @@ void prepare(const std::vector<uint8_t> &lines, std::vector<uint8_t> &out) {
 PhByteArray phEncodeExr(const PhExrPicture &picture) {
   if (!picture.halves || picture.width <= 0 || picture.height <= 0)
     return {};
-  const std::string_view channels = picture.alpha ? "ABGR" : "BGR";
-  const std::vector<int> order =
-      picture.alpha ? std::vector{3, 2, 1, 0} : std::vector{2, 1, 0};
+  const std::vector<PhExrChannel> channels = channelsOf(picture);
 
   Bytes out;
   writeHeader(out, picture, channels);
@@ -127,7 +148,7 @@ PhByteArray phEncodeExr(const PhExrPicture &picture) {
   for (int i = 0; i < blocks; ++i) {
     const int first = i * kBlockLines;
     gatherLines(picture, first, std::min(kBlockLines, picture.height - first),
-                order, lines);
+                channels, lines);
     prepare(lines, prepared);
     mz_ulong size = mz_compressBound(static_cast<mz_ulong>(prepared.size()));
     packed.resize(size);

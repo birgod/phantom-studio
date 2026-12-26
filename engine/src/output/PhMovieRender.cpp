@@ -15,6 +15,7 @@
 #include "render/PhOutputCompositor.hpp"
 #include "render/PhPictureSample.hpp"
 #include "render/PhScreenPasses.hpp"
+#include "render/PhViewPasses.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
@@ -107,9 +108,15 @@ public:
     PhCameraFeedPicture picture;
     picture.background = !format.alpha;
     picture.light = _is3d && format.color.transfer != PhColorTransfer::Sdr;
+    picture.passes = _is3d && format.passes;
     _feed = PhCameraFeed::acquire(_sceneId, _cameraId, format.width,
                                   format.height, picture);
   }
+
+  // Whether it holds more than colours (PhMoviePasses).
+  bool hasPasses() const { return _is3d; }
+  // Of the last step; null without.
+  PhViewPasses *passes() const { return _feed ? _feed->passes() : nullptr; }
 
   // A 2D scene blends onto its background, which scales the colour.
   bool isPremultiplied() const { return !_is3d; }
@@ -265,6 +272,34 @@ public:
 
   const uint8_t *pixels() const { return _pixels.data(); }
 
+  // What the picture drawn last holds besides, the movement as over
+  // `seconds`: how long a frame is.
+  bool takePasses(PhGpuDevice &device, PhViewPasses *passes, double seconds) {
+    if (!passes || !passes->distances() || !passes->normals())
+      return false;
+    std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
+    _distances.resize(_pixels.size() / _pixelBytes * 4);
+    _normals.resize(_distances.size());
+    auto distances = device.acquireCommandBuffer();
+    if (!distances ||
+        !passes->distances()->download(*distances, _distances.data()))
+      return false;
+    auto normals = device.acquireCommandBuffer();
+    if (!normals || !passes->normals()->download(*normals, _normals.data()))
+      return false;
+    const float longer = passes->seconds() > 0.0
+                             ? static_cast<float>(seconds / passes->seconds())
+                             : 0.0f;
+    for (size_t i = 0; i < _distances.size(); i += 4) {
+      if (_distances[i + 3] <= 0.0f)
+        _distances[i] = PhMoviePasses::Far;
+      _distances[i + 1] *= longer;
+      _distances[i + 2] *= longer;
+    }
+    return true;
+  }
+  PhMoviePasses passes() const { return {_distances.data(), _normals.data()}; }
+
   // Whether anything in the picture read last is see-through.
   bool isSeeThrough() const {
     if (_pixelBytes == 4) {
@@ -288,6 +323,8 @@ private:
   bool _alpha = false;
   size_t _pixelBytes = 4;
   std::vector<uint8_t> _pixels;
+  std::vector<float> _distances;
+  std::vector<uint16_t> _normals;
 };
 
 // What brings in a world that does not wait for a frame.
@@ -410,6 +447,11 @@ PhDiagnostic phRenderMovie(
   format.firstFrame = first;
   if (std::string why; !codec->accept(path, format, why))
     return failed(why);
+  format.passes = settings.passes;
+  if (format.passes && !codec->takesPasses(path))
+    return failed("only an .exr holds depth, normals and motion");
+  if (format.passes && !view.hasPasses())
+    return failed("only a 3D scene's camera has depth, normals and motion");
 
   const int samples =
       std::clamp(settings.samples, 1, PhMovieRenderSettings::MostSamples);
@@ -442,9 +484,11 @@ PhDiagnostic phRenderMovie(
     const auto length = static_cast<double>(
         elapsed(frame + 2, format.frameRate, 1'000'000'000) - moment);
     const bool wanted = frame >= first;
-    if (frame == first)
+    // Movement is told by the frame before, so that is looked at as well.
+    if (frame == first || (format.passes && frame + 1 == first))
       view.open(format);
     bool drawn = true;
+    bool hasPasses = true;
     for (int i = 0; i < samples && drawn; ++i) {
       PhShowClock::drive(moment + std::llround(length * open * i / samples));
       if (samples > 1)
@@ -455,6 +499,11 @@ PhDiagnostic phRenderMovie(
       step(engine, resources);
       if (wanted)
         drawn = reader.take(*device, view, i, samples);
+      // Of one picture, not of all: the mean of a near thing and one behind it
+      // is at neither.
+      if (wanted && format.passes && i == samples / 2)
+        hasPasses = reader.takePasses(*device, view.passes(),
+                                      1.0 / format.frameRate.toFps());
     }
 
     if (wanted) {
@@ -473,6 +522,13 @@ PhDiagnostic phRenderMovie(
         error = "the picture could not be drawn";
         break;
       }
+      if (!hasPasses) {
+        error = "there is no depth of what this camera sees; one whose lens "
+                "bends its picture has none";
+        break;
+      }
+      if (format.passes)
+        writer->givePasses(reader.passes());
       seeThrough = seeThrough || (format.alpha && reader.isSeeThrough());
       if (!writer->writeFrame(reader.pixels())) {
         error = writer->error();

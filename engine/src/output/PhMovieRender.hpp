@@ -39,6 +39,9 @@ struct PhMovieRenderSettings {
   // canvas whose background is. Without, that is black, or the 3D scene's
   // clear colour.
   bool alpha = false;
+  // What a 3D camera's picture holds besides its colours, in a file that takes
+  // it (PhMoviePasses): how far things are, how they move, which way they face.
+  bool passes = false;
   // How many pictures each frame is the mean of. More take as many times as
   // long; what moves is then blurred as it is by a shutter, whatever it is, and
   // the edges a 3D camera sees are smooth. Everything is stepped as often, so

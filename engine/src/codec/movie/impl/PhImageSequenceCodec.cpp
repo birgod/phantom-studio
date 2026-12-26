@@ -91,10 +91,18 @@ private:
   uint64_t _bytes = 0;
 };
 
+// All there is of a frame.
+struct Frame {
+  std::vector<uint8_t> pixels;
+  std::vector<float> distances;
+  std::vector<uint16_t> normals;
+};
+
 // Whatever the picture is written as, on a thread of its own: empty, or why it
 // was not.
 std::string writePng(const std::string &name, const PhMovieFormat &format,
-                     const std::vector<uint8_t> &pixels) {
+                     const Frame &frame) {
+  const std::vector<uint8_t> &pixels = frame.pixels;
   const size_t count = pixels.size() / 4;
   PhImage image(format.width, format.height,
                 format.alpha ? PhPixelFormat::RGBA8 : PhPixelFormat::RGB8);
@@ -116,10 +124,23 @@ std::string writePng(const std::string &name, const PhMovieFormat &format,
 }
 
 std::string writeExr(const std::string &name, const PhMovieFormat &format,
-                     const std::vector<uint8_t> &pixels) {
-  const PhByteArray bytes =
-      phEncodeExr({pixels.data(), format.width, format.height, format.alpha,
-                   format.frameRate});
+                     const Frame &frame) {
+  PhExrPicture picture{frame.pixels.data(), format.width, format.height,
+                       format.alpha, format.frameRate};
+  // Named as compositing programs name them.
+  constexpr const char *kDistances[] = {"Z", "backward.u", "backward.v"};
+  constexpr const char *kNormals[] = {"N.X", "N.Y", "N.Z"};
+  for (size_t i = 0; i < 3; ++i) {
+    if (!frame.distances.empty())
+      picture.others.push_back(
+          {kDistances[i], true,
+           reinterpret_cast<const uint8_t *>(frame.distances.data() + i), 16});
+    if (!frame.normals.empty())
+      picture.others.push_back(
+          {kNormals[i], false,
+           reinterpret_cast<const uint8_t *>(frame.normals.data() + i), 8});
+  }
+  const PhByteArray bytes = phEncodeExr(picture);
   std::ofstream file(PhFilePath::fromUtf8(name),
                      std::ios::binary | std::ios::trunc);
   file.write(reinterpret_cast<const char *>(bytes.data()),
@@ -152,17 +173,28 @@ public:
       settleOne();
     if (!_error.empty())
       return false;
-    const size_t size =
-        static_cast<size_t>(_format.width) *
-        static_cast<size_t>(_format.height) *
-        static_cast<size_t>(phMovieBytesPerPixel(_format));
-    std::vector<uint8_t> picture(pixels, pixels + size);
+    const size_t size = static_cast<size_t>(_format.width) *
+                        static_cast<size_t>(_format.height) *
+                        static_cast<size_t>(phMovieBytesPerPixel(_format));
+    Frame frame = std::exchange(_next, {});
+    frame.pixels.assign(pixels, pixels + size);
     std::string name =
         PhFilePath::toUtf8(PhImageSequenceCodec::framePath(_path, _number++));
-    _writing.push_back(
-        std::async(std::launch::async, isExr(_path) ? writeExr : writePng,
-                   std::move(name), _format, std::move(picture)));
+    _writing.push_back(std::async(std::launch::async,
+                                  isExr(_path) ? writeExr : writePng,
+                                  std::move(name), _format, std::move(frame)));
     return true;
+  }
+
+  void givePasses(const PhMoviePasses &passes) override {
+    if (!isExr(_path))
+      return;
+    const size_t count = static_cast<size_t>(_format.width) *
+                         static_cast<size_t>(_format.height) * 4;
+    if (passes.distances)
+      _next.distances.assign(passes.distances, passes.distances + count);
+    if (passes.normals)
+      _next.normals.assign(passes.normals, passes.normals + count);
   }
 
   bool writeSound(const float *samples, int frames) override {
@@ -194,6 +226,7 @@ private:
   int64_t _number;
   std::deque<std::future<std::string>> _writing;
   SoundFile _sound;
+  Frame _next;
   std::string _error;
 };
 } // namespace
@@ -213,6 +246,10 @@ bool PhImageSequenceCodec::accept(const fs::path &path, PhMovieFormat &format,
   if (isExr(path))
     format.color = {PhColorPrimaries::BT709, PhColorTransfer::Linear};
   return true;
+}
+
+bool PhImageSequenceCodec::takesPasses(const fs::path &path) const {
+  return isExr(path);
 }
 
 fs::path PhImageSequenceCodec::framePath(const fs::path &path, int64_t number) {

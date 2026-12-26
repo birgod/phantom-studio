@@ -96,6 +96,8 @@ std::vector<std::string> argumentsFor(const Entry &entry) {
     add("--color", settings.color == PhOutputColor::Pq ? "pq" : "hlg");
   if (settings.alpha)
     args.emplace_back("--alpha");
+  if (settings.passes)
+    args.emplace_back("--passes");
   if (settings.samples > 1) {
     add("--samples", std::to_string(settings.samples));
     add("--shutter", number(settings.shutterAngle));
@@ -484,13 +486,19 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Seconds of the show to write")
       .property("bitrate", &PhMovieRenderSettings::bitrate)
       .meta(PhMeta::Description,
-            "Bits a second of an .mp4's picture; 0: what suits its size")
+            "Bits a second of an .mp4's or .mov's picture; 0: what suits its "
+            "size")
       .property("color", &PhMovieRenderSettings::color)
       .meta(PhMeta::Description,
-            "What an .mp4 carries. PQ and HLG need an encoder for HEVC Main 10")
+            "What a movie carries. PQ and HLG in an .mp4 need an encoder for "
+            "HEVC Main 10")
       .property("alpha", &PhMovieRenderSettings::alpha)
       .meta(PhMeta::Description,
-            "Keep what shows nothing see-through (.png, .exr)");
+            "Keep what shows nothing see-through (.mov, .png, .exr)")
+      .property("passes", &PhMovieRenderSettings::passes)
+      .meta(PhMeta::Description,
+            "Depth, normals and motion of a 3D scene's camera as well, in "
+            "the same file (.exr)");
 
   PhEnum<PhMovieRenderState>("MovieRenderState")
       .module("Output")

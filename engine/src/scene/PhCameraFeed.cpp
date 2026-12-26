@@ -1,6 +1,7 @@
 #include "scene/PhCameraFeed.hpp"
 
 #include "core/PhLease.hpp"
+#include "render/PhViewPasses.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
 
 #include <algorithm>
@@ -45,6 +46,7 @@ struct PhCameraFeed::Impl {
   int height = 0;
   PhCameraFeedPicture picture;
   PhLease<PhRenderTextureResource> texture;
+  std::unique_ptr<PhViewPasses> passes;
   std::atomic<uint64_t> frames{0};
 };
 
@@ -61,6 +63,8 @@ PhCameraFeed::PhCameraFeed(std::string sceneId, std::string cameraId, int width,
   if (picture.light)
     texture->setFormat(PhRenderTextureFormat::RGBA16F);
   _impl->texture = PhLease(std::move(texture));
+  if (picture.passes)
+    _impl->passes = std::make_unique<PhViewPasses>();
 }
 
 // Last out, whichever thread that is: the scene holds its feeds only for the
@@ -76,6 +80,8 @@ PhCameraFeedPicture PhCameraFeed::picture() const { return _impl->picture; }
 PhRenderTextureResource &PhCameraFeed::texture() const {
   return *_impl->texture;
 }
+
+PhViewPasses *PhCameraFeed::passes() const { return _impl->passes.get(); }
 
 bool PhCameraFeed::hasFrame() const { return _impl->frames.load() > 0; }
 void PhCameraFeed::markFrame() { ++_impl->frames; }

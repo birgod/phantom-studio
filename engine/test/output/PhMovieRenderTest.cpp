@@ -9,17 +9,20 @@
 #include "core/PhPrimitiveMesh3d.hpp"
 #include "core/PhShowClock.hpp"
 #include "gpu/PhGpuServer.hpp"
+#include "math/PhHalf.hpp"
 #include "os/PhFilePath.hpp"
 #include "output/PhMovieRenderReport.hpp"
 #include "output/PhMovieRenderServer.hpp"
 #include "render/PhPictureSample.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhUnlitMaterial3dResource.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/audio/PhAudioClipResource.hpp"
 #include "resource/media/PhMovieResource.hpp"
 #include "resource/particle/PhParticleResource.hpp"
 #include "resource/vector/PhLottieResource.hpp"
+#include "scene/3d/PhComponent3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
@@ -45,14 +48,17 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <Eigen/Core>
+#include <Eigen/Dense>
 #include <gtest/gtest.h>
 #include <miniz.h>
 
@@ -67,6 +73,9 @@ struct Written {
   PhMovieFormat format;
   std::vector<std::vector<uint8_t>> frames;
   std::vector<float> sound;
+  // Of the last frame.
+  std::vector<float> distances;
+  std::vector<uint16_t> normals;
   bool finished = false;
 };
 
@@ -78,6 +87,7 @@ public:
   size_t failsAt = SIZE_MAX;
   bool light = false; // what it asks its pictures as
   bool halfFloats = false;
+  bool isDeep = false; // whether it takes passes
 
   const char *name() const override { return "Memory"; }
   const std::vector<std::string> &extensions() const override {
@@ -90,6 +100,9 @@ public:
       format.color.transfer = PhColorTransfer::Linear;
     format.halfFloats = halfFloats;
     return true;
+  }
+  bool takesPasses(const std::filesystem::path &) const override {
+    return isDeep;
   }
   std::unique_ptr<PhMovieWriter> create(const std::filesystem::path &,
                                         const PhMovieFormat &format,
@@ -112,6 +125,13 @@ private:
           rgba, rgba + size_t(written.format.width) * written.format.height *
                            phMovieBytesPerPixel(written.format));
       return true;
+    }
+    void givePasses(const PhMoviePasses &passes) override {
+      auto &written = _codec.written;
+      const size_t count =
+          size_t(written.format.width) * written.format.height * 4;
+      written.distances.assign(passes.distances, passes.distances + count);
+      written.normals.assign(passes.normals, passes.normals + count);
     }
     bool writeSound(const float *samples, int frames) override {
       auto &sound = _codec.written.sound;
@@ -922,6 +942,137 @@ TEST_F(PhMovieRenderTest, TheEdgesACameraSeesAreSmooth) {
   EXPECT_LT(several / brightest, 0.08);
 }
 
+// Does as it is told in each step.
+class Mover : public PhComponent3d {
+public:
+  std::function<void()> move;
+
+protected:
+  void onUpdate(double) override { move(); }
+};
+
+// Where things are, how they move and which way they face, as the camera and
+// the things themselves say.
+TEST_F(PhMovieRenderTest, APictureHoldsMoreThanItsColours) {
+  constexpr const char *kRoom = "scenes/room.scene";
+  constexpr double kSpeed = 0.9; // metres a second
+  bool isFirst = true;
+  for (const bool cameraMoves : {false, true})
+    for (const int samples : {1, 4}) {
+      SCOPED_TRACE(std::format("camera {} samples {}", cameraMoves, samples));
+      if (!std::exchange(isFirst, false)) {
+        TearDown();
+        SetUp();
+      }
+      auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+      auto room = std::make_shared<PhScene3d>();
+      auto *eye = room->rootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
+      auto camera = std::make_shared<PhCameraComponent3d>();
+      eye->addComponent(camera);
+      eye->transform().setPosition({0.0f, 0.0f, -4.0f});
+      eye->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
+      PhNode3d *boxes[2];
+      for (int i = 0; i < 2; ++i) {
+        boxes[i] =
+            room->rootNode()->addChild(std::make_unique<PhNode3d>("Box"));
+        auto shape = std::make_shared<PhMeshComponent3d>();
+        shape->setMesh(
+            PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+                PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 1.0f, 0.1f))));
+        boxes[i]->addComponent(shape);
+        auto look = std::make_shared<PhMeshRendererComponent3d>();
+        // One tells its normal; of the other only its shape does.
+        if (i == 0)
+          look->setMaterialAt(0, std::make_shared<PhPbrMaterial3dResource>());
+        else
+          look->setMaterialAt(0, std::make_shared<PhUnlitMaterial3dResource>());
+        boxes[i]->addComponent(look);
+        boxes[i]->setEulerAngles({15.0f, 25.0f, 0.0f});
+      }
+      std::vector<double> steps;
+      const auto place = [&](double time) {
+        const auto along = float(kSpeed * time);
+        boxes[0]->transform().setPosition({-0.9f, 0.0f, 0.0f});
+        boxes[1]->transform().setPosition(
+            {0.9f, cameraMoves ? 0.0f : along, 0.5f});
+        if (cameraMoves)
+          eye->transform().setPosition({along, 0.0f, -4.0f});
+      };
+      auto mover = std::make_shared<Mover>();
+      mover->move = [&] {
+        steps.push_back(PhShowClock::now() * 1e-9);
+        place(steps.back());
+      };
+      room->rootNode()->addComponent(mover);
+      ASSERT_TRUE(scenes.registerScene(kRoom, room));
+      settings.scenes = {kRoom};
+      settings.width = settings.height = kSize;
+      settings.samples = samples;
+      settings.shutterAngle = 180.0;
+      settings.start = 0.1;
+      settings.duration = 0.1;
+      settings.passes = true;
+      codec->isDeep = true;
+      const PhDiagnostic result = phRenderMovie(settings);
+      ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+      const Written &written = codec->written;
+      ASSERT_EQ(written.distances.size(), size_t(kSize) * kSize * 4);
+
+      // Where a point of a box's front is in the picture at a time.
+      struct Seen {
+        double x, y, metres;
+      };
+      const auto seenAt = [&](int box, double time) {
+        place(time);
+        const Eigen::Vector4d point =
+            boxes[box]->worldMatrix().toEigen().cast<double>() *
+            Eigen::Vector4d(0.0, 0.0, -0.05, 1.0);
+        const Eigen::Vector4d at =
+            camera->getViewProjectionMatrix(1.0f).toEigen().cast<double>() *
+            point;
+        return Seen{(at.x() / at.w() * 0.5 + 0.5) * kSize,
+                    (0.5 - at.y() / at.w() * 0.5) * kSize, point.z() + 4.0};
+      };
+      const double moment = steps.at(steps.size() - samples + samples / 2);
+      for (int box = 0; box < 2; ++box) {
+        SCOPED_TRACE(box);
+        const Seen now = seenAt(box, moment);
+        const Seen was = seenAt(box, moment - 1.0 / 30.0);
+        ASSERT_GT(std::hypot(now.x - was.x, now.y - was.y),
+                  box == 0 && !cameraMoves ? -1.0 : 0.2);
+        const size_t pixel = (size_t(now.y) * kSize + size_t(now.x)) * 4;
+        const float *distances = written.distances.data() + pixel;
+        EXPECT_NEAR(distances[0], now.metres, 0.06);
+        EXPECT_NEAR(distances[1], was.x - now.x, 0.03);
+        EXPECT_NEAR(distances[2], now.y - was.y, 0.03);
+        const Eigen::Vector3f faces =
+            boxes[box]->worldMatrix().toEigen().block<3, 1>(0, 2) * -1.0f;
+        for (int axis = 0; axis < 3; ++axis)
+          EXPECT_NEAR(phHalfToFloat(written.normals[pixel + axis]), faces[axis],
+                      0.02)
+              << axis;
+      }
+      // Nothing is far off, and faces no way.
+      EXPECT_EQ(written.distances[0], PhMoviePasses::Far);
+      EXPECT_EQ(written.normals[0], 0);
+      scenes.unregisterScene(kRoom);
+    }
+}
+
+TEST_F(PhMovieRenderTest, OnlyADeepPictureOfA3DSceneHasPasses) {
+  settings.passes = true;
+  PhDiagnostic result = phRenderMovie(settings);
+  EXPECT_EQ(result.severity, PhSeverity::Error);
+  EXPECT_NE(result.message.find(".exr"), std::string::npos) << result.message;
+  TearDown();
+  SetUp();
+  settings.passes = true;
+  codec->isDeep = true;
+  result = phRenderMovie(settings);
+  EXPECT_EQ(result.severity, PhSeverity::Error);
+  EXPECT_NE(result.message.find("3D"), std::string::npos) << result.message;
+}
+
 TEST_F(PhMovieRenderTest, StoppedItEndsThere) {
   const PhDiagnostic result =
       phRenderMovie(settings, [](const PhMovieRenderProgress &progress) {
@@ -1074,4 +1225,73 @@ TEST(PhExrWriterTest, HoldsEveryHalf) {
                     pixels[(size_t(first + y) * kWidth + x) * 4 + (3 - c)]);
         }
   }
+}
+
+// More than the colours, in the order of the names, floats among halves.
+TEST(PhExrWriterTest, HoldsOtherChannelsByName) {
+  constexpr int kWidth = 5;
+  constexpr int kHeight = 3;
+  std::vector<uint16_t> pixels(size_t(kWidth) * kHeight * 4, 0x3c00);
+  std::vector<float> metres(size_t(kWidth) * kHeight * 2);
+  for (size_t i = 0; i < metres.size(); ++i)
+    metres[i] = float(i) * 1.25f;
+  PhExrPicture picture{reinterpret_cast<const uint8_t *>(pixels.data()), kWidth,
+                       kHeight};
+  picture.others = {
+      {"backward.u", true, reinterpret_cast<const uint8_t *>(&metres[1]), 8},
+      {"Z", true, reinterpret_cast<const uint8_t *>(&metres[0]), 8},
+      {"N.X", false, reinterpret_cast<const uint8_t *>(&pixels[0]), 8}};
+  const PhByteArray file = phEncodeExr(picture);
+  const uint8_t *data = file.data();
+  size_t at = 8 + sizeof("channels") + sizeof("chlist") + 4;
+  std::vector<std::string> names;
+  std::vector<int> kinds;
+  while (data[at] != 0) {
+    names.emplace_back(reinterpret_cast<const char *>(data + at));
+    at += names.back().size() + 1;
+    kinds.push_back(data[at]);
+    at += 16;
+  }
+  EXPECT_EQ(names, (std::vector<std::string>{"B", "G", "N.X", "R", "Z",
+                                             "backward.u"}));
+  EXPECT_EQ(kinds, (std::vector<int>{1, 1, 1, 1, 2, 2}));
+
+  // The one block is the last thing there is.
+  constexpr size_t kLine = kWidth * (4 * 2 + 2 * 4);
+  std::vector<uint8_t> raw(kLine * kHeight);
+  size_t block = 0;
+  for (size_t i = at; i + 8 < file.size() && block == 0; ++i) {
+    int32_t first = 0, size = 0;
+    std::memcpy(&first, data + i, 4);
+    std::memcpy(&size, data + i + 4, 4);
+    if (first == 0 && size > 0 && i + 8 + size_t(size) == file.size())
+      block = i;
+  }
+  ASSERT_GT(block, 0u);
+  const size_t size = file.size() - block - 8;
+  if (size < raw.size()) {
+    mz_ulong length = mz_ulong(raw.size());
+    ASSERT_EQ(
+        mz_uncompress(raw.data(), &length, data + block + 8, mz_ulong(size)),
+        MZ_OK);
+    for (size_t i = 1; i < raw.size(); ++i)
+      raw[i] = uint8_t(raw[i - 1] + raw[i] - 128);
+    std::vector<uint8_t> mixed(raw.size());
+    for (size_t i = 0; i < raw.size(); ++i)
+      mixed[i] = raw[(i & 1 ? (raw.size() + 1) / 2 : 0) + i / 2];
+    raw = std::move(mixed);
+  } else {
+    std::memcpy(raw.data(), data + block + 8, raw.size());
+  }
+  for (int y = 0; y < kHeight; ++y)
+    for (int x = 0; x < kWidth; ++x)
+      for (int c = 0; c < 2; ++c) {
+        float value = 0.0f;
+        std::memcpy(&value,
+                    raw.data() + size_t(y) * kLine +
+                        size_t(kWidth) * (8 + size_t(c) * 4) + size_t(x) * 4,
+                    4);
+        EXPECT_EQ(value, metres[(size_t(y) * kWidth + x) * 2 + c])
+            << x << ", " << y << ", " << c;
+      }
 }

@@ -39,11 +39,10 @@
 //                                          project's settings (Export)
 //                  [--render <file>]       draw the show into a movie,
 //                                          every frame of it however long that
-//                                          takes, and stop: .mp4, .mov (ProRes),
-//                                          or .png or .exr (linear light) for
-//                                          numbered pictures (shot.####.png)
-//                                          and a .wav.
-//                                          With it:
+//                                          takes, and stop: .mp4, .mov
+//                                          (ProRes), or .png or .exr (linear
+//                                          light) for numbered pictures
+//                                          (shot.####.png) and a .wav. With it:
 //                    --duration <seconds>  how long (needed)
 //                    [--from <seconds>]    where in the show it begins
 //                    [--view <name>]       the canvas or camera (default: the
@@ -56,6 +55,8 @@
 //                    [--color sdr|pq|hlg]  what a movie carries (default: sdr)
 //                    [--alpha]             keep what shows nothing see-through
 //                                          (.mov, .png, .exr)
+//                    [--passes]            depth, normals and motion of a 3D
+//                                          camera as well (.exr)
 //                    [--samples <count>]   each frame the mean of so many
 //                                          pictures, up to 256 (default: 1):
 //                                          smooth edges, and what moves
@@ -298,6 +299,8 @@ bool parse(int argc, char *argv[], Arguments &out) {
       }
     } else if (argument == "--alpha")
       out.render.alpha = true;
+    else if (argument == "--passes")
+      out.render.passes = true;
     else if (argument == "--install-plugin" && i + 1 < argc)
       out.installs.push_back(argv[++i]);
     else if (argument == "--disable-plugin" && i + 1 < argc)

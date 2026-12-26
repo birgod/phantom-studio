@@ -9,6 +9,7 @@
 #include <vector>
 
 class PhRenderTextureResource;
+class PhViewPasses;
 
 // A camera a feed can be asked of, as its scene last published it
 // (PhScene::feedCameras): a 3D camera or projector, a 2D camera.
@@ -36,6 +37,8 @@ struct PhCameraFeedPicture {
   bool background = false;
   // Linear light in floats, of a 3D camera, rather than an SDR signal.
   bool light = false;
+  // What the view holds besides, of a 3D camera (PhCameraFeed::passes).
+  bool passes = false;
 
   bool operator==(const PhCameraFeedPicture &) const = default;
 };
@@ -83,6 +86,10 @@ public:
   // Drawn into by the camera's scene, shown by whoever holds the feed. Enabled
   // for as long as the feed exists.
   PhRenderTextureResource &texture() const;
+  // Drawn with it where the picture asks for them; null where it does not.
+  // ⚠️ They have no texture before the first frame, nor of a camera whose lens
+  // bends its picture.
+  PhViewPasses *passes() const;
 
   // Whether the scene has drawn into it yet. Until then the texture holds
   // nothing worth showing -- a new colour target is not even cleared.

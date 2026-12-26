@@ -41,6 +41,10 @@ class PH_EDITOR_API PhMovieRenderModel : public QObject {
   Q_PROPERTY(QStringList colors READ colors NOTIFY changed)
   Q_PROPERTY(bool alpha READ alpha NOTIFY changed)
   Q_PROPERTY(bool takesAlpha READ takesAlpha NOTIFY changed)
+  // Depth, normals and motion as well, where the format and the scene have
+  // them.
+  Q_PROPERTY(bool passes READ passes NOTIFY changed)
+  Q_PROPERTY(bool takesPasses READ takesPasses NOTIFY changed)
   // How many pictures each frame is the mean of, and over how much of it.
   Q_PROPERTY(int samples READ samples NOTIFY changed)
   Q_PROPERTY(double shutterAngle READ shutterAngle NOTIFY changed)
@@ -80,6 +84,8 @@ public:
   QStringList colors() const;
   bool alpha() const { return _settings.alpha; }
   bool takesAlpha() const { return takes().alpha; }
+  bool passes() const { return _settings.passes; }
+  bool takesPasses() const;
   int samples() const { return _settings.samples; }
   double shutterAngle() const { return _settings.shutterAngle; }
   QString problem() const { return _problem; }
@@ -97,6 +103,7 @@ public:
   Q_INVOKABLE void setRate(int index);
   Q_INVOKABLE void setColor(int color);
   Q_INVOKABLE void setAlpha(bool alpha);
+  Q_INVOKABLE void setPasses(bool passes);
   Q_INVOKABLE void setSamples(int samples);
   Q_INVOKABLE void setShutterAngle(double degrees);
 
@@ -129,6 +136,7 @@ private:
     std::string id;
     bool hasPicture = false;
     double fps = 0.0;
+    bool is3d = false;
   };
   // What a format takes beyond an opaque SDR picture.
   struct Takes {

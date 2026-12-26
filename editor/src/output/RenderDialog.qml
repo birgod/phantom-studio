@@ -127,6 +127,13 @@ Rectangle {
                     checked: render.alpha
                     onToggled: render.setAlpha(checked)
                 }
+                PhCheckBox {
+                    Layout.leftMargin: root.labelWidth
+                    visible: render.takesPasses
+                    text: qsTr("Depth, normals and motion as well")
+                    checked: render.passes
+                    onToggled: render.setPasses(checked)
+                }
 
                 Heading {
                     visible: render.others.length > 0

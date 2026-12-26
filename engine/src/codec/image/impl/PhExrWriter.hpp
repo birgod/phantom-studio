@@ -4,7 +4,18 @@
 #include "core/PhFrameRate.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <string>
+#include <vector>
+
+// Something else that a picture has at each point, in the file as `name`.
+struct PhExrChannel {
+  std::string name;
+  bool isWhole = false;           // floats rather than halves
+  const uint8_t *first = nullptr; // at the first point,
+  size_t stride = 0;              // and so many bytes on at the next
+};
 
 // An OpenEXR file of half floats, ZIP-compressed: linear light on BT.709
 // primaries, 1.0 white, which is what the format takes a picture to be unless
@@ -15,6 +26,7 @@ struct PhExrPicture {
   int height = 0;
   bool alpha = false;     // keep the fourth channel
   PhFrameRatio frameRate; // of the sequence it is in; 0 for none
+  std::vector<PhExrChannel> others = {};
 };
 
 // Empty when it could not be compressed.

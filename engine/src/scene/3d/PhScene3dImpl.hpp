@@ -21,6 +21,7 @@
 #include "render/PhScreenReflections.hpp"
 #include "render/PhSkyboxRenderer.hpp"
 #include "render/PhTemporalAntialias.hpp"
+#include "render/PhViewPasses.hpp"
 #include "scene/3d/PhEditorOverlayRenderer.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhScenePointers3d.hpp"
@@ -107,6 +108,8 @@ struct PhScene3d::SceneView {
     uint32_t step = 0;                            // which picture it is
   };
   std::optional<Steadied> steadied;
+  // Filled with what it holds besides its colours.
+  PhViewPasses *passes = nullptr;
   // Null where nothing after the pass reads them.
   PhRender3dRequests *requests = nullptr;
 };

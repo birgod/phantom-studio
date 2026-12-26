@@ -31,6 +31,8 @@ struct PhMovieFormat {
   // Whether the signal is given as half floats, for a format that keeps more
   // of it than 8 bits. accept() asks for it.
   bool halfFloats = false;
+  // Whether PhMoviePasses come with each frame.
+  bool passes = false;
   // The number of the first frame, where the format numbers them.
   int64_t firstFrame = 0;
 };
@@ -59,6 +61,19 @@ phMovieColorCodes(const PhColorSpace &color) {
           wide};
 }
 
+// What a frame holds besides its colours: of the opaque things a 3D camera
+// sees, as sharp as they are. Tightly packed, as large as the picture.
+struct PhMoviePasses {
+  // Metres along the view, far off (Far) where there is nothing; how many
+  // pixels to the right and up it was the frame before; and one that means
+  // nothing.
+  const float *distances = nullptr;
+  static constexpr float Far = 1e10f;
+  // Half floats: which way it faces in the world, zero where there is nothing,
+  // and one that means nothing.
+  const uint16_t *normals = nullptr;
+};
+
 // A movie being written, on one thread. A frame's sound is given after it.
 //
 // ⚠️ Everything given is written, however long that takes: a writer that
@@ -71,6 +86,9 @@ public:
   // The next frame, as the format's colour says, tightly packed. False when
   // writing has failed.
   virtual bool writeFrame(const uint8_t *pixels) = 0;
+  // Before each frame, what it holds besides, where PhMovieFormat::passes was
+  // asked for and the codec takes them.
+  virtual void givePasses(const PhMoviePasses &) {}
   // Interleaved, in the format's channels.
   virtual bool writeSound(const float *samples, int frames) = 0;
   // The end: false when not all of it was written.
@@ -90,6 +108,10 @@ public:
   // what the format leaves it no choice in: one that holds light asks for it.
   virtual bool accept(const std::filesystem::path &path, PhMovieFormat &format,
                       std::string &error) const = 0;
+  // Whether such a file holds more than the picture (PhMoviePasses).
+  virtual bool takesPasses(const std::filesystem::path &) const {
+    return false;
+  }
   // The first file `path` has it write: another than `path` for a format that
   // is a file for each frame.
   virtual std::filesystem::path firstFile(const std::filesystem::path &path,

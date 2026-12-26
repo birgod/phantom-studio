@@ -877,7 +877,7 @@ void PhScene3d::lookThroughLocked(SceneView &view,
   const std::optional<PhPictureSample> sample = PhPictureSample::current();
   const bool blurs = effects.motionBlur && !(sample && sample->moves);
   const bool steadies = effects.temporal && !sample;
-  if (blurs || steadies || effects.reflections)
+  if (blurs || steadies || effects.reflections || view.passes)
     view.motion =
         motionOf(blurs ? &*effects.motionBlur : nullptr, _impl->cameraTracks,
                  camera, contentTime(), 1.0 / std::max(resolvedFps(), 1.0f),
@@ -1127,7 +1127,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   const bool mirrors = view.reflections && view.motion &&
                        view.shadingMode == PhShadingMode::Full && !target.tile;
   // What is done to the finished picture, or by its depth.
-  const bool isWorkedOn = view.focus || moves || view.steadied || mirrors;
+  const bool isWorkedOn =
+      view.focus || moves || view.steadied || mirrors || view.passes;
 
   // Not a face of a panorama: each would end at its own edges.
   if (const auto &occlusion = _impl->frameEffects.ambientOcclusion;
@@ -1293,7 +1294,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     const auto lines =
         moved.empty() ? std::nullopt
                       : phViewLines(view.viewProjection, view.cameraPosition);
-    if (lines && (moves || view.steadied)) {
+    if (lines && (moves || view.steadied || view.passes)) {
       if (!_impl->motionPicture)
         _impl->motionPicture = std::make_unique<PhMotionPicture>();
       PhMotionView seen;
@@ -1307,6 +1308,24 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
             for (auto *component : moved)
               component->renderMotion3d(commandBuffer, seen);
           });
+    }
+    if (view.passes) {
+      const PhOcclusionRenderData *const occlusion = lighting.occlusion;
+      lighting.occlusion = nullptr;
+      lighting.drawsSeen = true;
+      lit.clear();
+      PhRender3dContext seen = context;
+      seen.projectors = nullptr;
+      seen.sampleCount = PhGpuSampleCount::Count1;
+      seen.requests = nullptr;
+      view.passes->render(commandBuffer, view.viewProjection,
+                          view.cameraPosition, static_cast<int>(viewport.w),
+                          static_cast<int>(viewport.h), *view.motion,
+                          context.time - view.motion->previousTime,
+                          movedPicture, [&] { drawOpaque(seen); });
+      lighting.drawsSeen = false;
+      lighting.occlusion = occlusion;
+      lit.clear();
     }
     if (context.sceneDepth && view.steadied) {
       if (!_impl->temporal)
@@ -1676,7 +1695,8 @@ void PhScene3d::renderCameraFeeds(PhGpuCommandBuffer &commandBuffer) {
     // Not cleared to the scene's colour unless asked: a feed is a layer, and
     // where the camera sees nothing the layers beneath show through -- as they
     // do through a render texture, which is transparent unless told otherwise.
-    if (renderCameraIntoLocked(commandBuffer, *camera, feed->texture()))
+    if (renderCameraIntoLocked(commandBuffer, *camera, feed->texture(),
+                               /*withProjectors=*/true, feed->passes()))
       feed->markFrame();
   }
 }
@@ -1684,7 +1704,8 @@ void PhScene3d::renderCameraFeeds(PhGpuCommandBuffer &commandBuffer) {
 bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
                                        PhCameraComponent3d &camera,
                                        PhRenderTextureResource &target,
-                                       bool withProjectors) {
+                                       bool withProjectors,
+                                       PhViewPasses *passes) {
   auto *cam = &camera;
   auto *rt = &target;
   {
@@ -1761,6 +1782,9 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     // scene: a grid placed in a scene is meant to be seen as the camera sees
     // it.
     view.withOverlay = warp != nullptr;
+    // Bent, the picture is not where these would say.
+    if (withProjectors && !warp)
+      view.passes = passes;
     // A projector throws its picture through a lens of its own.
     if (withProjectors)
       lookThroughLocked(view, *cam, into.color->width(), into.color->height());

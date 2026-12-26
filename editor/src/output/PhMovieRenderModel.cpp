@@ -62,7 +62,7 @@ void PhMovieRenderModel::prepare(const QString &sceneAsset) {
     if (!info.plays)
       continue;
     _open.push_back({info.name, info.id, !server().views(info.name).empty(),
-                     info.targetFps});
+                     info.targetFps, info.type == PhScene::SceneType::Scene3D});
   }
   std::ranges::sort(_open, {}, [](const Scene &scene) {
     return nameOf(scene.asset).toLower();
@@ -104,6 +104,7 @@ void PhMovieRenderModel::readScene() {
   _settings = server().settingsFor(shown[_scene]->asset);
   _settings.color = before.color;
   _settings.alpha = before.alpha;
+  _settings.passes = before.passes;
   _settings.samples = before.samples;
   _settings.shutterAngle = before.shutterAngle;
   _views = server().views(shown[_scene]->asset);
@@ -256,6 +257,8 @@ void PhMovieRenderModel::settle() {
     _settings.color = PhOutputColor::Sdr;
   if (!can.alpha)
     _settings.alpha = false;
+  if (!takesPasses())
+    _settings.passes = false;
 
   std::string why;
   PhMovieFormat format = movieFormat();
@@ -357,6 +360,17 @@ void PhMovieRenderModel::setColor(int color) {
 
 void PhMovieRenderModel::setAlpha(bool alpha) {
   _settings.alpha = alpha;
+  settle();
+}
+
+bool PhMovieRenderModel::takesPasses() const {
+  const auto *codec = PhMovieCodecFor(extension());
+  return codec && _scene >= 0 && pictures()[_scene]->is3d &&
+         codec->takesPasses(PhFilePath::fromUtf8(_settings.file));
+}
+
+void PhMovieRenderModel::setPasses(bool passes) {
+  _settings.passes = passes;
   settle();
 }
 

@@ -29,6 +29,7 @@ class PhNode3d;
 class PhPhysicsWorldComponent3d;
 class PhCameraComponent3d;
 class PhLightComponent3d;
+class PhViewPasses;
 class PhPanoramaRenderer;
 class PhPanoramicCameraComponent3d;
 class PhRenderTextureResource;
@@ -399,5 +400,6 @@ private:
   bool renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
                               PhCameraComponent3d &camera,
                               PhRenderTextureResource &target,
-                              bool withProjectors = true);
+                              bool withProjectors = true,
+                              PhViewPasses *passes = nullptr);
 };

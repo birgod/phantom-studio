@@ -3149,6 +3149,7 @@ type Output.MovieRenderSettings
   property file: string
   property frameRate: double
   property height: int
+  property passes: bool
   property scenes: List<string>
   property start: double
   property view: string
