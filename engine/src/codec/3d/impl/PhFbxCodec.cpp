@@ -198,6 +198,13 @@ float mapReal(const ufbx_material_map &map, float fallback) {
   return map.has_value ? static_cast<float>(map.value_real) : fallback;
 }
 
+// 3ds Max may have how glossy something is instead of how rough.
+float roughnessOf(const ufbx_material_map &roughness,
+                  const ufbx_material_map &glossiness, float fallback) {
+  return glossiness.has_value ? 1.0f - mapReal(glossiness, 0.0f)
+                              : mapReal(roughness, fallback);
+}
+
 PhColor mapColor(const ufbx_material_map &map, const PhColor &fallback) {
   if (!map.has_value)
     return fallback;
@@ -260,7 +267,7 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
 
   result.baseMetalness = mapReal(pbr.metalness, 0.0f);
   result.baseDiffuseRoughness = mapReal(pbr.diffuse_roughness, 0.0f);
-  result.specularRoughness = mapReal(pbr.roughness, 0.5f);
+  result.specularRoughness = roughnessOf(pbr.roughness, pbr.glossiness, 0.5f);
   result.specularWeight = mapReal(pbr.specular_factor, 1.0f);
   result.specularIor = mapReal(pbr.specular_ior, 1.5f);
   result.specularColor =
@@ -272,10 +279,8 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
       mapReal(pbr.specular_rotation, 0.0f) * -360.0f;
 
   result.coatWeight = mapReal(pbr.coat_factor, 0.0f);
-  // 3ds Max may have how glossy it is instead.
-  result.coatRoughness = pbr.coat_glossiness.has_value
-                             ? 1.0f - mapReal(pbr.coat_glossiness, 0.0f)
-                             : mapReal(pbr.coat_roughness, 0.1f);
+  result.coatRoughness =
+      roughnessOf(pbr.coat_roughness, pbr.coat_glossiness, 0.1f);
   result.coatIor = mapReal(pbr.coat_ior, 1.5f);
 
   // Where a shader has only the colour, ufbx says whether that is any.

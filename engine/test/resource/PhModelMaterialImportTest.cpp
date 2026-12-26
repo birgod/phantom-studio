@@ -1185,6 +1185,54 @@ Objects:  {
   EXPECT_EQ(result.materials[5].coatRoughnessMap, -1);
 }
 
+// 3ds Max's materials may have how glossy they are under the name of roughness.
+TEST(PhModelMaterialImport, FbxGlossinessIsTurnedIntoRoughness) {
+  const auto property = [](const std::string &name, const std::string &value) {
+    return "  P: \"3dsMax|" + name + "\", \"Float\", \"\", \"A\"," + value +
+           "\n";
+  };
+  const auto material = [&](int id, const std::string &name,
+                            const std::string &a, const std::string &b,
+                            const std::string &rest) {
+    return "Material: " + std::to_string(id) + ", \"Material::" + name +
+           "\", \"\" {\n Properties70:  {\n"
+           "  P: \"3dsMax|ClassIDa\", \"int\", \"Integer\", \"\"," +
+           a + "\n  P: \"3dsMax|ClassIDb\", \"int\", \"Integer\", \"\"," + b +
+           "\n" + rest + " }\n}\n";
+  };
+  const auto physical = [&](int id, const std::string &name,
+                            const std::string &rest) {
+    return material(id, name, "1030429932", "-559038463",
+                    property("Parameters|roughness", "0.8") + rest);
+  };
+  ModelFixture fixture;
+  const std::string path = fixture.write(
+      "glossy.fbx",
+      R"(; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+ FBXHeaderVersion: 1003
+ FBXVersion: 7400
+}
+Objects:  {
+)" + physical(30, "Rough", property("Parameters|roughness_inv", "0")) +
+          physical(31, "Glossy", property("Parameters|roughness_inv", "1")) +
+          // Those for games, where 1 says glossy and 2 rough.
+          material(32, "Glossy PBR", "-804315648", "31173939",
+                   property("main|glossiness", "0.7") +
+                       property("main|useGlossiness", "1")) +
+          material(33, "Rough PBR", "-804315648", "-1099438848",
+                   property("main|roughness", "0.7") +
+                       property("main|useGlossiness", "2")) +
+          "}\n");
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "fbx", result));
+  ASSERT_EQ(result.materials.size(), 4u);
+  EXPECT_NEAR(result.materials[0].specularRoughness, 0.8f, 1e-6f);
+  EXPECT_NEAR(result.materials[1].specularRoughness, 0.2f, 1e-6f);
+  EXPECT_NEAR(result.materials[2].specularRoughness, 0.3f, 1e-6f);
+  EXPECT_NEAR(result.materials[3].specularRoughness, 0.7f, 1e-6f);
+}
+
 // Cloth and brushed metal, which other programs have a texture for each number
 // of: 3ds Max's OpenPBR and Physical Material.
 TEST(PhModelMaterialImport, FbxClothAndBrushedMetalTexturesReachTheMaterial) {
