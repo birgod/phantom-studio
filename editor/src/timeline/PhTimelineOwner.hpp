@@ -56,7 +56,8 @@ bool hasShown(PhObject *owner);
 PhTimeline timelineOf(PhObject *owner);
 // What is to be set for the owner to have what `edit` makes of its timeline;
 // nothing when that says that it changed nothing. A timeline is taken whole, by
-// the asset when one plays; a clip takes back its keys and its length.
+// the asset when one plays; a clip takes back its length, or its keys and with
+// them the length when one was put past it.
 using Edit = std::function<bool(PhScene &, PhTimeline &)>;
 std::vector<PhScenePropertyEdit> edited(PhScene &scene, PhObject *owner,
                                         const Edit &edit);

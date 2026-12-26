@@ -22,11 +22,18 @@ namespace PhClipTimeline {
 PH_EDITOR_API PhTimeline of(const PhAnimationClip &clip,
                             const PhAnimationHost *host);
 
-// The clip that `edited` says, an edit of of(`clip`, `host`): the keys, the
+// That, for an edit of its keys: where the clip's length is set each track's
+// animation has it too, and so becomes longer for a key that is put past it
+// (PhTimelineClip::reachTo).
+PH_EDITOR_API PhTimeline toEdit(const PhAnimationClip &clip,
+                                const PhAnimationHost *host);
+
+// The clip that `edited` says, an edit of toEdit(`clip`, `host`): the keys, the
 // length, a track pointed at another object, or one put after them for an
-// object of its own (objectTrack). None for what a clip cannot hold: a track
-// away, a clip moved along, an object the host's paths do not reach or that
-// another track is for.
+// object of its own (objectTrack). A length that is set and that the edit left
+// alone reaches as far as a track has become long. None for what a clip cannot
+// hold: a track away, a clip moved along, an object the host's paths do not
+// reach or that another track is for.
 PH_EDITOR_API std::optional<PhAnimationClip> edited(const PhAnimationClip &clip,
                                                     const PhAnimationHost *host,
                                                     PhScene &scene,

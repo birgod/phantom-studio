@@ -102,6 +102,18 @@ double clipsEnd(const PhTimeline &timeline) {
   return end;
 }
 
+double keysEnd(const PhTimeline &timeline) {
+  double end = 0.0;
+  for (const auto &track : timeline.tracks())
+    for (const auto &clip : track.clips)
+      for (const PhAnimationTrack &property : clip.animation.tracks())
+        end = std::max(end,
+                       clip.start +
+                           (property.endTime() - clip.from) /
+                               (clip.timeScale > 1e-9 ? clip.timeScale : 1.0));
+  return end;
+}
+
 bool setClip(PhTimeline &timeline, int track, int clip, double start,
              double duration, const std::string &reference) {
   auto tracks = timeline.tracks();

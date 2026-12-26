@@ -1327,8 +1327,9 @@ void PhTimelineModel::takeBeatsFromClock() {
 }
 
 void PhTimelineModel::fitDurationToClips() {
-  postTimelineEdit([](PhScene &, PhTimeline &tl) {
-    const double end = PhTimelineEdits::clipsEnd(tl);
+  postTimelineEdit([ofClip = _snapshot.showsClip](PhScene &, PhTimeline &tl) {
+    const double end =
+        ofClip ? PhTimelineEdits::keysEnd(tl) : PhTimelineEdits::clipsEnd(tl);
     if (end <= 0.0 || tl.duration() == end)
       return false;
     tl.setDuration(end);

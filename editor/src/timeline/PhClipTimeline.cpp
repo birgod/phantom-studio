@@ -5,6 +5,7 @@
 #include <scene/PhAnimationHost.hpp>
 #include <scene/PhScene.hpp>
 
+#include <algorithm>
 #include <set>
 #include <string>
 #include <vector>
@@ -63,6 +64,15 @@ PhTimeline of(const PhAnimationClip &clip, const PhAnimationHost *host) {
   return timeline;
 }
 
+PhTimeline toEdit(const PhAnimationClip &clip, const PhAnimationHost *host) {
+  PhTimeline timeline = of(clip, host);
+  auto tracks = timeline.tracks();
+  for (PhTimelineTrack &track : tracks)
+    track.clips[0].animation.setDuration(clip.duration());
+  timeline.setTracks(std::move(tracks));
+  return timeline;
+}
+
 std::optional<PhAnimationClip> edited(const PhAnimationClip &clip,
                                       const PhAnimationHost *host,
                                       PhScene &scene,
@@ -74,6 +84,7 @@ std::optional<PhAnimationClip> edited(const PhAnimationClip &clip,
 
   std::vector<PhAnimationTrack> all;
   std::set<std::string> taken;
+  double length = edited.duration();
   for (size_t i = 0; i < tracks.size(); ++i) {
     const PhTimelineTrack &track = tracks[i];
     const bool isNew = i >= before.tracks().size();
@@ -88,7 +99,11 @@ std::optional<PhAnimationClip> edited(const PhAnimationClip &clip,
         return std::nullopt;
       nodePath = *path;
     }
-    const auto &keyed = track.clips[0].animation.tracks();
+    const PhAnimationClip &animation = track.clips[0].animation;
+    // One put there for the edit has no length, and is as long as its keys.
+    if (clip.duration() > 0.0 && edited.duration() == clip.duration())
+      length = std::max(length, animation.effectiveDuration());
+    const auto &keyed = animation.tracks();
     // The host's own track is there without a key, and in nobody's way.
     if (!keyed.empty() && !taken.insert(nodePath).second)
       return std::nullopt;
@@ -100,7 +115,7 @@ std::optional<PhAnimationClip> edited(const PhAnimationClip &clip,
   }
   PhAnimationClip out = clip;
   out.setTracks(std::move(all));
-  out.setDuration(edited.duration());
+  out.setDuration(length);
   return out;
 }
 

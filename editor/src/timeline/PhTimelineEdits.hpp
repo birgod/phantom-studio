@@ -21,6 +21,8 @@ namespace PhTimelineEdits {
 double clipEnd(const PhTimeline &timeline, int track, int clip);
 // Where the last clip of any track ends: what "fit" sets the duration to.
 double clipsEnd(const PhTimeline &timeline);
+// And where the last key of any clip is, whatever the clip's length.
+double keysEnd(const PhTimeline &timeline);
 
 // The music it is arranged to (PhTimeline::tempo and what goes with it), each
 // held to what a timeline takes.

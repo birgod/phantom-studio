@@ -235,18 +235,23 @@ std::vector<PhScenePropertyEdit> edited(PhScene &scene, PhObject *owner,
     return {};
   const auto now = clip->clip();
   const auto *host = dynamic_cast<PhAnimationHost *>(owner);
-  PhTimeline timeline = PhClipTimeline::of(*now, host);
+  PhTimeline timeline = PhClipTimeline::toEdit(*now, host);
   if (!edit(scene, timeline))
     return {};
   const auto keyed = PhClipTimeline::edited(*now, host, scene, timeline);
   if (!keyed)
     return {};
   const PhRef<PhObject> target(clip.get());
+  std::vector<PhScenePropertyEdit> edits;
   if (keyed->duration() != now->duration())
-    return {{target, "duration", PhVariant(keyed->duration())}};
-  return {{target, "tracks",
-           PhVariant(std::make_shared<std::vector<PhAnimationTrack>>(
-               keyed->tracks()))}};
+    edits.push_back({target, "duration", PhVariant(keyed->duration())});
+  // Its length alone was edited.
+  if (timeline.duration() != now->duration())
+    return edits;
+  edits.push_back({target, "tracks",
+                   PhVariant(std::make_shared<std::vector<PhAnimationTrack>>(
+                       keyed->tracks()))});
+  return edits;
 }
 
 } // namespace PhTimelineOwner

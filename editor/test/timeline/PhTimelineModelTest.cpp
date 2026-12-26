@@ -893,6 +893,76 @@ TEST_F(PhTimelineModelTest, KeysAreCopiedBetweenATimelineAndAClip) {
   EXPECT_EQ(keys[1].toMap()["time"].toDouble(), 3.0);
 }
 
+// A clip whose length is set is as long as the keys that are put past it, and
+// takes that back with them.
+TEST_F(PhTimelineModelTest, AClipIsMadeLongerForAKeyPastItsEnd) {
+  PhAnimationClip slide = positionClip();
+  slide.setDuration(3.0);
+  slide.setKeyframe("position", "Vector3f", 0,
+                    PhKeyframe(5.0, 20.0, PhKeyInterp::Linear)); // never played
+  const auto clip = clipAsset(slide, "Slide");
+  animationOn(cube)->setClip(clip);
+  auto *arm = scene->createNode("Arm");
+  arm->moveNodeTo(*cube);
+  open();
+  select(cube);
+  const size_t steps = commands->cursorPosition();
+  const auto undo = [&] {
+    commands->undo();
+    settle();
+    EXPECT_EQ(commands->cursorPosition(), steps) << "one step";
+    EXPECT_EQ(clip->duration(), 3.0);
+    EXPECT_EQ(keysIn(clip->tracks(), "position"),
+              (Keys{{0.0, 0.0}, {2.0, 10.0}, {5.0, 20.0}}));
+  };
+
+  model.moveKeys({keyRef(0, "position", 2.0)}, 0.5);
+  settle();
+  EXPECT_EQ(clip->duration(), 3.0) << "it is within";
+  undo();
+  model.moveKeys({keyRef(0, "position", 2.0)}, 2.0);
+  settle();
+  EXPECT_EQ(clip->duration(), 4.0);
+  EXPECT_EQ(model.duration(), 4.0);
+  model.setPlayhead(4.0);
+  settle();
+  EXPECT_NEAR(cube->transform().position().x(), 10.0f, 1e-3f) << "played";
+  undo();
+  // What was past the end is not brought back into it.
+  model.moveKeys({keyRef(0, "position", 0.0), keyRef(0, "position", 5.0)}, 0.5);
+  settle();
+  EXPECT_EQ(clip->duration(), 3.0);
+  undo();
+
+  model.setPlayhead(4.5);
+  model.addKey(0, "scale");
+  settle();
+  EXPECT_EQ(clip->duration(), 4.5);
+  undo();
+  // On a track that is made for it.
+  model.setAutoKey(true);
+  settle();
+  place(arm, 3.0f);
+  EXPECT_EQ(keysIn(clip->tracks(), "Arm:position").size(), 2u);
+  EXPECT_EQ(clip->duration(), 4.5);
+  model.setAutoKey(false);
+  undo();
+
+  // The length itself is what it is set to, and of its keys when asked.
+  model.setTimelineDuration(1.0);
+  settle();
+  EXPECT_EQ(clip->duration(), 1.0);
+  model.fitDurationToClips();
+  settle();
+  EXPECT_EQ(clip->duration(), 5.0);
+  model.setTimelineDuration(0.0);
+  settle();
+  model.moveKeys({keyRef(0, "position", 5.0)}, 2.0);
+  settle();
+  EXPECT_EQ(clip->duration(), 0.0) << "up to the last key";
+  EXPECT_EQ(clip->length(), 7.0);
+}
+
 // A clip that came with a model is shown, and edited as a copy.
 TEST_F(PhTimelineModelTest, AModelsClipIsEditedAsACopy) {
   auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
