@@ -70,9 +70,7 @@ private:
     if (node.path.steps.empty())
       return;
     const auto paintOf = [&](const PhVectorDocument::Paint &paint) {
-      Canvas::Paint result{static_cast<const PhVectorPaint &>(paint)};
-      result.focal = paint.focal;
-      result.focalRadius = paint.focalRadius;
+      Canvas::Paint result{paint};
       result.opacity = opacity;
       return result;
     };

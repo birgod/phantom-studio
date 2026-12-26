@@ -4,6 +4,7 @@
 #include "core/PhGradient.hpp"
 #include "core/PhOutlines.hpp"
 #include "core/PhVectorPath.hpp"
+#include "core/PhVectorPicture.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhVectorShape2d.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
@@ -34,7 +35,8 @@ class PH_API PhShapeLayerComponent : public PhLayerComponent,
                                      public PhMaterialProvider2d {
 public:
   enum class Kind : uint8_t { Rectangle, Ellipse, Polygon, Star, Path };
-  enum class Fill : uint8_t { None, Solid, Linear, Radial };
+  enum class Fill : uint8_t { None, Solid, Linear, Radial, Angular };
+  using Spread = PhVectorPaint::Spread;
   // Auto is round at the ends of the line and flat at those of its dashes.
   enum class Cap : uint8_t { Auto, Round, Flat, Square };
   using Join = PhOutlines::Pen::Join;
@@ -75,16 +77,29 @@ public:
   Fill fill() const;
   void setFill(Fill fill);
   bool hasGradient() const;
+  bool isGradientRound() const;
+  bool hasGradientEnds() const;
   PhColor fillColor() const;
   void setFillColor(const PhColor &c);
   PhGradient fillGradient() const;
   void setFillGradient(const PhGradient &gradient);
   // Where the gradient begins and ends, in the layer's (0, 0)-(1, 1), Y up. A
-  // radial one is a circle in pixels, from its middle to its rim.
+  // radial one is a circle in pixels, from its middle to its rim, and an
+  // angular one goes round its start, from the way to its end on.
   PhVector2f gradientStart() const;
   void setGradientStart(const PhVector2f &at);
   PhVector2f gradientEnd() const;
   void setGradientEnd(const PhVector2f &at);
+  // Of a radial one, where the colours start: from its middle on, in its
+  // radius, X the way to its end and Y to the left of that.
+  PhVector2f gradientFocus() const;
+  void setGradientFocus(const PhVector2f &at);
+  // How far a radial or an angular one reaches to its sides, in its radius.
+  float gradientAspect() const;
+  void setGradientAspect(float aspect);
+  // What a linear or a radial one does past its ends.
+  Spread gradientSpread() const;
+  void setGradientSpread(Spread spread);
 
   // The path, which also carries the fade of any kind.
   const PhVectorShape2d &vectorShape() const;

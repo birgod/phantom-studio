@@ -258,6 +258,9 @@ struct Paint {
   const Value *color = nullptr, *opacity = nullptr;
   const Value *start = nullptr, *end = nullptr, *stops = nullptr;
   size_t stopCount = 0;
+  // Radial: where it starts, in percent of the way from its middle to its rim,
+  // and by how many degrees that is beside the way to its end.
+  const Value *away = nullptr, *beside = nullptr;
   PhOutlines::Rule rule = PhOutlines::Rule::NonZero;
   const Value *width = nullptr;
   std::vector<const Value *> dashes;
@@ -2215,10 +2218,8 @@ private:
       made.stops = value(gradient["k"], 0);
       if (made.stops->count() < 4)
         made.stops = keep(Value(Numbers{0.0, 1.0, 1.0, 1.0}));
-      if (const Value *away = value(item["h"], 1);
-          made.fill == Fill::Radial &&
-          (away->moves() || away->at(0.0, 0) != 0.0))
-        note("A gradient that starts beside its middle starts there.");
+      made.away = value(item["h"], 1);
+      made.beside = value(item["a"], 1);
     } else {
       made.color = value(item["c"], 3);
     }
@@ -2779,6 +2780,58 @@ private:
             of(paint.opacity, clock, 0, 0.01)};
   }
 
+  // Where a gradient is where the shape is. What is between the two may stretch
+  // it: the circle of a radial one is an ellipse then.
+  struct GradientPlace {
+    PhVector2f start, end;        // as the file has them
+    PhVector2f focus{0.0f, 0.0f}; // as the property has it
+    float aspect = 1.0f;
+  };
+  static GradientPlace placeOf(const Paint &paint, double frame) {
+    const auto f = [](double number) { return static_cast<float>(number); };
+    const PhVectorTransform m = paint.back.at(frame);
+    const auto turned = [&](const PhVector2f &p) {
+      return PhVector2f(m[0] * p.x() + m[2] * p.y(),
+                        m[1] * p.x() + m[3] * p.y());
+    };
+    const PhVector2f start(f(paint.start->at(frame, 0)),
+                           f(paint.start->at(frame, 1)));
+    const PhVector2f way(f(paint.end->at(frame, 0)) - start.x(),
+                         f(paint.end->at(frame, 1)) - start.y());
+    GradientPlace made;
+    made.start = PhVectorTransforms::moved(m, start);
+    made.end = made.start + turned(way);
+    const float length = way.norm();
+    const auto back = inverted(m);
+    if (!(length > 0.0f) || !back)
+      return made;
+    if (paint.fill == Fill::Linear) {
+      // What has one colour stays a line, and it goes across those.
+      const PhVectorTransform &b = *back;
+      const PhVector2f across(b[0] * way.x() + b[1] * way.y(),
+                              b[2] * way.x() + b[3] * way.y());
+      made.end = made.start + across * (length * length / across.squaredNorm());
+      return made;
+    }
+    auto [axis, radii] = ellipseOf(m);
+    const PhVector2f to = turned(way);
+    if (keepsCircles(m))
+      axis = to.normalized();
+    else if (axis.dot(to) < 0.0f)
+      axis = -axis;
+    made.end = made.start + axis * (radii.x() * length);
+    made.aspect = radii.y() / radii.x();
+    const double turn = paint.beside->at(frame, 0) / kDegrees;
+    const float c = f(std::cos(turn)), s = f(std::sin(turn));
+    const PhVector2f focus = turned(
+        PhVector2f(way.x() * c - way.y() * s, way.x() * s + way.y() * c) *
+        (f(paint.away->at(frame, 0)) * 0.01f / length));
+    // Its second number goes to the left, seen with Y up.
+    made.focus = {focus.dot(axis) / radii.x(),
+                  focus.dot(PhVector2f(axis.y(), -axis.x())) / radii.y()};
+    return made;
+  }
+
   // `gradient`: what the property is called on that component.
   void gradientOn(PhObject &on, const char *gradient, const Paint &paint,
                   const Box &box) {
@@ -2806,31 +2859,60 @@ private:
                    },
                    kFine));
     const double x = 1.0 / box.size().x(), y = 1.0 / box.size().y();
-    for (const auto &[property, at] : {std::pair{"gradientStart", paint.start},
-                                       std::pair{"gradientEnd", paint.end}}) {
-      if (paint.back.isNone()) {
-        drive(on, property,
-              {of(at, clock, 0, x, -box.least.x() * x),
-               of(at, clock, 1, -y, 1.0 + box.least.y() * y)});
-        continue;
-      }
-      const auto part = [&, value = at](size_t number, double scale,
-                                        double offset) {
-        return by(
-            [value, clock, places = paint.back, number, scale,
-             offset](double seconds) {
-              const double frame = clock->frameAt(seconds);
-              const PhVectorTransform back = places.at(frame);
-              return offset + scale * (back[number] * value->at(frame, 0) +
-                                       back[number + 2] * value->at(frame, 1) +
-                                       back[number + 4]);
-            },
-            value->moves() || paint.back.moves());
-      };
-      drive(on, property,
-            {part(0, x, -box.least.x() * x),
-             part(1, -y, 1.0 + box.least.y() * y)});
+    const double left = -box.least.x() * x, low = 1.0 + box.least.y() * y;
+    const auto placed = [&](auto number, double scale, double offset,
+                            bool moves) {
+      return by(
+          [paint, clock, number, scale, offset](double seconds) {
+            return offset +
+                   scale * number(placeOf(paint, clock->frameAt(seconds)));
+          },
+          moves || paint.back.moves());
+    };
+    const bool isEven = !paint.back.moves() &&
+                        (paint.back.isNone() || keepsCircles(paint.back.still));
+    if (paint.back.isNone()) {
+      drive(on, "gradientStart",
+            {of(paint.start, clock, 0, x, left),
+             of(paint.start, clock, 1, -y, low)});
+      drive(
+          on, "gradientEnd",
+          {of(paint.end, clock, 0, x, left), of(paint.end, clock, 1, -y, low)});
+    } else {
+      using Of = const GradientPlace &;
+      const bool starts = paint.start->moves(),
+                 moves = starts || paint.end->moves();
+      drive(on, "gradientStart",
+            {placed([](Of at) { return at.start.x(); }, x, left, starts),
+             placed([](Of at) { return at.start.y(); }, -y, low, starts)});
+      drive(on, "gradientEnd",
+            {placed([](Of at) { return at.end.x(); }, x, left, moves),
+             placed([](Of at) { return at.end.y(); }, -y, low, moves)});
     }
+    if (paint.fill != Fill::Radial)
+      return;
+    if (!isEven)
+      drive(on, "gradientAspect",
+            {placed([](const GradientPlace &at) { return at.aspect; }, 1.0, 0.0,
+                    false)});
+    if (!paint.away->moves() && paint.away->at(0.0, 0) == 0.0)
+      return;
+    if (isEven && !paint.beside->moves()) {
+      const PhVectorTransform &m = paint.back.still;
+      const double turn = paint.beside->at(0.0, 0) / kDegrees *
+                          (m[0] * m[3] < m[1] * m[2] ? -1.0 : 1.0);
+      drive(on, "gradientFocus",
+            {of(paint.away, clock, 0, 0.01 * std::cos(turn)),
+             of(paint.away, clock, 0, -0.01 * std::sin(turn))});
+      return;
+    }
+    const bool moves = paint.away->moves() || paint.beside->moves() ||
+                       paint.start->moves() || paint.end->moves();
+    drive(on, "gradientFocus",
+          {placed([](const GradientPlace &at) { return at.focus.x(); }, 1.0,
+                  0.0, moves),
+           placed([](const GradientPlace &at) { return at.focus.y(); }, 1.0,
+                  0.0, moves)});
   }
   void paintFill(const Made &on, const Paint &paint) {
     on.shape->setFill(paint.fill);

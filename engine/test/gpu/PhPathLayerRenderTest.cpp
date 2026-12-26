@@ -310,6 +310,21 @@ TEST_F(PhPathLayerRender, DrawsAllKindsAsAMeshDoes) {
          shape.setKind(Shape::Kind::Ellipse);
          gradient(shape, Shape::Fill::Radial);
        }},
+      {"lit from one side",
+       [&](Shape &shape) {
+         shape.setKind(Shape::Kind::Ellipse);
+         gradient(shape, Shape::Fill::Radial);
+         shape.setGradientEnd({0.7f, 0.6f});
+         shape.setGradientFocus({-0.5f, 0.4f});
+         shape.setGradientAspect(1.6f);
+         shape.setGradientSpread(Shape::Spread::Reflect);
+       }},
+      {"around",
+       [&](Shape &shape) {
+         shape.setKind(Shape::Kind::Ellipse);
+         gradient(shape, Shape::Fill::Angular);
+         shape.setGradientEnd({0.8f, 0.7f});
+       }},
       {"star",
        [&](Shape &shape) {
          shape.setKind(Shape::Kind::Star);

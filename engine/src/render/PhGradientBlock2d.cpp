@@ -3,7 +3,13 @@
 #include <algorithm>
 
 void PhGradientBlock2d::setPaint(const PhVectorPaint &paint) {
-  how[0] = paint.kind == PhVectorPaint::Kind::Radial;
+  how[0] = paint.kind == PhVectorPaint::Kind::Radial    ? 1
+           : paint.kind == PhVectorPaint::Kind::Angular ? 2
+                                                        : 0;
+  const PhVector2f middle = paint.focalWithin();
+  focal[0] = middle.x();
+  focal[1] = middle.y();
+  focal[2] = paint.focalRadiusWithin();
   how[1] = static_cast<int32_t>(paint.spread);
   const auto put = [&](int i, float place, const PhColor &color) {
     at[i] = place;

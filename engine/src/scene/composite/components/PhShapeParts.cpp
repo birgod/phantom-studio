@@ -99,6 +99,8 @@ void PhShapeOutline::setEdge(const PhVectorShape2d &fade, bool soft) {
 PhShapePaint::Ends PhShapePaint::usualEnds(Fill fill) {
   if (fill == Fill::Radial) // from the middle out
     return {{0.5f, 0.5f}, {1.0f, 0.5f}};
+  if (fill == Fill::Angular) // from the top on, as a clock
+    return {{0.5f, 0.5f}, {0.5f, 1.0f}};
   return {{0.0f, 0.5f}, {1.0f, 0.5f}};
 }
 
@@ -123,10 +125,25 @@ bool PhShapePaint::setGradient(const PhGradient &gradient) {
   _gradient = gradient;
   return _changed = true;
 }
-bool PhShapePaint::setEnd(PhVector2f &end, const PhVector2f &at) {
-  if (end == at || !std::isfinite(at.x()) || !std::isfinite(at.y()))
+bool PhShapePaint::setPlace(PhVector2f &place, const PhVector2f &at) {
+  if (place == at || !std::isfinite(at.x()) || !std::isfinite(at.y()))
     return false;
-  end = at;
+  place = at;
+  return _changed = true;
+}
+bool PhShapePaint::setAspect(float aspect) {
+  if (!std::isfinite(aspect))
+    return false;
+  aspect = std::max(aspect, 0.001f);
+  if (_aspect == aspect)
+    return false;
+  _aspect = aspect;
+  return _changed = true;
+}
+bool PhShapePaint::setSpread(Spread spread) {
+  if (_spread == spread)
+    return false;
+  _spread = spread;
   return _changed = true;
 }
 
@@ -141,8 +158,11 @@ void PhShapePaint::update(const PhVector2f &size) {
     paint.kind = PhVectorPaint::Kind::Solid;
     return;
   }
-  paint.kind = _fill == Fill::Linear ? PhVectorPaint::Kind::Linear
-                                     : PhVectorPaint::Kind::Radial;
+  paint.kind = _fill == Fill::Linear   ? PhVectorPaint::Kind::Linear
+               : _fill == Fill::Radial ? PhVectorPaint::Kind::Radial
+                                       : PhVectorPaint::Kind::Angular;
+  paint.spread = _spread;
+  paint.focal = _focus;
   for (const PhGradientStop &stop : _gradient.stops())
     paint.stops.push_back({stop.position, stop.color});
   if (paint.stops.empty())
@@ -155,10 +175,13 @@ void PhShapePaint::update(const PhVector2f &size) {
   if (way.norm() < 1e-3f)
     way = {1e-3f, 0.0f};
   const PhVector2f along(way * (1.0f / way.squaredNorm()));
+  // To the left of the way, and to the right for one that goes as a clock.
+  PhVector2f side(-along.y(), along.x());
+  if (isRound())
+    side = side * ((_fill == Fill::Angular ? -1.0f : 1.0f) / _aspect);
   paint.toGradient = PhVectorTransforms::joined(
-      scaling(in),
-      {along.x(), -along.y(), along.y(), along.x(), -from.dot(along),
-       from.x() * along.y() - from.y() * along.x()});
+      scaling(in), {along.x(), side.x(), along.y(), side.y(), -from.dot(along),
+                    -from.dot(side)});
 }
 
 // ── A fill ───────────────────────────────────────────────────────────────────

@@ -217,8 +217,11 @@ TEST(PhShapePartsTest, AreKeptInAFileInTheirOrder) {
   auto fill = add<PhShapeFillLayerComponent>(all.layer);
   fill->setFill(Fill::Radial);
   fill->setGradientEnd({0.75f, 0.25f});
+  fill->setGradientFocus({0.25f, -0.5f});
+  fill->setGradientAspect(0.5f);
+  fill->setGradientSpread(PhShapeLayerComponent::Spread::Reflect);
   auto line = add<PhShapeLineLayerComponent>(all.layer);
-  line->setPaint(Fill::Linear);
+  line->setPaint(Fill::Angular);
   line->setLineWidth(7.0f);
   const PhArchive saved =
       PhSceneNodeArchive::saveNode(all.layer, PhSceneNodeArchive::resolver());
@@ -233,9 +236,12 @@ TEST(PhShapePartsTest, AreKeptInAFileInTheirOrder) {
   ASSERT_NE(second, nullptr);
   EXPECT_EQ(second->fill(), Fill::Radial);
   EXPECT_FLOAT_EQ(second->gradientEnd().x(), 0.75f);
+  EXPECT_EQ(second->gradientFocus(), PhVector2f(0.25f, -0.5f));
+  EXPECT_FLOAT_EQ(second->gradientAspect(), 0.5f);
+  EXPECT_EQ(second->gradientSpread(), PhShapeLayerComponent::Spread::Reflect);
   auto *third = dynamic_cast<PhShapeLineLayerComponent *>(parts[2]);
   ASSERT_NE(third, nullptr);
-  EXPECT_EQ(third->paint(), Fill::Linear);
+  EXPECT_EQ(third->paint(), Fill::Angular);
   EXPECT_FLOAT_EQ(third->lineWidth(), 7.0f);
 }
 

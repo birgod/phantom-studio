@@ -62,13 +62,20 @@ private:
 class PhShapePaint {
 public:
   using Fill = PhShapeLayerComponent::Fill;
+  using Spread = PhShapeLayerComponent::Spread;
 
   explicit PhShapePaint(const PhColor &color) { material.fillColor = color; }
 
   Fill fill() const { return _fill; }
   // A gradient that is where it usually is goes to where the other one is.
   bool setFill(Fill fill);
-  bool hasGradient() const {
+  bool hasGradient() const { return _fill == Fill::Linear || isRound(); }
+  // It goes round a place, or out from it.
+  bool isRound() const {
+    return _fill == Fill::Radial || _fill == Fill::Angular;
+  }
+  // It has ends, past which it is to go on somehow.
+  bool hasEnds() const {
     return _fill == Fill::Linear || _fill == Fill::Radial;
   }
   const PhColor &color() const { return material.fillColor; }
@@ -76,9 +83,15 @@ public:
   const PhGradient &gradient() const { return _gradient; }
   bool setGradient(const PhGradient &gradient);
   const PhVector2f &start() const { return _ends.start; }
-  bool setStart(const PhVector2f &at) { return setEnd(_ends.start, at); }
+  bool setStart(const PhVector2f &at) { return setPlace(_ends.start, at); }
   const PhVector2f &end() const { return _ends.end; }
-  bool setEnd(const PhVector2f &at) { return setEnd(_ends.end, at); }
+  bool setEnd(const PhVector2f &at) { return setPlace(_ends.end, at); }
+  const PhVector2f &focus() const { return _focus; }
+  bool setFocus(const PhVector2f &at) { return setPlace(_focus, at); }
+  float aspect() const { return _aspect; }
+  bool setAspect(float aspect);
+  Spread spread() const { return _spread; }
+  bool setSpread(Spread spread);
 
   // Brings the material up to date for a layer of that size.
   void update(const PhVector2f &size);
@@ -90,12 +103,15 @@ private:
     PhVector2f start, end;
   };
   static Ends usualEnds(Fill fill);
-  bool setEnd(PhVector2f &end, const PhVector2f &at);
+  bool setPlace(PhVector2f &place, const PhVector2f &at);
 
   Fill _fill = Fill::Solid;
   PhGradient _gradient{{{0.0f, PhColor(1.0f, 1.0f, 1.0f, 1.0f)},
                         {1.0f, PhColor(0.0f, 0.0f, 0.0f, 1.0f)}}};
   Ends _ends = usualEnds(Fill::Linear);
+  PhVector2f _focus{0.0f, 0.0f};
+  float _aspect = 1.0f;
+  Spread _spread = Spread::Pad;
   bool _changed = true;
   PhVector2f _size{0.0f, 0.0f}; // it was made for
 };
@@ -200,16 +216,42 @@ private:
 };
 
 // Where the gradient of a fill or a line is, on the type of what has one.
-template <typename T> void phRegisterShapeGradient(PhType<T> &type) {
-  type.property("gradientStart", &T::gradientStart, &T::setGradientStart)
+// `fill`: what the property is called that says whether there is one.
+template <typename T>
+void phRegisterShapeGradient(PhType<T> &type, const char *fill) {
+  type.readOnlyProperty("isGradientRound", &T::isGradientRound)
+      .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("hasGradientEnds", &T::hasGradientEnds)
+      .meta(PhMeta::EditorVisible, false)
+      .property("gradientStart", &T::gradientStart, &T::setGradientStart)
       .meta(PhMeta::EditorVisibleWhen, "hasGradient")
       .meta(PhMeta::Description,
-            "Where the gradient begins, or the middle of a radial one: 0 to 1 "
-            "across the layer and up.")
+            "Where the gradient begins, or the middle of a radial or an "
+            "angular one: 0 to 1 across the layer and up.")
       .property("gradientEnd", &T::gradientEnd, &T::setGradientEnd)
       .meta(PhMeta::EditorVisibleWhen, "hasGradient")
       .meta(PhMeta::Description,
-            "Where the gradient ends, or a place on the rim of a radial one.");
+            "Where the gradient ends, or a place on the rim of a radial one. "
+            "An angular one begins on the way there and goes round as a clock "
+            "does.")
+      .property("gradientFocus", &T::gradientFocus, &T::setGradientFocus)
+      .meta(PhMeta::EditorVisibleWhen, fill)
+      .meta(PhMeta::EditorVisibleEquals, PhShapePaint::Fill::Radial)
+      .meta(PhMeta::Description,
+            "Where the colours of a radial one start, from its middle on: 1 "
+            "is its rim, to the right the way to its end. Off the middle it is "
+            "lit from one side.")
+      .property("gradientAspect", &T::gradientAspect, &T::setGradientAspect)
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::EditorVisibleWhen, "isGradientRound")
+      .meta(PhMeta::Description,
+            "How far it reaches to its sides, where 1 is as far as to its end: "
+            "anything else makes an ellipse of the circle.")
+      .property("gradientSpread", &T::gradientSpread, &T::setGradientSpread)
+      .meta(PhMeta::EditorVisibleWhen, "hasGradientEnds")
+      .meta(PhMeta::Description,
+            "Past its ends: Pad holds the last colour, Reflect goes to and "
+            "fro, Repeat begins anew.");
 }
 // The properties of a fill, on the type of what has one.
 template <typename T> void phRegisterShapeFill(PhType<T> &type) {
@@ -222,7 +264,7 @@ template <typename T> void phRegisterShapeFill(PhType<T> &type) {
       .meta(PhMeta::EditorVisibleEquals, Fill::Solid)
       .property("fillGradient", &T::fillGradient, &T::setFillGradient)
       .meta(PhMeta::EditorVisibleWhen, "hasGradient");
-  phRegisterShapeGradient(type);
+  phRegisterShapeGradient(type, "fill");
 }
 // Those of a line, but for its width and colour.
 template <typename T> void phRegisterShapeLine(PhType<T> &type) {

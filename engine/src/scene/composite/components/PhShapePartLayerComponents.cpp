@@ -29,6 +29,12 @@ void PhShapeFillLayerComponent::setFill(Fill fill) {
 bool PhShapeFillLayerComponent::hasGradient() const {
   return _impl->part.paint.hasGradient();
 }
+bool PhShapeFillLayerComponent::isGradientRound() const {
+  return _impl->part.paint.isRound();
+}
+bool PhShapeFillLayerComponent::hasGradientEnds() const {
+  return _impl->part.paint.hasEnds();
+}
 PhColor PhShapeFillLayerComponent::fillColor() const {
   return _impl->part.paint.color();
 }
@@ -52,6 +58,24 @@ PhVector2f PhShapeFillLayerComponent::gradientEnd() const {
 }
 void PhShapeFillLayerComponent::setGradientEnd(const PhVector2f &at) {
   changed(_impl->part.paint.setEnd(at), "gradientEnd");
+}
+PhVector2f PhShapeFillLayerComponent::gradientFocus() const {
+  return _impl->part.paint.focus();
+}
+void PhShapeFillLayerComponent::setGradientFocus(const PhVector2f &at) {
+  changed(_impl->part.paint.setFocus(at), "gradientFocus");
+}
+float PhShapeFillLayerComponent::gradientAspect() const {
+  return _impl->part.paint.aspect();
+}
+void PhShapeFillLayerComponent::setGradientAspect(float aspect) {
+  changed(_impl->part.paint.setAspect(aspect), "gradientAspect");
+}
+PhVectorPaint::Spread PhShapeFillLayerComponent::gradientSpread() const {
+  return _impl->part.paint.spread();
+}
+void PhShapeFillLayerComponent::setGradientSpread(Spread spread) {
+  changed(_impl->part.paint.setSpread(spread), "gradientSpread");
 }
 
 bool PhShapeFillLayerComponent::updatePart(const PhShapeOutline &outline) {
@@ -96,6 +120,12 @@ void PhShapeLineLayerComponent::setPaint(Fill paint) {
 bool PhShapeLineLayerComponent::hasGradient() const {
   return _impl->part.paint.hasGradient();
 }
+bool PhShapeLineLayerComponent::isGradientRound() const {
+  return _impl->part.paint.isRound();
+}
+bool PhShapeLineLayerComponent::hasGradientEnds() const {
+  return _impl->part.paint.hasEnds();
+}
 PhColor PhShapeLineLayerComponent::lineColor() const {
   return _impl->part.paint.color();
 }
@@ -119,6 +149,24 @@ PhVector2f PhShapeLineLayerComponent::gradientEnd() const {
 }
 void PhShapeLineLayerComponent::setGradientEnd(const PhVector2f &at) {
   changed(_impl->part.paint.setEnd(at), "gradientEnd");
+}
+PhVector2f PhShapeLineLayerComponent::gradientFocus() const {
+  return _impl->part.paint.focus();
+}
+void PhShapeLineLayerComponent::setGradientFocus(const PhVector2f &at) {
+  changed(_impl->part.paint.setFocus(at), "gradientFocus");
+}
+float PhShapeLineLayerComponent::gradientAspect() const {
+  return _impl->part.paint.aspect();
+}
+void PhShapeLineLayerComponent::setGradientAspect(float aspect) {
+  changed(_impl->part.paint.setAspect(aspect), "gradientAspect");
+}
+PhVectorPaint::Spread PhShapeLineLayerComponent::gradientSpread() const {
+  return _impl->part.paint.spread();
+}
+void PhShapeLineLayerComponent::setGradientSpread(Spread spread) {
+  changed(_impl->part.paint.setSpread(spread), "gradientSpread");
 }
 PhShapeLineLayerComponent::Cap PhShapeLineLayerComponent::lineCap() const {
   return _impl->part.cap();
@@ -216,6 +264,6 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleEquals, Fill::Solid)
       .property("lineGradient", &Line::lineGradient, &Line::setLineGradient)
       .meta(PhMeta::EditorVisibleWhen, "hasGradient");
-  phRegisterShapeGradient(line);
+  phRegisterShapeGradient(line, "paint");
   phRegisterShapeLine(line);
 }

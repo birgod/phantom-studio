@@ -155,7 +155,20 @@ TEST_F(PhShapeLayersRender, Gradients) {
                "gradientTransform='translate(.5 .5) rotate(30) scale(.4 .2)' "
                "spreadMethod='" +
                spread + "'>" + stops + "</radialGradient>" + box);
+    // Lit from one side, and wider one way.
+    expectSame("<radialGradient id='g' fx='.3' fy='.4' r='.3' "
+               "spreadMethod='" +
+               spread + "'>" + stops + "</radialGradient>" + box);
+    // So often that no list of colours holds it.
+    expectSame("<linearGradient id='g' x2='.05' spreadMethod='" + spread +
+               "'>" + stops + "</linearGradient>" + box);
   }
+  expectSame("<radialGradient id='g' fx='.7' fy='.6' fr='.15' "
+             "gradientTransform='rotate(20) skewX(30)'>" +
+             stops + "</radialGradient>" + box);
+  expectSame("<radialGradient id='g' fx='.2'>" + stops +
+             "</radialGradient><path d='M10 80Q50 -40 90 80' fill='none' "
+             "stroke='url(#g)' stroke-width='12'/>");
   expectSame("<linearGradient id='g'>" + stops +
              "</linearGradient><path d='M10 80Q50 -40 90 80' fill='none' "
              "stroke='url(#g)' stroke-width='8' stroke-linecap='round'/>");

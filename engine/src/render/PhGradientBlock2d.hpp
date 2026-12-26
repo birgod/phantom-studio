@@ -12,11 +12,12 @@ struct PhGradientBlock2d {
 
   float rowX[4]{}, rowY[4]{}; // to the gradient's places
   float focal[4]{};           // its middle and radius; the opacity
-  int32_t how[4]{};           // radial, spread, how many colours
+  int32_t how[4]{};           // linear, radial or angular; spread; how many
+                              // colours
   float at[kMostStops]{};
   float colors[kMostStops][4]{};
 
-  // Its colours, and what it does past them.
+  // Its colours, where they start and what it does past them.
   void setPaint(const PhVectorPaint &paint);
   // From the shader's places to the gradient's.
   void setPlaces(const PhVectorTransform &toGradient);

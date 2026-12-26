@@ -24,6 +24,7 @@ namespace {
 using Kind = PhShapeLayerComponent::Kind;
 using Fill = PhShapeLayerComponent::Fill;
 using Cap = PhShapeLayerComponent::Cap;
+using Spread = PhShapeLayerComponent::Spread;
 
 // Updates an outline has to stay as it is for until it is drawn as a mesh: that
 // takes longer to make than its path, and less to draw again. Not the same for
@@ -309,6 +310,12 @@ void PhShapeLayerComponent::setFill(Fill fill) {
 bool PhShapeLayerComponent::hasGradient() const {
   return _impl->fill.paint.hasGradient();
 }
+bool PhShapeLayerComponent::isGradientRound() const {
+  return _impl->fill.paint.isRound();
+}
+bool PhShapeLayerComponent::hasGradientEnds() const {
+  return _impl->fill.paint.hasEnds();
+}
 PhColor PhShapeLayerComponent::fillColor() const {
   return _impl->fill.paint.color();
 }
@@ -332,6 +339,24 @@ PhVector2f PhShapeLayerComponent::gradientEnd() const {
 }
 void PhShapeLayerComponent::setGradientEnd(const PhVector2f &at) {
   changed(_impl->fill.paint.setEnd(at), "gradientEnd");
+}
+PhVector2f PhShapeLayerComponent::gradientFocus() const {
+  return _impl->fill.paint.focus();
+}
+void PhShapeLayerComponent::setGradientFocus(const PhVector2f &at) {
+  changed(_impl->fill.paint.setFocus(at), "gradientFocus");
+}
+float PhShapeLayerComponent::gradientAspect() const {
+  return _impl->fill.paint.aspect();
+}
+void PhShapeLayerComponent::setGradientAspect(float aspect) {
+  changed(_impl->fill.paint.setAspect(aspect), "gradientAspect");
+}
+PhVectorPaint::Spread PhShapeLayerComponent::gradientSpread() const {
+  return _impl->fill.paint.spread();
+}
+void PhShapeLayerComponent::setGradientSpread(Spread spread) {
+  changed(_impl->fill.paint.setSpread(spread), "gradientSpread");
 }
 
 const PhVectorShape2d &PhShapeLayerComponent::vectorShape() const {
@@ -596,6 +621,12 @@ PH_REGISTRATION {
       .value("Solid", Fill::Solid)
       .value("Linear", Fill::Linear)
       .value("Radial", Fill::Radial)
+      .value("Angular", Fill::Angular)
+      .endEnum()
+      .beginEnum<Spread>("GradientSpread")
+      .value("Pad", Spread::Pad)
+      .value("Reflect", Spread::Reflect)
+      .value("Repeat", Spread::Repeat)
       .endEnum()
       .beginEnum<Cap>("ShapeLineCap")
       .value("Auto", Cap::Auto)

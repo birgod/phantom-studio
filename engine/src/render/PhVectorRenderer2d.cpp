@@ -790,13 +790,6 @@ private:
     PhGradientBlock2d block;
     block.setPaint(paint);
     setRows(gradient, block.rowX, block.rowY);
-    // One that is not inside is held to the edge.
-    PhVector2f focal = paint.focal;
-    if (focal.norm() > 0.99f)
-      focal = focal.normalized() * 0.99f;
-    block.focal[0] = focal.x();
-    block.focal[1] = focal.y();
-    block.focal[2] = std::clamp(paint.focalRadius, 0.0f, 0.99f);
     block.focal[3] = paint.opacity;
     block.how[3] = isLight();
     return block;

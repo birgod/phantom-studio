@@ -16,12 +16,7 @@
 class PH_API PhVectorDocument {
 public:
   // A gradient is in the places of what is painted.
-  struct Paint : PhVectorPaint {
-    // Radial: where the colours start from, if that is not the origin. In the
-    // gradient's places, where they end at 1 from the origin.
-    PhVector2f focal{0.0f, 0.0f};
-    float focalRadius = 0.0f;
-  };
+  using Paint = PhVectorPaint;
 
   // Of all there is, only what is in one of the parts, and in `also`.
   struct PH_API Clip {

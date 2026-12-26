@@ -273,6 +273,42 @@ TEST_F(PhLottieLayersRender, WhatIsAroundAMovingGroup) {
   }
 }
 
+// Lit from one side, also in a group that is stretched.
+TEST_F(PhLottieLayersRender, RadialGradients) {
+  const auto gradient = [](const std::string &how,
+                           const std::string &type = "2") {
+    return R"({"ty":"gf","t":)" + type + R"(,"o":{"k":100},)" + how +
+           R"(,"g":{"p":2,"k":{"k":[0,1,0.9,0.2,1,0,0.1,0.8]}}})";
+  };
+  const std::string ball = R"({"ty":"el","p":{"k":[0,0]},"s":{"k":[70,60]}})";
+  // To the right: how far that is another way ThorVG only guesses.
+  const std::string still = R"("s":{"k":[-5,5]},"e":{"k":[28,5]})";
+  const std::string lit = R"(,"h":{"k":60},"a":{"k":70})";
+  expectSame(layer(kTurning, ball + "," + gradient(still + lit)));
+  expectSame(
+      layer(kMiddle, ball + "," +
+                         gradient(still + R"(,"h":)" + keys("-80", "80") +
+                                  R"(,"a":{"k":-40})")));
+  expectSame(layer(kMiddle, ball + "," +
+                                gradient(R"("s":)" + keys("-10,0", "10,0") +
+                                         R"(,"e":{"k":[40,0]},"h":{"k":50},)" +
+                                         R"("a":)" + keys("0", "180"))));
+  // A line from outside keeps the group from being a layer that is stretched.
+  // It is not seen: ThorVG would stretch it too.
+  const std::string line =
+      R"({"ty":"st","c":{"k":[0,0,0]},"o":{"k":0},"w":{"k":5},"lj":2})";
+  const std::string mirrored = R"("p":{"k":[5,0]},"s":{"k":[-100,100]})",
+                    stretched = R"("p":{"k":[5,0]},"s":{"k":[90,-50]},)"
+                                R"("r":{"k":30})",
+                    stretching =
+                        R"("r":{"k":-20},"s":)" + keys("100,60", "60,120");
+  for (const std::string &by : {mirrored, stretched, stretching})
+    for (const std::string &type : {"1", "2"})
+      expectSame(
+          layer(kTurning, group(ball + "," + gradient(still + lit, type), by) +
+                              "," + line));
+}
+
 TEST_F(PhLottieLayersRender, OutlinesThatChange) {
   const std::string shape =
       R"({"ty":"sh","ks":{"a":1,"k":[{"t":0,"i":{"x":0.4,"y":1},)"

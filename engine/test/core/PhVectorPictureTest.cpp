@@ -156,6 +156,32 @@ TEST(PhVectorPictureTest, AGradientGoesOnAsItsSpreadSays) {
   EXPECT_NEAR(paint.colorAt({1.25f, 0.0f}).b, 0.25f, 1e-5f);
   paint.kind = PhVectorPaint::Kind::Radial;
   EXPECT_NEAR(paint.colorAt({0.3f, 0.4f}).b, 0.5f, 1e-5f);
+
+  // From a place off its middle to the rim, whichever way.
+  paint.spread = PhVectorPaint::Spread::Pad;
+  EXPECT_FALSE(paint.isOffCentre());
+  paint.focal = {0.5f, 0.0f};
+  EXPECT_TRUE(paint.isOffCentre());
+  EXPECT_NEAR(paint.alongAt({0.5f, 0.0f}), 0.0f, 1e-5f);
+  EXPECT_NEAR(paint.alongAt({0.75f, 0.0f}), 0.5f, 1e-5f);
+  EXPECT_NEAR(paint.alongAt({-0.25f, 0.0f}), 0.5f, 1e-5f);
+  for (const PhVector2f &rim : {PhVector2f(1.0f, 0.0f), PhVector2f(-0.6f, 0.8f),
+                                PhVector2f(0.0f, -1.0f)})
+    EXPECT_NEAR(paint.alongAt(rim), 1.0f, 1e-5f);
+  // One outside is held in.
+  paint.focal = {0.0f, 3.0f};
+  EXPECT_NEAR(paint.alongAt({0.0f, 0.99f}), 0.0f, 1e-3f);
+  // From a circle, on whose inside there is the first colour.
+  paint.focal = {0.0f, 0.0f};
+  paint.focalRadius = 0.5f;
+  EXPECT_NEAR(paint.alongAt({0.5f, 0.0f}), 0.0f, 1e-5f);
+  EXPECT_NEAR(paint.alongAt({0.0f, 0.75f}), 0.5f, 1e-5f);
+
+  paint.kind = PhVectorPaint::Kind::Angular;
+  EXPECT_FALSE(paint.isOffCentre());
+  EXPECT_NEAR(paint.alongAt({2.0f, 0.0f}), 0.0f, 1e-5f);
+  EXPECT_NEAR(paint.alongAt({0.0f, 0.1f}), 0.25f, 1e-5f);
+  EXPECT_NEAR(paint.alongAt({-1.0f, -1.0f}), 0.625f, 1e-5f);
 }
 
 TEST(PhVectorPictureTest, AsASolidItIsClosedAndColoured) {

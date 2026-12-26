@@ -83,7 +83,8 @@ PhColor over(const PhColor &top, const PhColor &under) {
 // them to be as good as drawn. A vertex has one colour, and a face few of them.
 void addBands(const PhVectorPaint &paint, const PhOutlines::Inside &shape,
               std::vector<Outline> &cuts) {
-  if (paint.kind == PhVectorPaint::Kind::Solid)
+  if (paint.kind != PhVectorPaint::Kind::Linear &&
+      paint.kind != PhVectorPaint::Kind::Radial)
     return;
   const auto &m = paint.toGradient;
   const double turn = double(m[0]) * m[3] - double(m[1]) * m[2];
@@ -102,8 +103,7 @@ void addBands(const PhVectorPaint &paint, const PhOutlines::Inside &shape,
         PhVector2f(shape.least().x(), shape.most().y()),
         PhVector2f(shape.most().x(), shape.least().y())}) {
     const PhVector2f p = paint.gradientAt(corner);
-    const float along =
-        paint.kind == PhVectorPaint::Kind::Linear ? p.x() : p.norm();
+    const float along = paint.alongAt(p);
     least = std::min(least, along);
     most = std::max(most, along);
     low = std::min(low, p.y());
@@ -165,13 +165,17 @@ void addBands(const PhVectorPaint &paint, const PhOutlines::Inside &shape,
            back(most + 1.0f, high), back(kept.back(), high)});
   } else {
     constexpr int kRound = 40;
+    const PhVector2f focal = paint.focalWithin();
+    const float inner = paint.focalRadiusWithin();
     for (const float at : kept) {
       if (at <= 0.0f)
         continue;
       Outline ring;
+      const double radius = inner + (1.0 - inner) * at;
       for (int i = 0; i < kRound; ++i) {
         const double a = 2.0 * std::numbers::pi * i / kRound;
-        ring.push_back(back(at * std::cos(a), at * std::sin(a)));
+        ring.push_back(back(focal.x() * (1.0 - at) + radius * std::cos(a),
+                            focal.y() * (1.0 - at) + radius * std::sin(a)));
       }
       add(std::move(ring));
     }
@@ -184,6 +188,37 @@ PhVector2f PhVectorPaint::gradientAt(const PhVector2f &p) const {
   const auto &m = toGradient;
   return {m[0] * p.x() + m[2] * p.y() + m[4],
           m[1] * p.x() + m[3] * p.y() + m[5]};
+}
+
+PhVector2f PhVectorPaint::focalWithin() const {
+  constexpr float kMost = 0.99f;
+  const float off = focal.norm();
+  return off > kMost ? PhVector2f(focal * (kMost / off)) : focal;
+}
+float PhVectorPaint::focalRadiusWithin() const {
+  return std::clamp(focalRadius, 0.0f, 0.99f);
+}
+
+// As gradient2d.hlsli has it.
+float PhVectorPaint::alongAt(const PhVector2f &p) const {
+  if (kind == Kind::Linear)
+    return p.x();
+  if (kind == Kind::Angular) {
+    const float turns =
+        std::atan2(p.y(), p.x()) / (2.0f * std::numbers::pi_v<float>);
+    return turns - std::floor(turns);
+  }
+  if (!isOffCentre())
+    return p.norm();
+  // The largest circle through here of those between the two.
+  const PhVector2f from = focalWithin(), out(p - from);
+  const float inner = focalRadiusWithin(), grows = 1.0f - inner;
+  const float a = from.squaredNorm() - grows * grows;
+  const float b = inner * grows - out.dot(from);
+  const float c = out.squaredNorm() - inner * inner;
+  if (std::abs(a) < 1e-6f)
+    return std::abs(b) < 1e-12f ? 0.0f : c / (2.0f * b);
+  return (b - std::sqrt(std::max(b * b - a * c, 0.0f))) / a;
 }
 
 PhColor PhVectorPaint::colorAlong(float along) const {
@@ -208,8 +243,7 @@ PhColor PhVectorPaint::colorAlong(float along) const {
 PhColor PhVectorPaint::colorAt(const PhVector2f &place) const {
   if (kind == Kind::Solid)
     return color;
-  const PhVector2f p = gradientAt(place);
-  float along = kind == Kind::Linear ? p.x() : p.norm();
+  float along = alongAt(gradientAt(place));
   if (spread == Spread::Repeat)
     along -= std::floor(along);
   else if (spread == Spread::Reflect)

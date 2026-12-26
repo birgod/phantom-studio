@@ -328,9 +328,7 @@ std::optional<size_t> paintsOf(const Node &node) {
       if (!*paint)
         continue;
       ++count;
-      if ((*paint)->kind == PhVectorPaint::Kind::Radial &&
-          ((*paint)->focal != PhVector2f(0.0f, 0.0f) ||
-           (*paint)->focalRadius > 0.0f))
+      if ((*paint)->isOffCentre())
         return std::nullopt;
     }
   for (const Node &child : node.children) {

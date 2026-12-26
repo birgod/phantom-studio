@@ -19,8 +19,6 @@
 #include <numeric>
 #include <utility>
 
-#include <Eigen/SVD>
-
 namespace {
 
 using namespace PhVectorTransforms;
@@ -38,8 +36,6 @@ using Paint = PhVectorDocument::Paint;
 constexpr float kTolerance = 0.05f;
 // Past so many nodes a drawing is made to take forever (masks of masks).
 constexpr int kMostNodes = 200'000;
-// How often a gradient is written out that repeats itself.
-constexpr float kMostTurns = 32.0f;
 // Outlines of one path that are looked at for what lies in what.
 constexpr size_t kMostContours = 3000;
 
@@ -348,8 +344,8 @@ Insides insidesOf(const std::vector<Contour> &contours, PhOutlines::Rule rule) {
 
 // ── The layers ───────────────────────────────────────────────────────────────
 
-// How a pen or the circle of a gradient is stretched: turned, and scaled along
-// its axes, neither larger nor smaller as a whole.
+// How a pen is stretched: turned, and scaled along its axes, neither larger nor
+// smaller as a whole.
 struct Frame {
   float degrees = 0.0f;
   PhVector2f scale{1.0f, 1.0f};
@@ -358,28 +354,14 @@ struct Frame {
   }
 };
 
-// Whether a circle stays one.
-bool keepsCircles(const PhVectorTransform &m) {
-  const PhVector2f x(m[0], m[1]), y(m[2], m[3]);
-  const float size = std::max(x.norm(), y.norm());
-  return std::abs(x.norm() - y.norm()) < 1e-3f * size &&
-         std::abs(x.dot(y)) < 1e-3f * size * size;
-}
-
 Frame frameOf(const PhVectorTransform &m) {
   if (keepsCircles(m))
     return {};
-  Eigen::Matrix2d turn;
-  turn << m[0], m[2], m[1], m[3];
-  const Eigen::JacobiSVD<Eigen::Matrix2d> parts(turn, Eigen::ComputeFullU);
-  // Mirroring a circle does nothing to it: the first axis says how it lies.
-  const Eigen::Vector2d axis = parts.matrixU().col(0);
-  const Eigen::Vector2d sizes = parts.singularValues();
-  const double mean = std::sqrt(sizes.x() * sizes.y());
-  return {static_cast<float>(std::atan2(axis.y(), axis.x()) * 180.0 /
-                             std::numbers::pi),
-          {static_cast<float>(sizes.x() / mean),
-           static_cast<float>(sizes.y() / mean)}};
+  const Ellipse drawn = ellipseOf(m);
+  const float mean = scaleOf(m);
+  return {std::atan2(drawn.axis.y(), drawn.axis.x()) * 180.0f /
+              std::numbers::pi_v<float>,
+          drawn.radii / mean};
 }
 
 // Where the page lies in the layer, from its pivot on.
@@ -640,12 +622,21 @@ private:
     Fill fill = Fill::Solid;
     PhColor color;
     PhGradient gradient;
-    PhVector2f start, end;
+    PhVector2f start, end, focus{0.0f, 0.0f};
+    float aspect = 1.0f;
+    PhVectorPaint::Spread spread = PhVectorPaint::Spread::Pad;
+
+    template <typename On> void putOn(On &on) const {
+      on.setGradientStart(start);
+      on.setGradientEnd(end);
+      on.setGradientFocus(focus);
+      on.setGradientAspect(aspect);
+      on.setGradientSpread(spread);
+    }
   };
   // `t`: from the places of the paint to pixels of the layer, from its middle.
   Look lookOf(const Paint &paint, const PhVectorTransform &t,
               const PhVector2f &size) {
-    using Spread = PhVectorPaint::Spread;
     Look look;
     look.color = colorOf(paint.color);
     if (paint.kind == PhVectorPaint::Kind::Solid)
@@ -662,72 +653,36 @@ private:
       return look;
     }
     look.fill = isLinear ? Fill::Linear : Fill::Radial;
+    look.spread = paint.spread;
     PhVector2f start, way; // from 0 to 1, in pixels
+    float inner = 0.0f;
     if (isLinear) {
       way = along / along.squaredNorm();
       start = way * -to[4]; // across the middle of the layer
     } else {
-      start = {(*fromGradient)[4], (*fromGradient)[5]};
-      way = {scaleOf(*fromGradient), 0.0f};
-      if (!keepsCircles(*fromGradient))
-        note("A gradient that is wider one way is round along a line.");
-      if (paint.focal != PhVector2f(0.0f, 0.0f) || paint.focalRadius > 0.0f)
-        note("A gradient that starts beside its middle starts there.");
-    }
-
-    // As often as it is seen.
-    float first = 0.0f, last = 1.0f;
-    if (paint.spread != Spread::Pad) {
-      for (const float x : {-0.5f, 0.5f})
-        for (const float y : {-0.5f, 0.5f}) {
-          const PhVector2f place = moved(to, {x * size.x(), y * size.y()});
-          const float at = isLinear ? place.x() : place.norm();
-          first = std::min(first, isLinear ? std::floor(at) : 0.0f);
-          last = std::max(last, std::ceil(at));
-        }
-      if (!(last - first <= kMostTurns)) {
-        note("A gradient that repeats many times is there once.");
-        first = 0.0f;
-        last = 1.0f;
-      }
+      const PhVectorTransform &m = *fromGradient;
+      start = {m[4], m[5]};
+      const auto [axis, radii] = ellipseOf(m);
+      way = axis * radii.x();
+      look.aspect = radii.y() / radii.x();
+      // What starts from a circle and not from a place is as what starts
+      // further back, as far as the first colour is held.
+      inner = paint.focalRadiusWithin();
+      if (inner > 0.0f && look.spread != PhVectorPaint::Spread::Pad)
+        note("A gradient that repeats itself does so from its middle on.");
+      const PhVector2f from(paint.focalWithin() / (1.0f - inner));
+      const PhVector2f off(m[0] * from.x() + m[2] * from.y(),
+                           m[1] * from.x() + m[3] * from.y());
+      look.focus = {off.dot(axis) / radii.x(),
+                    off.dot(PhVector2f(-axis.y(), axis.x())) / radii.y()};
     }
     std::vector<PhGradientStop> stops;
-    for (float turn = first; turn < last; turn += 1.0f) {
-      const bool isBack = paint.spread == Spread::Reflect &&
-                          std::fmod(std::abs(turn), 2.0f) == 1.0f;
-      const auto put = [&](const PhVectorPaint::Stop &stop) {
-        const float at = std::clamp(stop.at, 0.0f, 1.0f);
-        stops.push_back(
-            {(turn + (isBack ? 1.0f - at : at) - first) / (last - first),
-             colorOf(stop.color)});
-      };
-      // Held to the ends of each turn.
-      const auto putAt = [&](PhVectorPaint::Stop stop, float at) {
-        stop.at = at;
-        put(stop);
-      };
-      const bool isOnce = last - first <= 1.0f;
-      if (isBack) {
-        putAt(paint.stops.back(), 1.0f);
-        for (size_t i = paint.stops.size(); i-- > 0;)
-          put(paint.stops[i]);
-        putAt(paint.stops.front(), 0.0f);
-      } else {
-        if (!isOnce)
-          putAt(paint.stops.front(), 0.0f);
-        std::ranges::for_each(paint.stops, put);
-        if (!isOnce)
-          putAt(paint.stops.back(), 1.0f);
-      }
-    }
+    for (const PhVectorPaint::Stop &stop : paint.stops)
+      stops.push_back({inner + (1.0f - inner) * std::clamp(stop.at, 0.0f, 1.0f),
+                       colorOf(stop.color)});
     look.gradient.setStops(std::move(stops));
-    const auto inLayer = [&](const PhVector2f &p) {
-      return PhVector2f(p.x() / size.x() + 0.5f, p.y() / size.y() + 0.5f);
-    };
-    look.start = inLayer(start + way * first);
-    look.end = inLayer(start + way * last);
-    if (!isLinear)
-      look.start = inLayer(start);
+    look.start = parts(start, size) + PhVector2f(0.5f, 0.5f);
+    look.end = parts(start + way, size) + PhVector2f(0.5f, 0.5f);
     return look;
   }
 
@@ -741,8 +696,7 @@ private:
     if (look.fill == Fill::Solid)
       return;
     shape->setFillGradient(look.gradient);
-    shape->setGradientStart(look.start);
-    shape->setGradientEnd(look.end);
+    look.putOn(*shape);
   }
 
   template <typename Line>
@@ -787,8 +741,7 @@ private:
     drawLine(*line, node.pen, scale);
     line->setPaint(look.fill);
     line->setLineGradient(look.gradient);
-    line->setGradientStart(look.start);
-    line->setGradientEnd(look.end);
+    look.putOn(*line);
   }
 
   // A layer around the outline, with neither a fill nor a line yet.
@@ -909,12 +862,6 @@ private:
             !paint->stops.empty()) &&
            paint->mostOpacity() > 0.0f;
   }
-  static bool isRound(const Paint &paint, const PhVectorTransform &places) {
-    if (paint.kind != PhVectorPaint::Kind::Radial)
-      return true;
-    const auto back = inverted(paint.toGradient);
-    return !back || keepsCircles(joined(*back, places));
-  }
   // Whether no line of one of them comes near another.
   static bool areApart(const std::vector<Island> &islands, float width) {
     if (islands.size() > 500)
@@ -935,23 +882,13 @@ private:
   Layers leaf(const Node &node, const PhVectorTransform &m) {
     const bool isFilled = isSeen(node.fill);
     const bool isDrawn = isSeen(node.stroke) && node.pen.width > 0.0f;
-    // A pen that is stretched and the circle of a gradient that is have a layer
-    // that is stretched so.
-    const Frame drawn = isDrawn ? frameOf(m) : Frame{};
-    Frame filled = drawn;
-    const auto within = [&](const Frame &frame) {
-      const auto back = inverted(frame.places());
-      return back ? joined(m, *back) : m;
-    };
+    // A pen that is stretched has a layer that is stretched so.
+    const Frame frame = isDrawn ? frameOf(m) : Frame{};
+    const auto back = inverted(frame.places());
+    const PhVectorTransform inside = back ? joined(m, *back) : m;
     bool isOne = isFilled && isDrawn;
-    if (isFilled && !isRound(*node.fill, within(drawn))) {
-      const auto back = inverted(node.fill->toGradient);
-      filled = back ? frameOf(joined(*back, m)) : Frame{};
-      isOne = false;
-    }
 
     Layers all;
-    const PhVectorTransform inside = within(filled);
     if (isFilled) {
       std::vector<Contour> contours, closed;
       contours = contoursOf(node.path, inside);
@@ -972,7 +909,7 @@ private:
       for (const Island &each : insides.islands) {
         if (made.isTooMuch)
           return {};
-        auto layer = island(each, filled, isOne && !node.pen.dashes.empty());
+        auto layer = island(each, frame, isOne && !node.pen.dashes.empty());
         paintFill(*layer, *node.fill, inside);
         if (isOne)
           paintLine(*layer, node, inside);
@@ -980,8 +917,7 @@ private:
       }
     }
     if (isDrawn && !isOne) {
-      const PhVectorTransform places = within(drawn);
-      const std::vector<Contour> contours = contoursOf(node.path, places);
+      const std::vector<Contour> contours = contoursOf(node.path, inside);
       // Where faint ones cross they are no darker, as one line.
       Node line;
       line.stroke = node.stroke;
@@ -995,9 +931,9 @@ private:
       for (const Contour &contour : contours) {
         if (made.isTooMuch)
           return {};
-        auto layer = shape(contour, drawn, isFilled ? "Line" : "",
+        auto layer = shape(contour, frame, isFilled ? "Line" : "",
                            !node.pen.dashes.empty());
-        paintLine(*layer, line, places);
+        paintLine(*layer, line, inside);
         lines.push_back(std::move(layer));
       }
       if (isFaint) {

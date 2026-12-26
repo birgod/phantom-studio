@@ -26,6 +26,14 @@ PH_API PhVectorTransform joined(const PhVectorTransform &a,
 PH_API std::optional<PhVectorTransform> inverted(const PhVectorTransform &m);
 // How much larger things become, taken over both directions.
 PH_API float scaleOf(const PhVectorTransform &m);
+// Whether a circle stays one.
+PH_API bool keepsCircles(const PhVectorTransform &m);
+// What a circle of radius 1 becomes.
+struct Ellipse {
+  PhVector2f axis{1.0f, 0.0f};  // which way it is longest, of length 1
+  PhVector2f radii{1.0f, 1.0f}; // that way and across it
+};
+PH_API Ellipse ellipseOf(const PhVectorTransform &m);
 // Turned and scaled about `anchor`, which goes to `to`.
 PH_API PhVectorTransform placing(const PhVector2f &anchor, const PhVector2f &to,
                                  float degrees, const PhVector2f &scale);

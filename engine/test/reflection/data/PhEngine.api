@@ -7675,9 +7675,14 @@ type SceneComposite.ShapeFillLayerComponent : ShapePartLayerComponent
   property fill: ShapeFill
   property fillColor: Color
   property fillGradient: Gradient
+  property gradientAspect: float
   property gradientEnd: Vector2f
+  property gradientFocus: Vector2f
+  property gradientSpread: GradientSpread
   property gradientStart: Vector2f
   property hasGradient: bool [readonly]
+  property hasGradientEnds: bool [readonly]
+  property isGradientRound: bool [readonly]
 type SceneComposite.ShapeLayerComponent : LayerComponent
   constructor()
   property closed: bool [transient]
@@ -7690,13 +7695,18 @@ type SceneComposite.ShapeLayerComponent : LayerComponent
   property fillColor: Color
   property fillGradient: Gradient
   property gap: float
+  property gradientAspect: float
   property gradientEnd: Vector2f
+  property gradientFocus: Vector2f
+  property gradientSpread: GradientSpread
   property gradientStart: Vector2f
   property hasCorners: bool [readonly]
   property hasGradient: bool [readonly]
+  property hasGradientEnds: bool [readonly]
   property hasPoints: bool [readonly]
   property innerRadius: float
   property interpolation: SplineInterpolation [transient]
+  property isGradientRound: bool [readonly]
   property lineCap: ShapeLineCap
   property lineColor: Color
   property lineEnd: float
@@ -7712,9 +7722,14 @@ type SceneComposite.ShapeLineLayerComponent : ShapePartLayerComponent
   property dash: float
   property dashOffset: float
   property gap: float
+  property gradientAspect: float
   property gradientEnd: Vector2f
+  property gradientFocus: Vector2f
+  property gradientSpread: GradientSpread
   property gradientStart: Vector2f
   property hasGradient: bool [readonly]
+  property hasGradientEnds: bool [readonly]
+  property isGradientRound: bool [readonly]
   property lineCap: ShapeLineCap
   property lineColor: Color
   property lineEnd: float
@@ -8307,6 +8322,7 @@ enum GpuSampleCount: Count1=0 Count2=1 Count4=2 Count8=3
 enum GpuTextureFormat: Unknown=0 R8=1 RG8=2 RGBA8=3 BGRA8=4 R16F=8 RG16F=9 RGBA16F=10 R32F=11 RG32F=12 RGBA32F=13 D16=14 D24S8=15 D32F=16 D32FS8=17
 enum GpuTextureType: Texture2D=0 Texture2DArray=1 Texture3D=2 Cube=3 CubeArray=4
 enum GpuTextureUsage: None=0 Sampler=1 ColorTarget=2 DepthStencilTarget=4 GraphicsStorage=8 ComputeStorageRead=16 ComputeStorageWrite=32
+enum GradientSpread: Pad=0 Reflect=1 Repeat=2
 enum GraphExecution: Continuous=0 OneShot=1
 enum GraphExecutionPolicy: EveryFrame=0 OnInputChanged=1 OnExecute=2 Manual=3
 enum GraphMode: Started=0 Always=1
@@ -8461,7 +8477,7 @@ enum SfmMatching: Exhaustive=0 Sequential=1
 enum ShaderMaterialBlendMode: Opaque=0 Transparent=1 Additive=2
 enum ShaderMaterialCullMode: Back=0 Front=1 None=2
 enum Shape2dType: Circle=0 Box=1 Capsule=2 Polygon=3
-enum ShapeFill: None=0 Solid=1 Linear=2 Radial=3
+enum ShapeFill: None=0 Solid=1 Linear=2 Radial=3 Angular=4
 enum ShapeKind: Rectangle=0 Ellipse=1 Polygon=2 Star=3 Path=4
 enum ShapeLineCap: Auto=0 Round=1 Flat=2 Square=3
 enum ShapeLineJoin: Miter=0 Round=1 Bevel=2

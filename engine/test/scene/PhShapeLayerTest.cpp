@@ -233,6 +233,64 @@ TEST(PhShapeLayerTest, FillsWithNothingAColourOrAGradient) {
   EXPECT_NEAR(along(0.5f, 1.0f).norm(), 1.0f, 1e-4f);
 }
 
+TEST(PhShapeLayerTest, ARoundGradientStartsAndReachesWhereItIsAskedTo) {
+  Fixture all; // 200 x 100
+  const auto &paint =
+      dynamic_cast<const PhVectorShapeMaterial2d &>(*all.shape->material())
+          .paint;
+  const auto along = [&](float x, float y) {
+    all.filled();
+    return paint.alongAt(paint.gradientAt({x, y}));
+  };
+  all.shape->setFill(Fill::Radial);
+  EXPECT_TRUE(all.shape->isGradientRound());
+  EXPECT_TRUE(all.shape->hasGradientEnds());
+  // To the right the way to its end, and to the left of that.
+  all.shape->setGradientFocus({0.5f, 0.0f});
+  EXPECT_NEAR(along(0.75f, 0.5f), 0.0f, 1e-4f);
+  all.shape->setGradientFocus({0.0f, 0.4f});
+  EXPECT_NEAR(along(0.5f, 0.9f), 0.0f, 1e-3f);
+  all.shape->setGradientEnd({0.5f, 0.0f});
+  EXPECT_NEAR(along(0.6f, 0.5f), 0.0f, 1e-3f) << "it turns with its end";
+  all.shape->setGradientFocus({0.0f, NAN});
+  EXPECT_FLOAT_EQ(all.shape->gradientFocus().y(), 0.4f);
+  all.shape->setGradientFocus({0.0f, 0.0f});
+
+  all.shape->setGradientEnd({1.0f, 0.5f});
+  all.shape->setGradientAspect(0.5f);
+  EXPECT_NEAR(along(1.0f, 0.5f), 1.0f, 1e-4f);
+  EXPECT_NEAR(along(0.5f, 1.0f), 1.0f, 1e-4f) << "as an ellipse";
+  all.shape->setGradientAspect(-1.0f);
+  EXPECT_GT(all.shape->gradientAspect(), 0.0f);
+
+  all.shape->setGradientSpread(PhShapeLayerComponent::Spread::Repeat);
+  all.filled();
+  EXPECT_EQ(paint.spread, PhVectorPaint::Spread::Repeat);
+  // A linear one has no sides.
+  all.shape->setFill(Fill::Linear);
+  EXPECT_FALSE(all.shape->isGradientRound());
+  EXPECT_NEAR(along(0.25f, 0.9f), 0.25f, 1e-4f);
+}
+
+TEST(PhShapeLayerTest, AnAngularGradientGoesAsAClock) {
+  Fixture all;
+  all.layer.setSize({100.0f, 100.0f});
+  all.shape->setFill(Fill::Angular);
+  EXPECT_TRUE(all.shape->hasGradient());
+  EXPECT_FALSE(all.shape->hasGradientEnds());
+  all.filled();
+  const auto &paint =
+      dynamic_cast<const PhVectorShapeMaterial2d &>(*all.shape->material())
+          .paint;
+  const auto along = [&](float x, float y) {
+    return paint.alongAt(paint.gradientAt({x, y}));
+  };
+  EXPECT_NEAR(along(0.5001f, 0.9f), 0.0f, 1e-3f) << "from the top on";
+  EXPECT_NEAR(along(0.9f, 0.5f), 0.25f, 1e-4f);
+  EXPECT_NEAR(along(0.5f, 0.1f), 0.5f, 1e-4f);
+  EXPECT_NEAR(along(0.1f, 0.5f), 0.75f, 1e-4f);
+}
+
 TEST(PhShapeLayerTest, DrawsItsLineWithTheEndsAndCornersAskedFor) {
   Fixture all;
   auto &shape = *all.shape;

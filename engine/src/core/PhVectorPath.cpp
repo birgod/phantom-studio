@@ -53,6 +53,31 @@ float PhVectorTransforms::scaleOf(const PhVectorTransform &m) {
   return std::sqrt(std::abs(m[0] * m[3] - m[1] * m[2]));
 }
 
+bool PhVectorTransforms::keepsCircles(const PhVectorTransform &m) {
+  const PhVector2f x(m[0], m[1]), y(m[2], m[3]);
+  const float size = std::max(x.norm(), y.norm());
+  return std::abs(x.norm() - y.norm()) < 1e-3f * size &&
+         std::abs(x.dot(y)) < 1e-3f * size * size;
+}
+
+PhVectorTransforms::Ellipse
+PhVectorTransforms::ellipseOf(const PhVectorTransform &m) {
+  if (keepsCircles(m))
+    return {{1.0f, 0.0f}, {scaleOf(m), scaleOf(m)}};
+  // Its axes are those of the matrix times itself turned over.
+  const double xx = double(m[0]) * m[0] + double(m[2]) * m[2];
+  const double xy = double(m[0]) * m[1] + double(m[2]) * m[3];
+  const double yy = double(m[1]) * m[1] + double(m[3]) * m[3];
+  const double turn = 0.5 * std::atan2(2.0 * xy, xx - yy);
+  const double most =
+      std::sqrt(0.5 * (xx + yy) + std::hypot(0.5 * (xx - yy), xy));
+  const double area = std::abs(double(m[0]) * m[3] - double(m[1]) * m[2]);
+  return {
+      {static_cast<float>(std::cos(turn)), static_cast<float>(std::sin(turn))},
+      {static_cast<float>(most),
+       static_cast<float>(most > 0.0 ? area / most : 0.0)}};
+}
+
 PhVectorTransform PhVectorTransforms::placing(const PhVector2f &anchor,
                                               const PhVector2f &to,
                                               float degrees,

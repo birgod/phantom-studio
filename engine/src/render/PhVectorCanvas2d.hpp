@@ -44,10 +44,6 @@ public:
     float opacity = 1.0f;
     // With what is under it in the same layer.
     PhBlendMode2d blend = PhBlendMode2d::Normal;
-    // Radial: the circle the colours start from, where it is not the origin.
-    // In the gradient's places, so that they end at 1 from the origin.
-    PhVector2f focal{0.0f, 0.0f};
-    float focalRadius = 0.0f;
   };
 
   enum class Blend : uint8_t {

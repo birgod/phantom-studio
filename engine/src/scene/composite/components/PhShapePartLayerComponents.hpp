@@ -41,6 +41,7 @@ protected:
 class PH_API PhShapeFillLayerComponent : public PhShapePartLayerComponent {
 public:
   using Fill = PhShapeLayerComponent::Fill;
+  using Spread = PhShapeLayerComponent::Spread;
 
   PhShapeFillLayerComponent();
   ~PhShapeFillLayerComponent() override;
@@ -53,6 +54,8 @@ public:
   Fill fill() const;
   void setFill(Fill fill);
   bool hasGradient() const;
+  bool isGradientRound() const;
+  bool hasGradientEnds() const;
   PhColor fillColor() const;
   void setFillColor(const PhColor &c);
   PhGradient fillGradient() const;
@@ -61,6 +64,12 @@ public:
   void setGradientStart(const PhVector2f &at);
   PhVector2f gradientEnd() const;
   void setGradientEnd(const PhVector2f &at);
+  PhVector2f gradientFocus() const;
+  void setGradientFocus(const PhVector2f &at);
+  float gradientAspect() const;
+  void setGradientAspect(float aspect);
+  Spread gradientSpread() const;
+  void setGradientSpread(Spread spread);
 
   bool updatePart(const PhShapeOutline &outline) override;
   bool isFilled() const override;
@@ -77,6 +86,7 @@ private:
 class PH_API PhShapeLineLayerComponent : public PhShapePartLayerComponent {
 public:
   using Fill = PhShapeLayerComponent::Fill;
+  using Spread = PhShapeLayerComponent::Spread;
   using Cap = PhShapeLayerComponent::Cap;
   using Join = PhShapeLayerComponent::Join;
 
@@ -93,6 +103,8 @@ public:
   Fill paint() const;
   void setPaint(Fill paint);
   bool hasGradient() const;
+  bool isGradientRound() const;
+  bool hasGradientEnds() const;
   PhColor lineColor() const;
   void setLineColor(const PhColor &c);
   PhGradient lineGradient() const;
@@ -101,6 +113,12 @@ public:
   void setGradientStart(const PhVector2f &at);
   PhVector2f gradientEnd() const;
   void setGradientEnd(const PhVector2f &at);
+  PhVector2f gradientFocus() const;
+  void setGradientFocus(const PhVector2f &at);
+  float gradientAspect() const;
+  void setGradientAspect(float aspect);
+  Spread gradientSpread() const;
+  void setGradientSpread(Spread spread);
   Cap lineCap() const;
   void setLineCap(Cap cap);
   Join lineJoin() const;

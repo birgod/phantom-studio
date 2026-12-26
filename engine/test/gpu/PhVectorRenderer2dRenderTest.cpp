@@ -352,7 +352,8 @@ TEST_F(PhVectorRenderer2dRender, ALineThinnerThanAPixelIsFaintAndUnbroken) {
 // Against what PhVectorPaint says itself.
 TEST_F(PhVectorRenderer2dRender, GradientsAreAsThePaintSays) {
   for (const auto kind :
-       {PhVectorPaint::Kind::Linear, PhVectorPaint::Kind::Radial})
+       {PhVectorPaint::Kind::Linear, PhVectorPaint::Kind::Radial,
+        PhVectorPaint::Kind::Angular})
     for (const auto spread :
          {PhVectorPaint::Spread::Pad, PhVectorPaint::Spread::Reflect,
           PhVectorPaint::Spread::Repeat}) {
@@ -363,6 +364,8 @@ TEST_F(PhVectorRenderer2dRender, GradientsAreAsThePaintSays) {
                      {0.5f, {0.0f, 1.0f, 0.0f, 0.5f}},
                      {0.9f, {0.0f, 0.0f, 1.0f, 1.0f}}};
       paint.toGradient = {0.04f, 0.01f, -0.01f, 0.05f, -0.5f, -0.9f};
+      paint.focal = {0.3f, -0.4f};
+      paint.focalRadius = 0.1f;
       Canvas canvas(kSize, kSize);
       // The shape is twice as large as it says, and the gradient with it.
       const Canvas::Transform twice = {2.0f, 0.0f, 0.0f, 2.0f, 4.0f, 0.0f};
@@ -380,11 +383,68 @@ TEST_F(PhVectorRenderer2dRender, GradientsAreAsThePaintSays) {
           };
           off += !near(is, {to(c.r), to(c.g), to(c.b), to(1.0f)}, 3);
         }
-      // Where it starts again there is a step, which may fall either way.
-      EXPECT_LE(off, spread == PhVectorPaint::Spread::Repeat ? 8 : 0)
-          << "kind " << static_cast<int>(kind) << " spread "
-          << static_cast<int>(spread);
+      // Where it starts again there is a step, which a pixel may be on.
+      const bool again = spread == PhVectorPaint::Spread::Repeat ||
+                         kind == PhVectorPaint::Kind::Angular;
+      // One may be so where a radial one starts, too.
+      EXPECT_LE(off, again                                 ? 12
+                     : kind == PhVectorPaint::Kind::Radial ? 1
+                                                           : 0)
+          << " spread " << static_cast<int>(spread);
     }
+}
+
+// One colour ends where another begins: the pixels on the way have some of
+// both, and no other does.
+TEST_F(PhVectorRenderer2dRender, AHardEdgeOfAGradientHasNoSteps) {
+  using Kind = PhVectorPaint::Kind;
+  const PhColor black{0.0f, 0.0f, 0.0f, 1.0f};
+  const auto drawn = [&](Kind kind, const Canvas::Transform &toGradient,
+                         std::vector<PhVectorPaint::Stop> stops) {
+    PhVectorPaint paint;
+    paint.kind = kind;
+    paint.stops = std::move(stops);
+    paint.toGradient = toGradient;
+    Canvas canvas(kSize, kSize);
+    canvas.fill(Path::rect(0, 0, kSize, kSize), kPlain, paint);
+    return render(canvas);
+  };
+  const std::vector<PhVectorPaint::Stop> halves{{0.5f, kWhite}, {0.5f, black}};
+  // Of a line that rises by one in four, each row has the part that is so.
+  const float n = 1.0f / 64;
+  const Picture line =
+      drawn(Kind::Linear, {n, 0.0f, 0.25f * n, 0.0f, -0.12f, 0.0f}, halves);
+  for (int y = 8; y < kSize - 8; ++y) {
+    double white = 0.0;
+    int between = 0;
+    for (int x = 0; x < kSize; ++x) {
+      const int is = line.at(x, y)[0];
+      white += is / 255.0;
+      between += is > 5 && is < 250;
+    }
+    EXPECT_NEAR(white, 0.62 * 64 - 0.25 * (y + 0.5), 0.1) << y;
+    EXPECT_LE(between, 2) << y;
+  }
+  // Where it comes around, along the edge of a row, the two sides are apart.
+  const Canvas::Transform middle{n, 0.0f, 0.0f, n, -0.5f, -0.5f};
+  const Picture turn =
+      drawn(Kind::Angular, middle, {{0.0f, black}, {1.0f, kWhite}});
+  EXPECT_LT(turn.at(60, 33)[0], 12) << "where it begins, towards Y";
+  EXPECT_NEAR(turn.at(31, 60)[0], 255 / 4, 4);
+  EXPECT_NEAR(turn.at(4, 31)[0], 255 / 2, 4);
+  EXPECT_GT(turn.at(60, 30)[0], 243);
+  // Of a line that begins halfway through a pixel, that has half of both.
+  const Canvas::Transform lower{n, 0.0f, 0.0f, n, -0.5f, -0.5f - 0.5f * n};
+  EXPECT_NEAR(drawn(Kind::Angular, lower, {{0.0f, black}, {1.0f, kWhite}})
+                  .at(56, 32)[0],
+              255 / 2, 12);
+  // Where one is seen through, what is left has the colour of the other.
+  const Picture faint =
+      drawn(Kind::Linear, {n, 0.0f, 0.0f, 0.0f, -0.5f * n, 0.0f},
+            {{0.5f, kWhite}, {0.5f, {0.0f, 0.0f, 0.0f, 0.0f}}});
+  const auto edge = faint.at(32, 20);
+  EXPECT_NEAR(edge[3], 255 / 2, 4);
+  EXPECT_NEAR(edge[0], edge[3], 2);
 }
 
 TEST_F(PhVectorRenderer2dRender, ARadialGradientStartsFromItsFocus) {

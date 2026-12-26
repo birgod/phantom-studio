@@ -13,7 +13,7 @@
 
 // What a shape of a picture is filled with: one colour, or a gradient.
 struct PH_API PhVectorPaint {
-  enum class Kind : uint8_t { Solid, Linear, Radial };
+  enum class Kind : uint8_t { Solid, Linear, Radial, Angular };
   // What a gradient does past its ends.
   enum class Spread : uint8_t { Pad, Reflect, Repeat };
   struct Stop {
@@ -27,10 +27,25 @@ struct PH_API PhVectorPaint {
   std::vector<Stop> stops; // in their order, at least one of a gradient
   // From a place in the picture to one in the gradient: X' = m0 X + m2 Y + m4
   // and Y' = m1 X + m3 Y + m5. A linear one goes along X' from 0 to 1, a radial
-  // one from the origin outwards.
+  // one from the origin outwards to 1, an angular one once around the origin,
+  // from X' on towards Y'.
   std::array<float, 6> toGradient{1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
+  // Radial: the circle the colours start from, where it is not the origin. In
+  // the gradient's places.
+  PhVector2f focal{0.0f, 0.0f};
+  float focalRadius = 0.0f;
 
+  bool isOffCentre() const {
+    return kind == Kind::Radial &&
+           (focal != PhVector2f(0.0f, 0.0f) || focalRadius > 0.0f);
+  }
+  // That circle as it is drawn: one that is not inside is held to the edge, or
+  // there would be no colours on one side.
+  PhVector2f focalWithin() const;
+  float focalRadiusWithin() const;
   PhVector2f gradientAt(const PhVector2f &place) const;
+  // How far along the gradient a place in it is, which may be past its ends.
+  float alongAt(const PhVector2f &inGradient) const;
   // Of a gradient, `along` of its way, as it is within its ends.
   PhColor colorAlong(float along) const;
   PhColor colorAt(const PhVector2f &place) const;
