@@ -83,6 +83,8 @@ ph_compile_shaders(PhEngineShaders
         "surface_uv2_placed.vert|surface.vert.hlsl|PH_SURFACE_UV2 PH_PLACED"
         "surface_pbr_uv2.frag|surface.frag.hlsl|PH_SURFACE_PBR PH_SURFACE_UV2"
         "surface_lit_uv2.frag|surface.frag.hlsl|PH_SURFACE_LIT PH_SURFACE_UV2"
+        "movie_add.frag|movie_samples.frag.hlsl|PH_ADD"
+        "movie_mean.frag|movie_samples.frag.hlsl|"
         "surface_pbr.frag|surface.frag.hlsl|PH_SURFACE_PBR"
         "surface_pbr_subsurface.frag|surface.frag.hlsl|PH_SURFACE_PBR PH_SURFACE_SUBSURFACE"
         "surface_pbr_subsurface_uv2.frag|surface.frag.hlsl|PH_SURFACE_PBR PH_SURFACE_SUBSURFACE PH_SURFACE_UV2"

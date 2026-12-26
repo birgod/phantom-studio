@@ -26,6 +26,7 @@
 #include "output/PhDisplayClock.hpp"
 #include "physics/PhPhysicsProvider.hpp"
 #include "physics/PhPhysicsWorld.hpp"
+#include "render/PhPictureSample.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/PhScene2d.hpp"
 #include "scene/2d/PhScene2dRenderer.hpp"
@@ -1464,7 +1465,9 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // A static, idle scene need not re-render: only redraw when it is animating
   // (running), holds live streaming content (video/webcam), or something may
   // have changed it this step (tasks/events).
-  const bool continuousRendering = running || _impl->scene->hasLiveContent();
+  // Each picture of a frame is drawn, though nothing has moved since the last.
+  const bool continuousRendering = running || _impl->scene->hasLiveContent() ||
+                                   PhPictureSample::current().has_value();
   const bool sceneMaybeDirty = continuousRendering || tasksRan || eventsRan;
   if (!driven)
     _impl->show.look(*_impl->scene);

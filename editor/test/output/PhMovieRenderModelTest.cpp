@@ -175,6 +175,19 @@ TEST_F(PhMovieRenderModelTest, TheFileFollowsTheFormatUntilItIsChosen) {
   EXPECT_EQ(model.file(), "project://renders/second.png");
 }
 
+TEST_F(PhMovieRenderModelTest, TheSamplesStayWhateverIsRendered) {
+  PhMovieRenderModel model;
+  model.prepare(asset("Wall.asset"));
+  EXPECT_EQ(model.samples(), 1);
+  model.setSamples(1000);
+  EXPECT_EQ(model.samples(), 256);
+  model.setSamples(16);
+  model.setShutterAngle(90.0);
+  model.setScene(0);
+  EXPECT_EQ(model.settings().samples, 16);
+  EXPECT_EQ(model.settings().shutterAngle, 90.0);
+}
+
 TEST_F(PhMovieRenderModelTest, SaysWhatIsInTheWay) {
   PhMovieRenderModel model;
   model.prepare(asset("Wall.asset"));

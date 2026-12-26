@@ -377,6 +377,16 @@ TEST_F(PhRuntimeTest, RendersAShowIntoAFileAndStops) {
   EXPECT_EQ(image.width(), 80);
   EXPECT_EQ(image.height(), 40);
 
+  // Each frame the mean of several, in the time of one.
+  seen.clear();
+  EXPECT_EQ(render({"--scene", "Room.asset", "--render", room, "--duration",
+                    "0.1", "--fps", "30", "--size", "80x40", "--samples", "4",
+                    "--shutter", "90"},
+                   seen),
+            0)
+      << seen;
+  EXPECT_NE(seen.find("Rendered 3 frames"), std::string::npos) << seen;
+
   // Of several scenes the canvas, wherever it stands; a camera by its name.
   const std::string both = PhFilePath::toUtf8(root / "out" / "both.png");
   const auto ofBoth = [&](std::vector<std::string> more) {

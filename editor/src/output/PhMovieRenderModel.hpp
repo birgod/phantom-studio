@@ -41,6 +41,9 @@ class PH_EDITOR_API PhMovieRenderModel : public QObject {
   Q_PROPERTY(QStringList colors READ colors NOTIFY changed)
   Q_PROPERTY(bool alpha READ alpha NOTIFY changed)
   Q_PROPERTY(bool takesAlpha READ takesAlpha NOTIFY changed)
+  // How many pictures each frame is the mean of, and over how much of it.
+  Q_PROPERTY(int samples READ samples NOTIFY changed)
+  Q_PROPERTY(double shutterAngle READ shutterAngle NOTIFY changed)
   // Why it cannot be rendered like this; empty when it can.
   Q_PROPERTY(QString problem READ problem NOTIFY changed)
   // {active, over, frame, frames, part, severity, message, file}; `active`
@@ -77,6 +80,8 @@ public:
   QStringList colors() const;
   bool alpha() const { return _settings.alpha; }
   bool takesAlpha() const { return takes().alpha; }
+  int samples() const { return _settings.samples; }
+  double shutterAngle() const { return _settings.shutterAngle; }
   QString problem() const { return _problem; }
   QVariantMap job() const;
 
@@ -92,6 +97,8 @@ public:
   Q_INVOKABLE void setRate(int index);
   Q_INVOKABLE void setColor(int color);
   Q_INVOKABLE void setAlpha(bool alpha);
+  Q_INVOKABLE void setSamples(int samples);
+  Q_INVOKABLE void setShutterAngle(double degrees);
 
   // The render button; whoever has the window asks what has to be asked first
   // and then calls start().

@@ -9,6 +9,7 @@
 #include "render/PhLensWarp.hpp"
 #include "render/PhMeshMotion.hpp"
 #include "render/PhMotionPicture.hpp"
+#include "render/PhPictureSample.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhScreenPasses.hpp"
 #include "render/PhScreenReflections.hpp"
@@ -872,18 +873,38 @@ void PhScene3d::lookThroughLocked(SceneView &view,
   if (effects.depthOfField)
     view.focus = focusOf(*effects.depthOfField, camera, view.viewProjection,
                          view.cameraPosition, view.cameraForward, pixels);
-  if (effects.motionBlur || effects.temporal || effects.reflections)
-    view.motion = motionOf(effects.motionBlur ? &*effects.motionBlur : nullptr,
-                           _impl->cameraTracks, camera, contentTime(),
-                           1.0 / std::max(resolvedFps(), 1.0f),
-                           view.viewProjection, view.cameraPosition, pixels);
+  // One of several that a frame is the mean of is drawn as it is.
+  const std::optional<PhPictureSample> sample = PhPictureSample::current();
+  const bool blurs = effects.motionBlur && !(sample && sample->moves);
+  const bool steadies = effects.temporal && !sample;
+  if (blurs || steadies || effects.reflections)
+    view.motion =
+        motionOf(blurs ? &*effects.motionBlur : nullptr, _impl->cameraTracks,
+                 camera, contentTime(), 1.0 / std::max(resolvedFps(), 1.0f),
+                 view.viewProjection, view.cameraPosition, pixels);
   // Through a lens more is drawn than the camera's own picture has.
   const bool isWider =
       view.viewProjection.toEigen() != camera.viewProjectionMatrix().toEigen();
   view.name =
       std::format("{}{} {}x{}", camera.id(), isWider ? "+" : "", width, height);
   view.reflections = effects.reflections;
-  if (!effects.temporal)
+  const auto moveAside = [&](const PhVector2f &offset) {
+    Eigen::Matrix4f aside = Eigen::Matrix4f::Identity();
+    aside(0, 3) = 2.0f * offset.x() / static_cast<float>(width);
+    aside(1, 3) = 2.0f * offset.y() / static_cast<float>(height);
+    const auto move = [&](PhMatrix4f &each) {
+      each = PhMatrix4f(Eigen::Matrix4f(aside * each.toEigen()));
+    };
+    move(view.viewProjection);
+    // The one before too, so that what stands still is where it was.
+    if (view.motion) {
+      move(view.motion->viewProjection);
+      move(view.motion->previous);
+    }
+  };
+  if (sample)
+    moveAside(sample->offset);
+  if (!steadies)
     return;
   SceneView::Steadied steadied;
   steadied.straight = view.viewProjection;
@@ -894,13 +915,7 @@ void PhScene3d::lookThroughLocked(SceneView &view,
   view.steadied->step = _impl->cameraTracks.at(camera.id()).steps;
   const PhVector2f offset = PhTemporalAntialias::offset(view.steadied->step);
   view.steadied->offset = offset;
-  Eigen::Matrix4f aside = Eigen::Matrix4f::Identity();
-  aside(0, 3) = 2.0f * offset.x() / static_cast<float>(width);
-  aside(1, 3) = 2.0f * offset.y() / static_cast<float>(height);
-  // The one before too, so that what stands still is where it was.
-  for (PhMatrix4f *each : {&view.viewProjection, &view.motion->viewProjection,
-                           &view.motion->previous})
-    *each = PhMatrix4f(Eigen::Matrix4f(aside * each->toEigen()));
+  moveAside(offset);
 }
 
 // The one way a view is drawn, whoever looks: the viewport, a camera's texture

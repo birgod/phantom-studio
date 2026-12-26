@@ -55,6 +55,12 @@
 //                    [--color sdr|pq|hlg]  what an .mp4 carries (default: sdr)
 //                    [--alpha]             keep what shows nothing see-through
 //                                          (.png, .exr)
+//                    [--samples <count>]   each frame the mean of so many
+//                                          pictures, up to 256 (default: 1):
+//                                          smooth edges, and what moves
+//                                          blurred
+//                    [--shutter <degrees>] over how much of a frame they are,
+//                                          of 360 (default: 180)
 //   PhantomRuntime --install-plugin <file.phplugin>...
 //                                          into this machine's plugins (the
 //                                          user folder), and stop: where no
@@ -240,7 +246,8 @@ bool parse(int argc, char *argv[], Arguments &out) {
     else if (argument == "--view" && i + 1 < argc)
       out.render.view = argv[++i];
     else if ((argument == "--duration" || argument == "--from" ||
-              argument == "--bitrate") &&
+              argument == "--bitrate" || argument == "--samples" ||
+              argument == "--shutter") &&
              i + 1 < argc) {
       if (!readNumber(argv[++i], number)) {
         std::fprintf(stderr, "PhantomRuntime: %s is a number, not '%s'\n",
@@ -251,6 +258,11 @@ bool parse(int argc, char *argv[], Arguments &out) {
         out.render.duration = number;
       else if (argument == "--from")
         out.render.start = number;
+      else if (argument == "--samples")
+        out.render.samples = static_cast<int>(std::clamp(
+            number, 1.0, double(PhMovieRenderSettings::MostSamples)));
+      else if (argument == "--shutter")
+        out.render.shutterAngle = std::clamp(number, 0.0, 360.0);
       else
         out.render.bitrate = static_cast<int>(std::min(number, 2000.0) * 1e6);
     } else if (argument == "--size" && i + 1 < argc) {

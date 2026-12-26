@@ -104,6 +104,8 @@ void PhMovieRenderModel::readScene() {
   _settings = server().settingsFor(shown[_scene]->asset);
   _settings.color = before.color;
   _settings.alpha = before.alpha;
+  _settings.samples = before.samples;
+  _settings.shutterAngle = before.shutterAngle;
   _views = server().views(shown[_scene]->asset);
   if (_fileChosen)
     _settings.file = before.file;
@@ -355,6 +357,17 @@ void PhMovieRenderModel::setColor(int color) {
 
 void PhMovieRenderModel::setAlpha(bool alpha) {
   _settings.alpha = alpha;
+  settle();
+}
+
+void PhMovieRenderModel::setSamples(int samples) {
+  _settings.samples =
+      std::clamp(samples, 1, PhMovieRenderSettings::MostSamples);
+  settle();
+}
+
+void PhMovieRenderModel::setShutterAngle(double degrees) {
+  _settings.shutterAngle = std::clamp(degrees, 0.0, 360.0);
   settle();
 }
 

@@ -83,6 +83,23 @@ Rectangle {
                     onCommit: v => render.setDuration(v)
                 }
 
+                // More than one: smooth edges, and what moves blurred, for as
+                // many times as long.
+                Heading { text: qsTr("Quality") }
+                PhIntField {
+                    label: qsTr("Samples"); labelWidth: root.labelWidth
+                    min: 1; max: 256
+                    value: render.samples
+                    onCommit: v => render.setSamples(v)
+                }
+                PhFloatField {
+                    visible: render.samples > 1
+                    label: qsTr("Shutter (\u00b0)"); labelWidth: root.labelWidth
+                    min: 0; max: 360
+                    value: render.shutterAngle
+                    onCommit: v => render.setShutterAngle(v)
+                }
+
                 Heading { text: qsTr("File") }
                 PhComboField {
                     label: qsTr("Format"); labelWidth: root.labelWidth

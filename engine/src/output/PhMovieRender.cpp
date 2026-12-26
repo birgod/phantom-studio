@@ -4,6 +4,7 @@
 #include "animation/PhTimelinePlayer.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "codec/PhCodecs.hpp"
+#include "core/PhByteArray.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhShowClock.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
@@ -12,6 +13,8 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "os/PhFilePath.hpp"
 #include "render/PhOutputCompositor.hpp"
+#include "render/PhPictureSample.hpp"
+#include "render/PhScreenPasses.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
@@ -139,10 +142,82 @@ private:
   int _height = 0;
 };
 
+// Adds pictures up to the mean of them, in linear light.
+class Mean {
+public:
+  std::string open(PhGpuDevice &device, const PhMovieFormat &format,
+                   const PhGpuTexture &signal) {
+    _color = format.color;
+    _alpha = format.alpha;
+    _width = format.width;
+    _height = format.height;
+    _pass = signal.format() == PhGpuTextureFormat::RGB10A2   ? Ten
+            : signal.format() == PhGpuTextureFormat::RGBA16F ? Light
+                                                             : Eight;
+    for (auto &sum : _sums) {
+      sum = device.newTexture();
+      sum->setFormat(PhGpuTextureFormat::RGBA32F);
+      sum->setSize(signal.width(), signal.height());
+      sum->setUsage(PhGpuTextureUsage::ColorTarget |
+                    PhGpuTextureUsage::Sampler);
+      if (!sum->create())
+        return "no GPU memory for the mean of several pictures";
+    }
+    return passes().prepare() ? "" : "the pictures cannot be added up";
+  }
+  bool add(PhGpuCommandBuffer &commands, PhGpuTexture &signal, int index,
+           int count) {
+    std::swap(_sums[0], _sums[1]);
+    return passes().draw(commands, Add, {_sums[1].get(), &signal},
+                         {_sums[0].get()}, _width, _height,
+                         block(index == 0, 1.0f / static_cast<float>(count)));
+  }
+  bool write(PhGpuCommandBuffer &commands, PhGpuTexture &into) {
+    return passes().draw(commands, _pass, {_sums[0].get()}, {&into}, _width,
+                         _height, block(false, 1.0f));
+  }
+
+private:
+  enum Pass { Add, Eight, Ten, Light };
+  static PhScreenPasses &passes() {
+    static PhScreenPasses all(
+        "PhMovieRender", {{"movie_add", 2, {PhGpuTextureFormat::RGBA32F}},
+                          {"movie_mean", 1, {PhGpuTextureFormat::RGBA8}},
+                          {"movie_mean", 1, {PhGpuTextureFormat::RGB10A2}},
+                          {"movie_mean", 1, {PhGpuTextureFormat::RGBA16F}}});
+    return all;
+  }
+  PhByteArray block(bool isFirst, float share) const {
+    // Must match movie_samples.frag.hlsl's.
+    struct {
+      int32_t color[4];
+      float shares[4];
+    } values{{static_cast<int32_t>(_color.transfer),
+              static_cast<int32_t>(_color.primaries), _alpha ? 1 : 0,
+              isFirst ? 1 : 0},
+             {share, 0.0f, 0.0f, 0.0f}};
+    return PhByteArray(reinterpret_cast<const uint8_t *>(&values),
+                       sizeof(values));
+  }
+
+  std::unique_ptr<PhGpuTexture> _sums[2];
+  PhColorSpace _color;
+  bool _alpha = false;
+  int _width = 0;
+  int _height = 0;
+  Pass _pass = Eight;
+};
+
+// While a frame is drawn as several pictures; the scenes are as ever after it.
+struct SampleScope {
+  ~SampleScope() { PhPictureSample::set(std::nullopt); }
+};
+
 // The picture in memory, fitted into the movie's size.
 class Reader {
 public:
-  std::string open(PhGpuDevice &device, const PhMovieFormat &format) {
+  std::string open(PhGpuDevice &device, const PhMovieFormat &format,
+                   bool ofSeveral) {
     _color = format.color;
     _alpha = format.alpha;
     _surface = device.newTexture();
@@ -159,24 +234,37 @@ public:
     _pixels.resize(static_cast<size_t>(format.width) *
                    static_cast<size_t>(format.height) *
                    static_cast<size_t>(phMovieBytesPerPixel(_color)));
+    if (ofSeveral)
+      return _mean.open(device, format, *_surface);
     return {};
   }
 
-  const uint8_t *read(PhGpuDevice &device, View &view) {
+  // The `index`th of the `count` pictures a frame is the mean of; with the last
+  // the frame is in pixels(). False when it could not be drawn.
+  bool take(PhGpuDevice &device, View &view, int index, int count) {
     std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
     PhGpuTexture *picture = view.picture(device);
     auto cb = device.acquireCommandBuffer();
     if (!picture || !cb)
-      return nullptr;
+      return false;
     PhOutputFeed feed;
     feed.texture = picture;
     feed.premultiplied = view.isPremultiplied();
     const PhColor nothing(0.0f, 0.0f, 0.0f, _alpha ? 0.0f : 1.0f);
-    if (!_compositor.render(*cb, *_surface, {feed}, nothing, _color) ||
-        !_surface->download(*cb, _pixels.data()))
-      return nullptr;
-    return _pixels.data();
+    if (!_compositor.render(*cb, *_surface, {feed}, nothing, _color))
+      return false;
+    if (count > 1) {
+      if (!_mean.add(*cb, *_surface, index, count))
+        return false;
+      if (index + 1 < count)
+        return cb->submit(/*waitForIdle=*/false);
+      if (!_mean.write(*cb, *_surface))
+        return false;
+    }
+    return _surface->download(*cb, _pixels.data());
   }
+
+  const uint8_t *pixels() const { return _pixels.data(); }
 
   // Whether anything in the picture read last is see-through.
   bool isSeeThrough() const {
@@ -197,6 +285,7 @@ public:
 private:
   std::unique_ptr<PhGpuTexture> _surface;
   PhOutputCompositor _compositor;
+  Mean _mean;
   PhColorSpace _color;
   bool _alpha = false;
   std::vector<uint8_t> _pixels;
@@ -323,8 +412,12 @@ PhDiagnostic phRenderMovie(
   if (std::string why; !codec->accept(path, format, why))
     return failed(why);
 
+  const int samples =
+      std::clamp(settings.samples, 1, PhMovieRenderSettings::MostSamples);
+  const double open = std::clamp(settings.shutterAngle, 0.0, 360.0) / 360.0;
   Reader reader;
-  if (const std::string why = reader.open(*device, format); !why.empty())
+  if (const std::string why = reader.open(*device, format, samples > 1);
+      !why.empty())
     return failed(why);
 
   // A scene that a timeline plays is started by that.
@@ -343,13 +436,27 @@ PhDiagnostic phRenderMovie(
   int64_t written = 0;
   bool stopped = false;
   bool seeThrough = false;
+  const SampleScope sampled;
   for (int64_t frame = 0; frame < first + frames && !stopped; ++frame) {
     // The first step is a frame long too, as it is in real time.
-    PhShowClock::drive(elapsed(frame + 1, format.frameRate, 1'000'000'000));
+    const int64_t moment = elapsed(frame + 1, format.frameRate, 1'000'000'000);
+    const auto length = static_cast<double>(
+        elapsed(frame + 2, format.frameRate, 1'000'000'000) - moment);
     const bool wanted = frame >= first;
     if (frame == first)
       view.open(format);
-    step(engine, resources);
+    bool drawn = true;
+    for (int i = 0; i < samples && drawn; ++i) {
+      PhShowClock::drive(moment + std::llround(length * open * i / samples));
+      if (samples > 1)
+        PhPictureSample::set(PhPictureSample{
+            PhPictureSample::offsetOf(static_cast<uint32_t>(i),
+                                      static_cast<uint32_t>(samples)),
+            open > 0.0});
+      step(engine, resources);
+      if (wanted)
+        drawn = reader.take(*device, view, i, samples);
+    }
 
     if (wanted) {
       if (!writer) {
@@ -363,13 +470,12 @@ PhDiagnostic phRenderMovie(
           return failed(error);
         live = liveInputs(resources);
       }
-      const uint8_t *pixels = reader.read(*device, view);
-      if (!pixels) {
+      if (!drawn) {
         error = "the picture could not be drawn";
         break;
       }
       seeThrough = seeThrough || (format.alpha && reader.isSeeThrough());
-      if (!writer->writeFrame(pixels)) {
+      if (!writer->writeFrame(reader.pixels())) {
         error = writer->error();
         break;
       }

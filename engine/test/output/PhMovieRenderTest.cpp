@@ -6,11 +6,15 @@
 #include "codec/image/impl/PhExrWriter.hpp"
 #include "codec/movie/impl/PhImageSequenceCodec.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhPrimitiveMesh3d.hpp"
 #include "core/PhShowClock.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "os/PhFilePath.hpp"
 #include "output/PhMovieRenderReport.hpp"
 #include "output/PhMovieRenderServer.hpp"
+#include "render/PhPictureSample.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhUnlitMaterial3dResource.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/audio/PhAudioClipResource.hpp"
 #include "resource/media/PhMovieResource.hpp"
@@ -19,6 +23,8 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
@@ -195,7 +201,7 @@ protected:
   }
 
   // A box over the left half of the canvas.
-  void addBox(const PhColor &color, float opacity) {
+  PhLayer *addBox(const PhColor &color, float opacity) {
     auto *box = canvasLayer->addChild(std::make_unique<PhLayer>("Half"));
     box->setSize({float(kSize) / 2, float(kSize)});
     box->setPosition({-float(kSize) / 4, 0.0f});
@@ -204,6 +210,7 @@ protected:
     fill->setColor(color);
     box->addComponent(fill);
     box->addComponent(std::make_shared<PhRendererLayerComponent>());
+    return box;
   }
 
   // A player of silence with one click in it, `at` seconds in.
@@ -747,6 +754,144 @@ TEST_F(PhMovieRenderTest, ACameraHasItsScenesBackgroundOrNone) {
   EXPECT_EQ(lightAt(codec->written.frames.back(), 10, 1), 0.0f);
   EXPECT_EQ(lightAt(codec->written.frames.back(), 10, 3), 0.0f);
   again.unregisterScene(kRoom);
+}
+
+double linearOf(uint8_t value) { return std::pow(value / 255.0, 2.2); }
+
+// Each frame the mean of several: they are spread over the time its shutter is
+// open, and the sound is as it was.
+TEST_F(PhMovieRenderTest, SeveralPicturesAFrameAreWithinItsShutter) {
+  settings.samples = 4;
+  settings.shutterAngle = 90.0;
+  settings.duration = 0.5;
+  addClick(0.25)->setPlayOnStart(true);
+  std::vector<double> moments;
+  watcher->also = [&] { moments.push_back(PhShowClock::now() * 1e-9); };
+  EXPECT_EQ(phRenderMovie(settings).severity, PhSeverity::Ok);
+  const Written &written = codec->written;
+  ASSERT_EQ(written.frames.size(), 15u);
+  EXPECT_EQ(written.sound.size() / written.format.channels,
+            size_t(written.format.sampleRate / 2));
+  EXPECT_NEAR(clickAt(), 0.25, 1.0 / 30.0);
+  // The first frame is a frame after the beginning, as it is with one each.
+  ASSERT_EQ(moments.size(), 60u);
+  const auto momentOf = [](size_t i) {
+    return (1.0 + double(i / 4) + double(i % 4) / 16.0) / 30.0;
+  };
+  for (size_t i = 0; i < moments.size(); ++i) {
+    EXPECT_NEAR(moments[i], momentOf(i), 1e-6) << i;
+    // As the last picture was drawn.
+    EXPECT_NEAR(watcher->content[i], i > 0 ? momentOf(i - 1) : 0.0, 1e-6) << i;
+  }
+  EXPECT_FALSE(PhPictureSample::current().has_value());
+}
+
+// What crosses the picture is there for as much of the time as it takes, by its
+// light and not by its signal; and where nothing else is, as much of it is
+// see-through, in its own colour.
+TEST_F(PhMovieRenderTest, WhatMovesIsBlurredByTheShutter) {
+  for (const bool seeThrough : {false, true}) {
+    SCOPED_TRACE(seeThrough);
+    if (seeThrough) {
+      TearDown();
+      SetUp();
+      canvasLayer->getComponent<PhCanvasLayerComponent>()->setBackgroundColor(
+          PhColor(0.0f, 0.0f, 0.0f, 0.0f));
+    }
+    PhLayer *box = addBox(PhColor(1.0f, 0.5f, 0.0f, 1.0f), 1.0f);
+    // Its right side goes 16 pixels a frame, from the middle on.
+    watcher->also = [box] {
+      const double frames = PhShowClock::now() * 1e-9 * 30.0 - 1.0;
+      box->setPosition({float(-kSize / 4 + frames * 16.0), 0.0f});
+    };
+    settings.samples = 16;
+    settings.shutterAngle = 180.0;
+    settings.duration = 1.0 / 30.0;
+    settings.alpha = seeThrough;
+    EXPECT_EQ(phRenderMovie(settings).severity, PhSeverity::Ok);
+    ASSERT_EQ(codec->written.frames.size(), 1u);
+    const uint8_t *row =
+        codec->written.frames[0].data() + size_t(kSize / 2) * kSize * 4;
+    EXPECT_NEAR(row[(kSize / 2 - 2) * 4], 255, 1);
+    EXPECT_LE(row[(kSize / 2 + 9) * 4], 1);
+    // Eight pixels it is over, the first almost all of the time.
+    for (int i = 0; i < 8; ++i) {
+      const uint8_t *pixel = row + (kSize / 2 + i) * 4;
+      const double there = 1.0 - (i + 0.5) / 8.0;
+      if (!seeThrough) {
+        EXPECT_NEAR(linearOf(pixel[0]), there, 0.08) << i;
+        continue;
+      }
+      EXPECT_NEAR(pixel[3] / 255.0, there, 0.08) << i;
+      if (pixel[3] > 40) {
+        EXPECT_NEAR(double(pixel[0]) / pixel[3], 1.0, 0.03) << i;
+        EXPECT_NEAR(double(pixel[1]) / pixel[3], 0.5, 0.03) << i;
+      }
+    }
+  }
+}
+
+// A 3D camera's edges are as those of a picture many times as large, made
+// small.
+TEST_F(PhMovieRenderTest, TheEdgesACameraSeesAreSmooth) {
+  constexpr const char *kRoom = "scenes/room.scene";
+  constexpr int kLarger = 8;
+  std::vector<uint8_t> frames[3];
+  for (int as = 0; as < 3; ++as) {
+    if (as > 0) {
+      TearDown();
+      SetUp();
+    }
+    auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+    auto room = std::make_shared<PhScene3d>();
+    room->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    auto *eye = room->rootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    camera->setAntiAliasing(PhCameraComponent3d::AntiAliasing::None);
+    eye->addComponent(camera);
+    eye->transform().setPosition({0.0f, 0.0f, -4.0f});
+    eye->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
+    auto *box = room->rootNode()->addChild(std::make_unique<PhNode3d>("Box"));
+    auto shape = std::make_shared<PhMeshComponent3d>();
+    shape->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeBoxGeometry(1.5f, 1.5f, 0.1f))));
+    box->addComponent(shape);
+    auto look = std::make_shared<PhMeshRendererComponent3d>();
+    auto white = std::make_shared<PhUnlitMaterial3dResource>();
+    white->setBaseColor(PhColor(0.6f, 0.6f, 0.6f, 1.0f));
+    look->setMaterialAt(0, white);
+    box->addComponent(look);
+    box->setEulerAngles({0.0f, 0.0f, 17.0f});
+    ASSERT_TRUE(scenes.registerScene(kRoom, room));
+    settings.scenes = {kRoom};
+    settings.width = settings.height = as == 2 ? kSize * kLarger : kSize;
+    settings.samples = as == 1 ? 32 : 1;
+    settings.shutterAngle = 0.0;
+    settings.duration = 0.05;
+    EXPECT_EQ(phRenderMovie(settings).severity, PhSeverity::Ok);
+    ASSERT_FALSE(codec->written.frames.empty());
+    frames[as] = codec->written.frames.back();
+    scenes.unregisterScene(kRoom);
+  }
+  double once = 0.0, several = 0.0, brightest = 0.0;
+  for (int y = 0; y < kSize; ++y)
+    for (int x = 0; x < kSize; ++x) {
+      double expected = 0.0;
+      for (int j = 0; j < kLarger; ++j)
+        for (int i = 0; i < kLarger; ++i)
+          expected +=
+              linearOf(frames[2][((size_t(y) * kLarger + j) * kSize * kLarger +
+                                  size_t(x) * kLarger + i) *
+                                 4]);
+      expected /= kLarger * kLarger;
+      const size_t at = (size_t(y) * kSize + x) * 4;
+      brightest = std::max(brightest, expected);
+      once = std::max(once, std::abs(linearOf(frames[0][at]) - expected));
+      several = std::max(several, std::abs(linearOf(frames[1][at]) - expected));
+    }
+  ASSERT_GT(brightest, 0.05);
+  EXPECT_GT(once / brightest, 0.35) << "there was nothing to smooth";
+  EXPECT_LT(several / brightest, 0.08);
 }
 
 TEST_F(PhMovieRenderTest, StoppedItEndsThere) {

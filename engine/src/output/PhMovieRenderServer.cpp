@@ -96,6 +96,10 @@ std::vector<std::string> argumentsFor(const Entry &entry) {
     add("--color", settings.color == PhOutputColor::Pq ? "pq" : "hlg");
   if (settings.alpha)
     args.emplace_back("--alpha");
+  if (settings.samples > 1) {
+    add("--samples", std::to_string(settings.samples));
+    add("--shutter", number(settings.shutterAngle));
+  }
   return args;
 }
 

@@ -39,6 +39,15 @@ struct PhMovieRenderSettings {
   // canvas whose background is. Without, that is black, or the 3D scene's
   // clear colour.
   bool alpha = false;
+  // How many pictures each frame is the mean of. More take as many times as
+  // long; what moves is then blurred as it is by a shutter, whatever it is, and
+  // the edges a 3D camera sees are smooth. Everything is stepped as often, so
+  // a simulation goes a little differently for each number.
+  int samples = 1;
+  static constexpr int MostSamples = 256;
+  // How long that shutter is open from the frame's moment on, in degrees of a
+  // frame: 360 is all of it, at 0 all of them are of that moment.
+  double shutterAngle = 180.0;
   // The longest one frame waits for what it shows.
   std::chrono::milliseconds patience{30'000};
 };
