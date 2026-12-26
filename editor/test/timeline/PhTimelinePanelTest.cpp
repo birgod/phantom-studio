@@ -24,6 +24,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QTest>
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <string>
@@ -939,4 +940,110 @@ TEST_F(PhTimelinePanelTest, SeveralKeysAreSelectedAndMovedInTheGraph) {
   EXPECT_EQ(panel->property("selKeys").toList().size(), 1);
   drag(place(3.0, 2.0), place(3.0, 3.0), Qt::AltModifier);
   EXPECT_NEAR(keys()[1].value, 3.0, 0.1);
+}
+
+// A closed track shows its keys on its clip, those of all its properties at one
+// time as one.
+TEST_F(PhTimelinePanelTest, AClosedTracksKeysAreSelectedAndMovedTogether) {
+  PhTimeline tl = timeline->timeline();
+  auto tracks = tl.tracks();
+  for (const char *name : {"A", "B"}) {
+    PhTimelineTrack track;
+    track.name = name;
+    PhTimelineClip moved;
+    moved.duration = 6.0;
+    for (const char *path : {"level", "width"})
+      for (const double time : {1.0, 2.0})
+        moved.animation.setKeyframe(path, "float", 0, PhKeyframe(time, time));
+    moved.animation.setKeyframe("width", "float", 0, PhKeyframe(4.0, 1.0));
+    track.clips.push_back(moved);
+    tracks.push_back(track);
+  }
+  tl.setTracks(tracks);
+  timeline->setTimeline(tl);
+  model.refresh();
+  settle();
+  panel->setProperty("pxPerSec", 120.0);
+  settle();
+  window.grabWindow();
+  using Times = std::vector<double>;
+  const auto times = [&](int track, size_t property) {
+    Times out;
+    const PhTimeline now = timeline->timeline();
+    const auto &clip = now.tracks()[static_cast<size_t>(track)].clips[0];
+    for (const PhKeyframe &key :
+         clip.animation.tracks()[property].channels()[0].keys())
+      out.push_back(std::round(key.time * 1e6) * 1e-6);
+    return out;
+  };
+  const auto selected = [&] {
+    return panel->property("selKeys").toList().size();
+  };
+  const auto click = [&](QPoint at, Qt::KeyboardModifiers modifiers = {}) {
+    QTest::mouseClick(&window, Qt::LeftButton, modifiers, at);
+    settle();
+    window.grabWindow();
+  };
+  const auto keyY = [&](int lane) {
+    return static_cast<int>(number("toolbarH") + number("rulerH") +
+                            lane * number("laneH") + number("closedKeyY"));
+  };
+  const auto open = [&](int track) {
+    const QVariantList closed = panel->property("closedLanes").toList();
+    return std::ranges::none_of(closed, [&](const QVariant &lane) {
+      return lane.toMap()["track"].toInt() == track;
+    });
+  };
+  click(at(1.0, keyY(1)));
+  EXPECT_EQ(selected(), 2) << "of both properties";
+  EXPECT_EQ(panel->property("selClip").toInt(), -1);
+  click(at(4.0, keyY(2)), Qt::ControlModifier);
+  EXPECT_EQ(selected(), 3);
+  click(at(1.0, keyY(1)), Qt::ControlModifier);
+  EXPECT_EQ(selected(), 1);
+  // Between them, and over them, it is the clip.
+  click(at(3.0, keyY(1)));
+  EXPECT_EQ(selected(), 0);
+  EXPECT_EQ(panel->property("selClip").toInt(), 0);
+  click(at(1.0, laneY(1) - 6));
+  EXPECT_EQ(selected(), 0);
+
+  // A band begins on a clip too, and the clip stays.
+  drag(at(0.5, laneY(1)), at(2.4, keyY(2)), Qt::ShiftModifier);
+  EXPECT_EQ(selected(), 8);
+  EXPECT_EQ(timeline->timeline().tracks()[1].clips[0].start, 0.0);
+  drag(at(2.0, keyY(1)), at(2.5, keyY(1)), Qt::AltModifier);
+  for (const int track : {1, 2}) {
+    EXPECT_EQ(times(track, 0), (Times{1.5, 2.5}));
+    EXPECT_EQ(times(track, 1), (Times{1.5, 2.5, 4.0}));
+  }
+  EXPECT_EQ(selected(), 8);
+  EXPECT_FALSE(open(1)) << "it stays closed";
+  window.grabWindow();
+  QTest::qWait(50);
+  if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
+      !file.isEmpty())
+    EXPECT_TRUE(window.grabWindow().save(file));
+
+  QTest::keyClick(&window, Qt::Key_A, Qt::ControlModifier);
+  EXPECT_EQ(selected(), 10);
+
+  // All of them opened at once, and closed.
+  QQuickItem *all = box("expandAll");
+  ASSERT_NE(all, nullptr);
+  QMetaObject::invokeMethod(all, "clicked");
+  settle();
+  for (const int track : {1, 2})
+    EXPECT_TRUE(open(track));
+  EXPECT_EQ(selected(), 10) << "the same keys on their rows";
+  EXPECT_TRUE(panel->property("closedLanes").toList().isEmpty());
+  QMetaObject::invokeMethod(panel.get(), "toggleExpanded", Q_ARG(QVariant, 1));
+  settle();
+  QMetaObject::invokeMethod(all, "clicked");
+  settle();
+  EXPECT_TRUE(open(1)) << "one was closed";
+  EXPECT_TRUE(open(2));
+  QMetaObject::invokeMethod(all, "clicked");
+  settle();
+  EXPECT_EQ(panel->property("closedLanes").toList().size(), 2);
 }

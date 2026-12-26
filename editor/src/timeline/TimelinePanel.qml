@@ -295,6 +295,63 @@ Rectangle {
         e[track] = !e[track];
         expanded = e;
     }
+    function setAllExpanded(open) {
+        var e = {};
+        for (var i = 0; i < trackData.length; ++i)
+            e[i] = open;
+        expanded = e;
+    }
+    // The Animation tracks that show no properties, {track, y}, and so their keys
+    // together at the foot of the lane, which begins at `y`.
+    readonly property var closedLanes: {
+        var out = [], y = 0;
+        for (var i = 0; i < trackData.length; ++i) {
+            if (trackData[i].kind === kindAnimation && !isExpanded(i))
+                out.push({ track: i, y: y });
+            y += laneH + shownProperties(trackData[i]).length * propH;
+        }
+        return out;
+    }
+    readonly property int closedKeyY: laneH - 8
+    // A closed track's keys, those of its properties at one time as one: {clip,
+    // time, interp, keys}, `interp` -1 when they differ. Put together when they
+    // are first shown: there may be very many.
+    property var closedMade: ({})
+    onTrackDataChanged: closedMade = {}
+    function closedKeys(track) {
+        if (closedMade[track]) return closedMade[track];
+        var out = [], at = {}, props = trackData[track].properties || [];
+        for (var p = 0; p < props.length; ++p)
+            for (var k = 0; k < props[p].keys.length; ++k) {
+                var key = props[p].keys[k], id = key.clip + "/" + key.local.toFixed(6);
+                var mark = at[id];
+                if (!mark) {
+                    mark = at[id] = { clip: key.clip, time: key.time, interp: key.interp, keys: [] };
+                    out.push(mark);
+                } else if (mark.interp !== key.interp) {
+                    mark.interp = -1;
+                }
+                mark.keys.push({ track: track, clip: key.clip, path: props[p].path, local: key.local });
+            }
+        closedMade[track] = out;
+        return out;
+    }
+    // The one drawn at a place of the lanes, or null.
+    function closedKeyAt(x, y) {
+        for (var i = 0; i < closedLanes.length; ++i) {
+            var lane = closedLanes[i];
+            if (Math.abs(y - lane.y - closedKeyY) > 7) continue;
+            var marks = closedKeys(lane.track), best = null, least = 6;
+            for (var k = 0; k < marks.length; ++k) {
+                var dx = Math.abs(xOf(marks[k].time) - x);
+                if (dx <= least) { best = marks[k]; least = dx; }
+            }
+            return best;
+        }
+        return null;
+    }
+    // A clip as it is dragged along, {track, clip, by}, or null: its keys go too.
+    property var liveClip: null
     // A property row is shown under an opened Animation track.
     function shownProperties(t) {
         return t.kind === kindAnimation && isExpanded(t.index) ? (t.properties || []) : [];
@@ -312,16 +369,57 @@ Rectangle {
     // A key pressed on: it alone, or with Shift or Ctrl in or out of the ones
     // selected. One of several keeps them, to be dragged along. It is the last
     // of them then; answers whether it is selected.
-    function pickKey(key, mouse) {
-        var had = selKeyIds[keyId(key)] === true;
-        var others = selKeys.filter(function (k) { return keyId(k) !== keyId(key); });
+    function pickKey(key, mouse) { return pickKeys([key], mouse); }
+    // Several of one track, drawn as one.
+    function pickKeys(keys, mouse) {
+        var ids = {}, had = allSelected(keys);
+        for (var i = 0; i < keys.length; ++i) ids[keyId(keys[i])] = true;
+        var others = selKeys.filter(function (k) { return !ids[keyId(k)]; });
         var toggled = mouse.button === Qt.LeftButton && extendsSelection(mouse);
-        selTrack = key.track;
+        selTrack = keys[0].track;
         selClip = -1;
         pendingSelection = null;
-        selKeys = toggled && had ? others : toggled || had ? others.concat([key]) : [key];
+        selKeys = toggled && had ? others : toggled || had ? others.concat(keys) : keys;
         return !(toggled && had);
     }
+    function allSelected(keys) {
+        for (var i = 0; i < keys.length; ++i)
+            if (!selKeyIds[keyId(keys[i])]) return false;
+        return true;
+    }
+    // Keys pressed in the lanes, and dragged with the others selected.
+    property var keyDrag: null
+    function pressKeys(keys, time, x, mouse) {
+        forceActiveFocus();
+        var picked = pickKeys(keys, mouse);
+        keyDrag = null;
+        if (mouse.button === Qt.RightButton) {
+            timelineModel.showKeyMenu(selKeys);
+            return;
+        }
+        keysBy = 0;
+        keyDrag = { keys: keys, time: time, x: x, edges: snapEdges(-1, -1), moved: false,
+                    room: picked && editable ? keysRoom() : -1, alone: !extendsSelection(mouse) };
+    }
+    function dragKeys(x, modifiers) {
+        if (!keyDrag || keyDrag.room < 0) return;
+        var dx = x - keyDrag.x;
+        if (!keyDrag.moved) {
+            if (Math.abs(dx) < 3) return;
+            keyDrag = Object.assign({}, keyDrag, { moved: true });
+        }
+        // The first of them stays inside its clip's start.
+        keysBy = Math.max(-keyDrag.room,
+                          snapped(keyDrag.time + dx / pxPerSec, keyDrag.edges, modifiers) - keyDrag.time);
+    }
+    function releaseKeys() {
+        var d = keyDrag;
+        keyDrag = null;
+        snapTime = -1;
+        if (d && d.moved) moveSelectedKeys();
+        else if (d && d.alone) selKeys = d.keys; // of several, clicked on
+    }
+    function cancelKeys() { keyDrag = null; keysBy = 0; snapTime = -1; }
     function extendsSelection(mouse) {
         return (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0;
     }
@@ -357,9 +455,15 @@ Rectangle {
     function moveSelectedKeys() {
         if (keysBy !== 0) timelineModel.moveKeys(selKeys, keysBy);
     }
-    // The keys on the rows shown, those in a part of the lanes when one is given.
+    // The keys in the lanes, those in a part of them when one is given.
     function laneKeys(area) {
         var out = [], y = 0;
+        for (var c = 0; c < closedLanes.length; ++c) {
+            var marks = closedKeys(closedLanes[c].track);
+            for (var m = 0; m < marks.length; ++m)
+                if (!area || inArea(area, xOf(marks[m].time), closedLanes[c].y + closedKeyY))
+                    out.push(...marks[m].keys);
+        }
         for (var t = 0; t < trackData.length; ++t) {
             y += laneH;
             var props = shownProperties(trackData[t]);
@@ -395,9 +499,22 @@ Rectangle {
     }
     // Those of them there are, as they are there.
     function presentKeys(keys) {
-        var out = [];
+        var out = [], there = {}, tracks = {};
+        for (var s = 0; s < keys.length; ++s) tracks[keys[s].track] = true;
+        for (var at in tracks) {
+            var all = trackData[at] && trackData[at].properties || [];
+            for (var p = 0; p < all.length; ++p)
+                for (var q = 0; q < all[p].keys.length; ++q)
+                    there[keyId({ track: at, clip: all[p].keys[q].clip, path: all[p].path,
+                                  local: all[p].keys[q].local })] = true;
+        }
         for (var n = 0; n < keys.length; ++n) {
             var k = keys[n], t = trackData[k.track];
+            if (there[keyId(k)]) {
+                out.push(k);
+                continue;
+            }
+            // Rounded on its way, perhaps.
             var props = t && t.properties || [];
             for (var i = 0; i < props.length; ++i) {
                 if (props[i].path !== k.path) continue;
@@ -435,6 +552,7 @@ Rectangle {
             trackJson = json;
             trackData = timelineModel.tracks;
             settleKeys();
+            liveClip = null;
             if (selKeys.length) selKeys = presentKeys(selKeys);
         }
         var cjson = JSON.stringify(timelineModel.candidates);
@@ -605,8 +723,6 @@ Rectangle {
             root.settleKeys();
             root.keysPlacing = false;
             root.selKeys = root.presentKeys(keys);
-            for (var i = 0; i < keys.length && !root.graphMode; ++i)
-                if (!root.isExpanded(keys[i].track)) root.toggleExpanded(keys[i].track);
         }
         function onStaggerRequested() {
             root.keysPlacing = false;
@@ -1134,6 +1250,21 @@ Rectangle {
             height: root.rulerH
             color: theme.color.timeline.rulerBackground
             border.color: theme.color.timeline.trackHeaderBorder
+
+            // Above those of the tracks.
+            PhToolButton {
+                objectName: "expandAll"
+                x: 4
+                anchors.verticalCenter: parent.verticalCenter
+                width: 16; height: 20
+                padding: 0
+                readonly property bool open: root.closedLanes.length === 0
+                visible: root.trackData.some(function (t) { return t.kind === root.kindAnimation; })
+                text: open ? "▼" : "▶"
+                font.pixelSize: theme.font.size.tiny
+                toolTip: open ? "Hide the properties of all tracks" : "Show the properties of all tracks"
+                onClicked: root.setAllExpanded(!open)
+            }
         }
 
         // Ruler: ticks, time labels; press or drag to scrub.
@@ -1689,6 +1820,10 @@ Rectangle {
                                 x: root.xOf(showLive ? liveStart : clipModel.start)
                                 width: point ? 2 : Math.max(3, root.xOf(showLive ? liveDuration
                                                                                   : clipModel.duration))
+                                // Of an Animation clip, by its body alone.
+                                readonly property real movedBy: showLive ? liveStart - clipModel.start : 0
+                                onMovedByChanged: root.liveClip = movedBy === 0 ? null
+                                    : { track: lane.trackIndex, clip: clipModel.index, by: movedBy }
                                 // An edit that changed nothing brings no new
                                 // snapshot (and no new delegate) to end it.
                                 Timer { interval: 1500; running: clip.settling
@@ -1715,7 +1850,10 @@ Rectangle {
                                 }
 
                                 // Move: drag the body. Either end catches on.
+                                // With Shift or Ctrl a band over keys begins, as
+                                // beside it: it may fill the lane.
                                 MouseArea {
+                                    id: clipArea
                                     anchors.fill: parent
                                     anchors.leftMargin: clip.point ? -3 : 0
                                     anchors.rightMargin: clip.point ? -3 : Math.min(6, clip.width / 3)
@@ -1726,6 +1864,8 @@ Rectangle {
                                     property var edges: []
                                     onPressed: function (mouse) {
                                         root.forceActiveFocus();
+                                        var at = root.inLanes(clipArea, mouse);
+                                        if (root.beginBand(mouse, at.x, at.y)) return;
                                         root.select(lane.trackIndex, clip.clipModel.index);
                                         if (mouse.button === Qt.RightButton) {
                                             timelineModel.showClipMenu(lane.trackIndex, clip.clipModel.index);
@@ -1736,7 +1876,13 @@ Rectangle {
                                         edges = root.snapEdges(lane.trackIndex, clip.clipModel.index);
                                     }
                                     onPositionChanged: function (mouse) {
-                                        if (!(pressedButtons & Qt.LeftButton) || !root.arrangeable) return;
+                                        if (!(pressedButtons & Qt.LeftButton)) return;
+                                        if (root.band) {
+                                            var at = root.inLanes(clipArea, mouse);
+                                            root.dragBand(at.x, at.y);
+                                            return;
+                                        }
+                                        if (!root.arrangeable) return;
                                         var dx = mapToItem(lane, mouse.x, 0).x - pressX;
                                         if (!clip.dragging) {
                                             if (Math.abs(dx) < 3) return;
@@ -1761,13 +1907,14 @@ Rectangle {
                                     }
                                     onReleased: {
                                         root.snapTime = -1;
+                                        root.band = null;
                                         if (!clip.dragging) return;
                                         clip.settling = true;
                                         clip.dragging = false;
                                         timelineModel.moveClip(lane.trackIndex, clip.clipModel.index,
                                                                 clip.liveStart);
                                     }
-                                    onCanceled: { clip.dragging = false; root.snapTime = -1; }
+                                    onCanceled: { clip.dragging = false; root.snapTime = -1; root.band = null; }
                                     onDoubleClicked: timelineModel.playhead = clip.clipModel.start
                                 }
 
@@ -1906,7 +2053,6 @@ Rectangle {
                                             readonly property var keyModel: modelData
                                             readonly property bool selected: root.isSelectedKey(
                                                 lane.trackIndex, keyModel.clip, propLane.prop.path, keyModel.local)
-                                            property bool dragging: false
                                             width: 14; height: 14
                                             x: root.xOf(root.shownTime(keyModel.time, selected)) - width / 2
                                             y: (root.propH - height) / 2
@@ -1927,48 +2073,21 @@ Rectangle {
                                             MouseArea {
                                                 anchors.fill: parent
                                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                                cursorShape: keyItem.dragging ? Qt.ClosedHandCursor : Qt.SizeHorCursor
-                                                property real pressX: 0
-                                                property real room: 0
-                                                property var edges: []
+                                                cursorShape: root.keyDrag && root.keyDrag.moved ? Qt.ClosedHandCursor
+                                                                                                : Qt.SizeHorCursor
                                                 readonly property var key: ({
                                                     track: lane.trackIndex, clip: keyItem.keyModel.clip,
                                                     path: propLane.prop.path, local: keyItem.keyModel.local })
                                                 onPressed: function (mouse) {
-                                                    root.forceActiveFocus();
                                                     root.selProp = { track: key.track, path: key.path };
-                                                    var picked = root.pickKey(key, mouse);
-                                                    if (mouse.button === Qt.RightButton) {
-                                                        timelineModel.showKeyMenu(root.selKeys);
-                                                        return;
-                                                    }
-                                                    pressX = mapToItem(propLane, mouse.x, 0).x;
-                                                    edges = root.snapEdges(-1, -1);
-                                                    room = picked && root.editable ? root.keysRoom() : -1;
-                                                    root.keysBy = 0;
+                                                    root.pressKeys([key], keyItem.keyModel.time,
+                                                                   mapToItem(propLane, mouse.x, 0).x, mouse);
                                                 }
                                                 onPositionChanged: function (mouse) {
-                                                    if (!(pressedButtons & Qt.LeftButton) || room < 0) return;
-                                                    var dx = mapToItem(propLane, mouse.x, 0).x - pressX;
-                                                    if (!keyItem.dragging) {
-                                                        if (Math.abs(dx) < 3) return;
-                                                        keyItem.dragging = true;
-                                                    }
-                                                    var t = root.snapped(keyItem.keyModel.time + dx / root.pxPerSec,
-                                                                         edges, mouse.modifiers);
-                                                    // The first of them stays inside its clip's start.
-                                                    root.keysBy = Math.max(-room, t - keyItem.keyModel.time);
+                                                    root.dragKeys(mapToItem(propLane, mouse.x, 0).x, mouse.modifiers);
                                                 }
-                                                onReleased: function (mouse) {
-                                                    root.snapTime = -1;
-                                                    if (keyItem.dragging) {
-                                                        keyItem.dragging = false;
-                                                        root.moveSelectedKeys();
-                                                    } else if (mouse.button === Qt.LeftButton && !root.extendsSelection(mouse)) {
-                                                        root.selKeys = [key]; // of several, clicked on
-                                                    }
-                                                }
-                                                onCanceled: { keyItem.dragging = false; root.keysBy = 0; root.snapTime = -1; }
+                                                onReleased: root.releaseKeys()
+                                                onCanceled: root.cancelKeys()
                                                 onDoubleClicked: timelineModel.playhead = keyItem.keyModel.time
                                             }
                                         }
@@ -1976,6 +2095,94 @@ Rectangle {
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // The keys of closed tracks, over their clips. Drawn, and only where
+            // they are seen: a skeleton's are tens of thousands.
+            Canvas {
+                id: closedView
+                objectName: "closedKeys"
+                x: lanesView.contentX
+                y: lanesView.contentY
+                width: lanesView.width
+                height: lanesView.height
+                onXChanged: requestPaint()
+                onYChanged: requestPaint()
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                Connections {
+                    target: root
+                    function onClosedLanesChanged() { closedView.requestPaint(); }
+                    function onPxPerSecChanged() { closedView.requestPaint(); }
+                    function onSelKeysChanged() { closedView.requestPaint(); }
+                    function onKeysByChanged() { closedView.requestPaint(); }
+                    function onKeysScaleChanged() { closedView.requestPaint(); }
+                    function onLiveClipChanged() { closedView.requestPaint(); }
+                }
+                onPaint: {
+                    var ctx = getContext("2d");
+                    ctx.reset();
+                    var plain = root.kindColors[root.kindAnimation];
+                    ctx.strokeStyle = Qt.lighter(plain, 1.5);
+                    ctx.lineWidth = 1;
+                    var live = root.liveClip;
+                    for (var i = 0; i < root.closedLanes.length; ++i) {
+                        var lane = root.closedLanes[i], cy = lane.y + root.closedKeyY - y;
+                        if (cy < -8 || cy > height + 8) continue;
+                        ctx.globalAlpha = root.trackData[lane.track].muted ? 0.4 : 1;
+                        var marks = root.closedKeys(lane.track);
+                        for (var k = 0; k < marks.length; ++k) {
+                            var mark = marks[k];
+                            var along = live && live.track === lane.track && live.clip === mark.clip ? live.by : 0;
+                            var plainX = root.xOf(mark.time + along) - x;
+                            var moves = root.keysBy !== 0 || root.keysScale !== 1;
+                            if (!moves && (plainX < -8 || plainX > width + 8)) continue;
+                            var selected = root.allSelected(mark.keys);
+                            var cx = root.xOf(root.shownTime(mark.time, selected) + along) - x;
+                            ctx.fillStyle = selected ? theme.color.timeline.clipSelected : Qt.darker(plain, 2.4);
+                            // As on the rows: a square holds, a circle eases.
+                            ctx.beginPath();
+                            if (mark.interp === 0) {
+                                ctx.rect(cx - 3.5, cy - 3.5, 7, 7);
+                            } else if (mark.interp >= 2) {
+                                ctx.arc(cx, cy, 4, 0, 2 * Math.PI);
+                            } else {
+                                ctx.moveTo(cx, cy - 5); ctx.lineTo(cx + 5, cy);
+                                ctx.lineTo(cx, cy + 5); ctx.lineTo(cx - 5, cy);
+                                ctx.closePath();
+                            }
+                            ctx.fill();
+                            ctx.stroke();
+                        }
+                    }
+                }
+                MouseArea {
+                    id: closedArea
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    cursorShape: root.keyDrag && root.keyDrag.moved ? Qt.ClosedHandCursor : Qt.SizeHorCursor
+                    // Between them it is the clips' and the lanes'.
+                    containmentMask: QtObject {
+                        function contains(point: point): bool {
+                            return root.closedKeyAt(point.x + closedView.x, point.y + closedView.y) !== null;
+                        }
+                    }
+                    onPressed: function (mouse) {
+                        var mark = root.closedKeyAt(mouse.x + closedView.x, mouse.y + closedView.y);
+                        if (!mark) return;
+                        root.selProp = null;
+                        root.pressKeys(mark.keys, mark.time, mouse.x + closedView.x, mouse);
+                    }
+                    onPositionChanged: function (mouse) {
+                        root.dragKeys(mouse.x + closedView.x, mouse.modifiers);
+                    }
+                    onReleased: root.releaseKeys()
+                    onCanceled: root.cancelKeys()
+                    onDoubleClicked: function (mouse) {
+                        var mark = root.closedKeyAt(mouse.x + closedView.x, mouse.y + closedView.y);
+                        if (mark) timelineModel.playhead = mark.time;
                     }
                 }
             }
