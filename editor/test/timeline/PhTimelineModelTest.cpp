@@ -30,10 +30,13 @@
 #include <scene/PhSceneServer.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhAnimationLayerComponent.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhLottieLayerComponent.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
+#include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
+#include <scene/composite/components/PhTextLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptType.hpp>
@@ -1815,6 +1818,216 @@ TEST_F(PhTimelineModelTest, AMotionIsPutOnAllThatIsSelected) {
   model.putMotion("fadeOut", {targets[1]}, 0);
   settle();
   EXPECT_EQ(placed.size(), 2);
+}
+
+// A letter after the other: a Text Animator set up for it, keyed.
+TEST_F(PhTimelineModelTest, ATextIsMovedByItsLetters) {
+  using Animator = PhTextAnimatorLayerComponent;
+  auto composite = std::make_shared<PhSceneComposite>();
+  std::vector<PhLayer *> layers;
+  for (const char *words : {"Hello World", "Title"}) {
+    auto *layer = composite->createLayer(words);
+    auto text = std::make_shared<PhTextLayerComponent>();
+    layer->addComponent(text);
+    text->setText(words);
+    text->setFontSize(100);
+    layers.push_back(layer);
+  }
+  layers.push_back(composite->createLayer("Plain"));
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  timeline->setAutoPlay(false);
+  auto *host = composite->createLayer("Timeline");
+  host->addComponent(timeline);
+  ASSERT_TRUE(scenes->registerScene(sceneName, composite));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  ASSERT_NE(runtime, nullptr);
+  model.setCommandServer(commands);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector{layers[0]->id(), layers[1]->id(), layers[2]->id(),
+                             host->id()},
+                 PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  ASSERT_TRUE(model.hasTarget());
+  QVariantList placed;
+  QObject::connect(&model, &PhTimelineModel::keysPlaced, &model,
+                   [&](const QVariantList &keys) { placed = keys; });
+  const auto animators = [&](size_t layer) {
+    std::vector<Animator *> all;
+    runtime->runTaskSync([&](PhScene &) {
+      for (PhComponent *each : layers[layer]->nodeComponents())
+        if (auto *animator = dynamic_cast<Animator *>(each))
+          all.push_back(animator);
+    });
+    return all;
+  };
+  const auto at = [&](double time) {
+    model.setPlayhead(time);
+    settle();
+  };
+  const QStringList targets = model.motionTargets(-1);
+  ASSERT_EQ(targets.size(), 3);
+  const size_t steps = commands->cursorPosition();
+
+  // Auto Key has nothing to add.
+  model.setAutoKey(true);
+  model.putTextMotion("riseIn", "letters", targets);
+  settle();
+  ASSERT_EQ(animators(0).size(), 1u);
+  ASSERT_EQ(animators(1).size(), 1u);
+  EXPECT_EQ(layers[2]->nodeComponents().size(), 0u) << "that has no text";
+  EXPECT_EQ(commands->cursorPosition(), steps + 1);
+  ASSERT_EQ(model.tracks().size(), 2);
+  EXPECT_EQ(placed.size(), 4) << "to be staggered as any";
+  EXPECT_EQ(model.tracks()[1].toMap()["name"].toString(), "Title › Rise In");
+  Animator *first = animators(0)[0];
+  EXPECT_EQ(first->unit(), Animator::Unit::Letters);
+  EXPECT_FLOAT_EQ(first->position().y(), -60.0f);
+  EXPECT_FLOAT_EQ(first->opacity(), 0.0f);
+  EXPECT_FLOAT_EQ(first->progress(), 0.0f);
+  EXPECT_EQ(model.tracks()[0].toMap()["properties"].toList().size(), 1);
+  const auto end = keysOf(model, 0, "progress")[1].toMap()["time"].toDouble();
+  EXPECT_NEAR(end, 0.5 + 9 * 0.04, 1e-9);
+  EXPECT_LT(keysOf(model, 1, "progress")[1].toMap()["time"].toDouble(), end);
+  at(end);
+  EXPECT_FLOAT_EQ(first->progress(), 1.0f);
+  model.setAutoKey(false);
+
+  commands->undo();
+  settle();
+  EXPECT_TRUE(animators(0).empty());
+  EXPECT_EQ(model.tracks().size(), 0);
+  commands->redo();
+  settle();
+  ASSERT_EQ(animators(0).size(), 1u);
+  EXPECT_EQ(animators(0)[0], first);
+  EXPECT_EQ(model.tracks().size(), 2);
+
+  // Another in its place, by the words: "Title" has only one.
+  at(0.0);
+  model.putTextMotion("popIn", "words", targets);
+  settle();
+  ASSERT_EQ(animators(0).size(), 1u);
+  EXPECT_EQ(first->unit(), Animator::Unit::Words);
+  EXPECT_FLOAT_EQ(first->position().y(), 0.0f);
+  EXPECT_FLOAT_EQ(first->scale().x(), 0.0f);
+  EXPECT_FLOAT_EQ(first->opacity(), 1.0f);
+  EXPECT_EQ(keysOf(model, 0, "progress").size(), 2);
+  EXPECT_EQ(model.tracks()[0].toMap()["name"].toString(),
+            "Hello World › Pop In");
+  EXPECT_EQ(animators(1)[0]->unit(), Animator::Unit::Letters);
+  EXPECT_EQ(placed.size(), 2);
+  commands->undo();
+  settle();
+  EXPECT_EQ(first->unit(), Animator::Unit::Letters);
+  EXPECT_FLOAT_EQ(first->position().y(), -60.0f);
+
+  // Out, and in again: each by an animator of its own.
+  at(3.0);
+  model.putTextMotion("fadeOut", "letters", {targets[0]});
+  settle();
+  at(6.0);
+  model.putTextMotion("fadeIn", "letters", {targets[0]});
+  settle();
+  const auto all = animators(0);
+  ASSERT_EQ(all.size(), 3u);
+  const auto progress = [&] {
+    std::vector<float> now;
+    for (const Animator *each : all)
+      now.push_back(each->progress());
+    return now;
+  };
+  EXPECT_EQ(progress(), (std::vector{1.0f, 0.0f, 0.0f}));
+  at(2.0);
+  EXPECT_EQ(progress(), (std::vector{1.0f, 0.0f, 1.0f})) << "to be seen";
+  at(4.0);
+  EXPECT_EQ(progress(), (std::vector{1.0f, 1.0f, 1.0f})) << "it is gone";
+  at(8.0);
+  EXPECT_EQ(progress(), (std::vector{1.0f, 0.0f, 1.0f})) << "and back";
+  at(6.0);
+  commands->undo();
+  settle();
+  EXPECT_EQ(animators(0).size(), 2u);
+  EXPECT_FLOAT_EQ(all[1]->progress(), 1.0f) << "gone as it was before";
+
+  // Of the track of an animator it is the text that moves.
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector{host->id()}, PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  EXPECT_EQ(model.motionTargets(0), QStringList{targets[0]});
+  model.putTextMotion("wave", "letters", {targets[0]});
+  settle();
+  ASSERT_EQ(animators(0).size(), 3u);
+  EXPECT_EQ(animators(0)[2]->selection(), Animator::Selection::Range);
+  EXPECT_LT(animators(0)[2]->offset(), 0.0f);
+
+  // A locked layer is left alone, and there is nothing to undo.
+  runtime->runTaskSync([&](PhScene &) { layers[1]->setLocked(true); });
+  const size_t before = commands->cursorPosition();
+  placed.clear();
+  model.putTextMotion("wave", "letters", {targets[1]});
+  model.putTextMotion("none", "letters", targets);
+  model.putTextMotion("wave", "none", targets);
+  settle();
+  EXPECT_EQ(animators(1).size(), 1u);
+  EXPECT_EQ(commands->cursorPosition(), before);
+  EXPECT_TRUE(placed.isEmpty());
+}
+
+// In a clip it is named by its layer: there is one for each.
+TEST_F(PhTimelineModelTest, ATextIsMovedByAnAnimationsClip) {
+  using Animator = PhTextAnimatorLayerComponent;
+  auto composite = std::make_shared<PhSceneComposite>();
+  auto *root = composite->createLayer("Root");
+  auto *layer = root->createChild("Title");
+  auto text = std::make_shared<PhTextLayerComponent>();
+  layer->addComponent(text);
+  text->setText("Title");
+  auto clip = std::make_shared<PhAnimationClipResource>();
+  auto animation = std::make_shared<PhAnimationLayerComponent>();
+  animation->setAutoPlay(false);
+  root->addComponent(animation);
+  animation->setClip(PhRef<PhAnimationClipResource>(clip));
+  ASSERT_TRUE(scenes->registerScene(sceneName, composite));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  ASSERT_NE(runtime, nullptr);
+  model.setCommandServer(commands);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector{layer->id()}, PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  ASSERT_TRUE(model.showsClip());
+
+  const QStringList target{QString::fromStdString(layer->id())};
+  model.putTextMotion("fadeIn", "letters", target);
+  settle();
+  auto *animator = layer->getComponent<Animator>();
+  ASSERT_NE(animator, nullptr);
+  ASSERT_EQ(clip->clip()->tracks().size(), 1u);
+  EXPECT_EQ(clip->clip()->tracks()[0].path(),
+            "Title#TextAnimatorLayerComponent:progress");
+  EXPECT_FLOAT_EQ(animator->progress(), 0.0f) << "as it is shown";
+  model.setPreviewing(false);
+  settle();
+  EXPECT_FLOAT_EQ(animator->progress(), 1.0f) << "the text as it was";
+
+  model.setPlayhead(3.0);
+  settle();
+  const size_t steps = commands->cursorPosition();
+  model.putTextMotion("fadeOut", "letters", target);
+  settle();
+  EXPECT_EQ(clip->clip()->tracks().size(), 1u);
+  EXPECT_EQ(layer->nodeComponents().size(), 2u) << "it cannot name another";
+  EXPECT_EQ(commands->cursorPosition(), steps);
+  commands->undo();
+  settle();
+  EXPECT_EQ(layer->getComponent<Animator>(), nullptr);
+  EXPECT_TRUE(clip->clip()->tracks().empty());
 }
 
 // A 3D node has no opacity: it pops, turns and hops, by its own way up.

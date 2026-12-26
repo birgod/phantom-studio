@@ -8,6 +8,7 @@
 #include "timeline/PhClipTimeline.hpp"
 #include "timeline/PhKeyables.hpp"
 #include "timeline/PhMotionPresets.hpp"
+#include "timeline/PhTextMotions.hpp"
 #include "timeline/PhTimelineEdits.hpp"
 #include "timeline/PhTimelineOwner.hpp"
 #include <PhEngine.hpp>
@@ -1503,8 +1504,20 @@ QStringList PhTimelineModel::motionTargets(int track) const {
         if (obj = nodeOf(obj); isOne || obj != own)
           ids << QString::fromStdString(obj->id());
   });
+  for (QString &id : ids)
+    id = nodeIdOf(id);
   ids.removeDuplicates();
   return ids;
+}
+
+QString PhTimelineModel::nodeIdOf(const QString &objectId) const {
+  QString id = objectId;
+  if (auto rt = runtime())
+    rt->runTaskSync([&](PhScene &scene) {
+      if (PhObject *obj = scene.findObjectById(objectId.toStdString()))
+        id = QString::fromStdString(nodeOf(obj)->id());
+    });
+  return id;
 }
 
 void PhTimelineModel::putMotion(const QString &motion,
@@ -1553,6 +1566,39 @@ void PhTimelineModel::putMotion(const QString &motion,
         return edits;
       },
       After::Show, [this, placed] { tellPlaced(*placed); });
+}
+
+namespace {
+
+constexpr std::pair<const char *, PhTextMotions::Animator::Unit> kTextUnits[] =
+    {{"letters", PhTextMotions::Animator::Unit::Letters},
+     {"words", PhTextMotions::Animator::Unit::Words},
+     {"lines", PhTextMotions::Animator::Unit::Lines}};
+
+} // namespace
+
+void PhTimelineModel::putTextMotion(const QString &motion, const QString &unit,
+                                    const QStringList &objectIds) {
+  auto rt = runtime();
+  const auto *found = PhTextMotions::find(motion.toStdString());
+  const auto *of = std::ranges::find_if(
+      kTextUnits, [&](const auto &each) { return unit == each.first; });
+  if (!rt || !_cs || _snapshot.readOnly || !found || of == std::end(kTextUnits))
+    return;
+  std::vector<std::string> ids;
+  for (const QString &id : objectIds)
+    ids.push_back(id.toStdString());
+  auto keys = std::make_shared<PhKeyEdits::Keys>();
+  rt->postTask([found, by = of->second, ids, keys, time = _playhead,
+                selected = _selected, cs = _cs,
+                name = "Edit " + _snapshot.name.toStdString()](PhScene &scene) {
+    auto placed = PhTextMotions::placed(scene, findOwner(scene, selected), ids,
+                                        *found, by, time, name);
+    *keys = std::move(placed.keys);
+    if (placed.step)
+      cs->execute(std::move(placed.step));
+  });
+  showEdited([this, keys] { tellPlaced(*keys); });
 }
 
 void PhTimelineModel::setLoop(bool loop) {
@@ -2034,6 +2080,7 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
                                        int track) {
   QStringList names;
   std::vector<const PhMotionPresets::Preset *> taken;
+  bool hasText = false;
   if (auto rt = runtime(); rt && !objectIds.isEmpty() && !_snapshot.readOnly)
     rt->runTaskSync([&](PhScene &scene) {
       std::vector<PhMotionPresets::Subject> subjects;
@@ -2047,8 +2094,12 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
               return PhMotionPresets::takes(subject, preset);
             }))
           taken.push_back(&preset);
+      hasText = std::ranges::any_of(objectIds, [&](const QString &id) {
+        PhObject *obj = scene.findObjectById(id.toStdString());
+        return obj && PhTextMotions::textOf(*obj);
+      });
     });
-  if (taken.empty()) {
+  if (taken.empty() && !hasText) {
     menu.addAction(names.isEmpty()
                        ? tr("Select what is to move")
                        : tr("%1 cannot be moved").arg(names.join(", ")))
@@ -2083,6 +2134,41 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
                      });
     }
     sub->menuAction()->setVisible(!sub->isEmpty());
+  }
+  if (hasText)
+    addTextMotionActions(menu, objectIds);
+}
+
+void PhTimelineModel::addTextMotionActions(QMenu &menu,
+                                           const QStringList &objectIds) {
+  menu.addSeparator();
+  const QString titles[] = {tr("Letter by Letter"), tr("Word by Word"),
+                            tr("Line by Line")};
+  for (size_t i = 0; i < std::size(kTextUnits); ++i) {
+    const auto &[id, unit] = kTextUnits[i];
+    std::vector<const PhTextMotions::Motion *> taken;
+    if (auto rt = runtime())
+      rt->runTaskSync([&, by = unit](PhScene &scene) {
+        for (const auto &motion : PhTextMotions::all())
+          if (std::ranges::any_of(objectIds, [&](const QString &object) {
+                PhObject *obj = scene.findObjectById(object.toStdString());
+                const auto *text = obj ? PhTextMotions::textOf(*obj) : nullptr;
+                return text && PhTextMotions::takes(*text, motion, by);
+              }))
+            taken.push_back(&motion);
+      });
+    QMenu *sub = menu.addMenu(titles[i]);
+    // One word or line alone would be all of the text at once.
+    sub->setEnabled(!taken.empty());
+    for (size_t m = 0; m < taken.size(); ++m) {
+      if (m > 0 && taken[m]->kind != taken[m - 1]->kind)
+        sub->addSeparator();
+      sub->addAction(tr(taken[m]->name), this,
+                     [this, objectIds, unit = QString(id),
+                      motion = QString(taken[m]->id)] {
+                       putTextMotion(motion, unit, objectIds);
+                     });
+    }
   }
 }
 
@@ -2179,8 +2265,11 @@ void PhTimelineModel::openTrackMenu(int track) {
     addPropertyActions(
         *add, animatable, keyed,
         [this, track](const QString &path) { addKey(track, path); });
-    if (!current.isEmpty())
-      addMotionActions(*menu->addMenu(tr("Motion")), {current}, track);
+    if (!current.isEmpty()) {
+      const QString node = nodeIdOf(current);
+      addMotionActions(*menu->addMenu(tr("Motion")), {node},
+                       node == current ? track : -1);
+    }
     menu->addSeparator();
   }
   // A clip's track is an object it moves: not renamed, moved or deleted here.

@@ -257,6 +257,11 @@ public:
   // when there is none. What is selected then is their keys (keysPlaced).
   Q_INVOKABLE void putMotion(const QString &motion,
                              const QStringList &objectIds, int track = -1);
+  // The same with one of PhTextMotions, on those with a text: "letters",
+  // "words" or "lines" of it one after the other. Its keys are on the track of
+  // the Text Animator that is made for it.
+  Q_INVOKABLE void putTextMotion(const QString &motion, const QString &unit,
+                                 const QStringList &objectIds);
   // What that is offered for: several objects that are selected, without the
   // one the timeline is on; else what `track` animates; else the one selected.
   Q_INVOKABLE QStringList motionTargets(int track) const;
@@ -366,6 +371,10 @@ private:
   void addPasteAction(QMenu &menu, int track, const QString &path);
   // The motions any of the objects takes.
   void addMotionActions(QMenu &menu, const QStringList &objectIds, int track);
+  // And those of the texts among them.
+  void addTextMotionActions(QMenu &menu, const QStringList &objectIds);
+  // Of a component that of its node, which is what moves; else its own.
+  QString nodeIdOf(const QString &objectId) const;
 
   PhCommandServer *_cs = nullptr;
   uint64_t _historyCallbackId = 0;

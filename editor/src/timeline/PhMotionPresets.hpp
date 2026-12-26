@@ -43,6 +43,7 @@ enum class Of {
   OutsideRight,
   OutsideTop,
   OutsideBottom,
+  Progress, // the number itself
 };
 
 struct Step {
@@ -77,6 +78,7 @@ struct Subject {
     std::vector<double> numbers;
   };
   std::optional<Value> opacity, position, scale, rotation;
+  std::optional<Value> progress; // of what moves by itself, from a number on
   // The number of its rotation it spins round by, and the one it sways by.
   size_t spin = 0;
   size_t sway = 0;

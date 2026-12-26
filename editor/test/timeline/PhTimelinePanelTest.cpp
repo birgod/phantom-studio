@@ -12,6 +12,11 @@
 #include <scene/3d/components/PhTimelineComponent3d.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
+#include <scene/composite/components/PhTextLayerComponent.hpp>
+#include <scene/composite/components/PhTimelineLayerComponent.hpp>
 
 #include <QAction>
 #include <QApplication>
@@ -1185,4 +1190,53 @@ TEST_F(PhTimelinePanelTest, AMotionIsPickedFromItsMenuAndSelected) {
   EXPECT_EQ(QApplication::activePopupWidget(), nullptr);
   EXPECT_EQ(panel->property("selKeys").toList().size(), 2);
   EXPECT_FALSE(timeline->timeline().tracks()[1].clips.empty());
+}
+
+// Those of a text go one after the other, where there is more than one.
+TEST_F(PhTimelinePanelTest, AMotionOfLettersIsPickedForAText) {
+  auto composite = std::make_shared<PhSceneComposite>();
+  auto *layer = composite->createLayer("Title");
+  auto text = std::make_shared<PhTextLayerComponent>();
+  layer->addComponent(text);
+  text->setText("Two Words");
+  auto own = std::make_shared<PhTimelineLayerComponent>();
+  own->setAutoPlay(false);
+  layer->addComponent(own);
+  const std::string name = std::string(sceneName) + " text";
+  ASSERT_TRUE(scenes->registerScene(name, composite));
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector<std::string>{layer->id()}, PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  model.showMotionMenu(-1);
+  settle();
+  auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+  ASSERT_NE(menu, nullptr);
+  const auto under = [](const QMenu &of, const QString &text) -> QAction * {
+    for (QAction *action : of.actions())
+      if (action->text() == text)
+        return action;
+    return nullptr;
+  };
+  EXPECT_NE(under(*menu, "In"), nullptr) << "all of it is a layer as any";
+  QAction *letters = under(*menu, "Letter by Letter");
+  QAction *words = under(*menu, "Word by Word");
+  QAction *lines = under(*menu, "Line by Line");
+  ASSERT_TRUE(letters && letters->menu() && words && words->menu() && lines);
+  EXPECT_TRUE(words->isEnabled());
+  EXPECT_FALSE(lines->isEnabled()) << "there is one";
+  EXPECT_NE(under(*letters->menu(), "Type"), nullptr);
+  EXPECT_EQ(under(*words->menu(), "Type"), nullptr);
+  QAction *rise = under(*words->menu(), "Rise In");
+  ASSERT_NE(rise, nullptr);
+  rise->trigger();
+  menu->close();
+  settle();
+  const auto *animator = layer->getComponent<PhTextAnimatorLayerComponent>();
+  ASSERT_NE(animator, nullptr);
+  EXPECT_EQ(animator->unit(), PhTextAnimatorLayerComponent::Unit::Words);
+  EXPECT_EQ(panel->property("selKeys").toList().size(), 2);
+  scenes->unregisterScene(name);
 }

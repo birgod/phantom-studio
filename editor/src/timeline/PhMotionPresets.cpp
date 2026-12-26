@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace PhMotionPresets {
@@ -203,7 +204,9 @@ const std::vector<Preset> &presets() {
   return all;
 }
 
-bool isOutside(Of of) { return of >= Of::OutsideLeft; }
+bool isOutside(Of of) {
+  return of >= Of::OutsideLeft && of <= Of::OutsideBottom;
+}
 
 const std::optional<Subject::Value> &valueOf(const Subject &subject, Of of) {
   switch (of) {
@@ -214,6 +217,8 @@ const std::optional<Subject::Value> &valueOf(const Subject &subject, Of of) {
   case Of::Spin:
   case Of::Sway:
     return subject.rotation;
+  case Of::Progress:
+    return subject.progress;
   default:
     return subject.position;
   }
@@ -257,6 +262,8 @@ std::vector<double> numbersAt(const Subject &subject, Of of, double amount,
   case Of::Sway:
     rest[subject.sway] += amount;
     return rest;
+  case Of::Progress:
+    return {amount};
   default:
     break;
   }
@@ -527,7 +534,11 @@ PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
       continue;
     const size_t channels = value.numbers.size();
     property.ensureChannels(channels);
-    const Rest rest = restAt(property, begin, kLongest * scale, value.numbers);
+    // A progress goes on for as long as it takes, and nowhere else.
+    const double longest = part.of == Of::Progress
+                               ? std::numeric_limits<double>::max()
+                               : kLongest * scale;
+    const Rest rest = restAt(property, begin, longest, value.numbers);
     const double end = std::max(begin + length, rest.until);
     for (size_t c = 0; c < channels; ++c) {
       PhAnimationChannel &channel = property.channel(c);
