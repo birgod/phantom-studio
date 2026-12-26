@@ -18,10 +18,13 @@ public:
   // for it is told why -- not a success that changed nothing.
   virtual std::string whyNot() const { return {}; }
 
-  // The properties it sets by themselves, each with what it was before. None
-  // for a command that does something else, or more than that.
-  using EditVisitor = std::function<void(
-      PhObject &object, const std::string &property, const PhVariant &before)>;
+  // The properties it sets by themselves, each with what was seen in it before,
+  // and what the object's own was: another while a clip is looked at
+  // (PhPreviewValues). None for a command that does something else, or more
+  // than that.
+  using EditVisitor =
+      std::function<void(PhObject &object, const std::string &property,
+                         const PhVariant &before, const PhVariant &own)>;
   virtual void forEachEdit(const EditVisitor &) const {}
 
   virtual bool canMerge(const PhCommand *) const { return false; }

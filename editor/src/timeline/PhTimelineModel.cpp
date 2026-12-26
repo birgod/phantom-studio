@@ -31,6 +31,7 @@
 #include <scene/3d/components/PhMediaPlayerComponent3d.hpp>
 #include <scene/3d/components/PhTimelineComponent3d.hpp>
 #include <scene/PhAnimationHost.hpp>
+#include <scene/PhAnimationPreview.hpp>
 #include <scene/PhComponent.hpp>
 #include <scene/PhComponentCatalog.hpp>
 #include <scene/PhScene.hpp>
@@ -694,9 +695,9 @@ QIcon easingIcon(PhTweenEasing easing, const QPalette &palette) {
 
 PhTimelineModel::PhTimelineModel(QObject *parent)
     : QObject(parent), _autoKeys(std::make_shared<PhAutoKey>()) {
-  _preview.setTimerType(Qt::PreciseTimer);
-  _preview.setInterval(16);
-  connect(&_preview, &QTimer::timeout, this, &PhTimelineModel::advancePreview);
+  _mover.setTimerType(Qt::PreciseTimer);
+  _mover.setInterval(16);
+  connect(&_mover, &QTimer::timeout, this, &PhTimelineModel::moveOn);
 }
 
 PhTimelineModel::~PhTimelineModel() { setCommandServer(nullptr); }
@@ -715,12 +716,18 @@ void PhTimelineModel::setCommandServer(PhCommandServer *cs) {
   // read by a task on the scene's own thread, queued after the change.
   QPointer<PhTimelineModel> guard(this);
   _historyCallbackId =
-      _cs->historyChanged().connect([guard](const PhHistoryChangedEvent &) {
+      _cs->historyChanged().connect([guard](const PhHistoryChangedEvent &now) {
         if (guard)
           QMetaObject::invokeMethod(
               guard,
-              [guard]() {
-                if (guard)
+              [guard, isReplay = now.isReplay]() {
+                if (!guard)
+                  return;
+                // Not after an edit: what was set by hand stays in sight, to
+                // be keyed.
+                if (isReplay && guard->_snapshot.previewing)
+                  guard->showEdited();
+                else
                   guard->refresh();
               },
               Qt::QueuedConnection);
@@ -736,7 +743,10 @@ std::shared_ptr<PhSceneRuntime> PhTimelineModel::runtime() const {
 
 void PhTimelineModel::setSelection(
     const PhSelectionModel::Selection &selection) {
-  endPreview();
+  standStill();
+  // Within the scene what is shown next ends it (runAndSnapshot).
+  if (const auto rt = runtime(); rt && _sceneId != selection.sceneId)
+    rt->postTask([](PhScene &scene) { scene.animationPreview().end(); });
   _sceneId = selection.sceneId;
   _selected.objectId = selection.activeId();
   _notice.clear();
@@ -755,6 +765,10 @@ void PhTimelineModel::publishSnapshot(Snapshot snapshot) {
   aimAutoKey();
   emit changed();
   emit playheadChanged();
+  // A key at the playhead is of what the clip has there, not of the scene.
+  if (_autoKey && _snapshot.canPreview && !_snapshot.previewing &&
+      !_snapshot.readOnly)
+    showEdited();
 }
 
 void PhTimelineModel::runAndSnapshot(
@@ -771,6 +785,8 @@ void PhTimelineModel::runAndSnapshot(
                 variables =
                     phRefCandidates("VariablesResource")](PhScene &scene) {
     PhObject *owner = findOwner(scene, selected);
+    if (scene.animationPreview().isShowing() && !previewOf(owner))
+      scene.animationPreview().end();
     if (owner && edit)
       edit(scene, owner);
 
@@ -821,6 +837,8 @@ void PhTimelineModel::runAndSnapshot(
       snapshot.playing = playingOf(owner);
       snapshot.loop = loopOf(owner);
       snapshot.recording = recordingOf(owner);
+      snapshot.canPreview = canPreview(owner);
+      snapshot.previewing = previewOf(owner) != nullptr;
       snapshot.frameRate = static_cast<int>(tl.frameRate());
       snapshot.tempo = tl.tempo();
       snapshot.beatsPerBar = tl.beatsPerBar();
@@ -951,7 +969,7 @@ void PhTimelineModel::showEdited(std::function<void()> published) {
 }
 
 void PhTimelineModel::setPlayhead(double time) {
-  endPreview();
+  standStill();
   _playhead = std::max(time, 0.0);
   emit playheadChanged();
   runAndSnapshot(
@@ -965,6 +983,22 @@ void PhTimelineModel::setAutoKey(bool autoKey) {
   _autoKey = autoKey;
   aimAutoKey();
   emit changed();
+  if (_autoKey && _snapshot.canPreview && !_snapshot.previewing)
+    refresh();
+}
+
+void PhTimelineModel::setPreviewing(bool on) {
+  if (on == _snapshot.previewing || (on && !_snapshot.canPreview))
+    return;
+  standStill();
+  if (!on)
+    setAutoKey(false);
+  runAndSnapshot([on, time = _playhead](PhScene &, PhObject *owner) {
+    if (on)
+      scrub(owner, time);
+    else if (PhAnimationPreview *preview = previewOf(owner))
+      preview->end();
+  });
 }
 
 void PhTimelineModel::aimAutoKey() {
@@ -993,8 +1027,8 @@ void PhTimelineModel::play() {
       return;
     if (_playhead >= _snapshot.duration)
       _playhead = 0.0;
-    _previewed.start();
-    _preview.start();
+    _sinceMove.start();
+    _mover.start();
     aimAutoKey();
     emit changed();
     return;
@@ -1004,47 +1038,47 @@ void PhTimelineModel::play() {
   });
 }
 
-void PhTimelineModel::advancePreview() {
+void PhTimelineModel::moveOn() {
   const auto rt = runtime();
   if (!rt || _snapshot.duration <= 0.0 ||
       rt->lifecycleSnapshot().sceneState != PhScene::SceneState::Stopped) {
-    endPreview();
+    standStill();
     return;
   }
-  if (_previewPending->exchange(true))
+  if (_movePending->exchange(true))
     return;
-  _playhead += static_cast<double>(_previewed.nsecsElapsed()) * 1e-9;
-  _previewed.start();
+  _playhead += static_cast<double>(_sinceMove.nsecsElapsed()) * 1e-9;
+  _sinceMove.start();
   if (_playhead >= _snapshot.duration) {
     if (_snapshot.loop) {
       _playhead = std::fmod(_playhead, _snapshot.duration);
     } else {
       _playhead = _snapshot.duration;
-      endPreview();
+      standStill();
     }
   }
   emit playheadChanged();
   rt->postTask([selected = _selected, time = _playhead,
-                pending = _previewPending](PhScene &scene) {
+                pending = _movePending](PhScene &scene) {
     if (auto *owner = findOwner(scene, selected))
       scrub(owner, time);
     *pending = false;
   });
 }
 
-void PhTimelineModel::endPreview() {
-  if (!_preview.isActive())
+void PhTimelineModel::standStill() {
+  if (!_mover.isActive())
     return;
-  _preview.stop();
+  _mover.stop();
   // A task a closed scene never ran would hold the next one still.
-  _previewPending = std::make_shared<std::atomic<bool>>(false);
+  _movePending = std::make_shared<std::atomic<bool>>(false);
   aimAutoKey();
   emit changed();
 }
 
 void PhTimelineModel::pause() {
-  if (_preview.isActive()) {
-    endPreview();
+  if (_mover.isActive()) {
+    standStill();
     return;
   }
   runAndSnapshot([](PhScene &, PhObject *owner) {
@@ -1053,7 +1087,7 @@ void PhTimelineModel::pause() {
 }
 
 void PhTimelineModel::stop() {
-  endPreview();
+  standStill();
   _playhead = 0.0;
   runAndSnapshot([](PhScene &, PhObject *owner) {
     // Stopped, an Animation is back at the clip it is set to, and the panel
@@ -1062,7 +1096,10 @@ void PhTimelineModel::stop() {
     transportOf(owner, [](auto &t) { t.stop(); });
     if (auto *host = dynamic_cast<PhAnimationHost *>(owner))
       host->show(shown);
-    scrub(owner, 0.0);
+    if (PhAnimationPreview *preview = previewOf(owner))
+      preview->end();
+    else if (!canPreview(owner))
+      scrub(owner, 0.0);
   });
 }
 

@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
+class PhAnimationPreview;
 class PhGpuCommandBuffer;
 class PhResource;
 class PhSceneNode;
@@ -52,6 +53,9 @@ public:
   void step(double deltaTime = 1.0 / 60.0);
   void pause();
   void resume();
+
+  // The clip that is being looked at in it, while it stands still.
+  PhAnimationPreview &animationPreview() const;
 
   SceneType sceneType() const;
   SceneState sceneState() const;

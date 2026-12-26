@@ -775,7 +775,7 @@ struct CountingFollower : PhCommandFollower {
     ++asked;
     int edits = 0;
     done.forEachEdit([&](PhObject &object, const std::string &property,
-                         const PhVariant &was) {
+                         const PhVariant &was, const PhVariant &) {
       if (!follows(object, property))
         return;
       ++edits;

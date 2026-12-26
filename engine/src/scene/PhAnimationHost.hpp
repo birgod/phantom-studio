@@ -75,6 +75,8 @@ public:
   void show(Clip clip);
   // Writes what the clip has at the playhead now (a scrub, a test).
   void evaluateNow();
+  // Tells `write` what its clip has at `time` instead (PhAnimationPreview).
+  void sample(double time, const PhAnimationPlayer::Write &write);
 
   PhSignal<PhAnimationFinished> &finished() { return _finished; }
 

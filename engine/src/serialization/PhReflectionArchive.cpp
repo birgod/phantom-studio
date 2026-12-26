@@ -1,5 +1,6 @@
 #include "serialization/PhReflectionArchive.hpp"
 
+#include "animation/PhPreviewValues.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObject.hpp"
 #include "core/PhObjectMeta.hpp"
@@ -185,10 +186,14 @@ void saveProperties(PhArchive &node, void *obj, PhTypeInfo *typeInfo,
     if (prop->meta(PhMeta::Transient))
       continue; // writable runtime state explicitly excluded from persistence
     PhVariant held = prop->getValue(obj);
-    // What a person set, where an expression has put something else.
-    if (const PhObject *owner = asObject(obj, typeInfo);
-        owner && owner->expressions())
-      held = PhObjectExpressions::savedValue(*owner, *prop, std::move(held));
+    // What a person set, where an expression or a preview has put something
+    // else.
+    if (const PhObject *owner = asObject(obj, typeInfo)) {
+      if (owner->expressions())
+        held = PhObjectExpressions::savedValue(*owner, *prop, std::move(held));
+      if (owner->previewValues())
+        held = PhPreviewValues::savedValue(*owner, *prop, std::move(held));
+    }
     // A value that says it is still unset is left out entirely. The property
     // exists on every object of the type; writing it regardless would put an
     // entry nobody filled into every object's file.

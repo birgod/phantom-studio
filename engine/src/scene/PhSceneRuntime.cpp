@@ -41,6 +41,7 @@
 #include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
 #include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
+#include "scene/PhAnimationPreview.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhPointerRouting.hpp"
 #include "scene/PhScene.hpp"
@@ -1046,6 +1047,7 @@ void PhSceneRuntime::applyControl(Control control, double late) {
   case Control::Start:
     // Only a cold start defines the baseline; resuming from pause keeps it.
     if (_impl->scene->sceneState() == PhScene::SceneState::Stopped) {
+      _impl->scene->animationPreview().end();
       capturePlayBaseline();
       const PhShowClock::HeadStart ahead(
           std::max(_impl->show.begin(*_impl->scene), late));

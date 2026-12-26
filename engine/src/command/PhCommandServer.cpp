@@ -292,6 +292,7 @@ void PhCommandServer::replay(const std::function<void()> &run) {
       std::lock_guard lock(impl.mutex);
       impl.replaying = false;
       changed = impl.historyState();
+      changed->isReplay = true;
     }
   };
   {
@@ -446,7 +447,9 @@ PH_REGISTRATION {
       .property("cursor", &PhHistoryChangedEvent::cursor)
       .meta(PhMeta::Description,
             "How many commands are done; the rest are undone, to redo")
-      .property("size", &PhHistoryChangedEvent::size);
+      .property("size", &PhHistoryChangedEvent::size)
+      .property("isReplay", &PhHistoryChangedEvent::isReplay)
+      .meta(PhMeta::Description, "By an undo or a redo");
 
   PhType<PhCommandServer>("CommandServer")
       .module("Command")

@@ -439,6 +439,7 @@ type Command.GroupNodesCommand : Command
 type Command.HistoryChangedEvent
   constructor()
   property cursor: int
+  property isReplay: bool
   property size: int
 type Command.InstantiateAsset3dCommand : Command
   constructor(parent: Node3d, asset: string)

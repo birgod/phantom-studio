@@ -92,7 +92,8 @@ PhVariant PhAnimationPlayer::valueNow(const PhAnimationTrack &track,
              : PhVariant();
 }
 
-void PhAnimationPlayer::evaluate(const PhAnimationNodeFinder &findNode) {
+void PhAnimationPlayer::evaluate(const PhAnimationNodeFinder &findNode,
+                                 const Write &write) {
   const double time = _clip->mapTime(_time);
   const double part = isFading() ? std::clamp(_faded / _fade, 0.0, 1.0) : 1.0;
   const bool isFirst = isFading() && !std::exchange(_holds, true);
@@ -118,7 +119,11 @@ void PhAnimationPlayer::evaluate(const PhAnimationNodeFinder &findNode) {
       if (from.isValid() && value.isValid())
         value = track.adapter()->blend(from, value, part);
     }
-    if (value.isValid())
+    if (!value.isValid())
+      continue;
+    if (write)
+      write(binding, value);
+    else
       binding.apply(value);
   }
 }

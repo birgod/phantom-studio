@@ -83,6 +83,10 @@ class PH_EDITOR_API PhTimelineModel : public QObject {
   // What is changed on what it animates becomes keys at the playhead
   // (PhAutoKey). Of the panel, whatever it shows.
   Q_PROPERTY(bool autoKey READ autoKey WRITE setAutoKey NOTIFY changed)
+  // The clip is in the scene at the playhead, over what the scene is, which is
+  // back when that ends (PhAnimationPreview). Auto key goes with it, and off
+  // when it is left.
+  Q_PROPERTY(bool previewing READ previewing WRITE setPreviewing NOTIFY changed)
   // It is an animation clip: its keys edit as a timeline's do, and there is
   // nothing in it to arrange.
   Q_PROPERTY(bool showsClip READ showsClip NOTIFY changed)
@@ -126,10 +130,12 @@ public:
   int beatUnit() const { return _snapshot.beatUnit; }
   double firstBar() const { return _snapshot.firstBar; }
   double playhead() const { return _playhead; }
-  bool playing() const { return _snapshot.playing || _preview.isActive(); }
+  bool playing() const { return _snapshot.playing || _mover.isActive(); }
   bool recording() const { return _snapshot.recording; }
   bool autoKey() const { return _autoKey; }
   void setAutoKey(bool autoKey);
+  bool previewing() const { return _snapshot.previewing; }
+  void setPreviewing(bool on);
   bool showsClip() const { return _snapshot.showsClip; }
   QVariantList clips() const { return _snapshot.clips; }
   QString clipId() const { return _snapshot.clipId; }
@@ -284,6 +290,8 @@ private:
     double time = 0.0;
     bool playing = false;
     bool recording = false;
+    bool canPreview = false;
+    bool previewing = false;
     bool loop = false;
     bool hasTarget = false;
     bool showsClip = false;
@@ -327,8 +335,8 @@ private:
   void publishSnapshot(Snapshot snapshot);
   // Has the keys made where the playhead is, of what is shown now.
   void aimAutoKey();
-  void advancePreview();
-  void endPreview();
+  void moveOn();
+  void standStill();
   void addKeyables(QMenu &menu, const QVariantMap &entry);
   void addPropertyActions(QMenu &menu, const QVariantList &properties,
                           const QStringList &keyed,
@@ -358,10 +366,10 @@ private:
   std::optional<PhAutoKey::Aim> _aim; // as it was told last
 
   // Runs while a clip plays in a scene that stands still.
-  QTimer _preview;
-  QElapsedTimer _previewed; // since it last moved on
+  QTimer _mover;
+  QElapsedTimer _sinceMove; // since it last moved on
   // The scene has yet to show the last move: a slow one drops moves rather
   // than fall behind.
-  std::shared_ptr<std::atomic<bool>> _previewPending =
+  std::shared_ptr<std::atomic<bool>> _movePending =
       std::make_shared<std::atomic<bool>>(false);
 };

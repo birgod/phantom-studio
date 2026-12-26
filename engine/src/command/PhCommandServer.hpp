@@ -41,6 +41,7 @@ struct PH_API PhHistoryChangedEvent {
   // How many commands are done (the rest are undone, to redo).
   int cursor = 0;
   int size = 0;
+  bool isReplay = false; // by an undo or a redo
 };
 
 class PH_API PhCommandServer : public PhSubsystem {

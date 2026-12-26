@@ -12,6 +12,7 @@
 #include <resource/animation/PhTimelineResource.hpp>
 #include <scene/3d/components/PhTimelineComponent3d.hpp>
 #include <scene/PhAnimationHost.hpp>
+#include <scene/PhAnimationPreview.hpp>
 #include <scene/PhComponent.hpp>
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneNode.hpp>
@@ -31,6 +32,11 @@ bool animates(PhScene &scene, PhObject *timeline, const PhObject *node) {
                !track.target.empty() &&
                nodeOf(scene.findObjectById(track.target)) == node;
       });
+}
+
+PhScene *sceneOf(const PhAnimationHost &host) {
+  const PhSceneNode *node = host.animatedNode();
+  return node ? node->scene() : nullptr;
 }
 
 } // namespace
@@ -85,6 +91,21 @@ PhTimeline timelineOf(PhObject *owner) {
   return {};
 }
 
+bool canPreview(PhObject *owner) {
+  const auto *host = dynamic_cast<PhAnimationHost *>(owner);
+  const PhScene *scene = host ? sceneOf(*host) : nullptr;
+  return scene && scene->sceneState() == PhScene::SceneState::Stopped;
+}
+
+PhAnimationPreview *previewOf(PhObject *owner) {
+  const auto *host = dynamic_cast<PhAnimationHost *>(owner);
+  PhScene *scene = host ? sceneOf(*host) : nullptr;
+  return scene && scene->animationPreview().isShowing() &&
+                 scene->animationPreview().host() == host
+             ? &scene->animationPreview()
+             : nullptr;
+}
+
 void scrub(PhObject *owner, double time) {
   if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner)) {
     c3->setTime(time);
@@ -93,6 +114,11 @@ void scrub(PhObject *owner, double time) {
     c2->setTime(time);
     c2->evaluateNow();
   } else if (auto *host = dynamic_cast<PhAnimationHost *>(owner)) {
+    // Standing still, the scene is not to become what the clip has.
+    if (canPreview(owner)) {
+      sceneOf(*host)->animationPreview().show(*host, time);
+      return;
+    }
     host->setTime(time);
     host->evaluateNow();
   }

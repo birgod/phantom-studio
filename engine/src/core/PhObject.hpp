@@ -16,6 +16,7 @@ class PhAbsentValues;
 class PhObject;
 class PhObjectExpressions;
 class PhObjectScript;
+class PhPreviewValues;
 class PhTypeInfo;
 
 struct PH_API PhPropertyChangeEvent {
@@ -99,6 +100,11 @@ public:
   // PhObjectExpressions'.
   PhObjectExpressions *expressions() const;
   void setExpressions(std::shared_ptr<PhObjectExpressions> expressions);
+
+  // What its properties are while a clip is only being looked at on it. Null
+  // when none is; PhPreviewValues keeps them here.
+  PhPreviewValues *previewValues() const;
+  void setPreviewValues(std::shared_ptr<PhPreviewValues> values);
 
   // What answers for this object where a `type` is wanted and it is not one:
   // a Graph Scene for its graph. Whoever names an object by id (an assistant,

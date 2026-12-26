@@ -8,6 +8,7 @@
 #include "resource/control/PhSnapshotsResource.hpp"
 #include "resource/control/PhTableResource.hpp"
 #include "resource/control/PhVariablesResource.hpp"
+#include "scene/PhAnimationPreview.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhSceneSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
@@ -26,6 +27,7 @@ struct PhScene::Impl {
   uint32_t renderHeight = 1080;
   double contentTime = 0.0;
   PhExpressionRunner expressions;
+  PhAnimationPreview animationPreview;
 };
 
 PhScene::PhScene(SceneType type) : _impl(std::make_unique<Impl>()) {
@@ -62,12 +64,17 @@ void PhScene::unload() {
   _impl->loaded = false;
 }
 
+PhAnimationPreview &PhScene::animationPreview() const {
+  return _impl->animationPreview;
+}
+
 bool PhScene::isLoaded() const { return _impl->loaded; }
 
 void PhScene::start() {
   if (_impl->sceneState != SceneState::Stopped || !plays()) {
     return;
   }
+  _impl->animationPreview.end();
   // start() requires a loaded scene: onLoad resolves serialized references
   // (e.g. sprite textures from their asset path).
   if (!_impl->loaded) {

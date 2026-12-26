@@ -32,6 +32,7 @@ struct PhObject::Impl {
   // Shared, not unique: that one would need the type to delete it.
   std::shared_ptr<PhAbsentValues> absent;
   std::shared_ptr<PhObjectExpressions> expressions;
+  std::shared_ptr<PhPreviewValues> previewValues;
 };
 
 PhObject::PhObject() : PhObject(PhRandom::randId()) {}
@@ -88,6 +89,14 @@ void PhObject::setExpressions(
     std::shared_ptr<PhObjectExpressions> expressions) {
   _impl->expressions = std::move(expressions);
   notifyPropertyChanged("expressions");
+}
+
+PhPreviewValues *PhObject::previewValues() const {
+  return _impl->previewValues.get();
+}
+
+void PhObject::setPreviewValues(std::shared_ptr<PhPreviewValues> values) {
+  _impl->previewValues = std::move(values);
 }
 
 PhObjectScript *PhObject::script() const { return _impl->script.get(); }

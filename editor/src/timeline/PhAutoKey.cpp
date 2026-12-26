@@ -4,13 +4,18 @@
 #include "timeline/PhKeyables.hpp"
 #include "timeline/PhTimelineEdits.hpp"
 #include "timeline/PhTimelineOwner.hpp"
+#include <animation/PhPreviewValues.hpp>
 #include <animation/PhTimeline.hpp>
 #include <command/PhCommandGroup.hpp>
 #include <command/property/PhSetPropertyCommand.hpp>
 #include <core/PhNode.hpp>
 #include <core/PhObject.hpp>
+#include <reflection/PhMeta.hpp>
+#include <reflection/PhPropertyInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
 #include <resource/animation/PhAnimationClipResource.hpp>
 #include <scene/PhAnimationHost.hpp>
+#include <scene/PhAnimationPreview.hpp>
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneNode.hpp>
 
@@ -69,6 +74,43 @@ int trackOf(const PhTimeline &timeline, const PhObject &object,
   return found;
 }
 
+int trackOf(PhTimeline &timeline, PhObject *owner, const PhObject &object,
+            const std::string &path) {
+  const auto *host = dynamic_cast<const PhAnimationHost *>(owner);
+  return host ? PhClipTimeline::objectTrack(timeline, *host, object)
+              : trackOf(timeline, object, path);
+}
+
+bool hasKeys(PhTimeline &timeline, PhObject *owner, const PhObject &object,
+             const std::string &path) {
+  const int track = trackOf(timeline, owner, object, path);
+  return track >= 0 &&
+         hasKeys(timeline.tracks()[static_cast<size_t>(track)], path);
+}
+
+// The name an edit of `property` is keyed by. A gizmo turns the "rotation",
+// which the panel has as "eulerAngles": keys of both would take turns. The one
+// that has keys, or else the one of the panel.
+std::string keyedAs(PhTimeline &timeline, PhObject *owner,
+                    const PhObject &object, const std::string &property) {
+  if (!object.typeInfo() || property.find('.') != std::string::npos)
+    return property;
+  const auto names = PhPreviewValues::namesOf(object, property);
+  std::string inPanel = property;
+  for (const PhTypeInfo *type : object.typeInfo()->lineage())
+    for (const PhPropertyInfo &each : type->properties()) {
+      const auto others = PhPreviewValues::namesOf(object, each.name());
+      if (!each.meta(PhMeta::EditorVisible) ||
+          std::ranges::find_first_of(others, names) == others.end())
+        continue;
+      if (hasKeys(timeline, owner, object, each.name()))
+        return each.name();
+      if (!each.meta(PhMeta::SavedAs).empty())
+        inPanel = each.name();
+    }
+  return inPanel;
+}
+
 // Something is switched off to see the rest, more often than to have it go:
 // that is keyed by hand first.
 bool isSwitch(const std::string &path) {
@@ -78,8 +120,7 @@ bool isSwitch(const std::string &path) {
 bool keyChange(PhTimeline &timeline, PhObject *owner, PhObject &object,
                const PhKeyables::Change &change, double time) {
   const auto *host = dynamic_cast<const PhAnimationHost *>(owner);
-  int track = host ? PhClipTimeline::objectTrack(timeline, *host, object)
-                   : trackOf(timeline, object, change.path);
+  int track = trackOf(timeline, owner, object, change.path);
   const auto at = [&](int i) -> const PhTimelineTrack & {
     return timeline.tracks()[static_cast<size_t>(i)];
   };
@@ -135,11 +176,13 @@ std::unique_ptr<PhCommand> PhAutoKey::after(const PhCommand &done) {
     PhObject *object;
     std::string property;
     PhVariant before;
+    PhVariant own;
+    bool isKeyed = false;
   };
   std::vector<Edited> all;
   PhObject *owner = nullptr;
   done.forEachEdit([&](PhObject &object, const std::string &property,
-                       const PhVariant &before) {
+                       const PhVariant &before, const PhVariant &own) {
     // Of one that was set twice, what it was at first.
     if (std::ranges::any_of(all, [&](const Edited &edit) {
           return edit.object == &object && edit.property == property;
@@ -147,7 +190,7 @@ std::unique_ptr<PhCommand> PhAutoKey::after(const PhCommand &done) {
       return;
     if (PhObject *its = ownerFor(*at, object)) {
       owner = its;
-      all.push_back({&object, property, before});
+      all.push_back({&object, property, before, own});
     }
   });
   if (!owner)
@@ -157,14 +200,28 @@ std::unique_ptr<PhCommand> PhAutoKey::after(const PhCommand &done) {
       *sceneOf(*all.front().object), owner,
       [&](PhScene &, PhTimeline &timeline) {
         bool any = false;
-        for (const Edited &edit : all)
-          for (const PhKeyables::Change &change :
-               PhKeyables::changesOf(*edit.object, edit.property, edit.before))
-            any |= keyChange(timeline, owner, *edit.object, change, at->time);
+        for (Edited &edit : all) {
+          PhObject &object = *edit.object;
+          const std::string as =
+              keyedAs(timeline, owner, object, edit.property);
+          const PhVariant before =
+              as == edit.property ? edit.before
+                                  : PhPreviewValues::readAs(
+                                        object, edit.property, edit.before, as);
+          const auto changes = PhKeyables::changesOf(object, as, before);
+          const auto keyed =
+              std::ranges::count_if(changes, [&](const auto &change) {
+                return keyChange(timeline, owner, object, change, at->time);
+              });
+          edit.isKeyed = keyed > 0 && keyed == std::ssize(changes);
+          any |= keyed > 0;
+        }
         return any;
       });
   auto keys = std::make_unique<PhCommandGroup>("Auto Key");
   std::unique_ptr<PhCommand> only;
+  // Of what is only shown, the clip was changed and not the scene.
+  const bool isShown = PhAnimationPreview::over(*all.front().object);
   for (PhScenePropertyEdit &edit : edits) {
     PhObject *target = edit.target.get();
     if (const auto *node = dynamic_cast<const PhNode *>(target);
@@ -172,12 +229,17 @@ std::unique_ptr<PhCommand> PhAutoKey::after(const PhCommand &done) {
       continue;
     auto command = std::make_unique<PhSetPropertyCommand>(
         target, std::move(edit.name), std::move(edit.value), kMergeKey);
-    if (edits.size() == 1)
+    if (edits.size() == 1 && !isShown)
       only = std::move(command);
     else
       keys->add(std::move(command));
   }
   if (only || keys->isEmpty())
     return only;
+  if (isShown)
+    for (Edited &edit : all)
+      if (edit.isKeyed)
+        keys->add(PhAnimationPreview::keepOwnCommand(
+            *edit.object, std::move(edit.property), std::move(edit.own)));
   return keys;
 }

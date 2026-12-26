@@ -768,6 +768,9 @@ Rectangle {
     }
     Component.onCompleted: rebuild()
 
+    // Out of sight it would go on showing what the scene is not.
+    onVisibleChanged: if (!visible) timelineModel.previewing = false
+
     // While it plays, the playhead is read back from the timeline; until then
     // it is asked whether something else has started it.
     Timer {
@@ -954,12 +957,23 @@ Rectangle {
             toolTip: "Stop"
             onClicked: timelineModel.stop()
         }
+        PhButton {
+            objectName: "preview"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: timelineModel.showsClip && timelineModel.targetable
+            text: "Preview"
+            highlighted: timelineModel.previewing
+            toolTip: timelineModel.previewing
+                     ? "The clip is shown at the playhead. Leave, and the scene is as it was."
+                     : "Show the clip at the playhead"
+            onClicked: timelineModel.previewing = !timelineModel.previewing
+        }
         PhComboBox {
             id: clipBox
             objectName: "clipBox"
             anchors.verticalCenter: parent.verticalCenter
             visible: timelineModel.clips.length > 0
-            width: 170
+            width: 130
             height: root.fieldH
             readonly property var clips: timelineModel.clips
             readonly property int shownIndex: root.indexOfId(clips, timelineModel.clipId)
@@ -1228,7 +1242,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             color: theme.color.timeline.label
             text: timelineModel.hasTarget
-                  ? (timelineModel.targetName + "   "
+                  ? ((timelineModel.showsClip ? "" : timelineModel.targetName + "   ")
                      + (root.inBeats ? root.beatText(timelineModel.playhead, true) + "   " : "")
                      + root.timeText(timelineModel.playhead)
                      + " / " + root.timeText(timelineModel.duration)

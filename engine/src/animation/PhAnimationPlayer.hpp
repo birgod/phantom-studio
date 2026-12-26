@@ -6,6 +6,7 @@
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -50,7 +51,10 @@ public:
 
   // True when that brought it to its end, where it stays.
   bool advance(double deltaTime);
-  void evaluate(const PhAnimationNodeFinder &findNode);
+  // `write` is told what goes where, in place of its being put there.
+  using Write =
+      std::function<void(const PhAnimationBinding &, const PhVariant &)>;
+  void evaluate(const PhAnimationNodeFinder &findNode, const Write &write = {});
 
 private:
   void endFade();

@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 
 class PhObject;
@@ -21,6 +22,9 @@ PH_API void phPropertyEdited(PhObject *target);
 // Generic reflection-driven property set command. Targets any reflected
 // PhObject (node, component, scene, resource) by id and sets a property via
 // reflection, capturing the previous value for undo.
+//
+// While a clip is looked at (PhAnimationPreview) the edit of what it moves is
+// one of the object's own value, under the one shown.
 class PH_API PhSetPropertyCommand : public PhCommand {
 public:
   using ApplyCallback = std::function<void(PhObject *)>;
@@ -30,6 +34,9 @@ private:
   std::string _propertyName;
   PhVariant _oldValue;
   PhVariant _newValue;
+  // The object's own, where another was shown when this was first executed.
+  std::optional<PhVariant> _oldOwn;
+  bool _wasExecuted = false;
   ApplyCallback _afterApply;
   uint64_t _mergeKey = 0;
 
@@ -55,4 +62,5 @@ public:
 
 private:
   void applyValue(const PhVariant &value);
+  const PhVariant &oldOwn() const { return _oldOwn ? *_oldOwn : _oldValue; }
 };

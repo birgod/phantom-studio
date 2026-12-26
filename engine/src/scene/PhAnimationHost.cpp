@@ -124,6 +124,16 @@ void PhAnimationHost::evaluateNow() {
   _player.evaluate(nodeFinder());
 }
 
+void PhAnimationHost::sample(double time,
+                             const PhAnimationPlayer::Write &write) {
+  if (!_current)
+    changeTo(_clip, 0.0);
+  refresh();
+  setTime(time);
+  _isPlaced = false;
+  _player.evaluate(nodeFinder(), write);
+}
+
 void PhAnimationHost::start() {
   _player.stop();
   changeTo(_clip, 0.0);

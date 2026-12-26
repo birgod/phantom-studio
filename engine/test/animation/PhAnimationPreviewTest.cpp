@@ -1,0 +1,166 @@
+#include <animation/PhAnimationClip.hpp>
+#include <animation/PhPreviewValues.hpp>
+#include <command/property/PhSetPropertyCommand.hpp>
+#include <math/PhVector.hpp>
+#include <resource/animation/PhAnimationClipResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhAnimationComponent3d.hpp>
+#include <scene/PhAnimationPreview.hpp>
+
+#include <memory>
+#include <string>
+
+#include <gtest/gtest.h>
+
+namespace {
+
+PhVariant vector(float x, float y, float z) {
+  return PhVariant(std::make_shared<PhVector3f>(x, y, z));
+}
+
+// The body stands at (1, 2, 3); its clip has x go from 0 to 10 in one second.
+class PhAnimationPreviewTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    body->transform().setPosition({1.0f, 2.0f, 3.0f});
+    PhAnimationClip keys;
+    keys.recordValue("position", "Vector3f", 0.0, vector(0, 0, 0),
+                     PhKeyInterp::Linear);
+    keys.recordValue("position", "Vector3f", 1.0, vector(10, 0, 0),
+                     PhKeyInterp::Linear);
+    clip->setClip(std::move(keys));
+    animation->setClip(PhRef<PhAnimationClipResource>(clip));
+  }
+
+  std::unique_ptr<PhSetPropertyCommand> set(const char *property,
+                                            PhVariant value) {
+    return std::make_unique<PhSetPropertyCommand>(body, property,
+                                                  std::move(value));
+  }
+  PhVector3f at() const { return body->transform().position(); }
+
+  PhScene3d scene;
+  PhNode3d *body = scene.createNode("Body");
+  PhAnimationComponent3d *animation = static_cast<PhAnimationComponent3d *>(
+      body->createComponent("AnimationComponent3d"));
+  std::shared_ptr<PhAnimationClipResource> clip =
+      std::make_shared<PhAnimationClipResource>();
+  PhAnimationPreview &preview = scene.animationPreview();
+};
+
+} // namespace
+
+TEST_F(PhAnimationPreviewTest, WhatIsShownIsNotWhatIsSaved) {
+  const PhArchive before = scene.saveArchive();
+  preview.show(*animation, 0.5);
+  EXPECT_NEAR(at().x(), 5.0f, 1e-4f);
+  EXPECT_TRUE(scene.saveArchive() == before);
+  preview.show(*animation, 0.7);
+  EXPECT_TRUE(scene.saveArchive() == before);
+
+  preview.end();
+  EXPECT_EQ(at(), PhVector3f(1.0f, 2.0f, 3.0f));
+  EXPECT_EQ(body->previewValues(), nullptr);
+  EXPECT_TRUE(scene.saveArchive() == before);
+}
+
+// It is seen until the clip is shown again, and still of the object.
+TEST_F(PhAnimationPreviewTest, AnEditIsOfTheObjectsOwnValue) {
+  preview.show(*animation, 0.5);
+  auto edit = set("position", vector(7, 8, 9));
+  edit->execute();
+  EXPECT_EQ(at(), PhVector3f(7.0f, 8.0f, 9.0f));
+  edit->forEachEdit([](PhObject &, const std::string &, const PhVariant &before,
+                       const PhVariant &own) {
+    EXPECT_NEAR(before.getAs<PhVector3f>()->x(), 5.0f, 1e-4f);
+    EXPECT_EQ(*own.getAs<PhVector3f>(), PhVector3f(1.0f, 2.0f, 3.0f));
+  });
+  preview.show(*animation, 0.5);
+  EXPECT_NEAR(at().x(), 5.0f, 1e-4f);
+  preview.end();
+  EXPECT_EQ(at(), PhVector3f(7.0f, 8.0f, 9.0f));
+
+  edit->undo();
+  EXPECT_EQ(at(), PhVector3f(1.0f, 2.0f, 3.0f));
+  edit->execute();
+  EXPECT_EQ(at(), PhVector3f(7.0f, 8.0f, 9.0f));
+}
+
+TEST_F(PhAnimationPreviewTest, AnEditOfAnythingElseStays) {
+  preview.show(*animation, 0.5);
+  set("scale", vector(2, 2, 2))->execute();
+  preview.end();
+  EXPECT_EQ(body->transform().scale(), PhVector3f(2.0f, 2.0f, 2.0f));
+}
+
+// With the key that is made of an edit, the object keeps its own: held already
+// or not, looked at still or not.
+TEST_F(PhAnimationPreviewTest, WhatWasKeyedIsNoEditOfTheObject) {
+  preview.show(*animation, 0.5);
+  for (const std::string property : {"position", "scale"}) {
+    const PhVector3f was =
+        *PhPreviewValues::own(*body, property).getAs<PhVector3f>();
+    const auto own = [&] {
+      return *PhPreviewValues::own(*body, property).getAs<PhVector3f>();
+    };
+    auto edit = set(property.c_str(), vector(4, 5, 6));
+    edit->execute();
+    auto keep = PhAnimationPreview::keepOwnCommand(
+        *body, property, PhVariant(std::make_shared<PhVector3f>(was)));
+    keep->execute();
+    EXPECT_EQ(own(), was);
+    EXPECT_EQ(*body->getProperty(property).getAs<PhVector3f>(),
+              PhVector3f(4.0f, 5.0f, 6.0f))
+        << "still seen";
+    keep->undo();
+    edit->undo();
+    EXPECT_EQ(own(), was);
+
+    preview.end();
+    edit->execute();
+    keep->execute();
+    EXPECT_EQ(own(), was) << "done again once it is over";
+    preview.show(*animation, 0.5);
+  }
+}
+
+// Two names for one thing. It goes on from the turn the angles are in.
+TEST_F(PhAnimationPreviewTest, ATurnReadsAsItsAngles) {
+  body->setEulerAngles({0.0f, 270.0f, 0.0f});
+  PhNode3d turned;
+  turned.setEulerAngles({0.0f, 45.0f, 0.0f});
+  const PhVariant angles = PhPreviewValues::readAs(
+      *body, "rotation",
+      PhVariant(std::make_shared<PhQuaternionf>(turned.transform().rotation())),
+      "eulerAngles");
+  EXPECT_NEAR(angles.getAs<PhVector3f>()->y(), 405.0f, 1e-2f);
+  EXPECT_NEAR(body->eulerAngles().y(), 270.0f, 1e-3f);
+}
+
+// What was done before the clip was looked at is undone under it.
+TEST_F(PhAnimationPreviewTest, AnEarlierEditIsUndoneUnderIt) {
+  auto edit = set("position", vector(9, 9, 9));
+  edit->execute();
+  preview.show(*animation, 0.5);
+  edit->undo();
+  EXPECT_NEAR(at().x(), 5.0f, 1e-4f) << "still the clip's";
+  preview.end();
+  EXPECT_EQ(at(), PhVector3f(1.0f, 2.0f, 3.0f));
+}
+
+TEST_F(PhAnimationPreviewTest, WhatTheClipNoLongerMovesGoesBack) {
+  preview.show(*animation, 0.5);
+  clip->setTracks({});
+  preview.show(*animation, 0.5);
+  EXPECT_EQ(at(), PhVector3f(1.0f, 2.0f, 3.0f));
+  EXPECT_FALSE(PhPreviewValues::holds(*body, "position"));
+}
+
+TEST_F(PhAnimationPreviewTest, TheSceneStartsFromItsOwn) {
+  animation->setAutoPlay(false);
+  preview.show(*animation, 0.5);
+  scene.start();
+  EXPECT_FALSE(preview.isShowing());
+  EXPECT_EQ(at(), PhVector3f(1.0f, 2.0f, 3.0f));
+}

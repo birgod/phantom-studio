@@ -629,6 +629,132 @@ TEST_F(PhTimelineModelTest, ATimelinePlaysInASceneThatStandsStill) {
   EXPECT_NEAR(cube->transform().position().x(), 0.0f, 1e-3f);
 }
 
+// Looking at a clip leaves the scene as it is.
+TEST_F(PhTimelineModelTest, TheSceneIsBackWhenThePreviewEnds) {
+  cube->transform().setPosition({1.0f, 2.0f, 3.0f});
+  animationOn(cube)->setClip(clipAsset(positionClip(), "Slide"));
+  open();
+  const auto x = [&] { return cube->transform().position().x(); };
+  const auto look = [&] {
+    model.setPlayhead(1.0);
+    settle();
+    EXPECT_TRUE(model.previewing());
+    EXPECT_NEAR(x(), 5.0f, 1e-4f);
+    EXPECT_FALSE(runtime->refreshModified());
+  };
+  runtime->markSaved();
+
+  select(cube);
+  EXPECT_FALSE(model.previewing());
+  look();
+  model.setPreviewing(false);
+  settle();
+  EXPECT_FLOAT_EQ(x(), 1.0f);
+  EXPECT_DOUBLE_EQ(model.playhead(), 1.0);
+  look();
+  model.stop();
+  settle();
+  EXPECT_FALSE(model.previewing());
+  EXPECT_FLOAT_EQ(x(), 1.0f);
+  look();
+  select(other);
+  EXPECT_FLOAT_EQ(x(), 1.0f);
+}
+
+// A value set by hand stays in sight to be keyed, and is one of the scene.
+TEST_F(PhTimelineModelTest, AnEditUnderThePreviewIsOfTheScene) {
+  const auto slide = clipAsset(positionClip(), "Slide");
+  animationOn(cube)->setClip(slide);
+  open();
+  select(cube);
+  model.setPlayhead(1.0);
+  settle();
+  const auto x = [&] { return cube->transform().position().x(); };
+  place(cube, 7.0f);
+  EXPECT_FLOAT_EQ(x(), 7.0f);
+  model.setPlayhead(1.0);
+  settle();
+  EXPECT_NEAR(x(), 5.0f, 1e-4f);
+  EXPECT_EQ(keysIn(slide->tracks(), "position").size(), 2u);
+  model.setPreviewing(false);
+  settle();
+  EXPECT_FLOAT_EQ(x(), 7.0f);
+}
+
+// Its keys are of the clip alone, and an undo of one is seen.
+TEST_F(PhTimelineModelTest, AutoKeyLeavesTheSceneAsItIs) {
+  cube->transform().setPosition({1.0f, 0.0f, 0.0f});
+  const auto slide = clipAsset(positionClip(), "Slide");
+  animationOn(cube)->setClip(slide);
+  open();
+  runtime->markSaved();
+  select(cube);
+  model.setPlayhead(1.0);
+  model.setPreviewing(false);
+  settle();
+  model.setAutoKey(true);
+  settle();
+  EXPECT_TRUE(model.previewing()) << "a key is of what the clip has there";
+  place(cube, 8.0f);
+  EXPECT_EQ(keysIn(slide->tracks(), "position"),
+            (Keys{{0.0, 0.0}, {1.0, 8.0}, {2.0, 10.0}}));
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 8.0f);
+  commands->undo();
+  settle();
+  EXPECT_NEAR(cube->transform().position().x(), 5.0f, 1e-4f);
+
+  // One that the clip did not move until then, too.
+  set(cube, "scale", PhVariant(std::make_shared<PhVector3f>(3.0f, 3.0f, 3.0f)));
+  EXPECT_EQ(keysIn(slide->tracks(), "scale"), (Keys{{0.0, 1.0}, {1.0, 3.0}}));
+  EXPECT_FALSE(runtime->refreshModified());
+  model.setPreviewing(false);
+  settle();
+  EXPECT_FALSE(model.autoKey());
+  EXPECT_FLOAT_EQ(cube->transform().scale().x(), 1.0f);
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 1.0f);
+  commands->undo();
+  commands->redo();
+  settle();
+  EXPECT_EQ(keysIn(slide->tracks(), "scale").size(), 2u);
+  EXPECT_FLOAT_EQ(cube->transform().scale().x(), 1.0f);
+}
+
+// A gizmo turns the rotation; the panel has the angles. One track is for both.
+TEST_F(PhTimelineModelTest, AutoKeyKeysATurnOnce) {
+  const auto turn = clipAsset({}, "Turn");
+  animationOn(cube)->setClip(turn);
+  open();
+  select(cube);
+  model.setAutoKey(true);
+  model.setPlayhead(1.0);
+  settle();
+  PhNode3d turned;
+  turned.setEulerAngles({0.0f, 90.0f, 0.0f});
+  set(cube, "rotation",
+      PhVariant(
+          std::make_shared<PhQuaternionf>(turned.transform().rotation())));
+  EXPECT_EQ(pathsOf(*turn), std::vector<std::string>{"eulerAngles"});
+  EXPECT_EQ(keysIn(turn->tracks(), "eulerAngles").size(), 2u);
+  set(cube, "eulerAngles",
+      PhVariant(std::make_shared<PhVector3f>(0.0f, 45.0f, 0.0f)));
+  EXPECT_EQ(pathsOf(*turn), std::vector<std::string>{"eulerAngles"});
+  EXPECT_EQ(keysIn(turn->tracks(), "eulerAngles").size(), 2u);
+
+  // A clip that has turns, as those of models do, keeps them.
+  PhAnimationClip turns;
+  turns.recordValue(
+      "rotation", "Quaternionf", 0.0,
+      PhVariant(std::make_shared<PhQuaternionf>(PhQuaternionf::Identity())));
+  const auto spin = clipAsset(std::move(turns), "Spin");
+  cube->getComponent<PhAnimationComponent3d>()->setClip(spin);
+  model.chooseClip(QString::fromStdString(spin->id()));
+  settle();
+  set(cube, "eulerAngles",
+      PhVariant(std::make_shared<PhVector3f>(0.0f, 30.0f, 0.0f)));
+  EXPECT_EQ(pathsOf(*spin), std::vector<std::string>{"rotation"});
+  EXPECT_EQ(keysIn(spin->tracks(), "rotation").size(), 2u);
+}
+
 // From a node with nothing on it, one step makes it animated, and one undo
 // takes that back.
 TEST_F(PhTimelineModelTest, ANodeIsAnimatedInOneStep) {
@@ -789,6 +915,17 @@ TEST_F(PhTimelineModelTest, AModelsClipIsEditedAsACopy) {
   settle();
   EXPECT_DOUBLE_EQ(walk->length(), 2.0);
   EXPECT_FALSE(walk->loop());
+  // Nor by auto key: the cube is what is changed.
+  model.setAutoKey(true);
+  model.setPlayhead(1.0);
+  settle();
+  place(cube, 7.0f);
+  EXPECT_EQ(keysIn(walk->tracks(), "position").size(), 2u);
+  model.setPreviewing(false);
+  settle();
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 7.0f);
+  commands->undo();
+  settle();
 
   const auto copy = clipAsset({}, "Walk Copy");
   model.replaceWithCopy(copy);
