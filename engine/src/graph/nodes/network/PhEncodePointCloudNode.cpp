@@ -7,8 +7,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <format>
+#include <utility>
 
 namespace {
 
@@ -44,6 +46,19 @@ std::string pointBytes(const PhPointCloud &cloud, const Layout &layout,
   const uint32_t count = cloud.pointCount();
   out.reserve(static_cast<size_t>(count) * layout.stride);
   const bool moved = !transform.isIdentity();
+  if (cloud.isPacked() && !moved && packed && layout.colors &&
+      layout.intensities) {
+    // As they are but for the order of the colour: every live sensor's.
+    using Point = PhPointCloud::PackedPoint;
+    static_assert(sizeof(Point) == 20);
+    out.assign(reinterpret_cast<const char *>(cloud.pointData().data()),
+               static_cast<size_t>(count) * sizeof(Point));
+    for (uint32_t i = 0; i < count; ++i) {
+      char *color = out.data() + i * sizeof(Point) + offsetof(Point, color);
+      std::swap(color[0], color[2]);
+    }
+    return out;
+  }
   for (uint32_t i = 0; i < count; ++i) {
     PhVector3f p(0.0f, 0.0f, 0.0f);
     cloud.readPosition(i, p);

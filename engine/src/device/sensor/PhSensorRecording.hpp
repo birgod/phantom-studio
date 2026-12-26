@@ -23,9 +23,8 @@
 // take from them opens here when its messages are of a kind this knows.
 //
 // What a kind is written as is its codec's business (PhSensorRecordingCodec).
-// The engine has those of its own kinds that are not pictures or clouds; a
-// plugin registers the kinds it adds the same way, and unregisters them before
-// its module goes.
+// The engine has those of most of its own kinds; a plugin registers the kinds
+// it adds the same way, and unregisters them before its module goes.
 
 // ── CDR (little endian, XCDR1 as ROS 2 writes it)
 // ─────────────────────────────

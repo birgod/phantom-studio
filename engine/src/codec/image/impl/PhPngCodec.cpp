@@ -4,6 +4,7 @@
 #include <core/PhByteArray.hpp>
 #include <reflection/PhReflection.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <cstring>
 #include <string>
@@ -183,7 +184,7 @@ bool PhPngCodec::canEncode(const char *ext) const {
 }
 
 bool PhPngCodec::encode(const PhImageEncodeInput &in, PhByteArray &out,
-                        const PhImageEncodeParams & /*params*/) const {
+                        const PhImageEncodeParams &params) const {
   if (!in.data || in.width <= 0 || in.height <= 0) {
     return false;
   }
@@ -225,6 +226,15 @@ bool PhPngCodec::encode(const PhImageEncodeInput &in, PhByteArray &out,
                static_cast<png_uint_32>(in.height), 8, colorType,
                PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT,
                PNG_FILTER_TYPE_DEFAULT);
+  // "compression": 0 (none) to 9 (smallest). A low one is for whoever writes
+  // many a second, and does not try every filter on every row either.
+  if (const auto it = params.find("compression"); it != params.end()) {
+    const auto level =
+        static_cast<int>(std::clamp<int64_t>(it->second.toInt64(), 0, 9));
+    png_set_compression_level(png, level);
+    if (level <= 2)
+      png_set_filter(png, PNG_FILTER_TYPE_BASE, PNG_FILTER_SUB);
+  }
   png_write_info(png, info);
 
   const size_t rowBytes = static_cast<size_t>(in.width) * in.channels;

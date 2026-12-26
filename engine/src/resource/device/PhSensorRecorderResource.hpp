@@ -38,6 +38,11 @@ public:
   const std::string &path() const;
   void setPath(const std::string &path);
 
+  // The names of the sensors to record, separated by commas: of a camera with
+  // three pictures, the one that is wanted. Empty is all of them.
+  const std::string &only() const;
+  void setOnly(const std::string &names);
+
   bool isRecording() const;
   void setRecording(bool recording);
   void startRecording();

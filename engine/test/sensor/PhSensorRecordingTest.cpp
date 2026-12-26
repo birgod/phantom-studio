@@ -29,17 +29,23 @@
 
 namespace {
 
+// A kind with no codec: left out of a take.
+struct UnwrittenFrame {
+  static constexpr const char *kKind = "Unwritten";
+  PhSensorStamp stamp;
+};
+using UnwrittenSensor = PhSensorOf<UnwrittenFrame>;
+
 class FakeScanner final : public PhSensorSourceResource {
 public:
   FakeScanner() {
     scan->setToDevice(phSensorScannerToOptical());
-    setSensors({scan, camera});
+    setSensors({scan, unwritten});
   }
   std::shared_ptr<PhLaserScanSensor> scan =
       std::make_shared<PhLaserScanSensor>("Scan");
-  // A kind with no codec: left out of a take.
-  std::shared_ptr<PhCameraSensor> camera =
-      std::make_shared<PhCameraSensor>("Color");
+  std::shared_ptr<UnwrittenSensor> unwritten =
+      std::make_shared<UnwrittenSensor>("Other");
 };
 
 // 360 rays a turn; `index` makes each scan different from the last.
@@ -175,7 +181,7 @@ TEST(PhSensorRecording, ATakeReadsBackAsItWasRecorded) {
     // What was there before the take is not part of it.
     device->scan->publish(scanNumbered(-1, 1));
     EXPECT_TRUE(writer.record(*device->scan));
-    EXPECT_FALSE(writer.record(*device->camera));
+    EXPECT_FALSE(writer.record(*device->unwritten));
     for (int i = 0; i < 50; ++i) {
       device->scan->publish(
           scanNumbered(i, 1'000'000'000 + int64_t{i} * 25'000'000));
@@ -463,7 +469,7 @@ TEST(PhSensorRecordingAssets, ADeviceIsRecordedAndPlayedBackInItsPlace) {
   EXPECT_FALSE(device->isEnabled());
   EXPECT_NE(recorder.status().message.find("Wrote"), std::string::npos)
       << recorder.status().message;
-  EXPECT_NE(recorder.status().message.find("Camera"), std::string::npos)
+  EXPECT_NE(recorder.status().message.find("Unwritten"), std::string::npos)
       << recorder.status().message;
   EXPECT_EQ(recorder.lastTake(),
             PhFilePath::shorten(PhFilePath::toUtf8(PhFilePath::resolve(path))));
@@ -902,7 +908,7 @@ TEST(PhSensorRecording, WhatIsRememberedHasItsLimits) {
   memory.setLimits(60.0, 20'000); // some three kilobytes each
   EXPECT_FALSE(memory.take());
   ASSERT_TRUE(memory.record(sensor));
-  EXPECT_FALSE(memory.record(PhCameraSensor("Color")));
+  EXPECT_FALSE(memory.record(UnwrittenSensor("Other")));
   for (int i = 0; i < 4; ++i)
     sensor.publish(scanNumbered(i));
   memory.record(sensor);

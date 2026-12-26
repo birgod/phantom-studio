@@ -4892,6 +4892,7 @@ type Resource.SensorRecorderResource : Resource
   property keeps: double [s]
   property keepsAtMost: double [MB]
   property lastTake: string [readonly] [transient]
+  property only: string
   property path: string
   property recording: bool [transient]
   property status: Diagnostic [readonly] [transient]

@@ -5,6 +5,7 @@
 #include "core/PhLease.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObjectMeta.hpp"
+#include "core/PhString.hpp"
 #include "device/sensor/PhSensorRecording.hpp"
 #include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
@@ -17,6 +18,7 @@
 #include <format>
 #include <mutex>
 #include <set>
+#include <string_view>
 #include <thread>
 
 namespace {
@@ -48,6 +50,7 @@ struct PhSensorRecorderResource::Impl {
   mutable std::mutex mutex;
   std::shared_ptr<PhSensorSourceResource> device;
   std::string path;
+  std::string only;
   std::string lastTake;
   PhStatus status;
 
@@ -78,6 +81,29 @@ struct PhSensorRecorderResource::Impl {
         now.hour(), now.minute(), now.second());
   }
 
+  // The sensors of `of` that are to be recorded.
+  std::vector<std::shared_ptr<PhSensor>>
+  wanted(const PhSensorSourceResource &of) const {
+    std::string names;
+    {
+      std::lock_guard lock(mutex);
+      names = only;
+    }
+    auto sensors = of.sensors();
+    const auto wants = PhString::split(names, ',');
+    if (std::ranges::all_of(wants, [](std::string_view name) {
+          return PhString::trim(name).empty();
+        }))
+      return sensors;
+    std::erase_if(sensors, [&](const std::shared_ptr<PhSensor> &sensor) {
+      return std::ranges::none_of(wants, [&](std::string_view name) {
+        return PhString::toLower(PhString::trim(name)) ==
+               PhString::toLower(sensor->name());
+      });
+    });
+    return sensors;
+  }
+
   void wroteTake(const std::filesystem::path &file) {
     {
       std::lock_guard lock(mutex);
@@ -90,7 +116,7 @@ struct PhSensorRecorderResource::Impl {
     PhThread::setCurrentThreadName("SensorMemory");
     auto lastReport = Clock::now() - kBetweenReports;
     while (!stop.stop_requested()) {
-      for (const auto &sensor : of->sensors())
+      for (const auto &sensor : wanted(*of))
         memory.record(*sensor);
       if (Clock::now() - lastReport >= kBetweenReports) {
         lastReport = Clock::now();
@@ -145,7 +171,7 @@ struct PhSensorRecorderResource::Impl {
     int recording = 0;
     while (!stop.stop_requested()) {
       recording = 0;
-      for (const auto &sensor : recorded->sensors()) {
+      for (const auto &sensor : wanted(*recorded)) {
         if (writer.record(*sensor))
           ++recording;
         else
@@ -158,7 +184,7 @@ struct PhSensorRecorderResource::Impl {
       std::this_thread::sleep_for(kBetweenLooks);
     }
     // What came since it last looked: a finger let go of, at the very end.
-    for (const auto &sensor : recorded->sensors())
+    for (const auto &sensor : wanted(*recorded))
       writer.record(*sensor);
     writer.endTake();
     writer.close();
@@ -178,7 +204,9 @@ struct PhSensorRecorderResource::Impl {
                             bool done) {
     const auto counts = writer.counts();
     std::string text;
-    if (!done && recording == 0)
+    if (!done && recording == 0 && left.empty())
+      text = "Recording: the device has no such sensor.";
+    else if (!done && recording == 0)
       text = "Nothing the device has can be recorded.";
     else if (!done && counts.messages == 0)
       text = "Recording: waiting for the device.";
@@ -273,6 +301,19 @@ void PhSensorRecorderResource::setPath(const std::string &path) {
   notifyPropertyChanged("path");
 }
 
+const std::string &PhSensorRecorderResource::only() const {
+  return _impl->only;
+}
+void PhSensorRecorderResource::setOnly(const std::string &names) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->only == names)
+      return;
+    _impl->only = names;
+  }
+  notifyPropertyChanged("only");
+}
+
 bool PhSensorRecorderResource::isRecording() const {
   return _impl->worker.joinable();
 }
@@ -311,7 +352,7 @@ void PhSensorRecorderResource::startRecording() {
   _impl->use = PhLease(device);
   // The take starts now, not when its thread first looks: what the sensors
   // publish from here on is in it.
-  for (const auto &sensor : device->sensors())
+  for (const auto &sensor : _impl->wanted(*device))
     writer->record(*sensor);
   _impl->isTaking = true;
   _impl->say(PhDiagnostic::ok("Recording: starting."));
@@ -383,7 +424,7 @@ void PhSensorRecorderResource::capture() {
     return;
   }
   // What came since the thread last looked is in it too.
-  for (const auto &sensor : device->sensors())
+  for (const auto &sensor : _impl->wanted(*device))
     _impl->memory.record(*sensor);
   auto take = _impl->memory.take();
   if (!take) {
@@ -457,6 +498,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The file to write (project:// works); it is overwritten. Empty "
             "names a new one in the project's recordings folder each time.")
+      .property("only", &PhSensorRecorderResource::only,
+                &PhSensorRecorderResource::setOnly)
+      .meta(PhMeta::Description,
+            "The sensors to record, by name and separated by commas, such as "
+            "\"Color, Imu\". Empty records all the device has: pictures make "
+            "a take large.")
       .property("recording", &PhSensorRecorderResource::isRecording,
                 &PhSensorRecorderResource::setRecording)
       .meta(PhMeta::Transient)
