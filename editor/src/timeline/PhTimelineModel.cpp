@@ -1329,13 +1329,20 @@ void PhTimelineModel::addKey(int track, const QString &path) {
   emit trackExpandRequested(track);
 }
 
-void PhTimelineModel::moveKeys(const QVariantList &keys, double by) {
-  postKeysEdit([moved = keysOf(keys), by](PhScene &, PhTimeline &tl,
-                                          PhKeyEdits::Keys &placed) mutable {
-    const bool changed = PhKeyEdits::move(tl, moved, by);
-    placed = moved;
-    return changed;
-  });
+void PhTimelineModel::moveKeys(const QVariantList &keys, double by,
+                               const QVariantMap &up) {
+  postKeysEdit(
+      [moved = keysOf(keys), by, up](PhScene &, PhTimeline &tl,
+                                     PhKeyEdits::Keys &placed) mutable {
+        bool changed =
+            !up.isEmpty() &&
+            PhKeyEdits::raise(tl, moved, up["track"].toInt(),
+                              up["path"].toString().toStdString(),
+                              up["channel"].toUInt(), up["by"].toDouble());
+        changed |= PhKeyEdits::move(tl, moved, by);
+        placed = moved;
+        return changed;
+      });
 }
 
 void PhTimelineModel::stretchKeys(const QVariantList &keys, double about,

@@ -301,6 +301,41 @@ TEST(PhKeyEdits, SeveralKeysMoveTogether) {
   EXPECT_FALSE(PhKeyEdits::move(timeline, keys, -1.0));
 }
 
+TEST(PhKeyEdits, OneChannelsValuesAreRaised) {
+  PhTimeline timeline = animatedTimeline();
+  auto tracks = timeline.tracks();
+  tracks.push_back(tracks[0]);
+  timeline.setTracks(tracks);
+  const Keys keys{{0, 0, "position", 0.0},
+                  {0, 0, "position", 1.0},
+                  {0, 0, "opacity", 1.0},
+                  {1, 0, "position", 1.0},
+                  {0, 0, "position", 3.0}}; // none there
+  ASSERT_TRUE(PhKeyEdits::raise(timeline, keys, 0, "position", 1, 0.5));
+  const auto &y = channelOf(timeline, "position", 1).keys();
+  ASSERT_EQ(y.size(), 2u);
+  EXPECT_EQ(y[0].value, 0.5);
+  EXPECT_EQ(y[1].value, 2.5);
+  EXPECT_EQ(y[1].time, 1.0);
+  EXPECT_EQ(y[1].interp, PhKeyInterp::Linear);
+  for (const size_t c : {0, 2})
+    EXPECT_EQ(channelOf(timeline, "position", c).keys()[1].value,
+              static_cast<double>(c + 1));
+  EXPECT_EQ(channelOf(timeline, "opacity", 0).keys()[0].value, 0.5);
+  EXPECT_EQ(clipOf(timeline, 1, 0)
+                .animation.tracks()[0]
+                .channels()[1]
+                .keys()[1]
+                .value,
+            2.0)
+      << "of another track";
+  for (const double by : {0.0, std::nan("")})
+    EXPECT_FALSE(PhKeyEdits::raise(timeline, keys, 0, "position", 1, by)) << by;
+  EXPECT_FALSE(PhKeyEdits::raise(timeline, keys, 0, "position", 3, 1.0));
+  EXPECT_FALSE(PhKeyEdits::raise(timeline, keys, 2, "position", 0, 1.0));
+  EXPECT_FALSE(PhKeyEdits::raise(timeline, keys, 0, "scale", 0, 1.0));
+}
+
 // Of a clip that begins at 1 and is 4 long, twice as fast, with keys at 1, 6
 // and 7 of its own time and one it has been cut off before, at 10.
 TEST(PhKeyEdits, AClipReachesToTheKeysThatWouldLeaveIt) {

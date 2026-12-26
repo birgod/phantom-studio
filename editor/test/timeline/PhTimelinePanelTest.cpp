@@ -920,15 +920,68 @@ TEST_F(PhTimelinePanelTest, SeveralKeysAreSelectedAndMovedInTheGraph) {
         .channels()[0]
         .keys();
   };
+  const auto press = [&](QPoint at) {
+    QTest::mousePress(&window, Qt::LeftButton, {}, at);
+  };
+  const auto moveTo = [&](QPoint at, Qt::KeyboardModifiers modifiers) {
+    QMouseEvent move(QEvent::MouseMove, at, window.mapToGlobal(at),
+                     Qt::NoButton, Qt::LeftButton, modifiers);
+    QCoreApplication::sendEvent(&window, &move);
+  };
+  const auto release = [&](QPoint at, Qt::KeyboardModifiers modifiers) {
+    QTest::mouseRelease(&window, Qt::LeftButton, modifiers, at);
+    settle();
+  };
   drag(place(0.5, 0.9), place(2.5, 2.5), Qt::ShiftModifier);
   EXPECT_EQ(panel->property("selKeys").toList().size(), 2);
-  // In time alone.
-  drag(place(1.0, 1.0), place(2.0, 3.0), Qt::AltModifier);
+  // In time alone, straight along or with Shift; and in value alone.
+  drag(place(1.0, 1.0), place(1.5, 1.0), Qt::AltModifier);
+  drag(place(1.5, 1.0), place(2.0, 1.4), Qt::AltModifier | Qt::ShiftModifier);
+  EXPECT_EQ(panel->property("selKeys").toList().size(), 1)
+      << "pressed with Shift, it is taken out";
+  drag(place(0.5, 0.9), place(3.0, 2.5), Qt::ShiftModifier);
+  ASSERT_EQ(panel->property("selKeys").toList().size(), 2);
+  press(place(1.5, 1.0));
+  moveTo(place(2.0, 1.4), Qt::AltModifier | Qt::ShiftModifier);
+  release(place(2.0, 1.4), Qt::AltModifier | Qt::ShiftModifier);
   ASSERT_EQ(keys().size(), 3u);
   EXPECT_NEAR(keys()[0].time, 2.0, 0.01);
   EXPECT_NEAR(keys()[1].time, 3.0, 0.01);
   EXPECT_EQ(keys()[0].value, 1.0);
+  EXPECT_EQ(keys()[1].value, 2.0);
   EXPECT_EQ(panel->property("selKeys").toList().size(), 2);
+  // Both by as much as the one held, and one step to undo.
+  press(place(3.0, 2.0));
+  const QPoint up = place(3.0, 3.0);
+  moveTo(up, {});
+  EXPECT_NEAR(panel->property("keysUp").toMap()["by"].toDouble(), 1.0, 0.05);
+  if (const QString file = qEnvironmentVariable("PH_DRAG_IMAGE");
+      !file.isEmpty()) {
+    QTest::qWait(50);
+    EXPECT_TRUE(window.grabWindow().save(file));
+  }
+  release(up, {});
+  EXPECT_TRUE(panel->property("keysUp").isNull());
+  EXPECT_NEAR(keys()[0].value, 2.0, 0.05);
+  EXPECT_NEAR(keys()[1].value, 3.0, 0.05);
+  EXPECT_EQ(keys()[2].value, 4.0);
+  EXPECT_NEAR(keys()[0].time, 2.0, 0.01);
+  EXPECT_EQ(panel->property("selKeys").toList().size(), 2);
+  const auto undo = [&] {
+    PhEngine::instance().findSubsystem<PhCommandServer>()->undo();
+    settle();
+    model.refresh();
+    settle();
+  };
+  // Aslant, both.
+  drag(place(2.0, 2.0), place(1.5, 3.0), Qt::AltModifier);
+  EXPECT_NEAR(keys()[0].time, 1.5, 0.01);
+  EXPECT_NEAR(keys()[1].value, 4.0, 0.1);
+  undo();
+  EXPECT_NEAR(keys()[0].time, 2.0, 0.01);
+  EXPECT_NEAR(keys()[1].value, 3.0, 0.05);
+  undo();
+  EXPECT_EQ(keys()[1].value, 2.0);
   if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
       !file.isEmpty()) {
     QTest::qWait(50);

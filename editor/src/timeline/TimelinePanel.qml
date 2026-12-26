@@ -89,6 +89,8 @@ Rectangle {
     // How far the selected keys are being dragged, in seconds; after they are let
     // go too, until the snapshot with them moved.
     property real keysBy: 0
+    // And their values, in the graph: {track, path, channel, by}, or null.
+    property var keysUp: null
     // And stretched: how many times as far from `keysAbout` they are.
     property real keysScale: 1
     property real keysAbout: 0
@@ -419,7 +421,7 @@ Rectangle {
         if (d && d.moved) moveSelectedKeys();
         else if (d && d.alone) selKeys = d.keys; // of several, clicked on
     }
-    function cancelKeys() { keyDrag = null; keysBy = 0; snapTime = -1; }
+    function cancelKeys() { keyDrag = null; settleKeys(); snapTime = -1; }
     function extendsSelection(mouse) {
         return (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0;
     }
@@ -432,7 +434,7 @@ Rectangle {
     function shownTime(time, selected) {
         return selected ? keysAbout + (time - keysAbout) * keysScale + keysBy : time;
     }
-    function settleKeys() { keysBy = 0; keysScale = 1; }
+    function settleKeys() { keysBy = 0; keysUp = null; keysScale = 1; }
     // How far they can be stretched about a time: the first stays inside its
     // clip's start.
     function keysReach(about) {
@@ -453,7 +455,7 @@ Rectangle {
         return room;
     }
     function moveSelectedKeys() {
-        if (keysBy !== 0) timelineModel.moveKeys(selKeys, keysBy);
+        if (keysBy !== 0 || keysUp) timelineModel.moveKeys(selKeys, keysBy, keysUp || {});
     }
     // The keys in the lanes, those in a part of them when one is given.
     function laneKeys(area) {
@@ -2256,7 +2258,8 @@ Rectangle {
         // ── Graph: the curves of the selected property, or of every property
         // of the selected Animation track, over the lanes. Time runs as in
         // the lanes (same zoom, same scroll); values fit the view. A key is
-        // dragged in time and value; empty space scrubs.
+        // dragged in time and value, with Shift in one of them alone, and takes
+        // along the others selected; empty space scrubs.
         Rectangle {
             id: graphView
             objectName: "graphView"
@@ -2328,6 +2331,12 @@ Rectangle {
                 var m = (hi - lo) * 0.1;
                 valueMin = lo - m;
                 valueMax = hi + m;
+            }
+            // How far the selected keys of a curve are being dragged up.
+            function raised(curve) {
+                var up = root.keysUp;
+                return up && up.track === graphTrack && up.path === curve.path
+                       && up.channel === curve.channel ? up.by : 0;
             }
             function xAt(time) { return root.xOf(time) - lanesView.contentX; }
             function yAt(value) {
@@ -2419,6 +2428,7 @@ Rectangle {
                 function onGraphModeChanged() { if (root.graphMode) { graphView.fitValues(); graph.requestPaint(); } }
                 function onSelKeysChanged() { if (root.graphMode) graph.requestPaint(); }
                 function onKeysByChanged() { if (root.graphMode) graph.requestPaint(); }
+                function onKeysUpChanged() { if (root.graphMode) graph.requestPaint(); }
                 function onKeysScaleChanged() { if (root.graphMode) graph.requestPaint(); }
             }
 
@@ -2455,16 +2465,30 @@ Rectangle {
                     }
                     ctx.globalAlpha = 1;
 
-                    // Curves, then their keys. The curve whose key is being
-                    // dragged is faded, and its keys in that clip are joined
-                    // straight through where the dragged one is now: a
-                    // preview, until the drag lands as one edit.
+                    // Curves, then their keys. A curve with keys that are being
+                    // dragged is faded, and its keys in their clips are joined
+                    // straight through where they are now: a preview, until
+                    // the drag lands as one edit.
                     var curves = gv.curves;
                     var d = gv.drag;
                     for (var c = 0; c < curves.length; ++c) {
-                        var changed = d && d.moved && curves[c].path === d.path
+                        var changed = d && d.moved && !d.together && curves[c].path === d.path
                                       && curves[c].channel === d.channel;
                         var dragged = changed && d.handle === undefined;
+                        var keys = curves[c].keys, up = gv.raised(curves[c]);
+                        var places = [], clips = {};
+                        for (var j = 0; j < keys.length; ++j) {
+                            var held = dragged && keys[j].clip === d.clip
+                                       && Math.abs(keys[j].local - d.local) < 1e-6;
+                            var selected = held || root.isSelectedKey(gv.graphTrack, keys[j].clip,
+                                                                      curves[c].path, keys[j].local);
+                            var place = { clip: keys[j].clip, selected: selected,
+                                          time: held ? d.liveTime : root.shownTime(keys[j].time, selected),
+                                          value: held ? d.liveValue : keys[j].value + (selected ? up : 0) };
+                            if (held || place.time !== keys[j].time || place.value !== keys[j].value)
+                                changed = clips[place.clip] = true;
+                            places.push(place);
+                        }
                         ctx.strokeStyle = curves[c].color;
                         ctx.lineWidth = 1.5;
                         ctx.globalAlpha = changed ? 0.25 : 1;
@@ -2478,15 +2502,8 @@ Rectangle {
                             ctx.stroke();
                         }
                         ctx.globalAlpha = 1;
-                        var keys = curves[c].keys;
-                        if (dragged) {
-                            var path = [];
-                            for (var q = 0; q < keys.length; ++q) {
-                                if (keys[q].clip !== d.clip) continue;
-                                var isIt = Math.abs(keys[q].local - d.local) < 1e-6;
-                                path.push(isIt ? { time: d.liveTime, value: d.liveValue }
-                                               : { time: keys[q].time, value: keys[q].value });
-                            }
+                        for (var of in clips) {
+                            var path = places.filter(function (p) { return p.clip === Number(of); });
                             path.sort(function (a, b) { return a.time - b.time; });
                             ctx.beginPath();
                             for (var r = 0; r < path.length; ++r) {
@@ -2495,16 +2512,12 @@ Rectangle {
                             }
                             ctx.stroke();
                         }
-                        for (var j = 0; j < keys.length; ++j) {
-                            var held = dragged && keys[j].clip === d.clip
-                                       && Math.abs(keys[j].local - d.local) < 1e-6;
-                            var selected = held || root.isSelectedKey(gv.graphTrack, keys[j].clip,
-                                                                      curves[c].path, keys[j].local);
-                            ctx.fillStyle = selected ? theme.color.timeline.clipSelected : curves[c].color;
+                        for (var q = 0; q < places.length; ++q) {
+                            ctx.fillStyle = places[q].selected ? theme.color.timeline.clipSelected
+                                                               : curves[c].color;
                             ctx.beginPath();
-                            ctx.arc(gv.xAt(held ? d.liveTime : root.shownTime(keys[j].time, selected)),
-                                    gv.yAt(held ? d.liveValue : keys[j].value),
-                                    selected ? 5 : 4, 0, 2 * Math.PI);
+                            ctx.arc(gv.xAt(places[q].time), gv.yAt(places[q].value),
+                                    places[q].selected ? 5 : 4, 0, 2 * Math.PI);
                             ctx.fill();
                         }
                     }
@@ -2585,11 +2598,13 @@ Rectangle {
                     if (!root.extendsSelection(mouse)) clicked = key;
                     if (!root.editable || !picked) return;
                     edges = root.snapEdges(-1, -1);
-                    // Several go together, in time alone: their values are of
-                    // different things.
+                    // Several go together: all in time, and in value those on
+                    // the curve of this one, the others being of something else.
                     if (root.selKeys.length > 1) {
-                        root.keysBy = 0;
+                        root.settleKeys();
                         graphView.drag = { together: true, time: hit.key.time, room: root.keysRoom(),
+                                           track: track, path: hit.curve.path, channel: hit.curve.channel,
+                                           whole: hit.curve.whole,
                                            pressX: mouse.x, pressY: mouse.y, moved: false };
                         return;
                     }
@@ -2598,7 +2613,7 @@ Rectangle {
                     // the cursor. The drag is shown here, and lands as one.
                     graphView.drag = { track: track, clip: hit.key.clip, path: hit.curve.path,
                                        channel: hit.curve.channel, whole: hit.curve.whole,
-                                       local: hit.key.local, value: hit.key.value,
+                                       local: hit.key.local, time: hit.key.time, value: hit.key.value,
                                        start: clip.start, scale: clip.timeScale,
                                        pressX: mouse.x, pressY: mouse.y, moved: false,
                                        liveTime: hit.key.time, liveValue: hit.key.value };
@@ -2626,14 +2641,24 @@ Rectangle {
                         graph.requestPaint();
                         return;
                     }
-                    var t = root.snapped(root.timeOfX(mouse.x + lanesView.contentX), edges, mouse.modifiers);
+                    // Straight up it stays at its time, and straight along at its
+                    // value; with Shift it goes the one way it has gone farther.
+                    var dx = mouse.x - d.pressX, dy = mouse.y - d.pressY;
+                    var along = Math.abs(dx) >= Math.abs(dy), one = mouse.modifiers & Qt.ShiftModifier;
+                    if (Math.abs(dx) < 3 || (one && !along)) dx = 0;
+                    if (Math.abs(dy) < 3 || (one && along)) dy = 0;
+                    var t = d.time;
+                    if (dx !== 0) t = root.snapped(d.time + dx / root.pxPerSec, edges, mouse.modifiers);
+                    else root.snapTime = -1;
+                    // A path has a time and no value.
+                    var up = dy === 0 || d.whole ? 0 : graphView.valueAt(mouse.y) - graphView.valueAt(d.pressY);
                     if (d.together) {
                         root.keysBy = Math.max(-d.room, t - d.time);
+                        root.keysUp = up === 0 ? null : { track: d.track, path: d.path, channel: d.channel, by: up };
                         return;
                     }
                     d.liveTime = Math.max(d.start, t);
-                    // A path has a time and no value.
-                    d.liveValue = d.whole ? d.value : graphView.valueAt(mouse.y);
+                    d.liveValue = d.value + up;
                     graph.requestPaint();
                 }
                 onReleased: {
@@ -2669,7 +2694,7 @@ Rectangle {
                 onCanceled: {
                     root.snapTime = -1;
                     root.band = null;
-                    root.keysBy = 0;
+                    root.settleKeys();
                     if (graphView.drag && !graphView.drag.settling) graphView.drag = null;
                     graph.requestPaint();
                 }

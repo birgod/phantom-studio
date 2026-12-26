@@ -219,8 +219,10 @@ public:
   // Keys the target's current value of `path` at the playhead.
   Q_INVOKABLE void addKey(int track, const QString &path);
   // Keys are {track, clip, path, local}, `local` by the clip's own time. Moved
-  // by as many seconds of the timeline.
-  Q_INVOKABLE void moveKeys(const QVariantList &keys, double by);
+  // by as many seconds of the timeline; and with `up`, {track, path, channel,
+  // by}, the values of that channel by as much (PhKeyEdits::raise).
+  Q_INVOKABLE void moveKeys(const QVariantList &keys, double by,
+                            const QVariantMap &up = {});
   // To `by` times as far from `about`, a time of the timeline.
   Q_INVOKABLE void stretchKeys(const QVariantList &keys, double about,
                                double by);

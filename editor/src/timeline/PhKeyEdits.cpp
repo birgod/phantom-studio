@@ -1,6 +1,7 @@
 #include "timeline/PhKeyEdits.hpp"
 
 #include "timeline/PhTimelineEdits.hpp"
+#include <animation/PhAnimationValueAdapter.hpp>
 #include <reflection/PhReflection.hpp>
 #include <serialization/PhArchive.hpp>
 #include <serialization/PhReflectionArchive.hpp>
@@ -128,6 +129,34 @@ bool move(PhTimeline &timeline, Keys &keys, double by) {
                [by](const Key &key, const PhTimelineClip &clip) {
                  return key.time + by * scaleOf(clip);
                });
+}
+
+bool raise(PhTimeline &timeline, const Keys &keys, int track,
+           const std::string &path, size_t channel, double by) {
+  if (!std::isfinite(by) || by == 0.0)
+    return false;
+  auto tracks = timeline.tracks();
+  bool any = false;
+  for (const Key &key : keys) {
+    if (key.track != track || key.path != path)
+      continue;
+    PhTimelineClip *clip = clipOf(tracks, key);
+    PhAnimationTrack *property =
+        clip ? clip->animation.findTrack(path) : nullptr;
+    if (!property || channel >= property->channels().size() ||
+        (property->adapter() && property->adapter()->isWhole()))
+      continue;
+    PhAnimationChannel &of = property->channel(channel);
+    for (PhKeyframe frame : std::vector(of.keys()))
+      if (std::abs(frame.time - key.time) < kKeyEpsilon) {
+        frame.value += by;
+        of.insertKey(frame);
+        any = true;
+      }
+  }
+  if (any)
+    timeline.setTracks(std::move(tracks));
+  return any;
 }
 
 bool stretch(PhTimeline &timeline, Keys &keys, double about, double by) {
