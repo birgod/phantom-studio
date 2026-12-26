@@ -36,10 +36,12 @@
 #include <cctype>
 #include <chrono>
 #include <filesystem>
+#include <optional>
 #include <ranges>
 #include <sstream>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -99,33 +101,31 @@ openResources(const PhResourceServer *server,
   return open;
 }
 
-// Windows neither moves nor deletes a file while something reads it. So
-// `change` is done once none of `open` is loading, and again when a load that
-// began meanwhile stopped it. False when it could not be done.
-template <typename Change>
-bool changeFiles(const std::vector<std::shared_ptr<PhResource>> &open,
-                 const Change &change) {
-  const auto deadline = std::chrono::steady_clock::now() + kLoadWait;
-  const auto waitForLoads = [&] {
-    bool waited = false;
-    for (const auto &resource : open) {
-      const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
-          deadline - std::chrono::steady_clock::now());
-      if (left.count() <= 0)
-        return false;
-      if (resource->loadStatus() != PhResourceStatus::Loading)
-        continue;
-      resource->waitLoaded(left);
-      waited = true;
-    }
-    return waited;
-  };
-  waitForLoads();
-  while (!change())
-    if (!waitForLoads())
-      return false;
-  return true;
-}
+// While the files of what is open go elsewhere, none of it is loading: Windows
+// neither moves nor deletes a file while something reads it, and a load that
+// began before the resource was told where its file went would find nothing. So
+// what loads is waited for, and what is still to load waits until this is gone.
+class LoadsPaused {
+public:
+  explicit LoadsPaused(std::vector<std::shared_ptr<PhResource>> open)
+      : _open(std::move(open)) {
+    const auto deadline = std::chrono::steady_clock::now() + kLoadWait;
+    for (const auto &resource : _open)
+      resource->pauseLoads(
+          std::max(std::chrono::milliseconds(0),
+                   std::chrono::duration_cast<std::chrono::milliseconds>(
+                       deadline - std::chrono::steady_clock::now())));
+  }
+  ~LoadsPaused() {
+    for (const auto &resource : _open)
+      resource->resumeLoads();
+  }
+  LoadsPaused(const LoadsPaused &) = delete;
+  LoadsPaused &operator=(const LoadsPaused &) = delete;
+
+private:
+  const std::vector<std::shared_ptr<PhResource>> _open;
+};
 
 // Why a file stayed where it was, as far as it can be told.
 void warnNotMoved(const std::string &from, const std::string &to) {
@@ -1617,9 +1617,8 @@ bool PhAssetServer::deleteAsset(const std::string &assetPath) {
     const std::string src = PhFile::resolvePath(source);
     // Kept with its asset when it cannot go: left alone it is a file nothing
     // in the project names.
-    if (PhFile::exists(src) &&
-        !changeFiles(openResources(resourceServer(), {id}),
-                     [&] { return PhFile::moveToTrash(src); })) {
+    const LoadsPaused paused(openResources(resourceServer(), {id}));
+    if (PhFile::exists(src) && !PhFile::moveToTrash(src)) {
       PH_LOG_WARN("PhAssetServer: cannot delete '{}' -- '{}' may be in use",
                   assetPath, src);
       return false;
@@ -1688,9 +1687,10 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
     }
 
   // Both or neither: an asset and its data keep one name.
-  if (!newData.empty() &&
-      !changeFiles(openResources(resourceServer(), {updated.id}),
-                   [&] { return PhFile::rename(data, newData); })) {
+  std::optional<LoadsPaused> paused;
+  if (!newData.empty())
+    paused.emplace(openResources(resourceServer(), {updated.id}));
+  if (!newData.empty() && !PhFile::rename(data, newData)) {
     warnNotMoved(data, newData);
     return false;
   }
@@ -1701,6 +1701,7 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
     return false;
   }
   relocate(assetPath, newAssetPath, updated, newData);
+  paused.reset();
   if (!findByPath(newAssetPath))
     return false;
   notifyMoved(assetPath, newAssetPath);
@@ -1767,9 +1768,11 @@ bool PhAssetServer::deleteFolder(const std::string &dirPath) {
       scripting->forgetScriptAsset(id);
   for (const std::string &p : contained)
     unloadAsset(p);
-  if (!changeFiles(openResources(resourceServer(), containedIds),
-                   [&] { return PhFile::moveToTrash(dirPath); }))
-    return false;
+  {
+    const LoadsPaused paused(openResources(resourceServer(), containedIds));
+    if (!PhFile::moveToTrash(dirPath))
+      return false;
+  }
   notifyChanged({dirPath});
   return true;
 }
@@ -2030,10 +2033,11 @@ std::string PhAssetServer::moveAsset(const std::string &assetPath,
     }
   }
 
+  std::optional<LoadsPaused> paused;
+  if (!newData.empty())
+    paused.emplace(openResources(resourceServer(), {asset.id}));
   if (!newData.empty() &&
-      !changeFiles(openResources(resourceServer(), {asset.id}), [&] {
-        return PhFile::rename(pathString(data), pathString(newData));
-      })) {
+      !PhFile::rename(pathString(data), pathString(newData))) {
     warnNotMoved(pathString(data), pathString(newData));
     return {};
   }
@@ -2044,6 +2048,7 @@ std::string PhAssetServer::moveAsset(const std::string &assetPath,
     return {};
   }
   relocate(assetPath, target, asset, pathString(newData));
+  paused.reset();
   notifyMoved(assetPath, target);
   return target;
 }
@@ -2069,8 +2074,9 @@ std::string PhAssetServer::moveFolder(const std::string &dirPath,
       containedIds.push_back(asset.id);
     }
 
-  if (!changeFiles(openResources(resourceServer(), containedIds),
-                   [&] { return PhFile::rename(dirPath, target); })) {
+  std::optional<LoadsPaused> paused(
+      std::in_place, openResources(resourceServer(), containedIds));
+  if (!PhFile::rename(dirPath, target)) {
     warnNotMoved(dirPath, target);
     return {};
   }
@@ -2089,6 +2095,7 @@ std::string PhAssetServer::moveFolder(const std::string &dirPath,
       newData = pathString(to / relativeData);
     relocate(path, pathString(to / relativeAsset), asset, newData);
   }
+  paused.reset();
   notifyMoved(dirPath, target);
   return target;
 }
@@ -2099,7 +2106,7 @@ std::string PhAssetServer::moveFolder(const std::string &dirPath,
 void PhAssetServer::followSourceMove(const std::string &assetId,
                                      PhResource &resource,
                                      const std::string &newPath) {
-  // A load begun since the file went looked for it at its old place.
+  // One that took too long to be waited for looks for it at its old place.
   if (resource.loadStatus() == PhResourceStatus::Loading)
     resource.waitLoaded(kLoadWait);
   const PhArchive before = editableState(resource);

@@ -7,9 +7,15 @@
 #include "resource/PhResourceServer.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+
+namespace {
+// However long whoever paused the loads takes (pauseLoads).
+constexpr std::chrono::seconds kLongestPause{30};
+} // namespace
 
 struct PhResource::Impl {
   std::atomic<uint64_t> version{0};
@@ -24,6 +30,9 @@ struct PhResource::Impl {
   std::thread::id loadingThread;
   // releaseIfUnused is in onUnload: a load waits for it to finish.
   bool releasing = false;
+  // pauseLoads: until when, and by whom.
+  std::chrono::steady_clock::time_point pausedUntil{};
+  std::thread::id pausedBy;
   int enableCount = 0;
   std::atomic<std::chrono::steady_clock::rep> lastUsed{0};
 
@@ -55,8 +64,13 @@ void PhResource::load() {
       }
       if (_impl->status == PhResourceStatus::Ready)
         return;
-      if (_impl->status != PhResourceStatus::Loading)
-        break;
+      if (_impl->status != PhResourceStatus::Loading) {
+        if (_impl->pausedBy == std::this_thread::get_id() ||
+            std::chrono::steady_clock::now() >= _impl->pausedUntil)
+          break;
+        _impl->settled.wait_until(lock, _impl->pausedUntil);
+        continue;
+      }
       if (_impl->loadingThread == std::this_thread::get_id())
         return;
       _impl->settled.wait(lock);
@@ -112,6 +126,25 @@ bool PhResource::waitLoaded(std::chrono::milliseconds timeout) const {
            _impl->status == PhResourceStatus::Failed;
   });
   return _impl->status == PhResourceStatus::Ready;
+}
+
+bool PhResource::pauseLoads(std::chrono::milliseconds timeout) {
+  std::unique_lock lock(_impl->lifecycleMutex);
+  const bool isIdle = _impl->settled.wait_for(lock, timeout, [this] {
+    return _impl->status != PhResourceStatus::Loading;
+  });
+  _impl->pausedUntil = std::chrono::steady_clock::now() + kLongestPause;
+  _impl->pausedBy = std::this_thread::get_id();
+  return isIdle;
+}
+
+void PhResource::resumeLoads() {
+  {
+    const std::lock_guard lock(_impl->lifecycleMutex);
+    _impl->pausedUntil = {};
+    _impl->pausedBy = {};
+  }
+  _impl->settled.notify_all();
 }
 
 void PhResource::unload() {

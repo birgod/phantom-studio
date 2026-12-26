@@ -71,6 +71,13 @@ public:
   void requestLoad();
   // Until loaded or failed, at most `timeout`. True when loaded.
   bool waitLoaded(std::chrono::milliseconds timeout) const;
+  // For whoever moves the file it reads: until resumeLoads(), on the same
+  // thread, a load any other thread asks for waits instead of looking for the
+  // file where it no longer is. (Half a minute at the most: nobody waits for
+  // ever.) One that runs already is waited for, at most `timeout`; false when
+  // it still runs then.
+  bool pauseLoads(std::chrono::milliseconds timeout);
+  void resumeLoads();
   void unload();
   PhResourceStatus loadStatus() const;
   bool isLoaded() const; // Ready

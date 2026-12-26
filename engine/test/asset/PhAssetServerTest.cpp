@@ -1495,6 +1495,34 @@ TEST(PhAssetWhileLoadingTest, ARenameTakesTheData) {
   }
 }
 
+// Other loads may keep the loading threads busy: one that gets its turn just as
+// the file went waits to hear where to.
+TEST(PhAssetWhileLoadingTest, WhatIsStillToLoadIsReadWhereItWent) {
+  for (const bool folder : {false, true}) {
+    SlowProject p;
+    p.expectRead();
+    auto &rs = p.session->rs;
+    p.resource->unload();
+    p.resource->content.clear();
+    const fs::path old = p.dir / "Slow.slow";
+    for (int i = 0; i < 64; ++i)
+      rs.runInBackground([old] {
+        std::error_code ec;
+        const auto end =
+            std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (fs::exists(old, ec) && std::chrono::steady_clock::now() < end)
+          std::this_thread::yield();
+      });
+    rs.loadInBackground(p.resource->id());
+    if (folder)
+      EXPECT_TRUE(p.session->as.renameFolder(p.dir.string(), "out"));
+    else
+      EXPECT_TRUE(
+          p.session->as.renameAsset((p.dir / "Slow.asset").string(), "Other"));
+    p.expectRead();
+  }
+}
+
 TEST(PhAssetWhileLoadingTest, AMoveTakesTheData) {
   SlowProject p;
   ASSERT_NE(p.resource, nullptr);

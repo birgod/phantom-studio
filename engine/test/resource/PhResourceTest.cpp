@@ -1201,6 +1201,37 @@ protected:
 
 } // namespace
 
+// Whoever moves its file has the loads of others wait, and not its own.
+TEST(PhResourceTest, APausedLoadBeginsOnceItIsResumed) {
+  SlowReloadResource resource;
+  ASSERT_TRUE(resource.pauseLoads(std::chrono::seconds(1)));
+  std::thread other([&] { resource.load(); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_FALSE(resource.loadStarted);
+  EXPECT_EQ(resource.loadStatus(), PhResourceStatus::Unloaded);
+  resource.resumeLoads();
+  other.join();
+  EXPECT_TRUE(resource.isLoaded());
+
+  resource.unload();
+  ASSERT_TRUE(resource.pauseLoads(std::chrono::seconds(1)));
+  resource.load();
+  EXPECT_TRUE(resource.isLoaded());
+  resource.resumeLoads();
+
+  // One that runs already is waited for.
+  resource.unload();
+  resource.loadStarted = false;
+  std::thread running([&] { resource.load(); });
+  while (!resource.loadStarted)
+    std::this_thread::yield();
+  EXPECT_FALSE(resource.pauseLoads(std::chrono::milliseconds(0)));
+  EXPECT_TRUE(resource.pauseLoads(std::chrono::seconds(5)));
+  EXPECT_TRUE(resource.isLoaded());
+  resource.resumeLoads();
+  running.join();
+}
+
 // A load asked for comes on a loading thread and is told: Loading, then Ready.
 TEST(PhResourceServerTest, ARequestedLoadIsToldWhenItIsReady) {
   PhResourceServer server;
