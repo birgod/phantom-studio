@@ -977,6 +977,67 @@ TEST_F(PhPlaybackSyncTest, AClipIsWhereItWasPutWhileABlockWasRead) {
   EXPECT_EQ(stops, 200);
 }
 
+// Told to stop at the very moment it was to start, it does not play, and told
+// to start again it does: whatever was said last is what it does.
+TEST_F(PhPlaybackSyncTest, AClipToldOtherwiseAsItStartsDoesThat) {
+  PhAudioPlayer player;
+  player.setAutoRegister(false); // read here, by a thread of its own
+  player.setClip(rampClip(rate));
+  player.open();
+  std::atomic<bool> running{true};
+  std::atomic<int> blocks{0};
+  std::thread device([&] {
+    std::vector<float> out(kBlock * 2);
+    while (running) {
+      player.voice()->read(out.data(), kBlock, 2);
+      ++blocks;
+    }
+  });
+  // The mix clock stands, so this is a frame of every block.
+  const double moment =
+      static_cast<double>(server->mixFrame() + kBlock / 2) / rate;
+  // Told to start there, and otherwise a little after that.
+  const auto startsAnd = [&](int after, const auto &tell) {
+    player.stop();
+    player.playAt(moment, 0.25);
+    // Volatile, or there would be no waiting at all.
+    for (volatile int wait = after % 1000; wait > 0;)
+      wait = wait - 1;
+    tell();
+    for (const int end = blocks + 2; blocks < end;)
+      std::this_thread::yield();
+  };
+  // Often, but not for long where the two threads get little time.
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  int times = 0, stops = 0, cues = 0, starts = 0, pauses = 0;
+  for (; times < 20'000 && std::chrono::steady_clock::now() < deadline;
+       ++times) {
+    startsAnd(times, [&] { player.stop(); });
+    stops += player.playbackState() == PhPlaybackState::Stopped;
+
+    startsAnd(times, [&] { player.cue(0.5); });
+    cues += player.playbackState() == PhPlaybackState::Paused &&
+            std::abs(player.position() - 0.5) < 1.0 / rate;
+
+    startsAnd(times, [&] { player.playAt(moment, 0.5); });
+    starts += player.position() >= 0.5;
+
+    // One that is to play can be told when to pause, at any moment until it is
+    // over.
+    startsAnd(times, [&] {
+      pauses += player.pauseAt(moment + 1.0) ||
+                player.playbackState() == PhPlaybackState::Ended;
+    });
+  }
+  running = false;
+  device.join();
+  EXPECT_EQ(stops, times);
+  EXPECT_EQ(cues, times);
+  EXPECT_EQ(starts, times);
+  EXPECT_EQ(pauses, times);
+}
+
 // Round a part of it: what is before that is heard once, and it is the sample
 // after the last that is the first again.
 TEST_F(PhPlaybackSyncTest, AClipGoesRoundAPartOfIt) {

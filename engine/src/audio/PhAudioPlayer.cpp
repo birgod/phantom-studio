@@ -36,6 +36,11 @@ namespace {
 // The clip can be replaced while it plays (a reload, a clip still decoding when
 // the player opened): the playhead stays, and a start waits for samples to
 // start on.
+//
+// ⚠️ Commands come while a block is being read, and both sides write whether it
+// is paused and where the playhead is. What the device thread writes holds only
+// while no command came since what it goes by, which each of the two is counted
+// for: a pause must not be undone by the start it was to prevent.
 class PhClipVoice : public PhAudioSource {
 public:
   explicit PhClipVoice(const PhAudioServer *clock) : _clock(clock) {}
@@ -64,8 +69,8 @@ public:
       _totalFrames.store(total, std::memory_order_release);
       _sampleRate.store(_clip ? _clip->sampleRate() : 0,
                         std::memory_order_release);
-      if (_phase.load(std::memory_order_acquire) > static_cast<double>(total))
-        _phase.store(static_cast<double>(total), std::memory_order_release);
+      if (frame() > static_cast<double>(total))
+        put(static_cast<double>(total));
     }
   }
 
@@ -76,12 +81,13 @@ public:
     if (totalFrames == 0)
       return 0;
     // A pause and a start in one block: what plays gives way first.
-    const int until = takePause(frames);
-    const int from = takeStart(frames);
+    Taken pause, start;
+    const int until = take(_pause, frames, pause);
+    const int from = take(_start, frames, start);
     const int end = std::min(until, from);
     int heard = 0;
     int fadeFrom = 0; // one that is not over yet goes on
-    if (!_paused.load(std::memory_order_acquire)) {
+    if (!paused()) {
       heard = play(out, 0, end, channels);
       // One that is over there has nothing left to break off.
       if (heard == end && end < frames && (_loop.load() || !atEnd())) {
@@ -89,12 +95,17 @@ public:
         fadeFrom = end;
       }
       if (until < frames)
-        _paused.store(true, std::memory_order_release);
+        settle(pause.asked, true);
     }
+    if (until < frames)
+      _pause.taken.store(pause.turn, std::memory_order_release);
     if (from < frames) {
       std::fill(out + static_cast<size_t>(heard) * channels,
                 out + static_cast<size_t>(from) * channels, 0.0f);
-      if (begin())
+      const bool begun = begin(start);
+      // Only now: until it plays, it is still to start.
+      _start.taken.store(start.turn, std::memory_order_release);
+      if (begun)
         heard = from + play(out, from, frames, channels);
     }
     return fade(out, fadeFrom, heard, frames, channels);
@@ -103,28 +114,30 @@ public:
   bool isFinished() const override { return false; }
 
   void setPaused(bool paused) {
-    _startFrame.store(kNone, std::memory_order_release);
-    _pauseFrame.store(kNone, std::memory_order_release);
-    _paused.store(paused, std::memory_order_release);
+    schedule(_start, kNone, 0.0);
+    schedule(_pause, kNone, 0.0);
+    uint64_t state = _state.load(std::memory_order_relaxed);
+    while (!_state.compare_exchange_weak(
+        state, stateOf((state >> 1) + 1, paused), std::memory_order_acq_rel)) {
+    }
   }
-  bool paused() const { return _paused.load(std::memory_order_acquire); }
+  bool paused() const { return _state.load(std::memory_order_acquire) & 1u; }
   // Start at `phase` (frames into the clip) on mix frame `mixFrame`. What plays
   // goes on until then.
   void startAt(int64_t mixFrame, double phase) {
-    _pauseFrame.store(kNone, std::memory_order_release);
-    _startPhase.store(phase, std::memory_order_release);
-    _startFrame.store(mixFrame, std::memory_order_release);
+    schedule(_pause, kNone, 0.0);
+    schedule(_start, mixFrame, phase);
   }
   // Paused from mix frame `mixFrame` on.
-  void pauseAt(int64_t mixFrame) {
-    _pauseFrame.store(mixFrame, std::memory_order_release);
-  }
+  void pauseAt(int64_t mixFrame) { schedule(_pause, mixFrame, 0.0); }
   // Frames further along, from the next block on.
   void nudge(double frames) {
     _nudged.fetch_add(frames, std::memory_order_acq_rel);
   }
   bool startPending() const {
-    return _startFrame.load(std::memory_order_acquire) != kNone;
+    return _start.frame.load(std::memory_order_acquire) != kNone &&
+           _start.taken.load(std::memory_order_acquire) !=
+               _start.turn.load(std::memory_order_acquire);
   }
   // Before the samples arrive the frame is kept as asked; setClip brings it
   // within the clip.
@@ -133,10 +146,14 @@ public:
     frame = std::max(frame, 0.0);
     if (total > 0)
       frame = std::min(frame, static_cast<double>(total));
-    _phase.store(frame, std::memory_order_release);
-    _jumped.store(true, std::memory_order_release);
+    put(frame);
   }
-  double frame() const { return _phase.load(std::memory_order_acquire); }
+  double frame() const {
+    const uint64_t puts = _puts.load(std::memory_order_acquire);
+    return puts != _ranPuts.load(std::memory_order_acquire)
+               ? _putPhase.load(std::memory_order_acquire)
+               : _ranPhase.load(std::memory_order_acquire);
+  }
   // Where it is on frame `mixFrame` of the mix clock, which is no whole one.
   double frameAt(double mixFrame) const {
     double frame = 0.0, on = 0.0, step = 0.0;
@@ -195,27 +212,78 @@ private:
   static constexpr int kMaxChannels = 64;
   static constexpr int kRun = 256; // frames read at a time at another speed
 
+  // What is to happen on a frame of the mix clock, and as of which command. Its
+  // turn is a new one each time, and odd while it is written; `taken` is the
+  // last the device thread was done with.
+  struct Scheduled {
+    std::atomic<int64_t> frame{kNone};
+    std::atomic<double> phase{0.0};
+    std::atomic<uint64_t> asked{0};
+    std::atomic<uint64_t> turn{0};
+    std::atomic<uint64_t> taken{0};
+  };
+  // Nothing is to happen any more at kNone.
+  void schedule(Scheduled &what, int64_t mixFrame, double phase) {
+    what.turn.fetch_add(1, std::memory_order_acq_rel);
+    what.phase.store(phase, std::memory_order_release);
+    what.asked.store(_state.load(std::memory_order_acquire) >> 1,
+                     std::memory_order_release);
+    what.frame.store(mixFrame, std::memory_order_release);
+    what.turn.fetch_add(1, std::memory_order_acq_rel);
+  }
+  static uint64_t stateOf(uint64_t asked, bool paused) {
+    return asked << 1 | (paused ? 1u : 0u);
+  }
+  // The playhead goes to `phase`, whatever block is being read.
+  void put(double phase) {
+    _putPhase.store(phase, std::memory_order_release);
+    _puts.fetch_add(1, std::memory_order_acq_rel);
+  }
+
   // --- The device thread's -------------------------------------------------
 
-  // The frame of this block that `at` falls on; `frames` when there is none, or
-  // it is still to come. Taken, it is over with.
-  int take(std::atomic<int64_t> &at, int frames, int64_t &late) {
-    int64_t frame = at.load(std::memory_order_acquire);
+  // One that was taken: how late, in frames.
+  struct Taken {
+    double phase = 0.0;
+    uint64_t asked = 0;
+    uint64_t turn = 0;
+    int64_t late = 0;
+  };
+  // The frame of this block that `what` falls on; `frames` when there is none,
+  // or it is still to come.
+  int take(const Scheduled &what, int frames, Taken &taken) const {
+    taken.turn = what.turn.load(std::memory_order_acquire);
+    if (taken.turn == what.taken.load(std::memory_order_relaxed))
+      return frames;
+    const int64_t frame = what.frame.load(std::memory_order_acquire);
     if (frame == kNone || !_clock)
       return frames;
     const int64_t offset = frame - _clock->mixFrame();
-    // Lost to another command meanwhile: that one decides.
-    if (offset >= frames ||
-        !at.compare_exchange_strong(frame, kNone, std::memory_order_acq_rel))
+    if (offset >= frames)
       return frames;
-    late = std::max<int64_t>(-offset, 0);
+    taken.phase = what.phase.load(std::memory_order_acquire);
+    taken.asked = what.asked.load(std::memory_order_acquire);
+    taken.late = std::max<int64_t>(-offset, 0);
+    // Told otherwise meanwhile: what that is, the next block takes.
+    if ((taken.turn & 1u) ||
+        what.turn.load(std::memory_order_acquire) != taken.turn)
+      return frames;
     return static_cast<int>(std::max<int64_t>(offset, 0));
   }
-  int takePause(int frames) {
-    int64_t late = 0;
-    return take(_pauseFrame, frames, late);
+  // Paused or not from here on, unless told so or otherwise since `asked`.
+  bool settle(uint64_t asked, bool paused) {
+    uint64_t state = _state.load(std::memory_order_acquire);
+    while (state >> 1 == asked)
+      if (_state.compare_exchange_weak(state, stateOf(asked, paused),
+                                       std::memory_order_acq_rel))
+        return true;
+    return false;
   }
-  int takeStart(int frames) { return take(_startFrame, frames, _late); }
+  // The playhead got to `phase`, unless put elsewhere since there were `puts`.
+  void ran(double phase, uint64_t puts) {
+    _ranPhase.store(phase, std::memory_order_release);
+    _ranPuts.store(puts, std::memory_order_release);
+  }
 
   // Frames of the clip in one of this block.
   double moves() const {
@@ -233,18 +301,20 @@ private:
   }
 
   // Puts the playhead where the start that was taken is. False when the clip is
-  // over by now.
-  bool begin() {
+  // over by now, or it was told to pause or play since.
+  bool begin(const Taken &start) {
     // Told too late, it begins where it would have been.
-    double phase = _startPhase.load(std::memory_order_acquire) +
-                   static_cast<double>(_late) * moves();
+    double phase = start.phase + static_cast<double>(start.late) * moves();
     const Range part = range();
     const auto end = static_cast<double>(part.end);
     if (phase >= end && _loop.load())
       phase = wrapped(phase, part);
+    // Before it is settled: where a pause after that puts it is not missed.
+    const uint64_t puts = _puts.load(std::memory_order_acquire);
+    if (!settle(start.asked, phase >= end))
+      return false;
     jump();
-    _phase.store(phase, std::memory_order_release);
-    _paused.store(phase >= end, std::memory_order_release);
+    ran(phase, puts);
     return phase < end;
   }
 
@@ -256,14 +326,18 @@ private:
 
   // Frames [from, to) of the block, from the playhead on; how many there were.
   int play(float *out, int from, int to, int channels) {
-    if (_jumped.exchange(false))
+    const uint64_t puts = _puts.load(std::memory_order_acquire);
+    double phase = _ranPhase.load(std::memory_order_relaxed);
+    if (puts != _ranPuts.load(std::memory_order_relaxed)) {
+      phase = _putPhase.load(std::memory_order_acquire);
       jump();
-    double before = _phase.load(std::memory_order_acquire);
+    }
     // Paused since this block began, and maybe put there to be paused at.
-    if (_paused.load(std::memory_order_acquire))
+    const uint64_t state = _state.load(std::memory_order_acquire);
+    if (state & 1u)
       return 0;
-    double phase = std::max(
-        0.0, before + _nudged.exchange(0.0, std::memory_order_acq_rel));
+    phase =
+        std::max(0.0, phase + _nudged.exchange(0.0, std::memory_order_acq_rel));
     const double step = moves();
     // It stands still, which is not heard.
     if (step <= 0.0) {
@@ -300,15 +374,14 @@ private:
       _toldStep.store(step, std::memory_order_relaxed);
       _told.fetch_add(1, std::memory_order_release);
     }
-    // Put elsewhere meanwhile, it goes on from there.
-    _phase.compare_exchange_strong(before, phase, std::memory_order_acq_rel);
+    ran(phase, puts);
     if (f > from) {
       const float *last = out + static_cast<size_t>(f - 1) * channels;
       _lastChannels = std::min(channels, kMaxChannels);
       std::copy_n(last, _lastChannels, _last.begin());
     }
     if (f < to)
-      _paused.store(true, std::memory_order_release); // reached the end
+      settle(state >> 1, true); // reached the end
     return f - from;
   }
 
@@ -369,7 +442,6 @@ private:
   std::array<float, kMaxChannels> _tail{};
   int _lastChannels = 0;
   float _tailGain = 0.0f;
-  int64_t _late = 0; // frames, of the start that was taken
   PhAudioSpeed _speed;
   std::vector<float> _scratch;
   bool _isVaried = false;  // read by _speed, until it jumps
@@ -381,7 +453,14 @@ private:
   const PhAudioServer *_clock;
   std::atomic<size_t> _totalFrames{0};
   std::atomic<int> _sampleRate{0};
-  std::atomic<double> _phase{0.0}; // playhead, in frames
+  // How many times it was told to pause or play, and whether it is paused.
+  std::atomic<uint64_t> _state{stateOf(0, true)};
+  // The playhead, in frames: where it was put last and how many times it was,
+  // and how far the device thread got, having seen that many.
+  std::atomic<double> _putPhase{0.0};
+  std::atomic<uint64_t> _puts{0};
+  std::atomic<double> _ranPhase{0.0};
+  std::atomic<uint64_t> _ranPuts{0};
   // Where it was on which frame of the mix clock, and how much of the clip goes
   // by in one: read together, and odd while they are written.
   std::atomic<uint32_t> _told{0};
@@ -394,12 +473,9 @@ private:
   std::atomic<double> _loopStart{0.0}; // seconds
   std::atomic<double> _loopEnd{0.0};
   std::atomic<bool> _keepPitch{true};
-  std::atomic<bool> _jumped{false};
   std::atomic<bool> _loop{false};
-  std::atomic<bool> _paused{true};
-  std::atomic<int64_t> _startFrame{kNone}; // on the mix clock
-  std::atomic<int64_t> _pauseFrame{kNone};
-  std::atomic<double> _startPhase{0.0};
+  Scheduled _start;
+  Scheduled _pause;
 };
 
 } // namespace
@@ -578,7 +654,8 @@ void PhAudioPlayer::nudge(double seconds) {
 PhPlaybackState PhAudioPlayer::playbackState() const {
   if (!_impl->voice)
     return PhPlaybackState::Stopped;
-  if (!_impl->voice->paused() || _impl->voice->startPending())
+  // In this order: it is no longer to start once it plays.
+  if (_impl->voice->startPending() || !_impl->voice->paused())
     return PhPlaybackState::Playing;
   if (_impl->voice->atEnd())
     return PhPlaybackState::Ended;
