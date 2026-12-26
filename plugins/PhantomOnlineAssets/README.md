@@ -40,10 +40,10 @@ Shown are the models that may be used in any work, sold or not: CC0, CC BY and C
 - **CC BY**: name the author, the model's page and the licence where the work is shown or handed on, and say so if you changed the model.
 - **CC BY-SA**: the same, and what you make of the model is to be under the same licence.
 
-Models that are not for commercial use (CC BY-NC and CC BY-NC-SA) are left out at first too. Tick **Show Creative Commons NonCommercial assets too**, read what the licence asks, and agree to it: that is remembered on this machine until you untick it. These models have **NC** on their picture. They ask for what CC BY and CC BY-SA ask, and also:
+Models that are not for commercial use (CC BY-NC and CC BY-NC-SA) are left out at first too. Tick **Show Creative Commons NonCommercial assets too**, read what the licence asks, and agree to it: that is remembered on this machine until you untick it. Their licence stands on their picture in amber. They ask for what CC BY and CC BY-SA ask, and also:
 
 - Not to be used in work that is mainly for commercial advantage or payment, whether the model is changed or not. Work for a client, a paid show and an application that is sold are most likely that; studies, tests and a hobby are most likely not. The licence draws no exact line, so ask the author when in doubt: they may allow it.
-- An export of a project with one of them is made, with a warning that names it, and `credits.txt` says it of each. Before a project becomes paid work, look for `isNonCommercial = true` in its `.asset` files, or at that warning, and replace what is there.
+- An export of a project with one of them is made, with a warning that names it, and `credits.txt` says it of each. Before a project becomes paid work, look for the amber licences in the Assets panel, or at that warning, and replace what is there.
 
 A model from Sketchfab is in whatever units its author had in mind, and the site does not say which: one may come out a kilometre long. So the panel has the longest side of what you add made 1 m, or the size you give there, or leaves it as it is if you untick that. The other three sites have their models in metres, and nothing is done to those.
 
@@ -55,7 +55,7 @@ An export has a `credits.txt` beside the program when anything in the project is
 
 ## Adding one
 
-Turn the plugin on in Settings > Plugins and open the Online Assets panel. Under the search field you can narrow the list down to a category and, where a site has several, a licence, and choose what comes first. Pick a size and press **Add to Project**. It goes under `assets://Online Assets`:
+Turn the plugin on in Settings > Plugins and open the Online Assets panel. Under the search field you can narrow the list down to a category and, where a site has several, a licence, and choose what comes first. Each picture has its licence in the lower right corner, and below the list the chosen one has links to that licence and to its page on the site. Pick a size and press **Add to Project**. It goes under `assets://Online Assets`:
 
 | | |
 |---|---|
@@ -63,7 +63,7 @@ Turn the plugin on in Settings > Plugins and open the Online Assets panel. Under
 | Material | a folder with a PBR material and its maps |
 | Environment | one `.hdr` or `.exr` file, for the texture of an Environment component |
 
-Adding the same one in the same size again shows the one the project has. Each asset says in its `.asset` file, under `[origin]`, which site, author and licence it is from, with `isProtected` that nobody may be able to take it out, and with `isNonCommercial` that it is not for commercial use. A file copied out of the project by hand, and imported again, no longer says so.
+Adding the same one in the same size again shows the one the project has. The Assets panel has the licence on its picture too, and names the author and links to the page of the selected one. Each asset says in its `.asset` file, under `[origin]`, which site, author and licence it is from, with `isProtected` that nobody may be able to take it out, and with `isNonCommercial` that it is not for commercial use. A file copied out of the project by hand, and imported again, no longer says so.
 
 ambientCG gives a zip for each size, and only what is used of it comes into the project. The PBR material takes some maps together, so these are made into one PNG each: roughness with metalness, and opacity with the colour. A material with an opacity map is cut out where it is less than half opaque (its Alpha Cutoff).
 

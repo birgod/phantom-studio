@@ -1,5 +1,6 @@
 #include "PhEditor.hpp"
 #include "asset/PhAssetBrowserModel.hpp"
+#include "asset/PhAssetOrigins.hpp"
 #include "asset/PhAssetTreeModel.hpp"
 #include "common/PhEditorSessionBackend.hpp"
 #include <PhEngine.hpp>
@@ -72,6 +73,28 @@ TEST_F(PhAssetLabelsTest, ASceneIsLabelledWithItsKind) {
 TEST_F(PhAssetLabelsTest, ANewSceneIsNamedAfterItsEntry) {
   EXPECT_EQ(model.defaultAssetName("Scene3d"), "New 3D Scene");
   EXPECT_EQ(model.defaultAssetName("SceneComposite"), "New Composite Scene");
+}
+
+TEST_F(PhAssetLabelsTest, ALicenceIsShortOnAPicture) {
+  const auto label = [](const char *license) {
+    return PhAssetOrigins::licenseLabel(
+        {.provider = "BlendKit", .license = license});
+  };
+  EXPECT_EQ(label("CC0-1.0"), "CC0");
+  EXPECT_EQ(label("CC-BY-4.0"), "CC BY");
+  EXPECT_EQ(label("CC-BY-NC-SA-4.0"), "CC BY-NC-SA");
+  EXPECT_EQ(label("BlendKit Royalty Free"), "Royalty Free");
+  EXPECT_EQ(label("MIT"), "MIT");
+  EXPECT_EQ(label(""), "");
+}
+
+// The address is what a site said, or a project somebody else made.
+TEST_F(PhAssetLabelsTest, OnlyAWebPageIsLinkedTo) {
+  for (const char *url : {"file:///C:/Windows/notepad.exe", "example.com", ""})
+    EXPECT_EQ(PhAssetOrigins::describe({.provider = "Site", .url = url})["url"],
+              "")
+        << url;
+  EXPECT_TRUE(PhAssetOrigins::describe({}).isEmpty());
 }
 
 TEST_F(PhAssetLabelsTest, AssetTreeExpansionUsesStablePaths) {
@@ -312,6 +335,18 @@ TEST_F(PhAssetLabelsTest, AReimportedModelIsWhatItsFileHolds) {
   EXPECT_FLOAT_EQ(paint->specularRoughness(), 0.125f) << "as in the file";
   EXPECT_FLOAT_EQ(paint->baseMetalness(), 0.25f) << "as it was set here";
   EXPECT_TRUE(assets.isAssetModified(asset.toStdString()));
+
+  // What is taken out of a model is from where the model is.
+  EXPECT_TRUE(
+      assets.setOrigin(asset.toStdString(), {.provider = "Site",
+                                             .url = "https://example.com/arm",
+                                             .license = "CC-BY-4.0"}));
+  for (const char *part : {"", "#mesh:meshes/Hand"}) {
+    model.previewSelectPath(asset + part);
+    EXPECT_EQ(model.selectedOrigin()["url"], "https://example.com/arm") << part;
+  }
+  model.previewSelectPath({});
+  EXPECT_TRUE(model.selectedOrigin().isEmpty());
 
   Ph3dCodecs().remove("test-export");
   assets.unloadProjectAssets();

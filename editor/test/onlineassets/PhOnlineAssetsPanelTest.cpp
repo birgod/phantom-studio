@@ -482,6 +482,11 @@ TEST_F(PhOnlineAssetsPanelTest, TheChosenOneBecomesTheProjects) {
   EXPECT_EQ(model->variant(), 1); // 2k
   EXPECT_EQ(item("chosenName")->property("text"), "Sky 7");
   EXPECT_EQ(item("chosenOrigin")->property("text"), "CC0-1.0, by Ann, Ben");
+  EXPECT_TRUE(item("chosenPage")->isVisible());
+  EXPECT_EQ(item("chosenPage")->property("text"), "View on Site");
+  EXPECT_EQ(item("chosenPage")->property("url"), "https://example.com/sky");
+  EXPECT_EQ(model->data(model->index(0), PhOnlineAssetsModel::LicenseRole),
+            "CC0");
   picture("PH_PANEL_IMAGE");
 
   model->setVariant(0);
@@ -591,6 +596,10 @@ TEST_F(PhOnlineAssetsPanelTest, WhatIsNotForCommercialUseSaysSo) {
   ASSERT_TRUE(ready());
   EXPECT_FALSE(isNonCommercial(0));
   EXPECT_TRUE(isNonCommercial(1));
+  EXPECT_FALSE(model->data(model->index(0), PhOnlineAssetsModel::RestrictedRole)
+                   .toBool());
+  EXPECT_TRUE(model->data(model->index(1), PhOnlineAssetsModel::RestrictedRole)
+                  .toBool());
   model->choose("sky1");
   ASSERT_TRUE(until([this] { return model->variant() >= 0; }));
   EXPECT_TRUE(item("chosenNonCommercial")->isVisible());

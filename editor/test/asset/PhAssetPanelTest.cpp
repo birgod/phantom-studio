@@ -1,8 +1,10 @@
 #include "PhEditor.hpp"
 #include "asset/PhAssetBrowserModel.hpp"
 #include "asset/PhAssetTreeModel.hpp"
+#include "common/PhIconProvider.hpp"
 #include "theme/PhTheme.hpp"
 #include <PhEngine.hpp>
+#include <asset/PhAsset.hpp>
 #include <asset/PhAssetServer.hpp>
 
 #include <QDir>
@@ -15,6 +17,7 @@
 #include <QQuickWindow>
 #include <QTemporaryDir>
 #include <QTest>
+#include <fstream>
 #include <memory>
 
 #include <gtest/gtest.h>
@@ -50,6 +53,7 @@ protected:
           return &theme;
         });
     state.insert("projectOpen", true);
+    engine.addImageProvider("phicon", new PhIconProvider);
     QQmlContext *context = engine.rootContext();
     context->setContextProperty("theme", &theme);
     context->setContextProperty("editorState", &state);
@@ -74,6 +78,23 @@ protected:
   void type(const QString &text) {
     for (const QChar c : text)
       QTest::keyClick(&window, c.toLatin1());
+  }
+
+  QQuickItem *item(const char *name) {
+    return panel->findChild<QQuickItem *>(name);
+  }
+  // The licences on the pictures, of those that have one.
+  QStringList badges() {
+    QStringList seen;
+    QList<QQuickItem *> items{panel.get()};
+    while (!items.isEmpty()) {
+      const QQuickItem *each = items.takeFirst();
+      items << each->childItems();
+      if (each->objectName() == "licenseBadge" && each->isVisible())
+        seen << each->property("license").toString();
+    }
+    seen.sort();
+    return seen;
   }
 
   QTemporaryDir dir;
@@ -127,6 +148,61 @@ TEST_F(PhAssetPanelTest, AnItemIsRenamedInPlace) {
   type("Act");
   QTest::keyClick(&window, Qt::Key_Return);
   EXPECT_TRUE(QTest::qWaitFor([&] { return model.hasPath(root + "/Act"); }));
+}
+
+// What is from an asset site has its licence on its picture, and the selected
+// one the way back to its page.
+TEST_F(PhAssetPanelTest, WhereAnAssetIsFromIsShown) {
+  const QString root = model.currentPath();
+  const auto put = [&](const char *name, const PhAssetOrigin &origin) {
+    std::ofstream((root + "/" + name + ".png").toStdString()) << "x";
+    PhAsset asset;
+    asset.id = PhAsset::generateId();
+    asset.typeName = "ImageTextureResource";
+    asset.source = (root + "/" + name + ".png").toStdString();
+    asset.originalName = name;
+    asset.origin = origin;
+    const QString path = root + "/" + name + ".asset";
+    EXPECT_TRUE(asset.save(path.toStdString()));
+    return path;
+  };
+  const QString chair = put("Chair", {.provider = "Site",
+                                      .url = "https://example.com/chair",
+                                      .authors = {"Ann"},
+                                      .license = "CC-BY-NC-SA-4.0",
+                                      .isNonCommercial = true});
+  const QString sky = put("Sky", {.provider = "Site", .license = "CC0-1.0"});
+  const QString own = put("Own", {});
+  model.refresh();
+
+  for (const double zoom : {1.0, 0.13}) {
+    model.setViewZoom(zoom);
+    ASSERT_TRUE(QTest::qWaitFor([&] {
+      return badges() == QStringList({"CC BY-NC-SA", "CC0"});
+    })) << badges().join(", ").toStdString()
+        << " at " << zoom;
+    model.previewSelectPath(chair);
+    window.grabWindow();
+    EXPECT_TRUE(item("originPage")->isVisible());
+    EXPECT_EQ(item("originPage")->property("text"), "View on Site");
+    EXPECT_EQ(item("originPage")->property("url"), "https://example.com/chair");
+    EXPECT_EQ(item("originLicense")->property("text"),
+              "CC-BY-NC-SA-4.0, by Ann");
+    if (const QString file =
+            qEnvironmentVariable(zoom == 1.0 ? "PH_ASSET_PANEL_IMAGE"
+                                             : "PH_ASSET_PANEL_IMAGE_SMALL");
+        !file.isEmpty()) {
+      QTest::qWait(200); // the icons are read beside
+      EXPECT_TRUE(window.grabWindow().save(file));
+    }
+  }
+  // Nothing to open.
+  model.previewSelectPath(sky);
+  EXPECT_TRUE(item("originLicense")->isVisible());
+  EXPECT_EQ(item("originLicense")->property("text"), "CC0-1.0");
+  EXPECT_FALSE(item("originPage")->isVisible());
+  model.previewSelectPath(own);
+  EXPECT_FALSE(item("originLicense")->isVisible());
 }
 
 int main(int argc, char **argv) {

@@ -1,6 +1,7 @@
 #include "onlineassets/PhOnlineAssetsModel.hpp"
 
 #include "PhEditor.hpp"
+#include "asset/PhAssetOrigins.hpp"
 #include "onlineassets/PhWorkLine.hpp"
 #include "settings/PhEditorUiState.hpp"
 #include <PhEngine.hpp>
@@ -11,7 +12,6 @@
 #include <PhProject.hpp>
 
 #include <QCoreApplication>
-#include <QDesktopServices>
 #include <QEvent>
 #include <QPointer>
 #include <QUrl>
@@ -150,6 +150,10 @@ QVariant PhOnlineAssetsModel::data(const QModelIndex &index, int role) const {
     return row.asset.origin.isProtected;
   case NonCommercialRole:
     return row.asset.origin.isNonCommercial;
+  case RestrictedRole:
+    return row.asset.origin.isRestricted();
+  case LicenseRole:
+    return PhAssetOrigins::licenseLabel(row.asset.origin);
   default:
     return {};
   }
@@ -161,7 +165,9 @@ QHash<int, QByteArray> PhOnlineAssetsModel::roleNames() const {
           {KindRole, "kind"},
           {PictureRole, "picture"},
           {ProtectedRole, "isProtected"},
-          {NonCommercialRole, "isNonCommercial"}};
+          {NonCommercialRole, "isNonCommercial"},
+          {RestrictedRole, "isRestricted"},
+          {LicenseRole, "license"}};
 }
 
 bool PhOnlineAssetsModel::canFetchMore(const QModelIndex &parent) const {
@@ -511,18 +517,11 @@ void PhOnlineAssetsModel::showPage(PhOnlineAssetPage page, size_t offset) {
 QVariantMap PhOnlineAssetsModel::chosen() const {
   if (!_chosen)
     return {};
-  QStringList authors;
-  for (const std::string &author : _chosen->origin.authors)
-    authors << fromText(author);
-  return {{"id", fromText(_chosen->id)},
-          {"name", fromText(_chosen->name)},
-          {"kind", kindName(_chosen->kind)},
-          {"authors", authors.join(QStringLiteral(", "))},
-          {"license", fromText(_chosen->origin.license)},
-          {"licenseUrl", fromText(_chosen->origin.licenseUrl)},
-          {"url", fromText(_chosen->origin.url)},
-          {"isProtected", _chosen->origin.isProtected},
-          {"isNonCommercial", _chosen->origin.isNonCommercial}};
+  QVariantMap chosen = PhAssetOrigins::describe(_chosen->origin);
+  chosen.insert(QStringLiteral("id"), fromText(_chosen->id));
+  chosen.insert(QStringLiteral("name"), fromText(_chosen->name));
+  chosen.insert(QStringLiteral("kind"), kindName(_chosen->kind));
+  return chosen;
 }
 
 QVariantList PhOnlineAssetsModel::variants() const {
@@ -678,8 +677,5 @@ void PhOnlineAssetsModel::endFetching(const QString &error) {
 }
 
 void PhOnlineAssetsModel::openLink(const QString &url) {
-  const QUrl link(url);
-  // What a site said: a web page, and nothing else this machine would open.
-  if (link.scheme() == QStringLiteral("https"))
-    QDesktopServices::openUrl(link);
+  PhAssetOrigins::openPage(url);
 }

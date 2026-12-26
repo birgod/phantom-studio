@@ -6,6 +6,7 @@
 #include <QAbstractListModel>
 #include <QHash>
 #include <QString>
+#include <QVariantMap>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -50,6 +51,10 @@ class PhAssetBrowserModel : public QAbstractListModel {
   // isPathModified, which takes a path as the views have it.
   Q_PROPERTY(
       QStringList modifiedPaths READ modifiedPaths NOTIFY modifiedPathsChanged)
+  // Where the last selected item is from (PhAssetOrigins::describe); empty for
+  // what is from no asset site.
+  Q_PROPERTY(QVariantMap selectedOrigin READ selectedOrigin NOTIFY
+                 selectedPathsChanged)
 
 public:
   enum Roles {
@@ -69,6 +74,10 @@ public:
     IsContainerRole,
     // Plugin-owned rows: shown, openable, never editable.
     IsReadOnlyRole,
+    // Of what is from an asset site: PhAssetOrigins::licenseLabel, and whether
+    // it is one to be agreed to.
+    LicenseRole,
+    IsRestrictedRole,
   };
 
   enum SortKey { SortName = 0, SortType, SortDate };
@@ -86,6 +95,8 @@ public:
     QString icon;
     QString iconColor;
     QString badge;
+    QString license;
+    bool isRestricted = false;
     bool isScene = false;
     bool isContainer = false;
     // Set on a plugin's whole subtree. Plugin assets belong to a bundle that a
@@ -110,6 +121,8 @@ public:
   QString currentPath() const;
   int selectedRow() const { return _selectedRow; }
   QStringList selectedPaths() const;
+  QVariantMap selectedOrigin() const;
+  Q_INVOKABLE void openLink(const QString &url);
   // The current folder's items in grid order: what a Shift range spans there.
   Q_INVOKABLE QStringList folderPaths() const;
   QString searchText() const { return _searchText; }

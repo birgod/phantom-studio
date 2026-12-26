@@ -45,19 +45,8 @@ Rectangle {
                             : qsTr("%1 KB").arg(Math.max(1, Math.round(bytes / 1e3)))
     }
 
-    component Link: PhLabel {
-        id: link
-        property string url: ""
-        color: hover.hovered && url !== "" ? theme.color.accent : theme.color.textMuted
-        elide: Text.ElideRight
-        HoverHandler {
-            id: hover
-            cursorShape: link.url !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
-        }
-        TapHandler {
-            enabled: link.url !== ""
-            onTapped: onlineAssetsModel.openLink(link.url)
-        }
+    component Link: PhLink {
+        onOpened: url => onlineAssetsModel.openLink(url)
     }
 
     // One of [{id, name}], or with "" all of them.
@@ -257,7 +246,7 @@ Rectangle {
                 spacing: 8
                 Link {
                     Layout.fillWidth: true
-                    color: theme.color.accent
+                    restColor: theme.color.accent
                     text: qsTr("Read all of the terms (%1)").arg(root.license.version ?? "")
                     url: root.license.url ?? ""
                 }
@@ -313,7 +302,8 @@ Rectangle {
                 required property string name
                 required property string picture
                 required property bool isProtected
-                required property bool isNonCommercial
+                required property string license
+                required property bool isRestricted
                 readonly property bool isChosen: root.chosen.id === assetId
 
                 width: grid.cellWidth
@@ -353,20 +343,11 @@ Rectangle {
                             visible: tile.isProtected
                             source: "image://phicon/lock?color=%23e0b050"
                         }
-                        Rectangle {
-                            objectName: "nonCommercial"
-                            anchors { top: parent.top; right: parent.right; margins: 5 }
-                            width: nc.implicitWidth + 6; height: nc.implicitHeight + 2
-                            radius: 2
-                            visible: tile.isNonCommercial
-                            color: "#e0b050"
-                            PhLabel {
-                                id: nc
-                                anchors.centerIn: parent
-                                color: "#202020"
-                                font.pixelSize: theme.font.size.small
-                                text: "NC"
-                            }
+                        PhLicenseBadge {
+                            objectName: "licenseBadge"
+                            margin: 5
+                            license: tile.license
+                            isRestricted: tile.isRestricted
                         }
                     }
                     PhLabel {
@@ -418,7 +399,7 @@ Rectangle {
                 Link {
                     objectName: "chosenName"
                     Layout.fillWidth: true
-                    color: theme.color.textStrong
+                    restColor: theme.color.textStrong
                     text: root.isAnyChosen ? root.chosen.name : ""
                     url: root.isAnyChosen ? root.chosen.url : ""
                 }
@@ -430,6 +411,15 @@ Rectangle {
                             ? qsTr("%1, by %2").arg(root.chosen.license).arg(root.chosen.authors)
                             : root.chosen.license
                     url: root.isAnyChosen ? root.chosen.licenseUrl : ""
+                }
+                Link {
+                    objectName: "chosenPage"
+                    Layout.fillWidth: true
+                    visible: url !== ""
+                    restColor: theme.color.accent
+                    isExternal: true
+                    text: qsTr("View on %1").arg(onlineAssetsModel.source)
+                    url: root.isAnyChosen ? root.chosen.url : ""
                 }
                 PhLabel {
                     objectName: "chosenProtected"

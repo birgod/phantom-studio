@@ -74,8 +74,8 @@ class PH_EDITOR_API PhOnlineAssetsModel : public QAbstractListModel {
   Q_PROPERTY(int total READ total NOTIFY stateChanged)
   Q_PROPERTY(bool isTotalKnown READ isTotalKnown NOTIFY stateChanged)
 
-  // {id, name, kind, authors, license, licenseUrl, url, isProtected,
-  // isNonCommercial}; empty for none.
+  // {id, name, kind} and what PhAssetOrigins::describe says of it; empty for
+  // none.
   Q_PROPERTY(QVariantMap chosen READ chosen NOTIFY chosenChanged)
   // Its sizes: [{name, bytes}]; empty while they are asked for.
   Q_PROPERTY(QVariantList variants READ variants NOTIFY chosenChanged)
@@ -96,6 +96,8 @@ public:
     // Of PhAssetOrigin.
     ProtectedRole,
     NonCommercialRole,
+    RestrictedRole,
+    LicenseRole, // PhAssetOrigins::licenseLabel
   };
 
   explicit PhOnlineAssetsModel(QObject *parent = nullptr);

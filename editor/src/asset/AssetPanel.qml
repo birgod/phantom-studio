@@ -15,6 +15,7 @@ Rectangle {
     // the *view type* switches at a threshold. Grid cells interpolate above
     // that point; PhTreeView supplies the shared editor tree-row height.
     readonly property real zoom: assetModel.viewZoom
+    readonly property var origin: assetModel.selectedOrigin
     readonly property real treeThreshold: 0.12
     // An asset shown on request from somewhere else (a component's script
     // reference, say). The model has already selected it; each view still has
@@ -924,6 +925,12 @@ Rectangle {
                                 source: "image://phicon/" + assetDelegate.icon
                                         + "?color=" + assetPanel.iconColorArg(model)
                             }
+                            PhLicenseBadge {
+                                objectName: "licenseBadge"
+                                margin: 2
+                                license: model.license ?? ""
+                                isRestricted: model.isRestricted ?? false
+                            }
                             // Unsaved: a mark on the corner, outside the
                             // picture so no thumbnail can hide it.
                             Rectangle {
@@ -1133,6 +1140,36 @@ Rectangle {
                         font.bold: true
                     }
                 }
+            }
+        }
+
+        // ── Where the selected one is from, when that is an asset site ────────
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 4
+            Layout.rightMargin: 4
+            visible: assetPanel.origin.provider !== undefined
+            spacing: 8
+
+            PhLink {
+                objectName: "originLicense"
+                Layout.fillWidth: true
+                readonly property string license: assetPanel.origin.license ?? ""
+                readonly property string authors: assetPanel.origin.authors ?? ""
+                text: authors === "" ? license
+                    : license === "" ? qsTr("By %1").arg(authors)
+                                     : qsTr("%1, by %2").arg(license).arg(authors)
+                url: assetPanel.origin.licenseUrl ?? ""
+                onOpened: url => assetModel.openLink(url)
+            }
+            PhLink {
+                objectName: "originPage"
+                visible: url !== ""
+                restColor: theme.color.accent
+                isExternal: true
+                text: qsTr("View on %1").arg(assetPanel.origin.provider ?? "")
+                url: assetPanel.origin.url ?? ""
+                onOpened: url => assetModel.openLink(url)
             }
         }
 

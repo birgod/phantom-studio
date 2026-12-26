@@ -1,6 +1,7 @@
 #include "asset/PhAssetBrowserModel.hpp"
 
 #include "PhEditor.hpp"
+#include "asset/PhAssetOrigins.hpp"
 #include "common/PhDragItem.hpp"
 #include "property/PhReflectedProperties.hpp"
 #include "script/PhScriptCreate.hpp"
@@ -260,7 +261,10 @@ QVariant PhAssetBrowserModel::data(const QModelIndex &index, int role) const {
     case IsSceneRole:
     case IsContainerRole:
     case IsReadOnlyRole:
+    case IsRestrictedRole:
       return false;
+    case LicenseRole:
+      return QString{};
     default:
       return {};
     }
@@ -298,6 +302,10 @@ QVariant PhAssetBrowserModel::data(const QModelIndex &index, int role) const {
     return n.isContainer;
   case IsReadOnlyRole:
     return n.readOnly;
+  case LicenseRole:
+    return n.license;
+  case IsRestrictedRole:
+    return n.isRestricted;
   default:
     return {};
   }
@@ -318,6 +326,8 @@ QHash<int, QByteArray> PhAssetBrowserModel::roleNames() const {
       {IsSceneRole, "isScene"},
       {IsContainerRole, "isContainer"},
       {IsReadOnlyRole, "isReadOnly"},
+      {LicenseRole, "license"},
+      {IsRestrictedRole, "isRestricted"},
   };
 }
 
@@ -420,6 +430,21 @@ QStringList PhAssetBrowserModel::selectedPaths() const {
   for (const auto &path : _selection.ids())
     paths << QString::fromStdString(path);
   return paths;
+}
+
+QVariantMap PhAssetBrowserModel::selectedOrigin() const {
+  const std::string &active = _selection.active();
+  if (!_as || active.empty())
+    return {};
+  const PhAsset *asset = _as->findByPath(active);
+  // A part of a model is from where the model is.
+  if (!asset)
+    asset = _as->findByPath(PhSubAsset::ownerOf(active));
+  return asset ? PhAssetOrigins::describe(asset->origin) : QVariantMap();
+}
+
+void PhAssetBrowserModel::openLink(const QString &url) {
+  PhAssetOrigins::openPage(url);
 }
 
 QStringList PhAssetBrowserModel::folderPaths() const {
@@ -746,6 +771,8 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
         child->typeName = QString::fromStdString(asset->typeName);
         child->assetType = displayCategory(child->typeName);
         child->isLoaded = _rs ? _rs->isCreated(asset->id) : false;
+        child->license = PhAssetOrigins::licenseLabel(asset->origin);
+        child->isRestricted = asset->origin.isRestricted();
         child->thumbnailUrl = ensureThumbnail(*asset, child->absolutePath);
         if (PhTypeRegistry::isDerivedFrom(asset->typeName, "ScriptResource"))
           buildScriptClassChildren(child.get(),
