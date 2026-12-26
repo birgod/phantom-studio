@@ -6,6 +6,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <random>
 #include <string>
 
@@ -30,15 +31,49 @@
 // would leave it in theirs. So each test gets a directory of its own, which
 // also keeps one test's writes out of the next and out of the ones running
 // beside it.
+//
+// The process gets a temporary directory of its own too. Tests run as parallel
+// processes and write to temporary files of whatever name: two that chose the
+// same one, or began at the same moment, took each other's away.
 namespace {
+
+// A new directory in `folder`, or none if it cannot be. Its name is short: it
+// is in every path under it, and a socket's has some hundred characters.
+std::filesystem::path makeTemporary(const std::filesystem::path &folder) {
+  std::random_device random;
+  for (int attempt = 0; attempt < 100; ++attempt) {
+    const auto made = folder / std::format("ph{:06x}", random() & 0xffffff);
+    std::error_code error;
+    // Only where there was none, so no two processes are given one.
+    if (std::filesystem::create_directory(made, error))
+      return made;
+  }
+  return {};
+}
 
 class TestDirectories : public testing::EmptyTestEventListener {
 public:
   TestDirectories() { enter(); }
 
+  // Not before main: a program asked only which tests it has ends without
+  // OnTestProgramEnd.
+  void OnTestProgramStart(const testing::UnitTest &) override {
+    _temporary = makeTemporary(std::filesystem::temp_directory_path());
+    if (_temporary.empty())
+      return;
+    // Windows reads the last two, and what a test starts may read any.
+    for (const char *name : {"TMPDIR", "TMP", "TEMP"})
+      PhEnvironment::set(name, PhFilePath::toUtf8(_temporary));
+    enter();
+  }
   void OnTestStart(const testing::TestInfo &) override { enter(); }
   void OnTestEnd(const testing::TestInfo &) override { leave(); }
-  void OnTestProgramEnd(const testing::UnitTest &) override { leave(); }
+  void OnTestProgramEnd(const testing::UnitTest &) override {
+    leave();
+    std::error_code ignored;
+    if (!_temporary.empty())
+      std::filesystem::remove_all(_temporary, ignored);
+  }
 
 private:
   void enter() {
@@ -61,6 +96,7 @@ private:
   }
 
   std::filesystem::path _root;
+  std::filesystem::path _temporary; // the process's
 };
 
 // Before main, so whatever a suite sets up ahead of its first test is covered.
