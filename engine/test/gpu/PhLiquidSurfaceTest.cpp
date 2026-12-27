@@ -359,13 +359,16 @@ TEST_F(PhLiquidSurfaceTest, ItIsDrawnWithTheMaterial) {
            plain(PhColor(0.0f, 0.0f, 1.0f, 1.0f)));
   const PhImage image = pool.draw();
   ASSERT_TRUE(image.isValid());
+  // Software Vulkan reads the middle of a pixel with a trace of the one beside
+  // it, and near black a trace is a step or two.
+  constexpr int kRounding = 4;
   // How many there are of each other colour, and where the first of them is.
   std::map<std::array<int, 4>, std::pair<int, std::array<int, 2>>> others;
   for (int y = 0; y < kSize; ++y)
     for (int x = 0; x < kSize; ++x) {
       const uint8_t *pixel = at(image, x, y);
-      const bool isRed = pixel[0] == 255 && pixel[2] == 0;
-      const bool isBlue = pixel[2] == 255 && pixel[0] == 0;
+      const bool isRed = pixel[0] == 255 && pixel[2] <= kRounding;
+      const bool isBlue = pixel[2] == 255 && pixel[0] <= kRounding;
       if (!isRed && !isBlue)
         ++others
               .try_emplace({pixel[0], pixel[1], pixel[2], pixel[3]}, 0,
