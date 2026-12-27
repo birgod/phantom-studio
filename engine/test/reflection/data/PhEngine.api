@@ -66,6 +66,7 @@ type Animation.ReplacedKeys
   property end: double
   property from: double
   property made: unsigned long
+  property rest: List<double>
   property to: double
   property way: List<double>
 type Animation.Timeline

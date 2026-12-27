@@ -112,13 +112,20 @@ void keep(PhAnimationTrack &property,
 }
 
 void note(PhAnimationTrack &property, std::string by, double begin, double end,
-          std::vector<double> way) {
-  PhReplacedKeys what{std::move(by), begin, end, begin, end};
+          std::vector<double> way, std::vector<double> rest) {
+  PhReplacedKeys what{std::move(by), begin, end};
   what.way = std::move(way);
-  what.made = signOf(property.channels(), begin, end);
+  what.rest = std::move(rest);
+  renew(property, what);
   auto all = property.replaced();
   all.push_back(std::move(what));
   property.setReplaced(std::move(all));
+}
+
+void renew(const PhAnimationTrack &property, PhReplacedKeys &what) {
+  what.from = what.begin;
+  what.to = what.end;
+  what.made = signOf(property.channels(), what.from, what.to);
 }
 
 bool isKept(const PhReplacedKeys &what) { return !what.channels.empty(); }

@@ -1,12 +1,14 @@
 #include "timeline/PhMotionPresets.hpp"
 
 #include "timeline/PhReplaced.hpp"
+#include "timeline/PhTimelineEdits.hpp"
 #include <animation/PhTimeline.hpp>
 #include <serialization/PhArchive.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
@@ -1083,19 +1085,185 @@ TEST(PhMotionPresets, OneThatComesInOrGoesOutIsPastedOnAnother) {
   EXPECT_DOUBLE_EQ(valueAt(gone, "opacity", 2.0), 0.0);
   EXPECT_DOUBLE_EQ(valueAt(gone, "opacity", 3.0), 0.5);
 
-  // Keys that somebody changed are theirs, as are some of them.
+  // Some of its keys are only keys.
   PhTimeline own = withTrack();
   keys = put(own, 0.0, "flyInLeft");
-  for (const PhKeyEdits::Keys &some : {PhKeyEdits::Keys{keys[1]}, keys}) {
-    if (some.size() > 1) {
-      PhKeyEdits::Keys last{keys[1]};
-      ASSERT_TRUE(PhKeyEdits::move(own, last, 0.5));
-      keys[1] = last[0];
+  PhTimeline raw = withTrack();
+  PhKeyEdits::paste(raw, PhKeyEdits::copy(own, {keys[1]}), 0.0, onto, is);
+  EXPECT_DOUBLE_EQ(valueAt(raw, "position", 3.0), 500.0);
+}
+
+// What somebody changed of one is pasted as they have it, by where the other
+// thing is.
+TEST(PhMotionPresets, OneThatWasChangedIsPastedAsItIs) {
+  const auto onto = [](PhTimeline &, PhTimelineTrack &) { return 0; };
+  Subject other = layer();
+  other.opacity->numbers = {0.5};
+  other.position->numbers = {1500.0, 900.0};
+  other.scale->numbers = {1.0, 3.0};
+  other.rotation->numbers = {-10.0};
+  other.outside = {1600.0, 520.0, 230.0, 950.0};
+  const auto pasted = [&](const PhTimeline &from, const PhKeyEdits::Keys &keys,
+                          double time) {
+    PhTimeline made = withTrack();
+    const auto copied =
+        PhKeyEdits::fromText(PhKeyEdits::toText(PhKeyEdits::copy(from, keys)));
+    EXPECT_TRUE(copied);
+    PhKeyEdits::paste(made, *copied, time, onto,
+                      [&](const std::string &) { return other; });
+    return made;
+  };
+  const auto allOf = [](const PhTimeline &timeline, const std::string &path) {
+    PhKeyEdits::Keys keys;
+    for (size_t c = 0; c < (path == "position" || path == "scale" ? 2u : 1u);
+         ++c)
+      for (const PhKeyframe &key : keysOf(timeline, path, c))
+        if (std::ranges::none_of(keys, [&](const auto &each) {
+              return std::abs(each.time - key.time) < 1e-6;
+            }))
+          keys.push_back({0, 0, path, key.time});
+    return keys;
+  };
+
+  // How far each goes on the other for what it goes here.
+  struct Case {
+    const char *id;
+    const char *path;
+    size_t channel;
+    double was, is, times;
+  };
+  for (const Case &each :
+       {Case{"flyInLeft", "position", 0, 500.0, 1500.0, 1620.0 / 620.0},
+        Case{"dropIn", "position", 1, 400.0, 900.0, 240.0 / 740.0},
+        Case{"flyOutTop", "position", 1, 400.0, 900.0, 240.0 / 740.0},
+        Case{"slideInTop", "position", 1, 400.0, 900.0, 1.0},
+        Case{"slideOutLeft", "position", 0, 500.0, 1500.0, 1.0},
+        Case{"popIn", "scale", 1, 1.0, 3.0, 3.0},
+        Case{"spinOut", "rotation", 0, 30.0, -10.0, 1.0},
+        Case{"fadeOut", "opacity", 0, 0.8, 0.5, 0.5 / 0.8}})
+    for (int edit = 0; edit < 7; ++edit) {
+      SCOPED_TRACE(std::string(each.id) + " edit " + std::to_string(edit));
+      PhTimeline from = withTrack();
+      put(from, 1.0, each.id);
+      const auto at = [&](size_t i) {
+        return PhKeyEdits::Keys{
+            {0, 0, each.path, keysOf(from, each.path, each.channel)[i].time}};
+      };
+      PhKeyEdits::Keys first = at(0), last = at(1);
+      const auto channel = static_cast<int>(each.channel);
+      if (edit == 0) {
+        ASSERT_TRUE(PhKeyEdits::move(from, last, 0.7));
+      } else if (edit == 1) {
+        ASSERT_TRUE(PhKeyEdits::move(from, first, -0.3));
+      } else if (edit == 2) {
+        ASSERT_TRUE(
+            PhKeyEdits::setInterp(from, first, PhKeyInterp::Eased,
+                                  PhKeyEase{PhTweenEasing::EaseInOutQuart}));
+      } else if (edit == 3) {
+        ASSERT_TRUE(PhTimelineEdits::setKeyHandles(
+            from, 0, 0, each.path, channel, 1.0, {0.1f, 0.9f}, {0.4f, 1.2f}));
+      } else if (edit == 4) {
+        // One channel by itself, in the graph.
+        ASSERT_TRUE(PhTimelineEdits::moveChannelKey(
+            from, 0, 0, each.path, channel, last[0].time, 2.2,
+            valueAt(from, each.path, last[0].time, each.channel)));
+      } else if (edit == 5) {
+        // One key more on the way, and that changed again.
+        auto tracks = from.tracks();
+        auto &property = *tracks[0].clips[0].animation.findTrack(each.path);
+        const PhVariant value = property.sample(1.1);
+        ASSERT_TRUE(PhTimelineEdits::addKey(from, 0, 1.2, each.path,
+                                            property.typeName(), value));
+        ASSERT_TRUE(PhKeyEdits::raise(from, {{0, 0, each.path, 1.2}}, 0,
+                                      each.path, each.channel, 0.05));
+      } else {
+        ASSERT_TRUE(PhKeyEdits::move(from, last, 0.5));
+        ASSERT_TRUE(PhKeyEdits::setInterp(from, first, PhKeyInterp::Bezier));
+        auto keys = allOf(from, each.path);
+        ASSERT_TRUE(PhKeyEdits::stretch(from, keys, 1.0, 0.5));
+        ASSERT_TRUE(PhKeyEdits::move(from, keys, 0.4));
+      }
+      const auto keys = allOf(from, each.path);
+      double begin = 1e9;
+      for (const auto &key : keys)
+        begin = std::min(begin, key.time);
+      const PhTimeline to = pasted(from, keys, 2.0);
+      for (double time = 0.0; time < 2.5; time += 0.01)
+        ASSERT_NEAR(
+            valueAt(to, each.path, 2.0 + time, each.channel) - each.is,
+            (valueAt(from, each.path, begin + time, each.channel) - each.was) *
+                each.times,
+            1e-6)
+            << time;
+      EXPECT_EQ(allOf(to, each.path).size(), keys.size());
     }
-    PhTimeline raw = withTrack();
-    PhKeyEdits::paste(raw, PhKeyEdits::copy(own, some.size() > 1 ? keys : some),
-                      0.0, onto, is);
-    EXPECT_DOUBLE_EQ(valueAt(raw, "position", 3.0), 500.0);
+
+  // Somebody has it come to elsewhere, by its last key: it is from the outside
+  // all the same.
+  PhTimeline from = withTrack();
+  put(from, 1.0, "flyInLeft");
+  ASSERT_TRUE(PhTimelineEdits::addKey(
+      from, 0, 1.6, "position", "Vector2f",
+      PhVariant(std::make_shared<PhVector2f>(100.0f, 450.0f))));
+  PhTimeline to = pasted(from, allOf(from, "position"), 0.0);
+  EXPECT_NEAR(valueAt(to, "position", 0.0), -120.0, 1e-3);
+  EXPECT_NEAR(valueAt(to, "position", 0.0, 1), 850.0, 1e-3);
+  EXPECT_NEAR(valueAt(to, "position", 2.0), 1500.0, 1e-6);
+  EXPECT_NEAR(valueAt(to, "position", 2.0, 1), 900.0, 1e-6);
+
+  // With one that goes out right where it is in, and one that has it noticed
+  // before that; changed after all are there.
+  from = withTrack();
+  put(from, 1.0, "flyInLeft");
+  put(from, 1.6, "flyOutTop");
+  PhKeyEdits::Keys only{{0, 0, "position", 1.0}, {0, 0, "position", 1.6}};
+  to = pasted(from, only, 0.0);
+  EXPECT_NEAR(valueAt(to, "position", 0.0), -120.0, 1e-6);
+  EXPECT_NEAR(valueAt(to, "position", 2.0), 1500.0, 1e-6);
+  PhKeyEdits::Keys between{{0, 0, "position", 1.6}};
+  ASSERT_TRUE(PhKeyEdits::move(from, between, 0.1));
+  to = pasted(from, allOf(from, "position"), 0.0);
+  EXPECT_NEAR(valueAt(to, "position", 0.7), 1500.0, 1e-6);
+  EXPECT_NEAR(valueAt(to, "position", 0.7, 1), 900.0, 1e-6);
+  EXPECT_NEAR(valueAt(to, "position", 3.0, 1), 1140.0, 1e-6);
+  from = withTrack();
+  put(from, 1.0, "flyInLeft");
+  put(from, 2.0, "shake");
+  PhKeyEdits::Keys start{{0, 0, "position", 1.0}};
+  ASSERT_TRUE(PhKeyEdits::move(from, start, -0.5));
+  EXPECT_EQ(putAt(from, 2.2), Ids{"shake"});
+  to = pasted(from, allOf(from, "position"), 0.0);
+  EXPECT_NEAR(valueAt(to, "position", 0.0), -120.0, 1e-6);
+  EXPECT_NEAR(valueAt(to, "position", 1.1), 1500.0, 1e-6);
+  EXPECT_NEAR(valueAt(to, "position", 3.0), 1500.0, 1e-6);
+
+  // One that went out before the other was in goes from where it is.
+  from = withTrack();
+  put(from, 1.0, "flyInLeft");
+  const auto out = put(from, 1.2, "flyOutTop");
+  to = pasted(from, out, 0.0);
+  EXPECT_NEAR(valueAt(to, "position", 0.0), 1500.0, 1e-6);
+  EXPECT_NEAR(valueAt(to, "position", 0.0, 1), 900.0, 1e-6);
+  EXPECT_NEAR(valueAt(to, "position", 1.0), 1500.0, 1e-6);
+  EXPECT_NEAR(valueAt(to, "position", 1.0, 1), 1140.0, 1e-6);
+
+  // Without one of its ends, turned round, or with another key among its own it
+  // is only keys.
+  for (int edit = 0; edit < 3; ++edit) {
+    SCOPED_TRACE(edit);
+    from = withTrack();
+    auto keys = put(from, 1.0, "flyInLeft");
+    ASSERT_TRUE(PhTimelineEdits::addKey(
+        from, 0, 3.0, "position", "Vector2f",
+        PhVariant(std::make_shared<PhVector2f>(500.0f, 400.0f))));
+    PhKeyEdits::Keys one{keys[1]};
+    if (edit == 0) {
+      ASSERT_TRUE(PhKeyEdits::remove(from, one));
+    } else {
+      ASSERT_TRUE(PhKeyEdits::move(from, one, edit == 1 ? -0.8 : 2.0));
+    }
+    to = pasted(from, allOf(from, "position"), 0.0);
+    EXPECT_NEAR(valueAt(to, "position", 5.0), 500.0, 1e-6);
   }
 }
 

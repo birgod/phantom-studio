@@ -27,6 +27,8 @@ struct PH_API PhReplacedKeys {
   // put elsewhere. None of one that is there instead of those keys: they go
   // where it goes.
   std::vector<double> way;
+  // How the property is without it. Known where the keys there were are not.
+  std::vector<double> rest;
   uint64_t made = 0; // tells those that were put from any others
 };
 

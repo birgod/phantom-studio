@@ -203,6 +203,15 @@ bool place(PhTimeline &timeline, Keys &keys, double rate, F &&timeOf) {
     if (isWhole)
       property->setReplaced(PhReplaced::carried(was, *property, from, to, rate,
                                                 whereOf(each.first)));
+    const std::vector<double> &times = each.times;
+    PhMotionPresets::follow(
+        *property, was,
+        [&, where = whereOf(each.first)](size_t, double time) mutable {
+          const bool goes = std::ranges::any_of(times, [&](double other) {
+            return std::abs(other - time) < kKeyEpsilon;
+          });
+          return std::optional(goes ? where(time) : time);
+        });
   }
   Keys moved;
   for (const Key &key : keys) {
@@ -248,6 +257,7 @@ bool raise(PhTimeline &timeline, const Keys &keys, int track,
     if (!property || channel >= property->channels().size() ||
         (property->adapter() && property->adapter()->isWhole()))
       continue;
+    const PhAnimationTrack was = *property;
     PhAnimationChannel &of = property->channel(channel);
     for (PhKeyframe frame : std::vector(of.keys()))
       if (std::abs(frame.time - key.time) < kKeyEpsilon) {
@@ -255,6 +265,9 @@ bool raise(PhTimeline &timeline, const Keys &keys, int track,
         of.insertKey(frame);
         any = true;
       }
+    PhMotionPresets::follow(*property, was, [](size_t, double time) {
+      return std::optional(time);
+    });
   }
   if (any)
     timeline.setTracks(std::move(tracks));
@@ -339,9 +352,28 @@ bool remove(PhTimeline &timeline, const Keys &keys) {
   for (const Key &key : keys)
     if (findOf(properties, key) == properties.end())
       others.push_back(key);
+  const auto before = tracks;
   if (!take(tracks, others, [](const Key &, size_t, const PhKeyframe &) {}) &&
       properties.empty())
     return false;
+  for (const OfProperty &each : byProperty(others)) {
+    const auto propertyIn = [&](auto &in) {
+      auto *clip = clipOf(in, each.first);
+      return clip ? clip->animation.findTrack(each.first.path) : nullptr;
+    };
+    const PhAnimationTrack *was = propertyIn(before);
+    PhAnimationTrack *property = propertyIn(tracks);
+    if (!was || !property)
+      continue;
+    PhMotionPresets::follow(
+        *property, *was, [&](size_t, double time) -> std::optional<double> {
+          if (std::ranges::any_of(each.times, [&](double other) {
+                return std::abs(other - time) < kKeyEpsilon;
+              }))
+            return std::nullopt;
+          return time;
+        });
+  }
   timeline.setTracks(std::move(tracks));
   return true;
 }

@@ -1,5 +1,6 @@
 #include "timeline/PhTimelineEdits.hpp"
 
+#include "timeline/PhMotionPresets.hpp"
 #include <animation/PhTimeline.hpp>
 #include <reflection/PhVariant.hpp>
 
@@ -53,19 +54,28 @@ void followMarker(std::vector<PhTimelineTrack> &tracks,
     });
 }
 
+std::optional<double> sameTime(size_t, double time) { return time; }
+
 // Calls `f(channel)` for every channel of `path` in the clip's animation, or
-// of every path when `path` is empty; answers whether `f` changed any.
+// of every path when `path` is empty; answers whether `f` changed any. `where`
+// is where that has a key go.
 template <typename F>
-bool forChannels(PhTimelineClip &clip, const std::string &path, F &&f) {
+bool forChannels(PhTimelineClip &clip, const std::string &path, F &&f,
+                 const PhMotionPresets::KeyTime &where = sameTime) {
   auto tracks = clip.animation.tracks();
   bool changed = false;
   for (auto &t : tracks) {
     if (!path.empty() && t.path() != path)
       continue;
+    const PhAnimationTrack was = t;
     auto channels = t.channels();
+    bool any = false;
     for (auto &ch : channels)
-      changed |= f(ch);
+      any |= f(ch);
     t.setChannels(std::move(channels));
+    if (any)
+      PhMotionPresets::follow(t, was, where);
+    changed |= any;
   }
   if (changed)
     clip.animation.setTracks(std::move(tracks));
@@ -358,8 +368,11 @@ bool addKey(PhTimeline &timeline, int track, double time,
   time = std::max(time, 0.0);
 
   auto &clip = target.clipToKeyAt(time);
+  const PhAnimationTrack *property = clip.animation.findTrack(path);
+  const PhAnimationTrack was = property ? *property : PhAnimationTrack();
   clip.animation.recordValue(path, typeName,
                              std::max(0.0, clip.localTime(time)), value);
+  PhMotionPresets::follow(*clip.animation.findTrack(path), was, sameTime);
   timeline.setTracks(std::move(tracks));
   return true;
 }
@@ -426,7 +439,13 @@ bool moveChannelKey(PhTimeline &timeline, int track, int clip,
   to = std::max(to, 0.0);
   const bool within = c->reaches(from);
   int seen = 0;
-  const bool changed = forChannels(*c, path, [&](PhAnimationChannel &ch) {
+  const auto where = [&](size_t of, double time) {
+    return std::optional(static_cast<int>(of) == channel &&
+                                 std::abs(time - from) < kKeyEpsilon
+                             ? to
+                             : time);
+  };
+  const auto move = [&](PhAnimationChannel &ch) {
     if (seen++ != channel)
       return false;
     const int i = keyAt(ch, from);
@@ -440,7 +459,8 @@ bool moveChannelKey(PhTimeline &timeline, int track, int clip,
     key.value = value;
     ch.insertKey(key);
     return true;
-  });
+  };
+  const bool changed = forChannels(*c, path, move, where);
   if (changed && within)
     c->reachTo(to);
   if (changed)

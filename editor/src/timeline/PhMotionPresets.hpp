@@ -137,6 +137,15 @@ takeOff(PhTimeline &timeline, int track, double time, const Preset &preset);
 PH_EDITOR_API bool takeOffAll(PhAnimationTrack &property,
                               std::span<const double> times);
 
+// Where the key of a channel at a time is after an edit; nothing where it is
+// gone.
+using KeyTime = std::function<std::optional<double>(size_t, double)>;
+// After an edit of the keys of a property that was `was`: those that come in or
+// go out are known still, with what was changed of them, for as long as both
+// their ends are there.
+PH_EDITOR_API void follow(PhAnimationTrack &property,
+                          const PhAnimationTrack &was, const KeyTime &where);
+
 // Has those of a property that can be taken off go where `where` says, whose
 // keys are at `times`, all of them and no others: what they are upon stays as
 // it is, and they are then upon what is there. `scale` is that of the clip's
@@ -156,6 +165,7 @@ alone(const PhAnimationTrack &property, std::span<const double> times,
 // `put` does: upon what moves it, from how it is there or to it. That is of
 // `onto`, the thing it goes to, as is how far it is to the outside of the
 // picture; all else is as large as it was, and all is where that is not known.
+// What somebody changed of one that comes in or goes out is as they have it.
 // Answers where their keys are; nothing, and nothing is changed, where they are
 // nothing of the kind.
 PH_EDITOR_API std::optional<std::vector<double>>

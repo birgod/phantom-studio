@@ -54,6 +54,8 @@ PH_REGISTRATION {
       .property("channels", &PhReplacedKeys::channels)
       .property("way", &PhReplacedKeys::way)
       .meta(PhMeta::OmitWhen, "empty")
+      .property("rest", &PhReplacedKeys::rest)
+      .meta(PhMeta::OmitWhen, "empty")
       .property("made", &PhReplacedKeys::made);
 }
 

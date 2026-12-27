@@ -21,9 +21,15 @@ PH_EDITOR_API void keep(PhAnimationTrack &property,
                         std::vector<double> way = {});
 
 // Keeps only that the keys from `begin` to `end` are those of `by`: it cannot
-// be taken off, but is known for as long as nobody changes one.
+// be taken off, but is known for as long as they are those keys, or whoever
+// changes one says so (PhMotionPresets::follow).
 PH_EDITOR_API void note(PhAnimationTrack &property, std::string by,
-                        double begin, double end, std::vector<double> way);
+                        double begin, double end, std::vector<double> way,
+                        std::vector<double> rest);
+// Has one that is noted be of the keys there are now from its `begin` to its
+// `end`.
+PH_EDITOR_API void renew(const PhAnimationTrack &property,
+                         PhReplacedKeys &what);
 
 // Whether that one can be taken off, when it is as it was put.
 PH_EDITOR_API bool isKept(const PhReplacedKeys &what);
