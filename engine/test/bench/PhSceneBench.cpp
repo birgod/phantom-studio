@@ -7,6 +7,7 @@
 // every step adds up, however few triangles they have.
 #include "PhEngine.hpp"
 #include "core/PhStepProfile.hpp"
+#include "gpu/PhGpuMeter.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "resource/3d/PhSceneContainer3dResource.hpp"
 #include "resource/PhResourceServer.hpp"
@@ -76,6 +77,7 @@ void steps(PhSceneRuntime &runtime, const char *name, int count,
 
   // Its parts, in steps of their own: telling them apart takes time as well.
   const PhStepProfile::Watch watch;
+  const PhGpuMeter::Watch gpuWatch;
   runtime.profile().clear();
   for (int i = 0; i < 10; ++i)
     step(count + 2 + i);
@@ -87,6 +89,12 @@ void steps(PhSceneRuntime &runtime, const char *name, int count,
     if (!records.empty() && ms / records.size() >= 0.01)
       std::printf(" %s %.2f", kNames[part], ms / records.size());
   }
+  // What the GPU worked for them: a step that is shorter waits for it.
+  double gpu = 0.0;
+  for (const PhStepRecord &record : records)
+    gpu += record.gpuMs;
+  if (!records.empty())
+    std::printf(" | on the GPU %.2f", gpu / records.size());
   std::printf("\n");
 }
 
@@ -167,6 +175,13 @@ int run(PhEngine &engine, const std::string &path, int count) {
         home + PhVector3f(0.01f * static_cast<float>(step), 0.0f, 0.0f));
   });
   steps(runtime, "nothing happens", count, {});
+  request.selectedObjectIds.clear();
+  runtime.setRenderRequest(request);
+  steps(runtime, "turns, none selected", count, look);
+  request.width /= 4;
+  request.height /= 4;
+  runtime.setRenderRequest(request);
+  steps(runtime, "the same, but small", count, look);
 
   std::printf("alone:\n");
   bench("the object directory", 5, [&] { buildSceneObjectDirectory(*scene); });

@@ -822,6 +822,9 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     texture->setWrapV(source.wrapV);
     texture->setMinFilter(source.minFilter);
     texture->setMagFilter(source.magFilter);
+    // Seen from afar as it is near, a picture is read all over for each of the
+    // few pixels it covers: it shimmers, and most of a frame can go there.
+    texture->setMipmaps(source.minFilter == PhTextureFilter::Linear);
     texture->setImageFromOwner(image);
     const std::string name = result.textures[i].name.empty()
                                  ? "Texture " + index

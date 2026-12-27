@@ -199,6 +199,23 @@ TEST(PhModelParts, HoldWhatIsTheSameOnce) {
   EXPECT_FLOAT_EQ(xOf(model, "meshes/Birch"), 1.0f);
 }
 
+// A picture on a model is seen small as often as near: it has smaller copies of
+// itself for that, unless its texels are to be seen one by one.
+TEST(PhModelParts, PicturesHaveMipmaps) {
+  PartsModel model;
+  auto &file = model.codec.file;
+  file.textures = {pixel("wood.png", 1), pixel("blocks.png", 2)};
+  file.textures[1].minFilter = PhTextureFilter::Nearest;
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  const auto hasMipmaps = [&](const char *id) {
+    return std::dynamic_pointer_cast<PhImageTextureResource>(
+               model.findTexture(id))
+        ->mipmaps();
+  };
+  EXPECT_TRUE(hasMipmaps("textures/wood.png"));
+  EXPECT_FALSE(hasMipmaps("textures/blocks.png"));
+}
+
 // A camera and a light are on the nodes that name them, one each.
 TEST(PhModelParts, StandWhereTheirNodesDo) {
   PartsModel model;
