@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <mutex>
 #include <set>
 #include <sstream>
@@ -554,8 +555,18 @@ PhCSharpProject::BuildResult PhCSharpProject::build() {
     result.diagnostic += kept + "\n";
 
   const int exitCode = process.wait();
-  if (exitCode != 0)
+  if (exitCode != 0) {
+    // Told all the same: no diagnostic is how a build that worked looks, and
+    // the scripts would only have no classes.
+    if (result.diagnostic.empty()) {
+      std::string command = _dotnet;
+      for (const std::string &argument : args)
+        command += " " + argument;
+      result.diagnostic = std::format(
+          "dotnet exited with {} and printed nothing.\n{}", exitCode, command);
+    }
     return result;
+  }
 
   if (!fs::exists(_assemblyPath)) {
     result.diagnostic += "The build reported success but produced no assembly";

@@ -2749,3 +2749,28 @@ public class Shipped : PhComponent3d
   fs::remove_all(moved, error);
   fs::remove(file, error);
 }
+
+#ifndef _WIN32
+// A dotnet that fails without a word is a build that failed, not one of
+// scripts without classes.
+TEST(PhantomCSharpProjectTest, ABuildThatFailsWithoutAWordSaysSo) {
+  const fs::path root = makeProject();
+  const fs::path dotnet = root / "sdks" / "dotnet";
+  fs::create_directories(root / "sdks" / "sdk" / "11.0.100");
+  writeScript(dotnet, "#!/bin/sh\nexit 3\n");
+  fs::permissions(dotnet, fs::perms::owner_all);
+
+  PhCSharpProject project(dotnet.string(), root.string(),
+                          PhCSharpProject::buildRootOf(root.string()));
+  ASSERT_TRUE(project.canBuild());
+  const PhCSharpProject::BuildResult built = project.build();
+  EXPECT_FALSE(built.success);
+  EXPECT_NE(built.diagnostic.find("exited with 3"), std::string::npos)
+      << built.diagnostic;
+  EXPECT_NE(built.diagnostic.find("PhantomScripts.csproj"), std::string::npos)
+      << built.diagnostic;
+
+  std::error_code error;
+  fs::remove_all(root, error);
+}
+#endif
