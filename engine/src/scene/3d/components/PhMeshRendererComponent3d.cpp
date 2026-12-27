@@ -411,8 +411,27 @@ struct PhMeshRenderBatch3d::Impl {
 
   struct Group {
     Key key;
+    // Held until it is drawn: a geometry replaced meanwhile (a skin bends one
+    // every frame) cannot pair these buffers with its counts.
+    PhMesh3dResource::View view;
+    // The first group it is drawn right after, as the pipeline, the textures
+    // and the lights stay bound then.
+    size_t with = 0;
     std::vector<PhMatrix4f> modelMatrices;
   };
+  struct Bound {
+    const PhSurfaceMaterial3dResource *material = nullptr;
+    const PhFrameLighting *lighting = nullptr;
+    bool mirrored = false;
+    PhMesh3d::Topology topology{};
+    bool hasSecondTexCoords = false;
+
+    bool operator==(const Bound &) const = default;
+  };
+  static Bound boundBy(const Key &key, const PhMesh3dResource::View &view) {
+    return {key.material, key.lighting, key.mirrored, view.mesh().topology(),
+            view.secondTexCoordBuffer() != nullptr};
+  }
 
   std::vector<Group> groups;
   std::unordered_map<Key, size_t, KeyHash> groupByKey;
@@ -434,7 +453,7 @@ bool PhMeshRenderBatch3d::add(PhMeshRendererComponent3d &renderer,
       dynamic_cast<PhSurfaceMaterial3dResource *>(renderer._impl->drawnAt(0));
   if (!mesh || !material || material->isTransparent())
     return false;
-  const PhMesh3dResource::View view = mesh->view();
+  PhMesh3dResource::View view = mesh->view();
   const auto &subMeshes = view.mesh().subMeshes();
   if (subMeshes.size() > 1 ||
       (subMeshes.size() == 1 && subMeshes.front().materialSlotIndex != 0))
@@ -446,7 +465,7 @@ bool PhMeshRenderBatch3d::add(PhMeshRendererComponent3d &renderer,
                       context.lighting};
   auto [group, inserted] = _impl->groupByKey.emplace(key, _impl->groups.size());
   if (inserted)
-    _impl->groups.push_back({key, {}});
+    _impl->groups.push_back({key, std::move(view), 0, {}});
   _impl->groups[group->second].modelMatrices.push_back(world);
   return true;
 }
@@ -464,14 +483,18 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
   materialContext.viewport = context.viewport();
   materialContext.given = context.given;
 
+  // Those of one material one after another, where the first of them was.
+  std::unordered_map<const PhSurfaceMaterial3dResource *, size_t> firsts;
+  for (size_t i = 0; i < _impl->groups.size(); ++i)
+    _impl->groups[i].with =
+        firsts.try_emplace(_impl->groups[i].key.material, i).first->second;
+  std::ranges::stable_sort(_impl->groups, {}, &Impl::Group::with);
+
+  // What the draw before left bound; none where it left something else.
+  std::optional<Impl::Bound> bound;
   for (const auto &group : _impl->groups) {
-    auto *mesh = group.key.mesh;
     auto *material = group.key.material;
-    if (!mesh || !material)
-      continue;
-    // Held for the whole group: a geometry replaced meanwhile (a skin bends one
-    // every frame) cannot pair these buffers with its counts.
-    const PhMesh3dResource::View view = mesh->view();
+    const PhMesh3dResource::View &view = group.view;
     const PhMesh3d &geometry = view.mesh();
     auto *vertexBuffer = view.vertexBuffer();
     auto *indexBuffer = view.indexBuffer();
@@ -496,11 +519,19 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
       materialContext.modelMatrix = group.modelMatrices.front();
       materialContext.mvp =
           context.viewProjection * group.modelMatrices.front();
-      if (material->bind(context.commandBuffer, materialContext))
+      const Impl::Bound asked = Impl::boundBy(group.key, view);
+      if (bound == asked)
+        material->bindNext(context.commandBuffer, materialContext);
+      else if (material->bind(context.commandBuffer, materialContext))
+        bound = asked;
+      else
+        bound.reset();
+      if (bound)
         context.commandBuffer.drawIndexed(indexCount, 1, firstIndex,
                                           vertexOffset, 0);
       continue;
     }
+    bound.reset();
     for (size_t first = 0; first < group.modelMatrices.size();
          first += PhSurfaceMaterial3dResource::MaxInstancesPerDraw) {
       const size_t count =

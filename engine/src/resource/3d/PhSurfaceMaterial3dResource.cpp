@@ -541,18 +541,28 @@ bool PhSurfaceMaterial3dResource::bind(PhGpuCommandBuffer &cb,
   if (!ensurePipeline(placing, ctx))
     return false;
   bindPipeline(cb, placing, ctx);
-
-  SurfaceTransformBlock tb{};
-  std::memcpy(tb.mvp, (moves ? ctx.viewProjection : ctx.mvp).data(),
-              sizeof(tb.mvp));
-  std::memcpy(tb.model, ctx.modelMatrix.data(), sizeof(tb.model));
-  PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
-  cb.pushVertexUniformData(0, tbData);
-
+  pushTransform(cb, ctx);
   bindVertexParameters(cb, ctx);
   bindParametersForMode(cb, ctx);
   bindSceneLighting(cb, ctx);
   return true;
+}
+
+void PhSurfaceMaterial3dResource::bindNext(PhGpuCommandBuffer &cb,
+                                           const PhMaterialRenderContext &ctx) {
+  if (_impl->pipelineSecondTexCoords)
+    cb.bindVertexBuffer(1, *ctx.secondTexCoords, 0);
+  pushTransform(cb, ctx);
+}
+
+void PhSurfaceMaterial3dResource::pushTransform(
+    PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) const {
+  SurfaceTransformBlock tb{};
+  std::memcpy(tb.mvp, (movesVertices() ? ctx.viewProjection : ctx.mvp).data(),
+              sizeof(tb.mvp));
+  std::memcpy(tb.model, ctx.modelMatrix.data(), sizeof(tb.model));
+  PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
+  cb.pushVertexUniformData(0, tbData);
 }
 
 bool PhSurfaceMaterial3dResource::bindInstanced(

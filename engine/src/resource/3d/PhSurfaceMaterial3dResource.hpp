@@ -69,6 +69,13 @@ public:
   bool bindInstanced(PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
                      std::span<const PhMatrix4f> modelMatrices);
 
+  // After a bind() that was true, with nothing bound since: for another mesh
+  // of the same view, topology and winding (PhMaterialRenderContext::mirrored)
+  // that has second texture coordinates where the one before had them. Only
+  // what is that mesh's own is given anew, not the pipeline, the textures and
+  // the lights.
+  void bindNext(PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx);
+
   static constexpr size_t MaxInstancesPerDraw = 32;
 
   // For one instanced draw of as many as there are placements. Their colours
@@ -197,6 +204,8 @@ private:
   bool ensurePipeline(Placing placing, const PhMaterialRenderContext &ctx);
   void bindPipeline(PhGpuCommandBuffer &cb, Placing placing,
                     const PhMaterialRenderContext &ctx);
+  void pushTransform(PhGpuCommandBuffer &cb,
+                     const PhMaterialRenderContext &ctx) const;
   // Bind whichever parameter block the mode's shader expects.
   void bindParametersForMode(PhGpuCommandBuffer &cb,
                              const PhMaterialRenderContext &ctx);

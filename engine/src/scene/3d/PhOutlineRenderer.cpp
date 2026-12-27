@@ -12,6 +12,7 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhSceneWalks3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 
 #include <cstring>
@@ -34,21 +35,19 @@ struct MeshDraw {
   PhMesh3dResource::View mesh;
 };
 
-void collectDraws(PhNode3d *node, std::vector<MeshDraw> &out) {
-  if (!node || !node->isActiveInHierarchy())
-    return;
-  for (auto *meshComp : node->getComponents<PhMeshComponent3d>()) {
-    if (!meshComp || !meshComp->isEnabled())
-      continue;
-    PhMesh3dResource *mesh = meshComp->renderMesh();
-    PhMesh3dResource::View view =
-        mesh ? mesh->view() : PhMesh3dResource::View();
-    if (!view || !view.vertexBuffer() || !view.indexBuffer())
-      continue;
-    out.push_back({node->worldMatrix(), std::move(view)});
-  }
-  for (size_t i = 0; i < node->childCount(); ++i)
-    collectDraws(node->getChild(i), out);
+void collectDraws(PhNode3d *root, std::vector<MeshDraw> &out) {
+  PhSceneWalks3d::eachShown(root, [&](const PhNode3d &node, uint32_t) {
+    PhSceneWalks3d::eachEnabledOn(node, [&](const PhComponent3d &component) {
+      const auto *drawn = dynamic_cast<const PhMeshComponent3d *>(&component);
+      PhMesh3dResource *mesh = drawn ? drawn->renderMesh() : nullptr;
+      if (!mesh)
+        return;
+      PhMesh3dResource::View view = mesh->view();
+      if (view && view.vertexBuffer() && view.indexBuffer())
+        out.push_back({node.worldMatrix(), std::move(view)});
+    });
+    return true;
+  });
 }
 
 } // namespace
@@ -237,9 +236,14 @@ bool PhOutlineRenderer::renderMask(PhGpuCommandBuffer &cb,
   if (!cb.beginRenderPass(&colorTarget, 1, nullptr))
     return false;
 
+  const PhGpuPipeline *bound = nullptr;
   for (const auto &d : draws) {
-    cb.bindGraphicsPipeline(
-        *_impl->maskPipeline[static_cast<size_t>(d.mesh.mesh().topology())]);
+    PhGpuPipeline &pipeline =
+        *_impl->maskPipeline[static_cast<size_t>(d.mesh.mesh().topology())];
+    if (bound != &pipeline) {
+      cb.bindGraphicsPipeline(pipeline);
+      bound = &pipeline;
+    }
     PhMatrix4f mvp = viewProjection * d.world;
     cb.pushVertexUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(mvp.data()),

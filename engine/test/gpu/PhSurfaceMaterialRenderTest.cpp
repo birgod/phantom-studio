@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <string>
 
 #include <gtest/gtest.h>
 
@@ -710,4 +711,66 @@ TEST_F(PhSurfaceMaterialRender, EveryVariantSharesOnePipelineCache) {
   EXPECT_GT(unlitPixel.r, unlitPixel.g);
   EXPECT_GT(litPixel.g, litPixel.r);
   EXPECT_GT(pbrPixel.b, pbrPixel.r);
+}
+
+// Meshes of one material are drawn one after another with what they share bound
+// once: each is still where it is, turned as it is, and in its own colour, and
+// what comes between them in the tree does not mix with them.
+TEST_F(PhSurfaceMaterialRender, MeshesThatShareAMaterialAreEachThemselves) {
+  PhScene3d scene;
+  auto *cameraNode =
+      scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  cameraNode->addComponent(camera);
+  cameraNode->transform().setPosition({0.0f, 0.0f, -10.0f});
+  camera->setPerspective(60.0f, 0.1f, 100.0f);
+  scene.setRuntimeCamera(camera.get());
+
+  const auto colored = [](const PhColor &color) {
+    auto material = std::make_shared<PhUnlitMaterial3dResource>();
+    material->setBaseColor(color);
+    return material;
+  };
+  const auto red = colored(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  const auto green = colored(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  // Every one of its own geometry, so that none is an instance of another; the
+  // last is mirrored, which takes a pipeline of its own.
+  const auto add = [&](float x, std::shared_ptr<PhMaterial3dResource> material,
+                       float scale = 1.0f) {
+    auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Box"));
+    node->transform().setPosition({x, 0.0f, 0.0f});
+    node->transform().setScale(PhVector3f(scale, 1.0f, 1.0f));
+    auto mesh = std::make_shared<PhMeshComponent3d>();
+    mesh->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 1.0f, 1.0f))));
+    node->addComponent(std::move(mesh));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, std::move(material));
+    node->addComponent(std::move(renderer));
+  };
+  add(-4.0f, red);
+  add(-2.0f, green);
+  add(0.0f, red);
+  add(2.0f, green);
+  add(4.0f, red, -1.0f);
+
+  PhScene3dRenderer renderer;
+  renderer.setSize(240, 80);
+  renderer.setClearColor(kClearColor);
+  renderer.postProcess().setToneMapping(PhToneMapping::None);
+  if (!renderer.render(scene) || !renderer.image())
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  // From left to right, what each run of one colour is.
+  std::string row;
+  for (int x = 0; x < 240; ++x) {
+    const PhColor at = renderer.image()->getPixel(x, 40);
+    const char is = at.r > 0.8f && at.g < 0.1f   ? 'R'
+                    : at.g > 0.8f && at.r < 0.1f ? 'G'
+                    : at.r + at.g < 0.05f        ? '.'
+                                                 : '?';
+    if (is != '?' && (row.empty() || row.back() != is))
+      row += is;
+  }
+  EXPECT_EQ(row, ".R.G.R.G.R.");
 }
