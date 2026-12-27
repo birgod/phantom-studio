@@ -225,10 +225,16 @@ TEST_F(PhStereoCameraRender, TheEyesGoWithTheCamera) {
       PhQuaternionf(PhVector3f(0.3f, 1.0f, 0.2f).normalized(), 1.1f));
   const PhImage turned = stage.draw(PhStereoLayout::RightEye);
   ASSERT_TRUE(turned.isValid());
+  // A colour halfway between two steps may be rounded to either.
   int apart = 0;
   for (int y = 0; y < kHeight; ++y)
-    for (int x = 0; x < kWidth; ++x)
-      apart += at(turned, x, y) != at(straight, x, y);
+    for (int x = 0; x < kWidth; ++x) {
+      const Pixel is = at(turned, x, y), was = at(straight, x, y);
+      int most = 0;
+      for (size_t c = 0; c < 4; ++c)
+        most = std::max(most, std::abs(is[c] - was[c]));
+      apart += most > 1;
+    }
   // But for pixels an edge goes right through.
   EXPECT_LT(apart, 60);
 

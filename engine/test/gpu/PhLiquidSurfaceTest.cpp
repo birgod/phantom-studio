@@ -359,12 +359,18 @@ TEST_F(PhLiquidSurfaceTest, ItIsDrawnWithTheMaterial) {
            plain(PhColor(0.0f, 0.0f, 1.0f, 1.0f)));
   const PhImage image = pool.draw();
   ASSERT_TRUE(image.isValid());
-  int red = 0, blue = 0;
+  // How many there are of each other colour, and where the first of them is.
+  std::map<std::array<int, 4>, std::pair<int, std::array<int, 2>>> others;
   for (int y = 0; y < kSize; ++y)
     for (int x = 0; x < kSize; ++x) {
       const uint8_t *pixel = at(image, x, y);
-      red += pixel[0] == 255 && pixel[2] == 0;
-      blue += pixel[2] == 255 && pixel[0] == 0;
+      const bool isRed = pixel[0] == 255 && pixel[2] == 0;
+      const bool isBlue = pixel[2] == 255 && pixel[0] == 0;
+      if (!isRed && !isBlue)
+        ++others
+              .try_emplace({pixel[0], pixel[1], pixel[2], pixel[3]}, 0,
+                           std::array{x, y})
+              .first->second.first;
       const float across = std::max(std::abs(x + 0.5f - 0.5f * kSize),
                                     std::abs(y + 0.5f - 0.5f * kSize)) /
                            (0.5f * kSize);
@@ -374,7 +380,7 @@ TEST_F(PhLiquidSurfaceTest, ItIsDrawnWithTheMaterial) {
         EXPECT_EQ(int(pixel[2]), 255) << x << ", " << y;
       }
     }
-  EXPECT_EQ(red + blue, kSize * kSize);
+  EXPECT_TRUE(others.empty()) << testing::PrintToString(others);
   EXPECT_FALSE(pool.water->drawsInPass(PhRender3dPass::Transparent));
 }
 
