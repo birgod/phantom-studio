@@ -81,7 +81,7 @@ struct Moving {
   // Nothing for a component of another sort.
   std::function<std::optional<Keyed>(const PhComponent &)> keyed;
   // What stays as it is of one that is there already.
-  std::string kept;
+  std::vector<std::string> kept;
 };
 
 // What a step is made of, while the scene is as it will be.

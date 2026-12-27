@@ -42,6 +42,7 @@
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhShapePartLayerComponents.hpp>
+#include <scene/composite/components/PhShineLayerComponent.hpp>
 #include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
 #include <scene/composite/components/PhTextCounterLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
@@ -2393,6 +2394,75 @@ TEST_F(PhTimelineModelTest, ALayerIsWipedInAndOut) {
     commands->undo();
   settle();
   EXPECT_TRUE(wipes(layer).empty());
+  EXPECT_EQ(model.tracks().size(), 0);
+}
+
+// Light goes over it and is gone again, and another time as it was set up.
+TEST_F(PhTimelineModelTest, ALayerShines) {
+  using Shine = PhShineLayerComponent;
+  auto composite = std::make_shared<PhSceneComposite>();
+  auto *canvas = composite->createLayer("Canvas");
+  canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
+  auto *layer = canvas->createChild("Logo");
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  timeline->setAutoPlay(false);
+  canvas->addComponent(timeline);
+  ASSERT_TRUE(scenes->registerScene(sceneName, composite));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  ASSERT_NE(runtime, nullptr);
+  model.setCommandServer(commands);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector{canvas->id()}, PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  const auto shines = [&] {
+    std::vector<Shine *> all;
+    runtime->runTaskSync([&](PhScene &) {
+      for (PhComponent *each : layer->nodeComponents())
+        if (auto *shine = dynamic_cast<Shine *>(each))
+          all.push_back(shine);
+    });
+    return all;
+  };
+  const auto at = [&](double time) {
+    model.setPlayhead(time);
+    settle();
+  };
+  const QStringList target{QString::fromStdString(layer->id())};
+  const size_t steps = commands->cursorPosition();
+  at(1.0);
+  model.putShine({target[0], QString::fromStdString(canvas->id())});
+  settle();
+  EXPECT_EQ(commands->cursorPosition(), steps + 1);
+  ASSERT_EQ(shines().size(), 1u);
+  Shine *shine = shines()[0];
+  ASSERT_EQ(model.tracks().size(), 1);
+  EXPECT_EQ(model.tracks()[0].toMap()["name"].toString(), "Logo › Shine");
+  for (const auto &[time, seen] : {std::pair{0.0, false},
+                                   {1.0, false},
+                                   {1.5, true},
+                                   {2.0, false},
+                                   {3.0, false}}) {
+    at(time);
+    EXPECT_EQ(shine->shines(), seen) << time;
+  }
+
+  // While it is under way it begins anew.
+  runtime->runTaskSync([&](PhScene &) { shine->setWidth(0.1f); });
+  at(1.5);
+  model.putShine(target);
+  settle();
+  ASSERT_EQ(shines().size(), 1u);
+  EXPECT_FLOAT_EQ(shine->width(), 0.1f);
+  at(2.0);
+  EXPECT_NEAR(shine->progress(), 0.5f, 1e-3f);
+
+  commands->undo();
+  commands->undo();
+  settle();
+  EXPECT_TRUE(shines().empty());
   EXPECT_EQ(model.tracks().size(), 0);
 }
 

@@ -278,6 +278,8 @@ public:
   // PhWipeMotions.
   Q_INVOKABLE void putWipeMotion(const QString &motion,
                                  const QStringList &objectIds);
+  // Has a band of light go over layers (PhShineMotions).
+  Q_INVOKABLE void putShine(const QStringList &objectIds);
   // What that is offered for: several objects that are selected, without the
   // one the timeline is on; else what `track` animates; else the one selected.
   Q_INVOKABLE QStringList motionTargets(int track) const;

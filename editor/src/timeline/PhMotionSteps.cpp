@@ -317,8 +317,8 @@ void Making::put(PhScene &scene, PhObject *owner, PhTimeline &timeline,
   // The way it is to be set up; how far it is comes after.
   if (!isNew)
     for (const PhPropertyInfo &each : mover->typeInfo()->properties())
-      if (each.name() != moving.path && each.name() != moving.kept &&
-          !each.isReadOnly())
+      if (each.name() != moving.path && !each.isReadOnly() &&
+          std::ranges::find(moving.kept, each.name()) == moving.kept.end())
         settings.push_back({PhRef<PhObject>(mover), each.name(),
                             moving.component->getProperty(each.name())});
 

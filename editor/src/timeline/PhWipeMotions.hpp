@@ -3,6 +3,7 @@
 #include "common/PhEditorApi.hpp"
 #include "timeline/PhMotionPresets.hpp"
 #include "timeline/PhMotionSteps.hpp"
+#include <math/PhMatrix.hpp>
 #include <math/PhTween.hpp>
 #include <scene/composite/components/PhWipeLayerComponent.hpp>
 
@@ -43,6 +44,8 @@ PH_EDITOR_API const Motion *find(std::string_view id);
 // The layer that is, or that has, `object`; null when that is none a Wipe does
 // anything on.
 PH_EDITOR_API PhLayer *layerOf(PhObject &object);
+// Where it is in the canvas it is on: how that is shown is another matter.
+PH_EDITOR_API PhMatrix4f placeOf(const PhLayer &layer);
 // The Wipe for it, not on the layer yet and as it is before it begins. It goes
 // along the sides of the layer, by the one that is the nearest to its angle.
 PH_EDITOR_API std::shared_ptr<Wipe> wipeFor(const Motion &motion,

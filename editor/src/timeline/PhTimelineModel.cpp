@@ -9,6 +9,7 @@
 #include "timeline/PhKeyables.hpp"
 #include "timeline/PhMotionPresets.hpp"
 #include "timeline/PhShapeMotions.hpp"
+#include "timeline/PhShineMotions.hpp"
 #include "timeline/PhTextMotions.hpp"
 #include "timeline/PhTimelineEdits.hpp"
 #include "timeline/PhTimelineOwner.hpp"
@@ -1725,6 +1726,13 @@ void PhTimelineModel::putWipeMotion(const QString &motion,
     });
 }
 
+void PhTimelineModel::putShine(const QStringList &objectIds) {
+  putPlaced(objectIds, [](PhScene &scene, PhObject *owner, const auto &ids,
+                          double time, const std::string &name) {
+    return PhShineMotions::placed(scene, owner, ids, time, name);
+  });
+}
+
 void PhTimelineModel::setLoop(bool loop) {
   auto rt = runtime();
   if (!rt || !_cs)
@@ -2283,6 +2291,9 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
                            putWipeMotion(id, objectIds);
                          });
     }
+    if (hasLayers && kind == Emphasis)
+      sub->addAction(tr(PhShineMotions::kName), this,
+                     [this, objectIds] { putShine(objectIds); });
     sub->menuAction()->setVisible(!sub->isEmpty());
   }
   if (hasText) {

@@ -146,14 +146,16 @@ PhLayer *layerOf(PhObject &object) {
              : nullptr;
 }
 
+PhMatrix4f placeOf(const PhLayer &layer) {
+  for (const PhLayer *above = layer.parent(); above; above = above->parent())
+    if (above->getComponent<PhCanvasLayerComponent>())
+      return above->worldMatrix().inverse() * layer.worldMatrix();
+  return layer.worldMatrix();
+}
+
 std::shared_ptr<Wipe> wipeFor(const Motion &motion, const PhLayer &layer) {
   auto wipe = std::make_shared<Wipe>();
-  PhMatrix4f place = layer.worldMatrix();
-  for (const PhLayer *above = layer.parent(); above; above = above->parent())
-    if (above->getComponent<PhCanvasLayerComponent>()) {
-      place = above->worldMatrix().inverse() * place;
-      break;
-    }
+  const PhMatrix4f place = placeOf(layer);
   // Its way in the layer: that turned back, and mirrored back.
   const double a = place(0, 0), b = place(0, 1);
   const double c = place(1, 0), d = place(1, 1);
@@ -203,7 +205,7 @@ Placed placed(PhScene &scene, PhObject *owner,
                       .easing = PhTweenEasing::EaseInOutCubic,
                       .names = names(),
                       .keyed = keyedOf,
-                      .kept = "softness"},
+                      .kept = {"softness"}},
                      time, result.keys);
         }
         return !result.keys.empty();

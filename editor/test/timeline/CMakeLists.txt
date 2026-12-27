@@ -1,5 +1,6 @@
 add_executable(PhTimelineEditsTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhMotionPresetsTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhShineMotionsTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhTextMotionsTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhTimelineEditsTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhWipeMotionsTest.cpp)
