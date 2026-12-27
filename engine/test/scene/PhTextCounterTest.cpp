@@ -34,7 +34,9 @@ std::string fontOf(std::initializer_list<const char *> candidates) {
   return {};
 }
 
-// A text on a layer, in whatever font this computer has.
+// A text on a layer, in a font this computer has whose digits are as wide as
+// each other: a counter makes them so, and what it shows is compared with a
+// text that has none.
 class PhTextCounterTest : public ::testing::Test {
 protected:
   void SetUp() override {
@@ -42,7 +44,6 @@ protected:
         fontOf({"/usr/share/fonts/TTF/DejaVuSans.ttf",
                 "/usr/share/fonts/dejavu/DejaVuSans.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
                 "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
                 "/System/Library/Fonts/Supplemental/Arial.ttf",
                 "C:/Windows/Fonts/arial.ttf"});
