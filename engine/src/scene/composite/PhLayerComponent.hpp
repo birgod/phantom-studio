@@ -67,6 +67,9 @@ public:
   // it, in the same places. None: the rectangle. By this a click finds the
   // layer (PhLayer::isShownAt).
   virtual std::vector<PhVectorTransform> shownParts() const { return {}; }
+  // How far past them it may draw, in pixels of the layer: half of the line
+  // around it.
+  virtual float shownBeyond() const { return 0.0f; }
   // The frame around what it shows, in the same places, where the layer's
   // rectangle has nothing to do with where that is.
   virtual std::optional<PhLayerFrame> shownFrame() const {

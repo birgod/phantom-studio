@@ -8043,6 +8043,16 @@ type SceneComposite.WaveformLayerComponent : ControlLayerComponent
   property start: double [s]
   property viewEnd: double [s]
   property viewStart: double [s]
+type SceneComposite.WipeLayerComponent : LayerComponent
+  constructor()
+  property angle: float [deg]
+  property bands: int
+  property hasAngle: bool [readonly]
+  property kind: LayerWipeKind
+  property leaving: bool
+  property progress: float
+  property reverse: bool
+  property softness: float
 type SceneComposite.XyPadLayerComponent : ControlLayerComponent
   constructor()
   property initial: Vector2f
@@ -8444,6 +8454,7 @@ enum KeyInterp: Constant=0 Linear=1 Bezier=2 Auto=3 Eased=4 Handles=5
 enum KinematicJointType: Fixed=0 Revolute=1 Prismatic=2 Ball=3
 enum LayerBlendMode: Normal=0 Multiply=1 Screen=2 Overlay=3 Darken=4 Lighten=5 ColorDodge=6 ColorBurn=7 HardLight=8 SoftLight=9 Difference=10 Exclusion=11 Hue=12 Saturation=13 Color=14 Luminosity=15 Add=16 HardMix=17
 enum LayerMatteMode: None=0 Alpha=1 InvertedAlpha=2 Luma=3 InvertedLuma=4
+enum LayerWipeKind: Straight=0 Middle=1 Iris=2 Clock=3
 enum LayoutAlign: Start=0 Center=1 End=2 Stretch=3
 enum LayoutDirection: Row=0 Column=1 Grid=2
 enum LayoutPack: Start=0 Center=1 End=2 SpaceBetween=3

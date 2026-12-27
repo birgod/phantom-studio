@@ -16,6 +16,8 @@
 #include "scene/composite/components/PhGlowLayerComponent.hpp"
 #include "scene/composite/components/PhGroupLayerComponent.hpp"
 #include "scene/composite/components/PhMotionBlurLayerComponent.hpp"
+#include "scene/composite/components/PhRendererLayerComponent.hpp"
+#include "scene/composite/components/PhWipeLayerComponent.hpp"
 
 #include <algorithm>
 #include <array>
@@ -154,6 +156,7 @@ struct Ready {
   Area area;
   Taken matte;
   Taken under;
+  std::vector<PhPictureMix::Wipe> wipes;
 };
 
 // Pixels of a target, Y down.
@@ -290,7 +293,13 @@ public:
 
 private:
   static bool isSeenGroup(const Item &item) {
-    return item.group != nullptr && item.layer->opacity() > 0.0f;
+    return item.group != nullptr && item.layer->opacity() > 0.0f &&
+           std::ranges::none_of(
+               item.layer->allComponents(), [](const auto *component) {
+                 const auto *wipe =
+                     dynamic_cast<const PhWipeLayerComponent *>(component);
+                 return wipe && wipe->isEnabled() && wipe->leavesNothing();
+               });
   }
 
   Taken take(PhGpuSampleCount samples = PhGpuSampleCount::Count1) const {
@@ -419,6 +428,13 @@ private:
     _commands.setScissor({area.x0, area.y0, area.width(), area.height()});
     PhPictureMix::Mix mix;
     mix.picture = ready.picture.get();
+    // One that adds its light does so as well while it is wiped.
+    if (!ready.wipes.empty() && !ready.group->how)
+      if (const auto *own =
+              ready.group->layer
+                  ->getEnabledComponent<PhRendererLayerComponent>();
+          own && own->blendMode() == PhBlendMode2d::Additive)
+        mix.blend = PhPictureMix::Blend::Add;
     mix.opacity = ready.group->layer->opacity();
     if (const auto *how = ready.group->how) {
       mix.blend = how->blendMode();
@@ -428,6 +444,7 @@ private:
       }
     }
     mix.under = ready.under.get();
+    mix.wipes = ready.wipes;
     PhPictureMix::draw(_commands, mix, _format, _samples);
     _commands.setScissor(
         {0, 0, static_cast<int>(_width), static_cast<int>(_height)});
@@ -494,6 +511,116 @@ private:
             static_cast<double>(_height)};
   }
 
+  // What of `items` there is to be seen, as far as they say, in the places
+  // `inside` takes the scene's to.
+  Box shownOf(const std::vector<Item> &items,
+              const Eigen::Matrix3d &inside) const {
+    Box box;
+    const auto include = [&](const Box &part) {
+      if (!part.isEmpty())
+        for (const Eigen::Vector2d &corner : part.corners())
+          box.include(corner);
+    };
+    for (const Item &item : items) {
+      if (item.group) {
+        include(shownOf(*item.group, inside, true));
+        continue;
+      }
+      double beyond = 0.0;
+      bool draws = false;
+      for (const auto *component : item.layer->allComponents())
+        if (component->isEnabled()) {
+          draws = draws || component->draws2d();
+          beyond = std::max<double>(beyond, component->shownBeyond());
+        }
+      if (!draws)
+        continue;
+      const Eigen::Matrix3d world = flat(item.layer->worldMatrix());
+      for (const PhVectorTransform &part : item.layer->shownParts()) {
+        Eigen::Matrix3d to;
+        to << part[0], part[2], part[4], part[1], part[3], part[5], 0.0, 0.0,
+            1.0;
+        const auto more = [&](int side) {
+          const double length = to.col(side).norm();
+          return length > 1e-9 ? beyond * world.col(side).norm() / length : 0.0;
+        };
+        const double x = more(0), y = more(1);
+        Box own;
+        for (const Eigen::Vector2d &corner :
+             Box{-x, -y, 1.0 + x, 1.0 + y}.corners())
+          own.include((inside * to * corner.homogeneous()).head<2>());
+        include(own);
+      }
+    }
+    return box;
+  }
+  Box shownOf(const Group &group, const Eigen::Matrix3d &inside,
+              bool withGlow) const {
+    Box box = shownOf(group.items, inside);
+    if (box.isEmpty())
+      return box;
+    const auto grow = [&](double by, const Eigen::Matrix3d &to) {
+      by *= std::sqrt(std::abs(to.topLeftCorner<2, 2>().determinant()));
+      if (std::isfinite(by))
+        box = {box.left - by, box.top - by, box.right + by, box.bottom + by};
+    };
+    const PhLayer &layer = *group.layer;
+    if (const auto *blur = layer.getEnabledComponent<PhBlurLayerComponent>())
+      grow(3.0 * blur->sigma(), inside * flat(layer.worldMatrix()));
+    if (const auto *glow = layer.getEnabledComponent<PhGlowLayerComponent>();
+        withGlow && glow && glow->glows())
+      grow(kGlowReach * _height, inside * flat(_toPixels).inverse());
+    using Matte = PhPictureMix::Matte;
+    const Matte mode = group.isCut ? group.how->matteMode() : Matte::None;
+    if (mode != Matte::Alpha && mode != Matte::Luma)
+      return box;
+    const Box within = box.within(shownOf(group.matte, inside));
+    return within.isEmpty() ? box : within;
+  }
+
+  // The edges on their way over a group.
+  std::vector<PhPictureMix::Wipe> wipesOf(const Group &group) const {
+    std::vector<PhPictureMix::Wipe> wipes;
+    const PhLayer &layer = *group.layer;
+    Box box;
+    Eigen::Matrix3d fromPixels;
+    for (const auto *component : layer.allComponents()) {
+      const auto *wipe = dynamic_cast<const PhWipeLayerComponent *>(component);
+      if (!wipe || !wipe->isEnabled() || wipe->leavesAll())
+        continue;
+      if (wipes.empty()) {
+        const Eigen::Matrix3d world = flat(layer.worldMatrix());
+        fromPixels = (flat(_toPixels) * world).inverse();
+        // Too small to be seen.
+        if (!fromPixels.allFinite())
+          return wipes;
+        box = shownOf(group, world.inverse(), false);
+        if (box.isEmpty()) {
+          const PhRectf own = layer.localBounds();
+          box = {own.min().x(), own.min().y(), own.max().x(), own.max().y()};
+        }
+        // From the middle.
+        fromPixels(0, 2) -= (box.left + box.right) * 0.5;
+        fromPixels(1, 2) -= (box.top + box.bottom) * 0.5;
+      }
+      PhPictureMix::Wipe made;
+      made.kind = wipe->kind();
+      for (int i = 0; i < 6; ++i)
+        made.place[static_cast<size_t>(i)] =
+            static_cast<float>(fromPixels(i / 3, i % 3));
+      made.width = static_cast<float>(box.right - box.left);
+      made.height = static_cast<float>(box.bottom - box.top);
+      made.angle = wipe->angle();
+      made.progress = wipe->progress();
+      made.softness = wipe->softness();
+      made.bands = wipe->bands();
+      made.isReversed = wipe->reverse();
+      made.isLeaving = wipe->leaving();
+      wipes.push_back(made);
+    }
+    return wipes;
+  }
+
   // Whether a glow is worked out in it, whose reach goes by the size of the
   // picture.
   static bool glows(const Group &group) {
@@ -505,8 +632,8 @@ private:
   }
 
   // The group's own work on its picture, but for what is done as it is put over
-  // what is under it.
-  void finish(const Group &group, Taken &picture, Area &area) {
+  // what is under it. Answers whether its wipes are among that.
+  bool finish(const Group &group, Taken &picture, Area &area) {
     const auto pass = [&](const auto &work) {
       Taken into = take();
       if (!into || !work(*picture, *into))
@@ -521,17 +648,27 @@ private:
           return PhPictureMix::blur(_commands, from, into, sigma);
         });
     if (auto *glow = group.layer->getEnabledComponent<PhGlowLayerComponent>();
-        glow && glow->glows())
+        glow && glow->glows()) {
+      // Only what is there shines.
+      const bool isWiped = cut(group, false, true, picture);
       pass([&](PhGpuTexture &from, PhGpuTexture &into) {
         return glow->render(_commands, from, into);
       });
+      return isWiped;
+    }
+    return false;
   }
 
-  // Cut out by a matte that moves with it.
-  bool cut(const Group &group, Taken &picture) {
-    Taken matte = pictureIn(group.layer, group.matte);
+  // Cut out by a matte that moves with it, and by its wipes.
+  bool cut(const Group &group, bool byMatte, bool byWipes, Taken &picture) {
+    std::vector<PhPictureMix::Wipe> wipes;
+    if (byWipes)
+      wipes = wipesOf(group);
+    if (!byMatte && wipes.empty())
+      return true;
+    Taken matte = byMatte ? pictureIn(group.layer, group.matte) : nullptr;
     Taken into = take();
-    if (!matte || !into)
+    if ((byMatte && !matte) || !into)
       return false;
     PhGpuColorTargetInfo color;
     color.texture = into.get();
@@ -541,8 +678,10 @@ private:
       return false;
     PhPictureMix::Mix mix;
     mix.picture = picture.get();
-    mix.matteMode = group.how->matteMode();
+    if (byMatte)
+      mix.matteMode = group.how->matteMode();
     mix.matte = matte.get();
+    mix.wipes = wipes;
     PhPictureMix::draw(_commands, mix, _format, PhGpuSampleCount::Count1);
     _commands.endRenderPass();
     picture = std::move(into);
@@ -568,7 +707,8 @@ private:
       ready.picture = pictureOf(group.items, &ready.area);
       if (!ready.picture)
         return std::nullopt;
-      finish(group, ready.picture, ready.area);
+      if (!finish(group, ready.picture, ready.area))
+        ready.wipes = wipesOf(group);
     }
     // One elsewhere has nothing to do with how this one moves.
     if (group.isCut && !isCut &&
@@ -579,7 +719,7 @@ private:
   }
 
   // The picture of a group drawn out along its way, and cut out before that by
-  // a matte that comes along.
+  // its wipes and a matte that comes along.
   Taken drawSmeared(const Group &group, const Smear &smear, bool isCutWithin,
                     Area &area) {
     const Box bounds = boundsOf(group.items);
@@ -629,8 +769,8 @@ private:
     Taken picture = by->pictureIn(group.layer, group.items, &area);
     if (!picture)
       return nullptr;
-    by->finish(group, picture, area);
-    if (isCutWithin && !by->cut(group, picture))
+    const bool isWiped = by->finish(group, picture, area);
+    if (!by->cut(group, isCutWithin, !isWiped, picture))
       return nullptr;
     if (way < kLeastWay)
       return picture;
@@ -728,6 +868,8 @@ private:
         .cut(on);
   }
 
+  // About how far a glow is seen, as a part of the height of the picture.
+  static constexpr double kGlowReach = 0.08;
   // Shorter ways, in pixels, are none.
   static constexpr double kLeastWay = 0.25;
 

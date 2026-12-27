@@ -26,6 +26,36 @@ enum class Matte : uint8_t { None, Alpha, InvertedAlpha, Luma, InvertedLuma };
 // the pass draws on.
 PH_API bool readsUnder(Blend blend);
 
+// Where in a picture a pixel of another is taken from: x and y of the pixel,
+// and 1, by the first three for x and by the others for y, in pixels of both.
+using Place = std::array<float, 6>;
+
+// An edge on its way over a picture: what it has passed is there, or is gone.
+// Its numbers are the shader's (picture_mix.frag.hlsl).
+struct Wipe {
+  enum class Kind : uint8_t {
+    Straight, // from one side to the other
+    Middle,   // two, from the middle to both sides
+    Iris,     // a circle around the middle
+    Clock,    // a hand that goes round, to the right
+  };
+  Kind kind = Kind::Straight;
+  // From a pixel to how far that is from the middle of what is wiped, in any
+  // unit, Y up; and how large that is.
+  Place place{1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+  float width = 1.0f;
+  float height = 1.0f;
+  // Which way it goes, or where a Clock begins, in degrees counterclockwise
+  // from the right.
+  float angle = 0.0f;
+  float progress = 1.0f; // 0..1
+  float softness = 0.0f; // 0..1: all of the way
+  int bands = 1;         // as many of them one behind the other
+  bool isReversed = false;
+  bool isLeaving = false; // what it has passed is gone
+};
+constexpr size_t kMostWipes = 4;
+
 struct Mix {
   PhGpuTexture *picture = nullptr;
   float opacity = 1.0f;
@@ -33,6 +63,7 @@ struct Mix {
   Matte matteMode = Matte::None;
   PhGpuTexture *matte = nullptr; // for any but None
   PhGpuTexture *under = nullptr; // for one that readsUnder()
+  std::span<const Wipe> wipes;   // the first kMostWipes of them
 };
 
 // Into the open pass, whose viewport is all of its target. False when it was
@@ -46,9 +77,6 @@ PH_API bool draw(PhGpuCommandBuffer &commands, const Mix &mix,
 PH_API bool blur(PhGpuCommandBuffer &commands, PhGpuTexture &source,
                  PhGpuTexture &target, float sigma);
 
-// Where in a picture a pixel of another is taken from: x and y of the pixel,
-// and 1, by the first three for x and by the others for y, in pixels of both.
-using Place = std::array<float, 6>;
 constexpr size_t kMostMoments = 32;
 
 // Puts `source` over all of `target` as it was at several moments, each as much

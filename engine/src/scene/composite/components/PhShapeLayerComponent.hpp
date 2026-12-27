@@ -164,6 +164,7 @@ public:
   std::span<const Overlay> overlays() const override;
   std::span<const Copy> copies() const override;
   std::vector<PhVectorTransform> shownParts() const override;
+  float shownBeyond() const override { return lineWidth() * 0.5f; }
   bool isPaths() const override;
   void drawPaths(PhVectorCanvas2d &canvas, const PhVectorTransform &places,
                  const Look &look) const override;

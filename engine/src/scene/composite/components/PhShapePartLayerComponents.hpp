@@ -103,6 +103,7 @@ public:
   // As the line of the shape, which may also be of a gradient.
   float lineWidth() const;
   void setLineWidth(float width);
+  float shownBeyond() const override { return lineWidth() * 0.5f; }
   Fill paint() const;
   void setPaint(Fill paint);
   bool hasGradient() const;

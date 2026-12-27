@@ -15,9 +15,19 @@ SamplerState underSampler : register(s2, space2);
 cbuffer MixBlock : register(b0, space3)
 {
     int4 how;     // PhPictureMix::Matte, PhVectorCanvas2d::Blend, z: 1 when all
-                  // of them hold linear light
+                  // of them hold linear light, w: how many wipes there are
     float4 share; // x: opacity
+    // Of each wipe (PhPictureMix::Wipe) four: x and y from its middle by a
+    // pixel's, with its progress and its softness behind them; its direction,
+    // as long as makes one of its way, the same of a circle's radius, how many
+    // bands there are; its kind, and 1 when it is reversed and when it leaves.
+    float4 wipes[16];
 };
+
+static const int kMiddle = 1;
+static const int kIris = 2;
+static const int kClock = 3;
+static const float kTurn = 6.28318531;
 
 float3 straight(float4 color)
 {
@@ -38,6 +48,68 @@ float shareLeft(float4 by)
     }
 }
 
+// How much of a place is there, whose turn comes at `turn` of the way.
+float passed(float turn, float progress, float soft)
+{
+    return saturate((progress * (1.0 + soft) - turn) / soft);
+}
+
+float wiped(int index, float2 pixel)
+{
+    const float4 toX = wipes[index * 4], toY = wipes[index * 4 + 1];
+    const float4 way = wipes[index * 4 + 2], as = wipes[index * 4 + 3];
+    const int kind = (int)as.x;
+    const float2 at = float2(dot(toX.xyz, float3(pixel, 1.0)),
+                             dot(toY.xyz, float3(pixel, 1.0)));
+    // When its turn comes, 0 to 1, and which way that goes how fast.
+    float turn;
+    float2 grows;
+    if (kind == kIris)
+    {
+        const float away = length(at);
+        turn = away * way.z;
+        grows = at / max(away, 1e-6) * way.z;
+    }
+    else if (kind == kClock)
+    {
+        const float2 hand = float2(dot(at, way.xy), at.x * way.y - at.y * way.x);
+        turn = frac(any(at != 0.0) ? atan2(hand.y, hand.x) / kTurn : 0.0);
+        grows = float2(at.y, -at.x) / (max(dot(at, at), 1e-6) * kTurn);
+    }
+    else
+    {
+        turn = dot(at, way.xy);
+        grows = way.xy;
+        if (kind == kMiddle)
+        {
+            turn = abs(turn) * 2.0;
+            grows *= 2.0;
+        }
+        else
+            turn += 0.5;
+    }
+    if (as.y > 0.5)
+        turn = 1.0 - turn;
+    const float bands = way.w;
+    const float wide =
+        clamp(length(grows.x * toX.xy + grows.y * toY.xy) * bands, 1e-5, 1.0);
+    turn *= bands;
+    // Round about, the last one goes on with the first.
+    const bool isRound = kind == kClock;
+    const float band =
+        isRound ? floor(turn) : clamp(floor(turn), 0.0, bands - 1.0);
+    turn -= band;
+    const float soft = max(toY.w, wide);
+    float share = passed(turn, toX.w, soft);
+    // Where a band meets the next one a pixel is of both.
+    const float past = turn < 0.5 ? turn : turn - 1.0;
+    if (abs(past) < 0.5 * wide &&
+        (isRound || (turn < 0.5 ? band > 0.0 : band < bands - 1.0)))
+        share = lerp(passed(1.0, toX.w, soft), passed(0.0, toX.w, soft),
+                     past / wide + 0.5);
+    return as.z > 0.5 ? 1.0 - share : share;
+}
+
 struct Input
 {
     float2 uv : TEXCOORD0;
@@ -50,6 +122,8 @@ float4 main(Input input) : SV_Target
     float4 color = picture.Load(at) * share.x;
     if (how.x != 0)
         color *= shareLeft(matte.Load(at));
+    for (int i = 0; i < how.w; ++i)
+        color *= wiped(i, input.position.xy);
 #ifdef PH_PICTURE_BLEND
     // What nothing lies on keeps its smooth edges.
     if (color.a <= 0.0 && max(color.r, max(color.g, color.b)) <= 0.0)

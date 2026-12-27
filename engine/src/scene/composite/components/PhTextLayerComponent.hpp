@@ -111,6 +111,7 @@ public:
 
   // Its letters, where something moves them.
   std::vector<PhVectorTransform> shownParts() const override;
+  float shownBeyond() const override { return outlineWidth() * 0.5f; }
   // Around the letters along a path.
   std::optional<PhLayerFrame> shownFrame() const override;
 

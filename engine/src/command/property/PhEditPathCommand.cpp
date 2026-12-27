@@ -20,6 +20,7 @@
 #include "scene/composite/components/PhShapeModifierLayerComponents.hpp"
 #include "scene/composite/components/PhShapePartLayerComponents.hpp"
 #include "scene/composite/components/PhTimelineLayerComponent.hpp"
+#include "scene/composite/components/PhWipeLayerComponent.hpp"
 
 #include <algorithm>
 #include <array>
@@ -90,12 +91,12 @@ bool isOfAShape(const PhLayerComponent &component) {
     return (dynamic_cast<const Types *>(&component) || ...);
   };
   return component.hasFlag(PhComponentFlag::EditorOnly) ||
-         isAny.template
-         operator()<PhShapeLayerComponent, PhShapePartLayerComponent,
-                    PhShapeModifierLayerComponent, PhRendererLayerComponent,
-                    PhGroupLayerComponent, PhBlurLayerComponent,
-                    PhGlowLayerComponent, PhMotionBlurLayerComponent,
-                    PhTimelineLayerComponent, PhAnimationLayerComponent>();
+         isAny.template operator()<
+             PhShapeLayerComponent, PhShapePartLayerComponent,
+             PhShapeModifierLayerComponent, PhRendererLayerComponent,
+             PhGroupLayerComponent, PhBlurLayerComponent, PhGlowLayerComponent,
+             PhMotionBlurLayerComponent, PhWipeLayerComponent,
+             PhTimelineLayerComponent, PhAnimationLayerComponent>();
 }
 
 // A place in the layer, 0 to 1 across it, that is to stay where it is.
