@@ -54,6 +54,30 @@ private:
   std::unique_ptr<Impl> _impl;
 };
 
+// The same of the points of a mesh that bends: by its bones, its blend shapes,
+// a cloth, or what changes it before it is drawn.
+class PH_API PhBendTrack {
+public:
+  PhBendTrack();
+  ~PhBendTrack();
+
+  PhBendTrack(const PhBendTrack &) = delete;
+  PhBendTrack &operator=(const PhBendTrack &) = delete;
+
+  // As PhMotionTrack's, outside of any pass. Null while there is none. ⚠️ One
+  // that is then made of other triangles is another mesh, and came from
+  // nowhere.
+  bool step(PhGpuCommandBuffer &commands, double time, double before,
+            const PhMesh3dResource *now);
+  // The vertices they were, as many and in the same order. After a step() that
+  // was true.
+  PhGpuBuffer *previous() const;
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};
+
 // A view and what it was before.
 struct PhMotionView {
   PhMatrix4f viewProjection = PhMatrix4f::Identity();
@@ -66,13 +90,15 @@ struct PhMotionView {
 inline constexpr PhGpuTextureFormat PhMotionFormat =
     PhGpuTextureFormat::RGBA16F;
 
-// How far each point of a mesh came in the picture, into the pass that is open.
-// Lines and points have none. ⚠️ Holes and moved vertices of a material are not
+// How far each point of a mesh came in the picture, into the pass that is open,
+// with the vertices it had before where it bent (PhBendTrack::previous). Lines
+// and points have none. ⚠️ Holes and moved vertices of a material are not
 // in it: such a point is told by its distance, which is another's.
 PH_API void phDrawMeshMotion(PhGpuCommandBuffer &commands,
                              const PhMesh3dResource::View &mesh,
                              const PhMotionView &view, const PhMatrix4f &model,
-                             const PhMatrix4f &previousModel);
+                             const PhMatrix4f &previousModel,
+                             PhGpuBuffer *previousVertices = nullptr);
 // All the copies `placements` says at once.
 PH_API void phDrawMeshMotion(PhGpuCommandBuffer &commands,
                              const PhMesh3dResource::View &mesh,

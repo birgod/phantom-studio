@@ -31,18 +31,20 @@ struct Cache {
     std::unique_ptr<PhGpuShader> shader;
     std::unique_ptr<PhGpuPipeline> pipeline;
   };
-  std::array<Made, 2> all; // of one, of placed copies
+  std::array<Made, 3> all; // by Kind
   PhGpuServer *teardownServer = nullptr;
 };
+
+enum Kind : uint8_t { One, Placed, Bent };
 
 Cache &cache() {
   static Cache all;
   return all;
 }
 
-PhGpuPipeline *pipeline(bool placed) {
+PhGpuPipeline *pipeline(Kind kind) {
   Cache &kept = cache();
-  Cache::Made &made = kept.all[placed];
+  Cache::Made &made = kept.all[kind];
   if (made.pipeline && made.pipeline->isValid())
     return made.pipeline.get();
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
@@ -58,13 +60,14 @@ PhGpuPipeline *pipeline(bool placed) {
 
   auto shader = server->device()->newShader();
   if (!shader->loadVertexBytecodeFromFile(
-          placed ? "exe://shader/mesh_motion_placed.vert.spv"
-                 : "exe://shader/mesh_motion.vert.spv") ||
+          kind == Placed ? "exe://shader/mesh_motion_placed.vert.spv"
+          : kind == Bent ? "exe://shader/mesh_motion_bent.vert.spv"
+                         : "exe://shader/mesh_motion.vert.spv") ||
       !shader->loadFragmentBytecodeFromFile(
           "exe://shader/mesh_motion.frag.spv"))
     return nullptr;
   shader->setVertexUniformBufferCount(1);
-  shader->setVertexStorageBufferCount(placed ? 2 : 0);
+  shader->setVertexStorageBufferCount(kind == Placed ? 2 : 0);
   shader->setFragmentUniformBufferCount(0);
   if (!shader->create() || !shader->isValid())
     return nullptr;
@@ -89,6 +92,13 @@ PhGpuPipeline *pipeline(bool placed) {
   position.format = PhGpuVertexFormat::Float3;
   position.offset = offsetof(PhMesh3d::Vertex, position);
   desc.vertexAttributes.push_back(position);
+  if (kind == Bent) {
+    vertices.binding = 1;
+    desc.vertexBindings.push_back(vertices);
+    position.location = 1;
+    position.binding = 1;
+    desc.vertexAttributes.push_back(position);
+  }
   auto pipeline = server->device()->newPipeline();
   pipeline->setDescriptor(desc);
   if (!pipeline->create())
@@ -206,19 +216,133 @@ PhMeshPlacements PhPlacementTrack::previous() const {
 
 uint32_t PhPlacementTrack::shift() const { return _impl->shift; }
 
+struct PhBendTrack::Impl {
+  // The mesh at one moment.
+  struct Kept {
+    const PhMesh3dResource *of = nullptr;
+    uint64_t version = 0;
+    PhMesh3dResource::View view;
+    // Of one that the GPU bends, into the same vertices every time.
+    std::unique_ptr<PhGpuBuffer> copy;
+    double time = 0.0;
+    bool isThere = false;
+
+    bool isOf(const PhMesh3dResource &mesh) const {
+      return isThere && of == &mesh && version == mesh.version();
+    }
+  };
+  Kept now;
+  Kept previous;
+  bool isBent = false;
+
+  static void keep(PhGpuCommandBuffer &commands, const PhMesh3dResource &mesh,
+                   double time, Kept &into);
+  // Whether each vertex of one is that of the other elsewhere.
+  static bool isAlike(const PhMesh3dResource::View &a,
+                      const PhMesh3dResource::View &b);
+};
+
+PhBendTrack::PhBendTrack() : _impl(std::make_unique<Impl>()) {}
+PhBendTrack::~PhBendTrack() = default;
+
+void PhBendTrack::Impl::keep(PhGpuCommandBuffer &commands,
+                             const PhMesh3dResource &mesh, double time,
+                             Kept &into) {
+  into.of = &mesh;
+  into.version = mesh.version();
+  into.time = time;
+  into.isThere = true;
+  into.view = {};
+  // One of a file does not bend, and what is held here could not be let go.
+  if (mesh.canReleaseContent() || mesh.needsOwnerContent())
+    return;
+  const PhMesh3dResource::View view = mesh.view();
+  if (view.isGpuWritten()) {
+    const PhGpuBuffer *const from = view.vertexBuffer();
+    if (!from || !from->isValid())
+      return;
+    if (!into.copy || into.copy->size() != from->size()) {
+      into.copy.reset();
+      auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+      if (!server || !server->device())
+        return;
+      auto made = server->device()->newBuffer();
+      made->setType(PhGpuBufferType::Vertex);
+      made->setUsage(PhGpuBufferUsage::Static);
+      made->setSize(from->size());
+      if (!made->create())
+        return;
+      into.copy = std::move(made);
+    }
+    if (!commands.copyBuffer(*from, *into.copy, from->size()))
+      return;
+  }
+  into.view = view;
+}
+
+bool PhBendTrack::Impl::isAlike(const PhMesh3dResource::View &a,
+                                const PhMesh3dResource::View &b) {
+  if (!a || !b)
+    return false;
+  const PhMesh3d &one = a.mesh(), &other = b.mesh();
+  if (&one == &other)
+    return true;
+  const PhByteArray &first = one.indexData(), &second = other.indexData();
+  return one.vertexCount() == other.vertexCount() &&
+         one.topology() == other.topology() && first.size() == second.size() &&
+         (first.empty() ||
+          std::memcmp(first.data(), second.data(), first.size()) == 0);
+}
+
+bool PhBendTrack::step(PhGpuCommandBuffer &commands, double time, double before,
+                       const PhMesh3dResource *now) {
+  Impl &own = *_impl;
+  if (!now || (own.now.isThere && time < own.now.time)) {
+    own.now.isThere = own.previous.isThere = own.isBent = false;
+    own.now.view = own.previous.view = {};
+    if (!now)
+      return false;
+  }
+  if (!own.now.isThere || time > own.now.time) {
+    own.isBent = false;
+    if (own.now.isOf(*now)) {
+      // As it was: the same one says both.
+      own.now.time = time;
+      own.previous.isThere = false;
+      own.previous.view = {};
+    } else {
+      std::swap(own.previous, own.now);
+      Impl::keep(commands, *now, time, own.now);
+      own.isBent = own.previous.isThere && own.previous.of == now &&
+                   Impl::isAlike(own.previous.view, own.now.view);
+    }
+  }
+  return own.isBent && own.previous.time == before;
+}
+
+PhGpuBuffer *PhBendTrack::previous() const {
+  const Impl::Kept &kept = _impl->previous;
+  if (!kept.isThere || !kept.view)
+    return nullptr;
+  return kept.view.isGpuWritten() ? kept.copy.get() : kept.view.vertexBuffer();
+}
+
 namespace {
 
 void drawMotion(PhGpuCommandBuffer &commands,
                 const PhMesh3dResource::View &mesh, const PhMotionView &view,
                 const PhMatrix4f &model, const PhMatrix4f &previousModel,
                 const PhMeshPlacements *placements,
-                const PhPlacementTrack *track) {
+                const PhPlacementTrack *track, PhGpuBuffer *previousVertices) {
   if (!mesh || mesh.mesh().topology() != PhMesh3d::Topology::Triangles)
     return;
   auto *vertices = mesh.vertexBuffer();
   auto *indices = mesh.indexBuffer();
-  PhGpuPipeline *drawing =
-      vertices && indices ? pipeline(placements != nullptr) : nullptr;
+  PhGpuPipeline *drawing = vertices && indices
+                               ? pipeline(placements         ? Placed
+                                          : previousVertices ? Bent
+                                                             : One)
+                               : nullptr;
   if (!drawing)
     return;
 
@@ -236,6 +360,8 @@ void drawMotion(PhGpuCommandBuffer &commands,
 
   commands.bindGraphicsPipeline(*drawing);
   commands.bindVertexBuffer(0, *vertices, 0);
+  if (previousVertices && !placements)
+    commands.bindVertexBuffer(1, *previousVertices, 0);
   commands.bindIndexBuffer(*indices, 0, false);
   uint32_t count = 1;
   if (placements) {
@@ -263,8 +389,10 @@ void drawMotion(PhGpuCommandBuffer &commands,
 void phDrawMeshMotion(PhGpuCommandBuffer &commands,
                       const PhMesh3dResource::View &mesh,
                       const PhMotionView &view, const PhMatrix4f &model,
-                      const PhMatrix4f &previousModel) {
-  drawMotion(commands, mesh, view, model, previousModel, nullptr, nullptr);
+                      const PhMatrix4f &previousModel,
+                      PhGpuBuffer *previousVertices) {
+  drawMotion(commands, mesh, view, model, previousModel, nullptr, nullptr,
+             previousVertices);
 }
 
 void phDrawMeshMotion(PhGpuCommandBuffer &commands,
@@ -273,5 +401,5 @@ void phDrawMeshMotion(PhGpuCommandBuffer &commands,
                       const PhMeshPlacements &placements,
                       const PhPlacementTrack &track) {
   drawMotion(commands, mesh, view, PhMatrix4f::Identity(),
-             PhMatrix4f::Identity(), &placements, &track);
+             PhMatrix4f::Identity(), &placements, &track, nullptr);
 }

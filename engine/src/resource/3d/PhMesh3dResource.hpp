@@ -64,6 +64,9 @@ public:
     // PhMesh3d::secondTexCoords; null where the mesh has none.
     PhGpuBuffer *secondTexCoordBuffer() const;
     bool isGpuReady() const;
+    // A compute shader may write its vertices, over those that are there
+    // (setGpuWritable). mesh() does not have them.
+    bool isGpuWritten() const;
 
     // Triangles the GPU made, which alone knows how many: `arguments` say it
     // (PhGpuCommandBuffer::drawIndexedIndirect). mesh() is empty then. ⚠️ The

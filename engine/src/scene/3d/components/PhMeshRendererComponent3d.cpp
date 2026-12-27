@@ -370,6 +370,8 @@ struct PhMeshRendererComponent3d::Impl {
   }
 
   PhMotionTrack motion;
+  PhBendTrack bend;
+  bool isBent = false; // by the last takeMotion3d
 
   bool castShadows = true;
   bool receiveShadows = true;
@@ -877,17 +879,23 @@ uint64_t PhMeshRendererComponent3d::depthSignature() const {
   return signature;
 }
 
-bool PhMeshRendererComponent3d::takeMotion3d(PhGpuCommandBuffer &, double time,
-                                             double previousTime) {
-  return node() &&
-         _impl->motion.step(time, previousTime, node()->worldMatrix());
+bool PhMeshRendererComponent3d::takeMotion3d(PhGpuCommandBuffer &commandBuffer,
+                                             double time, double previousTime) {
+  if (!node())
+    return false;
+  const bool isMoved =
+      _impl->motion.step(time, previousTime, node()->worldMatrix());
+  _impl->isBent = _impl->bend.step(commandBuffer, time, previousTime,
+                                   _impl->resolveMesh(*this));
+  return isMoved || _impl->isBent;
 }
 
 void PhMeshRendererComponent3d::renderMotion3d(
     PhGpuCommandBuffer &commandBuffer, const PhMotionView &view) {
   if (PhMesh3dResource *mesh = node() ? _impl->resolveMesh(*this) : nullptr)
     phDrawMeshMotion(commandBuffer, mesh->view(), view, node()->worldMatrix(),
-                     _impl->motion.previous());
+                     _impl->motion.previous(),
+                     _impl->isBent ? _impl->bend.previous() : nullptr);
 }
 
 void PhMeshRendererComponent3d::renderDepth3d(

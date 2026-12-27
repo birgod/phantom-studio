@@ -1,5 +1,6 @@
 // A mesh that moved, for how far each point of it did in the picture
-// (PhMeshMotion). With PH_PLACED all the copies of it a compute shader placed.
+// (PhMeshMotion). With PH_PLACED all the copies of it a compute shader placed,
+// with PH_BENT one whose points were elsewhere in it before.
 
 #ifdef PH_PLACED
 #include "placements.hlsli"
@@ -19,6 +20,9 @@ cbuffer MotionBlock : register(b0, space1)
 struct Input
 {
     float3 position : TEXCOORD0;
+#ifdef PH_BENT
+    float3 before : TEXCOORD1;
+#endif
 #ifdef PH_PLACED
     uint instanceId : SV_InstanceID;
 #endif
@@ -36,6 +40,9 @@ Output main(Input input)
 {
     float4 at = float4(input.position, 1.0);
     float4 was = at;
+#ifdef PH_BENT
+    was = float4(input.before, 1.0);
+#endif
     Output output;
 #ifdef PH_PLACED
     const Placement placement = placementOf(input.instanceId);

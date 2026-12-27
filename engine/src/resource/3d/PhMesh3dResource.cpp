@@ -174,6 +174,10 @@ bool PhMesh3dResource::View::isGpuReady() const {
   return _arguments || (_geometry && _geometry->gpuReady);
 }
 
+bool PhMesh3dResource::View::isGpuWritten() const {
+  return _arguments || (_geometry && _geometry->gpuWritable);
+}
+
 PhMesh3dResource::PhMesh3dResource() : _impl(std::make_unique<Impl>()) {
   setMesh(nullptr);
 }

@@ -13,6 +13,7 @@
 #include <render/PhPostEffects.hpp>
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhSkin3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <resource/color/PhColorLutResource.hpp>
@@ -32,6 +33,7 @@
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhMotionBlurComponent3d.hpp>
 #include <scene/3d/components/PhPanoramicCameraComponent3d.hpp>
+#include <scene/3d/components/PhSkinComponent3d.hpp>
 #include <scene/3d/components/PhViewTransformComponent3d.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
@@ -1087,6 +1089,95 @@ TEST_F(PhPostEffectsRender, MotionBlurOfWhatMovesByItself) {
   stage.ball({0.0f, 0.0f, 5.0f}, 0.4f, PhColor(0.0f, 1.0f, 0.0f, 1.0f));
   const PhImage covered = stage.drawAt(2.0);
   EXPECT_LT(difference(covered, moveBall(3.0)), 3);
+}
+
+// What bends goes as far as what moves: by its vertices, which others take the
+// place of, or by its bones, on the GPU or not.
+TEST_F(PhPostEffectsRender, MotionBlurOfWhatBends) {
+  enum class By { Node, Vertices, Bones, BonesOnCpu };
+  struct Bending : MovingStage {
+    By by;
+    PhNode3d *ball = nullptr, *bone = nullptr;
+    std::shared_ptr<PhMesh3d> rest =
+        PhPrimitiveMesh3d::makeSphereGeometry(0.2f, 24, 16);
+    std::shared_ptr<PhSkinComponent3d> skin;
+
+    explicit Bending(By how) : by(how) {
+      ball = MovingStage::ball({0.0f, 0.0f, 10.0f}, 0.2f,
+                               PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+      if (by != By::Bones && by != By::BonesOnCpu)
+        return;
+      rest->setInfluences(
+          std::vector<PhMesh3d::Influence>(rest->vertexCount()));
+      mesh()->setMesh(rest);
+      auto *skeleton = scene.rootNode()->createChild("Skeleton");
+      skeleton->transform().setPosition({0.0f, 0.0f, 10.0f});
+      bone = skeleton->createChild("Bone");
+      auto joints = std::make_shared<PhSkin3dResource>();
+      joints->setJoints({{"Bone", PhMatrix4f::Identity()}});
+      skin = std::make_shared<PhSkinComponent3d>();
+      skin->setSkin(PhRef<PhSkin3dResource>(joints));
+      skin->setSkeleton(PhRef<PhNode3d>(skeleton));
+      skin->setGpu(by == By::Bones);
+      ball->addComponent(skin);
+    }
+    PhMesh3dResource *mesh() const {
+      return ball->getComponent<PhMeshComponent3d>()->mesh().get();
+    }
+    PhImage at(double time, float x) {
+      if (by == By::Node) {
+        ball->transform().setPosition({x, 0.0f, 10.0f});
+      } else if (bone) {
+        bone->transform().setPosition({x, 0.0f, 0.0f});
+      } else {
+        auto moved = std::make_shared<PhMesh3d>(*rest);
+        PhByteArray bytes = rest->vertexData();
+        std::vector<PhMesh3d::Vertex> vertices(rest->vertexCount());
+        std::memcpy(vertices.data(), bytes.data(), bytes.size());
+        for (PhMesh3d::Vertex &vertex : vertices)
+          vertex.position =
+              PhVector3f(vertex.position.x() + x, vertex.position.y(),
+                         vertex.position.z());
+        moved->setVertexData(
+            PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                        bytes.size()),
+            rest->vertexCount());
+        mesh()->setMesh(moved);
+      }
+      return drawAt(time);
+    }
+  };
+  Bending node(By::Node);
+  const PhImage before = node.at(1.0, -1.4f);
+  if (!before.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  const PhImage blurred = node.at(1.0 + 1.0 / 60.0, 0.0f);
+  const PhImage rested = node.at(1.0 + 2.0 / 60.0, 0.0f);
+  ASSERT_GT(difference(blurred, rested), 60);
+  for (const By by : {By::Vertices, By::Bones, By::BonesOnCpu}) {
+    SCOPED_TRACE(static_cast<int>(by));
+    Bending other(by);
+    EXPECT_LE(difference(before, other.at(1.0, -1.4f)), 2);
+    EXPECT_EQ(by == By::Bones, other.skin && other.skin->gpuSkinnedMesh())
+        << "bent elsewhere than it should be";
+    EXPECT_LE(difference(blurred, other.at(1.0 + 1.0 / 60.0, 0.0f)), 3);
+    // Drawn once more, the step is the same one.
+    EXPECT_LE(difference(blurred, other.render()), 3);
+    EXPECT_LE(difference(rested, other.at(1.0 + 2.0 / 60.0, 0.0f)), 2);
+    // While its node moves as well it goes both ways.
+    PhNode3d *const all = other.bone ? other.bone->parent() : other.ball;
+    all->transform().setPosition({0.7f, 0.0f, 10.0f});
+    other.at(3.0, -2.1f);
+    all->transform().setPosition({0.0f, 0.0f, 10.0f});
+    EXPECT_LE(difference(blurred, other.at(3.0 + 1.0 / 60.0, 0.0f)), 3);
+  }
+
+  // Another mesh in its place did not come from where that one was.
+  Bending other(By::Vertices);
+  other.at(1.0, -1.4f);
+  other.mesh()->setMesh(PhPrimitiveMesh3d::makeSphereGeometry(0.2f, 25, 16));
+  const PhImage replaced = other.drawAt(1.0 + 1.0 / 60.0);
+  EXPECT_LE(difference(replaced, other.drawAt(1.0 + 2.0 / 60.0)), 1);
 }
 
 // A camera that goes along with it sees it sharp, and all else drawn out.
