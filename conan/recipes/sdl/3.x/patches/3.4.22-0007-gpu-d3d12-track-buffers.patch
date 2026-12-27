@@ -1,0 +1,81 @@
+diff --git a/src/gpu/d3d12/SDL_gpu_d3d12.c b/src/gpu/d3d12/SDL_gpu_d3d12.c
+index b176859..0831ab9 100644
+--- a/src/gpu/d3d12/SDL_gpu_d3d12.c
++++ b/src/gpu/d3d12/SDL_gpu_d3d12.c
+@@ -1012,6 +1012,8 @@ struct D3D12Renderer
+     Uint32 computePipelinesToDestroyCount;
+     Uint32 computePipelinesToDestroyCapacity;
+ 
++    SDL_AtomicU32 recordings; // D3D12CommandBuffer::recording of the latest
++
+     // Locks
+     SDL_Mutex *acquireCommandBufferLock;
+     SDL_Mutex *acquireUniformBufferLock;
+@@ -1119,6 +1120,7 @@ struct D3D12CommandBuffer
+     D3D12UniformBuffer *computeUniformBuffers[MAX_UNIFORM_BUFFERS_PER_STAGE];
+ 
+     // Resource tracking
++    Uint32 recording; // which recording this is, never 0: what D3D12Buffer::trackedBy holds
+     D3D12Texture **usedTextures;
+     Uint32 usedTextureCount;
+     Uint32 usedTextureCapacity;
+@@ -1238,6 +1240,7 @@ struct D3D12Buffer
+     D3D12_GPU_VIRTUAL_ADDRESS virtualAddress;
+     Uint8 *mapPointer; // NULL except for upload buffers and fast uniform buffers
+     SDL_AtomicInt referenceCount;
++    SDL_AtomicU32 trackedBy; // D3D12CommandBuffer::recording of the last one that tracked it
+     bool transitioned; // used for initial resource barrier
+ };
+ 
+@@ -2176,16 +2179,34 @@ static void D3D12_INTERNAL_TrackTexture(
+         usedTextureCapacity)
+ }
+ 
++/* Every draw binds buffers, and a scene can have thousands of them: looking for
++ * one among those of the command buffer each time is quadratic. The buffer knows
++ * who tracked it last instead. Where two command buffers are recorded at once it
++ * may be tracked twice by one of them, which then releases it twice too.
++ */
+ static void D3D12_INTERNAL_TrackBuffer(
+     D3D12CommandBuffer *commandBuffer,
+     D3D12Buffer *buffer)
+ {
+-    TRACK_RESOURCE(
+-        buffer,
+-        D3D12Buffer *,
+-        usedBuffers,
+-        usedBufferCount,
+-        usedBufferCapacity)
++    if (SDL_GetAtomicU32(&buffer->trackedBy) == commandBuffer->recording) {
++        return;
++    }
++
++    if (commandBuffer->usedBufferCount == commandBuffer->usedBufferCapacity) {
++        Uint32 capacity = SDL_max(commandBuffer->usedBufferCapacity * 2, 4);
++        D3D12Buffer **buffers = (D3D12Buffer **)SDL_realloc(
++            commandBuffer->usedBuffers,
++            capacity * sizeof(D3D12Buffer *));
++        if (!buffers) {
++            return;
++        }
++        commandBuffer->usedBuffers = buffers;
++        commandBuffer->usedBufferCapacity = capacity;
++    }
++    commandBuffer->usedBuffers[commandBuffer->usedBufferCount] = buffer;
++    commandBuffer->usedBufferCount += 1;
++    SDL_AtomicIncRef(&buffer->referenceCount);
++    SDL_SetAtomicU32(&buffer->trackedBy, commandBuffer->recording);
+ }
+ 
+ static void D3D12_INTERNAL_TrackSampler(
+@@ -7924,6 +7945,10 @@ static SDL_GPUCommandBuffer *D3D12_AcquireCommandBuffer(
+         return NULL;
+     }
+ 
++    do {
++        commandBuffer->recording = SDL_AddAtomicU32(&renderer->recordings, 1) + 1;
++    } while (commandBuffer->recording == 0);
++
+     // Set the bind state
+     commandBuffer->currentGraphicsPipeline = NULL;
+ 
