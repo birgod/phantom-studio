@@ -1,6 +1,7 @@
 #include "scene/PhScene.hpp"
 
 #include "asset/PhAssetMeta.hpp"
+#include "core/PhObjectRegistry.hpp"
 #include "core/PhStepProfile.hpp"
 #include "expression/PhExpressionRunner.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
@@ -10,8 +11,12 @@
 #include "resource/control/PhVariablesResource.hpp"
 #include "scene/PhAnimationPreview.hpp"
 #include "scene/PhCameraFeed.hpp"
+#include "scene/PhComponent.hpp"
+#include "scene/PhSceneNode.hpp"
 #include "scene/PhSceneSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
+
+#include <atomic>
 
 struct PhScene::Impl {
   SceneType sceneType;
@@ -26,6 +31,7 @@ struct PhScene::Impl {
   uint32_t renderWidth = 1920;
   uint32_t renderHeight = 1080;
   double contentTime = 0.0;
+  std::atomic<uint64_t> treeRevision{0};
   PhExpressionRunner expressions;
   PhAnimationPreview animationPreview;
 };
@@ -67,6 +73,10 @@ void PhScene::unload() {
 PhAnimationPreview &PhScene::animationPreview() const {
   return _impl->animationPreview;
 }
+
+uint64_t PhScene::treeRevision() const { return _impl->treeRevision; }
+
+void PhScene::noteTreeChange() { ++_impl->treeRevision; }
 
 bool PhScene::isLoaded() const { return _impl->loaded; }
 
@@ -266,6 +276,19 @@ PhScene::feedCameras(const PhSceneObjectDirectory &) const {
 PhObject *PhScene::findObjectById(std::string_view id) const {
   if (id.empty())
     return nullptr;
+  // One of its tree is known by its id, without going through thousands. ⚠️
+  // Another scene's is not to be touched here, on this one's thread.
+  if (const PhSceneNode *root = rootSceneNode()) {
+    const PhRef<PhObject> known = PhObjectRegistry::find(std::string(id));
+    if (known.affinity() == static_cast<const PhScene *>(this)) {
+      PhObject *object = known.get();
+      const auto *component = dynamic_cast<const PhComponent *>(object);
+      const auto *node = component ? component->ownerNode()
+                                   : dynamic_cast<const PhSceneNode *>(object);
+      if (node && node != root && node->scene() == this)
+        return object;
+    }
+  }
   for (auto *object : collectObjects())
     if (object && object->id() == id)
       return object;

@@ -29,6 +29,8 @@ class PH_API PhMeshModifierComponent3d : public PhComponent3d {
 public:
   ~PhMeshModifierComponent3d() override;
 
+  bool changesMesh() const override { return true; }
+
   // What the modifiers of a node make of its mesh; null where there are none,
   // or they have not been at it yet.
   static PhMesh3dResource *resultOn(const PhNode3d &node);

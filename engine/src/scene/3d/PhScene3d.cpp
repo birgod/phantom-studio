@@ -309,28 +309,25 @@ namespace {
 // while nothing redraws.
 // The content pass backwards: children last to first, then the node's
 // components last to first.
-void peelNodePoses(PhNode3d *node) {
-  if (!node || !node->isActiveInHierarchy())
-    return;
-  for (size_t i = node->childCount(); i-- > 0;)
-    peelNodePoses(node->getChild(i));
-  const auto &components = node->allComponents();
-  for (auto it = components.rbegin(); it != components.rend(); ++it)
-    if (*it && (*it)->isEnabled())
-      (*it)->peelPose();
+void peelNodePoses(PhNode3d &node) {
+  for (size_t i = node.childCount(); i-- > 0;)
+    if (PhNode3d *child = node.getChild(i); child && child->isShown())
+      peelNodePoses(*child);
+  for (size_t i = node.componentCount(); i-- > 0;)
+    if (auto *component = node.getComponentAt(i);
+        component && component->isEnabled())
+      component->peelPose();
 }
 
 // After every content update, so after animation (update) and IK (content)
 // have moved the joints, and before anything is drawn: skins bend their meshes,
 // recorders take the pose down.
-void lateUpdateNodeContent(PhNode3d *node) {
-  if (!node || !node->isActiveInHierarchy())
-    return;
-  for (auto *component : node->allComponents())
-    if (component && component->isEnabled())
-      component->lateUpdateContent();
-  for (size_t i = 0; i < node->childCount(); ++i)
-    lateUpdateNodeContent(node->getChild(i));
+void lateUpdateNodeContent(PhNode3d *root) {
+  PhSceneWalks3d::eachShown(root, [](PhNode3d &node, uint32_t) {
+    PhSceneWalks3d::eachEnabledOn(
+        node, [](PhComponent3d &component) { component.lateUpdateContent(); });
+    return true;
+  });
 }
 
 } // namespace
@@ -350,7 +347,8 @@ void PhScene3d::updateContent() {
       _impl->plateCount = count;
     }
   }
-  peelNodePoses(rootNode());
+  if (PhNode3d *root = rootNode(); root && root->isActiveInHierarchy())
+    peelNodePoses(*root);
   if (PhNode3d *root = rootNode())
     root->updateNodeContent();
   lateUpdateNodeContent(rootNode());
@@ -630,17 +628,15 @@ void PhScene3d::flushPendingDeletions() {
 
 std::vector<PhObject *> PhScene3d::collectObjects() const {
   std::vector<PhObject *> out;
-  std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
-    if (!node)
-      return;
-    out.push_back(node);
-    for (auto *c : node->allComponents())
-      out.push_back(c);
-    for (auto *child : node->children())
-      walk(child);
+  const auto walk = [&](const auto &self, PhNode3d &node) -> void {
+    out.push_back(&node);
+    for (size_t i = 0; i < node.componentCount(); ++i)
+      out.push_back(node.getComponentAt(i));
+    for (size_t i = 0; i < node.childCount(); ++i)
+      self(self, *node.getChild(i));
   };
-  for (auto *child : rootNode()->children())
-    walk(child);
+  for (size_t i = 0; i < _impl->rootNode->childCount(); ++i)
+    walk(walk, *_impl->rootNode->getChild(i));
   return out;
 }
 

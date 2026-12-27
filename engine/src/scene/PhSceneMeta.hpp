@@ -46,6 +46,12 @@ inline constexpr PhMetaKey<std::string> RequiresComponents{
 // physics provider.
 inline constexpr PhMetaKey<std::string> RequiresFeature{"requiresFeature"};
 
+// Type-level, on a node or component: each property it shows changes only with
+// a notification (PhObject::propertyRevision) or with where it is in the scene,
+// so that what was described of it stands until then. Not taken over by the
+// types that derive from it.
+inline constexpr PhMetaFlag TellsChanges{"tellsChanges"};
+
 // Reflected name of the editor-only overlay component that edits this one in
 // the viewport. The editor attaches it in Edit mode instead of hard-coding a
 // tool per component type.

@@ -87,6 +87,9 @@ public:
   void setName(const std::string &name);
 
   uint64_t propertyRevision() const;
+  // Which of all objects made in this run it is: unlike its id and its
+  // address, no other has or will have the same.
+  uint64_t serial() const;
   PhSignal<PhPropertyChangeEvent> &propertyChanged();
 
   // What the file held that this run cannot make, carried for serialization to

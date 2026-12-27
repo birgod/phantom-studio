@@ -233,6 +233,9 @@ public:
   // Whether one of the timelines in `scene` plays it.
   static bool isConducted(PhScene *scene, const PhTimelinePlayer &timeline);
 
+  // The timelines in `scene`, in the order of its objects.
+  static std::vector<const PhTimelinePlayer *>
+  timelinesIn(const PhScene &scene);
   // The scenes its clips play, by id, and those all timelines in `scene` do.
   std::vector<std::string> scenesPlayed() const;
   static std::vector<std::string> scenesPlayedIn(const PhScene &scene);

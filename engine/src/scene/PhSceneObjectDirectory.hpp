@@ -3,9 +3,14 @@
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 class PhObject;
@@ -115,15 +120,89 @@ struct PH_API PhSceneObjectKind {
   static constexpr std::string_view GraphNode = "graphNode";
 };
 
+// The entries of a directory, read as a list of them. Each is shared with the
+// directories before it that said the same of the object, so that a big scene
+// is not copied for the one thing in it that is moved.
+class PhSceneObjectEntries {
+public:
+  using Shared = std::shared_ptr<const PhSceneObjectDirectoryEntry>;
+
+  class Iterator {
+  public:
+    using iterator_category = std::forward_iterator_tag;
+    using value_type = PhSceneObjectDirectoryEntry;
+    using difference_type = std::ptrdiff_t;
+    using pointer = const PhSceneObjectDirectoryEntry *;
+    using reference = const PhSceneObjectDirectoryEntry &;
+
+    Iterator() = default;
+    explicit Iterator(const Shared *at) : _at(at) {}
+    reference operator*() const { return **_at; }
+    pointer operator->() const { return _at->get(); }
+    Iterator &operator++() {
+      ++_at;
+      return *this;
+    }
+    Iterator operator++(int) { return Iterator(_at++); }
+    bool operator==(const Iterator &) const = default;
+
+  private:
+    const Shared *_at = nullptr;
+  };
+
+  Iterator begin() const { return Iterator(_entries.data()); }
+  Iterator end() const { return Iterator(_entries.data() + _entries.size()); }
+  size_t size() const { return _entries.size(); }
+  bool empty() const { return _entries.empty(); }
+  const PhSceneObjectDirectoryEntry &operator[](size_t index) const {
+    return *_entries[index];
+  }
+  void reserve(size_t count) { _entries.reserve(count); }
+  // Never null.
+  void push_back(Shared entry) { _entries.push_back(std::move(entry)); }
+
+private:
+  std::vector<Shared> _entries;
+};
+
 struct PH_API PhSceneObjectDirectory {
   std::string rootObjectId;
   std::string rootObjectKind;
-  std::vector<PhSceneObjectDirectoryEntry> objects;
+  PhSceneObjectEntries objects;
 
   const PhSceneObjectDirectoryEntry *findObject(std::string_view id) const;
   std::vector<const PhSceneObjectDirectoryEntry *>
   childObjects(std::string_view parentId, std::string_view objectKind,
                bool includeHidden = false) const;
+
+private:
+  friend class PhSceneObjectDescriber;
+  // Places in `objects`, sorted: what the two above look things up by. Null
+  // where nobody made them, and they go through all there are.
+  struct Index {
+    std::vector<uint32_t> byId;
+    std::vector<uint32_t> byParent;
+  };
+  void index();
+
+  std::shared_ptr<const Index> _index;
+};
+
+// Describes a scene again and again, as it changes: of an object that is as it
+// was the last time (PhMeta::TellsChanges), the entry is the one from then.
+class PH_API PhSceneObjectDescriber {
+public:
+  PhSceneObjectDescriber();
+  ~PhSceneObjectDescriber();
+  PhSceneObjectDescriber(const PhSceneObjectDescriber &) = delete;
+  PhSceneObjectDescriber &operator=(const PhSceneObjectDescriber &) = delete;
+
+  // On the thread the scene is touched on.
+  PhSceneObjectDirectory describe(const PhScene &scene);
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
 };
 
 PH_API std::vector<PhSceneObjectExpression>

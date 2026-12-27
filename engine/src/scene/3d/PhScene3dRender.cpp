@@ -64,86 +64,45 @@ namespace {
 // projector with no entry got no tile -- the atlas was full -- and is dropped
 // rather than left reading whatever else is in that corner of the texture.
 void collectProjectors(
-    PhNode3d *node, PhScene3dRenderMode mode,
+    const std::vector<PhLightSource3d *> &sources,
     const std::unordered_map<const PhProjectorComponent3d *, PhVector3f> &tiles,
     const std::unordered_map<const PhPanoramicProjectorComponent3d *,
                              PhVector3f> &panoramicTiles,
     float atlasTilesPerSide, std::vector<PhProjectorRenderData> &out) {
-  if (!node || !node->isActiveInHierarchy())
-    return;
-  if (mode == PhScene3dRenderMode::Runtime &&
-      node->hasFlag(PhNodeFlag::EditorOnly))
-    return;
-
-  for (auto *projector : node->getComponents<PhProjectorComponent3d>()) {
-    if (!projector || !projector->isEnabled())
-      continue;
-    if (mode == PhScene3dRenderMode::Runtime &&
-        projector->hasFlag(PhComponentFlag::EditorOnly))
-      continue;
-
-    const auto tile = tiles.find(projector);
-    if (tile == tiles.end())
-      continue;
-
+  for (PhLightSource3d *source : sources) {
     PhProjectorRenderData data;
-    if (!projector->getRenderData(data))
+    if (auto *projector = dynamic_cast<PhProjectorComponent3d *>(source)) {
+      const auto tile = tiles.find(projector);
+      if (tile == tiles.end() || !projector->getRenderData(data))
+        continue;
+      data.occlusionTile = tile->second;
+    } else if (auto *panoramic =
+                   dynamic_cast<PhPanoramicProjectorComponent3d *>(source)) {
+      // One that covers every direction draws in the same pass; what it is is a
+      // different shape, not a different kind of drawing.
+      const auto tile = panoramicTiles.find(panoramic);
+      if (tile == panoramicTiles.end() || !panoramic->getRenderData(data))
+        continue;
+      data.occlusionTile = tile->second;
+      data.atlasTilesPerSide = atlasTilesPerSide;
+    } else {
       continue;
-    data.occlusionTile = tile->second;
-    data.affects = projector->affects();
+    }
+    data.affects = source->affects();
     out.push_back(data);
   }
-
-  // A projector that covers every direction draws in the same pass; what it is
-  // is a different shape, not a different kind of drawing.
-  for (auto *projector :
-       node->getComponents<PhPanoramicProjectorComponent3d>()) {
-    if (!projector || !projector->isEnabled())
-      continue;
-    if (mode == PhScene3dRenderMode::Runtime &&
-        projector->hasFlag(PhComponentFlag::EditorOnly))
-      continue;
-
-    const auto tile = panoramicTiles.find(projector);
-    if (tile == panoramicTiles.end())
-      continue;
-
-    PhProjectorRenderData data;
-    if (!projector->getRenderData(data))
-      continue;
-    data.occlusionTile = tile->second;
-    data.atlasTilesPerSide = atlasTilesPerSide;
-    data.affects = projector->affects();
-    out.push_back(data);
-  }
-
-  for (size_t i = 0; i < node->childCount(); ++i)
-    collectProjectors(node->getChild(i), mode, tiles, panoramicTiles,
-                      atlasTilesPerSide, out);
 }
 
-// Every source that lights the scene, lamps and projectors alike, in document
-// order. One list, so the index a source has here is the index its light has in
-// the frame's lighting and the tile it was given in the atlas.
-void collectLightSources(PhNode3d *node, PhScene3dRenderMode mode,
-                         std::vector<PhLightSource3d *> &out) {
-  if (!node || !node->isActiveInHierarchy())
-    return;
-  if (mode == PhScene3dRenderMode::Runtime &&
-      node->hasFlag(PhNodeFlag::EditorOnly))
-    return;
-
-  for (auto *light : node->getComponents<PhLightSource3d>()) {
-    if (!light || !light->isEnabled())
-      continue;
-    if (mode == PhScene3dRenderMode::Runtime &&
-        light->hasFlag(PhComponentFlag::EditorOnly))
-      continue;
-    out.push_back(light);
-  }
-
-  for (size_t i = 0; i < node->childCount(); ++i)
-    collectLightSources(node->getChild(i), mode, out);
+// The components of a kind that take part, in document order.
+template <typename T>
+std::vector<T *> componentsIn(const PhScene3d &scene,
+                              const PhSceneWalks3d::Roster &roster,
+                              PhScene3dRenderMode mode) {
+  std::vector<T *> in;
+  for (T *each : *roster.all<T>(scene))
+    if (PhSceneWalks3d::isIn(*each, mode == PhScene3dRenderMode::Editor))
+      in.push_back(each);
+  return in;
 }
 
 // A scene with no light at all would render black, which is never what the
@@ -188,13 +147,14 @@ bool hasLamp(const std::vector<PhLightSource3d *> &sources) {
   });
 }
 
-// Whether there is a lamp among what it found.
-bool collectLights(PhNode3d *root, PhScene3dRenderMode mode,
+// What `sources` light it with: every one of the scene, lamps and projectors
+// alike, in document order. One list, so the index a source has there is the
+// index its light has in the frame's lighting and the tile it was given in the
+// atlas. Whether there is a lamp among them.
+bool collectLights(const std::vector<PhLightSource3d *> &sources,
                    const PhVector3f &cameraPosition,
                    const PhVector3f &cameraForward,
                    std::vector<PhLightRenderData> &out) {
-  std::vector<PhLightSource3d *> sources;
-  collectLightSources(root, mode, sources);
   for (auto *source : sources) {
     if (out.size() >= PhFrameLighting::MaxLights)
       break;
@@ -239,42 +199,13 @@ void applyLightMaps(const std::vector<PhScene3dShadowAssignment> &shadows,
 // What a scene has one of, or null: its environment, its fog. First one in
 // document order wins: each is the whole surroundings, so a second would have
 // to mean something the renderer has no way to express.
-template <typename T> T *findFirst(PhNode3d *node, PhScene3dRenderMode mode) {
-  if (!node || !node->isActiveInHierarchy())
-    return nullptr;
-  if (mode == PhScene3dRenderMode::Runtime &&
-      node->hasFlag(PhNodeFlag::EditorOnly))
-    return nullptr;
-
-  for (T *component : node->getComponents<T>()) {
-    if (!component || !component->isEnabled())
-      continue;
-    if (mode == PhScene3dRenderMode::Runtime &&
-        component->hasFlag(PhComponentFlag::EditorOnly))
-      continue;
-    return component;
-  }
-
-  for (size_t i = 0; i < node->childCount(); ++i)
-    if (auto *found = findFirst<T>(node->getChild(i), mode))
-      return found;
+template <typename T>
+T *findFirst(const PhScene3d &scene, const PhSceneWalks3d::Roster &roster,
+             PhScene3dRenderMode mode) {
+  for (T *each : *roster.all<T>(scene))
+    if (PhSceneWalks3d::isIn(*each, mode == PhScene3dRenderMode::Editor))
+      return each;
   return nullptr;
-}
-
-void collectPostEffects(PhNode3d *node, PhScene3dRenderMode mode,
-                        PhPostEffects &out) {
-  if (!node || !node->isActiveInHierarchy())
-    return;
-  if (mode == PhScene3dRenderMode::Runtime &&
-      node->hasFlag(PhNodeFlag::EditorOnly))
-    return;
-  for (auto *effect : node->getComponents<PhPostEffect3d>())
-    if (effect && effect->isEnabled() &&
-        (mode != PhScene3dRenderMode::Runtime ||
-         !effect->hasFlag(PhComponentFlag::EditorOnly)))
-      effect->addTo(out);
-  for (size_t i = 0; i < node->childCount(); ++i)
-    collectPostEffects(node->getChild(i), mode, out);
 }
 
 // What the settings come to for one camera, by the thin lens: a point at `d`
@@ -389,40 +320,17 @@ motionOf(const PhMotionBlurSettings *blur,
   return motion;
 }
 
-void collectProjectorComponents(PhNode3d *node, PhScene3dRenderMode mode,
-                                std::vector<PhProjectorComponent3d *> &out) {
-  if (!node || !node->isActiveInHierarchy())
-    return;
-  if (mode == PhScene3dRenderMode::Runtime &&
-      node->hasFlag(PhNodeFlag::EditorOnly))
-    return;
-
-  for (auto *projector : node->getComponents<PhProjectorComponent3d>()) {
-    if (!projector || !projector->isEnabled())
-      continue;
-    if (mode == PhScene3dRenderMode::Runtime &&
-        projector->hasFlag(PhComponentFlag::EditorOnly))
-      continue;
-    out.push_back(projector);
-  }
-
-  for (size_t i = 0; i < node->childCount(); ++i)
-    collectProjectorComponents(node->getChild(i), mode, out);
-}
-
 } // namespace
 
 // The scene's lamps, from the same traversal the frame's lighting is
 // collected with: one walk honouring active nodes, enabled components and
 // editor-only flags, rather than two that can come to differ.
 std::vector<PhLightComponent3d *> PhScene3d::lights() const {
-  std::vector<PhLightSource3d *> sources;
-  collectLightSources(_impl->rootNode.get(), PhScene3dRenderMode::Runtime,
-                      sources);
   // Lamps only: this is the scene's light list, and a projector is reported by
   // whatever asks about projectors.
   std::vector<PhLightComponent3d *> lights;
-  for (auto *source : sources)
+  for (auto *source : componentsIn<PhLightSource3d>(
+           *this, _impl->roster, PhScene3dRenderMode::Runtime))
     if (auto *light = dynamic_cast<PhLightComponent3d *>(source))
       lights.push_back(light);
   return lights;
@@ -430,23 +338,20 @@ std::vector<PhLightComponent3d *> PhScene3d::lights() const {
 
 namespace {
 
-void collectDrawn(PhNode3d *node, const PhRender3dContext &context,
-                  const PhNode3d *without, std::vector<PhComponent3d *> &out) {
-  if (!node || node == without || !node->isActiveInHierarchy())
-    return;
-  const bool editor = context.mode == PhRender3dMode::Editor;
-  if (!editor && node->hasFlag(PhNodeFlag::EditorOnly))
-    return;
-
-  if (node->shownLayers() & context.layers)
-    for (auto *c : node->allComponents())
-      if (c && c->isEnabled() &&
-          (editor || !c->hasFlag(PhComponentFlag::EditorOnly)) &&
-          c->drawsInPass(context.pass))
-        out.push_back(c);
-
-  for (size_t i = 0; i < node->childCount(); ++i)
-    collectDrawn(node->getChild(i), context, without, out);
+// `visit` for each component that a pass in one of `layers` may draw.
+template <typename Visit>
+void eachToDraw(PhNode3d *root, bool editor, uint32_t layers,
+                const PhNode3d *without, const Visit &visit) {
+  PhSceneWalks3d::eachShown(root, [&](PhNode3d &node, uint32_t in) {
+    if (&node == without || (!editor && node.hasFlag(PhNodeFlag::EditorOnly)))
+      return false;
+    if (in & layers)
+      PhSceneWalks3d::eachEnabledOn(node, [&](PhComponent3d &component) {
+        if (editor || !component.hasFlag(PhComponentFlag::EditorOnly))
+          visit(component);
+      });
+    return true;
+  });
 }
 
 // What `context`'s pass draws, in its order; `without` a node and what is under
@@ -455,40 +360,16 @@ std::vector<PhComponent3d *>
 drawnComponents(PhNode3d *node, const PhRender3dContext &context,
                 const PhNode3d *without = nullptr) {
   std::vector<PhComponent3d *> drawn;
-  collectDrawn(node, context, without, drawn);
+  eachToDraw(node, context.mode == PhRender3dMode::Editor, context.layers,
+             without, [&](PhComponent3d &component) {
+               if (component.drawsInPass(context.pass))
+                 drawn.push_back(&component);
+             });
   if (context.pass == PhRender3dPass::Transparent)
     std::ranges::stable_sort(drawn, {}, [](const PhComponent3d *c) {
       return std::pair(c->transparentOrder(), !c->replacesWhatIsBehind());
     });
   return drawn;
-}
-
-void expandBounds(const PhNode3d *node, PhAABB &out) {
-  if (!node || !node->isActiveInHierarchy())
-    return;
-
-  for (auto *mesh : node->getComponents<PhMeshComponent3d>()) {
-    if (!mesh || !mesh->isEnabled())
-      continue;
-    auto *data = mesh->renderMesh();
-    if (!data)
-      continue;
-    const PhAABB box = data->localBounds().transformed(node->worldMatrix());
-    if (!box.isValid())
-      continue;
-    out.expand(box.min);
-    out.expand(box.max);
-  }
-
-  for (auto *component : node->allComponents())
-    if (component && component->isEnabled())
-      if (const PhAABB own = component->worldBounds(); own.isValid()) {
-        out.expand(own.min);
-        out.expand(own.max);
-      }
-
-  for (size_t i = 0; i < node->childCount(); ++i)
-    expandBounds(node->getChild(i), out);
 }
 
 } // namespace
@@ -498,21 +379,6 @@ namespace {
 // How near and how far a Reflection Probe sees, in metres.
 constexpr float kProbeNear = 0.05f;
 constexpr float kProbeFar = 1000.0f;
-
-void collectProbes(PhNode3d *node, PhScene3dRenderMode mode,
-                   std::vector<PhReflectionProbeComponent3d *> &out) {
-  if (!node || !node->isActiveInHierarchy())
-    return;
-  const bool editor = mode == PhScene3dRenderMode::Editor;
-  if (!editor && node->hasFlag(PhNodeFlag::EditorOnly))
-    return;
-  for (auto *probe : node->getComponents<PhReflectionProbeComponent3d>())
-    if (probe && probe->isEnabled() &&
-        (editor || !probe->hasFlag(PhComponentFlag::EditorOnly)))
-      out.push_back(probe);
-  for (size_t i = 0; i < node->childCount(); ++i)
-    collectProbes(node->getChild(i), mode, out);
-}
 
 // Where the middle of what a component draws is.
 PhVector3f middleOf(const PhComponent3d &component) {
@@ -557,7 +423,22 @@ const Probe *probeFor(const std::vector<Probe> &probes,
 
 PhAABB PhScene3d::computeWorldBounds() const {
   PhAABB bounds;
-  expandBounds(_impl->rootNode.get(), bounds);
+  const auto take = [&](const PhAABB &box) {
+    if (!box.isValid())
+      return;
+    bounds.expand(box.min);
+    bounds.expand(box.max);
+  };
+  PhSceneWalks3d::eachShown(
+      _impl->rootNode.get(), [&](const PhNode3d &node, uint32_t) {
+        PhSceneWalks3d::eachEnabledOn(node, [&](const PhComponent3d &each) {
+          if (const auto *mesh = dynamic_cast<const PhMeshComponent3d *>(&each))
+            if (const auto *shown = mesh->renderMesh())
+              take(shown->localBounds().transformed(node.worldMatrix()));
+          take(each.worldBounds());
+        });
+        return true;
+      });
   return bounds;
 }
 
@@ -608,10 +489,11 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
   // projector want the same two things -- a depth map of the scene from where
   // they stand, and somewhere to put the image they project -- so they are
   // collected together and served together.
-  std::vector<PhLightSource3d *> sources;
-  collectLightSources(rootNode(), mode, sources);
+  const std::vector<PhLightSource3d *> sources =
+      componentsIn<PhLightSource3d>(*this, _impl->roster, mode);
 
-  const PhAABB bounds = computeWorldBounds();
+  // Once there is one that needs a map: it goes through all of the scene.
+  std::optional<PhAABB> bounds;
 
   // Which sources light the scene, decided before anything is allocated so the
   // two passes below agree. A source that does not light still occludes -- a
@@ -637,6 +519,8 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
     PhLightSource3d *source = sources[i];
     requests[i].layers = source->affects();
     if (source->wantsDepthMap()) {
+      if (!bounds)
+        bounds = computeWorldBounds();
       // A source that shines in every direction wants six maps, everything
       // else one. A view it declines to describe ends the run: the baker
       // allocates the ones it is given back to back, so a gap in the middle
@@ -644,7 +528,7 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
       const uint32_t maps = std::max(source->depthMapCount(), 1u);
       for (uint32_t face = 0; face < maps; ++face) {
         PhMatrix4f viewProjection;
-        if (!source->getDepthMapMatrix(bounds, face, viewProjection))
+        if (!source->getDepthMapMatrix(*bounds, face, viewProjection))
           break;
         requests[i].depthViews.push_back(viewProjection);
       }
@@ -729,16 +613,19 @@ void PhScene3d::prepareEnvironmentLocked(PhScene3dRenderMode mode) {
   _impl->hasFrameEnvironment = false;
   _impl->frameEnvironment = PhEnvironmentRenderData{};
   _impl->frameEffects = {};
-  collectPostEffects(rootNode(), mode, _impl->frameEffects);
+  for (const auto *effect :
+       componentsIn<PhPostEffect3d>(*this, _impl->roster, mode))
+    effect->addTo(_impl->frameEffects);
 
   _impl->frameFog.reset();
-  if (const auto *fog = findFirst<PhFogComponent3d>(rootNode(), mode);
+  if (const auto *fog = findFirst<PhFogComponent3d>(*this, _impl->roster, mode);
       fog && fog->density() > 0.0f) {
     _impl->frameFog = fog->settings();
     _impl->frameFogLayers = fog->node()->shownLayers();
   }
 
-  auto *environment = findFirst<PhEnvironmentComponent3d>(rootNode(), mode);
+  auto *environment =
+      findFirst<PhEnvironmentComponent3d>(*this, _impl->roster, mode);
   if (!environment)
     return;
 
@@ -774,8 +661,8 @@ void PhScene3d::prepareEnvironmentLocked(PhScene3dRenderMode mode) {
 }
 
 void PhScene3d::lookAboutLocked(PhScene3dRenderMode mode) {
-  std::vector<PhReflectionProbeComponent3d *> all;
-  collectProbes(rootNode(), mode, all);
+  const auto all =
+      componentsIn<PhReflectionProbeComponent3d>(*this, _impl->roster, mode);
   const auto tell = [&] {
     _impl->frameProbes.clear();
     for (auto *probe : all) {
@@ -931,15 +818,16 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
                                       const PhScene3dTarget &target) {
   if (!target.color || !target.depth)
     return false;
+  const std::vector<PhLightSource3d *> sources =
+      componentsIn<PhLightSource3d>(*this, _impl->roster, view.mode);
   std::vector<PhProjectorRenderData> projectors;
   if (view.withProjectors)
-    collectProjectors(rootNode(), view.mode, _impl->frameProjectorTiles,
-                      _impl->framePanoramicTiles,
-                      static_cast<float>(_impl->lightMaps.depthTilesPerSide()),
-                      projectors);
+    collectProjectors(
+        sources, _impl->frameProjectorTiles, _impl->framePanoramicTiles,
+        static_cast<float>(_impl->lightMaps.depthTilesPerSide()), projectors);
   std::vector<PhLightRenderData> lights;
-  const bool lamp = collectLights(rootNode(), view.mode, view.cameraPosition,
-                                  view.cameraForward, lights);
+  const bool lamp =
+      collectLights(sources, view.cameraPosition, view.cameraForward, lights);
   applyLightMaps(_impl->frameShadows, _impl->frameCookies, lights);
   PhFrameLighting lighting;
   lighting.ambient = _impl->ambientLight;
@@ -1456,14 +1344,11 @@ void PhScene3d::renderEditorItems(PhGpuCommandBuffer &commandBuffer,
                                   uint32_t viewportWidth,
                                   uint32_t viewportHeight,
                                   std::span<PhNode3d *const> selectedNodes) {
-  if (_impl->rootNode) {
-    auto *gizmo =
-        _impl->rootNode->getComponentInChildren<PhTransformGizmoComponent3d>();
-    if (gizmo)
-      gizmo->render(commandBuffer, viewProjection, cameraPosition,
-                    static_cast<float>(viewportWidth),
-                    static_cast<float>(viewportHeight));
-  }
+  if (const auto gizmos = _impl->roster.all<PhTransformGizmoComponent3d>(*this);
+      !gizmos->empty())
+    gizmos->front()->render(commandBuffer, viewProjection, cameraPosition,
+                            static_cast<float>(viewportWidth),
+                            static_cast<float>(viewportHeight));
 
   _impl->overlayRenderer.render(commandBuffer, viewProjection, cameraPosition,
                                 static_cast<float>(viewportWidth),
@@ -1471,31 +1356,26 @@ void PhScene3d::renderEditorItems(PhGpuCommandBuffer &commandBuffer,
                                 &camera, selectedNodes);
 }
 
-void PhScene3d::collectTargetCameras(PhNode3d *node,
-                                     std::vector<PhCameraComponent3d *> &out) {
-  if (!node || !node->isActiveInHierarchy() ||
-      node->hasFlag(PhNodeFlag::EditorOnly))
-    return;
-  for (auto *cam : node->getComponents<PhCameraComponent3d>())
-    if (cam && cam->isEnabled() && !cam->hasFlag(PhComponentFlag::EditorOnly) &&
-        cam->targetTexture())
-      out.push_back(cam);
-  for (size_t i = 0; i < node->childCount(); ++i)
-    collectTargetCameras(node->getChild(i), out);
+std::vector<PhCameraComponent3d *> PhScene3d::targetCameras() const {
+  auto cameras = componentsIn<PhCameraComponent3d>(
+      *this, _impl->roster, PhScene3dRenderMode::Runtime);
+  std::erase_if(cameras,
+                [](const auto *camera) { return !camera->targetTexture(); });
+  return cameras;
 }
 
 namespace {
 
 // The cameras of a kind that have a texture to draw into.
 template <typename Camera>
-void collectCamerasWithTarget(PhNode3d *node, std::vector<Camera *> &out) {
-  if (!node || !node->isActiveInHierarchy())
-    return;
-  for (auto *camera : node->getComponents<Camera>())
-    if (camera && camera->isEnabled() && camera->targetTexture().get())
-      out.push_back(camera);
-  for (size_t i = 0; i < node->childCount(); ++i)
-    collectCamerasWithTarget(node->getChild(i), out);
+std::vector<Camera *> camerasWithTarget(const PhScene3d &scene,
+                                        const PhSceneWalks3d::Roster &roster) {
+  auto cameras =
+      componentsIn<Camera>(scene, roster, PhScene3dRenderMode::Editor);
+  std::erase_if(cameras, [](const auto *camera) {
+    return !camera->targetTexture().get();
+  });
+  return cameras;
 }
 
 } // namespace
@@ -1576,16 +1456,18 @@ std::vector<PhCameraFeedSource>
 PhScene3d::feedCameras(const PhSceneObjectDirectory &directory) const {
   const std::string &sceneName = name();
   std::vector<PhCameraFeedSource> cameras;
-  for (const auto &entry : directory.objects) {
-    // By name first: finding an object walks the tree.
-    if (entry.typeName != "CameraComponent3d" &&
-        entry.typeName != "ProjectorComponent3d" &&
-        entry.typeName != "UvCameraComponent3d")
+  for (PhComponent3d *object :
+       *_impl->roster.anyOf<PhCameraComponent3d, PhProjectorComponent3d,
+                            PhUvCameraComponent3d>(*this)) {
+    const auto *said = directory.findObject(object->id());
+    if (!said || (said->typeName != "CameraComponent3d" &&
+                  said->typeName != "ProjectorComponent3d" &&
+                  said->typeName != "UvCameraComponent3d"))
       continue;
+    const PhSceneObjectDirectoryEntry &entry = *said;
     PhVector2i resolution(0, 0);
     // A finger on what a projector throws is one on the scene as well.
     bool pointable = true;
-    PhObject *object = findObjectById(entry.id);
     if (auto *camera = dynamic_cast<PhCameraComponent3d *>(object)) {
       resolution = camera->resolution();
       pointable = camera->takesPointer();
@@ -1619,19 +1501,11 @@ bool PhScene3d::claimOffscreenFrame() {
 }
 
 bool PhScene3d::hasOffscreenCameras() {
-  if (!PhCameraFeed::forScene(id()).empty())
-    return true;
-  std::vector<PhCameraComponent3d *> cameras;
-  collectTargetCameras(rootNode(), cameras);
-  if (!cameras.empty())
-    return true;
-  std::vector<PhPanoramicCameraComponent3d *> panoramas;
-  collectCamerasWithTarget(rootNode(), panoramas);
-  if (!panoramas.empty())
-    return true;
-  std::vector<PhUvCameraComponent3d *> flat;
-  collectCamerasWithTarget(rootNode(), flat);
-  return !flat.empty();
+  return !PhCameraFeed::forScene(id()).empty() || !targetCameras().empty() ||
+         !camerasWithTarget<PhPanoramicCameraComponent3d>(*this, _impl->roster)
+              .empty() ||
+         !camerasWithTarget<PhUvCameraComponent3d>(*this, _impl->roster)
+              .empty();
 }
 
 bool PhScene3d::offscreenTargetsStale() {
@@ -1642,17 +1516,13 @@ bool PhScene3d::offscreenTargetsStale() {
       return true;
 
   std::vector<PhRenderTextureResource *> targets;
-  std::vector<PhCameraComponent3d *> cameras;
-  collectTargetCameras(rootNode(), cameras);
-  for (auto *camera : cameras)
+  for (auto *camera : targetCameras())
     targets.push_back(camera->targetTexture().get());
-  std::vector<PhPanoramicCameraComponent3d *> panoramas;
-  collectCamerasWithTarget(rootNode(), panoramas);
-  for (auto *camera : panoramas)
+  for (auto *camera :
+       camerasWithTarget<PhPanoramicCameraComponent3d>(*this, _impl->roster))
     targets.push_back(camera->targetTexture().get());
-  std::vector<PhUvCameraComponent3d *> flat;
-  collectCamerasWithTarget(rootNode(), flat);
-  for (auto *camera : flat)
+  for (auto *camera :
+       camerasWithTarget<PhUvCameraComponent3d>(*this, _impl->roster))
     targets.push_back(camera->targetTexture().get());
 
   for (auto *rt : targets) {
@@ -1682,10 +1552,8 @@ void PhScene3d::renderOffscreenCameras(PhGpuCommandBuffer &commandBuffer) {
 void PhScene3d::renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
-  std::vector<PhPanoramicCameraComponent3d *> cameras;
-  collectCamerasWithTarget(rootNode(), cameras);
-
-  for (auto *camera : cameras) {
+  for (auto *camera :
+       camerasWithTarget<PhPanoramicCameraComponent3d>(*this, _impl->roster)) {
     auto *rt = camera->targetTexture().get();
     if (!rt)
       continue;
@@ -1707,10 +1575,7 @@ void PhScene3d::renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer) {
 void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
-  std::vector<PhCameraComponent3d *> cameras;
-  collectTargetCameras(rootNode(), cameras);
-
-  for (auto *cam : cameras)
+  for (auto *cam : targetCameras())
     if (auto *rt = cam->targetTexture().get();
         rt && renderCameraIntoLocked(commandBuffer, *cam, *rt))
       _impl->offscreenVersions[rt] = rt->version();
@@ -1781,9 +1646,8 @@ bool PhScene3d::finishTextureLocked(PhGpuCommandBuffer &commandBuffer,
 void PhScene3d::renderUvCameras(PhGpuCommandBuffer &commandBuffer) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
-  std::vector<PhUvCameraComponent3d *> cameras;
-  collectCamerasWithTarget(rootNode(), cameras);
-  for (auto *camera : cameras)
+  for (auto *camera :
+       camerasWithTarget<PhUvCameraComponent3d>(*this, _impl->roster))
     if (auto *rt = camera->targetTexture().get();
         rt && renderUvCameraIntoLocked(commandBuffer, *camera, *rt))
       _impl->offscreenVersions[rt] = rt->version();
@@ -2060,60 +1924,24 @@ void PhScene3d::renderNode(PhNode3d *node, const PhRender3dContext &context) {
   }
 }
 
-namespace {
-
-// Mirrors renderDepthNode's filtering: the signature must cover exactly the
-// nodes and components that pass would draw, no more and no less.
-void accumulateDepthSignature(const PhNode3d *node, PhScene3dRenderMode mode,
-                              uint32_t layers, uint64_t &seed) {
-  if (!node || !node->isActiveInHierarchy())
-    return;
-  if (mode == PhScene3dRenderMode::Runtime &&
-      node->hasFlag(PhNodeFlag::EditorOnly))
-    return;
-
-  const bool isIn = (node->shownLayers() & layers) != 0;
-  for (const auto *c : node->allComponents()) {
-    if (!isIn || !c || !c->isEnabled())
-      continue;
-    if (mode == PhScene3dRenderMode::Runtime &&
-        c->hasFlag(PhComponentFlag::EditorOnly))
-      continue;
-    const uint64_t contribution = c->depthSignature();
-    if (contribution != 0)
-      PhHash::combine(seed, contribution);
-  }
-
-  for (size_t i = 0; i < node->childCount(); ++i)
-    accumulateDepthSignature(node->getChild(i), mode, layers, seed);
-}
-
-} // namespace
-
+// The same way through the scene as renderDepthNode's: the signature must cover
+// exactly what that pass would draw, no more and no less.
 uint64_t PhScene3d::depthGeometrySignature(PhScene3dRenderMode mode,
                                            uint32_t layers) const {
   uint64_t seed = 0;
-  accumulateDepthSignature(rootNode(), mode, layers, seed);
+  eachToDraw(_impl->rootNode.get(), mode == PhScene3dRenderMode::Editor, layers,
+             nullptr, [&](const PhComponent3d &component) {
+               if (const uint64_t contribution = component.depthSignature())
+                 PhHash::combine(seed, contribution);
+             });
   return seed;
 }
 
 void PhScene3d::renderDepthNode(PhNode3d *node,
                                 const PhDepthRender3dContext &context) {
-  if (!node || !node->isActiveInHierarchy())
-    return;
-  if (context.mode == PhRender3dMode::Runtime &&
-      node->hasFlag(PhNodeFlag::EditorOnly))
-    return;
-
-  const bool isIn = (node->shownLayers() & context.layers) != 0;
-  for (auto *c : node->allComponents())
-    if (isIn && c && c->isEnabled() &&
-        (context.mode == PhRender3dMode::Editor ||
-         !c->hasFlag(PhComponentFlag::EditorOnly))) {
-      PhStepProfile::Work work(*c, PhStepWork::Drawing);
-      c->renderDepth3d(context);
-    }
-
-  for (size_t i = 0; i < node->childCount(); ++i)
-    renderDepthNode(node->getChild(i), context);
+  eachToDraw(node, context.mode == PhRender3dMode::Editor, context.layers,
+             nullptr, [&](PhComponent3d &component) {
+               PhStepProfile::Work work(component, PhStepWork::Drawing);
+               component.renderDepth3d(context);
+             });
 }

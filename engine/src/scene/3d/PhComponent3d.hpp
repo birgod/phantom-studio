@@ -316,6 +316,10 @@ public:
   // override this too, or its edits will not reach those maps. Components that
   // draw nothing return 0.
   virtual uint64_t depthSignature() const { return 0; }
+  // Whether the mesh of its node, or of those under it, may be drawn as another
+  // than it is (a skin, a modifier): only then is it asked for that, by each
+  // drawing of each mesh.
+  virtual bool changesMesh() const { return false; }
   // Where in the world what it draws is, for a sun's shadows to reach all of
   // it. A PhMeshComponent3d is counted without; nothing (not valid) for what
   // casts none.

@@ -21,6 +21,8 @@ void *mostDerived(const PhObject *object) {
 } // namespace
 
 struct PhObject::Impl {
+  static inline std::atomic<uint64_t> made{0};
+  const uint64_t serial = made.fetch_add(1, std::memory_order_relaxed) + 1;
   std::string name;
   std::atomic<uint64_t> revision{0};
   PhSignal<PhPropertyChangeEvent> propertyChanged;
@@ -230,6 +232,8 @@ void PhObject::setName(const std::string &name) {
 uint64_t PhObject::propertyRevision() const {
   return _impl->revision.load(std::memory_order_acquire);
 }
+
+uint64_t PhObject::serial() const { return _impl->serial; }
 
 PhSignal<PhPropertyChangeEvent> &PhObject::propertyChanged() {
   return _impl->propertyChanged;

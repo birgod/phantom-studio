@@ -133,6 +133,81 @@ TEST(PhTransformTest, Hierarchy) {
   EXPECT_TRUE(child.worldMatrix().isApprox(expectedWorldMat));
 }
 
+TEST(PhTransformTest, WorldMatrixFollowsWhateverIsAboveIt) {
+  PhTransformf top;
+  PhTransformf middle;
+  PhTransformf bottom;
+  middle.setParent(&top);
+  bottom.setParent(&middle);
+  bottom.setPosition({1, 0, 0});
+  EXPECT_FLOAT_EQ(bottom.worldMatrix()(0, 3), 1.0f);
+
+  // Asked in between and not, so that some of them know theirs and some do not.
+  top.setPosition({10, 0, 0});
+  EXPECT_FLOAT_EQ(bottom.worldMatrix()(0, 3), 11.0f);
+  middle.setPosition({100, 0, 0});
+  top.setPosition({20, 0, 0});
+  EXPECT_FLOAT_EQ(middle.worldMatrix()(0, 3), 120.0f);
+  EXPECT_FLOAT_EQ(bottom.worldMatrix()(0, 3), 121.0f);
+
+  PhTransformf other;
+  other.setPosition({0, 5, 0});
+  middle.setParent(&other);
+  EXPECT_FLOAT_EQ(bottom.worldMatrix()(0, 3), 101.0f);
+  EXPECT_FLOAT_EQ(bottom.worldMatrix()(1, 3), 5.0f);
+  top.setPosition({7, 0, 0});
+  EXPECT_FLOAT_EQ(bottom.worldMatrix()(0, 3), 101.0f);
+  middle.setParent(nullptr);
+  EXPECT_FLOAT_EQ(bottom.worldMatrix()(1, 3), 0.0f);
+}
+
+TEST(PhTransformTest, AnAssignedOneStaysWhereItHangs) {
+  PhTransformf parent;
+  parent.setPosition({10, 0, 0});
+  PhTransformf node;
+  PhTransformf child;
+  node.setParent(&parent);
+  child.setParent(&node);
+  int told = 0;
+  node.setOnChangedCallback([&] { ++told; });
+  EXPECT_FLOAT_EQ(child.worldMatrix()(0, 3), 10.0f);
+
+  {
+    PhTransformf stranger;
+    PhTransformf strangerParent;
+    stranger.setParent(&strangerParent);
+    stranger.setPosition({1, 0, 0});
+    node = stranger;
+  }
+  EXPECT_EQ(told, 1);
+  EXPECT_EQ(node.parent(), &parent);
+  EXPECT_FLOAT_EQ(child.worldMatrix()(0, 3), 11.0f);
+  node.setPosition({2, 0, 0});
+  EXPECT_EQ(told, 2);
+  EXPECT_FLOAT_EQ(child.worldMatrix()(0, 3), 12.0f);
+
+  const PhTransformf copy = node;
+  EXPECT_EQ(copy.parent(), nullptr);
+  EXPECT_FLOAT_EQ(copy.worldMatrix()(0, 3), 2.0f);
+}
+
+// Only what is changed itself tells: a thing that is moved does not have each
+// of the thousands below it say so.
+TEST(PhTransformTest, OnlyTheOneChangedTells) {
+  PhTransformf parent;
+  PhTransformf child;
+  child.setParent(&parent);
+  int parentTold = 0;
+  int childTold = 0;
+  parent.setOnChangedCallback([&] { ++parentTold; });
+  child.setOnChangedCallback([&] { ++childTold; });
+  parent.setPosition({1, 0, 0});
+  EXPECT_EQ(parentTold, 1);
+  EXPECT_EQ(childTold, 0);
+  child.setPosition({1, 0, 0});
+  EXPECT_EQ(childTold, 1);
+}
+
 // --- Combination and Inverse ---
 
 TEST(PhTransformTest, Combination) {

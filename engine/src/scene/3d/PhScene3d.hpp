@@ -410,9 +410,8 @@ private:
                          uint32_t viewportWidth, uint32_t viewportHeight,
                          std::span<PhNode3d *const> selectedNodes);
 
-  // Collect all cameras with a target texture from the node tree.
-  void collectTargetCameras(PhNode3d *node,
-                            std::vector<PhCameraComponent3d *> &out);
+  // Every enabled camera of the show with a target texture.
+  std::vector<PhCameraComponent3d *> targetCameras() const;
 
   // One camera into one render texture: the lit scene, the post-process chain,
   // then the overlay pass. The camera keeps its own resolution; a texture of

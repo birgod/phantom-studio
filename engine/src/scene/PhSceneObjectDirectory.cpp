@@ -30,88 +30,184 @@
 #include "scripting/PhScriptSource.hpp"
 
 #include <algorithm>
+#include <numeric>
 #include <optional>
+#include <tuple>
+#include <unordered_set>
+#include <utility>
 
 namespace {
-// The properties an object's row shows: its type's own, then -- for a node or
-// a component -- those every node (PhSceneNode) or every component
-// (PhComponent) has, which its type inherits rather than declares. `fn`
-// gets each with the object pointer its getter takes.
-template <class Fn> void forEachRowProperty(const PhObject &object, Fn &&fn) {
-  auto *type = object.typeInfo();
-  if (!type)
+
+// What a row shows of the objects of one type, looked up once for all of them:
+// a model can be thousands, and a scene is described after every edit.
+struct RowsOfType {
+  struct Property {
+    const PhPropertyInfo *info = nullptr;
+    size_t base = 0;      // which of `bases` declares it
+    bool isNamed = true;  // shown as a value: not the id
+    bool repeats = false; // another before it has its name
+    // Holds a reference, or a list of them, that no other before it does.
+    bool refers = false;
+  };
+  struct Needed {
+    const PhPropertyInfo *info = nullptr;
+    PhPhysicsFeature feature{};
+  };
+
+  std::string typeName;
+  std::vector<const PhTypeInfo *> bases; // the type itself first
+  std::vector<Property> properties;
+  std::vector<std::string> editable;
+  // What offers choices, and the method that names them.
+  std::vector<std::pair<std::string, std::string>> options;
+  std::optional<PhPhysicsFeature> feature;
+  std::vector<Needed> features;
+
+  // The properties: its type's own, then -- for a node or a component -- those
+  // every node (PhSceneNode) or every component (PhComponent) has, which its
+  // type inherits rather than declares.
+  explicit RowsOfType(const PhTypeInfo &type) : typeName(type.name()) {
+    static const PhTypeInfo *const shared[] = {
+        PhTypeRegistry::getType<PhSceneNode>(),
+        PhTypeRegistry::getType<PhComponent>()};
+    bases.push_back(&type);
+    // The kinds in between (Node3d for a scripted node) and the shared base.
+    for (const PhTypeInfo *base : type.lineage())
+      if (base != &type &&
+          std::ranges::any_of(shared, [base](const PhTypeInfo *kind) {
+            return base->isDerivedFrom(kind);
+          }))
+        bases.push_back(base);
+
+    std::unordered_set<std::string_view> names;
+    std::unordered_set<std::string_view> references;
+    for (size_t base = 0; base < bases.size(); ++base)
+      for (size_t i = 0; i < bases[base]->propertyCount(); ++i) {
+        const PhPropertyInfo &info = *bases[base]->getPropertyAt(i);
+        const std::string &name = info.name();
+        Property property;
+        property.info = &info;
+        property.base = base;
+        property.isNamed = !name.empty() && name != "id";
+        property.repeats = !names.insert(name).second;
+        property.refers = (info.refType() || info.elementRefType()) &&
+                          references.insert(name).second;
+        properties.push_back(property);
+        if (!info.isReadOnly() && name != "id" &&
+            std::ranges::find(editable, name) == editable.end())
+          editable.push_back(name);
+      }
+
+    PhPhysicsFeature needed{};
+    if (phPhysicsFeatureFromName(type.meta(PhMeta::RequiresFeature), needed))
+      feature = needed;
+    for (size_t i = 0; i < type.propertyCount(); ++i) {
+      const PhPropertyInfo &info = *type.getPropertyAt(i);
+      if (std::string method = info.meta(PhMeta::OptionsMethod);
+          !method.empty())
+        options.emplace_back(info.name(), std::move(method));
+      if (phPhysicsFeatureFromName(info.meta(PhMeta::RequiresFeature), needed))
+        features.push_back({&info, needed});
+    }
+  }
+};
+
+// Each resource a reference, or a list of them, is to: `tell(held, index)`,
+// where the index is -1 for what is no list.
+template <typename Tell>
+void forEachResource(const PhPropertyInfo &property, const PhVariant &value,
+                     Tell &&tell) {
+  const auto tellOf = [&](const std::shared_ptr<void> &held, int index) {
+    if (held)
+      tell(std::static_pointer_cast<const PhResource>(held), index);
+  };
+  if (property.refType()) {
+    tellOf(value.objectRef(), -1);
     return;
-  void *self = const_cast<PhObject *>(&object);
-  for (size_t i = 0; i < type->propertyCount(); ++i)
-    fn(*type->getPropertyAt(i), self);
-
-  static PhTypeInfo *const shared[] = {PhTypeRegistry::getType<PhSceneNode>(),
-                                       PhTypeRegistry::getType<PhComponent>()};
-  // The kinds in between (Node3d for a scripted node) and the shared base.
-  for (PhTypeInfo *base : type->lineage()) {
-    if (base == type ||
-        std::ranges::none_of(shared, [base](const PhTypeInfo *kind) {
-          return base->isDerivedFrom(kind);
-        }))
-      continue;
-    void *basePtr = type->castTo(self, base);
-    for (size_t i = 0; i < base->propertyCount(); ++i)
-      fn(*base->getPropertyAt(i), basePtr);
   }
+
+  void *containerPtr =
+      value.isRawRef() ? value.rawPtr() : value.objectRef().get();
+  if (!containerPtr)
+    return;
+  auto *containerType = PhTypeRegistry::findType(&value.typeInfo());
+  auto *containerInfo = containerType && containerType->isContainer()
+                            ? containerType->containerInfo()
+                            : nullptr;
+  if (!containerInfo)
+    return;
+
+  const size_t count = containerInfo->getSize(containerPtr);
+  for (size_t index = 0; index < count; ++index)
+    tellOf(containerInfo->getAt(containerPtr, index).objectRef(),
+           static_cast<int>(index));
 }
 
-std::vector<std::string> editablePropertyNames(const PhObject &object) {
-  std::vector<std::string> out;
-  forEachRowProperty(object, [&](const PhPropertyInfo &property, void *) {
-    const std::string name = property.name();
-    if (property.isReadOnly() || name == "id" ||
-        std::ranges::find(out, name) != out.end())
-      return;
-    out.push_back(name);
-  });
-  return out;
+void appendResourceReferences(std::vector<PhSceneResourceReference> &out,
+                              const PhPropertyInfo &property,
+                              const PhVariant &value) {
+  const PhTypeInfo *referred =
+      property.refType() ? property.refType() : property.elementRefType();
+  forEachResource(
+      property, value,
+      [&](const std::shared_ptr<const PhResource> &resource, int index) {
+        out.push_back({.propertyName = property.name(),
+                       .refTypeName = referred->name(),
+                       .resourceId = resource->id(),
+                       .resourceName = resource->name().empty()
+                                           ? resource->id()
+                                           : resource->name(),
+                       .elementIndex = index});
+      });
 }
 
-std::unordered_map<std::string, PhVariant>
-mirroredPropertyValues(const PhObject &object) {
-  std::unordered_map<std::string, PhVariant> out;
-  forEachRowProperty(object, [&](const PhPropertyInfo &property, void *at) {
-    const std::string name = property.name();
-    if (name.empty() || name == "id" || out.contains(name))
-      return;
-    PhVariant value = property.getValue(at);
-    if (value.isValid())
-      out.emplace(name, std::move(value));
-  });
-  return out;
+// Describes objects of a scene that does not change meanwhile, keeping what
+// they have in common.
+class Describer {
+public:
+  PhSceneObjectDirectoryEntry describe(const PhObject &object);
+
+  const RowsOfType *rowsOf(const PhObject &object);
+  // `guess`: where it probably is.
+  int siblingIndexOf(const PhSceneNode &node, int guess = -1);
+
+private:
+  std::optional<PhPhysicsCapabilities>
+  physicsCapabilitiesFor(const PhObject &object);
+  void describeProperties(const PhObject &object, const RowsOfType &rows,
+                          PhSceneObjectDirectoryEntry &entry);
+
+  std::unordered_map<const PhTypeInfo *, RowsOfType> _rows;
+  std::unordered_map<const PhSceneNode *, int> _siblingIndices;
+  // The world of what has none above it, by scene.
+  std::unordered_map<const PhScene3d *, const PhPhysicsWorldComponent3d *>
+      _defaultWorlds;
+};
+
+const RowsOfType *Describer::rowsOf(const PhObject &object) {
+  const PhTypeInfo *type = object.typeInfo();
+  return type ? &_rows.try_emplace(type, *type).first->second : nullptr;
 }
 
-// Choices for properties whose type declares a PhMeta::OptionsMethod (a backend
-// list, a device list, ...). Evaluated while the object is reachable, since the
-// panel only ever sees this snapshot.
-std::unordered_map<std::string, std::string>
-mirroredPropertyOptions(const PhObject &object) {
-  std::unordered_map<std::string, std::string> out;
-  auto *type = object.typeInfo();
-  if (!type)
-    return out;
-
-  for (size_t i = 0; i < type->propertyCount(); ++i) {
-    auto *property = type->getPropertyAt(i);
-    const std::string method = property->meta(PhMeta::OptionsMethod);
-    if (method.empty())
-      continue;
-    PhVariant options = type->invoke(method, const_cast<PhObject *>(&object));
-    if (options.isString())
-      out.emplace(property->name(), options.toString());
-  }
-  return out;
+int Describer::siblingIndexOf(const PhSceneNode &node, int guess) {
+  const PhSceneNode *parent = node.parentNode();
+  if (!parent)
+    return -1;
+  if (guess >= 0 && parent->childNode(static_cast<size_t>(guess)) == &node)
+    return guess;
+  // All of a parent's at once: asked one by one, each would count through its
+  // siblings.
+  if (!_siblingIndices.contains(&node))
+    for (size_t i = 0; i < parent->childCount(); ++i)
+      _siblingIndices[parent->childNode(i)] = static_cast<int>(i);
+  const auto found = _siblingIndices.find(&node);
+  return found == _siblingIndices.end() ? -1 : found->second;
 }
 
 // Resolve capabilities the same way simulation resolves the owning world, so
 // the panel and provider agree about the backend applying to this component.
 std::optional<PhPhysicsCapabilities>
-physicsCapabilitiesFor(const PhObject &object) {
+Describer::physicsCapabilitiesFor(const PhObject &object) {
   const auto *component = dynamic_cast<const PhComponent3d *>(&object);
   const PhNode3d *node = component ? component->node() : nullptr;
   if (!node)
@@ -128,11 +224,14 @@ physicsCapabilitiesFor(const PhObject &object) {
         break;
       }
   if (!world) {
-    const auto worlds = scene->physicsWorlds();
-    if (worlds.empty())
-      return std::nullopt;
-    world = worlds.front();
+    const auto [found, isNew] = _defaultWorlds.try_emplace(scene, nullptr);
+    if (isNew)
+      if (const auto worlds = scene->physicsWorlds(); !worlds.empty())
+        found->second = worlds.front();
+    world = found->second;
   }
+  if (!world)
+    return std::nullopt;
 
   const auto provider = phPhysicsProvider(world->providerName());
   if (!provider)
@@ -140,107 +239,54 @@ physicsCapabilitiesFor(const PhObject &object) {
   return provider->capabilities();
 }
 
-std::string unsupportedPhysicsFeature(const PhObject &object) {
-  auto *type = object.typeInfo();
-  if (!type)
-    return {};
-  PhPhysicsFeature feature{};
-  if (!phPhysicsFeatureFromName(type->meta(PhMeta::RequiresFeature), feature))
-    return {};
-  const auto capabilities = physicsCapabilitiesFor(object);
-  return !capabilities || capabilities->supports(feature)
-             ? std::string()
-             : std::string(phPhysicsFeatureName(feature));
-}
+void Describer::describeProperties(const PhObject &object,
+                                   const RowsOfType &rows,
+                                   PhSceneObjectDirectoryEntry &entry) {
+  auto *self = const_cast<PhObject *>(&object);
+  entry.editableProperties = rows.editable;
 
-std::unordered_map<std::string, std::string>
-unsupportedPhysicsProperties(const PhObject &object) {
-  std::unordered_map<std::string, std::string> out;
-  auto *type = object.typeInfo();
-  const auto capabilities = physicsCapabilitiesFor(object);
-  if (!type || !capabilities)
-    return out;
-  for (size_t i = 0; i < type->propertyCount(); ++i) {
-    auto *property = type->getPropertyAt(i);
-    PhPhysicsFeature feature{};
-    if (!phPhysicsFeatureFromName(property->meta(PhMeta::RequiresFeature),
-                                  feature) ||
-        capabilities->supports(feature))
+  std::vector<void *> at;
+  at.reserve(rows.bases.size());
+  for (const PhTypeInfo *base : rows.bases)
+    at.push_back(rows.bases.front()->castTo(self, base));
+
+  auto &values = entry.propertyValues;
+  values.reserve(rows.properties.size());
+  for (const RowsOfType::Property &property : rows.properties) {
+    const std::string &name = property.info->name();
+    const bool isShown =
+        property.isNamed && !(property.repeats && values.contains(name));
+    if (!isShown && !property.refers)
       continue;
-    out[property->name()] = phPhysicsFeatureName(feature);
+    PhVariant value = property.info->getValue(at[property.base]);
+    if (property.refers)
+      appendResourceReferences(entry.resourceReferences, *property.info, value);
+    if (isShown && value.isValid())
+      values.emplace(name, std::move(value));
   }
-  return out;
-}
 
-void appendResourceReference(std::vector<PhSceneResourceReference> &out,
-                             const std::string &propertyName,
-                             const std::string &refTypeName,
-                             const std::shared_ptr<void> &ptr,
-                             int elementIndex = -1) {
-  if (!ptr)
+  // Choices for properties whose type declares a PhMeta::OptionsMethod (a
+  // backend list, a device list, ...). Evaluated while the object is reachable,
+  // since the panel only ever sees this snapshot.
+  for (const auto &[name, method] : rows.options)
+    if (const PhVariant options = object.typeInfo()->invoke(method, self);
+        options.isString())
+      entry.propertyOptions.emplace(name, options.toString());
+
+  // ⚠️ Asked only by what needs a feature: finding the world of a component
+  // with none above it goes through the whole scene.
+  if (!rows.feature && rows.features.empty())
     return;
-  auto *resource = static_cast<PhResource *>(ptr.get());
-  if (!resource)
+  const auto capabilities = physicsCapabilitiesFor(object);
+  if (!capabilities)
     return;
-  PhSceneResourceReference ref;
-  ref.propertyName = propertyName;
-  ref.refTypeName = refTypeName;
-  ref.resourceId = resource->id();
-  ref.resourceName =
-      resource->name().empty() ? resource->id() : resource->name();
-  ref.elementIndex = elementIndex;
-  out.push_back(std::move(ref));
+  if (rows.feature && !capabilities->supports(*rows.feature))
+    entry.unsupportedFeature = phPhysicsFeatureName(*rows.feature);
+  for (const RowsOfType::Needed &needed : rows.features)
+    if (!capabilities->supports(needed.feature))
+      entry.unsupportedProperties[needed.info->name()] =
+          phPhysicsFeatureName(needed.feature);
 }
-
-std::vector<PhSceneResourceReference>
-resourceReferences(const PhObject &object) {
-  std::vector<PhSceneResourceReference> out;
-  std::vector<std::string> seen;
-  forEachRowProperty(object, [&](const PhPropertyInfo &property, void *at) {
-    const PhTypeInfo *referred = property.refType();
-    const PhTypeInfo *element = property.elementRefType();
-    const std::string name = property.name();
-    if ((!referred && !element) || std::ranges::find(seen, name) != seen.end())
-      return;
-    seen.push_back(name);
-    PhVariant value = property.getValue(at);
-
-    if (referred) {
-      appendResourceReference(out, name, referred->name(), value.objectRef());
-      return;
-    }
-
-    void *containerPtr =
-        value.isRawRef() ? value.rawPtr() : value.objectRef().get();
-    if (!containerPtr)
-      return;
-    auto *containerType = PhTypeRegistry::findType(&value.typeInfo());
-    auto *containerInfo = containerType && containerType->isContainer()
-                              ? containerType->containerInfo()
-                              : nullptr;
-    if (!containerInfo)
-      return;
-
-    const size_t count = containerInfo->getSize(containerPtr);
-    for (size_t index = 0; index < count; ++index) {
-      appendResourceReference(
-          out, name, element->name(),
-          containerInfo->getAt(containerPtr, index).objectRef(),
-          static_cast<int>(index));
-    }
-  });
-  return out;
-}
-
-int siblingIndexOf(const PhSceneNode *node) {
-  const PhSceneNode *parent = node ? node->parentNode() : nullptr;
-  if (!parent)
-    return -1;
-  auto children = parent->childNodes();
-  const auto it = std::find(children.begin(), children.end(), node);
-  return it == children.end() ? -1 : static_cast<int>(it - children.begin());
-}
-
 int componentIndexOf(const PhComponent *component) {
   const PhSceneNode *owner = component ? component->ownerNode() : nullptr;
   if (!owner)
@@ -258,10 +304,45 @@ bool ownSwitch(const PhObject &object, const char *name, bool current) {
              : current;
 }
 
+// What is on a part of a model that is not shown is shown under the model.
+const PhSceneNode *shownUnder(const PhSceneNode &node) {
+  const PhSceneNode *parent = node.parentNode();
+  return parent && phIsListed(node) ? phPickedAs(parent) : parent;
+}
+
+// The order children are shown in: those with a place by it, then the others.
+std::pair<bool, int> placeOf(const PhSceneObjectDirectoryEntry &entry) {
+  return entry.siblingIndex < 0 ? std::pair(true, 0)
+                                : std::pair(false, entry.siblingIndex);
+}
+
 } // namespace
+
+void PhSceneObjectDirectory::index() {
+  auto index = std::make_shared<Index>();
+  index->byId.resize(objects.size());
+  std::iota(index->byId.begin(), index->byId.end(), 0u);
+  index->byParent = index->byId;
+  std::ranges::stable_sort(index->byId, {}, [this](uint32_t at) {
+    return std::string_view(objects[at].id);
+  });
+  std::ranges::stable_sort(index->byParent, {}, [this](uint32_t at) {
+    return std::tuple(std::string_view(objects[at].parentId),
+                      placeOf(objects[at]));
+  });
+  _index = std::move(index);
+}
 
 const PhSceneObjectDirectoryEntry *
 PhSceneObjectDirectory::findObject(std::string_view id) const {
+  if (_index) {
+    const auto at =
+        std::ranges::lower_bound(_index->byId, id, {}, [this](uint32_t each) {
+          return std::string_view(objects[each].id);
+        });
+    return at == _index->byId.end() || objects[*at].id != id ? nullptr
+                                                             : &objects[*at];
+  }
   const auto it = std::find_if(objects.begin(), objects.end(),
                                [id](const PhSceneObjectDirectoryEntry &entry) {
                                  return entry.id == id;
@@ -274,18 +355,25 @@ PhSceneObjectDirectory::childObjects(std::string_view parentId,
                                      std::string_view objectKind,
                                      bool includeHidden) const {
   std::vector<const PhSceneObjectDirectoryEntry *> entries;
-  for (const auto &entry : objects) {
-    if (entry.objectKind == objectKind && entry.parentId == parentId &&
+  const auto take = [&](const PhSceneObjectDirectoryEntry &entry) {
+    if (entry.objectKind == objectKind &&
         (includeHidden || !entry.hiddenInHierarchy))
       entries.push_back(&entry);
+  };
+  if (_index) {
+    for (const uint32_t at : std::ranges::equal_range(
+             _index->byParent, parentId, {}, [this](uint32_t at) {
+               return std::string_view(objects[at].parentId);
+             }))
+      take(objects[at]);
+    return entries;
   }
-  std::stable_sort(entries.begin(), entries.end(),
-                   [](const PhSceneObjectDirectoryEntry *a,
-                      const PhSceneObjectDirectoryEntry *b) {
-                     if (a->siblingIndex < 0 || b->siblingIndex < 0)
-                       return a->siblingIndex >= 0 && b->siblingIndex < 0;
-                     return a->siblingIndex < b->siblingIndex;
-                   });
+  for (const auto &entry : objects)
+    if (entry.parentId == parentId)
+      take(entry);
+  std::ranges::stable_sort(
+      entries, {},
+      [](const PhSceneObjectDirectoryEntry *entry) { return placeOf(*entry); });
   return entries;
 }
 
@@ -301,17 +389,16 @@ describeExpressions(const PhObject &object) {
   return out;
 }
 
-PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
+PhSceneObjectDirectoryEntry Describer::describe(const PhObject &object) {
   PhSceneObjectDirectoryEntry entry;
   entry.id = object.id();
 
-  auto *type = object.typeInfo();
-  entry.typeName = type ? type->name() : "Object";
+  const RowsOfType *rows = rowsOf(object);
+  entry.typeName = rows ? rows->typeName : "Object";
   entry.name = object.name().empty() ? entry.typeName : object.name();
   entry.objectKind = PhSceneObjectKind::Object;
-  entry.editableProperties = editablePropertyNames(object);
-  entry.propertyValues = mirroredPropertyValues(object);
-  entry.propertyOptions = mirroredPropertyOptions(object);
+  if (rows)
+    describeProperties(object, *rows, entry);
   if (const PhScriptHost *host = PhScriptHost::find(object)) {
     entry.error = host->scriptDiagnostic();
     if (host->scriptMissing() && entry.error.empty())
@@ -325,9 +412,6 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
       entry.scriptMissing = host->scriptMissing();
     }
   }
-  entry.unsupportedFeature = unsupportedPhysicsFeature(object);
-  entry.unsupportedProperties = unsupportedPhysicsProperties(object);
-  entry.resourceReferences = resourceReferences(object);
   entry.expressions = describeExpressions(object);
   if (auto *so = dynamic_cast<const PhNode *>(&object)) {
     entry.locked = so->isLocked();
@@ -338,13 +422,12 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
     entry.transformLocked = node->isTransformLocked();
     if (const auto *layer = dynamic_cast<const PhLayer *>(node))
       entry.decidedProperties = layer->placedProperties();
-    // What is on a part of a model that is not shown is shown under the model.
-    if (auto *parent = node->parentNode())
-      entry.parentId = (phIsListed(*node) ? phPickedAs(parent) : parent)->id();
+    if (const PhSceneNode *above = shownUnder(*node))
+      entry.parentId = above->id();
     entry.ofModel = node->hasFlag(PhNodeFlag::OfModel);
     entry.active = ownSwitch(object, "active", node->isActive());
     entry.tag = node->tag();
-    entry.siblingIndex = siblingIndexOf(node);
+    entry.siblingIndex = siblingIndexOf(*node);
     entry.hiddenInHierarchy = !phIsListed(*node);
     for (const PhAbsentComponent &absent : node->absentComponents())
       entry.absentComponents.push_back(
@@ -378,7 +461,133 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   return entry;
 }
 
-PhSceneObjectDirectory buildSceneObjectDirectory(const PhScene &scene) {
+PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
+  return Describer().describe(object);
+}
+
+namespace {
+
+// What was said of an object, and what that hangs on besides the object's own
+// properties, which tell when they change.
+struct Known {
+  // Where an entry of a thing is from: its scene, not itself.
+  struct Place {
+    uint32_t flags = 0;
+    size_t children = 0;
+    size_t components = 0;
+    int siblingIndex = -1;
+    bool isLoaded = false;
+    bool isStarted = false;
+    bool isActive = false;
+    bool isLocked = false;
+    bool operator==(const Place &) const = default;
+  };
+  // One it refers to, and as of when: given another name it says nothing here.
+  struct Resource {
+    std::shared_ptr<const PhResource> resource;
+    uint64_t revision = 0;
+  };
+
+  uint64_t serial = 0;
+  uint64_t revision = 0;
+  // The object as either, while it is the one of `serial`.
+  const PhSceneNode *node = nullptr;
+  const PhComponent *component = nullptr;
+  Place place;
+  std::vector<Resource> resources;
+  std::shared_ptr<const PhSceneObjectDirectoryEntry> entry;
+
+  // No script, preview or expression: those have a say in what is shown, and
+  // not all of them tell.
+  static bool isPlain(const PhObject &object) {
+    return !object.script() && !object.previewValues() && !object.expressions();
+  }
+
+  Place placeNow(Describer &describer) const {
+    Place now;
+    const PhNode &object =
+        node ? static_cast<const PhNode &>(*node) : *component;
+    now.isLoaded = object.isLoaded();
+    now.isStarted = object.isStarted();
+    now.isLocked = object.isLockedInHierarchy();
+    if (node) {
+      now.flags = node->flags();
+      now.children = node->childCount();
+      now.components = node->componentCount();
+      now.siblingIndex = describer.siblingIndexOf(*node, place.siblingIndex);
+      now.isActive = node->isActiveInHierarchy();
+    } else {
+      now.flags = (component->hasFlag(PhComponentFlag::EditorOnly) ? 1u : 0u) |
+                  (component->hasFlag(PhComponentFlag::OfModel) ? 2u : 0u) |
+                  (component->hasFlag(PhComponentFlag::Hidden) ? 4u : 0u);
+      now.siblingIndex = componentIndexOf(component);
+    }
+    return now;
+  }
+
+  const std::string &parentIdNow() const {
+    static const std::string none;
+    const PhSceneNode *above =
+        node ? shownUnder(*node) : component->ownerNode();
+    return above ? above->id() : none;
+  }
+
+  // Takes down what `entry`, just made of the object, hangs on; or nothing,
+  // where it is not to be told that it changed.
+  static Known of(const PhObject &object, const RowsOfType *rows,
+                  std::shared_ptr<const PhSceneObjectDirectoryEntry> entry,
+                  Describer &describer) {
+    Known known;
+    known.serial = object.serial();
+    if (!rows || !rows->bases.front()->meta(PhMeta::TellsChanges) ||
+        rows->feature || !rows->features.empty() || !rows->options.empty() ||
+        !isPlain(object) || !entry->absentComponents.empty())
+      return known;
+    known.node = dynamic_cast<const PhSceneNode *>(&object);
+    known.component =
+        known.node ? nullptr : dynamic_cast<const PhComponent *>(&object);
+    if (!known.node && !known.component)
+      return known;
+    known.revision = object.propertyRevision();
+    known.place = known.placeNow(describer);
+    for (const RowsOfType::Property &property : rows->properties)
+      if (property.refers)
+        forEachResource(
+            *property.info,
+            property.info->getValue(rows->bases.front()->castTo(
+                const_cast<PhObject *>(&object), rows->bases[property.base])),
+            [&](std::shared_ptr<const PhResource> resource, int) {
+              const uint64_t revision = resource->propertyRevision();
+              known.resources.push_back({std::move(resource), revision});
+            });
+    known.entry = std::move(entry);
+    return known;
+  }
+
+  bool stillStands(const PhObject &object, Describer &describer) const {
+    if (!entry || object.propertyRevision() != revision || !isPlain(object) ||
+        (node && !node->absentComponents().empty()) ||
+        placeNow(describer) != place || parentIdNow() != entry->parentId)
+      return false;
+    return std::ranges::all_of(resources, [](const Resource &each) {
+      return each.resource->propertyRevision() == each.revision;
+    });
+  }
+};
+
+} // namespace
+
+struct PhSceneObjectDescriber::Impl {
+  // Of the last time, in its order.
+  std::vector<Known> known;
+  PhSceneObjectDirectory last;
+};
+
+PhSceneObjectDescriber::PhSceneObjectDescriber()
+    : _impl(std::make_unique<Impl>()) {}
+PhSceneObjectDescriber::~PhSceneObjectDescriber() = default;
+
+PhSceneObjectDirectory PhSceneObjectDescriber::describe(const PhScene &scene) {
   PhSceneObjectDirectory directory;
   if (const PhSceneNode *root = scene.rootSceneNode()) {
     directory.rootObjectId = root->id();
@@ -387,12 +596,61 @@ PhSceneObjectDirectory buildSceneObjectDirectory(const PhScene &scene) {
     directory.rootObjectKind = PhSceneObjectKind::GraphNode;
   }
 
-  for (auto *object : scene.collectObjects()) {
+  Describer describer;
+  const auto objects = scene.collectObjects();
+  directory.objects.reserve(objects.size());
+  std::vector<Known> &before = _impl->known;
+  std::vector<Known> now;
+  now.reserve(objects.size());
+  // Where each was, once one is not where it was.
+  std::unordered_map<uint64_t, size_t> places;
+  const auto knownOf = [&](uint64_t serial) -> Known * {
+    const size_t at = now.size();
+    if (at < before.size() && before[at].serial == serial)
+      return &before[at];
+    if (places.empty())
+      for (size_t i = 0; i < before.size(); ++i)
+        places.emplace(before[i].serial, i);
+    const auto found = places.find(serial);
+    return found == places.end() ? nullptr : &before[found->second];
+  };
+  // Each where it was, so that what finds them still does.
+  bool isSameShape = true;
+  for (auto *object : objects) {
     if (!object)
       continue;
-    directory.objects.push_back(describeSceneObject(*object));
+    const size_t at = now.size();
+    Known *known = knownOf(object->serial());
+    if (known && known->stillStands(*object, describer)) {
+      directory.objects.push_back(known->entry);
+      now.push_back(std::move(*known));
+    } else {
+      auto entry = std::make_shared<const PhSceneObjectDirectoryEntry>(
+          describer.describe(*object));
+      directory.objects.push_back(entry);
+      now.push_back(Known::of(*object, describer.rowsOf(*object),
+                              std::move(entry), describer));
+    }
+    const auto &entries = _impl->last.objects;
+    isSameShape =
+        isSameShape && at < entries.size() &&
+        (&entries[at] == &directory.objects[at] ||
+         (entries[at].id == directory.objects[at].id &&
+          entries[at].parentId == directory.objects[at].parentId &&
+          entries[at].siblingIndex == directory.objects[at].siblingIndex));
   }
+  if (isSameShape && _impl->last._index &&
+      directory.objects.size() == _impl->last.objects.size())
+    directory._index = _impl->last._index;
+  else
+    directory.index();
+  before = std::move(now);
+  _impl->last = directory;
   return directory;
+}
+
+PhSceneObjectDirectory buildSceneObjectDirectory(const PhScene &scene) {
+  return PhSceneObjectDescriber().describe(scene);
 }
 
 // The snapshot a remote caller reads the scene from (SceneServer.
@@ -468,5 +726,20 @@ PH_REGISTRATION {
       .module("Scene")
       .constructor<>()
       .property("rootId", &PhSceneObjectDirectory::rootObjectId)
-      .property("objects", &PhSceneObjectDirectory::objects);
+      .property(
+          "objects",
+          [](const PhSceneObjectDirectory &directory) {
+            return std::vector<PhSceneObjectDirectoryEntry>(
+                directory.objects.begin(), directory.objects.end());
+          },
+          [](PhSceneObjectDirectory &directory,
+             const std::vector<PhSceneObjectDirectoryEntry> &entries) {
+            PhSceneObjectDirectory given;
+            given.rootObjectId = std::move(directory.rootObjectId);
+            given.rootObjectKind = std::move(directory.rootObjectKind);
+            for (const PhSceneObjectDirectoryEntry &entry : entries)
+              given.objects.push_back(
+                  std::make_shared<const PhSceneObjectDirectoryEntry>(entry));
+            directory = std::move(given);
+          });
 }

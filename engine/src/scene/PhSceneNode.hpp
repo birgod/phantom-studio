@@ -13,7 +13,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <typeindex>
+#include <typeinfo>
 #include <vector>
 
 class PhArchive;
@@ -111,9 +111,6 @@ protected:
   // What a model made on a node comes before what a person puts there: a path
   // in the model finds the first of a name.
   size_t indexFor(const PhSceneNode &child, size_t index) const;
-  // The components of exactly `type`, in node order; null when none.
-  const std::vector<PhComponent *> *
-  componentsOfExactType(std::type_index type) const;
 
 public:
   ~PhSceneNode() override;
@@ -182,6 +179,8 @@ public:
   void removeComponent(PhComponent *component);
   std::shared_ptr<PhComponent> detachNodeComponent(PhComponent *component);
   std::shared_ptr<PhComponent> nodeComponentShared(size_t index) const;
+  // Null past the end.
+  PhComponent *nodeComponentAt(size_t index) const;
   size_t componentCount() const;
   std::vector<PhComponent *> nodeComponents() const;
   PhComponent *findNodeComponent(const std::string &typeName) const;
@@ -322,11 +321,15 @@ public:
   std::shared_ptr<C> getComponentShared(size_t index) const {
     return std::static_pointer_cast<C>(nodeComponentShared(index));
   }
+  template <class C = Component> C *getComponentAt(size_t index) const {
+    return static_cast<C *>(nodeComponentAt(index));
+  }
   template <class C = Component> std::vector<C *> allComponents() const {
     std::vector<C *> components;
-    components.reserve(componentCount());
-    for (auto *component : nodeComponents())
-      components.push_back(static_cast<C *>(component));
+    const size_t count = componentCount();
+    components.reserve(count);
+    for (size_t i = 0; i < count; ++i)
+      components.push_back(getComponentAt<C>(i));
     return components;
   }
   template <class C = Component>
@@ -349,34 +352,38 @@ public:
     return static_cast<C *>(findNodeComponentInParent(typeName));
   }
 
+  // One that is just a T before one that is more.
   template <typename T> T *getComponent() const {
-    if (const auto *exact = componentsOfExactType(typeid(T));
-        exact && !exact->empty())
-      return dynamic_cast<T *>(exact->front());
-    for (auto *component : nodeComponents())
-      if (auto *derived = dynamic_cast<T *>(component))
+    const size_t count = componentCount();
+    for (size_t i = 0; i < count; ++i)
+      if (auto *component = nodeComponentAt(i); isJust<T>(*component))
+        return dynamic_cast<T *>(component);
+    for (size_t i = 0; i < count; ++i)
+      if (auto *derived = dynamic_cast<T *>(nodeComponentAt(i)))
         return derived;
     return nullptr;
   }
   // The first enabled component that is a T: what a lookup among siblings
   // that a switched-off component must not answer asks.
   template <typename T> T *getEnabledComponent() const {
-    for (auto *component : nodeComponents())
-      if (auto *derived = dynamic_cast<T *>(component);
-          derived && component->isEnabled())
-        return derived;
+    const size_t count = componentCount();
+    for (size_t i = 0; i < count; ++i)
+      if (auto *component = nodeComponentAt(i); component->isEnabled())
+        if (auto *derived = dynamic_cast<T *>(component))
+          return derived;
     return nullptr;
   }
   template <typename T> std::vector<T *> getComponents() const {
+    // Those that are just a T, where there is one.
     std::vector<T *> result;
-    if (const auto *exact = componentsOfExactType(typeid(T))) {
-      result.reserve(exact->size());
-      for (auto *component : *exact)
+    const size_t count = componentCount();
+    for (size_t i = 0; i < count; ++i)
+      if (auto *component = nodeComponentAt(i); isJust<T>(*component))
         result.push_back(dynamic_cast<T *>(component));
+    if (!result.empty())
       return result;
-    }
-    for (auto *component : nodeComponents())
-      if (auto *derived = dynamic_cast<T *>(component))
+    for (size_t i = 0; i < count; ++i)
+      if (auto *derived = dynamic_cast<T *>(nodeComponentAt(i)))
         result.push_back(derived);
     return result;
   }
@@ -393,6 +400,11 @@ public:
       if (auto *component = current->template getComponent<T>())
         return component;
     return nullptr;
+  }
+
+private:
+  template <typename T> static bool isJust(const PhComponent &component) {
+    return typeid(component) == typeid(T);
   }
 };
 

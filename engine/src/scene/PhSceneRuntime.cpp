@@ -464,6 +464,8 @@ struct PhSceneRuntime::Impl {
   PhSceneLifecycleSnapshot lifecycleSnapshot;
   mutable std::mutex objectDirectoryMutex;
   std::shared_ptr<const PhSceneObjectDirectory> latestObjectDirectory;
+  // Touched as the directory is published only.
+  PhSceneObjectDescriber objectDescriber;
   // One live solver per PhPhysicsWorldComponent3d, keyed by its object id.
   struct PhysicsWorldState {
     std::unique_ptr<PhPhysicsWorld> world;
@@ -2718,20 +2720,29 @@ void PhSceneRuntime::publishObjectDirectory() {
   else
     _impl->scene->settleLinks();
   auto directory = std::make_shared<PhSceneObjectDirectory>(
-      buildSceneObjectDirectory(*_impl->scene));
+      _impl->objectDescriber.describe(*_impl->scene));
 
   // The scene's cameras, for layers in other scenes to choose from (see
   // PhCameraFeed::publishCameras for why they are not read from here).
   PhCameraFeed::publishCameras(_impl->scene->id(),
                                _impl->scene->feedCameras(*directory));
 
+  // Looked for once: a scene can be of thousands of objects.
+  std::vector<std::string> scenesPlayed;
+  double longest = 0.0;
+  for (const PhTimelinePlayer *timeline :
+       PhTimelinePlayer::timelinesIn(*_impl->scene)) {
+    std::ranges::move(timeline->scenesPlayed(),
+                      std::back_inserter(scenesPlayed));
+    longest = std::max(longest, timeline->duration());
+  }
+
   // What every scene's dependencies are worked out from (PhSceneBoard).
   PhSceneBoard::publishScene(
       {_impl->scene->id(), _impl->scene->name(), _impl->scene->sceneType(),
        _impl->scene->resolvedFps(), _impl->scene->waitForSources(),
        _impl->scene->followDisplay(), directory, _impl->player,
-       PhTimelinePlayer::scenesPlayedIn(*_impl->scene),
-       PhTimelinePlayer::longestIn(*_impl->scene)});
+       std::move(scenesPlayed), longest});
 
   std::lock_guard lock(_impl->objectDirectoryMutex);
   _impl->latestObjectDirectory = std::move(directory);

@@ -224,6 +224,23 @@ bool anyPrimitive(const PhMesh3dResource &mesh, Visit &&visit) {
 
 } // namespace
 
+namespace {
+
+// Whether anything on `node`, or on the one above it, has a say in what its
+// mesh is drawn as.
+bool mayChange(const PhNode3d &node) {
+  for (const PhNode3d *each :
+       {&node, static_cast<const PhNode3d *>(node.parent())}) {
+    const size_t count = each ? each->componentCount() : 0;
+    for (size_t i = 0; i < count; ++i)
+      if (each->getComponentAt(i)->changesMesh())
+        return true;
+  }
+  return false;
+}
+
+} // namespace
+
 struct PhMeshComponent3d::Impl {
   PhRef<PhMesh3dResource> mesh;
 };
@@ -244,7 +261,7 @@ PhRef<PhMesh3dResource> PhMeshComponent3d::mesh() const {
 }
 
 PhMesh3dResource *PhMeshComponent3d::renderMesh() const {
-  if (auto *owner = node()) {
+  if (auto *owner = node(); owner && mayChange(*owner)) {
     if (PhMeshPartsComponent3d::takes(*owner))
       return nullptr;
     if (PhMesh3dResource *made = PhMeshModifierComponent3d::resultOn(*owner))
@@ -256,18 +273,20 @@ PhMesh3dResource *PhMeshComponent3d::renderMesh() const {
         skin && skin->isEnabled())
       if (PhMesh3dResource *bent = skin->gpuSkinnedMesh())
         return bent;
+    return unmodifiedMesh();
   }
-  return unmodifiedMesh();
+  return _impl->mesh.get();
 }
 
 PhMesh3dResource *PhMeshComponent3d::drawnMesh() const {
-  if (auto *owner = node()) {
+  if (auto *owner = node(); owner && mayChange(*owner)) {
     if (PhMeshPartsComponent3d::takes(*owner))
       return nullptr;
     if (PhMesh3dResource *made = PhMeshModifierComponent3d::resultOn(*owner))
       return made;
+    return unmodifiedMesh();
   }
-  return unmodifiedMesh();
+  return _impl->mesh.get();
 }
 
 PhMesh3dResource *PhMeshComponent3d::unmodifiedMesh() const {
@@ -381,6 +400,7 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::NodePreset, "Mesh")
       .typeMeta(PhMeta::PresetCategory, "Geometry")
       .typeMeta(PhMeta::CompanionComponents, "MeshRendererComponent3d")
+      .typeMeta(PhMeta::TellsChanges)
       // Mesh is stored as a resource reference (id), resolved on load. Imported
       // model parts are published into the ResourceServer with stable ids, so
       // it edits as an ordinary object reference in the inspector.

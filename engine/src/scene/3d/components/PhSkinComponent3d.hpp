@@ -48,6 +48,8 @@ public:
   PhSkinComponent3d(const PhSkinComponent3d &) = delete;
   PhSkinComponent3d &operator=(const PhSkinComponent3d &) = delete;
 
+  bool changesMesh() const override { return true; }
+
   PhRef<PhSkin3dResource> skin() const;
   void setSkin(PhRef<PhSkin3dResource> skin);
   // The node the skin's joint paths are under: the model's root.

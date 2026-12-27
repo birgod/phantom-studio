@@ -34,6 +34,7 @@ PhNode3d::~PhNode3d() {
   // pose (PhPoseOverride3d) would let go of a node that is half gone.
   invalidateRefs();
   _impl->transform.setOnChangedCallback(nullptr);
+  _impl->transform.setParent(nullptr);
   // The children's transforms hang from this one, which goes first.
   for (auto *child : children())
     child->_impl->transform.setParent(nullptr);
@@ -245,6 +246,7 @@ PH_REGISTRATION {
       .scriptable()
       .typeMeta(PhMeta::ComponentBase, "Component3d")
       .typeMeta(PhMeta::TransformProperties, "position eulerAngles scale")
+      .typeMeta(PhMeta::TellsChanges)
       .property(
           "position",
           [](const PhNode3d &n) { return n.transform().position(); },

@@ -919,6 +919,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhComponent3d>()
       .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::TellsChanges)
       .property("castShadows", &PhMeshRendererComponent3d::castShadows,
                 &PhMeshRendererComponent3d::setCastShadows)
       .property("receiveShadows", &PhMeshRendererComponent3d::receiveShadows,

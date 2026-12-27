@@ -33,6 +33,8 @@ public:
   PhMorphTargetsComponent3d &
   operator=(const PhMorphTargetsComponent3d &) = delete;
 
+  bool changesMesh() const override { return true; }
+
   // Every target of the mesh and its weight; names the mesh does not have
   // (yet) as they were set.
   std::map<std::string, double> weights() const;

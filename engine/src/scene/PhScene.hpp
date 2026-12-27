@@ -77,6 +77,11 @@ public:
   // The root of the scene's node tree, for scenes that have one (3D,
   // Composite, 2D); null for one that does not (a graph).
   virtual PhSceneNode *rootSceneNode() const { return nullptr; }
+  // Rises when a node or a component of that tree comes, goes or is moved: what
+  // was found in it (its lights) is all there is while this is the same.
+  uint64_t treeRevision() const;
+  // Said by the nodes.
+  void noteTreeChange();
   // Where a node the editor adds under `parent` goes: what the editor's view
   // looks at (a 3D camera's pivot, the middle of a 2D view). Called once the
   // node is in the tree. Nothing by default.

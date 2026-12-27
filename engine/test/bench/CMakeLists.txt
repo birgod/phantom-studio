@@ -14,6 +14,14 @@ set_target_properties(PhResourceProbe PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+# What a step of a scene with a model in it costs; run by hand.
+add_executable(PhSceneBench ${CMAKE_CURRENT_SOURCE_DIR}/PhSceneBench.cpp)
+target_link_libraries(PhSceneBench PRIVATE PhEngine)
+set_target_properties(PhSceneBench PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
 # What a frame's passes cost on the GPU; run by hand.
 add_executable(PhGpuBench ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuBench.cpp)
 target_link_libraries(PhGpuBench PRIVATE PhEngine)

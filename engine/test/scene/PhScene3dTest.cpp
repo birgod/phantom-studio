@@ -43,6 +43,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <numbers>
 #include <string>
@@ -1639,9 +1640,222 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
   ASSERT_EQ(runtimeProjectorEntry->resourceReferences.size(), 1u);
 }
 
+namespace {
+// By what it holds and not by where: a vector is held in an object of its own.
+bool isSameValue(const PhVariant &a, const PhVariant &b) {
+  if (a.typeIndex() != b.typeIndex())
+    return false;
+  if (const auto vector = a.getAs<PhVector3f>())
+    return vector->isApprox(*b.getAs<PhVector3f>());
+  if (const auto turn = a.getAs<PhQuaternionf>())
+    return turn->isApprox(*b.getAs<PhQuaternionf>());
+  return a.isObjectRef() || a.isRawRef() || a.toString() == b.toString();
+}
+
+// What two directories say that differs, or nothing: every object, by all that
+// is read of it.
+std::string differenceBetween(const PhSceneObjectDirectory &one,
+                              const PhSceneObjectDirectory &other) {
+  if (one.objects.size() != other.objects.size())
+    return "count";
+  for (size_t i = 0; i < one.objects.size(); ++i) {
+    const auto &a = one.objects[i];
+    const auto &b = other.objects[i];
+    if (a.id != b.id || a.parentId != b.parentId || a.name != b.name ||
+        a.typeName != b.typeName || a.tag != b.tag ||
+        a.siblingIndex != b.siblingIndex || a.active != b.active ||
+        a.hiddenInHierarchy != b.hiddenInHierarchy || a.ofModel != b.ofModel ||
+        a.locked != b.locked || a.lockedInHierarchy != b.lockedInHierarchy ||
+        a.transformLocked != b.transformLocked ||
+        a.scriptClass != b.scriptClass ||
+        a.expressions.size() != b.expressions.size() ||
+        a.propertyValues.size() != b.propertyValues.size() ||
+        a.resourceReferences.size() != b.resourceReferences.size())
+      return a.name + " (" + a.typeName + ")";
+    for (const auto &[name, value] : a.propertyValues) {
+      const auto found = b.propertyValues.find(name);
+      if (found == b.propertyValues.end())
+        return a.name + "." + name;
+      if (!isSameValue(value, found->second))
+        return a.name + "." + name;
+    }
+    for (size_t at = 0; at < a.resourceReferences.size(); ++at)
+      if (a.resourceReferences[at].resourceId !=
+              b.resourceReferences[at].resourceId ||
+          a.resourceReferences[at].resourceName !=
+              b.resourceReferences[at].resourceName)
+        return a.name + " refers";
+    if (one.findObject(a.id) != &a || other.findObject(b.id) != &b)
+      return a.name + " is not found";
+  }
+  for (const auto &entry : one.objects) {
+    const auto here = one.childObjects(entry.id, PhSceneObjectKind::Node, true);
+    const auto there =
+        other.childObjects(entry.id, PhSceneObjectKind::Node, true);
+    if (!std::ranges::equal(here, there, {}, &PhSceneObjectDirectoryEntry::id,
+                            &PhSceneObjectDirectoryEntry::id))
+      return entry.name + "'s children";
+  }
+  return {};
+}
+} // namespace
+
+// A describer that goes on from what it said before says what one that looks
+// at everything does, whatever was changed in between, and keeps what was not.
+TEST(PhScene3dTest, WhatIsDescribedAgainIsAsDescribedAnew) {
+  auto scene = std::make_shared<PhScene3d>();
+  const auto add = [](PhNode3d &to, const char *name) {
+    return to.addChild(std::make_unique<PhNode3d>(name));
+  };
+  auto *first = add(*scene->rootNode(), "First");
+  auto *second = add(*scene->rootNode(), "Second");
+  auto *below = add(*first, "Below");
+  auto mesh = std::make_shared<PhMesh3dResource>();
+  auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  auto meshComp = std::make_shared<PhMeshComponent3d>();
+  meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
+  auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+  renderer->setMaterials({material});
+  below->addComponent(meshComp);
+  below->addComponent(renderer);
+
+  PhSceneObjectDescriber describer;
+  PhSceneObjectDirectory before = describer.describe(*scene);
+  const auto isKept = [&](const PhSceneObjectDirectory &now,
+                          const PhObject &object) {
+    return before.findObject(object.id()) == now.findObject(object.id());
+  };
+  const auto change = [&](const char *what, const std::function<void()> &how,
+                          std::vector<const PhObject *> kept = {}) {
+    SCOPED_TRACE(what);
+    how();
+    PhSceneObjectDirectory now = describer.describe(*scene);
+    EXPECT_EQ(differenceBetween(now, buildSceneObjectDirectory(*scene)), "");
+    for (const PhObject *object : kept)
+      EXPECT_TRUE(isKept(now, *object)) << object->name();
+    before = std::move(now);
+  };
+
+  change("nothing", [] {}, {first, second, below, meshComp.get()});
+  change("moved", [&] { first->transform().setPosition({1, 2, 3}); },
+         {second, below, meshComp.get(), renderer.get()});
+  EXPECT_FLOAT_EQ(before.findObject(first->id())
+                      ->propertyValues.at("position")
+                      .getAs<PhVector3f>()
+                      ->y(),
+                  2.0f);
+  change("moved by a copy",
+         [&] { first->transform() = PhTransformf(PhVector3f(4, 5, 6)); });
+  EXPECT_FLOAT_EQ(before.findObject(first->id())
+                      ->propertyValues.at("position")
+                      .getAs<PhVector3f>()
+                      ->y(),
+                  5.0f);
+  change("renamed", [&] { below->setName("Renamed"); });
+  change("switched off above", [&] { first->setActive(false); }, {second});
+  EXPECT_FALSE(before.findObject(below->id())
+                   ->propertyValues.at("activeInHierarchy")
+                   .toBool());
+  change("and on", [&] { first->setActive(true); });
+  change("locked above", [&] { first->setLocked(true); }, {second});
+  EXPECT_TRUE(before.findObject(renderer->id())->lockedInHierarchy);
+  change("a resource renamed", [&] { material->setName("Leaves"); },
+         {meshComp.get(), first});
+  EXPECT_EQ(before.findObject(renderer->id())
+                ->resourceReferences.front()
+                .resourceName,
+            "Leaves");
+  change("another resource",
+         [&] { meshComp->setMesh(PhRef<PhMesh3dResource>()); });
+  change("hidden", [&] { below->setFlag(PhNodeFlag::HiddenInHierarchy); });
+  change("a component hidden",
+         [&] { renderer->setFlag(PhComponentFlag::Hidden); });
+  change("one put before", [&] {
+    scene->rootNode()->insertChild(std::make_unique<PhNode3d>("Zeroth"), 0);
+  });
+  EXPECT_EQ(before.findObject(first->id())->siblingIndex, 1);
+  change("the order", [&] { second->moveTo(*scene->rootNode(), 0); });
+  change("another parent", [&] { below->moveTo(*second, 0); });
+  EXPECT_EQ(before.findObject(below->id())->parentId, second->id());
+  change("the components' order",
+         [&] { below->moveComponent(renderer.get(), 0); });
+  change("one less", [&] { first->takeChildNode(below); });
+  change("one less at the top",
+         [&] { (void)scene->rootNode()->takeChildNode(first); });
+  // Under the id one had that is gone, as an undo and a model read again do.
+  const std::string id = second->id();
+  change("another in its place", [&] {
+    (void)scene->rootNode()->takeChildNode(second);
+    auto again = std::make_unique<PhNode3d>("Second");
+    again->setId(id);
+    again->setTag("again");
+    scene->rootNode()->addChild(std::move(again));
+  });
+  EXPECT_EQ(before.findObject(id)->tag, "again");
+}
+
 // ============================================================================
 // PhObjectPresetRegistry: reflection-driven node presets
 // ============================================================================
+
+// A scene keeps what it found in its tree for as long as nothing comes or goes.
+TEST(PhScene3dTest, WhatIsFoundInASceneFollowsItsTree) {
+  using Lights = std::vector<PhLightComponent3d *>;
+  PhScene3d scene;
+  EXPECT_TRUE(scene.lights().empty());
+
+  auto *first = scene.createNode("First");
+  auto *second = scene.createNode("Second");
+  auto onSecond = std::make_shared<PhLightComponent3d>();
+  second->addComponent(onSecond);
+  EXPECT_EQ(scene.lights(), Lights{onSecond.get()});
+
+  // In document order, wherever the later one is put.
+  auto *deep = first->createChild("Deep");
+  auto onDeep = std::make_shared<PhLightComponent3d>();
+  deep->addComponent(onDeep);
+  EXPECT_EQ(scene.lights(), (Lights{onDeep.get(), onSecond.get()}));
+  deep->moveTo(*second);
+  EXPECT_EQ(scene.lights(), (Lights{onSecond.get(), onDeep.get()}));
+
+  // Whether one takes part is asked each time.
+  second->setActive(false);
+  EXPECT_TRUE(scene.lights().empty());
+  second->setActive(true);
+  onDeep->setEnabled(false);
+  EXPECT_EQ(scene.lights(), Lights{onSecond.get()});
+  onDeep->setEnabled(true);
+  deep->setFlag(PhNodeFlag::EditorOnly);
+  EXPECT_EQ(scene.lights(), Lights{onSecond.get()});
+  deep->setFlag(PhNodeFlag::EditorOnly, false);
+
+  EXPECT_EQ(scene.findObjectById(deep->id()), deep);
+  EXPECT_EQ(scene.findObjectById(onDeep->id()), onDeep.get());
+  EXPECT_EQ(scene.findObjectById(scene.rootNode()->id()), nullptr);
+
+  const std::string id = deep->id();
+  auto taken = second->takeChild(deep);
+  EXPECT_EQ(scene.lights(), Lights{onSecond.get()});
+  EXPECT_EQ(scene.findObjectById(id), nullptr);
+  first->addChild(std::move(taken));
+  EXPECT_EQ(scene.lights(), (Lights{onDeep.get(), onSecond.get()}));
+  second->removeComponent(onSecond.get());
+  EXPECT_EQ(scene.lights(), Lights{onDeep.get()});
+  scene.removeNodeSafe(first);
+  scene.flushPendingDeletions();
+  EXPECT_TRUE(scene.lights().empty());
+}
+
+// Another scene can hold an object of the same id: a copy made to look at.
+TEST(PhScene3dTest, AnIdIsLookedUpInTheSceneThatIsAsked) {
+  PhScene3d scene;
+  auto *node = scene.createNode("Here");
+  PhScene3d other;
+  auto *copy = other.createNode("There");
+  copy->setId(node->id());
+  EXPECT_EQ(scene.findObjectById(node->id()), node);
+  EXPECT_EQ(other.findObjectById(node->id()), copy);
+}
 
 TEST(PhObjectPresetRegistryTest, EnumeratesTaggedComponentTypes) {
   const auto presets = PhObjectPresetRegistry::presets(PhSceneKind::Scene3d);

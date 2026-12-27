@@ -4,7 +4,11 @@
 #include "math/PhQuaternion.hpp"
 #include "math/PhVector.hpp"
 
+#include <algorithm>
 #include <functional>
+#include <limits>
+#include <utility>
+#include <vector>
 
 // Forward declaration
 template <typename Scalar> class PhTransform;
@@ -31,6 +35,10 @@ private:
   mutable Matrix4 _inverseMatrix;
   mutable bool _matrixDirty = true;
   mutable bool _inverseMatrixDirty = true;
+  // Dirty wherever its parent's is: what moves says so once to all below it,
+  // and not again until one of them was asked.
+  mutable Matrix4 _worldMatrix;
+  mutable bool _worldMatrixDirty = true;
 
   // Parent-child hierarchy
   PhTransform *_parent = nullptr;
@@ -42,15 +50,27 @@ private:
   void markDirty() {
     _matrixDirty = true;
     _inverseMatrixDirty = true;
-
-    // Propagate to children
-    for (auto *child : _children) {
-      child->markDirty();
-    }
+    markWorldDirty();
 
     if (_onChanged) {
       _onChanged();
     }
+  }
+
+  void markWorldDirty() {
+    if (_worldMatrixDirty)
+      return;
+    _worldMatrixDirty = true;
+    for (auto *child : _children)
+      child->markWorldDirty();
+  }
+
+  const Matrix4 &world() const {
+    if (_worldMatrixDirty) {
+      _worldMatrix = _parent ? _parent->world() * toMatrix() : toMatrix();
+      _worldMatrixDirty = false;
+    }
+    return _worldMatrix;
   }
 
 public:
@@ -65,6 +85,21 @@ public:
 
   // From matrix
   explicit PhTransform(const Matrix4 &matrix) { decompose(matrix); }
+
+  // Where it is, not what hangs from it: the parent, the children and who is
+  // told of a change stay those of the one that is copied or assigned to.
+  PhTransform(const PhTransform &other)
+      : _position(other._position), _rotation(other._rotation),
+        _scale(other._scale) {}
+  PhTransform &operator=(const PhTransform &other) {
+    if (this == &other)
+      return *this;
+    _position = other._position;
+    _rotation = other._rotation;
+    _scale = other._scale;
+    markDirty();
+    return *this;
+  }
 
   [[nodiscard]] const Vector3 &position() const { return _position; }
   [[nodiscard]] const Quaternion &rotation() const { return _rotation; }
@@ -219,12 +254,7 @@ public:
     return _children;
   }
 
-  [[nodiscard]] Matrix4 worldMatrix() const {
-    if (_parent) {
-      return _parent->worldMatrix() * toMatrix();
-    }
-    return toMatrix();
-  }
+  [[nodiscard]] Matrix4 worldMatrix() const { return world(); }
 
   [[nodiscard]] PhTransform worldTransform() const {
     PhTransform result;
@@ -234,19 +264,19 @@ public:
 
   [[nodiscard]] Vector3 worldPosition() const {
     if (_parent) {
-      return _parent->worldMatrix() * _position;
+      return _parent->world() * _position;
     }
     return _position;
   }
 
   // Convert world position to local
   [[nodiscard]] Vector3 worldToLocal(const Vector3 &worldPoint) const {
-    return worldMatrix().inverse() * worldPoint;
+    return world().inverse() * worldPoint;
   }
 
   // Convert local position to world
   [[nodiscard]] Vector3 localToWorld(const Vector3 &localPoint) const {
-    return worldMatrix() * localPoint;
+    return world() * localPoint;
   }
 
   [[nodiscard]] PhTransform operator*(const PhTransform &other) const {
@@ -303,8 +333,9 @@ public:
            _scale.isApprox(other._scale, epsilon);
   }
 
+  // Told when it is changed itself; not when one above it is.
   void setOnChangedCallback(std::function<void()> callback) {
-    _onChanged = callback;
+    _onChanged = std::move(callback);
   }
 
   static PhTransform Identity() { return PhTransform(); }

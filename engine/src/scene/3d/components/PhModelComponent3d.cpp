@@ -134,6 +134,25 @@ Parts partsOf(PhNode3d &node) {
   return parts;
 }
 
+// Whether something that is not the model's is on one of its parts below
+// `node`.
+bool isPutOnBelow(const PhSceneNode &node) {
+  for (size_t i = 0; i < node.childCount(); ++i) {
+    const PhSceneNode &part = *node.childNode(i);
+    if (!part.hasFlag(PhNodeFlag::OfModel))
+      continue;
+    for (size_t at = 0; at < part.componentCount(); ++at)
+      if (!part.nodeComponentShared(at)->hasFlag(PhComponentFlag::OfModel))
+        return true;
+    for (size_t at = 0; at < part.childCount(); ++at)
+      if (!part.childNode(at)->hasFlag(PhNodeFlag::OfModel))
+        return true;
+    if (isPutOnBelow(part))
+      return true;
+  }
+  return false;
+}
+
 // Marks a model that was just built as such, and gives its things ids that
 // follow from `seed` and where in it each is: made again, here or on another
 // machine, it is known by the same.
@@ -430,10 +449,17 @@ struct PhModelComponent3d::Impl {
 
   // --- What is put on the parts ---------------------------------------------
 
+  // The parts, where something is put on one of them; else none, which a save
+  // finds out without naming each of a big model's.
+  Parts partsPutOn() const {
+    PhNode3d *on = host.get();
+    return on && isPutOnBelow(*on) ? partsOf(*on) : Parts();
+  }
+
   std::vector<Attached> attached() const {
     std::vector<Attached> all;
     PhNode3d *on = host.get();
-    for (const auto &[place, part] : parts())
+    for (const auto &[place, part] : partsPutOn())
       if (const auto *node = dynamic_cast<const PhSceneNode *>(part))
         for (PhSceneNode *child : node->childNodes())
           if (!child->hasFlag(PhNodeFlag::OfModel))
@@ -446,7 +472,7 @@ struct PhModelComponent3d::Impl {
   }
   std::vector<Loose> loose() const {
     std::vector<Loose> all;
-    for (const auto &[place, part] : parts())
+    for (const auto &[place, part] : partsPutOn())
       if (const auto *node = dynamic_cast<const PhSceneNode *>(part))
         for (size_t i = 0; i < node->componentCount(); ++i)
           if (auto component = node->nodeComponentShared(i);

@@ -42,16 +42,16 @@ const PhPhysicsWorldComponent3d *worldOnNode(const PhNode3d *node) {
 
 std::vector<PhPhysicsWorldComponent3d *> PhScene3d::physicsWorlds() const {
   std::vector<PhPhysicsWorldComponent3d *> worlds;
-  std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
-    if (!node || node->hasFlag(PhNodeFlag::EditorOnly))
-      return;
-    for (auto *world : node->getComponents<PhPhysicsWorldComponent3d>())
-      if (world && world->isEnabled())
-        worlds.push_back(world);
-    for (auto *child : node->children())
-      walk(child);
+  // Not only those that are active.
+  const auto isEditors = [](const PhNode3d *node) {
+    for (; node; node = node->parent())
+      if (node->hasFlag(PhNodeFlag::EditorOnly))
+        return true;
+    return false;
   };
-  walk(_impl->rootNode.get());
+  for (auto *world : *_impl->roster.all<PhPhysicsWorldComponent3d>(*this))
+    if (world->isEnabled() && !isEditors(world->node()))
+      worlds.push_back(world);
   return worlds;
 }
 

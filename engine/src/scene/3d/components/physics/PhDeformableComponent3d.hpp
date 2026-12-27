@@ -24,6 +24,8 @@ public:
   PhDeformableComponent3d(const PhDeformableComponent3d &) = delete;
   PhDeformableComponent3d &operator=(const PhDeformableComponent3d &) = delete;
 
+  bool changesMesh() const override { return true; }
+
   int dimension() const;
   void setDimension(int dimension);
   PhPhysicsDeformableDof dof() const;

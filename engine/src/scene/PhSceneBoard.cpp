@@ -133,6 +133,19 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
   }
 
   auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
+  // The render textures among what a resource holds, looked up once for all
+  // the objects that have it.
+  std::unordered_map<std::string, std::vector<std::string>> writtenIn;
+  const auto writtenInside =
+      [&](const std::string &resourceId) -> const std::vector<std::string> & {
+    const auto [found, isNew] = writtenIn.try_emplace(resourceId);
+    if (isNew && resources)
+      if (const auto resource = resources->findById(resourceId))
+        for (std::string &inner : referencedResources(*resource))
+          if (writers.contains(inner))
+            found->second.push_back(std::move(inner));
+    return found->second;
+  };
   for (const auto &scene : scenes) {
     if (!scene.directory)
       continue;
@@ -156,15 +169,14 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
           addEdge({writer, scene.id, PhSceneDependencyKind::RenderTexture,
                    textureId, textureNames[textureId]});
       };
+      if (writers.empty())
+        continue;
       for (const auto &ref : entry.resourceReferences) {
         if (ref.propertyName == "targetTexture" || ref.resourceId.empty())
           continue;
         readTexture(ref.resourceId);
-        if (!resources)
-          continue;
-        if (auto resource = resources->findById(ref.resourceId))
-          for (const auto &inner : referencedResources(*resource))
-            readTexture(inner);
+        for (const std::string &inner : writtenInside(ref.resourceId))
+          readTexture(inner);
       }
     }
   }

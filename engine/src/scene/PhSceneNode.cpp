@@ -17,8 +17,6 @@ struct PhSceneNode::Impl {
   std::vector<std::unique_ptr<PhSceneNode>> children;
 
   std::vector<std::shared_ptr<PhComponent>> components;
-  std::unordered_map<std::type_index, std::vector<PhComponent *>>
-      componentsByType;
   std::unordered_map<PhComponent *,
                      PhSignal<PhPropertyChangeEvent>::ConnectionId>
       componentPropertyChangeConnections;
@@ -33,17 +31,11 @@ struct PhSceneNode::Impl {
   std::string tag;
   uint32_t flags = 0;
 
-  // The by-type index lists components in node order, as getComponents()
-  // promises; rebuilt for one type whenever its members move.
-  void reindex(std::type_index type) {
-    std::vector<PhComponent *> ofType;
-    for (const auto &c : components)
-      if (const PhComponent &each = *c; std::type_index(typeid(each)) == type)
-        ofType.push_back(c.get());
-    if (ofType.empty())
-      componentsByType.erase(type);
-    else
-      componentsByType[type] = std::move(ofType);
+  // A node or a component came here, left or was moved. ⚠️ Said before anybody
+  // is told of it: they may look for what is in the scene.
+  void noteTreeChange() const {
+    if (scene)
+      scene->noteTreeChange();
   }
 
   // Whether a component here decides which children take part.
@@ -93,6 +85,7 @@ PhSceneNode::~PhSceneNode() {
         it != siblings.end()) {
       (void)it->release();
       siblings.erase(it);
+      parent->_impl->noteTreeChange();
     }
     _impl->parent = nullptr;
     // The siblings moved up one: whichever of them a switcher shows by
@@ -116,7 +109,6 @@ PhSceneNode::~PhSceneNode() {
     c->setOwnerNode(nullptr);
   }
   _impl->components.clear();
-  _impl->componentsByType.clear();
   _impl->componentPropertyChangeConnections.clear();
 }
 
@@ -170,6 +162,7 @@ void PhSceneNode::adoptChildNode(std::unique_ptr<PhSceneNode> child,
                              static_cast<std::ptrdiff_t>(index),
                          std::move(child));
   raw->_impl->parent = this;
+  _impl->noteTreeChange();
   raw->onParentChanged();
   raw->setScene(scene());
   syncDriven(*raw);
@@ -215,6 +208,8 @@ void PhSceneNode::moveNodeTo(PhSceneNode &parent, size_t index) {
   children.insert(children.begin() + static_cast<std::ptrdiff_t>(index),
                   std::move(self));
   _impl->parent = &parent;
+  oldParent->_impl->noteTreeChange();
+  parent._impl->noteTreeChange();
   onParentChanged();
   setScene(parent.scene());
   parent.syncDriven(*this);
@@ -239,6 +234,7 @@ std::unique_ptr<PhSceneNode> PhSceneNode::takeChildNode(PhSceneNode *child) {
                               &std::unique_ptr<PhSceneNode>::get);
   std::unique_ptr<PhSceneNode> taken = std::move(*it);
   _impl->children.erase(it);
+  _impl->noteTreeChange();
   child->_impl->parent = nullptr;
   child->onParentChanged();
   child->setScene(nullptr);
@@ -346,8 +342,7 @@ void PhSceneNode::insertNodeComponent(std::shared_ptr<PhComponent> component,
   _impl->components.insert(_impl->components.begin() +
                                static_cast<std::ptrdiff_t>(index),
                            component);
-  const PhComponent &added = *component;
-  _impl->reindex(typeid(added));
+  _impl->noteTreeChange();
   _impl->componentPropertyChangeConnections[component.get()] =
       component->propertyChanged().connect(
           [this](const PhPropertyChangeEvent &event) {
@@ -457,7 +452,7 @@ PhSceneNode::detachNodeComponent(PhComponent *component) {
   if (component->isLoaded())
     component->unloadNode();
   _impl->components.erase(it);
-  _impl->reindex(typeid(*component));
+  _impl->noteTreeChange();
   const bool choseChildren = component->choosesChildren();
   component->setOwnerNode(nullptr);
   if (choseChildren)
@@ -480,7 +475,7 @@ bool PhSceneNode::moveComponent(PhComponent *component, size_t index) {
   components.erase(it);
   components.insert(components.begin() + static_cast<std::ptrdiff_t>(index),
                     std::move(keep));
-  _impl->reindex(typeid(*component));
+  _impl->noteTreeChange();
   notifyPropertyChanged("components");
   return true;
 }
@@ -498,6 +493,11 @@ PhSceneNode::nodeComponentShared(size_t index) const {
   return index < _impl->components.size() ? _impl->components[index] : nullptr;
 }
 
+PhComponent *PhSceneNode::nodeComponentAt(size_t index) const {
+  return index < _impl->components.size() ? _impl->components[index].get()
+                                          : nullptr;
+}
+
 size_t PhSceneNode::componentCount() const { return _impl->components.size(); }
 
 std::vector<PhComponent *> PhSceneNode::nodeComponents() const {
@@ -506,12 +506,6 @@ std::vector<PhComponent *> PhSceneNode::nodeComponents() const {
   for (const auto &c : _impl->components)
     result.push_back(c.get());
   return result;
-}
-
-const std::vector<PhComponent *> *
-PhSceneNode::componentsOfExactType(std::type_index type) const {
-  const auto it = _impl->componentsByType.find(type);
-  return it == _impl->componentsByType.end() ? nullptr : &it->second;
 }
 
 PhComponent *PhSceneNode::findNodeComponent(const std::string &typeName) const {
