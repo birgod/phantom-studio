@@ -273,11 +273,19 @@ int weightOf(std::string_view style) {
 std::optional<PhFontFaceInfo> find(const std::string &postScriptName,
                                    const std::string &family,
                                    const std::string &style) {
-  const std::string name = plain(postScriptName);
-  if (!name.empty())
-    for (const PhFontFaceInfo &f : fonts())
-      if (plain(f.postScriptName) == name)
+  // As it is written first: "BIZ-UDGothic-Bold" and "BIZUDGothic-Bold" are two
+  // fonts.
+  if (const std::string name = plain(postScriptName); !name.empty()) {
+    const PhFontFaceInfo *alike = nullptr;
+    for (const PhFontFaceInfo &f : fonts()) {
+      if (f.postScriptName == postScriptName)
         return f;
+      if (!alike && plain(f.postScriptName) == name)
+        alike = &f;
+    }
+    if (alike)
+      return *alike;
+  }
   // A PostScript name is the family and the style: "BIZUDGothic-Bold".
   const size_t dash = postScriptName.rfind('-');
   const std::string from =
