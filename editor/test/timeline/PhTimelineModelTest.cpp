@@ -3265,18 +3265,49 @@ TEST_F(PhTimelineModelTest, ManyShapesTurnIntoMany) {
   commands->undo();
   settle();
 
-  // One by itself has no group to be as faint as the other's.
-  at(1.0);
-  model.putMorph(QString::fromStdString(many->id()),
-                 {QString::fromStdString(ring->id())});
-  settle();
-  at(3.0);
-  ASSERT_EQ(few->childCount(), 5u) << "four of them, and the square";
-  for (const PhLayer *layer : few->children())
-    EXPECT_FLOAT_EQ(layer->opacity(), layer->name() == "Square" ? 1.0f : 0.5f)
-        << layer->name();
-  commands->undo();
-  settle();
+  // One by itself, with a hole or of two that are far apart, takes along all
+  // that it became. It comes flying, which ends where it is by then.
+  few->getChild(1)->setActive(false);
+  for (PhLayer *one : {ring, both}) {
+    SCOPED_TRACE(one->name());
+    PhLayer *own = one->parent();
+    one->setOpacity(0.6f);
+    only(own);
+    at(0.8);
+    model.putMotion("flyInLeft", {QString::fromStdString(one->id())});
+    settle();
+    const auto tracks = model.tracks().size();
+    at(1.0);
+    const auto before = pictureOf(*canvas);
+    const PhVector2f place = one->position();
+
+    PhLayer *last = own == few ? made : few;
+    model.putMorph(QString::fromStdString(many->id()),
+                   {QString::fromStdString(one->id())});
+    settle();
+    EXPECT_LE(apart(pictureOf(*canvas), before), 3);
+    at(0.9);
+    EXPECT_GT((one->position() - place).norm(), 1.0f);
+    at(3.0);
+    EXPECT_LE((one->position() - place).norm(), 1e-3f);
+    EXPECT_LE(apart(pictureOf(*canvas), pictures[many]), 3);
+    model.putMorph(QString::fromStdString(last->id()),
+                   {QString::fromStdString(one->id())});
+    settle();
+    EXPECT_LE(apart(pictureOf(*canvas), pictures[many]), 3);
+    at(5.0);
+    last->setActive(true);
+    const auto there = only(last);
+    only(own);
+    EXPECT_LE(apart(pictureOf(*canvas), there), 3);
+    commands->undo();
+    commands->undo();
+    settle();
+    EXPECT_EQ(model.tracks().size(), tracks);
+    EXPECT_EQ(layersUnder(*canvas), layers);
+    at(1.0);
+    EXPECT_LE(apart(pictureOf(*canvas), before), 0);
+  }
 }
 
 // A text and an SVG are of shapes too, each by itself and in a group, from and
@@ -3429,25 +3460,22 @@ TEST_F(PhTimelineModelTest, TextsAndSvgsTurnIntoShapesAndBack) {
       at(3.0);
       EXPECT_LE(apart(pictureOf(*canvas), pictures[into]), 3);
 
-      // On from there; what a single shape becomes besides is beside it, and
-      // does not go on with it.
+      // On from there.
       PhLayer *next = nullptr;
       for (PhLayer *each : things)
         if (each != from && each != into)
           next = each;
-      if (from != disc) {
-        model.putMorph(QString::fromStdString(next->id()),
-                       {QString::fromStdString(from->id())});
-        settle();
-        EXPECT_LE(apart(pictureOf(*canvas), pictures[into]), 3);
-        at(5.0);
-        EXPECT_LE(apart(pictureOf(*canvas), pictures[next]), 3);
-        at(0.0);
-        EXPECT_LE(apart(pictureOf(*canvas), pictures[from]), 3);
-        commands->undo();
-        at(3.0);
-        EXPECT_LE(apart(pictureOf(*canvas), pictures[into]), 3);
-      }
+      model.putMorph(QString::fromStdString(next->id()),
+                     {QString::fromStdString(from->id())});
+      settle();
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[into]), 3);
+      at(5.0);
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[next]), 3);
+      at(0.0);
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[from]), 3);
+      commands->undo();
+      at(3.0);
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[into]), 3);
       commands->undo();
       settle();
       EXPECT_EQ(layersUnder(*canvas), layers);

@@ -430,31 +430,48 @@ std::unique_ptr<PhLayer> shapesOf(const PhLayer &picture) {
   }
   for (const std::string &note : of.notes)
     PH_LOG_WARN("{}: {}", picture.name(), note);
-  auto all = std::make_unique<PhLayer>("Shapes");
-  all->setSize(picture.size());
-  all->setPivot(picture.pivot());
+  auto all = standInFor(picture);
   for (auto &layer : of.layers)
     all->addChild(std::move(layer));
   if (withoutMattes(*all) || of.page)
     PH_LOG_WARN("{}: its shapes are not cut off or masked as it is",
                 picture.name());
   nameApart(*all);
+  return all;
+}
 
-  // What is on its layer is on them too, but for what it is drawn with.
-  const auto *renderer = picture.getComponent<PhRendererLayerComponent>();
-  const bool isFaint = picture.opacity() < 1.0f && !picture.isDrawnAsOne();
-  if (!isFaint && renderer->blendMode() == PhBlendMode2d::Normal)
+std::unique_ptr<PhLayer> standInFor(const PhLayer &layer) {
+  auto all = std::make_unique<PhLayer>("Shapes");
+  all->setSize(layer.size());
+  all->setPivot(layer.pivot());
+  // What else is on the layer is on them too.
+  const auto *renderer = layer.getComponent<PhRendererLayerComponent>();
+  const bool isFaint = layer.opacity() < 1.0f && !layer.isDrawnAsOne();
+  if (!isFaint && (!renderer || renderer->blendMode() == PhBlendMode2d::Normal))
     return all;
   auto group = std::make_shared<PhGroupLayerComponent>();
   using Blend = PhGroupLayerComponent::BlendMode;
-  if (renderer->blendMode() != PhBlendMode2d::Normal)
+  if (renderer && renderer->blendMode() != PhBlendMode2d::Normal)
     group->setBlendMode(renderer->blendMode() == PhBlendMode2d::Additive
                             ? Blend::Add
                             : Blend::Multiply);
   if (isFaint)
-    all->setOpacity(picture.opacity());
+    all->setOpacity(layer.opacity());
   all->addComponent(std::move(group));
   return all;
+}
+
+PhLayer *standInOf(const PhLayer &layer) {
+  // Both are switched off for them. With only one off it is a group like any.
+  if (!layer.getComponent<Shape>() || layer.getEnabledComponent<Shape>() ||
+      !layer.getComponent<PhRendererLayerComponent>() ||
+      layer.getEnabledComponent<PhRendererLayerComponent>())
+    return nullptr;
+  for (PhLayer *child : layer.children())
+    if (child->isActive() && !child->getComponent<Shape>() &&
+        !PhShapeLayers::pictureOn(*child) && hasShapeUnder(*child))
+      return child;
+  return nullptr;
 }
 
 Sorts sortsOf(const PhLayer &picture) {
@@ -486,6 +503,8 @@ std::vector<PhLayer *> layersOf(PhObject &object) {
     return {};
   if (layer->getEnabledComponent<Shape>())
     return {layer};
+  if (PhLayer *others = standInOf(*layer))
+    layer = others;
   std::vector<PhLayer *> all;
   if (isPicture(*layer))
     all.push_back(layer);

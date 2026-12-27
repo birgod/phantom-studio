@@ -23,6 +23,8 @@ class PhScene;
 // A text and an SVG are of shapes as well. As one of them turns into something
 // it stays what it is, to be edited and animated, until then: from there on
 // shapes under it are drawn instead, which are of what it is as this is made.
+// So it is with a single shape that turns into several, for all of them to go
+// on with it into the next.
 namespace PhMorphMotions {
 
 using PhMotionSteps::Placed;

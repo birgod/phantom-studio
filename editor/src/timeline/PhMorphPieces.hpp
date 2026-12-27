@@ -72,6 +72,11 @@ PH_EDITOR_API bool isPicture(const PhLayer &layer);
 // in no scene and goes right under the picture's. Null where there is nothing.
 // Without its mattes.
 std::unique_ptr<PhLayer> shapesOf(const PhLayer &picture);
+// A layer to go right under another, for shapes that are drawn in its place: as
+// large, and as one as faint and blended as that is.
+std::unique_ptr<PhLayer> standInFor(const PhLayer &layer);
+// The one there is under a layer whose own Shape is switched off, or null.
+PhLayer *standInOf(const PhLayer &layer);
 // Whether there is something closed in a picture, and lines.
 struct Sorts {
   bool closed = false, open = false;
@@ -79,7 +84,8 @@ struct Sorts {
 Sorts sortsOf(const PhLayer &picture);
 
 // The layers whose shapes an object is: the one it is or is on, or else all
-// that are drawn in it, in that order; pictures among them, but no mattes.
+// that are drawn in it, in that order; pictures among them, but no mattes. Of
+// one that others stand in for only those.
 PH_EDITOR_API std::vector<PhLayer *> layersOf(PhObject &object);
 
 // What a shape is made of to turn into something: itself and its holes, its

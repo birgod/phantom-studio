@@ -251,6 +251,9 @@ struct Morph {
 
   // How a property is at that time.
   PhVariant now(PhObject &object, const char *path) const {
+    return at(time, object, path);
+  }
+  PhVariant at(double when, PhObject &object, const char *path) const {
     int track = -1;
     // Looking for it makes one where there is none.
     std::optional<PhTimeline> looked;
@@ -260,7 +263,7 @@ struct Morph {
       track = PhTimelineOwner::trackFor(looked.emplace(timeline), owner, object,
                                         path);
     if (track >= 0 && track < std::ssize(timeline.tracks()))
-      if (auto value = PhMotionSteps::valueAt(timeline, track, path, time))
+      if (auto value = PhMotionSteps::valueAt(timeline, track, path, when))
         return std::move(*value);
     return object.getProperty(path);
   }
@@ -470,18 +473,22 @@ struct Morph {
     step->execute();
     added.push_back(std::move(step));
   }
-  PhLayer *makeHole(PhLayer &under, const PhVectorShape2d &outline) {
-    mergeHoles(under);
+  static std::unique_ptr<PhLayer> holeIn(const PhLayer &layer,
+                                         const PhVectorShape2d &outline) {
     auto hole = std::make_unique<PhLayer>("Hole");
-    hole->setSize(under.size());
-    hole->setPivot(under.pivot());
+    hole->setSize(layer.size());
+    hole->setPivot(layer.pivot());
     hole->addComponent(std::make_shared<PhRendererLayerComponent>());
     auto shape = std::make_shared<Shape>();
     makePath(*shape, outline);
     shape->setFill(Fill::Solid);
     shape->setLineWidth(0.0f);
     hole->addComponent(std::move(shape));
-    return insert(under, std::move(hole));
+    return hole;
+  }
+  PhLayer *makeHole(PhLayer &under, const PhVectorShape2d &outline) {
+    mergeHoles(under);
+    return insert(under, holeIn(under, outline));
   }
 
   // Has a layer be there, or be no longer, from then on; or a component of one,
@@ -811,16 +818,93 @@ struct Morph {
         }
   }
 
-  // From then on its shapes are there in place of a picture, which it is until
-  // then.
-  void replace(PhLayer &picture, std::unique_ptr<PhLayer> shapes) {
-    PhLayer &all = *insert(picture, std::move(shapes), 0);
-    comes(all);
-    auto &renderer = *picture.getEnabledComponent<PhRendererLayerComponent>();
-    switchAt(renderer, time, false, "enabled");
+  // What a single shape is, to go under its layer: each of its pieces by
+  // itself, for all that becomes of them to be there too.
+  static std::unique_ptr<PhLayer> piecesOf(PhLayer &layer) {
+    auto all = PhMorphPieces::standInFor(layer);
+    for (const Piece &piece : PhMorphPieces::piecesOf(layer)) {
+      auto made = copied(layer, !piece.isMade);
+      if (!made)
+        return nullptr;
+      // What is of the layer as a whole stays with that.
+      for (PhLayerComponent *component : made->allComponents())
+        if (component->drawsAsOne())
+          made->removeComponent(component);
+      made->getComponent<PhRendererLayerComponent>()->setBlendMode(
+          PhBlendMode2d::Normal);
+      made->setPosition({0.0f, 0.0f});
+      made->setRotation(0.0f);
+      made->setScale({1.0f, 1.0f});
+      made->setOpacity(1.0f);
+      if (piece.isMade) {
+        makePath(*made->getComponent<Shape>(), piece.outline);
+        for (const PhVectorShape2d &hole : piece.holes)
+          made->addChild(holeIn(*made, hole));
+        if (!piece.holes.empty())
+          made->addComponent(std::make_shared<PhShapeMergeLayerComponent>());
+      } else {
+        for (const PhLayer *each : piece.holeLayers)
+          if (auto hole = copied(*each, true)) {
+            hole->setName(freeName(*made, hole->name()));
+            made->addChild(std::move(hole));
+          }
+      }
+      made->setName(freeName(*all, made->name()));
+      all->addChild(std::move(made));
+    }
+    return all;
+  }
+
+  // Has a component be off from then on.
+  void switchOff(PhLayerComponent &component) {
+    switchAt(component, time, false, "enabled");
     if (!isOnlyShown)
-      set(renderer, "enabled", PhVariant(false));
-    if (whole == &picture)
+      set(component, "enabled", PhVariant(false));
+  }
+  // Those that a Merge had, which nothing takes any longer.
+  void switchOffParts(const PhLayer &layer) {
+    for (PhLayer *child : layer.children()) {
+      if (!child->isActive() || child->getComponent<PhCanvasLayerComponent>())
+        continue;
+      if (!PhShapeMergeLayerComponent::takes(*child)) {
+        switchOffParts(*child);
+        continue;
+      }
+      switchAt(*child, time, false);
+      if (!isOnlyShown)
+        set(*child, "active", PhVariant(false));
+    }
+  }
+  // Ends a motion that would take along what goes somewhere by itself.
+  void hold(PhObject &object, const char *path, const char *typeName) {
+    const Numbers is = now(object, path, typeName);
+    const auto isElsewhere = [&](double after) {
+      return !isSame(
+          is, adapterOf(typeName).numbersOf(at(time + after, object, path)));
+    };
+    if (isElsewhere(kSeconds * 0.5) || isElsewhere(kSeconds))
+      key(object, path, typeName, is, is);
+  }
+
+  // From then on shapes are there in place of what a layer draws until then.
+  void replace(PhLayer &layer, std::unique_ptr<PhLayer> shapes) {
+    for (const char *path : {"position", "scale"})
+      hold(layer, path, "Vector2f");
+    hold(layer, "rotation", "float");
+    if (layer.isDrawnAsOne())
+      hold(layer, "opacity", "float");
+    keepOn(layer);
+    auto *shape = layer.getEnabledComponent<Shape>();
+    if (const auto *merge =
+            layer.getEnabledComponent<PhShapeMergeLayerComponent>();
+        shape && merge && !merge->showsParts())
+      switchOffParts(layer);
+    PhLayer &all = *insert(layer, std::move(shapes), 0);
+    comes(all);
+    switchOff(*layer.getEnabledComponent<PhRendererLayerComponent>());
+    if (shape)
+      switchOff(*shape);
+    if (!whole || whole == &layer)
       whole = &all;
   }
 
@@ -834,16 +918,22 @@ struct Morph {
         own.push_back(std::move(pieces));
       }
     };
-    std::vector<std::pair<PhLayer *, std::unique_ptr<PhLayer>>> pictures;
+    // A single shape that becomes several is no more one than a picture is.
+    const bool isSplit =
+        !whole && goals.size() > 1 &&
+        layers.front()->getEnabledComponent<PhRendererLayerComponent>();
+    std::vector<std::pair<PhLayer *, std::unique_ptr<PhLayer>>> replaced;
     for (PhLayer *layer : layers) {
       if (!layer->parent())
         continue;
-      if (!PhMorphPieces::isPicture(*layer)) {
+      const bool isPicture = PhMorphPieces::isPicture(*layer);
+      if (!isPicture && !isSplit) {
         take(*layer);
-      } else if (auto shapes = PhMorphPieces::shapesOf(*layer)) {
+      } else if (auto shapes = isPicture ? PhMorphPieces::shapesOf(*layer)
+                                         : piecesOf(*layer)) {
         for (PhLayer *each : PhMorphPieces::layersOf(*shapes))
           take(*each);
-        pictures.emplace_back(layer, std::move(shapes));
+        replaced.emplace_back(layer, std::move(shapes));
       }
     }
     if (own.empty() || goals.empty())
@@ -855,8 +945,10 @@ struct Morph {
                   kMostPieces);
       return;
     }
-    for (auto &[picture, shapes] : pictures)
-      replace(*picture, std::move(shapes));
+    for (auto &[layer, shapes] : replaced)
+      replace(*layer, std::move(shapes));
+    if (!whole)
+      otherWhole = nullptr;
     std::vector<Slot> places;
     std::vector<Piece> pieces;
     for (const auto &each : own)
@@ -992,6 +1084,8 @@ bool areApart(const PhLayer &one, const PhLayer &other) {
 PhLayer *wholeOf(PhLayer *layer) {
   if (!layer || layer->getEnabledComponent<Shape>())
     return nullptr;
+  if (PhLayer *others = PhMorphPieces::standInOf(*layer))
+    return others;
   if (!PhShapeLayers::pictureOn(*layer) || PhMorphPieces::isPicture(*layer))
     return layer;
   // Where it was a picture its shapes are in one of their own, whose opacity
@@ -1163,7 +1257,7 @@ Placed placed(PhScene &scene, PhObject *owner,
           if (layers.empty())
             continue;
           morph.whole = wholeOf(own);
-          morph.otherWhole = morph.whole ? wholeOf(other) : nullptr;
+          morph.otherWhole = wholeOf(other);
           if (other)
             morph.turn(layers, goals.pieces);
           else if (own->getEnabledComponent<Shape>())
