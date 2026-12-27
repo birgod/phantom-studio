@@ -66,6 +66,10 @@ struct PhMaterialRenderContext {
 
   // Which side of a triangle is outside, as facing.hlsli takes it.
   PH_API float facing() const;
+  // The world to x, y and w of the view, and to metres along it: what
+  // view_spot.hlsli's PhSpotView finds places in a picture of it by. False when
+  // there is no telling.
+  PH_API bool spotRows(float (&rows)[4][4]) const;
 };
 
 class PH_API PhMaterial3dResource : public PhResource {

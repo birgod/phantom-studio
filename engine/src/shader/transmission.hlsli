@@ -12,6 +12,9 @@
 
 #include "view_spot.hlsli"
 
+// What has them already, by other names, defines those four as they are called
+// here, and PH_BEHIND_IS_DECLARED.
+#ifndef PH_BEHIND_IS_DECLARED
 #if !defined(PH_BEHIND_TEX_REG) || !defined(PH_BEHIND_SMP_REG) || \
     !defined(PH_BEHIND_DEPTH_TEX_REG) || !defined(PH_BEHIND_DEPTH_SMP_REG)
 #error "define PH_BEHIND_ and PH_BEHIND_DEPTH_ TEX_REG and SMP_REG before including transmission.hlsli"
@@ -22,6 +25,7 @@ SamplerState behindSmp : register(PH_BEHIND_SMP_REG, space2);
 // whole target, of which the view may be a part.
 Texture2D behindDepthMap : register(PH_BEHIND_DEPTH_TEX_REG, space2);
 SamplerState behindDepthSmp : register(PH_BEHIND_DEPTH_SMP_REG, space2);
+#endif
 
 // As far as what is not there is taken to be, in metres.
 #define PH_BEHIND_NOTHING 1e4

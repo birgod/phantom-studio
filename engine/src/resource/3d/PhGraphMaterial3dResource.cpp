@@ -216,6 +216,8 @@ void PhGraphMaterial3dResource::bindParameters(
   PhGpuSampler *const colorSampler = program->reads.color && ctx.sceneColor
                                          ? PhSceneColor::sampler()
                                          : nullptr;
+  PhGpuSampler *const givenSampler =
+      program->reads.given && ctx.given ? PhSceneDepth::sampler() : nullptr;
   auto slot = static_cast<uint32_t>(program->textures.size());
   const auto bindBehind = [&](PhGpuTexture *there, PhGpuSampler *sampler) {
     if (sampler)
@@ -228,11 +230,26 @@ void PhGraphMaterial3dResource::bindParameters(
     bindBehind(ctx.sceneDepth, depthSampler);
   if (program->reads.color)
     bindBehind(ctx.sceneColor, colorSampler);
+  if (program->reads.given)
+    bindBehind(ctx.given, givenSampler);
+  const auto append = [&block](const auto &rows) {
+    const auto *bytes = reinterpret_cast<const uint8_t *>(&rows);
+    block.insert(block.end(), bytes, bytes + sizeof(rows));
+  };
   if (program->tellsView) {
     const ViewRows rows =
         viewRowsOf(ctx, depthSampler != nullptr, colorSampler != nullptr);
-    const auto *bytes = reinterpret_cast<const uint8_t *>(rows.data());
-    block.insert(block.end(), bytes, bytes + sizeof(rows));
+    append(rows);
+  }
+  if (program->transmits || program->scatters) {
+    // Those of the metres are in the view's already: the last has the flags.
+    float rows[Program::SpotRows][4]{};
+    const bool isKnown = ctx.spotRows(rows);
+    rows[3][0] = givenSampler ? 1.0f : 0.0f;
+    rows[3][1] = transparent() ? 1.0f : 0.0f;
+    rows[3][2] = additive() ? 0.0f : 1.0f;
+    rows[3][3] = isKnown ? 1.0f : 0.0f;
+    append(rows);
   }
   cb.pushFragmentUniformData(0, PhByteArray(block.data(), block.size()));
 }
@@ -322,6 +339,23 @@ PhGraphMaterial3dResource::cutoutShader(double time) const {
 float PhGraphMaterial3dResource::vertexReach() const {
   const auto program = _impl->inputs.given()->program();
   return program && program->offset ? program->offset.reach : 0.0f;
+}
+
+// What only adds its light has nothing to replace.
+bool PhGraphMaterial3dResource::replacesWhatIsBehind() const {
+  if (additive())
+    return false;
+  const auto program = _impl->inputs.given()->program();
+  return program && program->transmits;
+}
+
+bool PhGraphMaterial3dResource::isTransparent() const {
+  return PhSurfaceMaterial3dResource::isTransparent() || replacesWhatIsBehind();
+}
+
+bool PhGraphMaterial3dResource::scattersLight() const {
+  const auto program = _impl->inputs.given()->program();
+  return program && program->scatters && !isTransparent();
 }
 
 bool PhGraphMaterial3dResource::readsSceneDepth() const {

@@ -65,6 +65,38 @@ public:
   void setFuzzColor(const PhColor &v) { change(_fuzzColor, v, "fuzzColor"); }
   float fuzzRoughness() const { return _fuzzRoughness; }
   void setFuzzRoughness(float v) { change(_fuzzRoughness, v, "fuzzRoughness"); }
+  float transmissionWeight() const { return _transmissionWeight; }
+  void setTransmissionWeight(float v) {
+    change(_transmissionWeight, v, "transmissionWeight");
+  }
+  const PhColor &transmissionColor() const { return _transmissionColor; }
+  void setTransmissionColor(const PhColor &v) {
+    change(_transmissionColor, v, "transmissionColor");
+  }
+  float transmissionDepth() const { return _transmissionDepth; }
+  void setTransmissionDepth(float v) {
+    change(_transmissionDepth, v, "transmissionDepth");
+  }
+  float thickness() const { return _thickness; }
+  void setThickness(float v) { change(_thickness, v, "thickness"); }
+  float subsurfaceWeight() const { return _subsurfaceWeight; }
+  void setSubsurfaceWeight(float v) {
+    change(_subsurfaceWeight, v, "subsurfaceWeight");
+  }
+  const PhColor &subsurfaceColor() const { return _subsurfaceColor; }
+  void setSubsurfaceColor(const PhColor &v) {
+    change(_subsurfaceColor, v, "subsurfaceColor");
+  }
+  float subsurfaceRadius() const { return _subsurfaceRadius; }
+  void setSubsurfaceRadius(float v) {
+    change(_subsurfaceRadius, v, "subsurfaceRadius");
+  }
+  const PhColor &subsurfaceRadiusScale() const {
+    return _subsurfaceRadiusScale;
+  }
+  void setSubsurfaceRadiusScale(const PhColor &v) {
+    change(_subsurfaceRadiusScale, v, "subsurfaceRadiusScale");
+  }
   const PhVector3f &offset() const { return _offset; }
   void setOffset(const PhVector3f &v) { change(_offset, v, "offset"); }
   float maxOffset() const override { return _maxOffset; }
@@ -90,6 +122,15 @@ private:
   float _fuzzWeight = 0.0f;
   PhColor _fuzzColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float _fuzzRoughness = 0.5f;
+  // As the PBR material has them.
+  float _transmissionWeight = 0.0f;
+  PhColor _transmissionColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float _transmissionDepth = 0.0f;
+  float _thickness = 0.1f;
+  float _subsurfaceWeight = 0.0f;
+  PhColor _subsurfaceColor = PhColor(0.8f, 0.8f, 0.8f, 1.0f);
+  float _subsurfaceRadius = 0.01f;
+  PhColor _subsurfaceRadiusScale = PhColor(1.0f, 0.5f, 0.25f, 1.0f);
   PhVector3f _offset = PhVector3f::Zero();
   float _maxOffset = 1.0f;
 };

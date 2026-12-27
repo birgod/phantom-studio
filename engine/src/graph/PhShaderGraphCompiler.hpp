@@ -46,9 +46,14 @@ struct PhShaderGraphReads {
   bool depth = false;
   // What that looks like (PhSceneColor). Likewise.
   bool color = false;
+  // The light that all surfaces it scatters in get
+  // (PhMaterialRenderContext::given). Likewise.
+  bool given = false;
 
-  // Of those two.
-  size_t behind() const { return (depth ? 1 : 0) + (color ? 1 : 0); }
+  // Of those three, which are of the view.
+  size_t behind() const {
+    return (depth ? 1 : 0) + (color ? 1 : 0) + (given ? 1 : 0);
+  }
   size_t count() const {
     return (picture ? 1 : 0) + textures.size() + passes.size() +
            previous.size() + histories.size() + behind();
@@ -154,9 +159,15 @@ struct PhShaderGraphCutout {
 //       float4 from there to its top right (xyz); 1 when the depth is there (w)
 //       float4 and to its bottom left (xyz); 1 when what is behind it is
 //              there to be seen (w)
+//       with transmits or scatters alone, SpotRows of them:
+//       float4 x3 from the world to x, y and w of the view
+//       float4 1 for each that is so: the light that such surfaces get is there
+//              (x), the opacity counts (y), light may pass (z), and the three
+//              above are known (w)
 //   b1  the scene's lights (lighting.hlsli)              -- isLit() only
 //   t0  the textures, in the order of `textures`, the depth and the colour of
-//       what is behind it where it reads those, then     -- isLit() only:
+//       what is behind it and the light it scatters where it reads those, then
+//                                                        -- isLit() only:
 //       irradiance, reflection, shadow atlas, cookie atlas, the view's
 //       occlusion, and the storage buffer of the lights
 //
@@ -251,6 +262,11 @@ struct PhShaderGraphProgram {
   // Its shaders are told where the thing they are on is: the vertex shader is
   // one that gives them the model matrix. A surface's alone.
   bool tellsObject = false;
+  // Light goes through it from behind, or into it and out beside, as with a PBR
+  // material (PhMaterial3dResource::replacesWhatIsBehind, scattersLight). At
+  // most one of them, and a Pbr surface's alone; it tells the view, too.
+  bool transmits = false;
+  bool scatters = false;
   // Goes by which way the surface faces, where it is or who looks at it, so it
   // is seen on a thing and not on a flat picture. Of a preview alone
   // (PhShaderGraphCompiler::Preview), and not kept.
@@ -311,6 +327,8 @@ struct PhShaderGraphProgram {
   static constexpr size_t FrameRows = 2;
   // And tellsView.
   static constexpr size_t ViewRows = 5;
+  // And transmits or scatters.
+  static constexpr size_t SpotRows = 4;
   static_assert(64 + 16 * (MaxValues +
                            MaxHistoriesRead * PhShaderGraphHistory::Rows +
                            FrameRows) <=

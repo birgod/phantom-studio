@@ -455,6 +455,66 @@ float2 phGraphRefracted(PhGraphPoint at, float3 normal, float ior,
 #endif
 #endif
 
+#if defined(PH_SURFACE_TRANSMISSION) || defined(PH_SURFACE_SUBSURFACE)
+// phSpots: PhShaderGraphProgram::SpotRows. Where in the picture it starts is
+// said apart, for what is drawn before starts at its corner.
+#include "view_spot.hlsli"
+
+PhSpotView phGraphSpotView(float2 corner)
+{
+    PhSpotView view;
+    view.rows[0] = phSpots[0];
+    view.rows[1] = phSpots[1];
+    view.rows[2] = phSpots[2];
+    view.rows[3] = phView[0];
+    view.area = float4(corner, phView[1].zw);
+    return view;
+}
+#endif
+
+#ifdef PH_SURFACE_TRANSMISSION
+#define PH_BEHIND_IS_DECLARED 1
+#define behindMap phSceneColor
+#define behindSmp phSceneColorSampler
+#define behindDepthMap phSceneDepth
+#define behindDepthSmp phSceneDepthSampler
+#include "transmission.hlsli"
+#include "pbr_inside.hlsli"
+
+// What a surface comes to that light goes through (phShadeThrough).
+float4 phGraphThrough(PhGraphPoint at, PhPbrSurface surface, float3 color,
+                      float depth, float thickness, float alpha)
+{
+    // One that only adds its light lets none pass.
+    if (phSpots[3].z < 0.5)
+    {
+        surface.transmission = 0.0;
+        surface.behind = 0.0;
+        return float4(phFogged(phShadePbr(surface, at.drawn, at.view), at.drawn),
+                      alpha);
+    }
+    const bool isThere =
+        phSpots[3].w > 0.5 && phView[3].w > 0.5 && phView[4].w > 0.5;
+    return phShadeThrough(surface, phGraphSpotView(phView[1].xy), isThere, color,
+                          depth, thickness, at.drawn, at.view,
+                          phSpots[3].y > 0.5 ? alpha : 1.0);
+}
+#endif
+
+#ifdef PH_SURFACE_SUBSURFACE
+#include "subsurface.hlsli"
+#include "pbr_inside.hlsli"
+
+// Or into and out beside (phShadeScattering).
+float4 phGraphScattering(PhGraphPoint at, PhPbrSurface surface, float3 color,
+                         float3 radius, float alpha)
+{
+    return phShadeScattering(surface, phGraphSpotView((float2)0.0),
+                             phSpots[3].x > 0.5 && phSpots[3].w > 0.5, color,
+                             radius, at.drawn, at.view, alpha);
+}
+#endif
+
 #endif // PH_GRAPH_VERTEX
 
 #endif // PH_SHADER_GRAPH_SURFACE_HLSLI

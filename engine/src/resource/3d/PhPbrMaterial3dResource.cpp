@@ -9,7 +9,6 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhSceneColor.hpp"
 #include "render/PhSceneDepth.hpp"
-#include "render/PhViewLines.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
@@ -76,24 +75,6 @@ struct PbrSubsurfaceBlock {
 };
 static_assert(sizeof(PbrSubsurfaceBlock) == 592,
               "PbrSubsurfaceBlock must be 592 bytes");
-
-// The world to x, y and w of the view, and to metres along it: PhSpotView's.
-static bool writeSpotRows(const PhMaterialRenderContext &ctx,
-                          float (&rows)[4][4]) {
-  const auto lines = phViewLines(ctx.viewProjection, ctx.cameraPosition);
-  if (!lines || ctx.viewport.w() <= 0.0f)
-    return false;
-  constexpr int kRows[] = {0, 1, 3};
-  for (int row = 0; row < 3; ++row)
-    for (int column = 0; column < 4; ++column)
-      rows[row][column] = ctx.viewProjection(kRows[row], column);
-  const PhVector3f ahead{Eigen::Vector3f(lines->ahead.cast<float>())};
-  rows[3][0] = ahead.x();
-  rows[3][1] = ahead.y();
-  rows[3][2] = ahead.z();
-  rows[3][3] = -ahead.dot(ctx.cameraPosition);
-  return true;
-}
 
 // What a draw reads, written by the setters on the engine's thread. ⚠️ A
 // setter that writes here calls publish(), or the change is never drawn.
@@ -817,7 +798,7 @@ void PhPbrMaterial3dResource::bindParameters(
     // In place of the fuzz's colour map.
     constexpr uint32_t kGiven = static_cast<uint32_t>(PhPbrMap::FuzzColor);
     auto *const sampler = PhSceneDepth::sampler();
-    const bool hasRows = writeSpotRows(ctx, sb.givenRows);
+    const bool hasRows = ctx.spotRows(sb.givenRows);
     const bool isThere = ctx.given && sampler && hasRows;
     if (isThere)
       cb.bindFragmentSampler(kGiven, *ctx.given, *sampler);
@@ -851,7 +832,7 @@ void PhPbrMaterial3dResource::bindParameters(
   auto *const colorSampler = PhSceneColor::sampler();
   auto *const depthSampler = PhSceneDepth::sampler();
   const bool isThere = ctx.sceneColor && ctx.sceneDepth && colorSampler &&
-                       depthSampler && writeSpotRows(ctx, tb.behindRows);
+                       depthSampler && ctx.spotRows(tb.behindRows);
   if (isThere) {
     cb.bindFragmentSampler(kColor, *ctx.sceneColor, *colorSampler);
     cb.bindFragmentSampler(kDepth, *ctx.sceneDepth, *depthSampler);

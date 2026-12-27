@@ -30,6 +30,14 @@ PhShaderSurfaceNode::PhShaderSurfaceNode() {
   addInput("fuzzWeight", "float");
   addInput("fuzzColor", "float3");
   addInput("fuzzRoughness", "float");
+  addInput("transmissionWeight", "float");
+  addInput("transmissionColor", "float3");
+  addInput("transmissionDepth", "float");
+  addInput("thickness", "float");
+  addInput("subsurfaceWeight", "float");
+  addInput("subsurfaceColor", "float3");
+  addInput("subsurfaceRadius", "float");
+  addInput("subsurfaceRadiusScale", "float3");
   addInput("offset", "float3");
   addInput("lighting", "float3");
 }
@@ -116,6 +124,29 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
   field("coatNormal",
         out.wired("coatNormal") ? facing("coatNormal") : "surface.normal");
   field("emission", emission);
+  // Another shader each, so by what the graph says and not by what a pixel has.
+  // What light goes through it does not come out of beside, too.
+  const auto positive = [&](const char *name, int width) {
+    return std::format("max({}, 0.0)", out.input(name, width));
+  };
+  if (out.wired("transmissionWeight") || _transmissionWeight > 0.0f) {
+    out.usesThrough();
+    field("transmission", number("transmissionWeight"));
+    out.line(std::format(
+        "return phGraphThrough(at, surface, saturate({}), {}, {}, alpha);",
+        out.input("transmissionColor", 3), positive("transmissionDepth", 1),
+        positive("thickness", 1)));
+    return;
+  }
+  if (out.wired("subsurfaceWeight") || _subsurfaceWeight > 0.0f) {
+    out.usesScattering();
+    field("subsurface", number("subsurfaceWeight"));
+    out.line(std::format(
+        "return phGraphScattering(at, surface, saturate({}), {} * {}, alpha);",
+        out.input("subsurfaceColor", 3), positive("subsurfaceRadius", 1),
+        positive("subsurfaceRadiusScale", 3)));
+    return;
+  }
   out.line("return float4(phFogged(phShadePbr(surface, at.drawn, at.view), "
            "at.drawn), alpha);");
 }
@@ -220,6 +251,52 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How far in from the edges the fibres are seen: low for the thin "
             "rim of satin, high for felt.");
+  part(type.property("transmissionWeight",
+                     &PhShaderSurfaceNode::transmissionWeight,
+                     &PhShaderSurfaceNode::setTransmissionWeight))
+      .meta(PhMeta::Description,
+            "How much of the light goes through, as through glass and water, "
+            "in place of being scattered back: what is behind it shows, bent "
+            "by the specular ior and blurred by the roughness. A material "
+            "whose graph has this is drawn with the transparent ones. Other "
+            "such surfaces are not seen through it.");
+  type.property("transmissionColor", &PhShaderSurfaceNode::transmissionColor,
+                &PhShaderSurfaceNode::setTransmissionColor)
+      .meta(PhMeta::Description,
+            "What is left of white light that has gone the transmission depth "
+            "inside, or all the way when that is 0.")
+      .property("transmissionDepth", &PhShaderSurfaceNode::transmissionDepth,
+                &PhShaderSurfaceNode::setTransmissionDepth)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description,
+            "In metres: thicker glass than that is darker, thinner is "
+            "lighter. 0 colours it alike however thick it is.")
+      .property("thickness", &PhShaderSurfaceNode::thickness,
+                &PhShaderSurfaceNode::setThickness)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description,
+            "How far light goes inside before it comes out again, in metres. "
+            "0 is a pane so thin that nothing behind it moves.");
+  part(type.property("subsurfaceWeight", &PhShaderSurfaceNode::subsurfaceWeight,
+                     &PhShaderSurfaceNode::setSubsurfaceWeight))
+      .meta(PhMeta::Description,
+            "How much of the light goes in and comes out again beside, as with "
+            "skin, wax and marble. What is transparent or lets light through "
+            "does not have it.");
+  type.property("subsurfaceColor", &PhShaderSurfaceNode::subsurfaceColor,
+                &PhShaderSurfaceNode::setSubsurfaceColor)
+      .meta(PhMeta::Description, "What comes out again of white light.")
+      .property("subsurfaceRadius", &PhShaderSurfaceNode::subsurfaceRadius,
+                &PhShaderSurfaceNode::setSubsurfaceRadius)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description,
+            "How far light goes inside, in metres; a few millimetres to a "
+            "centimetre for skin.")
+      .property("subsurfaceRadiusScale",
+                &PhShaderSurfaceNode::subsurfaceRadiusScale,
+                &PhShaderSurfaceNode::setSubsurfaceRadiusScale)
+      .meta(PhMeta::Description,
+            "How much of that each colour goes: red the furthest in skin.");
   type.property("offset", &PhShaderSurfaceNode::offset,
                 &PhShaderSurfaceNode::setOffset)
       .meta(PhMeta::Description,

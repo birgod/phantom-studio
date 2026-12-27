@@ -58,7 +58,8 @@ std::string lightRegisters(size_t slot) {
 // Reads all pictures of a shader that is lit, which it never comes to: on Metal
 // the buffer of the lights is counted from those that are left of what is
 // declared, which SDL does not know.
-std::string declaredWithLights(size_t textures, bool depth, bool color) {
+std::string declaredWithLights(size_t textures,
+                               const PhShaderGraphReads &reads) {
   std::string code = "float4 phGraphDeclared()\n{\n"
                      "    float4 all = phReadLightMaps();\n";
   const auto read = [&](const std::string &texture,
@@ -68,11 +69,19 @@ std::string declaredWithLights(size_t textures, bool depth, bool color) {
   };
   for (size_t i = 0; i < textures; ++i)
     read(std::format("phTexture{}", i), std::format("phSampler{}", i));
-  if (depth)
+  if (reads.depth)
     read("phSceneDepth", "phSceneDepthSampler");
-  if (color)
+  if (reads.color)
     read("phSceneColor", "phSceneColorSampler");
+  if (reads.given)
+    read("givenMap", "givenSmp");
   return code + "    return all;\n}\n";
+}
+
+// What takes the room of textures from a surface.
+const char *whatReadsBehind(const PhShaderGraphReads &reads) {
+  return reads.given ? "A surface light goes into and comes out of beside"
+                     : "A graph that reads what is behind it";
 }
 
 } // namespace
@@ -356,20 +365,32 @@ bool PhShaderWriter::usesBehind(bool PhShaderGraphReads::*what) {
   usesView();
   if (_shader->reads.*what)
     return true;
-  if (!hasRoom()) {
-    fail(std::format("A graph that reads what is behind it has at most {} "
-                     "textures",
+  const bool hadRoom = hasRoom();
+  _shader->reads.*what = true;
+  if (!hadRoom) {
+    fail(std::format("{} has at most {} textures",
+                     whatReadsBehind(_shader->reads),
                      Program::maxTextures(_source.program.shading) -
-                         _shader->reads.behind() - 1));
+                         _shader->reads.behind()));
     return false;
   }
-  _shader->reads.*what = true;
   return true;
 }
 
 void PhShaderWriter::usesDepth() { usesBehind(&PhShaderGraphReads::depth); }
 
 void PhShaderWriter::usesColor() { usesBehind(&PhShaderGraphReads::color); }
+
+void PhShaderWriter::usesThrough() {
+  usesDepth();
+  usesColor();
+  _source.program.transmits = true;
+}
+
+void PhShaderWriter::usesScattering() {
+  usesBehind(&PhShaderGraphReads::given);
+  _source.program.scatters = true;
+}
 
 bool PhShaderWriter::usesLight(const std::string &what) {
   if (inOffset()) {
@@ -437,8 +458,8 @@ int PhShaderWriter::texture(const std::string &name,
                            "node takes some of them together",
                            most)
          : _shader->reads.behind() > 0
-             ? std::format("A graph that reads what is behind it has at most "
-                           "{} textures",
+             ? std::format("{} has at most {} textures",
+                           whatReadsBehind(_shader->reads),
                            most - _shader->reads.behind())
              : std::format("A graph has at most {} textures", most));
     return -1;
@@ -1215,7 +1236,7 @@ std::string PhShaderWriter::assembleSolid(const Shader &shader) const {
   code += "#include \"shader_graph_solid.hlsli\"\n" + shader.code;
   code += "PhSolid phSolidGraph(PhGraphPoint at)\n{\n" + shader.body + "}\n";
   code += "#if !defined(PH_SOLID_DEPTH) && !defined(PH_SOLID_FIELD)\n" +
-          declaredWithLights(textures, false, false) + "#endif\n";
+          declaredWithLights(textures, {}) + "#endif\n";
   return code;
 }
 
@@ -1240,6 +1261,11 @@ std::string PhShaderWriter::assemble(const Shader &shader,
     code += "#define PH_GRAPH_DEPTH 1\n";
   if (shader.reads.color)
     code += "#define PH_GRAPH_COLOR 1\n";
+  // Before pbr_surface.hlsli.
+  if (program.transmits)
+    code += "#define PH_SURFACE_TRANSMISSION 1\n";
+  if (program.scatters)
+    code += "#define PH_SURFACE_SUBSURFACE 1\n";
 
   const bool lit = Program::isLit(program.shading);
   if (lit)
@@ -1255,6 +1281,8 @@ std::string PhShaderWriter::assemble(const Shader &shader,
                         histories * PhShaderGraphHistory::Rows);
   if (program.tellsView)
     code += std::format("    float4 phView[{}];\n", Program::ViewRows);
+  if (program.transmits || program.scatters)
+    code += std::format("    float4 phSpots[{}];\n", Program::SpotRows);
   code += "};\n";
 
   size_t slot = 0;
@@ -1281,6 +1309,11 @@ std::string PhShaderWriter::assemble(const Shader &shader,
     declare("phSceneDepth", "phSceneDepthSampler");
   if (shader.reads.color)
     declare("phSceneColor", "phSceneColorSampler");
+  // subsurface.hlsli declares it.
+  if (shader.reads.given)
+    code += std::format("#define PH_GIVEN_TEX_REG t{0}\n"
+                        "#define PH_GIVEN_SMP_REG s{0}\n",
+                        slot++);
   if (histories > 0)
     code += std::format("#define PH_GRAPH_HISTORY_ROWS {}\n",
                         PhShaderGraphHistory::Rows);
@@ -1288,9 +1321,8 @@ std::string PhShaderWriter::assemble(const Shader &shader,
   code += layer ? "#include \"shader_graph_layer.hlsli\"\n"
                 : "#include \"shader_graph_surface.hlsli\"\n";
   if (lit)
-    code +=
-        "#include \"shader_graph_light.hlsli\"\n" +
-        declaredWithLights(textures, shader.reads.depth, shader.reads.color);
+    code += "#include \"shader_graph_light.hlsli\"\n" +
+            declaredWithLights(textures, shader.reads);
   code += shader.code;
   // What goes on from frame to frame is checked: a number that is none would
   // stay, and spread.

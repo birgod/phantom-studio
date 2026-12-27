@@ -104,11 +104,13 @@ SamplerState anisotropySmp : register(s5, space2);
 #define PH_BEHIND_DEPTH_TEX_REG t7
 #define PH_BEHIND_DEPTH_SMP_REG s7
 #include "transmission.hlsli"
+#include "pbr_inside.hlsli"
 #elif defined(PH_SURFACE_SUBSURFACE)
 // Here the light it gets, in place of the first of them.
 #define PH_GIVEN_TEX_REG t6
 #define PH_GIVEN_SMP_REG s6
 #include "subsurface.hlsli"
+#include "pbr_inside.hlsli"
 Texture2D fuzzRoughnessMap : register(t7, space2);
 SamplerState fuzzRoughnessSmp : register(s7, space2);
 #else
@@ -456,55 +458,17 @@ float4 main(Input input) : SV_Target
     PhSpotView view;
     view.rows = behindRows;
     view.area = behindArea;
-    const float ior = max(surface.specularIor, 1.0);
-    const float thickness = transmissionParams.z;
-    const bool isThere = transmissionParams.w > 0.5;
-    float4 behind;
-    if (isThere)
-        behind = phSeenBehind(view, input.worldPos, N, V, surface.roughness, ior, thickness);
-    else
-        // Nobody took a picture: what is all round, then.
-        behind = float4(phMirroredAround(
-            input.worldPos,
-            thickness > 0.0 ? refract(-V, N, 1.0 / ior) : -V, surface.roughness), 1.0);
-    // The air up to here is in that already, and comes over all of this below.
-    const float cover = phFogCoverOf(input.worldPos);
-    const float3 left = phLeftOfLight(transmissionColor.rgb, transmissionParams.y, thickness);
     surface.transmission = transmissionParams.x;
-    surface.behind =
-        max(behind.rgb - fogLight.rgb * cover, 0.0) / max(1.0 - cover, 1e-3) * left;
-    const float3 shaded =
-        phFogged(phShadePbr(surface, input.worldPos, V), input.worldPos);
-    // Nothing blends this: where nothing is behind, as much as comes through is
-    // left open, and what is of less than full opacity has what is behind it
-    // unbent.
-    const float through =
-        dot(phSentThrough * left, (float3)(1.0 / 3.0)) * (1.0 - cover);
-    const float4 drawn = float4(shaded, 1.0 - through * (1.0 - behind.a));
-    if (transmissionColor.w < 0.5 || !isThere)
-        return drawn;
-    return lerp(phWideBehind(saturate(phSpotOf(view, input.worldPos).xy), 0.0), drawn,
-                saturate(alpha));
+    return phShadeThrough(surface, view, transmissionParams.w > 0.5, transmissionColor.rgb,
+                          transmissionParams.y, transmissionParams.z, input.worldPos, V,
+                          transmissionColor.w < 0.5 ? 1.0 : alpha);
 #elif defined(PH_SURFACE_SUBSURFACE)
     PhSpotView view;
     view.rows = givenRows;
     view.area = givenArea;
     surface.subsurface = subsurfaceParams.x;
-    float3 light = phShadePbr(surface, input.worldPos, V);
-    const bool scatters = surface.subsurface * (1.0 - metalness) > 0.0;
-    if (mirrorParams.w > 0.5)
-        return float4(phGiven,
-                      scatters ? dot(givenRows[3], float4(input.worldPos, 1.0)) : 0.0);
-    if (mirrorParams.x == 1.0)
-        return float4(light, alpha);
-    if (scatters)
-    {
-        if (subsurfaceParams.w > 0.5)
-            phGiven = phScattered(view, input.worldPos, phGiven,
-                                  phScatterLength(subsurfaceColor.rgb, subsurfaceRadius.rgb));
-        light += phGiven * subsurfaceColor.rgb * (surface.subsurface * (1.0 - metalness));
-    }
-    return float4(phFogged(light, input.worldPos), alpha);
+    return phShadeScattering(surface, view, subsurfaceParams.w > 0.5, subsurfaceColor.rgb,
+                             subsurfaceRadius.rgb, input.worldPos, V, alpha);
 #else
     return float4(phFogged(phShadePbr(surface, input.worldPos, V), input.worldPos),
                   alpha);

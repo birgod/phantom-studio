@@ -35,7 +35,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int64_t kRecordVersion = 9;
+constexpr int64_t kRecordVersion = 10;
 constexpr const char *kRecordFile = "shader.json";
 
 using Place = PhShaderPlace;
@@ -177,7 +177,8 @@ PhArchive toArchive(const PhShaderGraphReads &reads) {
                             {"previous", PhArchive::arrayOf(reads.previous)},
                             {"histories", PhArchive::arrayOf(reads.histories)},
                             {"depth", reads.depth},
-                            {"color", reads.color}});
+                            {"color", reads.color},
+                            {"given", reads.given}});
 }
 
 std::vector<size_t> indexesFrom(const PhArchive &list) {
@@ -195,7 +196,8 @@ PhShaderGraphReads readsFrom(const PhArchive &file) {
           .previous = indexesFrom(file["previous"]),
           .histories = indexesFrom(file["histories"]),
           .depth = file.value("depth", false),
-          .color = file.value("color", false)};
+          .color = file.value("color", false),
+          .given = file.value("given", false)};
 }
 
 // What was compiled, kept beside it: all that drawing with it takes, so that a
@@ -256,6 +258,8 @@ struct Record {
          {"tellsFrame", program.tellsFrame},
          {"tellsView", program.tellsView},
          {"tellsObject", program.tellsObject},
+         {"transmits", program.transmits},
+         {"scatters", program.scatters},
          {"values", ::toArchive(program.values)},
          {"textures", ::toArchive(program.textures)},
          {"reads", ::toArchive(program.reads)},
@@ -305,6 +309,8 @@ bool isSound(const PhShaderGraphProgram &program) {
   if (program.histories.size() > PhShaderGraphProgram::MaxHistories ||
       program.offset.textures > program.textures.size() ||
       program.cutout.textures > program.textures.size() ||
+      ((program.transmits || program.scatters) &&
+       (program.shading != Shading::Pbr || !program.tellsView)) ||
       !std::isfinite(program.offset.reach))
     return false;
   for (const PhShaderGraphHistory &history : program.histories)
@@ -343,6 +349,8 @@ std::optional<Record> readRecord(const Place &place) {
   record.program.tellsFrame = file.value("tellsFrame", false);
   record.program.tellsView = file.value("tellsView", false);
   record.program.tellsObject = file.value("tellsObject", false);
+  record.program.transmits = file.value("transmits", false);
+  record.program.scatters = file.value("scatters", false);
   record.program.values = parametersFrom(file["values"]);
   record.program.textures = parametersFrom(file["textures"]);
   record.program.reads = readsFrom(file["reads"]);

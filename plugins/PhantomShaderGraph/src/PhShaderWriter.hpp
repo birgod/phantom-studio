@@ -83,6 +83,10 @@ public:
   bool usesSide();
   // For those that ask what is behind it looks like.
   void usesColor();
+  // For phGraphThrough and phGraphScattering, which a surface ends with that
+  // light goes through or into (PhShaderGraphProgram::transmits, scatters).
+  void usesThrough();
+  void usesScattering();
   // For code that reads the scene's light: false, and said so at the node,
   // where there is none. `what` it needs, for that.
   bool usesLight(const std::string &what);

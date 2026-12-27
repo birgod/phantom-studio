@@ -62,8 +62,11 @@ public:
   float vertexReach() const override;
   std::unique_ptr<const PhCutoutShader>
   cutoutShader(double time) const override;
+  bool isTransparent() const override;
   bool readsSceneDepth() const override;
   bool readsSceneColor() const override;
+  bool replacesWhatIsBehind() const override;
+  bool scattersLight() const override;
 
 protected:
   void beginDraw() override;
