@@ -440,7 +440,7 @@ PhTimeline copy(const PhTimeline &timeline, const Keys &keys) {
 }
 
 Keys paste(PhTimeline &timeline, const PhTimeline &copied, double time,
-           const TrackFor &trackFor, const RestOf &restOf) {
+           const TrackFor &trackFor, const SubjectOf &subjectOf) {
   Keys pasted;
   time = std::max(time, 0.0);
   for (PhTimelineTrack from : copied.tracks()) {
@@ -482,7 +482,7 @@ Keys paste(PhTimeline &timeline, const PhTimeline &copied, double time,
       if (!property.replaced().empty())
         if (const auto placed = PhMotionPresets::putAlone(
                 own, property,
-                restOf ? restOf(to.target, property.path()) : std::nullopt,
+                subjectOf ? subjectOf(to.target) : PhMotionPresets::Subject{},
                 scale, 0.5 * scale / phFrameRateToFps(frameRate, 60.0f),
                 where)) {
           for (const double at : *placed)

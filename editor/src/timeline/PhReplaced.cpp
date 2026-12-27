@@ -111,6 +111,18 @@ void keep(PhAnimationTrack &property,
   property.setReplaced(std::move(all));
 }
 
+void note(PhAnimationTrack &property, std::string by, double begin, double end,
+          std::vector<double> way) {
+  PhReplacedKeys what{std::move(by), begin, end, begin, end};
+  what.way = std::move(way);
+  what.made = signOf(property.channels(), begin, end);
+  auto all = property.replaced();
+  all.push_back(std::move(what));
+  property.setReplaced(std::move(all));
+}
+
+bool isKept(const PhReplacedKeys &what) { return !what.channels.empty(); }
+
 bool isAsPut(const PhAnimationTrack &property, const PhReplacedKeys &what) {
   return signOf(property.channels(), what.from, what.to) == what.made;
 }
@@ -120,6 +132,8 @@ void takeOff(PhAnimationTrack &property, size_t index) {
   const PhReplacedKeys what = std::move(all[index]);
   all.erase(all.begin() + static_cast<std::ptrdiff_t>(index));
   property.setReplaced(std::move(all));
+  if (!isKept(what))
+    return;
   for (size_t c = 0; c < property.channels().size(); ++c) {
     std::vector<PhKeyframe> keys = property.channels()[c].keys();
     std::erase_if(keys, [&](const PhKeyframe &key) {

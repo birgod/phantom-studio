@@ -2201,6 +2201,32 @@ TEST_F(PhTimelineModelTest, AMotionIsPutOnAllThatIsSelected) {
   settle();
   model.setPlayhead(1.4);
   settle();
+  // What comes in comes to where the other is.
+  model.setPlayhead(0.0);
+  settle();
+  model.putMotion("flyInLeft", {targets[0]});
+  settle();
+  model.copyKeys(placed);
+  model.putMotion("fadeIn", {targets[2]});
+  settle();
+  onto = -1;
+  for (int i = 0; i < model.tracks().size(); ++i)
+    if (model.tracks()[i].toMap()["target"].toString() == targets[2])
+      onto = i;
+  ASSERT_GE(onto, 0);
+  model.setPlayhead(1.0);
+  settle();
+  ASSERT_TRUE(model.pasteKeys(onto, {}));
+  settle();
+  EXPECT_LT(layers[2]->position().x(), 0.0f);
+  model.setPlayhead(3.0);
+  settle();
+  EXPECT_NEAR(layers[2]->position().x(), 200.0f, 0.01f) << "where it is";
+  for (int i = 0; i < 3; ++i)
+    commands->undo();
+  settle();
+  model.setPlayhead(1.4);
+  settle();
   // The only one there is goes with its property.
   model.putMotion("hop", {targets[0]});
   settle();

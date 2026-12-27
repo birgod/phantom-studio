@@ -9,6 +9,10 @@
 #include <string_view>
 #include <vector>
 
+namespace PhMotionPresets {
+struct Subject;
+}
+
 // Edits of several keys of a timeline at once, whatever properties, tracks and
 // clips they are of: what PhTimelineEdits does with one. A value and nothing
 // else, as there.
@@ -65,16 +69,16 @@ PH_EDITOR_API PhTimeline copy(const PhTimeline &timeline, const Keys &keys);
 // change what is to go there. A property that is keyed as another type there is
 // left out. Answers what was put in.
 //
-// All the keys of a motion that can be taken off are copied without what that
-// is upon, and are upon what there is where they go. `restOf` answers how a
-// property of the object a track animates is where nothing keys it; without
-// it they are from how it was where they came from.
+// All the keys of a motion that was put there are copied without what that is
+// upon, and are put on what there is where they go, as that is: `subjectOf`
+// answers what the object is like that a track animates. Without it they are
+// from how it was where they came from.
 using TrackFor = std::function<int(PhTimeline &, PhTimelineTrack &copied)>;
-using RestOf = std::function<std::optional<std::vector<double>>(
-    const std::string &target, const std::string &path)>;
+using SubjectOf =
+    std::function<PhMotionPresets::Subject(const std::string &target)>;
 PH_EDITOR_API Keys paste(PhTimeline &timeline, const PhTimeline &copied,
                          double time, const TrackFor &trackFor,
-                         const RestOf &restOf = {});
+                         const SubjectOf &subjectOf = {});
 
 // Copied keys as text, for the clipboard; nothing of a text about something
 // else.
