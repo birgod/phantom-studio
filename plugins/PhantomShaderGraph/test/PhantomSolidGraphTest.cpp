@@ -660,16 +660,21 @@ TEST_F(PhSolidShapesGpu, TwistBendAndMirrorPlaces) {
   ASSERT_EQ(bent.size(), asked.size());
   ASSERT_EQ(mirrored.size(), asked.size());
   constexpr float kDegree = 3.14159265f / 180.0f;
+  // Vulkan lets a GPU's sine and cosine each be 2^-11 off, and that moves a
+  // place the more the farther it is from the axis.
+  const auto allowed = [](float a, float b) {
+    return 1e-5f + std::hypot(a, b) * std::sqrt(2.0f) / 2048.0f;
+  };
   for (size_t i = 0; i < asked.size(); ++i) {
     const PhVector3f p = placeOf(asked[i]);
     const Eigen::Vector3f twist =
         Eigen::AngleAxisf(p.y() * 90.0f * kDegree, Eigen::Vector3f::UnitY()) *
         placeOf(twisted[i]).toEigen();
-    EXPECT_LT((twist - p.toEigen()).norm(), 1e-5f);
+    EXPECT_LT((twist - p.toEigen()).norm(), allowed(p.x(), p.z()));
     const Eigen::Vector3f bend =
         Eigen::AngleAxisf(p.x() * 30.0f * kDegree, Eigen::Vector3f::UnitZ()) *
         placeOf(bent[i]).toEigen();
-    EXPECT_LT((bend - p.toEigen()).norm(), 1e-5f);
+    EXPECT_LT((bend - p.toEigen()).norm(), allowed(p.x(), p.y()));
     EXPECT_EQ(mirrored[i].x, std::abs(p.x()));
     EXPECT_EQ(mirrored[i].y, p.y());
     EXPECT_EQ(mirrored[i].z, std::abs(p.z()));
