@@ -4417,6 +4417,7 @@ type Resource.ParticleResource : Resource
   property linkWidth: float [m]
   property liquid: bool
   property liquidSpacing: float [m]
+  property liquidSurface: bool
   property material: Ref<SurfaceMaterial3dResource>
   property maxParticles: int
   property mesh: Ref<Mesh3dResource>
@@ -4439,7 +4440,9 @@ type Resource.ParticleResource : Resource
   property spin: Vector2f [°/s]
   property spread: float [°]
   property stretch: float [s]
+  property surfaceDetail: float
   property surfaceOnly: bool
+  property surfaceSmoothing: int
   property surfaceTension: float [m/s²]
   property texture: Ref<TextureResource>
   property trail: float [s]

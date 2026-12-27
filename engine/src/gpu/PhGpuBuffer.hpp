@@ -12,7 +12,15 @@ class PhByteArray;
 class PhGpuCommandBuffer;
 
 // Buffer type
-enum class PhGpuBufferType : uint8_t { Vertex, Index, Uniform, Storage };
+enum class PhGpuBufferType : uint8_t {
+  Vertex,
+  Index,
+  Uniform,
+  Storage,
+  // How much a draw or a dispatch does, written by a compute shader
+  // (PhGpuCommandBuffer::drawIndexedIndirect, dispatchIndirect).
+  Arguments,
+};
 
 // Buffer usage flags
 enum class PhGpuBufferUsage : uint8_t {
@@ -26,7 +34,7 @@ struct PhGpuBufferDesc {
   PhGpuBufferType type = PhGpuBufferType::Vertex;
   PhGpuBufferUsage usage = PhGpuBufferUsage::Static;
   uint32_t size = 0;
-  // A vertex buffer a compute shader writes (skinning on the GPU).
+  // A vertex or index buffer a compute shader writes (skinning on the GPU).
   bool computeWritable = false;
   // A vertex buffer a compute shader reads (particles sent out from a mesh).
   bool computeReadable = false;

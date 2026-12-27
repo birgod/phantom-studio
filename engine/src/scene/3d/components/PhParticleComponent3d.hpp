@@ -1,6 +1,7 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
+#include "render/PhLiquidSurface.hpp"
 #include "render/PhMeshMotion.hpp"
 #include "render/PhMeshSurfaceTable.hpp"
 #include "scene/3d/PhComponent3d.hpp"
@@ -18,15 +19,16 @@ class PhSurfaceMaterial3dResource;
 // what another node shows: its mesh, bent as it is drawn, its point cloud, or
 // the points its sensor measures now. A source texture stands upright on the
 // node, a unit high. Those of an asset with a mesh are copies of it, drawn as
-// any other surface.
+// any other surface; so is the one surface round a liquid
+// (PhParticleSettings::liquidSurface).
 class PH_API PhParticleComponent3d
     : public PhParticleHost<PhComponent3d, PhNode3d> {
 public:
   PhParticleComponent3d();
   ~PhParticleComponent3d() override;
 
-  // Copies of a mesh cast shadows, and hide from projectors what is behind
-  // them. A picture facing the camera never does.
+  // Copies of a mesh and a liquid's surface cast shadows, and hide from
+  // projectors what is behind them. A picture facing the camera never does.
   bool castShadows() const { return _castShadows; }
   void setCastShadows(bool cast);
 
@@ -76,6 +78,12 @@ private:
   // The mesh they are copies of, if any, and what it is made of.
   std::shared_ptr<PhMesh3dResource> mesh() const;
   std::shared_ptr<PhSurfaceMaterial3dResource> material() const;
+  // They are shown as one surface round them all.
+  bool hasSurface() const;
+  // Or as copies: made of the material, either way.
+  bool isMade() const { return hasSurface() || mesh() != nullptr; }
+  // Whichever of the two, once the particles are prepared.
+  void makeShown();
   // Trails, or lines between them.
   bool hasBands() const;
   // How large one of size 1 is, in the space they move in.
@@ -95,10 +103,14 @@ private:
   PhParticlePlayback::Follow follow(const PhMatrix4f &leaderModel);
   void followed();
   void drawMeshes(const PhRender3dContext &context);
+  void drawSurface(const PhRender3dContext &context);
   PhParticleSystem::View viewOf(const PhRender3dContext &context) const;
 
   PhMeshSurfaceTable _surface;
   PhPlacementTrack _motion; // of those that are copies of a mesh
+  PhLiquidSurface _liquid;
+  uint64_t _liquidOf = 0;      // what it was made of
+  uint64_t _liquidVersion = 0; // another whenever it is
   std::shared_ptr<PhPbrMaterial3dResource> _plain;
   bool _castShadows = true;
   bool _drawn = true;

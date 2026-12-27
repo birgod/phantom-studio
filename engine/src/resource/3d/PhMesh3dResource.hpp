@@ -11,6 +11,7 @@
 #include <vector>
 
 class PhGpuBuffer;
+class PhGpuCommandBuffer;
 
 /**
  * @brief 3d mesh geometry resource
@@ -60,9 +61,22 @@ public:
     PhGpuBuffer *secondTexCoordBuffer() const;
     bool isGpuReady() const;
 
+    // Triangles the GPU made, which alone knows how many: `arguments` say it
+    // (PhGpuCommandBuffer::drawIndexedIndirect). mesh() is empty then. ⚠️ The
+    // buffers are the caller's, to be kept for as long as it is drawn.
+    static View ofGpu(PhGpuBuffer &vertices, PhGpuBuffer &indices,
+                      PhGpuBuffer &arguments);
+    // With its buffers bound: a part of it, or all of what the GPU made.
+    void draw(PhGpuCommandBuffer &commands, uint32_t indexCount,
+              uint32_t instanceCount, uint32_t firstIndex = 0,
+              int32_t vertexOffset = 0) const;
+
   private:
     friend class PhMesh3dResource;
     std::shared_ptr<Geometry> _geometry;
+    PhGpuBuffer *_vertices = nullptr;
+    PhGpuBuffer *_indices = nullptr;
+    PhGpuBuffer *_arguments = nullptr;
   };
   View view() const;
 

@@ -1,7 +1,10 @@
 #include "scene/3d/components/PhParticleComponent3d.hpp"
 
+#include "PhEngine.hpp"
 #include "core/PhHash.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhMeshDepth.hpp"
 #include "render/PhMeshPlacements.hpp"
@@ -162,8 +165,7 @@ void PhParticleComponent3d::followed() {
         "None come: the asset's Rate says how many do of each a second."));
   else
     reportFollowed();
-  if (_drawn && mesh())
-    placeParticles(modelMatrix());
+  makeShown();
   for (auto *next : followers())
     next->followed();
 }
@@ -210,6 +212,12 @@ std::shared_ptr<PhMesh3dResource> PhParticleComponent3d::mesh() const {
   return shown ? shown->mesh().shared() : nullptr;
 }
 
+bool PhParticleComponent3d::hasSurface() const {
+  const auto shown = particles();
+  return shown && !shown->mesh() && shown->settings()->isLiquid() &&
+         shown->settings()->liquidSurface;
+}
+
 bool PhParticleComponent3d::hasBands() const {
   const auto shown = particles();
   return shown && (shown->settings()->trail > 0.0f ||
@@ -250,12 +258,12 @@ std::vector<PhParticleSystem::Force> PhParticleComponent3d::forces() const {
 
 bool PhParticleComponent3d::hasLiveContent() const {
   return PhParticleHost::hasLiveContent() ||
-         (mesh() && material()->hasLiveTexture());
+         (isMade() && material()->hasLiveTexture());
 }
 
 void PhParticleComponent3d::onUpdateContent() {
   PhParticleHost::onUpdateContent();
-  if (mesh())
+  if (isMade())
     material()->updateTextures();
   const bool follows = node() && leader();
   const std::lock_guard lock(roll().mutex);
@@ -269,8 +277,8 @@ bool PhParticleComponent3d::drawsInPass(PhRender3dPass pass) const {
   if (!_drawn)
     return false;
   if (pass == PhRender3dPass::Transparent)
-    return !mesh() || material()->isTransparent() || hasBands();
-  return pass == PhRender3dPass::Opaque && mesh() &&
+    return !isMade() || material()->isTransparent() || hasBands();
+  return pass == PhRender3dPass::Opaque && isMade() &&
          !material()->isTransparent();
 }
 
@@ -338,16 +346,59 @@ void PhParticleComponent3d::lateUpdateContent() {
   prepareParticles(local ? PhMatrix4f::Identity() : world, from,
                    local ? world.inverse() * fromWorld : fromWorld, nullptr,
                    follows);
-  if (_drawn && mesh())
-    placeParticles(modelMatrix());
+  makeShown();
   for (auto *each : born)
     each->followed();
+}
+
+void PhParticleComponent3d::makeShown() {
+  if (!_drawn)
+    return;
+  if (mesh())
+    placeParticles(modelMatrix());
+  if (!hasSurface()) {
+    if (std::exchange(_liquidOf, 0) != 0)
+      _liquid.release();
+    return;
+  }
+  const PhParticleSystem::Points there = points();
+  const auto settings = particles()->settings();
+  PhLiquidSurface::Making making;
+  making.points = there.buffer;
+  making.count = there.count;
+  making.room = static_cast<uint32_t>(std::max(settings->maxParticles, 0));
+  making.spacing = settings->liquidSpacing;
+  making.detail = settings->surfaceDetail;
+  making.smoothing = settings->surfaceSmoothing;
+  if (node() && space() == PhParticleSpace::World)
+    making.about = originOf(node()->worldMatrix());
+  uint64_t of = 1;
+  PhHash::combine(of, system().pointsVersion());
+  PhHash::combine(of, there.count);
+  PhHash::combine(of, static_cast<uint64_t>(making.smoothing));
+  const float sizes[] = {making.spacing, making.detail, making.about.x(),
+                         making.about.y(), making.about.z()};
+  PhHash::combineFloats(of, sizes, std::size(sizes));
+  if (std::exchange(_liquidOf, of) != of) {
+    ++_liquidVersion;
+    auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+    const auto commands = there.buffer && server && server->device()
+                              ? server->device()->acquireCommandBuffer()
+                              : nullptr;
+    if (!commands || !_liquid.make(*commands, making) ||
+        !commands->submit(false))
+      _liquidOf = 0;
+  }
+  if (_liquid.isOverflowing())
+    reportFollowed(PhDiagnostic::warning(
+        "The liquid's surface has holes: it is in too many drops. A larger "
+        "Liquid Spacing or Surface Detail takes less."));
 }
 
 void PhParticleComponent3d::prepareView3d(const PhRender3dContext &context) {
   const auto shown = particles();
   // Light added comes to the same in any order.
-  if (_drawn && shown &&
+  if (_drawn && shown && !hasSurface() &&
       (mesh() ? material()->isTransparent()
               : shown->settings()->blend == PhParticleBlend::Alpha))
     sortParticles(context.commandBuffer, viewOf(context));
@@ -357,34 +408,66 @@ bool PhParticleComponent3d::readsSceneDepth() const {
   const auto shown = particles();
   if (!_drawn || !shown || liveCount() == 0)
     return false;
-  if (mesh() && material()->isTransparent() && material()->readsSceneDepth())
+  if (isMade() && material()->isTransparent() && material()->readsSceneDepth())
     return true;
-  return shown->settings()->softness > 0.0f && (!mesh() || hasBands());
+  return shown->settings()->softness > 0.0f && (!isMade() || hasBands());
 }
 
 bool PhParticleComponent3d::readsSceneColor() const {
-  return _drawn && particles() && liveCount() > 0 && mesh() &&
+  return _drawn && particles() && liveCount() > 0 && isMade() &&
          material()->isTransparent() && material()->readsSceneColor();
 }
 
 bool PhParticleComponent3d::replacesWhatIsBehind() const {
-  return mesh() && material()->isTransparent() &&
+  return isMade() && material()->isTransparent() &&
          material()->replacesWhatIsBehind();
 }
 
 bool PhParticleComponent3d::scattersLight() const {
-  return mesh() && !material()->isTransparent() && material()->scattersLight();
+  return isMade() && !material()->isTransparent() &&
+         material()->scattersLight();
 }
 
 void PhParticleComponent3d::render3d(const PhRender3dContext &context) {
-  const bool copies = mesh() != nullptr;
-  if (context.pass == PhRender3dPass::Transparent && (!copies || hasBands())) {
+  const bool made = isMade();
+  if (context.pass == PhRender3dPass::Transparent && (!made || hasBands())) {
     PhParticleSystem::View view = viewOf(context);
-    view.bandsOnly = copies;
+    view.bandsOnly = made;
     drawParticles(context.commandBuffer, view);
   }
-  if (copies)
+  if (hasSurface())
+    drawSurface(context);
+  else if (made)
     drawMeshes(context);
+}
+
+void PhParticleComponent3d::drawSurface(const PhRender3dContext &context) {
+  const auto look = material();
+  const PhMesh3dResource::View surface = _liquid.mesh();
+  const bool transparent = context.pass == PhRender3dPass::Transparent;
+  if (!surface || liveCount() == 0 || look->isTransparent() != transparent ||
+      (context.onlyScattering && !look->scattersLight()))
+    return;
+  PhMaterialRenderContext drawn;
+  drawn.modelMatrix = modelMatrix();
+  drawn.mvp = context.viewProjection * drawn.modelMatrix;
+  drawn.viewProjection = context.viewProjection;
+  drawn.cameraPosition = context.cameraPosition;
+  drawn.time = context.time;
+  drawn.fog = context.fog;
+  drawn.lighting = context.lighting;
+  drawn.shadingMode = context.shadingMode;
+  drawn.sampleCount = context.sampleCount;
+  drawn.mirrored = drawn.modelMatrix.determinant() < 0.0f;
+  drawn.viewport = context.viewport();
+  drawn.sceneDepth = context.sceneDepth;
+  drawn.sceneColor = context.sceneColor;
+  drawn.given = context.given;
+  PhGpuCommandBuffer &commands = context.commandBuffer;
+  commands.bindVertexBuffer(0, *surface.vertexBuffer(), 0);
+  commands.bindIndexBuffer(*surface.indexBuffer(), 0, false);
+  if (look->bind(commands, drawn))
+    surface.draw(commands, 0, 1);
 }
 
 void PhParticleComponent3d::drawMeshes(const PhRender3dContext &context) {
@@ -396,6 +479,17 @@ void PhParticleComponent3d::drawMeshes(const PhRender3dContext &context) {
 }
 
 uint64_t PhParticleComponent3d::depthSignature() const {
+  if (hasSurface()) {
+    if (!_drawn || !_castShadows || !_liquid.mesh() || liveCount() == 0)
+      return 0;
+    uint64_t signature = 0;
+    PhHash::combine(signature, reinterpret_cast<uintptr_t>(this));
+    PhHash::combine(signature, _liquidVersion);
+    const PhMatrix4f model = modelMatrix();
+    PhHash::combineFloats(signature, model.data(), 16);
+    phCombineMeshDepth(signature, *material(), contentTime());
+    return signature;
+  }
   const auto resource = mesh();
   if (!_drawn || !_castShadows || !resource || !system().placements())
     return 0;
@@ -410,6 +504,14 @@ uint64_t PhParticleComponent3d::depthSignature() const {
 
 void PhParticleComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
+  if (hasSurface()) {
+    if (_drawn && (_castShadows || context.forView) && liveCount() > 0)
+      phDrawMeshDepth(
+          context.commandBuffer, _liquid.mesh(), context.viewProjection,
+          modelMatrix(), [look = material()](size_t) { return look.get(); },
+          context.time, context.forView);
+    return;
+  }
   if (const auto resource = mesh();
       _drawn && (_castShadows || context.forView) && resource)
     phDrawMeshDepth(
@@ -551,8 +653,8 @@ PH_REGISTRATION {
       .property("castShadows", &PhParticleComponent3d::castShadows,
                 &PhParticleComponent3d::setCastShadows)
       .meta(PhMeta::Description,
-            "Copies of the asset's mesh cast shadows. A picture facing the "
-            "camera never does.")
+            "Copies of the asset's mesh and the surface of a liquid cast "
+            "shadows. A picture facing the camera never does.")
       .property("collisionMask", &PhParticleComponent3d::collisionMask,
                 &PhParticleComponent3d::setCollisionMask)
       .meta(PhMeta::Description,

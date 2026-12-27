@@ -98,6 +98,10 @@ struct PhParticleSettings {
   // How strongly those near one another hold together: an acceleration.
   float surfaceTension = 0.0f;
   bool isLiquid() const { return liquid && liquidSpacing > 0.0f; }
+  // Shown as one surface round them all (PhLiquidSurface), in 3D.
+  bool liquidSurface = false;
+  float surfaceDetail = 0.5f; // how large its cells are, of the spacing
+  int surfaceSmoothing = 2;   // how many times it is evened out
 
   // ── Looking ───────────────────────────────────────────────────────────────
   PhVector2f size{0.05f, 0.1f};

@@ -2,6 +2,7 @@
 
 #include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhLiquidSurface.hpp"
 #include "render/PhPointLinks.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
@@ -383,6 +384,30 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How strongly a liquid holds together: it gathers in drops and "
             "strands instead of spraying. 0 is not at all.")
+      .property("liquidSurface", read<&S::liquidSurface>(),
+                write<&S::liquidSurface>())
+      .meta(PhMeta::Description,
+            "A liquid is shown as one surface round all of it, made of the "
+            "Material, in place of each particle by itself. In a 3D scene, and "
+            "without a Mesh. Transmission in the Material is what water has. "
+            "Its texture coordinates are metres along x and z.")
+      .property("surfaceDetail", read<&S::surfaceDetail>(),
+                write<&S::surfaceDetail>())
+      .meta(PhMeta::Min, PhLiquidSurface::LeastDetail)
+      .meta(PhMeta::Max, PhLiquidSurface::MostDetail)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "How large the cells the surface is made of are, as a part of the "
+            "Liquid Spacing. Smaller is finer, and takes longer: half the size "
+            "about eight times.")
+      .property("surfaceSmoothing", read<&S::surfaceSmoothing>(),
+                write<&S::surfaceSmoothing>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, PhLiquidSurface::MostSmoothing)
+      .meta(
+          PhMeta::Description,
+          "How many times the surface is evened out, for the particles not to "
+          "show in it. A drop by itself stays as it is.")
       .property("size", read<&S::size>(), write<&S::size>())
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.01)

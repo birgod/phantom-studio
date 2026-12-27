@@ -112,6 +112,8 @@ bool PhGpuBuffer::create() {
     break;
   case PhGpuBufferType::Index:
     createInfo.usage = SDL_GPU_BUFFERUSAGE_INDEX;
+    if (_impl->desc.computeWritable)
+      createInfo.usage |= SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
     break;
   case PhGpuBufferType::Uniform:
     createInfo.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
@@ -121,6 +123,11 @@ bool PhGpuBuffer::create() {
     createInfo.usage = SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ |
                        SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE |
                        SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+    break;
+  case PhGpuBufferType::Arguments:
+    createInfo.usage = SDL_GPU_BUFFERUSAGE_INDIRECT |
+                       SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ |
+                       SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
     break;
   default:
     createInfo.usage = SDL_GPU_BUFFERUSAGE_VERTEX;

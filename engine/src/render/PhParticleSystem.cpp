@@ -510,6 +510,7 @@ struct PhParticleSystem::Impl {
   uint64_t placedVersion = 0;
   // What `points` holds, and what `links` were found for.
   std::optional<PointsUniform> pointsFor;
+  uint64_t pointsVersion = 0;
   std::optional<PointsUniform> linkedFor;
 
   // ── The GPU's ─────────────────────────────────────────────────────────────
@@ -1730,6 +1731,7 @@ bool PhParticleSystem::Impl::writePoints(PhGpuDevice &device,
   commands.dispatch((u.range[2] + kThreads - 1) / kThreads);
   commands.endComputePass();
   pointsFor = u;
+  ++pointsVersion;
   return true;
 }
 
@@ -1813,6 +1815,10 @@ PhParticleSystem::Slots PhParticleSystem::slots() const {
 
 uint64_t PhParticleSystem::placementsVersion() const {
   return _impl->placedVersion;
+}
+
+uint64_t PhParticleSystem::pointsVersion() const {
+  return _impl->pointsVersion;
 }
 
 uint32_t PhParticleSystem::liveCount() const { return _impl->drawnCount; }

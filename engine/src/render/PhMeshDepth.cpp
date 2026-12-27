@@ -182,8 +182,8 @@ void drawMeshDepth(
     if (opaqueOnly && material && material->isTransparent())
       return;
     const auto drawIndexed = [&] {
-      commands.drawIndexed(indexCount, placements ? placements->count : 1,
-                           firstIndex, vertexOffset, 0);
+      mesh.draw(commands, indexCount, placements ? placements->count : 1,
+                firstIndex, vertexOffset);
     };
     const auto bindVertices = [&](const PhVertexOffset &vertices) {
       if (placements)

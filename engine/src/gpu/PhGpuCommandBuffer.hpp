@@ -174,6 +174,8 @@ public:
                                  std::span<PhGpuBuffer *const> buffers);
   void pushComputeUniformData(uint32_t slot, const PhByteArray &data);
   void dispatch(uint32_t groupsX, uint32_t groupsY = 1, uint32_t groupsZ = 1);
+  // As many groups as the GPU finds in `arguments`: three uint32_t, x, y and z.
+  void dispatchIndirect(PhGpuBuffer &arguments, uint32_t offset = 0);
   void endComputePass();
 
   // Regenerate the mip chain from level 0. Must be called outside a render
@@ -199,6 +201,9 @@ public:
   void drawIndexed(uint32_t indexCount, uint32_t instanceCount = 1,
                    uint32_t firstIndex = 0, int32_t vertexOffset = 0,
                    uint32_t firstInstance = 0);
+  // With the five arguments of drawIndexed as the GPU finds them in
+  // `arguments`, of 32 bits each.
+  void drawIndexedIndirect(PhGpuBuffer &arguments, uint32_t offset = 0);
 
   // Submit the command buffer. By default waits for the GPU to go idle (simple
   // and safe for CPU-readback paths). Pass false for present-only paths (e.g.

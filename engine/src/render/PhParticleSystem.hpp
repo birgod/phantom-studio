@@ -287,6 +287,8 @@ public:
     uint32_t count = 0;
   };
   Points points(PhGpuCommandBuffer *commands = nullptr);
+  // Different whenever they may be.
+  uint64_t pointsVersion() const;
 
   // How many numbers can be alive in what is drawn: some of them have died
   // already, where lifetimes differ. Of a follower, as many as there is room

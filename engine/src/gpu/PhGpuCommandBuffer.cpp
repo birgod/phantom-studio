@@ -386,6 +386,14 @@ void PhGpuCommandBuffer::dispatch(uint32_t groupsX, uint32_t groupsY,
     SDL_DispatchGPUCompute(_impl->computePass, groupsX, groupsY, groupsZ);
 }
 
+void PhGpuCommandBuffer::dispatchIndirect(PhGpuBuffer &arguments,
+                                          uint32_t offset) {
+  if (_impl->computePass && arguments.nativeBuffer())
+    SDL_DispatchGPUComputeIndirect(
+        _impl->computePass,
+        static_cast<SDL_GPUBuffer *>(arguments.nativeBuffer()), offset);
+}
+
 void PhGpuCommandBuffer::endComputePass() {
   if (_impl->computePass) {
     SDL_EndGPUComputePass(_impl->computePass);
@@ -557,6 +565,14 @@ void PhGpuCommandBuffer::drawIndexed(uint32_t indexCount,
 
   SDL_DrawGPUIndexedPrimitives(_impl->renderPass, indexCount, instanceCount,
                                firstIndex, vertexOffset, firstInstance);
+}
+
+void PhGpuCommandBuffer::drawIndexedIndirect(PhGpuBuffer &arguments,
+                                             uint32_t offset) {
+  if (_impl->renderPass && arguments.nativeBuffer())
+    SDL_DrawGPUIndexedPrimitivesIndirect(
+        _impl->renderPass,
+        static_cast<SDL_GPUBuffer *>(arguments.nativeBuffer()), offset, 1);
 }
 
 bool PhGpuCommandBuffer::submit(bool waitForIdle) {

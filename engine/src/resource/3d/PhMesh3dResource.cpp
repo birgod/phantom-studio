@@ -4,6 +4,7 @@
 #include "asset/PhAssetMeta.hpp"
 #include "core/PhMesh3d.hpp"
 #include "gpu/PhGpuBuffer.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "math/PhAABB.hpp"
@@ -112,7 +113,36 @@ const PhMesh3d &PhMesh3dResource::View::mesh() const {
   return *_geometry->mesh;
 }
 
+PhMesh3dResource::View PhMesh3dResource::View::ofGpu(PhGpuBuffer &vertices,
+                                                     PhGpuBuffer &indices,
+                                                     PhGpuBuffer &arguments) {
+  static const std::shared_ptr<Geometry> none = [] {
+    auto empty = std::make_shared<Geometry>();
+    empty->mesh = std::make_shared<PhMesh3d>();
+    return empty;
+  }();
+  View view;
+  view._geometry = none;
+  view._vertices = &vertices;
+  view._indices = &indices;
+  view._arguments = &arguments;
+  return view;
+}
+
+void PhMesh3dResource::View::draw(PhGpuCommandBuffer &commands,
+                                  uint32_t indexCount, uint32_t instanceCount,
+                                  uint32_t firstIndex,
+                                  int32_t vertexOffset) const {
+  if (_arguments)
+    commands.drawIndexedIndirect(*_arguments);
+  else
+    commands.drawIndexed(indexCount, instanceCount, firstIndex, vertexOffset,
+                         0);
+}
+
 PhGpuBuffer *PhMesh3dResource::View::vertexBuffer() const {
+  if (_vertices)
+    return _vertices;
   if (!_geometry || _geometry->mesh->vertexData().empty())
     return nullptr;
   _geometry->prepare();
@@ -120,6 +150,8 @@ PhGpuBuffer *PhMesh3dResource::View::vertexBuffer() const {
 }
 
 PhGpuBuffer *PhMesh3dResource::View::indexBuffer() const {
+  if (_indices)
+    return _indices;
   if (!_geometry || _geometry->mesh->indexData().empty())
     return nullptr;
   _geometry->prepare();
@@ -134,7 +166,7 @@ PhGpuBuffer *PhMesh3dResource::View::secondTexCoordBuffer() const {
 }
 
 bool PhMesh3dResource::View::isGpuReady() const {
-  return _geometry && _geometry->gpuReady;
+  return _arguments || (_geometry && _geometry->gpuReady);
 }
 
 PhMesh3dResource::PhMesh3dResource() : _impl(std::make_unique<Impl>()) {
