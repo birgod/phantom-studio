@@ -1411,14 +1411,16 @@ C: "OP",41,33, "TransparencyFactor"
 }
 
 // A model and its textures are often taken to another computer together. The
-// full path the model holds is of the one it was made on.
+// full path the model holds is of the one it was made on. Sometimes they are
+// all put in one folder, whatever folders they were in.
 TEST(PhModelMaterialImport, FbxTexturesAreFoundBesideTheModel) {
   ModelFixture fixture;
   std::filesystem::create_directories(fixture.dir() / "maps");
   std::filesystem::create_directories(fixture.dir() / "elsewhere");
   const std::string elsewhere =
       fixture.writePng("elsewhere/a.png", {0.0f, 0.0f, 1.0f, 1.0f});
-  if (elsewhere.empty() || fixture.writePng("maps/a.png").empty())
+  if (elsewhere.empty() || fixture.writePng("maps/a.png").empty() ||
+      fixture.writePng("a.png", {0.0f, 1.0f, 0.0f, 1.0f}).empty())
     GTEST_SKIP() << "no PNG encoder available";
   const auto textured = [](int id, const std::string &full,
                            const std::string &relative) {
@@ -1437,6 +1439,8 @@ TEST(PhModelMaterialImport, FbxTexturesAreFoundBesideTheModel) {
       textured(31, elsewhere, R"(maps\a.png)"),
       textured(32, elsewhere, R"(gone\a.png)"),
       textured(33, gone, R"(gone\a.png)"),
+      textured(34, gone, ""),
+      textured(35, R"(D:\Work\maps\b.png)", R"(gone\b.png)"),
   };
   std::string objects, connections;
   for (const auto &[object, connection] : all) {
@@ -1452,19 +1456,21 @@ FBXHeaderExtension:  {
 Objects:  {
 )" + objects + "}\nConnections:  {\n" + connections + "}\n"),
                      "fbx", result));
-  ASSERT_EQ(result.materials.size(), 4u);
-  const auto redAndBlue = [&](int material) {
+  ASSERT_EQ(result.materials.size(), 6u);
+  // Red, green and blue, one after another, or -1 where there is no texture.
+  const auto colour = [&](int material) {
     const int map = result.materials[material].baseColorMap;
     if (map < 0)
-      return std::pair{-1, -1};
+      return -1;
     const uint8_t *data = result.textures[map].data.data();
-    return std::pair{int(data[0]), int(data[2])};
+    return data[0] << 16 | data[1] << 8 | data[2];
   };
-  const std::pair beside{255, 0}, away{0, 255}, none{-1, -1};
-  EXPECT_EQ(redAndBlue(0), beside);
-  EXPECT_EQ(redAndBlue(1), beside);
-  EXPECT_EQ(redAndBlue(2), away);
-  EXPECT_EQ(redAndBlue(3), none);
+  EXPECT_EQ(colour(0), 0xff0000);
+  EXPECT_EQ(colour(1), 0xff0000);
+  EXPECT_EQ(colour(2), 0x0000ff);
+  EXPECT_EQ(colour(3), 0x00ff00);
+  EXPECT_EQ(colour(4), 0x00ff00);
+  EXPECT_EQ(colour(5), -1);
 }
 
 TEST(PhModelMaterialImport, ObjRoughnessAndMetalnessTexturesBecomeOne) {

@@ -62,13 +62,25 @@ std::string sourceTextureName(const ufbx_texture &texture) {
   return fallbackTextureName(texture.filename);
 }
 
+// What follows the last separator, of either kind: a model may have been
+// written on another system than this one.
+std::string lastName(const std::string &path) {
+  return path.substr(path.find_last_of("/\\") + 1);
+}
+
 // The file of a texture that is not inside the model. First where it lies as
 // seen from the model, which holds wherever the two are taken together, then
-// where it lay on the computer that wrote the model.
+// where it lay on the computer that wrote the model. Last by its name alone in
+// the folder of the model, where people often put all they have of one.
 std::vector<uint8_t> readTextureFile(const ufbx_texture &texture) {
-  for (const ufbx_string &name :
-       {texture.filename, texture.absolute_filename}) {
-    const auto path = PhFilePath::fromUtf8(toString(name));
+  const std::string seen = toString(texture.filename);
+  const std::string full = toString(texture.absolute_filename);
+  const auto folder = PhFilePath::fromUtf8(
+      toString(texture.element.scene->metadata.relative_root));
+  for (const auto &path :
+       {PhFilePath::fromUtf8(seen), PhFilePath::fromUtf8(full),
+        folder / PhFilePath::fromUtf8(lastName(seen)),
+        folder / PhFilePath::fromUtf8(lastName(full))}) {
     std::error_code error;
     if (!std::filesystem::is_regular_file(path, error))
       continue;
