@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "asset/PhAssetMeta.hpp"
+#include "codec/3d/PhMeshLevelStore.hpp"
 #include "core/PhMesh3d.hpp"
 #include "core/PhMeshLevels.hpp"
 #include "gpu/PhGpuBuffer.hpp"
@@ -44,6 +45,9 @@ struct PhMesh3dResource::Geometry {
   std::atomic<bool> isAskedForLevels{false};
   // It is one of those: nothing reads it but the GPU.
   bool isLevel = false;
+  // Where they are kept on the disk (phMeshLevelsKey); asked for before anyone
+  // else has this.
+  std::string levelsKey;
 
   size_t bytes() const {
     size_t sum = mesh->vertexData().size() + mesh->indexData().size() +
@@ -119,6 +123,35 @@ struct PhMesh3dResource::Geometry {
     return true;
   }
 
+  // With fewer triangles there is nothing to gain.
+  static constexpr uint32_t kMany = 1500;
+  bool mayHaveLevels() const {
+    return !gpuWritable && mesh->topology() == PhMesh3d::Topology::Triangles &&
+           mesh->indexCount() >= kMany * 3;
+  }
+
+  void takeLevels(std::vector<PhMeshLevel> made) {
+    for (PhMeshLevel &level : made) {
+      auto own = std::make_shared<Geometry>();
+      own->mesh = std::move(level.mesh);
+      own->isLevel = true;
+      levels.push_back({std::move(own), level.error});
+    }
+    hasLevels = true;
+  }
+
+  // Those made before, while only the caller has this: a large scene is not
+  // drawn whole even once.
+  void readLevels() {
+    if (!mayHaveLevels())
+      return;
+    levelsKey = phMeshLevelsKey(*mesh);
+    if (auto kept = phReadMeshLevels(levelsKey)) {
+      isAskedForLevels = true;
+      takeLevels(std::move(*kept));
+    }
+  }
+
   // On a loading thread, and not to the end where it is gone meanwhile.
   static void makeLevels(const std::shared_ptr<Geometry> &geometry) {
     if (geometry->isAskedForLevels.exchange(true))
@@ -132,13 +165,9 @@ struct PhMesh3dResource::Geometry {
           const auto geometry = of.lock();
           if (!geometry)
             return;
-          for (PhMeshLevel &level : made) {
-            auto own = std::make_shared<Geometry>();
-            own->mesh = std::move(level.mesh);
-            own->isLevel = true;
-            geometry->levels.push_back({std::move(own), level.error});
-          }
-          geometry->hasLevels = true;
+          if (!geometry->levelsKey.empty())
+            phKeepMeshLevels(geometry->levelsKey, made);
+          geometry->takeLevels(std::move(made));
         });
   }
 };
@@ -275,12 +304,9 @@ PhMesh3dResource::View PhMesh3dResource::view() const {
 PhMesh3dResource::View PhMesh3dResource::viewSeen(const PhMatrix4f &transform,
                                                   float width, float height,
                                                   float pixels) const {
-  // With fewer there is nothing to gain.
-  constexpr uint32_t kMany = 1500;
   View whole = view();
   const std::shared_ptr<Geometry> geometry = whole._geometry;
-  if (!(pixels > 0.0f) || !_impl->fromOwner || geometry->gpuWritable ||
-      geometry->mesh->indexCount() < kMany * 3)
+  if (!(pixels > 0.0f) || !_impl->fromOwner || !geometry->mayHaveLevels())
     return whole;
   const PhAABB &bounds = geometry->mesh->localBounds();
   if (!bounds.isValid())
@@ -378,7 +404,11 @@ PhGpuBuffer *PhMesh3dResource::indexBuffer() const {
 bool PhMesh3dResource::isGpuReady() const { return view().isGpuReady(); }
 
 void PhMesh3dResource::setMeshFromOwner(std::shared_ptr<PhMesh3d> mesh) {
-  setMesh(std::move(mesh));
+  auto next = std::make_shared<Geometry>();
+  next->mesh = mesh ? std::move(mesh) : std::make_shared<PhMesh3d>();
+  next->gpuWritable = _impl->gpuWritable;
+  next->readLevels();
+  setGeometry(std::move(next));
   _impl->fromOwner = true;
 }
 

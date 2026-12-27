@@ -3,6 +3,7 @@
 #include <core/PhImage.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <gpu/PhGpuSettings.hpp>
+#include <os/PhFile.hpp>
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
@@ -41,6 +42,8 @@ protected:
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
+    // None are kept of a mesh that a test before this one had too.
+    PhFile::removeAll("cache://mesh-levels");
   }
 };
 
@@ -91,6 +94,21 @@ TEST_F(PhMeshDetail, TheFurtherAwayTheCoarser) {
   EXPECT_EQ(indicesSeen(*mesh, 100.0f, 0.0f), all);
   // What reads the mesh has all of it.
   EXPECT_EQ(mesh->view().mesh().indexCount(), all);
+}
+
+// As when a project is opened another time: not even its first picture has all
+// of the triangles.
+TEST_F(PhMeshDetail, WhatWasMadeOnceIsThereAtOnce) {
+  uint32_t far = 0;
+  {
+    const auto mesh = ball(true);
+    indicesSeen(*mesh, 100.0f);
+    waitForLevels();
+    far = indicesSeen(*mesh, 100.0f);
+  }
+  const auto again = ball(true);
+  EXPECT_LT(far, again->indexCount());
+  EXPECT_EQ(indicesSeen(*again, 100.0f), far);
 }
 
 // Another mesh the next moment, for all anyone knows.
