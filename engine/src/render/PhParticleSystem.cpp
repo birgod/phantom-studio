@@ -14,6 +14,7 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhFog.hpp"
 #include "render/PhGpuSort.hpp"
+#include "render/PhMeshDepth.hpp"
 #include "render/PhMeshPlacements.hpp"
 #include "render/PhParticleEntries.hpp"
 #include "render/PhParticleEvents.hpp"
@@ -37,6 +38,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 
 namespace {
@@ -200,6 +202,7 @@ struct DrawKey {
   bool additive;
   bool textured;
   bool soft;
+  bool marks;
   auto operator<=>(const DrawKey &) const = default;
 };
 
@@ -214,8 +217,8 @@ struct PipelineCache {
   std::unique_ptr<PhGpuComputePipeline> place;
   std::unique_ptr<PhGpuComputePipeline> points;
   std::array<std::unique_ptr<PhGpuComputePipeline>, 4> liquid;
-  // [form][textured][soft]
-  std::array<std::array<std::array<std::unique_ptr<PhGpuShader>, 2>, 2>, 3>
+  // By the form, whether it is textured, soft, and for marks.
+  std::map<std::tuple<Form, bool, bool, bool>, std::unique_ptr<PhGpuShader>>
       shaders;
   std::map<DrawKey, std::unique_ptr<PhGpuPipeline>> draws;
   PhGpuServer *teardownServer = nullptr;
@@ -249,7 +252,7 @@ void dropAtTeardown(PipelineCache &cache) {
     for (auto &pass : dropped.liquid)
       pass.reset();
     dropped.draws.clear();
-    dropped.shaders = {};
+    dropped.shaders.clear();
     dropped.teardownServer = nullptr;
   });
 }
@@ -374,17 +377,17 @@ PhGpuPipeline *drawPipeline(PhGpuDevice &device, const DrawKey &key) {
   if (slot)
     return slot.get();
   dropAtTeardown(cache);
-  auto &shader =
-      cache.shaders[static_cast<size_t>(key.form)][key.textured][key.soft];
+  auto &shader = cache.shaders[{key.form, key.textured, key.soft, key.marks}];
   if (!shader) {
     auto made = device.newShader();
     if (!made->loadVertexBytecodeFromFile(
             std::string("exe://shader/") +
-            kForms[static_cast<size_t>(key.form)] + ".vert.spv") ||
+            kForms[static_cast<size_t>(key.form)] + (key.marks ? "_mark" : "") +
+            ".vert.spv") ||
         !made->loadFragmentBytecodeFromFile(
             std::string("exe://shader/particle") +
             (key.textured ? "_textured" : "") + (key.soft ? "_soft" : "") +
-            ".frag.spv"))
+            (key.marks ? "_mark" : "") + ".frag.spv"))
       return nullptr;
     made->setVertexUniformBufferCount(2);
     made->setVertexStorageBufferCount(key.form == Form::Ribbon ? 2 : 3);
@@ -409,6 +412,10 @@ PhGpuPipeline *drawPipeline(PhGpuDevice &device, const DrawKey &key) {
       key.additive ? PhGpuBlendFactor::One : PhGpuBlendFactor::OneMinusSrcAlpha;
   desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
   desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+  if (key.marks) {
+    desc.depthWriteEnable = true;
+    phLeaveMark(desc);
+  }
   auto pipeline = device.newPipeline();
   pipeline->setDescriptor(desc);
   if (!pipeline->create())
@@ -1584,21 +1591,25 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
   u.band[1] = static_cast<uint32_t>(done / every % kTrailPoints);
   u.band[2] = _impl->drawnCount;
 
+  // The masks go by the light of the view.
+  const PhMark mark = view.mark.value_or(PhMark());
   const float look[8] = {
       additive ? 1.0f : 0.0f,
       textured && phHoldsLinearLight(picture.texture->format()) ? 1.0f : 0.0f,
       picture.premultiplied ? 1.0f : 0.0f,
-      phHoldsLinearLight(view.colorFormat) ? 0.0f : 1.0f,
-      soft ? 1.0f / s.softness : 0.0f};
+      view.mark || phHoldsLinearLight(view.colorFormat) ? 0.0f : 1.0f,
+      soft ? 1.0f / s.softness : 0.0f,
+      static_cast<float>(mark.picture),
+      static_cast<float>(mark.thing)};
 
   const PhFogUniform fog = view.fog ? *view.fog : PhFogUniform();
 
   // `third`: what the form reads beside the particles and the table. False
   // when there is no pipeline to draw with.
   const auto bindAs = [&](Form form, bool pictured, PhGpuBuffer *third) {
-    PhGpuPipeline *pipeline =
-        drawPipeline(*device, {form, view.colorFormat, view.hasDepth,
-                               view.sampleCount, additive, pictured, soft});
+    PhGpuPipeline *pipeline = drawPipeline(
+        *device, {form, view.colorFormat, view.hasDepth, view.sampleCount,
+                  additive, pictured, soft, view.mark.has_value()});
     if (!pipeline)
       return false;
     commands.bindGraphicsPipeline(*pipeline);
@@ -1638,6 +1649,7 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
     lines.tint = view.tint;
     lines.brightness = s.brightness;
     lines.additive = additive;
+    lines.mark = view.mark;
     _impl->links.draw(commands, lines);
   }
   if (view.bandsOnly)

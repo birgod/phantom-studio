@@ -166,5 +166,10 @@ Output main(uint vertexId : SV_VertexID)
     return placed(world,
                   float2(across * 0.5 + 0.5,
                          sheet.z > 0.5 ? knot.along : 0.5 + 0.5 * beyond),
-                  knot.color);
+                  knot.color,
+#ifdef PH_BAND_TRAIL
+                  seen.number * 2 + 1);
+#else
+                  vertexId / 6);
+#endif
 }

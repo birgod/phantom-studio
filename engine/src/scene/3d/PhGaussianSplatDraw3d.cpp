@@ -263,7 +263,7 @@ void PhGaussianSplatDraw3d::drawMarks(const PhDepthRender3dContext &context,
                                       PhGaussianSplatResource &splats,
                                       const PhMatrix4f &model,
                                       const Style &style) {
-  if (!context.forMarks || context.width <= 0.0f || context.height <= 0.0f)
+  if (!context.mark || context.width <= 0.0f || context.height <= 0.0f)
     return;
   const PhGaussianSplatResource::Draw taken = splats.takeDraw(false);
   if (taken.count == 0 || !taken.centres ||
@@ -278,7 +278,8 @@ void PhGaussianSplatDraw3d::drawMarks(const PhDepthRender3dContext &context,
   uniform.viewport[0] = context.width;
   uniform.viewport[1] = context.height;
   uniform.params[0] = style.scale;
-  uniform.params[2] = static_cast<float>(context.picture);
+  uniform.params[2] = static_cast<float>(context.mark->picture);
+  uniform.params[3] = static_cast<float>(context.mark->thing);
   std::memcpy(uniform.model, model.data(), sizeof(uniform.model));
   _impl->draw(context.commandBuffer, *pipeline, taken, uniform, PhFogUniform());
 }

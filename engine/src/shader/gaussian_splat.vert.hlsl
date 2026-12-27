@@ -30,6 +30,9 @@ cbuffer SplatBlock : register(b0, space1)
 #define PH_FOG_REG b1
 #define PH_FOG_SPACE space1
 #include "fog.hlsli"
+#ifdef PH_MARK
+#include "mark_share.hlsli"
+#endif
 
 struct Input
 {
@@ -106,7 +109,7 @@ Output main(Input input)
     output.color = 0;
     output.offset = 0;
 #ifdef PH_MARK
-    output.number = uint2(index, (uint)params.z);
+    output.number = uint2(index ^ pcg((uint)params.w), (uint)params.z);
 #endif
     if (clip.w <= 1e-4)
         return output;

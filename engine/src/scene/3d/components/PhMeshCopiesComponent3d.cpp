@@ -1222,7 +1222,7 @@ void PhMeshCopiesComponent3d::renderDepth3d(
         context.commandBuffer, pieces[i].mesh->view(), context.viewProjection,
         _impl->drawn[i]->copies.placements(),
         [&](size_t slot) { return _impl->materialAt(pieces[i], slot); },
-        context.time, context.forView);
+        context.time, context.forView, context.mark, _impl->mirrored);
 }
 
 bool PhMeshCopiesComponent3d::takeMotion3d(PhGpuCommandBuffer &commandBuffer,

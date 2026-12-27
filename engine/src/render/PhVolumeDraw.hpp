@@ -6,9 +6,11 @@
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhMark.hpp"
 
 #include <array>
 #include <memory>
+#include <optional>
 
 class PhGpuCommandBuffer;
 struct PhFogUniform;
@@ -66,6 +68,9 @@ struct PhVolumeDraw {
   std::array<uint32_t, 3> flowCells{1, 1, 1};
   // Of each pixel, at most; no more than one a cell.
   int steps = 128;
+  // Of a view's masks in place of its picture (PhViewPasses::mark). An R8 is
+  // open then, and the depth attachment has the smoke's as well.
+  std::optional<PhMark> mark;
 };
 
 // What gets to the parts of the smoke from the scene's lamps, through the rest

@@ -246,6 +246,33 @@ float3 phGraphMovedNormal(PhGraphPoint at)
 }
 #endif
 
+#ifdef PH_GRAPH_CUTOUT
+#include "mark_share.hlsli"
+
+// Whether a point of so much opacity is there: past the cutoff, and in one of a
+// view's masks (PhGraphMaterial3dResource::shareShader) as often as it covers
+// it. phParams.z: which picture of them; w: 1 for those, with 2 it covers all of
+// it, with 4 its far side is not drawn, with 8 that is the near one, mirrored.
+// phTextures.z: a number of its own.
+bool phGraphIsThere(PhGraphInput input, float alpha)
+{
+    if (alpha < phParams.x)
+        return false;
+    const uint marks = (uint)phParams.w;
+    if (marks == 0)
+        return true;
+    if ((marks & 4) != 0 && input.front == ((marks & 8) != 0))
+        return false;
+    uint number = pcg((uint)phTextures.z);
+#ifdef PH_GRAPH_OBJECT
+    number = pcg(asuint(input.objectX.w) ^
+                 pcg(asuint(input.objectY.w) ^ pcg(asuint(input.objectZ.w) ^ number)));
+#endif
+    return (marks & 2) != 0 ||
+        phIsMarked(alpha, input.pixel.xy, number ^ (input.front ? 1u : 0u), (uint)phParams.z);
+}
+#endif
+
 PhGraphPoint phGraphPoint(PhGraphInput input)
 {
     PhGraphPoint at;

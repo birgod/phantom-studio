@@ -347,8 +347,7 @@ void PhSensorComponent3d::render3d(const PhRender3dContext &context) {
 }
 
 void PhSensorComponent3d::renderDepth3d(const PhDepthRender3dContext &context) {
-  if (!_impl->showPoints || !node() ||
-      (!_impl->castShadows && !context.forMarks))
+  if (!_impl->showPoints || !node() || (!_impl->castShadows && !context.mark))
     return;
   const PhMatrix4f world = node()->worldMatrix();
   for (const auto &visual : _impl->visuals) {
@@ -358,7 +357,8 @@ void PhSensorComponent3d::renderDepth3d(const PhDepthRender3dContext &context) {
     if (visual.mesh)
       phDrawMeshDepth(
           context.commandBuffer, visual.mesh->view(), context.viewProjection,
-          model, [](size_t) { return nullptr; }, context.time, context.forView);
+          model, [](size_t) { return nullptr; }, context.time, context.forView,
+          context.mark);
   }
 }
 

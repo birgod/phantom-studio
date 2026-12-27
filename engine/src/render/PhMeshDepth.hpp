@@ -2,10 +2,12 @@
 
 #include "math/PhMatrix.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhMark.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 
 #include <cstddef>
 #include <functional>
+#include <optional>
 
 class PhGpuCommandBuffer;
 class PhMaterial3dResource;
@@ -22,19 +24,22 @@ PH_API void phLeaveMark(PhGpuGraphicsPipelineDesc &pipeline);
 // (PhMaterial3dResource::shadowCutout, cutoutShader), and its vertices where
 // that moves them
 // at `time` (vertexOffset). Lines occlude nothing. `opaqueOnly` leaves out what
-// is seen through.
+// is seen through; with a `mark` that is there by its share, all of a point
+// where its material does not say how much (PhMaterial3dResource::share).
 PH_API void phDrawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
     const PhMatrix4f &viewProjection, const PhMatrix4f &model,
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
-    double time, bool opaqueOnly = false);
+    double time, bool opaqueOnly = false, std::optional<PhMark> mark = {});
 
-// All the copies `placements` says at once.
+// All the copies `placements` says at once; `mirrored` as phDrawPlacedMesh has
+// it.
 PH_API void phDrawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
     const PhMatrix4f &viewProjection, const PhMeshPlacements &placements,
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
-    double time, bool opaqueOnly = false);
+    double time, bool opaqueOnly = false, std::optional<PhMark> mark = {},
+    bool mirrored = false);
 
 // Of what `material` does to a mesh there: a texture that comes up, a cutoff
 // that moves, an offset that reads the clock.

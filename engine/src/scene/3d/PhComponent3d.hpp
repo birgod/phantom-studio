@@ -8,11 +8,13 @@
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhLighting3d.hpp"
+#include "render/PhMark.hpp"
 #include "render/PhShadingMode.hpp"
 #include "scene/3d/PhPointerEvent3d.hpp"
 #include "scene/PhComponent.hpp"
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -87,12 +89,12 @@ struct PhDepthRender3dContext {
   float meshError = 0.0f;
   // To tell the things of a view apart (PhViewPasses::mark): what stops no
   // light is in it as well, and what is seen through if it says so
-  // (PhComponent3d::isMarkedSeenThrough): as shader/mark_share.hlsli has it for
-  // this `picture`.
-  bool forMarks = false;
-  uint32_t picture = 0;
+  // (PhComponent3d::isMarkedSeenThrough), as shader/mark_share.hlsli has it.
+  std::optional<PhMark> mark;
+  // Of the view then, as PhRender3dContext has them.
   PhVector3f cameraPosition = PhVector3f::Zero();
   const PhFogUniform *fog = nullptr;
+  PhGpuTexture *sceneDepth = nullptr;
 };
 
 // Context for PhComponent3d::render3d. Bundles the command buffer and the
@@ -299,7 +301,7 @@ public:
   // Likewise PhRender3dContext::sceneColor. ⚠️ And a copy of the whole picture.
   virtual bool readsSceneColor() const { return false; }
   // What it draws in the transparent pass is a thing of its own in a view's
-  // masks, too: renderDepth3d() draws it for PhDepthRender3dContext::forMarks.
+  // masks, too: renderDepth3d() draws it for PhDepthRender3dContext::mark.
   virtual bool isMarkedSeenThrough() const { return false; }
   // Some of what it draws scatters light (PhMaterial3dResource::scattersLight):
   // it is drawn once more before, with PhRender3dContext::onlyScattering.

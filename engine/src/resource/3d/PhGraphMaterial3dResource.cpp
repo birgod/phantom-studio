@@ -350,6 +350,30 @@ PhGraphMaterial3dResource::cutoutShader(double time) const {
   // A blended surface casts a solid shadow, as those of the other materials do.
   if (alphaCutoff() <= 0.0f || isTransparent())
     return nullptr;
+  return opacityShader(time);
+}
+
+std::unique_ptr<const PhCutoutShader>
+PhGraphMaterial3dResource::shareShader(double time, const ShareOf &of) const {
+  const bool isWhole = !transparent() && !additive();
+  if (!isTransparent() || (isWhole && alphaCutoff() <= 0.0f))
+    return nullptr;
+  auto shader = opacityShader(time);
+  if (!shader)
+    return nullptr;
+  // phGraphIsThere's.
+  GraphMaterialBlock head;
+  std::memcpy(&head, shader->parameters.data(), sizeof(head));
+  head.params[2] = static_cast<float>(of.picture);
+  head.params[3] = static_cast<float>(
+      1 | (isWhole ? 2 : 0) | (doubleSided() ? 0 : 4) | (of.mirrored ? 8 : 0));
+  head.textures[2] = static_cast<int32_t>(of.number);
+  std::memcpy(shader->parameters.data(), &head, sizeof(head));
+  return shader;
+}
+
+std::unique_ptr<PhCutoutShader>
+PhGraphMaterial3dResource::opacityShader(double time) const {
   const auto given = _impl->inputs.given();
   const auto program = given->program();
   if (!program || !program->cutout)

@@ -15,6 +15,7 @@
 #include "render/PhFog.hpp"
 #include "render/PhLightBuffer.hpp"
 #include "render/PhLighting3d.hpp"
+#include "render/PhMeshDepth.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhSceneDepth.hpp"
 #include "render/PhSight.hpp"
@@ -27,6 +28,7 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <tuple>
 #include <utility>
 
 #include <Eigen/Dense>
@@ -52,8 +54,10 @@ struct VolumeUniform {
   float flame[4];
   float flowPart[4];
   float glows[16][4];
+  float clipDepth[4];
+  float clipScale[4];
 };
-static_assert(sizeof(VolumeUniform) == 464);
+static_assert(sizeof(VolumeUniform) == 496);
 
 // Must match volume_light.comp.hlsl's Volume.
 struct LightUniform {
@@ -67,9 +71,11 @@ static_assert(sizeof(LightUniform) == 160);
 constexpr uint32_t kThreads = 4;
 
 struct Cache {
-  std::unique_ptr<PhGpuShader> shader;
-  // By the samples of a pixel, and whether the cube is seen turned over.
-  std::map<std::pair<PhGpuSampleCount, bool>, std::unique_ptr<PhGpuPipeline>>
+  std::array<std::unique_ptr<PhGpuShader>, 2> shaders; // [for marks]
+  // By the samples of a pixel, whether the cube is seen turned over, and
+  // whether it is for marks.
+  std::map<std::tuple<PhGpuSampleCount, bool, bool>,
+           std::unique_ptr<PhGpuPipeline>>
       pipelines;
   std::unique_ptr<PhGpuSampler> between;
   std::unique_ptr<PhGpuComputePipeline> light;
@@ -108,21 +114,28 @@ bool ensure(PhGpuDevice &device) {
       return false;
     made.light = std::move(light);
   }
-  if (made.shader)
-    return true;
+  return true;
+}
+
+PhGpuShader *shaderFor(PhGpuDevice &device, bool marks) {
+  auto &slot = cache().shaders[marks];
+  if (slot)
+    return slot.get();
   auto shader = device.newShader();
   if (!shader->loadVertexBytecodeFromFile("exe://shader/volume.vert.spv") ||
-      !shader->loadFragmentBytecodeFromFile("exe://shader/volume.frag.spv")) {
+      !shader->loadFragmentBytecodeFromFile(
+          marks ? "exe://shader/volume_mark.frag.spv"
+                : "exe://shader/volume.frag.spv")) {
     PH_LOG_ERROR("PhVolumeDraw: failed to load the shaders");
-    return false;
+    return nullptr;
   }
   shader->setVertexUniformBufferCount(1);
-  shader->setFragmentSamplerCount(5);
-  shader->setFragmentUniformBufferCount(3);
+  shader->setFragmentSamplerCount(marks ? 2 : 5);
+  shader->setFragmentUniformBufferCount(marks ? 1 : 3);
   if (!shader->create() || !shader->isValid())
-    return false;
-  made.shader = std::move(shader);
-  return true;
+    return nullptr;
+  slot = std::move(shader);
+  return slot.get();
 }
 
 PhGpuDevice *ready() {
@@ -135,7 +148,7 @@ PhGpuDevice *ready() {
     made.teardownServer = server;
     server->addDeviceTeardownHandler([] {
       cache().pipelines.clear();
-      cache().shader.reset();
+      cache().shaders = {};
       cache().light.reset();
       cache().between.reset();
       cache().teardownServer = nullptr;
@@ -144,17 +157,19 @@ PhGpuDevice *ready() {
   return ensure(*server->device()) ? server->device() : nullptr;
 }
 
-PhGpuPipeline *pipelineFor(PhGpuSampleCount samples, bool turned) {
+PhGpuPipeline *pipelineFor(PhGpuSampleCount samples, bool turned, bool marks) {
   PhGpuDevice *const device = ready();
   if (!device)
     return nullptr;
   Cache &made = cache();
-  auto &slot = made.pipelines[{samples, turned}];
+  auto &slot = made.pipelines[{samples, turned, marks}];
   if (slot)
     return slot.get();
 
   PhGpuGraphicsPipelineDesc desc;
-  desc.shader = made.shader.get();
+  desc.shader = shaderFor(*device, marks);
+  if (!desc.shader)
+    return nullptr;
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
   desc.colorAttachmentFormats = {PhPostProcessChain::HdrFormat};
   desc.sampleCount = samples;
@@ -169,6 +184,12 @@ PhGpuPipeline *pipelineFor(PhGpuSampleCount samples, bool turned) {
   desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
   desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
   desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+  if (marks) {
+    // Its shader says how deep it is.
+    desc.depthTestEnable = desc.depthWriteEnable = true;
+    desc.depthCompareOp = PhGpuCompareOp::Less;
+    phLeaveMark(desc);
+  }
   auto pipeline = device->newPipeline();
   pipeline->setDescriptor(desc);
   if (!pipeline->create()) {
@@ -299,7 +320,8 @@ bool phDrawVolume(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
   // Flat, there is nothing to look through.
   if (!std::isfinite(inside) || inside == 0.0f || !toBox.toEigen().allFinite())
     return false;
-  PhGpuPipeline *const pipeline = pipelineFor(draw.sampleCount, inside < 0.0f);
+  PhGpuPipeline *const pipeline =
+      pipelineFor(draw.sampleCount, inside < 0.0f, draw.mark.has_value());
   const auto white = PhSurfaceMaterial3dResource::whiteTexture();
   if (!pipeline || !white || !white->gpuTexture() || !white->gpuSampler())
     return false;
@@ -328,6 +350,15 @@ bool phDrawVolume(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
   volume.look[3] = std::max(look.opacity, 0.0f);
   volume.march[0] = static_cast<float>(std::max(draw.steps, 1));
   volume.march[1] = !draw.lighting ? 0.0f : light ? 2.0f : 1.0f;
+  if (draw.mark) {
+    volume.march[2] = static_cast<float>(draw.mark->picture);
+    volume.march[3] = static_cast<float>(draw.mark->thing);
+    const Eigen::Matrix4f &clip = draw.viewProjection.toEigen();
+    for (int i = 0; i < 4; ++i) {
+      volume.clipDepth[i] = clip(2, i);
+      volume.clipScale[i] = clip(3, i);
+    }
+  }
   const float lump = std::max(look.detailSize, 1e-4f);
   volume.shape[0] = std::max(draw.edgeSoftness, 0.0f);
   volume.shape[1] = std::clamp(look.detail, 0.0f, 1.0f);
@@ -369,6 +400,13 @@ bool phDrawVolume(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
                                  there ? *sampler : *white->gpuSampler());
   };
   bind(0, &smoke, cache().between.get());
+  if (draw.mark) {
+    bind(1, draw.flow ? draw.flow : &smoke, cache().between.get());
+    commands.pushVertexUniformData(0, bytesOf(box));
+    commands.pushFragmentUniformData(0, bytesOf(volume));
+    commands.draw(36);
+    return true;
+  }
   bind(1, isHidden ? draw.sceneDepth : nullptr, nearest);
   bind(2, light ? light : &smoke, cache().between.get());
   bind(3, isAround ? around->irradiance : nullptr,

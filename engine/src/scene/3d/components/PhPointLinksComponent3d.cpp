@@ -185,7 +185,7 @@ void PhPointLinksComponent3d::render3d(const PhRender3dContext &context) {
 void PhPointLinksComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
   const Impl &d = *_impl;
-  if (!context.forMarks || d.links.isEmpty())
+  if (!context.mark || d.links.isEmpty())
     return;
   PhPointLinks::View view = d.view();
   view.colorFormat = PhGpuTextureFormat::R8;
@@ -193,7 +193,7 @@ void PhPointLinksComponent3d::renderDepth3d(
   view.cameraPosition = context.cameraPosition;
   view.viewportHeight = context.height;
   view.fog = context.fog;
-  view.mark = context.picture;
+  view.mark = context.mark;
   d.links.draw(context.commandBuffer, view);
 }
 

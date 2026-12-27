@@ -250,14 +250,19 @@ bool PhVolumeFieldComponent3d::readsSceneDepth() const {
 
 PhVolumeDraw
 PhVolumeFieldComponent3d::drawIn(const PhRender3dContext &context) const {
-  const auto &grid = solver().grid();
-  PhVolumeDraw draw;
+  PhVolumeDraw draw = drawnBox();
   draw.viewProjection = context.viewProjection;
   draw.cameraPosition = context.cameraPosition;
   draw.sampleCount = context.sampleCount;
   draw.sceneDepth = context.sceneDepth;
   draw.fog = context.fog;
   draw.lighting = context.lighting;
+  return draw;
+}
+
+PhVolumeDraw PhVolumeFieldComponent3d::drawnBox() const {
+  const auto &grid = solver().grid();
+  PhVolumeDraw draw;
   draw.world = node()->worldMatrix();
   draw.size = grid.size();
   draw.cellSize = grid.flowCell / float(grid.ratio);
@@ -284,6 +289,18 @@ void PhVolumeFieldComponent3d::render3d(const PhRender3dContext &context) {
   if (PhGpuTexture *const smoke = _playback.smoke(); smoke && node())
     phDrawVolume(context.commandBuffer, *smoke, _light.texture(),
                  drawIn(context));
+}
+
+void PhVolumeFieldComponent3d::renderDepth3d(
+    const PhDepthRender3dContext &context) {
+  PhGpuTexture *const smoke = _playback.smoke();
+  if (!context.mark || !smoke || !node())
+    return;
+  PhVolumeDraw draw = drawnBox();
+  draw.viewProjection = context.viewProjection;
+  draw.cameraPosition = context.cameraPosition;
+  draw.mark = context.mark;
+  phDrawVolume(context.commandBuffer, *smoke, nullptr, draw);
 }
 
 void PhVolumeFieldComponent3d::renderGizmo(const PhEditorDrawContext &context) {

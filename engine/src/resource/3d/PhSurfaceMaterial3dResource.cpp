@@ -294,6 +294,19 @@ bool PhSurfaceMaterial3dResource::staysOnMesh() const {
          vertices == kObjectVertexShader;
 }
 
+std::optional<PhMaterial3dResource::Share>
+PhSurfaceMaterial3dResource::share() const {
+  auto source = alphaSource();
+  if (!source || !isTransparent())
+    return std::nullopt;
+  Share out{std::move(*source)};
+  out.cutoff = alphaCutoff();
+  // Its opacity counts for nothing until it is told to blend.
+  out.isWhole = !transparent() && !additive();
+  out.isOneSided = !doubleSided();
+  return out;
+}
+
 bool PhSurfaceMaterial3dResource::ensurePipeline(
     Placing placing, const PhMaterialRenderContext &ctx) {
   // The cached pointer is only good for the mode, topology and sample count it

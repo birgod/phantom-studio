@@ -1371,16 +1371,16 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       alone.width = viewport.w;
       alone.height = viewport.h;
       alone.meshError = context.meshError;
-      alone.forMarks = true;
       alone.cameraPosition = view.cameraPosition;
       alone.fog = context.fog;
-      view.passes->mark(commandBuffer, view.viewProjection, view.cameraPosition,
-                        static_cast<int>(viewport.w),
-                        static_cast<int>(viewport.h), names,
-                        [&](size_t thing, uint32_t picture) {
-                          alone.picture = picture;
-                          things[thing]->renderDepth3d(alone);
-                        });
+      alone.sceneDepth = context.sceneDepth;
+      view.passes->mark(
+          commandBuffer, view.viewProjection, view.cameraPosition,
+          static_cast<int>(viewport.w), static_cast<int>(viewport.h), names,
+          [&](size_t thing, uint32_t picture) {
+            alone.mark = PhMark{picture, static_cast<uint32_t>(thing)};
+            things[thing]->renderDepth3d(alone);
+          });
     }
     if (context.sceneDepth && view.steadied) {
       if (!_impl->temporal)

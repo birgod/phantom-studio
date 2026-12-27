@@ -19,16 +19,20 @@ uint phScrambled(uint reversed, uint seed)
     return reversed;
 }
 
-// Whether what covers `share` of `pixel` is there in the `picture`th one.
-// `number` tells it from the others that lie over each other.
-bool phIsMarked(float share, float2 pixel, uint number, uint picture)
+// What covers more of `pixel` than this is there in the `picture`th one, 0 to
+// less than 1. `number` tells it from the others that lie over each other.
+float phMarkedFrom(float2 pixel, uint number, uint picture)
 {
-    if (share >= 1.0)
-        return true;
     const uint seed = pcg(number ^ pcg((uint)pixel.x ^ pcg((uint)pixel.y)));
     const uint order = phScrambled(reversebits(picture), seed);
     const uint place = reversebits(phScrambled(reversebits(order), pcg(seed)));
-    return (place >> 8) * (1.0 / 16777216.0) < share;
+    return (place >> 8) * (1.0 / 16777216.0);
+}
+
+// Whether what covers `share` of it is.
+bool phIsMarked(float share, float2 pixel, uint number, uint picture)
+{
+    return phMarkedFrom(pixel, number, picture) < share;
 }
 
 #endif // PH_MARK_SHARE_HLSLI

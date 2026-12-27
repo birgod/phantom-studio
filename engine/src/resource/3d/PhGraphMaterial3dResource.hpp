@@ -69,6 +69,8 @@ public:
   bool staysOnMesh() const override;
   std::unique_ptr<const PhCutoutShader>
   cutoutShader(double time) const override;
+  std::unique_ptr<const PhCutoutShader>
+  shareShader(double time, const ShareOf &of) const override;
   bool isTransparent() const override;
   bool readsSceneDepth() const override;
   bool readsSceneColor() const override;
@@ -93,6 +95,8 @@ protected:
                       const PhMaterialRenderContext &ctx) override;
 
 private:
+  // What of it is there by its opacity; null where all of it is.
+  std::unique_ptr<PhCutoutShader> opacityShader(double time) const;
   // PhShaderGraphProgram's b0.
   std::vector<uint8_t> blockOf(const PhShaderGraphProgram &program,
                                const PhShaderGraphInputs::Given &given,

@@ -504,12 +504,26 @@ uint64_t PhParticleComponent3d::depthSignature() const {
 
 void PhParticleComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
+  if (const bool made = isMade(); context.mark && (!made || hasBands())) {
+    PhParticleSystem::View view;
+    view.colorFormat = PhGpuTextureFormat::R8;
+    view.model = modelMatrix();
+    view.viewProjection = context.viewProjection;
+    view.cameraPosition = context.cameraPosition;
+    view.viewportHeight = context.height;
+    view.sceneDepth = context.sceneDepth;
+    view.fog = context.fog;
+    view.bandsOnly = made;
+    view.mark = context.mark;
+    drawParticles(context.commandBuffer, view);
+  }
+  const bool mirrored = modelMatrix().determinant() < 0.0f;
   if (hasSurface()) {
     if (_drawn && (_castShadows || context.forView) && liveCount() > 0)
       phDrawMeshDepth(
           context.commandBuffer, _liquid.mesh(), context.viewProjection,
           modelMatrix(), [look = material()](size_t) { return look.get(); },
-          context.time, context.forView);
+          context.time, context.forView, context.mark);
     return;
   }
   if (const auto resource = mesh();
@@ -518,7 +532,7 @@ void PhParticleComponent3d::renderDepth3d(
         context.commandBuffer, resource->view(), context.viewProjection,
         system().placements(),
         [look = material()](size_t) { return look.get(); }, context.time,
-        context.forView);
+        context.forView, context.mark, mirrored);
 }
 
 PhParticleSystem::View

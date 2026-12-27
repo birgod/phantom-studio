@@ -51,6 +51,12 @@ PhMaterial3dResource::cutoutShader(double /*time*/) const {
   return nullptr;
 }
 
+std::unique_ptr<const PhCutoutShader>
+PhMaterial3dResource::shareShader(double /*time*/,
+                                  const ShareOf & /*of*/) const {
+  return nullptr;
+}
+
 std::unique_ptr<const PhVertexOffset>
 PhMaterial3dResource::vertexOffset(double /*time*/) const {
   return nullptr;

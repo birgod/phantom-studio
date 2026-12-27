@@ -129,6 +129,7 @@ public:
   void render3d(const PhRender3dContext &context) override;
   uint64_t depthSignature() const override;
   void renderDepth3d(const PhDepthRender3dContext &context) override;
+  bool isMarkedSeenThrough() const override { return true; }
   bool takeMotion3d(PhGpuCommandBuffer &commandBuffer, double time,
                     double previousTime) override;
   void renderMotion3d(PhGpuCommandBuffer &commandBuffer,

@@ -180,7 +180,7 @@ bool PhPointCloudRendererComponent3d::castShadows() const {
 void PhPointCloudRendererComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
   if (auto *resource = _impl->pointCloud.get();
-      resource && (_impl->castShadows || context.forMarks))
+      resource && (_impl->castShadows || context.mark))
     _impl->draw.drawDepth(context, *resource, modelOf(*this), _impl->style());
 }
 

@@ -938,7 +938,7 @@ void PhMeshRendererComponent3d::renderDepth3d(
                         context.height, context.meshError),
         context.viewProjection, world,
         [&](size_t slot) { return _impl->drawnAt(slot); }, context.time,
-        context.forView);
+        context.forView, context.mark);
   }
 }
 

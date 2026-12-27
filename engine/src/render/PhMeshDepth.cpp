@@ -16,6 +16,7 @@
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <memory>
@@ -41,6 +42,13 @@ enum class Takes { Position, Uv, SecondUv, All, AllAndFirst, AllAndSecond };
 
 // Whether a mesh is drawn with holes, and by which of its texture coordinates.
 enum class Cut { None, ByFirstSet, BySecondSet };
+
+// Must match surface_mark.frag.hlsl's.
+struct ShareBlock {
+  float uvAxes[4];
+  float share[4];
+  uint32_t mark[4];
+};
 
 // What a shader takes that a material gives, of a mesh that has second texture
 // coordinates or has none.
@@ -139,6 +147,24 @@ PhGpuPipeline *cutDepthPipeline(const PhCutoutShader &cutout, bool placed,
       });
 }
 
+// For what is seen through, by its share.
+PhGpuPipeline *shareDepthPipeline(const PhVertexOffset &vertices, bool placed) {
+  const Takes takes = takenBy(vertices, vertices.secondTexCoords);
+  return vertices.pipeline("share " + pipelineName(placed, takes), [&] {
+    auto shader =
+        PhEngine::instance().getSubsystem<PhGpuServer>().device()->newShader();
+    shader->setFragmentSamplerCount(1);
+    shader->setFragmentUniformBufferCount(1);
+    return vertices.load(*shader, placed) &&
+                   shader->loadFragmentBytecodeFromFile(
+                       vertices.secondTexCoords
+                           ? "exe://shader/surface_mark_uv2.frag.spv"
+                           : "exe://shader/surface_mark.frag.spv")
+               ? depthPipelineOf(std::move(shader), takes)
+               : PhVertexOffset::Made();
+  });
+}
+
 PhGpuPipeline *depthPipeline(Cut cut, bool placed) {
   const bool cutout = cut != Cut::None;
   PipelineCache &cache = pipelineCache();
@@ -181,7 +207,7 @@ void drawMeshDepth(
     const PhMatrix4f &viewProjection, const PhMatrix4f *model,
     const PhMeshPlacements *placements,
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
-    double time, bool opaqueOnly) {
+    double time, bool opaqueOnly, std::optional<PhMark> mark, bool mirrored) {
   if (!mesh || mesh.mesh().topology() != PhMesh3d::Topology::Triangles)
     return;
   auto *vertices = mesh.vertexBuffer();
@@ -198,7 +224,8 @@ void drawMeshDepth(
     // Cut out by the slot's material where it says so and its texture is up;
     // else solid, as before it is.
     const auto *material = materialAt(slot);
-    if (opaqueOnly && material && material->isTransparent())
+    const bool isSeenThrough = material && material->isTransparent();
+    if (opaqueOnly && isSeenThrough && !mark)
       return;
     const auto drawIndexed = [&] {
       mesh.draw(commands, indexCount, placements ? placements->count : 1,
@@ -213,7 +240,49 @@ void drawMeshDepth(
       else
         vertices.bind(commands, viewProjection, *model);
     };
-    if (const auto cutout = material ? material->cutoutShader(time) : nullptr)
+    // A number of its own, for what lies over other parts of the same mesh.
+    const PhMaterial3dResource::ShareOf shareOf{
+        mark.value_or(PhMark()).picture,
+        mark.value_or(PhMark()).thing * 256 + static_cast<uint32_t>(slot),
+        mirrored};
+    if (isSeenThrough && mark)
+      if (const auto share = material->share()) {
+        auto *const second = share->placement.uvSet == 1 ? ownSecond : nullptr;
+        // A map that lies by coordinates the mesh does not have is not there.
+        const auto map = PhVertexOffset::bound(
+            share->placement.uvSet == 1 && !second ? nullptr : share->texture);
+        PhVertexOffset still;
+        still.shader = second ? PhVertexOffset::kStillObjectSecond
+                              : PhVertexOffset::kStillObject;
+        still.secondTexCoords = second != nullptr;
+        auto *pipeline = shareDepthPipeline(still, placements != nullptr);
+        if (!pipeline || !map)
+          return;
+        commands.bindGraphicsPipeline(*pipeline);
+        bindVertices(still);
+        commands.bindFragmentSampler(0, *map->gpuTexture(), *map->gpuSampler());
+        const auto axes = share->placement.axes();
+        ShareBlock block;
+        std::copy_n(axes.data(), 4, block.uvAxes);
+        block.share[0] = share->placement.offset.x();
+        block.share[1] = share->placement.offset.y();
+        block.share[2] = share->cutoff;
+        block.share[3] = share->alpha;
+        block.mark[0] = shareOf.picture;
+        block.mark[1] = shareOf.number;
+        block.mark[2] = !share->isOneSided ? 0 : mirrored ? 2 : 1;
+        block.mark[3] = share->isWhole ? 1 : 0;
+        commands.pushFragmentUniformData(
+            0, PhByteArray(reinterpret_cast<const uint8_t *>(&block),
+                           sizeof(block)));
+        bound.reset();
+        drawIndexed();
+        return;
+      }
+    if (const auto cutout = !material ? nullptr
+                            : isSeenThrough && mark
+                                ? material->shareShader(time, shareOf)
+                                : material->cutoutShader(time))
       if (auto *pipeline =
               cutDepthPipeline(*cutout, placements != nullptr,
                                takenBy(cutout->vertices, ownSecond))) {
@@ -300,19 +369,19 @@ void phDrawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
     const PhMatrix4f &viewProjection, const PhMatrix4f &model,
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
-    double time, bool opaqueOnly) {
+    double time, bool opaqueOnly, std::optional<PhMark> mark) {
   drawMeshDepth(commands, mesh, viewProjection, &model, nullptr, materialAt,
-                time, opaqueOnly);
+                time, opaqueOnly, mark, model.determinant() < 0.0f);
 }
 
 void phDrawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
     const PhMatrix4f &viewProjection, const PhMeshPlacements &placements,
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
-    double time, bool opaqueOnly) {
+    double time, bool opaqueOnly, std::optional<PhMark> mark, bool mirrored) {
   if (placements)
     drawMeshDepth(commands, mesh, viewProjection, nullptr, &placements,
-                  materialAt, time, opaqueOnly);
+                  materialAt, time, opaqueOnly, mark, mirrored);
 }
 
 void phCombineMeshDepth(uint64_t &signature,

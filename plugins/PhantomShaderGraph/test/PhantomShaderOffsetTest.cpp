@@ -4,6 +4,10 @@
 #include <core/PhMeshModify.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhProviderServer.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
 #include <render/PhCutoutShader.hpp>
 #include <render/PhPostProcessChain.hpp>
 #include <render/PhVertexOffset.hpp>
@@ -37,6 +41,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <mutex>
+#include <numeric>
 #include <utility>
 #include <vector>
 
@@ -607,6 +613,82 @@ TEST_F(PhShaderOffsetRender, CopiesHaveTheHolesOfOne) {
         ->transform()
         .setPosition({place.rows[3], place.rows[7], place.rows[11]});
   EXPECT_EQ(between(copied, picture(), 2).far, 0);
+}
+
+// Of a view's masks, one that is seen through is in as many pictures as its
+// opacity says.
+TEST_F(PhShaderOffsetRender, ItsOpacityIsItsShareOfTheMasks) {
+  Drawing drawing;
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  auto *amount = drawing.add<PhShaderFloatNode>();
+  amount->setValue(0.25f);
+  drawing.wire(amount, "out", surface, "opacity");
+  compile(drawing);
+  EXPECT_FALSE(material->shareShader(0.0, {})) << "nothing is seen through it";
+  material->setTransparent(true);
+  ASSERT_TRUE(material->shareShader(0.0, {}));
+  auto *node = show(
+      resource(PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 1.0f, 1.0f)), material);
+
+  constexpr uint32_t kSide = 64, kPictures = 16;
+  auto &gpu = PhEngine::instance().getSubsystem<PhGpuServer>();
+  const std::lock_guard lock(PhGpuServer::renderMutex());
+  const auto target = [&](PhGpuTextureFormat format, PhGpuTextureUsage usage) {
+    auto made = gpu.device()->newTexture();
+    made->setFormat(format);
+    made->setUsage(usage);
+    made->setSize(kSide, kSide);
+    return made->create() ? std::move(made) : nullptr;
+  };
+  const auto marks =
+      target(PhGpuTextureFormat::R8,
+             PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
+  const auto depth =
+      target(PhGpuTextureFormat::D32F, PhGpuTextureUsage::DepthStencilTarget);
+  ASSERT_TRUE(marks && depth);
+  // It is in the middle half of the picture, both ways.
+  Eigen::Matrix4f flat = Eigen::Matrix4f::Identity();
+  flat(2, 2) = 0.2f;
+  flat(2, 3) = 0.5f;
+  const auto counts = [&] {
+    std::vector<int> seen(kSide * kSide);
+    for (uint32_t picture = 0; picture < kPictures; ++picture) {
+      auto commands = gpu.device()->acquireCommandBuffer();
+      PhGpuColorTargetInfo color;
+      color.texture = marks.get();
+      color.clear = true;
+      color.clearColor = PhColor(0.0f, 0.0f, 0.0f, 0.0f);
+      PhGpuDepthStencilTargetInfo deep;
+      deep.texture = depth.get();
+      deep.clearDepthEnabled = true;
+      if (!commands->beginRenderPass(&color, 1, &deep))
+        return std::vector<int>();
+      commands->setBlendConstant(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+      PhDepthRender3dContext context{*commands, PhMatrix4f(flat)};
+      context.forView = true;
+      context.width = context.height = kSide;
+      context.mark = PhMark{picture, 3};
+      node->getComponent<PhMeshRendererComponent3d>()->renderDepth3d(context);
+      commands->endRenderPass();
+      std::vector<uint8_t> bytes(kSide * kSide);
+      if (!marks->download(*commands, bytes.data()))
+        return std::vector<int>();
+      for (size_t i = 0; i < seen.size(); ++i)
+        seen[i] += bytes[i] == 255;
+    }
+    return seen;
+  };
+  // One side of it: as many of a power of two as there can be.
+  material->setDoubleSided(false);
+  const auto one = counts();
+  EXPECT_EQ(std::ranges::count(one, 4), 32 * 32);
+  EXPECT_EQ(std::ranges::count(one, 0), 64 * 64 - 32 * 32);
+  // Both, of which the far one is seen through the near one.
+  material->setDoubleSided(true);
+  const auto both = counts();
+  const double mean = std::accumulate(both.begin(), both.end(), 0.0) /
+                      (32.0 * 32.0 * kPictures);
+  EXPECT_NEAR(mean, 1.0 - 0.75 * 0.75, 0.02);
 }
 
 TEST_F(PhShaderOffsetRender, ItsShadowIsDrawnAgainWhenTheHolesChange) {

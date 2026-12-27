@@ -6,6 +6,7 @@
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhGpuPoints.hpp"
+#include "render/PhMark.hpp"
 #include "render/PhParticleForce.hpp"
 #include "render/PhParticleSettings.hpp"
 #include "render/PhPointLinks.hpp"
@@ -15,6 +16,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -183,6 +185,9 @@ public:
     // Their trails and the lines between them alone, for those shown some
     // other way (place()).
     bool bandsOnly = false;
+    // Of a view's masks in place of its picture (PhViewPasses::mark). An R8 and
+    // a depth buffer are open then.
+    std::optional<PhMark> mark;
   };
 
   // A particle as it is on the GPU.

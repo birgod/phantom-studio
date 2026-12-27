@@ -39,12 +39,16 @@
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/3d/components/PhEnvironmentComponent3d.hpp"
+#include "scene/3d/components/PhFieldEmitterComponent3d.hpp"
 #include "scene/3d/components/PhGaussianSplatRendererComponent3d.hpp"
+#include "scene/3d/components/PhLightComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshCopiesComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
+#include "scene/3d/components/PhParticleComponent3d.hpp"
 #include "scene/3d/components/PhPointCloudRendererComponent3d.hpp"
 #include "scene/3d/components/PhPointLinksComponent3d.hpp"
+#include "scene/3d/components/PhVolumeFieldComponent3d.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
@@ -1504,6 +1508,292 @@ TEST_F(PhMovieRenderTest, WhatIsSeenThroughHasItsShare) {
     }
     scenes.unregisterScene(kRoom);
   }
+}
+
+// So have particles, smoke and surfaces that let what is behind them through,
+// each in a colour of its own here.
+TEST_F(PhMovieRenderTest, ParticlesSmokeAndGlassHaveTheirShare) {
+  constexpr const char *kRoom = "scenes/room.scene";
+  bool isFirst = true;
+  // The second time with more to the particles, and the panes as copies.
+  for (const auto [samples, isMore] :
+       {std::pair(16, false), {64, false}, {64, true}}) {
+    SCOPED_TRACE(std::format("samples {} more {}", samples, isMore));
+    if (!std::exchange(isFirst, false)) {
+      TearDown();
+      SetUp();
+    }
+    auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+    auto room = std::make_shared<PhScene3d>();
+    room->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    const auto add = [&](const std::string &name, const PhVector3f &at) {
+      auto *node = room->rootNode()->createChild(name);
+      node->transform().setPosition(at);
+      return node;
+    };
+    // Even light from all round, and no lamp: without one there would be one.
+    auto *eye = add("Eye", {0.0f, 0.0f, -4.0f});
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    camera->setAntiAliasing(PhCameraComponent3d::AntiAliasing::None);
+    auto air = std::make_shared<PhEnvironmentComponent3d>();
+    auto light = std::make_shared<PhImage>(4, 2, PhImage::Format::RGBA8);
+    light->fill(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    auto sky = std::make_shared<PhImageTextureResource>();
+    sky->setImage(light);
+    air->setTexture(PhRef<PhTextureResource>(sky));
+    air->setShowBackground(false);
+    air->setToneMapping(PhToneMapping::None);
+    eye->addComponent(air);
+    eye->addComponent(camera);
+    eye->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
+    auto night = std::make_shared<PhLightComponent3d>();
+    night->setColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    add("Night", {0.0f, 0.0f, -3.0f})->addComponent(night);
+
+    const auto show = [&](const std::string &name, const PhVector3f &at,
+                          const PhVector3f &size,
+                          std::shared_ptr<PhMaterial3dResource> look) {
+      auto *node = add(name, at);
+      auto shape = std::make_shared<PhMeshComponent3d>();
+      shape->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+          PhPrimitiveMesh3d::makeBoxGeometry(size.x(), size.y(), size.z()))));
+      node->addComponent(shape);
+      auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+      renderer->setMaterialAt(0, std::move(look));
+      node->addComponent(renderer);
+      return node;
+    };
+    const auto glass = [&](float opacity, bool isOneSided) {
+      auto look = std::make_shared<PhUnlitMaterial3dResource>();
+      look->setBaseColor(PhColor(0.0f, 0.0f, 1.0f, opacity));
+      look->setTransparent(true);
+      look->setDoubleSided(!isOneSided);
+      return look;
+    };
+    // What is seen through is drawn in the order it is in the scene, so it is
+    // in it from the back. A pane that a picture makes more of from one side to
+    // the other:
+    auto ramp = std::make_shared<PhImage>(64, 4, PhImage::Format::RGBA8);
+    for (int i = 0; i < 64 * 4; ++i) {
+      std::fill_n(ramp->data() + i * 4, 3, uint8_t(255));
+      ramp->data()[i * 4 + 3] = static_cast<uint8_t>(i % 64 * 4);
+    }
+    auto picture = std::make_shared<PhImageTextureResource>();
+    picture->setImage(ramp);
+    auto fading = glass(1.0f, true);
+    fading->setBaseColorMap(PhRef<PhTextureResource>(picture));
+    show("Glass", {-0.8f, 0.6f, 0.9f}, {1.0f, 0.6f, 0.02f}, fading);
+    // It gives no light, and hides what is behind it.
+    auto dark = std::make_shared<PhUnlitMaterial3dResource>();
+    dark->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    // What is soft fades out before it.
+    if (isMore)
+      show("Wall", {-0.8f, 0.0f, 0.1f}, {0.8f, 2.4f, 0.02f}, dark);
+    // Many that stay where they are: pictures, and a band through them.
+    for (const bool isBand : {false, true}) {
+      PhParticleSettings settings;
+      settings.rate = 0.0f;
+      settings.burst = isBand ? 6 : 60;
+      settings.lifetime = {100.0f, 100.0f};
+      settings.shape = PhParticleShape::Box;
+      settings.shapeSize = {0.7f, 0.7f, 0.4f};
+      settings.speed = {0.0f, 0.0f};
+      settings.size = {0.2f, 0.4f};
+      settings.facing =
+          isBand ? PhParticleFacing::Ribbon : PhParticleFacing::Billboard;
+      settings.blend = PhParticleBlend::Alpha;
+      settings.color = PhColor(1.0f, 0.0f, 0.0f, 0.2f);
+      settings.colorTo = PhColor(1.0f, 0.0f, 0.0f, 0.6f);
+      settings.colorOverLife =
+          PhGradient{{{0.0f, PhColor(1.0f, 1.0f, 1.0f, 1.0f)},
+                      {1.0f, PhColor(1.0f, 1.0f, 1.0f, 1.0f)}}};
+      auto kind = std::make_shared<PhParticleResource>();
+      if (isMore) {
+        settings.softness = 0.3f;
+        settings.linkDistance = isBand ? 0.0f : 0.3f;
+        settings.linkWidth = 0.05f;
+        settings.trail = isBand ? 0.0f : 0.3f;
+        settings.speed =
+            isBand ? PhVector2f(0.0f, 0.0f) : PhVector2f(0.5f, 1.0f);
+        kind->setTexture(PhRef<PhTextureResource>(picture));
+      }
+      kind->setSettings(settings);
+      auto many = std::make_shared<PhParticleComponent3d>();
+      many->setParticles(PhRef<PhParticleResource>(kind));
+      add("Dust", {-0.8f, isBand ? -0.7f : 0.7f, 0.0f})->addComponent(many);
+    }
+
+    auto smoke = std::make_shared<PhVolumeFieldComponent3d>();
+    smoke->change(&PhVolumeSolver::Settings::size, PhVector3f(1.2f, 1.2f, 1.2f),
+                  "size");
+    smoke->setTint(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+    smoke->setOpacity(2.0f);
+    add("Smoke", {0.8f, 0.7f, 0.0f})->addComponent(smoke);
+    auto source = std::make_shared<PhFieldEmitterComponent3d>();
+    source->setShape(PhFieldEmitterShape::Box);
+    source->setBoxSize({20.0f, 20.0f, 20.0f});
+    source->setDensity(20.0f);
+    source->setHeat(0.0f);
+    add("Source", {0.8f, 0.7f, 0.0f})->addComponent(source);
+
+    // Panes over each other, and one before the smoke.
+    if (isMore) {
+      auto copies = std::make_shared<PhMeshCopiesComponent3d>();
+      copies->setMesh(
+          PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+              PhPrimitiveMesh3d::makeBoxGeometry(0.8f, 0.6f, 0.02f))));
+      copies->setMaterials({glass(0.4f, true)});
+      copies->change(&PhMeshCopySettings::gridCount, PhVector3i(2, 1, 3),
+                     "gridCount");
+      copies->change(&PhMeshCopySettings::spacing, PhVector3f(0.4f, 1.0f, 0.2f),
+                     "spacing");
+      add("Glass", {0.8f, -0.7f, 0.0f})->addComponent(copies);
+    } else {
+      show("Glass", {0.8f, -0.7f, 0.0f}, {0.8f, 0.8f, 0.02f},
+           glass(0.4f, true));
+      show("Glass", {0.6f, -0.5f, 0.3f}, {0.8f, 0.8f, 0.02f},
+           glass(0.3f, false));
+    }
+    show("Glass", {0.8f, 0.4f, -0.9f}, {0.5f, 0.3f, 0.02f}, glass(0.5f, true));
+    show("Wall", {0.0f, 0.7f, -0.05f}, {0.9f, 0.5f, 0.02f}, dark);
+    // As large as it is for the light to be read off it.
+    auto lamp = std::make_shared<PhUnlitMaterial3dResource>();
+    lamp->setBaseColor(PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+    show("Lamp", {0.0f, 0.0f, 0.0f}, {0.2f, 0.2f, 0.02f}, lamp);
+
+    ASSERT_TRUE(scenes.registerScene(kRoom, room));
+    settings.scenes = {kRoom};
+    settings.width = settings.height = kSize;
+    settings.samples = samples;
+    settings.duration = 0.4;
+    settings.passes = true;
+    codec->isDeep = codec->light = true;
+    const PhDiagnostic result = phRenderMovie(settings);
+    ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+    const Written &written = codec->written;
+    auto names = written.names;
+    std::ranges::sort(names);
+    ASSERT_EQ(names, (std::vector<std::string>{"Dust", "Glass", "Lamp", "Smoke",
+                                               "Wall"}));
+    const auto *halves =
+        reinterpret_cast<const uint16_t *>(written.frames.back().data());
+    double whole = 0.0;
+    for (size_t i = 0; i < size_t(kSize) * kSize; ++i)
+      whole = std::max(whole, double(phHalfToFloat(halves[i * 4 + 2])));
+    double sum[3] = {}, squares[3] = {}, covered[3] = {};
+    int parts[3] = {}; // points that are seen through in part
+    for (size_t i = 0; i < size_t(kSize) * kSize; ++i) {
+      double there[3] = {}; // dust, smoke, glass and lamp
+      for (int rank = 0; rank < PhMoviePasses::MostThings; ++rank) {
+        const auto [thing, count] =
+            written.shares[i * PhMoviePasses::MostThings + rank];
+        if (thing == 0)
+          continue;
+        const std::string &name = written.names.at(thing - 1);
+        if (name == "Wall")
+          continue;
+        there[name == "Dust"    ? 0
+              : name == "Smoke" ? 1
+                                : 2] += double(count) / samples;
+      }
+      for (int which = 0; which < 3; ++which) {
+        const double seen = phHalfToFloat(halves[i * 4 + which]) / whole;
+        const double off = there[which] - seen;
+        sum[which] += off;
+        squares[which] += off * off;
+        covered[which] += seen;
+        parts[which] += seen > 0.05 && seen < 0.95;
+      }
+    }
+    for (int which = 0; which < 3; ++which) {
+      SCOPED_TRACE(which);
+      EXPECT_GT(parts[which], 100);
+      const double most = samples == 16 ? 0.1 : 0.045;
+      EXPECT_LT(std::sqrt(squares[which] / parts[which]), most);
+      EXPECT_LT(std::abs(sum[which]), 0.04 * covered[which]);
+    }
+    scenes.unregisterScene(kRoom);
+  }
+}
+
+// What light goes through and that draws what is behind it itself has all of
+// each point, whatever its opacity says.
+TEST_F(PhMovieRenderTest, WhatBendsLightCoversWhatIsBehind) {
+  constexpr const char *kRoom = "scenes/room.scene";
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  auto room = std::make_shared<PhScene3d>();
+  auto *eye = room->rootNode()->createChild("Eye");
+  eye->transform().setPosition({0.0f, 0.0f, -4.0f});
+  eye->addComponent(std::make_shared<PhCameraComponent3d>());
+  eye->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
+  const auto show = [&](const std::string &name, float across, float depth,
+                        std::shared_ptr<PhMesh3d> shown,
+                        std::shared_ptr<PhMaterial3dResource> look) {
+    auto *node = room->rootNode()->createChild(name);
+    node->transform().setPosition({across, 0.0f, depth});
+    auto shape = std::make_shared<PhMeshComponent3d>();
+    shape->setMesh(PhRef<PhMesh3dResource>(
+        std::make_shared<PhMesh3dResource>(std::move(shown))));
+    node->addComponent(shape);
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, std::move(look));
+    node->addComponent(renderer);
+  };
+  auto lens = std::make_shared<PhPbrMaterial3dResource>();
+  lens->setTransmissionWeight(1.0f);
+  lens->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 0.3f));
+  const auto box = [](float size) {
+    return PhPrimitiveMesh3d::makeBoxGeometry(size, size, 0.1f);
+  };
+  show("Lens", -0.6f, 0.0f, box(1.0f), lens);
+  // One that blends, by a picture that lies by the second coordinates: there it
+  // is half of it, and none of it anywhere else.
+  auto image = std::make_shared<PhImage>(4, 1, PhImage::Format::RGBA8);
+  image->fill(PhColor(1.0f, 1.0f, 1.0f, 0.0f));
+  for (const int x : {2, 3})
+    image->data()[x * 4 + 3] = 128;
+  auto half = std::make_shared<PhImageTextureResource>();
+  half->setImage(image);
+  auto veil = std::make_shared<PhPbrMaterial3dResource>();
+  veil->setBaseColorMap(PhRef<PhTextureResource>(half));
+  veil->setTransparent(true);
+  veil->setDoubleSided(false);
+  PhUvPlacement second;
+  second.uvSet = 1;
+  veil->setMapPlacements({{PhPbrMap::BaseColor, second}});
+  auto cloth = box(1.0f);
+  cloth->setSecondTexCoords(
+      std::vector<PhVector2f>(cloth->vertexCount(), PhVector2f(0.75f, 0.5f)));
+  show("Veil", 0.6f, 0.0f, cloth, veil);
+  show("Wall", 0.0f, 0.5f, box(4.0f),
+       std::make_shared<PhUnlitMaterial3dResource>());
+  ASSERT_TRUE(scenes.registerScene(kRoom, room));
+  settings.scenes = {kRoom};
+  settings.width = settings.height = kSize;
+  settings.samples = 4;
+  settings.duration = 0.1;
+  settings.passes = true;
+  codec->isDeep = codec->light = true;
+  const PhDiagnostic result = phRenderMovie(settings);
+  ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+  const Written &written = codec->written;
+  ASSERT_EQ(written.names.size(), 3u);
+  // Of what is that far to the side, in the middle.
+  const auto countOf = [&](const std::string &name, int across) {
+    const size_t at = size_t(kSize) * (kSize / 2) + kSize / 2 + across;
+    int all = 0;
+    for (int rank = 0; rank < PhMoviePasses::MostThings; ++rank) {
+      const auto [thing, count] =
+          written.shares[at * PhMoviePasses::MostThings + rank];
+      all += thing > 0 && written.names.at(thing - 1) == name ? count : 0;
+    }
+    return all;
+  };
+  const int side = countOf("Lens", -kSize / 8) > 0 ? 1 : -1;
+  EXPECT_EQ(countOf("Lens", -side * kSize / 8), 4);
+  EXPECT_EQ(countOf("Veil", side * kSize / 8), 2);
+  EXPECT_EQ(countOf("Wall", side * kSize / 8), 2);
+  scenes.unregisterScene(kRoom);
 }
 
 // Both eyes' pictures make one frame; the depth of two places does not.

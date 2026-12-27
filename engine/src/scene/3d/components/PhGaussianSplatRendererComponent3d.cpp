@@ -81,7 +81,7 @@ void PhGaussianSplatRendererComponent3d::render3d(
 
 void PhGaussianSplatRendererComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
-  if (!context.forMarks)
+  if (!context.mark)
     return;
   if (auto *resource = _impl->splats.get())
     _impl->draw.drawMarks(

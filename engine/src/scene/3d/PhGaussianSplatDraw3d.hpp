@@ -44,7 +44,7 @@ public:
   void draw(const PhRender3dContext &context, PhGaussianSplatResource &splats,
             const PhMatrix4f &model, const Style &style);
 
-  // Into a view's masks (PhDepthRender3dContext::forMarks), likewise.
+  // Into a view's masks (PhDepthRender3dContext::mark), likewise.
   void drawMarks(const PhDepthRender3dContext &context,
                  PhGaussianSplatResource &splats, const PhMatrix4f &model,
                  const Style &style);

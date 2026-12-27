@@ -19,8 +19,8 @@ cbuffer ParticleBlock : register(b0, space3)
     // light; z: its colour is scaled by its alpha already; w: the target takes
     // a display's signal rather than linear light.
     float4 flags;
-    // x: how much of it is back a metre in front of a surface; y: which
-    // picture of the masks it is.
+    // x: how much of it is back a metre in front of a surface; of the masks,
+    // y: which picture it is; z: which thing.
     float4 softness;
 };
 
@@ -79,7 +79,8 @@ float4 main(Input input) : SV_Target
     if (flags.x > 0.5)
         alpha = saturate(max(light.r, max(light.g, light.b)));
 #ifdef PH_MARK
-    if (!phIsMarked(alpha, input.position.xy, input.number, (uint)softness.y))
+    if (!phIsMarked(alpha, input.position.xy, input.number ^ pcg((uint)softness.z),
+                    (uint)softness.y))
         discard;
     return (float4)1.0;
 #else

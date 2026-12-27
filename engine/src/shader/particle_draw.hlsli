@@ -52,6 +52,10 @@ struct Output
     float3 at : TEXCOORD1;
     // rgb: the light of the fog before it; a: how much that hides.
     float4 fog : TEXCOORD2;
+#ifdef PH_MARK
+    // One that lies over others is told from them by it.
+    nointerpolation uint number : TEXCOORD3;
+#endif
     float4 position : SV_Position;
 };
 
@@ -63,6 +67,9 @@ Output nothing()
     output.color = 0;
     output.at = 0;
     output.fog = 0;
+#ifdef PH_MARK
+    output.number = 0;
+#endif
     return output;
 }
 
@@ -118,9 +125,12 @@ float3 sightOf(float3 world)
     return eye.w > 0.5 ? eye.xyz : normalize(world - eye.xyz);
 }
 
-Output placed(float3 world, float2 uv, float4 color)
+Output placed(float3 world, float2 uv, float4 color, uint number)
 {
     Output output;
+#ifdef PH_MARK
+    output.number = number;
+#endif
     output.position = mul(viewProjection, float4(world, 1.0));
     output.at = float3(uv, dot(away, float4(world, 1.0)));
     const float hidden = phFogCoverOf(world);

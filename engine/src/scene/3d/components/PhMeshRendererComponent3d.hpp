@@ -75,6 +75,7 @@ public:
   // The other half: takes those textures' new frames, once per step.
   void onUpdateContent() override;
   void renderDepth3d(const PhDepthRender3dContext &context) override;
+  bool isMarkedSeenThrough() const override { return true; }
   bool takeMotion3d(PhGpuCommandBuffer &commandBuffer, double time,
                     double previousTime) override;
   void renderMotion3d(PhGpuCommandBuffer &commandBuffer,

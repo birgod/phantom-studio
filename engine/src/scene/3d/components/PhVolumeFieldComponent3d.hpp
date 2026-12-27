@@ -90,6 +90,9 @@ public:
   bool readsSceneDepth() const override;
   void prepareView3d(const PhRender3dContext &context) override;
   void render3d(const PhRender3dContext &context) override;
+  // In a view's masks alone: it stops no light yet.
+  void renderDepth3d(const PhDepthRender3dContext &context) override;
+  bool isMarkedSeenThrough() const override { return true; }
   void onActiveInHierarchyChanged(bool active) override;
   void renderGizmo(const PhEditorDrawContext &context) override;
   float pick(const PhPickContext &context) const override;
@@ -112,6 +115,8 @@ private:
   std::vector<PhVolumeSolver::Source> sources() const;
   PhDiagnostic diagnostic(size_t sources) const;
   PhVolumeDraw drawIn(const PhRender3dContext &context) const;
+  // That, but for the view.
+  PhVolumeDraw drawnBox() const;
 
   Settings _settings;
   float _opacity = 8.0f;

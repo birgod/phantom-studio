@@ -134,6 +134,25 @@ public:
   // Null: it has none.
   virtual std::unique_ptr<const PhCutoutShader> cutoutShader(double time) const;
 
+  // Of one that is transparent, how much of a point it covers, for a view's
+  // masks (phDrawMeshDepth): `texture`'s alpha times `alpha` and the vertex
+  // colour's. None: all of it, or as shareShader() says.
+  struct Share : ShadowCutout {
+    // All of it where it is not cut out: light goes through it, but what is
+    // behind it is in its own colour (replacesWhatIsBehind).
+    bool isWhole = false;
+    bool isOneSided = false; // its far side is not drawn
+  };
+  virtual std::optional<Share> share() const { return std::nullopt; }
+  // Or a shader of its own, that leaves out what is not there in this picture.
+  struct ShareOf {
+    uint32_t picture = 0; // PhMark's
+    uint32_t number = 0;  // tells it from what it lies over
+    bool mirrored = false;
+  };
+  virtual std::unique_ptr<const PhCutoutShader>
+  shareShader(double time, const ShareOf &of) const;
+
   // How it moves the vertices of the mesh it is on, at this moment
   // (PhScene::contentTime): what draws the shape of that mesh without the
   // material -- its shadow -- has to move them, too. Null: it does not.

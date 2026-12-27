@@ -6,6 +6,7 @@
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhGpuPoints.hpp"
+#include "render/PhMark.hpp"
 #include "render/PhPostProcessChain.hpp"
 
 #include <cstdint>
@@ -62,7 +63,7 @@ public:
     bool additive = true;
     // Of a view's masks in place of its picture: which one of them
     // (PhViewPasses::mark). An R8 and a depth buffer are open then.
-    std::optional<uint32_t> mark;
+    std::optional<PhMark> mark;
   };
 
   PhPointLinks();

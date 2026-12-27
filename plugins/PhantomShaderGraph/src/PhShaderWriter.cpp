@@ -997,7 +997,8 @@ void PhShaderWriter::writeCutout(const PhShaderOutputNode &output) {
   } else if (!from.node || visit(*from.node)) {
     _node = &output;
     begin(output);
-    line(std::format("if ({} < phParams.x) discard;", this->input(input, 1)));
+    line(std::format("if (!phGraphIsThere(input, {})) discard;",
+                     this->input(input, 1)));
     // A light does not know who looks: its shadow is that of the whole mesh.
     const bool goesByView =
         _source.program.tellsView || _cutoutAsksMore ||
@@ -1150,7 +1151,8 @@ std::string PhShaderWriter::declareTextures(size_t count, const char *space) {
 }
 
 std::string PhShaderWriter::assembleCutout() const {
-  std::string code = "// Written by the Shader Graph plugin.\n";
+  std::string code = "// Written by the Shader Graph plugin.\n"
+                     "#define PH_GRAPH_CUTOUT 1\n";
   if (_offsetInput)
     code += "#define PH_GRAPH_OFFSET 1\n";
   code += materialBlock("b0, space3") + "};\n";
