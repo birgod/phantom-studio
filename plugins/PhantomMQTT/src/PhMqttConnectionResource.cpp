@@ -722,8 +722,9 @@ PhMqttConnectionResource::openDriver(std::string &why) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->opening = nullptr;
-    if (!_impl->inUse) {
-      why.clear(); // it was stopped, which is no failure
+    // Stopped, or to be tried another way at once: neither is a failure.
+    if (!_impl->inUse || _impl->reconnected != _impl->reconnects) {
+      why.clear();
       return nullptr;
     }
   }
@@ -805,6 +806,9 @@ void PhMqttConnectionResource::reconnect() {
   {
     std::lock_guard lock(_impl->mutex);
     ++_impl->reconnects;
+    // Nor does one slow to answer hold what was changed.
+    if (_impl->opening)
+      _impl->opening->shutdown();
   }
   _impl->attempts = 0;
   restartDriver();

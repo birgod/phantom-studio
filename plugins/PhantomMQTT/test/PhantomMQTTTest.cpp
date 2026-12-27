@@ -399,6 +399,21 @@ TEST_F(MqttFixture, ASilentBrokerDoesNotHoldAStop) {
   EXPECT_LT(Clock::now() - start, 2s);
 }
 
+TEST_F(MqttFixture, ASilentBrokerDoesNotHoldAChange) {
+  PhFakeMqttBroker silent;
+  silent.setSilent(true);
+  silent.start();
+  broker.start();
+  connection->setPort(silent.port());
+  connection->enable();
+  ASSERT_TRUE(eventually([&] { return silent.logins() == 1; }));
+  const auto start = Clock::now();
+  connection->setPort(broker.port());
+  EXPECT_TRUE(eventually([&] { return isConnected(); })) << said();
+  EXPECT_LT(Clock::now() - start, 2s);
+  connection->disable();
+}
+
 TEST_F(MqttFixture, ARefusedLoginIsNotTriedOnAndOn) {
   broker.user = "stage";
   broker.password = "secret";
