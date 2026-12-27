@@ -3,6 +3,7 @@
 #include "timeline/PhKeyCuts.hpp"
 #include "timeline/PhKeyables.hpp"
 #include <animation/PhAnimationValueAdapter.hpp>
+#include <animation/PhPreviewValues.hpp>
 #include <animation/PhTimeline.hpp>
 #include <core/PhNode.hpp>
 #include <math/PhAABB.hpp>
@@ -299,9 +300,33 @@ struct Rest {
   std::vector<double> numbers;
   double until;
   std::optional<Kind> underWay = {};
+  std::vector<double> leftFrom = {}; // by the one that goes out then
 };
+
+// Whether a value may be how a property is by itself: some key has it, or there
+// are none but those of one motion.
+bool isAmong(const PhAnimationTrack &property, const std::vector<double> &value,
+             double from, double to) {
+  bool isOnly = true;
+  for (const PhKeyframe &key : property.channels()[0].keys()) {
+    if (key.time > from - kKeyEpsilon && key.time < to + kKeyEpsilon)
+      continue;
+    isOnly = false;
+    bool isIt = true;
+    for (size_t c = 0; c < std::min(value.size(), property.channels().size());
+         ++c)
+      isIt = isIt &&
+             std::abs(property.channels()[c].evaluate(key.time) - value[c]) <=
+                 1e-4 * std::max(1.0, std::abs(value[c]));
+    if (isIt)
+      return true;
+  }
+  return isOnly;
+}
+
 Rest restAt(const PhAnimationTrack &property, double time, double longest,
-            const std::vector<double> &now) {
+            const std::vector<double> &now,
+            const std::vector<double> &own = {}) {
   Rest rest{now, time};
   if (property.channels().empty() || property.channels()[0].empty())
     return rest;
@@ -335,6 +360,14 @@ Rest restAt(const PhAnimationTrack &property, double time, double longest,
   const double at = keys[wentOut ? last - 1 : last].time;
   for (size_t c = 0; c < std::min(now.size(), property.channels().size()); ++c)
     rest.numbers[c] = property.channels()[c].evaluate(at);
+  const std::vector<double> there = rest.numbers;
+  // It went out from the middle of another, which got nowhere: that does not
+  // slow down there.
+  if (wentOut && !isStep && own.size() == now.size() &&
+      keys[last - 2].interp == PhKeyInterp::Handles &&
+      std::abs(keys[last - 2].ease.arrive.y() - 1.0f) > 1e-3f &&
+      isAmong(property, own, keys[first].time, keys[last].time))
+    rest.numbers = own;
   if (time >= keys[first].time - kKeyEpsilon)
     rest.until = std::max(time, keys[last].time);
   if (time > keys[first].time + kKeyEpsilon &&
@@ -344,10 +377,13 @@ Rest restAt(const PhAnimationTrack &property, double time, double longest,
           return channel.evaluate(keys[first].time) !=
                  channel.evaluate(keys[last].time);
         });
-    rest.underWay =
-        wentOut && time > keys[last - 1].time - kKeyEpsilon ? Kind::Out
-        : isStep && changes && half > 0.5 + kKeyEpsilon     ? Kind::In
-                                                            : Kind::Emphasis;
+    const bool goesOut = wentOut && time > keys[last - 1].time + kKeyEpsilon;
+    if (goesOut)
+      rest.leftFrom = there;
+    rest.underWay = goesOut ? Kind::Out
+                    : isStep && changes && half > 0.5 + kKeyEpsilon
+                        ? Kind::In
+                        : Kind::Emphasis;
   }
   return rest;
 }
@@ -404,7 +440,10 @@ std::optional<Subject::Value> valueAt(PhNode &node, const char *path,
   const auto *adapter = PhAnimationAdapterRegistry::find(typeName);
   if (!adapter)
     adapter = PhAnimationAdapterRegistry::scalarFallback();
-  return Subject::Value{path, typeName, adapter->numbersOf(keyable->second)};
+  Subject::Value value{path, typeName, adapter->numbersOf(keyable->second)};
+  if (PhPreviewValues::holds(node, path))
+    value.own = adapter->numbersOf(PhPreviewValues::own(node, path));
+  return value;
 }
 
 // A side of something with nothing to be seen of it.
@@ -599,7 +638,8 @@ PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
     const double longest = part.of == Of::Progress
                                ? std::numeric_limits<double>::max()
                                : kLongest * scale;
-    const Rest rest = restAt(property, begin, longest, value.numbers);
+    const Rest rest =
+        restAt(property, begin, longest, value.numbers, value.own);
     const double end = std::max(begin + length, rest.until);
     const bool comesIn = preset.kind == Kind::In;
     // One of its kind it is instead of, and any other it comes after.
@@ -634,13 +674,18 @@ PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
       }
       channel.setKeys(std::move(keys));
     }
+    // Where it begins, if not as its first step has it.
+    const std::vector<double> begins = goesOn ? now
+                                       : replaces && part.of != Of::Progress
+                                           ? rest.leftFrom
+                                           : std::vector<double>();
     for (size_t s = 0; s < part.steps.size(); ++s) {
       const Step &step = part.steps[s];
       const bool isLast = s + 1 == part.steps.size();
       const std::vector<double> numbers =
-          goesOn && s == 0
-              ? now
-              : numbersAt(subject, part.of, step.amount, rest.numbers);
+          s > 0 || begins.empty()
+              ? numbersAt(subject, part.of, step.amount, rest.numbers)
+              : begins;
       const double at = begin + step.at * length;
       for (size_t c = 0; c < channels; ++c) {
         PhKeyframe key(at, numbers[c],

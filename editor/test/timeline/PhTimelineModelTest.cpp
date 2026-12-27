@@ -2113,6 +2113,25 @@ TEST_F(PhTimelineModelTest, AMotionIsPutOnAllThatIsSelected) {
   EXPECT_FLOAT_EQ(layers[1]->opacity(), 0.5f);
   EXPECT_FLOAT_EQ(layers[2]->position().x(), 200.0f);
 
+  // Gone before it was all there, it comes back to where it is in the scene.
+  for (const auto &[time, id] :
+       {std::pair{1.0, "flyInLeft"}, {1.25, "flyOutTop"}, {4.0, "hop"}}) {
+    model.setPlayhead(time);
+    settle();
+    model.putMotion(id, {targets[2]});
+    settle();
+  }
+  model.setPlayhead(9.0);
+  settle();
+  EXPECT_NEAR(layers[2]->position().x(), 200.0f, 0.01f);
+  EXPECT_NEAR(layers[2]->position().y(), 0.0f, 0.01f);
+  for (int i = 0; i < 3; ++i)
+    commands->undo();
+  settle();
+  EXPECT_FLOAT_EQ(layers[2]->position().x(), 200.0f);
+  model.setPlayhead(1.0);
+  settle();
+
   // Of one, what the selected track animates.
   pick({layers[0], host});
   EXPECT_EQ(model.motionTargets(-1), QStringList{targets[0]});

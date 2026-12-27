@@ -303,6 +303,73 @@ TEST(PhMotionPresets, OneGoesOnFromTheMiddleOfAnother) {
   EXPECT_NEAR(valueAt(timeline, "position", 4.0), there, 1e-6);
 }
 
+// Nor does it stay where it turned, if its own place is known.
+TEST(PhMotionPresets, WhatWentOutBeforeItWasInComesBackToItsPlace) {
+  const auto putOwn = [](PhTimeline &timeline, double time, const char *id,
+                         std::vector<double> own = {500.0, 400.0}) {
+    Subject subject =
+        timeline.tracks()[0].clips.empty() ? layer() : layerAt(timeline, time);
+    subject.position->own = std::move(own);
+    PhMotionPresets::put(timeline, 0, time, preset(id), subject);
+  };
+  for (const char *first : {"flyInLeft", "slideInBottom", "dropIn"})
+    for (const char *then : {"hop", "shake", "flyInRight", "slideInTop"}) {
+      SCOPED_TRACE(std::string(first) + ", " + then);
+      PhTimeline timeline = withTrack();
+      putOwn(timeline, 1.0, first);
+      putOwn(timeline, 1.25, "flyOutTop");
+      const PhTimeline was = timeline;
+      EXPECT_NEAR(valueAt(timeline, "position", 3.0, 1), 1140.0, 1e-6);
+      putOwn(timeline, 4.0, then);
+      EXPECT_NEAR(valueAt(timeline, "position", 9.0, 0), 500.0, 1e-6);
+      EXPECT_NEAR(valueAt(timeline, "position", 9.0, 1), 400.0, 1e-6);
+      for (double time = 1.0; time < 3.9; time += 0.05)
+        EXPECT_NEAR(valueAt(timeline, "position", time, 1),
+                    valueAt(was, "position", time, 1), 1.0)
+            << time;
+    }
+
+  // Another way out tried instead, from the same place and from further on.
+  for (const double time : {1.25, 1.4}) {
+    PhTimeline timeline = withTrack();
+    putOwn(timeline, 1.0, "flyInLeft");
+    const PhTimeline in = timeline;
+    putOwn(timeline, 1.25, "flyOutTop");
+    putOwn(timeline, time, "flyOutRight");
+    for (double at = 1.0; at < 1.25; at += 0.01)
+      EXPECT_NEAR(valueAt(timeline, "position", at),
+                  valueAt(in, "position", at), 1.0);
+    EXPECT_NEAR(valueAt(timeline, "position", time),
+                valueAt(in, "position", 1.25), 1e-6);
+    EXPECT_NEAR(valueAt(timeline, "position", 3.0), 2040.0, 1e-6);
+    EXPECT_NEAR(valueAt(timeline, "position", 3.0, 1), 400.0, 1e-6);
+  }
+
+  // It is not its own place where keys have it elsewhere.
+  PhTimeline moved = withTrack();
+  auto tracks = moved.tracks();
+  auto &position =
+      tracks[0].clips.emplace_back().animation.track("position", "Vector2f");
+  position.ensureChannels(2);
+  position.channel(0).insertKey({0.0, 800.0});
+  position.channel(1).insertKey({0.0, 300.0});
+  moved.setTracks(tracks);
+  putOwn(moved, 1.0, "slideInLeft");
+  EXPECT_NEAR(valueAt(moved, "position", 2.0), 800.0, 1e-6);
+  putOwn(moved, 1.25, "flyOutTop");
+  const double turned = valueAt(moved, "position", 1.25);
+  putOwn(moved, 4.0, "hop");
+  EXPECT_NEAR(valueAt(moved, "position", 9.0), turned, 1e-6);
+
+  // One that was all there is back where the keys have it.
+  PhTimeline all = withTrack();
+  putOwn(all, 1.0, "flyInLeft", {0.0, 0.0});
+  putOwn(all, 1.6, "flyOutTop", {0.0, 0.0});
+  putOwn(all, 4.0, "hop", {0.0, 0.0});
+  EXPECT_NEAR(valueAt(all, "position", 9.0), 500.0, 1e-6);
+  EXPECT_NEAR(valueAt(all, "position", 9.0, 1), 400.0, 1e-6);
+}
+
 // By more keys, where one way eases in and out.
 TEST(PhMotionPresets, OneGoesOnFromAMoveThatEasesInAndOut) {
   for (const char *id : {"hop", "flyInLeft", "flyOutTop"}) {

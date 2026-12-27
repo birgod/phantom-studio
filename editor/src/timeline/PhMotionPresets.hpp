@@ -76,6 +76,9 @@ struct Subject {
     std::string path;
     std::string typeName;
     std::vector<double> numbers;
+    // Its own, where these are only shown in their place. Keys do not have it
+    // when something went out before it had come in.
+    std::vector<double> own = {};
   };
   std::optional<Value> opacity, position, scale, rotation;
   std::optional<Value> progress; // of what moves by itself, from a number on
