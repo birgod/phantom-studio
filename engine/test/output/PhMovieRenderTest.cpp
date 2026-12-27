@@ -6,6 +6,7 @@
 #include "codec/image/impl/PhCryptomatte.hpp"
 #include "codec/image/impl/PhExrWriter.hpp"
 #include "codec/movie/impl/PhImageSequenceCodec.hpp"
+#include "core/PhGaussianSplats.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhPointCloud.hpp"
 #include "core/PhPrimitiveMesh3d.hpp"
@@ -17,6 +18,8 @@
 #include "output/PhMovieRenderServer.hpp"
 #include "output/PhThingShares.hpp"
 #include "render/PhPictureSample.hpp"
+#include "render/PhToneMapping.hpp"
+#include "resource/3d/PhGaussianSplatResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhPointCloudResource.hpp"
@@ -35,10 +38,13 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/3d/components/PhEnvironmentComponent3d.hpp"
+#include "scene/3d/components/PhGaussianSplatRendererComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshCopiesComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhPointCloudRendererComponent3d.hpp"
+#include "scene/3d/components/PhPointLinksComponent3d.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
@@ -1348,6 +1354,154 @@ TEST_F(PhMovieRenderTest, ACloudOfPointsIsAThing) {
     for (const int points : seen)
       EXPECT_GT(points, 50);
     EXPECT_LT(worst, 0.01);
+    scenes.unregisterScene(kRoom);
+  }
+}
+
+// What is seen through has as much of a point as it covers of the picture, many
+// over each other as well, and what is behind it has the rest.
+TEST_F(PhMovieRenderTest, WhatIsSeenThroughHasItsShare) {
+  constexpr const char *kRoom = "scenes/room.scene";
+  bool isFirst = true;
+  for (const int samples : {1, 16, 64}) {
+    SCOPED_TRACE(samples);
+    if (!std::exchange(isFirst, false)) {
+      TearDown();
+      SetUp();
+    }
+    auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+    auto room = std::make_shared<PhScene3d>();
+    room->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    const auto add = [&](const std::string &name, const PhVector3f &at) {
+      auto *node = room->rootNode()->createChild(name);
+      node->transform().setPosition(at);
+      return node;
+    };
+    auto *eye = add("Eye", {0.0f, 0.0f, -4.0f});
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    camera->setAntiAliasing(PhCameraComponent3d::AntiAliasing::None);
+    // Its light as it is, for the share to be read off it.
+    auto air = std::make_shared<PhEnvironmentComponent3d>();
+    auto dark = std::make_shared<PhImage>(4, 2, PhImage::Format::RGBA8);
+    dark->fill(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    auto sky = std::make_shared<PhImageTextureResource>();
+    sky->setImage(dark);
+    air->setTexture(PhRef<PhTextureResource>(sky));
+    air->setShowBackground(false);
+    air->setToneMapping(PhToneMapping::None);
+    eye->addComponent(air);
+    eye->addComponent(camera);
+    eye->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
+
+    // Many thin ones, some before the wall and some behind it.
+    PhGaussianSplats many;
+    for (int i = 0; i < 60; ++i) {
+      PhGaussianSplat splat;
+      splat.position = {float(i % 5 - 2) * 0.25f, float(i / 5 % 4 - 2) * 0.2f,
+                        float(i / 20 - 1) * 0.3f};
+      splat.scale = {0.2f, 0.1f, 0.15f};
+      splat.color = PhColor(1.0f, 0.0f, 0.0f, 0.1f + 0.01f * float(i % 7));
+      many.splats.push_back(splat);
+    }
+    auto splats = std::make_shared<PhGaussianSplatResource>();
+    splats->setSplats(std::move(many));
+    auto shown = std::make_shared<PhGaussianSplatRendererComponent3d>();
+    shown->setSplats(PhRef<PhGaussianSplatResource>(splats));
+    add("Splats", {-0.7f, 0.5f, 0.0f})->addComponent(shown);
+
+    // The one covers, the other adds its light.
+    for (const bool adds : {false, true}) {
+      std::vector<PhPointCloud::Point> points;
+      for (int i = 0; i < 12; ++i)
+        points.push_back({PhVector3f(float(i % 4) * 0.4f, float(i / 4) * 0.25f,
+                                     float(i % 3) * 0.05f),
+                          PhColor::White, 0});
+      PhPointCloud all;
+      all.setPoints(points);
+      auto resource = std::make_shared<PhPointCloudResource>();
+      resource->setPointCloud(std::move(all));
+      auto by = std::make_shared<PhPointCloudRendererComponent3d>();
+      by->setPointCloud(resource);
+      by->setColorMode(PhPointCloudColorMode::Constant);
+      by->setConstantColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+      auto lines = std::make_shared<PhPointLinksComponent3d>();
+      lines->setDistance(1.2f);
+      lines->setWidth(0.1f);
+      lines->setSourceColor(false);
+      lines->setColor(PhColor(0.0f, 1.0f, 0.0f, adds ? 0.3f : 0.8f));
+      lines->setBlend(adds ? PhParticleBlend::Additive
+                           : PhParticleBlend::Alpha);
+      // Lines that add up over each other go beyond what one covers.
+      if (adds)
+        lines->setMost(1);
+      auto *node =
+          add("Lines", {adds ? 0.1f : -0.4f, adds ? -0.6f : -1.3f, 0.0f});
+      node->addComponent(by);
+      node->addComponent(lines);
+    }
+
+    auto *wall = add("Wall", {-0.4f, 0.5f, 0.15f});
+    auto shape = std::make_shared<PhMeshComponent3d>();
+    shape->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeBoxGeometry(0.8f, 1.6f, 0.01f))));
+    wall->addComponent(shape);
+    auto look = std::make_shared<PhUnlitMaterial3dResource>();
+    look->setBaseColor(PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, look);
+    wall->addComponent(renderer);
+
+    ASSERT_TRUE(scenes.registerScene(kRoom, room));
+    settings.scenes = {kRoom};
+    settings.width = settings.height = kSize;
+    settings.samples = samples;
+    settings.duration = 0.1;
+    settings.passes = true;
+    codec->isDeep = codec->light = true;
+    const PhDiagnostic result = phRenderMovie(settings);
+    ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+    const Written &written = codec->written;
+    auto names = written.names;
+    std::ranges::sort(names);
+    ASSERT_EQ(names, (std::vector<std::string>{"Lines", "Splats", "Wall"}));
+    const auto *halves =
+        reinterpret_cast<const uint16_t *>(written.frames.back().data());
+    double whole = 0.0;
+    for (size_t i = 0; i < size_t(kSize) * kSize; ++i)
+      whole = std::max(whole, double(phHalfToFloat(halves[i * 4 + 2])));
+    double sum[3] = {}, squares[3] = {}, covered[3] = {};
+    int parts[3] = {}; // points that are seen through in part
+    for (size_t i = 0; i < size_t(kSize) * kSize; ++i) {
+      double there[3] = {}; // splats, lines, wall
+      for (int rank = 0; rank < PhMoviePasses::MostThings; ++rank) {
+        const auto [thing, count] =
+            written.shares[i * PhMoviePasses::MostThings + rank];
+        if (thing == 0)
+          continue;
+        const std::string &name = written.names.at(thing - 1);
+        there[name == "Splats"  ? 0
+              : name == "Lines" ? 1
+                                : 2] += double(count) / samples;
+      }
+      for (int which = 0; which < 3; ++which) {
+        const double seen = phHalfToFloat(halves[i * 4 + which]) / whole;
+        const double off = there[which] - seen;
+        sum[which] += off;
+        squares[which] += off * off;
+        covered[which] += seen;
+        parts[which] += seen > 0.05 && seen < 0.95;
+      }
+    }
+    for (int which = 0; which < 3; ++which) {
+      SCOPED_TRACE(which);
+      EXPECT_GT(parts[which], 100);
+      // One picture has all of a point or nothing. The more there are, the
+      // nearer; and never is there more or less of it on the whole.
+      const double most = samples == 1 ? 1.0 : samples == 16 ? 0.1 : 0.045;
+      EXPECT_LT(std::sqrt(squares[which] / parts[which]), most);
+      if (samples > 1)
+        EXPECT_LT(std::abs(sum[which]), 0.04 * covered[which]);
+    }
     scenes.unregisterScene(kRoom);
   }
 }

@@ -44,6 +44,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -1288,8 +1289,15 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       lit.clear();
 
       seen.pass = PhRender3dPass::Opaque;
-      const auto things =
+      auto things =
           drawnComponents(_impl->roster, rootNode(), seen, view.without);
+      seen.pass = PhRender3dPass::Transparent;
+      std::ranges::copy_if(
+          drawnComponents(_impl->roster, rootNode(), seen, view.without),
+          std::back_inserter(things), [](const auto *c) {
+            return c->isMarkedSeenThrough() &&
+                   !c->drawsInPass(PhRender3dPass::Opaque);
+          });
       std::vector<std::string> names;
       for (const auto *component : things)
         names.push_back(component->node() ? component->node()->name() : "");
@@ -1300,10 +1308,15 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       alone.width = viewport.w;
       alone.height = viewport.h;
       alone.forMarks = true;
-      view.passes->mark(
-          commandBuffer, view.viewProjection, view.cameraPosition,
-          static_cast<int>(viewport.w), static_cast<int>(viewport.h), names,
-          [&](size_t thing) { things[thing]->renderDepth3d(alone); });
+      alone.cameraPosition = view.cameraPosition;
+      alone.fog = context.fog;
+      view.passes->mark(commandBuffer, view.viewProjection, view.cameraPosition,
+                        static_cast<int>(viewport.w),
+                        static_cast<int>(viewport.h), names,
+                        [&](size_t thing, uint32_t picture) {
+                          alone.picture = picture;
+                          things[thing]->renderDepth3d(alone);
+                        });
     }
     if (context.sceneDepth && view.steadied) {
       if (!_impl->temporal)

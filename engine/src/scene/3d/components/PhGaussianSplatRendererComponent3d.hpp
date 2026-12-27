@@ -39,6 +39,9 @@ public:
   // The splats onto the GPU and the newest order in, outside any frame.
   void lateUpdateContent() override;
   void render3d(const PhRender3dContext &context) override;
+  bool isMarkedSeenThrough() const override { return true; }
+  // Of a view's masks alone: they stop no light.
+  void renderDepth3d(const PhDepthRender3dContext &context) override;
   float pick(const PhPickContext &context) const override;
 
 protected:

@@ -84,8 +84,13 @@ struct PhDepthRender3dContext {
   float width = 0.0f;
   float height = 0.0f;
   // To tell the things of a view apart (PhViewPasses::mark): what stops no
-  // light is in it as well.
+  // light is in it as well, and what is seen through if it says so
+  // (PhComponent3d::isMarkedSeenThrough): as shader/mark_share.hlsli has it for
+  // this `picture`.
   bool forMarks = false;
+  uint32_t picture = 0;
+  PhVector3f cameraPosition = PhVector3f::Zero();
+  const PhFogUniform *fog = nullptr;
 };
 
 // Context for PhComponent3d::render3d. Bundles the command buffer and the
@@ -286,6 +291,9 @@ public:
   virtual bool readsSceneDepth() const { return false; }
   // Likewise PhRender3dContext::sceneColor. ⚠️ And a copy of the whole picture.
   virtual bool readsSceneColor() const { return false; }
+  // What it draws in the transparent pass is a thing of its own in a view's
+  // masks, too: renderDepth3d() draws it for PhDepthRender3dContext::forMarks.
+  virtual bool isMarkedSeenThrough() const { return false; }
   // Some of what it draws scatters light (PhMaterial3dResource::scattersLight):
   // it is drawn once more before, with PhRender3dContext::onlyScattering.
   virtual bool scattersLight() const { return false; }

@@ -11,6 +11,7 @@
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "render/PhFog.hpp"
+#include "render/PhMeshDepth.hpp"
 #include "render/PhPointGrid.hpp"
 #include "render/PhSceneDepth.hpp"
 #include "render/PhSight.hpp"
@@ -48,6 +49,7 @@ struct DrawKey {
   PhGpuSampleCount samples;
   bool additive;
   bool soft;
+  bool marks;
   auto operator<=>(const DrawKey &) const = default;
 };
 
@@ -55,7 +57,7 @@ struct DrawKey {
 struct PipelineCache {
   std::mutex mutex;
   std::unique_ptr<PhGpuComputePipeline> find;
-  std::array<std::unique_ptr<PhGpuShader>, 2> shaders; // [soft]
+  std::array<std::unique_ptr<PhGpuShader>, 3> shaders; // [soft], for marks
   std::map<DrawKey, std::unique_ptr<PhGpuPipeline>> draws;
   PhGpuServer *teardownServer = nullptr;
 };
@@ -111,13 +113,16 @@ PhGpuPipeline *drawPipeline(PhGpuServer &server, const DrawKey &key) {
   if (slot)
     return slot.get();
   dropAtTeardown(cache, server);
-  auto &shader = cache.shaders[key.soft];
+  auto &shader = cache.shaders[key.marks ? 2 : key.soft];
   if (!shader) {
     auto made = server.device()->newShader();
-    if (!made->loadVertexBytecodeFromFile("exe://shader/point_link.vert.spv") ||
+    if (!made->loadVertexBytecodeFromFile(
+            key.marks ? "exe://shader/point_link_mark.vert.spv"
+                      : "exe://shader/point_link.vert.spv") ||
         !made->loadFragmentBytecodeFromFile(
-            key.soft ? "exe://shader/particle_soft.frag.spv"
-                     : "exe://shader/particle.frag.spv"))
+            key.marks  ? "exe://shader/particle_mark.frag.spv"
+            : key.soft ? "exe://shader/particle_soft.frag.spv"
+                       : "exe://shader/particle.frag.spv"))
       return nullptr;
     made->setVertexUniformBufferCount(2);
     made->setVertexStorageBufferCount(1);
@@ -142,6 +147,10 @@ PhGpuPipeline *drawPipeline(PhGpuServer &server, const DrawKey &key) {
       key.additive ? PhGpuBlendFactor::One : PhGpuBlendFactor::OneMinusSrcAlpha;
   desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
   desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+  if (key.marks) {
+    desc.depthWriteEnable = true;
+    phLeaveMark(desc);
+  }
   auto pipeline = server.device()->newPipeline();
   pipeline->setDescriptor(desc);
   if (!pipeline->create())
@@ -225,13 +234,14 @@ void PhPointLinks::draw(PhGpuCommandBuffer &commands, const View &view) const {
   PhGpuServer *server = gpuServer();
   if (_impl->count == 0 || !server || view.viewportHeight <= 0.0f)
     return;
-  PhGpuSampler *const depthSampler = view.sceneDepth && view.softness > 0.0f
-                                         ? PhSceneDepth::sampler()
-                                         : nullptr;
+  PhGpuSampler *const depthSampler =
+      !view.mark && view.sceneDepth && view.softness > 0.0f
+          ? PhSceneDepth::sampler()
+          : nullptr;
   const bool soft = depthSampler != nullptr;
   PhGpuPipeline *pipeline =
       drawPipeline(*server, {view.colorFormat, view.hasDepth, view.sampleCount,
-                             view.additive, soft});
+                             view.additive, soft, view.mark.has_value()});
   if (!pipeline)
     return;
 
@@ -254,9 +264,12 @@ void PhPointLinks::draw(PhGpuCommandBuffer &commands, const View &view) const {
                      view.viewportHeight);
   u.how[2] = std::max(view.brightness, 0.0f);
   // particle.frag.hlsl's.
-  const float look[8] = {view.additive ? 1.0f : 0.0f, 0.0f, 0.0f,
+  const float look[8] = {view.additive ? 1.0f : 0.0f,
+                         0.0f,
+                         0.0f,
                          phHoldsLinearLight(view.colorFormat) ? 0.0f : 1.0f,
-                         soft ? 1.0f / view.softness : 0.0f};
+                         soft ? 1.0f / view.softness : 0.0f,
+                         static_cast<float>(view.mark.value_or(0))};
 
   commands.bindGraphicsPipeline(*pipeline);
   commands.pushVertexUniformData(0, bytesOf(u));

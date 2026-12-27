@@ -21,7 +21,8 @@ cbuffer SplatBlock : register(b0, space1)
     // xyz: the camera in the splats' own space; w: the degree of harmonics
     // drawn.
     float4 camera;
-    // x: how much bigger than they are (1); y: words of harmonics a splat.
+    // x: how much bigger than they are (1); y: words of harmonics a splat;
+    // z: which picture of the masks it is.
     float4 params;
     float4x4 model;
 };
@@ -41,6 +42,9 @@ struct Output
     float4 color : TEXCOORD0;
     // Where in the splat, in its standard deviations along its axes.
     float2 offset : TEXCOORD1;
+#ifdef PH_MARK
+    nointerpolation uint2 number : TEXCOORD2;
+#endif
     float4 position : SV_Position;
 };
 
@@ -101,6 +105,9 @@ Output main(Input input)
     output.position = float4(2.0, 2.0, 2.0, 1.0);
     output.color = 0;
     output.offset = 0;
+#ifdef PH_MARK
+    output.number = uint2(index, (uint)params.z);
+#endif
     if (clip.w <= 1e-4)
         return output;
     const float2 ndc = clip.xy / clip.w;
@@ -146,6 +153,9 @@ Output main(Input input)
     output.position.xy += pixels / half * clip.w;
     output.offset = corner;
 
+#ifdef PH_MARK
+    output.color = float4(0.0, 0.0, 0.0, positionOpacity.w);
+#else
     // Its colour seen from where the camera is, then into the linear light
     // the target holds: the colours were trained in the display's encoding,
     // which the post chain puts back with the same 2.2.
@@ -153,5 +163,6 @@ Output main(Input input)
         normalize(positionOpacity.xyz - camera.xyz), (int)camera.w);
     const float3 world = mul(model, float4(positionOpacity.xyz, 1.0)).xyz;
     output.color = float4(phFogged(pow(max(seen, 0.0), 2.2), world), positionOpacity.w);
+#endif
     return output;
 }

@@ -110,7 +110,7 @@ bool PhViewPasses::mark(PhGpuCommandBuffer &commands,
                         const PhMatrix4f &viewProjection, const PhVector3f &eye,
                         int width, int height,
                         const std::vector<std::string> &things,
-                        const std::function<void(size_t thing)> &draw) {
+                        const std::function<void(size_t, uint32_t)> &draw) {
   _names.clear();
   const auto across = static_cast<uint32_t>(std::max(width, 0));
   const auto down = static_cast<uint32_t>(std::max(height, 0));
@@ -159,10 +159,11 @@ bool PhViewPasses::mark(PhGpuCommandBuffer &commands,
       const float value =
           static_cast<float>(numbers[i] >> (8 * byte) & 0xff) / 255.0f;
       commands.setBlendConstant(PhColor(value, value, value, value));
-      draw(i);
+      draw(i, _picture);
     }
     commands.endRenderPass();
   }
+  _picture = (_picture + 1) % (1u << 20); // a float holds it
   if (!phDrawDepthMetres(commands, *_depth, *_markMetres, viewProjection, eye,
                          &area))
     return false;

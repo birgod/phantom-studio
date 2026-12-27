@@ -44,6 +44,11 @@ public:
   void draw(const PhRender3dContext &context, PhGaussianSplatResource &splats,
             const PhMatrix4f &model, const Style &style);
 
+  // Into a view's masks (PhDepthRender3dContext::forMarks), likewise.
+  void drawMarks(const PhDepthRender3dContext &context,
+                 PhGaussianSplatResource &splats, const PhMatrix4f &model,
+                 const Style &style);
+
   // Let the GPU objects and the sorting thread go; the next draw remakes
   // them.
   void release();

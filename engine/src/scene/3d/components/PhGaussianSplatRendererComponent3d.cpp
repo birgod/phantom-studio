@@ -79,6 +79,16 @@ void PhGaussianSplatRendererComponent3d::render3d(
                      _impl->style);
 }
 
+void PhGaussianSplatRendererComponent3d::renderDepth3d(
+    const PhDepthRender3dContext &context) {
+  if (!context.forMarks)
+    return;
+  if (auto *resource = _impl->splats.get())
+    _impl->draw.drawMarks(
+        context, *resource,
+        node() ? node()->worldMatrix() : PhMatrix4f::Identity(), _impl->style);
+}
+
 float PhGaussianSplatRendererComponent3d::pick(
     const PhPickContext &context) const {
   if (hasFlag(PhComponentFlag::EditorOnly) || !node())

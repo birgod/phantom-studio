@@ -29,6 +29,9 @@ struct Output
     float4 color : TEXCOORD0;
     float3 at : TEXCOORD1;
     float4 fog : TEXCOORD2;
+#ifdef PH_MARK
+    nointerpolation uint number : TEXCOORD3;
+#endif
     float4 position : SV_Position;
 };
 
@@ -46,6 +49,9 @@ Output main(uint vertexId : SV_VertexID)
     const float2 alphas = float2(f16tof32(rest.x >> 16), f16tof32(rest.y >> 16));
 
     Output output;
+#ifdef PH_MARK
+    output.number = vertexId / 6;
+#endif
     // All of its corners or none: they share triangles.
     if (!(max(alphas.x, alphas.y) > 0.0)) {
         output.position = float4(2.0, 2.0, 2.0, 1.0);

@@ -5,6 +5,7 @@
 #include "reflection/PhApi.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -36,11 +37,13 @@ public:
 
   // After render(), of the same view: which of `things`, by their names, is
   // seen where. `draw` draws the depth of one as phDrawMeshDepth does. What has
-  // none is no thing, and hides those behind it.
+  // none is no thing, and hides those behind it. What covers a point in part
+  // is there in as many of the pictures, one after the other, as that is of all
+  // (shader/mark_share.hlsli); `picture` counts them.
   bool mark(PhGpuCommandBuffer &commands, const PhMatrix4f &viewProjection,
             const PhVector3f &eye, int width, int height,
             const std::vector<std::string> &things,
-            const std::function<void(size_t thing)> &draw);
+            const std::function<void(size_t thing, uint32_t picture)> &draw);
 
   // RGBA32F: metres along the view, 0 for nothing; how many pixels to the right
   // and up it was before; 1 where there is something.
@@ -66,4 +69,5 @@ private:
   std::unique_ptr<PhGpuTexture> _markMetres;
   std::unique_ptr<PhGpuTexture> _marks;
   std::vector<std::string> _names;
+  uint32_t _picture = 0;
 };

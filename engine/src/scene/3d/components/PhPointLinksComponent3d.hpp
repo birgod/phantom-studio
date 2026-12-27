@@ -55,6 +55,9 @@ public:
   bool drawsInPass(PhRender3dPass pass) const override;
   void lateUpdateContent() override;
   void render3d(const PhRender3dContext &context) override;
+  bool isMarkedSeenThrough() const override { return true; }
+  // Of a view's masks alone: they stop no light.
+  void renderDepth3d(const PhDepthRender3dContext &context) override;
 
 protected:
   void onStop() override;

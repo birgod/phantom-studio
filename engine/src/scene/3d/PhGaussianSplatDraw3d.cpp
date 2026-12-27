@@ -11,6 +11,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
 #include "render/PhFog.hpp"
+#include "render/PhMeshDepth.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "resource/3d/PhGaussianSplatResource.hpp"
 
@@ -40,8 +41,11 @@ constexpr float kMoved = 0.01f;
 } // namespace
 
 struct PhGaussianSplatDraw3d::Impl {
-  std::unique_ptr<PhGpuShader> shader;
-  std::shared_ptr<PhGpuPipeline> pipelines[4];
+  // Of the colours; of the masks.
+  std::unique_ptr<PhGpuShader> shaders[2];
+  // One per sample count of the pass drawn in; the last one into the masks.
+  static constexpr size_t kMarks = 4;
+  std::shared_ptr<PhGpuPipeline> pipelines[kMarks + 1];
 
   // The order buffer and the centres it was sorted for.
   std::unique_ptr<PhGpuBuffer> order;
@@ -93,8 +97,11 @@ struct PhGaussianSplatDraw3d::Impl {
     });
   }
 
-  PhGpuPipeline *pipelineFor(PhGpuSampleCount sampleCount) {
-    auto &slot = pipelines[static_cast<size_t>(sampleCount)];
+  // Of no sample count, into the masks.
+  PhGpuPipeline *pipelineFor(std::optional<PhGpuSampleCount> sampleCount) {
+    auto &slot =
+        pipelines[sampleCount ? static_cast<size_t>(*sampleCount) : kMarks];
+    auto &shader = shaders[!sampleCount];
     if (slot)
       return slot.get();
     auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
@@ -104,9 +111,11 @@ struct PhGaussianSplatDraw3d::Impl {
     if (!shader) {
       auto made = device->newShader();
       if (!made->loadVertexBytecodeFromFile(
-              "exe://shader/gaussian_splat.vert.spv") ||
+              sampleCount ? "exe://shader/gaussian_splat.vert.spv"
+                          : "exe://shader/gaussian_splat_mark.vert.spv") ||
           !made->loadFragmentBytecodeFromFile(
-              "exe://shader/gaussian_splat.frag.spv"))
+              sampleCount ? "exe://shader/gaussian_splat.frag.spv"
+                          : "exe://shader/gaussian_splat_mark.frag.spv"))
         return nullptr;
       made->setVertexUniformBufferCount(2);
       made->setVertexStorageBufferCount(3);
@@ -118,7 +127,7 @@ struct PhGaussianSplatDraw3d::Impl {
     desc.shader = shader.get();
     desc.topology = PhGpuPrimitiveTopology::TriangleStrip;
     desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
-    desc.sampleCount = sampleCount;
+    desc.sampleCount = sampleCount.value_or(PhGpuSampleCount::Count1);
     // Behind what is solid, but not hiding each other: they blend.
     desc.depthTestEnable = true;
     desc.depthWriteEnable = false;
@@ -128,12 +137,34 @@ struct PhGaussianSplatDraw3d::Impl {
     desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
     desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
     desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+    if (!sampleCount) {
+      desc.depthWriteEnable = true;
+      phLeaveMark(desc);
+    }
     auto pipeline = device->newPipeline();
     pipeline->setDescriptor(desc);
     if (!pipeline->create())
       return nullptr;
     slot = std::move(pipeline);
     return slot.get();
+  }
+
+  // Into the pass that is open.
+  void draw(PhGpuCommandBuffer &commands, PhGpuPipeline &pipeline,
+            const PhGaussianSplatResource::Draw &taken,
+            const SplatUniform &uniform, const PhFogUniform &fog) {
+    commands.bindGraphicsPipeline(pipeline);
+    commands.pushVertexUniformData(
+        0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
+                       sizeof(uniform)));
+    commands.pushVertexUniformData(
+        1, PhByteArray(reinterpret_cast<const uint8_t *>(&fog), sizeof(fog)));
+    // No harmonics: the splats stand in, never read.
+    PhGpuBuffer *buffers[3] = {taken.splats.get(),
+                               taken.sh ? taken.sh.get() : taken.splats.get(),
+                               order.get()};
+    commands.bindVertexStorageBuffers(0, buffers);
+    commands.draw(4, taken.count);
   }
 
   // The order into the GPU, a buffer as big as it needs.
@@ -224,21 +255,32 @@ void PhGaussianSplatDraw3d::draw(const PhRender3dContext &context,
   uniform.params[0] = style.scale;
   uniform.params[1] = static_cast<float>(taken.shStride);
   std::memcpy(uniform.model, model.data(), sizeof(uniform.model));
-  const PhFogUniform fog = context.fog ? *context.fog : PhFogUniform();
+  _impl->draw(context.commandBuffer, *pipeline, taken, uniform,
+              context.fog ? *context.fog : PhFogUniform());
+}
 
-  auto &cb = context.commandBuffer;
-  cb.bindGraphicsPipeline(*pipeline);
-  cb.pushVertexUniformData(
-      0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
-                     sizeof(uniform)));
-  cb.pushVertexUniformData(
-      1, PhByteArray(reinterpret_cast<const uint8_t *>(&fog), sizeof(fog)));
-  // No harmonics: the splats stand in, never read.
-  PhGpuBuffer *buffers[3] = {taken.splats.get(),
-                             taken.sh ? taken.sh.get() : taken.splats.get(),
-                             _impl->order.get()};
-  cb.bindVertexStorageBuffers(0, buffers);
-  cb.draw(4, taken.count);
+void PhGaussianSplatDraw3d::drawMarks(const PhDepthRender3dContext &context,
+                                      PhGaussianSplatResource &splats,
+                                      const PhMatrix4f &model,
+                                      const Style &style) {
+  if (!context.forMarks || context.width <= 0.0f || context.height <= 0.0f)
+    return;
+  const PhGaussianSplatResource::Draw taken = splats.takeDraw(false);
+  if (taken.count == 0 || !taken.centres ||
+      _impl->orderedFor != taken.centres || !_impl->order)
+    return;
+  PhGpuPipeline *pipeline = _impl->pipelineFor(std::nullopt);
+  if (!pipeline)
+    return;
+  SplatUniform uniform{};
+  const PhMatrix4f mvp = context.viewProjection * model;
+  std::memcpy(uniform.mvp, mvp.data(), sizeof(uniform.mvp));
+  uniform.viewport[0] = context.width;
+  uniform.viewport[1] = context.height;
+  uniform.params[0] = style.scale;
+  uniform.params[2] = static_cast<float>(context.picture);
+  std::memcpy(uniform.model, model.data(), sizeof(uniform.model));
+  _impl->draw(context.commandBuffer, *pipeline, taken, uniform, PhFogUniform());
 }
 
 void PhGaussianSplatDraw3d::prepare(PhGaussianSplatResource &splats) {
@@ -291,5 +333,6 @@ void PhGaussianSplatDraw3d::release() {
   _impl->orderedFor.reset();
   for (auto &pipeline : _impl->pipelines)
     pipeline.reset();
-  _impl->shader.reset();
+  for (auto &shader : _impl->shaders)
+    shader.reset();
 }

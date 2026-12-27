@@ -28,6 +28,8 @@ struct PhPointLinksComponent3d::Impl {
   PhStatus status;
 
   PhPointLinks links;
+  // What is the same however they are seen.
+  PhPointLinks::View view() const;
   PhMatrix4f toWorld = PhMatrix4f::Identity();
   // What they were found among: held, or another's buffer could come to lie
   // where this one's was.
@@ -43,6 +45,16 @@ struct PhPointLinksComponent3d::Impl {
 
   bool find(const PhPointCloudResource::Draw &points, float reach);
 };
+
+PhPointLinks::View PhPointLinksComponent3d::Impl::view() const {
+  PhPointLinks::View view;
+  view.model = toWorld;
+  view.width = width;
+  view.tint = color;
+  view.brightness = brightness;
+  view.additive = blend == PhParticleBlend::Additive;
+  return view;
+}
 
 bool PhPointLinksComponent3d::Impl::find(
     const PhPointCloudResource::Draw &points, float reach) {
@@ -161,17 +173,27 @@ void PhPointLinksComponent3d::render3d(const PhRender3dContext &context) {
   const Impl &d = *_impl;
   if (context.pass != PhRender3dPass::Transparent || d.links.isEmpty())
     return;
-  PhPointLinks::View view;
+  PhPointLinks::View view = d.view();
   view.sampleCount = context.sampleCount;
-  view.model = d.toWorld;
   view.viewProjection = context.viewProjection;
   view.cameraPosition = context.cameraPosition;
   view.viewportHeight = context.viewportHeight;
   view.fog = context.fog;
-  view.width = d.width;
-  view.tint = d.color;
-  view.brightness = d.brightness;
-  view.additive = d.blend == PhParticleBlend::Additive;
+  d.links.draw(context.commandBuffer, view);
+}
+
+void PhPointLinksComponent3d::renderDepth3d(
+    const PhDepthRender3dContext &context) {
+  const Impl &d = *_impl;
+  if (!context.forMarks || d.links.isEmpty())
+    return;
+  PhPointLinks::View view = d.view();
+  view.colorFormat = PhGpuTextureFormat::R8;
+  view.viewProjection = context.viewProjection;
+  view.cameraPosition = context.cameraPosition;
+  view.viewportHeight = context.height;
+  view.fog = context.fog;
+  view.mark = context.picture;
   d.links.draw(context.commandBuffer, view);
 }
 

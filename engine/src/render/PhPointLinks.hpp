@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class PhGpuBuffer;
@@ -59,6 +60,9 @@ public:
     float brightness = 1.0f;
     // They add their light rather than cover.
     bool additive = true;
+    // Of a view's masks in place of its picture: which one of them
+    // (PhViewPasses::mark). An R8 and a depth buffer are open then.
+    std::optional<uint32_t> mark;
   };
 
   PhPointLinks();

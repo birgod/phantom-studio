@@ -19,16 +19,24 @@ cbuffer ParticleBlock : register(b0, space3)
     // light; z: its colour is scaled by its alpha already; w: the target takes
     // a display's signal rather than linear light.
     float4 flags;
-    // x: how much of it is back a metre in front of a surface.
+    // x: how much of it is back a metre in front of a surface; y: which
+    // picture of the masks it is.
     float4 softness;
 };
+
+#ifdef PH_MARK
+#include "mark_share.hlsli"
+#endif
 
 struct Input
 {
     float4 color : TEXCOORD0;
     float3 at : TEXCOORD1;
     float4 fog : TEXCOORD2;
-#ifdef PH_PARTICLE_SOFT
+#ifdef PH_MARK
+    nointerpolation uint number : TEXCOORD3;
+#endif
+#if defined(PH_PARTICLE_SOFT) || defined(PH_MARK)
     float4 position : SV_Position;
 #endif
 };
@@ -69,6 +77,12 @@ float4 main(Input input) : SV_Target
     // Light alone over a transparent background would be lost: the tone curve
     // divides by the alpha. It covers as much as it is bright.
     if (flags.x > 0.5)
-        return float4(light, saturate(max(light.r, max(light.g, light.b))));
+        alpha = saturate(max(light.r, max(light.g, light.b)));
+#ifdef PH_MARK
+    if (!phIsMarked(alpha, input.position.xy, input.number, (uint)softness.y))
+        discard;
+    return (float4)1.0;
+#else
     return float4(light, alpha);
+#endif
 }
