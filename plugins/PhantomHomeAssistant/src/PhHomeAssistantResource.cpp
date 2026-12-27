@@ -122,7 +122,8 @@ struct PhHomeAssistantResource::Impl {
   std::chrono::milliseconds quiet = 20s;
   std::chrono::milliseconds patience = 10s;
   bool inUse = false;
-  PhWebSocket *opening = nullptr; // to be interrupted by a stop
+  PhWebSocket *opening = nullptr; // to be interrupted by a stop or a change
+  uint64_t reconnects = 0;        // asked for
   bool isSigningIn = false;
   std::string signInError; // of the last one
   Fresh fresh;
@@ -879,9 +880,11 @@ PhHomeAssistantResource::openDriver(std::string &why) {
   std::optional<std::string> token;
   std::string signInError;
   bool isSigningIn = false;
+  uint64_t reconnects = 0;
   {
     std::lock_guard lock(_impl->mutex);
     s = _impl->settings;
+    reconnects = _impl->reconnects;
     token = _impl->token();
     signInError = _impl->signInError;
     isSigningIn = _impl->isSigningIn;
@@ -923,8 +926,9 @@ PhHomeAssistantResource::openDriver(std::string &why) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->opening = nullptr;
-    if (!_impl->inUse)
-      return nullptr; // it was stopped, which is no failure
+    // Stopped, or to be tried another way at once: neither is a failure.
+    if (!_impl->inUse || _impl->reconnects != reconnects)
+      return nullptr;
     if (!version.empty())
       _impl->version = version;
   }
@@ -963,6 +967,10 @@ void PhHomeAssistantResource::reconnect() {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->signInError.clear();
+    ++_impl->reconnects;
+    // Nor does one slow to answer hold what was changed.
+    if (_impl->opening)
+      _impl->opening->shutdown();
   }
   _impl->attempts = 0;
   restartDriver();

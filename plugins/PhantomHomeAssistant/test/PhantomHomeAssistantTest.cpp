@@ -493,6 +493,21 @@ TEST_F(HomeFixture, ASilentOneDoesNotHoldAStop) {
   EXPECT_LT(Clock::now() - start, 2s);
 }
 
+TEST_F(HomeFixture, ASilentOneDoesNotHoldAChange) {
+  PhFakeHomeAssistant silent;
+  silent.setSilent(true);
+  silent.start();
+  server.start();
+  home->setUrl(silent.url());
+  home->enable();
+  std::this_thread::sleep_for(200ms);
+  const auto start = Clock::now();
+  home->setUrl(server.url());
+  EXPECT_TRUE(eventually([&] { return isConnected(); })) << said();
+  EXPECT_LT(Clock::now() - start, 2s);
+  home->disable();
+}
+
 // ── Signing in ─────────────────────────────────────────────────────────────
 
 struct SignInFixture : HomeFixture {
