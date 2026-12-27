@@ -407,6 +407,21 @@ PhArchive changedMembers(const PhArchive &base, const PhArchive &now) {
   return changed;
 }
 
+// The same values, in whatever order the members are: TOML puts a table after
+// the plain values, so what was read from a file is not in the order it was
+// written from.
+bool holdsTheSame(const PhArchive &a, const PhArchive &b) {
+  if (a.isObject() && b.isObject())
+    return a.size() == b.size() &&
+           std::ranges::all_of(a.members(), [&](const auto &member) {
+             const PhArchive *other = b.find(member.first);
+             return other && holdsTheSame(member.second, *other);
+           });
+  if (a.isArray() && b.isArray())
+    return std::ranges::equal(a.elements(), b.elements(), holdsTheSame);
+  return a == b;
+}
+
 // `state` with `changed`'s members in place of its own.
 std::shared_ptr<const PhArchive> withMembers(const PhArchive &state,
                                              const PhArchive &changed) {
@@ -1426,8 +1441,9 @@ PhAssetServer::pendingSave(const std::string &canonicalPath, bool forSaving) {
   if (pending.subresources.isObject() && pending.subresources.size() == 0)
     pending.subresources = PhArchive();
 
-  pending.modified = !(pending.overrides == asset.overrides) ||
-                     !(pending.subresources == asset.subresourceOverrides);
+  pending.modified =
+      !holdsTheSame(pending.overrides, asset.overrides) ||
+      !holdsTheSame(pending.subresources, asset.subresourceOverrides);
   return pending;
 }
 

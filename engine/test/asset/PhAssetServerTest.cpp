@@ -1852,6 +1852,37 @@ TEST(PhAssetOverridesTest, AModelsTexturesReopenWithTheirEdits) {
             PhTextureWrap::ClampToEdge);
 }
 
+// A file has its tables after its plain values, which is not the order the
+// properties are in: opened again, nothing is to be saved.
+TEST(PhAssetOverridesTest, AFilesOrderIsNotAnEdit) {
+  TempProject p;
+  const fs::path source = writeFile(p.root / "external" / "leaf.obj",
+                                    "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+  std::string asset;
+  {
+    Session first(p.assets);
+    const auto imported =
+        first.as.importAsset(source.string(), p.assets.string());
+    ASSERT_TRUE(imported.succeeded);
+    asset = imported.path;
+    auto model = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+        first.as.openAsset(asset));
+    ASSERT_NE(model, nullptr);
+    model->setVariants({{"kind", PhVariant(std::string("dry"))}});
+    first.as.saveAssets();
+    EXPECT_FALSE(first.as.isAssetModified(asset));
+  }
+  ASSERT_EQ(PhAsset::load(asset).overrides.size(), 2u);
+  Session second(p.assets);
+  auto model = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+      second.as.openAsset(asset));
+  ASSERT_NE(model, nullptr);
+  EXPECT_EQ(model->variants().size(), 1u);
+  EXPECT_FALSE(second.as.isAssetModified(asset));
+  model->setVariants({{"kind", PhVariant(std::string("green"))}});
+  EXPECT_TRUE(second.as.isAssetModified(asset));
+}
+
 // Another variant of a model says other things of the same parts, and has not
 // all of them. Only what was done to them by hand is an edit.
 TEST(PhAssetOverridesTest, PartsKeepTheirEditsWhenTheirModelChanges) {
