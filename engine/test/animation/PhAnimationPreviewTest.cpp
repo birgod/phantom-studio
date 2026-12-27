@@ -32,7 +32,7 @@ protected:
     keys.recordValue("position", "Vector3f", 1.0, vector(10, 0, 0),
                      PhKeyInterp::Linear);
     clip->setClip(std::move(keys));
-    animation->setClip(PhRef<PhAnimationClipResource>(clip));
+    animation->setClip(PhRef<PhAnimationResource>(clip));
   }
 
   std::unique_ptr<PhSetPropertyCommand> set(const char *property,
@@ -314,6 +314,64 @@ TEST_F(PhTimelinePreviewTest, SoIsWhatATimelineInItMoves) {
   whole->stop();
   for (int i = 0; i < 3; ++i)
     scene.updateContent();
+  expectItsOwn();
+}
+
+// Two timelines within one, the first of which has the other within it too.
+TEST_F(PhTimelinePreviewTest, ATimelineInItThatIsOverIsAsItEnded) {
+  auto *inner = timelineOn(scene.createNode("Inner"));
+  auto *whole = timelineOn(scene.createNode("Whole"));
+  const auto plays = [this](PhTimelineComponent3d *outer,
+                            const PhTimelineComponent3d *part, double start,
+                            double duration) {
+    PhTimeline tl = outer->timeline();
+    if (tl.tracks().empty())
+      tl.addTrack(PhTimelineTrackKind::Timeline);
+    auto tracks = tl.tracks();
+    auto &placed = tracks[0].clips.emplace_back();
+    placed.start = start;
+    placed.duration = duration;
+    placed.reference = part->id();
+    tl.setTracks(tracks);
+    outer->setAutoPlay(false);
+    outer->setTimeline(tl);
+    outer->player().setClock([this] { return clock; });
+  };
+  plays(inner, timeline, 0.0, 1.5);
+  plays(whole, inner, 1.0, 2.0);
+  scene.load();
+  const auto lookAt = [&](double time) {
+    whole->setTime(time);
+    whole->evaluateNow();
+  };
+  for (const double time : {4.0, 4.0, 5.0}) {
+    lookAt(time);
+    EXPECT_NEAR(at().x(), 5.0f, 1e-4f) << "cut off half way, at " << time;
+    EXPECT_FALSE(prop->isActive());
+  }
+  lookAt(0.5);
+  EXPECT_EQ(at(), PhVector3f(1.0f, 2.0f, 3.0f));
+  EXPECT_FALSE(prop->isActive());
+  preview.end();
+  expectItsOwn();
+
+  // The one that ended last has the say.
+  PhTimeline tl = whole->timeline();
+  auto &moves = tl.addTrack(PhTimelineTrackKind::Animation);
+  moves.target = body->id();
+  auto &move = moves.clips.emplace_back();
+  move.animation.recordValue("position", "Vector3f", 0.0, vector(-7, 0, 0));
+  move.duration = 2.0;
+  whole->setTimeline(tl);
+  lookAt(4.0);
+  EXPECT_NEAR(at().x(), 5.0f, 1e-4f);
+  auto tracks = tl.tracks();
+  tracks[1].clips[0].start = 1.5;
+  tl.setTracks(tracks);
+  whole->setTimeline(tl);
+  lookAt(4.0);
+  EXPECT_NEAR(at().x(), -7.0f, 1e-4f);
+  preview.end();
   expectItsOwn();
 }
 

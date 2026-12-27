@@ -1,6 +1,7 @@
 #include "output/PhMovieRenderServer.hpp"
 
 #include "PhEngine.hpp"
+#include "animation/PhTimelinePlayer.hpp"
 #include "core/PhActivity.hpp"
 #include "core/PhFrameRate.hpp"
 #include "core/PhLog.hpp"
@@ -11,7 +12,6 @@
 #include "reflection/PhReflection.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
-#include "scene/3d/components/PhTimelineComponent3d.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhLaunchSettings.hpp"
 #include "scene/PhSceneBoard.hpp"
@@ -19,7 +19,6 @@
 #include "scene/PhSceneServer.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
-#include "scene/composite/components/PhTimelineLayerComponent.hpp"
 #include "settings/PhSettingsServer.hpp"
 #include "PhProject.hpp"
 
@@ -321,13 +320,7 @@ PhMovieRenderServer::settingsFor(const std::string &sceneAsset) const {
   for (const auto &id : ids)
     if (const auto runtime = server.findRuntimeForSceneId(id))
       runtime->runTaskSync([&](PhScene &scene) {
-        for (PhObject *object : scene.collectObjects()) {
-          if (const auto *of3d = dynamic_cast<PhTimelineComponent3d *>(object))
-            longest = std::max(longest, of3d->player().duration());
-          else if (const auto *layer =
-                       dynamic_cast<PhTimelineLayerComponent *>(object))
-            longest = std::max(longest, layer->player().duration());
-        }
+        longest = std::max(longest, PhTimelinePlayer::longestIn(scene));
       });
   settings.duration = longest > 0.0 ? longest : kDefaultDuration;
 

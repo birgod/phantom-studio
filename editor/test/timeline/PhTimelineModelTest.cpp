@@ -5,6 +5,7 @@
 #include <PhEngine.hpp>
 #include <animation/PhAnimationClip.hpp>
 #include <animation/PhKeyframe.hpp>
+#include <animation/PhPreviewValues.hpp>
 #include <animation/PhTimeline.hpp>
 #include <audio/PhMusicalClock.hpp>
 #include <audio/device/PhAudioServer.hpp>
@@ -16,10 +17,14 @@
 #include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <resource/animation/PhAnimationClipResource.hpp>
+#include <resource/animation/PhBlendSpaceResource.hpp>
 #include <resource/animation/PhTimelineResource.hpp>
 #include <resource/control/PhVariablesResource.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/vector/PhLottieResource.hpp>
+#include <scene/2d/PhNode2d.hpp>
+#include <scene/2d/PhScene2d.hpp>
+#include <scene/2d/components/PhTimelineComponent2d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhAnimationComponent3d.hpp>
@@ -1534,6 +1539,116 @@ TEST_F(PhTimelineModelTest, AnotherSceneIsAClip) {
   EXPECT_TRUE(clip()["missing"].toBool());
 }
 
+// What an Animation can play is what the clips of an Animation Clips track do.
+TEST_F(PhTimelineModelTest, AnAnimationsClipIsAClipOfATimeline) {
+  auto *show = addTimeline({});
+  PhAnimationComponent3d *animation = animationOn(cube);
+  const auto slide = clipAsset(positionClip(), "Slide");
+  const auto pose = clipAsset({}, "Pose");
+  animation->setClips({slide, pose});
+  open();
+  select(show->node());
+  const auto offered = model.candidates()["animations"].toList();
+  ASSERT_EQ(offered.size(), 1);
+  EXPECT_TRUE(listsId(offered, animation->id()));
+
+  const auto kind = PhTimelineTrackKind::AnimationClips;
+  model.addTrack(kind, "Cube");
+  settle();
+  EXPECT_TRUE(trackAt(model, 0)["noteWarns"].toBool()) << "of nobody yet";
+  model.setTrackTarget(0, QString::fromStdString(animation->id()));
+  settle();
+  EXPECT_FALSE(trackAt(model, 0)["noteWarns"].toBool());
+  EXPECT_TRUE(trackAt(model, 0)["note"].toString().contains("Cube"));
+  const auto playable = trackAt(model, 0)["candidates"].toList();
+  ASSERT_EQ(playable.size(), 2);
+  EXPECT_EQ(playable[0].toMap()["name"].toString(), "Slide");
+  EXPECT_EQ(playable[0].toMap()["duration"].toDouble(), 2.0);
+
+  model.addClip(0, 1.0, 0.0, QString::fromStdString(slide->id()));
+  model.addClip(0, 4.0, 0.0, QString::fromStdString(pose->id()));
+  model.addClip(0, 9.0, 1.0, "Hop");
+  settle();
+  const auto clip = [&](int index) {
+    return trackAt(model, 0)["clips"].toList().value(index).toMap();
+  };
+  EXPECT_EQ(clip(0)["label"].toString(), "Slide");
+  EXPECT_EQ(clip(0)["duration"].toDouble(), 2.0) << "as long as it is";
+  EXPECT_FALSE(clip(0)["missing"].toBool());
+  EXPECT_GT(clip(1)["duration"].toDouble(), 0.0) << "a pose has no length";
+  EXPECT_TRUE(clip(2)["missing"].toBool());
+
+  model.setClipFades(0, 0, 0.5, 0.25);
+  model.setClipSpeed(0, 0, 2.0);
+  model.setClipFrom(0, 0, 0.5);
+  settle();
+  EXPECT_EQ(clip(0)["fadeIn"].toDouble(), 0.5);
+  EXPECT_EQ(clip(0)["fadeOut"].toDouble(), 0.25);
+  EXPECT_EQ(clip(0)["timeScale"].toDouble(), 2.0);
+  EXPECT_EQ(clip(0)["from"].toDouble(), 0.5);
+  EXPECT_EQ(clip(0)["room"].toDouble(), 0.25);
+
+  // Looked at where the scene stands still.
+  model.setPlayhead(2.0);
+  settle();
+  EXPECT_NEAR(cube->transform().position().x(), 10.0f, 1e-3f)
+      << "0.5 s in and 1 s at twice the pace: past its end";
+  model.setPlayhead(1.5);
+  settle();
+  EXPECT_NEAR(cube->transform().position().x(), 7.5f, 1e-3f);
+
+  commands->undo();
+  settle();
+  EXPECT_EQ(clip(0)["from"].toDouble(), 0.0);
+}
+
+// To be recorded it has to be taken hold of, which selects it.
+TEST_F(PhTimelineModelTest, ATimelineThatRecordsStaysAsItsTargetIsPicked) {
+  auto *timeline = addTimeline({cube->id()});
+  animationOn(cube)->setClip(clipAsset(positionClip(), "Slide"));
+  open();
+  select(timeline->node());
+  model.setRecording(true);
+  model.play();
+  settle();
+  select(cube);
+  EXPECT_FALSE(model.showsClip());
+  EXPECT_TRUE(timeline->playing());
+  select(other);
+  EXPECT_FALSE(timeline->playing()) << "it has nothing to do with that";
+
+  select(timeline->node());
+  model.setRecording(false);
+  settle();
+  select(cube);
+  EXPECT_TRUE(model.showsClip());
+}
+
+// The clips in a blend space are what is keyed of one.
+TEST_F(PhTimelineModelTest, TheClipsOfABlendSpaceAreEdited) {
+  PhAnimationComponent3d *animation = animationOn(cube);
+  const auto walk = clipAsset(positionClip(), "Walk");
+  const auto run = clipAsset(positionClip(), "Run");
+  auto space = std::make_shared<PhBlendSpaceResource>();
+  space->setPoints({{PhRef<PhAnimationClipResource>(walk), {0.0f, 0.0f}},
+                    {PhRef<PhAnimationClipResource>(run), {1.0f, 0.0f}}});
+  animation->setClip(PhRef<PhAnimationResource>(space));
+  open();
+  select(cube);
+  EXPECT_TRUE(model.showsClip());
+  ASSERT_EQ(model.clips().size(), 2);
+  EXPECT_EQ(model.clipId().toStdString(), walk->id());
+  model.chooseClip(QString::fromStdString(run->id()));
+  settle();
+  EXPECT_EQ(model.clipId().toStdString(), run->id());
+  model.setPlayhead(0.5);
+  settle();
+  model.addKey(0, "scale");
+  settle();
+  EXPECT_EQ(pathsOf(*run).size(), 2u);
+  EXPECT_EQ(pathsOf(*walk).size(), 1u);
+}
+
 TEST_F(PhTimelineModelTest, TheTempoIsSetTakenFromTheClockAndUndone) {
   PhTimelineComponent3d *timeline = addTimeline({cube->id()});
   open();
@@ -1742,6 +1857,77 @@ TEST_F(PhTimelineModelTest, AutoKeyMakesNoneWhileItPlays) {
   EXPECT_DOUBLE_EQ(keys[1].second, 5.0);
 }
 
+// Moved while it is recorded in a scene that stands still, it becomes keys and
+// the scene stays as it was. What is not recorded is an edit as any.
+TEST_F(PhTimelineModelTest, WhatIsRecordedIsNoEditOfTheScene) {
+  auto *timeline = addTimeline({cube->id()});
+  PhTimeline tl = timeline->timeline();
+  auto tracks = tl.tracks();
+  tracks[0].record = true;
+  auto &keys = tracks[0].clips.emplace_back();
+  keys.duration = 5.0;
+  keys.animation.recordValue(
+      "position", "Vector3f", 0.0,
+      PhVariant(std::make_shared<PhVector3f>(0.0f, 0.0f, 0.0f)));
+  tl.setTracks(tracks);
+  timeline->setTimeline(tl);
+  cube->transform().setPosition({7.0f, 0.0f, 0.0f});
+  open();
+  scene->load();
+  select(timeline->node());
+  double clock = 0.0;
+  timeline->player().setClock([&clock] { return clock; });
+  const size_t before = commands->cursorPosition();
+  model.setRecording(true);
+  model.play();
+  settle();
+  const auto own = [this] {
+    return PhPreviewValues::own(*cube, "position").getAs<PhVector3f>()->x();
+  };
+  const auto drag = [&](std::initializer_list<float> places) {
+    runtime->beginPropertyEdit(5);
+    for (const float x : places) {
+      clock += 0.5;
+      runtime->postPropertyEdit(
+          5,
+          [=, this](PhScene &) -> std::optional<PhScenePropertyEdit> {
+            return PhScenePropertyEdit{
+                PhRef<PhObject>(cube), "position",
+                PhVariant(std::make_shared<PhVector3f>(x, 0.0f, 0.0f))};
+          },
+          commands);
+      settle();
+    }
+    runtime->endPropertyEdit(5, commands);
+    settle();
+  };
+  drag({1.0f, 2.0f});
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 2.0f);
+  EXPECT_FLOAT_EQ(own(), 7.0f);
+  drag({9.0f, 4.0f});
+  EXPECT_FLOAT_EQ(own(), 7.0f);
+  set(cube, "scale", PhVariant(std::make_shared<PhVector3f>(2.0f, 2.0f, 2.0f)));
+  model.stop();
+  settle();
+  settle();
+  EXPECT_GT(keysIn(*timeline, 0, "position").size(), 2u);
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 7.0f);
+  EXPECT_FLOAT_EQ(cube->transform().scale().x(), 2.0f);
+
+  // Neither is it when all of that is undone, or done again.
+  const size_t after = commands->cursorPosition();
+  while (commands->cursorPosition() > before)
+    commands->undo();
+  settle();
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 7.0f);
+  EXPECT_EQ(keysIn(*timeline, 0, "position").size(), 1u);
+  while (commands->cursorPosition() < after)
+    commands->redo();
+  settle();
+  EXPECT_FLOAT_EQ(cube->transform().position().x(), 7.0f);
+  EXPECT_GT(keysIn(*timeline, 0, "position").size(), 2u);
+}
+
 // An animation clip takes them as well, of all that its paths reach.
 TEST_F(PhTimelineModelTest, AutoKeyKeysInAnAnimationsClip) {
   const auto clip = clipAsset(positionClip(), "Wave");
@@ -1766,6 +1952,35 @@ TEST_F(PhTimelineModelTest, AutoKeyKeysInAnAnimationsClip) {
   settle();
   EXPECT_EQ(keysIn(clip->tracks(), "position"),
             (Keys{{0.0, 0.0}, {2.0, 10.0}}));
+}
+
+TEST_F(PhTimelineModelTest, ATimelineOfA2dSceneIsShown) {
+  auto flat = std::make_shared<PhScene2d>();
+  auto *sprite = flat->createNode("Sprite");
+  auto timeline = std::make_shared<PhTimelineComponent2d>();
+  flat->createNode("Show")->addComponent(timeline);
+  scene.reset();
+  ASSERT_TRUE(scenes->registerScene(sceneName, flat));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(flat->id());
+  model.setCommandServer(commands);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, flat->id(),
+                 std::vector<std::string>{timeline->node()->id()},
+                 PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  ASSERT_TRUE(model.hasTarget());
+  EXPECT_EQ(model.targetName(), "Show");
+  model.addTrack(PhTimelineTrackKind::Animation, "Sprite");
+  settle();
+  model.setTrackTarget(0, QString::fromStdString(sprite->id()));
+  settle();
+  model.addKey(0, "position");
+  settle();
+  ASSERT_EQ(timeline->timeline().tracks().size(), 1u);
+  EXPECT_TRUE(timeline->timeline().tracks()[0].keys("position"));
+  EXPECT_TRUE(model.previewing());
 }
 
 // Something that a Timeline elsewhere animates shows that one, so that it can
@@ -2082,7 +2297,7 @@ TEST_F(PhTimelineModelTest, ATextIsMovedByAnAnimationsClip) {
   auto animation = std::make_shared<PhAnimationLayerComponent>();
   animation->setAutoPlay(false);
   root->addComponent(animation);
-  animation->setClip(PhRef<PhAnimationClipResource>(clip));
+  animation->setClip(PhRef<PhAnimationResource>(clip));
   ASSERT_TRUE(scenes->registerScene(sceneName, composite));
   registered = true;
   runtime = scenes->findRuntimeForSceneId(composite->id());
@@ -2130,7 +2345,7 @@ TEST_F(PhTimelineModelTest, AMotionIsPutOnANodeAndInAnAnimationsClip) {
   auto *animation = static_cast<PhAnimationComponent3d *>(
       cube->createComponent("AnimationComponent3d"));
   animation->setAutoPlay(false);
-  animation->setClip(PhRef<PhAnimationClipResource>(clip));
+  animation->setClip(PhRef<PhAnimationResource>(clip));
   open();
   select(cube);
   ASSERT_TRUE(model.showsClip());

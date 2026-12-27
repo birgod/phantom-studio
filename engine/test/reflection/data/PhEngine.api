@@ -3552,13 +3552,14 @@ type Render.Warp2d
 type Resource.AiModelResource : Resource
   property fileBytes: unsigned long [readonly]
   property filePath: string [readonly]
-type Resource.AnimationClipResource : Resource
+type Resource.AnimationClipResource : AnimationResource
   constructor()
   property duration: double [s]
   property frameRate: FrameRate
   property length: double [s] [readonly] [transient]
   property loop: bool
   property tracks: List<AnimationTrack>
+type Resource.AnimationResource : Resource [abstract]
 type Resource.ArtNetTimecodeResource : DeviceResource
   constructor()
   property freewheel: double
@@ -3587,6 +3588,13 @@ type Resource.AudioPluginResource : Resource
   property status: Diagnostic [readonly]
   property values: Variant [transient]
   property windowOpen: bool [readonly] [transient]
+type Resource.BlendSpacePoint
+  constructor()
+  property clip: Ref<AnimationClipResource>
+  property position: Vector2f
+type Resource.BlendSpaceResource : AnimationResource
+  constructor()
+  property points: List<BlendSpacePoint>
 type Resource.BoardCalibratorResource : ProcedureResource [abstract]
   method sensorOptions() -> string
   property camera: Ref<SensorSourceResource>
@@ -5578,8 +5586,9 @@ type Scene2d.AnimationComponent2d : Component2d
   method playClip(name: string, fade: double = default) -> bool
   method stop() -> void
   property autoPlay: bool
-  property clip: Ref<AnimationClipResource>
-  property clips: List<Ref<AnimationClipResource>>
+  property blendPosition: Vector2f
+  property clip: Ref<AnimationResource>
+  property clips: List<Ref<AnimationResource>>
   property fade: double [s]
   property length: double [s] [readonly] [transient]
   property playing: bool [readonly] [transient]
@@ -5829,6 +5838,26 @@ type Scene2d.SpriteComponent2d : Component2d
   property sortingOrder: int
   property spacing: int [px]
   property texture: Ref<TextureResource>
+type Scene2d.TimelineComponent2d : Component2d
+  constructor()
+  method cue(time: double) -> void
+  method pause() -> void
+  method play() -> void
+  method stop() -> void
+  property autoPlay: bool
+  property chaseDevice: Ref<SensorSourceResource>
+  property chaseOffset: string
+  property chaseStatus: string [readonly] [transient]
+  property chaseTolerance: double
+  property followsMusic: bool
+  property lastMarker: string [readonly] [transient]
+  property loop: bool
+  property markerCount: long [readonly] [transient]
+  property playing: bool [readonly]
+  property recording: bool [transient]
+  property speed: double
+  property timeline: Timeline
+  property timelineResource: Ref<TimelineResource>
 type Scene2d.TransformGizmoComponent2d : Component2d
   constructor()
 type Scene2d.ViewControllerComponent2d : Component2d
@@ -5871,8 +5900,9 @@ type Scene3d.AnimationComponent3d : Component3d
   method playClip(name: string, fade: double = default) -> bool
   method stop() -> void
   property autoPlay: bool
-  property clip: Ref<AnimationClipResource>
-  property clips: List<Ref<AnimationClipResource>>
+  property blendPosition: Vector2f
+  property clip: Ref<AnimationResource>
+  property clips: List<Ref<AnimationResource>>
   property fade: double [s]
   property length: double [s] [readonly] [transient]
   property playing: bool [readonly] [transient]
@@ -7184,8 +7214,9 @@ type SceneComposite.AnimationLayerComponent : LayerComponent
   method playClip(name: string, fade: double = default) -> bool
   method stop() -> void
   property autoPlay: bool
-  property clip: Ref<AnimationClipResource>
-  property clips: List<Ref<AnimationClipResource>>
+  property blendPosition: Vector2f
+  property clip: Ref<AnimationResource>
+  property clips: List<Ref<AnimationResource>>
   property fade: double [s]
   property length: double [s] [readonly] [transient]
   property playing: bool [readonly] [transient]
@@ -8547,7 +8578,7 @@ enum TextureWrap: Repeat=0 ClampToEdge=1 MirroredRepeat=2
 enum TimecodeGeneratorSource: Internal=0 TimeOfDay=1 Transport=2 Timecode=3
 enum TimecodeRate: Fps_2398=0 Fps_24=1 Fps_25=2 Fps_2997_Drop=3 Fps_2997=4 Fps_30=5
 enum TimelineMarkerAction: None=0 Pause=1 Jump=2
-enum TimelineTrackKind: Animation=0 Audio=1 Media=2 Activation=3 Marker=4 Music=5 Timeline=6 Scene=7
+enum TimelineTrackKind: Animation=0 Audio=1 Media=2 Activation=3 Marker=4 Music=5 Timeline=6 Scene=7 AnimationClips=8
 enum ToneMapping: None=0 Reinhard=1 ACES=2
 enum TrackingMapView: Top=0 Around=1
 enum Transition: Cut=0 Crossfade=1 Dissolve=2 Wipe=3 Slide=4 Push=5 Iris=6 Dip=7 Pattern=8 Tiles=9 Zoom=10 Spin=11 Shrink=12 Hue=13

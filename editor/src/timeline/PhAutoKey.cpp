@@ -18,8 +18,10 @@
 #include <scene/PhAnimationPreview.hpp>
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneNode.hpp>
+#include <scene/PhTimelineHost.hpp>
 
 #include <algorithm>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -117,6 +119,31 @@ bool keyChange(PhTimeline &timeline, PhObject *owner, PhObject &object,
   return true;
 }
 
+bool isRecorded(PhObject &object, const std::string &property) {
+  if (!PhAnimationPreview::over(object))
+    return false;
+  const auto all = sceneOf(object)->collectObjects();
+  return std::ranges::any_of(all, [&](PhObject *each) {
+    const auto *timeline = PhTimelineHost::of(each);
+    return timeline && timeline->player().isRecorded(object, property);
+  });
+}
+
+// What is recorded is keys once that is over, and the scene has its own.
+std::unique_ptr<PhCommand> keepOwnOfRecorded(const PhCommand &done) {
+  auto keep = std::make_unique<PhCommandGroup>("Record");
+  std::set<std::pair<PhObject *, std::string>> seen;
+  done.forEachEdit([&](PhObject &object, const std::string &property,
+                       const PhVariant &, const PhVariant &own) {
+    // Of one that was set twice, what it was at first.
+    if (isRecorded(object, property) && seen.emplace(&object, property).second)
+      keep->add(PhAnimationPreview::keepOwnCommand(object, property, own));
+  });
+  if (keep->isEmpty())
+    return nullptr;
+  return keep;
+}
+
 } // namespace
 
 void PhAutoKey::aimAt(std::optional<Aim> aim) {
@@ -136,6 +163,8 @@ bool PhAutoKey::follows(PhObject &object, std::string_view property) {
 }
 
 std::unique_ptr<PhCommand> PhAutoKey::after(const PhCommand &done) {
+  if (auto keep = keepOwnOfRecorded(done))
+    return keep;
   const auto at = aim();
   if (!at)
     return nullptr;

@@ -16,7 +16,8 @@
 //
 // The first key of a property away from the beginning has one there too, of
 // what it was before: it goes from that to what it is now. Not while the
-// timeline plays, where recording is what makes keys.
+// timeline plays, where recording is what makes keys: an edit that is recorded
+// in a scene that stands still is then none of the scene.
 class PhAutoKey final : public PhCommandFollower {
 public:
   struct Aim {

@@ -35,6 +35,7 @@
 #include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <resource/ai/PhAiModelResource.hpp>
+#include <resource/animation/PhBlendSpaceResource.hpp>
 #include <resource/calibration/PhProjectorCalibratorResource.hpp>
 #include <resource/control/PhSnapshotsResource.hpp>
 #include <resource/control/PhTableResource.hpp>
@@ -2184,6 +2185,33 @@ TEST_F(PhPropertyEditsTest, ACueListHasRowsForEachOfItsCues) {
   apply(phMakeListValueEdit(&node, "cues", 0,
                             QVariantMap{{"member", "preset"}, {"ref", ""}}));
   EXPECT_FALSE(node.cues()[0].preset);
+}
+
+// A member that is a struct itself, held in place.
+TEST_F(PhPropertyEditsTest, APlaceInABlendSpaceIsEditedByItsNumbers) {
+  PhBlendSpaceResource space;
+  const auto apply = [&](const std::optional<PhScenePropertyEdit> &edit) {
+    ASSERT_TRUE(edit.has_value());
+    space.setProperty(edit->name, edit->value);
+  };
+  apply(phMakeListResizeEdit(&space, "points", true, -1));
+  apply(phMakeListValueEdit(
+      &space, "points", 0,
+      QVariantMap{{"member", "position"}, {"value", QVariantMap{{"x", 1.5}}}}));
+  apply(phMakeListValueEdit(
+      &space, "points", 0,
+      QVariantMap{{"member", "position"}, {"value", QVariantMap{{"y", 2.0}}}}));
+  ASSERT_EQ(space.points().size(), 1u);
+  EXPECT_EQ(space.points()[0].position, PhVector2f(1.5f, 2.0f));
+
+  auto *type = PhTypeRegistry::getType<PhBlendSpaceResource>();
+  const QVariantMap list =
+      rowNamed(phReflectedPropertiesFor(&space, type), "points");
+  ASSERT_EQ(list["value"].toList().size(), 1);
+  const QVariantMap place =
+      rowNamed(list["value"].toList()[0].toList(), "position");
+  EXPECT_EQ(place["typeName"].toString(), "Vector2f");
+  EXPECT_DOUBLE_EQ(place["value"].toMap()["x"].toDouble(), 1.5);
 }
 
 // The menu of a row adds it to what the project's snapshots keep, and takes

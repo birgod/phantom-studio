@@ -3,7 +3,7 @@
 #include "animation/PhAnimationClip.hpp"
 #include "core/PhSnapshot.hpp"
 #include "reflection/PhApi.hpp"
-#include "resource/PhResource.hpp"
+#include "resource/animation/PhAnimationResource.hpp"
 
 #include <memory>
 
@@ -19,13 +19,18 @@
  * own threads play it while it is edited, and a player sees that it was by the
  * clip being another one.
  */
-class PH_API PhAnimationClipResource : public PhResource {
+class PH_API PhAnimationClipResource : public PhAnimationResource {
 public:
   PhAnimationClipResource();
 
   // Never null.
   std::shared_ptr<const PhAnimationClip> clip() const { return _clip.get(); }
   void setClip(PhAnimationClip clip);
+
+  PhAnimationMix mixAt(const PhVector2f &) const override { return clip(); }
+  std::vector<PhAnimationMix::Clip> allClips() const override {
+    return {clip()};
+  }
 
   std::vector<PhAnimationTrack> tracks() const { return clip()->tracks(); }
   void setTracks(std::vector<PhAnimationTrack> tracks);

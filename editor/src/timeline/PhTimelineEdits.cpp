@@ -138,7 +138,8 @@ bool hasFrom(PhTimelineTrackKind kind) {
   return kind == PhTimelineTrackKind::Audio ||
          kind == PhTimelineTrackKind::Media ||
          kind == PhTimelineTrackKind::Music ||
-         kind == PhTimelineTrackKind::Timeline;
+         kind == PhTimelineTrackKind::Timeline ||
+         kind == PhTimelineTrackKind::AnimationClips;
 }
 
 bool trimClip(PhTimeline &timeline, int track, int clip, double start,

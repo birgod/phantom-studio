@@ -362,7 +362,7 @@ TEST(PhBvh, ImportsAsAStillFigureWithItsSkeletonAndTake) {
   EXPECT_NE(root->getComponent<PhBonesComponent3d>(), nullptr);
 
   PhAnimationPlayer player;
-  player.setClip(container->animations()[0].clip->clip());
+  player.setMix(container->animations()[0].clip->clip());
   player.setTime(0.0);
   player.evaluate(
       [&](const std::string &p) -> PhObject * { return root->findByPath(p); });
@@ -1377,7 +1377,7 @@ TEST(PhMotionRecorderComponent3d, WritesABvhThatComesBackAsTheSameMotion) {
             1e-5f);
 
   PhAnimationPlayer player;
-  player.setClip(container->animations()[0].clip->clip());
+  player.setMix(container->animations()[0].clip->clip());
   player.setTime(0.0);
   player.evaluate(
       [&](const std::string &p) -> PhObject * { return back->findByPath(p); });
@@ -1438,7 +1438,7 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
   recorder->updateNodeContent();
 
   PhAnimationPlayer player;
-  player.setClip(container->animations()[0].clip->clip());
+  player.setMix(container->animations()[0].clip->clip());
   const auto findNode = [&](const std::string &p) -> PhObject * {
     return character->findByPath(p);
   };
@@ -1478,7 +1478,7 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
   std::unique_ptr<PhNode3d> back(PhScene3dArchive::instantiateContainer(*take));
   ASSERT_NE(back, nullptr);
   PhAnimationPlayer replay;
-  replay.setClip(take->animations()[0].clip->clip());
+  replay.setMix(take->animations()[0].clip->clip());
   replay.setTime(0.0);
   replay.evaluate(
       [&](const std::string &p) -> PhObject * { return back->findByPath(p); });

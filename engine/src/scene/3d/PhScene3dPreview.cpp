@@ -335,7 +335,7 @@ bool PhScene3dPreview::openAnimation(
     animation = added.get();
     root->addComponent(std::move(added));
   }
-  animation->setClip(PhRef<PhAnimationClipResource>(std::move(clip)));
+  animation->setClip(PhRef<PhAnimationResource>(std::move(clip)));
   if (!_impl->setupScene(std::move(root)))
     return false;
   _impl->animation = animation;

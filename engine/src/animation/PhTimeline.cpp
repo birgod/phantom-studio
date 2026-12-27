@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 double PhTimelineClip::footprint() const {
@@ -44,6 +45,39 @@ void PhTimelineClip::reachTo(double local) {
     duration = std::max(duration, (local - from) / scale);
   if (animation.duration() > 0.0)
     animation.setDuration(std::max(animation.duration(), local));
+}
+
+std::vector<PhTimelineTrack::Shown>
+PhTimelineTrack::shownAt(double time) const {
+  const auto endOf = [](const PhTimelineClip &clip) {
+    const double length = clip.footprint();
+    return length > 0.0 ? clip.start + length
+                        : std::numeric_limits<double>::infinity();
+  };
+  std::vector<Shown> shown;
+  for (const PhTimelineClip &clip : clips)
+    if (clip.activeAt(time))
+      shown.push_back({&clip, 1.0});
+  std::ranges::stable_sort(shown, {},
+                           [](const Shown &each) { return each.clip->start; });
+  for (auto &[clip, weight] : shown) {
+    const double end = endOf(*clip);
+    double fadeIn = clip->fadeIn;
+    double fadeOut = clip->fadeOut;
+    for (const PhTimelineClip &other : clips) {
+      const double otherEnd = endOf(other);
+      if (other.start < clip->start && otherEnd > clip->start && otherEnd < end)
+        fadeIn = std::max(fadeIn, otherEnd - clip->start);
+      if (other.start > clip->start && other.start < end && otherEnd > end)
+        fadeOut = 0.0; // the other comes in over it
+    }
+    if (fadeIn > 0.0)
+      weight = std::min(weight, (time - clip->start) / fadeIn);
+    if (fadeOut > 0.0)
+      weight = std::min(weight, (end - time) / fadeOut);
+    weight = std::max(weight, 0.0);
+  }
+  return shown;
 }
 
 bool PhTimelineTrack::keys(const std::string &path) const {
@@ -239,11 +273,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Of a scene: the seconds all it plays comes in over, from the "
             "beginning of the clip. Two that cross are as loud together as "
-            "each alone.")
+            "each alone. Of an animation clip: those it comes in over what is "
+            "there without it.")
       .property("fadeOut", &PhTimelineClip::fadeOut)
       .meta(PhMeta::Description,
-            "Of a scene: the seconds all it plays goes out over, up to the end "
-            "of the clip.");
+            "Of a scene or an animation clip: the seconds it goes out over, up "
+            "to the end of the clip.");
 }
 
 PH_REGISTRATION {
@@ -259,6 +294,7 @@ PH_REGISTRATION {
       .value("Music", PhTimelineTrackKind::Music)
       .value("Timeline", PhTimelineTrackKind::Timeline)
       .value("Scene", PhTimelineTrackKind::Scene)
+      .value("AnimationClips", PhTimelineTrackKind::AnimationClips)
       .endEnum()
       .property("kind", &PhTimelineTrack::kind)
       .property("name", &PhTimelineTrack::name)

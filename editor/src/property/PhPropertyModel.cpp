@@ -3899,6 +3899,14 @@ static bool isShapedValue(const std::type_info &type) {
          type == typeid(PhAudioFilterCurve);
 }
 
+// What a member of a struct reads as -- itself, in place -- as the value it is.
+// Good for as long as the struct is.
+static PhVariant asValue(const PhVariant &member) {
+  return PhVariant::fromSharedPtr(
+      std::shared_ptr<void>(std::shared_ptr<void>(), member.rawPtr()),
+      &member.typeInfo());
+}
+
 QString phVariantTypeName(const PhVariant &v) {
   using VT = PhVariant::ValueType;
   switch (v.valueType()) {
@@ -3919,7 +3927,8 @@ QString phVariantTypeName(const PhVariant &v) {
     return "int";
   case VT::STRING:
     return "string";
-  case VT::OBJECT_SHARED: {
+  case VT::OBJECT_SHARED:
+  case VT::OBJECT_RAW: {
     const auto &ti = v.typeInfo();
     if (ti == typeid(PhColor))
       return "Color";
@@ -3993,6 +4002,8 @@ QVariant phVariantToQVariant(const PhVariant &v) {
     return QVariant(static_cast<int>(v.toInteger()));
   case VT::STRING:
     return QVariant(QString::fromStdString(v.toString()));
+  case VT::OBJECT_RAW:
+    return v.rawPtr() ? phVariantToQVariant(asValue(v)) : QVariant();
   case VT::OBJECT_SHARED: {
     const auto &ti = v.typeInfo();
     if (ti == typeid(PhColor)) {
@@ -5480,6 +5491,9 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
   case VT::STRING:
     outValue = value.toString().toStdString();
     return true;
+  case VT::OBJECT_RAW:
+    return current.rawPtr() &&
+           phVariantFromQVariant(asValue(current), value, outValue);
   case VT::OBJECT_SHARED: {
     const auto &ti = current.typeInfo();
     auto map = value.toMap();

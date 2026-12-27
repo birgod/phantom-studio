@@ -305,7 +305,7 @@ TEST(PhFootPlacementComponent3d, ARealRigDancesOverAStep) {
   feet->updateNodeContent(); // taken up at rest, as in the editor
 
   PhAnimationPlayer player;
-  player.setClip(container->animations()[0].clip->clip());
+  player.setMix(container->animations()[0].clip->clip());
   const auto findNode = [&](const std::string &p) -> PhObject * {
     return character->findByPath(p);
   };

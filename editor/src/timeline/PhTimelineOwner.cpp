@@ -9,16 +9,17 @@
 #include <reflection/PhVariant.hpp>
 #include <resource/PhResourceContainer.hpp>
 #include <resource/animation/PhAnimationClipResource.hpp>
+#include <resource/animation/PhBlendSpaceResource.hpp>
 #include <resource/animation/PhTimelineResource.hpp>
-#include <scene/3d/components/PhTimelineComponent3d.hpp>
 #include <scene/PhAnimationHost.hpp>
 #include <scene/PhAnimationPreview.hpp>
 #include <scene/PhComponent.hpp>
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneNode.hpp>
-#include <scene/composite/components/PhTimelineLayerComponent.hpp>
+#include <scene/PhTimelineHost.hpp>
 
 #include <algorithm>
+#include <utility>
 
 namespace PhTimelineOwner {
 
@@ -43,10 +44,7 @@ PhScene *sceneOf(PhObject *owner) {
 
 } // namespace
 
-bool isTimeline(PhObject *obj) {
-  return dynamic_cast<PhTimelineComponent3d *>(obj) ||
-         dynamic_cast<PhTimelineLayerComponent *>(obj);
-}
+bool isTimeline(PhObject *obj) { return PhTimelineHost::of(obj) != nullptr; }
 
 bool playsClips(PhObject *obj) {
   return dynamic_cast<PhAnimationHost *>(obj) ||
@@ -54,18 +52,38 @@ bool playsClips(PhObject *obj) {
 }
 
 std::shared_ptr<PhAnimationClipResource> clipOf(PhObject *obj) {
-  if (auto *host = dynamic_cast<PhAnimationHost *>(obj))
-    return host->current() ? host->current() : host->clip().shared();
+  if (auto *host = dynamic_cast<PhAnimationHost *>(obj)) {
+    if (auto clip = std::dynamic_pointer_cast<PhAnimationClipResource>(
+            host->current() ? host->current() : host->clip().shared()))
+      return clip;
+    const auto all = clipsOf(*host);
+    return all.empty() ? nullptr : all.front();
+  }
   if (auto *node = dynamic_cast<PhAnimationNode *>(obj))
     return node->clip().shared();
   return nullptr;
 }
 
+std::vector<std::shared_ptr<PhAnimationClipResource>>
+clipsOf(const PhAnimationHost &host) {
+  std::vector<std::shared_ptr<PhAnimationClipResource>> all;
+  const auto add = [&](std::shared_ptr<PhAnimationClipResource> clip) {
+    if (clip && std::ranges::find(all, clip) == all.end())
+      all.push_back(std::move(clip));
+  };
+  for (const auto &each : host.playableClips())
+    if (const auto *space =
+            dynamic_cast<const PhBlendSpaceResource *>(each.get()))
+      for (const PhBlendSpacePoint &point : space->points())
+        add(point.clip.shared());
+    else
+      add(std::dynamic_pointer_cast<PhAnimationClipResource>(each));
+  return all;
+}
+
 std::shared_ptr<PhTimelineResource> timelineAssetOf(PhObject *obj) {
-  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(obj))
-    return c3->timelineResource().shared();
-  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(obj))
-    return c2->timelineResource().shared();
+  if (auto *timeline = PhTimelineHost::of(obj))
+    return timeline->timelineResource().shared();
   return nullptr;
 }
 
@@ -83,10 +101,8 @@ PhObject *nodeOf(PhObject *obj) {
 PhTimeline timelineOf(PhObject *owner) {
   if (const auto asset = timelineAssetOf(owner))
     return *asset->timeline();
-  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
-    return c3->player().activeTimeline();
-  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
-    return c2->player().activeTimeline();
+  if (auto *timeline = PhTimelineHost::of(owner))
+    return timeline->player().activeTimeline();
   if (const auto clip = clipOf(owner))
     return PhClipTimeline::of(*clip->clip(),
                               dynamic_cast<PhAnimationHost *>(owner));
@@ -107,22 +123,20 @@ PhAnimationPreview *previewOf(PhObject *owner) {
 }
 
 void endPreview(PhScene &scene) {
-  PhObject *shown = scene.animationPreview().shown();
-  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(shown))
-    c3->pause();
-  else if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(shown))
-    c2->pause();
+  if (auto *timeline = PhTimelineHost::of(scene.animationPreview().shown()))
+    timeline->pause();
   scene.animationPreview().end();
 }
 
 void scrub(PhObject *owner, double time) {
-  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner)) {
-    c3->setTime(time);
-    c3->evaluateNow();
-  } else if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner)) {
-    c2->setTime(time);
-    c2->evaluateNow();
+  if (auto *timeline = PhTimelineHost::of(owner)) {
+    timeline->setTime(time);
+    timeline->evaluateNow();
   } else if (auto *host = dynamic_cast<PhAnimationHost *>(owner)) {
+    // Of a blend space the clip whose keys are shown.
+    if (const auto clip = clipOf(owner);
+        clip != host->current() && !host->playing())
+      host->show(clip);
     // Standing still, the scene is not to become what the clip has.
     if (canPreview(owner)) {
       sceneOf(owner)->animationPreview().show(*host, time);
@@ -134,10 +148,8 @@ void scrub(PhObject *owner, double time) {
 }
 
 bool playingOf(PhObject *owner) {
-  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
-    return c3->playing();
-  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
-    return c2->playing();
+  if (auto *timeline = PhTimelineHost::of(owner))
+    return timeline->playing();
   if (auto *host = dynamic_cast<PhAnimationHost *>(owner))
     return host->playing();
   if (auto *node = dynamic_cast<PhAnimationNode *>(owner))
@@ -146,14 +158,13 @@ bool playingOf(PhObject *owner) {
 }
 
 bool recordingOf(PhObject *owner) {
-  return isTimeline(owner) && owner->getProperty("recording").toBool();
+  const auto *timeline = PhTimelineHost::of(owner);
+  return timeline && timeline->recording();
 }
 
 double timeOf(PhObject *owner) {
-  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
-    return c3->time();
-  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
-    return c2->time();
+  if (auto *timeline = PhTimelineHost::of(owner))
+    return timeline->time();
   if (auto *host = dynamic_cast<PhAnimationHost *>(owner))
     return host->time();
   if (auto *node = dynamic_cast<PhAnimationNode *>(owner))
@@ -162,10 +173,8 @@ double timeOf(PhObject *owner) {
 }
 
 bool loopOf(PhObject *owner) {
-  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
-    return c3->loop();
-  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
-    return c2->loop();
+  if (auto *timeline = PhTimelineHost::of(owner))
+    return timeline->loop();
   const auto clip = clipOf(owner);
   return clip && clip->loop();
 }
@@ -205,12 +214,17 @@ PhObject *ownerOf(PhScene &scene, const std::string &objectId,
   for (PhComponent *component : selectedNode->nodeComponents())
     if (isTimeline(component))
       return component;
+  PhObject *shown = scene.findObjectById(shownId);
+  if (!isTimeline(shown) || !animates(scene, shown, selectedNode))
+    shown = nullptr;
+  // What is recorded is taken hold of while it is.
+  if (shown && recordingOf(shown))
+    return shown;
   for (PhSceneNode *node = selectedNode; node; node = node->parentNode())
     for (PhComponent *component : node->nodeComponents())
       if (playsClips(component))
         return component;
-  if (PhObject *shown = scene.findObjectById(shownId);
-      isTimeline(shown) && animates(scene, shown, selectedNode))
+  if (shown)
     return shown;
   for (PhObject *each : scene.collectObjects())
     if (isTimeline(each) && animates(scene, each, selectedNode))

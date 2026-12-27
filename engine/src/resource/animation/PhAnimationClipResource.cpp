@@ -55,7 +55,7 @@ PH_REGISTRATION {
                 "How the node that plays it and what is under it move. Keyed "
                 "in the Timeline panel, on a node that plays it.")
       .constructor<>()
-      .base<PhResource>()
+      .base<PhAnimationResource>()
       .typeMeta(PhMeta::Creatable)
       .typeMeta(PhMeta::Extensions, "anim")
       .typeMeta(PhMeta::AssetIcon, "keyframes")

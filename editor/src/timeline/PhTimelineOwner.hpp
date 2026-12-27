@@ -10,6 +10,7 @@
 #include <vector>
 
 class PhAnimationClipResource;
+class PhAnimationHost;
 class PhAnimationPreview;
 class PhObject;
 class PhScene;
@@ -35,8 +36,9 @@ struct Selected {
 // The owner behind a selection: the object itself when it is one, otherwise
 // the selected node's first Timeline component, its Animation, or that of the
 // nearest node above it: what is under an animated node is animated there. Else
-// a Timeline elsewhere that animates the node, the one shown before others. Of
-// several that are selected that of the active one, or else of another.
+// a Timeline elsewhere that animates the node, the one shown before others --
+// and before its Animation, for as long as it records. Of several that are
+// selected that of the active one, or else of another.
 PhObject *findOwner(PhScene &scene, const Selected &selected);
 
 // Whether `owner` can animate `object`, or does: a Timeline what it is on and
@@ -53,8 +55,11 @@ int trackOf(const PhTimeline &timeline, const PhObject &object,
 int trackFor(PhTimeline &timeline, PhObject *owner, PhObject &object,
              const std::string &path);
 
-// The clip shown of one that plays them: the one it is at.
+// The clip shown of one that plays them: the one it is at, or else its first.
 std::shared_ptr<PhAnimationClipResource> clipOf(PhObject *obj);
+// Those an Animation can play, the ones within its blend spaces among them.
+std::vector<std::shared_ptr<PhAnimationClipResource>>
+clipsOf(const PhAnimationHost &host);
 // The asset a Timeline component plays in place of its own.
 std::shared_ptr<PhTimelineResource> timelineAssetOf(PhObject *obj);
 // A clip that came with a model is made again from its file each time: what

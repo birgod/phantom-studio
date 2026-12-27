@@ -1,7 +1,7 @@
 #pragma once
 
 #include "animation/PhAnimationBinding.hpp"
-#include "animation/PhAnimationClip.hpp"
+#include "animation/PhAnimationMix.hpp"
 #include "core/PhTransport.hpp"
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
@@ -12,7 +12,7 @@
 #include <string>
 
 /**
- * @brief Plays a clip on what a host finds for its paths
+ * @brief Plays a clip, or a mix of some, on what a host finds for its paths
  *
  * advance() moves the playhead, evaluate() writes what the clip has there. It
  * knows of no scene and no asset: PhAnimationHost is what a component is, and a
@@ -20,20 +20,16 @@
  */
 class PH_API PhAnimationPlayer {
 public:
-  using Clip = std::shared_ptr<const PhAnimationClip>;
-
-  PhAnimationPlayer();
-
-  // Never null.
-  const Clip &clip() const { return _clip; }
+  const PhAnimationMix &mix() const { return _mix; }
   // In place of the one there is, the playhead staying: another version of it,
-  // as edited.
-  void setClip(Clip clip);
+  // as edited. Weighed otherwise, it is as far through it as it was, which is
+  // another time.
+  void setMix(PhAnimationMix mix);
   void setClip(PhAnimationClip clip);
   // Goes to another, from its beginning. The one before plays on under it for
   // `fade` seconds and gives way; what only the new one moves goes there from
   // where it is.
-  void changeTo(Clip clip, double fade = 0.0);
+  void changeTo(PhAnimationMix mix, double fade = 0.0);
   bool isFading() const { return _fade > 0.0; }
 
   // One that ended begins again.
@@ -47,7 +43,7 @@ public:
   void setTime(double time) { _time = time; }
   double speed() const { return _speed; }
   void setSpeed(double speed) { _speed = speed; }
-  double duration() const { return _clip->effectiveDuration(); }
+  double duration() const { return _mix.length(); }
 
   // True when that brought it to its end, where it stays.
   bool advance(double deltaTime);
@@ -55,14 +51,21 @@ public:
   using Write =
       std::function<void(const PhAnimationBinding &, const PhVariant &)>;
   void evaluate(const PhAnimationNodeFinder &findNode, const Write &write = {});
+  // The same of any mix at a time, the playhead staying as it is.
+  using Told = std::function<void(const PhAnimationBinding &,
+                                  const PhAnimationTrack &, const PhVariant &)>;
+  void sample(const PhAnimationMix &mix, double time,
+              const PhAnimationNodeFinder &findNode, const Told &told);
+  // What the binding of `track` has now, as its own copy.
+  static PhVariant valueNow(const PhAnimationTrack &track,
+                            const PhAnimationBinding &binding);
 
 private:
   void endFade();
-  // What the binding of `path` has now, as its own copy.
-  PhVariant valueNow(const PhAnimationTrack &track,
-                     const PhAnimationBinding &binding) const;
+  PhAnimationBinding &bindingOf(const PhAnimationTrack &track,
+                                const PhAnimationNodeFinder &findNode);
 
-  Clip _clip;
+  PhAnimationMix _mix;
   std::map<std::string, PhAnimationBinding> _bindings; // by path
   double _time = 0.0;
   double _speed = 1.0;
@@ -71,7 +74,7 @@ private:
   // While one gives way to another.
   double _fade = 0.0; // how long that takes; 0 when none does
   double _faded = 0.0;
-  Clip _before; // null when it was a fade itself that was left
+  PhAnimationMix _before; // empty when it was a fade itself that was left
   double _beforeTime = 0.0;
   // What each path had as the fade began, read by the evaluate after it.
   std::map<std::string, PhVariant> _held;

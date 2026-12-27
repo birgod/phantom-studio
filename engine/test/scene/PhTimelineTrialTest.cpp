@@ -5,9 +5,13 @@
 #include <command/PhCommandServer.hpp>
 #include <core/PhTransport.hpp>
 #include <math/PhVector.hpp>
+#include <scene/2d/PhNode2d.hpp>
+#include <scene/2d/PhScene2d.hpp>
+#include <scene/2d/components/PhTimelineComponent2d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhTimelineComponent3d.hpp>
+#include <scene/PhAnimationPreview.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/composite/PhLayer.hpp>
@@ -289,4 +293,59 @@ TEST_F(PhTimelineTrialTest, OnALayerItPlaysToo) {
     return !component->playing();
   }));
   EXPECT_FLOAT_EQ(layer->position().x(), 10.0f);
+}
+
+// In a 2D scene, where one timeline plays another as well.
+TEST_F(PhTimelineTrialTest, OnA2dNodeItPlaysToo) {
+  auto flat = std::make_shared<PhScene2d>();
+  auto *moved = flat->createNode("Moved");
+  const auto add = [&](const char *name, const PhTimeline &tl) {
+    auto component = std::make_shared<PhTimelineComponent2d>();
+    component->setAutoPlay(false);
+    component->setTimeline(tl);
+    flat->createNode(name)->addComponent(component);
+    return component;
+  };
+  PhTimeline tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Animation);
+  track.target = moved->id();
+  track.clips.emplace_back().animation = slide("position", "Vector2f");
+  const auto part = add("Part", tl);
+  PhTimeline whole;
+  auto &clip =
+      whole.addTrack(PhTimelineTrackKind::Timeline).clips.emplace_back();
+  clip.start = 1.0;
+  clip.duration = 1.0;
+  clip.reference = part->node()->id();
+  const auto show = add("Show", whole);
+  open(flat);
+  for (const auto &each : {part, show})
+    each->player().setClock([this] { return clock; });
+
+  show->setTime(1.5);
+  show->evaluateNow();
+  EXPECT_NEAR(moved->position().x(), 5.0f, 1e-3f);
+  flat->animationPreview().end();
+  EXPECT_FLOAT_EQ(moved->position().x(), 0.0f);
+
+  show->setTime(0.0);
+  show->play();
+  runtime->flush();
+  EXPECT_TRUE(flat->hasLiveContent());
+  pass(1.5);
+  EXPECT_NEAR(moved->position().x(), 5.0f, 0.6f);
+  show->stop();
+  pass(0.1);
+  EXPECT_FLOAT_EQ(moved->position().x(), 0.0f);
+
+  runtime->start();
+  for (const auto &each : {part, show})
+    each->player().setClock([this] { return clock; });
+  show->play();
+  for (int i = 0; i < 30; ++i) {
+    clock += 0.1;
+    runtime->flush();
+    flat->update(0.1);
+  }
+  EXPECT_FLOAT_EQ(moved->position().x(), 10.0f);
 }

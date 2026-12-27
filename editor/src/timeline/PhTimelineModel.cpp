@@ -28,10 +28,10 @@
 #include <math/PhTween.hpp>
 #include <reflection/PhVariant.hpp>
 #include <resource/animation/PhAnimationClipResource.hpp>
+#include <resource/animation/PhBlendSpaceResource.hpp>
 #include <resource/animation/PhTimelineResource.hpp>
 #include <scene/3d/components/PhAudioSourceComponent3d.hpp>
 #include <scene/3d/components/PhMediaPlayerComponent3d.hpp>
-#include <scene/3d/components/PhTimelineComponent3d.hpp>
 #include <scene/PhAnimationHost.hpp>
 #include <scene/PhAnimationPreview.hpp>
 #include <scene/PhComponent.hpp>
@@ -42,10 +42,10 @@
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/PhSceneTransport.hpp>
+#include <scene/PhTimelineHost.hpp>
 #include <scene/composite/components/PhAudioPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhLottieLayerComponent.hpp>
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
-#include <scene/composite/components/PhTimelineLayerComponent.hpp>
 
 #include <QClipboard>
 #include <QCursor>
@@ -98,10 +98,8 @@ std::optional<PhTimeline> copiedKeys() {
 }
 
 template <typename F> void transportOf(PhObject *owner, F &&f) {
-  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
-    f(*c3);
-  else if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
-    f(*c2);
+  if (auto *timeline = PhTimelineHost::of(owner))
+    f(*timeline);
   else if (auto *host = dynamic_cast<PhAnimationHost *>(owner))
     f(*host);
 }
@@ -124,13 +122,15 @@ QString kindName(PhTimelineTrackKind kind) {
     return QStringLiteral("Timeline");
   case PhTimelineTrackKind::Scene:
     return QStringLiteral("Scene");
+  case PhTimelineTrackKind::AnimationClips:
+    return QStringLiteral("Animation Clips");
   }
   return {};
 }
 
 // Which candidate list a track kind picks its clips from; empty when its clips
 // point at no object (Animation embeds its keys and names its object on the
-// track, a Marker is a name).
+// track, a Marker is a name) or at what the track's own target has.
 QString candidateKey(PhTimelineTrackKind kind) {
   switch (kind) {
   case PhTimelineTrackKind::Audio:
@@ -236,11 +236,8 @@ int trackForKeys(PhScene &scene, PhObject *owner, PhTimeline &timeline,
 }
 
 const PhTimelinePlayer *playerOf(PhObject *obj) {
-  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(obj))
-    return &c3->player();
-  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(obj))
-    return &c2->player();
-  return nullptr;
+  const auto *timeline = PhTimelineHost::of(obj);
+  return timeline ? &timeline->player() : nullptr;
 }
 
 // Whether a clip of `owner`'s timeline can play `obj`: another timeline, that
@@ -273,7 +270,7 @@ QVariantList scenesFor(const PhScene &scene) {
 // `variables` are the project's Variables assets, as the pickers list them.
 QVariantMap candidatesOf(PhScene &scene, PhObject *owner,
                          const QVariantList &variables) {
-  QVariantList audio, media, nodes, timelines, objects;
+  QVariantList audio, media, nodes, timelines, animations, objects;
   for (PhObject *obj : scene.collectObjects()) {
     if (!obj || isEditorObject(obj))
       continue;
@@ -300,6 +297,9 @@ QVariantMap candidatesOf(PhScene &scene, PhObject *owner,
         entry["duration"] = playerLength(obj);
         timelines.push_back(entry);
       }
+    } else if (dynamic_cast<PhAnimationHost *>(obj)) {
+      entry["duration"] = 0.0;
+      animations.push_back(entry);
     } else if (dynamic_cast<PhSceneNode *>(obj)) {
       // The scene lists no root, so every node here is one a person made.
       entry["duration"] = 0.0;
@@ -314,6 +314,7 @@ QVariantMap candidatesOf(PhScene &scene, PhObject *owner,
   std::sort(media.begin(), media.end(), byName);
   std::sort(nodes.begin(), nodes.end(), byName);
   std::sort(timelines.begin(), timelines.end(), byName);
+  std::sort(animations.begin(), animations.end(), byName);
   QVariantList scenes = scenesFor(scene);
   std::sort(scenes.begin(), scenes.end(), byName);
   for (const QVariant &asset : variables) {
@@ -327,6 +328,7 @@ QVariantMap candidatesOf(PhScene &scene, PhObject *owner,
   out["media"] = media;
   out["nodes"] = nodes;
   out["timelines"] = timelines;
+  out["animations"] = animations;
   out["scenes"] = scenes;
   out["objects"] = objects;
   return out;
@@ -483,6 +485,25 @@ double playedPerSecond(PhScene &scene, const PhTimeline &tl,
   return std::max(speed, 1e-3) * scale;
 }
 
+double lengthOf(PhAnimationResource &clip, const PhAnimationHost &host) {
+  if (!clip.isLoaded())
+    clip.load();
+  return clip.mixAt(host.blendPosition()).length();
+}
+
+// What a clip of an Animation Clips track can play, of its target.
+QVariantList playableOf(const PhAnimationHost &host) {
+  QVariantList out;
+  for (const PhAnimationHost::Clip &each : host.playableClips()) {
+    QVariantMap entry;
+    entry["id"] = QString::fromStdString(each->id());
+    entry["name"] = QString::fromStdString(each->name());
+    entry["duration"] = lengthOf(*each, host);
+    out.push_back(entry);
+  }
+  return out;
+}
+
 QVariantList buildTracks(PhScene &scene, PhObject *owner,
                          const PhTimeline &tl) {
   QVariantList out;
@@ -490,6 +511,10 @@ QVariantList buildTracks(PhScene &scene, PhObject *owner,
   const auto shownClip = clipOf(owner);
   for (const auto &track : tl.tracks()) {
     const bool pointsAtObject = !candidateKey(track.kind).isEmpty();
+    const bool isOfClips = track.kind == PhTimelineTrackKind::AnimationClips;
+    PhObject *animated =
+        isOfClips ? scene.findObjectById(track.target) : nullptr;
+    const PhAnimationHost *playing = PhAnimationHost::of(animated);
     const QVariantList scenes = track.kind == PhTimelineTrackKind::Scene
                                     ? scenesFor(scene)
                                     : QVariantList{};
@@ -524,6 +549,17 @@ QVariantList buildTracks(PhScene &scene, PhObject *owner,
             label = m["name"].toString();
             missing = false;
           }
+      } else if (isOfClips) {
+        cm["fadeIn"] = clip.fadeIn;
+        cm["fadeOut"] = clip.fadeOut;
+        const auto its =
+            playing ? playing->findPlayable(clip.reference) : nullptr;
+        if (its) {
+          label = QString::fromStdString(its->name());
+          // As the choices have it: it may be named by its name.
+          cm["reference"] = QString::fromStdString(its->id());
+        }
+        missing = !its;
       } else if (pointsAtObject && !clip.reference.empty()) {
         PhObject *obj = scene.findObjectById(clip.reference);
         if (obj)
@@ -562,7 +598,19 @@ QVariantList buildTracks(PhScene &scene, PhObject *owner,
     tm["record"] = track.record;
     tm["clips"] = clips;
     tm["target"] = QString::fromStdString(track.target);
-    if (track.kind == PhTimelineTrackKind::Animation) {
+    if (isOfClips) {
+      if (playing) {
+        tm["note"] = QStringLiteral("→ ") + displayName(animated);
+        tm["candidates"] = playableOf(*playing);
+      } else {
+        tm["note"] = track.target.empty()
+                         ? QObject::tr("No target: drop an Animation here")
+                         : QObject::tr("⚠ missing: %1")
+                               .arg(QString::fromStdString(track.target));
+        tm["noteWarns"] = true;
+        tm["targetMissing"] = !track.target.empty();
+      }
+    } else if (track.kind == PhTimelineTrackKind::Animation) {
       PhObject *target = targetOf(scene, track.target);
       // Under its name, what it animates.
       const bool isOfClip = shownClip != nullptr;
@@ -651,15 +699,27 @@ replaceClip(PhAnimationHost &host, PhObject &component,
             const std::shared_ptr<PhAnimationClipResource> &from,
             const std::shared_ptr<PhAnimationClipResource> &resource) {
   std::vector<PhScenePropertyEdit> edits;
-  if (host.clip().shared() == from)
+  const PhAnimationHost::Clip before = from;
+  if (host.clip().shared() == before)
     if (auto edit = phMakeRefEdit(&component, "clip", resource->id(), resource))
       edits.push_back(std::move(*edit));
   auto clips = host.clips();
-  if (std::ranges::find(clips, from) != clips.end()) {
-    std::ranges::replace(clips, from, resource);
+  if (std::ranges::find(clips, before) != clips.end()) {
+    std::ranges::replace(clips, before, PhAnimationHost::Clip(resource));
     edits.push_back({PhRef<PhObject>(&component), "clips",
                      PhVariant(std::make_shared<decltype(clips)>(clips))});
   }
+  for (const auto &each : host.playableClips())
+    if (auto *space = dynamic_cast<PhBlendSpaceResource *>(each.get())) {
+      auto points = space->points();
+      for (PhBlendSpacePoint &point : points)
+        if (point.clip.shared() == from)
+          point.clip = resource;
+      if (points != space->points())
+        edits.push_back(
+            {PhRef<PhObject>(space), "points",
+             PhVariant(std::make_shared<decltype(points)>(points))});
+    }
   return edits;
 }
 
@@ -826,14 +886,13 @@ void PhTimelineModel::runAndSnapshot(
         snapshot.showsClip = true;
         snapshot.clipId = QString::fromStdString(clip->id());
         snapshot.readOnly = isImported(*clip);
-        const auto all =
-            host ? host->playableClips() : std::vector<PhAnimationHost::Clip>{};
-        for (const auto &each : all) {
-          QVariantMap entry;
-          entry["id"] = QString::fromStdString(each->id());
-          entry["name"] = QString::fromStdString(each->name());
-          snapshot.clips.push_back(entry);
-        }
+        if (host)
+          for (const auto &each : clipsOf(*host)) {
+            QVariantMap entry;
+            entry["id"] = QString::fromStdString(each->id());
+            entry["name"] = QString::fromStdString(each->name());
+            snapshot.clips.push_back(entry);
+          }
       }
       snapshot.targetable = isTimeline(owner) || host;
       const PhTimeline tl = timelineOf(owner);
@@ -860,14 +919,10 @@ void PhTimelineModel::runAndSnapshot(
       snapshot.beatsPerBar = tl.beatsPerBar();
       snapshot.beatUnit = tl.beatUnit();
       snapshot.firstBar = tl.firstBar();
-      if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner)) {
-        snapshot.timecodeOffset = c3->chaseOffset();
-        snapshot.chasing = c3->player().chasing();
-        snapshot.chaseStatus = QString::fromStdString(c3->chaseStatus());
-      } else if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner)) {
-        snapshot.timecodeOffset = c2->chaseOffset();
-        snapshot.chasing = c2->player().chasing();
-        snapshot.chaseStatus = QString::fromStdString(c2->chaseStatus());
+      if (const auto *timeline = PhTimelineHost::of(owner)) {
+        snapshot.timecodeOffset = timeline->chaseOffset();
+        snapshot.chasing = timeline->player().chasing();
+        snapshot.chaseStatus = QString::fromStdString(timeline->chaseStatus());
       }
     }
 
@@ -1134,17 +1189,17 @@ void PhTimelineModel::stop() {
 
 void PhTimelineModel::setRecording(bool recording) {
   runAndSnapshot([recording](PhScene &, PhObject *owner) {
-    if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
-      c3->setRecording(recording);
-    else if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
-      c2->setRecording(recording);
+    if (auto *timeline = PhTimelineHost::of(owner))
+      timeline->setRecording(recording);
   });
 }
 
-void PhTimelineModel::addTrack(PhTimelineTrackKind kind, const QString &name) {
+void PhTimelineModel::addTrack(PhTimelineTrackKind kind, const QString &name,
+                               const QString &target) {
   const std::string n = name.toStdString();
-  postTimelineEdit([kind, n](PhScene &, PhTimeline &tl) {
-    tl.addTrack(kind, n);
+  const std::string of = target.toStdString();
+  postTimelineEdit([kind, n, of](PhScene &, PhTimeline &tl) {
+    tl.addTrack(kind, n).target = of;
     return true;
   });
 }
@@ -1217,6 +1272,14 @@ void PhTimelineModel::addClip(int track, double start, double duration,
             for (const auto &entry : PhSceneBoard::scenes())
               if (entry.id == ref && entry.duration > 0.0)
                 clip.duration = entry.duration;
+          } else if (target.kind == PhTimelineTrackKind::AnimationClips) {
+            const auto *host =
+                PhAnimationHost::of(scene.findObjectById(target.target));
+            const auto its = host ? host->findPlayable(ref) : nullptr;
+            clip.duration = its ? lengthOf(*its, *host) : 0.0;
+            // A pose has no length.
+            if (clip.duration <= 0.0)
+              clip.duration = kDefaultActivationLength;
           } else if (target.kind == PhTimelineTrackKind::Activation ||
                      target.kind == PhTimelineTrackKind::Music ||
                      target.kind == PhTimelineTrackKind::Animation) {
@@ -1649,7 +1712,7 @@ void PhTimelineModel::chooseClip(const QString &id) {
         auto *host = dynamic_cast<PhAnimationHost *>(owner);
         if (!host)
           return;
-        for (const auto &clip : host->playableClips())
+        for (const auto &clip : clipsOf(*host))
           if (clip->id() == id) {
             if (host->playing()) {
               host->playClip(id);
@@ -1782,9 +1845,8 @@ void PhTimelineModel::showAsset(const std::shared_ptr<PhResource> &asset) {
   auto &scenes = PhEditor::engine().getSubsystem<PhSceneServer>();
   const auto plays = [&](PhObject *obj) {
     if (auto *host = dynamic_cast<PhAnimationHost *>(obj))
-      return std::ranges::any_of(host->playableClips(), [&](const auto &clip) {
-        return clip == asset;
-      });
+      return std::ranges::any_of(
+          clipsOf(*host), [&](const auto &clip) { return clip == asset; });
     return obj && (timelineAssetOf(obj) == asset || clipOf(obj) == asset);
   };
   const auto show = [&](PhObject *obj) {
@@ -2009,9 +2071,16 @@ void PhTimelineModel::addClipActions(QMenu &menu, int track, double time) {
     return;
   }
 
-  const QVariantList candidates = candidatesFor(static_cast<int>(kind));
+  const QVariantList candidates = kind == PhTimelineTrackKind::AnimationClips
+                                      ? t["candidates"].toList()
+                                      : candidatesFor(static_cast<int>(kind));
   if (candidates.isEmpty()) {
-    menu.addAction(kind == PhTimelineTrackKind::Activation
+    menu.addAction(kind == PhTimelineTrackKind::AnimationClips
+                       ? t["noteWarns"].toBool()
+                             ? tr("No Animation to play clips: set a target "
+                                  "first")
+                             : tr("The Animation has no clips")
+                   : kind == PhTimelineTrackKind::Activation
                        ? tr("No nodes in this scene")
                    : kind == PhTimelineTrackKind::Timeline
                        ? tr("No other timelines in this scene to play")
@@ -2219,6 +2288,16 @@ void PhTimelineModel::showAddTrackMenu() {
   };
   using enum PhTimelineTrackKind;
   offer(tr("Animation"), Animation, "Animation");
+  QMenu *clips = menu->addMenu(tr("Animation Clips"));
+  const QVariantList animations = _snapshot.candidates["animations"].toList();
+  if (animations.isEmpty())
+    clips->addAction(tr("No Animations in this scene"))->setEnabled(false);
+  for (const QVariant &each : animations) {
+    const QVariantMap m = each.toMap();
+    clips->addAction(m["name"].toString(), this, [this, m] {
+      addTrack(AnimationClips, m["name"].toString(), m["id"].toString());
+    });
+  }
   offer(tr("Audio"), Audio, "Audio");
   offer(tr("Media"), Media, "Media");
   offer(tr("Activation"), Activation, "Activation");
@@ -2244,26 +2323,31 @@ void PhTimelineModel::openTrackMenu(int track) {
 
   auto *menu = new QMenu(qobject_cast<QWidget *>(QObject::parent()));
   menu->setAttribute(Qt::WA_DeleteOnClose);
-  if (static_cast<PhTimelineTrackKind>(t["kind"].toInt()) ==
-      PhTimelineTrackKind::Animation) {
-    // What the track animates, and which of its properties.
-    const QString current = t["target"].toString();
-    if (_snapshot.targetable) {
-      QMenu *targets = menu->addMenu(tr("Target"));
-      const QVariantList objects = _snapshot.candidates["objects"].toList();
-      if (objects.isEmpty())
-        targets->addAction(tr("No objects in this scene"))->setEnabled(false);
-      for (const QVariant &o : objects) {
-        const QVariantMap m = o.toMap();
-        const QString id = m["id"].toString();
-        QAction *a =
-            targets->addAction(m["name"].toString(), this, [this, track, id] {
-              setTrackTarget(track, id);
-            });
-        a->setCheckable(true);
-        a->setChecked(id == current);
-      }
+  const auto kind = static_cast<PhTimelineTrackKind>(t["kind"].toInt());
+  const QString current = t["target"].toString();
+  const auto addTargets = [&](const char *key, const QString &none) {
+    QMenu *targets = menu->addMenu(tr("Target"));
+    const QVariantList objects = _snapshot.candidates[key].toList();
+    if (objects.isEmpty())
+      targets->addAction(none)->setEnabled(false);
+    for (const QVariant &o : objects) {
+      const QVariantMap m = o.toMap();
+      const QString id = m["id"].toString();
+      QAction *a =
+          targets->addAction(m["name"].toString(), this,
+                             [this, track, id] { setTrackTarget(track, id); });
+      a->setCheckable(true);
+      a->setChecked(id == current);
     }
+  };
+  if (kind == PhTimelineTrackKind::AnimationClips) {
+    addTargets("animations", tr("No Animations in this scene"));
+    menu->addSeparator();
+  }
+  if (kind == PhTimelineTrackKind::Animation) {
+    // What the track animates, and which of its properties.
+    if (_snapshot.targetable)
+      addTargets("objects", tr("No objects in this scene"));
 
     QMenu *add = menu->addMenu(tr("Add Property"));
     const QVariantList animatable = t["animatable"].toList();

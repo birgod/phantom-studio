@@ -185,8 +185,11 @@ TEST_P(PhNestedTimelineTest, ItIsShownWhereThePlayheadIsPut) {
   put(-1.0);
   show.setTime(5.5);
   show.evaluate(&scene);
+  EXPECT_NEAR(x(), 5.0, 1e-3) << "as the one before left it";
+  put(-1.0);
+  show.evaluate(&scene);
   look();
-  EXPECT_NEAR(x(), -1.0, 1e-6);
+  EXPECT_NEAR(x(), -1.0, 1e-6) << "somebody else's now";
 }
 
 TEST_P(PhNestedTimelineTest, OneAfterAnotherMoveTheSameThing) {

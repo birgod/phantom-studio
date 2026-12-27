@@ -2,20 +2,17 @@
 
 #include "core/PhObjectRegistry.hpp"
 #include "core/PhTransportProvider.hpp"
-#include "scene/3d/PhComponent3d.hpp"
-#include "scene/3d/PhNode3d.hpp"
+#include "scene/PhComponent.hpp"
 #include "scene/PhScene.hpp"
-#include "scene/composite/PhLayer.hpp"
-#include "scene/composite/PhLayerComponent.hpp"
+#include "scene/PhSceneNode.hpp"
 
 PhTransport *phFindTransport(PhObject *object) {
   PhTransportProvider *provider = dynamic_cast<PhTransportProvider *>(object);
-  if (!provider)
-    if (auto *node = dynamic_cast<PhLayer *>(object))
-      provider = node->getComponent<PhTransportProvider>();
-  if (!provider)
-    if (auto *node = dynamic_cast<PhNode3d *>(object))
-      provider = node->getComponent<PhTransportProvider>();
+  if (const auto *node =
+          provider ? nullptr : dynamic_cast<const PhSceneNode *>(object))
+    for (PhComponent *component : node->nodeComponents())
+      if ((provider = dynamic_cast<PhTransportProvider *>(component)))
+        break;
   return provider ? provider->transport() : nullptr;
 }
 

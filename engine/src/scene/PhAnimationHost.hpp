@@ -6,10 +6,11 @@
 #include "core/PhSignal.hpp"
 #include "reflection/PhApi.hpp"
 #include "reflection/PhReflection.hpp"
-#include "resource/animation/PhAnimationClipResource.hpp"
+#include "resource/animation/PhAnimationResource.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/PhSceneNode.hpp"
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -26,6 +27,7 @@ struct PhAnimationFinished {
  * Plays animation clips on its node and what is under it: `clip`, the one it
  * is set to, and any of `clips` by name, going over from one to the next. When
  * to play which is somebody else's to say -- a script, a graph's State Machine.
+ * A blend space is played as a clip is, at `blendPosition`.
  *
  * A clip names what it moves from here (PhAnimationBinding): "Body/Head" is a
  * node below, "Body/Head#RendererComponent" that node's component of the type,
@@ -33,14 +35,17 @@ struct PhAnimationFinished {
  */
 class PH_API PhAnimationHost {
 public:
-  using Clip = std::shared_ptr<PhAnimationClipResource>;
+  using Clip = std::shared_ptr<PhAnimationResource>;
 
   virtual ~PhAnimationHost();
 
-  PhRef<PhAnimationClipResource> clip() const {
-    return PhRef<PhAnimationClipResource>(_clip);
+  // The one that `object` is, or that is on the node it is; null for another.
+  static PhAnimationHost *of(PhObject *object);
+
+  PhRef<PhAnimationResource> clip() const {
+    return PhRef<PhAnimationResource>(_clip);
   }
-  void setClip(PhRef<PhAnimationClipResource> clip);
+  void setClip(PhRef<PhAnimationResource> clip);
   std::vector<Clip> clips() const { return _clips; }
   void setClips(std::vector<Clip> clips);
   // `clip` and then the others of `clips`, each once and none missing.
@@ -52,6 +57,9 @@ public:
   void setSpeed(double speed);
   double fade() const { return _fade; }
   void setFade(double seconds);
+  // Where it is in a blend space.
+  const PhVector2f &blendPosition() const { return _blendPosition; }
+  void setBlendPosition(const PhVector2f &position);
 
   bool playing() const { return _player.playing(); }
   // The one that plays, or is stopped or paused in.
@@ -75,6 +83,20 @@ public:
   void show(Clip clip);
   // Writes what the clip has at the playhead now (a scrub, a test).
   void evaluateNow();
+  // Has it play these in the place of what it would: each over the one before,
+  // with so much of a say, and all over what it plays by itself -- or, when it
+  // plays nothing, over how things were without. Only up to its next update:
+  // who directs it (a timeline) does so each time. What it plays by itself goes
+  // on underneath.
+  struct Directed {
+    Clip clip;
+    double time = 0.0;
+    double weight = 1.0;
+  };
+  void direct(const std::vector<Directed> &played,
+              const PhAnimationPlayer::Write &write);
+  // That one of `playableClips`, by its id or name.
+  Clip findPlayable(const std::string &name) const;
   // Tells `write` what its clip has at `time` instead (PhAnimationPreview).
   void sample(double time, const PhAnimationPlayer::Write &write);
 
@@ -100,15 +122,21 @@ private:
   void changeTo(const Clip &clip, double fade);
   // Takes up an edit of the clip that plays. True when there was one.
   bool refresh();
+  // What was there before it was directed.
+  PhVariant withoutIt(const PhAnimationTrack &track,
+                      const PhAnimationBinding &binding);
 
   PhAnimationPlayer _player;
   Clip _clip;
   std::vector<Clip> _clips;
   Clip _current;
   double _fade = 0.0;
+  PhVector2f _blendPosition{0.0f, 0.0f};
   bool _autoPlay = true;
   // The playhead was put somewhere, and nothing is written there yet.
   bool _isPlaced = false;
+  bool _isDirected = false;                  // since the last update
+  std::map<std::string, PhVariant> _without; // by path
   PhSignal<PhAnimationFinished> _finished;
 };
 
@@ -159,6 +187,9 @@ template <typename T> void phRegisterAnimationHost(PhType<T> &type) {
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "How long it takes from one clip to another.")
+      .property("blendPosition", &T::blendPosition, &T::setBlendPosition)
+      .meta(PhMeta::Description,
+            "Where in a Blend Space it is, when that is what it plays.")
       .readOnlyProperty("playing", &T::playing)
       .meta(PhMeta::Transient)
       .readOnlyProperty("playingClip", &T::playingClip)

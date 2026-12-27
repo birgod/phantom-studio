@@ -98,7 +98,8 @@ TEST(PhAnimationPlayerTest, WhatTheFirstDidNotMoveComesFromWhereItIs) {
 // Halfway between two rotations is a rotation: the numbers of the two may be
 // of opposite signs, and their mean then nothing at all.
 TEST(PhAnimationPlayerTest, ARotationTurnsAsItFades) {
-  const auto turned = [](float angle, float sign) {
+  const auto turned = [](float angle,
+                         float sign) -> std::shared_ptr<const PhAnimationClip> {
     const PhQuaternionf q(PhVector3f::UnitY(), angle);
     auto clip = std::make_shared<PhAnimationClip>();
     PhAnimationTrack &track = clip->track("rotation", "Quaternionf");

@@ -1,12 +1,15 @@
 #include "animation/PhTimelinePlayer.hpp"
 
 #include "animation/PhAnimationValueAdapter.hpp"
+#include "animation/PhPreviewValues.hpp"
 #include "core/PhObject.hpp"
 #include "core/PhShowClock.hpp"
 #include "core/PhTransportProvider.hpp"
 #include "reflection/PhVariant.hpp"
+#include "scene/PhAnimationHost.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneBoard.hpp"
+#include "scene/PhSceneNode.hpp"
 #include "scene/PhScenePlayer.hpp"
 #include "scene/PhSceneTransport.hpp"
 
@@ -33,6 +36,9 @@ constexpr size_t kMarkersKept = 64;
 // Jumps followed in one look: a loop shorter than a frame goes round no more
 // often than this.
 constexpr int kMostJumps = 32;
+// One that goes round is at its beginning again at the very end: how it ended
+// is how it was so long before.
+constexpr double kJustBefore = 1e-9;
 // What the clips of Music tracks are taken to name; no object's id.
 const std::string kMusic = "\x01music";
 
@@ -49,6 +55,11 @@ PhTimelinePlayer *timelineOf(PhTransport *transport) {
 
 PhScenePlayer *sceneOf(PhTransport *transport) {
   return dynamic_cast<PhScenePlayer *>(transport);
+}
+
+bool isOfClips(const PhTimelineTrack &track) {
+  return !track.muted && !track.target.empty() &&
+         track.kind == PhTimelineTrackKind::AnimationClips;
 }
 } // namespace
 
@@ -852,22 +863,32 @@ bool PhTimelinePlayer::sharesBusy(const std::string &reference,
                              [&](const auto &each) { return has(each.first); });
 }
 
+void PhTimelinePlayer::eachPart(
+    std::set<const PhTimelinePlayer *> &seen,
+    const std::function<void(PhTimelinePlayer &)> &told) const {
+  forEachConducted([&](const PhTimelineClip &, PhTransport &t) {
+    PhTimelinePlayer *part = timelineOf(&t);
+    if (!part || !seen.insert(part).second)
+      return;
+    told(*part);
+    part->eachPart(seen, told);
+  });
+}
+
 // What the timelines that have come to rest activated is not active any more,
 // but for what one that plays now does.
 void PhTimelinePlayer::deactivateLeft(double clock) {
   std::vector<PhTimelinePlayer *> left;
   std::set<std::string> kept;
-  forEachConducted([&](const PhTimelineClip &, PhTransport &t) {
-    PhTimelinePlayer *part = timelineOf(&t);
-    if (!part)
-      return;
-    const bool begun = part->_part && clock >= part->_part->clock;
-    const bool was = std::exchange(part->_left, false);
-    if (part->_resting && !begun) {
+  std::set<const PhTimelinePlayer *> seen;
+  eachPart(seen, [&](PhTimelinePlayer &part) {
+    const bool begun = part._part && clock >= part._part->clock;
+    const bool was = std::exchange(part._left, false);
+    if (part._resting && !begun) {
       if (was)
-        left.push_back(part);
+        left.push_back(&part);
     } else {
-      for (const PhAnimationBinding &binding : part->_activationBindings)
+      for (const PhAnimationBinding &binding : part._activationBindings)
         kept.insert(binding.objectId());
     }
   });
@@ -1016,6 +1037,9 @@ void PhTimelinePlayer::evaluate(PhScene *scene) {
     follow(*lead, clock);
   else if (_chase)
     chase(clock);
+  // Before the timelines that are not over yet are shown.
+  if (!_resting && (_starting || _state != PhPlaybackState::Playing))
+    leave(scene, writtenTo(_time), _time, true);
   if (_starting) {
     const auto cued = [this] { return isCued(); };
     if (!_cueValid)
@@ -1062,50 +1086,169 @@ void PhTimelinePlayer::evaluate(PhScene *scene) {
   _scene = nullptr;
 }
 
-void PhTimelinePlayer::applyAnimationTracks(PhScene *scene) {
-  const PhTimeline &tl = _overlay ? *_overlay : activeTimeline();
-  const auto put = [&](const std::string &target,
-                       const PhTimeline::Sample &sample) {
-    if (!sample.value.isValid())
-      return;
-    // It is somebody else's now.
-    if (const auto it = _watched.find(Watched{target, sample.path});
-        it != _watched.end() && it->second.touched)
-      return;
-    PhAnimationBinding &binding =
-        _trackBindings.try_emplace({target, sample.path}, sample.path, target)
-            .first->second;
-    binding.resolve(scene);
-    write(binding, sample.value);
-  };
-  // Put back, it has passed all that is before it anew.
-  const double since = _written && *_written <= _time
+void PhTimelinePlayer::passAnew() {
+  _written.reset();
+  std::set<const PhTimelinePlayer *> seen;
+  eachPart(seen, [](PhTimelinePlayer &part) { part._left = true; });
+}
+
+double PhTimelinePlayer::writtenTo(double time) {
+  const double since = _written && *_written <= time
                            ? *_written
                            : -std::numeric_limits<double>::infinity();
-  _written = _time;
-  std::map<std::pair<std::string, std::string>, PhTimeline::Ended> ended;
-  const auto forTracks = [&](auto &&f) {
-    for (size_t i = 0; i < tl.tracks().size(); ++i)
-      if (const PhTimelineTrack &track = tl.tracks()[i];
-          !track.target.empty() && track.kind == PhTimelineTrackKind::Animation)
-        f(i, track.target);
-  };
-  forTracks([&](size_t i, const std::string &target) {
-    for (auto &sample : tl.sampleEnded(i, since, _time)) {
+  _written = time;
+  return since;
+}
+
+template <typename F> void PhTimelinePlayer::forEachAnimated(F &&f) const {
+  const PhTimeline &timeline = _overlay ? *_overlay : activeTimeline();
+  for (size_t i = 0; i < timeline.tracks().size(); ++i)
+    if (const PhTimelineTrack &track = timeline.tracks()[i];
+        !track.target.empty() && track.kind == PhTimelineTrackKind::Animation)
+      f(timeline, i, track.target);
+}
+
+void PhTimelinePlayer::put(PhScene *scene, const std::string &target,
+                           const PhTimeline::Sample &sample) {
+  if (!sample.value.isValid())
+    return;
+  // It is somebody else's now.
+  if (const auto it = _watched.find(Watched{target, sample.path});
+      it != _watched.end() && it->second.touched)
+    return;
+  PhAnimationBinding &binding =
+      _trackBindings.try_emplace({target, sample.path}, sample.path, target)
+          .first->second;
+  binding.resolve(scene);
+  write(binding, sample.value);
+}
+
+void PhTimelinePlayer::leave(PhScene *scene, double since, double time,
+                             bool withParts) {
+  std::map<Watched, PhTimeline::Ended> ended;
+  forEachAnimated([&](const PhTimeline &timeline, size_t track,
+                      const std::string &target) {
+    for (auto &sample : timeline.sampleEnded(track, since, time)) {
       const auto [it, isNew] = ended.try_emplace({target, sample.path}, sample);
       if (!isNew && it->second.end <= sample.end)
         it->second = std::move(sample);
     }
   });
-  forTracks([&](size_t i, const std::string &target) {
-    for (const auto &sample : tl.sampleTrack(i, _time)) {
-      if (!ended.empty())
+  if (!ended.empty())
+    forEachAnimated([&](const PhTimeline &timeline, size_t track,
+                        const std::string &target) {
+      for (const auto &sample : timeline.sampleTrack(track, time))
         ended.erase({target, sample.path});
-      put(target, sample);
-    }
-  });
+    });
+
+  // In the order they ended: what is left is what the last of them came to.
+  std::multimap<double, std::function<void()>> all;
   for (const auto &[key, sample] : ended)
-    put(key.first, sample);
+    all.emplace(sample.end, [&] { put(scene, key.first, sample); });
+  if (withParts)
+    forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+      PhTimelinePlayer *part = timelineOf(&t);
+      const double end = clip.start + clip.footprint();
+      if (!part || time < clip.start || clip.activeAt(time) || end <= since)
+        return;
+      const double local = clip.localTime(end);
+      all.emplace(end, [=] {
+        part->showLeft(scene,
+                       part->wrap(part->_loop ? local - kJustBefore : local));
+      });
+    });
+  // Of an Animation the clip that ended last, if none has it play now. One that
+  // plays by itself goes on with that, at once.
+  std::map<std::string, double> left;
+  for (const PhTimelineTrack &track : activeTimeline().tracks())
+    if (isOfClips(track))
+      for (const PhTimelineClip &clip : track.clips) {
+        const double end = clip.activeAt(time)
+                               ? std::numeric_limits<double>::infinity()
+                               : clip.start + clip.footprint();
+        if (time >= clip.start && end > since)
+          left[track.target] = std::max(left[track.target], end);
+      }
+  for (const auto &[target, end] : left)
+    if (const auto *host = PhAnimationHost::of(
+            scene ? scene->findObjectById(target) : nullptr);
+        host && end <= time)
+      all.emplace(end,
+                  [=, this, at = host->playing() ? time : end - kJustBefore] {
+                    direct(scene, target, at);
+                  });
+  for (const auto &[_, place] : all)
+    place();
+}
+
+void PhTimelinePlayer::directClips(PhScene *scene, double time) {
+  if (!scene)
+    return;
+  const bool runs = scene->sceneState() != PhScene::SceneState::Stopped;
+  // ⚠️ Not from where it stands before it plays, or an Animation would never do
+  // anything of its own.
+  if (runs && _state == PhPlaybackState::Stopped && time <= 0.0)
+    return;
+  std::set<std::string> targets;
+  for (const PhTimelineTrack &track : activeTimeline().tracks())
+    if (isOfClips(track) && !track.shownAt(time).empty())
+      targets.insert(track.target);
+  for (const std::string &target : targets) {
+    const auto *host = PhAnimationHost::of(scene->findObjectById(target));
+    if (host && !(_state == PhPlaybackState::Ended && host->playing()))
+      direct(scene, target, time);
+  }
+}
+
+void PhTimelinePlayer::direct(PhScene *scene, const std::string &target,
+                              double time) {
+  PhAnimationHost *host = PhAnimationHost::of(scene->findObjectById(target));
+  if (!host)
+    return;
+  std::vector<PhAnimationHost::Directed> played;
+  for (const PhTimelineTrack &track : activeTimeline().tracks())
+    if (isOfClips(track) && track.target == target)
+      for (const auto &[clip, weight] : track.shownAt(time))
+        if (auto its = host->findPlayable(clip->reference))
+          played.push_back({std::move(its), clip->localTime(time), weight});
+  host->direct(played, [this](const PhAnimationBinding &binding,
+                              const PhVariant &value) {
+    // What is recorded is somebody else's while it is.
+    const auto isTouched = [&](const auto &each) {
+      return each.second.touched &&
+             each.first.first == binding.object()->id() &&
+             PhAnimationBinding(each.first.second, {}).property() ==
+                 binding.property();
+    };
+    if (std::ranges::none_of(_watched, isTouched))
+      write(binding, value);
+  });
+}
+
+void PhTimelinePlayer::showLeft(PhScene *scene, double time) {
+  resolve(scene);
+  leave(scene, -std::numeric_limits<double>::infinity(), time, true);
+  forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+    if (PhTimelinePlayer *part = timelineOf(&t); part && clip.activeAt(time))
+      part->showLeft(scene, part->wrap(clip.localTime(time)));
+  });
+  directClips(scene, time);
+  forEachAnimated(
+      [&](const PhTimeline &timeline, size_t track, const std::string &target) {
+        for (const auto &sample : timeline.sampleTrack(track, time))
+          put(scene, target, sample);
+      });
+}
+
+void PhTimelinePlayer::applyAnimationTracks(PhScene *scene) {
+  // What is played through has been left by those that played it.
+  leave(scene, writtenTo(_time), _time, _moved);
+  directClips(scene, _time);
+  forEachAnimated(
+      [&](const PhTimeline &timeline, size_t track, const std::string &target) {
+        for (const auto &sample : timeline.sampleTrack(track, _time))
+          put(scene, target, sample);
+      });
 }
 
 void PhTimelinePlayer::write(const PhAnimationBinding &binding,
@@ -1349,6 +1492,21 @@ void PhTimelinePlayer::setRecording(bool recording) {
     endTakes();
   _watched.clear();
   _recording = recording;
+}
+
+bool PhTimelinePlayer::isRecorded(const PhObject &object,
+                                  const std::string &property) const {
+  if (!records() || _state != PhPlaybackState::Playing)
+    return false;
+  const auto names = PhPreviewValues::namesOf(object, property);
+  return std::ranges::any_of(_watched, [&](const auto &each) {
+    const auto &[target, path] = each.first;
+    return target == object.id() &&
+           std::ranges::find_first_of(
+               names, PhPreviewValues::namesOf(
+                          object, PhAnimationBinding(path, {}).property())) !=
+               names.end();
+  });
 }
 
 std::vector<PhTimelineTake> PhTimelinePlayer::takeRecorded() {

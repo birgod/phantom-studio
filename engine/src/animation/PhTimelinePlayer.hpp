@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+class PhAnimationHost;
+class PhObject;
 class PhScene;
 
 /**
@@ -71,6 +73,11 @@ class PhScene;
  * parts that follow each other can animate the same objects. What it activates
  * is not active then. One that would play itself, through others, is not
  * played.
+ *
+ * **Clips of an Animation.** A track may have an Animation play its clips, at
+ * the timeline's time and not its own, over what it does by itself
+ * (PhAnimationHost::direct): so a timeline has a character wave that stands or
+ * walks otherwise. It goes on by itself when the clip is over, or the timeline.
  *
  * **A scene within a timeline.** A clip may name another scene (its id), open
  * beside this one: it is started from its beginning where the clip begins, and
@@ -173,6 +180,8 @@ public:
   // Not of a timeline that is another's (setTimelineOverride).
   void setRecording(bool recording);
   bool recording() const { return _recording; }
+  // Whether what is done to it now is taken down.
+  bool isRecorded(const PhObject &object, const std::string &property) const;
   bool hasRecorded() const { return !_takes.empty(); }
   // What has been taken down, oldest first. No longer the player's to play.
   std::vector<PhTimelineTake> takeRecorded();
@@ -197,9 +206,9 @@ public:
 
   void resolve(PhScene *scene);
   void evaluate(PhScene *scene);
-  // What its clips that are over have left is no longer in place: the next look
-  // puts it there again.
-  void passAnew() { _written.reset(); }
+  // What is over by now is no longer as it was left: the next look has it so
+  // again.
+  void passAnew();
 
   // A stretch of this timeline that is a clip of another.
   struct Part {
@@ -265,9 +274,25 @@ private:
   void syncActivationBindings();
   void dispatchActivation();
   // Each Animation track writes its samples to its target (one without a
-  // target animates nothing). A clip that was passed since the last look leaves
-  // its target as it ends, once: whoever sets it after that has it.
+  // target animates nothing).
   void applyAnimationTracks(PhScene *scene);
+  // What was passed since the last look leaves its targets as it ends, once:
+  // whoever sets them after that has them. Its clips do, and `withParts` the
+  // timelines it plays.
+  void leave(PhScene *scene, double since, double time, bool withParts);
+  // As leave() has a part of another: nothing but what it sets, had it played
+  // to there.
+  void showLeft(PhScene *scene, double time);
+  // Where that was, and is now; put back, it passes all before it anew.
+  double writtenTo(double time);
+  void put(PhScene *scene, const std::string &target,
+           const PhTimeline::Sample &sample);
+  // Has the Animations of its tracks of clips play what they do at `time`.
+  void directClips(PhScene *scene, double time);
+  // The same of one, by all of the tracks that name it.
+  void direct(PhScene *scene, const std::string &target, double time);
+  // Calls `f(timeline, track, target)`.
+  template <typename F> void forEachAnimated(F &&f) const;
   void write(const PhAnimationBinding &binding, const PhVariant &value) const;
 
   double now() const { return _clock ? _clock() : _ownClock; }
@@ -318,6 +343,9 @@ private:
   bool sharesBusy(const std::string &reference,
                   const PhTransport &transport) const;
   void deactivateLeft(double clock);
+  // The timelines it plays, and those they do.
+  void eachPart(std::set<const PhTimelinePlayer *> &seen,
+                const std::function<void(PhTimelinePlayer &)> &told) const;
 
   // A property that is recorded, by its target and path.
   using Watched = std::pair<std::string, std::string>;

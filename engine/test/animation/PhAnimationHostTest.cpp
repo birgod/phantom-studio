@@ -22,7 +22,7 @@
 
 namespace {
 
-using Clip = PhAnimationHost::Clip;
+using Clip = std::shared_ptr<PhAnimationClipResource>;
 
 Clip asset(PhAnimationClip clip, const std::string &name = "Clip") {
   auto resource = std::make_shared<PhAnimationClipResource>();

@@ -20,6 +20,10 @@ enum class PhTimelineTrackKind {
   Music,    // clips play the musical clock (PhMusicalClock) from its beginning
   Timeline, // clips play another timeline of the scene, as a part of this one
   Scene,    // clips play another scene, from its beginning (PhScenePlayer)
+  // Clips have the target, an Animation, play one of the clips it can: over
+  // what it plays itself, and where two overlap going over from one to the
+  // other (PhAnimationHost::direct).
+  AnimationClips,
 };
 
 // What the timeline does as it plays up to a marker, besides saying so.
@@ -40,13 +44,15 @@ struct PH_API PhTimelineClip {
   PhAnimationClip animation; // Animation kind: the embedded clip
   // Per-kind string reference: Audio/Media = resource id, Activation = target
   // object id, Marker = marker name, Timeline = the object that plays it, Scene
-  // = the scene's id. Empty for pure Animation clips.
+  // = the scene's id, AnimationClips = that of a clip of the target. Empty for
+  // pure Animation clips.
   std::string reference;
   // Marker kind. One with a duration is a range, which the playhead is in or
   // is not; what it does it does where it begins.
   PhTimelineMarkerAction action = PhTimelineMarkerAction::None;
   std::string jumpTo; // the name of another marker
-  // Scene kind: seconds its sound comes in over, and goes out.
+  // Seconds it comes in over, and goes out: a scene's sound, and an animation
+  // clip over what is there without it.
   double fadeIn = 0.0;
   double fadeOut = 0.0;
 
@@ -70,11 +76,22 @@ struct PH_API PhTimelineTrack {
   // Animation: the object its clips animate, by id -- a track is one
   // object's animation, as a layer is in a compositor, so two tracks can
   // animate the same property of two objects. Empty, it animates nothing.
+  // AnimationClips: the Animation that plays them.
   std::string target;
   // Animation: what its target does with the properties it keys is taken down
   // while the timeline records (PhTimelinePlayer::setRecording).
   bool record = false;
   std::vector<PhTimelineClip> clips;
+
+  // Its clips that are over `time`, each over the one before, and how much of a
+  // say it has over that: less than 1 while it comes in or goes out. One that
+  // begins before another ends, and ends after it, comes in for as long as they
+  // overlap.
+  struct Shown {
+    const PhTimelineClip *clip = nullptr;
+    double weight = 1.0;
+  };
+  std::vector<Shown> shownAt(double time) const;
 
   // Whether it is an Animation track with keys for `path`.
   bool keys(const std::string &path) const;

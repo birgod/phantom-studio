@@ -43,7 +43,7 @@ Rectangle {
     readonly property string outlinerDragKey: "application/x-phantom-outliner-node"
 
     // Clip colour by track kind (Animation/Audio/Media/Activation/Marker/Music/
-    // Timeline/Scene).
+    // Timeline/Scene/Animation Clips).
     readonly property var kindColors: theme.color.timeline.kinds
     // Curve colour by channel index (x/r, y/g, z/b, w/a).
     readonly property var channelColors: theme.color.timeline.channels
@@ -51,6 +51,7 @@ Rectangle {
     readonly property int kindMarker: 4
     readonly property int kindTimeline: 6
     readonly property int kindScene: 7
+    readonly property int kindAnimationClips: 8
 
     property var trackData: []
     property var candidates: ({})
@@ -247,8 +248,12 @@ Rectangle {
         return parts ? text + "." + (Math.floor((inBar - beat) * 4) + 1) : text;
     }
 
-    // What a clip of a track of `kind` can play.
-    function candidateList(kind) {
+    // What a clip of the track can play.
+    function candidateList(track) {
+        if (!track) return [];
+        var kind = track.kind;
+        // Those of its target.
+        if (kind === kindAnimationClips) return track.candidates || [];
         if (kind === 1) return candidates.audio || [];
         if (kind === 2) return candidates.media || [];
         if (kind === 3) return candidates.nodes || [];
@@ -256,17 +261,21 @@ Rectangle {
         if (kind === kindScene) return candidates.scenes || [];
         return [];
     }
-    // What a lane of `kind` takes from a drop: a clip's player, or for an
-    // Animation track the object it animates.
-    function dropList(kind) {
-        return kind === kindAnimation ? (candidates.objects || []) : candidateList(kind);
+    // What the track can have for its target.
+    function targetList(track) {
+        return track.kind === kindAnimation ? (candidates.objects || [])
+             : track.kind === kindAnimationClips ? (candidates.animations || []) : [];
     }
-    function dropIds(kind) {
-        return dropList(kind).map(function (c) { return c.id; });
+    // What its lane takes from a drop: a clip's player, or a target.
+    function dropIds(track) {
+        return targetList(track).concat(candidateList(track)).map(function (c) { return c.id; });
     }
-    // The object a drag stands for on a lane of `kind`, or "".
-    function choiceForDrag(event, kind) {
-        var ids = dropIds(kind);
+    function isTarget(track, id) {
+        return targetList(track).some(function (c) { return c.id === id; });
+    }
+    // The object a drag stands for on the lane of the track, or "".
+    function choiceForDrag(event, track) {
+        var ids = dropIds(track);
         if (!ids.length) return "";
         var raw = event.getDataAsString(outlinerDragKey);
         if (!raw) raw = event.getDataAsString(editor.dragKey);
@@ -1585,14 +1594,14 @@ Rectangle {
                                             color: theme.color.timeline.trackName; font.pixelSize: theme.font.size.medium
                                             text: modelData.name.length ? modelData.name : modelData.kindName
                                         }
-                                        // An Animation track says what it animates.
+                                        // One with a target says which.
                                         PhLabel {
                                             width: parent.width; elide: Text.ElideRight
                                             font.pixelSize: theme.font.size.tiny
                                             visible: text !== ""
                                             color: modelData.noteWarns ? theme.color.timeline.clipMissing
                                                                        : theme.color.timeline.trackMeta
-                                            text: headerGroup.animation ? modelData.note : modelData.kindName
+                                            text: modelData.note !== undefined ? modelData.note : modelData.kindName
                                         }
                                     }
                                     PhTextField {
@@ -1777,7 +1786,7 @@ Rectangle {
                         readonly property int trackIndex: index
                         // An object onto an Animation track (that can take a
                         // target), a player onto an arrangeable one.
-                        readonly property bool takesDrops: root.dropList(modelData.kind).length > 0
+                        readonly property bool takesDrops: root.dropIds(modelData).length > 0
                             && (modelData.kind === root.kindAnimation
                                 ? root.editable && timelineModel.targetable
                                 : root.arrangeable)
@@ -1815,8 +1824,8 @@ Rectangle {
                             showAvailable: false
                             accepts: function (descriptor, event) {
                                 if (event)
-                                    return root.choiceForDrag(event, lane.trackModel.kind) !== "";
-                                var ids = root.dropIds(lane.trackModel.kind);
+                                    return root.choiceForDrag(event, lane.trackModel) !== "";
+                                var ids = root.dropIds(lane.trackModel);
                                 return !!descriptor && ids.length > 0
                                        && editor.objectChoiceForDrop(descriptor, ids) !== "";
                             }
@@ -1830,13 +1839,13 @@ Rectangle {
                             }
                             onHoverEnded: { root.dropTime = -1; root.snapTime = -1; }
                             onItemDropped: function (descriptor, drop) {
-                                var id = root.choiceForDrag(drop, lane.trackModel.kind);
+                                var id = root.choiceForDrag(drop, lane.trackModel);
                                 var t = root.snapped(root.timeOfX(drop.x), root.snapEdges(-1, -1), 0);
                                 root.dropTime = -1;
                                 root.snapTime = -1;
                                 root.forceActiveFocus();
                                 if (!id) return;
-                                if (setsTarget) {
+                                if (root.isTarget(lane.trackModel, id)) {
                                     timelineModel.setTrackTarget(lane.trackIndex, id);
                                     root.select(lane.trackIndex, -1);
                                     return;
@@ -2752,7 +2761,8 @@ Rectangle {
         readonly property var clipData: root.selectedClipData || ({ start: 0, duration: 0,
                                                                      reference: "", label: "" })
         readonly property int kind: root.selectedTrackData ? root.selectedTrackData.kind : 0
-        readonly property var choices: root.candidateList(kind)
+        readonly property var choices: root.candidateList(root.selectedTrackData)
+        readonly property bool fades: kind === root.kindScene || kind === root.kindAnimationClips
 
         function commit(start, duration, reference) {
             timelineModel.setClip(root.selTrack, root.selClip, start, duration, reference);
@@ -2840,22 +2850,24 @@ Rectangle {
                     root.forceActiveFocus();
                 }
             }
-            // How fast another timeline is played, and the way into it.
+            // How fast another timeline or an animation clip is played, and
+            // the way into the timeline.
             NamedTimeField {
                 id: clipSpeed
                 objectName: "clipSpeed"
                 name: "Speed"
                 visible: inspector.kind === root.kindTimeline
+                         || inspector.kind === root.kindAnimationClips
                 value: inspector.clipData.timeScale ?? 1
                 onCommit: function (v) { timelineModel.setClipSpeed(root.selTrack, root.selClip, v); }
                 onFinished: root.forceActiveFocus()
             }
-            // How the sound of a scene comes in and goes out.
+            // How the sound of a scene, or an animation clip, comes in and goes out.
             NamedTimeField {
                 id: clipFadeIn
                 objectName: "clipFadeIn"
                 name: "Fade In"
-                visible: inspector.kind === root.kindScene
+                visible: inspector.fades
                 value: inspector.clipData.fadeIn ?? 0
                 onCommit: function (v) {
                     timelineModel.setClipFades(root.selTrack, root.selClip, v,
@@ -2867,7 +2879,7 @@ Rectangle {
                 id: clipFadeOut
                 objectName: "clipFadeOut"
                 name: "Fade Out"
-                visible: inspector.kind === root.kindScene
+                visible: inspector.fades
                 value: inspector.clipData.fadeOut ?? 0
                 onCommit: function (v) {
                     timelineModel.setClipFades(root.selTrack, root.selClip,
@@ -2952,7 +2964,7 @@ Rectangle {
                 height: root.fieldH
                 // These bars are long enough: the clip's menu has this too.
                 visible: inspector.kind !== root.kindMarker && inspector.kind !== root.kindTimeline
-                         && inspector.kind !== root.kindScene
+                         && !inspector.fades
                 text: "Close Gap"
                 toolTip: "Move it to where the clip before it ends"
                 onClicked: timelineModel.packClip(root.selTrack, root.selClip)

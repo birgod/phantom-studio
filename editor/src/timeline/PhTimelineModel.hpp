@@ -45,8 +45,10 @@ class QMenu;
 // players, media players and nodes (`candidates`, keyed "audio" / "media" /
 // "nodes") and the other scenes that are open ("scenes"), each {id, name,
 // duration}, so a clip is placed by dropping or picking one of them rather than
-// by typing an object id; and what an
-// Animation track can animate ("objects": nodes and their components).
+// by typing an object id; and what a track can have for its target
+// ("objects": nodes and their components, "animations"). What a clip of an
+// Animation Clips track can play is its target's: that track has "candidates"
+// of its own.
 //
 // An Animation track is one object's animation, as a layer is in After
 // Effects: its snapshot lists the properties its clips key ("properties",
@@ -149,7 +151,7 @@ public:
 
   // An Animation plays here in a scene that stands still too, without it being
   // started: its clip at the playhead, moved on. A Timeline does so by itself
-  // (PhTimelineTrial).
+  // (PhTimelineHost).
   Q_INVOKABLE void play();
   Q_INVOKABLE void pause();
   Q_INVOKABLE void stop();
@@ -160,7 +162,8 @@ public:
   Q_INVOKABLE void follow();
 
   // Authoring (undoable). Track/clip indices are into the published snapshot.
-  void addTrack(PhTimelineTrackKind kind, const QString &name);
+  void addTrack(PhTimelineTrackKind kind, const QString &name,
+                const QString &target = {});
   Q_INVOKABLE void setTrackMuted(int track, bool muted);
   // Whether a timeline that records does so on this (Animation) track.
   Q_INVOKABLE void setTrackRecord(int track, bool record);
@@ -173,9 +176,10 @@ public:
                            const QString &reference);
   Q_INVOKABLE void setClip(int track, int clip, double start, double duration,
                            const QString &reference);
-  // How fast it plays the timeline it names.
+  // How fast it plays the timeline or the animation clip it names.
   Q_INVOKABLE void setClipSpeed(int track, int clip, double speed);
-  // The seconds the sound of the scene it plays comes in and goes out over.
+  // The seconds it comes in and goes out over: the sound of a scene, a clip of
+  // an Animation.
   Q_INVOKABLE void setClipFades(int track, int clip, double fadeIn,
                                 double fadeOut);
   // Selects the node of the timeline the clip plays.
