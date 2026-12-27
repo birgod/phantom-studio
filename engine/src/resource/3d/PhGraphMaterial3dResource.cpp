@@ -15,6 +15,8 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <map>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -86,6 +88,10 @@ struct PhGraphMaterial3dResource::Impl {
   // The shader of the draw being made (beginDraw): the graph may get another
   // at any moment. A draw's alone, under the GPU lock.
   std::shared_ptr<const Program> program;
+
+  // What drawAs was last given.
+  std::shared_ptr<const PhShaderGraphInputs::Given> like;
+  PhVariant over;
 };
 
 PhGraphMaterial3dResource::PhGraphMaterial3dResource()
@@ -139,6 +145,25 @@ void PhGraphMaterial3dResource::setTexture(
 
 PhVariant PhGraphMaterial3dResource::parameters() const {
   return _impl->inputs.parameters();
+}
+
+bool PhGraphMaterial3dResource::drawAs(const PhGraphMaterial3dResource &other,
+                                       const PhVariant &values) {
+  setRenderOrder(other.renderOrder());
+  setDoubleSided(other.doubleSided());
+  setTransparent(other.transparent());
+  setAdditive(other.additive());
+  setAlphaCutoff(other.alphaCutoff());
+  using Members = std::map<std::string, PhVariant>;
+  auto like = other._impl->inputs.given();
+  const bool isAnother = _impl->like != like;
+  // A setter makes another map (PhShaderGraphInputs::setValues).
+  if (!isAnother && _impl->over.getAs<Members>() == values.getAs<Members>())
+    return false;
+  _impl->like = std::move(like);
+  _impl->over = values;
+  _impl->inputs.take(other._impl->inputs, values);
+  return isAnother;
 }
 
 void PhGraphMaterial3dResource::beginDraw() {

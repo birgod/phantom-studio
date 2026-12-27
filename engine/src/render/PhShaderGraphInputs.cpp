@@ -87,7 +87,7 @@ bool PhShaderGraphInputs::setGraph(
   return true;
 }
 
-void PhShaderGraphInputs::setValues(const PhVariant &values) {
+void PhShaderGraphInputs::hold(const PhVariant &values) {
   const auto members = values.getAs<Members>();
   _values =
       PhVariant(std::make_shared<Members>(members ? *members : Members()));
@@ -96,6 +96,22 @@ void PhShaderGraphInputs::setValues(const PhVariant &values) {
     for (const auto &[name, value] : *members)
       if (auto numbers = numbersOf(value); !numbers.empty())
         _given.values[name] = std::move(numbers);
+}
+
+void PhShaderGraphInputs::setValues(const PhVariant &values) {
+  hold(values);
+  publish();
+}
+
+void PhShaderGraphInputs::take(const PhShaderGraphInputs &other,
+                               const PhVariant &values) {
+  auto members = std::make_shared<Members>();
+  if (const auto over = values.getAs<Members>())
+    *members = *over;
+  if (const auto own = other._values.getAs<Members>())
+    members->insert(own->begin(), own->end());
+  _given = other._given;
+  hold(PhVariant(std::move(members)));
   publish();
 }
 

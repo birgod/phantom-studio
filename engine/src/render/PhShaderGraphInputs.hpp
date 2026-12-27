@@ -63,6 +63,9 @@ public:
   // No value is the graph's own default again.
   void setValue(const std::string &name, const PhVariant &value);
 
+  // Has all that `other` has, with `values` laid over its own.
+  void take(const PhShaderGraphInputs &other, const PhVariant &values);
+
   // The graph's textures by name, the ones not chosen among them as null.
   Textures textures() const;
   void setTextures(const Textures &textures);
@@ -76,6 +79,7 @@ private:
   // ⚠️ A setter that writes _given calls publish(), or the change is never
   // drawn.
   void publish();
+  void hold(const PhVariant &values);
 
   PhVariant _values =
       PhVariant(std::make_shared<std::map<std::string, PhVariant>>());

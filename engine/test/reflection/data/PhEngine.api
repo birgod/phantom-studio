@@ -6429,6 +6429,13 @@ type Scene3d.LookAtComponent3d : Component3d
   property status: Diagnostic [readonly] [transient]
   property target: Ref<Node3d>
   property weight: double
+type Scene3d.MaterialValuesComponent3d : Component3d
+  constructor()
+  method setValue(name: string, value: Variant) -> void
+  property material: Ref<GraphMaterial3dResource>
+  property parameters: Variant [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
+  property values: Variant
 type Scene3d.MediaPlayerComponent3d : Component3d
   constructor()
   method pause() -> void

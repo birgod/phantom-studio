@@ -53,6 +53,12 @@ public:
   // What `values` can hold (PhShaderGraphResource::parameters).
   PhVariant parameters() const;
 
+  // Looks as `other` does, but for `values`, which are laid over its own: a
+  // copy for one place it is drawn in. To be asked for again whenever one of
+  // them may have changed, which costs nothing if none has. True when the
+  // graph, the values or the textures of `other` are others than the last time.
+  bool drawAs(const PhGraphMaterial3dResource &other, const PhVariant &values);
+
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
   // Also for a graph that reads the clock: it moves though nothing else does.
   bool hasLiveTexture() const override;
