@@ -7,6 +7,7 @@
 #include "timeline/PhAutoKey.hpp"
 #include "timeline/PhClipTimeline.hpp"
 #include "timeline/PhKeyables.hpp"
+#include "timeline/PhMorphMotions.hpp"
 #include "timeline/PhMotionPresets.hpp"
 #include "timeline/PhShapeMotions.hpp"
 #include "timeline/PhShineMotions.hpp"
@@ -1726,6 +1727,15 @@ void PhTimelineModel::putWipeMotion(const QString &motion,
     });
 }
 
+void PhTimelineModel::putMorph(const QString &into,
+                               const QStringList &objectIds) {
+  putPlaced(objectIds, [into = into.toStdString()](
+                           PhScene &scene, PhObject *owner, const auto &ids,
+                           double time, const std::string &name) {
+    return PhMorphMotions::placed(scene, owner, ids, into, time, name);
+  });
+}
+
 void PhTimelineModel::putShine(const QStringList &objectIds) {
   putPlaced(objectIds, [](PhScene &scene, PhObject *owner, const auto &ids,
                           double time, const std::string &name) {
@@ -2302,6 +2312,43 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
   }
   if (hasShapes)
     addShapeMotionActions(menu, objectIds);
+  addMorphActions(menu, objectIds);
+}
+
+void PhTimelineModel::addMorphActions(QMenu &menu,
+                                      const QStringList &objectIds) {
+  bool takesPlain = false;
+  std::vector<PhMorphMotions::Other> others;
+  if (auto rt = runtime())
+    rt->runTaskSync([&](PhScene &scene) {
+      std::vector<std::string> ids;
+      for (const QString &id : objectIds)
+        ids.push_back(id.toStdString());
+      takesPlain = PhMorphMotions::takesPlain(scene, ids);
+      others = PhMorphMotions::othersFor(scene, ids);
+    });
+  if (!takesPlain && others.empty())
+    return;
+  QMenu *sub = menu.addMenu(tr("Morph Into"));
+  const auto add = [&](QMenu *to, const QString &name, const QString &into) {
+    to->addAction(name, this,
+                  [this, objectIds, into] { putMorph(into, objectIds); });
+  };
+  if (takesPlain)
+    for (const auto &each : PhMorphMotions::plain())
+      add(sub, tr(each.name), QString(each.id));
+  if (others.empty())
+    return;
+  sub->addSeparator();
+  // A picture made into shapes has hundreds.
+  constexpr size_t kMost = 30;
+  for (size_t i = 0; i < std::min(others.size(), kMost); ++i)
+    // An ampersand would be a shortcut's.
+    add(sub, QString::fromStdString(others[i].name).replace("&", "&&"),
+        QString::fromStdString(others[i].id));
+  if (others.size() > kMost)
+    sub->addAction(tr("and %1 more").arg(others.size() - kMost))
+        ->setEnabled(false);
 }
 
 void PhTimelineModel::addShapeMotionActions(QMenu &menu,

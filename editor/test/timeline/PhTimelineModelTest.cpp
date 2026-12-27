@@ -2,6 +2,7 @@
 
 #include "PhEditor.hpp"
 #include "common/PhSelectionModel.hpp"
+#include "timeline/PhMorphMotions.hpp"
 #include <PhEngine.hpp>
 #include <animation/PhAnimationClip.hpp>
 #include <animation/PhKeyframe.hpp>
@@ -2776,6 +2777,170 @@ TEST_F(PhTimelineModelTest, AShapeIsDrawnOnAndOff) {
   const size_t now = commands->cursorPosition();
   model.putShapeMotion("drawOn", {QString::fromStdString(host->id())});
   model.putShapeMotion("none", targets);
+  settle();
+  EXPECT_EQ(commands->cursorPosition(), now);
+}
+
+namespace {
+
+// Where the outline of a shape is drawn, and the middle of it.
+PhRectf drawnAt(const PhLayer &layer) {
+  const PhMatrix4f world = layer.worldMatrix();
+  const PhRectf rect = layer.localBounds();
+  const auto points =
+      layer.getComponent<PhShapeLayerComponent>()->asPath().contour();
+  PhVector2f least(1e9f, 1e9f), most(-1e9f, -1e9f);
+  for (const PhVector2f &point : points) {
+    const float x = rect.min().x() + point.x() * rect.width();
+    const float y = rect.min().y() + point.y() * rect.height();
+    const PhVector2f at(world(0, 0) * x + world(0, 1) * y + world(0, 3),
+                        world(1, 0) * x + world(1, 1) * y + world(1, 3));
+    least = {std::min(least.x(), at.x()), std::min(least.y(), at.y())};
+    most = {std::max(most.x(), at.x()), std::max(most.y(), at.y())};
+  }
+  return PhRectf(least, most - least);
+}
+
+void expectNear(const PhRectf &is, const PhRectf &should) {
+  EXPECT_NEAR(is.min().x(), should.min().x(), 0.3f);
+  EXPECT_NEAR(is.min().y(), should.min().y(), 0.3f);
+  EXPECT_NEAR(is.max().x(), should.max().x(), 0.3f);
+  EXPECT_NEAR(is.max().y(), should.max().y(), 0.3f);
+}
+
+} // namespace
+
+// In the end it is where the other was, as that was, which is hidden.
+TEST_F(PhTimelineModelTest, AShapeTurnsIntoAnother) {
+  using Shape = PhShapeLayerComponent;
+  auto composite = std::make_shared<PhSceneComposite>();
+  auto *canvas = composite->createLayer("Canvas");
+  canvas->setSize({1920.0f, 1080.0f});
+  canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
+  const auto shapeOn = [&](PhLayer *layer, Shape::Kind kind) {
+    auto shape = std::make_shared<Shape>();
+    shape->setKind(kind);
+    layer->addComponent(shape);
+    layer->addComponent(std::make_shared<PhRendererLayerComponent>());
+    return shape.get();
+  };
+  auto *group = canvas->createChild("Group");
+  group->setScale({2.0f, 2.0f});
+  auto *first = group->createChild("First");
+  first->setSize({100.0f, 100.0f});
+  first->setPosition({-200.0f, 0.0f});
+  Shape *shape = shapeOn(first, Shape::Kind::Ellipse);
+  shape->setFillColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  // Turned, in a mirror, and about another place.
+  auto *mirror = canvas->createChild("Mirror");
+  mirror->setScale({-1.0f, 1.0f});
+  auto *second = mirror->createChild("Second");
+  second->setSize({300.0f, 120.0f});
+  second->setPosition({-250.0f, 90.0f});
+  second->setPivot({0.0f, 0.2f});
+  second->setRotation(30.0f);
+  second->setOpacity(0.5f);
+  Shape *star = shapeOn(second, Shape::Kind::Star);
+  star->setFillColor(PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  star->setLineWidth(8.0f);
+  star->setLineColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  auto *third = canvas->createChild("Third");
+  third->setSize({80.0f, 80.0f});
+  Shape *graded = shapeOn(third, Shape::Kind::Rectangle);
+  graded->setFill(Shape::Fill::Linear);
+  auto *way = canvas->createChild("Way");
+  shapeOn(way, Shape::Kind::Path)->setClosed(false);
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  timeline->setAutoPlay(false);
+  canvas->addComponent(timeline);
+  ASSERT_TRUE(scenes->registerScene(sceneName, composite));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  ASSERT_NE(runtime, nullptr);
+  model.setCommandServer(commands);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector{canvas->id()}, PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  const auto at = [&](double time) {
+    model.setPlayhead(time);
+    settle();
+  };
+  const PhRectf before = drawnAt(*first), there = drawnAt(*second);
+  const QStringList target{QString::fromStdString(first->id())};
+  runtime->runTaskSync([&](PhScene &scene) {
+    const auto others = PhMorphMotions::othersFor(scene, {first->id()});
+    ASSERT_EQ(others.size(), 2u) << "not itself, and no line";
+    EXPECT_EQ(others[0].name, "Second");
+    EXPECT_EQ(others[1].id, third->id());
+    EXPECT_FALSE(PhMorphMotions::takesPlain(scene, {way->id()}));
+  });
+
+  const size_t steps = commands->cursorPosition();
+  at(1.0);
+  model.putMorph(QString::fromStdString(second->id()), target);
+  settle();
+  EXPECT_EQ(commands->cursorPosition(), steps + 1);
+  EXPECT_EQ(model.tracks().size(), 2) << "the layer and its Shape";
+  EXPECT_FALSE(second->isActive());
+  EXPECT_EQ(shape->kind(), Shape::Kind::Path);
+  expectNear(drawnAt(*first), before);
+  at(0.0);
+  expectNear(drawnAt(*first), before);
+  at(3.0);
+  expectNear(drawnAt(*first), there);
+  EXPECT_EQ(shape->fillColor(), star->fillColor());
+  EXPECT_EQ(shape->lineColor(), star->lineColor());
+  EXPECT_FLOAT_EQ(shape->lineWidth(), 4.0f) << "of pixels twice as large";
+  EXPECT_FLOAT_EQ(first->opacity(), 0.5f);
+
+  // On from there to one with a gradient, whose colour it has had till then.
+  model.putMorph(QString::fromStdString(third->id()), target);
+  settle();
+  at(2.9);
+  expectNear(drawnAt(*first), there);
+  EXPECT_EQ(shape->fillColor(), star->fillColor());
+  at(5.0);
+  expectNear(drawnAt(*first), drawnAt(*third));
+  EXPECT_FLOAT_EQ(shape->lineWidth(), 0.0f);
+  commands->undo();
+  commands->undo();
+  settle();
+  EXPECT_EQ(model.tracks().size(), 0);
+  EXPECT_EQ(shape->kind(), Shape::Kind::Ellipse);
+  EXPECT_TRUE(second->isActive());
+  EXPECT_TRUE(third->isActive());
+  expectNear(drawnAt(*first), before);
+
+  // From one colour into a gradient at once.
+  at(1.0);
+  model.putMorph(QString::fromStdString(third->id()), target);
+  settle();
+  EXPECT_EQ(shape->fill(), Shape::Fill::Linear);
+  EXPECT_EQ(shape->fillGradient().color(0.3f), PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  at(3.0);
+  EXPECT_EQ(shape->fillGradient().color(0.0f),
+            graded->fillGradient().color(0.0f));
+  commands->undo();
+  settle();
+
+  // A plain one is as large, where it is.
+  at(1.0);
+  model.putMorph("rectangle", target);
+  settle();
+  ASSERT_EQ(model.tracks().size(), 1);
+  at(3.0);
+  expectNear(drawnAt(*first), before);
+  EXPECT_EQ(shape->asPath().contour().size() > 4u, true);
+  at(1.4);
+  expectNear(drawnAt(*first), before);
+
+  // Nor does anything come of what there is none of.
+  const size_t now = commands->cursorPosition();
+  model.putMorph("none", target);
+  model.putMorph("star", {QString::fromStdString(way->id())});
+  model.putMorph(target[0], target);
   settle();
   EXPECT_EQ(commands->cursorPosition(), now);
 }

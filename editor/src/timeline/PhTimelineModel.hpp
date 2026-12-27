@@ -278,6 +278,9 @@ public:
   // PhWipeMotions.
   Q_INVOKABLE void putWipeMotion(const QString &motion,
                                  const QStringList &objectIds);
+  // Turns their Shapes into another, which is one of PhMorphMotions::plain() or
+  // the layer of that id.
+  Q_INVOKABLE void putMorph(const QString &into, const QStringList &objectIds);
   // Has a band of light go over layers (PhShineMotions).
   Q_INVOKABLE void putShine(const QStringList &objectIds);
   // What that is offered for: several objects that are selected, without the
@@ -391,6 +394,7 @@ private:
   void addMotionActions(QMenu &menu, const QStringList &objectIds, int track);
   // And those of the texts among them.
   void addTextMotionActions(QMenu &menu, const QStringList &objectIds);
+  void addMorphActions(QMenu &menu, const QStringList &objectIds);
   void addCountUpActions(QMenu &menu, const QStringList &objectIds);
   void addShapeMotionActions(QMenu &menu, const QStringList &objectIds);
   // Puts what `make` makes of the objects, at the time of the playhead, as the
