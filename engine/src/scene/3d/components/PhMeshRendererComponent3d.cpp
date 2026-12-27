@@ -120,7 +120,8 @@ void ensureTeardownRegistered(PhGpuServer &server) {
 // `shader` with both halves loaded.
 std::unique_ptr<PhGpuPipeline>
 makeProjectorPipeline(PhGpuDevice &device, PhGpuShader &shader,
-                      PhGpuSampleCount sampleCount, size_t mode) {
+                      PhGpuSampleCount sampleCount, size_t mode,
+                      std::optional<bool> second = std::nullopt) {
   PhGpuGraphicsPipelineDesc desc;
   desc.shader = &shader;
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
@@ -147,6 +148,8 @@ makeProjectorPipeline(PhGpuDevice &device, PhGpuShader &shader,
           offsetof(PhMesh3dResource::Vertex, color));
   addAttr(3, PhGpuVertexFormat::Float2,
           offsetof(PhMesh3dResource::Vertex, texCoord));
+  if (second)
+    phTakeSecondTexCoords(desc, *second);
 
   desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
   desc.sampleCount = sampleCount;
@@ -231,10 +234,13 @@ bool ensureProjectorPipeline(PhGpuSampleCount sampleCount) {
 
 // The same on vertices a material moves.
 PhGpuPipeline *movedProjectorPipeline(const PhVertexOffset &offset,
-                                      PhGpuSampleCount sampleCount,
-                                      size_t mode) {
+                                      PhGpuSampleCount sampleCount, size_t mode,
+                                      bool hasSecond) {
+  const std::optional<bool> second =
+      offset.secondTexCoords ? std::optional(hasSecond) : std::nullopt;
   const std::string name =
-      std::format("projector {} {}", static_cast<int>(sampleCount), mode);
+      std::format("projector {} {}{}", static_cast<int>(sampleCount), mode,
+                  second.value_or(false) ? " second" : "");
   return offset.pipeline(name, [&] {
     auto &device = *PhEngine::instance().getSubsystem<PhGpuServer>().device();
     PhVertexOffset::Made made;
@@ -244,8 +250,8 @@ PhGpuPipeline *movedProjectorPipeline(const PhVertexOffset &offset,
         made.shader->loadFragmentBytecodeFromFile(
             "exe://shader/projector_moved.frag.spv") &&
         made.shader->create())
-      made.pipeline =
-          makeProjectorPipeline(device, *made.shader, sampleCount, mode);
+      made.pipeline = makeProjectorPipeline(device, *made.shader, sampleCount,
+                                            mode, second);
     return made;
   });
 }
@@ -262,7 +268,8 @@ bool bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
       batch.front()->blendMode, 0, static_cast<int>(BLEND_MODE_COUNT) - 1));
   PhGpuPipeline *pipeline =
       offset
-          ? movedProjectorPipeline(*offset, materialContext.sampleCount, mode)
+          ? movedProjectorPipeline(*offset, materialContext.sampleCount, mode,
+                                   materialContext.secondTexCoords != nullptr)
           : cache
                 .pipeline[static_cast<size_t>(materialContext.sampleCount)]
                          [mode]
@@ -270,6 +277,8 @@ bool bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
   if (!pipeline)
     return false;
   commandBuffer.bindGraphicsPipeline(*pipeline);
+  if (offset && offset->secondTexCoords && materialContext.secondTexCoords)
+    commandBuffer.bindVertexBuffer(1, *materialContext.secondTexCoords, 0);
 
   ProjectorTransformBlock tb{};
   std::memcpy(tb.mvp, materialContext.mvp.data(), sizeof(tb.mvp));

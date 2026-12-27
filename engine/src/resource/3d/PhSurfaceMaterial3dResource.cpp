@@ -306,8 +306,11 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   const bool transparentDepth =
       transparent && !additive && writesDepthWhenTransparent();
   const char *shader = shaderNameFor(ctx);
-  const bool secondTexCoords = ctx.secondTexCoords && readsSecondTexCoords() &&
-                               shader != std::string_view("surface_unlit");
+  const bool takesSecond = takesSecondTexCoords();
+  const bool secondTexCoords =
+      ctx.secondTexCoords &&
+      (takesSecond ||
+       (readsSecondTexCoords() && shader != std::string_view("surface_unlit")));
   // Only its own shader has what is behind.
   const bool replaces = transparent && !additive &&
                         shader == std::string_view(fragmentShaderName()) &&
@@ -370,7 +373,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
     constexpr const char *kPlacings[] = {"", "_instanced", "_placed"};
-    const std::string form = secondTexCoords ? "_uv2" : "";
+    const std::string form = secondTexCoords && !takesSecond ? "_uv2" : "";
     const std::string vertPath = shaderPath(
         std::get<8>(key) + form + kPlacings[static_cast<size_t>(placing)],
         "vert");
@@ -429,15 +432,8 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
             offsetof(PhMesh3dResource::Vertex, color));
     addAttr(3, PhGpuVertexFormat::Float2,
             offsetof(PhMesh3dResource::Vertex, texCoord));
-    if (secondTexCoords) {
-      PhGpuVertexBinding second;
-      second.binding = 1;
-      second.stride = sizeof(PhVector2f);
-      second.inputRate = PhGpuVertexInputRate::Vertex;
-      desc.vertexBindings.push_back(second);
-      addAttr(4, PhGpuVertexFormat::Float2, 0);
-      desc.vertexAttributes.back().binding = 1;
-    }
+    if (secondTexCoords || takesSecond)
+      phTakeSecondTexCoords(desc, secondTexCoords);
 
     // Lit surfaces render into the scene's HDR target; tone mapping happens
     // later, in the post-process chain.
@@ -592,7 +588,7 @@ bool PhSurfaceMaterial3dResource::bindPlaced(
   // The others have no form that is placed.
   const std::string_view vertices = vertexShaderName();
   if ((vertices != "surface" && vertices != kObjectVertexShader &&
-       !movesVertices()) ||
+       !movesVertices() && !takesSecondTexCoords()) ||
       !ensurePipeline(Placing::Placed, ctx))
     return false;
   bindPipeline(cb, Placing::Placed, ctx);

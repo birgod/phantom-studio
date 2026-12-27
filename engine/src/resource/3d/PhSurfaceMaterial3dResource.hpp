@@ -140,6 +140,9 @@ protected:
   // (PhUvPlacement::uvSet). Where the mesh has them, it is then drawn with the
   // forms of the surface shaders that have PH_SURFACE_UV2.
   virtual bool readsSecondTexCoords() const { return false; }
+  // Or its own vertex shader always takes them (phTakeSecondTexCoords): there
+  // are its twins with "_instanced" and "_placed", and no other forms.
+  virtual bool takesSecondTexCoords() const { return false; }
 
   // Where its opacity comes from (ShadowCutout less the cutoff): its base
   // colour's alpha and map. None: no shadow has holes.

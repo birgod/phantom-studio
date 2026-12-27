@@ -116,10 +116,14 @@ public:
   void setTiling(const PhVector2f &v) { change(_tiling, v, "tiling"); }
   const PhVector2f &offset() const { return _offset; }
   void setOffset(const PhVector2f &v) { change(_offset, v, "offset"); }
+  // PhUvPlacement::uvSet.
+  int uvSet() const { return _uvSet; }
+  void setUvSet(int v) { change(_uvSet, v == 1 ? 1 : 0, "uvSet"); }
 
 private:
   PhVector2f _tiling = PhVector2f(1.0f, 1.0f);
   PhVector2f _offset = PhVector2f::Zero();
+  int _uvSet = 0;
 };
 
 class PhShaderGeometryNode : public PhShaderNode {

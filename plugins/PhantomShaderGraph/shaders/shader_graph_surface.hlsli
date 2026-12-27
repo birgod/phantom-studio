@@ -35,6 +35,9 @@ struct PhGraphPoint
 #ifdef PH_GRAPH_OBJECT
     float4 object[3]; // the rows of the matrix that takes what it is on here
 #endif
+#ifdef PH_GRAPH_SECOND_UV
+    float2 secondUv; // the mesh's; the first where it has none
+#endif
 };
 
 float phGraphTime() { return phCamera.w; }
@@ -138,12 +141,19 @@ float3 phGraphWithin(float3 offset, float reach)
 #ifdef PH_GRAPH_OBJECT
 #define PH_SURFACE_OBJECT 1
 #endif
+#ifdef PH_GRAPH_SECOND_UV
+#define PH_SURFACE_UV2 1
+#endif
 
 // Reads all that the generated shader declares.
 float3 phGraphDeclared();
 
 float3 phSurfaceOffset(float3 position, float3 normal, float2 uv, float4 color,
-                       float4x4 model)
+                       float4x4 model
+#ifdef PH_GRAPH_SECOND_UV
+                       , float2 secondUv
+#endif
+                       )
 {
     PhGraphPoint at;
     at.position = position;
@@ -158,6 +168,9 @@ float3 phSurfaceOffset(float3 position, float3 normal, float2 uv, float4 color,
     at.object[0] = model[0];
     at.object[1] = model[1];
     at.object[2] = model[2];
+#endif
+#ifdef PH_GRAPH_SECOND_UV
+    at.secondUv = secondUv;
 #endif
     const float3 offset = phGraphOffset(at);
     // Never so for a surface.
@@ -175,6 +188,9 @@ struct PhGraphInput
     float3 normal : TEXCOORD1;
     float2 uv : TEXCOORD2;
     float4 color : TEXCOORD3;
+#ifdef PH_GRAPH_SECOND_UV
+    float2 secondUv : TEXCOORD8;
+#endif
 #ifdef PH_GRAPH_OFFSET
     float3 rest : TEXCOORD4;
 #endif
@@ -191,7 +207,7 @@ struct PhGraphInput
 // The point `way` further along the surface, as everything on it changes there,
 // and how far that is once both have moved, over how far it was.
 float3 phGraphAlong(PhGraphPoint at, float3 here, float3 way, float3 normal,
-                    float2 uv, float4 color)
+                    float2 uv, float2 secondUv, float4 color)
 {
     // Along the smooth surface, not the flat triangle.
     way -= at.normal * dot(at.normal, way);
@@ -202,6 +218,9 @@ float3 phGraphAlong(PhGraphPoint at, float3 here, float3 way, float3 normal,
     next.position += way * steps;
     next.normal = phGraphNormalize(at.normal + normal * steps, at.normal);
     next.uv += uv * steps;
+#ifdef PH_GRAPH_SECOND_UV
+    next.secondUv += secondUv * steps;
+#endif
     next.color += color * steps;
     return way / size + (phGraphOffset(next) - here) / (size * steps);
 }
@@ -213,10 +232,15 @@ float3 phGraphMovedNormal(PhGraphPoint at)
     const float3 here = phGraphOffset(at);
     const float3 wayX = ddx(at.position);
     const float3 wayY = ddy(at.position);
+#ifdef PH_GRAPH_SECOND_UV
+    const float2 second = at.secondUv;
+#else
+    const float2 second = 0.0;
+#endif
     const float3 x = phGraphAlong(at, here, wayX, ddx(at.normal), ddx(at.uv),
-                                  ddx(at.color));
+                                  ddx(second), ddx(at.color));
     const float3 y = phGraphAlong(at, here, wayY, ddy(at.normal), ddy(at.uv),
-                                  ddy(at.color));
+                                  ddy(second), ddy(at.color));
     const float3 normal = phGraphNormalize(cross(x, y), at.normal);
     return dot(cross(wayX, wayY), at.normal) < 0.0 ? -normal : normal;
 }
@@ -228,6 +252,9 @@ PhGraphPoint phGraphPoint(PhGraphInput input)
     at.normal = normalize(input.normal);
     at.view = normalize(phCamera.xyz - input.position);
     at.uv = input.uv;
+#ifdef PH_GRAPH_SECOND_UV
+    at.secondUv = input.secondUv;
+#endif
     at.color = input.color;
     at.drawn = input.position;
     at.pixel = input.pixel.xy;

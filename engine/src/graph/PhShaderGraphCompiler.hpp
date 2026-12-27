@@ -176,10 +176,10 @@ struct PhShaderGraphCutout {
 // textures the offset reads, then the placements.
 //
 // The fragment shader of its cutout (PhCutoutShader binds it) takes what those
-// give, or surface.vert.hlsl (with tellsObject, the variant of it that has the
-// model matrix among its outputs, as the surface itself), the block above at b0
-// and the textures it reads at t0. It draws nothing where the opacity is below
-// the cutoff.
+// give, or surface.vert.hlsl (with tellsObject and tellsSecondUv, the variant
+// of it that has those among its outputs, as the surface itself), the block
+// above at b0 and the textures it reads at t0. It draws nothing where the
+// opacity is below the cutoff.
 //
 // A layer's (Layer), of which PhGraphMaterial2d and PhShapeRenderer2d bind:
 //
@@ -262,6 +262,10 @@ struct PhShaderGraphProgram {
   // Its shaders are told where the thing they are on is: the vertex shader is
   // one that gives them the model matrix. A surface's alone.
   bool tellsObject = false;
+  // Its shaders take the mesh's second texture coordinates, which are the first
+  // of a mesh that has none: the vertex shader is one that gives them. A
+  // surface's alone.
+  bool tellsSecondUv = false;
   // Light goes through it from behind, or into it and out beside, as with a PBR
   // material (PhMaterial3dResource::replacesWhatIsBehind, scattersLight). At
   // most one of them, and a Pbr surface's alone; it tells the view, too.

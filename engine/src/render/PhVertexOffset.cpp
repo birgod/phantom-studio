@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhHash.hpp"
+#include "core/PhMesh3d.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuPipeline.hpp"
 #include "gpu/PhGpuSampler.hpp"
@@ -14,6 +15,7 @@
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <atomic>
+#include <cstddef>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -59,6 +61,22 @@ void bindParameters(PhGpuCommandBuffer &commands,
 }
 
 } // namespace
+
+void phTakeSecondTexCoords(PhGpuGraphicsPipelineDesc &pipeline, bool hasThem) {
+  PhGpuVertexAttribute attribute;
+  attribute.location = 4;
+  attribute.format = PhGpuVertexFormat::Float2;
+  attribute.binding = hasThem ? 1 : 0;
+  attribute.offset = hasThem ? 0 : offsetof(PhMesh3d::Vertex, texCoord);
+  pipeline.vertexAttributes.push_back(attribute);
+  if (!hasThem)
+    return;
+  PhGpuVertexBinding binding;
+  binding.binding = 1;
+  binding.stride = sizeof(PhVector2f);
+  binding.inputRate = PhGpuVertexInputRate::Vertex;
+  pipeline.vertexBindings.push_back(binding);
+}
 
 bool PhVertexOffset::load(PhGpuShader &shader, bool placed) const {
   shader.setVertexUniformBufferCount(parameters.empty() ? 1 : 2);

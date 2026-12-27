@@ -26,6 +26,7 @@
 namespace {
 
 constexpr const char *kTellsObject = "#define PH_GRAPH_OBJECT 1\n";
+constexpr const char *kTellsSecondUv = "#define PH_GRAPH_SECOND_UV 1\n";
 
 using Program = PhShaderGraphProgram;
 
@@ -349,6 +350,16 @@ void PhShaderWriter::usesTime() {
 void PhShaderWriter::usesView() { _source.program.tellsView = true; }
 
 void PhShaderWriter::usesObject() { _source.program.tellsObject = true; }
+
+std::string PhShaderWriter::secondUv() {
+  const Program::Shading shading = _source.program.shading;
+  if (shading == Program::Shading::Layer ||
+      shading == Program::Shading::Particles ||
+      shading == Program::Shading::Solid)
+    return "at.uv";
+  _source.program.tellsSecondUv = true;
+  return "at.secondUv";
+}
 
 bool PhShaderWriter::usesSide() {
   if (inOffset()) {
@@ -1090,10 +1101,14 @@ PhShaderGraphCompiler::Source PhShaderWriter::run() {
                }));
       _source.program.reads = last.reads;
       // Known now that all is written, and the same in all of them.
-      if (_source.program.tellsObject)
-        for (std::string *code : {&_source.offset.code, &_source.cutout.code})
-          if (!code->empty())
-            code->insert(0, kTellsObject);
+      for (std::string *code : {&_source.offset.code, &_source.cutout.code}) {
+        if (code->empty())
+          continue;
+        if (_source.program.tellsObject)
+          code->insert(0, kTellsObject);
+        if (_source.program.tellsSecondUv)
+          code->insert(0, kTellsSecondUv);
+      }
       _source.code = output->shading() == Program::Shading::Solid
                          ? assembleSolid(last)
                          : assemble(last, nullptr);
@@ -1257,6 +1272,8 @@ std::string PhShaderWriter::assemble(const Shader &shader,
     code += "#define PH_GRAPH_VIEW 1\n";
   if (program.tellsObject)
     code += kTellsObject;
+  if (program.tellsSecondUv)
+    code += kTellsSecondUv;
   if (shader.reads.depth)
     code += "#define PH_GRAPH_DEPTH 1\n";
   if (shader.reads.color)

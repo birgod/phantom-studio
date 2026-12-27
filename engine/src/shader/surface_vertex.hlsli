@@ -14,7 +14,8 @@
 //                          float4 color, float4x4 model)
 //
 // how far a vertex moves, in the world, from what the outputs would be without.
-// Not in the plain form: that has no matrix from the world to the picture.
+// With PH_SURFACE_UV2 it is given one more, the second texture coordinates. Not
+// in the plain form: that has no matrix from the world to the picture.
 //
 // With PH_SURFACE_OBJECT the outputs have the model matrix, too, for a fragment
 // shader that asks where the thing it is on is; with PH_SURFACE_UV2 the mesh's
@@ -76,7 +77,7 @@ struct Output
     float2 texCoord : TEXCOORD2;
     float4 vertexColor : TEXCOORD3;
 #ifdef PH_SURFACE_UV2
-    float2 secondTexCoord : TEXCOORD4;
+    float2 secondTexCoord : TEXCOORD8;
 #endif
 #ifdef PH_SURFACE_OFFSET
     float3 restPos : TEXCOORD4; // before it moved
@@ -150,7 +151,11 @@ Output main(Input input)
 #ifdef PH_SURFACE_OFFSET
     output.restPos = worldPos.xyz;
     worldPos.xyz += phSurfaceOffset(worldPos.xyz, output.worldNormal,
-                                    input.texCoord, output.vertexColor, model);
+                                    input.texCoord, output.vertexColor, model
+#ifdef PH_SURFACE_UV2
+                                    , input.secondTexCoord
+#endif
+                                    );
     output.worldPos = worldPos.xyz;
 #endif
 #ifdef PH_SURFACE_OBJECT

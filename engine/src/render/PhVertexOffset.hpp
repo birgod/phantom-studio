@@ -13,7 +13,14 @@ class PhGpuCommandBuffer;
 class PhGpuPipeline;
 class PhGpuShader;
 class PhTextureResource;
+struct PhGpuGraphicsPipelineDesc;
 struct PhMeshPlacements;
+
+// Has a pipeline, whose vertices are PhMesh3d's so far, take the second texture
+// coordinates as attribute 4: from a buffer of their own at binding 1, or the
+// first ones for a mesh that has none.
+PH_API void phTakeSecondTexCoords(PhGpuGraphicsPipelineDesc &pipeline,
+                                  bool hasThem);
 
 // How a material moves the vertices of the mesh it is on (a shader graph's
 // offset), for whoever draws the shape of that mesh with a fragment shader of
@@ -27,9 +34,15 @@ struct PH_API PhVertexOffset {
   // With the model matrix among the outputs
   // (PhShaderGraphProgram::tellsObject).
   static constexpr const char *kStillObject = "exe://shader/surface_object";
+  // Those two with the second texture coordinates, too (`secondTexCoords`).
+  static constexpr const char *kStillSecond = "exe://shader/surface_uv2";
+  static constexpr const char *kStillObjectSecond =
+      "exe://shader/surface_object_uv2";
 
   // PhShaderGraphOffset::shader.
   std::string shader;
+  // It takes the mesh's second texture coordinates (phTakeSecondTexCoords).
+  bool secondTexCoords = false;
   // The vertex shader's block at slot 1.
   std::vector<uint8_t> parameters;
   // What it reads, in order; white where there is none.

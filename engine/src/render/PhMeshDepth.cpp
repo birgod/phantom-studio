@@ -37,10 +37,23 @@ PipelineCache &pipelineCache() {
 }
 
 // What of a vertex the shader takes.
-enum class Takes { Position, Uv, SecondUv, All };
+enum class Takes { Position, Uv, SecondUv, All, AllAndFirst, AllAndSecond };
 
 // Whether a mesh is drawn with holes, and by which of its texture coordinates.
 enum class Cut { None, ByFirstSet, BySecondSet };
+
+// What a shader takes that a material gives, of a mesh that has second texture
+// coordinates or has none.
+Takes takenBy(const PhVertexOffset &vertices, bool hasSecond) {
+  return !vertices.secondTexCoords ? Takes::All
+         : hasSecond               ? Takes::AllAndSecond
+                                   : Takes::AllAndFirst;
+}
+
+std::string pipelineName(bool placed, Takes takes) {
+  return std::string(placed ? "depth placed" : "depth") +
+         (takes == Takes::AllAndSecond ? " second" : "");
+}
 
 // The rest of a pipeline into a depth map, for a shader that is there.
 PhVertexOffset::Made depthPipelineOf(std::unique_ptr<PhGpuShader> shader,
@@ -74,7 +87,9 @@ PhVertexOffset::Made depthPipelineOf(std::unique_ptr<PhGpuShader> shader,
     desc.vertexAttributes.push_back(attribute);
   };
   add(PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, position));
-  if (takes == Takes::All) {
+  const bool all = takes == Takes::All || takes == Takes::AllAndFirst ||
+                   takes == Takes::AllAndSecond;
+  if (all) {
     add(PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, normal));
     add(PhGpuVertexFormat::Float4, offsetof(PhMesh3d::Vertex, color));
   }
@@ -87,6 +102,8 @@ PhVertexOffset::Made depthPipelineOf(std::unique_ptr<PhGpuShader> shader,
   } else if (takes != Takes::Position) {
     add(PhGpuVertexFormat::Float2, offsetof(PhMesh3d::Vertex, texCoord));
   }
+  if (all && takes != Takes::All)
+    phTakeSecondTexCoords(desc, takes == Takes::AllAndSecond);
 
   auto pipeline = device.newPipeline();
   pipeline->setDescriptor(desc);
@@ -95,27 +112,29 @@ PhVertexOffset::Made depthPipelineOf(std::unique_ptr<PhGpuShader> shader,
   return {std::move(shader), std::move(pipeline)};
 }
 
-PhGpuPipeline *movedDepthPipeline(const PhVertexOffset &offset, bool placed) {
-  return offset.pipeline(placed ? "depth placed" : "depth", [&] {
+PhGpuPipeline *movedDepthPipeline(const PhVertexOffset &offset, bool placed,
+                                  Takes takes) {
+  return offset.pipeline(pipelineName(placed, takes), [&] {
     auto &device = *PhEngine::instance().getSubsystem<PhGpuServer>().device();
     auto shader = device.newShader();
     if (!offset.load(*shader, placed) ||
         !shader->loadFragmentBytecodeFromFile(
             "exe://shader/projector_depth.frag.spv"))
       return PhVertexOffset::Made();
-    return depthPipelineOf(std::move(shader), Takes::All);
+    return depthPipelineOf(std::move(shader), takes);
   });
 }
 
-PhGpuPipeline *cutDepthPipeline(const PhCutoutShader &cutout, bool placed) {
+PhGpuPipeline *cutDepthPipeline(const PhCutoutShader &cutout, bool placed,
+                                Takes takes) {
   return PhVertexOffset::pipelineOf(
-      cutout.shader, placed ? "depth placed" : "depth", [&] {
+      cutout.shader, pipelineName(placed, takes), [&] {
         auto shader = PhEngine::instance()
                           .getSubsystem<PhGpuServer>()
                           .device()
                           ->newShader();
         return cutout.load(*shader, placed)
-                   ? depthPipelineOf(std::move(shader), Takes::All)
+                   ? depthPipelineOf(std::move(shader), takes)
                    : PhVertexOffset::Made();
       });
 }
@@ -185,14 +204,19 @@ void drawMeshDepth(
       mesh.draw(commands, indexCount, placements ? placements->count : 1,
                 firstIndex, vertexOffset);
     };
+    auto *const ownSecond = mesh.secondTexCoordBuffer();
     const auto bindVertices = [&](const PhVertexOffset &vertices) {
+      if (vertices.secondTexCoords && ownSecond)
+        commands.bindVertexBuffer(1, *ownSecond, 0);
       if (placements)
         vertices.bind(commands, viewProjection, *placements);
       else
         vertices.bind(commands, viewProjection, *model);
     };
     if (const auto cutout = material ? material->cutoutShader(time) : nullptr)
-      if (auto *pipeline = cutDepthPipeline(*cutout, placements != nullptr)) {
+      if (auto *pipeline =
+              cutDepthPipeline(*cutout, placements != nullptr,
+                               takenBy(cutout->vertices, ownSecond))) {
         commands.bindGraphicsPipeline(*pipeline);
         bindVertices(cutout->vertices);
         cutout->bind(commands);
@@ -201,7 +225,8 @@ void drawMeshDepth(
         return;
       }
     if (const auto offset = material ? material->vertexOffset(time) : nullptr) {
-      auto *pipeline = movedDepthPipeline(*offset, placements != nullptr);
+      auto *pipeline = movedDepthPipeline(*offset, placements != nullptr,
+                                          takenBy(*offset, ownSecond));
       if (!pipeline)
         return;
       commands.bindGraphicsPipeline(*pipeline);
@@ -217,7 +242,7 @@ void drawMeshDepth(
     auto *sampler = texture ? cutout->texture->gpuSampler() : nullptr;
     // A map that lies by coordinates the mesh does not have is not there.
     const bool second = cutout && cutout->placement.uvSet == 1;
-    auto *secondTexCoords = second ? mesh.secondTexCoordBuffer() : nullptr;
+    auto *secondTexCoords = second ? ownSecond : nullptr;
     const Cut cut = !texture || !sampler || (second && !secondTexCoords)
                         ? Cut::None
                     : second ? Cut::BySecondSet

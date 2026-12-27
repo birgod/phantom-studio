@@ -148,8 +148,9 @@ PhShaderUvNode::PhShaderUvNode() {
 }
 void PhShaderUvNode::write(PhShaderWriter &out) const {
   out.set("uv", 2,
-          std::format("at.uv * ({}) + ({})", out.input("tiling", 2),
-                      out.input("offset", 2)));
+          std::format("{} * ({}) + ({})",
+                      _uvSet == 1 ? out.secondUv() : "at.uv",
+                      out.input("tiling", 2), out.input("offset", 2)));
 }
 
 PhShaderGeometryNode::PhShaderGeometryNode() {
@@ -288,7 +289,15 @@ PH_REGISTRATION {
                 "layer: 0 to 1 from its top left. A particle has how far "
                 "through its life it is, and a random number of its own.")
       .property("tiling", &PhShaderUvNode::tiling, &PhShaderUvNode::setTiling)
-      .property("offset", &PhShaderUvNode::offset, &PhShaderUvNode::setOffset);
+      .property("offset", &PhShaderUvNode::offset, &PhShaderUvNode::setOffset)
+      .property("uvSet", &PhShaderUvNode::uvSet, &PhShaderUvNode::setUvSet)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Description,
+            "Which of the mesh's texture coordinates: 0 the first, 1 the "
+            "second, which only some models have, often for baked light. A "
+            "mesh without them, a layer and a particle have the first for "
+            "both.");
   PhType<PhShaderGeometryNode>("ShaderGeometryNode")
       .module("ShaderGraph")
       .constructor<>()

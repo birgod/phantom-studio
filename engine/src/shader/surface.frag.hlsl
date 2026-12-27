@@ -66,7 +66,7 @@ struct Input
     float2 texCoord : TEXCOORD2;
     float4 vertexColor : TEXCOORD3;
 #ifdef PH_SURFACE_UV2
-    float2 secondTexCoord : TEXCOORD4;
+    float2 secondTexCoord : TEXCOORD8;
 #endif
 #ifdef PH_SURFACE_SHADED
     bool frontFace : SV_IsFrontFace;

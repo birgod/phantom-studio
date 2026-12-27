@@ -70,6 +70,7 @@ public:
 
 protected:
   void beginDraw() override;
+  bool takesSecondTexCoords() const override;
   const char *fragmentShaderName() const override;
   const char *vertexShaderName() const override;
   bool movesVertices() const override;

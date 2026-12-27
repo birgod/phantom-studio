@@ -78,6 +78,9 @@ public:
   void usesDepth();
   // For code that reads at.object or at.front.
   void usesObject();
+  // Where the pixel is by the mesh's second texture coordinates, an expression.
+  // What is on no mesh has only the one place, uv()'s.
+  std::string secondUv();
   // And that which side is seen, which a light cannot tell: false, and said so
   // at the node, where there is none.
   bool usesSide();

@@ -156,9 +156,16 @@ bool PhGraphMaterial3dResource::movesVertices() const {
 const char *PhGraphMaterial3dResource::vertexShaderName() const {
   if (movesVertices())
     return _impl->program->offset.shader.c_str();
-  return _impl->program && _impl->program->tellsObject
-             ? kObjectVertexShader
-             : PhSurfaceMaterial3dResource::vertexShaderName();
+  const bool tellsObject = _impl->program && _impl->program->tellsObject;
+  if (takesSecondTexCoords())
+    return tellsObject ? PhVertexOffset::kStillObjectSecond
+                       : PhVertexOffset::kStillSecond;
+  return tellsObject ? kObjectVertexShader
+                     : PhSurfaceMaterial3dResource::vertexShaderName();
+}
+
+bool PhGraphMaterial3dResource::takesSecondTexCoords() const {
+  return _impl->program && _impl->program->tellsSecondUv;
 }
 
 uint32_t PhGraphMaterial3dResource::vertexUniformBufferCount() const {
@@ -303,6 +310,7 @@ PhGraphMaterial3dResource::vertexOffset(double time) const {
     return nullptr;
   auto offset = std::make_unique<PhVertexOffset>();
   offset->shader = program->offset.shader;
+  offset->secondTexCoords = program->tellsSecondUv;
   // No time where it reads none: nobody has to draw it again as that goes by.
   offset->parameters = blockOf(*program, *given, PhVector3f::Zero(),
                                program->offset.usesTime ? time : 0.0);
@@ -323,12 +331,17 @@ PhGraphMaterial3dResource::cutoutShader(double time) const {
     return nullptr;
   auto cutout = std::make_unique<PhCutoutShader>();
   cutout->shader = program->cutout.shader;
-  if (const auto offset = vertexOffset(time))
+  if (const auto offset = vertexOffset(time)) {
     cutout->vertices = *offset;
-  else
-    cutout->vertices.shader = program->tellsObject
-                                  ? PhVertexOffset::kStillObject
-                                  : PhVertexOffset::kStill;
+  } else {
+    const bool second = program->tellsSecondUv;
+    cutout->vertices.secondTexCoords = second;
+    cutout->vertices.shader =
+        program->tellsObject
+            ? (second ? PhVertexOffset::kStillObjectSecond
+                      : PhVertexOffset::kStillObject)
+            : (second ? PhVertexOffset::kStillSecond : PhVertexOffset::kStill);
+  }
   cutout->parameters = blockOf(*program, *given, PhVector3f::Zero(),
                                program->cutout.usesTime ? time : 0.0);
   for (size_t slot = 0; slot < program->cutout.textures; ++slot)
