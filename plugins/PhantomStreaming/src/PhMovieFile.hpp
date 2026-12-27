@@ -58,6 +58,8 @@ public:
 private:
   void settlePending(int64_t end);
   void write(std::vector<uint8_t> bytes);
+  // A reader sees all of it or none.
+  void writeFragment(std::vector<uint8_t> bytes);
   void cut();
 
   Host &_host;

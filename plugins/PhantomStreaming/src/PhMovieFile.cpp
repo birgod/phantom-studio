@@ -87,6 +87,21 @@ void PhMovieFile::write(std::vector<uint8_t> bytes) {
   _writer.write(std::move(bytes));
 }
 
+// Free room to a reader until all of it is there. A box that says it goes on
+// past the end of the file is not merely lost: AVFoundation, reading ahead,
+// gives up at it and lets go of sound from long before.
+void PhMovieFile::writeFragment(std::vector<uint8_t> bytes) {
+  constexpr size_t kHeader = 8; // a box's size and type
+  const uint64_t offset = _size;
+  std::vector<uint8_t> header(bytes.begin(), bytes.begin() + kHeader);
+  const auto size = static_cast<uint32_t>(bytes.size());
+  for (int i = 0; i < 4; ++i)
+    bytes[i] = static_cast<uint8_t>(size >> (24 - 8 * i));
+  std::copy_n("free", 4, bytes.begin() + 4);
+  write(std::move(bytes));
+  _writer.overwrite(offset, std::move(header));
+}
+
 void PhMovieFile::cut() {
   if (!_video.empty() || !_audio.empty()) {
     std::vector<uint8_t> fragment = _muxer->fragment({_video, _audio}, false);
@@ -100,7 +115,7 @@ void PhMovieFile::cut() {
     const uint64_t sound = _size + fragment.size() - bytesOf(_audio);
     _tables[0].add(_video, sound - bytesOf(_video));
     _tables[1].add(_audio, sound);
-    write(std::move(fragment));
+    writeFragment(std::move(fragment));
   }
   _video.clear();
   _audio.clear();

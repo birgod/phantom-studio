@@ -34,6 +34,12 @@
 
 #include <gtest/gtest.h>
 
+#ifndef _WIN32
+#include <csignal>
+
+#include <sys/resource.h>
+#endif
+
 namespace fs = std::filesystem;
 
 namespace {
@@ -330,6 +336,56 @@ TEST_F(PhantomMovieFileTest, ACutOffRecordingPlaysUpToTheCut) {
   ASSERT_TRUE(torn.opened) << torn.error;
   EXPECT_GE(torn.times.size(), 120u);
 }
+
+#ifndef _WIN32
+// The disk goes away in the middle of a write: the system takes no more of the
+// file than up to a size, and what is there of the fragment stays.
+TEST_F(PhantomMovieFileTest, ARecordingTornInAWriteKeepsWhatIsBeforeIt) {
+  struct NoMoreThan {
+    explicit NoMoreThan(uint64_t bytes) {
+      getrlimit(RLIMIT_FSIZE, &before);
+      rlimit limit = before;
+      limit.rlim_cur = static_cast<rlim_t>(bytes);
+      setrlimit(RLIMIT_FSIZE, &limit);
+    }
+    ~NoMoreThan() {
+      setrlimit(RLIMIT_FSIZE, &before);
+      std::signal(SIGXFSZ, handler);
+    }
+    void (*handler)(int) = std::signal(SIGXFSZ, SIG_IGN);
+    rlimit before{};
+  };
+
+  PhMovieFile file(*this);
+  std::string error;
+  ASSERT_TRUE(file.open(_directory / "take.mp4", error)) << error;
+  PhCanvasEncoder encoder(settings(), file);
+  for (int i = 0; i < 150; ++i) {
+    picture(encoder, i);
+    sound(encoder);
+  }
+  const fs::path cut = cutOff(file);
+  const uint64_t size = fs::file_size(cut) + 3000;
+  {
+    const NoMoreThan limit(size);
+    for (int i = 150; i < 240; ++i) {
+      picture(encoder, i);
+      sound(encoder);
+    }
+    encoder.finish();
+    EXPECT_FALSE(file.close());
+  }
+  ASSERT_EQ(fs::file_size(file.path()), size) << "not torn";
+  EXPECT_EQ(topBoxes(file.path()), topBoxes(cut) + "free ");
+  const Movie whole = read(cut);
+  const Movie torn = read(file.path());
+  ASSERT_TRUE(torn.opened) << torn.error;
+  EXPECT_GT(whole.samples, 3 * 48000);
+  EXPECT_EQ(torn.samples, whole.samples);
+  EXPECT_EQ(torn.times, whole.times);
+  EXPECT_GE(soundStart(file.path()), 0.0);
+}
+#endif
 
 // An encoder's priming is skipped, and nothing but it.
 TEST_F(PhantomMovieFileTest, TheSoundIsWithItsPictures) {

@@ -105,7 +105,8 @@ void PhMovieFileWriter::run() {
     const auto space = std::filesystem::space(_path.parent_path(), ec);
     // Stopped short of full, so that the file ends at a whole fragment and
     // the machine goes on working.
-    if (!ec && space.available < _limits.reservedBytes + bytes.size())
+    if (!piece.offset && !ec &&
+        space.available < _limits.reservedBytes + bytes.size())
       why = "the disk is full";
     else if ((piece.offset && !_file.seek(*piece.offset)) ||
              !_file.write(bytes) || !_file.flush() ||
