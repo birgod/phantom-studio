@@ -11,8 +11,10 @@
 #include <reflection/PhApi.hpp>
 #include <reflection/PhVariant.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -163,6 +165,24 @@ struct Ph3dDecodeMaterial {
 
   // What the file knows it by, see Ph3dDecodeResult.
   std::string key;
+
+  // `maps` are all it has. The way most of them lie is the material's, the
+  // first such one's where several are as many, and only the others have their
+  // own.
+  void place(const std::vector<PhMapPlacement> &maps) {
+    std::ptrdiff_t most = 0;
+    for (const PhMapPlacement &map : maps) {
+      const auto alike =
+          std::ranges::count(maps, map.placement, &PhMapPlacement::placement);
+      if (alike > most) {
+        most = alike;
+        placement = map.placement;
+      }
+    }
+    for (const PhMapPlacement &map : maps)
+      if (map.placement != placement)
+        mapPlacements.push_back(map);
+  }
 
   // For a format that states the roughness along the tangent and across it,
   // each squared, rather than a roughness and an anisotropy. `along` is the

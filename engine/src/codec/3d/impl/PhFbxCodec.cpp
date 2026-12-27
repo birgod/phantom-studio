@@ -168,6 +168,16 @@ bool isGrey(const Ph3dDecodeTexture &texture) {
   return true;
 }
 
+// Whether something is seen through it by its alpha.
+bool hasHoles(const Ph3dDecodeTexture &texture) {
+  const uint8_t *data = texture.data.data();
+  const size_t step = static_cast<size_t>(texture.channels);
+  for (size_t i = step; step % 2 == 0 && i <= texture.data.size(); i += step)
+    if (data[i - 1] != 255)
+      return true;
+  return false;
+}
+
 // The textures that are made here of the file's own, by what of, which and how
 // much: once for all the materials that have them.
 using MadeTextures = std::map<std::tuple<std::string, int, int, float>, int>;
@@ -197,8 +207,9 @@ int makeTexture(Ph3dDecodeResult &out, MadeTextures &made,
       texture.height = std::max(texture.height, one->height);
     }
   const auto at = [&](const Ph3dDecodeTexture *one, int x, int y) {
-    return one ? PhTexturePixels(*one).at(x, y, texture.width, texture.height)
-               : std::array{1.0f, 1.0f, 1.0f};
+    return one ? PhTexturePixels(*one).withAlpha(x, y, texture.width,
+                                                 texture.height)
+               : std::array{1.0f, 1.0f, 1.0f, 1.0f};
   };
   texture.data.resize(static_cast<size_t>(texture.width) * texture.height *
                       Channels);
@@ -224,6 +235,97 @@ float roughnessOf(const ufbx_material_map &roughness,
                   const ufbx_material_map &glossiness, float fallback) {
   return glossiness.has_value ? 1.0f - mapReal(glossiness, 0.0f)
                               : mapReal(roughness, fallback);
+}
+
+// The materials every FBX can have, which say what is seen through them in ways
+// of their own.
+bool isPlain(const ufbx_material &material) {
+  return material.shader_type == UFBX_SHADER_UNKNOWN ||
+         material.shader_type == UFBX_SHADER_FBX_LAMBERT ||
+         material.shader_type == UFBX_SHADER_FBX_PHONG;
+}
+
+// A plain one's "Opacity" is worked out by who wrote it, where it is there.
+// Without it, how much is seen through is a colour, as far as a factor says:
+// 3ds Max has it white and none of it.
+float opacityOf(const ufbx_material &material) {
+  if (material.pbr.opacity.has_value || !isPlain(material))
+    return mapReal(material.pbr.opacity, 1.0f);
+  if (const ufbx_prop *own = ufbx_find_prop(&material.props, "Opacity"))
+    return std::clamp(static_cast<float>(own->value_real), 0.0f, 1.0f);
+  const ufbx_material_map &color = material.fbx.transparency_color;
+  const ufbx_material_map &factor = material.fbx.transparency_factor;
+  if (!color.has_value || !factor.has_value)
+    return 1.0f;
+  const ufbx_vec3 &through = color.value_vec3;
+  const auto mean = static_cast<float>((through.x + through.y + through.z) / 3);
+  return std::clamp(1.0f - mean * mapReal(factor, 1.0f), 0.0f, 1.0f);
+}
+
+const ufbx_material_map &opacityMapOf(const ufbx_material &material) {
+  if (material.pbr.opacity.texture || !isPlain(material))
+    return material.pbr.opacity;
+  return material.fbx.transparency_color.texture
+             ? material.fbx.transparency_color
+             : material.fbx.transparency_factor;
+}
+
+// How a texture lies on what has it. FBX counts how often it is there, though
+// ufbx's `uv_to_texture` has it the other way round: what three.js, Assimp and
+// Blender's mapping (one of the kind "Texture", with 1 / Scaling) come to.
+PhUvPlacement placementOf(const ufbx_scene &scene,
+                          const ufbx_texture &texture) {
+  // From a mesh's coordinates to the texture's, two rows and where 0 goes.
+  double a = 1.0, b = 0.0, c = 0.0, d = 1.0, u = 0.0, v = 0.0;
+  if (scene.metadata.file_format == UFBX_FILE_FORMAT_MTL ||
+      scene.metadata.file_format == UFBX_FILE_FORMAT_OBJ) {
+    if (const ufbx_prop *often = ufbx_find_prop(&texture.props, "s")) {
+      a = often->value_vec3.x;
+      d = often->flags & UFBX_PROP_FLAG_VALUE_REAL ? 1.0 : often->value_vec3.y;
+    }
+    const ufbx_vec3 from = ufbx_find_vec3(&texture.props, "o", {});
+    u = from.x;
+    v = from.y;
+  } else if (scene.metadata.exporter == UFBX_EXPORTER_BLENDER_BINARY) {
+    // Moved, turned, then scaled.
+    const ufbx_vec3 often =
+        ufbx_find_vec3(&texture.props, "Scaling", {1.0, 1.0, 1.0});
+    const ufbx_vec3 moved = ufbx_find_vec3(&texture.props, "Translation", {});
+    const double turn = ufbx_find_vec3(&texture.props, "Rotation", {}).z *
+                        std::numbers::pi / 180.0;
+    a = often.x * std::cos(turn);
+    b = often.x * -std::sin(turn);
+    c = often.y * std::sin(turn);
+    d = often.y * std::cos(turn);
+    u = 0.0 - (a * moved.x + b * moved.y);
+    v = 0.0 - (c * moved.x + d * moved.y);
+  } else {
+    const ufbx_matrix &all = texture.texture_to_uv;
+    a = all.m00;
+    b = all.m01;
+    c = all.m10;
+    d = all.m11;
+    u = all.m03;
+    v = all.m13;
+  }
+  const double area = a * d - b * c;
+  const double across = std::hypot(a, c);
+  if (std::abs(area) < 1e-6 || std::abs(area) == INFINITY)
+    return {};
+  if (std::abs(a * b + c * d) > 1e-3 * across * std::hypot(b, d))
+    PH_LOG_WARN("PhFbxCodec: '{}' lies askew, which is not shown",
+                sourceTextureName(texture));
+  // No more than a quarter turn: beyond it, both ways are mirrored instead.
+  const double side = a < 0.0 ? -1.0 : 1.0;
+  const double turn = std::atan2(side * c, side * a);
+  PhUvPlacement placement;
+  placement.scale = PhVector2f(static_cast<float>(side * across),
+                               static_cast<float>(side * area / across));
+  placement.rotation = static_cast<float>(turn * 180.0 / std::numbers::pi);
+  // Up is down (texCoordAt).
+  placement.offset =
+      PhVector2f(static_cast<float>(b + u), static_cast<float>(1.0 - d - v));
+  return placement;
 }
 
 // The older materials, and an OBJ's "map_Ns", have a texture of how sharp their
@@ -302,7 +404,7 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
   const float baseFactor = mapReal(pbr.base_factor, 1.0f);
   const PhColor base =
       mapColor(pbr.base_color, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
-  const float opacity = mapReal(pbr.opacity, 1.0f);
+  const float opacity = opacityOf(material);
   result.baseColor = PhColor(base.r * baseFactor, base.g * baseFactor,
                              base.b * baseFactor, opacity);
 
@@ -344,12 +446,10 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
   result.geometryOcclusion = mapReal(pbr.ambient_occlusion, 1.0f);
 
   result.doubleSided = material.features.double_sided.enabled;
-  // Of textures it is the alpha of the colour's that is read: another one shows
-  // nothing through, and need not be drawn as if it did.
-  result.transparent =
-      opacity < 1.0f ||
-      (pbr.opacity.texture && pbr.base_color.texture &&
-       isSameImage(*pbr.opacity.texture, *pbr.base_color.texture));
+  const ufbx_material_map &holed = opacityMapOf(material);
+  const bool isInColor = holed.texture && pbr.base_color.texture &&
+                         isSameImage(*holed.texture, *pbr.base_color.texture);
+  result.transparent = opacity < 1.0f || isInColor;
 
   result.baseColorMap = takeTexture(pbr.base_color, out, seen);
   result.normalMap = takeTexture(pbr.normal_map, out, seen);
@@ -377,11 +477,39 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
   const auto warnApart = [&](const ufbx_material_map &one, int first,
                              const ufbx_material_map &other, int second) {
     if (first >= 0 && second >= 0 &&
-        toString(one.texture->uv_set) != toString(other.texture->uv_set))
-      PH_LOG_WARN("PhFbxCodec: '{}' has textures by several sets of texture "
-                  "coordinates that are one here; both lie by the first",
+        (toString(one.texture->uv_set) != toString(other.texture->uv_set) ||
+         placementOf(scene, *one.texture) !=
+             placementOf(scene, *other.texture)))
+      PH_LOG_WARN("PhFbxCodec: '{}' has textures that lie differently and are "
+                  "one here; both lie as the first",
                   result.name);
   };
+
+  // The colour's alpha is read. One from another image is put there: its own
+  // alpha where it has any, else how light it is.
+  const int baseColor = result.baseColorMap;
+  const int holes = isInColor ? -1 : takeTexture(holed, out, seen);
+  if (holes >= 0) {
+    const bool isAlpha = hasHoles(out.textures[holes]);
+    // What Maya connects there is how much is seen through.
+    const bool isThrough =
+        !isAlpha && isPlain(material) &&
+        toString(scene.metadata.original_application.name).find("Maya") !=
+            std::string::npos;
+    result.baseColorMap = makeTexture<4>(
+        out, made, "Opacity", baseColor, holes, isThrough ? -1.0f : 1.0f,
+        [&](const auto &color, const auto &hole) -> std::array<float, 4> {
+          const float light = (hole[0] + hole[1] + hole[2]) / 3.0f;
+          return {color[0], color[1], color[2],
+                  isAlpha     ? hole[3]
+                  : isThrough ? 1.0f - light
+                              : light};
+        });
+    if (!multiplies)
+      result.baseColor.a = 1.0f;
+    result.transparent = true;
+    warnApart(pbr.base_color, baseColor, holed, holes);
+  }
 
   const int metal = numberMap(pbr.metalness, result.baseMetalness);
   const ufbx_material_map &baseRoughFrom =
@@ -500,10 +628,13 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
           });
   }
 
+  std::vector<PhMapPlacement> placed;
   const auto lies = [&](PhPbrMap map, const ufbx_material_map &from,
                         int taken) {
     if (taken < 0)
       return;
+    placed.push_back({map, placementOf(scene, *from.texture)});
+    PhUvPlacement &placement = placed.back().placement;
     std::string name = toString(from.texture->uv_set);
     if (!isUvSet(scene, name))
       name.clear();
@@ -516,13 +647,10 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
     }
     if (at == uvSets.end())
       at = uvSets.insert(at, std::move(name));
-    if (at == uvSets.begin())
-      return;
-    PhUvPlacement second;
-    second.uvSet = 1;
-    result.mapPlacements.push_back({map, second});
+    placement.uvSet = at == uvSets.begin() ? 0 : 1;
   };
-  lies(PhPbrMap::BaseColor, pbr.base_color, result.baseColorMap);
+  lies(PhPbrMap::BaseColor, baseColor >= 0 ? pbr.base_color : holed,
+       result.baseColorMap);
   lies(PhPbrMap::Normal, pbr.normal_map, result.normalMap);
   lies(PhPbrMap::MetalnessRoughness,
        baseRough >= 0 ? baseRoughFrom : pbr.metalness,
@@ -539,6 +667,7 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
   lies(PhPbrMap::SpecularRoughnessAnisotropy,
        stretched >= 0 ? pbr.specular_anisotropy : pbr.specular_rotation,
        result.specularRoughnessAnisotropyMap);
+  result.place(placed);
 
   return result;
 }

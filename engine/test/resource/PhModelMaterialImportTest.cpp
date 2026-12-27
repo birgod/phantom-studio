@@ -15,12 +15,14 @@
 #include <resource/texture/PhTextureResource.hpp>
 #include <serialization/PhSerializer.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -1398,7 +1400,7 @@ C: "OP",41,33, "TransparencyFactor"
   EXPECT_EQ(map.data.data()[1], 90);
   EXPECT_EQ(map.data.data()[2], 200);
   EXPECT_TRUE(result.materials[2].transparent) << "by its colour's texture";
-  EXPECT_FALSE(result.materials[3].transparent) << "whose alpha is not read";
+  EXPECT_TRUE(result.materials[3].transparent) << "by one of its own";
 
   Ph3dDecodeResult other;
   ASSERT_TRUE(decode(fixture.write("other.fbx", fileBy("Somebody Else")), "fbx",
@@ -1483,6 +1485,238 @@ C: "OP",41,33, "EmissiveColor"
     EXPECT_FLOAT_EQ(dark.baseColor.g, 1.0f);
     EXPECT_FLOAT_EQ(dark.emissionLuminance, 0.0f) << "none of it";
   }
+}
+
+namespace {
+
+// An FBX as `creator` writes it, whose original application is `application`.
+std::string fbxBy(const std::string &creator, const std::string &application,
+                  const std::string &objects, const std::string &connections) {
+  return R"(; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+ FBXHeaderVersion: 1003
+ FBXVersion: 7400
+ Creator: ")" +
+         creator + R"("
+ SceneInfo: "SceneInfo::GlobalInfo", "UserData" {
+  Type: "UserData"
+  Version: 100
+  Properties70:  {
+   P: "Original", "Compound", "", ""
+   P: "Original|ApplicationName", "KString", "", "", ")" +
+         application + "\"\n  }\n }\n}\nCreator: \"" + creator +
+         "\"\nObjects:  {\n" + objects + "}\nConnections:  {\n" + connections +
+         "}\n";
+}
+
+std::string fbxProperty(const std::string &name, const std::string &value) {
+  const bool isColor = std::ranges::count(value, ',') == 2;
+  return "  P: \"" + name +
+         (isColor ? "\", \"Vector\", \"\", \"A\","
+                  : "\", \"Number\", \"\", \"A\",") +
+         value + "\n";
+}
+
+std::string fbxPhong(int id, const std::string &properties) {
+  return "Material: " + std::to_string(id) +
+         ", \"Material::M\", \"\" {\n ShadingModel: \"Phong\"\n"
+         " Properties70:  {\n" +
+         properties + " }\n}\n";
+}
+
+std::string fbxTexture(int id, const std::string &file,
+                       const std::string &properties = {}) {
+  return "Texture: " + std::to_string(id) +
+         ", \"Texture::T\", \"\" {\n RelativeFilename: \"" + file +
+         "\"\n Properties70:  {\n" + properties + " }\n}\n";
+}
+
+std::string fbxLink(int texture, int material, const std::string &property) {
+  return "C: \"OP\"," + std::to_string(texture) + "," +
+         std::to_string(material) + ", \"" + property + "\"\n";
+}
+
+} // namespace
+
+// Where on the picture a corner of the surface is, up counted from the bottom
+// as the file does, against what the numbers there come to.
+TEST(PhModelMaterialImport, FbxTexturesLieAsTheFileSays) {
+  ModelFixture fixture;
+  if (fixture.writePng("a.png").empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  const std::string twice = fbxProperty("Scaling", "2,3,1");
+  const std::string moved = fbxProperty("Translation", "0.25,0.5,0");
+  const std::string turned = fbxProperty("Rotation", "0,0,30");
+  const std::string even = fbxProperty("Scaling", "2,2,1");
+  const std::string objects =
+      fbxPhong(30, "") + fbxPhong(31, "") + fbxPhong(32, "") +
+      fbxPhong(33, "") + fbxPhong(34, "") +
+      fbxTexture(40, "a.png", twice + moved) +
+      fbxTexture(41, "a.png", even + moved + turned) + fbxTexture(42, "a.png") +
+      fbxTexture(43, "a.png", fbxProperty("Scaling", "0,0,0")) +
+      fbxTexture(44, "a.png", fbxProperty("Scaling", "-1,1,1"));
+  const std::string connections =
+      fbxLink(40, 30, "DiffuseColor") + fbxLink(40, 30, "EmissiveColor") +
+      fbxLink(42, 30, "NormalMap") + fbxLink(41, 31, "DiffuseColor") +
+      fbxLink(42, 32, "DiffuseColor") + fbxLink(43, 33, "DiffuseColor") +
+      fbxLink(44, 34, "DiffuseColor");
+  const auto expectAt = [](const PhUvPlacement &placement, double u, double v,
+                           double x, double y) {
+    const PhVector2f at = placement.at(
+        PhVector2f(static_cast<float>(u), static_cast<float>(1.0 - v)));
+    EXPECT_NEAR(at.x(), x, 1e-5) << u << ", " << v;
+    EXPECT_NEAR(1.0 - at.y(), y, 1e-5) << u << ", " << v;
+  };
+  const double c = std::sqrt(3.0) / 2.0, s = 0.5; // of 30 degrees
+  for (const bool isBlender : {false, true}) {
+    SCOPED_TRACE(isBlender);
+    Ph3dDecodeResult result;
+    ASSERT_TRUE(
+        decode(fixture.write("m.fbx",
+                             fbxBy(isBlender ? "Blender (stable FBX IO) - 4.0.2"
+                                             : "Somebody Else",
+                                   "", objects, connections)),
+               "fbx", result));
+    ASSERT_EQ(result.materials.size(), 5u);
+    const auto &most = result.materials[0];
+    EXPECT_FLOAT_EQ(most.placement.scale.x(), 2.0f) << "there twice";
+    EXPECT_FLOAT_EQ(most.placement.scale.y(), 3.0f);
+    EXPECT_EQ(most.mapPlacements, (std::vector<PhMapPlacement>{
+                                      {PhPbrMap::Normal, PhUvPlacement()}}));
+    for (const auto &[u, v] : {std::pair{0.0, 0.0}, {1.0, 0.0}, {0.3, 0.8}}) {
+      // Blender's is moved before it is made smaller and turned.
+      if (isBlender) {
+        const double x = u - 0.25, y = v - 0.5;
+        expectAt(most.placement, u, v, 2.0 * x, 3.0 * y);
+        expectAt(result.materials[1].placement, u, v, 2.0 * (c * x - s * y),
+                 2.0 * (s * x + c * y));
+      } else {
+        expectAt(most.placement, u, v, 2.0 * u + 0.25, 3.0 * v + 0.5);
+        expectAt(result.materials[1].placement, u, v,
+                 2.0 * (c * u - s * v) + 0.25, 2.0 * (s * u + c * v) + 0.5);
+      }
+      expectAt(result.materials[4].placement, u, v, -u, v);
+    }
+    EXPECT_NEAR(result.materials[1].placement.rotation, 30.0f, 1e-4f);
+    EXPECT_EQ(result.materials[2].placement, PhUvPlacement());
+    EXPECT_EQ(result.materials[3].placement, PhUvPlacement()) << "no such one";
+    EXPECT_FLOAT_EQ(result.materials[4].placement.rotation, 0.0f);
+  }
+}
+
+TEST(PhModelMaterialImport, FbxOpacityIsWhatTheMaterialSays) {
+  ModelFixture fixture;
+  const auto see = [](const std::string &color, const std::string &factor) {
+    return fbxProperty("TransparentColor", color) +
+           fbxProperty("TransparencyFactor", factor);
+  };
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(
+      fixture.write(
+          "m.fbx",
+          fbxBy("FBX SDK", "Maya",
+                fbxPhong(30, see("0.4,0.5,0.6", "1") +
+                                 fbxProperty("Opacity", "0.5")) +
+                    fbxPhong(31, see("0.5,0.5,0.5", "0.5")) +
+                    fbxPhong(32, see("1,1,1", "0")) +
+                    fbxPhong(33, see("0,0,0", "1")) +
+                    fbxPhong(34, fbxProperty("TransparentColor", "1,1,1")),
+                "")),
+      "fbx", result));
+  ASSERT_EQ(result.materials.size(), 5u);
+  EXPECT_FLOAT_EQ(result.materials[0].baseColor.a, 0.5f);
+  EXPECT_TRUE(result.materials[0].transparent);
+  EXPECT_FLOAT_EQ(result.materials[1].baseColor.a, 0.75f);
+  EXPECT_TRUE(result.materials[1].transparent);
+  for (const int index : {2, 3, 4}) {
+    EXPECT_FLOAT_EQ(result.materials[index].baseColor.a, 1.0f) << index;
+    EXPECT_FALSE(result.materials[index].transparent) << index;
+  }
+}
+
+// It is put into the colour's, whose alpha is what is read.
+TEST(PhModelMaterialImport, FbxOpacityFromAnImageOfItsOwn) {
+  ModelFixture fixture;
+  if (fixture.writePng("red.png").empty() ||
+      fixture.writeGreyPng("grey.png", 64).empty() ||
+      fixture.writePng("alpha.png", {1.0f, 1.0f, 1.0f, 0.4f}).empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  const std::string objects =
+      fbxPhong(30, fbxProperty("DiffuseColor", "0.2,0.4,0.6")) +
+      fbxPhong(31, "") + fbxPhong(32, "") + fbxPhong(33, "") +
+      fbxTexture(40, "red.png") + fbxTexture(41, "grey.png") +
+      fbxTexture(42, "alpha.png") + fbxTexture(43, "gone.png");
+  const struct {
+    const char *creator, *application, *property;
+    int grey; // what of 255 there is of it, by the grey one
+  } kinds[] = {
+      {"FBX SDK", "3ds Max", "TransparentColor", 64},
+      {"FBX SDK", "Maya", "TransparentColor", 191},
+      {"Blender (stable FBX IO) - 4.0.2", "", "TransparencyFactor", 64}};
+  for (const auto &kind : kinds) {
+    SCOPED_TRACE(std::string(kind.creator) + kind.application);
+    const auto link = [&](int texture, int material) {
+      return fbxLink(texture, material, kind.property);
+    };
+    Ph3dDecodeResult result;
+    ASSERT_TRUE(decode(
+        fixture.write("m.fbx",
+                      fbxBy(kind.creator, kind.application, objects,
+                            link(41, 30) + fbxLink(40, 31, "DiffuseColor") +
+                                link(41, 31) + fbxLink(40, 32, "DiffuseColor") +
+                                link(42, 32) + fbxLink(40, 33, "DiffuseColor") +
+                                link(43, 33))),
+        "fbx", result));
+    ASSERT_EQ(result.materials.size(), 4u);
+    const auto pixel = [&](int index) {
+      const int map = result.materials[index].baseColorMap;
+      EXPECT_GE(map, 0) << index;
+      const Ph3dDecodeTexture &texture =
+          result.textures.at(static_cast<size_t>(std::max(map, 0)));
+      EXPECT_EQ(texture.channels, 4) << index;
+      const uint8_t *data = texture.data.data();
+      return std::vector<int>(data, data + texture.channels);
+    };
+    EXPECT_EQ(pixel(0), (std::vector<int>{255, 255, 255, kind.grey}));
+    EXPECT_FLOAT_EQ(result.materials[0].baseColor.b, 0.6f) << "its number";
+    EXPECT_EQ(pixel(1), (std::vector<int>{255, 0, 0, kind.grey}));
+    EXPECT_EQ(pixel(2), (std::vector<int>{255, 0, 0, 102})) << "its alpha";
+    for (const int index : {0, 1, 2}) {
+      EXPECT_TRUE(result.materials[index].transparent) << index;
+      EXPECT_FLOAT_EQ(result.materials[index].baseColor.a, 1.0f) << index;
+    }
+    EXPECT_FALSE(result.materials[3].transparent) << "its file is not there";
+  }
+}
+
+TEST(PhModelMaterialImport, ObjTexturesLieAndAreSeenThroughAsSaid) {
+  ModelFixture fixture;
+  if (fixture.writePng("red.png").empty() ||
+      fixture.writeGreyPng("grey.png", 64).empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  fixture.write("leaf.mtl", R"(newmtl Leaf
+Kd 1 1 1
+d 0.5
+map_Kd -s 2 3 1 -o 0.25 0.5 0 red.png
+map_d -s 2 3 1 -o 0.25 0.5 0 grey.png
+)");
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(fixture.write("leaf.obj", R"(mtllib leaf.mtl
+v 0 0 0
+v 1 0 0
+v 0 1 0
+usemtl Leaf
+f 1 2 3
+)"),
+                     "obj", result));
+  ASSERT_EQ(result.materials.size(), 1u);
+  const auto &leaf = result.materials[0];
+  EXPECT_EQ(leaf.placement, (PhUvPlacement{{2.0f, 3.0f}, {0.25f, -2.5f}}));
+  EXPECT_TRUE(leaf.mapPlacements.empty());
+  EXPECT_TRUE(leaf.transparent);
+  EXPECT_FLOAT_EQ(leaf.baseColor.a, 0.5f) << "times its texture";
+  ASSERT_GE(leaf.baseColorMap, 0);
+  EXPECT_EQ(result.textures[leaf.baseColorMap].data.data()[3], 64);
 }
 
 // A model and its textures are often taken to another computer together. The

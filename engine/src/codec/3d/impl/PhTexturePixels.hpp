@@ -14,13 +14,18 @@ public:
   explicit PhTexturePixels(const Ph3dDecodeTexture &texture) : _of(texture) {}
   // Red, green and blue at the middle of a pixel of a picture so large.
   std::array<float, 3> at(int x, int y, int width, int height) const {
+    const auto all = withAlpha(x, y, width, height);
+    return {all[0], all[1], all[2]};
+  }
+  // And its alpha, 1 where it has none.
+  std::array<float, 4> withAlpha(int x, int y, int width, int height) const {
     if (width == _of.width && height == _of.height)
       return pixel(x, y);
     const float u = (x + 0.5f) * _of.width / width - 0.5f;
     const float v = (y + 0.5f) * _of.height / height - 0.5f;
     const int left = static_cast<int>(std::floor(u));
     const int top = static_cast<int>(std::floor(v));
-    std::array<float, 3> sum{};
+    std::array<float, 4> sum{};
     for (const int down : {0, 1})
       for (const int right : {0, 1}) {
         const float share = (right ? u - left : 1.0f - (u - left)) *
@@ -52,14 +57,15 @@ private:
     return wrap == PhTextureWrap::Repeat ? (at + size) % size
                                          : std::clamp(at, 0, size - 1);
   }
-  std::array<float, 3> pixel(int x, int y) const {
+  std::array<float, 4> pixel(int x, int y) const {
     const uint8_t *from =
         _of.data.data() +
         (static_cast<size_t>(y) * _of.width + static_cast<size_t>(x)) *
             _of.channels;
     const bool gray = _of.channels < 3;
     return {from[0] / 255.0f, from[gray ? 0 : 1] / 255.0f,
-            from[gray ? 0 : 2] / 255.0f};
+            from[gray ? 0 : 2] / 255.0f,
+            _of.channels % 2 == 0 ? from[_of.channels - 1] / 255.0f : 1.0f};
   }
   const Ph3dDecodeTexture &_of;
 };

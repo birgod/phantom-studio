@@ -800,22 +800,11 @@ Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
   result.coatRoughnessMap = at(PhPbrMap::CoatRoughness).texture;
   result.coatNormalMap = at(PhPbrMap::CoatNormal).texture;
 
-  // The way most of them lie is the material's, the first such one's where
-  // several are as many, and only the others have their own.
-  std::ptrdiff_t most = 0;
-  for (const Map &map : maps) {
-    const auto alike = std::ranges::count_if(maps, [&](const Map &other) {
-      return other.texture >= 0 && other.placement == map.placement;
-    });
-    if (map.texture >= 0 && alike > most) {
-      most = alike;
-      result.placement = map.placement;
-    }
-  }
+  std::vector<PhMapPlacement> placed;
   for (size_t i = 0; i < maps.size(); ++i)
-    if (maps[i].texture >= 0 && maps[i].placement != result.placement)
-      result.mapPlacements.push_back(
-          {static_cast<PhPbrMap>(i), maps[i].placement});
+    if (maps[i].texture >= 0)
+      placed.push_back({static_cast<PhPbrMap>(i), maps[i].placement});
+  result.place(placed);
   return result;
 }
 
