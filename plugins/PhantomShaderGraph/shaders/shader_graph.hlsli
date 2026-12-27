@@ -27,6 +27,8 @@ float3 phGraphNormalize(float3 v, float3 otherwise)
     return size > 1e-12 ? v / sqrt(size) : otherwise;
 }
 
+static const float kPhGraphTurn = 6.28318531;
+
 // frac(). ⚠️ Not that one: of a negative constant DXC's DXIL has the fraction of
 // its magnitude, 0.25 of -0.25 rather than 0.75.
 float phGraphFraction(float x) { return x - floor(x); }
@@ -224,6 +226,20 @@ float3 phGraphHash3(int3 cell)
            16777216.0;
 }
 
+// Where a cell's point is, 0 to 1 each way. After `turn` turns it is as far on
+// its way to and fro, and after a whole one back.
+float3 phGraphCellPoint(int3 cell, float turn)
+{
+    float3 at = phGraphHash3(cell);
+    if (turn == 0.0)
+        return at;
+    // Half of them set out one way, and half the other.
+    float3 way = step(0.5, phGraphHash3(cell + int3(7919, 104729, 1299709)));
+    float3 from = asin(clamp(at * 2.0 - 1.0, -1.0, 1.0));
+    from = lerp(from, 0.5 * kPhGraphTurn - from, way);
+    return 0.5 + 0.5 * sin(from + phGraphFraction(turn) * kPhGraphTurn);
+}
+
 struct PhGraphCells
 {
     float distance; // to the middle of the cell the place is in
@@ -234,7 +250,8 @@ struct PhGraphCells
 // Each whole number has a point somewhere around it, and a cell is all that is
 // nearer to its point than to another. `depth` is 1 in space and 0 on a plane,
 // which z has no part in.
-PhGraphCells phGraphVoronoi(float3 p, float irregularity, int depth)
+PhGraphCells phGraphVoronoi(float3 p, float irregularity, float turn,
+                            int depth)
 {
     p.z *= (float)depth;
     float3 whole = floor(p);
@@ -255,7 +272,8 @@ PhGraphCells phGraphVoronoi(float3 p, float irregularity, int depth)
             {
                 int3 beside = int3(x, y, z);
                 float3 middle =
-                    0.5 + (phGraphHash3(home + beside) - 0.5) * astray;
+                    0.5 +
+                    (phGraphCellPoint(home + beside, turn) - 0.5) * astray;
                 float3 way = ((float3)beside + middle - f) * stays;
                 ways[count] = way;
                 float far = dot(way, way);
@@ -333,7 +351,6 @@ float phGraphChecker(float2 p)
 
 // Angles go counterclockwise on screen, from the right, as a layer turns.
 
-static const float kPhGraphTurn = 6.28318531;
 
 // From a centre, in halves of the height: a circle is one here. Up is up, where
 // v goes down.
@@ -507,6 +524,33 @@ float phGraphPolygon(float2 p, float2 reach, float sides, float rounding)
     float2 over = beside - float2(inner, min(beside.y, inner * slope));
     float far = beside.x < inner ? beside.x - inner : length(over);
     return (far - corner) * min(reach.x, reach.y);
+}
+
+// `sides` points, and between them corners this part as far from the middle. Of
+// one as wide as high it is exact.
+float phGraphStar(float2 p, float2 reach, float sides, float inner,
+                  float rounding)
+{
+    float turn = kPhGraphTurn / max(round(sides), 3.0);
+    float2 tip = float2(1.0, 0.0);
+    float2 between;
+    sincos(turn * 0.5, between.y, between.x);
+    between *= clamp(inner, 1e-3, 1.0);
+    // Rounded, it is a smaller one and all that is near it.
+    float2 side = between - tip;
+    float corner = saturate(rounding) * side.y / length(side);
+    float left = 1.0 - saturate(rounding);
+    tip *= left;
+    side *= left;
+    p /= reach;
+    // From the point it is beside, to either side alike.
+    float around = dot(p, p) > 1e-12 ? atan2(p.x, p.y) : 0.0;
+    around -= round(around / turn) * turn;
+    float2 from = length(p) * float2(cos(around), abs(sin(around))) - tip;
+    float along = saturate(dot(from, side) / max(dot(side, side), 1e-12));
+    float far = length(from - side * along);
+    bool inside = side.x * from.y - side.y * from.x > 0.0;
+    return ((inside ? -far : far) - corner) * min(reach.x, reach.y);
 }
 
 // 1 inside, and half at the edge.

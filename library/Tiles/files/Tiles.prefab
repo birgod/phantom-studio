@@ -1,0 +1,81 @@
+formatVersion: 2
+__type: Layer
+position:
+  __type: Vector2f
+  x: 0.0
+  "y": 0.0
+rotation: 0.0
+scale:
+  __type: Vector2f
+  x: 1.0
+  "y": 1.0
+size:
+  __type: Vector2f
+  x: 960.0
+  "y": 540.0
+pivot:
+  __type: Vector2f
+  x: 0.5
+  "y": 0.5
+opacity: 1.0
+active: true
+transformLocked: false
+tag: ""
+flags: 0
+enabled: true
+locked: false
+id: e419baee-7c6a-4f2b-9efa-1edd3c93b18b
+name: Tiles
+components:
+  - __type: RendererLayerComponent
+    tint:
+      __type: Color
+      r: 1.0
+      g: 1.0
+      b: 1.0
+      a: 1.0
+    blendMode: Normal
+    enabled: true
+    locked: false
+    id: 62f1d889-53b1-493d-8184-e5c05ee732c4
+    name: ""
+  - __type: ShaderGraphLayerComponent
+    graph: bc932e66-7d79-4351-9094-1a64c124a716
+    values:
+      between:
+        - 0.03999999910593033
+        - 0.029999999329447746
+        - 0.07999999821186066
+        - 1.0
+      first:
+        - 0.11999999731779099
+        - 0.10000000149011612
+        - 0.30000001192092896
+        - 1.0
+      gap: 0.07999999821186066
+      layout: 2.0
+      ratio: 2.0
+      rows: 8.0
+      second:
+        - 0.949999988079071
+        - 0.3499999940395355
+        - 0.44999998807907104
+        - 1.0
+      speed: 0.15000000596046448
+    textures:
+      {}
+    enabled: true
+    locked: false
+    id: aa28dc70-cb0b-462f-a841-fba5d1b63797
+    name: ""
+children:
+  []
+prefabControls:
+  - "layout = @[aa28dc70-cb0b-462f-a841-fba5d1b63797].values[layout]: What they are laid as"
+  - "first = @[aa28dc70-cb0b-462f-a841-fba5d1b63797].values[first]: Of some tiles"
+  - "second = @[aa28dc70-cb0b-462f-a841-fba5d1b63797].values[second]: Of others; the rest are between the two"
+  - "between = @[aa28dc70-cb0b-462f-a841-fba5d1b63797].values[between]: Of what is between them, which may be see-through"
+  - "rows = @[aa28dc70-cb0b-462f-a841-fba5d1b63797].values[rows]: How many there are to the height; of hexagons, side by side"
+  - "ratio = @[aa28dc70-cb0b-462f-a841-fba5d1b63797].values[ratio]: How many times as wide as high one is, but for hexagons"
+  - "gap = @[aa28dc70-cb0b-462f-a841-fba5d1b63797].values[gap]: How wide it is between two, 1 being a row"
+  - "speed = @[aa28dc70-cb0b-462f-a841-fba5d1b63797].values[speed]: How often in a second each goes from one colour to the other and back"

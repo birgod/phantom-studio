@@ -1,0 +1,71 @@
+formatVersion: 2
+__type: Layer
+position:
+  __type: Vector2f
+  x: 0.0
+  "y": 0.0
+rotation: 0.0
+scale:
+  __type: Vector2f
+  x: 1.0
+  "y": 1.0
+size:
+  __type: Vector2f
+  x: 960.0
+  "y": 540.0
+pivot:
+  __type: Vector2f
+  x: 0.5
+  "y": 0.5
+opacity: 1.0
+active: true
+transformLocked: false
+tag: ""
+flags: 0
+enabled: true
+locked: false
+id: 85d276e6-89a8-4f7f-ae89-e0ea2f1f6f48
+name: Winding Lines
+components:
+  - __type: RendererLayerComponent
+    tint:
+      __type: Color
+      r: 1.0
+      g: 1.0
+      b: 1.0
+      a: 1.0
+    blendMode: Normal
+    enabled: true
+    locked: false
+    id: 4ae800a8-805c-4289-b145-8365e303d3f5
+    name: ""
+  - __type: ShaderGraphLayerComponent
+    graph: aaa13747-59cb-4dfc-8978-0f3236154272
+    values:
+      background:
+        - 0.10000000149011612
+        - 0.11999999731779099
+        - 0.2800000011920929
+        - 1.0
+      color:
+        - 0.9800000190734863
+        - 0.800000011920929
+        - 0.30000001192092896
+        - 1.0
+      rows: 8.0
+      speed: 0.05000000074505806
+      width: 0.25
+    textures:
+      {}
+    enabled: true
+    locked: false
+    id: cbb70552-1c7b-4545-b278-643e93c0bab5
+    name: ""
+children:
+  []
+prefabControls:
+  - "color = @[cbb70552-1c7b-4545-b278-643e93c0bab5].values[color]: Of the lines"
+  - "background = @[cbb70552-1c7b-4545-b278-643e93c0bab5].values[background]: Behind them, which may be see-through"
+  - "rows = @[cbb70552-1c7b-4545-b278-643e93c0bab5].values[rows]: How many squares they wind through there are to the height"
+  - "width = @[cbb70552-1c7b-4545-b278-643e93c0bab5].values[width]: How wide a line is, 1 being a square"
+  - "speed = @[cbb70552-1c7b-4545-b278-643e93c0bab5].values[speed]: How far they go up in a second, in heights"

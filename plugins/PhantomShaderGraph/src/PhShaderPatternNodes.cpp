@@ -11,6 +11,7 @@ PhShaderVoronoiNode::PhShaderVoronoiNode() {
   addInput("position", kAny);
   addInput("scale", "float");
   addInput("irregularity", "float");
+  addInput("turn", "float");
   addOutput("distance", "float");
   addOutput("edge", "float");
   addOutput("cell", "float");
@@ -21,9 +22,10 @@ void PhShaderVoronoiNode::write(PhShaderWriter &out) const {
   const bool flat = wired ? out.widest({"position"}) == 2 : out.hasPictures();
   const std::string cells = out.local("cells");
   out.line(std::format(
-      "PhGraphCells {} = phGraphVoronoi(({}) * ({}), {}, {});", cells,
+      "PhGraphCells {} = phGraphVoronoi(({}) * ({}), {}, {}, {});", cells,
       wired ? out.input("position", 3) : std::string("at.position"),
-      out.input("scale", 1), out.input("irregularity", 1), flat ? 0 : 1));
+      out.input("scale", 1), out.input("irregularity", 1), out.input("turn", 1),
+      flat ? 0 : 1));
   for (const char *part : {"distance", "edge", "cell"})
     out.set(part, 1, std::format("{}.{}", cells, part));
 }
@@ -35,6 +37,7 @@ PhShaderShapeNode::PhShaderShapeNode() {
   addInput("extent", "float2");
   addInput("angle", "float");
   addInput("sides", "float");
+  addInput("inner", "float");
   addInput("rounding", "float");
   addInput("softness", "float");
   addOutput("mask", "float");
@@ -56,6 +59,11 @@ void PhShaderShapeNode::write(PhShaderWriter &out) const {
   case Shape::Polygon:
     distance = std::format("phGraphPolygon({}, {}, {})", place,
                            out.input("sides", 1), out.input("rounding", 1));
+    break;
+  case Shape::Star:
+    distance =
+        std::format("phGraphStar({}, {}, {}, {})", place, out.input("sides", 1),
+                    out.input("inner", 1), out.input("rounding", 1));
     break;
   }
   out.set("distance", 1, distance);
@@ -126,8 +134,7 @@ PH_REGISTRATION {
                 "middle of the one it is in is, how far its edge, and a random "
                 "number of its own, 0 to 1. Both distances are in cells. On a "
                 "layer, or with a UV wired in, they are flat; with three "
-                "numbers they fill space, which costs three times as much, "
-                "and the third can be the time, for cells that move.")
+                "numbers they fill space, which costs three times as much.")
       .property("scale", &PhShaderVoronoiNode::scale,
                 &PhShaderVoronoiNode::setScale)
       .meta(PhMeta::Description,
@@ -137,21 +144,30 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Step, 0.01)
-      .meta(PhMeta::Description, "0 is a grid of squares.");
+      .meta(PhMeta::Description, "0 is a grid of squares.")
+      .property("turn", &PhShaderVoronoiNode::turn,
+                &PhShaderVoronoiNode::setTurn)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How far the middles have gone round, each about its place: a Time "
+            "wired in has the cells move, and after 1 they are all back where "
+            "they were.");
   PhType<PhShaderShapeNode>("ShaderShapeNode")
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
       .typeMeta(PhMeta::Category, "Texture")
-      .typeMeta(PhMeta::Description,
-                "An ellipse, a rectangle or a polygon on the UV map or the "
-                "layer: a mask, 1 inside it with a smooth edge, and how far "
-                "outside it the pixel is, below 0 inside. An outline is where "
-                "the size of that distance is small.")
+      .typeMeta(
+          PhMeta::Description,
+          "An ellipse, a rectangle, a polygon or a star on the UV map or "
+          "the layer: a mask, 1 inside it with a smooth edge, and how far "
+          "outside it the pixel is, below 0 inside. An outline is where "
+          "the size of that distance is small.")
       .beginEnum<Shape>("ShaderShape")
       .value("Ellipse", Shape::Ellipse)
       .value("Rectangle", Shape::Rectangle)
       .value("Polygon", Shape::Polygon)
+      .value("Star", Shape::Star)
       .endEnum()
       .property("shape", &PhShaderShapeNode::shape,
                 &PhShaderShapeNode::setShape)
@@ -162,8 +178,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How wide and how high it is, in heights of the layer or the UV "
             "map: the same twice is a circle or a square on a layer of any "
-            "size. A polygon has its corners on the ellipse that wide and "
-            "high.")
+            "size. A polygon and a star have their corners on the ellipse "
+            "that wide and high.")
       .property("angle", &PhShaderShapeNode::angle,
                 &PhShaderShapeNode::setAngle)
       .meta(PhMeta::Unit, "deg")
@@ -172,15 +188,26 @@ PH_REGISTRATION {
                 &PhShaderShapeNode::setSides)
       .meta(PhMeta::Min, 3.0)
       .meta(PhMeta::Step, 1.0)
-      .meta(PhMeta::Description, "Of a polygon, which has a corner on top.")
+      .meta(PhMeta::Description,
+            "Of a polygon, or how many points a star has. One of them is on "
+            "top.")
+      .property("inner", &PhShaderShapeNode::inner,
+                &PhShaderShapeNode::setInner)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How far from the middle a star's corners between its points are, "
+            "as a part of how far the points are: 0.38 has five points drawn "
+            "in one line.")
       .property("rounding", &PhShaderShapeNode::rounding,
                 &PhShaderShapeNode::setRounding)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
-            "Of the corners of a rectangle or a polygon: 0 is sharp, 1 as "
-            "round as they get.")
+            "Of the corners of a rectangle, a polygon or a star: 0 is sharp, "
+            "1 as round as they get.")
       .property("softness", &PhShaderShapeNode::softness,
                 &PhShaderShapeNode::setSoftness)
       .meta(PhMeta::Min, 0.0)

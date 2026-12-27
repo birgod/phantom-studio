@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = '1e4b3a83-d2ae-45fd-9034-82e325083654'
+importOptions = ''
+importer = ''
+mode = 'Copy'
+originalName = ''
+source = 'assets://Cells Look.layershader'
+type = 'LayerShaderResource'

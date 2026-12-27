@@ -1,0 +1,77 @@
+formatVersion: 2
+__type: Layer
+position:
+  __type: Vector2f
+  x: 0.0
+  "y": 0.0
+rotation: 0.0
+scale:
+  __type: Vector2f
+  x: 1.0
+  "y": 1.0
+size:
+  __type: Vector2f
+  x: 960.0
+  "y": 540.0
+pivot:
+  __type: Vector2f
+  x: 0.5
+  "y": 0.5
+opacity: 1.0
+active: true
+transformLocked: false
+tag: ""
+flags: 0
+enabled: true
+locked: false
+id: e8ead887-a057-499b-bc93-0db24c158b4a
+name: Star
+components:
+  - __type: RendererLayerComponent
+    tint:
+      __type: Color
+      r: 1.0
+      g: 1.0
+      b: 1.0
+      a: 1.0
+    blendMode: Normal
+    enabled: true
+    locked: false
+    id: 54d247c9-9ff6-4ba8-8ff4-1c6064ccdb4e
+    name: ""
+  - __type: ShaderGraphLayerComponent
+    graph: 924f488f-a19a-427e-aeac-4e26e80730bf
+    values:
+      color:
+        - 1.0
+        - 0.800000011920929
+        - 0.20000000298023224
+        - 1.0
+      inner: 0.44999998807907104
+      outline:
+        - 1.0
+        - 0.9700000286102295
+        - 0.8500000238418579
+        - 1.0
+      points: 5.0
+      rounding: 0.10000000149011612
+      size: 0.8999999761581421
+      speed: 20.0
+      width: 0.029999999329447746
+    textures:
+      {}
+    enabled: true
+    locked: false
+    id: 2097c017-7e86-4636-824c-0227552f8d27
+    name: ""
+children:
+  []
+prefabControls:
+  - "color = @[2097c017-7e86-4636-824c-0227552f8d27].values[color]: Of its inside, which may be see-through"
+  - "outline = @[2097c017-7e86-4636-824c-0227552f8d27].values[outline]: Of its outline"
+  - "points = @[2097c017-7e86-4636-824c-0227552f8d27].values[points]: How many it has"
+  - "inner = @[2097c017-7e86-4636-824c-0227552f8d27].values[inner]: How far from the middle its corners between the points are, 1 being as far as those"
+  - "rounding = @[2097c017-7e86-4636-824c-0227552f8d27].values[rounding]: Of its corners, 0 being sharp"
+  - "size = @[2097c017-7e86-4636-824c-0227552f8d27].values[size]: How large it is, 1 being as high as the layer"
+  - "width = @[2097c017-7e86-4636-824c-0227552f8d27].values[width]: How wide its outline is, in heights"
+  - "speed = @[2097c017-7e86-4636-824c-0227552f8d27].values[speed]: How far it turns in a second, in degrees"

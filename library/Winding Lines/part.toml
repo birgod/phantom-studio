@@ -1,0 +1,19 @@
+description = 'Lines that wind and meet without an end, passing by'
+formatVersion = 2
+is3d = false
+name = 'Winding Lines'
+prefab = 'files/Winding Lines.prefab'
+tags = [ 'truchet', 'maze', 'background', 'pattern' ]
+
+[[files]]
+file = 'Winding Lines.prefab'
+from = 'assets://Winding Lines.prefab'
+
+[[files]]
+asset = 'aaa13747-59cb-4dfc-8978-0f3236154272'
+file = 'Winding Lines Look.asset'
+from = 'assets://Winding Lines Look.asset'
+
+[[files]]
+file = 'Winding Lines Look.layershader'
+from = 'assets://Winding Lines Look.layershader'

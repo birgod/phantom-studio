@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = 'bc932e66-7d79-4351-9094-1a64c124a716'
+importOptions = ''
+importer = ''
+mode = 'Copy'
+originalName = ''
+source = 'assets://Tiles Look.layershader'
+type = 'LayerShaderResource'

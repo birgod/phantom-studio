@@ -258,7 +258,7 @@ TEST_F(PhShaderCrossTest, EveryNodeCompiles) {
     else if (name == "ShaderLogicNode")
       choice = "operation", choices = 3;
     else if (name == "ShaderShapeNode")
-      choice = "shape", choices = 3;
+      choice = "shape", choices = 4;
     else if (name == "ShaderTilesNode")
       choice = "layout", choices = 3;
     else if (name == "ShaderPanoramaNode")
@@ -763,6 +763,24 @@ TEST_F(PhShaderGraphRender, AShapeSaysHowFarItsEdgeIs) {
   shape->setRounding(1.0f);
   EXPECT_NEAR(mask(0.0f, 0.35f), 0.0f, 0.02f);
   EXPECT_NEAR(distance(0.0f, 0.3f), 0.1f, 0.02f) << "the circle in it";
+
+  // A star of five: a point on top, and below a corner between two, half as
+  // far from the middle.
+  shape->setShape(Shape::Star);
+  shape->setSides(5.0f);
+  shape->setInner(0.5f);
+  shape->setRounding(0.0f);
+  EXPECT_NEAR(mask(0.0f, 0.3f), 1.0f, 0.02f);
+  EXPECT_NEAR(distance(0.0f, 0.5f), 0.1f, 0.02f) << "from the point";
+  EXPECT_NEAR(distance(0.0f, 0.0f), -0.2f, 0.02f);
+  EXPECT_NEAR(distance(0.0f, -0.2f), 0.0f, 0.02f) << "the corner";
+  EXPECT_NEAR(mask(0.0f, -0.15f), 1.0f, 0.02f);
+  EXPECT_NEAR(mask(0.0f, -0.25f), 0.0f, 0.02f);
+  // Two points down, beside that corner.
+  EXPECT_NEAR(mask(0.19f, -0.27f), 1.0f, 0.02f);
+  EXPECT_NEAR(mask(-0.19f, -0.27f), 1.0f, 0.02f);
+  shape->setRounding(1.0f);
+  EXPECT_NEAR(distance(0.0f, 0.3f), 0.123f, 0.02f) << "as far as its sides";
 }
 
 // Of a regular grid, in space and flat, it is known what they are.
@@ -798,6 +816,29 @@ TEST_F(PhShaderGraphRender, ACellKnowsItsMiddleAndItsEdge) {
     most = std::max(most, random);
   }
   EXPECT_GT(most - least, 0.2f);
+}
+
+TEST_F(PhShaderGraphRender, CellsGoRoundAndAreBack) {
+  Drawing drawing;
+  auto *voronoi = drawing.add<PhShaderVoronoiNode>();
+  voronoi->setScale(1.0f);
+  auto *flat = drawing.add<PhShaderVector2Node>();
+  drawing.wire(flat, "out", voronoi, "position");
+  float moved = 0.0f;
+  for (int i = 0; i < 5; ++i) {
+    SCOPED_TRACE(i);
+    flat->setValue({1.37f * i, -0.71f * i});
+    const auto distance = [&](float turn) {
+      voronoi->setTurn(turn);
+      return at(drawing, voronoi, "distance").r;
+    };
+    const float before = distance(0.0f);
+    EXPECT_NEAR(distance(0.001f), before, 0.02f) << "from where it is";
+    EXPECT_NEAR(distance(1.0f), before, 0.02f);
+    EXPECT_NEAR(distance(-3.0f), before, 0.02f);
+    moved = std::max(moved, std::abs(distance(0.3f) - before));
+  }
+  EXPECT_GT(moved, 0.1f);
 }
 
 TEST_F(PhShaderGraphRender, ATileKnowsWhereItIs) {

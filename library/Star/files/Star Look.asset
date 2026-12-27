@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = '924f488f-a19a-427e-aeac-4e26e80730bf'
+importOptions = ''
+importer = ''
+mode = 'Copy'
+originalName = ''
+source = 'assets://Star Look.layershader'
+type = 'LayerShaderResource'

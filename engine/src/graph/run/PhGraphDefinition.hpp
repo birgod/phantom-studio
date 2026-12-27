@@ -47,6 +47,8 @@ struct PhGraphParameter {
   // is held to it.
   std::optional<double> min;
   std::optional<double> max;
+  // Of a number that is one of a few: a list of {name, value}.
+  PhVariant choices;
 
   bool isExec() const { return type == "exec"; }
 
@@ -55,7 +57,7 @@ struct PhGraphParameter {
 };
 
 // The same as values, for a panel or an assistant: a list of {name, type,
-// description, default, min, max}, `pulse` for one that is fired.
+// description, default, min, max, choices}, `pulse` for one that is fired.
 PH_API PhVariant
 phDescribeParameters(const std::vector<PhGraphParameter> &parameters);
 // And as the JSON Schema of an object of them, for a tool; pulses are left

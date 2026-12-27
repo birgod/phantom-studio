@@ -1,0 +1,19 @@
+description = 'Cells that push one another about, as of foam, cracked mud or a giraffe'
+formatVersion = 2
+is3d = false
+name = 'Cells'
+prefab = 'files/Cells.prefab'
+tags = [ 'voronoi', 'background', 'pattern', 'organic' ]
+
+[[files]]
+file = 'Cells.prefab'
+from = 'assets://Cells.prefab'
+
+[[files]]
+asset = '1e4b3a83-d2ae-45fd-9034-82e325083654'
+file = 'Cells Look.asset'
+from = 'assets://Cells Look.asset'
+
+[[files]]
+file = 'Cells Look.layershader'
+from = 'assets://Cells Look.layershader'

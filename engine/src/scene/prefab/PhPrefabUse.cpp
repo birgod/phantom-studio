@@ -190,13 +190,15 @@ std::optional<PhGraphParameter> parameterOf(PhObject &object,
     if (text("name") != entry)
       continue;
     const auto start = one->find("default");
-    return PhGraphParameter{.name = entry,
-                            .type = text("type"),
-                            .description = text("description"),
-                            .fallback = start == one->end() ? PhVariant()
-                                                            : start->second,
-                            .min = number("min"),
-                            .max = number("max")};
+    const auto choices = one->find("choices");
+    return PhGraphParameter{
+        .name = entry,
+        .type = text("type"),
+        .description = text("description"),
+        .fallback = start == one->end() ? PhVariant() : start->second,
+        .min = number("min"),
+        .max = number("max"),
+        .choices = choices == one->end() ? PhVariant() : choices->second};
   }
   return std::nullopt;
 }
@@ -480,6 +482,7 @@ PhVariant PhPrefabUse::parameters() const {
       one.type = of->type;
       one.min = of->min;
       one.max = of->max;
+      one.choices = of->choices;
       if (one.description.empty())
         one.description = of->description;
       if (!one.fallback.isValid())

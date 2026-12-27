@@ -17,8 +17,12 @@
 #include <resource/graph/PhParticleGraphResource.hpp>
 #include <resource/graph/PhShaderFunctionResource.hpp>
 #include <scene/3d/PhMaterial3dPreview.hpp>
+#include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhLayerShaderPreview.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhPrefabLayerComponent.hpp>
 #include <scene/prefab/PhPartLibrary.hpp>
+#include <scene/prefab/PhPrefabUse.hpp>
 #include "PhShaderGraphTesting.hpp"
 #include "PhShaderInputNodes.hpp"
 #include "PhShaderMathNodes.hpp"
@@ -446,12 +450,14 @@ TEST_F(PhShaderPartsProject, WhatIsWrongInAFunctionIsSaidOfItsNode) {
 TEST_F(PhShaderPartsProject, WhatTheLibraryDrawsWithIsBuilt) {
   auto &library = PhEngine::instance().getSubsystem<PhPartLibrary>();
   int looks = 0;
+  int chosen = 0;
   for (const PhPart &part : library.parts()) {
     if (part.isOwn)
       continue;
     SCOPED_TRACE(part.name);
     std::string error;
-    ASSERT_NE(library.bring(part.prefab, error), "") << error;
+    const std::string prefab = library.bring(part.prefab, error);
+    ASSERT_NE(prefab, "") << error;
     const std::string folder =
         "Parts/" + PhFilePath::toUtf8(PhFilePath::fromUtf8(part.id).filename());
     for (const auto &entry : fs::directory_iterator(
@@ -465,9 +471,38 @@ TEST_F(PhShaderPartsProject, WhatTheLibraryDrawsWithIsBuilt) {
       ASSERT_TRUE(look) << name;
       ASSERT_TRUE(settled(*look)) << name;
       EXPECT_TRUE(look->program()) << name << ": " << text(look->issues());
+
+      // Whatever can be set where it is used is there, and says what it is.
+      auto scene = std::make_shared<PhSceneComposite>();
+      auto *layer =
+          scene->rootLayer()->addChild(std::make_unique<PhLayer>("Used"));
+      ASSERT_TRUE(PhPrefabUse::place(*layer, prefab));
+      auto *used = layer->getComponent<PhPrefabLayerComponent>();
+      ASSERT_TRUE(used);
+      const PhDiagnostic status = used->prefabUse().status();
+      EXPECT_EQ(status.severity, PhSeverity::Ok) << status.message;
+      const PhVariant described = used->prefabUse().parameters();
+      const auto controls = described.getAs<std::vector<PhVariant>>();
+      ASSERT_TRUE(controls);
+      EXPECT_FALSE(controls->empty());
+      for (const PhVariant &control : *controls) {
+        const auto one = control.getAs<std::map<std::string, PhVariant>>();
+        ASSERT_TRUE(one);
+        const std::string called = one->at("name").toString();
+        EXPECT_NE(one->at("description").toString(), "") << called;
+        if (called != "layout")
+          continue;
+        // One of a few is chosen by its name.
+        ASSERT_TRUE(one->contains("choices"));
+        const auto choices = one->at("choices").getAs<std::vector<PhVariant>>();
+        ASSERT_TRUE(choices);
+        EXPECT_EQ(choices->size(), 3u);
+        ++chosen;
+      }
     }
   }
-  EXPECT_GE(looks, 4);
+  EXPECT_EQ(chosen, 1);
+  EXPECT_GE(looks, 8);
 }
 
 TEST_F(PhShaderPartsProject, AFunctionIsNotInItself) {

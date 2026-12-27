@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = 'aaa13747-59cb-4dfc-8978-0f3236154272'
+importOptions = ''
+importer = ''
+mode = 'Copy'
+originalName = ''
+source = 'assets://Winding Lines Look.layershader'
+type = 'LayerShaderResource'

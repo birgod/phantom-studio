@@ -233,6 +233,8 @@ phDescribeParameters(const std::vector<PhGraphParameter> &parameters) {
       (*item)["min"] = *parameter.min;
     if (parameter.max)
       (*item)["max"] = *parameter.max;
+    if (parameter.choices.isValid())
+      (*item)["choices"] = parameter.choices;
     list->push_back(PhVariant(std::move(item)));
   }
   return PhVariant(std::move(list));

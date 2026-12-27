@@ -13,15 +13,18 @@ public:
   void setScale(float v) { change(_scale, v, "scale"); }
   float irregularity() const { return _irregularity; }
   void setIrregularity(float v) { change(_irregularity, v, "irregularity"); }
+  float turn() const { return _turn; }
+  void setTurn(float v) { change(_turn, v, "turn"); }
 
 private:
   float _scale = 5.0f;
   float _irregularity = 1.0f;
+  float _turn = 0.0f;
 };
 
 class PhShaderShapeNode : public PhShaderNode {
 public:
-  enum class Shape { Ellipse, Rectangle, Polygon };
+  enum class Shape { Ellipse, Rectangle, Polygon, Star };
 
   PhShaderShapeNode();
   void write(PhShaderWriter &out) const override;
@@ -35,6 +38,8 @@ public:
   void setAngle(float v) { change(_angle, v, "angle"); }
   float sides() const { return _sides; }
   void setSides(float v) { change(_sides, v, "sides"); }
+  float inner() const { return _inner; }
+  void setInner(float v) { change(_inner, v, "inner"); }
   float rounding() const { return _rounding; }
   void setRounding(float v) { change(_rounding, v, "rounding"); }
   float softness() const { return _softness; }
@@ -46,6 +51,7 @@ private:
   PhVector2f _extent = PhVector2f(0.5f, 0.5f);
   float _angle = 0.0f;
   float _sides = 6.0f;
+  float _inner = 0.5f;
   float _rounding = 0.0f;
   float _softness = 0.0f;
 };

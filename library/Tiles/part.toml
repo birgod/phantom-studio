@@ -1,0 +1,19 @@
+description = 'Squares, bricks or a honeycomb, each changing its colour at a time of its own'
+formatVersion = 2
+is3d = false
+name = 'Tiles'
+prefab = 'files/Tiles.prefab'
+tags = [ 'grid', 'bricks', 'hexagons', 'honeycomb', 'background', 'pattern' ]
+
+[[files]]
+file = 'Tiles.prefab'
+from = 'assets://Tiles.prefab'
+
+[[files]]
+asset = 'bc932e66-7d79-4351-9094-1a64c124a716'
+file = 'Tiles Look.asset'
+from = 'assets://Tiles Look.asset'
+
+[[files]]
+file = 'Tiles Look.layershader'
+from = 'assets://Tiles Look.layershader'

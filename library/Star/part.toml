@@ -1,0 +1,19 @@
+description = 'A star that turns, of as many points as wanted'
+formatVersion = 2
+is3d = false
+name = 'Star'
+prefab = 'files/Star.prefab'
+tags = [ 'shape', 'badge', 'sparkle' ]
+
+[[files]]
+file = 'Star.prefab'
+from = 'assets://Star.prefab'
+
+[[files]]
+asset = '924f488f-a19a-427e-aeac-4e26e80730bf'
+file = 'Star Look.asset'
+from = 'assets://Star Look.asset'
+
+[[files]]
+file = 'Star Look.layershader'
+from = 'assets://Star Look.layershader'

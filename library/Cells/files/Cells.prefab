@@ -1,0 +1,79 @@
+formatVersion: 2
+__type: Layer
+position:
+  __type: Vector2f
+  x: 0.0
+  "y": 0.0
+rotation: 0.0
+scale:
+  __type: Vector2f
+  x: 1.0
+  "y": 1.0
+size:
+  __type: Vector2f
+  x: 960.0
+  "y": 540.0
+pivot:
+  __type: Vector2f
+  x: 0.5
+  "y": 0.5
+opacity: 1.0
+active: true
+transformLocked: false
+tag: ""
+flags: 0
+enabled: true
+locked: false
+id: 86b0c897-9ae1-4d79-973f-45de917d4ed9
+name: Cells
+components:
+  - __type: RendererLayerComponent
+    tint:
+      __type: Color
+      r: 1.0
+      g: 1.0
+      b: 1.0
+      a: 1.0
+    blendMode: Normal
+    enabled: true
+    locked: false
+    id: 739aaf9b-7efd-4747-a552-c5ae37890074
+    name: ""
+  - __type: ShaderGraphLayerComponent
+    graph: 1e4b3a83-d2ae-45fd-9034-82e325083654
+    values:
+      between:
+        - 0.019999999552965164
+        - 0.05000000074505806
+        - 0.10000000149011612
+        - 1.0
+      cells: 6.0
+      first:
+        - 0.05000000074505806
+        - 0.3199999928474426
+        - 0.44999998807907104
+        - 1.0
+      gap: 0.07999999821186066
+      irregularity: 1.0
+      second:
+        - 0.3499999940395355
+        - 0.8500000238418579
+        - 0.75
+        - 1.0
+      speed: 0.10000000149011612
+    textures:
+      {}
+    enabled: true
+    locked: false
+    id: 76816ea3-8654-41ca-a351-91b086271518
+    name: ""
+children:
+  []
+prefabControls:
+  - "first = @[76816ea3-8654-41ca-a351-91b086271518].values[first]: Of some cells"
+  - "second = @[76816ea3-8654-41ca-a351-91b086271518].values[second]: Of others; the rest are between the two"
+  - "between = @[76816ea3-8654-41ca-a351-91b086271518].values[between]: Of what is between them, which may be see-through"
+  - "cells = @[76816ea3-8654-41ca-a351-91b086271518].values[cells]: How many there are to the height"
+  - "gap = @[76816ea3-8654-41ca-a351-91b086271518].values[gap]: How wide it is between two, 1 being a cell"
+  - "irregularity = @[76816ea3-8654-41ca-a351-91b086271518].values[irregularity]: 0 has them stand in rows"
+  - "speed = @[76816ea3-8654-41ca-a351-91b086271518].values[speed]: How often in a second they are back where they were, 0 being standing still"
