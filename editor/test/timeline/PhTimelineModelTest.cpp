@@ -3264,6 +3264,19 @@ TEST_F(PhTimelineModelTest, ManyShapesTurnIntoMany) {
     EXPECT_NEAR((point - hole.front()).norm(), 0.0f, 1e-5f);
   commands->undo();
   settle();
+
+  // One by itself has no group to be as faint as the other's.
+  at(1.0);
+  model.putMorph(QString::fromStdString(many->id()),
+                 {QString::fromStdString(ring->id())});
+  settle();
+  at(3.0);
+  ASSERT_EQ(few->childCount(), 5u) << "four of them, and the square";
+  for (const PhLayer *layer : few->children())
+    EXPECT_FLOAT_EQ(layer->opacity(), layer->name() == "Square" ? 1.0f : 0.5f)
+        << layer->name();
+  commands->undo();
+  settle();
 }
 
 // A text and an SVG are of shapes too, each by itself and in a group, from and
