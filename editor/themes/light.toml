@@ -84,6 +84,7 @@ rejectFill = "#1ac72a2a"
 label = "#f0ffffff"
 
 [color.control]
+flatChecked = "#4d0b7fb8"
 primaryText = "#ffffff"
 
 [color.section]

@@ -5,11 +5,17 @@
 
 class QQmlEngine;
 
-// Renders bundled Tabler SVG icons for QML by name:
-//   image://phicon/<name>            (rendered as-is)
+// Renders the bundled Tabler icons for QML by name:
+//   image://phicon/<name>                   (rendered as-is)
 //   image://phicon/<name>?color=%23rrggbb   (tinted, for theming)
-// QtSvg is the current backend; it can be swapped for the engine/ThorVG
-// rasterizer later without touching QML call sites.
+//
+// A name may put two icons together, or fill one:
+//   <icon>[.filled][+<badge>[@tl|tr|bl|br]]
+//   keyframe.filled   keyframe+plus   search+plus@tl   volume+off
+// The badge is another icon, small, in a corner (the bottom right one unless it
+// says) that the icon makes room in; `off` strikes the icon through instead.
+// Every place that takes the name of an icon takes these. Where Tabler draws
+// the pair itself (zoom-in, folder-plus), that reads better at 16px.
 class PhIconProvider : public QQuickImageProvider {
 public:
   PhIconProvider();
@@ -20,10 +26,14 @@ public:
   // already installed. Call for every QQuickWidget since each owns its engine.
   static void install(QQmlEngine *engine);
 
-  // Native QIcon for the same bundled Tabler SVG (e.g. for dock tabs).
-  // `color` tints the (currentColor) strokes; invalid color keeps the source.
+  // The same as a native QIcon (e.g. for dock tabs). An invalid `color` keeps
+  // the icon black.
   static QIcon icon(const QString &name, const QColor &color = QColor(),
                     int size = 16);
+
+  // Whether `name` is one that can be drawn: written as above, of icons that
+  // are bundled.
+  static bool isIcon(const QString &name);
 
   static constexpr const char *providerId = "phicon";
 };

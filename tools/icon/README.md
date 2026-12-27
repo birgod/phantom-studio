@@ -30,6 +30,27 @@ Image {
 }
 ```
 
+In a panel, `PhIcon { name: "device-floppy" }`, or `iconName: "device-floppy"` on
+a `PhButton` / `PhToolButton`, writes that URL and takes the color of the theme.
+
+## Two icons in one
+
+Wherever an icon is named, the name may put a small one in a corner of another,
+fill it, or strike it through:
+
+```
+<icon>[.filled][+<badge>[@tl|tr|bl|br]]
+
+keyframe+plus      a plus at the bottom right, where Tabler puts its own
+search+plus@tl     at the top left
+keyframe.filled    for what is on
+volume+off         struck through
+```
+
+Look for one that Tabler draws first (`zoom-in`, `folder-plus`): it reads better
+at 16px. Both icons have to be bundled; `PhIconProviderTest` fails on a name in
+a panel that is not.
+
 CMake re-globs `editor/src/icons/*.svg` on configure, so adding an
 icon needs no qrc edits — just reconfigure/build.
 

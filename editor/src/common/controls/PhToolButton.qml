@@ -7,5 +7,9 @@ ToolButton {
     id: control
     // Hover help, as QWidget::toolTip. Empty shows none.
     property string toolTip: ""
+    // A bundled icon (see PhIcon), in the color of the style. One without a text
+    // says what it does in its toolTip.
+    property string iconName: ""
+    icon.source: iconName === "" ? "" : "image://phicon/" + iconName
     PhToolTip { text: control.toolTip; hovered: control.hovered }
 }

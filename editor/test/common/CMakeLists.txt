@@ -39,3 +39,17 @@ set_target_properties(PhEditorSessionTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhEditorSessionTest)
+
+add_executable(PhIconProviderTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhIconProviderTest.cpp)
+
+target_link_libraries(PhIconProviderTest PRIVATE
+    PhEditor Qt6::Quick GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhIconProviderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhIconProviderTest)

@@ -35,7 +35,8 @@ T.ToolButton {
         implicitWidth: Theme.metric.controlHeight
         implicitHeight: Theme.metric.controlHeight
         radius: Theme.metric.radius
-        color: control.down || control.checked ? Theme.color.control.flatPressed
+        color: control.down ? Theme.color.control.flatPressed
+             : control.checked ? Theme.color.control.flatChecked
              : control.hovered && control.enabled ? Theme.color.control.flatHover
              : "transparent"
     }

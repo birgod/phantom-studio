@@ -156,6 +156,7 @@ textDisabled = "$gray65"
 # Flat variants (tool buttons) sit on the panel until hovered.
 flatHover = "$gray40"
 flatPressed = "$gray35"
+flatChecked = "#4d2aa8de"    # one that is on: the accent, through which the icon reads
 flatText = "$gray85"
 # Call-to-action variant (send, confirm).
 primary = "$azureDeep"
