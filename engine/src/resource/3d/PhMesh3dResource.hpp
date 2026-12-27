@@ -33,6 +33,8 @@ private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
+  void setGeometry(std::shared_ptr<Geometry> geometry);
+
 public:
   PhMesh3dResource();
   // A resource holding geometry built elsewhere (PhPrimitiveMesh3d, an
@@ -55,6 +57,8 @@ public:
   public:
     explicit operator bool() const;
     const PhMesh3d &mesh() const;
+    // The same for all that draw from the same buffers (shareMeshFromOwner).
+    const void *shape() const;
     PhGpuBuffer *vertexBuffer() const;
     PhGpuBuffer *indexBuffer() const;
     // PhMesh3d::secondTexCoords; null where the mesh has none.
@@ -90,6 +94,9 @@ public:
   // put back by the container when something does. setMesh makes it this
   // mesh's own again, which nothing can read back.
   void setMeshFromOwner(std::shared_ptr<PhMesh3d> mesh);
+  // The same, of what another mesh of that container holds: once in memory for
+  // both, and drawn together (PhMeshRenderBatch3d).
+  void shareMeshFromOwner(const PhMesh3dResource &same);
   // Its geometry was let go and its container is to put it back.
   bool needsOwnerContent() const;
 

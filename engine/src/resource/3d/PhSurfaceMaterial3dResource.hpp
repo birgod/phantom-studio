@@ -75,6 +75,10 @@ public:
   // what is that mesh's own is given anew, not the pipeline, the textures and
   // the lights.
   void bindNext(PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx);
+  // The same after a bindInstanced().
+  void bindNextInstanced(PhGpuCommandBuffer &cb,
+                         const PhMaterialRenderContext &ctx,
+                         std::span<const PhMatrix4f> modelMatrices);
 
   static constexpr size_t MaxInstancesPerDraw = 32;
 
@@ -206,6 +210,9 @@ private:
                     const PhMaterialRenderContext &ctx);
   void pushTransform(PhGpuCommandBuffer &cb,
                      const PhMaterialRenderContext &ctx) const;
+  static void pushInstances(PhGpuCommandBuffer &cb,
+                            const PhMaterialRenderContext &ctx,
+                            std::span<const PhMatrix4f> modelMatrices);
   // Bind whichever parameter block the mode's shader expects.
   void bindParametersForMode(PhGpuCommandBuffer &cb,
                              const PhMaterialRenderContext &ctx);

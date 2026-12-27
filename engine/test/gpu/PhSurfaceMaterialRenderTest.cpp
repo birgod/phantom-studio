@@ -713,6 +713,64 @@ TEST_F(PhSurfaceMaterialRender, EveryVariantSharesOnePipelineCache) {
   EXPECT_GT(pbrPixel.b, pbrPixel.r);
 }
 
+// Meshes of one shape are drawn as many at once as go into a draw: more than
+// that are all there, each where it is, and so is the outline of each.
+TEST_F(PhSurfaceMaterialRender, MeshesOfOneShapeAreDrawnWhereEachIs) {
+  constexpr int kColumns = 10;
+  constexpr int kRows = 7;
+  PhScene3d scene;
+  auto *cameraNode =
+      scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  cameraNode->addComponent(camera);
+  cameraNode->transform().setPosition({0.0f, 0.0f, -10.0f});
+  camera->setOrthographic(-5.0f, 5.0f, -5.0f, 5.0f, 0.1f, 100.0f);
+  scene.setRuntimeCamera(camera.get());
+
+  const auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  material->setBaseColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  const PhMesh3dResource shape(
+      PhPrimitiveMesh3d::makeBoxGeometry(0.4f, 0.4f, 0.4f));
+  std::vector<PhNode3d *> boxes;
+  for (int i = 0; i < kColumns * kRows; ++i) {
+    auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Box"));
+    node->transform().setPosition({static_cast<float>(i % kColumns) - 4.5f,
+                                   static_cast<float>(i / kColumns) - 3.0f,
+                                   0.0f});
+    auto own = std::make_shared<PhMesh3dResource>();
+    own->shareMeshFromOwner(shape);
+    auto mesh = std::make_shared<PhMeshComponent3d>();
+    mesh->setMesh(PhRef<PhMesh3dResource>(std::move(own)));
+    node->addComponent(std::move(mesh));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, material);
+    node->addComponent(std::move(renderer));
+    boxes.push_back(node);
+  }
+
+  PhScene3dRenderer renderer;
+  renderer.setSize(400, 400);
+  renderer.setClearColor(kClearColor);
+  renderer.postProcess().setToneMapping(PhToneMapping::None);
+  if (!renderer.render(scene) || !renderer.image())
+    GTEST_SKIP() << "offscreen render unavailable";
+  const auto pixelOf = [&](const PhNode3d &node, float right) {
+    const PhVector3f at = node.transform().position();
+    return renderer.image()->getPixel(
+        static_cast<int>(200.0f + (at.x() + right) * 40.0f),
+        static_cast<int>(200.0f - at.y() * 40.0f));
+  };
+  for (size_t i = 0; i < boxes.size(); ++i) {
+    EXPECT_GT(pixelOf(*boxes[i], 0.0f).g, 0.9f) << "box " << i;
+    EXPECT_LT(pixelOf(*boxes[i], 0.5f).g, 0.5f) << "beside box " << i;
+  }
+
+  ASSERT_TRUE(renderer.renderEditor(scene, *camera, boxes));
+  for (size_t i = 0; i < boxes.size(); ++i)
+    // Orange, around it.
+    EXPECT_GT(pixelOf(*boxes[i], 0.23f).r, 0.8f) << "outline " << i;
+}
+
 // Meshes of one material are drawn one after another with what they share bound
 // once: each is still where it is, turned as it is, and in its own colour, and
 // what comes between them in the tree does not mix with them.

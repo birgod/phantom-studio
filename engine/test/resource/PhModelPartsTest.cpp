@@ -164,6 +164,41 @@ TEST(PhModelParts, ComeBackAsThemselvesFromAFileThatChanged) {
   EXPECT_FLOAT_EQ(xOf(model, "meshes/Leg"), 2.0f);
 }
 
+// An exporter writes each tree of a wood as a mesh of its own. Each stays a
+// part under its own name, and what is the same is held once.
+TEST(PhModelParts, HoldWhatIsTheSameOnce) {
+  PartsModel model;
+  auto &file = model.codec.file;
+  file.primitives = {triangle("Oak", 1.0f), triangle("Birch", 1.0f),
+                     triangle("Rock", 2.0f), triangle("Unwrapped", 1.0f)};
+  file.primitives[3].mesh.secondTexCoords.resize(3);
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  const auto oak = model.findMesh("meshes/Oak");
+  const auto birch = model.findMesh("meshes/Birch");
+  const auto rock = model.findMesh("meshes/Rock");
+  const auto unwrapped = model.findMesh("meshes/Unwrapped");
+  EXPECT_NE(oak, birch);
+  EXPECT_EQ(oak->view().shape(), birch->view().shape());
+  EXPECT_NE(oak->view().shape(), rock->view().shape());
+  EXPECT_NE(oak->view().shape(), unwrapped->view().shape());
+  EXPECT_EQ(oak->contentBytes() * 2, rock->contentBytes());
+
+  // Let go and read back, too.
+  for (const auto &mesh : {oak, birch}) {
+    mesh->load();
+    mesh->unload();
+  }
+  EXPECT_EQ(oak->mesh()->vertexCount(), 0u);
+  model.refillContent();
+  EXPECT_FLOAT_EQ(xOf(model, "meshes/Birch"), 1.0f);
+  EXPECT_EQ(oak->view().shape(), birch->view().shape());
+
+  // What is done to one is not done to the other.
+  oak->setMesh(std::make_shared<PhMesh3d>(*rock->mesh()));
+  EXPECT_FLOAT_EQ(xOf(model, "meshes/Oak"), 2.0f);
+  EXPECT_FLOAT_EQ(xOf(model, "meshes/Birch"), 1.0f);
+}
+
 // A camera and a light are on the nodes that name them, one each.
 TEST(PhModelParts, StandWhereTheirNodesDo) {
   PartsModel model;

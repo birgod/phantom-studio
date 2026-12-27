@@ -36,6 +36,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <string_view>
 #include <unordered_map>
 
 struct PhSceneContainer3dResource::Impl {
@@ -137,6 +138,27 @@ std::shared_ptr<PhMesh3d> meshFromDecoded(const Ph3dDecodeMesh &decoded) {
 
   return meshData;
 }
+
+// Gives meshes their geometry, the same one to all that are of the same: a file
+// can hold each tree of a wood as a mesh of its own.
+class SharedShapes {
+public:
+  void give(PhMesh3dResource &to, std::shared_ptr<PhMesh3d> mesh) {
+    const PhByteArray &bytes = mesh->vertexData();
+    const size_t key = std::hash<std::string_view>{}(
+        {reinterpret_cast<const char *>(bytes.data()), bytes.size()});
+    for (auto [it, end] = _given.equal_range(key); it != end; ++it)
+      if (it->second->mesh()->isSameAs(*mesh)) {
+        to.shareMeshFromOwner(*it->second);
+        return;
+      }
+    to.setMeshFromOwner(std::move(mesh));
+    _given.emplace(key, &to);
+  }
+
+private:
+  std::unordered_multimap<size_t, const PhMesh3dResource *> _given;
+};
 
 // The file's pixels as an engine image. Returns null for a channel count the
 // engine has no format for, which is the one thing that can go wrong here.
@@ -526,10 +548,11 @@ void PhSceneContainer3dResource::refillContent() {
         it != images.end())
       it->second->setImageFromOwner(toImage(result.textures[i]));
   const auto primitiveNames = ph3dPartNames(result.primitives);
+  SharedShapes shapes;
   for (size_t i = 0; i < result.primitives.size(); ++i)
     if (const auto it = meshes.find("meshes/" + primitiveNames[i]);
         it != meshes.end())
-      it->second->setMeshFromOwner(meshFromDecoded(result.primitives[i].mesh));
+      shapes.give(*it->second, meshFromDecoded(result.primitives[i].mesh));
 }
 
 void PhSceneContainer3dResource::prepareGpuResources() {
@@ -881,6 +904,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     addMaterial(materialIds[i], name, material);
   }
 
+  SharedShapes shapes;
   for (size_t i = 0; i < result.primitives.size(); ++i) {
     auto &primitiveData = result.primitives[i];
     const std::string index = std::to_string(i);
@@ -890,7 +914,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     const bool lines = primitiveData.mesh.topology == Ph3dDecodeTopology::Lines;
     auto meshData = meshFromDecoded(primitiveData.mesh);
     auto mesh = part<PhMesh3dResource>("mesh:" + meshId);
-    mesh->setMeshFromOwner(std::move(meshData));
+    shapes.give(*mesh, std::move(meshData));
     const std::string meshName = primitiveData.mesh.name.empty()
                                      ? "Mesh " + index
                                      : primitiveData.mesh.name;

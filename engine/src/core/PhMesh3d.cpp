@@ -3,6 +3,7 @@
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
+#include <cstring>
 
 void PhMesh3d::clear() {
   _vertexData.clear();
@@ -32,6 +33,35 @@ void PhMesh3d::addSubMesh(PhSubMesh3d subMesh) {
 }
 
 void PhMesh3d::clearSubMeshes() { _subMeshes.clear(); }
+
+bool PhMesh3d::isSameAs(const PhMesh3d &other) const {
+  if (this == &other)
+    return true;
+  const auto isSameBytes = [](const PhByteArray &a, const PhByteArray &b) {
+    return a.size() == b.size() &&
+           (a.empty() || std::memcmp(a.data(), b.data(), a.size()) == 0);
+  };
+  const auto isSameRange = [](const PhSubMesh3d &a, const PhSubMesh3d &b) {
+    return a.firstIndex == b.firstIndex && a.indexCount == b.indexCount &&
+           a.vertexOffset == b.vertexOffset &&
+           a.materialSlotIndex == b.materialSlotIndex;
+  };
+  const auto isSameInfluence = [](const Influence &a, const Influence &b) {
+    return a.joints == b.joints && a.weights == b.weights;
+  };
+  const auto isSameTarget = [](const MorphTarget &a, const MorphTarget &b) {
+    return a.name == b.name && a.weight == b.weight &&
+           a.positions == b.positions && a.normals == b.normals;
+  };
+  return _vertexCount == other._vertexCount &&
+         _indexCount == other._indexCount && _topology == other._topology &&
+         isSameBytes(_vertexData, other._vertexData) &&
+         isSameBytes(_indexData, other._indexData) &&
+         _secondTexCoords == other._secondTexCoords &&
+         std::ranges::equal(_subMeshes, other._subMeshes, isSameRange) &&
+         std::ranges::equal(_influences, other._influences, isSameInfluence) &&
+         std::ranges::equal(_morphTargets, other._morphTargets, isSameTarget);
+}
 
 const PhAABB &PhMesh3d::localBounds() const {
   if (!_localBoundsValid) {

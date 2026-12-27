@@ -128,6 +128,9 @@ public:
   }
   const std::vector<MorphTarget> &morphTargets() const { return _morphTargets; }
 
+  // Whether it is the other to the last bit, in all that it holds.
+  bool isSameAs(const PhMesh3d &other) const;
+
   void addSubMesh(PhSubMesh3d subMesh);
   const std::vector<PhSubMesh3d> &subMeshes() const { return _subMeshes; }
   void clearSubMeshes();

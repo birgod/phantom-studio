@@ -388,7 +388,8 @@ struct PhMeshRendererComponent3d::Impl {
 
 struct PhMeshRenderBatch3d::Impl {
   struct Key {
-    PhMesh3dResource *mesh = nullptr;
+    // PhMesh3dResource::View::shape
+    const void *shape = nullptr;
     PhSurfaceMaterial3dResource *material = nullptr;
     // Mirrored instances cull the other faces, so they cannot share a draw.
     bool mirrored = false;
@@ -400,7 +401,7 @@ struct PhMeshRenderBatch3d::Impl {
 
   struct KeyHash {
     size_t operator()(const Key &key) const {
-      size_t result = std::hash<PhMesh3dResource *>{}(key.mesh);
+      size_t result = std::hash<const void *>{}(key.shape);
       result ^= std::hash<PhSurfaceMaterial3dResource *>{}(key.material) +
                 0x9e3779b9 + (result << 6) + (result >> 2);
       result ^= std::hash<const PhFrameLighting *>{}(key.lighting) +
@@ -425,12 +426,17 @@ struct PhMeshRenderBatch3d::Impl {
     bool mirrored = false;
     PhMesh3d::Topology topology{};
     bool hasSecondTexCoords = false;
+    bool isInstanced = false;
 
     bool operator==(const Bound &) const = default;
   };
-  static Bound boundBy(const Key &key, const PhMesh3dResource::View &view) {
-    return {key.material, key.lighting, key.mirrored, view.mesh().topology(),
-            view.secondTexCoordBuffer() != nullptr};
+  static Bound boundBy(const Group &group) {
+    return {group.key.material,
+            group.key.lighting,
+            group.key.mirrored,
+            group.view.mesh().topology(),
+            group.view.secondTexCoordBuffer() != nullptr,
+            group.modelMatrices.size() > 1};
   }
 
   std::vector<Group> groups;
@@ -461,7 +467,7 @@ bool PhMeshRenderBatch3d::add(PhMeshRendererComponent3d &renderer,
 
   auto *node = renderer.node();
   const PhMatrix4f world = node ? node->worldMatrix() : PhMatrix4f::Identity();
-  const Impl::Key key{mesh, material, world.determinant() < 0.0f,
+  const Impl::Key key{view.shape(), material, world.determinant() < 0.0f,
                       context.lighting};
   auto [group, inserted] = _impl->groupByKey.emplace(key, _impl->groups.size());
   if (inserted)
@@ -515,11 +521,11 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
         subMeshes.empty() ? 0 : subMeshes.front().firstIndex;
     const int32_t vertexOffset =
         subMeshes.empty() ? 0 : subMeshes.front().vertexOffset;
-    if (group.modelMatrices.size() == 1) {
+    const Impl::Bound asked = Impl::boundBy(group);
+    if (!asked.isInstanced) {
       materialContext.modelMatrix = group.modelMatrices.front();
       materialContext.mvp =
           context.viewProjection * group.modelMatrices.front();
-      const Impl::Bound asked = Impl::boundBy(group.key, view);
       if (bound == asked)
         material->bindNext(context.commandBuffer, materialContext);
       else if (material->bind(context.commandBuffer, materialContext))
@@ -531,7 +537,6 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
                                           vertexOffset, 0);
       continue;
     }
-    bound.reset();
     for (size_t first = 0; first < group.modelMatrices.size();
          first += PhSurfaceMaterial3dResource::MaxInstancesPerDraw) {
       const size_t count =
@@ -539,9 +544,16 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
                    group.modelMatrices.size() - first);
       const std::span<const PhMatrix4f> instances(
           group.modelMatrices.data() + first, count);
-      if (!material->bindInstanced(context.commandBuffer, materialContext,
-                                   instances))
+      if (bound == asked) {
+        material->bindNextInstanced(context.commandBuffer, materialContext,
+                                    instances);
+      } else if (material->bindInstanced(context.commandBuffer, materialContext,
+                                         instances)) {
+        bound = asked;
+      } else {
+        bound.reset();
         continue;
+      }
       context.commandBuffer.drawIndexed(indexCount,
                                         static_cast<uint32_t>(count),
                                         firstIndex, vertexOffset, 0);

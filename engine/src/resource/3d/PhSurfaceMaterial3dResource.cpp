@@ -565,6 +565,18 @@ void PhSurfaceMaterial3dResource::pushTransform(
   cb.pushVertexUniformData(0, tbData);
 }
 
+void PhSurfaceMaterial3dResource::pushInstances(
+    PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
+    std::span<const PhMatrix4f> modelMatrices) {
+  SurfaceInstancedTransformBlock tb{};
+  std::memcpy(tb.viewProjection, ctx.viewProjection.data(),
+              sizeof(tb.viewProjection));
+  for (size_t i = 0; i < modelMatrices.size(); ++i)
+    std::memcpy(tb.models[i], modelMatrices[i].data(), sizeof(tb.models[i]));
+  cb.pushVertexUniformData(
+      0, PhByteArray(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb)));
+}
+
 bool PhSurfaceMaterial3dResource::bindInstanced(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
     std::span<const PhMatrix4f> modelMatrices) {
@@ -574,19 +586,19 @@ bool PhSurfaceMaterial3dResource::bindInstanced(
   if (!ensurePipeline(Placing::Instanced, ctx))
     return false;
   bindPipeline(cb, Placing::Instanced, ctx);
-
-  SurfaceInstancedTransformBlock tb{};
-  std::memcpy(tb.viewProjection, ctx.viewProjection.data(),
-              sizeof(tb.viewProjection));
-  for (size_t i = 0; i < modelMatrices.size(); ++i)
-    std::memcpy(tb.models[i], modelMatrices[i].data(), sizeof(tb.models[i]));
-  PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
-  cb.pushVertexUniformData(0, tbData);
-
+  pushInstances(cb, ctx, modelMatrices);
   bindVertexParameters(cb, ctx);
   bindParametersForMode(cb, ctx);
   bindSceneLighting(cb, ctx);
   return true;
+}
+
+void PhSurfaceMaterial3dResource::bindNextInstanced(
+    PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
+    std::span<const PhMatrix4f> modelMatrices) {
+  if (_impl->pipelineSecondTexCoords)
+    cb.bindVertexBuffer(1, *ctx.secondTexCoords, 0);
+  pushInstances(cb, ctx, modelMatrices);
 }
 
 bool PhSurfaceMaterial3dResource::bindPlaced(

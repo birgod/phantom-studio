@@ -11,6 +11,7 @@
 #include "reflection/PhReflection.hpp"
 #include "resource/PhResourceContainer.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <optional>
@@ -113,6 +114,10 @@ const PhMesh3d &PhMesh3dResource::View::mesh() const {
   return *_geometry->mesh;
 }
 
+const void *PhMesh3dResource::View::shape() const {
+  return _vertices ? static_cast<const void *>(_vertices) : _geometry.get();
+}
+
 PhMesh3dResource::View PhMesh3dResource::View::ofGpu(PhGpuBuffer &vertices,
                                                      PhGpuBuffer &indices,
                                                      PhGpuBuffer &arguments) {
@@ -181,15 +186,19 @@ PhMesh3dResource::PhMesh3dResource(std::shared_ptr<PhMesh3d> mesh)
 PhMesh3dResource::~PhMesh3dResource() = default;
 
 void PhMesh3dResource::setMesh(std::shared_ptr<PhMesh3d> mesh) {
-  _impl->fromOwner = false;
-  _impl->released = false;
   auto next = std::make_shared<Geometry>();
   next->mesh = mesh ? std::move(mesh) : std::make_shared<PhMesh3d>();
+  next->gpuWritable = _impl->gpuWritable;
+  setGeometry(std::move(next));
+}
+
+void PhMesh3dResource::setGeometry(std::shared_ptr<Geometry> geometry) {
+  _impl->fromOwner = false;
+  _impl->released = false;
   {
     const std::lock_guard lock(_impl->mutex);
-    next->gpuWritable = _impl->gpuWritable;
     // What a draw has in hand stays whole: it holds the one before.
-    _impl->current = std::move(next);
+    _impl->current = std::move(geometry);
   }
   markDirty();
   // The data changed, which is what a version is for. Bumping it here rather
@@ -246,7 +255,13 @@ void PhMesh3dResource::setLocalBounds(const PhAABB &bounds) {
 void PhMesh3dResource::setGpuWritable(bool writable) {
   const std::lock_guard lock(_impl->mutex);
   _impl->gpuWritable = writable;
-  _impl->current->gpuWritable = writable;
+  if (_impl->current->gpuWritable == writable)
+    return;
+  // Its own from here on: what writes to it is not to write to all that share.
+  auto own = std::make_shared<Geometry>();
+  own->mesh = _impl->current->mesh;
+  own->gpuWritable = writable;
+  _impl->current = std::move(own);
 }
 
 void PhMesh3dResource::prepareGpuResources() {
@@ -269,6 +284,18 @@ void PhMesh3dResource::setMeshFromOwner(std::shared_ptr<PhMesh3d> mesh) {
   _impl->fromOwner = true;
 }
 
+void PhMesh3dResource::shareMeshFromOwner(const PhMesh3dResource &same) {
+  auto geometry = same._impl->geometry();
+  if (geometry->gpuWritable || _impl->gpuWritable) {
+    setMeshFromOwner(geometry->mesh);
+    return;
+  }
+  // Worked out on the first ask, and from now on several may.
+  geometry->mesh->localBounds();
+  setGeometry(std::move(geometry));
+  _impl->fromOwner = true;
+}
+
 bool PhMesh3dResource::needsOwnerContent() const {
   return _impl->fromOwner && _impl->released;
 }
@@ -277,9 +304,11 @@ size_t PhMesh3dResource::contentBytes() const {
   const auto geometry = _impl->geometry();
   if (!geometry || !geometry->mesh)
     return 0;
-  return geometry->mesh->vertexData().size() +
-         geometry->mesh->indexData().size() +
-         geometry->mesh->secondTexCoords().size() * sizeof(PhVector2f);
+  const size_t bytes =
+      geometry->mesh->vertexData().size() + geometry->mesh->indexData().size() +
+      geometry->mesh->secondTexCoords().size() * sizeof(PhVector2f);
+  // Its part of what it shares; the one more is the one asked here.
+  return bytes / std::max<long>(geometry.use_count() - 1, 1);
 }
 
 bool PhMesh3dResource::canReleaseContent() const {

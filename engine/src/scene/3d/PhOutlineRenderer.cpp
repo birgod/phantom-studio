@@ -15,8 +15,10 @@
 #include "scene/3d/PhSceneWalks3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <functional>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -29,13 +31,23 @@ struct OutlineBlock {
 };
 static_assert(sizeof(OutlineBlock) == 32);
 
+// One shape, everywhere it is.
 struct MeshDraw {
-  PhMatrix4f world;
   // Taken when collected and held until drawn (see PhMesh3dResource::View).
   PhMesh3dResource::View mesh;
+  std::vector<PhMatrix4f> worlds;
 };
 
-void collectDraws(PhNode3d *root, std::vector<MeshDraw> &out) {
+// PH_MAX_INSTANCES in outline_mask.vert.hlsl
+constexpr size_t kMaxInstances = 32;
+
+struct TransformBlock {
+  float viewProjection[16];
+  float models[kMaxInstances][16];
+};
+
+void collectDraws(PhNode3d *root, std::vector<MeshDraw> &out,
+                  std::unordered_map<const void *, size_t> &byShape) {
   PhSceneWalks3d::eachShown(root, [&](const PhNode3d &node, uint32_t) {
     PhSceneWalks3d::eachEnabledOn(node, [&](const PhComponent3d &component) {
       const auto *drawn = dynamic_cast<const PhMeshComponent3d *>(&component);
@@ -43,8 +55,12 @@ void collectDraws(PhNode3d *root, std::vector<MeshDraw> &out) {
       if (!mesh)
         return;
       PhMesh3dResource::View view = mesh->view();
-      if (view && view.vertexBuffer() && view.indexBuffer())
-        out.push_back({node.worldMatrix(), std::move(view)});
+      if (!view || !view.vertexBuffer() || !view.indexBuffer())
+        return;
+      const auto [at, isNew] = byShape.try_emplace(view.shape(), out.size());
+      if (isNew)
+        out.push_back({std::move(view), {}});
+      out[at->second].worlds.push_back(node.worldMatrix());
     });
     return true;
   });
@@ -222,8 +238,9 @@ bool PhOutlineRenderer::renderMask(PhGpuCommandBuffer &cb,
     return false;
 
   std::vector<MeshDraw> draws;
+  std::unordered_map<const void *, size_t> byShape;
   for (auto *node : selectedNodes)
-    collectDraws(node, draws);
+    collectDraws(node, draws, byShape);
   if (draws.empty())
     return false;
 
@@ -236,6 +253,9 @@ bool PhOutlineRenderer::renderMask(PhGpuCommandBuffer &cb,
   if (!cb.beginRenderPass(&colorTarget, 1, nullptr))
     return false;
 
+  TransformBlock block;
+  std::memcpy(block.viewProjection, viewProjection.data(),
+              sizeof(block.viewProjection));
   const PhGpuPipeline *bound = nullptr;
   for (const auto &d : draws) {
     PhGpuPipeline &pipeline =
@@ -244,18 +264,25 @@ bool PhOutlineRenderer::renderMask(PhGpuCommandBuffer &cb,
       cb.bindGraphicsPipeline(pipeline);
       bound = &pipeline;
     }
-    PhMatrix4f mvp = viewProjection * d.world;
-    cb.pushVertexUniformData(
-        0, PhByteArray(reinterpret_cast<const uint8_t *>(mvp.data()),
-                       sizeof(float) * 16));
     cb.bindVertexBuffer(0, *d.mesh.vertexBuffer(), 0);
     cb.bindIndexBuffer(*d.mesh.indexBuffer(), 0, false);
     const auto &subs = d.mesh.mesh().subMeshes();
-    if (subs.empty()) {
-      cb.drawIndexed(d.mesh.mesh().indexCount(), 1, 0, 0, 0);
-    } else {
+    for (size_t first = 0; first < d.worlds.size(); first += kMaxInstances) {
+      const size_t count = std::min(kMaxInstances, d.worlds.size() - first);
+      for (size_t i = 0; i < count; ++i)
+        std::memcpy(block.models[i], d.worlds[first + i].data(),
+                    sizeof(block.models[i]));
+      // Only as far as it is filled, as most shapes are there once.
+      cb.pushVertexUniformData(
+          0, PhByteArray(reinterpret_cast<const uint8_t *>(&block),
+                         sizeof(block.viewProjection) +
+                             count * sizeof(block.models[0])));
+      const auto instances = static_cast<uint32_t>(count);
+      if (subs.empty())
+        cb.drawIndexed(d.mesh.mesh().indexCount(), instances, 0, 0, 0);
       for (const auto &sub : subs)
-        cb.drawIndexed(sub.indexCount, 1, sub.firstIndex, sub.vertexOffset, 0);
+        cb.drawIndexed(sub.indexCount, instances, sub.firstIndex,
+                       sub.vertexOffset, 0);
     }
   }
   cb.endRenderPass();
