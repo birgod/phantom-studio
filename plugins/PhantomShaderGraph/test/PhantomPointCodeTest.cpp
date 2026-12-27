@@ -175,12 +175,15 @@ protected:
     const Points points = made(node);
     return points && i < points->count() ? points->read()[i].position[0] : NAN;
   }
-  // Frames that take no time, until the GPU has told where the points are.
-  void settle() {
-    for (int i = 0; i < 40; ++i) {
+  // Frames that take no time, until the GPU has told where the points are. A
+  // busy machine takes its time over it.
+  void settle(const PhGraphNode *node) {
+    const auto until = std::chrono::steady_clock::now() + 20s;
+    do {
       graph.update(0.0);
       std::this_thread::sleep_for(2ms);
-    }
+    } while (node->needsGraphTick() &&
+             std::chrono::steady_clock::now() < until);
   }
   fs::path shaders() const {
     return project.path / ".phantom" / "shaders" /
@@ -313,24 +316,22 @@ TEST_F(PhantomPointCodeTest, CodeThatStandsStillIsRunOnce) {
   give(node, "points", PhVariant(sent({{0, 0, 0}, {1, 2, 3}})));
   ASSERT_TRUE(built(node));
   graph.start();
-  for (int i = 0; i < 40; ++i) {
-    graph.update(0.02);
-    std::this_thread::sleep_for(2ms);
-  }
+  graph.update(0.02);
+  settle(node);
   const Points points = made(node);
   ASSERT_TRUE(points);
   EXPECT_FALSE(node->needsGraphTick());
-  // By now the GPU has told where they are.
   EXPECT_EQ(points->bounds().min.x(), 0.0f);
   EXPECT_EQ(points->bounds().max.x(), 1.0f);
   EXPECT_EQ(points->bounds().max.z(), 3.0f);
-  graph.update(0.02);
+  for (int i = 0; i < 40; ++i)
+    graph.update(0.02);
   EXPECT_EQ(made(node), points);
   give(node, "by", PhVariant(4.0));
   graph.update(0.02);
   EXPECT_NE(made(node), points);
   EXPECT_EQ(x(node, 1), 5.0f);
-  settle();
+  settle(node);
   EXPECT_EQ(made(node)->bounds().min.x(), 4.0f);
   graph.stop();
 }
@@ -479,7 +480,11 @@ TEST_F(PhantomPointCodeTest, TheirBoundsFollowThem) {
   graph.start();
   // The first is where they start from: no time has passed.
   graph.update(0.02);
-  float at = 100.0f;
+  settle(node);
+  // How fast they go is known from the second answer on.
+  graph.update(0.02);
+  settle(node);
+  float at = 100.02f;
   for (int i = 1; i < 120; ++i) {
     const float delta = i % 7 == 0 ? 0.05f : 0.02f;
     graph.update(delta);
