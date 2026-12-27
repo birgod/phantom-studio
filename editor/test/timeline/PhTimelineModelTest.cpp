@@ -2167,6 +2167,40 @@ TEST_F(PhTimelineModelTest, AMotionIsPutOnAllThatIsSelected) {
   for (int i = 0; i < 3; ++i)
     commands->undo();
   settle();
+  // Copied from what comes in, it is upon the place of another.
+  model.setPlayhead(0.0);
+  settle();
+  model.putMotion("flyInLeft", {targets[0]});
+  settle();
+  model.setPlayhead(0.2);
+  settle();
+  model.putMotion("hop", {targets[0]});
+  settle();
+  const int keyedTracks = static_cast<int>(model.tracks().size());
+  model.copyKeys(placed);
+  model.putMotion("fadeIn", {targets[1]});
+  settle();
+  int onto = -1;
+  for (int i = 0; i < model.tracks().size(); ++i)
+    if (model.tracks()[i].toMap()["target"].toString() == targets[1])
+      onto = i;
+  ASSERT_GE(onto, 0) << keyedTracks;
+  model.setPlayhead(1.0);
+  settle();
+  ASSERT_TRUE(model.pasteKeys(onto, {}));
+  settle();
+  model.setPlayhead(1.2);
+  settle();
+  EXPECT_NEAR(layers[1]->position().x(), 0.0f, 1e-3f) << "where it is";
+  EXPECT_GT(layers[1]->position().y(), 10.0f);
+  model.setPlayhead(3.0);
+  settle();
+  EXPECT_NEAR(layers[1]->position().y(), 0.0f, 1e-3f);
+  for (int i = 0; i < 4; ++i)
+    commands->undo();
+  settle();
+  model.setPlayhead(1.4);
+  settle();
   // The only one there is goes with its property.
   model.putMotion("hop", {targets[0]});
   settle();

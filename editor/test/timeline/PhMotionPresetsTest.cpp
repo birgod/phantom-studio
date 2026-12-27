@@ -886,6 +886,105 @@ TEST(PhMotionPresets, OneWhoseKeysAreDeletedIsTakenOff) {
   EXPECT_EQ(keysOf(timeline, "scale").size(), 2u);
 }
 
+// Copied with all of its keys it is pasted without what it was upon, upon what
+// there is: as if it had been put there.
+TEST(PhMotionPresets, OneIsCopiedWithoutWhatItIsUpon) {
+  const auto many = manyBefore();
+  const auto onto = [](PhTimeline &, PhTimelineTrack &) { return 0; };
+  const Subject still = layer();
+  const PhKeyEdits::RestOf rest = [&](const std::string &target,
+                                      const std::string &path) {
+    EXPECT_EQ(target, "the other");
+    std::optional<std::vector<double>> numbers;
+    for (const auto *value :
+         {&still.opacity, &still.position, &still.scale, &still.rotation})
+      if ((*value)->path == path)
+        numbers = (*value)->numbers;
+    return numbers;
+  };
+  for (const char *id : {"hop", "shake", "pulse", "swing", "blink"})
+    for (size_t i = 0; i < many.size(); ++i)
+      for (size_t j = 0; j < many.size(); ++j) {
+        SCOPED_TRACE(std::string(id) + " from " + std::to_string(i) + " to " +
+                     std::to_string(j));
+        PhTimeline from = many[i];
+        const auto keys = put(from, 1.2, id);
+        const auto copied = PhKeyEdits::fromText(
+            PhKeyEdits::toText(PhKeyEdits::copy(from, keys)));
+        ASSERT_TRUE(copied);
+        PhTimeline timeline = many[j], there = many[j];
+        auto tracks = timeline.tracks();
+        tracks[0].target = "the other";
+        timeline.setTracks(tracks);
+        const auto pasted =
+            PhKeyEdits::paste(timeline, *copied, 1.4, onto, rest);
+        put(there, 1.4, id);
+        ASSERT_GE(pasted.size(), 3u);
+        EXPECT_NEAR(pasted.front().time, 1.4, 1e-9);
+        EXPECT_NEAR(pasted.back().time, 1.4 + preset(id).seconds, 1e-9);
+        const std::string &path = keys.front().path;
+        const size_t channels = path == "position" || path == "scale" ? 2 : 1;
+        for (size_t c = 0; c < channels; ++c)
+          for (double time = 0.0; time < 6.0; time += 0.01)
+            ASSERT_NEAR(valueAt(timeline, path, time, c),
+                        valueAt(there, path, time, c), 1e-4)
+                << c << " at " << time;
+        // And is one that can be taken off.
+        EXPECT_EQ(putAt(timeline, 1.5), Ids{id});
+        EXPECT_TRUE(PhMotionPresets::takeOff(timeline, 0, 1.5, preset(id)));
+        EXPECT_EQ(textOf(timeline), textOf(many[j]));
+      }
+
+  // Two, one upon the other, into a clip at half the speed.
+  PhTimeline from = many[1];
+  put(from, 1.2, "hop");
+  put(from, 1.5, "shake");
+  PhKeyEdits::Keys keys;
+  for (const PhKeyframe &key : keysOf(from, "position"))
+    if (key.time > 1.2 - 1e-6 && key.time < 2.1 + 1e-6)
+      keys.push_back({0, 0, "position", key.time});
+  const PhTimeline copied = PhKeyEdits::copy(from, keys);
+  PhTimeline slow = withTrack();
+  auto tracks = slow.tracks();
+  tracks[0].clips.emplace_back().timeScale = 0.5;
+  slow.setTracks(tracks);
+  PhKeyEdits::paste(slow, copied, 2.0, onto);
+  PhTimeline alone = withTrack();
+  put(alone, 2.0, "hop");
+  put(alone, 2.3, "shake");
+  for (double time = 0.0; time < 4.0; time += 0.01)
+    for (size_t c : {0u, 1u})
+      EXPECT_NEAR(valueAt(slow, "position", time, c) -
+                      valueAt(slow, "position", 0.0, c),
+                  valueAt(alone, "position", time, c) -
+                      valueAt(alone, "position", 0.0, c),
+                  1e-3)
+          << time;
+  EXPECT_EQ(putAt(slow, 2.5), Ids{"shake"});
+
+  // With a key of what it is upon it is all as it was.
+  keys.push_back({0, 0, "position", 1.0});
+  const PhTimeline all = PhKeyEdits::copy(from, keys);
+  EXPECT_NEAR(valueAt(all, "position", 0.0), valueAt(from, "position", 1.0),
+              1e-9);
+  // Pasted as something else it is keys.
+  auto others = PhKeyEdits::copy(many[0], {}).tracks();
+  EXPECT_TRUE(others.empty());
+  PhTimeline renamed = copied;
+  others = renamed.tracks();
+  auto properties = others[0].clips[0].animation.tracks();
+  properties[0].setPath("offset");
+  others[0].clips[0].animation.setTracks(properties);
+  renamed.setTracks(others);
+  PhTimeline other = withTrack();
+  EXPECT_EQ(PhKeyEdits::paste(other, renamed, 0.0, onto).size(),
+            renamed.tracks()[0]
+                .clips[0]
+                .animation.tracks()[0]
+                .channels()[0]
+                .keyCount());
+}
+
 // What somebody changed is theirs, and stays.
 TEST(PhMotionPresets, OneThatWasChangedIsNotTakenOff) {
   PhTimeline timeline = manyBefore()[1];

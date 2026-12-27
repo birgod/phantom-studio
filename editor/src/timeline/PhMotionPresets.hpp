@@ -146,6 +146,21 @@ PH_EDITOR_API std::optional<std::vector<double>>
 moveAlong(PhAnimationTrack &property, std::span<const double> times,
           double scale, const std::function<double(double)> &where);
 
+// Those of a property whose keys are at `times`, without what they are upon:
+// from where that is as they begin, and back to it. Nothing where they are not
+// all of the keys of such ones, and no others.
+PH_EDITOR_API std::optional<PhAnimationTrack>
+alone(const PhAnimationTrack &property, std::span<const double> times,
+      double scale);
+// Puts what that gave on another property of the sort, where `where` says, as
+// `put` does: upon what moves it, or else from how it is there, which is `rest`
+// where nothing keys it. Answers where their keys are; nothing, and nothing is
+// changed, where they are nothing of the kind.
+PH_EDITOR_API std::optional<std::vector<double>>
+putAlone(PhAnimationTrack &property, const PhAnimationTrack &copied,
+         const std::optional<std::vector<double>> &rest, double scale,
+         double near, const std::function<double(double)> &where);
+
 // How the number that `path` of a track is keyed with is when no motion of
 // these has it, seen from `time`, where it is `now`.
 PH_EDITOR_API double restOf(const PhTimeline &timeline, int track,

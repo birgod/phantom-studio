@@ -64,9 +64,17 @@ PH_EDITOR_API PhTimeline copy(const PhTimeline &timeline, const Keys &keys);
 // of the copied goes on, -1 for none, and may add that to the timeline and
 // change what is to go there. A property that is keyed as another type there is
 // left out. Answers what was put in.
+//
+// All the keys of a motion that can be taken off are copied without what that
+// is upon, and are upon what there is where they go. `restOf` answers how a
+// property of the object a track animates is where nothing keys it; without
+// it they are from how it was where they came from.
 using TrackFor = std::function<int(PhTimeline &, PhTimelineTrack &copied)>;
+using RestOf = std::function<std::optional<std::vector<double>>(
+    const std::string &target, const std::string &path)>;
 PH_EDITOR_API Keys paste(PhTimeline &timeline, const PhTimeline &copied,
-                         double time, const TrackFor &trackFor);
+                         double time, const TrackFor &trackFor,
+                         const RestOf &restOf = {});
 
 // Copied keys as text, for the clipboard; nothing of a text about something
 // else.

@@ -19,6 +19,7 @@
 #include <animation/PhAnimationBinding.hpp>
 #include <animation/PhAnimationClip.hpp>
 #include <animation/PhAnimationValueAdapter.hpp>
+#include <animation/PhPreviewValues.hpp>
 #include <animation/PhTimeline.hpp>
 #include <animation/PhTimelinePlayer.hpp>
 #include <audio/PhMusicalClock.hpp>
@@ -1631,10 +1632,26 @@ bool PhTimelineModel::pasteKeys(int track, const QString &path) {
                 time = _playhead, selected = _selected](
                    PhScene &scene, PhTimeline &tl, PhKeyEdits::Keys &placed) {
     placed = PhKeyEdits::paste(
-        tl, copied, time, [&](PhTimeline &to, PhTimelineTrack &from) {
+        tl, copied, time,
+        [&](PhTimeline &to, PhTimelineTrack &from) {
           const bool one = copied.tracks().size() == 1;
           return trackForKeys(scene, findOwner(scene, selected), to, from,
                               one ? track : -1, one ? path : std::string{});
+        },
+        [&](const std::string &target,
+            const std::string &at) -> std::optional<std::vector<double>> {
+          PhObject *object = targetOf(scene, target);
+          const auto keyable = object ? keyableAt(*object, at) : std::nullopt;
+          const auto *adapter =
+              keyable ? PhAnimationAdapterRegistry::find(keyable->first)
+                      : nullptr;
+          if (keyable && !adapter)
+            adapter = PhAnimationAdapterRegistry::scalarFallback();
+          if (!adapter)
+            return std::nullopt;
+          return adapter->numbersOf(PhPreviewValues::holds(*object, at)
+                                        ? PhPreviewValues::own(*object, at)
+                                        : keyable->second);
         });
     return !placed.empty();
   });

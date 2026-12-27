@@ -1079,6 +1079,54 @@ std::optional<std::vector<Off>> offAt(PhAnimationTrack &property,
   return off;
 }
 
+// Puts one on a property again, by its own way. `rest` is how that is where
+// nothing keys it. False where it cannot be, and the property is as it was.
+bool putAgain(PhAnimationTrack &property, const Off &off,
+              const std::vector<double> &rest, const Where &where) {
+  const Preset *preset = find(off.what.by);
+  if (!preset || !(where.length > kInstant))
+    return false;
+  const auto part = std::ranges::find_if(preset->parts, [&](const Part &each) {
+    return isOf(each.of, property.path());
+  });
+  if (part == preset->parts.end() || off.what.way.size() != rest.size())
+    return false;
+  Subject::Value value{property.path(), property.typeName(), rest, rest};
+  if (!property.empty()) {
+    if (property.channels().size() != rest.size())
+      return false;
+    for (size_t c = 0; c < rest.size(); ++c)
+      value.numbers[c] = property.channels()[c].evaluate(where.begin);
+  }
+  PhAnimationTrack made = property;
+  const Subject subject = subjectFor(part->of, value, off.what.way);
+  if (!putPart(made, *preset, *part, subject, value, where))
+    return false;
+  property = std::move(made);
+  return true;
+}
+
+// The times of the keys of all of them, which are put where `where` says.
+std::vector<double> timesOf(const PhAnimationTrack &property,
+                            const std::vector<Off> &off,
+                            const std::function<double(double)> &where) {
+  std::vector<double> times;
+  for (const PhAnimationChannel &channel : property.channels())
+    for (const PhKeyframe &key : channel.keys())
+      if (std::ranges::any_of(off, [&](const Off &each) {
+            return key.time > where(each.what.begin) - kKeyEpsilon &&
+                   key.time < where(each.what.end) + kKeyEpsilon;
+          }))
+        times.push_back(key.time);
+  std::ranges::sort(times);
+  times.erase(std::unique(times.begin(), times.end(),
+                          [](double a, double b) {
+                            return std::abs(a - b) < kKeyEpsilon;
+                          }),
+              times.end());
+  return times;
+}
+
 } // namespace
 
 bool takeOffAll(PhAnimationTrack &property, std::span<const double> times) {
@@ -1093,49 +1141,65 @@ std::optional<std::vector<double>>
 moveAlong(PhAnimationTrack &property, std::span<const double> times,
           double scale, const std::function<double(double)> &where) {
   PhAnimationTrack left = property;
-  const auto taken = offAt(left, times);
-  if (!taken)
+  const auto off = offAt(left, times);
+  if (!off)
     return std::nullopt;
-  const std::vector<Off> &off = *taken;
-  for (size_t i = off.size(); i-- > 0;) {
-    const auto &[what, start] = off[i];
-    const double begin = where(what.begin), length = where(what.end) - begin;
-    const Preset *preset = find(what.by);
-    if (!preset || !(length > kInstant))
-      return std::nullopt;
-    const auto part =
-        std::ranges::find_if(preset->parts, [&](const Part &each) {
-          return isOf(each.of, property.path());
-        });
-    if (part == preset->parts.end() ||
-        what.way.size() != left.channels().size())
-      return std::nullopt;
-    Subject::Value value{property.path(), property.typeName(), start};
-    if (!left.empty())
-      for (size_t c = 0; c < value.numbers.size(); ++c)
-        value.numbers[c] = left.channels()[c].evaluate(begin);
-    const Subject subject = subjectFor(part->of, value, what.way);
-    if (!putPart(left, *preset, *part, subject, value,
-                 {begin, length, scale, 0.0, true}))
+  for (size_t i = off->size(); i-- > 0;) {
+    const Off &each = (*off)[i];
+    const double begin = where(each.what.begin);
+    if (!putAgain(left, each, each.start,
+                  {begin, where(each.what.end) - begin, scale, 0.0, true}))
       return std::nullopt;
   }
-
-  std::vector<double> placed;
-  for (const PhAnimationChannel &channel : left.channels())
-    for (const PhKeyframe &key : channel.keys())
-      if (std::ranges::any_of(off, [&](const Off &each) {
-            return key.time > where(each.what.begin) - kKeyEpsilon &&
-                   key.time < where(each.what.end) + kKeyEpsilon;
-          }))
-        placed.push_back(key.time);
-  std::ranges::sort(placed);
-  placed.erase(std::unique(placed.begin(), placed.end(),
-                           [](double a, double b) {
-                             return std::abs(a - b) < kKeyEpsilon;
-                           }),
-               placed.end());
   property = std::move(left);
-  return placed;
+  return timesOf(property, *off, where);
+}
+
+std::optional<PhAnimationTrack> alone(const PhAnimationTrack &property,
+                                      std::span<const double> times,
+                                      double scale) {
+  PhAnimationTrack left = property;
+  const auto off = offAt(left, times);
+  if (!off)
+    return std::nullopt;
+  PhAnimationTrack made(property.path(), property.typeName());
+  for (size_t i = off->size(); i-- > 0;) {
+    const Off &each = (*off)[i];
+    if (!putAgain(made, each, each.start,
+                  {each.what.begin, each.what.end - each.what.begin, scale, 0.0,
+                   true}))
+      return std::nullopt;
+  }
+  return made;
+}
+
+std::optional<std::vector<double>>
+putAlone(PhAnimationTrack &property, const PhAnimationTrack &copied,
+         const std::optional<std::vector<double>> &rest, double scale,
+         double near, const std::function<double(double)> &where) {
+  std::vector<double> times;
+  for (const PhAnimationChannel &channel : copied.channels())
+    for (const PhKeyframe &key : channel.keys())
+      times.push_back(key.time);
+  PhAnimationTrack from = copied, made = property;
+  const auto off = offAt(from, times);
+  if (!off)
+    return std::nullopt;
+  for (size_t i = off->size(); i-- > 0;) {
+    const Off &each = (*off)[i];
+    Where there{where(each.what.begin), 0.0, scale, near};
+    there.length = where(each.what.end) - there.begin;
+    // Those that came together stay together, also where one is upon another.
+    there.isMoved = i + 1 < off->size();
+    const std::vector<double> &numbers = rest ? *rest : each.start;
+    if (putAgain(made, each, numbers, there))
+      continue;
+    there.isMoved = false;
+    if (!putAgain(made, each, numbers, there))
+      return std::nullopt;
+  }
+  property = std::move(made);
+  return timesOf(property, *off, where);
 }
 namespace {
 

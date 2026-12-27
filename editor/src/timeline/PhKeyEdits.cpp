@@ -78,6 +78,18 @@ template <typename Properties> auto findOf(Properties &all, const Key &key) {
   });
 }
 
+// In the order they first come in.
+std::vector<OfProperty> byProperty(const Keys &keys) {
+  std::vector<OfProperty> all;
+  for (const Key &key : keys) {
+    auto of = findOf(all, key);
+    if (of == all.end())
+      of = all.insert(of, {key, {}});
+    of->times.push_back(key.time);
+  }
+  return all;
+}
+
 // The slopes of a key whose time goes by `rate` times as fast.
 PhKeyframe atRate(PhKeyframe frame, double rate) {
   frame.inTangent *= rate;
@@ -315,13 +327,7 @@ bool stagger(PhTimeline &timeline, Keys &keys, double step, bool upwards) {
 
 bool remove(PhTimeline &timeline, const Keys &keys) {
   auto tracks = timeline.tracks();
-  std::vector<OfProperty> properties;
-  for (const Key &key : keys) {
-    auto of = findOf(properties, key);
-    if (of == properties.end())
-      of = properties.insert(of, {key, {}});
-    of->times.push_back(key.time);
-  }
+  std::vector<OfProperty> properties = byProperty(keys);
   // A motion that was put there goes, and leaves what it is upon.
   std::erase_if(properties, [&](const OfProperty &each) {
     PhTimelineClip *clip = clipOf(tracks, each.first);
@@ -355,10 +361,32 @@ PhTimeline copy(const PhTimeline &timeline, const Keys &keys) {
     Key key;
     size_t channel;
     PhKeyframe frame; // of the timeline's time
+    // A motion by itself instead of a key, by the time of its clip.
+    std::optional<PhAnimationTrack> motion = {};
   };
   std::vector<Copied> all;
   double first = std::numeric_limits<double>::infinity();
-  take(tracks, keys,
+  Keys others;
+  for (const OfProperty &each : byProperty(keys)) {
+    const PhTimelineClip *clip = clipOf(tracks, each.first);
+    const PhAnimationTrack *property =
+        clip ? clip->animation.findTrack(each.first.path) : nullptr;
+    auto motion =
+        property ? PhMotionPresets::alone(*property, each.times, scaleOf(*clip))
+                 : std::nullopt;
+    if (!motion) {
+      for (const double time : each.times) {
+        others.push_back(each.first);
+        others.back().time = time;
+      }
+      continue;
+    }
+    for (const PhAnimationChannel &channel : motion->channels())
+      first =
+          std::min(first, clip->start + channel.startTime() / scaleOf(*clip));
+    all.push_back({each.first, 0, {}, std::move(motion)});
+  }
+  take(tracks, others,
        [&](const Key &key, size_t channel, const PhKeyframe &frame) {
          const PhTimelineClip &clip = *clipOf(tracks, key);
          PhKeyframe own = atRate(frame, scaleOf(clip));
@@ -373,7 +401,7 @@ PhTimeline copy(const PhTimeline &timeline, const Keys &keys) {
   PhTimeline copied;
   int from = -1;
   PhTimelineTrack *to = nullptr;
-  for (auto &[key, channel, frame] : all) {
+  for (auto &[key, channel, frame, motion] : all) {
     if (key.track != from) {
       from = key.track;
       const PhTimelineTrack &track = tracks[static_cast<size_t>(from)];
@@ -389,6 +417,22 @@ PhTimeline copy(const PhTimeline &timeline, const Keys &keys) {
     if (property.typeName() != like.typeName())
       continue;
     property.ensureChannels(like.channels().size());
+    if (motion) {
+      const PhTimelineClip &clip = *clipOf(tracks, key);
+      const double scale = scaleOf(clip);
+      const auto where = [&](double time) {
+        return clip.start + time / scale - first;
+      };
+      for (size_t c = 0; c < motion->channels().size(); ++c)
+        for (const PhKeyframe &each : motion->channels()[c].keys()) {
+          PhKeyframe own = atRate(each, scale);
+          own.time = where(each.time);
+          property.channel(c).insertKey(own);
+        }
+      property.setReplaced(PhReplaced::carried(
+          *motion, property, 0.0, motion->endTime(), scale, where));
+      continue;
+    }
     frame.time -= first;
     property.channel(channel).insertKey(frame);
   }
@@ -396,7 +440,7 @@ PhTimeline copy(const PhTimeline &timeline, const Keys &keys) {
 }
 
 Keys paste(PhTimeline &timeline, const PhTimeline &copied, double time,
-           const TrackFor &trackFor) {
+           const TrackFor &trackFor, const RestOf &restOf) {
   Keys pasted;
   time = std::max(time, 0.0);
   for (PhTimelineTrack from : copied.tracks()) {
@@ -424,18 +468,33 @@ Keys paste(PhTimeline &timeline, const PhTimeline &copied, double time,
     PhTimelineClip &clip = to.clipToKeyAt(time + first);
     clip.reachTo(clip.localTime(time + last));
     const double scale = scaleOf(clip);
+    const PhFrameRate frameRate = timeline.frameRate();
     const int clipIndex = static_cast<int>(&clip - to.clips.data());
     for (const PhAnimationTrack &property : from.clips[0].animation.tracks()) {
       PhAnimationTrack &own =
           clip.animation.track(property.path(), property.typeName());
       if (own.typeName() != property.typeName())
         continue;
+      const auto where = [&](double copiedTime) {
+        return std::max(0.0, (time + copiedTime - clip.start) * scale);
+      };
+      // A motion that was copied by itself is upon what there is.
+      if (!property.replaced().empty())
+        if (const auto placed = PhMotionPresets::putAlone(
+                own, property,
+                restOf ? restOf(to.target, property.path()) : std::nullopt,
+                scale, 0.5 * scale / phFrameRateToFps(frameRate, 60.0f),
+                where)) {
+          for (const double at : *placed)
+            pasted.push_back({index, clipIndex, property.path(), at});
+          continue;
+        }
       own.ensureChannels(property.channels().size());
       std::vector<double> times;
       for (size_t c = 0; c < property.channels().size(); ++c)
         for (const PhKeyframe &frame : property.channels()[c].keys()) {
           PhKeyframe key = atRate(frame, 1.0 / scale);
-          key.time = std::max(0.0, (time + frame.time - clip.start) * scale);
+          key.time = where(frame.time);
           own.channel(c).insertKey(key);
           if (std::ranges::none_of(times, [&](double each) {
                 return std::abs(each - key.time) < kKeyEpsilon;
