@@ -69,8 +69,10 @@
 #include <QGuiApplication>
 #include <QStringList>
 #include <QVariantMap>
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -2815,6 +2817,31 @@ void expectNear(const PhRectf &is, const PhRectf &should) {
   EXPECT_NEAR(is.max().y(), should.max().y(), 0.3f);
 }
 
+std::vector<PhVector2f> outlineOf(PhShapeLayerComponent &shape) {
+  const auto lines =
+      shape.asPath().path().lines(PhVectorTransforms::kIdentity, 1e-4f);
+  return lines.empty() ? std::vector<PhVector2f>() : lines.front().points;
+}
+// How far a point of the one is from the other at most, both being closed.
+float furthestApart(const std::vector<PhVector2f> &one,
+                    const std::vector<PhVector2f> &other) {
+  float most = one.empty() || other.empty() ? 1e6f : 0.0f;
+  for (const PhVector2f &point : one) {
+    float least = 1e6f;
+    for (size_t i = 0; i < other.size(); ++i) {
+      const PhVector2f &a = other[i];
+      const PhVector2f way = other[(i + 1) % other.size()] - a;
+      const float length = way.squaredNorm();
+      const float part =
+          length > 0.0f ? std::clamp((point - a).dot(way) / length, 0.0f, 1.0f)
+                        : 0.0f;
+      least = std::min(least, (point - a - way * part).norm());
+    }
+    most = std::max(most, least);
+  }
+  return most;
+}
+
 } // namespace
 
 // In the end it is where the other was, as that was, which is hidden.
@@ -2943,6 +2970,35 @@ TEST_F(PhTimelineModelTest, AShapeTurnsIntoAnother) {
   at(1.4);
   expectNear(drawnAt(*first), before);
 
+  // Into another while it is on its way, which it goes as it did until then.
+  commands->undo();
+  settle();
+  for (const char *begun : {"rectangle", "star", "triangle"}) {
+    at(1.0);
+    model.putMorph(begun, target);
+    settle();
+    std::map<double, std::vector<PhVector2f>> outlines;
+    for (const double time : {1.1, 1.2, 1.3, 1.4, 1.5}) {
+      at(time);
+      outlines[time] = outlineOf(*shape);
+    }
+    ASSERT_GT(furthestApart(outlines[1.1], outlines[1.5]), 0.03f);
+    for (const char *into : {"star", "triangle", "ellipse"}) {
+      at(1.5);
+      model.putMorph(into, target);
+      settle();
+      for (const auto &[time, outline] : outlines) {
+        SCOPED_TRACE(std::format("{} {} at {}", begun, into, time));
+        at(time);
+        EXPECT_LE(furthestApart(outlineOf(*shape), outline), 2e-3f);
+        EXPECT_LE(furthestApart(outline, outlineOf(*shape)), 2e-3f);
+      }
+      commands->undo();
+      settle();
+    }
+    commands->undo();
+    settle();
+  }
   // Nor does anything come of what there is none of.
   const size_t now = commands->cursorPosition();
   model.putMorph("none", target);
@@ -3266,7 +3322,7 @@ TEST_F(PhTimelineModelTest, ManyShapesTurnIntoMany) {
   settle();
 
   // One by itself, with a hole or of two that are far apart, takes along all
-  // that it became. It comes flying, which ends where it is by then.
+  // that it became. It comes flying as it did, and no further than by then.
   few->getChild(1)->setActive(false);
   for (PhLayer *one : {ring, both}) {
     SCOPED_TRACE(one->name());
@@ -3280,6 +3336,10 @@ TEST_F(PhTimelineModelTest, ManyShapesTurnIntoMany) {
     at(1.0);
     const auto before = pictureOf(*canvas);
     const PhVector2f place = one->position();
+    at(0.9);
+    const auto earlier = pictureOf(*canvas);
+    ASSERT_GT(apart(before, earlier), 60);
+    at(1.0);
 
     PhLayer *last = own == few ? made : few;
     model.putMorph(QString::fromStdString(many->id()),
@@ -3287,7 +3347,7 @@ TEST_F(PhTimelineModelTest, ManyShapesTurnIntoMany) {
     settle();
     EXPECT_LE(apart(pictureOf(*canvas), before), 3);
     at(0.9);
-    EXPECT_GT((one->position() - place).norm(), 1.0f);
+    EXPECT_LE(apart(pictureOf(*canvas), earlier), 3);
     at(3.0);
     EXPECT_LE((one->position() - place).norm(), 1e-3f);
     EXPECT_LE(apart(pictureOf(*canvas), pictures[many]), 3);

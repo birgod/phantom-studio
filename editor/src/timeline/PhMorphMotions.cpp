@@ -1,5 +1,6 @@
 #include "timeline/PhMorphMotions.hpp"
 
+#include "timeline/PhKeyCuts.hpp"
 #include "timeline/PhMorphPieces.hpp"
 #include "timeline/PhTimelineOwner.hpp"
 #include <animation/PhAnimationValueAdapter.hpp>
@@ -315,6 +316,7 @@ struct Morph {
     auto first = adapter.keysOf(from, begin, PhKeyInterp::Eased);
     auto last = adapter.keysOf(to, end, PhKeyInterp::Auto);
     property.ensureChannels(first.size());
+    const std::vector<PhAnimationChannel> was = property.channels();
     for (size_t c = 0; c < first.size(); ++c) {
       PhAnimationChannel &channel = property.channel(c);
       std::vector<PhKeyframe> keys = channel.keys();
@@ -322,21 +324,23 @@ struct Morph {
         return key.interp == PhKeyInterp::Eased ||
                key.interp == PhKeyInterp::Handles;
       };
-      // One that is under way ends here.
+      // One that is under way goes no further than here.
+      auto cut = PhKeyCuts::before(was[c], begin, [&](double at) {
+        return adapter.keysOf(adapter.numbersOf(adapter.sample(was, at)), at,
+                              PhKeyInterp::Handles)[c];
+      });
       double until = end;
       for (size_t i = 1; i < keys.size(); ++i)
         if (leadsOn(keys[i - 1]) && keys[i - 1].time < begin - kKeyEpsilon &&
             keys[i].time > begin + kKeyEpsilon)
           until = std::max(until, keys[i].time);
       std::erase_if(keys, [&](const PhKeyframe &key) {
-        return key.time > begin - kKeyEpsilon && key.time < until + kKeyEpsilon;
+        return key.time < until + kKeyEpsilon;
       });
-      // What it came to it stays at, and is not worked out on a way to itself.
-      const auto after = std::ranges::find_if(
-          keys, [&](const PhKeyframe &key) { return key.time > begin; });
-      if (after == keys.end() && !keys.empty() && !leadsOn(keys.back()))
-        keys.back().interp = PhKeyInterp::Constant;
+      keys.insert(keys.begin(), std::make_move_iterator(cut.keys.begin()),
+                  std::make_move_iterator(cut.keys.end()));
       channel.setKeys(std::move(keys));
+      first[c].inTangent = cut.inTangent;
       first[c].ease.easing = PhTweenEasing::EaseInOutCubic;
       channel.insertKey(first[c]);
       channel.insertKey(last[c]);
