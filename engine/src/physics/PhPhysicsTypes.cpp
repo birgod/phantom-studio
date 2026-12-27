@@ -1,12 +1,23 @@
 #include "physics/PhPhysicsTypes.hpp"
 
+#include "core/PhHash.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhHeightField.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <numbers>
 #include <utility>
+
+uint64_t phPhysicsGroundKey(const PhCollisionShapeDesc &shape) {
+  const PhHeightField *ground = shape.heights.get();
+  if (!ground)
+    return 0;
+  PhHash::Stream stream;
+  stream << ground->columns << ground->rows << ground->half << ground->range;
+  return stream.value();
+}
 
 float phPhysicsActuatorControl(PhPhysicsActuatorType type, float control,
                                float controlMin, float controlMax, float gain,

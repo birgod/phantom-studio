@@ -3,6 +3,7 @@
 #include <core/PhHash.hpp>
 #include <core/PhMesh3d.hpp>
 #include <physics/PhPhysicsMuscle.hpp>
+#include <render/PhHeightField.hpp>
 
 #include <cfloat>
 #include <numbers>
@@ -37,6 +38,7 @@
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/EmptyShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Collision/Shape/PlaneShape.h>
@@ -235,7 +237,8 @@ uint64_t topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
   for (const auto &shape : snapshot.shapes)
     stream << 's' << shape.shapeId << ':' << static_cast<int>(shape.type) << ':'
            << shape.halfExtents.transpose() << ':' << shape.radius << ':'
-           << shape.height << ':' << shape.mesh.get() << ';';
+           << shape.height << ':' << shape.mesh.get() << ':'
+           << phPhysicsGroundKey(shape) << ';';
   for (const auto &collider : snapshot.colliders)
     stream << 'c' << collider.colliderId << ':' << collider.bodyId << ':'
            << collider.shapeId << ':' << collider.materialId << ':'
@@ -2907,20 +2910,46 @@ struct PhJoltWorld::Impl {
                    .Create();
       break;
     }
-    case PhCollisionShapeType::HeightField:
-      return {}; // no height data reaches the backend yet
+    case PhCollisionShapeType::HeightField: {
+      if (!desc.heights)
+        return {};
+      // Jolt's has as many corners one way as the other. Where a longer one
+      // goes on, there is nothing to meet.
+      const PhHeightField &ground = *desc.heights;
+      const uint32_t side = std::max({ground.columns, ground.rows, 4u});
+      JPH::HeightFieldShapeSettings settings;
+      settings.mSampleCount = side;
+      settings.mHeightSamples.resize(
+          size_t{side} * side,
+          JPH::HeightFieldShapeConstants::cNoCollisionValue);
+      for (uint32_t row = 0; row < ground.rows; ++row)
+        std::copy_n(&ground.values[size_t{row} * ground.columns],
+                    ground.columns,
+                    &settings.mHeightSamples[size_t{row} * side]);
+      settings.mOffset = {-ground.half.x(), 0.0f, -ground.half.y()};
+      settings.mScale = {2.0f * ground.half.x() / float(ground.columns - 1),
+                         1.0f, 2.0f * ground.half.y() / float(ground.rows - 1)};
+      if (material)
+        settings.mMaterials.push_back(material);
+      result = settings.Create();
+      break;
+    }
     }
     return result.IsValid() ? result.Get() : JPH::RefConst<JPH::Shape>();
   }
 
   JPH::RefConst<JPH::Shape>
   createBodyShape(const std::vector<PhPhysicsColliderDesc> &colliders,
-                  std::string &primaryColliderId, bool &sensor) {
+                  PhPhysicsBodyMotion motion, std::string &primaryColliderId,
+                  bool &sensor) {
     std::vector<std::pair<PhPhysicsColliderDesc, JPH::RefConst<JPH::Shape>>>
         shapes;
     for (const auto &collider : colliders) {
       auto shapeIt = shapesById.find(collider.shapeId);
       if (shapeIt == shapesById.end())
+        continue;
+      if (shapeIt->second.type == PhCollisionShapeType::HeightField &&
+          motion == PhPhysicsBodyMotion::Dynamic)
         continue;
       const auto materialIt =
           joltMaterialsByColliderId.find(collider.colliderId);
@@ -3030,6 +3059,47 @@ struct PhJoltWorld::Impl {
     }
   }
 
+  // The shapes whose ground is another than the one that is met now.
+  std::unordered_set<std::string>
+  changedGrounds(const PhPhysicsSceneSnapshot &snapshot) const {
+    std::unordered_set<std::string> changed;
+    for (const auto &shape : snapshot.shapes) {
+      const auto held = shapesById.find(shape.shapeId);
+      if (held != shapesById.end() && held->second.heights != shape.heights)
+        changed.insert(shape.shapeId);
+    }
+    return changed;
+  }
+
+  // Bodies stay as they are, and what lies on such a ground wakes up.
+  void changeGrounds(const std::unordered_set<std::string> &changed) {
+    if (changed.empty())
+      return;
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
+    for (const auto &[bodyId, colliders] : collidersByBodyId) {
+      const auto record = bodiesById.find(bodyId);
+      if (record == bodiesById.end() ||
+          std::ranges::none_of(colliders, [&](const auto &collider) {
+            return changed.contains(collider.shapeId);
+          }))
+        continue;
+      std::string primary;
+      bool sensor = false;
+      const auto shape = createBodyShape(
+          colliders, record->second.fluidDesc.motion, primary, sensor);
+      if (!shape)
+        continue;
+      const JPH::BodyID id = record->second.joltId;
+      JPH::AABox around =
+          bodyInterface.GetTransformedShape(id).GetWorldSpaceBounds();
+      bodyInterface.SetShape(id, shape, false, JPH::EActivation::DontActivate);
+      around.Encapsulate(
+          bodyInterface.GetTransformedShape(id).GetWorldSpaceBounds());
+      around.ExpandBy(JPH::Vec3::sReplicate(0.1f));
+      bodyInterface.ActivateBodiesInAABox(around, {}, {});
+    }
+  }
+
   void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &snapshot) {
     clearConstraints();
     clearBodies();
@@ -3047,7 +3117,8 @@ struct PhJoltWorld::Impl {
       bool sensor = false;
       JPH::RefConst<JPH::Shape> shape =
           colliderIt != collidersByBodyId.end()
-              ? createBodyShape(colliderIt->second, primaryColliderId, sensor)
+              ? createBodyShape(colliderIt->second, body.motion,
+                                primaryColliderId, sensor)
               : JPH::RefConst<JPH::Shape>();
       // A body with no collider geometry -- MJCF's implicit worldbody, or any
       // body kept purely as a joint/tendon mount -- still has to exist, or
@@ -4321,7 +4392,9 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
     return;
   }
 
+  const auto changed = _impl->changedGrounds(snapshot);
   _impl->buildMaps(snapshot);
+  _impl->changeGrounds(changed);
   _impl->objectPairFilter.setMode(snapshot.world.collisionFilterMode);
   _impl->captureAdhesion(snapshot);
   _impl->applyJointActuators(snapshot);

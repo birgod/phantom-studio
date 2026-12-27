@@ -8,6 +8,7 @@ file(GLOB PH_MUJOCO_PLUGIN_SOURCES CONFIGURE_DEPENDS
 # The plugin's sources rather than its module: a plugin module on Windows
 # exports nothing to link against.
 add_executable(PhantomMujocoTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoGroundTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoImportTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoModelTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoWorldTest.cpp

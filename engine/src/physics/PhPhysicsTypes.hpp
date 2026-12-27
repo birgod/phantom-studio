@@ -13,6 +13,7 @@
 
 class PhMesh3d;
 class PhPhysicsSettingsResource;
+struct PhHeightField;
 
 enum class PhPhysicsBodyMotion {
   Static,
@@ -174,7 +175,16 @@ struct PH_API PhCollisionShapeDesc {
   // has no way to resolve meshId on its own. Without it those shapes can only
   // be approximated by a box.
   std::shared_ptr<const PhMesh3d> mesh;
+  // The ground of a HeightField, of a body that is not dynamic. Another one is
+  // a new shape only where phPhysicsGroundKey says so; if not, a backend puts
+  // the new heights in place of the old ones and the world goes on: a video
+  // may be the ground.
+  std::shared_ptr<const PhHeightField> heights;
 };
+
+// What of a shape's ground a backend builds its world on, apart from how high
+// it is at each corner.
+PH_API uint64_t phPhysicsGroundKey(const PhCollisionShapeDesc &shape);
 
 struct PH_API PhPhysicsColliderDesc {
   std::string colliderId;

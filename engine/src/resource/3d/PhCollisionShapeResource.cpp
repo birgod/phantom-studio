@@ -247,8 +247,9 @@ PH_REGISTRATION {
             "Extents along x and z: white is the Height above black. A plane "
             "as large with a Displace of this picture and that amount looks "
             "the same. One the processor can read: a file or a camera, and "
-            "not one that is drawn. Particles and smoke meet it; rigid bodies "
-            "do not yet.")
+            "not one that is drawn. Particles, smoke and rigid bodies meet it. "
+            "Its own Rigid Body is static or kinematic: a ground does not "
+            "fall.")
       .property("middle", &PhCollisionShapeResource::middle,
                 &PhCollisionShapeResource::setMiddle)
       .meta(PhMeta::Min, 0)

@@ -3,6 +3,7 @@
 #include <core/PhLog.hpp>
 #include <core/PhMesh3d.hpp>
 #include <os/PhEnvironment.hpp>
+#include <render/PhHeightField.hpp>
 #include "PhMujocoContactSettingsResource.hpp"
 #include "PhMujocoImporter.hpp"
 #include "PhMujocoPluginSettingsResource.hpp"
@@ -496,6 +497,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, shape.radius);
     appendTopologyValue(out, shape.height);
     appendTopologyValue(out, reinterpret_cast<uintptr_t>(shape.mesh.get()));
+    appendTopologyValue(out, phPhysicsGroundKey(shape));
   }
   appendTopologyValue(out, snapshot.colliders.size());
   for (const auto &collider : snapshot.colliders) {
@@ -1086,7 +1088,7 @@ const char *geomTypeForShape(PhCollisionShapeType type) {
   case PhCollisionShapeType::TriangleMesh:
     return "mesh";
   case PhCollisionShapeType::HeightField:
-    return "box";
+    return "hfield";
   }
   return "box";
 }
@@ -1272,6 +1274,12 @@ struct PhMujocoWorld::Impl {
       auto shapeIt = shapesById.find(collider.shapeId);
       if (shapeIt == shapesById.end())
         continue;
+      // The ground of no picture yet, or one that would itself fall.
+      if (shapeIt->second.type == PhCollisionShapeType::HeightField &&
+          !pluginOf(collider.settings) &&
+          (!groundNamesByShapeId.contains(collider.shapeId) ||
+           body.motion == PhPhysicsBodyMotion::Dynamic))
+        continue;
       geomColliders.push_back(&collider);
       geomShapes.push_back(&shapeIt->second);
       totalVolume += shapeVolume(shapeIt->second);
@@ -1315,10 +1323,17 @@ struct PhMujocoWorld::Impl {
         xml << "mesh=\"" << sdfMeshNamesByPlugin[plugin] << "\"";
       else if (asMesh)
         xml << "mesh=\"" << xmlEscape(meshNameIt->second) << "\"";
+      else if (shape.type == PhCollisionShapeType::HeightField)
+        xml << "hfield=\"" << groundNamesByShapeId.at(shape.shapeId) << "\"";
       else
         xml << "size=\"" << sizeForShape(shape) << "\"";
-      xml << " pos=\"" << vec3(toMujoco(collider.localTransform.position()))
-          << "\" quat=\"" << quat(toMujoco(collider.localTransform.rotation()))
+      PhVector3f origin = collider.localTransform.position();
+      // MuJoCo's begins at its lowest point.
+      if (!plugin && shape.type == PhCollisionShapeType::HeightField)
+        origin += collider.localTransform.rotation() *
+                  PhVector3f(0.0f, shape.heights->range.x(), 0.0f);
+      xml << " pos=\"" << vec3(toMujoco(origin)) << "\" quat=\""
+          << quat(toMujoco(collider.localTransform.rotation()))
           << "\" friction=\"" << std::setprecision(9) << contact.friction << ' '
           << contact.torsionalFriction << ' ' << contact.rollingFriction
           << "\"";
@@ -1601,6 +1616,7 @@ struct PhMujocoWorld::Impl {
     // geometry instead of a bounding box.
     meshNamesByShapeId.clear();
     meshDataByName.clear();
+    groundNamesByShapeId.clear();
     tactileMeshNamesBySensorId.clear();
     tactileGeomNamesBySensorId.clear();
     tactileSensorNamesById.clear();
@@ -1667,6 +1683,34 @@ struct PhMujocoWorld::Impl {
       assets << "/>\n";
       meshNamesByShapeId[shapeId] = meshName;
     }
+    for (const auto &[shapeId, shape] : shapesById) {
+      if (shape.type != PhCollisionShapeType::HeightField || !shape.heights ||
+          !hullShapeIds.count(shapeId))
+        continue;
+      const PhHeightField &ground = *shape.heights;
+      const std::string name =
+          safeName("ground", static_cast<int>(groundNamesByShapeId.size()));
+      groundNamesByShapeId[shapeId] = name;
+      const float rise = groundRise(ground);
+      // How high it is, and how thick below that: what gets into it comes out
+      // of the top.
+      assets << "    <hfield name=\"" << name << "\" ncol=\"" << ground.columns
+             << "\" nrow=\"" << ground.rows << "\" size=\""
+             << std::setprecision(9) << ground.half.x() << ' '
+             << ground.half.y() << ' ' << rise << ' ' << std::max(rise, 1.0f)
+             << '"';
+      // Level until the model is made (writeGrounds); a dump spells it out.
+      if (dumpingXml()) {
+        assets << " elevation=\"";
+        // In XML the first row is the farthest, as of a picture.
+        for (uint32_t row = ground.rows; row-- > 0;)
+          for (uint32_t column = 0; column < ground.columns; ++column)
+            assets << ground.values[size_t{row} * ground.columns + column]
+                   << ' ';
+        assets << '"';
+      }
+      assets << "/>\n";
+    }
     for (const auto &sensor : snapshot.tactileSensors) {
       if (sensor.positions.empty())
         continue;
@@ -1703,8 +1747,8 @@ struct PhMujocoWorld::Impl {
       tactileSensorNamesById[sensor.sensorId] =
           safeName("tactile", static_cast<int>(tactileSensorNamesById.size()));
     }
-    if (!meshNamesByShapeId.empty() || !tactileMeshNamesBySensorId.empty() ||
-        !sdfMeshNamesByPlugin.empty())
+    if (!meshNamesByShapeId.empty() || !groundNamesByShapeId.empty() ||
+        !tactileMeshNamesBySensorId.empty() || !sdfMeshNamesByPlugin.empty())
       xml << "  <asset>\n" << assets.str() << "  </asset>\n";
 
     xml << "  <worldbody>\n";
@@ -2824,6 +2868,7 @@ struct PhMujocoWorld::Impl {
     mj_deleteSpec(spec);
     if (!model)
       return;
+    writeGrounds();
 
     const PhVector3f gravity = toMujoco(desc.gravity);
     model->opt.gravity[0] = gravity.x();
@@ -2970,6 +3015,51 @@ struct PhMujocoWorld::Impl {
   static bool dumpingXml() {
     return PhEnvironment::get("PH_MUJOCO_DUMP_XML") ||
            PhEnvironment::get("PH_MUJOCO_DUMP_XML_TO");
+  }
+
+  std::unordered_map<std::string, std::string> groundNamesByShapeId;
+
+  // From the lowest it can be to the highest; MuJoCo refuses none at all.
+  static float groundRise(const PhHeightField &ground) {
+    return std::max(ground.range.y() - ground.range.x(), 1e-4f);
+  }
+
+  // MuJoCo has heights as parts of that. It would stretch what it is given
+  // from the lowest there is to the highest, so they are written here.
+  void writeGrounds() {
+    for (const auto &[shapeId, name] : groundNamesByShapeId) {
+      const auto shape = shapesById.find(shapeId);
+      const int id = mj_name2id(model, mjOBJ_HFIELD, name.c_str());
+      if (id < 0 || shape == shapesById.end() || !shape->second.heights)
+        continue;
+      const PhHeightField &ground = *shape->second.heights;
+      if (static_cast<uint32_t>(model->hfield_ncol[id]) != ground.columns ||
+          static_cast<uint32_t>(model->hfield_nrow[id]) != ground.rows)
+        continue;
+      const float rise = groundRise(ground);
+      std::ranges::transform(
+          ground.values, model->hfield_data + model->hfield_adr[id],
+          [&](float value) {
+            return std::clamp((value - ground.range.x()) / rise, 0.0f, 1.0f);
+          });
+    }
+  }
+
+  // Whether any ground is another than the one that is met now.
+  bool hasOtherGround(const PhPhysicsSceneSnapshot &snapshot) const {
+    return std::ranges::any_of(snapshot.shapes, [&](const auto &shape) {
+      const auto held = shapesById.find(shape.shapeId);
+      return held != shapesById.end() && held->second.heights != shape.heights;
+    });
+  }
+
+  // The least speed there is wakes what sleeps.
+  void wakeAll() {
+    if (!(model->opt.enableflags & mjENBL_SLEEP))
+      return;
+    for (int tree = 0; tree < model->ntree; ++tree)
+      if (data->tree_asleep[tree] >= 0)
+        data->qvel[model->tree_dofadr[tree]] = 1e-9;
   }
 
   // Fill in the collision meshes the XML names but does not spell out.
@@ -3139,9 +3229,14 @@ void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   }
 
   _impl->desc = snapshot.world;
+  const bool otherGround = _impl->hasOtherGround(snapshot);
   _impl->buildMaps(snapshot);
   if (!_impl->model || !_impl->data)
     return;
+  if (otherGround) {
+    _impl->writeGrounds();
+    _impl->wakeAll();
+  }
   const PhVector3f gravity = toMujoco(snapshot.world.gravity);
   _impl->model->opt.gravity[0] = gravity.x();
   _impl->model->opt.gravity[1] = gravity.y();

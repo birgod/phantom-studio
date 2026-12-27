@@ -221,6 +221,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
                 // simplified one (PhCollisionShapeResource::simplifyError).
                 shapeDesc.mesh = shape->collisionMesh();
               }
+              shapeDesc.heights = shape->heightField();
               if (!copies)
                 snapshot.shapes.push_back(std::move(shapeDesc));
             }

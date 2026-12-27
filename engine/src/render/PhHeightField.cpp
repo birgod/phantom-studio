@@ -5,12 +5,27 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 PhVector3f PhHeightField::reach() const {
   float high = 0.0f;
   for (const float value : values)
     high = std::max(high, std::abs(value));
   return {half.x(), high, half.y()};
+}
+
+float PhHeightField::at(float x, float z) const {
+  const auto place = [](float along, float reach, uint32_t corners) {
+    const float whole = (along / reach + 1.0f) * 0.5f * float(corners - 1);
+    const float within = std::clamp(whole, 0.0f, float(corners - 1));
+    const uint32_t low = std::min(uint32_t(within), corners - 2);
+    return std::pair(low, within - float(low));
+  };
+  const auto [column, right] = place(x, half.x(), columns);
+  const auto [row, front] = place(z, half.y(), rows);
+  const float *const here = &values[size_t{row} * columns + column];
+  return std::lerp(std::lerp(here[0], here[1], right),
+                   std::lerp(here[columns], here[columns + 1], right), front);
 }
 
 std::shared_ptr<const PhHeightField>
@@ -34,6 +49,15 @@ PhHeightField::read(const PhImage &picture, const PhVector2f &half,
       const float value = (bright - middle) * height;
       made->values.push_back(std::isfinite(value) ? value : 0.0f);
     }
+
+  const auto [black, white] =
+      std::minmax({-middle * height, (1.0f - middle) * height});
+  const auto [lowest, highest] = std::ranges::minmax(made->values);
+  // Brighter than white counts, and not what white is off by in adding it up:
+  // one picture of a video would have another range than the next.
+  const float off = (white - black) * 1e-4f;
+  made->range = {lowest < black - off ? lowest : black,
+                 highest > white + off ? highest : white};
 
   // Between four corners it is no steeper than along their sides.
   float along = 0.0f, across = 0.0f;

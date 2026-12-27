@@ -1,11 +1,14 @@
 #include <PhEngine.hpp>
+#include <core/PhImage.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhProviderServer.hpp>
 #include <core/PhRef.hpp>
 #include <physics/PhPhysicsProvider.hpp>
+#include <render/PhHeightField.hpp>
 #include <resource/3d/PhCollisionShapeResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPhysicsMaterialResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
@@ -286,6 +289,72 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
   EXPECT_EQ(snapshot.shapes[0].halfExtents, PhVector3f(1.0f, 2.0f, 3.0f));
   EXPECT_EQ(snapshot.materials[0].contactDimensions, 1);
   EXPECT_FLOAT_EQ(snapshot.materials[0].friction, 0.25f);
+}
+
+// The ground goes to the physics with its shape. A picture as large is the same
+// world with other heights; anything else is another.
+TEST(PhPhysicsScene3dTest, TheGroundGoesWithItsShape) {
+  PhScene3d scene;
+  scene.createNode("World")->addComponent(
+      std::make_shared<PhPhysicsWorldComponent3d>());
+  const auto showing = [](int size, float bright) {
+    auto texture = std::make_shared<PhImageTextureResource>();
+    texture->setImage(PhImage::createSolid(
+        size, size, PhColor(bright, bright, bright, 1.0f)));
+    return PhRef<PhTextureResource>(texture);
+  };
+  auto shape = std::make_shared<PhCollisionShapeResource>();
+  shape->setShapeType(PhCollisionShapeType::HeightField);
+  shape->setHalfExtents({3.0f, 0.0f, 2.0f});
+  shape->setHeight(4.0f);
+  auto collider = std::make_shared<PhColliderComponent3d>();
+  collider->setShape(shape);
+  auto node = std::make_unique<PhNode3d>("Ground");
+  node->addComponent(std::make_shared<PhRigidBodyComponent3d>());
+  node->addComponent(collider);
+  scene.rootNode()->addChild(std::move(node));
+
+  const auto told = [&] {
+    const auto snapshot = scene.buildPhysicsSnapshot();
+    EXPECT_EQ(snapshot.shapes.size(), 1u);
+    return snapshot.shapes.at(0);
+  };
+  EXPECT_FALSE(told().heights);
+  EXPECT_EQ(phPhysicsGroundKey(told()), 0u);
+
+  shape->setHeightMap(showing(8, 1.0f));
+  const auto white = told();
+  ASSERT_TRUE(white.heights);
+  EXPECT_NEAR(white.heights->at(1.0f, -1.5f), 2.0f, 1e-5f);
+  EXPECT_NEAR(white.heights->range.x(), -2.0f, 1e-5f);
+  EXPECT_NEAR(white.heights->range.y(), 2.0f, 1e-5f);
+  EXPECT_EQ(told().heights, white.heights) << "read once";
+
+  shape->setHeightMap(showing(8, 0.0f));
+  const auto black = told();
+  ASSERT_TRUE(black.heights);
+  EXPECT_NEAR(black.heights->at(1.0f, -1.5f), -2.0f, 1e-5f);
+  EXPECT_EQ(phPhysicsGroundKey(black), phPhysicsGroundKey(white));
+  for (const float height : {4.0f, -0.7f, 13.3f})
+    for (const float middle : {0.0f, 0.3f, 0.5f, 1.0f}) {
+      const auto keyOf = [&](int bright) {
+        PhCollisionShapeDesc desc;
+        desc.heights = PhHeightField::read(
+            *PhImage::createSolid(4, 4,
+                                  PhColor(bright / 255.0f, bright / 255.0f,
+                                          bright / 255.0f, 1.0f)),
+            {1.0f, 1.0f}, height, middle, 513);
+        return phPhysicsGroundKey(desc);
+      };
+      for (int bright = 1; bright < 256; ++bright)
+        ASSERT_EQ(keyOf(bright), keyOf(0))
+            << bright << " of " << height << " about " << middle;
+    }
+  shape->setHeightMap(showing(9, 0.0f));
+  EXPECT_NE(phPhysicsGroundKey(told()), phPhysicsGroundKey(white));
+  shape->setHeightMap(showing(8, 0.0f));
+  shape->setHeight(5.0f);
+  EXPECT_NE(phPhysicsGroundKey(told()), phPhysicsGroundKey(white));
 }
 
 // A collider on a child of its body (a geom node under a body, e.g. an imported

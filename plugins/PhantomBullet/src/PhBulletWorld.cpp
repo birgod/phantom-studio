@@ -3,6 +3,7 @@
 #include <core/PhHash.hpp>
 #include <core/PhMesh3d.hpp>
 #include <physics/PhPhysicsMuscle.hpp>
+#include <render/PhHeightField.hpp>
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,7 @@
 #include <utility>
 
 #include <BulletCollision/CollisionDispatch/btManifoldResult.h>
+#include <BulletCollision/CollisionShapes/btHeightfieldTerrainShape.h>
 #include <BulletCollision/CollisionShapes/btShapeHull.h>
 #include <BulletDynamics/ConstraintSolver/btGeneric6DofSpring2Constraint.h>
 #include <BulletSoftBody/btDefaultSoftBodySolver.h>
@@ -289,7 +291,8 @@ uint64_t topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     stream << 's' << shape.shapeId << ':' << static_cast<int>(shape.type) << ':'
            << shape.halfExtents.x() << ':' << shape.halfExtents.y() << ':'
            << shape.halfExtents.z() << ':' << shape.radius << ':'
-           << shape.height << ':' << shape.mesh.get() << ';';
+           << shape.height << ':' << shape.mesh.get() << ':'
+           << phPhysicsGroundKey(shape) << ';';
   }
   for (const auto &collider : snapshot.colliders) {
     stream << 'c' << collider.colliderId << ':' << collider.bodyId << ':'
@@ -646,6 +649,7 @@ struct PhBulletWorld::Impl {
     shapes.clear();
     contactProperties.clear();
     triangleMeshes.clear();
+    grounds.clear();
     contactEvents.clear();
     tactileContacts.clear();
     tactileSensors.clear();
@@ -747,6 +751,64 @@ struct PhBulletWorld::Impl {
     return makeShape<btBvhTriangleMeshShape>(meshData, true, true);
   }
 
+  btCollisionShape *createHeightField(const PhCollisionShapeDesc &desc) {
+    if (!desc.heights)
+      return nullptr;
+    const PhHeightField &ground = *desc.heights;
+    // Bullet reads the heights where they are, so that they are kept here, to
+    // be written over by those of another picture (changeGrounds).
+    auto &held = grounds.emplace_back(std::make_unique<Ground>());
+    held->shapeId = desc.shapeId;
+    held->heights = desc.heights;
+    held->values = ground.values;
+    // The middle between the least and the most is its origin. As far down as
+    // up, that is where ours is.
+    const btScalar most = std::max(
+        {std::abs(ground.range.x()), std::abs(ground.range.y()), 1e-3f});
+    auto *shape = makeShape<btHeightfieldTerrainShape>(
+        static_cast<int>(ground.columns), static_cast<int>(ground.rows),
+        held->values.data(), -most, most, 1, false);
+    shape->setLocalScaling(
+        {btScalar(2.0f * ground.half.x() / float(ground.columns - 1)),
+         btScalar(1),
+         btScalar(2.0f * ground.half.y() / float(ground.rows - 1))});
+    return shape;
+  }
+
+  // Bodies stay as they are, and those that slept wake up.
+  void changeGrounds(const PhPhysicsSceneSnapshot &snapshot) {
+    std::unordered_set<std::string> changed;
+    for (const auto &shape : snapshot.shapes)
+      for (const auto &ground : grounds) {
+        if (ground->shapeId != shape.shapeId ||
+            ground->heights == shape.heights || !shape.heights ||
+            shape.heights->values.size() != ground->values.size())
+          continue;
+        ground->heights = shape.heights;
+        std::ranges::copy(shape.heights->values, ground->values.begin());
+        changed.insert(shape.shapeId);
+      }
+    if (changed.empty())
+      return;
+    for (const auto &[bodyId, record] : bodiesById) {
+      if (record.motion == PhPhysicsBodyMotion::Dynamic) {
+        record.body->activate();
+        continue;
+      }
+      const auto colliders = collidersByBodyId.find(bodyId);
+      auto *proxy = record.body->getBroadphaseProxy();
+      if (!proxy || colliders == collidersByBodyId.end() ||
+          std::ranges::none_of(colliders->second, [&](const auto &collider) {
+            return changed.contains(collider.shapeId);
+          }))
+        continue;
+      // Bullet goes by where they touched before for as long as neither body
+      // moves: what lay on it would stay in the air.
+      world->getBroadphase()->getOverlappingPairCache()->cleanProxyFromPairs(
+          proxy, world->getDispatcher());
+    }
+  }
+
   btCollisionShape *createShape(const PhCollisionShapeDesc &desc,
                                 PhPhysicsBodyMotion motion) {
     switch (desc.type) {
@@ -776,7 +838,8 @@ struct PhBulletWorld::Impl {
       return motion == PhPhysicsBodyMotion::Static ? createTriangleMesh(desc)
                                                    : createConvexHull(desc);
     case PhCollisionShapeType::HeightField:
-      return nullptr;
+      return motion == PhPhysicsBodyMotion::Dynamic ? nullptr
+                                                    : createHeightField(desc);
     }
     return nullptr;
   }
@@ -4312,6 +4375,12 @@ struct PhBulletWorld::Impl {
   std::vector<std::unique_ptr<btCollisionShape>> shapes;
   std::vector<std::unique_ptr<ContactProperties>> contactProperties;
   std::vector<std::unique_ptr<btTriangleMesh>> triangleMeshes;
+  struct Ground {
+    std::string shapeId;
+    std::shared_ptr<const PhHeightField> heights; // what `values` are from
+    std::vector<float> values;
+  };
+  std::vector<std::unique_ptr<Ground>> grounds;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;
   std::unordered_map<std::string, std::vector<PhPhysicsColliderDesc>>
@@ -4345,6 +4414,7 @@ void PhBulletWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
     return;
   }
   _impl->desc = snapshot.world;
+  _impl->changeGrounds(snapshot);
   _impl->collisionFilter.setMode(snapshot.world.collisionFilterMode);
   _impl->world->setGravity(toBullet(snapshot.world.gravity));
   _impl->world->getWorldInfo().m_gravity = toBullet(snapshot.world.gravity);
