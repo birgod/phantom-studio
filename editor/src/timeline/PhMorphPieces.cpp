@@ -572,7 +572,8 @@ std::vector<Piece> asDrawn(PhLayer &layer) {
     PH_LOG_WARN("{}: only the largest of its {} outlines takes part",
                 layer.name(), closed.size());
     const auto largest = std::ranges::max_element(closed, {}, areaOf);
-    islands = {{static_cast<size_t>(largest - closed.begin()), {}}};
+    islands.emplace().push_back(
+        {static_cast<size_t>(largest - closed.begin()), {}});
   }
   for (const auto &island : *islands) {
     Piece &piece = pieces.emplace_back(
