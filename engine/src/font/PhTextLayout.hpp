@@ -38,6 +38,14 @@ struct PhTextSettings {
   // goes between its words, and between its Chinese and Japanese letters. The
   // last of a paragraph is aligned as ever.
   bool isJustified = false;
+  // Chinese and Japanese brackets, commas and full stops are half as wide as a
+  // letter, without the empty half they have: where two of them meet, and at
+  // both ends of a line. Those of a font that has them narrow stay as they are.
+  bool closesUp = false;
+  // A Chinese or Japanese comma or full stop that a line has no room for may
+  // stand beyond its end, where it would take a letter along to the next. The
+  // text is no wider for it.
+  bool hangs = false;
   // Half as large as what they are of (phReadRuby of the text). Lines are then
   // so far apart that there is room for them. Letters that are shorter than
   // theirs are set apart, and none of those are in the next line.
@@ -68,9 +76,9 @@ struct PhPositionedGlyph {
   std::array<float, 4> shape{1.0f, 0.0f, 0.0f, 1.0f};
   int line = 0;
   bool isRightToLeft = false;
-  // It is of a PhRuby, and of the cluster of the letter it is at. It comes
-  // after that, and takes no room: its advance is 0, and it is along where that
-  // is.
+  // It is of a PhRuby, a letter or a dot, and of the cluster of the letter it
+  // is at. It comes after that, and takes no room: its advance is 0, and it is
+  // along where that is.
   bool isRuby = false;
 };
 

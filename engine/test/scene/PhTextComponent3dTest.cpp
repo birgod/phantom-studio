@@ -142,6 +142,8 @@ TEST_F(PhTextComponent3dTest, IsSavedAsItIsSet) {
   text->setAlign(PhTextAlign::Right);
   text->setLineSpacing(1.5f);
   text->setJustified(true);
+  text->setClosesUpPunctuation(true);
+  text->setHangsPunctuation(true);
   text->setReadsRuby(true);
   const auto saved = PhReflectionArchive::save(text, text->typeInfo());
   PhTextComponent3d other;
@@ -154,6 +156,8 @@ TEST_F(PhTextComponent3dTest, IsSavedAsItIsSet) {
   EXPECT_EQ(other.align(), PhTextAlign::Right);
   EXPECT_EQ(other.lineSpacing(), 1.5f);
   EXPECT_TRUE(other.isJustified());
+  EXPECT_TRUE(other.closesUpPunctuation());
+  EXPECT_TRUE(other.hangsPunctuation());
   EXPECT_TRUE(other.readsRuby());
 }
 

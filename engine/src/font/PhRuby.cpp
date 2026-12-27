@@ -40,6 +40,25 @@ PhRubyText phReadRuby(const std::string &utf8) {
     }
     if (c == U'｜' || c == U'|')
       bar = text.size();
+    if (c == U'《' && i + 1 < written.size() && written[i + 1] == U'《') {
+      size_t end = i + 2;
+      while (end < written.size() && written[end] != U'》' &&
+             written[end] != U'《' && written[end] != U'\n')
+        ++end;
+      if (end > i + 2 && end + 1 < written.size() && written[end] == U'》' &&
+          written[end + 1] == U'》') {
+        PhRuby &dots = rubies.emplace_back();
+        dots.from = static_cast<uint32_t>(text.size());
+        dots.count = static_cast<uint32_t>(end - i - 2);
+        dots.isEmphasis = true;
+        text.append(written.begin() + static_cast<ptrdiff_t>(i + 2),
+                    written.begin() + static_cast<ptrdiff_t>(end));
+        bar.reset();
+        least = text.size();
+        i = end + 1;
+        continue;
+      }
+    }
     if (c == U'《') {
       size_t end = i + 1;
       while (end < written.size() && written[end] != U'》' &&

@@ -66,6 +66,12 @@ void PhTextComponent3d::setWrapsAtPhrases(bool wraps) {
 void PhTextComponent3d::setJustified(bool justified) {
   change(_isJustified, justified, "justified");
 }
+void PhTextComponent3d::setClosesUpPunctuation(bool closes) {
+  change(_closesUp, closes, "closeUpPunctuation");
+}
+void PhTextComponent3d::setHangsPunctuation(bool hangs) {
+  change(_hangs, hangs, "hangingPunctuation");
+}
 void PhTextComponent3d::setReadsRuby(bool reads) {
   change(_readsRuby, reads, "ruby");
 }
@@ -84,6 +90,8 @@ PhTextLayout PhTextComponent3d::layoutOf() const {
   settings.isVertical = _isVertical;
   settings.uprightDigits = _uprightDigits;
   settings.isJustified = _isJustified;
+  settings.closesUp = _closesUp;
+  settings.hangs = _hangs;
   const PhRubyText text =
       _readsRuby ? phReadRuby(_text) : PhRubyText{_text, {}};
   settings.rubies = text.rubies;
@@ -172,10 +180,10 @@ std::shared_ptr<const PhMeshModifierComponent3d::Pieces>
 PhTextComponent3d::pieces() {
   if (!_face || !_face->isReady())
     return nullptr;
-  From from{_text,          _face,        _size,       _depth,
-            _bevel,         _lineSpacing, _wrapLength, _bevelSteps,
-            _uprightDigits, _align,       _ownSides,   _wrapsAtPhrases,
-            _isJustified,   _readsRuby,   _isVertical};
+  From from{_text,        _face,           _size,        _depth,         _bevel,
+            _lineSpacing, _wrapLength,     _bevelSteps,  _uprightDigits, _align,
+            _ownSides,    _wrapsAtPhrases, _isJustified, _closesUp,      _hangs,
+            _readsRuby,   _isVertical};
   if (from == _apartFrom)
     return _apart;
   _apartFrom = std::move(from);
@@ -374,11 +382,25 @@ PH_REGISTRATION {
             "Lines that go on in the next are as long as the wrap length: what "
             "is missing goes between their words, and between Chinese and "
             "Japanese letters. The last of a paragraph is aligned as ever.")
+      .property("closeUpPunctuation", &Text::closesUpPunctuation,
+                &Text::setClosesUpPunctuation)
+      .meta(
+          PhMeta::Description,
+          "Brackets, commas and full stops of Chinese and Japanese without the "
+          "empty half they have, where two of them meet and at both ends of "
+          "a line.")
+      .property("hangingPunctuation", &Text::hangsPunctuation,
+                &Text::setHangsPunctuation)
+      .meta(PhMeta::Description,
+            "A Chinese or Japanese comma or full stop that a line has no room "
+            "for stands beyond its end, and takes no letter along to the "
+            "next line.")
       .property("ruby", &Text::readsRuby, &Text::setReadsRuby)
       .meta(PhMeta::Description,
             "Small letters over others say how those are read. Write them "
             "behind Chinese characters as 漢字《かんじ》, and behind others "
-            "with a bar before the first: ｜Tokyo《とうきょう》.")
+            "with a bar before the first: ｜Tokyo《とうきょう》. Letters in "
+            "two of the brackets have dots over them: 《《so》》.")
       .property("vertical", &Text::isVertical, &Text::setVertical)
       .meta(PhMeta::Description,
             "Lines go down, and from right to left. Aligned left they begin at "

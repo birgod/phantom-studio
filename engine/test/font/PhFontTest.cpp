@@ -575,6 +575,111 @@ TEST_F(PhJapaneseTextTest, WhatALineMissesGoesBetweenItsLetters) {
   }
 }
 
+// ── Punctuation ─────────────────────────────────────────────────────────────
+
+TEST_F(PhJapaneseTextTest, BracketsHaveNoEmptyHalvesWhereTheyMeet) {
+  for (const bool isDown : {false, true}) {
+    SCOPED_TRACE(isDown);
+    PhTextSettings settings = isDown ? down() : PhTextSettings();
+    const auto length = [&](const std::string &text) {
+      const PhTextLayout layout = phLayoutText(_font, text, settings);
+      return isDown ? layout.height : layout.width;
+    };
+    EXPECT_NEAR(length("「春」「夏」"), 6.0f, 1e-4f);
+    settings.closesUp = true;
+    EXPECT_NEAR(length("「春」「夏」"), 4.5f, 1e-4f);
+    EXPECT_NEAR(length("「春。」、（夏）"), 5.5f, 1e-4f);
+    EXPECT_NEAR(length("『「春」』"), 3.0f, 1e-4f);
+    // Between letters they are as wide as those.
+    EXPECT_NEAR(length("春、夏「秋」冬"), 7.0f, 1e-4f);
+    EXPECT_NEAR(length("春・夏！"), 4.0f, 1e-4f);
+    // The first is where the text begins, and the next where that ends.
+    const PhTextLayout layout = phLayoutText(_font, "「春」夏", settings);
+    const auto along = [&](size_t i) {
+      const auto middle = middleOf(layout.glyphs[i]);
+      return isDown ? -middle.y() : middle.x();
+    };
+    EXPECT_GT(along(0), 0.0f);
+    EXPECT_LT(along(0), 0.5f);
+    EXPECT_NEAR(along(1), 1.0f, 0.06f);
+    EXPECT_GT(along(2), 1.5f);
+    EXPECT_LT(along(2), 2.0f);
+    EXPECT_NEAR(along(3), 3.0f, 0.06f);
+
+    // There is room for more in a line.
+    settings = isDown ? down(3.5f) : wrapped(3.5f);
+    EXPECT_EQ(linesOf(phLayoutText(_font, "春夏秋」冬", settings)),
+              (Lines{U"春夏", U"秋」冬"}));
+    EXPECT_EQ(linesOf(phLayoutText(_font, "春夏「秋冬", settings)),
+              (Lines{U"春夏", U"「秋冬"}));
+    settings.closesUp = true;
+    EXPECT_EQ(linesOf(phLayoutText(_font, "春夏秋」冬", settings)),
+              (Lines{U"春夏秋」", U"冬"}));
+    EXPECT_EQ(linesOf(phLayoutText(_font, "「春夏秋冬", settings)),
+              (Lines{U"「春夏秋", U"冬"}));
+    // A line that is to be filled is so to where the bracket ends.
+    settings.wrapLength = 3.75f;
+    settings.isJustified = true;
+    const PhTextLayout filled = phLayoutText(_font, "春夏秋」冬", settings);
+    EXPECT_NEAR(isDown ? filled.glyphs[3].along : filled.glyphs[3].x, 3.25f,
+                0.06f);
+  }
+}
+
+TEST_F(PhFontTest, WhatIsNarrowStaysAsItIs) {
+  PhTextSettings settings;
+  const PhTextLayout before = phLayoutText(_font, "(a), [b].", settings);
+  settings.closesUp = settings.hangs = true;
+  const PhTextLayout after = phLayoutText(_font, "(a), [b].", settings);
+  EXPECT_FLOAT_EQ(after.width, before.width);
+  for (size_t i = 0; i < before.glyphs.size(); ++i)
+    EXPECT_FLOAT_EQ(after.glyphs[i].x, before.glyphs[i].x);
+}
+
+TEST_F(PhJapaneseTextTest, AFullStopStandsBeyondTheEndOfALine) {
+  for (const bool isDown : {false, true}) {
+    SCOPED_TRACE(isDown);
+    PhTextSettings settings = isDown ? down(3.0f) : wrapped(3.0f);
+    const auto lines = [&](const std::string &text) {
+      return linesOf(phLayoutText(_font, text, settings));
+    };
+    EXPECT_EQ(lines("春夏秋、冬"), (Lines{U"春夏", U"秋、冬"}));
+    settings.hangs = true;
+    settings.align = PhTextAlign::Right;
+    const PhTextLayout layout = phLayoutText(_font, "春夏秋、冬", settings);
+    ASSERT_EQ(linesOf(layout), (Lines{U"春夏秋、", U"冬"}));
+    EXPECT_NEAR(isDown ? layout.height : layout.width, 3.0f, 1e-4f);
+    const float wanted[] = {0.0f, 1.0f, 2.0f, 3.0f, 2.0f};
+    for (size_t i = 0; i < 5; ++i)
+      EXPECT_NEAR(layout.glyphs[i].along + (isDown   ? 0.0f
+                                            : i == 4 ? 2.0f
+                                                     : 0),
+                  wanted[i], 1e-4f)
+          << i;
+    // One at the end of the text does, and one by itself in the middle.
+    EXPECT_EQ(lines("春夏秋。"), (Lines{U"春夏秋。"}));
+    EXPECT_EQ(lines("春夏秋。\n冬"), (Lines{U"春夏秋。", U"冬"}));
+    EXPECT_EQ(lines("春夏、秋"), (Lines{U"春夏、", U"秋"})) << "it has room";
+    // Not with something that has to stay with it, nor what is no such one.
+    EXPECT_EQ(lines("春夏秋。」冬"), (Lines{U"春夏", U"秋。」", U"冬"}));
+    EXPECT_EQ(lines("春夏秋」冬"), (Lines{U"春夏", U"秋」冬"}));
+
+    settings.align = PhTextAlign::Left;
+    settings.wrapLength = 3.5f;
+    settings.isJustified = true;
+    const PhTextLayout even = phLayoutText(_font, "春夏秋、冬春", settings);
+    ASSERT_EQ(linesOf(even), (Lines{U"春夏秋、", U"冬春"}));
+    EXPECT_NEAR(even.glyphs[1].along, 1.25f, 1e-4f);
+    EXPECT_NEAR(even.glyphs[2].along, 2.5f, 1e-4f);
+    EXPECT_NEAR(even.glyphs[3].along, 3.5f, 1e-4f);
+    // Half of it is all there is of it, and that fits.
+    settings.closesUp = true;
+    const PhTextLayout half = phLayoutText(_font, "春夏秋、冬春", settings);
+    ASSERT_EQ(linesOf(half), (Lines{U"春夏秋、", U"冬春"}));
+    EXPECT_NEAR(half.glyphs[3].along, 3.0f, 1e-4f);
+  }
+}
+
 // ── Ruby ────────────────────────────────────────────────────────────────────
 
 TEST(PhRubyTest, IsReadAsJapaneseTextHasIt) {
@@ -606,6 +711,14 @@ TEST(PhRubyTest, IsReadAsJapaneseTextHasIt) {
     else
       EXPECT_EQ(read(text), std::pair(std::u32string(U"春《なつ》"),
                                       Rubies{{0, 1, U"はる"}}));
+  // Dots, in two of the brackets.
+  EXPECT_EQ(read(U"春《《夏と秋》》冬《ふゆ》"),
+            std::pair(std::u32string(U"春夏と秋冬"),
+                      Rubies{{1, 3, U"", true}, {4, 1, U"ふゆ"}}));
+  for (const std::u32string_view text :
+       {U"《《》》", U"春《《夏》", U"《《春\n》》"})
+    EXPECT_EQ(read(text), std::pair(std::u32string(text), Rubies{}))
+        << phFromCodePoints(text);
   // Phrases are parted by nothing that is seen.
   EXPECT_EQ(read(U"漢字《かん\u200Bじ》"),
             std::pair(std::u32string(U"漢字"), Rubies{{0, 2, U"かんじ"}}));
@@ -677,6 +790,42 @@ TEST_F(PhJapaneseTextTest, RubyIsOverItsLetters) {
     EXPECT_LT(middleOf(glyph).x(), along.width);
   }
   EXPECT_FLOAT_EQ(small[0].along, 1.0f);
+}
+
+TEST_F(PhJapaneseTextTest, EmphasisIsADotAtEachLetter) {
+  for (const bool isDown : {false, true}) {
+    SCOPED_TRACE(isDown);
+    PhTextSettings settings = isDown ? down(3.0f) : wrapped(3.0f);
+    const PhRubyText text = phReadRuby("あ《《春、i夏》》い");
+    settings.rubies = text.rubies;
+    const PhTextLayout layout = phLayoutText(_font, text.text, settings);
+    settings.rubies = {};
+    const PhTextLayout bare = phLayoutText(_font, text.text, settings);
+    std::vector<PhPositionedGlyph> letters, dots;
+    for (const PhPositionedGlyph &glyph : layout.glyphs)
+      (glyph.isRuby ? dots : letters).push_back(glyph);
+    // Each letter is where it was, in the same line, and what is none has none.
+    ASSERT_EQ(letters.size(), bare.glyphs.size());
+    for (size_t i = 0; i < letters.size(); ++i) {
+      EXPECT_EQ(letters[i].line, bare.glyphs[i].line);
+      EXPECT_FLOAT_EQ(letters[i].along, bare.glyphs[i].along);
+    }
+    ASSERT_EQ(dots.size(), 3u);
+    const uint32_t wanted[] = {1, 3, 4};
+    for (size_t i = 0; i < 3; ++i) {
+      EXPECT_EQ(dots[i].cluster, wanted[i]);
+      EXPECT_EQ(dots[i].codepoint, isDown ? U'﹅' : U'•');
+      const PhPositionedGlyph &of = letters[wanted[i]];
+      const PhVector2f middle = middleOf(dots[i]);
+      EXPECT_NEAR(isDown ? -middle.y() : middle.x(),
+                  of.along + of.advance * 0.5f, 0.01f);
+      const float beside =
+          isDown ? middle.x() - of.baseline - 0.5f
+                 : middle.y() - of.baseline - PhFontFace::kSquareTop;
+      EXPECT_GT(beside, 0.1f);
+      EXPECT_LT(beside, 0.27f);
+    }
+  }
 }
 
 TEST_F(PhJapaneseTextTest, RubyStaysWithItsLetters) {

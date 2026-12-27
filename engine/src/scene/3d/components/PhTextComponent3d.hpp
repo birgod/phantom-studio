@@ -54,6 +54,11 @@ public:
   // Lines that go on in the next are as long as they may be.
   bool isJustified() const { return _isJustified; }
   void setJustified(bool justified);
+  // As PhTextSettings has them.
+  bool closesUpPunctuation() const { return _closesUp; }
+  void setClosesUpPunctuation(bool closes);
+  bool hangsPunctuation() const { return _hangs; }
+  void setHangsPunctuation(bool hangs);
   // Has the text say how its letters are read (phReadRuby).
   bool readsRuby() const { return _readsRuby; }
   void setReadsRuby(bool reads);
@@ -119,6 +124,8 @@ private:
   float _wrapLength = 0.0f;
   bool _wrapsAtPhrases = false;
   bool _isJustified = false;
+  bool _closesUp = false;
+  bool _hangs = false;
   bool _readsRuby = false;
   bool _isVertical = false;
   int _uprightDigits = 2;
@@ -140,7 +147,7 @@ private:
     int bevelSteps = 0, uprightDigits = 0;
     PhTextAlign align = PhTextAlign::Center;
     bool ownSides = false, wrapsAtPhrases = false, isJustified = false,
-         readsRuby = false, isVertical = false;
+         closesUp = false, hangs = false, readsRuby = false, isVertical = false;
     bool operator==(const From &) const = default;
   };
   From _apartFrom;

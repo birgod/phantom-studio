@@ -4,8 +4,11 @@
 #include "font/PhVerticalOrientation.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 
 #include <SheenBidi/SheenBidi.h>
@@ -343,6 +346,30 @@ bool isWide(char32_t c) {
          (c >= 0xFF00 && c <= 0xFFEF) || (c >= 0x20000 && c <= 0x3FFFF);
 }
 
+// One has nothing in the half before it, and one in that after it.
+bool isOpening(char32_t c) {
+  static constexpr std::u32string_view kAll = U"「『（［｛〈《【〔〖〘〝｟";
+  return kAll.find(c) != kAll.npos;
+}
+bool isClosing(char32_t c) {
+  static constexpr std::u32string_view kAll =
+      U"」』）］｝〉》】〕〗〙〟｠、。，．";
+  return kAll.find(c) != kAll.npos;
+}
+// What may stand beyond the end of a line.
+bool mayHang(char32_t c) {
+  static constexpr std::u32string_view kAll = U"、。，．､｡";
+  return kAll.find(c) != kAll.npos;
+}
+// Has no dot for emphasis.
+bool isPunctuation(char32_t c) {
+  static constexpr std::u32string_view kOthers = U"・：；！？‥…―—–゠〜～";
+  return isOpening(c) || isClosing(c) || mayHang(c) ||
+         kOthers.find(c) != kOthers.npos || (c > U' ' && c < U'0') ||
+         (c > U'9' && c < U'A') || (c > U'Z' && c < U'a') ||
+         (c > U'z' && c < 0x7F);
+}
+
 bool isSpace(char32_t c) { return c == U' ' || c == U'\t' || c == U'\u3000'; }
 
 // After which characters a line may end.
@@ -385,13 +412,24 @@ std::vector<bool> breaksBetween(std::span<const char32_t> text,
   return breaks;
 }
 
+// How much narrower each character is where it begins a line or ends one.
+struct Spare {
+  std::vector<float> before, after;
+};
+
+struct Line {
+  size_t from = 0, to = 0;
+  bool hangs = false; // the last of it is beyond the end
+};
+
 // From which character to which each line goes that is no longer than
 // `longest`, without the spaces it is broken at. `placed` is all of the text.
 // Broken after one of `better` where there is any, and else of `breaks`.
-std::vector<std::pair<size_t, size_t>>
-linesOf(std::span<const char32_t> text, const std::vector<Placed> &placed,
-        float longest, float letterSpacing, const std::vector<bool> &better,
-        const std::vector<bool> &breaks) {
+std::vector<Line> linesOf(std::span<const char32_t> text,
+                          const std::vector<Placed> &placed, float longest,
+                          float letterSpacing, const std::vector<bool> &better,
+                          const std::vector<bool> &breaks, const Spare &spare,
+                          bool hangs) {
   const size_t count = text.size();
   // A letter with all that is one with it is not taken apart.
   std::vector<float> wide(count, 0.0f);
@@ -403,18 +441,24 @@ linesOf(std::span<const char32_t> text, const std::vector<Placed> &placed,
   }
   longest += 1e-4f;
 
-  std::vector<std::pair<size_t, size_t>> lines;
+  std::vector<Line> lines;
   size_t from = 0;
   do {
     size_t to = count, good = from, fair = from;
     float width = 0.0f;
     bool isBlank = true; // so far: there is nothing to go on after
+    size_t hung = 0;     // up to where, with the one that is beyond the end
     for (size_t at = from, next; at < count; at = next) {
       for (next = at + 1; !begins[next];)
         ++next;
-      width += wide[at] + (at > from ? letterSpacing : 0.0f);
+      const float before = width;
+      width += wide[at] + (at > from ? letterSpacing : -spare.before[at]);
       if (!isSpace(text[at])) {
-        if (width > longest && !isBlank) {
+        const bool isOver = width - spare.after[at] > longest && !isBlank;
+        if (isOver && hangs && before <= longest && mayHang(text[at]) &&
+            (next == count || breaks[next - 1])) {
+          hung = next;
+        } else if (isOver) {
           to = good > from ? good : fair > from ? fair : at;
           break;
         }
@@ -429,7 +473,7 @@ linesOf(std::span<const char32_t> text, const std::vector<Placed> &placed,
     if (to < count || width > longest)
       while (shown > from && isSpace(text[shown - 1]))
         --shown;
-    lines.emplace_back(from, shown);
+    lines.push_back({from, shown, hung == shown && hung > from});
     from = to;
   } while (from < count);
   return lines;
@@ -548,6 +592,138 @@ void addRuby(std::vector<Placed> &placed, std::span<const char32_t> text,
                   at[i].begin(), at[i].end());
 }
 
+// What is drawn of a glyph, as far as it goes in both ways.
+struct Ink {
+  PhVector2f least{std::numeric_limits<float>::max(),
+                   std::numeric_limits<float>::max()};
+  PhVector2f most{std::numeric_limits<float>::lowest(),
+                  std::numeric_limits<float>::lowest()};
+};
+Ink inkOf(const PhFontFace &font, PhGlyph glyph) {
+  Ink ink;
+  for (const auto &contour : font.glyphContours(glyph))
+    for (const PhVector2f &at : contour) {
+      ink.least = {std::min(ink.least.x(), at.x()),
+                   std::min(ink.least.y(), at.y())};
+      ink.most = {std::max(ink.most.x(), at.x()),
+                  std::max(ink.most.y(), at.y())};
+    }
+  return ink;
+}
+
+// Puts a dot to each of what `placed` has of the characters from `from` to
+// `to`.
+void addDots(std::vector<Placed> &placed, std::span<const char32_t> text,
+             size_t from, size_t to, const PhFontFace &font, bool isVertical) {
+  // As such dots are in books: drops in lines that go down.
+  char32_t dot = 0;
+  for (const char32_t c : {isVertical ? U'﹅' : U'•', U'•', U'・'})
+    if (dot == 0 && font.hasGlyph(c))
+      dot = c;
+  if (dot == 0)
+    return;
+  const PhGlyph glyph = font.glyphOf(dot);
+  const Ink ink = inkOf(font, glyph);
+  const PhVector2f middle((ink.least + ink.most) * (0.5f * kRubySize));
+  // So near to the square of its letter that it is not taken for one of the
+  // line before.
+  constexpr float kApart = 0.08f;
+  const PhVector2f size((ink.most - ink.least) * kRubySize);
+  const float across =
+      0.5f + kApart + (isVertical ? size.x() : size.y()) * 0.5f;
+  const std::vector<Cluster> clusters = clustersOf(placed);
+  for (size_t i = clusters.size(); i-- > 0;) {
+    const Cluster &cluster = clusters[i];
+    const uint32_t which = placed[cluster.first].glyph.cluster;
+    if (which < from || which >= to || cluster.length <= 0.0f ||
+        isSpace(text[which]) || isPunctuation(text[which]))
+      continue;
+    // From the pen after the letter.
+    const float along = cluster.length * -0.5f;
+    const float x = isVertical ? across : along;
+    const float y =
+        isVertical ? -along : PhFontFace::kSquareTop - 0.5f + across;
+    Placed one;
+    one.ruby = dot;
+    one.isRightToLeft = placed[cluster.last].isRightToLeft;
+    one.glyph.glyph = glyph;
+    one.glyph.cluster = which;
+    one.glyph.advance = 0.0f;
+    one.glyph.x = x - middle.x();
+    one.glyph.y = y - middle.y();
+    one.shape = {kRubySize, 0.0f, 0.0f, kRubySize};
+    placed.insert(placed.begin() + static_cast<ptrdiff_t>(cluster.last + 1),
+                  one);
+  }
+}
+
+// The empty halves of the brackets and such in `placed`: before it, or after.
+// None of one that has something there, whatever it is.
+struct Halves {
+  float before = 0.0f, after = 0.0f;
+};
+Halves halvesOf(const Placed &one, char32_t c, const PhFontFace &font,
+                bool isVertical) {
+  constexpr float kHalf = 0.5f, kNear = 0.05f;
+  const bool opens = isOpening(c), closes = isClosing(c);
+  if ((!opens && !closes) || one.isRightToLeft ||
+      std::abs(one.glyph.advance - 1.0f) > 0.01f)
+    return {};
+  const Ink ink = inkOf(font, one.glyph.glyph);
+  float least = std::numeric_limits<float>::max(), most = -least;
+  for (const float u : {ink.least.x(), ink.most.x()})
+    for (const float v : {ink.least.y(), ink.most.y()}) {
+      const float at =
+          isVertical ? -(one.shape[1] * u + one.shape[3] * v + one.glyph.y)
+                     : one.shape[0] * u + one.shape[2] * v + one.glyph.x;
+      least = std::min(least, at);
+      most = std::max(most, at);
+    }
+  if (opens && least >= kHalf - kNear)
+    return {kHalf, 0.0f};
+  if (closes && most <= kHalf + kNear)
+    return {0.0f, kHalf};
+  return {};
+}
+
+// Takes those out of `placed` that are not needed: where two such meet, and at
+// the ends of a line where it has these.
+void closeUp(std::vector<Placed> &placed, std::span<const char32_t> text,
+             const PhFontFace &font, bool isVertical, bool begins, bool ends) {
+  static constexpr std::u32string_view kMiddle = U"・：；";
+  std::vector<Cluster> clusters = clustersOf(placed);
+  const auto characterOf = [&](const Cluster &cluster) {
+    return text[placed[cluster.first].glyph.cluster];
+  };
+  // What parts phrases is not between them.
+  std::erase_if(clusters, [&](const Cluster &cluster) {
+    const char32_t c = characterOf(cluster);
+    return c == kPhZeroWidthSpace || c == kPhWordJoiner;
+  });
+  for (size_t i = 0; i < clusters.size(); ++i) {
+    if (clusters[i].first != clusters[i].last)
+      continue;
+    Placed &one = placed[clusters[i].first];
+    const Halves halves =
+        halvesOf(one, characterOf(clusters[i]), font, isVertical);
+    const char32_t before = i > 0 ? characterOf(clusters[i - 1]) : 0;
+    const char32_t after =
+        i + 1 < clusters.size() ? characterOf(clusters[i + 1]) : 0;
+    if (halves.before > 0.0f &&
+        (before == 0 ? begins : before == U'\u3000' || isOpening(before))) {
+      one.glyph.advance -= halves.before;
+      (isVertical ? one.glyph.y : one.glyph.x) +=
+          isVertical ? halves.before : -halves.before;
+    }
+    if (halves.after > 0.0f &&
+        (after == 0
+             ? ends
+             : after == U'\u3000' || isOpening(after) || isClosing(after) ||
+                   kMiddle.find(after) != kMiddle.npos))
+      one.glyph.advance -= halves.after;
+  }
+}
+
 // Before which of `placed` a line is made longer; `isWhole` has the characters
 // that stay with the one before them.
 std::vector<size_t> gapsIn(const std::vector<Placed> &placed,
@@ -610,12 +786,23 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
   for (const PhRuby &ruby : settings.rubies)
     rubies.push_back(placeText(Paragraph({ruby.text.data(), ruby.text.size()}),
                                0, ruby.text.size()));
-  // `begin` is where the paragraph is in the text.
+  // `begin` is where the paragraph is in the text. What is no line yet has
+  // what is only left out at the ends of one.
   const auto place = [&](const Paragraph &paragraph, size_t begin, size_t from,
-                         size_t to) {
+                         size_t to, bool isLine) {
     std::vector<Placed> placed = placeText(paragraph, from, to);
+    if (settings.closesUp)
+      closeUp(placed, paragraph.text(), font, settings.isVertical, isLine,
+              isLine);
     for (size_t i = 0; i < rubies.size(); ++i) {
       const PhRuby &ruby = settings.rubies[i];
+      if (ruby.isEmphasis) {
+        if (ruby.from < begin + to && ruby.from + ruby.count > begin + from)
+          addDots(placed, paragraph.text(),
+                  ruby.from > begin ? ruby.from - begin : 0,
+                  ruby.from + ruby.count - begin, font, settings.isVertical);
+        continue;
+      }
       // Of one that is in two lines all is in the first.
       if (ruby.from >= begin + from && ruby.from < begin + to)
         addRuby(placed, paragraph.text(), ruby.from - begin,
@@ -627,28 +814,34 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
 
   std::vector<float> lengths; // of the lines
   // `from` is where the paragraph is in the text; each of `gaps` is made so
-  // much longer that it is a line of `longest`.
+  // much longer that it is a line of `longest`. One that `hangs` has the last
+  // letter beyond that.
   const auto addLine = [&](const std::vector<Placed> &placed,
                            const Paragraph &paragraph, size_t from,
                            const std::vector<size_t> &gaps = {},
-                           float longest = 0.0f) {
+                           float longest = 0.0f, bool hangs = false) {
     const int number = static_cast<int>(lengths.size());
     const float baseline = -static_cast<float>(number) * lineHeight;
     float wider = 0.0f;
     if (!gaps.empty()) {
+      std::vector<Cluster> clusters = clustersOf(placed);
+      if (hangs)
+        clusters.pop_back();
       float length = -settings.letterSpacing;
-      for (const Cluster &each : clustersOf(placed))
+      for (const Cluster &each : clusters)
         length += each.length + settings.letterSpacing;
       wider =
           std::max(longest - length, 0.0f) / static_cast<float>(gaps.size());
     }
     auto gap = gaps.begin();
-    float pen = 0.0f, begins = 0.0f;
+    float pen = 0.0f, begins = 0.0f, ends = 0.0f;
     std::optional<uint32_t> cluster;
     for (size_t i = 0; i < placed.size(); ++i) {
       const auto &[glyph, shape, isRightToLeft, ruby] = placed[i];
-      if (cluster && *cluster != glyph.cluster)
+      if (cluster && *cluster != glyph.cluster) {
+        ends = pen;
         pen += settings.letterSpacing;
+      }
       if (gap != gaps.end() && *gap == i) {
         pen += wider;
         ++gap;
@@ -671,7 +864,7 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
       one.isRightToLeft = isRightToLeft;
       pen += glyph.advance;
     }
-    lengths.push_back(pen);
+    lengths.push_back(hangs ? ends : pen);
   };
   for (size_t from = 0; from <= text.size();) {
     const size_t to = static_cast<size_t>(
@@ -679,38 +872,56 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
                   U'\n') -
         text.begin());
     const Paragraph paragraph({text.data() + from, to - from});
-    const std::vector<Placed> all = place(paragraph, from, 0, to - from);
+    const std::vector<Placed> all = place(paragraph, from, 0, to - from, false);
     // The characters that are of a ruby with the one before them.
     std::vector<bool> isWhole(to - from, false);
     for (const PhRuby &ruby : settings.rubies)
       for (size_t i = ruby.from + 1; i < ruby.from + ruby.count; ++i)
-        if (i > from && i < to)
+        if (i > from && i < to && !ruby.isEmphasis)
           isWhole[i - from] = true;
     const bool wraps = settings.wrapLength > 0.0f && !all.empty();
-    std::vector<std::pair<size_t, size_t>> lines{{0, to - from}};
+    std::vector<Line> lines{{0, to - from}};
     if (wraps) {
       std::vector<bool> breaks = breaksIn(paragraph.text());
       for (size_t i = 1; i < isWhole.size(); ++i)
         if (isWhole[i])
           breaks[i - 1] = false;
+      Spare spare{std::vector<float>(to - from, 0.0f),
+                  std::vector<float>(to - from, 0.0f)};
+      if (settings.closesUp)
+        for (const Placed &one : all)
+          if (one.ruby == 0) {
+            // Nothing is left of what has been taken out already.
+            const char32_t c = paragraph.text()[one.glyph.cluster];
+            const auto [before, after] =
+                halvesOf(one, c, font, settings.isVertical);
+            spare.before[one.glyph.cluster] = before;
+            spare.after[one.glyph.cluster] = after;
+          }
       lines = linesOf(paragraph.text(), all, settings.wrapLength,
                       settings.letterSpacing,
                       settings.phrases ? breaksBetween(paragraph.text(), breaks,
                                                        *settings.phrases, from)
                                        : breaks,
-                      breaks);
+                      breaks, spare, settings.hangs);
     }
-    if (lines.size() == 1 && lines[0].second == to - from)
+    if (lines.size() == 1 && lines[0].to == to - from && !lines[0].hangs &&
+        !settings.closesUp)
       addLine(all, paragraph, from);
     else
       for (size_t i = 0; i < lines.size(); ++i) {
         const std::vector<Placed> line =
-            place(paragraph, from, lines[i].first, lines[i].second);
+            place(paragraph, from, lines[i].from, lines[i].to, true);
         const bool fills = settings.isJustified && i + 1 < lines.size();
-        addLine(line, paragraph, from,
-                fills ? gapsIn(line, paragraph.text(), isWhole)
-                      : std::vector<size_t>(),
-                settings.wrapLength);
+        std::vector<size_t> gaps;
+        if (fills)
+          gaps = gapsIn(line, paragraph.text(), isWhole);
+        // Before one that is beyond the end there is nothing to fill.
+        if (lines[i].hangs && !gaps.empty() &&
+            gaps.back() == clustersOf(line).back().first)
+          gaps.pop_back();
+        addLine(line, paragraph, from, gaps, settings.wrapLength,
+                lines[i].hangs);
       }
     from = to + 1;
   }

@@ -75,6 +75,12 @@ public:
   // missing goes between their letters or words.
   void setJustified(bool justified);
   bool isJustified() const;
+  // Brackets, commas and full stops without the empty half they have, and
+  // those that a line has no room for beyond its end (PhTextSettings).
+  void setClosesUpPunctuation(bool closes);
+  bool closesUpPunctuation() const;
+  void setHangsPunctuation(bool hangs);
+  bool hangsPunctuation() const;
   // Has the text say how its letters are read, as phReadRuby() has it: small
   // ones over them.
   void setReadsRuby(bool reads);

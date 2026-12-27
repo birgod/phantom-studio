@@ -7153,8 +7153,10 @@ type Scene3d.TextComponent3d : MeshModifierComponent3d
   property bevel: float [m]
   property bevelSteps: int
   property bevelled: bool [readonly] [transient]
+  property closeUpPunctuation: bool
   property depth: float [m]
   property font: Ref<FontResource>
+  property hangingPunctuation: bool
   property justified: bool
   property lineSpacing: float
   property ruby: bool
@@ -8016,10 +8018,12 @@ type SceneComposite.TextFieldLayerComponent : ControlLayerComponent
 type SceneComposite.TextLayerComponent : LayerComponent
   constructor()
   property align: TextAlign
+  property closeUpPunctuation: bool
   property color: Color
   property contentSize: Vector2f [readonly] [transient]
   property font: Ref<FontResource>
   property fontSize: int
+  property hangingPunctuation: bool
   property justified: bool
   property letterSpacing: float
   property lineSpacing: float

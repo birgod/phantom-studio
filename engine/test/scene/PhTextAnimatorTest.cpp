@@ -822,6 +822,8 @@ TEST(PhTextWrapTest, IsKeptInAFile) {
   EXPECT_EQ(text.uprightDigits(), 4);
   text.setUprightDigits(3);
   text.setJustified(true);
+  text.setClosesUpPunctuation(true);
+  text.setHangsPunctuation(true);
   text.setReadsRuby(true);
   auto *type = PhTypeRegistry::getType<PhTextLayerComponent>();
   PhTextLayerComponent read;
@@ -832,6 +834,8 @@ TEST(PhTextWrapTest, IsKeptInAFile) {
   EXPECT_TRUE(read.isVertical());
   EXPECT_EQ(read.uprightDigits(), 3);
   EXPECT_TRUE(read.isJustified());
+  EXPECT_TRUE(read.closesUpPunctuation());
+  EXPECT_TRUE(read.hangsPunctuation());
   EXPECT_TRUE(read.readsRuby());
 }
 

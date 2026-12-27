@@ -216,6 +216,8 @@ struct PhTextLayerComponent::Impl {
   float wrapLength = 0.0f;
   bool wrapsAtPhrases = false;
   bool isJustified = false;
+  bool closesUpPunctuation = false;
+  bool hangsPunctuation = false;
   bool readsRuby = false;
   // The text as it is shown, and what is over it.
   std::optional<PhRubyText> read;
@@ -544,6 +546,32 @@ void PhTextLayerComponent::setJustified(bool justified) {
 }
 bool PhTextLayerComponent::isJustified() const { return _impl->isJustified; }
 
+void PhTextLayerComponent::setClosesUpPunctuation(bool closes) {
+  if (_impl->closesUpPunctuation == closes)
+    return;
+  _impl->closesUpPunctuation = closes;
+  _impl->layoutDirty = true;
+  _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("closeUpPunctuation");
+}
+bool PhTextLayerComponent::closesUpPunctuation() const {
+  return _impl->closesUpPunctuation;
+}
+
+void PhTextLayerComponent::setHangsPunctuation(bool hangs) {
+  if (_impl->hangsPunctuation == hangs)
+    return;
+  _impl->hangsPunctuation = hangs;
+  _impl->layoutDirty = true;
+  _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("hangingPunctuation");
+}
+bool PhTextLayerComponent::hangsPunctuation() const {
+  return _impl->hangsPunctuation;
+}
+
 void PhTextLayerComponent::setReadsRuby(bool reads) {
   if (_impl->readsRuby == reads)
     return;
@@ -663,6 +691,8 @@ bool PhTextLayerComponent::updateLayout() {
   settings.isVertical = _impl->isVertical && !_impl->path;
   settings.uprightDigits = _impl->uprightDigits;
   settings.isJustified = _impl->isJustified;
+  settings.closesUp = _impl->closesUpPunctuation;
+  settings.hangs = _impl->hangsPunctuation;
   const PhRubyText &text = _impl->shown();
   settings.rubies = text.rubies;
   const PhLayer *on = layer();
@@ -1219,12 +1249,27 @@ PH_REGISTRATION {
             "Lines that go on in the next are as long as the wrap length: what "
             "is missing goes between their words, and between Chinese and "
             "Japanese letters. The last of a paragraph is aligned as ever.")
+      .property("closeUpPunctuation",
+                &PhTextLayerComponent::closesUpPunctuation,
+                &PhTextLayerComponent::setClosesUpPunctuation)
+      .meta(
+          PhMeta::Description,
+          "Brackets, commas and full stops of Chinese and Japanese without the "
+          "empty half they have, where two of them meet and at both ends of "
+          "a line.")
+      .property("hangingPunctuation", &PhTextLayerComponent::hangsPunctuation,
+                &PhTextLayerComponent::setHangsPunctuation)
+      .meta(PhMeta::Description,
+            "A Chinese or Japanese comma or full stop that a line has no room "
+            "for stands beyond its end, and takes no letter along to the "
+            "next line.")
       .property("ruby", &PhTextLayerComponent::readsRuby,
                 &PhTextLayerComponent::setReadsRuby)
       .meta(PhMeta::Description,
             "Small letters over others say how those are read. Write them "
             "behind Chinese characters as 漢字《かんじ》, and behind others "
-            "with a bar before the first: ｜Tokyo《とうきょう》.")
+            "with a bar before the first: ｜Tokyo《とうきょう》. Letters in "
+            "two of the brackets have dots over them: 《《so》》.")
       .property("vertical", &PhTextLayerComponent::isVertical,
                 &PhTextLayerComponent::setVertical)
       .meta(PhMeta::Description,
