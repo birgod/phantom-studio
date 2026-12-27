@@ -83,6 +83,24 @@ Movie read(const fs::path &path) {
   return movie;
 }
 
+// When a movie's sound is first loud, in seconds; -1 where it never is.
+double soundStart(const fs::path &path) {
+  PhMediaDecoder decoder;
+  if (!decoder.open(path.string(), false, true, 48000, 1))
+    return -1.0;
+  std::vector<float> chunk(4096);
+  int64_t before = 0;
+  for (int got; (got = decoder.readAudio(chunk.data(), 4096)) > 0;) {
+    const auto end = chunk.begin() + got;
+    const auto loud = std::find_if(chunk.begin(), end,
+                                   [](float v) { return std::abs(v) > 0.2f; });
+    if (loud != end)
+      return double(before + (loud - chunk.begin())) / 48000.0;
+    before += got;
+  }
+  return -1.0;
+}
+
 // The types of a file's outermost boxes, a space after each.
 std::string topBoxes(const fs::path &path) {
   std::ifstream in(path, std::ios::binary);
@@ -156,13 +174,28 @@ protected:
     std::this_thread::sleep_for(std::chrono::milliseconds(8));
   }
   // The sound of one frame.
-  void sound(PhCanvasEncoder &encoder) {
+  void sound(PhCanvasEncoder &encoder, float volume = 0.3f) {
     std::vector<float> tone(kSamplesPerFrame * 2);
     for (int s = 0; s < kSamplesPerFrame; ++s, ++_sample)
       tone[s * 2] = tone[s * 2 + 1] =
-          0.3f * static_cast<float>(std::sin(2 * 3.14159265 * 440 *
-                                             double(_sample) / 48000.0));
+          volume * static_cast<float>(std::sin(2 * 3.14159265 * 440 *
+                                               double(_sample) / 48000.0));
     encoder.sendAudio(tone.data(), kSamplesPerFrame, 2, 48000);
+  }
+
+  // What a crash at this moment leaves of a file: what is on the disk once
+  // every packet is out, not finished.
+  fs::path cutOff(const PhMovieFile &file) {
+    uint64_t size = 0;
+    for (int same = 0; same < 10; ++same) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      if (file.written() != size)
+        same = 0;
+      size = file.written();
+    }
+    const fs::path cut = _directory / "cut.mp4";
+    fs::copy_file(file.path(), cut);
+    return cut;
   }
 
   fs::path _directory;
@@ -284,17 +317,7 @@ TEST_F(PhantomMovieFileTest, ACutOffRecordingPlaysUpToTheCut) {
     picture(encoder, i);
     sound(encoder);
   }
-  // Every packet is out, but nothing was finished: the copy is what is on the
-  // disk at this moment.
-  uint64_t size = 0;
-  for (int same = 0; same < 10; ++same) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    if (file.written() != size)
-      same = 0;
-    size = file.written();
-  }
-  const fs::path cut = _directory / "cut.mp4";
-  fs::copy_file(file.path(), cut);
+  const fs::path cut = cutOff(file);
   EXPECT_EQ(topBoxes(cut).rfind("ftyp free moov moof mdat moof ", 0), 0u);
   const Movie whole = read(cut);
   ASSERT_TRUE(whole.opened) << whole.error;
@@ -306,6 +329,24 @@ TEST_F(PhantomMovieFileTest, ACutOffRecordingPlaysUpToTheCut) {
   const Movie torn = read(cut);
   ASSERT_TRUE(torn.opened) << torn.error;
   EXPECT_GE(torn.times.size(), 120u);
+}
+
+// An encoder's priming is skipped, and nothing but it.
+TEST_F(PhantomMovieFileTest, TheSoundIsWithItsPictures) {
+  constexpr int kTone = 45;
+  PhMovieFile file(*this);
+  std::string error;
+  ASSERT_TRUE(file.open(_directory / "take.mp4", error)) << error;
+  PhCanvasEncoder encoder(settings(), file);
+  for (int i = 0; i < 150; ++i) {
+    picture(encoder, i);
+    sound(encoder, i < kTone ? 0.0f : 0.3f);
+  }
+  const fs::path cut = cutOff(file);
+  encoder.finish();
+  ASSERT_TRUE(file.close()) << file.error();
+  EXPECT_NEAR(soundStart(file.path()), kTone / kFps, 1.0 / kFps);
+  EXPECT_NEAR(soundStart(cut), kTone / kFps, 1.0 / kFps) << "not finished";
 }
 
 // A canvas that stands still sends no frames. The sound goes on to the disk
@@ -758,15 +799,5 @@ TEST_F(PhantomMovieFileTest, AMovieInARenderedShowKeepsItsFrames) {
   for (size_t i = 0; i < movie.levels.size(); ++i)
     EXPECT_NEAR(movie.levels[i], 40 + int(i) * 2, 3) << i;
 
-  PhMediaDecoder decoder;
-  ASSERT_TRUE(
-      decoder.open((_directory / "out.mp4").string(), false, true, 48000, 1));
-  std::vector<float> sound;
-  std::vector<float> chunk(4096);
-  for (int got; (got = decoder.readAudio(chunk.data(), 4096)) > 0;)
-    sound.insert(sound.end(), chunk.begin(), chunk.begin() + got);
-  const auto tone =
-      std::ranges::find_if(sound, [](float v) { return std::abs(v) > 0.2f; });
-  ASSERT_NE(tone, sound.end());
-  EXPECT_NEAR(double(tone - sound.begin()) / 48000.0, kTone / 30.0, 1.0 / 30.0);
+  EXPECT_NEAR(soundStart(_directory / "out.mp4"), kTone / 30.0, 1.0 / 30.0);
 }

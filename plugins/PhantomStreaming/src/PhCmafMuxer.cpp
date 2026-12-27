@@ -290,6 +290,31 @@ void sampleTables(Writer &w, const PhMp4SampleTable &table) {
   w.end(co64);
 }
 
+// A track whose priming is skipped by an edit list says that each of its
+// samples needs the one before it to be decoded. Without this Core Media takes
+// the edit list for one that knows nothing of the priming, and skips another
+// 2112 samples.
+bool saysPreRoll(const PhCmafTrack &t) { return !t.video && t.lead > 0; }
+
+void preRollDescription(Writer &w) {
+  const size_t sgpd = w.beginFull("sgpd", 1, 0);
+  w.bytes("roll", 4);
+  w.u32(2); // bytes of a description
+  w.u32(1);
+  w.u16(0xffff); // one sample back
+  w.end(sgpd);
+}
+
+// The next `samples` of a track, in its index or in a fragment.
+void preRollSamples(Writer &w, size_t samples) {
+  const size_t sbgp = w.beginFull("sbgp", 0, 0);
+  w.bytes("roll", 4);
+  w.u32(1);
+  w.u32(static_cast<uint32_t>(samples));
+  w.u32(1); // the description above
+  w.end(sbgp);
+}
+
 // Without a table the samples are in fragments, and the duration is unknown.
 void trak(Writer &w, const PhCmafTrack &t, uint32_t id,
           const PhMp4SampleTable *table = nullptr) {
@@ -400,6 +425,11 @@ void trak(Writer &w, const PhCmafTrack &t, uint32_t id,
     w.u32(0);
     w.u32(0);
     w.end(stsz);
+  }
+  if (saysPreRoll(t)) {
+    preRollDescription(w);
+    if (table)
+      preRollSamples(w, table->samples.size());
   }
   w.end(stbl);
   w.end(minf);
@@ -561,6 +591,8 @@ PhCmafMuxer::fragment(const std::vector<std::vector<PhCmafSample>> &samples,
     const size_t tfdt = w.beginFull("tfdt", 1, 0);
     w.u64(static_cast<uint64_t>(list.front().dts));
     w.end(tfdt);
+    if (saysPreRoll(_tracks[t]))
+      preRollSamples(w, list.size());
     // data offset, duration, size, flags, composition offset per sample
     const size_t trun = w.beginFull(
         "trun", 1, 0x000001 | 0x000100 | 0x000200 | 0x000400 | 0x000800);
