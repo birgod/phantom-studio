@@ -38,6 +38,9 @@ public:
   // the GPU, the buffer it bends it into -- whose vertices the CPU never sees
   // (drawnMesh bends a copy on the CPU when asked).
   PhMesh3dResource *renderMesh() const;
+  // Nothing beside it, or on the node above, has a say in those three
+  // (PhComponent3d::changesMesh): they are mesh().
+  bool isDrawnAsItIs() const;
 
   // Editor pick: AABB broad phase then triangle raycast in local space.
   float pick(const PhPickContext &context) const override;

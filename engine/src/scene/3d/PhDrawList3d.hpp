@@ -1,0 +1,85 @@
+#pragma once
+
+#include "math/PhAABB.hpp"
+#include "reflection/PhApi.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+class PhComponent3d;
+class PhMaterial3dResource;
+class PhMeshComponent3d;
+class PhNode;
+class PhScene3d;
+class PhViewSides;
+enum class PhRender3dPass;
+
+// All that takes part in a scene -- the enabled components of its active nodes,
+// in document order -- with what every step and every picture asks of each. Of
+// the thousands of meshes a scene can have that is kept, and looked at again
+// where something told of a change (PhObjectChanges): asked anew they take
+// longer than the GPU does to draw them. The others are few, and the caller
+// asks them itself.
+//
+// ⚠️ What a PhMeshRendererComponent3d or a PhMeshComponent3d does by its
+// virtual functions is done here in its stead: an override in one of the two is
+// not called for those that are known.
+class PH_API PhDrawList3d {
+public:
+  PhDrawList3d();
+  ~PhDrawList3d();
+
+  struct Shown {
+    PhComponent3d *component = nullptr;
+    // It is not known whether it is what was wanted: to be asked itself.
+    bool isAsked = false;
+  };
+  struct Wanted {
+    bool editor = false; // also what only the editor has
+    uint32_t layers = 0xffffffffu;
+    const PhViewSides *sides = nullptr; // only what they may show
+  };
+  // What draws in a pass; of the opaque one, only what scatters light when that
+  // is asked for.
+  std::vector<Shown> inPass(const PhScene3d &scene, PhRender3dPass pass,
+                            const Wanted &wanted, bool onlyScattering = false);
+  // What draws a depth, whether it casts a shadow or not.
+  std::vector<Shown> inDepth(const PhScene3d &scene, const Wanted &wanted);
+
+  struct Caster {
+    PhComponent3d *component = nullptr;
+    uint32_t layers = 0;
+    // As of PhComponent3d; none of them when it is to be asked itself.
+    bool isAsked = false;
+    PhAABB bounds;
+    uint64_t signature = 0;
+    uint32_t triangles = 0;
+  };
+  std::vector<Caster> casters(const PhScene3d &scene, bool editor);
+
+  // Round the meshes that are known. `meshes` gets the others, and `asked`
+  // those whose worldBounds() is to be counted in.
+  PhAABB meshBounds(const PhScene3d &scene,
+                    std::vector<const PhMeshComponent3d *> &meshes,
+                    std::vector<const PhComponent3d *> &asked);
+
+  // All but the meshes that are known, which have no gizmo and do nothing of
+  // their own as a step goes by.
+  std::vector<PhComponent3d *> others(const PhScene3d &scene);
+  struct Step {
+    PhNode *object = nullptr;
+    PhComponent3d *component = nullptr; // null for a node
+    // Its content is kept up to date (PhNode::updateNodeContent).
+    bool hasContent = false;
+  };
+  // Those, and the nodes that do something as a step goes by.
+  std::shared_ptr<const std::vector<Step>> steps(const PhScene3d &scene);
+  // What the meshes that are known are drawn with, each once.
+  std::vector<std::shared_ptr<PhMaterial3dResource>>
+  materials(const PhScene3d &scene);
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};

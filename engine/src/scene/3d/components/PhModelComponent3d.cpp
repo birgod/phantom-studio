@@ -360,6 +360,7 @@ struct PhModelComponent3d::Impl {
   // Components no loaded plugin makes, as they were read.
   std::vector<PhArchive> unread;
   std::string said; // of those that are not there
+  std::string told; // by status(), as of the last change of it
 
   // What was another when the scene was started, which poses the parts.
   std::optional<Values> beforePlay;
@@ -742,8 +743,16 @@ struct PhModelComponent3d::Impl {
       all += (all.empty() ? "" : ", ") + name;
     return all;
   }
+  // Something put on one is moved, or deleted, without a word to this one.
+  void tellWhatIsGone(const std::string &now) {
+    if (now == told)
+      return;
+    told = now;
+    owner.notifyPropertyChanged("status");
+  }
   void sayWhatIsGone() {
     std::string now = gone();
+    tellWhatIsGone(now);
     if (now == said)
       return;
     said = std::move(now);
@@ -800,8 +809,10 @@ PhVariant PhModelComponent3d::materialSlots() const {
 float PhModelComponent3d::modelScale() const { return _impl->scale; }
 
 void PhModelComponent3d::setModelScale(float scale) {
-  if (std::isfinite(scale) && scale > 0.0f)
-    _impl->scale = scale;
+  if (!std::isfinite(scale) || scale <= 0.0f || scale == _impl->scale)
+    return;
+  _impl->scale = scale;
+  notifyPropertyChanged("modelScale");
 }
 
 bool PhModelComponent3d::showParts() const { return _impl->showsParts; }
@@ -1147,6 +1158,8 @@ void PhModelComponent3d::onStop() {
 }
 
 void PhModelComponent3d::onUpdateContent() {
+  if (!_impl->told.empty())
+    _impl->tellWhatIsGone(_impl->gone());
   if (_impl->isAsked || !_impl->isBehind())
     return;
   // Between two steps, as any other change of what is in the scene.
@@ -1181,6 +1194,7 @@ PH_REGISTRATION {
       .base<PhComponent3d>()
       .typeMeta(PhMeta::Label, "Model")
       .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::TellsChanges)
       .typeMeta(PhMeta::Description,
                 "An imported model, here as its asset has it: when the file is "
                 "read again, or the asset's scale is another, every place it "

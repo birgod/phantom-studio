@@ -498,6 +498,7 @@ struct PhSceneRuntime::Impl {
   // comparison was made. Runtime thread.
   bool modifiedCheckOwed = false;
   uint64_t lastModifiedCheckTick = 0;
+  uint64_t modifiedCheckTicks = 0; // how long it took
   std::mutex modifiedCallbackMutex;
   std::function<void(bool)> modifiedCallback;
   std::function<void(PhScene::SceneState)> stateCallback;
@@ -2664,6 +2665,8 @@ bool PhSceneRuntime::refreshModified() {
   const PhArchive form = _impl->scene->saveArchive();
   _impl->scene->formChanged(form);
   const bool now = !(form == *_impl->savedForm);
+  _impl->modifiedCheckTicks =
+      SDL_GetPerformanceCounter() - _impl->lastModifiedCheckTick;
   _impl->setModified(now);
   return now;
 }
@@ -2692,9 +2695,11 @@ void PhSceneRuntime::checkModified(bool changed, bool running) {
     return;
   // Soon after an edit, so the editor says so while the hand is still on it;
   // less often while playing, when every step changes something and a big
-  // scene would pay for its whole archive each time.
+  // scene would pay for its whole archive each time. Never much of the time
+  // there is, however big it is.
   const uint64_t frequency = SDL_GetPerformanceFrequency();
-  const uint64_t interval = running ? frequency : frequency / 4;
+  const uint64_t interval = std::max(running ? frequency : frequency / 4,
+                                     _impl->modifiedCheckTicks * 30);
   if (SDL_GetPerformanceCounter() - _impl->lastModifiedCheckTick < interval)
     return;
   refreshModified();

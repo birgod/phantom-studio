@@ -374,6 +374,7 @@ const PhAABB &PhMesh3dResource::localBounds() const {
 
 void PhMesh3dResource::setLocalBounds(const PhAABB &bounds) {
   _impl->bounds = bounds;
+  noteChange();
 }
 
 void PhMesh3dResource::setGpuWritable(bool writable) {

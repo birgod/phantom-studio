@@ -3,9 +3,11 @@
 #include "asset/PhAssetMeta.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhObjectMeta.hpp"
+#include "core/PhStepProfile.hpp"
 #include "event/PhEvent.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 #include "scene/3d/PhComponent3d.hpp"
@@ -24,6 +26,8 @@
 #include <cmath>
 #include <map>
 #include <mutex>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 // The scene itself: the node tree, its lifecycle, the events that reach it and
@@ -201,8 +205,17 @@ void PhScene3d::removePriorityEventHandler(PhComponent3d *handler) {
 void PhScene3d::onSceneEvent(const PhEvent &event) { dispatchEvent(event); }
 
 bool PhScene3d::hasLiveContent() const {
-  const PhNode3d *root = rootNode();
-  return hasPlate() || (root && root->nodeHasLiveContent());
+  if (hasPlate())
+    return true;
+  const auto steps = _impl->drawList.steps(*this);
+  if (std::ranges::any_of(*steps, [](const PhDrawList3d::Step &step) {
+        return step.hasContent && step.object->hasLiveContent();
+      }))
+    return true;
+  const auto materials = _impl->drawList.materials(*this);
+  return std::ranges::any_of(materials, [](const auto &material) {
+    return material->hasLiveTexture();
+  });
 }
 
 PhRef<PhResource> PhScene3d::plate() const { return _impl->plate.source(); }
@@ -303,33 +316,71 @@ uint64_t PhScene3d::stepSourceCount() const {
 
 namespace {
 
-// Visits exactly what nodeHasLiveContent asks. The two have to agree: an object
-// that says its content is live but is never updated leaves the scene redrawing
-// an unchanging picture forever, and one updated without saying so changes
-// while nothing redraws.
-// The content pass backwards: children last to first, then the node's
-// components last to first.
-void peelNodePoses(PhNode3d &node) {
-  for (size_t i = node.childCount(); i-- > 0;)
-    if (PhNode3d *child = node.getChild(i); child && child->isShown())
-      peelNodePoses(*child);
-  for (size_t i = node.componentCount(); i-- > 0;)
-    if (auto *component = node.getComponentAt(i);
-        component && component->isEnabled())
-      component->peelPose();
+using Step = PhDrawList3d::Step;
+
+// Those of `node` and of what is under it that `done` has not had yet, in the
+// order of a PhNode's content update, or the other way round.
+template <typename Visit>
+void visitLeft(PhNode3d &node, bool hasContent, bool isBackwards,
+               std::unordered_set<const PhNode *> &done, const Visit &visit) {
+  hasContent = hasContent && node.isEnabled() && node.isLoaded();
+  const auto visitOnce = [&](const Step &step) {
+    if (done.insert(step.object).second)
+      visit(step);
+  };
+  const auto visitOn = [&](size_t i) {
+    if (auto *component = node.getComponentAt(i); component->isEnabled())
+      visitOnce({component, component, hasContent && component->isLoaded()});
+  };
+  const auto visitUnder = [&](size_t i) {
+    if (PhNode3d *child = node.getChild(i); child->isShown())
+      visitLeft(*child, hasContent, isBackwards, done, visit);
+  };
+  // Asked again each time: it may just have switched itself off, or taken some
+  // of them away.
+  const auto isOn = [&] { return node.isActiveInHierarchy(); };
+  if (isBackwards) {
+    for (size_t i = node.childCount(); i-- > 0;)
+      if (i < node.childCount())
+        visitUnder(i);
+    for (size_t i = node.componentCount(); i-- > 0;)
+      if (i < node.componentCount())
+        visitOn(i);
+    visitOnce({&node, nullptr, hasContent});
+    return;
+  }
+  visitOnce({&node, nullptr, hasContent});
+  for (size_t i = 0; i < node.componentCount() && isOn(); ++i)
+    visitOn(i);
+  for (size_t i = 0; i < node.childCount() && isOn(); ++i)
+    visitUnder(i);
 }
 
-// After every content update, so after animation (update) and IK (content)
-// have moved the joints, and before anything is drawn: skins bend their meshes,
-// recorders take the pose down.
-void lateUpdateNodeContent(PhNode3d *root) {
-  PhSceneWalks3d::eachShown(root, [](PhNode3d &node, uint32_t) {
-    PhSceneWalks3d::eachEnabledOn(
-        node, [](PhComponent3d &component) { component.lateUpdateContent(); });
-    return true;
-  });
+// `visit(step)` for each that does something as a step goes by, in document
+// order or backwards.
+template <typename Visit>
+void eachStep(PhScene3d &scene, PhDrawList3d &list, bool isBackwards,
+              const Visit &visit) {
+  const auto asOf = [&] {
+    return std::pair(scene.treeRevision(), scene.stateRevision());
+  };
+  const auto before = asOf();
+  const auto steps = list.steps(scene);
+  const size_t count = steps->size();
+  for (size_t i = 0; i < count; ++i) {
+    visit((*steps)[isBackwards ? count - 1 - i : i]);
+    if (asOf() == before)
+      continue;
+    // Something came, went or was switched: the list may name what is no more.
+    // The rest are looked for in the tree.
+    std::unordered_set<const PhNode *> done;
+    for (size_t had = 0; had <= i; ++had)
+      done.insert((*steps)[isBackwards ? count - 1 - had : had].object);
+    if (PhNode3d *root = scene.rootNode(); root && root->isActiveInHierarchy())
+      visitLeft(*root, true, isBackwards, done, visit);
+    return;
+  }
 }
-
 } // namespace
 
 void PhScene3d::updateContent() {
@@ -347,11 +398,26 @@ void PhScene3d::updateContent() {
       _impl->plateCount = count;
     }
   }
-  if (PhNode3d *root = rootNode(); root && root->isActiveInHierarchy())
-    peelNodePoses(*root);
-  if (PhNode3d *root = rootNode())
-    root->updateNodeContent();
-  lateUpdateNodeContent(rootNode());
+  // What was laid over the pose comes off, the top one first.
+  eachStep(*this, _impl->drawList, true, [](const Step &step) {
+    if (step.component)
+      step.component->peelPose();
+  });
+  eachStep(*this, _impl->drawList, false, [](const Step &step) {
+    if (!step.hasContent)
+      return;
+    PhStepProfile::Work work(*step.object, PhStepWork::Content);
+    step.object->onUpdateContent();
+  });
+  for (const auto &material : _impl->drawList.materials(*this))
+    material->updateTextures();
+  // After every content update, so after animation (update) and IK (content)
+  // have moved the joints, and before anything is drawn: skins bend their
+  // meshes, recorders take the pose down.
+  eachStep(*this, _impl->drawList, false, [](const Step &step) {
+    if (step.component)
+      step.component->lateUpdateContent();
+  });
 }
 
 bool PhScene3d::saveToFile(const std::string &path) const {

@@ -1879,58 +1879,6 @@ TEST(PhScene3dTest, WhichObjectsChangedIsKnown) {
   EXPECT_EQ(std::ranges::count(changed, one.serial()), 0);
 }
 
-// What the passes draw is kept as a list: it is what a walk through the tree
-// finds, whatever was changed.
-TEST(PhScene3dTest, WhatIsDrawnIsWhatAWalkFinds) {
-  PhScene3d scene;
-  auto *first = scene.createNode("First");
-  auto *below = first->createChild("Below");
-  auto *second = scene.createNode("Second");
-  for (PhNode3d *node : {first, below, second})
-    node->addComponent(std::make_shared<PhMeshRendererComponent3d>());
-  auto spare = std::make_shared<PhLightComponent3d>();
-  below->addComponent(spare);
-
-  const PhSceneWalks3d::Roster roster;
-  const auto expect = [&](const char *what, size_t count) {
-    SCOPED_TRACE(what);
-    std::vector<std::pair<PhComponent3d *, uint32_t>> walked, kept;
-    PhSceneWalks3d::eachShown(
-        scene.rootNode(), [&](PhNode3d &node, uint32_t layers) {
-          PhSceneWalks3d::eachEnabledOn(node, [&](PhComponent3d &component) {
-            walked.emplace_back(&component, layers);
-          });
-          return true;
-        });
-    for (const auto &each : *roster.shown(scene))
-      kept.emplace_back(each.component, each.layers);
-    EXPECT_EQ(kept, walked);
-    EXPECT_EQ(kept.size(), count);
-  };
-  expect("all", 4);
-  first->setActive(false);
-  expect("off", 1);
-  first->setActive(true);
-  expect("on", 4);
-  spare->setEnabled(false);
-  expect("a component off", 3);
-  first->setLayer(4);
-  expect("another layer", 3);
-  below->setLayer(2);
-  expect("its own layer", 3);
-  below->moveTo(*second);
-  expect("under another", 3);
-  below->setFlag(PhNodeFlag::EditorOnly);
-  const auto shown = roster.shown(scene);
-  EXPECT_EQ(
-      std::ranges::count(*shown, true, &PhSceneWalks3d::Shown::isEditorOnly),
-      1);
-  below->removeComponent(spare.get());
-  expect("one less", 3);
-  (void)scene.rootNode()->takeChildNode(second);
-  expect("a branch less", 1);
-}
-
 // ============================================================================
 // PhObjectPresetRegistry: reflection-driven node presets
 // ============================================================================

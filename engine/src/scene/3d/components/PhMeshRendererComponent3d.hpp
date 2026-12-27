@@ -56,6 +56,9 @@ public:
                          std::shared_ptr<PhMaterial3dResource> material);
   std::shared_ptr<PhMaterial3dResource>
   getLiveMaterialAt(uint32_t slotIndex) const;
+  // By slot, the ones that draw: those, or else its own.
+  void
+  drawnMaterials(std::vector<std::shared_ptr<PhMaterial3dResource>> &out) const;
 
   // Without a material only its shadow would be seen: it starts with the plain
   // one (PhPbrMaterial3dResource::plain).

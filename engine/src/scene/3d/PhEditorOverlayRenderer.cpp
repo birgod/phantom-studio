@@ -3,7 +3,6 @@
 #include "render/PhPrimitiveBatch.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
-#include "scene/3d/PhSceneWalks3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 
 #include <algorithm>
@@ -43,29 +42,28 @@ PhEditorOverlayRenderer::PhEditorOverlayRenderer()
 }
 PhEditorOverlayRenderer::~PhEditorOverlayRenderer() = default;
 
-static void collectGizmos(PhNode3d *root, const PhEditorDrawContext &base,
+static void collectGizmos(std::span<PhComponent3d *const> components,
+                          const PhEditorDrawContext &base,
                           const PhCameraComponent3d *viewCamera,
                           std::span<PhNode3d *const> selectedNodes) {
   PhEditorDrawContext ctx = base;
-  PhSceneWalks3d::eachShown(root, [&](PhNode3d &node, uint32_t) {
-    ctx.selected =
-        std::ranges::find(selectedNodes, &node) != selectedNodes.end();
-    PhSceneWalks3d::eachEnabledOn(node, [&](PhComponent3d &component) {
-      if (&component != viewCamera)
-        component.renderGizmo(ctx);
-    });
-    return true;
-  });
+  for (PhComponent3d *component : components) {
+    if (component == viewCamera)
+      continue;
+    ctx.selected = std::ranges::find(selectedNodes, component->node()) !=
+                   selectedNodes.end();
+    component->renderGizmo(ctx);
+  }
 }
 
 void PhEditorOverlayRenderer::render(PhGpuCommandBuffer &cb,
                                      const PhMatrix4f &viewProjection,
                                      const PhVector3f &camPos,
                                      float viewportWidth, float viewportHeight,
-                                     PhNode3d *root,
+                                     std::span<PhComponent3d *const> components,
                                      const PhCameraComponent3d *viewCamera,
                                      std::span<PhNode3d *const> selectedNodes) {
-  if (!root || viewportWidth <= 0 || viewportHeight <= 0)
+  if (viewportWidth <= 0 || viewportHeight <= 0)
     return;
 
   auto &batch = _impl->batch;
@@ -83,7 +81,7 @@ void PhEditorOverlayRenderer::render(PhGpuCommandBuffer &cb,
     base.orthographic = viewCamera->projectionType() ==
                         PhCameraComponent3d::ProjectionType::Orthographic;
   }
-  collectGizmos(root, base, viewCamera, selectedNodes);
+  collectGizmos(components, base, viewCamera, selectedNodes);
   batch.flush(cb, viewProjection, viewportWidth, viewportHeight);
 
   auto &origins = _impl->originBatch;

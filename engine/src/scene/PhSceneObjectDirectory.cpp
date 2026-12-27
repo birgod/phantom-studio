@@ -484,10 +484,12 @@ struct Known {
     bool isLocked = false;
     bool operator==(const Place &) const = default;
   };
-  // One it refers to, and as of when: given another name it says nothing here.
+  // One it refers to, and as of when: given another name, or loaded, it says
+  // nothing here.
   struct Resource {
     std::shared_ptr<const PhResource> resource;
     uint64_t revision = 0;
+    uint64_t version = 0;
   };
 
   uint64_t serial = 0;
@@ -560,7 +562,9 @@ struct Known {
                 const_cast<PhObject *>(&object), rows->bases[property.base])),
             [&](std::shared_ptr<const PhResource> resource, int) {
               const uint64_t revision = resource->propertyRevision();
-              known.resources.push_back({std::move(resource), revision});
+              const uint64_t version = resource->version();
+              known.resources.push_back(
+                  {std::move(resource), revision, version});
             });
     known.entry = std::move(entry);
     return known;
@@ -572,7 +576,8 @@ struct Known {
         placeNow(describer) != place || parentIdNow() != entry->parentId)
       return false;
     return std::ranges::all_of(resources, [](const Resource &each) {
-      return each.resource->propertyRevision() == each.revision;
+      return each.resource->propertyRevision() == each.revision &&
+             each.resource->version() == each.version;
     });
   }
 };

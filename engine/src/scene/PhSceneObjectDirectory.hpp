@@ -3,6 +3,7 @@
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -122,7 +123,8 @@ struct PH_API PhSceneObjectKind {
 
 // The entries of a directory, read as a list of them. Each is shared with the
 // directories before it that said the same of the object, so that a big scene
-// is not copied for the one thing in it that is moved.
+// is not copied for the one thing in it that is moved; and so are the pages the
+// list of them is in.
 class PhSceneObjectEntries {
 public:
   using Shared = std::shared_ptr<const PhSceneObjectDirectoryEntry>;
@@ -136,36 +138,64 @@ public:
     using reference = const PhSceneObjectDirectoryEntry &;
 
     Iterator() = default;
-    explicit Iterator(const Shared *at) : _at(at) {}
-    reference operator*() const { return **_at; }
-    pointer operator->() const { return _at->get(); }
+    Iterator(const PhSceneObjectEntries &of, size_t at) : _of(&of), _at(at) {}
+    reference operator*() const { return (*_of)[_at]; }
+    pointer operator->() const { return &(*_of)[_at]; }
     Iterator &operator++() {
       ++_at;
       return *this;
     }
-    Iterator operator++(int) { return Iterator(_at++); }
+    Iterator operator++(int) {
+      Iterator before = *this;
+      ++_at;
+      return before;
+    }
     bool operator==(const Iterator &) const = default;
 
   private:
-    const Shared *_at = nullptr;
+    const PhSceneObjectEntries *_of = nullptr;
+    size_t _at = 0;
   };
 
-  Iterator begin() const { return Iterator(_entries.data()); }
-  Iterator end() const { return Iterator(_entries.data() + _entries.size()); }
-  size_t size() const { return _entries.size(); }
-  bool empty() const { return _entries.empty(); }
+  Iterator begin() const { return Iterator(*this, 0); }
+  Iterator end() const { return Iterator(*this, _size); }
+  size_t size() const { return _size; }
+  bool empty() const { return _size == 0; }
   const PhSceneObjectDirectoryEntry &operator[](size_t index) const {
-    return *_entries[index];
+    return *(*_pages[index / kPage])[index % kPage];
   }
-  void reserve(size_t count) { _entries.reserve(count); }
+  void reserve(size_t count) { _pages.reserve((count + kPage - 1) / kPage); }
   // Never null.
-  void push_back(Shared entry) { _entries.push_back(std::move(entry)); }
+  void push_back(Shared entry) {
+    if (_size % kPage == 0) {
+      _pages.push_back(std::make_shared<Page>());
+      _pages.back()->reserve(kPage);
+    }
+    own(_size / kPage).push_back(std::move(entry));
+    ++_size;
+  }
   void replace(size_t index, Shared entry) {
-    _entries[index] = std::move(entry);
+    own(index / kPage)[index % kPage] = std::move(entry);
   }
 
 private:
-  std::vector<Shared> _entries;
+  static constexpr size_t kPage = 256;
+  using Page = std::vector<Shared>;
+
+  // The page, which no other list has.
+  Page &own(size_t index) {
+    std::shared_ptr<Page> &page = _pages[index];
+    // ⚠️ One other may be letting go of it just now: a copy too many, never one
+    // too few, as whoever takes one more takes it from this list.
+    if (page.use_count() > 1)
+      page = std::make_shared<Page>(*page);
+    // After all that the last other did with it.
+    std::atomic_thread_fence(std::memory_order_acquire);
+    return *page;
+  }
+
+  std::vector<std::shared_ptr<Page>> _pages;
+  size_t _size = 0;
 };
 
 struct PH_API PhSceneObjectDirectory {

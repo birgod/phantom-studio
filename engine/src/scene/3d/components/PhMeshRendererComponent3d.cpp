@@ -628,6 +628,8 @@ PhMeshRendererComponent3d::getMaterialAt(uint32_t slotIndex) const {
 
 void PhMeshRendererComponent3d::setLiveMaterialAt(
     uint32_t slotIndex, std::shared_ptr<PhMaterial3dResource> material) {
+  if (getLiveMaterialAt(slotIndex) == material)
+    return;
   if (slotIndex >= _impl->live.size()) {
     if (!material)
       return;
@@ -636,11 +638,20 @@ void PhMeshRendererComponent3d::setLiveMaterialAt(
   _impl->live[slotIndex] = std::move(material);
   while (!_impl->live.empty() && !_impl->live.back())
     _impl->live.pop_back();
+  noteChange();
 }
 
 std::shared_ptr<PhMaterial3dResource>
 PhMeshRendererComponent3d::getLiveMaterialAt(uint32_t slotIndex) const {
   return slotIndex < _impl->live.size() ? _impl->live[slotIndex] : nullptr;
+}
+
+void PhMeshRendererComponent3d::drawnMaterials(
+    std::vector<std::shared_ptr<PhMaterial3dResource>> &out) const {
+  out.assign(_impl->materials.begin(), _impl->materials.end());
+  for (size_t slot = 0; slot < out.size() && slot < _impl->live.size(); ++slot)
+    if (_impl->live[slot])
+      out[slot] = _impl->live[slot];
 }
 
 void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {

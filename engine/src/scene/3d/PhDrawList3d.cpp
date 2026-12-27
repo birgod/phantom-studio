@@ -1,0 +1,523 @@
+#include "scene/3d/PhDrawList3d.hpp"
+
+#include "core/PhHash.hpp"
+#include "core/PhObjectChanges.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhViewSides.hpp"
+#include "render/PhMeshDepth.hpp"
+#include "resource/3d/PhMaterial3dResource.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhMeshRendererComponent3d.hpp"
+
+#include <algorithm>
+#include <mutex>
+#include <typeinfo>
+#include <unordered_map>
+#include <utility>
+
+namespace {
+
+constexpr uint32_t kNone = ~0u;
+
+// What draws a mesh as it is on its node, and in no other way.
+struct Drawn {
+  PhComponent3d *component = nullptr;
+  uint32_t layers = 0;
+  uint32_t look = kNone;
+  bool isEditorOnly = false;
+  bool hasContent = false; // it is loaded, and so is all above it
+  // One of those: the rest here holds. Else it is to be asked itself.
+  bool isKnown = false;
+  bool hasMesh = false;
+  bool casts = false;
+  uint64_t mesh = 0; // PhObject::serial
+  PhAABB bounds;
+  uint32_t triangles = 0;
+  uint64_t placed = 0; // which mesh it is, as of when, and where
+};
+
+struct Mesh {
+  const PhMeshComponent3d *component = nullptr;
+  bool isKnown = false;
+  uint64_t mesh = 0;
+  PhAABB bounds;
+};
+
+struct Node {
+  PhNode3d *node = nullptr;
+  uint32_t end = 0; // one past the last that is under it
+  // What is on it, by place in the lists of those.
+  uint32_t firstDrawn = 0, endDrawn = 0;
+  uint32_t firstMesh = 0, endMesh = 0;
+  bool isStep = false;
+  PhMatrix4f world;
+};
+
+// The materials something is drawn with, by slot, and what they come to.
+struct Look {
+  std::vector<std::weak_ptr<PhMaterial3dResource>> materials;
+  uint32_t users = 0;
+  bool isOpaque = false;
+  bool isTransparent = false;
+  bool scatters = false;
+  bool staysOnMesh = true;
+  float reach = 0.0f;
+};
+struct LookHash {
+  size_t operator()(const std::vector<const void *> &key) const {
+    uint64_t seed = key.size();
+    for (const void *each : key)
+      PhHash::combine(seed, reinterpret_cast<uintptr_t>(each));
+    return static_cast<size_t>(seed);
+  }
+};
+
+// A script may do anything in place of what is known here.
+template <typename T> bool isJust(const PhObject &object) {
+  return typeid(object) == typeid(T) && !object.script();
+}
+
+} // namespace
+
+struct PhDrawList3d::Impl {
+  std::mutex mutex;
+
+  bool isMade = false;
+  std::pair<uint64_t, uint64_t> asOf;
+  uint64_t changesUntil = 0;
+
+  std::vector<Drawn> drawn;
+  std::vector<Mesh> meshes;
+  std::vector<Node> nodes;
+  std::shared_ptr<const std::vector<Step>> steps;
+  std::vector<PhComponent3d *> others;
+  std::vector<Look> looks;
+  std::unordered_map<std::vector<const void *>, uint32_t, LookHash> lookOf;
+  // Round those of `meshes` that are known, while nothing of them changed.
+  bool isBoundsMade = false;
+  PhAABB bounds;
+
+  // By PhObject::serial, sorted; made once something is looked for.
+  struct Place {
+    enum Kind : uint8_t { OfNode, OfDrawn, OfMesh };
+    uint64_t serial = 0;
+    uint32_t at = 0;
+    Kind kind = OfNode;
+  };
+  std::vector<Place> places;
+  // And of a mesh, the nodes it is on, or was.
+  std::unordered_map<uint64_t, std::vector<uint32_t>> nodesOf;
+
+  std::vector<uint64_t> changed;
+  std::vector<std::shared_ptr<PhMaterial3dResource>> slots;
+  std::vector<const void *> key;
+
+  // ---------------------------------------------------------------------------
+
+  void takeLook(Drawn &each) {
+    static_cast<const PhMeshRendererComponent3d &>(*each.component)
+        .drawnMaterials(slots);
+    key.assign(slots.size(), nullptr);
+    std::ranges::transform(slots, key.begin(),
+                           [](const auto &material) { return material.get(); });
+    const auto [found, isNew] =
+        lookOf.try_emplace(key, static_cast<uint32_t>(looks.size()));
+    if (isNew)
+      looks.emplace_back();
+    Look &look = looks[found->second];
+    // ⚠️ Where nobody had them since, others may be at the same addresses.
+    if (look.users++ == 0)
+      look.materials.assign(slots.begin(), slots.end());
+    letGoOfLook(each);
+    each.look = found->second;
+  }
+  void letGoOfLook(Drawn &each) {
+    if (each.look != kNone)
+      --looks[each.look].users;
+    each.look = kNone;
+  }
+
+  static bool isKnowable(const Drawn &each) {
+    if (!each.hasContent || !isJust<PhMeshRendererComponent3d>(*each.component))
+      return false;
+    const auto *on = each.component->node()->getComponent<PhMeshComponent3d>();
+    return !on || on->isDrawnAsItIs();
+  }
+
+  void look(Drawn &each, uint32_t node) {
+    if (!each.isKnown)
+      return;
+    takeLook(each);
+    const auto &renderer =
+        static_cast<const PhMeshRendererComponent3d &>(*each.component);
+    const auto *on = nodes[node].node->getComponent<PhMeshComponent3d>();
+    const PhMesh3dResource *mesh = on ? on->renderMesh() : nullptr;
+    each.hasMesh = mesh != nullptr;
+    each.casts = mesh && renderer.castShadows() &&
+                 mesh->topology() == PhMesh3d::Topology::Triangles;
+    each.bounds = {};
+    each.triangles = 0;
+    each.placed = 0;
+    if (!mesh)
+      return;
+    noteUse(each.mesh, *mesh, node);
+    const PhMatrix4f &world = nodes[node].world;
+    each.bounds = mesh->localBounds().transformed(world);
+    each.triangles = mesh->indexCount() / 3;
+    PhHash::combine(each.placed, reinterpret_cast<uintptr_t>(mesh));
+    PhHash::combine(each.placed, mesh->version());
+    PhHash::combineFloats(each.placed, world.data(), 16);
+  }
+
+  void look(Mesh &each, uint32_t node) {
+    isBoundsMade = false;
+    each.bounds = {};
+    if (!each.isKnown)
+      return;
+    if (const PhMesh3dResource *mesh = each.component->renderMesh()) {
+      noteUse(each.mesh, *mesh, node);
+      each.bounds = mesh->localBounds().transformed(nodes[node].world);
+    }
+  }
+
+  void noteUse(uint64_t &before, const PhMesh3dResource &mesh, uint32_t node) {
+    const uint64_t now = mesh.serial();
+    if (std::exchange(before, now) == now)
+      return;
+    std::vector<uint32_t> &on = nodesOf[now];
+    // It may have been this one's before.
+    if (!isMade || std::ranges::find(on, node) == on.end())
+      on.push_back(node);
+  }
+  // ---------------------------------------------------------------------------
+
+  void add(PhNode3d &node, uint32_t layersAbove, bool isEditorOnly,
+           bool hasContent, std::vector<Step> &does) {
+    const uint32_t layers = node.layer() ? node.layer() : layersAbove;
+    isEditorOnly = isEditorOnly || node.hasFlag(PhNodeFlag::EditorOnly);
+    hasContent = hasContent && node.isEnabled() && node.isLoaded();
+    const auto at = static_cast<uint32_t>(nodes.size());
+    {
+      Node &own = nodes.emplace_back();
+      own.node = &node;
+      own.world = node.worldMatrix();
+      own.isStep = !isJust<PhNode3d>(node);
+      own.firstDrawn = static_cast<uint32_t>(drawn.size());
+      own.firstMesh = static_cast<uint32_t>(meshes.size());
+      if (own.isStep)
+        does.push_back({&node, nullptr, hasContent});
+    }
+    for (size_t i = 0; i < node.componentCount(); ++i) {
+      PhComponent3d *component = node.getComponentAt(i);
+      if (!component->isEnabled())
+        continue;
+      if (const auto *mesh =
+              dynamic_cast<const PhMeshComponent3d *>(component)) {
+        meshes.push_back({mesh, mesh->isDrawnAsItIs(), {}});
+        if (isJust<PhMeshComponent3d>(*component))
+          continue;
+      }
+      Drawn &each = drawn.emplace_back();
+      each.component = component;
+      each.layers = layers;
+      each.isEditorOnly =
+          isEditorOnly || component->hasFlag(PhComponentFlag::EditorOnly);
+      each.hasContent = hasContent && component->isLoaded();
+      each.isKnown = isKnowable(each);
+      if (!each.isKnown) {
+        others.push_back(component);
+        does.push_back({component, component, each.hasContent});
+      }
+    }
+    nodes[at].endDrawn = static_cast<uint32_t>(drawn.size());
+    nodes[at].endMesh = static_cast<uint32_t>(meshes.size());
+    for (size_t i = 0; i < node.childCount(); ++i)
+      if (PhNode3d *child = node.getChild(i); child->isShown())
+        add(*child, layers, isEditorOnly, hasContent, does);
+    nodes[at].end = static_cast<uint32_t>(nodes.size());
+  }
+
+  void make(const PhScene3d &scene) {
+    drawn.clear();
+    meshes.clear();
+    nodes.clear();
+    others.clear();
+    looks.clear();
+    lookOf.clear();
+    places.clear();
+    nodesOf.clear();
+    isBoundsMade = false;
+    auto does = std::make_shared<std::vector<Step>>();
+    if (auto *root = const_cast<PhNode3d *>(scene.rootNode());
+        root && root->isActiveInHierarchy())
+      add(*root, root->shownLayers(), false, true, *does);
+    steps = std::move(does);
+    isMade = false;
+    for (uint32_t i = 0; i < nodes.size(); ++i)
+      lookOn(i);
+    isMade = true;
+  }
+
+  void lookOn(uint32_t at) {
+    const Node &node = nodes[at];
+    for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i)
+      look(drawn[i], at);
+    for (uint32_t i = node.firstMesh; i < node.endMesh; ++i)
+      look(meshes[i], at);
+  }
+
+  // ---------------------------------------------------------------------------
+
+  // False where it is no longer known, or is now: then the list is another.
+  bool isStillSo(const Drawn &each) const {
+    return isKnowable(each) == each.isKnown;
+  }
+  bool isStillSo(const Node &node) const {
+    if (isJust<PhNode3d>(*node.node) == node.isStep)
+      return false;
+    for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i)
+      if (!isStillSo(drawn[i]))
+        return false;
+    return true;
+  }
+
+  bool take(uint64_t serial) {
+    if (const auto uses = nodesOf.find(serial); uses != nodesOf.end()) {
+      // None adds itself: they have it.
+      const std::vector<uint32_t> &on = uses->second;
+      for (size_t i = 0; i < on.size(); ++i)
+        lookOn(on[i]);
+      return true;
+    }
+    if (places.empty())
+      findPlaces();
+    const auto found =
+        std::ranges::lower_bound(places, serial, {}, &Place::serial);
+    if (found == places.end() || found->serial != serial)
+      return true;
+    if (found->kind == Place::OfDrawn) {
+      // Its node tells of its properties; this is what else it is told by.
+      if (!isStillSo(drawn[found->at]))
+        return false;
+      const auto node = std::ranges::upper_bound(
+          nodes, found->at, {}, [](const Node &each) { return each.endDrawn; });
+      lookOn(static_cast<uint32_t>(node - nodes.begin()));
+      return true;
+    }
+    if (found->kind == Place::OfMesh)
+      return isJust<PhMeshComponent3d>(*meshes[found->at].component);
+
+    const uint32_t at = found->at;
+    if (!isStillSo(nodes[at]))
+      return false;
+    const PhMatrix4f world = nodes[at].node->worldMatrix();
+    if (world.toEigen() == nodes[at].world.toEigen()) {
+      lookOn(at);
+      return true;
+    }
+    // It takes all under it along, and those do not tell.
+    for (uint32_t i = at; i < nodes[at].end; ++i) {
+      nodes[i].world = nodes[i].node->worldMatrix();
+      lookOn(i);
+    }
+    return true;
+  }
+
+  void findPlaces() {
+    places.reserve(nodes.size() + drawn.size() + meshes.size());
+    for (uint32_t i = 0; i < nodes.size(); ++i)
+      places.push_back({nodes[i].node->serial(), i, Place::OfNode});
+    for (uint32_t i = 0; i < drawn.size(); ++i)
+      if (dynamic_cast<const PhMeshRendererComponent3d *>(drawn[i].component))
+        places.push_back({drawn[i].component->serial(), i, Place::OfDrawn});
+    for (uint32_t i = 0; i < meshes.size(); ++i)
+      if (isJust<PhMeshComponent3d>(*meshes[i].component))
+        places.push_back({meshes[i].component->serial(), i, Place::OfMesh});
+    std::ranges::sort(places, {}, &Place::serial);
+  }
+
+  // Brings all of it up to now.
+  void follow(const PhScene3d &scene) {
+    changed.clear();
+    // ⚠️ Taken before anything is read: what changes meanwhile is told again.
+    const bool isTold = PhObjectChanges::since(changesUntil, changed);
+    const std::pair now(scene.treeRevision(), scene.stateRevision());
+    if (!isMade || !isTold || asOf != now) {
+      asOf = now;
+      make(scene);
+    } else if (!changed.empty()) {
+      std::ranges::sort(changed);
+      const auto same = std::ranges::unique(changed);
+      changed.erase(same.begin(), same.end());
+      for (const uint64_t serial : changed)
+        if (!take(serial)) {
+          make(scene);
+          break;
+        }
+    }
+    // They are few, and not all of them tell.
+    for (Look &look : looks)
+      if (look.users > 0)
+        see(look);
+  }
+
+  static void see(Look &look) {
+    look.isOpaque = look.isTransparent = look.scatters = false;
+    look.staysOnMesh = true;
+    look.reach = 0.0f;
+    for (const auto &slot : look.materials)
+      if (const auto material = slot.lock()) {
+        const bool isTransparent = material->isTransparent();
+        look.isTransparent = look.isTransparent || isTransparent;
+        look.isOpaque = look.isOpaque || !isTransparent;
+        look.scatters =
+            look.scatters || (!isTransparent && material->scattersLight());
+        look.staysOnMesh = look.staysOnMesh && material->staysOnMesh();
+        look.reach = std::max(look.reach, material->vertexReach());
+      }
+    // With no material at all, a harmless one of the opaque.
+    look.isOpaque = look.isOpaque || !look.isTransparent;
+  }
+
+  // Its PhComponent3d::drawnBounds().
+  PhAABB drawnBounds(const Drawn &each) const {
+    return looks[each.look].staysOnMesh ? each.bounds : PhAABB{};
+  }
+
+  static bool isWanted(const Drawn &each, const Wanted &wanted) {
+    return (each.layers & wanted.layers) &&
+           (wanted.editor || !each.isEditorOnly);
+  }
+};
+
+PhDrawList3d::PhDrawList3d() : _impl(std::make_unique<Impl>()) {}
+PhDrawList3d::~PhDrawList3d() = default;
+
+std::vector<PhDrawList3d::Shown> PhDrawList3d::inPass(const PhScene3d &scene,
+                                                      PhRender3dPass pass,
+                                                      const Wanted &wanted,
+                                                      bool onlyScattering) {
+  const std::lock_guard lock(_impl->mutex);
+  _impl->follow(scene);
+  std::vector<Shown> all;
+  for (const Drawn &each : _impl->drawn) {
+    if (!Impl::isWanted(each, wanted))
+      continue;
+    if (each.isKnown) {
+      const Look &look = _impl->looks[each.look];
+      const bool isIn = pass == PhRender3dPass::Transparent ? look.isTransparent
+                        : pass == PhRender3dPass::Overlay   ? false
+                        : onlyScattering                    ? look.scatters
+                                                            : look.isOpaque;
+      if (!each.hasMesh || !isIn ||
+          (wanted.sides && !wanted.sides->mayShow(_impl->drawnBounds(each))))
+        continue;
+    }
+    all.push_back({each.component, !each.isKnown});
+  }
+  return all;
+}
+
+std::vector<PhDrawList3d::Shown> PhDrawList3d::inDepth(const PhScene3d &scene,
+                                                       const Wanted &wanted) {
+  const std::lock_guard lock(_impl->mutex);
+  _impl->follow(scene);
+  std::vector<Shown> all;
+  for (const Drawn &each : _impl->drawn)
+    if (Impl::isWanted(each, wanted) &&
+        (!each.isKnown ||
+         (each.hasMesh &&
+          (!wanted.sides || wanted.sides->mayShow(_impl->drawnBounds(each))))))
+      all.push_back({each.component, !each.isKnown});
+  return all;
+}
+
+std::vector<PhDrawList3d::Caster> PhDrawList3d::casters(const PhScene3d &scene,
+                                                        bool editor) {
+  const std::lock_guard lock(_impl->mutex);
+  _impl->follow(scene);
+  // What the materials do to the shape, at this moment.
+  std::vector<uint64_t> shapes(_impl->looks.size(), 0);
+  for (size_t i = 0; i < shapes.size(); ++i)
+    if (_impl->looks[i].users > 0)
+      for (const auto &slot : _impl->looks[i].materials)
+        if (const auto material = slot.lock())
+          phCombineMeshDepth(shapes[i], *material, scene.contentTime());
+  std::vector<Caster> all;
+  all.reserve(_impl->drawn.size());
+  for (const Drawn &each : _impl->drawn) {
+    if ((each.isEditorOnly && !editor) || (each.isKnown && !each.casts))
+      continue;
+    Caster &caster = all.emplace_back();
+    caster.component = each.component;
+    caster.layers = each.layers;
+    caster.isAsked = !each.isKnown;
+    if (!each.isKnown)
+      continue;
+    caster.bounds = _impl->drawnBounds(each);
+    caster.signature = each.placed;
+    PhHash::combine(caster.signature, shapes[each.look]);
+    caster.triangles = each.triangles;
+  }
+  return all;
+}
+
+PhAABB PhDrawList3d::meshBounds(const PhScene3d &scene,
+                                std::vector<const PhMeshComponent3d *> &meshes,
+                                std::vector<const PhComponent3d *> &asked) {
+  const std::lock_guard lock(_impl->mutex);
+  _impl->follow(scene);
+  const auto take = [](PhAABB &bounds, const PhAABB &box) {
+    if (!box.isValid())
+      return;
+    bounds.expand(box.min);
+    bounds.expand(box.max);
+  };
+  if (!_impl->isBoundsMade) {
+    _impl->bounds = {};
+    for (const Mesh &each : _impl->meshes)
+      take(_impl->bounds, each.bounds);
+    _impl->isBoundsMade = true;
+  }
+  for (const Mesh &each : _impl->meshes)
+    if (!each.isKnown)
+      meshes.push_back(each.component);
+  for (const Drawn &each : _impl->drawn)
+    if (!each.isKnown || (each.casts && _impl->looks[each.look].reach > 0.0f))
+      asked.push_back(each.component);
+  return _impl->bounds;
+}
+
+std::vector<PhComponent3d *> PhDrawList3d::others(const PhScene3d &scene) {
+  const std::lock_guard lock(_impl->mutex);
+  _impl->follow(scene);
+  return _impl->others;
+}
+
+std::shared_ptr<const std::vector<PhDrawList3d::Step>>
+PhDrawList3d::steps(const PhScene3d &scene) {
+  const std::lock_guard lock(_impl->mutex);
+  _impl->follow(scene);
+  return _impl->steps;
+}
+
+std::vector<std::shared_ptr<PhMaterial3dResource>>
+PhDrawList3d::materials(const PhScene3d &scene) {
+  const std::lock_guard lock(_impl->mutex);
+  _impl->follow(scene);
+  std::vector<std::shared_ptr<PhMaterial3dResource>> all;
+  for (const Look &look : _impl->looks)
+    if (look.users > 0)
+      for (const auto &slot : look.materials)
+        if (auto material = slot.lock())
+          all.push_back(std::move(material));
+  std::ranges::sort(all);
+  const auto same = std::ranges::unique(all);
+  all.erase(same.begin(), same.end());
+  return all;
+}

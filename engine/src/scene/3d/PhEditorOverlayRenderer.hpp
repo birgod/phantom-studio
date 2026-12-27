@@ -8,6 +8,7 @@
 #include <span>
 
 class PhGpuCommandBuffer;
+class PhComponent3d;
 class PhNode3d;
 class PhCameraComponent3d;
 
@@ -19,11 +20,12 @@ public:
   PhEditorOverlayRenderer(const PhEditorOverlayRenderer &) = delete;
   PhEditorOverlayRenderer &operator=(const PhEditorOverlayRenderer &) = delete;
 
-  // Traverse root, build and render camera/light overlays.
+  // Build and render what `components`, in this order, show of themselves:
+  // camera and light overlays.
   // viewCamera is excluded from the frustum visualization.
   void render(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,
               const PhVector3f &camPos, float viewportWidth,
-              float viewportHeight, PhNode3d *root,
+              float viewportHeight, std::span<PhComponent3d *const> components,
               const PhCameraComponent3d *viewCamera = nullptr,
               std::span<PhNode3d *const> selectedNodes = {});
 

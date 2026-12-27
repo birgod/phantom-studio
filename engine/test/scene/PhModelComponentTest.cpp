@@ -650,6 +650,39 @@ TEST_F(PhModelComponentTest, APartThatIsGoneIsToldOfAndWaitedFor) {
       back->findByPath("Base/Knob")->getComponent<PhLightComponent3d>());
 }
 
+// What the panels read is described again only where something told that it is
+// another.
+TEST_F(PhModelComponentTest, ThePanelsSeeWhatItSaysOfItself) {
+  PhNode3d *one = shown();
+  one->findByPath("Base/Knob")->createChild("Label");
+  PhModelComponent3d *part = partOf(one);
+  PhSceneObjectDescriber describer;
+  const auto shownOf = [&](const char *property) {
+    const auto directory = describer.describe(*scene);
+    const auto *entry = directory.findObject(part->id());
+    if (!entry)
+      return PhVariant();
+    const auto value = entry->propertyValues.find(property);
+    return value == entry->propertyValues.end() ? PhVariant() : value->second;
+  };
+  const auto severity = [&] {
+    const auto said = shownOf("status").getAs<PhDiagnostic>();
+    return said ? said->severity : PhSeverity::Error;
+  };
+  EXPECT_EQ(severity(), PhSeverity::Ok);
+
+  change(figure("Handle", "Metal"));
+  ASSERT_TRUE(waitFor([&] { return has(one, "Base/Handle"); }));
+  EXPECT_EQ(severity(), PhSeverity::Warning);
+  // What waited is deleted, which is told by the tree alone.
+  one->takeChild(one->findByPath("Label"));
+  scene->updateContent();
+  EXPECT_EQ(severity(), PhSeverity::Ok);
+
+  part->setModelScale(3.0f);
+  EXPECT_EQ(shownOf("modelScale").toFloat(), 3.0f);
+}
+
 TEST_F(PhModelComponentTest, WhatPlayingDidToAPartIsNoEditOfIt) {
   PhNode3d *one = shown();
   one->findByPath("Base")->transform().setPosition({2.0f, 0.0f, 0.0f});

@@ -278,6 +278,10 @@ PhMesh3dResource *PhMeshComponent3d::renderMesh() const {
   return _impl->mesh.get();
 }
 
+bool PhMeshComponent3d::isDrawnAsItIs() const {
+  return !node() || !mayChange(*node());
+}
+
 PhMesh3dResource *PhMeshComponent3d::drawnMesh() const {
   if (auto *owner = node(); owner && mayChange(*owner)) {
     if (PhMeshPartsComponent3d::takes(*owner))

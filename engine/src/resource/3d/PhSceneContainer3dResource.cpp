@@ -779,6 +779,7 @@ void PhSceneContainer3dResource::clearSceneContents() {
   _impl->surfaces.clear();
   _impl->variantSets.clear();
   _impl->loaded = false;
+  incrementVersion();
   _impl->gpuReady = false;
   clearResources();
 }
@@ -986,6 +987,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
   }
 
   _impl->loaded = true;
+  incrementVersion();
   prepareGpuResources();
   return true;
 }
@@ -1302,6 +1304,7 @@ bool PhSceneContainer3dResource::loadSource(const std::string &path) {
 
 void PhSceneContainer3dResource::markSceneContentsLoaded() {
   _impl->loaded = true;
+  incrementVersion();
   ++_impl->contentsVersion;
 }
 

@@ -327,6 +327,7 @@ uint64_t PhResource::version() const {
 
 void PhResource::incrementVersion() {
   _impl->version.fetch_add(1, std::memory_order_release);
+  noteChange();
 }
 
 void PhResource::markDirty() {
