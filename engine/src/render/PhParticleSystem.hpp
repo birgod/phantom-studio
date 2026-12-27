@@ -20,6 +20,7 @@
 
 class PhGpuBuffer;
 struct PhDistanceField;
+struct PhHeightField;
 struct PhFogUniform;
 struct PhMeshPlacements;
 struct PhShaderGraphProgram;
@@ -53,6 +54,7 @@ public:
       Cylinder,  // x: the radius; y: half the height
       Ellipsoid, // half of each axis
       Field,     // a mesh's; `size` counts for nothing
+      Heights,   // the ground, solid below; nor does it here
     };
     // The same from one moment to the next: how it moved is how it meets them.
     uint64_t id = 0;
@@ -60,6 +62,8 @@ public:
     PhVector3f size{0.5f, 0.5f, 0.5f};
     // Without one a Field is not there.
     std::shared_ptr<const PhDistanceField> field;
+    // Nor are Heights.
+    std::shared_ptr<const PhHeightField> heights;
     // From its own frame, in metres, to the space the particles move in.
     PhMatrix4f matrix = PhMatrix4f::Identity();
   };

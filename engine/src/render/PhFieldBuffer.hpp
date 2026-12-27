@@ -1,10 +1,12 @@
 #pragma once
 
 #include "render/PhDistanceField.hpp"
+#include "render/PhHeightField.hpp"
 #include "render/PhVolumeFlow.hpp"
 
 #include <cstdint>
 #include <memory>
+#include <variant>
 #include <vector>
 
 class PhGpuBuffer;
@@ -12,19 +14,22 @@ class PhGpuCommandBuffer;
 class PhGpuDevice;
 
 // What colliders and forces look up by place, in one buffer: the distances to
-// meshes as distance_field.hlsli reads them, then the air of volumes as
-// air_field.hlsli does.
+// meshes as distance_field.hlsli reads them and the heights of the ground as
+// height_field.hlsli does, then the air of volumes as air_field.hlsli does.
 class PhFieldBuffer {
 public:
+  using Field = std::variant<std::shared_ptr<const PhDistanceField>,
+                             std::shared_ptr<const PhHeightField>>;
+
   PhFieldBuffer();
   ~PhFieldBuffer();
 
-  // Those that at() is asked for next; the same meshes again, and air of the
+  // Those that at() is asked for next; the same fields again, and air of the
   // same size, cost nothing here. The textures are held until write().
-  void hold(std::vector<std::shared_ptr<const PhDistanceField>> fields,
-            const std::vector<PhVolumeFlow> &flows);
+  void hold(std::vector<Field> fields, const std::vector<PhVolumeFlow> &flows);
   // Where one of them begins, in steps of 16 bytes.
   float at(const PhDistanceField *field) const;
+  float at(const PhHeightField *field) const;
   float at(const PhVolumeFlow &flow) const;
 
   // There is a buffer after it, whether or not it holds any.
@@ -37,7 +42,7 @@ public:
 
 private:
   struct Held {
-    std::shared_ptr<const PhDistanceField> field;
+    Field field;
     uint32_t at = 0;
   };
   struct Air {
@@ -46,7 +51,8 @@ private:
   };
   std::vector<Held> _held;
   std::vector<Air> _air;
-  // In steps of 16 bytes: of the meshes', and of all.
+  float placeOf(const void *field) const;
+  // In steps of 16 bytes: of the fields, and of all.
   uint32_t _fieldSize = 0;
   uint32_t _size = 0;
   bool _stale = true;

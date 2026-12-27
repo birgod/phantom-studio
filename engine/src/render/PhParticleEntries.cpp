@@ -14,10 +14,13 @@ void phHoldFields(PhFieldBuffer &fields,
                   std::span<const PhParticleSystem::Collider> colliders,
                   std::span<const PhParticleSystem::Force> forces,
                   std::vector<std::shared_ptr<const PhDistanceField>> more) {
-  std::vector<std::shared_ptr<const PhDistanceField>> needed = std::move(more);
+  using Shape = PhParticleSystem::Collider::Shape;
+  std::vector<PhFieldBuffer::Field> needed(more.begin(), more.end());
   for (const auto &collider : colliders)
-    if (collider.shape == PhParticleSystem::Collider::Shape::Field)
+    if (collider.shape == Shape::Field)
       needed.push_back(collider.field);
+    else if (collider.shape == Shape::Heights)
+      needed.push_back(collider.heights);
   for (const auto &force : forces)
     if (force.force.kind == PhParticleForceKind::Surface)
       needed.push_back(force.field);
@@ -31,9 +34,10 @@ void phHoldFields(PhFieldBuffer &fields,
 std::optional<PhColliderEntry>
 phEntryOf(const PhParticleSystem::Collider &collider,
           const Eigen::Matrix4f &before, const PhFieldBuffer &fields) {
-  const bool isField =
-      collider.shape == PhParticleSystem::Collider::Shape::Field;
-  if (isField && !collider.field)
+  using Shape = PhParticleSystem::Collider::Shape;
+  const bool isField = collider.shape == Shape::Field;
+  const bool isGround = collider.shape == Shape::Heights;
+  if ((isField && !collider.field) || (isGround && !collider.heights))
     return std::nullopt;
   const Eigen::Matrix4f after = collider.matrix.toEigen();
   PhColliderEntry entry;
@@ -45,6 +49,8 @@ phEntryOf(const PhParticleSystem::Collider &collider,
     entry.size[i] = std::max(collider.size[i], 1e-4f);
   if (isField)
     entry.size[0] = fields.at(collider.field.get());
+  if (isGround)
+    entry.size[0] = fields.at(collider.heights.get());
   entry.shape = static_cast<float>(collider.shape);
   return entry;
 }

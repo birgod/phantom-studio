@@ -54,7 +54,8 @@ void phHoldFields(
     std::span<const PhParticleSystem::Force> forces,
     std::vector<std::shared_ptr<const PhDistanceField>> more = {});
 
-// On its way from `before` to where it is. Nothing for a Field without one.
+// On its way from `before` to where it is. Nothing for a Field or
+// Heights without one.
 std::optional<PhColliderEntry>
 phEntryOf(const PhParticleSystem::Collider &collider,
           const Eigen::Matrix4f &before, const PhFieldBuffer &fields);

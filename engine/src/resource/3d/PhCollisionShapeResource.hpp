@@ -10,7 +10,9 @@
 
 class PhMesh3d;
 class PhMesh3dResource;
+class PhTextureResource;
 struct PhDistanceField;
+struct PhHeightField;
 
 class PH_API PhCollisionShapeResource : public PhResource {
 private:
@@ -40,6 +42,15 @@ public:
   PhRef<PhMesh3dResource> mesh() const;
   void setMesh(PhRef<PhMesh3dResource> mesh);
 
+  // The ground of a height field: how bright the picture is says how high it
+  // is, over `halfExtents` along x and z. From black to white is `height`, and
+  // y is 0 where it is as bright as `middle`. It is what Displace makes of a
+  // plane as large, with that amount and middle.
+  PhRef<PhTextureResource> heightMap() const;
+  void setHeightMap(PhRef<PhTextureResource> picture);
+  float middle() const;
+  void setMiddle(float level);
+
   // How far a mesh shape may stray from its mesh, in metres, to collide with
   // far fewer triangles (phSimplifyCollisionMesh). 0 keeps every one. A part
   // modelled for its looks -- a CAD export, a scan -- has more than any solver
@@ -55,4 +66,7 @@ public:
   // What particles and smoke meet a mesh shape by, made in the background: the
   // last one there is, and null before the first and for the other shapes.
   std::shared_ptr<const PhDistanceField> distanceField() const;
+  // And a height field by, of its picture as it is now. Null for the other
+  // shapes, and for a picture the processor cannot read.
+  std::shared_ptr<const PhHeightField> heightField() const;
 };

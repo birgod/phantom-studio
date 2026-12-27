@@ -3,9 +3,10 @@
 // space the particles move in to the shape's own frame, where a metre is a
 // metre, at the frame's start and at its end, the two ways back, three rows
 // each; then the shape's size and its kind. It declares `fields`, too
-// (distance_field.hlsli).
+// (distance_field.hlsli, height_field.hlsli).
 
 #include "distance_field.hlsli"
+#include "height_field.hlsli"
 
 // Nearer than this, in metres, is touching.
 static const float kTouch = 1e-4;
@@ -80,6 +81,8 @@ float4 outOf(uint kind, float3 size, float3 p, out float least)
         least = place.least;
         return float4(place.way, place.away);
     }
+    if (kind == 6) // Heights: as a Field
+        return outOfHeights(size.x, p, least);
     const float4 surface = outOfShape(kind, size, p);
     least = surface.w;
     return surface;

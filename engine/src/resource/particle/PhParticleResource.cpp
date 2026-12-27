@@ -293,8 +293,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What comes of running into the scene's colliders, in 3D: Bounce "
             "comes off them, slides and lies, Die ends there. They meet "
-            "every shape but a height field's, and no triggers: the nearest "
-            "32. A mesh's they meet as a grid of about 64 cells a side has "
+            "every shape, and no triggers: the nearest 32. A mesh's they meet "
+            "as a grid of about 64 cells a side has "
             "it: one that is not closed, and a wall thinner than a cell, is "
             "about a cell thick.")
       .property("bounce", read<&S::bounce>(), write<&S::bounce>())

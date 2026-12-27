@@ -27,6 +27,35 @@ struct Header {
 };
 static_assert(sizeof(Header) == 32);
 
+// As height_field.hlsli reads it; the values follow.
+struct GroundHeader {
+  float half[2];
+  float least;
+  float unused;
+  uint32_t corners[2];
+  uint32_t alsoUnused[2];
+};
+static_assert(sizeof(GroundHeader) == sizeof(Header));
+
+Header headerOf(const PhDistanceField &field) {
+  return {{field.origin.x(), field.origin.y(), field.origin.z()},
+          field.cell,
+          {field.corners[0], field.corners[1], field.corners[2]},
+          0};
+}
+GroundHeader headerOf(const PhHeightField &field) {
+  return {{field.half.x(), field.half.y()},
+          field.least,
+          0.0f,
+          {field.columns, field.rows},
+          {}};
+}
+
+const void *addressOf(const PhFieldBuffer::Field &field) {
+  return std::visit([](const auto &each) -> const void * { return each.get(); },
+                    field);
+}
+
 // As air_field.comp.hlsl reads it.
 struct AirUniform {
   uint32_t cells[3];
@@ -41,7 +70,7 @@ constexpr uint32_t kThreads = 4;
 uint32_t stepsOf(size_t bytes) {
   return uint32_t((sizeof(Header) + bytes + 15) / 16);
 }
-uint32_t stepsOf(const PhDistanceField &field) {
+uint32_t stepsOf(const auto &field) {
   return stepsOf(field.values.size() * sizeof(float));
 }
 uint32_t stepsOf(const PhVolumeFlow &flow) {
@@ -103,15 +132,14 @@ bool ensure(PipelineCache &cache) {
 PhFieldBuffer::PhFieldBuffer() = default;
 PhFieldBuffer::~PhFieldBuffer() = default;
 
-void PhFieldBuffer::hold(
-    std::vector<std::shared_ptr<const PhDistanceField>> fields,
-    const std::vector<PhVolumeFlow> &flows) {
+void PhFieldBuffer::hold(std::vector<Field> fields,
+                         const std::vector<PhVolumeFlow> &flows) {
   std::vector<PhVolumeFlow> airs;
   for (const PhVolumeFlow &flow : flows)
     if (flow.texture && std::ranges::find(airs, flow) == airs.end())
       airs.push_back(flow);
   const auto isHeld = [this](const auto &field) {
-    return !field ||
+    return !addressOf(field) ||
            std::ranges::find(_held, field, &Held::field) != _held.end();
   };
   if (!std::ranges::all_of(fields, isHeld)) {
@@ -119,7 +147,8 @@ void PhFieldBuffer::hold(
     _fieldSize = 0;
     for (auto &field : fields)
       if (!isHeld(field)) {
-        const uint32_t steps = stepsOf(*field);
+        const uint32_t steps =
+            std::visit([](const auto &each) { return stepsOf(*each); }, field);
         _held.push_back({std::move(field), _fieldSize});
         _fieldSize += steps;
       }
@@ -134,11 +163,17 @@ void PhFieldBuffer::hold(
   }
 }
 
-float PhFieldBuffer::at(const PhDistanceField *field) const {
+float PhFieldBuffer::placeOf(const void *field) const {
   for (const Held &held : _held)
-    if (held.field.get() == field)
+    if (addressOf(held.field) == field)
       return float(held.at);
   return 0.0f;
+}
+float PhFieldBuffer::at(const PhDistanceField *field) const {
+  return placeOf(field);
+}
+float PhFieldBuffer::at(const PhHeightField *field) const {
+  return placeOf(field);
 }
 
 float PhFieldBuffer::at(const PhVolumeFlow &flow) const {
@@ -164,15 +199,15 @@ bool PhFieldBuffer::upload(PhGpuDevice &device) {
     return true;
   std::vector<uint8_t> all(size_t{_fieldSize} * 16);
   for (const Held &held : _held) {
-    const PhDistanceField &field = *held.field;
-    const Header header{{field.origin.x(), field.origin.y(), field.origin.z()},
-                        field.cell,
-                        {field.corners[0], field.corners[1], field.corners[2]},
-                        0};
     uint8_t *const to = all.data() + size_t{held.at} * 16;
-    std::memcpy(to, &header, sizeof(header));
-    std::memcpy(to + sizeof(header), field.values.data(),
-                field.values.size() * sizeof(float));
+    std::visit(
+        [to](const auto &field) {
+          const auto header = headerOf(*field);
+          std::memcpy(to, &header, sizeof(header));
+          std::memcpy(to + sizeof(header), field->values.data(),
+                      field->values.size() * sizeof(float));
+        },
+        held.field);
   }
   if (!all.empty() && !_buffer->update(PhByteArray(all.data(), all.size())))
     return false;
@@ -187,7 +222,7 @@ bool PhFieldBuffer::write(PhGpuCommandBuffer &commands) {
   if (!_buffer || !ensure(cache))
     return false;
   PhGpuBuffer *const written[] = {_buffer.get()};
-  // Beside the meshes', and each in a place of its own.
+  // Beside the fields, and each in a place of its own.
   if (!commands.beginComputePass(written, true))
     return false;
   commands.bindComputePipeline(*cache.air);

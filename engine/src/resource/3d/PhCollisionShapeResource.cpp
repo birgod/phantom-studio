@@ -1,12 +1,15 @@
 #include "resource/3d/PhCollisionShapeResource.hpp"
 
+#include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhMesh3d.hpp"
 #include "core/PhMeshSimplify.hpp"
 #include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhDistanceField.hpp"
+#include "render/PhHeightField.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
 #include <mutex>
@@ -28,7 +31,28 @@ struct PhCollisionShapeResource::Impl {
 
   mutable std::mutex fieldMutex;
   mutable PhDistanceFieldBaker field;
+
+  PhRef<PhTextureResource> heightMap;
+  float middle = 0.5f;
+  // The ground, and what it was read from.
+  struct Ground {
+    std::shared_ptr<const PhImage> picture;
+    PhVector2f half{0.0f, 0.0f};
+    float height = 0.0f;
+    float middle = 0.0f;
+    bool operator==(const Ground &) const = default;
+  };
+  mutable std::mutex groundMutex;
+  mutable Ground groundOf;
+  mutable std::shared_ptr<const PhHeightField> ground;
 };
+
+namespace {
+// Corners of a height field each way: of a picture that stays, and of one that
+// may be another at any moment.
+constexpr uint32_t kMostCorners = 513;
+constexpr uint32_t kMostMovingCorners = 257;
+} // namespace
 
 PhCollisionShapeResource::PhCollisionShapeResource()
     : _impl(std::make_unique<Impl>()) {}
@@ -94,6 +118,28 @@ void PhCollisionShapeResource::setMesh(PhRef<PhMesh3dResource> mesh) {
   notifyPropertyChanged("mesh");
 }
 
+PhRef<PhTextureResource> PhCollisionShapeResource::heightMap() const {
+  return _impl->heightMap;
+}
+
+void PhCollisionShapeResource::setHeightMap(PhRef<PhTextureResource> picture) {
+  if (_impl->heightMap.get() == picture.get())
+    return;
+  _impl->heightMap = std::move(picture);
+  markDirty();
+  notifyPropertyChanged("heightMap");
+}
+
+float PhCollisionShapeResource::middle() const { return _impl->middle; }
+
+void PhCollisionShapeResource::setMiddle(float level) {
+  if (_impl->middle == level)
+    return;
+  _impl->middle = level;
+  markDirty();
+  notifyPropertyChanged("middle");
+}
+
 float PhCollisionShapeResource::simplifyError() const {
   return _impl->simplifyError;
 }
@@ -145,6 +191,27 @@ PhCollisionShapeResource::distanceField() const {
   return _impl->field.of(mesh, hull);
 }
 
+std::shared_ptr<const PhHeightField>
+PhCollisionShapeResource::heightField() const {
+  auto *picture = _impl->heightMap.get();
+  if (_impl->shapeType != PhCollisionShapeType::HeightField || !picture)
+    return nullptr;
+  const Impl::Ground now{picture->acquireImage(),
+                         {_impl->halfExtents.x(), _impl->halfExtents.z()},
+                         _impl->height,
+                         _impl->middle};
+  if (!now.picture)
+    return nullptr;
+  std::lock_guard<std::mutex> lock(_impl->groundMutex);
+  if (!(_impl->groundOf == now)) {
+    _impl->ground = PhHeightField::read(
+        *now.picture, now.half, now.height, now.middle,
+        picture->isLive() ? kMostMovingCorners : kMostCorners);
+    _impl->groundOf = now;
+  }
+  return _impl->ground;
+}
+
 PH_REGISTRATION {
   PhEnum<PhCollisionShapeType>("CollisionShapeType")
       .module("Resource")
@@ -171,6 +238,26 @@ PH_REGISTRATION {
                 &PhCollisionShapeResource::setRadius)
       .property("height", &PhCollisionShapeResource::height,
                 &PhCollisionShapeResource::setHeight)
+      .property("heightMap", &PhCollisionShapeResource::heightMap,
+                &PhCollisionShapeResource::setHeightMap)
+      .meta(PhMeta::EditorVisibleWhen, "shapeType")
+      .meta(PhMeta::EditorVisibleEquals, "HeightField")
+      .meta(PhMeta::Description,
+            "How bright it is says how high the ground is, over the Half "
+            "Extents along x and z: white is the Height above black. A plane "
+            "as large with a Displace of this picture and that amount looks "
+            "the same. One the processor can read: a file or a camera, and "
+            "not one that is drawn. Particles and smoke meet it; rigid bodies "
+            "do not yet.")
+      .property("middle", &PhCollisionShapeResource::middle,
+                &PhCollisionShapeResource::setMiddle)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::EditorVisibleWhen, "shapeType")
+      .meta(PhMeta::EditorVisibleEquals, "HeightField")
+      .meta(PhMeta::Description,
+            "How bright the picture is where the ground is at the node.")
       .property("mesh", &PhCollisionShapeResource::mesh,
                 &PhCollisionShapeResource::setMesh)
       .meta(PhMeta::NoLease)

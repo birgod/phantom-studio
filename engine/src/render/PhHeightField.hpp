@@ -1,0 +1,34 @@
+#pragma once
+
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+class PhImage;
+
+// How high the ground is over a rectangle, at the corners of a grid: what
+// particles and smoke meet a height field by. It is solid below, without end,
+// and nothing beyond its sides. In metres, y being up.
+struct PH_API PhHeightField {
+  PhVector2f half{0.5f, 0.5f}; // of the rectangle, along x and z
+  uint32_t columns = 0;        // corners along x, two at least, and along z
+  uint32_t rows = 0;
+  std::vector<float> values; // from -x and -z on; x runs fastest
+  // How far it is from the ground at least, as a part of how far down it is.
+  float least = 1.0f;
+
+  // Half of a box round it and round its own (0, 0, 0).
+  PhVector3f reach() const;
+
+  // `height` is how much higher white is than black, and `middle` how bright
+  // it is at y = 0. The picture lies as on a plane mesh that large: this is
+  // where Displace has that one's points. No more than `most` corners each way.
+  // Null for a picture that is not there.
+  static std::shared_ptr<const PhHeightField> read(const PhImage &picture,
+                                                   const PhVector2f &half,
+                                                   float height, float middle,
+                                                   uint32_t most);
+};

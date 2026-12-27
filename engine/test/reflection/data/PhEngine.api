@@ -3721,7 +3721,9 @@ type Resource.CollisionShapeResource : Resource
   constructor()
   property halfExtents: Vector3f
   property height: float
+  property heightMap: Ref<TextureResource>
   property mesh: Ref<Mesh3dResource>
+  property middle: float
   property radius: float
   property shapeType: CollisionShapeType
   property simplifyError: float

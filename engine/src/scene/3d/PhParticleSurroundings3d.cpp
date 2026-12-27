@@ -1,6 +1,7 @@
 #include "scene/3d/PhParticleSurroundings3d.hpp"
 
 #include "render/PhDistanceField.hpp"
+#include "render/PhHeightField.hpp"
 #include "resource/3d/PhCollisionShapeResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/PhParticleForceComponent3d.hpp"
@@ -68,7 +69,12 @@ void collectColliders(
       collider.size = collider.field->reach();
       break;
     case PhCollisionShapeType::HeightField:
-      continue;
+      collider.shape = Shape::Heights;
+      collider.heights = given->heightField();
+      if (!collider.heights)
+        continue;
+      collider.size = collider.heights->reach();
+      break;
     }
     collider.id = std::hash<std::string>{}(component->id());
     // A node's scale does not reach its shape, as in the physics.
