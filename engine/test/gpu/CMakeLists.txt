@@ -1220,6 +1220,14 @@ set_target_properties(PhWipeLayerRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhWipeLayerRenderTest PROPERTIES ${PH_GPU_TEST})
+add_executable(PhShineLayerRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShineLayerRenderTest.cpp)
+target_link_libraries(PhShineLayerRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhShineLayerRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhShineLayerRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhTemporalAntialiasRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTemporalAntialiasRenderTest.cpp)
 target_link_libraries(PhTemporalAntialiasRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

@@ -16,12 +16,17 @@ cbuffer MixBlock : register(b0, space3)
 {
     int4 how;     // PhPictureMix::Matte, PhVectorCanvas2d::Blend, z: 1 when all
                   // of them hold linear light, w: how many wipes there are
-    float4 share; // x: opacity
+    float4 share; // x: opacity, y: how many shines there are
     // Of each wipe (PhPictureMix::Wipe) four: x and y from its middle by a
     // pixel's, with its progress and its softness behind them; its direction,
     // as long as makes one of its way, the same of a circle's radius, how many
     // bands there are; its kind, and 1 when it is reversed and when it leaves.
     float4 wipes[16];
+    // Of each shine (PhPictureMix::Shine) four: the first two as a wipe's, with
+    // how far along its way its middle is and half of how wide it is behind
+    // them; its direction as a wipe's, how soft it is, and how much darker it is
+    // beside it; its colour, a signal.
+    float4 shines[16];
 };
 
 static const int kMiddle = 1;
@@ -110,6 +115,21 @@ float wiped(int index, float2 pixel)
     return as.z > 0.5 ? 1.0 - share : share;
 }
 
+// The colour of a pixel, a signal, with the light of a shine on it.
+float3 lit(int index, float2 pixel, float3 signal)
+{
+    const float4 toX = shines[index * 4], toY = shines[index * 4 + 1];
+    const float4 way = shines[index * 4 + 2], light = shines[index * 4 + 3];
+    const float2 at = float2(dot(toX.xyz, float3(pixel, 1.0)),
+                             dot(toY.xyz, float3(pixel, 1.0)));
+    const float away = abs(dot(at, way.xy) + 0.5 - toX.w);
+    const float wide = max(length(way.x * toX.xy + way.y * toY.xy), 1e-5);
+    const float share = smoothstep(
+        0.0, 1.0,
+        (toY.w + 0.5 * wide - away) / max(toY.w * way.z, wide));
+    return signal * (1.0 - way.w * (1.0 - share)) + light.rgb * share;
+}
+
 struct Input
 {
     float2 uv : TEXCOORD0;
@@ -124,6 +144,17 @@ float4 main(Input input) : SV_Target
         color *= shareLeft(matte.Load(at));
     for (int i = 0; i < how.w; ++i)
         color *= wiped(i, input.position.xy);
+    const int lights = (int)share.y;
+    if (lights > 0 && color.a > 0.0)
+    {
+        float3 signal = heldToSignal(straight(color), how.z != 0);
+        for (int j = 0; j < lights; ++j)
+            signal = lit(j, input.position.xy, signal);
+        // Past white there is only something where it holds light.
+        if (how.z == 0)
+            signal = saturate(signal);
+        color.rgb = signalToHeld(signal, how.z != 0) * min(color.a, 1.0);
+    }
 #ifdef PH_PICTURE_BLEND
     // What nothing lies on keeps its smooth edges.
     if (color.a <= 0.0 && max(color.r, max(color.g, color.b)) <= 0.0)

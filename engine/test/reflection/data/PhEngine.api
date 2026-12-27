@@ -7864,6 +7864,15 @@ type SceneComposite.ShapeWiggleLayerComponent : ShapeModifierLayerComponent
   property smooth: bool
   property spacing: float [px]
   property speed: float
+type SceneComposite.ShineLayerComponent : LayerComponent
+  constructor()
+  property angle: float [deg]
+  property color: Color
+  property dim: float
+  property intensity: float
+  property progress: float
+  property softness: float
+  property width: float
 type SceneComposite.SliderLayerComponent : NumberControlLayerComponent
   constructor()
 type SceneComposite.SolidColorLayerComponent : LayerComponent

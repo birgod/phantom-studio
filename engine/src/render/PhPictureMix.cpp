@@ -44,6 +44,7 @@ struct MixBlock {
   int32_t how[4];
   float share[4];
   float wipes[PhPictureMix::kMostWipes * 4][4];
+  float shines[PhPictureMix::kMostShines * 4][4];
 };
 // Must match picture_blur.frag.hlsl's BlurBlock.
 struct BlurBlock {
@@ -212,28 +213,40 @@ bool blurStep(PhGpuCommandBuffer &commands, PhGpuTexture &source,
   return pass(commands, Blurred, source, target, block);
 }
 
+void write(const PhPictureMix::Place &place, float (&into)[4][4]) {
+  for (int row = 0; row < 2; ++row)
+    for (int i = 0; i < 3; ++i)
+      into[row][i] = place[static_cast<size_t>(row * 3 + i)];
+}
+
+std::array<float, 2> directionOf(float degrees) {
+  const double turn = std::remainder(degrees, 360.0f) * std::numbers::pi / 180;
+  return {static_cast<float>(std::cos(turn)),
+          static_cast<float>(std::sin(turn))};
+}
+
+// That as long as makes one of the way from one side of it to the other.
+std::array<float, 2> wayOver(const PhPictureMix::Extent &extent,
+                             float degrees) {
+  const auto [x, y] = directionOf(degrees);
+  const float reach =
+      std::max(std::abs(x) * extent.width + std::abs(y) * extent.height, 1e-6f);
+  return {x / reach, y / reach};
+}
+
 // As the shader has it: how far along its way a place is, by its distance from
 // the middle.
 void write(const PhPictureMix::Wipe &wipe, float (&into)[4][4]) {
   using Kind = PhPictureMix::Wipe::Kind;
-  for (int row = 0; row < 2; ++row)
-    for (int i = 0; i < 3; ++i)
-      into[row][i] = wipe.place[static_cast<size_t>(row * 3 + i)];
+  write(wipe.place, into);
   into[0][3] = std::clamp(wipe.progress, 0.0f, 1.0f);
   into[1][3] = std::clamp(wipe.softness, 0.0f, 1.0f);
-  const double turn =
-      std::remainder(wipe.angle, 360.0f) * std::numbers::pi / 180;
-  auto x = static_cast<float>(std::cos(turn));
-  auto y = static_cast<float>(std::sin(turn));
+  const bool isAlong = wipe.kind == Kind::Straight || wipe.kind == Kind::Middle;
+  const auto [x, y] =
+      isAlong ? wayOver(wipe, wipe.angle) : directionOf(wipe.angle);
   float around = 0.0f;
   if (wipe.kind == Kind::Iris)
     around = 2.0f / std::max(std::hypot(wipe.width, wipe.height), 1e-6f);
-  if (wipe.kind == Kind::Straight || wipe.kind == Kind::Middle) {
-    const float reach =
-        std::max(std::abs(x) * wipe.width + std::abs(y) * wipe.height, 1e-6f);
-    x /= reach;
-    y /= reach;
-  }
   into[2][0] = x;
   into[2][1] = y;
   into[2][2] = around;
@@ -241,6 +254,36 @@ void write(const PhPictureMix::Wipe &wipe, float (&into)[4][4]) {
   into[3][0] = static_cast<float>(wipe.kind);
   into[3][1] = wipe.isReversed ? 1.0f : 0.0f;
   into[3][2] = wipe.isLeaving ? 1.0f : 0.0f;
+}
+
+void write(const PhPictureMix::Shine &shine, float (&into)[4][4]) {
+  write(shine.place, into);
+  const float progress = std::clamp(shine.progress, 0.0f, 1.0f);
+  const float band = std::clamp(shine.band, 0.0f, 1.0f);
+  into[0][3] = progress * (1.0f + band) - 0.5f * band;
+  into[1][3] = 0.5f * band;
+  const auto [x, y] = wayOver(shine, shine.angle);
+  into[2][0] = x;
+  into[2][1] = y;
+  into[2][2] = std::clamp(shine.softness, 0.0f, 1.0f);
+  // It gets darker in the first part of the way, and light again in the last.
+  constexpr float kPart = 0.25f;
+  const float t = std::min({progress / kPart, (1.0f - progress) / kPart, 1.0f});
+  into[2][3] = std::clamp(shine.dim, 0.0f, 1.0f) * t * t * (3.0f - 2.0f * t);
+  into[3][0] = shine.color.r;
+  into[3][1] = shine.color.g;
+  into[3][2] = shine.color.b;
+}
+
+template <typename Each>
+size_t writeAll(std::span<const Each> from, size_t most, float (*into)[4]) {
+  const size_t count = std::min(from.size(), most);
+  for (size_t i = 0; i < count; ++i) {
+    float rows[4][4]{};
+    write(from[i], rows);
+    std::copy_n(&rows[0][0], 16, &into[i * 4][0]);
+  }
+  return count;
 }
 
 } // namespace
@@ -266,17 +309,16 @@ bool PhPictureMix::draw(PhGpuCommandBuffer &commands, const Mix &mix,
                                *tools.sampler);
   if (reads)
     commands.bindFragmentSampler(2, *mix.under, *tools.sampler);
-  const size_t wipes = std::min(mix.wipes.size(), kMostWipes);
-  MixBlock block{
-      {static_cast<int32_t>(mix.matteMode), static_cast<int32_t>(mix.blend),
-       phHoldsLinearLight(format) ? 1 : 0, static_cast<int32_t>(wipes)},
-      {std::clamp(mix.opacity, 0.0f, 1.0f), 0.0f, 0.0f, 0.0f},
-      {}};
-  for (size_t i = 0; i < wipes; ++i) {
-    float rows[4][4]{};
-    write(mix.wipes[i], rows);
-    std::copy_n(&rows[0][0], 16, &block.wipes[i * 4][0]);
-  }
+  MixBlock block{{static_cast<int32_t>(mix.matteMode),
+                  static_cast<int32_t>(mix.blend),
+                  phHoldsLinearLight(format) ? 1 : 0, 0},
+                 {std::clamp(mix.opacity, 0.0f, 1.0f), 0.0f, 0.0f, 0.0f},
+                 {},
+                 {}};
+  block.how[3] =
+      static_cast<int32_t>(writeAll(mix.wipes, kMostWipes, block.wipes));
+  block.share[1] =
+      static_cast<float>(writeAll(mix.shines, kMostShines, block.shines));
   commands.pushFragmentUniformData(0, bytesOf(block));
   commands.draw(3);
   return true;

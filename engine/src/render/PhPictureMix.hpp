@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhColor.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhVectorCanvas2d.hpp"
@@ -30,9 +31,18 @@ PH_API bool readsUnder(Blend blend);
 // and 1, by the first three for x and by the others for y, in pixels of both.
 using Place = std::array<float, 6>;
 
+// What something goes over on its way.
+struct Extent {
+  // From a pixel to how far that is from the middle of it, in any unit, Y up;
+  // and how large it is.
+  Place place{1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+  float width = 1.0f;
+  float height = 1.0f;
+};
+
 // An edge on its way over a picture: what it has passed is there, or is gone.
 // Its numbers are the shader's (picture_mix.frag.hlsl).
-struct Wipe {
+struct Wipe : Extent {
   enum class Kind : uint8_t {
     Straight, // from one side to the other
     Middle,   // two, from the middle to both sides
@@ -40,11 +50,6 @@ struct Wipe {
     Clock,    // a hand that goes round, to the right
   };
   Kind kind = Kind::Straight;
-  // From a pixel to how far that is from the middle of what is wiped, in any
-  // unit, Y up; and how large that is.
-  Place place{1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
-  float width = 1.0f;
-  float height = 1.0f;
   // Which way it goes, or where a Clock begins, in degrees counterclockwise
   // from the right.
   float angle = 0.0f;
@@ -56,6 +61,20 @@ struct Wipe {
 };
 constexpr size_t kMostWipes = 4;
 
+// A band of light on its way over a picture, on what there is of it.
+struct Shine : Extent {
+  // Which way it goes, in degrees counterclockwise from the right.
+  float angle = 0.0f;
+  // 0..1: from right before the picture to right behind it.
+  float progress = 0.0f;
+  float band = 0.3f;     // how wide it is, 1 being all of the way
+  float softness = 1.0f; // 0..1: all of it
+  // Added to the picture, as a signal, and may be past white.
+  PhColor color{1.0f, 1.0f, 1.0f, 1.0f};
+  float dim = 0.0f; // 0..1: how much darker it is beside it, while it goes
+};
+constexpr size_t kMostShines = 4;
+
 struct Mix {
   PhGpuTexture *picture = nullptr;
   float opacity = 1.0f;
@@ -64,6 +83,7 @@ struct Mix {
   PhGpuTexture *matte = nullptr; // for any but None
   PhGpuTexture *under = nullptr; // for one that readsUnder()
   std::span<const Wipe> wipes;   // the first kMostWipes of them
+  std::span<const Shine> shines; // the first kMostShines of them
 };
 
 // Into the open pass, whose viewport is all of its target. False when it was
