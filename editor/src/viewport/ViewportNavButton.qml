@@ -36,14 +36,10 @@ Rectangle {
         text: root.toolTip
     }
 
-    Image {
+    PhIcon {
         anchors.centerIn: parent
-        sourceSize: Qt.size(16, 16)
-        smooth: true
-        source: "image://phicon/" + root.icon + "?color="
-                + encodeURIComponent(root.dragging
-                                     ? theme.color.viewport.textChecked
-                                     : theme.color.viewport.text)
+        name: root.icon
+        color: root.dragging ? theme.color.viewport.textChecked : theme.color.viewport.text
     }
 
     MouseArea {

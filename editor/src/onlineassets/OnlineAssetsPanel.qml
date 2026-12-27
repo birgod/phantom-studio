@@ -109,11 +109,11 @@ Rectangle {
                 visible: onlineAssetsModel.settingsSection !== ""
                 toolTip: qsTr("The account for %1, in the settings").arg(onlineAssetsModel.source)
                 onClicked: editorState.requestSettings(onlineAssetsModel.settingsSection)
-                Image {
+                PhIcon {
                     anchors.centerIn: parent
-                    width: 14; height: 14
-                    sourceSize: Qt.size(28, 28)
-                    source: "image://phicon/settings?color=%23cccccc"
+                    name: "settings"
+                    color: theme.color.iconActive
+                    size: 14
                 }
             }
 
@@ -125,13 +125,13 @@ Rectangle {
                 placeholderText: qsTr("Search %1").arg(onlineAssetsModel.source)
                 text: onlineAssetsModel.search
                 onTextEdited: onlineAssetsModel.search = text
-                Image {
+                PhIcon {
                     objectName: "searchIcon"
                     anchors { right: parent.right; rightMargin: 6
                               verticalCenter: parent.verticalCenter }
-                    width: 14; height: 14
-                    sourceSize: Qt.size(28, 28)
-                    source: "image://phicon/search?color=%23777777"
+                    name: "search"
+                    color: theme.color.iconMuted
+                    size: 14
                 }
             }
             PhBusyIndicator {
@@ -336,13 +336,13 @@ Rectangle {
                             smooth: true
                             mipmap: true
                         }
-                        Image {
+                        PhIcon {
                             objectName: "protected"
                             anchors { top: parent.top; right: parent.right; margins: 5 }
-                            width: 14; height: 14
-                            sourceSize: Qt.size(28, 28)
                             visible: tile.isProtected
-                            source: "image://phicon/lock?color=%23e0b050"
+                            name: "lock"
+                            color: theme.color.warning
+                            size: 14
                         }
                         Rectangle {
                             objectName: "inProject"
@@ -353,11 +353,11 @@ Rectangle {
                             // Seen on any picture, whatever the theme.
                             color: "#2f9e54"
                             border { width: 1; color: "#f0f0f0" }
-                            Image {
+                            PhIcon {
                                 anchors.centerIn: parent
-                                width: 12; height: 12
-                                sourceSize: Qt.size(24, 24)
-                                source: "image://phicon/check?color=%23ffffff"
+                                name: "check"
+                                color: "#ffffff"
+                                size: 12
                             }
                         }
                         PhLicenseBadge {

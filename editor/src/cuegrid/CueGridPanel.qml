@@ -149,11 +149,11 @@ Rectangle {
         signal pressed()
         width: 24
         height: parent ? parent.height : 24
-        Image {
+        PhIcon {
             anchors.centerIn: parent
-            sourceSize: Qt.size(13, 13)
-            source: "image://phicon/" + (launch.isStop ? "player-stop" : "player-play")
-                    + "?color=" + encodeURIComponent(String(launchArea.containsMouse ? theme.color.textBright : launch.tint))
+            name: launch.isStop ? "player-stop" : "player-play"
+            color: launchArea.containsMouse ? theme.color.textBright : launch.tint
+            size: 13
         }
         MouseArea {
             id: launchArea

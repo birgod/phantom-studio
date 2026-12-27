@@ -238,7 +238,8 @@ ColumnLayout {
             anchors.margins: 2
             width: 20
             height: 20
-            text: "+"
+            iconName: "plus"
+            icon.width: 12; icon.height: 12; padding: 0
             focusPolicy: Qt.NoFocus
             onClicked: {
                 if (root.isPicking) {

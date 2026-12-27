@@ -69,7 +69,7 @@ ColumnLayout {
         visible: field.canMove
         enabled: from > 0
         opacity: enabled ? 1 : 0.3
-        text: "\u2191"; font.pixelSize: theme.font.size.normal
+        iconName: "arrow-up"; icon.width: 12; icon.height: 12; padding: 0
         toolTip: qsTr("Move Up")
         implicitWidth: 18; implicitHeight: 18
         onClicked: field.doMove(from, from - 1)
@@ -100,7 +100,8 @@ ColumnLayout {
                 PhToolButton {
                     objectName: "removeRow"
                     visible: field.canRemove
-                    text: "×"; font.pixelSize: theme.font.size.normal
+                    iconName: "x"; icon.width: 12; icon.height: 12; padding: 0
+                    toolTip: qsTr("Remove")
                     implicitWidth: 18; implicitHeight: 18
                     onClicked: field.doRemove(record.index)
                 }
@@ -185,7 +186,8 @@ ColumnLayout {
             MoveButton { from: row.index }
             PhToolButton {
                 visible: field.canRemove
-                text: "×"; font.pixelSize: theme.font.size.normal
+                iconName: "x"; icon.width: 12; icon.height: 12; padding: 0
+                toolTip: qsTr("Remove")
                 implicitWidth: 18; implicitHeight: 18
                 onClicked: field.doRemove(row.index)
             }
@@ -299,7 +301,8 @@ ColumnLayout {
         Item { Layout.fillWidth: true }
         PhToolButton {
             visible: field.canAdd
-            text: "+ Add"; font.pixelSize: theme.font.size.small
+            iconName: "plus"; icon.width: 12; icon.height: 12; padding: 0; horizontalPadding: 4
+            text: "Add"; font.pixelSize: theme.font.size.small
             implicitHeight: 18
             onClicked: field.doAppend()
         }

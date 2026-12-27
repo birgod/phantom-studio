@@ -190,10 +190,11 @@ RowLayout {
             }
             width: 22; radius: 2
             color: revealArea.containsMouse ? theme.color.control.hover : "transparent"
-            Image {
+            PhIcon {
                 anchors.centerIn: parent
-                source: "image://phicon/target?color=%23999999"
-                sourceSize: Qt.size(12, 12)
+                name: "target"
+                color: theme.color.textMuted
+                size: 12
             }
             MouseArea {
                 id: revealArea
@@ -212,10 +213,11 @@ RowLayout {
             }
             width: 22; radius: 2
             color: newArea.containsMouse ? theme.color.control.hover : "transparent"
-            Image {
+            PhIcon {
                 anchors.centerIn: parent
-                source: "image://phicon/plus?color=%23999999"
-                sourceSize: Qt.size(12, 12)
+                name: "plus"
+                color: theme.color.textMuted
+                size: 12
             }
             MouseArea {
                 id: newArea
@@ -231,10 +233,11 @@ RowLayout {
             anchors { right: parent.right; top: parent.top; bottom: parent.bottom; margins: 1 }
             width: 22; radius: 2
             color: searchArea.containsMouse ? theme.color.control.hover : "transparent"
-            Image {
+            PhIcon {
                 anchors.centerIn: parent
-                source: "image://phicon/search?color=%23999999"
-                sourceSize: Qt.size(12, 12)
+                name: "search"
+                color: theme.color.textMuted
+                size: 12
             }
             MouseArea {
                 id: searchArea

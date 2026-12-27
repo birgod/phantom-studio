@@ -140,13 +140,11 @@ DropArea {
             id: pillRow
             anchors.centerIn: parent
             spacing: 6
-            Image {
+            PhIcon {
                 anchors.verticalCenter: parent.verticalCenter
-                width: 14; height: 14
-                sourceSize.width: 14; sourceSize.height: 14
-                smooth: true
-                source: "image://phicon/" + (zone.acceptable ? zone.acceptIcon : "circle-x")
-                        + "?color=" + encodeURIComponent(pill.edge.toString())
+                name: zone.acceptable ? zone.acceptIcon : "circle-x"
+                color: pill.edge
+                size: 14
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter

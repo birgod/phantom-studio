@@ -76,17 +76,14 @@ TEST(PhIconProviderTest, WhatIsNotAnIconIsToldApart) {
 
 // One that is named and not bundled shows as nothing.
 TEST(PhIconProviderTest, EveryIconThePanelsNameIsBundled) {
-  static const QRegularExpression named(
-      R"re(^\s*(?:property string )?(?:iconName|icon|shape)\s*:([^;]*))re");
-  static const QRegularExpression inUrl(R"re("image://phicon/([^"?]+)["?])re");
-  static const QRegularExpression compared(R"re([!=]==?\s*"[^"]*")re");
-  static const QRegularExpression text(R"re("([^".][^"]*)")re");
+  // What a name is chosen from goes on in lines that begin with the choice.
+  const QString value = R"re(((?:[^;\n]|\n\s*[:?])*))re";
+  const QRegularExpression onButton(R"re(\b(?:iconName|icon|shape)\s*:)re" +
+                                    value);
+  const QRegularExpression inIcon(R"re(Icon \{[^{}]*?\bname\s*:)re" + value);
+  const QRegularExpression noName(R"re([!=]==?\s*"[^"]*"|"")re");
+  const QRegularExpression text(R"re("([a-z][^"]*)")re");
   int found = 0;
-  const auto check = [&found](const QString &name, const QString &where) {
-    ++found;
-    EXPECT_TRUE(PhIconProvider::isIcon(name))
-        << where.toStdString() << " names '" << name.toStdString() << "'";
-  };
   for (const char *root : {":/src", ":/qt/qml/PhantomEditor"}) {
     QDirIterator files(root, {"*.qml"}, QDir::Files,
                        QDirIterator::Subdirectories);
@@ -95,14 +92,19 @@ TEST(PhIconProviderTest, EveryIconThePanelsNameIsBundled) {
       QFile file(path);
       ASSERT_TRUE(file.open(QIODevice::ReadOnly));
       const QString source = QString::fromUtf8(file.readAll());
-      for (const auto &url : inUrl.globalMatch(source))
-        check(url.captured(1), path);
-      for (const QString &line : source.split('\n'))
-        if (const auto match = named.match(line); match.hasMatch())
+      if (path.startsWith(":/src"))
+        EXPECT_FALSE(source.contains("image://phicon"))
+            << path.toStdString() << " writes out what PhIcon does";
+      for (const auto *form : {&onButton, &inIcon})
+        for (const auto &named : form->globalMatch(source))
           for (const auto &name :
-               text.globalMatch(match.captured(1).remove(compared)))
-            check(name.captured(1), path);
+               text.globalMatch(named.captured(1).remove(noName))) {
+            ++found;
+            EXPECT_TRUE(PhIconProvider::isIcon(name.captured(1)))
+                << path.toStdString() << " names '"
+                << name.captured(1).toStdString() << "'";
+          }
     }
   }
-  EXPECT_GT(found, 50) << "the files were not read";
+  EXPECT_GT(found, 100) << "the files were not read";
 }

@@ -256,8 +256,9 @@ Rectangle {
     function iconName(m)    { return m.icon ?? "" }
     function badgeText(m)   { return m.badge ?? "FILE" }
 
-    function iconColorArg(m) {
-        return m.assetType === "parent" ? "%23888888" : "%23ffffff"
+    // On the swatch of its type, which is as dark in every theme.
+    function iconColor(m) {
+        return m.assetType === "parent" ? "#888888" : "#ffffff"
     }
 
     // Plain folders and the ".." parent entry are not draggable; assets and
@@ -425,13 +426,13 @@ Rectangle {
                 // Debounced: each keystroke restarts the timer; the model
                 // rebuild (which prunes to matches) runs once typing settles.
                 onTextChanged: searchDebounce.restart()
-                Image {
+                PhIcon {
                     anchors.right: parent.right
                     anchors.rightMargin: 6
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 14; height: 14; smooth: true
-                    sourceSize.width: 14; sourceSize.height: 14
-                    source: "image://phicon/search?color=%23777777"
+                    name: "search"
+                    color: theme.color.iconMuted
+                    size: 14
                 }
             }
         }
@@ -591,17 +592,14 @@ Rectangle {
                     }
 
                     // Expand/collapse chevron.
-                    Image {
+                    PhIcon {
                         id: chevron
                         x: 4 + depth * 14
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 12; height: 12
                         visible: hasChildren
-                        smooth: true
-                        sourceSize.width: 12; sourceSize.height: 12
-                        source: "image://phicon/"
-                                + (expanded ? "chevron-down" : "chevron-right")
-                                + "?color=%23999999"
+                        name: expanded ? "chevron-down" : "chevron-right"
+                        color: theme.color.textMuted
+                        size: 12
                     }
 
                     // Type swatch + icon (mirrors the grid's swatch, scaled down).
@@ -622,15 +620,13 @@ Rectangle {
                             asynchronous: true
                             cache: true
                         }
-                        Image {
+                        PhIcon {
                             anchors.centerIn: parent
                             visible: (model.thumbnailUrl ?? "").length === 0
                                      && assetPanel.iconName(model) !== ""
-                            smooth: true
-                            sourceSize.width: 12
-                            sourceSize.height: 12
-                            source: "image://phicon/" + assetPanel.iconName(model)
-                                    + "?color=" + assetPanel.iconColorArg(model)
+                            name: assetPanel.iconName(model)
+                            color: assetPanel.iconColor(model)
+                            size: 12
                         }
                         // Only the badge can outgrow the swatch, so only it is
                         // clipped. A clip on the swatch itself gives every row
@@ -915,15 +911,13 @@ Rectangle {
                             }
                             // Typed assets: icon when no thumbnail is available
                             // (shared with the outliner's scene icons).
-                            Image {
+                            PhIcon {
                                 anchors.centerIn: parent
                                 visible: assetDelegate.icon !== ""
                                          && (model.thumbnailUrl ?? "").length === 0
-                                smooth: true
-                                sourceSize.width: Math.round(assetPanel.cellW * 0.26)
-                                sourceSize.height: Math.round(assetPanel.cellW * 0.26)
-                                source: "image://phicon/" + assetDelegate.icon
-                                        + "?color=" + assetPanel.iconColorArg(model)
+                                name: assetDelegate.icon
+                                color: assetPanel.iconColor(model)
+                                size: Math.round(assetPanel.cellW * 0.26)
                             }
                             PhLicenseBadge {
                                 objectName: "licenseBadge"
@@ -1120,13 +1114,11 @@ Rectangle {
                     id: importRow
                     anchors.centerIn: parent
                     spacing: 6
-                    Image {
+                    PhIcon {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 14; height: 14
-                        sourceSize.width: 14; sourceSize.height: 14
-                        smooth: true
-                        source: "image://phicon/folder?color="
-                                + encodeURIComponent(theme.color.drop.accept.toString())
+                        name: "folder"
+                        color: theme.color.drop.accept
+                        size: 14
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -1178,14 +1170,14 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 4
 
-            PhToolButton { text: "+"; font.pixelSize: theme.font.size.medium; implicitWidth: 22; implicitHeight: 22
+            PhToolButton { iconName: "plus"; implicitWidth: 22; implicitHeight: 22
                 toolTip: "New asset..."
                 // In tree mode create into the selected folder (or the selected
                 // asset's folder); in grid mode use the displayed folder.
                 onClicked: assetModel.showCreateAssetMenu(
                                assetPanel.gridMode ? "" : assetPanel.selectedTreePath)
             }
-            PhToolButton { text: "↓"; font.pixelSize: theme.font.size.medium; implicitWidth: 22; implicitHeight: 22
+            PhToolButton { iconName: "file-import"; implicitWidth: 22; implicitHeight: 22
                 toolTip: "Import file..."
                 onClicked: assetModel.importFileInteractive()
             }
@@ -1193,8 +1185,8 @@ Rectangle {
             // Sort: shows the current criterion + direction, opens the menu.
             PhToolButton {
                 readonly property var keyNames: ["Name", "Type", "Date"]
-                text: (keyNames[assetModel.sortKey] ?? "Name")
-                      + (assetModel.sortAscending ? "  ↑" : "  ↓")
+                text: keyNames[assetModel.sortKey] ?? "Name"
+                iconName: assetModel.sortAscending ? "sort-ascending" : "sort-descending"
                 font.pixelSize: theme.font.size.small; implicitHeight: 22
                 toolTip: "Sort"
                 onClicked: assetModel.showSortMenu()
@@ -1202,11 +1194,11 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Image {
-                width: 14; height: 14; smooth: true
-                sourceSize.width: 14; sourceSize.height: 14
+            PhIcon {
                 opacity: assetPanel.gridMode ? 0.5 : 1.0
-                source: "image://phicon/sitemap?color=%23cccccc"
+                name: "sitemap"
+                color: theme.color.iconActive
+                size: 14
             }
             PhSlider {
                 id: zoomSlider
@@ -1216,11 +1208,11 @@ Rectangle {
                 value: assetModel.viewZoom
                 onMoved: assetModel.viewZoom = value
             }
-            Image {
-                width: 14; height: 14; smooth: true
-                sourceSize.width: 14; sourceSize.height: 14
+            PhIcon {
                 opacity: assetPanel.gridMode ? 1.0 : 0.5
-                source: "image://phicon/layout-board-split?color=%23cccccc"
+                name: "layout-board-split"
+                color: theme.color.iconActive
+                size: 14
             }
         }
     }

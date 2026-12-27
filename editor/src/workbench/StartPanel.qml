@@ -93,11 +93,10 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
-                Image {
+                PhIcon {
                     Layout.alignment: Qt.AlignTop
-                    sourceSize: Qt.size(16, 16)
-                    source: "image://phicon/info-circle?color="
-                            + encodeURIComponent(theme.color.home.itemSubtext)
+                    name: "info-circle"
+                    color: theme.color.home.itemSubtext
                 }
                 Text {
                     Layout.fillWidth: true
@@ -128,10 +127,11 @@ Rectangle {
         implicitHeight: size
         radius: theme.metric.radiusLarge
         color: Qt.rgba(tint.r, tint.g, tint.b, 0.16)
-        Image {
+        PhIcon {
             anchors.centerIn: parent
-            sourceSize: Qt.size(parent.size * 0.55, parent.size * 0.55)
-            source: "image://phicon/" + parent.icon + "?color=" + encodeURIComponent(parent.tint)
+            name: parent.icon
+            color: parent.tint
+            size: parent.size * 0.55
         }
     }
 

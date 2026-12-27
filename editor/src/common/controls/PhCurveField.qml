@@ -370,8 +370,8 @@ ColumnLayout {
             onEditBegin: root.editBegin()
             onEditEnd: root.editEnd()
         }
-        PhToolButton { text: "+"; toolTip: qsTr("Add a key"); onClicked: root.add() }
-        PhToolButton { text: "\u2212"; toolTip: qsTr("Remove the chosen key (Delete)")
+        PhToolButton { iconName: "plus"; toolTip: qsTr("Add a key"); onClicked: root.add() }
+        PhToolButton { iconName: "minus"; toolTip: qsTr("Remove the chosen key (Delete)")
                        enabled: root.selectedKey !== null; onClicked: root.removeSelected() }
     }
 }

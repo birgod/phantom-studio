@@ -338,16 +338,13 @@ Rectangle {
                 rightPadding: 24
                 onTextChanged: outlinerModel.searchText = text
 
-                Image {
+                PhIcon {
                     anchors.right: parent.right
                     anchors.rightMargin: 6
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 14
-                    height: 14
-                    smooth: true
-                    sourceSize.width: 14
-                    sourceSize.height: 14
-                    source: "image://phicon/search?color=%23777777"
+                    name: "search"
+                    color: theme.color.iconMuted
+                    size: 14
                 }
             }
             PhToolButton {
@@ -361,15 +358,7 @@ Rectangle {
                     border.color: theme.color.border
                     radius: 3
                 }
-                contentItem: Image {
-                    fillMode: Image.Pad
-                    horizontalAlignment: Image.AlignHCenter
-                    verticalAlignment: Image.AlignVCenter
-                    smooth: true
-                    sourceSize.width: 16
-                    sourceSize.height: 16
-                    source: "image://phicon/filter?color=%23cccccc"
-                }
+                iconName: "filter"
             }
         }
 
@@ -537,19 +526,14 @@ Rectangle {
                              : nodeMouse.containsMouse ? theme.color.rowHover : "transparent"
                     }
 
-                    Image {
+                    PhIcon {
                         id: indicator
                         x: 4 + depth * 14
                         y: (parent.height - height) / 2
-                        width: 12
-                        height: 12
                         visible: hasChildren
-                        smooth: true
-                        sourceSize.width: 12
-                        sourceSize.height: 12
-                        source: "image://phicon/"
-                                + (expanded ? "chevron-down" : "chevron-right")
-                                + "?color=%23999999"
+                        name: expanded ? "chevron-down" : "chevron-right"
+                        color: theme.color.textMuted
+                        size: 12
                     }
 
                     PhRoundedFill {
@@ -561,16 +545,11 @@ Rectangle {
                         radius: 3
                         color: outlinerPanel.typeBadgeColor(model.sceneType)
                         opacity: (isScene ? 0.95 : 0.35) * dropOpacity
-                        Image {
+                        PhIcon {
                             anchors.centerIn: parent
-                            width: 12
-                            height: 12
-                            smooth: true
-                            sourceSize.width: 12
-                            sourceSize.height: 12
-                            source: "image://phicon/"
-                                    + outlinerPanel.itemIcon(model.itemKind, model.sceneType)
-                                    + "?color=%23ffffff"
+                            name: outlinerPanel.itemIcon(model.itemKind, model.sceneType)
+                            color: "#ffffff"
+                            size: 12
                         }
                     }
 
@@ -657,20 +636,14 @@ Rectangle {
                         opacity: (containsMouse || nodeMouse.containsMouse
                                   || lockedHier) ? 1.0 : 0.0
                         onClicked: model.locked = !model.locked
-                        Image {
+                        PhIcon {
                             anchors.centerIn: parent
-                            width: 14
-                            height: 14
-                            smooth: true
-                            sourceSize.width: 14
-                            sourceSize.height: 14
-                            source: "image://phicon/"
-                                    + (lockedHier ? "lock" : "lock-open")
-                                    + "?color=" + (inheritedLock
-                                        ? "%23666666"
-                                        : (lockedSelf
-                                            ? "%23e0b050"
-                                            : (lockToggle.containsMouse ? "%23ffffff" : "%23999999")))
+                            name: lockedHier ? "lock" : "lock-open"
+                            color: inheritedLock ? theme.color.textDisabled
+                                 : lockedSelf ? theme.color.warning
+                                 : lockToggle.containsMouse ? theme.color.textBright
+                                                            : theme.color.textMuted
+                            size: 14
                         }
                     }
 
@@ -692,18 +665,13 @@ Rectangle {
                         opacity: (containsMouse || nodeMouse.containsMouse
                                   || !model.active) ? 1.0 : 0.0
                         onClicked: model.active = !model.active
-                        Image {
+                        PhIcon {
                             anchors.centerIn: parent
-                            width: 14
-                            height: 14
-                            smooth: true
-                            sourceSize.width: 14
-                            sourceSize.height: 14
-                            source: "image://phicon/"
-                                    + (model.active ? "eye" : "eye-off")
-                                    + "?color=" + (model.active
-                                        ? (eyeToggle.containsMouse ? "%23ffffff" : "%23cccccc")
-                                        : "%23777777")
+                            name: model.active ? "eye" : "eye-off"
+                            color: !model.active ? theme.color.iconMuted
+                                 : eyeToggle.containsMouse ? theme.color.textBright
+                                                           : theme.color.iconActive
+                            size: 14
                         }
                     }
 

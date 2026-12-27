@@ -212,8 +212,8 @@ ColumnLayout {
             onEditBegin: root.editBegin()
             onEditEnd: root.editEnd()
         }
-        PhToolButton { text: "+"; toolTip: qsTr("Add a stop"); onClicked: root.add() }
-        PhToolButton { text: "\u2212"; toolTip: qsTr("Remove the chosen stop (Delete)")
+        PhToolButton { iconName: "plus"; toolTip: qsTr("Add a stop"); onClicked: root.add() }
+        PhToolButton { iconName: "minus"; toolTip: qsTr("Remove the chosen stop (Delete)")
                        enabled: root.selectedStop !== null; onClicked: root.removeSelected() }
     }
 }

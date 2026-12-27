@@ -70,10 +70,11 @@ Rectangle {
                 elide: Text.ElideRight
                 width: Math.min(implicitWidth, 140)
             }
-            Image {
+            PhIcon {
                 anchors.verticalCenter: parent.verticalCenter
-                sourceSize.width: 12; sourceSize.height: 12
-                source: "image://phicon/chevron-down?color=" + encodeURIComponent(theme.color.iconMuted)
+                name: "chevron-down"
+                color: theme.color.iconMuted
+                size: 12
             }
         }
     }
@@ -160,13 +161,12 @@ Rectangle {
                                 clip: true
                                 asynchronous: true
                             }
-                            Image {
+                            PhIcon {
                                 anchors.centerIn: parent
                                 visible: attachmentChip.modelData.preview === undefined
-                                sourceSize.width: 14; sourceSize.height: 14
-                                source: "image://phicon/"
-                                        + composer.attachmentIcon(attachmentChip.modelData.kind)
-                                        + "?color=" + encodeURIComponent(theme.color.icon)
+                                name: composer.attachmentIcon(attachmentChip.modelData.kind)
+                                color: theme.color.icon
+                                size: 14
                             }
                         }
 
@@ -189,12 +189,12 @@ Rectangle {
                             }
                         }
 
-                        Image {
+                        PhIcon {
                             anchors.verticalCenter: parent.verticalCenter
-                            sourceSize.width: 12; sourceSize.height: 12
-                            source: "image://phicon/x?color=" + encodeURIComponent(
-                                        removeArea.containsMouse ? theme.color.iconActive
-                                                                 : theme.color.iconMuted)
+                            name: "x"
+                            color: removeArea.containsMouse ? theme.color.iconActive
+                                 : theme.color.iconMuted
+                            size: 12
                             MouseArea {
                                 id: removeArea
                                 anchors.fill: parent
@@ -227,10 +227,11 @@ Rectangle {
                 x: 5
                 spacing: 4
 
-                Image {
+                PhIcon {
                     anchors.verticalCenter: parent.verticalCenter
-                    sourceSize.width: 12; sourceSize.height: 12
-                    source: "image://phicon/at?color=" + encodeURIComponent(theme.color.iconMuted)
+                    name: "at"
+                    color: theme.color.iconMuted
+                    size: 12
                 }
                 PhLabel {
                     anchors.verticalCenter: parent.verticalCenter
@@ -239,11 +240,12 @@ Rectangle {
                     color: theme.color.textMuted
                     font.pixelSize: theme.font.size.small
                 }
-                Image {
+                PhIcon {
                     anchors.verticalCenter: parent.verticalCenter
-                    sourceSize.width: 12; sourceSize.height: 12
-                    source: "image://phicon/x?color=" + encodeURIComponent(
-                                dismissArea.containsMouse ? theme.color.iconActive : theme.color.iconMuted)
+                    name: "x"
+                    color: dismissArea.containsMouse ? theme.color.iconActive
+                         : theme.color.iconMuted
+                    size: 12
                     MouseArea {
                         id: dismissArea
                         anchors.fill: parent
@@ -302,12 +304,8 @@ Rectangle {
                 Layout.minimumWidth: implicitWidth
                 toolTip: "Attach files (or drop them here, or paste an image)"
                 onClicked: agentModel.attachFromDialog()
-                contentItem: Image {
-                    fillMode: Image.Pad
-                    sourceSize.width: 14; sourceSize.height: 14
-                    source: "image://phicon/paperclip?color="
-                            + encodeURIComponent(theme.color.icon)
-                }
+                iconName: "paperclip"
+                icon.width: 14; icon.height: 14
             }
 
             Chooser {
@@ -369,13 +367,9 @@ Rectangle {
                          : sendButton.hovered ? theme.color.control.primaryHover
                          : theme.color.control.primary
                 }
-                contentItem: Image {
-                    fillMode: Image.Pad
-                    sourceSize.width: 14; sourceSize.height: 14
-                    source: "image://phicon/" + (agentModel.busy ? "player-stop" : "arrow-up")
-                            + "?color=" + encodeURIComponent(sendButton.enabled
-                                  ? theme.color.control.primaryText : theme.color.textDisabled)
-                }
+                iconName: agentModel.busy ? "player-stop" : "arrow-up"
+                icon.color: enabled ? theme.color.control.primaryText : theme.color.textDisabled
+                icon.width: 14; icon.height: 14
             }
         }
     }

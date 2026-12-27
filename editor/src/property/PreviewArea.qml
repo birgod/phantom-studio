@@ -48,9 +48,10 @@ Rectangle {
             anchors.fill: parent
             anchors.leftMargin: 8; anchors.rightMargin: 8
             spacing: 6
-            Image {
-                source: "image://phicon/" + (root.expanded ? "chevron-down" : "chevron-right") + "?color=%23888888"
-                sourceSize: Qt.size(12, 12)
+            PhIcon {
+                name: root.expanded ? "chevron-down" : "chevron-right"
+                color: theme.color.textSubtle
+                size: 12
             }
             Text { text: "Preview"; color: theme.color.text; font.pixelSize: theme.font.size.normal }
             Item { Layout.fillWidth: true }

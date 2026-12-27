@@ -169,7 +169,8 @@ ColumnLayout {
                 // must not be destroyed inside its own click handler.
                 PhToolButton {
                     Layout.preferredWidth: root.removeWidth
-                    text: "×"; font.pixelSize: theme.font.size.normal
+                    iconName: "x"; icon.width: 12; icon.height: 12; padding: 0
+                    toolTip: qsTr("Remove this bus")
                     implicitWidth: 18; implicitHeight: 18
                     onClicked: {
                         var i = row.index
@@ -309,7 +310,8 @@ ColumnLayout {
                 PhLabel { text: qsTr("ms"); color: theme.color.textMuted }
                 PhToolButton {
                     Layout.preferredWidth: root.removeWidth
-                    text: "×"; font.pixelSize: theme.font.size.normal
+                    iconName: "x"; icon.width: 12; icon.height: 12; padding: 0
+                    toolTip: qsTr("Remove this route")
                     implicitWidth: 18; implicitHeight: 18
                     onClicked: {
                         var row = route.index
@@ -420,7 +422,8 @@ ColumnLayout {
                 PhToolButton {
                     visible: !device.isMain
                     Layout.preferredWidth: root.removeWidth
-                    text: "×"; font.pixelSize: theme.font.size.normal
+                    iconName: "x"; icon.width: 12; icon.height: 12; padding: 0
+                    toolTip: qsTr("Remove this output")
                     implicitWidth: 18; implicitHeight: 18
                     onClicked: {
                         var name = device.modelData.name

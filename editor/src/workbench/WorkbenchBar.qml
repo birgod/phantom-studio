@@ -82,13 +82,12 @@ Rectangle {
             radius: 1
             color: theme.color.accent
         }
-        Image {
+        PhIcon {
             visible: button.icon !== ""
             anchors.centerIn: parent
-            sourceSize: Qt.size(20, 20)
-            source: button.icon !== "" ? "image://phicon/" + button.icon + "?color="
-                              + encodeURIComponent(button.ink)
-                            : ""
+            name: button.icon
+            color: button.ink
+            size: 20
         }
         Text {
             visible: button.icon === ""

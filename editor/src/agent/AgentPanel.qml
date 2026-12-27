@@ -47,17 +47,9 @@ Rectangle {
     }
 
     component IconButton: PhToolButton {
-        id: iconButton
-        property string iconName
         implicitWidth: 26
         implicitHeight: 26
-        contentItem: Image {
-            width: 16; height: 16
-            sourceSize.width: 16; sourceSize.height: 16
-            fillMode: Image.Pad
-            source: "image://phicon/" + iconButton.iconName + "?color="
-                    + encodeURIComponent(iconButton.enabled ? theme.color.icon : theme.color.textDisabled)
-        }
+        icon.color: enabled ? theme.color.icon : theme.color.textDisabled
     }
 
     ColumnLayout {
@@ -278,10 +270,11 @@ Rectangle {
                 width: Math.min(parent.width - 40, 320)
                 spacing: 8
 
-                Image {
+                PhIcon {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    sourceSize.width: 32; sourceSize.height: 32
-                    source: "image://phicon/message?color=" + encodeURIComponent(theme.color.iconMuted)
+                    name: "message"
+                    color: theme.color.iconMuted
+                    size: 32
                 }
                 PhLabel {
                     width: parent.width

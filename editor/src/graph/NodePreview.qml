@@ -114,13 +114,13 @@ Rectangle {
             color: theme.color.graph.portLabel
             font.pixelSize: theme.font.size.small
         }
-        Image {
+        PhIcon {
             visible: root.portCount > 1
             anchors.right: parent.right; anchors.rightMargin: 2
             anchors.verticalCenter: parent.verticalCenter
-            width: 10; height: 10; smooth: true
-            sourceSize: Qt.size(10, 10)
-            source: "image://phicon/chevron-down?color=%23aaaaaa"
+            name: "chevron-down"
+            color: theme.color.textMuted
+            size: 10
         }
         MouseArea {
             id: portArea

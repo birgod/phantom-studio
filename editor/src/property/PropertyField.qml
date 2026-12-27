@@ -459,18 +459,15 @@ GridLayout {
                 : severity === "Ok" ? theme.color.success
                 : theme.color.textSubtle
             spacing: 6
-            Image {
+            PhIcon {
                 Layout.alignment: Qt.AlignTop
                 Layout.topMargin: 1
-                width: 14; height: 14
-                sourceSize.width: 14; sourceSize.height: 14
-                smooth: true
-                source: "image://phicon/"
-                        + (diagnostic.severity === "Error" ? "circle-x"
-                           : diagnostic.severity === "Warning" ? "alert-triangle"
-                           : diagnostic.severity === "Ok" ? "circle-check"
-                           : "info-circle")
-                        + "?color=" + encodeURIComponent(diagnostic.tone)
+                name: diagnostic.severity === "Error" ? "circle-x"
+                    : diagnostic.severity === "Warning" ? "alert-triangle"
+                    : diagnostic.severity === "Ok" ? "circle-check"
+                    : "info-circle"
+                color: diagnostic.tone
+                size: 14
             }
             Text {
                 Layout.fillWidth: true
@@ -865,14 +862,11 @@ GridLayout {
                 radius: 3
                 color: runMouse.pressed ? theme.color.control.flatPressed
                      : runMouse.containsMouse ? theme.color.control.flatHover : "transparent"
-                Image {
+                PhIcon {
                     anchors.centerIn: parent
-                    source: "image://phicon/player-play?color=%23cccccc"
-                    sourceSize.width: 12
-                    sourceSize.height: 12
-                    width: 12
-                    height: 12
-                    smooth: true
+                    name: "player-play"
+                    color: theme.color.iconActive
+                    size: 12
                 }
                 MouseArea {
                     id: runMouse

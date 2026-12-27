@@ -46,13 +46,11 @@ Rectangle {
         color: btn.contentColor
         font.pixelSize: theme.font.size.normal
     }
-    Image {
+    PhIcon {
         visible: btn.icon !== ""
         anchors.centerIn: parent
-        sourceSize: Qt.size(16, 16)
-        smooth: true
-        source: btn.icon === "" ? "" : "image://phicon/" + btn.icon
-                + "?color=" + encodeURIComponent(btn.contentColor)
+        name: btn.icon
+        color: btn.contentColor
     }
     MouseArea {
         id: btnArea

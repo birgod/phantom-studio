@@ -35,12 +35,11 @@ Column {
                   stopped: qsTr("Stopped"), noOutput: qsTr("No output") })[state] || ""
     }
 
-    component StateIcon: Image {
+    component StateIcon: PhIcon {
         property string state_: ""
-        sourceSize: Qt.size(13, 13)
-        width: 13; height: 13
-        source: "image://phicon/" + root.stateIcon(state_) + "?color="
-                + encodeURIComponent(root.stateColor(state_))
+        name: root.stateIcon(state_)
+        color: root.stateColor(state_)
+        size: 13
     }
     component Plate: Rectangle {
         radius: 4
@@ -54,12 +53,11 @@ Column {
         signal tapped()
         width: 16; height: 22
         opacity: enabled ? 1.0 : 0.35
-        Image {
+        PhIcon {
             anchors.centerIn: parent
-            sourceSize: Qt.size(12, 12)
-            source: "image://phicon/" + arrow.icon + "?color="
-                    + encodeURIComponent(arrowArea.containsMouse
-                                         ? theme.color.textStrong : theme.color.text)
+            name: arrow.icon
+            color: arrowArea.containsMouse ? theme.color.textStrong : theme.color.text
+            size: 12
         }
         MouseArea {
             id: arrowArea
@@ -100,11 +98,11 @@ Column {
                     color: theme.color.graph.crumbCurrent
                     font.pixelSize: theme.font.size.medium
                 }
-                Image {
+                PhIcon {
                     anchors.verticalCenter: parent.verticalCenter
-                    sourceSize: Qt.size(12, 12)
-                    source: "image://phicon/chevron-down?color="
-                            + encodeURIComponent(theme.color.graph.crumbSeparator)
+                    name: "chevron-down"
+                    color: theme.color.graph.crumbSeparator
+                    size: 12
                 }
             }
             PhToolTip {

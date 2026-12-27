@@ -22,14 +22,11 @@ Rectangle {
 
         contentItem: Row {
             spacing: 4
-            Image {
+            PhIcon {
                 anchors.verticalCenter: parent.verticalCenter
-                width: 14; height: 14
-                sourceSize.width: 14; sourceSize.height: 14
-                smooth: true
-                source: "image://phicon/" + button.iconName + "?color="
-                        + encodeURIComponent(button.lit ? button.iconColor
-                                                       : theme.color.textDisabled)
+                name: button.iconName
+                color: button.lit ? button.iconColor : theme.color.textDisabled
+                size: 14
             }
             Text {
                 visible: button.badge >= 0
@@ -76,15 +73,13 @@ Rectangle {
                 onTextChanged: logModel.filterText = text
                 Keys.onEscapePressed: clear()
 
-                Image {
+                PhIcon {
                     anchors.right: parent.right
                     anchors.rightMargin: 6
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 14; height: 14
-                    sourceSize.width: 14; sourceSize.height: 14
-                    smooth: true
-                    source: "image://phicon/search?color="
-                            + encodeURIComponent(theme.color.textFaint)
+                    name: "search"
+                    color: theme.color.textFaint
+                    size: 14
                 }
             }
 

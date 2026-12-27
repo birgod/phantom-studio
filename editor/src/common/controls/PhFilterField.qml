@@ -331,9 +331,9 @@ ColumnLayout {
             }
             PhToolTip { text: qsTr("Whether the chosen filter is heard") }
         }
-        PhToolButton { text: "+"; toolTip: qsTr("Add a filter")
+        PhToolButton { iconName: "plus"; toolTip: qsTr("Add a filter")
                        enabled: root.shown.length < root.most; onClicked: root.add() }
-        PhToolButton { text: "\u2212"; toolTip: qsTr("Remove the chosen filter (Delete)")
+        PhToolButton { iconName: "minus"; toolTip: qsTr("Remove the chosen filter (Delete)")
                        enabled: root.selectedBand !== null; onClicked: root.removeSelected() }
     }
     RowLayout {

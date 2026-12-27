@@ -31,13 +31,7 @@ Rectangle {
         onClicked: statusBarModel.showContextMenu()
     }
 
-    component Icon: Image {
-        property string name
-        property color tint: theme.color.icon
-        width: 14; height: 14
-        sourceSize: Qt.size(14, 14)
-        source: "image://phicon/" + name + "?color=" + encodeURIComponent(tint)
-    }
+    component Icon: PhIcon { size: 14 }
     component Label: Text {
         color: theme.color.textMuted
         font.pixelSize: theme.font.size.normal
@@ -92,14 +86,14 @@ Rectangle {
         Icon {
             anchors.verticalCenter: parent.verticalCenter
             name: "alert-triangle"
-            tint: problems.said.warnings > 0 ? theme.color.warning : theme.color.iconMuted
+            color: problems.said.warnings > 0 ? theme.color.warning : theme.color.iconMuted
         }
         Label { text: problems.said.warnings ?? 0 }
         Item { width: theme.metric.spacingSmall; height: 1 }
         Icon {
             anchors.verticalCenter: parent.verticalCenter
             name: "circle-x"
-            tint: problems.said.errors > 0 ? theme.color.error : theme.color.iconMuted
+            color: problems.said.errors > 0 ? theme.color.error : theme.color.iconMuted
         }
         Label { text: problems.said.errors ?? 0 }
         Item { width: theme.metric.spacingSmall; height: 1; visible: message.visible }
@@ -135,7 +129,7 @@ Rectangle {
         Icon {
             anchors.verticalCenter: parent.verticalCenter
             name: "loader-2"
-            tint: theme.color.info
+            color: theme.color.info
         }
         Label {
             // What the rest of it leaves of the room before the right.
@@ -179,7 +173,7 @@ Rectangle {
             Icon {
                 anchors.verticalCenter: parent.verticalCenter
                 name: "alert-triangle"
-                tint: theme.color.error
+                color: theme.color.error
             }
             Label {
                 color: theme.color.error
@@ -203,7 +197,7 @@ Rectangle {
             Icon {
                 anchors.verticalCenter: parent.verticalCenter
                 name: scene.said.playing ? "player-play" : "player-stop"
-                tint: scene.said.playing ? theme.color.iconActive : theme.color.iconMuted
+                color: scene.said.playing ? theme.color.iconActive : theme.color.iconMuted
             }
             Label { text: scene.said.name ?? "" }
             Label {
@@ -227,7 +221,7 @@ Rectangle {
             Icon {
                 anchors.verticalCenter: parent.verticalCenter
                 name: "device-tv"
-                tint: outputs.said.dropped > 0 ? theme.color.warning : theme.color.icon
+                color: outputs.said.dropped > 0 ? theme.color.warning : theme.color.icon
             }
             Label {
                 color: outputs.said.dropped > 0 ? theme.color.warning : theme.color.textMuted

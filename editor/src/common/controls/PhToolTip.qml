@@ -6,7 +6,7 @@ import QtQuick.Controls
 // what this adds is the hover, through a handler that never takes the press
 // or the hover away from the item underneath.
 //
-//   PhToolButton { text: "+"; PhToolTip { text: qsTr("New asset...") } }
+//   PhToolButton { iconName: "plus"; PhToolTip { text: qsTr("New asset...") } }
 //
 // An item that already tracks the pointer (a MouseArea that drags) passes its
 // own answer as `hovered`, so the tip follows the drag rather than the item.

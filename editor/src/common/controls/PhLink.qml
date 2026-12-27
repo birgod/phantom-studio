@@ -14,14 +14,13 @@ PhLabel {
     elide: Text.ElideRight
     rightPadding: isExternal ? 15 : 0
 
-    Image {
+    PhIcon {
         visible: link.isExternal
         x: link.contentWidth + 4
         anchors.verticalCenter: parent.verticalCenter
-        width: 11; height: 11
-        sourceSize: Qt.size(22, 22)
-        source: "image://phicon/external-link?color="
-                + encodeURIComponent(link.color.toString())
+        name: "external-link"
+        color: link.color
+        size: 11
     }
     HoverHandler {
         id: hover

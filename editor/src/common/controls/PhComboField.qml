@@ -100,11 +100,12 @@ RowLayout {
                                           : theme.color.control.textDisabled
             font.pixelSize: theme.font.size.small; elide: Text.ElideMiddle
         }
-        Image {
+        PhIcon {
             id: chevron
             anchors { right: parent.right; verticalCenter: parent.verticalCenter; rightMargin: 5 }
-            source: "image://phicon/chevron-down?color=%23999999"
-            sourceSize: Qt.size(10, 10)
+            name: "chevron-down"
+            color: theme.color.textMuted
+            size: 10
         }
         MouseArea {
             id: clickArea

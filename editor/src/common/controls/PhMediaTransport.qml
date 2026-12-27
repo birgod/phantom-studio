@@ -33,12 +33,11 @@ Rectangle {
         anchors.left: parent.left; anchors.leftMargin: 6
         anchors.verticalCenter: parent.verticalCenter
         width: 18; height: 18
-        Image {
+        PhIcon {
             anchors.centerIn: parent
-            sourceSize: Qt.size(14, 14)
-            source: "image://phicon/"
-                    + (root.playing ? "player-pause" : "player-play")
-                    + "?color=%23dcdcdc"
+            name: root.playing ? "player-pause" : "player-play"
+            color: theme.color.textStrong
+            size: 14
         }
         MouseArea { anchors.fill: parent; onClicked: root.playPause() }
     }
@@ -49,10 +48,11 @@ Rectangle {
         anchors.left: playBtn.right; anchors.leftMargin: 2
         anchors.verticalCenter: parent.verticalCenter
         width: 18; height: 18
-        Image {
+        PhIcon {
             anchors.centerIn: parent
-            sourceSize: Qt.size(13, 13)
-            source: "image://phicon/player-stop?color=%23dcdcdc"
+            name: "player-stop"
+            color: theme.color.textStrong
+            size: 13
         }
         MouseArea { anchors.fill: parent; onClicked: root.stop() }
     }

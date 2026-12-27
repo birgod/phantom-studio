@@ -208,12 +208,11 @@ Column {
             x: 8
             height: parent.height
             spacing: 6
-            Image {
+            PhIcon {
                 anchors.verticalCenter: parent.verticalCenter
-                sourceSize: Qt.size(13, 13)
-                source: "image://phicon/message?color="
-                        + encodeURIComponent(root.waiting !== "" ? theme.color.accent
-                                                                 : theme.color.text)
+                name: "message"
+                color: root.waiting !== "" ? theme.color.accent : theme.color.text
+                size: 13
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter

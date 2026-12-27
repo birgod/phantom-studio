@@ -214,12 +214,11 @@ Rectangle {
                     id: header
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
                     spacing: 4
-                    Image {
+                    PhIcon {
                         visible: card.cardKey !== ""
-                        Layout.preferredWidth: 12; Layout.preferredHeight: 12
-                        sourceSize.width: 12; sourceSize.height: 12; smooth: true
-                        source: "image://phicon/" + (card.collapsed ? "chevron-right" : "chevron-down")
-                                + "?color=" + encodeURIComponent(theme.color.textMuted)
+                        name: card.collapsed ? "chevron-right" : "chevron-down"
+                        color: theme.color.textMuted
+                        size: 12
                     }
                     PhCheckBox {
                         visible: card.isComponent
@@ -250,16 +249,10 @@ Rectangle {
                         toolTip: propertyModel.headerLocked ? "Locked with its node"
                                  : card.cardLocked ? "Unlock" : card.lockToolTip
                         onClicked: card.lockToggled()
-                        contentItem: Image {
-                            sourceSize.width: 14; sourceSize.height: 14; smooth: true
-                            fillMode: Image.Pad
-                            source: "image://phicon/"
-                                    + (card.cardLocked || propertyModel.headerLocked ? "lock" : "lock-open")
-                                    + "?color=" + encodeURIComponent(
-                                        propertyModel.headerLocked ? theme.color.textDisabled
-                                        : card.cardLocked ? theme.color.warning
-                                                          : theme.color.textMuted)
-                        }
+                        iconName: card.cardLocked || propertyModel.headerLocked ? "lock" : "lock-open"
+                        icon.color: propertyModel.headerLocked ? theme.color.textDisabled
+                                  : card.cardLocked ? theme.color.warning : theme.color.textMuted
+                        icon.width: 14; icon.height: 14
                     }
                     PhToolButton {
                         visible: card.hasMenu
@@ -267,12 +260,9 @@ Rectangle {
                         padding: 1
                         toolTip: card.isComponent ? "Component menu" : "Transform menu"
                         onClicked: card.menuRequested()
-                        contentItem: Image {
-                            sourceSize.width: 14; sourceSize.height: 14; smooth: true
-                            fillMode: Image.Pad
-                            source: "image://phicon/dots-vertical?color="
-                                    + encodeURIComponent(theme.color.textMuted)
-                        }
+                        iconName: "dots-vertical"
+                        icon.color: theme.color.textMuted
+                        icon.width: 14; icon.height: 14
                     }
                 }
             }
@@ -422,12 +412,10 @@ Rectangle {
             // Breadcrumb: [icon] SceneName › TypeName
             RowLayout {
                 Layout.fillWidth: true; spacing: 6
-                Image {
+                PhIcon {
                     visible: propertyModel.headerIcon !== ""
-                    source: "image://phicon/" + propertyModel.headerIcon
-                            + "?color=" + encodeURIComponent(propertyModel.headerColor)
-                    sourceSize.width: 16; sourceSize.height: 16
-                    width: 16; height: 16; smooth: true
+                    name: propertyModel.headerIcon
+                    color: propertyModel.headerColor
                 }
                 Text {
                     Layout.fillWidth: true
@@ -463,17 +451,11 @@ Rectangle {
                 }
                 // Edit-lock toggle. Always interactive so a locked object can
                 // be unlocked from the inspector.
-                Image {
+                PhIcon {
                     visible: propertyModel.headerHasLock
-                    Layout.preferredWidth: 16; Layout.preferredHeight: 16
-                    sourceSize.width: 16; sourceSize.height: 16
-                    smooth: true
-                    source: "image://phicon/"
-                            + (propertyModel.headerLocked ? "lock" : "lock-open")
-                            + "?color=" + (propertyModel.headerLockInherited
-                                ? "%23666666"
-                                : (propertyModel.headerLocked
-                                    ? "%23e0b050" : "%23999999"))
+                    name: propertyModel.headerLocked ? "lock" : "lock-open"
+                    color: propertyModel.headerLockInherited ? theme.color.textDisabled
+                         : propertyModel.headerLocked ? theme.color.warning : theme.color.textMuted
                     MouseArea {
                         anchors.fill: parent
                         // Inherited locks are cleared on the locking ancestor.
@@ -714,15 +696,10 @@ Rectangle {
                         implicitWidth: 24
                         implicitHeight: 22
                         onClicked: propertyModel.runScriptResource()
-                        contentItem: Image {
-                            anchors.centerIn: parent
-                            source: "image://phicon/player-play?color=%23cccccc"
-                            sourceSize.width: 13
-                            sourceSize.height: 13
-                            width: 13
-                            height: 13
-                            smooth: true
-                        }
+                        iconName: "player-play"
+                        icon.color: theme.color.iconActive
+                        icon.width: 14; icon.height: 14
+                        toolTip: "Run the script"
                     }
                 }
 

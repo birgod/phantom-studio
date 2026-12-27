@@ -65,10 +65,11 @@ RowLayout {
             anchors { right: parent.right; top: parent.top; bottom: parent.bottom; margins: 1 }
             width: 22; radius: 2
             color: browseArea.containsMouse ? theme.color.control.hover : "transparent"
-            Image {
+            PhIcon {
                 anchors.centerIn: parent
-                source: "image://phicon/folder?color=%23999999"
-                sourceSize: Qt.size(12, 12)
+                name: "folder"
+                color: theme.color.textMuted
+                size: 12
             }
             MouseArea {
                 id: browseArea

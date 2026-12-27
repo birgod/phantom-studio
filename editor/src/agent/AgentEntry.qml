@@ -35,13 +35,7 @@ Item {
                        : notice
     }
 
-    component Icon: Image {
-        property string name
-        property color tint: theme.color.icon
-        width: 14; height: 14
-        sourceSize.width: 14; sourceSize.height: 14
-        source: "image://phicon/" + name + "?color=" + encodeURIComponent(tint)
-    }
+    component Icon: PhIcon { size: 14 }
 
     component MessageText: TextEdit {
         readOnly: true
@@ -82,7 +76,7 @@ Item {
             id: chipRow
             anchors.centerIn: parent
             spacing: 4
-            Icon { name: chip.icon; tint: theme.color.iconMuted; width: 12; height: 12; anchors.verticalCenter: parent.verticalCenter }
+            Icon { name: chip.icon; color: theme.color.iconMuted; size: 12; anchors.verticalCenter: parent.verticalCenter }
             PhLabel {
                 text: chip.label
                 color: theme.color.textMuted
@@ -169,7 +163,7 @@ Item {
                 anchors.top: parent.top
                 implicitWidth: 22; implicitHeight: 22
                 toolTip: "Copy"
-                contentItem: Icon { name: "copy"; fillMode: Image.Pad }
+                iconName: "copy"; icon.width: 14; icon.height: 14
                 onClicked: agentModel.copyText(entry.text)
             }
         }
@@ -217,7 +211,7 @@ Item {
                                 name: card.isRetrieval ? "file-text"
                                     : entry.awaitingApproval ? "alert-triangle"
                                     : entry.toolStatus === "succeeded" ? "check" : "x"
-                                tint: card.isRetrieval ? theme.color.icon
+                                color: card.isRetrieval ? theme.color.icon
                                     : entry.awaitingApproval ? theme.color.warning
                                     : entry.toolStatus === "succeeded" ? theme.color.success : theme.color.errorSoft
                             }
@@ -240,7 +234,7 @@ Item {
 
                         Icon {
                             name: card.expanded ? "chevron-down" : "chevron-right"
-                            tint: theme.color.iconMuted
+                            color: theme.color.iconMuted
                         }
                     }
 
@@ -332,7 +326,7 @@ Item {
                 Layout.alignment: Qt.AlignTop
                 Layout.topMargin: 2
                 name: "alert-triangle"
-                tint: theme.color.errorSoft
+                color: theme.color.errorSoft
             }
             MessageText {
                 Layout.fillWidth: true
@@ -344,7 +338,7 @@ Item {
                 Layout.alignment: Qt.AlignTop
                 implicitWidth: 22; implicitHeight: 22
                 toolTip: "Copy"
-                contentItem: Icon { name: "copy"; fillMode: Image.Pad }
+                iconName: "copy"; icon.width: 14; icon.height: 14
                 onClicked: agentModel.copyText(entry.text)
             }
         }

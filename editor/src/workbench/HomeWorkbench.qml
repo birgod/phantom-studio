@@ -422,11 +422,11 @@ Rectangle {
             anchors.leftMargin: 10
             anchors.rightMargin: 6
             spacing: 10
-            Image {
+            PhIcon {
                 opacity: row.project.exists ? 1 : 0.5
-                sourceSize: Qt.size(18, 18)
-                source: "image://phicon/folder?color="
-                        + encodeURIComponent(theme.color.home.itemSubtext)
+                name: "folder"
+                color: theme.color.home.itemSubtext
+                size: 18
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -450,7 +450,8 @@ Rectangle {
             }
             PhToolButton {
                 visible: rowMouse.containsMouse || hovered
-                icon.source: "image://phicon/x?color=" + encodeURIComponent(theme.color.home.itemSubtext)
+                iconName: "x"
+                icon.color: theme.color.home.itemSubtext
                 icon.width: 12
                 icon.height: 12
                 toolTip: qsTr("Remove from the list")

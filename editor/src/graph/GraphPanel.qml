@@ -520,15 +520,13 @@ Rectangle {
         signal toggled()
         width: 16; height: 18
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-        Image {
+        PhIcon {
             anchors.centerIn: parent
-            width: 12; height: 12; smooth: true
-            sourceSize: Qt.size(12, 12)
-            source: "image://phicon/" + toggle.icon + "?color="
-                    + encodeURIComponent(toggleArea.containsMouse
-                                         ? theme.color.textStrong
-                                         : toggle.checked ? theme.color.graph.portLabel
-                                                          : theme.color.textFaint)
+            name: toggle.icon
+            color: toggleArea.containsMouse ? theme.color.textStrong
+                 : toggle.checked ? theme.color.graph.portLabel
+                 : theme.color.textFaint
+            size: 12
         }
         PhToolTip {
             hovered: toggleArea.containsMouse
@@ -1546,10 +1544,11 @@ Rectangle {
                         anchors.fill: parent; hoverEnabled: true
                         onClicked: graphModel.removeConnection(conn.modelData.id)
                     }
-                    Image {
+                    PhIcon {
                         anchors.centerIn: parent
-                        source: "image://phicon/x?color=%23cccccc"
-                        sourceSize: Qt.size(8, 8)
+                        name: "x"
+                        color: theme.color.iconActive
+                        size: 8
                     }
                 }
             }
@@ -1824,15 +1823,13 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 4
                         // How it went in the run looked at.
-                        Image {
+                        PhIcon {
                             visible: nodeRect.stepState !== ""
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 13; height: 13; smooth: true
-                            sourceSize: Qt.size(13, 13)
-                            source: nodeRect.stepState === "" ? ""
-                                    : "image://phicon/" + runs.stateIcon(nodeRect.stepState)
-                                      + "?color="
-                                      + encodeURIComponent(runs.stateColor(nodeRect.stepState))
+                            name: nodeRect.stepState === "" ? ""
+                                : runs.stateIcon(nodeRect.stepState)
+                            color: runs.stateColor(nodeRect.stepState)
+                            size: 13
                             PhToolTip {
                                 text: nodeRect.step ? root.stepText(nodeRect.step) : ""
                             }
@@ -1858,12 +1855,12 @@ Rectangle {
                                            "previewVisible", !checked)
                         }
                         // Edit-lock indicator (toggled from the Outliner / Inspector).
-                        Image {
+                        PhIcon {
                             visible: nodeRect.locked && root.viewedPart === ""
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 13; height: 13; smooth: true
-                            sourceSize.width: 13; sourceSize.height: 13
-                            source: "image://phicon/lock?color=%23e0b050"
+                            name: "lock"
+                            color: theme.color.warning
+                            size: 13
                         }
                     }
                     Row {
@@ -1898,18 +1895,11 @@ Rectangle {
                                 hovered: policyHover.containsMouse
                                 text: root.executionPolicyTooltip(modelData.executionPolicy)
                             }
-                            Image {
+                            PhIcon {
                                 anchors.centerIn: parent
-                                width: 12
-                                height: 12
-                                sourceSize.width: 12
-                                sourceSize.height: 12
-                                smooth: true
-                                source: "image://phicon/"
-                                        + root.executionPolicyIcon(
-                                            modelData.executionPolicy)
-                                        + "?color="
-                                        + encodeURIComponent(policyBadge.policyColor)
+                                name: root.executionPolicyIcon(modelData.executionPolicy)
+                                color: policyBadge.policyColor
+                                size: 12
                             }
                             MouseArea {
                                 id: policyHover
@@ -1938,15 +1928,11 @@ Rectangle {
                                       ? modelData.scriptDiagnostic
                                       : qsTr("This node's script is missing. Restore the script asset to bring it back.")
                             }
-                            Image {
+                            PhIcon {
                                 anchors.centerIn: parent
-                                width: 12
-                                height: 12
-                                sourceSize.width: 12
-                                sourceSize.height: 12
-                                smooth: true
-                                source: "image://phicon/alert-triangle?color="
-                                        + encodeURIComponent(missingBadge.missingColor)
+                                name: "alert-triangle"
+                                color: missingBadge.missingColor
+                                size: 12
                             }
                             MouseArea {
                                 id: missingHover
@@ -1972,17 +1958,11 @@ Rectangle {
                                 hovered: asyncHover.containsMouse
                                 text: root.asyncStatusTooltip(modelData)
                             }
-                            Image {
+                            PhIcon {
                                 anchors.centerIn: parent
-                                width: 12
-                                height: 12
-                                sourceSize.width: 12
-                                sourceSize.height: 12
-                                smooth: true
-                                source: "image://phicon/"
-                                        + root.asyncStatusIcon(modelData)
-                                        + "?color="
-                                        + encodeURIComponent(asyncBadge.statusColor)
+                                name: root.asyncStatusIcon(modelData)
+                                color: asyncBadge.statusColor
+                                size: 12
                             }
                             MouseArea {
                                 id: asyncHover
@@ -2607,10 +2587,11 @@ Rectangle {
             anchors.left: parent.left
             anchors.leftMargin: 8
             spacing: 6
-            Image {
+            PhIcon {
                 anchors.verticalCenter: parent.verticalCenter
-                sourceSize: Qt.size(13, 13)
-                source: "image://phicon/lock?color=" + encodeURIComponent(theme.color.graph.nodeLocked)
+                name: "lock"
+                color: theme.color.graph.nodeLocked
+                size: 13
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
