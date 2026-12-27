@@ -211,6 +211,29 @@ const std::vector<Preset> &presets() {
   return all;
 }
 
+// What a motion somebody made is known by: of its keys it is known only where
+// the thing is by itself.
+const std::vector<Preset> &ownPresets() {
+  using enum Of;
+  static const std::vector<Part> parts = {
+      {Opacity, {}}, {Scale, {}}, {Spin, {}}, {Right, {}}};
+  static const std::vector<Preset> all = {
+      {"comesTo", "", Kind::In, 0.0, parts},
+      {"startsFrom", "", Kind::Out, 0.0, parts}};
+  return all;
+}
+
+bool isOwn(const Preset &preset) { return preset.parts[0].steps.empty(); }
+
+// Whatever keys are said to be of.
+const Preset *known(std::string_view id) {
+  for (const auto *some : {&presets(), &ownPresets()})
+    for (const Preset &preset : *some)
+      if (preset.id == id)
+        return &preset;
+  return nullptr;
+}
+
 bool isOutside(Of of) {
   return of >= Of::OutsideLeft && of <= Of::OutsideBottom;
 }
@@ -327,12 +350,80 @@ bool isAmong(const PhAnimationTrack &property, const std::vector<double> &value,
   return isOnly;
 }
 
+// Whether the keys of one that is known say all there is to it: two of them,
+// eased, and no longer apart than a motion of these takes.
+bool isPlain(const PhAnimationTrack &property, const PhReplacedKeys &what,
+             double longest) {
+  return what.end - what.begin <= longest &&
+         std::ranges::all_of(property.channels(), [&](const auto &channel) {
+           size_t count = 0;
+           bool isEased = true;
+           for (const PhKeyframe &key : channel.keys())
+             if (key.time > what.begin - kKeyEpsilon &&
+                 key.time < what.end + kKeyEpsilon) {
+               isEased =
+                   isEased && (count > 0 || key.interp == PhKeyInterp::Eased);
+               ++count;
+             }
+           return count == 2 && isEased;
+         });
+}
+
+// The same by what is known of a motion whose keys do not say it.
+std::optional<Rest> knownRestAt(const PhAnimationTrack &property, double time,
+                                double longest, size_t count) {
+  const std::vector<PhKeyframe> &keys = property.channels()[0].keys();
+  for (const PhReplacedKeys &what : property.replaced()) {
+    const Preset *preset = known(what.by);
+    if (!preset || PhReplaced::isKept(what) || what.rest.size() != count ||
+        !PhReplaced::isAsPut(property, what) ||
+        isPlain(property, what, longest))
+      continue;
+    const bool comesIn = preset->kind == Kind::In;
+    const auto isKeyed = [&](double from, double to) {
+      return std::ranges::any_of(keys, [&](const PhKeyframe &key) {
+        return key.time > from && key.time < to;
+      });
+    };
+    Rest rest{what.rest, time};
+    if (time < what.begin - kKeyEpsilon) {
+      if (!isKeyed(-std::numeric_limits<double>::infinity(),
+                   what.begin - kKeyEpsilon))
+        return rest;
+      continue;
+    }
+    if (time > what.end + kKeyEpsilon) {
+      // What went out is where that left it until it is keyed again.
+      if (!comesIn && !isKeyed(what.end + kKeyEpsilon, time + kKeyEpsilon))
+        return rest;
+      continue;
+    }
+    rest.until = std::max(time, what.end);
+    if (time > what.begin + kKeyEpsilon && time < what.end - kKeyEpsilon) {
+      bool isBack = true;
+      for (size_t c = 0; c < count; ++c) {
+        isBack = isBack && std::abs(property.channels()[c].evaluate(what.end) -
+                                    what.rest[c]) <=
+                               1e-6 * std::max(1.0, std::abs(what.rest[c]));
+        if (!comesIn)
+          rest.leftFrom.push_back(property.channels()[c].evaluate(what.begin));
+      }
+      rest.underWay = comesIn ? Kind::In : isBack ? Kind::Emphasis : Kind::Out;
+    }
+    return rest;
+  }
+  return std::nullopt;
+}
+
 Rest restAt(const PhAnimationTrack &property, double time, double longest,
             const std::vector<double> &now,
             const std::vector<double> &own = {}) {
   Rest rest{now, time};
   if (property.channels().empty() || property.channels()[0].empty())
     return rest;
+  if (property.channels().size() == now.size())
+    if (auto by = knownRestAt(property, time, longest, now.size()))
+      return *by;
   const std::vector<PhKeyframe> &keys = property.channels()[0].keys();
   const auto leadsOn = [&](size_t i) {
     return keys[i].interp == PhKeyInterp::Eased ||
@@ -983,7 +1074,7 @@ putPart(PhAnimationTrack &property, const Preset &preset, const Part &part,
           else if (preset.kind == Kind::Out)
             key.value = rest.numbers[c];
         }
-        if (i + 1 == count)
+        if (i + 1 == count && (isHeld || !isOwn(preset)))
           key.interp = leadsOn;
         property.channel(c).insertKey(key);
         times.push_back(key.time);
@@ -1216,7 +1307,7 @@ std::optional<std::vector<Off>> offAt(PhAnimationTrack &property,
       continue;
     if (what.way.empty())
       return std::nullopt;
-    const Preset *preset = find(what.by);
+    const Preset *preset = known(what.by);
     const bool comesIn = preset && preset->kind == Kind::In;
     Off &each = off.emplace_back(what);
     if (PhReplaced::isKept(what)) {
@@ -1245,7 +1336,7 @@ std::optional<std::vector<Off>> offAt(PhAnimationTrack &property,
 bool putAgain(PhAnimationTrack &property, const Off &off,
               const std::vector<double> &rest, const Where &where,
               const Subject *onto = nullptr) {
-  const Preset *preset = find(off.what.by);
+  const Preset *preset = known(off.what.by);
   if (!preset || !(where.length > kInstant))
     return false;
   const auto part = std::ranges::find_if(preset->parts, [&](const Part &each) {
@@ -1307,7 +1398,7 @@ std::optional<PhReplacedKeys> changed(const PhAnimationTrack &property,
                                       const PhAnimationTrack &was,
                                       const PhReplacedKeys &what,
                                       const KeyTime &where) {
-  const Preset *preset = find(what.by);
+  const Preset *preset = known(what.by);
   if (!preset || property.channels().size() != was.channels().size())
     return std::nullopt;
   const auto isOfIt = [&](double time) {
@@ -1408,6 +1499,40 @@ void follow(PhAnimationTrack &property, const PhAnimationTrack &was,
     i = numbers.size();
   }
   property.setReplaced(std::move(all));
+}
+
+bool isByRest(const PhAnimationTrack &property) {
+  return std::ranges::any_of(ownPresets()[0].parts, [&](const Part &part) {
+    return isOf(part.of, property.path());
+  });
+}
+
+bool makeOwn(PhAnimationTrack &property, bool comesTo) {
+  if (!isByRest(property) || property.channels().empty())
+    return false;
+  double begin = std::numeric_limits<double>::infinity(), end = -begin;
+  for (const PhAnimationChannel &channel : property.channels()) {
+    if (channel.empty())
+      return false;
+    begin = std::min(begin, channel.startTime());
+    end = std::max(end, channel.endTime());
+  }
+  if (!(end - begin > kInstant))
+    return false;
+  // One with a single key is there all the time.
+  for (size_t c = 0; c < property.channels().size(); ++c)
+    if (property.channels()[c].keyCount() == 1) {
+      PhKeyframe key = property.channels()[c].keys()[0];
+      for (const double time : {begin, end}) {
+        key.time = time;
+        property.channel(c).insertKey(key);
+      }
+    }
+  const std::vector<double> rest = endsOf(property.channels(), comesTo);
+  property.setReplaced({});
+  PhReplaced::note(property, ownPresets()[comesTo ? 0 : 1].id, begin, end,
+                   std::vector<double>(rest.size()), rest);
+  return true;
 }
 
 bool takeOffAll(PhAnimationTrack &property, std::span<const double> times) {

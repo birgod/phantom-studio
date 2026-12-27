@@ -4,6 +4,7 @@
 #include "common/PhSelectionModel.hpp"
 #include "timeline/PhMorphMotions.hpp"
 #include "timeline/PhMorphPieces.hpp"
+#include "timeline/PhOwnMotions.hpp"
 #include <PhEngine.hpp>
 #include <animation/PhAnimationClip.hpp>
 #include <animation/PhKeyframe.hpp>
@@ -16,6 +17,7 @@
 #include <core/PhGradient.hpp>
 #include <core/PhProviderServer.hpp>
 #include <math/PhVector.hpp>
+#include <os/PhFilePath.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <resource/animation/PhAnimationClipResource.hpp>
@@ -2227,6 +2229,43 @@ TEST_F(PhTimelineModelTest, AMotionIsPutOnAllThatIsSelected) {
   settle();
   model.setPlayhead(1.4);
   settle();
+  // Saved, it is put on any of them.
+  {
+    const auto top = std::filesystem::temp_directory_path() /
+                     "PhTimelineModelTest_OwnMotions";
+    std::filesystem::remove_all(top);
+    const auto userBefore = PhFilePath::userRoot();
+    PhFilePath::setUserRoot(top);
+    model.setPlayhead(0.0);
+    settle();
+    model.putMotion("flyInLeft", {targets[0]});
+    settle();
+    ASSERT_TRUE(model.saveMotion(placed, "Mine", false));
+    EXPECT_FALSE(model.saveMotion({}, "None", false));
+    const auto saved = PhOwnMotions::all();
+    ASSERT_EQ(saved.size(), 1u);
+    commands->undo();
+    settle();
+    model.putOwnMotion(QString::fromStdString(saved[0].id),
+                       {targets[1], targets[2]});
+    settle();
+    EXPECT_EQ(placed.size(), 4);
+    EXPECT_NEAR(layers[1]->position().x(), -560.0f, 0.01f);
+    EXPECT_NEAR(layers[2]->position().x(), -560.0f, 0.01f);
+    model.setPlayhead(2.0);
+    settle();
+    EXPECT_NEAR(layers[1]->position().x(), 0.0f, 0.01f);
+    EXPECT_NEAR(layers[2]->position().x(), 200.0f, 0.01f);
+    model.setPlayhead(0.0);
+    settle();
+    commands->undo();
+    settle();
+    EXPECT_NEAR(layers[2]->position().x(), 200.0f, 0.01f) << "in one step";
+    PhFilePath::setUserRoot(userBefore);
+    std::filesystem::remove_all(top);
+    model.setPlayhead(1.4);
+    settle();
+  }
   // The only one there is goes with its property.
   model.putMotion("hop", {targets[0]});
   settle();

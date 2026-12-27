@@ -118,6 +118,11 @@ void note(PhAnimationTrack &property, std::string by, double begin, double end,
   what.rest = std::move(rest);
   renew(property, what);
   auto all = property.replaced();
+  // The keys there are of one only.
+  std::erase_if(all, [&](const PhReplacedKeys &other) {
+    return !isKept(other) && other.begin < end - kKeyEpsilon &&
+           other.end > begin + kKeyEpsilon;
+  });
   all.push_back(std::move(what));
   property.setReplaced(std::move(all));
 }

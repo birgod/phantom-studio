@@ -173,6 +173,14 @@ putAlone(PhAnimationTrack &property, const PhAnimationTrack &copied,
          const Subject &onto, double scale, double near,
          const std::function<double(double)> &where);
 
+// Whether a property is one that a motion has by how it is of the thing itself:
+// where that is, and how large, turned and to be seen.
+PH_EDITOR_API bool isByRest(const PhAnimationTrack &property);
+// Has all the keys of such a one be a motion of its own, which goes on another
+// thing as one of these does: with its last keys that is as it is by itself, or
+// with its first. False for any other property, and with less than two keys.
+PH_EDITOR_API bool makeOwn(PhAnimationTrack &property, bool comesTo);
+
 // How the number that `path` of a track is keyed with is when no motion of
 // these has it, seen from `time`, where it is `now`.
 PH_EDITOR_API double restOf(const PhTimeline &timeline, int track,

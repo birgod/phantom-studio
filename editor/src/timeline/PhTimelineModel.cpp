@@ -9,6 +9,8 @@
 #include "timeline/PhKeyables.hpp"
 #include "timeline/PhMorphMotions.hpp"
 #include "timeline/PhMotionPresets.hpp"
+#include "timeline/PhOwnMotions.hpp"
+#include "timeline/PhSaveMotionDialog.hpp"
 #include "timeline/PhShapeMotions.hpp"
 #include "timeline/PhShineMotions.hpp"
 #include "timeline/PhTextMotions.hpp"
@@ -26,6 +28,7 @@
 #include <command/PhCommandServer.hpp>
 #include <command/component/PhAddComponentCommand.hpp>
 #include <command/property/PhPropertyEditSession.hpp>
+#include <core/PhLog.hpp>
 #include <core/PhObject.hpp>
 #include <core/PhRef.hpp>
 #include <core/PhTransport.hpp>
@@ -56,6 +59,7 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPixmap>
 #include <QPointer>
@@ -66,6 +70,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
 using namespace PhKeyables;
@@ -1713,14 +1718,12 @@ QString PhTimelineModel::nodeIdOf(const QString &objectId) const {
   return id;
 }
 
-void PhTimelineModel::putMotion(const QString &motion,
-                                const QStringList &objectIds, int track) {
-  const auto *preset = PhMotionPresets::find(motion.toStdString());
-  if (!preset || _snapshot.readOnly)
+void PhTimelineModel::putMotions(const QStringList &objectIds, PutOn put) {
+  if (_snapshot.readOnly)
     return;
   auto placed = std::make_shared<PhKeyEdits::Keys>();
   postEdits(
-      [preset, objectIds, track, time = _playhead, selected = _selected,
+      [put = std::move(put), objectIds, time = _playhead, selected = _selected,
        placed](PhScene &scene) {
         PhObject *owner = findOwner(scene, selected);
         std::vector<PhScenePropertyEdit> shown;
@@ -1729,24 +1732,18 @@ void PhTimelineModel::putMotion(const QString &motion,
             PhObject *obj = scene.findObjectById(id.toStdString());
             if (!obj)
               continue;
-            const auto subject = PhMotionPresets::subjectOf(*obj);
-            if (!PhMotionPresets::takes(subject, *preset))
-              continue;
-            const int on =
-                track >= 0
-                    ? track
-                    : trackFor(tl, owner, *obj,
-                               PhMotionPresets::pathOf(subject, *preset));
-            const auto keys =
-                PhMotionPresets::put(tl, on, time, *preset, subject);
-            if (keys.empty())
-              continue;
+            const auto keys = put(scene, owner, tl, *obj, time);
             placed->insert(placed->end(), keys.begin(), keys.end());
-            for (auto &sample : tl.sampleTrack(static_cast<size_t>(on), time))
-              if (std::ranges::find(keys, sample.path,
-                                    &PhKeyEdits::Key::path) != keys.end())
-                shown.push_back({PhRef<PhObject>(obj), sample.path,
-                                 std::move(sample.value)});
+            std::set<int> tracks;
+            for (const PhKeyEdits::Key &key : keys)
+              tracks.insert(key.track);
+            for (const int on : tracks)
+              for (auto &sample : tl.sampleTrack(static_cast<size_t>(on), time))
+                if (std::ranges::any_of(keys, [&](const auto &key) {
+                      return key.track == on && key.path == sample.path;
+                    }))
+                  shown.push_back({PhRef<PhObject>(obj), sample.path,
+                                   std::move(sample.value)});
           }
           return !placed->empty();
         });
@@ -1761,6 +1758,165 @@ void PhTimelineModel::putMotion(const QString &motion,
       After::Show, [this, placed] { tellPlaced(*placed); });
 }
 
+void PhTimelineModel::putMotion(const QString &motion,
+                                const QStringList &objectIds, int track) {
+  const auto *preset = PhMotionPresets::find(motion.toStdString());
+  if (!preset)
+    return;
+  putMotions(objectIds,
+             [preset, track](PhScene &, PhObject *owner, PhTimeline &tl,
+                             PhObject &obj, double time) -> PhKeyEdits::Keys {
+               const auto subject = PhMotionPresets::subjectOf(obj);
+               if (!PhMotionPresets::takes(subject, *preset))
+                 return {};
+               const int on =
+                   track >= 0
+                       ? track
+                       : trackFor(tl, owner, obj,
+                                  PhMotionPresets::pathOf(subject, *preset));
+               return PhMotionPresets::put(tl, on, time, *preset, subject);
+             });
+}
+
+namespace {
+
+// Whether there is something of a motion the object has as well.
+std::string pathIn(const PhTimelineTrack &motion, PhObject &object) {
+  for (const PhTimelineClip &clip : motion.clips)
+    for (const PhAnimationTrack &property : clip.animation.tracks())
+      if (const auto keyable = keyableAt(object, property.path());
+          keyable && keyable->first == property.typeName())
+        return property.path();
+  return {};
+}
+
+// The one node all the keys are of; null when they are of more, or of what is
+// on one.
+PhObject *nodeOfKeys(PhScene &scene, const PhTimeline &timeline,
+                     const PhKeyEdits::Keys &keys) {
+  PhObject *node = nullptr;
+  for (const PhKeyEdits::Key &key : keys) {
+    if (key.track < 0 ||
+        key.track >= static_cast<int>(timeline.tracks().size()))
+      return nullptr;
+    PhObject *object = targetOf(
+        scene, timeline.tracks()[static_cast<size_t>(key.track)].target);
+    if (!object || nodeOf(object) != object || (node && node != object))
+      return nullptr;
+    node = object;
+  }
+  return node;
+}
+
+} // namespace
+
+void PhTimelineModel::putOwnMotion(const QString &motion,
+                                   const QStringList &objectIds, int track) {
+  auto read = PhOwnMotions::read(motion.toStdString());
+  if (!read) {
+    PH_LOG_ERROR("{} is no motion", motion.toStdString());
+    return;
+  }
+  putMotions(objectIds, [copied = std::move(*read),
+                         track](PhScene &scene, PhObject *owner, PhTimeline &tl,
+                                PhObject &obj, double time) {
+    return PhKeyEdits::paste(
+        tl, copied, time,
+        [&](PhTimeline &to, PhTimelineTrack &from) {
+          const std::string path = pathIn(from, obj);
+          if (path.empty())
+            return -1;
+          const int on = track >= 0 ? track : trackFor(to, owner, obj, path);
+          return on < 0 ? -1 : trackForKeys(scene, owner, to, from, on, {});
+        },
+        [&](const std::string &) { return PhMotionPresets::subjectOf(obj); });
+  });
+}
+
+bool PhTimelineModel::saveMotion(const QVariantList &keys, const QString &name,
+                                 bool comesTo) {
+  std::optional<PhTimeline> motion;
+  if (auto rt = runtime())
+    rt->runTaskSync([&](PhScene &scene) {
+      PhObject *owner = findOwner(scene, _selected);
+      const PhTimeline timeline = owner ? timelineOf(owner) : PhTimeline();
+      if (nodeOfKeys(scene, timeline, keysOf(keys)))
+        motion = PhOwnMotions::made(timeline, keysOf(keys), comesTo);
+    });
+  std::string error = "The keys are no motion of one object";
+  if (motion && !PhOwnMotions::save(*motion, name.toStdString(), error).empty())
+    return true;
+  PH_LOG_ERROR("{}", error);
+  return false;
+}
+
+void PhTimelineModel::askToSaveMotion(const QVariantList &keys) {
+  bool hasSides = false, comesTo = false;
+  if (auto rt = runtime())
+    rt->runTaskSync([&](PhScene &scene) {
+      PhObject *owner = findOwner(scene, _selected);
+      const PhTimeline timeline = owner ? timelineOf(owner) : PhTimeline();
+      if (PhObject *node = nodeOfKeys(scene, timeline, keysOf(keys))) {
+        hasSides = PhOwnMotions::hasSides(timeline, keysOf(keys));
+        comesTo = PhOwnMotions::comesTo(timeline, keysOf(keys),
+                                        PhMotionPresets::subjectOf(*node));
+      }
+    });
+  auto *parent = qobject_cast<QWidget *>(QObject::parent());
+  PhSaveMotionDialog dialog(hasSides, comesTo, parent);
+  if (dialog.exec() == QDialog::Accepted &&
+      !saveMotion(keys, dialog.name(), dialog.comesTo()))
+    QMessageBox::warning(parent, tr("Save as Motion"),
+                         tr("%1 could not be saved").arg(dialog.name()));
+}
+
+void PhTimelineModel::addOwnMotionActions(QMenu &menu,
+                                          const QStringList &objectIds,
+                                          int track) {
+  QMenu *own = menu.addMenu(tr("My Motions"));
+  const auto all = PhOwnMotions::all();
+  if (all.empty()) {
+    own->addAction(tr("Select keys and choose Save as Motion in their menu"))
+        ->setEnabled(false);
+    return;
+  }
+  std::set<std::string> fitting;
+  if (auto rt = runtime())
+    rt->runTaskSync([&](PhScene &scene) {
+      for (const auto &motion : all)
+        if (const auto read = PhOwnMotions::read(motion.id))
+          for (const QString &id : objectIds)
+            if (PhObject *obj = scene.findObjectById(id.toStdString());
+                obj && std::ranges::any_of(read->tracks(), [&](const auto &of) {
+                  return !pathIn(of, *obj).empty();
+                }))
+              fitting.insert(motion.id);
+    });
+  // A name is no mnemonic.
+  const auto shown = [](const std::string &name) {
+    return QString::fromStdString(name).replace('&', "&&");
+  };
+  for (const auto &motion : all)
+    own->addAction(
+           shown(motion.name), this,
+           [this, objectIds, track, id = QString::fromStdString(motion.id)] {
+             putOwnMotion(id, objectIds, track);
+           })
+        ->setEnabled(fitting.contains(motion.id));
+  own->addSeparator();
+  QMenu *del = own->addMenu(tr("Delete"));
+  for (const auto &motion : all)
+    del->addAction(shown(motion.name), this, [this, motion] {
+      if (QMessageBox::question(
+              qobject_cast<QWidget *>(QObject::parent()), tr("Delete Motion"),
+              tr("Move \"%1\" to the trash? What it was put on keeps its keys.")
+                  .arg(QString::fromStdString(motion.name))) !=
+          QMessageBox::Yes)
+        return;
+      if (!PhOwnMotions::remove(motion.id))
+        PH_LOG_ERROR("{} could not be moved to the trash", motion.id);
+    });
+}
 namespace {
 
 // `track` when that is one, else those that animate the object.
@@ -2483,6 +2639,7 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
     }
     sub->menuAction()->setVisible(!sub->isEmpty());
   }
+  addOwnMotionActions(menu, objectIds, track);
   if (hasText) {
     addTextMotionActions(menu, objectIds);
     addCountUpActions(menu, objectIds);
@@ -2871,6 +3028,15 @@ void PhTimelineModel::showKeyMenu(const QVariantList &keys) {
       ->setShortcut(QKeySequence::Cut);
   menu->addAction(tr("Copy"), this, [this, keys] { copyKeys(keys); })
       ->setShortcut(QKeySequence::Copy);
+  bool isOfOne = false;
+  if (auto rt = runtime())
+    rt->runTaskSync([&](PhScene &scene) {
+      if (PhObject *owner = findOwner(scene, _selected))
+        isOfOne = nodeOfKeys(scene, timelineOf(owner), all);
+    });
+  menu->addAction(tr("Save as Motion..."), this,
+                  [this, keys] { askToSaveMotion(keys); })
+      ->setEnabled(isOfOne && all.size() > 1);
   QAction *del =
       menu->addAction(shown.size() > 1 ? tr("Delete %1 Keys").arg(shown.size())
                                        : tr("Delete Key"),

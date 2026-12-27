@@ -277,6 +277,13 @@ public:
   // when there is none. What is selected then is their keys (keysPlaced).
   Q_INVOKABLE void putMotion(const QString &motion,
                              const QStringList &objectIds, int track = -1);
+  // The same with one somebody saved (PhOwnMotions), by its file.
+  Q_INVOKABLE void putOwnMotion(const QString &motion,
+                                const QStringList &objectIds, int track = -1);
+  // Saves keys of one node as such a motion: `comesTo` how that is by itself,
+  // or starting from it, where they do not say that. False when they are none.
+  Q_INVOKABLE bool saveMotion(const QVariantList &keys, const QString &name,
+                              bool comesTo);
   // Takes one that has them noticed off again, where the playhead is in it.
   Q_INVOKABLE void takeOffMotion(const QString &motion,
                                  const QStringList &objectIds, int track = -1);
@@ -420,6 +427,15 @@ private:
   // marker, or a disabled line saying there is nothing to add.
   void addClipActions(QMenu &menu, int track, double time);
   void addPasteAction(QMenu &menu, int track, const QString &path);
+  // Puts something on each of the objects at the playhead, by `put`, which
+  // answers what it keyed.
+  using PutOn = std::function<PhKeyEdits::Keys(
+      PhScene &, PhObject *owner, PhTimeline &, PhObject &, double)>;
+  void putMotions(const QStringList &objectIds, PutOn put);
+  void askToSaveMotion(const QVariantList &keys);
+  // Those somebody saved.
+  void addOwnMotionActions(QMenu &menu, const QStringList &objectIds,
+                           int track);
   // The motions any of the objects takes.
   void addMotionActions(QMenu &menu, const QStringList &objectIds, int track);
   // And those of the texts among them.
