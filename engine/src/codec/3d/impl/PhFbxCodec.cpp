@@ -356,10 +356,18 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
   result.geometryOcclusionMap = takeTexture(pbr.ambient_occlusion, out, seen);
   result.emissionColorMap = takeTexture(pbr.emission_color, out, seen);
 
-  // These two multiply a number by its texture; with the others the texture
-  // stands in its place, and what the file has for it says nothing.
+  // These two multiply a number or a colour by its texture; with the others the
+  // texture stands in its place, and what the file has for it says nothing:
+  // Blender writes the grey its socket has with nothing wired in. How much of
+  // it there is still counts.
   const bool multiplies = material.shader_type == UFBX_SHADER_GLTF_MATERIAL ||
                           material.shader_type == UFBX_SHADER_WAVEFRONT_MTL;
+  if (!multiplies && result.baseColorMap >= 0)
+    result.baseColor = PhColor(baseFactor, baseFactor, baseFactor, opacity);
+  if (!multiplies && result.emissionColorMap >= 0) {
+    result.emissionColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+    result.emissionLuminance = mapReal(pbr.emission_factor, 1.0f);
+  }
   const auto numberMap = [&](const ufbx_material_map &map, float &number) {
     const int taken = takeTexture(map, out, seen);
     if (taken >= 0)

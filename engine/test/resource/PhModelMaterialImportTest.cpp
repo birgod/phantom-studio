@@ -1410,6 +1410,81 @@ C: "OP",41,33, "TransparencyFactor"
   EXPECT_EQ(other.materials[1].metalnessRoughnessMap, -1);
 }
 
+// What a colour is with nothing wired in is still written beside its texture:
+// Blender's grey, and black for the light of what does not shine by itself.
+TEST(PhModelMaterialImport, FbxTextureStandsInPlaceOfTheColor) {
+  ModelFixture fixture;
+  if (fixture.writePng("a.png").empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  const auto material = [](int id, const std::string &rest) {
+    return "Material: " + std::to_string(id) + R"(, "Material::M", "" {
+ ShadingModel: "Phong"
+ Properties70:  {
+  P: "DiffuseColor", "Color", "", "A",0.8,0.8,0.8
+  P: "EmissiveColor", "Color", "", "A",0,0,0
+)" + rest + " }\n}\n";
+  };
+  const auto number = [](const std::string &name, const std::string &value) {
+    return "  P: \"" + name + "\", \"Number\", \"\", \"A\"," + value + "\n";
+  };
+  const auto fileBy = [&](const std::string &creator) {
+    return R"(; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+ FBXHeaderVersion: 1003
+ FBXVersion: 7400
+ Creator: ")" +
+           creator + "\"\n}\nCreator: \"" + creator + "\"\nObjects:  {\n" +
+           material(30, "") +
+           material(31, number("DiffuseFactor", "0.5") +
+                            number("EmissiveFactor", "3") +
+                            number("TransparencyFactor", "0.25")) +
+           material(32, number("EmissiveFactor", "0")) + material(33, "") +
+           R"(Texture: 40, "Texture::T", "" {
+ RelativeFilename: "a.png"
+}
+Texture: 41, "Texture::Gone", "" {
+ RelativeFilename: "gone.png"
+}
+}
+Connections:  {
+C: "OP",40,31, "DiffuseColor"
+C: "OP",40,31, "EmissiveColor"
+C: "OP",40,32, "DiffuseColor"
+C: "OP",40,32, "EmissiveColor"
+C: "OP",41,33, "DiffuseColor"
+C: "OP",41,33, "EmissiveColor"
+}
+)";
+  };
+  // Blender's own is always 1, and is not read.
+  for (const auto &[creator, howMuch] :
+       {std::pair{"Blender (stable FBX IO) - 4.0.2 - 5.8.13", 1.0f},
+        std::pair{"Somebody Else", 0.5f}}) {
+    SCOPED_TRACE(creator);
+    Ph3dDecodeResult result;
+    ASSERT_TRUE(decode(fixture.write("m.fbx", fileBy(creator)), "fbx", result));
+    ASSERT_EQ(result.materials.size(), 4u);
+    // Without one, or without its file, the colour is what there is.
+    for (const int index : {0, 3}) {
+      SCOPED_TRACE(index);
+      const auto &plain = result.materials[index];
+      EXPECT_EQ(plain.baseColorMap, -1);
+      EXPECT_FLOAT_EQ(plain.baseColor.r, 0.8f);
+      EXPECT_FLOAT_EQ(plain.emissionLuminance, 0.0f);
+    }
+    const auto &textured = result.materials[1];
+    EXPECT_GE(textured.baseColorMap, 0);
+    EXPECT_FLOAT_EQ(textured.baseColor.r, howMuch) << "how much of it";
+    EXPECT_FLOAT_EQ(textured.baseColor.b, howMuch);
+    EXPECT_GE(textured.emissionColorMap, 0);
+    EXPECT_FLOAT_EQ(textured.emissionColor.g, 1.0f);
+    EXPECT_FLOAT_EQ(textured.emissionLuminance, 3.0f);
+    const auto &dark = result.materials[2];
+    EXPECT_FLOAT_EQ(dark.baseColor.g, 1.0f);
+    EXPECT_FLOAT_EQ(dark.emissionLuminance, 0.0f) << "none of it";
+  }
+}
+
 // A model and its textures are often taken to another computer together. The
 // full path the model holds is of the one it was made on. Sometimes they are
 // all put in one folder, whatever folders they were in.
