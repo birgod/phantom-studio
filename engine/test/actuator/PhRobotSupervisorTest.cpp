@@ -58,6 +58,8 @@ public:
             frame.joints.push_back(joint);
           }
           joints->publish(std::move(frame));
+          if (!dropLast)
+            ++wholeFrames;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
       }
@@ -70,6 +72,7 @@ public:
   std::atomic<bool> alive{true};
   std::atomic<float> temperature{30.0f};
   std::atomic<int> shortFrames{0}; // frames to send without the last joint
+  std::atomic<int> wholeFrames{0}; // sent
   std::string faulty;              // set before a test looks
 
 private:
@@ -253,12 +256,16 @@ TEST(PhRobotSupervisor, AFewMissedRepliesAreNotALostBus) {
   auto &s = rig.supervisor;
   ASSERT_TRUE(rig.ready());
   s.setCommandTimeout(0.0f);
+  s.setStaleTimeout(5.0f); // a late bus is not what is asked here
   s.setMode(PhRobotSupervisorMode::Active);
   EXPECT_EQ(s.missedFrames(), 3);
 
   for (int round = 0; round < 5; ++round) {
     rig.front->shortFrames = 3;
     ASSERT_TRUE(eventually([&] { return rig.front->shortFrames == 0; }));
+    // A whole one between, however late the bus is.
+    const int whole = rig.front->wholeFrames;
+    ASSERT_TRUE(eventually([&] { return rig.front->wholeFrames > whole; }));
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
   }
   EXPECT_EQ(s.trip(), "");
