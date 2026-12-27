@@ -20,6 +20,7 @@
 #include <vector>
 
 class PhAnimationHost;
+class PhTransportProvider;
 class PhObject;
 class PhScene;
 
@@ -233,9 +234,11 @@ public:
   // Whether one of the timelines in `scene` plays it.
   static bool isConducted(PhScene *scene, const PhTimelinePlayer &timeline);
 
-  // The timelines in `scene`, in the order of its objects.
+  // What of `scene` has something that plays, in the order of its objects, and
+  // the timelines among what that has now.
+  static std::vector<PhTransportProvider *> providersIn(const PhScene &scene);
   static std::vector<const PhTimelinePlayer *>
-  timelinesIn(const PhScene &scene);
+  timelinesOf(const std::vector<PhTransportProvider *> &providers);
   // The scenes its clips play, by id, and those all timelines in `scene` do.
   std::vector<std::string> scenesPlayed() const;
   static std::vector<std::string> scenesPlayedIn(const PhScene &scene);

@@ -198,6 +198,7 @@ void PhNode3d::setLayer(uint32_t layer) {
     return;
   }
   _impl->layer = layer;
+  onStateChanged();
   notifyPropertyChanged("layer");
 }
 

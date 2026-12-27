@@ -141,6 +141,9 @@ public:
 
 protected:
   void notifyPropertyChanged(std::string_view property = {});
+  // For who asks which objects changed (PhObjectChanges), where it is no
+  // property that did.
+  void noteChange() const;
 
 private:
   template <typename> friend class PhRef;

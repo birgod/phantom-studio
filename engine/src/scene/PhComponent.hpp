@@ -95,6 +95,7 @@ protected:
   // The node it is on changed (a node took it or let it go).
   virtual void onOwnerChanged() {}
   void onEnabledChanged(bool enabled) override;
+  void onStateChanged() override;
 };
 
 // Whether a person sees the component among those of its node.

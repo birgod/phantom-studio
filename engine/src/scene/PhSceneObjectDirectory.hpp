@@ -160,6 +160,9 @@ public:
   void reserve(size_t count) { _entries.reserve(count); }
   // Never null.
   void push_back(Shared entry) { _entries.push_back(std::move(entry)); }
+  void replace(size_t index, Shared entry) {
+    _entries[index] = std::move(entry);
+  }
 
 private:
   std::vector<Shared> _entries;

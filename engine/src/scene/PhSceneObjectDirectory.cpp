@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "animation/PhPreviewValues.hpp"
 #include "core/PhObject.hpp"
+#include "core/PhObjectChanges.hpp"
 #include "expression/PhObjectExpressions.hpp"
 #include "graph/PhContainerNode.hpp"
 #include "graph/PhGraphInterfaceNode.hpp"
@@ -32,6 +33,7 @@
 #include <algorithm>
 #include <numeric>
 #include <optional>
+#include <set>
 #include <tuple>
 #include <unordered_set>
 #include <utility>
@@ -579,8 +581,89 @@ struct Known {
 
 struct PhSceneObjectDescriber::Impl {
   // Of the last time, in its order.
+  std::vector<PhObject *> objects;
   std::vector<Known> known;
   PhSceneObjectDirectory last;
+
+  // When that was. While no more than what an object says itself is another
+  // since then, only those that told of a change are looked at.
+  uint64_t changesUntil = PhObjectChanges::now();
+  uint64_t scene = 0; // PhObject::serial
+  uint64_t treeRevision = 0;
+  uint64_t stateRevision = 0;
+
+  // Places in the lists above, by the serial() of the object there, and of a
+  // resource it refers to (or did); made when they are first asked for.
+  bool isLookUpMade = false;
+  std::unordered_map<uint64_t, uint32_t> placeOf;
+  std::unordered_multimap<uint64_t, uint32_t> usersOf;
+  // Those that do not tell.
+  std::set<uint32_t> untold;
+
+  void makeLookUp() {
+    if (isLookUpMade)
+      return;
+    isLookUpMade = true;
+    placeOf.clear();
+    usersOf.clear();
+    untold.clear();
+    for (uint32_t at = 0; at < known.size(); ++at) {
+      placeOf.emplace(known[at].serial, at);
+      noteKnown(at);
+    }
+  }
+
+  void noteKnown(uint32_t at) {
+    if (known[at].entry)
+      untold.erase(at);
+    else
+      untold.insert(at);
+    for (const Known::Resource &each : known[at].resources) {
+      const uint64_t serial = each.resource->serial();
+      const auto [first, last] = usersOf.equal_range(serial);
+      if (std::none_of(first, last,
+                       [at](const auto &user) { return user.second == at; }))
+        usersOf.emplace(serial, at);
+    }
+  }
+
+  // The last directory, with those anew that are not as it says. Nothing when
+  // that has a say in what others are: one with another id, which those under
+  // it name.
+  std::optional<PhSceneObjectDirectory>
+  describeAgain(const std::vector<uint64_t> &changed) {
+    makeLookUp();
+    std::set<uint32_t> asked = untold;
+    for (const uint64_t serial : changed) {
+      if (const auto it = placeOf.find(serial); it != placeOf.end())
+        asked.insert(it->second);
+      for (auto [it, end] = usersOf.equal_range(serial); it != end; ++it)
+        asked.insert(it->second);
+    }
+    Describer describer;
+    PhSceneObjectDirectory directory = last;
+    bool isSameShape = true;
+    for (const uint32_t at : asked) {
+      const PhObject &object = *objects[at];
+      if (known[at].stillStands(object, describer))
+        continue;
+      auto entry = std::make_shared<const PhSceneObjectDirectoryEntry>(
+          describer.describe(object));
+      const PhSceneObjectDirectoryEntry &before = last.objects[at];
+      if (before.id != entry->id)
+        return std::nullopt;
+      isSameShape = isSameShape && before.parentId == entry->parentId &&
+                    before.siblingIndex == entry->siblingIndex;
+      directory.objects.replace(at, entry);
+      known[at] = Known::of(object, describer.rowsOf(object), std::move(entry),
+                            describer);
+      noteKnown(at);
+    }
+    if (!isSameShape)
+      directory.index();
+    last = directory;
+    return directory;
+  }
 };
 
 PhSceneObjectDescriber::PhSceneObjectDescriber()
@@ -588,8 +671,25 @@ PhSceneObjectDescriber::PhSceneObjectDescriber()
 PhSceneObjectDescriber::~PhSceneObjectDescriber() = default;
 
 PhSceneObjectDirectory PhSceneObjectDescriber::describe(const PhScene &scene) {
+  // ⚠️ Taken before anything is read: what changes meanwhile is told of again.
+  std::vector<uint64_t> changed;
+  const bool isTold = PhObjectChanges::since(_impl->changesUntil, changed);
+  const uint64_t treeRevision = scene.treeRevision();
+  const uint64_t stateRevision = scene.stateRevision();
+  const PhSceneNode *root = scene.rootSceneNode();
+  if (isTold && root && _impl->scene == scene.serial() &&
+      _impl->treeRevision == treeRevision &&
+      _impl->stateRevision == stateRevision &&
+      _impl->last.rootObjectId == root->id())
+    if (auto directory = _impl->describeAgain(changed))
+      return *std::move(directory);
+  _impl->scene = scene.serial();
+  _impl->treeRevision = treeRevision;
+  _impl->stateRevision = stateRevision;
+  _impl->isLookUpMade = false;
+
   PhSceneObjectDirectory directory;
-  if (const PhSceneNode *root = scene.rootSceneNode()) {
+  if (root) {
     directory.rootObjectId = root->id();
     directory.rootObjectKind = PhSceneObjectKind::Node;
   } else if (dynamic_cast<const PhGraphScene *>(&scene)) {
@@ -597,7 +697,9 @@ PhSceneObjectDirectory PhSceneObjectDescriber::describe(const PhScene &scene) {
   }
 
   Describer describer;
-  const auto objects = scene.collectObjects();
+  std::vector<PhObject *> &objects = _impl->objects;
+  objects = scene.collectObjects();
+  std::erase(objects, nullptr);
   directory.objects.reserve(objects.size());
   std::vector<Known> &before = _impl->known;
   std::vector<Known> now;
@@ -617,8 +719,6 @@ PhSceneObjectDirectory PhSceneObjectDescriber::describe(const PhScene &scene) {
   // Each where it was, so that what finds them still does.
   bool isSameShape = true;
   for (auto *object : objects) {
-    if (!object)
-      continue;
     const size_t at = now.size();
     Known *known = knownOf(object->serial());
     if (known && known->stillStands(*object, describer)) {

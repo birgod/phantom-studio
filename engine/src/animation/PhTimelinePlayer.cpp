@@ -939,27 +939,35 @@ std::vector<std::string> PhTimelinePlayer::scenesPlayed() const {
   return scenes;
 }
 
-std::vector<const PhTimelinePlayer *>
-PhTimelinePlayer::timelinesIn(const PhScene &scene) {
-  std::vector<const PhTimelinePlayer *> timelines;
+std::vector<PhTransportProvider *>
+PhTimelinePlayer::providersIn(const PhScene &scene) {
+  std::vector<PhTransportProvider *> providers;
   for (PhObject *object : scene.collectObjects())
     if (auto *provider = dynamic_cast<PhTransportProvider *>(object))
-      if (const PhTimelinePlayer *timeline = timelineOf(provider->transport()))
-        timelines.push_back(timeline);
+      providers.push_back(provider);
+  return providers;
+}
+
+std::vector<const PhTimelinePlayer *> PhTimelinePlayer::timelinesOf(
+    const std::vector<PhTransportProvider *> &providers) {
+  std::vector<const PhTimelinePlayer *> timelines;
+  for (PhTransportProvider *provider : providers)
+    if (const PhTimelinePlayer *timeline = timelineOf(provider->transport()))
+      timelines.push_back(timeline);
   return timelines;
 }
 
 std::vector<std::string>
 PhTimelinePlayer::scenesPlayedIn(const PhScene &scene) {
   std::vector<std::string> scenes;
-  for (const PhTimelinePlayer *timeline : timelinesIn(scene))
+  for (const PhTimelinePlayer *timeline : timelinesOf(providersIn(scene)))
     std::ranges::move(timeline->scenesPlayed(), std::back_inserter(scenes));
   return scenes;
 }
 
 double PhTimelinePlayer::longestIn(const PhScene &scene) {
   double longest = 0.0;
-  for (const PhTimelinePlayer *timeline : timelinesIn(scene))
+  for (const PhTimelinePlayer *timeline : timelinesOf(providersIn(scene)))
     longest = std::max(longest, timeline->duration());
   return longest;
 }

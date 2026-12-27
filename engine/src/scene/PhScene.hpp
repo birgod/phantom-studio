@@ -80,8 +80,13 @@ public:
   // Rises when a node or a component of that tree comes, goes or is moved: what
   // was found in it (its lights) is all there is while this is the same.
   uint64_t treeRevision() const;
-  // Said by the nodes.
+  // Rises when one of them comes to take part or no longer does, is locked,
+  // flagged, put in another layer, loaded or started, or the other way: which
+  // of them are drawn stays while this and the one above do.
+  uint64_t stateRevision() const;
+  // Said by the nodes and the components. Any thread.
   void noteTreeChange();
+  void noteStateChange();
   // Where a node the editor adds under `parent` goes: what the editor's view
   // looks at (a 3D camera's pivot, the middle of a 2D view). Called once the
   // node is in the tree. Nothing by default.

@@ -32,6 +32,7 @@ void PhNode::setEnabled(bool enabled) {
     return;
   }
 
+  onStateChanged();
   notifyPropertyChanged("enabled");
   onEnabledChanged(enabled);
 
@@ -53,8 +54,10 @@ bool PhNode::isLocked() const {
 
 void PhNode::setLocked(bool locked) {
   const bool old = _impl->locked.exchange(locked, std::memory_order_acq_rel);
-  if (old != locked)
-    notifyPropertyChanged("locked");
+  if (old == locked)
+    return;
+  onStateChanged();
+  notifyPropertyChanged("locked");
 }
 
 bool PhNode::isLockedInHierarchy() const { return isLocked(); }
@@ -71,6 +74,7 @@ void PhNode::loadNode() {
   if (_impl->loaded)
     return;
   _impl->loaded = true;
+  onStateChanged();
   if (PhObjectScript *own = script())
     own->load();
   // After the class is bound (a script's exported references count), before
@@ -96,6 +100,7 @@ void PhNode::unloadNode() {
   if (PhObjectScript *own = script())
     own->unload();
   _impl->loaded = false;
+  onStateChanged();
 }
 
 void PhNode::startNode() {
@@ -103,6 +108,7 @@ void PhNode::startNode() {
     return;
   startScripts();
   _impl->started = true;
+  onStateChanged();
   onStart();
   if (isEnabled())
     onEnable();
@@ -140,10 +146,16 @@ void PhNode::stopNode() {
     own->stop();
   _impl->started = false;
   _impl->scriptStarted = false;
+  onStateChanged();
 }
 
 void PhNode::updateNode(double deltaTime) {
-  if (!_impl->started || !isRunning())
+  if (isRunning())
+    updateRunning(deltaTime);
+}
+
+void PhNode::updateRunning(double deltaTime) {
+  if (!_impl->started)
     return;
   // The object before what it drives: a node script setting up state its
   // components read has run by the time they do.
@@ -153,9 +165,10 @@ void PhNode::updateNode(double deltaTime) {
   }
   if (!playsDriven())
     return;
-  for (size_t i = 0; i < drivenCount(); ++i)
-    if (PhNode *driven = drivenAt(i))
-      driven->updateNode(deltaTime);
+  // Asked again: it may just have switched itself off.
+  for (size_t i = 0; i < drivenCount() && isTakingPartHere(); ++i)
+    if (PhNode *driven = drivenAt(i); driven && driven->isRunningHere())
+      driven->updateRunning(deltaTime);
 }
 
 void PhNode::updateNodeContent() {
@@ -163,25 +176,35 @@ void PhNode::updateNodeContent() {
   // editor expects the picture to be live before anything is played. Not
   // below what does not run: content there is not drawn, and taking its frames
   // anyway keeps every hidden movie decoding.
-  if (!_impl->loaded || !isRunning())
+  if (isRunning())
+    updateRunningContent();
+}
+
+void PhNode::updateRunningContent() {
+  if (!_impl->loaded)
     return;
   {
     PhStepProfile::Work work(*this, PhStepWork::Content);
     onUpdateContent();
   }
-  for (size_t i = 0; i < drivenCount(); ++i)
-    if (PhNode *driven = drivenAt(i))
-      driven->updateNodeContent();
+  // Asked again: it may just have switched itself off.
+  for (size_t i = 0; i < drivenCount() && isTakingPartHere(); ++i)
+    if (PhNode *driven = drivenAt(i); driven && driven->isRunningHere())
+      driven->updateRunningContent();
 }
 
 bool PhNode::nodeHasLiveContent() const {
-  if (!_impl->loaded || !isRunning())
+  return isRunning() && isRunningContentLive();
+}
+
+bool PhNode::isRunningContentLive() const {
+  if (!_impl->loaded)
     return false;
   if (hasLiveContent())
     return true;
   for (size_t i = 0; i < drivenCount(); ++i)
     if (const PhNode *driven = drivenAt(i);
-        driven && driven->nodeHasLiveContent())
+        driven && driven->isRunningHere() && driven->isRunningContentLive())
       return true;
   return false;
 }

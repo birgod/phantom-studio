@@ -1,5 +1,6 @@
 #include "core/PhObject.hpp"
 
+#include "core/PhObjectChanges.hpp"
 #include "core/PhObjectRegistry.hpp"
 #include "core/PhObjectScript.hpp"
 #include "math/PhRandom.hpp"
@@ -126,12 +127,14 @@ PhPreviewValues *PhObject::previewValues() const {
 
 void PhObject::setPreviewValues(std::shared_ptr<PhPreviewValues> values) {
   _impl->previewValues = std::move(values);
+  noteChange();
 }
 
 PhObjectScript *PhObject::script() const { return _impl->script.get(); }
 
 void PhObject::setScript(std::unique_ptr<PhObjectScript> script) {
   _impl->script = std::move(script);
+  noteChange();
 }
 
 bool PhObject::reloadScript() {
@@ -244,8 +247,11 @@ void PhObject::notifyPropertyChanged(std::string_view property) {
   event.object = this;
   event.propertyPath = std::string(property);
   event.revision = _impl->revision.fetch_add(1, std::memory_order_acq_rel) + 1;
+  noteChange();
   _impl->propertyChanged.notify(event);
 }
+
+void PhObject::noteChange() const { PhObjectChanges::add(_impl->serial); }
 
 // What PhObject's declaration says about its expressions, defined by the layer
 // that knows them (PhObjectExpressions); see phDeclareScriptMembers.

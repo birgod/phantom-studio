@@ -32,6 +32,7 @@ struct PhScene::Impl {
   uint32_t renderHeight = 1080;
   double contentTime = 0.0;
   std::atomic<uint64_t> treeRevision{0};
+  std::atomic<uint64_t> stateRevision{0};
   PhExpressionRunner expressions;
   PhAnimationPreview animationPreview;
 };
@@ -77,6 +78,10 @@ PhAnimationPreview &PhScene::animationPreview() const {
 uint64_t PhScene::treeRevision() const { return _impl->treeRevision; }
 
 void PhScene::noteTreeChange() { ++_impl->treeRevision; }
+
+uint64_t PhScene::stateRevision() const { return _impl->stateRevision; }
+
+void PhScene::noteStateChange() { ++_impl->stateRevision; }
 
 bool PhScene::isLoaded() const { return _impl->loaded; }
 

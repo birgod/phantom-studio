@@ -106,6 +106,10 @@ protected:
   // half; this is for what an object does in the editor too (content that
   // plays while stopped stops when its component is switched off).
   virtual void onEnabledChanged(bool /*enabled*/) {}
+  // It was switched on or off, locked, loaded, started, or the other way: what
+  // others under it, or whoever goes through all there are, depend on. Said
+  // before anybody else is told, on whichever thread that was done.
+  virtual void onStateChanged() {}
 
   // What this object drives along with itself, in the order it loads and
   // starts them: a node's components then its children, a group's inner
@@ -119,6 +123,8 @@ protected:
   // active in hierarchy). A kind whose answer changes calls drivenRuns() when
   // it starts to.
   virtual bool isTakingPart() const { return true; }
+  // The same, where what drives it is known to: asked of each at every step.
+  virtual bool isTakingPartHere() const { return isTakingPart(); }
 
   // Enabled and taking part: updated, its content kept current, and what it
   // drives started.
@@ -129,4 +135,11 @@ protected:
   // Starts what it drives that has not started, now that it runs. A no-op
   // unless it is started and running.
   void drivenRuns();
+
+private:
+  bool isRunningHere() const { return isEnabled() && isTakingPartHere(); }
+  // The passes over what runs, once this is known to.
+  void updateRunning(double deltaTime);
+  void updateRunningContent();
+  bool isRunningContentLive() const;
 };

@@ -63,6 +63,13 @@ inline bool isIn(const PhComponent3d &component, bool editor) {
   return true;
 }
 
+// A component that takes part, and what decides which passes draw it.
+struct Shown {
+  PhComponent3d *component = nullptr;
+  uint32_t layers = 0; // PhNode3d::shownLayers
+  bool isEditorOnly = false;
+};
+
 // The components of a kind in a scene, in document order, whether they take
 // part or not (isIn). Looked for once for as long as no node or component comes
 // or goes.
@@ -78,8 +85,37 @@ public:
   anyOf(const PhScene3d &scene) const {
     return found<PhComponent3d, Ts...>(scene);
   }
+  // All that take part, in document order.
+  std::shared_ptr<const std::vector<Shown>>
+  shown(const PhScene3d &scene) const {
+    const std::pair now(scene.treeRevision(), scene.stateRevision());
+    std::lock_guard lock(_mutex);
+    if (!_shown || _shownAsOf != now) {
+      auto shown = std::make_shared<std::vector<Shown>>();
+      if (auto *root = const_cast<PhNode3d *>(scene.rootNode());
+          root && root->isActiveInHierarchy())
+        show(*root, root->shownLayers(), false, *shown);
+      _shown = std::move(shown);
+      _shownAsOf = now;
+    }
+    return _shown;
+  }
 
 private:
+  static void show(PhNode3d &node, uint32_t layers, bool isEditorOnly,
+                   std::vector<Shown> &out) {
+    isEditorOnly = isEditorOnly || node.hasFlag(PhNodeFlag::EditorOnly);
+    eachEnabledOn(node, [&](PhComponent3d &component) {
+      out.push_back(
+          {&component, layers,
+           isEditorOnly || component.hasFlag(PhComponentFlag::EditorOnly)});
+    });
+    for (size_t i = 0; i < node.childCount(); ++i)
+      if (PhNode3d *child = node.getChild(i); child->isShown())
+        show(*child, child->layer() ? child->layer() : layers, isEditorOnly,
+             out);
+  }
+
   template <typename T, typename... Kinds>
   std::shared_ptr<const std::vector<T *>> found(const PhScene3d &scene) const {
     std::lock_guard lock(_mutex);
@@ -109,6 +145,8 @@ private:
   }
 
   mutable std::mutex _mutex;
+  mutable std::pair<uint64_t, uint64_t> _shownAsOf;
+  mutable std::shared_ptr<const std::vector<Shown>> _shown;
   mutable std::optional<uint64_t> _revision;
   mutable std::vector<PhComponent3d *> _components;
   mutable std::unordered_map<std::type_index, std::shared_ptr<const void>>

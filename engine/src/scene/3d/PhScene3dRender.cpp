@@ -361,10 +361,22 @@ std::vector<PhLightComponent3d *> PhScene3d::lights() const {
 
 namespace {
 
-// `visit` for each component that a pass in one of `layers` may draw.
+// `visit` for each component that a pass in one of `layers` may draw. Of all
+// the scene has, from the list `roster` keeps of them.
 template <typename Visit>
-void eachToDraw(PhNode3d *root, bool editor, uint32_t layers,
-                const PhNode3d *without, const Visit &visit) {
+void eachToDraw(const PhSceneWalks3d::Roster &roster, PhNode3d *root,
+                bool editor, uint32_t layers, const PhNode3d *without,
+                const Visit &visit) {
+  const auto *scene = root && !root->parent()
+                          ? dynamic_cast<PhScene3d *>(root->scene())
+                          : nullptr;
+  if (scene && !without) {
+    const auto shown = roster.shown(*scene);
+    for (const PhSceneWalks3d::Shown &each : *shown)
+      if ((each.layers & layers) && (editor || !each.isEditorOnly))
+        visit(*each.component);
+    return;
+  }
   PhSceneWalks3d::eachShown(root, [&](PhNode3d &node, uint32_t in) {
     if (&node == without || (!editor && node.hasFlag(PhNodeFlag::EditorOnly)))
       return false;
@@ -380,11 +392,12 @@ void eachToDraw(PhNode3d *root, bool editor, uint32_t layers,
 // What `context`'s pass draws, in its order; `without` a node and what is under
 // it.
 std::vector<PhComponent3d *>
-drawnComponents(PhNode3d *node, const PhRender3dContext &context,
+drawnComponents(const PhSceneWalks3d::Roster &roster, PhNode3d *node,
+                const PhRender3dContext &context,
                 const PhNode3d *without = nullptr) {
   std::vector<PhComponent3d *> drawn;
-  eachToDraw(node, context.mode == PhRender3dMode::Editor, context.layers,
-             without, [&](PhComponent3d &component) {
+  eachToDraw(roster, node, context.mode == PhRender3dMode::Editor,
+             context.layers, without, [&](PhComponent3d &component) {
                if (component.drawsInPass(context.pass))
                  drawn.push_back(&component);
              });
@@ -968,8 +981,9 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   };
   const auto shown = [&](const PhRender3dContext &pass) {
     if (!view.laidOut)
-      return drawnComponents(rootNode(), pass, view.without);
-    std::vector<PhComponent3d *> meshes = drawnComponents(view.laidOut, pass);
+      return drawnComponents(_impl->roster, rootNode(), pass, view.without);
+    std::vector<PhComponent3d *> meshes =
+        drawnComponents(_impl->roster, view.laidOut, pass);
     std::erase_if(meshes, [](PhComponent3d *component) {
       return !dynamic_cast<PhMeshRendererComponent3d *>(component);
     });
@@ -1055,7 +1069,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     // What is seen through has no distance to tell it by.
     PhRender3dContext solid = context;
     solid.pass = PhRender3dPass::Opaque;
-    for (auto *component : drawnComponents(rootNode(), solid, view.without))
+    for (auto *component :
+         drawnComponents(_impl->roster, rootNode(), solid, view.without))
       if (component->takeMotion3d(commandBuffer, context.time,
                                   view.motion->previousTime) &&
           view.motion->isKnown)
@@ -1097,7 +1112,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     scattering.onlyScattering = true;
     scattering.viewportX = scattering.viewportY = 0.0f;
     std::vector<PhComponent3d *> scatter =
-        drawnComponents(rootNode(), scattering, view.without);
+        drawnComponents(_impl->roster, rootNode(), scattering, view.without);
     std::erase_if(scatter, [](const auto *c) { return !c->scattersLight(); });
     const auto width = static_cast<uint32_t>(viewport.w);
     const auto height = static_cast<uint32_t>(viewport.h);
@@ -1269,7 +1284,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       lit.clear();
 
       seen.pass = PhRender3dPass::Opaque;
-      const auto things = drawnComponents(rootNode(), seen, view.without);
+      const auto things =
+          drawnComponents(_impl->roster, rootNode(), seen, view.without);
       std::vector<std::string> names;
       for (const auto *component : things)
         names.push_back(component->node() ? component->node()->name() : "");
@@ -1946,7 +1962,7 @@ bool PhScene3d::renderStereoLocked(PhGpuCommandBuffer &commandBuffer,
 }
 
 void PhScene3d::renderNode(PhNode3d *node, const PhRender3dContext &context) {
-  for (auto *c : drawnComponents(node, context)) {
+  for (auto *c : drawnComponents(_impl->roster, node, context)) {
     PhStepProfile::Work work(*c, PhStepWork::Drawing);
     c->render3d(context);
   }
@@ -1957,8 +1973,9 @@ void PhScene3d::renderNode(PhNode3d *node, const PhRender3dContext &context) {
 uint64_t PhScene3d::depthGeometrySignature(PhScene3dRenderMode mode,
                                            uint32_t layers) const {
   uint64_t seed = 0;
-  eachToDraw(_impl->rootNode.get(), mode == PhScene3dRenderMode::Editor, layers,
-             nullptr, [&](const PhComponent3d &component) {
+  eachToDraw(_impl->roster, _impl->rootNode.get(),
+             mode == PhScene3dRenderMode::Editor, layers, nullptr,
+             [&](const PhComponent3d &component) {
                if (const uint64_t contribution = component.depthSignature())
                  PhHash::combine(seed, contribution);
              });
@@ -1967,8 +1984,8 @@ uint64_t PhScene3d::depthGeometrySignature(PhScene3dRenderMode mode,
 
 void PhScene3d::renderDepthNode(PhNode3d *node,
                                 const PhDepthRender3dContext &context) {
-  eachToDraw(node, context.mode == PhRender3dMode::Editor, context.layers,
-             nullptr, [&](PhComponent3d &component) {
+  eachToDraw(_impl->roster, node, context.mode == PhRender3dMode::Editor,
+             context.layers, nullptr, [&](PhComponent3d &component) {
                PhStepProfile::Work work(component, PhStepWork::Drawing);
                component.renderDepth3d(context);
              });

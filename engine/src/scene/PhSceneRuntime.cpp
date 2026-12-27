@@ -466,6 +466,9 @@ struct PhSceneRuntime::Impl {
   std::shared_ptr<const PhSceneObjectDirectory> latestObjectDirectory;
   // Touched as the directory is published only.
   PhSceneObjectDescriber objectDescriber;
+  // What of the scene has something that plays, as of its treeRevision().
+  std::vector<PhTransportProvider *> transports;
+  std::optional<uint64_t> transportsOf;
   // One live solver per PhPhysicsWorldComponent3d, keyed by its object id.
   struct PhysicsWorldState {
     std::unique_ptr<PhPhysicsWorld> world;
@@ -2727,11 +2730,17 @@ void PhSceneRuntime::publishObjectDirectory() {
   PhCameraFeed::publishCameras(_impl->scene->id(),
                                _impl->scene->feedCameras(*directory));
 
-  // Looked for once: a scene can be of thousands of objects.
+  // Looked for when something came or went: a scene can be of thousands of
+  // objects. A graph does not say.
+  if (const uint64_t tree = _impl->scene->treeRevision();
+      _impl->transportsOf != tree || !_impl->scene->rootSceneNode()) {
+    _impl->transports = PhTimelinePlayer::providersIn(*_impl->scene);
+    _impl->transportsOf = tree;
+  }
   std::vector<std::string> scenesPlayed;
   double longest = 0.0;
   for (const PhTimelinePlayer *timeline :
-       PhTimelinePlayer::timelinesIn(*_impl->scene)) {
+       PhTimelinePlayer::timelinesOf(_impl->transports)) {
     std::ranges::move(timeline->scenesPlayed(),
                       std::back_inserter(scenesPlayed));
     longest = std::max(longest, timeline->duration());

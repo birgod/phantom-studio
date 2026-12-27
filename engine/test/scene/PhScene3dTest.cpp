@@ -1,5 +1,6 @@
 #include <PhEngine.hpp>
 #include <core/PhMesh3d.hpp>
+#include <core/PhObjectChanges.hpp>
 #include <core/PhObjectRegistry.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <math/PhProjection3d.hpp>
@@ -21,6 +22,7 @@
 #include <scene/3d/PhPreviewOrbit3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dArchive.hpp>
+#include <scene/3d/PhSceneWalks3d.hpp>
 #include <scene/3d/components/PhAnimationComponent3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhCameraControllerComponent3d.hpp>
@@ -1757,6 +1759,15 @@ TEST(PhScene3dTest, WhatIsDescribedAgainIsAsDescribedAnew) {
                    ->propertyValues.at("activeInHierarchy")
                    .toBool());
   change("and on", [&] { first->setActive(true); });
+  change("a component off", [&] { renderer->setEnabled(false); },
+         {first, second, meshComp.get()});
+  change("two at once", [&] {
+    renderer->setEnabled(true);
+    second->transform().setPosition({7, 8, 9});
+    second->setName("Moved");
+  });
+  change("another id", [&] { first->setId(first->id() + "-new"); }, {second});
+  EXPECT_EQ(before.findObject(below->id())->parentId, first->id());
   change("locked above", [&] { first->setLocked(true); }, {second});
   EXPECT_TRUE(before.findObject(renderer->id())->lockedInHierarchy);
   change("a resource renamed", [&] { material->setName("Leaves"); },
@@ -1792,6 +1803,132 @@ TEST(PhScene3dTest, WhatIsDescribedAgainIsAsDescribedAnew) {
     scene->rootNode()->addChild(std::move(again));
   });
   EXPECT_EQ(before.findObject(id)->tag, "again");
+}
+
+// What one component does to those updated after it counts at once, however far
+// above them it does it.
+TEST(PhScene3dTest, WhatIsSwitchedOffWhileUpdatedIsUpdatedNoMore) {
+  struct Counting : PhComponent3d {
+    int updates = 0;
+    int contents = 0;
+    std::function<void()> then;
+    void onUpdate(double) override {
+      ++updates;
+      if (then)
+        then();
+    }
+    void onUpdateContent() override {
+      ++contents;
+      if (then)
+        then();
+    }
+  };
+  PhScene3d scene;
+  auto *top = scene.createNode("Top");
+  auto *middle = top->createChild("Middle");
+  auto first = std::make_shared<Counting>();
+  auto second = std::make_shared<Counting>();
+  auto below = std::make_shared<Counting>();
+  middle->addComponent(first);
+  middle->addComponent(second);
+  middle->createChild("Below")->addComponent(below);
+  scene.start();
+  scene.update(0.1);
+  scene.updateContent();
+  EXPECT_EQ(below->updates, 1);
+  EXPECT_EQ(below->contents, 1);
+
+  first->then = [&] { top->setActive(false); };
+  scene.update(0.1);
+  EXPECT_EQ(first->updates, 2);
+  EXPECT_EQ(below->updates, 1);
+  top->setActive(true);
+  scene.updateContent();
+  EXPECT_EQ(first->contents, 2);
+  EXPECT_EQ(below->contents, 1);
+  scene.stop();
+}
+
+// More changes than are kept: everything is looked at instead.
+TEST(PhScene3dTest, WhatIsDescribedAgainSurvivesManyChanges) {
+  PhScene3d scene;
+  auto *still = scene.createNode("Still");
+  auto *busy = scene.createNode("Busy");
+  PhSceneObjectDescriber describer;
+  const auto before = describer.describe(scene);
+  still->setTag("early");
+  for (size_t i = 0; i <= PhObjectChanges::kKept; ++i)
+    busy->transform().setPosition({static_cast<float>(i + 1), 0, 0});
+  const auto now = describer.describe(scene);
+  EXPECT_EQ(now.findObject(still->id())->tag, "early");
+  EXPECT_EQ(differenceBetween(now, buildSceneObjectDirectory(scene)), "");
+}
+
+TEST(PhScene3dTest, WhichObjectsChangedIsKnown) {
+  PhNode3d one("One"), other("Other");
+  uint64_t after = PhObjectChanges::now();
+  std::vector<uint64_t> changed;
+  one.setName("Another name");
+  other.setTag("tagged");
+  one.setActive(false);
+  ASSERT_TRUE(PhObjectChanges::since(after, changed));
+  EXPECT_EQ(std::ranges::count(changed, one.serial()), 2);
+  EXPECT_EQ(std::ranges::count(changed, other.serial()), 1);
+  changed.clear();
+  ASSERT_TRUE(PhObjectChanges::since(after, changed));
+  EXPECT_EQ(std::ranges::count(changed, one.serial()), 0);
+}
+
+// What the passes draw is kept as a list: it is what a walk through the tree
+// finds, whatever was changed.
+TEST(PhScene3dTest, WhatIsDrawnIsWhatAWalkFinds) {
+  PhScene3d scene;
+  auto *first = scene.createNode("First");
+  auto *below = first->createChild("Below");
+  auto *second = scene.createNode("Second");
+  for (PhNode3d *node : {first, below, second})
+    node->addComponent(std::make_shared<PhMeshRendererComponent3d>());
+  auto spare = std::make_shared<PhLightComponent3d>();
+  below->addComponent(spare);
+
+  const PhSceneWalks3d::Roster roster;
+  const auto expect = [&](const char *what, size_t count) {
+    SCOPED_TRACE(what);
+    std::vector<std::pair<PhComponent3d *, uint32_t>> walked, kept;
+    PhSceneWalks3d::eachShown(
+        scene.rootNode(), [&](PhNode3d &node, uint32_t layers) {
+          PhSceneWalks3d::eachEnabledOn(node, [&](PhComponent3d &component) {
+            walked.emplace_back(&component, layers);
+          });
+          return true;
+        });
+    for (const auto &each : *roster.shown(scene))
+      kept.emplace_back(each.component, each.layers);
+    EXPECT_EQ(kept, walked);
+    EXPECT_EQ(kept.size(), count);
+  };
+  expect("all", 4);
+  first->setActive(false);
+  expect("off", 1);
+  first->setActive(true);
+  expect("on", 4);
+  spare->setEnabled(false);
+  expect("a component off", 3);
+  first->setLayer(4);
+  expect("another layer", 3);
+  below->setLayer(2);
+  expect("its own layer", 3);
+  below->moveTo(*second);
+  expect("under another", 3);
+  below->setFlag(PhNodeFlag::EditorOnly);
+  const auto shown = roster.shown(scene);
+  EXPECT_EQ(
+      std::ranges::count(*shown, true, &PhSceneWalks3d::Shown::isEditorOnly),
+      1);
+  below->removeComponent(spare.get());
+  expect("one less", 3);
+  (void)scene.rootNode()->takeChildNode(second);
+  expect("a branch less", 1);
 }
 
 // ============================================================================

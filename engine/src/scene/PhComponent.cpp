@@ -1,6 +1,7 @@
 #include "scene/PhComponent.hpp"
 
 #include "reflection/PhReflection.hpp"
+#include "scene/PhScene.hpp"
 #include "scene/PhSceneNode.hpp"
 
 struct PhComponent::Impl {
@@ -36,10 +37,18 @@ bool PhComponent::isLockedInHierarchy() const {
 }
 
 void PhComponent::setFlag(PhComponentFlag flag, bool enabled) {
+  const uint32_t before = _impl->flags;
   if (enabled)
     _impl->flags |= static_cast<uint32_t>(flag);
   else
     _impl->flags &= ~static_cast<uint32_t>(flag);
+  if (_impl->flags != before)
+    onStateChanged();
+}
+
+void PhComponent::onStateChanged() {
+  if (PhScene *scene = _impl->node ? _impl->node->scene() : nullptr)
+    scene->noteStateChange();
 }
 
 bool PhComponent::hasFlag(PhComponentFlag flag) const {

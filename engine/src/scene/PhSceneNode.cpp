@@ -550,6 +550,12 @@ const std::vector<PhAbsentComponent> &PhSceneNode::absentComponents() const {
 void PhSceneNode::setAbsentComponents(std::vector<PhAbsentComponent> absent) {
   std::ranges::stable_sort(absent, {}, &PhAbsentComponent::index);
   _impl->absent = std::move(absent);
+  noteChange();
+}
+
+void PhSceneNode::onStateChanged() {
+  if (_impl->scene)
+    _impl->scene->noteStateChange();
 }
 
 // --- Lifecycle --------------------------------------------------------------
@@ -601,6 +607,12 @@ bool PhSceneNode::isShown() const {
   return true;
 }
 
+// One above it may have been switched off by what was updated before it, which
+// it was told of.
+bool PhSceneNode::isTakingPartHere() const {
+  return _impl->activeInHierarchy && isShown();
+}
+
 bool PhSceneNode::isActiveInHierarchy() const {
   for (const PhSceneNode *node = this; node; node = node->_impl->parent)
     if (!node->isShown())
@@ -612,6 +624,7 @@ void PhSceneNode::refreshActivity() {
   const bool active = isActiveInHierarchy();
   if (active != _impl->activeInHierarchy) {
     _impl->activeInHierarchy = active;
+    onStateChanged();
     for (auto &c : _impl->components)
       c->noteActivity(active);
     if (active)
@@ -662,6 +675,7 @@ void PhSceneNode::setFlags(uint32_t flags) {
   if (_impl->flags == flags)
     return;
   _impl->flags = flags;
+  onStateChanged();
   notifyPropertyChanged("flags");
 }
 
