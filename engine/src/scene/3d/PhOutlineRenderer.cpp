@@ -10,6 +10,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "math/PhViewSides.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhSceneWalks3d.hpp"
@@ -46,7 +47,8 @@ struct TransformBlock {
   float models[kMaxInstances][16];
 };
 
-void collectDraws(PhNode3d *root, std::vector<MeshDraw> &out,
+void collectDraws(PhNode3d *root, const PhViewSides &sides,
+                  std::vector<MeshDraw> &out,
                   std::unordered_map<const void *, size_t> &byShape) {
   PhSceneWalks3d::eachShown(root, [&](const PhNode3d &node, uint32_t) {
     PhSceneWalks3d::eachEnabledOn(node, [&](const PhComponent3d &component) {
@@ -54,13 +56,16 @@ void collectDraws(PhNode3d *root, std::vector<MeshDraw> &out,
       PhMesh3dResource *mesh = drawn ? drawn->renderMesh() : nullptr;
       if (!mesh)
         return;
+      const PhMatrix4f world = node.worldMatrix();
+      if (!sides.mayShow(mesh->localBounds().transformed(world)))
+        return;
       PhMesh3dResource::View view = mesh->view();
       if (!view || !view.vertexBuffer() || !view.indexBuffer())
         return;
       const auto [at, isNew] = byShape.try_emplace(view.shape(), out.size());
       if (isNew)
         out.push_back({std::move(view), {}});
-      out[at->second].worlds.push_back(node.worldMatrix());
+      out[at->second].worlds.push_back(world);
     });
     return true;
   });
@@ -239,8 +244,9 @@ bool PhOutlineRenderer::renderMask(PhGpuCommandBuffer &cb,
 
   std::vector<MeshDraw> draws;
   std::unordered_map<const void *, size_t> byShape;
+  const PhViewSides sides(viewProjection);
   for (auto *node : selectedNodes)
-    collectDraws(node, draws, byShape);
+    collectDraws(node, sides, draws, byShape);
   if (draws.empty())
     return false;
 

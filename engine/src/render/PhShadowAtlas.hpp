@@ -60,6 +60,10 @@ public:
   // nothing ever reads this.
   PhGpuTexture *colorTexture() const;
   PhGpuSampler *sampler() const;
+  // A second depth texture of the same size, for what is kept of the maps; made
+  // when it is first asked for, null where it cannot be. It goes when the atlas
+  // grows.
+  PhGpuTexture *keptTexture();
   int size() const;
   bool isValid() const;
 

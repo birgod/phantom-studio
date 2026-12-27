@@ -63,6 +63,8 @@ public:
   void setAlphaCutoff(float cutoff);
   // The cutoff, over what alphaSource says.
   std::optional<ShadowCutout> shadowCutout() const override;
+  // With the engine's own vertex shader it does.
+  bool staysOnMesh() const override;
 
   bool bind(PhGpuCommandBuffer &cb,
             const PhMaterialRenderContext &ctx) override;

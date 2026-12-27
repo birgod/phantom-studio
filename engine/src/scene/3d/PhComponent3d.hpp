@@ -338,6 +338,12 @@ public:
   // it. A PhMeshComponent3d is counted without; nothing (not valid) for what
   // casts none.
   virtual PhAABB worldBounds() const { return {}; }
+  // Where in the world all of what render3d and renderDepth3d draw is: a view,
+  // or a light's map, that has none of it goes without. Nothing (not valid)
+  // where there is no telling, and it is drawn always.
+  virtual PhAABB drawnBounds() const { return {}; }
+  // About how many triangles renderDepth3d draws.
+  virtual size_t depthTriangles() const { return 0; }
 
   // Editor-only visualization (gizmos, camera frustums, light shapes). Called
   // only in the editor render mode, after geometry, so components can append to

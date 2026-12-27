@@ -140,6 +140,10 @@ public:
   virtual std::unique_ptr<const PhVertexOffset> vertexOffset(double time) const;
   // The furthest one goes, in metres.
   virtual float vertexReach() const { return 0.0f; }
+  // Whether it draws nothing off the mesh, so that a picture the mesh is not in
+  // can go without it. ⚠️ Not for one that moves the vertices: how far it says
+  // it does is its author's guess.
+  virtual bool staysOnMesh() const { return false; }
 
   // Whether a texture it samples changes on its own clock (PhTextureResource::
   // isLive: a video, a render texture another scene draws), so a scene showing

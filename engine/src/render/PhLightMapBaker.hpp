@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 class PhGpuCommandBuffer;
@@ -64,23 +65,36 @@ struct PhLightMapPlacement {
                                            PhVector3f(0.0f, 0.0f, 0.0f)};
 };
 
+// One of the things that may be in a depth map.
+struct PhDepthCaster {
+  // The same for as long as it is there, and no other's.
+  uint64_t id = 0;
+  // A hash of exactly what drawDepth would rasterize of it: a map in which none
+  // of these is another than when it was drawn stays as it is.
+  uint64_t signature = 0;
+  // About how many triangles that is.
+  uint32_t triangles = 0;
+  // The sink's own, to find it by.
+  uint32_t index = 0;
+};
+
 // How the baker draws the scene into a tile. The caller owns the traversal;
 // the baker owns the target, the viewport and the render pass.
 class PH_API PhDepthDrawSink {
 public:
   virtual ~PhDepthDrawSink() = default;
 
-  // Draw everything that occludes in one of `layers`, seen through
-  // `viewProjection`, into the pass the baker has already opened, `size` pixels
-  // across and down.
-  virtual void drawDepth(PhGpuCommandBuffer &commandBuffer,
-                         const PhMatrix4f &viewProjection, uint32_t layers,
-                         int size) = 0;
+  // Everything that occludes in one of `layers` and that `viewProjection` may
+  // see, into `out`, which is empty.
+  virtual void collectCasters(const PhMatrix4f &viewProjection, uint32_t layers,
+                              std::vector<PhDepthCaster> &out) = 0;
 
-  // A hash of exactly what drawDepth would rasterize. The baker skips the whole
-  // pass when this and the viewpoints are unchanged, so it has to mirror the
-  // traversal rather than approximate it.
-  virtual uint64_t geometrySignature(uint32_t layers) const = 0;
+  // Draw `casters`, of those collectCasters() gave in the same bake, seen
+  // through `viewProjection`, into the pass the baker has already opened,
+  // `size` pixels across and down.
+  virtual void drawDepth(PhGpuCommandBuffer &commandBuffer,
+                         const PhMatrix4f &viewProjection, int size,
+                         std::span<const PhDepthCaster> casters) = 0;
 };
 
 class PH_API PhLightMapBaker {
@@ -91,9 +105,12 @@ public:
   PhLightMapBaker(const PhLightMapBaker &) = delete;
   PhLightMapBaker &operator=(const PhLightMapBaker &) = delete;
 
-  // Place every source, blit the images, and rasterize the depth maps unless
-  // the atlas already holds exactly these. `out` is resized to `sources`.
+  // Place every source, blit the images, and rasterize the depth maps the atlas
+  // does not hold already. `out` is resized to `sources`.
   // Opens its own render passes, so it must run outside any.
+  //
+  // Where only some of what is in a map moved, and the rest is much, that rest
+  // is kept as a map of its own: put back, and what moved drawn over it.
   //
   // Cheap to call repeatedly: the maps depend on the geometry and on the
   // viewpoints, not on the camera looking at them, so the several views of one

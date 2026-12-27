@@ -8,6 +8,8 @@
 #include "math/PhMatrix.hpp"
 
 #include <cmath>
+#include <span>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -40,21 +42,29 @@ protected:
 
 bool PhLightMapBakerTest::_engineReady = false;
 
-// Draws nothing and counts how often it was asked to. `signature` stands in for
+// Draws nothing and counts how often it was asked to. `casters` stand in for
 // the scene's geometry, so a test can say "nothing moved" or "something did"
-// without building one.
+// without building one: all of them are in every map.
 class CountingGeometry : public PhDepthDrawSink {
 public:
-  void drawDepth(PhGpuCommandBuffer &, const PhMatrix4f &, uint32_t,
-                 int) override {
-    ++draws;
+  void collectCasters(const PhMatrix4f &, uint32_t,
+                      std::vector<PhDepthCaster> &out) override {
+    out = casters;
   }
-  uint64_t geometrySignature(uint32_t) const override { return signature; }
+  void drawDepth(PhGpuCommandBuffer &, const PhMatrix4f &, int,
+                 std::span<const PhDepthCaster> drawn) override {
+    ++draws;
+    ids.emplace_back();
+    for (const PhDepthCaster &each : drawn)
+      ids.back().push_back(each.id);
+  }
+  // What each draw since was of.
+  std::vector<std::vector<uint64_t>> taken() { return std::exchange(ids, {}); }
 
   int draws = 0;
-  uint64_t signature = 1;
+  std::vector<PhDepthCaster> casters = {{1, 1}};
+  std::vector<std::vector<uint64_t>> ids;
 };
-
 PhMatrix4f viewAt(float x) {
   PhMatrix4f m = PhMatrix4f::Identity();
   m(0, 3) = x;
@@ -184,7 +194,7 @@ TEST_F(PhLightMapBakerTest, MovedGeometryIsRedrawn) {
     GTEST_SKIP() << "no GPU device";
   const int first = geometry.draws;
 
-  geometry.signature = 2;
+  geometry.casters[0].signature = 2;
   ASSERT_TRUE(bakeOnce(baker, sources, geometry, placements));
   EXPECT_GT(geometry.draws, first)
       << "the atlas kept a map of geometry that moved";
@@ -210,6 +220,96 @@ TEST_F(PhLightMapBakerTest, AMovedViewpointIsRedrawn) {
       << "the atlas kept a map from where the light no longer is";
 }
 
+// Only what is in a map can make it stale.
+TEST_F(PhLightMapBakerTest, OnlyTheMapThatChangedIsRedrawn) {
+  // Each view has one thing of its own.
+  class OneEach : public CountingGeometry {
+  public:
+    void collectCasters(const PhMatrix4f &view, uint32_t,
+                        std::vector<PhDepthCaster> &out) override {
+      out = {casters[static_cast<size_t>(view(0, 3))]};
+    }
+  } geometry;
+  geometry.casters = {{1, 1}, {2, 1}, {3, 1}};
+  PhLightMapBaker baker;
+  std::vector<PhLightMapSource> sources(3);
+  for (int i = 0; i < 3; ++i)
+    sources[i].depthViews.push_back(viewAt(static_cast<float>(i)));
+  std::vector<PhLightMapPlacement> placements;
+  if (!bakeOnce(baker, sources, geometry, placements))
+    GTEST_SKIP() << "no GPU device";
+  EXPECT_EQ(geometry.taken().size(), 3u);
+
+  geometry.casters[1].signature = 2;
+  ASSERT_TRUE(bakeOnce(baker, sources, geometry, placements));
+  EXPECT_EQ(geometry.taken(), (std::vector<std::vector<uint64_t>>{{2}}));
+
+  // With no light at all no map is kept for when there is one again.
+  ASSERT_TRUE(bakeOnce(baker, {}, geometry, placements));
+  ASSERT_TRUE(bakeOnce(baker, sources, geometry, placements));
+  EXPECT_EQ(geometry.taken().size(), 3u);
+}
+
+// Of a map with much in it, what stands still is drawn once more when something
+// starts to move, and then only what moves.
+TEST_F(PhLightMapBakerTest, WhatStandsStillIsNotDrawnAgain) {
+  using Ids = std::vector<std::vector<uint64_t>>;
+  PhLightMapBaker baker;
+  CountingGeometry geometry;
+  geometry.casters = {{1, 1, 5'000'000}, {2, 1, 10}, {3, 1, 10}};
+  std::vector<PhLightMapSource> sources(1);
+  sources[0].depthViews.push_back(viewAt(0.0f));
+  std::vector<PhLightMapPlacement> placements;
+  if (!bakeOnce(baker, sources, geometry, placements))
+    GTEST_SKIP() << "no GPU device";
+  EXPECT_EQ(geometry.taken(), (Ids{{1, 2, 3}}));
+  const auto bake = [&] {
+    EXPECT_TRUE(bakeOnce(baker, sources, geometry, placements));
+    return geometry.taken();
+  };
+
+  geometry.casters[1].signature = 2;
+  EXPECT_EQ(bake(), (Ids{{1, 3}, {2}}));
+  geometry.casters[1].signature = 3;
+  EXPECT_EQ(bake(), (Ids{{2}}));
+  EXPECT_EQ(bake(), Ids());
+  // Another one: it has to come out of what is kept.
+  geometry.casters[2].signature = 2;
+  EXPECT_EQ(bake(), (Ids{{1}, {2, 3}}));
+  // One that comes, and goes again.
+  geometry.casters.push_back({4, 1, 10});
+  EXPECT_EQ(bake(), (Ids{{2, 3, 4}}));
+  geometry.casters.pop_back();
+  EXPECT_EQ(bake(), (Ids{{2, 3}}));
+  // What was kept goes: nothing much is left to keep.
+  geometry.casters.erase(geometry.casters.begin());
+  EXPECT_EQ(bake(), (Ids{{2, 3}}));
+  geometry.casters[0].signature = 9;
+  EXPECT_EQ(bake(), (Ids{{2, 3}}));
+}
+
+// What moved once does not count as moving for good.
+TEST_F(PhLightMapBakerTest, WhatSettledIsKeptAgain) {
+  PhLightMapBaker baker;
+  CountingGeometry geometry;
+  geometry.casters = {{1, 1, 5'000'000}, {2, 1, 5'000'000}, {3, 1, 10}};
+  std::vector<PhLightMapSource> sources(1);
+  sources[0].depthViews.push_back(viewAt(0.0f));
+  std::vector<PhLightMapPlacement> placements;
+  if (!bakeOnce(baker, sources, geometry, placements))
+    GTEST_SKIP() << "no GPU device";
+  geometry.casters[1].signature = 2;
+  ASSERT_TRUE(bakeOnce(baker, sources, geometry, placements));
+  geometry.taken();
+  bool isAlone = false;
+  for (uint64_t step = 0; step < 200 && !isAlone; ++step) {
+    geometry.casters[2].signature = 10 + step;
+    ASSERT_TRUE(bakeOnce(baker, sources, geometry, placements));
+    const auto drawn = geometry.taken();
+    isAlone = drawn.back() == std::vector<uint64_t>{3};
+  }
+  EXPECT_TRUE(isAlone) << "the big one that moved once is still drawn";
+}
 // A source is given a cookie tile exactly when it declares an image. Anything
 // else and a source that samples its image itself -- a projector shading as a
 // decal does -- would take a tile away from a light that has nowhere else to

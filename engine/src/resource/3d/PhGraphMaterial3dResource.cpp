@@ -379,6 +379,12 @@ float PhGraphMaterial3dResource::vertexReach() const {
   return program && program->offset ? program->offset.reach : 0.0f;
 }
 
+// Of the program there is now, not of the one the last draw was made with.
+bool PhGraphMaterial3dResource::staysOnMesh() const {
+  const auto program = _impl->inputs.given()->program();
+  return program && !program->offset;
+}
+
 // What only adds its light has nothing to replace.
 bool PhGraphMaterial3dResource::replacesWhatIsBehind() const {
   if (additive())

@@ -1,30 +1,222 @@
 #include "render/PhLightMapBaker.hpp"
 
+#include "PhEngine.hpp"
 #include "core/PhColor.hpp"
-#include "core/PhHash.hpp"
+#include "core/PhLog.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "render/PhAreaPicture.hpp"
+#include "render/PhMeshDepth.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <map>
 #include <set>
 #include <tuple>
+#include <unordered_map>
+#include <utility>
+
+namespace {
+
+// Less than this is drawn as soon as a map that is kept is put back. In
+// triangles; a draw is worth some of them.
+constexpr size_t kWorthKeeping = 100'000;
+constexpr size_t kTrianglesPerDraw = 500;
+// What did not change for as many changes of its map stands still again.
+constexpr uint64_t kSettled = 120;
+
+size_t weightOf(const PhDepthCaster &caster) {
+  return caster.triangles + kTrianglesPerDraw;
+}
+
+// Pipelines over a whole tile, for the whole process; dropped at device
+// teardown, which they outlive.
+struct TilePipelines {
+  std::unique_ptr<PhGpuShader> wipeShader, putShader;
+  // Makes it empty, and as the map kept of it is.
+  std::unique_ptr<PhGpuPipeline> wipe, put;
+  PhGpuServer *teardownServer = nullptr;
+};
+
+TilePipelines &tilePipelines() {
+  static TilePipelines cache;
+  return cache;
+}
+
+bool ensure(TilePipelines &cache) {
+  if (cache.wipe && cache.put)
+    return true;
+  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!server || !server->device())
+    return false;
+  if (cache.teardownServer != server) {
+    cache.teardownServer = server;
+    server->addDeviceTeardownHandler([] { tilePipelines() = {}; });
+  }
+  const auto make = [&](const char *fragment, uint32_t samplers,
+                        std::unique_ptr<PhGpuShader> &shader,
+                        std::unique_ptr<PhGpuPipeline> &pipeline) {
+    shader = server->device()->newShader();
+    if (!shader->loadVertexBytecodeFromFile(
+            "exe://shader/fullscreen.vert.spv") ||
+        !shader->loadFragmentBytecodeFromFile(fragment))
+      return false;
+    shader->setVertexUniformBufferCount(0);
+    shader->setFragmentSamplerCount(samplers);
+    shader->setFragmentUniformBufferCount(0);
+    if (!shader->create() || !shader->isValid())
+      return false;
+    PhGpuGraphicsPipelineDesc desc;
+    desc.shader = shader.get();
+    desc.topology = PhGpuPrimitiveTopology::TriangleList;
+    phLeaveMark(desc);
+    desc.depthTestEnable = true;
+    desc.depthWriteEnable = true;
+    desc.depthCompareOp = PhGpuCompareOp::Always;
+    desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
+    pipeline = server->device()->newPipeline();
+    pipeline->setDescriptor(desc);
+    if (pipeline->create())
+      return true;
+    pipeline.reset();
+    return false;
+  };
+  if (make("exe://shader/depth_wipe.frag.spv", 0, cache.wipeShader,
+           cache.wipe) &&
+      make("exe://shader/depth_put.frag.spv", 1, cache.putShader, cache.put))
+    return true;
+  PH_LOG_ERROR("PhLightMapBaker: tile pipelines create failed");
+  return false;
+}
+
+// What a tile of the atlas holds: one viewpoint's map.
+struct Tile {
+  bool valid = false;
+  PhMatrix4f viewProjection;
+  uint32_t layers = 0;
+  std::vector<PhDepthCaster> casters;
+
+  // What is in the map kept of it, signatures by id; empty for none.
+  std::unordered_map<uint64_t, uint64_t> kept;
+  // How often it changed, and at which of those what changed of late did.
+  uint64_t changes = 0;
+  std::unordered_map<uint64_t, uint64_t> changedAt;
+
+  bool settled(uint64_t id) const {
+    const auto at = changedAt.find(id);
+    return at == changedAt.end() || changes - at->second > kSettled;
+  }
+};
+
+bool sameBits(const PhMatrix4f &a, const PhMatrix4f &b) {
+  return std::equal(a.data(), a.data() + 16, b.data(), [](float x, float y) {
+    return std::bit_cast<uint32_t>(x) == std::bit_cast<uint32_t>(y);
+  });
+}
+
+// Notes in `tile` which of `now` are other than it has, or gone; false for
+// none.
+bool noteChanges(Tile &tile, const std::vector<PhDepthCaster> &now) {
+  const auto isSame = [](const PhDepthCaster &a, const PhDepthCaster &b) {
+    return a.id == b.id && a.signature == b.signature;
+  };
+  if (std::ranges::equal(tile.casters, now, isSame))
+    return false;
+  std::unordered_map<uint64_t, uint64_t> before;
+  before.reserve(tile.casters.size());
+  for (const PhDepthCaster &each : tile.casters)
+    before.emplace(each.id, each.signature);
+  ++tile.changes;
+  bool any = false;
+  for (const PhDepthCaster &each : now) {
+    const auto was = before.find(each.id);
+    if (was == before.end() || was->second != each.signature) {
+      tile.changedAt[each.id] = tile.changes;
+      any = true;
+    }
+    if (was != before.end())
+      before.erase(was);
+  }
+  for (const auto &[gone, signature] : before)
+    tile.changedAt.erase(gone);
+  return any || !before.empty();
+}
+
+} // namespace
 
 struct PhLightMapBaker::Impl {
   PhShadowAtlas depth;
   PhCookieAtlas cookies;
   PhAreaPicture surfaces;
-  // Everything the maps in the atlas were rendered from: the geometry, every
-  // viewpoint's matrix, and the atlas's own shape. Equal means the atlas still
-  // holds exactly what a re-render would produce, so the pass is skipped.
-  //
-  // One signature for the whole atlas rather than one per tile, because a tile
-  // can only be re-rendered by clearing, and a clear covers the whole
-  // attachment. Partial invalidation is not expressible; all or nothing is.
-  uint64_t signature = 0;
+  // By their place in the atlas, all of whose maps go when it is made anew.
+  std::vector<Tile> tiles;
   bool valid = false;
+
+  // What is to be done to a tile of a depth texture: made empty, or as the map
+  // kept of it, and `casters` drawn over that.
+  struct Job {
+    uint32_t tile = 0;
+    bool fromKept = false;
+    std::vector<PhDepthCaster> casters;
+  };
+  bool draw(PhGpuCommandBuffer &commands, PhGpuTexture &into,
+            const std::vector<Job> &jobs, bool isAllNew,
+            PhDepthDrawSink &geometry);
 };
+
+// The tiles that are not in `jobs` stay as they are, unless `isAllNew`: then
+// there is nothing in them.
+bool PhLightMapBaker::Impl::draw(PhGpuCommandBuffer &commands,
+                                 PhGpuTexture &into,
+                                 const std::vector<Job> &jobs, bool isAllNew,
+                                 PhDepthDrawSink &geometry) {
+  TilePipelines &pipelines = tilePipelines();
+  if (!isAllNew && !ensure(pipelines))
+    return false;
+  PhGpuColorTargetInfo color;
+  color.texture = depth.colorTexture();
+  color.store = false;
+  PhGpuDepthStencilTargetInfo map;
+  map.texture = &into;
+  map.clearDepth = 1.0f;
+  map.clearDepthEnabled = isAllNew;
+  if (!commands.beginRenderPass(&color, 1, &map))
+    return false;
+  for (const Job &job : jobs) {
+    int x = 0;
+    int y = 0;
+    int size = 0;
+    depth.tileViewport(job.tile, x, y, size);
+    commands.setScissor({x, y, size, size});
+    if (job.fromKept) {
+      // Where its texels are is where they go: over all of the atlas.
+      PhGpuViewport whole;
+      whole.w = whole.h = static_cast<float>(depth.size());
+      commands.setViewport(whole);
+      commands.bindGraphicsPipeline(*pipelines.put);
+      commands.bindFragmentSampler(0, *depth.keptTexture(), *depth.sampler());
+      commands.draw(3);
+    }
+    PhGpuViewport viewport;
+    viewport.x = static_cast<float>(x);
+    viewport.y = static_cast<float>(y);
+    viewport.w = viewport.h = static_cast<float>(size);
+    commands.setViewport(viewport);
+    if (!job.fromKept && !isAllNew) {
+      commands.bindGraphicsPipeline(*pipelines.wipe);
+      commands.draw(3);
+    }
+    if (!job.casters.empty())
+      geometry.drawDepth(commands, tiles[job.tile].viewProjection, size,
+                         job.casters);
+  }
+  commands.endRenderPass();
+  return true;
+}
 
 PhLightMapBaker::PhLightMapBaker() : _impl(std::make_unique<Impl>()) {}
 PhLightMapBaker::~PhLightMapBaker() = default;
@@ -37,6 +229,7 @@ void PhLightMapBaker::invalidate() {
   _impl->depth.invalidate();
   _impl->cookies.invalidate();
   _impl->surfaces.invalidate();
+  _impl->tiles.clear();
   _impl->valid = false;
 }
 
@@ -86,6 +279,7 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
   // A scene without a shadow may still have images.
   const bool depthReady = _impl->depth.beginFrame(maps);
   if (!depthReady) {
+    _impl->tiles.clear();
     _impl->valid = false;
     if (cookieCount == 0)
       return;
@@ -190,73 +384,92 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
     commandBuffer.generateMipmaps(*_impl->cookies.texture());
 
   if (requests.empty()) {
+    _impl->tiles.clear();
     _impl->valid = false;
     return;
   }
 
-  // A map is a function of the geometry in front of the viewpoint and of the
+  // A map is a function of what is in front of the viewpoint and of the
   // viewpoint's own matrix, and of nothing else: not the viewing camera, not
-  // time. Hash all of them together with the atlas's shape -- growing it builds
-  // a new texture and loses everything in it.
-  uint64_t signature = 0;
-  PhHash::combine(signature, _impl->depth.tileCapacity());
-  // Mostly the same layers for all of them, and it walks the whole scene.
-  std::map<uint32_t, uint64_t> geometries;
-  for (const auto &request : requests) {
-    const auto [seen, isNew] = geometries.try_emplace(request.layers);
-    if (isNew)
-      seen->second = geometry.geometrySignature(request.layers);
-    PhHash::combine(signature, seen->second);
-    PhHash::combineFloats(signature, request.viewProjection.data(), 16);
-    PhHash::combine(signature, request.tile);
+  // time.
+  std::vector<Tile> &tiles = _impl->tiles;
+  if (tiles.size() != _impl->depth.tileCapacity()) {
+    // Another texture, with nothing in it.
+    tiles.assign(_impl->depth.tileCapacity(), {});
+    _impl->valid = false;
   }
-
-  if (_impl->valid && signature == _impl->signature)
-    return;
-
-  bool first = true;
-  for (const auto &request : requests) {
-    int x = 0;
-    int y = 0;
-    int tileSize = 0;
-    _impl->depth.tileViewport(request.tile, x, y, tileSize);
-
-    PhGpuColorTargetInfo colorInfo;
-    colorInfo.texture = _impl->depth.colorTexture();
-    colorInfo.clear = first;
-    colorInfo.store = false;
-
-    PhGpuDepthStencilTargetInfo depthInfo;
-    depthInfo.texture = _impl->depth.depthTexture();
-    depthInfo.clearDepth = 1.0f;
-    // Only the first pass clears: the others would wipe the maps already in the
-    // atlas, since a clear covers the whole attachment and not the viewport.
-    depthInfo.clearDepthEnabled = first;
-    depthInfo.storeDepth = true;
-    first = false;
-
-    if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
+  std::vector<Impl::Job> drawn, kept;
+  std::vector<PhDepthCaster> now;
+  for (const Request &request : requests) {
+    Tile &tile = tiles[request.tile];
+    now.clear();
+    geometry.collectCasters(request.viewProjection, request.layers, now);
+    if (!tile.valid || tile.layers != request.layers ||
+        !sameBits(tile.viewProjection, request.viewProjection)) {
+      tile = {};
+      tile.viewProjection = request.viewProjection;
+      tile.layers = request.layers;
+      tile.casters = now;
+      drawn.push_back({request.tile, false, now});
+      continue;
+    }
+    const bool changed = noteChanges(tile, now);
+    tile.casters = now;
+    if (!changed)
       continue;
 
-    PhGpuViewport viewport;
-    viewport.x = static_cast<float>(x);
-    viewport.y = static_cast<float>(y);
-    viewport.w = static_cast<float>(tileSize);
-    viewport.h = static_cast<float>(tileSize);
-    commandBuffer.setViewport(viewport);
-
-    PhGpuScissor scissor;
-    scissor.x = x;
-    scissor.y = y;
-    scissor.w = tileSize;
-    scissor.h = tileSize;
-    commandBuffer.setScissor(scissor);
-
-    geometry.drawDepth(commandBuffer, request.viewProjection, request.layers,
-                       tileSize);
-    commandBuffer.endRenderPass();
+    // What the map kept of it does not have. That one is good for as long as
+    // all that is in it is as it was, and little that stands still is not.
+    std::vector<PhDepthCaster> moving;
+    size_t found = 0;
+    size_t still = 0;
+    for (const PhDepthCaster &each : now) {
+      const auto has = tile.kept.find(each.id);
+      if (has != tile.kept.end() && has->second == each.signature) {
+        ++found;
+        continue;
+      }
+      moving.push_back(each);
+      if (tile.settled(each.id))
+        still += weightOf(each);
+    }
+    if (tile.kept.empty() || found != tile.kept.size() ||
+        still > kWorthKeeping) {
+      std::vector<PhDepthCaster> standing;
+      moving.clear();
+      still = 0;
+      for (const PhDepthCaster &each : now)
+        if (tile.settled(each.id)) {
+          standing.push_back(each);
+          still += weightOf(each);
+        } else {
+          moving.push_back(each);
+        }
+      tile.kept.clear();
+      if (still <= kWorthKeeping || !_impl->depth.keptTexture() ||
+          !ensure(tilePipelines())) {
+        drawn.push_back({request.tile, false, now});
+        continue;
+      }
+      for (const PhDepthCaster &each : standing)
+        tile.kept.emplace(each.id, each.signature);
+      kept.push_back({request.tile, false, std::move(standing)});
+    }
+    drawn.push_back({request.tile, true, std::move(moving)});
   }
 
-  _impl->signature = signature;
+  const auto forget = [&] {
+    tiles.clear();
+    _impl->valid = false;
+  };
+  if (!kept.empty() && !_impl->draw(commandBuffer, *_impl->depth.keptTexture(),
+                                    kept, false, geometry))
+    return forget();
+  if (!drawn.empty() &&
+      !_impl->draw(commandBuffer, *_impl->depth.depthTexture(), drawn,
+                   !_impl->valid, geometry))
+    return forget();
+  for (const Request &request : requests)
+    tiles[request.tile].valid = true;
   _impl->valid = true;
 }

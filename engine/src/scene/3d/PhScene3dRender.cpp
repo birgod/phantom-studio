@@ -1,11 +1,11 @@
 #include "PhEngine.hpp"
-#include "core/PhHash.hpp"
 #include "core/PhStepProfile.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "math/PhCubeFace.hpp"
+#include "math/PhViewSides.hpp"
 #include "render/PhLensWarp.hpp"
 #include "render/PhMeshMotion.hpp"
 #include "render/PhMotionPicture.hpp"
@@ -49,6 +49,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -362,8 +363,9 @@ std::vector<PhLightComponent3d *> PhScene3d::lights() const {
 
 namespace {
 
-// `visit` for each component that a pass in one of `layers` may draw. Of all
-// the scene has, from the list `roster` keeps of them.
+// `visit(component, layers)` for each component that a pass in one of `layers`
+// may draw, with those it is in. Of all the scene has, from the list `roster`
+// keeps of them.
 template <typename Visit>
 void eachToDraw(const PhSceneWalks3d::Roster &roster, PhNode3d *root,
                 bool editor, uint32_t layers, const PhNode3d *without,
@@ -375,7 +377,7 @@ void eachToDraw(const PhSceneWalks3d::Roster &roster, PhNode3d *root,
     const auto shown = roster.shown(*scene);
     for (const PhSceneWalks3d::Shown &each : *shown)
       if ((each.layers & layers) && (editor || !each.isEditorOnly))
-        visit(*each.component);
+        visit(*each.component, each.layers);
     return;
   }
   PhSceneWalks3d::eachShown(root, [&](PhNode3d &node, uint32_t in) {
@@ -384,22 +386,24 @@ void eachToDraw(const PhSceneWalks3d::Roster &roster, PhNode3d *root,
     if (in & layers)
       PhSceneWalks3d::eachEnabledOn(node, [&](PhComponent3d &component) {
         if (editor || !component.hasFlag(PhComponentFlag::EditorOnly))
-          visit(component);
+          visit(component, in);
       });
     return true;
   });
 }
 
 // What `context`'s pass draws, in its order; `without` a node and what is under
-// it.
+// it, and, with `sides`, what is past those.
 std::vector<PhComponent3d *>
 drawnComponents(const PhSceneWalks3d::Roster &roster, PhNode3d *node,
                 const PhRender3dContext &context,
-                const PhNode3d *without = nullptr) {
+                const PhNode3d *without = nullptr,
+                const PhViewSides *sides = nullptr) {
   std::vector<PhComponent3d *> drawn;
   eachToDraw(roster, node, context.mode == PhRender3dMode::Editor,
-             context.layers, without, [&](PhComponent3d &component) {
-               if (component.drawsInPass(context.pass))
+             context.layers, without, [&](PhComponent3d &component, uint32_t) {
+               if (component.drawsInPass(context.pass) &&
+                   (!sides || sides->mayShow(component.drawnBounds())))
                  drawn.push_back(&component);
              });
   if (context.pass == PhRender3dPass::Transparent)
@@ -486,26 +490,63 @@ public:
   DepthGeometry(PhScene3d &scene, PhScene3dRenderMode mode)
       : _scene(scene), _mode(mode) {}
 
+  void collectCasters(const PhMatrix4f &viewProjection, uint32_t layers,
+                      std::vector<PhDepthCaster> &out) override {
+    // Once for all of the maps.
+    if (!_isGathered)
+      gather();
+    const PhViewSides sides(viewProjection);
+    for (const Caster &each : _casters)
+      if ((each.layers & layers) && sides.mayShow(each.bounds))
+        out.push_back(each.told);
+  }
+
   void drawDepth(PhGpuCommandBuffer &commandBuffer,
-                 const PhMatrix4f &viewProjection, uint32_t layers,
-                 int size) override {
+                 const PhMatrix4f &viewProjection, int size,
+                 std::span<const PhDepthCaster> casters) override {
     const PhRender3dMode depthMode = _mode == PhScene3dRenderMode::Editor
                                          ? PhRender3dMode::Editor
                                          : PhRender3dMode::Runtime;
     PhDepthRender3dContext ctx{commandBuffer, viewProjection, depthMode,
                                _scene.contentTime()};
-    ctx.layers = layers;
     ctx.width = ctx.height = static_cast<float>(size);
-    _scene.renderDepthNode(_scene.rootNode(), ctx);
-  }
-
-  uint64_t geometrySignature(uint32_t layers) const override {
-    return _scene.depthGeometrySignature(_mode, layers);
+    for (const PhDepthCaster &each : casters) {
+      PhComponent3d &component = *_casters[each.index].component;
+      PhStepProfile::Work work(component, PhStepWork::Drawing);
+      component.renderDepth3d(ctx);
+    }
   }
 
 private:
+  struct Caster {
+    PhComponent3d *component = nullptr;
+    uint32_t layers = 0;
+    PhAABB bounds;
+    PhDepthCaster told;
+  };
+
+  void gather() {
+    _isGathered = true;
+    eachToDraw(_scene._impl->roster, _scene.rootNode(),
+               _mode == PhScene3dRenderMode::Editor, 0xffffffffu, nullptr,
+               [&](PhComponent3d &component, uint32_t layers) {
+                 PhDepthCaster told;
+                 told.signature = component.depthSignature();
+                 if (!told.signature)
+                   return;
+                 told.id = component.serial();
+                 told.triangles =
+                     static_cast<uint32_t>(component.depthTriangles());
+                 told.index = static_cast<uint32_t>(_casters.size());
+                 _casters.push_back(
+                     {&component, layers, component.drawnBounds(), told});
+               });
+  }
+
   PhScene3d &_scene;
   PhScene3dRenderMode _mode;
+  std::vector<Caster> _casters;
+  bool _isGathered = false;
 };
 
 void PhScene3d::prepareLightMaps(PhGpuCommandBuffer &commandBuffer,
@@ -982,9 +1023,11 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     const uint32_t layers = component.node()->shownLayers();
     return lightingIn(layers, probeFor(_impl->frameProbes, component, layers));
   };
+  const PhViewSides sides(view.viewProjection);
   const auto shown = [&](const PhRender3dContext &pass) {
     if (!view.laidOut)
-      return drawnComponents(_impl->roster, rootNode(), pass, view.without);
+      return drawnComponents(_impl->roster, rootNode(), pass, view.without,
+                             &sides);
     std::vector<PhComponent3d *> meshes =
         drawnComponents(_impl->roster, view.laidOut, pass);
     std::erase_if(meshes, [](PhComponent3d *component) {
@@ -1076,7 +1119,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
          drawnComponents(_impl->roster, rootNode(), solid, view.without))
       if (component->takeMotion3d(commandBuffer, context.time,
                                   view.motion->previousTime) &&
-          view.motion->isKnown)
+          view.motion->isKnown && sides.mayShow(component->drawnBounds()))
         moved.push_back(component);
   }
   const bool moves = view.motion && view.motion->isKnown &&
@@ -1118,7 +1161,9 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     scattering.viewportX = scattering.viewportY = 0.0f;
     std::vector<PhComponent3d *> scatter =
         drawnComponents(_impl->roster, rootNode(), scattering, view.without);
-    std::erase_if(scatter, [](const auto *c) { return !c->scattersLight(); });
+    std::erase_if(scatter, [&](const auto *c) {
+      return !c->scattersLight() || !sides.mayShow(c->drawnBounds());
+    });
     const auto width = static_cast<uint32_t>(viewport.w);
     const auto height = static_cast<uint32_t>(viewport.h);
     if (!scatter.empty() &&
@@ -1988,24 +2033,13 @@ void PhScene3d::renderNode(PhNode3d *node, const PhRender3dContext &context) {
   }
 }
 
-// The same way through the scene as renderDepthNode's: the signature must cover
-// exactly what that pass would draw, no more and no less.
-uint64_t PhScene3d::depthGeometrySignature(PhScene3dRenderMode mode,
-                                           uint32_t layers) const {
-  uint64_t seed = 0;
-  eachToDraw(_impl->roster, _impl->rootNode.get(),
-             mode == PhScene3dRenderMode::Editor, layers, nullptr,
-             [&](const PhComponent3d &component) {
-               if (const uint64_t contribution = component.depthSignature())
-                 PhHash::combine(seed, contribution);
-             });
-  return seed;
-}
-
 void PhScene3d::renderDepthNode(PhNode3d *node,
                                 const PhDepthRender3dContext &context) {
+  const PhViewSides sides(context.viewProjection);
   eachToDraw(_impl->roster, node, context.mode == PhRender3dMode::Editor,
-             context.layers, nullptr, [&](PhComponent3d &component) {
+             context.layers, nullptr, [&](PhComponent3d &component, uint32_t) {
+               if (!sides.mayShow(component.drawnBounds()))
+                 return;
                PhStepProfile::Work work(component, PhStepWork::Drawing);
                component.renderDepth3d(context);
              });

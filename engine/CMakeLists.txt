@@ -107,6 +107,8 @@ ph_compile_shaders(PhEngineShaders
         "mesh_motion_bent.vert|mesh_motion.vert.hlsl|PH_BENT"
         "mesh_motion.frag|mesh_motion.frag.hlsl|"
         "projector_depth.frag|projector_depth.frag.hlsl|"
+        "depth_put.frag|depth_put.frag.hlsl|"
+        "depth_wipe.frag|depth_put.frag.hlsl|PH_WIPE"
         "point_cloud_depth.frag|point_cloud.frag.hlsl|PH_DEPTH"
         "gaussian_splat_mark.vert|gaussian_splat.vert.hlsl|PH_MARK"
         "gaussian_splat_mark.frag|gaussian_splat.frag.hlsl|PH_MARK"

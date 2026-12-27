@@ -66,6 +66,7 @@ public:
   std::unique_ptr<const PhVertexOffset>
   vertexOffset(double time) const override;
   float vertexReach() const override;
+  bool staysOnMesh() const override;
   std::unique_ptr<const PhCutoutShader>
   cutoutShader(double time) const override;
   bool isTransparent() const override;

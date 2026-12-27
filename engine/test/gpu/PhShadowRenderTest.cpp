@@ -502,6 +502,110 @@ TEST_F(PhShadowRender, MovingGeometryRebuildsTheMaps) {
       << "the blocker moved and its shadow map was kept anyway";
 }
 
+// With much standing still, only what moves is drawn anew, over a map kept of
+// the rest. The picture is the same to the bit as of a scene never drawn
+// before.
+TEST_F(PhShadowRender, WhatMovesOverAKeptMapLooksAsDrawnAnew) {
+  class Heavy : public DepthPassCounter {
+  public:
+    size_t depthTriangles() const override { return 1'000'000; }
+  };
+  const auto pixels = [](PhScene3d &scene) {
+    PhScene3dRenderer renderer;
+    renderer.setSize(128, 128);
+    renderer.setClearColor(kClearColor);
+    renderer.postProcess().setToneMapping(PhToneMapping::None);
+    renderer.postProcess().setFxaaEnabled(false);
+    const PhImage *image = renderer.render(scene) ? renderer.image() : nullptr;
+    return image
+               ? std::vector<uint8_t>(
+                     image->data(),
+                     image->data() + size_t(128) * 128 * image->bytesPerPixel())
+               : std::vector<uint8_t>();
+  };
+  for (const auto type : {PhLightComponent3d::LightType::Directional,
+                          PhLightComponent3d::LightType::Spot,
+                          PhLightComponent3d::LightType::Point}) {
+    SCOPED_TRACE(static_cast<int>(type));
+    ShadowSceneFixture fixture(type);
+    auto heavy = std::make_shared<Heavy>();
+    fixture.scene.rootNode()->createChild("Heavy")->addComponent(heavy);
+    auto first = pixels(fixture.scene);
+    if (first.empty())
+      GTEST_SKIP() << "offscreen render unavailable";
+    int settled = 0;
+    std::vector<uint8_t> before = first;
+    for (int step = 1; step <= 4; ++step) {
+      const PhVector3f at(0.4f * static_cast<float>(step), 2.0f, 0.3f);
+      fixture.blockerNode->transform().setPosition(at);
+      const auto now = pixels(fixture.scene);
+      ShadowSceneFixture anew(type);
+      anew.blockerNode->transform().setPosition(at);
+      EXPECT_EQ(now, pixels(anew.scene)) << "step " << step;
+      EXPECT_NE(now, before);
+      before = now;
+      if (step == 1)
+        settled = heavy->draws;
+    }
+    EXPECT_EQ(heavy->draws, settled) << "what stood still was drawn again";
+    fixture.blockerNode->transform().setPosition({0.0f, 2.0f, 0.0f});
+    EXPECT_EQ(pixels(fixture.scene), first);
+  }
+}
+
+// What a light does not reach is not in its map, and leaves it as it is.
+TEST_F(PhShadowRender, WhatALightDoesNotReachLeavesItsMap) {
+  ShadowSceneFixture fixture; // a spot, straight down
+  auto *counter = addDepthCounter(fixture.scene);
+  PhNode3d *aside =
+      fixture.addSurface("Aside",
+                         std::make_shared<PhMesh3dResource>(
+                             PhPrimitiveMesh3d::makePlaneGeometry(1.0f, 1.0f)),
+                         PhVector3f(200.0f, 0.0f, 0.0f));
+  if (!renderOnce(fixture.scene))
+    GTEST_SKIP() << "offscreen render unavailable";
+  const int settled = counter->draws;
+  aside->transform().setPosition({201.0f, 0.0f, 0.0f});
+  ASSERT_TRUE(renderOnce(fixture.scene));
+  EXPECT_EQ(counter->draws, settled);
+  // Until it comes under the light.
+  aside->transform().setPosition({0.0f, 3.0f, 0.0f});
+  ASSERT_TRUE(renderOnce(fixture.scene));
+  EXPECT_GT(counter->draws, settled);
+}
+
+// A view goes without what is beside it or behind it, and has it once it turns
+// there.
+TEST_F(PhShadowRender, AViewGoesWithoutWhatIsNotInIt) {
+  class Boxed : public PhComponent3d {
+  public:
+    int draws = 0;
+    void render3d(const PhRender3dContext &) override { ++draws; }
+    PhAABB drawnBounds() const override {
+      PhAABB box;
+      box.expand(PhVector3f(-0.5f, -0.5f, -0.5f));
+      box.expand(PhVector3f(0.5f, 0.5f, 0.5f));
+      return box.transformed(node()->worldMatrix());
+    }
+  };
+  ShadowSceneFixture fixture;
+  auto boxed = std::make_shared<Boxed>();
+  auto *node = fixture.scene.rootNode()->createChild("Boxed");
+  node->addComponent(boxed);
+  const auto drawnAt = [&](const PhVector3f &at) {
+    node->transform().setPosition(at);
+    boxed->draws = 0;
+    EXPECT_TRUE(renderOnce(fixture.scene));
+    return boxed->draws;
+  };
+  if (!renderOnce(fixture.scene))
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_GT(drawnAt({0.0f, 0.0f, 0.0f}), 0);
+  EXPECT_EQ(drawnAt({40.0f, 0.0f, 0.0f}), 0);
+  EXPECT_EQ(drawnAt({0.0f, 14.0f, 14.0f}), 0) << "behind the camera";
+  // Further than the camera sees: the pipelines do not cut it off.
+  EXPECT_GT(drawnAt({0.0f, -140.0f, -140.0f}), 0);
+}
 // One that its bones move does not move its node, and on the GPU the mesh is
 // the same one all along.
 TEST_F(PhShadowRender, BonesThatMoveRebuildTheMaps) {

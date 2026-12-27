@@ -82,6 +82,8 @@ public:
   uint64_t depthSignature() const override;
   // Only where a material moves the vertices off the mesh.
   PhAABB worldBounds() const override;
+  PhAABB drawnBounds() const override;
+  size_t depthTriangles() const override;
 
   void setCastShadows(bool castShadows);
   bool castShadows() const;

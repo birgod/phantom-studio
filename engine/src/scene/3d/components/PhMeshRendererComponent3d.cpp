@@ -926,6 +926,21 @@ PhAABB PhMeshRendererComponent3d::worldBounds() const {
   return bounds;
 }
 
+PhAABB PhMeshRendererComponent3d::drawnBounds() const {
+  for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
+    if (const auto *material = _impl->drawnAt(slot);
+        material && !material->staysOnMesh())
+      return {};
+  const PhMesh3dResource *mesh = _impl->resolveMesh(*this);
+  return mesh ? mesh->localBounds().transformed(node()->worldMatrix())
+              : PhAABB{};
+}
+
+size_t PhMeshRendererComponent3d::depthTriangles() const {
+  const PhMesh3dResource *mesh = _impl->resolveMesh(*this);
+  return mesh ? mesh->indexCount() / 3 : 0;
+}
+
 void PhMeshRendererComponent3d::setCastShadows(bool castShadows) {
   if (_impl->castShadows == castShadows) {
     return;

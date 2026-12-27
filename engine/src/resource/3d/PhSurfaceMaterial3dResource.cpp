@@ -288,6 +288,12 @@ PhSurfaceMaterial3dResource::shadowCutout() const {
   return source;
 }
 
+bool PhSurfaceMaterial3dResource::staysOnMesh() const {
+  const std::string_view vertices = vertexShaderName();
+  return vertices == PhSurfaceMaterial3dResource::vertexShaderName() ||
+         vertices == kObjectVertexShader;
+}
+
 bool PhSurfaceMaterial3dResource::ensurePipeline(
     Placing placing, const PhMaterialRenderContext &ctx) {
   // The cached pointer is only good for the mode, topology and sample count it

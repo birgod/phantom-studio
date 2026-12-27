@@ -17,10 +17,26 @@ uint32_t tilesPerSideFor(uint32_t mapCount) {
   return side;
 }
 
+std::unique_ptr<PhGpuTexture> makeDepth(PhGpuDevice &device, uint32_t size) {
+  auto depth = device.newTexture();
+  depth->setType(PhGpuTextureType::Texture2D);
+  depth->setFormat(PhGpuTextureFormat::D32F);
+  // Sampled as well as written: the shading pass reads it back to decide what
+  // the light reaches, or what the projector can see.
+  depth->setUsage(PhGpuTextureUsage::DepthStencilTarget |
+                  PhGpuTextureUsage::Sampler);
+  depth->setSize(size, size);
+  depth->setMipLevels(1);
+  if (!depth->create())
+    return nullptr;
+  return depth;
+}
+
 } // namespace
 
 struct PhShadowAtlas::Impl {
   std::unique_ptr<PhGpuTexture> depth;
+  std::unique_ptr<PhGpuTexture> kept;
   std::unique_ptr<PhGpuTexture> color;
   std::unique_ptr<PhGpuSampler> sampler;
   uint32_t tilesPerSide = 0;
@@ -56,16 +72,8 @@ bool PhShadowAtlas::beginFrame(uint32_t mapCount) {
 
   const uint32_t atlasSize = side * static_cast<uint32_t>(TileSize);
 
-  auto depth = device->newTexture();
-  depth->setType(PhGpuTextureType::Texture2D);
-  depth->setFormat(PhGpuTextureFormat::D32F);
-  // Sampled as well as written: the shading pass reads it back to decide what
-  // the light reaches, or what the projector can see.
-  depth->setUsage(PhGpuTextureUsage::DepthStencilTarget |
-                  PhGpuTextureUsage::Sampler);
-  depth->setSize(atlasSize, atlasSize);
-  depth->setMipLevels(1);
-  if (!depth->create()) {
+  auto depth = makeDepth(*device, atlasSize);
+  if (!depth) {
     PH_LOG_ERROR("PhShadowAtlas: depth target create failed");
     return false;
   }
@@ -96,6 +104,7 @@ bool PhShadowAtlas::beginFrame(uint32_t mapCount) {
   }
 
   _impl->depth = std::move(depth);
+  _impl->kept.reset();
   _impl->color = std::move(color);
   _impl->sampler = std::move(sampler);
   _impl->tilesPerSide = side;
@@ -143,6 +152,13 @@ uint32_t PhShadowAtlas::tileCapacity() const {
 
 PhGpuTexture *PhShadowAtlas::depthTexture() const { return _impl->depth.get(); }
 PhGpuTexture *PhShadowAtlas::colorTexture() const { return _impl->color.get(); }
+PhGpuTexture *PhShadowAtlas::keptTexture() {
+  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!_impl->kept && isValid() && server && server->device())
+    _impl->kept =
+        makeDepth(*server->device(), static_cast<uint32_t>(_impl->atlasSize()));
+  return _impl->kept.get();
+}
 PhGpuSampler *PhShadowAtlas::sampler() const { return _impl->sampler.get(); }
 int PhShadowAtlas::size() const { return _impl->atlasSize(); }
 
@@ -153,6 +169,7 @@ bool PhShadowAtlas::isValid() const {
 
 void PhShadowAtlas::invalidate() {
   _impl->depth.reset();
+  _impl->kept.reset();
   _impl->color.reset();
   _impl->sampler.reset();
   _impl->tilesPerSide = 0;
