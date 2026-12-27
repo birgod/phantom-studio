@@ -156,7 +156,10 @@ TEST(PhantomBrowserPictureTest, APictureIsNeverHalfOfAnother) {
   });
   int torn = 0;
   int read = 0;
-  while (!done) {
+  // Once more after the last of them: the writer may be done before this has
+  // looked at all.
+  for (bool over = false; !over;) {
+    over = done;
     const uint8_t *got = picture->take();
     if (!got)
       continue;
