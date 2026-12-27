@@ -126,7 +126,7 @@ QVariant keyRef(int track, const QString &path, double local) {
 // What "Add Property" offers for a track, in its order.
 QStringList keyablePaths(const PhTimelineModel &model, int track) {
   QStringList paths;
-  for (const QVariant &p : trackAt(model, track)["animatable"].toList())
+  for (const QVariant &p : model.animatableOf(track))
     paths << p.toMap()["path"].toString();
   return paths;
 }
@@ -1353,7 +1353,7 @@ TEST_F(PhTimelineModelTest, AValueOfALayersGraphIsKeyedByItsName) {
   settle();
 
   QStringList labels;
-  for (const QVariant &p : trackAt(model, 0)["animatable"].toList())
+  for (const QVariant &p : model.animatableOf(0))
     labels << p.toMap()["label"].toString() + ":" +
                   p.toMap()["typeName"].toString();
   EXPECT_TRUE(labels.contains("tint:Color")) << labels.join(" ").toStdString();

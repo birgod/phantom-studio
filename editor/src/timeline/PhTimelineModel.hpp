@@ -53,9 +53,12 @@ class QMenu;
 //
 // An Animation track is one object's animation, as a layer is in After
 // Effects: its snapshot lists the properties its clips key ("properties",
-// each with its keys in timeline time and its curves sampled for the graph
-// view) and the ones its target could key ("animatable"). Key edits name the
-// clip and the key's local time, as the clip stores it.
+// each with its keys in timeline time and its channels' for the graph view).
+// Key edits name the clip and the key's local time, as the clip stores it.
+//
+// There may be hundreds of tracks. What is long of the snapshot has a revision,
+// which stays while it does, and where the timeline is is read by itself: as it
+// plays and is scrubbed the tracks are not made again.
 class PH_EDITOR_API PhTimelineModel : public QObject {
   Q_OBJECT
 
@@ -63,6 +66,8 @@ class PH_EDITOR_API PhTimelineModel : public QObject {
   Q_PROPERTY(QString targetName READ targetName NOTIFY changed)
   Q_PROPERTY(QVariantList tracks READ tracks NOTIFY changed)
   Q_PROPERTY(QVariantMap candidates READ candidates NOTIFY changed)
+  Q_PROPERTY(int tracksRevision READ tracksRevision NOTIFY changed)
+  Q_PROPERTY(int candidatesRevision READ candidatesRevision NOTIFY changed)
   // The length the timeline plays and loops at: the set one, or else where
   // the last clip ends.
   Q_PROPERTY(double duration READ duration NOTIFY changed)
@@ -119,6 +124,15 @@ public:
   QString targetName() const { return _snapshot.name; }
   QVariantList tracks() const { return _snapshot.tracks; }
   QVariantMap candidates() const { return _snapshot.candidates; }
+  int tracksRevision() const { return _tracksRevision; }
+  int candidatesRevision() const { return _candidatesRevision; }
+  // The curves of a property for the graph view, one list of {time, value} for
+  // each clip that has the channel.
+  Q_INVOKABLE QVariantList curvesOf(int track, const QString &path,
+                                    int channel) const;
+  // What can be keyed on the target of an Animation track, {path, label,
+  // typeName, declaredBy} each.
+  QVariantList animatableOf(int track) const;
   double duration() const { return _snapshot.duration; }
   double timelineDuration() const { return _snapshot.timelineDuration; }
   double clipsEnd() const { return _snapshot.clipsEnd; }
@@ -158,8 +172,9 @@ public:
   Q_INVOKABLE void stop();
   Q_INVOKABLE void setRecording(bool recording);
   Q_INVOKABLE void refresh();
-  // Refreshes if it has begun or ended playing or recording: a scene that
-  // starts or stops, a cue and a script do that without the panel.
+  // Where it is while it plays; else refreshes if it has begun to, or to
+  // record, or has ended that: a scene that starts or stops, a cue and a script
+  // do so without the panel.
   Q_INVOKABLE void follow();
 
   // Authoring (undoable). Track/clip indices are into the published snapshot.
@@ -315,14 +330,12 @@ signals:
   void nodeRequested(const QString &nodeId, const QString &sceneId);
 
 private:
-  struct Snapshot {
-    QVariantList tracks;
-    QVariantMap candidates;
-    QString name;
-    std::string ownerId;
-    double duration = 0.0;
-    double timelineDuration = 0.0;
-    double clipsEnd = 0.0;
+  // What it is doing: read many times a second as it plays.
+  struct State {
+    std::string ownerId; // empty when nothing is shown
+    // What that plays, when it is an asset.
+    QString clipId;
+    std::string timelineId;
     // Where the timeline is; the playhead follows it while it plays.
     double time = 0.0;
     bool playing = false;
@@ -330,15 +343,24 @@ private:
     bool canPreview = false;
     bool previewing = false;
     bool loop = false;
+    bool chasing = false;
+    QString chaseStatus;
+  };
+  struct Snapshot : State {
+    QVariantList tracks;
+    std::vector<QVariantList> animatable; // of each of them
+    QVariantMap candidates;
+    QString name;
+    double duration = 0.0;
+    double timelineDuration = 0.0;
+    double clipsEnd = 0.0;
     bool hasTarget = false;
     bool showsClip = false;
     QVariantList clips;
-    QString clipId;
     bool canAnimate = false;
     bool readOnly = false;
     bool targetable = false;
-    bool chasing = false;
-    QString chaseStatus;
+    std::shared_ptr<const PhTimeline> timeline; // what curvesOf() looks at
     // What timecodeAt() counts with.
     int frameRate = 0; // PhFrameRate
     double tempo = 0.0;
@@ -349,9 +371,12 @@ private:
   };
 
   std::shared_ptr<PhSceneRuntime> runtime() const;
+  static State stateOf(PhObject *owner);
   // `published` is called here once the snapshot after it is shown.
   void runAndSnapshot(std::function<void(PhScene &, PhObject *)> edit,
                       std::function<void()> published = {});
+  // For what leaves the tracks as they are: only what it is doing is read.
+  void runAndFollow(std::function<void(PhScene &, PhObject *)> edit);
   void openTrackMenu(int track);
   // Undoable copy-edit of the owner's whole "timeline" property. The edit
   // answers whether it changed anything, so a no-op leaves no undo step. (A
@@ -375,6 +400,8 @@ private:
   // Puts the scene where the playhead is, by what was edited.
   void showEdited(std::function<void()> published = {});
   void publishSnapshot(Snapshot snapshot);
+  void publishState(const State &state);
+  void tellPublished();
   // Has the keys made where the playhead is, of what is shown now.
   void aimAutoKey();
   void moveOn();
@@ -417,6 +444,8 @@ private:
   QString _notice;
 
   Snapshot _snapshot;
+  int _tracksRevision = 0;
+  int _candidatesRevision = 0;
   double _playhead = 0.0;
 
   bool _autoKey = false;

@@ -368,7 +368,7 @@ std::vector<double> samplesOf(const PhAnimationChannel &channel, double span,
 
 // An Animation track's properties, as its rows show them: each path its clips
 // key, with its keys in timeline time (one per clip and time, for the row's
-// diamonds) and each channel's keys and sampled curve (for the graph view).
+// diamonds) and each channel's keys (for the graph view).
 // `animatable` has what they are called (animatableOf).
 QVariantList propertiesOf(const PhTimelineTrack &track,
                           const QVariantList &animatable) {
@@ -376,7 +376,6 @@ QVariantList propertiesOf(const PhTimelineTrack &track,
     std::string typeName;
     QVariantList keys;
     std::map<int, QVariantList> channelKeys;
-    std::map<int, QVariantList> channelSegments;
   };
   std::vector<std::string> order;
   std::map<std::string, Row> rows;
@@ -384,11 +383,6 @@ QVariantList propertiesOf(const PhTimelineTrack &track,
   for (size_t ci = 0; ci < track.clips.size(); ++ci) {
     const PhTimelineClip &clip = track.clips[ci];
     const double scale = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
-    // How far the clip's curves are drawn: its footprint, or its keys.
-    double span = clip.footprint();
-    for (const auto &at : clip.animation.tracks())
-      span = std::max(span, at.endTime() / scale);
-
     for (const auto &at : clip.animation.tracks()) {
       if (!rows.contains(at.path()))
         order.push_back(at.path());
@@ -407,6 +401,7 @@ QVariantList propertiesOf(const PhTimelineTrack &track,
           km["time"] = clip.start + k.time / scale;
           km["value"] = whole ? static_cast<double>(ki) : k.value;
           km["interp"] = static_cast<int>(k.interp);
+          km["easing"] = static_cast<int>(k.ease.easing);
           if (k.interp == PhKeyInterp::Handles) {
             km["leave"] = QPointF(k.ease.leave.x(), k.ease.leave.y());
             km["arrive"] = QPointF(k.ease.arrive.x(), k.ease.arrive.y());
@@ -425,20 +420,6 @@ QVariantList propertiesOf(const PhTimelineTrack &track,
             row.keys.push_back(rk);
           }
         }
-        if (span > 0.0) {
-          QVariantList segment;
-          for (const double t : samplesOf(ch, span, scale)) {
-            const auto place =
-                whole ? ch.placeAt(t * scale) : PhAnimationChannel::Place();
-            QVariantMap sm;
-            sm["time"] = clip.start + t;
-            sm["value"] = whole
-                              ? static_cast<double>(place.key) + place.progress
-                              : ch.evaluate(t * scale);
-            segment.push_back(sm);
-          }
-          row.channelSegments[static_cast<int>(chi)].push_back(segment);
-        }
       }
     }
   }
@@ -454,9 +435,6 @@ QVariantList propertiesOf(const PhTimelineTrack &track,
       const auto *adapter = PhAnimationAdapterRegistry::find(row.typeName);
       cm["whole"] = adapter && adapter->isWhole();
       cm["keys"] = keys;
-      auto seg = row.channelSegments.find(index);
-      cm["segments"] =
-          seg != row.channelSegments.end() ? seg->second : QVariantList{};
       channels.push_back(cm);
     }
     QVariantMap pm;
@@ -471,6 +449,38 @@ QVariantList propertiesOf(const PhTimelineTrack &track,
     out.push_back(pm);
   }
   return out;
+}
+
+// The curve of a channel along each clip of a track that keys it.
+QVariantList curvesAlong(const PhTimelineTrack &track, const std::string &path,
+                         size_t channel) {
+  QVariantList curves;
+  for (const PhTimelineClip &clip : track.clips) {
+    const double scale = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
+    // How far it is drawn: the clip's footprint, or its keys.
+    double span = clip.footprint();
+    for (const auto &at : clip.animation.tracks())
+      span = std::max(span, at.endTime() / scale);
+    for (const auto &at : clip.animation.tracks()) {
+      if (at.path() != path || channel >= at.channels().size() || span <= 0.0)
+        continue;
+      const PhAnimationChannel &ch = at.channels()[channel];
+      // Of a whole value the curve is how far it has come along its keys.
+      const bool whole = at.adapter()->isWhole();
+      QVariantList curve;
+      for (const double t : samplesOf(ch, span, scale)) {
+        const auto place =
+            whole ? ch.placeAt(t * scale) : PhAnimationChannel::Place();
+        QVariantMap sm;
+        sm["time"] = clip.start + t;
+        sm["value"] = whole ? static_cast<double>(place.key) + place.progress
+                            : ch.evaluate(t * scale);
+        curve.push_back(sm);
+      }
+      curves.push_back(curve);
+    }
+  }
+  return curves;
 }
 
 // How much of what a clip plays goes by in a second of the timeline.
@@ -508,8 +518,9 @@ QVariantList playableOf(const PhAnimationHost &host) {
   return out;
 }
 
-QVariantList buildTracks(PhScene &scene, PhObject *owner,
-                         const PhTimeline &tl) {
+// `animatable` is filled with what can be keyed on the target of each.
+QVariantList buildTracks(PhScene &scene, PhObject *owner, const PhTimeline &tl,
+                         std::vector<QVariantList> &animatable) {
   QVariantList out;
   int trackIndex = 0;
   const auto shownClip = clipOf(owner);
@@ -594,6 +605,7 @@ QVariantList buildTracks(PhScene &scene, PhObject *owner,
       clips.push_back(cm);
     }
     QVariantMap tm;
+    animatable.emplace_back();
     tm["index"] = trackIndex++;
     tm["kind"] = static_cast<int>(track.kind);
     tm["kindName"] = kindName(track.kind);
@@ -636,9 +648,8 @@ QVariantList buildTracks(PhScene &scene, PhObject *owner,
         tm["noteWarns"] = true;
         tm["targetMissing"] = !said.isEmpty();
       }
-      const QVariantList animatable = animatableOf(target);
-      tm["properties"] = propertiesOf(track, animatable);
-      tm["animatable"] = animatable;
+      animatable.back() = PhKeyables::animatableOf(target);
+      tm["properties"] = propertiesOf(track, animatable.back());
     }
     out.push_back(tm);
   }
@@ -835,9 +846,37 @@ void PhTimelineModel::publishSnapshot(Snapshot snapshot) {
   // dragged back.
   if (snapshot.playing || _snapshot.playing)
     _playhead = snapshot.time;
+  // What is the same stays, and what is made of it with it.
+  if (snapshot.tracks == _snapshot.tracks)
+    snapshot.tracks = _snapshot.tracks;
+  else
+    ++_tracksRevision;
+  if (snapshot.candidates == _snapshot.candidates)
+    snapshot.candidates = _snapshot.candidates;
+  else
+    ++_candidatesRevision;
   _snapshot = std::move(snapshot);
   if (_snapshot.hasTarget)
     _selected.ownerId = _snapshot.ownerId;
+  tellPublished();
+}
+
+void PhTimelineModel::publishState(const State &state) {
+  // Something else is shown now, or is about to be. What is recorded is in the
+  // tracks once that has ended.
+  if (state.ownerId != _snapshot.ownerId || state.clipId != _snapshot.clipId ||
+      state.timelineId != _snapshot.timelineId ||
+      state.recording != _snapshot.recording) {
+    refresh();
+    return;
+  }
+  if (state.playing || _snapshot.playing)
+    _playhead = state.time;
+  static_cast<State &>(_snapshot) = state;
+  tellPublished();
+}
+
+void PhTimelineModel::tellPublished() {
   aimAutoKey();
   emit changed();
   emit playheadChanged();
@@ -845,6 +884,28 @@ void PhTimelineModel::publishSnapshot(Snapshot snapshot) {
   if (_autoKey && _snapshot.canPreview && !_snapshot.previewing &&
       !_snapshot.readOnly)
     showEdited();
+}
+
+PhTimelineModel::State PhTimelineModel::stateOf(PhObject *owner) {
+  State state;
+  if (!owner || !hasShown(owner))
+    return state;
+  state.ownerId = owner->id();
+  if (const auto clip = clipOf(owner))
+    state.clipId = QString::fromStdString(clip->id());
+  if (const auto asset = timelineAssetOf(owner))
+    state.timelineId = asset->id();
+  state.time = timeOf(owner);
+  state.playing = playingOf(owner);
+  state.loop = loopOf(owner);
+  state.recording = recordingOf(owner);
+  state.canPreview = canPreview(owner);
+  state.previewing = previewOf(owner) != nullptr;
+  if (const auto *timeline = PhTimelineHost::of(owner)) {
+    state.chasing = timeline->player().chasing();
+    state.chaseStatus = QString::fromStdString(timeline->chaseStatus());
+  }
+  return state;
 }
 
 void PhTimelineModel::runAndSnapshot(
@@ -871,6 +932,7 @@ void PhTimelineModel::runAndSnapshot(
     *shownId = previewOf(owner) ? owner->id() : std::string();
 
     Snapshot snapshot;
+    static_cast<State &>(snapshot) = stateOf(owner);
     snapshot.hasTarget = owner && hasShown(owner);
     PhObject *picked = scene.findObjectById(selected.objectId);
     if (PhObject *obj = owner    ? owner
@@ -883,12 +945,10 @@ void PhTimelineModel::runAndSnapshot(
           owner || (node && !isEditorObject(node) && makeAnimation(*node));
     }
     if (snapshot.hasTarget) {
-      snapshot.ownerId = owner->id();
       snapshot.name = displayName(owner);
       auto *host = dynamic_cast<PhAnimationHost *>(owner);
       if (const auto clip = clipOf(owner)) {
         snapshot.showsClip = true;
-        snapshot.clipId = QString::fromStdString(clip->id());
         snapshot.readOnly = isImported(*clip);
         if (host)
           for (const auto &each : clipsOf(*host)) {
@@ -899,8 +959,9 @@ void PhTimelineModel::runAndSnapshot(
           }
       }
       snapshot.targetable = isTimeline(owner) || host;
-      const PhTimeline tl = timelineOf(owner);
-      snapshot.tracks = buildTracks(scene, owner, tl);
+      snapshot.timeline = std::make_shared<const PhTimeline>(timelineOf(owner));
+      const PhTimeline &tl = *snapshot.timeline;
+      snapshot.tracks = buildTracks(scene, owner, tl, snapshot.animatable);
       snapshot.duration = tl.effectiveDuration();
       snapshot.timelineDuration = tl.duration();
       snapshot.clipsEnd = PhTimelineEdits::clipsEnd(tl);
@@ -912,22 +973,13 @@ void PhTimelineModel::runAndSnapshot(
       } else if (isTimeline(owner)) {
         snapshot.candidates = candidatesOf(scene, owner, variables);
       }
-      snapshot.time = timeOf(owner);
-      snapshot.playing = playingOf(owner);
-      snapshot.loop = loopOf(owner);
-      snapshot.recording = recordingOf(owner);
-      snapshot.canPreview = canPreview(owner);
-      snapshot.previewing = previewOf(owner) != nullptr;
       snapshot.frameRate = static_cast<int>(tl.frameRate());
       snapshot.tempo = tl.tempo();
       snapshot.beatsPerBar = tl.beatsPerBar();
       snapshot.beatUnit = tl.beatUnit();
       snapshot.firstBar = tl.firstBar();
-      if (const auto *timeline = PhTimelineHost::of(owner)) {
+      if (const auto *timeline = PhTimelineHost::of(owner))
         snapshot.timecodeOffset = timeline->chaseOffset();
-        snapshot.chasing = timeline->player().chasing();
-        snapshot.chaseStatus = QString::fromStdString(timeline->chaseStatus());
-      }
     }
 
     if (guard)
@@ -945,22 +997,72 @@ void PhTimelineModel::runAndSnapshot(
     rt->flush();
 }
 
+void PhTimelineModel::runAndFollow(
+    std::function<void(PhScene &, PhObject *)> edit) {
+  const auto rt = runtime();
+  if (!rt || !_snapshot.hasTarget) {
+    runAndSnapshot(std::move(edit));
+    return;
+  }
+  QPointer<PhTimelineModel> guard(this);
+  rt->postTask([guard, selected = _selected, shownId = _shownId,
+                edit = std::move(edit)](PhScene &scene) {
+    PhObject *owner = findOwner(scene, selected);
+    if (owner && edit)
+      edit(scene, owner);
+    // Of another it stays, to be ended by the snapshot that shows this one.
+    if (previewOf(owner))
+      *shownId = owner->id();
+    else if (!scene.animationPreview().isShowing())
+      shownId->clear();
+    if (guard)
+      QMetaObject::invokeMethod(
+          guard,
+          [guard, state = stateOf(owner)]() {
+            if (guard)
+              guard->publishState(state);
+          },
+          Qt::QueuedConnection);
+  });
+  if (!rt->isThreaded())
+    rt->flush();
+}
+
 void PhTimelineModel::refresh() { runAndSnapshot({}); }
+
+QVariantList PhTimelineModel::curvesOf(int track, const QString &path,
+                                       int channel) const {
+  const auto &timeline = _snapshot.timeline;
+  if (!timeline || track < 0 || channel < 0 ||
+      track >= static_cast<int>(timeline->tracks().size()))
+    return {};
+  return curvesAlong(timeline->tracks()[static_cast<size_t>(track)],
+                     path.toStdString(), static_cast<size_t>(channel));
+}
+
+QVariantList PhTimelineModel::animatableOf(int track) const {
+  return track >= 0 && track < static_cast<int>(_snapshot.animatable.size())
+             ? _snapshot.animatable[static_cast<size_t>(track)]
+             : QVariantList{};
+}
 
 void PhTimelineModel::follow() {
   auto rt = runtime();
   if (!rt)
     return;
+  if (playing()) {
+    runAndFollow({});
+    return;
+  }
   // Nothing plays in a scene that stands still, and to ask has it drawn again.
   if (!_snapshot.recording &&
       rt->lifecycleSnapshot().sceneState != PhScene::SceneState::Running)
     return;
   QPointer<PhTimelineModel> guard(this);
-  rt->postTask([guard, selected = _selected, playing = _snapshot.playing,
+  rt->postTask([guard, selected = _selected,
                 recording = _snapshot.recording](PhScene &scene) {
     PhObject *owner = findOwner(scene, selected);
-    if (!owner ||
-        (playingOf(owner) == playing && recordingOf(owner) == recording))
+    if (!owner || (!playingOf(owner) && recordingOf(owner) == recording))
       return;
     if (guard)
       QMetaObject::invokeMethod(
@@ -1056,7 +1158,7 @@ void PhTimelineModel::setPlayhead(double time) {
   standStill();
   _playhead = std::max(time, 0.0);
   emit playheadChanged();
-  runAndSnapshot(
+  runAndFollow(
       [time = _playhead](PhScene &, PhObject *owner) { scrub(owner, time); });
   aimAutoKey();
 }
@@ -1077,7 +1179,7 @@ void PhTimelineModel::setPreviewing(bool on) {
   standStill();
   if (!on)
     setAutoKey(false);
-  runAndSnapshot([on, time = _playhead](PhScene &scene, PhObject *owner) {
+  runAndFollow([on, time = _playhead](PhScene &scene, PhObject *owner) {
     if (on)
       scrub(owner, time);
     else if (previewOf(owner))
@@ -1117,7 +1219,7 @@ void PhTimelineModel::play() {
     emit changed();
     return;
   }
-  runAndSnapshot([](PhScene &scene, PhObject *owner) {
+  runAndFollow([](PhScene &scene, PhObject *owner) {
     if (canPreview(owner))
       scene.animationPreview().begin(*owner);
     transportOf(owner, [](auto &t) { t.play(); });
@@ -1169,7 +1271,7 @@ void PhTimelineModel::pause() {
     standStill();
     return;
   }
-  runAndSnapshot([](PhScene &, PhObject *owner) {
+  runAndFollow([](PhScene &, PhObject *owner) {
     transportOf(owner, [](auto &t) { t.pause(); });
   });
 }
@@ -1177,7 +1279,7 @@ void PhTimelineModel::pause() {
 void PhTimelineModel::stop() {
   standStill();
   _playhead = 0.0;
-  runAndSnapshot([](PhScene &scene, PhObject *owner) {
+  runAndFollow([](PhScene &scene, PhObject *owner) {
     // Stopped, an Animation is back at the clip it is set to, and the panel
     // stays at the one it shows.
     const auto shown = clipOf(owner);
@@ -2528,7 +2630,7 @@ void PhTimelineModel::openTrackMenu(int track) {
       addTargets("objects", tr("No objects in this scene"));
 
     QMenu *add = menu->addMenu(tr("Add Property"));
-    const QVariantList animatable = t["animatable"].toList();
+    const QVariantList animatable = animatableOf(track);
     QStringList keyed;
     for (const QVariant &p : t["properties"].toList())
       keyed << p.toMap()["path"].toString();

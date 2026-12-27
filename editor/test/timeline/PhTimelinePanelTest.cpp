@@ -1240,3 +1240,195 @@ TEST_F(PhTimelinePanelTest, AMotionOfLettersIsPickedForAText) {
   EXPECT_EQ(panel->property("selKeys").toList().size(), 2);
   scenes->unregisterScene(name);
 }
+
+// Of hundreds of tracks there are rows for those in sight, and what is done on
+// one goes on where it is scrolled to.
+TEST_F(PhTimelinePanelTest, HundredsOfTracksHaveRowsWhereTheyAreSeen) {
+  constexpr int kCount = 300;
+  PhTimeline tl = timeline->timeline();
+  auto tracks = tl.tracks();
+  for (int i = 1; i <= kCount; ++i) {
+    PhTimelineTrack track;
+    track.name = "Track " + std::to_string(i);
+    PhTimelineClip moved;
+    moved.duration = 6.0;
+    for (const char *path : {"level", "width"})
+      for (const double time : {1.0, 2.0})
+        moved.animation.setKeyframe(path, "float", 0, PhKeyframe(time, time));
+    track.clips.push_back(moved);
+    tracks.push_back(track);
+  }
+  tl.setTracks(tracks);
+  timeline->setTimeline(tl);
+  model.refresh();
+  settle();
+  panel->setProperty("pxPerSec", 120.0);
+  const auto scrollBy = [&](double dy) {
+    QMetaObject::invokeMethod(panel.get(), "scrollBy", Q_ARG(QVariant, 0),
+                              Q_ARG(QVariant, dy));
+    settle();
+    window.grabWindow();
+  };
+  const auto lane = [&](int track) {
+    return box("lane" + QString::number(track));
+  };
+  const auto lanes = [&] {
+    int count = 0;
+    for (int track = 0; track <= kCount; ++track)
+      count += lane(track) != nullptr;
+    return count;
+  };
+  const auto middleOf = [&](int track) {
+    const QPointF top = lane(track)->mapToScene({0.0, 0.0});
+    return static_cast<int>(top.y() + number("laneH") / 2.0);
+  };
+  const double end = 1e6;
+  window.grabWindow();
+  EXPECT_NE(lane(0), nullptr);
+  EXPECT_LT(lanes(), 12);
+
+  // At the end it is the last ones, and they are those that are clicked on.
+  scrollBy(end);
+  ASSERT_NE(lane(kCount), nullptr);
+  EXPECT_EQ(lane(0), nullptr);
+  EXPECT_LT(lanes(), 12);
+  const int row = middleOf(kCount - 2);
+  QTest::mouseClick(&window, Qt::LeftButton, {}, {100, row});
+  settle();
+  EXPECT_EQ(panel->property("selTrack").toInt(), kCount - 2);
+  if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
+      !file.isEmpty())
+    EXPECT_TRUE(window.grabWindow().save(file));
+
+  // A clip that is dragged stays in hand though its lane goes out of sight.
+  const auto start = [&](int track) {
+    return timeline->timeline()
+        .tracks()[static_cast<size_t>(track)]
+        .clips[0]
+        .start;
+  };
+  const auto moveTo = [&](QPoint to) {
+    QMouseEvent move(QEvent::MouseMove, to, window.mapToGlobal(to),
+                     Qt::NoButton, Qt::LeftButton, Qt::AltModifier);
+    QCoreApplication::sendEvent(&window, &move);
+  };
+  QTest::mousePress(&window, Qt::LeftButton, Qt::AltModifier, at(3.0, row - 6));
+  moveTo(at(3.5, row - 6));
+  scrollBy(-end);
+  EXPECT_NE(lane(kCount - 2), nullptr);
+  EXPECT_LT(lanes(), 12);
+  moveTo(at(4.0, row - 6));
+  QTest::mouseRelease(&window, Qt::LeftButton, Qt::AltModifier,
+                      at(4.0, row - 6));
+  settle();
+  EXPECT_NEAR(start(kCount - 2), 1.0, 0.01);
+  QMetaObject::invokeMethod(panel.get(), "select", Q_ARG(QVariant, -1),
+                            Q_ARG(QVariant, -1));
+  settle();
+  EXPECT_EQ(lane(kCount - 2), nullptr) << "let go, it is not kept";
+
+  // A band goes on over the rows that are scrolled in.
+  const int first = middleOf(1);
+  QTest::mousePress(&window, Qt::LeftButton, Qt::ShiftModifier, at(0.5, first));
+  moveTo(at(2.5, first + 20));
+  scrollBy(300.0);
+  moveTo(at(2.5, first + 21));
+  QTest::mouseRelease(&window, Qt::LeftButton, Qt::ShiftModifier,
+                      at(2.5, first + 21));
+  settle();
+  EXPECT_GE(panel->property("selKeys").toList().size(), 4 * 10);
+  EXPECT_LT(lanes(), 13);
+
+  // Opened, each is where the ones before it leave it.
+  scrollBy(-end);
+  QMetaObject::invokeMethod(panel.get(), "setAllExpanded",
+                            Q_ARG(QVariant, true));
+  settle();
+  scrollBy(end);
+  ASSERT_NE(lane(kCount), nullptr);
+  EXPECT_LT(lanes(), 7);
+  EXPECT_EQ(lane(kCount)->y(),
+            kCount * number("laneH") + (kCount - 1) * 2.0 * number("propH"))
+      << "the first has no properties";
+
+  // One is named out of sight, as the last is when it is made.
+  scrollBy(-end);
+  emit model.trackRenameRequested(kCount);
+  settle();
+  EXPECT_NE(lane(kCount), nullptr);
+  EXPECT_EQ(panel->property("renamingTrack").toInt(), kCount);
+  panel->setProperty("renamingTrack", -1);
+
+  // Most of them gone, what is left is in sight.
+  scrollBy(end);
+  tl.setTracks({tracks.begin(), tracks.begin() + 3});
+  timeline->setTimeline(tl);
+  model.refresh();
+  settle();
+  window.grabWindow();
+  EXPECT_EQ(lanes(), 3);
+  EXPECT_GE(lane(0)->mapToScene({0.0, 0.0}).y(),
+            number("toolbarH") + number("rulerH"));
+}
+
+// What only moves the playhead makes nothing of the tracks again.
+TEST_F(PhTimelinePanelTest, TheTracksStayAsItIsScrubbedAndPlayed) {
+  const int tracks = model.tracksRevision();
+  const int candidates = model.candidatesRevision();
+  int changes = 0;
+  QObject::connect(&model, &PhTimelineModel::changed, &model,
+                   [&] { ++changes; });
+  model.setPlayhead(2.0);
+  settle();
+  EXPECT_DOUBLE_EQ(timeline->time(), 2.0);
+  model.refresh();
+  settle();
+  runtime->start();
+  model.play();
+  settle();
+  EXPECT_TRUE(model.playing());
+  timeline->setTime(3.0);
+  model.follow();
+  settle();
+  EXPECT_NEAR(model.playhead(), 3.0, 0.5);
+  model.pause();
+  settle();
+  EXPECT_FALSE(model.playing());
+  EXPECT_GE(changes, 4);
+  EXPECT_EQ(model.tracksRevision(), tracks);
+  EXPECT_EQ(model.candidatesRevision(), candidates);
+
+  model.renameTrack(0, "Cues");
+  settle();
+  EXPECT_NE(model.tracksRevision(), tracks);
+  EXPECT_EQ(model.candidatesRevision(), candidates);
+  // Of one channel alone: its curve is another, its keys are where they were.
+  PhTimeline tl = timeline->timeline();
+  auto &moved = tl.addTrack(PhTimelineTrackKind::Animation, "Moved");
+  moved.clips.emplace_back();
+  const auto put = [&](PhTweenEasing easing) {
+    for (const int channel : {0, 1})
+      for (const double time : {0.0, 1.0}) {
+        PhKeyframe key(time, time, PhKeyInterp::Eased);
+        key.ease.easing = channel == 1 ? easing : PhTweenEasing::Linear;
+        tl.track(1).clips[0].animation.setKeyframe("place", "Vector2f", channel,
+                                                   key);
+      }
+    timeline->setTimeline(tl);
+    model.refresh();
+    settle();
+    return model.curvesOf(1, "place", 1);
+  };
+  const QVariantList straight = put(PhTweenEasing::Linear);
+  const int before = model.tracksRevision();
+  ASSERT_EQ(straight.size(), 1);
+  EXPECT_NE(put(PhTweenEasing::EaseInQuad), straight);
+  EXPECT_NE(model.tracksRevision(), before);
+  EXPECT_TRUE(model.curvesOf(1, "place", 2).isEmpty());
+  EXPECT_TRUE(model.curvesOf(7, "place", 0).isEmpty());
+  scene->createNode("New");
+  model.refresh();
+  settle();
+  EXPECT_NE(model.candidatesRevision(), candidates);
+  runtime->stop();
+}

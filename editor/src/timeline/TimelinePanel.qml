@@ -55,8 +55,9 @@ Rectangle {
 
     property var trackData: []
     property var candidates: ({})
-    property string trackJson: ""
-    property string candidateJson: ""
+    // Of the model's, those that these are.
+    property int trackRevision: -1
+    property int candidateRevision: -1
 
     // Pixels per second of timeline. Fitted to the panel when a timeline is
     // first shown; Ctrl+wheel and the zoom buttons change it after.
@@ -270,6 +271,9 @@ Rectangle {
     function dropIds(track) {
         return targetList(track).concat(candidateList(track)).map(function (c) { return c.id; });
     }
+    function canDropOn(track) {
+        return targetList(track).length > 0 || candidateList(track).length > 0;
+    }
     function isTarget(track, id) {
         return targetList(track).some(function (c) { return c.id === id; });
     }
@@ -315,12 +319,10 @@ Rectangle {
     // The Animation tracks that show no properties, {track, y}, and so their keys
     // together at the foot of the lane, which begins at `y`.
     readonly property var closedLanes: {
-        var out = [], y = 0;
-        for (var i = 0; i < trackData.length; ++i) {
+        var out = [];
+        for (var i = 0; i < trackData.length; ++i)
             if (trackData[i].kind === kindAnimation && !isExpanded(i))
-                out.push({ track: i, y: y });
-            y += laneH + shownProperties(trackData[i]).length * propH;
-        }
+                out.push({ track: i, y: rowTops[i] });
         return out;
     }
     readonly property int closedKeyY: laneH - 8
@@ -367,11 +369,56 @@ Rectangle {
     function shownProperties(t) {
         return t.kind === kindAnimation && isExpanded(t.index) ? (t.properties || []) : [];
     }
-    function rowsHeight() {
-        var h = 0;
+    // Where the row of each track begins, and after them where the last ends.
+    readonly property var rowTops: {
+        var tops = [0];
         for (var i = 0; i < trackData.length; ++i)
-            h += laneH + shownProperties(trackData[i]).length * propH;
-        return h;
+            tops.push(tops[i] + laneH + shownProperties(trackData[i]).length * propH);
+        return tops;
+    }
+    onRowTopsChanged: placeRows()
+    onSelTrackChanged: placeRows()
+    onRenamingTrackChanged: placeRows()
+    onBandChanged: if (!band) placeRows()
+    onDropTimeChanged: if (dropTime < 0) placeRows()
+    // The track whose row is at `y`.
+    function rowAt(y) {
+        var low = 0, high = trackData.length - 1;
+        while (low < high) {
+            var middle = Math.ceil((low + high) / 2);
+            if (rowTops[middle] <= y) low = middle;
+            else high = middle - 1;
+        }
+        return low;
+    }
+    // The tracks that have a header and a lane made, in their order: those in
+    // sight, as there may be hundreds. And the one that is dragged or named, for
+    // that to go on wherever it is scrolled to: it is the one selected.
+    ListModel { id: rows }
+    function placeRows() {
+        var last = trackData.length - 1;
+        var from = rowAt(lanesView.contentY);
+        var to = Math.min(last, rowAt(lanesView.contentY + lanesView.height));
+        var held = band !== null || dropTime >= 0; // over any of them
+        var made = {}, wanted = [];
+        for (var i = rows.count - 1; i >= 0; --i) {
+            var track = rows.get(i).trackIndex;
+            if (track <= last && (held || (track >= from && track <= to)
+                                  || track === selTrack || track === renamingTrack))
+                made[track] = true;
+            else
+                rows.remove(i);
+        }
+        for (var t = from; t <= to; ++t) wanted.push(t);
+        if (selTrack >= 0 && selTrack <= last) wanted.push(selTrack);
+        if (renamingTrack >= 0 && renamingTrack <= last) wanted.push(renamingTrack);
+        for (var w = 0; w < wanted.length; ++w) {
+            if (made[wanted[w]]) continue;
+            made[wanted[w]] = true;
+            var at = 0;
+            while (at < rows.count && rows.get(at).trackIndex < wanted[w]) ++at;
+            rows.insert(at, { trackIndex: wanted[w] });
+        }
     }
     function keyId(k) { return k.track + "/" + k.clip + "/" + k.local + "/" + k.path; }
     function isSelectedKey(track, clip, path, local) {
@@ -468,7 +515,7 @@ Rectangle {
     }
     // The keys in the lanes, those in a part of them when one is given.
     function laneKeys(area) {
-        var out = [], y = 0;
+        var out = [];
         for (var c = 0; c < closedLanes.length; ++c) {
             var marks = closedKeys(closedLanes[c].track);
             for (var m = 0; m < marks.length; ++m)
@@ -476,7 +523,7 @@ Rectangle {
                     out.push(...marks[m].keys);
         }
         for (var t = 0; t < trackData.length; ++t) {
-            y += laneH;
+            var y = rowTops[t] + laneH;
             var props = shownProperties(trackData[t]);
             for (var p = 0; p < props.length; ++p, y += propH)
                 for (var k = 0; k < props[p].keys.length; ++k) {
@@ -578,19 +625,21 @@ Rectangle {
     }
 
     function rebuild() {
-        // Rebuilding the delegates mid-drag would drop the drag; a snapshot
-        // that changes nothing (the playhead polled while playing) leaves them.
-        var json = JSON.stringify(timelineModel.tracks);
-        if (json !== trackJson) {
-            trackJson = json;
-            trackData = timelineModel.tracks;
+        // Making the clips again mid-drag would drop the drag; a snapshot that
+        // changes nothing leaves them.
+        if (timelineModel.tracksRevision !== trackRevision) {
+            trackRevision = timelineModel.tracksRevision;
+            var tracks = timelineModel.tracks;
+            // Before what they show is gone.
+            for (var r = rows.count - 1; r >= 0; --r)
+                if (rows.get(r).trackIndex >= tracks.length) rows.remove(r);
+            trackData = tracks;
             settleKeys();
             liveClip = null;
             if (selKeys.length) selKeys = presentKeys(selKeys);
         }
-        var cjson = JSON.stringify(timelineModel.candidates);
-        if (cjson !== candidateJson) {
-            candidateJson = cjson;
+        if (timelineModel.candidatesRevision !== candidateRevision) {
+            candidateRevision = timelineModel.candidatesRevision;
             candidates = timelineModel.candidates;
         }
 
@@ -780,13 +829,13 @@ Rectangle {
     // Out of sight it would go on showing what the scene is not.
     onVisibleChanged: if (!visible) timelineModel.previewing = false
 
-    // While it plays, the playhead is read back from the timeline; until then
-    // it is asked whether something else has started it.
+    // While it plays, the playhead is read back from the timeline; until then it
+    // is asked whether something else has started it.
     Timer {
         interval: timelineModel.playing ? 66 : 250
         repeat: true
         running: timelineModel.hasTarget && root.visible
-        onTriggered: timelineModel.playing ? timelineModel.refresh() : timelineModel.follow()
+        onTriggered: timelineModel.follow()
     }
 
     Keys.onPressed: function (event) {
@@ -1523,23 +1572,25 @@ Rectangle {
             height: lanesView.height
             clip: true
 
-            Column {
+            Item {
                 y: -lanesView.contentY
                 Repeater {
-                    model: root.trackData
+                    model: rows
                     Column {
                         id: headerGroup
-                        readonly property var trackModel: modelData
-                        readonly property int trackIndex: index
-                        readonly property bool animation: modelData.kind === root.kindAnimation
+                        required property int trackIndex
+                        readonly property var trackModel: root.trackData[trackIndex]
+                        readonly property bool animation: trackModel.kind === root.kindAnimation
+                        readonly property string title: trackModel.name.length ? trackModel.name : trackModel.kindName
+                        y: root.rowTops[trackIndex] ?? 0
 
                         Rectangle {
                             id: header
-                            readonly property bool selected: root.selTrack === index
+                            readonly property bool selected: root.selTrack === headerGroup.trackIndex
                             width: root.headerW
                             height: root.laneH
                             color: selected ? theme.color.timeline.trackHeaderSelected
-                                 : index % 2 ? theme.color.timeline.trackHeaderAlt
+                                 : headerGroup.trackIndex % 2 ? theme.color.timeline.trackHeaderAlt
                                              : theme.color.timeline.trackHeader
                             border.color: theme.color.timeline.trackHeaderBorder
 
@@ -1548,11 +1599,11 @@ Rectangle {
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 onPressed: function (mouse) {
                                     root.forceActiveFocus();
-                                    root.select(index, -1);
+                                    root.select(headerGroup.trackIndex, -1);
                                     if (mouse.button === Qt.RightButton)
-                                        timelineModel.showTrackMenu(index);
+                                        timelineModel.showTrackMenu(headerGroup.trackIndex);
                                 }
-                                onDoubleClicked: if (root.arrangeable) root.renamingTrack = index
+                                onDoubleClicked: if (root.arrangeable) root.renamingTrack = headerGroup.trackIndex
                             }
 
                             Row {
@@ -1570,15 +1621,15 @@ Rectangle {
                                     padding: 0
                                     opacity: headerGroup.animation ? 1 : 0
                                     enabled: headerGroup.animation
-                                    text: root.isExpanded(index) ? "▼" : "▶"
+                                    text: root.isExpanded(headerGroup.trackIndex) ? "▼" : "▶"
                                     font.pixelSize: theme.font.size.tiny
                                     toolTip: headerGroup.animation ? "Show the properties this track keys" : ""
-                                    onClicked: root.toggleExpanded(index)
+                                    onClicked: root.toggleExpanded(headerGroup.trackIndex)
                                 }
                                 Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 8; height: 8; radius: 2
-                                    color: root.kindColors[modelData.kind % root.kindColors.length]
+                                    color: root.kindColors[headerGroup.trackModel.kind % root.kindColors.length]
                                 }
                                 Item {
                                     anchors.verticalCenter: parent.verticalCenter
@@ -1588,20 +1639,20 @@ Rectangle {
                                     Column {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: parent.width
-                                        visible: root.renamingTrack !== index
+                                        visible: root.renamingTrack !== headerGroup.trackIndex
                                         PhLabel {
                                             width: parent.width; elide: Text.ElideRight
                                             color: theme.color.timeline.trackName; font.pixelSize: theme.font.size.medium
-                                            text: modelData.name.length ? modelData.name : modelData.kindName
+                                            text: headerGroup.title
                                         }
                                         // One with a target says which.
                                         PhLabel {
                                             width: parent.width; elide: Text.ElideRight
                                             font.pixelSize: theme.font.size.tiny
                                             visible: text !== ""
-                                            color: modelData.noteWarns ? theme.color.timeline.clipMissing
+                                            color: headerGroup.trackModel.noteWarns ? theme.color.timeline.clipMissing
                                                                        : theme.color.timeline.trackMeta
-                                            text: modelData.note !== undefined ? modelData.note : modelData.kindName
+                                            text: headerGroup.trackModel.note !== undefined ? headerGroup.trackModel.note : headerGroup.trackModel.kindName
                                         }
                                     }
                                     PhTextField {
@@ -1610,14 +1661,14 @@ Rectangle {
                                         width: parent.width
                                         height: 22
                                         font.pixelSize: theme.font.size.small
-                                        visible: root.renamingTrack === index
+                                        visible: root.renamingTrack === headerGroup.trackIndex
                                         onVisibleChanged: {
                                             if (!visible) return;
-                                            text = modelData.name.length ? modelData.name : modelData.kindName;
+                                            text = headerGroup.title;
                                             beginEditing();
                                         }
                                         onAccepted: {
-                                            timelineModel.renameTrack(index, text);
+                                            timelineModel.renameTrack(headerGroup.trackIndex, text);
                                             root.renamingTrack = -1;
                                             root.forceActiveFocus();
                                         }
@@ -1627,13 +1678,13 @@ Rectangle {
                                 }
                                 PhButton {
                                     id: trackRecord
-                                    objectName: "trackRecord" + index
+                                    objectName: "trackRecord" + headerGroup.trackIndex
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 24; height: 20
                                     visible: headerGroup.animation && root.arrangeable
-                                    contentItem: RecordDot { on: modelData.record === true }
-                                    toolTip: modelData.record ? "Recorded on" : "Record what its keyed properties do"
-                                    onClicked: timelineModel.setTrackRecord(modelData.index, !modelData.record)
+                                    contentItem: RecordDot { on: headerGroup.trackModel.record === true }
+                                    toolTip: headerGroup.trackModel.record ? "Recorded on" : "Record what its keyed properties do"
+                                    onClicked: timelineModel.setTrackRecord(headerGroup.trackModel.index, !headerGroup.trackModel.record)
                                 }
                                 PhButton {
                                     anchors.verticalCenter: parent.verticalCenter
@@ -1641,9 +1692,9 @@ Rectangle {
                                     // An animation clip's tracks are not muted.
                                     opacity: root.arrangeable ? 1 : 0
                                     enabled: root.arrangeable
-                                    text: modelData.muted ? "M" : "•"
-                                    toolTip: modelData.muted ? "Muted" : "Audible"
-                                    onClicked: timelineModel.setTrackMuted(modelData.index, !modelData.muted)
+                                    text: headerGroup.trackModel.muted ? "M" : "•"
+                                    toolTip: headerGroup.trackModel.muted ? "Muted" : "Audible"
+                                    onClicked: timelineModel.setTrackMuted(headerGroup.trackModel.index, !headerGroup.trackModel.muted)
                                 }
                             }
                         }
@@ -1735,7 +1786,9 @@ Rectangle {
             width: body.width - root.headerW
             height: body.height - root.rulerH
             contentWidth: root.contentW
-            contentHeight: Math.max(height, root.rowsHeight())
+            contentHeight: Math.max(height, root.rowTops[root.rowTops.length - 1])
+            onContentYChanged: root.placeRows()
+            onHeightChanged: root.placeRows()
             interactive: false
             boundsBehavior: Flickable.StopAtBounds
             clip: true
@@ -1777,25 +1830,27 @@ Rectangle {
                 onPicked: root.select(-1, -1)
             }
 
-            Column {
+            Item {
                 Repeater {
-                    model: root.trackData
+                    model: rows
                     Rectangle {
                         id: lane
-                        readonly property var trackModel: modelData
-                        readonly property int trackIndex: index
+                        objectName: "lane" + trackIndex
+                        required property int trackIndex
+                        readonly property var trackModel: root.trackData[trackIndex]
+                        y: root.rowTops[trackIndex] ?? 0
                         // An object onto an Animation track (that can take a
                         // target), a player onto an arrangeable one.
-                        readonly property bool takesDrops: root.dropIds(modelData).length > 0
-                            && (modelData.kind === root.kindAnimation
+                        readonly property bool takesDrops: root.canDropOn(trackModel)
+                            && (trackModel.kind === root.kindAnimation
                                 ? root.editable && timelineModel.targetable
                                 : root.arrangeable)
                         // An opened Animation track's property rows sit
                         // under its clips, inside the lane.
-                        readonly property var props: root.shownProperties(modelData)
+                        readonly property var props: root.shownProperties(trackModel)
                         width: root.contentW
                         height: root.laneH + props.length * root.propH
-                        color: index % 2 ? theme.color.timeline.laneAlt
+                        color: trackIndex % 2 ? theme.color.timeline.laneAlt
                                          : theme.color.timeline.lane
                         border.color: theme.color.timeline.laneBorder
 
@@ -2309,7 +2364,7 @@ Rectangle {
                                               ? root.trackData[graphTrack] : null
             readonly property var curves: {
                 var out = [];
-                if (!trackModel || trackModel.kind !== root.kindAnimation) return out;
+                if (!root.graphMode || !trackModel || trackModel.kind !== root.kindAnimation) return out;
                 var props = trackModel.properties || [];
                 for (var p = 0; p < props.length; ++p) {
                     if (root.selProp && props[p].path !== root.selProp.path) continue;
@@ -2318,7 +2373,8 @@ Rectangle {
                         out.push({ path: props[p].path, channel: ch.index, whole: ch.whole,
                                    label: props[p].label + (props[p].channels.length > 1 ? "." + ch.name : ""),
                                    color: root.channelColors[ch.index % root.channelColors.length],
-                                   keys: ch.keys, segments: ch.segments });
+                                   keys: ch.keys,
+                                   segments: timelineModel.curvesOf(graphTrack, props[p].path, ch.index) });
                     }
                 }
                 return out;
