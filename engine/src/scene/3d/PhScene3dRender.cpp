@@ -37,6 +37,7 @@
 #include "scene/3d/components/PhReflectionProbeComponent3d.hpp"
 #include "scene/3d/components/PhTransformGizmoComponent3d.hpp"
 #include "scene/3d/components/PhUvCameraComponent3d.hpp"
+#include "scene/3d/components/PhVolumeFieldComponent3d.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
@@ -216,6 +217,7 @@ void applyLightMaps(const std::vector<PhScene3dShadowAssignment> &shadows,
     light.shadowViewProjection = assignment.viewProjection;
     light.shadowTile =
         PhVector3f(assignment.tileU, assignment.tileV, assignment.tileExtent);
+    light.smoke = assignment.smoke;
   }
   for (const auto &assignment : cookies) {
     if (assignment.lightIndex >= lights.size())
@@ -603,6 +605,10 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
       requests[i].isRound = data.kind == PhLightKind::Disk;
       requests[i].isDecal = lights[i] && data.kind == PhLightKind::Decal;
       lightIndices[i] = lights[i] ? next++ : 0;
+      if (lights[i] && !requests[i].isDecal)
+        requests[i].throughSmoke = {data.position, data.direction.normalized(),
+                                    data.kind == PhLightKind::Directional,
+                                    data.range + phLightRim(data)};
     }
   }
 
@@ -630,9 +636,15 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
     }
   }
 
+  std::vector<PhSmokeCaster> smokes;
+  for (const auto *field :
+       componentsIn<PhVolumeFieldComponent3d>(*this, _impl->roster, mode))
+    if (auto smoke = field->shadowCaster())
+      smokes.push_back(std::move(*smoke));
+
   std::vector<PhLightMapPlacement> placements;
   DepthGeometry geometry(*this, mode);
-  _impl->lightMaps.bake(commandBuffer, requests, geometry, placements);
+  _impl->lightMaps.bake(commandBuffer, requests, geometry, placements, smokes);
 
   // What the tiles mean is the scene's to say: a lamp reads its map through the
   // frame's lighting, a projector shades in a pass of its own and reads the
@@ -652,6 +664,7 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
         assignment.tileU = placement.depthTile.x();
         assignment.tileV = placement.depthTile.y();
         assignment.tileExtent = placement.depthTile.z();
+        assignment.smoke = placement.smoke;
         _impl->frameShadows.push_back(assignment);
       } else if (auto *panoramic =
                      dynamic_cast<PhPanoramicProjectorComponent3d *>(source)) {

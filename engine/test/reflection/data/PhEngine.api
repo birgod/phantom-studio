@@ -7258,6 +7258,7 @@ type Scene3d.VolumeFieldComponent3d : Component3d
   method play() -> void
   method seek(seconds: double) -> void
   method stop() -> void
+  property castShadows: bool
   property cellSize: float [m]
   property closed: bool
   property collisionMask: unsigned int

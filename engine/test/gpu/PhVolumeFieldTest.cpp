@@ -8,6 +8,7 @@
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhCollisionShapeResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhPointCloudResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/3d/PhVolumeMaterialResource.hpp>
@@ -24,6 +25,7 @@
 #include <scene/3d/components/PhParticleComponent3d.hpp>
 #include <scene/3d/components/PhParticleForceComponent3d.hpp>
 #include <scene/3d/components/PhPointCloudRendererComponent3d.hpp>
+#include <scene/3d/components/PhProjectorComponent3d.hpp>
 #include <scene/3d/components/PhVolumeFieldComponent3d.hpp>
 #include <scene/3d/components/physics/PhColliderComponent3d.hpp>
 #include <serialization/PhArchive.hpp>
@@ -297,6 +299,223 @@ TEST_F(PhVolumeField, StandsInShadowsAndInItsOwn) {
   EXPECT_LT(at(shaded, near, kSize * 3 / 4), 5);
   EXPECT_GT(at(shaded, near, kSize * 5 / 16),
             at(lit, near, kSize * 5 / 16) * 9 / 10);
+}
+
+namespace {
+
+// A floor two metres below the smoke, seen by a camera that does not see the
+// smoke.
+class PhSmokeShadow : public PhVolumeField {
+protected:
+  PhNode3d *floor = nullptr;
+
+  void SetUp() override {
+    PhVolumeField::SetUp();
+    if (IsSkipped())
+      return;
+    scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    field->node()->setLayer(2);
+    camera->setCullingMask(~2u);
+    camera->node()->transform().setPosition({0.0f, 4.0f, 6.0f});
+    camera->node()->transform().lookAt({0.0f, -2.0f, 0.0f});
+    floor = showBox({12.0f, 0.02f, 12.0f}, {0.0f, -2.0f, 0.0f});
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(PhColor(0.9f, 0.9f, 0.9f, 1.0f));
+    material->setSpecularWeight(0.0f);
+    floor->getComponent<PhMeshRendererComponent3d>()->setMaterials(
+        {std::move(material)});
+    shine(PhLightComponent3d::LightType::Directional, 1.0f);
+  }
+
+  // Straight down, from three metres above the middle.
+  void shine(PhLightComponent3d::LightType type, float intensity) {
+    light->setLightType(type);
+    light->setColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    light->setIntensity(intensity);
+    light->setRange(40.0f);
+    light->setSpotAngle(80.0f);
+    light->setAreaWidth(0.1f);
+    light->setAreaHeight(0.1f);
+    light->node()->transform().setPosition({0.0f, 3.0f, 0.0f});
+    light->node()->transform().setRotation(
+        PhQuaternionf(PhVector3f::UnitX(), 1.5707963f));
+  }
+
+  int levelAt(const PhImage &image, const PhVector3f &place) const {
+    const Eigen::Vector4f clip = camera->viewProjectionMatrix().toEigen() *
+                                 place.toEigen().homogeneous();
+    return at(image, int((clip.x() / clip.w() * 0.5f + 0.5f) * kSize),
+              int((0.5f - clip.y() / clip.w() * 0.5f) * kSize));
+  }
+
+  // What of the light gets past the smoke to places on the floor.
+  std::vector<double> past(const std::vector<PhVector3f> &places) {
+    const PhImage with = picture();
+    field->setCastShadows(false);
+    const PhImage without = picture();
+    field->setCastShadows(true);
+    std::vector<double> parts;
+    for (const PhVector3f &place : places) {
+      const int lit = levelAt(without, place);
+      EXPECT_GT(lit, 90) << "it is lit";
+      EXPECT_LT(lit, 250) << "and not all white";
+      parts.push_back(through(levelAt(with, place)) / through(lit));
+    }
+    return parts;
+  }
+};
+
+} // namespace
+
+// Two metres of a density of 0.25 that hides 2 a metre, and nothing beside it
+// or of what is before it.
+TEST_F(PhSmokeShadow, IsAsDeepAsTheSmokeIsThick) {
+  field->setOpacity(2.0f);
+  fill(0.25f);
+  auto parts = past({{0, -2, 0}, {-0.8f, -2, 0.8f}, {1.4f, -2, 0}});
+  EXPECT_NEAR(parts[0], std::exp(-1.0), 0.02);
+  EXPECT_NEAR(parts[1], std::exp(-1.0), 0.02);
+  EXPECT_NEAR(parts[2], 1.0, 0.01);
+  // In the middle of it, a quarter down, and above it.
+  for (const auto &[height, thick] :
+       {std::pair(0.0f, 0.5), std::pair(0.6f, 0.2), std::pair(1.5f, 0.0)}) {
+    floor->transform().setPosition({0.0f, height - 0.01f, 0.0f});
+    EXPECT_NEAR(past({{0, height, 0}})[0], std::exp(-thick), 0.02) << height;
+  }
+  floor->transform().setPosition({0.0f, -2.0f, 0.0f});
+  // Stretched, it hides as much as before.
+  field->node()->transform().setScale({1.0f, 1.5f, 1.0f});
+  EXPECT_NEAR(past({{0, -2, 0}})[0], std::exp(-1.0), 0.02);
+  // Turned a quarter about, it is as it was.
+  field->node()->transform().setScale({1.0f, 1.0f, 1.0f});
+  field->node()->transform().setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), 1.5707963f));
+  EXPECT_NEAR(past({{0, -2, 0}})[0], std::exp(-1.0), 0.02);
+}
+
+// Whichever kind of light it is, and on the side that the smoke is on.
+TEST_F(PhSmokeShadow, IsOfEveryKindOfLight) {
+  using Type = PhLightComponent3d::LightType;
+  change(&PhVolumeSolver::Settings::size, PhVector3f(1.0f, 1.0f, 1.0f));
+  field->node()->transform().setPosition({0.8f, 0.0f, 0.5f});
+  field->setOpacity(4.0f);
+  fill(0.25f);
+  for (const Type type : {Type::Directional, Type::Spot, Type::Point,
+                          Type::Rectangle, Type::Disk}) {
+    SCOPED_TRACE(int(type));
+    const bool isSun = type == Type::Directional;
+    shine(type, isSun ? 1.0f : 25.0f);
+    const float x = isSun ? 0.8f : 0.8f * 5 / 3,
+                z = isSun ? 0.5f : 0.5f * 5 / 3;
+    const double metres = isSun ? 1.0 : std::hypot(x, 5.0, z) / 5.0;
+    const auto parts = past({{x, -2, z}, {-x, -2, z}, {x, -2, -z}});
+    EXPECT_NEAR(parts[0], std::exp(-metres), 0.03);
+    EXPECT_NEAR(parts[1], 1.0, 0.01);
+    EXPECT_NEAR(parts[2], 1.0, 0.01);
+  }
+  // It is all round a lamp that hangs in it.
+  shine(Type::Point, 4.0f);
+  light->node()->transform().setPosition({0.8f, 0.0f, 0.5f});
+  EXPECT_NEAR(past({{0.8f, -2, 0.5f}})[0], std::exp(-0.5), 0.03);
+  light->setCastShadows(false);
+  EXPECT_NEAR(past({{0.8f, -2, 0.5f}})[0], 1.0, 0.01) << "it casts none";
+}
+
+TEST_F(PhSmokeShadow, IsOfAProjector) {
+  light->setColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  change(&PhVolumeSolver::Settings::size, PhVector3f(1.0f, 1.0f, 1.0f));
+  field->node()->transform().setPosition({0.8f, 0.0f, 0.5f});
+  field->setOpacity(4.0f);
+  fill(0.25f);
+  auto *node = add("Projector");
+  node->transform().setPosition({0.0f, 3.0f, 0.0f});
+  node->transform().setRotation(PhQuaternionf(PhVector3f::UnitX(), 1.5707963f));
+  auto projector = std::make_shared<PhProjectorComponent3d>();
+  projector->setPerspective(60.0f, 0.1f, 50.0f);
+  projector->setResolution({256, 256});
+  projector->setIntensity(25.0f);
+  projector->setShadingMode(PhProjectorComponent3d::ShadingMode::Light);
+  node->addComponent(projector);
+  const float x = 4.0f / 3.0f, z = 2.5f / 3.0f;
+  const auto parts = past({{x, -2, z}, {-x, -2, z}, {x, -2, -z}});
+  EXPECT_NEAR(parts[0], std::exp(-std::hypot(x, 5.0, z) / 5.0), 0.03);
+  EXPECT_NEAR(parts[1], 1.0, 0.01);
+  EXPECT_NEAR(parts[2], 1.0, 0.01);
+}
+
+// One behind another, they hide what both do.
+TEST_F(PhSmokeShadow, AddsUp) {
+  field->setOpacity(2.0f);
+  auto other = std::make_shared<PhVolumeFieldComponent3d>();
+  other->change(&PhVolumeSolver::Settings::cellSize, 1.0f / 16.0f, "test");
+  other->change(&PhVolumeSolver::Settings::fading, 0.0f, "test");
+  other->change(&PhVolumeSolver::Settings::closed, true, "test");
+  other->setEdgeSoftness(0.0f);
+  other->setOpacity(1.0f);
+  auto *node = add("Other");
+  node->setLayer(2);
+  node->transform().setPosition({1.0f, 2.2f, 0.0f});
+  node->addComponent(other);
+  light->node()->transform().setPosition({0.0f, 8.0f, 0.0f});
+  emitter->node()->transform().setPosition({0.0f, 1.0f, 0.0f});
+  other->play();
+  fill(0.25f);
+  other->pause();
+  const auto parts = past({{0.5f, -2, 0}, {-0.5f, -2, 0}});
+  // `past` takes the first one's away alone.
+  EXPECT_NEAR(parts[0], std::exp(-1.0), 0.02);
+  EXPECT_NEAR(parts[1], std::exp(-1.0), 0.02);
+  const int both = levelAt(picture(), {0.5f, -2, 0});
+  other->setCastShadows(false);
+  const int one = levelAt(picture(), {0.5f, -2, 0});
+  EXPECT_NEAR(through(both) / through(one), std::exp(-0.5), 0.03);
+}
+
+// Of what it is in when it moves on, and gone with it.
+TEST_F(PhSmokeShadow, MovesWithTheSmoke) {
+  field->setOpacity(8.0f);
+  fill(1.0f);
+  const PhVector3f here{0, -2, 0}, there{2.5f, -2, 0};
+  auto parts = past({here, there});
+  EXPECT_LT(parts[0], 0.01);
+  EXPECT_NEAR(parts[1], 1.0, 0.01);
+  field->node()->transform().setPosition({2.5f, 0.0f, 0.0f});
+  parts = past({here, there});
+  EXPECT_NEAR(parts[0], 1.0, 0.01);
+  EXPECT_LT(parts[1], 0.01);
+  field->stop();
+  scene.advanceContent(now);
+  parts = past({here, there});
+  EXPECT_NEAR(parts[1], 1.0, 0.01);
+}
+
+// The light that air sends to the eye is less past smoke, too.
+TEST_F(PhSmokeShadow, IsInTheAir) {
+  floor->setActive(false);
+  auto fog = std::make_shared<PhFogComponent3d>();
+  fog->setDensity(0.05f);
+  fog->setColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  fog->setShafts(1.0f);
+  add("Fog")->addComponent(fog);
+  camera->node()->transform().setPosition({0.0f, -3.0f, 3.0f});
+  camera->node()->transform().lookAt({0.0f, -3.0f, 0.0f});
+  // Black, and beside the sun's light.
+  showBox({12.0f, 4.0f, 0.02f}, {0.0f, -3.0f, -1.5f});
+  // For the sun's map to be as large.
+  showBox({12.0f, 0.02f, 12.0f}, {0.0f, -7.0f, 0.0f});
+  field->setOpacity(8.0f);
+  fill(1.0f);
+  const PhImage with = picture();
+  field->setCastShadows(false);
+  const PhImage without = picture();
+  EXPECT_GT(at(without, kSize / 2, kSize / 2), 20);
+  EXPECT_LT(at(without, kSize / 2, kSize / 2), 250);
+  // At the side the way through the lit air is mostly past it.
+  const auto left = [&](int x) {
+    return double(at(with, x, kSize / 2)) / at(without, x, kSize / 2);
+  };
+  EXPECT_LT(left(kSize / 2), 0.8);
+  EXPECT_GT(left(kSize / 10), 0.9);
 }
 
 TEST_F(PhVolumeField, IsTheSameAgainAfterAJump) {

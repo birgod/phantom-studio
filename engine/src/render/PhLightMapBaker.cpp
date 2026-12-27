@@ -251,7 +251,8 @@ void PhLightMapBaker::applyTo(PhFrameLighting &lighting) const {
 void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
                            const std::vector<PhLightMapSource> &sources,
                            PhDepthDrawSink &geometry,
-                           std::vector<PhLightMapPlacement> &out) {
+                           std::vector<PhLightMapPlacement> &out,
+                           std::span<const PhSmokeCaster> smokes) {
   out.assign(sources.size(), PhLightMapPlacement());
 
   // Sized by the number of maps, not the number of sources: a source that
@@ -274,7 +275,34 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
         images.insert({detail, false, false});
     hasDecal = hasDecal || source.isDecal;
   }
-  const auto cookieCount = static_cast<uint32_t>(images.size());
+  // What smoke is in the way of which source, and where it begins and ends. It
+  // is kept with the images, whose texture every surface already reads.
+  struct Smoke {
+    size_t source;
+    std::vector<const PhSmokeCaster *> casters;
+    PhVector2f reach;
+  };
+  std::vector<Smoke> smoky;
+  for (size_t i = 0; i < sources.size(); ++i) {
+    if (!sources[i].throughSmoke || sources[i].depthViews.empty())
+      continue;
+    Smoke smoke{i, {}, PhVector2f(0.0f, 0.0f)};
+    for (const PhSmokeCaster &caster : smokes) {
+      if ((caster.layers & sources[i].layers) == 0)
+        continue;
+      const auto reach = phSmokeReach(*sources[i].throughSmoke, caster);
+      if (!reach)
+        continue;
+      smoke.reach = smoke.casters.empty()
+                        ? *reach
+                        : PhVector2f(std::min(smoke.reach.x(), reach->x()),
+                                     std::max(smoke.reach.y(), reach->y()));
+      smoke.casters.push_back(&caster);
+    }
+    if (!smoke.casters.empty())
+      smoky.push_back(std::move(smoke));
+  }
+  const auto cookieCount = static_cast<uint32_t>(images.size() + smoky.size());
 
   // A scene without a shadow may still have images.
   const bool depthReady = _impl->depth.beginFrame(maps);
@@ -382,6 +410,63 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
   }
   if (hasDecal && !firstBlit)
     commandBuffer.generateMipmaps(*_impl->cookies.texture());
+
+  // After those, which are more to be missed when there is no room for all.
+  bool isOpen = false;
+  for (const Smoke &smoke : smoky) {
+    const PhLightMapSource &source = sources[smoke.source];
+    PhLightMapPlacement &placement = out[smoke.source];
+    uint32_t tile = 0;
+    if (!cookiesReady || !placement.hasDepth ||
+        !_impl->cookies.allocateTile(tile))
+      continue;
+    if (!isOpen) {
+      PhGpuColorTargetInfo color;
+      color.texture = _impl->cookies.texture();
+      color.clearColor = PhColor::Transparent;
+      color.clear = firstBlit;
+      color.store = true;
+      if (!commandBuffer.beginRenderPass(&color, 1, nullptr))
+        break;
+      isOpen = true;
+    }
+    // Smoke has no sharp edges: a part of a tile is enough for each view.
+    const int across = source.depthViews.size() > 1 ? 3 : 2;
+    int x = 0;
+    int y = 0;
+    int tileSize = 0;
+    _impl->cookies.tileViewport(tile, x, y, tileSize);
+    const int edge = tileSize / across;
+    bool isDrawn = true;
+    for (size_t face = 0; face < source.depthViews.size(); ++face) {
+      PhGpuScissor scissor;
+      scissor.x = x + static_cast<int>(face) % across * edge;
+      scissor.y = y + static_cast<int>(face) / across * edge;
+      scissor.w = scissor.h = edge;
+      commandBuffer.setScissor(scissor);
+      PhGpuViewport viewport;
+      viewport.x = static_cast<float>(scissor.x);
+      viewport.y = static_cast<float>(scissor.y);
+      viewport.w = viewport.h = static_cast<float>(edge);
+      commandBuffer.setViewport(viewport);
+      for (const PhSmokeCaster *caster : smoke.casters)
+        isDrawn =
+            phDrawSmokeShadow(commandBuffer, *caster, *source.throughSmoke,
+                              source.depthViews[face], smoke.reach) &&
+            isDrawn;
+    }
+    if (!isDrawn)
+      continue;
+    PhVector3f &place = placement.smoke.place;
+    _impl->cookies.tileUvRect(tile, place.x(), place.y(), place.z());
+    // Not a third of the tile, which is no whole number of pixels.
+    place.z() *= static_cast<float>(edge) / static_cast<float>(tileSize);
+    placement.smoke.across = across;
+    placement.smoke.inset = 0.5f / static_cast<float>(edge);
+    placement.smoke.reach = smoke.reach;
+  }
+  if (isOpen)
+    commandBuffer.endRenderPass();
 
   if (requests.empty()) {
     _impl->tiles.clear();

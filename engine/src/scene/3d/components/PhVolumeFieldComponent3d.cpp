@@ -87,6 +87,9 @@ void PhVolumeFieldComponent3d::setTint(const PhColor &tint) {
 void PhVolumeFieldComponent3d::setSteps(int steps) {
   set(_steps, std::clamp(steps, 8, 512), "steps");
 }
+void PhVolumeFieldComponent3d::setCastShadows(bool castShadows) {
+  set(_castShadows, castShadows, "castShadows");
+}
 void PhVolumeFieldComponent3d::setEmitterMask(uint32_t mask) {
   set(_emitterMask, mask, "emitterMask");
 }
@@ -278,6 +281,13 @@ PhVolumeDraw PhVolumeFieldComponent3d::drawnBox() const {
   draw.flowCells = grid.flow;
   draw.steps = _steps;
   return draw;
+}
+
+std::optional<PhSmokeCaster> PhVolumeFieldComponent3d::shadowCaster() const {
+  PhGpuTexture *const smoke = _playback.smoke();
+  if (!_castShadows || !smoke || !node())
+    return std::nullopt;
+  return PhSmokeCaster{drawnBox(), smoke, node()->shownLayers()};
 }
 
 void PhVolumeFieldComponent3d::prepareView3d(const PhRender3dContext &context) {
@@ -524,6 +534,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How often a pixel looks into the box at most, once a cell being "
             "enough. Fewer are faster and grainy.")
+      .property("castShadows", &C::castShadows, &C::setCastShadows)
+      .meta(PhMeta::Description,
+            "It takes light from what is behind it, for each light that casts "
+            "shadows.")
       .property("emitterMask", &C::emitterMask, &C::setEmitterMask)
       .meta(PhMeta::Description,
             "Which of the scene's Field Emitters it takes, a bit for each "

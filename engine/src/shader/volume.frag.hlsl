@@ -7,8 +7,8 @@
 
 #ifdef PH_MARK
 #include "mark_share.hlsli"
-#include "gradient_noise.hlsli"
 #include "volume_box.hlsli"
+#include "volume_lumps.hlsli"
 #define FLOW_TEXTURE t1
 #define FLOW_SAMPLER s1
 #else
@@ -27,8 +27,8 @@
 #include "environment.hlsli"
 #include "lighting.hlsli"
 #include "fog.hlsli"
-#include "gradient_noise.hlsli"
 #include "volume_box.hlsli"
+#include "volume_lumps.hlsli"
 #endif
 
 // rgb: its colour times how much there is; a: that.
@@ -79,20 +79,6 @@ struct Input
 };
 
 float3 inTexture(float3 at) { return at / (2.0 * box.xyz) + 0.5; }
-
-// 0 to 1: lumps, with smaller ones on them.
-float lumps(float3 at)
-{
-    const float3 p = at * shape.z - drift.xyz;
-    const float sum = noiseAt(p).w + 0.5 * noiseAt(p * 2.03 + 17.1 - drift.xyz).w;
-    return saturate(0.5 + 0.6 * sum);
-}
-
-// What is there takes it, and what is thin is gone.
-float bitten(float there, float bites)
-{
-    return saturate((there - bites) / max(1.0 - bites, 1e-3));
-}
 
 float3 glowOf(float hot)
 {
@@ -183,10 +169,8 @@ float4 main(Input input) : SV_Target
         if (thick < 1e-4 && hot <= 0.0)
             continue;
         if (shape.y > 0.0) {
-            const float bites = shape.y * lumps(at);
-            // By what a lump of it hides, thin or thick as smoke may be.
-            const float hides = 1.0 - exp(-thick * shape.w);
-            thick *= bitten(hides, bites) / max(hides, 1e-6);
+            const float bites = shape.y * lumps(at * shape.z, drift.xyz);
+            thick = bittenSmoke(thick, bites, shape.w);
             hot = bitten(hot, bites);
         }
         const float metres = stride * metresOf;

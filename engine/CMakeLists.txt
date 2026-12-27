@@ -224,6 +224,7 @@ ph_compile_shaders(PhEngineShaders
         "vector_blend.frag|vector_layer.frag.hlsl|PH_VECTOR_BLEND"
         "air_field.comp|air_field.comp.hlsl|"
         "volume_light.comp|volume_light.comp.hlsl|"
+        "smoke_shadow.frag|smoke_shadow.frag.hlsl|"
         "volume_clear.comp|volume_solver.comp.hlsl|PH_VOLUME_CLEAR"
         "volume_solid.comp|volume_solver.comp.hlsl|PH_VOLUME_SOLID"
         "volume_spin.comp|volume_solver.comp.hlsl|PH_VOLUME_SPIN"

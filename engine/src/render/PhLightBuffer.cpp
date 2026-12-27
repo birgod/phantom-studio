@@ -114,6 +114,13 @@ PhPackedLight phPackLight(const PhLightRenderData &light) {
     std::memcpy(out.shadowViewProjection, light.shadowViewProjection.data(),
                 sizeof(out.shadowViewProjection));
     put(out.shadowTile, light.shadowTile, 1.0f);
+    if (const PhSmokeTile &smoke = light.smoke; smoke.across > 0) {
+      put(out.smokeTile, smoke.place, static_cast<float>(smoke.across));
+      out.smokeReach[0] = smoke.reach.x();
+      out.smokeReach[1] =
+          1.0f / std::max(smoke.reach.y() - smoke.reach.x(), 1e-4f);
+      out.smokeReach[2] = smoke.inset;
+    }
   }
   return out;
 }

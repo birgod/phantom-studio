@@ -82,6 +82,16 @@ struct PhProjectorLensBend {
 PH_API PhProjectorLensBend phProjectorLensBend(const PhCameraIntrinsics &lens,
                                                PhMatrix4f &overscan);
 
+// Where the smoke in the way of a light is, in the scene's cookie atlas: a view
+// for each of its depth maps (phDrawSmokeShadow).
+struct PhSmokeTile {
+  PhVector3f place = PhVector3f(0.0f, 0.0f, 0.0f); // xy=the first's, z=extent
+  int across = 0;     // how many are side by side; 0 where there is no smoke
+  float inset = 0.0f; // half a pixel of a view, as a part of it
+  // Metres along the light to where the smoke begins and ends.
+  PhVector2f reach = PhVector2f(0.0f, 0.0f);
+};
+
 // A light as the renderer sees it: world space, resolved from the component and
 // its node once per view. Nothing here refers back to the scene, so materials
 // can read it across the resource boundary.
@@ -144,6 +154,7 @@ struct PhLightRenderData {
   PhMatrix4f shadowViewProjection = PhMatrix4f::Identity();
   // The light's tile within the shadow atlas, in uv: xy = origin, z = extent.
   PhVector3f shadowTile = PhVector3f(0.0f, 0.0f, 1.0f);
+  PhSmokeTile smoke; // in the way of one that casts
 };
 
 // Lights of a view, a bit each.

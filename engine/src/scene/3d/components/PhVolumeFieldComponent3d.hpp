@@ -6,6 +6,7 @@
 #include "core/PhTransportProvider.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhSmokeShadows.hpp"
 #include "render/PhVolumeDraw.hpp"
 #include "render/PhVolumeFlow.hpp"
 #include "render/PhVolumePlayback.hpp"
@@ -22,10 +23,10 @@ class PhVolumeMaterialResource;
 // it as on particles. Played like any other content: by the scene, a
 // timeline, or its own buttons while the scene is stopped.
 //
-// It is lit and stands in the shadows of the scene and in its own; it casts
-// none. It moves as a whole with its node, whose scale stretches it. Of others
-// that let light through it is before or behind all at once, by the tree's
-// order.
+// It is lit and stands in the shadows of the scene and in its own; it takes
+// light from things and floors, though not from other smoke. It moves as a
+// whole with its node, whose scale stretches it. Of others that let light
+// through it is before or behind all at once, by the tree's order.
 class PH_API PhVolumeFieldComponent3d : public PhComponent3d,
                                         public PhTransportProvider {
 public:
@@ -54,6 +55,8 @@ public:
   void setEdgeSoftness(float metres);
   int steps() const { return _steps; }
   void setSteps(int steps);
+  bool castShadows() const { return _castShadows; }
+  void setCastShadows(bool castShadows);
   // The groups of the emitters it takes (PhFieldEmitterComponent3d::group).
   uint32_t emitterMask() const { return _emitterMask; }
   void setEmitterMask(uint32_t mask);
@@ -81,6 +84,10 @@ public:
   // stopped.
   PhVolumeFlow air() const;
 
+  // What gets in the way of the scene's lights: nothing while it is stopped or
+  // casts no shadows.
+  std::optional<PhSmokeCaster> shadowCaster() const;
+
   PhTransport *transport() override { return &_playback; }
 
   bool hasLiveContent() const override;
@@ -90,7 +97,8 @@ public:
   bool readsSceneDepth() const override;
   void prepareView3d(const PhRender3dContext &context) override;
   void render3d(const PhRender3dContext &context) override;
-  // In a view's masks alone: it stops no light yet.
+  // In a view's masks alone: what light it stops is not all or nothing
+  // (shadowCaster).
   void renderDepth3d(const PhDepthRender3dContext &context) override;
   bool isMarkedSeenThrough() const override { return true; }
   void onActiveInHierarchyChanged(bool active) override;
@@ -123,6 +131,7 @@ private:
   PhColor _tint{1.0f, 1.0f, 1.0f, 1.0f};
   float _edgeSoftness = 0.4f;
   int _steps = 128;
+  bool _castShadows = true;
   PhRef<PhVolumeMaterialResource> _material;
   uint32_t _emitterMask = 0xffffffffu;
   uint32_t _forceMask = 0xffffffffu;

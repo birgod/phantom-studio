@@ -41,8 +41,13 @@ struct PhPackedLight {
   float bendPixel[4];
   float bendRadial[4];
   float bendRational[4];
+  // The smoke in its way (PhSmokeTile): xy = its origin in uv, z = the extent
+  // of a view, w = how many are side by side; then where it begins, 1 by how
+  // far it goes on, and half a pixel.
+  float smokeTile[4];
+  float smokeReach[4];
 };
-static_assert(sizeof(PhPackedLight) == 288,
+static_assert(sizeof(PhPackedLight) == 320,
               "PhPackedLight must match PH_LIGHT_BYTES in lighting.hlsli");
 
 PH_API PhPackedLight phPackLight(const PhLightRenderData &light);

@@ -8,7 +8,7 @@
 #include "area_light.hlsli"
 #include "depthmap.hlsli"
 
-#define PH_LIGHT_BYTES 288
+#define PH_LIGHT_BYTES 320
 
 #define PH_LIGHT_DIRECTIONAL 0
 #define PH_LIGHT_POINT 1
@@ -110,6 +110,12 @@ float4 lightBendFrame(int i) { return phOfLight(i, 224); }
 float4 lightBendPixel(int i) { return phOfLight(i, 240); }
 float4 lightBendRadial(int i) { return phOfLight(i, 256); }
 float4 lightBendRational(int i) { return phOfLight(i, 272); }
+// The smoke in its way: xy=where its views begin in the cookie atlas in uv,
+// z=the extent of one, w=how many are side by side, 0 without smoke
+float4 lightSmokeTile(int i) { return phOfLight(i, 288); }
+// x=metres to where the smoke begins, y=1 by how many it goes on for, z=half a
+// pixel of a view, as a part of it
+float4 lightSmokeReach(int i) { return phOfLight(i, 304); }
 
 // Goes through the lights, in their order:
 //
@@ -497,10 +503,47 @@ float3 phFacet(float3 worldPos)
     return size > 0.0 ? normal / size : float3(0.0, 1.0, 0.0);
 }
 
-// How much of light `i` reaches `worldPos`: 1 fully lit, 0 fully shadowed.
-// A light with no shadow map returns 1, so the caller multiplies
-// unconditionally. `facet` is phFacet's.
-float phShadowFactor(int i, float3 worldPos, float NdotL, float3 facet)
+// What the smoke between leaves of light `i` at `worldPos`: 1 where there is
+// none. As much as there is up to the ends of four parts of its way is in the
+// map (smoke_shadow.frag.hlsl), and between those it is as thick everywhere.
+float phThroughSmoke(int i, float3 worldPos)
+{
+    const float4 tile = lightSmokeTile(i);
+    if (tile.w < 0.5)
+        return 1.0;
+    float2 local;
+    float2 view = 0.0; // which one of them
+    if (phLooksAllRound(i))
+    {
+        const PhCubeFaceHit hit = phCubeFaceOf(worldPos - lightPositionRange(i).xyz);
+        local = hit.local;
+        view = phTileAt((float)hit.face, tile.w);
+    }
+    else
+    {
+        const PhDepthMapLookup lookup =
+            phDepthMapProject(lightShadowViewProjection(i), worldPos, tile.xyz);
+        if (!lookup.inside)
+            return 1.0;
+        local = lookup.local;
+    }
+    const float4 reach = lightSmokeReach(i);
+    const float4 heading = lightDirectionKind(i);
+    const float metres = (int)heading.w == PH_LIGHT_DIRECTIONAL
+                             ? dot(worldPos, heading.xyz)
+                             : length(worldPos - lightPositionRange(i).xyz);
+    const float part = saturate((metres - reach.x) * reach.y) * 4.0;
+    if (part <= 0.0)
+        return 1.0;
+    const float2 uv = tile.xy + (view + clamp(local, reach.z, 1.0 - reach.z)) * tile.z;
+    const float4 upTo = cookieAtlasMap.SampleLevel(cookieAtlasSmp, uv, 0);
+    const float4 before = float4(0.0, upTo.xyz);
+    const int which = min((int)part, 3);
+    return exp(-lerp(before[which], upTo[which], part - which));
+}
+
+// How much of light `i` the things between let get to `worldPos`.
+float phPastThings(int i, float3 worldPos, float NdotL, float3 facet)
 {
     if (lightShadowTile(i).w < 0.5)
         return 1.0;
@@ -544,6 +587,15 @@ float phShadowFactor(int i, float3 worldPos, float NdotL, float3 facet)
         }
     }
     return lit / 9.0;
+}
+
+// How much of light `i` reaches `worldPos`: 1 fully lit, 0 fully shadowed.
+// A light with no shadow map returns 1, so the caller multiplies
+// unconditionally. `facet` is phFacet's.
+float phShadowFactor(int i, float3 worldPos, float NdotL, float3 facet)
+{
+    const float past = phPastThings(i, worldPos, NdotL, facet);
+    return past > 0.0 ? past * phThroughSmoke(i, worldPos) : 0.0;
 }
 
 struct PhLightSample
