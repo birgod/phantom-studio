@@ -389,12 +389,10 @@ std::array<double, 3> toParent(const PhMatrix4f &world, double x, double y) {
 }
 
 void measure(Subject &subject, const PhLayer &layer) {
-  // The canvas has its y downwards.
-  subject.up = {0.0, -1.0, 0.0};
   if (const PhLayer *parent = layer.parent()) {
     const PhMatrix4f world = parent->worldMatrix();
     subject.right = toParent(world, 1.0, 0.0);
-    subject.up = toParent(world, 0.0, -1.0);
+    subject.up = toParent(world, 0.0, 1.0);
   }
   std::optional<PhRectf> bounds;
   addBounds(layer, bounds);
@@ -412,7 +410,7 @@ void measure(Subject &subject, const PhLayer &layer) {
           isFlat ? PhRectf(bounds->center() - half, half * 2.0f) : *bounds;
       subject.outside = {
           own.max().x() - canvas.min().x(), canvas.max().x() - own.min().x(),
-          own.max().y() - canvas.min().y(), canvas.max().y() - own.min().y()};
+          canvas.max().y() - own.min().y(), own.max().y() - canvas.min().y()};
       break;
     }
 }

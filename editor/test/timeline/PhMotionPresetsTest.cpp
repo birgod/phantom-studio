@@ -15,18 +15,17 @@ namespace {
 using PhMotionPresets::Preset;
 using PhMotionPresets::Subject;
 
-// A layer of 200 by 100 with its middle at (500, 400) of a canvas of 1920 by
-// 1080, whose y goes down.
+// A layer of 200 by 100 with its middle at (500, 400) from the lower left
+// corner of a canvas of 1920 by 1080.
 Subject layer() {
   Subject subject;
   subject.opacity = {"opacity", "float", {0.8}};
   subject.position = {"position", "Vector2f", {500.0, 400.0}};
   subject.scale = {"scale", "Vector2f", {2.0, 1.0}};
   subject.rotation = {"rotation", "float", {30.0}};
-  subject.up = {0.0, -1.0, 0.0};
   subject.width = 200.0;
   subject.height = 100.0;
-  subject.outside = {600.0, 1520.0, 450.0, 730.0};
+  subject.outside = {600.0, 1520.0, 730.0, 450.0};
   return subject;
 }
 
@@ -70,7 +69,7 @@ Subject layerAt(const PhTimeline &timeline, double time) {
   const Subject still = layer();
   const double x = subject.position->numbers[0] - still.position->numbers[0];
   const double y = subject.position->numbers[1] - still.position->numbers[1];
-  subject.outside = {600.0 + x, 1520.0 - x, 450.0 + y, 730.0 - y};
+  subject.outside = {600.0 + x, 1520.0 - x, 730.0 - y, 450.0 + y};
   return subject;
 }
 
@@ -148,21 +147,21 @@ TEST(PhMotionPresets, OneThatMovesKnowsHowFar) {
   using At = std::pair<double, double>;
   EXPECT_EQ(start("slideInLeft", layer()), At(300.0, 400.0));
   EXPECT_EQ(start("slideInRight", layer()), At(700.0, 400.0));
-  EXPECT_EQ(start("slideInTop", layer()), At(500.0, 300.0));
-  EXPECT_EQ(start("slideInBottom", layer()), At(500.0, 500.0));
+  EXPECT_EQ(start("slideInTop", layer()), At(500.0, 500.0));
+  EXPECT_EQ(start("slideInBottom", layer()), At(500.0, 300.0));
   // With a tenth of its size over.
   EXPECT_EQ(start("flyInLeft", layer()), At(-120.0, 400.0));
   EXPECT_EQ(start("flyInRight", layer()), At(2040.0, 400.0));
-  EXPECT_EQ(start("flyInTop", layer()), At(500.0, -60.0));
-  EXPECT_EQ(start("flyInBottom", layer()), At(500.0, 1140.0));
+  EXPECT_EQ(start("flyInTop", layer()), At(500.0, 1140.0));
+  EXPECT_EQ(start("flyInBottom", layer()), At(500.0, -60.0));
 
   // In a parent that is turned to the right by a quarter and twice as big, to
   // the right of the picture is up in it.
   Subject turned = layer();
-  turned.right = {0.0, -0.5, 0.0};
+  turned.right = {0.0, 0.5, 0.0};
   turned.up = {-0.5, 0.0, 0.0};
-  EXPECT_EQ(start("slideInLeft", turned), At(500.0, 500.0));
-  EXPECT_EQ(start("flyInTop", turned), At(270.0, 400.0));
+  EXPECT_EQ(start("slideInLeft", turned), At(500.0, 300.0));
+  EXPECT_EQ(start("flyInTop", turned), At(130.0, 400.0));
 
   // In no canvas there is no outside.
   Subject free = layer();
@@ -225,7 +224,7 @@ TEST(PhMotionPresets, WhatWentOutComesBackAsItWas) {
   EXPECT_NEAR(valueAt(timeline, "position", 4.0), 2040.0, 1e-6);
   EXPECT_NEAR(valueAt(timeline, "position", 5.0), 500.0, 1e-6);
   EXPECT_NEAR(valueAt(timeline, "position", 5.0, 1), 400.0, 1e-6);
-  EXPECT_NEAR(valueAt(timeline, "position", 9.0, 1), -60.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 9.0, 1), 1140.0, 1e-6);
 
   // One that came in and is to come in again is there until then, and is what
   // it was for all that is put between the two.
