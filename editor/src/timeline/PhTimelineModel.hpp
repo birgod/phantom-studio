@@ -274,6 +274,10 @@ public:
   // PhShapeMotions.
   Q_INVOKABLE void putShapeMotion(const QString &motion,
                                   const QStringList &objectIds);
+  // Brings layers in behind an edge, or takes them away, with one of
+  // PhWipeMotions.
+  Q_INVOKABLE void putWipeMotion(const QString &motion,
+                                 const QStringList &objectIds);
   // What that is offered for: several objects that are selected, without the
   // one the timeline is on; else what `track` animates; else the one selected.
   Q_INVOKABLE QStringList motionTargets(int track) const;

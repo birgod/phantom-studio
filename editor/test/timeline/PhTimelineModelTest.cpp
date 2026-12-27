@@ -46,6 +46,7 @@
 #include <scene/composite/components/PhTextCounterLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
+#include <scene/composite/components/PhWipeLayerComponent.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
@@ -2286,6 +2287,113 @@ TEST_F(PhTimelineModelTest, ATextIsMovedByItsLetters) {
   EXPECT_EQ(animators(1).size(), 1u);
   EXPECT_EQ(commands->cursorPosition(), before);
   EXPECT_TRUE(placed.isEmpty());
+}
+
+// In behind an edge and out behind another: a Wipe for each, in one step with
+// its keys.
+TEST_F(PhTimelineModelTest, ALayerIsWipedInAndOut) {
+  using Wipe = PhWipeLayerComponent;
+  auto composite = std::make_shared<PhSceneComposite>();
+  auto *canvas = composite->createLayer("Canvas");
+  canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
+  auto *layer = canvas->createChild("Photo");
+  auto *other = canvas->createChild("Other");
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  timeline->setAutoPlay(false);
+  canvas->addComponent(timeline);
+  ASSERT_TRUE(scenes->registerScene(sceneName, composite));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  ASSERT_NE(runtime, nullptr);
+  model.setCommandServer(commands);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector{canvas->id()}, PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  ASSERT_TRUE(model.hasTarget());
+  const auto wipes = [&](PhLayer *on) {
+    std::vector<Wipe *> all;
+    runtime->runTaskSync([&](PhScene &) {
+      for (PhComponent *each : on->nodeComponents())
+        if (auto *wipe = dynamic_cast<Wipe *>(each))
+          all.push_back(wipe);
+    });
+    return all;
+  };
+  const auto at = [&](double time) {
+    model.setPlayhead(time);
+    settle();
+  };
+  const auto isSeen = [&] {
+    for (const Wipe *each : wipes(layer))
+      if (!each->leavesAll())
+        return false;
+    return true;
+  };
+  const auto isGone = [&] {
+    for (const Wipe *each : wipes(layer))
+      if (each->leavesNothing())
+        return true;
+    return false;
+  };
+  const QStringList target{QString::fromStdString(layer->id())};
+  const size_t steps = commands->cursorPosition();
+  model.putWipeMotion("wipeInLeft",
+                      {target[0], QString::fromStdString(other->id()),
+                       QString::fromStdString(canvas->id())});
+  settle();
+  EXPECT_EQ(commands->cursorPosition(), steps + 1);
+  ASSERT_EQ(wipes(layer).size(), 1u);
+  EXPECT_EQ(wipes(other).size(), 1u);
+  EXPECT_EQ(wipes(canvas).size(), 0u);
+  ASSERT_EQ(model.tracks().size(), 2);
+  EXPECT_EQ(model.tracks()[0].toMap()["name"].toString(),
+            "Photo › Wipe from Left");
+  EXPECT_TRUE(isGone()) << "as it is at the playhead";
+  const auto keys = keysOf(model, 0, "progress");
+  ASSERT_EQ(keys.size(), 2);
+  EXPECT_NEAR(keys[1].toMap()["time"].toDouble(), 0.7, 1e-9);
+  at(0.35);
+  EXPECT_NEAR(wipes(layer)[0]->progress(), 0.5f, 1e-4f) << "eased both ways";
+
+  // Another in its place keeps how soft it was made.
+  Wipe *first = wipes(layer)[0];
+  runtime->runTaskSync([&](PhScene &) { first->setSoftness(0.2f); });
+  at(0.0);
+  model.putWipeMotion("wipeInIris", target);
+  settle();
+  ASSERT_EQ(wipes(layer).size(), 1u);
+  EXPECT_EQ(wipes(layer)[0]->kind(), Wipe::Kind::Iris);
+  EXPECT_FLOAT_EQ(wipes(layer)[0]->softness(), 0.2f);
+  EXPECT_EQ(keysOf(model, 0, "progress").size(), 2);
+  EXPECT_EQ(model.tracks()[0].toMap()["name"].toString(),
+            "Photo › Wipe as a Circle");
+
+  at(3.0);
+  model.putWipeMotion("wipeOutRight", target);
+  settle();
+  EXPECT_TRUE(isSeen());
+  at(6.0);
+  model.putWipeMotion("wipeInTop", target);
+  settle();
+  ASSERT_EQ(wipes(layer).size(), 3u);
+  EXPECT_TRUE(wipes(layer)[1]->leaving());
+  for (const auto &[time, seen] : {std::pair{0.0, false},
+                                   {2.0, true},
+                                   {4.0, false},
+                                   {6.0, false},
+                                   {7.0, true},
+                                   {9.0, true}}) {
+    at(time);
+    EXPECT_EQ(isSeen(), seen) << time;
+    EXPECT_EQ(isGone(), !seen) << time;
+  }
+  for (int i = 0; i < 4; ++i)
+    commands->undo();
+  settle();
+  EXPECT_TRUE(wipes(layer).empty());
+  EXPECT_EQ(model.tracks().size(), 0);
 }
 
 // In a clip it is named by its layer: there is one for each.

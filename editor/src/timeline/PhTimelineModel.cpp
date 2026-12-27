@@ -12,6 +12,7 @@
 #include "timeline/PhTextMotions.hpp"
 #include "timeline/PhTimelineEdits.hpp"
 #include "timeline/PhTimelineOwner.hpp"
+#include "timeline/PhWipeMotions.hpp"
 #include <PhEngine.hpp>
 #include <animation/PhAnimationBinding.hpp>
 #include <animation/PhAnimationClip.hpp>
@@ -1714,6 +1715,16 @@ void PhTimelineModel::putShapeMotion(const QString &motion,
     });
 }
 
+void PhTimelineModel::putWipeMotion(const QString &motion,
+                                    const QStringList &objectIds) {
+  if (const auto *found = PhWipeMotions::find(motion.toStdString()))
+    putPlaced(objectIds, [found](PhScene &scene, PhObject *owner,
+                                 const auto &ids, double time,
+                                 const std::string &name) {
+      return PhWipeMotions::placed(scene, owner, ids, *found, time, name);
+    });
+}
+
 void PhTimelineModel::setLoop(bool loop) {
   auto rt = runtime();
   if (!rt || !_cs)
@@ -2201,6 +2212,7 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
   std::vector<const PhMotionPresets::Preset *> taken;
   bool hasText = false;
   bool hasShapes = false;
+  bool hasLayers = false;
   if (auto rt = runtime(); rt && !objectIds.isEmpty() && !_snapshot.readOnly)
     rt->runTaskSync([&](PhScene &scene) {
       std::vector<PhMotionPresets::Subject> subjects;
@@ -2222,8 +2234,12 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
         PhObject *obj = scene.findObjectById(id.toStdString());
         return obj && !PhShapeMotions::shapesOf(*obj).empty();
       });
+      hasLayers = std::ranges::any_of(objectIds, [&](const QString &id) {
+        PhObject *obj = scene.findObjectById(id.toStdString());
+        return obj && PhWipeMotions::layerOf(*obj);
+      });
     });
-  if (taken.empty() && !hasText && !hasShapes) {
+  if (taken.empty() && !hasText && !hasShapes && !hasLayers) {
     menu.addAction(names.isEmpty()
                        ? tr("Select what is to move")
                        : tr("%1 cannot be moved").arg(names.join(", ")))
@@ -2256,6 +2272,16 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
                      [this, objectIds, track, id = QString(preset->id)] {
                        putMotion(id, objectIds, track);
                      });
+    }
+    if (hasLayers && kind != Emphasis) {
+      if (!sub->isEmpty())
+        sub->addSeparator();
+      for (const auto &motion : PhWipeMotions::all())
+        if (motion.kind == kind)
+          sub->addAction(tr(motion.name), this,
+                         [this, objectIds, id = QString(motion.id)] {
+                           putWipeMotion(id, objectIds);
+                         });
     }
     sub->menuAction()->setVisible(!sub->isEmpty());
   }

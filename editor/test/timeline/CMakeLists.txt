@@ -1,7 +1,8 @@
 add_executable(PhTimelineEditsTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhMotionPresetsTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhTextMotionsTest.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/PhTimelineEditsTest.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhTimelineEditsTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhWipeMotionsTest.cpp)
 
 # The Timeline panel's edits are the editor's own code, on a timeline value
 # the engine defines.
