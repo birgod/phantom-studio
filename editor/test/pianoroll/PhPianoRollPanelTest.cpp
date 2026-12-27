@@ -1,4 +1,5 @@
 #include "PhEditor.hpp"
+#include "common/PhIconProvider.hpp"
 #include "pianoroll/PhPianoRollModel.hpp"
 #include "theme/PhTheme.hpp"
 #include <PhEngine.hpp>
@@ -57,6 +58,7 @@ protected:
           QQmlEngine::setObjectOwnership(&theme, QQmlEngine::CppOwnership);
           return &theme;
         });
+    PhIconProvider::install(&engine);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("pianoRollModel", &model);
     QQmlComponent component(&engine,

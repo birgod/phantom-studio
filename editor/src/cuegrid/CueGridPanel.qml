@@ -188,7 +188,7 @@ Rectangle {
             onClicked: cueGridModel.stopAll()
         }
         Rectangle { width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter
-                    color: theme.color.timeline.laneBorder }
+                    color: theme.color.timeline.grid }
         PhLabel { anchors.verticalCenter: parent.verticalCenter; color: theme.color.timeline.label; text: "Quantize" }
         PhComboBox {
             objectName: "quantize"
@@ -214,17 +214,19 @@ Rectangle {
             }
         }
         Rectangle { width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter
-                    color: theme.color.timeline.laneBorder }
-        PhButton {
+                    color: theme.color.timeline.grid }
+        PhToolButton {
             objectName: "addTrack"
             anchors.verticalCenter: parent.verticalCenter
-            text: "+ Track"
+            iconName: "column-insert-right"
+            toolTip: "Add Track"
             onClicked: root.choose(cueGridModel.addTrack(), -1)
         }
-        PhButton {
+        PhToolButton {
             objectName: "addRow"
             anchors.verticalCenter: parent.verticalCenter
-            text: "+ Row"
+            iconName: "row-insert-bottom"
+            toolTip: "Add Row, below the selected one"
             onClicked: root.choose(-1, cueGridModel.addRow(root.selRow >= 0 ? root.selRow + 1 : -1))
         }
         PhLabel {

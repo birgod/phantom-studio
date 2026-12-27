@@ -21,10 +21,10 @@ import PhantomEditor
 // and what is dragged, the playhead too, catches on the finest lines shown.
 //
 // An Animation track is one object's animation, as a layer in After Effects:
-// dropping an object on it makes it the target, its ▶ opens a row per keyed
-// property with its keys as diamonds (◆ keys the target's current value at
-// the playhead, ◀ ▶ step between keys), and Graph shows the curves of the
-// selected track or property in place of the lanes.
+// dropping an object on it makes it the target, its arrow opens a row per keyed
+// property with its keys as diamonds (the diamond keys the target's current
+// value at the playhead, the arrows beside it step between keys), and Graph
+// shows the curves of the selected track or property in place of the lanes.
 Rectangle {
     id: root
     color: theme.color.timeline.background
@@ -183,35 +183,40 @@ Rectangle {
                                             && selClip < selectedTrackData.clips.length
                                             ? selectedTrackData.clips[selClip] : null
 
-    // What is recorded on, and whether it is being recorded.
-    component RecordDot: Item {
+    // One with something on or off that the model may refuse, or change from
+    // elsewhere.
+    component Toggle: PhToolButton {
+        id: toggle
         property bool on: false
-        property bool faint: false
-        implicitWidth: 10; implicitHeight: 10
-        Rectangle {
-            anchors.centerIn: parent
-            width: 10; height: 10; radius: 5
-            opacity: parent.faint ? 0.4 : 1
-            color: parent.on ? theme.color.timeline.recording : "transparent"
-            border.width: 1.5
-            border.color: parent.on ? theme.color.timeline.recording : theme.color.timeline.trackName
+        signal flipped(bool on)
+        checkable: true
+        checked: on
+        onClicked: {
+            flipped(!on);
+            checked = Qt.binding(function () { return toggle.on; });
         }
     }
 
-    // The key that is made by itself, and whether it is.
-    component KeyDiamond: Item {
+    // What makes keys, red and filled while it does.
+    component KeyMaker: PhToolButton {
+        property string shape
         property bool on: false
-        property bool faint: false
-        implicitWidth: 10; implicitHeight: 10
-        Rectangle {
-            anchors.centerIn: parent
-            width: 8; height: 8; rotation: 45
-            opacity: parent.faint ? 0.4 : 1
-            color: parent.on ? theme.color.timeline.recording : "transparent"
-            border.width: 1.5
-            border.color: parent.on ? theme.color.timeline.recording : theme.color.timeline.trackName
-        }
+        iconName: on ? shape + ".filled" : shape
+        icon.color: on ? theme.color.timeline.recording
+                  : enabled ? theme.color.control.flatText : theme.color.control.textDisabled
     }
+
+    // Those of a toolbar that belong together.
+    component ButtonGroup: Row {
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 2
+    }
+    component Divider: Rectangle {
+        anchors.verticalCenter: parent.verticalCenter
+        width: 1; height: 18
+        color: theme.color.timeline.grid
+    }
+
     // Where what is changed is keyed, the playhead says so.
     readonly property color playheadColor: timelineModel.autoKey && editable
                                            ? theme.color.timeline.recording : theme.color.timeline.playhead
@@ -998,34 +1003,34 @@ Rectangle {
         anchors.right: parent.right
         anchors.top: parent.top
 
-        PhButton {
-            anchors.verticalCenter: parent.verticalCenter
-            text: timelineModel.playing ? "❚❚" : "▶"
-            width: 34
-            horizontalPadding: 0 // the two bars are wider than the triangle
-            enabled: timelineModel.hasTarget
-            toolTip: "Play / Pause (Space)"
-            onClicked: timelineModel.playing ? timelineModel.pause() : timelineModel.play()
+        ButtonGroup {
+            PhToolButton {
+                objectName: "play"
+                iconName: timelineModel.playing ? "player-pause.filled" : "player-play.filled"
+                enabled: timelineModel.hasTarget
+                toolTip: "Play / Pause (Space)"
+                onClicked: timelineModel.playing ? timelineModel.pause() : timelineModel.play()
+            }
+            PhToolButton {
+                iconName: "player-stop.filled"
+                enabled: timelineModel.hasTarget
+                toolTip: "Stop"
+                onClicked: timelineModel.stop()
+            }
+            Toggle {
+                objectName: "preview"
+                visible: timelineModel.targetable
+                iconName: "eye"
+                on: timelineModel.previewing
+                toolTip: timelineModel.previewing
+                         ? "Preview: it is shown at the playhead. Leave, and the scene is as it was."
+                         : "Preview: show it at the playhead, without changing the scene"
+                onFlipped: function (on) { timelineModel.previewing = on; }
+            }
         }
-        PhButton {
-            anchors.verticalCenter: parent.verticalCenter
-            text: "■"
-            width: 34
-            enabled: timelineModel.hasTarget
-            toolTip: "Stop"
-            onClicked: timelineModel.stop()
-        }
-        PhButton {
-            objectName: "preview"
-            anchors.verticalCenter: parent.verticalCenter
-            visible: timelineModel.targetable
-            text: "Preview"
-            highlighted: timelineModel.previewing
-            toolTip: timelineModel.previewing
-                     ? "It is shown at the playhead. Leave, and the scene is as it was."
-                     : "Show it at the playhead, without changing the scene"
-            onClicked: timelineModel.previewing = !timelineModel.previewing
-        }
+
+        Divider {}
+
         PhComboBox {
             id: clipBox
             objectName: "clipBox"
@@ -1046,14 +1051,6 @@ Rectangle {
             PhToolTip { text: "The clip shown, of those the Animation plays"; hovered: clipBox.hovered && !clipBox.popup.visible }
         }
         PhButton {
-            objectName: "addProperty"
-            anchors.verticalCenter: parent.verticalCenter
-            visible: timelineModel.showsClip && timelineModel.targetable && !timelineModel.readOnly
-            text: "+ Property"
-            toolTip: "Key something of this object, or of one under it, at the playhead"
-            onClicked: timelineModel.showAddPropertyMenu()
-        }
-        PhButton {
             objectName: "editCopy"
             anchors.verticalCenter: parent.verticalCenter
             visible: timelineModel.readOnly
@@ -1062,57 +1059,64 @@ Rectangle {
                      + "Copy it into a clip of the project, which plays in its place."
             onClicked: timelineModel.editCopy()
         }
-        PhButton {
-            objectName: "autoKey"
-            anchors.verticalCenter: parent.verticalCenter
-            width: 34
-            enabled: timelineModel.autoKey || root.editable
-            contentItem: KeyDiamond { on: timelineModel.autoKey; faint: !parent.enabled }
-            toolTip: timelineModel.autoKey ? "Stop making keys of what is changed"
-                                           : "Auto key: what is changed on what is animated here "
-                                             + "becomes a key at the playhead"
-            onClicked: timelineModel.autoKey = !timelineModel.autoKey
-        }
-        PhButton {
-            objectName: "record"
-            anchors.verticalCenter: parent.verticalCenter
-            visible: !timelineModel.showsClip
-            width: 34
-            enabled: timelineModel.recording || root.canRecord
-            contentItem: RecordDot { on: timelineModel.recording; faint: !parent.enabled }
-            toolTip: timelineModel.recording ? "Stop recording"
-                   : enabled ? "Record: what is changed while it plays becomes keys, on the ● tracks"
-                             : "Mark an Animation track with ● to record on it"
-            onClicked: timelineModel.setRecording(!timelineModel.recording)
-        }
-        PhButton {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: !timelineModel.showsClip
-            text: "+ Track"
-            enabled: root.arrangeable
-            onClicked: timelineModel.showAddTrackMenu()
-        }
-        PhButton {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: !timelineModel.showsClip
-            text: "+ Clip"
-            enabled: root.arrangeable && root.selectedTrackData !== null
-            toolTip: "Add a clip to the selected track at the playhead"
-            onClicked: timelineModel.showLaneMenu(root.selTrack, timelineModel.playhead)
-        }
-        PhButton {
-            objectName: "motion"
-            anchors.verticalCenter: parent.verticalCenter
-            visible: timelineModel.targetable
-            enabled: root.editable
-            text: "Motion"
-            toolTip: "Have what is selected fade in, slide out, shake...: puts ordinary keys at the "
-                     + "playhead, to be changed as any"
-            onClicked: timelineModel.showMotionMenu(root.selProp ? root.selProp.track : root.selTrack)
+        ButtonGroup {
+            KeyMaker {
+                objectName: "autoKey"
+                shape: "keyframe"
+                on: timelineModel.autoKey
+                enabled: timelineModel.autoKey || root.editable
+                toolTip: timelineModel.autoKey ? "Stop making keys of what is changed"
+                                               : "Auto key: what is changed on what is animated here "
+                                                 + "becomes a key at the playhead"
+                onClicked: timelineModel.autoKey = !timelineModel.autoKey
+            }
+            KeyMaker {
+                objectName: "record"
+                shape: "player-record"
+                on: timelineModel.recording
+                visible: !timelineModel.showsClip
+                enabled: timelineModel.recording || root.canRecord
+                toolTip: timelineModel.recording ? "Stop recording"
+                       : enabled ? "Record: what is changed while it plays becomes keys, on the ● tracks"
+                                 : "Mark an Animation track with ● to record on it"
+                onClicked: timelineModel.setRecording(!timelineModel.recording)
+            }
+            PhToolButton {
+                objectName: "addProperty"
+                visible: timelineModel.showsClip && timelineModel.targetable && !timelineModel.readOnly
+                iconName: "keyframe+plus"
+                toolTip: "Add Property: key something of this object, or of one under it, at the playhead"
+                onClicked: timelineModel.showAddPropertyMenu()
+            }
+            PhToolButton {
+                objectName: "addTrack"
+                visible: !timelineModel.showsClip
+                iconName: "row-insert-bottom"
+                enabled: root.arrangeable
+                toolTip: "Add Track"
+                onClicked: timelineModel.showAddTrackMenu()
+            }
+            PhToolButton {
+                objectName: "addClip"
+                visible: !timelineModel.showsClip
+                iconName: "rectangle+plus"
+                enabled: root.arrangeable && root.selectedTrackData !== null
+                toolTip: "Add Clip, to the selected track at the playhead"
+                onClicked: timelineModel.showLaneMenu(root.selTrack, timelineModel.playhead)
+            }
+            PhToolButton {
+                objectName: "motion"
+                visible: timelineModel.targetable
+                enabled: root.editable
+                iconName: "sparkles"
+                text: "Motion"
+                toolTip: "Have what is selected fade in, slide out, shake...: puts ordinary keys at the "
+                         + "playhead, to be changed as any"
+                onClicked: timelineModel.showMotionMenu(root.selProp ? root.selProp.track : root.selTrack)
+            }
         }
 
-        Rectangle { width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter
-                    color: theme.color.timeline.laneBorder }
+        Divider {}
 
         PhLabel {
             anchors.verticalCenter: parent.verticalCenter
@@ -1133,178 +1137,165 @@ Rectangle {
                 hovered: parent.hovered
             }
         }
-        PhButton {
-            anchors.verticalCenter: parent.verticalCenter
-            text: "Fit"
-            enabled: root.editable && timelineModel.clipsEnd > 0
-            toolTip: timelineModel.showsClip ? "Set the length to where the last key is"
-                                             : "Set the length to where the last clip ends"
-            onClicked: timelineModel.fitDurationToClips()
-        }
-        PhCheckBox {
-            anchors.verticalCenter: parent.verticalCenter
-            text: "Loop"
-            enabled: root.editable
-            checked: timelineModel.loop
-            onToggled: {
-                timelineModel.setLoop(checked);
-                // Follow the model again (an undo, another panel).
-                checked = Qt.binding(function () { return timelineModel.loop; });
+        ButtonGroup {
+            PhToolButton {
+                iconName: "arrow-bar-to-right"
+                enabled: root.editable && timelineModel.clipsEnd > 0
+                toolTip: timelineModel.showsClip ? "Set the length to where the last key is"
+                                                 : "Set the length to where the last clip ends"
+                onClicked: timelineModel.fitDurationToClips()
             }
-        }
-        PhButton {
-            objectName: "beats"
-            anchors.verticalCenter: parent.verticalCenter
-            visible: !timelineModel.showsClip
-            text: root.inBeats ? Number(timelineModel.tempo.toFixed(2)) + "  " + beatsPopup.signature
-                               : "Beats"
-            enabled: root.arrangeable
-            toolTip: root.inBeats ? "The tempo and bars it is ruled in"
-                                  : "Rule it in the bars and beats of a tempo, and place things on them"
-            onClicked: beatsPopup.visible ? beatsPopup.close() : beatsPopup.open()
+            Toggle {
+                objectName: "loop"
+                iconName: "repeat"
+                enabled: root.editable
+                on: timelineModel.loop
+                toolTip: "Loop"
+                onFlipped: function (on) { timelineModel.setLoop(on); }
+            }
+            PhToolButton {
+                objectName: "beats"
+                visible: !timelineModel.showsClip
+                iconName: "metronome"
+                text: root.inBeats ? Number(timelineModel.tempo.toFixed(2)) + "  " + beatsPopup.signature : ""
+                enabled: root.arrangeable
+                toolTip: root.inBeats ? "The tempo and bars it is ruled in"
+                                      : "Beats: rule it in the bars and beats of a tempo, and place things on them"
+                onClicked: beatsPopup.visible ? beatsPopup.close() : beatsPopup.open()
 
-            Popup {
-                id: beatsPopup
-                objectName: "beatsPopup"
-                readonly property string signature: timelineModel.beatsPerBar + "/" + timelineModel.beatUnit
-                function commit(tempo, beats, unit, firstBar) {
-                    timelineModel.setBeats(tempo, beats, unit, firstBar);
-                }
-                y: parent.height + 4
-                margins: 4
-                padding: 10
-                // Pressing the button again closes it, rather than closing
-                // and opening it.
-                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                onClosed: root.forceActiveFocus()
-                background: Rectangle {
-                    color: theme.color.overlay
-                    border.color: theme.color.border
-                    radius: theme.metric.radius
-                }
-                contentItem: Grid {
-                    columns: 3
-                    spacing: 6
-                    verticalItemAlignment: Grid.AlignVCenter
-
-                    PhLabel { color: theme.color.timeline.label; text: "Tempo" }
-                    TimeField {
-                        objectName: "tempo"
-                        value: timelineModel.tempo
-                        zeroIsEmpty: true
-                        plain: true
-                        placeholderText: "none"
-                        Keys.onEscapePressed: beatsPopup.close()
-                        onCommit: function (v) {
-                            beatsPopup.commit(v, timelineModel.beatsPerBar, timelineModel.beatUnit,
-                                              timelineModel.firstBar);
-                        }
-                        PhToolTip {
-                            text: "Quarter notes a minute. Empty rules it in seconds."
-                            hovered: parent.hovered
-                        }
+                Popup {
+                    id: beatsPopup
+                    objectName: "beatsPopup"
+                    readonly property string signature: timelineModel.beatsPerBar + "/" + timelineModel.beatUnit
+                    function commit(tempo, beats, unit, firstBar) {
+                        timelineModel.setBeats(tempo, beats, unit, firstBar);
                     }
-                    PhButton {
-                        text: "From Clock"
-                        toolTip: "Take the tempo and time signature the musical clock has now"
-                        onClicked: timelineModel.takeBeatsFromClock()
+                    y: parent.height + 4
+                    margins: 4
+                    padding: 10
+                    // Pressing the button again closes it, rather than closing
+                    // and opening it.
+                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                    onClosed: root.forceActiveFocus()
+                    background: Rectangle {
+                        color: theme.color.overlay
+                        border.color: theme.color.border
+                        radius: theme.metric.radius
                     }
+                    contentItem: Grid {
+                        columns: 3
+                        spacing: 6
+                        verticalItemAlignment: Grid.AlignVCenter
 
-                    PhLabel { color: theme.color.timeline.label; text: "Beats" }
-                    PhTextField {
-                        id: signatureField
-                        objectName: "signature"
-                        width: 84
-                        height: 24
-                        font.pixelSize: theme.font.size.small
-                        readonly property string shown: beatsPopup.signature
-                        onShownChanged: if (!activeFocus) text = shown
-                        onActiveFocusChanged: if (!activeFocus) text = shown
-                        Component.onCompleted: text = shown
-                        onEditingFinished: {
-                            var typed = /^\s*(\d{1,2})\s*\/\s*(1|2|4|8|16|32)\s*$/.exec(text);
-                            if (typed && Number(typed[1]) >= 1 && Number(typed[1]) <= 64)
-                                beatsPopup.commit(timelineModel.tempo, Number(typed[1]), Number(typed[2]),
+                        PhLabel { color: theme.color.timeline.label; text: "Tempo" }
+                        TimeField {
+                            objectName: "tempo"
+                            value: timelineModel.tempo
+                            zeroIsEmpty: true
+                            plain: true
+                            placeholderText: "none"
+                            Keys.onEscapePressed: beatsPopup.close()
+                            onCommit: function (v) {
+                                beatsPopup.commit(v, timelineModel.beatsPerBar, timelineModel.beatUnit,
                                                   timelineModel.firstBar);
-                            else
-                                text = shown;
+                            }
+                            PhToolTip {
+                                text: "Quarter notes a minute. Empty rules it in seconds."
+                                hovered: parent.hovered
+                            }
                         }
-                        PhToolTip {
-                            text: "The time signature, such as 4/4 or 6/8"
-                            hovered: parent.hovered
+                        PhButton {
+                            text: "From Clock"
+                            toolTip: "Take the tempo and time signature the musical clock has now"
+                            onClicked: timelineModel.takeBeatsFromClock()
                         }
-                    }
-                    Item { width: 1; height: 1 }
 
-                    PhLabel { color: theme.color.timeline.label; text: "First Bar" }
-                    TimeField {
-                        objectName: "firstBar"
-                        value: timelineModel.firstBar
-                        Keys.onEscapePressed: beatsPopup.close()
-                        onCommit: function (v) {
-                            beatsPopup.commit(timelineModel.tempo, timelineModel.beatsPerBar,
-                                              timelineModel.beatUnit, v);
+                        PhLabel { color: theme.color.timeline.label; text: "Beats" }
+                        PhTextField {
+                            id: signatureField
+                            objectName: "signature"
+                            width: 84
+                            height: 24
+                            font.pixelSize: theme.font.size.small
+                            readonly property string shown: beatsPopup.signature
+                            onShownChanged: if (!activeFocus) text = shown
+                            onActiveFocusChanged: if (!activeFocus) text = shown
+                            Component.onCompleted: text = shown
+                            onEditingFinished: {
+                                var typed = /^\s*(\d{1,2})\s*\/\s*(1|2|4|8|16|32)\s*$/.exec(text);
+                                if (typed && Number(typed[1]) >= 1 && Number(typed[1]) <= 64)
+                                    beatsPopup.commit(timelineModel.tempo, Number(typed[1]), Number(typed[2]),
+                                                      timelineModel.firstBar);
+                                else
+                                    text = shown;
+                            }
+                            PhToolTip {
+                                text: "The time signature, such as 4/4 or 6/8"
+                                hovered: parent.hovered
+                            }
                         }
-                        PhToolTip {
-                            text: "Where the first bar begins: seconds or m:ss"
-                            hovered: parent.hovered
+                        Item { width: 1; height: 1 }
+
+                        PhLabel { color: theme.color.timeline.label; text: "First Bar" }
+                        TimeField {
+                            objectName: "firstBar"
+                            value: timelineModel.firstBar
+                            Keys.onEscapePressed: beatsPopup.close()
+                            onCommit: function (v) {
+                                beatsPopup.commit(timelineModel.tempo, timelineModel.beatsPerBar,
+                                                  timelineModel.beatUnit, v);
+                            }
+                            PhToolTip {
+                                text: "Where the first bar begins: seconds or m:ss"
+                                hovered: parent.hovered
+                            }
                         }
-                    }
-                    PhButton {
-                        objectName: "firstBarHere"
-                        text: "At Playhead"
-                        toolTip: "The first bar begins where the playhead is"
-                        onClicked: beatsPopup.commit(timelineModel.tempo, timelineModel.beatsPerBar,
-                                                     timelineModel.beatUnit, timelineModel.playhead)
+                        PhButton {
+                            objectName: "firstBarHere"
+                            text: "At Playhead"
+                            toolTip: "The first bar begins where the playhead is"
+                            onClicked: beatsPopup.commit(timelineModel.tempo, timelineModel.beatsPerBar,
+                                                         timelineModel.beatUnit, timelineModel.playhead)
+                        }
                     }
                 }
             }
         }
 
-        Rectangle { width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter
-                    color: theme.color.timeline.laneBorder }
+        Divider {}
 
-        PhToolButton {
-            anchors.verticalCenter: parent.verticalCenter
-            text: "−"
-            toolTip: "Zoom out (Ctrl+Wheel)"
-            onClicked: root.zoomAt(1 / 1.5, root.viewWidth / 2)
-        }
-        PhToolButton {
-            anchors.verticalCenter: parent.verticalCenter
-            text: "+"
-            toolTip: "Zoom in (Ctrl+Wheel)"
-            onClicked: root.zoomAt(1.5, root.viewWidth / 2)
-        }
-        PhToolButton {
-            anchors.verticalCenter: parent.verticalCenter
-            text: "⤢"
-            toolTip: "Fit the whole timeline (F)"
-            onClicked: root.fitView()
-        }
-        PhToolButton {
-            anchors.verticalCenter: parent.verticalCenter
-            text: "Graph"
-            checkable: true
-            checked: root.graphMode
-            toolTip: "Curves of the selected Animation track or property (G)"
-            onToggled: {
-                root.graphMode = checked;
-                checked = Qt.binding(function () { return root.graphMode; });
+        ButtonGroup {
+            PhToolButton {
+                iconName: "zoom-out"
+                toolTip: "Zoom out (Ctrl+Wheel)"
+                onClicked: root.zoomAt(1 / 1.5, root.viewWidth / 2)
+            }
+            PhToolButton {
+                iconName: "zoom-in"
+                toolTip: "Zoom in (Ctrl+Wheel)"
+                onClicked: root.zoomAt(1.5, root.viewWidth / 2)
+            }
+            PhToolButton {
+                iconName: "arrow-autofit-width"
+                toolTip: "Fit the whole timeline (F)"
+                onClicked: root.fitView()
+            }
+            Toggle {
+                objectName: "graph"
+                iconName: "ease-in-out-control-points"
+                on: root.graphMode
+                toolTip: "Curves of the selected Animation track or property (G)"
+                onFlipped: function (on) { root.graphMode = on; }
+            }
+            Toggle {
+                text: "TC"
+                on: root.showTimecode
+                toolTip: "Show times as timecode, from the timecode the timeline chases"
+                onFlipped: function (on) { root.showTimecode = on; }
             }
         }
 
-        PhToolButton {
-            anchors.verticalCenter: parent.verticalCenter
-            text: "TC"
-            checkable: true
-            checked: root.showTimecode
-            toolTip: "Show times as timecode, from the timecode the timeline chases"
-            onToggled: {
-                root.showTimecode = checked;
-                checked = Qt.binding(function () { return root.showTimecode; });
-            }
-        }
+        Divider {}
 
         PhLabel {
             anchors.verticalCenter: parent.verticalCenter
@@ -1368,8 +1359,8 @@ Rectangle {
                 padding: 0
                 readonly property bool open: root.closedLanes.length === 0
                 visible: root.trackData.some(function (t) { return t.kind === root.kindAnimation; })
-                text: open ? "▼" : "▶"
-                font.pixelSize: theme.font.size.tiny
+                iconName: open ? "chevron-down" : "chevron-right"
+                icon.width: 12; icon.height: 12
                 toolTip: open ? "Hide the properties of all tracks" : "Show the properties of all tracks"
                 onClicked: root.setAllExpanded(!open)
             }
@@ -1621,8 +1612,8 @@ Rectangle {
                                     padding: 0
                                     opacity: headerGroup.animation ? 1 : 0
                                     enabled: headerGroup.animation
-                                    text: root.isExpanded(headerGroup.trackIndex) ? "▼" : "▶"
-                                    font.pixelSize: theme.font.size.tiny
+                                    iconName: root.isExpanded(headerGroup.trackIndex) ? "chevron-down" : "chevron-right"
+                                    icon.width: 12; icon.height: 12
                                     toolTip: headerGroup.animation ? "Show the properties this track keys" : ""
                                     onClicked: root.toggleExpanded(headerGroup.trackIndex)
                                 }
@@ -1676,23 +1667,29 @@ Rectangle {
                                         Keys.onEscapePressed: { root.renamingTrack = -1; root.forceActiveFocus(); }
                                     }
                                 }
-                                PhButton {
+                                KeyMaker {
                                     id: trackRecord
                                     objectName: "trackRecord" + headerGroup.trackIndex
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 24; height: 20
+                                    padding: 0
+                                    shape: "player-record"
+                                    on: headerGroup.trackModel.record === true
+                                    icon.width: 14; icon.height: 14
                                     visible: headerGroup.animation && root.arrangeable
-                                    contentItem: RecordDot { on: headerGroup.trackModel.record === true }
                                     toolTip: headerGroup.trackModel.record ? "Recorded on" : "Record what its keyed properties do"
                                     onClicked: timelineModel.setTrackRecord(headerGroup.trackModel.index, !headerGroup.trackModel.record)
                                 }
-                                PhButton {
+                                PhToolButton {
+                                    objectName: "trackMute" + headerGroup.trackIndex
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 24; height: 20
+                                    padding: 0
                                     // An animation clip's tracks are not muted.
                                     opacity: root.arrangeable ? 1 : 0
                                     enabled: root.arrangeable
-                                    text: headerGroup.trackModel.muted ? "M" : "•"
+                                    iconName: headerGroup.trackModel.muted ? "volume-off" : "volume"
+                                    icon.width: 14; icon.height: 14
                                     toolTip: headerGroup.trackModel.muted ? "Muted" : "Audible"
                                     onClicked: timelineModel.setTrackMuted(headerGroup.trackModel.index, !headerGroup.trackModel.muted)
                                 }
@@ -1700,8 +1697,8 @@ Rectangle {
                         }
 
                         // One row per keyed property: its name, and the key
-                        // navigator (◀ previous key, ◆ key the current value
-                        // at the playhead, ▶ next key).
+                        // navigator (previous key, key the current value at the
+                        // playhead, next key).
                         Repeater {
                             model: root.shownProperties(headerGroup.trackModel)
                             Rectangle {
@@ -1744,8 +1741,8 @@ Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
                                     PhToolButton {
                                         width: 18; height: 18; padding: 0
-                                        text: "◀"
-                                        font.pixelSize: theme.font.size.tiny
+                                        iconName: "chevron-left"
+                                        icon.width: 12; icon.height: 12
                                         toolTip: "Previous key"
                                         onClicked: {
                                             var t = root.stepKey(propHeader.prop.keys, false);
@@ -1754,7 +1751,8 @@ Rectangle {
                                     }
                                     PhToolButton {
                                         width: 22; height: 18; padding: 0
-                                        text: propHeader.keyedHere ? "◆" : "◇"
+                                        iconName: propHeader.keyedHere ? "keyframe.filled" : "keyframe"
+                                        icon.width: 14; icon.height: 14
                                         enabled: root.editable && !!headerGroup.trackModel.target
                                                  && !headerGroup.trackModel.targetMissing
                                         toolTip: "Key the target's current value at the playhead"
@@ -1763,8 +1761,8 @@ Rectangle {
                                     }
                                     PhToolButton {
                                         width: 18; height: 18; padding: 0
-                                        text: "▶"
-                                        font.pixelSize: theme.font.size.tiny
+                                        iconName: "chevron-right"
+                                        icon.width: 12; icon.height: 12
                                         toolTip: "Next key"
                                         onClicked: {
                                             var t = root.stepKey(propHeader.prop.keys, true);
@@ -2943,12 +2941,12 @@ Rectangle {
                 }
                 onFinished: root.forceActiveFocus()
             }
-            PhButton {
+            PhToolButton {
                 objectName: "openTimeline"
                 height: root.fieldH
                 visible: inspector.kind === root.kindTimeline && !!inspector.clipData.node
-                text: "Open"
-                toolTip: "Show the timeline it plays"
+                iconName: "external-link"
+                toolTip: "Open the timeline it plays"
                 onClicked: timelineModel.openTimelineOf(root.selTrack, root.selClip)
             }
             // A marker's name.
@@ -3006,28 +3004,28 @@ Rectangle {
                 }
             }
 
-            PhButton {
+            PhToolButton {
                 height: root.fieldH
-                text: "Duplicate"
-                toolTip: "A copy right after this clip (Ctrl+D)"
+                iconName: "copy"
+                toolTip: "Duplicate: a copy right after this clip (Ctrl+D)"
                 onClicked: {
                     var made = root.selectedTrackData.clips.length;
                     timelineModel.duplicateClip(root.selTrack, root.selClip);
                     root.selectWhenMade(root.selTrack, made);
                 }
             }
-            PhButton {
+            PhToolButton {
                 height: root.fieldH
                 // These bars are long enough: the clip's menu has this too.
                 visible: inspector.kind !== root.kindMarker && inspector.kind !== root.kindTimeline
                          && !inspector.fades
-                text: "Close Gap"
-                toolTip: "Move it to where the clip before it ends"
+                iconName: "arrow-bar-to-left"
+                toolTip: "Close Gap: move it to where the clip before it ends"
                 onClicked: timelineModel.packClip(root.selTrack, root.selClip)
             }
-            PhButton {
+            PhToolButton {
                 height: root.fieldH
-                text: "Delete"
+                iconName: "trash"
                 toolTip: "Delete the clip (Del)"
                 onClicked: root.deleteSelected()
             }

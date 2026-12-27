@@ -310,10 +310,11 @@ Rectangle {
                 root.forceActiveFocus();
             }
         }
-        PhButton {
+        PhToolButton {
             objectName: "addTrack"
             anchors.verticalCenter: parent.verticalCenter
-            text: "+ Track"
+            iconName: "row-insert-bottom"
+            toolTip: "Add Track"
             onClicked: {
                 pianoRollModel.addTrack();
                 root.track = pianoRollModel.tracks.length - 1;
@@ -411,7 +412,7 @@ Rectangle {
         }
 
         Rectangle { width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter
-                    color: theme.color.timeline.laneBorder }
+                    color: theme.color.timeline.grid }
 
         PhLabel { anchors.verticalCenter: parent.verticalCenter; color: theme.color.timeline.label; text: "Bars" }
         EntryField {
@@ -449,21 +450,21 @@ Rectangle {
         }
 
         Rectangle { width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter
-                    color: theme.color.timeline.laneBorder }
+                    color: theme.color.timeline.grid }
 
         PhToolButton {
             anchors.verticalCenter: parent.verticalCenter
-            text: "−"; toolTip: "Zoom out (Ctrl+Wheel)"
+            iconName: "zoom-out"; toolTip: "Zoom out (Ctrl+Wheel)"
             onClicked: root.zoomAt(1 / 1.5, view.width / 2)
         }
         PhToolButton {
             anchors.verticalCenter: parent.verticalCenter
-            text: "+"; toolTip: "Zoom in (Ctrl+Wheel)"
+            iconName: "zoom-in"; toolTip: "Zoom in (Ctrl+Wheel)"
             onClicked: root.zoomAt(1.5, view.width / 2)
         }
         PhToolButton {
             anchors.verticalCenter: parent.verticalCenter
-            text: "⤢"; toolTip: "Show all of it (F)"
+            iconName: "arrow-autofit-width"; toolTip: "Show all of it (F)"
             onClicked: root.fit()
         }
         PhButton {

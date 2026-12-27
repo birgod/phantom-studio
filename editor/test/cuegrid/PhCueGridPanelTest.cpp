@@ -2,6 +2,7 @@
 // the keys, and undone.
 
 #include "PhEditor.hpp"
+#include "common/PhIconProvider.hpp"
 #include "cuegrid/PhCueGridModel.hpp"
 #include "theme/PhTheme.hpp"
 #include <PhEngine.hpp>
@@ -88,6 +89,7 @@ protected:
           QQmlEngine::setObjectOwnership(&theme, QQmlEngine::CppOwnership);
           return &theme;
         });
+    PhIconProvider::install(&engine);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("editor", &host);
     engine.rootContext()->setContextProperty("cueGridModel", &model);

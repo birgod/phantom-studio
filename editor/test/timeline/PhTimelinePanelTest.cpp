@@ -1,4 +1,5 @@
 #include "PhEditor.hpp"
+#include "common/PhIconProvider.hpp"
 #include "common/PhSelectionModel.hpp"
 #include "theme/PhTheme.hpp"
 #include "timeline/PhTimelineModel.hpp"
@@ -31,6 +32,7 @@
 #include <QTest>
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -88,6 +90,7 @@ protected:
           QQmlEngine::setObjectOwnership(&theme, QQmlEngine::CppOwnership);
           return &theme;
         });
+    PhIconProvider::install(&engine);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("timelineModel", &model);
     QQmlComponent component(&engine,
@@ -254,6 +257,49 @@ TEST_F(PhTimelinePanelTest, AMarkerIsToldWhatToDoInTheBar) {
   if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
       !file.isEmpty())
     EXPECT_TRUE(window.grabWindow().save(file));
+}
+
+// An icon alone is a riddle, and one that is not bundled is nothing.
+TEST_F(PhTimelinePanelTest, WhatAnIconDoesIsSaidWhenPointedAt) {
+  int icons = 0;
+  const std::function<void(const QQuickItem *)> look =
+      [&](const QQuickItem *item) {
+        const QString name = item->property("iconName").toString();
+        if (!name.isEmpty()) {
+          ++icons;
+          EXPECT_TRUE(PhIconProvider::isIcon(name)) << name.toStdString();
+          EXPECT_TRUE(!item->property("text").toString().isEmpty() ||
+                      !item->property("toolTip").toString().isEmpty() ||
+                      !item->isEnabled())
+              << name.toStdString();
+        }
+        for (const QQuickItem *child : item->childItems())
+          look(child);
+      };
+  select(0);
+  look(panel.get());
+  EXPECT_GT(icons, 15);
+}
+
+TEST_F(PhTimelinePanelTest, WhatIsSwitchedInTheBarFollowsTheTimeline) {
+  QQuickItem *loop = box("loop");
+  ASSERT_NE(loop, nullptr);
+  const auto click = [&] {
+    QTest::mouseClick(
+        &window, Qt::LeftButton, {},
+        loop->mapToScene({loop->width() / 2, loop->height() / 2}).toPoint());
+    settle();
+  };
+  const bool before = timeline->loop();
+  EXPECT_EQ(loop->property("checked").toBool(), before);
+  click();
+  EXPECT_EQ(timeline->loop(), !before);
+  EXPECT_EQ(loop->property("checked").toBool(), !before);
+  model.setLoop(before); // from elsewhere
+  settle();
+  EXPECT_EQ(loop->property("checked").toBool(), before);
+  click();
+  EXPECT_EQ(timeline->loop(), !before);
 }
 
 TEST_F(PhTimelinePanelTest, ATrackIsMarkedAndThenRecordedOn) {
@@ -474,7 +520,7 @@ TEST_F(PhTimelinePanelTest, WhatIsDraggedCatchesOnABeat) {
 TEST_F(PhTimelinePanelTest, TheTempoIsTypedInItsPopup) {
   QQuickItem *button = box("beats");
   ASSERT_NE(button, nullptr);
-  EXPECT_EQ(button->property("text").toString(), "Beats");
+  EXPECT_EQ(button->property("text").toString(), "") << "an icon";
   QTest::mouseClick(
       &window, Qt::LeftButton, {},
       button->mapToScene({button->width() / 2, button->height() / 2})
@@ -510,7 +556,7 @@ TEST_F(PhTimelinePanelTest, TheTempoIsTypedInItsPopup) {
     EXPECT_TRUE(window.grabWindow().save(file));
   type("tempo", "");
   EXPECT_EQ(timeline->timeline().tempo(), 0.0);
-  EXPECT_EQ(button->property("text").toString(), "Beats");
+  EXPECT_EQ(button->property("text").toString(), "");
 }
 
 // In the graph, a key that leads on by its handles has them to drag.
