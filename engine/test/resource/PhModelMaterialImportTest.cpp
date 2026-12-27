@@ -163,6 +163,41 @@ TEST(PhModelMaterialImport, GltfPbrParametersReachTheDescription) {
   EXPECT_TRUE(material.transparent);
 }
 
+// In nanometres there. Where only a picture says how thick it is it is as thick
+// as that is on the whole, and where one says where it is there is none.
+TEST(PhModelMaterialImport, GltfIridescenceIsAThinFilm) {
+  ModelFixture fixture;
+  const std::string path = fixture.write("film.gltf", gltfWithMaterials(R"([{
+    "extensions": {"KHR_materials_iridescence": {
+      "iridescenceFactor": 0.75, "iridescenceIor": 1.6,
+      "iridescenceThicknessMaximum": 550
+    }}
+  }, {
+    "extensions": {"KHR_materials_iridescence": {
+      "iridescenceFactor": 1, "iridescenceThicknessTexture": {"index": 0}
+    }}
+  }, {
+    "extensions": {"KHR_materials_iridescence": {
+      "iridescenceFactor": 1, "iridescenceTexture": {"index": 0}
+    }}
+  }, {}])",
+                                                                        R"(,
+  "textures": [{"source": 0}],
+  "images": [{"uri": "film.png"}])"));
+  fixture.writePng("film.png");
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.materials.size(), 4u);
+  EXPECT_FLOAT_EQ(result.materials[0].thinFilmWeight, 0.75f);
+  EXPECT_FLOAT_EQ(result.materials[0].thinFilmThickness, 0.55f);
+  EXPECT_FLOAT_EQ(result.materials[0].thinFilmIor, 1.6f);
+  EXPECT_FLOAT_EQ(result.materials[1].thinFilmWeight, 1.0f);
+  EXPECT_FLOAT_EQ(result.materials[1].thinFilmThickness, 0.25f);
+  EXPECT_FLOAT_EQ(result.materials[1].thinFilmIor, 1.3f);
+  EXPECT_FLOAT_EQ(result.materials[2].thinFilmWeight, 0.0f);
+  EXPECT_FLOAT_EQ(result.materials[3].thinFilmWeight, 0.0f);
+}
+
 // The colour of a glTF's sheen is a weight and a colour here, and its
 // anisotropy widens the roughness one way where OpenPBR's keeps the two of a
 // size.
@@ -1869,6 +1904,10 @@ Objects:  {
           material(31, "Brushed", 1030429932, -559038463,
                    number("anisotropy", "0") + number("aniso_angle", "0.5")) +
           material(32, "Same", 1030429932, -559038463, "") +
+          material(33, "Film", -246079949, 939201335,
+                   number("thin_film_weight", "0.5") +
+                       number("thin_film_thickness", "0.3") +
+                       number("thin_film_ior", "1.6")) +
           texture(40, "a.png") + texture(41, "grey.png") +
           texture(42, "quarter.png") + "}\nConnections:  {\n" +
           put(41, 30, "fuzz_weight_map") + put(40, 30, "fuzz_color_map") +
@@ -1877,7 +1916,11 @@ Objects:  {
           put(42, 32, "aniso_angle_map") + "}\n");
   Ph3dDecodeResult result;
   ASSERT_TRUE(decode(path, "fbx", result));
-  ASSERT_EQ(result.materials.size(), 3u);
+  ASSERT_EQ(result.materials.size(), 4u);
+  EXPECT_FLOAT_EQ(result.materials[3].thinFilmWeight, 0.5f);
+  EXPECT_FLOAT_EQ(result.materials[3].thinFilmThickness, 0.3f);
+  EXPECT_FLOAT_EQ(result.materials[3].thinFilmIor, 1.6f);
+  EXPECT_FLOAT_EQ(result.materials[0].thinFilmWeight, 0.0f);
   const auto pixel = [&](int map, int channel) {
     return static_cast<int>(result.textures.at(map).data.data()[channel]);
   };

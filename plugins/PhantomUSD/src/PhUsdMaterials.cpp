@@ -251,6 +251,10 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
       made.coatRoughness = 1.0f;
   }
   made.coatIor = shaded.coatIor;
+  made.coatColor = shaded.coatColor;
+  made.thinFilmWeight = shaded.filmWeight;
+  made.thinFilmThickness = shaded.filmThickness;
+  made.thinFilmIor = shaded.filmIor;
   made.fuzzWeight =
       shaded.fuzzWeight.texture ? 1.0f : shaded.fuzzWeight.number(0.0f);
   made.fuzzColor = shaded.fuzzColor.color({1.0f, 1.0f, 1.0f, 1.0f});

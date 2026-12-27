@@ -22,7 +22,7 @@
 #include <utility>
 
 // Fragment uniform block — must match surface.frag.hlsl MaterialBlock under
-// PH_SURFACE_PBR (std140, 464 bytes). Scene lighting is a separate per-frame
+// PH_SURFACE_PBR (std140, 496 bytes). Scene lighting is a separate per-frame
 // block at slot 1; this one is per-draw.
 struct PbrMaterialBlock {
   float baseColor[4];      // rgb=colour, a=opacity
@@ -44,13 +44,15 @@ struct PbrMaterialBlock {
   int32_t flags3[4];       // useSpecularRoughnessAnisotropy, useFuzzColor,
                            // fuzz colour map holds linear light,
                            // useFuzzRoughness
+  float coatColor[4];      // rgb=coat tint, a=thinFilmWeight
+  float filmParams[4];     // thinFilmThickness in nanometres, thinFilmIor
   float uvAxes[kPhPbrMaps][4];              // PhUvPlacement::axes of each map
   float uvOffsets[(kPhPbrMaps + 1) / 2][4]; // two to a vector
 };
-static_assert(sizeof(PbrMaterialBlock) == 464,
-              "PbrMaterialBlock must be 464 bytes");
+static_assert(sizeof(PbrMaterialBlock) == 496,
+              "PbrMaterialBlock must be 496 bytes");
 
-// The same with PH_SURFACE_TRANSMISSION (std140, 576 bytes).
+// The same with PH_SURFACE_TRANSMISSION (std140, 608 bytes).
 struct PbrTransmissionBlock {
   PbrMaterialBlock surface;
   float transmissionParams[4]; // transmissionWeight, transmissionDepth,
@@ -61,10 +63,10 @@ struct PbrTransmissionBlock {
                                // metres along it
   float behindArea[4];         // where in the target it is, and how large
 };
-static_assert(sizeof(PbrTransmissionBlock) == 576,
-              "PbrTransmissionBlock must be 576 bytes");
+static_assert(sizeof(PbrTransmissionBlock) == 608,
+              "PbrTransmissionBlock must be 608 bytes");
 
-// The same with PH_SURFACE_SUBSURFACE (std140, 592 bytes).
+// The same with PH_SURFACE_SUBSURFACE (std140, 624 bytes).
 struct PbrSubsurfaceBlock {
   PbrMaterialBlock surface;
   float subsurfaceParams[4]; // subsurfaceWeight, w = 1 when the light is there
@@ -73,8 +75,8 @@ struct PbrSubsurfaceBlock {
   float givenRows[4][4];     // as behindRows
   float givenArea[4];
 };
-static_assert(sizeof(PbrSubsurfaceBlock) == 592,
-              "PbrSubsurfaceBlock must be 592 bytes");
+static_assert(sizeof(PbrSubsurfaceBlock) == 624,
+              "PbrSubsurfaceBlock must be 624 bytes");
 
 // What a draw reads, written by the setters on the engine's thread. ⚠️ A
 // setter that writes here calls publish(), or the change is never drawn.
@@ -95,6 +97,11 @@ struct PbrMaterialParams {
   float coatWeight = 0.0f;
   float coatRoughness = 0.1f;
   float coatIor = 1.5f;
+  PhColor coatColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+
+  float thinFilmWeight = 0.0f;
+  float thinFilmThickness = 0.5f;
+  float thinFilmIor = 1.4f;
 
   float fuzzWeight = 0.0f;
   PhColor fuzzColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -337,6 +344,51 @@ void PhPbrMaterial3dResource::setCoatIor(float v) {
   _impl->coatIor = v;
   _impl->publish();
   notifyPropertyChanged("coatIor");
+}
+
+PhColor PhPbrMaterial3dResource::coatColor() const { return _impl->coatColor; }
+void PhPbrMaterial3dResource::setCoatColor(const PhColor &color) {
+  if (_impl->coatColor == color)
+    return;
+  _impl->coatColor = color;
+  _impl->publish();
+  notifyPropertyChanged("coatColor");
+}
+
+float PhPbrMaterial3dResource::thinFilmWeight() const {
+  return _impl->thinFilmWeight;
+}
+void PhPbrMaterial3dResource::setThinFilmWeight(float v) {
+  v = std::clamp(v, 0.0f, 1.0f);
+  if (_impl->thinFilmWeight == v)
+    return;
+  _impl->thinFilmWeight = v;
+  _impl->publish();
+  notifyPropertyChanged("thinFilmWeight");
+}
+
+float PhPbrMaterial3dResource::thinFilmThickness() const {
+  return _impl->thinFilmThickness;
+}
+void PhPbrMaterial3dResource::setThinFilmThickness(float v) {
+  v = std::max(v, 0.0f);
+  if (_impl->thinFilmThickness == v)
+    return;
+  _impl->thinFilmThickness = v;
+  _impl->publish();
+  notifyPropertyChanged("thinFilmThickness");
+}
+
+float PhPbrMaterial3dResource::thinFilmIor() const {
+  return _impl->thinFilmIor;
+}
+void PhPbrMaterial3dResource::setThinFilmIor(float v) {
+  v = std::clamp(v, 1.0f, 5.0f);
+  if (_impl->thinFilmIor == v)
+    return;
+  _impl->thinFilmIor = v;
+  _impl->publish();
+  notifyPropertyChanged("thinFilmIor");
 }
 
 float PhPbrMaterial3dResource::specularRoughnessAnisotropy() const {
@@ -773,6 +825,13 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.coatParams[1] = p->coatRoughness;
   mb.coatParams[2] = p->coatIor;
 
+  mb.coatColor[0] = p->coatColor.r;
+  mb.coatColor[1] = p->coatColor.g;
+  mb.coatColor[2] = p->coatColor.b;
+  mb.coatColor[3] = p->thinFilmWeight;
+  mb.filmParams[0] = p->thinFilmThickness * 1000.0f;
+  mb.filmParams[1] = p->thinFilmIor;
+
   mb.fuzzColor[0] = p->fuzzColor.r;
   mb.fuzzColor[1] = p->fuzzColor.g;
   mb.fuzzColor[2] = p->fuzzColor.b;
@@ -997,6 +1056,35 @@ PH_REGISTRATION {
                 &PhPbrMaterial3dResource::setCoatRoughness)
       .property("coatIor", &PhPbrMaterial3dResource::coatIor,
                 &PhPbrMaterial3dResource::setCoatIor)
+      .property("coatColor", &PhPbrMaterial3dResource::coatColor,
+                &PhPbrMaterial3dResource::setCoatColor)
+      .meta(PhMeta::Description,
+            "Tints what is seen through the coat, as candy paint and varnish "
+            "do; more so towards the edges. What the coat mirrors stays "
+            "white.")
+      .property("thinFilmWeight", &PhPbrMaterial3dResource::thinFilmWeight,
+                &PhPbrMaterial3dResource::setThinFilmWeight)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How much of the surface a film covers that is about as thin as "
+            "light's waves are long: soap, oil on water, tempered steel. Its "
+            "colours change with the angle. It lies below the coat.")
+      .property("thinFilmThickness",
+                &PhPbrMaterial3dResource::thinFilmThickness,
+                &PhPbrMaterial3dResource::setThinFilmThickness)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Unit, "um")
+      .meta(PhMeta::Description,
+            "In thousandths of a millimetre. The colours are strongest from "
+            "about 0.1 to 0.8 and fade as it gets thicker.")
+      .property("thinFilmIor", &PhPbrMaterial3dResource::thinFilmIor,
+                &PhPbrMaterial3dResource::setThinFilmIor)
+      .meta(PhMeta::Description,
+            "The film's index of refraction: the further from that of what is "
+            "below it, the stronger the colours.")
       .property("fuzzWeight", &PhPbrMaterial3dResource::fuzzWeight,
                 &PhPbrMaterial3dResource::setFuzzWeight)
       .meta(PhMeta::Min, 0.0)

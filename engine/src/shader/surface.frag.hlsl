@@ -180,6 +180,8 @@ cbuffer MaterialBlock : register(b0, space3)
                            // zw=cosine and sine of the tangent's rotation
     int4 flags3;           // x=useAnisotropyMap, y=useFuzzColorMap,
                            // z=fuzz colour map is linear, w=useFuzzRoughnessMap
+    float4 coatColor;      // rgb=coat tint, w=thinFilmWeight
+    float4 filmParams;     // x=thinFilmThickness in nanometres, y=thinFilmIor
     float4 uvAxes[11];     // see mapUv
     float4 uvOffsets[6];
 #ifdef PH_SURFACE_TRANSMISSION
@@ -408,6 +410,10 @@ float4 main(Input input) : SV_Target
     surface.coatWeight = coatParams.x;
     surface.coatRoughness = coatParams.y;
     surface.coatIor = coatParams.z;
+    surface.coatColor = coatColor.rgb;
+    surface.filmWeight = coatColor.w;
+    surface.filmThickness = filmParams.x;
+    surface.filmIor = filmParams.y;
     surface.coatNormal = N;
     if (coatParams.x > 0.0)
     {

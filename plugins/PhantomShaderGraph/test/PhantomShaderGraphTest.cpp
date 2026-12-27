@@ -472,8 +472,26 @@ TEST_F(PhShaderGraphRender, APbrSurfaceHasAllThePbrMaterialHas) {
   pbr->setCoatRoughness(0.5f);
   pbr->setCoatIor(2.8f);
   same("coatIor");
+  const PhColor clear = center(pbr);
+  surface->setCoatColor(PhColor(0.9f, 0.4f, 0.1f, 1.0f));
+  pbr->setCoatColor(surface->coatColor());
+  same("coatColor");
+  EXPECT_GT(std::abs(center(pbr).b - clear.b), 0.02f) << "it is seen";
   surface->setCoatWeight(0.0f);
   pbr->setCoatWeight(0.0f);
+  const PhColor bare = center(pbr);
+  surface->setThinFilmWeight(0.9f);
+  surface->setThinFilmThickness(0.35f);
+  surface->setThinFilmIor(1.9f);
+  pbr->setThinFilmWeight(0.9f);
+  pbr->setThinFilmThickness(0.35f);
+  pbr->setThinFilmIor(1.9f);
+  same("thinFilm");
+  EXPECT_GT(std::abs(center(pbr).g - bare.g) + std::abs(center(pbr).b - bare.b),
+            0.02f)
+      << "it is seen";
+  surface->setThinFilmWeight(0.0f);
+  pbr->setThinFilmWeight(0.0f);
   const PhColor round = center(pbr);
   surface->setAnisotropy(0.8f);
   pbr->setSpecularRoughnessAnisotropy(0.8f);

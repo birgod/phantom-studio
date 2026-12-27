@@ -91,6 +91,10 @@ struct PhUsdShaded {
   PhUsdInput coatRoughness;
   PhUsdInput coatNormal; // as `normal`
   float coatIor = 1.5f;
+  PhColor coatColor{1.0f, 1.0f, 1.0f, 1.0f};
+  float filmWeight = 0.0f;
+  float filmThickness = 0.5f; // micrometres
+  float filmIor = 1.4f;
   // Whether the coat goes by `normal` as what is below it does.
   bool isCoatAsBelow = false;
   PhUsdInput fuzzWeight;

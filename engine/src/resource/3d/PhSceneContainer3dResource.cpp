@@ -844,6 +844,10 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     material->setCoatWeight(src.coatWeight);
     material->setCoatRoughness(src.coatRoughness);
     material->setCoatIor(src.coatIor);
+    material->setCoatColor(src.coatColor);
+    material->setThinFilmWeight(src.thinFilmWeight);
+    material->setThinFilmThickness(src.thinFilmThickness);
+    material->setThinFilmIor(src.thinFilmIor);
     material->setFuzzWeight(src.fuzzWeight);
     material->setFuzzColor(src.fuzzColor);
     material->setFuzzRoughness(src.fuzzRoughness);

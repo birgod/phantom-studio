@@ -25,6 +25,10 @@ PhShaderSurfaceNode::PhShaderSurfaceNode() {
   addInput("coatRoughness", "float");
   addInput("coatIor", "float");
   addInput("coatNormal", "float3");
+  addInput("coatColor", "float3");
+  addInput("thinFilmWeight", "float");
+  addInput("thinFilmThickness", "float");
+  addInput("thinFilmIor", "float");
   addInput("anisotropy", "float");
   addInput("tangent", "float3");
   addInput("fuzzWeight", "float");
@@ -110,6 +114,12 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
   field("coatWeight", number("coatWeight"));
   field("coatRoughness", number("coatRoughness"));
   field("coatIor", out.input("coatIor", 1));
+  field("coatColor", std::format("saturate({})", out.input("coatColor", 3)));
+  field("filmWeight", number("thinFilmWeight"));
+  // In nanometres there.
+  field("filmThickness", std::format("max({}, 0.0) * 1000.0",
+                                     out.input("thinFilmThickness", 1)));
+  field("filmIor", out.input("thinFilmIor", 1));
   field("fuzzWeight", number("fuzzWeight"));
   field("fuzzColor", std::format("max({}, 0.0)", out.input("fuzzColor", 3)));
   field("fuzzRoughness", number("fuzzRoughness"));
@@ -231,7 +241,30 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 3.0)
       .meta(PhMeta::Description,
-            "The coat's index of refraction: the higher, the more it mirrors.");
+            "The coat's index of refraction: the higher, the more it mirrors.")
+      .property("coatColor", &PhShaderSurfaceNode::coatColor,
+                &PhShaderSurfaceNode::setCoatColor)
+      .meta(PhMeta::Description,
+            "Tints what is seen through the coat, as candy paint and varnish "
+            "do. What the coat mirrors stays white.");
+  part(type.property("thinFilmWeight", &PhShaderSurfaceNode::thinFilmWeight,
+                     &PhShaderSurfaceNode::setThinFilmWeight))
+      .meta(PhMeta::Description,
+            "How much of the surface a film covers that is about as thin as "
+            "light's waves are long: soap, oil on water, tempered steel. Its "
+            "colours change with the angle. It lies below the coat.");
+  type.property("thinFilmThickness", &PhShaderSurfaceNode::thinFilmThickness,
+                &PhShaderSurfaceNode::setThinFilmThickness)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Unit, "um")
+      .meta(PhMeta::Description,
+            "In thousandths of a millimetre; a noise wired in makes the bands "
+            "of oil. The colours are strongest from about 0.1 to 0.8.")
+      .property("thinFilmIor", &PhShaderSurfaceNode::thinFilmIor,
+                &PhShaderSurfaceNode::setThinFilmIor)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, 3.0)
+      .meta(PhMeta::Description, "The film's index of refraction.");
   part(type.property("anisotropy", &PhShaderSurfaceNode::anisotropy,
                      &PhShaderSurfaceNode::setAnisotropy))
       .meta(PhMeta::Description,

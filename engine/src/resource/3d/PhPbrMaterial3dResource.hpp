@@ -25,10 +25,9 @@ class PhTextureResource;
 // So is `geometryThickness`, how far light goes inside a surface that lets it
 // pass: the specification finds that out by following it.
 //
-// Not implemented: base weight, coat colour, darkening and anisotropy, what
-// transmission scatters and disperses, which way subsurface scatters and thin
-// film. Adding one is
-// adding a parameter and a lobe, not a rename.
+// Not implemented: base weight, coat darkening and anisotropy, what
+// transmission scatters and disperses and which way subsurface scatters. Adding
+// one is adding a parameter and a lobe, not a rename.
 class PH_API PhPbrMaterial3dResource : public PhSurfaceMaterial3dResource {
 private:
   struct Impl;
@@ -90,6 +89,21 @@ public:
   void setCoatRoughness(float v);
   float coatIor() const;
   void setCoatIor(float v);
+  // What it leaves of white light that goes through it to what is below and out
+  // again, seen head on; at a slant there is more of it in the way. What the
+  // coat itself mirrors stays white.
+  PhColor coatColor() const;
+  void setCoatColor(const PhColor &color);
+
+  // Thin film (OpenPBR thin_film_*): a layer on what is below the coat about as
+  // thin as light's waves are long, whose colours change with the angle. Soap,
+  // oil on water, tempered steel. The thickness is in micrometres.
+  float thinFilmWeight() const;
+  void setThinFilmWeight(float v);
+  float thinFilmThickness() const;
+  void setThinFilmThickness(float v);
+  float thinFilmIor() const;
+  void setThinFilmIor(float v);
 
   // Fuzz (OpenPBR fuzz_*): the short fibres on top of everything, seen where
   // the surface turns away. Velvet, felt, dust.

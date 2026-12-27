@@ -196,6 +196,44 @@ TEST(PhUsdMaterialX, KnowsEachSurfacesOwnDefaults) {
   EXPECT_FLOAT_EQ(preview.specularRoughness, 0.5f);
 }
 
+// OpenPBR has a film's thickness in micrometres, the others in nanometres; one
+// has no weight for it.
+TEST(PhUsdMaterialX, FilmsAndTintedCoatsOfEverySurface) {
+  PhUsdTestFiles files;
+  const auto check = [](const Ph3dDecodeMaterial &material, float weight,
+                        float thickness, float ior) {
+    EXPECT_FLOAT_EQ(material.thinFilmWeight, weight);
+    EXPECT_FLOAT_EQ(material.thinFilmThickness, thickness);
+    EXPECT_FLOAT_EQ(material.thinFilmIor, ior);
+  };
+  const auto open = read(files, shader("Mtlx", kOpenPbr, R"(
+        float inputs:coat_weight = 1
+        color3f inputs:coat_color = (0.9, 0.5, 0.1)
+        float inputs:thin_film_weight = 0.75
+        float inputs:thin_film_thickness = 0.3
+)"))
+                        .materials[0];
+  check(open, 0.75f, 0.3f, 1.4f);
+  EXPECT_FLOAT_EQ(open.coatColor.g, 0.5f);
+  const auto standard = read(files, shader("Mtlx", kStandard, R"(
+        float inputs:coat = 1
+        color3f inputs:coat_color = (0.9, 0.5, 0.1)
+        float inputs:thin_film_thickness = 550
+)"))
+                            .materials[0];
+  check(standard, 1.0f, 0.55f, 1.5f);
+  EXPECT_FLOAT_EQ(standard.coatColor.b, 0.1f);
+  EXPECT_FLOAT_EQ(
+      read(files, shader("Mtlx", kStandard, "")).materials[0].thinFilmWeight,
+      0.0f);
+  const auto gltf = read(files, shader("Mtlx", "ND_gltf_pbr_surfaceshader", R"(
+        float inputs:iridescence = 0.5
+        float inputs:iridescence_thickness = 250
+)"))
+                        .materials[0];
+  check(gltf, 0.5f, 0.25f, 1.3f);
+}
+
 // Each says how light goes along a surface and across it in its own way, and
 // how much its fibres send.
 TEST(PhUsdMaterialX, ClothAndBrushedMetalOfEverySurface) {

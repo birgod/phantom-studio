@@ -430,6 +430,20 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
   result.coatRoughness =
       roughnessOf(pbr.coat_roughness, pbr.coat_glossiness, 0.1f);
   result.coatIor = mapReal(pbr.coat_ior, 1.5f);
+  result.coatColor = mapColor(pbr.coat_color, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+
+  // Where a shader has only the thickness, ufbx says whether that is any.
+  result.thinFilmWeight = static_cast<float>(pbr.thin_film_factor.value_real);
+  if (result.thinFilmWeight > 0.0f) {
+    // In micrometres as OpenPBR has it, in nanometres as all others do. So
+    // many micrometres would have no colours: those are nanometres, too.
+    const bool isOpen = material.shader_type == UFBX_SHADER_OPENPBR_MATERIAL;
+    const float thickness =
+        mapReal(pbr.thin_film_thickness, isOpen ? 0.5f : 500.0f);
+    result.thinFilmThickness =
+        isOpen && thickness <= 10.0f ? thickness : thickness / 1000.0f;
+    result.thinFilmIor = mapReal(pbr.thin_film_ior, isOpen ? 1.4f : 1.5f);
+  }
 
   // Where a shader has only the colour, ufbx says whether that is any.
   result.fuzzWeight = static_cast<float>(pbr.sheen_factor.value_real);

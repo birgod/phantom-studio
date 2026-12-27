@@ -106,6 +106,10 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     made.ior = number(shader, "specular_ior", 1.5f);
     coat("coat_weight", "coat_roughness", 0.0f, "geometry_coat_normal");
     made.coatIor = number(shader, "coat_ior", 1.6f);
+    made.coatColor = color(shader, "coat_color", white);
+    made.filmWeight = number(shader, "thin_film_weight", 0.0f);
+    made.filmThickness = number(shader, "thin_film_thickness", 0.5f);
+    made.filmIor = number(shader, "thin_film_ior", 1.4f);
     made.emission = in("emission_color", one);
     made.luminance = number(shader, "emission_luminance", 0.0f);
     setOpacity(shader, made);
@@ -132,6 +136,14 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     made.ior = number(shader, "specular_IOR", 1.5f);
     coat("coat", "coat_roughness", 0.1f, "coat_normal");
     made.coatIor = number(shader, "coat_IOR", 1.5f);
+    made.coatColor = color(shader, "coat_color", white);
+    // In nanometres; without a thickness there is none.
+    if (const float film = number(shader, "thin_film_thickness", 0.0f);
+        film > 0.0f) {
+      made.filmWeight = 1.0f;
+      made.filmThickness = film / 1000.0f;
+      made.filmIor = number(shader, "thin_film_IOR", 1.5f);
+    }
     made.emission = in("emission_color", one);
     made.luminance = number(shader, "emission", 0.0f);
     made.opacity = in("opacity", one);
@@ -156,6 +168,12 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     coat("clearcoat", "clearcoat_roughness", 0.0f, "clearcoat_normal");
     made.emission = in("emissive", none);
     made.luminance = number(shader, "emissive_strength", 1.0f);
+    made.filmWeight = number(shader, "iridescence", 0.0f);
+    if (made.filmWeight > 0.0f) {
+      made.filmThickness =
+          number(shader, "iridescence_thickness", 100.0f) / 1000.0f;
+      made.filmIor = number(shader, "iridescence_ior", 1.3f);
+    }
     // 0 opaque, 1 cut out, 2 seen through.
     const int mode = static_cast<int>(number(shader, "alpha_mode", 0.0f));
     made.opacity = mode == 0 ? valued(one) : in("alpha", one);

@@ -13,6 +13,7 @@
 #include "brdf.hlsli"
 #include "environment.hlsli"
 #include "fuzz.hlsli"
+#include "thin_film.hlsli"
 #include "lighting.hlsli"
 #include "mirrored.hlsli"
 #include "normal_map.hlsli"
@@ -113,7 +114,15 @@ struct PhPbrSurface
     float coatWeight;
     float coatRoughness;
     float coatIor;
+    // What is left of white light that has gone through the coat to what is below
+    // and out again, seen head on.
+    float3 coatColor;
     float3 coatNormal; // as `normal`; the coat need not follow what it covers
+    // A film between the coat and what is below: how much of it there is, how
+    // thick, in nanometres, and its index of refraction.
+    float filmWeight;
+    float filmThickness;
+    float filmIor;
     float fuzzWeight;
     float3 fuzzColor;
     float fuzzRoughness;
@@ -181,6 +190,7 @@ PhPbrSurface phDecoratedPbr(PhPbrSurface surface, float3 worldPos)
     surface.normal = made.normal;
     surface.emission = made.emission;
     surface.coatWeight *= made.outer;
+    surface.filmWeight *= made.outer;
     surface.fuzzWeight *= made.outer;
     surface.anisotropy *= made.outer;
 #ifdef PH_SURFACE_TRANSMISSION
@@ -190,6 +200,22 @@ PhPbrSurface phDecoratedPbr(PhPbrSurface surface, float3 worldPos)
     surface.subsurface *= made.inner;
 #endif
     return surface;
+}
+
+// How many times its thickness light goes in a coat that comes in at the cosine
+// `mu`.
+float phCoatWay(float mu, float ior)
+{
+    return 1.0 / sqrt(max(1.0 - (1.0 - mu * mu) / (ior * ior), 1e-4));
+}
+
+// What the coat leaves of light that goes through it so far: `ways` is 2 for
+// there and back, head on.
+float3 phCoatLeaves(PhPbrSurface surface, float ways)
+{
+    return lerp((float3)1.0,
+                pow(clamp(surface.coatColor, 1e-4, 1.0), (float3)(0.5 * ways)),
+                surface.coatWeight);
 }
 
 // Of a surface that is decorated already. `V` points from the surface to the
@@ -225,6 +251,10 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
     float3 F0 =
         lerp(dielectricF0 * surface.specularWeight * surface.specularColor,
              albedo, metalness);
+    if (surface.filmWeight > 0.0)
+        F0 = lerp(F0,
+                  phFilmedF0(NdotV, F0, surface.filmThickness, surface.filmIor),
+                  surface.filmWeight);
     float3 energy = phEnergyCompensation(F0, NdotV, specularRoughness);
 
     float coatWeight = surface.coatWeight;
@@ -238,6 +268,21 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
     // through, to what is below and out again.
     const float coatMirrors = coatWeight * (coatF0 * coatSize.x + coatSize.y);
     float coatAttenuation = 1.0 - coatMirrors;
+    // Clear ones leave light as it is.
+    const bool tinted = coatWeight > 0.0 && any(surface.coatColor < 1.0);
+    const float coatIor = max(surface.coatIor, 1.0);
+    const float wayOut = tinted ? phCoatWay(coatNdotV, coatIor) : 1.0;
+    // Of light that is mirrored below it, which goes in as it comes out, and of
+    // light from all round that is scattered there: the mean of all ways in.
+    float3 coatMirrored = (float3)1.0;
+    float3 coatScattered = (float3)1.0;
+    if (tinted)
+    {
+        coatMirrored = phCoatLeaves(surface, 2.0 * wayOut);
+        const float dense = coatIor * coatIor;
+        const float wayIn = 2.0 * dense * (1.0 - sqrt(max(1.0 - 1.0 / dense, 0.0)));
+        coatScattered = phCoatLeaves(surface, wayIn + wayOut);
+    }
 
     // On top of all, coat included: what it sends to the eye does not come from
     // below.
@@ -310,13 +355,18 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
         if (NdotL <= 0.0)
             continue;
 
+        // What the coat leaves of what this light scatters below it, and mirrors.
+        const float3 coatLeaves =
+            tinted ? phCoatLeaves(surface, phCoatWay(max(dot(coatN, light.L), 0.0),
+                                                     coatIor) + wayOut)
+                   : (float3)1.0;
         float3 F = phFresnelSchlick(VdotH, F0);
         float3 kD = ((float3)1.0 - F) * body;
         float diffuseTerm = phDiffuseOrenNayar(NdotL, NdotV, dot(light.L, V),
                                                surface.diffuseRoughness);
-        float3 diffuse = kD * albedo * (diffuseTerm / PH_PI);
+        float3 diffuse = kD * albedo * coatLeaves * (diffuseTerm / PH_PI);
 #ifdef PH_SURFACE_SUBSURFACE
-        phGiven += ((float3)1.0 - F) * light.radiance *
+        phGiven += ((float3)1.0 - F) * coatLeaves * light.radiance *
                    (NdotL / PH_PI * shadow * lamp * coatAttenuation * underFuzz);
 #endif
 
@@ -332,7 +382,7 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
             }
             float3 mirrored = (F0 * lobe.size.x + lobe.size.y) * energy *
                               phAreaShone(i, shape, light.side, N, V, lobe) *
-                              coatAttenuation;
+                              coatMirrored * coatAttenuation;
             Lo += (diffuse * light.radiance * (NdotL * coatAttenuation) +
                    mirrored * light.shine) *
                   (shadow * lamp);
@@ -355,7 +405,7 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
             D = phDistributionGGX(NdotH, alphaR);
             Vis = phVisibilitySmithGGXCorrelated(NdotV, NdotL, alphaR);
         }
-        float3 specular = D * Vis * F * energy;
+        float3 specular = D * Vis * F * energy * coatLeaves;
         float3 contribution = (diffuse + specular) * coatAttenuation;
 
         Lo += contribution * light.radiance * (NdotL * shadow * lamp);
@@ -393,12 +443,13 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
         else
             prefiltered =
                 phMirroredAround(worldPos, reflect(-V, N), specularRoughness);
-        float3 specularIBL = prefiltered * mirrors * (1.0 - below.a);
+        float3 specularIBL =
+            prefiltered * mirrors * coatMirrored * (1.0 - below.a);
 
         float3 kD_ibl = ((float3)1.0 - F_ibl) * body;
-        float3 diffuseIBL = kD_ibl * albedo * irradiance;
+        float3 diffuseIBL = kD_ibl * albedo * coatScattered * irradiance;
 #ifdef PH_SURFACE_SUBSURFACE
-        phGiven += ((float3)1.0 - F_ibl) * irradiance *
+        phGiven += ((float3)1.0 - F_ibl) * coatScattered * irradiance *
                    (occlusion * coatAttenuation * underFuzz);
 #endif
 
@@ -410,17 +461,21 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
     }
     else
     {
-        ambient = ambientColor.rgb * albedo * occlusion * coatAttenuation;
+        ambient = ambientColor.rgb * albedo * coatScattered *
+                  (occlusion * coatAttenuation);
 #ifdef PH_SURFACE_TRANSMISSION
         ambient *= lerp(1.0 - surface.transmission, 1.0, metalness);
 #elif defined(PH_SURFACE_SUBSURFACE)
         ambient *= lerp(1.0 - surface.subsurface, 1.0, metalness);
-        phGiven += ambientColor.rgb * (occlusion * coatAttenuation * underFuzz);
+        phGiven += ambientColor.rgb * coatScattered *
+                   (occlusion * coatAttenuation * underFuzz);
 #endif
     }
-    ambient += below.rgb * mirrors * coatAttenuation + above.rgb * coatMirrors;
+    ambient += below.rgb * mirrors * coatMirrored * coatAttenuation + above.rgb * coatMirrors;
 #ifdef PH_SURFACE_TRANSMISSION
+    // Through the coat of this side alone.
     phSentThrough = saturate((float3)1.0 - mirrors) *
+                    (tinted ? phCoatLeaves(surface, wayOut) : (float3)1.0) *
                     (surface.transmission * (1.0 - metalness) * coatAttenuation * underFuzz);
 #endif
     if (fuzzy)

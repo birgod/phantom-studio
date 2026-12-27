@@ -57,6 +57,18 @@ public:
   void setCoatRoughness(float v) { change(_coatRoughness, v, "coatRoughness"); }
   float coatIor() const { return _coatIor; }
   void setCoatIor(float v) { change(_coatIor, v, "coatIor"); }
+  const PhColor &coatColor() const { return _coatColor; }
+  void setCoatColor(const PhColor &v) { change(_coatColor, v, "coatColor"); }
+  float thinFilmWeight() const { return _thinFilmWeight; }
+  void setThinFilmWeight(float v) {
+    change(_thinFilmWeight, v, "thinFilmWeight");
+  }
+  float thinFilmThickness() const { return _thinFilmThickness; }
+  void setThinFilmThickness(float v) {
+    change(_thinFilmThickness, v, "thinFilmThickness");
+  }
+  float thinFilmIor() const { return _thinFilmIor; }
+  void setThinFilmIor(float v) { change(_thinFilmIor, v, "thinFilmIor"); }
   float anisotropy() const { return _anisotropy; }
   void setAnisotropy(float v) { change(_anisotropy, v, "anisotropy"); }
   float fuzzWeight() const { return _fuzzWeight; }
@@ -118,6 +130,10 @@ private:
   float _coatWeight = 0.0f;
   float _coatRoughness = 0.0f;
   float _coatIor = 1.6f;
+  PhColor _coatColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float _thinFilmWeight = 0.0f;
+  float _thinFilmThickness = 0.5f;
+  float _thinFilmIor = 1.4f;
   float _anisotropy = 0.0f;
   float _fuzzWeight = 0.0f;
   PhColor _fuzzColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);

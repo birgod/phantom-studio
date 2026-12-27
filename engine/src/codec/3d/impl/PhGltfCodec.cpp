@@ -692,6 +692,33 @@ Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
     result.coatRoughness = static_cast<float>(extensionNumber(
         material, "KHR_materials_clearcoat", "clearcoatRoughnessFactor", 0.0));
 
+  // As with what light goes through, below: a picture of where there is a film
+  // has nowhere to go.
+  constexpr std::string_view kFilm = "KHR_materials_iridescence";
+  if (extensionMap(material, kFilm, "iridescenceTexture", decoding).texture < 0)
+    result.thinFilmWeight =
+        std::clamp(static_cast<float>(extensionNumber(
+                       material, kFilm, "iridescenceFactor", 0.0)),
+                   0.0f, 1.0f);
+  else
+    PH_LOG_WARN("glTF material '{}' says with a texture where it is "
+                "iridescent, which is not supported: it is not",
+                result.name);
+  if (result.thinFilmWeight > 0.0f) {
+    // In nanometres. A picture goes from the least to the most.
+    const double least =
+        extensionNumber(material, kFilm, "iridescenceThicknessMinimum", 100.0);
+    const double most =
+        extensionNumber(material, kFilm, "iridescenceThicknessMaximum", 400.0);
+    const bool varies =
+        extensionMap(material, kFilm, "iridescenceThicknessTexture", decoding)
+            .texture >= 0;
+    result.thinFilmThickness =
+        static_cast<float>((varies ? (least + most) * 0.5 : most) / 1000.0);
+    result.thinFilmIor = static_cast<float>(
+        extensionNumber(material, kFilm, "iridescenceIor", 1.3));
+  }
+
   // One colour there is a weight and a colour here. What the brightest channel
   // sends is kept from what is below, which is what the weight does.
   const PhColor sheen =
@@ -1152,11 +1179,17 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   // (Draco or meshopt compression, Basis textures): what arrives is missing
   // what it encodes, so say so rather than hand back an empty model quietly.
   static constexpr std::string_view kRead[] = {
-      "KHR_mesh_quantization",      "KHR_materials_emissive_strength",
-      "KHR_materials_ior",          "KHR_materials_clearcoat",
-      "KHR_materials_sheen",        "KHR_materials_anisotropy",
-      "KHR_materials_transmission", "KHR_materials_volume",
-      "KHR_texture_transform",      "EXT_texture_webp"};
+      "KHR_mesh_quantization",
+      "KHR_materials_emissive_strength",
+      "KHR_materials_ior",
+      "KHR_materials_clearcoat",
+      "KHR_materials_sheen",
+      "KHR_materials_anisotropy",
+      "KHR_materials_transmission",
+      "KHR_materials_volume",
+      "KHR_materials_iridescence",
+      "KHR_texture_transform",
+      "EXT_texture_webp"};
   for (uint32_t i = 0; i < model.extensions_required_count; ++i)
     if (const auto name = view(model.extensions_required[i]);
         std::ranges::find(kRead, name) == std::end(kRead))

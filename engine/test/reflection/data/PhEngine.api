@@ -4463,6 +4463,7 @@ type Resource.PbrMaterial3dResource : SurfaceMaterial3dResource
   property baseColorMap: Ref<TextureResource>
   property baseDiffuseRoughness: float
   property baseMetalness: float
+  property coatColor: Color
   property coatIor: float
   property coatNormalMap: Ref<TextureResource>
   property coatRoughness: float
@@ -4494,6 +4495,9 @@ type Resource.PbrMaterial3dResource : SurfaceMaterial3dResource
   property subsurfaceRadius: float [m]
   property subsurfaceRadiusScale: Color
   property subsurfaceWeight: float
+  property thinFilmIor: float
+  property thinFilmThickness: float [um]
+  property thinFilmWeight: float
   property transmissionColor: Color
   property transmissionDepth: float [m]
   property transmissionWeight: float

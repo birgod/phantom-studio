@@ -18,8 +18,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <iterator>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <utility>
 #include <vector>
@@ -658,4 +660,200 @@ TEST_F(PhPbrLobesRender, EachMapLiesAsItIsPlaced) {
           {{static_cast<PhPbrMap>((map + 1) % kPhPbrMaps), kLies}});
       EXPECT_GT(farthest(look(sheet(), alone, mode), as), 0.05f);
     }
+}
+
+namespace {
+
+// What a film `thickness` nanometres thick makes of white light on something
+// that mirrors F0 of it head on, wave by wave as the eye takes them in: linear
+// red, green and blue. (The bells are Wyman, Sloan and Shirley's, "Simple
+// Analytic Approximations to the CIE XYZ Color Matching Functions".)
+PhVector3f filmOf(float F0, float thickness, float ior) {
+  const auto bell = [](double x, double at, double below, double above) {
+    const double t = (x - at) * (x < at ? below : above);
+    return std::exp(-0.5 * t * t);
+  };
+  const double root = std::sqrt(F0), under = (1.0 + root) / (1.0 - root);
+  const double r1 = (1.0 - ior) / (1.0 + ior);
+  const double r2 = (ior - under) / (ior + under);
+  const double a = r1 * r1, b = r2 * r2;
+  const double mean = a + (1.0 - a) * (1.0 - a) * b / (1.0 - a * b);
+  double seen[3] = {}, white[3] = {};
+  for (int wave = 380; wave <= 780; ++wave) {
+    const double both = 2.0 * r1 * r2 *
+                        std::cos(4.0 * std::numbers::pi * ior * thickness /
+                                 static_cast<double>(wave));
+    const double mirrored = (a + b + both) / (1.0 + a * b + both);
+    const double eye[3] = {0.362 * bell(wave, 442.0, 0.0624, 0.0374) +
+                               1.056 * bell(wave, 599.8, 0.0264, 0.0323) -
+                               0.065 * bell(wave, 501.1, 0.0490, 0.0382),
+                           0.821 * bell(wave, 568.8, 0.0213, 0.0247) +
+                               0.286 * bell(wave, 530.9, 0.0613, 0.0322),
+                           1.217 * bell(wave, 437.0, 0.0845, 0.0278) +
+                               0.681 * bell(wave, 459.0, 0.0385, 0.0725)};
+    for (int i = 0; i < 3; ++i) {
+      seen[i] += eye[i] * (mirrored - mean);
+      white[i] += eye[i];
+    }
+  }
+  const double x = seen[0] / white[0], y = seen[1] / white[1],
+               z = seen[2] / white[2];
+  const auto part = [&](double red, double green, double blue) {
+    return static_cast<float>(
+        std::clamp(mean + red * x + green * y + blue * z, 0.0, 1.0));
+  };
+  return {part(3.2404542, -1.5371385, -0.4985314),
+          part(-0.9692660, 1.8760108, 0.0415560),
+          part(0.0556434, -0.2040259, 1.0572252)};
+}
+
+} // namespace
+
+// The colours of a thin film are those its thickness gives them.
+TEST_F(PhPbrLobesRender, AFilmHasTheColoursOfItsThickness) {
+  const auto look = [](float F0, float weight, float thickness, float ior) {
+    auto material = metal(0.03f, 0.0f);
+    material->setBaseColor(PhColor(F0, F0, F0, 1.0f));
+    material->setThinFilmWeight(weight);
+    material->setThinFilmThickness(thickness / 1000.0f);
+    material->setThinFilmIor(ior);
+    Stage stage(sheet(), std::move(material));
+    stage.surround(0.7f, 64, 0.7f);
+    return stage.render();
+  };
+  const Seen white = look(1.0f, 0.0f, 0.0f, 1.0f);
+  if (!white)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const float light = white(kMiddle, kMiddle).g;
+  ASSERT_GT(light, 0.2f);
+  float colourful = 0.0f;
+  for (const float F0 : {0.04f, 0.3f, 0.6f})
+    for (const float ior : {1.3f, 1.8f})
+      for (const float thickness : {150.0f, 250.0f, 400.0f}) {
+        SCOPED_TRACE(std::to_string(F0) + " under " + std::to_string(ior) +
+                     ", " + std::to_string(thickness));
+        const PhVector3f want = filmOf(F0, thickness, ior);
+        const PhColor is = look(F0, 1.0f, thickness, ior)(kMiddle, kMiddle);
+        EXPECT_NEAR(is.r / light, want.x(), 0.045f);
+        EXPECT_NEAR(is.g / light, want.y(), 0.045f);
+        EXPECT_NEAR(is.b / light, want.z(), 0.045f);
+        colourful = std::max(colourful, want.maxCoeff() - want.minCoeff());
+      }
+  EXPECT_GT(colourful, 0.2f);
+
+  // Half of it covers half, and one without a thickness is none.
+  const PhColor bare = look(0.3f, 0.0f, 400.0f, 1.8f)(kMiddle, kMiddle);
+  const PhColor all = look(0.3f, 1.0f, 400.0f, 1.8f)(kMiddle, kMiddle);
+  const PhColor half = look(0.3f, 0.5f, 400.0f, 1.8f)(kMiddle, kMiddle);
+  EXPECT_NEAR(half.r, (bare.r + all.r) / 2.0f, 0.01f);
+  EXPECT_NEAR(half.b, (bare.b + all.b) / 2.0f, 0.01f);
+  EXPECT_NEAR(look(0.3f, 1.0f, 0.0f, 1.8f)(kMiddle, kMiddle).g, bare.g, 0.01f);
+}
+
+// A lamp's highlight has them, too, and they change with the angle.
+TEST_F(PhPbrLobesRender, AFilmIsAnotherColourAtASlant) {
+  const auto look = [](float weight) {
+    auto material = metal(0.5f, 0.0f);
+    material->setBaseColor(PhColor(0.3f, 0.3f, 0.3f, 1.0f));
+    material->setThinFilmWeight(weight);
+    material->setThinFilmThickness(0.4f);
+    material->setThinFilmIor(1.8f);
+    Stage stage(ball(), std::move(material));
+    stage.surround(0.7f, 64, 0.7f);
+    return stage.render();
+  };
+  const Seen bare = look(0.0f);
+  if (!bare)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const Seen filmed = look(1.0f);
+  const auto tint = [](const PhColor &of) {
+    const float sum = of.r + of.g + of.b;
+    return PhVector3f(of.r / sum, of.g / sum, of.b / sum);
+  };
+  // As far out as the ball is seen leaning.
+  int edge = kMiddle;
+  while (edge + 1 < kSize && bare(edge + 1, kMiddle).g > 0.02f)
+    ++edge;
+  ASSERT_GT(edge, kMiddle + 8);
+  const int out = kMiddle + (edge - kMiddle) * 8 / 10;
+  EXPECT_LT((tint(bare(out, kMiddle)) - tint(bare(kMiddle, kMiddle))).norm(),
+            0.02f);
+  EXPECT_GT(
+      (tint(filmed(out, kMiddle)) - tint(filmed(kMiddle, kMiddle))).norm(),
+      0.05f);
+
+  const auto lit = [](float weight) {
+    auto material = metal(0.4f, 0.0f);
+    material->setBaseColor(PhColor(0.3f, 0.3f, 0.3f, 1.0f));
+    material->setThinFilmWeight(weight);
+    material->setThinFilmThickness(0.4f);
+    material->setThinFilmIor(1.8f);
+    Stage stage(sheet(), std::move(material));
+    stage.lamp(Type::Directional, {0.0f, 10.0f, 0.0f})->setIntensity(1.0f);
+    return stage.render()(kMiddle, kMiddle);
+  };
+  const PhVector3f want = filmOf(0.3f, 400.0f, 1.8f);
+  const PhColor under = lit(0.0f), over = lit(1.0f);
+  ASSERT_GT(under.g, 0.05f);
+  EXPECT_NEAR(over.g / under.g, want.y() / 0.3f, 0.15f);
+  EXPECT_NEAR(over.b / under.b, want.z() / 0.3f, 0.15f);
+  EXPECT_LT(over.r, over.g * 0.6f);
+}
+
+// What is seen through a tinted coat has its colour, more so the longer the
+// way through it is; what the coat mirrors has not.
+TEST_F(PhPbrLobesRender, ACoatTintsWhatIsBelowIt) {
+  const PhColor tint(0.8f, 0.5f, 0.2f, 1.0f);
+  const PhColor clear(1.0f, 1.0f, 1.0f, 1.0f);
+  const auto look = [](const PhColor &coat, float weight, float ior,
+                       const PhColor &base,
+                       const std::function<void(Stage &)> &light) {
+    auto material = lacquer(0.5f);
+    material->setBaseColor(base);
+    material->setCoatWeight(weight);
+    material->setCoatIor(ior);
+    material->setCoatColor(coat);
+    Stage stage(sheet(), std::move(material));
+    light(stage);
+    return stage.render();
+  };
+  // Light that a coat which does not bend it lets in at 0 and at 60 degrees.
+  for (const float slant : {0.0f, 60.0f}) {
+    SCOPED_TRACE(slant);
+    const float turn = slant * std::numbers::pi_v<float> / 180.0f;
+    const auto lamp = [&](Stage &stage) {
+      stage
+          .lamp(Type::Directional,
+                {10.0f * std::sin(turn), 10.0f * std::cos(turn), 0.0f})
+          ->setIntensity(2.0f);
+    };
+    const Seen without = look(clear, 1.0f, 1.0f, clear, lamp);
+    if (!without)
+      GTEST_SKIP() << "offscreen render unavailable";
+    const PhColor from = without(kMiddle, kMiddle);
+    ASSERT_GT(from.g, 0.1f);
+    const float ways = 0.5f * (1.0f + 1.0f / std::cos(turn));
+    const PhColor all = look(tint, 1.0f, 1.0f, clear, lamp)(kMiddle, kMiddle);
+    EXPECT_NEAR(all.r / from.r, std::pow(tint.r, ways), 0.02f);
+    EXPECT_NEAR(all.g / from.g, std::pow(tint.g, ways), 0.02f);
+    EXPECT_NEAR(all.b / from.b, std::pow(tint.b, ways), 0.02f);
+    const PhColor half = look(tint, 0.5f, 1.0f, clear, lamp)(kMiddle, kMiddle);
+    EXPECT_NEAR(half.b / from.b, 0.5f + 0.5f * std::pow(tint.b, ways), 0.02f);
+  }
+  // Light from all round, and what the coat mirrors of it.
+  const auto around = [](Stage &stage) { stage.surround(0.8f, 64, 0.8f); };
+  const PhColor black(0.0f, 0.0f, 0.0f, 1.0f);
+  const PhColor shine =
+      look(clear, 1.0f, 1.5f, black, around)(kMiddle, kMiddle);
+  const PhColor tinted =
+      look(tint, 1.0f, 1.5f, black, around)(kMiddle, kMiddle);
+  EXPECT_GT(shine.g, 0.01f);
+  EXPECT_NEAR(tinted.g, shine.g, 0.01f);
+  EXPECT_NEAR(tinted.b, shine.b, 0.01f);
+  const PhColor over = look(clear, 1.0f, 1.5f, clear, around)(kMiddle, kMiddle);
+  const PhColor below = look(tint, 1.0f, 1.5f, clear, around)(kMiddle, kMiddle);
+  // The mean of 1 / cos in the coat over all that comes in, and 1 out.
+  const float ways = 0.5f * (1.1459f + 1.0f);
+  EXPECT_NEAR((below.b - shine.b) / (over.b - shine.b), std::pow(tint.b, ways),
+              0.03f);
 }

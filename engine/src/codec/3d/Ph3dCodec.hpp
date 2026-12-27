@@ -119,6 +119,11 @@ struct Ph3dDecodeMaterial {
   float coatWeight = 0.0f;
   float coatRoughness = 0.1f;
   float coatIor = 1.5f;
+  PhColor coatColor = {1.0f, 1.0f, 1.0f, 1.0f};
+
+  float thinFilmWeight = 0.0f;
+  float thinFilmThickness = 0.5f; // micrometres
+  float thinFilmIor = 1.4f;
 
   float fuzzWeight = 0.0f;
   PhColor fuzzColor = {1.0f, 1.0f, 1.0f, 1.0f};
