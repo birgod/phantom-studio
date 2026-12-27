@@ -727,6 +727,7 @@ type Gpu.GpuServer : Subsystem
   method msaaSampleCount() -> GpuSampleCount
 type Gpu.GpuSettings : Settings
   constructor()
+  property meshError: float
   property msaa: MsaaMode
 type Gpu.GpuShader
   constructor()

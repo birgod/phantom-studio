@@ -83,6 +83,8 @@ struct PhDepthRender3dContext {
   // How big what it is drawn into is, in pixels.
   float width = 0.0f;
   float height = 0.0f;
+  // PhRender3dContext::meshError
+  float meshError = 0.0f;
   // To tell the things of a view apart (PhViewPasses::mark): what stops no
   // light is in it as well, and what is seen through if it says so
   // (PhComponent3d::isMarkedSeenThrough): as shader/mark_share.hlsli has it for
@@ -163,6 +165,11 @@ struct PhRender3dContext {
   // of several.
   float viewportX = 0.0f;
   float viewportY = 0.0f;
+
+  // How many pixels a mesh may be off by, for one with fewer triangles to be
+  // drawn in its place (PhMesh3dResource::viewSeen); 0 draws each as it is. The
+  // same in all that is drawn of a view, or the depths would not agree.
+  float meshError = 0.0f;
 
   // PhMaterialRenderContext::viewport.
   PhVector4f viewport() const {

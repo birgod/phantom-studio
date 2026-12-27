@@ -84,6 +84,10 @@ struct PhMotionView {
   PhMatrix4f previous = PhMatrix4f::Identity();
   PhVector3f eye{0.0f, 0.0f, 0.0f};
   PhVector3f ahead{0.0f, 0.0f, 1.0f}; // the way metres are along
+  // Of the view, in pixels, and PhRender3dContext::meshError in it.
+  float width = 0.0f;
+  float height = 0.0f;
+  float meshError = 0.0f;
 };
 
 // What phDrawMeshMotion draws into, with a D32F depth.

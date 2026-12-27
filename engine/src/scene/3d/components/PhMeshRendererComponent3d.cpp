@@ -386,6 +386,24 @@ struct PhMeshRendererComponent3d::Impl {
     auto *meshComp = node->getComponent<PhMeshComponent3d>();
     return meshComp ? meshComp->renderMesh() : nullptr;
   }
+
+  // Whether each point of it is drawn where the mesh has it.
+  bool staysOnMesh() const {
+    for (size_t slot = 0; slot < materials.size(); ++slot)
+      if (const auto *material = drawnAt(slot);
+          material && !material->staysOnMesh())
+        return false;
+    return true;
+  }
+
+  // What is moved may need every vertex there is.
+  PhMesh3dResource::View viewSeen(const PhMesh3dResource &mesh,
+                                  const PhMatrix4f &transform, float width,
+                                  float height, float error) const {
+    return error > 0.0f && staysOnMesh()
+               ? mesh.viewSeen(transform, width, height, error)
+               : mesh.view();
+  }
 };
 
 struct PhMeshRenderBatch3d::Impl {
@@ -461,14 +479,16 @@ bool PhMeshRenderBatch3d::add(PhMeshRendererComponent3d &renderer,
       dynamic_cast<PhSurfaceMaterial3dResource *>(renderer._impl->drawnAt(0));
   if (!mesh || !material || material->isTransparent())
     return false;
-  PhMesh3dResource::View view = mesh->view();
+  auto *node = renderer.node();
+  const PhMatrix4f world = node ? node->worldMatrix() : PhMatrix4f::Identity();
+  PhMesh3dResource::View view = renderer._impl->viewSeen(
+      *mesh, context.viewProjection * world, context.viewportWidth,
+      context.viewportHeight, context.meshError);
   const auto &subMeshes = view.mesh().subMeshes();
   if (subMeshes.size() > 1 ||
       (subMeshes.size() == 1 && subMeshes.front().materialSlotIndex != 0))
     return false;
 
-  auto *node = renderer.node();
-  const PhMatrix4f world = node ? node->worldMatrix() : PhMatrix4f::Identity();
   const Impl::Key key{view.shape(), material, world.determinant() < 0.0f,
                       context.lighting};
   auto [group, inserted] = _impl->groupByKey.emplace(key, _impl->groups.size());
@@ -631,10 +651,6 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   if (!mesh) {
     return;
   }
-  // Held for the whole draw (see PhMesh3dResource::View).
-  const PhMesh3dResource::View view = mesh->view();
-  const PhMesh3d &geometry = view.mesh();
-
   PhGpuCommandBuffer &commandBuffer = context.commandBuffer;
 
   PhMatrix4f modelMatrix =
@@ -642,6 +658,12 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
 
   PhMaterialRenderContext ctx;
   ctx.mvp = context.viewProjection * modelMatrix;
+  // Held for the whole draw (see PhMesh3dResource::View).
+  const PhMesh3dResource::View view =
+      _impl->viewSeen(*mesh, ctx.mvp, context.viewportWidth,
+                      context.viewportHeight, context.meshError);
+  const PhMesh3d &geometry = view.mesh();
+
   ctx.modelMatrix = modelMatrix;
   ctx.viewProjection = context.viewProjection;
   ctx.cameraPosition = context.cameraPosition;
@@ -893,21 +915,31 @@ bool PhMeshRendererComponent3d::takeMotion3d(PhGpuCommandBuffer &commandBuffer,
 void PhMeshRendererComponent3d::renderMotion3d(
     PhGpuCommandBuffer &commandBuffer, const PhMotionView &view) {
   if (PhMesh3dResource *mesh = node() ? _impl->resolveMesh(*this) : nullptr)
-    phDrawMeshMotion(commandBuffer, mesh->view(), view, node()->worldMatrix(),
-                     _impl->motion.previous(),
-                     _impl->isBent ? _impl->bend.previous() : nullptr);
+    phDrawMeshMotion(
+        commandBuffer,
+        _impl->isBent ? mesh->view()
+                      : _impl->viewSeen(
+                            *mesh, view.viewProjection * node()->worldMatrix(),
+                            view.width, view.height, view.meshError),
+        view, node()->worldMatrix(), _impl->motion.previous(),
+        _impl->isBent ? _impl->bend.previous() : nullptr);
 }
 
 void PhMeshRendererComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
   if (!_impl->castShadows && !context.forView)
     return;
-  if (PhMesh3dResource *mesh = _impl->resolveMesh(*this))
+  if (PhMesh3dResource *mesh = _impl->resolveMesh(*this)) {
+    const PhMatrix4f world =
+        node() ? node()->worldMatrix() : PhMatrix4f::Identity();
     phDrawMeshDepth(
-        context.commandBuffer, mesh->view(), context.viewProjection,
-        node() ? node()->worldMatrix() : PhMatrix4f::Identity(),
+        context.commandBuffer,
+        _impl->viewSeen(*mesh, context.viewProjection * world, context.width,
+                        context.height, context.meshError),
+        context.viewProjection, world,
         [&](size_t slot) { return _impl->drawnAt(slot); }, context.time,
         context.forView);
+  }
 }
 
 PhAABB PhMeshRendererComponent3d::worldBounds() const {
@@ -927,10 +959,8 @@ PhAABB PhMeshRendererComponent3d::worldBounds() const {
 }
 
 PhAABB PhMeshRendererComponent3d::drawnBounds() const {
-  for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
-    if (const auto *material = _impl->drawnAt(slot);
-        material && !material->staysOnMesh())
-      return {};
+  if (!_impl->staysOnMesh())
+    return {};
   const PhMesh3dResource *mesh = _impl->resolveMesh(*this);
   return mesh ? mesh->localBounds().transformed(node()->worldMatrix())
               : PhAABB{};

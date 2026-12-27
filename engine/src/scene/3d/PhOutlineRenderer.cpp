@@ -8,6 +8,7 @@
 #include "gpu/PhGpuPipeline.hpp"
 #include "gpu/PhGpuSampler.hpp"
 #include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuSettings.hpp"
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "math/PhViewSides.hpp"
@@ -15,6 +16,7 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhSceneWalks3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "settings/PhSettingsServer.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -47,7 +49,15 @@ struct TransformBlock {
   float models[kMaxInstances][16];
 };
 
-void collectDraws(PhNode3d *root, const PhViewSides &sides,
+// What it is seen by.
+struct Seen {
+  PhMatrix4f viewProjection;
+  float width = 0.0f;
+  float height = 0.0f;
+  float meshError = 0.0f;
+};
+
+void collectDraws(PhNode3d *root, const Seen &by, const PhViewSides &sides,
                   std::vector<MeshDraw> &out,
                   std::unordered_map<const void *, size_t> &byShape) {
   PhSceneWalks3d::eachShown(root, [&](const PhNode3d &node, uint32_t) {
@@ -59,7 +69,8 @@ void collectDraws(PhNode3d *root, const PhViewSides &sides,
       const PhMatrix4f world = node.worldMatrix();
       if (!sides.mayShow(mesh->localBounds().transformed(world)))
         return;
-      PhMesh3dResource::View view = mesh->view();
+      PhMesh3dResource::View view = mesh->viewSeen(
+          by.viewProjection * world, by.width, by.height, by.meshError);
       if (!view || !view.vertexBuffer() || !view.indexBuffer())
         return;
       const auto [at, isNew] = byShape.try_emplace(view.shape(), out.size());
@@ -245,8 +256,12 @@ bool PhOutlineRenderer::renderMask(PhGpuCommandBuffer &cb,
   std::vector<MeshDraw> draws;
   std::unordered_map<const void *, size_t> byShape;
   const PhViewSides sides(viewProjection);
+  const auto *settings = PhSettingsServer::section<PhGpuSettings>();
+  const Seen by{viewProjection, static_cast<float>(_impl->width),
+                static_cast<float>(_impl->height),
+                settings ? settings->meshError : 1.0f};
   for (auto *node : selectedNodes)
-    collectDraws(node, sides, draws, byShape);
+    collectDraws(node, by, sides, draws, byShape);
   if (draws.empty())
     return false;
 

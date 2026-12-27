@@ -560,7 +560,8 @@ void PhGpuCommandBuffer::drawIndexed(uint32_t indexCount,
                                      uint32_t instanceCount,
                                      uint32_t firstIndex, int32_t vertexOffset,
                                      uint32_t firstInstance) {
-  if (!_impl->renderPass)
+  // Metal takes none of nothing.
+  if (!_impl->renderPass || indexCount == 0 || instanceCount == 0)
     return;
 
   SDL_DrawGPUIndexedPrimitives(_impl->renderPass, indexCount, instanceCount,

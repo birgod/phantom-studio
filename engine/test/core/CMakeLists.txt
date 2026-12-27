@@ -223,6 +223,17 @@ set_target_properties(PhMeshSimplifyTest PROPERTIES
 
 ph_gtest_discover_tests(PhMeshSimplifyTest)
 
+add_executable(PhMeshLevelsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMeshLevelsTest.cpp)
+
+target_link_libraries(PhMeshLevelsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhMeshLevelsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhMeshLevelsTest)
 add_executable(PhMeshModifyTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMeshModifyTest.cpp)
 
 target_link_libraries(PhMeshModifyTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

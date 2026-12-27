@@ -3,6 +3,7 @@
 #include "core/PhByteArray.hpp"
 #include "core/PhMesh3d.hpp"
 #include "math/PhAABB.hpp"
+#include "math/PhMatrix.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhMeshProjection.hpp"
 #include "resource/PhResource.hpp"
@@ -86,6 +87,13 @@ public:
     PhGpuBuffer *_arguments = nullptr;
   };
   View view() const;
+  // To be drawn by `transform`, from its own coordinates to clip space, into a
+  // picture that big: itself, or a coarser one that is nowhere off by more than
+  // `pixels` of it (phMakeMeshLevels). Those are made in the background once
+  // one is wanted, of what a file holds only: anything else may be another
+  // mesh the next moment. ⚠️ Its vertices are not those of mesh().
+  View viewSeen(const PhMatrix4f &transform, float width, float height,
+                float pixels) const;
 
   // Replace the geometry: a new one, with buffers of its own; one already in a
   // View stays as it was until its last holder lets it go.

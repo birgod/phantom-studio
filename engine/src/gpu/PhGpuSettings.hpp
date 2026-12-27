@@ -18,4 +18,6 @@ enum class PhMsaaMode {
 class PH_API PhGpuSettings : public PhSettings {
 public:
   PhMsaaMode msaa = PhMsaaMode::Auto;
+  // PhRender3dContext::meshError; 0 draws every mesh of a model whole.
+  float meshError = 1.0f;
 };

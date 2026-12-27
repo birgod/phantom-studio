@@ -22,5 +22,11 @@ PH_REGISTRATION {
       .property("msaa", &PhGpuSettings::msaa)
       .meta(PhMeta::Description,
             "Multisampling. Takes effect the next time the GPU device is "
-            "created.");
+            "created.")
+      .property("meshError", &PhGpuSettings::meshError)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 8.0f)
+      .meta(PhMeta::Description,
+            "A model far away is drawn with fewer triangles, nowhere off by "
+            "more than this many pixels. 0 draws all of its triangles.");
 }

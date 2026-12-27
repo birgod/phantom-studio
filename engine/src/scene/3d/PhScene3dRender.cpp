@@ -3,6 +3,7 @@
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuSettings.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "math/PhCubeFace.hpp"
 #include "math/PhViewSides.hpp"
@@ -39,6 +40,7 @@
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
+#include "settings/PhSettingsServer.hpp"
 #include "video/PhVideoFrame.hpp"
 
 #include <algorithm>
@@ -61,6 +63,12 @@
 // materials can use without knowing a node exists.
 
 namespace {
+
+// PhRender3dContext::meshError, as the person has it.
+float meshErrorSet() {
+  const auto *settings = PhSettingsServer::section<PhGpuSettings>();
+  return settings ? settings->meshError : 1.0f;
+}
 
 // `tiles` is where prepareLightMaps put each projector's occlusion map. A
 // projector with no entry got no tile -- the atlas was full -- and is dropped
@@ -510,6 +518,8 @@ public:
     PhDepthRender3dContext ctx{commandBuffer, viewProjection, depthMode,
                                _scene.contentTime()};
     ctx.width = ctx.height = static_cast<float>(size);
+    // What is off by more than that may put itself in the shade.
+    ctx.meshError = std::min(meshErrorSet(), 0.5f);
     for (const PhDepthCaster &each : casters) {
       PhComponent3d &component = *_casters[each.index].component;
       PhStepProfile::Work work(component, PhStepWork::Drawing);
@@ -964,6 +974,10 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   context.layers = view.layers;
   context.viewportX = viewport.x;
   context.viewportY = viewport.y;
+  // Laid out, it is drawn elsewhere than it is; and the edges asked for are
+  // those of the mesh itself.
+  if (!view.laidOut && view.shadingMode != PhShadingMode::Wireframe)
+    context.meshError = meshErrorSet();
   if (view.requests)
     *view.requests = {};
 
@@ -1146,6 +1160,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
           depth.layers = view.layers;
           depth.width = viewport.w;
           depth.height = viewport.h;
+          depth.meshError = context.meshError;
           renderDepthNode(rootNode(), depth);
         });
     lighting.occlusion = _impl->ambientOcclusion->data();
@@ -1308,6 +1323,9 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       seen.previous = view.motion->previous;
       seen.eye = view.motion->eye;
       seen.ahead = PhVector3f(Eigen::Vector3f(lines->ahead.cast<float>()));
+      seen.width = viewport.w;
+      seen.height = viewport.h;
+      seen.meshError = context.meshError;
       movedPicture = _impl->motionPicture->render(
           commandBuffer, static_cast<int>(target.color->width()),
           static_cast<int>(target.color->height()), [&] {
@@ -1352,6 +1370,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       alone.layers = view.layers;
       alone.width = viewport.w;
       alone.height = viewport.h;
+      alone.meshError = context.meshError;
       alone.forMarks = true;
       alone.cameraPosition = view.cameraPosition;
       alone.fog = context.fog;

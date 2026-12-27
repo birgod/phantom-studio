@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetMeta.hpp"
 #include "core/PhMesh3d.hpp"
+#include "core/PhMeshLevels.hpp"
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
@@ -10,9 +11,11 @@
 #include "math/PhAABB.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/PhResourceContainer.hpp"
+#include "resource/PhResourceServer.hpp"
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -29,6 +32,27 @@ struct PhMesh3dResource::Geometry {
   std::unique_ptr<PhGpuBuffer> indexBuffer;
   std::unique_ptr<PhGpuBuffer> secondTexCoordBuffer;
   std::atomic<bool> gpuReady{false};
+
+  // Coarser ones to be drawn in its place, the finest first; there once
+  // `hasLevels` says so.
+  struct Level {
+    std::shared_ptr<Geometry> geometry;
+    float error = 0.0f;
+  };
+  std::vector<Level> levels;
+  std::atomic<bool> hasLevels{false};
+  std::atomic<bool> isAskedForLevels{false};
+  // It is one of those: nothing reads it but the GPU.
+  bool isLevel = false;
+
+  size_t bytes() const {
+    size_t sum = mesh->vertexData().size() + mesh->indexData().size() +
+                 mesh->secondTexCoords().size() * sizeof(PhVector2f);
+    if (hasLevels)
+      for (const Level &level : levels)
+        sum += level.geometry->bytes();
+    return sum;
+  }
 
   ~Geometry() {
     if (vertexBuffer)
@@ -88,7 +112,34 @@ struct PhMesh3dResource::Geometry {
       secondTexCoordBuffer = std::move(buffer);
     }
     gpuReady = true;
+    if (isLevel) {
+      mesh->setVertexData({}, mesh->vertexCount());
+      mesh->setIndexData({}, mesh->indexCount());
+    }
     return true;
+  }
+
+  // On a loading thread, and not to the end where it is gone meanwhile.
+  static void makeLevels(const std::shared_ptr<Geometry> &geometry) {
+    if (geometry->isAskedForLevels.exchange(true))
+      return;
+    auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
+    if (!resources)
+      return;
+    resources->runInBackground(
+        [mesh = geometry->mesh, of = std::weak_ptr(geometry)] {
+          auto made = phMakeMeshLevels(*mesh, [&] { return !of.expired(); });
+          const auto geometry = of.lock();
+          if (!geometry)
+            return;
+          for (PhMeshLevel &level : made) {
+            auto own = std::make_shared<Geometry>();
+            own->mesh = std::move(level.mesh);
+            own->isLevel = true;
+            geometry->levels.push_back({std::move(own), level.error});
+          }
+          geometry->hasLevels = true;
+        });
   }
 };
 
@@ -148,7 +199,8 @@ void PhMesh3dResource::View::draw(PhGpuCommandBuffer &commands,
 PhGpuBuffer *PhMesh3dResource::View::vertexBuffer() const {
   if (_vertices)
     return _vertices;
-  if (!_geometry || _geometry->mesh->vertexData().empty())
+  if (!_geometry ||
+      (_geometry->mesh->vertexData().empty() && !_geometry->gpuReady))
     return nullptr;
   _geometry->prepare();
   return _geometry->vertexBuffer.get();
@@ -157,7 +209,8 @@ PhGpuBuffer *PhMesh3dResource::View::vertexBuffer() const {
 PhGpuBuffer *PhMesh3dResource::View::indexBuffer() const {
   if (_indices)
     return _indices;
-  if (!_geometry || _geometry->mesh->indexData().empty())
+  if (!_geometry ||
+      (_geometry->mesh->indexData().empty() && !_geometry->gpuReady))
     return nullptr;
   _geometry->prepare();
   return _geometry->indexBuffer.get();
@@ -217,6 +270,47 @@ PhMesh3dResource::View PhMesh3dResource::view() const {
   View taken;
   taken._geometry = _impl->geometry();
   return taken;
+}
+
+PhMesh3dResource::View PhMesh3dResource::viewSeen(const PhMatrix4f &transform,
+                                                  float width, float height,
+                                                  float pixels) const {
+  // With fewer there is nothing to gain.
+  constexpr uint32_t kMany = 1500;
+  View whole = view();
+  const std::shared_ptr<Geometry> geometry = whole._geometry;
+  if (!(pixels > 0.0f) || !_impl->fromOwner || geometry->gpuWritable ||
+      geometry->mesh->indexCount() < kMany * 3)
+    return whole;
+  const PhAABB &bounds = geometry->mesh->localBounds();
+  if (!bounds.isValid())
+    return whole;
+  // As large as it gets anywhere in it: across the picture by the longer way,
+  // where it is nearest.
+  const PhVector3f center = (bounds.min + bounds.max) * 0.5f;
+  const PhVector3f half = (bounds.max - bounds.min) * 0.5f;
+  const PhVector3f x(transform(0, 0), transform(0, 1), transform(0, 2));
+  const PhVector3f y(transform(1, 0), transform(1, 1), transform(1, 2));
+  const PhVector3f w(transform(3, 0), transform(3, 1), transform(3, 2));
+  const float nearest = w.dot(center) + transform(3, 3) -
+                        std::abs(w.x()) * half.x() -
+                        std::abs(w.y()) * half.y() - std::abs(w.z()) * half.z();
+  const float across = std::max(x.length() * width, y.length() * height) * 0.5f;
+  if (!(nearest > 0.0f) || !(across > 0.0f))
+    return whole;
+  const float error = pixels * nearest / across;
+
+  if (!geometry->hasLevels) {
+    // Not for one whose triangles are still some pixels each.
+    const float size = 2.0f * half.length() / (nearest / across);
+    if (geometry->mesh->indexCount() / 3 > size * size / 8.0f)
+      Geometry::makeLevels(geometry);
+    return whole;
+  }
+  for (const auto &level : geometry->levels)
+    if (level.error <= error)
+      whole._geometry = level.geometry;
+  return whole;
 }
 
 std::shared_ptr<PhMesh3d> PhMesh3dResource::mesh() const {
@@ -308,11 +402,8 @@ size_t PhMesh3dResource::contentBytes() const {
   const auto geometry = _impl->geometry();
   if (!geometry || !geometry->mesh)
     return 0;
-  const size_t bytes =
-      geometry->mesh->vertexData().size() + geometry->mesh->indexData().size() +
-      geometry->mesh->secondTexCoords().size() * sizeof(PhVector2f);
   // Its part of what it shares; the one more is the one asked here.
-  return bytes / std::max<long>(geometry.use_count() - 1, 1);
+  return geometry->bytes() / std::max<long>(geometry.use_count() - 1, 1);
 }
 
 bool PhMesh3dResource::canReleaseContent() const {
