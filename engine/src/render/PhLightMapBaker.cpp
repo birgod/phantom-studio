@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
+#include <tuple>
 
 struct PhLightMapBaker::Impl {
   PhShadowAtlas depth;
@@ -68,10 +70,18 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
   // Sized before anything is allocated, so a source's tile is stable for the
   // whole frame. With a shadow it is created even with no images at all: the
   // surface shaders declare the sampler unconditionally.
-  uint32_t cookieCount = 0;
-  for (const auto &source : sources)
+  // Of one image there is one tile, however many show it.
+  std::set<std::tuple<PhGpuTexture *, bool, bool>> images;
+  bool hasDecal = false;
+  for (const auto &source : sources) {
     if (source.cookie)
-      ++cookieCount;
+      images.insert({source.cookie, source.isSurface, source.isRound});
+    for (PhGpuTexture *detail : source.details)
+      if (detail)
+        images.insert({detail, false, false});
+    hasDecal = hasDecal || source.isDecal;
+  }
+  const auto cookieCount = static_cast<uint32_t>(images.size());
 
   // A scene without a shadow may still have images.
   const bool depthReady = _impl->depth.beginFrame(maps);
@@ -80,7 +90,7 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
     if (cookieCount == 0)
       return;
   }
-  const bool cookiesReady = _impl->cookies.beginFrame(cookieCount);
+  const bool cookiesReady = _impl->cookies.beginFrame(cookieCount, hasDecal);
 
   // One viewpoint's depth map: where it looks from and which tile it landed in.
   struct Request {
@@ -98,6 +108,21 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
   std::vector<Blit> blits;
   requests.reserve(maps);
   blits.reserve(cookieCount);
+  std::map<std::tuple<PhGpuTexture *, bool, bool>, uint32_t> placed;
+  const auto placeImage = [&](PhGpuTexture *image, bool isSurface, bool isRound,
+                              PhVector3f &into) {
+    const auto key = std::tuple(image, isSurface, isRound);
+    auto at = placed.find(key);
+    if (at == placed.end()) {
+      uint32_t tile = 0;
+      if (!_impl->cookies.allocateTile(tile))
+        return false;
+      at = placed.emplace(key, tile).first;
+      blits.push_back({image, tile, isSurface, isRound});
+    }
+    _impl->cookies.tileUvRect(at->second, into.x(), into.y(), into.z());
+    return true;
+  };
 
   // Placements are recomputed every call and only the rasterization is cached,
   // so the tiles a view reads are always this call's, whether or not anything
@@ -123,21 +148,20 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
       requests.push_back({source.depthViews[face], tile, source.layers});
     }
 
-    if (!source.cookie || !cookiesReady)
+    if (!cookiesReady)
       continue;
-    uint32_t tile = 0;
-    if (!_impl->cookies.allocateTile(tile))
-      continue;
-    placement.hasCookie = true;
-    // The atlas is a float texture, so either kind of picture goes in as it
-    // is; shading decodes the ones that are a signal.
-    // A surface's is made light on the way.
-    placement.cookieLinear =
-        source.isSurface || phHoldsLinearLight(source.cookie->format());
-    _impl->cookies.tileUvRect(tile, placement.cookieTile.x(),
-                              placement.cookieTile.y(),
-                              placement.cookieTile.z());
-    blits.push_back({source.cookie, tile, source.isSurface, source.isRound});
+    if (source.cookie && placeImage(source.cookie, source.isSurface,
+                                    source.isRound, placement.cookieTile)) {
+      placement.hasCookie = true;
+      // The atlas is a float texture, so either kind of picture goes in as it
+      // is; shading decodes the ones that are a signal.
+      // A surface's is made light on the way.
+      placement.cookieLinear =
+          source.isSurface || phHoldsLinearLight(source.cookie->format());
+    }
+    for (size_t k = 0; k < source.details.size(); ++k)
+      if (source.details[k])
+        placeImage(source.details[k], false, false, placement.detailTiles[k]);
   }
 
   // The images go in every frame: a source can be projecting a video or a live
@@ -162,6 +186,8 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
                               0, firstBlit);
     firstBlit = false;
   }
+  if (hasDecal && !firstBlit)
+    commandBuffer.generateMipmaps(*_impl->cookies.texture());
 
   if (requests.empty()) {
     _impl->valid = false;

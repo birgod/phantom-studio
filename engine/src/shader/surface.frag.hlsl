@@ -49,6 +49,7 @@
 #endif
 #include "facing.hlsli"
 #include "normal_map.hlsli"
+#include "decal.hlsli"
 #endif
 
 #ifdef PH_SURFACE_SHADED
@@ -336,6 +337,18 @@ float4 main(Input input) : SV_Target
 #ifdef PH_SURFACE_LIT
     float specularStrength = litParams.x;
     float shininess = max(litParams.y, 1.0);
+    // Of a decal its colour, its glow and what leans it: it has no roughness.
+    PhDecorated made;
+    made.baseColor = albedo;
+    made.metalness = 0.0;
+    made.roughness = 1.0;
+    made.normal = N;
+    made.emission = surfaceEmissive(input, emissionColor.rgb, litParams.z, flags.z);
+    made.inner = 1.0;
+    made.outer = 1.0;
+    phDecorate(made, input.worldPos, ddx(input.worldPos), ddy(input.worldPos));
+    albedo = made.baseColor;
+    N = made.normal;
 
     const float open = phAmbientOcclusion(input.worldPos);
     const float lamp = phLampOcclusion(open);
@@ -364,9 +377,7 @@ float4 main(Input input) : SV_Target
     }
 
     float3 ambient = ambientColor.rgb * albedo * open;
-    float3 emissive = surfaceEmissive(input, emissionColor.rgb, litParams.z,
-                                      flags.z);
-    return float4(phFogged(ambient + Lo + emissive, input.worldPos), alpha);
+    return float4(phFogged(ambient + Lo + made.emission, input.worldPos), alpha);
 #endif
 
 #ifdef PH_SURFACE_PBR

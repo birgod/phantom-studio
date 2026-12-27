@@ -105,6 +105,27 @@ std::vector<T *> componentsIn(const PhScene3d &scene,
   return in;
 }
 
+// Every source that lights the scene, lamps and projectors alike, and the
+// decals after them, in document order but for their sortingOrder. One list, so
+// the index a source has here is the index its light has in the frame's
+// lighting and the tile it was given in the atlas.
+std::vector<PhLightSource3d *>
+lightSourcesIn(const PhScene3d &scene, const PhSceneWalks3d::Roster &roster,
+               PhScene3dRenderMode mode) {
+  auto in = componentsIn<PhLightSource3d>(scene, roster, mode);
+  std::ranges::stable_sort(in, {}, [](const PhLightSource3d *source) {
+    return std::pair(source->isDecal(), source->sortingOrder());
+  });
+  return in;
+}
+
+// A decal lights nothing.
+bool hasLight(const std::vector<PhLightRenderData> &lights) {
+  return std::ranges::any_of(lights, [](const PhLightRenderData &light) {
+    return light.kind != PhLightKind::Decal;
+  });
+}
+
 // A scene with no light at all would render black, which is never what the
 // author is looking at -- an unlit scene is one nobody has lit yet, not one
 // deliberately lit to nothing. Every DCC viewport answers this the same way:
@@ -166,7 +187,7 @@ bool collectLights(const std::vector<PhLightSource3d *> &sources,
   }
 
   const bool lamp = hasLamp(sources);
-  if (out.empty() && !lamp)
+  if (!hasLight(out) && !lamp)
     out.push_back(defaultHeadlight(cameraPosition, cameraForward));
   return lamp;
 }
@@ -190,9 +211,11 @@ void applyLightMaps(const std::vector<PhScene3dShadowAssignment> &shadows,
     if (assignment.lightIndex >= lights.size())
       continue;
     PhLightRenderData &light = lights[assignment.lightIndex];
-    light.hasCookie = true;
+    light.hasCookie = assignment.isThere;
     light.cookieTile = assignment.tile;
     light.cookieLinear = assignment.linear;
+    light.decal.normalTile = assignment.details[0];
+    light.decal.surfaceTile = assignment.details[1];
   }
 }
 
@@ -329,8 +352,8 @@ std::vector<PhLightComponent3d *> PhScene3d::lights() const {
   // Lamps only: this is the scene's light list, and a projector is reported by
   // whatever asks about projectors.
   std::vector<PhLightComponent3d *> lights;
-  for (auto *source : componentsIn<PhLightSource3d>(
-           *this, _impl->roster, PhScene3dRenderMode::Runtime))
+  for (auto *source :
+       lightSourcesIn(*this, _impl->roster, PhScene3dRenderMode::Runtime))
     if (auto *light = dynamic_cast<PhLightComponent3d *>(source))
       lights.push_back(light);
   return lights;
@@ -490,7 +513,7 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
   // they stand, and somewhere to put the image they project -- so they are
   // collected together and served together.
   const std::vector<PhLightSource3d *> sources =
-      componentsIn<PhLightSource3d>(*this, _impl->roster, mode);
+      lightSourcesIn(*this, _impl->roster, mode);
 
   // Once there is one that needs a map: it goes through all of the scene.
   std::optional<PhAABB> bounds;
@@ -511,6 +534,7 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
           next < PhFrameLighting::MaxLights && sources[i]->getLightData(data);
       requests[i].isSurface = lights[i] && phIsAreaLight(data.kind);
       requests[i].isRound = data.kind == PhLightKind::Disk;
+      requests[i].isDecal = lights[i] && data.kind == PhLightKind::Decal;
       lightIndices[i] = lights[i] ? next++ : 0;
     }
   }
@@ -533,8 +557,10 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
         requests[i].depthViews.push_back(viewProjection);
       }
     }
-    if (lights[i])
+    if (lights[i]) {
       requests[i].cookie = source->cookieTexture();
+      requests[i].details = source->detailTextures();
+    }
   }
 
   std::vector<PhLightMapPlacement> placements;
@@ -569,10 +595,12 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
       }
     }
 
-    if (placement.hasCookie) {
+    if (placement.hasCookie || requests[i].isDecal) {
       PhScene3dCookieAssignment assignment;
       assignment.lightIndex = lightIndices[i];
+      assignment.isThere = placement.hasCookie;
       assignment.tile = placement.cookieTile;
+      assignment.details = placement.detailTiles;
       assignment.linear = placement.cookieLinear;
       _impl->frameCookies.push_back(assignment);
     }
@@ -819,7 +847,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   if (!target.color || !target.depth)
     return false;
   const std::vector<PhLightSource3d *> sources =
-      componentsIn<PhLightSource3d>(*this, _impl->roster, view.mode);
+      lightSourcesIn(*this, _impl->roster, view.mode);
   std::vector<PhProjectorRenderData> projectors;
   if (view.withProjectors)
     collectProjectors(
@@ -839,7 +867,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     std::erase_if(lights, [](const PhLightRenderData &light) {
       return light.kind == PhLightKind::Projector;
     });
-    if (lights.empty() && !lamp)
+    if (!hasLight(lights) && !lamp)
       lights.push_back(
           defaultHeadlight(view.cameraPosition, view.cameraForward));
   }

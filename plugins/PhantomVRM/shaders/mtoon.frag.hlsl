@@ -164,7 +164,10 @@ float4 main(Input input) : SV_Target
     float3 lightColor = (float3)0.0;
     int first;
     PhLightWalk all = phAllLights();
-    phNextLight(all, first);
+    // A decal is among them and is no light.
+    while (phNextLight(all, first) && (int)lightDirectionKind(first).w == PH_LIGHT_DECAL)
+    {
+    }
     PhLightWalk walk = phLightsAt(input.worldPos);
     int i;
     while (phNextLight(walk, i))

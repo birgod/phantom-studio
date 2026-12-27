@@ -68,6 +68,9 @@ struct PhScene3dCookieAssignment {
   size_t lightIndex = 0;
   PhVector3f tile = PhVector3f(0.0f, 0.0f, 1.0f);
   bool linear = false; // PhLightMapPlacement::cookieLinear
+  bool isThere = true; // a decal may have its details alone
+  std::array<PhVector3f, 2> details = {PhVector3f(0.0f, 0.0f, 0.0f),
+                                       PhVector3f(0.0f, 0.0f, 0.0f)};
 };
 
 // Where a camera was at the last two moments it was drawn at.

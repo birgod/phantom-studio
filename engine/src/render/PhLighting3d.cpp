@@ -49,9 +49,12 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
   out.count[0] = static_cast<int32_t>(count);
   out.count[1] = static_cast<int32_t>((count + 31) / 32);
   out.count[2] = static_cast<int32_t>(count * sizeof(PhPackedLight));
-  for (size_t i = 0; i < count; ++i)
-    out.reaching[i / 128][i / 32 % 4] |=
-        lighting->reaching[i / 32] & (1u << (i % 32));
+  for (size_t i = 0; i < count; ++i) {
+    const uint32_t bit = lighting->reaching[i / 32] & (1u << (i % 32));
+    out.reaching[i / 128][i / 32 % 4] |= bit;
+    if (bit != 0 && lighting->lights[i].kind == PhLightKind::Decal)
+      out.gridDepths[2] = 1.0f;
+  }
   if (const PhLightGridView &grid = lighting->grid; grid.isThere) {
     out.count[3] = 1;
     std::memcpy(out.gridRows, grid.rows, sizeof(out.gridRows));

@@ -6106,6 +6106,24 @@ type Scene3d.CopyEffectorComponent3d : Component3d
   property status: Diagnostic [readonly]
   property strength: float
   property turnStep: Vector3f [°]
+type Scene3d.DecalComponent3d : LightSource3d
+  constructor()
+  property angleLimit: float [deg]
+  property baseColor: Color
+  property baseColorMap: Ref<TextureResource>
+  property baseMetalness: float
+  property colorWeight: float
+  property depthFade: float
+  property emissionColor: Color
+  property emissionLuminance: float
+  property metalnessRoughnessMap: Ref<TextureResource>
+  property normalMap: Ref<TextureResource>
+  property normalScale: float
+  property opacity: float
+  property size: Vector3f [m]
+  property sortingOrder: int
+  property specularRoughness: float
+  property surfaceWeight: float
 type Scene3d.DeformableComponent3d : Component3d
   constructor()
   property adhesion: float

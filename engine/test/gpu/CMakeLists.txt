@@ -52,6 +52,19 @@ set_target_properties(PhPbrLobesRenderTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhPbrLobesRenderTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhDecalRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhDecalRenderTest.cpp)
+
+target_link_libraries(PhDecalRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhDecalRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhDecalRenderTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhAreaLightRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAreaLightRenderTest.cpp)
 
 target_link_libraries(PhAreaLightRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

@@ -31,7 +31,32 @@ enum class PhLightKind : int32_t {
   PanoramicProjector = 4,
   // Flat surfaces that shine, see PhLightRenderData::halfAcross.
   Rectangle = 5,
-  Disk = 6
+  Disk = 6,
+  // No light: a picture that is put on what it reaches (PhDecalRenderData).
+  // Among the lights, for a shader finds what reaches a place the same way.
+  Decal = 7
+};
+
+// What a decal makes of the surfaces in its box, which PhLightRenderData's
+// frustum takes to -0.5..0.5 each way: x to the right of its picture, y up, z
+// the way it is put on. Its colour, its opacity and its picture are the light's
+// colour, intensity and cookie.
+struct PhDecalRenderData {
+  // Tiles as cookieTile is, of a normal map and of one of roughness (green) and
+  // metalness (blue). None where the extent is 0.
+  PhVector3f normalTile = PhVector3f(0.0f, 0.0f, 0.0f);
+  PhVector3f surfaceTile = PhVector3f(0.0f, 0.0f, 0.0f);
+  float normalScale = 1.0f;
+  float roughness = 0.5f;
+  float metalness = 0.0f;
+  // How much of its colour, and of its roughness and metalness, it gives.
+  float colorWeight = 1.0f;
+  float surfaceWeight = 1.0f;
+  PhColor emission = PhColor(0.0f, 0.0f, 0.0f, 1.0f); // linear, times luminance
+  // Over how much of the way from its middle to its front and back it fades.
+  float fade = 0.0f;
+  // The cosine of how far a surface may be turned away from it.
+  float cosLimit = 0.0f;
 };
 
 // How a projector's lens bends what it throws, for the shading. A rasterizer's
@@ -108,6 +133,8 @@ struct PhLightRenderData {
   // Whether the image is linear light already rather than a picture for
   // display, which shading decodes.
   bool cookieLinear = false;
+
+  PhDecalRenderData decal; // of a Decal
 
   // Shadows. Set only once a depth map has actually been rendered for this
   // light, so a light that asked for shadows but could not get a tile simply
@@ -234,7 +261,7 @@ struct PhLightUniformBlock {
   // PhFrameLighting::reaching, and its grid.
   uint32_t reaching[2][4];
   float gridRows[3][4];
-  float gridDepths[4]; // x = scale, y = offset
+  float gridDepths[4]; // x = scale, y = offset, z = 1 with a decal
 };
 static_assert(sizeof(PhLightUniformBlock) == 336,
               "PhLightUniformBlock must match LightBlock in lighting.hlsli");

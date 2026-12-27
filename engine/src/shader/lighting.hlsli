@@ -22,6 +22,8 @@
 // Flat surfaces that shine (area_light.hlsli).
 #define PH_LIGHT_RECTANGLE 5
 #define PH_LIGHT_DISK 6
+// No light: what it reaches is made another surface (decal.hlsli).
+#define PH_LIGHT_DECAL 7
 
 // A fragment shader's places, unless the including stage names its own.
 #ifndef PH_LIGHT_REG
@@ -55,7 +57,8 @@ cbuffer LightBlock : register(PH_LIGHT_REG, PH_LIGHT_SPACE)
     float4 environmentRoom[4];
     uint4 lightReaching[2]; // those that light what is drawn, a bit each
     float4 lightGridRows[3]; // the world to x, y and w of the view
-    float4 lightGridDepths;  // log2(w) * x + y is which of its depths it is in
+    float4 lightGridDepths;  // log2(w) * x + y is which of its depths it is in,
+                             // z=1 when there are decals among them
 };
 
 // Every shadow map this frame, packed into tiles of one texture. Which slot it
@@ -332,7 +335,11 @@ float3 phAreaPicture(int i, PhAreaPlace place)
     return light.rgb / max(light.a, 1e-3);
 }
 
-bool phIsAreaLight(int i) { return (int)lightDirectionKind(i).w >= PH_LIGHT_RECTANGLE; }
+bool phIsAreaLight(int i)
+{
+    const int kind = (int)lightDirectionKind(i).w;
+    return kind == PH_LIGHT_RECTANGLE || kind == PH_LIGHT_DISK;
+}
 
 // Its surface, from `worldPos`.
 PhAreaShape phAreaOf(int i, float3 worldPos)
@@ -593,6 +600,8 @@ bool phSampleLight(int i, float3 worldPos, out PhLightSample result)
     int kind = (int)lightDirectionKind(i).w;
     if (phIsAreaLight(i))
         return phSampleArea(i, worldPos, result);
+    if (kind == PH_LIGHT_DECAL)
+        return false;
     float attenuation = 1.0;
 
     if (kind == PH_LIGHT_DIRECTIONAL)

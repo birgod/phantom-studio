@@ -7,6 +7,7 @@
 #include "render/PhLighting3d.hpp"
 #include "render/PhShadowAtlas.hpp"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -36,6 +37,10 @@ struct PhLightMapSource {
   // that is a disk.
   bool isSurface = false;
   bool isRound = false;
+  // What a decal has besides the image, or null; read as they are. One is seen
+  // from afar as well, so all of its images are made smaller too.
+  std::array<PhGpuTexture *, 2> details{};
+  bool isDecal = false;
 };
 
 // Where a source's things ended up, as xy = tile origin in uv, z = its extent.
@@ -54,6 +59,9 @@ struct PhLightMapPlacement {
   // Whether the image in the tile is linear light (its source was a float
   // texture, phHoldsLinearLight) rather than a picture for display.
   bool cookieLinear = false;
+  // Of its details; an extent of 0 where there is none.
+  std::array<PhVector3f, 2> detailTiles = {PhVector3f(0.0f, 0.0f, 0.0f),
+                                           PhVector3f(0.0f, 0.0f, 0.0f)};
 };
 
 // How the baker draws the scene into a tile. The caller owns the traversal;

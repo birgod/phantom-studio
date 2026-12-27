@@ -97,7 +97,20 @@ PhPackedLight phPackLight(const PhLightRenderData &light) {
     std::memcpy(out.bendRational, light.lensBend.coeffs + 4,
                 sizeof(out.bendRational));
   }
-  if (light.castsShadows) {
+  if (light.kind == PhLightKind::Decal) {
+    // In place of a shadow and a lens (phOfDecal in decal.hlsli).
+    const PhDecalRenderData &decal = light.decal;
+    const float values[16] = {decal.normalTile.x(),  decal.normalTile.y(),
+                              decal.normalTile.z(),  decal.normalScale,
+                              decal.surfaceTile.x(), decal.surfaceTile.y(),
+                              decal.surfaceTile.z(), decal.fade,
+                              decal.colorWeight,     decal.surfaceWeight,
+                              decal.roughness,       decal.metalness,
+                              decal.emission.r,      decal.emission.g,
+                              decal.emission.b,      decal.cosLimit};
+    static_assert(sizeof(values) == sizeof(out.shadowViewProjection));
+    std::memcpy(out.shadowViewProjection, values, sizeof(values));
+  } else if (light.castsShadows) {
     std::memcpy(out.shadowViewProjection, light.shadowViewProjection.data(),
                 sizeof(out.shadowViewProjection));
     put(out.shadowTile, light.shadowTile, 1.0f);

@@ -242,6 +242,44 @@ TEST_F(PhLightMapBakerTest, OnlySourcesWithAnImageTakeACookieTile) {
       << "the source's image has nowhere to be read from";
 }
 
+// A hundred stains of one picture take one tile, and what else they show has
+// its own.
+TEST_F(PhLightMapBakerTest, OneImageHasOneTile) {
+  PhLightMapBaker baker;
+  CountingGeometry geometry;
+  auto *gpu = PhEngine::instance().findSubsystem<PhGpuServer>();
+  ASSERT_NE(gpu, nullptr);
+  ASSERT_NE(gpu->device(), nullptr);
+  std::unique_ptr<PhGpuTexture> textures[2];
+  for (auto &texture : textures) {
+    texture = gpu->device()->newTexture();
+    texture->setFormat(PhGpuTextureFormat::RGBA8);
+    texture->setSize(16, 16);
+    texture->setUsage(PhGpuTextureUsage::ColorTarget |
+                      PhGpuTextureUsage::Sampler);
+    ASSERT_TRUE(texture->create());
+  }
+  std::vector<PhLightMapSource> sources(100);
+  for (auto &source : sources) {
+    source.isDecal = true;
+    source.cookie = textures[0].get();
+  }
+  sources[7].cookie = nullptr;
+  sources[7].details = {textures[1].get(), textures[0].get()};
+  std::vector<PhLightMapPlacement> placements;
+  if (!bakeOnce(baker, sources, geometry, placements))
+    GTEST_SKIP() << "no GPU device";
+  for (size_t i = 0; i < sources.size(); ++i) {
+    EXPECT_EQ(placements[i].hasCookie, i != 7);
+    if (i != 7)
+      EXPECT_EQ(placements[i].cookieTile, placements[0].cookieTile);
+  }
+  EXPECT_FALSE(
+      tilesOverlap(placements[7].detailTiles[0], placements[0].cookieTile));
+  EXPECT_EQ(placements[7].detailTiles[1], placements[0].cookieTile);
+  EXPECT_EQ(placements[0].detailTiles[0].z(), 0.0f);
+}
+
 // Nothing casts a shadow, on the first frame there is.
 TEST_F(PhLightMapBakerTest, AnImageNeedsNoShadow) {
   PhLightMapBaker baker;

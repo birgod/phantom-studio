@@ -1,3 +1,4 @@
+#include <scene/3d/components/PhDecalComponent3d.hpp>
 #include <scene/3d/components/PhUvCameraComponent3d.hpp>
 #include "PhShaderInputNodes.hpp"
 #include "PhShaderLightNodes.hpp"
@@ -445,4 +446,38 @@ TEST_F(PhShaderLightRender, IsCustomWithoutTheCompilerToo) {
   EXPECT_EQ(shipped->program()->shading, PhShaderGraphProgram::Shading::Custom);
   material->setGraph(PhRef<PhShaderGraphResource>(shipped));
   EXPECT_EQ(between(made, picture(), 0).far, 0);
+}
+
+// ── Decals ───────────────────────────────────────────────────────────────────
+
+// One makes the surface of a graph another as it does the engine's own, and is
+// not a light to a graph that asks for each.
+TEST_F(PhShaderLightRender, ADecalLiesOnTheSurfaceOfAGraph) {
+  lamp({1.0f, 5.0f, 0.0f}, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  const PhColor own(0.7f, 0.4f, 0.2f, 1.0f), blue(0.1f, 0.2f, 0.9f, 1.0f);
+  const auto shows = [&](const PhColor &color) {
+    Drawing drawing;
+    auto *surface = drawing.add<PhShaderSurfaceNode>();
+    surface->setShading(Shading::Pbr);
+    surface->setBaseColor(color);
+    compile(drawing);
+    return middle();
+  };
+  const auto lights = [&] {
+    Drawing drawing;
+    return of(drawing, drawing.add<PhShaderLightNode>(), "color");
+  };
+  const PhVector3f bare = shows(own), want = shows(blue), light = lights();
+  EXPECT_GT((bare - want).norm(), 0.05f);
+
+  auto *node = add("Decal");
+  node->transform().setPosition({0.0f, 0.5f, 0.0f});
+  node->transform().lookAt(PhVector3f(0.0f, 0.3f, 0.0001f));
+  auto decal = std::make_shared<PhDecalComponent3d>();
+  decal->setSize({2.0f, 2.0f, 1.0f});
+  decal->setBaseColor(blue);
+  decal->setSurfaceWeight(0.0f);
+  node->addComponent(decal);
+  EXPECT_LT((shows(own) - want).norm(), 0.015f);
+  EXPECT_LT((lights() - light).norm(), 0.015f);
 }

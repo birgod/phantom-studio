@@ -15,6 +15,7 @@ float4 phShadeThrough(PhPbrSurface surface, PhSpotView view, bool isThere,
                       float3 color, float depth, float thickness,
                       float3 worldPos, float3 V, float opacity)
 {
+    surface = phDecoratedPbr(surface, worldPos);
     const float3 N = surface.normal;
     const float ior = max(surface.specularIor, 1.0);
     float4 behind;
@@ -30,7 +31,7 @@ float4 phShadeThrough(PhPbrSurface surface, PhSpotView view, bool isThere,
     const float3 left = phLeftOfLight(color, depth, thickness);
     surface.behind =
         max(behind.rgb - fogLight.rgb * cover, 0.0) / max(1.0 - cover, 1e-3) * left;
-    const float3 shaded = phFogged(phShadePbr(surface, worldPos, V), worldPos);
+    const float3 shaded = phFogged(phShadeDecorated(surface, worldPos, V), worldPos);
     // Nothing blends this: where nothing is behind, as much as comes through is
     // left open, and what is of less than full opacity has what is behind it
     // unbent.
@@ -51,7 +52,8 @@ float4 phShadeScattering(PhPbrSurface surface, PhSpotView view, bool isThere,
                          float3 color, float3 radius, float3 worldPos, float3 V,
                          float alpha)
 {
-    float3 light = phShadePbr(surface, worldPos, V);
+    surface = phDecoratedPbr(surface, worldPos);
+    float3 light = phShadeDecorated(surface, worldPos, V);
     const float inside = surface.subsurface * (1.0 - surface.metalness);
     const bool scatters = inside > 0.0;
     if (mirrorParams.w > 0.5)

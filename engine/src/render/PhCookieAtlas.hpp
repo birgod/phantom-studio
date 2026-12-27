@@ -22,8 +22,10 @@ class PhGpuSampler;
 // ratio lives in the projection matrix that decides what falls where.
 class PH_API PhCookieAtlas {
 public:
-  static constexpr uint32_t MaxCookies = 16;
+  static constexpr uint32_t MaxCookies = 64;
   static constexpr int TileSize = 1024;
+  // How often a tile is halved, where that is asked for.
+  static constexpr uint32_t SmallerLevels = 5;
 
   PhCookieAtlas();
   ~PhCookieAtlas();
@@ -32,8 +34,9 @@ public:
   PhCookieAtlas &operator=(const PhCookieAtlas &) = delete;
 
   // Size the atlas for `cookieCount` images and give up every tile. Grows to
-  // the next square that fits and never shrinks within a session.
-  bool beginFrame(uint32_t cookieCount);
+  // the next square that fits and never shrinks within a session. `smaller`:
+  // with SmallerLevels, which whoever fills it has made.
+  bool beginFrame(uint32_t cookieCount, bool smaller = false);
 
   bool allocateTile(uint32_t &tileIndex);
 

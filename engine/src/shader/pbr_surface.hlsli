@@ -15,6 +15,8 @@
 #include "fuzz.hlsli"
 #include "lighting.hlsli"
 #include "mirrored.hlsli"
+#include "normal_map.hlsli"
+#include "decal.hlsli"
 
 #if !defined(PH_IRRADIANCE_TEX_REG) || !defined(PH_IRRADIANCE_SMP_REG) || \
     !defined(PH_REFLECTION_TEX_REG) || !defined(PH_REFLECTION_SMP_REG)
@@ -154,8 +156,45 @@ float3 phSeenSurface(PhPbrSurface surface)
     return phSeenOf(surface.normal, surface.anisotropy > 0.0 ? 1.0 : surface.roughness);
 }
 
-// `V` points from the surface to the eye, normalized.
-float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
+// The surface with the decals there are at that place. Once for each, and not
+// within a branch, where neighbouring pixels may not go along.
+PhPbrSurface phDecoratedPbr(PhPbrSurface surface, float3 worldPos)
+{
+#ifdef PH_SURFACE_NO_TRIANGLES
+    // Its neighbours on screen may be somewhere else altogether.
+    const float3 across = (float3)0.0, down = (float3)0.0;
+#else
+    const float3 across = ddx(worldPos), down = ddy(worldPos);
+#endif
+    PhDecorated made;
+    made.baseColor = surface.baseColor;
+    made.metalness = surface.metalness;
+    made.roughness = surface.roughness;
+    made.normal = surface.normal;
+    made.emission = surface.emission;
+    made.inner = 1.0;
+    made.outer = 1.0;
+    phDecorate(made, worldPos, across, down);
+    surface.baseColor = made.baseColor;
+    surface.metalness = made.metalness;
+    surface.roughness = made.roughness;
+    surface.normal = made.normal;
+    surface.emission = made.emission;
+    surface.coatWeight *= made.outer;
+    surface.fuzzWeight *= made.outer;
+    surface.anisotropy *= made.outer;
+#ifdef PH_SURFACE_TRANSMISSION
+    surface.transmission *= made.inner;
+#endif
+#ifdef PH_SURFACE_SUBSURFACE
+    surface.subsurface *= made.inner;
+#endif
+    return surface;
+}
+
+// Of a surface that is decorated already. `V` points from the surface to the
+// eye, normalized.
+float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
 {
     if (mirrorParams.x == 1.0)
         return phSeenSurface(surface);
@@ -390,6 +429,11 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
     ambient += surface.behind * phSentThrough;
 #endif
     return ambient + Lo * underFuzz + fuzzTint * fuzzLight + surface.emission;
+}
+
+float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
+{
+    return phShadeDecorated(phDecoratedPbr(surface, worldPos), worldPos, V);
 }
 
 #endif // PH_PBR_SURFACE_HLSLI

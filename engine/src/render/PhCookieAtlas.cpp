@@ -7,6 +7,8 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
 
+#include <algorithm>
+
 namespace {
 
 uint32_t tilesPerSideFor(uint32_t count) {
@@ -32,7 +34,7 @@ struct PhCookieAtlas::Impl {
 PhCookieAtlas::PhCookieAtlas() : _impl(std::make_unique<Impl>()) {}
 PhCookieAtlas::~PhCookieAtlas() = default;
 
-bool PhCookieAtlas::beginFrame(uint32_t cookieCount) {
+bool PhCookieAtlas::beginFrame(uint32_t cookieCount, bool smaller) {
   _impl->allocated = 0;
 
   // One tile even when nothing projects an image: the surface shaders declare
@@ -44,8 +46,12 @@ bool PhCookieAtlas::beginFrame(uint32_t cookieCount) {
   if (side > maxSide)
     side = maxSide;
 
-  if (isValid() && side <= _impl->tilesPerSide)
+  const uint32_t levels = smaller ? 1 + SmallerLevels : 1;
+  if (isValid() && side <= _impl->tilesPerSide &&
+      levels <= _impl->texture->mipLevels())
     return true;
+  if (isValid())
+    side = std::max(side, _impl->tilesPerSide);
 
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->device())
@@ -64,7 +70,8 @@ bool PhCookieAtlas::beginFrame(uint32_t cookieCount) {
   texture->setUsage(PhGpuTextureUsage::ColorTarget |
                     PhGpuTextureUsage::Sampler);
   texture->setSize(atlasSize, atlasSize);
-  texture->setMipLevels(1);
+  texture->setMipLevels(
+      isValid() ? std::max(levels, _impl->texture->mipLevels()) : levels);
   // The baker's first blit clears the atlas to this.
   texture->setClearColor(PhColor::Transparent);
   if (!texture->create()) {

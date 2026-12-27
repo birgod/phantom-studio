@@ -1,6 +1,7 @@
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhVariantCast.hpp>
+#include <scene/3d/components/PhDecalComponent3d.hpp>
 #include "PhNormalMapTesting.hpp"
 
 // MToon drawn by the plugin as the engine loads it: its types are the
@@ -103,6 +104,26 @@ TEST_F(PhVrmMToonRender, IsShadedByTheFirstLightThatLightsIt) {
 
   lights[0]->node()->setActive(true);
   lights[0]->setAffects(2);
+  EXPECT_LT(apart(look(grey), want), 0.012f);
+}
+
+// A decal is listed with the lights and lights nothing: the one light there is
+// then still brings the shade.
+TEST_F(PhVrmMToonRender, IsShadedAsBeforeUnderADecal) {
+  // Leaning away from the light before the camera, which leaves it shade.
+  const Pose pose{"leaning", {0.0f, 0.0f, 60.0f}, {1.0f, 1.0f, 1.0f}};
+  for (auto &light : lights)
+    light->node()->setActive(false);
+  const auto look = [&](const PhColor &shade) {
+    return seen(plane(false, false, false), toon(nullptr, shade), pose);
+  };
+  const PhColor grey(0.4f, 0.4f, 0.4f, 1.0f);
+  const PhColor want = look(grey);
+  EXPECT_GT(apart(want, look(PhColor(0.0f, 0.0f, 0.0f, 1.0f))), 0.03f)
+      << "no shade to be missed";
+  auto decal = std::make_shared<PhDecalComponent3d>();
+  decal->setSize({20.0f, 20.0f, 20.0f});
+  add("Decal")->addComponent(decal);
   EXPECT_LT(apart(look(grey), want), 0.012f);
 }
 

@@ -4,6 +4,7 @@
 #include "render/PhLighting3d.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 
+#include <array>
 #include <cstdint>
 
 class PhGpuTexture;
@@ -18,6 +19,9 @@ class PhGpuTexture;
 // Collecting through the base rather than through each concrete type is what
 // lets a plugin add a light source with no change here, and is why a projector
 // set to light needs no pass of its own.
+//
+// A decal (PhDecalComponent3d) is one of them though it gives no light: it
+// wants what a projector does, its pictures where every surface finds them.
 class PH_API PhLightSource3d : public PhComponent3d {
 public:
   // Resolve against the node's world transform. False when this source cannot
@@ -47,6 +51,17 @@ public:
   // frame into the scene's cookie atlas, so a live source -- a video, a camera
   // feed -- shows its current frame.
   virtual PhGpuTexture *cookieTexture() const { return nullptr; }
+
+  // What a decal shows besides: a normal map, and one of roughness and
+  // metalness (PhDecalRenderData).
+  virtual std::array<PhGpuTexture *, 2> detailTextures() const { return {}; }
+
+  // Decals come after all lights: where there are too many, those are left out.
+  virtual bool isDecal() const { return false; }
+
+  // Lower ones first, equal ones in the tree's order: a decal lies on those
+  // before it. Of lights it makes no difference.
+  virtual int sortingOrder() const { return 0; }
 
   // Bits: it reaches the nodes in one of these layers (PhNode3d::layer), and
   // only they are in its way.
