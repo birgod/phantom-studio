@@ -2656,6 +2656,42 @@ public class Racing : PhComponent3d
   fs::remove(file, error);
 }
 
+// A script read while a build that began without it is still running waits for
+// one that has it, and is not taken for a script with no classes.
+TEST_F(PhantomDotNetTest, AScriptReadDuringABuildIsInTheNextOne) {
+  const auto sourceOf = [](const std::string &name) {
+    PhScriptModuleSource source;
+    source.id = "scripts/" + name;
+    // With a method: where a class without any is, the assembly does not say.
+    source.code =
+        "using PhantomEngine.Scene3d;\n\npublic class " + name +
+        " : PhComponent3d\n{\n    public int Value() { return 1; }\n}\n";
+    source.path =
+        (projectRoot / "assets" / "scripts" / (name + ".cs")).string();
+    return source;
+  };
+  const PhScriptModuleSource early = sourceOf("Early");
+  writeScript(early.path, early.code);
+  domain->stageModule(early);
+  ASSERT_FALSE(domain->prepareBuild(false));
+
+  // Time for the build to have listed its files. Too little and it takes the
+  // second script along: the test then passes without having tested anything.
+  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+  const PhScriptModuleSource late = sourceOf("Late");
+  writeScript(late.path, late.code);
+  const PhScriptModuleResult result = domain->loadModule(late);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  ASSERT_EQ(result.classes.size(), 1u);
+  EXPECT_EQ(result.classes[0].name, "Late");
+
+  std::error_code error;
+  for (const PhScriptModuleSource *source : {&early, &late}) {
+    domain->unloadModule(source->id);
+    fs::remove(source->path, error);
+  }
+}
+
 // A build records what it was made from by content, so where no SDK is -- an
 // export -- the assembly that came with the project is known to be of the
 // scripts there, wherever the project was built. Another script is not.

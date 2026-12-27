@@ -1,12 +1,18 @@
 #include "scripting/PhScriptLibraryProject.hpp"
 
+#include "scripting/PhScriptLibraryDomain.hpp"
+
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iterator>
+#include <memory>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -171,4 +177,42 @@ TEST_F(PhScriptLibraryProjectTest, APackageComesBackFromTheRecordAsItWas) {
   EXPECT_EQ(project.fetchedPackages(), packages);
   project.clearFetched();
   EXPECT_TRUE(project.fetchedText().empty());
+}
+
+// A script read while a build that began without it is still running waits for
+// one that has it, rather than taking that build's answer for its own.
+TEST_F(PhScriptLibraryProjectTest, AScriptReadDuringABuildIsInTheNextOne) {
+  // Its answer is how many scripts it was given.
+  class Counting : public FakeProject {
+  public:
+    using FakeProject::FakeProject;
+    BuildResult build() override {
+      const size_t scripts = scriptsUnder(assetRoot()).size();
+      if (++builds == 1)
+        go.get_future().wait();
+      return {.diagnostic = std::to_string(scripts)};
+    }
+    std::atomic<int> builds = 0;
+    std::promise<void> go;
+  };
+  auto owned = std::make_unique<Counting>(root);
+  Counting &project = *owned;
+  PhScriptLibraryDomain domain(std::move(owned));
+  const auto scriptOf = [&](const std::string &name) {
+    PhScriptModuleSource source;
+    source.id = name;
+    source.code = name;
+    source.path = (root / "assets" / (name + ".fk")).string();
+    write(source.path, source.code);
+    return source;
+  };
+  domain.stageModule(scriptOf("early"));
+  ASSERT_FALSE(domain.prepareBuild(false));
+  while (project.builds == 0)
+    std::this_thread::yield();
+  const PhScriptModuleSource late = scriptOf("late");
+  project.go.set_value();
+  // With the one there from the start.
+  EXPECT_EQ(domain.loadModule(late).diagnostic, "3");
+  EXPECT_EQ(project.builds, 2);
 }

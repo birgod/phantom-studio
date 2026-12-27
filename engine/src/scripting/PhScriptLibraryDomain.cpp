@@ -197,7 +197,12 @@ PhScriptLibraryDomain::loadModule(const PhScriptModuleSource &source) {
   // Whoever calls this directly -- dropping a script on a node, opening one --
   // asked for the answer now, so a build it needs is waited for. The polling
   // path has already had prepareBuild() return true by the time it gets here.
+  // A build already under way began without what was staged since: it is waited
+  // for, and then the one that has it.
+  const bool older = _building.valid() && _dirty;
   prepareBuild(true);
+  if (older)
+    prepareBuild(true);
 
   if (!_lastDiagnostic.empty()) {
     PhScriptModuleResult failed = PhScriptModuleResult::fail(_lastDiagnostic);
