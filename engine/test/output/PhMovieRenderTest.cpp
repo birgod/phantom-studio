@@ -7,6 +7,7 @@
 #include "codec/image/impl/PhExrWriter.hpp"
 #include "codec/movie/impl/PhImageSequenceCodec.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhPointCloud.hpp"
 #include "core/PhPrimitiveMesh3d.hpp"
 #include "core/PhShowClock.hpp"
 #include "gpu/PhGpuServer.hpp"
@@ -18,6 +19,7 @@
 #include "render/PhPictureSample.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
+#include "resource/3d/PhPointCloudResource.hpp"
 #include "resource/3d/PhUnlitMaterial3dResource.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/audio/PhAudioClipResource.hpp"
@@ -36,6 +38,7 @@
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshCopiesComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
+#include "scene/3d/components/PhPointCloudRendererComponent3d.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
@@ -1231,6 +1234,122 @@ TEST_F(PhMovieRenderTest, EachThingHasItsShareOfAPoint) {
       EXPECT_LT(worst, 0.01);
       scenes.unregisterScene(kRoom);
     }
+}
+
+// Points are a thing as well, each as big as it is in the picture: in pixels,
+// round, in metres, as cubes; behind another, and in front of it.
+TEST_F(PhMovieRenderTest, ACloudOfPointsIsAThing) {
+  constexpr const char *kRoom = "scenes/room.scene";
+  bool isFirst = true;
+  for (const int samples : {1, 16}) {
+    SCOPED_TRACE(samples);
+    if (!std::exchange(isFirst, false)) {
+      TearDown();
+      SetUp();
+    }
+    auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+    auto room = std::make_shared<PhScene3d>();
+    room->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    const auto add = [&](const std::string &name, const PhVector3f &at) {
+      auto *node = room->rootNode()->createChild(name);
+      node->transform().setPosition(at);
+      return node;
+    };
+    auto *eye = add("Eye", {0.0f, 0.0f, -4.0f});
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    camera->setAntiAliasing(PhCameraComponent3d::AntiAliasing::None);
+    eye->addComponent(camera);
+    eye->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
+
+    const auto cloud = [&](const std::string &name, const PhVector3f &at,
+                           PhPointShape shape, PhPointSizeUnit unit, float size,
+                           const PhColor &color) {
+      std::vector<PhPointCloud::Point> points;
+      for (int i = 0; i < 9; ++i)
+        points.push_back(
+            {PhVector3f(float(i % 3 - 1) * 0.43f, float(i / 3 - 1) * 0.41f,
+                        float(i) * 0.02f),
+             PhColor::White, 0});
+      PhPointCloud all;
+      all.setPoints(points);
+      auto resource = std::make_shared<PhPointCloudResource>();
+      resource->setPointCloud(std::move(all));
+      auto by = std::make_shared<PhPointCloudRendererComponent3d>();
+      by->setPointCloud(resource);
+      by->setColorMode(PhPointCloudColorMode::Constant);
+      by->setConstantColor(color);
+      by->setPointShape(shape);
+      by->setSizeUnit(unit);
+      by->setPointSize(size);
+      add(name, at)->addComponent(by);
+    };
+    const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), green(0.0f, 1.0f, 0.0f, 1.0f);
+    cloud("Red", {-0.7f, 0.5f, 0.0f}, PhPointShape::Round,
+          PhPointSizeUnit::Pixels, 7.0f, red);
+    cloud("Green", {-0.6f, 0.4f, 0.3f}, PhPointShape::Square,
+          PhPointSizeUnit::Metres, 0.25f, green);
+    cloud("Red", {0.6f, -0.5f, 0.0f}, PhPointShape::Round,
+          PhPointSizeUnit::Metres, 0.3f, red);
+    // Between the points of the last one: before some, behind others.
+    auto *wall = add("Green", {0.6f, -0.5f, 0.09f});
+    auto shape = std::make_shared<PhMeshComponent3d>();
+    shape->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeBoxGeometry(1.1f, 1.1f, 0.01f))));
+    wall->addComponent(shape);
+    auto look = std::make_shared<PhUnlitMaterial3dResource>();
+    look->setBaseColor(green);
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, look);
+    wall->addComponent(renderer);
+    cloud("Cubes", {0.7f, 0.8f, 0.0f}, PhPointShape::Cube,
+          PhPointSizeUnit::Pixels, 0.3f, PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+
+    ASSERT_TRUE(scenes.registerScene(kRoom, room));
+    settings.scenes = {kRoom};
+    settings.width = settings.height = kSize;
+    settings.samples = samples;
+    settings.duration = 0.1;
+    settings.passes = true;
+    codec->isDeep = codec->light = true;
+    const PhDiagnostic result = phRenderMovie(settings);
+    ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+    const Written &written = codec->written;
+    auto names = written.names;
+    std::ranges::sort(names);
+    ASSERT_EQ(names, (std::vector<std::string>{"Cubes", "Green", "Red"}));
+    const auto *halves =
+        reinterpret_cast<const uint16_t *>(written.frames.back().data());
+    double whole = 0.0;
+    for (size_t i = 0; i < size_t(kSize) * kSize; ++i)
+      whole = std::max(whole, double(phHalfToFloat(halves[i * 4])));
+    int seen[3] = {};
+    double worst = 0.0;
+    for (size_t i = 0; i < size_t(kSize) * kSize; ++i) {
+      double there[3] = {}; // red, green, cubes
+      for (int rank = 0; rank < PhMoviePasses::MostThings; ++rank) {
+        const auto [thing, count] =
+            written.shares[i * PhMoviePasses::MostThings + rank];
+        if (thing == 0)
+          continue;
+        const std::string &name = written.names.at(thing - 1);
+        there[name == "Red"     ? 0
+              : name == "Green" ? 1
+                                : 2] += double(count) / samples;
+      }
+      for (int channel = 0; channel < 2; ++channel)
+        worst = std::max(
+            worst, std::abs(phHalfToFloat(halves[i * 4 + channel]) / whole -
+                            there[channel]));
+      // The sides of a cube are not as bright as each other.
+      EXPECT_EQ(there[2] > 0.0, phHalfToFloat(halves[i * 4 + 2]) > 0.0f) << i;
+      for (int which = 0; which < 3; ++which)
+        seen[which] += there[which] == 1.0;
+    }
+    for (const int points : seen)
+      EXPECT_GT(points, 50);
+    EXPECT_LT(worst, 0.01);
+    scenes.unregisterScene(kRoom);
+  }
 }
 
 // Both eyes' pictures make one frame; the depth of two places does not.

@@ -80,6 +80,12 @@ struct PhDepthRender3dContext {
   bool forView = false;
   // Only what is in one of them (PhNode3d::shownLayers).
   uint32_t layers = 0xffffffffu;
+  // How big what it is drawn into is, in pixels.
+  float width = 0.0f;
+  float height = 0.0f;
+  // To tell the things of a view apart (PhViewPasses::mark): what stops no
+  // light is in it as well.
+  bool forMarks = false;
 };
 
 // Context for PhComponent3d::render3d. Bundles the command buffer and the

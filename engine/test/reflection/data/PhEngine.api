@@ -6848,6 +6848,7 @@ type Scene3d.PhysicsWorldComponent3d : Component3d
   property substeps: int
 type Scene3d.PointCloudRendererComponent3d : Component3d
   constructor()
+  property castShadows: bool
   property colorMode: ColorMode
   property constantColor: Color
   property eyeDome: float
@@ -7046,6 +7047,7 @@ type Scene3d.SensorComponent3d : Component3d
   constructor()
   method sensorOptions() -> string
   property actuatorSize: float
+  property castShadows: bool
   property colorMode: ColorMode
   property constantColor: Color
   property device: Ref<SensorSourceResource>

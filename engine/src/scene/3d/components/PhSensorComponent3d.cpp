@@ -1,8 +1,10 @@
 #include "scene/3d/components/PhSensorComponent3d.hpp"
 
+#include "core/PhHash.hpp"
 #include "core/PhMesh3d.hpp"
 #include "device/actuator/PhActuatorGlyph.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhMeshDepth.hpp"
 #include "render/PhPrimitiveBatch.hpp"
 #include "resource/3d/PhLitMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
@@ -73,6 +75,7 @@ struct PhSensorComponent3d::Impl {
   bool showActuators = true;
   float actuatorSize = 0.05f;
   PhPointCloudDraw3d::Style style;
+  bool castShadows = false;
 
   // Rebuilt when the device or its set of sensors changes.
   std::vector<Visual> visuals;
@@ -232,6 +235,14 @@ PH_SENSOR_STYLE_VALUE(float, EyeDomeRadius, eyeDomeRadius, eyeDomeRadius,
                       std::clamp(given, 0.5f, 8.0f))
 #undef PH_SENSOR_STYLE_VALUE
 
+bool PhSensorComponent3d::castShadows() const { return _impl->castShadows; }
+void PhSensorComponent3d::setCastShadows(bool castShadows) {
+  if (_impl->castShadows == castShadows)
+    return;
+  _impl->castShadows = castShadows;
+  notifyPropertyChanged("castShadows");
+}
+
 PhPointCloudColorMode PhSensorComponent3d::colorMode() const {
   return _impl->style.colorMode;
 }
@@ -333,6 +344,63 @@ void PhSensorComponent3d::render3d(const PhRender3dContext &context) {
     if (visual.mesh && context.pass == PhRender3dPass::Opaque)
       renderSurface(context, *visual.mesh, world * Impl::sensorToNode(visual));
   }
+}
+
+void PhSensorComponent3d::renderDepth3d(const PhDepthRender3dContext &context) {
+  if (!_impl->showPoints || !node() ||
+      (!_impl->castShadows && !context.forMarks))
+    return;
+  const PhMatrix4f world = node()->worldMatrix();
+  for (const auto &visual : _impl->visuals) {
+    const PhMatrix4f model = world * Impl::sensorToNode(visual);
+    if (visual.cloud)
+      _impl->draw.drawDepth(context, *visual.cloud, model, _impl->style);
+    if (visual.mesh)
+      phDrawMeshDepth(
+          context.commandBuffer, visual.mesh->view(), context.viewProjection,
+          model, [](size_t) { return nullptr; }, context.time, context.forView);
+  }
+}
+
+uint64_t PhSensorComponent3d::depthSignature() const {
+  if (!_impl->castShadows || !_impl->showPoints || !node())
+    return 0;
+  const PhMatrix4f world = node()->worldMatrix();
+  uint64_t signature = 0;
+  for (const auto &visual : _impl->visuals) {
+    const PhMatrix4f model = world * Impl::sensorToNode(visual);
+    if (visual.cloud)
+      PhHash::combine(signature, PhPointCloudDraw3d::depthSignature(
+                                     *visual.cloud, model, _impl->style));
+    if (visual.mesh) {
+      PhHash::combine(signature,
+                      reinterpret_cast<uintptr_t>(visual.mesh.get()));
+      PhHash::combine(signature, visual.mesh->version());
+      PhHash::combineFloats(signature, model.data(), 16);
+    }
+  }
+  return signature;
+}
+
+PhAABB PhSensorComponent3d::worldBounds() const {
+  PhAABB bounds;
+  if (!_impl->castShadows || !_impl->showPoints || !node())
+    return bounds;
+  const PhMatrix4f world = node()->worldMatrix();
+  const auto take = [&](const PhAABB &box) {
+    if (!box.isValid())
+      return;
+    bounds.expand(box.min);
+    bounds.expand(box.max);
+  };
+  for (const auto &visual : _impl->visuals) {
+    const PhMatrix4f model = world * Impl::sensorToNode(visual);
+    if (visual.cloud)
+      take(PhPointCloudDraw3d::worldBounds(*visual.cloud, model, _impl->style));
+    if (visual.mesh && visual.mesh->localBounds().isValid())
+      take(visual.mesh->localBounds().transformed(model));
+  }
+  return bounds;
 }
 
 void PhSensorComponent3d::renderSurface(const PhRender3dContext &context,
@@ -506,6 +574,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Square, round, or a cube point size metres a side whatever the "
             "size unit: voxel centres drawn as the voxels.")
+      .property("castShadows", &PhSensorComponent3d::castShadows,
+                &PhSensorComponent3d::setCastShadows)
+      .meta(PhMeta::Description,
+            "The points and surfaces stop light. A size in pixels is in those "
+            "of the shadow map: give one in metres for a closed shadow.")
       .property("eyeDome", &PhSensorComponent3d::eyeDome,
                 &PhSensorComponent3d::setEyeDome)
       .meta(PhMeta::Min, 0.0)

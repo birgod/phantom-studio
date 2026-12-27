@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "math/PhAABB.hpp"
 #include "math/PhMatrix.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/3d/PhComponent3d.hpp"
@@ -57,6 +58,18 @@ public:
   // objects cannot be made.
   void draw(const PhRender3dContext &context, PhPointCloudResource &cloud,
             const PhMatrix4f &model, const Style &style);
+
+  // Its depth, as big as draw() has it: a size in pixels is in those of the
+  // map. What is mostly seen through is not in it.
+  void drawDepth(const PhDepthRender3dContext &context,
+                 PhPointCloudResource &cloud, const PhMatrix4f &model,
+                 const Style &style);
+  // Of all that drawDepth() draws (PhComponent3d::depthSignature).
+  static uint64_t depthSignature(const PhPointCloudResource &cloud,
+                                 const PhMatrix4f &model, const Style &style);
+  // Where in the world that is.
+  static PhAABB worldBounds(const PhPointCloudResource &cloud,
+                            const PhMatrix4f &model, const Style &style);
 
   // Let the GPU objects go (a component's onStop); the next draw remakes them.
   void release();

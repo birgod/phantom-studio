@@ -107,6 +107,7 @@ ph_compile_shaders(PhEngineShaders
         "mesh_motion_bent.vert|mesh_motion.vert.hlsl|PH_BENT"
         "mesh_motion.frag|mesh_motion.frag.hlsl|"
         "projector_depth.frag|projector_depth.frag.hlsl|"
+        "point_cloud_depth.frag|point_cloud.frag.hlsl|PH_DEPTH"
         "projector_depth_cutout.vert|projector_depth.vert.hlsl|PH_CUTOUT"
         "projector_depth_placed.vert|projector_depth.vert.hlsl|PH_PLACED"
         "projector_depth_cutout_placed.vert|projector_depth.vert.hlsl|PH_CUTOUT PH_PLACED"

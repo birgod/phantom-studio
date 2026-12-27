@@ -252,7 +252,8 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
     scissor.h = tileSize;
     commandBuffer.setScissor(scissor);
 
-    geometry.drawDepth(commandBuffer, request.viewProjection, request.layers);
+    geometry.drawDepth(commandBuffer, request.viewProjection, request.layers,
+                       tileSize);
     commandBuffer.endRenderPass();
   }
 

@@ -6,6 +6,7 @@
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/3d/PhPointCloudResource.hpp>
 #include <resource/3d/PhSkin3dResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
@@ -15,11 +16,13 @@
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhPointCloudRendererComponent3d.hpp>
 #include <scene/3d/components/PhProjectorComponent3d.hpp>
 #include <scene/3d/components/PhSkinComponent3d.hpp>
 
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <memory>
 #include <mutex>
 #include <numbers>
@@ -404,6 +407,63 @@ TEST_F(PhShadowRender, AProjectorAndAShadowShareTheAtlas) {
 }
 
 // ── Reuse ────────────────────────────────────────────────────────────────────
+
+// Points are in the way of light where they are asked to be: of any shape, for
+// a sun too, which has to reach up to them, and as they are now.
+TEST_F(PhShadowRender, PointsCastAShadowWhereAskedTo) {
+  using Light = PhLightComponent3d::LightType;
+  for (const Light type : {Light::Spot, Light::Directional})
+    for (const PhPointShape shape :
+         {PhPointShape::Square, PhPointShape::Round, PhPointShape::Cube}) {
+      SCOPED_TRACE(std::format("light {} shape {}", int(type), int(shape)));
+      ShadowSceneFixture fixture(type);
+      if (type == Light::Directional)
+        fixture.light->setIntensity(0.5f);
+      fixture.blockerNode->setActive(false);
+      const auto sheet = [](float x) {
+        std::vector<PhPointCloud::Point> points;
+        for (int i = -20; i <= 20; ++i)
+          for (int j = -20; j <= 20; ++j)
+            points.push_back(
+                {PhVector3f(x + float(i) * 0.05f, 2.0f, float(j) * 0.05f),
+                 PhColor::White, 0});
+        PhPointCloud cloud;
+        cloud.setPoints(points);
+        return cloud;
+      };
+      auto cloud = std::make_shared<PhPointCloudResource>();
+      cloud->setPointCloud(sheet(0.0f));
+      auto points = std::make_shared<PhPointCloudRendererComponent3d>();
+      points->setPointCloud(cloud);
+      points->setPointShape(shape);
+      points->setSizeUnit(PhPointSizeUnit::Metres);
+      points->setPointSize(0.08f);
+      fixture.scene.rootNode()->createChild("Cloud")->addComponent(points);
+
+      PhColor under, beside;
+      if (!sampleFloor(fixture.scene, under, beside))
+        GTEST_SKIP() << "offscreen render unavailable";
+      ASSERT_GT(beside.r, 0.2f);
+      EXPECT_GT(under.r, beside.r * 0.8f) << "it was not asked to";
+      EXPECT_EQ(points->depthSignature(), 0u);
+      points->setCastShadows(true);
+      ASSERT_TRUE(sampleFloor(fixture.scene, under, beside));
+      EXPECT_LT(under.r, beside.r * 0.5f);
+      // Mostly seen through.
+      points->setColorMode(PhPointCloudColorMode::Constant);
+      points->setConstantColor(PhColor(1.0f, 1.0f, 1.0f, 0.3f));
+      ASSERT_TRUE(sampleFloor(fixture.scene, under, beside));
+      EXPECT_GT(under.r, beside.r * 0.8f);
+      points->setConstantColor(PhColor::White);
+      // Others in their place, by the very next picture.
+      cloud->setPointCloud(sheet(8.0f));
+      ASSERT_TRUE(sampleFloor(fixture.scene, under, beside));
+      EXPECT_GT(under.r, beside.r * 0.8f) << "the shadow of those before";
+      cloud->setPointCloud(sheet(0.0f));
+      ASSERT_TRUE(sampleFloor(fixture.scene, under, beside));
+      EXPECT_LT(under.r, beside.r * 0.5f);
+    }
+}
 
 // The maps depend on the geometry and on where the light stands, not on the
 // camera looking at the result. Rendering the same still scene again must not

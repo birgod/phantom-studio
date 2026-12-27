@@ -24,7 +24,29 @@ struct PhPointCloudRendererComponent3d::Impl {
   float minIntensity = 0.0f;
   float maxIntensity = 1.0f;
   float pickRadius = 0.05f;
+  bool castShadows = false;
+
+  PhPointCloudDraw3d::Style style() const {
+    PhPointCloudDraw3d::Style style;
+    style.colorMode = colorMode;
+    style.constantColor = constantColor;
+    style.pointSize = pointSize;
+    style.sizeUnit = sizeUnit;
+    style.shape = shape;
+    style.eyeDome = eyeDome;
+    style.eyeDomeRadius = eyeDomeRadius;
+    style.minIntensity = minIntensity;
+    style.maxIntensity = maxIntensity;
+    return style;
+  }
 };
+
+namespace {
+PhMatrix4f modelOf(const PhComponent3d &component) {
+  return component.node() ? component.node()->worldMatrix()
+                          : PhMatrix4f::Identity();
+}
+} // namespace
 
 PhPointCloudRendererComponent3d::PhPointCloudRendererComponent3d()
     : _impl(std::make_unique<Impl>()) {}
@@ -141,19 +163,41 @@ void PhPointCloudRendererComponent3d::render3d(
   auto *resource = _impl->pointCloud.get();
   if (!resource)
     return;
-  PhPointCloudDraw3d::Style style;
-  style.colorMode = _impl->colorMode;
-  style.constantColor = _impl->constantColor;
-  style.pointSize = _impl->pointSize;
-  style.sizeUnit = _impl->sizeUnit;
-  style.shape = _impl->shape;
-  style.eyeDome = _impl->eyeDome;
-  style.eyeDomeRadius = _impl->eyeDomeRadius;
-  style.minIntensity = _impl->minIntensity;
-  style.maxIntensity = _impl->maxIntensity;
-  _impl->draw.draw(context, *resource,
-                   node() ? node()->worldMatrix() : PhMatrix4f::Identity(),
-                   style);
+  _impl->draw.draw(context, *resource, modelOf(*this), _impl->style());
+}
+
+void PhPointCloudRendererComponent3d::setCastShadows(bool castShadows) {
+  if (_impl->castShadows == castShadows)
+    return;
+  _impl->castShadows = castShadows;
+  notifyPropertyChanged("castShadows");
+}
+
+bool PhPointCloudRendererComponent3d::castShadows() const {
+  return _impl->castShadows;
+}
+
+void PhPointCloudRendererComponent3d::renderDepth3d(
+    const PhDepthRender3dContext &context) {
+  if (auto *resource = _impl->pointCloud.get();
+      resource && (_impl->castShadows || context.forMarks))
+    _impl->draw.drawDepth(context, *resource, modelOf(*this), _impl->style());
+}
+
+uint64_t PhPointCloudRendererComponent3d::depthSignature() const {
+  const auto *resource = _impl->pointCloud.get();
+  return resource && _impl->castShadows
+             ? PhPointCloudDraw3d::depthSignature(*resource, modelOf(*this),
+                                                  _impl->style())
+             : 0;
+}
+
+PhAABB PhPointCloudRendererComponent3d::worldBounds() const {
+  const auto *resource = _impl->pointCloud.get();
+  return resource && _impl->castShadows
+             ? PhPointCloudDraw3d::worldBounds(*resource, modelOf(*this),
+                                               _impl->style())
+             : PhAABB();
 }
 
 float PhPointCloudRendererComponent3d::pick(
@@ -266,6 +310,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Square, round, or a cube point size metres a side whatever the "
             "size unit: voxel centres drawn as the voxels.")
+      .property("castShadows", &PhPointCloudRendererComponent3d::castShadows,
+                &PhPointCloudRendererComponent3d::setCastShadows)
+      .meta(PhMeta::Description,
+            "The points stop light. A size in pixels is in those of the shadow "
+            "map: give one in metres for a closed shadow.")
       .property("eyeDome", &PhPointCloudRendererComponent3d::eyeDome,
                 &PhPointCloudRendererComponent3d::setEyeDome)
       .meta(PhMeta::Min, 0.0)

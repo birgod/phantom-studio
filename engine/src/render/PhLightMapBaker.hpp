@@ -71,9 +71,11 @@ public:
   virtual ~PhDepthDrawSink() = default;
 
   // Draw everything that occludes in one of `layers`, seen through
-  // `viewProjection`, into the pass the baker has already opened.
+  // `viewProjection`, into the pass the baker has already opened, `size` pixels
+  // across and down.
   virtual void drawDepth(PhGpuCommandBuffer &commandBuffer,
-                         const PhMatrix4f &viewProjection, uint32_t layers) = 0;
+                         const PhMatrix4f &viewProjection, uint32_t layers,
+                         int size) = 0;
 
   // A hash of exactly what drawDepth would rasterize. The baker skips the whole
   // pass when this and the viewpoints are unchanged, so it has to mirror the

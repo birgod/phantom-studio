@@ -45,7 +45,8 @@ bool PhLightMapBakerTest::_engineReady = false;
 // without building one.
 class CountingGeometry : public PhDepthDrawSink {
 public:
-  void drawDepth(PhGpuCommandBuffer &, const PhMatrix4f &, uint32_t) override {
+  void drawDepth(PhGpuCommandBuffer &, const PhMatrix4f &, uint32_t,
+                 int) override {
     ++draws;
   }
   uint64_t geometrySignature(uint32_t) const override { return signature; }

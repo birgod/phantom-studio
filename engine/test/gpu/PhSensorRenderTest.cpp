@@ -1,13 +1,19 @@
 #include <PhEngine.hpp>
 #include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhTsdfVolume.hpp>
 #include <device/depthcamera/PhDepthCamera.hpp>
 #include <device/sensor/PhTrackedObjects.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/device/PhSensorSourceResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhParticleComponent3d.hpp>
 #include <scene/3d/components/PhSensorComponent3d.hpp>
 #include <scene/PhSceneCapture.hpp>
@@ -283,6 +289,73 @@ TEST_F(PhSensorRender, ASurfaceFacesWhereItWasSeenFrom) {
   for (int channel = 0; channel < 3; ++channel)
     EXPECT_NEAR(back[channel], front[channel], 3) << channel;
   sensor->unloadNode();
+}
+
+// What it measured stands between a sun and a wall beyond: the wall is dark
+// where the points or the surface are asked to stop light, and only then.
+TEST_F(PhSensorRender, WhatItMeasuresCastsAShadowWhereAskedTo) {
+  auto camera = std::make_shared<WallCamera>();
+  camera->publish();
+  for (const std::shared_ptr<PhSensorSourceResource> &source :
+       {std::shared_ptr<PhSensorSourceResource>(camera),
+        std::shared_ptr<PhSensorSourceResource>(
+            std::make_shared<SurfaceSource>())}) {
+    SCOPED_TRACE(source == camera ? "points" : "surface");
+    PhScene3d scene;
+    scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    auto sensor = std::make_shared<PhSensorComponent3d>();
+    sensor->setDevice(source);
+    sensor->setStride(1);
+    sensor->setSizeUnit(PhPointSizeUnit::Metres);
+    sensor->setPointSize(0.06f);
+    scene.rootNode()->createChild("Sensor")->addComponent(sensor);
+    sensor->loadNode();
+    sensor->updateNodeContent();
+
+    auto *wall = scene.rootNode()->createChild("Wall");
+    wall->transform().setPosition({0.0f, 0.0f, 3.0f});
+    auto shape = std::make_shared<PhMeshComponent3d>();
+    shape->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeBoxGeometry(2.0f, 2.0f, 0.1f))));
+    wall->addComponent(shape);
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, std::make_shared<PhPbrMaterial3dResource>());
+    wall->addComponent(renderer);
+    auto *sun = scene.rootNode()->createChild("Sun");
+    sun->transform().setPosition({0.0f, 0.0f, -1.0f});
+    sun->transform().lookAt(PhVector3f(0.0f, 0.0f, 3.0f));
+    auto light = std::make_shared<PhLightComponent3d>();
+    light->setLightType(PhLightComponent3d::LightType::Directional);
+    light->setCastShadows(true);
+    sun->addComponent(light);
+
+    // From between them.
+    const auto brightness = [&] {
+      PhSceneCaptureRequest request;
+      request.position = PhVector3f(0.0f, 0.0f, 2.2f);
+      request.target = PhVector3f(0.0f, 0.0f, 3.0f);
+      request.fieldOfView = 60.0f;
+      request.size = 64;
+      const auto result = PhSceneCapture::capture(scene, request, {});
+      EXPECT_TRUE(result.image) << result.error;
+      if (!result.image)
+        return -1;
+      const PhImage &image = *result.image;
+      return int(
+          image
+              .data()[(image.height() / 2 * image.width() + image.width() / 2) *
+                          4 +
+                      1]);
+    };
+    const int lit = brightness();
+    EXPECT_GT(lit, 60);
+    EXPECT_EQ(sensor->depthSignature(), 0u);
+    sensor->setCastShadows(true);
+    EXPECT_LT(brightness(), lit / 3);
+    sensor->setShowPoints(false);
+    EXPECT_NEAR(brightness(), lit, 2);
+    sensor->unloadNode();
+  }
 }
 
 namespace {

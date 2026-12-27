@@ -486,13 +486,15 @@ public:
       : _scene(scene), _mode(mode) {}
 
   void drawDepth(PhGpuCommandBuffer &commandBuffer,
-                 const PhMatrix4f &viewProjection, uint32_t layers) override {
+                 const PhMatrix4f &viewProjection, uint32_t layers,
+                 int size) override {
     const PhRender3dMode depthMode = _mode == PhScene3dRenderMode::Editor
                                          ? PhRender3dMode::Editor
                                          : PhRender3dMode::Runtime;
     PhDepthRender3dContext ctx{commandBuffer, viewProjection, depthMode,
                                _scene.contentTime()};
     ctx.layers = layers;
+    ctx.width = ctx.height = static_cast<float>(size);
     _scene.renderDepthNode(_scene.rootNode(), ctx);
   }
 
@@ -1098,6 +1100,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
                                        context.mode, context.time};
           depth.forView = true;
           depth.layers = view.layers;
+          depth.width = viewport.w;
+          depth.height = viewport.h;
           renderDepthNode(rootNode(), depth);
         });
     lighting.occlusion = _impl->ambientOcclusion->data();
@@ -1293,6 +1297,9 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
                                    context.mode, context.time};
       alone.forView = true;
       alone.layers = view.layers;
+      alone.width = viewport.w;
+      alone.height = viewport.h;
+      alone.forMarks = true;
       view.passes->mark(
           commandBuffer, view.viewProjection, view.cameraPosition,
           static_cast<int>(viewport.w), static_cast<int>(viewport.h), names,

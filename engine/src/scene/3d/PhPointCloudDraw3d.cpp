@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "core/PhByteArray.hpp"
+#include "core/PhHash.hpp"
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
@@ -10,12 +11,14 @@
 #include "gpu/PhGpuShader.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhGpuPoints.hpp"
+#include "render/PhMeshDepth.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "resource/3d/PhPointCloudResource.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <optional>
 
 namespace {
 
@@ -34,21 +37,26 @@ static_assert(sizeof(PointCloudUniform) == 128);
 } // namespace
 
 struct PhPointCloudDraw3d::Impl {
-  // One per layout of the points (PhPointLayout), as all below.
-  std::unique_ptr<PhGpuShader> gpuShaders[2];
+  // One per layout of the points (PhPointLayout), as all below: of the colours,
+  // of the depth alone.
+  std::unique_ptr<PhGpuShader> gpuShaders[2][2];
   // How one point is drawn: a vertex of a point list, the four of a square's
   // strip, or the 36 of a cube's triangles.
   enum Form { Points, Squares, Cubes };
 
   // One per sample count of the pass drawn in (indexed by PhGpuSampleCount)
-  // and form.
-  std::shared_ptr<PhGpuPipeline> pipelines[2][4][3];
+  // and form; the last ones into a depth map.
+  static constexpr size_t kDepth = 4;
+  std::shared_ptr<PhGpuPipeline> pipelines[2][kDepth + 1][3];
 
+  // Of no sample count, into a depth map.
   PhGpuPipeline *ensurePipeline(PhPointLayout layout,
-                                PhGpuSampleCount sampleCount, Form form) {
+                                std::optional<PhGpuSampleCount> sampleCount,
+                                Form form) {
     const bool full = layout == PhPointLayout::Full;
-    auto &gpuShader = gpuShaders[full];
-    auto &slot = pipelines[full][static_cast<size_t>(sampleCount)][form];
+    auto &gpuShader = gpuShaders[full][!sampleCount];
+    auto &slot = pipelines[full][sampleCount ? static_cast<size_t>(*sampleCount)
+                                             : kDepth][form];
     if (slot)
       return slot.get();
 
@@ -63,7 +71,8 @@ struct PhPointCloudDraw3d::Impl {
               full ? "exe://shader/point_cloud_full.vert.spv"
                    : "exe://shader/point_cloud.vert.spv") ||
           !shader->loadFragmentBytecodeFromFile(
-              "exe://shader/point_cloud.frag.spv"))
+              sampleCount ? "exe://shader/point_cloud.frag.spv"
+                          : "exe://shader/point_cloud_depth.frag.spv"))
         return nullptr;
       shader->setVertexUniformBufferCount(1);
       shader->setFragmentUniformBufferCount(0);
@@ -102,16 +111,20 @@ struct PhPointCloudDraw3d::Impl {
       attribute(PhGpuVertexFormat::Float, offsetof(GpuPoint, intensity));
     }
 
-    desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
-    desc.sampleCount = sampleCount;
+    desc.sampleCount = sampleCount.value_or(PhGpuSampleCount::Count1);
     desc.depthTestEnable = true;
     desc.depthWriteEnable = true;
     desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
-    desc.blendEnable = true;
-    desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
-    desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
-    desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
-    desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+    if (sampleCount) {
+      desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
+      desc.blendEnable = true;
+      desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
+      desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+      desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
+      desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+    } else {
+      phLeaveMark(desc);
+    }
 
     auto pipeline = device->newPipeline();
     pipeline->setDescriptor(desc);
@@ -120,20 +133,27 @@ struct PhPointCloudDraw3d::Impl {
     slot = std::move(pipeline);
     return slot.get();
   }
+
+  // Into the pass that is open, `width` by `height`. False when there is
+  // nothing to draw.
+  bool draw(PhGpuCommandBuffer &commands, PhPointCloudResource &cloud,
+            const PhMatrix4f &mvp, float width, float height,
+            const Style &style, std::optional<PhGpuSampleCount> sampleCount);
 };
 
 PhPointCloudDraw3d::PhPointCloudDraw3d() : _impl(std::make_unique<Impl>()) {}
 
 PhPointCloudDraw3d::~PhPointCloudDraw3d() = default;
 
-void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
-                              PhPointCloudResource &cloud,
-                              const PhMatrix4f &model, const Style &style) {
+bool PhPointCloudDraw3d::Impl::draw(
+    PhGpuCommandBuffer &commands, PhPointCloudResource &cloud,
+    const PhMatrix4f &mvp, float width, float height, const Style &style,
+    std::optional<PhGpuSampleCount> sampleCount) {
   // All of one cloud, held to the end of the draw: one replaced meanwhile (a
   // sensor's next frame) cannot take the buffer away or change its count.
   const PhPointCloudResource::Draw taken = cloud.takeDraw();
   if (taken.count == 0)
-    return;
+    return false;
   // Squares need the viewport to size them in pixels; without one, or at a
   // pixel, a point is a point. A size in metres is pixels only per point.
   const bool cubes = style.shape == PhPointShape::Cube;
@@ -141,17 +161,11 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
   // Points in full have a size each, times the style's.
   const bool sized = taken.layout == PhPointLayout::Full;
   const bool squares = !cubes && (metres || sized || style.pointSize > 1.0f) &&
-                       context.viewportWidth > 0.0f &&
-                       context.viewportHeight > 0.0f;
-  const Impl::Form form = cubes     ? Impl::Cubes
-                          : squares ? Impl::Squares
-                                    : Impl::Points;
-  PhGpuPipeline *pipeline =
-      _impl->ensurePipeline(taken.layout, context.sampleCount, form);
+                       width > 0.0f && height > 0.0f;
+  const Form form = cubes ? Cubes : squares ? Squares : Points;
+  PhGpuPipeline *pipeline = ensurePipeline(taken.layout, sampleCount, form);
   if (!pipeline)
-    return;
-
-  const PhMatrix4f mvp = context.viewProjection * model;
+    return false;
 
   PointCloudUniform uniform{};
   std::memcpy(uniform.mvp, mvp.data(), sizeof(uniform.mvp));
@@ -163,8 +177,8 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
   uniform.heightRange[0] = bounds.isValid() ? bounds.min.y() : 0.0f;
   uniform.heightRange[1] = bounds.isValid() ? bounds.max.y() : 1.0f;
   if (squares) {
-    uniform.heightRange[2] = 2.0f / context.viewportWidth;
-    uniform.heightRange[3] = 2.0f / context.viewportHeight;
+    uniform.heightRange[2] = 2.0f / width;
+    uniform.heightRange[3] = 2.0f / height;
   }
   uniform.pointSize = squares || cubes ? style.pointSize : 1.0f;
   uniform.shape[0] = cubes                                ? 2.0f
@@ -178,20 +192,73 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
   uniform.minIntensity = style.minIntensity;
   uniform.maxIntensity = style.maxIntensity;
 
+  commands.bindGraphicsPipeline(*pipeline);
+  commands.pushVertexUniformData(
+      0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
+                     sizeof(uniform)));
+  commands.bindVertexBuffer(0, *taken.buffer, 0);
+  commands.draw(cubes ? 36 : squares ? 4 : 1, taken.count);
+  return true;
+}
+
+void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
+                              PhPointCloudResource &cloud,
+                              const PhMatrix4f &model, const Style &style) {
+  if (!_impl->draw(context.commandBuffer, cloud, context.viewProjection * model,
+                   context.viewportWidth, context.viewportHeight, style,
+                   context.sampleCount))
+    return;
   if (context.requests && style.eyeDome > 0.0f) {
     auto &requests = *context.requests;
     requests.eyeDome = std::max(requests.eyeDome, style.eyeDome);
     requests.eyeDomeRadius =
         std::max(requests.eyeDomeRadius, style.eyeDomeRadius);
   }
+}
 
-  auto &cb = context.commandBuffer;
-  cb.bindGraphicsPipeline(*pipeline);
-  cb.pushVertexUniformData(
-      0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
-                     sizeof(uniform)));
-  cb.bindVertexBuffer(0, *taken.buffer, 0);
-  cb.draw(cubes ? 36 : squares ? 4 : 1, taken.count);
+void PhPointCloudDraw3d::drawDepth(const PhDepthRender3dContext &context,
+                                   PhPointCloudResource &cloud,
+                                   const PhMatrix4f &model,
+                                   const Style &style) {
+  _impl->draw(context.commandBuffer, cloud, context.viewProjection * model,
+              context.width, context.height, style, std::nullopt);
+}
+
+uint64_t PhPointCloudDraw3d::depthSignature(const PhPointCloudResource &cloud,
+                                            const PhMatrix4f &model,
+                                            const Style &style) {
+  // Taken first: the points that replaced others count as another version once
+  // they are on the GPU.
+  if (cloud.takeDraw().count == 0)
+    return 0;
+  uint64_t signature = 0;
+  PhHash::combine(signature, reinterpret_cast<uintptr_t>(&cloud));
+  PhHash::combine(signature, cloud.version());
+  PhHash::combineFloats(signature, model.data(), 16);
+  PhHash::combine(signature, static_cast<uint64_t>(style.shape));
+  PhHash::combine(signature, static_cast<uint64_t>(style.sizeUnit));
+  PhHash::combine(signature, static_cast<uint64_t>(style.colorMode));
+  const float values[2] = {style.pointSize, style.constantColor.a};
+  PhHash::combineFloats(signature, values, 2);
+  return signature;
+}
+
+PhAABB PhPointCloudDraw3d::worldBounds(const PhPointCloudResource &cloud,
+                                       const PhMatrix4f &model,
+                                       const Style &style) {
+  const PhPointCloudResource::Draw taken = cloud.takeDraw();
+  PhAABB box = taken.bounds;
+  if (taken.count == 0 || !box.isValid())
+    return {};
+  // A size in pixels is none in the world.
+  if (style.shape == PhPointShape::Cube ||
+      style.sizeUnit == PhPointSizeUnit::Metres) {
+    const float beyond = style.pointSize * taken.largest;
+    const PhVector3f margin(beyond, beyond, beyond);
+    box.min = PhVector3f(box.min - margin);
+    box.max = PhVector3f(box.max + margin);
+  }
+  return box.transformed(model);
 }
 
 void PhPointCloudDraw3d::release() {
@@ -199,8 +266,9 @@ void PhPointCloudDraw3d::release() {
     for (auto &perSampleCount : perLayout)
       for (auto &pipeline : perSampleCount)
         pipeline.reset();
-  for (auto &shader : _impl->gpuShaders)
-    shader.reset();
+  for (auto &perLayout : _impl->gpuShaders)
+    for (auto &shader : perLayout)
+      shader.reset();
 }
 
 PH_REGISTRATION {

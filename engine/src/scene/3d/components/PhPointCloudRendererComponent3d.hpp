@@ -57,7 +57,16 @@ public:
   void setPickRadius(float radius);
   float pickRadius() const;
 
+  // Whether the points stop light: in shadows, and where ambient occlusion
+  // looks. Off to begin with. A size in pixels is in those of the shadow map
+  // there, so what is to have a closed shadow has its size in metres.
+  void setCastShadows(bool castShadows);
+  bool castShadows() const;
+
   void render3d(const PhRender3dContext &context) override;
+  void renderDepth3d(const PhDepthRender3dContext &context) override;
+  uint64_t depthSignature() const override;
+  PhAABB worldBounds() const override;
   float pick(const PhPickContext &context) const override;
   bool pickRect(const PhRectPickContext &context) const override;
 

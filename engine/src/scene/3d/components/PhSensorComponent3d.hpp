@@ -81,6 +81,10 @@ public:
   void setEyeDome(float strength);
   float eyeDomeRadius() const;
   void setEyeDomeRadius(float pixels);
+  // Whether the points and surfaces stop light
+  // (PhPointCloudRendererComponent3d::setCastShadows).
+  bool castShadows() const;
+  void setCastShadows(bool castShadows);
   PhPointCloudColorMode colorMode() const;
   void setColorMode(PhPointCloudColorMode mode);
   PhColor constantColor() const;
@@ -111,6 +115,9 @@ public:
 
   bool hasLiveContent() const override;
   void render3d(const PhRender3dContext &context) override;
+  void renderDepth3d(const PhDepthRender3dContext &context) override;
+  uint64_t depthSignature() const override;
+  PhAABB worldBounds() const override;
   void renderGizmo(const PhEditorDrawContext &context) override;
   float pick(const PhPickContext &context) const override;
   bool pickRect(const PhRectPickContext &context) const override;
