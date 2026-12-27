@@ -3,6 +3,8 @@
 #include "core/PhOutlines.hpp"
 #include "math/PhSpline.hpp"
 #include "render/PhVectorShape2d.hpp"
+#include "resource/font/PhFontResource.hpp"
+#include "resource/vector/PhSvgResource.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/components/PhBlurLayerComponent.hpp"
 #include "scene/composite/components/PhGroupLayerComponent.hpp"
@@ -10,6 +12,8 @@
 #include "scene/composite/components/PhShapeLayerComponent.hpp"
 #include "scene/composite/components/PhShapeModifierLayerComponents.hpp"
 #include "scene/composite/components/PhShapePartLayerComponents.hpp"
+#include "scene/composite/components/PhSvgLayerComponent.hpp"
+#include "scene/composite/components/PhTextLayerComponent.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1018,6 +1022,50 @@ PhShapeLayers::Made PhShapeLayers::make(const PhVectorDocument &document,
   else
     maker.made.layers = std::move(layers);
   return std::move(maker.made);
+}
+
+PhLayerComponent *PhShapeLayers::pictureOn(const PhLayer &layer) {
+  if (auto *svg = layer.getComponent<PhSvgLayerComponent>())
+    return svg;
+  return layer.getComponent<PhTextLayerComponent>();
+}
+
+PhShapeLayers::Of PhShapeLayers::of(const PhLayer &layer) {
+  Of all;
+  How how;
+  how.size = layer.size();
+  how.pivot = layer.pivot();
+  if (const auto *renderer = layer.getComponent<PhRendererLayerComponent>())
+    how.tint = renderer->tint();
+  if (const auto *svg = layer.getComponent<PhSvgLayerComponent>()) {
+    const auto drawing = svg->picture() ? svg->picture()->drawing() : nullptr;
+    if (!drawing) {
+      all.whyNot = "Its SVG is not there, or not read yet.";
+      return all;
+    }
+    if (svg->singleColor())
+      how.oneColor = svg->color();
+    static_cast<Made &>(all) = make(*drawing->document, how);
+  } else if (auto *text = layer.getComponent<PhTextLayerComponent>()) {
+    if (!text->font()) {
+      all.whyNot = "Its text has no font.";
+      return all;
+    }
+    PhVectorDocument document = text->drawing();
+    if (document.root.children.empty())
+      document = text->drawing(true);
+    static_cast<Made &>(all) = make(document, how);
+    all.page.reset(); // which cuts no text
+  } else {
+    all.whyNot = "There is no SVG or text on it.";
+    return all;
+  }
+  if (all.isTooMuch)
+    all.whyNot =
+        "It would be more than " + std::to_string(kMostLayers) + " layers.";
+  else if (all.layers.empty())
+    all.whyNot = "It has no shapes.";
+  return all;
 }
 
 std::optional<std::vector<PhShapeLayers::Island>>

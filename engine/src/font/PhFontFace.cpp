@@ -116,6 +116,57 @@ void extractContours(FT_Face face, double em, PhGlyphContours &out) {
     sink.flush();
 }
 
+struct PathSink {
+  PhVectorPath path;
+  double em;
+  PhVector2f last{0.0f, 0.0f};
+
+  PhVector2f n(const FT_Vector *v) const {
+    return PhVector2f(static_cast<float>(v->x / em),
+                      static_cast<float>(v->y / em));
+  }
+  void end() {
+    if (!path.steps.empty())
+      path.close();
+  }
+};
+
+// The outline of the current glyph slot, as extractContours() has it.
+PhVectorPath extractPath(FT_Face face, double em) {
+  FT_Outline_Funcs funcs{};
+  funcs.move_to = [](const FT_Vector *to, void *user) {
+    auto *s = static_cast<PathSink *>(user);
+    s->end();
+    s->path.moveTo(s->last = s->n(to));
+    return 0;
+  };
+  funcs.line_to = [](const FT_Vector *to, void *user) {
+    auto *s = static_cast<PathSink *>(user);
+    s->path.lineTo(s->last = s->n(to));
+    return 0;
+  };
+  funcs.conic_to = [](const FT_Vector *ctrl, const FT_Vector *to, void *user) {
+    auto *s = static_cast<PathSink *>(user);
+    const PhVector2f handle = s->n(ctrl), end = s->n(to);
+    s->path.cubicTo(s->last + (handle - s->last) * (2.0f / 3.0f),
+                    end + (handle - end) * (2.0f / 3.0f), end);
+    s->last = end;
+    return 0;
+  };
+  funcs.cubic_to = [](const FT_Vector *c1, const FT_Vector *c2,
+                      const FT_Vector *to, void *user) {
+    auto *s = static_cast<PathSink *>(user);
+    s->path.cubicTo(s->n(c1), s->n(c2), s->n(to));
+    s->last = s->n(to);
+    return 0;
+  };
+  PathSink sink{{}, em};
+  if (FT_Outline_Decompose(&face->glyph->outline, &funcs, &sink) != 0)
+    return {};
+  sink.end();
+  return std::move(sink.path);
+}
+
 // Triangulate glyph contours with libtess2 under the non-zero winding rule that
 // fonts use. Feeding all contours lets the tessellator resolve counters, cross
 // bars and nested/self-winding outlines (e.g. the 'A' counter) correctly —
@@ -463,6 +514,15 @@ float PhFontFace::kerning(char32_t left, char32_t right) const {
 const PhGlyphContours &PhFontFace::glyphContours(PhGlyph glyph) const {
   std::lock_guard<std::mutex> lk(_impl->mutex);
   return _impl->contoursLocked(glyph);
+}
+
+PhVectorPath PhFontFace::glyphPath(PhGlyph glyph) const {
+  std::lock_guard<std::mutex> lk(_impl->mutex);
+  if (!_impl->ready || FT_Load_Glyph(_impl->face, static_cast<FT_UInt>(glyph),
+                                     FT_LOAD_NO_SCALE) != 0)
+    return {};
+  return extractPath(_impl->face,
+                     static_cast<double>(_impl->metrics.unitsPerEm));
 }
 
 const PhGlyphMesh &PhFontFace::glyphMesh(PhGlyph glyph) const {

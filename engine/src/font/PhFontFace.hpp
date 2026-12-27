@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhVectorPath.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -90,6 +91,8 @@ public:
   }
   PhGlyphMetrics glyphMetrics(PhGlyph glyph) const;
   const PhGlyphContours &glyphContours(PhGlyph glyph) const;
+  // The same with its curves as they are, made anew each time.
+  PhVectorPath glyphPath(PhGlyph glyph) const;
   const PhGlyphMesh &glyphMesh(PhGlyph glyph) const;
   PhGlyphBitmap glyphBitmap(PhGlyph glyph, int pixelSize) const;
   // Of a character by itself.

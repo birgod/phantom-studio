@@ -4,17 +4,27 @@
 #include "timeline/PhTimelineOwner.hpp"
 #include <core/PhLog.hpp>
 #include <core/PhPathEdits.hpp>
+#include <core/PhVectorDocument.hpp>
 #include <math/PhAssignment.hpp>
 #include <math/PhMatrix.hpp>
+#include <resource/font/PhFontResource.hpp>
+#include <resource/vector/PhSvgResource.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneCompositeArchive.hpp>
 #include <scene/composite/PhShapeLayers.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhGroupLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
+#include <scene/composite/components/PhSvgLayerComponent.hpp>
+#include <scene/composite/components/PhTextLayerComponent.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <limits>
+#include <string>
+#include <unordered_map>
 #include <utility>
 
 namespace PhMorphPieces {
@@ -90,6 +100,86 @@ PhVectorPath madeOf(const PhLayer &layer) {
   return pathOf(*shown);
 }
 
+// ── What a picture is made of ────────────────────────────────────────────────
+
+// What a layer has under it, in its own places.
+void grow(std::optional<Bounds> &all, const PhLayer &under,
+          const PhLayer *without = nullptr) {
+  for (const PhLayer *child : under.children()) {
+    if (child == without)
+      continue;
+    if (child->getComponent<Shape>()) {
+      const PhVectorTransform m = placesOf(*child);
+      for (const float x : {0.0f, 1.0f})
+        for (const float y : {0.0f, 1.0f}) {
+          const PhVector2f at = Transforms::moved(m, {x, y});
+          if (!all)
+            all = {at, at};
+          all->least = {std::min(all->least.x(), at.x()),
+                        std::min(all->least.y(), at.y())};
+          all->most = {std::max(all->most.x(), at.x()),
+                       std::max(all->most.y(), at.y())};
+        }
+    }
+    grow(all, *child, without);
+  }
+}
+
+// Takes them away, which would cut what the shapes turn into. Whether any of
+// them did something to those as they are.
+bool withoutMattes(PhLayer &layer) {
+  bool didAny = false;
+  if (auto *group = layer.getComponent<PhGroupLayerComponent>())
+    if (PhLayer *matte = group->matteLayer()) {
+      using Mode = PhGroupLayerComponent::MatteMode;
+      const auto *shape = matte->getComponent<Shape>();
+      std::optional<Bounds> all;
+      grow(all, layer, matte);
+      bool isWithin = shape && shape->kind() == Shape::Kind::Rectangle &&
+                      group->matteMode() == Mode::Alpha &&
+                      matte->rotation() == 0.0f && !matte->childCount();
+      if (isWithin && all) {
+        constexpr float kSlack = 0.5f;
+        const PhVectorTransform m = placesOf(*matte);
+        const PhVector2f a = Transforms::moved(m, {0.0f, 0.0f});
+        const PhVector2f b = Transforms::moved(m, {1.0f, 1.0f});
+        isWithin = all->least.x() > a.x() - kSlack &&
+                   all->least.y() > a.y() - kSlack &&
+                   all->most.x() < b.x() + kSlack &&
+                   all->most.y() < b.y() + kSlack;
+      }
+      didAny = !isWithin;
+      group->setMatte({});
+      layer.takeChildNode(matte);
+      if (layer.opacity() == 1.0f)
+        layer.removeComponent(group);
+    }
+  for (PhLayer *child : layer.children())
+    didAny = withoutMattes(*child) || didAny;
+  return didAny;
+}
+
+// An animation clip finds a layer by its name.
+void nameApart(PhLayer &layer) {
+  // Each name there is, and how many had it so far.
+  std::unordered_map<std::string, int> taken;
+  for (const PhLayer *child : layer.children())
+    taken[child->name()] = 0;
+  for (PhLayer *child : layer.children()) {
+    const std::string name = child->name();
+    if (int count = taken[name]++; count > 0) {
+      std::string own;
+      do
+        own = std::format("{} ({})", name, count++);
+      while (taken.contains(own));
+      taken[name] = count;
+      taken[own] = 1;
+      child->setName(own);
+    }
+    nameApart(*child);
+  }
+}
+
 // ── What they look like ──────────────────────────────────────────────────────
 
 struct Looks {
@@ -116,7 +206,7 @@ std::vector<Looks> looksOf(std::span<const Piece> pieces) {
   std::vector<Looks> all;
   for (const Piece &piece : pieces) {
     Looks &looks = all.emplace_back();
-    if (const auto bounds = piece.outline.path().bounds(placesOf(*piece.layer)))
+    if (const auto bounds = piece.outline.path().bounds(placesOf(piece)))
       looks.bounds = *bounds;
     looks.color = colorOf(*piece.shape);
     looks.closed = piece.outline.closed();
@@ -281,6 +371,10 @@ PhVectorTransform worldOf(const PhLayer &layer) {
 PhVectorTransform placesOf(const PhLayer &layer) {
   return Transforms::joined(Placing::of(layer).rect(), worldOf(layer));
 }
+PhVectorTransform placesOf(const Piece &piece) {
+  const PhVectorTransform own = placesOf(*piece.layer);
+  return piece.picture ? Transforms::joined(own, worldOf(*piece.picture)) : own;
+}
 
 // ── Pieces ───────────────────────────────────────────────────────────────────
 
@@ -317,13 +411,100 @@ std::optional<std::vector<PhLayer *>> holesOf(const PhLayer &layer) {
   return holes;
 }
 
+bool isPicture(const PhLayer &layer) {
+  const PhLayerComponent *on = PhShapeLayers::pictureOn(layer);
+  if (!on || !on->isEnabled() ||
+      !layer.getEnabledComponent<PhRendererLayerComponent>())
+    return false;
+  if (const auto *text = dynamic_cast<const PhTextLayerComponent *>(on))
+    return text->font() && !text->text().empty();
+  const auto *svg = dynamic_cast<const PhSvgLayerComponent *>(on);
+  return svg && svg->picture() && svg->picture()->drawing();
+}
+
+std::unique_ptr<PhLayer> shapesOf(const PhLayer &picture) {
+  PhShapeLayers::Of of = PhShapeLayers::of(picture);
+  if (!of.whyNot.empty()) {
+    PH_LOG_WARN("{}: {}", picture.name(), of.whyNot);
+    return nullptr;
+  }
+  for (const std::string &note : of.notes)
+    PH_LOG_WARN("{}: {}", picture.name(), note);
+  auto all = std::make_unique<PhLayer>("Shapes");
+  all->setSize(picture.size());
+  all->setPivot(picture.pivot());
+  for (auto &layer : of.layers)
+    all->addChild(std::move(layer));
+  if (withoutMattes(*all) || of.page)
+    PH_LOG_WARN("{}: its shapes are not cut off or masked as it is",
+                picture.name());
+  nameApart(*all);
+
+  // What is on its layer is on them too, but for what it is drawn with.
+  const auto *renderer = picture.getComponent<PhRendererLayerComponent>();
+  const bool isFaint = picture.opacity() < 1.0f && !picture.isDrawnAsOne();
+  if (!isFaint && renderer->blendMode() == PhBlendMode2d::Normal)
+    return all;
+  auto group = std::make_shared<PhGroupLayerComponent>();
+  using Blend = PhGroupLayerComponent::BlendMode;
+  if (renderer->blendMode() != PhBlendMode2d::Normal)
+    group->setBlendMode(renderer->blendMode() == PhBlendMode2d::Additive
+                            ? Blend::Add
+                            : Blend::Multiply);
+  if (isFaint)
+    all->setOpacity(picture.opacity());
+  all->addComponent(std::move(group));
+  return all;
+}
+
+Sorts sortsOf(const PhLayer &picture) {
+  Sorts sorts;
+  const auto *svg = picture.getComponent<PhSvgLayerComponent>();
+  if (!svg)
+    return {true, false};
+  const auto look = [&](const auto &self,
+                        const PhVectorDocument::Node &node) -> void {
+    using Step = PhVectorPath::Step;
+    const auto &steps = node.path.steps;
+    const auto count = [&](Step step) {
+      return std::ranges::count(steps, step);
+    };
+    if (node.fill || count(Step::Close) > 0)
+      sorts.closed = true;
+    if (node.stroke && count(Step::Move) > count(Step::Close))
+      sorts.open = true;
+    for (const auto &child : node.children)
+      self(self, child);
+  };
+  look(look, svg->picture()->drawing()->document->root);
+  return sorts;
+}
+
 std::vector<PhLayer *> layersOf(PhObject &object) {
   auto *layer = dynamic_cast<PhLayer *>(PhTimelineOwner::nodeOf(&object));
   if (!layer)
     return {};
   if (layer->getEnabledComponent<Shape>())
     return {layer};
-  return PhShapeMotions::shapesOf(object);
+  std::vector<PhLayer *> all;
+  if (isPicture(*layer))
+    all.push_back(layer);
+  std::vector<const PhLayer *> mattes;
+  const auto collect = [&](const auto &self, const PhLayer &in) -> void {
+    if (const auto *group = in.getEnabledComponent<PhGroupLayerComponent>())
+      if (const PhLayer *matte = group->matteLayer())
+        mattes.push_back(matte);
+    for (PhLayer *child : in.children()) {
+      if (!child->isActive() ||
+          std::ranges::find(mattes, child) != mattes.end())
+        continue;
+      if (PhShapeMotions::hasAnyToDraw(*child) || isPicture(*child))
+        all.push_back(child);
+      self(self, *child);
+    }
+  };
+  collect(collect, *layer);
+  return all;
 }
 
 std::vector<Piece> piecesOf(PhLayer &layer) {
@@ -400,6 +581,26 @@ std::vector<Piece> asDrawn(PhLayer &layer) {
       piece.holes.push_back(drawn(closed[hole]));
   }
   return pieces;
+}
+
+Drawn asDrawnIn(PhObject &object) {
+  Drawn all;
+  const auto take = [&](PhLayer &layer, const PhLayer *picture) {
+    for (Piece &piece : asDrawn(layer)) {
+      piece.picture = picture;
+      all.pieces.push_back(std::move(piece));
+    }
+  };
+  for (PhLayer *layer : layersOf(object)) {
+    if (!isPicture(*layer)) {
+      take(*layer, nullptr);
+    } else if (auto shapes = shapesOf(*layer)) {
+      for (PhLayer *each : layersOf(*shapes))
+        take(*each, layer);
+      all.made.push_back(std::move(shapes));
+    }
+  }
+  return all;
 }
 
 // ── Which becomes which ──────────────────────────────────────────────────────

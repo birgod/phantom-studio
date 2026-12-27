@@ -19,6 +19,7 @@
 class PhShape2d;
 class PhMaterial2d;
 class PhFontResource;
+class PhVectorDocument;
 struct PhTextSettings;
 
 // Draws a text string in a 2D scene via the source/renderer split: contributes
@@ -103,6 +104,12 @@ public:
   // resource reference (refType) for serialization and the inspector.
   void setFont(PhRef<PhFontResource> font);
   PhRef<PhFontResource> font() const;
+
+  // What is seen of it just now, as curves on a page as large as the layer:
+  // something for each letter, named after it, and the lines around them. One
+  // that is drawn in part is there as a whole. `asWritten`: as if nothing moved
+  // its letters.
+  PhVectorDocument drawing(bool asWritten = false);
 
   // PhShapeProvider2d / PhMaterialProvider2d.
   const PhShape2d *shape() const override;

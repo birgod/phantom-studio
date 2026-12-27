@@ -19,6 +19,10 @@ class PhScene;
 // where there are too few, copies of them come to lie beside them, and where
 // there are too many several become one and all but that are hidden then. A
 // hole opens from a point, and closes to one.
+//
+// A text and an SVG are of shapes as well. As one of them turns into something
+// it stays what it is, to be edited and animated, until then: from there on
+// shapes under it are drawn instead, which are of what it is as this is made.
 namespace PhMorphMotions {
 
 using PhMotionSteps::Placed;
@@ -41,20 +45,20 @@ struct Other {
   std::string name;
   bool isGroup = false; // of shapes, and none itself
 };
-// The layers with a Shape, or with some under them, that the objects can turn
-// into: those of the same canvas, but not the objects themselves nor a group
-// that they are in or that is in them, in the order they are drawn in. A line
-// turns only into another, and so does what is closed.
+// The layers with a Shape, a text or an SVG, or with some under them, that the
+// objects can turn into: those of the same canvas, but not the objects
+// themselves nor a group that they are in or that is in them, in the order they
+// are drawn in. A line turns only into another, and so does what is closed.
 PH_EDITOR_API std::vector<Other>
 othersFor(PhScene &scene, const std::vector<std::string> &objectIds);
 // Whether any of the objects can turn into one of the plain ones.
 PH_EDITOR_API bool takesPlain(PhScene &scene,
                               const std::vector<std::string> &objectIds);
 
-// The motion for each of the objects that has a Shape, or some under it, from
-// how it is at `time` of what `owner` plays, `into` being the id of a plain
-// one, for a Shape alone, or of a layer. That layer is not shown any longer:
-// they are in its place. Where one is under way this one takes over.
+// The motion for each of the objects that has any of these, or some under it,
+// from how it is at `time` of what `owner` plays, `into` being the id of a
+// plain one, for a Shape alone, or of a layer. That layer is not shown any
+// longer: they are in its place. Where one is under way this one takes over.
 PH_EDITOR_API Placed placed(PhScene &scene, PhObject *owner,
                             const std::vector<std::string> &objectIds,
                             const std::string &into, double time,

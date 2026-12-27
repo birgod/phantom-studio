@@ -1,6 +1,8 @@
 #include "scene/composite/components/PhTextLayerComponent.hpp"
 
 #include "core/PhCodePoints.hpp"
+#include "core/PhPathEdits.hpp"
+#include "core/PhVectorDocument.hpp"
 #include "font/PhTextPhrases.hpp"
 #include "os/PhParallel.hpp"
 #include "reflection/PhReflection.hpp"
@@ -169,6 +171,29 @@ std::optional<PhGlyphMesh> within(const PhGlyphMesh &mesh,
   return result;
 }
 
+double areaOf(std::span<const PhOutlines::Outline> rings) {
+  double area = 0.0;
+  for (const PhOutlines::Outline &ring : rings)
+    for (size_t i = 0; i < ring.size(); ++i) {
+      const PhVector2f &a = ring[i], &b = ring[(i + 1) % ring.size()];
+      area += (static_cast<double>(a.x()) * b.y() -
+               static_cast<double>(b.x()) * a.y()) *
+              0.5;
+    }
+  return std::abs(area);
+}
+
+// Of the whole letter: its parts, which may lie over one another, as one.
+PhVectorPath outlineOf(const PhFontFace &face, PhGlyph glyph) {
+  const PhGlyphContours &contours = face.glyphContours(glyph);
+  const double area = areaOf(PhOutlines::enclosed(contours));
+  PhVectorPath path = face.glyphPath(glyph);
+  if (areaOf(contours) <= area * 1.0001 + 1e-6)
+    return path;
+  return PhPathEdits::combined(std::span(&path, 1),
+                               PhPathEdits::Operation::Union, 1e-4f);
+}
+
 // Each takes as long as some ten thousands of pixels do.
 template <typename Work> void eachLetter(size_t count, const Work &work) {
   constexpr int kPixelsOfALetter = 25000;
@@ -253,6 +278,11 @@ struct PhTextLayerComponent::Impl {
   makeParts(std::span<const PhTextAnimatorLayerComponent::Letter> letters,
             float width);
 
+  // Where each letter is and what it looks like, with what `by` does to it.
+  std::vector<PhTextAnimatorLayerComponent::Letter>
+  arrange(std::span<const PhTextAnimatorLayerComponent *const> by,
+          const PhVector2f &pivot);
+
   std::vector<const PhTextAnimatorLayerComponent *> animators;
   const PhTextPathLayerComponent *path = nullptr; // with one to run along
   // Of all of these, as the shape is of them.
@@ -324,6 +354,46 @@ std::unordered_map<size_t, PhGlyphMesh> PhTextLayerComponent::Impl::makeParts(
                       letter.drawnFrom, width, outlineJoin, off);
   });
   return parts;
+}
+
+std::vector<PhTextAnimatorLayerComponent::Letter>
+PhTextLayerComponent::Impl::arrange(
+    std::span<const PhTextAnimatorLayerComponent *const> by,
+    const PhVector2f &pivot) {
+  std::vector<uint32_t> phrases;
+  if (std::ranges::any_of(by, [](const auto *animator) {
+        return animator->unit() == PhTextAnimatorLayerComponent::Unit::Phrases;
+      }))
+    phrases = shownPhrases();
+  std::vector<PhRectf> covers;
+  if (std::ranges::any_of(
+          by, [](const auto *animator) { return animator->masked(); }))
+    for (const PhPositionedGlyph &glyph : layout.glyphs) {
+      const std::vector<PhVector2f> &all =
+          laidOutWith->glyphMesh(glyph.glyph).vertices;
+      PhRectf &cover = covers.emplace_back();
+      if (!all.empty())
+        cover = PhRectf(all.front(), {0.0f, 0.0f});
+      for (const PhVector2f &p : all)
+        cover.expand(p);
+    }
+  const float size = static_cast<float>(fontSize);
+  const PhTextAnimatorLayerComponent::Text text{
+      .layout = layout,
+      .align = align,
+      .fontSize = size,
+      .capHeight = capHeight,
+      .color = material.color,
+      .outlineColor = outlineMaterial.color,
+      .phrases = phrases,
+      .covers = covers,
+      .beyond = std::max(outlineWidth, 0.0f) * 0.5f};
+  auto letters = PhTextAnimatorLayerComponent::arranged(text, by);
+  if (path)
+    path->lead(letters, text,
+               {-pivot.x() * contentSize.x(),
+                (1.0f - pivot.y()) * contentSize.y() - layout.top * size});
+  return letters;
 }
 
 PhTextLayerComponent::PhTextLayerComponent() : _impl(std::make_unique<Impl>()) {
@@ -745,39 +815,8 @@ void PhTextLayerComponent::rebuild() {
     }
     return;
   }
-  std::vector<uint32_t> phrases;
-  if (std::ranges::any_of(_impl->animators, [](const auto *animator) {
-        return animator->unit() == PhTextAnimatorLayerComponent::Unit::Phrases;
-      }))
-    phrases = _impl->shownPhrases();
-  std::vector<PhRectf> covers;
-  if (std::ranges::any_of(_impl->animators, [](const auto *animator) {
-        return animator->masked();
-      }))
-    for (const PhPositionedGlyph &glyph : layout.glyphs) {
-      const std::vector<PhVector2f> &all = font.glyphMesh(glyph.glyph).vertices;
-      PhRectf &cover = covers.emplace_back();
-      if (!all.empty())
-        cover = PhRectf(all.front(), {0.0f, 0.0f});
-      for (const PhVector2f &p : all)
-        cover.expand(p);
-    }
-  const PhTextAnimatorLayerComponent::Text text{
-      .layout = layout,
-      .align = _impl->align,
-      .fontSize = fs,
-      .capHeight = _impl->capHeight,
-      .color = color(),
-      .outlineColor = outlineColor(),
-      .phrases = phrases,
-      .covers = covers,
-      .beyond = std::max(_impl->outlineWidth, 0.0f) * 0.5f};
-  auto letters = PhTextAnimatorLayerComponent::arranged(text, _impl->animators);
-  if (_impl->path) {
-    const PhVector2f &pivot = layer()->pivot();
-    _impl->path->lead(letters, text,
-                      {-pivot.x() * cw, (1.0f - pivot.y()) * ch - top});
-  }
+  auto letters = _impl->arrange(
+      _impl->animators, layer() ? layer()->pivot() : PhVector2f(0.0f, 0.0f));
   // Those of which only a part is drawn are without what is inside, and in a
   // text with no outline have a line of their own until that is there.
   const auto unfinished = std::ranges::find_if(
@@ -874,6 +913,94 @@ void PhTextLayerComponent::rebuild() {
       for (const float y : {0.0f, 1.0f})
         around.expand(PhVectorTransforms::moved(part, {x, y}));
   _impl->frame = PhLayerFrame{around, {}};
+}
+
+PhVectorDocument PhTextLayerComponent::drawing(bool asWritten) {
+  using Node = PhVectorDocument::Node;
+  using namespace PhVectorTransforms;
+  onUpdateContent();
+  PhVectorDocument made;
+  made.size = _impl->contentSize;
+  const PhTextLayout &layout = _impl->layout;
+  if (!layer() || _impl->layoutDirty || layout.glyphs.empty() ||
+      !(made.size.x() > 0.0f) || !(made.size.y() > 0.0f))
+    return made;
+  const PhFontFace &face = *_impl->laidOutWith;
+  const float size = static_cast<float>(_impl->fontSize);
+  // Down from the upper side.
+  const PhVectorTransform toPage{1.0f,  0.0f, 0.0f,
+                                 -1.0f, 0.0f, layout.top * size};
+  std::span<const PhTextAnimatorLayerComponent *const> by = _impl->animators;
+  if (asWritten)
+    by = {};
+  const auto letters = _impl->arrange(by, layer()->pivot());
+  const auto paintOf = [](const PhColor &color) {
+    PhVectorDocument::Paint paint;
+    paint.color = color;
+    return paint;
+  };
+
+  std::unordered_map<PhGlyph, PhVectorPath> paths;
+  Node lines, fills;
+  lines.name = "Lines";
+  for (size_t i = 0; i < letters.size(); ++i) {
+    const auto &letter = letters[i];
+    const PhPositionedGlyph &glyph = layout.glyphs[i];
+    if (!(letter.drawn > 0.0f) ||
+        !std::ranges::all_of(letter.places,
+                             [](float m) { return std::isfinite(m); }))
+      continue;
+    const auto back = inverted(letter.places);
+    const auto [path, isNew] = paths.try_emplace(glyph.glyph);
+    if (isNew)
+      path->second = outlineOf(face, glyph.glyph);
+    if (!back || path->second.steps.empty())
+      continue;
+    Node node;
+    node.name = phFromCodePoints(std::u32string_view(&glyph.codepoint, 1));
+    node.transform = joined(letter.places, toPage);
+    node.path = path->second;
+    bool isSeen = true;
+    for (const PhVectorTransform &window : letter.windows) {
+      const auto toWindow = inverted(window);
+      isSeen = isSeen && toWindow;
+      if (!toWindow)
+        break;
+      // Only where it cuts anything off.
+      const auto rest =
+          within(face.glyphMesh(glyph.glyph), joined(letter.places, *toWindow));
+      if (!rest)
+        continue;
+      isSeen = isSeen && !rest->indices.empty();
+      auto clip = std::make_shared<PhVectorDocument::Clip>();
+      clip->parts.push_back({.path = PhVectorPath::rect(0.0f, 0.0f, 1.0f, 1.0f),
+                             .transform = joined(window, *back)});
+      clip->also = std::move(node.clip);
+      node.clip = std::move(clip);
+    }
+    if (!isSeen)
+      continue;
+    const bool isFilled = letter.color.a > 0.0f;
+    const bool hasLine =
+        _impl->outlineWidth > 0.0f && letter.outlineColor.a > 0.0f;
+    const auto drawLine = [&](Node &on) {
+      on.stroke = paintOf(letter.outlineColor);
+      on.pen.width = _impl->outlineWidth / size;
+      on.pen.join = _impl->outlineJoin;
+    };
+    if (hasLine && (_impl->outlineBehind || !isFilled))
+      drawLine(lines.children.emplace_back(node));
+    if (!isFilled)
+      continue;
+    node.fill = paintOf(letter.color);
+    if (hasLine && !_impl->outlineBehind)
+      drawLine(node);
+    fills.children.push_back(std::move(node));
+  }
+  if (!lines.children.empty())
+    made.root.children.push_back(std::move(lines));
+  std::ranges::move(fills.children, std::back_inserter(made.root.children));
+  return made;
 }
 
 int PhTextLayerComponent::lineCount() const {

@@ -14,6 +14,7 @@
 #include <scene/PhScene.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneCompositeArchive.hpp>
+#include <scene/composite/PhShapeLayers.hpp>
 #include <scene/composite/components/PhBlurLayerComponent.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhGlowLayerComponent.hpp>
@@ -159,6 +160,27 @@ double opacityOver(const PhLayer &layer, const PhLayer *whole = nullptr) {
        above = above->parent())
     if (above->isDrawnAsOne())
       opacity *= above->opacity();
+  return opacity;
+}
+
+// As a whole: that of a layer reaches what is under it where that is one
+// picture with it, and else only what it draws itself.
+double opacityAsWhole(const PhLayer &layer) {
+  return layer.isDrawnAsOne() || PhMorphPieces::isPicture(layer)
+             ? layer.opacity()
+             : 1.0;
+}
+// Of a piece, but for what it has from `whole`.
+double opacityOf(const Piece &piece, const PhLayer *whole) {
+  if (!piece.picture)
+    return piece.layer->opacity() * opacityOver(*piece.layer, whole);
+  // The topmost there has that of the picture itself.
+  const PhLayer *top = piece.layer;
+  while (top->parent())
+    top = top->parent();
+  double opacity = piece.layer->opacity() * opacityOver(*piece.layer, top);
+  if (piece.picture != whole)
+    opacity *= piece.picture->opacity() * opacityOver(*piece.picture, whole);
   return opacity;
 }
 
@@ -462,17 +484,18 @@ struct Morph {
     return insert(under, std::move(hole));
   }
 
-  // Has a layer be there, or be no longer, from then on.
-  void switchAt(PhLayer &layer, double when, bool on) {
-    const int track =
-        PhTimelineOwner::trackFor(timeline, owner, layer, "active");
+  // Has a layer be there, or be no longer, from then on; or a component of one,
+  // where it is that and the path "enabled".
+  void switchAt(PhObject &what, double when, bool on,
+                const char *path = "active") {
+    const int track = PhTimelineOwner::trackFor(timeline, owner, what, path);
     if (track < 0)
       return;
     PhTimelineClip &clip =
         timeline.track(static_cast<size_t>(track)).clipToKeyAt(when);
     const double at = std::max(0.0, clip.localTime(when));
     clip.reachTo(at);
-    PhAnimationTrack &property = clip.animation.track("active", "bool");
+    PhAnimationTrack &property = clip.animation.track(path, "bool");
     property.ensureChannels(1);
     PhAnimationChannel &channel = property.channel(0);
     std::vector<PhKeyframe> keys = channel.keys();
@@ -578,7 +601,10 @@ struct Morph {
   std::optional<Going> goingTo(PhLayer &layer, const Piece &goal) const {
     Going going;
     going.own = going.goes = placingOf(layer);
-    const PhVectorTransform there = PhMorphPieces::worldOf(*goal.layer);
+    const PhVectorTransform there =
+        goal.picture ? Transforms::joined(PhMorphPieces::worldOf(*goal.layer),
+                                          PhMorphPieces::worldOf(*goal.picture))
+                     : PhMorphPieces::worldOf(*goal.layer);
     const PhVectorTransform above =
         layer.parent() ? PhMorphPieces::worldOf(*layer.parent())
                        : Transforms::kIdentity;
@@ -586,7 +612,7 @@ struct Morph {
     if (!back)
       return std::nullopt;
     const PhVectorTransform target =
-        Transforms::joined(PhMorphPieces::placesOf(*goal.layer), *back);
+        Transforms::joined(PhMorphPieces::placesOf(goal), *back);
     going.canMove = !layer.isPlaced() && !layer.isPropertyLocked("position") &&
                     !layer.isPropertyLocked("size") &&
                     !layer.isPropertyLocked("rotation");
@@ -605,9 +631,8 @@ struct Morph {
       going.holes.push_back(isLeft ? hole.moved(left) : hole);
     // What it is in as a whole is seen as that is: see keyWhole().
     const double over = whole ? 1.0 : opacityOver(layer);
-    going.opacity = std::min(1.0, goal.layer->opacity() *
-                                      opacityOver(*goal.layer, otherWhole) /
-                                      std::max(over, 1e-6));
+    going.opacity =
+        std::min(1.0, opacityOf(goal, otherWhole) / std::max(over, 1e-6));
     const float scale =
         std::sqrt(std::abs(going.own.scale.x() * going.own.scale.y()) *
                   std::abs(above[0] * above[3] - above[1] * above[2]));
@@ -759,11 +784,10 @@ struct Morph {
 
   // A group is seen through as a whole, with what is in it not seen through one
   // another. Those in it are not seen through any more.
-  void keyWhole(std::span<PhLayer *const> layers) {
+  void keyWhole(std::span<const Slot> places) {
     double to = 1.0;
     if (otherWhole)
-      to = opacityOver(*otherWhole) *
-           (otherWhole->isDrawnAsOne() ? otherWhole->opacity() : 1.0);
+      to = opacityOver(*otherWhole) * opacityAsWhole(*otherWhole);
     to = std::min(1.0, to / std::max(opacityOver(*whole), 1e-6));
     if (whole->isDrawnAsOne()) {
       key(*whole, "opacity", "float", now(*whole, "opacity", "float"), {to});
@@ -776,8 +800,8 @@ struct Morph {
       key(*whole, "opacity", "float", {1.0}, {to});
     }
     std::vector<const PhLayer *> done;
-    for (PhLayer *layer : layers)
-      for (PhLayer *above = layer->parent(); above && above != whole;
+    for (const Slot &slot : places)
+      for (PhLayer *above = slot.layer->parent(); above && above != whole;
            above = above->parent())
         if (above->isDrawnAsOne() &&
             std::ranges::find(done, above) == done.end()) {
@@ -787,16 +811,41 @@ struct Morph {
         }
   }
 
+  // From then on its shapes are there in place of a picture, which it is until
+  // then.
+  void replace(PhLayer &picture, std::unique_ptr<PhLayer> shapes) {
+    PhLayer &all = *insert(picture, std::move(shapes), 0);
+    comes(all);
+    auto &renderer = *picture.getEnabledComponent<PhRendererLayerComponent>();
+    switchAt(renderer, time, false, "enabled");
+    if (!isOnlyShown)
+      set(renderer, "enabled", PhVariant(false));
+    if (whole == &picture)
+      whole = &all;
+  }
+
   // The shapes of one object into those of another.
   void turn(std::span<PhLayer *const> layers, std::span<const Piece> goals) {
     std::vector<std::vector<Piece>> own;
     size_t count = 0;
-    for (PhLayer *layer : layers)
-      if (auto pieces = PhMorphPieces::piecesOf(*layer);
-          !pieces.empty() && layer->parent()) {
+    const auto take = [&](PhLayer &layer) {
+      if (auto pieces = PhMorphPieces::piecesOf(layer); !pieces.empty()) {
         count += pieces.size();
         own.push_back(std::move(pieces));
       }
+    };
+    std::vector<std::pair<PhLayer *, std::unique_ptr<PhLayer>>> pictures;
+    for (PhLayer *layer : layers) {
+      if (!layer->parent())
+        continue;
+      if (!PhMorphPieces::isPicture(*layer)) {
+        take(*layer);
+      } else if (auto shapes = PhMorphPieces::shapesOf(*layer)) {
+        for (PhLayer *each : PhMorphPieces::layersOf(*shapes))
+          take(*each);
+        pictures.emplace_back(layer, std::move(shapes));
+      }
+    }
     if (own.empty() || goals.empty())
       return;
     if (std::max(count, goals.size()) > kMostPieces) {
@@ -806,6 +855,8 @@ struct Morph {
                   kMostPieces);
       return;
     }
+    for (auto &[picture, shapes] : pictures)
+      replace(*picture, std::move(shapes));
     std::vector<Slot> places;
     std::vector<Piece> pieces;
     for (const auto &each : own)
@@ -815,7 +866,7 @@ struct Morph {
       }
 
     if (whole)
-      keyWhole(layers);
+      keyWhole(places);
 
     const auto pairs = PhMorphPieces::paired(pieces, goals);
     for (size_t i = 0; i < pairs.size();) {
@@ -937,10 +988,28 @@ bool areApart(const PhLayer &one, const PhLayer &other) {
          !(isGroup(other) && isUnder(one, other));
 }
 
+// What there is of a layer that is one and has others in it, or null.
+PhLayer *wholeOf(PhLayer *layer) {
+  if (!layer || layer->getEnabledComponent<Shape>())
+    return nullptr;
+  if (!PhShapeLayers::pictureOn(*layer) || PhMorphPieces::isPicture(*layer))
+    return layer;
+  // Where it was a picture its shapes are in one of their own, whose opacity
+  // was not of the picture as well.
+  PhLayer *only = nullptr;
+  for (PhLayer *child : layer->children())
+    if (child->isActive() && !PhMorphPieces::layersOf(*child).empty()) {
+      if (only || child->getEnabledComponent<Shape>())
+        return layer;
+      only = child;
+    }
+  return only ? only : layer;
+}
+
 // Whether there are closed ones in it, and lines.
 struct Sorts {
   bool closed = false, open = false;
-  size_t count = 0;
+  size_t count = 0; // of layers, a picture being one
   bool meets(const Sorts &other) const {
     return (closed && other.closed) || (open && other.open);
   }
@@ -949,6 +1018,12 @@ Sorts sortsOf(PhLayer &layer) {
   Sorts sorts;
   for (const PhLayer *each : PhMorphPieces::layersOf(layer)) {
     ++sorts.count;
+    if (PhMorphPieces::isPicture(*each)) {
+      const auto own = PhMorphPieces::sortsOf(*each);
+      sorts.closed = sorts.closed || own.closed;
+      sorts.open = sorts.open || own.open;
+      continue;
+    }
     (isClosed(*each->getEnabledComponent<Shape>()) ? sorts.closed
                                                    : sorts.open) = true;
   }
@@ -963,7 +1038,8 @@ void tellOfTheRest(const PhLayer &group) {
     if (!layer.isActive())
       return;
     others += layer.getEnabledComponent<PhRendererLayerComponent>() &&
-              !layer.getEnabledComponent<Shape>();
+              !layer.getEnabledComponent<Shape>() &&
+              !PhMorphPieces::isPicture(layer);
     const auto *drawn = layer.getEnabledComponent<PhGroupLayerComponent>();
     pictures += (drawn && drawn->matteLayer()) ||
                 layer.getEnabledComponent<PhBlurLayerComponent>() ||
@@ -974,8 +1050,9 @@ void tellOfTheRest(const PhLayer &group) {
   for (const PhLayer *child : group.children())
     look(look, *child);
   if (others > 0)
-    PH_LOG_WARN("{}: {} of the layers in it are no Shapes, and nothing turns "
-                "into them. An SVG can be converted to shapes first",
+    PH_LOG_WARN("{}: {} of the layers in it are no Shapes, texts or SVGs, and "
+                "nothing turns into them. A Lottie animation can be converted "
+                "to shapes first",
                 group.name(), others);
   if (pictures > 0)
     PH_LOG_WARN("{}: what turns into it does not get its mattes, blurs and "
@@ -1020,7 +1097,8 @@ std::vector<Other> othersFor(PhScene &scene,
       if (!isOwn && !layer->getComponent<PhCanvasLayerComponent>() &&
           !PhShapeMergeLayerComponent::takes(*layer)) {
         const Sorts sorts = sortsOf(*layer);
-        const bool isGroup = !layer->getEnabledComponent<Shape>();
+        const bool isGroup = !layer->getEnabledComponent<Shape>() &&
+                             !PhMorphPieces::isPicture(*layer);
         // One around a single shape is no other than that.
         if ((!isGroup || sorts.count > 1) &&
             std::ranges::any_of(own, [&](const auto &each) {
@@ -1052,11 +1130,9 @@ Placed placed(PhScene &scene, PhObject *owner,
   PhLayer *other = object ? layerOf(*object) : nullptr;
   if (!owner || (!shape && !other))
     return result;
-  std::vector<Piece> goals;
+  PhMorphPieces::Drawn goals;
   if (other)
-    for (PhLayer *layer : PhMorphPieces::layersOf(*other))
-      std::ranges::move(PhMorphPieces::asDrawn(*layer),
-                        std::back_inserter(goals));
+    goals = PhMorphPieces::asDrawnIn(*other);
   std::vector<PhScenePropertyEdit> settings;
   std::vector<std::unique_ptr<PhCommand>> added;
   auto edits = PhTimelineOwner::edited(
@@ -1077,20 +1153,19 @@ Placed placed(PhScene &scene, PhObject *owner,
             continue;
           std::vector<PhLayer *> layers = PhMorphPieces::layersOf(*own);
           std::erase_if(layers, [&](const PhLayer *layer) {
+            const PhComponent *drawn = layer->getEnabledComponent<Shape>();
+            if (!drawn)
+              drawn = layer->getEnabledComponent<PhRendererLayerComponent>();
             return layer->isLockedInHierarchy() ||
-                   layer->getEnabledComponent<Shape>()->isLockedInHierarchy() ||
+                   drawn->isLockedInHierarchy() ||
                    std::ranges::find(done, layer) != done.end();
           });
           if (layers.empty())
             continue;
-          const auto wholeOf = [](PhLayer *layer) {
-            return layer && !layer->getEnabledComponent<Shape>() ? layer
-                                                                 : nullptr;
-          };
           morph.whole = wholeOf(own);
-          morph.otherWhole = wholeOf(other);
+          morph.otherWhole = morph.whole ? wholeOf(other) : nullptr;
           if (other)
-            morph.turn(layers, goals);
+            morph.turn(layers, goals.pieces);
           else if (own->getEnabledComponent<Shape>())
             morph.turn(*own, *shape);
           isAbove = isAbove || (other && isUnder(*own, *other));

@@ -118,19 +118,6 @@ std::vector<Part> partsOf(const PhLayer &layer) {
   return parts;
 }
 
-bool hasAnyToDraw(const PhLayer &layer) {
-  // One that is a part of another shape is drawn by that, and one that a text
-  // goes along may be there for nothing else.
-  if (!layer.getEnabledComponent<PhRendererLayerComponent>() ||
-      PhShapeMergeLayerComponent::takes(layer))
-    return false;
-  return std::ranges::any_of(partsOf(layer), [](const Part &part) {
-    return part.isFill ||
-           (part.isLine &&
-            part.component->getProperty("lineWidth").toFloat() > 0.0f);
-  });
-}
-
 void collect(PhLayer &layer, std::vector<PhLayer *> &shapes) {
   for (PhLayer *child : layer.children()) {
     if (!child || !child->isActive())
@@ -358,6 +345,19 @@ const Motion *find(std::string_view id) {
   const auto it = std::ranges::find_if(
       motions(), [&](const Motion &motion) { return motion.id == id; });
   return it == motions().end() ? nullptr : &*it;
+}
+
+bool hasAnyToDraw(const PhLayer &layer) {
+  // One that is a part of another shape is drawn by that, and one that a text
+  // goes along may be there for nothing else.
+  if (!layer.getEnabledComponent<PhRendererLayerComponent>() ||
+      PhShapeMergeLayerComponent::takes(layer))
+    return false;
+  return std::ranges::any_of(partsOf(layer), [](const Part &part) {
+    return part.isFill ||
+           (part.isLine &&
+            part.component->getProperty("lineWidth").toFloat() > 0.0f);
+  });
 }
 
 std::vector<PhLayer *> shapesOf(PhObject &object) {

@@ -40,6 +40,9 @@ struct Motion {
 PH_EDITOR_API std::span<const Motion> all();
 PH_EDITOR_API const Motion *find(std::string_view id);
 
+// Whether a layer has a Shape of its own that draws something.
+bool hasAnyToDraw(const PhLayer &layer);
+
 // The layers with a Shape to draw: the one that is, or that has, `object`, or
 // else those under it in the order they are drawn in.
 PH_EDITOR_API std::vector<PhLayer *> shapesOf(PhObject &object);

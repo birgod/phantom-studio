@@ -15,6 +15,7 @@
 #include <vector>
 
 class PhLayer;
+class PhLayerComponent;
 
 // Layers that look as a PhVectorDocument does, made of what a person edits: a
 // Shape for each of its shapes, and Groups for what is faded, blurred, cut out
@@ -46,6 +47,15 @@ struct Made {
   bool isTooMuch = false;
 };
 PH_API Made make(const PhVectorDocument &document, const How &how);
+
+// The SVG or the text on a layer, or null.
+PH_API PhLayerComponent *pictureOn(const PhLayer &layer);
+// What that looks like just now, to go under the layer. A text of which nothing
+// is seen, as its letters are yet to come, is as it is written.
+struct Of : Made {
+  std::string whyNot; // a sentence, where there are none
+};
+PH_API Of of(const PhLayer &layer);
 
 // Which of several closed outlines, by their places among them, is filled and
 // which are the holes in it.

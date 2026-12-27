@@ -1,5 +1,6 @@
 #include <codec/vector/PhSvg.hpp>
 #include <command/node/PhConvertToShapesCommand.hpp>
+#include <resource/font/PhFileFontResource.hpp>
 #include <resource/vector/PhSvgResource.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
@@ -11,6 +12,8 @@
 #include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
 #include <scene/composite/components/PhShapePartLayerComponents.hpp>
 #include <scene/composite/components/PhSvgLayerComponent.hpp>
+#include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
+#include <scene/composite/components/PhTextLayerComponent.hpp>
 
 #include <filesystem>
 #include <fstream>
@@ -192,6 +195,60 @@ TEST(PhShapeLayers, KeepsTheColoursOfItsLayer) {
             PhColor(0.5f, 0.5f, 0.0f, 0.5f));
   EXPECT_EQ(shapeOn(*group.getChild(1)).fillColor(), PhColor::White)
       << "what masks is as light as it was";
+}
+
+// What moved its letters goes with the text, and comes back with it.
+TEST(PhConvertToShapesCommand, ATextIsAShapeForEachLetter) {
+  std::string path;
+  for (const char *each : {"C:/Windows/Fonts/arial.ttf",
+                           "/System/Library/Fonts/Supplemental/Arial.ttf",
+                           "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                           "/usr/share/fonts/TTF/DejaVuSans.ttf",
+                           "/usr/share/fonts/dejavu/DejaVuSans.ttf"})
+    if (path.empty() && std::filesystem::exists(each))
+      path = each;
+  if (path.empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  PhSceneComposite scene;
+  PhLayer *layer = scene.rootLayer()->createChild("Title");
+  auto text = std::make_shared<PhTextLayerComponent>();
+  layer->addComponent(text);
+  layer->addComponent(std::make_shared<PhRendererLayerComponent>());
+  text->setText("lo B");
+  EXPECT_TRUE(PhConvertToShapesCommand::isFor(*layer));
+  EXPECT_FALSE(PhConvertToShapesCommand(layer).whyNot().empty()) << "no font";
+  auto font = std::make_shared<PhFileFontResource>();
+  font->setSourcePath(path);
+  text->setFont(PhRef<PhFontResource>(font));
+  text->setFontSize(100);
+  text->setColor(PhColor(1.0f, 0.5f, 0.0f, 1.0f));
+  // One whose letters are yet to come is as it is written.
+  auto animator = std::make_shared<PhTextAnimatorLayerComponent>();
+  animator->setOpacity(0.0f);
+  layer->addComponent(animator);
+  text->onUpdateContent();
+  const PhVector2f size = layer->size();
+
+  PhConvertToShapesCommand convert(layer);
+  EXPECT_EQ(convert.whyNot(), "");
+  const auto before = layer->nodeComponents();
+  convert.execute();
+  ASSERT_EQ(layer->childCount(), 3u) << "a space is nothing";
+  EXPECT_TRUE(layer->nodeComponents().empty());
+  EXPECT_EQ(layer->size(), size);
+  const PhLayer &l = *layer->getChild(0), &o = *layer->getChild(1),
+                &b = *layer->getChild(2);
+  EXPECT_EQ(l.name(), "l");
+  EXPECT_EQ(shapeOn(l).kind(), Kind::Rectangle);
+  EXPECT_EQ(shapeOn(l).fillColor(), PhColor(1.0f, 0.5f, 0.0f, 1.0f));
+  EXPECT_EQ(o.childCount(), 1u) << "a hole";
+  EXPECT_EQ(b.childCount(), 2u);
+  EXPECT_LT(shapeOn(o).vectorShape().pointCount(), 40u) << "curves stay curves";
+  EXPECT_LT(l.position().x(), o.position().x());
+  EXPECT_LT(o.position().x(), b.position().x());
+  convert.undo();
+  EXPECT_EQ(layer->childCount(), 0u);
+  EXPECT_EQ(layer->nodeComponents(), before);
 }
 
 TEST(PhConvertToShapesCommand, PutsThemUnderTheLayerAndTakesThemBack) {

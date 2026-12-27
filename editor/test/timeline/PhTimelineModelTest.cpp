@@ -22,8 +22,10 @@
 #include <resource/animation/PhBlendSpaceResource.hpp>
 #include <resource/animation/PhTimelineResource.hpp>
 #include <resource/control/PhVariablesResource.hpp>
+#include <resource/font/PhFileFontResource.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/vector/PhLottieResource.hpp>
+#include <resource/vector/PhSvgResource.hpp>
 #include <scene/2d/PhNode2d.hpp>
 #include <scene/2d/PhScene2d.hpp>
 #include <scene/2d/components/PhTimelineComponent2d.hpp>
@@ -48,6 +50,7 @@
 #include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
 #include <scene/composite/components/PhShapePartLayerComponents.hpp>
 #include <scene/composite/components/PhShineLayerComponent.hpp>
+#include <scene/composite/components/PhSvgLayerComponent.hpp>
 #include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
 #include <scene/composite/components/PhTextCounterLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
@@ -2956,23 +2959,21 @@ namespace {
 void paint(PhLayer &group, std::vector<PhColor> &under) {
   constexpr int kAcross = 96, kUp = 54;
   std::vector<PhColor> picture = under;
-  for (PhLayer *layer : PhMorphPieces::layersOf(group)) {
-    auto &shape = *layer->getComponent<PhShapeLayerComponent>();
-    shape.bringUpToDate();
-    const auto lines =
-        shape.insides().lines(PhVectorTransforms::kIdentity, 0.02f);
-    const auto back =
-        PhVectorTransforms::inverted(PhMorphPieces::placesOf(*layer));
+  const auto draw = [&](PhShapeLayerComponent &shape,
+                        const std::vector<PhVectorPath::Line> &lines,
+                        const PhVectorTransform &places, const PhVector2f &size,
+                        float opacity) {
+    const auto back = PhVectorTransforms::inverted(places);
     if (!back)
-      continue;
-    float opacity = shape.fillOpacity() * shape.fillColor().a;
-    opacity *= layer->opacity();
+      return;
+    opacity *= shape.fillOpacity() * shape.fillColor().a;
+    opacity *= shape.layer()->opacity();
     for (int y = 0; y < kUp; ++y)
       for (int x = 0; x < kAcross; ++x) {
         const PhVector2f place(
             PhVectorTransforms::moved(
                 *back, {(x + 0.47f) * 20.0f - 960.0f, (y + 0.53f) * 20 - 540})
-                .cwiseProduct(layer->size()));
+                .cwiseProduct(size));
         int turns = 0;
         for (const auto &line : lines)
           for (size_t i = 0; i < line.points.size(); ++i) {
@@ -2993,12 +2994,62 @@ void paint(PhLayer &group, std::vector<PhColor> &under) {
                 std::lerp(seen.g, fill.g, opacity),
                 std::lerp(seen.b, fill.b, opacity), 1.0f};
       }
+  };
+  const auto put = [](std::vector<PhColor> &on,
+                      const std::vector<PhColor> &what, float opacity) {
+    for (size_t i = 0; i < on.size(); ++i)
+      on[i] = {std::lerp(on[i].r, what[i].r, opacity),
+               std::lerp(on[i].g, what[i].g, opacity),
+               std::lerp(on[i].b, what[i].b, opacity), 1.0f};
+  };
+  // Those in one that is a picture of its own go on together.
+  std::vector<PhColor> before = picture;
+  const PhLayer *one = nullptr;
+  float over = 1.0f;
+  const auto end = [&] {
+    put(before, picture, over);
+    picture = before;
+  };
+  for (PhLayer *layer : PhMorphPieces::layersOf(group)) {
+    const PhLayer *in = nullptr;
+    float opacity = 1.0f;
+    for (const PhLayer *above = layer->parent();
+         layer != &group && above != &group; above = above->parent())
+      if (above->isDrawnAsOne()) {
+        in = in ? in : above;
+        opacity *= above->opacity();
+      }
+    if (in != one)
+      end();
+    one = in;
+    over = opacity;
+    if (!PhMorphPieces::isPicture(*layer)) {
+      auto &shape = *layer->getComponent<PhShapeLayerComponent>();
+      shape.bringUpToDate();
+      draw(shape, shape.insides().lines(PhVectorTransforms::kIdentity, 0.02f),
+           PhMorphPieces::placesOf(*layer), layer->size(), 1.0f);
+      continue;
+    }
+    // Its holes go round the other way.
+    const auto turned = [](std::vector<PhVector2f> points, bool isHole) {
+      double area = 0.0;
+      for (size_t i = 0; i < points.size(); ++i)
+        area += points[i].cross2D(points[(i + 1) % points.size()]);
+      if ((area > 0.0) == isHole)
+        std::ranges::reverse(points);
+      return PhVectorPath::Line{std::move(points), true};
+    };
+    const auto drawn = PhMorphPieces::asDrawnIn(*layer);
+    for (const PhMorphPieces::Piece &piece : drawn.pieces) {
+      std::vector lines{turned(piece.outline.contour(), false)};
+      for (const PhVectorShape2d &hole : piece.holes)
+        lines.push_back(turned(hole.contour(), true));
+      draw(*piece.shape, lines, PhMorphPieces::placesOf(piece), {1.0f, 1.0f},
+           layer->isDrawnAsOne() ? 1.0f : layer->opacity());
+    }
   }
-  const float opacity = group.isDrawnAsOne() ? group.opacity() : 1.0f;
-  for (size_t i = 0; i < under.size(); ++i)
-    under[i] = {std::lerp(under[i].r, picture[i].r, opacity),
-                std::lerp(under[i].g, picture[i].g, opacity),
-                std::lerp(under[i].b, picture[i].b, opacity), 1.0f};
+  end();
+  put(under, picture, group.isDrawnAsOne() ? group.opacity() : 1.0f);
 }
 std::vector<PhColor> pictureOf(PhLayer &canvas) {
   std::vector<PhColor> picture(96 * 54, PhColor(0.0f, 0.0f, 0.0f, 1.0f));
@@ -3213,6 +3264,197 @@ TEST_F(PhTimelineModelTest, ManyShapesTurnIntoMany) {
     EXPECT_NEAR((point - hole.front()).norm(), 0.0f, 1e-5f);
   commands->undo();
   settle();
+}
+
+// A text and an SVG are of shapes too, each by itself and in a group, from and
+// to. Until then they are what they are.
+TEST_F(PhTimelineModelTest, TextsAndSvgsTurnIntoShapesAndBack) {
+  std::string path;
+  for (const char *each : {"C:/Windows/Fonts/arial.ttf",
+                           "/System/Library/Fonts/Supplemental/Arial.ttf",
+                           "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                           "/usr/share/fonts/TTF/DejaVuSans.ttf",
+                           "/usr/share/fonts/dejavu/DejaVuSans.ttf"})
+    if (path.empty() && std::filesystem::exists(each))
+      path = each;
+  if (path.empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  auto font = std::make_shared<PhFileFontResource>();
+  font->setSourcePath(path);
+  const auto file =
+      std::filesystem::temp_directory_path() / "PhTimelineModelTest.svg";
+  // As much of it as programs write, a clip as large as the page among it.
+  std::ofstream(file) << "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 "
+                         "100 60'><clipPath id='c'><rect width='100' "
+                         "height='60'/></clipPath><g clip-path='url(#c)'>"
+                         "<path fill='red' fill-rule='evenodd' d='M5 5H55V55H5Z"
+                         "M20 20H40V40H20Z'/><circle cx='78' cy='30' r='18' "
+                         "fill='blue'/></g></svg>";
+  auto picture = std::make_shared<PhSvgResource>();
+  picture->loadSource(file.string());
+  picture->load();
+  std::filesystem::remove(file);
+  ASSERT_TRUE(picture->drawing());
+
+  auto composite = std::make_shared<PhSceneComposite>();
+  auto *canvas = composite->createLayer("Canvas");
+  canvas->setSize({1920.0f, 1080.0f});
+  canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
+  const auto textIn = [&](PhLayer &in, const char *text, int size,
+                          const PhColor &color, float x, float y) {
+    auto *layer = in.createChild(text);
+    layer->setPosition({x, y});
+    auto on = std::make_shared<PhTextLayerComponent>();
+    layer->addComponent(on);
+    layer->addComponent(std::make_shared<PhRendererLayerComponent>());
+    on->setText(text);
+    on->setFont(PhRef<PhFontResource>(font));
+    on->setFontSize(size);
+    on->setColor(color);
+    return layer;
+  };
+  const auto svgIn = [&](PhLayer &in, float x, float y, float width) {
+    auto *layer = in.createChild("Logo");
+    layer->setPosition({x, y});
+    layer->setSize({width, width * 0.6f});
+    auto on = std::make_shared<PhSvgLayerComponent>();
+    layer->addComponent(on);
+    layer->addComponent(std::make_shared<PhRendererLayerComponent>());
+    on->setPicture(PhRef<PhSvgResource>(picture));
+    return layer;
+  };
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), green(0.0f, 1.0f, 0.0f, 1.0f),
+      white(1.0f, 1.0f, 1.0f, 1.0f);
+  auto *title = textIn(*canvas, "Boil & ll", 300, white, -200, 200);
+  title->setOpacity(0.5f);
+  title->setRotation(10.0f);
+  auto *logo = svgIn(*canvas, 400, -100, 600);
+  auto *disc = shapeIn(*canvas, "Disc", Shape::Kind::Ellipse, green,
+                       {-400, -250}, {500, 400})
+                   ->layer();
+  auto *all = canvas->createChild("All");
+  all->setScale({1.5f, 1.2f});
+  shapeIn(*all, "Plate", Shape::Kind::Rectangle, green, {0, 0}, {900, 500});
+  textIn(*all, "Do", 300, red, -200, 0)->setOpacity(0.6f);
+  svgIn(*all, 250, 0, 300);
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  timeline->setAutoPlay(false);
+  canvas->addComponent(timeline);
+  ASSERT_TRUE(scenes->registerScene(sceneName, composite));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  ASSERT_NE(runtime, nullptr);
+  model.setCommandServer(commands);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector{canvas->id()}, PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  const auto at = [&](double time) {
+    model.setPlayhead(time);
+    settle();
+  };
+  const std::vector<PhLayer *> things{title, logo, disc, all};
+  const auto only = [&](PhLayer *shown) {
+    for (PhLayer *each : things)
+      each->setActive(each == shown);
+    settle();
+    return pictureOf(*canvas);
+  };
+  std::map<PhLayer *, std::vector<PhColor>> pictures;
+  for (PhLayer *each : things)
+    pictures[each] = only(each);
+  for (size_t i = 1; i < things.size(); ++i)
+    ASSERT_GT(apart(pictures[things[i]], pictures[things[i - 1]]), 200);
+
+  runtime->runTaskSync([&](PhScene &scene) {
+    const auto others = PhMorphMotions::othersFor(scene, {title->id()});
+    std::vector<std::string> names;
+    for (const auto &each : others) {
+      names.push_back(each.name);
+      EXPECT_EQ(each.isGroup, each.name == "All") << each.name;
+    }
+    EXPECT_EQ(names, (std::vector<std::string>{"Logo", "Disc", "All", "Plate",
+                                               "Do", "Logo"}));
+    EXPECT_EQ(PhMorphMotions::othersFor(scene, {disc->id()}).size(), 6u);
+    EXPECT_FALSE(PhMorphMotions::takesPlain(scene, {title->id()}));
+  });
+
+  const size_t layers = layersUnder(*canvas);
+  for (PhLayer *from : things)
+    for (PhLayer *into : things) {
+      if (from == into)
+        continue;
+      SCOPED_TRACE(from->name() + " into " + into->name());
+      only(from);
+      const size_t steps = commands->cursorPosition();
+      at(1.0);
+      model.putMorph(QString::fromStdString(into->id()),
+                     {QString::fromStdString(from->id())});
+      settle();
+      ASSERT_EQ(commands->cursorPosition(), steps + 1);
+      EXPECT_EQ(layersUnder(*into) > 0, into == all) << "it stays as it is";
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[from]), 3);
+      if (from == title) {
+        EXPECT_FALSE(PhMorphPieces::isPicture(*title));
+        // It is saved as the text it is.
+        const auto saved = PhSceneCompositeArchive::instantiateLayer(
+            PhSceneCompositeArchive::saveLayer(*title));
+        EXPECT_TRUE(saved->getEnabledComponent<PhRendererLayerComponent>());
+        ASSERT_EQ(saved->childCount(), 1u);
+        EXPECT_FALSE(saved->getChild(0)->isActive());
+      }
+      at(0.9);
+      if (from == title) {
+        EXPECT_TRUE(PhMorphPieces::isPicture(*title)) << "a text till then";
+        EXPECT_EQ(PhMorphPieces::layersOf(*title).size(), 1u);
+      }
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[from]), 3);
+      at(1.4);
+      EXPECT_GT(apart(pictureOf(*canvas), pictures[from]), 60);
+      EXPECT_GT(apart(pictureOf(*canvas), pictures[into]), 60);
+      at(3.0);
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[into]), 3);
+
+      // On from there; what a single shape becomes besides is beside it, and
+      // does not go on with it.
+      PhLayer *next = nullptr;
+      for (PhLayer *each : things)
+        if (each != from && each != into)
+          next = each;
+      if (from != disc) {
+        model.putMorph(QString::fromStdString(next->id()),
+                       {QString::fromStdString(from->id())});
+        settle();
+        EXPECT_LE(apart(pictureOf(*canvas), pictures[into]), 3);
+        at(5.0);
+        EXPECT_LE(apart(pictureOf(*canvas), pictures[next]), 3);
+        at(0.0);
+        EXPECT_LE(apart(pictureOf(*canvas), pictures[from]), 3);
+        commands->undo();
+        at(3.0);
+        EXPECT_LE(apart(pictureOf(*canvas), pictures[into]), 3);
+      }
+      commands->undo();
+      settle();
+      EXPECT_EQ(layersUnder(*canvas), layers);
+      EXPECT_TRUE(model.tracks().empty());
+      EXPECT_EQ(apart(pictureOf(*canvas), pictures[from]), 0);
+      at(0.0);
+    }
+
+  // More letters than there can be shapes: nothing comes of it, nor is anything
+  // left behind.
+  only(title);
+  title->getComponent<PhTextLayerComponent>()->setText(std::string(400, 'o'));
+  settle();
+  const size_t steps = commands->cursorPosition();
+  model.putMorph(QString::fromStdString(disc->id()),
+                 {QString::fromStdString(title->id())});
+  settle();
+  EXPECT_EQ(commands->cursorPosition(), steps);
+  EXPECT_EQ(layersUnder(*canvas), layers);
+  EXPECT_TRUE(PhMorphPieces::isPicture(*title));
 }
 
 // No line turns into what is closed: the one goes and the other comes.

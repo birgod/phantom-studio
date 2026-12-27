@@ -7,15 +7,16 @@
 #include "reflection/PhReflection.hpp"
 #include "resource/font/PhFontResource.hpp"
 #include "resource/vector/PhLottieResource.hpp"
-#include "resource/vector/PhSvgResource.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLottieLayers.hpp"
 #include "scene/composite/PhShapeLayers.hpp"
 #include "scene/composite/components/PhGroupLayerComponent.hpp"
 #include "scene/composite/components/PhLottieLayerComponent.hpp"
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
-#include "scene/composite/components/PhSvgLayerComponent.hpp"
+#include "scene/composite/components/PhTextAnimatorLayerComponent.hpp"
+#include "scene/composite/components/PhTextCounterLayerComponent.hpp"
 #include "scene/composite/components/PhTextLayerComponent.hpp"
+#include "scene/composite/components/PhTextPathLayerComponent.hpp"
 #include "scene/composite/components/PhTimelineLayerComponent.hpp"
 
 #include <algorithm>
@@ -29,6 +30,16 @@ struct PhConvertToShapesCommand::Source {
 };
 
 namespace {
+
+constexpr const char *kNothing =
+    "There is no SVG, text or Lottie animation on it.";
+
+// What is there for a text alone.
+bool isOfText(const PhComponent *component) {
+  return dynamic_cast<const PhTextAnimatorLayerComponent *>(component) ||
+         dynamic_cast<const PhTextPathLayerComponent *>(component) ||
+         dynamic_cast<const PhTextCounterLayerComponent *>(component);
+}
 
 // Plays as the animation does, from where it is.
 std::shared_ptr<PhTimelineLayerComponent>
@@ -67,7 +78,7 @@ double momentOf(const PhLottieLayerComponent &lottie,
 
 bool PhConvertToShapesCommand::isFor(const PhSceneNode &node) {
   const auto *layer = dynamic_cast<const PhLayer *>(&node);
-  return layer && (layer->getComponent<PhSvgLayerComponent>() ||
+  return layer && (PhShapeLayers::pictureOn(*layer) ||
                    layer->getComponent<PhLottieLayerComponent>());
 }
 
@@ -75,24 +86,14 @@ PhConvertToShapesCommand::Source
 PhConvertToShapesCommand::sourceOf(const PhLayer &layer) {
   Source source;
   const auto *renderer = layer.getComponent<PhRendererLayerComponent>();
-  if (const auto *svg = layer.getComponent<PhSvgLayerComponent>()) {
-    source.component = svg;
-    const auto drawing = svg->picture() ? svg->picture()->drawing() : nullptr;
-    if (!drawing) {
-      source.whyNot = "Its SVG is not there, or not read yet.";
-      return source;
-    }
-    PhShapeLayers::How how;
-    how.size = layer.size();
-    how.pivot = layer.pivot();
-    if (svg->singleColor())
-      how.oneColor = svg->color();
-    if (renderer)
-      how.tint = renderer->tint();
-    static_cast<PhShapeLayers::Made &>(source.made) =
-        PhShapeLayers::make(*drawing->document, how);
-  } else if (const auto *lottie =
-                 layer.getComponent<PhLottieLayerComponent>()) {
+  if (const auto *picture = PhShapeLayers::pictureOn(layer)) {
+    source.component = picture;
+    PhShapeLayers::Of of = PhShapeLayers::of(layer);
+    source.whyNot = std::move(of.whyNot);
+    static_cast<PhShapeLayers::Made &>(source.made) = std::move(of);
+    return source;
+  }
+  if (const auto *lottie = layer.getComponent<PhLottieLayerComponent>()) {
     source.component = lottie;
     const auto file = lottie->animation()
                           ? lottie->animation()->file(lottie->clip())
@@ -117,7 +118,7 @@ PhConvertToShapesCommand::sourceOf(const PhLayer &layer) {
       source.made.notes.push_back(
           "All of it is played, and not only its marker.");
   } else {
-    source.whyNot = "There is no SVG or Lottie animation on it.";
+    source.whyNot = kNothing;
     return source;
   }
   if (source.made.isTooMuch)
@@ -132,7 +133,7 @@ PhConvertToShapesCommand::PhConvertToShapesCommand(PhSceneNode *node)
     : _node(node) {
   auto *layer = dynamic_cast<PhLayer *>(node);
   if (!layer) {
-    _whyNot = "There is no SVG or Lottie animation on it.";
+    _whyNot = kNothing;
     return;
   }
   Source source = sourceOf(*layer);
@@ -195,9 +196,12 @@ PhConvertToShapesCommand::PhConvertToShapesCommand(PhSceneNode *node)
     _madeRefs.emplace_back(each.get());
     _made.push_back(std::move(each));
   }
+  const bool isText =
+      dynamic_cast<const PhTextLayerComponent *>(source.component);
   for (size_t i = 0; i < layer->componentCount(); ++i)
     if (auto component = layer->nodeComponentShared(i);
-        component.get() == source.component || component.get() == renderer)
+        component.get() == source.component || component.get() == renderer ||
+        (isText && isOfText(component.get())))
       _before.emplace_back(std::move(component), i);
 }
 
@@ -246,6 +250,7 @@ PH_REGISTRATION {
       .constructor<PhSceneNode *>()
       .params({"node"})
       .typeMeta(PhMeta::Description,
-                "Makes the SVG or the Lottie animation on a layer Shape and "
-                "Text layers under it, to be edited and animated one by one.");
+                "Makes the SVG, the text or the Lottie animation on a layer "
+                "Shape layers under it, and Text layers for the texts of an "
+                "animation, to be edited and animated one by one.");
 }

@@ -5,18 +5,23 @@
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <resource/font/PhFileFontResource.hpp>
 #include <resource/vector/PhSvgResource.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhSvgLayerComponent.hpp>
+#include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
+#include <scene/composite/components/PhTextLayerComponent.hpp>
 
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
+#include <iostream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -58,21 +63,29 @@ protected:
     picture->loadSource(file.string());
     picture->load();
     std::filesystem::remove(file);
-
+    auto svg = std::make_shared<PhSvgLayerComponent>();
+    svg->setPicture(PhRef<PhSvgResource>(picture));
+    expectSameOf(svg, 0.08, [&](PhLayer &layer, auto &renderer) {
+      layer.setSize({kSize, kSize});
+      setUp(layer, *svg, renderer);
+    });
+  }
+  // What `drawn` has on the layer, before and after it is made into shapes,
+  // each value off by so much at most on average.
+  template <typename SetUp>
+  void expectSameOf(std::shared_ptr<PhLayerComponent> drawn, double mostOff,
+                    SetUp setUp) {
     PhSceneComposite scene;
     PhLayer *canvas = scene.rootLayer()->createChild("Canvas");
     canvas->setSize({kSize, kSize});
     auto shown = std::make_shared<PhCanvasLayerComponent>();
     shown->setBackgroundColor(PhColor(0.6f, 0.7f, 0.8f, 1.0f));
     canvas->addComponent(shown);
-    PhLayer *layer = canvas->createChild("Svg");
-    layer->setSize({kSize, kSize});
-    auto svg = std::make_shared<PhSvgLayerComponent>();
-    svg->setPicture(PhRef<PhSvgResource>(picture));
-    layer->addComponent(svg);
+    PhLayer *layer = canvas->createChild("Drawn");
+    layer->addComponent(std::move(drawn));
     auto renderer = std::make_shared<PhRendererLayerComponent>();
     layer->addComponent(renderer);
-    setUp(*layer, *svg, *renderer);
+    setUp(*layer, *renderer);
     scene.load();
     double now = 0.0;
     const auto draw = [&] {
@@ -105,7 +118,7 @@ protected:
       sum += by > 1 ? by : 0;
     }
     EXPECT_LT(off, 8);
-    EXPECT_LT(sum / static_cast<double>(before.size()), 0.08);
+    EXPECT_LT(sum / static_cast<double>(before.size()), mostOff);
     convert.undo();
     EXPECT_EQ(draw(), before);
     // Not of nothing at all.
@@ -116,6 +129,29 @@ protected:
   }
   void expectSame(const std::string &inner) {
     expectSame(inner, [](auto &...) {});
+  }
+
+  // A text in the first of the fonts there is, on a layer.
+  template <typename SetUp>
+  void expectSameText(const std::string &what,
+                      std::initializer_list<const char *> fonts, SetUp setUp) {
+    SCOPED_TRACE(what);
+    for (const char *path : fonts)
+      if (std::filesystem::exists(path)) {
+        auto font = std::make_shared<PhFileFontResource>();
+        font->setSourcePath(path);
+        auto text = std::make_shared<PhTextLayerComponent>();
+        text->setFont(PhRef<PhFontResource>(font));
+        text->setColor(PhColor(0.9f, 0.1f, 0.1f, 1.0f));
+        text->setText(what);
+        text->setFontSize(50);
+        // A text is triangles, and shapes are paths: their edges are smoothed
+        // another way.
+        expectSameOf(text, 0.6,
+                     [&](PhLayer &layer, auto &) { setUp(layer, *text); });
+        return;
+      }
+    std::cout << "no font for " << what << '\n';
   }
 };
 
@@ -218,6 +254,54 @@ TEST_F(PhShapeLayersRender, GroupsClipsMasksAndBlurs) {
              two + "</g>");
   // Cut off where the page ends.
   expectSame("<circle cx='100' cy='100' r='60' fill='red'/>");
+}
+
+TEST_F(PhShapeLayersRender, Texts) {
+  using Text = PhTextLayerComponent;
+  using Animator = PhTextAnimatorLayerComponent;
+  const auto latin = {"C:/Windows/Fonts/arial.ttf",
+                      "/usr/share/fonts/TTF/DejaVuSans.ttf",
+                      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                      "/System/Library/Fonts/Supplemental/Arial.ttf"};
+  const auto japanese = {"C:/Windows/Fonts/YuGothB.ttc",
+                         "C:/Windows/Fonts/meiryo.ttc",
+                         "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"};
+  const auto asItIs = [](PhLayer &, Text &) {};
+  expectSameText("Boi%8&\nAgQj;", latin, asItIs);
+  expectSameText("映像を\n魅せる", japanese, asItIs);
+  // Whose letters are of parts that lie over one another.
+  const auto variable = {"C:/Windows/Fonts/SegUIVar.ttf",
+                         "C:/Windows/Fonts/bahnschrift.ttf"};
+  for (const bool isBehind : {true, false}) {
+    const auto lined = [&](PhLayer &layer, Text &text) {
+      text.setOutlineWidth(5.0f);
+      text.setOutlineColor(PhColor(0.0f, 0.1f, 0.5f, 1.0f));
+      text.setOutlineBehind(isBehind);
+      text.setAlign(PhTextAlign::Center);
+      layer.setRotation(12.0f);
+    };
+    expectSameText("Aft&\nRtW4", latin, lined);
+    expectSameText("Aft&\nRtW4", variable, lined);
+  }
+  expectSameText("縦「書」\nだ。12", japanese, [](PhLayer &layer, Text &text) {
+    text.setVertical(true);
+    text.setFontSize(36);
+    layer.setPivot({0.2f, 0.9f});
+    layer.setPosition({-40.0f, 60.0f});
+  });
+  // Moved, recoloured, faded and half behind an edge, each letter by itself.
+  expectSameText("Moving", latin, [](PhLayer &layer, Text &) {
+    auto animator = std::make_shared<Animator>();
+    animator->setSelection(Animator::Selection::Range);
+    animator->setFalloff(Animator::Falloff::RampUp);
+    animator->setPosition({0.0f, 24.0f});
+    animator->setRotation(40.0f);
+    animator->setRecolors(true);
+    animator->setColor(PhColor(0.0f, 0.2f, 1.0f, 1.0f));
+    animator->setOpacity(0.5f);
+    animator->setMasked(true);
+    layer.addComponent(animator);
+  });
 }
 
 TEST_F(PhShapeLayersRender, WhatTheLayerMakesOfIt) {
