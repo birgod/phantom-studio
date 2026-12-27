@@ -16,7 +16,7 @@ struct Knot
 
 #ifdef PH_BAND_TRAIL
 // Where each was, by its slot: a ring of `band.x` points.
-ByteAddressBuffer trails : register(t2, space0);
+ByteAddressBuffer trails : register(THIRD_REG, space0);
 
 float3 keptAt(uint slot, uint back)
 {
@@ -168,8 +168,9 @@ Output main(uint vertexId : SV_VertexID)
                          sheet.z > 0.5 ? knot.along : 0.5 + 0.5 * beyond),
                   knot.color,
 #ifdef PH_BAND_TRAIL
-                  seen.number * 2 + 1);
+                  seen.number * 2 + 1,
 #else
-                  vertexId / 6);
+                  vertexId / 6,
 #endif
+                  knot.position, knot.size);
 }

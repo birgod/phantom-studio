@@ -2,8 +2,18 @@
 // share: as pictures that face the camera, and as bands. particles.comp.hlsl
 // says what the buffers hold.
 
-ByteAddressBuffer particles : register(t0, space0);
-ByteAddressBuffer overLife : register(t1, space0);
+// With PH_PARTICLE_LIT they are lit by the scene, whose textures come first.
+#ifdef PH_PARTICLE_LIT
+#define PARTICLES_REG t3
+#define OVER_LIFE_REG t4
+#define THIRD_REG t5
+#else
+#define PARTICLES_REG t0
+#define OVER_LIFE_REG t1
+#define THIRD_REG t2
+#endif
+ByteAddressBuffer particles : register(PARTICLES_REG, space0);
+ByteAddressBuffer overLife : register(OVER_LIFE_REG, space0);
 
 cbuffer ParticleBlock : register(b0, space1)
 {
@@ -27,7 +37,8 @@ cbuffer ParticleBlock : register(b0, space1)
     float4 turning;
     float4 tint;
     // xy: the sheet's columns and rows.
-    // z: there is a picture.
+    // z: there is a picture; w: how much of their brightness is up to the
+    // light they are in.
     float4 sheet;
     // How far a point of the world is along the view, in metres: dot with
     // (point, 1).
@@ -44,6 +55,9 @@ cbuffer ParticleBlock : register(b0, space1)
 #define PH_FOG_REG b1
 #define PH_FOG_SPACE space1
 #include "fog.hlsli"
+#ifdef PH_PARTICLE_LIT
+#include "particle_light.hlsli"
+#endif
 
 struct Output
 {
@@ -125,7 +139,8 @@ float3 sightOf(float3 world)
     return eye.w > 0.5 ? eye.xyz : normalize(world - eye.xyz);
 }
 
-Output placed(float3 world, float2 uv, float4 color, uint number)
+// `from`: the middle of what it is a corner of, which is `size` large.
+Output placed(float3 world, float2 uv, float4 color, uint number, float3 from, float size)
 {
     Output output;
 #ifdef PH_MARK
@@ -138,5 +153,8 @@ Output placed(float3 world, float2 uv, float4 color, uint number)
     // Authored for the display, drawn as light: the 2.2 the post chain puts
     // back.
     output.color = float4(pow(max(color.rgb, 0.0), 2.2) * looks.z, saturate(color.a));
+#ifdef PH_PARTICLE_LIT
+    output.color.rgb *= lerp((float3)1.0, lightOnParticle(from, size), sheet.w);
+#endif
     return output;
 }

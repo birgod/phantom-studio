@@ -30,18 +30,6 @@ cbuffer Volume : register(b0, space2)
 // Towards a light: few, as what is far off matters little one by one.
 static const int kShadeSteps = 8;
 
-// Whether nothing of the scene is between; one tap, as the fog's shafts.
-bool shines(int i, float3 world)
-{
-    PhDepthMapLookup lookup;
-    if (phLooksAllRound(i))
-        lookup = phPointShadowLookup(i, world);
-    else
-        lookup = phDepthMapProject(lightShadowViewProjection(i), world, lightShadowTile(i).xyz);
-    return !lookup.inside ||
-           lookup.depth - 0.0004 <= shadowAtlasMap.SampleLevel(shadowAtlasSmp, lookup.uv, 0).r;
-}
-
 // How much of a cell it shines on: by four corners of it, none beside another.
 float shinesOn(int i, float3 at, float3 cell)
 {
@@ -51,7 +39,7 @@ float shinesOn(int i, float3 at, float3 cell)
     for (int k = 0; k < 4; ++k) {
         const float3 side = float3((k & 1) ? 0.25 : -0.25, (k & 2) ? 0.25 : -0.25,
                                    (k == 1 || k == 2) ? 0.25 : -0.25);
-        sum += shines(i, mul(toWorld, float4(at + side * cell, 1.0)).xyz) ? 0.25 : 0.0;
+        sum += phShines(i, mul(toWorld, float4(at + side * cell, 1.0)).xyz) ? 0.25 : 0.0;
     }
     return sum;
 }

@@ -24,6 +24,7 @@ class PhGpuBuffer;
 struct PhDistanceField;
 struct PhHeightField;
 struct PhFogUniform;
+struct PhFrameLighting;
 struct PhMeshPlacements;
 struct PhShaderGraphProgram;
 class PhGpuCommandBuffer;
@@ -182,6 +183,8 @@ public:
     // softness needs.
     PhGpuTexture *sceneDepth = nullptr;
     const PhFogUniform *fog = nullptr;
+    // The settings' lighting is by it; without it they shine by themselves.
+    const PhFrameLighting *lighting = nullptr;
     // Their trails and the lines between them alone, for those shown some
     // other way (place()).
     bool bandsOnly = false;

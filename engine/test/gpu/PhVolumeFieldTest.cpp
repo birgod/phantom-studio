@@ -489,6 +489,36 @@ TEST_F(PhSmokeShadow, MovesWithTheSmoke) {
   EXPECT_NEAR(parts[1], 1.0, 0.01);
 }
 
+// Dust below the smoke is as dark as the floor there.
+TEST_F(PhSmokeShadow, IsOnParticles) {
+  field->setOpacity(2.0f);
+  fill(0.25f);
+  PhParticleSettings dust;
+  dust.rate = 0.0f;
+  dust.burst = 1;
+  dust.lifetime = PhVector2f(100.0f, 100.0f);
+  dust.shape = PhParticleShape::Point;
+  dust.speed = PhVector2f(0.0f, 0.0f);
+  dust.size = PhVector2f(1.0f, 1.0f);
+  dust.colorOverLife = PhGradient();
+  dust.blend = PhParticleBlend::Alpha;
+  dust.lighting = 1.0f;
+  auto resource = std::make_shared<PhParticleResource>();
+  resource->setSettings(dust);
+  auto particles = std::make_shared<PhParticleComponent3d>();
+  particles->setParticles(PhRef<PhParticleResource>(resource));
+  auto *node = add("Dust");
+  node->addComponent(particles);
+  node->transform().setPosition({0.0f, -1.3f, 0.0f});
+  particles->seek(0.5);
+  scene.advanceContent(now);
+  shine(PhLightComponent3d::LightType::Directional, 2.0f);
+  floor->setActive(false);
+  // For the sun's map to be as large.
+  showBox({12.0f, 0.02f, 12.0f}, {0.0f, -2.0f, 0.0f});
+  EXPECT_NEAR(past({{0.0f, -1.3f, 0.0f}})[0], std::exp(-1.0), 0.02);
+}
+
 // The light that air sends to the eye is less past smoke, too.
 TEST_F(PhSmokeShadow, IsInTheAir) {
   floor->setActive(false);

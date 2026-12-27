@@ -130,6 +130,9 @@ struct PhParticleSettings {
   // Metres in front of a surface over which they fade into it, in 3D; 0 cuts
   // them off where they meet.
   float softness = 0.0f;
+  // How much of their brightness is up to the light they are in, in 3D: 0 they
+  // shine by themselves, 1 they are dark without any.
+  float lighting = 0.0f;
   // Lines from each to those near it, in the colours of the two, fading out up
   // to `linkDistance`; 0 for none.
   float linkDistance = 0.0f;

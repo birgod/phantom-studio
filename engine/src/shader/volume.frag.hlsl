@@ -43,6 +43,7 @@ Texture3D lightMap : register(t2, space2);
 SamplerState lightSmp : register(s2, space2);
 Texture2D irradianceMap : register(t3, space2);
 SamplerState irradianceSmp : register(s3, space2);
+#include "light_all_round.hlsli"
 #endif
 // w: how warm the air is (PhVolumeSolver::flow).
 Texture3D flowMap : register(FLOW_TEXTURE, space2);
@@ -86,22 +87,6 @@ float3 glowOf(float hot)
     const int below = min((int)at, 14);
     return lerp(glows[below].rgb, glows[below + 1].rgb, at - below);
 }
-
-#ifndef PH_MARK
-// The light from all round: alike everywhere, as smoke has no side.
-float3 fromAllRound()
-{
-    if (!phHasEnvironment())
-        return ambientColor.rgb;
-    static const float3 kWays[6] = {float3(1, 0, 0), float3(-1, 0, 0), float3(0, 1, 0),
-                                    float3(0, -1, 0), float3(0, 0, 1), float3(0, 0, -1)};
-    float3 sum = 0.0;
-    for (int i = 0; i < 6; ++i)
-        sum += irradianceMap.SampleLevel(irradianceSmp, phEnvEquirectangularUv(kWays[i]), 0).rgb;
-    return sum / 6.0 * environmentTint.rgb * environmentParams.x;
-}
-
-#endif
 
 #ifdef PH_MARK
 float4 main(Input input, out float deep : SV_Depth) : SV_Target
@@ -149,7 +134,7 @@ float4 main(Input input) : SV_Target
 #ifdef PH_MARK
     const float marked = phMarkedFrom(input.position.xy, pcg((uint)march.w), (uint)march.z);
 #else
-    const float3 allRound = march.y > 0.5 ? fromAllRound() : (float3)1.0;
+    const float3 allRound = march.y > 0.5 ? phFromAllRound() : (float3)1.0;
 #endif
     float3 light = 0.0;
     float through = 1.0;

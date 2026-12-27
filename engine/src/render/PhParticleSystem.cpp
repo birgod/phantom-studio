@@ -14,6 +14,7 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhFog.hpp"
 #include "render/PhGpuSort.hpp"
+#include "render/PhLighting3d.hpp"
 #include "render/PhMeshDepth.hpp"
 #include "render/PhMeshPlacements.hpp"
 #include "render/PhParticleEntries.hpp"
@@ -203,6 +204,7 @@ struct DrawKey {
   bool textured;
   bool soft;
   bool marks;
+  bool lit; // not of the masks
   auto operator<=>(const DrawKey &) const = default;
 };
 
@@ -217,8 +219,9 @@ struct PipelineCache {
   std::unique_ptr<PhGpuComputePipeline> place;
   std::unique_ptr<PhGpuComputePipeline> points;
   std::array<std::unique_ptr<PhGpuComputePipeline>, 4> liquid;
-  // By the form, whether it is textured, soft, and for marks.
-  std::map<std::tuple<Form, bool, bool, bool>, std::unique_ptr<PhGpuShader>>
+  // By the form, whether it is textured, soft, for marks, and lit.
+  std::map<std::tuple<Form, bool, bool, bool, bool>,
+           std::unique_ptr<PhGpuShader>>
       shaders;
   std::map<DrawKey, std::unique_ptr<PhGpuPipeline>> draws;
   PhGpuServer *teardownServer = nullptr;
@@ -377,20 +380,24 @@ PhGpuPipeline *drawPipeline(PhGpuDevice &device, const DrawKey &key) {
   if (slot)
     return slot.get();
   dropAtTeardown(cache);
-  auto &shader = cache.shaders[{key.form, key.textured, key.soft, key.marks}];
+  auto &shader =
+      cache.shaders[{key.form, key.textured, key.soft, key.marks, key.lit}];
   if (!shader) {
     auto made = device.newShader();
     if (!made->loadVertexBytecodeFromFile(
             std::string("exe://shader/") +
             kForms[static_cast<size_t>(key.form)] + (key.marks ? "_mark" : "") +
-            ".vert.spv") ||
+            (key.lit ? "_lit" : "") + ".vert.spv") ||
         !made->loadFragmentBytecodeFromFile(
             std::string("exe://shader/particle") +
             (key.textured ? "_textured" : "") + (key.soft ? "_soft" : "") +
             (key.marks ? "_mark" : "") + ".frag.spv"))
       return nullptr;
-    made->setVertexUniformBufferCount(2);
-    made->setVertexStorageBufferCount(key.form == Form::Ribbon ? 2 : 3);
+    made->setVertexUniformBufferCount(key.lit ? 3 : 2);
+    made->setVertexStorageBufferCount(key.lit                    ? 4
+                                      : key.form == Form::Ribbon ? 2
+                                                                 : 3);
+    made->setVertexSamplerCount(key.lit ? 3 : 0);
     made->setFragmentUniformBufferCount(1);
     made->setFragmentSamplerCount((key.textured ? 1 : 0) + (key.soft ? 1 : 0));
     if (!made->create() || !made->isValid())
@@ -1580,6 +1587,7 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
   u.sheet[0] = textured ? static_cast<float>(std::max(s.sheetColumns, 1)) : 1;
   u.sheet[1] = textured ? static_cast<float>(std::max(s.sheetRows, 1)) : 1;
   u.sheet[2] = textured ? 1.0f : 0.0f;
+  u.sheet[3] = s.lighting;
   const uint64_t done = _impl->planned - _impl->pending.size();
   const uint64_t every = _impl->trailSteps();
   u.trail[0] = s.trail;
@@ -1604,22 +1612,57 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
 
   const PhFogUniform fog = view.fog ? *view.fog : PhFogUniform();
 
+  // The masks go by what they cover, lit or not.
+  const PhFrameLighting *const lighting =
+      s.lighting > 0.0f && !view.mark ? view.lighting : nullptr;
+  const auto white = PhSurfaceMaterial3dResource::whiteTexture();
+  const bool lit = lighting && lighting->lightBuffer && white &&
+                   white->gpuTexture() && white->gpuSampler();
+  PhLightUniformBlock lights{};
+  const PhEnvironmentRenderData *around = nullptr;
+  if (lit) {
+    phPackLighting(lighting, lights);
+    around = lighting->environment;
+    // Not one that is still being worked out.
+    if (!around || !around->irradiance || !around->mapSampler) {
+      around = nullptr;
+      lights.environment[3] = 0.0f;
+    }
+  }
+
   // `third`: what the form reads beside the particles and the table. False
   // when there is no pipeline to draw with.
   const auto bindAs = [&](Form form, bool pictured, PhGpuBuffer *third) {
     PhGpuPipeline *pipeline = drawPipeline(
         *device, {form, view.colorFormat, view.hasDepth, view.sampleCount,
-                  additive, pictured, soft, view.mark.has_value()});
+                  additive, pictured, soft, view.mark.has_value(), lit});
     if (!pipeline)
       return false;
     commands.bindGraphicsPipeline(*pipeline);
     commands.pushVertexUniformData(0, bytesOf(u));
     commands.pushVertexUniformData(1, bytesOf(fog));
     commands.pushFragmentUniformData(0, bytesOf(look));
+    // The lights are the fourth: something stands in for a third never read.
     PhGpuBuffer *const buffers[] = {_impl->particles.get(), _impl->table.get(),
-                                    third};
-    commands.bindVertexStorageBuffers(0,
-                                      std::span(buffers).first(third ? 3 : 2));
+                                    third ? third : _impl->table.get(),
+                                    lit ? lighting->lightBuffer : nullptr};
+    commands.bindVertexStorageBuffers(0, std::span(buffers).first(lit     ? 4
+                                                                  : third ? 3
+                                                                          : 2));
+    if (lit) {
+      const auto bind = [&](uint32_t slot, PhGpuTexture *texture,
+                            PhGpuSampler *sampler) {
+        const bool there = texture && sampler;
+        commands.bindVertexSampler(slot,
+                                   there ? *texture : *white->gpuTexture(),
+                                   there ? *sampler : *white->gpuSampler());
+      };
+      bind(0, around ? around->irradiance : nullptr,
+           around ? around->mapSampler : nullptr);
+      bind(1, lighting->shadowAtlas, lighting->shadowSampler);
+      bind(2, lighting->cookieAtlas, lighting->cookieSampler);
+      commands.pushVertexUniformData(2, bytesOf(lights));
+    }
     if (pictured)
       commands.bindFragmentSampler(0, *picture.texture, *picture.sampler);
     if (soft)

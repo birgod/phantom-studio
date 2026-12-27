@@ -21,6 +21,7 @@ void PhParticleResource::setSettings(PhParticleSettings settings) {
       std::clamp(settings.maxParticles, 1, PhParticleSettings::MaxParticles);
   settings.rate = std::max(settings.rate, 0.0f);
   settings.softness = std::max(settings.softness, 0.0f);
+  settings.lighting = std::clamp(settings.lighting, 0.0f, 1.0f);
   settings.trail = std::max(settings.trail, 0.0f);
   settings.neighborDistance = std::max(settings.neighborDistance, 0.0f);
   settings.linkDistance = std::max(settings.linkDistance, 0.0f);
@@ -467,6 +468,15 @@ PH_REGISTRATION {
             "How far in front of a surface they begin to fade into it, so "
             "that smoke meets the ground without an edge. 0 cuts them off "
             "there. Only in 3D: a layer has no surfaces.")
+      .property("lighting", read<&S::lighting>(), write<&S::lighting>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "How much of their brightness is up to the scene's lights and the "
+            "shadows they are in: 0 for sparks, which shine by themselves, 1 "
+            "for dust and smoke. Only in 3D, and not of the lines between "
+            "them; a mesh is lit as its material says.")
       .property("facing", read<&S::facing>(), write<&S::facing>())
       .meta(PhMeta::Description,
             "Billboard faces the camera; Stretched does too, and is drawn out "

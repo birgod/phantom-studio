@@ -47,18 +47,6 @@ float metresAt(float2 pixel)
 #ifdef PH_SHAFTS_MARCH
 static const int kSteps = 16;
 
-// One tap: the smoothing blurs its edge.
-bool shines(int i, float3 world)
-{
-    PhDepthMapLookup lookup;
-    if (phLooksAllRound(i))
-        lookup = phPointShadowLookup(i, world);
-    else
-        lookup = phDepthMapProject(lightShadowViewProjection(i), world, lightShadowTile(i).xyz);
-    return !lookup.inside ||
-           lookup.depth - 0.0004 <= shadowAtlasMap.SampleLevel(shadowAtlasSmp, lookup.uv, 0).r;
-}
-
 // How much of light that travels goes on `cosine` off its way (Henyey and
 // Greenstein 1941), 1 for evenly round.
 float onward(float cosine)
@@ -105,7 +93,7 @@ float4 main(Input input) : SV_Target
             const float far = from + (k + offset) * stride;
             const float3 at = ray.from + ray.way * far;
             PhLightSample lamp;
-            if (!phSampleLight(i, at, lamp) || !shines(i, at))
+            if (!phSampleLight(i, at, lamp) || !phShines(i, at))
                 continue;
             light += lamp.radiance * (onward(dot(lamp.L, ray.way)) * phFogAt(at.y - fogShape.x)
                                       * (1.0 - phFogCover(ray.from, ray.way, far))

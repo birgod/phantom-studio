@@ -545,6 +545,7 @@ PhParticleComponent3d::viewOf(const PhRender3dContext &context) const {
   view.sampleCount = context.sampleCount;
   view.sceneDepth = context.sceneDepth;
   view.fog = context.fog;
+  view.lighting = context.lighting;
   return view;
 }
 

@@ -503,6 +503,19 @@ float3 phFacet(float3 worldPos)
     return size > 0.0 ? normal / size : float3(0.0, 1.0, 0.0);
 }
 
+// Whether no thing is between a light with a shadow map and a place that is on
+// no surface. One tap: for those who look at several places.
+bool phShines(int i, float3 world)
+{
+    PhDepthMapLookup lookup;
+    if (phLooksAllRound(i))
+        lookup = phPointShadowLookup(i, world);
+    else
+        lookup = phDepthMapProject(lightShadowViewProjection(i), world, lightShadowTile(i).xyz);
+    return !lookup.inside ||
+           lookup.depth - 0.0004 <= shadowAtlasMap.SampleLevel(shadowAtlasSmp, lookup.uv, 0).r;
+}
+
 // What the smoke between leaves of light `i` at `worldPos`: 1 where there is
 // none. As much as there is up to the ends of four parts of its way is in the
 // map (smoke_shadow.frag.hlsl), and between those it is as thick everywhere.

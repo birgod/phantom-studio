@@ -4428,6 +4428,7 @@ type Resource.ParticleResource : Resource
   property hasGraph: bool [readonly] [transient]
   property isLinked: bool [readonly] [transient]
   property lifetime: Vector2f [s]
+  property lighting: float
   property linkDistance: float [m]
   property linkMost: int
   property linkOpacity: float

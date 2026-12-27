@@ -20,6 +20,7 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhPanoramicCameraComponent3d.hpp>
@@ -1052,6 +1053,112 @@ TEST_F(PhParticleRender, ASoftOneFadesIntoWhatIsBehindIt) {
   const auto image = targetOf(stage, around);
   ASSERT_TRUE(image && image->isValid());
   EXPECT_NEAR(toLight(image->getPixel(0, 64).r), 0.5f, 0.04f);
+}
+
+// One is as bright as a white wall that faces the lights would be, whichever
+// way they come from, and the shadows of things are on it.
+TEST_F(PhParticleRender, TheyAreLitByTheScene) {
+  constexpr int kMiddle = kSize / 2;
+  PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  s.blend = PhParticleBlend::Alpha;
+  Stage stage(s);
+  stage.emitter->seek(0.5);
+  auto *node = stage.scene.rootNode()->createChild("Lamp");
+  node->transform().setPosition({0.0f, 4.0f, 5.0f});
+  // Down.
+  node->transform().setRotation(
+      PhQuaternionf(PhVector3f::UnitX(), std::numbers::pi_v<float> / 2.0f));
+  auto lamp = std::make_shared<PhLightComponent3d>();
+  lamp->setLightType(PhLightComponent3d::LightType::Directional);
+  lamp->setColor(PhColor(1.0f, 0.5f, 0.0f, 1.0f));
+  lamp->setIntensity(0.5f * std::numbers::pi_v<float>);
+  lamp->setCastShadows(true);
+  node->addComponent(lamp);
+  const auto expect = [&](float lighting, float r, float g, float b,
+                          const char *what) {
+    s.lighting = lighting;
+    stage.asset->setSettings(s);
+    stage.scene.advanceContent(1.0);
+    const PhColor shown = stage.render().getPixel(kMiddle, kMiddle);
+    EXPECT_NEAR(toLight(shown.r), r, 0.02f) << what;
+    EXPECT_NEAR(toLight(shown.g), g, 0.02f) << what;
+    EXPECT_NEAR(toLight(shown.b), b, 0.02f) << what;
+  };
+  expect(0.0f, 1.0f, 1.0f, 1.0f, "by itself");
+  expect(1.0f, 0.5f, 0.25f, 0.0f, "by the lamp");
+  expect(0.5f, 0.75f, 0.625f, 0.5f, "half and half");
+  stage.scene.setAmbientLight(PhColor(0.1f, 0.1f, 0.2f, 1.0f));
+  expect(1.0f, 0.6f, 0.35f, 0.2f, "and from all round");
+  s.softness = 0.1f;
+  expect(1.0f, 0.6f, 0.35f, 0.2f, "a soft one");
+  s.softness = 0.0f;
+  s.blend = PhParticleBlend::Additive;
+  expect(1.0f, 0.6f, 0.35f, 0.2f, "added");
+  s.blend = PhParticleBlend::Alpha;
+  PhImage white(4, 4, PhPixelFormat::RGBA8);
+  std::memset(white.data(), 255, 4 * 4 * 4);
+  stage.asset->setTexture(
+      PhRef<PhTextureResource>(textureOf(std::move(white))));
+  expect(1.0f, 0.6f, 0.35f, 0.2f, "with a picture");
+  stage.asset->setTexture({});
+
+  // Something over it, then beside it.
+  auto *roof = stage.scene.rootNode()->createChild("Roof");
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(3.0f, 0.1f, 3.0f))));
+  roof->addComponent(mesh);
+  auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+  renderer->setMaterialAt(0, std::make_shared<PhUnlitMaterial3dResource>());
+  roof->addComponent(renderer);
+  roof->transform().setPosition({0.0f, 3.5f, 5.0f});
+  expect(1.0f, 0.1f, 0.1f, 0.2f, "in the shadow");
+  // The half of it that is under.
+  roof->transform().setPosition({1.5f, 3.5f, 5.0f});
+  expect(1.0f, 0.35f, 0.225f, 0.2f, "half in the shadow");
+  lamp->setCastShadows(false);
+  expect(1.0f, 0.6f, 0.35f, 0.2f, "it casts none");
+}
+
+// Their trails and the band through them as they are themselves.
+TEST_F(PhParticleRender, TheirBandsAreLitToo) {
+  PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  s.blend = PhParticleBlend::Alpha;
+  s.speed = PhVector2f(4.0f, 4.0f);
+  s.spread = 0.0f;
+  s.size = PhVector2f(0.5f, 0.5f);
+  s.burst = 0;
+  s.rate = 20.0f;
+  const auto brightest = [](const PhImage &image) {
+    int most = 0;
+    for (int y = 0; y < kSize; ++y)
+      for (int x = 0; x < kSize; ++x)
+        most = std::max(most, int(pixel(image, x, y)[1]));
+    return most / 255.0f;
+  };
+  for (const bool ribbon : {false, true}) {
+    if (ribbon) {
+      s.facing = PhParticleFacing::Ribbon;
+    } else {
+      s.trail = 0.3f;
+      s.trailWidth = 1.0f;
+    }
+    Stage stage(s);
+    stage.node->transform().setPosition({0.0f, -1.0f, 5.0f});
+    auto lamp = std::make_shared<PhLightComponent3d>();
+    lamp->setLightType(PhLightComponent3d::LightType::Directional);
+    lamp->setIntensity(0.25f * std::numbers::pi_v<float>);
+    stage.scene.rootNode()->createChild("Lamp")->addComponent(lamp);
+    const auto show = [&](float lighting) {
+      s.lighting = lighting;
+      stage.asset->setSettings(s);
+      stage.emitter->seek(0.4);
+      stage.scene.advanceContent(1.0);
+      return brightest(stage.render());
+    };
+    EXPECT_GT(show(0.0f), 0.95f) << ribbon;
+    EXPECT_NEAR(toLight(show(1.0f)), 0.25f, 0.02f) << ribbon;
+  }
 }
 
 // What takes the depth breaks the pass in two, or draws the scene twice:

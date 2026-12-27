@@ -6,7 +6,7 @@
 
 // Pairs, the second of each a particle by its place among those alive: from
 // the back (particle_keys.comp.hlsl).
-ByteAddressBuffer order : register(t2, space0);
+ByteAddressBuffer order : register(THIRD_REG, space0);
 
 Output main(uint vertexId : SV_VertexID)
 {
@@ -67,5 +67,5 @@ Output main(uint vertexId : SV_VertexID)
         uv = (uv + float2(picture % columns, picture / columns)) / sheet.xy;
     }
     return placed(center + h * corner.x * extent.x + v * corner.y * extent.y, uv, color,
-                  seen.number * 2);
+                  seen.number * 2, center, size);
 }
