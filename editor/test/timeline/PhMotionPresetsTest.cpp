@@ -239,6 +239,118 @@ TEST(PhMotionPresets, WhatWentOutComesBackAsItWas) {
   EXPECT_DOUBLE_EQ(valueAt(twice, "scale", 5.0), 2.0);
 }
 
+// What is under way goes as it did until another begins, which goes on from
+// there to where it would have ended by itself.
+TEST(PhMotionPresets, OneGoesOnFromTheMiddleOfAnother) {
+  const Subject rest = layer();
+  const auto same = [](const PhTimeline &was, const PhTimeline &is,
+                       const std::string &path, double from, double until) {
+    for (int i = 0; i < 100; ++i)
+      for (size_t c : {0u, 1u}) {
+        const double time = from + (until - from) * i / 100.0;
+        EXPECT_NEAR(valueAt(is, path, time, c), valueAt(was, path, time, c),
+                    1.0)
+            << path << " at " << time;
+      }
+  };
+  for (const char *first : {"flyInLeft", "dropIn", "hop", "shake"})
+    for (const char *then : {"hop", "shake", "flyOutTop", "slideOutLeft"}) {
+      SCOPED_TRACE(std::string(first) + ", " + then);
+      PhTimeline timeline = withTrack();
+      put(timeline, 1.0, first);
+      const PhTimeline was = timeline;
+      put(timeline, 1.2, then);
+      same(was, timeline, "position", 1.0, 1.2);
+      for (size_t c : {0u, 1u}) {
+        EXPECT_NEAR(valueAt(timeline, "position", 1.2, c),
+                    valueAt(was, "position", 1.2, c), 1e-6);
+        // Where it would be without the first.
+        PhTimeline alone = withTrack();
+        put(alone, 1.2, then);
+        EXPECT_NEAR(valueAt(timeline, "position", 3.0, c),
+                    valueAt(alone, "position", 3.0, c), 1e-6);
+      }
+    }
+
+  // Another one tried there instead of the second.
+  PhTimeline timeline = withTrack();
+  put(timeline, 1.0, "flyInLeft");
+  const PhTimeline was = timeline;
+  for (const char *then : {"hop", "shake", "hop"}) {
+    put(timeline, 1.2, then);
+    same(was, timeline, "position", 1.0, 1.2);
+    EXPECT_NEAR(valueAt(timeline, "position", 3.0), rest.position->numbers[0],
+                1e-6);
+  }
+
+  // One that comes in does so at once, and what was before it is not held.
+  timeline = withTrack();
+  put(timeline, 1.0, "hop");
+  const PhTimeline hop = timeline;
+  put(timeline, 1.2, "flyInLeft");
+  same(hop, timeline, "position", 1.0, 1.198);
+  EXPECT_NEAR(valueAt(timeline, "position", 1.2), -120.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 1.2, 1), 400.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 3.0), 500.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 3.0, 1), 400.0, 1e-6);
+
+  // Gone in the middle of coming in, it does not come back from outside.
+  timeline = withTrack();
+  put(timeline, 1.0, "flyInLeft");
+  put(timeline, 1.4, "flyOutTop");
+  const double there = valueAt(timeline, "position", 1.4);
+  put(timeline, 4.0, "hop");
+  EXPECT_NEAR(valueAt(timeline, "position", 4.0), there, 1e-6);
+}
+
+// By more keys, where one way eases in and out.
+TEST(PhMotionPresets, OneGoesOnFromAMoveThatEasesInAndOut) {
+  for (const char *id : {"hop", "flyInLeft", "flyOutTop"}) {
+    PhTimeline timeline = withTrack();
+    auto tracks = timeline.tracks();
+    auto &position =
+        tracks[0].clips.emplace_back().animation.track("position", "Vector2f");
+    position.ensureChannels(2);
+    for (size_t c : {0u, 1u}) {
+      position.channel(c).insertKey({0.0, 0.0, PhKeyInterp::Eased});
+      position.channel(c).insertKey({4.0, 400.0});
+    }
+    timeline.setTracks(tracks);
+    const PhTimeline was = timeline;
+    put(timeline, 3.0, id);
+    for (double at = 0.0; at < 2.998; at += 0.02)
+      for (size_t c : {0u, 1u})
+        EXPECT_NEAR(valueAt(timeline, "position", at, c),
+                    valueAt(was, "position", at, c), 1e-2)
+            << id << " at " << at;
+  }
+}
+
+// Keys of any other sort are left as they are, too.
+TEST(PhMotionPresets, OneLeavesTheKeysBeforeIt) {
+  for (const auto interp : {PhKeyInterp::Auto, PhKeyInterp::Linear})
+    for (const char *id : {"flyInLeft", "hop", "flyOutTop"})
+      for (const double time : {1.5, 2.0, 3.5}) {
+        SCOPED_TRACE(std::string(id) + " at " + std::to_string(time));
+        PhTimeline timeline = withTrack();
+        auto tracks = timeline.tracks();
+        auto &position = tracks[0].clips.emplace_back().animation.track(
+            "position", "Vector2f");
+        position.ensureChannels(2);
+        for (size_t c : {0u, 1u})
+          for (const auto &[at, value] :
+               {std::pair{0.0, 0.0}, {1.0, 100.0}, {2.0, 500.0}})
+            position.channel(c).insertKey({at, value, interp});
+        timeline.setTracks(tracks);
+        const PhTimeline was = timeline;
+        put(timeline, time, id);
+        for (double at = 0.0; at < time - 0.0011; at += 0.01)
+          EXPECT_NEAR(valueAt(timeline, "position", at),
+                      valueAt(was, "position", at), 1e-3)
+              << at;
+      }
+}
+
 // A move of its own is no motion to be replaced.
 TEST(PhMotionPresets, OneInAMoveLeavesTheMove) {
   PhTimeline timeline = withTrack();

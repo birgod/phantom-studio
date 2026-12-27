@@ -100,9 +100,11 @@ PH_EDITOR_API bool takes(const Subject &subject, const Preset &preset);
 PH_EDITOR_API std::string pathOf(const Subject &subject, const Preset &preset);
 
 // Keys the motion on an Animation track, its first key at `time`. Where one
-// begins there already, or is under way, this one takes its place, and what it
-// comes to or starts from is what that did: at its beginning a thing that fades
-// in is not to be seen, and that is not how it looks. Answers what was keyed.
+// begins there already, or one of its kind that comes in or goes out is under
+// way, this one takes its place, and what it comes to or starts from is what
+// that did: at its beginning a thing that fades in is not to be seen, and that
+// is not how it looks. Where another is under way that goes as it did until
+// then, and this one on from there. Answers what was keyed.
 PH_EDITOR_API PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
                                    const Preset &preset,
                                    const Subject &subject);

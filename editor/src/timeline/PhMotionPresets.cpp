@@ -1,5 +1,6 @@
 #include "timeline/PhMotionPresets.hpp"
 
+#include "timeline/PhKeyCuts.hpp"
 #include "timeline/PhKeyables.hpp"
 #include <animation/PhAnimationValueAdapter.hpp>
 #include <animation/PhTimeline.hpp>
@@ -30,6 +31,8 @@ constexpr double kKeyEpsilon = 1e-6;
 // Eased keys that take no longer than this from the first to the last are a
 // motion of these, or as good as one: a move across the scene takes longer.
 constexpr double kLongest = 1.5;
+// What is too short to be seen.
+constexpr double kInstant = 1e-3;
 
 Part from(Of of, double amount, PhTweenEasing easing) {
   const double rest = of == Of::Opacity || of == Of::Scale ? 1.0 : 0.0;
@@ -290,10 +293,12 @@ std::vector<double> numbersAt(const Subject &subject, Of of, double amount,
 }
 
 // How a property is when no motion of these has it, seen from `time` of the
-// clip, and until when the one lasts that is there.
+// clip, and until when the one lasts that is there; and which kind of one it is
+// in the middle of.
 struct Rest {
   std::vector<double> numbers;
   double until;
+  std::optional<Kind> underWay = {};
 };
 Rest restAt(const PhAnimationTrack &property, double time, double longest,
             const std::vector<double> &now) {
@@ -318,16 +323,74 @@ Rest restAt(const PhAnimationTrack &property, double time, double longest,
     return rest;
   // One that goes out holds what it came to, and began as it was. So does one
   // that came in, with another after it: that slows down where it gets to.
-  const bool isGone = keys[last].interp == PhKeyInterp::Constant &&
-                      keys[last - 1].progress(0.5) < 0.5 + kKeyEpsilon;
+  const double half = keys[last - 1].progress(0.5);
+  const bool isGone =
+      keys[last].interp == PhKeyInterp::Constant && half < 0.5 + kKeyEpsilon;
   if (time > keys[last].time + kKeyEpsilon && !isGone)
     return rest;
-  const double at = keys[isGone ? first : last].time;
+  // Going out is a single step, which may be what ended another motion. One in
+  // several that is as fast at both ends came back to how it was.
+  const bool isStep = last - first == 1;
+  const bool wentOut = isGone && (isStep || half < 0.5 - kKeyEpsilon);
+  const double at = keys[wentOut ? last - 1 : last].time;
   for (size_t c = 0; c < std::min(now.size(), property.channels().size()); ++c)
     rest.numbers[c] = property.channels()[c].evaluate(at);
   if (time >= keys[first].time - kKeyEpsilon)
     rest.until = std::max(time, keys[last].time);
+  if (time > keys[first].time + kKeyEpsilon &&
+      time < keys[last].time - kKeyEpsilon) {
+    const bool changes =
+        std::ranges::any_of(property.channels(), [&](const auto &channel) {
+          return channel.evaluate(keys[first].time) !=
+                 channel.evaluate(keys[last].time);
+        });
+    rest.underWay =
+        wentOut && time > keys[last - 1].time - kKeyEpsilon ? Kind::Out
+        : isStep && changes && half > 0.5 + kKeyEpsilon     ? Kind::In
+                                                            : Kind::Emphasis;
+  }
   return rest;
+}
+
+// Whether a number is on its way from one key to another right before a time.
+bool movesUntil(const PhAnimationChannel &channel, double time) {
+  const auto &keys = channel.keys();
+  const auto next = std::ranges::find_if(keys, [&](const PhKeyframe &key) {
+    return key.time > time - kKeyEpsilon;
+  });
+  if (next == keys.begin() || next == keys.end())
+    return false;
+  const PhKeyframe &before = *(next - 1);
+  return before.interp == PhKeyInterp::Bezier ||
+         (before.interp != PhKeyInterp::Constant &&
+          before.value != next->value);
+}
+
+// The keys before a time, for a motion to begin there and all to be as it was
+// until then. One that `comesIn` does so all at once, not on its way from what
+// was before; any other goes on from there, at `inTangent`.
+std::vector<PhKeyframe> keysBefore(const PhAnimationChannel &channel,
+                                   double time, bool comesIn, bool moves,
+                                   double instant, double &inTangent) {
+  const double at = comesIn && moves ? time - instant : time;
+  PhKeyCuts::Cut cut = PhKeyCuts::before(channel, at, [&](double when) {
+    return PhKeyframe(when, channel.evaluate(when), PhKeyInterp::Handles);
+  });
+  if (cut.keys.empty())
+    return {};
+  if (!comesIn) {
+    // What it leads into is as it is itself.
+    if (channel.endTime() < at - kKeyEpsilon)
+      cut.keys.back().interp = channel.keys().back().interp;
+    inTangent = cut.inTangent;
+  } else if (moves) {
+    PhKeyframe held(at, channel.evaluate(at), PhKeyInterp::Constant);
+    held.inTangent = cut.inTangent;
+    cut.keys.push_back(held);
+  } else {
+    cut.keys.back().interp = PhKeyInterp::Constant;
+  }
+  return std::move(cut.keys);
 }
 
 // What a key of `path` takes, when that is of this type and may be changed.
@@ -538,26 +601,46 @@ PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
                                : kLongest * scale;
     const Rest rest = restAt(property, begin, longest, value.numbers);
     const double end = std::max(begin + length, rest.until);
+    const bool comesIn = preset.kind == Kind::In;
+    // One of its kind it is instead of, and any other it comes after.
+    const bool replaces =
+        part.of == Of::Progress ||
+        (rest.underWay == preset.kind && preset.kind != Kind::Emphasis);
+    const bool goesOn = rest.underWay && !replaces && !comesIn;
+    const bool moves =
+        std::ranges::any_of(property.channels(), [&](const auto &channel) {
+          return movesUntil(channel, begin);
+        });
+    std::vector<double> now(channels), inTangents(channels);
     for (size_t c = 0; c < channels; ++c) {
       PhAnimationChannel &channel = property.channel(c);
+      now[c] = channel.evaluate(begin);
       std::vector<PhKeyframe> keys = channel.keys();
       std::erase_if(keys, [&](const PhKeyframe &key) {
         return key.time > begin - kKeyEpsilon && key.time < end + kKeyEpsilon;
       });
-      // It comes in all at once, not on its way from what was before.
-      if (preset.kind == Kind::In)
+      if (!replaces) {
+        std::erase_if(keys,
+                      [&](const PhKeyframe &key) { return key.time < begin; });
+        const auto before = keysBefore(channel, begin, comesIn, moves,
+                                       kInstant * scale, inTangents[c]);
+        keys.insert(keys.begin(), before.begin(), before.end());
+      } else if (comesIn) {
         for (size_t i = keys.size(); i-- > 0;)
           if (keys[i].time < begin) {
             keys[i].interp = PhKeyInterp::Constant;
             break;
           }
+      }
       channel.setKeys(std::move(keys));
     }
     for (size_t s = 0; s < part.steps.size(); ++s) {
       const Step &step = part.steps[s];
       const bool isLast = s + 1 == part.steps.size();
       const std::vector<double> numbers =
-          numbersAt(subject, part.of, step.amount, rest.numbers);
+          goesOn && s == 0
+              ? now
+              : numbersAt(subject, part.of, step.amount, rest.numbers);
       const double at = begin + step.at * length;
       for (size_t c = 0; c < channels; ++c) {
         PhKeyframe key(at, numbers[c],
@@ -567,6 +650,8 @@ PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
                                                   : PhKeyInterp::Auto);
         if (!isLast)
           key.ease.easing = step.easing;
+        if (s == 0)
+          key.inTangent = inTangents[c];
         property.channel(c).insertKey(key);
       }
       placed.push_back({track, index, value.path, at});

@@ -28,7 +28,8 @@ const Motion &motion(const char *id) {
 }
 
 // The progress of a text's animator, of one second from `time` on.
-void bring(PhTimeline &timeline, int track, double time, bool isLeaving) {
+void bring(PhTimeline &timeline, int track, double time, bool isLeaving,
+           PhTweenEasing easing = PhTweenEasing::Linear) {
   PhMotionPresets::Subject subject;
   subject.progress = {"progress", "float", {0.0}};
   const PhMotionPresets::Preset preset{
@@ -36,7 +37,7 @@ void bring(PhTimeline &timeline, int track, double time, bool isLeaving) {
       "Test",
       isLeaving ? Kind::Out : Kind::In,
       1.0,
-      {{PhMotionPresets::Of::Progress, {{0.0, 0.0}, {1.0, 1.0}}}}};
+      {{PhMotionPresets::Of::Progress, {{0.0, 0.0, easing}, {1.0, 1.0}}}}};
   EXPECT_EQ(PhMotionPresets::put(timeline, track, time, preset, subject).size(),
             2u);
 }
@@ -279,6 +280,22 @@ TEST(PhTextMotions, OnePutBetweenTwoGoesWithBoth) {
 }
 
 // Right after one another, and before the first is done.
+TEST(PhTextMotions, OneThatIsCutShortWentAsItDid) {
+  for (const auto easing :
+       {PhTweenEasing::EaseInCubic, PhTweenEasing::EaseInOutCubic}) {
+    PhTimeline timeline = withTracks(2);
+    const std::vector<Mover> movers{{0, true}, {1, false}};
+    bring(timeline, 0, 1.0, true, easing);
+    const PhTimeline was = timeline;
+    bring(timeline, 1, 1.7, false);
+    PhTextMotions::join(timeline, movers);
+    for (double time = 1.0; time < 1.7; time += 0.05)
+      EXPECT_NEAR(progressAt(timeline, 0, time), progressAt(was, 0, time), 1e-4)
+          << time;
+    EXPECT_TRUE(isSeen(timeline, movers, 3.0));
+  }
+}
+
 TEST(PhTextMotions, OneThatIsStillGoingOutIsCutShort) {
   const std::vector<Mover> movers{{0, true}, {1, false}};
   for (const double begins : {2.0, 1.5, 1.001}) {

@@ -1,5 +1,6 @@
 #include "timeline/PhMotionSteps.hpp"
 
+#include "timeline/PhKeyCuts.hpp"
 #include "timeline/PhTimelineOwner.hpp"
 #include <animation/PhTimeline.hpp>
 #include <command/PhCommandGroup.hpp>
@@ -220,12 +221,17 @@ void join(PhTimeline &timeline, std::span<const Mover> movers) {
       dropHeld(keys, ends, until);
       // It gets no further than to where the other one begins.
       if (at < ends - kKeyEpsilon) {
-        const double there =
-            clip.animation.findTrack(kPath)->channels()[0].evaluate(at);
-        std::erase_if(keys, [&](const PhKeyframe &key) {
-          return key.time > at - kKeyEpsilon && key.time < ends + kKeyEpsilon;
+        const PhAnimationChannel was =
+            clip.animation.findTrack(kPath)->channels()[0];
+        const auto cut = PhKeyCuts::before(was, at, [&](double time) {
+          return PhKeyframe(time, was.evaluate(time), PhKeyInterp::Handles);
         });
-        keys.push_back({at, there, PhKeyInterp::Constant});
+        std::erase_if(keys, [&](const PhKeyframe &key) {
+          return key.time < ends + kKeyEpsilon;
+        });
+        keys.insert(keys.begin(), cut.keys.begin(), cut.keys.end());
+        keys.push_back({at, was.evaluate(at), PhKeyInterp::Constant});
+        keys.back().inTangent = cut.inTangent;
       }
       const double scale = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
       keys.push_back({isApart ? at : std::min(at, ends) + kInstant * scale, 0.0,
