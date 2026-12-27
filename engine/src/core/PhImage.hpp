@@ -216,7 +216,7 @@ public:
   void fill(uint8_t r, uint8_t g = 0, uint8_t b = 0, uint8_t a = 255);
   void clear();
 
-  // Pixel access (8-bit unorm formats; float formats return/ignore).
+  // One pixel of R8, RGB(A)8, BGR(A)8 or RGBA floats; of others, nothing.
   PhColor getPixel(int x, int y) const;
   void setPixel(int x, int y, const PhColor &color);
 

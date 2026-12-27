@@ -40,6 +40,35 @@ TEST(PhImageTest, FloatImageSizing) {
   EXPECT_EQ(img.totalBytes(), static_cast<size_t>(4 * 2 * 16));
 }
 
+// Whatever order and kind its numbers are in, a pixel is the colour it was set
+// to, and the ones beside it are left alone.
+TEST(PhImageTest, APixelIsReadAsItWasSet) {
+  for (const PhPixelFormat format :
+       {PhPixelFormat::RGB8, PhPixelFormat::RGBA8, PhPixelFormat::BGR8,
+        PhPixelFormat::BGRA8, PhPixelFormat::RGBA16F, PhPixelFormat::RGBA32F}) {
+    SCOPED_TRACE(static_cast<int>(format));
+    PhImage picture(4, 3, format);
+    picture.setPixel(2, 1, PhColor(0.2f, 0.4f, 0.8f, 0.6f));
+    const PhColor set = picture.getPixel(2, 1);
+    EXPECT_NEAR(set.r, 0.2f, 0.5f / 255.0f + 1e-6f);
+    EXPECT_NEAR(set.g, 0.4f, 0.5f / 255.0f + 1e-6f);
+    EXPECT_NEAR(set.b, 0.8f, 0.5f / 255.0f + 1e-6f);
+    EXPECT_NEAR(set.a, phHasAlpha(format) ? 0.6f : 1.0f, 0.5f / 255.0f + 1e-6f);
+    for (const int x : {1, 3})
+      EXPECT_EQ(picture.getPixel(x, 1).g, 0.0f);
+  }
+  // Brighter than white stays so where there is room for it.
+  PhImage light(1, 1, PhPixelFormat::RGBA32F);
+  light.setPixel(0, 0, PhColor(4.5f, -0.25f, 0.0f, 1.0f));
+  EXPECT_EQ(light.getPixel(0, 0).r, 4.5f);
+  EXPECT_EQ(light.getPixel(0, 0).g, -0.25f);
+  // Blue first in the bytes.
+  PhImage swapped(1, 1, PhPixelFormat::BGRA8);
+  swapped.setPixel(0, 0, PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  EXPECT_EQ(swapped.data()[0], 255);
+  EXPECT_EQ(swapped.data()[2], 0);
+}
+
 TEST(PhImageTest, PngEncodeDecodeRoundTrip) {
   PhImage img(8, 6, PhPixelFormat::RGBA8);
   img.fill(10, 20, 30, 40);

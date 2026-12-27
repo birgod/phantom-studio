@@ -1,6 +1,7 @@
 #include "core/PhImage.hpp"
 
 #include "core/PhByteArray.hpp"
+#include "math/PhHalf.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <cstring>
@@ -406,6 +407,26 @@ PhColor PhImage::getPixel(int x, int y) const {
                    PhColor::byteToFloat(ptr[index + 1]),
                    PhColor::byteToFloat(ptr[index + 2]),
                    PhColor::byteToFloat(ptr[index + 3]));
+  case Format::BGR8:
+    return PhColor(PhColor::byteToFloat(ptr[index + 2]),
+                   PhColor::byteToFloat(ptr[index + 1]),
+                   PhColor::byteToFloat(ptr[index]), 1.0f);
+  case Format::BGRA8:
+    return PhColor(PhColor::byteToFloat(ptr[index + 2]),
+                   PhColor::byteToFloat(ptr[index + 1]),
+                   PhColor::byteToFloat(ptr[index]),
+                   PhColor::byteToFloat(ptr[index + 3]));
+  case Format::RGBA16F: {
+    uint16_t half[4];
+    std::memcpy(half, ptr + index, sizeof(half));
+    return PhColor(phHalfToFloat(half[0]), phHalfToFloat(half[1]),
+                   phHalfToFloat(half[2]), phHalfToFloat(half[3]));
+  }
+  case Format::RGBA32F: {
+    float value[4];
+    std::memcpy(value, ptr + index, sizeof(value));
+    return PhColor(value[0], value[1], value[2], value[3]);
+  }
   default:
     return PhColor::Transparent;
   }
@@ -434,6 +455,28 @@ void PhImage::setPixel(int x, int y, const PhColor &color) {
     ptr[index + 2] = PhColor::floatToByte(color.b);
     ptr[index + 3] = PhColor::floatToByte(color.a);
     break;
+  case Format::BGR8:
+    ptr[index] = PhColor::floatToByte(color.b);
+    ptr[index + 1] = PhColor::floatToByte(color.g);
+    ptr[index + 2] = PhColor::floatToByte(color.r);
+    break;
+  case Format::BGRA8:
+    ptr[index] = PhColor::floatToByte(color.b);
+    ptr[index + 1] = PhColor::floatToByte(color.g);
+    ptr[index + 2] = PhColor::floatToByte(color.r);
+    ptr[index + 3] = PhColor::floatToByte(color.a);
+    break;
+  case Format::RGBA16F: {
+    const uint16_t half[4] = {phFloatToHalf(color.r), phFloatToHalf(color.g),
+                              phFloatToHalf(color.b), phFloatToHalf(color.a)};
+    std::memcpy(ptr + index, half, sizeof(half));
+    break;
+  }
+  case Format::RGBA32F: {
+    const float value[4] = {color.r, color.g, color.b, color.a};
+    std::memcpy(ptr + index, value, sizeof(value));
+    break;
+  }
   default:
     break;
   }
