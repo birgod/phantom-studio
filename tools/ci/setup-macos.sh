@@ -34,6 +34,17 @@ if [ -n "${GITHUB_ENV:-}" ] && [ -z "${DOTNET_ROOT:-}" ] && [ -x "$HOME/.dotnet/
     echo "DOTNET_ROOT=$HOME/.dotnet" >> "$GITHUB_ENV"
 fi
 
+# No servers left behind by one build for the next. On a runner dotnet ended
+# with 1 at once and printed nothing, test after test; they are the likely
+# cause, not a proven one.
+if [ -n "${GITHUB_ENV:-}" ]; then
+    {
+        echo "DOTNET_CLI_USE_MSBUILD_SERVER=0"
+        echo "MSBUILDDISABLENODEREUSE=1"
+        echo "UseSharedCompilation=false"
+    } >> "$GITHUB_ENV"
+fi
+
 # The image has Go in its tool cache only. Without it on PATH the Go plugin is
 # left out of the build, and nothing fails.
 if [ -n "${GITHUB_PATH:-}" ] && [ -n "${RUNNER_TOOL_CACHE:-}" ] && ! command -v go >/dev/null; then
