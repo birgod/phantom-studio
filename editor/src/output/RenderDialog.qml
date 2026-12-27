@@ -130,7 +130,9 @@ Rectangle {
                 PhCheckBox {
                     Layout.leftMargin: root.labelWidth
                     visible: render.takesPasses
-                    text: qsTr("Depth, normals, motion and masks as well")
+                    text: render.hasDepth
+                          ? qsTr("Depth, normals, motion and masks as well")
+                          : qsTr("Masks of the layers as well")
                     checked: render.passes
                     onToggled: render.setPasses(checked)
                 }

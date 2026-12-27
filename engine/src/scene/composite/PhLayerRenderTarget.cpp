@@ -205,7 +205,8 @@ bool PhLayerRenderTarget::ensure(int w, int h, bool mipmaps,
 }
 
 bool PhLayerRenderTarget::render(PhGpuCommandBuffer &cb, const PhLayer &frame,
-                                 const std::vector<PhLayer *> &nodes) {
+                                 const std::vector<PhLayer *> &nodes,
+                                 const PhLayerPainter::Covers *covers) {
   Impl &impl = *_impl;
   if (!impl.texture)
     return false;
@@ -229,7 +230,7 @@ bool PhLayerRenderTarget::render(PhGpuCommandBuffer &cb, const PhLayer &frame,
   if (!PhLayerPainter::draw(cb,
                             {impl.texture.get(), impl.msaaTexture.get(),
                              impl.texture->clearColor()},
-                            ortho, nodes, impl.tools))
+                            ortho, nodes, impl.tools, covers))
     return false;
 
   if (impl.mipmaps)

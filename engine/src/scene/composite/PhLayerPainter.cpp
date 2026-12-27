@@ -36,6 +36,8 @@
 namespace {
 
 using Blend = PhPictureMix::Blend;
+using Paint = PhPictureMix::Paint;
+using PhLayerPainter::Covers;
 using Taken = PhTexturePool::Taken;
 // Whole pixels of a picture, with nothing on it outside of them.
 using Area = PhVectorCanvas2d::Box;
@@ -157,9 +159,11 @@ struct Passing {
   bool isNone() const { return wipes.empty() && shines.empty(); }
 };
 
-// A group as a picture, to be put over what is under it.
+// A group as a picture, to be put over what is under it. Or layers that are
+// painted over, which have no group.
 struct Ready {
   const Group *group = nullptr;
+  Paint paint = Paint::None;
   Taken picture;
   Area area;
   Taken matte;
@@ -244,18 +248,20 @@ private:
 class Drawing {
 public:
   Drawing(PhGpuCommandBuffer &commands, const PhLayerPainter::Target &target,
-          const PhMatrix4f &ortho, PhLayerPainter::Tools &tools)
+          const PhMatrix4f &ortho, PhLayerPainter::Tools &tools,
+          const Covers *covers)
       : Drawing(commands, target.picture->width(), target.picture->height(),
                 target.picture->format(),
                 target.samples ? target.samples->sampleCount()
                                : PhGpuSampleCount::Count1,
-                ortho, tools) {}
+                ortho, tools, covers) {}
 
   Drawing(PhGpuCommandBuffer &commands, uint32_t width, uint32_t height,
           PhGpuTextureFormat format, PhGpuSampleCount samples,
-          const PhMatrix4f &ortho, PhLayerPainter::Tools &tools)
-      : _commands(commands), _ortho(ortho), _tools(tools), _width(width),
-        _height(height), _format(format), _samples(samples) {
+          const PhMatrix4f &ortho, PhLayerPainter::Tools &tools,
+          const Covers *covers)
+      : _commands(commands), _ortho(ortho), _tools(tools), _covers(covers),
+        _width(width), _height(height), _format(format), _samples(samples) {
     // From NDC, whose Y goes up, to pixels.
     PhMatrix4f pixels = PhMatrix4f::Identity();
     pixels(0, 0) = pixels(0, 3) = static_cast<float>(_width) * 0.5f;
@@ -265,6 +271,8 @@ public:
   }
 
   bool draw(Surface &on, const std::vector<Item> &items) {
+    if (_covers)
+      return drawCovers(on, items);
     std::optional<Ready> ready;
     size_t next = 0;
     for (;;) {
@@ -308,6 +316,40 @@ private:
                      dynamic_cast<const PhWipeLayerComponent *>(component);
                  return wipe && wipe->isEnabled() && wipe->leavesNothing();
                });
+  }
+
+  Paint paintOf(const Item &item) const {
+    const auto found = _covers->paints.find(item.layer);
+    return found == _covers->paints.end() ? Paint::Black : found->second;
+  }
+
+  // Neighbours in one paint are drawn at once, and painted over then.
+  bool drawCovers(Surface &on, const std::vector<Item> &items) {
+    for (size_t next = 0; next < items.size();) {
+      std::optional<Ready> ready;
+      if (isSeenGroup(items[next])) {
+        ready = drawGroup(*items[next++].group);
+      } else {
+        const size_t from = next;
+        const Paint paint = paintOf(items[from]);
+        while (next < items.size() && !isSeenGroup(items[next]) &&
+               paintOf(items[next]) == paint)
+          ++next;
+        const auto run = std::span(items).subspan(from, next - from);
+        ready.emplace().paint = paint;
+        ready->picture = pictureBy(
+            [&](Surface &own) {
+              return drawRun(own, run, nullptr, true, nullptr);
+            },
+            &ready->area);
+        if (!ready->picture)
+          return false;
+      }
+      if (ready && !ready->area.empty() &&
+          !drawRun(on, {}, &*ready, false, nullptr))
+        return false;
+    }
+    return drawRun(on, {}, nullptr, true, nullptr);
   }
 
   Taken take(PhGpuSampleCount samples = PhGpuSampleCount::Count1) const {
@@ -437,15 +479,18 @@ private:
     PhPictureMix::Mix mix;
     mix.picture = ready.picture.get();
     // One that adds its light does so as well while something goes over it.
-    if (!ready.passing.isNone() && !ready.group->how)
+    if (!_covers && !ready.passing.isNone() && !ready.group->how)
       if (const auto *own =
               ready.group->layer
                   ->getEnabledComponent<PhRendererLayerComponent>();
           own && own->blendMode() == PhBlendMode2d::Additive)
         mix.blend = PhPictureMix::Blend::Add;
-    mix.opacity = ready.group->layer->opacity();
-    if (const auto *how = ready.group->how) {
-      mix.blend = how->blendMode();
+    mix.paint = ready.paint;
+    if (ready.group)
+      mix.opacity = ready.group->layer->opacity();
+    if (const auto *how = ready.group ? ready.group->how : nullptr) {
+      if (!_covers)
+        mix.blend = how->blendMode();
       if (ready.matte) {
         mix.matteMode = how->matteMode();
         mix.matte = ready.matte.get();
@@ -461,6 +506,9 @@ private:
 
   // Of `items`, on nothing. Null when it could not be drawn.
   Taken pictureOf(const std::vector<Item> &items, Area *area = nullptr) {
+    return pictureBy([&](Surface &on) { return draw(on, items); }, area);
+  }
+  template <typename Draw> Taken pictureBy(const Draw &draw, Area *area) {
     Taken picture = take();
     Taken samples =
         _samples == PhGpuSampleCount::Count1 ? nullptr : take(_samples);
@@ -469,7 +517,7 @@ private:
     Surface on;
     on.picture = picture.get();
     on.samples = samples.get();
-    if (!draw(on, items))
+    if (!draw(on))
       return nullptr;
     if (area)
       *area = on.area;
@@ -491,6 +539,14 @@ private:
     const PhLayer *const before = std::exchange(_smeared, layer);
     Taken picture = pictureOf(items, area);
     _smeared = before;
+    return picture;
+  }
+
+  // What cuts a group out, in its own colours. Moving with `layer`.
+  Taken matteOf(const Group &group, const PhLayer *layer) {
+    const Covers *const before = std::exchange(_covers, nullptr);
+    Taken picture = pictureIn(layer, group.matte);
+    _covers = before;
     return picture;
   }
 
@@ -611,7 +667,8 @@ private:
     return extent;
   }
 
-  // The edges and lights on their way over a group.
+  // The edges and lights on their way over a group. Light does not change how
+  // much of it there is.
   Passing passingOver(const Group &group) const {
     Passing passing;
     for (const auto *component : group.layer->allComponents()) {
@@ -631,7 +688,7 @@ private:
       }
       if (const auto *shine =
               dynamic_cast<const PhShineLayerComponent *>(component);
-          shine && shine->shines()) {
+          shine && shine->shines() && !_covers) {
         PhPictureMix::Shine &made = passing.shines.emplace_back();
         made.angle = shine->angle();
         made.progress = shine->progress();
@@ -683,7 +740,7 @@ private:
           return PhPictureMix::blur(_commands, from, into, sigma);
         });
     if (auto *glow = group.layer->getEnabledComponent<PhGlowLayerComponent>();
-        glow && glow->glows()) {
+        glow && glow->glows() && !_covers) {
       // Only what is there glows, and what is lit does more.
       const bool isPassed = cut(group, false, true, picture);
       pass([&](PhGpuTexture &from, PhGpuTexture &into) {
@@ -701,7 +758,7 @@ private:
       passing = passingOver(group);
     if (!byMatte && passing.isNone())
       return true;
-    Taken matte = byMatte ? pictureIn(group.layer, group.matte) : nullptr;
+    Taken matte = byMatte ? matteOf(group, group.layer) : nullptr;
     Taken into = take();
     if ((byMatte && !matte) || !into)
       return false;
@@ -748,8 +805,7 @@ private:
     }
     // One elsewhere has nothing to do with how this one moves.
     if (group.isCut && !isCut &&
-        !(ready.matte = isCutWithin ? pictureOf(group.matte)
-                                    : pictureIn(nullptr, group.matte)))
+        !(ready.matte = matteOf(group, isCutWithin ? _smeared : nullptr)))
       return std::nullopt;
     return ready;
   }
@@ -798,7 +854,7 @@ private:
         moved(1, 3) = static_cast<float>(1.0 - (h + 2.0 * top) / height);
         ortho = moved * _ortho;
         by = &wider.emplace(_commands, width, height, _format, _samples, ortho,
-                            _tools);
+                            _tools, _covers);
       }
     }
 
@@ -913,7 +969,8 @@ private:
   const PhMatrix4f &_ortho;
   PhMatrix4f _toPixels;
   PhLayerPainter::Tools &_tools;
-  size_t _canvases = 0; // of them in use
+  const Covers *_covers; // null: in their own colours
+  size_t _canvases = 0;  // of them in use
   uint32_t _width, _height;
   PhGpuTextureFormat _format;
   PhGpuSampleCount _samples;
@@ -925,10 +982,19 @@ private:
 
 bool PhLayerPainter::draw(PhGpuCommandBuffer &commands, const Target &target,
                           const PhMatrix4f &ortho,
-                          const std::vector<PhLayer *> &nodes, Tools &tools) {
+                          const std::vector<PhLayer *> &nodes, Tools &tools,
+                          const Covers *covers) {
   if (!target.picture)
     return false;
   Plan plan(nodes);
+  Surface on;
+  on.picture = target.picture;
+  on.samples = target.samples;
+  on.clear = target.clear;
+  on.isShown = true;
+  Drawing drawing(commands, target, ortho, tools, covers);
+  if (covers)
+    return drawing.draw(on, plan.items);
   for (PhLayer *node : plan.all())
     for (auto *component : node->allComponents())
       if (component->isEnabled()) {
@@ -949,10 +1015,5 @@ bool PhLayerPainter::draw(PhGpuCommandBuffer &commands, const Target &target,
     tools.uploads->send();
   }
   PhTexturePool::dropUnused();
-  Surface on;
-  on.picture = target.picture;
-  on.samples = target.samples;
-  on.clear = target.clear;
-  on.isShown = true;
-  return Drawing(commands, target, ortho, tools).draw(on, plan.items);
+  return drawing.draw(on, plan.items);
 }

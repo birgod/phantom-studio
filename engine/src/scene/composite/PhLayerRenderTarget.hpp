@@ -11,6 +11,9 @@ class PhGpuCommandBuffer;
 class PhGpuSampler;
 class PhLayer;
 class PhScene;
+namespace PhLayerPainter {
+struct Covers;
+}
 
 // What a scene's 2D layers are drawn into: RGBA16F linear light for an HDR
 // scene (PhSceneColorMode::Hdr), RGBA8 for an SDR one -- and for no scene.
@@ -49,9 +52,11 @@ public:
   // Draw `nodes`, back to front, in `frame`'s space, over the colour given to
   // ensure(): each on its own, and a group (PhLayer::isDrawnAsOne) as one
   // picture. Runs the nodes' renderOffscreen2d first: a pass cannot be opened
-  // inside another.
+  // inside another. With `covers`, how much there is of each instead
+  // (PhLayerPainter::Covers).
   bool render(PhGpuCommandBuffer &cb, const PhLayer &frame,
-              const std::vector<PhLayer *> &nodes);
+              const std::vector<PhLayer *> &nodes,
+              const PhLayerPainter::Covers *covers = nullptr);
 
   // What the textures were built as; RGBA8 before they are.
   PhGpuTextureFormat format() const;

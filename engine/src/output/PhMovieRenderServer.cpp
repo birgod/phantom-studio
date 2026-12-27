@@ -490,8 +490,8 @@ PH_REGISTRATION {
             "Keep what shows nothing see-through (.mov, .png, .exr)")
       .property("passes", &PhMovieRenderSettings::passes)
       .meta(PhMeta::Description,
-            "Depth, normals, motion and a mask of each thing of a 3D scene's "
-            "camera as well, in the same file (.exr)");
+            "A mask of each thing or layer as well, and of a 3D scene's camera "
+            "depth, normals and motion, in the same file (.exr)");
 
   PhEnum<PhMovieRenderState>("MovieRenderState")
       .module("Output")

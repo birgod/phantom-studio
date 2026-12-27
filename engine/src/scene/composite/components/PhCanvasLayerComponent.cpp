@@ -16,9 +16,40 @@
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhCanvasFinish.hpp"
 #include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhLayerPainter.hpp"
 #include "scene/composite/PhLayerRenderTarget.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhTextureProvider2d.hpp"
+
+#include <algorithm>
+#include <iterator>
+#include <unordered_map>
+
+namespace {
+// What is drawn into a canvas, and by which names.
+struct Covered {
+  std::vector<PhLayer *> nodes;
+  std::vector<std::string> names;
+  std::unordered_map<const PhLayer *, size_t> numbers; // of names
+};
+
+Covered coveredBy(PhLayer &canvas) {
+  Covered found;
+  phCollectDrawLayers(&canvas, found.nodes);
+  std::unordered_map<std::string, size_t> known;
+  for (const PhLayer *node : found.nodes) {
+    if (std::ranges::none_of(node->allComponents(), [](const auto *component) {
+          return component->isEnabled() && component->draws2d();
+        }))
+      continue;
+    const auto [at, isNew] = known.emplace(node->name(), found.names.size());
+    if (isNew)
+      found.names.push_back(node->name());
+    found.numbers.emplace(node, at->second);
+  }
+  return found;
+}
+} // namespace
 
 struct PhCanvasLayerComponent::Impl {
   PhColor backgroundColor{0.0f, 0.0f, 0.0f, 1.0f};
@@ -26,6 +57,8 @@ struct PhCanvasLayerComponent::Impl {
   // The master frame (node-sized). Its texture is shared so the zero-copy
   // output path can keep it alive while a sink presents it.
   PhLayerRenderTarget target;
+  // renderCovers()'s.
+  PhLayerRenderTarget covers;
   // The effects and the glow on this node.
   PhCanvasFinish finish;
 
@@ -160,8 +193,35 @@ PhCanvasLayerComponent::renderToTexture(int &outWidth, int &outHeight) {
   return _impl->target.sharedTexture();
 }
 
+std::vector<std::string> PhCanvasLayerComponent::coverNames() const {
+  return layer() ? coveredBy(*layer()).names : std::vector<std::string>{};
+}
+
+PhGpuTexture *PhCanvasLayerComponent::renderCovers(PhGpuCommandBuffer &cb,
+                                                   size_t first) {
+  auto *node = layer();
+  if (!node || !_impl->target.texture())
+    return nullptr;
+  const Covered covered = coveredBy(*node);
+  constexpr PhPictureMix::Paint kPaints[] = {PhPictureMix::Paint::Red,
+                                             PhPictureMix::Paint::Green,
+                                             PhPictureMix::Paint::Blue};
+  PhLayerPainter::Covers covers;
+  for (const auto &[drawn, number] : covered.numbers)
+    if (number >= first && number - first < std::size(kPaints))
+      covers.paints.emplace(drawn, kPaints[number - first]);
+  // Of the canvas's own format, which is what its layers can draw into.
+  if (!_impl->covers.ensure(_impl->target.width(), _impl->target.height(),
+                            /*mipmaps=*/false, PhColor(0.0f, 0.0f, 0.0f, 0.0f),
+                            _impl->target.format()) ||
+      !_impl->covers.render(cb, *node, covered.nodes, &covers))
+    return nullptr;
+  return _impl->covers.texture();
+}
+
 void PhCanvasLayerComponent::onStop() {
   _impl->target.reset();
+  _impl->covers.reset();
   _impl->finish.reset();
   _impl->sampler.reset();
 }

@@ -188,7 +188,7 @@ TEST_F(PhMovieRenderModelTest, AMovIsOneFileThatMayBeSeeThroughOrHdr) {
   EXPECT_TRUE(model.problem().isEmpty()) << model.problem().toStdString();
 }
 
-TEST_F(PhMovieRenderModelTest, OnlyA3DScenesExrHoldsMoreThanColours) {
+TEST_F(PhMovieRenderModelTest, AnExrHoldsMoreThanColours) {
   PhMovieRenderModel model;
   model.prepare(asset("Room.asset"));
   const int exr = indexOf(model.formats(), "EXR");
@@ -197,10 +197,15 @@ TEST_F(PhMovieRenderModelTest, OnlyA3DScenesExrHoldsMoreThanColours) {
   EXPECT_FALSE(model.takesPasses());
   model.setFormat(exr);
   EXPECT_TRUE(model.takesPasses());
+  EXPECT_TRUE(model.hasDepth());
   model.setPasses(true);
   EXPECT_TRUE(model.settings().passes);
   EXPECT_TRUE(model.problem().isEmpty()) << model.problem().toStdString();
-  model.setScene(1); // a composite
+  model.setScene(1); // a composite, which has masks alone
+  EXPECT_TRUE(model.takesPasses());
+  EXPECT_FALSE(model.hasDepth());
+  EXPECT_TRUE(model.settings().passes);
+  model.setFormat(indexOf(model.formats(), "PNG"));
   EXPECT_FALSE(model.takesPasses());
   EXPECT_FALSE(model.settings().passes);
 }

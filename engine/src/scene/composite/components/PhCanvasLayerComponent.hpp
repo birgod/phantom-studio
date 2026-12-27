@@ -6,7 +6,10 @@
 #include "reflection/PhApi.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 
+#include <cstddef>
 #include <memory>
+#include <string>
+#include <vector>
 
 class PhGpuCommandBuffer;
 class PhGpuTexture;
@@ -73,6 +76,14 @@ public:
   // main-thread sink presents it. Outputs the canvas size. Returns null on
   // failure. Must run under the runtime GPU render lock.
   std::shared_ptr<PhGpuTexture> renderToTexture(int &outWidth, int &outHeight);
+
+  // The names of the layers drawn into it, each once.
+  std::vector<std::string> coverNames() const;
+  // How much of each point three of them are seen at, from the `first` of
+  // coverNames() on: in red, green and blue, before what the canvas does to
+  // all of its picture. Null when it could not be drawn. ⚠️ After render(), in
+  // the same step; as large as the canvas, and until the next call.
+  PhGpuTexture *renderCovers(PhGpuCommandBuffer &cb, size_t first);
 
   void onStop() override;
 

@@ -312,7 +312,8 @@ bool PhPictureMix::draw(PhGpuCommandBuffer &commands, const Mix &mix,
   MixBlock block{{static_cast<int32_t>(mix.matteMode),
                   static_cast<int32_t>(mix.blend),
                   phHoldsLinearLight(format) ? 1 : 0, 0},
-                 {std::clamp(mix.opacity, 0.0f, 1.0f), 0.0f, 0.0f, 0.0f},
+                 {std::clamp(mix.opacity, 0.0f, 1.0f), 0.0f,
+                  static_cast<float>(mix.paint), 0.0f},
                  {},
                  {}};
   block.how[3] =

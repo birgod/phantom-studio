@@ -25,6 +25,10 @@
 #include "resource/particle/PhParticleResource.hpp"
 #include "resource/texture/PhImageTextureResource.hpp"
 #include "resource/vector/PhLottieResource.hpp"
+#include "scene/2d/PhNode2d.hpp"
+#include "scene/2d/PhScene2d.hpp"
+#include "scene/2d/components/PhCameraComponent2d.hpp"
+#include "scene/2d/components/PhSpriteComponent2d.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
@@ -37,13 +41,18 @@
 #include "scene/composite/PhLayerComponent.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhAudioPlayerLayerComponent.hpp"
+#include "scene/composite/components/PhBlurLayerComponent.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
+#include "scene/composite/components/PhGroupLayerComponent.hpp"
 #include "scene/composite/components/PhLottieLayerComponent.hpp"
 #include "scene/composite/components/PhMediaPlayerLayerComponent.hpp"
+#include "scene/composite/components/PhMotionBlurLayerComponent.hpp"
 #include "scene/composite/components/PhParticleLayerComponent.hpp"
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
+#include "scene/composite/components/PhShineLayerComponent.hpp"
 #include "scene/composite/components/PhSolidColorLayerComponent.hpp"
 #include "scene/composite/components/PhTimelineLayerComponent.hpp"
+#include "scene/composite/components/PhWipeLayerComponent.hpp"
 #include "PhTestDirectories.hpp"
 
 #include <algorithm>
@@ -56,7 +65,10 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <set>
+#include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -137,8 +149,10 @@ private:
       auto &written = _codec.written;
       const size_t count =
           size_t(written.format.width) * written.format.height * 4;
-      written.distances.assign(passes.distances, passes.distances + count);
-      written.normals.assign(passes.normals, passes.normals + count);
+      if (passes.distances)
+        written.distances.assign(passes.distances, passes.distances + count);
+      if (passes.normals)
+        written.normals.assign(passes.normals, passes.normals + count);
       written.shares.assign(
           passes.shares, passes.shares + count / 4 * PhMoviePasses::MostThings);
       written.names = *passes.names;
@@ -1257,7 +1271,7 @@ TEST_F(PhMovieRenderTest, APictureOfBothEyesHasNoDepth) {
   }
 }
 
-TEST_F(PhMovieRenderTest, OnlyADeepPictureOfA3DSceneHasPasses) {
+TEST_F(PhMovieRenderTest, OnlyADeepPictureHasPasses) {
   settings.passes = true;
   PhDiagnostic result = phRenderMovie(settings);
   EXPECT_EQ(result.severity, PhSeverity::Error);
@@ -1266,9 +1280,318 @@ TEST_F(PhMovieRenderTest, OnlyADeepPictureOfA3DSceneHasPasses) {
   SetUp();
   settings.passes = true;
   codec->isDeep = true;
+  settings.duration = 0.1;
+  addBox(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 1.0f);
   result = phRenderMovie(settings);
-  EXPECT_EQ(result.severity, PhSeverity::Error);
-  EXPECT_NE(result.message.find("3D"), std::string::npos) << result.message;
+  EXPECT_EQ(result.severity, PhSeverity::Ok) << result.message;
+  EXPECT_TRUE(codec->written.distances.empty()) << "a canvas has no depth";
+  EXPECT_TRUE(codec->written.normals.empty());
+  EXPECT_EQ(codec->written.names, std::vector<std::string>{"Half"});
+}
+
+// How much of a point is of the thing of a name.
+static double shareAt(const Written &written, size_t point,
+                      std::string_view name) {
+  double sum = 0.0;
+  for (int rank = 0; rank < PhMoviePasses::MostThings; ++rank) {
+    const auto [thing, samples] =
+        written.shares.at(point * PhMoviePasses::MostThings + rank);
+    if (thing != 0 && written.names.at(thing - 1) == name)
+      sum += double(samples) / written.samples;
+  }
+  return sum;
+}
+
+// Things in one colour each, named after it, so that the picture says itself
+// how much of each is where. "Dark" is what is there and has no light. Returns
+// how many points were as they should.
+static size_t pointsAlike(const Written &written, double tolerance) {
+  static constexpr const char *kLights[] = {"Red", "Green", "Blue"};
+  const auto &frame = written.frames.back();
+  size_t alike = 0;
+  for (size_t i = 0; i < frame.size() / 4; ++i) {
+    double worst = 0.0, dark = frame[i * 4 + 3] / 255.0;
+    for (int channel = 0; channel < 3; ++channel) {
+      const double light = frame[i * 4 + channel] / 255.0;
+      dark -= light;
+      worst = std::max(worst,
+                       std::abs(light - shareAt(written, i, kLights[channel])));
+    }
+    worst = std::max(worst, std::abs(dark - shareAt(written, i, "Dark")) / 2.0);
+    alike += worst <= tolerance;
+  }
+  return alike;
+}
+
+// Faded, see-through, blurred, cut out, drawn out along their way and in one
+// another: the masks are what the picture is made of.
+TEST_F(PhMovieRenderTest, AMaskTellsHowMuchOfALayerIsSeen) {
+  for (const bool isScaled : {false, true}) {
+    SCOPED_TRACE(isScaled);
+    if (isScaled) {
+      TearDown();
+      SetUp();
+    }
+    canvasLayer->getComponent<PhCanvasLayerComponent>()->setBackgroundColor(
+        PhColor(0.0f, 0.0f, 0.0f, 0.0f));
+    const auto box = [&](PhLayer &in, const char *name, const PhVector2f &at,
+                         const PhVector2f &size, float turn, float opacity) {
+      const std::string_view is(name);
+      auto *made = in.addChild(std::make_unique<PhLayer>(name));
+      made->setPosition(at);
+      made->setSize(size);
+      made->setRotation(turn);
+      made->setOpacity(opacity);
+      auto fill = std::make_shared<PhSolidColorLayerComponent>();
+      fill->setColor(PhColor(is == "Red", is == "Green", is == "Blue", 1.0f));
+      made->addComponent(fill);
+      made->addComponent(std::make_shared<PhRendererLayerComponent>());
+      return made;
+    };
+    const auto group = [&](PhLayer &in, float opacity) {
+      auto *made = in.addChild(std::make_unique<PhLayer>("Together"));
+      made->setSize({float(kSize), float(kSize)});
+      made->setOpacity(opacity);
+      made->addComponent(std::make_shared<PhGroupLayerComponent>());
+      return made;
+    };
+    box(*canvasLayer, "Red", {-12.0f, 8.0f}, {30.0f, 26.0f}, 20.0f, 1.0f);
+    box(*canvasLayer, "Green", {2.0f, 4.0f}, {24.0f, 24.0f}, 0.0f, 0.5f);
+
+    auto *soft = group(*canvasLayer, 0.6f);
+    auto blur = std::make_shared<PhBlurLayerComponent>();
+    blur->setRadius(4.0f);
+    soft->addComponent(blur);
+    box(*soft, "Blue", {-6.0f, -10.0f}, {28.0f, 18.0f}, -12.0f, 1.0f);
+    auto *within = group(*soft, 0.7f);
+    box(*within, "Red", {4.0f, -14.0f}, {10.0f, 26.0f}, 0.0f, 1.0f);
+
+    auto *cut = group(*canvasLayer, 1.0f);
+    auto *matte =
+        box(*cut, "Matte", {16.0f, 14.0f}, {20.0f, 20.0f}, 30.0f, 0.8f);
+    cut->getComponent<PhGroupLayerComponent>()->setMatte(PhRef<PhLayer>(matte));
+    box(*cut, "Green", {16.0f, 14.0f}, {30.0f, 30.0f}, 0.0f, 1.0f);
+
+    auto *moves = box(*canvasLayer, "Blue", {}, {8.0f, 8.0f}, 0.0f, 1.0f);
+    auto smear = std::make_shared<PhMotionBlurLayerComponent>();
+    smear->setShutterAngle(360.0f);
+    moves->addComponent(smear);
+    watcher->also = [moves, x = -20.0f]() mutable {
+      moves->setPosition({x += 8.0f, -20.0f});
+    };
+    box(*canvasLayer, "Dark", {20.0f, -4.0f}, {14.0f, 40.0f}, 8.0f, 0.7f);
+    box(*canvasLayer, "Unseen", {200.0f, 0.0f}, {14.0f, 40.0f}, 0.0f, 1.0f);
+
+    settings.duration = 0.1;
+    settings.alpha = settings.passes = true;
+    codec->isDeep = true;
+    if (isScaled) {
+      settings.width = 3 * kSize;
+      settings.height = 2 * kSize;
+    }
+    const PhDiagnostic result = phRenderMovie(settings);
+    watcher->also = {};
+    ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+    const Written &written = codec->written;
+    auto names = written.names;
+    std::ranges::sort(names);
+    EXPECT_EQ(names,
+              (std::vector<std::string>{"Blue", "Dark", "Green", "Red"}));
+    const size_t points =
+        size_t(written.format.width) * size_t(written.format.height);
+    ASSERT_EQ(written.shares.size(), points * PhMoviePasses::MostThings);
+    EXPECT_EQ(pointsAlike(written, 0.02), points);
+    if (isScaled)
+      for (size_t y = 0; y < size_t(written.format.height); ++y)
+        ASSERT_EQ(written.shares
+                      .at(y * written.format.width * PhMoviePasses::MostThings)
+                      .thing,
+                  0)
+            << "beside the canvas";
+    size_t whole = 0, partly = 0;
+    for (size_t i = 0; i < points; ++i)
+      for (const auto &name : names) {
+        const double share = shareAt(written, i, name);
+        whole += share > 0.99;
+        partly += share > 0.1 && share < 0.9;
+      }
+    EXPECT_GT(whole, 200u);
+    EXPECT_GT(partly, 800u);
+  }
+}
+
+// What an edge has not brought in yet is not there. A light that goes over a
+// layer changes its colour, and not how much of it there is.
+TEST_F(PhMovieRenderTest, AMaskIsOfWhatAnEdgeHasPassed) {
+  canvasLayer->getComponent<PhCanvasLayerComponent>()->setBackgroundColor(
+      PhColor(0.0f, 0.0f, 0.0f, 0.0f));
+  auto *wiped = addBox(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 1.0f);
+  wiped->setName("Red");
+  auto wipe = std::make_shared<PhWipeLayerComponent>();
+  wipe->setProgress(0.5f);
+  wipe->setSoftness(0.5f);
+  wiped->addComponent(wipe);
+  auto *gone = addBox(PhColor(0.0f, 1.0f, 0.0f, 1.0f), 1.0f);
+  gone->setName("Green");
+  auto before = std::make_shared<PhWipeLayerComponent>();
+  before->setProgress(0.0f);
+  gone->addComponent(before);
+  settings.duration = 0.1;
+  settings.alpha = settings.passes = codec->isDeep = true;
+  PhDiagnostic result = phRenderMovie(settings);
+  ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+  EXPECT_EQ(codec->written.names, std::vector<std::string>{"Red"});
+  const size_t points = codec->written.frames.back().size() / 4;
+  EXPECT_EQ(pointsAlike(codec->written, 0.02), points);
+  size_t partly = 0;
+  for (size_t i = 0; i < points; ++i) {
+    const double share = shareAt(codec->written, i, "Red");
+    partly += share > 0.1 && share < 0.9;
+  }
+  EXPECT_GT(partly, 100u);
+
+  const std::vector<uint8_t> plain = codec->written.frames.back();
+  const auto shares = codec->written.shares;
+  auto shine = std::make_shared<PhShineLayerComponent>();
+  shine->setProgress(0.5f);
+  wiped->addComponent(shine);
+  result = phRenderMovie(settings);
+  ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+  EXPECT_NE(codec->written.frames.back(), plain) << "nothing shone";
+  ASSERT_EQ(codec->written.shares.size(), shares.size());
+  for (size_t i = 0; i < points; ++i)
+    ASSERT_NEAR(shareAt(codec->written, i, "Red"),
+                shares[i * PhMoviePasses::MostThings].thing == 0
+                    ? 0.0
+                    : double(shares[i * PhMoviePasses::MostThings].samples) /
+                          codec->written.samples,
+                0.01)
+        << i;
+}
+
+// However it is blended, what is in front of another covers it.
+TEST_F(PhMovieRenderTest, ABlendedLayerCoversWhatIsUnderIt) {
+  addBox(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 1.0f)->setName("Under");
+  auto *over = addBox(PhColor(0.5f, 0.5f, 0.5f, 1.0f), 0.25f);
+  over->setName("Over");
+  auto group = std::make_shared<PhGroupLayerComponent>();
+  group->setBlendMode(PhGroupLayerComponent::BlendMode::Multiply);
+  over->addComponent(group);
+  settings.duration = 0.1;
+  settings.passes = codec->isDeep = true;
+  const PhDiagnostic result = phRenderMovie(settings);
+  ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+  const size_t point = size_t(kSize) * kSize / 2 + 8;
+  EXPECT_NEAR(shareAt(codec->written, point, "Under"), 0.75, 0.01);
+  EXPECT_NEAR(shareAt(codec->written, point, "Over"), 0.25, 0.01);
+}
+
+// Of a frame that is the mean of several pictures they are too.
+TEST_F(PhMovieRenderTest, AMaskOfALayerThatMovesIsOfAllItsPictures) {
+  auto *box = addBox(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 1.0f);
+  box->setSize({16.0f, float(kSize)});
+  watcher->also = [box, x = -24.0f]() mutable {
+    box->setPosition({x += 2.0f, 0.0f});
+  };
+  settings.duration = 0.1;
+  settings.samples = 4;
+  settings.shutterAngle = 360.0;
+  settings.passes = codec->isDeep = true;
+  const PhDiagnostic result = phRenderMovie(settings);
+  watcher->also = {};
+  ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+  const Written &written = codec->written;
+  double sum = 0.0;
+  std::set<int> quarters;
+  for (int x = 0; x < kSize; ++x) {
+    const double share =
+        shareAt(written, size_t(kSize) * kSize / 2 + x, "Half");
+    EXPECT_NEAR(share * 4.0, std::round(share * 4.0), 0.01) << x;
+    quarters.insert(int(std::lround(share * 4.0)));
+    sum += share;
+  }
+  EXPECT_NEAR(sum, 16.0, 0.1);
+  EXPECT_EQ(quarters, (std::set<int>{0, 1, 2, 3, 4}));
+}
+
+TEST_F(PhMovieRenderTest, AMaskTellsHowMuchOfASpriteIsSeen) {
+  constexpr const char *kFlat = "scenes/flat.scene";
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  auto flat = std::make_shared<PhScene2d>();
+  auto *eye = flat->createNode("Eye");
+  auto camera = std::make_shared<PhCameraComponent2d>();
+  camera->setSize(1.0f);
+  camera->setResolution({kSize, kSize});
+  camera->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
+  eye->addComponent(camera);
+  auto image = std::make_shared<PhImage>(8, 8, PhImage::Format::RGBA8);
+  for (int y = 0; y < 8; ++y)
+    for (int x = 0; x < 8; ++x)
+      image->setPixel(x, y, PhColor(1.0f, 1.0f, 1.0f, (x + y) % 3 / 2.0f));
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setImage(image);
+  texture->prepareGpuResources();
+  const auto add = [&](const char *name, const PhVector2f &at, float turn,
+                       int order, float opacity) {
+    const std::string_view is(name);
+    auto *node = flat->createNode(name);
+    node->setPosition(at);
+    node->setRotation(turn);
+    auto sprite = std::make_shared<PhSpriteComponent2d>();
+    sprite->setPixelsPerUnit(8.0f);
+    sprite->setTexture(PhRef<PhTextureResource>(texture));
+    sprite->setColor(
+        PhColor(is == "Red", is == "Green", is == "Blue", opacity));
+    sprite->setSortingOrder(order);
+    node->addComponent(sprite);
+  };
+  add("Red", {-0.3f, 0.2f}, 20.0f, 2, 1.0f);
+  add("Green", {0.1f, 0.0f}, 0.0f, 1, 1.0f);
+  add("Blue", {0.3f, -0.3f}, -30.0f, 3, 0.6f);
+  add("Dark", {0.0f, -0.4f}, 45.0f, 2, 1.0f);
+  add("Red", {0.4f, 0.4f}, 0.0f, 0, 1.0f);
+  add("Unseen", {5.0f, 0.0f}, 0.0f, 9, 1.0f);
+  ASSERT_TRUE(scenes.registerScene(kFlat, flat));
+  settings.scenes = {kFlat};
+  settings.duration = 0.1;
+  settings.alpha = settings.passes = codec->isDeep = true;
+  const PhDiagnostic result = phRenderMovie(settings);
+  ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+  const Written &written = codec->written;
+  auto names = written.names;
+  std::ranges::sort(names);
+  EXPECT_EQ(names, (std::vector<std::string>{"Blue", "Dark", "Green", "Red"}));
+  const size_t points = size_t(kSize) * kSize;
+  ASSERT_EQ(written.shares.size(), points * PhMoviePasses::MostThings);
+  // Where the edges of two cross within a pixel, each is there by how much of
+  // it that covers, whichever part: a little off from what the samples show.
+  EXPECT_GE(pointsAlike(written, 0.02), points - 8);
+  EXPECT_EQ(pointsAlike(written, 0.05), points);
+  size_t partly = 0;
+  for (size_t i = 0; i < points; ++i)
+    for (const auto &name : names)
+      partly += shareAt(written, i, name) > 0.1;
+  EXPECT_GT(partly, 1500u);
+  scenes.unregisterScene(kFlat);
+}
+
+TEST(PhThingSharesTest, TheLeastOfTooManyIsLeftOut) {
+  PhThingShares shares;
+  shares.begin(1);
+  std::vector<std::string> names;
+  for (int i = 0; i < 12; ++i)
+    names.push_back(std::format("Layer {}", i));
+  for (size_t first = 0; first < names.size(); first += 3) {
+    const uint8_t covers[4] = {uint8_t(first + 1), uint8_t(first + 2),
+                               uint8_t(first + 3), 255};
+    shares.addCovers(covers, std::span(names).subspan(first, 3));
+  }
+  shares.end();
+  for (int rank = 0; rank < PhMoviePasses::MostThings; ++rank) {
+    const auto [thing, samples] = shares.shares().at(rank);
+    EXPECT_EQ(samples, 12 - rank);
+    EXPECT_EQ(shares.names().at(thing - 1), std::format("Layer {}", 11 - rank));
+  }
 }
 
 TEST_F(PhMovieRenderTest, StoppedItEndsThere) {

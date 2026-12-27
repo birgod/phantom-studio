@@ -20,6 +20,8 @@
 #include "resource/PhResourceServer.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
+#include "scene/2d/PhScene2d.hpp"
+#include "scene/2d/components/PhCameraComponent2d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/PhCameraFeed.hpp"
@@ -35,6 +37,7 @@
 #include <iterator>
 #include <memory>
 #include <numeric>
+#include <span>
 #include <system_error>
 #include <utility>
 
@@ -91,6 +94,7 @@ public:
     if (!found)
       return false;
     _is3d = scene3d != nullptr;
+    _scene2d = dynamic_cast<PhScene2d *>(&scene);
     _sceneId = scene.id();
     _cameraId = found->cameraId;
     _width = found->width;
@@ -114,10 +118,46 @@ public:
                                   format.height, picture);
   }
 
-  // Whether it holds more than colours (PhMoviePasses).
-  bool hasPasses() const { return _is3d; }
+  // Whether it has passes(), or else covers.
+  bool is3d() const { return _is3d; }
   // Of the last step; null without.
   PhViewPasses *passes() const { return _feed ? _feed->passes() : nullptr; }
+
+  // What names there are to draw covers of. Of the last step, after picture()
+  // and under the GPU lock as well.
+  std::vector<std::string> coverNames() const {
+    return _canvas    ? _canvas->coverNames()
+           : _scene2d ? _scene2d->coverNames()
+                      : std::vector<std::string>{};
+  }
+  // How much of each point of the movie's picture, as large as `into`, three
+  // of them are seen at, from the `first` on: in red, green and blue.
+  bool drawCovers(PhGpuCommandBuffer &commands, size_t first,
+                  PhGpuTexture &into) {
+    if (_scene2d) {
+      const auto *camera = dynamic_cast<PhCameraComponent2d *>(
+          _scene2d->findObjectById(_cameraId));
+      return camera && _scene2d->renderCovers(commands, *camera, first, into);
+    }
+    PhGpuTexture *covers =
+        _canvas ? _canvas->renderCovers(commands, first) : nullptr;
+    if (!covers)
+      return false;
+    PhOutputFeed feed;
+    feed.texture = covers;
+    const auto place = PhOutputCompositor::placement(
+        feed, static_cast<float>(covers->width()),
+        static_cast<float>(covers->height()), static_cast<float>(into.width()),
+        static_cast<float>(into.height()));
+    if (!place)
+      return false;
+    const auto whole = [](float value) {
+      return static_cast<int>(std::lround(value));
+    };
+    commands.blitTexture(*covers, into, whole(place->x), whole(place->y),
+                         whole(place->w), whole(place->h), into.clearColor());
+    return true;
+  }
 
   // A 2D scene blends onto its background, which scales the colour.
   bool isPremultiplied() const { return !_is3d; }
@@ -141,6 +181,7 @@ public:
 private:
   PhSceneComposite *_composite = nullptr;
   PhCanvasLayerComponent *_canvas = nullptr;
+  PhScene2d *_scene2d = nullptr;
   std::shared_ptr<PhGpuTexture> _drawn;
   bool _is3d = false;
   std::string _sceneId;
@@ -324,9 +365,44 @@ public:
     _samples = count;
     return true;
   }
+  // The same of a view that is flat, where one thing may be seen through
+  // another.
+  bool takeCovers(PhGpuDevice &device, View &view, int index, int count) {
+    std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
+    const size_t points = _pixels.size() / _pixelBytes;
+    _marks.resize(points * 4);
+    if (!_covers) {
+      _covers = device.newTexture();
+      _covers->setFormat(PhGpuTextureFormat::RGBA8);
+      _covers->setSize(_surface->width(), _surface->height());
+      _covers->setUsage(PhGpuTextureUsage::ColorTarget |
+                        PhGpuTextureUsage::Sampler);
+      _covers->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
+      if (!_covers->create())
+        return false;
+    }
+    if (index == 0)
+      _things.begin(points);
+    const std::vector<std::string> names = view.coverNames();
+    constexpr size_t kAtOnce = 3;
+    for (size_t first = 0; first < names.size(); first += kAtOnce) {
+      auto commands = device.acquireCommandBuffer();
+      if (!commands || !view.drawCovers(*commands, first, *_covers) ||
+          !_covers->download(*commands, _marks.data()))
+        return false;
+      _things.addCovers(_marks.data(),
+                        std::span(names).subspan(
+                            first, std::min(kAtOnce, names.size() - first)));
+    }
+    if (index + 1 == count)
+      _things.end();
+    _samples = count * PhThingShares::PartsOfOne;
+    return true;
+  }
   PhMoviePasses passes() const {
-    return {_distances.data(), _normals.data(), _things.shares().data(),
-            &_things.names(), _samples};
+    return {_distances.empty() ? nullptr : _distances.data(),
+            _normals.empty() ? nullptr : _normals.data(),
+            _things.shares().data(), &_things.names(), _samples};
   }
 
   // Whether anything in the picture read last is see-through.
@@ -355,6 +431,7 @@ private:
   std::vector<float> _distances;
   std::vector<uint16_t> _normals;
   std::vector<uint8_t> _marks;
+  std::unique_ptr<PhGpuTexture> _covers;
   PhThingShares _things;
   int _samples = 1;
 };
@@ -482,9 +559,6 @@ PhDiagnostic phRenderMovie(
   format.passes = settings.passes;
   if (format.passes && !codec->takesPasses(path))
     return failed("only an .exr holds depth, normals, motion and masks");
-  if (format.passes && !view.hasPasses())
-    return failed(
-        "only a 3D scene's camera has depth, normals, motion and masks");
 
   const int samples =
       std::clamp(settings.samples, 1, PhMovieRenderSettings::MostSamples);
@@ -534,10 +608,13 @@ PhDiagnostic phRenderMovie(
         drawn = reader.take(*device, view, i, samples);
       // Of one picture, not of all: the mean of a near thing and one behind it
       // is at neither.
-      if (wanted && format.passes && i == samples / 2)
+      if (wanted && format.passes && !view.is3d())
+        hasPasses =
+            hasPasses && drawn && reader.takeCovers(*device, view, i, samples);
+      if (wanted && format.passes && view.is3d() && i == samples / 2)
         hasPasses = reader.takePasses(*device, view.passes(),
                                       1.0 / format.frameRate.toFps());
-      if (wanted && format.passes && hasPasses)
+      if (wanted && format.passes && view.is3d() && hasPasses)
         hasPasses = reader.takeThings(*device, view.passes(), i, samples);
     }
 
@@ -558,8 +635,11 @@ PhDiagnostic phRenderMovie(
         break;
       }
       if (!hasPasses) {
-        error = "there is no depth of what this camera sees; one whose lens "
-                "bends its picture has none, nor one with both eyes in it";
+        error = view.is3d()
+                    ? "there is no depth of what this camera sees; one whose "
+                      "lens bends its picture has none, nor one with both eyes "
+                      "in it"
+                    : "the masks could not be drawn";
         break;
       }
       if (format.passes)

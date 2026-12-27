@@ -3,11 +3,13 @@
 #include "core/PhColor.hpp"
 #include "gpu/PhGpuUploads.hpp"
 #include "math/PhMatrix.hpp"
+#include "render/PhPictureMix.hpp"
 #include "render/PhVectorCanvas2d.hpp"
 #include "render/PhVectorRenderer2d.hpp"
 
 #include <deque>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 class PhGpuCommandBuffer;
@@ -36,11 +38,20 @@ struct Tools {
   std::deque<PhVectorCanvas2d> canvases;
 };
 
+// What each layer is painted over with, so that the picture tells how much of
+// each is seen where; one that is not among them is black. What is in front of
+// another hides it by as much as there is of it, however it is blended, and a
+// glow is nothing that hides. A matte cuts as it does otherwise.
+struct Covers {
+  std::unordered_map<const PhLayer *, PhPictureMix::Paint> paints;
+};
+
 // Draws `nodes`, back to front, whose world `ortho` takes to the target's NDC.
 // Runs the renderOffscreen2d and upload2d of all it draws first. Outside of any
-// pass.
+// pass. With `covers`, only after the same nodes were drawn without in this
+// step: what those made is drawn once more.
 bool draw(PhGpuCommandBuffer &commands, const Target &target,
           const PhMatrix4f &ortho, const std::vector<PhLayer *> &nodes,
-          Tools &tools);
+          Tools &tools, const Covers *covers = nullptr);
 
 } // namespace PhLayerPainter

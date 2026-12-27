@@ -8,7 +8,9 @@
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhPictureMix.hpp"
 #include "render/PhPrimitiveBatch.hpp"
+#include "render/PhTexturePool.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
 #include "scene/2d/PhComponent2d.hpp"
 #include "scene/2d/PhNode2d.hpp"
@@ -24,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <iterator>
 #include <unordered_map>
 
 namespace {
@@ -477,6 +480,91 @@ void PhScene2d::renderOffscreenCameras(PhGpuCommandBuffer &commandBuffer) {
 
   std::erase_if(_impl->multisampled,
                 [](const auto &entry) { return !entry.used; });
+}
+
+std::vector<std::string> PhScene2d::coverNames() const {
+  std::vector<std::string> names;
+  for (const Drawable &drawable : drawablesUnder(_impl->root.get()))
+    if (const std::string &name = drawable.component->node()->name();
+        drawable.component->localBounds() &&
+        std::ranges::find(names, name) == names.end())
+      names.push_back(name);
+  return names;
+}
+
+bool PhScene2d::renderCovers(PhGpuCommandBuffer &cb,
+                             const PhCameraComponent2d &camera, size_t first,
+                             PhGpuTexture &into) const {
+  using Paint = PhPictureMix::Paint;
+  constexpr Paint kPaints[] = {Paint::Red, Paint::Green, Paint::Blue};
+  std::unordered_map<std::string, Paint> paints;
+  const std::vector<std::string> names = coverNames();
+  for (size_t i = first; i < names.size() && i - first < std::size(kPaints);
+       ++i)
+    paints.emplace(names[i], kPaints[i - first]);
+
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  const PhGpuSampleCount samples =
+      gs ? gs->msaaSampleCount() : PhGpuSampleCount::Count1;
+  const auto width = static_cast<float>(into.width());
+  const auto height = static_cast<float>(into.height());
+  const PhMatrix4f viewProjection =
+      camera.getViewProjectionMatrix(width / height);
+  const auto pass = [&](const PhGpuColorTargetInfo &color, const auto &draw) {
+    if (!cb.beginRenderPass(&color, 1, nullptr))
+      return false;
+    cb.setViewport({0.0f, 0.0f, width, height});
+    cb.setScissor({0, 0, static_cast<int>(into.width()),
+                   static_cast<int>(into.height())});
+    draw();
+    cb.endRenderPass();
+    return true;
+  };
+
+  // Neighbours in one paint are drawn at once, and painted over then.
+  const std::vector<Drawable> drawables = drawablesUnder(_impl->root.get());
+  const auto paintOf = [&](const Drawable &drawable) {
+    const auto found = paints.find(drawable.component->node()->name());
+    return found == paints.end() ? Paint::Black : found->second;
+  };
+  PhGpuColorTargetInfo target;
+  target.texture = &into;
+  target.clear = true;
+  target.clearColor = into.clearColor();
+  for (size_t next = 0; next < drawables.size();) {
+    const auto picture = PhTexturePool::take(into.width(), into.height(),
+                                             PhGpuTextureFormat::RGBA8);
+    const auto edges =
+        samples == PhGpuSampleCount::Count1
+            ? nullptr
+            : PhTexturePool::take(into.width(), into.height(),
+                                  PhGpuTextureFormat::RGBA8, samples);
+    if (!picture || (!edges && samples != PhGpuSampleCount::Count1))
+      return false;
+    PhGpuColorTargetInfo color;
+    color.texture = edges ? edges.get() : picture.get();
+    color.resolveTexture = edges ? picture.get() : nullptr;
+    color.clear = true;
+    color.clearColor = picture->clearColor();
+    const Paint paint = paintOf(drawables[next]);
+    const PhDraw2dContext context{cb, viewProjection, picture->format(),
+                                  samples, false};
+    if (!pass(color, [&] {
+          for (; next < drawables.size() && paintOf(drawables[next]) == paint;
+               ++next)
+            drawables[next].component->draw2d(context);
+        }))
+      return false;
+    PhPictureMix::Mix mix;
+    mix.picture = picture.get();
+    mix.paint = paint;
+    if (!pass(target, [&] {
+          PhPictureMix::draw(cb, mix, into.format(), PhGpuSampleCount::Count1);
+        }))
+      return false;
+    target.clear = false;
+  }
+  return !target.clear || pass(target, [] {});
 }
 
 std::vector<PhCameraFeedSource>

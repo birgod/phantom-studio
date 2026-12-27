@@ -55,9 +55,9 @@
 //                    [--color sdr|pq|hlg]  what a movie carries (default: sdr)
 //                    [--alpha]             keep what shows nothing see-through
 //                                          (.mov, .png, .exr)
-//                    [--passes]            depth, normals, motion and a mask of
-//                    each
-//                                          thing of a 3D camera as well (.exr)
+//                    [--passes]            a mask of each thing or layer as
+//                                          well, and of a 3D camera depth,
+//                                          normals and motion (.exr)
 //                    [--samples <count>]   each frame the mean of so many
 //                                          pictures, up to 256 (default: 1):
 //                                          smooth edges, and what moves

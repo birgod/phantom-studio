@@ -41,10 +41,11 @@ class PH_EDITOR_API PhMovieRenderModel : public QObject {
   Q_PROPERTY(QStringList colors READ colors NOTIFY changed)
   Q_PROPERTY(bool alpha READ alpha NOTIFY changed)
   Q_PROPERTY(bool takesAlpha READ takesAlpha NOTIFY changed)
-  // Depth, normals, motion and masks as well, where the format and the scene
-  // have them.
+  // Masks as well, where the format holds them; with depth, normals and motion
+  // where the scene has them.
   Q_PROPERTY(bool passes READ passes NOTIFY changed)
   Q_PROPERTY(bool takesPasses READ takesPasses NOTIFY changed)
+  Q_PROPERTY(bool hasDepth READ hasDepth NOTIFY changed)
   // How many pictures each frame is the mean of, and over how much of it.
   Q_PROPERTY(int samples READ samples NOTIFY changed)
   Q_PROPERTY(double shutterAngle READ shutterAngle NOTIFY changed)
@@ -86,6 +87,7 @@ public:
   bool takesAlpha() const { return takes().alpha; }
   bool passes() const { return _settings.passes; }
   bool takesPasses() const;
+  bool hasDepth() const;
   int samples() const { return _settings.samples; }
   double shutterAngle() const { return _settings.shutterAngle; }
   QString problem() const { return _problem; }

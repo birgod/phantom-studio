@@ -365,8 +365,12 @@ void PhMovieRenderModel::setAlpha(bool alpha) {
 
 bool PhMovieRenderModel::takesPasses() const {
   const auto *codec = PhMovieCodecFor(extension());
-  return codec && _scene >= 0 && pictures()[_scene]->is3d &&
+  return codec && _scene >= 0 &&
          codec->takesPasses(PhFilePath::fromUtf8(_settings.file));
+}
+
+bool PhMovieRenderModel::hasDepth() const {
+  return _scene >= 0 && pictures()[_scene]->is3d;
 }
 
 void PhMovieRenderModel::setPasses(bool passes) {

@@ -83,6 +83,13 @@ public:
   bool hasOffscreenCameras() override;
   bool offscreenTargetsStale() override;
   void renderOffscreenCameras(PhGpuCommandBuffer &commandBuffer) override;
+  // The names of the nodes that show something, each once.
+  std::vector<std::string> coverNames() const;
+  // How much of each point of a camera's picture, as large as `into`, three of
+  // them are seen at, from the `first` of coverNames() on: in its red, green
+  // and blue. Outside of any pass.
+  bool renderCovers(PhGpuCommandBuffer &cb, const PhCameraComponent2d &camera,
+                    size_t first, PhGpuTexture &into) const;
   std::vector<PhCameraFeedSource>
   feedCameras(const PhSceneObjectDirectory &directory) const override;
 

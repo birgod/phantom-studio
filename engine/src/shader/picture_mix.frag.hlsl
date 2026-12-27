@@ -16,7 +16,8 @@ cbuffer MixBlock : register(b0, space3)
 {
     int4 how;     // PhPictureMix::Matte, PhVectorCanvas2d::Blend, z: 1 when all
                   // of them hold linear light, w: how many wipes there are
-    float4 share; // x: opacity, y: how many shines there are
+    float4 share; // x: opacity, y: how many shines there are,
+                  // z: PhPictureMix::Paint
     // Of each wipe (PhPictureMix::Wipe) four: x and y from its middle by a
     // pixel's, with its progress and its softness behind them; its direction,
     // as long as makes one of its way, the same of a circle's radius, how many
@@ -139,7 +140,14 @@ struct Input
 float4 main(Input input) : SV_Target
 {
     int3 at = int3(input.position.xy, 0);
-    float4 color = picture.Load(at) * share.x;
+    float4 color = picture.Load(at);
+    const int paint = (int)share.z;
+    if (paint != 0)
+    {
+        color.a = saturate(color.a);
+        color.rgb = color.a * float3(paint == 2, paint == 3, paint == 4);
+    }
+    color *= share.x;
     if (how.x != 0)
         color *= shareLeft(matte.Load(at));
     for (int i = 0; i < how.w; ++i)

@@ -23,6 +23,10 @@ using Blend = PhVectorCanvas2d::Blend;
 // where it does. Its numbers are the shader's (picture_mix.frag.hlsl).
 enum class Matte : uint8_t { None, Alpha, InvertedAlpha, Luma, InvertedLuma };
 
+// What a picture is painted over with, all that is left of it then being how
+// much of it there is. Its numbers are the shader's too.
+enum class Paint : uint8_t { None, Black, Red, Green, Blue };
+
 // Whether what is under it has to be there as a picture, and not only as what
 // the pass draws on.
 PH_API bool readsUnder(Blend blend);
@@ -84,6 +88,7 @@ struct Mix {
   PhGpuTexture *under = nullptr; // for one that readsUnder()
   std::span<const Wipe> wipes;   // the first kMostWipes of them
   std::span<const Shine> shines; // the first kMostShines of them
+  Paint paint = Paint::None;
 };
 
 // Into the open pass, whose viewport is all of its target. False when it was
