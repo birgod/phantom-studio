@@ -696,6 +696,137 @@ TEST(PhMotionPresets, AnotherWhereItBeginsIsInsteadOfIt) {
   EXPECT_EQ(textOf(timeline), textOf(alone));
 }
 
+// Moved with all of its keys it is put elsewhere: what it was upon stays as it
+// was, and it is upon what there is where it comes to.
+TEST(PhMotionPresets, OneThatIsMovedLeavesWhatItWasUpon) {
+  const auto many = manyBefore();
+  for (const char *id : {"hop", "shake", "pulse", "swing", "blink"})
+    for (size_t i = 0; i < many.size(); ++i)
+      for (const auto &[from, to] :
+           {std::pair{1.2, 1.4}, {1.4, 1.2}, {1.1, 2.5}, {2.5, 1.3}}) {
+        // Over a step it is instead of what comes after that, which goes along.
+        if (i + 1 == many.size() && std::abs(to - from) > 0.5)
+          continue;
+        SCOPED_TRACE(std::string(id) + " on " + std::to_string(i) + " from " +
+                     std::to_string(from) + " to " + std::to_string(to));
+        PhTimeline timeline = many[i], there = many[i];
+        auto keys = put(timeline, from, id);
+        put(there, to, id);
+        ASSERT_TRUE(PhKeyEdits::move(timeline, keys, to - from));
+        EXPECT_NEAR(keys.front().time, to, 1e-9);
+        EXPECT_NEAR(keys.back().time, to + preset(id).seconds, 1e-9);
+        const std::string &path = keys.front().path;
+        const size_t channels = path == "position" || path == "scale" ? 2 : 1;
+        for (size_t c = 0; c < channels; ++c) {
+          double off = 0.0, most = 0.0;
+          for (double time = 0.0; time < 6.0; time += 0.01) {
+            const double should = valueAt(there, path, time, c);
+            off = std::max(off,
+                           std::abs(valueAt(timeline, path, time, c) - should));
+            if (!keysOf(many[i], path).empty())
+              most = std::max(
+                  most, std::abs(valueAt(many[i], path, time, c) - should));
+          }
+          EXPECT_LE(off, std::max(most * 0.02, 1e-6)) << c;
+        }
+        // It can be moved on, made longer, and taken off.
+        ASSERT_TRUE(PhKeyEdits::move(timeline, keys, 0.05));
+        ASSERT_TRUE(PhKeyEdits::stretch(timeline, keys, to, 1.1));
+        const double within = keys[1].time;
+        EXPECT_EQ(putAt(timeline, within), Ids{id});
+        EXPECT_TRUE(PhMotionPresets::takeOff(timeline, 0, within, preset(id)));
+        EXPECT_EQ(textOf(timeline), textOf(many[i]));
+      }
+}
+
+TEST(PhMotionPresets, OneGoesAlongWithWhatMovesWithIt) {
+  const auto allOf = [](const PhTimeline &timeline) {
+    PhKeyEdits::Keys keys;
+    for (const PhKeyframe &key : keysOf(timeline, "position"))
+      keys.push_back({0, 0, "position", key.time});
+    return keys;
+  };
+  // All that is there, and two of them upon it: as if it had been moved first.
+  const PhTimeline in = manyBefore()[1];
+  PhTimeline timeline = in, moved = in;
+  put(timeline, 1.2, "hop");
+  put(timeline, 1.5, "shake");
+  auto keys = allOf(timeline);
+  ASSERT_TRUE(PhKeyEdits::move(timeline, keys, 1.0));
+  EXPECT_NEAR(keys.front().time, 2.0, 1e-9);
+  keys = allOf(moved);
+  ASSERT_TRUE(PhKeyEdits::move(moved, keys, 1.0));
+  EXPECT_EQ(putAt(timeline, 2.6), Ids{"shake"});
+  EXPECT_TRUE(PhMotionPresets::takeOff(timeline, 0, 2.6, preset("shake")));
+  EXPECT_EQ(putAt(timeline, 2.6), Ids{"hop"});
+  EXPECT_TRUE(PhMotionPresets::takeOff(timeline, 0, 2.6, preset("hop")));
+  EXPECT_EQ(textOf(timeline), textOf(moved));
+
+  // One that is there instead of another takes that along.
+  timeline = in;
+  keys = put(timeline, 1.0, "hop");
+  ASSERT_TRUE(PhKeyEdits::move(timeline, keys, 1.0));
+  EXPECT_NEAR(valueAt(timeline, "position", 1.0), 500.0, 1e-6);
+  EXPECT_EQ(putAt(timeline, 2.1), Ids{"hop"});
+  EXPECT_TRUE(PhMotionPresets::takeOff(timeline, 0, 2.1, preset("hop")));
+  EXPECT_EQ(textOf(timeline), textOf(moved));
+
+  // Two that are both moved, and one that goes onto another.
+  timeline = in;
+  put(timeline, 1.2, "hop");
+  put(timeline, 3.0, "shake");
+  keys.clear();
+  for (const auto &key : allOf(timeline))
+    if (key.time > 1.2 - 1e-6 &&
+        (key.time < 2.0 + 1e-6 || key.time > 3.0 - 1e-6))
+      keys.push_back(key);
+  ASSERT_TRUE(PhKeyEdits::move(timeline, keys, 0.5));
+  EXPECT_EQ(putAt(timeline, 1.8), Ids{"hop"});
+  EXPECT_EQ(putAt(timeline, 3.6), Ids{"shake"});
+  keys.clear();
+  for (const auto &key : allOf(timeline))
+    if (key.time > 3.5 - 1e-6)
+      keys.push_back(key);
+  ASSERT_TRUE(PhKeyEdits::move(timeline, keys, -1.5));
+  EXPECT_EQ(putAt(timeline, 2.2), Ids{"shake"});
+  EXPECT_TRUE(PhMotionPresets::takeOff(timeline, 0, 2.2, preset("shake")));
+  EXPECT_EQ(putAt(timeline, 2.2), Ids{"hop"});
+  EXPECT_TRUE(PhMotionPresets::takeOff(timeline, 0, 2.2, preset("hop")));
+  EXPECT_EQ(textOf(timeline), textOf(in));
+
+  // One track after the other, in a clip at twice the speed.
+  timeline = withTrack();
+  timeline.addTrack(PhTimelineTrackKind::Animation, "Second");
+  auto tracks = timeline.tracks();
+  tracks[1].clips.emplace_back().timeScale = 2.0;
+  timeline.setTracks(tracks);
+  keys = PhMotionPresets::put(timeline, 0, 1.0, preset("hop"), layer());
+  for (const auto &key :
+       PhMotionPresets::put(timeline, 1, 1.0, preset("hop"), layer()))
+    keys.push_back(key);
+  ASSERT_TRUE(PhKeyEdits::stagger(timeline, keys, 0.5));
+  EXPECT_EQ(keys.size(), 6u);
+  EXPECT_EQ(putAt(timeline, 1.1), Ids{"hop"});
+  EXPECT_TRUE(PhMotionPresets::putAt(timeline, 1, 1.1).empty());
+  ASSERT_EQ(PhMotionPresets::putAt(timeline, 1, 1.6).size(), 1u);
+  EXPECT_DOUBLE_EQ(keys[3].time, 3.0);
+  EXPECT_NEAR(keys[5].time, 4.6, 1e-9);
+  const auto left = PhMotionPresets::takeOff(timeline, 1, 1.6, preset("hop"));
+  ASSERT_TRUE(left);
+  EXPECT_EQ(left->size(), 1u);
+
+  // Over the beginning of what comes in later it is no longer a whole, and all
+  // is where it was dragged to.
+  timeline = withTrack();
+  put(timeline, 0.0, "popIn");
+  put(timeline, 4.0, "popIn");
+  keys = put(timeline, 2.0, "pulse");
+  ASSERT_TRUE(PhKeyEdits::move(timeline, keys, 1.7));
+  EXPECT_EQ(keys.size(), 3u);
+  EXPECT_NEAR(keys[0].time, 3.7, 1e-9);
+  EXPECT_EQ(putAt(timeline, 3.8), Ids{});
+}
+
 // What somebody changed is theirs, and stays.
 TEST(PhMotionPresets, OneThatWasChangedIsNotTakenOff) {
   PhTimeline timeline = manyBefore()[1];

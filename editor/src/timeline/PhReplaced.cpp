@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <bit>
-#include <initializer_list>
+#include <cmath>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -92,7 +92,7 @@ apart(const std::vector<PhAnimationChannel> &a,
 
 void keep(PhAnimationTrack &property,
           const std::vector<PhAnimationChannel> &before, std::string by,
-          double begin, double end) {
+          double begin, double end, std::vector<double> way) {
   const auto where = apart(before, property.channels());
   if (!where)
     return;
@@ -104,6 +104,7 @@ void keep(PhAnimationTrack &property,
     });
     what.channels.emplace_back().setKeys(std::move(keys));
   }
+  what.way = std::move(way);
   what.made = signOf(property.channels(), what.from, what.to);
   auto all = property.replaced();
   all.push_back(std::move(what));
@@ -129,6 +130,57 @@ void takeOff(PhAnimationTrack &property, size_t index) {
                   what.channels[c].keys().end());
     property.channel(c).setKeys(std::move(keys));
   }
+}
+
+std::vector<PhReplacedKeys>
+carried(const PhAnimationTrack &property, const PhAnimationTrack &moved,
+        double from, double to, double rate,
+        const std::function<double(double)> &where) {
+  // To the very time of a key that is there.
+  const auto place = [&](double time) {
+    const double at = where(time);
+    for (const PhAnimationChannel &channel : moved.channels())
+      for (const PhKeyframe &key : channel.keys())
+        if (std::abs(key.time - at) < kKeyEpsilon)
+          return key.time;
+    return at;
+  };
+  const auto carry = [&](std::vector<PhAnimationChannel> channels) {
+    for (PhAnimationChannel &channel : channels) {
+      std::vector<PhKeyframe> keys = channel.keys();
+      for (PhKeyframe &key : keys)
+        if (isWithin(key, from, to)) {
+          key.time = place(key.time);
+          key.inTangent *= rate;
+          key.outTangent *= rate;
+        }
+      channel.setKeys(std::move(keys));
+    }
+    return channels;
+  };
+  std::vector<PhReplacedKeys> all = property.replaced();
+  // Each as it was put is what there is once those upon it are off.
+  PhAnimationTrack left = property;
+  std::vector<size_t> numbers(all.size());
+  for (size_t i = 0; i < numbers.size(); ++i)
+    numbers[i] = i;
+  for (size_t i = numbers.size(); i-- > 0;) {
+    if (!isAsPut(left, left.replaced()[i]))
+      continue;
+    PhReplacedKeys &what = all[numbers[i]];
+    if (what.from > from - kKeyEpsilon && what.to < to + kKeyEpsilon) {
+      what.begin = place(what.begin);
+      what.end = place(what.end);
+      what.from = place(what.from);
+      what.to = place(what.to);
+      what.channels = carry(std::move(what.channels));
+      what.made = signOf(carry(left.channels()), what.from, what.to);
+    }
+    takeOff(left, i);
+    numbers.erase(numbers.begin() + static_cast<std::ptrdiff_t>(i));
+    i = numbers.size();
+  }
+  return all;
 }
 
 void forget(PhAnimationTrack &property) {

@@ -4,6 +4,7 @@
 #include <animation/PhAnimationTrack.hpp>
 
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -13,10 +14,11 @@
 namespace PhReplaced {
 
 // Keeps what the keys were `before` something was put there, which goes from
-// `begin` to `end`.
+// `begin` to `end`; `way` is PhReplacedKeys'.
 PH_EDITOR_API void keep(PhAnimationTrack &property,
                         const std::vector<PhAnimationChannel> &before,
-                        std::string by, double begin, double end);
+                        std::string by, double begin, double end,
+                        std::vector<double> way = {});
 
 // Whether that one is as it was put.
 PH_EDITOR_API bool isAsPut(const PhAnimationTrack &property,
@@ -25,6 +27,14 @@ PH_EDITOR_API bool isAsPut(const PhAnimationTrack &property,
 // Has the keys as they were without the one of that number, which is as it was
 // put. A property that had none is empty then.
 PH_EDITOR_API void takeOff(PhAnimationTrack &property, size_t index);
+
+// Those of a property whose keys from `from` up to `to` go where `where` says,
+// with slopes `rate` times as steep, as `moved` has them: what they replaced
+// goes along. The others are as they were.
+PH_EDITOR_API std::vector<PhReplacedKeys>
+carried(const PhAnimationTrack &property, const PhAnimationTrack &moved,
+        double from, double to, double rate,
+        const std::function<double(double)> &where);
 
 // Forgets those that cannot be taken off any more, whatever else is.
 PH_EDITOR_API void forget(PhAnimationTrack &property);

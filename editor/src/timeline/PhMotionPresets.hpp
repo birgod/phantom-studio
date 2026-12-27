@@ -7,12 +7,14 @@
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+class PhAnimationTrack;
 class PhObject;
 class PhTimeline;
 
@@ -128,6 +130,15 @@ struct Left {
 };
 PH_EDITOR_API std::optional<std::vector<Left>>
 takeOff(PhTimeline &timeline, int track, double time, const Preset &preset);
+
+// Has those of a property that can be taken off go where `where` says, whose
+// keys are at `times`, all of them and no others: what they are upon stays as
+// it is, and they are then upon what is there. `scale` is that of the clip's
+// time. Answers where their keys are; nothing, and nothing is changed, where
+// they do not go by themselves.
+PH_EDITOR_API std::optional<std::vector<double>>
+moveAlong(PhAnimationTrack &property, std::span<const double> times,
+          double scale, const std::function<double(double)> &where);
 
 // How the number that `path` of a track is keyed with is when no motion of
 // these has it, seen from `time`, where it is `now`.

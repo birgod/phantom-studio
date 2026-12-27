@@ -1,5 +1,7 @@
 #include "timeline/PhKeyEdits.hpp"
 
+#include "timeline/PhMotionPresets.hpp"
+#include "timeline/PhReplaced.hpp"
 #include "timeline/PhTimelineEdits.hpp"
 #include <animation/PhAnimationValueAdapter.hpp>
 #include <reflection/PhReflection.hpp>
@@ -85,6 +87,53 @@ bool place(PhTimeline &timeline, Keys &keys, double rate, F &&timeOf) {
       }))
     return false;
 
+  struct Property {
+    Key first;
+    std::vector<double> times;
+    bool goes = false;
+    std::optional<std::vector<double>> placed; // what motions of it keyed
+  };
+  std::vector<Property> properties;
+  const auto ofKey = [&](const Key &key) {
+    return std::ranges::find_if(properties, [&](const Property &each) {
+      return each.first.track == key.track && each.first.clip == key.clip &&
+             each.first.path == key.path;
+    });
+  };
+  for (const Key &key : keys) {
+    if (!clipOf(tracks, key))
+      continue;
+    auto of = ofKey(key);
+    if (of == properties.end())
+      of = properties.insert(of, {key, {}});
+    of->times.push_back(key.time);
+    of->goes = of->goes || std::abs(placed(key) - key.time) >= kKeyEpsilon;
+  }
+  const auto whereOf = [&](const Key &key) {
+    return [&, at = key](double time) mutable {
+      at.time = time;
+      return placed(at);
+    };
+  };
+  // A motion that was put there goes by itself, and leaves what it is upon.
+  for (Property &each : properties) {
+    PhTimelineClip &clip = *clipOf(tracks, each.first);
+    PhAnimationTrack *property = clip.animation.findTrack(each.first.path);
+    if (!property || !each.goes)
+      continue;
+    const bool within = std::ranges::all_of(
+        each.times, [&](double time) { return clip.reaches(time); });
+    each.placed = PhMotionPresets::moveAlong(
+        *property, each.times, scaleOf(clip), whereOf(each.first));
+    if (each.placed && within && !each.placed->empty())
+      clip.reachTo(each.placed->back());
+  }
+  Keys others;
+  for (const Key &key : keys)
+    if (const auto of = ofKey(key); of != properties.end() && !of->placed)
+      others.push_back(key);
+  const auto before = tracks;
+
   // All are taken out before the first is put back, which may be where another
   // of them was.
   struct Taken {
@@ -94,11 +143,12 @@ bool place(PhTimeline &timeline, Keys &keys, double rate, F &&timeOf) {
     bool within; // its clip, which it stays in
   };
   std::vector<Taken> all;
-  if (!take(tracks, keys,
+  if (!take(tracks, others,
             [&](const Key &key, size_t channel, const PhKeyframe &frame) {
               all.push_back({key, channel, atRate(frame, rate),
                              clipOf(tracks, key)->reaches(frame.time)});
-            }))
+            }) &&
+      others.size() == keys.size())
     return false;
   for (Taken &each : all) {
     each.frame.time = placed(each.key);
@@ -112,9 +162,44 @@ bool place(PhTimeline &timeline, Keys &keys, double rate, F &&timeOf) {
         channel.removeKey(i);
     channel.insertKey(each.frame);
   }
-  for (Key &key : keys)
-    if (clipOf(tracks, key))
-      key.time = placed(key);
+  // With all the keys there are from one to another go the motions that are
+  // there, and what they replaced.
+  for (const Property &each : properties) {
+    PhAnimationTrack *property =
+        clipOf(tracks, each.first)->animation.findTrack(each.first.path);
+    if (!property || !each.goes || each.placed || property->replaced().empty())
+      continue;
+    const PhAnimationTrack &was =
+        *clipOf(before, each.first)->animation.findTrack(each.first.path);
+    const auto [from, to] = std::ranges::minmax(each.times);
+    const bool isWhole =
+        std::ranges::all_of(was.channels(), [&](const auto &channel) {
+          return std::ranges::all_of(
+              channel.keys(), [&](const PhKeyframe &frame) {
+                return frame.time < from - kKeyEpsilon ||
+                       frame.time > to + kKeyEpsilon ||
+                       std::ranges::any_of(each.times, [&](double time) {
+                         return std::abs(frame.time - time) < kKeyEpsilon;
+                       });
+              });
+        });
+    if (isWhole)
+      property->setReplaced(PhReplaced::carried(was, *property, from, to, rate,
+                                                whereOf(each.first)));
+  }
+  Keys moved;
+  for (const Key &key : keys) {
+    const auto of = ofKey(key);
+    if (of == properties.end() || !of->placed) {
+      moved.push_back(key);
+      if (of != properties.end())
+        moved.back().time = placed(key);
+    } else if (key == of->first) {
+      for (const double time : *of->placed)
+        moved.push_back({key.track, key.clip, key.path, time});
+    }
+  }
+  keys = std::move(moved);
   timeline.setTracks(std::move(tracks));
   return true;
 }

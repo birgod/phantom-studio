@@ -67,6 +67,7 @@ type Animation.ReplacedKeys
   property from: double
   property made: unsigned long
   property to: double
+  property way: List<double>
 type Animation.Timeline
   constructor()
   property beatUnit: int

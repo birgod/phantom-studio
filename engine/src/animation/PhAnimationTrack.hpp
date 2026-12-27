@@ -21,6 +21,10 @@ struct PH_API PhReplacedKeys {
   double from = 0.0;
   double to = 0.0;
   std::vector<PhAnimationChannel> channels; // those there were
+  // How far one whole of it goes, in the numbers of the property, for it to be
+  // put elsewhere. None of one that is there instead of those keys: they go
+  // where it goes.
+  std::vector<double> way;
   uint64_t made = 0; // tells those that were put from any others
 };
 

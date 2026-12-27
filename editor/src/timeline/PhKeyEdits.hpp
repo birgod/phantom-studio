@@ -28,6 +28,10 @@ using Keys = std::vector<Key>;
 // first of them can go, which is where its clip begins; a key where one of them
 // comes to is replaced. A clip of a set length is made longer for one that
 // would leave it past its end. `keys` are then where they are.
+//
+// Where they are all the keys of a motion that can be taken off, here as in
+// stretch and stagger, that goes by itself: what it is upon stays, and it may
+// have others where it comes to (PhMotionPresets::moveAlong).
 PH_EDITOR_API bool move(PhTimeline &timeline, Keys &keys, double by);
 // Adds `by` to the values one channel of a property has at those of them that
 // are its, on that track: the others are of something else. A path has no
