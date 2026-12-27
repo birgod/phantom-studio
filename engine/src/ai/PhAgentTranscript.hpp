@@ -5,6 +5,7 @@
 #include "serialization/PhArchive.hpp"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 // One row of a conversation as a person reads it. A tool call and its result
@@ -33,7 +34,9 @@ PH_API const char *phAgentEntryKindName(PhAgentEntry::Kind kind);
 // only place they become entries.
 class PH_API PhAgentTranscript {
 public:
-  const std::vector<PhAgentEntry> &entries() const { return _entries; }
+  const std::vector<PhAgentEntry> &entries() const & { return _entries; }
+  // Of a copy, as a session gives, that is gone before a loop over them begins.
+  std::vector<PhAgentEntry> entries() && { return std::move(_entries); }
   bool empty() const { return _entries.empty(); }
 
   size_t addUser(const std::string &text, const PhArchive &context,
