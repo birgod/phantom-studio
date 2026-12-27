@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 // The providers there are (PhProvider), one list per kind in the order they
@@ -65,32 +66,39 @@ public:
   template <typename T> class Lease {
   public:
     Lease() = default;
-    Lease(std::shared_ptr<T> provider, std::shared_ptr<std::shared_mutex> use)
-        : _provider(std::move(provider)), _use(std::move(use)) {
-      if (_use)
-        _lock = std::shared_lock(*_use);
+    Lease(std::shared_ptr<T> provider, std::shared_ptr<std::shared_mutex> use,
+          std::shared_lock<std::shared_mutex> lock)
+        : _use(std::move(use)), _lock(std::move(lock)),
+          _provider(std::move(provider)) {}
+    Lease(Lease &&) = default;
+    Lease &operator=(Lease &&other) noexcept {
+      Lease old(std::move(other));
+      std::swap(_use, old._use);
+      std::swap(_lock, old._lock);
+      std::swap(_provider, old._provider);
+      return *this;
     }
     explicit operator bool() const { return _provider != nullptr; }
     T *operator->() const { return _provider.get(); }
     T &operator*() const { return *_provider; }
 
   private:
-    std::shared_ptr<T> _provider;
+    friend class PhProviderServer;
+    // Let go of last to first: the provider before the lock, or remove() goes
+    // on while this still holds it and its destructor runs in unmapped code.
     std::shared_ptr<std::shared_mutex> _use;
     std::shared_lock<std::shared_mutex> _lock;
+    std::shared_ptr<T> _provider;
   };
   // The one choose(name) picks, held for a call.
   template <typename T> Lease<T> lease(std::string_view name = {}) const {
-    auto [provider, use] = leaseOf(T::kKind, name);
-    return Lease<T>(std::static_pointer_cast<T>(std::move(provider)),
-                    std::move(use));
+    return leased<T>(leaseOf(T::kKind, name));
   }
   // Every one of a kind, each held for a call: for asking each in turn.
   template <typename T> std::vector<Lease<T>> leaseAll() const {
     std::vector<Lease<T>> found;
-    for (auto &[provider, use] : leaseAllOf(T::kKind))
-      found.emplace_back(std::static_pointer_cast<T>(std::move(provider)),
-                         std::move(use));
+    for (auto &each : leaseAllOf(T::kKind))
+      found.push_back(leased<T>(std::move(each)));
     return found;
   }
 
@@ -151,8 +159,11 @@ private:
   std::shared_ptr<PhProvider> chooseOf(std::string_view kind,
                                        std::string_view name) const;
   void keep(std::shared_ptr<Held> held);
-  using Leased = std::pair<std::shared_ptr<PhProvider>,
-                           std::shared_ptr<std::shared_mutex>>;
+  using Leased = Lease<PhProvider>;
+  template <typename T> static Lease<T> leased(Leased found) {
+    return Lease<T>(std::static_pointer_cast<T>(std::move(found._provider)),
+                    std::move(found._use), std::move(found._lock));
+  }
   Leased leaseOf(std::string_view kind, std::string_view name) const;
   std::vector<Leased> leaseAllOf(std::string_view kind) const;
 

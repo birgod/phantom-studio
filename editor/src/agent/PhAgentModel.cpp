@@ -19,6 +19,7 @@
 #include <asset/PhAssetServer.hpp>
 #include <command/PhCommandServer.hpp>
 #include <core/PhBase64.hpp>
+#include <core/PhProviderServer.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <scene/PhSceneObjectDirectory.hpp>
@@ -542,10 +543,14 @@ void PhAgentModel::refreshModels() {
   _modelWorker = std::thread([this, backend, selectedModel] {
     QString defaultModel;
     QStringList names;
-    if (auto provider = providerNamed(backend)) {
-      defaultModel = QString::fromStdString(provider->defaultModel());
-      names = toQStringList(provider->modelNames());
-    }
+    // Leased, not found: opening a project unloads the plugins it does not
+    // use, and this can still be waiting for the service's answer.
+    if (auto *providers = PhEditor::engine().findSubsystem<PhProviderServer>())
+      if (const auto provider =
+              providers->lease<PhAiProvider>(backend.toStdString())) {
+        defaultModel = QString::fromStdString(provider->defaultModel());
+        names = toQStringList(provider->modelNames());
+      }
     if (!selectedModel.isEmpty() && !names.contains(selectedModel))
       names.push_front(selectedModel);
     if (!defaultModel.isEmpty() && !names.contains(defaultModel))

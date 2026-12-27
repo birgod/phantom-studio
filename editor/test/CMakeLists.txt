@@ -13,6 +13,7 @@ function(ph_test_use_offscreen_platform target)
     endif()
 endfunction()
 
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/agent)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/asset)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/common)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/export)

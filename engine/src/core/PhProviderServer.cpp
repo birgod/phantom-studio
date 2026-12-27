@@ -16,6 +16,10 @@ struct PhProviderServer::Impl {
     // Shared by each lease (a call under way), taken whole by remove().
     std::shared_ptr<std::shared_mutex> use =
         std::make_shared<std::shared_mutex>();
+
+    // Under the list's lock: one taken after it could come once remove() has
+    // waited for the calls under way.
+    Leased lease() const { return {provider, use, std::shared_lock(*use)}; }
   };
   struct Kind {
     std::vector<Entry> entries;
@@ -187,7 +191,7 @@ PhProviderServer::leaseOf(std::string_view kind, std::string_view name) const {
     chosen = _impl->find(kind, name);
   else if (!(chosen = _impl->find(kind, it->second.defaultName)))
     chosen = &it->second.entries.front();
-  return chosen ? Leased{chosen->provider, chosen->use} : Leased{};
+  return chosen ? chosen->lease() : Leased{};
 }
 
 std::vector<PhProviderServer::Leased>
@@ -196,7 +200,7 @@ PhProviderServer::leaseAllOf(std::string_view kind) const {
   std::vector<Leased> found;
   if (const auto it = _impl->kinds.find(kind); it != _impl->kinds.end())
     for (const auto &entry : it->second.entries)
-      found.emplace_back(entry.provider, entry.use);
+      found.push_back(entry.lease());
   return found;
 }
 

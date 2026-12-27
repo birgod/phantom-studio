@@ -1,8 +1,10 @@
 #include <core/PhProvided.hpp>
 #include <core/PhProviderServer.hpp>
 
+#include <atomic>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -40,6 +42,19 @@ class PhOtherProvider : public PhProvider {
 public:
   static constexpr std::string_view kKind = "other";
   std::string name() const override { return "a"; }
+};
+
+class PhCountedProvider : public PhProvider {
+public:
+  static constexpr std::string_view kKind = "counted";
+  explicit PhCountedProvider(std::atomic<int> &alive) : _alive(alive) {
+    ++_alive;
+  }
+  ~PhCountedProvider() override { --_alive; }
+  std::string name() const override { return "counted"; }
+
+private:
+  std::atomic<int> &_alive;
 };
 
 } // namespace
@@ -105,6 +120,33 @@ TEST(PhProviderServer, WhatAProviderMadeGoesBeforeIt) {
   providers.add(std::make_shared<PhTestProvider>("maker"));
   providers.remove("test", "maker");
   EXPECT_EQ(told.size(), 1u);
+  providers.finalize();
+}
+
+// A lease taken as the provider goes either finds none or is waited for: once
+// remove() returns nothing holds the provider, since its code may be unmapped.
+TEST(PhProviderServer, NothingHoldsAProviderOnceItIsRemoved) {
+  PhProviderServer providers;
+  std::atomic<int> alive{0};
+  std::atomic<bool> done{false};
+  std::vector<std::thread> askers;
+  for (int i = 0; i < 3; ++i)
+    askers.emplace_back([&] {
+      while (!done)
+        if (const auto lease = providers.lease<PhCountedProvider>("counted"))
+          EXPECT_EQ(lease->name(), "counted");
+    });
+  int held = 0;
+  for (int i = 0; i < 20000; ++i) {
+    providers.add(std::make_shared<PhCountedProvider>(alive));
+    std::this_thread::yield();
+    providers.remove("counted", "counted");
+    held += alive.load();
+  }
+  done = true;
+  for (auto &asker : askers)
+    asker.join();
+  EXPECT_EQ(held, 0);
   providers.finalize();
 }
 
