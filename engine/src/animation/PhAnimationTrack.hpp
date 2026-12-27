@@ -4,10 +4,25 @@
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
 class PhAnimationValueAdapter;
+
+// The keys that something put on a track took the place of, for it to be taken
+// off again. That is for as long as its own are as they were put: whoever puts
+// it there keeps this, and asks before it goes by it.
+struct PH_API PhReplacedKeys {
+  std::string by;     // what is there now, as whoever put it there calls it
+  double begin = 0.0; // of that, in seconds
+  double end = 0.0;
+  // From where on the keys are others, and up to where, both among them.
+  double from = 0.0;
+  double to = 0.0;
+  std::vector<PhAnimationChannel> channels; // those there were
+  uint64_t made = 0; // tells those that were put from any others
+};
 
 // Animates one reflected property. Holds the property path and its reflected
 // type name (which selects the value adapter) plus one channel per adapter
@@ -33,6 +48,12 @@ public:
   PhAnimationChannel &channel(size_t index);
   void ensureChannels(size_t count);
 
+  // Of what was put on it, the last one last. Playing goes by the keys alone.
+  const std::vector<PhReplacedKeys> &replaced() const { return _replaced; }
+  void setReplaced(std::vector<PhReplacedKeys> replaced) {
+    _replaced = std::move(replaced);
+  }
+
   double endTime() const;
   bool empty() const;
 
@@ -46,4 +67,5 @@ private:
   std::string _path;
   std::string _typeName;
   std::vector<PhAnimationChannel> _channels;
+  std::vector<PhReplacedKeys> _replaced;
 };

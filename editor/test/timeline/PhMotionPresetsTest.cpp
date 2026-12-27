@@ -1,6 +1,8 @@
 #include "timeline/PhMotionPresets.hpp"
 
 #include <animation/PhTimeline.hpp>
+#include <serialization/PhArchive.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -535,6 +537,207 @@ TEST(PhMotionPresets, OneThatHasItNoticedIsUponWhatMovesIt) {
   put(spun, 1.0, "spinIn");
   put(spun, 1.2, "turn");
   EXPECT_NEAR(valueAt(spun, "rotation", 5.0), 390.0, 1e-6);
+}
+
+// All of the keys, for two to be compared: those of a property without any are
+// as good as none.
+std::string textOf(const PhTimeline &timeline) {
+  std::string all;
+  for (const PhAnimationTrack &property :
+       timeline.tracks()[0].clips[0].animation.tracks())
+    for (size_t c = 0; !property.empty() && c < property.channels().size();
+         ++c) {
+      PhAnimationChannel channel = property.channels()[c];
+      all += property.path() + ": " +
+             PhReflectionArchive::save(
+                 &channel, PhTypeRegistry::getType<PhAnimationChannel>())
+                 .dump(PhArchive::Format::JSON) +
+             "\n";
+    }
+  return all;
+}
+
+std::vector<std::string> putAt(const PhTimeline &timeline, double time) {
+  std::vector<std::string> ids;
+  for (const Preset *each : PhMotionPresets::putAt(timeline, 0, time))
+    ids.push_back(each->id);
+  return ids;
+}
+
+using Ids = std::vector<std::string>;
+
+// What there may be before: nothing, what comes in, what is there between two
+// others, and keys of any sort.
+std::vector<PhTimeline> manyBefore() {
+  std::vector<PhTimeline> all;
+  PhTimeline timeline = withTrack();
+  auto tracks = timeline.tracks();
+  tracks[0].clips.emplace_back();
+  timeline.setTracks(tracks);
+  all.push_back(timeline);
+  for (const char *id : {"flyInLeft", "popIn", "spinIn", "fadeIn"}) {
+    all.push_back(timeline);
+    put(all.back(), 1.0, id);
+  }
+  all.push_back(all.back());
+  put(all.back(), 4.0, "zoomOut");
+  for (const auto interp :
+       {PhKeyInterp::Auto, PhKeyInterp::Linear, PhKeyInterp::Eased,
+        PhKeyInterp::Bezier, PhKeyInterp::Constant}) {
+    const Subject still = layer();
+    for (const auto *value :
+         {&still.opacity, &still.position, &still.scale, &still.rotation}) {
+      auto &property = tracks[0].clips[0].animation.track((*value)->path,
+                                                          (*value)->typeName);
+      property.ensureChannels((*value)->numbers.size());
+      for (size_t c = 0; c < (*value)->numbers.size(); ++c)
+        for (const auto &[time, part] :
+             {std::pair{0.0, 0.4}, {1.2, 0.7}, {3.0, 1.2}, {5.0, 1.0}})
+          property.channel(c).insertKey(
+              {time, (*value)->numbers[c] * part, interp});
+    }
+    all.emplace_back(timeline).setTracks(tracks);
+  }
+  return all;
+}
+
+// Taken off, it leaves the keys as they were, whatever it was put upon.
+TEST(PhMotionPresets, OneThatHasItNoticedCanBeTakenOff) {
+  const auto many = manyBefore();
+  for (const Preset &each : PhMotionPresets::all())
+    for (size_t i = 0; i < many.size(); ++i)
+      for (const double begin : {1.0, 1.2, 1.3}) {
+        SCOPED_TRACE(std::string(each.id) + " on " + std::to_string(i) +
+                     " at " + std::to_string(begin));
+        PhTimeline timeline = many[i];
+        put(timeline, begin, each.id);
+        const double within = begin + each.seconds / 2.0;
+        if (each.kind != PhMotionPresets::Kind::Emphasis) {
+          EXPECT_EQ(putAt(timeline, within), Ids{});
+          EXPECT_FALSE(PhMotionPresets::takeOff(timeline, 0, within, each));
+          continue;
+        }
+        EXPECT_EQ(putAt(timeline, begin - 0.1), Ids{});
+        EXPECT_EQ(putAt(timeline, begin + each.seconds + 0.1), Ids{});
+        for (const double time : {begin, within, begin + each.seconds})
+          EXPECT_EQ(putAt(timeline, time), Ids{each.id});
+        EXPECT_FALSE(PhMotionPresets::takeOff(timeline, 0, begin - 0.1, each));
+        const auto left = PhMotionPresets::takeOff(timeline, 0, within, each);
+        ASSERT_TRUE(left);
+        EXPECT_EQ(textOf(timeline), textOf(many[i]));
+        EXPECT_EQ(putAt(timeline, within), Ids{});
+        // How it is where nothing keys it any more.
+        EXPECT_EQ(left->size(), i == 0 ? 1u : left->size());
+        for (const auto &[path, value] : *left) {
+          EXPECT_TRUE(keysOf(timeline, path).empty());
+          if (path == "position") {
+            const auto at = value.getAs<PhVector2f>();
+            ASSERT_TRUE(at);
+            EXPECT_FLOAT_EQ(at->x(), 500.0f);
+            EXPECT_FLOAT_EQ(at->y(), 400.0f);
+          }
+        }
+      }
+}
+
+// Another where it begins is instead of it, as if it had never been there; one
+// at any other time, or of another property, is there with it.
+TEST(PhMotionPresets, AnotherWhereItBeginsIsInsteadOfIt) {
+  const auto many = manyBefore();
+  for (size_t i = 0; i < many.size(); ++i)
+    for (const double begin : {1.0, 1.3})
+      for (const char *first : {"hop", "shake"})
+        for (const char *then :
+             {"shake", "hop", "flyInTop", "slideOutLeft", "dropIn"}) {
+          SCOPED_TRACE(std::string(first) + ", " + then + " on " +
+                       std::to_string(i) + " at " + std::to_string(begin));
+          PhTimeline timeline = many[i], alone = many[i];
+          put(timeline, begin, first);
+          put(timeline, begin, then);
+          put(alone, begin, then);
+          EXPECT_EQ(textOf(timeline), textOf(alone));
+          EXPECT_EQ(putAt(timeline, begin), putAt(alone, begin));
+        }
+
+  PhTimeline timeline = many[1];
+  put(timeline, 1.2, "hop");
+  put(timeline, 1.2, "pulse");
+  EXPECT_EQ(putAt(timeline, 1.2), (Ids{"hop", "pulse"}));
+  // A playhead that is nearly there is there.
+  PhTimeline near = many[1];
+  put(near, 1.2, "hop");
+  put(near, 1.205, "shake");
+  EXPECT_EQ(putAt(near, 1.3), Ids{"shake"});
+  PhTimeline still = many[0];
+  put(still, 1.0, "hop");
+  put(still, 1.005, "hop");
+  EXPECT_NEAR(valueAt(still, "position", 5.0, 1), 400.0, 1e-9);
+
+  // The last first, where one is upon the other.
+  timeline = many[1];
+  put(timeline, 1.2, "hop");
+  const PhTimeline hops = timeline;
+  put(timeline, 1.5, "shake");
+  EXPECT_EQ(putAt(timeline, 1.6), Ids{"shake"});
+  EXPECT_TRUE(PhMotionPresets::takeOff(timeline, 0, 1.6, preset("shake")));
+  EXPECT_EQ(textOf(timeline), textOf(hops));
+  EXPECT_EQ(putAt(timeline, 1.6), Ids{"hop"});
+  EXPECT_TRUE(PhMotionPresets::takeOff(timeline, 0, 1.6, preset("hop")));
+  EXPECT_EQ(textOf(timeline), textOf(many[1]));
+
+  // Two apart have nothing to do with each other.
+  timeline = many[0];
+  put(timeline, 1.0, "hop");
+  put(timeline, 3.0, "shake");
+  EXPECT_EQ(putAt(timeline, 1.5), Ids{"hop"});
+  EXPECT_TRUE(PhMotionPresets::takeOff(timeline, 0, 1.5, preset("hop")));
+  PhTimeline alone = many[0];
+  put(alone, 3.0, "shake");
+  EXPECT_EQ(textOf(timeline), textOf(alone));
+}
+
+// What somebody changed is theirs, and stays.
+TEST(PhMotionPresets, OneThatWasChangedIsNotTakenOff) {
+  PhTimeline timeline = manyBefore()[1];
+  auto keys = put(timeline, 1.2, "hop");
+  const PhTimeline hops = timeline;
+  PhKeyEdits::Keys one{keys[2]};
+  ASSERT_TRUE(PhKeyEdits::move(timeline, one, 0.01));
+  EXPECT_EQ(putAt(timeline, 1.3), Ids{});
+  const std::string changed = textOf(timeline);
+  EXPECT_FALSE(PhMotionPresets::takeOff(timeline, 0, 1.3, preset("hop")));
+  EXPECT_EQ(textOf(timeline), changed);
+  // And is not kept once something else is put there.
+  put(timeline, 5.0, "shake");
+  const auto &property =
+      *timeline.tracks()[0].clips[0].animation.findTrack("position");
+  ASSERT_EQ(property.replaced().size(), 1u);
+  EXPECT_EQ(property.replaced()[0].by, "shake");
+
+  // A key after it is nothing of its.
+  timeline = hops;
+  put(timeline, 5.0, "flyOutTop");
+  EXPECT_EQ(putAt(timeline, 1.3), Ids{"hop"});
+
+  // A file has all of it, in any format, and nothing where nothing was put.
+  for (const auto format : {PhArchive::Format::TOML, PhArchive::Format::JSON,
+                            PhArchive::Format::YAML, PhArchive::Format::XML}) {
+    SCOPED_TRACE(static_cast<int>(format));
+    PhTimeline saved = hops, read;
+    auto *type = PhTypeRegistry::getType<PhTimeline>();
+    const std::string text =
+        PhReflectionArchive::save(&saved, type).dump(format);
+    bool ok = false;
+    ASSERT_TRUE(PhReflectionArchive::load(&read, type,
+                                          PhArchive::parse(text, format, &ok)));
+    ASSERT_TRUE(ok);
+    EXPECT_EQ(putAt(read, 1.3), Ids{"hop"});
+    EXPECT_TRUE(PhMotionPresets::takeOff(read, 0, 1.3, preset("hop")));
+    EXPECT_EQ(textOf(read), textOf(manyBefore()[1]));
+    EXPECT_EQ(
+        PhReflectionArchive::save(&read, type).dump(format).find("replaced"),
+        std::string::npos);
+  }
 }
 
 // Between two that come in it is there until the second does.

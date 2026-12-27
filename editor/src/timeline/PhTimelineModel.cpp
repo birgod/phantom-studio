@@ -1757,6 +1757,60 @@ void PhTimelineModel::putMotion(const QString &motion,
 
 namespace {
 
+// `track` when that is one, else those that animate the object.
+std::vector<int> tracksOf(const PhTimeline &timeline, const std::string &object,
+                          int track) {
+  if (track >= 0)
+    return {track};
+  std::vector<int> all;
+  for (size_t i = 0; i < timeline.tracks().size(); ++i)
+    if (const PhTimelineTrack &each = timeline.tracks()[i];
+        each.kind == PhTimelineTrackKind::Animation && each.target == object)
+      all.push_back(static_cast<int>(i));
+  return all;
+}
+
+} // namespace
+
+void PhTimelineModel::takeOffMotion(const QString &motion,
+                                    const QStringList &objectIds, int track) {
+  const auto *preset = PhMotionPresets::find(motion.toStdString());
+  if (!preset || _snapshot.readOnly)
+    return;
+  postEdits(
+      [preset, objectIds, track, time = _playhead,
+       selected = _selected](PhScene &scene) {
+        PhObject *owner = findOwner(scene, selected);
+        std::vector<PhScenePropertyEdit> left;
+        auto edits = edited(scene, owner, [&](PhScene &, PhTimeline &tl) {
+          bool any = false;
+          for (const QString &id : objectIds) {
+            PhObject *obj = scene.findObjectById(id.toStdString());
+            if (!obj)
+              continue;
+            for (const int on : tracksOf(tl, obj->id(), track)) {
+              auto off = PhMotionPresets::takeOff(tl, on, time, *preset);
+              if (!off)
+                continue;
+              any = true;
+              for (auto &each : *off)
+                left.push_back({PhRef<PhObject>(obj), std::move(each.path),
+                                std::move(each.value)});
+            }
+          }
+          return any;
+        });
+        // Where keys set it for good, nothing else has it as it was.
+        if (!edits.empty() && !canPreview(owner))
+          edits.insert(edits.end(), std::make_move_iterator(left.begin()),
+                       std::make_move_iterator(left.end()));
+        return edits;
+      },
+      After::Show);
+}
+
+namespace {
+
 constexpr std::pair<const char *, PhTextMotions::Animator::Unit> kTextUnits[] =
     {{"letters", PhTextMotions::Animator::Unit::Letters},
      {"words", PhTextMotions::Animator::Unit::Words},
@@ -2329,17 +2383,24 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
                                        const QStringList &objectIds,
                                        int track) {
   QStringList names;
-  std::vector<const PhMotionPresets::Preset *> taken;
+  std::vector<const PhMotionPresets::Preset *> taken, put;
   bool hasText = false;
   bool hasShapes = false;
   bool hasLayers = false;
   if (auto rt = runtime(); rt && !objectIds.isEmpty() && !_snapshot.readOnly)
     rt->runTaskSync([&](PhScene &scene) {
+      PhObject *owner = findOwner(scene, _selected);
+      const PhTimeline timeline = owner ? timelineOf(owner) : PhTimeline();
       std::vector<PhMotionPresets::Subject> subjects;
       for (const QString &id : objectIds)
         if (PhObject *obj = scene.findObjectById(id.toStdString())) {
           names << PhTimelineOwner::targetName(obj);
           subjects.push_back(PhMotionPresets::subjectOf(*obj));
+          for (const int on : tracksOf(timeline, obj->id(), track))
+            for (const auto *each :
+                 PhMotionPresets::putAt(timeline, on, _playhead))
+              if (std::ranges::find(put, each) == put.end())
+                put.push_back(each);
         }
       for (const auto &preset : PhMotionPresets::all())
         if (std::ranges::any_of(subjects, [&](const auto &subject) {
@@ -2359,7 +2420,7 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
         return obj && PhWipeMotions::layerOf(*obj);
       });
     });
-  if (taken.empty() && !hasText && !hasShapes && !hasLayers) {
+  if (taken.empty() && put.empty() && !hasText && !hasShapes && !hasLayers) {
     menu.addAction(names.isEmpty()
                        ? tr("Select what is to move")
                        : tr("%1 cannot be moved").arg(names.join(", ")))
@@ -2406,6 +2467,14 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
     if (hasLayers && kind == Emphasis)
       sub->addAction(tr(PhShineMotions::kName), this,
                      [this, objectIds] { putShine(objectIds); });
+    if (kind == Emphasis && !put.empty()) {
+      sub->addSeparator();
+      for (const auto *preset : put)
+        sub->addAction(tr("Remove %1").arg(tr(preset->name)), this,
+                       [this, objectIds, track, id = QString(preset->id)] {
+                         takeOffMotion(id, objectIds, track);
+                       });
+    }
     sub->menuAction()->setVisible(!sub->isEmpty());
   }
   if (hasText) {

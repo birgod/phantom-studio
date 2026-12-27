@@ -2132,6 +2132,59 @@ TEST_F(PhTimelineModelTest, AMotionIsPutOnAllThatIsSelected) {
   model.setPlayhead(1.0);
   settle();
 
+  // Upon that another, which is taken off again: from all, in one step.
+  model.putMotion("flyInLeft", targets);
+  settle();
+  model.setPlayhead(1.2);
+  settle();
+  const float x = layers[0]->position().x();
+  const auto keyed = keysOf(model, 0, "position");
+  model.putMotion("hop", targets);
+  settle();
+  model.setPlayhead(1.4);
+  settle();
+  EXPECT_GT(layers[0]->position().y(), 10.0f);
+  model.takeOffMotion("shake", targets);
+  settle();
+  EXPECT_GT(layers[0]->position().y(), 10.0f) << "there is none";
+  model.takeOffMotion("hop", targets);
+  settle();
+  EXPECT_NEAR(layers[0]->position().y(), 0.0f, 1e-3f);
+  EXPECT_NEAR(layers[2]->position().y(), 0.0f, 1e-3f);
+  EXPECT_EQ(keysOf(model, 0, "position"), keyed);
+  commands->undo();
+  settle();
+  EXPECT_GT(layers[0]->position().y(), 10.0f);
+  EXPECT_GT(layers[2]->position().y(), 10.0f);
+  model.setPlayhead(1.2);
+  settle();
+  model.putMotion("shake", targets);
+  settle();
+  model.setPlayhead(1.4);
+  settle();
+  EXPECT_NEAR(layers[0]->position().y(), 0.0f, 1e-3f) << "instead of it";
+  EXPECT_GT(layers[0]->position().x(), x);
+  for (int i = 0; i < 3; ++i)
+    commands->undo();
+  settle();
+  // The only one there is goes with its property.
+  model.putMotion("hop", {targets[0]});
+  settle();
+  model.setPlayhead(1.6);
+  settle();
+  EXPECT_GT(layers[0]->position().y(), 1.0f);
+  const float rest = -200.0f;
+  model.takeOffMotion("hop", {targets[0]});
+  settle();
+  EXPECT_FLOAT_EQ(layers[0]->position().x(), rest);
+  EXPECT_NEAR(layers[0]->position().y(), 0.0f, 1e-3f);
+  EXPECT_TRUE(keysOf(model, 0, "position").empty());
+  for (int i = 0; i < 2; ++i)
+    commands->undo();
+  settle();
+  model.setPlayhead(1.0);
+  settle();
+
   // Of one, what the selected track animates.
   pick({layers[0], host});
   EXPECT_EQ(model.motionTargets(-1), QStringList{targets[0]});

@@ -43,6 +43,19 @@ PhVariant PhAnimationTrack::sample(double time) const {
 }
 
 PH_REGISTRATION {
+  PhType<PhReplacedKeys>("ReplacedKeys")
+      .module("Animation")
+      .constructor<>()
+      .property("by", &PhReplacedKeys::by)
+      .property("begin", &PhReplacedKeys::begin)
+      .property("end", &PhReplacedKeys::end)
+      .property("from", &PhReplacedKeys::from)
+      .property("to", &PhReplacedKeys::to)
+      .property("channels", &PhReplacedKeys::channels)
+      .property("made", &PhReplacedKeys::made);
+}
+
+PH_REGISTRATION {
   PhType<PhAnimationTrack>("AnimationTrack")
       .module("Animation")
       .constructor<>()
@@ -50,5 +63,12 @@ PH_REGISTRATION {
       .property("typeName", &PhAnimationTrack::typeName,
                 &PhAnimationTrack::setTypeName)
       .property("channels", &PhAnimationTrack::channels,
-                &PhAnimationTrack::setChannels);
+                &PhAnimationTrack::setChannels)
+      .property("replaced", &PhAnimationTrack::replaced,
+                &PhAnimationTrack::setReplaced)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Description,
+            "The keys that motions put on it took the place of, for those to "
+            "be taken off again")
+      .meta(PhMeta::OmitWhen, "empty");
 }

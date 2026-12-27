@@ -37,6 +37,7 @@ type Animation.AnimationTrack
   constructor()
   property channels: List<AnimationChannel>
   property path: string
+  property replaced: List<ReplacedKeys>
   property typeName: string
 type Animation.KeyEase
   constructor()
@@ -57,6 +58,15 @@ type Animation.Keyframe
   property outTangent: double
   property time: double
   property value: double
+type Animation.ReplacedKeys
+  constructor()
+  property begin: double
+  property by: string
+  property channels: List<AnimationChannel>
+  property end: double
+  property from: double
+  property made: unsigned long
+  property to: double
 type Animation.Timeline
   constructor()
   property beatUnit: int

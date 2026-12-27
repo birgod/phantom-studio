@@ -277,6 +277,9 @@ public:
   // when there is none. What is selected then is their keys (keysPlaced).
   Q_INVOKABLE void putMotion(const QString &motion,
                              const QStringList &objectIds, int track = -1);
+  // Takes one that has them noticed off again, where the playhead is in it.
+  Q_INVOKABLE void takeOffMotion(const QString &motion,
+                                 const QStringList &objectIds, int track = -1);
   // The same with one of PhTextMotions, on those with a text: "letters",
   // "words" or "lines" of it one after the other. Its keys are on the track of
   // the Text Animator that is made for it.

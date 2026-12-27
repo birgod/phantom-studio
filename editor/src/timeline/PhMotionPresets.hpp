@@ -3,6 +3,7 @@
 #include "common/PhEditorApi.hpp"
 #include "timeline/PhKeyEdits.hpp"
 #include <math/PhTween.hpp>
+#include <reflection/PhVariant.hpp>
 
 #include <array>
 #include <cstddef>
@@ -108,10 +109,25 @@ PH_EDITOR_API std::string pathOf(const Subject &subject, const Preset &preset);
 // that did: at its beginning a thing that fades in is not to be seen, and that
 // is not how it looks. Where another is under way that goes as it did until
 // then, and this one on from there; but one that has a thing noticed is upon
-// what moves it, which goes on, unless it goes out. Answers what was keyed.
+// what moves it, which goes on, unless it goes out. Such a one can be taken off
+// again, and is when another motion is put where it begins, whatever it was
+// upon. Answers what was keyed.
 PH_EDITOR_API PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
                                    const Preset &preset,
                                    const Subject &subject);
+
+// Those on a track at `time` that have a thing noticed and can be taken off,
+// the last one first: no key of theirs was changed, and none is upon them.
+PH_EDITOR_API std::vector<const Preset *> putAt(const PhTimeline &timeline,
+                                                int track, double time);
+// Takes one off, and has the keys as they were without it. Answers what has no
+// key any more, with how that is by itself; nothing where there is no such one.
+struct Left {
+  std::string path;
+  PhVariant value;
+};
+PH_EDITOR_API std::optional<std::vector<Left>>
+takeOff(PhTimeline &timeline, int track, double time, const Preset &preset);
 
 // How the number that `path` of a track is keyed with is when no motion of
 // these has it, seen from `time`, where it is `now`.

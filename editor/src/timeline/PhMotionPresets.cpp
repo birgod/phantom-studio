@@ -2,9 +2,11 @@
 
 #include "timeline/PhKeyCuts.hpp"
 #include "timeline/PhKeyables.hpp"
+#include "timeline/PhReplaced.hpp"
 #include <animation/PhAnimationValueAdapter.hpp>
 #include <animation/PhPreviewValues.hpp>
 #include <animation/PhTimeline.hpp>
+#include <core/PhFrameRate.hpp>
 #include <core/PhNode.hpp>
 #include <math/PhAABB.hpp>
 #include <math/PhRect.hpp>
@@ -573,6 +575,35 @@ std::optional<Upon> upon(const PhAnimationTrack &property, const Part &part,
   return made;
 }
 
+// Half a frame of a timeline, by the time of one of its clips: a playhead that
+// near is there.
+double nearOf(const PhTimeline &timeline, const PhTimelineClip &clip) {
+  const double scale = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
+  return 0.5 * scale / phFrameRateToFps(timeline.frameRate(), 60.0f);
+}
+
+// Takes off what was put there at `begin`, for another in its place. `now`, how
+// the property is there, is then how it is without that.
+void makeWay(PhAnimationTrack &property, double begin, double near,
+             const std::vector<double> &own, std::vector<double> &now) {
+  for (size_t i = property.replaced().size(); i-- > 0;) {
+    const PhReplacedKeys &what = property.replaced()[i];
+    if (std::abs(what.begin - begin) > near ||
+        !PhReplaced::isAsPut(property, what))
+      continue;
+    const size_t count = std::min(now.size(), property.channels().size());
+    for (size_t c = 0; c < count; ++c)
+      now[c] = property.channels()[c].evaluate(what.begin);
+    PhReplaced::takeOff(property, i);
+    if (!property.empty())
+      for (size_t c = 0; c < count; ++c)
+        now[c] = property.channels()[c].evaluate(begin);
+    else if (own.size() == now.size())
+      now = own;
+    i = property.replaced().size();
+  }
+}
+
 // What a key of `path` takes, when that is of this type and may be changed.
 std::optional<Subject::Value> valueAt(PhNode &node, const char *path,
                                       const char *typeName) {
@@ -782,8 +813,16 @@ PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
     const double longest = part.of == Of::Progress
                                ? std::numeric_limits<double>::max()
                                : kLongest * scale;
-    const Rest rest =
-        restAt(property, begin, longest, value.numbers, value.own);
+    std::vector<double> seen = value.numbers;
+    if (part.of != Of::Progress)
+      makeWay(property, begin, nearOf(timeline, clip), value.own, seen);
+    const std::vector<PhAnimationChannel> before = property.channels();
+    const auto keep = [&] {
+      if (preset.kind == Kind::Emphasis && part.of != Of::Progress)
+        PhReplaced::keep(property, before, preset.id, begin, begin + length);
+      PhReplaced::forget(property);
+    };
+    const Rest rest = restAt(property, begin, longest, seen, value.own);
     // In the middle of a motion that is not on its way out it is upon that.
     const bool takesPlace = !rest.underWay && rest.until > begin + kKeyEpsilon;
     if (preset.kind == Kind::Emphasis && part.of != Of::Progress &&
@@ -806,6 +845,7 @@ PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
         }
         for (const double at : both->times)
           placed.push_back({track, index, value.path, at});
+        keep();
         continue;
       }
     const double end = std::max(begin + length, rest.until);
@@ -879,10 +919,83 @@ PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
       }
       placed.push_back({track, index, value.path, at});
     }
+    keep();
   }
   if (!placed.empty())
     timeline.setTracks(std::move(tracks));
   return placed;
+}
+
+namespace {
+
+// Each one that can be taken off a track at a time:
+// `found(clip, property, number)`.
+template <typename F>
+void eachPut(const PhTimeline &timeline, int track, double time, F &&found) {
+  if (track < 0 || track >= static_cast<int>(timeline.tracks().size()))
+    return;
+  const PhTimelineTrack &target = timeline.tracks()[static_cast<size_t>(track)];
+  const int index = target.clipForKey(std::max(time, 0.0));
+  if (target.kind != PhTimelineTrackKind::Animation || index < 0)
+    return;
+  const PhTimelineClip &clip = target.clips[static_cast<size_t>(index)];
+  const double at = clip.localTime(time);
+  const double near = nearOf(timeline, clip);
+  for (const PhAnimationTrack &property : clip.animation.tracks())
+    for (size_t i = property.replaced().size(); i-- > 0;) {
+      const PhReplacedKeys &what = property.replaced()[i];
+      if (at >= what.begin - near && at <= what.end + near &&
+          PhReplaced::isAsPut(property, what))
+        found(static_cast<size_t>(index), property, i);
+    }
+}
+
+} // namespace
+
+std::vector<const Preset *> putAt(const PhTimeline &timeline, int track,
+                                  double time) {
+  std::vector<const Preset *> all;
+  eachPut(timeline, track, time,
+          [&](size_t, const PhAnimationTrack &property, size_t number) {
+            const Preset *preset = find(property.replaced()[number].by);
+            if (preset && std::ranges::find(all, preset) == all.end())
+              all.push_back(preset);
+          });
+  return all;
+}
+
+std::optional<std::vector<Left>> takeOff(PhTimeline &timeline, int track,
+                                         double time, const Preset &preset) {
+  struct Found {
+    size_t clip;
+    std::string path;
+    size_t number;
+  };
+  std::vector<Found> all;
+  eachPut(timeline, track, time,
+          [&](size_t clip, const PhAnimationTrack &property, size_t number) {
+            if (property.replaced()[number].by == preset.id &&
+                (all.empty() || all.back().path != property.path()))
+              all.push_back({clip, property.path(), number});
+          });
+  if (all.empty())
+    return std::nullopt;
+  std::vector<Left> left;
+  auto tracks = timeline.tracks();
+  for (const auto &[index, path, number] : all) {
+    PhAnimationClip &animation =
+        tracks[static_cast<size_t>(track)].clips[index].animation;
+    PhAnimationTrack &property = *animation.findTrack(path);
+    PhVariant value = property.sample(property.replaced()[number].begin);
+    PhReplaced::takeOff(property, number);
+    PhReplaced::forget(property);
+    if (property.empty()) {
+      left.push_back({path, std::move(value)});
+      animation.removeTrack(path);
+    }
+  }
+  timeline.setTracks(std::move(tracks));
+  return left;
 }
 
 double restOf(const PhTimeline &timeline, int track, const std::string &path,
