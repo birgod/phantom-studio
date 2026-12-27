@@ -1029,53 +1029,76 @@ PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
   return placed;
 }
 
-std::optional<std::vector<double>>
-moveAlong(PhAnimationTrack &property, std::span<const double> times,
-          double scale, const std::function<double(double)> &where) {
-  const auto isAmongTimes = [&](double time) {
-    return std::ranges::any_of(times, [&](double each) {
-      return std::abs(each - time) < kKeyEpsilon;
-    });
+namespace {
+
+// One that is off a property, with how that was where it began.
+struct Off {
+  PhReplacedKeys what;
+  std::vector<double> start;
+};
+// Takes off those whose keys are at `times`, from the last to the first.
+// Nothing where there are others among the keys, or where one was put instead
+// of some: those are not to come back.
+std::optional<std::vector<Off>> offAt(PhAnimationTrack &property,
+                                      std::span<const double> times) {
+  const std::vector<PhAnimationChannel> channels = property.channels();
+  const auto isAt = [](const PhReplacedKeys &what, double time) {
+    return time > what.begin - kKeyEpsilon && time < what.end + kKeyEpsilon;
   };
-  // Those all of whose keys go, off from the last to the first.
-  PhAnimationTrack left = property;
-  std::vector<PhReplacedKeys> off;
-  std::vector<std::vector<double>> starts;
-  const auto goes = [&](const PhReplacedKeys &what) {
+  const auto isWhole = [&](const PhReplacedKeys &what) {
     size_t count = 0;
-    for (const PhAnimationChannel &channel : property.channels())
+    for (const PhAnimationChannel &channel : channels)
       for (const PhKeyframe &key : channel.keys())
-        if (key.time > what.begin - kKeyEpsilon &&
-            key.time < what.end + kKeyEpsilon) {
-          if (!isAmongTimes(key.time))
+        if (isAt(what, key.time)) {
+          if (std::ranges::none_of(times, [&](double each) {
+                return std::abs(each - key.time) < kKeyEpsilon;
+              }))
             return false;
           ++count;
         }
     return count > 0;
   };
-  for (size_t i = left.replaced().size(); i-- > 0;) {
-    const PhReplacedKeys what = left.replaced()[i];
-    if (!goes(what) || !PhReplaced::isAsPut(left, what))
+  std::vector<Off> off;
+  for (size_t i = property.replaced().size(); i-- > 0;) {
+    const PhReplacedKeys what = property.replaced()[i];
+    if (!isWhole(what) || !PhReplaced::isAsPut(property, what))
       continue;
     if (what.way.empty())
       return std::nullopt;
-    std::vector<double> &start = starts.emplace_back();
-    for (const PhAnimationChannel &channel : left.channels())
+    std::vector<double> &start = off.emplace_back(what).start;
+    for (const PhAnimationChannel &channel : property.channels())
       start.push_back(channel.evaluate(what.begin));
-    off.push_back(what);
-    PhReplaced::takeOff(left, i);
-    i = left.replaced().size();
+    PhReplaced::takeOff(property, i);
+    i = property.replaced().size();
   }
-  if (off.empty() || std::ranges::any_of(times, [&](double time) {
-        return std::ranges::none_of(off, [&](const PhReplacedKeys &what) {
-          return time > what.begin - kKeyEpsilon &&
-                 time < what.end + kKeyEpsilon;
-        });
+  if (off.empty() || !std::ranges::all_of(times, [&](double time) {
+        return std::ranges::any_of(
+            off, [&](const Off &each) { return isAt(each.what, time); });
       }))
     return std::nullopt;
+  return off;
+}
 
+} // namespace
+
+bool takeOffAll(PhAnimationTrack &property, std::span<const double> times) {
+  PhAnimationTrack left = property;
+  if (!offAt(left, times))
+    return false;
+  property = std::move(left);
+  return true;
+}
+
+std::optional<std::vector<double>>
+moveAlong(PhAnimationTrack &property, std::span<const double> times,
+          double scale, const std::function<double(double)> &where) {
+  PhAnimationTrack left = property;
+  const auto taken = offAt(left, times);
+  if (!taken)
+    return std::nullopt;
+  const std::vector<Off> &off = *taken;
   for (size_t i = off.size(); i-- > 0;) {
-    const PhReplacedKeys &what = off[i];
+    const auto &[what, start] = off[i];
     const double begin = where(what.begin), length = where(what.end) - begin;
     const Preset *preset = find(what.by);
     if (!preset || !(length > kInstant))
@@ -1087,7 +1110,7 @@ moveAlong(PhAnimationTrack &property, std::span<const double> times,
     if (part == preset->parts.end() ||
         what.way.size() != left.channels().size())
       return std::nullopt;
-    Subject::Value value{property.path(), property.typeName(), starts[i]};
+    Subject::Value value{property.path(), property.typeName(), start};
     if (!left.empty())
       for (size_t c = 0; c < value.numbers.size(); ++c)
         value.numbers[c] = left.channels()[c].evaluate(begin);
@@ -1100,9 +1123,9 @@ moveAlong(PhAnimationTrack &property, std::span<const double> times,
   std::vector<double> placed;
   for (const PhAnimationChannel &channel : left.channels())
     for (const PhKeyframe &key : channel.keys())
-      if (std::ranges::any_of(off, [&](const PhReplacedKeys &what) {
-            return key.time > where(what.begin) - kKeyEpsilon &&
-                   key.time < where(what.end) + kKeyEpsilon;
+      if (std::ranges::any_of(off, [&](const Off &each) {
+            return key.time > where(each.what.begin) - kKeyEpsilon &&
+                   key.time < where(each.what.end) + kKeyEpsilon;
           }))
         placed.push_back(key.time);
   std::ranges::sort(placed);

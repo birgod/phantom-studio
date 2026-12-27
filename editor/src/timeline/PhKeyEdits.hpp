@@ -49,6 +49,8 @@ PH_EDITOR_API bool stretch(PhTimeline &timeline, Keys &keys, double about,
 // than their clips begin. Of a single track it is one property after another.
 PH_EDITOR_API bool stagger(PhTimeline &timeline, Keys &keys, double step,
                            bool upwards = false);
+// Where they are all the keys of a motion that can be taken off, what that is
+// upon stays (PhMotionPresets::takeOffAll).
 PH_EDITOR_API bool remove(PhTimeline &timeline, const Keys &keys);
 // How each leads into the next one (PhTimelineEdits::setKeyInterp).
 PH_EDITOR_API bool setInterp(PhTimeline &timeline, const Keys &keys,

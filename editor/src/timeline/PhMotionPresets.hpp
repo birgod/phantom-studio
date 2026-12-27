@@ -131,6 +131,12 @@ struct Left {
 PH_EDITOR_API std::optional<std::vector<Left>>
 takeOff(PhTimeline &timeline, int track, double time, const Preset &preset);
 
+// Takes those off a property whose keys are at `times`, all of them and no
+// others. False, and nothing is changed, where they are not, or where one was
+// put instead of other keys: those are not to come back.
+PH_EDITOR_API bool takeOffAll(PhAnimationTrack &property,
+                              std::span<const double> times);
+
 // Has those of a property that can be taken off go where `where` says, whose
 // keys are at `times`, all of them and no others: what they are upon stays as
 // it is, and they are then upon what is there. `scale` is that of the clip's

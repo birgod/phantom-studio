@@ -827,6 +827,65 @@ TEST(PhMotionPresets, OneGoesAlongWithWhatMovesWithIt) {
   EXPECT_EQ(putAt(timeline, 3.8), Ids{});
 }
 
+// Deleted with all of its keys it leaves what it was upon.
+TEST(PhMotionPresets, OneWhoseKeysAreDeletedIsTakenOff) {
+  const auto between = [](const PhTimeline &timeline, double from, double to) {
+    PhKeyEdits::Keys keys;
+    for (const PhKeyframe &key : keysOf(timeline, "position"))
+      if (key.time > from - 1e-6 && key.time < to + 1e-6)
+        keys.push_back({0, 0, "position", key.time});
+    return keys;
+  };
+  const auto many = manyBefore();
+  for (const char *id : {"hop", "shake", "pulse", "swing", "blink"})
+    for (size_t i = 0; i < many.size(); ++i) {
+      SCOPED_TRACE(std::string(id) + " on " + std::to_string(i));
+      PhTimeline timeline = many[i];
+      const auto keys = put(timeline, 1.2, id);
+      ASSERT_TRUE(PhKeyEdits::remove(timeline, keys));
+      EXPECT_EQ(textOf(timeline), textOf(many[i]));
+      EXPECT_EQ(putAt(timeline, 1.3), Ids{});
+    }
+
+  // One upon the other: the last, or both.
+  const PhTimeline &in = many[1];
+  PhTimeline timeline = in;
+  put(timeline, 1.2, "hop");
+  const PhTimeline hops = timeline;
+  const auto last = put(timeline, 1.5, "shake");
+  PhTimeline both = timeline;
+  ASSERT_TRUE(PhKeyEdits::remove(timeline, last));
+  EXPECT_EQ(textOf(timeline), textOf(hops));
+  ASSERT_TRUE(PhKeyEdits::remove(both, between(both, 1.2, 2.1)));
+  EXPECT_EQ(textOf(both), textOf(in));
+
+  // With all that is there nothing stays, and nothing comes back.
+  timeline = hops;
+  ASSERT_TRUE(PhKeyEdits::remove(timeline, between(timeline, 0.0, 9.0)));
+  EXPECT_TRUE(keysOf(timeline, "position").empty());
+  timeline = in;
+  ASSERT_TRUE(PhKeyEdits::remove(timeline, put(timeline, 1.0, "hop")));
+  EXPECT_TRUE(keysOf(timeline, "position").empty()) << "it was instead of it";
+
+  // One key is a key, and what is gone is not deleted.
+  timeline = hops;
+  const PhKeyEdits::Keys one{{0, 0, "position", 1.2}};
+  const size_t count = keysOf(timeline, "position").size();
+  ASSERT_TRUE(PhKeyEdits::remove(timeline, one));
+  EXPECT_EQ(keysOf(timeline, "position").size(), count - 1);
+  EXPECT_FALSE(PhKeyEdits::remove(timeline, one));
+  EXPECT_FALSE(PhKeyEdits::remove(timeline, {}));
+
+  // Beside keys of something else, which are deleted as they are.
+  timeline = hops;
+  put(timeline, 3.0, "pulse");
+  auto keys = between(timeline, 1.2, 2.0);
+  keys.push_back({0, 0, "scale", 3.0});
+  ASSERT_TRUE(PhKeyEdits::remove(timeline, keys));
+  EXPECT_EQ(keysOf(timeline, "position").size(), 2u);
+  EXPECT_EQ(keysOf(timeline, "scale").size(), 2u);
+}
+
 // What somebody changed is theirs, and stays.
 TEST(PhMotionPresets, OneThatWasChangedIsNotTakenOff) {
   PhTimeline timeline = manyBefore()[1];

@@ -66,6 +66,18 @@ bool take(std::vector<PhTimelineTrack> &tracks, const Keys &keys, F &&taken) {
   return any;
 }
 
+// The keys of one property of a clip.
+struct OfProperty {
+  Key first;
+  std::vector<double> times;
+};
+template <typename Properties> auto findOf(Properties &all, const Key &key) {
+  return std::ranges::find_if(all, [&](const OfProperty &each) {
+    return each.first.track == key.track && each.first.clip == key.clip &&
+           each.first.path == key.path;
+  });
+}
+
 // The slopes of a key whose time goes by `rate` times as fast.
 PhKeyframe atRate(PhKeyframe frame, double rate) {
   frame.inTangent *= rate;
@@ -87,25 +99,17 @@ bool place(PhTimeline &timeline, Keys &keys, double rate, F &&timeOf) {
       }))
     return false;
 
-  struct Property {
-    Key first;
-    std::vector<double> times;
+  struct Property : OfProperty {
     bool goes = false;
     std::optional<std::vector<double>> placed; // what motions of it keyed
   };
   std::vector<Property> properties;
-  const auto ofKey = [&](const Key &key) {
-    return std::ranges::find_if(properties, [&](const Property &each) {
-      return each.first.track == key.track && each.first.clip == key.clip &&
-             each.first.path == key.path;
-    });
-  };
   for (const Key &key : keys) {
     if (!clipOf(tracks, key))
       continue;
-    auto of = ofKey(key);
+    auto of = findOf(properties, key);
     if (of == properties.end())
-      of = properties.insert(of, {key, {}});
+      of = properties.insert(of, {{key, {}}});
     of->times.push_back(key.time);
     of->goes = of->goes || std::abs(placed(key) - key.time) >= kKeyEpsilon;
   }
@@ -130,7 +134,8 @@ bool place(PhTimeline &timeline, Keys &keys, double rate, F &&timeOf) {
   }
   Keys others;
   for (const Key &key : keys)
-    if (const auto of = ofKey(key); of != properties.end() && !of->placed)
+    if (const auto of = findOf(properties, key);
+        of != properties.end() && !of->placed)
       others.push_back(key);
   const auto before = tracks;
 
@@ -189,7 +194,7 @@ bool place(PhTimeline &timeline, Keys &keys, double rate, F &&timeOf) {
   }
   Keys moved;
   for (const Key &key : keys) {
-    const auto of = ofKey(key);
+    const auto of = findOf(properties, key);
     if (of == properties.end() || !of->placed) {
       moved.push_back(key);
       if (of != properties.end())
@@ -310,7 +315,26 @@ bool stagger(PhTimeline &timeline, Keys &keys, double step, bool upwards) {
 
 bool remove(PhTimeline &timeline, const Keys &keys) {
   auto tracks = timeline.tracks();
-  if (!take(tracks, keys, [](const Key &, size_t, const PhKeyframe &) {}))
+  std::vector<OfProperty> properties;
+  for (const Key &key : keys) {
+    auto of = findOf(properties, key);
+    if (of == properties.end())
+      of = properties.insert(of, {key, {}});
+    of->times.push_back(key.time);
+  }
+  // A motion that was put there goes, and leaves what it is upon.
+  std::erase_if(properties, [&](const OfProperty &each) {
+    PhTimelineClip *clip = clipOf(tracks, each.first);
+    PhAnimationTrack *property =
+        clip ? clip->animation.findTrack(each.first.path) : nullptr;
+    return !property || !PhMotionPresets::takeOffAll(*property, each.times);
+  });
+  Keys others;
+  for (const Key &key : keys)
+    if (findOf(properties, key) == properties.end())
+      others.push_back(key);
+  if (!take(tracks, others, [](const Key &, size_t, const PhKeyframe &) {}) &&
+      properties.empty())
     return false;
   timeline.setTracks(std::move(tracks));
   return true;
