@@ -120,9 +120,13 @@ TEST_F(PhSensorLooperTest, OnePedalRecordsPlaysAndRecordsAnew) {
   std::vector<PhObjectSensor::FramePtr> heard;
   uint64_t seen = 0;
   ASSERT_TRUE(eventually([&] {
+    // One may come between the two: the count is of those taken when it is the
+    // same before and after.
     const uint64_t now = played->frameCount();
-    for (const auto &frame : played->since(seen))
-      heard.push_back(frame);
+    const auto frames = played->since(seen);
+    if (played->frameCount() != now)
+      return false;
+    heard.insert(heard.end(), frames.begin(), frames.end());
     seen = now;
     return heard.size() >= 9;
   })) << looper->status().message;
