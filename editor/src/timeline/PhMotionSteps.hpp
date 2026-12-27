@@ -1,15 +1,23 @@
 #pragma once
 
+#include "common/PhEditorApi.hpp"
 #include "timeline/PhKeyEdits.hpp"
+#include "timeline/PhMotionPresets.hpp"
 #include <command/PhCommand.hpp>
 #include <reflection/PhVariant.hpp>
 #include <scene/PhSceneRuntime.hpp>
 
+#include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
+class PhComponent;
+class PhObject;
+class PhScene;
+class PhSceneNode;
 class PhTimeline;
 
 // What putting a motion on something comes to that is more than keys: one step
@@ -33,5 +41,68 @@ std::unique_ptr<PhCommand> stepOf(const std::string &name,
 // before its first clip.
 std::optional<PhVariant> valueAt(const PhTimeline &timeline, int track,
                                  const std::string &path, double time);
+
+// An object has a track for each of its motions, called what that is; one with
+// a name somebody gave it, which is none of `names`, keeps that.
+void nameTrack(PhTimeline &timeline, int track, PhObject &component,
+               const char *motion, std::span<const char *const> names);
+
+// ── What moves by one number ─────────────────────────────────────────────────
+
+// The tracks of a timeline with the keys of the components that bring one thing
+// in and out, by a "progress" from 0 to 1.
+struct Mover {
+  int track;
+  bool isLeaving;
+};
+// Has one that comes in not hide the thing before that where another has it to
+// be seen, and one that went out not hide it any longer from then on.
+PH_EDITOR_API void join(PhTimeline &timeline, std::span<const Mover> movers);
+
+// What of a component is keyed, and what that does.
+struct Keyed {
+  PhMotionPresets::Kind kind;
+  std::string path;
+};
+
+// A motion that is a component beside what it moves, and two keys that take it
+// from its beginning to its end.
+struct Moving {
+  // On no layer yet, and as it is before it begins.
+  std::shared_ptr<PhComponent> component;
+  const char *name;
+  PhMotionPresets::Kind kind;
+  std::string path;
+  double from = 0.0;
+  double to = 1.0;
+  double seconds = 1.0;
+  PhTweenEasing easing = PhTweenEasing::Linear;
+  std::vector<const char *> names; // of all motions of the sort
+  // Nothing for a component of another sort.
+  std::function<std::optional<Keyed>(const PhComponent &)> keyed;
+  // What stays as it is of one that is there already.
+  std::string kept;
+};
+
+// What a step is made of, while the scene is as it will be.
+struct Making {
+  // On their layers while the keys are made, as a clip names its targets by
+  // where they are.
+  std::vector<std::unique_ptr<PhCommand>> added;
+  std::vector<PhScenePropertyEdit> settings;
+
+  // The track for its keys; -1 when it cannot be there, and then it is not.
+  int add(PhTimeline &timeline, PhObject *owner, PhSceneNode &node,
+          const std::shared_ptr<PhComponent> &component,
+          const std::string &path);
+  // Keys the motion at `time`, which goes to `placed`. Where one of its kind
+  // begins there or is under way, that is set up for this one.
+  void put(PhScene &scene, PhObject *owner, PhTimeline &timeline,
+           PhSceneNode &node, const Moving &moving, double time,
+           PhKeyEdits::Keys &placed);
+  // Has the scene as it was. None where `edits`, of the timeline, are none.
+  std::unique_ptr<PhCommand> step(const std::string &name,
+                                  std::vector<PhScenePropertyEdit> edits);
+};
 
 } // namespace PhMotionSteps

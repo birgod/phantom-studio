@@ -74,15 +74,8 @@ struct Setup {
 PH_EDITOR_API Setup setupOf(const Motion &motion, Animator::Unit unit,
                             const PhTextLayerComponent &text);
 
-// The tracks of a timeline with the keys of the animators that bring one text
-// in and out.
-struct Mover {
-  int track;
-  bool isLeaving;
-};
-// Has one that comes in not hide the text before that where another has it to
-// be seen, and one that went out not hide it any longer from then on.
-PH_EDITOR_API void join(PhTimeline &timeline, std::span<const Mover> movers);
+using PhMotionSteps::join;
+using PhMotionSteps::Mover;
 
 // The motion for each of the objects that takes it, keyed at `time` of what
 // `owner` plays. Where one of its kind begins there or is under way, this one
