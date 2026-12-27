@@ -308,8 +308,8 @@ struct PhHttpServer::Impl {
         return !tooLarge;
       };
       if (req.is_multipart_form_data()) {
-        // ⚠️Read part by part: the plain reader on a multipart request
-        // throws inside the library (500).
+        // ⚠️Read part by part: the plain reader hands over a multipart body
+        // as it is, its boundaries included.
         (*reader)(
             [&](const httplib::FormData &part) {
               request.form.push_back({part.name,
