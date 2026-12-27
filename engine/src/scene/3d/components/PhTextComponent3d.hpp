@@ -51,6 +51,12 @@ public:
   // Has a Japanese text go on in the next line with a whole phrase.
   bool wrapsAtPhrases() const { return _wrapsAtPhrases; }
   void setWrapsAtPhrases(bool wraps);
+  // Lines that go on in the next are as long as they may be.
+  bool isJustified() const { return _isJustified; }
+  void setJustified(bool justified);
+  // Has the text say how its letters are read (phReadRuby).
+  bool readsRuby() const { return _readsRuby; }
+  void setReadsRuby(bool reads);
   // Lines that go down, from right to left.
   bool isVertical() const { return _isVertical; }
   void setVertical(bool vertical);
@@ -112,6 +118,8 @@ private:
   float _lineSpacing = 1.0f;
   float _wrapLength = 0.0f;
   bool _wrapsAtPhrases = false;
+  bool _isJustified = false;
+  bool _readsRuby = false;
   bool _isVertical = false;
   int _uprightDigits = 2;
 
@@ -131,7 +139,8 @@ private:
           wrapLength = 0.0f;
     int bevelSteps = 0, uprightDigits = 0;
     PhTextAlign align = PhTextAlign::Center;
-    bool ownSides = false, wrapsAtPhrases = false, isVertical = false;
+    bool ownSides = false, wrapsAtPhrases = false, isJustified = false,
+         readsRuby = false, isVertical = false;
     bool operator==(const From &) const = default;
   };
   From _apartFrom;

@@ -7155,7 +7155,9 @@ type Scene3d.TextComponent3d : MeshModifierComponent3d
   property bevelled: bool [readonly] [transient]
   property depth: float [m]
   property font: Ref<FontResource>
+  property justified: bool
   property lineSpacing: float
+  property ruby: bool
   property size: float [m]
   property text: string
   property uprightDigits: int
@@ -8018,12 +8020,14 @@ type SceneComposite.TextLayerComponent : LayerComponent
   property contentSize: Vector2f [readonly] [transient]
   property font: Ref<FontResource>
   property fontSize: int
+  property justified: bool
   property letterSpacing: float
   property lineSpacing: float
   property outlineBehind: bool
   property outlineColor: Color
   property outlineJoin: ShapeLineJoin
   property outlineWidth: float
+  property ruby: bool
   property text: string
   property uprightDigits: int
   property usesPhrases: bool [readonly] [transient]

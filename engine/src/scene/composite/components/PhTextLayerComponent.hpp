@@ -71,6 +71,16 @@ public:
   // Has a Japanese text go on in the next line with a whole phrase.
   void setWrapsAtPhrases(bool wraps);
   bool wrapsAtPhrases() const;
+  // Lines that go on in the next are as long as they may be, and what is
+  // missing goes between their letters or words.
+  void setJustified(bool justified);
+  bool isJustified() const;
+  // Has the text say how its letters are read, as phReadRuby() has it: small
+  // ones over them.
+  void setReadsRuby(bool reads);
+  bool readsRuby() const;
+  // The text without what those are written with.
+  const std::string &plainText() const;
   // Lines that go down, from right to left. Not along a path.
   void setVertical(bool vertical);
   bool isVertical() const;

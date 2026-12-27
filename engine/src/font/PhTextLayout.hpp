@@ -1,6 +1,7 @@
 #pragma once
 
 #include "font/PhFontFace.hpp"
+#include "font/PhRuby.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <array>
@@ -33,6 +34,14 @@ struct PhTextSettings {
   // Each digit is as wide as the widest of its kind, in the middle of that: a
   // number takes as much room as any other of as many.
   bool evenDigits = false;
+  // A line that goes on in the next is as long as it may be: what is missing
+  // goes between its words, and between its Chinese and Japanese letters. The
+  // last of a paragraph is aligned as ever.
+  bool isJustified = false;
+  // Half as large as what they are of (phReadRuby of the text). Lines are then
+  // so far apart that there is room for them. Letters that are shorter than
+  // theirs are set apart, and none of those are in the next line.
+  std::span<const PhRuby> rubies{};
 };
 
 // A glyph placed by layout, those of a line from left to right as they are
@@ -59,6 +68,10 @@ struct PhPositionedGlyph {
   std::array<float, 4> shape{1.0f, 0.0f, 0.0f, 1.0f};
   int line = 0;
   bool isRightToLeft = false;
+  // It is of a PhRuby, and of the cluster of the letter it is at. It comes
+  // after that, and takes no room: its advance is 0, and it is along where that
+  // is.
+  bool isRuby = false;
 };
 
 struct PhTextLayout {

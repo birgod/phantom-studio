@@ -296,7 +296,7 @@ const std::vector<Motion> &motions() {
 int countOf(const PhTextLayerComponent &text, Unit unit) {
   // Which lines there are is only known of a text that is wrapped.
   return unit == Unit::Lines ? text.lineCount()
-                             : Animator::countOf(text.text(), unit);
+                             : Animator::countOf(text.plainText(), unit);
 }
 
 // The words of a text with no spaces between them are its phrases.
@@ -452,7 +452,7 @@ Placed placed(PhScene &scene, PhObject *owner,
 
 std::vector<std::string> numbersOf(const PhTextLayerComponent &text) {
   std::vector<std::string> all;
-  const std::vector<char32_t> points = phDecodeUtf8(text.text());
+  const std::vector<char32_t> points = phDecodeUtf8(text.plainText());
   for (const PhTextNumber &number :
        PhTextNumber::in({points.data(), points.size()}))
     all.push_back(phFromCodePoints(number.written()));

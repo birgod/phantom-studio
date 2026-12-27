@@ -63,6 +63,12 @@ void PhTextComponent3d::setWrapLength(float metres) {
 void PhTextComponent3d::setWrapsAtPhrases(bool wraps) {
   change(_wrapsAtPhrases, wraps, "wrapAtPhrases");
 }
+void PhTextComponent3d::setJustified(bool justified) {
+  change(_isJustified, justified, "justified");
+}
+void PhTextComponent3d::setReadsRuby(bool reads) {
+  change(_readsRuby, reads, "ruby");
+}
 void PhTextComponent3d::setVertical(bool vertical) {
   change(_isVertical, vertical, "vertical");
 }
@@ -77,12 +83,16 @@ PhTextLayout PhTextComponent3d::layoutOf() const {
   settings.wrapLength = _wrapLength / _size;
   settings.isVertical = _isVertical;
   settings.uprightDigits = _uprightDigits;
+  settings.isJustified = _isJustified;
+  const PhRubyText text =
+      _readsRuby ? phReadRuby(_text) : PhRubyText{_text, {}};
+  settings.rubies = text.rubies;
   std::vector<uint32_t> phrases;
   if (_wrapsAtPhrases && _wrapLength > 0.0f) {
-    const std::vector<char32_t> points = phDecodeUtf8(_text);
+    const std::vector<char32_t> points = phDecodeUtf8(text.text);
     settings.phrases = phrases = phPhraseStarts({points.data(), points.size()});
   }
-  return phLayoutText(*_face, _text, settings);
+  return phLayoutText(*_face, text.text, settings);
 }
 
 bool PhTextComponent3d::lookAround() {
@@ -162,9 +172,10 @@ std::shared_ptr<const PhMeshModifierComponent3d::Pieces>
 PhTextComponent3d::pieces() {
   if (!_face || !_face->isReady())
     return nullptr;
-  From from{_text,        _face,           _size,       _depth,         _bevel,
-            _lineSpacing, _wrapLength,     _bevelSteps, _uprightDigits, _align,
-            _ownSides,    _wrapsAtPhrases, _isVertical};
+  From from{_text,          _face,        _size,       _depth,
+            _bevel,         _lineSpacing, _wrapLength, _bevelSteps,
+            _uprightDigits, _align,       _ownSides,   _wrapsAtPhrases,
+            _isJustified,   _readsRuby,   _isVertical};
   if (from == _apartFrom)
     return _apart;
   _apartFrom = std::move(from);
@@ -358,6 +369,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Lines of Japanese end with a whole phrase, as in a title. Click "
             "between two letters under the text to part one elsewhere.")
+      .property("justified", &Text::isJustified, &Text::setJustified)
+      .meta(PhMeta::Description,
+            "Lines that go on in the next are as long as the wrap length: what "
+            "is missing goes between their words, and between Chinese and "
+            "Japanese letters. The last of a paragraph is aligned as ever.")
+      .property("ruby", &Text::readsRuby, &Text::setReadsRuby)
+      .meta(PhMeta::Description,
+            "Small letters over others say how those are read. Write them "
+            "behind Chinese characters as 漢字《かんじ》, and behind others "
+            "with a bar before the first: ｜Tokyo《とうきょう》.")
       .property("vertical", &Text::isVertical, &Text::setVertical)
       .meta(PhMeta::Description,
             "Lines go down, and from right to left. Aligned left they begin at "

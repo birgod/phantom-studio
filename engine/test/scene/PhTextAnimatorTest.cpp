@@ -752,6 +752,67 @@ TEST(PhTextWrapTest, LinesThatGoDownAreWithinTheLayer) {
   EXPECT_GT(layer.size().x(), width);
 }
 
+TEST(PhTextWrapTest, AJustifiedLineReachesBothSides) {
+  if (findFont().empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  PhLayer layer("Text");
+  auto text = addText(layer, "HH HH HH HH HH");
+  text->setWrapLength(layer.size().x() * 0.72f);
+  const auto reaches = [&] {
+    text->onUpdateContent();
+    const auto &vertices = text->shape()->vertices;
+    float most = 0.0f;
+    for (size_t i = 0; i < vertices.size();
+         i += text->shape()->floatsPerVertex())
+      most = std::max(most, vertices[i]);
+    return most;
+  };
+  const float ragged = reaches();
+  EXPECT_LT(ragged, 0.95f);
+  text->setJustified(true);
+  EXPECT_GT(reaches(), 0.97f);
+  EXPECT_LE(reaches(), 1.0001f);
+}
+
+TEST(PhTextWrapTest, RubyIsPartOfTheTextAndGoesWithItsLetter) {
+  if (findFont().empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  PhLayer layer("Text");
+  auto text = addText(layer, "|HH\u300Axx\u300B H");
+  EXPECT_EQ(text->plainText(), text->text());
+  const float wide = layer.size().x(), high = layer.size().y();
+  text->setReadsRuby(true);
+  EXPECT_EQ(text->plainText(), "HH H");
+  EXPECT_LT(layer.size().x(), wide);
+  EXPECT_GT(layer.size().y(), high);
+  text->onUpdateContent();
+  const std::vector<float> still = text->shape()->vertices;
+  ASSERT_FALSE(still.empty());
+  for (const float at : still) {
+    EXPECT_GE(at, -1e-4f);
+    EXPECT_LE(at, 1.0001f);
+  }
+  // With the first letter goes what is over it: half of the ruby and one of
+  // three letters. Without any of it there is one of three less.
+  auto animator = addAnimator(layer);
+  animator->setSelection(Selection::Range);
+  animator->setPosition({0.0f, 1000.0f});
+  animator->setEnd(1.0f / 3.0f);
+  text->onUpdateContent();
+  const std::vector<float> moved = text->shape()->vertices;
+  ASSERT_EQ(moved.size(), still.size());
+  size_t large = 0, small = 0;
+  const float line = 1.0f - 0.45f * 100.0f / layer.size().y();
+  for (size_t i = 1; i < still.size(); i += 2) {
+    if (std::abs(moved[i] - still[i]) < 1e-3f)
+      continue;
+    EXPECT_NEAR((moved[i] - still[i]) * layer.size().y(), 1000.0f, 0.5f);
+    ++(still[i] > line ? small : large);
+  }
+  EXPECT_GT(small, 0u) << "the ruby stayed behind";
+  EXPECT_GT(large, 0u);
+}
+
 TEST(PhTextWrapTest, IsKeptInAFile) {
   PhTextLayerComponent text;
   text.setWrapLength(320.0f);
@@ -760,6 +821,8 @@ TEST(PhTextWrapTest, IsKeptInAFile) {
   text.setUprightDigits(9);
   EXPECT_EQ(text.uprightDigits(), 4);
   text.setUprightDigits(3);
+  text.setJustified(true);
+  text.setReadsRuby(true);
   auto *type = PhTypeRegistry::getType<PhTextLayerComponent>();
   PhTextLayerComponent read;
   PhReflectionArchive::load(&read, type,
@@ -768,6 +831,8 @@ TEST(PhTextWrapTest, IsKeptInAFile) {
   EXPECT_TRUE(read.wrapsAtPhrases());
   EXPECT_TRUE(read.isVertical());
   EXPECT_EQ(read.uprightDigits(), 3);
+  EXPECT_TRUE(read.isJustified());
+  EXPECT_TRUE(read.readsRuby());
 }
 
 TEST(PhTextAnimatorTest, GoesOnByItselfAndStartsOver) {

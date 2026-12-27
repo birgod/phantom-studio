@@ -215,6 +215,15 @@ struct PhTextLayerComponent::Impl {
   float letterSpacing = 0.0f;
   float wrapLength = 0.0f;
   bool wrapsAtPhrases = false;
+  bool isJustified = false;
+  bool readsRuby = false;
+  // The text as it is shown, and what is over it.
+  std::optional<PhRubyText> read;
+  const PhRubyText &shown() {
+    if (!read)
+      read = readsRuby ? phReadRuby(text) : PhRubyText{text, {}};
+    return *read;
+  }
   bool isVertical = false;
   int uprightDigits = 2;
   PhTextLayout layout;
@@ -230,7 +239,7 @@ struct PhTextLayerComponent::Impl {
   // Those of what is laid out.
   std::vector<uint32_t> shownPhrases() {
     if (!phrases) {
-      const std::vector<char32_t> points = phDecodeUtf8(text);
+      const std::vector<char32_t> points = phDecodeUtf8(shown().text);
       phrases = phPhraseStarts({points.data(), points.size()});
     }
     return counted ? counted->moved(*phrases) : *phrases;
@@ -427,6 +436,7 @@ void PhTextLayerComponent::setText(const std::string &text) {
     return;
   _impl->text = text;
   _impl->phrases.reset();
+  _impl->read.reset();
   _impl->layoutDirty = true;
   _impl->dirty = true;
   updateLayout();
@@ -521,6 +531,34 @@ void PhTextLayerComponent::setWrapsAtPhrases(bool wraps) {
 }
 bool PhTextLayerComponent::wrapsAtPhrases() const {
   return _impl->wrapsAtPhrases;
+}
+
+void PhTextLayerComponent::setJustified(bool justified) {
+  if (_impl->isJustified == justified)
+    return;
+  _impl->isJustified = justified;
+  _impl->layoutDirty = true;
+  _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("justified");
+}
+bool PhTextLayerComponent::isJustified() const { return _impl->isJustified; }
+
+void PhTextLayerComponent::setReadsRuby(bool reads) {
+  if (_impl->readsRuby == reads)
+    return;
+  _impl->readsRuby = reads;
+  _impl->phrases.reset();
+  _impl->read.reset();
+  _impl->layoutDirty = true;
+  _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("ruby");
+}
+bool PhTextLayerComponent::readsRuby() const { return _impl->readsRuby; }
+
+const std::string &PhTextLayerComponent::plainText() const {
+  return _impl->shown().text;
 }
 
 void PhTextLayerComponent::setVertical(bool vertical) {
@@ -624,6 +662,9 @@ bool PhTextLayerComponent::updateLayout() {
         _impl->wrapLength / static_cast<float>(_impl->fontSize);
   settings.isVertical = _impl->isVertical && !_impl->path;
   settings.uprightDigits = _impl->uprightDigits;
+  settings.isJustified = _impl->isJustified;
+  const PhRubyText &text = _impl->shown();
+  settings.rubies = text.rubies;
   const PhLayer *on = layer();
   const auto *counter =
       on ? on->getEnabledComponent<PhTextCounterLayerComponent>() : nullptr;
@@ -633,17 +674,32 @@ bool PhTextLayerComponent::updateLayout() {
   const bool wrapsAtPhrases = _impl->wraps() && _impl->wrapsAtPhrases;
   if (wrapsAtPhrases)
     settings.phrases = phrases = _impl->shownPhrases();
-  _impl->layout = phLayoutText(*face, _impl->text, settings);
+  _impl->layout = phLayoutText(*face, text.text, settings);
   _impl->lineCount = 0;
   int line = -1;
   for (const PhPositionedGlyph &glyph : _impl->layout.glyphs)
     if (std::exchange(line, glyph.line) != glyph.line)
       ++_impl->lineCount;
   if (counter && counter->progress() != 1.0f) {
-    const std::vector<char32_t> points = phDecodeUtf8(_impl->text);
+    const std::vector<char32_t> points = phDecodeUtf8(text.text);
     _impl->counted = counter->counted({points.data(), points.size()});
     if (wrapsAtPhrases)
       settings.phrases = phrases = _impl->shownPhrases();
+    // One of a part of a number has nothing to be over.
+    std::vector<PhRuby> rubies;
+    for (PhRuby ruby : text.rubies) {
+      const uint32_t ends[] = {ruby.from, ruby.from + ruby.count};
+      const std::vector<uint32_t> now = _impl->counted->moved(ends);
+      if (now.size() == 2 && now[0] < now[1]) {
+        ruby.from = now[0];
+        ruby.count = now[1] - now[0];
+        rubies.push_back(std::move(ruby));
+      }
+    }
+    // Lines stay as far apart as they are.
+    if (rubies.empty() && !text.rubies.empty())
+      rubies.emplace_back();
+    settings.rubies = rubies;
     showCounted(*face, settings);
   }
   const float capital = face->glyphMetrics(U'H').bearingY;
@@ -1007,7 +1063,7 @@ int PhTextLayerComponent::lineCount() const {
   return _impl->laidOutWith
              ? _impl->lineCount
              : PhTextAnimatorLayerComponent::countOf(
-                   _impl->text, PhTextAnimatorLayerComponent::Unit::Lines);
+                   plainText(), PhTextAnimatorLayerComponent::Unit::Lines);
 }
 
 bool PhTextLayerComponent::usesPhrases() const {
@@ -1157,6 +1213,18 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Lines of Japanese end with a whole phrase, as in a title. Click "
             "between two letters under the text to part one elsewhere.")
+      .property("justified", &PhTextLayerComponent::isJustified,
+                &PhTextLayerComponent::setJustified)
+      .meta(PhMeta::Description,
+            "Lines that go on in the next are as long as the wrap length: what "
+            "is missing goes between their words, and between Chinese and "
+            "Japanese letters. The last of a paragraph is aligned as ever.")
+      .property("ruby", &PhTextLayerComponent::readsRuby,
+                &PhTextLayerComponent::setReadsRuby)
+      .meta(PhMeta::Description,
+            "Small letters over others say how those are read. Write them "
+            "behind Chinese characters as 漢字《かんじ》, and behind others "
+            "with a bar before the first: ｜Tokyo《とうきょう》.")
       .property("vertical", &PhTextLayerComponent::isVertical,
                 &PhTextLayerComponent::setVertical)
       .meta(PhMeta::Description,

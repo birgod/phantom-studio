@@ -132,6 +132,39 @@ TEST_F(PhTextCounterTest, ShowsWhatIsBetween) {
   expectSame(seen(), plain("Sum 500 USD"));
 }
 
+// What says how its letters are read is over them wherever they are then, and
+// has no number that counts.
+TEST_F(PhTextCounterTest, HasRubyThatStays) {
+  text->setText("|AB\u300A7\u300B 1,000 |CD\u300Ax\u300B");
+  text->setReadsRuby(true);
+  const PhVector2f size = layer.size();
+  auto *counter = add<Counter>(layer);
+  counter->setProgress(0.5f);
+  PhLayer other("Plain");
+  auto *made = add<PhTextLayerComponent>(other);
+  made->setFont(font);
+  made->setFontSize(100);
+  made->setReadsRuby(true);
+  made->setText("|AB\u300A7\u300B 500 |CD\u300Ax\u300B");
+  expectSame(seen(), seen(*made, other));
+  EXPECT_NEAR(layer.size().y(), size.y(), 0.01f);
+
+  // One over the number itself is not there while that is another, and the
+  // lines are where they were.
+  counter->setProgress(1.0f);
+  text->setText("|1,000\u300Ax\u300B\nA");
+  counter->setProgress(0.5f);
+  const float high = layer.size().y();
+  const std::vector<float> half = seen();
+  made->setText("|1,000\u300Ax\u300B\nA");
+  EXPECT_NEAR(other.size().y(), high, 0.01f);
+  const std::vector<float> whole = seen(*made, other);
+  // The A is the last there is.
+  ASSERT_GT(half.size(), 12u);
+  for (size_t i = 1; i <= 12; ++i)
+    EXPECT_NEAR(half[half.size() - i], whole[whole.size() - i], 0.01f);
+}
+
 TEST_F(PhTextCounterTest, StaysWhereItIsAligned) {
   text->setText("A 1,000\nB");
   const float whole = layer.size().x();

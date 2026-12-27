@@ -310,6 +310,9 @@ Animator::arranged(const Text &text,
           to = std::numeric_limits<float>::lowest();
     for (end = first;
          end < count && glyphs[end].cluster == glyphs[first].cluster; ++end) {
+      // It goes with its letter, and does not make it longer.
+      if (glyphs[end].isRuby)
+        continue;
       from = std::min(from, along[end]);
       to = std::max(to, along[end] + glyphs[end].advance * text.fontSize);
     }
@@ -389,9 +392,11 @@ Animator::arranged(const Text &text,
       if (of.of[i] < 0)
         continue;
       Piece &piece = pieces[of.of[i]];
-      piece.from = std::min(piece.from, along[i]);
-      piece.to =
-          std::max(piece.to, along[i] + glyphs[i].advance * text.fontSize);
+      if (!glyphs[i].isRuby) {
+        piece.from = std::min(piece.from, along[i]);
+        piece.to =
+            std::max(piece.to, along[i] + glyphs[i].advance * text.fontSize);
+      }
       piece.base = glyphs[i].baseline * text.fontSize;
       if (covered.empty())
         continue;

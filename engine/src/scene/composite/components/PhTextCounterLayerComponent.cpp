@@ -30,7 +30,7 @@ void Counter::lookAround() {
     _status.report(PhDiagnostic::info("There is no Text on this layer."));
     return;
   }
-  const std::vector<char32_t> points = phDecodeUtf8(text->text());
+  const std::vector<char32_t> points = phDecodeUtf8(text->plainText());
   const auto numbers = PhTextNumber::in({points.data(), points.size()});
   if (numbers.empty())
     _status.report(PhDiagnostic::info(

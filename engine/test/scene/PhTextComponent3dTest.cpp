@@ -141,6 +141,8 @@ TEST_F(PhTextComponent3dTest, IsSavedAsItIsSet) {
   text->setBevelSteps(5);
   text->setAlign(PhTextAlign::Right);
   text->setLineSpacing(1.5f);
+  text->setJustified(true);
+  text->setReadsRuby(true);
   const auto saved = PhReflectionArchive::save(text, text->typeInfo());
   PhTextComponent3d other;
   PhReflectionArchive::load(&other, other.typeInfo(), saved);
@@ -151,6 +153,8 @@ TEST_F(PhTextComponent3dTest, IsSavedAsItIsSet) {
   EXPECT_EQ(other.bevelSteps(), 5);
   EXPECT_EQ(other.align(), PhTextAlign::Right);
   EXPECT_EQ(other.lineSpacing(), 1.5f);
+  EXPECT_TRUE(other.isJustified());
+  EXPECT_TRUE(other.readsRuby());
 }
 
 TEST_F(PhTextComponent3dTest, SaysWhatIsWrong) {
@@ -201,6 +205,30 @@ TEST_F(PhTextComponent3dTest, GoesOnInTheNextLineAndDown) {
   EXPECT_LE(down.max.y(), 0.02f) << "it begins at the node";
   text->setAlign(PhTextAlign::Right);
   EXPECT_GE(drawn()->localBounds().min.y(), -0.02f) << "and ends there";
+}
+
+TEST_F(PhTextComponent3dTest, HasJustifiedLinesAndRuby) {
+  text->setText("HH HH HH HH HH");
+  text->setAlign(PhTextAlign::Left);
+  const PhAABB one = drawn()->localBounds();
+  const float length = (one.max.x() - one.min.x()) * 0.72f;
+  text->setWrapLength(length);
+  EXPECT_LT(drawn()->localBounds().max.x(), length * 0.95f);
+  text->setJustified(true);
+  EXPECT_NEAR(drawn()->localBounds().max.x(), length, length * 0.03f);
+  text->setWrapLength(0.0f);
+
+  text->setText("HH H");
+  const PhAABB bare = drawn()->localBounds();
+  text->setText("|HH\u300Axx\u300B H");
+  text->setReadsRuby(true);
+  const PhAABB over = drawn()->localBounds();
+  EXPECT_NEAR(over.max.x() - over.min.x(), bare.max.x() - bare.min.x(), 1e-3f);
+  EXPECT_GT(over.max.y() - over.min.y(), (bare.max.y() - bare.min.y()) * 1.2f);
+  const auto letters = PhMeshModifierComponent3d::piecesOn(*node);
+  ASSERT_TRUE(letters);
+  EXPECT_EQ(letters->places.size(), 5u);
+  EXPECT_EQ(letters->shapes.size(), 2u);
 }
 
 TEST_F(PhTextComponent3dTest, EveryLetterIsClosed) {
