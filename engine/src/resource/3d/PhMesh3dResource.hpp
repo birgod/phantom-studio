@@ -130,7 +130,8 @@ public:
   void setLocalBounds(const PhAABB &bounds);
 
   // Its vertex buffer is written by a compute shader too (GPU skinning). Set
-  // before the GPU buffers are made.
+  // before the GPU buffers are made. ⚠️ Whoever writes it says so each time
+  // (incrementVersion), or what is kept of the mesh stays as it was: shadows.
   void setGpuWritable(bool writable);
 
   // GPU resources

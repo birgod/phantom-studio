@@ -352,6 +352,7 @@ bool PhSkinComponent3d::Impl::bendOnGpu() {
         bounds.expand(PhVector3f(at.x(), at.y(), at.z()));
       }
   g.mesh->setLocalBounds(bounds);
+  g.mesh->incrementVersion();
   g.current = true;
   return true;
 }

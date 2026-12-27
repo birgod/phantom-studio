@@ -2,9 +2,11 @@
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
+#include <gpu/PhGpuServer.hpp>
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/3d/PhSkin3dResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -14,11 +16,14 @@
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhProjectorComponent3d.hpp>
+#include <scene/3d/components/PhSkinComponent3d.hpp>
 
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <numbers>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -435,6 +440,44 @@ TEST_F(PhShadowRender, MovingGeometryRebuildsTheMaps) {
   ASSERT_TRUE(renderOnce(fixture.scene));
   EXPECT_GT(counter->draws, settled)
       << "the blocker moved and its shadow map was kept anyway";
+}
+
+// One that its bones move does not move its node, and on the GPU the mesh is
+// the same one all along.
+TEST_F(PhShadowRender, BonesThatMoveRebuildTheMaps) {
+  for (const bool onGpu : {true, false}) {
+    SCOPED_TRACE(onGpu);
+    ShadowSceneFixture fixture;
+    auto *mesh = fixture.blockerNode->getComponent<PhMeshComponent3d>();
+    auto skinned = std::make_shared<PhMesh3d>(*mesh->mesh()->mesh());
+    skinned->setInfluences(
+        std::vector<PhMesh3d::Influence>(skinned->vertexCount()));
+    mesh->mesh()->setMesh(skinned);
+    auto *skeleton = fixture.scene.rootNode()->createChild("Skeleton");
+    skeleton->transform().setPosition({0.0f, 2.0f, 0.0f});
+    auto *bone = skeleton->createChild("Bone");
+    auto joints = std::make_shared<PhSkin3dResource>();
+    joints->setJoints({{"Bone", PhMatrix4f::Identity()}});
+    auto skin = std::make_shared<PhSkinComponent3d>();
+    skin->setSkin(PhRef<PhSkin3dResource>(joints));
+    skin->setSkeleton(PhRef<PhNode3d>(skeleton));
+    skin->setGpu(onGpu);
+    fixture.blockerNode->addComponent(skin);
+    const auto sample = [&](PhColor &under, PhColor &beside) {
+      {
+        std::lock_guard lock(PhGpuServer::renderMutex());
+        fixture.scene.updateContent();
+      }
+      return sampleFloor(fixture.scene, under, beside);
+    };
+    PhColor under, beside;
+    if (!sample(under, beside))
+      GTEST_SKIP() << "offscreen render unavailable";
+    EXPECT_LT(under.r, beside.r * 0.5f);
+    bone->transform().setPosition({30.0f, 0.0f, 0.0f});
+    ASSERT_TRUE(sample(under, beside));
+    EXPECT_GT(under.r, beside.r * 0.8f) << "the shadow of the pose before";
+  }
 }
 
 // Moving a caster is not the only way its map goes stale. Swapping the geometry
