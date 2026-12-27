@@ -3,6 +3,7 @@
 #include "PhEditor.hpp"
 #include "common/PhSelectionModel.hpp"
 #include "timeline/PhMorphMotions.hpp"
+#include "timeline/PhMorphPieces.hpp"
 #include <PhEngine.hpp>
 #include <animation/PhAnimationClip.hpp>
 #include <animation/PhKeyframe.hpp>
@@ -36,12 +37,15 @@
 #include <scene/PhSceneServer.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/PhSceneCompositeArchive.hpp>
 #include <scene/composite/components/PhAnimationLayerComponent.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhGroupLayerComponent.hpp>
 #include <scene/composite/components/PhLottieLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
+#include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
 #include <scene/composite/components/PhShapePartLayerComponents.hpp>
 #include <scene/composite/components/PhShineLayerComponent.hpp>
 #include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
@@ -2943,6 +2947,342 @@ TEST_F(PhTimelineModelTest, AShapeTurnsIntoAnother) {
   model.putMorph(target[0], target);
   settle();
   EXPECT_EQ(commands->cursorPosition(), now);
+}
+
+namespace {
+
+// What the shapes under a layer look like from so many places on it, without
+// their lines, over what is there.
+void paint(PhLayer &group, std::vector<PhColor> &under) {
+  constexpr int kAcross = 96, kUp = 54;
+  std::vector<PhColor> picture = under;
+  for (PhLayer *layer : PhMorphPieces::layersOf(group)) {
+    auto &shape = *layer->getComponent<PhShapeLayerComponent>();
+    shape.bringUpToDate();
+    const auto lines =
+        shape.insides().lines(PhVectorTransforms::kIdentity, 0.02f);
+    const auto back =
+        PhVectorTransforms::inverted(PhMorphPieces::placesOf(*layer));
+    if (!back)
+      continue;
+    float opacity = shape.fillOpacity() * shape.fillColor().a;
+    opacity *= layer->opacity();
+    for (int y = 0; y < kUp; ++y)
+      for (int x = 0; x < kAcross; ++x) {
+        const PhVector2f place(
+            PhVectorTransforms::moved(
+                *back, {(x + 0.47f) * 20.0f - 960.0f, (y + 0.53f) * 20 - 540})
+                .cwiseProduct(layer->size()));
+        int turns = 0;
+        for (const auto &line : lines)
+          for (size_t i = 0; i < line.points.size(); ++i) {
+            const PhVector2f &a = line.points[i];
+            const PhVector2f &b = line.points[(i + 1) % line.points.size()];
+            if ((a.y() <= place.y()) == (b.y() <= place.y()))
+              continue;
+            const float at =
+                a.x() + (b.x() - a.x()) * (place.y() - a.y()) / (b.y() - a.y());
+            if (at > place.x())
+              turns += b.y() > a.y() ? 1 : -1;
+          }
+        if (turns == 0)
+          continue;
+        PhColor &seen = picture[static_cast<size_t>(y * kAcross + x)];
+        const PhColor &fill = shape.fillColor();
+        seen = {std::lerp(seen.r, fill.r, opacity),
+                std::lerp(seen.g, fill.g, opacity),
+                std::lerp(seen.b, fill.b, opacity), 1.0f};
+      }
+  }
+  const float opacity = group.isDrawnAsOne() ? group.opacity() : 1.0f;
+  for (size_t i = 0; i < under.size(); ++i)
+    under[i] = {std::lerp(under[i].r, picture[i].r, opacity),
+                std::lerp(under[i].g, picture[i].g, opacity),
+                std::lerp(under[i].b, picture[i].b, opacity), 1.0f};
+}
+std::vector<PhColor> pictureOf(PhLayer &canvas) {
+  std::vector<PhColor> picture(96 * 54, PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  for (PhLayer *group : canvas.children())
+    if (group->isActive())
+      paint(*group, picture);
+  return picture;
+}
+
+// How many of them are another colour.
+int apart(const std::vector<PhColor> &a, const std::vector<PhColor> &b) {
+  int count = 0;
+  for (size_t i = 0; i < a.size(); ++i)
+    count += std::abs(a[i].r - b[i].r) + std::abs(a[i].g - b[i].g) +
+                 std::abs(a[i].b - b[i].b) >
+             0.05f;
+  return count;
+}
+
+using Shape = PhShapeLayerComponent;
+
+Shape *shapeIn(PhLayer &parent, const char *name, Shape::Kind kind,
+               const PhColor &color, const PhVector2f &position,
+               const PhVector2f &size) {
+  PhLayer *layer = parent.createChild(name);
+  layer->setPosition(position);
+  layer->setSize(size);
+  auto shape = std::make_shared<Shape>();
+  shape->setKind(kind);
+  shape->setFillColor(color);
+  layer->addComponent(shape);
+  layer->addComponent(std::make_shared<PhRendererLayerComponent>());
+  return shape.get();
+}
+void merge(PhLayer &layer, PhShapeMergeLayerComponent::Operation operation) {
+  auto merge = std::make_shared<PhShapeMergeLayerComponent>();
+  merge->setOperation(operation);
+  layer.addComponent(merge);
+}
+size_t layersUnder(const PhLayer &layer) {
+  size_t count = layer.childCount();
+  for (const PhLayer *child : layer.children())
+    count += layersUnder(*child);
+  return count;
+}
+
+} // namespace
+
+// All that is in the one is all that was in the other in the end, whatever the
+// numbers of shapes and of holes, and is itself until then.
+TEST_F(PhTimelineModelTest, ManyShapesTurnIntoMany) {
+  using Merge = PhShapeMergeLayerComponent;
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), green(0.0f, 1.0f, 0.0f, 1.0f),
+      blue(0.0f, 0.0f, 1.0f, 1.0f), white(1.0f, 1.0f, 1.0f, 1.0f);
+  auto composite = std::make_shared<PhSceneComposite>();
+  auto *canvas = composite->createLayer("Canvas");
+  canvas->setSize({1920.0f, 1080.0f});
+  canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
+  const auto groupAt = [&](const char *name, float x, float y) {
+    auto *group = canvas->createChild(name);
+    group->setPosition({x, y});
+    return group;
+  };
+  // A ring and a square.
+  auto *few = groupAt("Few", -500, 100);
+  few->setScale({2.0f, 2.0f});
+  auto *ring =
+      shapeIn(*few, "Ring", Shape::Kind::Ellipse, red, {-80, 0}, {120, 120})
+          ->layer();
+  merge(*ring, Merge::Operation::Subtract);
+  shapeIn(*ring, "Hole", Shape::Kind::Ellipse, white, {10, 0}, {60, 60});
+  shapeIn(*few, "Square", Shape::Kind::Rectangle, red, {80, 0}, {100, 100});
+  // A plate with two holes, two things on it one over the other, a dot.
+  auto *many = groupAt("Many", 450, -50);
+  many->setRotation(15.0f);
+  many->setOpacity(0.5f);
+  many->addComponent(std::make_shared<PhGroupLayerComponent>());
+  auto *plate =
+      shapeIn(*many, "Plate", Shape::Kind::Rectangle, blue, {0, 0}, {600, 400})
+          ->layer();
+  merge(*plate, Merge::Operation::Subtract);
+  shapeIn(*plate, "Hole", Shape::Kind::Star, white, {-200, 100}, {120, 120});
+  shapeIn(*plate, "Hole", Shape::Kind::Ellipse, white, {200, -100}, {140, 90});
+  shapeIn(*many, "Star", Shape::Kind::Star, red, {0, 0}, {300, 300});
+  shapeIn(*many, "Mark", Shape::Kind::Ellipse, green, {40, 20}, {120, 120});
+  shapeIn(*many, "Dot", Shape::Kind::Ellipse, white, {-240, -140}, {80, 80});
+  // Two apart from one another that are one shape, and what is in both of two.
+  auto *made = groupAt("Made", 0, -300);
+  auto *both = shapeIn(*made, "Both", Shape::Kind::Rectangle, green, {-200, 0},
+                       {200, 200})
+                   ->layer();
+  both->getComponent<Shape>()->setKind(Shape::Kind::Path);
+  merge(*both, Merge::Operation::Union);
+  shapeIn(*both, "More", Shape::Kind::Ellipse, white, {400, 60}, {200, 200});
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  timeline->setAutoPlay(false);
+  canvas->addComponent(timeline);
+  ASSERT_TRUE(scenes->registerScene(sceneName, composite));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  ASSERT_NE(runtime, nullptr);
+  model.setCommandServer(commands);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector{canvas->id()}, PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  const auto at = [&](double time) {
+    model.setPlayhead(time);
+    settle();
+  };
+  const std::vector<PhLayer *> groups{few, many, made};
+  const auto only = [&](PhLayer *shown) {
+    for (PhLayer *group : groups)
+      group->setActive(group == shown);
+    settle();
+    return pictureOf(*canvas);
+  };
+  std::map<PhLayer *, std::vector<PhColor>> pictures;
+  for (PhLayer *group : groups)
+    pictures[group] = only(group);
+  ASSERT_GT(apart(pictures[few], pictures[many]), 200);
+  ASSERT_GT(apart(pictures[few], pictures[made]), 200);
+
+  runtime->runTaskSync([&](PhScene &scene) {
+    const auto others = PhMorphMotions::othersFor(scene, {few->id()});
+    ASSERT_GE(others.size(), 3u);
+    EXPECT_EQ(others[0].name, "Many");
+    EXPECT_TRUE(others[0].isGroup);
+    EXPECT_EQ(others[1].name, "Plate");
+    EXPECT_FALSE(others[1].isGroup);
+    for (const auto &each : others) {
+      EXPECT_NE(each.name, "Hole");
+      EXPECT_NE(each.name, "Square") << "is in it";
+    }
+    EXPECT_FALSE(PhMorphMotions::takesPlain(scene, {few->id()}));
+  });
+
+  const size_t layers = layersUnder(*canvas);
+  for (PhLayer *from : groups)
+    for (PhLayer *into : groups) {
+      if (from == into)
+        continue;
+      SCOPED_TRACE(from->name() + " into " + into->name());
+      only(from);
+      const size_t steps = commands->cursorPosition();
+      at(1.0);
+      into->setActive(true);
+      model.putMorph(QString::fromStdString(into->id()),
+                     {QString::fromStdString(from->id())});
+      settle();
+      ASSERT_EQ(commands->cursorPosition(), steps + 1);
+      EXPECT_FALSE(into->isActive());
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[from]), 3);
+      // So it is saved, without what is only shown.
+      PhLayer saved("Saved");
+      saved.addChild(PhSceneCompositeArchive::instantiateLayer(
+          PhSceneCompositeArchive::saveLayer(*from)));
+      EXPECT_LE(apart(pictureOf(saved), pictures[from]), 3);
+      at(0.0);
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[from]), 3);
+      at(1.4);
+      EXPECT_GT(apart(pictureOf(*canvas), pictures[from]), 60);
+      EXPECT_GT(apart(pictureOf(*canvas), pictures[into]), 60);
+      at(1.8);
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[into]), 3);
+      at(3.0);
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[into]), 3);
+
+      // On from there.
+      PhLayer *next = nullptr;
+      for (PhLayer *group : groups)
+        if (group != from && group != into)
+          next = group;
+      model.putMorph(QString::fromStdString(next->id()),
+                     {QString::fromStdString(from->id())});
+      settle();
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[into]), 3);
+      at(4.0);
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[next]), 3);
+      at(2.0);
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[into]), 3);
+      commands->undo();
+      commands->undo();
+      settle();
+      EXPECT_EQ(layersUnder(*canvas), layers);
+      EXPECT_TRUE(model.tracks().empty());
+      from->setActive(true);
+      into->setActive(false);
+      settle();
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[from]), 0);
+      commands->redo();
+      settle();
+      at(2.0);
+      into->setActive(false);
+      settle();
+      EXPECT_LE(apart(pictureOf(*canvas), pictures[into]), 3);
+      commands->undo();
+      settle();
+      at(0.0);
+    }
+
+  // A ring that becomes a square is none any longer.
+  only(few);
+  at(1.0);
+  model.putMorph("rectangle", {QString::fromStdString(ring->id())});
+  settle();
+  at(3.0);
+  std::vector<PhVector2f> hole =
+      ring->getChild(0)->getComponent<Shape>()->asPath().contour();
+  for (const PhVector2f &point : hole)
+    EXPECT_NEAR((point - hole.front()).norm(), 0.0f, 1e-5f);
+  commands->undo();
+  settle();
+}
+
+// No line turns into what is closed: the one goes and the other comes.
+TEST_F(PhTimelineModelTest, ALineAmongShapesFades) {
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f);
+  auto composite = std::make_shared<PhSceneComposite>();
+  auto *canvas = composite->createLayer("Canvas");
+  canvas->setSize({1920.0f, 1080.0f});
+  canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
+  auto *first = canvas->createChild("First");
+  shapeIn(*first, "Square", Shape::Kind::Rectangle, red, {-600, 0}, {200, 200});
+  Shape *way =
+      shapeIn(*first, "Way", Shape::Kind::Path, red, {-300, 0}, {200, 200});
+  way->setClosed(false);
+  way->setLineWidth(5.0f);
+  auto *second = canvas->createChild("Second");
+  shapeIn(*second, "Disc", Shape::Kind::Ellipse, red, {300, 0}, {200, 200});
+  shapeIn(*second, "Star", Shape::Kind::Star, red, {600, 0}, {200, 200});
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  timeline->setAutoPlay(false);
+  canvas->addComponent(timeline);
+  ASSERT_TRUE(scenes->registerScene(sceneName, composite));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  ASSERT_NE(runtime, nullptr);
+  model.setCommandServer(commands);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector{canvas->id()}, PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  const auto at = [&](double time) {
+    model.setPlayhead(time);
+    settle();
+  };
+  second->setActive(false);
+  const auto before = pictureOf(*canvas);
+  second->setActive(true);
+  first->setActive(false);
+  const auto after = pictureOf(*canvas);
+  first->setActive(true);
+
+  const size_t steps = commands->cursorPosition();
+  model.putMorph(QString::fromStdString(second->id()),
+                 {QString::fromStdString(first->id())});
+  settle();
+  ASSERT_EQ(commands->cursorPosition(), steps + 1);
+  EXPECT_EQ(apart(pictureOf(*canvas), before), 0);
+  EXPECT_FLOAT_EQ(way->layer()->opacity(), 1.0f);
+  at(2.0);
+  EXPECT_LE(apart(pictureOf(*canvas), after), 3);
+  EXPECT_FLOAT_EQ(way->layer()->opacity(), 0.0f);
+  EXPECT_FALSE(way->closed());
+  commands->undo();
+  settle();
+  EXPECT_EQ(first->childCount(), 2u);
+
+  // And the other way round the line comes.
+  at(0.0);
+  model.putMorph(QString::fromStdString(first->id()),
+                 {QString::fromStdString(second->id())});
+  settle();
+  EXPECT_EQ(apart(pictureOf(*canvas), after), 0);
+  at(2.0);
+  EXPECT_LE(apart(pictureOf(*canvas), before), 3);
+  int lines = 0;
+  for (PhLayer *layer : PhMorphPieces::layersOf(*second))
+    lines +=
+        !layer->getComponent<Shape>()->closed() && layer->opacity() == 1.0f;
+  EXPECT_EQ(lines, 1);
 }
 
 // In a clip it is only shown, over a shape that stays as it is.

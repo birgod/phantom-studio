@@ -1,18 +1,31 @@
 #include "timeline/PhMorphMotions.hpp"
 
+#include "timeline/PhMorphPieces.hpp"
 #include "timeline/PhTimelineOwner.hpp"
 #include <animation/PhAnimationValueAdapter.hpp>
 #include <animation/PhTimeline.hpp>
+#include <command/component/PhAddComponentCommand.hpp>
+#include <command/node/PhInsertNodeCommand.hpp>
 #include <core/PhGradient.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhVectorPath.hpp>
+#include <reflection/PhPropertyInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
 #include <scene/PhScene.hpp>
 #include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneCompositeArchive.hpp>
+#include <scene/composite/components/PhBlurLayerComponent.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhGlowLayerComponent.hpp>
+#include <scene/composite/components/PhGroupLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
+#include <scene/composite/components/PhShapePartLayerComponents.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <format>
 #include <iterator>
 #include <memory>
 #include <numbers>
@@ -25,12 +38,17 @@ namespace {
 
 using Fill = Shape::Fill;
 using Numbers = std::vector<double>;
+using PhMorphPieces::isClosed;
+using PhMorphPieces::Piece;
+using PhMorphPieces::Placing;
 namespace Transforms = PhVectorTransforms;
 
 constexpr double kSeconds = 0.8;
 constexpr double kKeyEpsilon = 1e-6;
+// More than these are no picture anybody draws, and each gets tracks.
+constexpr size_t kMostPieces = 300;
 
-// ── Shapes ───────────────────────────────────────────────────────────────────
+// ── Layers ───────────────────────────────────────────────────────────────────
 
 const PhLayer *canvasOf(const PhLayer &layer) {
   const PhLayer *top = &layer;
@@ -42,70 +60,106 @@ const PhLayer *canvasOf(const PhLayer &layer) {
   return top;
 }
 
-double areaOf(const PhVectorShape2d &shape) {
-  const auto points = shape.contour();
-  double area = 0.0;
-  for (size_t i = 0; i < points.size(); ++i) {
-    const PhVector2f &a = points[i], &b = points[(i + 1) % points.size()];
-    area +=
-        static_cast<double>(a.x()) * b.y() - static_cast<double>(a.y()) * b.x();
+size_t placeOf(const PhLayer &layer) {
+  const PhLayer *parent = layer.parent();
+  for (size_t i = 0; parent && i < parent->childCount(); ++i)
+    if (parent->childNode(i) == &layer)
+      return i;
+  return 0;
+}
+
+// An animation clip finds a layer by its name.
+std::string freeName(const PhLayer &parent, const std::string &name) {
+  const auto isTaken = [&](const std::string &candidate) {
+    return std::ranges::any_of(parent.children(), [&](const PhLayer *child) {
+      return child->name() == candidate;
+    });
+  };
+  if (!isTaken(name))
+    return name;
+  for (int i = 1;; ++i)
+    if (std::string candidate = std::format("{} ({})", name, i);
+        !isTaken(candidate))
+      return candidate;
+}
+
+void makePath(Shape &shape, const PhVectorShape2d &outline) {
+  shape.setVectorShape(outline);
+  shape.setKind(Shape::Kind::Path);
+}
+
+// All its points in the middle of it, where there is nothing to be seen of it.
+PhVectorShape2d gatheredIn(const PhVectorShape2d &shape) {
+  PhVectorShape2d made = shape;
+  PhVector2f middle(0.0f, 0.0f);
+  if (const auto bounds = shape.path().bounds(Transforms::kIdentity))
+    middle = (bounds->least + bounds->most) * 0.5f;
+  std::vector<PhSplineKnot2f> knots = made.knots();
+  for (PhSplineKnot2f &knot : knots) {
+    knot.position = middle;
+    knot.inTangent = knot.outTangent = PhVector2f(0.0f, 0.0f);
   }
-  return std::abs(area);
+  made.setKnots(std::move(knots));
+  return made;
 }
 
-bool isClosed(const Shape &shape) {
-  return shape.kind() != Shape::Kind::Path || shape.closed();
+// What is saved of something is as it is without the motion that is shown.
+void takeShown(PhObject &to, const PhObject &from) {
+  for (const PhPropertyInfo &each : from.typeInfo()->properties())
+    if (!each.isReadOnly())
+      to.setProperty(each.name(), from.getProperty(each.name()));
 }
 
-// What is drawn of it, in the layer's (0, 0)-(1, 1): with what its modifiers
-// make of it, which the one that turns into it does not have.
-PhVectorShape2d outlineOf(Shape &shape, const PhLayer &layer) {
-  const PhVectorShape2d own = shape.asPath();
-  const PhVector2f &size = layer.size();
-  const bool isModified = std::ranges::any_of(
-      layer.allComponents(), [](const PhLayerComponent *component) {
-        const auto *modifier =
-            dynamic_cast<const PhShapeModifierLayerComponent *>(component);
-        return modifier && modifier->isEnabled() && !modifier->isRepeating();
-      });
-  if (!isModified || !(size.x() > 0.0f) || !(size.y() > 0.0f))
-    return own;
-  shape.bringUpToDate();
-  const auto outlines = PhVectorShape2d::ofPath(shape.madePath());
-  if (outlines.empty())
-    return own;
-  if (outlines.size() > 1)
-    PH_LOG_WARN("{}: its shape is made of {} outlines. A shape turns into the "
-                "largest of them only",
-                layer.name(), outlines.size());
-  const auto largest = std::ranges::max_element(outlines, {}, areaOf);
-  PhVectorShape2d made = own;
-  made.setOutline(largest->outline());
-  return made.moved({1.0f / size.x(), 0.0f, 0.0f, 1.0f / size.y(), 0.0f, 0.0f});
-}
-
-// ── Where layers are ─────────────────────────────────────────────────────────
-
-struct Placing {
-  PhVector2f position, scale, size, pivot;
-  double rotation = 0.0; // degrees
-
-  // From its (0, 0)-(1, 1) to where its parent has it.
-  PhVectorTransform transform() const {
-    const PhVectorTransform rect{size.x(),
-                                 0.0f,
-                                 0.0f,
-                                 size.y(),
-                                 -pivot.x() * size.x(),
-                                 -pivot.y() * size.y()};
-    return Transforms::joined(
-        rect, Transforms::placing({0.0f, 0.0f}, position,
-                                  static_cast<float>(rotation), scale));
+// One that looks like it now, for its shape and how that is drawn, on no layer
+// yet, without what is under it and what else it has or does.
+std::unique_ptr<PhLayer> copied(const PhLayer &layer, bool withModifiers) {
+  auto made = PhSceneCompositeArchive::instantiateLayer(
+      PhSceneCompositeArchive::saveLayer(layer));
+  if (!made)
+    return nullptr;
+  for (PhLayer *child : made->children())
+    made->takeChildNode(child);
+  const auto isKept = [&](PhLayerComponent *component) {
+    if (const auto *modifier =
+            dynamic_cast<PhShapeModifierLayerComponent *>(component))
+      return withModifiers || modifier->isRepeating();
+    if (const auto *group = dynamic_cast<PhGroupLayerComponent *>(component))
+      return !group->matte().get();
+    return dynamic_cast<Shape *>(component) ||
+           dynamic_cast<PhShapePartLayerComponent *>(component) ||
+           dynamic_cast<PhRendererLayerComponent *>(component) ||
+           dynamic_cast<PhBlurLayerComponent *>(component) ||
+           dynamic_cast<PhGlowLayerComponent *>(component);
+  };
+  auto shown = layer.allComponents();
+  for (PhLayerComponent *component : made->allComponents()) {
+    const auto its = std::ranges::find_if(shown, [&](const auto *each) {
+      return each && each->typeInfo() == component->typeInfo();
+    });
+    if (isKept(component) && its != shown.end())
+      takeShown(*component, **its);
+    if (its != shown.end())
+      *its = nullptr;
+    if (!isKept(component))
+      made->removeComponent(component);
   }
-};
+  for (const char *path :
+       {"position", "size", "scale", "rotation", "pivot", "opacity"})
+    made->setProperty(path, layer.getProperty(path));
+  return made->getComponent<Shape>() ? std::move(made) : nullptr;
+}
 
-PhVectorTransform flat(const PhMatrix4f &m) {
-  return {m(0, 0), m(1, 0), m(0, 1), m(1, 1), m(0, 3), m(1, 3)};
+// How much of it the groups it is in leave to be seen, up to `whole`, which is
+// not one of them; or all of them.
+double opacityOver(const PhLayer &layer, const PhLayer *whole = nullptr) {
+  double opacity = 1.0;
+  for (const PhLayer *above = layer.parent();
+       above && above != whole &&
+       !above->getComponent<PhCanvasLayerComponent>();
+       above = above->parent())
+    if (above->isDrawnAsOne())
+      opacity *= above->opacity();
+  return opacity;
 }
 
 // Where `to` is that a layer placed like `from` can be, but for what it cannot
@@ -166,7 +220,12 @@ struct Morph {
   double time;
   PhKeyEdits::Keys &placed;
   std::vector<PhScenePropertyEdit> &settings;
+  std::vector<std::unique_ptr<PhCommand>> &added; // and there already
   bool isOnlyShown;
+  std::vector<const PhLayer *> merged; // have a Merge for their holes
+  // The groups all of it is in and goes to, where it is more than a shape.
+  PhLayer *whole = nullptr;
+  PhLayer *otherWhole = nullptr;
 
   // How a property is at that time.
   PhVariant now(PhObject &object, const char *path) const {
@@ -193,9 +252,15 @@ struct Morph {
                                            static_cast<float>(numbers[1]));
   }
   bool isKeyed(PhObject &object, const char *path) const {
+    const auto has = [&](const PhTimeline &in, int track) {
+      return track >= 0 && track < std::ssize(in.tracks()) &&
+             in.tracks()[static_cast<size_t>(track)].keys(path);
+    };
+    if (PhTimelineOwner::isTimeline(owner))
+      return has(timeline, PhTimelineOwner::trackOf(timeline, object, path));
     PhTimeline looked = timeline;
     const int track = PhTimelineOwner::trackFor(looked, owner, object, path);
-    return track >= 0 && looked.tracks()[static_cast<size_t>(track)].keys(path);
+    return has(looked, track);
   }
 
   void set(PhObject &object, const char *path, PhVariant value) {
@@ -212,9 +277,8 @@ struct Morph {
     const int track = PhTimelineOwner::trackFor(timeline, owner, object, path);
     if (track < 0)
       return false;
-    auto tracks = timeline.tracks();
-    auto &clips = tracks[static_cast<size_t>(track)].clips;
-    PhTimelineClip &clip = tracks[static_cast<size_t>(track)].clipToKeyAt(time);
+    PhTimelineTrack &lane = timeline.track(static_cast<size_t>(track));
+    PhTimelineClip &clip = lane.clipToKeyAt(time);
     const double scale = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
     const double begin = std::max(0.0, clip.localTime(time));
     double end = begin + kSeconds * scale;
@@ -252,10 +316,9 @@ struct Morph {
       channel.insertKey(first[c]);
       channel.insertKey(last[c]);
     }
-    const auto index = static_cast<int>(&clip - clips.data());
+    const auto index = static_cast<int>(&clip - lane.clips.data());
     placed.push_back({track, index, path, begin});
     placed.push_back({track, index, path, end});
-    timeline.setTracks(std::move(tracks));
     if (!isOnlyShown)
       set(object, path, adapter.compose(from));
     return true;
@@ -347,91 +410,485 @@ struct Morph {
       set(shape, "lineColor", like.getProperty("lineColor"));
   }
 
-  void turn(Shape &shape, PhLayer &layer, const Plain *plain, Shape *like,
-            PhLayer *other) {
-    PhVectorShape2d from = shape.asPath();
-    if (isKeyed(shape, "vectorShape"))
-      if (const auto is = now(shape, "vectorShape").getAs<PhVectorShape2d>())
-        from = *is;
-    PhVectorShape2d to = from;
-    if (plain) {
-      if (!isClosed(shape))
-        return;
-      Shape made;
-      made.setKind(plain->kind);
-      if (plain->points > 0)
-        made.setPoints(plain->points);
-      const auto bounds = from.path().bounds(Transforms::kIdentity);
-      PhVectorTransform fits = Transforms::kIdentity;
-      if (bounds) {
-        const PhVector2f size = bounds->most - bounds->least;
-        if (size.x() > 1e-6f && size.y() > 1e-6f)
-          fits = {size.x(),         0.0f, 0.0f, size.y(), bounds->least.x(),
-                  bounds->least.y()};
-      }
-      to.setOutline(made.asPath().moved(fits).outline());
-    } else {
-      if (isClosed(shape) != isClosed(*like))
-        return;
-      to = outlineOf(*like, *other);
-      const Placing own = placingOf(layer);
-      Placing goes = own;
-      const PhVectorTransform there = flat(other->worldMatrix());
-      const PhRectf rect = other->localBounds();
-      PhVectorTransform target =
-          Transforms::joined({rect.width(), 0.0f, 0.0f, rect.height(),
-                              rect.min().x(), rect.min().y()},
-                             there);
-      const PhVectorTransform above = layer.parent()
-                                          ? flat(layer.parent()->worldMatrix())
-                                          : Transforms::kIdentity;
-      const auto back = Transforms::inverted(above);
-      if (!back)
-        return;
-      target = Transforms::joined(target, *back);
-      const bool canMove = !layer.isPlaced() &&
-                           !layer.isPropertyLocked("position") &&
-                           !layer.isPropertyLocked("size") &&
-                           !layer.isPropertyLocked("rotation");
-      if (canMove)
-        goes = placedLike(own, target).value_or(own);
-      // What the layer does not do its path does.
-      const auto rest = Transforms::inverted(goes.transform());
-      if (!rest)
-        return;
-      const PhVectorTransform left = Transforms::joined(target, *rest);
-      if (!isSame(Numbers(left.begin(), left.end()),
-                  Numbers(Transforms::kIdentity.begin(),
-                          Transforms::kIdentity.end())))
-        to = to.moved(left);
-      if (!keyPath(shape, layer, from, to))
-        return;
-      if (canMove) {
-        key(layer, "position", "Vector2f", numbersOf(own.position),
-            numbersOf(goes.position));
-        key(layer, "size", "Vector2f", numbersOf(own.size),
-            numbersOf(goes.size));
-        key(layer, "rotation", "float", {own.rotation}, {goes.rotation});
-      }
-      key(layer, "opacity", "float", now(layer, "opacity", "float"),
-          {other->opacity()});
-      keyFill(shape, *like);
-      const float scale =
-          std::sqrt(std::abs(own.scale.x() * own.scale.y()) *
-                    std::abs(above[0] * above[3] - above[1] * above[2]));
-      keyLine(shape, *like,
-              scale > 1e-6f ? Transforms::scaleOf(there) / scale : 1.0);
-      return;
-    }
-    keyPath(shape, layer, from, to);
+  // ── Layers that come to be there ───────────────────────────────────────────
+
+  PhLayer *insert(PhLayer &parent, std::unique_ptr<PhLayer> layer,
+                  size_t index = SIZE_MAX) {
+    layer->setName(freeName(parent, layer->name()));
+    auto step = std::make_unique<PhInsertNodeCommand>(&parent, std::move(layer),
+                                                      "Add Layer", index);
+    step->execute();
+    auto *there = static_cast<PhLayer *>(step->insertedNode());
+    added.push_back(std::move(step));
+    return there;
   }
 
-  bool keyPath(Shape &shape, const PhLayer &layer, const PhVectorShape2d &from,
-               const PhVectorShape2d &to) {
-    const auto [first, last] = PhVectorShape2d::matched(from, to);
+  bool canHaveHoles(const PhLayer &layer) const {
+    if (std::ranges::find(merged, &layer) != merged.end())
+      return true;
+    return layer.getEnabledComponent<PhShapeMergeLayerComponent>()
+               ? PhMorphPieces::holesOf(layer).has_value()
+               : !PhMorphPieces::hasShapeUnder(layer);
+  }
+  // Has a layer take away what is under it. It has one Merge at most.
+  void mergeHoles(PhLayer &layer) {
+    using Merge = PhShapeMergeLayerComponent;
+    if (std::ranges::find(merged, &layer) != merged.end())
+      return;
+    merged.push_back(&layer);
+    if (auto *there = layer.getComponent<Merge>()) {
+      const Merge usual; // which subtracts
+      for (const char *path : {"operation", "showParts"})
+        set(*there, path, usual.getProperty(path));
+      set(*there, "enabled", PhVariant(true));
+      return;
+    }
+    auto step = std::make_unique<PhAddComponentCommand>(
+        &layer, std::make_shared<Merge>());
+    step->execute();
+    added.push_back(std::move(step));
+  }
+  PhLayer *makeHole(PhLayer &under, const PhVectorShape2d &outline) {
+    mergeHoles(under);
+    auto hole = std::make_unique<PhLayer>("Hole");
+    hole->setSize(under.size());
+    hole->setPivot(under.pivot());
+    hole->addComponent(std::make_shared<PhRendererLayerComponent>());
+    auto shape = std::make_shared<Shape>();
+    makePath(*shape, outline);
+    shape->setFill(Fill::Solid);
+    shape->setLineWidth(0.0f);
+    hole->addComponent(std::move(shape));
+    return insert(under, std::move(hole));
+  }
+
+  // Has a layer be there, or be no longer, from then on.
+  void switchAt(PhLayer &layer, double when, bool on) {
+    const int track =
+        PhTimelineOwner::trackFor(timeline, owner, layer, "active");
+    if (track < 0)
+      return;
+    PhTimelineClip &clip =
+        timeline.track(static_cast<size_t>(track)).clipToKeyAt(when);
+    const double at = std::max(0.0, clip.localTime(when));
+    clip.reachTo(at);
+    PhAnimationTrack &property = clip.animation.track("active", "bool");
+    property.ensureChannels(1);
+    PhAnimationChannel &channel = property.channel(0);
+    std::vector<PhKeyframe> keys = channel.keys();
+    const bool isNew = keys.empty();
+    // What a morph before this one was to do in the meantime.
+    const double until = clip.localTime(when + kSeconds);
+    std::erase_if(keys, [&](const PhKeyframe &key) {
+      return key.time > at - kKeyEpsilon && key.time < until + kKeyEpsilon;
+    });
+    channel.setKeys(std::move(keys));
+    if (isNew && at > clip.from + kKeyEpsilon)
+      channel.insertKey({clip.from, on ? 0.0 : 1.0, PhKeyInterp::Constant});
+    channel.insertKey({at, on ? 1.0 : 0.0, PhKeyInterp::Constant});
+  }
+  // A morph that this one takes over may have it gone by and by.
+  void keepOn(PhLayer &layer) {
+    if (isKeyed(layer, "active"))
+      switchAt(layer, time, true);
+  }
+
+  // ── One piece ──────────────────────────────────────────────────────────────
+
+  // What there is of a piece in the scene.
+  struct Slot {
+    PhLayer *layer = nullptr;
+    Shape *shape = nullptr;
+    const Piece *piece = nullptr;
+    std::vector<PhLayer *> holes; // as the piece's
+  };
+
+  Slot copyOf(const Slot &slot, PhLayer &parent, size_t index) {
+    const Piece &piece = *slot.piece;
+    auto made = copied(*slot.layer, !piece.isMade);
+    if (!made)
+      return {};
+    if (piece.isMade)
+      makePath(*made->getComponent<Shape>(), piece.outline);
+    PhLayer *layer = insert(parent, std::move(made), index);
+    Slot copy{layer, layer->getComponent<Shape>(), &piece, {}};
+    for (size_t i = 0; i < piece.holes.size(); ++i)
+      if (piece.isMade)
+        copy.holes.push_back(makeHole(*layer, piece.holes[i]));
+      else if (auto hole = copied(*slot.holes[i], true))
+        copy.holes.push_back(insert(*layer, std::move(hole)));
+    if (copy.holes.size() != piece.holes.size())
+      copy.holes.clear();
+    return copy;
+  }
+
+  // Of the pieces of one layer, which has the first of them itself.
+  std::vector<Slot> piecesIn(PhLayer &layer, std::span<const Piece> pieces) {
+    std::vector<Slot> places;
+    const Piece &first = pieces.front();
+    places.push_back({&layer, first.shape, &first, first.holeLayers});
+    if (!first.isMade)
+      return places;
+    PhLayer &parent = *layer.parent();
+    for (const Piece &piece : pieces.subspan(1)) {
+      Slot from{&layer, piece.shape, &piece, {}};
+      if (Slot copy = copyOf(from, parent, placeOf(*places.back().layer) + 1);
+          copy.layer)
+        places.push_back(std::move(copy));
+    }
+    // From now on it is what they made of it.
+    Shape path;
+    makePath(path, first.outline);
+    for (const char *each : {"vectorShape", "shape"})
+      set(*first.shape, each, path.getProperty(each));
+    for (PhLayerComponent *component : layer.allComponents())
+      if (const auto *modifier =
+              dynamic_cast<PhShapeModifierLayerComponent *>(component);
+          modifier && modifier->isEnabled() && !modifier->isRepeating())
+        set(*component, "enabled", PhVariant(false));
+    if (const auto *merge =
+            layer.getEnabledComponent<PhShapeMergeLayerComponent>();
+        merge && !merge->showsParts()) {
+      hideShapesUnder(layer);
+      mergeHoles(layer);
+    }
+    for (const PhVectorShape2d &hole : first.holes)
+      places.front().holes.push_back(makeHole(layer, hole));
+    return places;
+  }
+  void hideShapesUnder(const PhLayer &layer) {
+    for (PhLayer *child : layer.children())
+      if (!child->isActive() || child->getComponent<PhCanvasLayerComponent>())
+        continue;
+      else if (child->getEnabledComponent<Shape>())
+        set(*child, "active", PhVariant(false));
+      else
+        hideShapesUnder(*child);
+  }
+
+  // How a layer is to be to look as a piece does.
+  struct Going {
+    Placing own, goes;
+    PhVectorShape2d outline;
+    std::vector<PhVectorShape2d> holes;
+    double opacity = 1.0;
+    double larger = 1.0; // a pixel of the other's layer than one of its own
+    bool canMove = false;
+  };
+  std::optional<Going> goingTo(PhLayer &layer, const Piece &goal) const {
+    Going going;
+    going.own = going.goes = placingOf(layer);
+    const PhVectorTransform there = PhMorphPieces::worldOf(*goal.layer);
+    const PhVectorTransform above =
+        layer.parent() ? PhMorphPieces::worldOf(*layer.parent())
+                       : Transforms::kIdentity;
+    const auto back = Transforms::inverted(above);
+    if (!back)
+      return std::nullopt;
+    const PhVectorTransform target =
+        Transforms::joined(PhMorphPieces::placesOf(*goal.layer), *back);
+    going.canMove = !layer.isPlaced() && !layer.isPropertyLocked("position") &&
+                    !layer.isPropertyLocked("size") &&
+                    !layer.isPropertyLocked("rotation");
+    if (going.canMove)
+      going.goes = placedLike(going.own, target).value_or(going.own);
+    // What the layer does not do its path does.
+    const auto rest = Transforms::inverted(going.goes.transform());
+    if (!rest)
+      return std::nullopt;
+    const PhVectorTransform left = Transforms::joined(target, *rest);
+    const bool isLeft = !isSame(
+        Numbers(left.begin(), left.end()),
+        Numbers(Transforms::kIdentity.begin(), Transforms::kIdentity.end()));
+    going.outline = isLeft ? goal.outline.moved(left) : goal.outline;
+    for (const PhVectorShape2d &hole : goal.holes)
+      going.holes.push_back(isLeft ? hole.moved(left) : hole);
+    // What it is in as a whole is seen as that is: see keyWhole().
+    const double over = whole ? 1.0 : opacityOver(layer);
+    going.opacity = std::min(1.0, goal.layer->opacity() *
+                                      opacityOver(*goal.layer, otherWhole) /
+                                      std::max(over, 1e-6));
+    const float scale =
+        std::sqrt(std::abs(going.own.scale.x() * going.own.scale.y()) *
+                  std::abs(above[0] * above[3] - above[1] * above[2]));
+    if (scale > 1e-6f)
+      going.larger = Transforms::scaleOf(there) / scale;
+    return going;
+  }
+
+  // The path it has by then.
+  PhVectorShape2d pathOf(Shape &shape) const {
+    if (isKeyed(shape, "vectorShape"))
+      if (const auto is = now(shape, "vectorShape").getAs<PhVectorShape2d>())
+        return *is;
+    return shape.asPath();
+  }
+
+  // Those in it go along with it, so that it is one thing that changes.
+  void keyHoles(const Slot &slot, const Going &going) {
+    const std::vector<int> places =
+        PhMorphPieces::pairedHoles(slot.piece->holes, going.holes);
+    const auto ratio = [](float to, float from) {
+      return std::abs(from) > 1e-6f ? to / from : 1.0f;
+    };
+    const PhVector2f larger(ratio(going.goes.size.x(), going.own.size.x()),
+                            ratio(going.goes.size.y(), going.own.size.y()));
+    std::vector<bool> isThere(going.holes.size(), false);
+    for (size_t i = 0; i < slot.holes.size(); ++i) {
+      PhLayer &layer = *slot.holes[i];
+      Shape &shape = *layer.getComponent<Shape>();
+      const Placing is = placingOf(layer);
+      Placing goes = is;
+      goes.position = is.position.cwiseProduct(larger);
+      goes.size = is.size.cwiseProduct(larger);
+      const PhVectorShape2d from = pathOf(shape);
+      std::pair ends{from, gatheredIn(from)};
+      const auto back = Transforms::inverted(goes.transform());
+      if (const int place = places[i]; place >= 0 && back) {
+        const auto index = static_cast<size_t>(place);
+        isThere[index] = true;
+        ends = PhVectorShape2d::matched(
+            from, going.holes[index].moved(
+                      Transforms::joined(going.goes.rect(), *back)));
+      }
+      if (!keyPath(shape, layer, ends))
+        return;
+      key(layer, "position", "Vector2f", numbersOf(is.position),
+          numbersOf(goes.position));
+      key(layer, "size", "Vector2f", numbersOf(is.size), numbersOf(goes.size));
+    }
+    for (size_t i = 0; i < going.holes.size(); ++i) {
+      if (isThere[i])
+        continue;
+      if (!canHaveHoles(*slot.layer)) {
+        PH_LOG_WARN("{}: it gets no holes, as there are other shapes under it",
+                    slot.layer->name());
+        return;
+      }
+      const PhVectorShape2d &to = going.holes[i];
+      const PhVectorShape2d from = gatheredIn(to);
+      PhLayer *hole = makeHole(*slot.layer, from);
+      if (!keyPath(*hole->getComponent<Shape>(), *hole, {from, to}))
+        return;
+      key(*hole, "size", "Vector2f", numbersOf(going.own.size),
+          numbersOf(going.goes.size));
+    }
+  }
+
+  // Whether what is under it is seen through it: a copy that lies on it is seen
+  // too then.
+  static bool isSeenThrough(const Shape &shape) {
+    if (shape.layer()->opacity() < 1.0f || shape.fillOpacity() < 1.0f ||
+        shape.fill() == Fill::None)
+      return true;
+    if (!shape.hasGradient())
+      return shape.fillColor().a < 1.0f;
+    const PhGradient gradient = shape.fillGradient();
+    return std::ranges::any_of(
+        gradient.stops(), [](const auto &stop) { return stop.color.a < 1.0f; });
+  }
+
+  void turn(const Slot &slot, const Piece &goal, bool isCopy, bool stays) {
+    PhLayer &layer = *slot.layer;
+    Shape &shape = *slot.shape;
+    const auto going = goingTo(layer, goal);
+    if (!going ||
+        !keyPath(shape, layer,
+                 PhVectorShape2d::matched(
+                     slot.piece->isMade ? slot.piece->outline : pathOf(shape),
+                     going->outline))) {
+      if (isCopy)
+        layer.setActive(false);
+      return;
+    }
+    if (going->canMove) {
+      key(layer, "position", "Vector2f", numbersOf(going->own.position),
+          numbersOf(going->goes.position));
+      key(layer, "size", "Vector2f", numbersOf(going->own.size),
+          numbersOf(going->goes.size));
+      key(layer, "rotation", "float", {going->own.rotation},
+          {going->goes.rotation});
+    }
+    key(layer, "opacity", "float",
+        isCopy && isSeenThrough(shape) ? Numbers{0.0}
+                                       : now(layer, "opacity", "float"),
+        {stays || !isSeenThrough(*goal.shape) ? going->opacity : 0.0});
+    keyFill(shape, *goal.shape);
+    keyLine(shape, *goal.shape, going->larger);
+    keyHoles(slot, *going);
+    if (isCopy)
+      comes(layer);
+    else
+      keepOn(layer);
+    if (!stays)
+      switchAt(layer, time + kSeconds, false);
+  }
+
+  // From the time on; in a scene that only shows it, not at all without it.
+  void comes(PhLayer &layer) {
+    switchAt(layer, time, true);
+    if (isOnlyShown)
+      layer.setActive(false);
+  }
+
+  // The goal itself, where nothing can turn into it.
+  void appear(const Piece &goal, PhLayer &parent, size_t index) {
+    auto made = copied(*goal.layer, false);
+    if (!made)
+      return;
+    PhLayer &layer = *insert(parent, std::move(made), index);
+    const auto going = goingTo(layer, goal);
+    if (!going) {
+      layer.setActive(false);
+      return;
+    }
+    layer.setPosition(going->goes.position);
+    layer.setSize(going->goes.size);
+    layer.setRotation(static_cast<float>(going->goes.rotation));
+    layer.setOpacity(static_cast<float>(going->opacity));
+    Shape &shape = *layer.getComponent<Shape>();
+    makePath(shape, going->outline);
+    shape.setLineWidth(static_cast<float>(shape.lineWidth() * going->larger));
+    for (const PhVectorShape2d &hole : going->holes)
+      makeHole(layer, hole);
+    key(layer, "opacity", "float", {0.0}, {going->opacity});
+    comes(layer);
+  }
+
+  // ── All of it ──────────────────────────────────────────────────────────────
+
+  // A group is seen through as a whole, with what is in it not seen through one
+  // another. Those in it are not seen through any more.
+  void keyWhole(std::span<PhLayer *const> layers) {
+    double to = 1.0;
+    if (otherWhole)
+      to = opacityOver(*otherWhole) *
+           (otherWhole->isDrawnAsOne() ? otherWhole->opacity() : 1.0);
+    to = std::min(1.0, to / std::max(opacityOver(*whole), 1e-6));
+    if (whole->isDrawnAsOne()) {
+      key(*whole, "opacity", "float", now(*whole, "opacity", "float"), {to});
+    } else if (to < 1.0) {
+      auto step = std::make_unique<PhAddComponentCommand>(
+          whole, std::make_shared<PhGroupLayerComponent>());
+      step->execute();
+      added.push_back(std::move(step));
+      set(*whole, "opacity", PhVariant(1.0f));
+      key(*whole, "opacity", "float", {1.0}, {to});
+    }
+    std::vector<const PhLayer *> done;
+    for (PhLayer *layer : layers)
+      for (PhLayer *above = layer->parent(); above && above != whole;
+           above = above->parent())
+        if (above->isDrawnAsOne() &&
+            std::ranges::find(done, above) == done.end()) {
+          done.push_back(above);
+          key(*above, "opacity", "float", now(*above, "opacity", "float"),
+              {1.0});
+        }
+  }
+
+  // The shapes of one object into those of another.
+  void turn(std::span<PhLayer *const> layers, std::span<const Piece> goals) {
+    std::vector<std::vector<Piece>> own;
+    size_t count = 0;
+    for (PhLayer *layer : layers)
+      if (auto pieces = PhMorphPieces::piecesOf(*layer);
+          !pieces.empty() && layer->parent()) {
+        count += pieces.size();
+        own.push_back(std::move(pieces));
+      }
+    if (own.empty() || goals.empty())
+      return;
+    if (std::max(count, goals.size()) > kMostPieces) {
+      PH_LOG_WARN("{}: there would be {} shapes to turn into others, and no "
+                  "more than {} are",
+                  layers.front()->name(), std::max(count, goals.size()),
+                  kMostPieces);
+      return;
+    }
+    std::vector<Slot> places;
+    std::vector<Piece> pieces;
+    for (const auto &each : own)
+      for (Slot &slot : piecesIn(*each.front().layer, each)) {
+        pieces.push_back(*slot.piece);
+        places.push_back(std::move(slot));
+      }
+
+    if (whole)
+      keyWhole(layers);
+
+    const auto pairs = PhMorphPieces::paired(pieces, goals);
+    for (size_t i = 0; i < pairs.size();) {
+      const Slot &slot = places[pairs[i].from];
+      size_t end = i, first = i;
+      for (; end < pairs.size() && pairs[end].from == pairs[i].from; ++end)
+        if (pairs[end].isFirst)
+          first = end;
+      // The copies lie as what they turn into does, before it and after it.
+      PhLayer *last = slot.layer;
+      PhLayer &parent = *slot.layer->parent();
+      for (; i < end; ++i) {
+        const Piece &goal = goals[pairs[i].to];
+        const size_t index =
+            i < first ? placeOf(*slot.layer) : placeOf(*last) + 1;
+        const size_t before = added.size();
+        if (slot.piece->outline.closed() != goal.outline.closed()) {
+          if (i == first) {
+            key(*slot.layer, "opacity", "float",
+                now(*slot.layer, "opacity", "float"), {0.0});
+            keepOn(*slot.layer);
+          }
+          if (pairs[i].stays)
+            appear(goal, parent, index);
+        } else if (i == first) {
+          turn(slot, goal, false, pairs[i].stays);
+          continue;
+        } else if (const Slot copy = copyOf(slot, parent, index); copy.layer) {
+          turn(copy, goal, true, true);
+        }
+        if (i >= first && added.size() > before)
+          last = static_cast<PhLayer *>(parent.childNode(index));
+      }
+    }
+  }
+
+  // A plain one, where the shape is and as large.
+  void turn(PhLayer &layer, const Plain &plain) {
+    Shape &shape = *layer.getEnabledComponent<Shape>();
+    if (!isClosed(shape))
+      return;
+    const PhVectorShape2d from = pathOf(shape);
+    Shape made;
+    made.setKind(plain.kind);
+    if (plain.points > 0)
+      made.setPoints(plain.points);
+    const auto bounds = from.path().bounds(Transforms::kIdentity);
+    PhVectorTransform fits = Transforms::kIdentity;
+    if (bounds) {
+      const PhVector2f size = bounds->most - bounds->least;
+      if (size.x() > 1e-6f && size.y() > 1e-6f)
+        fits = {size.x(),         0.0f, 0.0f, size.y(), bounds->least.x(),
+                bounds->least.y()};
+    }
+    PhVectorShape2d to = from;
+    to.setOutline(made.asPath().moved(fits).outline());
+    if (!keyPath(shape, layer, PhVectorShape2d::matched(from, to)))
+      return;
+    keepOn(layer);
+    // It has none.
+    const std::vector<Piece> own = PhMorphPieces::piecesOf(layer);
+    if (own.size() == 1 && !own.front().isMade) {
+      Going going;
+      going.own = going.goes = placingOf(layer);
+      keyHoles({&layer, &shape, &own.front(), own.front().holeLayers}, going);
+    }
+  }
+
+  bool keyPath(Shape &shape, const PhLayer &layer,
+               const std::pair<PhVectorShape2d, PhVectorShape2d> &ends) {
     const size_t had = settings.size();
-    if (!key(shape, "vectorShape", "VectorShape2d", numbersOf(first),
-             numbersOf(last))) {
+    if (!key(shape, "vectorShape", "VectorShape2d", numbersOf(ends.first),
+             numbersOf(ends.second))) {
       PH_LOG_WARN("{}: the animation clip does not reach its Shape",
                   layer.name());
       return false;
@@ -444,7 +901,7 @@ struct Morph {
           {PhRef<PhObject>(&shape), "shape", path.getProperty("shape")});
       if (isOnlyShown)
         set(shape, "vectorShape",
-            PhVariant(std::make_shared<PhVectorShape2d>(first)));
+            PhVariant(std::make_shared<PhVectorShape2d>(ends.first)));
     }
     return true;
   }
@@ -461,6 +918,71 @@ std::vector<Shape *> shapesOf(PhScene &scene,
   return shapes;
 }
 
+PhLayer *layerOf(PhObject &object) {
+  return dynamic_cast<PhLayer *>(PhTimelineOwner::nodeOf(&object));
+}
+bool isUnder(const PhLayer &layer, const PhLayer &above) {
+  for (const PhLayer *each = layer.parent(); each; each = each->parent())
+    if (each == &above)
+      return true;
+  return false;
+}
+// Whether one can turn into the other, not being a part of it: a shape can turn
+// into one it is on or that is on it.
+bool areApart(const PhLayer &one, const PhLayer &other) {
+  const auto isGroup = [](const PhLayer &layer) {
+    return !layer.getEnabledComponent<Shape>();
+  };
+  return &one != &other && !(isGroup(one) && isUnder(other, one)) &&
+         !(isGroup(other) && isUnder(one, other));
+}
+
+// Whether there are closed ones in it, and lines.
+struct Sorts {
+  bool closed = false, open = false;
+  size_t count = 0;
+  bool meets(const Sorts &other) const {
+    return (closed && other.closed) || (open && other.open);
+  }
+};
+Sorts sortsOf(PhLayer &layer) {
+  Sorts sorts;
+  for (const PhLayer *each : PhMorphPieces::layersOf(layer)) {
+    ++sorts.count;
+    (isClosed(*each->getEnabledComponent<Shape>()) ? sorts.closed
+                                                   : sorts.open) = true;
+  }
+  return sorts;
+}
+
+// What goes with the layers that are hidden, and is nowhere in what turned into
+// them.
+void tellOfTheRest(const PhLayer &group) {
+  size_t others = 0, pictures = 0;
+  const auto look = [&](const auto &self, const PhLayer &layer) -> void {
+    if (!layer.isActive())
+      return;
+    others += layer.getEnabledComponent<PhRendererLayerComponent>() &&
+              !layer.getEnabledComponent<Shape>();
+    const auto *drawn = layer.getEnabledComponent<PhGroupLayerComponent>();
+    pictures += (drawn && drawn->matteLayer()) ||
+                layer.getEnabledComponent<PhBlurLayerComponent>() ||
+                layer.getEnabledComponent<PhGlowLayerComponent>();
+    for (const PhLayer *child : layer.children())
+      self(self, *child);
+  };
+  for (const PhLayer *child : group.children())
+    look(look, *child);
+  if (others > 0)
+    PH_LOG_WARN("{}: {} of the layers in it are no Shapes, and nothing turns "
+                "into them. An SVG can be converted to shapes first",
+                group.name(), others);
+  if (pictures > 0)
+    PH_LOG_WARN("{}: what turns into it does not get its mattes, blurs and "
+                "glows",
+                group.name());
+}
+
 } // namespace
 
 std::span<const Plain> plain() {
@@ -475,30 +997,41 @@ std::span<const Plain> plain() {
 }
 
 Shape *shapeOf(PhObject &object) {
-  auto *layer = dynamic_cast<PhLayer *>(PhTimelineOwner::nodeOf(&object));
+  auto *layer = layerOf(object);
   return layer ? layer->getEnabledComponent<Shape>() : nullptr;
 }
 
 std::vector<Other> othersFor(PhScene &scene,
                              const std::vector<std::string> &objectIds) {
   std::vector<Other> others;
-  const std::vector<Shape *> shapes = shapesOf(scene, objectIds);
-  if (shapes.empty())
+  std::vector<std::pair<PhLayer *, Sorts>> own;
+  for (const std::string &id : objectIds)
+    if (PhObject *object = scene.findObjectById(id))
+      if (PhLayer *layer = layerOf(*object);
+          layer && !layer->getComponent<PhCanvasLayerComponent>())
+        if (const Sorts sorts = sortsOf(*layer); sorts.closed || sorts.open)
+          own.emplace_back(layer, sorts);
+  if (own.empty())
     return others;
-  const PhLayer *canvas = canvasOf(*shapes.front()->layer());
   const auto collect = [&](const auto &self, const PhLayer &under) -> void {
     for (PhLayer *layer : under.children()) {
-      Shape *shape = layer->getEnabledComponent<Shape>();
-      if (shape && std::ranges::find(shapes, shape) == shapes.end() &&
-          !PhShapeMergeLayerComponent::takes(*layer) &&
-          std::ranges::any_of(shapes, [&](const Shape *each) {
-            return isClosed(*each) == isClosed(*shape);
-          }))
-        others.push_back({layer->id(), layer->name()});
+      const bool isOwn = std::ranges::any_of(
+          own, [&](const auto &each) { return each.first == layer; });
+      if (!isOwn && !layer->getComponent<PhCanvasLayerComponent>() &&
+          !PhShapeMergeLayerComponent::takes(*layer)) {
+        const Sorts sorts = sortsOf(*layer);
+        const bool isGroup = !layer->getEnabledComponent<Shape>();
+        // One around a single shape is no other than that.
+        if ((!isGroup || sorts.count > 1) &&
+            std::ranges::any_of(own, [&](const auto &each) {
+              return areApart(*each.first, *layer) && each.second.meets(sorts);
+            }))
+          others.push_back({layer->id(), layer->name(), isGroup});
+      }
       self(self, *layer);
     }
   };
-  collect(collect, *canvas);
+  collect(collect, *canvasOf(*own.front().first));
   return others;
 }
 
@@ -516,24 +1049,52 @@ Placed placed(PhScene &scene, PhObject *owner,
       plain(), [&](const Plain &each) { return each.id == into; });
   const Plain *shape = known == plain().end() ? nullptr : &*known;
   PhObject *object = shape ? nullptr : scene.findObjectById(into);
-  Shape *like = object ? shapeOf(*object) : nullptr;
-  if (!owner || (!shape && !like))
+  PhLayer *other = object ? layerOf(*object) : nullptr;
+  if (!owner || (!shape && !other))
     return result;
-  PhLayer *other = like ? like->layer() : nullptr;
+  std::vector<Piece> goals;
+  if (other)
+    for (PhLayer *layer : PhMorphPieces::layersOf(*other))
+      std::ranges::move(PhMorphPieces::asDrawn(*layer),
+                        std::back_inserter(goals));
   std::vector<PhScenePropertyEdit> settings;
+  std::vector<std::unique_ptr<PhCommand>> added;
   auto edits = PhTimelineOwner::edited(
       scene, owner, [&](PhScene &, PhTimeline &timeline) {
-        Morph morph{timeline,    owner,    std::max(time, 0.0),
-                    result.keys, settings, PhTimelineOwner::canPreview(owner)};
+        Morph morph{timeline,
+                    owner,
+                    std::max(time, 0.0),
+                    result.keys,
+                    settings,
+                    added,
+                    PhTimelineOwner::canPreview(owner)};
+        std::vector<PhLayer *> done;
         bool isAbove = false; // one of them is in the other
-        for (Shape *each : shapesOf(scene, objectIds)) {
-          PhLayer *layer = each->layer();
-          if (each == like || layer->isLockedInHierarchy() ||
-              each->isLockedInHierarchy())
+        for (const std::string &id : objectIds) {
+          PhObject *each = scene.findObjectById(id);
+          PhLayer *own = each ? layerOf(*each) : nullptr;
+          if (!own || (other && !areApart(*own, *other)))
             continue;
-          morph.turn(*each, *layer, shape, like, other);
-          for (const PhLayer *above = layer; above; above = above->parent())
-            isAbove = isAbove || above == other;
+          std::vector<PhLayer *> layers = PhMorphPieces::layersOf(*own);
+          std::erase_if(layers, [&](const PhLayer *layer) {
+            return layer->isLockedInHierarchy() ||
+                   layer->getEnabledComponent<Shape>()->isLockedInHierarchy() ||
+                   std::ranges::find(done, layer) != done.end();
+          });
+          if (layers.empty())
+            continue;
+          const auto wholeOf = [](PhLayer *layer) {
+            return layer && !layer->getEnabledComponent<Shape>() ? layer
+                                                                 : nullptr;
+          };
+          morph.whole = wholeOf(own);
+          morph.otherWhole = wholeOf(other);
+          if (other)
+            morph.turn(layers, goals);
+          else if (own->getEnabledComponent<Shape>())
+            morph.turn(*own, *shape);
+          isAbove = isAbove || (other && isUnder(*own, *other));
+          done.insert(done.end(), layers.begin(), layers.end());
         }
         if (!result.keys.empty() && other && other->isActive() && !isAbove)
           morph.set(*other, "active", PhVariant(false));
@@ -542,9 +1103,11 @@ Placed placed(PhScene &scene, PhObject *owner,
   if (!edits.empty())
     edits.insert(edits.end(), std::make_move_iterator(settings.begin()),
                  std::make_move_iterator(settings.end()));
-  result.step = PhMotionSteps::stepOf(name, {}, std::move(edits));
+  result.step = PhMotionSteps::stepOf(name, std::move(added), std::move(edits));
   if (!result.step)
     result.keys.clear();
+  else if (other && !other->getEnabledComponent<Shape>())
+    tellOfTheRest(*other);
   return result;
 }
 

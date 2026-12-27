@@ -122,6 +122,7 @@ public:
     _tracks = std::move(tracks);
   }
   PhTimelineTrack &addTrack(PhTimelineTrackKind kind, std::string name = {});
+  PhTimelineTrack &track(size_t index) { return _tracks[index]; }
   void clear() { _tracks.clear(); }
 
   double duration() const { return _duration; }

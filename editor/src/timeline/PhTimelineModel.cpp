@@ -2339,13 +2339,17 @@ void PhTimelineModel::addMorphActions(QMenu &menu,
       add(sub, tr(each.name), QString(each.id));
   if (others.empty())
     return;
-  sub->addSeparator();
+  // What has several shapes first: each of those is there by itself too.
+  std::ranges::stable_partition(others, &PhMorphMotions::Other::isGroup);
   // A picture made into shapes has hundreds.
   constexpr size_t kMost = 30;
-  for (size_t i = 0; i < std::min(others.size(), kMost); ++i)
+  for (size_t i = 0; i < std::min(others.size(), kMost); ++i) {
+    if (i == 0 || others[i - 1].isGroup != others[i].isGroup)
+      sub->addSeparator();
     // An ampersand would be a shortcut's.
     add(sub, QString::fromStdString(others[i].name).replace("&", "&&"),
         QString::fromStdString(others[i].id));
+  }
   if (others.size() > kMost)
     sub->addAction(tr("and %1 more").arg(others.size() - kMost))
         ->setEnabled(false);

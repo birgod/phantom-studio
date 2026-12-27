@@ -14,7 +14,11 @@ class PhScene;
 
 // Motions that turn one Shape into another: ordinary keys of its path, and
 // where the other is a layer, also of where that is, how large, and what its
-// fill and its line are, so that it is that in the end.
+// fill and its line are, so that it is that in the end. The same for all the
+// shapes in a layer, and into them (PhMorphPieces says which becomes which):
+// where there are too few, copies of them come to lie beside them, and where
+// there are too many several become one and all but that are hidden then. A
+// hole opens from a point, and closes to one.
 namespace PhMorphMotions {
 
 using PhMotionSteps::Placed;
@@ -35,20 +39,22 @@ PH_EDITOR_API Shape *shapeOf(PhObject &object);
 struct Other {
   std::string id; // of its layer
   std::string name;
+  bool isGroup = false; // of shapes, and none itself
 };
-// The layers with a Shape that the objects can turn into: those of the same
-// canvas, but not the objects themselves, in the order they are drawn in. A
-// line turns only into another, and so does what is closed.
+// The layers with a Shape, or with some under them, that the objects can turn
+// into: those of the same canvas, but not the objects themselves nor a group
+// that they are in or that is in them, in the order they are drawn in. A line
+// turns only into another, and so does what is closed.
 PH_EDITOR_API std::vector<Other>
 othersFor(PhScene &scene, const std::vector<std::string> &objectIds);
 // Whether any of the objects can turn into one of the plain ones.
 PH_EDITOR_API bool takesPlain(PhScene &scene,
                               const std::vector<std::string> &objectIds);
 
-// The motion for each of the objects that has a Shape, from how it is at `time`
-// of what `owner` plays, `into` being the id of a plain one or of a layer. That
-// layer is not shown any longer: they are in its place. Where one is under way
-// this one takes over.
+// The motion for each of the objects that has a Shape, or some under it, from
+// how it is at `time` of what `owner` plays, `into` being the id of a plain
+// one, for a Shape alone, or of a layer. That layer is not shown any longer:
+// they are in its place. Where one is under way this one takes over.
 PH_EDITOR_API Placed placed(PhScene &scene, PhObject *owner,
                             const std::vector<std::string> &objectIds,
                             const std::string &into, double time,
