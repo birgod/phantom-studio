@@ -86,6 +86,11 @@ public:
   // points for one.
   PhVectorPath path() const;
 
+  // The outlines of a path, each as one of these.
+  static std::vector<PhVectorShape2d> ofPath(const PhVectorPath &path);
+  // Itself with all its points moved so. Its fade is as wide as before.
+  PhVectorShape2d moved(const PhVectorTransform &by) const;
+
   // Of its fade: empty without one, and for an open outline.
   PhVectorShapeDistanceField buildDistanceField(int maxResolution = 512) const;
 
@@ -100,6 +105,13 @@ public:
   // first is, until it is the other.
   static PhVectorShape2d between(const PhVectorShape2d &from,
                                  const PhVectorShape2d &to, float progress);
+  // The two of them as they are, with as many points in both: each lies where
+  // the one of its place in the order is most like it, so that between() goes
+  // the shortest way, also from a square to a circle, that have as many as they
+  // are. The second may begin elsewhere and go the other way around. Where only
+  // one is closed, or has no outline, they are given back untouched.
+  static std::pair<PhVectorShape2d, PhVectorShape2d>
+  matched(const PhVectorShape2d &from, const PhVectorShape2d &to);
 
 private:
   PhSpline2f _outline;

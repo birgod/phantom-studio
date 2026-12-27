@@ -81,9 +81,10 @@ private:
   double _area = 0.0;
 };
 
+// The other way along it: around a closed one from where it begins.
 PhSpline2f reversed(PhSpline2f outline) {
   std::vector<PhSplineKnot2f> knots = outline.knots();
-  std::reverse(knots.begin() + 1, knots.end());
+  std::reverse(knots.begin() + (outline.closed() ? 1 : 0), knots.end());
   for (PhSplineKnot2f &knot : knots)
     std::swap(knot.inTangent, knot.outTangent);
   outline.setKnots(std::move(knots));
@@ -91,8 +92,10 @@ PhSpline2f reversed(PhSpline2f outline) {
 }
 
 // A closed outline, begun at that of its knots from which the way around it is
-// most like the way around the other.
-PhSpline2f alignedTo(const Measured &other, const Measured &moved) {
+// most like the way around the other; or `anywhere`, where one more knot there
+// makes it much more so.
+PhSpline2f alignedTo(const Measured &other, const Measured &moved,
+                     bool anywhere) {
   constexpr size_t kFew = 32, kMany = 256;
   std::array<PhVector2f, kFew> few;
   std::array<PhVector2f, kMany> many;
@@ -106,35 +109,54 @@ PhSpline2f alignedTo(const Measured &other, const Measured &moved) {
 
   // Where they are apart by the least, their middles in one place: where the
   // products are the most.
+  const auto likeFrom = [&](size_t begin) {
+    double like = 0.0;
+    for (size_t i = 0; i < kFew; ++i)
+      like += (few[i] - middle).dot(many[(begin + i * (kMany / kFew)) % kMany]);
+    return like;
+  };
   const int count = moved.segments();
   int best = 0;
   double most = 0.0;
   for (int k = 0; k < count; k += 1 + count / 256) {
-    const auto begin =
-        static_cast<size_t>(std::lround(moved.ofKnot(k) * kMany));
-    double like = 0.0;
-    for (size_t i = 0; i < kFew; ++i)
-      like += (few[i] - middle).dot(many[(begin + i * (kMany / kFew)) % kMany]);
+    const double like =
+        likeFrom(static_cast<size_t>(std::lround(moved.ofKnot(k) * kMany)));
     if (k == 0 || like > most + 1e-9) {
       most = like;
       best = k;
     }
   }
-  std::vector<PhSplineKnot2f> knots = moved.outline.knots();
-  std::rotate(knots.begin(), knots.begin() + best, knots.end());
   PhSpline2f made = moved.outline;
+  if (anywhere) {
+    size_t begin = 0;
+    double more = most;
+    for (size_t i = 0; i < kMany; ++i)
+      if (const double like = likeFrom(i); like > more + 1e-9) {
+        more = like;
+        begin = i;
+      }
+    // A corner that is about as good stays the beginning.
+    if (more > most + 0.02 * std::abs(more)) {
+      const auto [segment, t] =
+          moved.placeAt(static_cast<double>(begin) / kMany);
+      made.splitSegment(segment, t);
+      best = segment + 1;
+    }
+  }
+  std::vector<PhSplineKnot2f> knots = made.knots();
+  std::rotate(knots.begin(), knots.begin() + best, knots.end());
   made.setKnots(std::move(knots));
   return made;
 }
 
-// Points for both where only the other has one.
-void pair(PhSpline2f &a, PhSpline2f &b) {
+// Points for both where only the other has one. See alignedTo.
+void pair(PhSpline2f &a, PhSpline2f &b, bool anywhere) {
   const Measured first(std::move(a));
   Measured second(std::move(b));
   if (first.outline.closed()) {
     if (!first.goesAroundAs(second))
       second = Measured(reversed(second.outline));
-    second = Measured(alignedTo(first, second));
+    second = Measured(alignedTo(first, second, anywhere));
   }
   const int n = first.segments(), m = second.segments();
   // This near to one another, they are the same place of both.
@@ -189,7 +211,7 @@ PhVectorShape2d PhVectorShape2d::between(const PhVectorShape2d &from,
       b.addKnot(b.knots().front());
     b.setClosed(a.closed());
     if (a.knotCount() != b.knotCount())
-      pair(a, b);
+      pair(a, b, false);
   }
   std::vector<PhSplineKnot2f> knots = a.knots();
   const auto bring = [progress](PhVector2f &at, const PhVector2f &there) {
@@ -202,5 +224,28 @@ PhVectorShape2d PhVectorShape2d::between(const PhVectorShape2d &from,
   }
   a.setKnots(std::move(knots));
   made.setOutline(std::move(a));
+  return made;
+}
+
+std::pair<PhVectorShape2d, PhVectorShape2d>
+PhVectorShape2d::matched(const PhVectorShape2d &from,
+                         const PhVectorShape2d &to) {
+  PhSpline2f a = from.outline(), b = to.outline();
+  if (a.closed() != b.closed() || a.knotCount() < 2 || b.knotCount() < 2)
+    return {from, to};
+  a.toBezier();
+  b.toBezier();
+  if (!a.closed()) {
+    const PhVector2f first =
+        a.knots().back().position - a.knots().front().position;
+    const PhVector2f second =
+        b.knots().back().position - b.knots().front().position;
+    if (first.dot(second) < 0.0f)
+      b = reversed(std::move(b));
+  }
+  pair(a, b, true);
+  std::pair<PhVectorShape2d, PhVectorShape2d> made{from, to};
+  made.first.setOutline(std::move(a));
+  made.second.setOutline(std::move(b));
   return made;
 }

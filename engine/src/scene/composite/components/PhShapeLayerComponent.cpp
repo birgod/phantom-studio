@@ -37,36 +37,15 @@ int nextWait() {
 bool hasArea(const PhVector2f &size) {
   return size.x() > 0.0f && size.y() > 0.0f;
 }
-bool isCurved(const PhVectorPath &path) {
-  return std::ranges::find(path.steps, PhVectorPath::Step::Cubic) !=
-         path.steps.end();
-}
 
 // The path of one closed outline as points to edit.
 void takeOver(PhVectorShape2d &into, const PhVectorPath &path) {
-  std::vector<PhSplineKnot2f> knots;
-  size_t next = 0;
-  for (const auto step : path.steps) {
-    if (step == PhVectorPath::Step::Close)
-      break;
-    if (step == PhVectorPath::Step::Cubic && !knots.empty()) {
-      knots.back().outTangent = path.points[next] - knots.back().position;
-      knots.emplace_back(path.points[next + 2]);
-      knots.back().inTangent = path.points[next + 1] - path.points[next + 2];
-      next += 3;
-    } else {
-      knots.emplace_back(path.points[next++]);
-    }
-  }
-  if (knots.size() > 1 &&
-      (knots.front().position - knots.back().position).norm() < 1e-5f) {
-    knots.front().inTangent = knots.back().inTangent;
-    knots.pop_back();
-  }
-  into.setClosed(true);
-  into.setInterpolation(isCurved(path) ? PhSplineInterpolation::Bezier
-                                       : PhSplineInterpolation::Linear);
-  into.setKnots(std::move(knots));
+  const std::vector<PhVectorShape2d> outlines = PhVectorShape2d::ofPath(path);
+  if (outlines.empty())
+    return;
+  PhSpline2f outline = outlines.front().outline();
+  outline.setClosed(true);
+  into.setOutline(std::move(outline));
 }
 
 bool sameKnots(const PhVectorShape2d &a, const PhVectorShape2d &b) {
@@ -276,9 +255,7 @@ void PhShapeLayerComponent::setKind(Kind kind) {
   const bool drawn = !sameKnots(_impl->mask, PhVectorShape2d()) &&
                      !sameKnots(_impl->mask, _impl->taken);
   if (kind == Kind::Path && !drawn) {
-    if (layer())
-      _impl->outline.setSize(layer()->size());
-    takeOver(_impl->mask, _impl->path());
+    _impl->mask = asPath();
     _impl->taken = _impl->mask;
   }
   _impl->pathDirty = true;
@@ -373,6 +350,16 @@ void PhShapeLayerComponent::setVectorShape(PhVectorShape2d m) {
   _impl->fadeGammaChanged();
   _impl->pathDirty = true;
   notifyPropertyChanged("vectorShape");
+}
+
+PhVectorShape2d PhShapeLayerComponent::asPath() const {
+  PhVectorShape2d made = _impl->mask;
+  if (_impl->kind == Kind::Path)
+    return made;
+  if (layer())
+    _impl->outline.setSize(layer()->size());
+  takeOver(made, _impl->path());
+  return made;
 }
 
 PhSplineInterpolation PhShapeLayerComponent::interpolation() const {

@@ -115,6 +115,70 @@ PhVectorPath PhVectorShape2d::path() const {
   return path;
 }
 
+std::vector<PhVectorShape2d> PhVectorShape2d::ofPath(const PhVectorPath &path) {
+  using Step = PhVectorPath::Step;
+  std::vector<PhVectorShape2d> made;
+  std::vector<PhSplineKnot2f> knots;
+  bool isCurved = false;
+  const auto finish = [&](bool closed) {
+    if (closed && knots.size() > 1 &&
+        (knots.front().position - knots.back().position).norm() < 1e-5f) {
+      knots.front().inTangent = knots.back().inTangent;
+      knots.pop_back();
+    }
+    if (knots.size() > 1) {
+      PhVectorShape2d &shape = made.emplace_back();
+      shape.setClosed(closed);
+      shape.setInterpolation(isCurved ? PhSplineInterpolation::Bezier
+                                      : PhSplineInterpolation::Linear);
+      shape.setKnots(std::move(knots));
+    }
+    knots.clear();
+    isCurved = false;
+  };
+  size_t next = 0;
+  for (const Step step : path.steps) {
+    switch (step) {
+    case Step::Move:
+      finish(false);
+      knots.emplace_back(path.points[next++]);
+      break;
+    case Step::Line:
+      knots.emplace_back(path.points[next++]);
+      break;
+    case Step::Cubic:
+      if (!knots.empty())
+        knots.back().outTangent = path.points[next] - knots.back().position;
+      knots.emplace_back(path.points[next + 2]);
+      knots.back().inTangent = path.points[next + 1] - path.points[next + 2];
+      isCurved = true;
+      next += 3;
+      break;
+    case Step::Close:
+      finish(true);
+      break;
+    }
+  }
+  finish(false);
+  return made;
+}
+
+PhVectorShape2d PhVectorShape2d::moved(const PhVectorTransform &by) const {
+  const auto along = [&](const PhVector2f &way) {
+    return PhVector2f(by[0] * way.x() + by[2] * way.y(),
+                      by[1] * way.x() + by[3] * way.y());
+  };
+  PhVectorShape2d made = *this;
+  std::vector<PhSplineKnot2f> knots = _outline.knots();
+  for (PhSplineKnot2f &knot : knots) {
+    knot.position = PhVectorTransforms::moved(by, knot.position);
+    knot.inTangent = along(knot.inTangent);
+    knot.outTangent = along(knot.outTangent);
+  }
+  made.setKnots(std::move(knots));
+  return made;
+}
+
 namespace {
 
 void distanceTransform1d(const std::vector<float> &source,

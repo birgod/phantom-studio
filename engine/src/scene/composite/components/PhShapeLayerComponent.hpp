@@ -108,6 +108,9 @@ public:
   const PhVectorShape2d &vectorShape() const;
   void setVectorShape(PhVectorShape2d m);
 
+  // What setKind() would make a path of it as it is now, whatever it is.
+  PhVectorShape2d asPath() const;
+
   // Flat inspector accessors of it.
   PhSplineInterpolation interpolation() const;
   void setInterpolation(PhSplineInterpolation i);

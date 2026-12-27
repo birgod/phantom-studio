@@ -503,6 +503,88 @@ TEST(PhVectorShape2dTest, BetweenOneAndItsFinerSelfNothingMoves) {
   }
 }
 
+// Of as many points each would go to its own, a quarter of a corner round.
+TEST(PhVectorShape2dTest, MatchedASquareDoesNotTurnIntoACircle) {
+  const PhVectorShape2d square = polygonOf(4, 0.4f, 0.7853982f);
+  PhVectorShape2d circle =
+      PhVectorShape2d::ofPath(PhVectorPath::ellipse({0.5f, 0.5f}, {0.4f, 0.4f}))
+          .at(0);
+  const auto [a, b] = PhVectorShape2d::matched(square, circle);
+  EXPECT_EQ(a.pointCount(), b.pointCount());
+  EXPECT_LT(offFrom(a, square), 1e-4);
+  EXPECT_LT(offFrom(square, a), 1e-4);
+  EXPECT_LT(offFrom(b, circle), 1e-3);
+  EXPECT_LT(offFrom(circle, b), 1e-3);
+  // Every point goes straight out from the middle, as far as it has to.
+  const PhVector2f middle(0.5f, 0.5f);
+  for (size_t i = 0; i < a.pointCount(); ++i) {
+    const PhVector2f from = a.point(static_cast<int>(i)) - middle;
+    const PhVector2f to = b.point(static_cast<int>(i)) - middle;
+    EXPECT_GT(from.normalized().dot(to.normalized()), 0.999f) << i;
+  }
+  EXPECT_GT(std::abs(areaOf(PhVectorShape2d::between(a, b, 0.5f))),
+            std::abs(areaOf(square)));
+}
+
+TEST(PhVectorShape2dTest, MatchedTheyStayWhatTheyAre) {
+  PhVectorShape2d star = polygonOf(10, 0.4f, -1.5707963f);
+  for (int i = 1; i < 10; i += 2)
+    star.setPoint(i, PhVector2f(0.5f, 0.5f) +
+                         (star.point(i) - PhVector2f(0.5f, 0.5f)) * 0.4f);
+  // The other way around, and begun elsewhere.
+  PhVectorShape2d back = polygonOf(7, 0.3f, 2.0f);
+  std::vector<PhVector2f> points = back.points();
+  std::reverse(points.begin(), points.end());
+  back.setPoints(points);
+  const PhVectorShape2d shapes[] = {star, back, polygonOf(4, 0.3f),
+                                    polygonOf(3, 0.35f, 1.0f)};
+  for (const PhVectorShape2d &from : shapes)
+    for (const PhVectorShape2d &to : shapes) {
+      const auto [a, b] = PhVectorShape2d::matched(from, to);
+      ASSERT_EQ(a.pointCount(), b.pointCount());
+      EXPECT_LT(offFrom(a, from), 1e-3);
+      EXPECT_LT(offFrom(from, a), 1e-3);
+      EXPECT_LT(offFrom(b, to), 1e-3);
+      EXPECT_LT(offFrom(to, b), 1e-3);
+      EXPECT_GT(areaOf(a) * areaOf(b), 0.0);
+      const double least = std::min(std::abs(areaOf(a)), std::abs(areaOf(b)));
+      EXPECT_GT(std::abs(areaOf(PhVectorShape2d::between(a, b, 0.5f))),
+                0.6 * least);
+    }
+
+  // A line goes along the other the same way.
+  PhVectorShape2d line, other;
+  for (PhVectorShape2d *each : {&line, &other})
+    each->setClosed(false);
+  line.setPoints({{0.0f, 0.5f}, {1.0f, 0.5f}});
+  other.setPoints({{1.0f, 0.0f}, {0.5f, 0.2f}, {0.0f, 0.0f}});
+  const auto [a, b] = PhVectorShape2d::matched(line, other);
+  ASSERT_EQ(a.pointCount(), 3u);
+  ASSERT_EQ(b.pointCount(), 3u);
+  expectVecNear(b.point(0), PhVector2f(0.0f, 0.0f));
+  expectVecNear(a.point(1), PhVector2f(0.5f, 0.5f), 1e-3f);
+  // Closed or not, that is another matter.
+  EXPECT_EQ(PhVectorShape2d::matched(line, star).second.pointCount(), 10u);
+}
+
+TEST(PhVectorShape2dTest, IsMadeOfTheOutlinesOfAPath) {
+  PhVectorPath path = PhVectorPath::rect(0.0f, 0.0f, 1.0f, 0.5f);
+  path.moveTo({0.0f, 0.0f}).cubicTo({0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 0.0f});
+  const auto shapes = PhVectorShape2d::ofPath(path);
+  ASSERT_EQ(shapes.size(), 2u);
+  EXPECT_TRUE(shapes[0].closed());
+  EXPECT_EQ(shapes[0].pointCount(), 4u);
+  EXPECT_EQ(shapes[0].interpolation(), PhSplineInterpolation::Linear);
+  EXPECT_FALSE(shapes[1].closed());
+  ASSERT_EQ(shapes[1].pointCount(), 2u);
+  expectVecNear(shapes[1].knots()[1].inTangent, PhVector2f(0.0f, 1.0f));
+
+  // Turned by a quarter, and moved.
+  const auto moved = shapes[1].moved({0.0f, 1.0f, -1.0f, 0.0f, 3.0f, 0.0f});
+  expectVecNear(moved.point(1), PhVector2f(3.0f, 1.0f));
+  expectVecNear(moved.knots()[0].outTangent, PhVector2f(-1.0f, 0.0f));
+}
+
 TEST(PhVectorShape2dTest, BetweenALineAndAClosedOne) {
   PhVectorShape2d line, square = polygonOf(4, 0.4f);
   line.setClosed(false);
