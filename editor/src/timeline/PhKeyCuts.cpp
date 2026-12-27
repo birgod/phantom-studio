@@ -138,7 +138,7 @@ void take(std::vector<Bit> &bits, const Between &between,
 // ── Of the functions ─────────────────────────────────────────────────────────
 
 // Where one bends at once.
-std::span<const double> bendsOf(Easing easing) {
+std::span<const double> cornersOf(Easing easing) {
   static constexpr double kOut[] = {1.0 / 2.75, 2.0 / 2.75, 2.5 / 2.75};
   static constexpr double kIn[] = {1.0 - 2.5 / 2.75, 1.0 - 2.0 / 2.75,
                                    1.0 - 1.0 / 2.75};
@@ -224,7 +224,7 @@ std::vector<Bit> bitsOf(Easing easing, double until) {
         0.0, isIn ? std::asin(until) : std::acos(1.0 - until));
     return bits;
   }
-  return bitsOf(progress, until, bendsOf(easing));
+  return bitsOf(progress, until, cornersOf(easing));
 }
 
 // ── Of the keys ──────────────────────────────────────────────────────────────
@@ -331,6 +331,66 @@ Cut before(const PhAnimationChannel &channel, double time,
   }
   cut.keys.insert(cut.keys.end(), between.begin(), between.end());
   return cut;
+}
+
+namespace {
+
+void addAlong(std::vector<std::vector<PhKeyframe>> &keys,
+              std::span<const Curve> curves, double from, double to,
+              double tolerance, int halvings = 0) {
+  std::vector<PhKeyframe> made;
+  bool isLike = true, comesBack = false;
+  for (const Curve &curve : curves) {
+    const Cubic cubic = through(curve, from, to);
+    const auto &y = cubic.y;
+    const double way = y[3] - y[0];
+    double span = 0.0;
+    for (const double each : y)
+      span = std::max(span, std::abs(each - y[0]));
+    PhKeyframe &key = made.emplace_back(from, y[0], PhKeyInterp::Handles);
+    const bool isBack = std::abs(way) <= 1e-3 * span;
+    if (!isBack) {
+      key.ease.leave = {1.0f / 3.0f, static_cast<float>((y[1] - y[0]) / way)};
+      key.ease.arrive = {2.0f / 3.0f, static_cast<float>((y[2] - y[0]) / way)};
+    }
+    comesBack = comesBack || (isBack && span > tolerance);
+    isLike = isLike && furthestOff(curve, from, to, [&](double part) {
+                         return y[0] + way * key.progress(part);
+                       }) <= tolerance;
+  }
+  if (!isLike && halvings < kMostHalvings) {
+    const double middle = std::lerp(from, to, comesBack ? 0.4 : 0.5);
+    addAlong(keys, curves, from, middle, tolerance, halvings + 1);
+    addAlong(keys, curves, middle, to, tolerance, halvings + 1);
+    return;
+  }
+  for (size_t c = 0; c < curves.size(); ++c)
+    keys[c].push_back(made[c]);
+}
+
+} // namespace
+
+std::vector<std::vector<PhKeyframe>> along(std::span<const Curve> curves,
+                                           std::span<const double> times,
+                                           double tolerance) {
+  std::vector<std::vector<PhKeyframe>> keys(curves.size());
+  for (size_t i = 1; i < times.size(); ++i)
+    if (times[i] > times[i - 1] + kKeyEpsilon)
+      addAlong(keys, curves, times[i - 1], times[i], tolerance);
+  return keys;
+}
+
+std::vector<double> bendsOf(Easing easing) {
+  if (easing == Easing::EaseInOutBounce) {
+    std::vector<double> bends;
+    for (const double bend : cornersOf(Easing::EaseInBounce))
+      bends.push_back(bend / 2.0);
+    for (const double bend : cornersOf(Easing::EaseOutBounce))
+      bends.push_back(0.5 + bend / 2.0);
+    return bends;
+  }
+  const auto corners = cornersOf(easing);
+  return {corners.begin(), corners.end()};
 }
 
 } // namespace PhKeyCuts

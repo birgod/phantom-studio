@@ -2,6 +2,7 @@
 
 #include <animation/PhTimeline.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <set>
 #include <string>
@@ -434,9 +435,120 @@ TEST(PhMotionPresets, OneInAMoveLeavesTheMove) {
   timeline.setTracks(tracks);
   put(timeline, 1.0, "shake");
   EXPECT_NEAR(valueAt(timeline, "position", 1.0), 100.0, 1e-6);
-  EXPECT_NEAR(valueAt(timeline, "position", 1.6), 100.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 1.072), 107.2 - 10.0, 0.06);
+  EXPECT_NEAR(valueAt(timeline, "position", 1.6), 160.0, 1e-6);
+  EXPECT_NEAR(valueAt(timeline, "position", 3.0), 300.0, 1e-3);
   EXPECT_NEAR(valueAt(timeline, "position", 4.0), 400.0, 1e-6);
   EXPECT_NEAR(valueAt(timeline, "position", 0.0), 0.0, 1e-6);
+}
+
+// What it does where the thing is at rest it does upon what moves it.
+TEST(PhMotionPresets, OneThatHasItNoticedIsUponWhatMovesIt) {
+  const auto keyed = [](PhKeyInterp interp) {
+    PhTimeline timeline = withTrack();
+    auto tracks = timeline.tracks();
+    auto &animation = tracks[0].clips.emplace_back().animation;
+    const Subject still = layer();
+    for (const auto *value :
+         {&still.opacity, &still.position, &still.scale, &still.rotation}) {
+      auto &property = animation.track((*value)->path, (*value)->typeName);
+      property.ensureChannels((*value)->numbers.size());
+      for (size_t c = 0; c < (*value)->numbers.size(); ++c)
+        for (const auto &[time, part] :
+             {std::pair{0.0, 0.4}, {2.0, 0.7}, {3.5, 1.2}, {5.0, 1.0}})
+          property.channel(c).insertKey(
+              {time, (*value)->numbers[c] * part * (c == 0 ? 1.0 : 0.8),
+               interp});
+    }
+    timeline.setTracks(tracks);
+    return timeline;
+  };
+  const Subject rest = layer();
+  for (const Preset &each : PhMotionPresets::all()) {
+    if (each.kind != PhMotionPresets::Kind::Emphasis ||
+        std::string(each.id) == "turn")
+      continue;
+    PhTimeline alone = withTrack();
+    PhMotionPresets::put(alone, 0, 0.0, each, rest);
+    for (const auto interp :
+         {PhKeyInterp::Auto, PhKeyInterp::Linear, PhKeyInterp::Eased})
+      for (const double begin : {0.3, 1.7, 2.0, 3.2, 4.5}) {
+        SCOPED_TRACE(std::string(each.id) + " at " + std::to_string(begin) +
+                     ", " + std::to_string(static_cast<int>(interp)));
+        const PhTimeline was = keyed(interp);
+        PhTimeline timeline = was;
+        const auto placed = put(timeline, begin, each.id);
+        EXPECT_GE(placed.size(), 3u);
+        EXPECT_LE(placed.size(), 24u);
+        EXPECT_NEAR(placed.back().time, begin + each.seconds, 1e-9);
+        for (const auto *value :
+             {&rest.opacity, &rest.position, &rest.scale, &rest.rotation}) {
+          const std::string &path = (*value)->path;
+          const bool isFactor = path == "opacity" || path == "scale";
+          double most = 0.0, off = 0.0;
+          for (size_t c = 0; c < (*value)->numbers.size(); ++c) {
+            const double own = (*value)->numbers[c];
+            for (double time = 0.0; time < 5.5; time += 0.01) {
+              const double before = valueAt(was, path, time, c);
+              double should = before;
+              if (!keysOf(alone, path).empty() && time >= begin) {
+                const double does = valueAt(alone, path, time - begin, c);
+                should = isFactor ? before * does / own : before + does - own;
+              }
+              most = std::max(most, std::abs(should - before));
+              off = std::max(
+                  off, std::abs(valueAt(timeline, path, time, c) - should));
+            }
+          }
+          EXPECT_LE(off, std::max(most * 0.03, 1e-3)) << path;
+        }
+      }
+  }
+
+  // It comes in to the end, and is where it would be.
+  for (const char *first : {"flyInLeft", "dropIn", "slideInTop"})
+    for (const char *then : {"hop", "shake"}) {
+      SCOPED_TRACE(std::string(first) + ", " + then);
+      PhTimeline timeline = withTrack();
+      put(timeline, 1.0, first);
+      const PhTimeline in = timeline;
+      put(timeline, 1.1, then);
+      PhTimeline alone = withTrack();
+      put(alone, 1.1, then);
+      for (double time = 1.0; time < 3.0; time += 0.01)
+        for (size_t c : {0u, 1u})
+          EXPECT_NEAR(valueAt(timeline, "position", time, c),
+                      valueAt(in, "position", time, c) +
+                          valueAt(alone, "position", time, c) -
+                          layer().position->numbers[c],
+                      0.5)
+              << time;
+      // And goes out and comes back as if it had been there.
+      put(timeline, 4.0, "flyOutTop");
+      put(timeline, 6.0, "flyInRight");
+      EXPECT_NEAR(valueAt(timeline, "position", 9.0), 500.0, 1e-6);
+      EXPECT_NEAR(valueAt(timeline, "position", 9.0, 1), 400.0, 1e-6);
+    }
+
+  // Once around in the middle of coming in is once around.
+  PhTimeline spun = withTrack();
+  put(spun, 1.0, "spinIn");
+  put(spun, 1.2, "turn");
+  EXPECT_NEAR(valueAt(spun, "rotation", 5.0), 390.0, 1e-6);
+}
+
+// Between two that come in it is there until the second does.
+TEST(PhMotionPresets, OneBetweenTwoDoesNotLeadIntoTheSecond) {
+  PhTimeline timeline = withTrack();
+  put(timeline, 0.0, "popIn");
+  put(timeline, 4.0, "popIn");
+  put(timeline, 2.0, "pulse");
+  EXPECT_DOUBLE_EQ(valueAt(timeline, "scale", 3.9), 2.0);
+  put(timeline, 0.3, "pulse");
+  EXPECT_DOUBLE_EQ(valueAt(timeline, "scale", 1.9), 2.0);
+  EXPECT_DOUBLE_EQ(valueAt(timeline, "scale", 3.9), 2.0);
+  EXPECT_DOUBLE_EQ(valueAt(timeline, "scale", 4.0), 0.0);
+  EXPECT_DOUBLE_EQ(valueAt(timeline, "scale", 5.0), 2.0);
 }
 
 // In a clip that begins later, plays at double speed and has a set length.

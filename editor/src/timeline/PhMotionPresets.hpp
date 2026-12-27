@@ -107,7 +107,8 @@ PH_EDITOR_API std::string pathOf(const Subject &subject, const Preset &preset);
 // way, this one takes its place, and what it comes to or starts from is what
 // that did: at its beginning a thing that fades in is not to be seen, and that
 // is not how it looks. Where another is under way that goes as it did until
-// then, and this one on from there. Answers what was keyed.
+// then, and this one on from there; but one that has a thing noticed is upon
+// what moves it, which goes on, unless it goes out. Answers what was keyed.
 PH_EDITOR_API PhKeyEdits::Keys put(PhTimeline &timeline, int track, double time,
                                    const Preset &preset,
                                    const Subject &subject);
