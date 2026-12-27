@@ -406,7 +406,7 @@ std::unique_ptr<PhNode3d> PhScene3dArchive::instantiateContainer(
 }
 
 PhArchive PhScene3dArchive::saveNode(const PhNode3d &node) {
-  return saveNodeImpl(node, makeResolver(nullptr, nullptr));
+  return PhSceneNodeArchive::saveForCopy(node, makeResolver(nullptr, nullptr));
 }
 
 std::unique_ptr<PhNode3d> PhScene3dArchive::createNode(const PhArchive &node) {
@@ -458,7 +458,7 @@ PhArchive PhScene3dArchive::saveScene(const PhScene3d &scene,
 
   PhArchive nodes = PhArchive::array();
   for (auto *child : scene.rootNode()->children())
-    if (child && !child->hasFlag(PhNodeFlag::NotSerializable))
+    if (!child->hasFlag(PhNodeFlag::NotSerializable))
       nodes.push(saveNodeImpl(*child, refs));
   root["nodes"] = std::move(nodes);
   return root;

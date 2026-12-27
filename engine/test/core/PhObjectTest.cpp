@@ -101,6 +101,32 @@ public:
 };
 } // namespace
 
+// What is built anew in the place of another goes on being what was referred
+// to.
+TEST(PhRefTest, ReferencesGoOverToWhatTakesTheObjectsPlace) {
+  auto first = std::make_unique<PhObject>("first");
+  PhObject other("other");
+  const PhRef<PhObject> ref(first.get());
+  const PhRef<PhObject> own(&other);
+  other.takeRefsOf(*first);
+  EXPECT_EQ(ref.get(), &other);
+  EXPECT_EQ(ref.id(), "other");
+  first.reset();
+  EXPECT_EQ(ref.get(), &other);
+  EXPECT_EQ(own.get(), &other);
+  {
+    PhObject third("third");
+    third.takeRefsOf(other); // and on, with all it had taken
+    EXPECT_EQ(ref.get(), &third);
+    EXPECT_EQ(own.get(), &third);
+    third.setId("renamed");
+    EXPECT_EQ(ref.id(), "renamed");
+    EXPECT_EQ(PhRef<PhObject>(&other).get(), nullptr);
+  }
+  EXPECT_FALSE(ref.isValid());
+  EXPECT_FALSE(own.isValid());
+}
+
 TEST(PhRefTest, AnAssetIsHeld) {
   auto asset = std::make_shared<AssetLike>("asset");
   std::weak_ptr<AssetLike> alive = asset;

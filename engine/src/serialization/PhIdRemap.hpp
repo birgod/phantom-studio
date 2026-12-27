@@ -19,6 +19,11 @@ class PhArchive;
 // copied set follow the copy, links leaving it keep pointing at the original
 // target.
 namespace PhIdRemap {
+// What a node archive may have at its top: a list of {of, place, was}, the
+// things that are named in it and are not in it, their ids being derived() of
+// the id `of` and a place. They are given those that follow from the new one,
+// and the list is gone after.
+constexpr const char *kMadeIds = "madeIds";
 // Returns what each id became.
 PH_API std::unordered_map<std::string, std::string>
 freshen(PhArchive &nodeArchive);

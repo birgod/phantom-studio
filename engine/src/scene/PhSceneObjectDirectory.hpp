@@ -98,6 +98,9 @@ struct PH_API PhSceneObjectDirectoryEntry {
   // Its own, whatever a preview shows (PhAnimationPreview).
   bool active = true;
   bool hiddenInHierarchy = false;
+  // A model used as one part made it: it is neither named, moved nor taken
+  // away (PhNodeFlag::OfModel).
+  bool ofModel = false;
   bool locked = false;            // self lock
   bool lockedInHierarchy = false; // self or ancestor locked
   bool transformLocked = false;   // a node's transform lock (own)

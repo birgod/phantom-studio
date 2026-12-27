@@ -57,7 +57,8 @@ template <typename> struct PhRefObject {
 // thread without touching it. Only the object writes it.
 class PhObjectCell {
 public:
-  // The object, null once it is gone. It never moves.
+  // The object, null once it is gone: or the one that was put in its place
+  // (PhObject::takeRefsOf).
   std::atomic<PhObject *> where{nullptr};
   // Whose thread it is touched on (PhObject::affinity): the scene it belongs
   // to, or null.

@@ -165,7 +165,7 @@ void PhSceneNode::adoptChildNode(std::unique_ptr<PhSceneNode> child,
       return;
     }
   releaseLifecycleFor(*raw, this);
-  index = std::min(index, _impl->children.size());
+  index = indexFor(*raw, index);
   _impl->children.insert(_impl->children.begin() +
                              static_cast<std::ptrdiff_t>(index),
                          std::move(child));
@@ -180,6 +180,16 @@ void PhSceneNode::adoptChildNode(std::unique_ptr<PhSceneNode> child,
 
   raw->notifyPropertyChanged("parent");
   notifyPropertyChanged("children");
+}
+
+size_t PhSceneNode::indexFor(const PhSceneNode &child, size_t index) const {
+  const auto &children = _impl->children;
+  index = std::min(index, children.size());
+  if (!child.hasFlag(PhNodeFlag::OfModel))
+    while (index < children.size() &&
+           children[index]->hasFlag(PhNodeFlag::OfModel))
+      ++index;
+  return index;
 }
 
 void PhSceneNode::moveNodeTo(PhSceneNode &parent, size_t index) {
@@ -201,7 +211,7 @@ void PhSceneNode::moveNodeTo(PhSceneNode &parent, size_t index) {
   siblings.erase(it);
 
   auto &children = parent._impl->children;
-  index = std::min(index, children.size());
+  index = parent.indexFor(*self, index);
   children.insert(children.begin() + static_cast<std::ptrdiff_t>(index),
                   std::move(self));
   _impl->parent = &parent;
@@ -640,6 +650,7 @@ bool PhSceneNode::isTransformLockedInHierarchy() const {
 
 bool PhSceneNode::isPropertyLocked(std::string_view name) const {
   return PhNode::isPropertyLocked(name) ||
+         (name == "name" && hasFlag(PhNodeFlag::OfModel)) ||
          (isTransformLocked() &&
           coversTransformProperty(name.substr(0, name.find('.'))));
 }
@@ -727,5 +738,6 @@ PH_REGISTRATION {
       .value("HiddenInHierarchy", PhNodeFlag::HiddenInHierarchy)
       .value("NotSerializable", PhNodeFlag::NotSerializable)
       .value("NotSelectable", PhNodeFlag::NotSelectable)
-      .value("OfPrefab", PhNodeFlag::OfPrefab);
+      .value("OfPrefab", PhNodeFlag::OfPrefab)
+      .value("OfModel", PhNodeFlag::OfModel);
 }

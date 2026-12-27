@@ -5,7 +5,8 @@
 
 PhDeleteNodeCommand::PhDeleteNodeCommand(PhSceneNode *node) {
   auto *parent = node ? node->parentNode() : nullptr;
-  if (!parent)
+  // One a model is made of is its file's, and would be back.
+  if (!parent || node->hasFlag(PhNodeFlag::OfModel))
     return;
   _parentRef = PhRef<PhSceneNode>(parent);
   _nodeRef = PhRef<PhSceneNode>(node);

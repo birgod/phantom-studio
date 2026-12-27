@@ -348,25 +348,6 @@ struct PhPrefabUse::Impl {
     return found == values.end() ? control.start : found->second;
   }
 
-  // Marks what the prefab made, or makes it nodes as any. What a prefab in it
-  // made, rows of one, or a model, stays theirs.
-  static void mark(PhSceneNode &node, bool made) {
-    node.setFlags(made ? node.flags() | kMade : node.flags() & ~kMade);
-    for (PhSceneNode *child : node.childNodes()) {
-      const auto components = node.nodeComponents();
-      const bool isTheirs = std::ranges::any_of(components, [&](auto *each) {
-        if (auto *rows = dynamic_cast<PhPrefabRowsHolder *>(each))
-          return rows->prefabRows().made(*child);
-        if (auto *part = dynamic_cast<PhPartHolder *>(each))
-          return part->madeNode(*child);
-        PhPrefabUse *use = each ? PhPrefabUse::of(*each) : nullptr;
-        return use && use->content() == child && !use->isEditing();
-      });
-      if (!isTheirs)
-        mark(*child, made);
-    }
-  }
-
   void drop() {
     PhSceneNode *made = content.get();
     content = {};
@@ -556,7 +537,7 @@ void PhPrefabUse::setEditing(bool editing) {
     for (const Control &control : _impl->controls)
       if (_impl->values.contains(control.name))
         Impl::give(control, control.start);
-    Impl::mark(*made, false);
+    mark(*made, false);
     _impl->isEditing = true;
   }
   for (const char *each : {"editing", "exposed", "parameters", "status"})
@@ -687,7 +668,7 @@ bool PhPrefabUse::save() {
   definition.path = _impl->path;
   definition.controls = _impl->lines;
   definition.root =
-      PhSceneNodeArchive::saveNode(*made, PhSceneNodeArchive::resolver());
+      PhSceneNodeArchive::saveForCopy(*made, PhSceneNodeArchive::resolver());
   // Where it was put as it was first saved, which here is the node's.
   const auto before = prefabs->find(_impl->path);
   for (auto &[name, value] : definition.root.members())
@@ -760,12 +741,31 @@ void PhPrefabUse::left() {
 void PhPrefabUse::letGo() {
   _impl->isLetGo = true;
   if (PhSceneNode *made = content())
-    Impl::mark(*made, false);
+    mark(*made, false);
 }
 void PhPrefabUse::takeBack() {
   _impl->isLetGo = false;
   if (PhSceneNode *made = content(); made && !_impl->isEditing)
-    Impl::mark(*made, true);
+    mark(*made, true);
+}
+
+void PhPrefabUse::mark(PhSceneNode &node, bool made) {
+  node.setFlags(made ? node.flags() | kMade : node.flags() & ~kMade);
+  const auto components = node.nodeComponents();
+  for (PhSceneNode *child : node.childNodes()) {
+    const bool isTheirs = std::ranges::any_of(components, [&](auto *each) {
+      if (auto *rows = dynamic_cast<PhPrefabRowsHolder *>(each))
+        return rows->prefabRows().made(*child);
+      if (auto *part = dynamic_cast<PhPartHolder *>(each))
+        return part->madeNode(*child);
+      PhPrefabUse *use = each ? PhPrefabUse::of(*each) : nullptr;
+      return use && use->content() == child && !use->isEditing();
+    });
+    if (!isTheirs)
+      mark(*child, made);
+  }
+  if (auto *part = PhPartHolder::of(node))
+    part->markParts();
 }
 
 PhPrefabUse *PhPrefabUse::of(PhComponent &component) {

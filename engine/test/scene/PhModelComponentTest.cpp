@@ -6,6 +6,10 @@
 #include "command/PhCommandServer.hpp"
 #include "command/component/PhDetachPrefabCommand.hpp"
 #include "command/component/PhRemoveComponentCommand.hpp"
+#include "command/component/PhResetModelPartsCommand.hpp"
+#include "command/node/PhDeleteNodeCommand.hpp"
+#include "command/node/PhMoveNodeCommand.hpp"
+#include "command/property/PhSetPropertyCommand.hpp"
 #include "core/PhBase64.hpp"
 #include "os/PhFilePath.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
@@ -16,11 +20,13 @@
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhScene3dArchive.hpp"
 #include "scene/3d/components/PhAnimationComponent3d.hpp"
+#include "scene/3d/components/PhLightComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhModelComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
 #include "scene/PhDropServer.hpp"
+#include "scene/PhSceneEdits.hpp"
 #include "scene/PhSceneNodeArchive.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
 #include "scene/PhSceneServer.hpp"
@@ -206,6 +212,21 @@ protected:
   PhNode3d *drop() {
     auto node = dropped(path);
     return node ? scene->rootNode()->addChild(std::move(node)) : nullptr;
+  }
+  // One whose parts a person sees.
+  PhNode3d *shown() {
+    PhNode3d *node = drop();
+    partOf(node)->setShowParts(true);
+    return node;
+  }
+  template <typename Component> static Component *put(PhNode3d &node) {
+    auto component = std::make_shared<Component>();
+    node.addComponent(component);
+    return component.get();
+  }
+  static PhVector3f position(PhNode3d *node, const char *place) {
+    PhNode3d *at = node->findByPath(place);
+    return at ? at->transform().position() : PhVector3f(-1, -1, -1);
   }
   static PhModelComponent3d *partOf(PhNode3d *node) {
     return node ? node->getComponent<PhModelComponent3d>() : nullptr;
@@ -485,6 +506,314 @@ TEST_F(PhModelComponentTest, ACopyIsAUseOfItsOwn) {
   EXPECT_NE(copy->findByPath("Base")->id(), one->findByPath("Base")->id());
   EXPECT_EQ(copy->getComponentInChildren<PhSkinComponent3d>()->skeleton().get(),
             copy);
+}
+
+// --- Its parts, shown ------------------------------------------------------
+
+TEST_F(PhModelComponentTest, ShownItsPartsAreNodesAPersonPicks) {
+  PhNode3d *one = shown();
+  PhNode3d *knob = one->findByPath("Base/Knob");
+  EXPECT_TRUE(phIsListed(*knob));
+  EXPECT_EQ(phPickedAs(knob), knob);
+  EXPECT_EQ(PhModelComponent3d::of(*knob), partOf(one));
+  EXPECT_EQ(PhModelComponent3d::of(*one), nullptr);
+  // Looked at only, nothing of it is saved.
+  EXPECT_FALSE(partOf(one)->isChanged());
+  EXPECT_EQ(PhScene3dArchive::saveNode(*one).find("parts"), nullptr);
+  EXPECT_EQ(PhScene3dArchive::saveNode(*one).find("children")->size(), 0u);
+
+  partOf(one)->setShowParts(false);
+  EXPECT_FALSE(phIsListed(*knob));
+  EXPECT_EQ(phPickedAs(knob), one);
+}
+
+TEST_F(PhModelComponentTest, WhatIsAnotherOnAPartIsSavedAndNothingElse) {
+  PhNode3d *one = shown();
+  one->findByPath("Base/Knob")->transform().setPosition({7.0f, 0.0f, 0.0f});
+  one->findByPath("Base")->setActive(false);
+  rendererAt(one, "Arm")->setCastShadows(false);
+  const auto gold = madeMaterial();
+  rendererAt(one, "Base/Knob")->setMaterialAt(0, gold);
+  EXPECT_TRUE(partOf(one)->isChanged());
+  EXPECT_TRUE(partOf(one)->isChanged(one->findByPath("Base/Knob")));
+  EXPECT_FALSE(partOf(one)->isChanged(one->findByPath("Bone0")));
+
+  const PhArchive saved = PhScene3dArchive::saveNode(*one);
+  const PhArchive *parts = saved.find("parts");
+  ASSERT_TRUE(parts);
+  EXPECT_EQ(parts->find("nodes"), nullptr);
+  for (const PhArchive &each : parts->find("values")->elements())
+    EXPECT_EQ(each.find("values")->size(), 1u) << each.value("at", "");
+  EXPECT_EQ(parts->find("values")->size(), 4u);
+
+  const auto expectIt = [&](PhNode3d *node) {
+    ASSERT_TRUE(has(node, "Base/Knob"));
+    EXPECT_FLOAT_EQ(position(node, "Base/Knob").x(), 7.0f);
+    EXPECT_FALSE(node->findByPath("Base")->isActive());
+    EXPECT_FALSE(rendererAt(node, "Arm")->castShadows());
+    EXPECT_EQ(wornAt(node, "Base/Knob"), gold);
+    EXPECT_NE(wornAt(node, "Base"), gold);
+    EXPECT_EQ(position(node, "Bone0/Bone1"), PhVector3f(0, 1, 0));
+  };
+  // A copy has it too, and the prefab it is saved as.
+  expectIt(
+      scene->rootNode()->addChild(PhScene3dArchive::instantiateNode(saved)));
+  ASSERT_TRUE(PhSceneNodeArchive::savePrefab(*one, pathOf("Doll.prefab")));
+  PhNode3d *use = scene->rootNode()->addChild(std::make_unique<PhNode3d>());
+  ASSERT_TRUE(PhPrefabUse::place(*use, pathOf("Doll.prefab")));
+  expectIt(use->children().front());
+  EXPECT_FALSE(phIsListed(*use->children().front()->findByPath("Base")));
+
+  scene->rootNode()->takeChild(one);
+  PhNode3d *back =
+      scene->rootNode()->addChild(PhScene3dArchive::createNode(saved));
+  expectIt(back);
+  // Saved again it is the same.
+  EXPECT_EQ(PhScene3dArchive::saveNode(*back), saved);
+  // The file is another: what it did not touch stays.
+  change(figure("Handle", "Metal"));
+  ASSERT_TRUE(waitFor([&] { return has(back, "Base/Handle"); }));
+  EXPECT_FALSE(back->findByPath("Base")->isActive());
+  EXPECT_FALSE(rendererAt(back, "Arm")->castShadows());
+}
+
+TEST_F(PhModelComponentTest,
+       WhatIsPutOnAPartFollowsItAndStaysThroughAReimport) {
+  PhNode3d *one = shown();
+  PhNode3d *hand = one->findByPath("Bone0/Bone1");
+  PhNode3d *sword = hand->createChild("Sword");
+  sword->transform().setPosition({0.0f, 0.5f, 0.0f});
+  auto *light = put<PhLightComponent3d>(*hand);
+  const PhRef<PhNode3d> held(hand);
+
+  change(figure("Handle", "Metal"));
+  ASSERT_TRUE(waitFor([&] { return has(one, "Base/Handle"); }));
+  // The same things, on what is that bone now, which is known as before.
+  EXPECT_EQ(one->findByPath("Bone0/Bone1/Sword"), sword);
+  EXPECT_NE(held.get(), nullptr);
+  EXPECT_EQ(held.get(), one->findByPath("Bone0/Bone1"));
+  EXPECT_EQ(light->node(), held.get());
+  EXPECT_FLOAT_EQ(sword->worldMatrix()(1, 3), 1.5f);
+
+  const PhArchive saved = PhScene3dArchive::saveNode(*one);
+  EXPECT_EQ(saved.find("children")->size(), 0u);
+  EXPECT_EQ(saved.find("parts")->find("values"), nullptr);
+  const std::string id = sword->id();
+  scene->rootNode()->takeChild(one);
+  PhNode3d *back =
+      scene->rootNode()->addChild(PhScene3dArchive::createNode(saved));
+  PhNode3d *again = back->findByPath("Bone0/Bone1/Sword");
+  ASSERT_TRUE(again);
+  EXPECT_EQ(again->id(), id);
+  EXPECT_TRUE(
+      back->findByPath("Bone0/Bone1")->getComponent<PhLightComponent3d>());
+  // With its parts put away it is under the model itself.
+  partOf(back)->setShowParts(false);
+  EXPECT_TRUE(phIsListed(*again));
+  EXPECT_EQ(describeSceneObject(*again).parentId, back->id());
+  EXPECT_FALSE(phIsListed(*back->findByPath("Bone0")));
+}
+
+TEST_F(PhModelComponentTest, APartThatIsGoneIsToldOfAndWaitedFor) {
+  PhNode3d *one = shown();
+  PhNode3d *knob = one->findByPath("Base/Knob");
+  knob->transform().setPosition({7.0f, 0.0f, 0.0f});
+  PhNode3d *label = knob->createChild("Label");
+  put<PhLightComponent3d>(*knob);
+
+  change(figure("Handle", "Metal"));
+  ASSERT_TRUE(waitFor([&] { return has(one, "Base/Handle"); }));
+  const auto status = partOf(one)->status();
+  EXPECT_EQ(status.severity, PhSeverity::Warning);
+  EXPECT_NE(status.message.find("Base/Knob"), std::string::npos)
+      << status.message;
+  EXPECT_EQ(label->parent(), one); // there meanwhile
+  EXPECT_FALSE(
+      one->findByPath("Base/Handle")->getComponent<PhLightComponent3d>());
+
+  // Also a scene saved meanwhile has it all.
+  const PhArchive saved = PhScene3dArchive::saveNode(*one);
+  EXPECT_EQ(saved.find("children")->size(), 0u);
+  scene->rootNode()->takeChild(one);
+  PhNode3d *back =
+      scene->rootNode()->addChild(PhScene3dArchive::createNode(saved));
+  EXPECT_EQ(partOf(back)->status().severity, PhSeverity::Warning);
+  EXPECT_TRUE(has(back, "Label"));
+
+  change(figure("Knob", "Metal"));
+  ASSERT_TRUE(waitFor([&] { return has(back, "Base/Knob"); }));
+  EXPECT_EQ(partOf(back)->status().severity, PhSeverity::Ok);
+  EXPECT_FLOAT_EQ(position(back, "Base/Knob").x(), 7.0f);
+  EXPECT_TRUE(has(back, "Base/Knob/Label"));
+  EXPECT_FALSE(has(back, "Label"));
+  EXPECT_TRUE(
+      back->findByPath("Base/Knob")->getComponent<PhLightComponent3d>());
+}
+
+TEST_F(PhModelComponentTest, WhatPlayingDidToAPartIsNoEditOfIt) {
+  PhNode3d *one = shown();
+  one->findByPath("Base")->transform().setPosition({2.0f, 0.0f, 0.0f});
+  const PhArchive before = PhScene3dArchive::saveNode(*one);
+  const PhRef<PhNode3d> bone(one->findByPath("Bone0/Bone1"));
+  const auto lean = [&] {
+    return bone.get() ? std::abs(bone->transform().rotation().z()) : -1.0f;
+  };
+  ASSERT_TRUE(scenes->startScene(scene->id()));
+  ASSERT_TRUE(waitFor([&] { return lean() > 0.05f; }));
+  one->findByPath("Base")->transform().setPosition({9.0f, 0.0f, 0.0f});
+  EXPECT_EQ(*PhScene3dArchive::saveNode(*one).find("parts"),
+            *before.find("parts"));
+  ASSERT_TRUE(scenes->stopScene(scene->id()));
+  ASSERT_TRUE(waitFor([&] { return lean() >= 0.0f && lean() < 1e-5f; }));
+  EXPECT_FLOAT_EQ(position(one, "Base").x(), 2.0f);
+  EXPECT_EQ(PhScene3dArchive::saveNode(*one), before);
+}
+
+TEST_F(PhModelComponentTest, APartIsNeitherNamedNorMovedNorTakenAway) {
+  PhNode3d *one = shown();
+  PhNode3d *base = one->findByPath("Base");
+  PhNode3d *knob = one->findByPath("Base/Knob");
+  EXPECT_TRUE(base->isPropertyLocked("name"));
+  EXPECT_FALSE(base->isPropertyLocked("active"));
+  PhCommandServer commands;
+  commands.execute(std::make_unique<PhDeleteNodeCommand>(knob));
+  commands.execute(std::make_unique<PhMoveNodeCommand>(knob, one, 0));
+  const std::vector<std::string> ids{knob->id()};
+  EXPECT_EQ(phDeleteSceneObjects(*scene, &commands, ids), 0u);
+  PhNode3d *drawn = rendererAt(one, "Base")->node();
+  const size_t count = drawn->componentCount();
+  for (size_t i = 0; i < count; ++i)
+    commands.execute(std::make_unique<PhRemoveComponentCommand>(drawn, i));
+  EXPECT_EQ(one->findByPath("Base/Knob"), knob);
+  EXPECT_EQ(drawn->componentCount(), count);
+  // What a person puts beside them comes after them.
+  auto label = std::make_unique<PhNode3d>();
+  label->setName("Bone0");
+  scene->rootNode()->addChild(std::move(label));
+  PhNode3d *mine = scene->rootNode()->children().back();
+  commands.execute(std::make_unique<PhMoveNodeCommand>(mine, one, 0));
+  EXPECT_EQ(one->children().back(), mine);
+  EXPECT_NE(one->findByPath("Bone0"), mine);
+}
+
+TEST_F(PhModelComponentTest, ACopyOfAPartIsANodeAsAny) {
+  PhNode3d *one = shown();
+  PhCommandServer commands;
+  const std::vector<std::string> ids{one->findByPath("Base")->id()};
+  const std::string text = phCopySceneObjects(*scene, ids);
+  const auto made = phPasteSceneObjects(*scene, &commands, text, {});
+  ASSERT_EQ(made.size(), 1u);
+  PhNode3d *copy = scene->rootNode()->children().back();
+  ASSERT_EQ(copy->id(), made[0]);
+  EXPECT_FALSE(copy->hasFlag(PhNodeFlag::OfModel));
+  EXPECT_FALSE(copy->hasFlag(PhNodeFlag::NotSerializable));
+  ASSERT_TRUE(has(copy, "Knob"));
+  EXPECT_FALSE(copy->findByPath("Knob")->hasFlag(PhNodeFlag::OfModel));
+  EXPECT_TRUE(copy->getComponentInChildren<PhMeshRendererComponent3d>());
+  EXPECT_EQ(PhScene3dArchive::saveNode(*copy).find("children")->size(),
+            one->findByPath("Base")->childCount());
+}
+
+TEST_F(PhModelComponentTest, ACopysReferencesAreToItsOwnParts) {
+  PhNode3d *one = shown();
+  // On the model's own skin's node: what the reference is to is remapped.
+  PhNode3d *label = one->createChild("Label");
+  auto *skin = put<PhSkinComponent3d>(*label);
+  skin->setSkeleton(PhRef<PhNode3d>(one->findByPath("Bone0")));
+  PhCommandServer commands;
+  const std::vector<std::string> ids{one->id()};
+  const auto made = phDuplicateSceneObjects(*scene, &commands, ids);
+  ASSERT_EQ(made.size(), 1u);
+  PhNode3d *copy = scene->rootNode()->children().back();
+  ASSERT_TRUE(has(copy, "Label"));
+  EXPECT_EQ(copy->findByPath("Label")
+                ->getComponent<PhSkinComponent3d>()
+                ->skeleton()
+                .get(),
+            copy->findByPath("Bone0"));
+}
+
+TEST_F(PhModelComponentTest, MadeAsTheFileHasItAndBack) {
+  PhNode3d *one = shown();
+  const auto x = [&](const char *part) { return position(one, part).x(); };
+  one->findByPath("Base")->transform().setPosition({2.0f, 0.0f, 0.0f});
+  one->findByPath("Base/Knob")->transform().setPosition({7.0f, 0.0f, 0.0f});
+  one->findByPath("Base/Knob")->createChild("Label");
+  PhCommandServer commands;
+  commands.execute(
+      std::make_unique<PhResetModelPartsCommand>(one->findByPath("Base/Knob")));
+  EXPECT_FLOAT_EQ(x("Base/Knob"), 3.0f);
+  EXPECT_FLOAT_EQ(x("Base"), 2.0f);
+  EXPECT_TRUE(has(one, "Base/Knob/Label"));
+  commands.execute(std::make_unique<PhResetModelPartsCommand>(one));
+  EXPECT_FLOAT_EQ(x("Base"), 0.0f);
+  EXPECT_FALSE(partOf(one)->isChanged());
+  commands.undo();
+  EXPECT_FLOAT_EQ(x("Base"), 2.0f);
+  EXPECT_FLOAT_EQ(x("Base/Knob"), 3.0f);
+  commands.undo();
+  EXPECT_FLOAT_EQ(x("Base/Knob"), 7.0f);
+  EXPECT_TRUE(has(one, "Base/Knob/Label"));
+}
+
+TEST_F(PhModelComponentTest, UndoStillKnowsAPartAfterAReimport) {
+  PhNode3d *one = shown();
+  PhCommandServer commands;
+  commands.execute(std::make_unique<PhSetPropertyCommand>(
+      one->findByPath("Base"), "active", PhVariant(false)));
+  EXPECT_FALSE(one->findByPath("Base")->isActive());
+  change(figure("Handle", "Metal"));
+  ASSERT_TRUE(waitFor([&] { return has(one, "Base/Handle"); }));
+  EXPECT_FALSE(one->findByPath("Base")->isActive());
+  commands.undo();
+  EXPECT_TRUE(one->findByPath("Base")->isActive());
+  EXPECT_FALSE(partOf(one)->isChanged());
+}
+
+TEST_F(PhModelComponentTest, AMeshSetToNoneStaysNone) {
+  PhNode3d *one = shown();
+  const auto meshOf = [&] {
+    return one->findByPath("Base")->getComponentInChildren<PhMeshComponent3d>();
+  };
+  ASSERT_TRUE(meshOf()->mesh().shared());
+  meshOf()->setMesh({});
+  change(figure("Handle", "Metal"));
+  ASSERT_TRUE(waitFor([&] { return has(one, "Base/Handle"); }));
+  EXPECT_FALSE(meshOf()->mesh().shared());
+}
+
+TEST_F(PhModelComponentTest, UnpackedItKeepsWhatWasMadeOfIt) {
+  PhNode3d *one = shown();
+  one->findByPath("Base")->transform().setPosition({2.0f, 0.0f, 0.0f});
+  one->findByPath("Bone0/Bone1")->createChild("Sword");
+  PhCommandServer commands;
+  commands.execute(std::make_unique<PhDetachPrefabCommand>(one));
+  EXPECT_FALSE(partOf(one));
+  EXPECT_FLOAT_EQ(position(one, "Base").x(), 2.0f);
+  const PhArchive saved = PhScene3dArchive::saveNode(*one);
+  EXPECT_EQ(saved.find("parts"), nullptr);
+  EXPECT_EQ(saved.find("children")->size(), 3u);
+  commands.undo();
+  ASSERT_TRUE(partOf(one));
+  EXPECT_TRUE(phIsListed(*one->findByPath("Base")));
+  EXPECT_FLOAT_EQ(position(one, "Base").x(), 2.0f);
+  EXPECT_TRUE(partOf(one)->isChanged(one->findByPath("Base")));
+  EXPECT_TRUE(has(one, "Bone0/Bone1/Sword"));
+}
+
+TEST_F(PhModelComponentTest, TakenOffAndPutBackItHasAllThatWasOnIt) {
+  PhNode3d *one = shown();
+  one->findByPath("Base")->transform().setPosition({2.0f, 0.0f, 0.0f});
+  one->findByPath("Bone0/Bone1")->createChild("Sword");
+  PhCommandServer commands;
+  commands.execute(std::make_unique<PhRemoveComponentCommand>(
+      one, one->getComponentIndex(partOf(one))));
+  EXPECT_FALSE(has(one, "Base"));
+  EXPECT_TRUE(has(one, "Sword")); // a person's own stays
+  commands.undo();
+  ASSERT_TRUE(has(one, "Base"));
+  EXPECT_FLOAT_EQ(position(one, "Base").x(), 2.0f);
+  EXPECT_TRUE(has(one, "Bone0/Bone1/Sword"));
 }
 
 } // namespace

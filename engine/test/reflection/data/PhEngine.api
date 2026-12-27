@@ -480,6 +480,8 @@ type Command.ReplaceWithGraphCommand : Command
   constructor(node: GraphNode, graph: string)
 type Command.ResetComponentCommand : Command
   constructor(component: Object)
+type Command.ResetModelPartsCommand : Command
+  constructor(node: SceneNode)
 type Command.SetExpressionCommand : Command
   constructor(target: Object, key: string, text: string)
 type Command.SetScanCameraCommand : Command
@@ -5510,6 +5512,7 @@ type Scene.SceneObjectDirectoryEntry
   property kind: string
   property locked: bool
   property name: string
+  property ofModel: bool
   property parentId: string
   property ports: List<SceneObjectPort>
   property properties: Map<string, Variant>
@@ -6632,6 +6635,7 @@ type Scene3d.ModelComponent3d : Component3d
   property materials: Variant
   property model: Ref<SceneContainer3dResource>
   property modelScale: float
+  property showParts: bool
   property status: Diagnostic [readonly]
 type Scene3d.MorphTargetsComponent3d : Component3d
   constructor()
@@ -8375,7 +8379,7 @@ enum Collect: Groups=0 Latest=1
 enum CollisionShapeType: Box=0 Sphere=1 Capsule=2 Cylinder=3 Ellipsoid=4 Plane=5 ConvexHull=6 TriangleMesh=7 HeightField=8
 enum ColorMode: Attribute=0 Constant=1 Intensity=2 Height=3
 enum CompareOperation: Greater=0 Less=1 GreaterEqual=2 LessEqual=3 Equal=4 NotEqual=5 ApproximatelyEqual=6 ApproximatelyNotEqual=7
-enum ComponentFlag [flags]: EditorOnly=1 OfModel=2
+enum ComponentFlag [flags]: EditorOnly=1 OfModel=2 Hidden=4
 enum ContainerType: Sequential=0 Associative=1 Set=2
 enum ConversationStoreKind: Memory=0 File=1 Database=2
 enum CopyBodyShape: Box=0 Sphere=1 Hull=2
@@ -8479,7 +8483,7 @@ enum MovieRenderState: Waiting=0 Rendering=1 Done=2 Stopped=3 Failed=4
 enum MsaaMode: Auto=0 Off=1 X2=2 X4=3 X8=4
 enum MusicalScale: Chromatic=0 Major=1 Minor=2 HarmonicMinor=3 Dorian=4 Mixolydian=5 MajorPentatonic=6 MinorPentatonic=7 Blues=8 WholeTone=9 Music=10
 enum NavigationState: Idle=0 Waiting=1 Going=2 Arrived=3 NoPath=4
-enum NodeFlag [flags]: EditorOnly=1 HiddenInHierarchy=2 NotSerializable=4 NotSelectable=8 OfPrefab=16
+enum NodeFlag [flags]: EditorOnly=1 HiddenInHierarchy=2 NotSerializable=4 NotSelectable=8 OfPrefab=16 OfModel=32
 enum NoiseType: White=0 Value=1 Perlin=2 Cellular=3
 enum OAuth2Grant: AuthorizationCode=0 ClientCredentials=1
 enum OAuth2Provider: Custom=0 Google=1 Microsoft=2

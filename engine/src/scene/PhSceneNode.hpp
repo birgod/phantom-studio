@@ -30,6 +30,10 @@ enum class PhNodeFlag : uint32_t {
   // model that is (PhPartHolder): drawn and played as any, and neither the
   // scene's to save nor a person's to pick -- the node the prefab is on is.
   OfPrefab = 1u << 4,
+  // One of the nodes a model used as one part is made of (PhModelComponent3d),
+  // whether a person is shown those or not: what is another on it than in the
+  // file is saved with the model, and its name and its place are the file's.
+  OfModel = 1u << 5,
 };
 
 /**
@@ -104,6 +108,9 @@ protected:
   bool isTakingPart() const override { return isActiveInHierarchy(); }
 
   void adoptChildNode(std::unique_ptr<PhSceneNode> child, size_t index);
+  // What a model made on a node comes before what a person puts there: a path
+  // in the model finds the first of a name.
+  size_t indexFor(const PhSceneNode &child, size_t index) const;
   // The components of exactly `type`, in node order; null when none.
   const std::vector<PhComponent *> *
   componentsOfExactType(std::type_index type) const;
@@ -402,7 +409,7 @@ inline bool phIsListed(const PhSceneNode &node) {
 // What a pick that lands on `node` is of: the node itself, or the one that the
 // prefab it is made from is on.
 template <typename Node> Node *phPickedAs(Node *node) {
-  while (node && node->hasFlag(PhNodeFlag::OfPrefab) && node->parent())
-    node = node->parent();
+  while (node && node->hasFlag(PhNodeFlag::OfPrefab) && node->parentNode())
+    node = static_cast<Node *>(node->parentNode());
   return node;
 }

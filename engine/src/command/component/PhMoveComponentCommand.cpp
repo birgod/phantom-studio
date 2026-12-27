@@ -9,6 +9,8 @@ PhMoveComponentCommand::PhMoveComponentCommand(PhSceneNode *node, size_t from,
     : _nodeRef(node), _from(from), _to(to) {
   if (node && from < node->componentCount())
     _component = node->nodeComponentShared(from);
+  if (_component && _component->hasFlag(PhComponentFlag::OfModel))
+    _component.reset();
 }
 
 void PhMoveComponentCommand::execute() {

@@ -13,6 +13,7 @@
 #include "resource/PhResourceServer.hpp"
 #include "scene/PhAbsentComponent.hpp"
 #include "scene/PhComponent.hpp"
+#include "scene/PhPartHolder.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneNode.hpp"
 #include "serialization/PhAbsentValues.hpp"
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <unordered_set>
 
 PhArchiveRefResolver
 PhSceneNodeArchive::resolver(PhResourceServer *rs, PhAssetServer *as,
@@ -179,9 +181,36 @@ void addComponents(PhSceneNode &node, const PhArchive *comps,
   node.setAbsentComponents(std::move(absent));
 }
 
-void restoreNode(PhSceneNode &node, const PhArchive &archive,
-                 const PhArchiveRefResolver &refs,
-                 const PhSceneNodeArchive::NodeFactory &make) {
+// The strings in it, and the names of objects in the expressions among them
+// ("@[id].value").
+void collectNames(const PhArchive &archive,
+                  std::unordered_set<std::string> &names) {
+  if (archive.isString()) {
+    const std::string text = archive.asString();
+    names.insert(text);
+    for (size_t at = text.find("@["); at != std::string::npos;
+         at = text.find("@[", at + 2))
+      if (const size_t end = text.find(']', at); end != std::string::npos)
+        names.insert(text.substr(at + 2, end - at - 2));
+  } else if (archive.isObject()) {
+    for (const auto &member : archive.members())
+      collectNames(member.second, names);
+  } else if (archive.isArray()) {
+    for (const PhArchive &element : archive.elements())
+      collectNames(element, names);
+  }
+}
+
+bool isSavedChild(const PhSceneNode &child) {
+  return !child.hasFlag(PhNodeFlag::NotSerializable);
+}
+
+} // namespace
+
+void PhSceneNodeArchive::restoreNode(PhSceneNode &node,
+                                     const PhArchive &archive,
+                                     const PhArchiveRefResolver &refs,
+                                     const NodeFactory &make) {
   if (PhTypeInfo *type = node.typeInfo())
     PhReflectionArchive::load(&node, type, archive, &refs);
 
@@ -191,7 +220,7 @@ void restoreNode(PhSceneNode &node, const PhArchive &archive,
   // delete them.
   std::map<std::string, PhComponent *> existing;
   for (auto *c : node.nodeComponents())
-    if (c && phIsListed(*c) && c->typeInfo())
+    if (c && phIsSaved(*c) && c->typeInfo())
       existing[c->id()] = c;
 
   addComponents(
@@ -213,11 +242,10 @@ void restoreNode(PhSceneNode &node, const PhArchive &archive,
   for (auto &[id, stale] : existing)
     node.removeComponent(stale);
 
-  PhSceneNodeArchive::restoreChildren(node, archive.find("children"), refs,
-                                      make);
+  if (auto *holder = PhPartHolder::of(node))
+    holder->loadParts(archive.find("parts"), refs);
+  restoreChildren(node, archive.find("children"), refs, make);
 }
-
-} // namespace
 
 PhArchive PhSceneNodeArchive::saveNode(const PhSceneNode &node,
                                        const PhArchiveRefResolver &refs) {
@@ -226,10 +254,15 @@ PhArchive PhSceneNodeArchive::saveNode(const PhSceneNode &node,
                            const_cast<PhSceneNode *>(&node), type, &refs)
                      : PhArchive::object();
   node.writeSavedState(n, refs);
+  // One a model made, saved by itself, is a node as any.
+  const bool isPart = node.hasFlag(PhNodeFlag::OfModel);
+  if (isPart)
+    n["flags"] = 0;
+  const auto *holder = PhPartHolder::of(node);
 
   PhArchive comps = PhArchive::array();
   for (auto *c : node.nodeComponents()) {
-    if (!phIsListed(*c))
+    if (isPart ? c->hasFlag(PhComponentFlag::EditorOnly) : !phIsSaved(*c))
       continue;
     if (PhTypeInfo *ct = c->typeInfo())
       comps.push(PhReflectionArchive::save(c, ct, &refs));
@@ -244,12 +277,42 @@ PhArchive PhSceneNodeArchive::saveNode(const PhSceneNode &node,
   }
   n["components"] = std::move(comps);
 
+  if (holder)
+    if (PhArchive parts = holder->saveParts(refs); !parts.isNull())
+      n["parts"] = std::move(parts);
+
   PhArchive children = PhArchive::array();
   for (auto *child : node.childNodes())
-    if (child && !child->hasFlag(PhNodeFlag::NotSerializable))
+    if (child &&
+        (isSavedChild(*child) ||
+         (isPart && child->hasFlag(PhNodeFlag::OfModel))) &&
+        !(holder && holder->savesNode(*child)))
       children.push(saveNode(*child, refs));
   n["children"] = std::move(children);
   return n;
+}
+
+PhArchive PhSceneNodeArchive::saveForCopy(const PhSceneNode &node,
+                                          const PhArchiveRefResolver &refs) {
+  PhArchive saved = saveNode(node, refs);
+  std::unordered_set<std::string> names;
+  collectNames(saved, names);
+  PhArchive made = PhArchive::array();
+  const std::function<void(const PhSceneNode &)> walk =
+      [&](const PhSceneNode &each) {
+        for (PhComponent *component : each.nodeComponents())
+          if (const auto *holder = dynamic_cast<PhPartHolder *>(component))
+            for (const auto &[place, id] : holder->madePlaces())
+              if (names.contains(id))
+                made.push(PhArchive::object(
+                    {{"of", component->id()}, {"place", place}, {"was", id}}));
+        for (const PhSceneNode *child : each.childNodes())
+          walk(*child);
+      };
+  walk(node);
+  if (!made.empty())
+    saved[PhIdRemap::kMadeIds] = std::move(made);
+  return saved;
 }
 
 std::unique_ptr<PhSceneNode>
@@ -264,6 +327,9 @@ PhSceneNodeArchive::createNode(const PhArchive &node,
 
   addComponents(*n, node.find("components"), refs,
                 [](const PhArchive &) { return false; });
+  // Made here already, for what in the scene names one of its parts to find it.
+  if (auto *holder = PhPartHolder::of(*n))
+    holder->loadParts(node.find("parts"), refs);
 
   if (const PhArchive *ch = node.find("children"); ch && ch->isArray())
     for (const auto &elem : ch->elements())
@@ -276,9 +342,10 @@ void PhSceneNodeArchive::restoreChildren(PhSceneNode &parent,
                                          const PhArchive *children,
                                          const PhArchiveRefResolver &refs,
                                          const NodeFactory &make) {
+  const auto *holder = PhPartHolder::of(parent);
   std::map<std::string, PhSceneNode *> existing;
   for (auto *child : parent.childNodes())
-    if (child && !child->hasFlag(PhNodeFlag::NotSerializable))
+    if (child && isSavedChild(*child) && !(holder && holder->savesNode(*child)))
       existing[child->id()] = child;
 
   if (children && children->isArray())
@@ -367,7 +434,7 @@ PhArchive::Format PhSceneNodeArchive::fileFormat(const std::string &path) {
 
 bool PhSceneNodeArchive::savePrefab(const PhSceneNode &node,
                                     const std::string &path) {
-  return PhArchiveFile::write(path, saveNode(node, resolver()),
+  return PhArchiveFile::write(path, saveForCopy(node, resolver()),
                               fileFormat(path));
 }
 
@@ -403,7 +470,7 @@ PhArchive PhSceneNodeArchive::saveScene(const PhScene &scene,
 
   PhArchive nodes = PhArchive::array();
   for (auto *child : root.childNodes())
-    if (child && !child->hasFlag(PhNodeFlag::NotSerializable))
+    if (child && isSavedChild(*child))
       nodes.push(saveNode(*child, refs));
   archive["nodes"] = std::move(nodes);
   return archive;

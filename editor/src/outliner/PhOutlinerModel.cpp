@@ -9,6 +9,7 @@
 #include <command/PhCommandServer.hpp>
 #include <command/component/PhAddComponentCommand.hpp>
 #include <command/component/PhDetachPrefabCommand.hpp>
+#include <command/component/PhResetModelPartsCommand.hpp>
 #include <command/graph/PhAddGraphNodeCommand.hpp>
 #include <command/node/PhConvertToShapesCommand.hpp>
 #include <command/node/PhInsertNodeCommand.hpp>
@@ -29,6 +30,7 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dArchive.hpp>
 #include <scene/3d/components/PhCameraControllerComponent3d.hpp>
+#include <scene/3d/components/PhModelComponent3d.hpp>
 #include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
 #include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
 #include <scene/PhComponent.hpp>
@@ -194,12 +196,9 @@ PhPrefabUse *prefabOf(const PhSceneNode &node) {
   return around && around->isEditing() ? around : nullptr;
 }
 
-// Whether what is on the node is made from something else than the scene, a
-// model's file.
-bool isOnePart(const PhSceneNode &node) {
-  return std::ranges::any_of(node.nodeComponents(), [](auto *component) {
-    return dynamic_cast<PhPartHolder *>(component);
-  });
+// The model used as one part that is on the node; null for none.
+PhModelComponent3d *modelOn(const PhSceneNode &node) {
+  return dynamic_cast<PhModelComponent3d *>(PhPartHolder::of(node));
 }
 
 bool runtimeIsDescendantOf(PhSceneNode *node, PhSceneNode *ancestor) {
@@ -393,9 +392,13 @@ QVariant PhOutlinerModel::data(const QModelIndex &index, int role) const {
     return !_activeSceneId.empty() ? item->sceneId == _activeSceneId
                                    : item->sceneName == _activeSceneName;
   case MovableRole:
-    return item->kind == ItemKind::Node && !item->lockedInHierarchy;
+    return item->kind == ItemKind::Node && !item->lockedInHierarchy &&
+           !item->ofModel;
   case EditableRole:
-    return item->kind != ItemKind::Scene && !item->lockedInHierarchy;
+    return item->kind != ItemKind::Scene && !item->lockedInHierarchy &&
+           !item->ofModel;
+  case OfModelRole:
+    return item->ofModel;
   case LockedRole:
     return item->locked;
   case LockedInHierarchyRole:
@@ -476,6 +479,8 @@ bool PhOutlinerModel::setData(const QModelIndex &index, const QVariant &value,
     return false;
 
   if (role == Qt::EditRole || role == NameRole) {
+    if (item->ofModel)
+      return false;
     // Confirming a name unchanged (Enter in the rename a new node opens with)
     // is not an edit: it would leave an empty step in the undo history.
     if (value.toString() == item->displayName)
@@ -501,7 +506,8 @@ Qt::ItemFlags PhOutlinerModel::flags(const QModelIndex &index) const {
   if (!item)
     return Qt::NoItemFlags;
   auto flags = Qt::ItemIsEnabled | Qt::ItemIsSelectable;
-  if (item->kind != ItemKind::Scene && !item->lockedInHierarchy)
+  if (item->kind != ItemKind::Scene && !item->lockedInHierarchy &&
+      !item->ofModel)
     flags |= Qt::ItemIsEditable;
   return flags;
 }
@@ -518,6 +524,7 @@ QHash<int, QByteArray> PhOutlinerModel::roleNames() const {
           {ActiveSceneRole, "activeScene"},
           {MovableRole, "movable"},
           {EditableRole, "editable"},
+          {OfModelRole, "ofModel"},
           {LockedRole, "locked"},
           {LockedInHierarchyRole, "lockedInHierarchy"},
           {StableKeyRole, "stableKey"},
@@ -1011,10 +1018,32 @@ QString PhOutlinerModel::prefabState(const QModelIndex &index) const {
           if (const auto *node = findSceneNodeById<PhSceneNode>(scene, id))
             if (const PhPrefabUse *use = prefabOf(*node))
               state = use->isEditing() ? "editing" : "linked";
-            else if (isOnePart(*node))
-              state = "model";
+            else if (const auto *model = modelOn(*node))
+              state = model->showParts() ? "modelShown" : "model";
+            else if (PhModelComponent3d::of(*node))
+              state = "modelPart";
         });
   return state;
+}
+
+bool PhOutlinerModel::isModelChanged(const QModelIndex &index) const {
+  auto *item = itemFromIndex(index);
+  const auto runtime = item && item->kind == ItemKind::Node
+                           ? runtimeForSceneId(sceneIdForItem(item))
+                           : nullptr;
+  bool isChanged = false;
+  if (runtime)
+    runtime->runTaskSync(
+        [&, id = item->objectId.toStdString()](PhScene &scene) {
+          const auto *node = findSceneNodeById<PhSceneNode>(scene, id);
+          if (!node)
+            return;
+          if (const auto *model = modelOn(*node))
+            isChanged = model->isChanged();
+          else if (const auto *around = PhModelComponent3d::of(*node))
+            isChanged = around->isChanged(node);
+        });
+  return isChanged;
 }
 
 void PhOutlinerModel::offerAsPart(const QModelIndex &index) {
@@ -1134,7 +1163,26 @@ void PhOutlinerModel::changePrefab(const QModelIndex &index,
       [cs = _cs, action, id = item->objectId.toStdString()](PhScene &scene) {
         auto *node = findSceneNodeById<PhSceneNode>(scene, id);
         PhPrefabUse *use = node ? prefabOf(*node) : nullptr;
-        if (!use && (!node || action != "detach" || !isOnePart(*node)))
+        if (!node)
+          return;
+        const auto run = [cs](std::unique_ptr<PhCommand> command) {
+          if (cs)
+            cs->execute(std::move(command));
+          else
+            command->execute();
+        };
+        auto *model = modelOn(*node);
+        if (action == "reset") {
+          run(std::make_unique<PhResetModelPartsCommand>(node));
+          return;
+        }
+        if (action == "show" || action == "hide") {
+          if (model)
+            run(std::make_unique<PhSetPropertyCommand>(
+                model, "showParts", PhVariant(action == "show")));
+          return;
+        }
+        if (!use && (action != "detach" || !model))
           return;
         if (use && use->isEditing()) {
           if (action == "save")
@@ -1144,11 +1192,7 @@ void PhOutlinerModel::changePrefab(const QModelIndex &index,
         } else if (action == "edit") {
           use->setEditing(true);
         } else if (action == "detach") {
-          auto detach = std::make_unique<PhDetachPrefabCommand>(node);
-          if (cs)
-            cs->execute(std::move(detach));
-          else
-            detach->execute();
+          run(std::make_unique<PhDetachPrefabCommand>(node));
         }
       },
       true);
@@ -1349,7 +1393,7 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
   // locked one, and the parent itself or anything above it.
   auto targets = operationTargets(index);
   std::erase_if(targets, [parentItem](const Item *target) {
-    if (target->lockedInHierarchy)
+    if (target->lockedInHierarchy || target->ofModel)
       return true;
     for (auto *current = parentItem; current; current = current->parent)
       if (current == target)
@@ -1435,7 +1479,8 @@ bool PhOutlinerModel::canCreateChild(const QModelIndex &index) const {
 
 bool PhOutlinerModel::canDelete(const QModelIndex &index) const {
   auto *item = itemFromIndex(index);
-  return item && item->kind != ItemKind::Scene && !item->lockedInHierarchy;
+  return item && item->kind != ItemKind::Scene && !item->lockedInHierarchy &&
+         !item->ofModel;
 }
 
 bool PhOutlinerModel::canSavePrefab(const QModelIndex &index) const {
@@ -1858,6 +1903,7 @@ void PhOutlinerModel::reconcileChildren(
     kept->active = want->active;
     kept->locked = want->locked;
     kept->lockedInHierarchy = want->lockedInHierarchy;
+    kept->ofModel = want->ofModel;
     kept->sceneId = want->sceneId;
     reconcileChildren(kept, want->children, scratch);
   }
@@ -2004,7 +2050,7 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
   auto *item = itemFromIndex(index);
   const bool isScene = item && item->kind == ItemKind::Scene;
 
-  if (item) {
+  if (item && !item->ofModel) {
     if (!menu.isEmpty())
       menu.addSeparator();
     menu.addAction(tr("Rename"), this, [this, rowNow] {
@@ -2079,8 +2125,16 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
     if (state == "linked") {
       offer(tr("Edit Prefab"), "edit");
       offer(tr("Detach from Prefab"), "detach");
-    } else if (state == "model") {
-      offer(tr("Unpack Model"), "detach");
+    } else if (state.startsWith("model")) {
+      const bool isPart = state == "modelPart";
+      if (!isPart)
+        state == "model" ? offer(tr("Show the Model's Parts"), "show")
+                         : offer(tr("Hide the Model's Parts"), "hide");
+      if (isModelChanged(index))
+        offer(isPart ? tr("Reset to the Model") : tr("Reset All Parts"),
+              "reset");
+      if (!isPart)
+        offer(tr("Unpack Model"), "detach");
     } else {
       offer(tr("Save Prefab"), "save");
       offer(tr("Discard Changes to Prefab"), "discard");
@@ -2507,6 +2561,7 @@ void PhOutlinerModel::applyObjectDirectory(
   item->tag = QString::fromStdString(entry->tag);
   item->locked = entry->locked;
   item->lockedInHierarchy = entry->lockedInHierarchy;
+  item->ofModel = entry->ofModel;
 }
 
 void PhOutlinerModel::refreshItemDirectory() {
@@ -2564,8 +2619,8 @@ void PhOutlinerModel::emitDataChangedForVisible() {
                        {Qt::DisplayRole, NameRole, ActiveRole, TagRole,
                         ItemKindRole, ObjectTypeRole, SceneTypeRole,
                         SceneStateRole, ActiveSceneRole, MovableRole,
-                        EditableRole, LockedRole, LockedInHierarchyRole,
-                        StableKeyRole, SelectedRole});
+                        EditableRole, OfModelRole, LockedRole,
+                        LockedInHierarchyRole, StableKeyRole, SelectedRole});
     for (int row = 0; row < count; ++row)
       self(self, index(row, 0, parent));
   };

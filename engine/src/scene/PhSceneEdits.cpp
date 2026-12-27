@@ -114,8 +114,15 @@ std::string groupIdOf(const PhGraphNode &node) {
 // A graph copy lands beside its original rather than exactly on top of it.
 const PhVector2f kGraphCopyOffset{24.0f, 24.0f};
 
-// True when it is gone: a node the command could not take stays.
+// True when it is gone: a node the command could not take stays, and so does
+// one that a model is made of.
 bool deleteNode(PhCommandServer *commands, PhSceneNode *node) {
+  if (node->hasFlag(PhNodeFlag::OfModel)) {
+    PH_LOG_WARN("'{}' is a part of a model and stays there: switch it off to "
+                "do without it",
+                node->name());
+    return false;
+  }
   if (commands) {
     const PhRef<PhSceneNode> ref(node);
     commands->execute(std::make_unique<PhDeleteNodeCommand>(node));
@@ -247,7 +254,7 @@ addGraphCopies(PhGraph &graph, PhCommandServer *commands, const PhArchive &doc,
 
 // One node of any kind, with everything under it, as an archive and back.
 PhArchive saveSubtree(const PhSceneNode &node) {
-  return PhSceneNodeArchive::saveNode(node, PhSceneNodeArchive::resolver());
+  return PhSceneNodeArchive::saveForCopy(node, PhSceneNodeArchive::resolver());
 }
 
 // Copies `archive` into `parent` as its child at `index`, as a node of the

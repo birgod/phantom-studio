@@ -27,6 +27,9 @@ struct PhObject::Impl {
   // What a PhRef watches this object by. Shared with every reference, so it
   // outlives the object and reads null after it.
   std::shared_ptr<PhObjectCell> self;
+  // Those of the objects it was put in the place of (takeRefsOf), as long as
+  // something refers to them.
+  std::vector<std::shared_ptr<PhObjectCell>> before;
   // Null until something scripts this object, which is nearly always.
   std::unique_ptr<PhObjectScript> script;
   // Shared, not unique: that one would need the type to delete it.
@@ -45,7 +48,7 @@ PhObject::PhObject(std::string id) : _impl(std::make_unique<Impl>()) {
 
 PhObject::~PhObject() {
   PhObjectRegistry::remove(*_impl->self);
-  _impl->self->where.store(nullptr, std::memory_order_release);
+  invalidateRefs();
 }
 
 std::shared_ptr<const PhObjectCell> PhObject::_selfCell() const {
@@ -54,6 +57,8 @@ std::shared_ptr<const PhObjectCell> PhObject::_selfCell() const {
 
 void PhObject::setAffinity(const void *owner) {
   _impl->self->affinity.store(owner, std::memory_order_release);
+  for (const auto &cell : _impl->before)
+    cell->affinity.store(owner, std::memory_order_release);
 }
 
 const void *PhObject::affinity() const {
@@ -62,6 +67,26 @@ const void *PhObject::affinity() const {
 
 void PhObject::invalidateRefs() {
   _impl->self->where.store(nullptr, std::memory_order_release);
+  for (const auto &cell : _impl->before)
+    cell->where.store(nullptr, std::memory_order_release);
+}
+
+void PhObject::takeRefsOf(PhObject &before) {
+  if (&before == this)
+    return;
+  auto cells = std::exchange(before._impl->before, {});
+  PhObjectRegistry::remove(*before._impl->self);
+  cells.push_back(std::exchange(before._impl->self,
+                                std::make_shared<PhObjectCell>(before.id())));
+  for (auto &cell : cells) {
+    if (cell.use_count() == 1)
+      continue; // nothing refers to it any more
+    if (cell->id() != id())
+      cell->setId(id());
+    cell->affinity.store(affinity(), std::memory_order_release);
+    cell->where.store(this, std::memory_order_release);
+    _impl->before.push_back(std::move(cell));
+  }
 }
 
 const std::string &PhObject::id() const { return _impl->self->id(); }
@@ -70,6 +95,8 @@ void PhObject::setId(std::string id) {
   if (_impl->self->id() == id)
     return;
   PhObjectRegistry::remove(*_impl->self);
+  for (const auto &cell : _impl->before)
+    cell->setId(id);
   _impl->self->setId(std::move(id));
   PhObjectRegistry::add(_impl->self);
   notifyPropertyChanged("id");

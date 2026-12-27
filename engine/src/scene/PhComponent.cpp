@@ -73,5 +73,6 @@ PH_REGISTRATION {
       .module("Scene")
       .flags()
       .value("EditorOnly", PhComponentFlag::EditorOnly)
-      .value("OfModel", PhComponentFlag::OfModel);
+      .value("OfModel", PhComponentFlag::OfModel)
+      .value("Hidden", PhComponentFlag::Hidden);
 }

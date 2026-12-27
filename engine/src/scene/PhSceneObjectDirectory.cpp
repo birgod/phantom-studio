@@ -338,8 +338,10 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
     entry.transformLocked = node->isTransformLocked();
     if (const auto *layer = dynamic_cast<const PhLayer *>(node))
       entry.decidedProperties = layer->placedProperties();
+    // What is on a part of a model that is not shown is shown under the model.
     if (auto *parent = node->parentNode())
-      entry.parentId = parent->id();
+      entry.parentId = (phIsListed(*node) ? phPickedAs(parent) : parent)->id();
+    entry.ofModel = node->hasFlag(PhNodeFlag::OfModel);
     entry.active = ownSwitch(object, "active", node->isActive());
     entry.tag = node->tag();
     entry.siblingIndex = siblingIndexOf(node);
@@ -356,6 +358,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
     entry.active = ownSwitch(object, "enabled", component->isEnabled());
     entry.siblingIndex = componentIndexOf(component);
     entry.hiddenInHierarchy = !phIsListed(*component);
+    entry.ofModel = component->hasFlag(PhComponentFlag::OfModel);
   } else if (auto *node = dynamic_cast<const PhGraphNode *>(&object)) {
     entry.objectKind = PhSceneObjectKind::GraphNode;
     // Groups nest their sub-graph: report the owning group so the outliner
@@ -441,6 +444,7 @@ PH_REGISTRATION {
       .property("tag", &PhSceneObjectDirectoryEntry::tag)
       .property("siblingIndex", &PhSceneObjectDirectoryEntry::siblingIndex)
       .property("active", &PhSceneObjectDirectoryEntry::active)
+      .property("ofModel", &PhSceneObjectDirectoryEntry::ofModel)
       .property("locked", &PhSceneObjectDirectoryEntry::locked)
       .property("transformLocked",
                 &PhSceneObjectDirectoryEntry::transformLocked)

@@ -913,6 +913,7 @@ private:
   QString _nodeTagSnapshot;
   QString _nodeTypeNameSnapshot; // the node's reflected type ("Node3d")
   bool _nodeActiveSnapshot = false;
+  bool _nodeOfModelSnapshot = false;    // named by a model's file
   bool _nodeLockedSnapshot = false;     // effective
   bool _nodeSelfLockedSnapshot = false; // own flag
   bool _nodeTransformLockedSnapshot = false;

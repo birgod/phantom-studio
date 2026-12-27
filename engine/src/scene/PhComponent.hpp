@@ -14,9 +14,13 @@ class PhSceneNode;
 // from the inspector.
 enum class PhComponentFlag : uint32_t {
   EditorOnly = 1u << 0,
-  // Made from the model on this node (PhModelComponent3d): drawn and played as
-  // any, and neither the scene's to save nor a person's to edit.
+  // Made from a model used as one part (PhModelComponent3d): drawn and played
+  // as any, and not the scene's to save; what is another on it than in the file
+  // is saved with the model.
   OfModel = 1u << 1,
+  // Not shown to a person among those of its node: what a model has on the
+  // node it is on, while its parts are not shown.
+  Hidden = 1u << 2,
 };
 
 /**
@@ -93,9 +97,13 @@ protected:
   void onEnabledChanged(bool enabled) override;
 };
 
-// Whether the component is the scene's own: saved with it, and shown to a
-// person among those of its node.
+// Whether a person sees the component among those of its node.
 inline bool phIsListed(const PhComponent &component) {
+  return !component.hasFlag(PhComponentFlag::EditorOnly) &&
+         !component.hasFlag(PhComponentFlag::Hidden);
+}
+// Whether it is the scene's own, saved with the node it is on.
+inline bool phIsSaved(const PhComponent &component) {
   return !component.hasFlag(PhComponentFlag::EditorOnly) &&
          !component.hasFlag(PhComponentFlag::OfModel);
 }

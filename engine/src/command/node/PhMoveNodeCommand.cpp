@@ -31,6 +31,11 @@ PhMoveNodeCommand::PhMoveNodeCommand(PhSceneNode *node, PhSceneNode *newParent,
     : _nodeRef(node), _newParentRef(newParent), _newIndex(newIndex) {
   if (!node)
     return;
+  // One a model is made of stays where its file has it.
+  if (node->hasFlag(PhNodeFlag::OfModel)) {
+    _nodeRef.reset();
+    return;
+  }
   if (auto *oldParent = node->parentNode()) {
     _oldParentRef = PhRef<PhSceneNode>(oldParent);
     for (size_t i = 0; i < oldParent->childCount(); ++i)

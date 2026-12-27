@@ -172,6 +172,7 @@ struct PhNodeSnapshot {
   bool locked = false;     // effective (self or ancestor)
   bool selfLocked = false; // this node's own lock flag
   bool transformLocked = false;
+  bool ofModel = false; // its name is a model's file's
   QVariantList transformRows;
   QVariantList components;
   // Kept for plugins that are not loaded (absentComponentCard).
@@ -819,6 +820,7 @@ bool PhPropertyModel::hasShapeOf(const PhNodeSnapshot &now) const {
          (_nodeLockPending || (now.locked == _nodeLockedSnapshot &&
                                now.selfLocked == _nodeSelfLockedSnapshot)) &&
          now.transformLocked == _nodeTransformLockedSnapshot &&
+         now.ofModel == _nodeOfModelSnapshot &&
          now.absentComponents == _absentComponentsSnapshot &&
          namesOfRows(now.transformRows) ==
              namesOfRows(_transformRowsSnapshot) &&
@@ -1205,6 +1207,7 @@ void PhPropertyModel::refreshNodeSnapshot(bool emitChanged) {
     _nodeLockedSnapshot = false;
     _nodeSelfLockedSnapshot = false;
     _nodeTransformLockedSnapshot = false;
+    _nodeOfModelSnapshot = false;
     _transformRowsSnapshot.clear();
     _componentsSnapshot.clear();
     _absentComponentsSnapshot.clear();
@@ -1230,6 +1233,7 @@ void PhPropertyModel::refreshNodeSnapshot(bool emitChanged) {
     _nodeLockedSnapshot = snapshot.locked;
     _nodeSelfLockedSnapshot = snapshot.selfLocked;
     _nodeTransformLockedSnapshot = snapshot.transformLocked;
+    _nodeOfModelSnapshot = snapshot.ofModel;
     _transformRowsSnapshot = std::move(snapshot.transformRows);
     _componentsSnapshot = std::move(snapshot.components);
     // Of several nodes the panel shows what they share; these are one node's.
@@ -2749,6 +2753,7 @@ bool PhPropertyModel::headerNameEditable() const {
     return false;
   switch (headerKind()) {
   case HeaderKind::Node:
+    return !_nodeOfModelSnapshot;
   case HeaderKind::Object:
     return true;
   case HeaderKind::Resource:
@@ -5692,9 +5697,10 @@ void phFillScriptSlot(QVariantMap &m, const PhObject *object) {
 
 // What a component's card shows besides its rows: its two switches, what its
 // type says it is for (the title's tooltip), and whether a new one can be made
-// to reset it to.
+// to reset it to. One of a model's (ofModel) is what its file has it be.
 void phFillCardState(QVariantMap &m, const std::string &id,
-                     const std::string &typeName, bool enabled, bool locked) {
+                     const std::string &typeName, bool enabled, bool locked,
+                     bool ofModel) {
   m["componentId"] = QString::fromStdString(id);
   m["enabled"] = enabled;
   m["locked"] = locked;
@@ -5702,7 +5708,8 @@ void phFillCardState(QVariantMap &m, const std::string &id,
   m["description"] =
       type ? QString::fromStdString(type->meta(PhMeta::Description))
            : QString();
-  m["canReset"] = type && type->constructorCount() > 0;
+  m["ofModel"] = ofModel;
+  m["canReset"] = !ofModel && type && type->constructorCount() > 0;
   QVariantList actions;
   for (const PhTypeInfo *each :
        type ? type->lineage() : std::vector<const PhTypeInfo *>())
@@ -5766,7 +5773,8 @@ QVariantList buildComponentSnapshot(PhSceneNode *node) {
     m["typeName"] =
         typeInfo ? QString::fromStdString(typeInfo->name()) : QString();
     phFillCardState(m, comp->id(), typeInfo ? typeInfo->name() : std::string(),
-                    comp->isEnabled(), comp->isLocked());
+                    comp->isEnabled(), comp->isLocked(),
+                    comp->hasFlag(PhComponentFlag::OfModel));
     m["type"] =
         typeInfo ? phDisplayTypeName(QString::fromStdString(typeInfo->name()))
                  : QString("Unknown");
@@ -5794,8 +5802,8 @@ QVariantList buildComponentSnapshot(const PhSceneObjectDirectory &directory,
     m["index"] =
         entry->siblingIndex >= 0 ? entry->siblingIndex : static_cast<int>(i);
     m["typeName"] = QString::fromStdString(entry->typeName);
-    phFillCardState(m, entry->id, entry->typeName, entry->active,
-                    entry->locked);
+    phFillCardState(m, entry->id, entry->typeName, entry->active, entry->locked,
+                    entry->ofModel);
     m["type"] =
         entry->typeName.empty()
             ? QString("Unknown")
@@ -5895,6 +5903,7 @@ PhNodeSnapshot buildNodeSnapshot(PhSceneNode *node) {
   snapshot.locked = node->isLockedInHierarchy();
   snapshot.selfLocked = node->isLocked();
   snapshot.transformLocked = node->isTransformLocked();
+  snapshot.ofModel = node->hasFlag(PhNodeFlag::OfModel);
   QVariantList rows;
   for (PhTypeInfo *kind : nodeKindChain(type))
     rows.append(phReflectedPropertiesFor(type->castTo(node, kind), kind));
@@ -5924,6 +5933,7 @@ buildNodeSnapshot(const PhSceneObjectDirectory &directory,
   snapshot.locked = entry->lockedInHierarchy;
   snapshot.selfLocked = entry->locked;
   snapshot.transformLocked = entry->transformLocked;
+  snapshot.ofModel = entry->ofModel;
   auto *type = PhTypeRegistry::findType(entry->typeName);
   QVariantList rows;
   for (PhTypeInfo *kind : nodeKindChain(type))
@@ -6194,7 +6204,8 @@ void PhPropertyModel::removeFromSelection(int index) {
         if (!active || componentIndex >= active->componentCount())
           return;
         auto *removed = active->nodeComponents()[componentIndex];
-        if (removed->isLockedInHierarchy())
+        if (removed->isLockedInHierarchy() ||
+            removed->hasFlag(PhComponentFlag::OfModel))
           return;
         const PhTypeInfo *type = removed->typeInfo();
         std::vector<std::pair<PhSceneNode *, size_t>> removals{
@@ -6206,8 +6217,9 @@ void PhPropertyModel::removeFromSelection(int index) {
           const auto components = node->nodeComponents();
           for (size_t c = 0; c < components.size(); ++c)
             if (components[c] && components[c]->typeInfo() == type) {
-              // A locked one stays, and so does that node's.
-              if (!components[c]->isLocked())
+              // A locked one stays, and so does that node's: also a model's.
+              if (!components[c]->isLocked() &&
+                  !components[c]->hasFlag(PhComponentFlag::OfModel))
                 removals.emplace_back(node, c);
               break;
             }
@@ -7187,7 +7199,8 @@ void PhPropertyModel::moveComponentOnNode(int index, int before, int step) {
       [nodeId, index, before, step, commandServer](PhScene &scene) {
         auto *node = findSceneNodeById<PhSceneNode>(scene, nodeId);
         auto *component = componentAt(node, index);
-        if (!component || component->isLockedInHierarchy())
+        if (!component || component->isLockedInHierarchy() ||
+            component->hasFlag(PhComponentFlag::OfModel))
           return;
         const auto all = node->nodeComponents();
         const int count = static_cast<int>(all.size());
@@ -7243,6 +7256,8 @@ void PhPropertyModel::showComponentMenu(int index) {
   const QString typeName = card.value("typeName").toString();
   const bool nodeLocked = headerLocked();
   const bool locked = nodeLocked || card.value("locked").toBool();
+  // A model's own stays as and where its file has it.
+  const bool isFixed = locked || card.value("ofModel").toBool();
   const auto present = presentTypesOf(cards);
   const auto copied = phReadCopiedComponent(clipboardText().toStdString());
   // A copy of a component of this node's kind ("Component3d" onto a 3D node).
@@ -7288,9 +7303,9 @@ void PhPropertyModel::showComponentMenu(int index) {
     }
   }
   menu->addSeparator();
-  add(tr("Move Up"), !locked && position > 0,
+  add(tr("Move Up"), !isFixed && position > 0,
       [this, index] { moveComponentBy(index, -1); });
-  add(tr("Move Down"), !locked && position < cards.size() - 1,
+  add(tr("Move Down"), !isFixed && position < cards.size() - 1,
       [this, index] { moveComponentBy(index, 1); });
   menu->addSeparator();
   add(tr("Copy Component"), true, [this, index] { copyComponent(index); });
@@ -7314,7 +7329,7 @@ void PhPropertyModel::showComponentMenu(int index) {
       tr("Duplicate Component"), !nodeLocked && duplicateConflict.isEmpty(),
       [this, index] { duplicateComponent(index); }, duplicateConflict);
   menu->addSeparator();
-  add(tr("Remove Component"), !locked,
+  add(tr("Remove Component"), !isFixed,
       [this, index] { removeComponentAt(index); });
   menu->addSeparator();
   add(tr("Collapse All"), true, [this] { setAllCardsCollapsed(true); });

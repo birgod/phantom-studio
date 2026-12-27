@@ -591,7 +591,11 @@ Rectangle {
                             id: nameLabel
                             Text {
                                 text: nameLoader.displayName
-                                color: model.active ? theme.color.text : theme.color.textFaint
+                                // A model's own steps back behind what a
+                                // person put there.
+                                color: !model.active ? theme.color.textFaint
+                                     : model.ofModel ? theme.color.textMuted
+                                     : theme.color.text
                                 font.pixelSize: theme.font.size.medium
                                 verticalAlignment: Text.AlignVCenter
                                 elide: Text.ElideRight

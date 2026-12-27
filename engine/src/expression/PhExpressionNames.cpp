@@ -121,12 +121,18 @@ struct PhExpressionNames::World {
 
   void addTree(const PhSceneNode &node) {
     // The editor's own cameras and the like are nobody's to name.
-    if (!phIsListed(node) && node.parentNode())
+    if (!phIsListed(node) && node.parentNode()) {
+      // But for what is put on a part of a model whose parts are not shown.
+      if (node.hasFlag(PhNodeFlag::OfModel))
+        for (const PhSceneNode *child : node.childNodes())
+          addTree(*child);
       return;
+    }
     // The top of a scene has no name to go by.
     add({.id = node.id(),
          .name = node.parentNode() ? node.name() : "",
-         .parentId = node.parentNode() ? node.parentNode()->id() : "",
+         .parentId =
+             node.parentNode() ? phPickedAs(node.parentNode())->id() : "",
          .type = node.typeName(),
          .live = &node});
     for (const PhComponent *component : node.nodeComponents())

@@ -88,6 +88,18 @@ void applyIds(PhArchive &node, const IdMap &ids) {
   }
 }
 
+void addMadeIds(PhArchive &archive, IdMap &ids) {
+  const PhArchive *made = archive.find(PhIdRemap::kMadeIds);
+  if (!made || !made->isArray())
+    return;
+  for (const PhArchive &each : made->elements())
+    if (const auto of = ids.find(each.value("of", std::string()));
+        of != ids.end())
+      ids.emplace(each.value("was", std::string()),
+                  derivedId(of->second, each.value("place", std::string())));
+  archive.remove(PhIdRemap::kMadeIds);
+}
+
 } // namespace
 
 std::unordered_map<std::string, std::string>
@@ -95,6 +107,7 @@ PhIdRemap::freshen(PhArchive &nodeArchive) {
   IdMap ids;
   collectIds(nodeArchive, ids,
              [](const std::string &) { return PhRandom::randId(); });
+  addMadeIds(nodeArchive, ids);
   applyIds(nodeArchive, ids);
   return ids;
 }
@@ -104,6 +117,7 @@ PhIdRemap::derive(PhArchive &nodeArchive, std::string_view seed) {
   IdMap ids;
   collectIds(nodeArchive, ids,
              [&](const std::string &old) { return derivedId(seed, old); });
+  addMadeIds(nodeArchive, ids);
   applyIds(nodeArchive, ids);
   return ids;
 }

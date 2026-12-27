@@ -400,7 +400,7 @@ TEST_F(PhOutlinerModelTest, AModelIsOneRowUntilItIsUnpacked) {
   auto placed = PhModelComponent3d::place(container);
   ASSERT_NE(placed, nullptr);
   placed->setName("Pair");
-  const PhNode3d *node = scene->rootNode()->addChild(std::move(placed));
+  PhNode3d *node = scene->rootNode()->addChild(std::move(placed));
   ASSERT_GT(node->childCount(), 0u);
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
   ASSERT_TRUE(scenes->loadScene(scene->id()));
@@ -417,6 +417,42 @@ TEST_F(PhOutlinerModelTest, AModelIsOneRowUntilItIsUnpacked) {
   // What is a prefab's to do is nothing to it.
   model.changePrefab(shown(), "edit");
   EXPECT_EQ(model.prefabState(shown()), "model");
+
+  // Its parts, shown, are rows of the file's: none is named, moved or deleted.
+  model.changePrefab(shown(), "show");
+  EXPECT_EQ(model.prefabState(shown()), "modelShown");
+  ASSERT_EQ(model.rowCount(shown()), static_cast<int>(node->childCount()));
+  const auto part = [&] { return model.index(0, 0, shown()); };
+  const QString name = model.nameOf(part());
+  EXPECT_EQ(model.prefabState(part()), "modelPart");
+  EXPECT_FALSE(model.canDelete(part()));
+  EXPECT_FALSE(model.data(part(), PhOutlinerModel::MovableRole).toBool());
+  EXPECT_FALSE(model.data(part(), PhOutlinerModel::EditableRole).toBool());
+  model.renameNode(part(), "Mine");
+  EXPECT_EQ(model.nameOf(part()), name);
+  EXPECT_FALSE(
+      model.moveNode(part(), findSceneIndex(model, sceneName), 0).isValid());
+  EXPECT_EQ(model.rowCount(shown()), static_cast<int>(node->childCount()));
+  // What is another on one is made the file's again.
+  EXPECT_FALSE(model.isModelChanged(shown()));
+  model.setData(part(), false, PhOutlinerModel::ActiveRole);
+  shown();
+  EXPECT_TRUE(model.isModelChanged(shown()));
+  EXPECT_TRUE(model.isModelChanged(part()));
+  EXPECT_FALSE(model.isModelChanged(model.index(1, 0, shown())));
+  model.changePrefab(part(), "reset");
+  shown();
+  EXPECT_FALSE(model.isModelChanged(shown()));
+  EXPECT_TRUE(node->children().front()->isActive());
+
+  // A thing on one of them is under the model once those are put away.
+  model.addNode(part(), "Hat");
+  shown();
+  EXPECT_EQ(childDisplays(model, part()), QStringList("Hat"));
+  model.changePrefab(shown(), "hide");
+  shown();
+  EXPECT_EQ(childDisplays(model, shown()), QStringList("Hat"));
+
   model.changePrefab(shown(), "detach");
   EXPECT_EQ(model.prefabState(shown()), "");
   EXPECT_EQ(model.rowCount(shown()), static_cast<int>(node->childCount()));

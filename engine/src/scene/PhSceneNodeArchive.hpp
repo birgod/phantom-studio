@@ -21,8 +21,10 @@ class PhTypeInfo;
 // knows.
 //
 // A node is saved as its reflected values, "components" (each one's own) and
-// "children". Editor-only components, those of a model used as one
-// part, and NotSerializable nodes are left out.
+// "children". Editor-only components and NotSerializable nodes are left out.
+// Of a model used as one part "parts" has what is another in it than in its
+// file (PhPartHolder::saveParts); a node that is one of those parts is saved
+// whole, as one of its own.
 namespace PhSceneNodeArchive {
 
 // An empty node of the kind being read.
@@ -39,16 +41,25 @@ PH_API PhArchiveRefResolver resolver(PhResourceServer *rs = nullptr,
 
 PH_API PhArchive saveNode(const PhSceneNode &node,
                           const PhArchiveRefResolver &refs);
+// The same for one that is to be used under other ids -- a copy, a prefab: what
+// in it names a part of a model in it then names that of the copy's
+// (PhIdRemap::kMadeIds).
+PH_API PhArchive saveForCopy(const PhSceneNode &node,
+                             const PhArchiveRefResolver &refs);
 // The node `node` describes, with its components and children, under the
 // ids it stores. Call refs.runDeferred() once everything is built.
 PH_API std::unique_ptr<PhSceneNode> createNode(const PhArchive &node,
                                                const PhArchiveRefResolver &refs,
                                                const NodeFactory &make);
-// Applies `children` onto the serializable children of `parent` in place:
+// Applies `archive` onto the node in place, and `children` onto the
+// serializable children of `parent`:
 // nodes and components whose ids match are updated, missing ones are created,
 // extras are removed. Object identity survives, so selection, PhRef and
 // editor state stay valid. Sibling order is not restored: only the editor
 // reorders siblings, and not during a play session.
+PH_API void restoreNode(PhSceneNode &node, const PhArchive &archive,
+                        const PhArchiveRefResolver &refs,
+                        const NodeFactory &make);
 PH_API void restoreChildren(PhSceneNode &parent, const PhArchive *children,
                             const PhArchiveRefResolver &refs,
                             const NodeFactory &make);

@@ -1382,6 +1382,44 @@ TEST_F(PhPropertyEditsTest, ThreeDimensionalNodesShareTheirEditsToo) {
   scenes->unregisterScene(sceneName);
 }
 
+// What a model used as one part has there is its file's; the values are a
+// person's to set.
+TEST_F(PhPropertyEditsTest, APartOfAModelKeepsItsNameAndItsComponents) {
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  constexpr auto sceneName = "property-model-part-test";
+  auto scene = std::make_shared<PhScene3d>();
+  auto *node = scene->createNode("Hand");
+  node->setFlags(static_cast<uint32_t>(PhNodeFlag::OfModel));
+  const auto made = std::make_shared<PhTickingComponent3d>();
+  made->setFlag(PhComponentFlag::OfModel);
+  node->addComponent(made);
+  node->addComponent(std::make_shared<PhTickingComponent3d>());
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
+  ASSERT_NE(runtime, nullptr);
+
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                 std::vector<std::string>{node->id()}, PhSelectOp::Replace);
+  PhPropertyModel model;
+  model.setSelection(selection.current());
+  EXPECT_FALSE(model.headerNameEditable());
+  EXPECT_FALSE(model.headerLocked());
+  model.setTransformProperty("position", QVariantMap{{"x", 9.0}});
+  model.moveComponentBy(0, 1);
+  model.removeComponentAt(0);
+  runtime->flush();
+  EXPECT_FLOAT_EQ(node->transform().position().x(), 9.0f);
+  ASSERT_EQ(node->componentCount(), 2u);
+  EXPECT_TRUE(node->nodeComponents()[0]->hasFlag(PhComponentFlag::OfModel));
+  model.removeComponentAt(1);
+  runtime->flush();
+  EXPECT_EQ(node->componentCount(), 1u);
+
+  scenes->unregisterScene(sceneName);
+}
+
 // Turning about Y in quarter turns -- projectors set round a room -- reads
 // back as it was typed: Y 180 is not shown as X 180, Z 180, and Y 90 is no
 // lock (the lock is at X 90, looking straight up or down).

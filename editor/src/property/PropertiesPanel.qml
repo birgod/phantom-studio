@@ -104,6 +104,8 @@ Rectangle {
         property bool isComponent: false
         property bool cardEnabled: true
         property bool cardLocked: false
+        // Stays where it is: a model's file has it there.
+        property bool cardFixed: false
         // The ⋮ menu (and right-click); every component has one.
         property bool hasMenu: isComponent
         // Its own edit lock (cardLocked): every component, and the transform.
@@ -171,7 +173,7 @@ Rectangle {
                     property bool outside: false
                     onPressed: mouse => { pressY = mouse.y; dragging = false; outside = false }
                     onPositionChanged: mouse => {
-                        if (!card.isComponent || card.cardLocked || !(mouse.buttons & Qt.LeftButton))
+                        if (!card.isComponent || card.cardLocked || card.cardFixed || !(mouse.buttons & Qt.LeftButton))
                             return
                         if (!dragging && Math.abs(mouse.y - pressY) > 4)
                             dragging = true
@@ -934,6 +936,7 @@ Rectangle {
                 isComponent: true
                 cardEnabled: modelData.enabled !== false
                 cardLocked: modelData.locked === true
+                cardFixed: modelData.ofModel === true
                 readonly property int compIndex: modelData.index
                 readonly property bool editable: !propertyModel.headerLocked && !cardLocked
                 dropAbove: root.dropMarkAbove(compIndex)

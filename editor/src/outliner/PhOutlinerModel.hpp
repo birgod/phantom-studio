@@ -60,6 +60,7 @@ public:
     ActiveSceneRole,
     MovableRole,
     EditableRole,
+    OfModelRole,
     LockedRole,
     LockedInHierarchyRole,
     StableKeyRole,
@@ -190,10 +191,13 @@ public:
   Q_INVOKABLE bool canDelete(const QModelIndex &index) const;
   Q_INVOKABLE bool canSavePrefab(const QModelIndex &index) const;
   // Of the prefab used on the node, or the one being edited that it is in:
-  // "linked", "editing", or nothing. "model" for a model used as one part.
+  // "linked", "editing", or nothing. "model" for a model used as one part,
+  // "modelShown" for one whose parts are shown, "modelPart" for one of those.
   Q_INVOKABLE QString prefabState(const QModelIndex &index) const;
   // "edit" and "detach" for a linked one, "save" and "discard" for one that is
-  // being edited; "detach" for a model.
+  // being edited. For a model "detach", "show" and "hide" for its parts, and
+  // "reset", also for one of them, to have it as in its file.
+  Q_INVOKABLE bool isModelChanged(const QModelIndex &index) const;
   Q_INVOKABLE void changePrefab(const QModelIndex &index,
                                 const QString &action);
   // Whether there is an SVG on the node, and what makes it Shape layers under
@@ -303,6 +307,7 @@ private:
     bool active = true;
     bool locked = false;
     bool lockedInHierarchy = false;
+    bool ofModel = false; // its name and its place are a model's file's
     Item *parent = nullptr;
     std::vector<Item *> children;
     // Stable key cached at build time: reconciliation must never dereference

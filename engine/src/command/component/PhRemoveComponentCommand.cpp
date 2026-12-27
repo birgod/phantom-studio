@@ -9,6 +9,9 @@ PhRemoveComponentCommand::PhRemoveComponentCommand(PhSceneNode *node,
     : _nodeRef(node), _index(componentIndex) {
   if (node && componentIndex < node->componentCount())
     _component = node->nodeComponentShared(componentIndex);
+  // What a model made there is its file's, and would be back.
+  if (_component && _component->hasFlag(PhComponentFlag::OfModel))
+    _component.reset();
 }
 
 void PhRemoveComponentCommand::execute() {

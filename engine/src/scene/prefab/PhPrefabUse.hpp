@@ -86,6 +86,10 @@ public:
   static PhPrefabUse *of(PhComponent &component);
   // The one whose content `node` is in, the innermost; null for none.
   static PhPrefabUse *around(const PhSceneNode &node);
+  // Marks a node and those under it as made for something that is used, or
+  // makes them nodes as any. What a prefab in it made, rows of one, or a model,
+  // stays theirs.
+  static void mark(PhSceneNode &node, bool made);
   // Whether the node is under a use of that prefab, which another one there
   // would never end.
   static bool isInside(const PhSceneNode &node, const std::string &path);

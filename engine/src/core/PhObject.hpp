@@ -122,6 +122,11 @@ public:
   // object (a scene flushing removed nodes) calls this first, so nothing
   // reached from those destructors can resolve its way back in.
   void invalidateRefs();
+  // Every PhRef to `before`, one of the same type that this object is put in
+  // the place of, is to this one from here on; `before` has none left. What is
+  // built anew -- the nodes of a model whose file was read again -- goes on
+  // being what a selection, an undo or a constraint was about.
+  void takeRefsOf(PhObject &before);
 
   // Whose thread this object is touched on: the scene it last joined, set by
   // the scene layer (core knows no scenes). Kept when it leaves -- taken out,
