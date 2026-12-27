@@ -3325,6 +3325,22 @@ struct PhJoltWorld::Impl {
     physics.OptimizeBroadPhase();
   }
 
+  void applyPulls(float timestep) {
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
+    for (const auto &[_, record] : bodiesById) {
+      if (record.motion != PhPhysicsBodyMotion::Dynamic ||
+          !record.fluidDesc.pull.isAny())
+        continue;
+      const PhVector3f pulled = phPhysicsPulled(
+          record.fluidDesc.pull,
+          toPh(bodyInterface.GetLinearVelocity(record.joltId)), timestep);
+      if (pulled == PhVector3f::Zero())
+        continue;
+      bodyInterface.ActivateBody(record.joltId);
+      bodyInterface.AddForce(record.joltId, toJolt(pulled) * record.mass);
+    }
+  }
+
   void applyFluidForces() {
     auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (const auto &[_, record] : bodiesById) {
@@ -4439,6 +4455,7 @@ void PhJoltWorld::step(double fixedDt) {
   const float timestep = static_cast<float>(fixedDt / steps);
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
+    _impl->applyPulls(timestep);
     _impl->applyDeformablePins();
     _impl->applyDeformableFluidDrag(timestep);
     _impl->applyDeformableWind(timestep);

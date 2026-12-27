@@ -6995,6 +6995,7 @@ type Scene3d.RigidBodyComponent3d : Component3d
   property fluidRotation: Quaternionf
   property fluidSemiAxes: Vector3f
   property fluidViscosity: float
+  property forceMask: unsigned int
   property gravityScale: float
   property inertiaDiagonal: Vector3f
   property inertiaRotation: Quaternionf

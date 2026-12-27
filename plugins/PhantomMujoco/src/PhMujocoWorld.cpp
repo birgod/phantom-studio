@@ -2929,6 +2929,7 @@ struct PhMujocoWorld::Impl {
       }
     }
     applyControls(snapshot);
+    takePulls(snapshot);
     mj_forward(model, data);
   }
 
@@ -3053,6 +3054,44 @@ struct PhMujocoWorld::Impl {
     });
   }
 
+  // What pulls each body until the scene is told again.
+  void takePulls(const PhPhysicsSceneSnapshot &snapshot) {
+    if (!pulls.empty())
+      mju_zero(data->xfrc_applied, 6 * model->nbody);
+    pulls.clear();
+    for (const auto &body : snapshot.bodies) {
+      if (body.motion != PhPhysicsBodyMotion::Dynamic || !body.pull.isAny())
+        continue;
+      const auto record = bodiesById.find(body.bodyId);
+      if (record != bodiesById.end() && record->second.bodyIndex > 0)
+        pulls.push_back({record->second.bodyIndex, body.pull});
+    }
+  }
+
+  // MuJoCo wakes what a force is applied to by itself.
+  void applyPulls() {
+    // A step leaves the velocities of bodies as they were before it, and wind
+    // against those would swing.
+    if (std::ranges::any_of(pulls, [](const Pulled &pulled) {
+          return pulled.by.grip > 0.0f;
+        })) {
+      mj_kinematics(model, data);
+      mj_comPos(model, data);
+      mj_comVel(model, data);
+    }
+    for (const Pulled &pulled : pulls) {
+      // Of the centre of mass.
+      mjtNum velocity[6] = {};
+      mj_objectVelocity(model, data, mjOBJ_BODY, pulled.bodyIndex, velocity, 0);
+      const PhVector3f acceleration = toMujoco(
+          phPhysicsPulled(pulled.by, toPhantom(toMujocoVector3(velocity + 3)),
+                          model->opt.timestep));
+      for (int axis = 0; axis < 3; ++axis)
+        data->xfrc_applied[6 * pulled.bodyIndex + axis] =
+            model->body_mass[pulled.bodyIndex] * acceleration[axis];
+    }
+  }
+
   // The least speed there is wakes what sleeps.
   void wakeAll() {
     if (!(model->opt.enableflags & mjENBL_SLEEP))
@@ -3148,6 +3187,11 @@ struct PhMujocoWorld::Impl {
   std::unordered_map<int, GeomRecord> geomRecordsById;
   std::vector<PhPhysicsContactEvent> contactEvents;
   std::vector<mjtNum> authoredDofDamping;
+  struct Pulled {
+    int bodyIndex;
+    PhPhysicsPull by;
+  };
+  std::vector<Pulled> pulls;
   bool denseEqualityVolume = false;
   std::string topology;
 
@@ -3257,6 +3301,7 @@ void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
     }
   }
   _impl->applyControls(snapshot);
+  _impl->takePulls(snapshot);
   if (movedKinematicBody)
     mj_forward(_impl->model, _impl->data);
 }
@@ -3279,6 +3324,7 @@ void PhMujocoWorld::step(double fixedDt) {
   _impl->model->opt.timestep = fixedDt / static_cast<double>(substeps);
   for (int i = 0; i < substeps; ++i) {
     _impl->applySpeedLimits();
+    _impl->applyPulls();
     mj_step(_impl->model, _impl->data);
   }
   _impl->collectContacts();

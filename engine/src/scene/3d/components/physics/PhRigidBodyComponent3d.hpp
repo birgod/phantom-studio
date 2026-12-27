@@ -55,6 +55,11 @@ public:
   float gravityScale() const;
   void setGravityScale(float gravityScale);
 
+  // Bits: the Particle Forces of the scene that share one of them (its group)
+  // move this body as they move particles. None to begin with.
+  uint32_t forceMask() const;
+  void setForceMask(uint32_t mask);
+
   float linearDamping() const;
   void setLinearDamping(float damping);
 

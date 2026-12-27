@@ -1,4 +1,7 @@
 #include <PhEngine.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <render/PhDistanceField.hpp>
+#include <render/PhForceSampler.hpp>
 #include <render/PhParticleSystem.hpp>
 #include <resource/particle/PhParticleResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
@@ -134,7 +137,7 @@ float shareAt(const Force &f, const Eigen::Vector3f &world) {
   const float t = std::clamp((1.0f - out) / f.force.falloff, 0.0f, 1.0f);
   const float share =
       f.force.falloffCurve.empty() ? t * t * (3.0f - 2.0f * t)
-      : out > 1.0f ? 0.0f
+      : out > 1.0f                 ? 0.0f
                    : static_cast<float>(f.force.falloffCurve.evaluate(t));
   return f.force.outside ? 1.0f - share : share;
 }
@@ -198,6 +201,96 @@ TEST_F(PhParticleForceRender, OneAtTheEmitterDoesWhatTheAssetsOwnDoes) {
   ASSERT_EQ(got.size(), expected.size());
   for (size_t i = 0; i < got.size(); ++i)
     ASSERT_LT((positionOf(got[i]) - positionOf(expected[i])).norm(), 2e-3f);
+}
+
+// Bodies are moved by what the CPU makes of the same forces: from one frame to
+// the next that has to be what the shader does.
+TEST_F(PhParticleForceRender, TheCpuFindsWhatTheShaderDoes) {
+  const PhMatrix4f place =
+      placedAt({0.4f, 0.7f, -0.3f},
+               Eigen::Quaternionf(Eigen::AngleAxisf(
+                   0.8f, Eigen::Vector3f(1.0f, 0.4f, 0.2f).normalized())));
+  struct Case {
+    std::string name;
+    std::vector<Force> forces;
+  };
+  std::vector<Case> cases;
+  const auto one = [&](const char *name, Kind kind, Area area) -> Force & {
+    Force made = force(kind, 3.0f, area);
+    made.id = 1;
+    made.matrix = place;
+    made.halfSize = {1.5f, 1.2f, 1.8f};
+    cases.push_back({name, {made}});
+    return cases.back().forces[0];
+  };
+  one("attract", Kind::Attract, Area::Everywhere);
+  one("attract in a ball", Kind::Attract, Area::Sphere);
+  one("away in a box", Kind::Attract, Area::Box).force.strength = -2.0f;
+  Force &stretched = one("a vortex, stretched", Kind::Vortex, Area::Sphere);
+  stretched.matrix.toEigen().block<3, 1>(0, 0) *= 2.0f;
+  stretched.axis = PhVector3f(Eigen::Vector3f(1.0f, 2.0f, 0.5f).normalized());
+  Force &along = one("a wind along an axis", Kind::Wind, Area::Linear);
+  along.force.direction = PhFalloffAxis::Z;
+  along.force.grip = 5.0f;
+  one("a wind outside", Kind::Wind, Area::Box).force.outside = true;
+  Force &swirls = one("swirls", Kind::Turbulence, Area::Everywhere);
+  swirls.force.turbulenceSize = 0.8f;
+  swirls.force.turbulenceSpeed = 0.4f;
+  Force &large = one("large swirls", Kind::Turbulence, Area::Sphere);
+  large.force.turbulenceSize = 3.0f;
+  large.force.falloff = 1.0f;
+  Force &surface = one("a surface", Kind::Surface, Area::Sphere);
+  surface.field = PhDistanceField::bake(
+      *PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 0.6f, 2.0f));
+  ASSERT_TRUE(surface.field);
+  surface.force.reach = 1.0f;
+  surface.metre = 1.5f;
+  cases.push_back({"all at once", {}});
+  for (size_t i = 0; i + 1 < cases.size(); ++i) {
+    cases.back().forces.push_back(cases[i].forces[0]);
+    cases.back().forces.back().id = i + 1;
+  }
+
+  constexpr double kBefore = 30.0 * kFrame;
+  for (const Case &each : cases) {
+    SCOPED_TRACE(each.name);
+    PhParticleSystem::Emitter emitter;
+    emitter.forces = each.forces;
+    PhParticleSystem system;
+    use(system, cloud(500));
+    runTo(system, kBefore, emitter);
+    const auto before = system.read();
+    runTo(system, kBefore + kFrame, emitter);
+    auto after = system.read();
+    ASSERT_EQ(before.size(), 500u);
+    ASSERT_EQ(after.size(), 500u);
+    std::ranges::sort(after, {}, &Particle::number);
+    const PhForceSampler sampler(each.forces, kBefore);
+    float most = 0.0f;
+    std::vector<float> off;
+    for (const Particle &p : before) {
+      const Particle &then =
+          *std::ranges::lower_bound(after, p.number, {}, &Particle::number);
+      ASSERT_EQ(then.number, p.number);
+      const PhForceSampler::Pull pull = sampler.at(PhVector3f(positionOf(p)));
+      // As the particles take it: first the air, then the push.
+      Eigen::Vector3f wanted = velocityOf(p);
+      if (pull.grip > 0.0f) {
+        const Eigen::Vector3f air = pull.blow.toEigen() / pull.grip;
+        wanted = air + (wanted - air) * std::exp(-pull.grip * float(kFrame));
+      }
+      wanted += pull.push.toEigen() * float(kFrame);
+      const Eigen::Vector3f pulled = (wanted - velocityOf(p)) / float(kFrame);
+      const Eigen::Vector3f found =
+          (velocityOf(then) - velocityOf(p)) / float(kFrame);
+      most = std::max(most, found.norm());
+      off.push_back((found - pulled).norm());
+    }
+    std::ranges::sort(off);
+    EXPECT_GT(most, 0.5f);
+    // But for a few at an edge or in the very middle, where a rounding counts.
+    EXPECT_LT(off[off.size() * 95 / 100], 1e-3f * most);
+  }
 }
 
 TEST_F(PhParticleForceRender, WindsShareTheAirByTheirGrip) {

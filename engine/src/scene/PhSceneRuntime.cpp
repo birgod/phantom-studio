@@ -772,6 +772,11 @@ void PhSceneRuntime::dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
       [](const auto &body) { return body.continuousCollision; },
       [](auto &body) { body.continuousCollision = false; });
 
+  warnBodyOption(
+      PhPhysicsFeature::Forces,
+      [](const auto &body) { return body.pull.isAny(); },
+      [](auto &body) { body.pull = {}; });
+
   if (!capabilities.supports(PhPhysicsFeature::SurfaceVelocity)) {
     size_t count = 0;
     for (auto &collider : snapshot.colliders) {

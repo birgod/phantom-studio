@@ -11,6 +11,7 @@
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
 #include <scene/3d/components/PhMeshRebuildComponents3d.hpp>
+#include <scene/3d/components/PhParticleForceComponent3d.hpp>
 #include <scene/3d/components/physics/PhColliderComponent3d.hpp>
 #include <scene/3d/components/physics/PhCopyBodiesComponent3d.hpp>
 #include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
@@ -150,6 +151,27 @@ TEST(PhCopyBodies, EachCopyIsABodyWhereItStands) {
   EXPECT_EQ(told.shapes[0].type, PhCollisionShapeType::Box);
   expectNear(told.shapes[0].halfExtents, {0.5f, 1.0f, 0.5f});
   EXPECT_EQ(stage.bodies->bodyCount(), 3);
+}
+
+TEST(PhCopyBodies, TheScenesForcesPullEachWhereItIs) {
+  using F = PhParticleForce;
+  Stage stage;
+  auto force = std::make_shared<PhParticleForceComponent3d>();
+  force->change(&F::strength, 5.0f, "strength");
+  force->change(&F::area, PhFalloffArea::Everywhere, "area");
+  // In the middle of the three.
+  PhNode3d *node = stage.scene->createNode("Force");
+  node->transform().setPosition({2.0f, 5.0f, 0.0f});
+  node->addComponent(force);
+  stage.scene->start();
+  for (const PhPhysicsBodyDesc &body : stage.step().bodies)
+    EXPECT_FALSE(body.pull.isAny());
+  stage.addRigid(Motion::Dynamic)->setForceMask(1);
+  const auto told = stage.step();
+  ASSERT_EQ(told.bodies.size(), 3u);
+  expectNear(told.bodies[0].pull.push, {5.0f, 0.0f, 0.0f}, 1e-3f);
+  expectNear(told.bodies[1].pull.push, {0.0f, 0.0f, 0.0f}, 1e-3f);
+  expectNear(told.bodies[2].pull.push, {-5.0f, 0.0f, 0.0f}, 1e-3f);
 }
 
 TEST(PhCopyBodies, TheRigidBodyAndTheColliderAreEachCopysAndNotTheNodes) {

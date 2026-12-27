@@ -1,7 +1,9 @@
+#include "render/PhForceSampler.hpp"
 #include "resource/3d/PhCollisionShapeResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPhysicsMaterialResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhParticleSurroundings3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhScene3dImpl.hpp"
 #include "scene/3d/components/physics/PhActuatorComponent3d.hpp"
@@ -79,6 +81,14 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
   snapshot.world.fluidViscosity = world->fluidViscosity();
   snapshot.world.fluidVelocity = world->fluidVelocity();
   snapshot.world.settings = world->settings().shared();
+
+  // Of those that the scene's forces move: which bodies, and by which forces.
+  struct Moved {
+    size_t first;
+    size_t count;
+    uint32_t mask;
+  };
+  std::vector<Moved> moved;
 
   std::unordered_set<std::string> shapeIds;
   std::unordered_set<std::string> materialIds;
@@ -165,8 +175,11 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
         // Beside Copy Bodies, what the body and the colliders say goes for each
         // of the copies, and the node itself is no body.
         std::vector<PhCopyBodiesComponent3d::Part> copyParts;
-        if (hasBody && !copies)
+        if (hasBody && !copies) {
+          if (body->forceMask())
+            moved.push_back({snapshot.bodies.size(), 1, body->forceMask()});
           snapshot.bodies.push_back(desc);
+        }
 
         auto *owningBody = hasBody && !copies ? body : inheritedBody;
         auto *owningBodyNode = hasBody && !copies ? node : inheritedBodyNode;
@@ -253,6 +266,9 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
         if (copies) {
           desc.nodeId = node->id();
           auto told = copies->describe(desc, std::move(copyParts));
+          if (hasBody && body->forceMask())
+            moved.push_back({snapshot.bodies.size(), told.bodies.size(),
+                             body->forceMask()});
           std::ranges::move(told.bodies, std::back_inserter(snapshot.bodies));
           std::ranges::move(told.colliders,
                             std::back_inserter(snapshot.colliders));
@@ -448,6 +464,27 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
     return snapshot;
   for (size_t child = 0; child < rootNode()->childCount(); ++child)
     walk(rootNode()->getChild(child), nullptr, nullptr, sceneDefault);
+
+  std::map<uint32_t, PhForceSampler> forces;
+  for (const Moved &some : moved) {
+    auto found = forces.find(some.mask);
+    if (found == forces.end())
+      found = forces
+                  .emplace(some.mask,
+                           PhForceSampler(phForcesOn(*rootNode(), some.mask,
+                                                     PhMatrix4f::Identity()),
+                                          contentTime()))
+                  .first;
+    for (size_t i = some.first; i < some.first + some.count; ++i) {
+      PhPhysicsBodyDesc &body = snapshot.bodies[i];
+      if (body.motion != PhPhysicsBodyMotion::Dynamic)
+        continue;
+      const PhForceSampler::Pull pull = found->second.at(
+          PhVector3f(body.worldTransform.position() +
+                     body.worldTransform.rotation() * body.centerOfMass));
+      body.pull = {.push = pull.push, .grip = pull.grip, .blow = pull.blow};
+    }
+  }
   return snapshot;
 }
 

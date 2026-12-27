@@ -26,7 +26,8 @@ PhPhysicsCapabilities PhBulletProvider::capabilities() const {
       .add(PhPhysicsFeature::AerodynamicLift)
       .add(PhPhysicsFeature::Deformables)
       .add(PhPhysicsFeature::TactileSensors)
-      .add(PhPhysicsFeature::SurfaceVelocity);
+      .add(PhPhysicsFeature::SurfaceVelocity)
+      .add(PhPhysicsFeature::Forces);
   return caps;
 }
 

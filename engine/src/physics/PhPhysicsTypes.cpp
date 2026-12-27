@@ -71,6 +71,8 @@ const char *phPhysicsFeatureName(PhPhysicsFeature feature) {
     return "tactile sensors";
   case PhPhysicsFeature::SurfaceVelocity:
     return "surface velocity";
+  case PhPhysicsFeature::Forces:
+    return "forces on bodies";
   }
   return "unknown";
 }
@@ -145,6 +147,7 @@ bool phPhysicsFeatureFromName(const std::string &name, PhPhysicsFeature &out) {
       {"Deformables", PhPhysicsFeature::Deformables},
       {"TactileSensors", PhPhysicsFeature::TactileSensors},
       {"SurfaceVelocity", PhPhysicsFeature::SurfaceVelocity},
+      {"Forces", PhPhysicsFeature::Forces},
   };
   for (const auto &[key, feature] : kFeatures)
     if (name == key) {
@@ -152,6 +155,17 @@ bool phPhysicsFeatureFromName(const std::string &name, PhPhysicsFeature &out) {
       return true;
     }
   return false;
+}
+
+PhVector3f phPhysicsPulled(const PhPhysicsPull &pull,
+                           const PhVector3f &velocity, double seconds) {
+  PhVector3f pulled(pull.push + pull.blow);
+  const double taken = pull.grip * seconds;
+  if (taken > 1e-6)
+    pulled = PhVector3f((pulled / pull.grip - velocity) *
+                        static_cast<float>(-std::expm1(-taken) / seconds));
+  constexpr float kLeast = 1e-3f;
+  return pulled.squaredNorm() > kLeast * kLeast ? pulled : PhVector3f::Zero();
 }
 
 float phPhysicsCombineMaterialValue(float a, float b, float maximum) {

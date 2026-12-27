@@ -12,6 +12,7 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhParticleForceComponent3d.hpp>
 #include <scene/3d/components/physics/PhColliderComponent3d.hpp>
 #include <scene/3d/components/physics/PhDeformableComponent3d.hpp>
 #include <scene/3d/components/physics/PhJointComponent3d.hpp>
@@ -23,6 +24,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <thread>
@@ -289,6 +291,92 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
   EXPECT_EQ(snapshot.shapes[0].halfExtents, PhVector3f(1.0f, 2.0f, 3.0f));
   EXPECT_EQ(snapshot.materials[0].contactDimensions, 1);
   EXPECT_FLOAT_EQ(snapshot.materials[0].friction, 0.25f);
+}
+
+// Which Particle Forces move a body, and by what there is of them where its
+// mass is.
+TEST(PhPhysicsScene3dTest, TheForcesOfItsMaskPullABody) {
+  using F = PhParticleForce;
+  using Kind = PhParticleForceKind;
+  PhScene3d scene;
+  scene.createNode("World")->addComponent(
+      std::make_shared<PhPhysicsWorldComponent3d>());
+  const auto force = [&](Kind kind, float strength, uint32_t group,
+                         const PhVector3f &position) {
+    PhNode3d *node = scene.createNode("Force");
+    node->transform().setPosition(position);
+    auto made = std::make_shared<PhParticleForceComponent3d>();
+    made->change(&F::kind, kind, "kind");
+    made->change(&F::strength, strength, "strength");
+    made->change(&F::area, PhFalloffArea::Everywhere, "area");
+    made->change(&F::grip, 3.0f, "grip");
+    made->setGroup(group);
+    node->addComponent(made);
+    return made;
+  };
+  force(Kind::Attract, 5.0f, 1, {0.0f, 0.0f, 0.0f});
+  const auto wind = force(Kind::Wind, 2.0f, 2, {0.0f, 0.0f, 0.0f});
+  force(Kind::Kill, 1.0f, 1, {0.0f, 0.0f, 0.0f});
+
+  PhNode3d *node = scene.createNode("Body");
+  node->transform().setPosition({0.0f, 0.0f, 4.0f});
+  // A quarter round: its own x is the world's -z.
+  node->transform().setRotation(PhQuaternionf(Eigen::Quaternionf(
+      Eigen::AngleAxisf(float(EIGEN_PI) / 2.0f, Eigen::Vector3f::UnitY()))));
+  auto body = std::make_shared<PhRigidBodyComponent3d>();
+  body->setMotionType(PhPhysicsBodyMotion::Dynamic);
+  body->setCenterOfMass({4.0f, 3.0f, 0.0f});
+  node->addComponent(body);
+  scene.load();
+  const auto pull = [&] {
+    const PhPhysicsSceneSnapshot told = scene.buildPhysicsSnapshot();
+    EXPECT_EQ(told.bodies.size(), 1u);
+    return told.bodies.empty() ? PhPhysicsPull{} : told.bodies[0].pull;
+  };
+  const auto expectNear = [](const PhVector3f &got, const PhVector3f &wanted) {
+    EXPECT_LT((got - wanted).norm(), 1e-3f)
+        << got.x() << " " << got.y() << " " << got.z();
+  };
+  // None unless it is asked for: a scene from before does as it did.
+  EXPECT_EQ(body->forceMask(), 0u);
+  EXPECT_FALSE(pull().isAny());
+  body->setForceMask(1);
+  expectNear(pull().push, {0.0f, -5.0f, 0.0f});
+  EXPECT_EQ(pull().grip, 0.0f);
+  body->setForceMask(2);
+  expectNear(pull().push, {0.0f, 0.0f, 0.0f});
+  EXPECT_FLOAT_EQ(pull().grip, 3.0f);
+  expectNear(pull().blow, {0.0f, 6.0f, 0.0f});
+  body->setForceMask(~0u);
+  expectNear(pull().push, {0.0f, -5.0f, 0.0f});
+  expectNear(pull().blow, {0.0f, 6.0f, 0.0f});
+  wind->setEnabled(false);
+  EXPECT_EQ(pull().grip, 0.0f);
+  body->setMotionType(PhPhysicsBodyMotion::Kinematic);
+  EXPECT_FALSE(pull().isAny());
+}
+
+TEST(PhPhysicsTypes, WhatPullsABodyDoesNotGoByHowLongAStepIs) {
+  PhPhysicsPull pull;
+  pull.push = {1.0f, 0.0f, 0.0f};
+  EXPECT_FLOAT_EQ(phPhysicsPulled(pull, {9.0f, 9.0f, 9.0f}, 0.01).x(), 1.0f);
+  pull.grip = 4.0f;
+  pull.blow = {0.0f, 8.0f, 0.0f};
+  for (const int steps : {1, 7, 100}) {
+    PhVector3f velocity(3.0f, 0.0f, -2.0f);
+    const double seconds = 0.5 / steps;
+    for (int i = 0; i < steps; ++i)
+      velocity += phPhysicsPulled(pull, velocity, seconds) *
+                  static_cast<float>(seconds);
+    const float left = std::exp(-2.0f);
+    EXPECT_NEAR(velocity.x(), 0.25f + 2.75f * left, 1e-4f) << steps;
+    EXPECT_NEAR(velocity.y(), 2.0f - 2.0f * left, 1e-4f) << steps;
+    EXPECT_NEAR(velocity.z(), -2.0f * left, 1e-4f) << steps;
+  }
+  // Too little to wake it for.
+  pull = {};
+  pull.push = {5e-4f, 0.0f, 0.0f};
+  EXPECT_EQ(phPhysicsPulled(pull, {}, 0.01), PhVector3f::Zero());
 }
 
 // The ground goes to the physics with its shape. A picture as large is the same
@@ -832,12 +920,14 @@ TEST(PhPhysicsScene3dTest, DirectoryFlagsObjectsTheBackendCannotSimulate) {
   EXPECT_EQ(tendonEntry->unsupportedFeature, "tendons");
   // Rigid bodies are supported, so nothing is flagged.
   EXPECT_TRUE(bodyEntry->unsupportedFeature.empty());
-  ASSERT_EQ(bodyEntry->unsupportedProperties.size(), 4u);
+  ASSERT_EQ(bodyEntry->unsupportedProperties.size(), 5u);
   EXPECT_EQ(bodyEntry->unsupportedProperties.at("lockFlags"), "axis locks");
   EXPECT_EQ(bodyEntry->unsupportedProperties.at("continuousCollision"),
             "continuous collision");
   EXPECT_EQ(bodyEntry->unsupportedProperties.at("sleepEnabled"), "sleeping");
   EXPECT_EQ(bodyEntry->unsupportedProperties.at("startAsleep"), "sleeping");
+  EXPECT_EQ(bodyEntry->unsupportedProperties.at("forceMask"),
+            "forces on bodies");
 
   PhEngine::instance().finalize();
 }

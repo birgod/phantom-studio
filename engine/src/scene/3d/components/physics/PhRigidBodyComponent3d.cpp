@@ -13,6 +13,7 @@ struct PhRigidBodyComponent3d::Impl {
   PhVector3f angularVelocity{0.0f, 0.0f, 0.0f};
   bool posedFromOutside = false;
   float gravityScale = 1.0f;
+  uint32_t forceMask = 0;
   float linearDamping = 0.0f;
   float angularDamping = 0.0f;
   uint32_t lockFlags = 0;
@@ -108,6 +109,15 @@ void PhRigidBodyComponent3d::setGravityScale(float gravityScale) {
     return;
   _impl->gravityScale = gravityScale;
   notifyPropertyChanged("gravityScale");
+}
+
+uint32_t PhRigidBodyComponent3d::forceMask() const { return _impl->forceMask; }
+
+void PhRigidBodyComponent3d::setForceMask(uint32_t mask) {
+  if (_impl->forceMask == mask)
+    return;
+  _impl->forceMask = mask;
+  notifyPropertyChanged("forceMask");
 }
 
 float PhRigidBodyComponent3d::linearDamping() const {
@@ -412,6 +422,14 @@ PH_REGISTRATION {
                 &PhRigidBodyComponent3d::setAngularVelocity)
       .property("gravityScale", &PhRigidBodyComponent3d::gravityScale,
                 &PhRigidBodyComponent3d::setGravityScale)
+      .property("forceMask", &PhRigidBodyComponent3d::forceMask,
+                &PhRigidBodyComponent3d::setForceMask)
+      .meta(PhMeta::RequiresFeature, "Forces")
+      .meta(PhMeta::Description,
+            "Which of the scene's Particle Forces move it while it is Dynamic, "
+            "a bit for each group; 0 for none. They move a heavy one as fast "
+            "as a light one and do not turn it. Kill and Field do nothing to "
+            "it.")
       .property("linearDamping", &PhRigidBodyComponent3d::linearDamping,
                 &PhRigidBodyComponent3d::setLinearDamping)
       .property("angularDamping", &PhRigidBodyComponent3d::angularDamping,

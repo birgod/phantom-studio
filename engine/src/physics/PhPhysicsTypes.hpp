@@ -88,6 +88,7 @@ enum class PhPhysicsFeature : uint32_t {
   Deformables = 1u << 14,
   TactileSensors = 1u << 15,
   SurfaceVelocity = 1u << 16,
+  Forces = 1u << 17,
 };
 
 struct PH_API PhPhysicsCapabilities {
@@ -213,6 +214,28 @@ struct PH_API PhPhysicsColliderDesc {
   std::shared_ptr<PhPhysicsSettingsResource> settings;
 };
 
+// What moves a dynamic body besides gravity, in the world and however heavy it
+// is, over the next step. A backend applies phPhysicsPulled() of it to the
+// centre of mass, each time it advances, and wakes a body that is pulled.
+struct PH_API PhPhysicsPull {
+  PhVector3f push{0.0f, 0.0f, 0.0f}; // an acceleration
+  // Of winds: how fast they take it along, a second, all together, and the
+  // velocity of each times its own.
+  float grip = 0.0f;
+  PhVector3f blow{0.0f, 0.0f, 0.0f};
+
+  bool isAny() const {
+    return grip > 0.0f || push.squaredNorm() > 0.0f ||
+           blow.squaredNorm() > 0.0f;
+  }
+};
+
+// The acceleration that makes of `velocity` in `seconds` what the pull does:
+// that of the air exactly, however strong it is. None where it is too little to
+// wake a body for.
+PH_API PhVector3f phPhysicsPulled(const PhPhysicsPull &pull,
+                                  const PhVector3f &velocity, double seconds);
+
 struct PH_API PhPhysicsBodyDesc {
   std::string bodyId;
   std::string nodeId;
@@ -232,6 +255,7 @@ struct PH_API PhPhysicsBodyDesc {
   PhVector3f inertiaDiagonal{0.0f, 0.0f, 0.0f};
   PhQuaternionf inertiaRotation{1.0f, 0.0f, 0.0f, 0.0f};
   float gravityScale = 1.0f;
+  PhPhysicsPull pull;
   // Exponential velocity-decay rates in 1/s: dv/dt = -rate * v. Providers
   // translate this common meaning into their native damping representation.
   float linearDamping = 0.0f;
