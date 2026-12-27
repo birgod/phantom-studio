@@ -5,6 +5,7 @@
 #include <scene/composite/components/PhShineLayerComponent.hpp>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,9 @@ inline constexpr const char *kName = "Shine";
 // to the right as it is seen, whichever way the layer is turned, and what is
 // all white, or close to it, is darker beside it.
 PH_EDITOR_API std::shared_ptr<Shine> shineFor(const PhLayer &layer);
+
+// How a component of a layer is keyed, if it is a Shine.
+std::optional<PhMotionSteps::Keyed> keyedOf(const PhComponent &component);
 
 // It for each of the objects that takes it, keyed at `time` of what `owner`
 // plays. One that is under way there goes on from there anew, as it was set up.

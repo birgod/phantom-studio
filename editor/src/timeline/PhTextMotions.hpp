@@ -8,6 +8,7 @@
 #include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -51,6 +52,10 @@ struct Motion {
   bool types = false;
 };
 
+// A long text does not take longer than this, or than so much typed.
+inline constexpr double kLongest = 2.5;
+inline constexpr double kLongestTyped = 10.0;
+
 PH_EDITOR_API std::span<const Motion> all();
 PH_EDITOR_API const Motion *find(std::string_view id);
 
@@ -61,6 +66,15 @@ PH_EDITOR_API PhTextLayerComponent *textOf(PhObject &object);
 // words of a Japanese one are its phrases.
 PH_EDITOR_API bool takes(const PhTextLayerComponent &text, const Motion &motion,
                          Animator::Unit unit);
+// How many of them there are in it.
+int countOf(const PhTextLayerComponent &text, Animator::Unit unit);
+// What goes for that in this text: its phrases for the words of one that has no
+// spaces between them.
+Animator::Unit unitIn(const PhTextLayerComponent &text, Animator::Unit unit);
+// How a component of a text is keyed, if it is a Text Animator; and what the
+// tracks of these motions are called.
+std::optional<PhMotionSteps::Keyed> keyedOf(const PhComponent &component);
+std::vector<const char *> names();
 
 // The animator for it, not on a layer yet and as it is before it begins, and
 // what of it is keyed: from one value to another.

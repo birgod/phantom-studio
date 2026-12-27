@@ -110,6 +110,8 @@ const std::vector<Motion> &motions() {
   return all;
 }
 
+} // namespace
+
 std::optional<PhMotionSteps::Keyed> keyedOf(const PhComponent &component) {
   const auto *wipe = dynamic_cast<const Wipe *>(&component);
   if (!wipe)
@@ -124,8 +126,6 @@ std::vector<const char *> names() {
     all.push_back(motion.name);
   return all;
 }
-
-} // namespace
 
 std::span<const Motion> all() { return motions(); }
 

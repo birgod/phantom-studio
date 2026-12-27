@@ -1,14 +1,28 @@
 #include "timeline/PhOwnMotions.hpp"
 
 #include "timeline/PhMotionPresets.hpp"
+#include "timeline/PhShineMotions.hpp"
+#include "timeline/PhTextMotions.hpp"
 #include "timeline/PhTimelineEdits.hpp"
+#include "timeline/PhWipeMotions.hpp"
 #include <animation/PhTimeline.hpp>
+#include <animation/PhTimelinePlayer.hpp>
 #include <os/PhFilePath.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhTextLayerComponent.hpp>
+#include <scene/composite/components/PhTimelineLayerComponent.hpp>
 
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <memory>
+#include <numbers>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -71,10 +85,11 @@ double valueAt(const PhTimeline &timeline, const char *path, double time,
   return property ? property->channels()[channel].evaluate(time) : -1e9;
 }
 
-void put(PhTimeline &timeline, const PhTimeline &motion, double time,
+void put(PhTimeline &timeline, const PhOwnMotions::Motion &motion, double time,
          const Subject &on) {
   PhKeyEdits::paste(
-      timeline, motion, time, [](PhTimeline &, PhTimelineTrack &) { return 0; },
+      timeline, motion.keys, time,
+      [](PhTimeline &, PhTimelineTrack &) { return 0; },
       [&](const std::string &) { return on; });
 }
 
@@ -123,9 +138,9 @@ TEST_F(PhOwnMotionsTest, KeysOfAnySortAreAMotion) {
     SCOPED_TRACE(comesTo);
     const auto motion = PhOwnMotions::made(timeline, keys, comesTo);
     ASSERT_TRUE(motion);
-    ASSERT_EQ(motion->tracks().size(), 1u);
-    EXPECT_EQ(motion->tracks()[0].target, "") << "of nothing";
-    EXPECT_EQ(motion->tracks()[0].name, "");
+    ASSERT_EQ(motion->keys.tracks().size(), 1u);
+    EXPECT_EQ(motion->keys.tracks()[0].target, "") << "of nothing";
+    EXPECT_EQ(motion->keys.tracks()[0].name, "");
     PhTimeline to = withTrack();
     put(to, *motion, 3.0, other);
     const auto &own = way[comesTo ? 2 : 0].numbers;
@@ -162,7 +177,7 @@ TEST_F(PhOwnMotionsTest, OneTakesThePlaceOfAnother) {
           {{0.0, {10.0, 0.0}}, {1.2, {0.0, 90.0}}, {2.5, {900.0, 0.0}}});
   setKeys(loops, "position", "Vector2f",
           {{0.0, {0.0, 0.0}}, {0.5, {0.0, 80.0}}, {2.0, {0.0, 0.0}}});
-  const PhTimeline motions[] = {
+  const PhOwnMotions::Motion motions[] = {
       *PhOwnMotions::made(comes, allOf(comes), true),
       *PhOwnMotions::made(goes, allOf(goes), false),
       *PhOwnMotions::made(loops, allOf(loops), false)};
@@ -255,7 +270,7 @@ TEST_F(PhOwnMotionsTest, TheyAreFilesOfTheUser) {
   PhTimeline timeline = withTrack();
   setKeys(timeline, "position", "Vector2f",
           {{0.0, {0.0, 0.0}}, {1.0, {1.0 / 3.0, 50.0}}});
-  const PhTimeline motion =
+  const PhOwnMotions::Motion motion =
       *PhOwnMotions::made(timeline, allOf(timeline), true);
   EXPECT_TRUE(PhOwnMotions::all().empty()) << "there is no folder even";
   EXPECT_FALSE(PhOwnMotions::has("Whoosh"));
@@ -275,7 +290,7 @@ TEST_F(PhOwnMotionsTest, TheyAreFilesOfTheUser) {
   EXPECT_EQ(all[1].id, id);
   const auto read = PhOwnMotions::read(id);
   ASSERT_TRUE(read);
-  EXPECT_EQ(PhKeyEdits::toText(*read), PhKeyEdits::toText(motion));
+  EXPECT_EQ(PhKeyEdits::toText(read->keys), PhKeyEdits::toText(motion.keys));
 
   // The one there was is in the trash, as is one that is removed.
   const auto trashed = [&] {
@@ -311,4 +326,395 @@ TEST_F(PhOwnMotionsTest, TheyAreFilesOfTheUser) {
         PhOwnMotions::read(PhFilePath::toUtf8(top / "user/motions" / name))
             .has_value())
         << name;
+}
+
+namespace {
+
+using Animator = PhTextAnimatorLayerComponent;
+using Wipe = PhWipeLayerComponent;
+using Shine = PhShineLayerComponent;
+
+// Layers on a canvas, and what is on them to be saved and put on others.
+class PhOwnPartsTest : public PhOwnMotionsTest {
+protected:
+  void SetUp() override {
+    PhOwnMotionsTest::SetUp();
+    canvas = scene.createLayer("Canvas");
+    canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
+    host = std::make_shared<PhTimelineLayerComponent>();
+    host->setAutoPlay(false);
+    canvas->addComponent(host);
+  }
+  PhLayer *textLayer(const char *words, int size) {
+    PhLayer *layer = canvas->createChild(words);
+    auto text = std::make_shared<PhTextLayerComponent>();
+    layer->addComponent(text);
+    layer->addComponent(std::make_shared<PhRendererLayerComponent>());
+    text->setText(words);
+    text->setFontSize(size);
+    return layer;
+  }
+  const PhTimeline &timeline() { return host->player().activeTimeline(); }
+  void run(PhMotionSteps::Placed placed) {
+    ASSERT_TRUE(placed.step);
+    placed.step->execute();
+    steps.push_back(std::move(placed.step));
+  }
+  void letters(const char *id, PhLayer *on, double time,
+               Animator::Unit unit = Animator::Unit::Letters) {
+    run(PhTextMotions::placed(scene, host.get(), {on->id()},
+                              *PhTextMotions::find(id), unit, time, "Test"));
+  }
+  void wipe(const char *id, PhLayer *on, double time) {
+    run(PhWipeMotions::placed(scene, host.get(), {on->id()},
+                              *PhWipeMotions::find(id), time, "Test"));
+  }
+  // All that is keyed of a layer and what is on it, by way of its file.
+  PhOwnMotions::Motion saved(PhLayer *of, const char *name = "Mine") {
+    PhKeyEdits::Keys keys;
+    const auto &tracks = timeline().tracks();
+    for (size_t t = 0; t < tracks.size(); ++t) {
+      PhObject *target = scene.findObjectById(tracks[t].target);
+      auto *component = dynamic_cast<PhComponent *>(target);
+      if (target != of && (!component || component->ownerNode() != of))
+        continue;
+      for (size_t c = 0; c < tracks[t].clips.size(); ++c)
+        for (const auto &property : tracks[t].clips[c].animation.tracks())
+          for (const PhKeyframe &key : property.channels()[0].keys())
+            keys.push_back({static_cast<int>(t), static_cast<int>(c),
+                            property.path(), key.time});
+    }
+    const auto motion = PhOwnMotions::made(
+        timeline(), keys, true, [&](const std::string &target) {
+          return dynamic_cast<PhComponent *>(scene.findObjectById(target));
+        });
+    EXPECT_TRUE(motion);
+    std::string error;
+    const std::string id = PhOwnMotions::save(*motion, name, error);
+    const auto read = PhOwnMotions::read(id);
+    EXPECT_TRUE(read) << error;
+    return read.value_or(PhOwnMotions::Motion{});
+  }
+  void put(const PhOwnMotions::Motion &motion, PhLayer *on, double time) {
+    run(PhOwnMotions::placed(scene, host.get(), {on->id()}, motion, -1, time,
+                             "Test"));
+  }
+  template <typename T> std::vector<T *> all(PhLayer *on) {
+    std::vector<T *> found;
+    for (PhComponent *each : on->nodeComponents())
+      if (auto *one = dynamic_cast<T *>(each))
+        found.push_back(one);
+    return found;
+  }
+  int trackOf(const PhObject *object) {
+    const auto &tracks = timeline().tracks();
+    for (size_t i = 0; i < tracks.size(); ++i)
+      if (tracks[i].target == object->id())
+        return static_cast<int>(i);
+    return -1;
+  }
+  const PhAnimationTrack *keysOf(const PhObject *object, const char *path) {
+    const int track = trackOf(object);
+    return track < 0 ? nullptr
+                     : timeline()
+                           .tracks()[static_cast<size_t>(track)]
+                           .clips[0]
+                           .animation.findTrack(path);
+  }
+  double at(const PhObject *object, const char *path, double time) {
+    const auto *keys = keysOf(object, path);
+    return keys ? keys->channels()[0].evaluate(time) : -1e9;
+  }
+  double beginOf(const PhObject *object, const char *path) {
+    return keysOf(object, path)->channels()[0].startTime();
+  }
+  double endOf(const PhObject *object, const char *path) {
+    return keysOf(object, path)->endTime();
+  }
+  static int trackIn(PhTimeline &to, const PhObject &object) {
+    to.addTrack(PhTimelineTrackKind::Animation, "By hand").target = object.id();
+    return static_cast<int>(to.tracks().size()) - 1;
+  }
+  // As somebody edits them.
+  void edit(const std::function<void(PhTimeline &)> &change) {
+    auto edited = std::make_shared<PhTimeline>(timeline());
+    change(*edited);
+    ASSERT_TRUE(host->setProperty("timeline", PhVariant(edited)));
+  }
+
+  PhSceneComposite scene;
+  PhLayer *canvas = nullptr;
+  std::shared_ptr<PhTimelineLayerComponent> host;
+  std::vector<std::unique_ptr<PhCommand>> steps;
+};
+
+} // namespace
+
+// Each letter goes as it did, by its own size, however many there are.
+TEST_F(PhOwnPartsTest, LettersMoveInAnotherTextAsInTheirOwn) {
+  PhLayer *title = textLayer("Hello", 100);
+  letters("riseIn", title, 1.0);
+  Animator *own = all<Animator>(title)[0];
+  own->setPosition({30.0f, -80.0f});
+  own->setRotation(25.0f);
+  own->setLetterSpacing(4.0f);
+  own->setSeed(7);
+  const double each = 0.5, after = 0.04;
+  ASSERT_NEAR(endOf(own, "progress"), 1.0 + each + 4 * after, 1e-6);
+
+  const auto motion = saved(title);
+  ASSERT_EQ(motion.parts.size(), 1u);
+  EXPECT_EQ(motion.parts[0].name, "Rise In");
+  PhLayer *longer = textLayer("Hello again", 50);
+  put(motion, longer, 2.0);
+  ASSERT_EQ(all<Animator>(longer).size(), 1u);
+  Animator *other = all<Animator>(longer)[0];
+  EXPECT_NE(other->id(), own->id());
+  EXPECT_FLOAT_EQ(other->position().x(), 15.0f);
+  EXPECT_FLOAT_EQ(other->position().y(), -40.0f);
+  EXPECT_FLOAT_EQ(other->letterSpacing(), 2.0f);
+  EXPECT_FLOAT_EQ(other->rotation(), 25.0f) << "no length";
+  EXPECT_FLOAT_EQ(other->opacity(), 0.0f);
+  EXPECT_EQ(other->seed(), 7);
+  EXPECT_FLOAT_EQ(other->overlap(), own->overlap());
+  EXPECT_FLOAT_EQ(other->progress(), 1.0f) << "to be read without it";
+  EXPECT_NEAR(beginOf(other, "progress"), 2.0, 1e-6);
+  EXPECT_NEAR(endOf(other, "progress"), 2.0 + each + 9 * after, 1e-5);
+  EXPECT_EQ(timeline().tracks()[static_cast<size_t>(trackOf(other))].name,
+            "Hello again › Rise In");
+
+  // It takes no longer than those there are, and then more go at once.
+  PhLayer *longest = textLayer(std::string(400, 'a').c_str(), 100);
+  put(motion, longest, 0.0);
+  const Animator *many = all<Animator>(longest)[0];
+  EXPECT_NEAR(endOf(many, "progress"), PhTextMotions::kLongest, 1e-5);
+  EXPECT_NEAR(PhTextMotions::kLongest / (1.0 + 399 * (1.0 - many->overlap())),
+              each, 1e-2);
+
+  // Nothing where there is no text, and it is one step.
+  PhLayer *plain = canvas->createChild("Plain");
+  EXPECT_FALSE(PhOwnMotions::takes(motion, *plain));
+  EXPECT_TRUE(PhOwnMotions::takes(motion, *longer));
+  EXPECT_FALSE(PhOwnMotions::placed(scene, host.get(), {plain->id()}, motion,
+                                    -1, 0.0, "Test")
+                   .step);
+  const size_t tracks = timeline().tracks().size();
+  steps.back()->undo();
+  EXPECT_TRUE(all<Animator>(longest).empty());
+  EXPECT_EQ(timeline().tracks().size(), tracks - 1);
+}
+
+// What goes through a text does so at its pace too, and phrases are words.
+TEST_F(PhOwnPartsTest, AWaveGoesThroughAnotherTextAsFast) {
+  PhLayer *title = textLayer("Hello", 100);
+  letters("wave", title, 0.0);
+  const Animator *own = all<Animator>(title)[0];
+  const auto motion = saved(title);
+  PhLayer *longer = textLayer("Hello again and more", 100);
+  letters("wave", longer, 5.0);
+  const Animator *made = all<Animator>(longer)[0];
+  const double end = made->end(), until = endOf(made, "offset") - 5.0;
+  steps.back()->undo();
+  put(motion, longer, 5.0);
+  const Animator *other = all<Animator>(longer)[0];
+  EXPECT_NEAR(other->end(), end, 1e-4);
+  EXPECT_LT(other->end(), own->end());
+  EXPECT_NEAR(endOf(other, "offset") - 5.0, until, 1e-4);
+  EXPECT_NEAR(at(other, "offset", 5.0), -end, 1e-4);
+  EXPECT_NEAR(at(other, "offset", 9.0), 1.0, 1e-4);
+
+  PhLayer *words = textLayer("One two", 100);
+  letters("riseIn", words, 0.0, Animator::Unit::Words);
+  PhLayer *japanese = textLayer("今日は天気がいいですね", 100);
+  put(saved(words, "Words"), japanese, 0.0);
+  EXPECT_EQ(all<Animator>(japanese)[0]->unit(), Animator::Unit::Phrases);
+}
+
+// All a layer does is one motion: what it does itself, how its letters come,
+// how they go and what goes over them.
+TEST_F(PhOwnPartsTest, AMotionIsOfTheLayerAndWhatIsOnIt) {
+  PhLayer *title = textLayer("Title", 100);
+  title->getComponent<PhTextLayerComponent>()->setColor(
+      {0.1f, 0.1f, 0.1f, 1.0f});
+  letters("popIn", title, 0.5);
+  letters("fadeOut", title, 4.0);
+  wipe("wipeOutLeft", title, 4.5);
+  run(PhShineMotions::placed(scene, host.get(), {title->id()}, 2.0, "Test"));
+  all<Shine>(title)[0]->setColor({1.0f, 0.5f, 0.0f, 1.0f});
+  EXPECT_FLOAT_EQ(all<Shine>(title)[0]->dim(), 0.0f);
+  edit([&](PhTimeline &to) {
+    const int track = trackIn(to, *title);
+    const auto subject = PhMotionPresets::subjectOf(*title);
+    PhMotionPresets::put(to, track, 0.0, *PhMotionPresets::find("fadeIn"),
+                         subject);
+  });
+  const auto motion = saved(title);
+  EXPECT_EQ(motion.parts.size(), 4u);
+
+  PhLayer *other = textLayer("Other", 100);
+  other->setOpacity(0.5f);
+  put(motion, other, 10.0);
+  const auto letter = all<Animator>(other);
+  ASSERT_EQ(letter.size(), 2u);
+  ASSERT_EQ(all<Wipe>(other).size(), 1u);
+  ASSERT_EQ(all<Shine>(other).size(), 1u);
+  const Shine *shine = all<Shine>(other)[0];
+  EXPECT_FLOAT_EQ(shine->color().g, 0.5f);
+  EXPECT_GT(shine->dim(), 0.0f) << "white as it is";
+  EXPECT_NEAR(at(other, "opacity", 20.0), 0.5, 1e-6);
+  const auto mine = all<Animator>(title);
+  for (const auto &[one, two, path] :
+       {std::tuple<const PhObject *, const PhObject *, const char *>{
+            mine[0], letter[0], "progress"},
+        {mine[1], letter[1], "progress"},
+        {all<Wipe>(title)[0], all<Wipe>(other)[0], "progress"},
+        {all<Shine>(title)[0], shine, "progress"}})
+    for (double time = 0.0; time < 7.0; time += 0.1)
+      ASSERT_NEAR(at(one, path, time), at(two, path, 10.0 + time), 1e-5)
+          << time;
+
+  // On a layer with no text there is all but the letters.
+  PhLayer *plain = canvas->createChild("Plain");
+  put(motion, plain, 0.0);
+  EXPECT_TRUE(all<Animator>(plain).empty());
+  EXPECT_EQ(all<Wipe>(plain).size(), 1u);
+  EXPECT_NEAR(at(plain, "opacity", 9.0), 1.0, 1e-6);
+}
+
+// Two that come in at once do so together, and what was there goes.
+TEST_F(PhOwnPartsTest, TheyAreBesideEachOtherAndInsteadOfOthers) {
+  PhLayer *title = textLayer("Title", 100);
+  letters("riseIn", title, 0.0);
+  Animator *first = all<Animator>(title)[0];
+  // Another by hand, with keys as somebody sets them.
+  auto second = std::make_shared<Animator>();
+  second->setRotation(90.0f);
+  second->setUnit(Animator::Unit::Words);
+  title->addComponent(second);
+  edit([&](PhTimeline &to) {
+    const int track = trackIn(to, *second);
+    auto tracks = to.tracks();
+    auto &animation =
+        tracks[static_cast<size_t>(track)].clips.emplace_back().animation;
+    auto &progress = animation.track("progress", "float").channel(0);
+    progress.insertKey({0.2, 0.0});
+    progress.insertKey({0.5, 0.7});
+    progress.insertKey({1.0, 1.0});
+    auto &turn = animation.track("rotation", "float").channel(0);
+    turn.insertKey({0.1, 90.0});
+    turn.insertKey({0.9, 10.0});
+    to.setTracks(tracks);
+  });
+  const auto motion = saved(title);
+  ASSERT_EQ(motion.parts.size(), 2u);
+  EXPECT_EQ(motion.parts[1].name, "");
+
+  PhLayer *other = textLayer("Other", 100);
+  letters("popIn", other, 3.0);
+  put(motion, other, 3.0);
+  const auto two = all<Animator>(other);
+  ASSERT_EQ(two.size(), 2u) << "one of them is where the other was";
+  EXPECT_FLOAT_EQ(two[0]->scale().x(), 1.0f);
+  EXPECT_FLOAT_EQ(two[0]->position().y(), first->position().y());
+  for (double time = 0.0; time < 2.0; time += 0.05) {
+    ASSERT_NEAR(at(two[0], "progress", 3.0 + time), at(first, "progress", time),
+                1e-5);
+    ASSERT_NEAR(at(two[1], "progress", 3.0 + time),
+                at(second.get(), "progress", time), 1.1e-3)
+        << time;
+    ASSERT_NEAR(at(two[1], "rotation", 3.0 + time),
+                at(second.get(), "rotation", time), 1e-4)
+        << time;
+  }
+  // Put again they take their own place, and one there is takes that of both
+  // no more than of one.
+  put(motion, other, 3.0);
+  EXPECT_EQ(all<Animator>(other).size(), 2u);
+  EXPECT_NEAR(at(all<Animator>(other)[1], "rotation", 3.9), 10.0, 1e-4);
+}
+
+// Only of what is keyed beside its way in: nothing is known of when that is.
+TEST_F(PhOwnPartsTest, AnyKeysOfAnAnimatorAreAMotion) {
+  PhLayer *title = textLayer("Title", 100);
+  auto own = std::make_shared<Animator>();
+  own->setSelection(Animator::Selection::Range);
+  title->addComponent(own);
+  edit([&](PhTimeline &to) {
+    const int track = trackIn(to, *own);
+    auto tracks = to.tracks();
+    auto &way =
+        tracks[static_cast<size_t>(track)].clips.emplace_back().animation.track(
+            "position", "Vector2f");
+    for (size_t c : {0u, 1u}) {
+      way.channel(c).insertKey({1.0, 0.0});
+      way.channel(c).insertKey({2.0, c == 0 ? 10.0 : 40.0});
+    }
+    to.setTracks(tracks);
+  });
+  PhLayer *other = textLayer("Other", 200);
+  put(saved(title), other, 3.0);
+  const Animator *made = all<Animator>(other)[0];
+  EXPECT_EQ(made->selection(), Animator::Selection::Range);
+  EXPECT_NEAR(at(made, "position", 3.0), 0.0, 1e-6);
+  EXPECT_NEAR(at(made, "position", 4.0), 20.0, 1e-5) << "as large as the text";
+}
+
+// From the left is from the left, whichever way the other layer is turned.
+TEST_F(PhOwnPartsTest, EdgesAndLightGoAsTheyWereSeen) {
+  PhLayer *layer = canvas->createChild("Layer");
+  layer->setRotation(90.0f);
+  wipe("wipeInLeft", layer, 0.0);
+  all<Wipe>(layer)[0]->setSoftness(0.4f);
+  run(PhShineMotions::placed(scene, host.get(), {layer->id()}, 2.0, "Test"));
+  const auto motion = saved(layer);
+
+  PhLayer *turned = canvas->createChild("Turned");
+  turned->setRotation(-170.0f);
+  put(motion, turned, 1.0);
+  const Wipe *wiped = all<Wipe>(turned)[0];
+  EXPECT_NEAR(std::abs(wiped->angle()), 180.0f, 1e-3f) << "along its sides";
+  EXPECT_FLOAT_EQ(wiped->softness(), 0.4f);
+  EXPECT_TRUE(wiped->leavesAll());
+  const auto like = PhShineMotions::shineFor(*turned);
+  EXPECT_NEAR(
+      std::remainder(all<Shine>(turned)[0]->angle() - like->angle(), 360.0f),
+      0.0f, 1e-3f);
+
+  // At an angle somebody gave it, it is at that as it is seen.
+  all<Wipe>(layer)[0]->setAngle(30.0f);
+  PhLayer *upright = canvas->createChild("Upright");
+  put(saved(layer, "Across"), upright, 1.0);
+  const auto seen = [&](PhLayer *on) {
+    const PhMatrix4f place = PhWipeMotions::placeOf(*on);
+    const double turn = all<Wipe>(on)[0]->angle() * std::numbers::pi / 180.0;
+    return std::atan2(
+        place(1, 0) * std::cos(turn) + place(1, 1) * std::sin(turn),
+        place(0, 0) * std::cos(turn) + place(0, 1) * std::sin(turn));
+  };
+  EXPECT_NEAR(seen(upright), seen(layer), 1e-5);
+}
+
+// A file says nothing that is made as it says: only what these are.
+TEST_F(PhOwnPartsTest, AFileOfAnythingElseIsNoMotion) {
+  PhLayer *title = textLayer("Title", 100);
+  letters("riseIn", title, 0.0);
+  auto motion = saved(title);
+  PhLayer *other = textLayer("Other", 100);
+  auto strange = motion;
+  strange.parts[0].component["__type"] = "ScriptLayerComponent";
+  EXPECT_FALSE(PhOwnMotions::takes(strange, *other));
+  EXPECT_FALSE(PhOwnMotions::placed(scene, host.get(), {other->id()}, strange,
+                                    -1, 0.0, "Test")
+                   .step);
+  // Set up for nothing one could go by, it is as it is saved.
+  auto odd = motion;
+  odd.parts[0].of = PhArchive::object(
+      {{"fontSize", -1.0}, {"count", "x"}, {"vertical", PhArchive::array()}});
+  put(odd, other, 0.0);
+  EXPECT_FLOAT_EQ(all<Animator>(other)[0]->position().y(), -60.0f);
+  // Keys of a part that is not there.
+  odd.parts.clear();
+  std::string error;
+  EXPECT_FALSE(
+      PhOwnMotions::read(PhOwnMotions::save(odd, "Odd", error)).has_value());
 }

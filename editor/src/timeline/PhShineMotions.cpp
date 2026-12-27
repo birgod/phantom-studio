@@ -67,13 +67,13 @@ std::optional<float> lightestOf(const PhLayer &layer) {
   return lightest;
 }
 
+} // namespace
+
 std::optional<PhMotionSteps::Keyed> keyedOf(const PhComponent &component) {
   if (!dynamic_cast<const Shine *>(&component))
     return std::nullopt;
   return PhMotionSteps::Keyed{Kind::Emphasis, "progress"};
 }
-
-} // namespace
 
 std::shared_ptr<Shine> shineFor(const PhLayer &layer) {
   auto shine = std::make_shared<Shine>();

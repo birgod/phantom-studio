@@ -26,10 +26,6 @@ using Counter = PhTextCounterLayerComponent;
 using PhMotionSteps::Making;
 using PhMotionSteps::valueAt;
 
-// A long text does not take longer than this, or than so much typed.
-constexpr double kLongest = 2.5;
-constexpr double kLongestTyped = 10.0;
-
 // Further than anything written in a line is high, in sizes of the font.
 constexpr float kPastItsLine = 1.25f;
 
@@ -293,20 +289,9 @@ const std::vector<Motion> &motions() {
   return all;
 }
 
-int countOf(const PhTextLayerComponent &text, Unit unit) {
-  // Which lines there are is only known of a text that is wrapped.
-  return unit == Unit::Lines ? text.lineCount()
-                             : Animator::countOf(text.plainText(), unit);
-}
-
-// The words of a text with no spaces between them are its phrases.
 Unit unitOf(const Motion &motion, Unit unit, const PhTextLayerComponent &text) {
-  if (unit == Unit::Letters)
-    return motion.types ? Unit::Characters : unit;
-  return unit == Unit::Words &&
-                 countOf(text, Unit::Phrases) > countOf(text, unit)
-             ? Unit::Phrases
-             : unit;
+  return unit == Unit::Letters && motion.types ? Unit::Characters
+                                               : unitIn(text, unit);
 }
 
 // How many times as long words and lines wait for the one before.
@@ -314,7 +299,21 @@ double pauseOf(Unit unit) {
   return unit == Unit::Words ? 2.5 : unit == Unit::Lines ? 4.0 : 1.0;
 }
 
-// How a component of a text is keyed, if it is one of these.
+} // namespace
+
+int countOf(const PhTextLayerComponent &text, Unit unit) {
+  // Which lines there are is only known of a text that is wrapped.
+  return unit == Unit::Lines ? text.lineCount()
+                             : Animator::countOf(text.plainText(), unit);
+}
+
+Unit unitIn(const PhTextLayerComponent &text, Unit unit) {
+  return unit == Unit::Words &&
+                 countOf(text, Unit::Phrases) > countOf(text, unit)
+             ? Unit::Phrases
+             : unit;
+}
+
 std::optional<PhMotionSteps::Keyed> keyedOf(const PhComponent &component) {
   const auto *animator = dynamic_cast<const Animator *>(&component);
   if (!animator)
@@ -325,15 +324,12 @@ std::optional<PhMotionSteps::Keyed> keyedOf(const PhComponent &component) {
                               "progress"};
 }
 
-// What the tracks of these are called.
 std::vector<const char *> names() {
   std::vector<const char *> all{kCountUp};
   for (const Motion &motion : motions())
     all.push_back(motion.name);
   return all;
 }
-
-} // namespace
 
 std::span<const Motion> all() { return motions(); }
 

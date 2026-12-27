@@ -130,6 +130,25 @@ QVariant keyRef(int track, const QString &path, double local) {
       {"track", track}, {"clip", 0}, {"path", path}, {"local", local}};
 }
 
+// Another place for what is the user's, as long as this is there.
+class OwnUser {
+public:
+  explicit OwnUser(const char *name)
+      : _top(std::filesystem::temp_directory_path() / name),
+        _before(PhFilePath::userRoot()) {
+    std::filesystem::remove_all(_top);
+    PhFilePath::setUserRoot(_top);
+  }
+  ~OwnUser() {
+    PhFilePath::setUserRoot(_before);
+    std::error_code none;
+    std::filesystem::remove_all(_top, none);
+  }
+
+private:
+  std::filesystem::path _top, _before;
+};
+
 // What "Add Property" offers for a track, in its order.
 QStringList keyablePaths(const PhTimelineModel &model, int track) {
   QStringList paths;
@@ -2231,11 +2250,7 @@ TEST_F(PhTimelineModelTest, AMotionIsPutOnAllThatIsSelected) {
   settle();
   // Saved, it is put on any of them.
   {
-    const auto top = std::filesystem::temp_directory_path() /
-                     "PhTimelineModelTest_OwnMotions";
-    std::filesystem::remove_all(top);
-    const auto userBefore = PhFilePath::userRoot();
-    PhFilePath::setUserRoot(top);
+    const OwnUser user("PhTimelineModelTest_OwnMotions");
     model.setPlayhead(0.0);
     settle();
     model.putMotion("flyInLeft", {targets[0]});
@@ -2261,8 +2276,6 @@ TEST_F(PhTimelineModelTest, AMotionIsPutOnAllThatIsSelected) {
     commands->undo();
     settle();
     EXPECT_NEAR(layers[2]->position().x(), 200.0f, 0.01f) << "in one step";
-    PhFilePath::setUserRoot(userBefore);
-    std::filesystem::remove_all(top);
     model.setPlayhead(1.4);
     settle();
   }
@@ -2457,6 +2470,47 @@ TEST_F(PhTimelineModelTest, ATextIsMovedByItsLetters) {
   ASSERT_EQ(animators(0).size(), 3u);
   EXPECT_EQ(animators(0)[2]->selection(), Animator::Selection::Range);
   EXPECT_LT(animators(0)[2]->offset(), 0.0f);
+
+  // Saved with what the layer does itself, it is put on another in one step.
+  {
+    const OwnUser user("PhTimelineModelTest_OwnLetters");
+    at(0.0);
+    model.putMotion("fadeIn", {targets[0]});
+    settle();
+    QVariantList all;
+    for (int i = 0; i < model.tracks().size(); ++i)
+      for (const char *path : {"progress", "offset", "opacity"})
+        if (!model.tracks()[i].toMap()["name"].toString().startsWith("Title"))
+          for (const QVariant &key : keysOf(model, i, path))
+            all.push_back(keyRef(i, path, key.toMap()["local"].toDouble()));
+    ASSERT_GE(all.size(), 8);
+    ASSERT_TRUE(model.saveMotion(all, "All of it", true));
+    const auto saved = PhOwnMotions::all();
+    ASSERT_EQ(saved.size(), 1u);
+    const QString id = QString::fromStdString(saved[0].id);
+    const size_t before = commands->cursorPosition();
+    const auto was = animators(1).size();
+    ASSERT_EQ(was, 1u);
+    placed.clear();
+    model.putOwnMotion(id, {targets[1], targets[2]});
+    settle();
+    EXPECT_EQ(commands->cursorPosition(), before + 1);
+    EXPECT_EQ(animators(1).size(), 3u) << "the one that was there is one";
+    EXPECT_TRUE(animators(2).empty());
+    EXPECT_FALSE(placed.isEmpty());
+    EXPECT_FLOAT_EQ(animators(1)[0]->progress(), 0.0f);
+    EXPECT_FLOAT_EQ(layers[1]->opacity(), 0.0f);
+    EXPECT_FLOAT_EQ(layers[2]->opacity(), 0.0f);
+    at(2.5);
+    EXPECT_FLOAT_EQ(layers[2]->opacity(), 1.0f);
+    EXPECT_FLOAT_EQ(animators(1)[0]->progress(), 1.0f);
+    at(0.0);
+    commands->undo();
+    commands->undo();
+    settle();
+    EXPECT_EQ(animators(1).size(), was);
+    EXPECT_FLOAT_EQ(layers[1]->opacity(), 1.0f);
+  }
 
   // A locked layer is left alone, and there is nothing to undo.
   runtime->runTaskSync([&](PhScene &) { layers[1]->setLocked(true); });
@@ -2685,6 +2739,28 @@ TEST_F(PhTimelineModelTest, ATextIsMovedByAnAnimationsClip) {
   model.setPreviewing(false);
   settle();
   EXPECT_FLOAT_EQ(animator->progress(), 1.0f) << "the text as it was";
+  // Saved from the clip, it is put into it again.
+  {
+    const OwnUser user("PhTimelineModelTest_OwnClip");
+    QVariantList all;
+    // The first is that of the layer the Animation is on.
+    for (const QVariant &key : keysOf(model, 1, "progress"))
+      all.push_back(keyRef(1, "progress", key.toMap()["local"].toDouble()));
+    ASSERT_TRUE(model.saveMotion(all, "Mine", true));
+    commands->undo();
+    settle();
+    ASSERT_EQ(layer->getComponent<Animator>(), nullptr);
+    model.putOwnMotion(QString::fromStdString(PhOwnMotions::all()[0].id),
+                       target);
+    settle();
+    animator = layer->getComponent<Animator>();
+    ASSERT_NE(animator, nullptr);
+    ASSERT_EQ(clip->clip()->tracks().size(), 1u);
+    EXPECT_FLOAT_EQ(animator->progress(), 0.0f);
+    model.setPreviewing(false);
+    settle();
+    EXPECT_FLOAT_EQ(animator->progress(), 1.0f);
+  }
 
   model.setPlayhead(3.0);
   settle();

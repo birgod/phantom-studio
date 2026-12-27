@@ -3,6 +3,7 @@
 #include "common/PhEditorApi.hpp"
 #include "timeline/PhKeyEdits.hpp"
 #include "timeline/PhMotionPresets.hpp"
+#include <animation/PhAnimationTrack.hpp>
 #include <command/PhCommand.hpp>
 #include <reflection/PhVariant.hpp>
 #include <scene/PhSceneRuntime.hpp>
@@ -45,7 +46,7 @@ std::optional<PhVariant> valueAt(const PhTimeline &timeline, int track,
 // An object has a track for each of its motions, called what that is; one with
 // a name somebody gave it, which is none of `names`, keeps that.
 void nameTrack(PhTimeline &timeline, int track, PhObject &component,
-               const char *motion, std::span<const char *const> names);
+               const std::string &motion, std::span<const char *const> names);
 
 // ── What moves by one number ─────────────────────────────────────────────────
 
@@ -70,7 +71,7 @@ struct Keyed {
 struct Moving {
   // On no layer yet, and as it is before it begins.
   std::shared_ptr<PhComponent> component;
-  const char *name;
+  std::string name;
   PhMotionPresets::Kind kind;
   std::string path;
   double from = 0.0;
@@ -82,6 +83,13 @@ struct Moving {
   std::function<std::optional<Keyed>(const PhComponent &)> keyed;
   // What stays as it is of one that is there already.
   std::vector<std::string> kept;
+  // Of a motion of several: how much later than that it begins, and those of it
+  // that are there already, which this one is beside and not instead of.
+  double after = 0.0;
+  std::vector<PhComponent *> beside;
+  // Its keys, where they are more than those two: each property's, in seconds
+  // from the first one of `path`, whose last is at `seconds`.
+  std::vector<PhAnimationTrack> keys;
 };
 
 // What a step is made of, while the scene is as it will be.
@@ -96,10 +104,11 @@ struct Making {
           const std::shared_ptr<PhComponent> &component,
           const std::string &path);
   // Keys the motion at `time`, which goes to `placed`. Where one of its kind
-  // begins there or is under way, that is set up for this one.
-  void put(PhScene &scene, PhObject *owner, PhTimeline &timeline,
-           PhSceneNode &node, const Moving &moving, double time,
-           PhKeyEdits::Keys &placed);
+  // begins there or is under way, that is set up for this one. Answers the
+  // component that has it; null when it cannot be there.
+  PhComponent *put(PhScene &scene, PhObject *owner, PhTimeline &timeline,
+                   PhSceneNode &node, const Moving &moving, double time,
+                   PhKeyEdits::Keys &placed);
   // Has the scene as it was. None where `edits`, of the timeline, are none.
   std::unique_ptr<PhCommand> step(const std::string &name,
                                   std::vector<PhScenePropertyEdit> edits);

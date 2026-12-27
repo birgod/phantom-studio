@@ -8,6 +8,7 @@
 #include <scene/composite/components/PhWipeLayerComponent.hpp>
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -50,6 +51,11 @@ PH_EDITOR_API PhMatrix4f placeOf(const PhLayer &layer);
 // along the sides of the layer, by the one that is the nearest to its angle.
 PH_EDITOR_API std::shared_ptr<Wipe> wipeFor(const Motion &motion,
                                             const PhLayer &layer);
+
+// How a component of a layer is keyed, if it is a Wipe; and what the tracks of
+// these motions are called.
+std::optional<PhMotionSteps::Keyed> keyedOf(const PhComponent &component);
+std::vector<const char *> names();
 
 // The motion for each of the objects that takes it, keyed at `time` of what
 // `owner` plays. Where one of its kind begins there or is under way, this one
