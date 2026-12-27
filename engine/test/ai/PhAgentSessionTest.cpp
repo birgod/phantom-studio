@@ -244,6 +244,60 @@ TEST(PhAgentSession, ResumesAfterSaveAndLoad) {
   std::filesystem::remove_all(dir);
 }
 
+// The agent goes with its provider's plugin; the conversation does not.
+TEST(PhAgentSession, GoesOnAfterItsAgentIsReleased) {
+  Fixture f;
+  auto session = f.session();
+  session->send("first", nullptr, nullptr);
+  session->releaseAgent();
+  EXPECT_TRUE(session->remembersHistory());
+  session->send("second", nullptr, nullptr);
+  EXPECT_EQ(f.provider->lastHistorySize, 4u);            // + system prompt
+  EXPECT_EQ(session->transcript().entries().size(), 4u); // no notice
+}
+
+// Closing the project ends the turn and waits for its thread, which is the one
+// a tool runs on.
+TEST(PhAgentSession, ATurnDoesNotOpenAProject) {
+  class OpeningProvider : public EchoProvider {
+  public:
+    PhAiResponse complete(const PhAiRequest &request) override {
+      if (request.messages.back().role == PhAiRole::Tool)
+        return EchoProvider::complete(request);
+      PhAiResponse r;
+      r.ok = true;
+      r.message.role = PhAiRole::Assistant;
+      r.message.toolCalls = PhArchive::array({PhArchive::object(
+          {{"id", "c1"},
+           {"name", "object_call"},
+           {"arguments",
+            PhArchive::object({{"subsystem", "Engine"},
+                               {"method", "closeProject"},
+                               {"args", PhArchive::array({"Discard"})}})}})});
+      return r;
+    }
+  };
+  Fixture f;
+  auto provider = std::make_shared<OpeningProvider>();
+  provider->providerName = "opening";
+  f.providers.add(provider);
+  bool ran = false;
+  f.mcp.catalog().add({"object_call", "",
+                       PhArchive::object({{"type", "object"}}),
+                       [&](const PhArchive &) {
+                         ran = true;
+                         return PhArchive();
+                       }});
+  auto session = f.session();
+  session->setProvider("opening");
+  session->send("close it", nullptr, nullptr);
+  EXPECT_FALSE(ran);
+  bool refused = false;
+  for (const auto &entry : session->transcript().entries())
+    refused |= entry.toolStatus == PhAgentEntry::ToolStatus::Failed;
+  EXPECT_TRUE(refused);
+}
+
 TEST(PhAgentSession, SwitchingProviderSaysTheContextIsGone) {
   Fixture f;
   auto other = std::make_shared<EchoProvider>();

@@ -16,10 +16,13 @@ struct PhProviderServer::Impl {
     // Shared by each lease (a call under way), taken whole by remove().
     std::shared_ptr<std::shared_mutex> use =
         std::make_shared<std::shared_mutex>();
+    std::stop_source going;
 
     // Under the list's lock: one taken after it could come once remove() has
     // waited for the calls under way.
-    Leased lease() const { return {provider, use, std::shared_lock(*use)}; }
+    Leased lease() const {
+      return {provider, use, std::shared_lock(*use), going.get_token()};
+    }
   };
   struct Kind {
     std::vector<Entry> entries;
@@ -171,8 +174,9 @@ void PhProviderServer::remove(std::string_view kind, std::string_view name) {
     going = std::move(*it);
     entries.erase(it);
   }
-  // No new lease finds it now; a call under way finishes first, since what
-  // comes after this may unmap its code.
+  // No new lease finds it now; a call under way is asked to end and waited
+  // for, since what comes after this may unmap its code.
+  going.going.request_stop();
   {
     const std::unique_lock waitForCalls(*going.use);
   }
@@ -309,20 +313,7 @@ PH_REGISTRATION {
             "the first otherwise.");
 }
 
-PhProviderCallStop::PhProviderCallStop(PhProviderServer &server,
-                                       std::string_view kind, std::string name,
+PhProviderCallStop::PhProviderCallStop(std::stop_token going,
                                        std::stop_token caller)
-    : _server(server) {
-  _asked.emplace(std::move(caller),
-                 std::function<void()>([this] { _halt.request_stop(); }));
-  _listening = _server.removed().connect(
-      [this, kind = std::string(kind),
-       name = std::move(name)](const PhProviderRemovedEvent &event) {
-        if (event.kind == kind && event.name == name)
-          _halt.request_stop();
-      });
-}
-
-PhProviderCallStop::~PhProviderCallStop() {
-  _server.removed().disconnect(_listening);
-}
+    : _going(std::move(going), [this] { _halt.request_stop(); }),
+      _asked(std::move(caller), [this] { _halt.request_stop(); }) {}

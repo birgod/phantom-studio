@@ -14,10 +14,9 @@ class PhClaudeCodeSignIn : public PhAiSignIn {
 public:
   explicit PhClaudeCodeSignIn(std::string program);
 
-  Status status() override;
-  void signIn(const Prompts &prompts) override;
+  Status status(std::stop_token stop) override;
+  void signIn(const Prompts &prompts, std::stop_token stop) override;
   void submitCode(const std::string &code) override;
-  void cancel() override;
 
 private:
   std::string _program;

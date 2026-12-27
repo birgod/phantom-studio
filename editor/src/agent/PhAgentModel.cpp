@@ -13,7 +13,6 @@
 #include <ai/PhAgentSessionStore.hpp>
 #include <ai/PhAiProvider.hpp>
 #include <ai/PhAiServer.hpp>
-#include <ai/PhAiSignIn.hpp>
 #include <ai/PhMcpServer.hpp>
 #include <ai/PhToolCatalog.hpp>
 #include <asset/PhAssetServer.hpp>
@@ -35,6 +34,7 @@
 #include <QImage>
 #include <QMetaObject>
 #include <QUrl>
+#include <chrono>
 
 namespace {
 constexpr QLatin1StringView kObjectScheme("phobject:");
@@ -127,6 +127,19 @@ PhAgentModel::PhAgentModel(PhSelectionModel *selection, QObject *parent)
               loadSettings();
           });
 
+  // The session's agent is its provider's code, and the project is told of
+  // only after the plugins it does not use are unloaded (projectChanged).
+  if (auto *providers = PhEditor::engine().findSubsystem<PhProviderServer>())
+    _providerCallback = providers->removed().connect(
+        [this](const PhProviderRemovedEvent &event) {
+          const std::string used = _session->provider();
+          if (event.kind != PhAiProvider::kKind ||
+              (!used.empty() && used != event.name))
+            return;
+          endTurn();
+          _session->releaseAgent();
+        });
+
   if (_selection)
     connect(_selection, &PhSelectionModel::changed, this,
             [this] { refreshSelectionChip(); });
@@ -149,8 +162,10 @@ PhAgentModel::~PhAgentModel() {
     commands->historyChanged().disconnect(_historyCallback);
   if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
     settings->changed().disconnect(_settingsCallback);
-  cancel();
-  joinWorker();
+  if (auto *providers = PhEditor::engine().findSubsystem<PhProviderServer>())
+    providers->removed().disconnect(_providerCallback);
+  endTurn();
+  _modelStop.request_stop();
   if (_modelWorker.joinable())
     _modelWorker.join();
 }
@@ -241,8 +256,7 @@ void PhAgentModel::refreshSessions() {
 }
 
 void PhAgentModel::projectChanged() {
-  cancel();
-  joinWorker();
+  endTurn();
   if (_busy) {
     _busy = false;
     emit busyChanged();
@@ -300,6 +314,7 @@ void PhAgentModel::send(const QString &text) {
   }
   // Resolved now: a project can be opened before the turn ends, and the
   // session belongs to the project it was started in.
+  _turnRunning = true;
   _worker =
       std::thread([this, session, id, message = trimmed.toStdString(), context,
                    attachments = std::move(attachments), store = store()] {
@@ -329,6 +344,7 @@ void PhAgentModel::send(const QString &text) {
               refreshSessions();
             },
             Qt::QueuedConnection);
+        _turnRunning = false;
       });
 }
 
@@ -356,6 +372,16 @@ void PhAgentModel::cancel() {
 void PhAgentModel::joinWorker() {
   if (_worker.joinable())
     _worker.join();
+}
+
+// Asked until it ends: a turn that is only starting has nothing to cancel yet,
+// and clears what was asked before.
+void PhAgentModel::endTurn() {
+  while (_turnRunning) {
+    cancel();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  joinWorker();
 }
 
 // --- Approvals ---------------------------------------------------------------
@@ -540,7 +566,8 @@ void PhAgentModel::refreshModels() {
 
   const QString backend = _backend;
   const QString selectedModel = _model;
-  _modelWorker = std::thread([this, backend, selectedModel] {
+  _modelWorker = std::thread([this, backend, selectedModel,
+                              stop = _modelStop.get_token()] {
     QString defaultModel;
     QStringList names;
     // Leased, not found: opening a project unloads the plugins it does not
@@ -548,8 +575,9 @@ void PhAgentModel::refreshModels() {
     if (auto *providers = PhEditor::engine().findSubsystem<PhProviderServer>())
       if (const auto provider =
               providers->lease<PhAiProvider>(backend.toStdString())) {
+        const PhProviderCallStop halt(provider.going(), stop);
         defaultModel = QString::fromStdString(provider->defaultModel());
-        names = toQStringList(provider->modelNames());
+        names = toQStringList(provider->modelNames(halt.token()));
       }
     if (!selectedModel.isEmpty() && !names.contains(selectedModel))
       names.push_front(selectedModel);
@@ -846,8 +874,7 @@ PhAgentSignIn *PhAgentModel::signInFlow() {
       }
     });
   }
-  auto provider = providerNamed(_backend);
-  _signIn->setSignIn(provider ? provider->signIn() : nullptr);
+  _signIn->setProvider(_backend);
   return _signIn;
 }
 

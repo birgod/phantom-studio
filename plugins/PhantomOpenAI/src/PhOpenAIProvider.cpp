@@ -44,10 +44,11 @@ std::vector<std::string> uniqueSortedModels(std::vector<std::string> models,
   return models;
 }
 
-std::vector<std::string> readCodexAppServerModels() {
+std::vector<std::string> readCodexAppServerModels(std::stop_token stop) {
   PhProcess proc;
   if (!proc.start(PhCodexAgent::kProgram, {"app-server"}))
     return {};
+  const std::stop_callback ended(stop, [&proc] { proc.terminate(); });
 
   const Json initialize = Json::object(
       {{"jsonrpc", "2.0"},
@@ -74,7 +75,8 @@ std::vector<std::string> readCodexAppServerModels() {
   std::string line;
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(15);
-  while (std::chrono::steady_clock::now() < deadline) {
+  while (!stop.stop_requested() &&
+         std::chrono::steady_clock::now() < deadline) {
     if (!proc.readLineFor(line, std::chrono::milliseconds(500))) {
       if (!proc.isRunning())
         break;
@@ -100,7 +102,8 @@ std::vector<std::string> readCodexAppServerModels() {
 
 std::string PhOpenAIProvider::defaultModel() const { return configuredModel(); }
 
-std::vector<std::string> PhOpenAIProvider::modelNames() const {
+std::vector<std::string>
+PhOpenAIProvider::modelNames(std::stop_token stop) const {
   const std::string key = PhOpenAIApi::key();
   if (PhOpenAIApi::missingKey(key))
     return {configuredModel()};
@@ -110,6 +113,7 @@ std::vector<std::string> PhOpenAIProvider::modelNames() const {
       configured.empty() ? std::vector<std::string>{}
                          : std::vector<std::string>{configured};
   PhHttpClient client = PhOpenAIApi::client(key, 5, 20);
+  client.setStopToken(stop);
   const PhHttpClient::Response resp = client.get("/v1/models");
   if (!resp.ok())
     return onlyConfigured;
@@ -217,10 +221,11 @@ std::vector<float> PhOpenAIProvider::embed(const std::string &text) {
 
 std::string PhCodexProvider::defaultModel() const { return {}; }
 
-std::vector<std::string> PhCodexProvider::modelNames() const {
+std::vector<std::string>
+PhCodexProvider::modelNames(std::stop_token stop) const {
   // None when Codex cannot say: which models an account has changes, and one
   // it has not is refused.
-  return readCodexAppServerModels();
+  return readCodexAppServerModels(std::move(stop));
 }
 
 PhAiResponse PhCodexProvider::complete(const PhAiRequest &request) {

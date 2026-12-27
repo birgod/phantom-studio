@@ -35,7 +35,9 @@ public:
   std::string defaultModel() const override {
     return models.empty() ? std::string() : models.front();
   }
-  std::vector<std::string> modelNames() const override { return models; }
+  std::vector<std::string> modelNames(std::stop_token) const override {
+    return models;
+  }
   PhAiResponse complete(const PhAiRequest &) override { return {}; }
 };
 

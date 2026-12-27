@@ -18,17 +18,19 @@ constexpr const char *kEmbeddingModel = "gemini-embedding-2";
 
 using Json = PhArchive;
 
-std::vector<std::string> readAntigravityModels() {
+std::vector<std::string> readAntigravityModels(std::stop_token stop) {
   PhProcess proc;
   if (!proc.start(PhAntigravityAgent::kProgram, {"models"}))
     return {};
+  const std::stop_callback ended(stop, [&proc] { proc.terminate(); });
   proc.closeStdin();
 
   std::vector<std::string> models;
   std::string line;
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(15);
-  while (std::chrono::steady_clock::now() < deadline) {
+  while (!stop.stop_requested() &&
+         std::chrono::steady_clock::now() < deadline) {
     if (!proc.readLineFor(line, std::chrono::milliseconds(500))) {
       if (!proc.isRunning())
         break;
@@ -51,7 +53,7 @@ std::string PhGeminiProvider::defaultModel() const {
   return PhGeminiApi::defaultModel();
 }
 
-std::vector<std::string> PhGeminiProvider::modelNames() const {
+std::vector<std::string> PhGeminiProvider::modelNames(std::stop_token) const {
   return PhGeminiApi::models();
 }
 
@@ -125,10 +127,11 @@ std::vector<float> PhGeminiProvider::embed(const std::string &text) {
 
 std::string PhAntigravityProvider::defaultModel() const { return {}; }
 
-std::vector<std::string> PhAntigravityProvider::modelNames() const {
+std::vector<std::string>
+PhAntigravityProvider::modelNames(std::stop_token stop) const {
   // None when the CLI cannot say: its models change, and it refuses one it no
   // longer has.
-  return readAntigravityModels();
+  return readAntigravityModels(std::move(stop));
 }
 
 PhAiResponse PhAntigravityProvider::complete(const PhAiRequest &request) {

@@ -19,7 +19,7 @@ public:
   bool supportsStreaming() const override { return false; }
   bool supportsSchema() const override { return true; }
   std::string defaultModel() const override;
-  std::vector<std::string> modelNames() const override;
+  std::vector<std::string> modelNames(std::stop_token stop = {}) const override;
 
   PhAiResponse complete(const PhAiRequest &request) override;
 };
@@ -31,7 +31,6 @@ class PhClaudeCodeSignIn;
 class PhClaudeCodeProvider : public PhAiProvider {
 public:
   PhClaudeCodeProvider();
-  ~PhClaudeCodeProvider() override; // ends a sign-in the editor is waiting on
 
   std::string name() const override { return "claude-code"; }
   std::string displayName() const override { return "Claude Code"; }
@@ -40,7 +39,7 @@ public:
   bool supportsDocuments() const override { return true; }
   bool supportsStreaming() const override { return true; }
   std::string defaultModel() const override;
-  std::vector<std::string> modelNames() const override;
+  std::vector<std::string> modelNames(std::stop_token stop = {}) const override;
 
   PhAiResponse complete(const PhAiRequest &request) override;
   PhAiResponse complete(const PhAiRequest &request,

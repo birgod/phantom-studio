@@ -14,6 +14,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -180,6 +181,7 @@ private:
   void resolve(const QString &toolId, bool decision, bool always);
   void releaseApprovals();
   void joinWorker();
+  void endTurn();
   PhAgentSignIn *signInFlow();
   QString nameOfObject(const QString &id) const;
 
@@ -187,9 +189,11 @@ private:
   PhAgentTranscriptModel *_transcript = nullptr;
   PhAgentSignIn *_signIn = nullptr;
   uint64_t _settingsCallback = 0;
+  uint64_t _providerCallback = 0;
 
   std::unique_ptr<PhAgentSession> _session;
   std::thread _worker;
+  std::atomic<bool> _turnRunning{false}; // _worker is at it
   bool _busy = false;
   QVariantList _sessions;
 
@@ -198,6 +202,7 @@ private:
   QStringList _modelNames;
   QStringList _modelLabels;
   std::thread _modelWorker;
+  std::stop_source _modelStop;
   std::atomic<bool> _modelLoading{false};
   std::atomic<bool> _modelRefreshPending{false};
   std::atomic<int> _approval{0};

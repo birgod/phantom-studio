@@ -3,6 +3,7 @@
 #include "ai/PhChatModel.hpp"
 #include "ai/PhKnowledgeBase.hpp"
 #include "ai/PhToolCatalog.hpp"
+#include "network/PhReflectionRpc.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -71,6 +72,12 @@ struct PhApiAgent::Impl {
       return tool->handler(args);
     if (!tools.catalog)
       throw std::out_of_range("unknown tool: " + name);
+    // The turn's own thread runs this, and a project closing ends the turn and
+    // waits for that thread.
+    if (name == "object_call" && PhReflectionRpc::isProjectCall(args))
+      throw std::runtime_error("a conversation belongs to the project it is in "
+                               "and cannot open, close or make one: ask the "
+                               "person to");
     return catalog.call(name, args);
   }
 

@@ -393,6 +393,12 @@ void PhAgentSession::cancel() {
     _impl->backend->cancel();
 }
 
+void PhAgentSession::releaseAgent() {
+  std::lock_guard lock(_impl->mutex);
+  _impl->backend.reset();
+  _impl->backendProvider.clear();
+}
+
 Json PhAgentSession::toJson() const {
   std::lock_guard lock(_impl->mutex);
   return Json::object(

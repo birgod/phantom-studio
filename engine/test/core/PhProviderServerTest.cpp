@@ -150,6 +150,36 @@ TEST(PhProviderServer, NothingHoldsAProviderOnceItIsRemoved) {
   providers.finalize();
 }
 
+// A long call is told to end by the provider going, and is waited for.
+TEST(PhProviderServer, RemovingAProviderEndsTheCallUnderWay) {
+  PhProviderServer providers;
+  std::atomic<int> alive{0};
+  providers.add(std::make_shared<PhCountedProvider>(alive));
+  std::atomic<bool> calling{false};
+  std::atomic<bool> ended{false};
+  std::thread caller([&] {
+    const auto lease = providers.lease<PhCountedProvider>("counted");
+    const PhProviderCallStop halt(lease.going(), {});
+    calling = true;
+    while (!halt.stopRequested())
+      std::this_thread::yield();
+    ended = true;
+  });
+  while (!calling)
+    std::this_thread::yield();
+  providers.remove("counted", "counted");
+  EXPECT_TRUE(ended);
+  EXPECT_EQ(alive, 0);
+  caller.join();
+
+  std::stop_source asked;
+  const PhProviderCallStop halt({}, asked.get_token());
+  EXPECT_FALSE(halt.stopRequested());
+  asked.request_stop();
+  EXPECT_TRUE(halt.stopRequested());
+  providers.finalize();
+}
+
 // One of the same name replaces the one there, in its place, and what the old
 // one made goes first.
 TEST(PhProviderServer, OneOfTheSameNameReplacesIt) {

@@ -35,7 +35,8 @@ using Json = PhArchive;
 
 std::string PhClaudeProvider::defaultModel() const { return configuredModel(); }
 
-std::vector<std::string> PhClaudeProvider::modelNames() const {
+std::vector<std::string>
+PhClaudeProvider::modelNames(std::stop_token stop) const {
   // What this key can use, as the API says; the known list when it cannot say.
   const std::string key = resolveApiKey();
   if (key.empty())
@@ -44,6 +45,7 @@ std::vector<std::string> PhClaudeProvider::modelNames() const {
   PhHttpClient client("https://api.anthropic.com");
   client.setConnectionTimeout(5);
   client.setReadTimeout(10);
+  client.setStopToken(stop);
   std::vector<std::string> models;
   std::string after;
   do {
@@ -102,15 +104,14 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
 std::string PhClaudeCodeProvider::defaultModel() const { return {}; }
 
 // Claude Code's aliases, each resolving to the latest model of its family.
-std::vector<std::string> PhClaudeCodeProvider::modelNames() const {
+std::vector<std::string>
+PhClaudeCodeProvider::modelNames(std::stop_token) const {
   return {"fable", "opus", "sonnet", "haiku"};
 }
 
 PhClaudeCodeProvider::PhClaudeCodeProvider()
     : _signIn(
           std::make_shared<PhClaudeCodeSignIn>(PhClaudeCodeAgent::kProgram)) {}
-
-PhClaudeCodeProvider::~PhClaudeCodeProvider() { _signIn->cancel(); }
 
 std::unique_ptr<PhAgentBackend>
 PhClaudeCodeProvider::createAgent(const PhAgentEnvironment &environment) {

@@ -69,7 +69,10 @@ public:
   // The models are files here (assets of the project), so listing them is
   // quick and changes as they are imported: never cached.
   virtual bool modelsAreLocal() const { return false; }
-  virtual std::vector<std::string> modelNames() const {
+  // Blocking when a service or a CLI is asked; `stop` ends it, with whatever
+  // it knows by then.
+  virtual std::vector<std::string>
+  modelNames([[maybe_unused]] std::stop_token stop = {}) const {
     const std::string model = defaultModel();
     return model.empty() ? std::vector<std::string>{}
                          : std::vector<std::string>{model};

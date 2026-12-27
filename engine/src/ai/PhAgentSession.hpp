@@ -89,6 +89,10 @@ public:
   // Any thread. Returns at once; send() returns shortly after, and must have
   // returned before the session is destroyed.
   void cancel();
+  // Lets go of the agent it runs, which is its provider's code: before that
+  // provider goes, between turns. The next turn makes one anew, which picks
+  // the conversation up.
+  void releaseAgent();
 
   PhArchive toJson() const;
   static std::unique_ptr<PhAgentSession> fromJson(const PhArchive &json);

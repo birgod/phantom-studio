@@ -8,10 +8,11 @@
 PhClaudeCodeSignIn::PhClaudeCodeSignIn(std::string program)
     : _program(std::move(program)) {}
 
-PhAiSignIn::Status PhClaudeCodeSignIn::status() {
+PhAiSignIn::Status PhClaudeCodeSignIn::status(std::stop_token stop) {
   PhProcess proc;
   if (!proc.start(_program, {"auth", "status", "--json"}))
     return {false, "CLI not found"};
+  const std::stop_callback ended(stop, [&proc] { proc.terminate(); });
   proc.closeStdin();
   // stderr arrives on the same pipe; the answer is the line that parses.
   Status status;
@@ -31,7 +32,7 @@ PhAiSignIn::Status PhClaudeCodeSignIn::status() {
   return status;
 }
 
-void PhClaudeCodeSignIn::signIn(const Prompts &prompts) {
+void PhClaudeCodeSignIn::signIn(const Prompts &prompts, std::stop_token stop) {
   auto proc = std::make_shared<PhProcess>();
   // The subscription login (claude.ai), in the person's own environment.
   if (!proc->start(_program, {"auth", "login", "--claudeai"}))
@@ -40,6 +41,7 @@ void PhClaudeCodeSignIn::signIn(const Prompts &prompts) {
     std::lock_guard lock(_mutex);
     _login = proc;
   }
+  const std::stop_callback ended(stop, [&proc] { proc->terminate(); });
   static const std::regex url(R"(https?://\S+)");
   bool opened = false;
   std::string line;
@@ -69,10 +71,4 @@ void PhClaudeCodeSignIn::submitCode(const std::string &code) {
   _login->writeLine(begin == std::string::npos
                         ? std::string()
                         : code.substr(begin, end - begin + 1));
-}
-
-void PhClaudeCodeSignIn::cancel() {
-  std::lock_guard lock(_mutex);
-  if (_login)
-    _login->terminate();
 }

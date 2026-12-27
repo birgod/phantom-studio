@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <stop_token>
 #include <string>
 
 // A sign-in a provider needs before it can run, such as a CLI agent's own
@@ -25,11 +26,11 @@ public:
 
   virtual ~PhAiSignIn() = default;
 
-  virtual Status status() = 0;
+  // Both end early when `stop` is asked, on any thread: the provider going
+  // waits for them.
+  virtual Status status(std::stop_token stop) = 0;
   // Returns when the flow has ended, however it ended; status() says how.
-  virtual void signIn(const Prompts &prompts) = 0;
+  virtual void signIn(const Prompts &prompts, std::stop_token stop) = 0;
   // Any thread, while signIn() runs.
   virtual void submitCode(const std::string &code) = 0;
-  // Any thread. Ends a running signIn().
-  virtual void cancel() = 0;
 };

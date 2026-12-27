@@ -19,7 +19,7 @@ public:
   bool supportsStreaming() const override { return true; }
   // Empty: the model its user chose.
   std::string defaultModel() const override { return {}; }
-  std::vector<std::string> modelNames() const override;
+  std::vector<std::string> modelNames(std::stop_token stop = {}) const override;
 
   PhAiResponse complete(const PhAiRequest &request) override;
   PhAiResponse complete(const PhAiRequest &request,

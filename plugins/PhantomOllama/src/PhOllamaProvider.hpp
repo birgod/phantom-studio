@@ -22,7 +22,7 @@ public:
   // is when it is empty.
   std::string defaultModel() const override;
   // The models pulled into it (/api/tags).
-  std::vector<std::string> modelNames() const override;
+  std::vector<std::string> modelNames(std::stop_token stop = {}) const override;
 
   PhAiResponse complete(const PhAiRequest &request) override;
   PhAiResponse complete(const PhAiRequest &request,

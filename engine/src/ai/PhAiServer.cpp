@@ -30,6 +30,7 @@ struct PhAiServer::Impl {
     bool asking = false; // a thread is out; it clears this as its last act
     std::vector<std::string> names;
     std::vector<std::function<void()>> waiting;
+    std::stop_source stop; // of the question that is out
     std::thread thread;
   };
   mutable std::mutex questionsMutex;
@@ -38,7 +39,7 @@ struct PhAiServer::Impl {
   // Asks `key` with `asker` on a thread of its own, unless one is out.
   // Called under questionsMutex.
   void ask(const std::string &key, const std::string &provider,
-           std::function<void(Question &)> asker,
+           std::function<void(Question &, std::stop_token)> asker,
            std::function<void()> whenKnown) const {
     auto &question = questions[key];
     question.provider = provider;
@@ -51,9 +52,11 @@ struct PhAiServer::Impl {
     if (question.thread.joinable())
       question.thread.join();
     question.asking = true;
-    question.thread = std::thread([this, key, asker = std::move(asker)] {
+    question.stop = {};
+    question.thread = std::thread([this, key, asker = std::move(asker),
+                                   stop = question.stop.get_token()] {
       Question answer;
-      asker(answer);
+      asker(answer, stop);
       std::vector<std::function<void()>> waiting;
       {
         std::lock_guard lock(questionsMutex);
@@ -71,14 +74,16 @@ struct PhAiServer::Impl {
 
   // The provider's code runs on these threads, so a provider is not let go
   // while one is still asking it.
-  // Waits for its questions to be answered, then forgets the answers.
+  // Ends its questions, waits for them, then forgets the answers.
   void stopAsking(const std::string &name) {
     std::vector<std::pair<std::string, std::thread>> threads;
     {
       std::lock_guard lock(questionsMutex);
       for (auto &[key, question] : questions)
-        if (question.provider == name)
+        if (question.provider == name) {
+          question.stop.request_stop();
           threads.emplace_back(key, std::move(question.thread));
+        }
     }
     for (auto &[key, thread] : threads)
       if (thread.joinable())
@@ -92,9 +97,11 @@ struct PhAiServer::Impl {
   }
 
   ~Impl() {
-    for (auto &[key, question] : questions)
+    for (auto &[key, question] : questions) {
+      question.stop.request_stop();
       if (question.thread.joinable())
         question.thread.join();
+    }
   }
 };
 
@@ -163,8 +170,8 @@ PhAiServer::knownModelNames(const std::string &name,
     return known->second.names;
   _impl->ask(
       key, name,
-      [provider](Impl::Question &answer) {
-        answer.names = provider->modelNames();
+      [provider](Impl::Question &answer, std::stop_token stop) {
+        answer.names = provider->modelNames(std::move(stop));
       },
       std::move(whenKnown));
   return {};

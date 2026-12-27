@@ -61,9 +61,7 @@ bool phReconstruct(const std::vector<PhSfmPhoto> &photos,
         continue;
       PhSfmSettings chosen = settings;
       chosen.method = offered.name;
-      PhProviderCallStop halt(
-          PhEngine::instance().getSubsystem<PhProviderServer>(),
-          PhSfmProvider::kKind, provider->name(), stop);
+      PhProviderCallStop halt(provider.going(), stop);
       out = {};
       const bool made = provider->reconstruct(photos, chosen, progress,
                                               halt.token(), out, error);

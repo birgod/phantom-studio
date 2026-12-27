@@ -18,18 +18,21 @@ std::string PhOpenCodeProvider::modelName(const std::string &line) {
   return name;
 }
 
-std::vector<std::string> PhOpenCodeProvider::modelNames() const {
+std::vector<std::string>
+PhOpenCodeProvider::modelNames(std::stop_token stop) const {
   PhProcess proc;
   // Standalone: it would leave its background service running otherwise.
   if (!proc.start(PhOpenCodeAgent::kProgram, {"models", "--standalone"}))
     return {};
+  const std::stop_callback ended(stop, [&proc] { proc.terminate(); });
   proc.closeStdin();
 
   std::vector<std::string> models;
   std::string line;
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(15);
-  while (std::chrono::steady_clock::now() < deadline) {
+  while (!stop.stop_requested() &&
+         std::chrono::steady_clock::now() < deadline) {
     if (!proc.readLineFor(line, std::chrono::milliseconds(500))) {
       if (!proc.isRunning())
         break;

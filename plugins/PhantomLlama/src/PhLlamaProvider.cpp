@@ -245,7 +245,7 @@ PhLlamaProvider::~PhLlamaProvider() = default;
 
 std::string PhLlamaProvider::defaultModel() const { return fallbackModel(); }
 
-std::vector<std::string> PhLlamaProvider::modelNames() const {
+std::vector<std::string> PhLlamaProvider::modelNames(std::stop_token) const {
   std::vector<std::string> models;
   if (std::string fallback = fallbackModel(); !fallback.empty())
     models.push_back(std::move(fallback));

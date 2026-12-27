@@ -1,81 +1,104 @@
 #include "agent/PhAgentSignIn.hpp"
 
+#include "PhEditor.hpp"
+#include <PhEngine.hpp>
+#include <ai/PhAiProvider.hpp>
 #include <ai/PhAiSignIn.hpp>
+#include <core/PhProviderServer.hpp>
 
-#include <QCoreApplication>
 #include <QDesktopServices>
-#include <QPointer>
 #include <QUrl>
-#include <thread>
 
 namespace {
-// Runs on the GUI thread, and only while `self` is alive.
-template <typename F> void post(QPointer<PhAgentSignIn> self, F f) {
-  QMetaObject::invokeMethod(
-      QCoreApplication::instance(),
-      [self = std::move(self), f = std::move(f)] {
-        if (self)
-          f(*self);
-      },
-      Qt::QueuedConnection);
+// Calls `ask` with the provider's flow, held for the call. False when there is
+// no such provider, or it needs no sign-in.
+template <typename F>
+bool withSignIn(const std::string &name, std::stop_token stop, F ask) {
+  auto *providers = PhEditor::engine().findSubsystem<PhProviderServer>();
+  if (!providers || name.empty())
+    return false;
+  const auto provider = providers->lease<PhAiProvider>(name);
+  const auto signIn = provider ? provider->signIn() : nullptr;
+  if (!signIn)
+    return false;
+  const PhProviderCallStop halt(provider.going(), std::move(stop));
+  ask(*signIn, halt.token());
+  return true;
 }
 } // namespace
 
 PhAgentSignIn::PhAgentSignIn(QObject *parent) : QObject(parent) {}
 
-PhAgentSignIn::~PhAgentSignIn() {
-  if (_signIn)
-    _signIn->cancel();
-}
+PhAgentSignIn::~PhAgentSignIn() = default;
 
-void PhAgentSignIn::setSignIn(std::shared_ptr<PhAiSignIn> signIn) {
-  if (_signIn == signIn)
+void PhAgentSignIn::setProvider(const QString &name) {
+  if (_provider == name.toStdString())
     return;
-  if (_signIn)
-    _signIn->cancel();
-  _signIn = std::move(signIn);
+  _status = {};
+  _login = {};
+  _provider = name.toStdString();
 }
 
-// The threads hold the flow, not this object: a provider's CLI can take its
-// time to answer, and the panel may be gone by then.
+bool PhAgentSignIn::needed() const {
+  return withSignIn(_provider, {},
+                    [](PhAiSignIn &, const std::stop_token &) {});
+}
+
 void PhAgentSignIn::checkStatus() {
-  if (!_signIn) {
+  if (!needed()) {
     emit statusChanged(true, QString());
     return;
   }
-  std::thread([flow = _signIn, self = QPointer(this)] {
-    const auto status = flow->status();
-    post(self, [status](PhAgentSignIn &signIn) {
-      emit signIn.statusChanged(status.signedIn,
-                                QString::fromStdString(status.detail));
+  _status = std::jthread([this, name = _provider](std::stop_token stop) {
+    withSignIn(name, stop, [this](PhAiSignIn &flow, std::stop_token halt) {
+      const auto status = flow.status(halt);
+      if (halt.stop_requested())
+        return; // cut short: it is no answer
+      QMetaObject::invokeMethod(
+          this,
+          [this, status] {
+            emit statusChanged(status.signedIn,
+                               QString::fromStdString(status.detail));
+          },
+          Qt::QueuedConnection);
     });
-  }).detach();
+  });
 }
 
 void PhAgentSignIn::signIn() {
-  if (!_signIn) {
+  if (!needed()) {
     emit statusChanged(true, QString());
     return;
   }
-  std::thread([flow = _signIn, self = QPointer(this)] {
+  _login = std::jthread([this, name = _provider](std::stop_token stop) {
     PhAiSignIn::Prompts prompts;
-    prompts.openUrl = [self](const std::string &url) {
-      post(self, [url](PhAgentSignIn &) {
-        QDesktopServices::openUrl(QUrl(QString::fromStdString(url)));
-      });
+    prompts.openUrl = [this](const std::string &url) {
+      QMetaObject::invokeMethod(
+          this,
+          [url] {
+            QDesktopServices::openUrl(QUrl(QString::fromStdString(url)));
+          },
+          Qt::QueuedConnection);
     };
-    prompts.requestCode = [self] {
-      post(self, [](PhAgentSignIn &signIn) { emit signIn.codeRequested(); });
+    prompts.requestCode = [this] {
+      QMetaObject::invokeMethod(
+          this, [this] { emit codeRequested(); }, Qt::QueuedConnection);
     };
-    flow->signIn(prompts);
-    post(self, [](PhAgentSignIn &signIn) {
-      emit signIn.finished();
-      signIn.checkStatus();
+    withSignIn(name, stop, [&prompts](PhAiSignIn &flow, std::stop_token halt) {
+      flow.signIn(prompts, std::move(halt));
     });
-  }).detach();
+    QMetaObject::invokeMethod(
+        this,
+        [this] {
+          emit finished();
+          checkStatus();
+        },
+        Qt::QueuedConnection);
+  });
 }
 
 void PhAgentSignIn::submitCode(const QString &code) {
-  if (_signIn)
-    _signIn->submitCode(code.toStdString());
+  withSignIn(_provider, {}, [&code](PhAiSignIn &flow, const std::stop_token &) {
+    flow.submitCode(code.toStdString());
+  });
 }

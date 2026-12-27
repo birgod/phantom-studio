@@ -44,9 +44,10 @@ bool refusesThinking(int status, const std::string &body) {
 
 std::string PhOllamaProvider::defaultModel() const { return settings().model; }
 
-std::vector<std::string> PhOllamaProvider::modelNames() const {
+std::vector<std::string>
+PhOllamaProvider::modelNames(std::stop_token stop) const {
   const PhOllamaSettings s = settings();
-  PhHttpClient http = client(s, 10);
+  PhHttpClient http = client(s, 10, std::move(stop));
   const PhHttpClient::Response response = http.get("/api/tags");
   std::vector<std::string> models;
   // Kept in a variable: a range-for over a member of a temporary reads it

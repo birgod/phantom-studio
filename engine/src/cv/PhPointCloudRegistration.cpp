@@ -76,9 +76,7 @@ bool phAlignPointClouds(const PhPointCloud &source, const PhPointCloud &target,
         continue;
       PhRegistrationSettings chosen = settings;
       chosen.method = offered.name;
-      PhProviderCallStop halt(
-          PhEngine::instance().getSubsystem<PhProviderServer>(),
-          PhRegistrationProvider::kKind, provider->name(), stop);
+      PhProviderCallStop halt(provider.going(), stop);
       out = {};
       if (!provider->align(source, target, chosen, halt.token(), out, error))
         return false;

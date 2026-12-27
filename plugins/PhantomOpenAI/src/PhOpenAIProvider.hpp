@@ -21,7 +21,7 @@ public:
   bool supportsSchema() const override { return true; }
   bool supportsEmbedding() const override { return true; }
   std::string defaultModel() const override;
-  std::vector<std::string> modelNames() const override;
+  std::vector<std::string> modelNames(std::stop_token stop = {}) const override;
 
   PhAiResponse complete(const PhAiRequest &request) override;
   std::vector<float> embed(const std::string &text) override;
@@ -37,7 +37,7 @@ public:
   bool supportsVision() const override { return true; }
   bool supportsStreaming() const override { return true; }
   std::string defaultModel() const override;
-  std::vector<std::string> modelNames() const override;
+  std::vector<std::string> modelNames(std::stop_token stop = {}) const override;
 
   PhAiResponse complete(const PhAiRequest &request) override;
   PhAiResponse complete(const PhAiRequest &request,

@@ -30,7 +30,7 @@ public:
   bool supportsEmbedding() const override { return true; }
   std::string defaultModel() const override;
   bool modelsAreLocal() const override { return true; }
-  std::vector<std::string> modelNames() const override;
+  std::vector<std::string> modelNames(std::stop_token stop = {}) const override;
 
   PhAiResponse complete(const PhAiRequest &request) override;
   PhAiResponse complete(const PhAiRequest &request,

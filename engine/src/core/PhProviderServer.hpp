@@ -8,7 +8,6 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <shared_mutex>
 #include <stop_token>
 #include <string>
@@ -67,20 +66,24 @@ public:
   public:
     Lease() = default;
     Lease(std::shared_ptr<T> provider, std::shared_ptr<std::shared_mutex> use,
-          std::shared_lock<std::shared_mutex> lock)
+          std::shared_lock<std::shared_mutex> lock, std::stop_token going)
         : _use(std::move(use)), _lock(std::move(lock)),
-          _provider(std::move(provider)) {}
+          _going(std::move(going)), _provider(std::move(provider)) {}
     Lease(Lease &&) = default;
     Lease &operator=(Lease &&other) noexcept {
       Lease old(std::move(other));
       std::swap(_use, old._use);
       std::swap(_lock, old._lock);
+      std::swap(_going, old._going);
       std::swap(_provider, old._provider);
       return *this;
     }
     explicit operator bool() const { return _provider != nullptr; }
     T *operator->() const { return _provider.get(); }
     T &operator*() const { return *_provider; }
+    // Asked when the provider is being removed, which waits for this lease: a
+    // call that can take long ends on it (PhProviderCallStop).
+    std::stop_token going() const { return _going; }
 
   private:
     friend class PhProviderServer;
@@ -88,6 +91,7 @@ public:
     // on while this still holds it and its destructor runs in unmapped code.
     std::shared_ptr<std::shared_mutex> _use;
     std::shared_lock<std::shared_mutex> _lock;
+    std::stop_token _going;
     std::shared_ptr<T> _provider;
   };
   // The one choose(name) picks, held for a call.
@@ -103,8 +107,8 @@ public:
   }
 
   void setDefault(const std::string &kind, const std::string &name);
-  // Waits for the leases on it (calls under way) before letting go: what comes
-  // after may unmap its code.
+  // Asks the leases on it (calls under way) to end and waits for them before
+  // letting go: what comes after may unmap its code.
   void remove(std::string_view kind, std::string_view name);
   // Every provider the plugin added, last first. The plugin server calls it
   // before the plugin's finalize().
@@ -162,7 +166,8 @@ private:
   using Leased = Lease<PhProvider>;
   template <typename T> static Lease<T> leased(Leased found) {
     return Lease<T>(std::static_pointer_cast<T>(std::move(found._provider)),
-                    std::move(found._use), std::move(found._lock));
+                    std::move(found._use), std::move(found._lock),
+                    std::move(found._going));
   }
   Leased leaseOf(std::string_view kind, std::string_view name) const;
   std::vector<Leased> leaseAllOf(std::string_view kind) const;
@@ -173,13 +178,11 @@ private:
 
 // The stop for a long call into a provider (minutes of work: a
 // reconstruction, a surface): asked when the caller's token asks, and when
-// that provider goes. Removing one waits for the calls under way, so a long
-// one has to be told to end or its plugin waits on it.
+// that provider goes (Lease::going()). Removing one waits for the calls under
+// way, so a long one has to be told to end or its plugin waits on it.
 class PH_API PhProviderCallStop {
 public:
-  PhProviderCallStop(PhProviderServer &server, std::string_view kind,
-                     std::string name, std::stop_token caller);
-  ~PhProviderCallStop();
+  PhProviderCallStop(std::stop_token going, std::stop_token caller);
   PhProviderCallStop(const PhProviderCallStop &) = delete;
   PhProviderCallStop &operator=(const PhProviderCallStop &) = delete;
 
@@ -188,7 +191,6 @@ public:
 
 private:
   std::stop_source _halt;
-  std::optional<std::stop_callback<std::function<void()>>> _asked;
-  PhProviderServer &_server;
-  PhSignal<PhProviderRemovedEvent>::ConnectionId _listening = 0;
+  std::stop_callback<std::function<void()>> _going;
+  std::stop_callback<std::function<void()>> _asked;
 };

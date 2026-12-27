@@ -38,9 +38,7 @@ bool phBuildSurface(const PhPointCloud &points,
         continue;
       PhSurfaceSettings chosen = settings;
       chosen.method = offered.name;
-      PhProviderCallStop halt(
-          PhEngine::instance().getSubsystem<PhProviderServer>(),
-          PhSurfaceProvider::kKind, provider->name(), stop);
+      PhProviderCallStop halt(provider.going(), stop);
       out = PhMesh3d();
       if (provider->build(points, chosen, halt.token(), out, error))
         return true;
