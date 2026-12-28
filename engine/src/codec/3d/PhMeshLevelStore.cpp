@@ -1,72 +1,19 @@
 #include "codec/3d/PhMeshLevelStore.hpp"
 
+#include "core/PhFingerprint.hpp"
 #include "core/PhMesh3d.hpp"
-#include "os/PhAtomicFile.hpp"
-#include "os/PhFile.hpp"
-#include "os/PhFilePath.hpp"
+#include "os/PhDiskCache.hpp"
 
-#include <algorithm>
-#include <atomic>
-#include <bit>
 #include <cstring>
-#include <filesystem>
 #include <format>
 #include <string_view>
+#include <utility>
 
 #include <meshoptimizer.h>
 
-namespace fs = std::filesystem;
-
 namespace {
 
-// ⚠️ Another number once phMakeMeshLevels makes others of a mesh, or a file is
-// written another way: what is kept is taken for what it would make.
-constexpr const char *kFolder = "cache://mesh-levels/v1";
 constexpr uint32_t kMagic = 0x4c4d4850; // "PHML"
-constexpr uintmax_t kMostBytes = uintmax_t{2} << 30;
-
-// The same in every run and build, and as fast as memory is read: a scene can
-// have hundreds of megabytes of vertices. Four lanes of eight bytes each, as
-// xxHash has them.
-class Fingerprint {
-public:
-  void add(const void *data, size_t size) {
-    constexpr uint64_t kFirst = 0x9e3779b185ebca87ULL;
-    constexpr uint64_t kSecond = 0xc2b2ae3d27d4eb4fULL;
-    const auto *at = static_cast<const uint8_t *>(data);
-    const uint64_t length = size;
-    uint64_t lanes[4] = {_value ^ kFirst, _value + kSecond, _value,
-                         _value - kFirst};
-    const auto take = [&](const uint8_t *from) {
-      for (int lane = 0; lane < 4; ++lane) {
-        uint64_t word = 0;
-        std::memcpy(&word, from + lane * sizeof(word), sizeof(word));
-        lanes[lane] = std::rotl(lanes[lane] + word * kSecond, 31) * kFirst;
-      }
-    };
-    for (; size >= 32; size -= 32, at += 32)
-      take(at);
-    if (size > 0) {
-      uint8_t rest[32] = {};
-      std::memcpy(rest, at, size);
-      take(rest);
-    }
-    for (const uint64_t lane : lanes)
-      _value = stirred(_value ^ lane) * kFirst;
-    _value = stirred(_value ^ length);
-  }
-  template <typename T> void add(const T &value) { add(&value, sizeof(value)); }
-  uint64_t value() const { return _value; }
-
-private:
-  static uint64_t stirred(uint64_t value) {
-    value = (value ^ (value >> 33)) * 0xff51afd7ed558ccdULL;
-    value = (value ^ (value >> 33)) * 0xc4ceb9fe1a85ec53ULL;
-    return value ^ (value >> 33);
-  }
-
-  uint64_t _value = 0x27d4eb2f165667c5ULL;
-};
 
 class Writer {
 public:
@@ -139,50 +86,17 @@ private:
   std::string_view _rest;
 };
 
-std::string pathOf(const std::string &key) {
-  return std::format("{}/{}", kFolder, key);
-}
-
-uint64_t fingerprintOf(std::string_view bytes) {
-  Fingerprint print;
-  print.add(bytes.data(), bytes.size());
-  return print.value();
-}
-
-void sweep() {
-  struct File {
-    fs::path path;
-    fs::file_time_type time;
-    uintmax_t size;
-  };
-  std::vector<File> files;
-  uintmax_t sum = 0;
-  std::error_code ec;
-  for (fs::directory_iterator at(PhFilePath::resolve(kFolder), ec), end;
-       !ec && at != end; at.increment(ec)) {
-    std::error_code gone;
-    const File file{at->path(), at->last_write_time(gone), at->file_size(gone)};
-    if (gone)
-      continue;
-    sum += file.size;
-    files.push_back(file);
-  }
-  if (sum <= kMostBytes)
-    return;
-  std::ranges::sort(files, {}, &File::time);
-  for (const File &file : files) {
-    if (sum <= kMostBytes / 4 * 3)
-      break;
-    std::error_code kept;
-    if (fs::remove(file.path, kept))
-      sum -= file.size;
-  }
+const PhDiskCache &cache() {
+  // ⚠️ Another number once phMakeMeshLevels makes others of a mesh, or a file is
+  // written another way: what is kept is taken for what it would make.
+  static const PhDiskCache kept("cache://mesh-levels/v1", uintmax_t{2} << 30);
+  return kept;
 }
 
 } // namespace
 
 std::string phMeshLevelsKey(const PhMesh3d &mesh) {
-  Fingerprint print;
+  PhFingerprint print;
   print.add(mesh.topology());
   print.add(mesh.vertexData().data(), mesh.vertexData().size());
   print.add(mesh.indexData().data(), mesh.indexData().size());
@@ -196,25 +110,11 @@ std::string phMeshLevelsKey(const PhMesh3d &mesh) {
 
 std::optional<std::vector<PhMeshLevel>>
 phReadMeshLevels(const std::string &key) {
-  const std::string path = pathOf(key);
-  if (!PhFile::isFile(path))
-    return std::nullopt;
-  std::string bytes;
-  {
-    PhFile file(path);
-    if (!file.open(PhFile::ReadOnly))
-      return std::nullopt;
-    bytes = file.readAll();
-  }
-  uint64_t print = 0;
-  if (bytes.size() < sizeof(print))
-    return std::nullopt;
-  const std::string_view content(bytes.data(), bytes.size() - sizeof(print));
-  std::memcpy(&print, bytes.data() + content.size(), sizeof(print));
-  if (print != fingerprintOf(content))
+  const auto content = cache().read(key);
+  if (!content)
     return std::nullopt;
 
-  Reader reader(content);
+  Reader reader(*content);
   if (reader.number<uint32_t>() != kMagic)
     return std::nullopt;
   const auto count = reader.number<uint32_t>();
@@ -244,10 +144,6 @@ phReadMeshLevels(const std::string &key) {
   }
   if (!reader.isWhole)
     return std::nullopt;
-  // It is of use: not the next to go.
-  std::error_code ec;
-  fs::last_write_time(PhFilePath::resolve(path),
-                      fs::file_time_type::clock::now(), ec);
   return levels;
 }
 
@@ -273,12 +169,5 @@ void phKeepMeshLevels(const std::string &key,
       writer.vertices(mesh.secondTexCoords().data(), mesh.vertexCount(),
                       sizeof(PhVector2f));
   }
-  std::string bytes = writer.take();
-  const uint64_t print = fingerprintOf(bytes);
-  bytes.append(reinterpret_cast<const char *>(&print), sizeof(print));
-  phWriteFileAtomically(pathOf(key), bytes);
-
-  static std::atomic<uint32_t> kept{0};
-  if (kept.fetch_add(1) % 64 == 0)
-    sweep();
+  cache().keep(key, writer.take());
 }

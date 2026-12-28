@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+class PhPictureCompressor;
+
 // When createInternal loads what it made.
 enum class PhResourceLoad {
   Now,
@@ -71,6 +73,9 @@ public:
   // Until no load asked for is still to come or under way, at most `timeout`.
   // True when none is.
   bool waitForLoads(std::chrono::milliseconds timeout);
+
+  // The pictures of models as the GPU takes them.
+  PhPictureCompressor &pictureCompressor();
 
   // Re-read a resource from its source at the next safe point (the engine's
   // update). Thread-safe.

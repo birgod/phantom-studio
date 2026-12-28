@@ -15,6 +15,8 @@ enum class Priority { Low, Normal, High };
 
 PH_API void setCurrentThreadName(std::string_view name);
 PH_API void setCurrentThreadPriority(Priority priority);
+// What the calling thread last asked for.
+PH_API Priority currentThreadPriority();
 // Ask that the calling thread be on time: that a sleep of its ends when it was
 // set to, and that the thread is then run. A thread that paces something by
 // sleeping -- a scene its steps, an output its frames -- counts on both, give

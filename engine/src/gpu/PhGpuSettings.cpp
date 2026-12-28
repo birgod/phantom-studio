@@ -28,5 +28,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 8.0f)
       .meta(PhMeta::Description,
             "A model far away is drawn with fewer triangles, nowhere off by "
-            "more than this many pixels. 0 draws all of its triangles.");
+            "more than this many pixels. 0 draws all of its triangles.")
+      .property("compressTextures", &PhGpuSettings::compressTextures)
+      .meta(PhMeta::Description,
+            "The editor has the textures of models compressed for the GPU, as "
+            "an export does: they take a quarter of the memory and load "
+            "sooner, and differ from their files by next to nothing. That is "
+            "done in the background when a model is opened for the first "
+            "time. Takes effect the next time a model is opened.");
 }

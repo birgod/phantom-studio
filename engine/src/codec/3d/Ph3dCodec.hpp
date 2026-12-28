@@ -37,6 +37,11 @@ class PhImage;
 //
 // And which of the variants the file offers to take, where not those it says:
 //   variants   a map of names, each Ph3dDecodeVariantSet::key's
+//
+// And for whoever may not need the pixels of all pictures, as they are most of
+// what a model takes to read:
+//   encodedPictures  true: a picture may come as its file has it
+//                    (Ph3dDecodeTexture::encoded)
 using Ph3dDecodeParams = std::unordered_map<std::string, PhVariant>;
 
 struct Ph3dDecodeVertex {
@@ -77,6 +82,9 @@ struct Ph3dDecodeTexture {
   // The pixels, in place of those here when it is not null: a picture made for
   // the GPU has other formats (PhCookedModel.hpp).
   std::shared_ptr<PhImage> picture;
+  // The picture's file (a JPEG), in place of the pixels when it is not empty:
+  // only where that was asked for. phDecodeModelPicture reads them from it.
+  PhByteArray encoded;
   PhByteArray data;
   int width = 0;
   int height = 0;

@@ -13,7 +13,10 @@
 #include "resource/PhResourceContainer.hpp"
 #include "resource/PhResourceServer.hpp"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <cstdint>
 #include <format>
 #include <mutex>
 #include <utility>
@@ -42,6 +45,8 @@ struct PhImageTextureResource::Impl {
   // model's file): let go, the container puts it back (setImageFromOwner).
   bool imageFromOwner = false;
   bool released = false;
+  // That one is compressed as it is not to be: the same.
+  bool unwanted = false;
   std::atomic<bool> uploadQueued{false};
 
   // Live push: written from a producer thread, consumed in update().
@@ -57,6 +62,22 @@ struct PhImageTextureResource::Impl {
   std::shared_ptr<const PhImage> readableSource;
   std::shared_ptr<const PhImage> readable;
 };
+
+namespace {
+
+// Blocks of normals hold x and y; whoever looks at the pixels sees z too.
+void addThirdOfNormals(PhImage &picture) {
+  uint8_t *pixel = picture.data();
+  const size_t count = static_cast<size_t>(picture.width()) * picture.height();
+  for (size_t i = 0; i < count; ++i, pixel += 4) {
+    const float x = static_cast<float>(pixel[0]) / 127.5f - 1.0f;
+    const float y = static_cast<float>(pixel[1]) / 127.5f - 1.0f;
+    const float z = std::sqrt(std::max(0.0f, 1.0f - x * x - y * y));
+    pixel[2] = static_cast<uint8_t>(std::lround((z + 1.0f) * 127.5f));
+  }
+}
+
+} // namespace
 
 PhImageTextureResource::PhImageTextureResource(PhTextureWrap wrap)
     : PhTextureResource(wrap), _impl(std::make_unique<Impl>()) {
@@ -111,8 +132,50 @@ PhTextureCompression PhImageTextureResource::compression() const {
 }
 
 void PhImageTextureResource::setCompression(PhTextureCompression compression) {
-  if (_impl->compression.exchange(compression) != compression)
-    notifyPropertyChanged("compression");
+  if (_impl->compression.exchange(compression) == compression)
+    return;
+  if (hasOtherBlocks())
+    askOwnerAgain();
+  notifyPropertyChanged("compression");
+}
+
+bool PhImageTextureResource::hasOtherBlocks() const {
+  const std::lock_guard lock(_impl->imageMutex);
+  if (!_impl->imageFromOwner || !_impl->image)
+    return false;
+  const PhPixelFormat format = _impl->image->format();
+  switch (_impl->compression) {
+  case PhTextureCompression::Auto:
+    return false;
+  case PhTextureCompression::None:
+    return phIsBlockCompressed(format);
+  case PhTextureCompression::Color:
+  case PhTextureCompression::Data:
+    return format == PhPixelFormat::BC5_RG;
+  case PhTextureCompression::Normal:
+    return format == PhPixelFormat::BC7_RGBA;
+  }
+  return false;
+}
+
+void PhImageTextureResource::askOwnerAgain() {
+  auto *server = PhEngine::instance().findSubsystem<PhResourceServer>();
+  auto self = server ? std::dynamic_pointer_cast<PhImageTextureResource>(
+                           server->findById(id()))
+                     : nullptr;
+  if (self.get() != this)
+    return; // as it is until its model is read again
+  {
+    const std::lock_guard lock(_impl->imageMutex);
+    _impl->unwanted = true;
+  }
+  // What there is, is drawn until then.
+  server->runInBackground([self] {
+    if (auto owner = PhResourceContainer::ownerOf(*self))
+      owner->refillContent();
+    if (self->isGpuReady())
+      self->uploadNow();
+  });
 }
 
 std::string PhImageTextureResource::colorSpaceOptions() const {
@@ -123,9 +186,18 @@ void PhImageTextureResource::setMipmaps(bool enabled) {
   if (!setMipmapped(enabled))
     return;
   // Anew in the background; the one there is drawn until then.
-  if (isGpuReady())
+  if (hasOtherMipmaps())
+    askOwnerAgain();
+  else if (isGpuReady())
     uploadInBackground();
   notifyPropertyChanged("mipmaps");
+}
+
+bool PhImageTextureResource::hasOtherMipmaps() const {
+  const std::lock_guard lock(_impl->imageMutex);
+  if (!_impl->imageFromOwner || !_impl->image)
+    return false;
+  return _impl->image->mipmaps().empty() == isMipmapped();
 }
 
 PhDiagnostic PhImageTextureResource::status() const {
@@ -141,6 +213,7 @@ void PhImageTextureResource::setImage(std::shared_ptr<PhImage> image) {
     _impl->imageFromSource = false;
     _impl->imageFromOwner = false;
     _impl->released = false;
+    _impl->unwanted = false;
   }
   markGpuDirty();
   notifyPropertyChanged("image");
@@ -170,7 +243,7 @@ void PhImageTextureResource::setImageFromOwner(std::shared_ptr<PhImage> image) {
 
 bool PhImageTextureResource::needsOwnerContent() const {
   const std::lock_guard lock(_impl->imageMutex);
-  return _impl->imageFromOwner && _impl->released;
+  return _impl->imageFromOwner && (_impl->released || _impl->unwanted);
 }
 
 void PhImageTextureResource::readSource() {
@@ -328,7 +401,10 @@ std::shared_ptr<const PhImage> PhImageTextureResource::acquireImage() const {
 
   std::lock_guard lock(_impl->readableMutex);
   if (_impl->readableSource != loaded) {
-    _impl->readable = PhImageOps::convert(*loaded, PhPixelFormat::RGBA8);
+    auto readable = PhImageOps::convert(*loaded, PhPixelFormat::RGBA8);
+    if (readable && loaded->format() == PhPixelFormat::BC5_RG)
+      addThirdOfNormals(*readable);
+    _impl->readable = std::move(readable);
     _impl->readableSource = loaded;
   }
   return _impl->readable;
@@ -413,9 +489,10 @@ PH_REGISTRATION {
       .property("compression", &PhImageTextureResource::compression,
                 &PhImageTextureResource::setCompression)
       .meta(PhMeta::Description,
-            "How an exported application has the picture; here it is as its "
-            "file has it. Auto compresses it for the GPU when only materials "
-            "of surfaces use it, which takes a quarter of the memory; None "
+            "How an exported application has the picture, and the editor one "
+            "that is inside a model; any other is as its file has it here. "
+            "Auto compresses it for the GPU when only materials of surfaces "
+            "use it, which takes a quarter of the memory; None "
             "leaves it as it is. Color, Normal and Data compress it whatever "
             "uses it, as what it is: a shader graph's normal map, say, is a "
             "Normal.")

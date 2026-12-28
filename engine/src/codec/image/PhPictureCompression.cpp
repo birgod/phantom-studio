@@ -197,7 +197,8 @@ void takeBlock(const PhImage &picture, int blockX, int blockY,
 }
 
 std::shared_ptr<const PhImage> inBlocks(const PhImage &picture,
-                                        PhPixelFormat format) {
+                                        PhPixelFormat format,
+                                        const std::stop_token &stop) {
   auto blocks =
       std::make_shared<PhImage>(picture.width(), picture.height(), format);
   blocks->setColorSpace(picture.colorSpace());
@@ -210,7 +211,7 @@ std::shared_ptr<const PhImage> inBlocks(const PhImage &picture,
   const auto eachRow = [&](const auto &work) {
     // As wide as a row of blocks has pixels.
     phParallelRows(across * 16, down, [&](int firstRow, int lastRow) {
-      for (int y = firstRow; y < lastRow; ++y)
+      for (int y = firstRow; y < lastRow && !stop.stop_requested(); ++y)
         work(y);
     });
   };
@@ -297,7 +298,8 @@ PhPictureUse phUseForBoth(PhPictureUse one, PhPictureUse other) {
 }
 
 std::shared_ptr<PhImage>
-phCompressPicture(std::shared_ptr<const PhImage> picture, PhPictureUse use) {
+phCompressPicture(std::shared_ptr<const PhImage> picture, PhPictureUse use,
+                  std::stop_token stop) {
   if (!picture || !canBeRead(*picture))
     return nullptr;
   static std::once_flag prepared;
@@ -309,6 +311,6 @@ phCompressPicture(std::shared_ptr<const PhImage> picture, PhPictureUse use) {
   auto levels = levelsOf(std::move(picture), use);
   if (format != PhPixelFormat::Unknown)
     for (auto &level : levels)
-      level = inBlocks(*level, format);
-  return pictureOf(levels);
+      level = inBlocks(*level, format, stop);
+  return stop.stop_requested() ? nullptr : pictureOf(levels);
 }

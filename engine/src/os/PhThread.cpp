@@ -53,6 +53,12 @@ int schedulingPriority(int policy, Priority priority) {
 } // namespace
 #endif
 
+namespace {
+thread_local Priority askedPriority = Priority::Normal;
+}
+
+Priority currentThreadPriority() { return askedPriority; }
+
 // ⚠️ Priority is a request, and on a desktop Linux it is usually refused.
 // Measured on a stock machine: SCHED_OTHER's only valid sched_priority is 0
 // (min == max == 0), so pthread_setschedparam with anything else returns EINVAL
@@ -65,6 +71,7 @@ int schedulingPriority(int policy, Priority priority) {
 // still asked for, because Windows grants it and an administrator can grant it
 // here, but nothing may depend on it.
 void setCurrentThreadPriority(Priority priority) {
+  askedPriority = priority;
 #if defined(_WIN32)
   int winPriority = THREAD_PRIORITY_NORMAL;
   if (priority == Priority::Low)

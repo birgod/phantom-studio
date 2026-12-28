@@ -4,6 +4,7 @@
 #include "reflection/PhApi.hpp"
 
 #include <memory>
+#include <stop_token>
 
 // What the numbers of a picture on a surface are, which decides how it is made
 // smaller and what is lost in it.
@@ -31,6 +32,8 @@ PH_API PhPictureUse phUseForBoth(PhPictureUse one, PhPictureUse other);
 //
 // For 8-bit pictures of 1, 3 or 4 channels and for RGBA16F; null for any other.
 // Takes a moment (a tenth of a second for 1024x1024), on as many
-// threads as the machine has.
+// threads as heavy work in the background may have. Null, and soon, once `stop`
+// asks for it.
 PH_API std::shared_ptr<PhImage>
-phCompressPicture(std::shared_ptr<const PhImage> picture, PhPictureUse use);
+phCompressPicture(std::shared_ptr<const PhImage> picture, PhPictureUse use,
+                  std::stop_token stop = {});

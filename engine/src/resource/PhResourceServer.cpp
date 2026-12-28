@@ -6,6 +6,7 @@
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "render/PhPictureColorSpace.hpp"
+#include "resource/PhPictureCompressor.hpp"
 #include "resource/PhResourceSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
 
@@ -55,6 +56,8 @@ struct PhResourceServer::Impl {
   std::chrono::steady_clock::time_point lastBudgetCheck;
   // What followColorManagement last saw; the same.
   PhColorManagement colorManagement;
+
+  PhPictureCompressor pictureCompressor;
 
   // Declared last so it is destroyed first: a worker blocks on taskCv/taskMutex
   // until its stop request lands, and ~jthread joins it. Everything a worker
@@ -125,6 +128,7 @@ void PhResourceServer::finalize() {
 
   // request_stop() + join() for each jthread
   _impl->workers.clear();
+  _impl->pictureCompressor.stop();
 
   destroyAll();
   _impl->initialized = false;
@@ -259,6 +263,10 @@ bool PhResourceServer::waitForLoads(std::chrono::milliseconds timeout) {
   std::unique_lock lock(_impl->taskMutex);
   return _impl->loadsDone.wait_for(
       lock, timeout, [this] { return _impl->loadsInFlight == 0; });
+}
+
+PhPictureCompressor &PhResourceServer::pictureCompressor() {
+  return _impl->pictureCompressor;
 }
 
 void PhResourceServer::queueReload(const std::string &id) {

@@ -19,6 +19,8 @@
 #include <audio/device/PhAudioServer.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
+#include <resource/PhPictureCompressor.hpp>
+#include <resource/PhResourceServer.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <serial/PhSerialServer.hpp>
@@ -237,6 +239,8 @@ bool PhEditor::initialize(PhEngine &engine) {
   if (_initialized)
     return true;
   attachEngine(&engine);
+  if (auto *resources = engine.findSubsystem<PhResourceServer>())
+    resources->pictureCompressor().setEnabled(true);
 
   // Before the main window: the palette and style it is built against must be
   // in place, or the first paint shows platform defaults.

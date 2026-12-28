@@ -5,7 +5,9 @@
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
 #include "codec/3d/PhCookedModel.hpp"
+#include "codec/3d/PhModelPictures.hpp"
 #include "codec/PhCodecs.hpp"
+#include "core/PhFingerprint.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "os/PhFile.hpp"
@@ -21,6 +23,8 @@
 #include "resource/3d/PhPhysicsMaterialResource.hpp"
 #include "resource/3d/PhSkin3dResource.hpp"
 #include "resource/3d/PhUnlitMaterial3dResource.hpp"
+#include "resource/PhPictureCompressor.hpp"
+#include "resource/PhResourceServer.hpp"
 #include "resource/animation/PhAnimationClipResource.hpp"
 #include "resource/texture/PhImageTextureResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
@@ -30,6 +34,7 @@
 #include <atomic>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -99,15 +104,23 @@ std::shared_ptr<PhMesh3d> meshFromDecoded(const Ph3dDecodeMesh &decoded) {
   meshData->setTopology(lines ? PhMesh3d::Topology::Lines
                               : PhMesh3d::Topology::Triangles);
   uint32_t vertexCount = static_cast<uint32_t>(decoded.vertices.size());
-  PhByteArray vertexData(vertexCount * sizeof(PhMesh3d::Vertex));
-  uint8_t *to = vertexData.data();
-  for (uint32_t vertexIndex = 0; vertexIndex < vertexCount; ++vertexIndex) {
-    const auto &src = decoded.vertices[vertexIndex];
-    const PhMesh3d::Vertex vertex{src.position, src.normal,
-                                  lines ? asSeen(src.color) : src.color,
-                                  src.texCoord};
-    std::memcpy(to + vertexIndex * sizeof(vertex), &vertex, sizeof(vertex));
-  }
+  // Both have the same in the same order.
+  using From = Ph3dDecodeVertex;
+  using To = PhMesh3d::Vertex;
+  static_assert(sizeof(From) == sizeof(To) &&
+                offsetof(From, position) == offsetof(To, position) &&
+                offsetof(From, normal) == offsetof(To, normal) &&
+                offsetof(From, color) == offsetof(To, color) &&
+                offsetof(From, texCoord) == offsetof(To, texCoord));
+  PhByteArray vertexData(
+      reinterpret_cast<const uint8_t *>(decoded.vertices.data()),
+      vertexCount * sizeof(To));
+  if (lines)
+    for (uint32_t i = 0; i < vertexCount; ++i) {
+      const PhColor color = asSeen(decoded.vertices[i].color);
+      std::memcpy(vertexData.data() + i * sizeof(To) + offsetof(To, color),
+                  &color, sizeof(color));
+    }
   meshData->setVertexData(std::move(vertexData), vertexCount);
   if (decoded.secondTexCoords.size() == vertexCount)
     meshData->setSecondTexCoords(decoded.secondTexCoords);
@@ -145,8 +158,9 @@ class SharedShapes {
 public:
   void give(PhMesh3dResource &to, std::shared_ptr<PhMesh3d> mesh) {
     const PhByteArray &bytes = mesh->vertexData();
-    const size_t key = std::hash<std::string_view>{}(
-        {reinterpret_cast<const char *>(bytes.data()), bytes.size()});
+    PhFingerprint print;
+    print.add(bytes.data(), bytes.size());
+    const uint64_t key = print.value();
     for (auto [it, end] = _given.equal_range(key); it != end; ++it)
       if (it->second->mesh()->isSameAs(*mesh)) {
         to.shareMeshFromOwner(*it->second);
@@ -157,7 +171,7 @@ public:
   }
 
 private:
-  std::unordered_multimap<size_t, const PhMesh3dResource *> _given;
+  std::unordered_multimap<uint64_t, const PhMesh3dResource *> _given;
 };
 
 // The file's pixels, taken over, as an engine image. Returns null for a channel
@@ -166,23 +180,7 @@ private:
 std::shared_ptr<PhImage> toImage(Ph3dDecodeTexture &texture) {
   if (texture.picture)
     return texture.picture;
-  PhImage::Format format = PhImage::Format::Unknown;
-  switch (texture.channels) {
-  case 1:
-    format = PhImage::Format::R8;
-    break;
-  case 3:
-    format = PhImage::Format::RGB8;
-    break;
-  case 4:
-    format = PhImage::Format::RGBA8;
-    break;
-  default:
-    return nullptr;
-  }
-  auto image = std::make_shared<PhImage>(std::move(texture.data), texture.width,
-                                         texture.height, format);
-  return image->totalBytes() > 0 ? image : nullptr;
+  return phTakePixels(texture);
 }
 
 // In an exported project a model is under the name its file had, read already.
@@ -407,7 +405,56 @@ bool PhSceneContainer3dResource::decode(const std::string &path,
     params.emplace("variants",
                    PhVariant(std::make_shared<std::map<std::string, PhVariant>>(
                        _impl->variants)));
-  return codec && codec->decode(path, result, params);
+  auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
+  const bool compresses =
+      resources && resources->pictureCompressor().isEnabled();
+  if (compresses)
+    params.emplace("encodedPictures", PhVariant(true));
+  if (!codec || !codec->decode(path, result, params))
+    return false;
+  if (compresses)
+    resources->pictureCompressor().prepare(result, compressedUses(result));
+  return true;
+}
+
+bool PhSceneContainer3dResource::hasMipmaps(const std::string &name) const {
+  const auto image = std::dynamic_pointer_cast<PhImageTextureResource>(
+      findTexture("textures/" + name));
+  return !image || image->mipmaps();
+}
+
+std::vector<std::optional<PhPictureUse>>
+PhSceneContainer3dResource::compressedUses(
+    const Ph3dDecodeResult &result) const {
+  auto uses = phModelPictureUses(result);
+  const auto names = ph3dPartNames(result.textures);
+  for (size_t i = 0; i < uses.size(); ++i) {
+    // To be seen pixel by pixel.
+    if (result.textures[i].minFilter == PhTextureFilter::Nearest ||
+        result.textures[i].magFilter == PhTextureFilter::Nearest ||
+        !hasMipmaps(names[i])) // a compressed one always has them
+      uses[i].reset();
+    // What was chosen on the one there is.
+    const auto image = std::dynamic_pointer_cast<PhImageTextureResource>(
+        findTexture("textures/" + names[i]));
+    switch (image ? image->compression() : PhTextureCompression::Auto) {
+    case PhTextureCompression::Auto:
+      break;
+    case PhTextureCompression::None:
+      uses[i].reset();
+      break;
+    case PhTextureCompression::Color:
+      uses[i] = PhPictureUse::Color;
+      break;
+    case PhTextureCompression::Normal:
+      uses[i] = PhPictureUse::Normal;
+      break;
+    case PhTextureCompression::Data:
+      uses[i] = PhPictureUse::Data;
+      break;
+    }
+  }
+  return uses;
 }
 
 std::map<std::string, PhVariant> PhSceneContainer3dResource::variants() const {

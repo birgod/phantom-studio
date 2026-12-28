@@ -20,4 +20,7 @@ public:
   PhMsaaMode msaa = PhMsaaMode::Auto;
   // PhRender3dContext::meshError; 0 draws every mesh of a model whole.
   float meshError = 1.0f;
+  // Whether the editor has the textures of models compressed
+  // (PhPictureCompressor).
+  bool compressTextures = true;
 };

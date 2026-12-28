@@ -1,6 +1,7 @@
 #pragma once
 
 #include "codec/3d/Ph3dCodec.hpp"
+#include "codec/image/PhPictureCompression.hpp"
 #include "math/PhTransform.hpp"
 #include "reflection/PhVariant.hpp"
 #include "resource/PhResourceContainer.hpp"
@@ -9,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -291,6 +293,11 @@ protected:
 private:
   bool applyDecodeResult(Ph3dDecodeResult &&result);
   bool decode(const std::string &path, Ph3dDecodeResult &result) const;
+  // As what each picture of the file is to be compressed, if at all.
+  std::vector<std::optional<PhPictureUse>>
+  compressedUses(const Ph3dDecodeResult &result) const;
+  // Whether the texture of that name is to have them, as far as is known.
+  bool hasMipmaps(const std::string &name) const;
   // Reads the file again, for its parts to take what they are now.
   bool readAgain();
   // `change`, with what was changed on the parts by hand on them again after.

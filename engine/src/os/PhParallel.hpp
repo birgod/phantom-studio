@@ -19,7 +19,16 @@ template <typename Work> void phParallelRows(int width, int height, Work work) {
                      height);
   std::vector<std::jthread> others;
   others.reserve(static_cast<size_t>(std::max(shares - 1, 0)));
+  // As much out of the way of others as this one is.
+  const bool isLow =
+      PhThread::currentThreadPriority() == PhThread::Priority::Low;
   for (int i = 1; i < shares; ++i)
-    others.emplace_back(work, height * i / shares, height * (i + 1) / shares);
+    others.emplace_back(
+        [work, isLow](int firstRow, int lastRow) mutable {
+          if (isLow)
+            PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
+          work(firstRow, lastRow);
+        },
+        height * i / shares, height * (i + 1) / shares);
   work(0, height / std::max(shares, 1));
 }

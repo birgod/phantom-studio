@@ -1,5 +1,6 @@
 #include "codec/3d/impl/PhGltfCodec.hpp"
 
+#include "codec/3d/PhModelPictures.hpp"
 #include "codec/3d/impl/PhTexturePixels.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhBase64.hpp"
@@ -131,18 +132,6 @@ std::vector<uint8_t> imageBytes(const tg3_model &model, const tg3_image &image,
   return readFile(dir / PhFilePath::fromUtf8(percentDecode(uri)));
 }
 
-bool decodeImage(const std::vector<uint8_t> &bytes,
-                 PhImageDecodeResult &result) {
-  if (bytes.empty())
-    return false;
-  constexpr size_t headerBytes = 16;
-  auto *codec = PhImageCodecs().findIf([&](const PhImageCodecInterface &c) {
-    return c.canDecode(bytes.data(), std::min(bytes.size(), headerBytes),
-                       nullptr);
-  });
-  return codec && codec->decode(bytes.data(), bytes.size(), result);
-}
-
 // One component of an accessor as a float: normalized integers to [0, 1] (or
 // [-1, 1]) as glTF defines them, other integers as their value (quantized
 // geometry, KHR_mesh_quantization).
@@ -201,10 +190,20 @@ struct Attribute {
   std::vector<float> values;
   int components = 0;
   size_t count = 0;
+  // Where they lie in the file instead, `stride` bytes apart
+  // (attributeInPlace).
+  const uint8_t *inPlace = nullptr;
+  size_t stride = 0;
 
   float at(size_t element, int component, float fallback) const {
-    return component < components ? values[element * components + component]
-                                  : fallback;
+    if (component >= components)
+      return fallback;
+    if (!inPlace)
+      return values[element * components + component];
+    float value;
+    std::memcpy(&value, inPlace + element * stride + component * sizeof(value),
+                sizeof(value));
+    return value;
   }
 };
 
@@ -283,6 +282,44 @@ std::optional<Attribute> readAttribute(const tg3_model &model,
     }
   }
   return attribute;
+}
+
+// The same, not copied where they are floats already: good for as long as the
+// model is.
+std::optional<Attribute> attributeInPlace(const tg3_model &model,
+                                          int32_t accessorIndex) {
+  if (accessorIndex < 0)
+    return std::nullopt;
+  const auto &accessor = model.accessors[accessorIndex];
+  if (accessor.component_type != TG3_COMPONENT_TYPE_FLOAT ||
+      accessor.buffer_view < 0 || accessor.count == 0 ||
+      accessor.sparse.is_sparse)
+    return readAttribute(model, accessorIndex);
+  Attribute attribute;
+  attribute.components = tg3_num_components(accessor.type);
+  attribute.count = static_cast<size_t>(accessor.count);
+  const size_t elementSize = attribute.components * sizeof(float);
+  const auto &bufferView = model.buffer_views[accessor.buffer_view];
+  attribute.stride =
+      bufferView.byte_stride ? bufferView.byte_stride : elementSize;
+  attribute.inPlace =
+      viewBytes(model, accessor.buffer_view, accessor.byte_offset,
+                (attribute.count - 1) * attribute.stride + elementSize);
+  if (attribute.components <= 0 || !attribute.inPlace)
+    return std::nullopt;
+  return attribute;
+}
+
+// `work(first, last)` over the elements of a mesh, side by side where there are
+// many.
+void inRuns(uint32_t count,
+            const std::function<void(uint32_t, uint32_t)> &work) {
+  constexpr uint32_t kRun = 1u << 17;
+  const uint32_t runs = (count + kRun - 1) / kRun;
+  phSideBySide(runs, [&](size_t run) {
+    const auto first = static_cast<uint32_t>(run) * kRun;
+    work(first, std::min(count, first + kRun));
+  });
 }
 
 // The attribute a primitive names, if it names it.
@@ -373,6 +410,12 @@ int imageOf(const tg3_model &model, const tg3_texture &texture) {
   return texture.source;
 }
 
+// Its pixels, or the file they are in.
+struct ReadImage {
+  PhImageDecodeResult pixels;
+  PhByteArray encoded;
+};
+
 // What a decode reads beyond the model itself: where its files are, and each
 // image decoded at most once (two textures may share one under two samplers).
 struct Decoding {
@@ -380,7 +423,7 @@ struct Decoding {
   fs::path dir;
   Ph3dDecodeResult &out;
   std::unordered_map<int, int> textures;
-  std::unordered_map<int, std::optional<PhImageDecodeResult>> images;
+  std::unordered_map<int, std::optional<ReadImage>> images;
   // The first of the two textures stretch() makes of an anisotropy's, a
   // roughness's and the numbers with them.
   std::map<std::tuple<int, int, float, float, bool>, int> stretched;
@@ -390,23 +433,27 @@ struct Decoding {
   std::unordered_map<int, int> uses;
 
   // The images of all textures, side by side: most of what a model takes to
-  // read is these.
-  void readImages() {
+  // read is these. `encoded`: only their files.
+  void readImages(bool encoded) {
     std::vector<int> shown;
     for (uint32_t i = 0; i < model.textures_count; ++i)
       if (const int index = imageOf(model, model.textures[i]);
           index >= 0 && uses[index]++ == 0)
         shown.push_back(index);
-    std::vector<PhImageDecodeResult> decoded(shown.size());
+    std::vector<ReadImage> read(shown.size());
     std::vector<char> isRead(shown.size(), 0);
     phSideBySide(shown.size(), [&](size_t i) {
-      isRead[i] = decodeImage(imageBytes(model, model.images[shown[i]], dir),
-                              decoded[i]);
+      const auto bytes = imageBytes(model, model.images[shown[i]], dir);
+      if (encoded)
+        read[i].encoded = PhByteArray(bytes.data(), bytes.size());
+      isRead[i] = encoded ? !bytes.empty()
+                          : phDecodeModelImage(bytes.data(), bytes.size(),
+                                               read[i].pixels);
     });
     for (size_t i = 0; i < shown.size(); ++i) {
       auto &image = images[shown[i]];
       if (isRead[i])
-        image = std::move(decoded[i]);
+        image = std::move(read[i]);
       else
         PH_LOG_WARN("glTF image {} ('{}') could not be read", shown[i],
                     view(model.images[shown[i]].uri).substr(0, 128));
@@ -431,7 +478,8 @@ struct Decoding {
     const auto read = images.find(shown);
     if (read == images.end() || !read->second)
       return -1;
-    PhImageDecodeResult *pixels = &*read->second;
+    PhImageDecodeResult *pixels = &read->second->pixels;
+    PhByteArray *encoded = &read->second->encoded;
 
     Ph3dDecodeTexture entry;
     entry.source = index;
@@ -441,10 +489,13 @@ struct Decoding {
     entry.width = pixels->width;
     entry.height = pixels->height;
     entry.channels = pixels->channels;
-    if (--uses[shown] > 0)
+    if (--uses[shown] > 0) {
       entry.data = pixels->data;
-    else
+      entry.encoded = *encoded;
+    } else {
       entry.data = std::move(pixels->data);
+      entry.encoded = std::move(*encoded);
+    }
     // The sampler belongs to the texture, not the image: one image under two
     // samplers is two textures here too, keyed by the texture index above.
     if (texture.sampler >= 0) {
@@ -938,17 +989,17 @@ decodePrimitive(const tg3_model &model, const tg3_primitive &primitive) {
   if (primitive.mode == TG3_MODE_POINTS)
     return std::nullopt; // no point topology to land in
   const auto positions =
-      readAttribute(model, attributeIndex(primitive, "POSITION"));
+      attributeInPlace(model, attributeIndex(primitive, "POSITION"));
   if (!positions || positions->components < 3)
     return std::nullopt;
   const auto normals =
-      readAttribute(model, attributeIndex(primitive, "NORMAL"));
+      attributeInPlace(model, attributeIndex(primitive, "NORMAL"));
   const auto texCoords =
-      readAttribute(model, attributeIndex(primitive, "TEXCOORD_0"));
+      attributeInPlace(model, attributeIndex(primitive, "TEXCOORD_0"));
   const auto secondTexCoords =
-      readAttribute(model, attributeIndex(primitive, "TEXCOORD_1"));
+      attributeInPlace(model, attributeIndex(primitive, "TEXCOORD_1"));
   const auto colors =
-      readAttribute(model, attributeIndex(primitive, "COLOR_0"));
+      attributeInPlace(model, attributeIndex(primitive, "COLOR_0"));
 
   Ph3dDecodePrimitive result;
   if (primitive.material >= 0)
@@ -956,7 +1007,7 @@ decodePrimitive(const tg3_model &model, const tg3_primitive &primitive) {
   auto &mesh = result.mesh;
   const uint32_t vertexCount = static_cast<uint32_t>(positions->count);
   mesh.vertices.resize(vertexCount);
-  for (uint32_t i = 0; i < vertexCount; ++i) {
+  const auto readVertex = [&](uint32_t i) {
     auto &v = mesh.vertices[i];
     v.position = PhVector3f(positions->at(i, 0, 0), positions->at(i, 1, 0),
                             positions->at(i, 2, 0));
@@ -976,7 +1027,11 @@ decodePrimitive(const tg3_model &model, const tg3_primitive &primitive) {
         texCoords && i < texCoords->count
             ? PhVector2f(texCoords->at(i, 0, 0), texCoords->at(i, 1, 0))
             : PhVector2f(0.0f, 0.0f);
-  }
+  };
+  inRuns(vertexCount, [&](uint32_t first, uint32_t last) {
+    for (uint32_t i = first; i < last; ++i)
+      readVertex(i);
+  });
 
   if (secondTexCoords && secondTexCoords->components >= 2 &&
       secondTexCoords->count >= vertexCount) {
@@ -995,7 +1050,7 @@ decodePrimitive(const tg3_model &model, const tg3_primitive &primitive) {
     const auto readOffsets = [&](std::string_view name,
                                  std::vector<PhVector3f> &into) {
       const auto offsets =
-          readAttribute(model, attributeIndex(pairs, count, name));
+          attributeInPlace(model, attributeIndex(pairs, count, name));
       if (!offsets || offsets->components < 3 || offsets->count < vertexCount)
         return;
       into.resize(vertexCount);
@@ -1013,9 +1068,9 @@ decodePrimitive(const tg3_model &model, const tg3_primitive &primitive) {
   // Skinned: four influences per vertex. Weights are normalised, as the spec
   // asks of a writer and not every writer manages.
   const auto joints =
-      readAttribute(model, attributeIndex(primitive, "JOINTS_0"));
+      attributeInPlace(model, attributeIndex(primitive, "JOINTS_0"));
   const auto weights =
-      readAttribute(model, attributeIndex(primitive, "WEIGHTS_0"));
+      attributeInPlace(model, attributeIndex(primitive, "WEIGHTS_0"));
   if (joints && weights && joints->count >= vertexCount &&
       weights->count >= vertexCount) {
     mesh.joints.resize(vertexCount);
@@ -1047,8 +1102,10 @@ decodePrimitive(const tg3_model &model, const tg3_primitive &primitive) {
     if (count && !data)
       return std::nullopt;
     indices.resize(count);
-    for (size_t i = 0; i < count; ++i)
-      indices[i] = readIndex(data + i * stride, accessor.component_type);
+    inRuns(static_cast<uint32_t>(count), [&](uint32_t first, uint32_t last) {
+      for (size_t i = first; i < last; ++i)
+        indices[i] = readIndex(data + i * stride, accessor.component_type);
+    });
   }
   const bool lines = primitive.mode == TG3_MODE_LINE ||
                      primitive.mode == TG3_MODE_LINE_STRIP ||
@@ -1176,7 +1233,7 @@ const std::vector<std::string> &PhGltfCodec::extensions() const {
 }
 
 bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
-                         const Ph3dDecodeParams & /*params*/) const {
+                         const Ph3dDecodeParams &params) const {
   const fs::path path = PhFilePath::fromUtf8(filepath);
   const std::vector<uint8_t> bytes = readFile(path);
   if (bytes.empty())
@@ -1234,7 +1291,14 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   // so following that keeps one material one asset however many primitives
   // point at it.
   Decoding decoding{model, dir, out};
-  decoding.readImages();
+  // An anisotropy's are worked out anew here (stretch), from the pixels.
+  bool encoded = false;
+  if (const auto asked = params.find("encodedPictures"); asked != params.end())
+    encoded = asked->second.toBool();
+  for (uint32_t i = 0; i < model.materials_count; ++i)
+    if (extensionOf(model.materials[i].ext, "KHR_materials_anisotropy"))
+      encoded = false;
+  decoding.readImages(encoded);
   // Every texture first, in the file's order, so one an extension names (a
   // VRM's shade map) is there too, found by the file's index.
   for (uint32_t i = 0; i < model.textures_count; ++i)

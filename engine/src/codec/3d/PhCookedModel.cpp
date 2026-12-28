@@ -1,5 +1,6 @@
 #include "codec/3d/PhCookedModel.hpp"
 
+#include "codec/3d/PhModelPictures.hpp"
 #include "codec/image/PhCookedPicture.hpp"
 #include "core/PhImage.hpp"
 
@@ -260,20 +261,6 @@ void all(Archive &archive, Parts &...items) {
   (one(archive, items), ...);
 }
 
-// Its pixels, taken from it; null, and it is as it was, when there are none.
-std::shared_ptr<PhImage> pixelsOf(Ph3dDecodeTexture &texture) {
-  const PhPixelFormat format = texture.channels == 1   ? PhPixelFormat::R8
-                               : texture.channels == 3 ? PhPixelFormat::RGB8
-                               : texture.channels == 4 ? PhPixelFormat::RGBA8
-                                                       : PhPixelFormat::Unknown;
-  const size_t size = phImageByteSize(texture.width, texture.height, format);
-  if (size == 0 || texture.data.size() < size)
-    return nullptr;
-  // Moved from only it would hold nothing, not even no bytes.
-  return std::make_shared<PhImage>(std::exchange(texture.data, PhByteArray()),
-                                   texture.width, texture.height, format);
-}
-
 } // namespace
 
 std::vector<std::optional<PhPictureUse>>
@@ -305,7 +292,7 @@ phCompressModelPictures(Ph3dDecodeResult &model,
   size_t made = 0;
   for (size_t i = 0; i < std::min(uses.size(), model.textures.size()); ++i)
     if (uses[i])
-      if (const auto pixels = pixelsOf(model.textures[i])) {
+      if (const auto pixels = phTakePixels(model.textures[i])) {
         model.textures[i].picture = phCompressPicture(pixels, *uses[i]);
         ++made;
       }

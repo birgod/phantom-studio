@@ -8,7 +8,8 @@
 
 class PhImage;
 
-// What an exported project has of a picture. Here it is as its file has it.
+// What an exported project has of a picture, and the editor of one that is
+// inside a model (PhPictureCompressor). Any other is as its file has it here.
 enum class PhTextureCompression {
   // In blocks the GPU samples as they are, when only materials of surfaces use
   // it: there it takes a quarter of the memory, and does not shimmer from afar.
@@ -113,6 +114,12 @@ protected:
   void onEnable() override;
 
 private:
+  // Whether its container compressed it as `compression` says not to.
+  bool hasOtherBlocks() const;
+  // Whether its container made mipmaps it is not to have, or none it needs.
+  bool hasOtherMipmaps() const;
+  // Has the container put it back as it is to be.
+  void askOwnerAgain();
   // The file's pixels, decoded now, in place of the ones before.
   void readSource();
   // Whether the pixels are what reading the file now would give.

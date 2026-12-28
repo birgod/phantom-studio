@@ -194,6 +194,20 @@ set_target_properties(PhMeshDetailTest PROPERTIES
 
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhMeshDetailTest PROPERTIES ${PH_GPU_TEST})
+
+add_executable(PhPictureCompressorTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPictureCompressorTest.cpp)
+
+target_link_libraries(PhPictureCompressorTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPictureCompressorTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhPictureCompressorTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhShadingModeRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShadingModeRenderTest.cpp)
 
 target_link_libraries(PhShadingModeRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
