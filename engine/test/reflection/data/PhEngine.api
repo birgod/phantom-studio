@@ -3450,10 +3450,13 @@ type Plugin.PluginInfo
 type Plugin.PluginInstall
   constructor()
   property bundle: string
+  property downloading: bool
   property id: string
   property message: string
+  property received: long
   property restartRequired: bool
   property succeeded: bool
+  property total: long
 type Plugin.PluginLicense
   constructor()
   property file: string
@@ -3500,7 +3503,7 @@ type Plugin.PluginServer : Subsystem
   method initialize() -> bool
   method initializePlugins() -> void [internal]
   method install(archive: string) -> PluginInstall
-  method installReleased(id: string) -> PluginInstall
+  method installReleased(id: string, waitMs: int = default) -> PluginInstall
   method isLoaded(arg0: string) -> bool [reads]
   method isUsedByProject(id: string) -> bool [reads]
   method loadBundle(arg0: string) -> Plugin [internal]
@@ -3512,6 +3515,7 @@ type Plugin.PluginServer : Subsystem
   method pluginInfo(id: string) -> PluginInfo [reads]
   method plugins() -> List<PluginInfo> [reads]
   method releasedPlugins() -> PluginCatalog [reads]
+  method stopInstalling(id: string) -> bool
   method unloadPlugin(arg0: string) -> void [internal]
   signal changed(PluginsChangedEvent)
   signal stopping(PluginsStoppingEvent)

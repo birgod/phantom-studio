@@ -4,13 +4,16 @@
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
 #include "codec/PhCodecs.hpp"
+#include "core/PhCallerStop.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhProvided.hpp"
 #include "core/PhProviderServer.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "plugin/PhPlugin.hpp"
 #include "plugin/PhPluginArchive.hpp"
+#include "plugin/PhPluginInstalls.hpp"
 #include "plugin/PhPluginSettings.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeRegistry.hpp"
@@ -193,6 +196,7 @@ struct PhPluginServer::Impl {
   uint64_t settingsConnection = 0;
   PhSignal<PhPluginsChangedEvent> changed;
   PhSignal<PhPluginsStoppingEvent> stopping;
+  std::unique_ptr<PhPluginInstalls> installs;
 
   struct Plugin {
     PhPluginManifest manifest;
@@ -828,6 +832,8 @@ PhPluginServer::PhPluginServer(const PhEngineConfig &config)
                         config.disabledPlugins.end()};
   _impl->startedFor = config.project;
   _impl->startedForLast = config.lastProject;
+  _impl->installs = std::make_unique<PhPluginInstalls>(
+      [this](const std::string &archive) { return install(archive); });
 }
 
 // Not defaulted: a server destroyed without an explicit finalize() (a test, a
@@ -857,6 +863,7 @@ bool PhPluginServer::initialize() {
 }
 
 void PhPluginServer::finalize() {
+  _impl->installs->stopAll();
   if (auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>();
       settings && _impl->settingsConnection != 0)
     settings->changed().disconnect(_impl->settingsConnection);
@@ -1290,38 +1297,16 @@ PhPluginInstall PhPluginServer::install(const std::string &archive) {
 }
 
 PhPluginCatalog PhPluginServer::releasedPlugins() const {
-  return phFetchPluginCatalog();
+  return phFetchPluginCatalog({}, PhCallerStop::token());
 }
 
-PhPluginInstall PhPluginServer::installReleased(const std::string &id) {
-  PhPluginInstall result;
-  result.id = id;
-  const PhPluginCatalog catalog = phFetchPluginCatalog();
-  if (!catalog.succeeded) {
-    result.message = catalog.message;
-    return result;
-  }
-  const auto offer = std::ranges::find(catalog.plugins, id, &PhPluginOffer::id);
-  if (offer == catalog.plugins.end()) {
-    result.message = std::format("{} offers no {} for {}", catalog.url, id,
-                                 PhPluginManifest::platformTag());
-    return result;
-  }
-  if (!catalog.sameBuild) {
-    result.message = catalog.message;
-    return result;
-  }
-  std::string error;
-  const fs::path file = phDownloadPluginOffer(
-      *offer, PhFilePath::resolve("cache://plugins/downloads"), error);
-  if (file.empty()) {
-    result.message = error;
-    return result;
-  }
-  result = install(PhFilePath::toUtf8(file));
-  std::error_code ignored;
-  fs::remove(file, ignored);
-  return result;
+PhPluginInstall PhPluginServer::installReleased(const std::string &id,
+                                                int waitMs) {
+  return _impl->installs->install(id, waitMs);
+}
+
+bool PhPluginServer::stopInstalling(const std::string &id) {
+  return _impl->installs->stop(id);
 }
 
 void PhPluginServer::applyPendingInstalls() {
@@ -1602,7 +1587,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A copy was running: the new one loads on the next start")
       .property("message", &PhPluginInstall::message)
-      .meta(PhMeta::Description, "Why it failed, or what became of the plugin");
+      .meta(PhMeta::Description, "Why it failed, or what became of the plugin")
+      .property("downloading", &PhPluginInstall::downloading)
+      .meta(PhMeta::Description,
+            "Neither yet: it is on its way, and is waited for by calling "
+            "installReleased again")
+      .property("received", &PhPluginInstall::received)
+      .property("total", &PhPluginInstall::total)
+      .meta(PhMeta::Description, "Bytes, 0 when the release does not say");
 
   PhType<PhPluginsChangedEvent>("PluginsChangedEvent")
       .module("Plugin")
@@ -1696,15 +1688,24 @@ PH_REGISTRATION {
             "installed and stays off until it does.")
       .method("releasedPlugins", &PhPluginServer::releasedPlugins)
       .meta(PhMeta::ReadOnly)
+      .meta(PhMeta::Waits)
       .meta(PhMeta::Description,
             "The plugins released with this build that run on this platform, "
             "read from the release's plugins.json. sameBuild false: they were "
             "built from another commit (a newer nightly) and may not load.")
       .method("installReleased", &PhPluginServer::installReleased)
-      .params({"id"})
+      .meta(PhMeta::Waits)
+      .params({"id", "waitMs"})
+      .defaults({20000})
       .meta(PhMeta::Description,
             "Downloads a plugin releasedPlugins lists, checks its SHA-256 and "
-            "installs it as install does. Waits for the download.")
+            "installs it as install does. Waits up to waitMs (30000 at most): "
+            "when it says downloading, call it again to go on waiting. On the "
+            "engine's own thread (a script's) it waits to the end.")
+      .method("stopInstalling", &PhPluginServer::stopInstalling)
+      .params({"id"})
+      .meta(PhMeta::Description,
+            "Give up a download that installReleased began.")
       .method("applyPendingInstalls", &PhPluginServer::applyPendingInstalls)
       .meta(PhMeta::Internal)
       .method("initializePlugins", &PhPluginServer::initializePlugins)

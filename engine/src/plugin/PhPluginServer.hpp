@@ -15,19 +15,6 @@
 
 class PhPlugin;
 
-// What installing a .phplugin came to.
-struct PH_API PhPluginInstall {
-  bool succeeded = false;
-  std::string id;
-  // Where it was unpacked.
-  std::string bundle;
-  // A copy of it is running, and a mapped library cannot be replaced: the new
-  // one waits beside it and takes its place on the next start.
-  bool restartRequired = false;
-  // For a person: why, when it failed; what became of it, when it did not.
-  std::string message;
-};
-
 // What PhPluginServer tells once the plugins have followed the settings, on the
 // main thread.
 struct PH_API PhPluginsChangedEvent {
@@ -178,10 +165,13 @@ public:
 
   // What this build's release offers for this platform, and installs one of
   // them by id: downloaded, checked against the list's SHA-256, installed as
-  // install() does. Both wait on the network; a window calls the
-  // phFetchPluginCatalog / phDownloadPluginOffer pair off its thread instead.
+  // install() does. Both wait on the network, and may be called from any
+  // thread; a window calls the phFetchPluginCatalog / phDownloadPluginOffer
+  // pair instead. See PhPluginInstalls for how the second one waits.
   PhPluginCatalog releasedPlugins() const;
-  PhPluginInstall installReleased(const std::string &id);
+  PhPluginInstall installReleased(const std::string &id, int waitMs);
+  // Gives up a download installReleased() began; false when there is none.
+  bool stopInstalling(const std::string &id);
 
   // Moves into place what install() could not replace while it was running.
   // Before local://plugins is discovered.

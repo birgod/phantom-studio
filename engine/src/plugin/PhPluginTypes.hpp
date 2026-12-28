@@ -3,6 +3,7 @@
 #include "plugin/PhPluginManifest.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,24 @@ enum class PhPluginState {
   Failed,       // the library, its entry points or initialize() would not
   Loaded,       // library mapped and plugin constructed, not initialized yet
   Active,       // initialize() succeeded; the plugin is running
+};
+
+// What installing a .phplugin came to.
+struct PH_API PhPluginInstall {
+  bool succeeded = false;
+  std::string id;
+  // Where it was unpacked.
+  std::string bundle;
+  // A copy of it is running, and a mapped library cannot be replaced: the new
+  // one waits beside it and takes its place on the next start.
+  bool restartRequired = false;
+  // For a person: why, when it failed; what became of it, when it did not.
+  std::string message;
+  // Neither yet, of one from the release (PhPluginServer::installReleased).
+  bool downloading = false;
+  // In bytes, of one from there; a total of 0 is not known.
+  int64_t received = 0;
+  int64_t total = 0;
 };
 
 // The readonly view of a plugin. Everything outside PhPluginServer -- the
