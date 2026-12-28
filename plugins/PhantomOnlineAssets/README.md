@@ -73,6 +73,28 @@ ambientCG gives a zip for each size, and only what is used of it comes into the 
 
 Nothing is asked of a site before the panel is opened.
 
+## By a script or an agent
+
+What the panel does, `AssetSourceServer` does for a script, and for an AI agent by the MCP tool `object_call`, as with any other subsystem:
+
+| Method | |
+|---|---|
+| `sources()` | the sites, and the kinds, licences and orders each has |
+| `find(source, words, kind, category, license, sort, offset, limit)` | looks for assets; only `source` is needed |
+| `categoriesOf(source, kind)` | what a site sorts its things into |
+| `sizesOf(source, id)` | the sizes of something that was found |
+| `add(source, id, size, scale, waitMs)` | downloads it into the open project |
+| `stopAdding(source, id)` | gives that up |
+
+```json
+{ "subsystem": "AssetSourceServer", "method": "find",
+  "kwargs": { "source": "Poly Haven", "words": "tree", "kind": "Model" } }
+```
+
+`add` waits for the download for up to `waitMs` milliseconds. When its state is `Downloading` after that, call it again the same way to go on waiting. A Python script in the editor runs on the engine's own thread, where nothing can arrive while it waits: give it a `waitMs` of 0 and ask again in a later step. Then place a model with the command `InstantiateAsset3dCommand` and the `path` it gave.
+
+What you have to agree to a licence for is not found this way, also when you have agreed to it: BlendKit's Royalty Free and Sketchfab's NonCommercial assets are added by a person, in the panel.
+
 ## Not here
 
 - Displacement: the PBR material has no map for it.

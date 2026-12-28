@@ -1039,6 +1039,10 @@ bool PhReflectionRpc::isProjectCall(const Json &params) {
   return callIs(params, PhMeta::ChangesProject);
 }
 
+bool PhReflectionRpc::isWaitingCall(const Json &params) {
+  return !params.has("object") && callIs(params, PhMeta::Waits);
+}
+
 PhVariant PhReflectionRpc::toArgument(const PhVariant &value,
                                       const PhParameterInfo &parameter) {
   if (const PhEnumInfo *enumInfo = parameter.enumInfo())

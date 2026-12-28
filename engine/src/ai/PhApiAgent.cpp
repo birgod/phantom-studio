@@ -3,6 +3,7 @@
 #include "ai/PhChatModel.hpp"
 #include "ai/PhKnowledgeBase.hpp"
 #include "ai/PhToolCatalog.hpp"
+#include "core/PhCallerStop.hpp"
 #include "network/PhReflectionRpc.hpp"
 
 #include <algorithm>
@@ -78,6 +79,7 @@ struct PhApiAgent::Impl {
       throw std::runtime_error("a conversation belongs to the project it is in "
                                "and cannot open, close or make one: ask the "
                                "person to");
+    const PhCallerStop called(stop.get_token());
     return catalog.call(name, args);
   }
 

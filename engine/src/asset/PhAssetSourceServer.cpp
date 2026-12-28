@@ -3,10 +3,12 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhOnlineAssetFiles.hpp"
+#include "asset/PhOnlineAssetRequests.hpp"
 #include "codec/3d/Ph3dCodec.hpp"
 #include "codec/3d/PhModelBounds.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhString.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhTls.hpp"
@@ -26,6 +28,7 @@
 #include <mutex>
 #include <random>
 #include <set>
+#include <utility>
 
 #include <psa/crypto.h>
 
@@ -151,6 +154,16 @@ PhOnlineAssetKind kindOf(const PhAsset &asset) {
              : PhOnlineAssetKind::Environment;
 }
 
+// A list of enums is not something reflection takes.
+template <typename E>
+std::vector<std::string> namesOf(const std::vector<E> &values) {
+  const PhEnumInfo *info = PhTypeRegistry::findEnumInfo(&typeid(E));
+  std::vector<std::string> names;
+  for (const E value : values)
+    names.push_back(info->toString(static_cast<int64_t>(value)));
+  return names;
+}
+
 struct Entry {
   std::shared_ptr<PhAssetSource> source;
   uint64_t number = 0; // counted as they are added
@@ -167,6 +180,8 @@ struct PhAssetSourceServer::Impl {
   std::map<std::string, std::shared_ptr<Entry>> entries;
   uint64_t added = 0;
   PhSignal<PhAssetSourcesChangedEvent> changed;
+  std::unique_ptr<PhOnlineAssetRequests> requests;
+  uint64_t closingConnection = 0;
 
   // A source in use: it does not go while there is one, and what runs in it is
   // stopped by the caller's token and by its going.
@@ -236,11 +251,23 @@ PhOnlineAssetDownload::~PhOnlineAssetDownload() {
   fs::remove_all(PhFilePath::fromUtf8(_folder).parent_path(), ignored);
 }
 
-PhAssetSourceServer::PhAssetSourceServer() : _impl(std::make_unique<Impl>()) {}
+PhAssetSourceServer::PhAssetSourceServer() : _impl(std::make_unique<Impl>()) {
+  _impl->requests = std::make_unique<PhOnlineAssetRequests>(*this);
+}
 
 PhAssetSourceServer::~PhAssetSourceServer() { finalize(); }
 
+bool PhAssetSourceServer::initialize() {
+  // What is on its way is for the project that goes.
+  _impl->closingConnection = PhEngine::instance().projectClosing().connect(
+      [this](const PhProjectEvent &) { _impl->requests->stop(); });
+  return true;
+}
+
 void PhAssetSourceServer::finalize() {
+  PhEngine::instance().projectClosing().disconnect(
+      std::exchange(_impl->closingConnection, 0));
+  _impl->requests->stop();
   for (const PhAssetSourceInfo &source : sources())
     removeSource(source.name);
 }
@@ -601,8 +628,190 @@ PhAssetSourceServer::findBrought(const PhOnlineAsset &asset,
   return {};
 }
 
+PhOnlineAssetPage
+PhAssetSourceServer::find(const std::string &source, const std::string &words,
+                          const std::string &kind, const std::string &category,
+                          const std::string &license, const std::string &sort,
+                          int offset, int limit) {
+  return _impl->requests->find(source, words, kind, category, license, sort,
+                               offset, limit);
+}
+
+std::vector<PhOnlineAssetCategory>
+PhAssetSourceServer::categoriesOf(const std::string &source,
+                                  const std::string &kind) {
+  return _impl->requests->categoriesOf(source, kind);
+}
+
+std::vector<PhOnlineAssetVariant>
+PhAssetSourceServer::sizesOf(const std::string &source, const std::string &id) {
+  return _impl->requests->sizesOf(source, id);
+}
+
+PhOnlineAssetArrival PhAssetSourceServer::add(const std::string &source,
+                                              const std::string &id,
+                                              const std::string &size,
+                                              double scale, int waitMs) {
+  return _impl->requests->add(source, id, size, scale, waitMs);
+}
+
+bool PhAssetSourceServer::stopAdding(const std::string &source,
+                                     const std::string &id) {
+  return _impl->requests->stopAdding(source, id);
+}
+
 PH_REGISTRATION {
+  PhEnum<PhOnlineAssetKind>("OnlineAssetKind")
+      .module("Asset")
+      .value("Model", PhOnlineAssetKind::Model)
+      .value("Material", PhOnlineAssetKind::Material)
+      .value("Environment", PhOnlineAssetKind::Environment);
+  PhEnum<PhOnlineAssetSort>("OnlineAssetSort")
+      .module("Asset")
+      .value("Relevance", PhOnlineAssetSort::Relevance)
+      .value("Popular", PhOnlineAssetSort::Popular)
+      .value("Newest", PhOnlineAssetSort::Newest)
+      .value("Name", PhOnlineAssetSort::Name);
+  PhEnum<PhOnlineAssetArrivalState>("OnlineAssetArrivalState")
+      .module("Asset")
+      .value("Downloading", PhOnlineAssetArrivalState::Downloading)
+      .value("Added", PhOnlineAssetArrivalState::Added)
+      .value("AlreadyThere", PhOnlineAssetArrivalState::AlreadyThere);
+
+  PhType<PhOnlineAsset>("OnlineAsset")
+      .module("Asset")
+      .constructor<>()
+      .property("id", &PhOnlineAsset::id)
+      .property("name", &PhOnlineAsset::name)
+      .property("kind", &PhOnlineAsset::kind)
+      .property("description", &PhOnlineAsset::description)
+      .property("tags", &PhOnlineAsset::tags)
+      .property("picture", &PhOnlineAsset::picture)
+      .meta(PhMeta::Description, "The URL of a small one.")
+      .property("origin", &PhOnlineAsset::origin);
+  PhType<PhOnlineAssetPage>("OnlineAssetPage")
+      .module("Asset")
+      .constructor<>()
+      .property("assets", &PhOnlineAssetPage::assets)
+      .property("total", &PhOnlineAssetPage::total)
+      .meta(PhMeta::Description,
+            "How many fit, on every page. 0 with assets: the site does not "
+            "say.")
+      .property("next", &PhOnlineAssetPage::next)
+      .meta(PhMeta::Description,
+            "The offset of the page after this one, 0 for none.");
+  PhType<PhOnlineAssetCategory>("OnlineAssetCategory")
+      .module("Asset")
+      .constructor<>()
+      .property("id", &PhOnlineAssetCategory::id)
+      .property("name", &PhOnlineAssetCategory::name);
+  PhType<PhOnlineAssetLicense>("OnlineAssetLicense")
+      .module("Asset")
+      .constructor<>()
+      .property("id", &PhOnlineAssetLicense::id)
+      .property("name", &PhOnlineAssetLicense::name)
+      .property("isRestricted", &PhOnlineAssetLicense::isRestricted)
+      .meta(PhMeta::Description,
+            "Only a person gets what is under it, who agrees to it in the "
+            "editor's Online Assets panel.");
+  PhType<PhOnlineAssetVariant>("OnlineAssetVariant")
+      .module("Asset")
+      .constructor<>()
+      .property("name", &PhOnlineAssetVariant::name)
+      .readOnlyProperty("bytes", &PhOnlineAssetVariant::size)
+      .meta(PhMeta::Description,
+            "What there is to download, 0 when the site does not say.");
+  PhType<PhAssetSourceInfo>("AssetSourceInfo")
+      .module("Asset")
+      .constructor<>()
+      .property("name", &PhAssetSourceInfo::name)
+      .property("website", &PhAssetSourceInfo::website)
+      .property("credit", &PhAssetSourceInfo::credit)
+      .readOnlyProperty(
+          "kinds",
+          [](const PhAssetSourceInfo &source) { return namesOf(source.kinds); })
+      .property("licenses", &PhAssetSourceInfo::licenses)
+      .readOnlyProperty(
+          "sorts",
+          [](const PhAssetSourceInfo &source) { return namesOf(source.sorts); })
+      .property("hasRealSizes", &PhAssetSourceInfo::hasRealSizes)
+      .meta(PhMeta::Description,
+            "Whether a model is as large as the thing it shows. False where "
+            "that is up to who made it: add() may then be given a scale.")
+      .property("settingsSection", &PhAssetSourceInfo::settingsSection)
+      .meta(PhMeta::Description,
+            "Where a person gives the account it needs; empty for none.");
+  PhType<PhOnlineAssetArrival>("OnlineAssetArrival")
+      .module("Asset")
+      .constructor<>()
+      .property("state", &PhOnlineAssetArrival::state)
+      .property("received", &PhOnlineAssetArrival::received)
+      .property("total", &PhOnlineAssetArrival::total)
+      .property("path", &PhOnlineAssetArrival::path)
+      .property("assetId", &PhOnlineAssetArrival::assetId)
+      .property("typeName", &PhOnlineAssetArrival::typeName)
+      .property("origin", &PhOnlineAssetArrival::origin)
+      .property("longestSide", &PhOnlineAssetArrival::longestSide)
+      .meta(PhMeta::Unit, "m");
+  PhType<PhAssetSourcesChangedEvent>("AssetSourcesChangedEvent")
+      .module("Asset")
+      .constructor<>()
+      .property("source", &PhAssetSourcesChangedEvent::source);
+
   PhType<PhAssetSourceServer>("AssetSourceServer")
       .module("Asset")
-      .base<PhSubsystem>();
+      .base<PhSubsystem>()
+      .typeMeta(PhMeta::Description,
+                "Asset sites (Poly Haven, say), and the way from one into the "
+                "project: sources, find, sizesOf, add. The plugin Online "
+                "Assets brings the sites. What a person has to agree to a "
+                "licence for is left out.")
+      .signal("changed", &PhAssetSourceServer::changed)
+      .method("sources", &PhAssetSourceServer::sources)
+      .meta(PhMeta::ReadOnly)
+      .meta(PhMeta::Description,
+            "The sites there are, and what each has to choose from.")
+      .method("find", &PhAssetSourceServer::find)
+      .meta(PhMeta::ReadOnly)
+      .meta(PhMeta::Waits)
+      .params({"source", "words", "kind", "category", "license", "sort",
+               "offset", "limit"})
+      .defaults({std::string(), std::string(), std::string(), std::string(),
+                 std::string(), 0, 20})
+      .meta(PhMeta::Description,
+            "Look for assets on a site, named as sources does. All of `words` "
+            "are to fit; without them, what the site shows first. kind: "
+            "Model, Material or Environment. category: an id of "
+            "categoriesOf. license: an id of the site's. sort: one of the "
+            "site's. limit: 60 at most.")
+      .method("categoriesOf", &PhAssetSourceServer::categoriesOf)
+      .meta(PhMeta::ReadOnly)
+      .meta(PhMeta::Waits)
+      .params({"source", "kind"})
+      .defaults({std::string()})
+      .meta(PhMeta::Description, "What a site sorts its things of a kind into.")
+      .method("sizesOf", &PhAssetSourceServer::sizesOf)
+      .meta(PhMeta::ReadOnly)
+      .meta(PhMeta::Waits)
+      .params({"source", "id"})
+      .meta(PhMeta::Description,
+            "The sizes something find() found is there in, the smallest first.")
+      .method("add", &PhAssetSourceServer::add)
+      .meta(PhMeta::Waits)
+      .params({"source", "id", "size", "scale", "waitMs"})
+      .defaults({std::string(), 0.0, 20000})
+      .meta(PhMeta::Description,
+            "Download something find() found into the open project, under "
+            "assets://Online Assets. size: of sizesOf, by itself 2k or the "
+            "smallest. scale multiplies a model, for a site without real "
+            "sizes; 0: by itself, one of more than 100 m is taken for "
+            "centimetres. Waits up to waitMs (30000 at most): when the state "
+            "is Downloading, call it again the same way to go on waiting. On "
+            "the engine's own thread nothing arrives while it waits: 0 there. "
+            "The model is then put in a 3D scene by InstantiateAsset3dCommand "
+            "{ parent, asset: <path> }. Where origin.license asks for credit "
+            "(CC-BY), tell the person.")
+      .method("stopAdding", &PhAssetSourceServer::stopAdding)
+      .params({"source", "id"})
+      .meta(PhMeta::Description, "Give up a download that add() began.");
 }

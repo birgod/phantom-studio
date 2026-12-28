@@ -41,4 +41,14 @@ inline constexpr PhMetaFlag LocalOnly{"localOnly"};
 // Method-level. It opens, closes or makes a project: a remote endpoint that
 // must not swap the show under a running machine refuses it (PhMcpAccess).
 inline constexpr PhMetaFlag ChangesProject{"changesProject"};
+// Method-level, on a subsystem's or a static one. It waits, for the network or
+// for work done elsewhere, and may be called from any thread. A remote caller's
+// thread runs it (object_call), where any other method runs on the engine's:
+// there the wait would stop everything, and what it waits for with it.
+//
+// It ends when PhCallerStop::token() is asked to: the caller has gone.
+//
+// ⚠️ Several may be in it at once. A plugin's subsystem ends the waits in its
+// finalize(), and returns from there once nobody is in one any more.
+inline constexpr PhMetaFlag Waits{"waits"};
 } // namespace PhMeta

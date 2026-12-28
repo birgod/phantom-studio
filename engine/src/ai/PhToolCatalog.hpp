@@ -31,6 +31,8 @@ public:
     // Runs on the caller's thread rather than the engine's: for a tool that
     // waits (object_events), which on the engine's thread would stop it.
     bool anyThread = false;
+    // For a tool whose calls differ (object_call): whether this call waits.
+    std::function<bool(const Json &args)> anyThreadWhen = {};
   };
 
   PhToolCatalog();
@@ -46,6 +48,8 @@ public:
   bool isReadOnly(const std::string &name) const;
   // The same for one call: also true when the tool vouches for these args.
   bool isReadOnly(const std::string &name, const Json &args) const;
+  // Whether this call runs on the caller's thread (Tool::anyThread).
+  bool isForAnyThread(const std::string &name, const Json &args) const;
 
   // MCP tools/list payload: [{ name, description, inputSchema }, ...].
   Json listJson() const;

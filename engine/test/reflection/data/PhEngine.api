@@ -154,7 +154,27 @@ type Asset.AssetServer : Subsystem
   method update() -> void [internal]
   signal changed(AssetsChangedEvent)
   signal modifiedChanged(AssetModifiedEvent)
+type Asset.AssetSourceInfo
+  constructor()
+  property credit: string
+  property hasRealSizes: bool
+  property kinds: List<string> [readonly]
+  property licenses: List<OnlineAssetLicense>
+  property name: string
+  property settingsSection: string
+  property sorts: List<string> [readonly]
+  property website: string
 type Asset.AssetSourceServer : Subsystem
+  method add(source: string, id: string, size: string = default, scale: double = default, waitMs: int = default) -> OnlineAssetArrival
+  method categoriesOf(source: string, kind: string = default) -> List<OnlineAssetCategory> [reads]
+  method find(source: string, words: string = default, kind: string = default, category: string = default, license: string = default, sort: string = default, offset: int = default, limit: int = default) -> OnlineAssetPage [reads]
+  method sizesOf(source: string, id: string) -> List<OnlineAssetVariant> [reads]
+  method sources() -> List<AssetSourceInfo> [reads]
+  method stopAdding(source: string, id: string) -> bool
+  signal changed(AssetSourcesChangedEvent)
+type Asset.AssetSourcesChangedEvent
+  constructor()
+  property source: string
 type Asset.AssetsChangedEvent
   constructor()
   property moved: bool
@@ -168,6 +188,43 @@ type Asset.ImportedAsset
   constructor()
   property asset: Asset
   property assetPath: string
+type Asset.OnlineAsset
+  constructor()
+  property description: string
+  property id: string
+  property kind: OnlineAssetKind
+  property name: string
+  property origin: AssetOrigin
+  property picture: string
+  property tags: List<string>
+type Asset.OnlineAssetArrival
+  constructor()
+  property assetId: string
+  property longestSide: float [m]
+  property origin: AssetOrigin
+  property path: string
+  property received: long
+  property state: OnlineAssetArrivalState
+  property total: long
+  property typeName: string
+type Asset.OnlineAssetCategory
+  constructor()
+  property id: string
+  property name: string
+type Asset.OnlineAssetLicense
+  constructor()
+  property id: string
+  property isRestricted: bool
+  property name: string
+type Asset.OnlineAssetPage
+  constructor()
+  property assets: List<OnlineAsset>
+  property next: unsigned long
+  property total: unsigned long
+type Asset.OnlineAssetVariant
+  constructor()
+  property bytes: long [readonly]
+  property name: string
 type Asset.PreviewServer : Subsystem
   method invalidate(assetId: string) -> void
   method thumbnail(asset: string, size: int = default) -> Image [reads]
@@ -8566,6 +8623,9 @@ enum NoiseType: White=0 Value=1 Perlin=2 Cellular=3
 enum OAuth2Grant: AuthorizationCode=0 ClientCredentials=1
 enum OAuth2Provider: Custom=0 Google=1 Microsoft=2
 enum ObjectMotion: Moving=0 Settling=1 Stopped=2
+enum OnlineAssetArrivalState: Downloading=0 Added=1 AlreadyThere=2
+enum OnlineAssetKind: Model=0 Material=1 Environment=2
+enum OnlineAssetSort: Relevance=0 Popular=1 Newest=2 Name=3
 enum OutputColor: SDR=0 PQ=1 HLG=2
 enum OutputSignal: Picture=0 Fill=1 UnshapedFill=2 Key=3
 enum PanelControlKind: Auto=0 Slider=1 Field=2 Toggle=3 Choice=4 Color=5 Pad=6 Display=7 Button=8

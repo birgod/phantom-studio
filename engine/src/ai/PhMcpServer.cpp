@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "ai/PhMcpSettings.hpp"
 #include "ai/PhToolCatalog.hpp"
+#include "core/PhCallerStop.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhVersion.hpp"
 #include "network/PhHttpServer.hpp"
@@ -20,6 +21,7 @@
 #include <future>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <unordered_map>
 
 namespace {
@@ -55,6 +57,10 @@ struct PhMcpServer::Impl {
   bool servedBySettings = false;
   // Calls waiting on the engine's thread give up when the endpoint stops.
   std::atomic<bool> stopping{false};
+  // And those that wait on their own thread (PhMeta::Waits). A new one each
+  // time it is served.
+  std::stop_source httpCalls;
+  std::stop_source streamCalls;
 
   bool initialized = false;
 
@@ -98,7 +104,8 @@ struct PhMcpServer::Impl {
            catalog.isReadOnly(name, PhJsonRpcPeer::Json::object());
   }
 
-  void installProtocol(PhJsonRpcPeer &p) {
+  // `gone` is asked when who calls cannot be answered any more.
+  void installProtocol(PhJsonRpcPeer &p, const std::stop_token &gone) {
     using Json = PhJsonRpcPeer::Json;
     using Error = PhJsonRpcPeer::Error;
 
@@ -135,7 +142,8 @@ struct PhMcpServer::Impl {
       return Json::object({{"tools", std::move(tools)}});
     });
 
-    p.setMethod("tools/call", [this](const Json &params) -> Json {
+    p.setMethod("tools/call", [this, gone](const Json &params) -> Json {
+      const PhCallerStop called(gone);
       const std::string name = params.value("name", std::string());
       const Json args =
           params.has("arguments") ? params["arguments"] : Json::object();
@@ -178,7 +186,7 @@ struct PhMcpServer::Impl {
       std::exception_ptr error;
     };
     auto call = std::make_shared<Call>();
-    if (const auto *tool = catalog.find(name); tool && tool->anyThread) {
+    if (catalog.isForAnyThread(name, args)) {
       try {
         return toolResult(catalog.call(name, args));
       } catch (const std::exception &e) {
@@ -210,6 +218,7 @@ struct PhMcpServer::Impl {
   }
 
   void stopHttp() {
+    httpCalls.request_stop();
     if (httpServer) {
       httpServer->stop();
       httpServer.reset();
@@ -218,6 +227,7 @@ struct PhMcpServer::Impl {
   }
 
   void stopStream() {
+    streamCalls.request_stop();
     if (streamPeer) {
       streamPeer->stop();
       streamPeer.reset();
@@ -363,7 +373,8 @@ void PhMcpServer::setToolAllowlist(const std::vector<std::string> &tools) {
 void PhMcpServer::serve(std::unique_ptr<PhRpcTransport> transport) {
   _impl->stopStream();
   _impl->streamPeer = std::make_unique<PhJsonRpcPeer>(std::move(transport));
-  _impl->installProtocol(*_impl->streamPeer);
+  _impl->streamCalls = std::stop_source();
+  _impl->installProtocol(*_impl->streamPeer, _impl->streamCalls.get_token());
   _impl->streamPeer->start();
 }
 
@@ -375,7 +386,8 @@ bool PhMcpServer::serveHttp(uint16_t port, const std::string &host) {
   _impl->stopping = false;
 
   _impl->httpPeer = std::make_unique<PhJsonRpcPeer>(); // dispatch-only
-  _impl->installProtocol(*_impl->httpPeer);
+  _impl->httpCalls = std::stop_source();
+  _impl->installProtocol(*_impl->httpPeer, _impl->httpCalls.get_token());
 
   _impl->httpServer = std::make_unique<PhHttpServer>();
   _impl->httpServer->post(

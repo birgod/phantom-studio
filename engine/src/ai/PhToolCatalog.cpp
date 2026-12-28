@@ -84,6 +84,13 @@ bool PhToolCatalog::isReadOnly(const std::string &name,
   }
 }
 
+bool PhToolCatalog::isForAnyThread(const std::string &name,
+                                   const Json &args) const {
+  const Tool *tool = find(name);
+  return tool && (tool->anyThread ||
+                  (tool->anyThreadWhen && tool->anyThreadWhen(args)));
+}
+
 PhToolCatalog::Json PhToolCatalog::listJson() const {
   Json list = Json::array();
   for (const auto &[name, tool] : _impl->tools) {
@@ -531,7 +538,9 @@ void PhToolCatalog::installReflectionTools() {
        "AssetServer.allAssets, PluginServer."
        "plugins, ProviderServer.getNames, CommandServer.undo, "
        "ScriptingServer.runString to write and run Python, SceneServer.capture "
-       "to see a scene, PreviewServer.thumbnail to see an asset), or a static "
+       "to see a scene, PreviewServer.thumbnail to see an asset, "
+       "AssetSourceServer.find and add to get a model, a material or an "
+       "environment from an asset site), or a static "
        "method of { type }. Images in the result come back as images. Params: "
        "{ object|subsystem|type, method, args:[], "
        "kwargs:{} }. object_describe shows what a target offers.",
@@ -546,7 +555,9 @@ void PhToolCatalog::installReflectionTools() {
          return runReflection(args, &PhReflectionRpc::callMethod);
        },
        false,
-       [](const Json &args) { return PhReflectionRpc::isReadOnlyCall(args); }});
+       [](const Json &args) { return PhReflectionRpc::isReadOnlyCall(args); },
+       false,
+       [](const Json &args) { return PhReflectionRpc::isWaitingCall(args); }});
 
   // Signals: a caller that can only ask (an MCP client) watches one and asks
   // for what it heard. object_describe lists a target's signals.

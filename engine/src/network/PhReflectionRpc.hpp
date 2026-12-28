@@ -87,6 +87,9 @@ public:
   static bool isReadOnlyCall(const Json &params);
   // Whether it names a method marked PhMeta::ChangesProject. Opens nothing.
   static bool isProjectCall(const Json &params);
+  // Whether it names a method marked PhMeta::Waits, which runs on the caller's
+  // thread. Never one of an object: that may go while it waits.
+  static bool isWaitingCall(const Json &params);
   // A loose value -- a string, a number, a list -- as what a parameter takes:
   // an enum by its name, an object by its id. Throws PhJsonRpcPeer::Error or a
   // std::exception when it cannot be one.
