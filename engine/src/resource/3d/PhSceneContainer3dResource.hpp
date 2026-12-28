@@ -296,6 +296,7 @@ private:
   // As what each picture of the file is to be compressed, if at all.
   std::vector<std::optional<PhPictureUse>>
   compressedUses(const Ph3dDecodeResult &result) const;
+  void makeMipmapsOfColors(Ph3dDecodeResult &result) const;
   // Whether the texture of that name is to have them, as far as is known.
   bool hasMipmaps(const std::string &name) const;
   // Reads the file again, for its parts to take what they are now.

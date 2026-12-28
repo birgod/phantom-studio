@@ -16,6 +16,10 @@ enum class PhPictureUse {
 // For one that is used in two ways: what does harm to neither.
 PH_API PhPictureUse phUseForBoth(PhPictureUse one, PhPictureUse other);
 
+// Gives a picture its mipmaps, averaged as those of a compressed one are: see
+// phCompressPicture, which says of which pictures. Any other stays as it is.
+PH_API void phMakeMipmaps(PhImage &picture, PhPictureUse use);
+
 // The picture in blocks the GPU samples as they are, at a quarter of the memory
 // of RGBA8 or an eighth of RGBA16F:
 //

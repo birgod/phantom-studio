@@ -49,6 +49,18 @@ std::shared_ptr<PhImage> picture(bool isNormal) {
   return made;
 }
 
+// Green dots, and black that nobody is to see between them.
+std::shared_ptr<PhImage> leaves() {
+  auto made = std::make_shared<PhImage>(kSide, kSide, PhPixelFormat::RGBA8);
+  for (int i = 0; i < kSide * kSide; ++i) {
+    const bool isLeaf = (i % kSide + i / kSide) % 2 == 0;
+    const uint8_t pixel[] = {0, uint8_t(isLeaf ? 200 : 0), 0,
+                             uint8_t(isLeaf ? 255 : 0)};
+    std::memcpy(made->data() + i * 4, pixel, 4);
+  }
+  return made;
+}
+
 // How far off the worst channel of any pixel is.
 int worstOf(const PhImage &one, const PhImage &other) {
   if (one.width() != other.width() || one.height() != other.height())
@@ -232,6 +244,37 @@ TEST_F(PhPictures, OneThatIsNotAllThereIsMadeAgain) {
   bytes[bytes.size() / 2] ^= 1;
   std::ofstream(PhFilePath::resolve(path), std::ios::binary) << bytes;
   EXPECT_FALSE(phReadKeptPicture(key));
+}
+
+TEST_F(PhPictures, OfColoursAreAveragedAsLight) {
+  ASSERT_TRUE(
+      PhWriteImage(PhFilePath::toUtf8(
+                       PhFilePath::fromUtf8(_path).parent_path() / "color.png"),
+                   *leaves()));
+  compressor().setEnabled(false);
+  const auto model = open();
+  ASSERT_TRUE(model);
+  const auto texture = textureOf(*model, 0);
+  ASSERT_TRUE(texture && texture->image());
+  ASSERT_EQ(texture->image()->format(), PhPixelFormat::RGBA8);
+  ASSERT_EQ(texture->image()->mipmaps().size(), 8u);
+  for (const auto &level : texture->image()->mipmaps()) {
+    EXPECT_NEAR(level->data()[1], 200, 1) << level->width();
+    EXPECT_NEAR(level->data()[3], 128, 1) << level->width();
+  }
+  EXPECT_EQ(formatOf(*model, 1), PhPixelFormat::RGB8);
+  EXPECT_TRUE(textureOf(*model, 1)->image()->mipmaps().empty())
+      << "the GPU makes those";
+  EXPECT_TRUE(textureOf(*model, 2)->image()->mipmaps().empty())
+      << "to be seen pixel by pixel";
+
+  // Said not to have them it has none, and has them again after.
+  texture->setMipmaps(false);
+  ASSERT_TRUE(resources().waitForLoads(std::chrono::seconds(60)));
+  EXPECT_TRUE(texture->image()->mipmaps().empty());
+  texture->setMipmaps(true);
+  ASSERT_TRUE(resources().waitForLoads(std::chrono::seconds(60)));
+  EXPECT_EQ(texture->image()->mipmaps().size(), 8u);
 }
 
 TEST_F(PhPictures, OneWithoutMipmapsIsNotCompressed) {

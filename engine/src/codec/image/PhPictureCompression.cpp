@@ -297,6 +297,15 @@ PhPictureUse phUseForBoth(PhPictureUse one, PhPictureUse other) {
   return one == other ? one : PhPictureUse::Data;
 }
 
+void phMakeMipmaps(PhImage &picture, PhPictureUse use) {
+  if (!canBeRead(picture))
+    return;
+  // Not its owner: only looked at while this runs.
+  auto levels = levelsOf({std::shared_ptr<const PhImage>(), &picture}, use);
+  levels.erase(levels.begin());
+  picture.setMipmaps(std::move(levels));
+}
+
 std::shared_ptr<PhImage>
 phCompressPicture(std::shared_ptr<const PhImage> picture, PhPictureUse use,
                   std::stop_token stop) {

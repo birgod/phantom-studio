@@ -10,6 +10,7 @@
 #include "core/PhFingerprint.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhSideBySide.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -414,7 +415,30 @@ bool PhSceneContainer3dResource::decode(const std::string &path,
     return false;
   if (compresses)
     resources->pictureCompressor().prepare(result, compressedUses(result));
+  makeMipmapsOfColors(result);
   return true;
+}
+
+// The GPU averages what a picture's numbers say, not the light they stand for,
+// and what nobody is to see as much as the rest. Leaves that lie on black, as
+// most do, would turn dark from afar.
+void PhSceneContainer3dResource::makeMipmapsOfColors(
+    Ph3dDecodeResult &result) const {
+  const auto uses = phModelPictureUses(result);
+  const auto names = ph3dPartNames(result.textures);
+  std::vector<Ph3dDecodeTexture *> colors;
+  for (size_t i = 0; i < result.textures.size(); ++i)
+    if (uses[i] == PhPictureUse::Color &&
+        result.textures[i].minFilter == PhTextureFilter::Linear &&
+        hasMipmaps(names[i]))
+      colors.push_back(&result.textures[i]);
+  phSideBySide(colors.size(), [&](size_t i) {
+    Ph3dDecodeTexture &texture = *colors[i];
+    if (!texture.picture)
+      texture.picture = phTakePixels(texture);
+    if (texture.picture && texture.picture->mipmaps().empty())
+      phMakeMipmaps(*texture.picture, PhPictureUse::Color);
+  });
 }
 
 bool PhSceneContainer3dResource::hasMipmaps(const std::string &name) const {
