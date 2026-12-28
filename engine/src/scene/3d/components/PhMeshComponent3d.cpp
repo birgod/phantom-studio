@@ -20,86 +20,6 @@
 
 namespace {
 
-// Möller–Trumbore over the mesh in its own local space. Returns the nearest
-// positive hit distance along (origin, dir), or t = -1 if the ray misses, with
-// the material slot the hit triangle is drawn with. `dir` is the local
-// (un-normalized) ray direction, so the returned t matches the world ray's t
-// and stays comparable across nodes.
-PhMeshComponent3d::SurfaceHit raycastMeshLocal(const PhMesh3dResource &mesh,
-                                               const PhVector3f &origin,
-                                               const PhVector3f &dir) {
-  PhMeshComponent3d::SurfaceHit best;
-  const uint8_t *vbytes = mesh.vertexData().data();
-  const uint8_t *ibytes = mesh.indexData().data();
-  if (!vbytes || !ibytes)
-    return best;
-
-  const size_t vstride = sizeof(PhMesh3dResource::Vertex);
-  const uint32_t vcount = mesh.vertexCount();
-  const uint32_t icount = mesh.indexCount();
-  const uint32_t *indices = reinterpret_cast<const uint32_t *>(ibytes);
-  auto pos = [&](uint32_t idx) -> PhVector3f {
-    return reinterpret_cast<const PhMesh3dResource::Vertex *>(vbytes +
-                                                              idx * vstride)
-        ->position;
-  };
-
-  constexpr float eps = 1e-7f;
-  auto testTri = [&](uint32_t i0, uint32_t i1, uint32_t i2, uint32_t slot) {
-    if (i0 >= vcount || i1 >= vcount || i2 >= vcount)
-      return;
-    const PhVector3f v0 = pos(i0);
-    const PhVector3f e1 = pos(i1) - v0;
-    const PhVector3f e2 = pos(i2) - v0;
-    const PhVector3f p = dir.cross(e2);
-    const float det = e1.dot(p);
-    // Edge-on, by how the ray lies to the triangle and not by how small the
-    // triangle is: a scan's are a millimetre across and less.
-    if (det * det <= 1e-12f * e1.squaredNorm() * p.squaredNorm())
-      return;
-    const float inv = 1.0f / det;
-    const PhVector3f tv = origin - v0;
-    const float u = tv.dot(p) * inv;
-    if (u < 0.0f || u > 1.0f)
-      return;
-    const PhVector3f q = tv.cross(e1);
-    const float v = dir.dot(q) * inv;
-    if (v < 0.0f || u + v > 1.0f)
-      return;
-    const float t = e2.dot(q) * inv;
-    if (t > eps && (best.t < 0.0f || t < best.t)) {
-      const auto vertex = [&](uint32_t idx) {
-        return reinterpret_cast<const PhMesh3dResource::Vertex *>(
-            vbytes + idx * vstride);
-      };
-      const PhVector2f uv((1.0f - u - v) * vertex(i0)->texCoord +
-                          u * vertex(i1)->texCoord + v * vertex(i2)->texCoord);
-      best = {t, slot, e1.cross(e2), uv};
-    }
-  };
-
-  // Sub-mesh index ranges are relative to each sub-mesh's vertexOffset (the GPU
-  // adds it at draw time), so mirror that here. No sub-meshes => flat range,
-  // drawn with the first slot.
-  const auto &subs = mesh.subMeshes();
-  if (subs.empty()) {
-    for (uint32_t i = 0; i + 2 < icount; i += 3)
-      testTri(indices[i], indices[i + 1], indices[i + 2], 0);
-  } else {
-    for (const auto &s : subs) {
-      const uint32_t off = static_cast<uint32_t>(s.vertexOffset);
-      for (uint32_t k = 0; k + 2 < s.indexCount; k += 3) {
-        const uint32_t base = s.firstIndex + k;
-        if (base + 2 >= icount)
-          break;
-        testTri(off + indices[base], off + indices[base + 1],
-                off + indices[base + 2], s.materialSlotIndex);
-      }
-    }
-  }
-  return best;
-}
-
 // Lines have no area for a ray to hit, so they are picked the way they are
 // seen: within a few pixels of the cursor on screen. The returned t is the ray
 // distance to the nearest such point, comparable with a surface hit.
@@ -340,8 +260,9 @@ float PhMeshComponent3d::pick(const PhPickContext &context) const {
 PhMeshComponent3d::SurfaceHit
 PhMeshComponent3d::raycast(const PhMesh3dResource &mesh,
                            const PhVector3f &origin,
-                           const PhVector3f &direction) {
-  return raycastMeshLocal(mesh, origin, direction);
+                           const PhVector3f &direction, float farthest) {
+  const PhMeshRayHit hit = mesh.raycast(origin, direction, farthest);
+  return {hit.t, hit.materialSlot, hit.normal, hit.uv};
 }
 
 PhMeshComponent3d::SurfaceHit
@@ -367,9 +288,9 @@ PhMeshComponent3d::pickSurface(const PhPickContext &context) const {
   const PhVector3f ld = toLocal(context.rayDirection, 0.0f);
 
   float tAabb;
-  if (!bounds.intersectRay(lo, ld, tAabb))
+  if (!bounds.intersectRay(lo, ld, tAabb) || tAabb > context.farthest)
     return {};
-  SurfaceHit hit = raycastMeshLocal(*mesh, lo, ld);
+  SurfaceHit hit = raycast(*mesh, lo, ld, context.farthest);
   if (hit.t >= 0.0f) {
     // A normal goes to world by the inverse transpose (a scale squeezes a
     // surface and tips its normal the other way).

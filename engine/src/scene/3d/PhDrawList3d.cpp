@@ -44,6 +44,7 @@ struct Drawn {
 struct Mesh {
   const PhMeshComponent3d *component = nullptr;
   bool isKnown = false;
+  bool isLines = false; // hit from beside it, too
   uint64_t mesh = 0;
   PhAABB bounds;
 };
@@ -176,11 +177,13 @@ struct PhDrawList3d::Impl {
 
   void look(Mesh &each, uint32_t node) {
     isBoundsMade = false;
+    each.isLines = false;
     each.bounds = {};
     if (!each.isKnown)
       return;
     if (const PhMesh3dResource *mesh = each.component->renderMesh()) {
       noteUse(each.mesh, *mesh, node);
+      each.isLines = mesh->topology() == PhMesh3d::Topology::Lines;
       each.bounds = mesh->localBounds().transformed(nodes[node].world);
     }
   }
@@ -218,7 +221,7 @@ struct PhDrawList3d::Impl {
         continue;
       if (const auto *mesh =
               dynamic_cast<const PhMeshComponent3d *>(component)) {
-        meshes.push_back({mesh, mesh->isDrawnAsItIs(), {}});
+        meshes.push_back({.component = mesh, .isKnown = mesh->isDrawnAsItIs()});
         if (isJust<PhMeshComponent3d>(*component))
           continue;
       }
@@ -491,6 +494,48 @@ PhAABB PhDrawList3d::meshBounds(const PhScene3d &scene,
     if (!each.isKnown || (each.casts && _impl->looks[each.look].reach > 0.0f))
       asked.push_back(each.component);
   return _impl->bounds;
+}
+
+std::vector<PhComponent3d *> PhDrawList3d::along(const PhScene3d &scene,
+                                                 const PhVector3f &origin,
+                                                 const PhVector3f &direction) {
+  const std::lock_guard lock(_impl->mutex);
+  _impl->follow(scene);
+  const auto mayHit = [&](const Mesh &each) {
+    if (!each.isKnown || each.isLines)
+      return true;
+    if (!each.bounds.isValid())
+      return false;
+    // The mesh itself is asked in its own coordinates, rounded otherwise.
+    const float slack =
+        1e-5f * std::max({origin.cwiseAbs().maxCoeff(),
+                          each.bounds.min.cwiseAbs().maxCoeff(),
+                          each.bounds.max.cwiseAbs().maxCoeff()});
+    PhAABB box = each.bounds;
+    box.min = box.min - PhVector3f(slack, slack, slack);
+    box.max = box.max + PhVector3f(slack, slack, slack);
+    float at = 0.0f;
+    return box.intersectRay(origin, direction, at);
+  };
+  std::vector<PhComponent3d *> all;
+  for (const Node &node : _impl->nodes) {
+    const size_t first = all.size();
+    for (uint32_t i = node.firstMesh; i < node.endMesh; ++i)
+      if (const Mesh &each = _impl->meshes[i]; mayHit(each))
+        all.push_back(const_cast<PhMeshComponent3d *>(each.component));
+    const size_t others = all.size();
+    for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i)
+      if (const Drawn &each = _impl->drawn[i];
+          !each.isKnown &&
+          !dynamic_cast<const PhMeshComponent3d *>(each.component))
+        all.push_back(each.component);
+    if (first < others && others < all.size())
+      std::ranges::sort(all.begin() + first, all.end(), {},
+                        [&](const PhComponent3d *each) {
+                          return node.node->getComponentIndex(each);
+                        });
+  }
+  return all;
 }
 
 std::vector<PhComponent3d *> PhDrawList3d::others(const PhScene3d &scene) {

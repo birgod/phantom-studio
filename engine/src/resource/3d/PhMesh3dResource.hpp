@@ -2,12 +2,14 @@
 
 #include "core/PhByteArray.hpp"
 #include "core/PhMesh3d.hpp"
+#include "core/PhMeshRays.hpp"
 #include "math/PhAABB.hpp"
 #include "math/PhMatrix.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhMeshProjection.hpp"
 #include "resource/PhResource.hpp"
 
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -123,6 +125,12 @@ public:
   PhMeshProjection::Result
   project(const PhMeshProjection::View &view,
           const std::vector<PhVector2f> &probes = {}) const;
+
+  // Where a ray in its own coordinates first meets a triangle of it, no further
+  // than `farthest`. Many triangles are not all tried (PhMeshRays).
+  PhMeshRayHit
+  raycast(const PhVector3f &origin, const PhVector3f &direction,
+          float farthest = std::numeric_limits<float>::infinity()) const;
 
   // Geometry accessors delegating to the held PhMesh3d. ⚠️ The ones handing
   // back a reference are for the thread that replaces the geometry; anyone

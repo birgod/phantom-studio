@@ -31,6 +31,7 @@
 #include <bit>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -1328,7 +1329,10 @@ PhTouch3d PhMeshCopiesComponent3d::touch(const PhPictureRay3d &ray) const {
       const PhVector3f along(Eigen::Vector3f(toCopy.linear() * way));
       PhMeshComponent3d::SurfaceHit hit;
       if (solid)
-        hit = PhMeshComponent3d::raycast(mesh, from, along);
+        hit = PhMeshComponent3d::raycast(
+            mesh, from, along,
+            nearest.t >= 0.0f ? nearest.t
+                              : std::numeric_limits<float>::infinity());
       else if (box.intersectRay(from, along, t))
         hit = {t, 0, -along};
       if (hit.t < 0.0f || (nearest.t >= 0.0f && hit.t >= nearest.t))

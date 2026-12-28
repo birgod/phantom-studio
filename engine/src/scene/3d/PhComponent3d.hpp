@@ -13,6 +13,7 @@
 #include "scene/3d/PhPointerEvent3d.hpp"
 #include "scene/PhComponent.hpp"
 
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -224,6 +225,8 @@ struct PH_API PhPickContext {
   PhMatrix4f viewProjection;
   float viewportWidth = 0.0f;
   float viewportHeight = 0.0f;
+  // Something was hit there: what is further need not be found.
+  float farthest = std::numeric_limits<float>::infinity();
 
   // How far along the ray a marker drawn around `point` is, when the cursor is
   // within `radiusPx` of it; negative when it is not. A marker keeps its size

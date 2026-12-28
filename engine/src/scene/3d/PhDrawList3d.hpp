@@ -1,6 +1,7 @@
 #pragma once
 
 #include "math/PhAABB.hpp"
+#include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
@@ -63,6 +64,12 @@ public:
   PhAABB meshBounds(const PhScene3d &scene,
                     std::vector<const PhMeshComponent3d *> &meshes,
                     std::vector<const PhComponent3d *> &asked);
+
+  // All that a ray may hit, or that is picked in another way: what is left out
+  // are the meshes it goes past, and what draws them.
+  std::vector<PhComponent3d *> along(const PhScene3d &scene,
+                                     const PhVector3f &origin,
+                                     const PhVector3f &direction);
 
   // All but the meshes that are known, which have no gizmo and do nothing of
   // their own as a step goes by.

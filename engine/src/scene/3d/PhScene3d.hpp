@@ -288,6 +288,13 @@ public:
   void addPriorityEventHandler(PhComponent3d *handler);
   void removePriorityEventHandler(PhComponent3d *handler);
 
+  // The enabled components of active nodes that a ray in the world may hit --
+  // all but the meshes it goes past -- in document order, those of one node
+  // following each other. For what looks for the nearest: gone through one by
+  // one, those of a large scene take longer than the few that are hit.
+  std::vector<PhComponent3d *> alongRay(const PhVector3f &origin,
+                                        const PhVector3f &direction) const;
+
   // Pick a camera visualization or the nearest mesh node under a viewport
   // pixel (origin top-left, logical pixels matching the gizmo/event
   // convention). Camera overlays use their visible screen-space shape; meshes

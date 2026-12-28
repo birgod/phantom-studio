@@ -471,7 +471,21 @@ bool makePickContext(float screenX, float screenY,
   return true;
 }
 
+// Whether `is` says so of the node or of one above it.
+template <typename Is> bool isUnder(const PhNode3d *node, const Is &is) {
+  for (; node; node = node->parent())
+    if (is(*node))
+      return true;
+  return false;
+}
+
 } // namespace
+
+std::vector<PhComponent3d *>
+PhScene3d::alongRay(const PhVector3f &origin,
+                    const PhVector3f &direction) const {
+  return _impl->drawList.along(*this, origin, direction);
+}
 
 PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
                               const PhCameraComponent3d &camera,
@@ -488,24 +502,17 @@ PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
   PhNode3d *best = nullptr;
   float bestT = std::numeric_limits<float>::max();
 
-  std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
-    if (!node || !node->isActiveInHierarchy())
-      return;
-    if ((node->flags() & excludeFlags) == 0) {
-      for (auto *c : node->allComponents()) {
-        if (!c || !c->isEnabled() || c == &camera)
-          continue;
-        const float t = c->pick(ctx);
-        if (t >= 0.0f && t < bestT) {
-          bestT = t;
-          best = node;
-        }
-      }
+  for (PhComponent3d *component : alongRay(ctx.rayOrigin, ctx.rayDirection)) {
+    PhNode3d *node = component->node();
+    if ((node->flags() & excludeFlags) != 0 || component == &camera)
+      continue;
+    ctx.farthest = bestT;
+    const float t = component->pick(ctx);
+    if (t >= 0.0f && t < bestT) {
+      bestT = t;
+      best = node;
     }
-    for (size_t i = 0; i < node->childCount(); ++i)
-      walk(node->getChild(i));
-  };
-  walk(rootNode());
+  }
   return excludeFlags & static_cast<uint32_t>(PhNodeFlag::NotSelectable)
              ? phPickedAs(best)
              : best;
@@ -566,27 +573,19 @@ PhVector3f PhScene3d::placementPoint(float screenX, float screenY,
   // The nearest solid surface. Lines (grids, wire overlays) are picked with a
   // screen tolerance, so a hit on one is not a point on anything.
   float bestT = std::numeric_limits<float>::max();
-  std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
+  for (PhComponent3d *component : alongRay(ctx.rayOrigin, ctx.rayDirection)) {
+    const auto *mesh = dynamic_cast<const PhMeshComponent3d *>(component);
     // An excluded node takes what is under it along: a thing being placed
     // (a drop preview) must not land on itself.
-    if (!node || !node->isActiveInHierarchy() ||
-        (node->flags() & excludeFlags) != 0)
-      return;
-    for (auto *c : node->allComponents()) {
-      auto *mesh = dynamic_cast<PhMeshComponent3d *>(c);
-      if (!mesh || !mesh->isEnabled())
-        continue;
-      const auto *resource = mesh->drawnMesh();
-      if (!resource || resource->topology() == PhMesh3d::Topology::Lines)
-        continue;
-      const float t = mesh->pick(ctx);
-      if (t >= 0.0f && t < bestT)
-        bestT = t;
-    }
-    for (size_t i = 0; i < node->childCount(); ++i)
-      walk(node->getChild(i));
-  };
-  walk(rootNode());
+    if (!mesh || isUnder(component->node(), [&](const PhNode3d &node) {
+          return (node.flags() & excludeFlags) != 0;
+        }))
+      continue;
+    ctx.farthest = bestT;
+    const float t = mesh->pickSurface(ctx).t;
+    if (t >= 0.0f && t < bestT)
+      bestT = t;
+  }
   if (bestT < std::numeric_limits<float>::max())
     return ctx.rayOrigin + ctx.rayDirection * bestT;
 
@@ -610,27 +609,23 @@ PhScene3d::RayHit PhScene3d::castRay(const PhVector3f &origin,
   ctx.rayOrigin = origin;
   ctx.rayDirection = direction.normalized();
   float bestT = maxDistance;
-  std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
-    if (!node || node == skip || !node->isActiveInHierarchy())
-      return;
-    for (auto *c : node->allComponents()) {
-      auto *mesh = dynamic_cast<PhMeshComponent3d *>(c);
-      if (!mesh || !mesh->isEnabled())
-        continue;
-      const PhMeshComponent3d::SurfaceHit hit = mesh->pickSurface(ctx);
-      if (hit.t >= 0.0f && hit.t <= bestT) {
-        bestT = hit.t;
-        best.node = node;
-        best.distance = hit.t;
-        best.uv = hit.uv;
-        best.normal =
-            hit.normal.dot(ctx.rayDirection) > 0.0f ? -hit.normal : hit.normal;
-      }
+  for (PhComponent3d *component : alongRay(ctx.rayOrigin, ctx.rayDirection)) {
+    const auto *mesh = dynamic_cast<const PhMeshComponent3d *>(component);
+    if (!mesh || (skip && isUnder(component->node(), [&](const PhNode3d &node) {
+                    return &node == skip;
+                  })))
+      continue;
+    ctx.farthest = bestT;
+    const PhMeshComponent3d::SurfaceHit hit = mesh->pickSurface(ctx);
+    if (hit.t >= 0.0f && hit.t <= bestT) {
+      bestT = hit.t;
+      best.node = component->node();
+      best.distance = hit.t;
+      best.uv = hit.uv;
+      best.normal =
+          hit.normal.dot(ctx.rayDirection) > 0.0f ? -hit.normal : hit.normal;
     }
-    for (size_t i = 0; i < node->childCount(); ++i)
-      walk(node->getChild(i));
-  };
-  walk(rootNode());
+  }
   if (best.node)
     best.point = ctx.rayOrigin + ctx.rayDirection * best.distance;
   return best;
@@ -648,25 +643,18 @@ PhScene3d::MaterialSlotHit PhScene3d::pickMaterialSlot(
   // one behind even when it has no renderer to take a material.
   MaterialSlotHit best;
   float bestT = std::numeric_limits<float>::max();
-  std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
-    if (!node || !node->isActiveInHierarchy())
-      return;
-    if ((node->flags() & excludeFlags) == 0) {
-      for (auto *c : node->allComponents()) {
-        auto *mesh = dynamic_cast<PhMeshComponent3d *>(c);
-        if (!mesh || !mesh->isEnabled())
-          continue;
-        const auto hit = mesh->pickSurface(ctx);
-        if (hit.t >= 0.0f && hit.t < bestT) {
-          bestT = hit.t;
-          best = {node, hit.materialSlot};
-        }
-      }
+  for (PhComponent3d *component : alongRay(ctx.rayOrigin, ctx.rayDirection)) {
+    const auto *mesh = dynamic_cast<const PhMeshComponent3d *>(component);
+    PhNode3d *node = component->node();
+    if (!mesh || (node->flags() & excludeFlags) != 0)
+      continue;
+    ctx.farthest = bestT;
+    const auto hit = mesh->pickSurface(ctx);
+    if (hit.t >= 0.0f && hit.t < bestT) {
+      bestT = hit.t;
+      best = {node, hit.materialSlot};
     }
-    for (size_t i = 0; i < node->childCount(); ++i)
-      walk(node->getChild(i));
-  };
-  walk(rootNode());
+  }
   if (best.node && !best.node->getComponent<PhMeshRendererComponent3d>())
     return {};
   return best;

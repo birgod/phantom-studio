@@ -153,6 +153,23 @@ protected:
                 return each.depthSignature() != 0;
               }));
 
+    // Whatever a ray hits is among what it is said to go along.
+    for (int i = 0; i < 48; ++i) {
+      PhPickContext ray;
+      ray.rayOrigin =
+          PhVector3f(float(i % 8) * 5.0f - 32.0f, 0.1f * float(i % 5), -20.0f);
+      ray.rayDirection =
+          PhVector3f(0.05f * float(i / 8), 0.01f, 1.0f).normalized();
+      const auto along = scene.alongRay(ray.rayOrigin, ray.rayDirection);
+      Components hit;
+      for (const PhComponent3d *each : along)
+        if (each->pick(ray) >= 0.0f)
+          hit.push_back(each);
+      EXPECT_EQ(hit, walked(true, ~0u, [&](const PhComponent3d &each) {
+                  return each.pick(ray) >= 0.0f;
+                }));
+    }
+
     PhAABB all;
     const auto take = [](PhAABB &bounds, const PhAABB &box) {
       if (box.isValid()) {

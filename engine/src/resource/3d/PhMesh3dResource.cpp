@@ -5,6 +5,7 @@
 #include "codec/3d/PhMeshLevelStore.hpp"
 #include "core/PhMesh3d.hpp"
 #include "core/PhMeshLevels.hpp"
+#include "core/PhMeshRays.hpp"
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
@@ -49,9 +50,30 @@ struct PhMesh3dResource::Geometry {
   // else has this.
   std::string levelsKey;
 
+  // For the rays that are sent at it, once there are some.
+  std::once_flag raysFlag;
+  std::unique_ptr<const PhMeshRays> rays;
+  std::atomic<size_t> raysBytes{0};
+  std::atomic<bool> hadRay{false};
+
+  // Null: all of its triangles are to be tried. `stays`: it is not likely to be
+  // another with every picture. One that may be has to be asked twice, as
+  // making them takes as long as one ray does without.
+  const PhMeshRays *raysFor(bool stays) {
+    constexpr uint32_t kFew = 256;
+    if (mesh->indexCount() < kFew * 3 || (!hadRay.exchange(true) && !stays))
+      return nullptr;
+    std::call_once(raysFlag, [this] {
+      rays = std::make_unique<const PhMeshRays>(*mesh);
+      raysBytes = rays->bytes();
+    });
+    return rays.get();
+  }
+
   size_t bytes() const {
     size_t sum = mesh->vertexData().size() + mesh->indexData().size() +
-                 mesh->secondTexCoords().size() * sizeof(PhVector2f);
+                 mesh->secondTexCoords().size() * sizeof(PhVector2f) +
+                 raysBytes;
     if (hasLevels)
       for (const Level &level : levels)
         sum += level.geometry->bytes();
@@ -337,6 +359,16 @@ PhMesh3dResource::View PhMesh3dResource::viewSeen(const PhMatrix4f &transform,
     if (level.error <= error)
       whole._geometry = level.geometry;
   return whole;
+}
+
+PhMeshRayHit PhMesh3dResource::raycast(const PhVector3f &origin,
+                                       const PhVector3f &direction,
+                                       float farthest) const {
+  const auto geometry = _impl->geometry();
+  const PhMesh3d &mesh = *geometry->mesh;
+  const PhMeshRays *rays = geometry->raysFor(_impl->fromOwner);
+  return rays ? rays->nearest(mesh, origin, direction, farthest)
+              : PhMeshRays::nearestOfAll(mesh, origin, direction, farthest);
 }
 
 std::shared_ptr<PhMesh3d> PhMesh3dResource::mesh() const {

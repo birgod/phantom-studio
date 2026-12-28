@@ -22,25 +22,23 @@ struct Hit {
 };
 
 // The nearest thing along the ray, no further than the camera draws.
-Hit nearestOn(const PhPictureRay3d &ray, PhNode3d *root) {
+Hit nearestOn(const PhPictureRay3d &ray, const PhScene3d &scene) {
   Hit best;
   best.touch.t = ray.length;
-  const std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
-    if (!node || !node->isActiveInHierarchy() ||
-        (node->flags() & static_cast<uint32_t>(PhNodeFlag::EditorOnly)) != 0)
-      return;
-    const bool isShown = (node->shownLayers() & ray.layers) != 0;
-    for (auto *component : node->allComponents()) {
-      if (!isShown || !component || !component->isEnabled())
-        continue;
-      const PhTouch3d touch = component->touch(ray);
-      if (touch.t >= 0.0f && touch.t <= best.touch.t)
-        best = {node, touch};
-    }
-    for (size_t i = 0; i < node->childCount(); ++i)
-      walk(node->getChild(i));
+  const auto isEditorOnly = [](const PhNode3d *node) {
+    for (; node; node = node->parent())
+      if (node->hasFlag(PhNodeFlag::EditorOnly))
+        return true;
+    return false;
   };
-  walk(root);
+  for (PhComponent3d *component : scene.alongRay(ray.origin, ray.direction)) {
+    PhNode3d *node = component->node();
+    if ((node->shownLayers() & ray.layers) == 0 || isEditorOnly(node))
+      continue;
+    const PhTouch3d touch = component->touch(ray);
+    if (touch.t >= 0.0f && touch.t <= best.touch.t)
+      best = {node, touch};
+  }
   return best;
 }
 
@@ -192,7 +190,7 @@ void PhScenePointers3d::process(const PhScenePointer &event) {
 
   Hit hit;
   if (const auto ray = rayOf(event)) {
-    hit = nearestOn(*ray, _scene.rootNode());
+    hit = nearestOn(*ray, _scene);
     e.rayOrigin = ray->origin;
     e.rayDirection = ray->direction;
     e.forward = ray->forward;
