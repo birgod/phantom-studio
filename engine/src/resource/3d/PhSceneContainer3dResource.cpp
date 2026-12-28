@@ -99,15 +99,15 @@ std::shared_ptr<PhMesh3d> meshFromDecoded(const Ph3dDecodeMesh &decoded) {
   meshData->setTopology(lines ? PhMesh3d::Topology::Lines
                               : PhMesh3d::Topology::Triangles);
   uint32_t vertexCount = static_cast<uint32_t>(decoded.vertices.size());
-  std::vector<PhMesh3d::Vertex> vertices(vertexCount);
+  PhByteArray vertexData(vertexCount * sizeof(PhMesh3d::Vertex));
+  uint8_t *to = vertexData.data();
   for (uint32_t vertexIndex = 0; vertexIndex < vertexCount; ++vertexIndex) {
     const auto &src = decoded.vertices[vertexIndex];
-    vertices[vertexIndex] = {src.position, src.normal,
-                             lines ? asSeen(src.color) : src.color,
-                             src.texCoord};
+    const PhMesh3d::Vertex vertex{src.position, src.normal,
+                                  lines ? asSeen(src.color) : src.color,
+                                  src.texCoord};
+    std::memcpy(to + vertexIndex * sizeof(vertex), &vertex, sizeof(vertex));
   }
-  PhByteArray vertexData(reinterpret_cast<const uint8_t *>(vertices.data()),
-                         vertexCount * sizeof(PhMesh3d::Vertex));
   meshData->setVertexData(std::move(vertexData), vertexCount);
   if (decoded.secondTexCoords.size() == vertexCount)
     meshData->setSecondTexCoords(decoded.secondTexCoords);
@@ -160,9 +160,10 @@ private:
   std::unordered_multimap<size_t, const PhMesh3dResource *> _given;
 };
 
-// The file's pixels as an engine image. Returns null for a channel count the
-// engine has no format for, which is the one thing that can go wrong here.
-std::shared_ptr<PhImage> toImage(const Ph3dDecodeTexture &texture) {
+// The file's pixels, taken over, as an engine image. Returns null for a channel
+// count the engine has no format for, which is the one thing that can go wrong
+// here.
+std::shared_ptr<PhImage> toImage(Ph3dDecodeTexture &texture) {
   if (texture.picture)
     return texture.picture;
   PhImage::Format format = PhImage::Format::Unknown;
@@ -179,11 +180,9 @@ std::shared_ptr<PhImage> toImage(const Ph3dDecodeTexture &texture) {
   default:
     return nullptr;
   }
-  auto image = std::make_shared<PhImage>(texture.width, texture.height, format);
-  if (texture.data.size() < image->totalBytes())
-    return nullptr;
-  std::memcpy(image->data(), texture.data.data(), image->totalBytes());
-  return image;
+  auto image = std::make_shared<PhImage>(std::move(texture.data), texture.width,
+                                         texture.height, format);
+  return image->totalBytes() > 0 ? image : nullptr;
 }
 
 // In an exported project a model is under the name its file had, read already.

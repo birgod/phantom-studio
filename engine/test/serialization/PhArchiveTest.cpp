@@ -2,8 +2,11 @@
 
 #include "reflection/PhCallableBuilder.hpp"
 #include "reflection/PhVariant.hpp"
+#include "serialization/PhArchiveFile.hpp"
 
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <limits>
 #include <map>
@@ -302,6 +305,92 @@ TEST(PhArchiveTest, TextThatLooksLikeAnotherValueStaysText) {
   EXPECT_EQ(back, doc) << text;
   EXPECT_NE(text.find("plain: plain"), std::string::npos)
       << "what reads as itself is not quoted: " << text;
+}
+
+// Text without quotes, as a person may have written it.
+TEST(PhArchiveTest, PlainYamlIsWhatItLooksLike) {
+  const auto read = [](const std::string &text) {
+    bool ok = false;
+    const PhArchive doc =
+        PhArchive::parse("a: " + text, PhArchive::Format::YAML, &ok);
+    EXPECT_TRUE(ok) << text;
+    return doc["a"];
+  };
+  const auto expectInt = [&](const char *text, int64_t value) {
+    EXPECT_EQ(read(text).type(), PhArchive::Type::Int) << text;
+    EXPECT_EQ(read(text).asInt(), value) << text;
+  };
+  const auto expectDouble = [&](const char *text, double value) {
+    EXPECT_EQ(read(text).type(), PhArchive::Type::Double) << text;
+    EXPECT_EQ(read(text).asDouble(), value) << text;
+  };
+  const auto expectBool = [&](const char *text, bool value) {
+    EXPECT_EQ(read(text).type(), PhArchive::Type::Bool) << text;
+    EXPECT_EQ(read(text).asBool(), value) << text;
+  };
+  const auto expectText = [&](const char *text) {
+    EXPECT_EQ(read(text).type(), PhArchive::Type::String) << text;
+    EXPECT_EQ(read(text).asString(), text) << text;
+  };
+  expectInt("0", 0);
+  expectInt("-0", 0);
+  expectInt("42", 42);
+  expectInt("+42", 42);
+  expectInt("-9223372036854775808", std::numeric_limits<int64_t>::min());
+  expectInt("0x1F", 31);
+  expectInt("017", 15);
+  EXPECT_EQ(read("18446744073709551615").as<uint64_t>(),
+            std::numeric_limits<uint64_t>::max());
+  expectDouble("0.5", 0.5);
+  expectDouble("-0.0", -0.0);
+  expectDouble("1.", 1.0);
+  expectDouble(".5", 0.5);
+  expectDouble("-12.25e-2", -0.1225);
+  expectDouble("1e3", 1000.0);
+  expectDouble("1E3", 1000.0);
+  expectDouble("0.30000000000000004", 0.30000000000000004);
+  expectDouble(".inf", std::numeric_limits<double>::infinity());
+  expectDouble("-.inf", -std::numeric_limits<double>::infinity());
+  EXPECT_NE(read(".nan").asDouble(), read(".nan").asDouble());
+  expectBool("true", true);
+  expectBool("False", false);
+  expectBool("yes", true);
+  expectBool("off", false);
+  for (const char *text :
+       {"tRue", "truely", "abc", "e5", "inf", "nan", "1.5e", "1.2.3", "12abc",
+        "--1", "12-34", "0a1b2c3d-0000-4000-8000-0123456789ab",
+        "12345678-0000-4000-8000-0123456789ab", "_1", "/a/b"})
+    expectText(text);
+  EXPECT_TRUE(read("~").isNull());
+  EXPECT_TRUE(read("null").isNull());
+}
+
+// What was parsed ahead is what is read, as long as the file has not changed.
+TEST(PhArchiveTest, AFileParsedAheadIsStillReadAsItIs) {
+  const std::string path =
+      (std::filesystem::temp_directory_path() / "PhArchiveAhead.yaml").string();
+  const auto write = [&](const char *text) {
+    std::ofstream(path, std::ios::binary) << text;
+  };
+  const auto read = [&] {
+    const auto doc = PhArchiveFile::read(path, PhArchive::Format::YAML);
+    return doc ? (*doc)["a"].asInt() : -1;
+  };
+  const auto ahead = [&](const char *text) {
+    PhArchiveFile::parseAhead(path, PhArchive::Format::YAML, text);
+  };
+  write("a: 1\n");
+  ahead("a: 1\n");
+  EXPECT_EQ(read(), 1);
+  EXPECT_EQ(read(), 1) << "parsed anew, once that is taken";
+  ahead("a: 1\n");
+  write("a: 2\n");
+  EXPECT_EQ(read(), 2) << "saved again meanwhile";
+  ahead("a: [2");
+  EXPECT_EQ(read(), 2);
+  ahead("a: 2\n");
+  std::filesystem::remove(path);
+  EXPECT_EQ(read(), -1) << "gone meanwhile";
 }
 
 TEST(PhArchiveTest, ToVariantGivesUntypedValues) {

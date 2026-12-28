@@ -27,6 +27,7 @@
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneSnapshots.hpp"
 #include "scene/graph/PhGraphScene.hpp"
+#include "serialization/PhArchiveFile.hpp"
 #include "settings/PhSettingsServer.hpp"
 
 #include <algorithm>
@@ -38,9 +39,9 @@
 #include <functional>
 #include <future>
 #include <mutex>
-#include <regex>
 #include <shared_mutex>
 #include <stdexcept>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -116,6 +117,34 @@ std::string fileKey(const std::string &path) {
   const std::filesystem::path canonical =
       std::filesystem::weakly_canonical(resolved, error);
   return PhFilePath::toUtf8(error ? resolved.lexically_normal() : canonical);
+}
+
+constexpr size_t kUuidLength = 36;
+
+// Where the next one in `text` begins, from `from` on; npos for none.
+size_t nextUuid(std::string_view text, size_t from) {
+  const auto isOne = [](std::string_view s) {
+    for (size_t i = 0; i < s.size(); ++i) {
+      const char c = s[i];
+      if (i == 8 || i == 13 || i == 18 || i == 23) {
+        if (c != '-')
+          return false;
+      } else if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+                   (c >= 'A' && c <= 'F'))) {
+        return false;
+      }
+    }
+    return true;
+  };
+  // By its first dash, which few places have.
+  for (size_t dash = text.find('-', from + 8); dash != std::string_view::npos;
+       dash = text.find('-', dash + 1)) {
+    if (dash - 8 + kUuidLength > text.size())
+      break;
+    if (isOne(text.substr(dash - 8, kUuidLength)))
+      return dash - 8;
+  }
+  return std::string_view::npos;
 }
 } // namespace
 
@@ -500,7 +529,7 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
   }
   scene->setName(sceneNameForAsset(assetPath));
 
-  if (!registerScene(assetPath, scene))
+  if (!addScene(assetPath, scene, true))
     return {};
   loadScene(scene->id());
   // What the file holds is the scene as it stands loaded: whatever loading
@@ -546,11 +575,6 @@ PhSceneServer::preloadScenes(const std::vector<std::string> &assetPaths,
   pending->done = std::move(done);
   std::shared_future<void> ready = pending->ready.get_future().share();
   resources.runInBackground([ahead, files, pending, &resources] {
-    // An id is a UUID, wherever it sits: a reference, a sub-resource's
-    // owner, a list of them.
-    static const std::regex kId(
-        "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
-        "[0-9a-fA-F]{12}");
     std::unordered_set<std::string> seen;
     std::vector<std::string> toRead = files;
     // Whatever goes wrong, `done` still comes: an opening waits on it.
@@ -562,9 +586,24 @@ PhSceneServer::preloadScenes(const std::vector<std::string> &assetPaths,
         if (!reading.open(PhFile::ReadOnly | PhFile::Text))
           continue;
         const std::string text = reading.readAll();
-        for (std::sregex_iterator it(text.begin(), text.end(), kId), end;
-             it != end; ++it) {
-          const std::string id = it->str();
+        // The scenes themselves are parsed here too.
+        if (file.ends_with(".scene") &&
+            std::ranges::find(files, file) != files.end()) {
+          ++pending->count;
+          resources.runInBackground([file, text, pending] {
+            try {
+              PhArchiveFile::parseAhead(
+                  file, PhSceneNodeArchive::fileFormat(file), text);
+            } catch (...) {
+            }
+            pending->finishOne();
+          });
+        }
+        // An id is a UUID, wherever it sits: a reference, a sub-resource's
+        // owner, a list of them.
+        for (size_t at = 0; (at = nextUuid(text, at)) != std::string::npos;
+             at += kUuidLength) {
+          const std::string id = text.substr(at, kUuidLength);
           if (!seen.insert(id).second)
             continue;
           const auto found = ahead->find(id);
@@ -735,6 +774,11 @@ std::vector<std::string> PhSceneServer::modifiedScenes() const {
 
 bool PhSceneServer::registerScene(const std::string &name,
                                   std::shared_ptr<PhScene> scene) {
+  return addScene(name, std::move(scene), false);
+}
+
+bool PhSceneServer::addScene(const std::string &name,
+                             std::shared_ptr<PhScene> scene, bool loadsNext) {
   if (!scene) {
     return false;
   }
@@ -748,7 +792,9 @@ bool PhSceneServer::registerScene(const std::string &name,
 
   // ⚠️ Not under the lock: it describes the scene's objects, and one of those
   // may ask this server which scenes there are.
-  auto runtime = std::make_shared<PhSceneRuntime>(scene);
+  using Directory = PhSceneRuntime::Directory;
+  auto runtime = std::make_shared<PhSceneRuntime>(
+      scene, loadsNext ? Directory::WhenLoaded : Directory::Now);
   const auto snapshot = runtime->lifecycleSnapshot();
   runtime->setModifiedCallback([impl = _impl.get(), runtime = runtime.get(),
                                 sceneId = snapshot.sceneId](bool modified) {

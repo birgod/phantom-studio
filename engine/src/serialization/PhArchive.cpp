@@ -5,6 +5,7 @@
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
 
+#include <charconv>
 #include <limits>
 #include <map>
 #include <memory>
@@ -435,30 +436,62 @@ void emitYaml(YAML::Emitter &out, const PhArchive &a) {
   }
 }
 
+template <typename T> std::optional<T> yamlAs(const YAML::Node &n) {
+  T value{};
+  return YAML::convert<T>::decode(n, value) ? std::optional<T>(value)
+                                            : std::nullopt;
+}
+
+// Text not quoted: what it looks like, as yaml-cpp has it. Its Node::as throws
+// for each thing the text is not, which was most of the time a scene took to
+// be read; and the numbers a scene is full of need none of its streams.
+PhArchive fromPlainYaml(const YAML::Node &n) {
+  const std::string &text = n.Scalar();
+  const char *begin = text.data(), *end = begin + text.size();
+  const char first = text.empty() ? '\0' : *begin;
+  const bool isLetter =
+      (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z');
+  if (isLetter) {
+    // No number begins with one.
+    if (const auto value = yamlAs<bool>(n))
+      return PhArchive(*value);
+    return PhArchive(text);
+  }
+
+  const char *digits = begin + (first == '-' ? 1 : 0);
+  size_t whole = 0;
+  while (digits + whole < end && digits[whole] >= '0' && digits[whole] <= '9')
+    ++whole;
+  // In base ten: one that begins with a 0 can be in another.
+  if (whole > 0 && (*digits != '0' || whole == 1)) {
+    if (digits + whole == end) {
+      int64_t value = 0;
+      if (std::from_chars(begin, end, value).ec == std::errc{})
+        return PhArchive(value);
+    } else if (digits[whole] == '.' || digits[whole] == 'e') {
+      double value = 0.0;
+      const auto read = std::from_chars(begin, end, value);
+      if (read.ec == std::errc{} && read.ptr == end)
+        return PhArchive(value);
+    }
+  }
+
+  if (const auto value = yamlAs<bool>(n))
+    return PhArchive(*value);
+  if (const auto value = yamlAs<int64_t>(n))
+    return PhArchive(*value);
+  if (const auto value = yamlAs<uint64_t>(n))
+    return PhArchive(*value);
+  if (const auto value = yamlAs<double>(n))
+    return PhArchive(*value);
+  return PhArchive(text);
+}
+
 PhArchive fromYaml(const YAML::Node &n) {
   switch (n.Type()) {
-  case YAML::NodeType::Scalar: {
+  case YAML::NodeType::Scalar:
     // Quoted: text, whatever it looks like.
-    if (n.Tag() == "!")
-      return PhArchive(n.as<std::string>());
-    try {
-      return PhArchive(n.as<bool>());
-    } catch (...) {
-    }
-    try {
-      return PhArchive(n.as<int64_t>());
-    } catch (...) {
-    }
-    try {
-      return PhArchive(n.as<uint64_t>());
-    } catch (...) {
-    }
-    try {
-      return PhArchive(n.as<double>());
-    } catch (...) {
-    }
-    return PhArchive(n.as<std::string>());
-  }
+    return n.Tag() == "!" ? PhArchive(n.Scalar()) : fromPlainYaml(n);
   case YAML::NodeType::Sequence: {
     PhArchive a = PhArchive::array();
     for (const auto &e : n)

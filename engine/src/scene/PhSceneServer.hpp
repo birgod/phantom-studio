@@ -186,6 +186,9 @@ public:
   bool stepsRuntimes() const;
 
 private:
+  // As registerScene(); one that is loaded next says what is in it then.
+  bool addScene(const std::string &name, std::shared_ptr<PhScene> scene,
+                bool loadsNext);
   // An asset or a folder at `from` is now at `to`.
   void followAssetMove(const std::string &from, const std::string &to);
 };

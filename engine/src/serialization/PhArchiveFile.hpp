@@ -28,6 +28,12 @@ PH_API bool write(const std::string &path, PhArchive document,
 PH_API std::optional<PhArchive> read(const std::string &path,
                                      PhArchive::Format format);
 
+// On a loading thread: parses the text of a file, for the next read() of it to
+// have at once. That one reads the file all the same, and parses it where it
+// has another text by then. Only the last few are kept.
+PH_API void parseAhead(const std::string &path, PhArchive::Format format,
+                       std::string text);
+
 // The version `document` was written in (0 when it says none).
 PH_API int64_t versionOf(const PhArchive &document);
 

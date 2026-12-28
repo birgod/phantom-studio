@@ -619,7 +619,8 @@ struct PhSceneRuntime::Impl {
   std::unordered_map<std::string, StepInterp> copyInterp;
 };
 
-PhSceneRuntime::PhSceneRuntime(std::shared_ptr<PhScene> scene)
+PhSceneRuntime::PhSceneRuntime(std::shared_ptr<PhScene> scene,
+                               Directory directory)
     : _impl(std::make_unique<Impl>()) {
   _impl->scene = std::move(scene);
   if (_impl->scene)
@@ -637,7 +638,10 @@ PhSceneRuntime::PhSceneRuntime(std::shared_ptr<PhScene> scene)
           host->runtime->runTaskSync([&work](PhScene &) { work(); });
       });
   refreshLifecycleSnapshot();
-  publishObjectDirectory();
+  if (directory == Directory::Now)
+    publishObjectDirectory();
+  else
+    _impl->latestObjectDirectory = std::make_shared<PhSceneObjectDirectory>();
 }
 
 PhSceneRuntime::~PhSceneRuntime() {

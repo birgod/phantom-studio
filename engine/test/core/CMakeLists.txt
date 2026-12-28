@@ -525,3 +525,15 @@ set_target_properties(PhWebpTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhWebpTest)
+
+add_executable(PhSideBySideTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSideBySideTest.cpp)
+
+target_link_libraries(PhSideBySideTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhSideBySideTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhSideBySideTest)

@@ -4,6 +4,7 @@
 #include "codec/PhCodecs.hpp"
 #include "core/PhBase64.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhSideBySide.hpp"
 #include "math/PhTransform.hpp"
 #include "os/PhFilePath.hpp"
 #include <reflection/PhReflection.hpp>
@@ -75,15 +76,24 @@ std::string percentDecode(std::string_view uri) {
 int32_t readExternal(uint8_t **outData, uint64_t *outSize, const char *path,
                      uint32_t pathLength, void *userData) {
   const auto &dir = *static_cast<const fs::path *>(userData);
-  const std::vector<uint8_t> bytes =
-      readFile(dir / PhFilePath::fromUtf8(percentDecode({path, pathLength})));
-  if (bytes.empty())
+  // Straight into what is handed over: it can be hundreds of megabytes.
+  std::ifstream in(dir /
+                       PhFilePath::fromUtf8(percentDecode({path, pathLength})),
+                   std::ios::binary | std::ios::ate);
+  const std::streamsize size =
+      in ? static_cast<std::streamsize>(in.tellg()) : 0;
+  if (size <= 0)
     return 0;
-  *outData = static_cast<uint8_t *>(std::malloc(bytes.size()));
-  if (!*outData)
+  auto *bytes = static_cast<uint8_t *>(std::malloc(static_cast<size_t>(size)));
+  if (!bytes)
     return 0;
-  std::memcpy(*outData, bytes.data(), bytes.size());
-  *outSize = bytes.size();
+  in.seekg(0);
+  if (!in.read(reinterpret_cast<char *>(bytes), size)) {
+    std::free(bytes);
+    return 0;
+  }
+  *outData = bytes;
+  *outSize = static_cast<uint64_t>(size);
   return 1;
 }
 
@@ -238,11 +248,15 @@ std::optional<Attribute> readAttribute(const tg3_model &model,
                   (attribute.count - 1) * stride + elementSize);
     if (!data)
       return std::nullopt;
-    for (size_t i = 0; i < attribute.count; ++i)
-      for (int c = 0; c < components; ++c)
-        attribute.values[i * components + c] =
-            readComponent(data + i * stride + c * componentSize,
-                          accessor.component_type, normalized);
+    if (accessor.component_type == TG3_COMPONENT_TYPE_FLOAT &&
+        stride == elementSize)
+      std::memcpy(attribute.values.data(), data, attribute.count * elementSize);
+    else
+      for (size_t i = 0; i < attribute.count; ++i)
+        for (int c = 0; c < components; ++c)
+          attribute.values[i * components + c] =
+              readComponent(data + i * stride + c * componentSize,
+                            accessor.component_type, normalized);
   }
 
   if (accessor.sparse.is_sparse && accessor.sparse.count > 0) {
@@ -372,18 +386,31 @@ struct Decoding {
   std::map<std::tuple<int, int, float, float, bool>, int> stretched;
   // A texture lies by a third set of texture coordinates, or one after it.
   bool otherCoordinates = false;
+  // How many textures have yet to take their copy of an image.
+  std::unordered_map<int, int> uses;
 
-  const PhImageDecodeResult *image(int index) {
-    auto [it, inserted] = images.try_emplace(index);
-    if (inserted) {
-      PhImageDecodeResult decoded;
-      if (decodeImage(imageBytes(model, model.images[index], dir), decoded))
-        it->second = std::move(decoded);
+  // The images of all textures, side by side: most of what a model takes to
+  // read is these.
+  void readImages() {
+    std::vector<int> shown;
+    for (uint32_t i = 0; i < model.textures_count; ++i)
+      if (const int index = imageOf(model, model.textures[i]);
+          index >= 0 && uses[index]++ == 0)
+        shown.push_back(index);
+    std::vector<PhImageDecodeResult> decoded(shown.size());
+    std::vector<char> isRead(shown.size(), 0);
+    phSideBySide(shown.size(), [&](size_t i) {
+      isRead[i] = decodeImage(imageBytes(model, model.images[shown[i]], dir),
+                              decoded[i]);
+    });
+    for (size_t i = 0; i < shown.size(); ++i) {
+      auto &image = images[shown[i]];
+      if (isRead[i])
+        image = std::move(decoded[i]);
       else
-        PH_LOG_WARN("glTF image {} ('{}') could not be read", index,
-                    view(model.images[index].uri).substr(0, 128));
+        PH_LOG_WARN("glTF image {} ('{}') could not be read", shown[i],
+                    view(model.images[shown[i]].uri).substr(0, 128));
     }
-    return it->second ? &*it->second : nullptr;
   }
 
   // A glTF texture copied into the result's shared table, once. glTF already
@@ -401,9 +428,10 @@ struct Decoding {
     const int shown = imageOf(model, texture);
     if (shown < 0)
       return -1;
-    const PhImageDecodeResult *pixels = image(shown);
-    if (!pixels)
+    const auto read = images.find(shown);
+    if (read == images.end() || !read->second)
       return -1;
+    PhImageDecodeResult *pixels = &*read->second;
 
     Ph3dDecodeTexture entry;
     entry.source = index;
@@ -413,7 +441,10 @@ struct Decoding {
     entry.width = pixels->width;
     entry.height = pixels->height;
     entry.channels = pixels->channels;
-    entry.data = pixels->data;
+    if (--uses[shown] > 0)
+      entry.data = pixels->data;
+    else
+      entry.data = std::move(pixels->data);
     // The sampler belongs to the texture, not the image: one image under two
     // samplers is two textures here too, keyed by the texture index above.
     if (texture.sampler >= 0) {
@@ -1203,6 +1234,7 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   // so following that keeps one material one asset however many primitives
   // point at it.
   Decoding decoding{model, dir, out};
+  decoding.readImages();
   // Every texture first, in the file's order, so one an extension names (a
   // VRM's shade map) is there too, found by the file's index.
   for (uint32_t i = 0; i < model.textures_count; ++i)
@@ -1216,11 +1248,20 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
                 filepath);
 
   // Each mesh decoded once, in its own space; every node that draws it says so.
+  std::vector<const tg3_primitive *> primitives;
+  for (uint32_t m = 0; m < model.meshes_count; ++m)
+    for (uint32_t i = 0; i < model.meshes[m].primitives_count; ++i)
+      primitives.push_back(&model.meshes[m].primitives[i]);
+  std::vector<std::optional<Ph3dDecodePrimitive>> decoded(primitives.size());
+  phSideBySide(primitives.size(), [&](size_t i) {
+    decoded[i] = decodePrimitive(model, *primitives[i]);
+  });
+  auto nextDecoded = decoded.begin();
   std::vector<std::vector<int>> meshPrimitives(model.meshes_count);
   for (uint32_t meshIndex = 0; meshIndex < model.meshes_count; ++meshIndex) {
     const auto &mesh = model.meshes[meshIndex];
     for (uint32_t i = 0; i < mesh.primitives_count; ++i)
-      if (auto primitive = decodePrimitive(model, mesh.primitives[i])) {
+      if (auto &primitive = *nextDecoded++) {
         primitive->mesh.name = sourceMeshName(mesh, {}, filepath);
         // The mesh names its targets and gives their weights, for every
         // primitive alike.

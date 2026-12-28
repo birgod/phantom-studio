@@ -160,7 +160,11 @@ public:
   // threads, thumbnail worker). Hold it around any offscreen render.
   static std::timed_mutex &gpuRenderMutex();
 
-  explicit PhSceneRuntime(std::shared_ptr<PhScene> scene);
+  // What of the scene's objects is there to read at once: all, or none until
+  // it is loaded, for one that is about to be and would be described twice.
+  enum class Directory { Now, WhenLoaded };
+  explicit PhSceneRuntime(std::shared_ptr<PhScene> scene,
+                          Directory directory = Directory::Now);
   ~PhSceneRuntime();
 
   PhSceneRuntime(const PhSceneRuntime &) = delete;
