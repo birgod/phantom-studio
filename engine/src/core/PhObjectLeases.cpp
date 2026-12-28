@@ -158,7 +158,12 @@ struct PhObjectLeases::Impl {
     PhObject *object = owner.get();
     if (!object)
       return;
-    Leases next = leaseAll(read(*object, name), *object);
+    const Shared used = read(*object, name);
+    if (const PhPropertyInfo *property =
+            object->typeInfo()->resolveProperty(name, nullptr, nullptr))
+      for (const auto &shared : used)
+        shared->usedThrough(*property);
+    Leases next = leaseAll(used, *object);
     letGo(std::exchange(held[name], std::move(next)));
   }
 

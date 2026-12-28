@@ -57,6 +57,11 @@ inline constexpr PhMetaKey<bool> PacksSource{"packsSource"};
 // that are on a surface, by a name of PhTextureCompression ("Color", "Normal",
 // "Data"). An exported project has a picture that only such properties name
 // compressed for that.
+//
+// Anywhere else a picture is a colour, as most are. "Any" is for a reference
+// that may be to other numbers too, where only a person knows (a graph's): its
+// mipmaps are averages of the numbers, unless the picture says what it is
+// (PhImageTextureResource::compression).
 inline constexpr PhMetaKey<std::string> PictureUse{"pictureUse"};
 // Type-level. Read ahead when its project opens; false for what is heavy or
 // wanted only on demand.

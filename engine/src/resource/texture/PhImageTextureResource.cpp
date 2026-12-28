@@ -3,10 +3,12 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetMeta.hpp"
 #include "codec/PhCodecMeta.hpp"
+#include "codec/image/PhPictureCompression.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhObjectMeta.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "math/PhHalf.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPictureColorSpace.hpp"
@@ -25,6 +27,8 @@ struct PhImageTextureResource::Impl {
   std::string sourcePath;
   std::string colorSpace; // under imageMutex
   std::atomic<PhTextureCompression> compression{PhTextureCompression::Auto};
+  // Somebody uses it as other than a colour, since it was last used by none.
+  std::atomic<bool> usedAsNumbers{false};
   // What `image` was read from, and as what: an edit reads again only when one
   // of them is another. Under readMutex, which is held from there to the
   // picture being up: of two edits close together, the later one is what stays.
@@ -74,6 +78,29 @@ void addThirdOfNormals(PhImage &picture) {
     const float y = static_cast<float>(pixel[1]) / 127.5f - 1.0f;
     const float z = std::sqrt(std::max(0.0f, 1.0f - x * x - y * y));
     pixel[2] = static_cast<uint8_t>(std::lround((z + 1.0f) * 127.5f));
+  }
+}
+
+// Whether averaging a colour as what it is gives anything else than averaging
+// its numbers, which the GPU does.
+bool averagesInItsOwnWay(const PhImage &picture) {
+  switch (picture.format()) {
+  case PhPixelFormat::R8:
+  case PhPixelFormat::RGB8:
+  case PhPixelFormat::RGBA8:
+    return true;
+  case PhPixelFormat::RGBA16F: {
+    // Light already: only what is seen through counts for less.
+    const auto *halves = reinterpret_cast<const uint16_t *>(picture.data());
+    const size_t count = picture.totalBytes() / sizeof(uint16_t);
+    const uint16_t whole = phFloatToHalf(1.0f);
+    for (size_t alpha = 3; alpha < count; alpha += 4)
+      if (halves[alpha] != whole)
+        return true;
+    return false;
+  }
+  default:
+    return false;
   }
 }
 
@@ -132,11 +159,45 @@ PhTextureCompression PhImageTextureResource::compression() const {
 }
 
 void PhImageTextureResource::setCompression(PhTextureCompression compression) {
+  const bool wasColor = isColor();
   if (_impl->compression.exchange(compression) == compression)
     return;
   if (hasOtherBlocks())
     askOwnerAgain();
+  averageAgain(wasColor);
   notifyPropertyChanged("compression");
+}
+
+void PhImageTextureResource::usedThrough(const PhPropertyInfo &property) {
+  const std::string use = property.meta(PhMeta::PictureUse);
+  if (use.empty() || use == "Color")
+    return;
+  const bool wasColor = isColor();
+  _impl->usedAsNumbers = true;
+  averageAgain(wasColor);
+}
+
+bool PhImageTextureResource::isColor() const {
+  switch (_impl->compression) {
+  case PhTextureCompression::Color:
+    return true;
+  case PhTextureCompression::Normal:
+  case PhTextureCompression::Data:
+    return false;
+  default:
+    return !_impl->usedAsNumbers;
+  }
+}
+
+void PhImageTextureResource::averageAgain(bool wasColor) {
+  if (wasColor == isColor() || !isMipmapped() || !isGpuReady())
+    return;
+  {
+    const std::lock_guard lock(_impl->imageMutex);
+    if (!_impl->imageFromSource)
+      return;
+  }
+  uploadInBackground();
 }
 
 bool PhImageTextureResource::hasOtherBlocks() const {
@@ -325,11 +386,32 @@ bool PhImageTextureResource::usesColorManagement() const {
 
 void PhImageTextureResource::uploadNow() {
   _impl->uploadQueued = false;
-  const auto loaded = image();
-  if (!loaded)
-    return;
-  if (auto texture = buildGpuTexture(*loaded))
-    publishGpuTexture(std::move(texture), *loaded);
+  bool isStale = false;
+  do {
+    std::shared_ptr<const PhImage> loaded;
+    bool isOfFile = false;
+    {
+      const std::lock_guard lock(_impl->imageMutex);
+      loaded = _impl->image;
+      isOfFile = _impl->imageFromSource;
+    }
+    if (!loaded)
+      return;
+    const bool asColor = isColor(), smaller = isMipmapped();
+    auto picture = loaded;
+    if (asColor && isOfFile && smaller && loaded->mipmaps().empty() &&
+        averagesInItsOwnWay(*loaded))
+      picture = PhImage::withMipmaps(loaded,
+                                     phMipmapsOf(*loaded, PhPictureUse::Color));
+    if (auto texture = buildGpuTexture(*picture))
+      publishGpuTexture(std::move(texture), *loaded);
+    // That takes a moment. What was asked for meanwhile may be up already, and
+    // be under this now.
+    const std::lock_guard lock(_impl->imageMutex);
+    isStale = isOfFile && _impl->imageFromSource &&
+              (loaded != _impl->image || asColor != isColor() ||
+               smaller != isMipmapped());
+  } while (isStale);
 }
 
 void PhImageTextureResource::uploadInBackground() {
@@ -411,6 +493,11 @@ std::shared_ptr<const PhImage> PhImageTextureResource::acquireImage() const {
 }
 
 void PhImageTextureResource::onEnable() { prepareGpuResources(); }
+
+void PhImageTextureResource::onDisable() {
+  _impl->usedAsNumbers = false;
+  PhTextureResource::onDisable();
+}
 
 size_t PhImageTextureResource::contentBytes() const {
   size_t bytes = 0;
@@ -511,7 +598,9 @@ PH_REGISTRATION {
           PhMeta::Description,
           "Smaller copies of the picture, for where it is drawn small or at "
           "a slant: without them a fine pattern on a 3D surface shimmers. "
-          "Also what a shader graph reads by a level. Takes a third more "
+          "Also what a shader graph reads by a level: there Color for the "
+          "compression says that it is a colour, which is averaged as light "
+          "and without what is transparent. Takes a third more "
           "video memory; a picture in compressed blocks has none. One that an "
           "export compresses has them whatever this says.")
       .method("setImage", &PhImageTextureResource::setImage)

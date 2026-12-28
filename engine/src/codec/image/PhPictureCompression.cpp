@@ -298,12 +298,18 @@ PhPictureUse phUseForBoth(PhPictureUse one, PhPictureUse other) {
 }
 
 void phMakeMipmaps(PhImage &picture, PhPictureUse use) {
+  if (canBeRead(picture))
+    picture.setMipmaps(phMipmapsOf(picture, use));
+}
+
+std::vector<std::shared_ptr<const PhImage>> phMipmapsOf(const PhImage &picture,
+                                                        PhPictureUse use) {
   if (!canBeRead(picture))
-    return;
+    return {};
   // Not its owner: only looked at while this runs.
   auto levels = levelsOf({std::shared_ptr<const PhImage>(), &picture}, use);
   levels.erase(levels.begin());
-  picture.setMipmaps(std::move(levels));
+  return levels;
 }
 
 std::shared_ptr<PhImage>

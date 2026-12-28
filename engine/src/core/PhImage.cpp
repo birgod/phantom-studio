@@ -308,6 +308,23 @@ PhImage::reread(std::shared_ptr<const PhImage> image,
   return same;
 }
 
+std::shared_ptr<const PhImage>
+PhImage::withMipmaps(std::shared_ptr<const PhImage> image,
+                     std::vector<std::shared_ptr<const PhImage>> mipmaps) {
+  if (!image || !image->isValid())
+    return image;
+  auto same = std::make_shared<PhImage>();
+  same->_impl->width = image->width();
+  same->_impl->height = image->height();
+  same->_impl->format = image->format();
+  same->_impl->yuv = image->yuvEncoding();
+  same->_impl->color = image->colorSpace();
+  same->_impl->curve = image->lightCurve();
+  same->_impl->mipmaps = std::move(mipmaps);
+  same->_impl->lender = std::move(image);
+  return same;
+}
+
 void PhImage::resize(int width, int height, Format format) {
   if (width <= 0 || height <= 0 || format == Format::Unknown) {
     clear();

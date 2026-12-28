@@ -53,7 +53,10 @@ public:
   // For the panel, one a line, the empty name first.
   std::string colorSpaceOptions() const;
   // With smaller copies of itself, so that it is smooth where it is seen small
-  // or at a slant; a third more video memory.
+  // or at a slant; a third more video memory. Those of a file's picture are
+  // averaged as a colour is, as light and as much as it is seen, unless it is
+  // used as something else (PhMeta::PictureUse) or compression() says that it
+  // is; those of others as the GPU does it, which averages the numbers.
   bool mipmaps() const { return isMipmapped(); }
   void setMipmaps(bool enabled);
 
@@ -105,6 +108,7 @@ public:
   size_t contentBytes() const override;
   bool canReleaseContent() const override;
   bool usesColorManagement() const override;
+  void usedThrough(const PhPropertyInfo &property) override;
 
 protected:
   void onUnload() override;
@@ -112,8 +116,13 @@ protected:
   void onReload() override;
   void onEdited() override;
   void onEnable() override;
+  void onDisable() override;
 
 private:
+  // Whether it is a colour, by what it is said to be or else by its uses.
+  bool isColor() const;
+  // Its mipmaps anew after a change of that.
+  void averageAgain(bool wasColor);
   // Whether its container compressed it as `compression` says not to.
   bool hasOtherBlocks() const;
   // Whether its container made mipmaps it is not to have, or none it needs.

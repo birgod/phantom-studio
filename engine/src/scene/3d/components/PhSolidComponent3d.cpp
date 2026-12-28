@@ -1,5 +1,6 @@
 #include "scene/3d/components/PhSolidComponent3d.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhPrimitiveMesh3d.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "graph/PhShaderGraphCompiler.hpp"
@@ -354,6 +355,7 @@ PH_REGISTRATION {
             "left out has the graph's own default.")
       .property("textures", &PhSolidComponent3d::textures,
                 &PhSolidComponent3d::setTextures)
+      .meta(PhMeta::PictureUse, "Any")
       .meta(PhMeta::Description,
             "The textures the graph names, by those names.")
       .readOnlyProperty("parameters", &PhSolidComponent3d::parameters)

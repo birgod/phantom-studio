@@ -163,6 +163,7 @@ PH_REGISTRATION {
             "1). One left out has the graph's own default.")
       .property("graphTextures", &PhParticleResource::graphTextures,
                 &PhParticleResource::setGraphTextures)
+      .meta(PhMeta::PictureUse, "Any")
       .meta(PhMeta::EditorVisibleWhen, "hasGraph")
       .meta(PhMeta::Description,
             "The textures the graph names, by those names.")

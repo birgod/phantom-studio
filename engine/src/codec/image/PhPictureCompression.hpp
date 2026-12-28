@@ -5,6 +5,7 @@
 
 #include <memory>
 #include <stop_token>
+#include <vector>
 
 // What the numbers of a picture on a surface are, which decides how it is made
 // smaller and what is lost in it.
@@ -19,6 +20,9 @@ PH_API PhPictureUse phUseForBoth(PhPictureUse one, PhPictureUse other);
 // Gives a picture its mipmaps, averaged as those of a compressed one are: see
 // phCompressPicture, which says of which pictures. Any other stays as it is.
 PH_API void phMakeMipmaps(PhImage &picture, PhPictureUse use);
+// The same for one that is not to be changed; none of any other.
+PH_API std::vector<std::shared_ptr<const PhImage>>
+phMipmapsOf(const PhImage &picture, PhPictureUse use);
 
 // The picture in blocks the GPU samples as they are, at a quarter of the memory
 // of RGBA8 or an eighth of RGBA16F:

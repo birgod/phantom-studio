@@ -1,6 +1,7 @@
 #include "resource/3d/PhShaderMaterial3dResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhSnapshot.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
@@ -419,6 +420,7 @@ PH_REGISTRATION {
             "everything.")
       .property("textures", &PhShaderMaterial3dResource::textures,
                 &PhShaderMaterial3dResource::setTextures)
+      .meta(PhMeta::PictureUse, "Any")
       .property("textureOrder", &PhShaderMaterial3dResource::textureOrder,
                 &PhShaderMaterial3dResource::setTextureOrder);
 }

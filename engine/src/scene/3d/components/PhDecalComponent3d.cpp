@@ -1,5 +1,6 @@
 #include "scene/3d/components/PhDecalComponent3d.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
 #include "resource/texture/PhTextureResource.hpp"
@@ -332,6 +333,7 @@ PH_REGISTRATION {
       .property("metalnessRoughnessMap",
                 &PhDecalComponent3d::metalnessRoughnessMap,
                 &PhDecalComponent3d::setMetalnessRoughnessMap)
+      .meta(PhMeta::PictureUse, "Any")
       .meta(PhMeta::Description, "Green is roughness, blue is metalness")
       .property("surfaceWeight", &PhDecalComponent3d::surfaceWeight,
                 &PhDecalComponent3d::setSurfaceWeight)
@@ -341,6 +343,7 @@ PH_REGISTRATION {
             "How much of its roughness and metalness it gives")
       .property("normalMap", &PhDecalComponent3d::normalMap,
                 &PhDecalComponent3d::setNormalMap)
+      .meta(PhMeta::PictureUse, "Any")
       .property("normalScale", &PhDecalComponent3d::normalScale,
                 &PhDecalComponent3d::setNormalScale)
       .meta(PhMeta::Min, 0.0)

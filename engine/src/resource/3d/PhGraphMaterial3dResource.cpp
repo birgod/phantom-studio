@@ -473,6 +473,7 @@ PH_REGISTRATION {
             "left out has the graph's own default.")
       .property("textures", &PhGraphMaterial3dResource::textures,
                 &PhGraphMaterial3dResource::setTextures)
+      .meta(PhMeta::PictureUse, "Any")
       .meta(PhMeta::Description,
             "The textures the graph names, by those names.")
       .readOnlyProperty("parameters", &PhGraphMaterial3dResource::parameters)

@@ -209,6 +209,10 @@ public:
   static std::shared_ptr<const PhImage>
   reread(std::shared_ptr<const PhImage> image, const PhYuvEncoding &encoding,
          std::shared_ptr<const PhLightCurve> curve);
+  // The same, with mipmaps that `image` has not.
+  static std::shared_ptr<const PhImage>
+  withMipmaps(std::shared_ptr<const PhImage> image,
+              std::vector<std::shared_ptr<const PhImage>> mipmaps);
 
   // Modification
   void resize(int width, int height, PhPixelFormat format);

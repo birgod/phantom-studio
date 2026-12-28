@@ -1,5 +1,6 @@
 #include "scene/composite/components/PhLayerShaderComponent.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "graph/PhShaderGraphCompiler.hpp"
 #include "reflection/PhReflection.hpp"
@@ -196,6 +197,7 @@ PH_REGISTRATION {
             "1). One left out has the graph's own default.")
       .property("textures", &PhLayerShaderComponent::textures,
                 &PhLayerShaderComponent::setTextures)
+      .meta(PhMeta::PictureUse, "Any")
       .meta(PhMeta::Description,
             "The textures the graph names, by those names.")
       .readOnlyProperty("parameters", &PhLayerShaderComponent::parameters)
