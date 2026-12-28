@@ -1095,10 +1095,26 @@ PhAssetServer::aheadAssets() const {
     each.readsIds = isInstanceData(each.source) || extension == ".scene" ||
                     extension == ".prefab";
     each.opensAhead = !each.readsIds && isSourceBackedResource(each.type);
+    each.opened = _openedAhead;
     if (each.readsIds || each.opensAhead)
       ahead.emplace(asset.id, std::move(each));
   }
   return ahead;
+}
+
+void PhAssetServer::openAhead(const std::string &id, const AheadAsset &asset,
+                              PhResourceServer &resources) {
+  auto resource = resources.createInternal(
+      id, [&asset] { return makeResource(asset.type, asset.source); });
+  if (auto *container = dynamic_cast<PhResourceContainer *>(resource.get()))
+    container->publishInto(resources);
+  if (resource)
+    asset.opened->add(id);
+}
+
+void PhAssetServer::adoptOpenedAhead() {
+  for (const std::string &id : _openedAhead->takeAll())
+    openAssetById(id);
 }
 
 std::shared_ptr<PhResource>

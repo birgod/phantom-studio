@@ -15,7 +15,6 @@
 #include "plugin/PhPluginServer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
-#include "resource/PhResourceContainer.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/control/PhSnapshotsResource.hpp"
 #include "scene/PhLaunchSettings.hpp"
@@ -482,6 +481,9 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
   if (!scene)
     return {};
 
+  // What it draws on may have been read by now (preloadScenes).
+  PhEngine::instance().getSubsystem<PhAssetServer>().adoptOpenedAhead();
+
   // Stopped, unless the file says it was left running. A new asset has no
   // file yet and starts empty.
   scene->setAutoStart(false);
@@ -574,21 +576,16 @@ PhSceneServer::preloadScenes(const std::vector<std::string> &assetPaths,
           }
           // Each on a loading thread of its own: models parse side by side.
           ++pending->count;
-          resources.runInBackground([id, asset = found->second, pending,
-                                     &resources] {
-            // A file that fails here fails again, with its reason, when
-            // the scene opens it.
-            try {
-              auto resource = resources.createInternal(id, [&asset] {
-                return PhAssetServer::makeResource(asset.type, asset.source);
+          resources.runInBackground(
+              [id, asset = found->second, pending, &resources] {
+                // A file that fails here fails again, with its reason, when
+                // the scene opens it.
+                try {
+                  PhAssetServer::openAhead(id, asset, resources);
+                } catch (...) {
+                }
+                pending->finishOne();
               });
-              if (auto *container =
-                      dynamic_cast<PhResourceContainer *>(resource.get()))
-                container->publishInto(resources);
-            } catch (...) {
-            }
-            pending->finishOne();
-          });
         }
       }
     } catch (...) {

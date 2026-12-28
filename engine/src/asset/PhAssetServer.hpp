@@ -13,6 +13,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 class PhResource;
@@ -286,6 +287,23 @@ public:
   // absolute external path.
   static std::string resolveSource(const PhAsset &asset);
 
+  // The assets opened ahead that this server has yet to see, by id.
+  class OpenedAhead {
+  public:
+    void add(const std::string &id) {
+      const std::lock_guard lock(_mutex);
+      _ids.insert(id);
+    }
+    std::set<std::string> takeAll() {
+      const std::lock_guard lock(_mutex);
+      return std::exchange(_ids, {});
+    }
+
+  private:
+    std::mutex _mutex;
+    std::set<std::string> _ids;
+  };
+
   // What a loading thread may do with an asset ahead of this server's thread:
   // open its resource (`opensAhead`: read from a file of its own -- a picture,
   // a model -- which asks this server nothing), or read its file for the ids
@@ -295,8 +313,16 @@ public:
     std::string source;
     bool opensAhead = false;
     bool readsIds = false;
+    std::shared_ptr<OpenedAhead> opened;
   };
   std::unordered_map<std::string, AheadAsset> aheadAssets() const;
+  // Opens the resource of one that `opensAhead`, on whatever thread. It is as
+  // its file has it until adoptOpenedAhead(), on this server's thread, puts on
+  // what the assets say otherwise (their overrides): before a scene that was
+  // read ahead is made of them.
+  static void openAhead(const std::string &id, const AheadAsset &asset,
+                        PhResourceServer &resources);
+  void adoptOpenedAhead();
   // How an asset's resource is made: its type, read from `source`. Asks this
   // server nothing for a source of the asset's own (not a .res, which reads
   // references back through it).
@@ -414,6 +440,7 @@ private:
   };
   std::mutex _baselineMutex;
   std::unordered_map<std::string, SourceBaseline> _baselines;
+  std::shared_ptr<OpenedAhead> _openedAhead = std::make_shared<OpenedAhead>();
   PhResourceServer *_resourceServer = nullptr;
 
   PhSignal<PhAssetModifiedEvent> _modifiedChanged;

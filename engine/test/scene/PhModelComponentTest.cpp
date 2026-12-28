@@ -282,6 +282,52 @@ TEST_F(PhModelComponentTest, ADropIsOneNodeWithAllTheModelBelowIt) {
   EXPECT_TRUE(phIsListed(*animation));
 }
 
+// A scene opens on a model that a loading thread has read by then, which has
+// no asset server to ask what a person said of the model.
+TEST_F(PhModelComponentTest, OneReadAheadOfItsSceneIsAsItsAssetSays) {
+  const std::string stage = pathOf("Wood.asset");
+  ASSERT_TRUE(assets->createAsset("Scene3d", stage));
+  const auto open = [&] {
+    const std::string id = scenes->openSceneAsset(stage);
+    return dynamic_cast<PhScene3d *>(scenes->findScene(id));
+  };
+  PhScene3d *wood = open();
+  ASSERT_TRUE(wood);
+  model->setScale(3.0f);
+  const auto metalOf = [](const PhSceneContainer3dResource &container) {
+    return std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+        container.findMaterial("materials/1")); // Metal
+  };
+  ASSERT_TRUE(metalOf(*model));
+  metalOf(*model)->setBaseMetalness(0.25f);
+  assets->saveAssets();
+  wood->rootNode()->addChild(dropped(path));
+  ASSERT_TRUE(scenes->saveSceneAsset(stage));
+  ASSERT_TRUE(scenes->unregisterScene(stage));
+
+  // As in a project just opened: nothing of the model is there.
+  auto &resources = PhEngine::instance().getSubsystem<PhResourceServer>();
+  const std::string id = assets->findByPath(path)->id;
+  const std::weak_ptr<PhSceneContainer3dResource> before = model;
+  model.reset();
+  for (const std::string &each : resources.createdIds())
+    if (each.starts_with(id))
+      resources.destroy(each);
+  ASSERT_TRUE(before.expired());
+
+  ASSERT_TRUE(scenes->preloadScenesAndWait({stage}, 8s));
+  ASSERT_TRUE(resources.findById(id)) << "not read ahead";
+  wood = open();
+  ASSERT_TRUE(wood);
+  auto *part = wood->rootNode()->getComponentInChildren<PhModelComponent3d>();
+  ASSERT_TRUE(part);
+  ASSERT_TRUE(part->model().get());
+  EXPECT_FLOAT_EQ(part->model()->scale(), 3.0f);
+  ASSERT_TRUE(metalOf(*part->model()));
+  EXPECT_FLOAT_EQ(metalOf(*part->model())->baseMetalness(), 0.25f);
+  EXPECT_FALSE(assets->isAssetModified(path)) << "nobody has edited it";
+}
+
 TEST_F(PhModelComponentTest, AFileThatIsNoAssetIsTheNodesInIt) {
   const auto loose = dropped(PhFilePath::toUtf8(root / "Figure.gltf"));
   ASSERT_TRUE(loose);
