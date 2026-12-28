@@ -24,6 +24,7 @@
 #include <cmath>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -831,4 +832,79 @@ TEST_F(PhSurfaceMaterialRender, MeshesThatShareAMaterialAreEachThemselves) {
       row += is;
   }
   EXPECT_EQ(row, ".R.G.R.G.R.");
+}
+
+// Those that blend are drawn in the tree's order, whatever they share, and what
+// they share is bound once for as many as follow each other: the picture is the
+// one of as many materials that only look alike.
+TEST_F(PhSurfaceMaterialRender, BlendedMeshesThatShareAMaterialAreLaidInOrder) {
+  constexpr int kWidth = 240, kHeight = 80;
+  // Which material each has, one over the other; 2 is both, on two slots.
+  const auto drawn = [&](bool isShared) {
+    PhScene3d scene;
+    auto *cameraNode =
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    cameraNode->addComponent(camera);
+    cameraNode->transform().setPosition({0.0f, 0.0f, -10.0f});
+    camera->setPerspective(60.0f, 0.1f, 100.0f);
+    scene.setRuntimeCamera(camera.get());
+
+    const auto make = [](int which) {
+      auto material = std::make_shared<PhUnlitMaterial3dResource>();
+      material->setBaseColor(which ? PhColor(0.0f, 1.0f, 0.0f, 0.6f)
+                                   : PhColor(1.0f, 0.0f, 0.0f, 0.4f));
+      material->setTransparent(true);
+      material->setDoubleSided(false);
+      return material;
+    };
+    const std::shared_ptr<PhMaterial3dResource> both[] = {make(0), make(1)};
+    const auto material = [&](int which) {
+      return isShared ? both[which] : make(which);
+    };
+    int i = 0;
+    for (const int which : {0, 0, 1, 1, 0, 2, 0, 1, 0, 0}) {
+      auto *node =
+          scene.rootNode()->addChild(std::make_unique<PhNode3d>("Box"));
+      node->transform().setPosition({-4.5f + static_cast<float>(i),
+                                     0.1f * static_cast<float>(i % 3),
+                                     i % 2 ? 0.5f : -0.5f});
+      // Some are mirrored, and turned inside out if that is not seen to.
+      node->transform().setScale(
+          PhVector3f(i % 4 == 1 ? -2.0f : 2.0f, 2.0f, 0.5f));
+      auto mesh = std::make_shared<PhMeshComponent3d>();
+      mesh->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+          PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 1.0f, 1.0f))));
+      node->addComponent(std::move(mesh));
+      auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+      renderer->setMaterialAt(0, material(which % 2));
+      if (which == 2)
+        renderer->setMaterialAt(1, material(1));
+      node->addComponent(std::move(renderer));
+      ++i;
+    }
+
+    std::vector<PhColor> pixels;
+    PhScene3dRenderer renderer;
+    renderer.setSize(kWidth, kHeight);
+    renderer.setClearColor(kClearColor);
+    renderer.postProcess().setToneMapping(PhToneMapping::None);
+    if (renderer.render(scene) && renderer.image())
+      for (int y = 0; y < kHeight; ++y)
+        for (int x = 0; x < kWidth; ++x)
+          pixels.push_back(renderer.image()->getPixel(x, y));
+    return pixels;
+  };
+  const auto shared = drawn(true);
+  if (shared.empty())
+    GTEST_SKIP() << "offscreen render unavailable";
+  const auto apart = drawn(false);
+  ASSERT_EQ(shared.size(), apart.size());
+  int differ = 0, seen = 0;
+  for (size_t i = 0; i < shared.size(); ++i) {
+    differ += shared[i].r != apart[i].r || shared[i].g != apart[i].g;
+    seen += shared[i].r > 0.1f && shared[i].g > 0.1f;
+  }
+  EXPECT_EQ(differ, 0);
+  EXPECT_GT(seen, 500) << "none lies over another";
 }

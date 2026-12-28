@@ -2,6 +2,7 @@
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <math/PhViewSides.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhSurfaceMaterial3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <scene/3d/PhDrawList3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
@@ -116,8 +117,10 @@ protected:
               return hasSomething(each) && each.drawsInPass(pass) &&
                      (!of || of->mayShow(each.drawnBounds()));
             };
-            EXPECT_EQ(taken(list.inPass(scene, pass, wanted), draws),
-                      walked(editor, layers, draws));
+            const auto shown = list.inPass(scene, pass, wanted);
+            EXPECT_EQ(taken(shown, draws), walked(editor, layers, draws));
+            for (const PhDrawList3d::Shown &each : shown)
+              expectKnown(each);
           }
           const auto casts = [&](const PhComponent3d &each) {
             return each.depthSignature() != 0 &&
@@ -197,6 +200,36 @@ protected:
       EXPECT_EQ(known.min.toEigen(), all.min.toEigen());
       EXPECT_EQ(known.max.toEigen(), all.max.toEigen());
     }
+  }
+
+  // What is said of a mesh that is not to be asked is what it would say.
+  static void expectKnown(const PhDrawList3d::Shown &each) {
+    if (each.isAsked) {
+      EXPECT_EQ(each.mesh.mesh, nullptr);
+      return;
+    }
+    const PhNode3d &node = *each.component->node();
+    const auto &renderer =
+        dynamic_cast<const PhMeshRendererComponent3d &>(*each.component);
+    EXPECT_EQ(each.mesh.mesh,
+              node.getComponent<PhMeshComponent3d>()->renderMesh());
+    EXPECT_EQ(each.mesh.layers, node.shownLayers());
+    EXPECT_EQ(each.mesh.world.toEigen(), node.worldMatrix().toEigen());
+    EXPECT_EQ(each.transparentOrder, renderer.transparentOrder());
+    EXPECT_EQ(each.replacesWhatIsBehind, renderer.replacesWhatIsBehind());
+    EXPECT_EQ(each.readsSceneDepth, renderer.readsSceneDepth());
+    EXPECT_EQ(each.readsSceneColor, renderer.readsSceneColor());
+    std::vector<std::shared_ptr<PhMaterial3dResource>> materials;
+    renderer.drawnMaterials(materials);
+    EXPECT_EQ(each.mesh.material,
+              materials.size() == 1
+                  ? dynamic_cast<PhSurfaceMaterial3dResource *>(
+                        materials.front().get())
+                  : nullptr);
+    EXPECT_EQ(each.mesh.staysOnMesh,
+              std::ranges::all_of(materials, [](const auto &material) {
+                return !material || material->staysOnMesh();
+              }));
   }
 
   // Asked, a mesh would draw in every pass, and a renderer without one too:

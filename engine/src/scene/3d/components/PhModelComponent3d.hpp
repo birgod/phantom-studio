@@ -38,6 +38,9 @@ public:
   PhModelComponent3d();
   ~PhModelComponent3d() override;
 
+  // It draws nothing itself: what is under its node does.
+  bool drawsInPass(PhRender3dPass) const override { return false; }
+
   PhRef<PhSceneContainer3dResource> model() const;
   void setModel(PhRef<PhSceneContainer3dResource> model);
   // Which materials are drawn in place of the model's own: the asset's id, by

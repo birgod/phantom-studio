@@ -3,6 +3,7 @@
 #include "math/PhAABB.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "scene/3d/PhPlacedMesh3d.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -35,6 +36,12 @@ public:
     PhComponent3d *component = nullptr;
     // It is not known whether it is what was wanted: to be asked itself.
     bool isAsked = false;
+    // When it is not: what it says as something that blends (PhComponent3d).
+    bool replacesWhatIsBehind = false;
+    bool readsSceneDepth = false;
+    bool readsSceneColor = false;
+    int transparentOrder = 0;
+    PhPlacedMesh3d mesh; // likewise
   };
   struct Wanted {
     bool editor = false; // also what only the editor has

@@ -10,6 +10,7 @@ class PhMaterial3dResource;
 class PhGpuCommandBuffer;
 class PhMesh3dResource;
 class PhMeshRendererComponent3d;
+struct PhPlacedMesh3d;
 
 // Collects compatible opaque PBR renderers and emits one instanced draw per
 // mesh/material group. Unsupported renderers simply keep their normal path.
@@ -24,7 +25,16 @@ public:
 
   bool add(PhMeshRendererComponent3d &renderer,
            const PhRender3dContext &context);
+  // The same of one that is known already.
+  bool add(const PhPlacedMesh3d &placed, const PhRender3dContext &context);
   void flush(const PhRender3dContext &context);
+
+  // Draws one that blends, at once, as which comes first is what is seen.
+  // After one with the same material only what is its own is bound; false,
+  // with nothing drawn, for one that has to draw itself.
+  bool drawNow(const PhPlacedMesh3d &placed, const PhRender3dContext &context);
+  // Something else was drawn since.
+  void forget();
 };
 
 class PH_API PhMeshRendererComponent3d : public PhComponent3d {

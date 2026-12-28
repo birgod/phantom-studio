@@ -8,6 +8,7 @@
 #include "render/PhMeshDepth.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
@@ -15,7 +16,9 @@
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <typeinfo>
 #include <unordered_map>
 #include <utility>
@@ -36,6 +39,8 @@ struct Drawn {
   bool hasMesh = false;
   bool casts = false;
   uint64_t mesh = 0; // PhObject::serial
+  std::weak_ptr<PhMesh3dResource> resource;
+  uint32_t node = 0;
   PhAABB bounds;
   uint32_t triangles = 0;
   uint64_t placed = 0; // which mesh it is, as of when, and where
@@ -68,6 +73,12 @@ struct Look {
   bool scatters = false;
   bool staysOnMesh = true;
   float reach = 0.0f;
+  // As of PhMeshRendererComponent3d.
+  bool replacesWhatIsBehind = false;
+  bool readsSceneDepth = false;
+  bool readsSceneColor = false;
+  int transparentOrder = 0;
+  PhSurfaceMaterial3dResource *only = nullptr; // PhPlacedMesh3d::material
 };
 struct LookHash {
   size_t operator()(const std::vector<const void *> &key) const {
@@ -117,6 +128,7 @@ struct PhDrawList3d::Impl {
   std::vector<uint64_t> changed;
   std::vector<std::shared_ptr<PhMaterial3dResource>> slots;
   std::vector<const void *> key;
+  std::vector<uint32_t> found; // by place in `drawn`
 
   // ---------------------------------------------------------------------------
 
@@ -159,6 +171,8 @@ struct PhDrawList3d::Impl {
     const auto *on = nodes[node].node->getComponent<PhMeshComponent3d>();
     const PhMesh3dResource *mesh = on ? on->renderMesh() : nullptr;
     each.hasMesh = mesh != nullptr;
+    each.resource = mesh ? on->mesh().shared() : nullptr;
+    each.node = node;
     each.casts = mesh && renderer.castShadows() &&
                  mesh->topology() == PhMesh3d::Topology::Triangles;
     each.bounds = {};
@@ -373,6 +387,10 @@ struct PhDrawList3d::Impl {
     look.isOpaque = look.isTransparent = look.scatters = false;
     look.staysOnMesh = true;
     look.reach = 0.0f;
+    look.replacesWhatIsBehind = false;
+    look.readsSceneDepth = look.readsSceneColor = false;
+    look.only = nullptr;
+    std::optional<int> order;
     for (const auto &slot : look.materials)
       if (const auto material = slot.lock()) {
         const bool isTransparent = material->isTransparent();
@@ -382,7 +400,21 @@ struct PhDrawList3d::Impl {
             look.scatters || (!isTransparent && material->scattersLight());
         look.staysOnMesh = look.staysOnMesh && material->staysOnMesh();
         look.reach = std::max(look.reach, material->vertexReach());
+        if (isTransparent) {
+          const int own = material->renderOrder();
+          order = std::min(order.value_or(own), own);
+          look.replacesWhatIsBehind =
+              look.replacesWhatIsBehind || material->replacesWhatIsBehind();
+          look.readsSceneDepth =
+              look.readsSceneDepth || material->readsSceneDepth();
+          look.readsSceneColor =
+              look.readsSceneColor || material->readsSceneColor();
+        }
+        if (look.materials.size() == 1)
+          look.only =
+              dynamic_cast<PhSurfaceMaterial3dResource *>(material.get());
       }
+    look.transparentOrder = order.value_or(0);
     // With no material at all, a harmless one of the opaque.
     look.isOpaque = look.isOpaque || !look.isTransparent;
   }
@@ -390,6 +422,31 @@ struct PhDrawList3d::Impl {
   // Its PhComponent3d::drawnBounds().
   PhAABB drawnBounds(const Drawn &each) const {
     return looks[each.look].staysOnMesh ? each.bounds : PhAABB{};
+  }
+
+  Shown shown(const Drawn &each) const {
+    Shown shown;
+    shown.component = each.component;
+    const auto mesh = each.isKnown ? each.resource.lock() : nullptr;
+    shown.isAsked = !mesh;
+    if (!mesh)
+      return shown;
+    const Look &look = looks[each.look];
+    shown.replacesWhatIsBehind = look.replacesWhatIsBehind;
+    shown.readsSceneDepth = look.readsSceneDepth;
+    shown.readsSceneColor = look.readsSceneColor;
+    shown.transparentOrder = look.transparentOrder;
+    shown.mesh = {mesh.get(), look.only, each.layers, look.staysOnMesh,
+                  nodes[each.node].world};
+    return shown;
+  }
+
+  std::vector<Shown> shown(const std::vector<uint32_t> &places) const {
+    std::vector<Shown> all;
+    all.reserve(places.size());
+    for (const uint32_t at : places)
+      all.push_back(shown(drawn[at]));
+    return all;
   }
 
   static bool isWanted(const Drawn &each, const Wanted &wanted) {
@@ -407,7 +464,7 @@ std::vector<PhDrawList3d::Shown> PhDrawList3d::inPass(const PhScene3d &scene,
                                                       bool onlyScattering) {
   const std::lock_guard lock(_impl->mutex);
   _impl->follow(scene);
-  std::vector<Shown> all;
+  _impl->found.clear();
   for (const Drawn &each : _impl->drawn) {
     if (!Impl::isWanted(each, wanted))
       continue;
@@ -421,23 +478,24 @@ std::vector<PhDrawList3d::Shown> PhDrawList3d::inPass(const PhScene3d &scene,
           (wanted.sides && !wanted.sides->mayShow(_impl->drawnBounds(each))))
         continue;
     }
-    all.push_back({each.component, !each.isKnown});
+    _impl->found.push_back(static_cast<uint32_t>(&each - _impl->drawn.data()));
   }
-  return all;
+  return _impl->shown(_impl->found);
 }
 
 std::vector<PhDrawList3d::Shown> PhDrawList3d::inDepth(const PhScene3d &scene,
                                                        const Wanted &wanted) {
   const std::lock_guard lock(_impl->mutex);
   _impl->follow(scene);
-  std::vector<Shown> all;
+  _impl->found.clear();
   for (const Drawn &each : _impl->drawn)
     if (Impl::isWanted(each, wanted) &&
         (!each.isKnown ||
          (each.hasMesh &&
           (!wanted.sides || wanted.sides->mayShow(_impl->drawnBounds(each))))))
-      all.push_back({each.component, !each.isKnown});
-  return all;
+      _impl->found.push_back(
+          static_cast<uint32_t>(&each - _impl->drawn.data()));
+  return _impl->shown(_impl->found);
 }
 
 std::vector<PhDrawList3d::Caster> PhDrawList3d::casters(const PhScene3d &scene,
