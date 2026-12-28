@@ -30,7 +30,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("budoux/0.11.0")
         # Linux uses the system's (engine/CMakeLists.txt says why).
         if self.settings.os != "Linux":
-            self.requires("fontconfig/2.18.4")
+            self.requires("fontconfig/2.19.0")
         else:
             # The library is the machine's, opened where a screen is captured.
             self.requires("pipewire-headers/1.4.9")
