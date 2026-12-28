@@ -117,7 +117,9 @@ struct PhGaussianSplatDraw3d::Impl {
               sampleCount ? "exe://shader/gaussian_splat.frag.spv"
                           : "exe://shader/gaussian_splat_mark.frag.spv"))
         return nullptr;
-      made->setVertexUniformBufferCount(2);
+      // The mark shader reads no fog; Metal packs storage buffers right after
+      // the uniform count.
+      made->setVertexUniformBufferCount(sampleCount ? 2 : 1);
       made->setVertexStorageBufferCount(3);
       if (!made->create() || !made->isValid())
         return nullptr;
@@ -152,13 +154,14 @@ struct PhGaussianSplatDraw3d::Impl {
   // Into the pass that is open.
   void draw(PhGpuCommandBuffer &commands, PhGpuPipeline &pipeline,
             const PhGaussianSplatResource::Draw &taken,
-            const SplatUniform &uniform, const PhFogUniform &fog) {
+            const SplatUniform &uniform, const PhFogUniform *fog) {
     commands.bindGraphicsPipeline(pipeline);
     commands.pushVertexUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
                        sizeof(uniform)));
-    commands.pushVertexUniformData(
-        1, PhByteArray(reinterpret_cast<const uint8_t *>(&fog), sizeof(fog)));
+    if (fog)
+      commands.pushVertexUniformData(
+          1, PhByteArray(reinterpret_cast<const uint8_t *>(fog), sizeof(*fog)));
     // No harmonics: the splats stand in, never read.
     PhGpuBuffer *buffers[3] = {taken.splats.get(),
                                taken.sh ? taken.sh.get() : taken.splats.get(),
@@ -255,8 +258,8 @@ void PhGaussianSplatDraw3d::draw(const PhRender3dContext &context,
   uniform.params[0] = style.scale;
   uniform.params[1] = static_cast<float>(taken.shStride);
   std::memcpy(uniform.model, model.data(), sizeof(uniform.model));
-  _impl->draw(context.commandBuffer, *pipeline, taken, uniform,
-              context.fog ? *context.fog : PhFogUniform());
+  const PhFogUniform fog = context.fog ? *context.fog : PhFogUniform();
+  _impl->draw(context.commandBuffer, *pipeline, taken, uniform, &fog);
 }
 
 void PhGaussianSplatDraw3d::drawMarks(const PhDepthRender3dContext &context,
@@ -281,7 +284,7 @@ void PhGaussianSplatDraw3d::drawMarks(const PhDepthRender3dContext &context,
   uniform.params[2] = static_cast<float>(context.mark->picture);
   uniform.params[3] = static_cast<float>(context.mark->thing);
   std::memcpy(uniform.model, model.data(), sizeof(uniform.model));
-  _impl->draw(context.commandBuffer, *pipeline, taken, uniform, PhFogUniform());
+  _impl->draw(context.commandBuffer, *pipeline, taken, uniform, nullptr);
 }
 
 void PhGaussianSplatDraw3d::prepare(PhGaussianSplatResource &splats) {
