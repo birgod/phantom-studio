@@ -14,6 +14,7 @@ class PhMaterial3dResource;
 class PhMeshComponent3d;
 class PhNode;
 class PhScene3d;
+class PhViewOccluders;
 class PhViewSides;
 enum class PhRender3dPass;
 
@@ -42,16 +43,23 @@ public:
     bool readsSceneColor = false;
     int transparentOrder = 0;
     PhPlacedMesh3d mesh; // likewise
+    float share = 0.0f;  // of the picture that it takes up, from solid()
   };
   struct Wanted {
     bool editor = false; // also what only the editor has
     uint32_t layers = 0xffffffffu;
-    const PhViewSides *sides = nullptr; // only what they may show
+    const PhViewSides *sides = nullptr;         // only what they may show
+    const PhViewOccluders *occluders = nullptr; // but not what these hide
   };
   // What draws in a pass; of the opaque one, only what scatters light when that
   // is asked for.
   std::vector<Shown> inPass(const PhScene3d &scene, PhRender3dPass pass,
                             const Wanted &wanted, bool onlyScattering = false);
+  // Solid ones that hide what is behind them (PhMaterial3dResource::isSolid),
+  // in the opaque pass: those that take up at least `share` of the picture
+  // `viewProjection` makes, the largest first.
+  std::vector<Shown> solid(const PhScene3d &scene, const Wanted &wanted,
+                           const PhMatrix4f &viewProjection, float share);
   // What draws a depth, whether it casts a shadow or not.
   std::vector<Shown> inDepth(const PhScene3d &scene, const Wanted &wanted);
 

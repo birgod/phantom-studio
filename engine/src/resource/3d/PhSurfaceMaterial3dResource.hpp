@@ -65,6 +65,8 @@ public:
   std::optional<ShadowCutout> shadowCutout() const override;
   // With the engine's own vertex shader it does.
   bool staysOnMesh() const override;
+  // With no cutoff, and drawn by a shader of the engine's own.
+  bool isSolid() const override;
   // Likewise. Light it adds counts as far as its opacity lets it.
   std::optional<Share> share() const override;
 

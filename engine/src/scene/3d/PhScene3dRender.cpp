@@ -1,5 +1,6 @@
 #include "PhEngine.hpp"
 #include "core/PhStepProfile.hpp"
+#include "core/PhViewOccluders.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
@@ -19,6 +20,7 @@
 #include "render/PhUvPicture.hpp"
 #include "render/PhViewLines.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
 #include "scene/3d/PhLightSource3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -69,6 +71,11 @@ namespace {
 float meshErrorSet() {
   const auto *settings = PhSettingsServer::section<PhGpuSettings>();
   return settings ? settings->meshError : 1.0f;
+}
+
+bool cullsHidden() {
+  const auto *settings = PhSettingsServer::section<PhGpuSettings>();
+  return !settings || settings->occlusionCulling;
 }
 
 // `tiles` is where prepareLightMaps put each projector's occlusion map. A
@@ -398,19 +405,23 @@ void eachToDraw(PhNode3d *root, bool editor, uint32_t layers,
 }
 
 // What `context`'s pass draws, in its order; `without` a node and what is under
-// it, and, with `sides`, what is past those. All of a scene from the `list` of
-// it.
+// it, and, with `sides`, what is past those or hidden by the context's
+// occluders. All of a scene from the `list` of it.
 std::vector<PhDrawList3d::Shown> drawnComponents(
     PhDrawList3d &list, PhNode3d *node, const PhRender3dContext &context,
     const PhNode3d *without = nullptr, const PhViewSides *sides = nullptr) {
   const bool editor = context.mode == PhRender3dMode::Editor;
   const bool blends = context.pass == PhRender3dPass::Transparent;
+  const PhViewOccluders *const occluders = sides ? context.occluders : nullptr;
   const auto isDrawn = [&](PhDrawList3d::Shown &each) {
     const PhComponent3d &component = *each.component;
     if (!component.drawsInPass(context.pass) ||
-        (context.onlyScattering && !component.scattersLight()) ||
-        (sides && !sides->mayShow(component.drawnBounds())))
+        (context.onlyScattering && !component.scattersLight()))
       return false;
+    if (sides)
+      if (const PhAABB bounds = component.drawnBounds();
+          !sides->mayShow(bounds) || (occluders && occluders->hides(bounds)))
+        return false;
     if (blends) {
       each.transparentOrder = component.transparentOrder();
       each.replacesWhatIsBehind = component.replacesWhatIsBehind();
@@ -421,7 +432,8 @@ std::vector<PhDrawList3d::Shown> drawnComponents(
   };
   std::vector<PhDrawList3d::Shown> drawn;
   if (const PhScene3d *scene = without ? nullptr : sceneOf(node)) {
-    drawn = list.inPass(*scene, context.pass, {editor, context.layers, sides},
+    drawn = list.inPass(*scene, context.pass,
+                        {editor, context.layers, sides, occluders},
                         context.onlyScattering);
     std::erase_if(drawn, [&](PhDrawList3d::Shown &each) {
       return each.isAsked && !isDrawn(each);
@@ -441,6 +453,63 @@ std::vector<PhDrawList3d::Shown> drawnComponents(
       return std::pair(each.transparentOrder, !each.replacesWhatIsBehind);
     });
   return drawn;
+}
+
+// What hides others in `context`'s picture, of the walls and the like in it, as
+// they are drawn; null where that is nothing.
+std::unique_ptr<const PhViewOccluders>
+occludersIn(PhDrawList3d &list, const PhScene3d &scene,
+            const PhRender3dContext &context, const PhViewSides &sides) {
+  // Of the picture, and of triangles in all: with less or more, it is quicker
+  // to draw what is behind. The finer one is, the more it has to cover: the
+  // most a mesh may have is for a fifth of the picture.
+  constexpr float kLeastShare = 0.02f;
+  constexpr float kTrianglesToAll = 5.0f * PhMesh3dResource::kMostOccluding;
+  constexpr uint32_t kMostTriangles = 2 * PhMesh3dResource::kMostOccluding;
+  auto made = std::make_unique<PhViewOccluders>(
+      context.viewProjection, context.viewportWidth, context.viewportHeight);
+  uint32_t triangles = 0;
+  const auto solid = list.solid(
+      scene, {context.mode == PhRender3dMode::Editor, context.layers, &sides},
+      context.viewProjection, kLeastShare);
+  for (const PhDrawList3d::Shown &each : solid) {
+    const PhPlacedMesh3d &placed = each.mesh;
+    const PhMatrix4f transform = context.viewProjection * placed.world;
+    const PhMesh3dResource::View view =
+        placed.mesh->viewSeen(transform, context.viewportWidth,
+                              context.viewportHeight, context.meshError);
+    const PhMesh3d &mesh = view.mesh();
+    const uint32_t own = mesh.indexCount() / 3;
+    if (own > PhMesh3dResource::kMostOccluding ||
+        static_cast<float>(own) > each.share * kTrianglesToAll ||
+        triangles + own > kMostTriangles || view.isGpuWritten() ||
+        mesh.topology() != PhMesh3d::Topology::Triangles ||
+        mesh.vertexData().empty() || mesh.indexData().empty())
+      continue;
+    std::span<const uint32_t> indices(
+        reinterpret_cast<const uint32_t *>(mesh.indexData().data()),
+        mesh.indexCount());
+    // One of several parts has several materials, or slots without any.
+    if (!mesh.subMeshes().empty()) {
+      const auto &part = mesh.subMeshes().front();
+      if (mesh.subMeshes().size() > 1 || part.materialSlotIndex != 0 ||
+          part.vertexOffset != 0 || part.firstIndex > indices.size())
+        continue;
+      indices = indices.subspan(part.firstIndex)
+                    .first(std::min<size_t>(part.indexCount,
+                                            indices.size() - part.firstIndex));
+    }
+    using Faces = PhViewOccluders::Faces;
+    made->add(mesh.vertices(), indices, placed.world,
+              placed.material->doubleSided()      ? Faces::Both
+              : placed.world.determinant() < 0.0f ? Faces::Back
+                                                  : Faces::Front);
+    triangles += own;
+  }
+  if (triangles == 0)
+    return nullptr;
+  made->draw();
+  return made->isEmpty() ? nullptr : std::move(made);
 }
 
 } // namespace
@@ -539,6 +608,7 @@ public:
     ctx.width = ctx.height = static_cast<float>(size);
     // What is off by more than that may put itself in the shade.
     ctx.meshError = std::min(meshErrorSet(), 0.5f);
+    ctx.cutsMeshes = true;
     for (const PhDepthCaster &each : casters) {
       PhComponent3d &component = *_casters[each.index].component;
       PhStepProfile::Work work(component, PhStepWork::Drawing);
@@ -1078,6 +1148,12 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     return lightingIn(layers, probeFor(_impl->frameProbes, component, layers));
   };
   const PhViewSides sides(view.viewProjection);
+  context.cutsMeshes = !view.laidOut;
+  std::unique_ptr<const PhViewOccluders> occluders;
+  if (!view.laidOut && !view.without &&
+      view.shadingMode != PhShadingMode::Wireframe && cullsHidden())
+    occluders = occludersIn(_impl->drawList, *this, context, sides);
+  context.occluders = occluders.get();
   const auto shown = [&](const PhRender3dContext &pass) {
     if (!view.laidOut)
       return drawnComponents(_impl->drawList, rootNode(), pass, view.without,
@@ -1206,6 +1282,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
           depth.width = viewport.w;
           depth.height = viewport.h;
           depth.meshError = context.meshError;
+          depth.cutsMeshes = true;
+          depth.occluders = context.occluders;
           renderDepthNode(rootNode(), depth);
         });
     lighting.occlusion = _impl->ambientOcclusion->data();
@@ -1218,6 +1296,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     scattering.projectors = nullptr;
     scattering.sampleCount = PhGpuSampleCount::Count1;
     scattering.onlyScattering = true;
+    // It comes out beside what hides it.
+    scattering.occluders = nullptr;
     scattering.viewportX = scattering.viewportY = 0.0f;
     const std::vector<PhDrawList3d::Shown> scatter = drawnComponents(
         _impl->drawList, rootNode(), scattering, view.without, &sides);
@@ -2111,12 +2191,14 @@ void PhScene3d::renderDepthNode(PhNode3d *node,
     component.renderDepth3d(context);
   };
   const auto ask = [&](PhComponent3d &component) {
-    if (sides.mayShow(component.drawnBounds()))
+    if (const PhAABB bounds = component.drawnBounds();
+        sides.mayShow(bounds) &&
+        !(context.occluders && context.occluders->hides(bounds)))
       draw(component);
   };
   if (const PhScene3d *scene = sceneOf(node)) {
-    for (const PhDrawList3d::Shown &each :
-         _impl->drawList.inDepth(*scene, {editor, context.layers, &sides}))
+    for (const PhDrawList3d::Shown &each : _impl->drawList.inDepth(
+             *scene, {editor, context.layers, &sides, context.occluders}))
       if (each.isAsked)
         ask(*each.component);
       else

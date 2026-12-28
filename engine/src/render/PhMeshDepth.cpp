@@ -207,7 +207,8 @@ void drawMeshDepth(
     const PhMatrix4f &viewProjection, const PhMatrix4f *model,
     const PhMeshPlacements *placements,
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
-    double time, bool opaqueOnly, std::optional<PhMark> mark, bool mirrored) {
+    double time, bool opaqueOnly, std::optional<PhMark> mark, bool mirrored,
+    const PhMeshCut &cut) {
   if (!mesh || mesh.mesh().topology() != PhMesh3d::Topology::Triangles)
     return;
   auto *vertices = mesh.vertexBuffer();
@@ -219,8 +220,8 @@ void drawMeshDepth(
 
   const PhMatrix4f transform = model ? viewProjection * *model : viewProjection;
   std::optional<Cut> bound; // none after a shader of its own
-  const auto draw = [&](size_t slot, uint32_t indexCount, uint32_t firstIndex,
-                        int32_t vertexOffset) {
+  const auto draw = [&](size_t subMesh, size_t slot, uint32_t indexCount,
+                        uint32_t firstIndex, int32_t vertexOffset) {
     // Cut out by the slot's material where it says so and its texture is up;
     // else solid, as before it is.
     const auto *material = materialAt(slot);
@@ -228,8 +229,11 @@ void drawMeshDepth(
     if (opaqueOnly && isSeenThrough && !mark)
       return;
     const auto drawIndexed = [&] {
-      mesh.draw(commands, indexCount, placements ? placements->count : 1,
-                firstIndex, vertexOffset);
+      cut.each(subMesh, firstIndex, indexCount,
+               [&](uint32_t first, uint32_t count) {
+                 mesh.draw(commands, count, placements ? placements->count : 1,
+                           first, vertexOffset);
+               });
     };
     auto *const ownSecond = mesh.secondTexCoordBuffer();
     const auto bindVertices = [&](const PhVertexOffset &vertices) {
@@ -348,10 +352,10 @@ void drawMeshDepth(
   // Every slot draws the whole mesh: a hole only where all of them have one
   // would need them together, so the first slot's material says.
   if (subMeshes.empty())
-    draw(0, mesh.mesh().indexCount(), 0, 0);
-  for (const auto &sub : subMeshes)
-    draw(sub.materialSlotIndex, sub.indexCount, sub.firstIndex,
-         sub.vertexOffset);
+    draw(0, 0, mesh.mesh().indexCount(), 0, 0);
+  for (size_t i = 0; i < subMeshes.size(); ++i)
+    draw(i, subMeshes[i].materialSlotIndex, subMeshes[i].indexCount,
+         subMeshes[i].firstIndex, subMeshes[i].vertexOffset);
 }
 
 } // namespace
@@ -369,9 +373,11 @@ void phDrawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
     const PhMatrix4f &viewProjection, const PhMatrix4f &model,
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
-    double time, bool opaqueOnly, std::optional<PhMark> mark) {
-  drawMeshDepth(commands, mesh, viewProjection, &model, nullptr, materialAt,
-                time, opaqueOnly, mark, model.determinant() < 0.0f);
+    double time, bool opaqueOnly, std::optional<PhMark> mark,
+    const PhMeshCut &cut) {
+  if (!cut.isNothing())
+    drawMeshDepth(commands, mesh, viewProjection, &model, nullptr, materialAt,
+                  time, opaqueOnly, mark, model.determinant() < 0.0f, cut);
 }
 
 void phDrawMeshDepth(
@@ -381,7 +387,7 @@ void phDrawMeshDepth(
     double time, bool opaqueOnly, std::optional<PhMark> mark, bool mirrored) {
   if (placements)
     drawMeshDepth(commands, mesh, viewProjection, nullptr, &placements,
-                  materialAt, time, opaqueOnly, mark, mirrored);
+                  materialAt, time, opaqueOnly, mark, mirrored, {});
 }
 
 void phCombineMeshDepth(uint64_t &signature,

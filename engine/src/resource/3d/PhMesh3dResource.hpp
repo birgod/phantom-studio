@@ -2,6 +2,7 @@
 
 #include "core/PhByteArray.hpp"
 #include "core/PhMesh3d.hpp"
+#include "core/PhMeshCut.hpp"
 #include "core/PhMeshRays.hpp"
 #include "math/PhAABB.hpp"
 #include "math/PhMatrix.hpp"
@@ -15,6 +16,7 @@
 
 class PhGpuBuffer;
 class PhGpuCommandBuffer;
+class PhViewOccluders;
 
 /**
  * @brief 3d mesh geometry resource
@@ -80,6 +82,11 @@ public:
     void draw(PhGpuCommandBuffer &commands, uint32_t indexCount,
               uint32_t instanceCount, uint32_t firstIndex = 0,
               int32_t vertexOffset = 0) const;
+    // What of it to draw by `transform`, from its own coordinates to the
+    // picture's (PhMeshCutter); all of what comes from no file. ⚠️ Not where a
+    // material moves its vertices.
+    PhMeshCut seen(const PhMatrix4f &transform,
+                   const PhViewOccluders *occluders = nullptr) const;
 
   private:
     friend class PhMesh3dResource;
@@ -89,6 +96,9 @@ public:
     PhGpuBuffer *_arguments = nullptr;
   };
   View view() const;
+  // A coarser one of at most so many triangles still has them in its mesh()
+  // when it is on the GPU, to be a PhViewOccluders'.
+  static constexpr uint32_t kMostOccluding = 10000;
   // To be drawn by `transform`, from its own coordinates to clip space, into a
   // picture that big: itself, or a coarser one that is nowhere off by more than
   // `pixels` of it (phMakeMeshLevels). Those are made in the background once

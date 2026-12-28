@@ -17,8 +17,10 @@
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <settings/PhSettingsServer.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -201,4 +203,161 @@ TEST_F(PhMeshDetail, ThePictureIsTheSame) {
   EXPECT_GT(sum, 0.0) << "it is not another mesh at all";
   EXPECT_LT(sum / (kSize * kSize), 0.002);
   EXPECT_LT(differ, kSize * kSize / 200);
+}
+
+namespace {
+
+// A scene, and its pictures.
+struct Stage {
+  static constexpr int kSize = 256;
+
+  Stage() {
+    scene.setAmbientLight(PhColor(0.2f, 0.2f, 0.2f, 1.0f));
+    auto *sun = scene.rootNode()->createChild("Sun");
+    sun->transform().setPosition({5.0f, 10.0f, -5.0f});
+    sun->transform().lookAt(PhVector3f::Zero());
+    auto light = std::make_shared<PhLightComponent3d>();
+    light->setLightType(PhLightComponent3d::LightType::Directional);
+    sun->addComponent(std::move(light));
+    eye = scene.rootNode()->createChild("Eye");
+    camera = std::make_shared<PhCameraComponent3d>();
+    camera->setPerspective(60.0f, 0.1f, 100.0f);
+    camera->setResolution({kSize, kSize});
+    eye->addComponent(camera);
+    scene.setRuntimeCamera(camera.get());
+    renderer.setSize(kSize, kSize);
+    PhSettingsServer::section<PhGpuSettings>()->meshError = 0.0f;
+  }
+  ~Stage() {
+    auto *settings = PhSettingsServer::section<PhGpuSettings>();
+    settings->meshError = 1.0f;
+    settings->occlusionCulling = true;
+  }
+
+  PhNode3d *add(std::shared_ptr<PhMesh3dResource> mesh, const PhVector3f &at,
+                const PhVector3f &scale, const PhColor &color,
+                bool isTransparent = false) {
+    auto *node = scene.rootNode()->createChild("Thing");
+    node->transform().setPosition(at);
+    node->transform().setScale(scale);
+    auto component = std::make_shared<PhMeshComponent3d>();
+    component->setMesh(PhRef<PhMesh3dResource>(std::move(mesh)));
+    node->addComponent(std::move(component));
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(color);
+    material->setTransparent(isTransparent);
+    auto look = std::make_shared<PhMeshRendererComponent3d>();
+    look->setMaterialAt(0, material);
+    node->addComponent(std::move(look));
+    return node;
+  }
+  // None where nothing can be drawn.
+  std::vector<uint8_t> picture() {
+    if (!renderer.render(scene) || !renderer.image())
+      return {};
+    const PhImage &image = *renderer.image();
+    return {image.data(),
+            image.data() + size_t(kSize) * kSize * image.bytesPerPixel()};
+  }
+
+  PhScene3d scene;
+  PhNode3d *eye = nullptr;
+  std::shared_ptr<PhCameraComponent3d> camera;
+  PhScene3dRenderer renderer;
+};
+
+// 32 thousand triangles, round a circle of a metre.
+std::shared_ptr<PhMesh3dResource> ring(bool isOfAFile) {
+  auto mesh = std::make_shared<PhMesh3dResource>();
+  auto geometry = PhPrimitiveMesh3d::makeTorusGeometry(0.5f, 0.2f, 256, 64);
+  if (isOfAFile)
+    mesh->setMeshFromOwner(std::move(geometry));
+  else
+    mesh->setMesh(std::move(geometry));
+  return mesh;
+}
+
+} // namespace
+
+// Only the parts of a large mesh that are in the picture are drawn: it is the
+// same as with all of them.
+TEST_F(PhMeshDetail, APartOfAMeshLooksAsAllOfItDoes) {
+  Stage stage;
+  std::vector<PhMeshComponent3d *> shapes;
+  for (int i = 0; i < 3; ++i)
+    shapes.push_back(stage
+                         .add(ring(true), {float(i) * 2.0f - 2.0f, 0.0f, 0.0f},
+                              {i == 2 ? -2.0f : 2.0f, 2.0f, 2.0f},
+                              PhColor(1.0f, 0.4f, 0.2f, i == 1 ? 0.5f : 1.0f),
+                              i == 1)
+                         ->getComponent<PhMeshComponent3d>());
+  const PhVector3f eyes[] = {
+      {0.0f, 0.0f, -1.6f}, {2.4f, 0.3f, -1.3f}, {-3.0f, 0.9f, -0.6f}};
+  int cut = 0;
+  for (const PhVector3f &from : eyes) {
+    stage.eye->transform().setPosition(from);
+    stage.eye->transform().lookAt({from.x() * 0.6f, 0.4f, 0.0f});
+    const auto parts = stage.picture();
+    if (parts.empty())
+      GTEST_SKIP() << "offscreen render unavailable";
+    const PhMatrix4f view = stage.camera->viewProjectionMatrix();
+    for (const auto *shape : shapes)
+      cut += !shape->mesh()
+                  ->view()
+                  .seen(view * shape->node()->worldMatrix())
+                  .isWhole();
+    for (auto *shape : shapes)
+      shape->setMesh(PhRef<PhMesh3dResource>(ring(false)));
+    EXPECT_TRUE(parts == stage.picture());
+    for (auto *shape : shapes)
+      shape->setMesh(PhRef<PhMesh3dResource>(ring(true)));
+  }
+  EXPECT_GE(cut, 3);
+}
+
+// What is behind walls is left out, and nobody sees that.
+TEST_F(PhMeshDetail, WhatIsBehindWallsIsNotMissed) {
+  Stage stage;
+  const auto cube = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 1.0f, 1.0f));
+  // Two rooms with a door between.
+  const PhColor plaster(0.8f, 0.8f, 0.7f, 1.0f);
+  stage.add(cube, {0.0f, -1.5f, 0.0f}, {20.0f, 0.1f, 20.0f}, plaster);
+  PhNode3d *const left =
+      stage.add(cube, {-3.0f, 0.0f, 3.0f}, {5.0f, 3.0f, 0.1f}, plaster);
+  stage.add(cube, {3.0f, 0.0f, 3.0f}, {5.0f, 3.0f, 0.1f}, plaster);
+  const auto small = ball(true);
+  std::vector<PhNode3d *> balls;
+  for (int i = 0; i < 48; ++i)
+    balls.push_back(stage.add(
+        small, {float(i % 8) * 0.8f - 2.8f, -0.8f, 1.0f + float(i / 8)},
+        {0.5f, 0.5f, 0.5f},
+        PhColor(0.1f * float(i % 8), 0.2f * float(i % 5), 0.6f,
+                i % 3 ? 1.0f : 0.5f),
+        i % 3 == 0));
+
+  auto *settings = PhSettingsServer::section<PhGpuSettings>();
+  const PhVector3f eyes[] = {
+      {0.0f, 0.0f, -2.0f}, {-1.5f, 0.2f, 0.5f}, {1.0f, 1.2f, -4.0f}};
+  for (const PhVector3f &from : eyes) {
+    stage.eye->transform().setPosition(from);
+    stage.eye->transform().lookAt({0.0f, -0.5f, 5.0f});
+    settings->occlusionCulling = true;
+    const auto culled = stage.picture();
+    if (culled.empty())
+      GTEST_SKIP() << "offscreen render unavailable";
+    settings->occlusionCulling = false;
+    EXPECT_TRUE(culled == stage.picture());
+  }
+
+  // It is the walls of this very picture that count.
+  settings->occlusionCulling = true;
+  stage.eye->transform().setPosition({-2.5f, 0.0f, -1.0f});
+  stage.eye->transform().lookAt({-2.5f, 0.0f, 5.0f});
+  const auto before = stage.picture();
+  left->setActive(false);
+  const auto open = stage.picture();
+  settings->occlusionCulling = false;
+  EXPECT_TRUE(open == stage.picture());
+  EXPECT_FALSE(open == before);
 }

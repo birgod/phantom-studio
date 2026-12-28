@@ -43,6 +43,21 @@ public:
     return true;
   }
 
+  // True only where all of it is within the five. False for one that is not
+  // valid.
+  bool showsAll(const PhAABB &box) const {
+    if (!box.isValid())
+      return false;
+    const Eigen::Vector3f middle =
+        (box.min.toEigen() + box.max.toEigen()) * 0.5f;
+    const Eigen::Vector3f half = (box.max.toEigen() - box.min.toEigen()) * 0.5f;
+    for (const Side &side : _sides)
+      if (side.inwards.dot(middle) + side.offset <
+          side.inwards.cwiseAbs().dot(half))
+        return false;
+    return true;
+  }
+
 private:
   struct Side {
     Eigen::Vector3f inwards = Eigen::Vector3f::Zero();

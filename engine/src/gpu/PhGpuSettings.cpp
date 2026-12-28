@@ -29,6 +29,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A model far away is drawn with fewer triangles, nowhere off by "
             "more than this many pixels. 0 draws all of its triangles.")
+      .property("occlusionCulling", &PhGpuSettings::occlusionCulling)
+      .meta(PhMeta::Description,
+            "What is hidden behind walls and other large solid things is not "
+            "drawn. The picture is the same without it, only slower where "
+            "there is much behind them.")
       .property("compressTextures", &PhGpuSettings::compressTextures)
       .meta(PhMeta::Description,
             "The editor has the textures of models compressed for the GPU, as "

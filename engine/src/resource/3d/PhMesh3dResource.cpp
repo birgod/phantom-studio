@@ -44,8 +44,10 @@ struct PhMesh3dResource::Geometry {
   std::vector<Level> levels;
   std::atomic<bool> hasLevels{false};
   std::atomic<bool> isAskedForLevels{false};
-  // It is one of those: nothing reads it but the GPU.
+  // It is one of those: nothing reads it but the GPU, unless it is small.
   bool isLevel = false;
+  // Of what a file holds; made before anyone else has this.
+  std::unique_ptr<const PhMeshCutter> parts;
   // Where they are kept on the disk (phMeshLevelsKey); asked for before anyone
   // else has this.
   std::string levelsKey;
@@ -73,7 +75,7 @@ struct PhMesh3dResource::Geometry {
   size_t bytes() const {
     size_t sum = mesh->vertexData().size() + mesh->indexData().size() +
                  mesh->secondTexCoords().size() * sizeof(PhVector2f) +
-                 raysBytes;
+                 raysBytes + (parts ? parts->bytes() : 0);
     if (hasLevels)
       for (const Level &level : levels)
         sum += level.geometry->bytes();
@@ -138,7 +140,7 @@ struct PhMesh3dResource::Geometry {
       secondTexCoordBuffer = std::move(buffer);
     }
     gpuReady = true;
-    if (isLevel) {
+    if (isLevel && mesh->indexCount() > kMostOccluding * 3) {
       mesh->setVertexData({}, mesh->vertexCount());
       mesh->setIndexData({}, mesh->indexCount());
     }
@@ -157,6 +159,7 @@ struct PhMesh3dResource::Geometry {
       auto own = std::make_shared<Geometry>();
       own->mesh = std::move(level.mesh);
       own->isLevel = true;
+      own->parts = PhMeshCutter::of(*own->mesh);
       levels.push_back({std::move(own), level.error});
     }
     hasLevels = true;
@@ -245,6 +248,13 @@ void PhMesh3dResource::View::draw(PhGpuCommandBuffer &commands,
   else
     commands.drawIndexed(indexCount, instanceCount, firstIndex, vertexOffset,
                          0);
+}
+
+PhMeshCut PhMesh3dResource::View::seen(const PhMatrix4f &transform,
+                                       const PhViewOccluders *occluders) const {
+  return _geometry && _geometry->parts && !isGpuWritten()
+             ? _geometry->parts->seen(transform, occluders)
+             : PhMeshCut();
 }
 
 PhGpuBuffer *PhMesh3dResource::View::vertexBuffer() const {
@@ -440,6 +450,7 @@ void PhMesh3dResource::setMeshFromOwner(std::shared_ptr<PhMesh3d> mesh) {
   auto next = std::make_shared<Geometry>();
   next->mesh = mesh ? std::move(mesh) : std::make_shared<PhMesh3d>();
   next->gpuWritable = _impl->gpuWritable;
+  next->parts = PhMeshCutter::of(*next->mesh);
   next->readLevels();
   setGeometry(std::move(next));
   _impl->fromOwner = true;

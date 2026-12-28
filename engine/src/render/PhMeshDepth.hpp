@@ -25,12 +25,14 @@ PH_API void phLeaveMark(PhGpuGraphicsPipelineDesc &pipeline);
 // that moves them
 // at `time` (vertexOffset). Lines occlude nothing. `opaqueOnly` leaves out what
 // is seen through; with a `mark` that is there by its share, all of a point
-// where its material does not say how much (PhMaterial3dResource::share).
+// where its material does not say how much (PhMaterial3dResource::share). `cut`
+// is what of the mesh is drawn.
 PH_API void phDrawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
     const PhMatrix4f &viewProjection, const PhMatrix4f &model,
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
-    double time, bool opaqueOnly = false, std::optional<PhMark> mark = {});
+    double time, bool opaqueOnly = false, std::optional<PhMark> mark = {},
+    const PhMeshCut &cut = {});
 
 // All the copies `placements` says at once; `mirrored` as phDrawPlacedMesh has
 // it.

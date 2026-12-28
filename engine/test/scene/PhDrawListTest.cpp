@@ -1,5 +1,6 @@
 #include <PhEngine.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
+#include <core/PhViewOccluders.hpp>
 #include <math/PhViewSides.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhSurfaceMaterial3dResource.hpp>
@@ -371,6 +372,57 @@ TEST_F(PhDrawListTest, WhatIsNotAsItsMeshIsAskedItself) {
   one->removeComponent(smooth.get());
   expectSame("and gone");
   EXPECT_TRUE(list.others(scene).empty());
+}
+
+TEST_F(PhDrawListTest, WhatIsHiddenIsLeftOut) {
+  PhMatrix4f view = PhMatrix4f::Zero(); // 10 to each side, and 100 along z
+  view(0, 0) = view(1, 1) = 0.1f;
+  view(2, 2) = 0.01f;
+  view(3, 3) = 1.0f;
+  one->transform().setPosition(PhVector3f(0.0f, 0.0f, 20.0f));
+  two->transform().setPosition(PhVector3f(0.0f, 0.0f, 10.0f));
+  two->transform().setScale(PhVector3f(16.0f, 16.0f, 1.0f));
+  PhDrawList3d::Wanted wanted;
+  const auto solid = [&](float share) {
+    Components all;
+    for (const auto &each : list.solid(scene, wanted, view, share))
+      all.push_back(each.component);
+    return all;
+  };
+  // The largest first; `under` is a sixteen hundredth of the picture.
+  EXPECT_EQ(solid(0.0f), (Components{&rendererOf(two), &rendererOf(one),
+                                     &rendererOf(under)}));
+  EXPECT_EQ(solid(0.02f), (Components{&rendererOf(two)}));
+  plain->transparent = true;
+  EXPECT_TRUE(solid(0.0f).empty());
+  plain->transparent = false;
+  plain->setAlphaCutoff(0.5f);
+  EXPECT_TRUE(solid(0.0f).empty()) << "it has holes";
+  plain->setAlphaCutoff(0.0f);
+  plain->bends = true;
+  EXPECT_TRUE(solid(0.0f).empty());
+  plain->bends = false;
+
+  PhViewOccluders occluders(view, 640.0f, 360.0f);
+  const auto &wall = *shared->mesh();
+  occluders.add(wall.vertices(),
+                {reinterpret_cast<const uint32_t *>(wall.indexData().data()),
+                 wall.indexCount()},
+                two->worldMatrix(), PhViewOccluders::Faces::Both);
+  occluders.draw();
+  wanted.occluders = &occluders;
+  const auto all = [](const PhComponent3d &) { return true; };
+  const auto drawn = [&] {
+    return taken(list.inPass(scene, PhRender3dPass::Opaque, wanted), all);
+  };
+  EXPECT_EQ(drawn(), (Components{&rendererOf(two)}));
+  EXPECT_EQ(taken(list.inDepth(scene, wanted), all), drawn());
+  one->transform().setPosition(PhVector3f(9.0f, 0.0f, 20.0f));
+  EXPECT_EQ(drawn().size(), 3u);
+  // It may go anywhere.
+  one->transform().setPosition(PhVector3f(0.0f, 0.0f, 20.0f));
+  plain->bends = true;
+  EXPECT_EQ(drawn().size(), 3u);
 }
 
 TEST_F(PhDrawListTest, AShadowIsAnotherOnlyWhereSomethingIs) {

@@ -163,6 +163,10 @@ public:
   // can go without it. ⚠️ Not for one that moves the vertices: how far it says
   // it does is its author's guess.
   virtual bool staysOnMesh() const { return false; }
+  // Whether nothing can be seen through a mesh drawn with it: no holes, and
+  // every triangle of it is there, but for those facing away of one that is not
+  // double-sided. What is behind may then be left out (PhViewOccluders).
+  virtual bool isSolid() const { return false; }
 
   // Whether a texture it samples changes on its own clock (PhTextureResource::
   // isLive: a video, a render texture another scene draws), so a scene showing

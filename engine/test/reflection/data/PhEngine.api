@@ -788,6 +788,7 @@ type Gpu.GpuSettings : Settings
   property compressTextures: bool
   property meshError: float
   property msaa: MsaaMode
+  property occlusionCulling: bool
 type Gpu.GpuShader
   constructor()
   method destroy() -> void

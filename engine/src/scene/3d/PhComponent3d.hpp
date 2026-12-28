@@ -25,6 +25,7 @@ class PhPrimitiveBatch;
 class PhGpuSampler;
 class PhGpuTexture;
 class PhMeshRenderBatch3d;
+class PhViewOccluders;
 struct PhFogUniform;
 struct PhMotionView;
 
@@ -88,6 +89,9 @@ struct PhDepthRender3dContext {
   float height = 0.0f;
   // PhRender3dContext::meshError
   float meshError = 0.0f;
+  // As of PhRender3dContext.
+  bool cutsMeshes = false;
+  const PhViewOccluders *occluders = nullptr;
   // To tell the things of a view apart (PhViewPasses::mark): what stops no
   // light is in it as well, and what is seen through if it says so
   // (PhComponent3d::isMarkedSeenThrough), as shader/mark_share.hlsli has it.
@@ -173,6 +177,12 @@ struct PhRender3dContext {
   // drawn in its place (PhMesh3dResource::viewSeen); 0 draws each as it is. The
   // same in all that is drawn of a view, or the depths would not agree.
   float meshError = 0.0f;
+
+  // Of a large mesh only the parts that may be in the picture are drawn
+  // (PhMesh3dResource::View::seen).
+  bool cutsMeshes = false;
+  // What hides others in it, for them to be left out; null where nothing does.
+  const PhViewOccluders *occluders = nullptr;
 
   // PhMaterialRenderContext::viewport.
   PhVector4f viewport() const {

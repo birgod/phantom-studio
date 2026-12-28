@@ -294,6 +294,14 @@ bool PhSurfaceMaterial3dResource::staysOnMesh() const {
          vertices == kObjectVertexShader;
 }
 
+bool PhSurfaceMaterial3dResource::isSolid() const {
+  // One of a plugin may leave out what it likes.
+  return !isTransparent() && alphaCutoff() <= 0.0f && staysOnMesh() &&
+         !cullsFrontFaces() &&
+         std::string_view(fragmentShaderName()).find("://") ==
+             std::string_view::npos;
+}
+
 std::optional<PhMaterial3dResource::Share>
 PhSurfaceMaterial3dResource::share() const {
   auto source = alphaSource();

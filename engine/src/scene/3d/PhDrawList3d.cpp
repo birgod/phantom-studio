@@ -3,6 +3,7 @@
 #include "core/PhHash.hpp"
 #include "core/PhObjectChanges.hpp"
 #include "core/PhRef.hpp"
+#include "core/PhViewOccluders.hpp"
 #include "math/PhMatrix.hpp"
 #include "math/PhViewSides.hpp"
 #include "render/PhMeshDepth.hpp"
@@ -16,6 +17,8 @@
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 
 #include <algorithm>
+#include <functional>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -72,6 +75,7 @@ struct Look {
   bool isTransparent = false;
   bool scatters = false;
   bool staysOnMesh = true;
+  bool isSolid = false; // the only one is
   float reach = 0.0f;
   // As of PhMeshRendererComponent3d.
   bool replacesWhatIsBehind = false;
@@ -92,6 +96,26 @@ struct LookHash {
 // A script may do anything in place of what is known here.
 template <typename T> bool isJust(const PhObject &object) {
   return typeid(object) == typeid(T) && !object.script();
+}
+
+// How much of the picture `box` takes up at most, by its corners.
+float shareOf(const PhAABB &box, const PhMatrix4f &viewProjection) {
+  float left = std::numeric_limits<float>::infinity(), low = left;
+  float right = -left, high = -left;
+  for (int corner = 0; corner < 8; ++corner) {
+    const auto at = viewProjection *
+                    PhVector4f((corner & 1) ? box.max.x() : box.min.x(),
+                               (corner & 2) ? box.max.y() : box.min.y(),
+                               (corner & 4) ? box.max.z() : box.min.z(), 1.0f);
+    if (!(at(3) > 1e-6f) || at(2) < 0.0f)
+      return 1.0f;
+    left = std::min(left, at(0) / at(3));
+    right = std::max(right, at(0) / at(3));
+    low = std::min(low, at(1) / at(3));
+    high = std::max(high, at(1) / at(3));
+  }
+  return std::max(std::min(right, 1.0f) - std::max(left, -1.0f), 0.0f) *
+         std::max(std::min(high, 1.0f) - std::max(low, -1.0f), 0.0f) * 0.25f;
 }
 
 } // namespace
@@ -389,6 +413,7 @@ struct PhDrawList3d::Impl {
     look.reach = 0.0f;
     look.replacesWhatIsBehind = false;
     look.readsSceneDepth = look.readsSceneColor = false;
+    look.isSolid = false;
     look.only = nullptr;
     std::optional<int> order;
     for (const auto &slot : look.materials)
@@ -410,9 +435,11 @@ struct PhDrawList3d::Impl {
           look.readsSceneColor =
               look.readsSceneColor || material->readsSceneColor();
         }
-        if (look.materials.size() == 1)
+        if (look.materials.size() == 1) {
           look.only =
               dynamic_cast<PhSurfaceMaterial3dResource *>(material.get());
+          look.isSolid = look.only && look.staysOnMesh && material->isSolid();
+        }
       }
     look.transparentOrder = order.value_or(0);
     // With no material at all, a harmless one of the opaque.
@@ -453,6 +480,12 @@ struct PhDrawList3d::Impl {
     return (each.layers & wanted.layers) &&
            (wanted.editor || !each.isEditorOnly);
   }
+  // Of a known one, whether anything of it can be in the picture.
+  bool mayShow(const Drawn &each, const Wanted &wanted) const {
+    const PhAABB bounds = drawnBounds(each);
+    return (!wanted.sides || wanted.sides->mayShow(bounds)) &&
+           !(wanted.occluders && wanted.occluders->hides(bounds));
+  }
 };
 
 PhDrawList3d::PhDrawList3d() : _impl(std::make_unique<Impl>()) {}
@@ -474,8 +507,7 @@ std::vector<PhDrawList3d::Shown> PhDrawList3d::inPass(const PhScene3d &scene,
                         : pass == PhRender3dPass::Overlay   ? false
                         : onlyScattering                    ? look.scatters
                                                             : look.isOpaque;
-      if (!each.hasMesh || !isIn ||
-          (wanted.sides && !wanted.sides->mayShow(_impl->drawnBounds(each))))
+      if (!each.hasMesh || !isIn || !_impl->mayShow(each, wanted))
         continue;
     }
     _impl->found.push_back(static_cast<uint32_t>(&each - _impl->drawn.data()));
@@ -490,12 +522,35 @@ std::vector<PhDrawList3d::Shown> PhDrawList3d::inDepth(const PhScene3d &scene,
   _impl->found.clear();
   for (const Drawn &each : _impl->drawn)
     if (Impl::isWanted(each, wanted) &&
-        (!each.isKnown ||
-         (each.hasMesh &&
-          (!wanted.sides || wanted.sides->mayShow(_impl->drawnBounds(each))))))
+        (!each.isKnown || (each.hasMesh && _impl->mayShow(each, wanted))))
       _impl->found.push_back(
           static_cast<uint32_t>(&each - _impl->drawn.data()));
   return _impl->shown(_impl->found);
+}
+
+std::vector<PhDrawList3d::Shown>
+PhDrawList3d::solid(const PhScene3d &scene, const Wanted &wanted,
+                    const PhMatrix4f &viewProjection, float share) {
+  const std::lock_guard lock(_impl->mutex);
+  _impl->follow(scene);
+  std::vector<std::pair<float, uint32_t>> found;
+  for (const Drawn &each : _impl->drawn)
+    if (each.isKnown && each.hasMesh && _impl->looks[each.look].isSolid &&
+        each.bounds.isValid() && Impl::isWanted(each, wanted) &&
+        _impl->mayShow(each, wanted))
+      if (const float own = shareOf(each.bounds, viewProjection); own >= share)
+        found.emplace_back(own,
+                           static_cast<uint32_t>(&each - _impl->drawn.data()));
+  std::ranges::stable_sort(found, std::greater{},
+                           &std::pair<float, uint32_t>::first);
+  _impl->found.clear();
+  for (const auto &[own, at] : found)
+    _impl->found.push_back(at);
+  auto all = _impl->shown(_impl->found);
+  for (size_t i = 0; i < all.size(); ++i)
+    all[i].share = found[i].first;
+  std::erase_if(all, [](const Shown &each) { return each.isAsked; });
+  return all;
 }
 
 std::vector<PhDrawList3d::Caster> PhDrawList3d::casters(const PhScene3d &scene,

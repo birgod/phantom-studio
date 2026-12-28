@@ -366,6 +366,15 @@ PhMesh3dResource::View viewSeenOf(const PhMesh3dResource &mesh,
              : mesh.view();
 }
 
+// Of `Context`, what a mesh drawn by `transform` has in the picture.
+template <typename Context>
+PhMeshCut cutOf(const PhMesh3dResource::View &view, bool staysOnMesh,
+                const PhMatrix4f &transform, const Context &context) {
+  return context.cutsMeshes && staysOnMesh
+             ? view.seen(transform, context.occluders)
+             : PhMeshCut();
+}
+
 } // namespace
 
 struct PhMeshRendererComponent3d::Impl {
@@ -465,6 +474,12 @@ struct PhMeshRenderBatch3d::Impl {
     // and the lights stay bound then.
     size_t with = 0;
     std::vector<PhMatrix4f> modelMatrices;
+    // And those of which only a part is drawn, one by one.
+    struct Cut {
+      PhMatrix4f modelMatrix;
+      PhMeshCut cut;
+    };
+    std::vector<Cut> cuts;
   };
   struct Bound {
     const PhSurfaceMaterial3dResource *material = nullptr;
@@ -491,13 +506,13 @@ struct PhMeshRenderBatch3d::Impl {
     return context;
   }
 
-  static Bound boundBy(const Group &group) {
+  static Bound boundBy(const Group &group, bool isInstanced) {
     return {group.key.material,
             group.key.lighting,
             group.key.mirrored,
             group.view.mesh().topology(),
             group.view.secondTexCoordBuffer() != nullptr,
-            group.modelMatrices.size() > 1};
+            isInstanced};
   }
 
   std::vector<Group> groups;
@@ -533,19 +548,27 @@ bool PhMeshRenderBatch3d::add(const PhPlacedMesh3d &placed,
       !material || material->isTransparent())
     return false;
   const PhMatrix4f &world = placed.world;
+  const PhMatrix4f transform = context.viewProjection * world;
   PhMesh3dResource::View view = viewSeenOf(
-      *placed.mesh, placed.staysOnMesh, context.viewProjection * world,
-      context.viewportWidth, context.viewportHeight, context.meshError);
+      *placed.mesh, placed.staysOnMesh, transform, context.viewportWidth,
+      context.viewportHeight, context.meshError);
   const auto part = Impl::wholeOf(view.mesh());
   if (!part)
     return false;
+  PhMeshCut cut = cutOf(view, placed.staysOnMesh, transform, context);
+  if (cut.isNothing())
+    return true;
 
   const Impl::Key key{view.shape(), material, world.determinant() < 0.0f,
                       context.lighting};
   auto [group, inserted] = _impl->groupByKey.emplace(key, _impl->groups.size());
   if (inserted)
-    _impl->groups.push_back({key, std::move(view), *part, 0, {}});
-  _impl->groups[group->second].modelMatrices.push_back(world);
+    _impl->groups.push_back({key, std::move(view), *part, 0, {}, {}});
+  Impl::Group &into = _impl->groups[group->second];
+  if (cut.isWhole())
+    into.modelMatrices.push_back(world);
+  else
+    into.cuts.push_back({world, std::move(cut)});
   return true;
 }
 
@@ -577,11 +600,11 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
     materialContext.mirrored = group.key.mirrored;
     materialContext.lighting = group.key.lighting;
     const auto &[indexCount, firstIndex, vertexOffset] = group.part;
-    const Impl::Bound asked = Impl::boundBy(group);
-    if (!asked.isInstanced) {
-      materialContext.modelMatrix = group.modelMatrices.front();
-      materialContext.mvp =
-          context.viewProjection * group.modelMatrices.front();
+    const auto drawOne = [&](const PhMatrix4f &modelMatrix,
+                             const PhMeshCut &cut) {
+      const Impl::Bound asked = Impl::boundBy(group, false);
+      materialContext.modelMatrix = modelMatrix;
+      materialContext.mvp = context.viewProjection * modelMatrix;
       if (bound == asked)
         material->bindNext(context.commandBuffer, materialContext);
       else if (material->bind(context.commandBuffer, materialContext))
@@ -589,10 +612,19 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
       else
         bound.reset();
       if (bound)
-        context.commandBuffer.drawIndexed(indexCount, 1, firstIndex,
-                                          vertexOffset, 0);
+        cut.each(0, group.part.firstIndex, group.part.indexCount,
+                 [&](uint32_t first, uint32_t count) {
+                   context.commandBuffer.drawIndexed(
+                       count, 1, first, group.part.vertexOffset, 0);
+                 });
+    };
+    for (const Impl::Group::Cut &each : group.cuts)
+      drawOne(each.modelMatrix, each.cut);
+    if (group.modelMatrices.size() == 1)
+      drawOne(group.modelMatrices.front(), {});
+    if (group.modelMatrices.size() <= 1)
       continue;
-    }
+    const Impl::Bound asked = Impl::boundBy(group, true);
     for (size_t first = 0; first < group.modelMatrices.size();
          first += PhSurfaceMaterial3dResource::MaxInstancesPerDraw) {
       const size_t count =
@@ -639,6 +671,10 @@ bool PhMeshRenderBatch3d::drawNow(const PhPlacedMesh3d &placed,
   const auto part = Impl::wholeOf(view.mesh());
   if (!part)
     return false;
+  const PhMeshCut cut =
+      cutOf(view, placed.staysOnMesh, materialContext.mvp, context);
+  if (cut.isNothing())
+    return true;
   auto *vertices = view.vertexBuffer();
   auto *indices = view.indexBuffer();
   if (!vertices || !indices)
@@ -662,8 +698,11 @@ bool PhMeshRenderBatch3d::drawNow(const PhPlacedMesh3d &placed,
   else
     _impl->bound.reset();
   if (_impl->bound)
-    context.commandBuffer.drawIndexed(part->indexCount, 1, part->firstIndex,
-                                      part->vertexOffset, 0);
+    cut.each(0, part->firstIndex, part->indexCount,
+             [&](uint32_t first, uint32_t count) {
+               context.commandBuffer.drawIndexed(count, 1, first,
+                                                 part->vertexOffset, 0);
+             });
   return true;
 }
 
@@ -757,6 +796,9 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
       _impl->viewSeen(*mesh, ctx.mvp, context.viewportWidth,
                       context.viewportHeight, context.meshError);
   const PhMesh3d &geometry = view.mesh();
+  const PhMeshCut cut = cutOf(view, _impl->staysOnMesh(), ctx.mvp, context);
+  if (cut.isNothing())
+    return;
 
   ctx.modelMatrix = modelMatrix;
   ctx.viewProjection = context.viewProjection;
@@ -797,6 +839,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   // with its slot's material.
   struct Draw {
     PhMaterial3dResource *material = nullptr;
+    size_t subMesh = 0;
     uint32_t indexCount = 0;
     uint32_t firstIndex = 0;
     int32_t vertexOffset = 0;
@@ -806,12 +849,13 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   if (subMeshes.empty()) {
     for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
       if (auto *mat = _impl->drawnAt(slot); matchesPass(mat))
-        draws.push_back({mat, geometry.indexCount(), 0, 0});
+        draws.push_back({mat, 0, geometry.indexCount(), 0, 0});
   } else {
-    for (const auto &sub : subMeshes)
-      if (auto *mat = _impl->drawnAt(sub.materialSlotIndex); matchesPass(mat))
-        draws.push_back(
-            {mat, sub.indexCount, sub.firstIndex, sub.vertexOffset});
+    for (size_t i = 0; i < subMeshes.size(); ++i)
+      if (auto *mat = _impl->drawnAt(subMeshes[i].materialSlotIndex);
+          matchesPass(mat))
+        draws.push_back({mat, i, subMeshes[i].indexCount,
+                         subMeshes[i].firstIndex, subMeshes[i].vertexOffset});
   }
   if (wantTransparent)
     std::ranges::stable_sort(draws, {}, [](const Draw &draw) {
@@ -823,8 +867,10 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
     // an indexed draw with no pipeline bound.
     if (!draw.material->bind(commandBuffer, ctx))
       continue;
-    commandBuffer.drawIndexed(draw.indexCount, 1, draw.firstIndex,
-                              draw.vertexOffset, 0);
+    cut.each(draw.subMesh, draw.firstIndex, draw.indexCount,
+             [&](uint32_t first, uint32_t count) {
+               commandBuffer.drawIndexed(count, 1, first, draw.vertexOffset, 0);
+             });
   }
 
   // Projector overlays composite onto the opaque surfaces only; a translucent
@@ -852,6 +898,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   // The mesh as it was drawn above: where a slot's material moves its vertices
   // the picture falls on them there, or it would be behind them.
   struct Part {
+    size_t subMesh = 0;
     uint32_t indexCount = 0;
     uint32_t firstIndex = 0;
     int32_t vertexOffset = 0;
@@ -863,10 +910,11 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
     return material ? material->vertexOffset(ctx.time) : nullptr;
   };
   if (subMeshes.empty())
-    parts.push_back({geometry.indexCount(), 0, 0, offsetAt(0)});
-  for (const auto &sub : subMeshes)
-    parts.push_back({sub.indexCount, sub.firstIndex, sub.vertexOffset,
-                     offsetAt(sub.materialSlotIndex)});
+    parts.push_back({0, geometry.indexCount(), 0, 0, offsetAt(0)});
+  for (size_t i = 0; i < subMeshes.size(); ++i)
+    parts.push_back({i, subMeshes[i].indexCount, subMeshes[i].firstIndex,
+                     subMeshes[i].vertexOffset,
+                     offsetAt(subMeshes[i].materialSlotIndex)});
 
   // One pass shades a whole batch, so the mesh is drawn once for every
   // MAX_PROJECTORS projectors instead of once per projector. Batches composite
@@ -891,8 +939,11 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
         ready = bindProjectorBatch(commandBuffer, ctx, batch, *bound);
       }
       if (ready)
-        commandBuffer.drawIndexed(part.indexCount, 1, part.firstIndex,
-                                  part.vertexOffset, 0);
+        cut.each(part.subMesh, part.firstIndex, part.indexCount,
+                 [&](uint32_t first, uint32_t count) {
+                   commandBuffer.drawIndexed(count, 1, first, part.vertexOffset,
+                                             0);
+                 });
     }
   }
 }
@@ -1026,13 +1077,14 @@ void PhMeshRendererComponent3d::renderDepth3d(
   if (PhMesh3dResource *mesh = _impl->resolveMesh(*this)) {
     const PhMatrix4f world =
         node() ? node()->worldMatrix() : PhMatrix4f::Identity();
+    const PhMatrix4f transform = context.viewProjection * world;
+    const PhMesh3dResource::View view = _impl->viewSeen(
+        *mesh, transform, context.width, context.height, context.meshError);
     phDrawMeshDepth(
-        context.commandBuffer,
-        _impl->viewSeen(*mesh, context.viewProjection * world, context.width,
-                        context.height, context.meshError),
-        context.viewProjection, world,
+        context.commandBuffer, view, context.viewProjection, world,
         [&](size_t slot) { return _impl->drawnAt(slot); }, context.time,
-        context.forView, context.mark);
+        context.forView, context.mark,
+        cutOf(view, _impl->staysOnMesh(), transform, context));
   }
 }
 
