@@ -22,7 +22,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("libpng/1.6.59")
         self.requires("libwebp/1.6.0")
         self.requires("openexr/3.5.5")
-        self.requires("libyuv/1999")
+        self.requires("libyuv/2000")
         self.requires("freetype/2.15.0")
         self.requires("harfbuzz/15.2.0")
         self.requires("sheenbidi/3.1.0")
