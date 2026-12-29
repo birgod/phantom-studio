@@ -42,3 +42,4 @@ PhMidiDevice\.ItsTimecodeCanBeChased
 PhShowPlayingTest\.WhatCountsFromTheBeginningOfASceneCountsFromItThere
 PhSensorLooperTest\.AGraphLoopsAValueForAsLongAsItWasHeld
 PhSensorRecordingAssets\.TouchesGoRoundAndAreLetGoOfEachTime
+PhShowGroupTest\.WhatTheLeaderPlaysIsKnownToAll
