@@ -42,7 +42,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("ufbx/0.23.1")
         self.requires("tinygltf/3.1.0")
         self.requires("meshoptimizer/1.3")
-        self.requires("manifold/3.5.1")
+        self.requires("manifold/4.0.0")
         # What makes and reads the blocks a GPU keeps pictures in.
         self.requires("bc7enc_rdo/cci.20260730")
         self.requires("convection-kernels/cci.20220622")
