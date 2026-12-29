@@ -121,6 +121,15 @@ PhShowCondition conditionFrom(Reader &reader) {
 constexpr uint8_t kLoops = 0x10;
 constexpr uint8_t kConducted = 0x20;
 constexpr size_t kHeadSize = 8 + 1 + 4 + 8 + 8;
+// Header: magic, kind, id, number, path length and text, state, run, atNs,
+// age, part, count.
+constexpr size_t kPlayHeaderRoom =
+    kMagic.size() + 1 + 8 + 4 + 2 + kLongestPath + 1 + 8 + 8 + 8 + 1 + 1;
+constexpr size_t kLeastHeadsPerPacket =
+    (kMostPacket - kSignature - kPlayHeaderRoom) / kHeadSize;
+constexpr size_t kMostPlayParts =
+    (kMostHeads + kLeastHeadsPerPacket - 1) / kLeastHeadsPerPacket;
+static_assert(kMostPlayParts <= 64);
 
 void write(PhShowWriter &packet, const PhShowPlayhead &head) {
   packet.number(head.key)
@@ -215,6 +224,7 @@ struct PhShowGroup::Impl {
     size_t again = 0;      // how often it was said since it changed
     int64_t nextNs = 0;    // when it is to be said again
     uint32_t number = 0;   // of what was last heard
+    uint64_t parts = 0;    // of that number, already heard
     int64_t heardNs = 0;   // and when
     std::map<uint64_t, std::pair<PhShowPlayhead, int64_t>> heads;
   };
@@ -536,12 +546,16 @@ void PhShowGroup::Impl::tellWhatPlays() {
       one.said = one.scene;
       const PhShowScene &scene = one.scene;
       // As many at a time as go into one packet, each of which stands alone.
+      // All parts of one send share a number so reordering cannot drop them.
+      const uint32_t number = ++said;
+      size_t part = 0;
       size_t next = 0;
       do {
         PhShowWriter packet = begun(Kind::Play);
-        packet.number(id).number(++said).text(scene.path);
+        packet.number(id).number(number).text(scene.path);
         packet.number(static_cast<uint8_t>(scene.state)).number(scene.run);
         packet.number(scene.atNs).number(scene.age);
+        packet.number(static_cast<uint8_t>(part++));
         const size_t room =
             (kMostPacket - kSignature - 1 - packet.size()) / kHeadSize;
         const size_t count = std::min(room, scene.heads.size() - next);
@@ -644,6 +658,7 @@ void PhShowGroup::Impl::hearWhatPlays(Reader &reader, int64_t gotNs) {
   scene.run = reader.number<uint64_t>();
   scene.atNs = reader.number<int64_t>();
   scene.age = reader.number<double>();
+  const size_t part = reader.number<uint8_t>();
   for (size_t left = reader.number<uint8_t>(); left > 0; --left) {
     const auto head = headFrom(reader);
     if (!head)
@@ -651,7 +666,8 @@ void PhShowGroup::Impl::hearWhatPlays(Reader &reader, int64_t gotNs) {
     scene.heads.push_back(*head);
   }
   if (!reader.isWhole() || !std::isfinite(scene.age) ||
-      state > static_cast<uint8_t>(PhShowScene::State::Closed))
+      state > static_cast<uint8_t>(PhShowScene::State::Closed) ||
+      part >= kMostPlayParts)
     return;
   scene.state = static_cast<PhShowScene::State>(state);
 
@@ -661,10 +677,17 @@ void PhShowGroup::Impl::hearWhatPlays(Reader &reader, int64_t gotNs) {
   if (!playing.contains(scene.key) && playing.size() >= kMostScenes)
     return;
   Playing &one = playing[scene.key];
-  // Packets may overtake each other, and somebody may have kept one.
-  if (one.heardNs != 0 && static_cast<int32_t>(number - one.number) <= 0)
+  const int32_t order = static_cast<int32_t>(number - one.number);
+  const uint64_t bit = uint64_t{1} << part;
+  // Packets of one snapshot may overtake each other; older snapshots and
+  // repeated parts are dropped.
+  if (one.heardNs != 0 && (order < 0 || (order == 0 && (one.parts & bit))))
     return;
-  one.number = number;
+  if (one.heardNs == 0 || order > 0) {
+    one.number = number;
+    one.parts = 0;
+  }
+  one.parts |= bit;
   one.heardNs = gotNs;
   if (one.scene.run != scene.run)
     one.heads.clear();
@@ -910,8 +933,12 @@ void PhShowGroup::publish(const PhShowScene &scene) {
   const auto found = _impl->playing.find(scene.key);
   if (found == _impl->playing.end()) {
     if (scene.state != PhShowScene::State::Closed &&
-        _impl->playing.size() < kMostScenes)
-      _impl->playing[scene.key].scene = scene;
+        _impl->playing.size() < kMostScenes) {
+      Impl::Playing &added = _impl->playing[scene.key];
+      added.scene = scene;
+      if (added.scene.heads.size() > kMostHeads)
+        added.scene.heads.resize(kMostHeads);
+    }
     return;
   }
   Impl::Playing &one = found->second;

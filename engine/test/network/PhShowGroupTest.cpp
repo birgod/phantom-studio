@@ -370,6 +370,91 @@ TEST_F(PhShowGroupTest, WhatTheLeaderPlaysIsKnownToAll) {
   EXPECT_TRUE(waitFor([&] { return left->scenes().empty(); }));
 }
 
+TEST_F(PhShowGroupTest, PartsOfOnePlaySnapshotOutOfOrderAreAllKept) {
+  const auto leads = clockOf(5'000 * kSecond);
+  auto leader = make(PhShowRole::Leader, "Stage", leads);
+
+  // Delivers the first Play snapshot in reverse packet order once a repeat
+  // arrives, and drops every repeat so reordering alone must succeed.
+  PhUdpSocket socket;
+  ASSERT_TRUE(socket.bind(PhEndpoint(PhIpAddress::loopback(), 0)));
+  socket.setBlocking(false);
+  const int relayPort = socket.localEndpoint().port();
+  const PhEndpoint to(PhIpAddress::loopback(), static_cast<uint16_t>(port));
+  std::atomic<size_t> sentParts{0};
+  std::jthread relay([&](std::stop_token stop) {
+    std::vector<char> buffer(2000);
+    PhEndpoint follower;
+    bool hasFirst = false;
+    bool sent = false;
+    uint32_t firstNumber = 0;
+    std::vector<std::string> firstBatch;
+    while (!stop.stop_requested()) {
+      if (!socket.waitReadable(5ms))
+        continue;
+      PhEndpoint sender;
+      while (true) {
+        const long size =
+            socket.receiveFrom(buffer.data(), buffer.size(), sender);
+        if (size <= 0)
+          break;
+        const bool back = sender.port() == to.port();
+        if (!back) {
+          follower = sender;
+          socket.sendTo(buffer.data(), static_cast<size_t>(size), to);
+          continue;
+        }
+        const auto *bytes = reinterpret_cast<const uint8_t *>(buffer.data());
+        const bool isPlay = size >= 18 && bytes[5] == 4;
+        if (!isPlay) {
+          socket.sendTo(buffer.data(), static_cast<size_t>(size), follower);
+          continue;
+        }
+        const uint32_t number = static_cast<uint32_t>(bytes[14]) |
+                                (static_cast<uint32_t>(bytes[15]) << 8) |
+                                (static_cast<uint32_t>(bytes[16]) << 16) |
+                                (static_cast<uint32_t>(bytes[17]) << 24);
+        if (!hasFirst) {
+          hasFirst = true;
+          firstNumber = number;
+        }
+        if (number == firstNumber && !sent) {
+          firstBatch.emplace_back(buffer.data(), static_cast<size_t>(size));
+        } else if (!sent) {
+          sent = true;
+          sentParts = firstBatch.size();
+          for (auto it = firstBatch.rbegin(); it != firstBatch.rend(); ++it)
+            socket.sendTo(it->data(), it->size(), follower);
+        }
+      }
+    }
+  });
+
+  PhShowGroup::Options options;
+  options.role = PhShowRole::Follower;
+  options.name = "Left";
+  options.passphrase = "swan";
+  options.leader = "127.0.0.1";
+  options.port = relayPort;
+  PhShowGroup follower(options);
+  ASSERT_TRUE(waitFor([&] { return follower.state() == State::Following; }))
+      << follower.problem();
+
+  const PhShowScene scene = sceneOf("assets://舞台.asset", leads(), 100);
+  leader->publish(scene);
+  ASSERT_TRUE(waitFor([&] {
+    const auto heard = follower.scene(scene.key);
+    return heard && heard->heads.size() == 100;
+  }));
+  EXPECT_GT(sentParts.load(), 1u);
+  const auto heard = *follower.scene(scene.key);
+  for (const PhShowPlayhead &head : scene.heads) {
+    const auto found =
+        std::ranges::find(heard.heads, head.key, &PhShowPlayhead::key);
+    EXPECT_NE(found, heard.heads.end());
+  }
+}
+
 TEST_F(PhShowGroupTest, WithoutItsLeaderNothingIsSaidToPlay) {
   auto leader = make(PhShowRole::Leader, "Stage");
   auto left = make(PhShowRole::Follower, "Left");
