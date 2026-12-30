@@ -2835,6 +2835,31 @@ TEST_F(PhTimelineModelTest, ANumberInATextCountsUp) {
   EXPECT_GT(counter->progress(), 0.5f) << "fast at first";
   at(4.0);
   EXPECT_FLOAT_EQ(counter->progress(), 1.0f);
+  // As one of one's own it does so elsewhere, where there are two as well.
+  {
+    const OwnUser user("PhTimelineModelTest_OwnCount");
+    QVariantList all;
+    for (const QVariant &key : keys)
+      all.push_back(keyRef(0, "progress", key.toMap()["local"].toDouble()));
+    ASSERT_TRUE(model.saveMotion(all, "Mine", true));
+    const QString id = QString::fromStdString(PhOwnMotions::all()[0].id);
+    model.putOwnMotion(id, {targets[1]});
+    settle();
+    EXPECT_EQ(layers[1]->getComponent<Counter>(), nullptr);
+    EXPECT_EQ(commands->cursorPosition(), steps + 1);
+    at(6.0);
+    model.putOwnMotion(id, {targets[0]});
+    settle();
+    EXPECT_EQ(layers[0]->getComponent<Counter>(), counter);
+    EXPECT_EQ(counter->number(), 2);
+    EXPECT_FLOAT_EQ(counter->progress(), 0.0f);
+    EXPECT_EQ(keysOf(model, 0, "progress").size(), 4);
+    EXPECT_EQ(model.tracks()[0].toMap()["name"].toString(), "Title › Count Up");
+    commands->undo();
+    settle();
+    EXPECT_FLOAT_EQ(counter->progress(), 1.0f);
+    EXPECT_EQ(commands->cursorPosition(), steps + 1);
+  }
 
   // Again on the same one, which a text has one of.
   at(5.0);
@@ -2989,6 +3014,40 @@ TEST_F(PhTimelineModelTest, AShapeIsDrawnOnAndOff) {
   };
   at(3.0);
   isThere();
+
+  // Saved from the one it draws the other as well as those with a line.
+  {
+    const OwnUser user("PhTimelineModelTest_OwnDrawing");
+    QVariantList all;
+    for (const char *path : {"lineEnd", "lineWidth", "fillOpacity"})
+      for (const QVariant &key : keysOf(model, 0, path))
+        all.push_back(keyRef(0, path, key.toMap()["local"].toDouble()));
+    ASSERT_EQ(all.size(), 8);
+    ASSERT_TRUE(model.saveMotion(all, "Mine", false));
+    const QString id = QString::fromStdString(PhOwnMotions::all()[0].id);
+    const size_t before = commands->cursorPosition();
+    at(6.0);
+    model.putOwnMotion(id, targets);
+    settle();
+    EXPECT_EQ(commands->cursorPosition(), before + 1);
+    EXPECT_FLOAT_EQ(line->lineEnd(), 0.0f);
+    EXPECT_FLOAT_EQ(line->lineWidth(), 4.0f);
+    EXPECT_FLOAT_EQ(more->lineEnd(), 0.0f);
+    EXPECT_FLOAT_EQ(first->lineWidth(), 1.5f);
+    EXPECT_FLOAT_EQ(first->fillOpacity(), 0.0f);
+    at(6.1);
+    EXPECT_FLOAT_EQ(second->fillOpacity(), 0.0f);
+    at(9.0);
+    isThere();
+    EXPECT_FLOAT_EQ(line->lineEnd(), 0.5f);
+    commands->undo();
+    settle();
+    EXPECT_EQ(model.tracks().size(), 2);
+    at(3.0);
+    isThere();
+    // What else a shape is keyed for is no such motion.
+    EXPECT_FALSE(model.saveMotion({keyRef(9, "lineEnd", 0.0)}, "None", true));
+  }
 
   // Put there again it takes its own place, in the colour it has by now.
   first->setLineColor(PhColor::White);
@@ -3915,6 +3974,24 @@ TEST_F(PhTimelineModelTest, AShapeIsDrawnOnInAnAnimationsClip) {
   EXPECT_EQ(paths.size(), 4u);
   for (const std::string &path : paths)
     EXPECT_EQ(path.find("Two"), std::string::npos) << path << " is locked";
+  // Saved from the clip, it is put into it again.
+  {
+    const OwnUser user("PhTimelineModelTest_OwnClipDrawing");
+    QVariantList all;
+    for (int i = 0; i < model.tracks().size(); ++i)
+      for (const char *path : {"lineEnd", "lineWidth", "fillOpacity"})
+        for (const QVariant &key : keysOf(model, i, path))
+          all.push_back(keyRef(i, path, key.toMap()["local"].toDouble()));
+    ASSERT_TRUE(model.saveMotion(all, "Mine", true));
+    for (int i = 0; i < 3; ++i)
+      commands->undo();
+    settle();
+    ASSERT_TRUE(clip->clip()->tracks().empty());
+    model.putOwnMotion(QString::fromStdString(PhOwnMotions::all()[0].id),
+                       {QString::fromStdString(host->id())});
+    settle();
+    EXPECT_EQ(clip->clip()->tracks().size(), 3u);
+  }
   EXPECT_TRUE(model.previewing());
   EXPECT_FLOAT_EQ(shapes[0]->fillOpacity(), 0.0f);
   EXPECT_FLOAT_EQ(shapes[0]->lineStart(), 0.0f);

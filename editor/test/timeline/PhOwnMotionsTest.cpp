@@ -1,6 +1,7 @@
 #include "timeline/PhOwnMotions.hpp"
 
 #include "timeline/PhMotionPresets.hpp"
+#include "timeline/PhShapeMotions.hpp"
 #include "timeline/PhShineMotions.hpp"
 #include "timeline/PhTextMotions.hpp"
 #include "timeline/PhTimelineEdits.hpp"
@@ -12,6 +13,9 @@
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhShapeLayerComponent.hpp>
+#include <scene/composite/components/PhShapePartLayerComponents.hpp>
+#include <scene/composite/components/PhTextCounterLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
 
@@ -333,6 +337,10 @@ namespace {
 using Animator = PhTextAnimatorLayerComponent;
 using Wipe = PhWipeLayerComponent;
 using Shine = PhShineLayerComponent;
+using Counter = PhTextCounterLayerComponent;
+using Shape = PhShapeLayerComponent;
+using Line = PhShapeLineLayerComponent;
+using Fill = PhShapeFillLayerComponent;
 
 // Layers on a canvas, and what is on them to be saved and put on others.
 class PhOwnPartsTest : public PhOwnMotionsTest {
@@ -369,8 +377,8 @@ protected:
     run(PhWipeMotions::placed(scene, host.get(), {on->id()},
                               *PhWipeMotions::find(id), time, "Test"));
   }
-  // All that is keyed of a layer and what is on it, by way of its file.
-  PhOwnMotions::Motion saved(PhLayer *of, const char *name = "Mine") {
+  // All that is keyed of a layer and what is on it.
+  PhKeyEdits::Keys keysOn(PhLayer *of) {
     PhKeyEdits::Keys keys;
     const auto &tracks = timeline().tracks();
     for (size_t t = 0; t < tracks.size(); ++t) {
@@ -384,10 +392,18 @@ protected:
             keys.push_back({static_cast<int>(t), static_cast<int>(c),
                             property.path(), key.time});
     }
-    const auto motion = PhOwnMotions::made(
-        timeline(), keys, true, [&](const std::string &target) {
-          return dynamic_cast<PhComponent *>(scene.findObjectById(target));
-        });
+    return keys;
+  }
+  PhOwnMotions::ComponentOf componentOf() {
+    return [this](const std::string &target) {
+      return dynamic_cast<PhComponent *>(scene.findObjectById(target));
+    };
+  }
+  // That by way of its file.
+  PhOwnMotions::Motion saved(PhLayer *of, const char *name = "Mine",
+                             bool comesTo = true) {
+    const auto motion =
+        PhOwnMotions::made(timeline(), keysOn(of), comesTo, componentOf());
     EXPECT_TRUE(motion);
     std::string error;
     const std::string id = PhOwnMotions::save(*motion, name, error);
@@ -692,6 +708,288 @@ TEST_F(PhOwnPartsTest, EdgesAndLightGoAsTheyWereSeen) {
         place(0, 0) * std::cos(turn) + place(0, 1) * std::sin(turn));
   };
   EXPECT_NEAR(seen(upright), seen(layer), 1e-5);
+}
+
+// To what is written there, by the counter there is.
+TEST_F(PhOwnPartsTest, ANumberCountsUpInAnotherTextAsInItsOwn) {
+  PhLayer *title = textLayer("1,200 of 5,000", 100);
+  run(PhTextMotions::countedUp(scene, host.get(), {title->id()}, 2, 1.0,
+                               "Test"));
+  Counter *own = all<Counter>(title)[0];
+  own->setFrom(1000.0);
+  own->setEvenDigits(false);
+  edit([&](PhTimeline &to) {
+    PhKeyEdits::Keys last{{trackOf(own), 0, "progress", 3.0}};
+    ASSERT_TRUE(PhKeyEdits::move(to, last, 1.5));
+  });
+  const auto motion = saved(title);
+  ASSERT_EQ(motion.parts.size(), 1u);
+  EXPECT_EQ(motion.parts[0].name, "Count Up");
+
+  PhLayer *other = textLayer("3 and 70 and 9", 50);
+  put(motion, other, 4.0);
+  ASSERT_EQ(all<Counter>(other).size(), 1u);
+  Counter *made = all<Counter>(other)[0];
+  EXPECT_EQ(made->number(), 2);
+  EXPECT_EQ(made->from(), 1000.0);
+  EXPECT_FALSE(made->evenDigits());
+  EXPECT_FLOAT_EQ(made->progress(), 1.0f) << "to be read without it";
+  EXPECT_NEAR(beginOf(made, "progress"), 4.0, 1e-6);
+  EXPECT_NEAR(endOf(made, "progress"), 7.5, 1e-6);
+  for (double time = 0.0; time < 4.0; time += 0.1)
+    ASSERT_NEAR(at(made, "progress", 4.0 + time),
+                at(own, "progress", 1.0 + time), 1e-6);
+  EXPECT_EQ(timeline().tracks()[static_cast<size_t>(trackOf(made))].name,
+            "3 and 70 and 9 › Count Up");
+
+  // A text has one, whatever that does.
+  made->setNumber(1);
+  made->setFrom(5.0);
+  made->setEnabled(false);
+  put(motion, other, 10.0);
+  ASSERT_EQ(all<Counter>(other).size(), 1u);
+  EXPECT_EQ(made->number(), 2);
+  EXPECT_EQ(made->from(), 1000.0);
+  EXPECT_TRUE(made->isEnabled());
+  EXPECT_EQ(keysOf(made, "progress")->channels()[0].keyCount(), 4u);
+  EXPECT_NEAR(at(made, "progress", 9.0), 1.0, 1e-6);
+  EXPECT_NEAR(at(made, "progress", 10.0), 0.0, 1e-6);
+  steps.back()->undo();
+  EXPECT_EQ(made->number(), 1);
+  EXPECT_FALSE(made->isEnabled());
+  EXPECT_EQ(keysOf(made, "progress")->channels()[0].keyCount(), 2u);
+
+  EXPECT_FALSE(PhOwnMotions::takes(motion, *textLayer("Only 1", 100)));
+  EXPECT_FALSE(PhOwnMotions::takes(motion, *canvas->createChild("Plain")));
+}
+
+namespace {
+
+// Shapes, and the motions that draw them.
+class PhOwnDrawingTest : public PhOwnPartsTest {
+protected:
+  enum class Has { Fill, Line, Both, Several };
+  PhLayer *shape(Has has, PhLayer *under = nullptr) {
+    PhLayer *layer = (under ? under : canvas)->createChild("Shape");
+    layer->setSize({300.0f, 100.0f});
+    auto own = std::make_shared<Shape>();
+    layer->addComponent(own);
+    layer->addComponent(std::make_shared<PhRendererLayerComponent>());
+    if (has == Has::Line)
+      own->setFill(Shape::Fill::None);
+    if (has != Has::Fill)
+      own->setLineWidth(6.0f);
+    if (has != Has::Several)
+      return layer;
+    auto line = std::make_shared<Line>();
+    line->setLineWidth(3.0f);
+    layer->addComponent(line);
+    layer->addComponent(std::make_shared<Fill>());
+    return layer;
+  }
+  static Shape *of(PhLayer *layer) { return layer->getComponent<Shape>(); }
+  void draw(const char *id, PhLayer *on, double time) {
+    run(PhShapeMotions::placed(scene, host.get(), {on->id()},
+                               *PhShapeMotions::find(id), time, "Test"));
+  }
+  // Another like it, which one motion is put on and then the other.
+  struct Curves {
+    std::vector<std::vector<double>> values;
+    std::vector<std::string> names;
+  };
+  Curves curvesOf(PhLayer *layer) {
+    Curves curves;
+    for (PhComponent *component : layer->nodeComponents())
+      for (const char *path :
+           {"lineStart", "lineEnd", "lineWidth", "fillOpacity"})
+        if (keysOf(component, path)) {
+          curves.names.push_back(std::to_string(curves.names.size()) + path);
+          for (double time = 0.0; time < 14.0; time += 0.05)
+            curves.values.resize(curves.names.size()),
+                curves.values.back().push_back(at(component, path, time));
+        }
+    return curves;
+  }
+  void expectSame(const Curves &one, const Curves &other) {
+    ASSERT_EQ(one.names, other.names);
+    for (size_t i = 0; i < one.names.size(); ++i)
+      for (size_t t = 0; t < one.values[i].size(); ++t)
+        ASSERT_NEAR(one.values[i][t], other.values[i][t], 1e-4)
+            << one.names[i] << " at " << t * 0.05;
+  }
+  // Keys as somebody sets them.
+  void setKeys(PhObject *object, const char *path,
+               const std::vector<std::pair<double, double>> &keys,
+               PhKeyInterp interp = PhKeyInterp::Auto) {
+    edit([&](PhTimeline &to) {
+      int track = trackOf(object);
+      if (track < 0)
+        track = trackIn(to, *object);
+      auto tracks = to.tracks();
+      auto &clips = tracks[static_cast<size_t>(track)].clips;
+      if (clips.empty())
+        clips.emplace_back();
+      auto &channel = clips[0].animation.track(path, "float").channel(0);
+      for (const auto &[time, value] : keys)
+        channel.insertKey({time, value, interp});
+      to.setTracks(tracks);
+    });
+  }
+};
+
+} // namespace
+
+// Whatever it is saved of, it does on any shape what it is that it is there.
+TEST_F(PhOwnDrawingTest, AShapeIsDrawnAsTheMotionThereIsDrawsIt) {
+  for (const PhShapeMotions::Motion &motion : PhShapeMotions::all()) {
+    const auto like = [&](PhLayer *layer) {
+      of(layer)->setLineStart(0.2f);
+      of(layer)->setLineEnd(0.6f);
+      of(layer)->setFillOpacity(0.5f);
+      return layer;
+    };
+    for (const Has from : {Has::Fill, Has::Line, Has::Both, Has::Several}) {
+      PhLayer *source = shape(from);
+      draw(motion.id, source, 1.0);
+      const auto comes =
+          PhShapeMotions::sideOf(timeline(), keysOn(source), componentOf());
+      ASSERT_TRUE(comes);
+      EXPECT_TRUE(comes->isKnown);
+      EXPECT_EQ(comes->comes, motion.kind == PhMotionPresets::Kind::In);
+      // What it is said to be is what is seen.
+      const auto own = saved(source, "Mine", !comes->comes);
+      ASSERT_TRUE(own.drawing);
+      EXPECT_TRUE(own.parts.empty());
+      EXPECT_TRUE(own.keys.tracks().empty());
+      for (const Has to : {Has::Fill, Has::Line, Has::Both, Has::Several}) {
+        SCOPED_TRACE(std::string(motion.id) + " of " +
+                     std::to_string(static_cast<int>(from)) + " on " +
+                     std::to_string(static_cast<int>(to)));
+        PhLayer *one = like(shape(to)), *other = like(shape(to));
+        draw(motion.id, one, 3.0);
+        ASSERT_TRUE(PhOwnMotions::takes(own, *other));
+        put(own, other, 3.0);
+        ASSERT_NO_FATAL_FAILURE(expectSame(curvesOf(other), curvesOf(one)));
+        EXPECT_FLOAT_EQ(of(other)->lineWidth(), of(one)->lineWidth());
+        EXPECT_FLOAT_EQ(of(other)->fillOpacity(), of(one)->fillOpacity());
+        EXPECT_EQ(of(other)->lineColor(), of(one)->lineColor());
+      }
+    }
+  }
+}
+
+// One after the other, with what else the layer does; and there again, or
+// after another, as those there are.
+TEST_F(PhOwnDrawingTest, ShapesUnderALayerAreDrawnOneAfterTheOther) {
+  PhLayer *source = shape(Has::Fill);
+  edit([&](PhTimeline &to) {
+    const int track = trackIn(to, *source);
+    PhMotionPresets::put(to, track, 0.0, *PhMotionPresets::find("fadeIn"),
+                         PhMotionPresets::subjectOf(*source));
+  });
+  draw("drawOn", source, 0.5);
+  const auto motion = saved(source);
+  ASSERT_TRUE(motion.drawing);
+  EXPECT_NEAR(motion.drawing->after, 0.5, 1e-6);
+  EXPECT_EQ(motion.keys.tracks().size(), 1u);
+
+  PhLayer *logo = canvas->createChild("Logo");
+  PhLayer *first = shape(Has::Fill, logo), *second = shape(Has::Line, logo);
+  put(motion, logo, 2.0);
+  EXPECT_NEAR(at(logo, "opacity", 2.0), 0.0, 1e-6);
+  EXPECT_NEAR(at(of(first), "lineEnd", 2.5), 0.0, 1e-6);
+  EXPECT_GT(at(of(first), "lineEnd", 2.6), 0.01);
+  EXPECT_NEAR(at(of(second), "lineEnd", 2.58), 0.0, 1e-6);
+  EXPECT_GT(at(of(second), "lineEnd", 2.68), 0.01);
+  EXPECT_EQ(keysOf(of(second), "lineWidth"), nullptr) << "it has a line";
+  const Curves once = curvesOf(first);
+  put(motion, logo, 2.0);
+  ASSERT_NO_FATAL_FAILURE(expectSame(curvesOf(first), once));
+  // Off, and on again.
+  draw("drawOff", logo, 5.0);
+  put(motion, logo, 8.0);
+  EXPECT_NEAR(at(of(first), "lineStart", 6.5), 1.0, 1e-6);
+  EXPECT_NEAR(at(of(first), "lineStart", 9.0), 0.0, 1e-6);
+  EXPECT_NEAR(at(of(first), "lineEnd", 13.0), 1.0, 1e-6);
+  EXPECT_NEAR(at(of(first), "fillOpacity", 13.0), 1.0, 1e-6);
+  EXPECT_NEAR(at(of(first), "lineWidth", 13.0), 0.0, 1e-6);
+  const size_t tracks = timeline().tracks().size();
+  steps.back()->undo();
+  EXPECT_EQ(timeline().tracks().size(), tracks);
+  EXPECT_NEAR(at(of(first), "fillOpacity", 13.0), 0.0, 1e-6);
+
+  EXPECT_FALSE(PhOwnMotions::placed(scene, host.get(),
+                                    {textLayer("Text", 100)->id()},
+                                    {{}, {}, motion.drawing}, -1, 0.0, "Test")
+                   .step)
+      << "no shape";
+}
+
+// With what somebody made of the keys, each line in its own way.
+TEST_F(PhOwnDrawingTest, KeysOfAnySortDrawAShape) {
+  PhLayer *source = shape(Has::Several);
+  Line *line = all<Line>(source)[0];
+  Shape *own = of(source);
+  own->setFillOpacity(0.8f);
+  setKeys(own, "lineEnd", {{1.0, 0.0}, {1.5, 0.9}, {2.0, 1.0}});
+  setKeys(own, "lineWidth", {{1.0, 18.0}, {2.0, 6.0}});
+  setKeys(own, "fillOpacity", {{1.5, 0.0}, {2.5, 0.8}}, PhKeyInterp::Linear);
+  setKeys(line, "lineStart", {{1.2, 1.0}, {2.2, 0.0}});
+  const auto motion = saved(source);
+  ASSERT_TRUE(motion.drawing);
+  EXPECT_FALSE(motion.drawing->isLineOnlyThere);
+  EXPECT_TRUE(motion.drawing->hasFill);
+
+  PhLayer *other = shape(Has::Several);
+  Line *its = all<Line>(other)[0];
+  of(other)->setLineEnd(0.5f);
+  of(other)->setLineWidth(2.0f);
+  of(other)->setFillOpacity(0.4f);
+  put(motion, other, 4.0);
+  for (double time = 0.0; time < 2.0; time += 0.05) {
+    ASSERT_NEAR(at(of(other), "lineEnd", 4.0 + time),
+                at(own, "lineEnd", 1.0 + time) / 2.0, 1e-3)
+        << time;
+    ASSERT_NEAR(at(of(other), "lineWidth", 4.0 + time),
+                at(own, "lineWidth", 1.0 + time) / 3.0, 1e-2);
+    ASSERT_NEAR(at(of(other), "fillOpacity", 4.0 + time),
+                at(own, "fillOpacity", 1.0 + time) / 2.0, 1e-3);
+    ASSERT_NEAR(at(its, "lineStart", 4.0 + time),
+                at(line, "lineStart", 1.0 + time), 1e-3);
+  }
+  // One that has a fill only gets a line for as long as it takes.
+  PhLayer *filled = shape(Has::Fill);
+  put(motion, filled, 4.0);
+  EXPECT_GT(at(of(filled), "lineWidth", 4.1), 0.5);
+  EXPECT_NEAR(at(of(filled), "lineWidth", 9.0), 0.0, 1e-6);
+  EXPECT_NEAR(at(of(filled), "fillOpacity", 9.0), 1.0, 1e-6);
+
+  // One that is there all the time does not say if it comes or goes.
+  PhLayer *thin = shape(Has::Line);
+  setKeys(of(thin), "lineWidth", {{0.0, 6.0}, {1.0, 12.0}});
+  const auto side =
+      PhShapeMotions::sideOf(timeline(), keysOn(thin), componentOf());
+  ASSERT_TRUE(side);
+  EXPECT_FALSE(side->isKnown);
+  for (const bool comesTo : {true, false}) {
+    PhLayer *wide = shape(Has::Line);
+    of(wide)->setLineWidth(30.0f);
+    put(saved(thin, "Grow", comesTo), wide, 0.0);
+    EXPECT_NEAR(at(of(wide), "lineWidth", 0.0), comesTo ? 15.0 : 30.0, 1e-3);
+    EXPECT_NEAR(at(of(wide), "lineWidth", 5.0), comesTo ? 30.0 : 60.0, 1e-3);
+  }
+
+  // On and off again is one motion too.
+  PhLayer *both = shape(Has::Fill);
+  draw("drawOn", both, 0.0);
+  draw("drawOff", both, 3.0);
+  PhLayer *half = shape(Has::Fill);
+  of(half)->setFillOpacity(0.5f);
+  put(saved(both, "On and Off"), half, 0.0);
+  EXPECT_NEAR(at(of(half), "fillOpacity", 2.0), 0.5, 1e-3);
+  EXPECT_NEAR(at(of(half), "fillOpacity", 4.5), 0.0, 1e-3);
+  EXPECT_NEAR(at(of(half), "lineEnd", 2.0), 1.0, 1e-3);
+  EXPECT_NEAR(at(of(half), "lineStart", 4.5), 1.0, 1e-3);
 }
 
 // A file says nothing that is made as it says: only what these are.

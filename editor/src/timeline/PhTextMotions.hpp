@@ -75,6 +75,8 @@ Animator::Unit unitIn(const PhTextLayerComponent &text, Animator::Unit unit);
 // tracks of these motions are called.
 std::optional<PhMotionSteps::Keyed> keyedOf(const PhComponent &component);
 std::vector<const char *> names();
+// The same for a Text Counter.
+std::optional<PhMotionSteps::Keyed> countedOf(const PhComponent &component);
 
 // The animator for it, not on a layer yet and as it is before it begins, and
 // what of it is keyed: from one value to another.

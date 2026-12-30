@@ -90,7 +90,17 @@ struct Moving {
   // Its keys, where they are more than those two: each property's, in seconds
   // from the first one of `path`, whose last is at `seconds`.
   std::vector<PhAnimationTrack> keys;
+  // A layer has one of these at most, which is set up for this one whenever
+  // there is one.
+  bool isOnlyOne = false;
 };
+
+// Has `keys`, in seconds from the first one of `path`, whose last is at
+// `seconds`, be those of a motion of which `ends` are there, the first and the
+// last one of that path. Answers where all are, those two first.
+PhKeyEdits::Keys fill(PhTimeline &timeline, const PhKeyEdits::Keys &ends,
+                      const std::string &path, double seconds,
+                      const std::vector<PhAnimationTrack> &keys);
 
 // What a step is made of, while the scene is as it will be.
 struct Making {

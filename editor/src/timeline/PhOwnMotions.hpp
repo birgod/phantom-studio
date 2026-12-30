@@ -4,9 +4,9 @@
 #include "timeline/PhKeyEdits.hpp"
 #include "timeline/PhMotionSteps.hpp"
 #include "timeline/PhOwnParts.hpp"
+#include "timeline/PhShapeMotions.hpp"
 #include <animation/PhTimeline.hpp>
 
-#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -25,6 +25,8 @@ struct Motion {
   // then, the first being 1.
   PhTimeline keys;
   std::vector<PhOwnParts::Part> parts;
+  // How the shapes it is put on are drawn.
+  std::optional<PhShapeMotions::Own> drawing;
 };
 
 // The motion the keys are, which are of one object and of what is on it:
@@ -32,7 +34,7 @@ struct Motion {
 // Those of a motion that was put there are that; others are one of its own, in
 // which the thing is as it is by itself with its last keys, when it `comesTo`
 // that, or else with its first ones. Nothing where nothing changes.
-using ComponentOf = std::function<PhComponent *(const std::string &target)>;
+using PhShapeMotions::ComponentOf;
 PH_EDITOR_API std::optional<Motion> made(const PhTimeline &timeline,
                                          const PhKeyEdits::Keys &keys,
                                          bool comesTo,

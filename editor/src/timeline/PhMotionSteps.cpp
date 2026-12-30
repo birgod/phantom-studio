@@ -270,38 +270,20 @@ Making::step(const std::string &name, std::vector<PhScenePropertyEdit> edits) {
   return PhMotionSteps::stepOf(name, std::move(added), std::move(edits));
 }
 
-namespace {
-
-// Has the keys of a motion be all it has, `ends` being the first and the last
-// of its path, that are there already. Answers where they are, those first.
 PhKeyEdits::Keys fill(PhTimeline &timeline, const PhKeyEdits::Keys &ends,
-                      const Moving &moving) {
+                      const std::string &path, double seconds,
+                      const std::vector<PhAnimationTrack> &all) {
   PhKeyEdits::Keys filled = ends;
   auto tracks = timeline.tracks();
   PhTimelineClip &clip = tracks[static_cast<size_t>(ends.front().track)]
                              .clips[static_cast<size_t>(ends.front().clip)];
   const double begin = ends.front().time, end = ends.back().time;
-  const double scale = (end - begin) / moving.seconds;
+  const double scale = (end - begin) / seconds;
   const auto isIn = [&](const PhKeyframe &key) {
     return key.time > begin - kKeyEpsilon && key.time < end + kKeyEpsilon;
   };
-  // What the one it is instead of had keyed beside that goes with it.
-  auto properties = clip.animation.tracks();
-  std::erase_if(properties, [&](PhAnimationTrack &property) {
-    if (std::ranges::any_of(moving.keys, [&](const PhAnimationTrack &each) {
-          return each.path() == property.path();
-        }))
-      return false;
-    for (size_t c = 0; c < property.channels().size(); ++c) {
-      std::vector<PhKeyframe> keys = property.channels()[c].keys();
-      std::erase_if(keys, isIn);
-      property.channel(c).setKeys(std::move(keys));
-    }
-    return property.empty();
-  });
-  clip.animation.setTracks(std::move(properties));
-  for (const PhAnimationTrack &property : moving.keys) {
-    const bool isPath = property.path() == moving.path;
+  for (const PhAnimationTrack &property : all) {
+    const bool isPath = property.path() == path;
     PhAnimationTrack &own =
         clip.animation.track(property.path(), property.typeName());
     if (own.typeName() != property.typeName())
@@ -346,6 +328,34 @@ PhKeyEdits::Keys fill(PhTimeline &timeline, const PhKeyEdits::Keys &ends,
   return filled;
 }
 
+namespace {
+
+// What the one a motion is instead of had keyed beside its path goes with it.
+void clearBeside(PhTimeline &timeline, const PhKeyEdits::Keys &ends,
+                 const std::string &path) {
+  auto tracks = timeline.tracks();
+  PhAnimationClip &animation =
+      tracks[static_cast<size_t>(ends.front().track)]
+          .clips[static_cast<size_t>(ends.front().clip)]
+          .animation;
+  auto properties = animation.tracks();
+  std::erase_if(properties, [&](PhAnimationTrack &property) {
+    if (property.path() == path)
+      return false;
+    for (size_t c = 0; c < property.channels().size(); ++c) {
+      std::vector<PhKeyframe> keys = property.channels()[c].keys();
+      std::erase_if(keys, [&](const PhKeyframe &key) {
+        return key.time > ends.front().time - kKeyEpsilon &&
+               key.time < ends.back().time + kKeyEpsilon;
+      });
+      property.channel(c).setKeys(std::move(keys));
+    }
+    return property.empty();
+  });
+  animation.setTracks(std::move(properties));
+  timeline.setTracks(std::move(tracks));
+}
+
 } // namespace
 
 PhComponent *Making::put(PhScene &scene, PhObject *owner, PhTimeline &timeline,
@@ -361,6 +371,13 @@ PhComponent *Making::put(PhScene &scene, PhObject *owner, PhTimeline &timeline,
   const bool isOnlyShown = PhTimelineOwner::canPreview(owner);
   PhComponent *mover = nullptr;
   for (PhComponent *each : node.nodeComponents()) {
+    if (moving.isOnlyOne && moving.keyed(*each)) {
+      if (each->isLockedInHierarchy() ||
+          !PhTimelineOwner::reaches(scene, owner, *each))
+        return nullptr;
+      mover = each;
+      break;
+    }
     const auto keyed = moving.keyed(*each);
     if (!keyed || keyed->kind != moving.kind || isBeside(each) ||
         each->isLockedInHierarchy() ||
@@ -397,8 +414,10 @@ PhComponent *Making::put(PhScene &scene, PhObject *owner, PhTimeline &timeline,
   const int track =
       PhTimelineOwner::trackFor(timeline, owner, *mover, moving.path);
   auto keys = PhMotionPresets::put(timeline, track, begin, preset, subject);
-  if (!moving.keys.empty() && keys.size() > 1)
-    keys = fill(timeline, keys, moving);
+  if (!moving.keys.empty() && keys.size() > 1) {
+    clearBeside(timeline, keys, moving.path);
+    keys = fill(timeline, keys, moving.path, moving.seconds, moving.keys);
+  }
   // In a clip that says what it animates.
   if (isTimeline)
     nameTrack(timeline, track, *mover,
@@ -415,6 +434,8 @@ PhComponent *Making::put(PhScene &scene, PhObject *owner, PhTimeline &timeline,
           std::ranges::find(moving.kept, each.name()) == moving.kept.end())
         settings.push_back({PhRef<PhObject>(mover), each.name(),
                             moving.component->getProperty(each.name())});
+  if (!isNew && !mover->isEnabled())
+    settings.push_back({PhRef<PhObject>(mover), "enabled", PhVariant(true)});
 
   struct Beside {
     PhComponent *component;
@@ -422,7 +443,7 @@ PhComponent *Making::put(PhScene &scene, PhObject *owner, PhTimeline &timeline,
     int track;
   };
   std::vector<Beside> movers;
-  if (moving.kind == Kind::Emphasis) {
+  if (moving.kind == Kind::Emphasis || moving.isOnlyOne) {
     movers.push_back({mover, moving.path, track});
   } else if (isTimeline) {
     std::vector<Mover> all;

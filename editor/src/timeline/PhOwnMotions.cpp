@@ -33,6 +33,12 @@ constexpr const char *kMotion = "motion";
 constexpr const char *kParts = "parts";
 constexpr const char *kComponent = "component";
 constexpr const char *kOf = "of";
+constexpr const char *kDrawing = "drawing";
+constexpr const char *kKeys = "keys";
+constexpr const char *kAfter = "after";
+constexpr const char *kComes = "comes";
+constexpr const char *kLineOnlyThere = "lineOnlyThere";
+constexpr const char *kHasFill = "hasFill";
 constexpr const char *kExtension = ".motion";
 
 fs::path folder() { return PhFilePath::userRoot() / "motions"; }
@@ -52,6 +58,16 @@ std::string fileName(const std::string &name) {
 
 fs::path fileOf(const std::string &name) {
   return folder() / PhFilePath::fromUtf8(fileName(name) + kExtension);
+}
+
+PhArchive savedKeys(PhTimeline keys) {
+  return PhReflectionArchive::save(&keys,
+                                   PhTypeRegistry::getType<PhTimeline>());
+}
+bool readKeys(PhTimeline &keys, const PhArchive *saved) {
+  return saved && saved->isObject() &&
+         PhReflectionArchive::load(&keys, PhTypeRegistry::getType<PhTimeline>(),
+                                   *saved);
 }
 
 // Whether it is a file here, and nothing elsewhere that somebody names.
@@ -166,7 +182,8 @@ std::optional<Motion> made(const PhTimeline &timeline,
     track.target = std::move(target);
     tracks.push_back(std::move(track));
   }
-  if (tracks.empty())
+  motion.drawing = PhShapeMotions::made(timeline, keys, comesTo, componentOf);
+  if (tracks.empty() && !motion.drawing)
     return std::nullopt;
   motion.keys.setTracks(std::move(tracks));
   return motion;
@@ -177,6 +194,7 @@ bool takes(const Motion &motion, PhObject &object) {
                              [&](const PhOwnParts::Part &part) {
                                return PhOwnParts::fits(part, object);
                              }) ||
+         (motion.drawing && !PhShapeMotions::shapesOf(object).empty()) ||
          !ownKeysFor(motion, object).tracks().empty();
 }
 
@@ -238,6 +256,15 @@ PhMotionSteps::Placed placed(PhScene &scene, PhObject *owner,
         continue;
       }
       // Nothing is known of what else it does: it is beside all there is.
+      if (moving->isOnlyOne &&
+          std::ranges::any_of(node.nodeComponents(), [&](PhComponent *each) {
+            return moving->keyed(*each).has_value();
+          })) {
+        PH_LOG_WARN(
+            "{} has a {} already", node.name(),
+            PhTimelineOwner::componentName(*moving->component).toStdString());
+        continue;
+      }
       const int on = making.add(timeline, owner, node, moving->component,
                                 moving->keys[0].path());
       if (on < 0) {
@@ -260,6 +287,7 @@ PhMotionSteps::Placed placed(PhScene &scene, PhObject *owner,
   auto edits = PhTimelineOwner::edited(
       scene, owner, [&](PhScene &, PhTimeline &timeline) {
         std::set<PhObject *> done;
+        std::vector<PhLayer *> drawn;
         for (const std::string &id : objectIds) {
           PhObject *object = scene.findObjectById(id);
           if (!object || !done.insert(object).second)
@@ -268,6 +296,9 @@ PhMotionSteps::Placed placed(PhScene &scene, PhObject *owner,
           auto *node = dynamic_cast<PhSceneNode *>(object);
           if (node && !node->isLockedInHierarchy())
             putParts(timeline, *node);
+          if (motion.drawing)
+            PhShapeMotions::put(timeline, owner, *object, *motion.drawing, time,
+                                drawn, result.keys, making.settings);
         }
         return !result.keys.empty();
       });
@@ -353,12 +384,9 @@ std::optional<Motion> read(const std::string &id) {
   if (!isHere(PhFilePath::fromUtf8(id)))
     return std::nullopt;
   const auto document = PhArchiveFile::read(id, PhArchive::Format::TOML);
-  const PhArchive *keys =
-      document && document->isObject() ? document->find(kMotion) : nullptr;
   Motion motion;
-  if (!keys || !keys->isObject() ||
-      !PhReflectionArchive::load(&motion.keys,
-                                 PhTypeRegistry::getType<PhTimeline>(), *keys))
+  if (!document || !document->isObject() ||
+      !readKeys(motion.keys, document->find(kMotion)))
     return std::nullopt;
   if (const PhArchive *parts = document->find(kParts);
       parts && parts->isArray())
@@ -366,12 +394,23 @@ std::optional<Motion> read(const std::string &id) {
       motion.parts.push_back({part.value(kName, ""),
                               part.value(kComponent, PhArchive::object()),
                               part.value(kOf, PhArchive::object())});
+  if (const PhArchive *drawing = document->find(kDrawing);
+      drawing && drawing->isObject()) {
+    PhShapeMotions::Own own;
+    own.after = drawing->value(kAfter, 0.0);
+    own.comes = drawing->value(kComes, true);
+    own.isLineOnlyThere = drawing->value(kLineOnlyThere, false);
+    own.hasFill = drawing->value(kHasFill, false);
+    if (readKeys(own.keys, drawing->find(kKeys)) && own.after >= 0.0 &&
+        std::ranges::any_of(own.keys.tracks(), hasKeys))
+      motion.drawing = std::move(own);
+  }
   auto tracks = motion.keys.tracks();
   std::erase_if(tracks, [&](const PhTimelineTrack &track) {
     const auto part = partOf(track);
     return !hasKeys(track) || (part && *part >= motion.parts.size());
   });
-  if (tracks.empty())
+  if (tracks.empty() && !motion.drawing)
     return std::nullopt;
   motion.keys.setTracks(std::move(tracks));
   return motion;
@@ -391,14 +430,19 @@ std::string save(const Motion &motion, const std::string &name,
     error = "The motion " + name + " there is could not be moved to the trash";
     return {};
   }
-  PhTimeline value = motion.keys;
   PhArchive document = PhArchive::object();
   document[kName] = PhString::trim(name);
-  document[kMotion] =
-      PhReflectionArchive::save(&value, PhTypeRegistry::getType<PhTimeline>());
+  document[kMotion] = savedKeys(motion.keys);
   for (const PhOwnParts::Part &part : motion.parts)
     document[kParts].push(PhArchive::object(
         {{kName, part.name}, {kComponent, part.component}, {kOf, part.of}}));
+  if (const auto &own = motion.drawing)
+    document[kDrawing] =
+        PhArchive::object({{kAfter, own->after},
+                           {kComes, own->comes},
+                           {kLineOnlyThere, own->isLineOnlyThere},
+                           {kHasFill, own->hasFill},
+                           {kKeys, savedKeys(own->keys)}});
   if (!PhArchiveFile::write(id, std::move(document), PhArchive::Format::TOML)) {
     error = id + " could not be written";
     return {};

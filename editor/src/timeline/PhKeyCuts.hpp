@@ -38,4 +38,7 @@ along(std::span<const Curve> curves, std::span<const double> times,
 // Where the way of an ease bends at once, as parts of its time.
 PH_EDITOR_API std::vector<double> bendsOf(PhTweenEasing easing);
 
+// Has the keys of a channel say of themselves how they go on, with the curve as
+// it is: what is under way is known by those.
+void sayHow(PhAnimationChannel &channel);
 } // namespace PhKeyCuts

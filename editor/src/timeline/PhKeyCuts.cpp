@@ -393,4 +393,29 @@ std::vector<double> bendsOf(Easing easing) {
   return {corners.begin(), corners.end()};
 }
 
+void sayHow(PhAnimationChannel &channel) {
+  const PhAnimationChannel was = channel;
+  std::vector<PhKeyframe> keys;
+  for (size_t i = 0; i < was.keyCount(); ++i) {
+    PhKeyframe key = was.keys()[i];
+    if (i + 1 < was.keyCount() && key.interp == PhKeyInterp::Linear) {
+      key.interp = PhKeyInterp::Eased;
+      key.ease = {};
+      key.ease.easing = PhTweenEasing::Linear;
+    } else if (i + 1 < was.keyCount() && (key.interp == PhKeyInterp::Auto ||
+                                          key.interp == PhKeyInterp::Bezier)) {
+      const PhKeyframe &next = was.keys()[i + 1];
+      const Curve curves[] = {[&](double time) {
+        return time < next.time - kKeyEpsilon ? was.evaluate(time) : next.value;
+      }};
+      const double times[] = {key.time, next.time};
+      const auto between = along(curves, times, 5e-4);
+      keys.insert(keys.end(), between[0].begin(), between[0].end());
+      continue;
+    }
+    keys.push_back(key);
+  }
+  channel.setKeys(std::move(keys));
+}
+
 } // namespace PhKeyCuts

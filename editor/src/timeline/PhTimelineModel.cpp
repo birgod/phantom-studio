@@ -1786,7 +1786,8 @@ KeysOfNode keysOfNode(PhScene &scene, const PhTimeline &timeline,
     if (!object)
       return {};
     PhObject *node = nodeOf(object);
-    if ((node != object && !PhOwnParts::isOne(*object)) ||
+    if ((node != object && !PhOwnParts::isOne(*object) &&
+         !PhShapeMotions::isDrawing(*object, key.path)) ||
         (found.node && node != found.node))
       return {};
     found.node = node;
@@ -1843,6 +1844,15 @@ void PhTimelineModel::askToSaveMotion(const QVariantList &keys) {
         hasSides = PhOwnMotions::hasSides(timeline, own);
         comesTo = PhOwnMotions::comesTo(timeline, own,
                                         PhMotionPresets::subjectOf(*node));
+        const auto drawing = PhShapeMotions::sideOf(
+            timeline, keysOf(keys), [&](const std::string &target) {
+              return dynamic_cast<PhComponent *>(targetOf(scene, target));
+            });
+        // What moves by itself is likely to go where the lines do.
+        if (drawing && !hasSides) {
+          hasSides = !drawing->isKnown;
+          comesTo = drawing->comes;
+        }
       }
     });
   auto *parent = qobject_cast<QWidget *>(QObject::parent());

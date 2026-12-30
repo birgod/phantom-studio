@@ -8,6 +8,7 @@
 #include <reflection/PhReflection.hpp>
 #include <scene/PhSceneNode.hpp>
 #include <scene/composite/PhLayer.hpp>
+#include <scene/composite/components/PhTextCounterLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 
@@ -31,6 +32,7 @@ using PhMotionSteps::Moving;
 using PhShineMotions::Shine;
 using PhTextMotions::Animator;
 using PhWipeMotions::Wipe;
+using Counter = PhTextCounterLayerComponent;
 
 constexpr double kKeyEpsilon = 1e-6;
 // What is too short to be seen.
@@ -43,15 +45,16 @@ constexpr const char *kPlace = "place";
 constexpr const char *kDim = "dim";
 
 std::optional<Keyed> keyedOf(const PhComponent &component) {
-  for (const auto of : {&PhTextMotions::keyedOf, &PhWipeMotions::keyedOf,
-                        &PhShineMotions::keyedOf})
+  for (const auto of : {&PhTextMotions::keyedOf, &PhTextMotions::countedOf,
+                        &PhWipeMotions::keyedOf, &PhShineMotions::keyedOf})
     if (auto keyed = of(component))
       return keyed;
   return std::nullopt;
 }
 
 std::vector<const char *> namesOf(const PhComponent &component) {
-  if (dynamic_cast<const Animator *>(&component))
+  if (dynamic_cast<const Animator *>(&component) ||
+      dynamic_cast<const Counter *>(&component))
     return PhTextMotions::names();
   if (dynamic_cast<const Wipe *>(&component))
     return PhWipeMotions::names();
@@ -158,33 +161,6 @@ double secondsOf(const PhAnimationTrack &property) {
   return property.endTime() - property.channels()[0].startTime();
 }
 
-// The same curve by keys that say of themselves how they go on: what is under
-// way is known by those.
-void sayHow(PhAnimationChannel &channel) {
-  const PhAnimationChannel was = channel;
-  std::vector<PhKeyframe> keys;
-  for (size_t i = 0; i < was.keyCount(); ++i) {
-    PhKeyframe key = was.keys()[i];
-    if (i + 1 < was.keyCount() && key.interp == PhKeyInterp::Linear) {
-      key.interp = PhKeyInterp::Eased;
-      key.ease = {};
-      key.ease.easing = PhTweenEasing::Linear;
-    } else if (i + 1 < was.keyCount() && (key.interp == PhKeyInterp::Auto ||
-                                          key.interp == PhKeyInterp::Bezier)) {
-      const PhKeyframe &next = was.keys()[i + 1];
-      const PhKeyCuts::Curve curves[] = {[&](double time) {
-        return time < next.time - kKeyEpsilon ? was.evaluate(time) : next.value;
-      }};
-      const double times[] = {key.time, next.time};
-      const auto between = PhKeyCuts::along(curves, times, 5e-4);
-      keys.insert(keys.end(), between[0].begin(), between[0].end());
-      continue;
-    }
-    keys.push_back(key);
-  }
-  channel.setKeys(std::move(keys));
-}
-
 // ── Of each ──────────────────────────────────────────────────────────────────
 
 // Lengths go by the size of what is written, and each letter, word or line
@@ -259,6 +235,10 @@ void setUp(Animator &animator, const PhArchive &of,
   });
   stretch(keys, until / seconds);
 }
+
+// It counts to what is written, in as long as it took.
+void setUp(Counter &, const PhArchive &, const PhTextLayerComponent &,
+           const std::vector<PhAnimationTrack> &) {}
 
 void setUp(Wipe &wipe, const PhArchive &of, const PhLayer &layer,
            const std::vector<PhAnimationTrack> &) {
@@ -339,7 +319,7 @@ std::optional<Part> partOf(PhComponent &component, const std::string &track) {
     return part;
   }
   const auto *layer = dynamic_cast<const PhLayer *>(component.ownerNode());
-  if (!layer)
+  if (!layer || dynamic_cast<const Counter *>(&component))
     return part;
   part.of[kPlace] = PhArchive::arrayOf(placeOf(*layer));
   if (const auto *shine = dynamic_cast<const Shine *>(&component);
@@ -351,6 +331,11 @@ std::optional<Part> partOf(PhComponent &component, const std::string &track) {
 bool fits(const Part &part, PhObject &node) {
   if (isA(part, PhTypeRegistry::getType<Animator>()))
     return PhTextMotions::textOf(node);
+  if (isA(part, PhTypeRegistry::getType<Counter>())) {
+    const PhTextLayerComponent *text = PhTextMotions::textOf(node);
+    return text && std::ssize(PhTextMotions::numbersOf(*text)) >=
+                       std::max(part.component.value("number", 0), 1);
+  }
   return (isA(part, PhTypeRegistry::getType<Wipe>()) ||
           isA(part, PhTypeRegistry::getType<Shine>())) &&
          PhWipeMotions::layerOf(node);
@@ -369,6 +354,7 @@ std::optional<Moving> movingFor(const Part &part, PhObject &node,
       moving.component = std::move(made);
   };
   take(madeFor<Animator>(part, PhTextMotions::textOf(node), keys));
+  take(madeFor<Counter>(part, PhTextMotions::textOf(node), keys));
   take(madeFor<Wipe>(part, PhWipeMotions::layerOf(node), keys));
   take(madeFor<Shine>(part, PhWipeMotions::layerOf(node), keys));
   if (!moving.component || keys.empty())
@@ -381,10 +367,14 @@ std::optional<Moving> movingFor(const Part &part, PhObject &node,
   // One of another sort is none it is instead of.
   if (dynamic_cast<const Animator *>(moving.component.get()))
     moving.keyed = &PhTextMotions::keyedOf;
+  else if (dynamic_cast<const Counter *>(moving.component.get()))
+    moving.keyed = &PhTextMotions::countedOf;
   else if (dynamic_cast<const Wipe *>(moving.component.get()))
     moving.keyed = &PhWipeMotions::keyedOf;
   else
     moving.keyed = &PhShineMotions::keyedOf;
+
+  moving.isOnlyOne = dynamic_cast<const Counter *>(moving.component.get());
 
   double first = std::numeric_limits<double>::infinity();
   for (const PhAnimationTrack &property : keys)
@@ -394,7 +384,7 @@ std::optional<Moving> movingFor(const Part &part, PhObject &node,
   if (PhAnimationTrack *path = trackOf(keys, keyed.path);
       path && path->channels().size() == 1 && secondsOf(*path) > kInstant) {
     moving.path = keyed.path;
-    sayHow(path->channel(0));
+    PhKeyCuts::sayHow(path->channel(0));
     const auto &all = path->channels()[0].keys();
     first = all.front().time;
     moving.seconds = all.back().time - first;

@@ -24,7 +24,6 @@ using Unit = Animator::Unit;
 using Order = Animator::Order;
 using Counter = PhTextCounterLayerComponent;
 using PhMotionSteps::Making;
-using PhMotionSteps::valueAt;
 
 // Further than anything written in a line is high, in sizes of the font.
 constexpr float kPastItsLine = 1.25f;
@@ -455,79 +454,43 @@ std::vector<std::string> numbersOf(const PhTextLayerComponent &text) {
   return all;
 }
 
+std::optional<PhMotionSteps::Keyed> countedOf(const PhComponent &component) {
+  if (!dynamic_cast<const Counter *>(&component))
+    return std::nullopt;
+  return PhMotionSteps::Keyed{Kind::In, "progress"};
+}
+
 Placed countedUp(PhScene &scene, PhObject *owner,
                  const std::vector<std::string> &objectIds, int number,
                  double time, const std::string &name) {
-  static const std::string kPath = "progress";
   Placed result;
   if (!owner)
     return result;
-  const bool isOnlyShown = PhTimelineOwner::canPreview(owner);
   Making making;
-
-  const auto put = [&](PhTimeline &timeline, PhTextLayerComponent &text) {
-    PhSceneNode *node = text.ownerNode();
-    if (!node || node->isLockedInHierarchy() ||
-        std::ssize(numbersOf(text)) < std::max(number, 1))
-      return;
-    // A layer has one at most.
-    Counter *counter = nullptr;
-    for (PhComponent *component : node->nodeComponents())
-      if (auto *each = dynamic_cast<Counter *>(component))
-        counter = each;
-    const auto made = counter ? nullptr : std::make_shared<Counter>();
-    if (made) {
-      counter = made.get();
-      counter->setNumber(number);
-      if (making.add(timeline, owner, *node, made, kPath) < 0)
-        return;
-    } else if (counter->isLockedInHierarchy() ||
-               !PhTimelineOwner::reaches(scene, owner, *counter)) {
-      return;
-    }
-    const auto set = [&](const char *path, PhVariant value) {
-      if (made)
-        counter->setProperty(path, value);
-      else
-        making.settings.push_back(
-            {PhRef<PhObject>(counter), path, std::move(value)});
-    };
-
-    PhMotionPresets::Subject subject;
-    subject.progress = {kPath, "float", {0.0}};
-    const PhMotionPresets::Preset preset{
-        "countUp",
-        kCountUp,
-        Kind::In,
-        kCountSeconds,
-        {{PhMotionPresets::Of::Progress,
-          {{0.0, 0.0, EaseOutCubic}, {1.0, 1.0}}}}};
-    const int track =
-        PhTimelineOwner::trackFor(timeline, owner, *counter, kPath);
-    const auto keys =
-        PhMotionPresets::put(timeline, track, time, preset, subject);
-    if (PhTimelineOwner::isTimeline(owner))
-      PhMotionSteps::nameTrack(timeline, track, *counter, kCountUp, names());
-    result.keys.insert(result.keys.end(), keys.begin(), keys.end());
-
-    if (counter->number() != number)
-      set("number", PhVariant(number));
-    if (!counter->isEnabled())
-      set("enabled", PhVariant(true));
-    // Where that is only shown over what the scene is, that is the text as it
-    // is written.
-    if (isOnlyShown)
-      set(kPath.c_str(), PhVariant(1.0f));
-    else if (auto value = valueAt(timeline, track, kPath, time))
-      set(kPath.c_str(), std::move(*value));
-  };
-
   auto edits = PhTimelineOwner::edited(
       scene, owner, [&](PhScene &, PhTimeline &timeline) {
-        for (const std::string &id : objectIds)
-          if (PhObject *object = scene.findObjectById(id))
-            if (PhTextLayerComponent *text = textOf(*object))
-              put(timeline, *text);
+        for (const std::string &id : objectIds) {
+          PhObject *object = scene.findObjectById(id);
+          PhTextLayerComponent *text = object ? textOf(*object) : nullptr;
+          PhSceneNode *node = text ? text->ownerNode() : nullptr;
+          if (!node || node->isLockedInHierarchy() ||
+              std::ssize(numbersOf(*text)) < std::max(number, 1))
+            continue;
+          auto counter = std::make_shared<Counter>();
+          counter->setNumber(number);
+          making.put(scene, owner, timeline, *node,
+                     {.component = std::move(counter),
+                      .name = kCountUp,
+                      .kind = Kind::In,
+                      .path = "progress",
+                      .seconds = kCountSeconds,
+                      .easing = EaseOutCubic,
+                      .names = names(),
+                      .keyed = countedOf,
+                      .kept = {"from", "evenDigits"},
+                      .isOnlyOne = true},
+                     time, result.keys);
+        }
         return !result.keys.empty();
       });
   result.step = making.step(name, std::move(edits));

@@ -12,10 +12,10 @@ class PhComponent;
 class PhObject;
 
 // What of a motion somebody made (PhOwnMotions) moves something that is beside
-// the thing itself: the Text Animators, Wipes and Shines on a layer. They are
-// saved as they are set up, with what they are set up for, and set up for what
-// they are put on: a longer text takes longer, and what comes in from the left
-// does so on a layer that is turned.
+// the thing itself: the Text Animators and Counters, Wipes and Shines on a
+// layer. They are saved as they are set up, with what they are set up for, and
+// set up for what they are put on: a longer text takes longer, and what comes
+// in from the left does so on a layer that is turned.
 namespace PhOwnParts {
 
 struct Part {
