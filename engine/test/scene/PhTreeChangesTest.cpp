@@ -11,13 +11,16 @@
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhVisibleRangeComponent3d.hpp>
 #include <scene/PhSceneObjectDirectory.hpp>
+#include <scene/PhSceneRuntime.hpp>
 #include <scene/PhTreeChanges.hpp>
 #include <scene/PhTreeRoster.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -254,8 +257,8 @@ protected:
     }
   }
 
-  void expectSameDirectory() {
-    const PhSceneObjectDirectory now = describer.describe(scene);
+  void expectSameDirectory() { expectSameAsAnew(describer.describe(scene)); }
+  void expectSameAsAnew(const PhSceneObjectDirectory &now) {
     const PhSceneObjectDirectory anew = buildSceneObjectDirectory(scene);
     ASSERT_EQ(now.objects.size(), anew.objects.size());
     const auto childrenOf = [](const PhSceneObjectDirectory &directory,
@@ -342,6 +345,155 @@ TEST_F(PhTreeChangesTest, WhatIsKeptIsAsMadeAnew) {
     while (all().size() > 200)
       (void)scene.rootNode()->takeChild(scene.rootNode()->getChild(0));
   }
+}
+
+namespace {
+
+// No time at all: the few that are always looked at, and no more.
+PhSceneObjectDescriber::Limit noTime(bool isRest = false) {
+  return {.time = std::chrono::nanoseconds(0),
+          .changesWait = true,
+          .isRest = isRest};
+}
+float widthOf(const PhSceneObjectDirectoryEntry &entry) {
+  return entry.propertyValues.at("width").toFloat();
+}
+
+// Tells nothing of what it shows.
+class Silent : public PhComponent3d {
+public:
+  float width = 0.0f;
+};
+// Another of the kind, of which there are few.
+class Rare : public Silent {};
+
+PH_REGISTRATION {
+  PhType<Silent>("DirectoryTestSilent")
+      .base<PhComponent3d>()
+      .property("width", &Silent::width);
+  PhType<Rare>("DirectoryTestRare")
+      .base<PhComponent3d>()
+      .property(
+          "width", [](const Rare &rare) { return rare.width; },
+          [](Rare &rare, float width) { rare.width = width; });
+}
+
+} // namespace
+
+// With no time for all of it, what came, went or moved is there all the same,
+// and the values are after a while.
+TEST_F(PhTreeChangesTest, ADirectoryThereIsNoTimeForCatchesUp) {
+  for (int i = 0; i < 100; ++i)
+    put();
+  size_t late = 0;
+  for (int round = 0; round < 200; ++round) {
+    std::string what = "round " + std::to_string(round) + ": ";
+    for (size_t i = 1 + random(round % 5 == 0 ? 150 : 3); i-- > 0;)
+      what += change() + ", ";
+    SCOPED_TRACE(what);
+    PhSceneObjectDirectory now = describer.describe(scene, noTime());
+    const PhSceneObjectDirectory anew = buildSceneObjectDirectory(scene);
+    ASSERT_EQ(now.objects.size(), anew.objects.size());
+    for (size_t at = 0; at < anew.objects.size(); ++at) {
+      ASSERT_EQ(now.objects[at].id, anew.objects[at].id);
+      ASSERT_EQ(now.objects[at].parentId, anew.objects[at].parentId);
+      ASSERT_EQ(now.objects[at].siblingIndex, anew.objects[at].siblingIndex);
+    }
+    for (int turns = 0; describer.isBehind(); ++turns) {
+      ASSERT_LT(turns, 40);
+      now = describer.describe(scene, noTime(true));
+      late += turns == 0;
+    }
+    expectSameAsAnew(now);
+    if (HasFatalFailure() || HasNonfatalFailure())
+      return;
+    while (all().size() < 150)
+      put();
+    while (all().size() > 400)
+      (void)scene.rootNode()->takeChild(scene.rootNode()->getChild(0));
+  }
+  EXPECT_GT(late, 20u);
+}
+
+TEST_F(PhTreeChangesTest, SilentValuesTakeTurnsButThoseThatAreRead) {
+  std::vector<std::shared_ptr<Silent>> many;
+  PhNode3d *crowd = scene.rootNode()->createChild("Crowd");
+  for (int i = 0; i < 1000; ++i)
+    crowd->addComponent(many.emplace_back(std::make_shared<Silent>()));
+  auto rare = std::make_shared<Rare>();
+  scene.rootNode()->createChild("Alone")->addComponent(rare);
+  (void)describer.describe(scene, noTime());
+
+  // Read, and from then on each time, with time or without.
+  const std::string read = many[700]->id();
+  (void)describer.describe(scene, noTime()).findObject(read);
+  for (int i = 1; i <= 100; ++i) {
+    for (const auto &each : many)
+      each->width = static_cast<float>(i);
+    rare->width = static_cast<float>(i);
+    const PhSceneObjectDirectory now = describer.describe(scene, noTime());
+    ASSERT_EQ(widthOf(*now.findObject(read)), static_cast<float>(i));
+    // One of a few is not behind the many.
+    ASSERT_EQ(widthOf(*now.findObject(rare->id())), static_cast<float>(i));
+    // The others take turns with those of other kinds.
+    size_t current = 0;
+    for (const PhSceneObjectDirectoryEntry &entry : now.objects)
+      if (entry.typeName == "DirectoryTestSilent") {
+        ASSERT_GE(widthOf(entry), static_cast<float>(std::max(0, i - 80)));
+        current += widthOf(entry) == static_cast<float>(i);
+      }
+    ASSERT_GT(current, 10u);
+    ASSERT_LT(current, 200u);
+  }
+
+  // Once nothing happens, all of them.
+  EXPECT_TRUE(describer.isBehind());
+  while (describer.isBehind())
+    (void)describer.describe(scene, noTime(true));
+  for (const PhSceneObjectDirectoryEntry &entry :
+       describer.describe(scene, noTime(true)).objects)
+    if (entry.typeName == "DirectoryTestSilent")
+      ASSERT_EQ(widthOf(entry), 100.0f);
+}
+
+// A scene that stands still has the rest looked at in the steps after a change,
+// and then no more.
+TEST_F(PhTreeChangesTest, ASceneThatStandsStillCatchesUp) {
+  auto still = std::make_shared<PhScene3d>();
+  std::vector<std::shared_ptr<Silent>> many;
+  PhNode3d *crowd = still->createNode("Crowd");
+  for (int i = 0; i < 3000; ++i)
+    crowd->addComponent(many.emplace_back(std::make_shared<Silent>()));
+  still->load();
+  PhSceneRuntime runtime(still);
+  runtime.postTask([&](PhScene &) {
+    for (const auto &each : many)
+      each->width = 5.0f;
+  });
+  const auto current = [&] {
+    size_t count = 0;
+    for (const PhSceneObjectDirectoryEntry &entry :
+         runtime.latestObjectDirectory()->objects)
+      count +=
+          entry.typeName == "DirectoryTestSilent" && widthOf(entry) == 5.0f;
+    return count;
+  };
+  const auto step = [&] {
+    runtime.update();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  };
+  step();
+  const auto until =
+      std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  while (current() < many.size() && std::chrono::steady_clock::now() < until)
+    step();
+  EXPECT_EQ(current(), many.size());
+  for (int i = 0; i < 20; ++i)
+    step();
+  const auto last = runtime.latestObjectDirectory();
+  for (int i = 0; i < 20; ++i)
+    step();
+  EXPECT_EQ(runtime.latestObjectDirectory(), last);
 }
 
 TEST_F(PhTreeChangesTest, OnlyWhatCameIsLookedAt) {

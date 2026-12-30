@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -56,6 +57,23 @@ struct PH_API PhSceneObjectExpression {
   PhVariant result; // nothing when it has no answer
   std::string error;
   bool driving = false; // the property has its value now
+};
+
+// Whether an entry was looked up since it was made. A copy was not.
+class PhSceneObjectRead {
+public:
+  PhSceneObjectRead() = default;
+  PhSceneObjectRead(const PhSceneObjectRead &) {}
+  PhSceneObjectRead &operator=(const PhSceneObjectRead &) { return *this; }
+
+  // True the first time.
+  bool note() const {
+    return !_isRead.load(std::memory_order_relaxed) &&
+           !_isRead.exchange(true, std::memory_order_relaxed);
+  }
+
+private:
+  mutable std::atomic<bool> _isRead = false;
 };
 
 struct PH_API PhSceneObjectDirectoryEntry {
@@ -111,6 +129,7 @@ struct PH_API PhSceneObjectDirectoryEntry {
   bool locked = false;            // self lock
   bool lockedInHierarchy = false; // self or ancestor locked
   bool transformLocked = false;   // a node's transform lock (own)
+  PhSceneObjectRead read;         // by the two of the directory that find it
 };
 
 struct PH_API PhSceneObjectKind {
@@ -246,6 +265,8 @@ struct PH_API PhSceneObjectDirectory {
   std::string rootObjectKind;
   PhSceneObjectEntries objects;
 
+  // What these two find is what somebody looks at: a describer that has not the
+  // time for all there is keeps it up to date before the rest.
   const PhSceneObjectDirectoryEntry *findObject(std::string_view id) const;
   std::vector<const PhSceneObjectDirectoryEntry *>
   childObjects(std::string_view parentId, std::string_view objectKind,
@@ -259,6 +280,12 @@ private:
     std::vector<uint32_t> byId;
     std::vector<uint32_t> byParent;
   };
+  // Which were found since the describer last asked, by their ids.
+  struct Reads;
+
+  static constexpr uint32_t kNowhere = ~0u;
+  uint32_t find(std::string_view id) const;
+  void noteRead(const PhSceneObjectDirectoryEntry &entry) const;
   void index();
   // Anew from the one of `before`: `now` is where each of that is in this one,
   // or ~0u, and `others` those of this one that are no more at the same place
@@ -268,10 +295,15 @@ private:
                  std::vector<uint32_t> others);
 
   std::shared_ptr<const Index> _index;
+  std::shared_ptr<Reads> _reads;
 };
 
 // Describes a scene again and again, as it changes: of an object that is as it
 // was the last time (PhMeta::TellsChanges), the entry is the one from then.
+//
+// Most objects do not tell of all they show (how far a player is, what a script
+// says), and are looked at each time; of thousands, as many as there is time
+// for, the ones that are read first and the others in turn.
 class PH_API PhSceneObjectDescriber {
 public:
   PhSceneObjectDescriber();
@@ -279,8 +311,25 @@ public:
   PhSceneObjectDescriber(const PhSceneObjectDescriber &) = delete;
   PhSceneObjectDescriber &operator=(const PhSceneObjectDescriber &) = delete;
 
+  struct Limit {
+    // For values only: what came, went or moved is in the directory whatever it
+    // takes, and so is all of a small scene.
+    std::chrono::nanoseconds time = std::chrono::nanoseconds::max();
+    // Values that something told of may wait their turn as well: of a scene
+    // that runs, where thousands may move all the time.
+    bool changesWait = false;
+    // Nothing has happened; this is only for what the times before had no time
+    // for.
+    bool isRest = false;
+  };
+
   // On the thread the scene is touched on.
+  PhSceneObjectDirectory describe(const PhScene &scene, const Limit &limit);
   PhSceneObjectDirectory describe(const PhScene &scene);
+
+  // Whether something was not looked at since the scene was last described for
+  // more than the rest.
+  bool isBehind() const;
 
 private:
   struct Impl;

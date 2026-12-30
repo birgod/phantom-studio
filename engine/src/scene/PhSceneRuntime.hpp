@@ -358,7 +358,9 @@ private:
   void refreshLifecycleSnapshot();
   void capturePlayBaseline();
   void restorePlayBaseline();
-  void publishObjectDirectory();
+  // `isRest`: nothing happened since the last time, which had not the time to
+  // look at all there is.
+  void publishObjectDirectory(bool isRest = false);
   // Values for what is linked in other scenes, to their threads.
   void sendLinkEdits();
   // Compares the scene with its file again when a step may have changed it, at

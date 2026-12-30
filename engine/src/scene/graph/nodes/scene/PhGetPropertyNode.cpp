@@ -48,9 +48,10 @@ readMirroredProperty(const PhSceneRuntime &runtime, const std::string &targetId,
   // A node named for one of its components.
   if (!componentType.empty() && entry->typeName != componentType) {
     entry = nullptr;
-    for (const auto &object : directory->objects)
-      if (object.parentId == targetId && object.typeName == componentType) {
-        entry = &object;
+    for (const auto *component :
+         directory->childObjects(targetId, PhSceneObjectKind::Component, true))
+      if (component->typeName == componentType) {
+        entry = component;
         break;
       }
     if (!entry)

@@ -18,9 +18,9 @@ public:
   // any of them may have.
   static bool since(uint64_t &after, std::vector<uint64_t> &serials);
 
-  static constexpr size_t kKept = 1 << 15;
-
-private:
-  friend class PhObject;
+  // One that may have, by who changed it: not every setter tells
+  // (PhObject::noteChange).
   static void add(uint64_t serial);
+
+  static constexpr size_t kKept = 1 << 15;
 };

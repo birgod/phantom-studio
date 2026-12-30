@@ -32,7 +32,11 @@
 #include "scripting/PhScriptSource.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <climits>
+#include <deque>
+#include <list>
+#include <mutex>
 #include <numeric>
 #include <optional>
 #include <tuple>
@@ -330,6 +334,19 @@ std::pair<bool, int> placeOf(const PhSceneObjectDirectoryEntry &entry) {
 
 } // namespace
 
+struct PhSceneObjectDirectory::Reads {
+  std::mutex mutex;
+  std::vector<std::string> ids;
+};
+
+void PhSceneObjectDirectory::noteRead(
+    const PhSceneObjectDirectoryEntry &entry) const {
+  if (!_reads || !entry.read.note())
+    return;
+  const std::lock_guard lock(_reads->mutex);
+  _reads->ids.push_back(entry.id);
+}
+
 void PhSceneObjectDirectory::index() {
   auto index = std::make_shared<Index>();
   index->byId.resize(objects.size());
@@ -393,21 +410,31 @@ void PhSceneObjectDirectory::indexFrom(const PhSceneObjectDirectory &before,
   _index = std::move(index);
 }
 
-const PhSceneObjectDirectoryEntry *
-PhSceneObjectDirectory::findObject(std::string_view id) const {
+uint32_t PhSceneObjectDirectory::find(std::string_view id) const {
   if (_index) {
     const auto at =
         std::ranges::lower_bound(_index->byId, id, {}, [this](uint32_t each) {
           return std::string_view(objects[each].id);
         });
-    return at == _index->byId.end() || objects[*at].id != id ? nullptr
-                                                             : &objects[*at];
+    return at == _index->byId.end() || objects[*at].id != id ? kNowhere : *at;
   }
-  const auto it = std::find_if(objects.begin(), objects.end(),
-                               [id](const PhSceneObjectDirectoryEntry &entry) {
-                                 return entry.id == id;
-                               });
-  return it == objects.end() ? nullptr : &*it;
+  uint32_t at = 0;
+  for (const PhSceneObjectDirectoryEntry &entry : objects) {
+    if (entry.id == id)
+      return at;
+    ++at;
+  }
+  return kNowhere;
+}
+
+const PhSceneObjectDirectoryEntry *
+PhSceneObjectDirectory::findObject(std::string_view id) const {
+  const uint32_t at = find(id);
+  if (at == kNowhere)
+    return nullptr;
+  const PhSceneObjectDirectoryEntry &entry = objects[at];
+  noteRead(entry);
+  return &entry;
 }
 
 std::vector<const PhSceneObjectDirectoryEntry *>
@@ -417,8 +444,10 @@ PhSceneObjectDirectory::childObjects(std::string_view parentId,
   std::vector<const PhSceneObjectDirectoryEntry *> entries;
   const auto take = [&](const PhSceneObjectDirectoryEntry &entry) {
     if (entry.objectKind == objectKind &&
-        (includeHidden || !entry.hiddenInHierarchy))
+        (includeHidden || !entry.hiddenInHierarchy)) {
+      noteRead(entry);
       entries.push_back(&entry);
+    }
   };
   if (_index) {
     for (const uint32_t at : std::ranges::equal_range(
@@ -528,18 +557,22 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
 namespace {
 
 // What was said of an object, and what that hangs on besides the object's own
-// properties, which tell when they change.
+// properties, which tell when they change -- or not all of them (`tells`).
 struct Known {
+  using Queue = std::list<Known *>;
+
   // Where an entry of a thing is from: its scene, not itself.
   struct Place {
     uint32_t flags = 0;
     size_t children = 0;
     size_t components = 0;
+    size_t absent = 0;
     int siblingIndex = -1;
     bool isLoaded = false;
     bool isStarted = false;
     bool isActive = false;
     bool isLocked = false;
+    bool isPlain = false;
     bool operator==(const Place &) const = default;
   };
   // One it refers to, and as of when: given another name, or loaded, it says
@@ -555,12 +588,36 @@ struct Known {
   uint32_t at = 0; // in the directory
   PhObject *object = nullptr;
   bool isNode = false;
-  // The object as either, while it is the one of `serial`, and tells.
+  bool tells = false;
+  bool isChanged = false; // as describeAgain is told
+  bool isDue = false;     // waits because it told
+  const PhTypeInfo *type = nullptr;
+  uint64_t lookedAt = 0; // PhSceneObjectDescriber::Impl::turn
+  // The object as either, while it is the one of `serial`.
   const PhSceneNode *node = nullptr;
   const PhComponent *component = nullptr;
   Place place;
   std::vector<Resource> resources;
   std::shared_ptr<const PhSceneObjectDirectoryEntry> entry;
+
+  Known() = default;
+  Known(const Known &) = delete;
+  Known &operator=(const Known &) = delete;
+  ~Known() { leave(); }
+
+  // Where it waits to be looked at, last.
+  void waitIn(Queue &queue) {
+    leave();
+    _spot = queue.insert(queue.end(), this);
+    _queue = &queue;
+  }
+  void leave() {
+    if (_queue)
+      _queue->erase(_spot);
+    _queue = nullptr;
+    isDue = false;
+  }
+  bool isWaiting() const { return _queue; }
 
   // No script, preview or expression: those have a say in what is shown, and
   // not all of them tell.
@@ -575,7 +632,9 @@ struct Known {
     now.isLoaded = object.isLoaded();
     now.isStarted = object.isStarted();
     now.isLocked = object.isLockedInHierarchy();
+    now.isPlain = isPlain(object);
     if (node) {
+      now.absent = node->absentComponents().size();
       now.flags = node->flags();
       now.children = node->childCount();
       now.components = node->componentCount();
@@ -597,55 +656,97 @@ struct Known {
     return above ? above->id() : none;
   }
 
-  // Takes down what `entry`, just made of the object, hangs on; or nothing,
-  // where it is not to be told that it changed.
-  static Known of(const PhObject &object, const RowsOfType *rows,
-                  std::shared_ptr<const PhSceneObjectDirectoryEntry> entry,
-                  Describer &describer) {
-    Known known;
-    known.serial = object.serial();
-    if (!rows || !rows->bases.front()->meta(PhMeta::TellsChanges) ||
-        rows->feature || !rows->features.empty() || !rows->options.empty() ||
-        !isPlain(object) || !entry->absentComponents.empty())
-      return known;
-    known.node = dynamic_cast<const PhSceneNode *>(&object);
-    known.component =
-        known.node ? nullptr : dynamic_cast<const PhComponent *>(&object);
-    if (!known.node && !known.component)
-      return known;
-    known.revision = object.propertyRevision();
-    known.place = known.placeNow(describer);
+  // Takes down what `made`, just made of the object, hangs on. Of what is
+  // neither a node nor a component, nothing: that is made anew each time.
+  void take(PhObject &from, const RowsOfType *rows,
+            std::shared_ptr<const PhSceneObjectDirectoryEntry> made,
+            Describer &describer) {
+    object = &from;
+    serial = from.serial();
+    type = from.typeInfo();
+    node = dynamic_cast<const PhSceneNode *>(&from);
+    component = node ? nullptr : dynamic_cast<const PhComponent *>(&from);
+    isNode = node != nullptr;
+    entry = std::move(made);
+    if (!node && !component)
+      return;
+    tells = rows && rows->bases.front()->meta(PhMeta::TellsChanges) &&
+            !rows->feature && rows->features.empty() && rows->options.empty() &&
+            isPlain(from) && entry->absentComponents.empty();
+    revision = from.propertyRevision();
+    place = placeNow(describer);
+    if (!rows)
+      return;
     for (const RowsOfType::Property &property : rows->properties)
       if (property.refers)
         forEachResource(
             *property.info,
-            property.info->getValue(rows->bases.front()->castTo(
-                const_cast<PhObject *>(&object), rows->bases[property.base])),
+            property.info->getValue(
+                rows->bases.front()->castTo(&from, rows->bases[property.base])),
             [&](std::shared_ptr<const PhResource> resource, int) {
               const uint64_t revision = resource->propertyRevision();
               const uint64_t version = resource->version();
-              known.resources.push_back(
-                  {std::move(resource), revision, version});
+              resources.push_back({std::move(resource), revision, version});
             });
-    known.entry = std::move(entry);
-    return known;
   }
 
-  bool stillStands(const PhObject &object, Describer &describer) const {
-    if (!entry || object.propertyRevision() != revision || !isPlain(object) ||
-        (node && !node->absentComponents().empty()) ||
-        placeNow(describer) != place || parentIdNow() != entry->parentId)
-      return false;
-    return std::ranges::all_of(resources, [](const Resource &each) {
-      return each.resource->propertyRevision() == each.revision &&
-             each.resource->version() == each.version;
-    });
+  // Where it was, so that its entry may be of older values but of nothing else.
+  bool isInPlace(Describer &describer) const {
+    return (node || component) && placeNow(describer) == place &&
+           object->id() == entry->id && parentIdNow() == entry->parentId;
   }
+  // As far as anything told.
+  bool hasSameValues() const {
+    return object->propertyRevision() == revision &&
+           std::ranges::all_of(resources, [](const Resource &each) {
+             return each.resource->propertyRevision() == each.revision &&
+                    each.resource->version() == each.version;
+           });
+  }
+
+private:
+  Queue *_queue = nullptr;
+  Queue::iterator _spot;
+};
+
+// Those that wait, by their type: one of each has its turn before the next of
+// any, so that the only one of its kind does not wait for thousands of another.
+using Queues = std::unordered_map<const PhTypeInfo *, Known::Queue>;
+
+// When there is no more time, after a number for which there always is.
+class Deadline {
+public:
+  Deadline(std::chrono::steady_clock::time_point until, size_t least)
+      : _until(until), _least(least) {}
+  bool isOver() {
+    const size_t done = _done++;
+    return done >= _least && done % 8 == 0 &&
+           std::chrono::steady_clock::now() >= _until;
+  }
+
+private:
+  std::chrono::steady_clock::time_point _until;
+  size_t _least;
+  size_t _done = 0;
 };
 
 } // namespace
 
 struct PhSceneObjectDescriber::Impl {
+  // How often the scene was described, and when for more than the rest.
+  uint64_t turn = 0;
+  uint64_t askedAt = 0;
+  // Those that do not tell, the longest not looked at first; and those that
+  // told, and wait. Before `known`, which leave them as they go.
+  Queues silent;
+  Queues due;
+  // Those that are read, by their ids, and for how many more times without
+  // anybody reading them.
+  std::shared_ptr<PhSceneObjectDirectory::Reads> reads =
+      std::make_shared<PhSceneObjectDirectory::Reads>();
+  std::unordered_map<std::string, int> wanted;
+  std::deque<std::string> wantedNext;
+
   // Of the last time.
   std::vector<std::unique_ptr<Known>> known; // in the order of the directory
   PhTreeSpans spans;                         // of those
@@ -663,8 +764,6 @@ struct PhSceneObjectDescriber::Impl {
   bool isLookUpMade = false;
   std::unordered_map<uint64_t, Known *> knownOf;
   std::unordered_map<uint64_t, std::unordered_set<Known *>> usersOf;
-  // Those that do not tell.
-  std::unordered_set<Known *> untold;
 
   void makeLookUp() {
     if (isLookUpMade)
@@ -672,20 +771,16 @@ struct PhSceneObjectDescriber::Impl {
     isLookUpMade = true;
     knownOf.clear();
     usersOf.clear();
-    untold.clear();
     for (const auto &each : known)
       note(*each);
   }
   void note(Known &each) {
     knownOf[each.serial] = &each;
-    if (!each.entry)
-      untold.insert(&each);
     for (const Known::Resource &used : each.resources)
       usersOf[used.resource->serial()].insert(&each);
   }
   void forget(Known &each) {
     knownOf.erase(each.serial);
-    untold.erase(&each);
     for (const Known::Resource &used : each.resources)
       if (const auto users = usersOf.find(used.resource->serial());
           users != usersOf.end() && users->second.erase(&each) &&
@@ -694,16 +789,50 @@ struct PhSceneObjectDescriber::Impl {
   }
 
   // What is known of `object` from now on, by `entry` that was just made of it.
-  static std::unique_ptr<Known>
+  std::unique_ptr<Known>
   learn(PhObject &object,
         std::shared_ptr<const PhSceneObjectDirectoryEntry> entry, uint32_t at,
         Describer &describer) {
-    auto known = std::make_unique<Known>(Known::of(
-        object, describer.rowsOf(object), std::move(entry), describer));
+    auto known = std::make_unique<Known>();
+    known->take(object, describer.rowsOf(object), std::move(entry), describer);
     known->at = at;
-    known->object = &object;
-    known->isNode = dynamic_cast<const PhSceneNode *>(&object) != nullptr;
+    known->lookedAt = turn;
+    if (!known->tells)
+      known->waitIn(silent[known->type]);
     return known;
+  }
+
+  void putDue(Known &each) {
+    if (each.isDue)
+      return;
+    each.waitIn(due[each.type]);
+    each.isDue = true;
+  }
+
+  // Describes it anew in `directory`, and says whether it is the same one at
+  // the same place as before.
+  struct Renewed {
+    bool isSame = true;
+    bool isInPlace = true;
+  };
+  Renewed renew(Known &each, PhSceneObjectDirectory &directory,
+                Describer &describer) {
+    const uint32_t at = each.at;
+    PhObject &object = *each.object;
+    auto entry = std::make_shared<const PhSceneObjectDirectoryEntry>(
+        describer.describe(object));
+    const PhSceneObjectDirectoryEntry &before = directory.objects[at];
+    const Renewed renewed{.isSame = before.id == entry->id,
+                          .isInPlace =
+                              before.parentId == entry->parentId &&
+                              before.siblingIndex == entry->siblingIndex};
+    directory.objects.replace(at, entry);
+    if (isLookUpMade)
+      forget(each);
+    known[at] = learn(object, std::move(entry), at, describer);
+    if (isLookUpMade)
+      note(*known[at]);
+    return renewed;
   }
 
   // The directory as PhTreePlan asks it. The root is not in it.
@@ -730,21 +859,22 @@ struct PhSceneObjectDescriber::Impl {
     std::vector<int> from, to;
   };
 
-  // The last directory with those anew that are not as it says. Nothing when
-  // too much is another, or one has another id, which those under it name.
-  std::optional<PhSceneObjectDirectory>
-  describeAgain(const PhSceneNode &root, const std::vector<uint64_t> &changed,
-                const std::vector<PhTreeChange> &moved,
-                const std::vector<PhTreeChange> &switched) {
+  // Makes the last directory anew where it is not as it says. False when too
+  // much is another, or one has another id, which those under it name.
+  bool describeAgain(const PhSceneNode &root,
+                     const std::vector<uint64_t> &changed,
+                     const std::vector<PhTreeChange> &moved,
+                     const std::vector<PhTreeChange> &switched,
+                     bool changesWait) {
     if (moved.size() + switched.size() > 64 + known.size() / 2)
-      return std::nullopt;
+      return false;
     for (const PhTreeChange &change : switched)
       if (change.find() == &root)
-        return std::nullopt;
+        return false;
     makeLookUp();
     const auto plan = phPlanTree(root, moved, Listed{*this});
     if (!plan || plan->cutCount() > known.size() / 2)
-      return std::nullopt;
+      return false;
 
     Describer describer;
     PhSceneObjectDirectory directory = last;
@@ -754,15 +884,24 @@ struct PhSceneObjectDescriber::Impl {
     if (!plan->isEmpty())
       follow(*plan, root, describer, directory, now, others, moves);
 
-    std::vector<Known *> asked(untold.begin(), untold.end());
+    std::vector<Known *> asked;
     const auto ask = [&](uint64_t serial) {
       if (const auto it = knownOf.find(serial); it != knownOf.end())
         asked.push_back(it->second);
     };
+    // One that waits already goes on waiting: what moves tells again and again.
+    const auto askChanged = [&](Known &each) {
+      if (each.isChanged || (changesWait && each.isDue))
+        return;
+      each.isChanged = true;
+      asked.push_back(&each);
+    };
     for (const uint64_t serial : changed) {
-      ask(serial);
+      if (const auto it = knownOf.find(serial); it != knownOf.end())
+        askChanged(*it->second);
       if (const auto it = usersOf.find(serial); it != usersOf.end())
-        asked.insert(asked.end(), it->second.begin(), it->second.end());
+        for (Known *each : it->second)
+          askChanged(*each);
     }
     // Those under it go by it.
     for (const PhTreeChange &change : switched)
@@ -788,22 +927,24 @@ struct PhSceneObjectDescriber::Impl {
     asked.erase(twice.begin(), twice.end());
 
     for (Known *each : asked) {
-      PhObject &object = *each->object;
-      if (each->stillStands(object, describer))
-        continue;
-      auto entry = std::make_shared<const PhSceneObjectDirectoryEntry>(
-          describer.describe(object));
-      const PhSceneObjectDirectoryEntry &before = directory.objects[each->at];
-      if (before.id != entry->id)
-        return std::nullopt;
-      if (before.parentId != entry->parentId ||
-          before.siblingIndex != entry->siblingIndex)
-        others.push_back(each->at);
-      directory.objects.replace(each->at, entry);
-      forget(*each);
+      const bool isChanged = std::exchange(each->isChanged, false);
+      if (each->isInPlace(describer)) {
+        if (each->tells ? each->hasSameValues() : !isChanged)
+          continue;
+        if (changesWait) {
+          putDue(*each);
+          continue;
+        }
+      }
       const uint32_t at = each->at;
-      *each = std::move(*learn(object, std::move(entry), at, describer));
-      note(*each);
+      const Renewed renewed = renew(*each, directory, describer);
+      if (!renewed.isSame) {
+        for (const auto &one : known)
+          one->isChanged = false;
+        return false;
+      }
+      if (!renewed.isInPlace)
+        others.push_back(at);
     }
     if (!plan->isEmpty() || !others.empty()) {
       if (now.empty()) {
@@ -812,8 +953,8 @@ struct PhSceneObjectDescriber::Impl {
       }
       directory.indexFrom(last, now, std::move(others));
     }
-    last = directory;
-    return directory;
+    last = std::move(directory);
+    return true;
   }
 
   void follow(const PhTreePlan &plan, const PhSceneNode &root,
@@ -864,7 +1005,8 @@ struct PhSceneObjectDescriber::Impl {
       const auto at = static_cast<uint32_t>(known.size());
       std::unique_ptr<Known> own;
       if (const auto it = taken.find(object.serial());
-          it != taken.end() && it->second->stillStands(object, describer)) {
+          it != taken.end() && it->second->isInPlace(describer) &&
+          (!it->second->tells || it->second->hasSameValues())) {
         own = std::move(it->second);
         own->at = at;
         objects.push_back(own->entry);
@@ -897,13 +1039,113 @@ struct PhSceneObjectDescriber::Impl {
     spans.close(first);
     directory.objects = std::move(objects);
   }
+
+  void describeAll(const PhScene &scene, bool changesWait);
+  void lookAtTheRest(const Limit &limit);
 };
+
+// The values of `last` that may be others by now, for as long as there is time:
+// those somebody reads, those that told, and the silent ones.
+void PhSceneObjectDescriber::Impl::lookAtTheRest(const Limit &limit) {
+  using Clock = std::chrono::steady_clock;
+  // As many as a small scene has are always looked at: what it says hangs on
+  // no clock.
+  constexpr size_t kLeast = 64;
+  constexpr int kTimesUnread = 30;
+  const Clock::time_point now = Clock::now();
+  const bool isEndless = limit.time > std::chrono::hours(1);
+  const auto after = [&](std::chrono::nanoseconds time) {
+    return isEndless ? Clock::time_point::max()
+                     : now + std::chrono::duration_cast<Clock::duration>(time);
+  };
+
+  std::vector<std::string> read;
+  {
+    const std::lock_guard lock(reads->mutex);
+    read.swap(reads->ids);
+  }
+  for (std::string &id : read)
+    if (const auto [it, isNew] = wanted.insert_or_assign(id, kTimesUnread);
+        isNew)
+      wantedNext.push_back(std::move(id));
+
+  Describer describer;
+  bool isInPlace = true;
+  const auto look = [&](Known &each) {
+    const Renewed renewed = renew(each, last, describer);
+    isInPlace = isInPlace && renewed.isSame && renewed.isInPlace;
+  };
+
+  // The last quarter is for the silent ones, whatever else there is.
+  const Clock::time_point early = after(limit.time / 4 * 3);
+  Deadline forRead(early, kLeast);
+  for (size_t left = wantedNext.size(); left > 0 && !forRead.isOver(); --left) {
+    std::string id = std::move(wantedNext.front());
+    wantedNext.pop_front();
+    const auto it = wanted.find(id);
+    const uint32_t at = last.find(id);
+    // One that tells is as it should be until it waits, which it only does
+    // while changes do.
+    if (at == PhSceneObjectDirectory::kNowhere || it->second-- <= 0 ||
+        (known[at]->tells && !limit.changesWait)) {
+      wanted.erase(it);
+      continue;
+    }
+    if (known[at]->isWaiting() && known[at]->lookedAt != turn)
+      look(*known[at]);
+    wantedNext.push_back(std::move(id));
+  }
+
+  const auto goThrough = [&](Queues &queues, Deadline &deadline) {
+    std::vector<Known::Queue *> all;
+    for (auto &[type, queue] : queues)
+      if (!queue.empty())
+        all.push_back(&queue);
+    for (bool isAny = true; isAny;) {
+      isAny = false;
+      for (Known::Queue *queue : all) {
+        if (queue->empty() || queue->front()->lookedAt == turn)
+          continue;
+        if (deadline.isOver())
+          return;
+        look(*queue->front());
+        isAny = true;
+      }
+    }
+  };
+  Deadline forDue(early, kLeast), forSilent(after(limit.time), kLeast);
+  goThrough(due, forDue);
+  goThrough(silent, forSilent);
+
+  if (!isInPlace)
+    last.index();
+}
 
 PhSceneObjectDescriber::PhSceneObjectDescriber()
     : _impl(std::make_unique<Impl>()) {}
 PhSceneObjectDescriber::~PhSceneObjectDescriber() = default;
 
 PhSceneObjectDirectory PhSceneObjectDescriber::describe(const PhScene &scene) {
+  return describe(scene, Limit());
+}
+
+bool PhSceneObjectDescriber::isBehind() const {
+  const auto isAny = [](const Queues &queues, const auto &isLate) {
+    return std::ranges::any_of(queues, [&](const auto &each) {
+      return !each.second.empty() && isLate(*each.second.front());
+    });
+  };
+  return isAny(_impl->due, [](const Known &) { return true; }) ||
+         isAny(_impl->silent, [&](const Known &each) {
+           return each.lookedAt < _impl->askedAt;
+         });
+}
+
+PhSceneObjectDirectory PhSceneObjectDescriber::describe(const PhScene &scene,
+                                                        const Limit &limit) {
+  ++_impl->turn;
+  if (!limit.isRest)
+    _impl->askedAt = _impl->turn;
   // ⚠️ Taken before anything is read: what changes meanwhile is told of again.
   std::vector<uint64_t> changed;
   std::vector<PhTreeChange> moved, switched;
@@ -914,13 +1156,21 @@ PhSceneObjectDirectory PhSceneObjectDescriber::describe(const PhScene &scene) {
       scene.treeChanges().since(_impl->treeUntil, moved),
       scene.stateChanges().since(_impl->stateUntil, switched)};
   const PhSceneNode *root = scene.rootSceneNode();
-  if (!isOther && !std::ranges::count(isTold, false) && root &&
-      _impl->last.rootObjectId == root->id())
-    if (auto directory = _impl->describeAgain(*root, changed, moved, switched))
-      return *std::move(directory);
-  _impl->isLookUpMade = false;
+  if (isOther || std::ranges::count(isTold, false) || !root ||
+      _impl->last.rootObjectId != root->id() ||
+      !_impl->describeAgain(*root, changed, moved, switched, limit.changesWait))
+    _impl->describeAll(scene, limit.changesWait);
+  _impl->lookAtTheRest(limit);
+  return _impl->last;
+}
 
+// Goes through all there are, for what is another as well as for what came.
+void PhSceneObjectDescriber::Impl::describeAll(const PhScene &scene,
+                                               bool changesWait) {
+  isLookUpMade = false;
+  const PhSceneNode *root = scene.rootSceneNode();
   PhSceneObjectDirectory directory;
+  directory._reads = reads;
   if (root) {
     directory.rootObjectId = root->id();
     directory.rootObjectKind = PhSceneObjectKind::Node;
@@ -932,12 +1182,12 @@ PhSceneObjectDirectory PhSceneObjectDescriber::describe(const PhScene &scene) {
   std::vector<PhObject *> objects = scene.collectObjects();
   std::erase(objects, nullptr);
   directory.objects.reserve(objects.size());
-  std::vector<std::unique_ptr<Known>> &before = _impl->known;
+  std::vector<std::unique_ptr<Known>> &before = known;
   std::vector<std::unique_ptr<Known>> now;
   now.reserve(objects.size());
   // Where each was, once one is not where it was.
   std::unordered_map<uint64_t, size_t> places;
-  const auto knownOf = [&](uint64_t serial) -> std::unique_ptr<Known> * {
+  const auto knownWas = [&](uint64_t serial) -> std::unique_ptr<Known> * {
     const size_t at = now.size();
     if (at < before.size() && before[at] && before[at]->serial == serial)
       return &before[at];
@@ -952,32 +1202,36 @@ PhSceneObjectDirectory PhSceneObjectDescriber::describe(const PhScene &scene) {
   };
   // Each where it was, so that what finds them still does.
   bool isSameShape = true;
-  PhTreeSpans spans;
+  PhTreeSpans under;
   std::vector<std::pair<const PhSceneNode *, uint32_t>> above;
   for (PhObject *object : objects) {
     const auto at = static_cast<uint32_t>(now.size());
-    std::unique_ptr<Known> *known = knownOf(object->serial());
-    if (known && (*known)->stillStands(*object, describer)) {
-      directory.objects.push_back((*known)->entry);
-      now.push_back(std::move(*known));
+    std::unique_ptr<Known> *own = knownWas(object->serial());
+    const bool isInPlace = own && (*own)->isInPlace(describer);
+    const bool isSame = isInPlace && (*own)->hasSameValues();
+    if (isSame || (isInPlace && changesWait)) {
+      if (!isSame)
+        putDue(**own);
+      directory.objects.push_back((*own)->entry);
+      now.push_back(std::move(*own));
       now.back()->at = at;
     } else {
       auto entry = std::make_shared<const PhSceneObjectDirectoryEntry>(
           describer.describe(*object));
       directory.objects.push_back(entry);
-      now.push_back(Impl::learn(*object, std::move(entry), at, describer));
+      now.push_back(learn(*object, std::move(entry), at, describer));
     }
     if (const auto *node = dynamic_cast<const PhSceneNode *>(object)) {
       while (!above.empty() && above.back().first != node->parentNode())
         above.pop_back();
-      spans.above.push_back(above.empty() ? PhTreeSpans::kNone
+      under.above.push_back(above.empty() ? PhTreeSpans::kNone
                                           : above.back().second);
       above.emplace_back(node, at);
     } else {
-      spans.above.push_back(above.empty() ? PhTreeSpans::kNone
+      under.above.push_back(above.empty() ? PhTreeSpans::kNone
                                           : above.back().second);
     }
-    const auto &entries = _impl->last.objects;
+    const auto &entries = last.objects;
     isSameShape =
         isSameShape && at < entries.size() &&
         (&entries[at] == &directory.objects[at] ||
@@ -985,16 +1239,15 @@ PhSceneObjectDirectory PhSceneObjectDescriber::describe(const PhScene &scene) {
           entries[at].parentId == directory.objects[at].parentId &&
           entries[at].siblingIndex == directory.objects[at].siblingIndex));
   }
-  spans.close(0);
-  if (isSameShape && _impl->last._index &&
-      directory.objects.size() == _impl->last.objects.size())
-    directory._index = _impl->last._index;
+  under.close(0);
+  if (isSameShape && last._index &&
+      directory.objects.size() == last.objects.size())
+    directory._index = last._index;
   else
     directory.index();
   before = std::move(now);
-  _impl->spans = std::move(spans);
-  _impl->last = directory;
-  return directory;
+  spans = std::move(under);
+  last = std::move(directory);
 }
 
 PhSceneObjectDirectory buildSceneObjectDirectory(const PhScene &scene) {

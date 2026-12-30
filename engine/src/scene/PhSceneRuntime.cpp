@@ -2156,6 +2156,12 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // full reflected directory DTO every frame for no reason. Live content
   // changes what it reports while stopped too (a retarget's `tracking`, read
   // by a graph in another scene through the directory).
+  const uint64_t publishTick = SDL_GetPerformanceCounter();
+  const double sincePublishMs =
+      _impl->lastDirectoryPublishTick == 0
+          ? 1e9
+          : static_cast<double>(publishTick - _impl->lastDirectoryPublishTick) /
+                static_cast<double>(SDL_GetPerformanceFrequency()) * 1000.0;
   if (continuousRendering || tasksRan || eventsRan) {
     refreshLifecycleSnapshot();
     // Rebuilding the reflected object-directory DTO for every node each frame
@@ -2165,17 +2171,16 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // scene, so user changes reflect without lag. Live media also renders
     // continuously while the scene is stopped; rebuilding the directory on
     // every video frame would otherwise throttle that playback.
-    const uint64_t now = SDL_GetPerformanceCounter();
-    const double sincePublishMs =
-        _impl->lastDirectoryPublishTick == 0
-            ? 1e9
-            : static_cast<double>(now - _impl->lastDirectoryPublishTick) /
-                  static_cast<double>(SDL_GetPerformanceFrequency()) * 1000.0;
     if (!continuousRendering || tasksRan || eventsRan || driven ||
         sincePublishMs >= 66.0) {
       publishObjectDirectory();
-      _impl->lastDirectoryPublishTick = now;
+      _impl->lastDirectoryPublishTick = publishTick;
     }
+  } else if (sincePublishMs >= 66.0 && _impl->objectDescriber.isBehind()) {
+    // What the last change may have done to more than there was time to look
+    // at.
+    publishObjectDirectory(/*isRest=*/true);
+    _impl->lastDirectoryPublishTick = publishTick;
   }
 
   checkModified(running || tasksRan || eventsRan);
@@ -2753,7 +2758,7 @@ void PhSceneRuntime::sendLinkEdits() {
       edit.apply(nullptr);
 }
 
-void PhSceneRuntime::publishObjectDirectory() {
+void PhSceneRuntime::publishObjectDirectory(bool isRest) {
   if (!_impl->scene)
     return;
   // What the expressions of a scene that does not run come to: a panel reads
@@ -2763,8 +2768,16 @@ void PhSceneRuntime::publishObjectDirectory() {
     _impl->scene->previewExpressions();
   else
     _impl->scene->settleLinks();
+  // A few in a hundred of the time there is, unless it is no matter how long a
+  // step takes, and what it shows may not hang on that.
+  PhSceneObjectDescriber::Limit limit;
+  if (!PhShowClock::isDriven())
+    limit = {.time = std::chrono::milliseconds(2),
+             .changesWait =
+                 _impl->scene->sceneState() == PhScene::SceneState::Running,
+             .isRest = isRest};
   auto directory = std::make_shared<PhSceneObjectDirectory>(
-      _impl->objectDescriber.describe(*_impl->scene));
+      _impl->objectDescriber.describe(*_impl->scene, limit));
 
   // The scene's cameras, for layers in other scenes to choose from (see
   // PhCameraFeed::publishCameras for why they are not read from here).

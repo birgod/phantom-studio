@@ -5,6 +5,7 @@
 #include "command/property/PhPropertyEditSession.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObject.hpp"
+#include "core/PhObjectChanges.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
@@ -15,6 +16,9 @@
 #include <utility>
 
 void phPropertyEdited(PhObject *target) {
+  // Not every setter tells.
+  if (target)
+    PhObjectChanges::add(target->serial());
   auto *resource = dynamic_cast<PhResource *>(target);
   if (!resource)
     return;
