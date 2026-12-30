@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "font/PhFontChoice.hpp"
 #include "font/PhTextLayout.hpp"
 #include "math/PhMatrix.hpp"
 #include "math/PhRect.hpp"
@@ -14,7 +15,6 @@
 #include <string>
 #include <vector>
 
-class PhFontFace;
 class PhGpuCommandBuffer;
 enum class PhGpuTextureFormat : uint8_t;
 
@@ -81,7 +81,7 @@ public:
 
   // How far each character of a line begins from its start, as text() writes it
   // in this height, and at last how long it is: one more than its code points.
-  // All at the start without a face.
+  // All at the start without a font.
   std::vector<float> places(const std::string &text, float height) const;
 
   const std::vector<Item> &items() const;
@@ -89,9 +89,9 @@ public:
   // (phPanelPageHtml).
   std::string json() const;
 
-  // The texts are in this face; without one that is ready there are none.
-  void setFace(std::shared_ptr<const PhFontFace> face);
-  const std::shared_ptr<const PhFontFace> &face() const;
+  // The texts are in this font; without one that is ready there are none.
+  void setFont(PhFontChoice font);
+  const PhFontChoice &font() const;
   // One the machine has, for a panel nobody chose a font for. Null when it has
   // none. Any thread.
   static std::shared_ptr<const PhFontFace> systemFace();

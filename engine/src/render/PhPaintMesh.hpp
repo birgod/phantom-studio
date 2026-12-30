@@ -1,5 +1,6 @@
 #pragma once
 
+#include "font/PhFontChoice.hpp"
 #include "font/PhTextLayout.hpp"
 #include "math/PhRect.hpp"
 #include "math/PhVector.hpp"
@@ -9,8 +10,6 @@
 #include <span>
 #include <string>
 #include <vector>
-
-class PhFontFace;
 
 // The corners of an arc about `center`, in radians, `detail` pixels to a unit
 // of the radius: as many as it needs to look round.
@@ -57,9 +56,10 @@ public:
   void line(const std::vector<PhVector2f> &points, float width,
             std::span<const float> widths = {}, bool flat = false);
   // One line of it, in the middle of the rect, smaller where it is too long.
-  void text(const PhFontFace &face, const std::string &text,
+  // The font has to be ready, here and below.
+  void text(const PhFontChoice &font, const std::string &text,
             const PhRectf &rect, float height, PhTextAlign align);
   // As many lines as it has, the middle of them at `at`.
-  void textAt(const PhFontFace &face, const std::string &text,
+  void textAt(const PhFontChoice &font, const std::string &text,
               const PhVector2f &at, float height, PhTextAlign align);
 };

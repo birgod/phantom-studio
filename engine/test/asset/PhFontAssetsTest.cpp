@@ -10,6 +10,7 @@
 #include "core/PhImage.hpp"
 #include "font/PhFontFallback.hpp"
 #include "font/PhFontSystem.hpp"
+#include "render/PhPanelPainter.hpp"
 #include "render/PhShape2d.hpp"
 #include "resource/font/PhFileFontResource.hpp"
 #include "resource/font/PhFontSetResource.hpp"
@@ -17,10 +18,13 @@
 #include "resource/vector/PhLottieResource.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/components/PhButtonLayerComponents.hpp"
+#include "scene/composite/components/PhDrawingLayerComponent.hpp"
 #include "scene/composite/components/PhLottieLayerComponent.hpp"
 #include "scene/composite/components/PhTextLayerComponent.hpp"
 #include "PhProject.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -272,6 +276,66 @@ TEST_F(PhFontSetTest, ATextInItIsAsOneThatHasAllOfItItself) {
   const auto before = drawnBy(with);
   dynamic_cast<PhSystemFontResource &>(*set->font()).setFamily(_japanese);
   EXPECT_NE(drawnBy(with), before);
+}
+
+// The controls of a panel and Drawings, which have no fields for it.
+TEST_F(PhFontSetTest, WhatHasOnlyAFontIsInAllOfTheSet) {
+  const auto set = kept({refTo(font(_latin, "")), refTo(font(_japanese, ""))});
+  ASSERT_TRUE(set);
+  PhSceneComposite scene;
+  PhLayer *layer = scene.rootLayer()->createChild("Panel");
+  layer->setSize({400.0f, 100.0f});
+  auto button = std::make_shared<PhButtonLayerComponent>();
+  auto drawing = std::make_shared<PhDrawingLayerComponent>();
+  layer->addComponent(button);
+  layer->addComponent(drawing);
+  button->setFont(refTo(set));
+  drawing->setFont(refTo(set));
+  button->setTextSize(50.0f);
+
+  // Its highest and its lowest corner, `stride` numbers to one.
+  using Reach = std::pair<float, float>;
+  const auto reachOf = [](const std::vector<float> &corners, size_t stride) {
+    Reach reach{1e9f, -1e9f};
+    for (size_t i = 1; i < corners.size(); i += stride)
+      reach = {std::min(reach.first, corners[i]),
+               std::max(reach.second, corners[i])};
+    return reach;
+  };
+  const auto drawn = [&](const char *words) {
+    button->setLabel(words);
+    button->onUpdateContent();
+    drawing->clear();
+    drawing->text(words, {200.0f, 50.0f}, 50.0f, PhColor(1.0f, 1.0f, 1.0f),
+                  PhTextAlign::Center);
+    drawing->onUpdateContent();
+    PhPanelPainter painter; // only the words
+    painter.setFont(button->look().font());
+    painter.text(words, {0.0f, 0.0f, 400.0f, 100.0f}, 50.0f,
+                 PhColor(1.0f, 1.0f, 1.0f));
+    const auto &batches = painter.batches();
+    const Reach onPanel =
+        batches.empty() ? Reach{} : reachOf(batches.front().shape.vertices, 2);
+    // Up is up in a drawing.
+    const Reach inDrawing = reachOf(drawing->shape()->vertices, 6);
+    EXPECT_NEAR(onPanel.first, 100.0f - inDrawing.second * 100.0f, 0.1f);
+    EXPECT_NEAR(onPanel.second, 100.0f - inDrawing.first * 100.0f, 0.1f);
+    return onPanel;
+  };
+  const Reach latin = drawn("A"), full = drawn("あ");
+  const float height = full.second - full.first;
+  ASSERT_GT(height, 10.0f);
+
+  // They follow the set.
+  set->setFallbackSize(0.5f);
+  const Reach small = drawn("あ");
+  EXPECT_NEAR(small.second - small.first, height * 0.5f, 0.1f);
+  set->setFallbackOffset(0.2f);
+  EXPECT_NEAR(drawn("あ").first, small.first - 10.0f, 0.1f);
+  EXPECT_EQ(drawn("A"), latin);
+  set->setFallbackFont({});
+  button->onUpdateContent();
+  EXPECT_EQ(button->look().font().fallback, nullptr);
 }
 
 TEST_F(PhFontSetTest, WithNothingInItIsTheUsualFont) {

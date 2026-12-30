@@ -74,7 +74,7 @@ void addShade(PhShape2d &shape, const PhPanelPainter::Item &item) {
 struct PhPanelPainter::Impl {
   std::vector<Item> items;
   std::optional<PhRectf> clip;
-  std::shared_ptr<const PhFontFace> face;
+  PhFontChoice font;
   std::vector<Batch> batches;
   bool stale = false;
   std::vector<std::unique_ptr<PhShapeRenderer2d>> renderers; // one a batch
@@ -203,9 +203,9 @@ std::vector<float> PhPanelPainter::places(const std::string &text,
                                           float height) const {
   const std::vector<char32_t> points = phDecodeUtf8(text);
   std::vector<float> places(points.size() + 1, 0.0f);
-  if (!_impl->face || points.empty())
+  if (!_impl->font.isReady() || points.empty())
     return places;
-  const PhTextLayout layout = phLayoutText(*_impl->face, text);
+  const PhTextLayout layout = phLayoutText(_impl->font, text);
   // The characters of a glyph, or of several, lie side by side in it, in the
   // direction they are read.
   std::vector<uint32_t> starts;
@@ -299,15 +299,13 @@ std::string PhPanelPainter::json() const {
   return list.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
-void PhPanelPainter::setFace(std::shared_ptr<const PhFontFace> face) {
-  if (_impl->face == face)
+void PhPanelPainter::setFont(PhFontChoice font) {
+  if (_impl->font == font)
     return;
-  _impl->face = std::move(face);
+  _impl->font = std::move(font);
   _impl->stale = true;
 }
-const std::shared_ptr<const PhFontFace> &PhPanelPainter::face() const {
-  return _impl->face;
-}
+const PhFontChoice &PhPanelPainter::font() const { return _impl->font; }
 
 std::shared_ptr<const PhFontFace> PhPanelPainter::systemFace() {
   return phUsualFace();
@@ -320,8 +318,7 @@ const std::vector<PhPanelPainter::Batch> &PhPanelPainter::batches() {
   _impl->batches.clear();
   // Never the same twice: a renderer goes by it and by where the shape is.
   static std::atomic<uint64_t> revision{0};
-  const PhFontFace *face =
-      _impl->face && _impl->face->isReady() ? _impl->face.get() : nullptr;
+  const bool hasFont = _impl->font.isReady();
   for (const Item &item : _impl->items) {
     const PhVertexLayout2d layout = item.kind == Item::Kind::Shade
                                         ? PhVertexLayout2d::PosPaint
@@ -352,8 +349,8 @@ const std::vector<PhPanelPainter::Batch> &PhPanelPainter::batches() {
       mesh.fan(item.points);
       break;
     case Item::Kind::Text:
-      if (face)
-        mesh.text(*face, item.text, item.rect, item.width, item.align);
+      if (hasFont)
+        mesh.text(_impl->font, item.text, item.rect, item.width, item.align);
       break;
     case Item::Kind::Shade:
       break; // made above

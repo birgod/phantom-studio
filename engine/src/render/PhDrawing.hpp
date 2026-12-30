@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "font/PhFontChoice.hpp"
 #include "font/PhTextLayout.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
@@ -12,8 +13,6 @@
 #include <memory>
 #include <string>
 #include <vector>
-
-class PhFontFace;
 
 // What is drawn on a layer (PhDrawingLayerComponent), as a list of shapes,
 // lines and texts, each over the ones before: X to the right and Y down, angles
@@ -137,14 +136,15 @@ public:
 
   void clear();
   void setFrame(const Frame &frame) { _frame = frame; }
-  // False when it is full, and not all of them are in it. A text needs a face.
-  bool add(const PhDrawing::Marks &marks, const PhFontFace *face);
+  // False when it is full, and not all of them are in it. Without a font that
+  // is ready there are no texts.
+  bool add(const PhDrawing::Marks &marks, const PhFontChoice &font);
 
   // In (0, 0)-(1, 1), Y up.
   const PhShape2d &shape() const { return _shape; }
 
 private:
-  void mark(const PhDrawing::Mark &mark, const PhFontFace *face);
+  void mark(const PhDrawing::Mark &mark, const PhFontChoice &font);
 
   Frame _frame;
   PhShape2d _shape;

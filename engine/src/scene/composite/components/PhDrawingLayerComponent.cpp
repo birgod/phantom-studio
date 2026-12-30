@@ -1,10 +1,8 @@
 #include "scene/composite/components/PhDrawingLayerComponent.hpp"
 
-#include "font/PhFontFace.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhVariantCast.hpp"
 #include "render/PhDrawing.hpp"
-#include "render/PhPanelPainter.hpp"
 #include "resource/font/PhFontResource.hpp"
 #include "scene/PhComponentRules.hpp"
 #include "scene/PhSceneMeta.hpp"
@@ -47,7 +45,7 @@ struct PhDrawingLayerComponent::Impl {
   PhDrawingShape shape;
   PhDrawingMaterial2d material;
   PhDrawingShape::Frame frame;
-  std::shared_ptr<const PhFontFace> face;
+  PhFontChoice madeWith;
   size_t made = 0; // of the drawing's parts, those in `shape`
   bool stale = true;
 
@@ -196,15 +194,9 @@ void PhDrawingLayerComponent::onUpdateContent() {
   if (!node)
     return;
   Impl &d = *_impl;
-  std::shared_ptr<const PhFontFace> face;
-  if (d.font) {
+  if (d.font)
     d.font->load();
-    face = d.font->face();
-  } else {
-    face = PhPanelPainter::systemFace();
-  }
-  if (face && !face->isReady())
-    face.reset();
+  PhFontChoice font = phFontChoiceOf(d.font.get());
   PhDrawingShape::Frame frame;
   frame.pixels = {std::max(1.0f, node->size().x()),
                   std::max(1.0f, node->size().y())};
@@ -212,12 +204,12 @@ void PhDrawingLayerComponent::onUpdateContent() {
       d.drawingSize.x() > 0.0f ? d.drawingSize.x() : frame.pixels.x(),
       d.drawingSize.y() > 0.0f ? d.drawingSize.y() : frame.pixels.y()};
   frame.clip = d.clip;
-  if (!d.stale && d.face == face && d.frame == frame &&
+  if (!d.stale && d.madeWith == font && d.frame == frame &&
       d.made == d.drawing.parts().size())
     return;
-  if (d.stale || d.face != face || d.frame != frame) {
+  if (d.stale || d.madeWith != font || d.frame != frame) {
     d.stale = false;
-    d.face = std::move(face);
+    d.madeWith = std::move(font);
     d.frame = frame;
     d.shape.setFrame(frame);
     d.shape.clear();
@@ -226,7 +218,7 @@ void PhDrawingLayerComponent::onUpdateContent() {
   bool full = false;
   while (d.made < d.drawing.parts().size()) {
     const size_t parts = d.drawing.parts().size();
-    if (d.shape.add(*d.drawing.parts()[d.made], d.face.get())) {
+    if (d.shape.add(*d.drawing.parts()[d.made], d.madeWith)) {
       ++d.made;
       continue;
     }

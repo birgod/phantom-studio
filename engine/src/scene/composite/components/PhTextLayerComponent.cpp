@@ -768,9 +768,7 @@ bool PhTextLayerComponent::updateLayout() {
   if (!face || !face->isReady())
     return false;
   PhTextSettings settings;
-  settings.fallback = choice.fallback;
-  settings.fallbackSize = choice.fallbackSize;
-  settings.fallbackOffset = choice.fallbackOffset;
+  settings.setFallback(choice);
   settings.align = _impl->align;
   settings.lineSpacing = _impl->lineSpacing;
   settings.letterSpacing = _impl->letterSpacing;

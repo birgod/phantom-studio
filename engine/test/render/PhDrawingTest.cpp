@@ -28,7 +28,7 @@ struct Made {
     shape.clear();
     shape.setFrame({frame, pixels, clip});
     for (const auto &part : drawing.parts())
-      whole = shape.add(*part, PhPanelPainter::systemFace().get()) && whole;
+      whole = shape.add(*part, {PhPanelPainter::systemFace()}) && whole;
   }
   size_t triangles() const { return shape.shape().indexCount() / 3; }
   // In the drawing's own size again, y down.

@@ -1,23 +1,13 @@
 #pragma once
 
 #include "core/PhSnapshot.hpp"
+#include "font/PhFontChoice.hpp"
 #include "font/PhFontFace.hpp"
 #include "reflection/PhApi.hpp"
 #include "resource/PhResource.hpp"
 
 #include <memory>
 #include <string>
-
-// What a text is set in: the font, and what the letters are of that it has not,
-// as PhTextSettings has it.
-struct PhFontChoice {
-  std::shared_ptr<const PhFontFace> face;
-  std::shared_ptr<const PhFontFace> fallback; // null for none
-  float fallbackSize = 1.0f;
-  float fallbackOffset = 0.0f;
-
-  bool operator==(const PhFontChoice &) const = default;
-};
 
 // A font as an asset: the face (PhFontFace) a subclass names --
 // PhFileFontResource a project file, PhSystemFontResource an OS-installed face
@@ -57,5 +47,6 @@ private:
 // `font`, the size is a part of the one there, and it is moved on from where
 // that has it. One the machine has without a font.
 PH_API PhFontChoice phFontChoiceOf(const PhFontResource *font,
-                                   const PhFontResource *fallbackFont,
-                                   float fallbackSize, float fallbackOffset);
+                                   const PhFontResource *fallbackFont = nullptr,
+                                   float fallbackSize = 1.0f,
+                                   float fallbackOffset = 0.0f);

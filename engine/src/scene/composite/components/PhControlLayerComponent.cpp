@@ -1,6 +1,5 @@
 #include "scene/composite/components/PhControlLayerComponent.hpp"
 
-#include "font/PhFontFace.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPanelPainter.hpp"
 #include "resource/font/PhFontResource.hpp"
@@ -15,6 +14,7 @@
 #include <cmath>
 #include <format>
 #include <set>
+#include <utility>
 
 struct PhControlLayerComponent::Impl {
   std::string label;
@@ -145,15 +145,11 @@ void PhControlLayerComponent::onUpdateContent() {
     PhControlBoard::post(_impl->postedAs, _impl->state);
     PhControlBoard::post(_impl->postedLayer, _impl->state);
   }
-  std::shared_ptr<const PhFontFace> face;
-  if (_impl->font) {
+  if (_impl->font)
     _impl->font->load();
-    face = _impl->font->face();
-  } else {
-    face = PhPanelPainter::systemFace();
-  }
-  if (_impl->painter.face() != face) {
-    _impl->painter.setFace(face);
+  if (PhFontChoice font = phFontChoiceOf(_impl->font.get());
+      _impl->painter.font() != font) {
+    _impl->painter.setFont(std::move(font));
     _impl->stale = true;
   }
   if (_impl->size != node->size()) {

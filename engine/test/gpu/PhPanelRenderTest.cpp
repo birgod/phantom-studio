@@ -152,7 +152,7 @@ TEST_F(PhPanelRender, ALabelIsTheRightWayUp) {
   button->setTextSize(90.0f);
   PhImage image;
   ASSERT_TRUE(panel.readBack(image));
-  if (!button->look().face())
+  if (!button->look().font().face)
     GTEST_SKIP() << "no font on this machine";
   int top = 0, bottom = 0;
   for (int y = 0; y < 100; ++y)

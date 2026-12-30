@@ -1,5 +1,6 @@
 #pragma once
 
+#include "font/PhFontChoice.hpp"
 #include "font/PhFontFace.hpp"
 #include "font/PhRuby.hpp"
 #include "reflection/PhApi.hpp"
@@ -63,6 +64,12 @@ struct PhTextSettings {
   // far apart as ever.
   float fallbackSize = 1.0f;
   float fallbackOffset = 0.0f;
+  // All three as they are there.
+  void setFallback(const PhFontChoice &font) {
+    fallback = font.fallback;
+    fallbackSize = font.fallbackSize;
+    fallbackOffset = font.fallbackOffset;
+  }
 };
 
 // A glyph placed by layout, those of a line from left to right as they are
@@ -87,6 +94,12 @@ struct PhPositionedGlyph {
   // What turns the glyph, or makes it narrower, before it goes to x and y: the
   // point (u, v) of it is at (a u + c v, b u + d v).
   std::array<float, 4> shape{1.0f, 0.0f, 0.0f, 1.0f};
+  // Where a point of the glyph is.
+  PhVector2f placeOf(const PhVector2f &point) const {
+    const auto &[a, b, c, d] = shape;
+    return {x + a * point.x() + c * point.y(),
+            y + b * point.x() + d * point.y()};
+  }
   int line = 0;
   // Of which font: 0 for the one the text is set in, and else of that number
   // from 1 on among those that others are taken from (PhTextLayout::faceOf).
@@ -139,3 +152,7 @@ PhTextLayout PH_API phLayoutText(const PhFontFace &font,
                                  PhTextAlign align = PhTextAlign::Left,
                                  float lineSpacing = 1.0f,
                                  float letterSpacing = 0.0f);
+// With what goes with the font. It has to be ready.
+PhTextLayout PH_API phLayoutText(const PhFontChoice &font,
+                                 const std::string &utf8,
+                                 PhTextAlign align = PhTextAlign::Left);

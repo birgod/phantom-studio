@@ -1,6 +1,5 @@
 #include "render/PhDrawing.hpp"
 
-#include "font/PhFontFace.hpp"
 #include "math/PhSpline.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPaintMesh.hpp"
@@ -408,18 +407,19 @@ void PhDrawingShape::clear() {
 }
 
 bool PhDrawingShape::add(const PhDrawing::Marks &marks,
-                         const PhFontFace *face) {
+                         const PhFontChoice &font) {
   _shape.layout = PhVertexLayout2d::PosPaint;
   ++_shape.revision;
   for (const PhDrawing::Mark &one : marks) {
     if (_shape.indices.size() / 3 >= MostTriangles)
       return false;
-    mark(one, face);
+    mark(one, font);
   }
   return true;
 }
 
-void PhDrawingShape::mark(const PhDrawing::Mark &mark, const PhFontFace *face) {
+void PhDrawingShape::mark(const PhDrawing::Mark &mark,
+                          const PhFontChoice &font) {
   using Kind = PhDrawing::Mark::Kind;
   const PhVector2f &frame = _frame.frame;
   _corners.clear();
@@ -493,8 +493,8 @@ void PhDrawingShape::mark(const PhDrawing::Mark &mark, const PhFontFace *face) {
   }
   case Kind::Text:
     centred = true;
-    if (face)
-      mesh.textAt(*face, mark.text, {0.0f, 0.0f}, mark.height, mark.align);
+    if (font.isReady())
+      mesh.textAt(font, mark.text, {0.0f, 0.0f}, mark.height, mark.align);
     break;
   }
   if (_triangles.empty())

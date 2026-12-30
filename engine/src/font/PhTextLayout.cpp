@@ -1079,3 +1079,11 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
   settings.letterSpacing = letterSpacing;
   return phLayoutText(font, utf8, settings);
 }
+
+PhTextLayout phLayoutText(const PhFontChoice &font, const std::string &utf8,
+                          PhTextAlign align) {
+  PhTextSettings settings;
+  settings.align = align;
+  settings.setFallback(font);
+  return phLayoutText(*font.face, utf8, settings);
+}

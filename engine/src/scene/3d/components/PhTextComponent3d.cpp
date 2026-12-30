@@ -103,9 +103,7 @@ void PhTextComponent3d::setUprightDigits(int digits) {
 
 PhTextLayout PhTextComponent3d::layoutOf() const {
   PhTextSettings settings;
-  settings.fallback = _choice.fallback;
-  settings.fallbackSize = _choice.fallbackSize;
-  settings.fallbackOffset = _choice.fallbackOffset;
+  settings.setFallback(_choice);
   settings.align = _align;
   settings.lineSpacing = _lineSpacing;
   settings.wrapLength = _wrapLength / _size;
