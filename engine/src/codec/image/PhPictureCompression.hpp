@@ -13,6 +13,9 @@ enum class PhPictureUse {
   Color,  // seen as it is
   Normal, // which way the surface faces: x, y and z in red, green and blue
   Data,   // a number in each channel: roughness, a mask
+  // Seen where its alpha is half or more, and not at all elsewhere: leaves.
+  // Averaged alone, thin ones would be gone from afar.
+  Cutout,
 };
 // For one that is used in two ways: what does harm to neither.
 PH_API PhPictureUse phUseForBoth(PhPictureUse one, PhPictureUse other);
@@ -36,7 +39,7 @@ phMipmapsOf(const PhImage &picture, PhPictureUse use);
 //
 // Either way it comes with its mipmaps, down to one pixel, each averaged from
 // the one before: colours as light, and as much as they are seen; normals as
-// directions.
+// directions. Of a cutout as much is there in each as in the picture.
 //
 // For 8-bit pictures of 1, 3 or 4 channels and for RGBA16F; null for any other.
 // Takes a moment (a tenth of a second for 1024x1024), on as many

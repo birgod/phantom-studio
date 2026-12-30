@@ -271,7 +271,10 @@ phModelPictureUses(const Ph3dDecodeResult &model) {
       uses[map] = uses[map] ? phUseForBoth(*uses[map], as) : as;
   };
   for (const Ph3dDecodeMaterial &material : model.materials) {
-    use(material.baseColorMap, PhPictureUse::Color);
+    use(material.baseColorMap,
+        material.alphaCutoff > 0.0f && !material.transparent
+            ? PhPictureUse::Cutout
+            : PhPictureUse::Color);
     use(material.emissionColorMap, PhPictureUse::Color);
     use(material.normalMap, PhPictureUse::Normal);
     use(material.metalnessRoughnessMap, PhPictureUse::Data);

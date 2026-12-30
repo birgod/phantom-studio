@@ -158,6 +158,15 @@ set_target_properties(PhCookedModelTest PROPERTIES
 )
 ph_gtest_discover_tests(PhCookedModelTest)
 
+add_executable(PhModelOpacityTest ${CMAKE_CURRENT_SOURCE_DIR}/PhModelOpacityTest.cpp)
+target_link_libraries(PhModelOpacityTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhModelOpacityTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhModelOpacityTest)
+
 add_executable(PhMeshLevelStoreTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMeshLevelStoreTest.cpp)
 
 target_link_libraries(PhMeshLevelStoreTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

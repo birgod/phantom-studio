@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <mutex>
+#include <numeric>
 #include <utility>
 #include <vector>
 
@@ -42,7 +43,7 @@ public:
       : _isLight(isLight(picture)), _channels(picture.channels()),
         // Light is that, whatever it is looked at for; and one channel is no
         // direction.
-        _use(_isLight ? PhPictureUse::Color
+        _use(_isLight || use == PhPictureUse::Cutout ? PhPictureUse::Color
              : use == PhPictureUse::Normal && _channels < 3 ? PhPictureUse::Data
                                                             : use) {
     for (int i = 0; i < 256; ++i)
@@ -163,6 +164,47 @@ std::shared_ptr<PhImage> halved(const PhImage &from,
   return to;
 }
 
+// Of the pixels of an RGBA8 picture, how many have each alpha.
+std::array<size_t, 256> alphasOf(const PhImage &picture) {
+  std::array<size_t, 256> counts{};
+  const size_t count = static_cast<size_t>(picture.width()) * picture.height();
+  for (size_t i = 0; i < count; ++i)
+    ++counts[picture.data()[i * 4 + 3]];
+  return counts;
+}
+
+constexpr int kThere = 128; // of an alpha: half
+
+// The part of a picture that is there when it is cut out.
+double partThere(const PhImage &picture) {
+  const auto alphas = alphasOf(picture);
+  const size_t there =
+      std::accumulate(alphas.begin() + kThere, alphas.end(), size_t{0});
+  return static_cast<double>(there) /
+         (static_cast<double>(picture.width()) * picture.height());
+}
+
+// The picture with its alphas so much greater or less that `part` is there, or
+// a pixel at least.
+std::shared_ptr<const PhImage> withThere(const PhImage &picture, double part) {
+  const auto alphas = alphasOf(picture);
+  const size_t count = static_cast<size_t>(picture.width()) * picture.height();
+  const auto wanted = std::max<size_t>(
+      1, static_cast<size_t>(std::llround(part * static_cast<double>(count))));
+  int least = 255;
+  for (size_t there = alphas[255]; least > 1 && there < wanted;)
+    there += alphas[--least];
+  auto made = std::make_shared<PhImage>(picture.width(), picture.height(),
+                                        picture.format());
+  made->setColorSpace(picture.colorSpace());
+  std::memcpy(made->data(), picture.data(), picture.totalBytes());
+  for (size_t i = 0; i < count; ++i) {
+    uint8_t &alpha = made->data()[i * 4 + 3];
+    alpha = static_cast<uint8_t>(std::min(255, alpha * kThere / least));
+  }
+  return made;
+}
+
 // The picture and its mipmaps, not in blocks yet.
 std::vector<std::shared_ptr<const PhImage>>
 levelsOf(std::shared_ptr<const PhImage> picture, PhPictureUse use) {
@@ -170,6 +212,12 @@ levelsOf(std::shared_ptr<const PhImage> picture, PhPictureUse use) {
   std::vector<std::shared_ptr<const PhImage>> levels{std::move(picture)};
   while (levels.back()->width() > 1 || levels.back()->height() > 1)
     levels.push_back(halved(*levels.back(), averaging));
+  if (use == PhPictureUse::Cutout &&
+      levels.front()->format() == PhPixelFormat::RGBA8)
+    if (const double part = partThere(*levels.front());
+        part > 0.0 && part < 1.0)
+      for (size_t i = 1; i < levels.size(); ++i)
+        levels[i] = withThere(*levels[i], part);
   return levels;
 }
 
@@ -294,7 +342,12 @@ pictureOf(const std::vector<std::shared_ptr<const PhImage>> &levels) {
 } // namespace
 
 PhPictureUse phUseForBoth(PhPictureUse one, PhPictureUse other) {
-  return one == other ? one : PhPictureUse::Data;
+  const auto isSeen = [](PhPictureUse use) {
+    return use == PhPictureUse::Color || use == PhPictureUse::Cutout;
+  };
+  return one == other                   ? one
+         : isSeen(one) && isSeen(other) ? PhPictureUse::Color
+                                        : PhPictureUse::Data;
 }
 
 void phMakeMipmaps(PhImage &picture, PhPictureUse use) {

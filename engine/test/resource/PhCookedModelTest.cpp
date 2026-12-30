@@ -261,7 +261,7 @@ TEST(PhCookedModel, HasItsPicturesAsItsMaterialsTakeThem) {
   Ph3dDecodeResult made = model();
   const auto uses = phModelPictureUses(made);
   ASSERT_EQ(uses.size(), 3u);
-  EXPECT_EQ(uses[0], PhPictureUse::Color);
+  EXPECT_EQ(uses[0], PhPictureUse::Cutout);
   EXPECT_EQ(uses[1], PhPictureUse::Normal);
   EXPECT_FALSE(uses[2].has_value());
   EXPECT_EQ(phCompressModelPictures(made, uses), 2u);

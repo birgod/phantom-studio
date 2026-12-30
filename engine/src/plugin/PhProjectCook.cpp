@@ -2,6 +2,7 @@
 
 #include "asset/PhAssetMeta.hpp"
 #include "codec/3d/PhCookedModel.hpp"
+#include "codec/3d/PhModelOpacity.hpp"
 #include "codec/PhCodecs.hpp"
 #include "codec/image/PhCookedPicture.hpp"
 #include "core/PhImage.hpp"
@@ -206,6 +207,7 @@ PhProjectCook::cookModel(const Asset &asset,
   if (!codec || !codec->decode(PhFilePath::toUtf8(file), model) ||
       !model.variantSets.empty())
     return std::nullopt;
+  phSettleModelOpacity(model);
   auto uses = phModelPictureUses(model);
   const auto names = ph3dPartNames(model.textures);
   for (size_t i = 0; i < uses.size(); ++i) {

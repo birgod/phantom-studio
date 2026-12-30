@@ -5,6 +5,7 @@
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
 #include "codec/3d/PhCookedModel.hpp"
+#include "codec/3d/PhModelOpacity.hpp"
 #include "codec/3d/PhModelPictures.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhFingerprint.hpp"
@@ -413,6 +414,7 @@ bool PhSceneContainer3dResource::decode(const std::string &path,
     params.emplace("encodedPictures", PhVariant(true));
   if (!codec || !codec->decode(path, result, params))
     return false;
+  phSettleModelOpacity(result);
   if (compresses)
     resources->pictureCompressor().prepare(result, compressedUses(result));
   makeMipmapsOfColors(result);
@@ -426,18 +428,18 @@ void PhSceneContainer3dResource::makeMipmapsOfColors(
     Ph3dDecodeResult &result) const {
   const auto uses = phModelPictureUses(result);
   const auto names = ph3dPartNames(result.textures);
-  std::vector<Ph3dDecodeTexture *> colors;
+  std::vector<size_t> colors;
   for (size_t i = 0; i < result.textures.size(); ++i)
-    if (uses[i] == PhPictureUse::Color &&
+    if ((uses[i] == PhPictureUse::Color || uses[i] == PhPictureUse::Cutout) &&
         result.textures[i].minFilter == PhTextureFilter::Linear &&
         hasMipmaps(names[i]))
-      colors.push_back(&result.textures[i]);
+      colors.push_back(i);
   phSideBySide(colors.size(), [&](size_t i) {
-    Ph3dDecodeTexture &texture = *colors[i];
+    Ph3dDecodeTexture &texture = result.textures[colors[i]];
     if (!texture.picture)
       texture.picture = phTakePixels(texture);
     if (texture.picture && texture.picture->mipmaps().empty())
-      phMakeMipmaps(*texture.picture, PhPictureUse::Color);
+      phMakeMipmaps(*texture.picture, *uses[colors[i]]);
   });
 }
 
