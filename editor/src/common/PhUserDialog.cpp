@@ -8,6 +8,7 @@
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QScreen>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -52,6 +53,13 @@ QVariantMap open(QWidget *parent, const QString &qmlUrl, const QString &title,
   auto *layout = new QVBoxLayout(&dialog);
   layout->addWidget(qw);
   layout->addWidget(buttons);
+
+  // As large as the form is where there is room. Left to itself, Qt takes no
+  // more than two thirds of the screen, and what is below was cut off. From
+  // here on the form is as large as it is given room.
+  dialog.resize(
+      dialog.sizeHint().boundedTo(dialog.screen()->availableSize() * 0.9));
+  qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
 
   QVariantMap result;
   if (dialog.exec() == QDialog::Accepted) {

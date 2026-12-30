@@ -81,3 +81,17 @@ set_target_properties(PhInstalledFontChoicesTest PROPERTIES
 )
 ph_test_use_offscreen_platform(PhInstalledFontChoicesTest)
 ph_gtest_discover_tests(PhInstalledFontChoicesTest)
+
+add_executable(PhUserDialogTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhUserDialogTest.cpp)
+
+target_link_libraries(PhUserDialogTest PRIVATE
+    PhEditor Qt6::QuickWidgets GTest::gtest)
+
+set_target_properties(PhUserDialogTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_test_use_offscreen_platform(PhUserDialogTest)
+ph_gtest_discover_tests(PhUserDialogTest)
