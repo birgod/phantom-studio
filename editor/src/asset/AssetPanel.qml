@@ -1202,7 +1202,10 @@ Rectangle {
             }
             PhSlider {
                 id: zoomSlider
+                objectName: "zoom"
                 Layout.preferredWidth: 120
+                Layout.fillWidth: true // as far as there is room
+                Layout.minimumWidth: 40; Layout.maximumWidth: 120
                 implicitHeight: 22
                 from: 0.0; to: 1.0
                 value: assetModel.viewZoom

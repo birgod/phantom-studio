@@ -150,6 +150,19 @@ TEST_F(PhAssetPanelTest, AnItemIsRenamedInPlace) {
   EXPECT_TRUE(QTest::qWaitFor([&] { return model.hasPath(root + "/Act"); }));
 }
 
+// A narrow one, as on a screen that is enlarged, ends where the panel does.
+TEST_F(PhAssetPanelTest, ANarrowPanelShowsAllOfItself) {
+  const auto *slider = item("zoom");
+  ASSERT_NE(slider, nullptr);
+  EXPECT_DOUBLE_EQ(slider->width(), 120.0);
+  panel->setWidth(230);
+  window.grabWindow();
+  EXPECT_LT(slider->width(), 120.0);
+  EXPECT_GE(slider->width(), 40.0);
+  for (const QQuickItem *each = slider->parentItem(); each != panel.get();
+       each = each->parentItem())
+    EXPECT_LE(each->mapToItem(panel.get(), {each->width(), 0}).x(), 230.0);
+}
 // What is from an asset site has its licence on its picture, and the selected
 // one the way back to its page.
 TEST_F(PhAssetPanelTest, WhereAnAssetIsFromIsShown) {
