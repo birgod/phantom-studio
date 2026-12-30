@@ -582,6 +582,13 @@ Rectangle {
         selClip = -1;
         pendingSelection = null;
     }
+    function revealTrack(track) {
+        if (track < 0 || track >= trackData.length) return;
+        var above = lanesView.contentY - rowTops[track];
+        var below = rowTops[track] + laneH - lanesView.contentY - lanesView.height;
+        if (above > 0) scrollBy(0, -above);
+        else if (below > 0) scrollBy(0, below);
+    }
     // Those of them there are, as they are there.
     function presentKeys(keys) {
         var out = [], there = {}, tracks = {};
@@ -811,6 +818,12 @@ Rectangle {
             root.keysPlacing = false;
             root.selKeys = root.presentKeys(keys);
             root.showSelectedKeys();
+        }
+        // What is done next is meant for that, not for the track that was.
+        function onObjectSelected(tracks) {
+            if (tracks.indexOf(root.selTrack) < 0)
+                root.select(tracks.length ? tracks[0] : -1, -1);
+            root.revealTrack(root.selTrack);
         }
         function onStaggerRequested() {
             root.keysPlacing = false;
@@ -1784,7 +1797,9 @@ Rectangle {
             width: body.width - root.headerW
             height: body.height - root.rulerH
             contentWidth: root.contentW
-            contentHeight: Math.max(height, root.rowTops[root.rowTops.length - 1])
+            // Below the last there is room to let go of what is to have another.
+            contentHeight: Math.max(height, root.rowTops[root.rowTops.length - 1]
+                                            + (root.arrangeable ? root.laneH : 0))
             onContentYChanged: root.placeRows()
             onHeightChanged: root.placeRows()
             interactive: false
@@ -1826,6 +1841,40 @@ Rectangle {
                 height: lanesView.contentHeight
                 acceptedButtons: Qt.LeftButton
                 onPicked: root.select(-1, -1)
+            }
+
+            // An object let go below the tracks is given one of its own.
+            PhDropZone {
+                objectName: "newTrackDrop"
+                readonly property var nodeIds: (root.candidates.nodes || []).map(function (c) { return c.id; })
+                function nodeOf(event) {
+                    var raw = event.getDataAsString(root.outlinerDragKey)
+                              || event.getDataAsString(editor.dragKey);
+                    return raw ? editor.objectChoiceForDrop(raw, nodeIds) : "";
+                }
+                y: root.rowTops[root.rowTops.length - 1]
+                width: root.contentW
+                height: lanesView.contentHeight - y
+                enabled: root.arrangeable
+                keys: [editor.dragKey, root.outlinerDragKey]
+                showAvailable: false
+                acceptText: "Animate on a new track"
+                accepts: function (descriptor, event) {
+                    return event ? nodeOf(event) !== "" : false;
+                }
+                onItemDropped: function (descriptor, drop) {
+                    root.forceActiveFocus();
+                    timelineModel.addTracksFor([nodeOf(drop)]);
+                }
+            }
+            PhLabel {
+                objectName: "noTracks"
+                visible: root.arrangeable && root.trackData.length === 0
+                x: lanesView.contentX + (lanesView.width - width) / 2
+                y: (lanesView.height - height) / 2
+                horizontalAlignment: Text.AlignHCenter
+                color: theme.color.textMuted
+                text: "Nothing on this timeline yet.\nTo animate something, drag it here from the outliner,\nor select it and choose Add to Timeline."
             }
 
             Item {
@@ -3042,13 +3091,29 @@ Rectangle {
             color: theme.color.textMuted
             text: timelineModel.emptyText
         }
-        PhButton {
-            objectName: "animate"
+        Row {
             anchors.horizontalCenter: parent.horizontalCenter
-            visible: timelineModel.canAnimate
-            text: "Animate..."
-            toolTip: "Make an animation clip for it, and an Animation component that plays the clip"
-            onClicked: timelineModel.newClip()
+            spacing: 8
+            PhButton {
+                objectName: "animateOn"
+                readonly property var timelines: timelineModel.timelines
+                visible: timelines.length > 0
+                text: timelines.length === 1 ? "Add to “" + timelines[0].name + "”" : "Add to Timeline..."
+                toolTip: "Give it a track on a Timeline of this scene, along with what else is animated there"
+                onClicked: {
+                    if (timelines.length === 1)
+                        timelineModel.animateOn(timelines[0].id);
+                    else
+                        timelineModel.showTimelinesMenu();
+                }
+            }
+            PhButton {
+                objectName: "animate"
+                visible: timelineModel.canAnimate
+                text: timelineModel.timelines.length > 0 ? "New Clip..." : "Animate..."
+                toolTip: "Make an animation clip for it, and an Animation component that plays the clip"
+                onClicked: timelineModel.newClip()
+            }
         }
     }
 }

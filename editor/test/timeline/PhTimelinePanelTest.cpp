@@ -703,8 +703,12 @@ TEST_F(PhTimelinePanelTest, AnAnimationHasItsClipsInTheBar) {
     settle();
   };
   EXPECT_FALSE(box("clipBox")->isVisible()) << "a timeline";
+  EXPECT_FALSE(box("noTracks")->isVisible());
+  EXPECT_FALSE(box("animateOn")->isVisible());
   select();
   EXPECT_TRUE(box("animate")->isVisible());
+  EXPECT_TRUE(box("animateOn")->isVisible());
+  EXPECT_FALSE(box("noTracks")->isVisible());
 
   const auto clip = [](const char *name) {
     auto asset = std::make_shared<PhAnimationClipResource>();
@@ -726,6 +730,60 @@ TEST_F(PhTimelinePanelTest, AnAnimationHasItsClipsInTheBar) {
   EXPECT_EQ(clips->property("displayText").toString(), "Run");
   pick(clips, 0);
   EXPECT_EQ(clips->property("displayText").toString(), "Idle");
+}
+
+// An empty timeline says how something gets onto it; and what is on none is put
+// there by its button.
+TEST_F(PhTimelinePanelTest, WhatIsOnNoTimelineIsPutOnOneByItsButton) {
+  timeline->setTimeline({});
+  model.refresh();
+  settle();
+  EXPECT_TRUE(box("noTracks")->isVisible());
+
+  PhNode3d *cube = scene->createNode("Cube");
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                 std::vector<std::string>{cube->id()}, PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  QQuickItem *button = box("animateOn");
+  ASSERT_TRUE(button->isVisible());
+  EXPECT_TRUE(button->property("text").toString().contains("Timeline"));
+  QMetaObject::invokeMethod(button, "clicked");
+  settle();
+  EXPECT_FALSE(button->isVisible());
+  EXPECT_FALSE(box("noTracks")->isVisible());
+  ASSERT_EQ(timeline->timeline().tracks().size(), 1u);
+  EXPECT_EQ(timeline->timeline().tracks()[0].target, cube->id());
+}
+
+// What is selected in the scene is what is worked on: its track is taken, for a
+// motion not to go on that of another.
+TEST_F(PhTimelinePanelTest, TheTrackOfWhatIsSelectedIsTaken) {
+  std::vector<PhNode3d *> nodes{scene->createNode("A"), scene->createNode("B")};
+  PhTimeline tl;
+  for (const PhNode3d *node : nodes)
+    tl.addTrack(PhTimelineTrackKind::Animation, node->name()).target =
+        node->id();
+  tl.addTrack(PhTimelineTrackKind::Animation, "B again").target =
+      nodes[1]->id();
+  timeline->setTimeline(tl);
+  model.refresh();
+  settle();
+  const auto pickNode = [&](const PhSceneNode *node) {
+    PhSelectionModel selection;
+    selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                   std::vector<std::string>{node->id()}, PhSelectOp::Replace);
+    model.setSelection(selection.current());
+    settle();
+    return panel->property("selTrack").toInt();
+  };
+  EXPECT_EQ(pickNode(nodes[1]), 1);
+  EXPECT_EQ(pickNode(nodes[0]), 0);
+  // One that is of it stays, and with the timeline itself any.
+  panel->setProperty("selTrack", 2);
+  EXPECT_EQ(pickNode(nodes[1]), 2);
+  EXPECT_EQ(pickNode(timeline->node()), 2);
 }
 
 // Two layers of a motion never go on the same thing: they change places.

@@ -107,6 +107,9 @@ class PH_EDITOR_API PhTimelineModel : public QObject {
   // With nothing to show: why, and whether newClip() would begin one.
   Q_PROPERTY(QString emptyText READ emptyText NOTIFY changed)
   Q_PROPERTY(bool canAnimate READ canAnimate NOTIFY changed)
+  // The Timelines of the scene that could be given a track for it instead
+  // (animateOn), {id, name}.
+  Q_PROPERTY(QVariantList timelines READ timelines NOTIFY changed)
   // Its Animation tracks can be pointed at an object (a graph node's clip
   // animates none: it outputs its values).
   Q_PROPERTY(bool targetable READ targetable NOTIFY changed)
@@ -159,6 +162,7 @@ public:
   QString clipId() const { return _snapshot.clipId; }
   QString emptyText() const;
   bool canAnimate() const { return _snapshot.canAnimate; }
+  QVariantList timelines() const { return _snapshot.timelines; }
   bool readOnly() const { return _snapshot.readOnly; }
   bool targetable() const { return _snapshot.targetable; }
 
@@ -180,6 +184,11 @@ public:
   // Authoring (undoable). Track/clip indices are into the published snapshot.
   void addTrack(PhTimelineTrackKind kind, const QString &name,
                 const QString &target = {});
+  // An Animation track for each of these nodes that has none.
+  Q_INVOKABLE void addTracksFor(const QStringList &objectIds);
+  // The same on that Timeline, for what is selected: it is what shows them
+  // then.
+  Q_INVOKABLE void animateOn(const QString &timelineId);
   Q_INVOKABLE void setTrackMuted(int track, bool muted);
   // Whether a timeline that records does so on this (Animation) track.
   Q_INVOKABLE void setTrackRecord(int track, bool record);
@@ -327,6 +336,8 @@ public:
   Q_INVOKABLE void showLaneMenu(int track, double time);
   Q_INVOKABLE void showTrackMenu(int track);
   Q_INVOKABLE void showAddTrackMenu();
+  // Which of `timelines` animateOn() is to be of.
+  Q_INVOKABLE void showTimelinesMenu();
   Q_INVOKABLE void showPropertyMenu(int track, const QString &path);
   // The motions for motionTargets().
   Q_INVOKABLE void showMotionMenu(int track);
@@ -344,6 +355,9 @@ signals:
   void trackExpandRequested(int track);
   // The keys an edit moved or put in, where they are now.
   void keysPlaced(const QVariantList &keys);
+  // Something the timeline shown is not on has been selected, which these of
+  // its tracks animate.
+  void objectSelected(const QVariantList &tracks);
   // How much later each is to begin is to be asked for.
   void staggerRequested();
   // The node of a timeline a clip plays is to be selected, and so shown here.
@@ -378,6 +392,7 @@ private:
     bool showsClip = false;
     QVariantList clips;
     bool canAnimate = false;
+    QVariantList timelines;
     bool readOnly = false;
     bool targetable = false;
     std::shared_ptr<const PhTimeline> timeline; // what curvesOf() looks at
@@ -398,6 +413,7 @@ private:
   // For what leaves the tracks as they are: only what it is doing is read.
   void runAndFollow(std::function<void(PhScene &, PhObject *)> edit);
   void openTrackMenu(int track);
+  void tellSelected();
   // Undoable copy-edit of the owner's whole "timeline" property. The edit
   // answers whether it changed anything, so a no-op leaves no undo step. (A
   // drag in the panel is shown there and posted once, when it ends.)

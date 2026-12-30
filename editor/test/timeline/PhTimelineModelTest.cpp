@@ -928,6 +928,50 @@ TEST_F(PhTimelineModelTest, ANodeIsAnimatedInOneStep) {
   EXPECT_TRUE(model.canAnimate());
 }
 
+// With a Timeline in the scene, what is selected is put on that as easily: each
+// gets a track, in one step, and is shown there.
+TEST_F(PhTimelineModelTest, WhatIsSelectedIsPutOnATimelineOfTheScene) {
+  auto *timeline = addTimeline({});
+  open();
+  select(cube);
+  EXPECT_FALSE(model.hasTarget());
+  ASSERT_EQ(model.timelines().size(), 1);
+  const QVariantMap offered = model.timelines()[0].toMap();
+  EXPECT_EQ(offered["id"].toString().toStdString(), timeline->id());
+  EXPECT_EQ(offered["name"].toString(), "Timeline");
+
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                 std::vector<std::string>{cube->id(), other->id()},
+                 PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  model.animateOn(offered["id"].toString());
+  settle();
+  EXPECT_TRUE(model.hasTarget());
+  EXPECT_FALSE(model.showsClip());
+  EXPECT_TRUE(model.timelines().isEmpty());
+  ASSERT_EQ(model.tracks().size(), 2);
+  EXPECT_EQ(trackAt(model, 0)["target"].toString().toStdString(), cube->id());
+  EXPECT_EQ(trackAt(model, 1)["target"].toString().toStdString(), other->id());
+
+  // Which has one is given no other.
+  PhNode3d *third = scene->createNode("Third");
+  settle();
+  model.addTracksFor({QString::fromStdString(cube->id()),
+                      QString::fromStdString(third->id()),
+                      QString::fromStdString(timeline->node()->id())});
+  settle();
+  ASSERT_EQ(model.tracks().size(), 3);
+  EXPECT_EQ(trackAt(model, 2)["target"].toString().toStdString(), third->id());
+
+  commands->undo();
+  commands->undo();
+  settle();
+  EXPECT_TRUE(timeline->timeline().tracks().empty());
+  EXPECT_EQ(model.timelines().size(), 1);
+}
+
 // Several keys go together, each time as one step; and from the clipboard onto
 // the track that is selected, or the one of what they animated.
 TEST_F(PhTimelineModelTest, SeveralKeysAreMovedCopiedAndPasted) {

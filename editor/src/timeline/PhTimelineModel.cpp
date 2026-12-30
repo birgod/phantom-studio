@@ -278,6 +278,31 @@ QVariantList scenesFor(const PhScene &scene) {
   return scenes;
 }
 
+// Those a node can be given a track on.
+QVariantList timelinesIn(PhScene &scene) {
+  QVariantList timelines;
+  for (PhObject *obj : scene.collectObjects())
+    if (obj && isTimeline(obj) && !isEditorObject(obj))
+      timelines.push_back(QVariantMap{
+          {"id", QString::fromStdString(obj->id())},
+          {"name", displayName(obj)},
+      });
+  return timelines;
+}
+
+// Has a Timeline have a track for each of these nodes.
+std::vector<PhScenePropertyEdit> tracksFor(PhScene &scene, PhObject *timeline,
+                                           const QStringList &objectIds) {
+  return edited(scene, timeline, [&](PhScene &, PhTimeline &tl) {
+    const size_t before = tl.tracks().size();
+    for (const QString &id : objectIds)
+      if (PhObject *node = nodeOf(scene.findObjectById(id.toStdString()));
+          node && node != nodeOf(timeline))
+        trackFor(tl, timeline, *node, {});
+    return tl.tracks().size() > before;
+  });
+}
+
 // `variables` are the project's Variables assets, as the pickers list them.
 QVariantMap candidatesOf(PhScene &scene, PhObject *owner,
                          const QVariantList &variables) {
@@ -644,6 +669,7 @@ QVariantList buildTracks(PhScene &scene, PhObject *owner, const PhTimeline &tl,
         tm["name"] = displayName(owner);
         tm["note"] = QObject::tr("Outputs its values to the graph");
       } else if (target) {
+        tm["node"] = QString::fromStdString(nodeOf(target)->id());
         tm["note"] =
             isOfClip ? said : QStringLiteral("→ ") + targetName(target);
         if (isOfClip)
@@ -844,7 +870,25 @@ void PhTimelineModel::setSelection(
   _selected.otherIds = _picked;
   std::erase(_selected.otherIds, _selected.objectId);
   _notice.clear();
-  refresh();
+  runAndSnapshot({}, [this, objectId = _selected.objectId] {
+    if (objectId == _selected.objectId)
+      tellSelected();
+  });
+}
+
+void PhTimelineModel::tellSelected() {
+  if (!_snapshot.hasTarget || _selected.objectId.empty())
+    return;
+  const QString node = nodeIdOf(QString::fromStdString(_selected.objectId));
+  QVariantList tracks;
+  for (const QVariant &track : std::as_const(_snapshot.tracks))
+    if (const QVariantMap t = track.toMap(); t["node"] == node)
+      tracks << t["index"];
+  // A timeline is selected as it is, with whichever of its tracks.
+  if (tracks.isEmpty() &&
+      node == nodeIdOf(QString::fromStdString(_snapshot.ownerId)))
+    return;
+  emit objectSelected(tracks);
 }
 
 void PhTimelineModel::publishSnapshot(Snapshot snapshot) {
@@ -950,6 +994,8 @@ void PhTimelineModel::runAndSnapshot(
       snapshot.name = displayName(obj);
       snapshot.canAnimate =
           owner || (node && !isEditorObject(node) && makeAnimation(*node));
+      if (snapshot.canAnimate && !owner)
+        snapshot.timelines = timelinesIn(scene);
     }
     if (snapshot.hasTarget) {
       snapshot.name = displayName(owner);
@@ -1315,6 +1361,26 @@ void PhTimelineModel::addTrack(PhTimelineTrackKind kind, const QString &name,
     tl.addTrack(kind, n).target = of;
     return true;
   });
+}
+
+void PhTimelineModel::addTracksFor(const QStringList &objectIds) {
+  postEdits(
+      [selected = _selected, objectIds](PhScene &scene) {
+        return tracksFor(scene, findOwner(scene, selected), objectIds);
+      },
+      After::Keep);
+}
+
+void PhTimelineModel::animateOn(const QString &timelineId) {
+  QStringList objectIds;
+  for (const std::string &id : _picked)
+    objectIds << QString::fromStdString(id);
+  _selected.ownerId = timelineId.toStdString();
+  postEdits(
+      [timelineId = _selected.ownerId, objectIds](PhScene &scene) {
+        return tracksFor(scene, scene.findObjectById(timelineId), objectIds);
+      },
+      After::Keep);
 }
 
 void PhTimelineModel::setTrackMuted(int track, bool muted) {
@@ -2929,6 +2995,17 @@ void PhTimelineModel::showAddTrackMenu() {
   offer(tr("Music"), Music, "Music");
   offer(tr("Timeline"), Timeline, "Timelines");
   offer(tr("Scene"), Scene, "Scenes");
+  menu->popup(QCursor::pos());
+}
+
+void PhTimelineModel::showTimelinesMenu() {
+  auto *menu = new QMenu(qobject_cast<QWidget *>(QObject::parent()));
+  menu->setAttribute(Qt::WA_DeleteOnClose);
+  for (const QVariant &each : std::as_const(_snapshot.timelines)) {
+    const QVariantMap m = each.toMap();
+    menu->addAction(m["name"].toString(), this,
+                    [this, id = m["id"].toString()] { animateOn(id); });
+  }
   menu->popup(QCursor::pos());
 }
 
