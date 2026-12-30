@@ -74,11 +74,13 @@ struct PhVolumeDraw {
 };
 
 // What gets to the parts of the smoke from the scene's lamps, through the rest
-// of it and past what stands in the way.
+// of it and past what stands in the way, other smoke too.
 class PH_API PhVolumeLight {
 public:
   // Cells along the longest side of the box, at most.
   static constexpr uint32_t MaxCells = 64;
+  // Other smoke that shades it (PhFrameLighting::smokes), the nearest.
+  static constexpr size_t MaxOthers = 4;
 
   PhVolumeLight();
   ~PhVolumeLight();

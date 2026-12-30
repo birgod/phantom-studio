@@ -372,6 +372,23 @@ protected:
     return parts;
   }
 
+  // Another box of smoke, that the camera does not see, for `fill` to fill too.
+  std::shared_ptr<PhVolumeFieldComponent3d> addSmoke(float opacity,
+                                                     const PhVector3f &at) {
+    auto other = std::make_shared<PhVolumeFieldComponent3d>();
+    other->change(&PhVolumeSolver::Settings::cellSize, 1.0f / 16.0f, "test");
+    other->change(&PhVolumeSolver::Settings::fading, 0.0f, "test");
+    other->change(&PhVolumeSolver::Settings::closed, true, "test");
+    other->setEdgeSoftness(0.0f);
+    other->setOpacity(opacity);
+    auto *node = add("Other");
+    node->setLayer(2);
+    node->transform().setPosition(at);
+    node->addComponent(other);
+    other->play();
+    return other;
+  }
+
   // One square bit of dust, a metre large, that hides half.
   static PhParticleSettings dust() {
     PhParticleSettings dust;
@@ -492,19 +509,9 @@ TEST_F(PhSmokeShadow, IsOfAProjector) {
 // One behind another, they hide what both do.
 TEST_F(PhSmokeShadow, AddsUp) {
   field->setOpacity(2.0f);
-  auto other = std::make_shared<PhVolumeFieldComponent3d>();
-  other->change(&PhVolumeSolver::Settings::cellSize, 1.0f / 16.0f, "test");
-  other->change(&PhVolumeSolver::Settings::fading, 0.0f, "test");
-  other->change(&PhVolumeSolver::Settings::closed, true, "test");
-  other->setEdgeSoftness(0.0f);
-  other->setOpacity(1.0f);
-  auto *node = add("Other");
-  node->setLayer(2);
-  node->transform().setPosition({1.0f, 2.2f, 0.0f});
-  node->addComponent(other);
+  const auto other = addSmoke(1.0f, {1.0f, 2.2f, 0.0f});
   light->node()->transform().setPosition({0.0f, 8.0f, 0.0f});
   emitter->node()->transform().setPosition({0.0f, 1.0f, 0.0f});
-  other->play();
   fill(0.25f);
   other->pause();
   const auto parts = past({{0.5f, -2, 0}, {-0.5f, -2, 0}});
@@ -669,6 +676,39 @@ TEST_F(PhSmokeShadow, IsOfParticlesOnSmoke) {
   EXPECT_NEAR(past({{0.0f, 1.0f, 0.0f}},
                    [&](bool cast) { above->setCastShadows(cast); })[0],
               0.5, 0.04);
+}
+
+TEST_F(PhSmokeShadow, IsOfOneSmokeOnAnother) {
+  field->node()->setLayer(1);
+  field->setOpacity(32.0f);
+  floor->setActive(false);
+  showBox({12.0f, 0.02f, 12.0f}, {0.0f, -4.0f, 0.0f});
+  light->node()->transform().setPosition({0.0f, 8.0f, 0.0f});
+  // Two metres of what hides a quarter a metre, over a half of it.
+  const auto other = addSmoke(1.0f, {1.0f, 2.4f, 0.0f});
+  fill(0.25f);
+  other->pause();
+  const auto cast = [&](bool cast) { other->setCastShadows(cast); };
+  const std::vector<PhVector3f> top{{0.5f, 1.0f, 0.0f}, {-0.5f, 1.0f, 0.0f}};
+  auto parts = past(top, cast);
+  EXPECT_NEAR(parts[0], std::exp(-0.5), 0.02);
+  EXPECT_NEAR(parts[1], 1.0, 0.01) << "beside it";
+  // What it does to itself is no more than it was.
+  EXPECT_NEAR(past(top)[0], 1.0, 0.01);
+  // Not of what is behind it, or behind the lamp.
+  PhTransformf &place = other->node()->transform();
+  place.setPosition({1.0f, -2.4f, 0.0f});
+  EXPECT_NEAR(past(top, cast)[0], 1.0, 0.01);
+  place.setPosition({0.0f, 2.4f, 0.0f});
+  shine(PhLightComponent3d::LightType::Point, 12.0f);
+  light->node()->transform().setPosition({0.0f, 3.5f, 0.0f});
+  EXPECT_NEAR(past({{0.0f, 1.0f, 0.0f}}, cast)[0], std::exp(-0.5), 0.02);
+  light->node()->transform().setPosition({0.0f, 2.4f, 0.0f});
+  EXPECT_NEAR(past({{0.0f, 1.0f, 0.0f}}, cast)[0], std::exp(-0.25), 0.02)
+      << "in the middle of it";
+  // Nor for a light that is none of its business.
+  light->setAffects(1);
+  EXPECT_NEAR(past({{0.0f, 1.0f, 0.0f}}, cast)[0], 1.0, 0.01);
 }
 
 // The light that air sends to the eye is less past smoke, too.

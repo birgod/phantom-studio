@@ -536,8 +536,8 @@ PH_REGISTRATION {
             "enough. Fewer are faster and grainy.")
       .property("castShadows", &C::castShadows, &C::setCastShadows)
       .meta(PhMeta::Description,
-            "It takes light from what is behind it, for each light that casts "
-            "shadows.")
+            "It takes light from what is behind it, other smoke too, for each "
+            "light that casts shadows.")
       .property("emitterMask", &C::emitterMask, &C::setEmitterMask)
       .meta(PhMeta::Description,
             "Which of the scene's Field Emitters it takes, a bit for each "

@@ -125,6 +125,18 @@ std::vector<T *> componentsIn(const PhScene3d &scene,
   return in;
 }
 
+// The smoke that is in the way of lights.
+std::vector<PhSmokeCaster> smokeIn(const PhScene3d &scene,
+                                   const PhSceneWalks3d::Roster &roster,
+                                   PhScene3dRenderMode mode) {
+  std::vector<PhSmokeCaster> in;
+  for (const auto *field :
+       componentsIn<PhVolumeFieldComponent3d>(scene, roster, mode))
+    if (auto smoke = field->shadowCaster())
+      in.push_back(std::move(*smoke));
+  return in;
+}
+
 // Every source that lights the scene, lamps and projectors alike, and the
 // decals after them, in document order but for their sortingOrder. One list, so
 // the index a source has here is the index its light has in the frame's
@@ -757,11 +769,7 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
     }
   }
 
-  std::vector<PhSmokeCaster> smokes;
-  for (const auto *field :
-       componentsIn<PhVolumeFieldComponent3d>(*this, _impl->roster, mode))
-    if (auto smoke = field->shadowCaster())
-      smokes.push_back(std::move(*smoke));
+  const std::vector<PhSmokeCaster> smokes = smokeIn(*this, _impl->roster, mode);
   std::vector<PhParticleCaster> particles;
   for (auto *each :
        componentsIn<PhParticleComponent3d>(*this, _impl->roster, mode))
@@ -1081,6 +1089,9 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
           defaultHeadlight(view.cameraPosition, view.cameraForward));
   }
   lighting.lights = lights;
+  const std::vector<PhSmokeCaster> smokes =
+      smokeIn(*this, _impl->roster, view.mode);
+  lighting.smokes = &smokes;
   // Laid out, neighbours in the picture are not in the room: no part of it is
   // lit by some of the lights only.
   _impl->lightBuffer.fill(lighting,

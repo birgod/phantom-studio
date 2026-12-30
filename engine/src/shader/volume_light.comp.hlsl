@@ -8,15 +8,32 @@
 #define PH_SHADOW_SMP_REG s1
 #define PH_COOKIE_TEX_REG t2
 #define PH_COOKIE_SMP_REG s2
-#define PH_LIGHTS_REG t3
+#define PH_LIGHTS_REG t7
 #include "environment.hlsli"
 #include "lighting.hlsli"
 #include "volume_box.hlsli"
 
 Texture3D smokeMap : register(t0, space0);
 SamplerState smokeSmp : register(s0, space0);
+// Of the other smoke near by.
+Texture3D firstMap : register(t3, space0);
+SamplerState firstSmp : register(s3, space0);
+Texture3D secondMap : register(t4, space0);
+SamplerState secondSmp : register(s4, space0);
+Texture3D thirdMap : register(t5, space0);
+SamplerState thirdSmp : register(s5, space0);
+Texture3D fourthMap : register(t6, space0);
+SamplerState fourthSmp : register(s6, space0);
 [[vk::image_format("rgba16f")]]
 RWTexture3D<float4> reached : register(u0, space1);
+
+struct Other
+{
+    float4x4 toBox;
+    float4 box;      // as the volume's
+    float4 look;     // x: how much a metre of a density of 1 hides
+    uint4 lights[2]; // that it is in the way of, a bit each
+};
 
 // Must match PhVolumeDraw.cpp's LightUniform.
 cbuffer Volume : register(b0, space2)
@@ -24,11 +41,15 @@ cbuffer Volume : register(b0, space2)
     float4x4 toWorld; // from the box's frame, whose middle is 0
     float4x4 toBox;
     float4 box;  // xyz: half its sides; w: metres its edges are soft for
-    float4 look; // x: how much a metre of a density of 1 hides; y: scattering
+    float4 look; // x: how much a metre of a density of 1 hides; y: scattering;
+                 // z: how many others there are
+    Other others[4];
 };
 
 // Towards a light: few, as what is far off matters little one by one.
 static const int kShadeSteps = 8;
+// All the way through another.
+static const int kOtherSteps = 12;
 
 // How much of a cell it shines on: by four corners of it, none beside another.
 float shinesOn(int i, float3 at, float3 cell)
@@ -66,6 +87,46 @@ float comesThrough(int i, float3 world, float3 at, float3 toLight)
     return lerp(exp(-thick), exp(-0.25 * thick), 0.5 * look.y);
 }
 
+float smokeOf(int which, float3 uv)
+{
+    if (which == 0)
+        return firstMap.SampleLevel(firstSmp, uv, 0).a;
+    if (which == 1)
+        return secondMap.SampleLevel(secondSmp, uv, 0).a;
+    if (which == 2)
+        return thirdMap.SampleLevel(thirdSmp, uv, 0).a;
+    return fourthMap.SampleLevel(fourthSmp, uv, 0).a;
+}
+
+// And after the other smoke.
+float pastOthers(int i, float3 world, float3 toLight)
+{
+    const float far = (int)lightDirectionKind(i).w == PH_LIGHT_DIRECTIONAL
+                          ? 1e30
+                          : length(lightPositionRange(i).xyz - world);
+    float thick = 0.0;
+    for (int which = 0; which < (int)look.z; ++which) {
+        const Other other = others[which];
+        if (((other.lights[i / 128][(i / 32) % 4] >> (i % 32)) & 1) == 0)
+            continue;
+        const float3 at = mul(other.toBox, float4(world, 1.0)).xyz;
+        const float3 along = mul((float3x3)other.toBox, toLight);
+        const float2 inside = inBox(at, along, other.box.xyz);
+        const float start = max(inside.x, 0.0);
+        const float stride = (min(inside.y, far) - start) / kOtherSteps;
+        if (stride <= 0.0)
+            continue;
+        float sum = 0.0;
+        for (int k = 0; k < kOtherSteps; ++k) {
+            const float3 there = at + along * (start + (k + 0.5) * stride);
+            sum += smokeOf(which, there / (2.0 * other.box.xyz) + 0.5) *
+                   byTheEdge(there, other.box.xyz, other.box.w);
+        }
+        thick += sum * other.look.x * stride * length(along);
+    }
+    return exp(-thick);
+}
+
 [numthreads(4, 4, 4)]
 void main(uint3 cell : SV_DispatchThreadID)
 {
@@ -89,6 +150,7 @@ void main(uint3 cell : SV_DispatchThreadID)
         // As a white wall sends it back: light goes to and fro in smoke before
         // it leaves, and a single turn on its way would be far too dark.
         sum += lamp.radiance * (open * comesThrough(i, world, at, lamp.L) *
+                                pastOthers(i, world, lamp.L) *
                                 phThroughParticles(i, world, 0.0) / 3.14159265);
     }
     // As much as a half holds.

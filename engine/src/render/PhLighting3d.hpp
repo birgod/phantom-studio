@@ -14,8 +14,10 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 class PhGpuBuffer;
+struct PhSmokeCaster;
 
 enum class PhLightKind : int32_t {
   Directional = 0,
@@ -237,6 +239,8 @@ struct PhFrameLighting {
   // What is drawn lies where its texture coordinates say, whichever way round
   // that turns it, and is lit from outside (PhUvCameraComponent3d).
   bool isLaidOut = false;
+  // All that is in the way of lights (PhVolumeLight), or null.
+  const std::vector<PhSmokeCaster> *smokes = nullptr;
   // One texel of the atlas, in uv, for the filter kernel to step by.
   float shadowTexelSize = 0.0f;
   // Tiles along one edge of the atlas: what turns "five tiles further on" into

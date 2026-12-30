@@ -19,6 +19,7 @@
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhSceneDepth.hpp"
 #include "render/PhSight.hpp"
+#include "render/PhSmokeShadows.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
@@ -30,6 +31,7 @@
 #include <memory>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include <Eigen/Dense>
 
@@ -65,8 +67,14 @@ struct LightUniform {
   float toBox[16];
   float box[4];
   float look[4];
+  struct Other {
+    float toBox[16];
+    float box[4];
+    float look[4];
+    uint32_t lights[8];
+  } others[PhVolumeLight::MaxOthers];
 };
-static_assert(sizeof(LightUniform) == 160);
+static_assert(sizeof(LightUniform) == 672);
 
 constexpr uint32_t kThreads = 4;
 
@@ -104,7 +112,7 @@ bool ensure(PhGpuDevice &device) {
   if (!made.light) {
     PhGpuComputePipeline::Desc desc;
     desc.path = "exe://shader/volume_light.comp.spv";
-    desc.samplers = 3;
+    desc.samplers = 3 + PhVolumeLight::MaxOthers;
     desc.readOnlyStorageBuffers = 1;
     desc.readWriteStorageTextures = 1;
     desc.uniformBuffers = 2;
@@ -208,6 +216,44 @@ void put(float (&to)[16], const PhMatrix4f &matrix) {
   std::memcpy(to, matrix.data(), sizeof(to));
 }
 
+// About the middle of a box.
+float radiusOf(const PhVolumeDraw &draw) {
+  float radius = 0.0f;
+  for (int corner = 0; corner < 4; ++corner) {
+    Eigen::Vector3f half = draw.size.toEigen() * 0.5f;
+    half.y() *= corner & 1 ? 1.0f : -1.0f;
+    half.z() *= corner & 2 ? 1.0f : -1.0f;
+    radius = std::max(
+        radius, (draw.world.toEigen().topLeftCorner<3, 3>() * half).norm());
+  }
+  return radius;
+}
+
+// Of the smoke that is in the way of lights, what is nearest to the box of
+// `draw`, whose own is `smoke`.
+std::vector<const PhSmokeCaster *> othersNear(const PhVolumeDraw &draw,
+                                              const PhGpuTexture &smoke) {
+  std::vector<std::pair<float, const PhSmokeCaster *>> found;
+  if (draw.lighting->smokes)
+    for (const PhSmokeCaster &other : *draw.lighting->smokes)
+      if (other.smoke && other.smoke != &smoke &&
+          other.draw.look.opacity > 0.0f &&
+          other.draw.world.inverse().toEigen().allFinite())
+        found.emplace_back((other.draw.world.toEigen().topRightCorner<3, 1>() -
+                            draw.world.toEigen().topRightCorner<3, 1>())
+                                   .norm() -
+                               radiusOf(other.draw),
+                           &other);
+  // Of those as far off the first, for it not to change from view to view.
+  std::ranges::stable_sort(found, {},
+                           [](const auto &each) { return each.first; });
+  std::vector<const PhSmokeCaster *> others;
+  for (const auto &[distance, other] : found)
+    if (others.size() < PhVolumeLight::MaxOthers)
+      others.push_back(other);
+  return others;
+}
+
 float linearOf(float signal) { return std::pow(std::max(signal, 0.0f), 2.2f); }
 
 } // namespace
@@ -260,18 +306,29 @@ bool PhVolumeLight::prepare(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
   volume.box[3] = std::max(draw.edgeSoftness, 0.0f);
   volume.look[0] = std::max(draw.look.opacity, 0.0f);
   volume.look[1] = std::clamp(draw.look.scattering, 0.0f, 1.0f);
+  const std::vector<const PhSmokeCaster *> others = othersNear(draw, smoke);
+  volume.look[2] = static_cast<float>(others.size());
+  for (size_t k = 0; k < others.size(); ++k) {
+    const PhVolumeDraw &other = others[k]->draw;
+    LightUniform::Other &out = volume.others[k];
+    put(out.toBox, other.world.inverse());
+    for (int i = 0; i < 3; ++i)
+      out.box[i] = other.size[i] * 0.5f;
+    out.box[3] = std::max(other.edgeSoftness, 0.0f);
+    out.look[0] = other.look.opacity;
+    // As on things (PhLightMapBaker): of those that cast shadows.
+    for (size_t i = 0;
+         i < std::min(lit->lights.size(), PhFrameLighting::MaxLights); ++i)
+      if (lit->lights[i].castsShadows &&
+          (lit->lights[i].affects & others[k]->layers) != 0)
+        out.lights[i / 32] |= 1u << (i % 32);
+  }
   // Of those that reach the box: its cells are not places in the picture, so
   // they do not ask the grid.
   PhFrameLighting near = *lit;
   near.grid = {};
   const Eigen::Matrix4f &place = draw.world.toEigen();
-  float across = 0.0f;
-  for (int corner = 0; corner < 4; ++corner) {
-    Eigen::Vector3f half = draw.size.toEigen() * 0.5f;
-    half.y() *= corner & 1 ? 1.0f : -1.0f;
-    half.z() *= corner & 2 ? 1.0f : -1.0f;
-    across = std::max(across, (place.topLeftCorner<3, 3>() * half).norm());
-  }
+  const float across = radiusOf(draw);
   for (size_t i = 0;
        i < std::min(lit->lights.size(), PhFrameLighting::MaxLights); ++i) {
     const PhLightReach reach = phLightReach(lit->lights[i]);
@@ -297,6 +354,10 @@ bool PhVolumeLight::prepare(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
   bind(0, &smoke, cache().between.get());
   bind(1, lit->shadowAtlas, lit->shadowSampler);
   bind(2, lit->cookieAtlas, lit->cookieSampler);
+  // One that is not there is not read, but has to be of three dimensions.
+  for (size_t k = 0; k < MaxOthers; ++k)
+    bind(static_cast<uint32_t>(3 + k),
+         k < others.size() ? others[k]->smoke : &smoke, cache().between.get());
   commands.bindComputeStorageBuffers(0, {&near.lightBuffer, 1});
   commands.pushComputeUniformData(0, bytesOf(volume));
   commands.pushComputeUniformData(1, bytesOf(lights));
