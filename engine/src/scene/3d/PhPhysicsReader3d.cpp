@@ -488,6 +488,7 @@ bool PhPhysicsReader3d::tell(const PhScene3d &scene, bool isNew) {
   if (!tellColliders(told))
     return false;
   _moved.clear();
+  _movedSoft.clear();
   tellBodies(told);
   tellCopies();
   tellWorld(scene, told);
@@ -649,8 +650,11 @@ void PhPhysicsReader3d::tellOthers(Told &told) {
     const size_t elementSize =
         static_cast<size_t>(std::clamp(desc.dimension, 1, 3) + 1);
     if (!desc.vertices.empty() && desc.elements.size() >= elementSize &&
-        desc.elements.size() % elementSize == 0)
+        desc.elements.size() % elementSize == 0) {
+      if (deformable->forceMask())
+        _movedSoft.emplace_back(_snapshot->deformables.size(), deformable);
       _snapshot->deformables.push_back(std::move(desc));
+    }
   }
 
   _snapshot->tactileSensors.clear();
@@ -721,24 +725,31 @@ void PhPhysicsReader3d::tellCopies() {
 
 void PhPhysicsReader3d::tellForces(const PhScene3d &scene) {
   std::map<uint32_t, PhForceSampler> forces;
-  for (const Moved &some : _moved) {
-    auto found = forces.find(some.mask);
+  const auto pullAt = [&](uint32_t mask, const PhVector3f &at) {
+    auto found = forces.find(mask);
     if (found == forces.end())
       found =
           forces
-              .emplace(some.mask,
-                       PhForceSampler(phForcesOn(*scene.rootNode(), some.mask,
-                                                 PhMatrix4f::Identity()),
-                                      scene.contentTime()))
+              .emplace(mask, PhForceSampler(phForcesOn(*scene.rootNode(), mask,
+                                                       PhMatrix4f::Identity()),
+                                            scene.contentTime()))
               .first;
+    const PhForceSampler::Pull pull = found->second.at(at);
+    return PhPhysicsPull{
+        .push = pull.push, .grip = pull.grip, .blow = pull.blow};
+  };
+  for (const Moved &some : _moved) {
     for (size_t i = some.first; i < some.first + some.count; ++i) {
       PhPhysicsBodyDesc &body = _snapshot->bodies[i];
       if (body.motion != PhPhysicsBodyMotion::Dynamic)
         continue;
-      const PhForceSampler::Pull pull = found->second.at(
-          PhVector3f(body.worldTransform.position() +
-                     body.worldTransform.rotation() * body.centerOfMass));
-      body.pull = {.push = pull.push, .grip = pull.grip, .blow = pull.blow};
+      body.pull = pullAt(some.mask, PhVector3f(body.worldTransform.position() +
+                                               body.worldTransform.rotation() *
+                                                   body.centerOfMass));
     }
   }
+  for (const auto &[index, deformable] : _movedSoft)
+    for (const PhVector3f &at : deformable->worldVertices())
+      _snapshot->deformables[index].pulls.push_back(
+          pullAt(deformable->forceMask(), at));
 }

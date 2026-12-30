@@ -82,6 +82,7 @@ std::vector<uint32_t> surfaceTextureCoordinateIndices(
 struct PhDeformableComponent3d::Impl {
   PhPhysicsDeformableDesc desc;
   std::vector<PhVector3f> displayVertices;
+  uint32_t forceMask = 0;
   std::vector<PhVector2f> textureCoordinates;
   std::vector<uint32_t> elementTextureCoordinates;
   std::shared_ptr<PhMesh3dResource> renderMesh;
@@ -376,6 +377,30 @@ PhPhysicsDeformableDesc PhDeformableComponent3d::buildPhysicsDesc() const {
     result.worldTransform = PhTransformf(owner->worldMatrix());
   }
   return result;
+}
+
+uint32_t PhDeformableComponent3d::forceMask() const { return _impl->forceMask; }
+
+void PhDeformableComponent3d::setForceMask(uint32_t mask) {
+  if (_impl->forceMask == mask)
+    return;
+  _impl->forceMask = mask;
+  notifyPropertyChanged("forceMask");
+}
+
+std::vector<PhVector3f> PhDeformableComponent3d::worldVertices() const {
+  std::vector<PhVector3f> vertices =
+      _impl->displayVertices.size() == _impl->desc.vertices.size()
+          ? _impl->displayVertices
+          : _impl->desc.vertices;
+  if (node()) {
+    const PhMatrix4f world = node()->worldMatrix();
+    for (PhVector3f &p : vertices) {
+      const PhVector4f at(world * PhVector4f(p.x(), p.y(), p.z(), 1.0f));
+      p = {at.x(), at.y(), at.z()};
+    }
+  }
+  return vertices;
 }
 
 void PhDeformableComponent3d::applyWorldVertices(
@@ -710,6 +735,14 @@ PH_REGISTRATION {
                 &PhDeformableComponent3d::setLayer)
       .property("mask", &PhDeformableComponent3d::mask,
                 &PhDeformableComponent3d::setMask)
+      .property("forceMask", &PhDeformableComponent3d::forceMask,
+                &PhDeformableComponent3d::setForceMask)
+      .meta(PhMeta::RequiresFeature, "Forces")
+      .meta(PhMeta::Description,
+            "Which of the scene's Particle Forces move it, a bit for each "
+            "group; 0 for none. They move each part of it as they are there, "
+            "a heavy one as fast as a light one. Kill and Field do nothing to "
+            "it.")
       .property("contactDimensions",
                 &PhDeformableComponent3d::contactDimensions,
                 &PhDeformableComponent3d::setContactDimensions)

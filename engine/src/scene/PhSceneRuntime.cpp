@@ -729,6 +729,9 @@ bool PhSceneRuntime::dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
       PhPhysicsFeature::Forces,
       [](const auto &body) { return body.pull.isAny(); },
       [](auto &body) { body.pull = {}; });
+  if (!capabilities.supports(PhPhysicsFeature::Forces))
+    for (auto &deformable : snapshot.deformables)
+      deformable.pulls.clear();
 
   if (!capabilities.supports(PhPhysicsFeature::SurfaceVelocity)) {
     size_t count = 0;

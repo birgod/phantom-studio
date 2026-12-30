@@ -666,6 +666,8 @@ struct PH_API PhPhysicsDeformableDesc {
   std::vector<PhPhysicsDeformableControlPin> controlPins;
   // Of the control pins, the ones held by a constraint that can give. Sorted.
   std::vector<uint32_t> softControlPins;
+  // Of each vertex where it is now, or empty for none (PhPhysicsPull).
+  std::vector<PhPhysicsPull> pulls;
   // How the soft pins and soft control pins give.
   std::array<float, 2> softPinSolref{{0.02f, 1.0f}};
   std::array<float, 5> softPinSolimp{{0.9f, 0.95f, 0.001f, 0.5f, 2.0f}};

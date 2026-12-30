@@ -6230,6 +6230,7 @@ type Scene3d.DeformableComponent3d : Component3d
   property elements: List<unsigned int>
   property equality: PhysicsDeformableEquality
   property fixedVertices: List<unsigned int>
+  property forceMask: unsigned int
   property friction: Vector3f
   property internalCollision: bool
   property intersectionFreeContact: bool

@@ -557,6 +557,7 @@ struct PhBulletWorld::Impl {
     std::vector<VolumeConstraint> volumeConstraints;
     std::vector<int> closedLoop;
     std::vector<Pin> pins;
+    std::vector<PhPhysicsPull> pulls; // of each node, or none
   };
 
   struct JointConstraintRecord {
@@ -1327,6 +1328,7 @@ struct PhBulletWorld::Impl {
           static_cast<size_t>(record.body->m_nodes.size()));
       for (int i = 0; i < record.body->m_nodes.size(); ++i)
         record.previousPositions.push_back(record.body->m_nodes[i].m_x);
+      record.pulls = deformable.pulls;
       deformablesById[deformable.deformableId] = std::move(record);
     }
   }
@@ -3249,6 +3251,26 @@ struct PhBulletWorld::Impl {
     }
   }
 
+  void applyDeformablePulls(btScalar timestep) {
+    for (auto &[_, record] : deformablesById) {
+      auto &nodes = record.body->m_nodes;
+      if (record.pulls.size() != static_cast<size_t>(nodes.size()))
+        continue;
+      bool isPulled = false;
+      for (int i = 0; i < nodes.size(); ++i) {
+        const PhPhysicsPull &pull = record.pulls[static_cast<size_t>(i)];
+        if (!pull.isAny() || nodes[i].m_im <= btScalar(0))
+          continue;
+        const PhVector3f pulled =
+            phPhysicsPulled(pull, toPh(nodes[i].m_v), timestep);
+        nodes[i].m_v += toBullet(pulled) * timestep;
+        isPulled = isPulled || pulled != PhVector3f::Zero();
+      }
+      if (isPulled)
+        record.body->activate(true);
+    }
+  }
+
   void applyFluidForces() {
     for (auto &[_, record] : bodiesById) {
       if (record.motion != PhPhysicsBodyMotion::Dynamic ||
@@ -4445,6 +4467,10 @@ void PhBulletWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   _impl->configureSpatialTendonActuators(snapshot);
   _impl->configureSliderCrankActuators(snapshot);
   _impl->captureAdhesion(snapshot);
+  for (const auto &deformable : snapshot.deformables)
+    if (const auto found = _impl->deformablesById.find(deformable.deformableId);
+        found != _impl->deformablesById.end())
+      found->second.pulls = deformable.pulls;
   for (const auto &bodyDesc : snapshot.bodies) {
     auto recordIt = _impl->bodiesById.find(bodyDesc.bodyId);
     if (recordIt == _impl->bodiesById.end())
@@ -4481,6 +4507,7 @@ void PhBulletWorld::step(double fixedDt) {
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
     _impl->applyPulls(timestep);
+    _impl->applyDeformablePulls(timestep);
     _impl->applyDeformablePins();
     _impl->applyDeformableFluidDrag(timestep);
     _impl->applyDeformableDamping(timestep);

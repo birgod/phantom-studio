@@ -356,6 +356,56 @@ TEST(PhPhysicsScene3dTest, TheForcesOfItsMaskPullABody) {
   EXPECT_FALSE(pull().isAny());
 }
 
+TEST(PhPhysicsScene3dTest, ForcesPullEachPartOfASoftBodyWhereItIs) {
+  PhScene3d scene;
+  scene.createNode("World")->addComponent(
+      std::make_shared<PhPhysicsWorldComponent3d>());
+  PhNode3d *at = scene.createNode("Force");
+  auto force = std::make_shared<PhParticleForceComponent3d>();
+  force->change(&PhParticleForce::kind, PhParticleForceKind::Attract, "kind");
+  force->change(&PhParticleForce::strength, 5.0f, "strength");
+  force->change(&PhParticleForce::area, PhFalloffArea::Everywhere, "area");
+  force->setGroup(1);
+  at->addComponent(force);
+
+  PhNode3d *node = scene.createNode("Cloth");
+  node->transform().setPosition({0.0f, 0.0f, 4.0f});
+  node->transform().setScale({2.0f, 1.0f, 1.0f});
+  auto cloth = std::make_shared<PhDeformableComponent3d>();
+  cloth->setVertices(
+      {{-1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 3.0f, 0.0f}});
+  cloth->setElements({0, 1, 2});
+  node->addComponent(cloth);
+  scene.load();
+  const auto pulls = [&] {
+    const PhPhysicsSceneSnapshot told = scene.buildPhysicsSnapshot();
+    EXPECT_EQ(told.deformables.size(), 1u);
+    return told.deformables.empty() ? std::vector<PhPhysicsPull>{}
+                                    : told.deformables[0].pulls;
+  };
+  const auto expectTowards = [&](const std::vector<PhVector3f> &places) {
+    const auto got = pulls();
+    ASSERT_EQ(got.size(), places.size());
+    for (size_t i = 0; i < places.size(); ++i)
+      EXPECT_LT((got[i].push + 5.0f * places[i].normalized()).norm(), 1e-3f)
+          << i;
+  };
+  // None unless it is asked for.
+  EXPECT_EQ(cloth->forceMask(), 0u);
+  EXPECT_TRUE(pulls().empty());
+  cloth->setForceMask(1);
+  expectTowards({{-2.0f, 0.0f, 4.0f}, {2.0f, 0.0f, 4.0f}, {0.0f, 3.0f, 4.0f}});
+  // Where the simulation has them, not where they began.
+  const std::vector<PhVector3f> now{
+      {-3.0f, 1.0f, 2.0f}, {4.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 6.0f}};
+  cloth->applyWorldVertices(now);
+  expectTowards(now);
+  // Of another group.
+  cloth->setForceMask(2);
+  for (const PhPhysicsPull &pull : pulls())
+    EXPECT_FALSE(pull.isAny());
+}
+
 TEST(PhPhysicsTypes, WhatPullsABodyDoesNotGoByHowLongAStepIs) {
   PhPhysicsPull pull;
   pull.push = {1.0f, 0.0f, 0.0f};

@@ -138,7 +138,14 @@ public:
   PhVector2f yieldStrain() const;
   void setYieldStrain(const PhVector2f &strain);
 
+  // Which of the scene's Particle Forces pull its vertices, each where it is: a
+  // bit for each group.
+  uint32_t forceMask() const;
+  void setForceMask(uint32_t mask);
+
   PhPhysicsDeformableDesc buildPhysicsDesc() const;
+  // Where its vertices are now.
+  std::vector<PhVector3f> worldVertices() const;
   void applyWorldVertices(const std::vector<PhVector3f> &vertices);
   void refreshRenderMesh();
   // The body as it is now: the mesh the node's mesh component draws in place

@@ -436,6 +436,7 @@ struct PhJoltWorld::Impl {
     JPH::RVec3 preSolveWorldCenter = JPH::RVec3::sZero();
     JPH::Vec3 obstacleNormal = JPH::Vec3::sZero();
     float obstacleDampingTime = 0.0f;
+    std::vector<PhPhysicsPull> pulls; // of each vertex, or none
   };
 
   struct HingeRecord {
@@ -1308,6 +1309,7 @@ struct PhJoltWorld::Impl {
           directShapeMatchedVolume,
           std::move(restVertices),
           restRadius};
+      deformablesById[deformable.deformableId].pulls = deformable.pulls;
     }
   }
 
@@ -3352,6 +3354,41 @@ struct PhJoltWorld::Impl {
     }
   }
 
+  void applyDeformablePulls(float timestep) {
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
+    for (const auto &[_, record] : deformablesById) {
+      if (std::ranges::none_of(record.pulls, &PhPhysicsPull::isAny))
+        continue;
+      bool isPulled = false;
+      {
+        JPH::BodyLockWrite lock(bodyLock, record.joltId);
+        if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
+          continue;
+        auto *motion = static_cast<JPH::SoftBodyMotionProperties *>(
+            lock.GetBody().GetMotionProperties());
+        if (!motion || motion->GetVertices().size() != record.pulls.size())
+          continue;
+        // A vertex's velocity is turned as the body is, but is all of it: that
+        // of the body is only their mean.
+        const JPH::Quat rotation = lock.GetBody().GetRotation();
+        auto &vertices = motion->GetVertices();
+        for (size_t i = 0; i < vertices.size(); ++i) {
+          if (vertices[i].mInvMass <= 0.0f)
+            continue;
+          const PhVector3f pulled =
+              phPhysicsPulled(record.pulls[i],
+                              toPh(rotation * vertices[i].mVelocity), timestep);
+          vertices[i].mVelocity +=
+              rotation.Conjugated() * toJolt(pulled) * timestep;
+          isPulled = isPulled || pulled != PhVector3f::Zero();
+        }
+      }
+      if (isPulled)
+        bodyInterface.ActivateBody(record.joltId);
+    }
+  }
+
   void applyFluidForces() {
     auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (const auto &[_, record] : bodiesById) {
@@ -4439,6 +4476,10 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   _impl->configureSliderCrankActuators(snapshot);
   _impl->physics.SetGravity(toJolt(snapshot.world.gravity));
 
+  for (const auto &deformable : snapshot.deformables)
+    if (const auto found = _impl->deformablesById.find(deformable.deformableId);
+        found != _impl->deformablesById.end())
+      found->second.pulls = deformable.pulls;
   auto &bodyInterface = _impl->physics.GetBodyInterfaceNoLock();
   for (size_t i = 0; i < snapshot.bodies.size(); ++i) {
     if (!_impl->bodies[i])
@@ -4480,6 +4521,7 @@ void PhJoltWorld::step(double fixedDt) {
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
     _impl->applyPulls(timestep);
+    _impl->applyDeformablePulls(timestep);
     _impl->applyDeformablePins();
     _impl->applyDeformableFluidDrag(timestep);
     _impl->applyDeformableWind(timestep);

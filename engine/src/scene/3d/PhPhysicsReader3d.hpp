@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 class PhActuatorComponent3d;
@@ -127,4 +128,5 @@ private:
     uint32_t mask = 0;
   };
   std::vector<Moved> _moved;
+  std::vector<std::pair<size_t, const PhDeformableComponent3d *>> _movedSoft;
 };

@@ -8,10 +8,12 @@
 #endif
 #include <physics/PhPhysicsWorld.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 #include <mujoco/mujoco.h>
@@ -57,6 +59,49 @@ struct Stage {
     body.worldTransform.setPosition(position);
     return body;
   }
+  // A cloth of 5 by 5 vertices, 40 cm wide, flat.
+  PhPhysicsDeformableDesc &cloth(const std::string &name,
+                                 const PhVector3f &position) {
+    PhPhysicsDeformableDesc &made = soft(name, position);
+    for (int z = 0; z < 5; ++z)
+      for (int x = 0; x < 5; ++x)
+        made.vertices.push_back({0.1f * static_cast<float>(x) - 0.2f, 0.0f,
+                                 0.1f * static_cast<float>(z) - 0.2f});
+    for (uint32_t z = 0; z < 4; ++z)
+      for (uint32_t x = 0; x < 4; ++x) {
+        const uint32_t a = z * 5 + x;
+        for (const uint32_t vertex : {a, a + 5, a + 1, a + 1, a + 5, a + 6})
+          made.elements.push_back(vertex);
+      }
+    made.thickness = 0.01f;
+    made.young = 1.0e4f;
+    made.elasticDamping = 0.01f;
+    made.elastic2d = PhPhysicsDeformableElastic2d::Both;
+    return made;
+  }
+  // The surface of a cube, moved by a cage around it.
+  PhPhysicsDeformableDesc &caged(const std::string &name,
+                                 const PhVector3f &position) {
+    PhPhysicsDeformableDesc &made = soft(name, position);
+    for (int i = 0; i < 8; ++i)
+      made.vertices.push_back(
+          {i & 1 ? 0.2f : -0.2f, i & 2 ? 0.2f : -0.2f, i & 4 ? 0.2f : -0.2f});
+    made.elements = {0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4,
+                     2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5};
+    made.dof = PhPhysicsDeformableDof::Trilinear;
+    made.young = 1.0e4f;
+    made.elasticDamping = 0.01f;
+    return made;
+  }
+  PhPhysicsDeformableDesc &soft(const std::string &name,
+                                const PhVector3f &position) {
+    PhPhysicsDeformableDesc &made = snapshot.deformables.emplace_back();
+    made.deformableId = made.nodeId = name;
+    made.worldTransform.setPosition(position);
+    made.mass = 0.5f;
+    made.radius = 0.005f;
+    return made;
+  }
   void floor() {
     box("floor", {0.0f, -0.5f, 0.0f}, {20.0f, 0.5f, 20.0f},
         PhPhysicsBodyMotion::Static);
@@ -74,6 +119,29 @@ PhPhysicsBodyWriteBack stateOf(PhPhysicsWorld &world, const std::string &body) {
 }
 PhVector3f velocityOf(PhPhysicsWorld &world, const std::string &body) {
   return stateOf(world, body).linearVelocity;
+}
+
+std::vector<PhVector3f> verticesOf(PhPhysicsWorld &world,
+                                   const std::string &deformable) {
+  PhPhysicsWriteBack out;
+  world.writeBack(out);
+  for (const auto &one : out.deformables)
+    if (one.deformableId == deformable && !one.worldVertices.empty())
+      return one.worldVertices;
+  ADD_FAILURE() << deformable << " is not there";
+  return {PhVector3f(0.0f, 0.0f, 0.0f)};
+}
+PhVector3f middleOf(PhPhysicsWorld &world, const std::string &deformable) {
+  PhVector3f sum(0.0f, 0.0f, 0.0f);
+  const auto vertices = verticesOf(world, deformable);
+  for (const PhVector3f &vertex : vertices)
+    sum += vertex;
+  return PhVector3f(sum / static_cast<float>(vertices.size()));
+}
+
+// Pulls all of it alike.
+void pullAll(PhPhysicsDeformableDesc &deformable, const PhPhysicsPull &pull) {
+  deformable.pulls.assign(deformable.vertices.size(), pull);
 }
 
 // As the scene does: told of it anew before each step.
@@ -209,5 +277,99 @@ TEST(PhantomForceTest, WakesWhatSleeps) {
     stepFor(*world, stage, 0.5);
     EXPECT_GT(stateOf(*world, "body").worldTransform.position().x(),
               before + 0.3f);
+  });
+}
+
+TEST(PhantomForceTest, ASoftOneIsMovedAsFastAsAHardOne) {
+  inEach([](PhPhysicsProvider &provider) {
+    Stage stage;
+    PhPhysicsPull pull;
+    pull.push = {0.5f, 1.0f, -1.5f};
+    stage.box("hard", {0.0f, 0.0f, 0.0f}).pull = pull;
+    pullAll(stage.cloth("light", {5.0f, 0.0f, 0.0f}), pull);
+    PhPhysicsDeformableDesc &heavy = stage.cloth("heavy", {10.0f, 0.0f, 0.0f});
+    heavy.mass = 20.0f;
+    // It goes the way the world has it, however it lies.
+    heavy.worldTransform.setRotation(PhQuaternionf(
+        Eigen::Quaternionf(Eigen::AngleAxisf(1.0f, Eigen::Vector3f::UnitZ()))));
+    pullAll(heavy, pull);
+    pullAll(stage.caged("caged", {15.0f, 0.0f, 0.0f}), pull);
+    stage.cloth("other", {20.0f, 0.0f, 0.0f});
+    auto world = provider.createWorld(stage.snapshot.world);
+    world->rebuild(stage.snapshot);
+    stepFor(*world, stage, 1.0);
+    const PhVector3f went = stateOf(*world, "hard").worldTransform.position();
+    expectNear(went, PhVector3f(pull.push * 0.5f), 0.03f);
+    float x = 5.0f;
+    for (const char *name : {"light", "heavy", "caged"}) {
+      SCOPED_TRACE(name);
+      expectNear(PhVector3f(middleOf(*world, name) - PhVector3f(x, 0.0f, 0.0f)),
+                 went, 0.03f);
+      x += 5.0f;
+    }
+    expectNear(middleOf(*world, "other"), {20.0f, 0.0f, 0.0f}, 1e-3f);
+
+    // It ends when the scene says so, and what they had stays.
+    for (PhPhysicsBodyDesc &body : stage.snapshot.bodies)
+      body.pull = {};
+    for (PhPhysicsDeformableDesc &deformable : stage.snapshot.deformables)
+      deformable.pulls.clear();
+    const PhVector3f before = middleOf(*world, "light");
+    stepFor(*world, stage, 0.5);
+    expectNear(PhVector3f(middleOf(*world, "light") - before),
+               PhVector3f(pull.push * 0.5f), 0.03f);
+  });
+}
+
+TEST(PhantomForceTest, AWindTakesASoftOneAlongUpToItsSpeed) {
+  inEach([](PhPhysicsProvider &provider) {
+    for (const float grip : {4.0f, 1e4f}) {
+      SCOPED_TRACE(grip);
+      Stage stage;
+      const PhVector3f wind(1.0f, -0.5f, 0.5f);
+      PhPhysicsPull pull;
+      pull.grip = grip;
+      pull.blow = PhVector3f(wind * grip);
+      pullAll(stage.cloth("cloth", {0.0f, 0.0f, 0.0f}), pull);
+      pullAll(stage.caged("caged", {5.0f, 0.0f, 0.0f}), pull);
+      auto world = provider.createWorld(stage.snapshot.world);
+      world->rebuild(stage.snapshot);
+      stepFor(*world, stage, 2.0);
+      const PhVector3f cloth = middleOf(*world, "cloth");
+      const PhVector3f caged = middleOf(*world, "caged");
+      stepFor(*world, stage, 0.5);
+      expectNear(PhVector3f(middleOf(*world, "cloth") - cloth),
+                 PhVector3f(wind * 0.5f), 0.02f);
+      expectNear(PhVector3f(middleOf(*world, "caged") - caged),
+                 PhVector3f(wind * 0.5f), 0.02f);
+    }
+  });
+}
+
+// What pulls one side of it only bends it, and what holds it still holds.
+TEST(PhantomForceTest, ASoftOneIsPulledWhereTheForceIs) {
+  inEach([](PhPhysicsProvider &provider) {
+    Stage stage;
+    PhPhysicsDeformableDesc &cloth = stage.cloth("cloth", {0.0f, 0.0f, 0.0f});
+    cloth.pulls.resize(cloth.vertices.size());
+    for (uint32_t i = 0; i < cloth.vertices.size(); ++i) {
+      if (cloth.vertices[i].x() < -0.15f)
+        cloth.fixedVertices.push_back(i);
+      if (cloth.vertices[i].x() > 0.15f)
+        cloth.pulls[i].push = {0.0f, 20.0f, 0.0f};
+    }
+    // Those that are held are not moved, however they are pulled.
+    for (const uint32_t held : cloth.fixedVertices)
+      cloth.pulls[held].push = {0.0f, -50.0f, 0.0f};
+    auto world = provider.createWorld(stage.snapshot.world);
+    world->rebuild(stage.snapshot);
+    stepFor(*world, stage, 0.25);
+    const auto now = verticesOf(*world, "cloth");
+    ASSERT_EQ(now.size(), cloth.vertices.size());
+    for (size_t row = 0; row < 25; row += 5) {
+      expectNear(now[row], cloth.vertices[row], 0.01f);
+      EXPECT_GT(now[row + 4].y(), 0.05f);
+      EXPECT_GT(now[row + 4].y(), now[row + 2].y());
+    }
   });
 }

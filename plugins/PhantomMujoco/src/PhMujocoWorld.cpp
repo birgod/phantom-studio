@@ -1171,6 +1171,13 @@ struct PhMujocoWorld::Impl {
     std::string deformableId;
     std::string nodeId;
     int flexIndex = -1;
+    // The bodies its vertices move with, that are its own, and which of them do
+    // so with each.
+    struct Part {
+      int bodyIndex;
+      std::vector<uint32_t> vertices;
+    };
+    std::vector<Part> parts;
   };
 
   struct TactileSensorRecord {
@@ -3055,6 +3062,63 @@ struct PhMujocoWorld::Impl {
     });
   }
 
+  // A deformable's vertices are bodies that slide, but for those that are part
+  // of another body; or it has nodes that are, and the vertices are between.
+  std::vector<DeformableRecord::Part>
+  partsOf(const PhPhysicsDeformableDesc &deformable, int flex) const {
+    using Part = DeformableRecord::Part;
+    std::vector<Part> parts;
+    const auto isItsOwn = [&](int body) {
+      const int first = model->body_jntadr[body];
+      const int count = model->body_jntnum[body];
+      for (int joint = first; joint < first + count; ++joint)
+        if (model->jnt_type[joint] != mjJNT_SLIDE)
+          return false;
+      return count > 0 && model->body_geomnum[body] == 0;
+    };
+    const int firstVertex = model->flex_vertadr[flex];
+    const auto count = std::min(deformable.vertices.size(),
+                                static_cast<size_t>(model->flex_vertnum[flex]));
+    if (model->flex_interp[flex] == 0) {
+      for (uint32_t i = 0; i < count; ++i)
+        if (const int body =
+                model->flex_vertbodyid[firstVertex + static_cast<int>(i)];
+            isItsOwn(body))
+          parts.push_back({body, {i}});
+      return parts;
+    }
+    // Where they are has not been worked out yet in a model just made.
+    mj_kinematics(model, data);
+    mj_comPos(model, data);
+    mj_flex(model, data);
+    const int firstNode = model->flex_nodeadr[flex];
+    const int nodes = model->flex_nodenum[flex];
+    std::vector<std::array<mjtNum, 3>> places(static_cast<size_t>(nodes));
+    for (int i = 0; i < nodes; ++i) {
+      const int body = model->flex_nodebodyid[firstNode + i];
+      parts.push_back({body, {}});
+      mjtNum *const place = places[static_cast<size_t>(i)].data();
+      mju_mulMatVec3(place, data->xmat + 9 * body,
+                     model->flex_node + 3 * (firstNode + i));
+      mju_addTo3(place, data->xpos + 3 * body);
+    }
+    // Each vertex goes by the node nearest to it.
+    for (uint32_t i = 0; i < count; ++i) {
+      const mjtNum *const at =
+          data->flexvert_xpos + 3 * (firstVertex + static_cast<int>(i));
+      const auto nearest =
+          std::ranges::min_element(places, {}, [&](const auto &place) {
+            return mju_dist3(place.data(), at);
+          });
+      parts[static_cast<size_t>(nearest - places.begin())].vertices.push_back(
+          i);
+    }
+    std::erase_if(parts, [&](const Part &part) {
+      return part.vertices.empty() || !isItsOwn(part.bodyIndex);
+    });
+    return parts;
+  }
+
   // What pulls each body until the scene is told again.
   void takePulls(const PhPhysicsSceneSnapshot &snapshot) {
     if (!pulls.empty())
@@ -3066,6 +3130,31 @@ struct PhMujocoWorld::Impl {
       const auto record = bodiesById.find(body.bodyId);
       if (record != bodiesById.end() && record->second.bodyIndex > 0)
         pulls.push_back({record->second.bodyIndex, body.pull});
+    }
+    for (const auto &deformable : snapshot.deformables) {
+      const auto found = deformablesById.find(deformable.deformableId);
+      if (found == deformablesById.end() ||
+          deformable.pulls.size() != deformable.vertices.size() ||
+          std::ranges::none_of(deformable.pulls, &PhPhysicsPull::isAny))
+        continue;
+      DeformableRecord &record = found->second;
+      if (record.parts.empty())
+        record.parts = partsOf(deformable, record.flexIndex);
+      for (const auto &part : record.parts) {
+        PhPhysicsPull all;
+        for (const uint32_t vertex : part.vertices) {
+          const PhPhysicsPull &one = deformable.pulls[vertex];
+          all.push += one.push;
+          all.grip += one.grip;
+          all.blow += one.blow;
+        }
+        const auto share = 1.0f / static_cast<float>(part.vertices.size());
+        all.push *= share;
+        all.grip *= share;
+        all.blow *= share;
+        if (all.isAny())
+          pulls.push_back({part.bodyIndex, all});
+      }
     }
   }
 
