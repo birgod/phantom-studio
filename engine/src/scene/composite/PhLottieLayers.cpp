@@ -10,6 +10,7 @@
 #include "core/PhString.hpp"
 #include "core/PhVectorDocument.hpp"
 #include "font/PhFontFace.hpp"
+#include "font/PhFontFallback.hpp"
 #include "font/PhFontSystem.hpp"
 #include "math/PhTween.hpp"
 #include "os/PhFile.hpp"
@@ -557,19 +558,6 @@ std::u32string lettersOf(const std::string &text, bool areCapitals) {
   return letters;
 }
 
-// How many of it the font has not. `which` gets them, each once.
-size_t missingIn(const PhFontFace &face, const std::u32string &letters,
-                 std::set<char32_t> *which = nullptr) {
-  size_t count = 0;
-  for (const char32_t letter : letters)
-    if (letter != U'\n' && !phIsSpace(letter) && !face.hasGlyph(letter)) {
-      ++count;
-      if (which)
-        which->insert(letter);
-    }
-  return count;
-}
-
 // With a new line wherever one becomes wider than that: at a space, or else
 // within the word. For a font size of 1. `known` has how wide the letters are
 // that are not as in the font.
@@ -581,8 +569,12 @@ std::u32string wrapped(const std::u32string &letters, const PhFontFace &face,
   const auto wide = [&](char32_t before, char32_t letter) {
     if (const auto at = known.find(letter); at != known.end())
       return at->second + (before ? spacing : 0.0);
-    return face.glyphMetrics(letter).advance +
-           (before ? face.kerning(before, letter) + spacing : 0.0);
+    double advance = face.glyphMetrics(letter).advance;
+    // One it has not is of another font, as phLayoutText has it.
+    if (!face.hasGlyph(letter))
+      if (const auto other = phFaceWith(letter, face.look()))
+        advance = other->glyphMetrics(letter).advance;
+    return advance + (before ? face.kerning(before, letter) + spacing : 0.0);
   };
   const auto put = [&](char32_t letter) {
     pen += wide(line.empty() ? 0 : line.back(), letter);
@@ -1507,7 +1499,6 @@ private:
     std::shared_ptr<PhFontResource> resource;
     std::shared_ptr<const PhFontFace> face;
     std::string name; // for a person
-    int weight = 400;
   };
 
   static Font opened(std::shared_ptr<PhFontResource> resource,
@@ -1527,7 +1518,6 @@ private:
       resource->setFamily(info.family);
       resource->setStyle(info.style);
       at->second = opened(std::move(resource), name);
-      at->second.weight = info.weight;
     }
     return at->second;
   }
@@ -1567,7 +1557,7 @@ private:
     return opened(std::move(resource), name);
   }
 
-  // Of the name the file has for it, or another that has the letters.
+  // Of the name the file has for it, or one like it.
   Font fontFor(const std::string &name, const std::u32string &letters) {
     const auto [at, isNew] = _fonts.try_emplace(name);
     if (isNew) {
@@ -1592,39 +1582,13 @@ private:
         }
     }
     const Font &own = at->second;
-    std::set<char32_t> missing;
-    size_t least = own.face ? missingIn(*own.face, letters, &missing) : 1;
-    if (!own.face || least == 0)
-      return own;
-    Font best = own;
-    constexpr size_t kMostTried = 8;
-    for (std::set<char32_t> tried; least > 0 && tried.size() < kMostTried;) {
-      const auto next = std::ranges::find_if(
-          missing, [&](char32_t each) { return !tried.contains(each); });
-      if (next == missing.end())
-        break;
-      tried.insert(*next);
-      const auto [spare, isNew] = _spares.try_emplace({*next, own.weight});
-      if (isNew)
-        if (const auto found = PhFontSystem::findFor(*next, own.weight))
-          spare->second = installed(*found);
-      const Font &other = spare->second;
-      if (!other.face)
-        continue;
-      std::set<char32_t> still;
-      if (const size_t count = missingIn(*other.face, letters, &still);
-          count < least) {
-        least = count;
-        best = other;
-        missing = std::move(still);
-      }
-    }
-    if (best.resource != own.resource)
-      note(std::format("{} has not all the letters: {} is in its place.",
-                       own.name, best.name));
-    else
-      note(std::format("{} has not all the letters.", own.name));
-    return best;
+    if (own.face && std::ranges::any_of(letters, [&](char32_t letter) {
+          return letter != U'\n' && !phIsSpace(letter) && !phIsMark(letter) &&
+                 !own.face->hasGlyph(letter);
+        }))
+      note(std::format("{} has not all the letters: some are of another font.",
+                       own.name));
+    return own;
   }
   static bool isSame(const std::string &a, const std::string &b) {
     const auto plain = [](const std::string &name) {
@@ -3565,7 +3529,6 @@ private:
 
   std::map<std::string, Font> _fonts;     // by what the file calls them
   std::map<std::string, Font> _installed; // by family and style
-  std::map<std::pair<char32_t, int>, Font> _spares; // for a letter, so heavy
   std::map<std::string, std::map<char32_t, double>> _widths;
   std::vector<const PhArchive *> _inside; // compositions around this one
   std::vector<Track> _tracks;
