@@ -136,16 +136,12 @@ void PhCameraPreview::updateRuntimeRenderRequest() {
     setRuntimeRenderRequest(std::move(request));
     return;
   }
-  const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
-  const QSize renderSize = (QSizeF(width(), height()) * dpr).toSize();
-  request.width = renderSize.width();
-  request.height = renderSize.height();
+  askForScreenPixels(request);
   request.clearColor = _clearColor;
   request.cameraId = _cameraComponentId;
   // Runtime view: the point of the preview is what this camera produces, so it
   // carries none of the editor's grid, gizmos or selection outline.
   request.editorView = false;
-  request.enabled = request.width > 0 && request.height > 0;
   setRuntimeRenderRequest(std::move(request));
 }
 
@@ -155,7 +151,7 @@ QSGNode *PhCameraPreview::doUpdatePaintNode(QSGNode *oldNode) {
     node = new PhSceneFrameNode(this);
     _node = node;
   }
-  node->sync(latestRuntimeFrame(), boundingRect(), sharedSurface());
+  node->sync(latestRuntimeFrame(), pictureRect(), sharedSurface());
   return node;
 }
 

@@ -125,6 +125,7 @@ protected:
                            UpdatePaintNodeData *) override final;
   void geometryChange(const QRectF &newGeometry,
                       const QRectF &oldGeometry) override;
+  void itemChange(ItemChange change, const ItemChangeData &value) override;
   void mousePressEvent(QMouseEvent *e) override;
   void mouseMoveEvent(QMouseEvent *e) override;
   void mouseReleaseEvent(QMouseEvent *e) override;
@@ -223,6 +224,13 @@ protected:
                     std::function<void()> afterPublish);
   void setSceneId(std::string sceneId);
   void setRuntimeRenderRequest(PhSceneRenderRequest request);
+  // The screen's pixels to one of the view's, by which the item is measured:
+  // more than one where the screen is enlarged.
+  qreal pixelRatio() const;
+  // As many pixels as the view has on the screen, for `request`'s picture...
+  void askForScreenPixels(PhSceneRenderRequest &request) const;
+  // ...and where in the view that picture lies pixel on pixel.
+  QRectF pictureRect() const;
   PhColor clearColor() const;
   std::shared_ptr<const PhSceneRenderFrame> latestRuntimeFrame() const;
   // The textures this view currently offers the runtime to draw into, null

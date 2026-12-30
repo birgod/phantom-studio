@@ -22,6 +22,14 @@ set_target_properties(PhSceneCompositeViewTest PROPERTIES
 ph_test_use_offscreen_platform(PhSceneCompositeViewTest)
 ph_gtest_discover_tests(PhSceneCompositeViewTest)
 
+add_executable(PhSceneViewScaleTest PhSceneViewScaleTest.cpp)
+target_link_libraries(PhSceneViewScaleTest PRIVATE
+    PhEditor PhEngine Qt6::Quick GTest::gtest)
+set_target_properties(PhSceneViewScaleTest PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}")
+ph_test_use_offscreen_platform(PhSceneViewScaleTest)
+ph_gtest_discover_tests(PhSceneViewScaleTest)
+
 add_executable(PhScene3dViewTest PhScene3dViewTest.cpp)
 target_link_libraries(PhScene3dViewTest PRIVATE
     PhEditor PhEngine Qt6::Quick GTest::gtest)

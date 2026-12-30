@@ -1153,7 +1153,7 @@ QSGNode *PhScene3dView::doUpdatePaintNode(QSGNode *oldNode) {
     node = new PhSceneFrameNode(this);
     _node = node;
   }
-  node->sync(latestRuntimeFrame(), boundingRect(), sharedSurface());
+  node->sync(latestRuntimeFrame(), pictureRect(), sharedSurface());
   return node;
 }
 
@@ -1188,16 +1188,12 @@ void PhScene3dView::updateRuntimeRenderRequest() {
     setRuntimeRenderRequest(std::move(request));
     return;
   }
-  const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
-  const QSize renderSize = (QSizeF(width(), height()) * dpr).toSize();
-  request.width = renderSize.width();
-  request.height = renderSize.height();
+  askForScreenPixels(request);
   request.clearColor = clearColor();
   request.cameraId = _cameraComponentId;
   request.selectedObjectIds = _selectedObjectIds;
   request.editorView = true;
   request.shadingMode = _shadingMode;
-  request.enabled = request.width > 0 && request.height > 0;
   setRuntimeRenderRequest(std::move(request));
   sharePointerView();
 }

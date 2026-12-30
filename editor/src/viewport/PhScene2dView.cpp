@@ -181,12 +181,10 @@ void PhScene2dView::updateRuntimeRenderRequest() {
   if (!_hasScene)
     return;
   PhSceneRenderRequest request;
-  request.width = static_cast<int>(width());
-  request.height = static_cast<int>(height());
+  askForScreenPixels(request);
   request.selectedObjectIds = _selectedIds;
   request.editorView = true;
   request.clearColor = clearColor();
-  request.enabled = request.width > 0 && request.height > 0;
   setRuntimeRenderRequest(std::move(request));
 }
 
@@ -371,8 +369,7 @@ QSGNode *PhScene2dView::doUpdatePaintNode(QSGNode *oldNode) {
     root->appendChildNode(sceneNode);
     _sceneNode = sceneNode;
   }
-  _sceneNode->sync(latestRuntimeFrame(), QRectF(0, 0, width(), height()),
-                   sharedSurface());
+  _sceneNode->sync(latestRuntimeFrame(), pictureRect(), sharedSurface());
   return root;
 }
 

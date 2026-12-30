@@ -358,6 +358,33 @@ void PhSceneView::geometryChange(const QRectF &newGeometry,
   }
 }
 
+// The same view, on a screen of another scale or in a window on one.
+void PhSceneView::itemChange(ItemChange change, const ItemChangeData &value) {
+  QQuickItem::itemChange(change, value);
+  if (change == ItemDevicePixelRatioHasChanged ||
+      (change == ItemSceneChange && value.window)) {
+    refreshRenderRequest();
+    update();
+  }
+}
+
+qreal PhSceneView::pixelRatio() const {
+  return window() ? window()->effectiveDevicePixelRatio() : 1.0;
+}
+
+void PhSceneView::askForScreenPixels(PhSceneRenderRequest &request) const {
+  const QSize pixels = (size() * pixelRatio()).toSize();
+  request.width = pixels.width();
+  request.height = pixels.height();
+  request.pixelRatio = static_cast<float>(pixelRatio());
+  request.enabled = !pixels.isEmpty();
+}
+
+QRectF PhSceneView::pictureRect() const {
+  const qreal ratio = pixelRatio();
+  return {QPointF(0, 0), QSizeF((size() * ratio).toSize()) / ratio};
+}
+
 void PhSceneView::setSelectionModel(PhSelectionModel *selection) {
   if (_selection == selection)
     return;
