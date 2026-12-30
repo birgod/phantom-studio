@@ -295,6 +295,15 @@ bool PhScene3dRenderer::render(PhScene3d &scene,
 
   scene.prepareLightMaps(*commandBuffer, PhScene3dRenderMode::Runtime);
   scene.prepareEnvironment(*commandBuffer, PhScene3dRenderMode::Runtime);
+  if (camera.stereoLayout() != PhStereoLayout::None) {
+    if (!_impl->stereo)
+      _impl->stereo = std::make_unique<PhStereoPicture>();
+    return scene.renderPanoramicStereo(*commandBuffer, camera, *_impl->stereo,
+                                       _impl->postProcess,
+                                       *_impl->displayTarget) &&
+           _impl->finish(*commandBuffer);
+  }
+  _impl->stereo.reset();
   scene.gradeView(_impl->postProcess, &camera);
 
   if (!scene.renderPanoramicView(*commandBuffer, camera, *_impl->sceneTarget))

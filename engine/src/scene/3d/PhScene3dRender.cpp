@@ -69,6 +69,13 @@
 
 namespace {
 
+// Linear and premultiplied, as everything in a scene target is.
+PhColor inScene(const PhColor &authored) {
+  return {std::pow(authored.r, 2.2f) * authored.a,
+          std::pow(authored.g, 2.2f) * authored.a,
+          std::pow(authored.b, 2.2f) * authored.a, authored.a};
+}
+
 // PhRender3dContext::meshError, as the person has it.
 float meshErrorSet() {
   const auto *settings = PhSettingsServer::section<PhGpuSettings>();
@@ -938,9 +945,7 @@ void PhScene3d::lookAboutLocked(PhScene3dRenderMode mode) {
   // All look before any of it is made light of: one is in the other's picture
   // as it was.
   const PhColor &authored = _impl->clearColor;
-  const PhColor background(std::pow(authored.r, 2.2f) * authored.a,
-                           std::pow(authored.g, 2.2f) * authored.a,
-                           std::pow(authored.b, 2.2f) * authored.a, authored.a);
+  const PhColor background = inScene(authored);
   std::vector<PhPanoramaRenderer *> faces;
   std::erase_if(probes, [&](auto *probe) {
     auto *drawn = probe->beginLook(background);
@@ -1704,11 +1709,7 @@ bool PhScene3d::renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
   auto *node = camera.node();
   if (!node || !target.isValid())
     return false;
-  const PhColor authored = camera.backgroundColor();
-  // Linear and premultiplied, as everything in a scene target is.
-  const PhColor background(std::pow(authored.r, 2.2f) * authored.a,
-                           std::pow(authored.g, 2.2f) * authored.a,
-                           std::pow(authored.b, 2.2f) * authored.a, authored.a);
+  const PhColor background = inScene(camera.backgroundColor());
   if (!_impl->panorama.ensureCreated(camera.faceSize(), background))
     return false;
 
@@ -1725,6 +1726,74 @@ bool PhScene3d::renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
 
   return _impl->panorama.composite(commandBuffer, target, camera.layout(),
                                    camera.backgroundColor());
+}
+
+bool PhScene3d::renderPanoramicStereo(PhGpuCommandBuffer &commandBuffer,
+                                      PhPanoramicCameraComponent3d &camera,
+                                      PhStereoPicture &eyes,
+                                      const PhPostProcessChain &chain,
+                                      PhGpuTexture &target) {
+  std::lock_guard<std::mutex> lock(_impl->renderMutex);
+  return renderPanoramicStereoLocked(commandBuffer, camera, eyes, chain,
+                                     target);
+}
+
+bool PhScene3d::renderPanoramicStereoLocked(
+    PhGpuCommandBuffer &commandBuffer, PhPanoramicCameraComponent3d &camera,
+    PhStereoPicture &eyes, const PhPostProcessChain &chain,
+    PhGpuTexture &target) {
+  auto *node = camera.node();
+  if (!node || !target.isValid())
+    return false;
+  const PhMatrix4f world = node->worldMatrix();
+  PhStereoPanorama::Setting setting;
+  setting.position = {world(0, 3), world(1, 3), world(2, 3)};
+  setting.eyeDistance = camera.eyeDistance();
+  setting.convergenceDistance = camera.convergenceDistance();
+  setting.views = camera.stereoViews();
+  setting.faceSize = camera.faceSize();
+  setting.nearPlane = camera.nearPlane();
+  setting.farPlane = camera.farPlane();
+  const PhColor background = inScene(camera.backgroundColor());
+  PhStereoPanorama &around = _impl->stereoPanorama;
+  if (!around.prepare(setting, background) ||
+      !eyes.prepare(camera.stereoLayout(), camera.isSqueezed(), target,
+                    camera.backgroundColor(), chain))
+    return false;
+  _impl->noteEye(camera.id(), setting.position);
+  for (const bool right : {false, true}) {
+    if (!eyes.draws(right))
+      continue;
+    PhScene3dTarget into;
+    into.color = around.texture();
+    into.depth = around.depth();
+    into.clearColor = background;
+    into.keepsDepth = true;
+    for (const PhStereoPanorama::View &each : around.views(right)) {
+      SceneView view;
+      view.cameraPosition = each.position;
+      view.between = setting.position;
+      view.cameraForward = each.forward;
+      view.viewProjection = each.viewProjection;
+      view.layers = camera.cullingMask();
+      into.tile = each.tile;
+      if (!renderSceneViewLocked(commandBuffer, view, into))
+        return false;
+      into.clear = false;
+    }
+    PhRenderTextureResource &eye = eyes.eye(right);
+    eye.syncTargets();
+    PhGpuTexture *scene = eye.sceneTarget();
+    if (!scene || !scene->isValid() ||
+        !around.composite(commandBuffer, *scene, camera.layout(),
+                          camera.backgroundColor(), right))
+      return false;
+    gradeView(eye.postProcessChain(), &camera);
+    eye.postProcessChain().setFxaaEnabled(chain.fxaaEnabled());
+    if (!eye.postProcess(commandBuffer))
+      return false;
+  }
+  return eyes.render(commandBuffer, target);
 }
 
 // Each is an ordinary scene pass, so everything a scene has -- lighting,
@@ -1872,6 +1941,17 @@ void PhScene3d::renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer) {
     // Settings changed since the last frame take effect here, before any
     // target is fetched (see syncTargets).
     rt->syncTargets();
+    if (camera->stereoLayout() != PhStereoLayout::None) {
+      if (PhGpuTexture *color = rt->colorTarget();
+          color && renderPanoramicStereoLocked(
+                       commandBuffer, *camera, rt->stereoPicture(),
+                       rt->postProcessChain(), *color)) {
+        rt->generateMipmaps(commandBuffer);
+        _impl->offscreenVersions[rt] = rt->version();
+      }
+      continue;
+    }
+    rt->releaseStereoPicture();
     PhGpuTexture *scene = rt->sceneTarget();
     if (!scene)
       continue;

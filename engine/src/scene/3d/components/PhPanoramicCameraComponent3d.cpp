@@ -2,6 +2,7 @@
 
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
+#include "render/PhStereoPanorama.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/PhSceneMeta.hpp"
@@ -31,6 +32,11 @@ struct PhPanoramicCameraComponent3d::Impl {
   float farPlane = 1000.0f;
   uint32_t cullingMask = 0xffffffffu;
   PhColor backgroundColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+  PhStereoLayout stereoLayout = PhStereoLayout::None;
+  bool squeezed = false;
+  float eyeDistance = 0.064f;
+  float convergenceDistance = 0.0f;
+  int stereoViews = 8;
   PhRef<PhRenderTextureResource> target;
 };
 
@@ -89,6 +95,75 @@ void PhPanoramicCameraComponent3d::setBackgroundColor(const PhColor &color) {
 
 PhColor PhPanoramicCameraComponent3d::backgroundColor() const {
   return _impl->backgroundColor;
+}
+
+PhStereoLayout PhPanoramicCameraComponent3d::stereoLayout() const {
+  return _impl->stereoLayout;
+}
+
+void PhPanoramicCameraComponent3d::setStereoLayout(PhStereoLayout layout) {
+  if (_impl->stereoLayout == layout)
+    return;
+  _impl->stereoLayout = layout;
+  notifyPropertyChanged("stereoLayout");
+}
+
+bool PhPanoramicCameraComponent3d::isSqueezed() const {
+  return _impl->squeezed;
+}
+
+void PhPanoramicCameraComponent3d::setSqueezed(bool squeezed) {
+  if (_impl->squeezed == squeezed)
+    return;
+  _impl->squeezed = squeezed;
+  notifyPropertyChanged("squeezed");
+}
+
+float PhPanoramicCameraComponent3d::eyeDistance() const {
+  return _impl->eyeDistance;
+}
+
+void PhPanoramicCameraComponent3d::setEyeDistance(float metres) {
+  metres = std::max(metres, 0.0f);
+  if (_impl->eyeDistance == metres)
+    return;
+  _impl->eyeDistance = metres;
+  notifyPropertyChanged("eyeDistance");
+}
+
+float PhPanoramicCameraComponent3d::convergenceDistance() const {
+  return _impl->convergenceDistance;
+}
+
+void PhPanoramicCameraComponent3d::setConvergenceDistance(float metres) {
+  metres = std::max(metres, 0.0f);
+  if (_impl->convergenceDistance == metres)
+    return;
+  _impl->convergenceDistance = metres;
+  notifyPropertyChanged("convergenceDistance");
+}
+
+int PhPanoramicCameraComponent3d::stereoViews() const {
+  return _impl->stereoViews;
+}
+
+void PhPanoramicCameraComponent3d::setStereoViews(int views) {
+  views = (std::clamp(views, PhStereoPanorama::FewestViews,
+                      PhStereoPanorama::MostViews) +
+           3) /
+          4 * 4;
+  if (_impl->stereoViews == views)
+    return;
+  _impl->stereoViews = views;
+  notifyPropertyChanged("stereoViews");
+}
+
+float PhPanoramicCameraComponent3d::aspectRatio() const {
+  const float one = phEnvLayoutAspect(_impl->layout);
+  if (_impl->squeezed || !phHalvesPicture(_impl->stereoLayout))
+    return one;
+  return _impl->stereoLayout == PhStereoLayout::SideBySide ? 2.0f * one
+                                                           : 0.5f * one;
 }
 
 void PhPanoramicCameraComponent3d::setTargetTexture(
@@ -185,6 +260,60 @@ PH_REGISTRATION {
       .property("backgroundColor",
                 &PhPanoramicCameraComponent3d::backgroundColor,
                 &PhPanoramicCameraComponent3d::setBackgroundColor)
+      .property("stereoLayout", &PhPanoramicCameraComponent3d::stereoLayout,
+                &PhPanoramicCameraComponent3d::setStereoLayout)
+      .meta(PhMeta::Description,
+            "Sees with two eyes, whichever way the head is turned, and how "
+            "their pictures are laid into one: the left one on the left or at "
+            "the top. Headsets take OverUnder. Straight up and down the two "
+            "are one.")
+      .property("squeezed", &PhPanoramicCameraComponent3d::isSqueezed,
+                &PhPanoramicCameraComponent3d::setSqueezed)
+      .meta(PhMeta::EditorVisibleWhen, "halvesPicture")
+      .meta(PhMeta::Description,
+            "Each eye's picture is pressed into its half, for players that "
+            "stretch it again. Off: the target is as large as the two "
+            "together, square for two of 2:1 over each other.")
+      .property("eyeDistance", &PhPanoramicCameraComponent3d::eyeDistance,
+                &PhPanoramicCameraComponent3d::setEyeDistance)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Step, 0.001)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::EditorVisibleWhen, "isStereo")
+      .meta(PhMeta::Description, "Between the two eyes. People's are about "
+                                 "0.064 apart.")
+      .property("convergenceDistance",
+                &PhPanoramicCameraComponent3d::convergenceDistance,
+                &PhPanoramicCameraComponent3d::setConvergenceDistance)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::EditorVisibleWhen, "isStereo")
+      .meta(PhMeta::Description,
+            "What is so far away is in the same place for both eyes: for a "
+            "dome, how far its screen is from the middle. 0: what is "
+            "endlessly far, as headsets take it.")
+      .property("stereoViews", &PhPanoramicCameraComponent3d::stereoViews,
+                &PhPanoramicCameraComponent3d::setStereoViews)
+      .meta(PhMeta::Min, PhStereoPanorama::FewestViews)
+      .meta(PhMeta::Max, PhStereoPanorama::MostViews)
+      .meta(PhMeta::Step, 4)
+      .meta(PhMeta::EditorVisibleWhen, "isStereo")
+      .meta(PhMeta::Description,
+            "From how many places round the horizon each eye is drawn. More "
+            "are truer to smoke, glass and what is close by, and take longer.")
+      .readOnlyProperty("isStereo",
+                        [](const PhPanoramicCameraComponent3d &c) {
+                          return c.stereoLayout() != PhStereoLayout::None;
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("halvesPicture",
+                        [](const PhPanoramicCameraComponent3d &c) {
+                          return phHalvesPicture(c.stereoLayout());
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
       .property("targetTexture", &PhPanoramicCameraComponent3d::targetTexture,
                 &PhPanoramicCameraComponent3d::setTargetTexture);
 }

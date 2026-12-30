@@ -4,6 +4,7 @@
 #include "core/PhRef.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhEnvironmentMap.hpp"
+#include "render/PhStereoPicture.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 
 #include <memory>
@@ -52,6 +53,29 @@ public:
   // corners, the blank cells of a cross.
   void setBackgroundColor(const PhColor &color);
   PhColor backgroundColor() const;
+
+  // Two eyes in place of one, wherever the head is turned (PhStereoPanorama),
+  // and how their pictures are laid into the camera's.
+  PhStereoLayout stereoLayout() const;
+  void setStereoLayout(PhStereoLayout layout);
+  // Each eye's is pressed into its half of a picture that has the layout's
+  // shape, rather than the picture being as large as the two together.
+  bool isSqueezed() const;
+  void setSqueezed(bool squeezed);
+  // Between the two, in metres.
+  float eyeDistance() const;
+  void setEyeDistance(float metres);
+  // How far away things are in the same place for both, all round: where a
+  // dome's screen is. 0: endlessly far, as a headset takes it.
+  float convergenceDistance() const;
+  void setConvergenceDistance(float metres);
+  // How many places round the horizon each eye is drawn from: in fours, up to
+  // 32.
+  int stereoViews() const;
+  void setStereoViews(int views);
+
+  // Of the whole picture, both eyes and all.
+  float aspectRatio() const;
 
   void setTargetTexture(PhRef<PhRenderTextureResource> texture);
   PhRef<PhRenderTextureResource> targetTexture() const;

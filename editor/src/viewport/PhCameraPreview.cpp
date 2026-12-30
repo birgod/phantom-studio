@@ -82,7 +82,7 @@ void PhCameraPreview::resolveCamera(std::string nodeObjectId) {
     // equirectangular and square for a dome -- the frame says which one it is
     // before the picture does.
     const qreal aspect = camera      ? camera->aspectRatio()
-                         : panoramic ? phEnvLayoutAspect(panoramic->layout())
+                         : panoramic ? panoramic->aspectRatio()
                          : flat      ? flat->aspectRatio()
                                      : 16.0f / 9.0f;
     // The scene's own background, not the viewport's. What the editor paints

@@ -6846,11 +6846,18 @@ type Scene3d.Node3d : SceneNode [scriptable]
 type Scene3d.PanoramicCameraComponent3d : Component3d
   constructor()
   property backgroundColor: Color
+  property convergenceDistance: float [m]
   property cullingMask: unsigned int
+  property eyeDistance: float [m]
   property faceSize: int
   property farPlane: float
+  property halvesPicture: bool [readonly] [transient]
+  property isStereo: bool [readonly] [transient]
   property layout: EnvironmentLayout
   property nearPlane: float
+  property squeezed: bool
+  property stereoLayout: StereoLayout
+  property stereoViews: int
   property targetTexture: Ref<RenderTextureResource>
 type Scene3d.PanoramicProjectorComponent3d : LightSource3d
   constructor()

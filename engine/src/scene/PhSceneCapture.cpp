@@ -151,7 +151,7 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
   }
 
   if (panoramic)
-    aspect = phEnvLayoutAspect(panoramic->layout());
+    aspect = panoramic->aspectRatio();
   else if (flat)
     aspect = flat->aspectRatio();
   else if (!(aspect > 0.0f))

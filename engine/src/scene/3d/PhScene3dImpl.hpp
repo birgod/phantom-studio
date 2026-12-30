@@ -20,6 +20,7 @@
 #include "render/PhSceneDepth.hpp"
 #include "render/PhScreenReflections.hpp"
 #include "render/PhSkyboxRenderer.hpp"
+#include "render/PhStereoPanorama.hpp"
 #include "render/PhTemporalAntialias.hpp"
 #include "render/PhViewPasses.hpp"
 #include "scene/3d/PhDrawList3d.hpp"
@@ -156,6 +157,7 @@ struct PhScene3d::Impl {
   PhEditorOverlayRenderer overlayRenderer;
   PhSkyboxRenderer skyboxRenderer;
   PhPanoramaRenderer panorama;
+  PhStereoPanorama stereoPanorama;
   // The depth maps and projected images this frame's light sources need. Owns
   // the atlases and decides when a bake can be skipped; the scene only says
   // what the sources are and how to draw the geometry.

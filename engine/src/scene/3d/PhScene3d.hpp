@@ -218,6 +218,12 @@ public:
   bool renderPanoramicView(PhGpuCommandBuffer &commandBuffer,
                            PhPanoramicCameraComponent3d &camera,
                            PhGpuTexture &target);
+  // With two eyes: a finished picture, as renderStereo makes.
+  bool renderPanoramicStereo(PhGpuCommandBuffer &commandBuffer,
+                             PhPanoramicCameraComponent3d &camera,
+                             PhStereoPicture &eyes,
+                             const PhPostProcessChain &chain,
+                             PhGpuTexture &target);
 
   // Synchronously dispatch event through the scene node tree.
   // Phase 1: priority handlers (registered via addPriorityEventHandler) are
@@ -412,6 +418,11 @@ private:
   bool renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
                                  PhPanoramicCameraComponent3d &camera,
                                  PhGpuTexture &target);
+  bool renderPanoramicStereoLocked(PhGpuCommandBuffer &commandBuffer,
+                                   PhPanoramicCameraComponent3d &camera,
+                                   PhStereoPicture &eyes,
+                                   const PhPostProcessChain &chain,
+                                   PhGpuTexture &target);
   struct SceneView;
   void prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
                               PhScene3dRenderMode mode);

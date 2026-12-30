@@ -594,6 +594,18 @@ set_target_properties(PhStereoCameraRenderTest PROPERTIES
 
 ph_gtest_discover_tests(PhStereoCameraRenderTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhStereoPanoramaRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhStereoPanoramaRenderTest.cpp)
+
+target_link_libraries(PhStereoPanoramaRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhStereoPanoramaRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhStereoPanoramaRenderTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhUvCameraRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhUvCameraRenderTest.cpp)
 
 target_link_libraries(PhUvCameraRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
