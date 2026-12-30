@@ -231,7 +231,7 @@ void PhSolidSurface3d::bindParameters(PhGpuCommandBuffer &commands,
     return;
   const auto given = inputs.given();
   for (uint32_t slot = 0; slot < _program->textures.size(); ++slot)
-    bindTexture(commands, slot, given->texture(_program->textures[slot].name));
+    bindTexture(commands, slot, given->texture(_program->textures[slot]));
   const auto block = blockOf(*_program, *given, context.viewProjection,
                              context.cameraPosition, context.time);
   commands.pushFragmentUniformData(0, PhByteArray(block.data(), block.size()));
@@ -282,7 +282,7 @@ bool PhSolidSurface3d::bindRays(PhGpuCommandBuffer &commands,
       0, PhByteArray(reinterpret_cast<const uint8_t *>(transforms),
                      sizeof(transforms)));
   for (uint32_t slot = 0; slot < program->textures.size(); ++slot) {
-    auto texture = given->texture(program->textures[slot].name);
+    auto texture = given->texture(program->textures[slot]);
     if (!texture || !texture->isGpuReady())
       texture = whiteTexture();
     if (!texture || !texture->gpuTexture() || !texture->gpuSampler())
@@ -331,7 +331,7 @@ PhSolidSurface3d::signatureOf(const Program &program,
          << std::string_view(reinterpret_cast<const char *>(block.data()),
                              block.size());
   for (const auto &parameter : program.textures) {
-    const auto texture = given.texture(parameter.name);
+    const auto texture = given.texture(parameter);
     stream << static_cast<const void *>(texture.get());
     if (!texture)
       continue;
@@ -363,7 +363,7 @@ bool PhSolidSurface3d::measure(PhGpuDevice &device,
     return false;
   std::vector<std::shared_ptr<PhTextureResource>> textures;
   for (const auto &parameter : program->textures) {
-    auto texture = given->texture(parameter.name);
+    auto texture = given->texture(parameter);
     if (!texture || !texture->isGpuReady())
       texture = whiteTexture();
     if (!texture || !texture->gpuTexture() || !texture->gpuSampler())
@@ -422,7 +422,7 @@ PhSolidSurface3d::blockOf(const Program &program,
   head.camera[2] = camera.z();
   head.camera[3] = PhShaderGraphInputs::shaderTime(time);
   for (uint32_t slot = 0; slot < program.textures.size(); ++slot) {
-    const auto texture = given.texture(program.textures[slot].name);
+    const auto texture = given.texture(program.textures[slot]);
     if (texture && texture->isGpuReady())
       head.textures[0] |= 1 << slot;
     if (bindsLinearLight(texture))

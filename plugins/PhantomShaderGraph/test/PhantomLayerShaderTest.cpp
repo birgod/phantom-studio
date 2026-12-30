@@ -6,6 +6,7 @@
 #include <asset/preview/PhLayerShaderPreviewProvider.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
+#include <core/PhLease.hpp>
 #include <core/PhProviderServer.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
@@ -14,8 +15,10 @@
 #include <plugin/PhPluginManifest.hpp>
 #include <plugin/PhProjectExport.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <render/PhColorLut.hpp>
 #include <render/PhGraphMaterial2d.hpp>
 #include <render/PhGraphPasses.hpp>
+#include <resource/color/PhColorLutResource.hpp>
 #include <resource/graph/PhGlslShaderResource.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
@@ -101,7 +104,8 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
         "ShaderTilesNode",        "ShaderTruchetNode",
         "ShaderContrastNode",     "ShaderChannelMixerNode",
         "ShaderWhiteBalanceNode", "ShaderColorTemperatureNode",
-        "ShaderColorCurvesNode",  "ShaderTurnNode"}) {
+        "ShaderColorCurvesNode",  "ShaderTurnNode",
+        "ShaderLutNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, both)) << both;
     EXPECT_TRUE(isOffered(surface.graph, both)) << both;
   }
@@ -2849,6 +2853,103 @@ float spreadIn(const PhImage &picture, int from, int to) {
 }
 
 } // namespace
+
+namespace {
+
+// One that mixes the channels up, and does not go straight in any of them.
+PhColorLut oddTable(int size) {
+  PhColorLut lut = PhColorLut::identity(size);
+  for (int b = 0; b < size; ++b)
+    for (int g = 0; g < size; ++g)
+      for (int r = 0; r < size; ++r) {
+        const float x = lut.inputAt(r), y = lut.inputAt(g), z = lut.inputAt(b);
+        lut.setEntry(r, g, b,
+                     PhColor(1.0f - 0.8f * z * z, 0.1f + 0.8f * x * y,
+                             0.5f + 0.4f * std::sin(5.0f * y + z), 1.0f));
+      }
+  return lut;
+}
+
+// Four steps of each channel, all with all.
+PhColor allColors(int x, int y) {
+  const int cell = y / 8 * 8 + x / 8;
+  return {static_cast<float>(cell % 4) / 3.0f,
+          static_cast<float>(cell / 4 % 4) / 3.0f,
+          static_cast<float>(cell / 16) / 3.0f, 1.0f};
+}
+
+} // namespace
+
+// As it is looked up outside a shader, however large the table is.
+TEST_F(PhLayerShaderRender, ATableChangesColorsAsItSays) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(textureOf(allColors)));
+  LayerDrawing drawing;
+  auto *seen = drawing.add<PhShaderPictureNode>();
+  auto *node = drawing.add<PhShaderLutNode>();
+  auto *amount = drawing.add<PhShaderFloatNode>();
+  node->setLut("grade");
+  amount->setParameter("amount");
+  amount->setValue(1.0f);
+  drawing.wire(seen, "color", node, "color");
+  drawing.wire(amount, "out", node, "amount");
+  drawing.wire(node, "color", drawing.output, "color");
+  show(drawing);
+  const auto expectLooked = [&](const PhColorLut &lut, float share) {
+    const PhImage now = picture();
+    for (int y = 4; y < kSize; y += 8)
+      for (int x = 4; x < kSize; x += 8) {
+        const PhColor from = allColors(x, y);
+        const PhColor to = lut.isValid() ? lut.sample(from) : from;
+        SCOPED_TRACE(std::format("{} {}", x, y));
+        EXPECT_COLOR(now.getPixel(x, y), std::lerp(from.r, to.r, share),
+                     std::lerp(from.g, to.g, share),
+                     std::lerp(from.b, to.b, share));
+      }
+  };
+  // None is given, and then one that has not been read.
+  expectLooked({}, 1.0f);
+  EXPECT_EQ(drawn->luts(), (PhLayerShaderComponent::Luts{{"grade", nullptr}}));
+  auto lut = std::make_shared<PhColorLutResource>();
+  const PhLease<PhColorLutResource> use(lut);
+  drawn->setLut("grade", lut);
+  expectLooked({}, 1.0f);
+  // A root that is whole, one that is not, and those beside.
+  for (const int size : {2, 3, 4, 5, 16, 17, 33, 64, 65}) {
+    SCOPED_TRACE(size);
+    const PhColorLut table = oddTable(size);
+    lut->setLut(table);
+    expectLooked(table, 1.0f);
+  }
+  // A scene that holds still is drawn once more for another table.
+  EXPECT_TRUE(drawn->hasLiveContent());
+  drawn->onUpdateContent();
+  EXPECT_FALSE(drawn->hasLiveContent());
+  lut->setLut(oddTable(8));
+  EXPECT_TRUE(drawn->hasLiveContent());
+  drawn->onUpdateContent();
+  EXPECT_FALSE(drawn->hasLiveContent());
+  drawn->setValue("amount", PhVariant(0.25));
+  expectLooked(lut->table()->lut, 0.25f);
+  drawn->setLut("grade", nullptr);
+  expectLooked({}, 1.0f);
+}
+
+TEST_F(PhLayerShaderRender, ATableAndATextureHaveNamesOfTheirOwn) {
+  LayerDrawing drawing;
+  auto *texture = drawing.add<PhShaderTextureNode>();
+  auto *node = drawing.add<PhShaderLutNode>();
+  texture->setTexture("same");
+  node->setLut("same");
+  drawing.wire(texture, "color", node, "color");
+  drawing.wire(node, "color", drawing.output, "color");
+  graph->setModel(drawing.model());
+  ASSERT_TRUE(graph->waitBuilt(30s));
+  const auto issues = graph->issues();
+  ASSERT_EQ(issues.size(), 1u) << text(issues);
+  EXPECT_EQ(issues[0].node, node->id());
+  EXPECT_NE(issues[0].message.find("\"same\""), std::string::npos);
+}
 
 TEST_F(PhLayerShaderRender, SharpenMakesAnEdgeCrisper) {
   addPicture();

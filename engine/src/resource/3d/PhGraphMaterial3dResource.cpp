@@ -9,6 +9,7 @@
 #include "render/PhSceneDepth.hpp"
 #include "render/PhShaderGraphInputs.hpp"
 #include "render/PhVertexOffset.hpp"
+#include "resource/color/PhColorLutResource.hpp"
 #include "resource/graph/PhShaderGraphResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
@@ -110,6 +111,7 @@ void PhGraphMaterial3dResource::setGraph(PhRef<PhShaderGraphResource> graph) {
   // What there is to set comes from the graph.
   notifyPropertyChanged("parameters");
   notifyPropertyChanged("textures");
+  notifyPropertyChanged("luts");
 }
 
 const PhVariant &PhGraphMaterial3dResource::values() const {
@@ -141,6 +143,25 @@ void PhGraphMaterial3dResource::setTexture(
     const std::string &name, std::shared_ptr<PhTextureResource> texture) {
   _impl->inputs.setTexture(name, std::move(texture));
   notifyPropertyChanged("textures");
+}
+
+PhGraphMaterial3dResource::Luts PhGraphMaterial3dResource::luts() const {
+  return _impl->inputs.luts();
+}
+
+void PhGraphMaterial3dResource::setLuts(const Luts &luts) {
+  _impl->inputs.setLuts(luts);
+  notifyPropertyChanged("luts");
+}
+
+void PhGraphMaterial3dResource::setLut(
+    const std::string &name, std::shared_ptr<PhColorLutResource> lut) {
+  _impl->inputs.setLut(name, std::move(lut));
+  notifyPropertyChanged("luts");
+}
+
+bool PhGraphMaterial3dResource::hasLuts() const {
+  return _impl->inputs.hasLuts();
 }
 
 PhVariant PhGraphMaterial3dResource::parameters() const {
@@ -239,7 +260,7 @@ void PhGraphMaterial3dResource::bindParameters(
 
   const auto given = _impl->inputs.given();
   for (uint32_t slot = 0; slot < program->textures.size(); ++slot)
-    bindTexture(cb, slot, given->texture(program->textures[slot].name));
+    bindTexture(cb, slot, given->texture(program->textures[slot]));
   auto block =
       blockOf(*program, *given, ctx.cameraPosition, ctx.time, ctx.facing());
   PhGpuSampler *const depthSampler = program->reads.depth && ctx.sceneDepth
@@ -293,7 +314,7 @@ void PhGraphMaterial3dResource::bindVertexParameters(
     return;
   const auto given = _impl->inputs.given();
   for (uint32_t slot = 0; slot < program->offset.textures; ++slot)
-    bindVertexTexture(cb, slot, given->texture(program->textures[slot].name));
+    bindVertexTexture(cb, slot, given->texture(program->textures[slot]));
   const auto block = blockOf(*program, *given, ctx.cameraPosition, ctx.time);
   cb.pushVertexUniformData(1, PhByteArray(block.data(), block.size()));
 }
@@ -311,7 +332,7 @@ PhGraphMaterial3dResource::blockOf(const PhShaderGraphProgram &program,
   head.params[0] = alphaCutoff();
   head.params[1] = facing;
   for (uint32_t slot = 0; slot < program.textures.size(); ++slot) {
-    const auto texture = given.texture(program.textures[slot].name);
+    const auto texture = given.texture(program.textures[slot]);
     if (texture && texture->isGpuReady())
       head.textures[0] |= 1 << slot;
     if (bindsLinearLight(texture))
@@ -340,7 +361,7 @@ PhGraphMaterial3dResource::vertexOffset(double time) const {
   offset->parameters = blockOf(*program, *given, PhVector3f::Zero(),
                                program->offset.usesTime ? time : 0.0);
   for (size_t slot = 0; slot < program->offset.textures; ++slot)
-    offset->textures.push_back(given->texture(program->textures[slot].name));
+    offset->textures.push_back(given->texture(program->textures[slot]));
   offset->reach = program->offset.reach;
   return offset;
 }
@@ -394,7 +415,7 @@ PhGraphMaterial3dResource::opacityShader(double time) const {
   cutout->parameters = blockOf(*program, *given, PhVector3f::Zero(),
                                program->cutout.usesTime ? time : 0.0);
   for (size_t slot = 0; slot < program->cutout.textures; ++slot)
-    cutout->textures.push_back(given->texture(program->textures[slot].name));
+    cutout->textures.push_back(given->texture(program->textures[slot]));
   return cutout;
 }
 
@@ -440,7 +461,7 @@ void PhGraphMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {
   if (!_impl->program || _impl->program->textures.empty())
     return;
   bindTexture(cb, 0,
-              _impl->inputs.given()->texture(_impl->program->textures[0].name));
+              _impl->inputs.given()->texture(_impl->program->textures[0]));
 }
 
 bool PhGraphMaterial3dResource::hasLiveTexture() const {
@@ -476,6 +497,14 @@ PH_REGISTRATION {
       .meta(PhMeta::PictureUse, "Any")
       .meta(PhMeta::Description,
             "The textures the graph names, by those names.")
+      .property("luts", &PhGraphMaterial3dResource::luts,
+                &PhGraphMaterial3dResource::setLuts)
+      .meta(PhMeta::EditorVisibleWhen, "hasLuts")
+      .meta(PhMeta::Description,
+            "The colour lookup tables the graph names, by those names.")
+      .readOnlyProperty("hasLuts", &PhGraphMaterial3dResource::hasLuts)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
       .readOnlyProperty("parameters", &PhGraphMaterial3dResource::parameters)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient)
@@ -487,5 +516,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Set one value; no value is the graph's own default again.")
       .method("setTexture", &PhGraphMaterial3dResource::setTexture)
-      .params({"name", "texture"});
+      .params({"name", "texture"})
+      .method("setLut", &PhGraphMaterial3dResource::setLut)
+      .params({"name", "lut"});
 }

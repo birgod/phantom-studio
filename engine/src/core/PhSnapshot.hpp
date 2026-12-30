@@ -34,6 +34,18 @@ public:
     }
   }
 
+  // Only while it is `expected`; false when it is another by now.
+  bool replace(const std::shared_ptr<const T> &expected,
+               std::shared_ptr<const T> value) {
+    {
+      std::lock_guard lock(_mutex);
+      if (_value != expected)
+        return false;
+      _value.swap(value);
+    }
+    return true;
+  }
+
 private:
   mutable std::mutex _mutex;
   std::shared_ptr<const T> _value;

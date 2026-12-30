@@ -1,3 +1,6 @@
+#include <core/PhLease.hpp>
+#include <render/PhColorLut.hpp>
+#include <resource/color/PhColorLutResource.hpp>
 #include "PhShaderColorNodes.hpp"
 #include "PhShaderInputNodes.hpp"
 #include "PhShaderObjectNodes.hpp"
@@ -176,6 +179,31 @@ TEST_F(PhShaderToolsRender, CurvesGoThroughTheirPointsWithoutABump) {
     EXPECT_GE(color.z(), 0.29f) << "nor goes past its points";
     EXPECT_LE(color.z(), 0.81f);
   }
+}
+
+// Of light, by how it is seen.
+TEST_F(PhShaderToolsRender, ATableIsOfWhatIsSeen) {
+  PhColorLut table = PhColorLut::identity(9);
+  for (int b = 0; b < 9; ++b)
+    for (int g = 0; g < 9; ++g)
+      for (int r = 0; r < 9; ++r)
+        table.setEntry(r, g, b,
+                       PhColor(table.inputAt(b), 1.0f - table.inputAt(r),
+                               0.5f * table.inputAt(g), 1.0f));
+  auto lut = std::make_shared<PhColorLutResource>();
+  const PhLease<PhColorLutResource> use(lut);
+  lut->setLut(table);
+  Drawing drawing;
+  auto *node = drawing.add<PhShaderLutNode>();
+  node->setLut("grade");
+  const PhVector3f light(0.6f, 0.2f, 0.05f);
+  node->setColor(PhColor(light.x(), light.y(), light.z(), 1.0f));
+  EXPECT_VECTOR_NEAR(of(drawing, node, "color"), light, 0.02f);
+  material->setLut("grade", lut);
+  EXPECT_VECTOR_NEAR(of(drawing, node, "color"),
+                     PhVector3f(light.z(), asLight(1.0f - onScreen(light.x())),
+                                asLight(0.5f * onScreen(light.y()))),
+                     0.02f);
 }
 
 TEST_F(PhShaderToolsRender, KnowsTheColourOfLight) {

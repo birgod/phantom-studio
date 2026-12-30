@@ -7,8 +7,10 @@
 #include <graph/PhGraphNode.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <os/PhFilePath.hpp>
+#include <render/PhColorLut.hpp>
 #include <render/PhShaderGraphInputs.hpp>
 #include <resource/3d/PhGraphMaterial3dResource.hpp>
+#include <resource/color/PhColorLutResource.hpp>
 #include <resource/graph/PhCompiledGraphResource.hpp>
 #include <resource/graph/PhParticleGraphResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
@@ -67,6 +69,9 @@ public:
         {"tint", "color", "What it is tinted", {0.25f, 0.5f, 0.75f, 1.0f}},
         {"wear", "float", "", {0.125f}}};
     source.program.textures = {{"picture", "texture2d", "", {}}};
+    if (source.code == "graded")
+      source.program.textures.push_back(
+          {"grade", PhShaderGraphParameter::kLut, "", {}});
     if (source.code == "coded") {
       source.program.tellsFrame = true;
       source.program.values = {
@@ -438,8 +443,46 @@ TEST_F(PhShaderGraphResourceTest, AGraphsUserGivesItsValuesByName) {
   EXPECT_EQ(before->valuesFor(*graph->program())[1][0], 0.125f)
       << "a draw under way keeps what it began with";
 
-  EXPECT_FALSE(inputs.given()->texture("picture"));
+  const PhShaderGraphParameter picture = graph->program()->textures[0];
+  EXPECT_FALSE(inputs.given()->texture(picture));
   auto texture = std::make_shared<PhImageTextureResource>();
   inputs.setTexture("picture", texture);
-  EXPECT_EQ(inputs.given()->texture("picture"), texture);
+  EXPECT_EQ(inputs.given()->texture(picture), texture);
+  EXPECT_FALSE(inputs.hasLuts());
+}
+
+TEST_F(PhShaderGraphResourceTest, ATableIsReadAsOneOfTheTextures) {
+  auto graph = std::make_shared<PhShaderGraphResource>();
+  graph->setModel(look("graded"));
+  built(*graph);
+  const PhShaderGraphParameter grade = graph->program()->textures[1];
+  PhShaderGraphInputs inputs;
+  inputs.setGraph(graph);
+  // Each among its own kind.
+  EXPECT_TRUE(inputs.hasLuts());
+  EXPECT_EQ(inputs.luts(), (PhShaderGraphInputs::Luts{{"grade", nullptr}}));
+  EXPECT_EQ(inputs.textures(),
+            (PhShaderGraphInputs::Textures{{"picture", nullptr}}));
+  // A picture left by that name, of another graph, is none.
+  inputs.setTexture("grade", std::make_shared<PhImageTextureResource>());
+  EXPECT_FALSE(inputs.given()->texture(grade));
+
+  auto lut = std::make_shared<PhColorLutResource>();
+  inputs.setLut("grade", lut);
+  EXPECT_FALSE(inputs.given()->texture(grade)) << "nothing is read yet";
+  lut->setLut(PhColorLut::identity(3));
+  const auto before = inputs.given();
+  const auto table = before->texture(grade);
+  ASSERT_TRUE(table);
+  EXPECT_EQ(table, lut->table()->texture);
+  EXPECT_EQ(inputs.given(), before) << "the same as long as nothing changed";
+
+  // One read anew is what is drawn next; a draw under way keeps the other.
+  lut->setLut(PhColorLut::identity(5));
+  EXPECT_EQ(before->texture(grade), table);
+  EXPECT_NE(inputs.given()->texture(grade), table);
+  EXPECT_EQ(inputs.given()->texture(grade), lut->table()->texture);
+
+  inputs.setLut("grade", nullptr);
+  EXPECT_FALSE(inputs.given()->texture(grade));
 }

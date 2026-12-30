@@ -2,6 +2,7 @@
 
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "graph/PhShaderGraphCompiler.hpp"
+#include "resource/color/PhColorLutResource.hpp"
 #include "resource/graph/PhParticleGraphResource.hpp"
 #include "resource/particle/PhParticleResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
@@ -109,8 +110,12 @@ bool PhParticlePlayback::takeGraph(const PhParticleResource &particles) {
   graph.given = particles.graphInputs().given();
   graph.program = graph.given->program();
   const auto textures = static_cast<size_t>(
-      std::ranges::count_if(graph.given->textures, [](const auto &entry) {
-        return entry.second && entry.second->isGpuReady();
+      std::ranges::count_if(graph.given->textures,
+                            [](const auto &entry) {
+                              return entry.second && entry.second->isGpuReady();
+                            }) +
+      std::ranges::count_if(graph.given->tables, [](const auto &entry) {
+        return entry.second->gpuTexture() != nullptr;
       }));
   const auto asset = graph.given->graph.shared();
   _graphStatus = asset ? asset->status() : PhDiagnostic();

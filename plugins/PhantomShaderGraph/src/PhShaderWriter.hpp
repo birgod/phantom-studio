@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -71,6 +72,8 @@ public:
   // A texture they set: its slot in the shader being written, for the functions
   // of shader_graph.hlsli; -1 when there is no room.
   int texture(const std::string &name, const std::string &description);
+  // And a colour lookup table, for phGraphLookUp: a texture among those.
+  int lut(const std::string &name, const std::string &description);
   void usesTime();
   // For the functions of shader_graph_surface.hlsli that ask where in the
   // picture the pixel is, and for those that ask how far what is behind it is.
@@ -261,6 +264,8 @@ private:
   int writeKept(size_t index);
   void writeAllKept();
   bool hasRoom() const;
+  int slotOf(std::string_view type, const std::string &name,
+             const std::string &description);
   bool usesBehind(bool PhShaderGraphReads::*what);
   bool goesByLight(const PhShaderNode &node,
                    std::unordered_set<const PhShaderNode *> &asked) const;

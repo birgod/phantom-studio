@@ -6,6 +6,7 @@
 #include "render/PhPointLinks.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
+#include "resource/color/PhColorLutResource.hpp"
 #include "resource/graph/PhParticleGraphResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
@@ -81,6 +82,7 @@ void PhParticleResource::setGraph(PhRef<PhParticleGraphResource> graph) {
   // What there is to set comes from the graph.
   notifyPropertyChanged("graphParameters");
   notifyPropertyChanged("graphTextures");
+  notifyPropertyChanged("graphLuts");
 }
 
 void PhParticleResource::setGraphValues(const PhVariant &values) {
@@ -108,6 +110,19 @@ void PhParticleResource::setGraphTexture(
   _graph.setTexture(name, std::move(texture));
   markDirty();
   notifyPropertyChanged("graphTextures");
+}
+
+void PhParticleResource::setGraphLuts(const PhShaderGraphInputs::Luts &luts) {
+  _graph.setLuts(luts);
+  markDirty();
+  notifyPropertyChanged("graphLuts");
+}
+
+void PhParticleResource::setGraphLut(const std::string &name,
+                                     std::shared_ptr<PhColorLutResource> lut) {
+  _graph.setLut(name, std::move(lut));
+  markDirty();
+  notifyPropertyChanged("graphLuts");
 }
 
 namespace {
@@ -168,6 +183,16 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "hasGraph")
       .meta(PhMeta::Description,
             "The textures the graph names, by those names.")
+      .property("graphLuts", &PhParticleResource::graphLuts,
+                &PhParticleResource::setGraphLuts)
+      .meta(PhMeta::EditorVisibleWhen, "hasGraphLuts")
+      .meta(PhMeta::Description,
+            "The colour lookup tables the graph names, by those names.")
+      .readOnlyProperty(
+          "hasGraphLuts",
+          [](const PhParticleResource &p) { return p.graphInputs().hasLuts(); })
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
       .readOnlyProperty("graphParameters", &PhParticleResource::graphParameters)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient)
@@ -180,6 +205,8 @@ PH_REGISTRATION {
             "Set one value; no value is the graph's own default again.")
       .method("setGraphTexture", &PhParticleResource::setGraphTexture)
       .params({"name", "texture"})
+      .method("setGraphLut", &PhParticleResource::setGraphLut)
+      .params({"name", "lut"})
       .property("rate", read<&S::rate>(), write<&S::rate>())
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1000000)

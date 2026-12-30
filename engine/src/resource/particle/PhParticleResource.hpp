@@ -53,6 +53,10 @@ public:
   void setGraphTextures(const PhShaderGraphInputs::Textures &textures);
   void setGraphTexture(const std::string &name,
                        std::shared_ptr<PhTextureResource> texture);
+  PhShaderGraphInputs::Luts graphLuts() const { return _graph.luts(); }
+  void setGraphLuts(const PhShaderGraphInputs::Luts &luts);
+  void setGraphLut(const std::string &name,
+                   std::shared_ptr<PhColorLutResource> lut);
   PhVariant graphParameters() const { return _graph.parameters(); }
   const PhShaderGraphInputs &graphInputs() const { return _graph; }
 

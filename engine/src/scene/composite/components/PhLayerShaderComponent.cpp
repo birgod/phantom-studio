@@ -4,6 +4,7 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "graph/PhShaderGraphCompiler.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/color/PhColorLutResource.hpp"
 #include "resource/graph/PhLayerShaderResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/PhScene.hpp"
@@ -56,6 +57,9 @@ struct PhLayerShaderComponent::Impl {
   // comes between the question and the step would never be asked about.
   mutable std::shared_ptr<const Program> found;
   std::shared_ptr<const Program> shown;
+  // Likewise the lookup tables: one may be read anew at any moment, too.
+  mutable PhShaderGraphInputs::Tables foundTables;
+  PhShaderGraphInputs::Tables shownTables;
 };
 
 PhLayerShaderComponent::PhLayerShaderComponent()
@@ -75,6 +79,7 @@ void PhLayerShaderComponent::setGraph(PhRef<PhLayerShaderResource> graph) {
   // What there is to set comes from the graph.
   notifyPropertyChanged("parameters");
   notifyPropertyChanged("textures");
+  notifyPropertyChanged("luts");
 }
 
 const PhVariant &PhLayerShaderComponent::values() const {
@@ -107,6 +112,23 @@ void PhLayerShaderComponent::setTexture(
   notifyPropertyChanged("textures");
 }
 
+PhLayerShaderComponent::Luts PhLayerShaderComponent::luts() const {
+  return _impl->inputs.luts();
+}
+
+void PhLayerShaderComponent::setLuts(const Luts &luts) {
+  _impl->inputs.setLuts(luts);
+  notifyPropertyChanged("luts");
+}
+
+void PhLayerShaderComponent::setLut(const std::string &name,
+                                    std::shared_ptr<PhColorLutResource> lut) {
+  _impl->inputs.setLut(name, std::move(lut));
+  notifyPropertyChanged("luts");
+}
+
+bool PhLayerShaderComponent::hasLuts() const { return _impl->inputs.hasLuts(); }
+
 PhVariant PhLayerShaderComponent::parameters() const {
   return _impl->inputs.parameters();
 }
@@ -114,11 +136,14 @@ PhVariant PhLayerShaderComponent::parameters() const {
 bool PhLayerShaderComponent::hasLiveContent() const {
   const auto given = _impl->inputs.given();
   _impl->found = given->program();
-  return _impl->found != _impl->shown || given->isLive();
+  _impl->foundTables = given->tables;
+  return _impl->found != _impl->shown ||
+         _impl->foundTables != _impl->shownTables || given->isLive();
 }
 
 void PhLayerShaderComponent::onUpdateContent() {
   _impl->shown = _impl->found;
+  _impl->shownTables = _impl->foundTables;
   _impl->inputs.given()->updateTextures();
 }
 
@@ -200,6 +225,14 @@ PH_REGISTRATION {
       .meta(PhMeta::PictureUse, "Any")
       .meta(PhMeta::Description,
             "The textures the graph names, by those names.")
+      .property("luts", &PhLayerShaderComponent::luts,
+                &PhLayerShaderComponent::setLuts)
+      .meta(PhMeta::EditorVisibleWhen, "hasLuts")
+      .meta(PhMeta::Description,
+            "The colour lookup tables the graph names, by those names.")
+      .readOnlyProperty("hasLuts", &PhLayerShaderComponent::hasLuts)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
       .readOnlyProperty("parameters", &PhLayerShaderComponent::parameters)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient)
@@ -212,6 +245,8 @@ PH_REGISTRATION {
             "Set one value; no value is the graph's own default again.")
       .method("setTexture", &PhLayerShaderComponent::setTexture)
       .params({"name", "texture"})
+      .method("setLut", &PhLayerShaderComponent::setLut)
+      .params({"name", "lut"})
       .method("reset", &PhLayerShaderComponent::reset)
       .meta(PhMeta::ComponentAction, "Reset")
       .meta(PhMeta::Description,

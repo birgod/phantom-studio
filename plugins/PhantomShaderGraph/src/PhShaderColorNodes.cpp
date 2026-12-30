@@ -87,6 +87,24 @@ void PhShaderColorCurvesNode::write(PhShaderWriter &out) const {
       std::format("float4(phGraphCurves({0}.rgb{1}), {0}.a)", color, points));
 }
 
+PhShaderLutNode::PhShaderLutNode() {
+  setName("LUT");
+  addInput("color", "float4");
+  addInput("amount", "float");
+  addOutput("color", "float4");
+}
+void PhShaderLutNode::write(PhShaderWriter &out) const {
+  const int slot = out.lut(_lut, _description);
+  if (slot < 0)
+    return;
+  const std::string color = out.local("color");
+  out.line(std::format("float4 {} = {};", color, out.input("color", 4)));
+  out.set("color", 4,
+          std::format("float4(phGraphLookUp({}, {}, {}.rgb, {}), {}.a)",
+                      PhShaderWriter::names(slot), slot, color,
+                      out.input("amount", 1), color));
+}
+
 PhShaderWhiteBalanceNode::PhShaderWhiteBalanceNode() {
   setName("White Balance");
   addInput("color", "float4");
@@ -211,6 +229,30 @@ PH_REGISTRATION {
       .property("whites", &PhShaderColorCurvesNode::whites,
                 &PhShaderColorCurvesNode::setWhites)
       .meta(PhMeta::Description, "What 1 becomes.");
+  PhType<PhShaderLutNode>("ShaderLutNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "Color")
+      .typeMeta(PhMeta::Description,
+                "Looks a colour up in a table (a .cube file) that each "
+                "material or layer sets for itself; as it is in one that does "
+                "not. The table is of colours as seen on screen, from 0 to 1: "
+                "what is brighter is taken for 1.")
+      .property("lut", &PhShaderLutNode::lut, &PhShaderLutNode::setLut)
+      .meta(PhMeta::Description,
+            "The name materials and layers set the table by. Nodes of the same "
+            "name read the same table.")
+      .property("description", &PhShaderLutNode::description,
+                &PhShaderLutNode::setDescription)
+      .property("color", &PhShaderLutNode::color, &PhShaderLutNode::setColor)
+      .property("amount", &PhShaderLutNode::amount, &PhShaderLutNode::setAmount)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How far towards what the table says: 0 leaves the colour as it "
+            "is.");
   PhType<PhShaderWhiteBalanceNode>("ShaderWhiteBalanceNode")
       .module("ShaderGraph")
       .constructor<>()

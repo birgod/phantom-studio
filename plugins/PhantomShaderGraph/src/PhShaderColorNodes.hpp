@@ -91,6 +91,29 @@ private:
   PhColor _whites = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
 };
 
+// Looked up in a table each of the graph's users gives.
+class PhShaderLutNode : public PhShaderNode {
+public:
+  PhShaderLutNode();
+  void write(PhShaderWriter &out) const override;
+  const std::string &lut() const { return _lut; }
+  void setLut(const std::string &v) { change(_lut, v, "lut"); }
+  const std::string &description() const { return _description; }
+  void setDescription(const std::string &v) {
+    change(_description, v, "description");
+  }
+  const PhColor &color() const { return _color; }
+  void setColor(const PhColor &v) { change(_color, v, "color"); }
+  float amount() const { return _amount; }
+  void setAmount(float v) { change(_amount, v, "amount"); }
+
+private:
+  std::string _lut = "lut";
+  std::string _description;
+  PhColor _color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float _amount = 1.0f;
+};
+
 // As taken in another light.
 class PhShaderWhiteBalanceNode : public PhShaderNode {
 public:

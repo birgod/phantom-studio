@@ -11,6 +11,7 @@
 #include "resource/3d/PhSceneContainer3dResource.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/animation/PhAnimationClipResource.hpp"
+#include "resource/color/PhColorLutResource.hpp"
 #include "resource/graph/PhParticleGraphResource.hpp"
 #include "resource/graph/PhSolidGraphResource.hpp"
 #include "resource/particle/PhParticleResource.hpp"
@@ -143,6 +144,8 @@ struct PhScene3dPreview::Impl {
   // What sends the particles out when they are open, and what of.
   PhParticleComponent3d *emitter = nullptr;
   std::shared_ptr<PhParticleResource> particles;
+  // The lookup tables of their graph, in use while they are open.
+  std::map<std::string, PhLease<PhColorLutResource>> luts;
   bool isSolid = false; // it is a solid's that is open
   PhPreviewOrbit3d orbit;
   PhScene3dRenderer renderer;
@@ -406,6 +409,7 @@ void PhScene3dPreview::close() {
   _impl->animation = nullptr;
   _impl->emitter = nullptr;
   _impl->particles.reset();
+  _impl->luts.clear();
   _impl->isSolid = false;
   _impl->scene.reset();
   _impl->container.reset();
@@ -464,12 +468,15 @@ void PhScene3dPreview::setTime(double seconds) {
     texture->load();
     texture->prepareGpuResources();
   }
-  for (const auto &[name, texture] :
-       _impl->particles->graphInputs().given()->textures)
+  const auto given = _impl->particles->graphInputs().given();
+  for (const auto &[name, texture] : given->textures)
     if (texture) {
       texture->load();
       texture->prepareGpuResources();
     }
+  for (const auto &[name, lut] : given->luts)
+    if (auto &use = _impl->luts[name]; use.shared() != lut)
+      use = PhLease(lut);
   // Emitted for as long as the preview shows, so a burst comes again with it.
   _impl->emitter->setEmitDuration(duration());
   _impl->emitter->seek(seconds);

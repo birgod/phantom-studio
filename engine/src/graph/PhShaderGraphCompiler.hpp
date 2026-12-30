@@ -14,9 +14,12 @@ class PhArchive;
 // A value or a texture a shader graph asks each of its users for.
 struct PhShaderGraphParameter {
   std::string name;
-  // "float", "float2", "float3", "float4", "color", "bool" (0 or 1) or
-  // "texture2d".
+  // "float", "float2", "float3", "float4", "color", "bool" (0 or 1),
+  // "texture2d" or kLut.
   std::string type;
+  // A colour lookup table (PhColorLutResource): a texture to the shader, laid
+  // out as PhColorLut::layout() has it.
+  static constexpr const char *kLut = "lut";
   std::string description;
   // What a user that says nothing has, as many numbers as the type is wide.
   std::array<float, 4> value{};

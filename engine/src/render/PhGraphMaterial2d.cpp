@@ -72,7 +72,7 @@ bool PhGraphMaterial2d::showsSourceTexture() const {
 
 std::shared_ptr<PhTextureResource>
 PhGraphMaterial2d::texture(size_t index) const {
-  return _given->texture(_program->textures[index].name);
+  return _given->texture(_program->textures[index]);
 }
 
 std::vector<std::array<float, 4>> PhGraphMaterial2d::values() const {

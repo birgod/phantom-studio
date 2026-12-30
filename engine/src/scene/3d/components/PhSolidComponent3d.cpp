@@ -9,6 +9,7 @@
 #include "render/PhSolidFieldBaker.hpp"
 #include "render/PhSolidSurface3d.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/color/PhColorLutResource.hpp"
 #include "resource/graph/PhSolidGraphResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -63,6 +64,8 @@ struct PhSolidComponent3d::Impl {
   // (PhLayerShaderComponent::Impl).
   mutable std::shared_ptr<const PhShaderGraphProgram> found;
   std::shared_ptr<const PhShaderGraphProgram> shown;
+  mutable PhShaderGraphInputs::Tables foundTables;
+  PhShaderGraphInputs::Tables shownTables;
 
   // Where the node is now; false where there is nothing to draw.
   bool settle(const PhNode3d *node) {
@@ -106,6 +109,7 @@ void PhSolidComponent3d::setGraph(PhRef<PhSolidGraphResource> graph) {
   // What there is to set comes from the graph.
   notifyPropertyChanged("parameters");
   notifyPropertyChanged("textures");
+  notifyPropertyChanged("luts");
 }
 
 const PhVariant &PhSolidComponent3d::values() const {
@@ -136,6 +140,25 @@ void PhSolidComponent3d::setTexture(
     const std::string &name, std::shared_ptr<PhTextureResource> texture) {
   _impl->surface->inputs.setTexture(name, std::move(texture));
   notifyPropertyChanged("textures");
+}
+
+PhSolidComponent3d::Luts PhSolidComponent3d::luts() const {
+  return _impl->surface->inputs.luts();
+}
+
+void PhSolidComponent3d::setLuts(const Luts &luts) {
+  _impl->surface->inputs.setLuts(luts);
+  notifyPropertyChanged("luts");
+}
+
+void PhSolidComponent3d::setLut(const std::string &name,
+                                std::shared_ptr<PhColorLutResource> lut) {
+  _impl->surface->inputs.setLut(name, std::move(lut));
+  notifyPropertyChanged("luts");
+}
+
+bool PhSolidComponent3d::hasLuts() const {
+  return _impl->surface->inputs.hasLuts();
 }
 
 PhVariant PhSolidComponent3d::parameters() const {
@@ -218,11 +241,15 @@ bool PhSolidComponent3d::isMeasuring() const { return _impl->baker.isBusy(); }
 bool PhSolidComponent3d::hasLiveContent() const {
   const auto given = _impl->surface->inputs.given();
   _impl->found = given->program();
-  return _impl->found != _impl->shown || given->isLive() || isMeasuring();
+  _impl->foundTables = given->tables;
+  return _impl->found != _impl->shown ||
+         _impl->foundTables != _impl->shownTables || given->isLive() ||
+         isMeasuring();
 }
 
 void PhSolidComponent3d::onUpdateContent() {
   _impl->shown = _impl->found;
+  _impl->shownTables = _impl->foundTables;
   _impl->surface->inputs.given()->updateTextures();
   _impl->baker.update();
 }
@@ -359,6 +386,13 @@ PH_REGISTRATION {
       .meta(PhMeta::PictureUse, "Any")
       .meta(PhMeta::Description,
             "The textures the graph names, by those names.")
+      .property("luts", &PhSolidComponent3d::luts, &PhSolidComponent3d::setLuts)
+      .meta(PhMeta::EditorVisibleWhen, "hasLuts")
+      .meta(PhMeta::Description,
+            "The colour lookup tables the graph names, by those names.")
+      .readOnlyProperty("hasLuts", &PhSolidComponent3d::hasLuts)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
       .readOnlyProperty("parameters", &PhSolidComponent3d::parameters)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient)
@@ -407,5 +441,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Set one value; no value is the graph's own default again.")
       .method("setTexture", &PhSolidComponent3d::setTexture)
-      .params({"name", "texture"});
+      .params({"name", "texture"})
+      .method("setLut", &PhSolidComponent3d::setLut)
+      .params({"name", "lut"});
 }

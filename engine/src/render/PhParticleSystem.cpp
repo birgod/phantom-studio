@@ -990,7 +990,7 @@ struct PhParticleSystem::Impl {
     const auto &given = graph.given ? *graph.given : kNothing;
     int32_t bits[4] = {};
     for (size_t slot = 0; slot < program->textures.size(); ++slot) {
-      auto texture = given.texture(program->textures[slot].name);
+      auto texture = given.texture(program->textures[slot]);
       if (texture && texture->isGpuReady() && texture->gpuTexture() &&
           texture->gpuSampler()) {
         const int32_t bit = 1 << slot;

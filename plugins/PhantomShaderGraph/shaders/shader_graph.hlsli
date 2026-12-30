@@ -18,6 +18,7 @@
 //   phGraphToSignal(color)                     a colour of the graph as seen on
 //   phGraphFromSignal(signal)                  screen, and back
 
+#include "coloradjust.hlsli"
 #include "gradient_noise.hlsli"
 
 // Of no direction at all, `otherwise`.
@@ -734,6 +735,26 @@ float3 phGraphGlowColor(float kelvin)
                                     0.0556301, -0.2039770, 1.0569715);
     const float3 light = max(mul(toRgb, phGraphXyz(phGraphGlow(kelvin))), 0.0);
     return light / max(light.r, max(light.g, light.b));
+}
+
+// Looked up in a table that is laid out as PhColorLut::layout() has it.
+float3 phGraphLookUp(Texture2D from, SamplerState samples, int slot, float3 color, float amount)
+{
+    if (!phGraphHasTexture(slot))
+        return color;
+    float2 size;
+    from.GetDimensions(size.x, size.y);
+    // As many tiles in a row as the root of their number, rounded up: that times
+    // the number is the width.
+    const float columns = ceil(pow(size.x, 1.0 / 3.0) - 1e-3);
+    const float entries = size.x / columns;
+    const float3 signal = phGraphToSignal(color);
+    const PhColorLutTaps taps = phColorLutTaps(
+        signal, float3(entries, columns, size.y / entries));
+    const float3 looked = lerp(from.SampleLevel(samples, taps.uvLow, 0.0).rgb,
+                               from.SampleLevel(samples, taps.uvHigh, 0.0).rgb,
+                               taps.blend);
+    return phGraphFromSignal(lerp(signal, looked, saturate(amount)));
 }
 
 // How strongly the three kinds of cone answer to a white (Bradford).

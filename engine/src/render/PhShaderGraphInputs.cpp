@@ -1,6 +1,7 @@
 #include "render/PhShaderGraphInputs.hpp"
 
 #include "graph/PhShaderGraphCompiler.hpp"
+#include "resource/color/PhColorLutResource.hpp"
 #include "resource/graph/PhCompiledGraphResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
@@ -25,6 +26,29 @@ std::vector<float> numbersOf(const PhVariant &value) {
   return numbers;
 }
 
+bool isLut(const PhShaderGraphParameter &parameter) {
+  return parameter.type == PhShaderGraphParameter::kLut;
+}
+
+bool hasNewTables(const PhShaderGraphInputs::Given &given) {
+  return std::ranges::any_of(given.luts, [&](const auto &entry) {
+    const auto found = given.tables.find(entry.first);
+    return found == given.tables.end() ||
+           found->second != entry.second->table();
+  });
+}
+
+// With those the program names and that are not there as null, of its textures
+// or its lookup tables.
+template <typename Held>
+Held withUnset(Held held, const PhShaderGraphInputs::Given &given, bool luts) {
+  if (const auto program = given.program())
+    for (const PhShaderGraphParameter &parameter : program->textures)
+      if (isLut(parameter) == luts)
+        held.try_emplace(parameter.name);
+  return held;
+}
+
 } // namespace
 
 std::shared_ptr<const PhShaderGraphProgram>
@@ -33,9 +57,18 @@ PhShaderGraphInputs::Given::program() const {
   return compiled ? compiled->program() : nullptr;
 }
 
-std::shared_ptr<PhTextureResource>
-PhShaderGraphInputs::Given::texture(const std::string &name) const {
-  const auto found = textures.find(name);
+std::shared_ptr<PhTextureResource> PhShaderGraphInputs::Given::texture(
+    const PhShaderGraphParameter &parameter) const {
+  if (isLut(parameter)) {
+    const auto found = tables.find(parameter.name);
+    // It is there for as long as the table is, and so is what it has on the
+    // GPU.
+    return found == tables.end() || !found->second->texture
+               ? nullptr
+               : std::shared_ptr<PhTextureResource>(
+                     found->second, found->second->texture.get());
+  }
+  const auto found = textures.find(parameter.name);
   return found == textures.end() ? nullptr : found->second;
 }
 
@@ -72,6 +105,22 @@ float PhShaderGraphInputs::shaderTime(double seconds) {
 
 void PhShaderGraphInputs::publish() {
   _drawn.set(std::make_shared<const Given>(_given));
+}
+
+std::shared_ptr<const PhShaderGraphInputs::Given>
+PhShaderGraphInputs::given() const {
+  auto drawn = _drawn.get();
+  // Another thread may do the same, or a setter come between.
+  while (hasNewTables(*drawn)) {
+    auto next = std::make_shared<Given>(*drawn);
+    for (const auto &[name, lut] : next->luts)
+      next->tables[name] = lut->table();
+    std::shared_ptr<const Given> now = std::move(next);
+    if (_drawn.replace(drawn, now))
+      return now;
+    drawn = _drawn.get();
+  }
+  return drawn;
 }
 
 std::shared_ptr<PhCompiledGraphResource> PhShaderGraphInputs::graph() const {
@@ -128,11 +177,7 @@ void PhShaderGraphInputs::setValue(const std::string &name,
 }
 
 PhShaderGraphInputs::Textures PhShaderGraphInputs::textures() const {
-  Textures textures = _given.textures;
-  if (const auto program = _given.program())
-    for (const PhShaderGraphParameter &parameter : program->textures)
-      textures.try_emplace(parameter.name);
-  return textures;
+  return withUnset(_given.textures, _given, false);
 }
 
 void PhShaderGraphInputs::setTextures(const Textures &textures) {
@@ -148,6 +193,25 @@ void PhShaderGraphInputs::setTexture(
   textures[name] = std::move(texture);
   setTextures(textures);
 }
+
+PhShaderGraphInputs::Luts PhShaderGraphInputs::luts() const {
+  return withUnset(_given.luts, _given, true);
+}
+
+void PhShaderGraphInputs::setLuts(const Luts &luts) {
+  _given.luts = luts;
+  std::erase_if(_given.luts, [](const auto &entry) { return !entry.second; });
+  publish();
+}
+
+void PhShaderGraphInputs::setLut(const std::string &name,
+                                 std::shared_ptr<PhColorLutResource> lut) {
+  Luts luts = _given.luts;
+  luts[name] = std::move(lut);
+  setLuts(luts);
+}
+
+bool PhShaderGraphInputs::hasLuts() const { return !luts().empty(); }
 
 PhVariant PhShaderGraphInputs::parameters() const {
   if (const auto graph = _given.graph.shared())

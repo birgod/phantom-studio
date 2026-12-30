@@ -450,14 +450,31 @@ std::string PhShaderWriter::names(int slot) {
 
 int PhShaderWriter::texture(const std::string &name,
                             const std::string &description) {
+  return slotOf(kPhShaderPicture, name, description);
+}
+int PhShaderWriter::lut(const std::string &name,
+                        const std::string &description) {
+  return slotOf(PhShaderGraphParameter::kLut, name, description);
+}
+
+int PhShaderWriter::slotOf(std::string_view type, const std::string &name,
+                           const std::string &description) {
   if (name.empty()) {
-    fail("The texture needs a name to be set by");
+    fail(type == PhShaderGraphParameter::kLut
+             ? "The lookup table needs a name to be set by"
+             : "The texture needs a name to be set by");
     return -1;
   }
   auto &textures = _source.program.textures;
   const size_t texture =
       std::ranges::find(textures, name, &PhShaderGraphParameter::name) -
       textures.begin();
+  if (texture < textures.size() && textures[texture].type != type) {
+    fail(std::format("\"{}\" is a texture in one node and a lookup table in "
+                     "another: give one of them another name",
+                     name));
+    return -1;
+  }
   auto &read = _shader->reads.textures;
   const auto found = std::ranges::find(read, texture);
   if (found != read.end())
@@ -476,7 +493,7 @@ int PhShaderWriter::texture(const std::string &name,
     return -1;
   }
   if (texture == textures.size())
-    textures.push_back({name, "texture2d", description, {}});
+    textures.push_back({name, std::string(type), description, {}});
   read.push_back(texture);
   return static_cast<int>(read.size() - 1);
 }

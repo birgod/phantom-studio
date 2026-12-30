@@ -26,6 +26,7 @@ private:
 
 public:
   using Textures = PhShaderGraphInputs::Textures;
+  using Luts = PhShaderGraphInputs::Luts;
 
   PhGraphMaterial3dResource();
   ~PhGraphMaterial3dResource() override;
@@ -49,6 +50,11 @@ public:
   void setTextures(const Textures &textures);
   void setTexture(const std::string &name,
                   std::shared_ptr<PhTextureResource> texture);
+  // Likewise its colour lookup tables.
+  Luts luts() const;
+  void setLuts(const Luts &luts);
+  void setLut(const std::string &name, std::shared_ptr<PhColorLutResource> lut);
+  bool hasLuts() const;
 
   // What `values` can hold (PhShaderGraphResource::parameters).
   PhVariant parameters() const;

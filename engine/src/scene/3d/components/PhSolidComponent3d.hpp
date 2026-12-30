@@ -38,6 +38,7 @@ private:
 
 public:
   using Textures = PhShaderGraphInputs::Textures;
+  using Luts = PhShaderGraphInputs::Luts;
 
   PhSolidComponent3d();
   ~PhSolidComponent3d() override;
@@ -56,6 +57,11 @@ public:
   void setTextures(const Textures &textures);
   void setTexture(const std::string &name,
                   std::shared_ptr<PhTextureResource> texture);
+  // Likewise its colour lookup tables.
+  Luts luts() const;
+  void setLuts(const Luts &luts);
+  void setLut(const std::string &name, std::shared_ptr<PhColorLutResource> lut);
+  bool hasLuts() const;
   PhVariant parameters() const;
 
   // The sides of its box, round the node.
