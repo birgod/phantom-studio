@@ -3,6 +3,8 @@
 #include "asset/PhAssetMeta.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
+#include "codec/PhCodecs.hpp"
+#include "core/PhLog.hpp"
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -63,17 +65,24 @@ bool isSameFile(const fs::path &a, const fs::path &b) {
 }
 
 // Where one file goes: its data -- the source itself when it is not copied, or
-// lies there already -- and the .asset beside it.
+// lies there already -- and the .asset beside it, and what is copied with it.
 struct FileTarget {
+  struct Companion {
+    fs::path source;
+    fs::path data;
+  };
   fs::path source;
   fs::path data;
   fs::path asset;
   bool copied = false;
+  std::vector<Companion> companions;
 };
 
-// The files beside `src` that belong to it (PhMeta::Companions).
-std::vector<fs::path> companionsOf(const fs::path &src) {
-  std::vector<fs::path> found;
+// The files beside `src` that belong to it by their names (PhMeta::Companions),
+// by their extensions.
+std::vector<FileTarget::Companion> namesakesOf(const fs::path &src,
+                                               const fs::path &data) {
+  std::vector<FileTarget::Companion> found;
   const PhTypeInfo *type =
       PhTypeRegistry::findType(PhAssetTypes::typeForFile(pathString(src)));
   if (!type)
@@ -84,9 +93,27 @@ std::vector<fs::path> companionsOf(const fs::path &src) {
     fs::path companion = src;
     companion.replace_extension(extension);
     if (fs::is_regular_file(companion, ec) && !isSameFile(companion, src))
-      found.push_back(std::move(companion));
+      found.push_back(
+          {companion, fs::path(data).replace_extension(companion.extension())});
   }
   return found;
+}
+
+// The files a model cannot do without, and where each is looked for from its
+// folder.
+std::vector<Ph3dCompanionFile> neededBy(const fs::path &src) {
+  const auto *codec = Ph3dCodecForExtension(pathString(src.extension()));
+  auto files = codec ? codec->companionsOf(pathString(src))
+                     : std::vector<Ph3dCompanionFile>{};
+  std::erase_if(files, [&](const Ph3dCompanionFile &file) {
+    if (!file.place.empty())
+      return false;
+    PH_LOG_WARN("'{}' reads '{}', which is out of its folder and is not copied "
+                "with it: import the folder both are in",
+                pathString(src), file.path);
+    return true;
+  });
+  return files;
 }
 
 // What is there already and would be written over. The .asset that is this
@@ -96,13 +123,10 @@ std::vector<std::string> inTheWay(const FileTarget &target) {
   std::error_code ec;
   if (target.copied && fs::exists(target.data, ec))
     taken.push_back(pathString(target.data));
-  if (target.copied)
-    for (const fs::path &companion : companionsOf(target.source)) {
-      const fs::path there =
-          fs::path(target.data).replace_extension(companion.extension());
-      if (fs::exists(there, ec))
-        taken.push_back(pathString(there));
-    }
+  for (const auto &companion : target.companions)
+    if (fs::exists(companion.data, ec) &&
+        !isSameFile(companion.source, companion.data))
+      taken.push_back(pathString(companion.data));
   if (fs::exists(target.asset, ec)) {
     const PhAsset there = PhAsset::load(pathString(target.asset));
     const auto canonical = [](const fs::path &path) {
@@ -124,10 +148,39 @@ FileTarget fileTarget(const PhImportContext &context) {
   const std::string extension = pathString(src.extension());
   const bool copied = context.mode != PhAssetMode::Reference &&
                       !isSameFile(src, dir / src.filename());
+  // A model of several files gets a folder of its own, where they keep the
+  // places it looks for them in: two may have pictures of the same names.
+  if (const auto needed =
+          copied ? neededBy(src) : std::vector<Ph3dCompanionFile>{};
+      !needed.empty()) {
+    const auto within = [&](const std::string &name) {
+      const fs::path home = dir / PhFilePath::fromUtf8(name);
+      FileTarget target{src,
+                        home / src.filename(),
+                        home / PhFilePath::fromUtf8(stem + ".asset"),
+                        !isSameFile(src, home / src.filename()),
+                        {}};
+      for (const auto &file : needed)
+        target.companions.push_back({PhFilePath::fromUtf8(file.path),
+                                     home / PhFilePath::fromUtf8(file.place)});
+      return target;
+    };
+    FileTarget target = within(stem);
+    if (context.keepExisting)
+      for (int n = 1; !inTheWay(target).empty(); ++n)
+        target = within(stem + " " + std::to_string(n));
+    return target;
+  }
   const auto named = [&](const std::string &data, const std::string &asset) {
-    return FileTarget{
-        src, copied ? dir / PhFilePath::fromUtf8(data + extension) : src,
-        dir / PhFilePath::fromUtf8(asset + ".asset"), copied};
+    FileTarget target{src,
+                      copied ? dir / PhFilePath::fromUtf8(data + extension)
+                             : src,
+                      dir / PhFilePath::fromUtf8(asset + ".asset"),
+                      copied,
+                      {}};
+    if (copied)
+      target.companions = namesakesOf(src, target.data);
+    return target;
   };
   FileTarget target = named(stem, stem);
   if (!context.keepExisting || inTheWay(target).empty())
@@ -208,14 +261,23 @@ PhImportResult PhFileAssetImporter::import(const PhImportContext &context) {
   // A copy brings the data file into the project; a reference leaves it where
   // it is and only records the path.
   const FileTarget target = fileTarget(context);
-  if (target.copied && !PhFile::copy(pathString(src), pathString(target.data)))
-    return result;
-  if (target.copied)
-    for (const fs::path &companion : companionsOf(src))
-      PhFile::copy(
-          pathString(companion),
-          pathString(
-              fs::path(target.data).replace_extension(companion.extension())));
+  std::error_code ec;
+  if (target.copied) {
+    fs::create_directories(target.data.parent_path(), ec);
+    if (!PhFile::copy(pathString(src), pathString(target.data)))
+      return result;
+  }
+  for (const auto &[from, to] : target.companions) {
+    // One of the project's own may lie there already.
+    if (isSameFile(from, to))
+      continue;
+    fs::create_directories(to.parent_path(), ec);
+    if (!PhFile::copy(pathString(from), pathString(to))) {
+      PH_LOG_ERROR("Could not copy '{}', which '{}' needs", pathString(from),
+                   pathString(src));
+      return result;
+    }
+  }
 
   result.assets.push_back(makeAssetFor(target.data, target.asset, context.mode,
                                        pathString(target.asset.stem())));

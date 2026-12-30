@@ -3,7 +3,9 @@
 #include "asset/PhAssetImporter.hpp"
 
 // Catch-all for a single file: copies it into the project (or records it as an
-// external reference) and writes one .asset beside it. Accepts anything, at the
+// external reference) and writes one .asset beside it. What a model's file is
+// read with -- its buffers, pictures and materials -- comes along, and all of
+// it goes into a folder called what the file is. Accepts anything, at the
 // lowest priority, so a format-specific importer always wins.
 class PH_API PhFileAssetImporter : public PhAssetImporter {
 public:

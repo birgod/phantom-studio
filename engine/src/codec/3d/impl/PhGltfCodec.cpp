@@ -8,6 +8,7 @@
 #include "core/PhSideBySide.hpp"
 #include "math/PhTransform.hpp"
 #include "os/PhFilePath.hpp"
+#include "serialization/PhArchive.hpp"
 #include <reflection/PhReflection.hpp>
 
 #include <algorithm>
@@ -22,8 +23,10 @@
 #include <map>
 #include <numbers>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -1461,4 +1464,46 @@ PH_REGISTRATION {
       .module("Codec")
       .constructor<>()
       .base<Ph3dCodecInterface>();
+}
+
+std::vector<Ph3dCompanionFile>
+PhGltfCodec::companionsOf(const std::string &filepath) const {
+  std::vector<Ph3dCompanionFile> found;
+  const fs::path file = PhFilePath::fromUtf8(filepath);
+  const std::vector<uint8_t> bytes = readFile(file);
+  // A .glb has a header before its JSON, and most often all it needs.
+  std::string_view text(reinterpret_cast<const char *>(bytes.data()),
+                        bytes.size());
+  if (text.starts_with("glTF")) {
+    uint32_t length = 0;
+    if (text.size() < 20)
+      return found;
+    std::memcpy(&length, text.data() + 12, sizeof(length));
+    text = text.substr(20, length);
+  }
+  bool isRead = false;
+  const PhArchive model = PhArchive::fromJson(text, &isRead);
+  if (!isRead || !model.isObject())
+    return found;
+  std::set<std::string> seen;
+  for (const char *list : {"buffers", "images"}) {
+    if (!model[list].isArray())
+      continue;
+    for (const PhArchive &each : model[list].elements()) {
+      const std::string uri = each.value("uri", std::string());
+      if (uri.empty() || uri.starts_with("data:"))
+        continue;
+      const fs::path place =
+          PhFilePath::fromUtf8(percentDecode(uri)).lexically_normal();
+      const fs::path path = file.parent_path() / place;
+      std::error_code failed;
+      if (!fs::is_regular_file(path, failed) ||
+          !seen.insert(PhFilePath::toUtf8(place)).second)
+        continue;
+      const bool isWithin = place.is_relative() && *place.begin() != "..";
+      found.push_back({PhFilePath::toUtf8(path),
+                       isWithin ? PhFilePath::toUtf8(place) : std::string()});
+    }
+  }
+  return found;
 }

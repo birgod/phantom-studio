@@ -8,4 +8,6 @@ public:
   const std::vector<std::string> &extensions() const override;
   bool decode(const std::string &filepath, Ph3dDecodeResult &out,
               const Ph3dDecodeParams &params = {}) const override;
+  std::vector<Ph3dCompanionFile>
+  companionsOf(const std::string &filepath) const override;
 };

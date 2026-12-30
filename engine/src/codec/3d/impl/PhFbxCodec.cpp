@@ -15,6 +15,7 @@
 #include <functional>
 #include <map>
 #include <numbers>
+#include <set>
 #include <string>
 #include <system_error>
 #include <tuple>
@@ -72,7 +73,7 @@ std::string lastName(const std::string &path) {
 // seen from the model, which holds wherever the two are taken together, then
 // where it lay on the computer that wrote the model. Last by its name alone in
 // the folder of the model, where people often put all they have of one.
-std::vector<uint8_t> readTextureFile(const ufbx_texture &texture) {
+std::filesystem::path textureFile(const ufbx_texture &texture) {
   const std::string seen = toString(texture.filename);
   const std::string full = toString(texture.absolute_filename);
   const auto folder = PhFilePath::fromUtf8(
@@ -82,15 +83,17 @@ std::vector<uint8_t> readTextureFile(const ufbx_texture &texture) {
         folder / PhFilePath::fromUtf8(lastName(seen)),
         folder / PhFilePath::fromUtf8(lastName(full))}) {
     std::error_code error;
-    if (!std::filesystem::is_regular_file(path, error))
-      continue;
-    std::ifstream file(path, std::ios::binary);
-    std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file),
-                               std::istreambuf_iterator<char>()};
-    if (!bytes.empty())
-      return bytes;
+    if (std::filesystem::is_regular_file(path, error) &&
+        std::filesystem::file_size(path, error) > 0 && !error)
+      return path;
   }
   return {};
+}
+
+std::vector<uint8_t> readTextureFile(const ufbx_texture &texture) {
+  std::ifstream file(textureFile(texture), std::ios::binary);
+  return {std::istreambuf_iterator<char>(file),
+          std::istreambuf_iterator<char>()};
 }
 
 // Decode a texture into the result's shared table, once per source texture.
@@ -1143,4 +1146,60 @@ PH_REGISTRATION {
       .module("Codec")
       .constructor<>()
       .base<Ph3dCodecInterface>();
+}
+
+std::vector<Ph3dCompanionFile>
+PhFbxCodec::companionsOf(const std::string &filepath) const {
+  std::vector<std::filesystem::path> materials;
+  ufbx_load_opts opts = {};
+  opts.load_external_files = true;
+  opts.ignore_missing_external_files = true;
+  opts.ignore_geometry = true;
+  opts.ignore_animation = true;
+  // Who opens a file for ufbx knows which: the materials of an OBJ.
+  opts.open_file_cb.user = &materials;
+  opts.open_file_cb.fn = [](void *user, ufbx_stream *stream, const char *path,
+                            size_t length, const ufbx_open_file_info *info) {
+    if (!ufbx_default_open_file(nullptr, stream, path, length, info))
+      return false;
+    if (info->type == UFBX_OPEN_FILE_OBJ_MTL)
+      static_cast<std::vector<std::filesystem::path> *>(user)->push_back(
+          PhFilePath::fromUtf8(std::string(path, length)));
+    return true;
+  };
+  ufbx_error error;
+  ufbx_scene *scene = ufbx_load_file(filepath.c_str(), &opts, &error);
+  if (!scene)
+    return {};
+
+  std::vector<Ph3dCompanionFile> found;
+  const auto folder = PhFilePath::fromUtf8(filepath).parent_path();
+  std::set<std::string> seen;
+  const auto take = [&](const std::filesystem::path &file, bool isPicture) {
+    std::filesystem::path place = file.lexically_proximate(folder);
+    if (place.empty() || place.is_absolute() || *place.begin() == "..")
+      // A picture is found by its name alone beside the model too.
+      place = isPicture ? file.filename() : std::filesystem::path();
+    if (seen.insert(PhFilePath::toUtf8(place.empty() ? file : place)).second)
+      found.push_back({PhFilePath::toUtf8(file), PhFilePath::toUtf8(place)});
+  };
+  for (const auto &file : materials)
+    take(file, false);
+  for (const ufbx_texture *texture : scene->textures) {
+    if (texture->content.size > 0)
+      continue;
+    // It may be named wherever on this computer: only a picture is taken.
+    const auto file = textureFile(*texture);
+    std::ifstream in(file, std::ios::binary);
+    std::array<char, 16> header{};
+    in.read(header.data(), header.size());
+    const auto size = static_cast<size_t>(in.gcount());
+    if (size > 0 && PhImageCodecs().findIf([&](const auto &codec) {
+          return codec.canDecode(
+              reinterpret_cast<const uint8_t *>(header.data()), size, nullptr);
+        }))
+      take(file, true);
+  }
+  ufbx_free_scene(scene);
+  return found;
 }

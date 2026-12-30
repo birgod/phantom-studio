@@ -668,6 +668,14 @@ inline void ph3dFlatten(Ph3dDecodeResult &result) {
   result.physics = {};
 }
 
+// Another file a model's file is read with: its buffers, pictures, materials.
+struct Ph3dCompanionFile {
+  std::string path; // where it is
+  // Where it is looked for from the folder of the model, so where a copy of
+  // both has it. Empty when that is out of the folder.
+  std::string place;
+};
+
 class PH_API Ph3dCodecInterface {
 public:
   virtual ~Ph3dCodecInterface() = default;
@@ -684,6 +692,12 @@ public:
   // a file's own handedness.
   virtual bool decode(const std::string &filepath, Ph3dDecodeResult &out,
                       const Ph3dDecodeParams &params = {}) const = 0;
+
+  // The files `filepath` cannot do without that are there, each once.
+  virtual std::vector<Ph3dCompanionFile>
+  companionsOf(const std::string & /*filepath*/) const {
+    return {};
+  }
 
   // Whether decode() would now keep whoever waits for it waiting (a CAD file
   // takes a minute), and would not the next time: the codec keeps what it made

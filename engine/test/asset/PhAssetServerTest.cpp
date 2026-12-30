@@ -883,6 +883,91 @@ TEST(PhAssetImporterTest, AnImportSaysWhatItWouldReplaceAndCanKeepIt) {
   EXPECT_EQ(as.findByPath((p.assets / "mug.asset").string())->id, id);
 }
 
+// A model comes with the files it is read with, where it looks for them, and
+// two whose files are called the same do not take each other's.
+TEST(PhAssetImporterTest, AModelBringsWhatItIsReadWith) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  const std::string dir = p.assets.string();
+  const auto lamp = [&](const char *in, const char *wood) {
+    writeFile(p.root / in / "lamp one.bin", "numbers");
+    writeFile(p.root / in / "textures" / "wood.png", wood);
+    writeFile(p.root / in / "notes.txt", "not of the model");
+    return writeFile(p.root / in / "lamp.gltf", R"({
+      "asset": {"version": "2.0"},
+      "buffers": [{"uri": "lamp%20one.bin", "byteLength": 7},
+                  {"uri": "data:application/octet-stream;base64,AAAA",
+                   "byteLength": 3}],
+      "images": [{"uri": "textures/wood.png"}, {"uri": "textures/wood.png"},
+                 {"uri": "gone.png"}, {"uri": "../shared.png"}]})")
+        .string();
+  };
+  writeFile(p.root / "shared.png", "shared");
+  const std::string first = lamp("a", "oak");
+  const std::string second = lamp("b", "ash");
+  EXPECT_TRUE(as.importWouldReplace(first, dir).empty());
+
+  const PhImportResult one = as.importAsset(first, dir);
+  ASSERT_TRUE(one.succeeded);
+  EXPECT_EQ(fs::path(one.path), p.assets / "lamp" / "lamp.asset");
+  EXPECT_NE(as.findByPath(one.path), nullptr);
+  const auto filesIn = [](const fs::path &folder) {
+    std::set<std::string> found;
+    for (const auto &entry : fs::recursive_directory_iterator(folder))
+      if (entry.is_regular_file())
+        found.insert(entry.path().lexically_relative(folder).generic_string());
+    return found;
+  };
+  const std::set<std::string> files = {"lamp.asset", "lamp.gltf",
+                                       "lamp one.bin", "textures/wood.png"};
+  EXPECT_EQ(filesIn(p.assets), [&] {
+    std::set<std::string> all;
+    for (const std::string &file : files)
+      all.insert("lamp/" + file);
+    return all;
+  }());
+
+  EXPECT_EQ(as.importWouldReplace(second, dir).size(), 3u);
+  const PhImportResult two = as.importBeside(second, dir);
+  ASSERT_TRUE(two.succeeded);
+  EXPECT_EQ(fs::path(two.path), p.assets / "lamp 1" / "lamp.asset");
+  EXPECT_EQ(firstLine(p.assets / "lamp" / "textures" / "wood.png"), "oak");
+  EXPECT_EQ(firstLine(p.assets / "lamp 1" / "textures" / "wood.png"), "ash");
+
+  // Read again, it stays where it is.
+  ASSERT_TRUE(as.reimport(one.path));
+  EXPECT_EQ(filesIn(p.assets / "lamp"), files);
+  // One that lies in the project in a folder of its name is not copied there.
+  ASSERT_TRUE(as.importAsset((p.assets / "lamp" / "lamp.gltf").string(), dir)
+                  .succeeded);
+  EXPECT_EQ(filesIn(p.assets / "lamp"), files);
+  EXPECT_NE(firstLine(p.assets / "lamp" / "lamp.gltf"), "");
+  // Only pointed at, it has all of it where it lies.
+  fs::create_directories(p.assets / "linked");
+  ASSERT_TRUE(as.importAsset(second, (p.assets / "linked").string(),
+                             PhAssetMode::Reference)
+                  .succeeded);
+  EXPECT_EQ(filesIn(p.assets / "linked"), std::set<std::string>{"lamp.asset"});
+}
+
+TEST(PhAssetImporterTest, AnObjBringsItsMaterialsAndTheirPictures) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  writeFile(p.root / "a" / "mug.mtl", "newmtl clay\nmap_Kd maps/clay.png\n");
+  writeFile(p.root / "a" / "maps" / "clay.png", "\x89PNG\r\n\x1a\n and more");
+  const std::string mug =
+      writeFile(p.root / "a" / "mug.obj",
+                "mtllib mug.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\n"
+                "usemtl clay\nf 1 2 3\n")
+          .string();
+  ASSERT_TRUE(as.importAsset(mug, p.assets.string()).succeeded);
+  EXPECT_TRUE(fs::exists(p.assets / "mug" / "mug.obj"));
+  EXPECT_EQ(firstLine(p.assets / "mug" / "mug.mtl"), "newmtl clay");
+  EXPECT_TRUE(fs::exists(p.assets / "mug" / "maps" / "clay.png"));
+}
+
 // What lies in the folder already is not in its own way.
 TEST(PhAssetImporterTest, AFileImportedWhereItLiesStaysThere) {
   TempProject p;
