@@ -1,7 +1,9 @@
 #include "PhLaserPlan.hpp"
 
 #include <core/PhVectorPicture.hpp>
+#include <font/PhFontChoice.hpp>
 #include <font/PhFontFace.hpp>
+#include <font/PhFontFallback.hpp>
 #include <render/PhDrawing.hpp>
 #include "PhLaserLines.hpp"
 #include "PhLaserMirrors.hpp"
@@ -12,6 +14,7 @@
 #include <cmath>
 #include <filesystem>
 #include <limits>
+#include <memory>
 #include <string>
 #include <utility>
 
@@ -63,7 +66,7 @@ std::vector<PhLaserPoint> taken(PhLaserStream &stream, size_t count) {
 TEST(PhLaserLines, ADrawingsLongerSideIsAllOfTheSquareAndYGoesUp) {
   PhDrawing drawing;
   drawing.line({{0.0f, 0.0f}, {200.0f, 100.0f}}, 3.0f, kRed);
-  const auto lines = phLaserLinesOf(drawing, {200.0f, 100.0f}, nullptr);
+  const auto lines = phLaserLinesOf(drawing, {200.0f, 100.0f}, {});
   ASSERT_EQ(lines.size(), 1u);
   ASSERT_EQ(lines[0].points.size(), 2u);
   EXPECT_FALSE(lines[0].closed);
@@ -80,7 +83,7 @@ TEST(PhLaserLines, WhatIsFilledIsTheLineAroundIt) {
   drawing.ellipse({50.0f, 50.0f}, {50.0f, 50.0f}, kWhite);
   drawing.ellipse({50.0f, 50.0f}, {50.0f, 50.0f}, kWhite, 1.0f, 0.0f, 0.0f,
                   90.0f);
-  const auto lines = phLaserLinesOf(drawing, {100.0f, 100.0f}, nullptr);
+  const auto lines = phLaserLinesOf(drawing, {100.0f, 100.0f}, {});
   ASSERT_EQ(lines.size(), 3u);
   EXPECT_TRUE(lines[0].closed);
   EXPECT_EQ(lines[0].points.size(), 4u);
@@ -103,7 +106,7 @@ TEST(PhLaserLines, OpacityIsLightAndWhatHasNoneIsNotThere) {
   PhDrawing drawing;
   drawing.line({{0.0f, 0.0f}, {10.0f, 0.0f}}, 1.0f, {1.0f, 0.5f, 0.0f, 0.5f});
   drawing.line({{0.0f, 5.0f}, {10.0f, 5.0f}}, 1.0f, {0.0f, 0.0f, 0.0f, 1.0f});
-  const auto lines = phLaserLinesOf(drawing, {10.0f, 10.0f}, nullptr);
+  const auto lines = phLaserLinesOf(drawing, {10.0f, 10.0f}, {});
   ASSERT_EQ(lines.size(), 1u);
   EXPECT_FLOAT_EQ(lines[0].colorAt(0).r, 0.5f);
   EXPECT_FLOAT_EQ(lines[0].colorAt(0).g, 0.25f);
@@ -124,7 +127,7 @@ TEST(PhLaserLines, AnSvgIsTheOutlinesOfItsShapes) {
 }
 
 // One the machine has; nothing where it has none.
-std::string aFont() {
+PhFontChoice aFont() {
   for (const char *root : {"/usr/share/fonts", "/System/Library/Fonts",
                            "/Library/Fonts", "C:/Windows/Fonts"}) {
     std::error_code none;
@@ -132,25 +135,21 @@ std::string aFont() {
          std::filesystem::recursive_directory_iterator(root, none))
       if (file.path().filename() == "DejaVuSans.ttf" ||
           file.path().filename() == "Arial.ttf" ||
-          file.path().filename() == "arial.ttf")
-        return file.path().string();
+          file.path().filename() == "arial.ttf") {
+        const auto face = std::make_shared<PhFontFace>();
+        if (face->open(file.path().string()))
+          return {face};
+      }
   }
   return {};
 }
 
-TEST(PhLaserLines, LettersAreWhereADrawingShowsThem) {
-  PhFontFace face;
-  if (const std::string file = aFont(); file.empty() || !face.open(file))
-    GTEST_SKIP() << "no font on this machine";
-  PhDrawing drawing;
-  drawing.text("Beam\n8", {60.0f, 40.0f}, 20.0f, kWhite, PhTextAlign::Center,
-               30.0f);
-  const auto lines = phLaserLinesOf(drawing, {100.0f, 100.0f}, &face);
-  // B 3, e 2, a 2, m 1 and 8 3.
-  EXPECT_EQ(lines.size(), 11u);
+// They take as much of the square as the drawing does.
+void expectAsShown(const PhLaserLines &lines, PhDrawing &drawing,
+                   const PhFontChoice &font) {
   PhDrawingShape shown;
   shown.setFrame({{100.0f, 100.0f}, {100.0f, 100.0f}, false});
-  shown.add(*drawing.parts().front(), &face);
+  shown.add(*drawing.parts().front(), font);
   PhVector2f least{9.0f, 9.0f}, most{-9.0f, -9.0f};
   PhVector2f leastShown = least, mostShown = most;
   const auto grow = [](PhVector2f &low, PhVector2f &high, float x, float y) {
@@ -173,15 +172,43 @@ TEST(PhLaserLines, LettersAreWhereADrawingShowsThem) {
   EXPECT_NEAR(most.y(), mostShown.y(), 1e-3f);
 }
 
+TEST(PhLaserLines, LettersAreWhereADrawingShowsThem) {
+  const PhFontChoice font = aFont();
+  if (!font.isReady())
+    GTEST_SKIP() << "no font on this machine";
+  PhDrawing drawing;
+  drawing.text("Beam\n8", {60.0f, 40.0f}, 20.0f, kWhite, PhTextAlign::Center,
+               30.0f);
+  const auto lines = phLaserLinesOf(drawing, {100.0f, 100.0f}, font);
+  // B 3, e 2, a 2, m 1 and 8 3.
+  EXPECT_EQ(lines.size(), 11u);
+  expectAsShown(lines, drawing, font);
+}
+
+TEST(PhLaserLines, LettersOfAnotherFontAreWhereADrawingShowsThem) {
+  PhFontChoice font = aFont();
+  font.fallback = phUsualFace();
+  if (!font.isReady() || font.face->hasGlyph(U'あ') ||
+      !font.fallback->hasGlyph(U'あ'))
+    GTEST_SKIP() << "none of the fonts this goes by on this computer";
+  font.fallbackSize = 2.0f;
+  font.fallbackOffset = -0.3f;
+  PhDrawing drawing;
+  drawing.text("Aあ", {50.0f, 50.0f}, 20.0f, kWhite, PhTextAlign::Center);
+  const auto lines = phLaserLinesOf(drawing, {100.0f, 100.0f}, font);
+  EXPECT_FALSE(lines.empty());
+  expectAsShown(lines, drawing, font);
+}
+
 TEST(PhLaserLines, LettersAlongTheirMiddleTakeHalfAsLong) {
-  PhFontFace face;
-  if (const std::string file = aFont(); file.empty() || !face.open(file))
+  const PhFontChoice font = aFont();
+  if (!font.isReady())
     GTEST_SKIP() << "no font on this machine";
   PhDrawing drawing;
   drawing.text("HTLO", {50.0f, 50.0f}, 20.0f, kWhite, PhTextAlign::Center);
   PhLaserLetters middles;
-  const auto around = phLaserLinesOf(drawing, {100.0f, 100.0f}, &face);
-  const auto lines = phLaserLinesOf(drawing, {100.0f, 100.0f}, &face, &middles);
+  const auto around = phLaserLinesOf(drawing, {100.0f, 100.0f}, font);
+  const auto lines = phLaserLinesOf(drawing, {100.0f, 100.0f}, font, &middles);
   EXPECT_EQ(middles.size(), 4u);
   EXPECT_EQ(lines.size(), 7u); // H 3, T 2, L 1 and O 1
   const auto measure = [](const PhLaserLines &all) {
@@ -206,7 +233,7 @@ TEST(PhLaserLines, LettersAlongTheirMiddleTakeHalfAsLong) {
   EXPECT_NEAR(after.y(), before.y(), 0.02f);
   EXPECT_NEAR(after.z(), before.z(), 0.02f);
   // What is known of a letter is used again.
-  EXPECT_EQ(phLaserLinesOf(drawing, {100.0f, 100.0f}, &face, &middles).size(),
+  EXPECT_EQ(phLaserLinesOf(drawing, {100.0f, 100.0f}, font, &middles).size(),
             7u);
 }
 

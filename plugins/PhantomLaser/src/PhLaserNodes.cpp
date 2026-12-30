@@ -4,7 +4,6 @@
 #include <graph/PhGraphPort.hpp>
 #include <reflection/PhReflection.hpp>
 #include <render/PhDrawing.hpp>
-#include <render/PhPanelPainter.hpp>
 #include <resource/font/PhFontResource.hpp>
 #include <resource/vector/PhSvgResource.hpp>
 #include "PhLaserMirrors.hpp"
@@ -106,25 +105,24 @@ void PhLaserSendNode::process() {
     svg->load();
     picture = svg->drawing();
   }
-  std::shared_ptr<const PhFontFace> face;
-  if (drawing && (drawing == _drawn ? _face != nullptr : hasText(*drawing))) {
-    if (auto *font = _font.get()) {
-      font->load();
-      face = font->face();
-    } else {
-      face = PhPanelPainter::systemFace();
-    }
-    if (face && !face->isReady())
-      face.reset();
+  PhFontChoice font;
+  if (drawing &&
+      (drawing == _drawn ? _drawnWith.face != nullptr : hasText(*drawing))) {
+    if (_font)
+      _font->load();
+    font = phFontChoiceOf(_font.get());
+    if (!font.isReady())
+      font = {};
   }
-  if (!_lines || drawing != _drawn || picture != _pictured || face != _face) {
+  if (!_lines || drawing != _drawn || picture != _pictured ||
+      font != _drawnWith) {
     auto lines = std::make_shared<PhLaserLines>();
-    if (face != _face)
+    if (font.face != _drawnWith.face || font.fallback != _drawnWith.fallback)
       _middles.clear();
     if (picture)
       *lines = phLaserLinesOf(picture->picture, _drawsMiddle);
     if (drawing) {
-      PhLaserLines more = phLaserLinesOf(*drawing, _size, face.get(),
+      PhLaserLines more = phLaserLinesOf(*drawing, _size, font,
                                          _drawsMiddle ? &_middles : nullptr);
       lines->insert(lines->end(), std::make_move_iterator(more.begin()),
                     std::make_move_iterator(more.end()));
@@ -132,7 +130,7 @@ void PhLaserSendNode::process() {
     _lines = std::move(lines);
     _drawn = std::move(drawing);
     _pictured = std::move(picture);
-    _face = std::move(face);
+    _drawnWith = std::move(font);
   }
   if (device) {
     device->show(this, _lines);

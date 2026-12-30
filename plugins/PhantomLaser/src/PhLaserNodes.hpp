@@ -2,6 +2,7 @@
 
 #include <core/PhDiagnostic.hpp>
 #include <core/PhRef.hpp>
+#include <font/PhFontChoice.hpp>
 #include <graph/PhGraphNode.hpp>
 #include <math/PhVector.hpp>
 #include "PhLaserLines.hpp"
@@ -11,7 +12,6 @@
 #include <vector>
 
 class PhDrawing;
-class PhFontFace;
 class PhFontResource;
 class PhLaserOutputResource;
 class PhSvgResource;
@@ -54,9 +54,9 @@ private:
   // What the lines were made of.
   std::shared_ptr<const PhDrawing> _drawn;
   std::shared_ptr<const void> _pictured;
-  std::shared_ptr<const PhFontFace> _face;
+  PhFontChoice _drawnWith; // without a face for no text
   std::shared_ptr<const PhLaserLines> _lines;
-  // Of the letters of the face, which stay when the text is another.
+  // Of the letters of the font, which stay when the text is another.
   PhLaserLetters _middles;
 };
 

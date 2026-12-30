@@ -10,7 +10,7 @@
 #include <vector>
 
 class PhDrawing;
-class PhFontFace;
+struct PhFontChoice;
 class PhVectorPicture;
 
 // A line for a beam to follow. Its places are in a square from (-1, -1) at the
@@ -37,11 +37,11 @@ using PhLaserLetters = std::unordered_map<uint64_t, std::vector<PhLaserWay>>;
 // What is drawn as lines: a beam has one width and fills nothing. So a line is
 // the way it goes, and all that is filled the line around it, letters as well.
 // Nothing hides what is under it. `size` is that of the drawing, whose longer
-// side goes across the whole square. Without a face there are no texts. Given
-// `middles`, which are those of that face and are added to, letters are the
-// lines along their middle.
+// side goes across the whole square. Without a font that is ready there are no
+// texts. Given `middles`, which are those of that font and are added to,
+// letters are the lines along their middle.
 PhLaserLines phLaserLinesOf(const PhDrawing &drawing, const PhVector2f &size,
-                            const PhFontFace *face,
+                            const PhFontChoice &font,
                             PhLaserLetters *middles = nullptr);
 
 // The whole square with its middle, a circle and an arrow that points up: on a

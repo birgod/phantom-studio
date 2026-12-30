@@ -1,6 +1,7 @@
 #include "PhLaserLines.hpp"
 
 #include <core/PhVectorPicture.hpp>
+#include <font/PhFontChoice.hpp>
 #include <font/PhFontFace.hpp>
 #include <font/PhTextLayout.hpp>
 #include <render/PhDrawing.hpp>
@@ -65,7 +66,7 @@ void addArc(std::vector<PhVector2f> &out, const PhVector2f &middle,
 }
 
 void addMark(PhLaserLines &lines, const PhDrawing::Mark &mark,
-             const Square &square, const PhFontFace *face,
+             const Square &square, const PhFontChoice &font,
              PhLaserLetters *middles) {
   using Kind = PhDrawing::Mark::Kind;
   const std::vector<PhColor> color = {lightOf(mark.color)};
@@ -156,11 +157,11 @@ void addMark(PhLaserLines &lines, const PhDrawing::Mark &mark,
     break;
   }
   case Kind::Text: {
-    if (!face || !face->isReady())
+    if (!font.isReady())
       break;
     // Where PhPaintMesh::textAt has them.
-    const PhTextLayout layout = phLayoutText(*face, mark.text, mark.align);
-    const PhFontMetrics &metrics = face->metrics();
+    const PhTextLayout layout = phLayoutText(font, mark.text, mark.align);
+    const PhFontMetrics &metrics = font.face->metrics();
     const float middle =
         (metrics.ascent + metrics.descent + layout.lastBaseline) * 0.5f;
     const float left = mark.align == PhTextAlign::Left ? 0.0f
@@ -171,15 +172,17 @@ void addMark(PhLaserLines &lines, const PhDrawing::Mark &mark,
                          const std::vector<PhVector2f> &way, bool closed) {
       std::vector<PhVector2f> points;
       points.reserve(way.size());
-      for (const PhVector2f &p : way)
-        points.emplace_back((left + glyph.x + p.x()) * mark.height,
-                            (middle - glyph.y - p.y()) * mark.height);
+      for (const PhVector2f &point : way) {
+        const PhVector2f p = glyph.placeOf(point);
+        points.emplace_back((left + p.x()) * mark.height,
+                            (middle - p.y()) * mark.height);
+      }
       if (closed && points.size() > 1 && points.front() == points.back())
         points.pop_back();
       add(lines, placed(std::move(points)), color, closed);
     };
     for (const PhPositionedGlyph &glyph : layout.glyphs) {
-      const PhFontFace &from = layout.faceOf(glyph, *face);
+      const PhFontFace &from = layout.faceOf(glyph, *font.face);
       if (!middles) {
         for (const auto &contour : from.glyphContours(glyph.glyph))
           put(glyph, contour, true);
@@ -201,13 +204,13 @@ void addMark(PhLaserLines &lines, const PhDrawing::Mark &mark,
 } // namespace
 
 PhLaserLines phLaserLinesOf(const PhDrawing &drawing, const PhVector2f &size,
-                            const PhFontFace *face, PhLaserLetters *middles) {
+                            const PhFontChoice &font, PhLaserLetters *middles) {
   PhLaserLines lines;
   const Square square(size);
   PhDrawing own = drawing; // it shares its parts
   for (const auto &marks : own.parts())
     for (const PhDrawing::Mark &mark : *marks)
-      addMark(lines, mark, square, face, middles);
+      addMark(lines, mark, square, font, middles);
   return lines;
 }
 
