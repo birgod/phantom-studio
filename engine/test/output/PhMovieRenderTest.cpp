@@ -38,6 +38,7 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhBloomComponent3d.hpp"
+#include "scene/3d/components/PhBouncedLightComponent3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/3d/components/PhEnvironmentComponent3d.hpp"
 #include "scene/3d/components/PhFieldEmitterComponent3d.hpp"
@@ -49,6 +50,8 @@
 #include "scene/3d/components/PhParticleComponent3d.hpp"
 #include "scene/3d/components/PhPointCloudRendererComponent3d.hpp"
 #include "scene/3d/components/PhPointLinksComponent3d.hpp"
+#include "scene/3d/components/PhScreenReflectionsComponent3d.hpp"
+#include "scene/3d/components/PhTemporalAntialiasComponent3d.hpp"
 #include "scene/3d/components/PhVolumeFieldComponent3d.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/composite/PhLayer.hpp"
@@ -441,6 +444,22 @@ std::shared_ptr<PhScene3d> litRoom() {
   return room;
 }
 
+// How bright a picture's lower quarter is, where only the floor is.
+double floorOf(const std::vector<uint8_t> &frame) {
+  double sum = 0.0;
+  for (size_t i = frame.size() * 3 / 4; i < frame.size(); i += 4)
+    sum += frame[i + 1];
+  return sum / (double(frame.size()) / 16.0);
+}
+
+double differenceOf(const std::vector<uint8_t> &a,
+                    const std::vector<uint8_t> &b) {
+  double sum = 0.0;
+  for (size_t i = 0; i < a.size(); ++i)
+    sum += std::abs(int(a[i]) - int(b[i]));
+  return sum / double(a.size());
+}
+
 // At some sizes the smallest picture a glow is made of takes less memory than
 // what is kept apart from a buffer, and it was given the same.
 TEST_F(PhMovieRenderTest, AGlowIsThereAtAnySize) {
@@ -466,6 +485,56 @@ TEST_F(PhMovieRenderTest, AGlowIsThereAtAnySize) {
                   width * height / 50)
           << i;
   }
+  scenes.unregisterScene("scenes/lit.scene");
+}
+
+// What is made up over several pictures is there in the first of a movie, of a
+// part of it and after a cut.
+TEST_F(PhMovieRenderTest, NoPictureIsStillSettling) {
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  auto room = litRoom();
+  auto *effects = room->rootNode()->createChild("Effects");
+  effects->addComponent(std::make_shared<PhBouncedLightComponent3d>());
+  effects->addComponent(std::make_shared<PhScreenReflectionsComponent3d>());
+  effects->addComponent(std::make_shared<PhTemporalAntialiasComponent3d>());
+  ASSERT_TRUE(scenes.registerScene("scenes/lit.scene", room));
+  settings.scenes = {"scenes/lit.scene"};
+  settings.width = settings.height = 128;
+  settings.duration = 1.0;
+  ASSERT_EQ(phRenderMovie(settings).severity, PhSeverity::Ok);
+  const auto whole = codec->written.frames;
+  ASSERT_EQ(whole.size(), 30u);
+  const double settled = floorOf(whole.back());
+  EXPECT_GT(settled, 10.0);
+  EXPECT_NEAR(floorOf(whole.front()), settled, 0.05 * settled);
+  EXPECT_LT(differenceOf(whole.front(), whole.back()), 1.5);
+
+  settings.start = 0.5;
+  settings.duration = 0.1;
+  ASSERT_EQ(phRenderMovie(settings).severity, PhSeverity::Ok);
+  ASSERT_EQ(codec->written.frames.size(), 3u);
+  EXPECT_NEAR(floorOf(codec->written.frames.front()), settled, 0.05 * settled);
+  EXPECT_LT(differenceOf(codec->written.frames.front(), whole[15]), 1.5);
+
+  // From behind the card it is the same to see, and the way there is a cut.
+  settings.duration = 0.2;
+  auto *eye = dynamic_cast<PhNode3d *>(room->rootNode()->findChildNode("Eye"));
+  ASSERT_NE(eye, nullptr);
+  ASSERT_EQ(phRenderMovie(settings,
+                          [&](const PhMovieRenderProgress &progress) {
+                            if (progress.frame == 3) {
+                              eye->transform().setPosition({0.0f, 1.6f, 5.5f});
+                              eye->transform().lookAt(
+                                  PhVector3f(0.0f, 0.4f, 0.5f));
+                            }
+                            return true;
+                          })
+                .severity,
+            PhSeverity::Ok);
+  ASSERT_EQ(codec->written.frames.size(), 6u);
+  for (size_t i = 0; i < 6; ++i)
+    EXPECT_NEAR(floorOf(codec->written.frames[i]), settled, 0.05 * settled)
+        << i;
   scenes.unregisterScene("scenes/lit.scene");
 }
 

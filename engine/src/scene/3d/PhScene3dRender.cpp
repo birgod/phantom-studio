@@ -1,4 +1,5 @@
 #include "PhEngine.hpp"
+#include "core/PhShowClock.hpp"
 #include "core/PhStepProfile.hpp"
 #include "core/PhViewOccluders.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
@@ -319,6 +320,38 @@ std::optional<PhFocus> focusOf(const PhDepthOfFieldSettings &settings,
 constexpr float kCutCosine = 0.7f;
 // Nor did one that was not looked through for so long, in seconds.
 constexpr double kLongestStep = 0.5;
+// How many pictures it takes until what goes by the ones before has settled,
+// and the seconds from one to the next.
+constexpr int kSettling = 16;
+constexpr double kSettlingStep = 1.0 / 120.0;
+
+// The way what sees by `matrix` looks.
+Eigen::Vector3f aheadOf(const PhMatrix4f &matrix) {
+  const Eigen::Vector3f along = matrix.toEigen().row(3).head<3>();
+  return along.squaredNorm() > 1e-12f
+             ? Eigen::Vector3f(along.normalized())
+             : Eigen::Vector3f(
+                   matrix.toEigen().row(2).head<3>().transpose().normalized());
+}
+
+// Whether `camera` has no pictures to go on from at `time`, and `effects` go by
+// them.
+bool beginsAnew(
+    const PhPostEffects &effects,
+    const std::unordered_map<std::string, PhScene3dCameraTrack> &tracks,
+    const PhCameraComponent3d &camera, double time) {
+  if (!effects.reflections && !effects.bounces &&
+      (!effects.temporal || PhPictureSample::current()))
+    return false;
+  // With two eyes it has a track for each.
+  for (const auto &[name, track] : tracks)
+    if (name.starts_with(camera.id()) && time >= track.time &&
+        time - track.time <= kLongestStep &&
+        aheadOf(camera.viewProjectionMatrix())
+                .dot(aheadOf(track.viewProjection)) >= kCutCosine)
+      return false;
+  return true;
+}
 
 // How what sees by `now`, known by `name`, moved up to `time`, for a view of it
 // drawn with `viewProjection`. ⚠️ A step is drawn several times, for its views
@@ -350,16 +383,7 @@ motionOf(const PhMotionBlurSettings *blur,
   if (!track.moving)
     return unknown;
 
-  const auto ahead = [](const PhMatrix4f &matrix) {
-    const Eigen::Vector3f along = matrix.toEigen().row(3).head<3>();
-    return along.squaredNorm() > 1e-12f ? Eigen::Vector3f(along.normalized())
-                                        : Eigen::Vector3f(matrix.toEigen()
-                                                              .row(2)
-                                                              .head<3>()
-                                                              .transpose()
-                                                              .normalized());
-  };
-  if (ahead(now).dot(ahead(track.previous)) < kCutCosine)
+  if (aheadOf(now).dot(aheadOf(track.previous)) < kCutCosine)
     return unknown;
 
   // This view is the camera's own picture cropped or widened, by the same now
@@ -1023,10 +1047,10 @@ void PhScene3d::lookThroughLocked(SceneView &view,
   const bool steadies = effects.temporal && !sample;
   if (blurs || steadies || effects.reflections || effects.bounces ||
       view.passes)
-    view.motion =
-        motionOf(blurs ? &*effects.motionBlur : nullptr, _impl->cameraTracks,
-                 name, own, contentTime(), 1.0 / std::max(resolvedFps(), 1.0f),
-                 view.viewProjection, view.cameraPosition, pixels);
+    view.motion = motionOf(
+        blurs ? &*effects.motionBlur : nullptr, _impl->cameraTracks, name, own,
+        contentTime() - _impl->pictureLag, 1.0 / std::max(resolvedFps(), 1.0f),
+        view.viewProjection, view.cameraPosition, pixels);
   // Through a lens more is drawn than the camera's own picture has.
   const bool isWider = view.viewProjection.toEigen() != own.toEigen();
   view.name =
@@ -1130,7 +1154,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
                             view.shadingMode};
   context.sampleCount =
       msaa ? target.msaaColor->sampleCount() : PhGpuSampleCount::Count1;
-  context.time = contentTime();
+  context.time = contentTime() - _impl->pictureLag;
   context.layers = view.layers;
   // Laid out, it is seen from nowhere.
   if (!view.laidOut)
@@ -2014,8 +2038,23 @@ void PhScene3d::renderCameraFeeds(PhGpuCommandBuffer &commandBuffer) {
     // Not cleared to the scene's colour unless asked: a feed is a layer, and
     // where the camera sees nothing the layers beneath show through -- as they
     // do through a render texture, which is transparent unless told otherwise.
-    if (renderCameraIntoLocked(commandBuffer, *camera, feed->texture(),
-                               /*withProjectors=*/true, feed->passes()))
+    const auto draw = [&] {
+      return renderCameraIntoLocked(commandBuffer, *camera, feed->texture(),
+                                    /*withProjectors=*/true, feed->passes());
+    };
+    // Live, the first pictures are gone before anyone looks at them. A movie
+    // is looked at one by one, so it has none that are still settling: they are
+    // drawn before, and nothing in the scene moves for that.
+    if (PhShowClock::isDriven() &&
+        beginsAnew(_impl->frameEffects, _impl->cameraTracks, *camera,
+                   contentTime())) {
+      for (int i = kSettling; i > 0; --i) {
+        _impl->pictureLag = i * kSettlingStep;
+        draw();
+      }
+      _impl->pictureLag = 0.0;
+    }
+    if (draw())
       feed->markFrame();
   }
 }
