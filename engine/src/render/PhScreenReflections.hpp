@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -15,9 +16,10 @@ class PhGpuCommandBuffer;
 class PhGpuTexture;
 struct PhViewMotion;
 
-// What smooth surfaces mirror of what the picture itself shows, found by going
-// along the mirrored rays through its depth. Worked out before the view is
-// drawn, for its materials to take in place of the environment
+// What surfaces take from what the picture itself shows: the smooth ones mirror
+// it, and all are lit by it (PhBouncedLight). What is mirrored is found by
+// going along the mirrored rays through its depth. Worked out before the view
+// is drawn, for its materials to take in place of the environment
 // (lighting.hlsli's phMirroredHere): only they know how much they mirror.
 //
 // It is the picture before that is mirrored, with what that mirrored itself:
@@ -39,9 +41,12 @@ public:
   // PhFrameLighting::drawsSeen. Outside of any pass. `step` is another for each
   // picture that is laid over those before it, or always 0. `occlusion`, of the
   // same picture, or null, is taken in. Null without a picture before it.
+  // Without one of the two settings that is left out.
   const PhOcclusionRenderData *
   render(PhGpuCommandBuffer &commands, const std::string &view, double time,
-         uint32_t step, const PhScreenReflectionsSettings &settings,
+         uint32_t step,
+         const std::optional<PhScreenReflectionsSettings> &mirrors,
+         const std::optional<PhBouncedLightSettings> &bounces,
          const PhMatrix4f &viewProjection, const PhVector3f &eye, int width,
          int height, const PhViewMotion &motion,
          const PhOcclusionRenderData *occlusion,

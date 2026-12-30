@@ -97,6 +97,14 @@ struct PhScreenReflectionsSettings {
   float thickness = 0.3f;
 };
 
+// What light goes on from what it falls on, to what is by it.
+struct PhBouncedLightSettings {
+  float intensity = 1.0f; // 0..1: 1 is all of it
+  float distance = 5.0f;  // metres: what is further away gives none
+  // Metres: how far back things go that are only seen from the front.
+  float thickness = 0.5f;
+};
+
 // How much of the light from all round is kept from corners and creases.
 struct PhAmbientOcclusionSettings {
   // Metres: what is further than this from a point keeps nothing from it.
@@ -115,6 +123,7 @@ struct PhAmbientOcclusionSettings {
 struct PhPostEffects {
   std::optional<PhAmbientOcclusionSettings> ambientOcclusion;
   std::optional<PhScreenReflectionsSettings> reflections;
+  std::optional<PhBouncedLightSettings> bounces;
   std::optional<PhTemporalAntialiasSettings> temporal;
   std::optional<PhDepthOfFieldSettings> depthOfField;
   std::optional<PhMotionBlurSettings> motionBlur;

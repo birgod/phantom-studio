@@ -433,6 +433,11 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
                                   pow(clamp(1.0 - NdotV, 0.0, 1.0), 5.0);
     const float2 dfg = phEnvBRDFApprox(NdotV, specularRoughness);
     const float3 mirrors = F_ibl * dfg.x + dfg.y;
+    // Where light comes from something in the view it does not come from all
+    // round. Both this and the creases tell of the same things.
+    const float4 bounced = phBouncedHere(worldPos);
+    const float around = min(occlusion, 1.0 - bounced.a);
+    const float3 thrown = bounced.rgb * surface.occlusion;
     float3 ambient;
     if (phHasEnvironment())
     {
@@ -449,11 +454,11 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
         float3 kD_ibl = ((float3)1.0 - F_ibl) * body;
         float3 diffuseIBL = kD_ibl * albedo * coatScattered * irradiance;
 #ifdef PH_SURFACE_SUBSURFACE
-        phGiven += ((float3)1.0 - F_ibl) * coatScattered * irradiance *
-                   (occlusion * coatAttenuation * underFuzz);
+        phGiven += ((float3)1.0 - F_ibl) * coatScattered *
+                   (irradiance * around + thrown) * (coatAttenuation * underFuzz);
 #endif
 
-        ambient = (diffuseIBL + specularIBL) * occlusion * coatAttenuation;
+        ambient = (diffuseIBL * around + specularIBL * occlusion) * coatAttenuation;
         if (coatWeight > 0.0)
             ambient += phMirroredAround(worldPos, reflect(-V, coatN),
                                         coatRoughness) *
@@ -462,16 +467,17 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
     else
     {
         ambient = ambientColor.rgb * albedo * coatScattered *
-                  (occlusion * coatAttenuation);
+                  (lerp(around, occlusion, metalness) * coatAttenuation);
 #ifdef PH_SURFACE_TRANSMISSION
         ambient *= lerp(1.0 - surface.transmission, 1.0, metalness);
 #elif defined(PH_SURFACE_SUBSURFACE)
         ambient *= lerp(1.0 - surface.subsurface, 1.0, metalness);
-        phGiven += ambientColor.rgb * coatScattered *
-                   (occlusion * coatAttenuation * underFuzz);
+        phGiven += (ambientColor.rgb * around + thrown) * coatScattered *
+                   (coatAttenuation * underFuzz);
 #endif
     }
     ambient += below.rgb * mirrors * coatMirrored * coatAttenuation + above.rgb * coatMirrors;
+    ambient += thrown * ((float3)1.0 - F_ibl) * albedo * coatScattered * (body * coatAttenuation);
 #ifdef PH_SURFACE_TRANSMISSION
     // Through the coat of this side alone.
     phSentThrough = saturate((float3)1.0 - mirrors) *

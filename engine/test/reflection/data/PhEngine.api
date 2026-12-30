@@ -6034,6 +6034,11 @@ type Scene3d.BloomComponent3d : PostEffect3d
   property tint: Color
 type Scene3d.BonesComponent3d : Component3d
   constructor()
+type Scene3d.BouncedLightComponent3d : PostEffect3d
+  constructor()
+  property distance: float [m]
+  property intensity: float
+  property thickness: float [m]
 type Scene3d.CalibrationBoardComponent3d : Component3d
   constructor()
   property board: Ref<CalibrationBoardResource>

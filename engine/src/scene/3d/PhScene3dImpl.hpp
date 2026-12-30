@@ -120,6 +120,8 @@ struct PhScene3d::SceneView {
   std::optional<PhVector3f> between;
   // Mirrors what the picture before shows.
   std::optional<PhScreenReflectionsSettings> reflections;
+  // Lit by what the picture before shows.
+  std::optional<PhBouncedLightSettings> bounces;
   // Laid over the pictures before it, and drawn a little to one side for that.
   struct Steadied {
     PhMatrix4f straight = PhMatrix4f::Identity(); // viewProjection without

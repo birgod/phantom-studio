@@ -6,6 +6,7 @@
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "render/PhBouncedLight.hpp"
 #include "render/PhMotionPicture.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhSceneDepth.hpp"
@@ -50,20 +51,6 @@ PhScreenPasses &passes() {
   return all;
 }
 
-// A point from the eye to x, y and w of a view.
-void setRows(float (&rows)[3][4], const PhMatrix4f &viewProjection,
-             const PhVector3f &eye) {
-  constexpr int kRows[] = {0, 1, 3};
-  for (int row = 0; row < 3; ++row) {
-    double sum = viewProjection(kRows[row], 3);
-    for (int column = 0; column < 3; ++column) {
-      rows[row][column] = viewProjection(kRows[row], column);
-      sum += static_cast<double>(rows[row][column]) * eye[column];
-    }
-    rows[row][3] = static_cast<float>(sum);
-  }
-}
-
 bool ensurePicture(std::unique_ptr<PhGpuTexture> &texture, uint32_t width,
                    uint32_t height) {
   if (texture && texture->width() == width && texture->height() == height)
@@ -104,7 +91,8 @@ struct PhScreenReflections::Impl {
   std::unique_ptr<PhGpuTexture> found;
   std::unique_ptr<PhGpuTexture> wide;
   std::unique_ptr<PhGpuTexture> smooth;
-  std::unique_ptr<PhGpuTexture> both; // with the occlusion
+  std::unique_ptr<PhGpuTexture> both; // of these, and the occlusion
+  PhBouncedLight bounced;
   PhOcclusionRenderData data;
 };
 
@@ -113,7 +101,8 @@ PhScreenReflections::~PhScreenReflections() = default;
 
 const PhOcclusionRenderData *PhScreenReflections::render(
     PhGpuCommandBuffer &commands, const std::string &view, double time,
-    uint32_t step, const PhScreenReflectionsSettings &settings,
+    uint32_t step, const std::optional<PhScreenReflectionsSettings> &mirrors,
+    const std::optional<PhBouncedLightSettings> &bounces,
     const PhMatrix4f &viewProjection, const PhVector3f &eye, int width,
     int height, const PhViewMotion &motion,
     const PhOcclusionRenderData *occlusion,
@@ -161,20 +150,41 @@ const PhOcclusionRenderData *PhScreenReflections::render(
                          &area))
     return nullptr;
 
+  PhGpuTexture *bounced = nullptr;
+  if (bounces) {
+    PhBouncedLight::View seen;
+    seen.name = view;
+    seen.time = time;
+    seen.timeBefore = before.time;
+    seen.viewProjection = viewProjection;
+    seen.before = before.viewProjection;
+    seen.eye = eye;
+    seen.width = width;
+    seen.height = height;
+    seen.seen = own.seen.get();
+    seen.metres = own.metres.get();
+    seen.picture = before.color.get();
+    bounced = own.bounced.render(commands, seen, *bounces);
+  }
+  if (!mirrors && !bounced)
+    return nullptr;
+
   Block block;
   for (int row = 0; row < 3; ++row)
     for (int column = 0; column < 3; ++column) {
       block.start[row][column] = static_cast<float>(lines->start(row, column));
       block.along[row][column] = static_cast<float>(lines->along(row, column));
     }
-  setRows(block.view, viewProjection, eye);
-  setRows(block.before, before.viewProjection, eye);
+  phPointsFromEye(block.view, viewProjection, eye);
+  phPointsFromEye(block.before, before.viewProjection, eye);
   for (int axis = 0; axis < 3; ++axis)
     block.ahead[axis] = static_cast<float>(lines->ahead[axis]);
   // What the height of the picture is in metres, one metre off or anywhere.
   const double tall =
       2.0 * (lines->perspective ? lines->along : lines->start).col(1).norm();
   block.ahead[3] = static_cast<float>(height / tall);
+  const PhScreenReflectionsSettings settings =
+      mirrors.value_or(PhScreenReflectionsSettings{});
   block.limits[0] = settings.distance;
   block.limits[1] = settings.thickness;
   block.limits[2] = settings.maxRoughness;
@@ -185,39 +195,52 @@ const PhOcclusionRenderData *PhScreenReflections::render(
   block.sizes[3] = static_cast<int32_t>(step);
   const PhByteArray bytes(reinterpret_cast<const uint8_t *>(&block),
                           sizeof(block));
-  if (!passes().draw(commands, Trace,
-                     {own.seen.get(), own.metres.get(), before.color.get()},
-                     {own.found.get(), own.wide.get()}, width, height, bytes) ||
-      !passes().draw(
-          commands, Smooth,
-          {own.seen.get(), own.metres.get(), own.found.get(), own.wide.get()},
-          {own.smooth.get()}, width, height, bytes))
+  if (mirrors &&
+      (!passes().draw(commands, Trace,
+                      {own.seen.get(), own.metres.get(), before.color.get()},
+                      {own.found.get(), own.wide.get()}, width, height,
+                      bytes) ||
+       !passes().draw(
+           commands, Smooth,
+           {own.seen.get(), own.metres.get(), own.found.get(), own.wide.get()},
+           {own.smooth.get()}, width, height, bytes)))
     return nullptr;
 
   PhOcclusionRenderData &data = own.data;
-  if (occlusion && occlusion->texture) {
+  const bool occludes = occlusion && occlusion->texture;
+  // One under the other: what is mirrored, what is thrown back, and half as
+  // large the occlusion.
+  int rows = 0;
+  if (occludes || (mirrors && bounced)) {
     const int across = (width + 1) / 2, down = (height + 1) / 2;
-    if (!PhScreenPasses::ensure(own.both, kColor, width, height + down))
+    if (!PhScreenPasses::ensure(own.both, kColor, width,
+                                height * (mirrors && bounced ? 2 : 1) + down))
       return nullptr;
-    commands.blitTexture(*own.smooth, *own.both, 0, 0, width, height, PhColor(),
-                         0, 0, width, height, false);
-    commands.blitTexture(*occlusion->texture, *own.both, 0, height, across,
-                         down, PhColor(), 0, 0, across, down, false);
-    data = *occlusion;
+    for (PhGpuTexture *each : {mirrors ? own.smooth.get() : nullptr, bounced})
+      if (each) {
+        commands.blitTexture(*each, *own.both, 0, rows, width, height,
+                             PhColor(), 0, 0, width, height, false);
+        rows += height;
+      }
+    if (occludes)
+      commands.blitTexture(*occlusion->texture, *own.both, 0, rows, across,
+                           down, PhColor(), 0, 0, across, down, false);
+    data = occludes ? *occlusion : PhOcclusionRenderData{};
     data.texture = own.both.get();
-    data.firstRow = height;
+    data.firstRow = rows;
   } else {
     data = {};
-    data.texture = own.smooth.get();
-    data.occludes = false;
+    data.texture = mirrors ? own.smooth.get() : bounced;
   }
+  data.occludes = occludes;
   data.sampler = PhSceneDepth::sampler();
   data.viewProjection = viewProjection;
   data.ahead = PhVector3f(Eigen::Vector3f(lines->ahead.cast<float>()));
   data.eye = eye;
   data.width = width;
   data.height = height;
-  data.mirrors = true;
+  data.mirrors = mirrors.has_value();
+  data.bounces = bounced != nullptr;
   return &data;
 }
 

@@ -188,6 +188,7 @@ struct PhOcclusionRenderData {
   // texture, for the PBR shader has no room for another: as large as the
   // picture, with the occlusion, if any, below it.
   bool mirrors = false;
+  bool bounces = false; // what light things throw on it (PhBouncedLight), below
   bool occludes = true;
   int firstRow = 0; // of the occlusion
 };

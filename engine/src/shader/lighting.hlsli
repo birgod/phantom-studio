@@ -48,9 +48,10 @@ cbuffer LightBlock : register(PH_LIGHT_REG, PH_LIGHT_SPACE)
     // xy=the picture's size, z=metres, w=share of the lamps'
     float4 occlusionParams;
     // Of occlusionMap. x: 1 what a surface is to a mirrored ray is drawn, in
-    // place of its colour, 2 what it mirrors is there; y=whether the occlusion
-    // is, z=how many rows further down, w=1 the light that surfaces it scatters
-    // in get is drawn, in place of their colour
+    // place of its colour, 2 what it mirrors is there, 3 what light things throw
+    // on it, 4 both, one under the other; y=whether the occlusion is, z=how many
+    // rows further down, w=1 the light that surfaces it scatters in get is
+    // drawn, in place of their colour
     float4 mirrorParams;
     // The room the environment is, when it is one: the world to -1..1 each way
     // by rows, then xyz=where it was taken from, w=1 for a room
@@ -247,12 +248,9 @@ float phAmbientOcclusion(float3 worldPos)
 
 // How much of a lamp's light there is where there is `open` of that from all
 // round.
-// What of the view the surface at `worldPos` mirrors, times how sure that is,
-// which is in a (reflections.frag.hlsl).
-float4 phMirroredHere(float3 worldPos)
+// The pixel of the view that `worldPos` is at, of what is so many rows down.
+float4 phOfViewHere(float3 worldPos, float down)
 {
-    if (mirrorParams.x < 1.5)
-        return 0.0;
     const float4 at = float4(worldPos, 1.0);
     const float w = dot(occlusionView[2], at);
     if (w <= 0.0)
@@ -262,7 +260,25 @@ float4 phMirroredHere(float3 worldPos)
     occlusionMap.GetDimensions(whole.x, whole.y);
     const float2 pixel = floor(float2(screen.x + 1.0, 1.0 - screen.y) * 0.5 * occlusionParams.xy);
     return occlusionMap.SampleLevel(
-        occlusionSmp, (clamp(pixel, 0.0, occlusionParams.xy - 1.0) + 0.5) / whole, 0.0);
+        occlusionSmp, (clamp(pixel, 0.0, occlusionParams.xy - 1.0) + float2(0.5, down + 0.5)) / whole, 0.0);
+}
+
+// What of the view the surface at `worldPos` mirrors, times how sure that is,
+// which is in a (reflections.frag.hlsl).
+float4 phMirroredHere(float3 worldPos)
+{
+    if (mirrorParams.x != 2.0 && mirrorParams.x != 4.0)
+        return 0.0;
+    return phOfViewHere(worldPos, 0.0);
+}
+
+// The light that what the view shows throws on it, times how much of what is
+// above it that is, which is in a (bounced_light.frag.hlsl).
+float4 phBouncedHere(float3 worldPos)
+{
+    if (mirrorParams.x < 2.5)
+        return 0.0;
+    return phOfViewHere(worldPos, mirrorParams.x > 3.5 ? occlusionParams.y : 0.0);
 }
 
 float phLampOcclusion(float open) { return lerp(1.0, open, occlusionParams.w); }

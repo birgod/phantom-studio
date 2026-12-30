@@ -1021,7 +1021,8 @@ void PhScene3d::lookThroughLocked(SceneView &view,
   const std::optional<PhPictureSample> sample = PhPictureSample::current();
   const bool blurs = effects.motionBlur && !(sample && sample->moves);
   const bool steadies = effects.temporal && !sample;
-  if (blurs || steadies || effects.reflections || view.passes)
+  if (blurs || steadies || effects.reflections || effects.bounces ||
+      view.passes)
     view.motion =
         motionOf(blurs ? &*effects.motionBlur : nullptr, _impl->cameraTracks,
                  name, own, contentTime(), 1.0 / std::max(resolvedFps(), 1.0f),
@@ -1031,6 +1032,7 @@ void PhScene3d::lookThroughLocked(SceneView &view,
   view.name =
       std::format("{}{} {}x{}", name, isWider ? "+" : "", width, height);
   view.reflections = effects.reflections;
+  view.bounces = effects.bounces;
   const auto moveAside = [&](const PhVector2f &offset) {
     Eigen::Matrix4f aside = Eigen::Matrix4f::Identity();
     aside(0, 3) = 2.0f * offset.x() / static_cast<float>(width);
@@ -1316,7 +1318,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   const bool moves = view.motion && view.motion->isKnown &&
                      view.motion->share > 0.0f &&
                      (view.motion->isCameras || !moved.empty());
-  const bool mirrors = view.reflections && view.motion &&
+  const bool mirrors = (view.reflections || view.bounces) && view.motion &&
                        view.shadingMode == PhShadingMode::Full && !target.tile;
   // What is done to the finished picture, or by its depth.
   const bool isWorkedOn =
@@ -1399,7 +1401,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     const PhOcclusionRenderData *const occlusion = lighting.occlusion;
     const auto *const found = _impl->reflections->render(
         commandBuffer, view.name, context.time,
-        view.steadied ? view.steadied->step : 0, *view.reflections,
+        view.steadied ? view.steadied->step : 0, view.reflections, view.bounces,
         view.viewProjection, view.cameraPosition, static_cast<int>(viewport.w),
         static_cast<int>(viewport.h), *view.motion, occlusion, [&] {
           lighting.occlusion = nullptr;

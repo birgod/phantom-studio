@@ -38,3 +38,16 @@ std::optional<PhViewLines> phViewLines(const PhMatrix4f &viewProjection,
   }
   return lines;
 }
+
+void phPointsFromEye(float (&rows)[3][4], const PhMatrix4f &viewProjection,
+                     const PhVector3f &eye) {
+  constexpr int kRows[] = {0, 1, 3};
+  for (int row = 0; row < 3; ++row) {
+    double sum = viewProjection(kRows[row], 3);
+    for (int column = 0; column < 3; ++column) {
+      rows[row][column] = viewProjection(kRows[row], column);
+      sum += static_cast<double>(rows[row][column]) * eye[column];
+    }
+    rows[row][3] = static_cast<float>(sum);
+  }
+}

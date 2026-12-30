@@ -21,3 +21,7 @@ struct PhViewLines {
 // Nothing for a matrix that shows nothing.
 std::optional<PhViewLines> phViewLines(const PhMatrix4f &viewProjection,
                                        const PhVector3f &eye);
+
+// A point from `eye` to x, y and w of a view, by rows, for a shader.
+void phPointsFromEye(float (&rows)[3][4], const PhMatrix4f &viewProjection,
+                     const PhVector3f &eye);
