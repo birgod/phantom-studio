@@ -135,7 +135,8 @@ public:
   void setSortAscending(bool ascending);
   QStringList cutPaths() const { return _cutPaths; }
   QStringList modifiedPaths() const { return _modifiedPaths; }
-  void setAssetModified(const QString &canonicalPath, bool modified);
+  // `assetPath` as the engine tells it.
+  void setAssetModified(const QString &assetPath, bool modified);
   // Has the picture of an asset made again if its file is newer.
   void renewThumbnail(const QString &canonicalPath);
   Q_INVOKABLE bool isPathModified(const QString &path) const;

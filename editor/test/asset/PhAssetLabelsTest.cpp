@@ -19,7 +19,6 @@
 #include <scene/PhDropServer.hpp>
 
 #include <QCoreApplication>
-#include <QFileInfo>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -457,8 +456,9 @@ TEST_F(PhAssetLabelsTest, ASavedAssetIsPicturedAnew) {
   model.setRootPath(dir.filePath("assets"));
   ASSERT_TRUE(QTest::qWaitFor([&] { return pictured.count() == 1; }));
 
-  const QString known =
-      QFileInfo(QString::fromStdString(assetPath.string())).canonicalFilePath();
+  // As the engine tells it, which is not how Qt writes it on Windows.
+  const QString known = QString::fromStdString(assets.pathForId(swatch.id));
+  const QString listed = dir.filePath("assets/swatch.asset");
   // Changed and changed back: the picture there is still the file's.
   model.setAssetModified(known, true);
   model.setAssetModified(known, false);
@@ -466,9 +466,11 @@ TEST_F(PhAssetLabelsTest, ASavedAssetIsPicturedAnew) {
   EXPECT_EQ(pictured.count(), 1);
 
   model.setAssetModified(known, true);
+  EXPECT_TRUE(model.isPathModified(listed));
   fs::last_write_time(picture, fs::file_time_type::clock::now() +
                                    std::chrono::seconds(5));
   model.setAssetModified(known, false);
+  EXPECT_FALSE(model.isPathModified(listed));
   EXPECT_TRUE(QTest::qWaitFor([&] { return pictured.count() == 2; }));
   assets.unloadAsset(assetPath.string());
 }

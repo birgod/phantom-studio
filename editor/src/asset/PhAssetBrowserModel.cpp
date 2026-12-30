@@ -1838,8 +1838,10 @@ void PhAssetBrowserModel::syncCutPaths() {
   emit cutPathsChanged();
 }
 
-void PhAssetBrowserModel::setAssetModified(const QString &canonicalPath,
+void PhAssetBrowserModel::setAssetModified(const QString &assetPath,
                                            bool modified) {
+  // The engine writes it as the system does, with backslashes on Windows.
+  const QString canonicalPath = QDir::fromNativeSeparators(assetPath);
   if (_modifiedPaths.contains(canonicalPath) == modified)
     return;
   if (modified)
