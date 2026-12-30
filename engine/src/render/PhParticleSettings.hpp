@@ -133,6 +133,9 @@ struct PhParticleSettings {
   // How much of their brightness is up to the light they are in, in 3D: 0 they
   // shine by themselves, 1 they are dark without any.
   float lighting = 0.0f;
+  // How much that light is on them as on a ball, 0 to 1, brighter on the side
+  // it comes from; at 0 one is as bright all over.
+  float roundness = 0.0f;
   // Lines from each to those near it, in the colours of the two, fading out up
   // to `linkDistance`; 0 for none.
   float linkDistance = 0.0f;

@@ -45,6 +45,10 @@ struct Input
 #ifdef PH_PARTICLE_SHADOW
     float2 along : TEXCOORD3;
 #endif
+#ifdef PH_PARTICLE_LIT
+    float3 facing : TEXCOORD3;
+    float2 ball : TEXCOORD4;
+#endif
 #if defined(PH_PARTICLE_SOFT) || defined(PH_MARK) || defined(PH_PARTICLE_SHADOW)
     float4 position : SV_Position;
 #endif
@@ -91,7 +95,14 @@ float4 main(Input input) : SV_Target
 #endif
 #else
     // One that adds its light adds none of the fog's: that is there already.
-    float3 color = texel.rgb * input.color.rgb * (1.0 - input.fog.a);
+    float3 shade = input.color.rgb;
+#ifdef PH_PARTICLE_LIT
+    // Of a ball there, how much of it faces the camera.
+    // One in many lamps gets no end of it.
+    shade = clamp(shade + input.facing * sqrt(saturate(1.0 - dot(input.ball, input.ball))),
+                  0.0, 60000.0);
+#endif
+    float3 color = texel.rgb * shade * (1.0 - input.fog.a);
     if (flags.x < 0.5)
         color += input.fog.rgb;
     if (flags.w > 0.5) {

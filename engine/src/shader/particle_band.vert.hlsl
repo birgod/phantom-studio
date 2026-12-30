@@ -155,11 +155,16 @@ Output main(uint vertexId : SV_VertexID)
     // Square to the way both its quads go, so that they meet.
     const float3 side = cross(way, sightOf(knot.position));
     const float reach = length(side);
-    float3 world = knot.position +
-        (reach > 1e-12 ? side / reach : 0.0) * (across * 0.5 * knot.size);
+    const float3 aside = reach > 1e-12 ? side / reach : 0.0;
+    float3 world = knot.position + aside * (across * 0.5 * knot.size);
+    // It is round across, and at its ends.
+    float2 rim = float2(across, 0.0);
+    const float3 onward = dot(way, way) > 0.0 ? normalize(way) : 0.0;
 #ifndef PH_BAND_TRAIL
-    if (beyond > 0.0 && dot(way, way) > 0.0)
-        world += normalize(way) * ((t < 0.5 ? -0.5 : 0.5) * knot.size);
+    if (beyond > 0.0) {
+        rim.y = t < 0.5 ? -1.0 : 1.0;
+        world += onward * (rim.y * 0.5 * knot.size);
+    }
 #endif
     // Without a picture, the middle of the soft disc from edge to edge, and
     // half of one at its ends.
@@ -172,5 +177,5 @@ Output main(uint vertexId : SV_VertexID)
 #else
                   vertexId / 6,
 #endif
-                  knot.position, knot.size);
+                  knot.position, knot.size, rim, aside, onward);
 }

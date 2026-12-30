@@ -50,6 +50,8 @@ cbuffer ParticleBlock : register(b0, space1)
     // x: points kept for each particle; y: which of them is the newest; z: how
     // many particles.
     uint4 band;
+    // x: how much it is lit as a ball is.
+    float4 body;
 };
 
 #define PH_FOG_REG b1
@@ -75,6 +77,12 @@ struct Output
     // as.
     float2 along : TEXCOORD3;
 #endif
+#ifdef PH_PARTICLE_LIT
+    // How much more light there is on what of a ball faces the camera, whose
+    // edge is 1 from its middle.
+    float3 facing : TEXCOORD3;
+    float2 ball : TEXCOORD4;
+#endif
     float4 position : SV_Position;
 };
 
@@ -91,6 +99,10 @@ Output nothing()
 #endif
 #ifdef PH_PARTICLE_SHADOW
     output.along = 0;
+#endif
+#ifdef PH_PARTICLE_LIT
+    output.facing = 0;
+    output.ball = 0;
 #endif
     return output;
 }
@@ -147,8 +159,10 @@ float3 sightOf(float3 world)
     return eye.w > 0.5 ? eye.xyz : normalize(world - eye.xyz);
 }
 
-// `from`: the middle of what it is a corner of, which is `size` large.
-Output placed(float3 world, float2 uv, float4 color, uint number, float3 from, float size)
+// `from`: the middle of what it is a corner of, which is `size` large; `corner`:
+// which, of the ways `rightward` and `above`.
+Output placed(float3 world, float2 uv, float4 color, uint number, float3 from, float size,
+              float2 corner, float3 rightward, float3 above)
 {
     Output output;
 #ifdef PH_MARK
@@ -167,7 +181,16 @@ Output placed(float3 world, float2 uv, float4 color, uint number, float3 from, f
     // back.
     output.color = float4(pow(max(color.rgb, 0.0), 2.2) * looks.z, saturate(color.a));
 #ifdef PH_PARTICLE_LIT
-    output.color.rgb *= lerp((float3)1.0, lightOnParticle(from, size), sheet.w);
+    const float3 ways[3] = {rightward, above, -sightOf(from)};
+    const ParticleLight light = lightOnParticle(from, size, ways, body.x);
+    // A picture goes on to its corners, and is of a ball around it.
+    output.ball = corner * (sheet.z > 0.5 ? 0.70710678 : 1.0);
+    output.facing = output.color.rgb * light.more[2] * sheet.w;
+    // That grows evenly from side to side, as what is between corners does.
+    output.color.rgb *= lerp((float3)1.0,
+                             light.whole + light.more[0] * output.ball.x +
+                                 light.more[1] * output.ball.y,
+                             sheet.w);
 #endif
     return output;
 }

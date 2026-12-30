@@ -4508,6 +4508,7 @@ type Resource.ParticleResource : Resource
   property returnDamping: float
   property returnStrength: float [/s²]
   property rotation: Vector2f [°]
+  property roundness: float
   property shape: ParticleShape
   property shapeSize: Vector3f
   property sheetColumns: int

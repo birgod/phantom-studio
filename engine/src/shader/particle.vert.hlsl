@@ -67,5 +67,5 @@ Output main(uint vertexId : SV_VertexID)
         uv = (uv + float2(picture % columns, picture / columns)) / sheet.xy;
     }
     return placed(center + h * corner.x * extent.x + v * corner.y * extent.y, uv, color,
-                  seen.number * 2, center, size);
+                  seen.number * 2, center, size, corner, h, v);
 }

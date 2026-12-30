@@ -1,8 +1,9 @@
 #ifndef PH_PARTICLE_LIGHT_HLSLI
 #define PH_PARTICLE_LIGHT_HLSLI
 
-// What light a particle is in: one for all of it, as it is no thing with sides
-// but a bit of dust or smoke.
+// What light a particle is in: on the whole, as it is no thing with sides but a
+// bit of dust or smoke, and how much more of it on each side as far as it is
+// round.
 
 #define PH_LIGHT_REG b2
 #define PH_LIGHT_SPACE space1
@@ -34,9 +35,23 @@ float shinesOnParticle(int i, float3 world, float size)
     return sum;
 }
 
-float3 lightOnParticle(float3 world, float size)
+struct ParticleLight
 {
-    float3 sum = phFromAllRound();
+    float3 whole;
+    // What faces one of three ways at right angles has as much more.
+    float3 more[3];
+};
+
+// `roundness` of 0 to 1; of a ball, what faces a lamp has all of its light, what
+// faces away from it none.
+ParticleLight lightOnParticle(float3 world, float size, float3 ways[3], float roundness)
+{
+    ParticleLight light;
+    light.whole = phFromAllRound();
+    int way;
+    for (way = 0; way < 3; ++way)
+        light.more[way] = roundness > 0.0
+            ? roundness * phFromAllRoundTowards(ways[way]) : (float3)0.0;
     PhLightWalk walk = phLightsAt(world);
     int i;
     while (phNextLight(walk, i)) {
@@ -46,12 +61,18 @@ float3 lightOnParticle(float3 world, float size)
         const float open = shinesOnParticle(i, world, size);
         // As a white wall sends it back, and as smoke does
         // (volume_light.comp.hlsl).
-        if (open > 0.0)
-            sum += lamp.radiance * (open * phThroughSmoke(i, world) *
-                                    phThroughParticles(i, world, max(size, 1e-4)) / 3.14159265);
+        if (open <= 0.0)
+            continue;
+        // One in a lamp gets no end of it.
+        const float3 all = min(lamp.radiance * (open * phThroughSmoke(i, world) *
+                                                phThroughParticles(i, world, max(size, 1e-4)) /
+                                                3.14159265),
+                               60000.0);
+        light.whole += all * (1.0 - 0.5 * roundness);
+        for (way = 0; way < 3; ++way)
+            light.more[way] += all * (0.5 * roundness * dot(ways[way], lamp.L));
     }
-    // One in a lamp gets no end of it.
-    return min(sum, 60000.0);
+    return light;
 }
 
 #endif // PH_PARTICLE_LIGHT_HLSLI

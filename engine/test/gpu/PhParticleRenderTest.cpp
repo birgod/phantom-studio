@@ -1120,6 +1120,67 @@ TEST_F(PhParticleRender, TheyAreLitByTheScene) {
   expect(1.0f, 0.6f, 0.35f, 0.2f, "it casts none");
 }
 
+// Of a ball half as much light as faces a lamp gets to its rim, and none to the
+// other side.
+TEST_F(PhParticleRender, RoundOnesAreBrighterOnTheSideOfTheLight) {
+  constexpr int kMiddle = kSize / 2;
+  PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  s.blend = PhParticleBlend::Alpha;
+  s.lighting = 1.0f;
+  Stage stage(s);
+  stage.emitter->seek(0.5);
+  // Seen square, one is 64 pixels large.
+  stage.camera->setOrthographic(-2.0f, 2.0f, -2.0f, 2.0f, 0.1f, 100.0f);
+  auto lamp = std::make_shared<PhLightComponent3d>();
+  lamp->setLightType(PhLightComponent3d::LightType::Directional);
+  lamp->setIntensity(0.8f * std::numbers::pi_v<float>);
+  auto *node = stage.scene.rootNode()->createChild("Lamp");
+  node->addComponent(lamp);
+  const auto show = [&](float roundness) {
+    s.roundness = roundness;
+    stage.asset->setSettings(s);
+    stage.scene.advanceContent(1.0);
+    return stage.render();
+  };
+  // How much of what it was at so many pixels from the middle.
+  const auto part = [&](const PhImage &round, const PhImage &flat, int x,
+                        int y) {
+    const float was = toLight(flat.getPixel(kMiddle + x, kMiddle + y).g);
+    EXPECT_GT(was, 0.1f);
+    return toLight(round.getPixel(kMiddle + x, kMiddle + y).g) / was;
+  };
+  const auto expect = [&](const char *what) {
+    // From above.
+    node->transform().setRotation(
+        PhQuaternionf(PhVector3f::UnitX(), std::numbers::pi_v<float> / 2.0f));
+    const PhImage flat = show(0.0f);
+    const PhImage round = show(1.0f);
+    EXPECT_NEAR(part(round, flat, 0, 0), 0.5f, 0.03f) << what;
+    EXPECT_NEAR(part(round, flat, 0, -16), 0.75f, 0.03f) << what;
+    EXPECT_NEAR(part(round, flat, 0, 16), 0.25f, 0.03f) << what;
+    EXPECT_NEAR(part(round, flat, 16, 0), 0.5f, 0.03f) << what;
+    const PhImage half = show(0.5f);
+    EXPECT_NEAR(part(half, flat, 0, 16), 0.625f, 0.03f) << what;
+    // From behind the camera, and from the other side.
+    node->transform().setRotation(PhQuaternionf::Identity());
+    const PhImage before = show(1.0f);
+    EXPECT_NEAR(part(before, flat, 0, 0), 1.0f, 0.03f) << what;
+    EXPECT_NEAR(part(before, flat, 0, 16), 0.5f + 0.5f * std::sqrt(0.75f),
+                0.03f)
+        << what;
+    node->transform().setRotation(
+        PhQuaternionf(PhVector3f::UnitY(), std::numbers::pi_v<float>));
+    EXPECT_NEAR(part(show(1.0f), flat, 0, 0), 0.0f, 0.03f) << what;
+  };
+  expect("as they are");
+  // Whichever way it is turned.
+  s.rotation = PhVector2f(70.0f, 70.0f);
+  expect("turned");
+  s.rotation = PhVector2f(0.0f, 0.0f);
+  s.softness = 0.1f;
+  expect("a soft one");
+}
+
 // Their trails and the band through them as they are themselves.
 TEST_F(PhParticleRender, TheirBandsAreLitToo) {
   PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 1.0f));

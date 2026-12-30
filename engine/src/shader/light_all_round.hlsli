@@ -15,4 +15,17 @@ float3 phFromAllRound()
     return sum / 6.0 * environmentTint.rgb * environmentParams.x;
 }
 
+// How much more of it there is on what faces the way of `facing` than on the
+// whole.
+float3 phFromAllRoundTowards(float3 facing)
+{
+    if (!phHasEnvironment())
+        return 0.0;
+    const float3 there =
+        irradianceMap.SampleLevel(irradianceSmp, phEnvEquirectangularUv(facing), 0).rgb;
+    const float3 behind =
+        irradianceMap.SampleLevel(irradianceSmp, phEnvEquirectangularUv(-facing), 0).rgb;
+    return 0.5 * (there - behind) * environmentTint.rgb * environmentParams.x;
+}
+
 #endif // PH_LIGHT_ALL_ROUND_HLSLI

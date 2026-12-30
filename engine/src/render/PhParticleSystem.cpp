@@ -133,8 +133,9 @@ struct DrawUniform {
   float away[4];
   float trail[4];
   uint32_t band[4];
+  float body[4];
 };
-static_assert(sizeof(DrawUniform) == 304);
+static_assert(sizeof(DrawUniform) == 320);
 
 struct KeysUniform {
   float model[16];
@@ -398,7 +399,7 @@ PhGpuPipeline *drawPipeline(PhGpuDevice &device, const DrawKey &key) {
         !made->loadFragmentBytecodeFromFile(
             std::string("exe://shader/particle") +
             (key.textured ? "_textured" : "") + (key.soft ? "_soft" : "") +
-            (key.marks ? "_mark" : "") +
+            (key.marks ? "_mark" : "") + (key.lit ? "_lit" : "") +
             kShadowPasses[static_cast<size_t>(key.shadow)] + ".frag.spv"))
       return nullptr;
     made->setVertexUniformBufferCount(key.lit ? 3 : 2);
@@ -1609,6 +1610,7 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
   u.sheet[1] = textured ? static_cast<float>(std::max(s.sheetRows, 1)) : 1;
   u.sheet[2] = textured ? 1.0f : 0.0f;
   u.sheet[3] = s.lighting;
+  u.body[0] = s.roundness;
   const uint64_t done = _impl->planned - _impl->pending.size();
   const uint64_t every = _impl->trailSteps();
   u.trail[0] = s.trail;

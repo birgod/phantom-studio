@@ -22,6 +22,7 @@ void PhParticleResource::setSettings(PhParticleSettings settings) {
   settings.rate = std::max(settings.rate, 0.0f);
   settings.softness = std::max(settings.softness, 0.0f);
   settings.lighting = std::clamp(settings.lighting, 0.0f, 1.0f);
+  settings.roundness = std::clamp(settings.roundness, 0.0f, 1.0f);
   settings.trail = std::max(settings.trail, 0.0f);
   settings.neighborDistance = std::max(settings.neighborDistance, 0.0f);
   settings.linkDistance = std::max(settings.linkDistance, 0.0f);
@@ -478,6 +479,15 @@ PH_REGISTRATION {
             "shadows they are in: 0 for sparks, which shine by themselves, 1 "
             "for dust and smoke. Only in 3D, and not of the lines between "
             "them; a mesh is lit as its material says.")
+      .property("roundness", read<&S::roundness>(), write<&S::roundness>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "How much the light on them is as on a ball: brighter on the side "
+            "it comes from, darker on the other. 0 makes each as bright all "
+            "over, as thin dust is. Of what Lighting leaves to the scene, so "
+            "nothing without that.")
       .property("facing", read<&S::facing>(), write<&S::facing>())
       .meta(PhMeta::Description,
             "Billboard faces the camera; Stretched does too, and is drawn out "
