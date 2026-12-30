@@ -1589,13 +1589,16 @@ TEST(PhAssetWhileLoadingTest, WhatIsStillToLoadIsReadWhereItWent) {
     auto &rs = p.session->rs;
     p.resource->unload();
     p.resource->content.clear();
-    const fs::path old = p.dir / "Slow.slow";
+    // Not where it was: looking opens that, and Windows moves no folder with
+    // anything open in it.
+    const fs::path to =
+        folder ? p.assets / "out" / "Slow.slow" : p.dir / "Other.slow";
     for (int i = 0; i < 64; ++i)
-      rs.runInBackground([old] {
+      rs.runInBackground([to] {
         std::error_code ec;
         const auto end =
             std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        while (fs::exists(old, ec) && std::chrono::steady_clock::now() < end)
+        while (!fs::exists(to, ec) && std::chrono::steady_clock::now() < end)
           std::this_thread::yield();
       });
     rs.loadInBackground(p.resource->id());
