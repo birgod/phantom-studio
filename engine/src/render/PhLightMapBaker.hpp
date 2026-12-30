@@ -5,6 +5,7 @@
 #include "reflection/PhApi.hpp"
 #include "render/PhCookieAtlas.hpp"
 #include "render/PhLighting3d.hpp"
+#include "render/PhParticleShadows.hpp"
 #include "render/PhShadowAtlas.hpp"
 #include "render/PhSmokeShadows.hpp"
 
@@ -44,7 +45,7 @@ struct PhLightMapSource {
   // from afar as well, so all of its images are made smaller too.
   std::array<PhGpuTexture *, 2> details{};
   bool isDecal = false;
-  // Of one that smoke gets in the way of, as well as things.
+  // Of one that smoke and particles get in the way of, as well as things.
   std::optional<PhSmokeLight> throughSmoke;
 };
 
@@ -68,6 +69,7 @@ struct PhLightMapPlacement {
   std::array<PhVector3f, 2> detailTiles = {PhVector3f(0.0f, 0.0f, 0.0f),
                                            PhVector3f(0.0f, 0.0f, 0.0f)};
   PhSmokeTile smoke;
+  PhSmokeTile particles;
 };
 
 // One of the things that may be in a depth map.
@@ -120,12 +122,13 @@ public:
   // Cheap to call repeatedly: the maps depend on the geometry and on the
   // viewpoints, not on the camera looking at them, so the several views of one
   // frame -- and consecutive frames in which nothing moved -- reuse what is
-  // already in the atlas. The smoke is drawn each time, as the images are: it
-  // is never still.
+  // already in the atlas. The smoke and the particles are drawn each time, as
+  // the images are: they are never still.
   void bake(PhGpuCommandBuffer &commandBuffer,
             const std::vector<PhLightMapSource> &sources,
             PhDepthDrawSink &geometry, std::vector<PhLightMapPlacement> &out,
-            std::span<const PhSmokeCaster> smokes = {});
+            std::span<const PhSmokeCaster> smokes = {},
+            std::span<const PhParticleCaster> particles = {});
 
   // Point a frame's lighting at what was baked. The textures, their samplers
   // and the atlas's shape are all read from the same place they were written,

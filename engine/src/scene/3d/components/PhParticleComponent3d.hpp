@@ -4,11 +4,13 @@
 #include "render/PhLiquidSurface.hpp"
 #include "render/PhMeshMotion.hpp"
 #include "render/PhMeshSurfaceTable.hpp"
+#include "render/PhParticleShadows.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/PhParticleHost.hpp"
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class PhNode3d;
@@ -27,8 +29,9 @@ public:
   PhParticleComponent3d();
   ~PhParticleComponent3d() override;
 
-  // Copies of a mesh and a liquid's surface cast shadows, and hide from
-  // projectors what is behind them. A picture facing the camera never does.
+  // They cast shadows: copies of a mesh and a liquid's surface as things do,
+  // which hides from projectors what is behind them; pictures and bands that
+  // cover what is behind them as smoke does (shadowCaster).
   bool castShadows() const { return _castShadows; }
   void setCastShadows(bool cast);
 
@@ -65,6 +68,9 @@ public:
   bool scattersLight() const override;
   void render3d(const PhRender3dContext &context) override;
   uint64_t depthSignature() const override;
+  // What of them is in the way of the scene's lights as smoke is, if any. Good
+  // for as long as this is, until the next moment.
+  std::optional<PhParticleCaster> shadowCaster();
   void renderDepth3d(const PhDepthRender3dContext &context) override;
   bool isMarkedSeenThrough() const override { return true; }
   bool takeMotion3d(PhGpuCommandBuffer &commandBuffer, double time,

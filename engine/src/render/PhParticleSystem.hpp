@@ -193,7 +193,17 @@ public:
     // Of a view's masks in place of its picture (PhViewPasses::mark). An R8 and
     // a depth buffer are open then.
     std::optional<PhMark> mark;
+    // A light's, for what they hide of it (PhParticleShadows): a pass on a
+    // ShadowFormat and no depth buffer is open. Those that add their light and
+    // the lines between them hide nothing.
+    bool forShadow = false;
+    // Null in the first of two passes, which finds where they begin and end;
+    // the second reads that here, and has how much they hide up to where.
+    PhGpuTexture *shadowEnds = nullptr;
   };
+  // Sums of many small numbers, which a half would lose.
+  static constexpr PhGpuTextureFormat ShadowFormat =
+      PhGpuTextureFormat::RGBA32F;
 
   // A particle as it is on the GPU.
   struct Particle {

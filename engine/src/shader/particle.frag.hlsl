@@ -13,6 +13,12 @@ Texture2D sceneDepth : register(SCENE_TEXTURE, space2);
 SamplerState sceneDepthSampler : register(SCENE_SAMPLER, space2);
 #endif
 
+#if defined(PH_PARTICLE_SHADOW) && !defined(PH_SHADOW_ENDS)
+// Where the first of them begins, turned round, and the last one ends.
+Texture2D shadowEnds : register(SCENE_TEXTURE, space2);
+SamplerState shadowEndsSampler : register(SCENE_SAMPLER, space2);
+#endif
+
 cbuffer ParticleBlock : register(b0, space3)
 {
     // x: it adds its light rather than covering; y: the picture holds linear
@@ -36,12 +42,16 @@ struct Input
 #ifdef PH_MARK
     nointerpolation uint number : TEXCOORD3;
 #endif
-#if defined(PH_PARTICLE_SOFT) || defined(PH_MARK)
+#ifdef PH_PARTICLE_SHADOW
+    float2 along : TEXCOORD3;
+#endif
+#if defined(PH_PARTICLE_SOFT) || defined(PH_MARK) || defined(PH_PARTICLE_SHADOW)
     float4 position : SV_Position;
 #endif
 };
 
-// Premultiplied, over what is there or added to it.
+// Premultiplied, over what is there or added to it. With PH_PARTICLE_SHADOW what
+// it hides of a light (particle_shadow_put.frag.hlsl).
 float4 main(Input input) : SV_Target
 {
 #ifdef PH_PARTICLE_TEXTURED
@@ -63,6 +73,23 @@ float4 main(Input input) : SV_Target
 #endif
     if (alpha <= 0.0)
         discard;
+#ifdef PH_PARTICLE_SHADOW
+    // As good as nothing, which is not to say where they begin.
+    if (alpha < 0.004)
+        discard;
+    const float thick = max(input.along.y, 1e-4);
+    const float begins = input.along.x - 0.5 * thick;
+#ifdef PH_SHADOW_ENDS
+    // The largest of all is left.
+    return float4(-begins, begins + thick, 0.0, 0.0);
+#else
+    // Added up: what hides as far as the ends of four parts of the way from the
+    // first to the last.
+    const float2 end = shadowEnds.Load(int3(input.position.xy, 0)).xy;
+    const float4 upTo = -end.x + (end.y + end.x) * float4(0.25, 0.5, 0.75, 1.0);
+    return -log(max(1.0 - alpha, 1e-4)) * saturate((upTo - begins) / thick);
+#endif
+#else
     // One that adds its light adds none of the fog's: that is there already.
     float3 color = texel.rgb * input.color.rgb * (1.0 - input.fog.a);
     if (flags.x < 0.5)
@@ -85,5 +112,6 @@ float4 main(Input input) : SV_Target
     return (float4)1.0;
 #else
     return float4(light, alpha);
+#endif
 #endif
 }

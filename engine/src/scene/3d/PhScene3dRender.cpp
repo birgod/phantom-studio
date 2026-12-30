@@ -35,6 +35,7 @@
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhPanoramicCameraComponent3d.hpp"
 #include "scene/3d/components/PhPanoramicProjectorComponent3d.hpp"
+#include "scene/3d/components/PhParticleComponent3d.hpp"
 #include "scene/3d/components/PhProjectorComponent3d.hpp"
 #include "scene/3d/components/PhReflectionProbeComponent3d.hpp"
 #include "scene/3d/components/PhTransformGizmoComponent3d.hpp"
@@ -226,6 +227,7 @@ void applyLightMaps(const std::vector<PhScene3dShadowAssignment> &shadows,
     light.shadowTile =
         PhVector3f(assignment.tileU, assignment.tileV, assignment.tileExtent);
     light.smoke = assignment.smoke;
+    light.particles = assignment.particles;
   }
   for (const auto &assignment : cookies) {
     if (assignment.lightIndex >= lights.size())
@@ -760,10 +762,16 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
        componentsIn<PhVolumeFieldComponent3d>(*this, _impl->roster, mode))
     if (auto smoke = field->shadowCaster())
       smokes.push_back(std::move(*smoke));
+  std::vector<PhParticleCaster> particles;
+  for (auto *each :
+       componentsIn<PhParticleComponent3d>(*this, _impl->roster, mode))
+    if (auto caster = each->shadowCaster())
+      particles.push_back(std::move(*caster));
 
   std::vector<PhLightMapPlacement> placements;
   DepthGeometry geometry(*this, mode);
-  _impl->lightMaps.bake(commandBuffer, requests, geometry, placements, smokes);
+  _impl->lightMaps.bake(commandBuffer, requests, geometry, placements, smokes,
+                        particles);
 
   // What the tiles mean is the scene's to say: a lamp reads its map through the
   // frame's lighting, a projector shades in a pass of its own and reads the
@@ -784,6 +792,7 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
         assignment.tileV = placement.depthTile.y();
         assignment.tileExtent = placement.depthTile.z();
         assignment.smoke = placement.smoke;
+        assignment.particles = placement.particles;
         _impl->frameShadows.push_back(assignment);
       } else if (auto *panoramic =
                      dynamic_cast<PhPanoramicProjectorComponent3d *>(source)) {

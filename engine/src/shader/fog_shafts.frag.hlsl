@@ -97,7 +97,7 @@ float4 main(Input input) : SV_Target
                 continue;
             light += lamp.radiance * (onward(dot(lamp.L, ray.way)) * phFogAt(at.y - fogShape.x)
                                       * (1.0 - phFogCover(ray.from, ray.way, far))
-                                      * (phThroughSmoke(i, at) * stride));
+                                      * (phThroughAir(i, at) * stride));
         }
     }
     return float4(min(light * fogLight.w * rayFog.y, kNothing), metres);

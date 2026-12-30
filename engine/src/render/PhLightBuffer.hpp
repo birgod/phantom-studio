@@ -46,8 +46,10 @@ struct PhPackedLight {
   // far it goes on, and half a pixel.
   float smokeTile[4];
   float smokeReach[4];
+  // The particles there, as the first of these (PhParticleShadows).
+  float particleTile[4];
 };
-static_assert(sizeof(PhPackedLight) == 320,
+static_assert(sizeof(PhPackedLight) == 336,
               "PhPackedLight must match PH_LIGHT_BYTES in lighting.hlsli");
 
 PH_API PhPackedLight phPackLight(const PhLightRenderData &light);

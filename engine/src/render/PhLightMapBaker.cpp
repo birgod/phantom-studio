@@ -152,6 +152,7 @@ struct PhLightMapBaker::Impl {
   PhShadowAtlas depth;
   PhCookieAtlas cookies;
   PhAreaPicture surfaces;
+  PhParticleShadows particles;
   // By their place in the atlas, all of whose maps go when it is made anew.
   std::vector<Tile> tiles;
   bool valid = false;
@@ -229,6 +230,7 @@ void PhLightMapBaker::invalidate() {
   _impl->depth.invalidate();
   _impl->cookies.invalidate();
   _impl->surfaces.invalidate();
+  _impl->particles.invalidate();
   _impl->tiles.clear();
   _impl->valid = false;
 }
@@ -252,7 +254,8 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
                            const std::vector<PhLightMapSource> &sources,
                            PhDepthDrawSink &geometry,
                            std::vector<PhLightMapPlacement> &out,
-                           std::span<const PhSmokeCaster> smokes) {
+                           std::span<const PhSmokeCaster> smokes,
+                           std::span<const PhParticleCaster> particles) {
   out.assign(sources.size(), PhLightMapPlacement());
 
   // Sized by the number of maps, not the number of sources: a source that
@@ -302,7 +305,20 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
     if (!smoke.casters.empty())
       smoky.push_back(std::move(smoke));
   }
-  const auto cookieCount = static_cast<uint32_t>(images.size() + smoky.size());
+  // Of particles nobody here knows where they are.
+  std::vector<size_t> dusty;
+  const auto isOver = [](const PhLightMapSource &source,
+                         const PhParticleCaster &caster) {
+    return (caster.layers & source.layers) != 0;
+  };
+  for (size_t i = 0; i < sources.size(); ++i)
+    if (sources[i].throughSmoke && !sources[i].depthViews.empty() &&
+        std::ranges::any_of(particles, [&](const PhParticleCaster &each) {
+          return isOver(sources[i], each);
+        }))
+      dusty.push_back(i);
+  const auto cookieCount =
+      static_cast<uint32_t>(images.size() + smoky.size() + dusty.size());
 
   // A scene without a shadow may still have images.
   const bool depthReady = _impl->depth.beginFrame(maps);
@@ -411,6 +427,34 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
   if (hasDecal && !firstBlit)
     commandBuffer.generateMipmaps(*_impl->cookies.texture());
 
+  // Of such a tile, which has a view for each of a source's depth maps: smoke
+  // and dust have no sharp edges, and a part of it is enough for each.
+  const auto acrossOf = [](const PhLightMapSource &source) {
+    return source.depthViews.size() > 1 ? 3 : 2;
+  };
+  const auto partOf = [&](uint32_t tile, int across, size_t face) {
+    int x = 0;
+    int y = 0;
+    int tileSize = 0;
+    _impl->cookies.tileViewport(tile, x, y, tileSize);
+    const int edge = tileSize / across;
+    PhGpuScissor part;
+    part.x = x + static_cast<int>(face) % across * edge;
+    part.y = y + static_cast<int>(face) / across * edge;
+    part.w = part.h = edge;
+    return part;
+  };
+  const auto place = [&](uint32_t tile, int across, PhSmokeTile &into) {
+    const int edge = partOf(tile, across, 0).w;
+    _impl->cookies.tileUvRect(tile, into.place.x(), into.place.y(),
+                              into.place.z());
+    // Not a third of the tile, which is no whole number of pixels.
+    into.place.z() *=
+        static_cast<float>(edge) / static_cast<float>(PhCookieAtlas::TileSize);
+    into.across = across;
+    into.inset = 0.5f / static_cast<float>(edge);
+  };
+
   // After those, which are more to be missed when there is no room for all.
   bool isOpen = false;
   for (const Smoke &smoke : smoky) {
@@ -430,24 +474,15 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
         break;
       isOpen = true;
     }
-    // Smoke has no sharp edges: a part of a tile is enough for each view.
-    const int across = source.depthViews.size() > 1 ? 3 : 2;
-    int x = 0;
-    int y = 0;
-    int tileSize = 0;
-    _impl->cookies.tileViewport(tile, x, y, tileSize);
-    const int edge = tileSize / across;
+    const int across = acrossOf(source);
     bool isDrawn = true;
     for (size_t face = 0; face < source.depthViews.size(); ++face) {
-      PhGpuScissor scissor;
-      scissor.x = x + static_cast<int>(face) % across * edge;
-      scissor.y = y + static_cast<int>(face) / across * edge;
-      scissor.w = scissor.h = edge;
+      const PhGpuScissor scissor = partOf(tile, across, face);
       commandBuffer.setScissor(scissor);
       PhGpuViewport viewport;
       viewport.x = static_cast<float>(scissor.x);
       viewport.y = static_cast<float>(scissor.y);
-      viewport.w = viewport.h = static_cast<float>(edge);
+      viewport.w = viewport.h = static_cast<float>(scissor.w);
       commandBuffer.setViewport(viewport);
       for (const PhSmokeCaster *caster : smoke.casters)
         isDrawn =
@@ -457,16 +492,41 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
     }
     if (!isDrawn)
       continue;
-    PhVector3f &place = placement.smoke.place;
-    _impl->cookies.tileUvRect(tile, place.x(), place.y(), place.z());
-    // Not a third of the tile, which is no whole number of pixels.
-    place.z() *= static_cast<float>(edge) / static_cast<float>(tileSize);
-    placement.smoke.across = across;
-    placement.smoke.inset = 0.5f / static_cast<float>(edge);
+    place(tile, across, placement.smoke);
     placement.smoke.reach = smoke.reach;
   }
-  if (isOpen)
+  if (isOpen) {
     commandBuffer.endRenderPass();
+    firstBlit = false;
+  }
+
+  for (const size_t i : dusty) {
+    const PhLightMapSource &source = sources[i];
+    uint32_t tile = 0;
+    if (!cookiesReady || !out[i].hasDepth || !_impl->cookies.allocateTile(tile))
+      continue;
+    // Two for each view: how much they hide is in the first half of the tile,
+    // and from where to where in the other.
+    const int across = source.depthViews.size() > 1 ? 4 : 2;
+    const size_t other = static_cast<size_t>(across * across / 2);
+    bool isDrawn = source.depthViews.size() <= other;
+    for (size_t face = 0; face < source.depthViews.size() && isDrawn; ++face) {
+      const PhGpuScissor part = partOf(tile, across, face);
+      const auto all = [&](PhGpuCommandBuffer &commands, PhGpuTexture *ends) {
+        for (const PhParticleCaster &caster : particles)
+          if (isOver(source, caster))
+            caster.draw(commands, source.depthViews[face],
+                        source.throughSmoke->position, part.w, ends);
+      };
+      isDrawn =
+          _impl->particles.gather(commandBuffer, part.w, all) &&
+          _impl->particles.put(commandBuffer, *_impl->cookies.texture(), part,
+                               partOf(tile, across, face + other), firstBlit);
+      firstBlit = firstBlit && !isDrawn;
+    }
+    if (isDrawn)
+      place(tile, across, out[i].particles);
+  }
 
   if (requests.empty()) {
     _impl->tiles.clear();

@@ -88,7 +88,8 @@ void main(uint3 cell : SV_DispatchThreadID)
             continue;
         // As a white wall sends it back: light goes to and fro in smoke before
         // it leaves, and a single turn on its way would be far too dark.
-        sum += lamp.radiance * (open * comesThrough(i, world, at, lamp.L) / 3.14159265);
+        sum += lamp.radiance * (open * comesThrough(i, world, at, lamp.L) *
+                                phThroughParticles(i, world, 0.0) / 3.14159265);
     }
     // As much as a half holds.
     reached[cell] = float4(min(sum, 60000.0), 1.0);

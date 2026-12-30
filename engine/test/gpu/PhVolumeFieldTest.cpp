@@ -13,6 +13,7 @@
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/3d/PhVolumeMaterialResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
@@ -35,7 +36,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <vector>
@@ -348,12 +351,17 @@ protected:
               int((0.5f - clip.y() / clip.w() * 0.5f) * kSize));
   }
 
-  // What of the light gets past the smoke to places on the floor.
-  std::vector<double> past(const std::vector<PhVector3f> &places) {
+  // What of the light gets past the smoke, or past what `casts` lets cast a
+  // shadow, to places on the floor.
+  std::vector<double> past(const std::vector<PhVector3f> &places,
+                           const std::function<void(bool)> &casts = {}) {
+    const auto let = [&](bool cast) {
+      casts ? casts(cast) : field->setCastShadows(cast);
+    };
     const PhImage with = picture();
-    field->setCastShadows(false);
+    let(false);
     const PhImage without = picture();
-    field->setCastShadows(true);
+    let(true);
     std::vector<double> parts;
     for (const PhVector3f &place : places) {
       const int lit = levelAt(without, place);
@@ -362,6 +370,44 @@ protected:
       parts.push_back(through(levelAt(with, place)) / through(lit));
     }
     return parts;
+  }
+
+  // One square bit of dust, a metre large, that hides half.
+  static PhParticleSettings dust() {
+    PhParticleSettings dust;
+    dust.rate = 0.0f;
+    dust.burst = 1;
+    dust.lifetime = PhVector2f(100.0f, 100.0f);
+    dust.shape = PhParticleShape::Point;
+    dust.speed = PhVector2f(0.0f, 0.0f);
+    dust.size = PhVector2f(1.0f, 1.0f);
+    dust.color = dust.colorTo = PhColor(1.0f, 1.0f, 1.0f, 0.5f);
+    dust.colorOverLife = PhGradient();
+    dust.blend = PhParticleBlend::Alpha;
+    return dust;
+  }
+  // Out of the camera's sight unless it `isSeen`.
+  std::shared_ptr<PhParticleComponent3d>
+  addParticles(const PhParticleSettings &settings, const PhVector3f &at,
+               bool isSeen = false) {
+    auto resource = std::make_shared<PhParticleResource>();
+    resource->setSettings(settings);
+    PhImage white(4, 4, PhPixelFormat::RGBA8);
+    std::memset(white.data(), 255, 4 * 4 * 4);
+    auto picture = std::make_shared<PhImageTextureResource>();
+    picture->setImage(std::make_shared<PhImage>(std::move(white)));
+    picture->prepareGpuResources();
+    resource->setTexture(PhRef<PhTextureResource>(std::move(picture)));
+    auto particles = std::make_shared<PhParticleComponent3d>();
+    particles->setParticles(PhRef<PhParticleResource>(std::move(resource)));
+    auto *node = add("Dust");
+    if (!isSeen)
+      node->setLayer(2);
+    node->addComponent(particles);
+    node->transform().setPosition(at);
+    particles->seek(0.5);
+    scene.advanceContent(now);
+    return particles;
   }
 };
 
@@ -517,6 +563,112 @@ TEST_F(PhSmokeShadow, IsOnParticles) {
   // For the sun's map to be as large.
   showBox({12.0f, 0.02f, 12.0f}, {0.0f, -2.0f, 0.0f});
   EXPECT_NEAR(past({{0.0f, -1.3f, 0.0f}})[0], std::exp(-1.0), 0.02);
+}
+
+// Dust that covers what is behind it by half lets half of the light by.
+TEST_F(PhSmokeShadow, IsOfParticlesToo) {
+  using Type = PhLightComponent3d::LightType;
+  const auto dusty = addParticles(dust(), {0.8f, 0.0f, 0.5f});
+  const auto casts = [&](bool cast) { dusty->setCastShadows(cast); };
+  for (const Type type : {Type::Directional, Type::Spot, Type::Point,
+                          Type::Rectangle, Type::Disk}) {
+    SCOPED_TRACE(int(type));
+    const bool isSun = type == Type::Directional;
+    shine(type, isSun ? 1.0f : 25.0f);
+    const float x = isSun ? 0.8f : 0.8f * 5 / 3,
+                z = isSun ? 0.5f : 0.5f * 5 / 3;
+    const auto parts = past({{x, -2, z}, {-x, -2, z}, {x, -2, -z}}, casts);
+    EXPECT_NEAR(parts[0], 0.5, 0.02);
+    EXPECT_NEAR(parts[1], 1.0, 0.01);
+    EXPECT_NEAR(parts[2], 1.0, 0.01);
+  }
+  shine(Type::Directional, 1.0f);
+  // It is as thick as it is wide: in its middle, and above it.
+  floor->transform().setPosition({0.0f, -0.01f, 0.0f});
+  EXPECT_NEAR(past({{0.8f, 0, 0.5f}}, casts)[0], std::sqrt(0.5), 0.02);
+  floor->transform().setPosition({0.0f, 0.69f, 0.0f});
+  EXPECT_NEAR(past({{0.8f, 0.7f, 0.5f}}, casts)[0], 1.0, 0.01);
+  floor->transform().setPosition({0.0f, -2.0f, 0.0f});
+  // Above all things, too, and two of them.
+  dusty->node()->transform().setPosition({0.8f, 30.0f, 0.5f});
+  EXPECT_NEAR(past({{0.8f, -2, 0.5f}}, casts)[0], 0.5, 0.02);
+  const auto other = addParticles(dust(), {0.8f, 3.0f, 0.5f});
+  EXPECT_NEAR(past({{0.8f, -2, 0.5f}},
+                   [&](bool cast) {
+                     casts(cast);
+                     other->setCastShadows(cast);
+                   })[0],
+              0.25, 0.02);
+  // Sparks hide nothing.
+  PhParticleSettings sparks = dust();
+  sparks.blend = PhParticleBlend::Additive;
+  dusty->particles()->setSettings(sparks);
+  scene.advanceContent(now);
+  EXPECT_NEAR(past({{0.8f, -2, 0.5f}}, casts)[0], 1.0, 0.01);
+}
+
+// One is dark by what is before it, not by itself.
+TEST_F(PhSmokeShadow, IsOfOneParticleOnAnother) {
+  shine(PhLightComponent3d::LightType::Directional, 2.0f);
+  PhParticleSettings lit = dust();
+  lit.color = lit.colorTo = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  lit.lighting = 1.0f;
+  const auto below = addParticles(lit, {0.0f, -1.0f, 0.0f}, true);
+  const PhVector3f there{0.0f, -1.0f, 0.0f};
+  EXPECT_NEAR(past({there}, [&](bool cast) { below->setCastShadows(cast); })[0],
+              1.0, 0.01);
+  const auto above = addParticles(dust(), {0.0f, 1.0f, 0.0f});
+  // From the one's top at 1.5 to the other's foot at -1.5 are four parts. What
+  // counts for the other is up to a part before its own top: the first of them,
+  // which has three quarters of the one, and two thirds of the next.
+  EXPECT_NEAR(past({there}, [&](bool cast) { above->setCastShadows(cast); })[0],
+              std::pow(0.5, 0.75 + 0.25 * 2.0 / 3.0), 0.02);
+}
+
+TEST_F(PhSmokeShadow, IsOfTheBandsOfParticles) {
+  for (const bool ribbon : {false, true}) {
+    PhParticleSettings bands = dust();
+    bands.color = bands.colorTo = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+    bands.spread = 0.0f;
+    bands.speed = PhVector2f(4.0f, 4.0f);
+    bands.size = PhVector2f(0.4f, 0.4f);
+    if (ribbon) {
+      bands.facing = PhParticleFacing::Ribbon;
+      bands.rate = 20.0f;
+      bands.burst = 0;
+    } else {
+      bands.trail = 0.4f;
+      bands.trailWidth = 1.0f;
+    }
+    const auto particles = addParticles(bands, {-1.0f, 0.0f, 0.0f});
+    // They go along +X.
+    particles->node()->transform().setRotation(
+        PhQuaternionf(PhVector3f::UnitZ(), -std::numbers::pi_v<float> / 2.0f));
+    particles->seek(0.45);
+    scene.advanceContent(now);
+    // The first is at 0.8 by now; half a metre behind it is only its band.
+    const auto parts = past({{0.3f, -2, 0}, {0.3f, -2, 1.0f}}, [&](bool cast) {
+      particles->setCastShadows(cast);
+    });
+    EXPECT_LT(parts[0], 0.8) << ribbon;
+    EXPECT_NEAR(parts[1], 1.0, 0.01) << ribbon;
+    particles->node()->setActive(false);
+  }
+}
+
+// Smoke is darker below dust.
+TEST_F(PhSmokeShadow, IsOfParticlesOnSmoke) {
+  field->node()->setLayer(1);
+  field->setOpacity(8.0f);
+  fill(1.0f);
+  floor->setActive(false);
+  showBox({12.0f, 0.02f, 12.0f}, {0.0f, -3.0f, 0.0f});
+  PhParticleSettings wide = dust();
+  wide.size = PhVector2f(6.0f, 6.0f);
+  const auto above = addParticles(wide, {0.0f, 5.0f, 0.0f});
+  EXPECT_NEAR(past({{0.0f, 1.0f, 0.0f}},
+                   [&](bool cast) { above->setCastShadows(cast); })[0],
+              0.5, 0.04);
 }
 
 // The light that air sends to the eye is less past smoke, too.

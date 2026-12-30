@@ -155,6 +155,9 @@ struct PhLightRenderData {
   // The light's tile within the shadow atlas, in uv: xy = origin, z = extent.
   PhVector3f shadowTile = PhVector3f(0.0f, 0.0f, 1.0f);
   PhSmokeTile smoke; // in the way of one that casts
+  // Likewise, two views for each depth map (PhParticleShadows); how far they
+  // reach is in the second.
+  PhSmokeTile particles;
 };
 
 // Lights of a view, a bit each.

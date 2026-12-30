@@ -504,6 +504,34 @@ uint64_t PhParticleComponent3d::depthSignature() const {
   return signature;
 }
 
+std::optional<PhParticleCaster> PhParticleComponent3d::shadowCaster() {
+  const auto shown = particles();
+  const bool made = isMade();
+  if (!_drawn || !_castShadows || !shown || !node() || liveCount() == 0 ||
+      shown->settings()->blend != PhParticleBlend::Alpha ||
+      (made && !(shown->settings()->trail > 0.0f)))
+    return std::nullopt;
+  PhParticleCaster caster;
+  caster.layers = node()->shownLayers();
+  caster.draw = [this, made](PhGpuCommandBuffer &commands,
+                             const PhMatrix4f &viewProjection,
+                             const PhVector3f &position, int size,
+                             PhGpuTexture *ends) {
+    PhParticleSystem::View view;
+    view.colorFormat = PhParticleSystem::ShadowFormat;
+    view.hasDepth = false;
+    view.model = modelMatrix();
+    view.viewProjection = viewProjection;
+    view.cameraPosition = position;
+    view.viewportHeight = static_cast<float>(size);
+    view.bandsOnly = made;
+    view.forShadow = true;
+    view.shadowEnds = ends;
+    drawParticles(commands, view);
+  };
+  return caster;
+}
+
 void PhParticleComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
   if (const bool made = isMade(); context.mark && (!made || hasBands())) {
@@ -670,8 +698,10 @@ PH_REGISTRATION {
       .property("castShadows", &PhParticleComponent3d::castShadows,
                 &PhParticleComponent3d::setCastShadows)
       .meta(PhMeta::Description,
-            "Copies of the asset's mesh and the surface of a liquid cast "
-            "shadows. A picture facing the camera never does.")
+            "They cast shadows, for each light that does: copies of the "
+            "asset's mesh and the surface of a liquid as things do, pictures "
+            "and trails as thin or thick as they cover what is behind them. "
+            "Those that add their light cast none.")
       .property("collisionMask", &PhParticleComponent3d::collisionMask,
                 &PhParticleComponent3d::setCollisionMask)
       .meta(PhMeta::Description,

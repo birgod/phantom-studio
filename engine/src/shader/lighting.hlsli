@@ -8,7 +8,7 @@
 #include "area_light.hlsli"
 #include "depthmap.hlsli"
 
-#define PH_LIGHT_BYTES 320
+#define PH_LIGHT_BYTES 336
 
 #define PH_LIGHT_DIRECTIONAL 0
 #define PH_LIGHT_POINT 1
@@ -116,6 +116,8 @@ float4 lightSmokeTile(int i) { return phOfLight(i, 288); }
 // x=metres to where the smoke begins, y=1 by how many it goes on for, z=half a
 // pixel of a view, as a part of it
 float4 lightSmokeReach(int i) { return phOfLight(i, 304); }
+// The particles in its way, as its smoke
+float4 lightParticleTile(int i) { return phOfLight(i, 320); }
 
 // Goes through the lights, in their order:
 //
@@ -516,43 +518,111 @@ bool phShines(int i, float3 world)
            lookup.depth - 0.0004 <= shadowAtlasMap.SampleLevel(shadowAtlasSmp, lookup.uv, 0).r;
 }
 
+// How far along light `i` a place is: metres from it, or of the world along its
+// way if all of it goes one way.
+float phAlongLight(int i, float3 worldPos)
+{
+    const float4 heading = lightDirectionKind(i);
+    return (int)heading.w == PH_LIGHT_DIRECTIONAL
+               ? dot(worldPos, heading.xyz)
+               : length(worldPos - lightPositionRange(i).xyz);
+}
+
+// Which of a light's views of the smoke and the particles on its way a place is
+// in, and where in that, 0 to 1; false where none goes.
+bool phOnTheWay(int i, float3 worldPos, out float2 local, out int view)
+{
+    view = 0;
+    if (phLooksAllRound(i))
+    {
+        const PhCubeFaceHit hit = phCubeFaceOf(worldPos - lightPositionRange(i).xyz);
+        local = hit.local;
+        view = (int)hit.face;
+        return true;
+    }
+    const PhDepthMapLookup lookup =
+        phDepthMapProject(lightShadowViewProjection(i), worldPos, float3(0.0, 0.0, 1.0));
+    local = lookup.local;
+    return lookup.inside;
+}
+
+// What is left of light that `upTo` hide up to the ends of four parts of its
+// way, `part` of 0 to 4 on: between those it is as thick everywhere.
+float phThroughParts(float4 upTo, float part)
+{
+    const float4 before = float4(0.0, upTo.xyz);
+    const int which = min((int)part, 3);
+    return exp(-lerp(before[which], upTo[which], part - which));
+}
+
 // What the smoke between leaves of light `i` at `worldPos`: 1 where there is
-// none. As much as there is up to the ends of four parts of its way is in the
-// map (smoke_shadow.frag.hlsl), and between those it is as thick everywhere.
+// none (smoke_shadow.frag.hlsl).
 float phThroughSmoke(int i, float3 worldPos)
 {
     const float4 tile = lightSmokeTile(i);
     if (tile.w < 0.5)
         return 1.0;
-    float2 local;
-    float2 view = 0.0; // which one of them
-    if (phLooksAllRound(i))
-    {
-        const PhCubeFaceHit hit = phCubeFaceOf(worldPos - lightPositionRange(i).xyz);
-        local = hit.local;
-        view = phTileAt((float)hit.face, tile.w);
-    }
-    else
-    {
-        const PhDepthMapLookup lookup =
-            phDepthMapProject(lightShadowViewProjection(i), worldPos, tile.xyz);
-        if (!lookup.inside)
-            return 1.0;
-        local = lookup.local;
-    }
     const float4 reach = lightSmokeReach(i);
-    const float4 heading = lightDirectionKind(i);
-    const float metres = (int)heading.w == PH_LIGHT_DIRECTIONAL
-                             ? dot(worldPos, heading.xyz)
-                             : length(worldPos - lightPositionRange(i).xyz);
-    const float part = saturate((metres - reach.x) * reach.y) * 4.0;
-    if (part <= 0.0)
+    const float part = saturate((phAlongLight(i, worldPos) - reach.x) * reach.y) * 4.0;
+    float2 local;
+    int view;
+    if (part <= 0.0 || !phOnTheWay(i, worldPos, local, view))
         return 1.0;
-    const float2 uv = tile.xy + (view + clamp(local, reach.z, 1.0 - reach.z)) * tile.z;
-    const float4 upTo = cookieAtlasMap.SampleLevel(cookieAtlasSmp, uv, 0);
-    const float4 before = float4(0.0, upTo.xyz);
-    const int which = min((int)part, 3);
-    return exp(-lerp(before[which], upTo[which], part - which));
+    const float2 uv = tile.xy + (phTileAt((float)view, tile.w) +
+                                 clamp(local, reach.z, 1.0 - reach.z)) * tile.z;
+    return phThroughParts(cookieAtlasMap.SampleLevel(cookieAtlasSmp, uv, 0), part);
+}
+
+// Likewise what the particles leave. Where they begin and end is another at each
+// pixel (particle_shadow_put.frag.hlsl), so what is left is worked out for four of
+// them, and not what it is worked out from put together.
+//
+// `size` is that of a particle there, 0 for all else. It is not in its own way:
+// what counts is what lies a whole part of the way before it.
+float phThroughParticles(int i, float3 worldPos, float size)
+{
+    const float4 tile = lightParticleTile(i);
+    float2 local;
+    int view;
+    if (tile.w < 0.5 || !phOnTheWay(i, worldPos, local, view))
+        return 1.0;
+    float2 whole;
+    cookieAtlasMap.GetDimensions(whole.x, whole.y);
+    const float edge = round(tile.z * whole.x);
+    const float2 corner = round(tile.xy * whole);
+    // The ends are in the other half of the tile.
+    const float2 parts = corner + phTileAt((float)view, tile.w) * edge;
+    const float2 ends = corner + phTileAt(view + 0.5 * tile.w * tile.w, tile.w) * edge;
+    const float2 at = local * edge - 0.5;
+    const float2 first = floor(at);
+    const float2 share = at - first;
+    const float along = phAlongLight(i, worldPos);
+    // A half holds the ends by about as much.
+    const float metres = size > 0.0 ? along - 0.5 * size - 0.001 * abs(along) : along;
+    float sum = 0.0;
+    for (int k = 0; k < 4; ++k)
+    {
+        const float2 step = float2(k & 1, k >> 1);
+        const float2 pixel = clamp(first + step, 0.0, edge - 1.0);
+        const float2 weight = lerp(1.0 - share, share, step);
+        const float2 end = cookieAtlasMap.Load(int3(ends + pixel, 0)).xy;
+        float left = 1.0;
+        if (end.y > end.x)
+        {
+            const float part = saturate((metres - end.x) / (end.y - end.x)) * 4.0 -
+                               (size > 0.0 ? 1.0 : 0.0);
+            if (part > 0.0)
+                left = phThroughParts(cookieAtlasMap.Load(int3(parts + pixel, 0)), part);
+        }
+        sum += left * weight.x * weight.y;
+    }
+    return sum;
+}
+
+// Both.
+float phThroughAir(int i, float3 worldPos)
+{
+    return phThroughSmoke(i, worldPos) * phThroughParticles(i, worldPos, 0.0);
 }
 
 // How much of light `i` the things between let get to `worldPos`.
@@ -608,7 +678,7 @@ float phPastThings(int i, float3 worldPos, float NdotL, float3 facet)
 float phShadowFactor(int i, float3 worldPos, float NdotL, float3 facet)
 {
     const float past = phPastThings(i, worldPos, NdotL, facet);
-    return past > 0.0 ? past * phThroughSmoke(i, worldPos) : 0.0;
+    return past > 0.0 ? past * phThroughAir(i, worldPos) : 0.0;
 }
 
 struct PhLightSample

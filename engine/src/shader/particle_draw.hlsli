@@ -70,6 +70,11 @@ struct Output
     // One that lies over others is told from them by it.
     nointerpolation uint number : TEXCOORD3;
 #endif
+#ifdef PH_PARTICLE_SHADOW
+    // How far from the light its middle is, and its size, which it is as thick
+    // as.
+    float2 along : TEXCOORD3;
+#endif
     float4 position : SV_Position;
 };
 
@@ -83,6 +88,9 @@ Output nothing()
     output.fog = 0;
 #ifdef PH_MARK
     output.number = 0;
+#endif
+#ifdef PH_PARTICLE_SHADOW
+    output.along = 0;
 #endif
     return output;
 }
@@ -147,6 +155,11 @@ Output placed(float3 world, float2 uv, float4 color, uint number, float3 from, f
     output.number = number;
 #endif
     output.position = mul(viewProjection, float4(world, 1.0));
+#ifdef PH_PARTICLE_SHADOW
+    // What is nearer to the light than all things is in its way as well.
+    output.position.z = clamp(output.position.z, 0.0, max(output.position.w, 0.0));
+    output.along = float2(eye.w > 0.5 ? dot(from, eye.xyz) : length(from - eye.xyz), size);
+#endif
     output.at = float3(uv, dot(away, float4(world, 1.0)));
     const float hidden = phFogCoverOf(world);
     output.fog = float4(fogLight.rgb * hidden, hidden);

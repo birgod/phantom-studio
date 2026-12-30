@@ -205,8 +205,13 @@ struct DrawKey {
   bool soft;
   bool marks;
   bool lit; // not of the masks
+  // Of a light: the first of its passes, and the second.
+  enum class Shadow { None, Ends, Sums } shadow;
   auto operator<=>(const DrawKey &) const = default;
 };
+
+// What the fragment shaders of those are called after.
+constexpr const char *kShadowPasses[] = {"", "_ends", "_shadow"};
 
 // The pipelines, for the whole process: a scene may hold any number of
 // emitters. Dropped at device teardown, which it outlives.
@@ -219,8 +224,8 @@ struct PipelineCache {
   std::unique_ptr<PhGpuComputePipeline> place;
   std::unique_ptr<PhGpuComputePipeline> points;
   std::array<std::unique_ptr<PhGpuComputePipeline>, 4> liquid;
-  // By the form, whether it is textured, soft, for marks, and lit.
-  std::map<std::tuple<Form, bool, bool, bool, bool>,
+  // By the form, whether it is textured, soft, for marks, lit, and for shadows.
+  std::map<std::tuple<Form, bool, bool, bool, bool, DrawKey::Shadow>,
            std::unique_ptr<PhGpuShader>>
       shaders;
   std::map<DrawKey, std::unique_ptr<PhGpuPipeline>> draws;
@@ -380,18 +385,21 @@ PhGpuPipeline *drawPipeline(PhGpuDevice &device, const DrawKey &key) {
   if (slot)
     return slot.get();
   dropAtTeardown(cache);
-  auto &shader =
-      cache.shaders[{key.form, key.textured, key.soft, key.marks, key.lit}];
+  auto &shader = cache.shaders[{key.form, key.textured, key.soft, key.marks,
+                                key.lit, key.shadow}];
   if (!shader) {
     auto made = device.newShader();
     if (!made->loadVertexBytecodeFromFile(
             std::string("exe://shader/") +
             kForms[static_cast<size_t>(key.form)] + (key.marks ? "_mark" : "") +
-            (key.lit ? "_lit" : "") + ".vert.spv") ||
+            (key.lit ? "_lit" : "") +
+            (key.shadow != DrawKey::Shadow::None ? "_shadow" : "") +
+            ".vert.spv") ||
         !made->loadFragmentBytecodeFromFile(
             std::string("exe://shader/particle") +
             (key.textured ? "_textured" : "") + (key.soft ? "_soft" : "") +
-            (key.marks ? "_mark" : "") + ".frag.spv"))
+            (key.marks ? "_mark" : "") +
+            kShadowPasses[static_cast<size_t>(key.shadow)] + ".frag.spv"))
       return nullptr;
     made->setVertexUniformBufferCount(key.lit ? 3 : 2);
     made->setVertexStorageBufferCount(key.lit                    ? 4
@@ -399,7 +407,9 @@ PhGpuPipeline *drawPipeline(PhGpuDevice &device, const DrawKey &key) {
                                                                  : 3);
     made->setVertexSamplerCount(key.lit ? 3 : 0);
     made->setFragmentUniformBufferCount(1);
-    made->setFragmentSamplerCount((key.textured ? 1 : 0) + (key.soft ? 1 : 0));
+    made->setFragmentSamplerCount(
+        (key.textured ? 1 : 0) + (key.soft ? 1 : 0) +
+        (key.shadow == DrawKey::Shadow::Sums ? 1 : 0));
     if (!made->create() || !made->isValid())
       return nullptr;
     shader = std::move(made);
@@ -419,6 +429,12 @@ PhGpuPipeline *drawPipeline(PhGpuDevice &device, const DrawKey &key) {
       key.additive ? PhGpuBlendFactor::One : PhGpuBlendFactor::OneMinusSrcAlpha;
   desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
   desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+  if (key.shadow != DrawKey::Shadow::None) {
+    desc.dstColorBlendFactor = PhGpuBlendFactor::One;
+    desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
+  }
+  if (key.shadow == DrawKey::Shadow::Ends)
+    desc.colorBlendOp = desc.alphaBlendOp = PhGpuBlendOp::Max;
   if (key.marks) {
     desc.depthWriteEnable = true;
     phLeaveMark(desc);
@@ -1538,6 +1554,8 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
     return;
   const PhParticleSettings &s = *_impl->settings;
   const bool additive = s.blend == PhParticleBlend::Additive;
+  if (view.forShadow && additive)
+    return;
   const bool textured = picture.texture && picture.sampler;
   PhGpuSampler *const depthSampler =
       view.sceneDepth && s.softness > 0.0f ? PhSceneDepth::sampler() : nullptr;
@@ -1617,7 +1635,8 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
 
   // The masks go by what they cover, lit or not.
   const PhFrameLighting *const lighting =
-      s.lighting > 0.0f && !view.mark ? view.lighting : nullptr;
+      s.lighting > 0.0f && !view.mark && !view.forShadow ? view.lighting
+                                                         : nullptr;
   const auto white = PhSurfaceMaterial3dResource::whiteTexture();
   const bool lit = lighting && lighting->lightBuffer && white &&
                    white->gpuTexture() && white->gpuSampler();
@@ -1633,12 +1652,21 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
     }
   }
 
+  PhGpuSampler *const endsSampler =
+      view.forShadow && view.shadowEnds ? PhSceneDepth::sampler() : nullptr;
+  const auto shadow = !view.forShadow ? DrawKey::Shadow::None
+                      : endsSampler   ? DrawKey::Shadow::Sums
+                                      : DrawKey::Shadow::Ends;
+  if (view.shadowEnds && !endsSampler)
+    return;
+
   // `third`: what the form reads beside the particles and the table. False
   // when there is no pipeline to draw with.
   const auto bindAs = [&](Form form, bool pictured, PhGpuBuffer *third) {
-    PhGpuPipeline *pipeline = drawPipeline(
-        *device, {form, view.colorFormat, view.hasDepth, view.sampleCount,
-                  additive, pictured, soft, view.mark.has_value(), lit});
+    PhGpuPipeline *pipeline =
+        drawPipeline(*device, {form, view.colorFormat, view.hasDepth,
+                               view.sampleCount, additive, pictured, soft,
+                               view.mark.has_value(), lit, shadow});
     if (!pipeline)
       return false;
     commands.bindGraphicsPipeline(*pipeline);
@@ -1671,6 +1699,9 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
     if (soft)
       commands.bindFragmentSampler(pictured ? 1 : 0, *view.sceneDepth,
                                    *depthSampler);
+    if (endsSampler)
+      commands.bindFragmentSampler(pictured ? 1 : 0, *view.shadowEnds,
+                                   *endsSampler);
     return true;
   };
   // The picture is of the particle, not of its trail.
@@ -1679,7 +1710,7 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
     commands.bindIndexBuffer(*_impl->trailQuads, 0, false);
     commands.drawIndexed(kTrailPoints * 6, _impl->drawnCount, 0, 0, 0);
   }
-  if (!_impl->links.isEmpty()) {
+  if (!_impl->links.isEmpty() && !view.forShadow) {
     PhPointLinks::View lines;
     lines.colorFormat = view.colorFormat;
     lines.hasDepth = view.hasDepth;

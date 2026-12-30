@@ -47,7 +47,8 @@ float3 lightOnParticle(float3 world, float size)
         // As a white wall sends it back, and as smoke does
         // (volume_light.comp.hlsl).
         if (open > 0.0)
-            sum += lamp.radiance * (open * phThroughSmoke(i, world) / 3.14159265);
+            sum += lamp.radiance * (open * phThroughSmoke(i, world) *
+                                    phThroughParticles(i, world, max(size, 1e-4)) / 3.14159265);
     }
     // One in a lamp gets no end of it.
     return min(sum, 60000.0);

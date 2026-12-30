@@ -63,6 +63,7 @@ struct PhScene3dShadowAssignment {
   float tileV = 0.0f;
   float tileExtent = 1.0f;
   PhSmokeTile smoke;
+  PhSmokeTile particles;
 };
 
 // Where a source's projected image went in the cookie atlas.

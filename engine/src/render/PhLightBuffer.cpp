@@ -121,6 +121,8 @@ PhPackedLight phPackLight(const PhLightRenderData &light) {
           1.0f / std::max(smoke.reach.y() - smoke.reach.x(), 1e-4f);
       out.smokeReach[2] = smoke.inset;
     }
+    if (const PhSmokeTile &all = light.particles; all.across > 0)
+      put(out.particleTile, all.place, static_cast<float>(all.across));
   }
   return out;
 }
