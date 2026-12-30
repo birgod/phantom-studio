@@ -195,6 +195,13 @@ PhVectorPath outlineOf(const PhFontFace &face, PhGlyph glyph) {
                                PhPathEdits::Operation::Union, 1e-4f);
 }
 
+// How much of the room that a line does not need is before it.
+float partBefore(PhTextAlign align) {
+  return align == PhTextAlign::Left     ? 0.0f
+         : align == PhTextAlign::Center ? 0.5f
+                                        : 1.0f;
+}
+
 // Each takes as long as some ten thousands of pixels do.
 template <typename Work> void eachLetter(size_t count, const Work &work) {
   constexpr int kPixelsOfALetter = 25000;
@@ -660,6 +667,17 @@ PhVector2f PhTextLayerComponent::contentSize() const {
   return _impl->contentSize;
 }
 
+PhVector2f PhTextLayerComponent::beginning() const {
+  const PhTextLayout &layout = _impl->layout;
+  const PhVector2f &size = _impl->contentSize;
+  const float middle = layout.firstMiddle * static_cast<float>(_impl->fontSize);
+  const float part = partBefore(_impl->align);
+  if (layout.isVertical)
+    return {middle, size.y() * (1.0f - part)};
+  const float top = layout.top * static_cast<float>(_impl->fontSize);
+  return {size.x() * part, size.y() - top + middle};
+}
+
 void PhTextLayerComponent::setFont(PhRef<PhFontResource> font) {
   if (_impl->font.shared() == font.shared())
     return;
@@ -752,9 +770,7 @@ void PhTextLayerComponent::showCounted(const PhFontFace &face,
   // What does not change stays where it is, on the side it is aligned to.
   const float wider = _impl->layout.width - shown.width;
   const float higher = _impl->layout.height - shown.height;
-  const float part = settings.align == PhTextAlign::Left     ? 0.0f
-                     : settings.align == PhTextAlign::Center ? 0.5f
-                                                             : 1.0f;
+  const float part = partBefore(settings.align);
   for (PhPositionedGlyph &glyph : shown.glyphs) {
     if (!shown.isVertical) {
       glyph.x += wider * part;
@@ -765,6 +781,7 @@ void PhTextLayerComponent::showCounted(const PhFontFace &face,
     glyph.y -= higher * part;
     glyph.along += higher * part;
   }
+  shown.firstMiddle = _impl->layout.firstMiddle;
   shown.width = _impl->layout.width;
   shown.height = _impl->layout.height;
   _impl->layout = std::move(shown);

@@ -271,6 +271,7 @@ TEST_F(PhBoxToolLayerTest, WritingATextThatWasThereIsOneStep) {
   ASSERT_NE(textOf(layer), nullptr);
   commands->clear();
   const PhVector2f place = layer->position();
+  const PhVector2f corner = upperLeft(layer);
 
   PhTextWriting writing;
   ASSERT_TRUE(writing.begin(scene, drawn.layerId, false));
@@ -279,12 +280,15 @@ TEST_F(PhBoxToolLayerTest, WritingATextThatWasThereIsOneStep) {
 
   ASSERT_TRUE(writing.begin(scene, drawn.layerId, false));
   writing.write(scene, "A");
+  expectNear(upperLeft(layer), corner);
   writing.write(scene, "Another");
-  expectNear(layer->position(), place);
+  expectNear(upperLeft(layer), corner);
   writing.finish(scene);
   EXPECT_EQ(textOf(layer)->text(), "Another");
+  expectNear(upperLeft(layer), corner);
   commands->undo();
   EXPECT_EQ(textOf(layer)->text(), "Text");
+  EXPECT_EQ(layer->position(), place);
   EXPECT_FALSE(commands->canUndo());
   commands->redo();
   EXPECT_EQ(textOf(layer)->text(), "Another");

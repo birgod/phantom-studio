@@ -959,6 +959,8 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
   layout.width = settings.isVertical ? across : longest;
   layout.height = settings.isVertical ? longest : across;
   layout.top = settings.isVertical ? 0.0f : ascent;
+  layout.firstMiddle =
+      settings.isVertical ? right : (m.ascent + m.descent) * 0.5f;
   layout.lastBaseline = settings.isVertical ? right + last : last;
   return layout;
 }

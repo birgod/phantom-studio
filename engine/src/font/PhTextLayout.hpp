@@ -88,6 +88,8 @@ struct PhTextLayout {
   float height = 0.0f; // em-normalized total block height
   float top = 0.0f;    // the y of its upper side
   bool isVertical = false;
+  // The y of the middle of the first line, or the x of one that goes down.
+  float firstMiddle = 0.0f;
   float lastBaseline = 0.0f;
   int lineCount = 0;
 };

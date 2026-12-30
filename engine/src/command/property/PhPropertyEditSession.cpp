@@ -10,6 +10,7 @@
 #include "core/PhString.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/PhPartHolder.hpp"
+#include "scene/composite/PhLayer.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
 #include <algorithm>
@@ -138,8 +139,10 @@ PhVariant PhPropertyEditSession::read(PhObject *target,
 }
 
 void PhPropertyEditSession::begin() {
-  if (_depth++ == 0)
+  if (_depth++ == 0) {
     _captured.clear();
+    _texts.clear();
+  }
   _active = true;
 }
 
@@ -155,6 +158,7 @@ void PhPropertyEditSession::end(PhCommandServer *cs) {
 void PhPropertyEditSession::flush(PhCommandServer *cs) {
   auto captured = std::move(_captured);
   _captured.clear();
+  _texts.clear();
   if (!cs)
     return;
   // No command for what ended on the same value it started with.
@@ -170,6 +174,31 @@ void PhPropertyEditSession::flush(PhCommandServer *cs) {
         c.target.get(), c.property, c.oldValue, c.newValue, 0, c.afterApply));
 }
 
+PhPropertyEditSession::Captured &
+PhPropertyEditSession::capture(PhObject *target, const std::string &name,
+                               PhVariant oldValue, ApplyCallback afterApply) {
+  const auto it = std::ranges::find_if(_captured, [&](const Captured &c) {
+    return c.target.get() == target && c.property == name;
+  });
+  if (it != _captured.end())
+    return *it;
+  return _captured.emplace_back(PhRef<PhObject>(target), name,
+                                std::move(oldValue), PhVariant(),
+                                std::move(afterApply));
+}
+
+PhPropertyEditSession::Text *
+PhPropertyEditSession::textOf(PhObject *target, const std::string &name) {
+  if (_leavesLayers || !PhTextAnchor::isFor(*target, name))
+    return nullptr;
+  const auto it = std::ranges::find_if(
+      _texts, [&](const Text &text) { return text.target.get() == target; });
+  if (it != _texts.end())
+    return &*it;
+  return &_texts.emplace_back(PhRef<PhObject>(target),
+                              PhTextAnchor::hold(*target, name));
+}
+
 void PhPropertyEditSession::apply(PhCommandServer *cs, PhObject *target,
                                   std::string name, PhVariant value,
                                   ApplyCallback afterApply) {
@@ -182,17 +211,12 @@ void PhPropertyEditSession::apply(PhCommandServer *cs, PhObject *target,
   PhPartHolder::expectEdit(*target);
 
   if (_active) {
-    auto it = std::ranges::find_if(_captured, [&](const Captured &c) {
-      return c.target.get() == target && c.property == name;
-    });
-    if (it == _captured.end())
-      it = _captured.insert(_captured.end(), Captured{PhRef<PhObject>(target),
-                                                      name,
-                                                      read(target, name),
-                                                      {},
-                                                      afterApply});
-    it->newValue = value;
+    Text *text = cs ? textOf(target, name) : nullptr;
+    capture(target, name, read(target, name), afterApply).newValue = value;
     applyDirect(target, name, value); // live preview, no command yet
+    if (auto moved = text && text->anchor ? text->anchor->keep() : std::nullopt)
+      capture(moved->layer, moved->property, std::move(moved->before), {})
+          .newValue = std::move(moved->now);
     phPropertyEdited(target);
     if (afterApply)
       afterApply(target);
@@ -205,6 +229,13 @@ void PhPropertyEditSession::apply(PhCommandServer *cs, PhObject *target,
   // matches what its layer proposed must stop being refitted to its media.
   if (PhReflectionArchive::valueEquals(read(target, name), value)) {
     applyDirect(target, name, value);
+    return;
+  }
+  if (cs && !_leavesLayers && PhTextAnchor::isFor(*target, name)) {
+    // How large it then is, is seen once it is there.
+    begin();
+    apply(cs, target, std::move(name), std::move(value), std::move(afterApply));
+    end(cs);
     return;
   }
   if (cs)

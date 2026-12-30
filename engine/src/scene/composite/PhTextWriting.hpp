@@ -1,5 +1,6 @@
 #pragma once
 
+#include "command/property/PhPropertyEditSession.hpp"
 #include "math/PhRect.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
@@ -14,8 +15,8 @@ class PhTextLayerComponent;
 // A person writes what a Text layer says: every letter is seen as it comes, and
 // all of it is one step to undo. That of a layer that has just been made is a
 // part of the making, and one that is left without any text goes again. It
-// grows from its upper left corner on, where a text that was there keeps its
-// place.
+// grows from its upper left corner on, and a text that was there from where
+// that begins (PhTextAnchor).
 //
 // All of it where the scene runs.
 class PH_API PhTextWriting {
@@ -40,5 +41,6 @@ private:
   std::string _layerId;
   std::string _before;
   bool _isNew = false;
+  PhPropertyEditSession _edit; // of one that was there
   size_t _step = 0; // where the history was after the one that made it
 };

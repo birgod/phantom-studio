@@ -297,6 +297,18 @@ set_target_properties(PhTextCounterTest PROPERTIES
 
 ph_gtest_discover_tests(PhTextCounterTest)
 
+add_executable(PhTextAnchorTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTextAnchorTest.cpp)
+
+target_link_libraries(PhTextAnchorTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhTextAnchorTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhTextAnchorTest)
+
 add_executable(PhTextPathTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTextPathTest.cpp)
 
 target_link_libraries(PhTextPathTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

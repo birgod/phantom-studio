@@ -2467,9 +2467,16 @@ void PhSceneRuntime::postPropertyEdits(uint64_t sessionId,
       return;
     }
 
+    // As in a snapshot, which has the texts and where they are.
+    const bool saysWhere =
+        std::ranges::any_of(edits, [](const PhScenePropertyEdit &edit) {
+          return dynamic_cast<const PhLayer *>(edit.target.get());
+        });
     PhCommandGroupScope group(commandServer, edits.size(), label);
     for (auto &edit : edits) {
       PhPropertyEditSession session;
+      if (saysWhere)
+        session.leaveLayers();
       session.apply(commandServer, edit.target.get(), std::move(edit.name),
                     std::move(edit.value));
     }

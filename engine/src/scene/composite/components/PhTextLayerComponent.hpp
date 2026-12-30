@@ -115,6 +115,9 @@ public:
 
   // Without the outline, which reaches past it.
   PhVector2f contentSize() const;
+  // Where it begins, in pixels from the lower left corner of that: on the side
+  // it is aligned to, in the middle of its first line.
+  PhVector2f beginning() const;
 
   // PhRef (not a bare shared_ptr) so reflection tags the property as a
   // resource reference (refType) for serialization and the inspector.
