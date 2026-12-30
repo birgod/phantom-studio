@@ -79,6 +79,30 @@ TEST(PhMeshLevelStore, WhatIsKeptIsReadAsItWas) {
   }
 }
 
+TEST(PhMeshLevelStore, ThePlacesOfALargeOneAreKeptToo) {
+  const auto sphere = PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 512, 128);
+  const auto levels = phMakeMeshLevels(*sphere);
+  ASSERT_FALSE(levels.empty());
+  ASSERT_FALSE(levels[0].regions.empty());
+  const std::string key = phMeshLevelsKey(*sphere);
+  phKeepMeshLevels(key, levels);
+  const auto read = phReadMeshLevels(key);
+  ASSERT_TRUE(read);
+  ASSERT_EQ(read->size(), levels.size());
+  EXPECT_TRUE((*read)[0].mesh->vertexData().empty());
+  EXPECT_EQ((*read)[0].mesh->vertexCount(), sphere->vertexCount());
+  EXPECT_NEAR(areaOf(*(*read)[1].mesh), areaOf(*levels[1].mesh), 1e-6);
+  for (size_t i = 0; i < levels.size(); ++i) {
+    EXPECT_EQ((*read)[i].mesh->indexCount(), levels[i].mesh->indexCount());
+    EXPECT_TRUE(std::ranges::equal(
+        (*read)[i].regions, levels[i].regions,
+        [](const PhMeshRegion &a, const PhMeshRegion &b) {
+          return a.place == b.place && a.subMesh == b.subMesh &&
+                 a.firstIndex == b.firstIndex && a.indexCount == b.indexCount;
+        }));
+  }
+}
+
 // So that it is not tried again each time.
 TEST(PhMeshLevelStore, ThatThereAreNoneIsKeptToo) {
   const auto cube = PhPrimitiveMesh3d::makeBoxGeometry();
@@ -108,7 +132,7 @@ TEST(PhMeshLevelStore, OneThatIsDamagedIsNotTaken) {
   const std::string key = phMeshLevelsKey(*sphere);
   phKeepMeshLevels(key, phMakeMeshLevels(*sphere));
   ASSERT_TRUE(phReadMeshLevels(key));
-  const std::string path = "cache://mesh-levels/v2/" + key;
+  const std::string path = "cache://mesh-levels/v3/" + key;
   std::string bytes;
   {
     PhFile file(path);

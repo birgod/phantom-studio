@@ -315,6 +315,97 @@ TEST_F(PhMeshDetail, APartOfAMeshLooksAsAllOfItDoes) {
   EXPECT_GE(cut, 3);
 }
 
+// What is far away in a large mesh is coarser than what is near in it.
+TEST_F(PhMeshDetail, EachPlaceOfALargeMeshIsAsCoarseAsItMayBe) {
+  // 262 thousand triangles, round a circle of 20 m that one stands on.
+  constexpr float kFar = 20.0f;
+  const auto wide = [&](size_t slots) {
+    auto geometry = PhPrimitiveMesh3d::makeTorusGeometry(kFar, 2.0f, 1024, 128);
+    // Rippled, or it would be coarse at once.
+    std::vector<PhMesh3d::Vertex> vertices(geometry->vertices().begin(),
+                                           geometry->vertices().end());
+    for (PhMesh3d::Vertex &vertex : vertices) {
+      const PhVector3f &at = vertex.position;
+      vertex.position = at + vertex.normal * (0.1f * std::sin(5.0f * at.x()) *
+                                              std::sin(5.0f * at.y() + 1.0f) *
+                                              std::sin(5.0f * at.z()));
+    }
+    geometry->setVertexData(
+        PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                    vertices.size() * sizeof(PhMesh3d::Vertex)),
+        static_cast<uint32_t>(vertices.size()));
+    const uint32_t count = geometry->indexCount();
+    geometry->clearSubMeshes();
+
+    const uint32_t each = count / 3 / static_cast<uint32_t>(slots) * 3;
+    for (uint32_t slot = 0; slots > 1 && slot < slots; ++slot)
+      geometry->addSubMesh({slot * each, each, 0, slot});
+    auto mesh = std::make_shared<PhMesh3dResource>();
+    mesh->setMeshFromOwner(std::move(geometry));
+    return mesh;
+  };
+  Stage stage;
+  PhNode3d *const things[] = {
+      stage.add(wide(1), {0.0f, -1.0f, 0.0f}, {1.0f, 1.0f, 1.0f},
+                PhColor(1.0f, 0.4f, 0.2f, 1.0f)),
+      stage.add(wide(2), {0.0f, 5.0f, 0.0f}, {1.0f, 1.0f, 1.0f},
+                PhColor(0.3f, 0.6f, 1.0f, 1.0f)),
+      stage.add(wide(1), {0.0f, 10.0f, 0.0f}, {1.0f, 1.0f, 1.0f},
+                PhColor(0.4f, 1.0f, 0.3f, 0.5f), true)};
+  auto *const two = things[1]->getComponent<PhMeshRendererComponent3d>();
+  two->setMaterialAt(1, two->getMaterialAt(0));
+  stage.eye->transform().setPosition({0.0f, 2.0f, -kFar - 1.0f});
+  stage.eye->transform().lookAt({3.0f, 3.0f, 0.0f});
+  auto *settings = PhSettingsServer::section<PhGpuSettings>();
+  settings->meshError = 1.0f;
+  // They are asked for though one stands within.
+  if (stage.picture().empty())
+    GTEST_SKIP() << "offscreen render unavailable";
+  waitForLevels();
+
+  for (const PhNode3d *thing : things) {
+    const auto &mesh = *thing->getComponent<PhMeshComponent3d>()->mesh();
+    const PhMatrix4f transform =
+        stage.camera->viewProjectionMatrix() * thing->worldMatrix();
+    const auto count = [&](float pixels, size_t &pieces) {
+      auto seen = mesh.piecesSeen(transform, stage.kSize, stage.kSize, pixels);
+      uint32_t indices = 0;
+      pieces = 0;
+      seen.each([&](const PhMesh3dResource::Piece &piece) {
+        const auto &subMeshes = piece.view.mesh().subMeshes();
+        const auto add = [&](uint32_t, uint32_t drawn) { indices += drawn; };
+        ++pieces;
+        if (subMeshes.empty())
+          piece.cut.each(0, 0, piece.view.mesh().indexCount(), add);
+        for (size_t i = 0; i < subMeshes.size(); ++i)
+          piece.cut.each(i, subMeshes[i].firstIndex, subMeshes[i].indexCount,
+                         add);
+      });
+      return indices;
+    };
+    size_t pieces = 0;
+    const uint32_t all = count(0.0f, pieces);
+    EXPECT_EQ(pieces, 1u);
+    EXPECT_LT(count(1.0f, pieces), all / 3);
+    EXPECT_GE(pieces, 2u);
+  }
+
+  const auto coarse = stage.picture();
+  settings->meshError = 0.0f;
+  const auto whole = stage.picture();
+  ASSERT_EQ(coarse.size(), whole.size());
+  double sum = 0.0;
+  size_t differ = 0;
+  for (size_t i = 0; i < whole.size(); ++i) {
+    const int off = std::abs(int(coarse[i]) - int(whole[i]));
+    sum += off;
+    differ += off > 40;
+  }
+  EXPECT_GT(sum, 0.0) << "it is not another mesh at all";
+  EXPECT_LT(sum / static_cast<double>(whole.size()), 1.0);
+  EXPECT_LT(differ, whole.size() / 400);
+}
+
 // What is behind walls is left out, and nobody sees that.
 TEST_F(PhMeshDetail, WhatIsBehindWallsIsNotMissed) {
   Stage stage;

@@ -107,6 +107,32 @@ public:
   View viewSeen(const PhMatrix4f &transform, float width, float height,
                 float pixels) const;
 
+  // Some of it, or all.
+  struct Piece {
+    View view;
+    PhMeshCut cut;
+  };
+  // The coarsest first.
+  struct Pieces {
+    Piece first;
+    std::vector<Piece> others;
+
+    // There is nothing to draw. Else none of them is that.
+    bool isNothing() const { return first.cut.isNothing(); }
+    template <typename Draw> void each(const Draw &draw) {
+      draw(first);
+      for (Piece &other : others)
+        draw(other);
+    }
+  };
+  // What to draw of it, for it to look as viewSeen()'s: only what may be in the
+  // picture (View::seen), and of a large one each place as coarse as that place
+  // may be. ⚠️ The same `transform`, size and `pixels` take the same ones, for
+  // all that is drawn of a view, whatever `occluders` leave out.
+  Pieces piecesSeen(const PhMatrix4f &transform, float width, float height,
+                    float pixels,
+                    const PhViewOccluders *occluders = nullptr) const;
+
   // Replace the geometry: a new one, with buffers of its own; one already in a
   // View stays as it was until its last holder lets it go.
   void setMesh(std::shared_ptr<PhMesh3d> mesh);

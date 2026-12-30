@@ -2,9 +2,13 @@
 #include <core/PhMeshLevels.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <random>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -157,7 +161,7 @@ TEST(PhMeshLevels, TwigsStayAsMuch) {
   const auto levels = phMakeMeshLevels(*bush);
   ASSERT_GE(levels.size(), 3u);
   EXPECT_LT(levels.back().mesh->indexCount(), bush->indexCount() / 50);
-  float before = 0.0f;
+  float before = -1.0f; // the first may be as it was, by place
   for (const PhMeshLevel &level : levels) {
     const auto vertices = level.mesh->vertices();
     const auto indices = indicesOf(*level.mesh);
@@ -210,6 +214,114 @@ TEST(PhMeshLevels, KeepsTheSlotsAndTheSecondTexCoords) {
                 PhVector2f(vertex.position.x(), vertex.position.y()));
     }
   }
+}
+
+// Where the triangles of each place are, there is no crack, whichever level it
+// is drawn from.
+TEST(PhMeshLevels, ThePlacesOfALargeOneFitEachOther) {
+  auto sphere = PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 512, 256);
+  ASSERT_GE(sphere->indexCount() / 3, PhPlacedMeshTriangles);
+  // Rippled, or it would be coarse at once.
+  std::vector<PhMesh3d::Vertex> vertices(sphere->vertices().begin(),
+                                         sphere->vertices().end());
+  for (PhMesh3d::Vertex &vertex : vertices) {
+    const PhVector3f &at = vertex.position;
+    vertex.position = at + vertex.normal * (0.01f * std::sin(40.0f * at.x()) *
+                                            std::sin(40.0f * at.y() + 1.0f) *
+                                            std::sin(40.0f * at.z()));
+  }
+  sphere->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                  vertices.size() * sizeof(PhMesh3d::Vertex)),
+      static_cast<uint32_t>(vertices.size()));
+  sphere->clearSubMeshes();
+  const uint32_t half = sphere->indexCount() / 6 * 3;
+  sphere->addSubMesh({0, half, 0, 1});
+  sphere->addSubMesh({half, sphere->indexCount() - half, 0, 0});
+  auto levels = phMakeMeshLevels(*sphere);
+  EXPECT_FALSE(levels.empty());
+  EXPECT_TRUE(levels.back().regions.empty()) << "far away it is one";
+  std::erase_if(levels,
+                [](const auto &level) { return level.regions.empty(); });
+  ASSERT_GE(levels.size(), 3u);
+
+  // Its own triangles come first, in another order.
+  EXPECT_EQ(levels[0].error, 0.0f);
+  EXPECT_EQ(levels[0].mesh->indexCount(), sphere->indexCount());
+  EXPECT_EQ(levels[0].mesh->vertexCount(), sphere->vertexCount());
+  EXPECT_TRUE(levels[0].mesh->vertexData().empty());
+  uint32_t places = 0;
+  for (const PhMeshLevel &level : levels) {
+    ASSERT_EQ(level.mesh->subMeshes().size(), 2u);
+    uint32_t next = 0;
+    for (const PhMeshRegion &region : level.regions) {
+      EXPECT_EQ(region.firstIndex, next);
+      next += region.indexCount;
+      places = std::max(places, region.place + 1);
+      const auto &in = level.mesh->subMeshes()[region.subMesh];
+      EXPECT_GE(region.firstIndex, in.firstIndex);
+      EXPECT_LE(next, in.firstIndex + in.indexCount);
+    }
+    EXPECT_EQ(next, level.mesh->indexCount());
+  }
+  ASSERT_GE(places, 8u);
+
+  // Each edge there and back as often. Where the sphere closes, two vertices
+  // are at nearly the same point.
+  std::mt19937 random(11);
+  for (int turn = 0; turn < 4; ++turn) {
+    using Point = std::array<int, 3>;
+    std::map<std::pair<Point, Point>, int> edges;
+    for (uint32_t place = 0; place < places; ++place) {
+      const PhMeshLevel &level = levels[random() % levels.size()];
+      const auto vertices =
+          (&level == &levels[0] ? *sphere : *level.mesh).vertices();
+      const auto indices = indicesOf(*level.mesh);
+      const auto at = [&](uint32_t index) {
+        const PhVector3f &p = vertices[indices[index]].position;
+        return Point{static_cast<int>(std::lround(p.x() * 1e5f)),
+                     static_cast<int>(std::lround(p.y() * 1e5f)),
+                     static_cast<int>(std::lround(p.z() * 1e5f))};
+      };
+      for (const PhMeshRegion &region : level.regions)
+        for (uint32_t i = 0; region.place == place && i < region.indexCount;
+             ++i) {
+          const Point from = at(region.firstIndex + i);
+          const Point to = at(region.firstIndex + i / 3 * 3 + (i + 1) % 3);
+          if (from < to)
+            ++edges[{from, to}];
+          else if (to < from)
+            --edges[{to, from}];
+        }
+    }
+    EXPECT_EQ(std::ranges::count_if(
+                  edges, [](const auto &edge) { return edge.second != 0; }),
+              0);
+  }
+}
+
+// So that nothing holds them back from being fewer.
+TEST(PhMeshLevels, ALeafIsInOnePlace) {
+  const auto tree = leaves(40000);
+  const auto levels = phMakeMeshLevels(*tree);
+  ASSERT_GE(levels.size(), 3u);
+  const auto indices = indicesOf(*levels[0].mesh);
+  std::vector<int> placeOf(40000, -1);
+  uint32_t places = 0;
+  for (const PhMeshRegion &region : levels[0].regions) {
+    places = std::max(places, region.place + 1);
+    for (uint32_t i = 0; i < region.indexCount; ++i) {
+      int &place = placeOf[indices[region.firstIndex + i] / 6];
+      ASSERT_TRUE(place < 0 || place == static_cast<int>(region.place));
+      place = static_cast<int>(region.place);
+    }
+  }
+  EXPECT_GE(places, 4u);
+  EXPECT_FALSE(levels[1].regions.empty());
+  EXPECT_LT(levels.back().mesh->indexCount(), tree->indexCount() / 50);
+  for (size_t i = 1; i < levels.size(); ++i)
+    EXPECT_NEAR(areaOf(*levels[i].mesh) / areaOf(*tree), 1.0, 0.2)
+        << levels[i].mesh->indexCount() / 3 << " triangles";
 }
 
 TEST(PhMeshLevels, NoneWhereThereIsNothingToGainOrNobodyWantsThem) {

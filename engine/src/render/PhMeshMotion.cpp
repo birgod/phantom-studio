@@ -333,7 +333,8 @@ void drawMotion(PhGpuCommandBuffer &commands,
                 const PhMesh3dResource::View &mesh, const PhMotionView &view,
                 const PhMatrix4f &model, const PhMatrix4f &previousModel,
                 const PhMeshPlacements *placements,
-                const PhPlacementTrack *track, PhGpuBuffer *previousVertices) {
+                const PhPlacementTrack *track, PhGpuBuffer *previousVertices,
+                const PhMeshCut &cut) {
   if (!mesh || mesh.mesh().topology() != PhMesh3d::Topology::Triangles)
     return;
   auto *vertices = mesh.vertexBuffer();
@@ -377,11 +378,18 @@ void drawMotion(PhGpuCommandBuffer &commands,
   commands.pushVertexUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));
   const auto &subMeshes = mesh.mesh().subMeshes();
+  const auto draw = [&](size_t subMesh, uint32_t firstIndex,
+                        uint32_t indexCount, int32_t vertexOffset) {
+    cut.each(subMesh, firstIndex, indexCount,
+             [&](uint32_t first, uint32_t indices) {
+               commands.drawIndexed(indices, count, first, vertexOffset, 0);
+             });
+  };
   if (subMeshes.empty())
-    commands.drawIndexed(mesh.mesh().indexCount(), count, 0, 0, 0);
-  for (const auto &sub : subMeshes)
-    commands.drawIndexed(sub.indexCount, count, sub.firstIndex,
-                         sub.vertexOffset, 0);
+    draw(0, 0, mesh.mesh().indexCount(), 0);
+  for (size_t i = 0; i < subMeshes.size(); ++i)
+    draw(i, subMeshes[i].firstIndex, subMeshes[i].indexCount,
+         subMeshes[i].vertexOffset);
 }
 
 } // namespace
@@ -390,9 +398,10 @@ void phDrawMeshMotion(PhGpuCommandBuffer &commands,
                       const PhMesh3dResource::View &mesh,
                       const PhMotionView &view, const PhMatrix4f &model,
                       const PhMatrix4f &previousModel,
-                      PhGpuBuffer *previousVertices) {
-  drawMotion(commands, mesh, view, model, previousModel, nullptr, nullptr,
-             previousVertices);
+                      PhGpuBuffer *previousVertices, const PhMeshCut &cut) {
+  if (!cut.isNothing())
+    drawMotion(commands, mesh, view, model, previousModel, nullptr, nullptr,
+               previousVertices, cut);
 }
 
 void phDrawMeshMotion(PhGpuCommandBuffer &commands,
@@ -401,5 +410,5 @@ void phDrawMeshMotion(PhGpuCommandBuffer &commands,
                       const PhMeshPlacements &placements,
                       const PhPlacementTrack &track) {
   drawMotion(commands, mesh, view, PhMatrix4f::Identity(),
-             PhMatrix4f::Identity(), &placements, &track, nullptr);
+             PhMatrix4f::Identity(), &placements, &track, nullptr, {});
 }

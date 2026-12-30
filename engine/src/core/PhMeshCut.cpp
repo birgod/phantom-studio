@@ -25,52 +25,48 @@ void take(PhAABB &box, const PhAABB &other) {
 
 } // namespace
 
+void PhMeshCutter::add(const PhMeshRegion &region, const PhMesh3d &mesh,
+                       std::span<const PhMesh3d::Vertex> vertices,
+                       uint32_t vertexOffset) {
+  const auto *indices =
+      reinterpret_cast<const uint32_t *>(mesh.indexData().data());
+  const uint32_t first = std::min(region.firstIndex, mesh.indexCount());
+  const uint32_t end =
+      first + std::min(region.indexCount, mesh.indexCount() - first);
+  for (uint32_t at = first, i = 0; at < end; at += kPart * 3, ++i) {
+    Part part{{}, region.subMesh, at, std::min(end - at, kPart * 3)};
+    for (uint32_t k = at; k < at + part.indexCount; ++k)
+      if (const uint32_t vertex = vertexOffset + indices[k];
+          vertex < vertices.size())
+        part.box.expand(vertices[vertex].position);
+    if (i % kBlock == 0)
+      _blocks.push_back({{}, 0, region.place});
+    take(_blocks.back().box, part.box);
+    take(_box, part.box);
+    _indexCount += part.indexCount;
+    _parts.push_back(part);
+    _blocks.back().end = static_cast<uint32_t>(_parts.size());
+  }
+}
+
 std::unique_ptr<const PhMeshCutter> PhMeshCutter::of(const PhMesh3d &mesh) {
   if (mesh.topology() != PhMesh3d::Topology::Triangles ||
       mesh.indexCount() < kFew * 3 || mesh.vertexData().empty() ||
       mesh.indexData().size() < size_t(mesh.indexCount()) * sizeof(uint32_t))
     return nullptr;
-  const auto vertices = mesh.vertices();
-  const auto *indices =
-      reinterpret_cast<const uint32_t *>(mesh.indexData().data());
   auto made = std::make_unique<PhMeshCutter>();
-  const auto add = [&](uint32_t subMesh, uint32_t first, uint32_t count,
-                       uint32_t offset) {
-    const uint32_t end =
-        first +
-        std::min(count, mesh.indexCount() - std::min(first, mesh.indexCount()));
-    for (uint32_t at = first; at < end; at += kPart * 3) {
-      Part &part = made->_parts.emplace_back();
-      part.subMesh = subMesh;
-      part.firstIndex = at;
-      part.indexCount = std::min(end - at, kPart * 3);
-      for (uint32_t i = at; i < at + part.indexCount; ++i)
-        if (const uint32_t vertex = offset + indices[i];
-            vertex < vertices.size())
-          part.box.expand(vertices[vertex].position);
-      made->_indexCount += part.indexCount;
-    }
-  };
   const auto &subMeshes = mesh.subMeshes();
   if (subMeshes.empty())
-    add(0, 0, mesh.indexCount(), 0);
-  for (size_t i = 0; i < subMeshes.size(); ++i)
-    add(static_cast<uint32_t>(i), subMeshes[i].firstIndex,
-        subMeshes[i].indexCount,
-        static_cast<uint32_t>(subMeshes[i].vertexOffset));
+    made->add({0, 0, 0, mesh.indexCount()}, mesh, mesh.vertices(), 0);
+  for (uint32_t i = 0; i < subMeshes.size(); ++i)
+    made->add({0, i, subMeshes[i].firstIndex, subMeshes[i].indexCount}, mesh,
+              mesh.vertices(),
+              static_cast<uint32_t>(subMeshes[i].vertexOffset));
 
   double across = 0.0;
-  for (size_t i = 0; i < made->_parts.size(); ++i) {
-    if (i % kBlock == 0)
-      made->_blocks.emplace_back();
-    Block &block = made->_blocks.back();
-    const PhAABB &box = made->_parts[i].box;
-    take(block.box, box);
-    take(made->_box, box);
-    block.end = static_cast<uint32_t>(i + 1);
-    if (box.isValid())
-      across += (box.max - box.min).norm();
-  }
+  for (const Part &part : made->_parts)
+    if (part.box.isValid())
+      across += (part.box.max - part.box.min).norm();
   if (!made->_box.isValid() ||
       across >
           0.5 * made->_parts.size() * (made->_box.max - made->_box.min).norm())
@@ -78,13 +74,34 @@ std::unique_ptr<const PhMeshCutter> PhMeshCutter::of(const PhMesh3d &mesh) {
   return made;
 }
 
+std::unique_ptr<const PhMeshCutter>
+PhMeshCutter::ofPlaces(const PhMesh3d &mesh,
+                       std::span<const PhMesh3d::Vertex> vertices,
+                       std::span<const PhMeshRegion> regions) {
+  if (mesh.indexData().size() < size_t(mesh.indexCount()) * sizeof(uint32_t))
+    return nullptr;
+  auto made = std::make_unique<PhMeshCutter>();
+  for (const PhMeshRegion &region : regions)
+    made->add(region, mesh, vertices, 0);
+  return made;
+}
+
+void PhMeshCutter::growPlaces(std::vector<PhAABB> &boxes) const {
+  for (const Block &block : _blocks) {
+    if (block.place >= boxes.size())
+      boxes.resize(block.place + 1);
+    take(boxes[block.place], block.box);
+  }
+}
 PhMeshCut PhMeshCutter::seen(const PhMatrix4f &transform,
-                             const PhViewOccluders *occluders) const {
+                             const PhViewOccluders *occluders,
+                             std::span<const uint8_t> levels,
+                             uint8_t level) const {
   PhMeshCut cut;
   const PhViewSides sides(transform);
   if (occluders && occluders->isEmpty())
     occluders = nullptr;
-  if (!occluders && sides.showsAll(_box))
+  if (levels.empty() && !occluders && sides.showsAll(_box))
     return cut;
   const auto mayShow = [&](const PhAABB &box) {
     return sides.mayShow(box) &&
@@ -93,14 +110,17 @@ PhMeshCut PhMeshCutter::seen(const PhMatrix4f &transform,
   cut._isWhole = false;
   uint32_t drawn = 0;
   uint32_t first = 0;
+  bool isAlone = false; // what is before it is drawn from another level
   for (const Block &block : _blocks) {
-    if (mayShow(block.box)) {
+    if (!levels.empty() && levels[block.place] != level) {
+      isAlone = true;
+    } else if (mayShow(block.box)) {
       const bool all = !occluders && sides.showsAll(block.box);
       for (uint32_t i = first; i < block.end; ++i) {
         const Part &part = _parts[i];
         if (!all && !mayShow(part.box))
           continue;
-        if (!cut._runs.empty()) {
+        if (!cut._runs.empty() && !isAlone) {
           PhMeshCut::Run &last = cut._runs.back();
           const uint32_t end = last.firstIndex + last.indexCount;
           if (last.subMesh == part.subMesh && part.firstIndex >= end &&
@@ -111,6 +131,7 @@ PhMeshCut PhMeshCutter::seen(const PhMatrix4f &transform,
             continue;
           }
         }
+        isAlone = false;
         cut._runs.push_back({part.subMesh, part.firstIndex, part.indexCount});
         drawn += part.indexCount;
       }
@@ -118,7 +139,7 @@ PhMeshCut PhMeshCutter::seen(const PhMatrix4f &transform,
     first = block.end;
   }
   // Nearly all of it is drawn sooner together with others.
-  if (drawn > _indexCount / 10 * 9)
+  if (levels.empty() && drawn > _indexCount / 10 * 9)
     cut = {};
   return cut;
 }

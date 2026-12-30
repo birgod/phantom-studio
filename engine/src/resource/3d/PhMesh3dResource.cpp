@@ -6,11 +6,13 @@
 #include "core/PhMesh3d.hpp"
 #include "core/PhMeshLevels.hpp"
 #include "core/PhMeshRays.hpp"
+#include "core/PhViewOccluders.hpp"
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "math/PhAABB.hpp"
+#include "math/PhViewSides.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/PhResourceContainer.hpp"
 #include "resource/PhResourceServer.hpp"
@@ -30,9 +32,9 @@ struct PhMesh3dResource::Geometry {
   bool gpuWritable = false;
 
   std::mutex gpuMutex;
-  std::unique_ptr<PhGpuBuffer> vertexBuffer;
+  std::shared_ptr<PhGpuBuffer> vertexBuffer;
   std::unique_ptr<PhGpuBuffer> indexBuffer;
-  std::unique_ptr<PhGpuBuffer> secondTexCoordBuffer;
+  std::shared_ptr<PhGpuBuffer> secondTexCoordBuffer;
   std::atomic<bool> gpuReady{false};
 
   // Coarser ones to be drawn in its place, the finest first; there once
@@ -42,6 +44,12 @@ struct PhMesh3dResource::Geometry {
     float error = 0.0f;
   };
   std::vector<Level> levels;
+  // Of a large one: its own triangles sorted by place, on its own vertices,
+  // where each place is, and how many of the levels, from the first, have them
+  // too.
+  std::shared_ptr<Geometry> sorted;
+  std::vector<PhAABB> places;
+  size_t placed = 0;
   std::atomic<bool> hasLevels{false};
   std::atomic<bool> isAskedForLevels{false};
   // It is one of those: nothing reads it but the GPU, unless it is small.
@@ -76,19 +84,13 @@ struct PhMesh3dResource::Geometry {
     size_t sum = mesh->vertexData().size() + mesh->indexData().size() +
                  mesh->secondTexCoords().size() * sizeof(PhVector2f) +
                  raysBytes + (parts ? parts->bytes() : 0);
-    if (hasLevels)
+    if (hasLevels) {
       for (const Level &level : levels)
         sum += level.geometry->bytes();
+      if (sorted)
+        sum += sorted->bytes();
+    }
     return sum;
-  }
-
-  ~Geometry() {
-    if (vertexBuffer)
-      vertexBuffer->destroy();
-    if (indexBuffer)
-      indexBuffer->destroy();
-    if (secondTexCoordBuffer)
-      secondTexCoordBuffer->destroy();
   }
 
   // Made on first ask, on the thread that asks (small, and a View keeps them).
@@ -99,13 +101,40 @@ struct PhMesh3dResource::Geometry {
     if (gpuReady)
       return true;
     auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    if (!gs || !gs->device() || !makeVertices(*gs->device()) ||
+        !makeIndices(*gs->device()))
+      return false;
+    gpuReady = true;
+    if (isLevel && mesh->indexCount() > kMostOccluding * 3) {
+      mesh->setVertexData({}, mesh->vertexCount());
+      mesh->setIndexData({}, mesh->indexCount());
+    }
+    return true;
+  }
+
+  // The same, of one that has only indices, on `other`'s vertices. ⚠️ `other`
+  // gets no indices by it: where that one is not drawn itself, it needs none.
+  bool prepareOn(Geometry &other) {
+    if (gpuReady)
+      return true;
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
     if (!gs || !gs->device())
       return false;
-    auto *device = gs->device();
+    {
+      const std::scoped_lock lock(gpuMutex, other.gpuMutex);
+      if (!other.makeVertices(*gs->device()))
+        return false;
+      vertexBuffer = other.vertexBuffer;
+      secondTexCoordBuffer = other.secondTexCoordBuffer;
+    }
+    return prepare();
+  }
+
+  // With the lock.
+  bool makeVertices(PhGpuDevice &device) {
     const PhByteArray &vertexData = mesh->vertexData();
-    const PhByteArray &indexData = mesh->indexData();
     if (!vertexData.empty() && !vertexBuffer) {
-      auto buffer = device->newBuffer();
+      auto buffer = device.newBuffer();
       buffer->setType(PhGpuBufferType::Vertex);
       buffer->setUsage(PhGpuBufferUsage::Static);
       buffer->setComputeWritable(gpuWritable);
@@ -116,21 +145,12 @@ struct PhMesh3dResource::Geometry {
       buffer->update(vertexData, 0);
       vertexBuffer = std::move(buffer);
     }
-    if (!indexData.empty() && !indexBuffer) {
-      auto buffer = device->newBuffer();
-      buffer->setType(PhGpuBufferType::Index);
-      buffer->setUsage(PhGpuBufferUsage::Static);
-      buffer->setSize(indexData.size());
-      if (!buffer->create())
-        return false;
-      buffer->update(indexData, 0);
-      indexBuffer = std::move(buffer);
-    }
+
     if (mesh->hasSecondTexCoords() && !secondTexCoordBuffer) {
       const auto &all = mesh->secondTexCoords();
       const PhByteArray data(reinterpret_cast<const uint8_t *>(all.data()),
                              all.size() * sizeof(all[0]));
-      auto buffer = device->newBuffer();
+      auto buffer = device.newBuffer();
       buffer->setType(PhGpuBufferType::Vertex);
       buffer->setUsage(PhGpuBufferUsage::Static);
       buffer->setSize(data.size());
@@ -139,10 +159,19 @@ struct PhMesh3dResource::Geometry {
       buffer->update(data, 0);
       secondTexCoordBuffer = std::move(buffer);
     }
-    gpuReady = true;
-    if (isLevel && mesh->indexCount() > kMostOccluding * 3) {
-      mesh->setVertexData({}, mesh->vertexCount());
-      mesh->setIndexData({}, mesh->indexCount());
+    return true;
+  }
+  bool makeIndices(PhGpuDevice &device) {
+    const PhByteArray &indexData = mesh->indexData();
+    if (!indexData.empty() && !indexBuffer) {
+      auto buffer = device.newBuffer();
+      buffer->setType(PhGpuBufferType::Index);
+      buffer->setUsage(PhGpuBufferUsage::Static);
+      buffer->setSize(indexData.size());
+      if (!buffer->create())
+        return false;
+      buffer->update(indexData, 0);
+      indexBuffer = std::move(buffer);
     }
     return true;
   }
@@ -159,10 +188,38 @@ struct PhMesh3dResource::Geometry {
       auto own = std::make_shared<Geometry>();
       own->mesh = std::move(level.mesh);
       own->isLevel = true;
-      own->parts = PhMeshCutter::of(*own->mesh);
+      const bool isSorted = own->mesh->vertexData().empty();
+      if (level.regions.empty()) {
+        own->parts = PhMeshCutter::of(*own->mesh);
+      } else {
+        own->parts = PhMeshCutter::ofPlaces(
+            *own->mesh, (isSorted ? mesh : own->mesh)->vertices(),
+            level.regions);
+        if (own->parts)
+          own->parts->growPlaces(places);
+      }
+      if (isSorted) {
+        sorted = std::move(own);
+        continue;
+      }
+      if (!level.regions.empty())
+        placed = levels.size() + 1;
       levels.push_back({std::move(own), level.error});
     }
+    // One level is for all of it.
+    if (placed == 0)
+      sorted.reset();
     hasLevels = true;
+  }
+
+  // The coarsest of the first `count` levels that is off by no more than that;
+  // 0 for none, else one more than which.
+  size_t levelFor(float error, size_t count) const {
+    size_t found = 0;
+    for (size_t i = 0; i < count; ++i)
+      if (levels[i].error <= error)
+        found = i + 1;
+    return found;
   }
 
   // Those made before, while only the caller has this: a large scene is not
@@ -212,6 +269,42 @@ struct PhMesh3dResource::Impl {
     return current;
   }
 };
+
+namespace {
+
+// How much a thing may be off by, in its own units, to be off by no more than
+// `pixels` of a picture that big, by `transform`.
+class Allowed {
+public:
+  Allowed(const PhMatrix4f &transform, float width, float height, float pixels)
+      : _ahead(transform(3, 0), transform(3, 1), transform(3, 2)),
+        _offset(transform(3, 3)) {
+    // Across the picture by the longer way.
+    const PhVector3f x(transform(0, 0), transform(0, 1), transform(0, 2));
+    const PhVector3f y(transform(1, 0), transform(1, 1), transform(1, 2));
+    const float across =
+        std::max(x.length() * width, y.length() * height) * 0.5f;
+    _scale = across > 0.0f && pixels > 0.0f ? pixels / across : 0.0f;
+  }
+
+  // Anywhere in `box`, which is as where it is nearest; 0 where it reaches
+  // behind the eye.
+  float in(const PhAABB &box) const {
+    const PhVector3f center = (box.min + box.max) * 0.5f;
+    const PhVector3f half = (box.max - box.min) * 0.5f;
+    const float nearest =
+        _ahead.dot(center) + _offset - std::abs(_ahead.x()) * half.x() -
+        std::abs(_ahead.y()) * half.y() - std::abs(_ahead.z()) * half.z();
+    return nearest > 0.0f ? nearest * _scale : 0.0f;
+  }
+
+private:
+  PhVector3f _ahead;
+  float _offset = 0.0f;
+  float _scale = 0.0f;
+};
+
+} // namespace
 
 PhMesh3dResource::View::operator bool() const { return _geometry != nullptr; }
 
@@ -278,9 +371,12 @@ PhGpuBuffer *PhMesh3dResource::View::indexBuffer() const {
 }
 
 PhGpuBuffer *PhMesh3dResource::View::secondTexCoordBuffer() const {
-  if (!_geometry || !_geometry->mesh->hasSecondTexCoords())
+  if (!_geometry)
     return nullptr;
-  _geometry->prepare();
+  if (_geometry->mesh->hasSecondTexCoords())
+    _geometry->prepare();
+  else if (!_geometry->gpuReady)
+    return nullptr;
   return _geometry->secondTexCoordBuffer.get();
 }
 
@@ -343,32 +439,89 @@ PhMesh3dResource::View PhMesh3dResource::viewSeen(const PhMatrix4f &transform,
   const PhAABB &bounds = geometry->mesh->localBounds();
   if (!bounds.isValid())
     return whole;
-  // As large as it gets anywhere in it: across the picture by the longer way,
-  // where it is nearest.
-  const PhVector3f center = (bounds.min + bounds.max) * 0.5f;
-  const PhVector3f half = (bounds.max - bounds.min) * 0.5f;
-  const PhVector3f x(transform(0, 0), transform(0, 1), transform(0, 2));
-  const PhVector3f y(transform(1, 0), transform(1, 1), transform(1, 2));
-  const PhVector3f w(transform(3, 0), transform(3, 1), transform(3, 2));
-  const float nearest = w.dot(center) + transform(3, 3) -
-                        std::abs(w.x()) * half.x() -
-                        std::abs(w.y()) * half.y() - std::abs(w.z()) * half.z();
-  const float across = std::max(x.length() * width, y.length() * height) * 0.5f;
-  if (!(nearest > 0.0f) || !(across > 0.0f))
-    return whole;
-  const float error = pixels * nearest / across;
-
+  const float error = Allowed(transform, width, height, pixels).in(bounds);
   if (!geometry->hasLevels) {
-    // Not for one whose triangles are still some pixels each.
-    const float size = 2.0f * half.length() / (nearest / across);
-    if (geometry->mesh->indexCount() / 3 > size * size / 8.0f)
+    // Not for one whose triangles are still some pixels each, unless some of it
+    // may be far away though it is near.
+    const float triangles =
+        static_cast<float>(geometry->mesh->indexCount()) / 3;
+    const float size = (bounds.max - bounds.min).length() * pixels / error;
+    if (triangles >= PhPlacedMeshTriangles || triangles > size * size / 8.0f)
       Geometry::makeLevels(geometry);
     return whole;
   }
-  for (const auto &level : geometry->levels)
-    if (level.error <= error)
-      whole._geometry = level.geometry;
+  if (const size_t level = geometry->levelFor(error, geometry->levels.size()))
+    whole._geometry = geometry->levels[level - 1].geometry;
   return whole;
+}
+
+PhMesh3dResource::Pieces
+PhMesh3dResource::piecesSeen(const PhMatrix4f &transform, float width,
+                             float height, float pixels,
+                             const PhViewOccluders *occluders) const {
+  const std::shared_ptr<Geometry> geometry = _impl->geometry();
+  View whole = viewSeen(transform, width, height, pixels);
+  // Which level that is: past those with places, or so coarse that it hides
+  // others (kMostOccluding) and is to be the same as there, it is for all.
+  const auto isPlaced = [&] {
+    if (!(pixels > 0.0f) || !geometry->hasLevels || !geometry->sorted)
+      return false;
+    if (whole._geometry == geometry)
+      return true;
+    if (whole.mesh().indexCount() <= kMostOccluding * 3)
+      return false;
+    for (size_t i = 0; i < geometry->placed; ++i)
+      if (whole._geometry == geometry->levels[i].geometry)
+        return true;
+    return false;
+  };
+  if (!isPlaced()) {
+    PhMeshCut cut = whole.seen(transform, occluders);
+    return {{std::move(whole), std::move(cut)}, {}};
+  }
+
+  constexpr uint8_t kNone = 0xff;
+  const PhViewSides sides(transform);
+  const Allowed allowed(transform, width, height, pixels);
+  if (occluders && occluders->isEmpty())
+    occluders = nullptr;
+  thread_local std::vector<uint8_t> levels;
+  levels.assign(geometry->places.size(), kNone);
+  uint8_t finest = kNone, coarsest = 0;
+  for (size_t i = 0; i < levels.size(); ++i) {
+    const PhAABB &box = geometry->places[i];
+    if (!sides.mayShow(box) ||
+        (occluders && occluders->isBehind(box, transform)))
+      continue;
+    levels[i] = static_cast<uint8_t>(
+        geometry->levelFor(allowed.in(box), geometry->placed));
+    finest = std::min(finest, levels[i]);
+    coarsest = std::max(coarsest, levels[i]);
+  }
+  Pieces pieces{{std::move(whole), PhMeshCut::nothing()}, {}};
+  // The furthest first, which are the coarsest: what is seen through is drawn
+  // over what was there before.
+  for (size_t level = coarsest + size_t{1}; level-- > finest;) {
+    View view;
+    view._geometry =
+        level > 0 ? geometry->levels[level - 1].geometry : geometry->sorted;
+    if (level == 0)
+      geometry->sorted->prepareOn(*geometry);
+    const PhMeshCutter *const parts = view._geometry->parts.get();
+    if (!parts)
+      continue;
+    PhMeshCut cut = finest == coarsest
+                        ? parts->seen(transform, occluders)
+                        : parts->seen(transform, occluders, levels,
+                                      static_cast<uint8_t>(level));
+    if (cut.isNothing())
+      continue;
+    if (pieces.isNothing())
+      pieces.first = {std::move(view), std::move(cut)};
+    else
+      pieces.others.push_back({std::move(view), std::move(cut)});
+  }
+  return pieces;
 }
 
 PhMeshRayHit PhMesh3dResource::raycast(const PhVector3f &origin,

@@ -102,7 +102,8 @@ PH_API void phDrawMeshMotion(PhGpuCommandBuffer &commands,
                              const PhMesh3dResource::View &mesh,
                              const PhMotionView &view, const PhMatrix4f &model,
                              const PhMatrix4f &previousModel,
-                             PhGpuBuffer *previousVertices = nullptr);
+                             PhGpuBuffer *previousVertices = nullptr,
+                             const PhMeshCut &cut = {});
 // All the copies `placements` says at once.
 PH_API void phDrawMeshMotion(PhGpuCommandBuffer &commands,
                              const PhMesh3dResource::View &mesh,

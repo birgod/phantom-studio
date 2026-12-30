@@ -1499,6 +1499,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       alone.width = viewport.w;
       alone.height = viewport.h;
       alone.meshError = context.meshError;
+      alone.cutsMeshes = true;
       alone.cameraPosition = view.cameraPosition;
       alone.fog = context.fog;
       alone.sceneDepth = context.sceneDepth;

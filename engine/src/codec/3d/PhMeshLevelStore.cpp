@@ -89,7 +89,7 @@ private:
 const PhDiskCache &cache() {
   // ⚠️ Another number once phMakeMeshLevels makes others of a mesh, or a file is
   // written another way: what is kept is taken for what it would make.
-  static const PhDiskCache kept("cache://mesh-levels/v2", uintmax_t{2} << 30);
+  static const PhDiskCache kept("cache://mesh-levels/v3", uintmax_t{2} << 30);
   return kept;
 }
 
@@ -127,10 +127,15 @@ phReadMeshLevels(const std::string &key) {
     const auto parts = reader.number<uint32_t>();
     for (uint32_t part = 0; part < parts && reader.isWhole; ++part)
       level.mesh->addSubMesh(reader.number<PhMesh3d::PhSubMesh3d>());
+    const auto regions = reader.number<uint32_t>();
+    for (uint32_t region = 0; region < regions && reader.isWhole; ++region)
+      level.regions.push_back(reader.number<PhMeshRegion>());
+    const auto stored = reader.number<uint32_t>();
     if (!reader.isWhole)
       return std::nullopt;
-    PhByteArray vertices(vertexCount * sizeof(PhMesh3d::Vertex));
-    reader.vertices(vertices.data(), vertexCount, sizeof(PhMesh3d::Vertex));
+    PhByteArray vertices(stored * sizeof(PhMesh3d::Vertex));
+    if (stored > 0)
+      reader.vertices(vertices.data(), stored, sizeof(PhMesh3d::Vertex));
     PhByteArray indices(indexCount * sizeof(uint32_t));
     reader.indices(reinterpret_cast<uint32_t *>(indices.data()), indexCount);
     level.mesh->setVertexData(std::move(vertices), vertexCount);
@@ -161,8 +166,15 @@ void phKeepMeshLevels(const std::string &key,
     writer.number(static_cast<uint32_t>(mesh.subMeshes().size()));
     for (const PhMesh3d::PhSubMesh3d &part : mesh.subMeshes())
       writer.number(part);
-    writer.vertices(mesh.vertexData().data(), mesh.vertexCount(),
-                    sizeof(PhMesh3d::Vertex));
+    writer.number(static_cast<uint32_t>(level.regions.size()));
+    for (const PhMeshRegion &region : level.regions)
+      writer.number(region);
+    // None where they are the mesh's own.
+    const uint32_t stored = mesh.vertexData().empty() ? 0 : mesh.vertexCount();
+    writer.number(stored);
+    if (stored > 0)
+      writer.vertices(mesh.vertexData().data(), stored,
+                      sizeof(PhMesh3d::Vertex));
     writer.indices(reinterpret_cast<const uint32_t *>(mesh.indexData().data()),
                    mesh.indexCount(), mesh.vertexCount());
     if (mesh.hasSecondTexCoords())
