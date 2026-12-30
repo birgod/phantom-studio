@@ -37,6 +37,7 @@
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/components/PhBloomComponent3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/3d/components/PhEnvironmentComponent3d.hpp"
 #include "scene/3d/components/PhFieldEmitterComponent3d.hpp"
@@ -400,6 +401,72 @@ TEST_F(PhMovieRenderTest, APartIsWhatTheWholeHasThere) {
   ASSERT_EQ(codec->written.frames.size(), 6u);
   for (size_t i = 0; i < 6; ++i)
     EXPECT_EQ(codec->written.frames[i], whole[15 + i]) << i;
+}
+
+// A card that shines on the floor it stands on.
+std::shared_ptr<PhScene3d> litRoom() {
+  auto room = std::make_shared<PhScene3d>();
+  room->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  room->setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  const auto add = [&](const char *name, const PhVector3f &at) {
+    auto *node = room->rootNode()->createChild(name);
+    node->transform().setPosition(at);
+    return node;
+  };
+  auto *eye = add("Eye", {0.0f, 1.6f, -5.0f});
+  eye->transform().lookAt(PhVector3f(0.0f, 0.4f, 0.0f));
+  eye->addComponent(std::make_shared<PhCameraComponent3d>());
+  // Without any lamp a scene is given one.
+  auto lamp = std::make_shared<PhLightComponent3d>();
+  lamp->setIntensity(0.0f);
+  add("Lamp", {})->addComponent(lamp);
+  const auto box = [&](const char *name, const PhVector3f &sides,
+                       const PhVector3f &at,
+                       std::shared_ptr<PhMaterial3dResource> look) {
+    auto *node = add(name, at);
+    auto shape = std::make_shared<PhMeshComponent3d>();
+    shape->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeBoxGeometry(sides.x(), sides.y(), sides.z()))));
+    node->addComponent(shape);
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, std::move(look));
+    node->addComponent(renderer);
+  };
+  auto shining = std::make_shared<PhUnlitMaterial3dResource>();
+  shining->setBaseColor(PhColor(4.0f, 4.0f, 4.0f, 1.0f));
+  box("Card", {2.4f, 1.6f, 0.5f}, {0.0f, 0.8f, 0.25f}, shining);
+  auto gray = std::make_shared<PhPbrMaterial3dResource>();
+  gray->setBaseColor(PhColor(0.8f, 0.8f, 0.8f, 1.0f));
+  box("Floor", {30.0f, 1.0f, 30.0f}, {0.0f, -0.5f, 0.0f}, gray);
+  return room;
+}
+
+// At some sizes the smallest picture a glow is made of takes less memory than
+// what is kept apart from a buffer, and it was given the same.
+TEST_F(PhMovieRenderTest, AGlowIsThereAtAnySize) {
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  auto room = litRoom();
+  room->rootNode()->createChild("Glow")->addComponent(
+      std::make_shared<PhBloomComponent3d>());
+  ASSERT_TRUE(scenes.registerScene("scenes/lit.scene", room));
+  settings.scenes = {"scenes/lit.scene"};
+  settings.duration = 0.2;
+  for (const auto &[width, height] :
+       {std::pair{64, 64}, {128, 128}, {640, 640}, {960, 540}, {1280, 720}}) {
+    SCOPED_TRACE(std::format("{}x{}", width, height));
+    settings.width = width;
+    settings.height = height;
+    const PhDiagnostic result = phRenderMovie(settings);
+    ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+    const auto &frames = codec->written.frames;
+    ASSERT_EQ(frames.size(), 6u);
+    EXPECT_GT(brightPixels(frames[0]), width * height / 20);
+    for (size_t i = 1; i < frames.size(); ++i)
+      EXPECT_NEAR(brightPixels(frames[i]), brightPixels(frames[0]),
+                  width * height / 50)
+          << i;
+  }
+  scenes.unregisterScene("scenes/lit.scene");
 }
 
 TEST_F(PhMovieRenderTest, ASoundIsOnItsSample) {

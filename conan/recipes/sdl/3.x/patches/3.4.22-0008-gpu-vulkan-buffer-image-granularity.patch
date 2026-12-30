@@ -1,0 +1,56 @@
+--- a/src/gpu/vulkan/SDL_gpu_vulkan.c
++++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
+@@ -2028,7 +2028,7 @@
+     VulkanMemoryFreeRegion *selectedRegion;
+     VulkanMemoryUsedRegion *usedRegion;
+ 
+-    VkDeviceSize requiredSize, allocationSize;
++    VkDeviceSize requiredSize, allocationSize, alignment;
+     VkDeviceSize alignedOffset = 0;
+     VkDeviceSize newRegionSize, newRegionOffset;
+     Uint8 isHostVisible, smallAllocation, allocationResult;
+@@ -2040,6 +2040,17 @@
+ 
+     allocator = &renderer->memoryAllocator->subAllocators[memoryTypeIndex];
+     requiredSize = memoryRequirements->size;
++    alignment = memoryRequirements->alignment;
++    if (!dedicated) {
++        /* Buffers and images are placed side by side in one allocation, and
++         * within a page of bufferImageGranularity they must not be: writes to
++         * one would go into the other. So nothing shares its pages. */
++        const VkDeviceSize granularity = renderer->physicalDeviceProperties.properties.limits.bufferImageGranularity;
++        if (granularity > alignment) {
++            alignment = granularity;
++        }
++        requiredSize = VULKAN_INTERNAL_NextHighestAlignment(requiredSize, alignment);
++    }
+     smallAllocation = requiredSize <= SMALL_ALLOCATION_THRESHOLD;
+ 
+     if ((buffer == VK_NULL_HANDLE && image == VK_NULL_HANDLE) ||
+@@ -2072,7 +2083,7 @@
+ 
+             alignedOffset = VULKAN_INTERNAL_NextHighestAlignment(
+                 region->offset,
+-                memoryRequirements->alignment);
++                alignment);
+ 
+             if (alignedOffset + requiredSize <= region->offset + region->size) {
+                 selectedRegion = region;
+@@ -2091,7 +2102,7 @@
+                 requiredSize + (alignedOffset - region->offset),
+                 alignedOffset,
+                 resourceSize,
+-                memoryRequirements->alignment);
++                alignment);
+ 
+             usedRegion->isBuffer = buffer != VK_NULL_HANDLE;
+ 
+@@ -2181,7 +2192,7 @@
+         requiredSize,
+         0,
+         resourceSize,
+-        memoryRequirements->alignment);
++        alignment);
+ 
+     usedRegion->isBuffer = buffer != VK_NULL_HANDLE;
+ 
