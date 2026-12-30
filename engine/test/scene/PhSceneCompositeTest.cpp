@@ -1118,6 +1118,37 @@ TEST(PhLayerTest, ReparentToDifferentRunningSceneRestartsSubtree) {
   EXPECT_TRUE(node->isStarted());
 }
 
+TEST(PhSceneCompositeTest, AFittedViewStaysSoInAnotherSize) {
+  PhSceneComposite scene;
+  auto *canvas = scene.rootLayer()->createChild("Canvas");
+  canvas->setSize({1920.0f, 1080.0f});
+  canvas->setPosition({100.0f, 50.0f});
+  canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
+  const auto isAllSeen = [&](float width, float height) {
+    const auto bounds = scene.canvasesBounds();
+    const auto low = scene.worldToViewport(bounds->min());
+    const auto high = scene.worldToViewport(bounds->max());
+    EXPECT_NEAR((low.x() + high.x()) / 2.0f, width / 2.0f, 0.1f);
+    EXPECT_NEAR((low.y() + high.y()) / 2.0f, height / 2.0f, 0.1f);
+    return low.x() > 0.0f && high.x() < width && high.y() > 0.0f &&
+           low.y() < height;
+  };
+  scene.dispatchEvent(PhViewportResizeEvent{.width = 1100, .height = 680});
+  EXPECT_FALSE(scene.isViewFitted());
+  scene.fitView();
+  EXPECT_TRUE(isAllSeen(1100.0f, 680.0f));
+  scene.dispatchEvent(PhViewportResizeEvent{.width = 730, .height = 430});
+  EXPECT_TRUE(isAllSeen(730.0f, 430.0f));
+  EXPECT_TRUE(scene.isViewFitted());
+
+  // One that was moved is left as it is.
+  const float zoom = scene.viewZoom();
+  scene.setViewOffset(20.0f, 10.0f);
+  EXPECT_FALSE(scene.isViewFitted());
+  scene.dispatchEvent(PhViewportResizeEvent{.width = 1100, .height = 680});
+  EXPECT_FLOAT_EQ(scene.viewZoom(), zoom);
+  EXPECT_FLOAT_EQ(scene.viewOffsetX(), 20.0f);
+}
 TEST(PhSceneCompositeTest, RemoveNodeSafeStopsAndUnloadsRemovedSubtree) {
   PhSceneComposite scene;
   auto nodeOwned = std::make_unique<PhLayer>("Removed");

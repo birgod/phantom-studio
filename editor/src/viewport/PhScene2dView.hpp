@@ -38,6 +38,8 @@ public:
 
   float viewScale() const { return _viewScale; }
   QPointF viewCenter() const { return _viewCenter; }
+  // Whether all of the scene is kept in view (PhScene2d::fitView).
+  bool isViewFitted() const { return _isViewFitted; }
   int gizmoMode() const { return _gizmoMode; }
   void setGizmoMode(int mode);
 
@@ -102,6 +104,7 @@ private:
   bool _pendingViewFit = false;
   float _viewScale = 100.0f;
   QPointF _viewCenter{0.0, 0.0};
+  bool _isViewFitted = false;
   std::vector<std::string> _selectedIds;
   std::string _activeId;
   bool _clickPending = false;

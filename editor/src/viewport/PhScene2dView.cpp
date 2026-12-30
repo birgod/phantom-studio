@@ -157,14 +157,17 @@ void PhScene2dView::refreshViewState(bool notify) {
       return;
     const float scale = s->viewScale();
     const PhVector2f c = s->viewCenter();
+    const bool isFitted = s->isViewFitted();
     QMetaObject::invokeMethod(
         view,
-        [view, sceneId, notify, scale, c] {
+        [view, sceneId, notify, scale, c, isFitted] {
           if (!view || view->baseSceneId() != sceneId)
             return;
           const QPointF center(c.x(), c.y());
-          const bool changed =
-              view->_viewScale != scale || view->_viewCenter != center;
+          const bool changed = view->_viewScale != scale ||
+                               view->_viewCenter != center ||
+                               view->_isViewFitted != isFitted;
+          view->_isViewFitted = isFitted;
           view->_viewScale = scale;
           view->_viewCenter = center;
           if (notify || changed)

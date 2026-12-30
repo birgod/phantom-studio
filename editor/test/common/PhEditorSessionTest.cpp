@@ -79,6 +79,7 @@ TEST_F(PhEditorSessionTest, ScenesAreKeptByWhereTheyAreInTheProject) {
   PhSceneViewState view;
   view.scene = show;
   view.kind = "composite";
+  view.fitted = true;
   session.scenes.views = {view};
   ASSERT_TRUE(PhEditorSessionBackend::save(session, sessionPath()));
 
@@ -93,6 +94,7 @@ TEST_F(PhEditorSessionTest, ScenesAreKeptByWhereTheyAreInTheProject) {
   EXPECT_EQ(loaded.scenes.active, show);
   ASSERT_EQ(loaded.scenes.views.size(), 1u);
   EXPECT_EQ(loaded.scenes.views[0].scene, show);
+  EXPECT_TRUE(loaded.scenes.views[0].fitted);
 }
 
 TEST_F(PhEditorSessionTest, AProjectMovedElsewhereStillOpensItsScenes) {

@@ -17,6 +17,8 @@ struct PhSceneViewState {
   std::array<float, 3> target{{0.0f, 0.0f, 0.0f}};
   std::array<float, 2> offset{{0.0f, 0.0f}};
   float zoom = 1.0f;
+  // All of a "composite" or "2d" is seen, in whatever room there is.
+  bool fitted = false;
   bool orthographic = false;
 };
 

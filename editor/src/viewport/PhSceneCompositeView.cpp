@@ -704,29 +704,11 @@ float PhSceneCompositeView::viewZoom() const { return _viewZoom; }
 QPointF PhSceneCompositeView::viewOffset() const { return _viewOffset; }
 
 void PhSceneCompositeView::resetView() {
-  const std::string sceneId = baseSceneId();
-  QPointer<PhSceneCompositeView> view(this);
-  postSceneTask([view, sceneId](PhScene &scene) {
-    if (scene.sceneType() != PhScene::SceneType::SceneComposite)
-      return;
-    auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
-    sceneComposite.fitView();
-    const float zoom = sceneComposite.viewZoom();
-    const QPointF offset(sceneComposite.viewOffsetX(),
-                         sceneComposite.viewOffsetY());
-    if (view)
-      QMetaObject::invokeMethod(
-          view,
-          [view, sceneId, zoom, offset] {
-            if (!view || view->baseSceneId() != sceneId)
-              return;
-            view->_viewZoom = zoom;
-            view->_viewOffset = offset;
-            emit view->viewChanged();
-            view->update();
-          },
-          Qt::QueuedConnection);
+  postSceneTask([](PhScene &scene) {
+    if (scene.sceneType() == PhScene::SceneType::SceneComposite)
+      static_cast<PhSceneComposite &>(scene).fitView();
   });
+  refreshViewState(true);
 }
 
 QPointF PhSceneCompositeView::viewportToWorld(const QPointF &vp) const {
@@ -1204,15 +1186,18 @@ void PhSceneCompositeView::refreshViewState(bool notify) {
     const float zoom = sceneComposite.viewZoom();
     const QPointF offset(sceneComposite.viewOffsetX(),
                          sceneComposite.viewOffsetY());
+    const bool isFitted = sceneComposite.isViewFitted();
     if (!view)
       return;
     QMetaObject::invokeMethod(
         view,
-        [view, sceneId, notify, zoom, offset] {
+        [view, sceneId, notify, zoom, offset, isFitted] {
           if (!view || view->baseSceneId() != sceneId)
             return;
-          const bool changed =
-              view->_viewZoom != zoom || view->_viewOffset != offset;
+          const bool changed = view->_viewZoom != zoom ||
+                               view->_viewOffset != offset ||
+                               view->_isViewFitted != isFitted;
+          view->_isViewFitted = isFitted;
           view->_viewZoom = zoom;
           view->_viewOffset = offset;
           if (notify || changed)

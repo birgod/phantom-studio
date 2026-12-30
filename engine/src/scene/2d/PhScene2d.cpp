@@ -89,6 +89,7 @@ struct PhScene2d::Impl {
   int viewportHeight = 600;
   PhVector2f viewCenter{0.0f, 0.0f};
   float viewScale = PhScene2d::kDefaultViewScale;
+  std::optional<float> fitCoverage; // none once it is moved
 
   // Each pointer's: the node it is over, the node it pressed, where it was.
   struct Pointer {
@@ -277,11 +278,14 @@ int PhScene2d::viewportHeight() const { return _impl->viewportHeight; }
 PhVector2f PhScene2d::viewCenter() const { return _impl->viewCenter; }
 void PhScene2d::setViewCenter(const PhVector2f &center) {
   _impl->viewCenter = center;
+  _impl->fitCoverage.reset();
 }
 float PhScene2d::viewScale() const { return _impl->viewScale; }
 void PhScene2d::setViewScale(float scale) {
   _impl->viewScale = std::clamp(scale, 1e-3f, 1e6f);
+  _impl->fitCoverage.reset();
 }
+bool PhScene2d::isViewFitted() const { return _impl->fitCoverage.has_value(); }
 
 PhMatrix4f PhScene2d::editorViewProjection() const {
   const float halfWidth =
@@ -334,8 +338,10 @@ void PhScene2d::fitView(float coverage) {
   if (!all) {
     _impl->viewCenter = PhVector2f::Zero();
     _impl->viewScale = kDefaultViewScale;
+    _impl->fitCoverage.reset();
     return;
   }
+  _impl->fitCoverage = coverage;
   if (all->width() <= 0.0f || all->height() <= 0.0f)
     return;
   _impl->viewCenter = all->center();
@@ -785,9 +791,12 @@ PhPhysics2dRayHit PhScene2d::raycast(const PhVector2f &origin,
 bool PhScene2d::isPhysicsRunning() const { return _impl->physics->isRunning(); }
 
 bool PhScene2d::dispatchEvent(const PhEvent &event) {
-  if (auto *resize = std::get_if<PhViewportResizeEvent>(&event))
+  if (auto *resize = std::get_if<PhViewportResizeEvent>(&event)) {
     setViewportSize(static_cast<int>(resize->width),
                     static_cast<int>(resize->height));
+    if (_impl->fitCoverage)
+      fitView(*_impl->fitCoverage);
+  }
   return _impl->root->onEvent(event);
 }
 

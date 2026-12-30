@@ -87,6 +87,8 @@ public:
 
   float viewZoom() const;
   QPointF viewOffset() const;
+  // Whether all of the canvases is kept in view (PhSceneComposite::fitView).
+  bool isViewFitted() const { return _isViewFitted; }
 
   ToolMode toolMode() const { return _toolMode; }
   void setToolMode(ToolMode mode);
@@ -260,6 +262,7 @@ private:
   bool _pendingViewFit = false;
   float _viewZoom = 1.0f;
   QPointF _viewOffset{0.0, 0.0};
+  bool _isViewFitted = false;
 
   ToolMode _toolMode = Select;
   bool _selectionEditable = false;

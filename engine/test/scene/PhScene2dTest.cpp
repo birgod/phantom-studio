@@ -254,6 +254,25 @@ TEST(PhScene2dTest, TheEditorsViewMapsItsPixelsToTheWorld) {
   EXPECT_NEAR(ndc.y(), 1.0f, 1e-5f);
 }
 
+// All of the scene stays in view in a view of another size, until it is moved.
+TEST(PhScene2dTest, AFittedViewStaysSoInAnotherSize) {
+  PhScene2d scene;
+  auto *node = scene.createNode("Camera");
+  node->createComponent("CameraComponent2d");
+  scene.dispatchEvent(PhViewportResizeEvent{.width = 800, .height = 600});
+  EXPECT_FALSE(scene.isViewFitted());
+  scene.fitView();
+  EXPECT_TRUE(scene.isViewFitted());
+  const float scale = scene.viewScale();
+  scene.dispatchEvent(PhViewportResizeEvent{.width = 400, .height = 300});
+  EXPECT_NEAR(scene.viewScale(), scale / 2.0f, scale * 1e-4f);
+
+  scene.setViewCenter({5.0f, 5.0f});
+  EXPECT_FALSE(scene.isViewFitted());
+  scene.dispatchEvent(PhViewportResizeEvent{.width = 800, .height = 600});
+  EXPECT_NEAR(scene.viewScale(), scale / 2.0f, scale * 1e-4f);
+  EXPECT_EQ(scene.viewCenter(), PhVector2f(5.0f, 5.0f));
+}
 // Home with nothing in the scene goes back to the origin, not nowhere.
 TEST(PhScene2dTest, HomeInAnEmptySceneGoesToTheOrigin) {
   PhScene2d scene;

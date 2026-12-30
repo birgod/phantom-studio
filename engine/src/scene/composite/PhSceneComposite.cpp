@@ -43,6 +43,7 @@ struct PhSceneComposite::Impl {
   float viewZoom = 1.0f;
   float viewOffsetX = 0.0f;
   float viewOffsetY = 0.0f;
+  std::optional<float> fitCoverage; // none once it is moved
   int viewportWidth = 800;
   int viewportHeight = 600;
 
@@ -231,6 +232,7 @@ std::optional<PhRectf> PhSceneComposite::canvasesBounds() const {
 }
 
 void PhSceneComposite::fitView(float coverage) {
+  _impl->fitCoverage = coverage;
   float vw = static_cast<float>(_impl->viewportWidth);
   float vh = static_cast<float>(_impl->viewportHeight);
   if (vw <= 0 || vh <= 0)
@@ -249,11 +251,19 @@ void PhSceneComposite::fitView(float coverage) {
   _impl->viewOffsetY = zoom * cy;
 }
 
-void PhSceneComposite::setViewZoom(float z) { _impl->viewZoom = z; }
+bool PhSceneComposite::isViewFitted() const {
+  return _impl->fitCoverage.has_value();
+}
+
+void PhSceneComposite::setViewZoom(float z) {
+  _impl->viewZoom = z;
+  _impl->fitCoverage.reset();
+}
 float PhSceneComposite::viewZoom() const { return _impl->viewZoom; }
 void PhSceneComposite::setViewOffset(float x, float y) {
   _impl->viewOffsetX = x;
   _impl->viewOffsetY = y;
+  _impl->fitCoverage.reset();
 }
 float PhSceneComposite::viewOffsetX() const { return _impl->viewOffsetX; }
 float PhSceneComposite::viewOffsetY() const { return _impl->viewOffsetY; }
@@ -270,6 +280,8 @@ bool PhSceneComposite::dispatchEvent(const PhEvent &event) {
       _impl->viewportWidth = static_cast<int>(e->width);
     if (e->height > 0)
       _impl->viewportHeight = static_cast<int>(e->height);
+    if (_impl->fitCoverage)
+      fitView(*_impl->fitCoverage);
   }
   for (auto *h : _impl->priorityHandlers)
     if (h && h->isEnabled() && h->onEvent(event))

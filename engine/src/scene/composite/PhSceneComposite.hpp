@@ -165,8 +165,11 @@ public:
   PhLayer *hoverLayer() const;
 
   // Fit all canvases into the viewport at the given coverage (e.g. 0.9 =
-  // canvases span 90% of the viewport), centered.
+  // canvases span 90% of the viewport), centered. They stay so when the
+  // viewport becomes another size (PhViewportResizeEvent), until the view is
+  // moved or zoomed.
   void fitView(float coverage = 0.9f);
+  bool isViewFitted() const;
 
   // Whether drags in this scene are pulled onto the lines worth landing on
   // (phCollectLayerSnapLines). Editor state like the view transform, not

@@ -1637,6 +1637,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       if (saved && saved->kind == "composite") {
         scene.setViewOffset(saved->offset[0], saved->offset[1]);
         scene.setViewZoom(saved->zoom);
+        if (saved->fitted)
+          scene.fitView();
       }
     });
     applySceneThreadingPolicy(sceneRuntime);
@@ -1696,6 +1698,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
         auto &scene = static_cast<PhScene2d &>(taskScene);
         scene.setViewCenter({saved->offset[0], saved->offset[1]});
         scene.setViewScale(saved->zoom);
+        if (saved->fitted)
+          scene.fitView();
       });
     applySceneThreadingPolicy(sceneRuntime);
     if (opened.autoStart)
@@ -3337,6 +3341,7 @@ void PhMainWindow::captureSceneViewState(const QString &assetPath) {
       state.offset = {static_cast<float>(offset.x()),
                       static_cast<float>(offset.y())};
       state.zoom = v->viewZoom();
+      state.fitted = v->isViewFitted();
       valid = true;
     }
     break;
@@ -3347,6 +3352,7 @@ void PhMainWindow::captureSceneViewState(const QString &assetPath) {
       state.offset = {static_cast<float>(center.x()),
                       static_cast<float>(center.y())};
       state.zoom = v->viewScale();
+      state.fitted = v->isViewFitted();
       valid = true;
     }
     break;
