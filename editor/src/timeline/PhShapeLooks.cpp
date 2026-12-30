@@ -7,15 +7,17 @@
 #include <animation/PhAnimationValueAdapter.hpp>
 #include <animation/PhPreviewValues.hpp>
 #include <core/PhLog.hpp>
-#include <reflection/PhPropertyInfo.hpp>
-#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhReflection.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
+#include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
 #include <scene/composite/components/PhShapePartLayerComponents.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -27,6 +29,8 @@ namespace {
 using Shape = PhShapeLayerComponent;
 using Line = PhShapeLineLayerComponent;
 using Fill = PhShapeFillLayerComponent;
+using Modifier = PhShapeModifierLayerComponent;
+using Trim = PhShapeTrimLayerComponent;
 using Numbers = std::vector<double>;
 
 constexpr double kKeyEpsilon = 1e-6;
@@ -76,11 +80,43 @@ bool isWhole(const PhAnimationTrack &property) {
              adapterOf(property.typeName()).channelCount();
 }
 
-// Whether more of it is more: a length, a place. A colour is another one.
-bool isAmount(const std::string &typeName) {
-  return typeName == "float" || typeName == "double" ||
-         typeName.starts_with("Vector2") || typeName.starts_with("Vector3") ||
-         typeName.starts_with("Vector4");
+// How what is keyed goes to something that is another one by itself.
+enum class Way {
+  Instead, // that is there instead of the one that was, and all else stays
+  More,    // as much more or less than that
+  Times,   // as many times that
+  Length,  // that too, or by the size of the layer
+  Part,    // of what a trim leaves
+};
+Way wayOf(const std::string &sort, const std::string &path,
+          const std::string &typeName) {
+  if (typeName != "float" && typeName != "Vector2f")
+    return Way::Instead;
+  if (sort == "trim" && path != "offset")
+    return Way::Part;
+  if (path == kCorners || path == "radius" || path == "amount" ||
+      path == "spacing" || path == "move")
+    return Way::Length;
+  return path == "scale" || path == "speed" || path.ends_with("Opacity")
+             ? Way::Times
+             : Way::More;
+}
+bool isNothing(const Numbers &numbers) {
+  return std::ranges::all_of(
+      numbers, [](double number) { return std::abs(number) < 1e-3; });
+}
+// How many times one is the other; nothing where it goes another way.
+std::optional<double> ratioOf(const Numbers &one, const Numbers &other) {
+  double times = 0.0, most = 0.0;
+  for (size_t i = 0; i < std::min(one.size(), other.size()); ++i)
+    if (std::abs(other[i]) > most) {
+      most = std::abs(other[i]);
+      times = one[i] / other[i];
+    }
+  Numbers made = other;
+  for (double &number : made)
+    number *= times;
+  return most > 0.0 && isSame(made, one) ? std::optional(times) : std::nullopt;
 }
 
 std::shared_ptr<PhVectorShape2d> pathOf(const Numbers &numbers) {
@@ -93,13 +129,71 @@ Numbers numbersOf(const PhVectorShape2d &path) {
       PhVariant(std::make_shared<PhVectorShape2d>(path)));
 }
 
+// So many times as much, and more.
+void change(PhAnimationTrack &property, double by, double more) {
+  for (size_t c = 0; c < property.channels().size(); ++c) {
+    std::vector<PhKeyframe> keys = property.channels()[c].keys();
+    for (PhKeyframe &key : keys) {
+      key.value = key.value * by + more;
+      key.inTangent *= by;
+      key.outTangent *= by;
+    }
+    property.channel(c).setKeys(std::move(keys));
+  }
+}
+
 // ── Components ───────────────────────────────────────────────────────────────
 
+// What makes something of what the layers under it are is none of these.
+struct SortOfModifier {
+  const char *name;
+  bool (*is)(const PhObject &);
+  std::shared_ptr<PhLayerComponent> (*make)();
+};
+template <typename T>
+constexpr SortOfModifier sortOfModifier(const char *name) {
+  return {name,
+          [](const PhObject &object) {
+            return dynamic_cast<const T *>(&object) != nullptr;
+          },
+          []() -> std::shared_ptr<PhLayerComponent> {
+            return std::make_shared<T>();
+          }};
+}
+constexpr SortOfModifier kModifiers[] = {
+    sortOfModifier<PhShapeTrimLayerComponent>("trim"),
+    sortOfModifier<PhShapeRoundLayerComponent>("round"),
+    sortOfModifier<PhShapeOffsetLayerComponent>("offset"),
+    sortOfModifier<PhShapeWiggleLayerComponent>("wiggle"),
+    sortOfModifier<PhShapeRepeaterLayerComponent>("repeater"),
+};
+
 const char *sortOf(const PhObject &object) {
+  for (const SortOfModifier &each : kModifiers)
+    if (each.is(object))
+      return each.name;
   return dynamic_cast<const Shape *>(&object)  ? "shape"
          : dynamic_cast<const Line *>(&object) ? "line"
          : dynamic_cast<const Fill *>(&object) ? "fill"
                                                : nullptr;
+}
+std::string targetOf(const char *sort, size_t number) {
+  return sort + (" " + std::to_string(number));
+}
+
+// One that was saved; null when that is none of its sort.
+std::shared_ptr<PhLayerComponent> madeOf(const Own::Modifier &saved) {
+  for (const SortOfModifier &each : kModifiers) {
+    if (!saved.target.starts_with(std::string(each.name) + " "))
+      continue;
+    auto made = each.make();
+    PhTypeInfo *type = made->typeInfo();
+    if (saved.component.isObject() &&
+        saved.component.value("__type", "") == type->name() &&
+        PhReflectionArchive::load(made.get(), type, saved.component))
+      return made;
+  }
+  return nullptr;
 }
 
 double sideOf(const PhLayer &layer) {
@@ -120,6 +214,8 @@ bool shows(PhComponent &component, const PhAnimationTrack &property) {
   const auto keyable = PhKeyables::keyableAt(component, path);
   if (!keyable || keyable->first != property.typeName())
     return false;
+  if (dynamic_cast<const Modifier *>(&component))
+    return true;
 
   const auto *shape = dynamic_cast<const Shape *>(&component);
   const auto *line = dynamic_cast<const Line *>(&component);
@@ -260,10 +356,66 @@ std::vector<Keyed> keyedIn(const PhTimeline &copied,
   return all;
 }
 
+const PhAnimationTrack *keysOf(const Keyed &keyed, const char *path) {
+  const auto it =
+      std::ranges::find(keyed.keys, path, [](const PhAnimationTrack &each) {
+        return std::string_view(each.path());
+      });
+  return it == keyed.keys.end() ? nullptr : &*it;
+}
+
+// Where a trim begins and ends.
+using Span = std::pair<double, double>;
+bool hasAny(const Span &span) {
+  return std::abs(span.second - span.first) > 1e-4;
+}
+Span spanAt(const Keyed &trim, double time) {
+  const auto at = [&](const char *path) {
+    const PhAnimationTrack *keys = keysOf(trim, path);
+    return keys ? keys->channels()[0].evaluate(time)
+                : trim.component->getProperty(path).toDouble();
+  };
+  return {at("start"), at("end")};
+}
+// When the first key is, and the last, of where it begins and ends.
+std::optional<Span> timesOf(const Keyed &trim) {
+  std::optional<Span> times;
+  if (dynamic_cast<const Trim *>(trim.component))
+    for (const char *path : {"start", "end"})
+      if (const PhAnimationTrack *keys = keysOf(trim, path)) {
+        const Span its{firstOf(*keys).time, lastOf(*keys).time};
+        times = times ? Span{std::min(times->first, its.first),
+                             std::max(times->second, its.second)}
+                      : its;
+      }
+  return times;
+}
+// Whether it comes or goes where there is nothing of the shape at one end.
+std::optional<bool> comesByItself(const Keyed &keyed) {
+  const auto times = timesOf(keyed);
+  if (!times)
+    return std::nullopt;
+  const bool first = hasAny(spanAt(keyed, times->first));
+  const bool last = hasAny(spanAt(keyed, times->second));
+  return first == last ? std::nullopt : std::optional(last);
+}
+// What a trim leaves without the motion.
+Span restOf(const Keyed &trim, bool comes) {
+  const auto times = timesOf(trim);
+  if (!times)
+    return {0.0, 1.0};
+  // One that comes and goes again leaves nothing at either end.
+  const Span rest = spanAt(trim, comes ? times->second : times->first);
+  return hasAny(rest) ? rest : Span{0.0, 1.0};
+}
+
 // Whether it comes to how the component is by itself with its last key, or
 // starts from that; nothing where it is that with neither, or with both.
-std::optional<bool> comesTo(PhComponent &component,
+std::optional<bool> comesTo(const Keyed &keyed,
                             const PhAnimationTrack &property) {
+  if (const auto comes = comesByItself(keyed))
+    return comes;
+  PhComponent &component = *keyed.component;
   const std::string &path = property.path();
   const Numbers is = adapterOf(property.typeName())
                          .numbersOf(PhPreviewValues::holds(component, path)
@@ -282,8 +434,19 @@ struct Putting {
   double playhead, at;
   double larger; // the shorter side of the layer than that it was made for
   PhKeyEdits::Keys &placed;
-  std::vector<PhScenePropertyEdit> &settings;
+  PhMotionSteps::Making &making;
   bool isOnlyShown;
+
+  // What is given to the shape is not there to be changed as yet.
+  const PhComponent *given = nullptr;
+
+  void set(PhComponent &component, const std::string &path, PhVariant value) {
+    if (&component == given)
+      component.setProperty(path, value);
+    else
+      making.settings.push_back(
+          {PhRef<PhObject>(&component), path, std::move(value)});
+  }
 
   // How it is at a time; nothing where it is not keyed.
   std::optional<PhVariant> keyedAt(PhObject &component, const std::string &path,
@@ -304,7 +467,7 @@ struct Putting {
 
   // The keys for something that is `own` by itself, which this was as `rest`.
   std::vector<PhAnimationChannel> keysFor(const PhAnimationTrack &saved,
-                                          const Numbers &rest,
+                                          Way way, const Numbers &rest,
                                           const Numbers &own) const {
     std::vector<PhAnimationChannel> channels = saved.channels();
     const bool isPath = saved.path() == kPath;
@@ -337,30 +500,47 @@ struct Putting {
       channels[0].setKeys(std::move(keys));
       return channels;
     }
+    // As many times that, or as much more or less.
+    std::optional<double> times;
+    if ((way == Way::Times || way == Way::Length) && !isNothing(own))
+      times = ratioOf(own, rest);
+    const double size = way == Way::Length ? larger : 1.0;
+    const bool isMore =
+        way == Way::More ||
+        (way == Way::Length && (isNothing(rest) || isNothing(own)));
+    const double by = times.value_or(size);
     const size_t count = std::min({channels.size(), rest.size(), own.size()});
     for (size_t c = 0; c < count; ++c) {
       std::vector<PhKeyframe> keys = channels[c].keys();
-      if (isAmount(saved.typeName())) {
-        // A corner is as many times as round, or by the size of the layer.
-        const bool isCorner = saved.path() == kCorners;
-        const bool isTimes = isCorner && rest[c] > 1e-3 && own[c] > 1e-3;
-        const double by = isTimes ? own[c] / rest[c] : isCorner ? larger : 1.0;
-        const double more = isTimes ? 0.0 : own[c] - rest[c] * by;
-        for (PhKeyframe &key : keys) {
-          key.value = more + key.value * by;
-          if (isCorner)
-            key.value = std::max(key.value, 0.0);
-          key.inTangent *= by;
-          key.outTangent *= by;
-        }
-      } else {
-        for (PhKeyframe &key : keys)
-          if (isSame(numbersAt(saved, key), rest))
-            key.value = own[c];
+      const double more = isMore && !times ? own[c] - rest[c] * by : 0.0;
+      for (PhKeyframe &key : keys) {
+        const bool isRest = isSame(numbersAt(saved, key), rest);
+        key.value = more + key.value * by;
+        key.inTangent *= by;
+        key.outTangent *= by;
+        if (isRest)
+          key.value = own[c];
+        else if (saved.path() == kCorners || saved.path() == "radius")
+          key.value = std::max(key.value, 0.0);
       }
       channels[c].setKeys(std::move(keys));
     }
     return channels;
+  }
+
+  // What a trim leaves by itself.
+  Span spanOf(PhComponent &trim, double time) const {
+    const Span is{trim.getProperty("start").toDouble(),
+                  trim.getProperty("end").toDouble()};
+    const auto at = [&](const char *path, double otherwise) {
+      const auto keyed = keyedAt(trim, path, time);
+      return keyed ? keyed->toDouble() : otherwise;
+    };
+    for (const Span &span :
+         {Span{at("start", is.first), at("end", is.second)}, is})
+      if (hasAny(span))
+        return span;
+    return {0.0, 1.0};
   }
 
   // As a motion does: what goes on from there leads into it, and what it comes
@@ -413,8 +593,11 @@ struct Putting {
     }
   }
 
-  bool key(PhComponent &component, const PhAnimationTrack &saved, bool comes) {
+  // A trim's keys are for `span`.
+  bool key(PhComponent &component, const PhAnimationTrack &saved, bool comes,
+           const Span &span = {0.0, 1.0}) {
     const std::string &path = saved.path();
+    const Way way = wayOf(sortOf(component), path, saved.typeName());
     auto *shape = path == kPath ? dynamic_cast<Shape *>(&component) : nullptr;
     const PhAnimationValueAdapter &adapter = adapterOf(saved.typeName());
     // Keys of a path say nothing as long as it is none.
@@ -428,7 +611,11 @@ struct Putting {
                             : adapter.numbersOf(component.getProperty(path));
     const Numbers rest =
         numbersAt(saved, comes ? lastOf(saved) : firstOf(saved));
-    const auto made = keysFor(saved, rest, own);
+    PhAnimationTrack parts = saved;
+    if (way == Way::Part)
+      change(parts, span.second - span.first, span.first);
+    const auto made =
+        way == Way::Part ? parts.channels() : keysFor(saved, way, rest, own);
 
     const int track =
         PhTimelineOwner::trackFor(timeline, owner, component, path);
@@ -463,18 +650,18 @@ struct Putting {
     if (shape && shape->kind() != Shape::Kind::Path) {
       Shape like;
       like.setKind(Shape::Kind::Path);
-      settings.push_back(
-          {PhRef<PhObject>(shape), "shape", like.getProperty("shape")});
+      set(component, "shape", like.getProperty("shape"));
       if (isOnlyShown)
-        settings.push_back(
-            {PhRef<PhObject>(shape), path, adapter.compose(own)});
+        set(component, path, adapter.compose(own));
     }
     if (!isOnlyShown)
       if (auto value = PhMotionSteps::valueAt(timeline, track, path, playhead))
-        settings.push_back(
-            {PhRef<PhObject>(&component), path, std::move(*value)});
+        set(component, path, std::move(*value));
     return true;
   }
+
+  // All of a modifier, which is there or is given to the layer.
+  bool key(PhLayer &layer, const Own &own, const Own::Modifier &modifier);
 };
 
 // What there is of `own` for each component of a layer; of a line when that
@@ -485,7 +672,7 @@ void eachFor(const Own &own, const PhLayer &layer, HasLine &&hasLine, F &&f) {
   for (PhLayerComponent *component : layer.allComponents()) {
     const char *sort =
         component && component->isEnabled() ? sortOf(*component) : nullptr;
-    if (!sort)
+    if (!sort || dynamic_cast<const Modifier *>(component))
       continue;
     size_t number = 0;
     if (dynamic_cast<Line *>(component))
@@ -496,14 +683,14 @@ void eachFor(const Own &own, const PhLayer &layer, HasLine &&hasLine, F &&f) {
       continue;
     // That of its number, or the last one there is.
     const auto has = [&](size_t i) {
-      const std::string target = sort + (" " + std::to_string(i));
+      const std::string target = targetOf(sort, i);
       return std::ranges::any_of(
           own.keys.tracks(),
           [&](const PhTimelineTrack &track) { return track.target == target; });
     };
     while (number > 0 && !has(number))
       --number;
-    const std::string target = sort + (" " + std::to_string(number));
+    const std::string target = targetOf(sort, number);
     for (const PhTimelineTrack &track : own.keys.tracks())
       if (track.target == target)
         for (const PhTimelineClip &clip : track.clips)
@@ -512,6 +699,83 @@ void eachFor(const Own &own, const PhLayer &layer, HasLine &&hasLine, F &&f) {
                 (!isOfLine(*component, property.path()) || hasLine(*component)))
               f(*component, property, track.name == kComes);
   }
+}
+
+// The one of a layer that is that of `own`; null where there is none.
+PhLayerComponent *modifierOf(const PhLayer &layer,
+                             const Own::Modifier &modifier) {
+  std::map<std::string, size_t> numbers;
+  for (PhLayerComponent *component : layer.allComponents())
+    if (component && component->isEnabled() &&
+        dynamic_cast<const Modifier *>(component))
+      if (const char *sort = sortOf(*component);
+          sort && targetOf(sort, numbers[sort]++) == modifier.target)
+        return component;
+  return nullptr;
+}
+// One for a layer that has none; null where its shape is to stay as it is.
+std::shared_ptr<PhLayerComponent> givenTo(const PhLayer &layer,
+                                          const Own::Modifier &modifier) {
+  const auto *shape = layer.getEnabledComponent<Shape>();
+  return shape && !shape->isLocked() ? madeOf(modifier) : nullptr;
+}
+// The keys of `own` for one, that show on it.
+template <typename F>
+void eachKeyed(const Own &own, const Own::Modifier &modifier,
+               PhComponent &component, F &&f) {
+  for (const PhTimelineTrack &track : own.keys.tracks())
+    if (track.target == modifier.target)
+      for (const PhTimelineClip &clip : track.clips)
+        for (const PhAnimationTrack &property : clip.animation.tracks())
+          if (shows(component, property))
+            f(property, track.name == kComes);
+}
+
+bool Putting::key(PhLayer &layer, const Own &own,
+                  const Own::Modifier &modifier) {
+  PhLayerComponent *component = modifierOf(layer, modifier);
+  if (component && component->isLockedInHierarchy())
+    return true;
+  std::shared_ptr<PhLayerComponent> made;
+  if (!component) {
+    made = givenTo(layer, modifier);
+    std::string first;
+    if (made)
+      eachKeyed(own, modifier, *made,
+                [&](const PhAnimationTrack &property, bool) {
+                  first = property.path();
+                });
+    if (first.empty())
+      return true;
+    // Its lengths are for a layer of that size.
+    for (const PhPropertyInfo &each : made->typeInfo()->properties())
+      if (const auto keyable = PhKeyables::keyableAt(*made, each.name());
+          keyable &&
+          wayOf(sortOf(*made), each.name(), keyable->first) == Way::Length) {
+        const PhAnimationValueAdapter &adapter = adapterOf(keyable->first);
+        Numbers numbers = adapter.numbersOf(keyable->second);
+        for (double &number : numbers)
+          number *= larger;
+        made->setProperty(each.name(), adapter.compose(numbers));
+      }
+    if (making.add(timeline, owner, layer, made, first) < 0)
+      return false;
+    component = made.get();
+  }
+  given = made.get();
+  // As it is before any of these keys are there.
+  std::optional<Span> span;
+  bool isReached = true;
+  eachKeyed(own, modifier, *component,
+            [&](const PhAnimationTrack &property, bool comes) {
+              if (!span && dynamic_cast<Trim *>(component))
+                span = spanOf(*component, comes ? at + property.endTime() : at);
+              isReached = key(*component, property, comes,
+                              span.value_or(Span{0.0, 1.0})) &&
+                          isReached;
+            });
+  given = nullptr;
+  return isReached;
 }
 
 bool hasWidth(const PhObject &component) {
@@ -523,9 +787,44 @@ int sidesOf(const std::vector<Keyed> &all) {
   int comes = 0;
   for (const Keyed &keyed : all)
     for (const PhAnimationTrack &property : keyed.keys)
-      if (const auto to = comesTo(*keyed.component, property))
+      if (const auto to = comesTo(keyed, property))
         comes += *to ? 1 : -1;
   return comes;
+}
+
+// The modifier with what is keyed of it as it is without the motion.
+PhArchive savedOf(const Keyed &keyed, const std::vector<bool> &comes) {
+  PhComponent &component = *keyed.component;
+  PhTypeInfo *type = component.typeInfo();
+  const auto withoutSelf = [](PhArchive archive) {
+    for (const char *of : {"id", "name", "enabled", "locked"})
+      archive.remove(of);
+    return archive;
+  };
+  const PhArchive saved =
+      withoutSelf(PhReflectionArchive::save(&component, type));
+  const Own::Modifier as{targetOf(sortOf(component), 0), saved};
+  const auto rest = madeOf(as);
+  if (!rest)
+    return saved;
+  for (size_t i = 0; i < keyed.keys.size(); ++i) {
+    const PhAnimationTrack &property = keyed.keys[i];
+    rest->setProperty(
+        property.path(),
+        property.sample(
+            (comes[i] ? lastOf(property) : firstOf(property)).time));
+  }
+  if (timesOf(keyed)) {
+    const auto it =
+        std::ranges::find_if(keyed.keys, [](const PhAnimationTrack &property) {
+          return property.path() == "start" || property.path() == "end";
+        });
+    const Span span =
+        restOf(keyed, comes[static_cast<size_t>(it - keyed.keys.begin())]);
+    rest->setProperty("start", PhVariant(static_cast<float>(span.first)));
+    rest->setProperty("end", PhVariant(static_cast<float>(span.second)));
+  }
+  return withoutSelf(PhReflectionArchive::save(rest.get(), type));
 }
 
 } // namespace
@@ -549,7 +848,8 @@ std::optional<Side> sideOf(const PhTimeline &timeline,
   Side side{true, sidesOf(all) > 0};
   for (const Keyed &keyed : all)
     for (const PhAnimationTrack &property : keyed.keys)
-      if (!isSame(numbersAt(property, firstOf(property)),
+      if (!comesByItself(keyed) &&
+          !isSame(numbersAt(property, firstOf(property)),
                   numbersAt(property, lastOf(property))))
         side.isKnown = false;
   return side;
@@ -569,24 +869,30 @@ std::optional<Own> made(const PhTimeline &timeline,
       own.after = std::min(own.after, firstOf(property).time);
 
   const bool likely = sidesOf(all) > 0;
-  size_t lines = 0, fills = 0;
+  std::map<std::string, size_t> numbers;
   for (const Keyed &keyed : all) {
-    size_t number = 0;
-    if (dynamic_cast<Line *>(keyed.component))
-      number = lines++;
-    else if (dynamic_cast<Fill *>(keyed.component))
-      number = fills++;
-    const std::string target =
-        sortOf(*keyed.component) + (" " + std::to_string(number));
+    const char *sort = sortOf(*keyed.component);
+    const std::string target = targetOf(sort, numbers[sort]++);
+    std::vector<bool> sides;
+    for (const PhAnimationTrack &property : keyed.keys) {
+      const auto itself = comesByItself(keyed);
+      sides.push_back(itself  ? *itself
+                      : comes ? *comes
+                              : comesTo(keyed, property).value_or(likely));
+    }
+    if (dynamic_cast<const Modifier *>(keyed.component))
+      own.modifiers.push_back({target, savedOf(keyed, sides)});
     for (const bool side : {true, false}) {
       std::vector<PhAnimationTrack> of;
-      for (const PhAnimationTrack &property : keyed.keys) {
-        const bool its =
-            comes ? *comes
-                  : comesTo(*keyed.component, property).value_or(likely);
-        if (its != side)
+      for (size_t i = 0; i < keyed.keys.size(); ++i) {
+        if (sides[i] != side)
           continue;
-        PhAnimationTrack moved = property;
+        PhAnimationTrack moved = keyed.keys[i];
+        if (wayOf(sort, moved.path(), moved.typeName()) == Way::Part) {
+          const Span rest = restOf(keyed, side);
+          const double by = 1.0 / (rest.second - rest.first);
+          change(moved, by, -rest.first * by);
+        }
         for (size_t c = 0; c < moved.channels().size(); ++c) {
           std::vector<PhKeyframe> each = moved.channels()[c].keys();
           for (PhKeyframe &key : each)
@@ -609,15 +915,23 @@ std::optional<Own> made(const PhTimeline &timeline,
 
 bool takes(const Own &own, PhObject &object) {
   bool any = false;
-  for (const PhLayer *layer : PhShapeMotions::shapesOf(object))
+  for (const PhLayer *layer : PhShapeMotions::shapesOf(object)) {
     eachFor(own, *layer, hasWidth,
             [&](auto &, const auto &, bool) { any = true; });
+    for (const Own::Modifier &modifier : own.modifiers) {
+      PhLayerComponent *component = modifierOf(*layer, modifier);
+      const auto made = component ? nullptr : givenTo(*layer, modifier);
+      if (component ? !component->isLockedInHierarchy() : made != nullptr)
+        eachKeyed(own, modifier, component ? *component : *made,
+                  [&](const auto &, bool) { any = true; });
+    }
+  }
   return any;
 }
 
 void put(PhTimeline &timeline, PhObject *owner, PhObject &object,
          const Own &own, double time, std::vector<PhLayer *> &done,
-         PhKeyEdits::Keys &placed, std::vector<PhScenePropertyEdit> &settings) {
+         PhKeyEdits::Keys &placed, PhMotionSteps::Making &making) {
   PhShapeMotions::eachShape(object, done, [&](PhLayer &layer, double after) {
     const double side = sideOf(layer);
     Putting putting{timeline,
@@ -626,7 +940,7 @@ void put(PhTimeline &timeline, PhObject *owner, PhObject &object,
                     time + own.after + after,
                     own.side > 1e-3 && side > 1e-3 ? side / own.side : 1.0,
                     placed,
-                    settings,
+                    making,
                     PhTimelineOwner::canPreview(owner)};
     bool isReached = true;
     // Or it is given one by what else the motion does.
@@ -639,6 +953,8 @@ void put(PhTimeline &timeline, PhObject *owner, PhObject &object,
                 bool comes) {
               isReached = putting.key(component, property, comes) && isReached;
             });
+    for (const Own::Modifier &modifier : own.modifiers)
+      isReached = putting.key(layer, own, modifier) && isReached;
     if (!isReached)
       PH_LOG_WARN("{}: the animation clip does not reach all of its Shape",
                   layer.name());

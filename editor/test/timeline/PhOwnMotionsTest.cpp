@@ -18,6 +18,7 @@
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
+#include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
 #include <scene/composite/components/PhShapePartLayerComponents.hpp>
 #include <scene/composite/components/PhTextCounterLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
@@ -1054,7 +1055,9 @@ protected:
       if (clips.empty())
         clips.emplace_back();
       auto &property = clips[0].animation.track(path, type);
-      const auto &adapter = *PhAnimationAdapterRegistry::find(type);
+      using Registry = PhAnimationAdapterRegistry;
+      const auto *known = Registry::find(type);
+      const auto &adapter = known ? *known : *Registry::scalarFallback();
       property.ensureChannels(static_cast<size_t>(adapter.channelCount()));
       for (const When &key : keys) {
         const auto made =
@@ -1288,6 +1291,156 @@ TEST_F(PhOwnLooksTest, GradientsAndPlacesOfThemGoAlong) {
   EXPECT_EQ(stops(1.0)[0].color, blue);
   EXPECT_EQ(stops(1.0)[1].color, red);
   EXPECT_NEAR(stops(0.5)[0].color.r, 0.5f, 0.05f);
+}
+
+// A shape has what a modifier did there done to it too: by one it has, or by
+// one it gets.
+TEST_F(PhOwnLooksTest, ATrimLeavesAsMuchOfAnotherShape) {
+  using Trim = PhShapeTrimLayerComponent;
+  const auto trimmed = [&](float start, float end) {
+    PhLayer *layer = shape(Has::Line);
+    auto trim = std::make_shared<Trim>();
+    trim->setStart(start);
+    trim->setEnd(end);
+    layer->addComponent(trim);
+    return layer;
+  };
+  PhLayer *source = trimmed(0.0f, 0.5f);
+  Trim *own = all<Trim>(source)[0];
+  own->setAsOne(true);
+  setKeys(own, "end", {{1.0, 0.0}, {2.0, 0.5}}, PhKeyInterp::Linear);
+  setKeys(own, "offset", {{1.0, -0.25}, {2.0, 0.0}}, PhKeyInterp::Linear);
+  const auto side =
+      PhShapeLooks::sideOf(timeline(), keysOn(source), componentOf());
+  ASSERT_TRUE(side);
+  EXPECT_TRUE(side->isKnown);
+  EXPECT_TRUE(side->comes);
+  // It is what is seen that says so.
+  const auto motion = saved(source, "Mine", false);
+  ASSERT_TRUE(motion.looks);
+  ASSERT_EQ(motion.looks->modifiers.size(), 1u);
+
+  PhLayer *bare = shape(Has::Line), *has = trimmed(0.2f, 0.6f);
+  Trim *its = all<Trim>(has)[0];
+  its->setOffset(0.1f);
+  ASSERT_TRUE(PhOwnMotions::takes(motion, {bare}));
+  put(motion, std::vector{bare, has}, 3.0);
+  ASSERT_EQ(all<Trim>(bare).size(), 1u);
+  ASSERT_EQ(all<Trim>(has).size(), 1u);
+  Trim *given = all<Trim>(bare)[0];
+  EXPECT_TRUE(given->asOne());
+  EXPECT_FALSE(its->asOne()) << "its own";
+  EXPECT_FLOAT_EQ(given->end(), 0.5f) << "it is only shown";
+  EXPECT_NEAR(at(given, "end", 3.0), 0.0, 1e-6);
+  EXPECT_NEAR(at(given, "end", 3.5), 0.25, 1e-6);
+  EXPECT_NEAR(at(given, "end", 4.0), 0.5, 1e-6);
+  EXPECT_NEAR(at(its, "end", 3.0), 0.2, 1e-6);
+  EXPECT_NEAR(at(its, "end", 4.0), 0.6, 1e-6);
+  EXPECT_NEAR(at(its, "offset", 3.0), -0.15, 1e-6);
+  EXPECT_NEAR(at(its, "offset", 4.0), 0.1, 1e-6);
+  // Again it is the same one.
+  put(motion, bare, 3.0);
+  EXPECT_EQ(all<Trim>(bare).size(), 1u);
+  EXPECT_NEAR(at(given, "end", 4.0), 0.5, 1e-6);
+  steps.back()->undo();
+  steps[steps.size() - 2]->undo();
+  EXPECT_TRUE(all<Trim>(bare).empty());
+  EXPECT_FLOAT_EQ(its->end(), 0.6f);
+  EXPECT_EQ(keysOf(its, "end"), nullptr);
+
+  // There and gone again, which says nothing of how much there is.
+  PhLayer *both = trimmed(0.0f, 1.0f);
+  Trim *passes = all<Trim>(both)[0];
+  setKeys(passes, "end", {{0.0, 0.0}, {1.0, 1.0}});
+  setKeys(passes, "start", {{1.0, 0.0}, {2.0, 1.0}});
+  scene.setSceneState(PhScene::SceneState::Running);
+  put(saved(both, "Pass"), has, 0.0);
+  put(saved(both, "Pass"), bare, 0.0);
+  scene.setSceneState(PhScene::SceneState::Stopped);
+  EXPECT_FLOAT_EQ(its->end(), 0.2f) << "it begins";
+  EXPECT_NEAR(at(its, "end", 1.0), 0.6, 1e-6);
+  EXPECT_NEAR(at(its, "start", 2.0), 0.6, 1e-6);
+  EXPECT_FLOAT_EQ(all<Trim>(bare)[0]->end(), 0.0f);
+  EXPECT_NEAR(at(all<Trim>(bare)[0], "end", 1.0), 1.0, 1e-6);
+}
+
+TEST_F(PhOwnLooksTest, ModifiersGoByTheSizeOfTheShape) {
+  using Offset = PhShapeOffsetLayerComponent;
+  using Repeater = PhShapeRepeaterLayerComponent;
+  using Round = PhShapeRoundLayerComponent;
+  using Merge = PhShapeMergeLayerComponent;
+  PhLayer *source = shape(Has::Fill);
+  auto offset = std::make_shared<Offset>();
+  offset->setAmount(0.0f);
+  auto repeater = std::make_shared<Repeater>();
+  repeater->setMove({50.0f, 0.0f});
+  repeater->setRotation(10.0f);
+  auto round = std::make_shared<Round>();
+  source->addComponent(offset);
+  source->addComponent(repeater);
+  source->addComponent(round);
+  setKeys(offset.get(), "amount", {{0.0, 0.0}, {0.5, 20.0}, {1.0, 0.0}});
+  look(repeater.get(), "copies", "int",
+       {{0.0, PhVariant(1)}, {1.0, PhVariant(3)}});
+  look(repeater.get(), "move", "Vector2f",
+       {{0.0, PhVariant(std::make_shared<PhVector2f>(0.0f, 0.0f))},
+        {1.0, PhVariant(std::make_shared<PhVector2f>(50.0f, 0.0f))}},
+       PhKeyInterp::Linear);
+  const auto motion = saved(source, "Mine", {});
+  ASSERT_TRUE(motion.looks);
+  EXPECT_EQ(motion.looks->modifiers.size(), 2u) << "what is keyed";
+
+  // Twice as large and with none of them.
+  PhLayer *large = shape(Has::Fill);
+  large->setSize({200.0f, 400.0f});
+  put(motion, large, 2.0);
+  ASSERT_EQ(all<Offset>(large).size(), 1u);
+  ASSERT_EQ(all<Repeater>(large).size(), 1u);
+  EXPECT_TRUE(all<Round>(large).empty());
+  Repeater *given = all<Repeater>(large)[0];
+  EXPECT_FLOAT_EQ(given->rotation(), 10.0f);
+  EXPECT_EQ(given->move(), PhVector2f(100.0f, 0.0f));
+  EXPECT_NEAR(at(all<Offset>(large)[0], "amount", 2.5), 40.0, 1e-4);
+  EXPECT_NEAR(at(all<Offset>(large)[0], "amount", 3.0), 0.0, 1e-4);
+  EXPECT_NEAR(at(given, "copies", 3.0), 3.0, 1e-6);
+  EXPECT_NEAR(at(given, "move", 2.5), 50.0, 1e-4);
+
+  // With its own, that goes another way.
+  PhLayer *other = shape(Has::Fill);
+  auto its = std::make_shared<Repeater>();
+  its->setMove({0.0f, 80.0f});
+  its->setCopies(6);
+  other->addComponent(its);
+  put(motion, other, 0.0);
+  EXPECT_EQ(all<Repeater>(other).size(), 1u);
+  const auto move = seen(its.get(), "move", 0.5).getAs<PhVector2f>();
+  ASSERT_TRUE(move);
+  EXPECT_NEAR(move->x(), 0.0f, 1e-4f);
+  EXPECT_NEAR(move->y(), 40.0f, 1e-4f);
+  EXPECT_NEAR(at(its.get(), "copies", 0.0), 1.0, 1e-6);
+  EXPECT_NEAR(at(its.get(), "copies", 1.0), 6.0, 1e-6);
+  EXPECT_EQ(its->copies(), 6);
+
+  // One that somebody locked stays as it is.
+  its->setLocked(true);
+  const auto before = keysOf(its.get(), "copies")->endTime();
+  put(motion, other, 5.0);
+  EXPECT_EQ(keysOf(its.get(), "copies")->endTime(), before);
+
+  // A file that has something else be one of them.
+  auto odd = motion;
+  for (auto &modifier : odd.looks->modifiers)
+    modifier.component["__type"] = "ScriptLayerComponent";
+  EXPECT_FALSE(PhOwnMotions::takes(odd, {shape(Has::Fill)}));
+
+  // What is made of the shapes under a layer is no motion of a shape.
+  PhLayer *merged = shape(Has::Fill);
+  auto merge = std::make_shared<Merge>();
+  merged->addComponent(merge);
+  look(merge.get(), "showParts", "bool",
+       {{0.0, PhVariant(false)}, {1.0, PhVariant(true)}});
+  EXPECT_FALSE(
+      PhOwnMotions::made(timeline(), keysOn(merged), true, objectOf()));
 }
 
 // With the rest of what a layer does, and with what draws it.

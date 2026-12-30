@@ -41,6 +41,8 @@ constexpr const char *kRooted = "rooted";
 constexpr const char *kDrawing = "drawing";
 constexpr const char *kLooks = "looks";
 constexpr const char *kSide = "side";
+constexpr const char *kModifiers = "modifiers";
+constexpr const char *kTarget = "target";
 constexpr const char *kKeys = "keys";
 constexpr const char *kAfter = "after";
 constexpr const char *kComes = "comes";
@@ -547,7 +549,7 @@ PhMotionSteps::Placed placed(PhScene &scene, PhObject *owner,
       PhShapeLooks::Own looks = *motion.looks;
       looks.after += after;
       PhShapeLooks::put(timeline, owner, object, looks, time, looking,
-                        result.keys, making.settings);
+                        result.keys, making);
     }
   };
 
@@ -685,10 +687,14 @@ PhArchive savedOf(const Motion &motion) {
                                          {kLineOnlyThere, own->isLineOnlyThere},
                                          {kHasFill, own->hasFill},
                                          {kKeys, savedKeys(own->keys)}});
-  if (const auto &own = motion.looks)
+  if (const auto &own = motion.looks) {
     saved[kLooks] = PhArchive::object({{kAfter, own->after},
                                        {kSide, own->side},
                                        {kKeys, savedKeys(own->keys)}});
+    for (const PhShapeLooks::Own::Modifier &modifier : own->modifiers)
+      saved[kLooks][kModifiers].push(PhArchive::object(
+          {{kTarget, modifier.target}, {kComponent, modifier.component}}));
+  }
   return saved;
 }
 std::optional<Motion> motionFrom(const PhArchive &saved) {
@@ -715,6 +721,11 @@ std::optional<Motion> motionFrom(const PhArchive &saved) {
     PhShapeLooks::Own own;
     own.after = looks->value(kAfter, 0.0);
     own.side = looks->value(kSide, 0.0);
+    if (const PhArchive *all = looks->find(kModifiers); all && all->isArray())
+      for (const PhArchive &modifier : all->elements())
+        own.modifiers.push_back(
+            {modifier.value(kTarget, ""),
+             modifier.value(kComponent, PhArchive::object())});
     if (readKeys(own.keys, looks->find(kKeys)) && own.after >= 0.0 &&
         std::ranges::any_of(own.keys.tracks(), hasKeys))
       motion.looks = std::move(own);

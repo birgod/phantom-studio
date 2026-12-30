@@ -4089,6 +4089,52 @@ TEST_F(PhTimelineModelTest, AShapeIsDrawnOnInAnAnimationsClip) {
   settle();
   EXPECT_EQ(clip->clip()->tracks().size(), before);
   EXPECT_NE(shapes[0]->kind(), PhShapeLayerComponent::Kind::Path);
+
+  // One that trims it brings what does so.
+  PhShapeTrimLayerComponent trim;
+  PhArchive component = PhReflectionArchive::save(&trim, trim.typeInfo());
+  component.remove("id");
+  looks.looks->keys = {};
+  looks.looks->modifiers = {{"trim 0", component}};
+  auto &trimmed =
+      looks.looks->keys.addTrack(PhTimelineTrackKind::Animation, "comes");
+  trimmed.target = "trim 0";
+  trimmed.clips.emplace_back().animation.track("end", "float").channel(0) = [] {
+    PhAnimationChannel channel;
+    channel.insertKey({0.0, 0.0, PhKeyInterp::Linear});
+    channel.insertKey({1.0, 1.0, PhKeyInterp::Linear});
+    return channel;
+  }();
+  const std::string trims = PhOwnMotions::save(looks, "Trims", error);
+  ASSERT_FALSE(trims.empty()) << error;
+  auto *layer = static_cast<PhLayer *>(shapes[0]->ownerNode());
+  model.setPlayhead(5.0);
+  settle();
+  for (int i = 0; i < 2; ++i) {
+    model.putOwnMotion(QString::fromStdString(trims),
+                       {QString::fromStdString(host->id())});
+    settle();
+    EXPECT_EQ(clip->clip()->tracks().size(), before + 1);
+    auto *given = layer->getComponent<PhShapeTrimLayerComponent>();
+    ASSERT_NE(given, nullptr);
+    EXPECT_FLOAT_EQ(given->end(), 0.0f) << "it is shown";
+    if (i == 0) {
+      commands->undo();
+      settle();
+      EXPECT_EQ(layer->getComponent<PhShapeTrimLayerComponent>(), nullptr);
+      EXPECT_EQ(clip->clip()->tracks().size(), before);
+    }
+  }
+  all.clear();
+  for (int i = 0; i < model.tracks().size(); ++i)
+    for (const QVariant &each : keysOf(model, i, "end"))
+      all.push_back(keyRef(i, "end", each.toMap()["local"].toDouble()));
+  EXPECT_EQ(all.size(), 2);
+  EXPECT_TRUE(model.saveMotion(all, "Trims Again", true));
+  model.setPreviewing(false);
+  settle();
+  EXPECT_FLOAT_EQ(layer->getComponent<PhShapeTrimLayerComponent>()->end(),
+                  1.0f);
 }
 
 // A 3D node has no opacity: it pops, turns and hops, by its own way up.

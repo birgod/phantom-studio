@@ -2,9 +2,10 @@
 
 #include "common/PhEditorApi.hpp"
 #include "timeline/PhKeyEdits.hpp"
+#include "timeline/PhMotionSteps.hpp"
 #include "timeline/PhShapeMotions.hpp"
 #include <animation/PhTimeline.hpp>
-#include <scene/PhSceneRuntime.hpp>
+#include <serialization/PhArchive.hpp>
 
 #include <optional>
 #include <string>
@@ -15,8 +16,9 @@ class PhObject;
 
 // What of a motion somebody made (PhOwnMotions) changes how a shape looks: its
 // colours, its corners, its path and whatever else can be keyed of it but how
-// it is drawn (PhShapeMotions). It is put on another by what that is by itself:
-// one that turns white and back turns white and back, whatever colour it has.
+// it is drawn (PhShapeMotions), and what the modifiers beside it do. It is put
+// on another by what that is by itself: one that turns white and back turns
+// white and back, whatever colour it has. A modifier it does not have it gets.
 namespace PhShapeLooks {
 
 using PhShapeMotions::ComponentOf;
@@ -24,10 +26,18 @@ using PhShapeMotions::Side;
 
 struct Own {
   // As they were keyed, in seconds from its beginning, with tracks for the
-  // Shape, for each line and for each fill beside it. A target is "shape",
-  // "line" or "fill" and a number from 0 on; a name says how those are to be
-  // taken: "comes" where the shape is by itself as with the last keys.
+  // Shape, for each line, fill and modifier beside it. A target is "shape",
+  // "line", "fill" or what a modifier is, as "trim", and a number from 0 on; a
+  // name says how those are to be taken: "comes" where the shape is by itself
+  // as with the last keys. Where a trim begins and ends are parts of what there
+  // is without the motion.
   PhTimeline keys;
+  // Each modifier as it is without the motion.
+  struct Modifier {
+    std::string target;
+    PhArchive component;
+  };
+  std::vector<Modifier> modifiers;
   double after = 0.0; // how much later than the motion it is a part of
   double side = 0.0;  // the shorter one of the layer, which corners go by
 };
@@ -53,6 +63,6 @@ bool takes(const Own &own, PhObject &object);
 // PhShapeMotions::put does.
 void put(PhTimeline &timeline, PhObject *owner, PhObject &object,
          const Own &own, double time, std::vector<PhLayer *> &done,
-         PhKeyEdits::Keys &placed, std::vector<PhScenePropertyEdit> &settings);
+         PhKeyEdits::Keys &placed, PhMotionSteps::Making &making);
 
 } // namespace PhShapeLooks
