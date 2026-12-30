@@ -128,6 +128,12 @@ public:
   // Latin font. Those neither has are of a font of the machine's own.
   void setFallbackFont(PhRef<PhFontResource> font);
   PhRef<PhFontResource> fallbackFont() const;
+  // How large those are beside the letters of the font, and how far up they are
+  // moved, as a part of the font size (PhTextSettings).
+  void setFallbackSize(float size);
+  float fallbackSize() const;
+  void setFallbackOffset(float offset);
+  float fallbackOffset() const;
 
   // What is seen of it just now, as curves on a page as large as the layer:
   // something for each letter, named after it, and the lines around them. One

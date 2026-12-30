@@ -15,6 +15,10 @@
 // In lines that go down, Left is the top and Right the bottom.
 enum class PhTextAlign { Left, Center, Right };
 
+// What PhTextSettings::fallbackSize may be.
+inline constexpr float kPhLeastFallbackSize = 0.1f;
+inline constexpr float kPhMostFallbackSize = 4.0f;
+
 struct PhTextSettings {
   PhTextAlign align = PhTextAlign::Left;
   float lineSpacing = 1.0f; // scales the font's line height
@@ -54,6 +58,11 @@ struct PhTextSettings {
   // The first to be asked for a letter the font has not. What neither has is of
   // one of this computer's that goes with the font (phFaceWith).
   std::shared_ptr<const PhFontFace> fallback;
+  // How large all of those are beside the letters of the font, and how far up
+  // they are moved, in em; to the right in lines that go down. The lines are as
+  // far apart as ever.
+  float fallbackSize = 1.0f;
+  float fallbackOffset = 0.0f;
 };
 
 // A glyph placed by layout, those of a line from left to right as they are
@@ -98,6 +107,11 @@ struct PhTextLayout {
   const PhFontFace &faceOf(const PhPositionedGlyph &glyph,
                            const PhFontFace &own) const {
     return glyph.font == 0 ? own : *others[glyph.font - 1];
+  }
+  // PhTextSettings::fallbackSize of one of those, which is in its shape.
+  float othersSize = 1.0f;
+  float sizeOf(const PhPositionedGlyph &glyph) const {
+    return glyph.font == 0 ? 1.0f : othersSize;
   }
   float width = 0.0f;  // em-normalized widest line, or as wide as it may be
   float height = 0.0f; // em-normalized total block height

@@ -21,12 +21,12 @@ namespace {
 
 // What the size of a text goes by. Not which side it is aligned to, nor which
 // way its lines go: it begins elsewhere then.
-constexpr std::array<std::string_view, 13> kSizing = {
+constexpr std::array<std::string_view, 14> kSizing = {
     "text",          "font",          "fontSize",
     "lineSpacing",   "letterSpacing", "wrapLength",
     "wrapAtPhrases", "justified",     "closeUpPunctuation",
     "ruby",          "uprightDigits", "hangingPunctuation",
-    "fallbackFont"};
+    "fallbackFont",  "fallbackSize"};
 
 // Less than anyone sees, in pixels.
 constexpr float kLeastPx = 1e-3f;

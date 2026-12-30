@@ -258,6 +258,8 @@ struct PhTextLayerComponent::Impl {
 
   PhRef<PhFontResource> font;
   PhRef<PhFontResource> fallbackFont;
+  float fallbackSize = 1.0f;
+  float fallbackOffset = 0.0f;
   // The face the layout and the glyphs are from: held, so a face chosen
   // meanwhile cannot close it under them, and compared, so the text is laid
   // out again in the new one.
@@ -289,6 +291,7 @@ struct PhTextLayerComponent::Impl {
   struct Lines {
     std::shared_ptr<const PhFontFace> face;
     float width = 0.0f;
+    float othersSize = 1.0f; // PhTextLayout::othersSize
     Join join = Join::Round;
     std::unordered_map<uint64_t, PhGlyphMesh> of;
   } lines;
@@ -332,9 +335,14 @@ void PhTextLayerComponent::Impl::makeLines(
     std::span<const PhTextAnimatorLayerComponent::Letter> letters) {
   width /= static_cast<float>(fontSize);
   if (lines.face != laidOutWith || lines.width != width ||
-      lines.join != outlineJoin)
-    lines = {laidOutWith, width, outlineJoin, {}};
-  std::vector<std::pair<const PhGlyphContours *, PhGlyphMesh *>> missing;
+      lines.othersSize != layout.othersSize || lines.join != outlineJoin)
+    lines = {laidOutWith, width, layout.othersSize, outlineJoin, {}};
+  struct Missing {
+    const PhGlyphContours *contours;
+    float width; // which is as wide around all, however large they are
+    PhGlyphMesh *line;
+  };
+  std::vector<Missing> missing;
   for (size_t i = 0; i < layout.glyphs.size(); ++i) {
     if (!letters.empty() &&
         (letters[i].drawn < PhTextAnimatorLayerComponent::kOutlined ||
@@ -342,12 +350,13 @@ void PhTextLayerComponent::Impl::makeLines(
       continue;
     const PhPositionedGlyph &glyph = layout.glyphs[i];
     if (const auto [at, isNew] = lines.of.try_emplace(keyOf(glyph)); isNew)
-      missing.emplace_back(&faceOf(glyph).glyphContours(glyph.glyph),
-                           &at->second);
+      missing.push_back({&faceOf(glyph).glyphContours(glyph.glyph),
+                         width / layout.sizeOf(glyph), &at->second});
   }
   // Where the width moves that is all of them in every frame.
   eachLetter(missing.size(), [&](size_t i) {
-    *missing[i].second = lineAround(*missing[i].first, width, outlineJoin);
+    *missing[i].line =
+        lineAround(*missing[i].contours, missing[i].width, outlineJoin);
   });
 }
 
@@ -381,9 +390,11 @@ std::unordered_map<size_t, PhGlyphMesh> PhTextLayerComponent::Impl::makeParts(
   eachLetter(under.size(), [&](size_t i) {
     const auto &[which, mesh] = under[i];
     const auto &letter = letters[which];
-    *mesh = lineAlong(edges.of.at(keyOf(layout.glyphs[which])),
-                      letter.drawn / PhTextAnimatorLayerComponent::kOutlined,
-                      letter.drawnFrom, width, outlineJoin, off);
+    *mesh =
+        lineAlong(edges.of.at(keyOf(layout.glyphs[which])),
+                  letter.drawn / PhTextAnimatorLayerComponent::kOutlined,
+                  letter.drawnFrom, width / layout.sizeOf(layout.glyphs[which]),
+                  outlineJoin, off);
   });
   return parts;
 }
@@ -715,6 +726,31 @@ void PhTextLayerComponent::setFallbackFont(PhRef<PhFontResource> font) {
 PhRef<PhFontResource> PhTextLayerComponent::fallbackFont() const {
   return _impl->fallbackFont.shared();
 }
+void PhTextLayerComponent::setFallbackSize(float size) {
+  if (!std::isfinite(size))
+    return;
+  size = std::clamp(size, kPhLeastFallbackSize, kPhMostFallbackSize);
+  if (_impl->fallbackSize == size)
+    return;
+  _impl->fallbackSize = size;
+  _impl->layoutDirty = true;
+  _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("fallbackSize");
+}
+float PhTextLayerComponent::fallbackSize() const { return _impl->fallbackSize; }
+void PhTextLayerComponent::setFallbackOffset(float offset) {
+  if (!std::isfinite(offset) || _impl->fallbackOffset == offset)
+    return;
+  _impl->fallbackOffset = offset;
+  _impl->layoutDirty = true;
+  _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("fallbackOffset");
+}
+float PhTextLayerComponent::fallbackOffset() const {
+  return _impl->fallbackOffset;
+}
 
 bool PhTextLayerComponent::updateLayout() {
   if (!_impl->layoutDirty)
@@ -735,6 +771,8 @@ bool PhTextLayerComponent::updateLayout() {
   }
   PhTextSettings settings;
   settings.fallback = _impl->fallback;
+  settings.fallbackSize = _impl->fallbackSize;
+  settings.fallbackOffset = _impl->fallbackOffset;
   settings.align = _impl->align;
   settings.lineSpacing = _impl->lineSpacing;
   settings.letterSpacing = _impl->letterSpacing;
@@ -1003,9 +1041,11 @@ void PhTextLayerComponent::rebuild() {
       continue;
     const PhPositionedGlyph &glyph = layout.glyphs[i];
     if (!layout.isVertical) {
+      // In the units of the glyph, whose places make it as large as it is.
+      const float unit = 1.0f / layout.sizeOf(glyph);
       _impl->parts.push_back(inLayer(PhVectorTransforms::joined(
-          {glyph.advance, 0.0f, 0.0f, font.metrics().ascent - descent, 0.0f,
-           descent},
+          {glyph.advance * unit, 0.0f, 0.0f,
+           (font.metrics().ascent - descent) * unit, 0.0f, descent * unit},
           places)));
     } else if (const auto &[a, b, c, d] = glyph.shape;
                const auto back = PhVectorTransforms::inverted(
@@ -1123,7 +1163,7 @@ PhVectorDocument PhTextLayerComponent::drawing(bool asWritten) {
         _impl->outlineWidth > 0.0f && letter.outlineColor.a > 0.0f;
     const auto drawLine = [&](Node &on) {
       on.stroke = paintOf(letter.outlineColor);
-      on.pen.width = _impl->outlineWidth / size;
+      on.pen.width = _impl->outlineWidth / (size * layout.sizeOf(glyph));
       on.pen.join = _impl->outlineJoin;
     };
     if (hasLine && (_impl->outlineBehind || !isFilled))
@@ -1287,6 +1327,21 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "For the letters the font lacks, as Japanese ones beside a Latin "
             "font. None is one of the machine's own that goes with it.")
+      .property("fallbackSize", &PhTextLayerComponent::fallbackSize,
+                &PhTextLayerComponent::setFallbackSize)
+      .meta(PhMeta::Min, kPhLeastFallbackSize)
+      .meta(PhMeta::Max, kPhMostFallbackSize)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How large the letters the font lacks are beside its own: 0.9 is a "
+            "tenth smaller.")
+      .property("fallbackOffset", &PhTextLayerComponent::fallbackOffset,
+                &PhTextLayerComponent::setFallbackOffset)
+      .meta(PhMeta::Step, 0.01)
+      .meta(
+          PhMeta::Description,
+          "How far up those letters are moved, as a part of the font size; to "
+          "the right in lines that go down.")
       .property("fontSize", &PhTextLayerComponent::fontSize,
                 &PhTextLayerComponent::setFontSize)
       .property("color", &PhTextLayerComponent::color,

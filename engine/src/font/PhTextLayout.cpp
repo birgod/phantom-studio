@@ -212,7 +212,7 @@ class Faces {
 public:
   Faces(const PhFontFace &own, const PhTextSettings &settings)
       : _own(own), _look(own.look()), _fallback(settings.fallback),
-        _evensDigits(settings.evenDigits) {
+        _size(settings.fallbackSize), _evensDigits(settings.evenDigits) {
     _evened.emplace_back(own, _evensDigits);
   }
 
@@ -220,6 +220,8 @@ public:
     return font == 0 ? _own : *_others[font - 1];
   }
   const EvenDigits &evened(uint16_t font) const { return _evened[font]; }
+  // How large its letters are beside those of the first.
+  float sizeOf(uint16_t font) const { return font == 0 ? 1.0f : _size; }
 
   // That of each character of a text.
   std::vector<uint16_t> of(std::span<const char32_t> text) {
@@ -268,6 +270,7 @@ private:
   const PhFontFace &_own;
   PhFontLook _look;
   std::shared_ptr<const PhFontFace> _fallback;
+  float _size;
   bool _evensDigits;
   std::vector<std::shared_ptr<const PhFontFace>> _others;
   std::vector<EvenDigits> _evened; // of its own first
@@ -702,11 +705,12 @@ void addDots(std::vector<Placed> &placed, std::span<const char32_t> text,
     return;
   const PhGlyph glyph = font.glyphOf(dot);
   const Ink ink = inkOf(font, glyph);
-  const PhVector2f middle((ink.least + ink.most) * (0.5f * kRubySize));
+  const float small = kRubySize * faces.sizeOf(which);
+  const PhVector2f middle((ink.least + ink.most) * (0.5f * small));
   // So near to the square of its letter that it is not taken for one of the
   // line before.
   constexpr float kApart = 0.08f;
-  const PhVector2f size((ink.most - ink.least) * kRubySize);
+  const PhVector2f size((ink.most - ink.least) * small);
   const float across =
       0.5f + kApart + (isVertical ? size.x() : size.y()) * 0.5f;
   const std::vector<Cluster> clusters = clustersOf(placed);
@@ -730,7 +734,7 @@ void addDots(std::vector<Placed> &placed, std::span<const char32_t> text,
     one.glyph.advance = 0.0f;
     one.glyph.x = x - middle.x();
     one.glyph.y = y - middle.y();
-    one.shape = {kRubySize, 0.0f, 0.0f, kRubySize};
+    one.shape = {small, 0.0f, 0.0f, small};
     placed.insert(placed.begin() + static_cast<ptrdiff_t>(cluster.last + 1),
                   one);
   }
@@ -743,10 +747,11 @@ struct Halves {
 };
 Halves halvesOf(const Placed &one, char32_t c, const Faces &faces,
                 bool isVertical) {
-  constexpr float kHalf = 0.5f, kNear = 0.05f;
+  const float size = faces.sizeOf(one.font);
+  const float half = 0.5f * size, slack = 0.05f * size;
   const bool opens = isOpening(c), closes = isClosing(c);
   if ((!opens && !closes) || one.isRightToLeft ||
-      std::abs(one.glyph.advance - 1.0f) > 0.01f)
+      std::abs(one.glyph.advance - size) > 0.01f * size)
     return {};
   const Ink ink = inkOf(faces[one.font], one.glyph.glyph);
   float least = std::numeric_limits<float>::max(), most = -least;
@@ -758,10 +763,10 @@ Halves halvesOf(const Placed &one, char32_t c, const Faces &faces,
       least = std::min(least, at);
       most = std::max(most, at);
     }
-  if (opens && least >= kHalf - kNear)
-    return {kHalf, 0.0f};
-  if (closes && most <= kHalf + kNear)
-    return {0.0f, kHalf};
+  if (opens && least >= half - slack)
+    return {half, 0.0f};
+  if (closes && most <= half + slack)
+    return {0.0f, half};
   return {};
 }
 
@@ -859,8 +864,19 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
                  paragraph.text()))
           placed.push_back(
               {glyph, {1.0f, 0.0f, 0.0f, 1.0f}, run.isRightToLeft});
-      for (size_t i = before; i < placed.size(); ++i)
-        placed[i].font = run.font;
+      if (run.font == 0)
+        continue;
+      const float size = faces.sizeOf(run.font);
+      for (size_t i = before; i < placed.size(); ++i) {
+        Placed &one = placed[i];
+        one.font = run.font;
+        for (float *part : {&one.glyph.x, &one.glyph.y, &one.glyph.advance})
+          *part *= size;
+        for (float &part : one.shape)
+          part *= size;
+        (settings.isVertical ? one.glyph.x : one.glyph.y) +=
+            settings.fallbackOffset;
+      }
     }
     return placed;
   };
@@ -1016,6 +1032,7 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
   const float longest =
       std::max(settings.wrapLength, std::ranges::max(lengths));
   layout.others = faces.takeOthers();
+  layout.othersSize = settings.fallbackSize;
   layout.lineCount = static_cast<int>(lengths.size());
   layout.isVertical = settings.isVertical;
   // How far the first line reaches up, or to the right from its middle.

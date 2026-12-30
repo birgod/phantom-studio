@@ -34,6 +34,12 @@ public:
   // font of the machine's own.
   PhRef<PhFontResource> fallbackFont() const;
   void setFallbackFont(PhRef<PhFontResource> font);
+  // How large those are beside the letters of the font, and how far up they are
+  // moved, as a part of the size (PhTextSettings).
+  float fallbackSize() const { return _fallbackSize; }
+  void setFallbackSize(float size);
+  float fallbackOffset() const { return _fallbackOffset; }
+  void setFallbackOffset(float offset);
   // Of a line, in metres: what a font calls its em.
   float size() const { return _size; }
   void setSize(float metres);
@@ -122,6 +128,8 @@ private:
   std::string _text = "Text";
   PhRef<PhFontResource> _font;
   PhRef<PhFontResource> _fallbackFont;
+  float _fallbackSize = 1.0f;
+  float _fallbackOffset = 0.0f;
   float _size = 0.5f;
   float _depth = 0.1f;
   float _bevel = 0.01f;
@@ -153,7 +161,7 @@ private:
     std::shared_ptr<const PhFontFace> face, fallback;
     uint64_t fontsRevision = 0;
     float size = 0.0f, depth = 0.0f, bevel = 0.0f, lineSpacing = 0.0f,
-          wrapLength = 0.0f;
+          wrapLength = 0.0f, fallbackSize = 0.0f, fallbackOffset = 0.0f;
     int bevelSteps = 0, uprightDigits = 0;
     PhTextAlign align = PhTextAlign::Center;
     bool ownSides = false, wrapsAtPhrases = false, isJustified = false,

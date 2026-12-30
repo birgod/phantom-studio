@@ -41,6 +41,16 @@ void PhTextComponent3d::setFallbackFont(PhRef<PhFontResource> font) {
   _fallbackFont = std::move(font);
   notifyPropertyChanged("fallbackFont");
 }
+void PhTextComponent3d::setFallbackSize(float size) {
+  if (std::isfinite(size))
+    change(_fallbackSize,
+           std::clamp(size, kPhLeastFallbackSize, kPhMostFallbackSize),
+           "fallbackSize");
+}
+void PhTextComponent3d::setFallbackOffset(float offset) {
+  if (std::isfinite(offset))
+    change(_fallbackOffset, offset, "fallbackOffset");
+}
 void PhTextComponent3d::setSize(float metres) {
   if (_size != metres)
     _letters.clear();
@@ -95,6 +105,8 @@ void PhTextComponent3d::setUprightDigits(int digits) {
 PhTextLayout PhTextComponent3d::layoutOf() const {
   PhTextSettings settings;
   settings.fallback = _fallback;
+  settings.fallbackSize = _fallbackSize;
+  settings.fallbackOffset = _fallbackOffset;
   settings.align = _align;
   settings.lineSpacing = _lineSpacing;
   settings.wrapLength = _wrapLength / _size;
@@ -200,10 +212,12 @@ std::shared_ptr<const PhMeshModifierComponent3d::Pieces>
 PhTextComponent3d::pieces() {
   if (!_face || !_face->isReady())
     return nullptr;
-  From from{_text,          _face,  _fallback,    _fontsRevision,  _size,
-            _depth,         _bevel, _lineSpacing, _wrapLength,     _bevelSteps,
-            _uprightDigits, _align, _ownSides,    _wrapsAtPhrases, _isJustified,
-            _closesUp,      _hangs, _readsRuby,   _isVertical};
+  From from{_text,          _face,         _fallback,       _fontsRevision,
+            _size,          _depth,        _bevel,          _lineSpacing,
+            _wrapLength,    _fallbackSize, _fallbackOffset, _bevelSteps,
+            _uprightDigits, _align,        _ownSides,       _wrapsAtPhrases,
+            _isJustified,   _closesUp,     _hangs,          _readsRuby,
+            _isVertical};
   if (from == _apartFrom)
     return _apart;
   _apartFrom = std::move(from);
@@ -353,6 +367,19 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "For the letters the font lacks, as Japanese ones beside a Latin "
             "font. None is one of the machine's own that goes with it.")
+      .property("fallbackSize", &Text::fallbackSize, &Text::setFallbackSize)
+      .meta(PhMeta::Min, kPhLeastFallbackSize)
+      .meta(PhMeta::Max, kPhMostFallbackSize)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How large the letters the font lacks are beside its own: 0.9 is a "
+            "tenth smaller.")
+      .property("fallbackOffset", &Text::fallbackOffset,
+                &Text::setFallbackOffset)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How far up those letters are moved, as a part of the size; to the "
+            "right in lines that go down.")
       .property("size", &Text::size, &Text::setSize)
       .meta(PhMeta::Min, 0.001)
       .meta(PhMeta::Step, 0.05)

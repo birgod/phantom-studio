@@ -15,6 +15,7 @@
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhTextLayerComponent.hpp"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <filesystem>
@@ -313,6 +314,138 @@ TEST_F(PhChosenFallbackTest, ASolidTextGoesByIt) {
   EXPECT_EQ(drawn(), with) << "nothing changed";
   text->setFallbackFont({});
   EXPECT_EQ(drawn()->vertices().size(), before->vertices().size());
+}
+
+TEST_F(PhFontFallbackTest, TheOthersMayBeSmallerAndHigher) {
+  PhTextSettings settings;
+  const PhTextLayout was = phLayoutText(_plain, "A漢B", settings);
+  settings.fallbackSize = 0.8f;
+  settings.fallbackOffset = 0.05f;
+  const PhTextLayout now = phLayoutText(_plain, "A漢B", settings);
+  ASSERT_EQ(now.glyphs.size(), 3u);
+  const auto &kanji = now.glyphs[1];
+  EXPECT_EQ(kanji.shape, (std::array<float, 4>{0.8f, 0.0f, 0.0f, 0.8f}));
+  EXPECT_NEAR(kanji.advance, was.glyphs[1].advance * 0.8f, 1e-5f);
+  EXPECT_FLOAT_EQ(kanji.y, 0.05f);
+  EXPECT_FLOAT_EQ(kanji.baseline, 0.0f);
+  EXPECT_NEAR(now.glyphs[2].x, kanji.x + kanji.advance, 1e-5f);
+  EXPECT_EQ(now.glyphs[0].shape, was.glyphs[0].shape);
+  EXPECT_FLOAT_EQ(now.glyphs[2].y, 0.0f);
+  EXPECT_FLOAT_EQ(now.height, was.height) << "the lines are as high";
+  EXPECT_FLOAT_EQ(now.sizeOf(kanji), 0.8f);
+  EXPECT_FLOAT_EQ(now.sizeOf(now.glyphs[0]), 1.0f);
+}
+
+TEST_F(PhFontFallbackTest, SmallerOnesStayInTheMiddleOfALineThatGoesDown) {
+  PhTextSettings settings;
+  settings.isVertical = true;
+  const auto middleOf = [&](const PhTextLayout &layout, size_t which) {
+    const PhPositionedGlyph &glyph = layout.glyphs[which];
+    float least = 1e9f, most = -1e9f;
+    for (const auto &contour :
+         layout.faceOf(glyph, _plain).glyphContours(glyph.glyph))
+      for (const PhVector2f &p : contour) {
+        const float x =
+            glyph.x + glyph.shape[0] * p.x() + glyph.shape[2] * p.y();
+        least = std::min(least, x);
+        most = std::max(most, x);
+      }
+    return (least + most) * 0.5f;
+  };
+  const PhTextLayout was = phLayoutText(_plain, "口口A", settings);
+  settings.fallbackSize = 0.5f;
+  const PhTextLayout now = phLayoutText(_plain, "口口A", settings);
+  EXPECT_NEAR(middleOf(now, 0), middleOf(was, 0), 0.02f);
+  EXPECT_NEAR(now.glyphs[0].y - now.glyphs[1].y,
+              (was.glyphs[0].y - was.glyphs[1].y) * 0.5f, 1e-4f);
+  EXPECT_FLOAT_EQ(middleOf(now, 2), middleOf(was, 2));
+  settings.fallbackOffset = 0.1f;
+  EXPECT_NEAR(middleOf(phLayoutText(_plain, "口口A", settings), 0),
+              middleOf(now, 0) + 0.1f, 1e-5f)
+      << "to the right";
+}
+
+TEST_F(PhFontFallbackTest, BracketsCloseUpInAnySize) {
+  PhTextSettings settings;
+  settings.closesUp = true;
+  const std::string text = "あ」「い";
+  const float whole = phLayoutText(_plain, text, settings).width;
+  settings.fallbackSize = 0.7f;
+  EXPECT_NEAR(phLayoutText(_plain, text, settings).width, whole * 0.7f, 1e-3f);
+}
+
+TEST_F(PhFontFallbackTest, TheLineAroundAllLettersIsAsWide) {
+  PhSceneComposite scene;
+  PhLayer *layer = scene.rootLayer()->createChild("Text");
+  auto font = std::make_shared<PhFileFontResource>();
+  font->setSourcePath(_plain.file());
+  auto text = std::make_shared<PhTextLayerComponent>();
+  text->setFont(
+      PhRef<PhFontResource>(std::static_pointer_cast<PhFontResource>(font)));
+  text->setFontSize(100);
+  text->setOutlineWidth(10.0f);
+  // One stroke straight across.
+  text->setText("一");
+  layer->addComponent(text);
+  // In pixels, from the lowest to the highest place of a shape.
+  const auto highOf = [&](const PhShape2d &shape) {
+    float least = 1e9f, most = -1e9f;
+    for (size_t i = 1; i < shape.vertices.size();
+         i += shape.floatsPerVertex()) {
+      least = std::min(least, shape.vertices[i]);
+      most = std::max(most, shape.vertices[i]);
+    }
+    return (most - least) * text->contentSize().y();
+  };
+  const auto beyond = [&] {
+    text->onUpdateContent();
+    return highOf(*text->overlays()[0].shape) - highOf(*text->shape());
+  };
+  EXPECT_NEAR(beyond(), 10.0f, 0.3f);
+  const float high = highOf(*text->shape());
+  text->setFallbackSize(0.5f);
+  EXPECT_NEAR(beyond(), 10.0f, 0.3f);
+  EXPECT_NEAR(highOf(*text->shape()), high * 0.5f, 0.1f);
+  text->setFallbackSize(2.0f);
+  EXPECT_NEAR(beyond(), 10.0f, 0.3f);
+  // And as shapes.
+  const PhVectorDocument drawing = text->drawing(true);
+  const auto &line = drawing.root.children.at(0).children.at(0);
+  EXPECT_NEAR(line.pen.width * line.transform[0], 10.0f, 1e-3f);
+
+  text->setFallbackSize(0.0f);
+  EXPECT_FLOAT_EQ(text->fallbackSize(), kPhLeastFallbackSize);
+  text->setFallbackSize(std::nanf(""));
+  EXPECT_FLOAT_EQ(text->fallbackSize(), kPhLeastFallbackSize);
+}
+
+TEST_F(PhFontFallbackTest, ASolidTextHasThemSmallerToo) {
+  PhScene3d scene;
+  PhNode3d *node = scene.rootNode()->createChild("Text");
+  node->createNodeComponent("TextComponent3d");
+  auto *text = node->getComponent<PhTextComponent3d>();
+  ASSERT_TRUE(text);
+  auto font = std::make_shared<PhFileFontResource>();
+  font->setSourcePath(_plain.file());
+  text->setFont(
+      PhRef<PhFontResource>(std::static_pointer_cast<PhFontResource>(font)));
+  text->setText("国");
+  text->setBevel(0.0f);
+  double now = 0.0;
+  const auto bounds = [&] {
+    scene.advanceContent(now += 0.1);
+    return node->getComponent<PhMeshComponent3d>()
+        ->drawnMesh()
+        ->mesh()
+        ->localBounds();
+  };
+  const PhAABB was = bounds();
+  text->setFallbackSize(0.5f);
+  const PhAABB half = bounds();
+  EXPECT_NEAR(half.max.y() - half.min.y(), (was.max.y() - was.min.y()) * 0.5f,
+              1e-3f);
+  text->setFallbackOffset(0.2f);
+  EXPECT_NEAR(bounds().max.y() - half.max.y(), 0.2f * text->size(), 1e-4f);
 }
 
 // Hundreds of other characters at once, as in a text that is pasted.
