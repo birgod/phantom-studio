@@ -108,7 +108,7 @@ TEST(PhMeshLevelStore, OneThatIsDamagedIsNotTaken) {
   const std::string key = phMeshLevelsKey(*sphere);
   phKeepMeshLevels(key, phMakeMeshLevels(*sphere));
   ASSERT_TRUE(phReadMeshLevels(key));
-  const std::string path = "cache://mesh-levels/v1/" + key;
+  const std::string path = "cache://mesh-levels/v2/" + key;
   std::string bytes;
   {
     PhFile file(path);

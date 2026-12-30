@@ -73,6 +73,43 @@ std::shared_ptr<PhMesh3d> leaves(int count) {
   return made(vertices, indices);
 }
 
+// Twigs of 30 cm and 8 mm across, closed all round, that hang on nothing.
+std::shared_ptr<PhMesh3d> twigs(int count) {
+  std::mt19937 random(5);
+  std::uniform_real_distribution<float> at(-1.0f, 1.0f);
+  std::vector<PhMesh3d::Vertex> vertices;
+  std::vector<uint32_t> indices;
+  constexpr uint32_t kRound = 6, kRows = 5;
+  for (int twig = 0; twig < count; ++twig) {
+    const PhVector3f center =
+        PhVector3f(at(random), at(random), at(random)) * 2.0f;
+    const PhVector3f along =
+        PhVector3f(at(random), at(random), at(random)).normalized();
+    const PhVector3f aside =
+        along.cross(PhVector3f(0.3f, 0.9f, 0.1f)).normalized();
+    const PhVector3f up = along.cross(aside);
+    const auto first = static_cast<uint32_t>(vertices.size());
+    for (uint32_t row = 0; row < kRows; ++row)
+      for (uint32_t i = 0; i < kRound; ++i) {
+        const float angle = 6.2831853f * static_cast<float>(i) / kRound;
+        const PhVector3f out = aside * std::cos(angle) + up * std::sin(angle);
+        const float t = static_cast<float>(row) / (kRows - 1) - 0.5f;
+        vertices.push_back({center + along * (0.3f * t) +
+                                aside * (0.1f * t * t) + out * 0.004f,
+                            out, PhColor(1.0f, 1.0f, 1.0f, 1.0f),
+                            PhVector2f(static_cast<float>(i), t)});
+      }
+    for (uint32_t row = 0; row + 1 < kRows; ++row)
+      for (uint32_t i = 0; i < kRound; ++i) {
+        const uint32_t a = first + row * kRound + i;
+        const uint32_t b = first + row * kRound + (i + 1) % kRound;
+        for (uint32_t corner : {a, b, a + kRound, b, b + kRound, a + kRound})
+          indices.push_back(corner);
+      }
+  }
+  return made(vertices, indices);
+}
+
 } // namespace
 
 TEST(PhMeshLevels, EachIsCoarserAndNoFurtherOffThanItSays) {
@@ -111,6 +148,38 @@ TEST(PhMeshLevels, LeavesStayAsMuch) {
   for (const PhMeshLevel &level : levels)
     EXPECT_NEAR(areaOf(*level.mesh) / areaOf(*tree), 1.0, 0.2)
         << level.mesh->indexCount() / 3 << " triangles";
+}
+
+// Of closed ones the surface is four times what they cover. They get fewer, and
+// those that stay wider but hardly longer, and may be seen from all sides.
+TEST(PhMeshLevels, TwigsStayAsMuch) {
+  const auto bush = twigs(3000);
+  const auto levels = phMakeMeshLevels(*bush);
+  ASSERT_GE(levels.size(), 3u);
+  EXPECT_LT(levels.back().mesh->indexCount(), bush->indexCount() / 50);
+  float before = 0.0f;
+  for (const PhMeshLevel &level : levels) {
+    const auto vertices = level.mesh->vertices();
+    const auto indices = indicesOf(*level.mesh);
+    EXPECT_GT(level.error, before);
+    before = level.error;
+    // Before each is one of four triangles, what is lost is in the error.
+    if (indices.size() / 3 > 4 * 3000)
+      continue;
+    EXPECT_NEAR(areaOf(*level.mesh) / areaOf(*bush), 1.0, 0.25)
+        << indices.size() / 3 << " triangles";
+    size_t away = 0;
+    for (size_t i = 0; i < indices.size(); i += 3) {
+      const auto &a = vertices[indices[i]];
+      const auto &b = vertices[indices[i + 1]];
+      const auto &c = vertices[indices[i + 2]];
+      const PhVector3f front =
+          (b.position - a.position).cross(c.position - a.position);
+      away += !(front.dot(a.normal + b.normal + c.normal) > 0.0f);
+    }
+    // Three normals may well come to nothing.
+    EXPECT_LE(away, indices.size() / 300);
+  }
 }
 
 TEST(PhMeshLevels, KeepsTheSlotsAndTheSecondTexCoords) {

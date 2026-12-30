@@ -15,7 +15,7 @@
 namespace {
 
 // A level has at most this share of the triangles of the one before.
-constexpr double kWorthwhile = 0.4;
+constexpr double kWorthwhile = 0.45;
 constexpr size_t kFewest = 32;
 constexpr int kMostSteps = 16;
 // Of the longest side: coarser than that, a thing is a few pixels across.
@@ -27,14 +27,104 @@ constexpr float kCoarsest = 0.1f;
 constexpr float kSmall = 8.0f;
 constexpr size_t kMany = 64;
 constexpr float kLargest = 4.0f;
+// And from where it is this many times the error, it is drawn as a card. With
+// larger ones a tree gets brighter, as flat leaves shine all at once.
+constexpr float kCard = 4.0f;
+// What is thinner than this share of the error is made as thick, and the fewer
+// of them kept.
+constexpr float kThin = 0.7f;
+constexpr float kThickest = 8.0f;
+// The surface of a branch that is simplified is moved out by at most this share
+// of the error.
+constexpr float kSwell = 0.5f;
 
 using Indices = std::vector<uint32_t>;
+
+// How much of a picture some triangles cover, on an average of all sides:
+// half of what each takes up where they are closed, as one is behind another,
+// and all of it where they are a sheet.
+class Cover {
+public:
+  // A triangle, by the cross product of two of its sides.
+  void add(const PhVector3f &cross) {
+    _sum = _sum + cross;
+    for (size_t i = 0; i < kSides.size(); ++i)
+      _across[i] += std::abs(cross.dot(sideOf(i)));
+    _twice += cross.length();
+  }
+  float area() const { return _twice / 2.0f; }
+  float value() const {
+    float all = 0.0f;
+    for (size_t i = 0; i < kSides.size(); ++i)
+      all += _across[i] + std::abs(_sum.dot(sideOf(i)));
+    return all / (4.0f * kSides.size());
+  }
+  // Whether it is a sheet, and which way that looks.
+  bool isSheet() const { return _sum.length() > 0.5f * _twice; }
+  PhVector3f front() const { return _sum.normalized(); }
+
+private:
+  static constexpr float kEven = 0.57735027f;
+  static constexpr std::array<std::array<float, 3>, 7> kSides{
+      {{1.0f, 0.0f, 0.0f},
+       {0.0f, 1.0f, 0.0f},
+       {0.0f, 0.0f, 1.0f},
+       {kEven, kEven, kEven},
+       {-kEven, kEven, kEven},
+       {kEven, -kEven, kEven},
+       {kEven, kEven, -kEven}}};
+  static PhVector3f sideOf(size_t i) {
+    return {kSides[i][0], kSides[i][1], kSides[i][2]};
+  }
+
+  PhVector3f _sum = PhVector3f::Zero();
+  std::array<float, 7> _across{};
+  float _twice = 0.0f;
+};
+
+// Few triangles in the place of a small part: a diamond for a leaf, and a long
+// tetrahedron, which can be seen from all sides, for a twig.
+struct Card {
+  bool isSheet = false;
+  // The vertices it has all from but where they are.
+  std::array<uint32_t, 4> corners{};
+  std::array<PhVector3f, 4> places;
+  // From end to end, and half its width there or in the middle.
+  PhVector3f from, to, middle, wide, deep;
+
+  size_t indexCount() const { return isSheet ? 6 : 12; }
+  static constexpr std::array<uint8_t, 12> kTriangles{0, 1, 2, 0, 3, 1,
+                                                      0, 2, 3, 1, 3, 2};
+  static constexpr std::array<uint8_t, 6> kDiamond{0, 2, 1, 0, 1, 3};
+  uint32_t at(size_t i) const { return isSheet ? kDiamond[i] : kTriangles[i]; }
+
+  void place(const PhVector3f &center, float longer, float wider) {
+    const auto out = [&](const PhVector3f &point) {
+      return center + (point - center) * longer;
+    };
+    if (isSheet)
+      places = {out(from), out(to), out(middle) + wide * wider,
+                out(middle) - wide * wider};
+    else
+      places = {out(from) + wide * wider, out(from) - wide * wider,
+                out(to) + deep * wider, out(to) - deep * wider};
+  }
+  float cover() const {
+    Cover cover;
+    for (size_t i = 0; i < indexCount(); i += 3)
+      cover.add((places[at(i + 1)] - places[at(i)])
+                    .cross(places[at(i + 2)] - places[at(i)]));
+    return cover.value();
+  }
+};
 
 // What hangs together, wherever its normals or texture coordinates are cut.
 struct Part {
   PhVector3f center = PhVector3f::Zero();
   float radius = 0.0f;
-  float area = 0.0f;
+  float cover = 0.0f;
+  bool isSheet = false;
+  PhVector3f front = PhVector3f::Zero(); // of a sheet
   // It is left out once the share that is kept falls below this.
   float rank = 0.0f;
   bool isThinned = false;
@@ -42,8 +132,15 @@ struct Part {
   // Once it is thinned: its triangles by range, and how they were simplified.
   std::vector<std::pair<uint32_t, Indices>> pieces;
   float simplifiedTo = 0.0f;
-  float leftArea = 0.0f;
+  float leftCover = 0.0f;
+  // While it is not: how far its surface is moved out.
+  float out = 0.0f;
   float scale = 1.0f;
+  std::unique_ptr<Card> card;
+
+  // As wide as a stick is that covers as much.
+  float width() const { return cover * 0.64f / radius; }
+  bool isSlender() const { return width() < 0.4f * radius; }
 };
 
 class Leveller {
@@ -76,10 +173,14 @@ public:
       // What is thinner than the error is gone, though it may show that many
       // of them are: from where they are thinner still.
       auto mesh = gathered();
-      const float covered = std::min(areaOf(*mesh) / _area, 1.0f);
+      const float covered = std::min(covers() / _cover, 1.0f);
       if (covered < 0.05f)
         break;
-      levels.push_back({std::move(mesh), error / (covered * covered)});
+      // One that lost more and is finer has no use.
+      const float off = error / (covered * covered);
+      while (!levels.empty() && levels.back().error >= off)
+        levels.pop_back();
+      levels.push_back({std::move(mesh), off});
       before = now;
     }
     return levels;
@@ -120,25 +221,58 @@ private:
     }
   }
 
-  static float areaOf(const PhMesh3d &mesh) {
-    const auto vertices = mesh.vertices();
-    const auto *corners =
-        reinterpret_cast<const uint32_t *>(mesh.indexData().data());
-    double twice = 0.0;
-    for (size_t i = 0; i + 2 < mesh.indexCount(); i += 3) {
-      const PhVector3f &a = vertices[corners[i]].position;
-      twice += (vertices[corners[i + 1]].position - a)
-                   .cross(vertices[corners[i + 2]].position - a)
-                   .length();
-    }
-    return static_cast<float>(twice / 2.0);
+  void addTo(Cover &cover, const Indices &indices) const {
+    for (size_t i = 0; i + 2 < indices.size(); i += 3)
+      cover.add(crossOf(&indices[i]));
   }
 
-  float areaOf(const Indices &indices) const {
-    float twice = 0.0f;
-    for (size_t i = 0; i + 2 < indices.size(); i += 3)
-      twice += crossOf(&indices[i]).length();
-    return twice / 2.0f;
+  // Of each part that is not thinned out, with its surface so far out.
+  template <typename Out> std::vector<Cover> solidCovers(Out &&outOf) const {
+    std::vector<Cover> covers(_parts.size());
+    const auto place = [&](uint32_t vertex, float out) {
+      return _vertices[vertex].position + _outward[vertex] * out;
+    };
+    for (const Indices &indices : _solid)
+      for (size_t i = 0; i + 2 < indices.size(); i += 3) {
+        const uint32_t part = _partOf[indices[i]];
+        const float out = outOf(part);
+        const PhVector3f a = place(indices[i], out);
+        covers[part].add((place(indices[i + 1], out) - a)
+                             .cross(place(indices[i + 2], out) - a));
+      }
+    return covers;
+  }
+
+  // Branches thinner than the error have fallen flat, or are gone: what is
+  // left of a part is made as much thicker.
+  void swell(float error) {
+    const float most = kSwell * error;
+    const auto flat = solidCovers([](uint32_t) { return 0.0f; });
+    const auto swollen = solidCovers([&](uint32_t) { return most; });
+    for (size_t i = 0; i < _parts.size(); ++i) {
+      Part &part = _parts[i];
+      part.out = 0.0f;
+      const float now = flat[i].value();
+      const float more = swollen[i].value() - now;
+      if (!part.isThinned && part.isSlender() && more > 0.0f)
+        part.out = most * std::clamp((part.cover - now) / more, 0.0f, 1.0f);
+    }
+  }
+
+  // What is left now, all parts one by one.
+  float covers() const {
+    const auto solid =
+        solidCovers([&](uint32_t part) { return _parts[part].out; });
+    float all = 0.0f;
+    for (size_t i = 0; i < _parts.size(); ++i) {
+      const Part &part = _parts[i];
+      if (part.isGone)
+        continue;
+      all += !part.isThinned ? solid[i].value()
+             : part.card     ? part.card->cover()
+                             : part.leftCover * part.scale * part.scale;
+    }
+    return all;
   }
 
   PhVector3f crossOf(const uint32_t *corners) const {
@@ -176,6 +310,15 @@ private:
             _lock[point[corners[k]]] = meshopt_SimplifyVertex_Lock;
         }
       }
+    // Which way is out, the same for all that are at one point.
+    _outward.assign(_vertices.size(), PhVector3f::Zero());
+    for (size_t i = 0; i < _vertices.size(); ++i)
+      _outward[point[i]] = _outward[point[i]] + _vertices[i].normal;
+    for (size_t i = 0; i < _vertices.size(); ++i)
+      if (point[i] == i && _outward[i].length() > 1e-6f)
+        _outward[i] = _outward[i].normalized();
+    for (size_t i = 0; i < _vertices.size(); ++i)
+      _outward[i] = _outward[point[i]];
     // A picture that is cut there stays cut there.
     for (size_t i = 0; i < _vertices.size(); ++i)
       if (point[i] != i &&
@@ -187,6 +330,7 @@ private:
     _partOf.assign(_vertices.size(), kNone);
     std::vector<uint32_t> partAt(_vertices.size(), kNone);
     std::vector<PhAABB> bounds;
+    std::vector<Cover> covers;
     for (const Indices &indices : _solid)
       for (size_t i = 0; i < indices.size(); ++i) {
         uint32_t &part = partAt[rootOf(point[indices[i]])];
@@ -194,12 +338,24 @@ private:
           part = static_cast<uint32_t>(_parts.size());
           _parts.emplace_back();
           bounds.emplace_back();
+          covers.emplace_back();
         }
         _partOf[indices[i]] = part;
         bounds[part].expand(_vertices[indices[i]].position);
         if (i % 3 == 0)
-          _parts[part].area += crossOf(&indices[i]).length() / 2.0f;
+          covers[part].add(crossOf(&indices[i]));
       }
+
+    _firstOf.assign(_parts.size() + 1, 0);
+    for (uint32_t part : _partOf)
+      if (part != kNone)
+        ++_firstOf[part + 1];
+    std::partial_sum(_firstOf.begin(), _firstOf.end(), _firstOf.begin());
+    _verticesOf.resize(_firstOf.back());
+    Indices next(_firstOf.begin(), _firstOf.end() - 1);
+    for (uint32_t i = 0; i < _partOf.size(); ++i)
+      if (_partOf[i] != kNone)
+        _verticesOf[next[_partOf[i]]++] = i;
 
     PhAABB whole;
     std::vector<PhVector3f> centers;
@@ -207,7 +363,11 @@ private:
       _parts[i].center = (bounds[i].min + bounds[i].max) * 0.5f;
       _parts[i].radius = (bounds[i].max - bounds[i].min).length() * 0.5f;
       centers.push_back(_parts[i].center);
-      _area += _parts[i].area;
+      _parts[i].cover = covers[i].value();
+      _parts[i].isSheet = covers[i].isSheet();
+      _parts[i].front = covers[i].front();
+      _area += covers[i].area();
+      _cover += _parts[i].cover;
       whole.expand(bounds[i].min);
       whole.expand(bounds[i].max);
     }
@@ -285,15 +445,35 @@ private:
     // Each step begins at the one before, whose errors come to as much again.
     for (Indices &indices : _solid)
       simplify(indices, error * 0.5f, meshopt_SimplifyPrune);
+    swell(error);
 
     for (Part &part : _parts) {
       if (!part.isThinned || part.isGone)
         continue;
       const float larger = std::min(1.0f + error / part.radius, kLargest);
-      const float share = 1.0f / (larger * larger);
+      const float thicker =
+          std::clamp(kThin * error / (part.width() * larger), 1.0f, kThickest);
+      const float share = 1.0f / (larger * larger * thicker);
       if (part.rank >= share) {
         part.isGone = true;
         part.pieces.clear();
+        part.card.reset();
+        continue;
+      }
+      if (!part.card && part.radius < kCard * error)
+        makeCard(static_cast<uint32_t>(&part - _parts.data()), thicker > 1.0f);
+      if (part.card) {
+        // In two steps, as the ends count too.
+        float wider = larger * thicker;
+        part.card->place(part.center, larger, wider);
+        for (int step = 0; step < 2; ++step) {
+          const float now = part.card->cover();
+          if (!(now > 0.0f))
+            break;
+          wider = std::min(wider * part.cover / (share * now),
+                           2.0f * kThickest * larger);
+          part.card->place(part.center, larger, wider);
+        }
         continue;
       }
       if (const float to = std::min(error * 0.5f, part.radius * 0.25f);
@@ -302,23 +482,113 @@ private:
         simplifyPart(part, to);
       }
       part.scale = std::clamp(
-          std::sqrt(part.area / std::max(part.leftArea * share, 1e-20f)), 1.0f,
-          larger * 1.5f);
+          std::sqrt(part.cover / std::max(part.leftCover * share, 1e-20f)),
+          1.0f, larger * 1.5f);
     }
+  }
+
+  // None where it has not the vertices for one, or where that has more
+  // triangles and it need not be `thicker`.
+  void makeCard(uint32_t at, bool thicker) {
+    Part &part = _parts[at];
+    size_t most = 0, indexCount = 0;
+    for (size_t i = 0; i < part.pieces.size(); ++i) {
+      indexCount += part.pieces[i].second.size();
+      if (part.pieces[i].second.size() > part.pieces[most].second.size())
+        most = i;
+    }
+    auto card = std::make_unique<Card>();
+    card->isSheet = part.isSheet;
+    if (part.pieces.empty() || (indexCount < card->indexCount() && !thicker))
+      return;
+    const auto used =
+        std::span(_verticesOf)
+            .subspan(_firstOf[at], _firstOf[at + 1] - _firstOf[at]);
+
+    const auto placeOf = [&](uint32_t vertex) -> const PhVector3f & {
+      return _vertices[vertex].position;
+    };
+    // Of all it has, that of which `value` is the most.
+    const auto best = [&](auto &&value) {
+      return *std::ranges::max_element(used, {}, value);
+    };
+    PhVector3f middle = PhVector3f::Zero();
+    for (uint32_t vertex : used)
+      middle = middle + placeOf(vertex) * (1.0f / used.size());
+    const auto farFrom = [&](const PhVector3f &point) {
+      return best([&](uint32_t vertex) {
+        return (placeOf(vertex) - point).lengthSquared();
+      });
+    };
+    const uint32_t from = farFrom(middle);
+    const uint32_t to = farFrom(placeOf(from));
+    const PhVector3f along = (placeOf(to) - placeOf(from)).normalized();
+    const auto beside = [&](uint32_t vertex) {
+      const PhVector3f out = placeOf(vertex) - middle;
+      return out - along * out.dot(along);
+    };
+    PhVector3f side = PhVector3f::Zero();
+    if (card->isSheet)
+      side = along.cross(part.front);
+    else
+      side = beside(best(
+          [&](uint32_t vertex) { return beside(vertex).lengthSquared(); }));
+    if (!(side.length() > 1e-6f * part.radius) || from == to)
+      return;
+    side = side.normalized();
+    const PhVector3f other = along.cross(side);
+    const auto reach = [&](const PhVector3f &way) {
+      float most = 0.0f;
+      for (uint32_t vertex : used)
+        most = std::max(most, std::abs(beside(vertex).dot(way)));
+      return most;
+    };
+    card->from = placeOf(from);
+    card->to = placeOf(to);
+    card->middle = middle;
+    card->wide = side * std::max(reach(side), 1e-3f * part.radius);
+    if (card->isSheet) {
+      card->corners = {from, to,
+                       best([&](uint32_t v) { return beside(v).dot(side); }),
+                       best([&](uint32_t v) { return -beside(v).dot(side); })};
+    } else {
+      card->deep = other * std::max(reach(other), 0.2f * reach(side));
+      // With the normals of that side of it.
+      const auto facing = [&](const PhVector3f &way, float end) {
+        return best([&](uint32_t v) {
+          return (placeOf(v) - middle).dot(along) * end > 0.0f
+                     ? _vertices[v].normal.dot(way)
+                     : -2.0f;
+        });
+      };
+      card->corners = {facing(side, -1.0f), facing(-side, -1.0f),
+                       facing(other, 1.0f), facing(-other, 1.0f)};
+    }
+    for (size_t i = 0; i < 4; ++i)
+      for (size_t k = 0; k < i; ++k)
+        if (card->corners[i] == card->corners[k])
+          return;
+    Indices indices(card->indexCount());
+    for (size_t i = 0; i < indices.size(); ++i)
+      indices[i] = card->corners[card->at(i)];
+    const uint32_t range = part.pieces[most].first;
+    part.pieces.clear();
+    part.pieces.push_back({range, std::move(indices)});
+    part.card = std::move(card);
   }
 
   // Coarser, but not so far that it is gone.
   void simplifyPart(Part &part, float error) const {
     auto pieces = part.pieces;
-    float area = 0.0f;
+    Cover cover;
     for (auto &[range, indices] : pieces) {
       simplify(indices, error, 0);
-      area += areaOf(indices);
+      addTo(cover, indices);
     }
-    if (area < part.area * 0.5f)
+    if (cover.value() < part.cover * 0.5f)
       return;
     part.pieces = std::move(pieces);
-    part.leftArea = area;
+    part.leftCover = cover.value();
   }
 
   // What has become small enough to be thinned out is no longer solid.
@@ -326,7 +596,7 @@ private:
     for (Part &part : _parts)
       if (!part.isThinned && part.radius < kSmall * error) {
         part.isThinned = true;
-        part.leftArea = part.area;
+        part.leftCover = part.cover;
       }
     for (uint32_t range = 0; range < _solid.size(); ++range) {
       Indices &indices = _solid[range];
@@ -386,9 +656,15 @@ private:
         continue;
       PhMesh3d::Vertex &vertex = vertices[placeOf[i]] = _vertices[i];
       const Part &part = _parts[_partOf[i]];
-      if (part.isThinned)
+      if (part.card)
+        vertex.position =
+            part.card->places[std::ranges::find(part.card->corners, i) -
+                              part.card->corners.begin()];
+      else if (part.isThinned)
         vertex.position =
             part.center + (vertex.position - part.center) * part.scale;
+      else
+        vertex.position = vertex.position + _outward[i] * part.out;
     }
     for (uint32_t &index : all)
       index = placeOf[index];
@@ -419,10 +695,15 @@ private:
   size_t _triangles = 0;
   std::vector<Part> _parts;
   std::vector<uint32_t> _partOf;
+  // Those of a part are from its first to the next one's.
+  Indices _firstOf;
+  Indices _verticesOf;
   std::vector<unsigned char> _lock;
+  std::vector<PhVector3f> _outward;
   std::array<float, 9> _weights{};
   float _extent = 0.0f;
   float _area = 0.0f;
+  float _cover = 0.0f;
   float _edge = 0.0f;
 };
 

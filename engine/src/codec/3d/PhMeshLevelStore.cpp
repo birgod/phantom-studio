@@ -89,7 +89,7 @@ private:
 const PhDiskCache &cache() {
   // ⚠️ Another number once phMakeMeshLevels makes others of a mesh, or a file is
   // written another way: what is kept is taken for what it would make.
-  static const PhDiskCache kept("cache://mesh-levels/v1", uintmax_t{2} << 30);
+  static const PhDiskCache kept("cache://mesh-levels/v2", uintmax_t{2} << 30);
   return kept;
 }
 

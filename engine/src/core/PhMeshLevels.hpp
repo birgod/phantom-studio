@@ -22,7 +22,9 @@ struct PhMeshLevel {
 // What hangs together is simplified, and stays where it is. Leaves, needles
 // and the like, many small parts that hang on nothing, would each be gone as
 // soon as they are thinner than the error, and a tree bare: of those a share is
-// left out instead, and the others made larger, so that as much is covered.
+// left out instead, and the others made larger, so that as much is covered; a
+// few pixels long, each is a diamond or a tetrahedron. Branches that fall flat
+// are made thicker.
 //
 // ⚠️ Seconds, for millions of triangles: given up, with none, once `isWanted`
 // says no.
