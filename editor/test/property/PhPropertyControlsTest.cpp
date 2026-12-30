@@ -772,6 +772,86 @@ QtObject {
 // The formula of a row is typed under its value, and typing goes on while what
 // it comes to changes with every step.
 // A tempo nobody knows is worked out from how many beats there are.
+// The fields of a row by the keys alone, as numbers are typed one after
+// another.
+class PhTypedRowTest : public PhShapedRowTest {
+protected:
+  void show(const QString &prop) {
+    PhShapedRowTest::show(prop);
+    window.requestActivate();
+    ASSERT_TRUE(QTest::qWaitForWindowActive(&window));
+    fields.clear();
+    QList<QQuickItem *> items;
+    collectItems(root.get(), items);
+    for (QQuickItem *item : items)
+      if (item->metaObject()->indexOfProperty("selectedText") >= 0)
+        fields << item;
+  }
+  void type(const char *text) {
+    for (; *text; ++text)
+      QTest::keyClick(&window, *text);
+  }
+  void press(Qt::Key key) {
+    QTest::keyClick(&window, key);
+    QCoreApplication::processEvents();
+  }
+  QString text(int field) { return fields[field]->property("text").toString(); }
+
+  QList<QQuickItem *> fields;
+};
+
+const char *const kTypedRows[] = {
+    R"({name: "position", typeName: "Vector3f", meta: {},
+        value: {x: 0.5, y: 0.5, z: 0.5}})",
+    R"({name: "tint", typeName: "Color", meta: {},
+        value: {r: 0.5, g: 0.5, b: 0.5, a: 0.5}})",
+};
+
+TEST_F(PhTypedRowTest, TabGoesToTheNextNumberToBeTypedOver) {
+  for (const char *row : kTypedRows) {
+    show(row);
+    ASSERT_GE(fields.size(), 3) << row;
+    fields[0]->forceActiveFocus();
+    press(Qt::Key_Tab);
+    EXPECT_EQ(fields[1]->property("selectedText").toString(), text(1)) << row;
+    type("0.25");
+    press(Qt::Key_Tab);
+    type("0.75");
+    press(Qt::Key_Return);
+    EXPECT_EQ(text(1).toDouble(), 0.25) << row;
+    EXPECT_EQ(text(2).toDouble(), 0.75) << row;
+
+    // And back again.
+    QTest::keyClick(&window, Qt::Key_Backtab, Qt::ShiftModifier);
+    QCoreApplication::processEvents();
+    EXPECT_EQ(fields[1]->property("selectedText").toString(), text(1)) << row;
+  }
+}
+
+TEST_F(PhTypedRowTest, WhatIsNoNumberGoesBackToTheLastThatWasGiven) {
+  for (const char *row : kTypedRows) {
+    show(row);
+    ASSERT_GE(fields.size(), 3) << row;
+    fields[0]->forceActiveFocus();
+    press(Qt::Key_Tab);
+    type("abc");
+    press(Qt::Key_Return);
+    EXPECT_EQ(text(1).toDouble(), 0.5) << row;
+    QMetaObject::invokeMethod(fields[1], "selectAll");
+    // 0.2 was given on the way.
+    type("0.2.5");
+    press(Qt::Key_Return);
+    EXPECT_EQ(text(1).toDouble(), 0.2) << row;
+  }
+  show(R"({name: "radius", typeName: "float", value: 0.5, meta: {}})");
+  ASSERT_FALSE(fields.isEmpty());
+  fields[0]->forceActiveFocus();
+  QMetaObject::invokeMethod(fields[0], "selectAll");
+  type("abc");
+  press(Qt::Key_Return);
+  EXPECT_EQ(text(0).toDouble(), 0.5);
+}
+
 TEST_F(PhPropertyRowTest, ATempoIsWorkedOutFromItsBeats) {
   create(R"(prop: ({name: "tempo", typeName: "double", value: 0,
       widgetSource: 8, meta: {widget: "tempo", min: 0, step: 1}})
@@ -908,6 +988,14 @@ Item {
   EXPECT_EQ(host->property("shown").toString(), "Multiply");
   host->setProperty("value", 1);
   EXPECT_EQ(host->property("shown").toString(), "Alpha");
+
+  // By the keys too, where the focus has come to it.
+  for (QQuickItem *item : host->findChildren<QQuickItem *>())
+    if (item->activeFocusOnTab()) {
+      QKeyEvent down(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+      QCoreApplication::sendEvent(item, &down);
+    }
+  EXPECT_EQ(host->property("shown").toString(), "Multiply");
 }
 
 // A row that is an object of its own has the rows of its properties, which say

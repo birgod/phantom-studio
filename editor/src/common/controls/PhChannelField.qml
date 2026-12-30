@@ -47,6 +47,7 @@ PhTextField {
         commitRelative(NumberExpr.relativeEdit(op, by))
         var v = NumberExpr.apply(op, by, _base)
         if (Number.isFinite(v)) _base = v
+        _held = _base
         _relative = true
         text = formattedValue(_base)
     }
@@ -69,10 +70,13 @@ PhTextField {
     // A relative edit reached a mixed selection: still mixed, so "—" again
     // once editing ends.
     property bool _relative: false
+    // The last value given since it took focus, which the channel goes back to
+    // from what is no number; null before one is.
+    property var _held: null
 
     onActiveFocusChanged: {
         if (activeFocus) {
-            _dirty = false; _typed = false; _relative = false; _base = value
+            _dirty = false; _typed = false; _relative = false; _base = value; _held = null
             if (mixed) text = formattedValue(value)
             editBegin()
         } else {
@@ -86,7 +90,7 @@ PhTextField {
         // rather than again with every key.
         if (mixed && NumberExpr.isRelative(text)) return
         var v = NumberExpr.resolve(text, _base)
-        if (Number.isFinite(v)) { _relative = false; commit(v) }
+        if (Number.isFinite(v)) { _relative = false; _held = v; commit(v) }
     }
     onEditingFinished: {
         if (!_dirty) return
@@ -98,9 +102,10 @@ PhTextField {
         }
         var v = NumberExpr.resolve(text, _base)
         if (Number.isFinite(v)) {
-            text = formattedValue(v); _base = v; _relative = false
+            text = formattedValue(v); _base = v; _held = v; _relative = false
             commit(v)
-        }
+        } else if (_held !== null) text = formattedValue(_held)
+        else sync(true)
     }
 
     // `ticks` steps up or down from what the channel shows: wheel notches or
@@ -118,7 +123,7 @@ PhTextField {
             var v = NumberExpr.resolve(text, _base)
             if (!Number.isFinite(v)) v = value
             v += ticks * s
-            _base = v
+            _base = v; _held = v
             text = formattedValue(v)
             commit(v)
         }

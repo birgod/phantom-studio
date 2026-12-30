@@ -79,16 +79,20 @@ GridLayout {
             property bool dirty: false
             // What a relative "+=1" is relative to: the value shown before it.
             property real base: 0
+            // The last value given since it took focus, which the cell goes
+            // back to from what is no number.
+            property real held: 0
             Component.onCompleted: sync(true)
             onActiveFocusChanged: {
-                if (activeFocus) { dirty = false; base = cellValue; root.editBegin() }
+                if (activeFocus) { dirty = false; base = cellValue; held = base; root.editBegin() }
                 else root.editEnd()
             }
             onTextEdited: {
                 dirty = true
                 var v = NumberExpr.resolve(text, base)
-                if (Number.isFinite(v))
-                    root.cellCommit(root.keyOf(cellRow, cellCol), v)
+                if (!Number.isFinite(v)) return
+                held = v
+                root.cellCommit(root.keyOf(cellRow, cellCol), v)
             }
             onEditingFinished: {
                 if (!dirty) return
@@ -96,9 +100,9 @@ GridLayout {
                 var v = NumberExpr.resolve(text, base)
                 if (Number.isFinite(v)) {
                     text = root.formattedValue(v)
-                    base = v
+                    base = v; held = v
                     root.cellCommit(root.keyOf(cellRow, cellCol), v)
-                }
+                } else text = root.formattedValue(held)
             }
             PhScrubArea {
                 id: scrub
@@ -120,7 +124,7 @@ GridLayout {
                 var v = NumberExpr.resolve(text, base)
                 if (!Number.isFinite(v)) v = cellValue
                 v += ticks * s
-                base = v
+                base = v; held = v
                 text = root.formattedValue(v)
                 selectAll()
                 root.cellCommit(root.keyOf(cellRow, cellCol), v)

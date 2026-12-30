@@ -88,6 +88,8 @@ RowLayout {
         border.width: 1
         activeFocusOnTab: true
         property bool clearFocusOnOutsidePress: true
+        Keys.onSpacePressed: root.open()
+        Keys.onDownPressed: root.open()
         onActiveFocusChanged: {
             if (activeFocus) root.beginEditing()
             else if (!root._menuOpen) root.endEditing()

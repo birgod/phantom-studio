@@ -86,6 +86,7 @@ RowLayout {
         root.commitRelative(NumberExpr.relativeEdit(op, by, min, max))
         var v = NumberExpr.apply(op, by, field._base)
         if (Number.isFinite(v)) field._base = clamped(integer ? Math.round(v) : v)
+        field._held = field._base
         field._relative = true
         field.text = formattedValue(field._base)
         showOnSlider(field._base)
@@ -107,7 +108,7 @@ RowLayout {
         } else {
             var v = parsedValue(value) + ticks * s
             v = clamped(integer ? Math.round(v) : v)
-            field._base = v
+            field._base = v; field._held = v
             field.text = formattedValue(v); commitFromField(v)
         }
         field.selectAll()
@@ -136,7 +137,7 @@ RowLayout {
             // and whatever was typed is replaced rather than committed again
             // on focus-out.
             field.text = formattedValue(v)
-            field._base = v; field._dirty = false
+            field._base = v; field._held = v; field._dirty = false
             root.commit(v)
         }
         onPressedChanged: {
@@ -180,10 +181,13 @@ RowLayout {
         // A relative edit reached a mixed selection: still mixed, so "—"
         // again once editing ends.
         property bool _relative: false
+        // The last value given since it took focus, which the field goes back
+        // to from what is no number; null before one is.
+        property var _held: null
         Component.onCompleted: root.syncText(true)
         onActiveFocusChanged: {
             if (activeFocus) {
-                _dirty = false; _typed = false; _relative = false; _base = value
+                _dirty = false; _typed = false; _relative = false; _base = value; _held = null
                 if (root.mixed) text = formattedValue(value)
                 root.editBegin()
             } else {
@@ -197,7 +201,7 @@ RowLayout {
             // rather than again with every key.
             if (root.mixed && NumberExpr.isRelative(text)) return
             var v = parsedValue(NaN)
-            if (Number.isFinite(v)) { _relative = false; root.commitFromField(v) }
+            if (Number.isFinite(v)) { _relative = false; _held = v; root.commitFromField(v) }
         }
         onEditingFinished: {
             if (!_dirty) return
@@ -209,9 +213,10 @@ RowLayout {
             }
             var v = parsedValue(NaN)
             if (Number.isFinite(v)) {
-                text = formattedValue(v); _base = v; _relative = false
+                text = formattedValue(v); _base = v; _held = v; _relative = false
                 root.commitFromField(v)
-            }
+            } else if (_held !== null) text = formattedValue(_held)
+            else root.syncText(true)
         }
         WheelHandler {
             // Only scrub with the wheel while the field is being edited

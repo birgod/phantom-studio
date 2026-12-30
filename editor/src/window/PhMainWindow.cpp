@@ -799,10 +799,12 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           &PhAssetBrowserModel::renameByPath);
   connect(_outlinerModel, &PhOutlinerModel::requestMoveScene, this,
           &PhMainWindow::moveSceneInOrder);
-  connect(_propertyModel, &PhPropertyModel::nodeChanged, this, [this]() {
-    if (_activeView)
-      _activeView->update();
-  });
+  for (auto sig :
+       {&PhPropertyModel::nodeChanged, &PhPropertyModel::revisionChanged})
+    connect(_propertyModel, sig, this, [this]() {
+      if (_activeView)
+        _activeView->update();
+    });
   connect(_propertyModel, &PhPropertyModel::sceneChanged, this,
           [this]() { _outlinerModel->refreshData(); });
   connect(_propertyModel, &PhPropertyModel::assetsChanged, this,

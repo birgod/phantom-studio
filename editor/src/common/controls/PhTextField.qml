@@ -12,7 +12,7 @@ import QtQuick.Controls
 //     leading digits, not "…000" with them scrolled away;
 //   - one click behaviour on every platform: the click that starts editing
 //     selects the whole value, ready to be typed over, and clicks after it
-//     place the cursor where they land.
+//     place the cursor where they land. Tab does as that first click.
 TextField {
     id: control
 
@@ -33,7 +33,14 @@ TextField {
     }
     onTextChanged: showStart()
     onWidthChanged: showStart()
-    onActiveFocusChanged: showStart()
+    onActiveFocusChanged: {
+        showStart()
+        // After what the field itself does with the focus, which may be to
+        // write its text anew.
+        if (activeFocus && selectAllOnFocusClick && !readOnly
+            && (focusReason === Qt.TabFocusReason || focusReason === Qt.BacktabFocusReason))
+            Qt.callLater(control.selectAll)
+    }
 
     // Optional left accent bar (e.g. axis/channel tint). When set, leave room
     // for it with `leftPadding: control.accentLeftPadding`.

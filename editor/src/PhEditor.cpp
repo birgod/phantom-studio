@@ -821,6 +821,10 @@ void PhEditor::showChoiceMenu(const QStringList &options, int currentIndex,
   } else {
     menu->popup(QCursor::pos());
   }
+  // Where the arrow keys go on from.
+  if (const auto actions = menu->actions();
+      currentIndex >= 0 && currentIndex < actions.size())
+    menu->setActiveAction(actions[currentIndex]);
 }
 
 QStringList PhEditor::listSerialPorts() const {

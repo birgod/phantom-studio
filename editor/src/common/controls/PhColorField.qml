@@ -77,21 +77,30 @@ RowLayout {
                 // What a relative "+=0.1" is relative to: the value shown
                 // before it.
                 property real _base: 0
+                // The last value given since it took focus, which the channel
+                // goes back to from what is no number.
+                property real _held: 0
                 Component.onCompleted: channel.sync(true)
                 onActiveFocusChanged: {
-                    if (activeFocus) { _dirty = false; _base = channel.channelValue; root.editBegin() }
+                    if (activeFocus) { _dirty = false; _base = channel.channelValue; _held = _base; root.editBegin() }
                     else root.editEnd()
                 }
-                onTextEdited: { _dirty = true; var v = NumberExpr.resolve(text, _base); if (Number.isFinite(v)) root.commitChannel(channel.modelData.key, v) }
+                onTextEdited: {
+                    _dirty = true
+                    var v = NumberExpr.resolve(text, _base)
+                    if (!Number.isFinite(v)) return
+                    _held = Math.max(0, Math.min(1, v))
+                    root.commitChannel(channel.modelData.key, v)
+                }
                 onEditingFinished: {
                     if (!_dirty) return
                     _dirty = false
                     var v = NumberExpr.resolve(text, _base)
                     if (Number.isFinite(v)) {
                         v = Math.max(0, Math.min(1, v))
-                        _base = v
+                        _base = v; _held = v
                         text = root.formattedValue(v); root.commitChannel(channel.modelData.key, v)
-                    }
+                    } else text = root.formattedValue(_held)
                 }
                 PhScrubArea {
                     id: scrub
@@ -116,7 +125,7 @@ RowLayout {
                     var v = NumberExpr.resolve(text, _base)
                     if (!Number.isFinite(v)) v = channel.channelValue
                     v = Math.max(0, Math.min(1, v + ticks * s))
-                    _base = v
+                    _base = v; _held = v
                     text = root.formattedValue(v)
                     selectAll()
                     root.commitChannel(channel.modelData.key, v)

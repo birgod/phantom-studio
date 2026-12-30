@@ -814,7 +814,53 @@ TEST_F(PhPropertyEditsTest, AnOpenGestureHoldsTheRowsUntilItCloses) {
   EXPECT_TRUE(appeared);
 }
 
-// What a component only tells is followed while its scene plays, whether the
+// The panel is made again for other rows, and not for another value: the field
+// that is clicked next would be gone before the button is let go.
+TEST_F(PhPropertyEditsTest, AnEditedValueLeavesThePanelAsItIs) {
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>();
+  constexpr auto sceneName = "property-edited-value-test";
+  auto scene = std::make_shared<PhSceneComposite>();
+  auto *node = scene->createLayerWithComponent("WarpLayerComponent", "A");
+  ASSERT_NE(node, nullptr);
+  ASSERT_TRUE(scenes.registerScene(sceneName, scene));
+  auto runtime = scenes.findRuntimeForSceneId(scene->id());
+  ASSERT_NE(runtime, nullptr);
+  runtime->setThreaded(true);
+  {
+    PhPropertyModel model;
+    model.setCommandServer(commands);
+    model.setNodeId(scene->id(), node->id());
+    ASSERT_TRUE(pumpUntil([&] { return !model.components().isEmpty(); }));
+    int rebuilt = 0;
+    QObject::connect(&model, &PhPropertyModel::nodeChanged, [&] { ++rebuilt; });
+    const auto shown = [&] {
+      return model.changedRow("node:opacity").toMap().value("value");
+    };
+
+    model.beginEdit();
+    model.setTransformProperty("opacity", 0.25);
+    const qulonglong before = model.revision();
+    model.endEdit();
+    EXPECT_TRUE(pumpUntil([&] { return shown().toDouble() == 0.25; }));
+    EXPECT_EQ(transformRow(model, "opacity").value("value").toDouble(), 0.25);
+    EXPECT_GT(model.revision(), before)
+        << "for what was typed and not taken to go";
+    commands->undo();
+    EXPECT_TRUE(pumpUntil([&] { return !shown().isValid(); }));
+    EXPECT_EQ(transformRow(model, "opacity").value("value").toDouble(), 1.0);
+    EXPECT_EQ(rebuilt, 0);
+
+    model.setComponentProperty(0, "warpMode",
+                               QVariant(static_cast<int>(PhWarpMode::Warp)));
+    EXPECT_TRUE(pumpUntil([&] { return rebuilt > 0; })) << "other rows";
+  }
+  runtime->setThreaded(false);
+  commands->clear();
+  scenes.unregisterScene(sceneName);
+}
+
+// What a component only tells is followed while its scene plays, whether the//
 // node was chosen before the scene started or after, without its rows being
 // made again: one of them may be being typed in.
 TEST_F(PhPropertyEditsTest, WhatAComponentTellsIsFollowedWhileTheScenePlays) {

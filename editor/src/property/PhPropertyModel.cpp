@@ -692,11 +692,53 @@ PhPropertyModel::~PhPropertyModel() {
 }
 
 void PhPropertyModel::emitNodeChanged() {
-  if (!_editGestureActive)
+  if (_editGestureActive)
+    return;
+  if (_madeShape.isEmpty() || nodeShape() != _madeShape) {
     emit nodeChanged();
+    return;
+  }
+  // The same cards and rows, some with another value: only those are told.
+  // Making the panel again would take the field away that is being clicked.
+  showChangedRows(changedSinceMade(
+      rowsByKey(_transformRowsSnapshot, _componentsSnapshot), _liveRows));
+  // What was typed and not taken goes, too: that row is as it was before.
+  ++_revision;
+  emit revisionChanged();
+}
+
+QVariantList PhPropertyModel::nodeShape() const {
+  if (_nodeId.empty())
+    return {};
+  return {QString::fromStdString(_sceneId),
+          QString::fromStdString(_nodeId),
+          _nodeNameSnapshot,
+          _nodeTagSnapshot,
+          _nodeTypeNameSnapshot,
+          _nodeActiveSnapshot,
+          _nodeLockedSnapshot,
+          _nodeSelfLockedSnapshot,
+          _nodeTransformLockedSnapshot,
+          _nodeOfModelSnapshot,
+          QVariant(_absentComponentsSnapshot),
+          namesOfRows(_transformRowsSnapshot),
+          QVariant(cardsWithNames(_componentsSnapshot))};
+}
+
+QVariantMap PhPropertyModel::changedSinceMade(const QVariantMap &rows,
+                                              const QVariantMap &live) const {
+  QVariantMap changed;
+  for (auto it = _madeRows.begin(); it != _madeRows.end(); ++it)
+    if (const auto at = rows.find(it.key()); at != rows.end() &&
+                                             !live.contains(it.key()) &&
+                                             at.value() != it.value())
+      changed.insert(it.key(), at.value());
+  return changed;
 }
 
 void PhPropertyModel::restartLiveRows() {
+  _madeShape = nodeShape();
+  _madeRows = rowsByKey(_transformRowsSnapshot, _componentsSnapshot);
   if (_nodeId.empty() && _objectId.empty())
     _liveRowTimer->stop();
   else if (!_liveRowTimer->isActive())
@@ -795,17 +837,8 @@ void PhPropertyModel::refreshLiveRows() {
          (fields.value("readonly").toBool() || fields.contains("moves"))))
       show(it.key(), fields);
   // Whoever set them, what has another value than the panel was made with.
-  if (!_editGestureActive) {
-    QVariantMap changed;
-    const QVariantMap made =
-        rowsByKey(_transformRowsSnapshot, _componentsSnapshot);
-    for (auto it = made.begin(); it != made.end(); ++it)
-      if (const auto at = current.find(it.key()); at != current.end() &&
-                                                  !live.contains(it.key()) &&
-                                                  at.value() != it.value())
-        changed.insert(it.key(), at.value());
-    showChangedRows(std::move(changed));
-  }
+  if (!_editGestureActive)
+    showChangedRows(changedSinceMade(current, live));
   if (live == _liveRows)
     return;
   _liveRows = std::move(live);

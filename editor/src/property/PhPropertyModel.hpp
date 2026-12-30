@@ -693,7 +693,15 @@ private:
   // Take the script off an object, whichever kind of component row asked.
   void removeObjectScript(const QString &objectId);
   void reassignObjectScript(const QString &objectId);
+  // Has the panel made again, or where it would have the same cards and rows,
+  // tells those that have another value.
   void emitNodeChanged();
+  // All that is shown of the node but what its rows hold.
+  QVariantList nodeShape() const;
+  // Of `rows`, by their keys, those that are not as the panel was made with,
+  // without the ones in `live`.
+  QVariantMap changedSinceMade(const QVariantMap &rows,
+                               const QVariantMap &live) const;
   void restartLiveRows();
   // True when the scene started or stopped since it was last asked.
   bool readScenePlaying();
@@ -936,6 +944,9 @@ private:
   QTimer *_liveRowTimer = nullptr; // runs while a node is inspected
   QVariantMap _liveRows;
   QVariantMap _changedRows;
+  // What the panel was made with last, at nodeChanged.
+  QVariantList _madeShape;
+  QVariantMap _madeRows;
   QVariantMap _followedObject; // the graph node, as the directory had it last
   // What is being learned (learnControl).
   struct Learning {
