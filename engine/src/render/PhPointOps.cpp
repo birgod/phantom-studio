@@ -428,6 +428,7 @@ Points fromMesh(const MeshSource &source) {
   run.uniform.counts[0] = count;
   run.uniform.counts[2] = source.seed;
   run.uniform.counts[3] = source.available;
+  run.uniform.how[0] = source.vertexLayout == PhMeshVertexLayout::Packed;
   return make(source.triangles ? Surface : Vertices, {&run, 1}, count,
               source.bounds);
 }

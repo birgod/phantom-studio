@@ -46,7 +46,7 @@ SamplerState pictureSampler : register(PH_STEP_SAMPLER, space0);
 #endif
 ByteAddressBuffer overLife : register(PH_STEP_BUFFER_0, space0);
 #if defined(PH_PARTICLES_FROM_MESH)
-// PhMesh3d::Vertex, and PhMeshSurfaceTable's triangles.
+// PhMeshVertexLayout, and PhMeshSurfaceTable's triangles.
 ByteAddressBuffer sourceVertices : register(PH_STEP_BUFFER_1, space0);
 ByteAddressBuffer sourceTriangles : register(PH_STEP_BUFFER_2, space0);
 #elif defined(PH_PARTICLES_FROM_POINTS)
@@ -126,7 +126,7 @@ cbuffer Params : register(b0, space2)
     // z: more where it is bright; w: they take its colour.
     uint4 source;
     // x: the picture holds linear light; y: its colour is scaled by its alpha;
-    // z: the points are in full.
+    // z: the points are in full, or the mesh's vertices are packed.
     uint4 sourcePicture;
     // x: points kept of each, 0 for none; y: the one this step's end is, or
     // past them; z: what becomes of them is written down; w: they are born of
@@ -224,7 +224,7 @@ bool originOf(inout Random random, out Origin origin)
     origin.normal = 0;
     origin.color = 1;
 #if defined(PH_PARTICLES_FROM_MESH)
-    surfacePointOf(random, source.x, origin.position, origin.normal, origin.color);
+    surfacePointOf(random, source.x, sourcePicture.z != 0, origin.position, origin.normal, origin.color);
     return true;
 #elif defined(PH_PARTICLES_FROM_POINTS)
     if (sourcePicture.z == 0) {

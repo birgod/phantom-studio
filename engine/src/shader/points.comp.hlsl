@@ -11,8 +11,9 @@ ByteAddressBuffer picture : register(t1, space0);
 // Of each point to be: x and y at a depth of 1.
 ByteAddressBuffer rays : register(t2, space0);
 #elif defined(PH_POINTS_FROM_MESH)
-// PhMesh3d::Vertex, and PhMeshSurfaceTable's triangles.
+// PhMeshVertexLayout, and PhMeshSurfaceTable's triangles.
 ByteAddressBuffer sourceVertices : register(t0, space0);
+#define PH_VERTICES_OF_MESH
 #ifdef PH_POINTS_ON_SURFACE
 ByteAddressBuffer sourceTriangles : register(t1, space0);
 #define PH_SURFACE_OF_MESH
@@ -69,17 +70,19 @@ Point pointFrom(uint i)
     return p;
 }
 #elif defined(PH_POINTS_FROM_MESH)
+// how: x: its vertices are packed.
 Point pointFrom(uint i)
 {
     Point p = newPoint();
     float3 normal;
 #ifdef PH_POINTS_ON_SURFACE
     Random random = randomOf(i, counts.z, 0);
-    surfacePointOf(random, counts.w, p.position, normal, p.color);
+    surfacePointOf(random, counts.w, how.x != 0, p.position, normal, p.color);
 #else
-    p.position = asfloat(sourceVertices.Load3(i * 48));
-    normal = asfloat(sourceVertices.Load3(i * 48 + 12));
-    p.color = asfloat(sourceVertices.Load4(i * 48 + 24));
+    const MeshVertex v = meshVertexAt(i, how.x != 0);
+    p.position = v.position;
+    normal = v.normal;
+    p.color = v.color;
 #endif
     const float size = length(normal);
     if (size > 1e-20)

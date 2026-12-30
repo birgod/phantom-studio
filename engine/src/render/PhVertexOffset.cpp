@@ -64,10 +64,11 @@ void bindParameters(PhGpuCommandBuffer &commands,
 
 void phTakeSecondTexCoords(PhGpuGraphicsPipelineDesc &pipeline, bool hasThem) {
   PhGpuVertexAttribute attribute;
+  if (!hasThem)
+    attribute = pipeline.vertexAttributes.at(3);
   attribute.location = 4;
   attribute.format = PhGpuVertexFormat::Float2;
   attribute.binding = hasThem ? 1 : 0;
-  attribute.offset = hasThem ? 0 : offsetof(PhMesh3d::Vertex, texCoord);
   pipeline.vertexAttributes.push_back(attribute);
   if (!hasThem)
     return;

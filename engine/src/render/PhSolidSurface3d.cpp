@@ -69,9 +69,9 @@ struct DepthPipeline {
 };
 
 struct PipelineCache {
-  // By the graph's shader; [the cube's faces are turned over, and 2 more for
-  // motion]
-  std::map<std::string, std::array<std::optional<DepthPipeline>, 4>> made;
+  // By the graph's shader; [the cube's faces are turned over, 2 more for
+  // motion, and 4 more for vertices that are packed]
+  std::map<std::string, std::array<std::optional<DepthPipeline>, 8>> made;
   std::map<std::string, std::unique_ptr<PhGpuComputePipeline>> fields;
   // The server whose teardown this cache is hooked into; null once torn down.
   PhGpuServer *teardownServer = nullptr;
@@ -83,7 +83,8 @@ PipelineCache &pipelineCache() {
 }
 
 DepthPipeline makeDepthPipeline(PhGpuDevice &device, const Program &program,
-                                bool turned, bool motion) {
+                                bool turned, bool motion,
+                                PhMeshVertexLayout vertices) {
   DepthPipeline made;
   made.shader = device.newShader();
   if (!made.shader->loadVertexBytecodeFromFile(
@@ -114,23 +115,7 @@ DepthPipeline makeDepthPipeline(PhGpuDevice &device, const Program &program,
   desc.depthCompareOp = PhGpuCompareOp::Less;
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
 
-  PhGpuVertexBinding vertices;
-  vertices.binding = 0;
-  vertices.stride = sizeof(PhMesh3d::Vertex);
-  vertices.inputRate = PhGpuVertexInputRate::Vertex;
-  desc.vertexBindings.push_back(vertices);
-  const auto add = [&](PhGpuVertexFormat format, size_t offset) {
-    PhGpuVertexAttribute attribute;
-    attribute.location = static_cast<uint32_t>(desc.vertexAttributes.size());
-    attribute.binding = 0;
-    attribute.format = format;
-    attribute.offset = static_cast<uint32_t>(offset);
-    desc.vertexAttributes.push_back(attribute);
-  };
-  add(PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, position));
-  add(PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, normal));
-  add(PhGpuVertexFormat::Float4, offsetof(PhMesh3d::Vertex, color));
-  add(PhGpuVertexFormat::Float2, offsetof(PhMesh3d::Vertex, texCoord));
+  phTakeMeshVertices(desc, vertices);
 
   made.pipeline = device.newPipeline();
   made.pipeline->setDescriptor(desc);
@@ -156,15 +141,19 @@ PipelineCache *cacheOf(PhGpuServer *server) {
   return &cache;
 }
 
-PhGpuPipeline *depthPipeline(const Program &program, bool turned, bool motion) {
+PhGpuPipeline *depthPipeline(const Program &program, bool turned, bool motion,
+                             PhMeshVertexLayout vertices) {
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
   PipelineCache *const cache = cacheOf(server);
   if (!cache)
     return nullptr;
   // One that would not is kept too, not to be tried every frame.
-  auto &made = cache->made[program.shader][(turned ? 1 : 0) + (motion ? 2 : 0)];
+  auto &made = cache->made[program.shader]
+                          [(turned ? 1 : 0) + (motion ? 2 : 0) +
+                           (vertices == PhMeshVertexLayout::Packed ? 4 : 0)];
   if (!made)
-    made = makeDepthPipeline(*server->device(), program, turned, motion);
+    made =
+        makeDepthPipeline(*server->device(), program, turned, motion, vertices);
   return made->pipeline.get();
 }
 
@@ -249,6 +238,7 @@ void PhSolidSurface3d::bindParameters(PhGpuCommandBuffer &commands,
 }
 
 bool PhSolidSurface3d::bindDepth(PhGpuCommandBuffer &commands,
+                                 PhMeshVertexLayout vertices,
                                  const PhMatrix4f &viewProjection,
                                  double time) {
   PhMotionView view;
@@ -256,17 +246,19 @@ bool PhSolidSurface3d::bindDepth(PhGpuCommandBuffer &commands,
   // One to the left all over, for the shader to give one (phLeaveMark).
   for (int column = 0; column < 4; ++column)
     view.previous(0, column) -= viewProjection(3, column);
-  return bindRays(commands, view, place.world, time, false);
+  return bindRays(commands, vertices, view, place.world, time, false);
 }
 
 bool PhSolidSurface3d::bindMotion(PhGpuCommandBuffer &commands,
+                                  PhMeshVertexLayout vertices,
                                   const PhMotionView &view,
                                   const PhMatrix4f &previousWorld,
                                   double time) {
-  return bindRays(commands, view, previousWorld, time, true);
+  return bindRays(commands, vertices, view, previousWorld, time, true);
 }
 
 bool PhSolidSurface3d::bindRays(PhGpuCommandBuffer &commands,
+                                PhMeshVertexLayout vertices,
                                 const PhMotionView &view,
                                 const PhMatrix4f &previousWorld, double time,
                                 bool motion) {
@@ -277,7 +269,8 @@ bool PhSolidSurface3d::bindRays(PhGpuCommandBuffer &commands,
   const PhMatrix4f box = place.box();
   const PhMatrix4f mvp = view.viewProjection * box;
   // By both: a view may be mirrored, too.
-  auto *pipeline = depthPipeline(*program, mvp.determinant() < 0.0f, motion);
+  auto *pipeline =
+      depthPipeline(*program, mvp.determinant() < 0.0f, motion, vertices);
   if (!pipeline)
     return false;
   commands.bindGraphicsPipeline(*pipeline);

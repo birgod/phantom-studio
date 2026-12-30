@@ -455,7 +455,9 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
   const bool moved = own != PhMatrix4f::Identity();
   u.how[0] = (source.colored ? 1 : 0) | (numbered ? 2 : 0) | (moved ? 4 : 0);
   u.how[1] = source.upright ? 1 : 0;
-  u.how[2] = source.layout == PhPointLayout::Full ? 1 : 0;
+  u.how[2] = source.kind == Source::Kind::Mesh
+                 ? source.vertexLayout == PhMeshVertexLayout::Packed
+                 : source.layout == PhPointLayout::Full;
   size_t pictures = 0, springs = 0;
   double now = 0.0, settles = 0.0;
   for (const Effector &each :

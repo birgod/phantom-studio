@@ -59,6 +59,7 @@ void phDrawPlacedMesh(
   drawn.lighting = context.lighting;
   drawn.shadingMode = context.shadingMode;
   drawn.topology = mesh.mesh().topology();
+  drawn.vertexLayout = mesh.vertexLayout();
   drawn.secondTexCoords = mesh.secondTexCoordBuffer();
   drawn.sampleCount = context.sampleCount;
   drawn.mirrored = mirrored;

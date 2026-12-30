@@ -8,6 +8,7 @@
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhLighting3d.hpp"
+#include "render/PhMeshVertices.hpp"
 #include "render/PhShadingMode.hpp"
 #include "resource/PhResource.hpp"
 
@@ -42,6 +43,8 @@ struct PhMaterialRenderContext {
   // How the mesh being drawn groups its indices. Part of the pipeline, so the
   // material has to know before it binds one.
   PhMesh3d::Topology topology = PhMesh3d::Topology::Triangles;
+  // How its vertices lie in vertex buffer 0, likewise.
+  PhMeshVertexLayout vertexLayout = PhMeshVertexLayout::Full;
   // Its second texture coordinates; null where it has none. A material that
   // goes by them binds them itself, as vertex buffer 1.
   PhGpuBuffer *secondTexCoords = nullptr;

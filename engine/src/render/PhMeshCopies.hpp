@@ -7,6 +7,7 @@
 #include "render/PhGpuPoints.hpp"
 #include "render/PhMeshCopySettings.hpp"
 #include "render/PhMeshPlacements.hpp"
+#include "render/PhMeshVertices.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -30,7 +31,8 @@ public:
   struct Source {
     enum class Kind { None, Mesh, Points, Particles };
     Kind kind = Kind::None;
-    PhGpuBuffer *vertices = nullptr;  // PhMesh3d::Vertex
+    PhGpuBuffer *vertices = nullptr; // a mesh's, which lie so:
+    PhMeshVertexLayout vertexLayout = PhMeshVertexLayout::Full;
     PhGpuBuffer *triangles = nullptr; // PhMeshSurfaceTable
     PhGpuBuffer *points = nullptr;
     // In full they are turned and sized as well, and some are not shown.

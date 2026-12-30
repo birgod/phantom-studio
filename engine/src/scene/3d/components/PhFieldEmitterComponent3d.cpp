@@ -143,6 +143,7 @@ bool PhFieldEmitterComponent3d::scatter(PhNode3d &shown,
     source.shape = Shape::Surface;
     source.matrix = toBox * shown.worldMatrix();
     source.vertices = _mesh.vertexBuffer();
+    source.vertexLayout = _mesh.vertexLayout();
     source.triangles = _surface.buffer();
     source.count = _surface.triangleCount();
     const float scale = scaleOf(source.matrix);

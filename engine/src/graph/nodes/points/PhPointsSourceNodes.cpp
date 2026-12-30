@@ -106,6 +106,7 @@ void PhPointsFromMeshNode::process() {
   }
   PhPointOps::MeshSource source;
   source.vertices = view.vertexBuffer();
+  source.vertexLayout = view.vertexLayout();
   source.seed = static_cast<uint32_t>(d.seed);
   source.bounds = shape->localBounds();
   if (d.placing == PhPointsOnMesh::Surface) {

@@ -12,10 +12,12 @@
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhMeshVertices.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
+#include <array>
 #include <unordered_map>
 #include <vector>
 
@@ -34,9 +36,10 @@ struct ShaderMaterialParams {
 struct PhShaderMaterial3dResource::Impl : ShaderMaterialParams {
   // Swapped by loadShader under the GPU lock, which every draw holds.
   std::unique_ptr<PhGpuShader> gpuShader;
-  // One per sample count of the pass drawn in (indexed by PhGpuSampleCount)
-  // and per mirroring model (which turns its faces over).
-  std::shared_ptr<PhGpuPipeline> pipelines[4][2];
+  // One per sample count of the pass drawn in (indexed by PhGpuSampleCount),
+  // per PhMeshVertexLayout and per mirroring model (which turns its faces
+  // over).
+  std::array<std::shared_ptr<PhGpuPipeline>, 4 * 2 * 2> pipelines;
 
   // The pipeline's state, changed under the same lock.
   BlendMode blendMode = BlendMode::Opaque;
@@ -99,24 +102,21 @@ bool PhShaderMaterial3dResource::loadShader(const std::string &vertSpvPath,
   // A draw may be binding the pipelines being dropped.
   const std::lock_guard render(PhGpuServer::renderMutex());
   _impl->gpuShader = std::move(gpuShader);
-  for (auto &perCount : _impl->pipelines)
-    for (auto &pipeline : perCount)
-      pipeline.reset();
+  _impl->pipelines = {};
   // The single-sampled one now, so a shader that cannot make a pipeline is
   // known to fail here.
-  return ensurePipeline(PhGpuSampleCount::Count1, false) != nullptr;
+  return ensurePipeline(PhGpuSampleCount::Count1, false,
+                        PhMeshVertexLayout::Packed) != nullptr;
 }
 
-void PhShaderMaterial3dResource::dropPipelines() {
-  for (auto &perCount : _impl->pipelines)
-    for (auto &pipeline : perCount)
-      pipeline.reset();
-}
+void PhShaderMaterial3dResource::dropPipelines() { _impl->pipelines = {}; }
 
-PhGpuPipeline *
-PhShaderMaterial3dResource::ensurePipeline(PhGpuSampleCount sampleCount,
-                                           bool mirrored) {
-  auto &slot = _impl->pipelines[static_cast<size_t>(sampleCount)][mirrored];
+PhGpuPipeline *PhShaderMaterial3dResource::ensurePipeline(
+    PhGpuSampleCount sampleCount, bool mirrored, PhMeshVertexLayout vertices) {
+  auto &slot = _impl->pipelines[(static_cast<size_t>(sampleCount) * 2 +
+                                 static_cast<size_t>(vertices)) *
+                                    2 +
+                                mirrored];
   if (slot)
     return slot.get();
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
@@ -128,28 +128,7 @@ PhShaderMaterial3dResource::ensurePipeline(PhGpuSampleCount sampleCount,
   desc.shader = _impl->gpuShader.get();
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
 
-  PhGpuVertexBinding vb;
-  vb.binding = 0;
-  vb.stride = sizeof(PhMesh3dResource::Vertex);
-  vb.inputRate = PhGpuVertexInputRate::Vertex;
-  desc.vertexBindings.push_back(vb);
-
-  auto addAttr = [&](uint32_t loc, PhGpuVertexFormat fmt, uint32_t off) {
-    PhGpuVertexAttribute a;
-    a.location = loc;
-    a.binding = 0;
-    a.format = fmt;
-    a.offset = off;
-    desc.vertexAttributes.push_back(a);
-  };
-  addAttr(0, PhGpuVertexFormat::Float3,
-          offsetof(PhMesh3dResource::Vertex, position));
-  addAttr(1, PhGpuVertexFormat::Float3,
-          offsetof(PhMesh3dResource::Vertex, normal));
-  addAttr(2, PhGpuVertexFormat::Float4,
-          offsetof(PhMesh3dResource::Vertex, color));
-  addAttr(3, PhGpuVertexFormat::Float2,
-          offsetof(PhMesh3dResource::Vertex, texCoord));
+  phTakeMeshVertices(desc, vertices);
 
   desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
   desc.sampleCount = sampleCount;
@@ -330,7 +309,8 @@ bool PhShaderMaterial3dResource::bindPipeline(
   // Nothing loaded is nothing to bind, at any count.
   if (!_impl->gpuShader)
     return false;
-  auto *pipeline = ensurePipeline(ctx.sampleCount, ctx.mirrored);
+  auto *pipeline =
+      ensurePipeline(ctx.sampleCount, ctx.mirrored, ctx.vertexLayout);
   if (!pipeline)
     return false;
   cb.bindGraphicsPipeline(*pipeline);

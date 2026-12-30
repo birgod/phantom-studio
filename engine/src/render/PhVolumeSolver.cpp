@@ -102,7 +102,7 @@ struct ScatterUniform {
   uint32_t count;
   uint32_t stride;
   uint32_t triangles;
-  uint32_t isFull;
+  uint32_t layout;
 };
 static_assert(sizeof(ScatterUniform) == 112);
 struct ScatterClearUniform {
@@ -480,6 +480,7 @@ bool PhVolumeSolver::Impl::scatter(PhGpuCommandBuffer &commands,
   u.stride = 1;
   if (isSurface) {
     u.triangles = source.count;
+    u.layout = source.vertexLayout == PhMeshVertexLayout::Packed;
     // As the shader has it.
     const float fine = grid.flowCell / float(grid.ratio);
     const float reach = std::clamp(u.reach, fine, 3.0f * fine);
@@ -489,7 +490,7 @@ bool PhVolumeSolver::Impl::scatter(PhGpuCommandBuffer &commands,
   } else {
     u.stride = (source.count + MostBalls - 1) / MostBalls;
     u.count = (source.count + u.stride - 1) / u.stride;
-    u.isFull = source.layout == PhPointLayout::Full;
+    u.layout = source.layout == PhPointLayout::Full;
   }
   if (!commands.beginComputePass(shares, true))
     return false;

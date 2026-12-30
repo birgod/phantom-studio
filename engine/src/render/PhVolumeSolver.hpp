@@ -4,6 +4,7 @@
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhMeshVertices.hpp"
 #include "render/PhParticleSystem.hpp"
 
 #include <array>
@@ -119,7 +120,8 @@ public:
     // In full, one that is not shown lets nothing in, and one that lets light
     // through less.
     PhPointLayout layout = PhPointLayout::Packed;
-    PhGpuBuffer *vertices = nullptr;  // PhMesh3d::Vertex
+    PhGpuBuffer *vertices = nullptr; // a mesh's, which lie so:
+    PhMeshVertexLayout vertexLayout = PhMeshVertexLayout::Full;
     PhGpuBuffer *triangles = nullptr; // PhMeshSurfaceTable
     uint32_t count = 0;               // of points, or of triangles
     float area = 0.0f; // of the surface, in square metres in the box

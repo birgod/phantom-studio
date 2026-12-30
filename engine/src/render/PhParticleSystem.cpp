@@ -1384,7 +1384,10 @@ bool PhParticleSystem::Impl::stepOn(PhGpuDevice &device,
   step.source[1] = run.ready ? 0 : 1;
   step.source[2] = run.source.byBrightness ? 1 : 0;
   step.source[3] = run.source.colored ? 1 : 0;
-  step.sourcePicture[2] = run.source.layout == PhPointLayout::Full ? 1 : 0;
+  step.sourcePicture[2] =
+      run.source.kind == Source::Kind::Mesh
+          ? run.source.vertexLayout == PhMeshVertexLayout::Packed
+          : run.source.layout == PhPointLayout::Full;
   step.sourcePicture[0] = run.linear ? 1 : 0;
   step.sourcePicture[1] = run.source.premultiplied ? 1 : 0;
   step.trail[2] = run.followers.empty() ? 0 : 1;

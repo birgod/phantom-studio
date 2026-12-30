@@ -7,6 +7,7 @@
 #include "reflection/PhApi.hpp"
 #include "render/PhGpuPoints.hpp"
 #include "render/PhMark.hpp"
+#include "render/PhMeshVertices.hpp"
 #include "render/PhParticleForce.hpp"
 #include "render/PhParticleSettings.hpp"
 #include "render/PhPointLinks.hpp"
@@ -129,7 +130,8 @@ public:
       Texture,
     };
     Kind kind = Kind::None;
-    PhGpuBuffer *vertices = nullptr;  // PhMesh3d::Vertex
+    PhGpuBuffer *vertices = nullptr; // a mesh's, which lie so:
+    PhMeshVertexLayout vertexLayout = PhMeshVertexLayout::Full;
     PhGpuBuffer *triangles = nullptr; // PhMeshSurfaceTable
     PhGpuBuffer *points = nullptr;
     // In full they set off the way each point is turned, and none from one that

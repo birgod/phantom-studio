@@ -5,6 +5,7 @@
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhGpuPoints.hpp"
+#include "render/PhMeshVertices.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -92,7 +93,8 @@ PH_API Points merge(std::span<const Points> points);
 
 // Points on a mesh, +Y along its normal.
 struct MeshSource {
-  PhGpuBuffer *vertices = nullptr;  // PhMesh3d::Vertex
+  PhGpuBuffer *vertices = nullptr; // a mesh's, which lie so:
+  PhMeshVertexLayout vertexLayout = PhMeshVertexLayout::Full;
   PhGpuBuffer *triangles = nullptr; // PhMeshSurfaceTable; none: its vertices
   uint32_t available = 0;           // of triangles, or of vertices
   uint32_t count = 0;

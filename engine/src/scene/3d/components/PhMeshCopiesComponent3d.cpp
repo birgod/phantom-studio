@@ -463,6 +463,7 @@ std::optional<Ground> PhMeshCopiesComponent3d::Impl::ground() {
       return std::nullopt;
     from.kind = Kind::Mesh;
     from.vertices = ground.surface.vertexBuffer();
+    from.vertexLayout = ground.surface.vertexLayout();
     from.triangles = table.buffer();
     from.count = table.triangleCount();
     from.version = drawn->version();

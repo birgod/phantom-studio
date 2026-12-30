@@ -15,6 +15,7 @@
 #include "render/PhLightBuffer.hpp"
 #include "render/PhLighting3d.hpp"
 #include "render/PhMeshPlacements.hpp"
+#include "render/PhMeshVertices.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhVertexOffset.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
@@ -71,12 +72,13 @@ struct SurfacePipelineEntry {
 // Key: (fragment shader, doubleSided, transparent, sampleCount, instanced,
 // wireframe, topology, mirrored, vertex shader, front faces culled, depth
 // written though transparent, additive, second texture coordinates, nothing
-// blended though transparent). The shading mode is folded in as the
-// shader name plus the fill mode, which is all of it that reaches the pipeline.
+// blended though transparent, how the vertices lie). The shading mode is folded
+// in as the shader name plus the fill mode, which is all of it that reaches the
+// pipeline.
 using SurfacePipelineKey =
     std::tuple<std::string, bool, bool, PhGpuSampleCount, int, bool,
                PhMesh3d::Topology, bool, std::string, bool, bool, bool, bool,
-               bool>;
+               bool, PhMeshVertexLayout>;
 
 // A shader by name: the engine's, or one at a path of its own.
 std::string shaderPath(std::string_view name, std::string_view stage) {
@@ -144,6 +146,7 @@ struct PhSurfaceMaterial3dResource::Impl {
   PhGpuSampleCount pipelineSampleCount = PhGpuSampleCount::Count1;
   bool pipelineMirrored = false;
   bool pipelineSecondTexCoords = false;
+  PhMeshVertexLayout pipelineVertexLayout = PhMeshVertexLayout::Full;
   bool pipelineReplaces = false;
 };
 
@@ -353,6 +356,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
       _impl->pipelineSampleCount == ctx.sampleCount &&
       _impl->pipelineMirrored == ctx.mirrored &&
       _impl->pipelineSecondTexCoords == secondTexCoords &&
+      _impl->pipelineVertexLayout == ctx.vertexLayout &&
       _impl->pipelineReplaces == replaces;
   PhGpuPipeline *&activePipeline =
       _impl->pipelines[static_cast<size_t>(placing)];
@@ -371,6 +375,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   _impl->pipelineSampleCount = ctx.sampleCount;
   _impl->pipelineMirrored = ctx.mirrored;
   _impl->pipelineSecondTexCoords = secondTexCoords;
+  _impl->pipelineVertexLayout = ctx.vertexLayout;
   _impl->pipelineReplaces = replaces;
 
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
@@ -396,7 +401,8 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
                                transparentDepth,
                                additive,
                                secondTexCoords,
-                               replaces};
+                               replaces,
+                               ctx.vertexLayout};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
     constexpr const char *kPlacings[] = {"", "_instanced", "_placed"};
@@ -437,28 +443,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
                         ? PhGpuPrimitiveTopology::LineList
                         : PhGpuPrimitiveTopology::TriangleList;
 
-    PhGpuVertexBinding vb;
-    vb.binding = 0;
-    vb.stride = sizeof(PhMesh3dResource::Vertex);
-    vb.inputRate = PhGpuVertexInputRate::Vertex;
-    desc.vertexBindings.push_back(vb);
-
-    auto addAttr = [&](uint32_t loc, PhGpuVertexFormat fmt, uint32_t off) {
-      PhGpuVertexAttribute a;
-      a.location = loc;
-      a.binding = 0;
-      a.format = fmt;
-      a.offset = off;
-      desc.vertexAttributes.push_back(a);
-    };
-    addAttr(0, PhGpuVertexFormat::Float3,
-            offsetof(PhMesh3dResource::Vertex, position));
-    addAttr(1, PhGpuVertexFormat::Float3,
-            offsetof(PhMesh3dResource::Vertex, normal));
-    addAttr(2, PhGpuVertexFormat::Float4,
-            offsetof(PhMesh3dResource::Vertex, color));
-    addAttr(3, PhGpuVertexFormat::Float2,
-            offsetof(PhMesh3dResource::Vertex, texCoord));
+    phTakeMeshVertices(desc, std::get<14>(key));
     if (secondTexCoords || takesSecond)
       phTakeSecondTexCoords(desc, secondTexCoords);
 

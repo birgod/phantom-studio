@@ -63,7 +63,7 @@ cbuffer Params : register(b0, space2)
     uint count;     // how many balls
     uint stride;    // points from one to the next
     uint triangles;
-    uint isFull; // PhPointLayout::Full
+    uint layout; // the points are in full, or the vertices packed
 };
 
 struct Ball
@@ -86,12 +86,12 @@ bool ballOf(uint i, out Ball ball)
     Random random = randomOf(i, 0, 0);
     float3 normal;
     float4 color;
-    surfacePointOf(random, triangles, position, normal, color);
+    surfacePointOf(random, triangles, layout != 0, position, normal, color);
     normal = turnNormal(toBox, normal);
     ball.speed = along * normal / max(length(normal), 1e-20);
 #else
     const uint which = i * stride;
-    if (isFull) {
+    if (layout != 0) {
         const Point on = loadPoint(sourcePoints, which);
         if (!(on.size > 0.0))
             return false;

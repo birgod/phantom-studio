@@ -823,6 +823,7 @@ TEST_F(PhVolumeSolverTest, SmokeComesOffAMesh) {
   Source source;
   source.shape = Source::Shape::Surface;
   source.vertices = view.vertexBuffer();
+  source.vertexLayout = view.vertexLayout();
   source.triangles = table.buffer();
   source.count = table.triangleCount();
   source.area = table.area() * 4.0f;

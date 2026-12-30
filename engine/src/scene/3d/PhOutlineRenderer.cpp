@@ -89,8 +89,14 @@ struct PhOutlineRenderer::Impl {
   std::unique_ptr<PhGpuSampler> sampler;
 
   std::unique_ptr<PhGpuShader> maskShader;
-  // Indexed by PhMesh3d::Topology: a selected drawing outlines its lines.
-  std::shared_ptr<PhGpuPipeline> maskPipeline[2];
+  // [PhMeshVertexLayout][PhMesh3d::Topology]: a selected drawing outlines its
+  // lines.
+  std::array<std::array<std::shared_ptr<PhGpuPipeline>, 2>, 2> maskPipelines;
+  std::shared_ptr<PhGpuPipeline> &maskPipelineOf(PhMesh3d::Topology topology,
+                                                 PhMeshVertexLayout layout) {
+    return maskPipelines[static_cast<size_t>(layout)]
+                        [static_cast<size_t>(topology)];
+  }
   std::unique_ptr<PhGpuShader> compositeShader;
   std::shared_ptr<PhGpuPipeline> compositePipeline;
 
@@ -143,7 +149,7 @@ void PhOutlineRenderer::setSize(int width, int height) {
 }
 
 bool PhOutlineRenderer::Impl::ensurePipelines() {
-  if (maskPipeline[0] && maskPipeline[1] && compositePipeline && sampler)
+  if (maskShader && compositePipeline && sampler)
     return true;
 
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
@@ -165,7 +171,7 @@ bool PhOutlineRenderer::Impl::ensurePipelines() {
     sampler = std::move(smp);
   }
 
-  if (!maskPipeline[0] || !maskPipeline[1]) {
+  if (!maskShader) {
     auto shader = device->newShader();
     if (!shader->loadVertexBytecodeFromFile(
             "exe://shader/outline_mask.vert.spv") ||
@@ -183,26 +189,27 @@ bool PhOutlineRenderer::Impl::ensurePipelines() {
     PhGpuGraphicsPipelineDesc desc;
     desc.shader = shader.get();
     desc.topology = PhGpuPrimitiveTopology::TriangleList;
-    desc.vertexBindings = {
-        {0, sizeof(PhMesh3dResource::Vertex), PhGpuVertexInputRate::Vertex}};
-    desc.vertexAttributes = {{0, 0, PhGpuVertexFormat::Float3,
-                              offsetof(PhMesh3dResource::Vertex, position)}};
     desc.colorAttachmentFormats = {PhGpuTextureFormat::R8};
     desc.sampleCount = PhGpuSampleCount::Count1;
 
     for (const auto topology :
-         {PhMesh3d::Topology::Triangles, PhMesh3d::Topology::Lines}) {
-      desc.topology = topology == PhMesh3d::Topology::Lines
-                          ? PhGpuPrimitiveTopology::LineList
-                          : PhGpuPrimitiveTopology::TriangleList;
-      auto pipeline = device->newPipeline();
-      pipeline->setDescriptor(desc);
-      if (!pipeline->create()) {
-        PH_LOG_ERROR("PhOutlineRenderer: mask pipeline create failed");
-        return false;
+         {PhMesh3d::Topology::Triangles, PhMesh3d::Topology::Lines})
+      for (const auto layout :
+           {PhMeshVertexLayout::Full, PhMeshVertexLayout::Packed}) {
+        desc.topology = topology == PhMesh3d::Topology::Lines
+                            ? PhGpuPrimitiveTopology::LineList
+                            : PhGpuPrimitiveTopology::TriangleList;
+        desc.vertexBindings.clear();
+        desc.vertexAttributes.clear();
+        phTakeMeshVertices(desc, layout, {PhMeshVertexPart::Position});
+        auto pipeline = device->newPipeline();
+        pipeline->setDescriptor(desc);
+        if (!pipeline->create()) {
+          PH_LOG_ERROR("PhOutlineRenderer: mask pipeline create failed");
+          return false;
+        }
+        maskPipelineOf(topology, layout) = std::move(pipeline);
       }
-      maskPipeline[static_cast<size_t>(topology)] = std::move(pipeline);
-    }
     maskShader = std::move(shader);
   }
 
@@ -280,7 +287,7 @@ bool PhOutlineRenderer::renderMask(PhGpuCommandBuffer &cb,
   const PhGpuPipeline *bound = nullptr;
   for (const auto &d : draws) {
     PhGpuPipeline &pipeline =
-        *_impl->maskPipeline[static_cast<size_t>(d.mesh.mesh().topology())];
+        *_impl->maskPipelineOf(d.mesh.mesh().topology(), d.mesh.vertexLayout());
     if (bound != &pipeline) {
       cb.bindGraphicsPipeline(pipeline);
       bound = &pipeline;
@@ -343,8 +350,7 @@ bool PhOutlineRenderer::composite(PhGpuCommandBuffer &cb,
 }
 
 void PhOutlineRenderer::invalidate() {
-  for (auto &pipeline : _impl->maskPipeline)
-    pipeline.reset();
+  _impl->maskPipelines = {};
   _impl->compositePipeline.reset();
   _impl->maskShader.reset();
   _impl->compositeShader.reset();

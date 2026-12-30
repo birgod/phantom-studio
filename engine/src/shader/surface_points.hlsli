@@ -1,6 +1,7 @@
 // Places on what a scene shows: on a mesh's surface, or a cloud's points. With
-// PH_SURFACE_OF_MESH the includer declares `sourceVertices` (PhMesh3d::Vertex)
-// and `sourceTriangles` (PhMeshSurfaceTable).
+// PH_VERTICES_OF_MESH the includer declares `sourceVertices`
+// (PhMeshVertexLayout), with PH_SURFACE_OF_MESH `sourceTriangles`, too
+// (PhMeshSurfaceTable).
 
 float4 unpackColor(uint c)
 {
@@ -16,9 +17,39 @@ float3 turnNormal(float4x4 m, float3 n)
 }
 
 #ifdef PH_SURFACE_OF_MESH
+#define PH_VERTICES_OF_MESH
+#endif
+
+#ifdef PH_VERTICES_OF_MESH
+struct MeshVertex
+{
+    float3 position;
+    float3 normal;
+    float4 color;
+};
+
+// `isPacked`: PhPackedMeshVertex, else PhMesh3d::Vertex.
+MeshVertex meshVertexAt(uint i, bool isPacked)
+{
+    MeshVertex v;
+    if (isPacked) {
+        v.position = asfloat(sourceVertices.Load3(i * 32));
+        const int2 n = asint(sourceVertices.Load2(i * 32 + 12));
+        v.normal = float3((n.x << 16) >> 16, n.x >> 16, (n.y << 16) >> 16) / 32767.0;
+        v.color = unpackColor(sourceVertices.Load(i * 32 + 20));
+    } else {
+        v.position = asfloat(sourceVertices.Load3(i * 48));
+        v.normal = asfloat(sourceVertices.Load3(i * 48 + 12));
+        v.color = asfloat(sourceVertices.Load4(i * 48 + 24));
+    }
+    return v;
+}
+#endif
+
+#ifdef PH_SURFACE_OF_MESH
 // Somewhere on it, everywhere as likely; in the mesh's own space, its colour as
 // authored.
-void surfacePointOf(inout Random random, uint triangles, out float3 position,
+void surfacePointOf(inout Random random, uint triangles, bool isPacked, out float3 position,
                     out float3 normal, out float4 color)
 {
     // The first triangle whose share of the area reaches a number drawn from
@@ -37,17 +68,13 @@ void surfacePointOf(inout Random random, uint triangles, out float3 position,
     const float r = sqrt(next(random));
     const float s = next(random);
     weight = float3(1.0 - r, r * (1.0 - s), r * s);
-    const float3 a = asfloat(sourceVertices.Load3(corner.x * 48));
-    const float3 b = asfloat(sourceVertices.Load3(corner.y * 48));
-    const float3 c = asfloat(sourceVertices.Load3(corner.z * 48));
-    position = a * weight.x + b * weight.y + c * weight.z;
-    normal = asfloat(sourceVertices.Load3(corner.x * 48 + 12)) * weight.x
-           + asfloat(sourceVertices.Load3(corner.y * 48 + 12)) * weight.y
-           + asfloat(sourceVertices.Load3(corner.z * 48 + 12)) * weight.z;
+    const MeshVertex a = meshVertexAt(corner.x, isPacked);
+    const MeshVertex b = meshVertexAt(corner.y, isPacked);
+    const MeshVertex c = meshVertexAt(corner.z, isPacked);
+    position = a.position * weight.x + b.position * weight.y + c.position * weight.z;
+    normal = a.normal * weight.x + b.normal * weight.y + c.normal * weight.z;
     if (dot(normal, normal) < 1e-12)
-        normal = cross(b - a, c - a);
-    color = asfloat(sourceVertices.Load4(corner.x * 48 + 24)) * weight.x
-          + asfloat(sourceVertices.Load4(corner.y * 48 + 24)) * weight.y
-          + asfloat(sourceVertices.Load4(corner.z * 48 + 24)) * weight.z;
+        normal = cross(b.position - a.position, c.position - a.position);
+    color = a.color * weight.x + b.color * weight.y + c.color * weight.z;
 }
 #endif

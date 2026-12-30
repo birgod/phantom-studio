@@ -430,6 +430,7 @@ void PhSensorComponent3d::renderSurface(const PhRender3dContext &context,
   ctx.lighting = context.lighting;
   ctx.shadingMode = context.shadingMode;
   ctx.topology = PhMesh3d::Topology::Triangles;
+  ctx.vertexLayout = view.vertexLayout();
   ctx.sampleCount = context.sampleCount;
   ctx.mirrored = model.determinant() < 0.0f;
 

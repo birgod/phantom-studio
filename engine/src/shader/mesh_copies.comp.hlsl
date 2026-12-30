@@ -63,7 +63,8 @@ cbuffer Params : register(b0, space2)
     uint4 counts;
     // x: a bit each, they take the colour of where they stand, they are
     // numbered, the mesh is moved in them; y: upright on it; z: the
-    // points are in full, turned and sized each; w: how many effectors there are.
+    // points are in full, turned and sized each, or the mesh's vertices are
+    // packed; w: how many effectors there are.
     uint4 how;
     // On particles. x: which of the copies is the first; y: after how many they
     // begin again; z: the slot of the oldest particle; w: how many are alive.
@@ -121,7 +122,7 @@ void main(uint3 id : SV_DispatchThreadID)
 #if defined(PH_COPIES_ON_MESH)
     Random random = randomOf(number, counts.w, 0);
     float3 normal;
-    surfacePointOf(random, counts.y, position, normal, tinted);
+    surfacePointOf(random, counts.y, how.z != 0, position, normal, tinted);
     normal = turnNormal(source, normal);
     const float size = length(normal);
     if (how.y != 0 && size > 1e-20)

@@ -88,8 +88,10 @@ struct ProjectorPipelineCache {
   std::unique_ptr<PhGpuShader> shader;
   // One per blend mode: the fold happens in the shader, but how the result
   // meets what is already on the surface is blend state, which belongs to the
-  // pipeline. And one per sample count of the pass it draws in.
-  std::shared_ptr<PhGpuPipeline> pipeline[SAMPLE_COUNT_COUNT][BLEND_MODE_COUNT];
+  // pipeline. And one per sample count of the pass it draws in, and per
+  // PhMeshVertexLayout.
+  using Modes = std::array<std::shared_ptr<PhGpuPipeline>, BLEND_MODE_COUNT>;
+  std::array<std::array<Modes, SAMPLE_COUNT_COUNT>, 2> pipelines;
   // The server whose teardown this cache is hooked into. Null once that server
   // has torn down, so a later one re-registers.
   PhGpuServer *teardownServer = nullptr;
@@ -110,9 +112,7 @@ void ensureTeardownRegistered(PhGpuServer &server) {
   cache.teardownServer = &server;
   server.addDeviceTeardownHandler([] {
     auto &cache = projectorPipelineCache();
-    for (auto &perCount : cache.pipeline)
-      for (auto &pipeline : perCount)
-        pipeline.reset();
+    cache.pipelines = {};
     cache.shader.reset();
     cache.teardownServer = nullptr;
   });
@@ -122,33 +122,13 @@ void ensureTeardownRegistered(PhGpuServer &server) {
 std::unique_ptr<PhGpuPipeline>
 makeProjectorPipeline(PhGpuDevice &device, PhGpuShader &shader,
                       PhGpuSampleCount sampleCount, size_t mode,
+                      PhMeshVertexLayout vertices,
                       std::optional<bool> second = std::nullopt) {
   PhGpuGraphicsPipelineDesc desc;
   desc.shader = &shader;
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
 
-  PhGpuVertexBinding vb;
-  vb.binding = 0;
-  vb.stride = sizeof(PhMesh3dResource::Vertex);
-  vb.inputRate = PhGpuVertexInputRate::Vertex;
-  desc.vertexBindings.push_back(vb);
-
-  auto addAttr = [&](uint32_t loc, PhGpuVertexFormat fmt, uint32_t off) {
-    PhGpuVertexAttribute a;
-    a.location = loc;
-    a.binding = 0;
-    a.format = fmt;
-    a.offset = off;
-    desc.vertexAttributes.push_back(a);
-  };
-  addAttr(0, PhGpuVertexFormat::Float3,
-          offsetof(PhMesh3dResource::Vertex, position));
-  addAttr(1, PhGpuVertexFormat::Float3,
-          offsetof(PhMesh3dResource::Vertex, normal));
-  addAttr(2, PhGpuVertexFormat::Float4,
-          offsetof(PhMesh3dResource::Vertex, color));
-  addAttr(3, PhGpuVertexFormat::Float2,
-          offsetof(PhMesh3dResource::Vertex, texCoord));
+  phTakeMeshVertices(desc, vertices);
   if (second)
     phTakeSecondTexCoords(desc, *second);
 
@@ -194,18 +174,17 @@ void declareProjectorFragment(PhGpuShader &shader) {
   shader.setFragmentUniformBufferCount(1);
 }
 
-bool ensureProjectorPipeline(PhGpuSampleCount sampleCount) {
+PhGpuPipeline *projectorPipeline(PhGpuSampleCount sampleCount, size_t mode,
+                                 PhMeshVertexLayout vertices) {
   auto &cache = projectorPipelineCache();
-  auto &pipelines = cache.pipeline[static_cast<size_t>(sampleCount)];
-  bool complete = true;
-  for (const auto &pipeline : pipelines)
-    complete = complete && pipeline && pipeline->isValid();
-  if (complete)
-    return true;
+  auto &pipeline = cache.pipelines[static_cast<size_t>(vertices)]
+                                  [static_cast<size_t>(sampleCount)][mode];
+  if (pipeline && pipeline->isValid())
+    return pipeline.get();
 
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->device())
-    return false;
+    return nullptr;
   auto *device = gs->device();
   ensureTeardownRegistered(*gs);
 
@@ -215,33 +194,30 @@ bool ensureProjectorPipeline(PhGpuSampleCount sampleCount) {
             "exe://shader/projector.vert.spv") ||
         !shader->loadFragmentBytecodeFromFile(
             "exe://shader/projector.frag.spv"))
-      return false;
+      return nullptr;
 
     shader->setVertexUniformBufferCount(1);
     declareProjectorFragment(*shader);
     if (!shader->create() || !shader->isValid())
-      return false;
+      return nullptr;
     cache.shader = std::move(shader);
   }
 
-  for (size_t mode = 0; mode < BLEND_MODE_COUNT; ++mode) {
-    pipelines[mode] =
-        makeProjectorPipeline(*device, *cache.shader, sampleCount, mode);
-    if (!pipelines[mode])
-      return false;
-  }
-  return true;
+  pipeline = makeProjectorPipeline(*device, *cache.shader, sampleCount, mode,
+                                   vertices);
+  return pipeline.get();
 }
 
 // The same on vertices a material moves.
 PhGpuPipeline *movedProjectorPipeline(const PhVertexOffset &offset,
                                       PhGpuSampleCount sampleCount, size_t mode,
+                                      PhMeshVertexLayout vertices,
                                       bool hasSecond) {
   const std::optional<bool> second =
       offset.secondTexCoords ? std::optional(hasSecond) : std::nullopt;
-  const std::string name =
-      std::format("projector {} {}{}", static_cast<int>(sampleCount), mode,
-                  second.value_or(false) ? " second" : "");
+  const std::string name = std::format(
+      "projector {} {} {}{}", static_cast<int>(sampleCount), mode,
+      static_cast<int>(vertices), second.value_or(false) ? " second" : "");
   return offset.pipeline(name, [&] {
     auto &device = *PhEngine::instance().getSubsystem<PhGpuServer>().device();
     PhVertexOffset::Made made;
@@ -252,7 +228,7 @@ PhGpuPipeline *movedProjectorPipeline(const PhVertexOffset &offset,
             "exe://shader/projector_moved.frag.spv") &&
         made.shader->create())
       made.pipeline = makeProjectorPipeline(device, *made.shader, sampleCount,
-                                            mode, second);
+                                            mode, vertices, second);
     return made;
   });
 }
@@ -262,7 +238,6 @@ bool bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
                         const PhMaterialRenderContext &materialContext,
                         std::span<const PhProjectorRenderData *const> batch,
                         const PhVertexOffset *offset) {
-  auto &cache = projectorPipelineCache();
   // Every projector in the batch shares a blend mode -- the caller split them
   // on it -- so the first one names the pipeline.
   const auto mode = static_cast<size_t>(std::clamp(
@@ -270,11 +245,10 @@ bool bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
   PhGpuPipeline *pipeline =
       offset
           ? movedProjectorPipeline(*offset, materialContext.sampleCount, mode,
+                                   materialContext.vertexLayout,
                                    materialContext.secondTexCoords != nullptr)
-          : cache
-                .pipeline[static_cast<size_t>(materialContext.sampleCount)]
-                         [mode]
-                .get();
+          : projectorPipeline(materialContext.sampleCount, mode,
+                              materialContext.vertexLayout);
   if (!pipeline)
     return false;
   commandBuffer.bindGraphicsPipeline(*pipeline);
@@ -491,6 +465,7 @@ struct PhMeshRenderBatch3d::Impl {
     const PhFrameLighting *lighting = nullptr;
     bool mirrored = false;
     PhMesh3d::Topology topology{};
+    PhMeshVertexLayout vertexLayout{};
     bool hasSecondTexCoords = false;
     bool isInstanced = false;
 
@@ -516,6 +491,7 @@ struct PhMeshRenderBatch3d::Impl {
             group.key.lighting,
             group.key.mirrored,
             group.view.mesh().topology(),
+            group.view.vertexLayout(),
             group.view.secondTexCoordBuffer() != nullptr,
             isInstanced};
   }
@@ -606,6 +582,7 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
     context.commandBuffer.bindVertexBuffer(0, *vertexBuffer, 0);
     context.commandBuffer.bindIndexBuffer(*indexBuffer, 0, false);
     materialContext.topology = geometry.topology();
+    materialContext.vertexLayout = view.vertexLayout();
     materialContext.secondTexCoords = view.secondTexCoordBuffer();
     materialContext.mirrored = group.key.mirrored;
     materialContext.lighting = group.key.lighting;
@@ -690,11 +667,13 @@ bool PhMeshRenderBatch3d::drawNow(const PhPlacedMesh3d &placed,
     if (!part || !vertices || !indices)
       return;
     materialContext.topology = piece.view.mesh().topology();
+    materialContext.vertexLayout = piece.view.vertexLayout();
     materialContext.secondTexCoords = piece.view.secondTexCoordBuffer();
     const Impl::Bound asked{material,
                             context.lighting,
                             materialContext.mirrored,
                             materialContext.topology,
+                            materialContext.vertexLayout,
                             materialContext.secondTexCoords != nullptr,
                             false};
     context.commandBuffer.bindVertexBuffer(0, *vertices, 0);
@@ -833,6 +812,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
       return false;
     commandBuffer.bindVertexBuffer(0, *vb, 0);
     commandBuffer.bindIndexBuffer(*ib, 0, false);
+    ctx.vertexLayout = piece.view.vertexLayout();
     ctx.secondTexCoords = piece.view.secondTexCoordBuffer();
     boundPiece = &piece;
     return true;
@@ -894,7 +874,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
       ctx.topology != PhMesh3d::Topology::Triangles)
     return;
   if (!_impl->receiveProjectors || !context.projectors ||
-      context.projectors->empty() || !ensureProjectorPipeline(ctx.sampleCount))
+      context.projectors->empty())
     return;
   // Every projector reads its occlusion out of the shared atlas, so without one
   // there is nothing to sample and the pass is skipped rather than binding
@@ -940,16 +920,17 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
       ++count;
     const auto batch = std::span(active).subspan(first, count);
     first += count;
-    // Bound again only where the vertices go elsewhere.
-    std::optional<const PhVertexOffset *> bound;
+    // Bound again only where the vertices go, or lie, elsewhere.
+    std::optional<std::pair<const PhVertexOffset *, PhMeshVertexLayout>> bound;
     bool ready = false;
     pieces.each([&](const PhMesh3dResource::Piece &piece) {
       if (!bindPiece(piece))
         return;
       for (const Part &part : parts) {
-        if (bound != part.offset.get() || part.offset) {
-          bound = part.offset.get();
-          ready = bindProjectorBatch(commandBuffer, ctx, batch, *bound);
+        const std::pair asked(part.offset.get(), ctx.vertexLayout);
+        if (bound != asked || part.offset) {
+          bound = asked;
+          ready = bindProjectorBatch(commandBuffer, ctx, batch, asked.first);
         }
         if (ready)
           drawPiece(piece, part.subMesh);

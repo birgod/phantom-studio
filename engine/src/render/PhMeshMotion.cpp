@@ -31,7 +31,7 @@ struct Cache {
     std::unique_ptr<PhGpuShader> shader;
     std::unique_ptr<PhGpuPipeline> pipeline;
   };
-  std::array<Made, 3> all; // by Kind
+  std::array<std::array<Made, 3>, 2> all; // [PhMeshVertexLayout][Kind]
   PhGpuServer *teardownServer = nullptr;
 };
 
@@ -42,9 +42,9 @@ Cache &cache() {
   return all;
 }
 
-PhGpuPipeline *pipeline(Kind kind) {
+PhGpuPipeline *pipeline(Kind kind, PhMeshVertexLayout layout) {
   Cache &kept = cache();
-  Cache::Made &made = kept.all[kind];
+  Cache::Made &made = kept.all[static_cast<size_t>(layout)][kind];
   if (made.pipeline && made.pipeline->isValid())
     return made.pipeline.get();
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
@@ -81,24 +81,9 @@ PhGpuPipeline *pipeline(Kind kind) {
   desc.depthWriteEnable = true;
   desc.depthCompareOp = PhGpuCompareOp::Less;
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
-  PhGpuVertexBinding vertices;
-  vertices.binding = 0;
-  vertices.stride = sizeof(PhMesh3d::Vertex);
-  vertices.inputRate = PhGpuVertexInputRate::Vertex;
-  desc.vertexBindings.push_back(vertices);
-  PhGpuVertexAttribute position;
-  position.location = 0;
-  position.binding = 0;
-  position.format = PhGpuVertexFormat::Float3;
-  position.offset = offsetof(PhMesh3d::Vertex, position);
-  desc.vertexAttributes.push_back(position);
-  if (kind == Bent) {
-    vertices.binding = 1;
-    desc.vertexBindings.push_back(vertices);
-    position.location = 1;
-    position.binding = 1;
-    desc.vertexAttributes.push_back(position);
-  }
+  phTakeMeshVertices(desc, layout, {PhMeshVertexPart::Position});
+  if (kind == Bent)
+    phTakeMeshVertices(desc, layout, {PhMeshVertexPart::Position});
   auto pipeline = server->device()->newPipeline();
   pipeline->setDescriptor(desc);
   if (!pipeline->create())
@@ -291,7 +276,8 @@ bool PhBendTrack::Impl::isAlike(const PhMesh3dResource::View &a,
   return one.vertexCount() == other.vertexCount() &&
          one.topology() == other.topology() && first.size() == second.size() &&
          (first.empty() ||
-          std::memcmp(first.data(), second.data(), first.size()) == 0);
+          std::memcmp(first.data(), second.data(), first.size()) == 0) &&
+         a.vertexLayout() == b.vertexLayout();
 }
 
 bool PhBendTrack::step(PhGpuCommandBuffer &commands, double time, double before,
@@ -342,7 +328,8 @@ void drawMotion(PhGpuCommandBuffer &commands,
   PhGpuPipeline *drawing = vertices && indices
                                ? pipeline(placements         ? Placed
                                           : previousVertices ? Bent
-                                                             : One)
+                                                             : One,
+                                          mesh.vertexLayout())
                                : nullptr;
   if (!drawing)
     return;

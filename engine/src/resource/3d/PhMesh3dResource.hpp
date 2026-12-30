@@ -8,6 +8,7 @@
 #include "math/PhMatrix.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhMeshProjection.hpp"
+#include "render/PhMeshVertices.hpp"
 #include "resource/PhResource.hpp"
 
 #include <limits>
@@ -65,7 +66,9 @@ public:
     const PhMesh3d &mesh() const;
     // The same for all that draw from the same buffers (shareMeshFromOwner).
     const void *shape() const;
+    // ⚠️ Not always PhMesh3d::Vertex: whatever reads it goes by vertexLayout().
     PhGpuBuffer *vertexBuffer() const;
+    PhMeshVertexLayout vertexLayout() const;
     PhGpuBuffer *indexBuffer() const;
     // PhMesh3d::secondTexCoords; null where the mesh has none.
     PhGpuBuffer *secondTexCoordBuffer() const;
@@ -75,7 +78,8 @@ public:
     bool isGpuWritten() const;
 
     // Triangles the GPU made, which alone knows how many: `arguments` say it
-    // (PhGpuCommandBuffer::drawIndexedIndirect). mesh() is empty then. ⚠️ The
+    // (PhGpuCommandBuffer::drawIndexedIndirect), of vertices in full. mesh() is
+    // empty then. ⚠️ The
     // buffers are the caller's, to be kept for as long as it is drawn.
     static View ofGpu(PhGpuBuffer &vertices, PhGpuBuffer &indices,
                       PhGpuBuffer &arguments);
@@ -202,7 +206,8 @@ public:
    */
   void prepareGpuResources();
 
-  // Of the geometry now. ⚠️ A draw takes a View instead: these can belong to
+  // Of the geometry now. ⚠️ A draw takes a View instead, which knows how its
+  // vertices lie (View::vertexLayout), too: these can belong to
   // a geometry replaced before the draw is over.
   PhGpuBuffer *vertexBuffer() const;
   PhGpuBuffer *indexBuffer() const;

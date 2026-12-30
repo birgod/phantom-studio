@@ -86,7 +86,7 @@ struct PhSolidComponent3d::Impl {
       return;
     commands.bindVertexBuffer(0, *vertices, 0);
     commands.bindIndexBuffer(*indices, 0, false);
-    if (bind())
+    if (bind(view.vertexLayout()))
       commands.drawIndexed(view.mesh().indexCount(), 1, 0, 0, 0);
   }
 };
@@ -241,7 +241,8 @@ void PhSolidComponent3d::render3d(const PhRender3dContext &context) {
   drawn.shadingMode = context.shadingMode;
   drawn.sampleCount = context.sampleCount;
   drawn.mirrored = drawn.modelMatrix.determinant() < 0.0f;
-  _impl->draw(context.commandBuffer, [&] {
+  _impl->draw(context.commandBuffer, [&](PhMeshVertexLayout vertices) {
+    drawn.vertexLayout = vertices;
     return _impl->surface->bind(context.commandBuffer, drawn);
   });
 }
@@ -249,8 +250,8 @@ void PhSolidComponent3d::render3d(const PhRender3dContext &context) {
 void PhSolidComponent3d::renderDepth3d(const PhDepthRender3dContext &context) {
   if ((!_impl->castShadows && !context.forView) || !_impl->settle(node()))
     return;
-  _impl->draw(context.commandBuffer, [&] {
-    return _impl->surface->bindDepth(context.commandBuffer,
+  _impl->draw(context.commandBuffer, [&](PhMeshVertexLayout vertices) {
+    return _impl->surface->bindDepth(context.commandBuffer, vertices,
                                      context.viewProjection, context.time);
   });
 }
@@ -265,8 +266,8 @@ void PhSolidComponent3d::renderMotion3d(PhGpuCommandBuffer &commandBuffer,
                                         const PhMotionView &view) {
   if (!_impl->settle(node()))
     return;
-  _impl->draw(commandBuffer, [&] {
-    return _impl->surface->bindMotion(commandBuffer, view,
+  _impl->draw(commandBuffer, [&](PhMeshVertexLayout vertices) {
+    return _impl->surface->bindMotion(commandBuffer, vertices, view,
                                       _impl->motion.previous(), contentTime());
   });
 }

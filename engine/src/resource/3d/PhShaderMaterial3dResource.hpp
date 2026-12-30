@@ -98,7 +98,8 @@ protected:
                        const std::string &name);
 
 private:
-  PhGpuPipeline *ensurePipeline(PhGpuSampleCount sampleCount, bool mirrored);
+  PhGpuPipeline *ensurePipeline(PhGpuSampleCount sampleCount, bool mirrored,
+                                PhMeshVertexLayout vertices);
   // Drops the pipelines, for a state they were built with that changed.
   void dropPipelines();
 };

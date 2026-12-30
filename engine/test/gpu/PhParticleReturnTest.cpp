@@ -302,6 +302,7 @@ TEST_F(PhParticleReturn, Times) {
   PhParticleSystem::Source mesh;
   mesh.kind = PhParticleSystem::Source::Kind::Mesh;
   mesh.vertices = view.vertexBuffer();
+  mesh.vertexLayout = view.vertexLayout();
   mesh.triangles = table.buffer();
   mesh.count = table.triangleCount();
   for (const bool onMesh : {false, true})

@@ -20,7 +20,8 @@
 // PhPointCloud / PhPointCloudResource split.
 class PH_API PhMesh3d {
 public:
-  // Interleaved vertex layout, uploaded to the GPU as-is.
+  // Interleaved, which is one of the ways they lie on the GPU, too
+  // (PhMeshVertexLayout).
   struct Vertex {
     PhVector3f position; // offset 0, 12 bytes
     PhVector3f normal;   // offset 12, 12 bytes

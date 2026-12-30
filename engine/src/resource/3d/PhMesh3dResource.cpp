@@ -33,6 +33,7 @@ struct PhMesh3dResource::Geometry {
 
   std::mutex gpuMutex;
   std::shared_ptr<PhGpuBuffer> vertexBuffer;
+  PhMeshVertexLayout vertexLayout = PhMeshVertexLayout::Full;
   std::unique_ptr<PhGpuBuffer> indexBuffer;
   std::shared_ptr<PhGpuBuffer> secondTexCoordBuffer;
   std::atomic<bool> gpuReady{false};
@@ -125,6 +126,7 @@ struct PhMesh3dResource::Geometry {
       if (!other.makeVertices(*gs->device()))
         return false;
       vertexBuffer = other.vertexBuffer;
+      vertexLayout = other.vertexLayout;
       secondTexCoordBuffer = other.secondTexCoordBuffer;
     }
     return prepare();
@@ -134,16 +136,22 @@ struct PhMesh3dResource::Geometry {
   bool makeVertices(PhGpuDevice &device) {
     const PhByteArray &vertexData = mesh->vertexData();
     if (!vertexData.empty() && !vertexBuffer) {
+      // What writes them writes them in full.
+      const auto packed =
+          gpuWritable ? std::nullopt : phPackMeshVertices(*mesh);
+      const PhByteArray &uploaded = packed ? *packed : vertexData;
       auto buffer = device.newBuffer();
       buffer->setType(PhGpuBufferType::Vertex);
       buffer->setUsage(PhGpuBufferUsage::Static);
       buffer->setComputeWritable(gpuWritable);
       buffer->setComputeReadable(true);
-      buffer->setSize(vertexData.size());
+      buffer->setSize(uploaded.size());
       if (!buffer->create())
         return false;
-      buffer->update(vertexData, 0);
+      buffer->update(uploaded, 0);
       vertexBuffer = std::move(buffer);
+      vertexLayout =
+          packed ? PhMeshVertexLayout::Packed : PhMeshVertexLayout::Full;
     }
 
     if (mesh->hasSecondTexCoords() && !secondTexCoordBuffer) {
@@ -358,6 +366,11 @@ PhGpuBuffer *PhMesh3dResource::View::vertexBuffer() const {
     return nullptr;
   _geometry->prepare();
   return _geometry->vertexBuffer.get();
+}
+
+PhMeshVertexLayout PhMesh3dResource::View::vertexLayout() const {
+  return !_vertices && vertexBuffer() ? _geometry->vertexLayout
+                                      : PhMeshVertexLayout::Full;
 }
 
 PhGpuBuffer *PhMesh3dResource::View::indexBuffer() const {

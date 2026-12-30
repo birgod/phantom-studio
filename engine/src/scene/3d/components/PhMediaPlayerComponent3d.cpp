@@ -219,10 +219,12 @@ void PhMediaPlayerComponent3d::render3d(const PhRender3dContext &context) {
   ctx.fog = context.fog;
   ctx.sampleCount = context.sampleCount;
 
-  auto *vb = _impl->quad->vertexBuffer();
-  auto *ib = _impl->quad->indexBuffer();
+  const PhMesh3dResource::View quad = _impl->quad->view();
+  auto *vb = quad.vertexBuffer();
+  auto *ib = quad.indexBuffer();
   if (!vb || !ib)
     return;
+  ctx.vertexLayout = quad.vertexLayout();
 
   PhGpuCommandBuffer &cb = context.commandBuffer;
   cb.bindVertexBuffer(0, *vb, 0);

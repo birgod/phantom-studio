@@ -314,6 +314,7 @@ void PhParticleComponent3d::lateUpdateContent() {
         rest = drawn;
       if (rest && surface && _surface.update(rest->mesh())) {
         from.vertices = surface.vertexBuffer();
+        from.vertexLayout = surface.vertexLayout();
         from.triangles = _surface.buffer();
         from.count = _surface.triangleCount();
       }
@@ -458,6 +459,7 @@ void PhParticleComponent3d::drawSurface(const PhRender3dContext &context) {
   drawn.lighting = context.lighting;
   drawn.shadingMode = context.shadingMode;
   drawn.sampleCount = context.sampleCount;
+  drawn.vertexLayout = surface.vertexLayout();
   drawn.mirrored = drawn.modelMatrix.determinant() < 0.0f;
   drawn.viewport = context.viewport();
   drawn.sceneDepth = context.sceneDepth;
