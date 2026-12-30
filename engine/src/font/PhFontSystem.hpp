@@ -21,6 +21,8 @@ struct PhFontFaceInfo {
   // What the user's language calls the family, where that is something else.
   std::string localFamily;
   bool hasJapanese = false; // all that the language is usually written with
+
+  bool operator==(const PhFontFaceInfo &) const = default;
 };
 
 // Enumeration of OS-installed fonts. Backed by fontconfig (the approach Godot
@@ -29,8 +31,16 @@ struct PhFontFaceInfo {
 // resource, which references an installed face by family/style.
 namespace PhFontSystem {
 
-// All installed font faces, sorted by family then style. Results are cached.
-PH_API const std::vector<PhFontFaceInfo> &listFonts();
+// All installed font faces, sorted by family then style: as they were when any
+// was first asked for, or at the last refresh().
+PH_API std::vector<PhFontFaceInfo> listFonts();
+
+// Looks again at what is installed, if a folder of fonts has changed: next to
+// nothing where none has, a second or so for a full one that has. True if the
+// fonts are others now. Those that were opened stay open: what holds one of
+// this computer by its name is to look for it anew
+// (phFollowInstalledFonts).
+PH_API bool refresh();
 
 // Distinct family names, sorted.
 PH_API std::vector<std::string> listFamilies();

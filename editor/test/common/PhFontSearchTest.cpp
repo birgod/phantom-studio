@@ -119,7 +119,7 @@ TEST_F(PhFontSearchTest, EveryFamilyIsThereOnceWithAStyleItHas) {
 }
 
 TEST_F(PhFontSearchTest, OneThatIsChosenIsAnAssetOfTheProject) {
-  const PhFontFaceInfo &font = PhFontSystem::listFonts().front();
+  const PhFontFaceInfo font = PhFontSystem::listFonts().front();
   const QString family = QString::fromStdString(font.family);
   const QString style = QString::fromStdString(font.style);
   const QString id = PhFontChoices::assetOf(family, style);

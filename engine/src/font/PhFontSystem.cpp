@@ -1,13 +1,20 @@
 #include "font/PhFontSystem.hpp"
 
+#include "core/PhSnapshot.hpp"
 #include "core/PhString.hpp"
+#include "os/PhFilePath.hpp"
 
 #include <algorithm>
 #include <cstdlib>
+#include <filesystem>
 #include <initializer_list>
 #include <map>
+#include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <string_view>
+#include <system_error>
+#include <tuple>
 #include <utility>
 
 #include <fontconfig/fontconfig.h>
@@ -101,38 +108,78 @@ std::optional<PhFontFaceInfo> faceOf(FcPattern *f) {
                         isJapanese(f)};
 }
 
-const std::vector<PhFontFaceInfo> &fonts() {
-  static std::once_flag once;
-  static std::vector<PhFontFaceInfo> cache;
-  std::call_once(once, [] {
-    if (!FcInit())
-      return;
-    FcPattern *pat = FcPatternCreate();
-    FcObjectSet *os = FcObjectSetBuild(FC_FAMILY, FC_STYLE, FC_FILE, FC_INDEX,
-                                       FC_SLANT, FC_WEIGHT, FC_POSTSCRIPT_NAME,
-                                       FC_FAMILYLANG, FC_LANG, nullptr);
-    FcFontSet *set = FcFontList(nullptr, pat, os);
-    if (set) {
-      cache.reserve(set->nfont);
-      for (int i = 0; i < set->nfont; ++i)
-        if (auto face = faceOf(set->fonts[i]))
-          cache.push_back(std::move(*face));
-      FcFontSetDestroy(set);
-    }
-    if (os)
-      FcObjectSetDestroy(os);
-    if (pat)
-      FcPatternDestroy(pat);
+using Fonts = std::vector<PhFontFaceInfo>;
 
-    std::sort(cache.begin(), cache.end(),
-              [](const PhFontFaceInfo &a, const PhFontFaceInfo &b) {
-                return a.family != b.family ? a.family < b.family
-                                            : a.style < b.style;
-              });
-  });
-  return cache;
+// The folders fontconfig looks in, those in them too, and when something was
+// last put into each or taken out: a time of its own for one that is not there,
+// as the user's own is until the first font is installed for them alone.
+using Places = std::map<std::string, std::filesystem::file_time_type>;
+
+Places placesNow() {
+  Places places;
+  FcStrList *folders = FcConfigGetFontDirs(nullptr);
+  if (!folders)
+    return places;
+  while (const FcChar8 *folder = FcStrListNext(folders)) {
+    const std::string path = reinterpret_cast<const char *>(folder);
+    std::error_code ec;
+    const auto changed =
+        std::filesystem::last_write_time(PhFilePath::fromUtf8(path), ec);
+    places[path] = ec ? std::filesystem::file_time_type::min() : changed;
+  }
+  FcStrListDone(folders);
+  return places;
 }
 
+std::shared_ptr<const Fonts> readFonts() {
+  auto read = std::make_shared<Fonts>();
+  FcPattern *pat = FcPatternCreate();
+  FcObjectSet *os = FcObjectSetBuild(FC_FAMILY, FC_STYLE, FC_FILE, FC_INDEX,
+                                     FC_SLANT, FC_WEIGHT, FC_POSTSCRIPT_NAME,
+                                     FC_FAMILYLANG, FC_LANG, nullptr);
+  if (FcFontSet *set = FcFontList(nullptr, pat, os)) {
+    read->reserve(set->nfont);
+    for (int i = 0; i < set->nfont; ++i)
+      if (auto face = faceOf(set->fonts[i]))
+        read->push_back(std::move(*face));
+    FcFontSetDestroy(set);
+  }
+  if (os)
+    FcObjectSetDestroy(os);
+  if (pat)
+    FcPatternDestroy(pat);
+  std::ranges::sort(*read, {}, [](const PhFontFaceInfo &font) {
+    return std::tie(font.family, font.style, font.file, font.index);
+  });
+  return read;
+}
+
+struct Installed {
+  PhSnapshot<Fonts> fonts; // null until they are first asked for
+  std::mutex reading;      // held for as long as it takes, unlike the above
+  Places places;           // as they were when the fonts were read
+  std::shared_mutex use;   // of fontconfig, which is without fonts meanwhile
+};
+Installed &installed() {
+  static Installed all;
+  return all;
+}
+
+std::shared_ptr<const Fonts> fonts() {
+  Installed &all = installed();
+  if (auto known = all.fonts.get())
+    return known;
+  std::lock_guard lock(all.reading);
+  if (auto known = all.fonts.get())
+    return known;
+  std::shared_ptr<const Fonts> read = std::make_shared<Fonts>();
+  if (FcInit()) {
+    all.places = placesNow();
+    read = readFonts();
+  }
+  all.fonts.set(read);
+  return read;
+}
 // "Yu Gothic", "yugothic" and "Yu-Gothic" are one name.
 std::string plain(std::string_view name) {
   std::string out;
@@ -160,6 +207,7 @@ struct Request {
 
 std::optional<PhFontFaceInfo> match(const Request &request) {
   fonts(); // starts fontconfig
+  std::shared_lock use(installed().use);
   FcPattern *pat = FcPatternCreate();
   if (!pat)
     return std::nullopt;
@@ -230,11 +278,53 @@ const char *sharedLetterLanguage() {
 
 namespace PhFontSystem {
 
-const std::vector<PhFontFaceInfo> &listFonts() { return fonts(); }
+std::vector<PhFontFaceInfo> listFonts() { return *fonts(); }
+
+bool refresh() {
+  const auto before = fonts();
+  Installed &all = installed();
+  std::lock_guard lock(all.reading);
+  Places now = placesNow();
+  if (now == all.places)
+    return false;
+  {
+    std::unique_lock use(all.use);
+    FcConfig *config = FcInitLoadConfig();
+    if (!config)
+      return false;
+    // Lets go of the notes fontconfig has of each folder: on Windows, a file
+    // that is in use is not replaced.
+    FcConfigSetCurrent(nullptr);
+    // It goes by whole seconds, and would take those notes for good if another
+    // font came within the one they were made in.
+    for (const auto &[path, changed] : now)
+      if (const auto was = all.places.find(path);
+          changed != std::filesystem::file_time_type::min() &&
+          (was == all.places.end() || was->second != changed))
+        if (FcCache *notes =
+                FcDirCacheRead(reinterpret_cast<const FcChar8 *>(path.c_str()),
+                               FcTrue, config))
+          FcDirCacheUnload(notes);
+    FcConfigSetCurrent(config); // reads the fonts
+    FcConfigDestroy(config);
+  }
+  // As they were before they were read, but for folders that are new: what
+  // comes meanwhile is then seen the next time.
+  Places after = placesNow();
+  for (auto &[path, changed] : after)
+    if (const auto known = now.find(path); known != now.end())
+      changed = known->second;
+  all.places = std::move(after);
+  auto read = readFonts();
+  const bool isOther = *read != *before;
+  all.fonts.set(std::move(read));
+  return isOther;
+}
 
 std::vector<std::string> listFamilies() {
   std::vector<std::string> out;
-  for (const PhFontFaceInfo &f : fonts())
+  const auto all = fonts();
+  for (const PhFontFaceInfo &f : *all)
     if (out.empty() || out.back() != f.family)
       out.push_back(f.family);
   return out;
@@ -244,8 +334,9 @@ std::optional<PhFontFaceInfo> faceFor(const std::string &family,
                                       const std::string &style) {
   // Exact (family, style) wins; otherwise prefer the Regular/Book face of the
   // family, else any face of it.
+  const auto all = fonts();
   const PhFontFaceInfo *best = nullptr;
-  for (const PhFontFaceInfo &f : fonts()) {
+  for (const PhFontFaceInfo &f : *all) {
     if (f.family != family)
       continue;
     if (!style.empty() && f.style == style)
@@ -260,6 +351,7 @@ std::optional<PhFontFaceInfo> faceFor(const std::string &family,
 
   // Fall back to fontconfig matching (honors aliases like "sans-serif").
   std::optional<PhFontFaceInfo> result;
+  std::shared_lock use(installed().use);
   FcPattern *pat = FcPatternCreate();
   FcPatternAddString(pat, FC_FAMILY,
                      reinterpret_cast<const FcChar8 *>(family.c_str()));
@@ -305,11 +397,12 @@ int weightOf(std::string_view style) {
 std::optional<PhFontFaceInfo> find(const std::string &postScriptName,
                                    const std::string &family,
                                    const std::string &style) {
+  const auto all = fonts();
   // As it is written first: "BIZ-UDGothic-Bold" and "BIZUDGothic-Bold" are two
   // fonts.
   if (const std::string name = plain(postScriptName); !name.empty()) {
     const PhFontFaceInfo *alike = nullptr;
-    for (const PhFontFaceInfo &f : fonts()) {
+    for (const PhFontFaceInfo &f : *all) {
       if (f.postScriptName == postScriptName)
         return f;
       if (!alike && plain(f.postScriptName) == name)
@@ -332,7 +425,7 @@ std::optional<PhFontFaceInfo> find(const std::string &postScriptName,
   const PhFontFaceInfo *best = nullptr;
   int off = 0;
   if (const std::string key = plain(from); !key.empty())
-    for (const PhFontFaceInfo &f : fonts()) {
+    for (const PhFontFaceInfo &f : *all) {
       if (plain(f.family) != key)
         continue;
       if (!wanted.empty() && plain(f.style) == wanted)

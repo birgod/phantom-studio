@@ -82,6 +82,9 @@ public:
   bool open(const std::string &file, int index = 0);
   void close();
   bool isReady() const;
+  // What it was opened from; empty while it is not ready.
+  const std::string &file() const;
+  int index() const;
 
   const PhFontMetrics &metrics() const;
   // The glyph a character has by itself, wherever it stands.

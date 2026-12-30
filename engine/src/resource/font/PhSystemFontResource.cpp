@@ -2,6 +2,9 @@
 
 #include "font/PhFontSystem.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/PhResourceServer.hpp"
+
+#include <memory>
 
 void PhSystemFontResource::setFamily(const std::string &family) {
   if (_family == family)
@@ -51,6 +54,24 @@ std::string PhSystemFontResource::faceFile() const {
 int PhSystemFontResource::faceIndex() const {
   const auto face = PhFontSystem::faceFor(_family, _style);
   return face ? face->index : 0;
+}
+
+bool PhSystemFontResource::followInstalled() {
+  // One that is not open yet finds its face when it is.
+  const auto open = face();
+  if (!open->isReady() ||
+      (open->file() == faceFile() && open->index() == faceIndex()))
+    return false;
+  reloadFace();
+  return true;
+}
+
+void phFollowInstalledFonts(PhResourceServer &resources) {
+  for (const std::string &id : resources.createdIds())
+    if (const auto font = std::dynamic_pointer_cast<PhSystemFontResource>(
+            resources.findById(id));
+        font && font->followInstalled())
+      resources.queueEdited(*font);
 }
 
 PH_REGISTRATION {

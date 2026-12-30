@@ -228,6 +228,8 @@ struct PhFontFace::Impl {
   FT_Face face = nullptr;
   hb_font_t *shaper = nullptr; // reads fileData too; never changed
   PhFontMetrics metrics;
+  std::string file;
+  int index = 0;
   bool ready = false;
 
   mutable std::mutex mutex; // guards face glyph slot + caches
@@ -299,6 +301,8 @@ PhFontFace::PhFontFace() : _impl(std::make_unique<Impl>()) {}
 PhFontFace::~PhFontFace() { close(); }
 
 bool PhFontFace::isReady() const { return _impl->ready; }
+const std::string &PhFontFace::file() const { return _impl->file; }
+int PhFontFace::index() const { return _impl->index; }
 
 const PhFontMetrics &PhFontFace::metrics() const { return _impl->metrics; }
 
@@ -370,6 +374,8 @@ bool PhFontFace::open(const std::string &file, int index) {
     hb_blob_destroy(down);
   }
   hb_face_destroy(shaped);
+  _impl->file = file;
+  _impl->index = index;
   _impl->ready = true;
   return true;
 }
@@ -390,6 +396,8 @@ void PhFontFace::close() {
   _impl->vmtx = {};
   _impl->vmtxPairs = 0;
   _impl->metrics = {};
+  _impl->file.clear();
+  _impl->index = 0;
   _impl->ready = false;
 }
 
