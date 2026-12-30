@@ -29,6 +29,8 @@ class PH_EDITOR_API PhMovieRenderModel : public QObject {
   // What can be written, and what is.
   Q_PROPERTY(QStringList formats READ formats NOTIFY changed)
   Q_PROPERTY(int format READ format NOTIFY changed)
+  // How to have the format most ask for, where it is not among them.
+  Q_PROPERTY(QString formatNote READ formatNote NOTIFY changed)
   Q_PROPERTY(QString file READ file NOTIFY changed)
   Q_PROPERTY(double start READ start NOTIFY changed)
   Q_PROPERTY(double duration READ duration NOTIFY changed)
@@ -70,6 +72,7 @@ public:
   int view() const { return _view; }
   QStringList formats() const;
   int format() const;
+  QString formatNote() const;
   // Under the project's folder, by the project: a field shows the start of what
   // it holds, and that is where every project's files are the same.
   QString file() const {
@@ -150,6 +153,7 @@ private:
   Takes takes() const;
   std::vector<const Scene *> pictures() const;
   std::string extension() const;
+  bool canWrite(const std::string &extension) const;
   void fitFile(const std::string &extension);
   void readScene();
   PhMovieFormat movieFormat() const;

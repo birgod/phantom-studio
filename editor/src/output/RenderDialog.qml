@@ -107,6 +107,15 @@ Rectangle {
                     currentIndex: render.format
                     onActivated: index => render.setFormat(index)
                 }
+                PhLabel {
+                    Layout.leftMargin: root.labelWidth
+                    Layout.fillWidth: true
+                    visible: render.formatNote !== ""
+                    wrapMode: Text.WordWrap
+                    color: theme.color.textMuted
+                    font.pixelSize: theme.font.size.small
+                    text: render.formatNote
+                }
                 PhPathField {
                     label: qsTr("Save As"); labelWidth: root.labelWidth
                     mode: "save"

@@ -126,6 +126,16 @@ TEST_F(PhMovieRenderModelTest, TheFileFollowsTheFormatUntilItIsChosen) {
   model.prepare(asset("Wall.asset"));
   const int png = indexOf(model.formats(), "PNG");
   const int exr = indexOf(model.formats(), "EXR");
+  // At first one file, and not one for each frame.
+  if (indexOf(model.formats(), "MP4") < 0) {
+    EXPECT_TRUE(model.file().endsWith("/renders/Wall.mov"))
+        << model.file().toStdString();
+    EXPECT_FALSE(model.formatNote().isEmpty());
+  } else {
+    EXPECT_TRUE(model.file().endsWith("/renders/Wall.mp4"))
+        << model.file().toStdString();
+    EXPECT_TRUE(model.formatNote().isEmpty());
+  }
   ASSERT_GE(png, 0);
   ASSERT_GE(exr, 0);
   model.setFormat(png);

@@ -19,7 +19,9 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr double kRates[] = {23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120};
-constexpr const char *kPreferred = "mp4";
+// The first of these that can be written is offered first: one file, before one
+// for each frame.
+constexpr const char *kPreferred[] = {"mp4", "mov"};
 
 PhMovieRenderServer &server() {
   return PhEditor::engine().getSubsystem<PhMovieRenderServer>();
@@ -98,8 +100,10 @@ void PhMovieRenderModel::readScene() {
     settle();
     return;
   }
-  const std::string wanted =
-      _settings.file.empty() ? std::string(kPreferred) : extension();
+  std::string wanted = extension();
+  for (const char *preferred : kPreferred)
+    if (wanted.empty() && canWrite(preferred))
+      wanted = preferred;
   const PhMovieRenderSettings before = std::move(_settings);
   _settings = server().settingsFor(shown[_scene]->asset);
   _settings.color = before.color;
@@ -111,9 +115,7 @@ void PhMovieRenderModel::readScene() {
   if (_fileChosen)
     _settings.file = before.file;
   else if (!_extensions.empty())
-    fitFile(std::ranges::find(_extensions, wanted) != _extensions.end()
-                ? wanted
-                : _extensions.front());
+    fitFile(canWrite(wanted) ? wanted : _extensions.front());
   setView(0);
 }
 
@@ -153,6 +155,16 @@ QStringList PhMovieRenderModel::formats() const {
                                           : kind);
   }
   return names;
+}
+
+bool PhMovieRenderModel::canWrite(const std::string &extension) const {
+  return std::ranges::find(_extensions, extension) != _extensions.end();
+}
+
+QString PhMovieRenderModel::formatNote() const {
+  return canWrite("mp4") ? QString()
+                         : tr("For MP4, turn on the Streaming plugin in "
+                              "Settings > Plugins.");
 }
 
 int PhMovieRenderModel::format() const {
