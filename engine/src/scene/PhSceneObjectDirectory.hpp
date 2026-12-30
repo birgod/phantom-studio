@@ -3,6 +3,7 @@
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -138,44 +139,73 @@ public:
     using reference = const PhSceneObjectDirectoryEntry &;
 
     Iterator() = default;
-    Iterator(const PhSceneObjectEntries &of, size_t at) : _of(&of), _at(at) {}
-    reference operator*() const { return (*_of)[_at]; }
-    pointer operator->() const { return &(*_of)[_at]; }
+    Iterator(const PhSceneObjectEntries &of, size_t page)
+        : _of(&of), _page(page) {}
+    reference operator*() const { return *(*_of->_pages[_page])[_at]; }
+    pointer operator->() const { return &**this; }
     Iterator &operator++() {
-      ++_at;
+      if (++_at == _of->_pages[_page]->size()) {
+        ++_page;
+        _at = 0;
+      }
       return *this;
     }
     Iterator operator++(int) {
       Iterator before = *this;
-      ++_at;
+      ++*this;
       return before;
     }
     bool operator==(const Iterator &) const = default;
 
   private:
     const PhSceneObjectEntries *_of = nullptr;
+    size_t _page = 0;
     size_t _at = 0;
   };
 
   Iterator begin() const { return Iterator(*this, 0); }
-  Iterator end() const { return Iterator(*this, _size); }
+  Iterator end() const { return Iterator(*this, _pages.size()); }
   size_t size() const { return _size; }
   bool empty() const { return _size == 0; }
   const PhSceneObjectDirectoryEntry &operator[](size_t index) const {
-    return *(*_pages[index / kPage])[index % kPage];
+    const size_t page = pageOf(index);
+    return *(*_pages[page])[index - _starts[page]];
   }
   void reserve(size_t count) { _pages.reserve((count + kPage - 1) / kPage); }
   // Never null.
   void push_back(Shared entry) {
-    if (_size % kPage == 0) {
+    if (_pages.empty() || _pages.back()->size() >= kPage) {
       _pages.push_back(std::make_shared<Page>());
       _pages.back()->reserve(kPage);
+      _starts.push_back(_size);
     }
-    own(_size / kPage).push_back(std::move(entry));
+    own(_pages.size() - 1).push_back(std::move(entry));
     ++_size;
   }
   void replace(size_t index, Shared entry) {
-    own(index / kPage)[index % kPage] = std::move(entry);
+    const size_t page = pageOf(index);
+    own(page)[index - _starts[page]] = std::move(entry);
+  }
+  // Those of `other` from `from` until `to`, its pages with them where they can
+  // stay as they are.
+  void append(const PhSceneObjectEntries &other, size_t from, size_t to) {
+    for (size_t page = from < to ? other.pageOf(from) : 0; from < to; ++page) {
+      const std::shared_ptr<Page> &entries = other._pages[page];
+      const size_t first = other._starts[page];
+      const size_t end =
+          first + entries->size() < to ? first + entries->size() : to;
+      // Two that go in one page do, or there would be ever more of them.
+      if (from == first && end - first == entries->size() &&
+          (_pages.empty() || _pages.back()->size() + end - first > kPage)) {
+        _starts.push_back(_size);
+        _pages.push_back(entries);
+        _size += end - first;
+      } else {
+        for (size_t at = from; at < end; ++at)
+          push_back((*entries)[at - first]);
+      }
+      from = end;
+    }
   }
 
 private:
@@ -194,7 +224,20 @@ private:
     return *page;
   }
 
-  std::vector<std::shared_ptr<Page>> _pages;
+  size_t pageOf(size_t index) const {
+    // All but the last are full in a list that nothing was put in since.
+    const size_t guess = index / kPage;
+    if (guess < _starts.size() && _starts[guess] <= index &&
+        index - _starts[guess] < _pages[guess]->size())
+      return guess;
+    return static_cast<size_t>(
+               std::upper_bound(_starts.begin(), _starts.end(), index) -
+               _starts.begin()) -
+           1;
+  }
+
+  std::vector<std::shared_ptr<Page>> _pages; // none of them empty
+  std::vector<size_t> _starts;               // the first of each
   size_t _size = 0;
 };
 
@@ -217,6 +260,12 @@ private:
     std::vector<uint32_t> byParent;
   };
   void index();
+  // Anew from the one of `before`: `now` is where each of that is in this one,
+  // or ~0u, and `others` those of this one that are no more at the same place
+  // of the two, or new.
+  void indexFrom(const PhSceneObjectDirectory &before,
+                 const std::vector<uint32_t> &now,
+                 std::vector<uint32_t> others);
 
   std::shared_ptr<const Index> _index;
 };

@@ -14,9 +14,8 @@
 #include "scene/PhComponent.hpp"
 #include "scene/PhSceneNode.hpp"
 #include "scene/PhSceneSettings.hpp"
+#include "scene/PhTreeChanges.hpp"
 #include "settings/PhSettingsServer.hpp"
-
-#include <atomic>
 
 struct PhScene::Impl {
   SceneType sceneType;
@@ -31,8 +30,8 @@ struct PhScene::Impl {
   uint32_t renderWidth = 1920;
   uint32_t renderHeight = 1080;
   double contentTime = 0.0;
-  std::atomic<uint64_t> treeRevision{0};
-  std::atomic<uint64_t> stateRevision{0};
+  PhTreeChanges treeChanges;
+  PhTreeChanges stateChanges;
   PhExpressionRunner expressions;
   PhAnimationPreview animationPreview;
 };
@@ -75,13 +74,13 @@ PhAnimationPreview &PhScene::animationPreview() const {
   return _impl->animationPreview;
 }
 
-uint64_t PhScene::treeRevision() const { return _impl->treeRevision; }
+uint64_t PhScene::treeRevision() const { return _impl->treeChanges.now(); }
 
-void PhScene::noteTreeChange() { ++_impl->treeRevision; }
+PhTreeChanges &PhScene::treeChanges() const { return _impl->treeChanges; }
 
-uint64_t PhScene::stateRevision() const { return _impl->stateRevision; }
+uint64_t PhScene::stateRevision() const { return _impl->stateChanges.now(); }
 
-void PhScene::noteStateChange() { ++_impl->stateRevision; }
+PhTreeChanges &PhScene::stateChanges() const { return _impl->stateChanges; }
 
 bool PhScene::isLoaded() const { return _impl->loaded; }
 

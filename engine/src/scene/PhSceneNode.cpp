@@ -7,6 +7,7 @@
 #include "scene/PhObjectPreset.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
+#include "scene/PhTreeChanges.hpp"
 
 #include <algorithm>
 #include <unordered_map>
@@ -31,11 +32,12 @@ struct PhSceneNode::Impl {
   std::string tag;
   uint32_t flags = 0;
 
-  // A node or a component came here, left or was moved. ⚠️ Said before anybody
-  // is told of it: they may look for what is in the scene.
-  void noteTreeChange() const {
+  // `node`, this one or one under it, came, or what is on it did; or it left.
+  // ⚠️ Said before anybody is told of it: they may look for what is in the
+  // scene.
+  void noteTreeChange(PhSceneNode &node, bool isThere = true) const {
     if (scene)
-      scene->noteTreeChange();
+      scene->treeChanges().add(node, isThere);
   }
 
   // Whether a component here decides which children take part.
@@ -85,7 +87,7 @@ PhSceneNode::~PhSceneNode() {
         it != siblings.end()) {
       (void)it->release();
       siblings.erase(it);
-      parent->_impl->noteTreeChange();
+      parent->_impl->noteTreeChange(*this, false);
     }
     _impl->parent = nullptr;
     // The siblings moved up one: whichever of them a switcher shows by
@@ -162,7 +164,7 @@ void PhSceneNode::adoptChildNode(std::unique_ptr<PhSceneNode> child,
                              static_cast<std::ptrdiff_t>(index),
                          std::move(child));
   raw->_impl->parent = this;
-  _impl->noteTreeChange();
+  _impl->noteTreeChange(*raw);
   raw->onParentChanged();
   raw->setScene(scene());
   syncDriven(*raw);
@@ -208,8 +210,8 @@ void PhSceneNode::moveNodeTo(PhSceneNode &parent, size_t index) {
   children.insert(children.begin() + static_cast<std::ptrdiff_t>(index),
                   std::move(self));
   _impl->parent = &parent;
-  oldParent->_impl->noteTreeChange();
-  parent._impl->noteTreeChange();
+  oldParent->_impl->noteTreeChange(*this, false);
+  parent._impl->noteTreeChange(*this);
   onParentChanged();
   setScene(parent.scene());
   parent.syncDriven(*this);
@@ -234,7 +236,7 @@ std::unique_ptr<PhSceneNode> PhSceneNode::takeChildNode(PhSceneNode *child) {
                               &std::unique_ptr<PhSceneNode>::get);
   std::unique_ptr<PhSceneNode> taken = std::move(*it);
   _impl->children.erase(it);
-  _impl->noteTreeChange();
+  _impl->noteTreeChange(*child, false);
   child->_impl->parent = nullptr;
   child->onParentChanged();
   child->setScene(nullptr);
@@ -342,7 +344,7 @@ void PhSceneNode::insertNodeComponent(std::shared_ptr<PhComponent> component,
   _impl->components.insert(_impl->components.begin() +
                                static_cast<std::ptrdiff_t>(index),
                            component);
-  _impl->noteTreeChange();
+  _impl->noteTreeChange(*this);
   _impl->componentPropertyChangeConnections[component.get()] =
       component->propertyChanged().connect(
           [this](const PhPropertyChangeEvent &event) {
@@ -452,7 +454,7 @@ PhSceneNode::detachNodeComponent(PhComponent *component) {
   if (component->isLoaded())
     component->unloadNode();
   _impl->components.erase(it);
-  _impl->noteTreeChange();
+  _impl->noteTreeChange(*this);
   const bool choseChildren = component->choosesChildren();
   component->setOwnerNode(nullptr);
   if (choseChildren)
@@ -475,7 +477,7 @@ bool PhSceneNode::moveComponent(PhComponent *component, size_t index) {
   components.erase(it);
   components.insert(components.begin() + static_cast<std::ptrdiff_t>(index),
                     std::move(keep));
-  _impl->noteTreeChange();
+  _impl->noteTreeChange(*this);
   notifyPropertyChanged("components");
   return true;
 }
@@ -555,7 +557,7 @@ void PhSceneNode::setAbsentComponents(std::vector<PhAbsentComponent> absent) {
 
 void PhSceneNode::onStateChanged() {
   if (_impl->scene)
-    _impl->scene->noteStateChange();
+    _impl->scene->stateChanges().add(*this);
 }
 
 // --- Lifecycle --------------------------------------------------------------

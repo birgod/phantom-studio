@@ -25,6 +25,10 @@ public:
   // it, elsewhere in it, or out of it when it is not valid.
   void move(std::span<const uint32_t> ids, std::span<const PhAABB> boxes);
 
+  // Each now goes by another number, below `count`: `now` by the one it had, or
+  // ~0u for one that is no more.
+  void renumber(std::span<const uint32_t> now, size_t count);
+
   // How many are in it.
   size_t size() const { return _count; }
   // Of the longest way down; about 1.5 times what it could be at best.
@@ -133,6 +137,7 @@ private:
   uint32_t buildOf(std::span<uint32_t> ids, std::span<const PhAABB> boxes);
   void insert(uint32_t id, const PhAABB &box);
   void remove(uint32_t id);
+  void removeLeaf(uint32_t leaf);
   // Brings `node` and all above it up to what is under them.
   void climb(uint32_t node);
   uint32_t balance(uint32_t node);

@@ -180,6 +180,33 @@ TEST_F(PhBoxTreeTest, FindsWhatIsThereWhateverMoves) {
   expectFindsAll("all are elsewhere");
 }
 
+TEST_F(PhBoxTreeTest, EachMayGoByAnotherNumber) {
+  for (int i = 0; i < 600; ++i)
+    boxes.push_back(i % 7 ? someBox() : PhAABB{});
+  tree.build(boxes);
+  for (int round = 0; round < 40; ++round) {
+    // Some go, and some come between those that stay.
+    Ids now, come;
+    std::vector<PhAABB> next;
+    for (const PhAABB &box : boxes) {
+      for (; random(0.0f, 1.0f) < 0.1f; next.push_back(someBox()))
+        come.push_back(static_cast<uint32_t>(next.size()));
+      const bool isKept = random(0.0f, 1.0f) < 0.9f;
+      now.push_back(isKept ? static_cast<uint32_t>(next.size()) : ~0u);
+      if (isKept)
+        next.push_back(box);
+    }
+    boxes = std::move(next);
+    tree.renumber(now, boxes.size());
+    tree.move(come, boxes);
+  }
+  expectFindsAll("many times");
+  const Ids gone(boxes.size(), ~0u);
+  boxes.clear();
+  tree.renumber(gone, 0);
+  expectFindsAll("all of them went");
+}
+
 // One after the other along a line, the worst there is for a tree that is not
 // kept in shape; and all in one place, where no order tells them apart.
 TEST_F(PhBoxTreeTest, StaysLowHoweverItGrows) {

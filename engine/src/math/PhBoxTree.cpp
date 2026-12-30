@@ -213,7 +213,10 @@ void PhBoxTree::insert(uint32_t id, const PhAABB &box) {
 }
 
 void PhBoxTree::remove(uint32_t id) {
-  const uint32_t leaf = std::exchange(_leafOf[id], kNone);
+  removeLeaf(std::exchange(_leafOf[id], kNone));
+}
+
+void PhBoxTree::removeLeaf(uint32_t leaf) {
   --_count;
   const uint32_t above = _nodes[leaf].parent;
   give(leaf);
@@ -264,6 +267,26 @@ void PhBoxTree::move(std::span<const uint32_t> ids,
   // They have come far from those they are with.
   if (cost() > 2.0f * _costAsBuilt)
     build(boxes);
+}
+
+void PhBoxTree::renumber(std::span<const uint32_t> now, size_t count) {
+  const std::vector<uint32_t> before = std::exchange(_leafOf, {});
+  _leafOf.assign(count, kNone);
+  std::vector<uint32_t> gone;
+  for (uint32_t id = 0; id < before.size(); ++id) {
+    const uint32_t leaf = before[id];
+    if (leaf == kNone)
+      continue;
+    const uint32_t other = id < now.size() ? now[id] : kNone;
+    if (other == kNone) {
+      gone.push_back(leaf);
+      continue;
+    }
+    _nodes[leaf].id = other;
+    _leafOf[other] = leaf;
+  }
+  for (const uint32_t leaf : gone)
+    removeLeaf(leaf);
 }
 
 void PhBoxTree::fitAll() {

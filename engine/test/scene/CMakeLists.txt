@@ -1081,6 +1081,15 @@ set_target_properties(PhPrefabTest PROPERTIES
 )
 ph_gtest_discover_tests(PhPrefabTest)
 
+add_executable(PhTreeChangesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTreeChangesTest.cpp)
+target_link_libraries(PhTreeChangesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhTreeChangesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhTreeChangesTest)
+
 add_executable(PhDrawListTest ${CMAKE_CURRENT_SOURCE_DIR}/PhDrawListTest.cpp)
 target_link_libraries(PhDrawListTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhDrawListTest PROPERTIES

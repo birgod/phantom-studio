@@ -19,6 +19,7 @@ class PhAnimationPreview;
 class PhGpuCommandBuffer;
 class PhResource;
 class PhSceneNode;
+class PhTreeChanges;
 struct PhCameraFeedSource;
 struct PhLinkEdit;
 struct PhScenePointer;
@@ -84,9 +85,10 @@ public:
   // flagged, put in another layer, loaded or started, or the other way: which
   // of them are drawn stays while this and the one above do.
   uint64_t stateRevision() const;
-  // Said by the nodes and the components. Any thread.
-  void noteTreeChange();
-  void noteStateChange();
+  // Which nodes that was at, of each of the two; said by the nodes and the
+  // components.
+  PhTreeChanges &treeChanges() const;
+  PhTreeChanges &stateChanges() const;
   // Where a node the editor adds under `parent` goes: what the editor's view
   // looks at (a 3D camera's pivot, the middle of a 2D view). Called once the
   // node is in the tree. Nothing by default.

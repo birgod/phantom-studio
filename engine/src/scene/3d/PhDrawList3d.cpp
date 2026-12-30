@@ -17,6 +17,7 @@
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhVisibleRangeComponent3d.hpp"
+#include "scene/PhTreeChanges.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +25,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <optional>
 #include <typeinfo>
 #include <unordered_map>
@@ -36,6 +38,7 @@ constexpr uint32_t kNone = ~0u;
 // What draws a mesh as it is on its node, and in no other way.
 struct Drawn {
   PhComponent3d *component = nullptr;
+  uint64_t serial = 0; // PhObject::serial, of one that tells by itself
   uint32_t layers = 0;
   uint32_t look = kNone;
   uint32_t range = kNone; // the innermost it is in
@@ -55,6 +58,7 @@ struct Drawn {
 
 struct Mesh {
   const PhMeshComponent3d *component = nullptr;
+  uint64_t serial = 0; // as of Drawn
   bool isKnown = false;
   bool isLines = false; // hit from beside it, too
   uint64_t mesh = 0;
@@ -63,13 +67,17 @@ struct Mesh {
 
 struct Node {
   PhNode3d *node = nullptr;
-  uint32_t end = 0; // one past the last that is under it
+  uint64_t serial = 0;
   // What is on it, by place in the lists of those.
   uint32_t firstDrawn = 0, endDrawn = 0;
   uint32_t firstMesh = 0, endMesh = 0;
+  // As it is for those under it.
+  uint32_t layers = 0;
   uint32_t range = kNone;
-  bool isStep = false;
   bool isEditorOnly = false;
+  bool hasContent = false;
+  bool isStep = false;
+  bool hasOthers = false; // among what is drawn: one that is not known
   PhMatrix4f world;
 };
 
@@ -137,12 +145,15 @@ struct PhDrawList3d::Impl {
   std::mutex mutex;
 
   bool isMade = false;
-  std::pair<uint64_t, uint64_t> asOf;
+  uint64_t of = 0; // the scene, by PhObject::serial
   uint64_t changesUntil = 0;
+  uint64_t treeUntil = 0;
+  uint64_t stateUntil = 0;
 
   std::vector<Drawn> drawn;
   std::vector<Mesh> meshes;
   std::vector<Node> nodes;
+  PhTreeSpans spans; // of those
   std::vector<Range> ranges;
   std::vector<char> isShowing; // by range, as of the last lookFrom()
   std::vector<char> seen;
@@ -166,6 +177,7 @@ struct PhDrawList3d::Impl {
   std::unordered_map<uint64_t, std::vector<uint32_t>> nodesOf;
 
   std::vector<uint64_t> changed;
+  std::vector<PhTreeChange> redone; // nodes to be put in the list anew
   std::vector<std::shared_ptr<PhMaterial3dResource>> slots;
   std::vector<const void *> key;
   std::vector<uint32_t> found; // by place in `drawn`
@@ -273,8 +285,9 @@ struct PhDrawList3d::Impl {
   }
   // ---------------------------------------------------------------------------
 
-  void add(PhNode3d &node, uint32_t layersAbove, uint32_t range,
-           bool isEditorOnly, bool hasContent, std::vector<Step> &does) {
+  // `node` with all under it, at the end of the lists.
+  void add(PhNode3d &node, uint32_t above, uint32_t layersAbove, uint32_t range,
+           bool isEditorOnly, bool hasContent) {
     const uint32_t layers = node.layer() ? node.layer() : layersAbove;
     isEditorOnly = isEditorOnly || node.hasFlag(PhNodeFlag::EditorOnly);
     hasContent = hasContent && node.isEnabled() && node.isLoaded();
@@ -287,14 +300,16 @@ struct PhDrawList3d::Impl {
     {
       Node &own = nodes.emplace_back();
       own.node = &node;
+      own.serial = node.serial();
+      own.layers = layers;
       own.range = range;
       own.world = node.worldMatrix();
       own.isEditorOnly = isEditorOnly;
+      own.hasContent = hasContent;
       own.isStep = !isJust<PhNode3d>(node);
       own.firstDrawn = static_cast<uint32_t>(drawn.size());
       own.firstMesh = static_cast<uint32_t>(meshes.size());
-      if (own.isStep)
-        does.push_back({&node, nullptr, hasContent});
+      spans.above.push_back(above);
     }
     for (size_t i = 0; i < node.componentCount(); ++i) {
       PhComponent3d *component = node.getComponentAt(i);
@@ -302,48 +317,66 @@ struct PhDrawList3d::Impl {
         continue;
       if (const auto *mesh =
               dynamic_cast<const PhMeshComponent3d *>(component)) {
-        meshes.push_back({.component = mesh, .isKnown = mesh->isDrawnAsItIs()});
-        if (isJust<PhMeshComponent3d>(*component))
+        const bool isJustMesh = isJust<PhMeshComponent3d>(*component);
+        meshes.push_back({.component = mesh,
+                          .serial = isJustMesh ? component->serial() : 0,
+                          .isKnown = mesh->isDrawnAsItIs()});
+        if (isJustMesh)
           continue;
       }
       Drawn &each = drawn.emplace_back();
       each.component = component;
+      if (dynamic_cast<const PhMeshRendererComponent3d *>(component))
+        each.serial = component->serial();
       each.layers = layers;
       each.range = range;
       each.isEditorOnly =
           isEditorOnly || component->hasFlag(PhComponentFlag::EditorOnly);
       each.hasContent = hasContent && component->isLoaded();
       each.isKnown = isKnowable(each);
-      if (!each.isKnown) {
-        others.push_back(static_cast<uint32_t>(drawn.size() - 1));
-        does.push_back({component, component, each.hasContent});
-      }
+      nodes[at].hasOthers = nodes[at].hasOthers || !each.isKnown;
     }
     nodes[at].endDrawn = static_cast<uint32_t>(drawn.size());
     nodes[at].endMesh = static_cast<uint32_t>(meshes.size());
     for (size_t i = 0; i < node.childCount(); ++i)
       if (PhNode3d *child = node.getChild(i); child->isShown())
-        add(*child, layers, range, isEditorOnly, hasContent, does);
-    nodes[at].end = static_cast<uint32_t>(nodes.size());
+        add(*child, at, layers, range, isEditorOnly, hasContent);
+  }
+
+  // What does something as a step goes by, and `others`.
+  void noteSteps() {
+    auto does = std::make_shared<std::vector<Step>>();
+    others.clear();
+    for (const Node &node : nodes) {
+      if (node.isStep)
+        does->push_back({node.node, nullptr, node.hasContent});
+      if (node.hasOthers)
+        for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i)
+          if (const Drawn &each = drawn[i]; !each.isKnown) {
+            others.push_back(i);
+            does->push_back({each.component, each.component, each.hasContent});
+          }
+    }
+    steps = std::move(does);
   }
 
   void make(const PhScene3d &scene) {
     drawn.clear();
     meshes.clear();
     nodes.clear();
+    spans.clear();
     ranges.clear();
-    others.clear();
     looks.clear();
     lookOf.clear();
     places.clear();
     nodesOf.clear();
     isBoundsMade = false;
     isTreeMade = false;
-    auto does = std::make_shared<std::vector<Step>>();
     if (auto *root = const_cast<PhNode3d *>(scene.rootNode());
         root && root->isActiveInHierarchy())
-      add(*root, root->shownLayers(), kNone, false, true, *does);
-    steps = std::move(does);
+      add(*root, kNone, root->shownLayers(), kNone, false, true);
+    spans.close(0);
+    noteSteps();
     isMade = false;
     for (uint32_t i = 0; i < nodes.size(); ++i)
       lookOn(i);
@@ -375,59 +408,291 @@ struct PhDrawList3d::Impl {
     return true;
   }
 
-  bool take(uint64_t serial) {
+  // It is to be put in the list anew.
+  void redo(uint32_t node) { redone.emplace_back(*nodes[node].node); }
+
+  void take(uint64_t serial) {
     if (const auto uses = nodesOf.find(serial); uses != nodesOf.end()) {
       // None adds itself: they have it.
       const std::vector<uint32_t> &on = uses->second;
       for (size_t i = 0; i < on.size(); ++i)
         lookOn(on[i]);
-      return true;
+      return;
     }
     if (places.empty())
       findPlaces();
     const auto found =
         std::ranges::lower_bound(places, serial, {}, &Place::serial);
     if (found == places.end() || found->serial != serial)
-      return true;
+      return;
     if (found->kind == Place::OfDrawn) {
       // Its node tells of its properties; this is what else it is told by.
-      if (!isStillSo(drawn[found->at]))
-        return false;
-      const auto node = std::ranges::upper_bound(
-          nodes, found->at, {}, [](const Node &each) { return each.endDrawn; });
-      lookOn(static_cast<uint32_t>(node - nodes.begin()));
-      return true;
+      const auto node = static_cast<uint32_t>(
+          std::ranges::upper_bound(nodes, found->at, {}, &Node::endDrawn) -
+          nodes.begin());
+      return isStillSo(drawn[found->at]) ? lookOn(node) : redo(node);
     }
-    if (found->kind == Place::OfMesh)
-      return isJust<PhMeshComponent3d>(*meshes[found->at].component);
+    if (found->kind == Place::OfMesh) {
+      if (!isJust<PhMeshComponent3d>(*meshes[found->at].component))
+        redo(static_cast<uint32_t>(
+            std::ranges::upper_bound(nodes, found->at, {}, &Node::endMesh) -
+            nodes.begin()));
+      return;
+    }
 
     const uint32_t at = found->at;
     if (!isStillSo(nodes[at]))
-      return false;
+      return redo(at);
     const PhMatrix4f world = nodes[at].node->worldMatrix();
     if (world.toEigen() == nodes[at].world.toEigen()) {
       lookOn(at);
-      return true;
+      return;
     }
     // It takes all under it along, and those do not tell.
-    for (uint32_t i = at; i < nodes[at].end; ++i) {
+    for (uint32_t i = at; i < spans.end[at]; ++i) {
       nodes[i].world = nodes[i].node->worldMatrix();
       lookOn(i);
     }
-    return true;
   }
 
   void findPlaces() {
     places.reserve(nodes.size() + drawn.size() + meshes.size());
-    for (uint32_t i = 0; i < nodes.size(); ++i)
-      places.push_back({nodes[i].node->serial(), i, Place::OfNode});
-    for (uint32_t i = 0; i < drawn.size(); ++i)
-      if (dynamic_cast<const PhMeshRendererComponent3d *>(drawn[i].component))
-        places.push_back({drawn[i].component->serial(), i, Place::OfDrawn});
-    for (uint32_t i = 0; i < meshes.size(); ++i)
-      if (isJust<PhMeshComponent3d>(*meshes[i].component))
-        places.push_back({meshes[i].component->serial(), i, Place::OfMesh});
+    for (uint32_t at = 0; at < nodes.size(); ++at)
+      addPlaces(at);
     std::ranges::sort(places, {}, &Place::serial);
+  }
+  // ⚠️ Without asking any of them: they may be gone by the time.
+  void addPlaces(uint32_t at) {
+    const Node &node = nodes[at];
+    places.push_back({node.serial, at, Place::OfNode});
+    for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i)
+      if (drawn[i].serial)
+        places.push_back({drawn[i].serial, i, Place::OfDrawn});
+    for (uint32_t i = node.firstMesh; i < node.endMesh; ++i)
+      if (meshes[i].serial)
+        places.push_back({meshes[i].serial, i, Place::OfMesh});
+  }
+
+  // ---------------------------------------------------------------------------
+
+  // The list as PhTreePlan asks it.
+  struct Listed {
+    const Impl &list;
+    uint32_t find(uint64_t serial) const {
+      const auto found =
+          std::ranges::lower_bound(list.places, serial, {}, &Place::serial);
+      return found != list.places.end() && found->serial == serial &&
+                     found->kind == Place::OfNode
+                 ? found->at
+                 : kNone;
+    }
+    uint32_t endOf(uint32_t at) const { return list.spans.end[at]; }
+    bool isIn(const PhSceneNode &node) const { return node.isShown(); }
+    uint32_t firstUnder(uint32_t at) const { return at + 1; }
+    uint32_t startOfAll() const { return kNone; } // the root is in it
+  };
+
+  // Takes `redone` out of the list, with all under them, and puts in those that
+  // are to be in it, so that it is as one made anew. False where it is not
+  // worth it, or cannot be done.
+  bool putAnew(const PhScene3d &scene) {
+    if (redone.empty())
+      return true;
+    const PhNode3d *root = scene.rootNode();
+    // Those that are no more use the looks up.
+    if (!root || redone.size() > 64 + nodes.size() / 4 ||
+        (looks.size() > 64 &&
+         looks.size() > 2 * static_cast<size_t>(std::ranges::count_if(
+                                looks, [](uint32_t users) { return users > 0; },
+                                &Look::users))))
+      return false;
+    if (places.empty())
+      findPlaces();
+    const auto plan = phPlanTree(*root, redone, Listed{*this});
+    redone.clear();
+    if (!plan || plan->cutCount() > nodes.size() / 2)
+      return false;
+    if (!plan->isEmpty())
+      follow(*plan);
+    return true;
+  }
+
+  template <typename T>
+  static std::vector<T> takeFrom(std::vector<T> &all, size_t first) {
+    const auto from = all.begin() + static_cast<ptrdiff_t>(first);
+    std::vector<T> taken(std::make_move_iterator(from),
+                         std::make_move_iterator(all.end()));
+    all.erase(from, all.end());
+    return taken;
+  }
+  static std::vector<uint32_t> placesUpTo(size_t first, size_t size) {
+    std::vector<uint32_t> now(size, kNone);
+    std::iota(now.begin(), now.begin() + static_cast<ptrdiff_t>(first), 0u);
+    return now;
+  }
+
+  void follow(const PhTreePlan &plan) {
+    const uint32_t first = plan.first();
+    const auto size = static_cast<uint32_t>(nodes.size());
+    const uint32_t firstDrawn =
+        first < size ? nodes[first].firstDrawn : nodes.back().endDrawn;
+    const uint32_t firstMesh =
+        first < size ? nodes[first].firstMesh : nodes.back().endMesh;
+    // Where each is now, by where it was.
+    std::vector<uint32_t> nodeNow = placesUpTo(first, size);
+    std::vector<uint32_t> drawnNow = placesUpTo(firstDrawn, drawn.size());
+    std::vector<uint32_t> meshNow = placesUpTo(firstMesh, meshes.size());
+    // What is above something that came or went, by where it was.
+    std::vector<uint32_t> above;
+    for (const PhTreePlan::Cut &cut : plan.cuts) {
+      above.push_back(spans.above[cut.from]);
+      for (uint32_t i = nodes[cut.from].firstDrawn;
+           i < nodes[cut.to - 1].endDrawn; ++i)
+        letGoOfLook(drawn[i]);
+    }
+
+    std::vector<Node> nodesWere = takeFrom(nodes, first);
+    std::vector<uint32_t> aboveWere = takeFrom(spans.above, first);
+    std::vector<Drawn> drawnWere = takeFrom(drawn, firstDrawn);
+    std::vector<Mesh> meshesWere = takeFrom(meshes, firstMesh);
+    const size_t rangesWere = ranges.size();
+    std::vector<uint32_t> isNew;
+
+    const auto keep = [&](uint32_t from, uint32_t to) {
+      for (uint32_t i = from; i < to; ++i) {
+        Node node = std::move(nodesWere[i - first]);
+        const auto at = static_cast<uint32_t>(nodes.size());
+        nodeNow[i] = at;
+        const auto drawnAt = static_cast<uint32_t>(drawn.size());
+        for (uint32_t each = node.firstDrawn; each < node.endDrawn; ++each) {
+          drawnNow[each] = static_cast<uint32_t>(drawn.size());
+          drawn.push_back(std::move(drawnWere[each - firstDrawn]));
+          drawn.back().node = at;
+        }
+        const auto meshAt = static_cast<uint32_t>(meshes.size());
+        for (uint32_t each = node.firstMesh; each < node.endMesh; ++each) {
+          meshNow[each] = static_cast<uint32_t>(meshes.size());
+          meshes.push_back(std::move(meshesWere[each - firstMesh]));
+        }
+        node.firstDrawn = drawnAt;
+        node.endDrawn = static_cast<uint32_t>(drawn.size());
+        node.firstMesh = meshAt;
+        node.endMesh = static_cast<uint32_t>(meshes.size());
+        nodes.push_back(std::move(node));
+        spans.above.push_back(nodeNow[aboveWere[i - first]]);
+      }
+    };
+    const auto come = [&](const PhTreePlan::Put &put) {
+      auto &node = static_cast<PhNode3d &>(*put.node);
+      const uint32_t was = Listed{*this}.find(node.parent()->serial());
+      above.push_back(was);
+      const uint32_t under = nodeNow[was];
+      const Node &on = nodes[under];
+      const auto from = static_cast<uint32_t>(nodes.size());
+      add(node, under, on.layers, on.range, on.isEditorOnly, on.hasContent);
+      for (uint32_t at = from; at < nodes.size(); ++at)
+        isNew.push_back(at);
+    };
+    plan.follow(size, keep, come);
+    spans.close(first);
+    keepRanges(rangesWere, nodeNow);
+    noteSteps();
+
+    std::erase_if(nodesOf, [&](auto &uses) {
+      renumber(uses.second, nodeNow);
+      return uses.second.empty();
+    });
+    std::erase_if(places, [&](Place &place) {
+      place.at = (place.kind == Place::OfNode    ? nodeNow
+                  : place.kind == Place::OfDrawn ? drawnNow
+                                                 : meshNow)[place.at];
+      return place.at == kNone;
+    });
+    const auto known = static_cast<ptrdiff_t>(places.size());
+    for (const uint32_t at : isNew)
+      addPlaces(at);
+    std::sort(places.begin() + known, places.end(), isEarlier);
+    std::inplace_merge(places.begin(), places.begin() + known, places.end(),
+                       isEarlier);
+
+    if (isTreeMade)
+      keepTree(nodeNow, drawnNow);
+    isBoundsMade = false;
+    for (const uint32_t at : isNew)
+      lookOn(at);
+    if (!isTreeMade)
+      return;
+    for (const uint32_t at : isNew)
+      noteInTree(at);
+    std::ranges::sort(rayMeshes);
+    std::ranges::sort(rayOthers);
+    std::ranges::sort(extents, {}, &Extent::node);
+    // Whether one is where it is or where what is under it is.
+    for (const uint32_t was : above)
+      for (uint32_t at = nodeNow[was]; at != kNone; at = spans.above[at])
+        if (!std::exchange(isMoved[at], 1))
+          moved.push_back(at);
+  }
+
+  static bool isEarlier(const Place &one, const Place &other) {
+    return one.serial < other.serial;
+  }
+  static void renumber(std::vector<uint32_t> &places,
+                       const std::vector<uint32_t> &now) {
+    for (uint32_t &at : places)
+      at = now[at];
+    std::erase(places, kNone);
+  }
+
+  // Lets go of those of the first `count` whose node is no more.
+  void keepRanges(size_t count, const std::vector<uint32_t> &nodeNow) {
+    bool isAnyGone = false;
+    for (size_t i = 0; i < count; ++i) {
+      ranges[i].node = nodeNow[ranges[i].node];
+      isAnyGone = isAnyGone || ranges[i].node == kNone;
+    }
+    if (!isAnyGone)
+      return;
+    std::vector<uint32_t> now(ranges.size(), kNone);
+    uint32_t kept = 0;
+    for (size_t i = 0; i < ranges.size(); ++i) {
+      if (ranges[i].node == kNone)
+        continue;
+      Range each = ranges[i];
+      if (each.above != kNone)
+        each.above = now[each.above];
+      now[i] = kept;
+      ranges[kept++] = each;
+    }
+    ranges.resize(kept);
+    for (Node &node : nodes)
+      if (node.range != kNone)
+        node.range = now[node.range];
+    for (Drawn &each : drawn)
+      if (each.range != kNone)
+        each.range = now[each.range];
+  }
+
+  void keepTree(const std::vector<uint32_t> &nodeNow,
+                const std::vector<uint32_t> &drawnNow) {
+    tree.renumber(nodeNow, nodes.size());
+    std::vector<PhAABB> were = std::exchange(boxes, {});
+    boxes.resize(nodes.size());
+    for (size_t i = 0; i < were.size(); ++i)
+      if (nodeNow[i] != kNone)
+        boxes[nodeNow[i]] = were[i];
+    renumber(moved, nodeNow);
+    isMoved.assign(nodes.size(), 0);
+    for (const uint32_t at : moved)
+      isMoved[at] = 1;
+    renumber(rayMeshes, nodeNow);
+    renumber(rayOthers, nodeNow);
+    std::erase_if(extents, [&](Extent &extent) {
+      extent.node = nodeNow[extent.node];
+      if (extent.node != kNone)
+        renumber(extent.of, drawnNow);
+      return extent.node == kNone;
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -455,7 +720,7 @@ struct PhDrawList3d::Impl {
   PhAABB placeOf(uint32_t at) const {
     PhAABB box;
     const PhMatrix4f &world = nodes[at].world;
-    if (nodes[nodes[at].end - 1].endMesh == nodes[at].endMesh)
+    if (nodes[spans.end[at] - 1].endMesh == nodes[at].endMesh)
       box.expand(PhVector3f(world(0, 3), world(1, 3), world(2, 3)));
     return box;
   }
@@ -480,30 +745,34 @@ struct PhDrawList3d::Impl {
     rayOthers.clear();
     extents.clear();
     for (uint32_t at = 0; at < nodes.size(); ++at) {
-      const Node &node = nodes[at];
       boxes[at] = boxOf(at);
-      if (isTriedAlways(node))
-        rayMeshes.push_back(at);
-      Extent extent{at, {}};
-      bool isAnyUnknown = false, isAnyOther = false;
-      for (uint32_t i = node.firstMesh; i < node.endMesh; ++i)
-        isAnyUnknown = isAnyUnknown || !meshes[i].isKnown;
-      for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i) {
-        const Drawn &each = drawn[i];
-        if (each.isKnown ||
-            dynamic_cast<const PhMeshComponent3d *>(each.component))
-          continue;
-        isAnyOther = true;
-        if (each.component->extent())
-          extent.of.push_back(i);
-      }
-      if (isAnyOther)
-        rayOthers.push_back(at);
-      if (isAnyUnknown || !extent.of.empty())
-        extents.push_back(std::move(extent));
+      noteInTree(at);
     }
     tree.build(boxes);
     isTreeMade = true;
+  }
+
+  void noteInTree(uint32_t at) {
+    const Node &node = nodes[at];
+    if (isTriedAlways(node))
+      rayMeshes.push_back(at);
+    Extent extent{at, {}};
+    bool isAnyUnknown = false, isAnyOther = false;
+    for (uint32_t i = node.firstMesh; i < node.endMesh; ++i)
+      isAnyUnknown = isAnyUnknown || !meshes[i].isKnown;
+    for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i) {
+      const Drawn &each = drawn[i];
+      if (each.isKnown ||
+          dynamic_cast<const PhMeshComponent3d *>(each.component))
+        continue;
+      isAnyOther = true;
+      if (each.component->extent())
+        extent.of.push_back(i);
+    }
+    if (isAnyOther)
+      rayOthers.push_back(at);
+    if (isAnyUnknown || !extent.of.empty())
+      extents.push_back(std::move(extent));
   }
 
   // After follow().
@@ -527,22 +796,24 @@ struct PhDrawList3d::Impl {
 
   // Brings all of it up to now.
   void follow(const PhScene3d &scene) {
+    if (std::exchange(of, scene.serial()) != scene.serial())
+      isMade = false;
     changed.clear();
+    redone.clear();
     // ⚠️ Taken before anything is read: what changes meanwhile is told again.
-    const bool isTold = PhObjectChanges::since(changesUntil, changed);
-    const std::pair now(scene.treeRevision(), scene.stateRevision());
-    if (!isMade || !isTold || asOf != now) {
-      asOf = now;
+    const bool isTold[] = {PhObjectChanges::since(changesUntil, changed),
+                           scene.treeChanges().since(treeUntil, redone),
+                           scene.stateChanges().since(stateUntil, redone)};
+    if (!isMade || std::ranges::count(isTold, false) || !putAnew(scene)) {
       make(scene);
     } else if (!changed.empty()) {
       std::ranges::sort(changed);
       const auto same = std::ranges::unique(changed);
       changed.erase(same.begin(), same.end());
       for (const uint64_t serial : changed)
-        if (!take(serial)) {
-          make(scene);
-          break;
-        }
+        take(serial);
+      if (!putAnew(scene))
+        make(scene);
     }
     // They are few, and not all of them tell.
     for (Look &look : looks)

@@ -3,6 +3,7 @@
 #include "reflection/PhReflection.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneNode.hpp"
+#include "scene/PhTreeChanges.hpp"
 
 struct PhComponent::Impl {
   PhSceneNode *node = nullptr;
@@ -48,7 +49,7 @@ void PhComponent::setFlag(PhComponentFlag flag, bool enabled) {
 
 void PhComponent::onStateChanged() {
   if (PhScene *scene = _impl->node ? _impl->node->scene() : nullptr)
-    scene->noteStateChange();
+    scene->stateChanges().add(*_impl->node);
 }
 
 bool PhComponent::hasFlag(PhComponentFlag flag) const {

@@ -12,6 +12,7 @@
 #include "core/PhProviderServer.hpp"
 #include "core/PhShowClock.hpp"
 #include "core/PhStepProfile.hpp"
+#include "core/PhTransportProvider.hpp"
 #include "event/PhEventQueue.hpp"
 #include "event/PhEventServer.hpp"
 #include "expression/PhExpressionRunner.hpp"
@@ -52,6 +53,7 @@
 #include "scene/PhScenePlayer.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/PhShowPlaying.hpp"
+#include "scene/PhTreeRoster.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/PhSceneCompositeRenderer.hpp"
@@ -466,9 +468,8 @@ struct PhSceneRuntime::Impl {
   std::shared_ptr<const PhSceneObjectDirectory> latestObjectDirectory;
   // Touched as the directory is published only.
   PhSceneObjectDescriber objectDescriber;
-  // What of the scene has something that plays, as of its treeRevision().
-  std::vector<PhTransportProvider *> transports;
-  std::optional<uint64_t> transportsOf;
+  // What of the scene has something that plays.
+  PhTreeRoster transports;
   // One live solver per PhPhysicsWorldComponent3d, keyed by its object id.
   struct PhysicsWorldState {
     std::unique_ptr<PhPhysicsWorld> world;
@@ -2770,17 +2771,16 @@ void PhSceneRuntime::publishObjectDirectory() {
   PhCameraFeed::publishCameras(_impl->scene->id(),
                                _impl->scene->feedCameras(*directory));
 
-  // Looked for when something came or went: a scene can be of thousands of
-  // objects. A graph does not say.
-  if (const uint64_t tree = _impl->scene->treeRevision();
-      _impl->transportsOf != tree || !_impl->scene->rootSceneNode()) {
-    _impl->transports = PhTimelinePlayer::providersIn(*_impl->scene);
-    _impl->transportsOf = tree;
-  }
+  // A graph does not say what came or went.
+  const std::vector<PhTransportProvider *> transports =
+      _impl->scene->rootSceneNode()
+          ? *_impl->transports.of<PhTransportProvider, PhTransportProvider>(
+                *_impl->scene)
+          : PhTimelinePlayer::providersIn(*_impl->scene);
   std::vector<std::string> scenesPlayed;
   double longest = 0.0;
   for (const PhTimelinePlayer *timeline :
-       PhTimelinePlayer::timelinesOf(_impl->transports)) {
+       PhTimelinePlayer::timelinesOf(transports)) {
     std::ranges::move(timeline->scenesPlayed(),
                       std::back_inserter(scenesPlayed));
     longest = std::max(longest, timeline->duration());

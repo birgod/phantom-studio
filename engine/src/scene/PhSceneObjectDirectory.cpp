@@ -25,15 +25,16 @@
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/PhSceneNode.hpp"
+#include "scene/PhTreeChanges.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/graph/PhGraphScene.hpp"
 #include "scripting/PhScriptHost.hpp"
 #include "scripting/PhScriptSource.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <numeric>
 #include <optional>
-#include <set>
 #include <tuple>
 #include <unordered_set>
 #include <utility>
@@ -181,6 +182,7 @@ private:
 
   std::unordered_map<const PhTypeInfo *, RowsOfType> _rows;
   std::unordered_map<const PhSceneNode *, int> _siblingIndices;
+  int _siblingsSought = 0;
   // The world of what has none above it, by scene.
   std::unordered_map<const PhScene3d *, const PhPhysicsWorldComponent3d *>
       _defaultWorlds;
@@ -197,7 +199,15 @@ int Describer::siblingIndexOf(const PhSceneNode &node, int guess) {
     return -1;
   if (guess >= 0 && parent->childNode(static_cast<size_t>(guess)) == &node)
     return guess;
-  // All of a parent's at once: asked one by one, each would count through its
+  // A few one by one, and from the end, where what comes mostly goes.
+  if (_siblingsSought < 8) {
+    ++_siblingsSought;
+    for (size_t i = parent->childCount(); i-- > 0;)
+      if (parent->childNode(i) == &node)
+        return static_cast<int>(i);
+    return -1;
+  }
+  // More of them all of a parent's at once: each would count through its
   // siblings.
   if (!_siblingIndices.contains(&node))
     for (size_t i = 0; i < parent->childCount(); ++i)
@@ -325,12 +335,60 @@ void PhSceneObjectDirectory::index() {
   index->byId.resize(objects.size());
   std::iota(index->byId.begin(), index->byId.end(), 0u);
   index->byParent = index->byId;
-  std::ranges::stable_sort(index->byId, {}, [this](uint32_t at) {
-    return std::string_view(objects[at].id);
+  std::vector<const PhSceneObjectDirectoryEntry *> entries;
+  entries.reserve(objects.size());
+  for (const PhSceneObjectDirectoryEntry &entry : objects)
+    entries.push_back(&entry);
+  std::ranges::sort(index->byId, {}, [&](uint32_t at) {
+    return std::tuple(std::string_view(entries[at]->id), at);
   });
-  std::ranges::stable_sort(index->byParent, {}, [this](uint32_t at) {
+  std::ranges::sort(index->byParent, {}, [&](uint32_t at) {
+    return std::tuple(std::string_view(entries[at]->parentId),
+                      placeOf(*entries[at]), at);
+  });
+  _index = std::move(index);
+}
+
+void PhSceneObjectDirectory::indexFrom(const PhSceneObjectDirectory &before,
+                                       const std::vector<uint32_t> &now,
+                                       std::vector<uint32_t> others) {
+  std::ranges::sort(others);
+  const auto twice = std::ranges::unique(others);
+  others.erase(twice.begin(), twice.end());
+  if (!before._index || others.size() > objects.size() / 8)
+    return index();
+  std::vector<char> isOther(objects.size(), 0);
+  for (const uint32_t at : others)
+    isOther[at] = 1;
+  const auto follow = [&](const std::vector<uint32_t> &were,
+                          const auto &keyOf) {
+    std::vector<uint32_t> kept;
+    kept.reserve(objects.size());
+    for (const uint32_t was : were)
+      if (const uint32_t at = now[was];
+          at != PhTreeSpans::kNone && !isOther[at])
+        kept.push_back(at);
+    std::ranges::sort(others, {}, keyOf);
+    std::vector<uint32_t> all;
+    all.reserve(objects.size());
+    auto from = kept.begin();
+    for (const uint32_t at : others) {
+      const auto to =
+          std::ranges::lower_bound(from, kept.end(), keyOf(at), {}, keyOf);
+      all.insert(all.end(), from, to);
+      all.push_back(at);
+      from = to;
+    }
+    all.insert(all.end(), from, kept.end());
+    return all;
+  };
+  auto index = std::make_shared<Index>();
+  index->byId = follow(before._index->byId, [this](uint32_t at) {
+    return std::tuple(std::string_view(objects[at].id), at);
+  });
+  index->byParent = follow(before._index->byParent, [this](uint32_t at) {
     return std::tuple(std::string_view(objects[at].parentId),
-                      placeOf(objects[at]));
+                      placeOf(objects[at]), at);
   });
   _index = std::move(index);
 }
@@ -494,7 +552,10 @@ struct Known {
 
   uint64_t serial = 0;
   uint64_t revision = 0;
-  // The object as either, while it is the one of `serial`.
+  uint32_t at = 0; // in the directory
+  PhObject *object = nullptr;
+  bool isNode = false;
+  // The object as either, while it is the one of `serial`, and tells.
   const PhSceneNode *node = nullptr;
   const PhComponent *component = nullptr;
   Place place;
@@ -585,89 +646,256 @@ struct Known {
 } // namespace
 
 struct PhSceneObjectDescriber::Impl {
-  // Of the last time, in its order.
-  std::vector<PhObject *> objects;
-  std::vector<Known> known;
+  // Of the last time.
+  std::vector<std::unique_ptr<Known>> known; // in the order of the directory
+  PhTreeSpans spans;                         // of those
   PhSceneObjectDirectory last;
 
-  // When that was. While no more than what an object says itself is another
-  // since then, only those that told of a change are looked at.
+  // When that was. While something can be told of all that is another since
+  // then, only that is looked at.
   uint64_t changesUntil = PhObjectChanges::now();
   uint64_t scene = 0; // PhObject::serial
-  uint64_t treeRevision = 0;
-  uint64_t stateRevision = 0;
+  uint64_t treeUntil = 0;
+  uint64_t stateUntil = 0;
 
-  // Places in the lists above, by the serial() of the object there, and of a
-  // resource it refers to (or did); made when they are first asked for.
+  // By the serial() of the object, and of a resource it refers to; made when
+  // they are first asked for.
   bool isLookUpMade = false;
-  std::unordered_map<uint64_t, uint32_t> placeOf;
-  std::unordered_multimap<uint64_t, uint32_t> usersOf;
+  std::unordered_map<uint64_t, Known *> knownOf;
+  std::unordered_map<uint64_t, std::unordered_set<Known *>> usersOf;
   // Those that do not tell.
-  std::set<uint32_t> untold;
+  std::unordered_set<Known *> untold;
 
   void makeLookUp() {
     if (isLookUpMade)
       return;
     isLookUpMade = true;
-    placeOf.clear();
+    knownOf.clear();
     usersOf.clear();
     untold.clear();
-    for (uint32_t at = 0; at < known.size(); ++at) {
-      placeOf.emplace(known[at].serial, at);
-      noteKnown(at);
-    }
+    for (const auto &each : known)
+      note(*each);
+  }
+  void note(Known &each) {
+    knownOf[each.serial] = &each;
+    if (!each.entry)
+      untold.insert(&each);
+    for (const Known::Resource &used : each.resources)
+      usersOf[used.resource->serial()].insert(&each);
+  }
+  void forget(Known &each) {
+    knownOf.erase(each.serial);
+    untold.erase(&each);
+    for (const Known::Resource &used : each.resources)
+      if (const auto users = usersOf.find(used.resource->serial());
+          users != usersOf.end() && users->second.erase(&each) &&
+          users->second.empty())
+        usersOf.erase(users);
   }
 
-  void noteKnown(uint32_t at) {
-    if (known[at].entry)
-      untold.erase(at);
-    else
-      untold.insert(at);
-    for (const Known::Resource &each : known[at].resources) {
-      const uint64_t serial = each.resource->serial();
-      const auto [first, last] = usersOf.equal_range(serial);
-      if (std::none_of(first, last,
-                       [at](const auto &user) { return user.second == at; }))
-        usersOf.emplace(serial, at);
-    }
+  // What is known of `object` from now on, by `entry` that was just made of it.
+  static std::unique_ptr<Known>
+  learn(PhObject &object,
+        std::shared_ptr<const PhSceneObjectDirectoryEntry> entry, uint32_t at,
+        Describer &describer) {
+    auto known = std::make_unique<Known>(Known::of(
+        object, describer.rowsOf(object), std::move(entry), describer));
+    known->at = at;
+    known->object = &object;
+    known->isNode = dynamic_cast<const PhSceneNode *>(&object) != nullptr;
+    return known;
   }
 
-  // The last directory, with those anew that are not as it says. Nothing when
-  // that has a say in what others are: one with another id, which those under
-  // it name.
+  // The directory as PhTreePlan asks it. The root is not in it.
+  struct Listed {
+    const Impl &impl;
+    uint32_t find(uint64_t serial) const {
+      const auto found = impl.knownOf.find(serial);
+      return found == impl.knownOf.end() ? PhTreeSpans::kNone
+                                         : found->second->at;
+    }
+    uint32_t endOf(uint32_t at) const { return impl.spans.end[at]; }
+    bool isIn(const PhSceneNode &) const { return true; }
+    uint32_t firstUnder(uint32_t at) const {
+      const uint32_t end = impl.spans.end[at++];
+      while (at < end && !impl.known[at]->isNode)
+        ++at;
+      return at;
+    }
+    uint32_t startOfAll() const { return 0; }
+  };
+
+  // What the nodes under one were taken from, and put to.
+  struct Moves {
+    std::vector<int> from, to;
+  };
+
+  // The last directory with those anew that are not as it says. Nothing when
+  // too much is another, or one has another id, which those under it name.
   std::optional<PhSceneObjectDirectory>
-  describeAgain(const std::vector<uint64_t> &changed) {
+  describeAgain(const PhSceneNode &root, const std::vector<uint64_t> &changed,
+                const std::vector<PhTreeChange> &moved,
+                const std::vector<PhTreeChange> &switched) {
+    if (moved.size() + switched.size() > 64 + known.size() / 2)
+      return std::nullopt;
+    for (const PhTreeChange &change : switched)
+      if (change.find() == &root)
+        return std::nullopt;
     makeLookUp();
-    std::set<uint32_t> asked = untold;
-    for (const uint64_t serial : changed) {
-      if (const auto it = placeOf.find(serial); it != placeOf.end())
-        asked.insert(it->second);
-      for (auto [it, end] = usersOf.equal_range(serial); it != end; ++it)
-        asked.insert(it->second);
-    }
+    const auto plan = phPlanTree(root, moved, Listed{*this});
+    if (!plan || plan->cutCount() > known.size() / 2)
+      return std::nullopt;
+
     Describer describer;
     PhSceneObjectDirectory directory = last;
-    bool isSameShape = true;
-    for (const uint32_t at : asked) {
-      const PhObject &object = *objects[at];
-      if (known[at].stillStands(object, describer))
+    std::vector<uint32_t> now;    // where each of the last is
+    std::vector<uint32_t> others; // which are to be found in another way
+    std::unordered_map<const PhSceneNode *, Moves> moves;
+    if (!plan->isEmpty())
+      follow(*plan, root, describer, directory, now, others, moves);
+
+    std::vector<Known *> asked(untold.begin(), untold.end());
+    const auto ask = [&](uint64_t serial) {
+      if (const auto it = knownOf.find(serial); it != knownOf.end())
+        asked.push_back(it->second);
+    };
+    for (const uint64_t serial : changed) {
+      ask(serial);
+      if (const auto it = usersOf.find(serial); it != usersOf.end())
+        asked.insert(asked.end(), it->second.begin(), it->second.end());
+    }
+    // Those under it go by it.
+    for (const PhTreeChange &change : switched)
+      if (const auto it = knownOf.find(change.serial); it != knownOf.end())
+        for (uint32_t at = it->second->at; at < spans.end[it->second->at]; ++at)
+          asked.push_back(known[at].get());
+    for (auto &[parent, each] : moves) {
+      ask(parent->serial());
+      std::ranges::sort(each.from);
+      std::ranges::sort(each.to);
+      if (each.from == each.to)
+        continue;
+      // Those after it are at other places among their siblings.
+      const int first =
+          std::min(each.from.empty() ? INT_MAX : each.from.front(),
+                   each.to.empty() ? INT_MAX : each.to.front());
+      for (size_t i = static_cast<size_t>(std::max(first, 0));
+           i < parent->childCount(); ++i)
+        ask(parent->childNode(i)->serial());
+    }
+    std::ranges::sort(asked, {}, &Known::at);
+    const auto twice = std::ranges::unique(asked);
+    asked.erase(twice.begin(), twice.end());
+
+    for (Known *each : asked) {
+      PhObject &object = *each->object;
+      if (each->stillStands(object, describer))
         continue;
       auto entry = std::make_shared<const PhSceneObjectDirectoryEntry>(
           describer.describe(object));
-      const PhSceneObjectDirectoryEntry &before = last.objects[at];
+      const PhSceneObjectDirectoryEntry &before = directory.objects[each->at];
       if (before.id != entry->id)
         return std::nullopt;
-      isSameShape = isSameShape && before.parentId == entry->parentId &&
-                    before.siblingIndex == entry->siblingIndex;
-      directory.objects.replace(at, entry);
-      known[at] = Known::of(object, describer.rowsOf(object), std::move(entry),
-                            describer);
-      noteKnown(at);
+      if (before.parentId != entry->parentId ||
+          before.siblingIndex != entry->siblingIndex)
+        others.push_back(each->at);
+      directory.objects.replace(each->at, entry);
+      forget(*each);
+      const uint32_t at = each->at;
+      *each = std::move(*learn(object, std::move(entry), at, describer));
+      note(*each);
     }
-    if (!isSameShape)
-      directory.index();
+    if (!plan->isEmpty() || !others.empty()) {
+      if (now.empty()) {
+        now.resize(directory.objects.size());
+        std::iota(now.begin(), now.end(), 0u);
+      }
+      directory.indexFrom(last, now, std::move(others));
+    }
     last = directory;
     return directory;
+  }
+
+  void follow(const PhTreePlan &plan, const PhSceneNode &root,
+              Describer &describer, PhSceneObjectDirectory &directory,
+              std::vector<uint32_t> &now, std::vector<uint32_t> &others,
+              std::unordered_map<const PhSceneNode *, Moves> &moves) {
+    const uint32_t first = plan.first();
+    const auto size = static_cast<uint32_t>(known.size());
+    // Taken out, they may be put in elsewhere, and be as they were.
+    std::unordered_map<uint64_t, std::unique_ptr<Known>> taken;
+    for (const PhTreePlan::Cut &cut : plan.cuts) {
+      const uint32_t above = spans.above[cut.from];
+      const PhSceneNode *parent =
+          above == PhTreeSpans::kNone
+              ? &root
+              : dynamic_cast<const PhSceneNode *>(known[above]->object);
+      moves[parent].from.push_back(last.objects[cut.from].siblingIndex);
+      for (uint32_t at = cut.from; at < cut.to; ++at) {
+        forget(*known[at]);
+        const uint64_t serial = known[at]->serial;
+        taken.emplace(serial, std::move(known[at]));
+      }
+    }
+    const auto from = static_cast<ptrdiff_t>(first);
+    std::vector<std::unique_ptr<Known>> were(
+        std::make_move_iterator(known.begin() + from),
+        std::make_move_iterator(known.end()));
+    known.resize(first);
+    const std::vector<uint32_t> aboveWere(spans.above.begin() + from,
+                                          spans.above.end());
+    spans.above.resize(first);
+    now.assign(size, PhTreeSpans::kNone);
+    std::iota(now.begin(), now.begin() + from, 0u);
+    PhSceneObjectEntries objects;
+    objects.append(last.objects, 0, first);
+
+    const auto keep = [&](uint32_t begin, uint32_t end) {
+      objects.append(last.objects, begin, end);
+      for (uint32_t was = begin; was < end; ++was) {
+        const uint32_t above = aboveWere[was - first];
+        spans.above.push_back(above == PhTreeSpans::kNone ? above : now[above]);
+        now[was] = static_cast<uint32_t>(known.size());
+        were[was - first]->at = now[was];
+        known.push_back(std::move(were[was - first]));
+      }
+    };
+    const auto add = [&](PhObject &object, uint32_t above) {
+      const auto at = static_cast<uint32_t>(known.size());
+      std::unique_ptr<Known> own;
+      if (const auto it = taken.find(object.serial());
+          it != taken.end() && it->second->stillStands(object, describer)) {
+        own = std::move(it->second);
+        own->at = at;
+        objects.push_back(own->entry);
+      } else {
+        auto entry = std::make_shared<const PhSceneObjectDirectoryEntry>(
+            describer.describe(object));
+        objects.push_back(entry);
+        own = learn(object, std::move(entry), at, describer);
+      }
+      note(*own);
+      known.push_back(std::move(own));
+      spans.above.push_back(above);
+      others.push_back(at);
+      return at;
+    };
+    const auto addAll = [&](const auto &self, PhSceneNode &node,
+                            uint32_t above) -> void {
+      const uint32_t at = add(node, above);
+      for (size_t i = 0; i < node.componentCount(); ++i)
+        add(*node.nodeComponentAt(i), at);
+      for (size_t i = 0; i < node.childCount(); ++i)
+        self(self, *node.childNode(i), at);
+    };
+    const auto come = [&](const PhTreePlan::Put &put) {
+      const PhSceneNode *parent = put.node->parentNode();
+      moves[parent].to.push_back(static_cast<int>(put.index));
+      addAll(addAll, *put.node, Listed{*this}.find(parent->serial()));
+    };
+    plan.follow(size, keep, come);
+    spans.close(first);
+    directory.objects = std::move(objects);
   }
 };
 
@@ -678,19 +906,18 @@ PhSceneObjectDescriber::~PhSceneObjectDescriber() = default;
 PhSceneObjectDirectory PhSceneObjectDescriber::describe(const PhScene &scene) {
   // ⚠️ Taken before anything is read: what changes meanwhile is told of again.
   std::vector<uint64_t> changed;
-  const bool isTold = PhObjectChanges::since(_impl->changesUntil, changed);
-  const uint64_t treeRevision = scene.treeRevision();
-  const uint64_t stateRevision = scene.stateRevision();
+  std::vector<PhTreeChange> moved, switched;
+  const bool isOther =
+      std::exchange(_impl->scene, scene.serial()) != scene.serial();
+  const bool isTold[] = {
+      PhObjectChanges::since(_impl->changesUntil, changed),
+      scene.treeChanges().since(_impl->treeUntil, moved),
+      scene.stateChanges().since(_impl->stateUntil, switched)};
   const PhSceneNode *root = scene.rootSceneNode();
-  if (isTold && root && _impl->scene == scene.serial() &&
-      _impl->treeRevision == treeRevision &&
-      _impl->stateRevision == stateRevision &&
+  if (!isOther && !std::ranges::count(isTold, false) && root &&
       _impl->last.rootObjectId == root->id())
-    if (auto directory = _impl->describeAgain(changed))
+    if (auto directory = _impl->describeAgain(*root, changed, moved, switched))
       return *std::move(directory);
-  _impl->scene = scene.serial();
-  _impl->treeRevision = treeRevision;
-  _impl->stateRevision = stateRevision;
   _impl->isLookUpMade = false;
 
   PhSceneObjectDirectory directory;
@@ -702,39 +929,53 @@ PhSceneObjectDirectory PhSceneObjectDescriber::describe(const PhScene &scene) {
   }
 
   Describer describer;
-  std::vector<PhObject *> &objects = _impl->objects;
-  objects = scene.collectObjects();
+  std::vector<PhObject *> objects = scene.collectObjects();
   std::erase(objects, nullptr);
   directory.objects.reserve(objects.size());
-  std::vector<Known> &before = _impl->known;
-  std::vector<Known> now;
+  std::vector<std::unique_ptr<Known>> &before = _impl->known;
+  std::vector<std::unique_ptr<Known>> now;
   now.reserve(objects.size());
   // Where each was, once one is not where it was.
   std::unordered_map<uint64_t, size_t> places;
-  const auto knownOf = [&](uint64_t serial) -> Known * {
+  const auto knownOf = [&](uint64_t serial) -> std::unique_ptr<Known> * {
     const size_t at = now.size();
-    if (at < before.size() && before[at].serial == serial)
+    if (at < before.size() && before[at] && before[at]->serial == serial)
       return &before[at];
     if (places.empty())
       for (size_t i = 0; i < before.size(); ++i)
-        places.emplace(before[i].serial, i);
+        if (before[i])
+          places.emplace(before[i]->serial, i);
     const auto found = places.find(serial);
-    return found == places.end() ? nullptr : &before[found->second];
+    return found == places.end() || !before[found->second]
+               ? nullptr
+               : &before[found->second];
   };
   // Each where it was, so that what finds them still does.
   bool isSameShape = true;
-  for (auto *object : objects) {
-    const size_t at = now.size();
-    Known *known = knownOf(object->serial());
-    if (known && known->stillStands(*object, describer)) {
-      directory.objects.push_back(known->entry);
+  PhTreeSpans spans;
+  std::vector<std::pair<const PhSceneNode *, uint32_t>> above;
+  for (PhObject *object : objects) {
+    const auto at = static_cast<uint32_t>(now.size());
+    std::unique_ptr<Known> *known = knownOf(object->serial());
+    if (known && (*known)->stillStands(*object, describer)) {
+      directory.objects.push_back((*known)->entry);
       now.push_back(std::move(*known));
+      now.back()->at = at;
     } else {
       auto entry = std::make_shared<const PhSceneObjectDirectoryEntry>(
           describer.describe(*object));
       directory.objects.push_back(entry);
-      now.push_back(Known::of(*object, describer.rowsOf(*object),
-                              std::move(entry), describer));
+      now.push_back(Impl::learn(*object, std::move(entry), at, describer));
+    }
+    if (const auto *node = dynamic_cast<const PhSceneNode *>(object)) {
+      while (!above.empty() && above.back().first != node->parentNode())
+        above.pop_back();
+      spans.above.push_back(above.empty() ? PhTreeSpans::kNone
+                                          : above.back().second);
+      above.emplace_back(node, at);
+    } else {
+      spans.above.push_back(above.empty() ? PhTreeSpans::kNone
+                                          : above.back().second);
     }
     const auto &entries = _impl->last.objects;
     isSameShape =
@@ -744,12 +985,14 @@ PhSceneObjectDirectory PhSceneObjectDescriber::describe(const PhScene &scene) {
           entries[at].parentId == directory.objects[at].parentId &&
           entries[at].siblingIndex == directory.objects[at].siblingIndex));
   }
+  spans.close(0);
   if (isSameShape && _impl->last._index &&
       directory.objects.size() == _impl->last.objects.size())
     directory._index = _impl->last._index;
   else
     directory.index();
   before = std::move(now);
+  _impl->spans = std::move(spans);
   _impl->last = directory;
   return directory;
 }
