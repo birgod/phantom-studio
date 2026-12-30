@@ -4,6 +4,7 @@
 #include "timeline/PhKeyEdits.hpp"
 #include "timeline/PhMotionSteps.hpp"
 #include "timeline/PhOwnParts.hpp"
+#include "timeline/PhShapeLooks.hpp"
 #include "timeline/PhShapeMotions.hpp"
 #include <animation/PhTimeline.hpp>
 
@@ -28,6 +29,8 @@ struct Motion {
   std::vector<PhOwnParts::Part> parts;
   // How the shapes it is put on are drawn.
   std::optional<PhShapeMotions::Own> drawing;
+  // What their colours, their corners and their paths do.
+  std::optional<PhShapeLooks::Own> looks;
 
   // One of several layers has all of it in these, and nothing above. They are
   // in the order of the scene.

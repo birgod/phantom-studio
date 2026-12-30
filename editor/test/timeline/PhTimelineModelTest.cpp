@@ -7,6 +7,7 @@
 #include "timeline/PhOwnMotions.hpp"
 #include <PhEngine.hpp>
 #include <animation/PhAnimationClip.hpp>
+#include <animation/PhAnimationValueAdapter.hpp>
 #include <animation/PhKeyframe.hpp>
 #include <animation/PhPreviewValues.hpp>
 #include <animation/PhTimeline.hpp>
@@ -4023,6 +4024,71 @@ TEST_F(PhTimelineModelTest, AShapeIsDrawnOnInAnAnimationsClip) {
   EXPECT_FLOAT_EQ(shapes[0]->fillOpacity(), 1.0f);
   EXPECT_FLOAT_EQ(shapes[0]->lineWidth(), 0.0f);
   EXPECT_FLOAT_EQ(shapes[0]->lineEnd(), 1.0f);
+
+  // One that has it be another colour and another shape for a while.
+  const OwnUser user("PhTimelineModelTest_OwnClipLooks");
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), blue(0.0f, 0.0f, 1.0f, 1.0f);
+  PhShapeLayerComponent star;
+  star.setKind(PhShapeLayerComponent::Kind::Star);
+  const auto variant = [](const auto &value) {
+    return PhVariant(std::make_shared<std::decay_t<decltype(value)>>(value));
+  };
+  PhOwnMotions::Motion looks;
+  auto &keyed = looks.looks.emplace().keys;
+  auto &track = keyed.addTrack(PhTimelineTrackKind::Animation, "starts");
+  track.target = "shape 0";
+  auto &saved = track.clips.emplace_back().animation;
+  const auto key = [&](const char *path, const char *type,
+                       std::vector<PhVariant> values) {
+    const auto &adapter = *PhAnimationAdapterRegistry::find(type);
+    auto &property = saved.track(path, type);
+    property.ensureChannels(static_cast<size_t>(adapter.channelCount()));
+    for (size_t i = 0; i < values.size(); ++i) {
+      const auto made =
+          adapter.keysOf(adapter.numbersOf(values[i]), static_cast<double>(i),
+                         PhKeyInterp::Linear);
+      for (size_t c = 0; c < made.size(); ++c)
+        property.channel(c).insertKey(made[c]);
+    }
+  };
+  const PhVectorShape2d box = PhShapeLayerComponent().asPath();
+  key("fillColor", "Color",
+      {variant(red), variant(PhColor(1.0f, 1.0f, 1.0f, 1.0f))});
+  key("vectorShape", "VectorShape2d",
+      {variant(box), variant(star.asPath()), variant(box)});
+  std::string error;
+  const std::string id = PhOwnMotions::save(looks, "Looks", error);
+  ASSERT_FALSE(id.empty()) << error;
+  shapes[0]->setFillColor(blue);
+  const size_t before = clip->clip()->tracks().size();
+  model.setPlayhead(5.0);
+  settle();
+  model.putOwnMotion(QString::fromStdString(id),
+                     {QString::fromStdString(host->id())});
+  settle();
+  EXPECT_EQ(clip->clip()->tracks().size(), before + 2);
+  EXPECT_EQ(shapes[0]->kind(), PhShapeLayerComponent::Kind::Path);
+  EXPECT_EQ(shapes[0]->fillColor(), blue);
+  model.setPlayhead(6.0);
+  settle();
+  EXPECT_EQ(shapes[0]->fillColor(), PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  EXPECT_GT(shapes[0]->vectorShape().outline().knotCount(), 4u);
+  // Its keys are a motion again.
+  QVariantList all;
+  for (int i = 0; i < model.tracks().size(); ++i)
+    for (const char *path : {"fillColor", "vectorShape"})
+      for (const QVariant &each : keysOf(model, i, path))
+        all.push_back(keyRef(i, path, each.toMap()["local"].toDouble()));
+  EXPECT_EQ(all.size(), 5);
+  EXPECT_TRUE(model.saveMotion(all, "Again", false));
+  model.setPreviewing(false);
+  settle();
+  EXPECT_EQ(shapes[0]->fillColor(), blue);
+  EXPECT_EQ(shapes[0]->vectorShape().outline().knotCount(), 4u);
+  commands->undo();
+  settle();
+  EXPECT_EQ(clip->clip()->tracks().size(), before);
+  EXPECT_NE(shapes[0]->kind(), PhShapeLayerComponent::Kind::Path);
 }
 
 // A 3D node has no opacity: it pops, turns and hops, by its own way up.

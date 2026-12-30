@@ -1,13 +1,17 @@
 #include "timeline/PhOwnMotions.hpp"
 
 #include "timeline/PhMotionPresets.hpp"
+#include "timeline/PhShapeLooks.hpp"
 #include "timeline/PhShapeMotions.hpp"
 #include "timeline/PhShineMotions.hpp"
 #include "timeline/PhTextMotions.hpp"
 #include "timeline/PhTimelineEdits.hpp"
 #include "timeline/PhWipeMotions.hpp"
+#include <animation/PhAnimationValueAdapter.hpp>
 #include <animation/PhTimeline.hpp>
 #include <animation/PhTimelinePlayer.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhGradient.hpp>
 #include <os/PhFilePath.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
@@ -481,7 +485,10 @@ protected:
     ASSERT_TRUE(host->setProperty("timeline", PhVariant(edited)));
   }
 
-  PhSceneComposite scene;
+  struct Scene : PhSceneComposite {
+    using PhSceneComposite::setSceneState;
+  };
+  Scene scene;
   PhLayer *canvas = nullptr;
   std::shared_ptr<PhTimelineLayerComponent> host;
   std::vector<std::unique_ptr<PhCommand>> steps;
@@ -1013,6 +1020,323 @@ TEST_F(PhOwnDrawingTest, KeysOfAnySortDrawAShape) {
   EXPECT_NEAR(at(of(half), "fillOpacity", 4.5), 0.0, 1e-3);
   EXPECT_NEAR(at(of(half), "lineEnd", 2.0), 1.0, 1e-3);
   EXPECT_NEAR(at(of(half), "lineStart", 4.5), 1.0, 1e-3);
+}
+
+namespace {
+
+// Shapes whose colours, corners and paths are keyed.
+class PhOwnLooksTest : public PhOwnDrawingTest {
+protected:
+  struct When {
+    double time;
+    PhVariant value;
+  };
+  static PhVariant color(float r, float g, float b) {
+    return PhVariant(std::make_shared<PhColor>(r, g, b, 1.0f));
+  }
+  static PhVariant path(const PhVectorShape2d &shape) {
+    return PhVariant(std::make_shared<PhVectorShape2d>(shape));
+  }
+  static PhVectorShape2d like(Shape::Kind kind) {
+    Shape shape;
+    shape.setKind(kind);
+    return shape.asPath();
+  }
+  void look(PhObject *object, const char *path, const char *type,
+            const std::vector<When> &keys,
+            PhKeyInterp interp = PhKeyInterp::Auto) {
+    edit([&](PhTimeline &to) {
+      int track = trackOf(object);
+      if (track < 0)
+        track = trackIn(to, *object);
+      auto tracks = to.tracks();
+      auto &clips = tracks[static_cast<size_t>(track)].clips;
+      if (clips.empty())
+        clips.emplace_back();
+      auto &property = clips[0].animation.track(path, type);
+      const auto &adapter = *PhAnimationAdapterRegistry::find(type);
+      property.ensureChannels(static_cast<size_t>(adapter.channelCount()));
+      for (const When &key : keys) {
+        const auto made =
+            adapter.keysOf(adapter.numbersOf(key.value), key.time, interp);
+        for (size_t c = 0; c < made.size(); ++c)
+          property.channel(c).insertKey(made[c]);
+      }
+      to.setTracks(tracks);
+    });
+  }
+  PhVariant seen(const PhObject *object, const char *path, double time) {
+    const auto *keys = keysOf(object, path);
+    return keys ? keys->sample(time) : PhVariant();
+  }
+  void expectColor(const PhObject *object, const char *path, double time,
+                   PhColor is) {
+    const auto color = seen(object, path, time).getAs<PhColor>();
+    ASSERT_TRUE(color) << path;
+    EXPECT_NEAR(color->r, is.r, 2e-3) << path << " at " << time;
+    EXPECT_NEAR(color->g, is.g, 2e-3) << path << " at " << time;
+    EXPECT_NEAR(color->b, is.b, 2e-3) << path << " at " << time;
+  }
+  // The farthest a point of one is from the nearest of the other.
+  static double apart(const PhVectorShape2d &one,
+                      const PhVectorShape2d &other) {
+    const auto matched = PhVectorShape2d::matched(one, other);
+    double most = 0.0;
+    const auto &a = matched.first.outline().knots();
+    const auto &b = matched.second.outline().knots();
+    if (a.size() != b.size())
+      return 1e9;
+    for (size_t i = 0; i < a.size(); ++i)
+      most = std::max<double>(most, (a[i].position - b[i].position).norm());
+    return most;
+  }
+  double apartAt(const PhObject *object, double time,
+                 const PhVectorShape2d &from) {
+    const auto is = seen(object, "vectorShape", time).getAs<PhVectorShape2d>();
+    return is ? apart(*is, from) : 1e9;
+  }
+};
+
+} // namespace
+
+// What a shape is by itself stays that of each, and all else goes as it did.
+TEST_F(PhOwnLooksTest, ColorsGoToTheOnesAShapeHas) {
+  PhLayer *source = shape(Has::Several);
+  Shape *own = of(source);
+  Line *line = all<Line>(source)[0];
+  own->setFillColor({1.0f, 0.0f, 0.0f, 1.0f});
+  look(own, "fillColor", "Color",
+       {{1.0, color(1, 0, 0)}, {1.5, color(1, 1, 1)}, {2.0, color(1, 0, 0)}});
+  look(own, "lineColor", "Color",
+       {{1.0, color(0, 1, 0)}, {2.0, color(1, 1, 0)}}, PhKeyInterp::Linear);
+  look(line, "lineColor", "Color",
+       {{1.2, color(1, 1, 1)}, {2.2, color(0, 0, 0)}}, PhKeyInterp::Linear);
+  line->setLineColor({0.0f, 0.0f, 0.0f, 1.0f});
+  own->setLineColor({1.0f, 1.0f, 0.0f, 1.0f});
+  const auto side =
+      PhShapeLooks::sideOf(timeline(), keysOn(source), componentOf());
+  ASSERT_TRUE(side);
+  EXPECT_FALSE(side->isKnown);
+  EXPECT_TRUE(side->comes);
+
+  const auto motion = saved(source);
+  EXPECT_FALSE(motion.drawing);
+  ASSERT_TRUE(motion.looks);
+  PhLayer *other = shape(Has::Several);
+  Line *its = all<Line>(other)[0];
+  const PhColor blue(0.0f, 0.0f, 1.0f, 1.0f), pink(1.0f, 0.5f, 0.5f, 1.0f);
+  of(other)->setFillColor(blue);
+  of(other)->setLineColor(pink);
+  its->setLineColor(blue);
+  put(motion, other, 4.0);
+  expectColor(of(other), "fillColor", 4.0, blue);
+  expectColor(of(other), "fillColor", 4.5, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  expectColor(of(other), "fillColor", 5.0, blue);
+  // All of a colour on the same way, also what was the same in both keys.
+  const auto part = seen(of(other), "fillColor", 4.2).getAs<PhColor>();
+  ASSERT_TRUE(part);
+  EXPECT_NEAR(part->r, part->g, 1e-4);
+  EXPECT_NEAR(part->g, seen(own, "fillColor", 1.2).getAs<PhColor>()->g, 2e-3);
+  expectColor(of(other), "lineColor", 4.0, PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  expectColor(of(other), "lineColor", 5.0, pink);
+  expectColor(its, "lineColor", 4.2, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  expectColor(its, "lineColor", 4.7, PhColor(0.5f, 0.5f, 1.0f, 1.0f));
+  expectColor(its, "lineColor", 5.2, blue);
+  // Once more there it is the same.
+  put(motion, other, 4.0);
+  expectColor(of(other), "fillColor", 4.0, blue);
+  expectColor(its, "lineColor", 5.2, blue);
+  // And after that; in between it stays.
+  put(motion, other, 7.0);
+  expectColor(its, "lineColor", 6.0, blue);
+  expectColor(its, "lineColor", 8.2, blue);
+  steps.back()->undo();
+  expectColor(its, "lineColor", 8.2, blue);
+  EXPECT_NEAR(keysOf(its, "lineColor")->endTime(), 5.2, 1e-6);
+
+  // Away from it, when it was that at first.
+  PhLayer *third = shape(Has::Several);
+  of(third)->setLineColor(pink);
+  put(saved(source, "Away", false), third, 0.0);
+  expectColor(of(third), "lineColor", 0.0, pink);
+  expectColor(of(third), "lineColor", 1.0, PhColor(1.0f, 1.0f, 0.0f, 1.0f));
+
+  // A line that is not there is no line for it, nor is a colour that a
+  // gradient has the place of.
+  PhLayer *filled = shape(Has::Fill);
+  put(motion, filled, 0.0);
+  EXPECT_NE(keysOf(of(filled), "fillColor"), nullptr);
+  EXPECT_EQ(keysOf(of(filled), "lineColor"), nullptr);
+  of(filled)->setFill(Shape::Fill::Linear);
+  EXPECT_FALSE(PhOwnMotions::takes(motion, {filled}));
+  EXPECT_FALSE(PhOwnMotions::takes(motion, {textLayer("Text", 100)}));
+}
+
+TEST_F(PhOwnLooksTest, CornersGoByTheSizeOfTheShape) {
+  PhLayer *source = shape(Has::Fill);
+  of(source)->setCornerRadius(10.0f);
+  setKeys(of(source), "cornerRadius", {{1.0, 10.0}, {1.5, 50.0}, {2.0, 10.0}});
+  const auto motion = saved(source, "Mine", {});
+  ASSERT_TRUE(motion.looks);
+  EXPECT_TRUE(
+      PhShapeLooks::sideOf(timeline(), keysOn(source), componentOf())->isKnown);
+  // As many times as round, or as far round on one that is not.
+  PhLayer *round = shape(Has::Fill), *sharp = shape(Has::Fill);
+  sharp->setSize({600.0f, 200.0f});
+  of(round)->setCornerRadius(4.0f);
+  put(motion, {round}, 0.0);
+  put(motion, {sharp}, 0.0);
+  EXPECT_NEAR(at(of(round), "cornerRadius", 0.0), 4.0, 1e-4);
+  EXPECT_NEAR(at(of(round), "cornerRadius", 0.5), 20.0, 1e-4);
+  EXPECT_NEAR(at(of(round), "cornerRadius", 0.2),
+              at(of(source), "cornerRadius", 1.2) * 0.4, 1e-2);
+  EXPECT_NEAR(at(of(sharp), "cornerRadius", 0.0), 0.0, 1e-4);
+  EXPECT_NEAR(at(of(sharp), "cornerRadius", 0.5), 80.0, 1e-4);
+  EXPECT_NEAR(at(of(sharp), "cornerRadius", 1.0), 0.0, 1e-4);
+  // One that has none.
+  PhLayer *disc = shape(Has::Fill);
+  of(disc)->setKind(Shape::Kind::Ellipse);
+  EXPECT_FALSE(PhOwnMotions::takes(motion, {disc}));
+
+  // Those under a layer one after the other.
+  PhLayer *group = canvas->createChild("Group");
+  PhLayer *first = shape(Has::Fill, group), *second = shape(Has::Fill, group);
+  put(motion, group, 3.0);
+  EXPECT_NEAR(beginOf(of(first), "cornerRadius"), 3.0, 1e-6);
+  EXPECT_GT(at(of(first), "cornerRadius", 3.05), 0.1);
+  EXPECT_NEAR(at(of(second), "cornerRadius", 3.05), 0.0, 1e-6);
+  EXPECT_GT(endOf(of(second), "cornerRadius"),
+            endOf(of(first), "cornerRadius") + 0.01);
+}
+
+// It becomes something else and what it is again, whatever that is.
+TEST_F(PhOwnLooksTest, APathGoesToTheOneAShapeHas) {
+  const PhVectorShape2d star = like(Shape::Kind::Star);
+  PhLayer *source = shape(Has::Fill);
+  Shape *own = of(source);
+  const PhVectorShape2d box = own->asPath();
+  own->setVectorShape(box);
+  own->setKind(Shape::Kind::Path);
+  look(own, "vectorShape", "VectorShape2d",
+       {{1.0, path(box)}, {2.0, path(star)}, {3.0, path(box)}});
+  const auto motion = saved(source);
+  ASSERT_TRUE(motion.looks);
+
+  PhLayer *disc = shape(Has::Fill);
+  of(disc)->setKind(Shape::Kind::Ellipse);
+  const PhVectorShape2d round = of(disc)->asPath();
+  put(motion, disc, 0.0);
+  EXPECT_EQ(of(disc)->kind(), Shape::Kind::Path);
+  EXPECT_LT(apart(of(disc)->asPath(), round), 1e-3);
+  EXPECT_LT(apartAt(of(disc), 0.0, round), 1e-3);
+  EXPECT_LT(apartAt(of(disc), 1.0, star), 1e-3);
+  EXPECT_LT(apartAt(of(disc), 2.0, round), 1e-3);
+  EXPECT_GT(apartAt(of(disc), 0.5, round), 0.02);
+  steps.back()->undo();
+  EXPECT_EQ(of(disc)->kind(), Shape::Kind::Ellipse);
+  EXPECT_EQ(keysOf(of(disc), "vectorShape"), nullptr);
+
+  // From something to what it is.
+  PhLayer *morph = shape(Has::Fill);
+  of(morph)->setKind(Shape::Kind::Path);
+  look(of(morph), "vectorShape", "VectorShape2d",
+       {{0.0, path(star)}, {1.0, path(box)}});
+  of(morph)->setVectorShape(box);
+  put(saved(morph, "Morph", {}), disc, 2.0);
+  EXPECT_LT(apartAt(of(disc), 2.0, star), 1e-3);
+  EXPECT_LT(apartAt(of(disc), 3.0, round), 1e-3);
+  EXPECT_LT(apart(of(disc)->asPath(), round), 1e-3) << "it is only shown";
+  // In a scene that plays it is as it begins.
+  PhLayer *playing = shape(Has::Fill);
+  scene.setSceneState(PhScene::SceneState::Running);
+  put(saved(morph, "Morph", {}), playing, 2.0);
+  EXPECT_EQ(of(playing)->kind(), Shape::Kind::Path);
+  EXPECT_LT(apart(of(playing)->asPath(), star), 1e-3);
+  steps.back()->undo();
+  EXPECT_EQ(of(playing)->kind(), Shape::Kind::Rectangle);
+  scene.setSceneState(PhScene::SceneState::Stopped);
+  // What is open becomes nothing that is closed.
+  PhLayer *open = shape(Has::Line);
+  PhVectorShape2d stroke = box;
+  stroke.setClosed(false);
+  of(open)->setVectorShape(stroke);
+  of(open)->setKind(Shape::Kind::Path);
+  EXPECT_FALSE(PhOwnMotions::takes(motion, {open}));
+}
+
+TEST_F(PhOwnLooksTest, GradientsAndPlacesOfThemGoAlong) {
+  const auto gradient = [](PhColor from, PhColor to) {
+    return PhVariant(std::make_shared<PhGradient>(
+        std::vector<PhGradientStop>{{0.0f, from}, {1.0f, to}}));
+  };
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), blue(0.0f, 0.0f, 1.0f, 1.0f),
+      white(1.0f, 1.0f, 1.0f, 1.0f);
+  PhLayer *source = shape(Has::Fill), *other = shape(Has::Fill);
+  for (PhLayer *each : {source, other})
+    of(each)->setFill(Shape::Fill::Linear);
+  of(source)->setProperty("fillGradient", gradient(red, white));
+  of(other)->setProperty("fillGradient", gradient(blue, red));
+  look(of(source), "fillGradient", "Gradient",
+       {{0.0, gradient(white, white)}, {1.0, gradient(red, white)}});
+  const auto motion = saved(source, "Mine", {});
+  put(motion, other, 0.0);
+  const auto stops = [&](double time) {
+    return PhGradient::fromPlain(seen(of(other), "fillGradient", time))
+        ->stops();
+  };
+  EXPECT_EQ(stops(0.0)[0].color, white);
+  EXPECT_EQ(stops(1.0)[0].color, blue);
+  EXPECT_EQ(stops(1.0)[1].color, red);
+  EXPECT_NEAR(stops(0.5)[0].color.r, 0.5f, 0.05f);
+}
+
+// With the rest of what a layer does, and with what draws it.
+TEST_F(PhOwnLooksTest, TheyAreOneMotionWithAllElse) {
+  PhLayer *source = shape(Has::Fill);
+  draw("drawOn", source, 1.0);
+  of(source)->setLineColor({1.0f, 0.0f, 0.0f, 1.0f});
+  look(of(source), "lineColor", "Color",
+       {{1.5, color(1, 1, 1)}, {2.0, color(1, 0, 0)}});
+  const auto motion = saved(source);
+  ASSERT_TRUE(motion.drawing);
+  ASSERT_TRUE(motion.looks);
+  EXPECT_NEAR(motion.looks->after, 0.5, 1e-6);
+  PhLayer *other = shape(Has::Fill);
+  put(motion, other, 3.0);
+  EXPECT_NEAR(beginOf(of(other), "lineWidth"), 3.0, 1e-6);
+  ASSERT_NE(keysOf(of(other), "lineColor"), nullptr) << "it has a line for it";
+  expectColor(of(other), "lineColor", 3.5, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+
+  // Each of several layers has its own.
+  PhLayer *dot = shape(Has::Fill), *bar = shape(Has::Fill);
+  dot->setName("Dot");
+  bar->setName("Bar");
+  look(of(dot), "fillColor", "Color",
+       {{0.0, color(1, 1, 1)}, {1.0, color(0, 1, 0)}});
+  setKeys(of(bar), "cornerRadius", {{0.5, 0.0}, {1.0, 20.0}});
+  const auto both = saved(std::vector{dot, bar}, "Both");
+  ASSERT_EQ(both.layers.size(), 2u);
+  PhLayer *one = shape(Has::Fill), *two = shape(Has::Fill);
+  one->setName("Bar");
+  two->setName("Dot");
+  put(both, std::vector{one, two}, 5.0);
+  EXPECT_NE(keysOf(of(two), "fillColor"), nullptr);
+  EXPECT_EQ(keysOf(of(one), "fillColor"), nullptr);
+  EXPECT_NEAR(endOf(of(one), "cornerRadius"), 6.0, 1e-6);
+
+  // A file that says something else of it.
+  auto odd = saved(dot, "Odd", true);
+  auto tracks = odd.looks->keys.tracks();
+  auto &animation = tracks[0].clips[0].animation;
+  auto properties = animation.tracks();
+  properties[0].setChannels({properties[0].channels()[0]});
+  animation.setTracks(properties);
+  odd.looks->keys.setTracks(tracks);
+  EXPECT_FALSE(PhOwnMotions::takes(odd, {two}));
+  odd.looks->keys = {};
+  std::string error;
+  EXPECT_FALSE(
+      PhOwnMotions::read(PhOwnMotions::save(odd, "Odd", error)).has_value());
 }
 
 // A file says nothing that is made as it says: only what these are.

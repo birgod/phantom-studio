@@ -59,6 +59,11 @@ PH_EDITOR_API Placed placed(PhScene &scene, PhObject *owner,
                             const Motion &motion, double time,
                             const std::string &name);
 
+// Those of an object that are none of `done` and may be changed, which they are
+// then, each with how much later than the first it begins.
+void eachShape(PhObject &object, std::vector<PhLayer *> &done,
+               const std::function<void(PhLayer &layer, double after)> &draw);
+
 // ── One that somebody made ───────────────────────────────────────────────────
 
 // Whether a key of `path` is of how the lines or the fills of a shape are

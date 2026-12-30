@@ -39,6 +39,8 @@ constexpr const char *kOf = "of";
 constexpr const char *kLayers = "layers";
 constexpr const char *kRooted = "rooted";
 constexpr const char *kDrawing = "drawing";
+constexpr const char *kLooks = "looks";
+constexpr const char *kSide = "side";
 constexpr const char *kKeys = "keys";
 constexpr const char *kAfter = "after";
 constexpr const char *kComes = "comes";
@@ -202,9 +204,11 @@ std::vector<OfNode> byNode(const PhTimeline &timeline,
   return all;
 }
 
+// `said` is which of the two it is when somebody said so.
 std::optional<Motion>
 madeOfOne(const PhTimeline &timeline, const PhKeyEdits::Keys &keys,
-          bool comesTo, const PhShapeMotions::ComponentOf &componentOf) {
+          bool comesTo, std::optional<bool> said,
+          const PhShapeMotions::ComponentOf &componentOf) {
   Motion motion;
   const PhTimeline copied = PhKeyEdits::copy(timeline, keys);
   std::map<PhComponent *, size_t> numbers;
@@ -244,7 +248,8 @@ madeOfOne(const PhTimeline &timeline, const PhKeyEdits::Keys &keys,
     tracks.push_back(std::move(track));
   }
   motion.drawing = PhShapeMotions::made(timeline, keys, comesTo, componentOf);
-  if (tracks.empty() && !motion.drawing)
+  motion.looks = PhShapeLooks::made(timeline, keys, said, componentOf);
+  if (tracks.empty() && !motion.drawing && !motion.looks)
     return std::nullopt;
   motion.keys.setTracks(std::move(tracks));
   return motion;
@@ -257,7 +262,7 @@ std::optional<Motion> made(const PhTimeline &timeline,
                            std::optional<bool> comesTo,
                            const ObjectOf &objectOf) {
   if (!objectOf)
-    return madeOfOne(timeline, keys, comesTo.value_or(false), {});
+    return madeOfOne(timeline, keys, comesTo.value_or(false), comesTo, {});
   const PhShapeMotions::ComponentOf componentOf =
       [&](const std::string &target) {
         return dynamic_cast<PhComponent *>(objectOf(target));
@@ -270,7 +275,7 @@ std::optional<Motion> made(const PhTimeline &timeline,
         comesTo ? *comesTo
                 : PhOwnMotions::comesTo(timeline, each.own,
                                         PhMotionPresets::subjectOf(*each.node)),
-        componentOf);
+        comesTo, componentOf);
     if (!one)
       continue;
     const auto *node = dynamic_cast<const PhSceneNode *>(each.node);
@@ -308,6 +313,7 @@ bool takesAny(const Motion &motion, PhObject &object) {
                                return PhOwnParts::fits(part, object);
                              }) ||
          (motion.drawing && !PhShapeMotions::shapesOf(object).empty()) ||
+         (motion.looks && PhShapeLooks::takes(*motion.looks, object)) ||
          !ownKeysFor(motion, object).tracks().empty();
 }
 
@@ -331,6 +337,8 @@ bool takesAll(const Motion &motion, PhObject &object) {
                                return PhOwnParts::fits(part, object);
                              }) &&
          (!motion.drawing || isShape()) &&
+         (!motion.looks ||
+          (isShape() && PhShapeLooks::takes(*motion.looks, object))) &&
          countOf(ownKeysFor(motion, object)) == countOf(motion.keys);
 }
 
@@ -400,7 +408,8 @@ std::vector<PhObject *> assigned(const Motion &motion,
   // Those that go on few things before those that go on any.
   for (const bool isOfFew : {true, false})
     for (size_t i = 0; i < layers.size(); ++i)
-      if (isOfFew == (!layers[i].parts.empty() || layers[i].drawing))
+      if (isOfFew ==
+          (!layers[i].parts.empty() || layers[i].drawing || layers[i].looks))
         assign(i, [&](PhSceneNode &node) {
           return !around.contains(&node) && takesAll(layers[i], node);
         });
@@ -521,19 +530,25 @@ PhMotionSteps::Placed placed(PhScene &scene, PhObject *owner,
     }
   };
 
-  std::vector<PhLayer *> drawn;
+  std::vector<PhLayer *> drawn, looking;
   const auto putAll = [&](PhTimeline &timeline, PhObject &object,
                           const Motion &motion, double after, int track) {
     putOwn(timeline, object, motion, after, track);
     auto *node = dynamic_cast<PhSceneNode *>(&object);
     if (node && !node->isLockedInHierarchy())
       putParts(timeline, *node, motion, after);
-    if (!motion.drawing)
-      return;
-    PhShapeMotions::Own drawing = *motion.drawing;
-    drawing.after += after;
-    PhShapeMotions::put(timeline, owner, object, drawing, time, drawn,
+    if (motion.drawing) {
+      PhShapeMotions::Own drawing = *motion.drawing;
+      drawing.after += after;
+      PhShapeMotions::put(timeline, owner, object, drawing, time, drawn,
+                          result.keys, making.settings);
+    }
+    if (motion.looks) {
+      PhShapeLooks::Own looks = *motion.looks;
+      looks.after += after;
+      PhShapeLooks::put(timeline, owner, object, looks, time, looking,
                         result.keys, making.settings);
+    }
   };
 
   auto edits = PhTimelineOwner::edited(
@@ -670,6 +685,10 @@ PhArchive savedOf(const Motion &motion) {
                                          {kLineOnlyThere, own->isLineOnlyThere},
                                          {kHasFill, own->hasFill},
                                          {kKeys, savedKeys(own->keys)}});
+  if (const auto &own = motion.looks)
+    saved[kLooks] = PhArchive::object({{kAfter, own->after},
+                                       {kSide, own->side},
+                                       {kKeys, savedKeys(own->keys)}});
   return saved;
 }
 std::optional<Motion> motionFrom(const PhArchive &saved) {
@@ -692,12 +711,20 @@ std::optional<Motion> motionFrom(const PhArchive &saved) {
         std::ranges::any_of(own.keys.tracks(), hasKeys))
       motion.drawing = std::move(own);
   }
+  if (const PhArchive *looks = saved.find(kLooks); looks && looks->isObject()) {
+    PhShapeLooks::Own own;
+    own.after = looks->value(kAfter, 0.0);
+    own.side = looks->value(kSide, 0.0);
+    if (readKeys(own.keys, looks->find(kKeys)) && own.after >= 0.0 &&
+        std::ranges::any_of(own.keys.tracks(), hasKeys))
+      motion.looks = std::move(own);
+  }
   auto tracks = motion.keys.tracks();
   std::erase_if(tracks, [&](const PhTimelineTrack &track) {
     const auto part = partOf(track);
     return !hasKeys(track) || (part && *part >= motion.parts.size());
   });
-  if (tracks.empty() && !motion.drawing)
+  if (tracks.empty() && !motion.drawing && !motion.looks)
     return std::nullopt;
   motion.keys.setTracks(std::move(tracks));
   return motion;

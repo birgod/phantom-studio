@@ -452,30 +452,6 @@ struct Drawing {
   }
 };
 
-// Of the shapes of an object that are none of `done`, one after another.
-template <typename Draw>
-void eachOf(PhObject &object, std::vector<PhLayer *> &done, Draw &&draw) {
-  std::vector<PhLayer *> shapes = shapesOf(object);
-  std::erase_if(shapes, [&](const PhLayer *layer) {
-    return layer->isLockedInHierarchy() ||
-           std::ranges::find(done, layer) != done.end();
-  });
-  if (shapes.size() > kMostShapes) {
-    PH_LOG_WARN("{}: there are {} shapes under it, and no more than {} are "
-                "drawn at once",
-                PhTimelineOwner::displayName(&object).toStdString(),
-                shapes.size(), kMostShapes);
-    return;
-  }
-  const double after =
-      shapes.size() > 1
-          ? std::min(kAfter, kLatest / static_cast<double>(shapes.size() - 1))
-          : 0.0;
-  for (size_t i = 0; i < shapes.size(); ++i)
-    draw(*shapes[i], static_cast<double>(i) * after);
-  done.insert(done.end(), shapes.begin(), shapes.end());
-}
-
 // ── From keys ────────────────────────────────────────────────────────────────
 
 // A line or a fill, or both, and those keys that are of drawing it.
@@ -620,6 +596,29 @@ std::vector<PhLayer *> shapesOf(PhObject &object) {
   return shapes;
 }
 
+void eachShape(PhObject &object, std::vector<PhLayer *> &done,
+               const std::function<void(PhLayer &, double)> &draw) {
+  std::vector<PhLayer *> shapes = shapesOf(object);
+  std::erase_if(shapes, [&](const PhLayer *layer) {
+    return layer->isLockedInHierarchy() ||
+           std::ranges::find(done, layer) != done.end();
+  });
+  if (shapes.size() > kMostShapes) {
+    PH_LOG_WARN("{}: there are {} shapes under it, and no more than {} are "
+                "drawn at once",
+                PhTimelineOwner::displayName(&object).toStdString(),
+                shapes.size(), kMostShapes);
+    return;
+  }
+  const double after =
+      shapes.size() > 1
+          ? std::min(kAfter, kLatest / static_cast<double>(shapes.size() - 1))
+          : 0.0;
+  for (size_t i = 0; i < shapes.size(); ++i)
+    draw(*shapes[i], static_cast<double>(i) * after);
+  done.insert(done.end(), shapes.begin(), shapes.end());
+}
+
 Placed placed(PhScene &scene, PhObject *owner,
               const std::vector<std::string> &objectIds, const Motion &motion,
               double time, const std::string &name) {
@@ -633,7 +632,7 @@ Placed placed(PhScene &scene, PhObject *owner,
       scene, owner, [&](PhScene &, PhTimeline &timeline) {
         for (const std::string &id : objectIds)
           if (PhObject *object = scene.findObjectById(id))
-            eachOf(*object, done, [&](PhLayer &layer, double after) {
+            eachShape(*object, done, [&](PhLayer &layer, double after) {
               Drawing{timeline,
                       owner,
                       &motion,
@@ -785,7 +784,7 @@ void put(PhTimeline &timeline, PhObject *owner, PhObject &object,
         seconds = std::max(seconds, property.endTime());
   if (!(seconds > kInstant))
     return;
-  eachOf(object, done, [&](PhLayer &layer, double after) {
+  eachShape(object, done, [&](PhLayer &layer, double after) {
     Drawing{timeline,
             owner,
             nullptr,

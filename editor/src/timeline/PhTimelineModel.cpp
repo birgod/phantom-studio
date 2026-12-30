@@ -11,6 +11,7 @@
 #include "timeline/PhMotionPresets.hpp"
 #include "timeline/PhOwnMotions.hpp"
 #include "timeline/PhSaveMotionDialog.hpp"
+#include "timeline/PhShapeLooks.hpp"
 #include "timeline/PhShapeMotions.hpp"
 #include "timeline/PhShineMotions.hpp"
 #include "timeline/PhTextMotions.hpp"
@@ -1786,7 +1787,8 @@ std::vector<KeysOfNode> keysByNode(PhScene &scene, const PhTimeline &timeline,
         scene, timeline.tracks()[static_cast<size_t>(key.track)].target);
     PhObject *node = object ? nodeOf(object) : nullptr;
     if (!node || (node != object && !PhOwnParts::isOne(*object) &&
-                  !PhShapeMotions::isDrawing(*object, key.path)))
+                  !PhShapeMotions::isDrawing(*object, key.path) &&
+                  !PhShapeLooks::isLook(*object, key.path)))
       return {};
     auto it = std::ranges::find(found, node, &KeysOfNode::node);
     if (it == found.end())
@@ -1851,15 +1853,18 @@ void PhTimelineModel::askToSaveMotion(const QVariantList &keys) {
       const auto nodes = keysByNode(scene, timeline, keysOf(keys));
       for (const auto &[node, all, own] : nodes) {
         const bool isOpen = PhOwnMotions::hasSides(timeline, own);
-        const auto drawing = PhShapeMotions::sideOf(
-            timeline, all, [&](const std::string &target) {
-              return dynamic_cast<PhComponent *>(targetOf(scene, target));
-            });
-        hasSides = hasSides || isOpen || (drawing && !drawing->isKnown);
+        const auto componentOf = [&](const std::string &target) {
+          return dynamic_cast<PhComponent *>(targetOf(scene, target));
+        };
+        const auto drawing = PhShapeMotions::sideOf(timeline, all, componentOf);
+        const auto looks = PhShapeLooks::sideOf(timeline, all, componentOf);
+        hasSides = hasSides || isOpen || (drawing && !drawing->isKnown) ||
+                   (looks && !looks->isKnown);
         // What moves by itself is likely to go where the lines do.
         if (nodes.size() == 1)
-          comesTo = drawing && !isOpen
-                        ? drawing->comes
+          comesTo = drawing && !isOpen ? drawing->comes
+                    : looks && own.empty()
+                        ? looks->comes
                         : PhOwnMotions::comesTo(
                               timeline, own, PhMotionPresets::subjectOf(*node));
       }
