@@ -267,6 +267,11 @@ public:
   // property's "New ..." choice does (PhMeta::NewAsset).
   Q_INVOKABLE QString newAsset(const QString &typeName);
   Q_INVOKABLE QString newAssetLabel(const QString &typeName) const;
+  // What a field that takes a font offers besides (PhFontChoices).
+  Q_INVOKABLE QVariantList systemFonts() const;
+  Q_INVOKABLE QVariantMap systemFontOf(const QString &assetId) const;
+  Q_INVOKABLE QString systemFontAsset(const QString &family,
+                                      const QString &style);
 
   Q_INVOKABLE QString makeAssetDrag(const QString &filePath,
                                     const QString &typeName) const;

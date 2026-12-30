@@ -53,7 +53,22 @@ RowLayout {
     readonly property string thumbUrl:
         hasValue && currentId.length > 0 ? editor.thumbnailForResource(currentId, 32) : ""
 
+    // A font may also be one of this computer's: it becomes an asset of the
+    // project that knows it by its name.
+    readonly property bool offersSystemFonts: refTypeName === "FontResource" && choiceIds === null
+
     function openSearch() {
+        if (offersSystemFonts) {
+            const font = editor.openDialog("qrc:/src/common/dialogs/FontSearchForm.qml", "Select Font",
+                                           { candidates: candidatesProvider(), currentId: currentId })
+            if (font.family !== undefined) {
+                const made = editor.systemFontAsset(font.family, font.style)
+                if (made !== "") root.commitId(made)
+            } else if (font.id !== undefined) {
+                root.commitId(font.id)
+            }
+            return
+        }
         var r = editor.openDialog("qrc:/src/common/dialogs/ObjectSearchForm.qml",
                                   refTypeName.length > 0 ? "Select " + refTypeName : "Select Object",
                                   { candidates: candidatesProvider(), currentId: currentId })

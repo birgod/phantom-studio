@@ -4,6 +4,7 @@
 #include "asset/PhNewAsset.hpp"
 #include "common/PhDragItem.hpp"
 #include "common/PhDragPreviewProvider.hpp"
+#include "common/PhFontChoices.hpp"
 #include "common/PhUserDialog.hpp"
 #include "settings/PhEditorSettings.hpp"
 #include "theme/PhTheme.hpp"
@@ -532,6 +533,16 @@ QString PhEditor::newAsset(const QString &typeName) {
 
 QString PhEditor::newAssetLabel(const QString &typeName) const {
   return phNewAssetLabel(typeName);
+}
+
+QVariantList PhEditor::systemFonts() const { return PhFontChoices::families(); }
+
+QVariantMap PhEditor::systemFontOf(const QString &assetId) const {
+  return PhFontChoices::of(assetId);
+}
+
+QString PhEditor::systemFontAsset(const QString &family, const QString &style) {
+  return PhFontChoices::assetOf(family, style);
 }
 
 // An object reference points into a scene rather than at an asset: show the

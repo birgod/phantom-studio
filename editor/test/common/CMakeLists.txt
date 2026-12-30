@@ -53,3 +53,17 @@ set_target_properties(PhIconProviderTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhIconProviderTest)
+
+add_executable(PhFontSearchTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhFontSearchTest.cpp)
+
+target_link_libraries(PhFontSearchTest PRIVATE
+    PhEditor PhEngine Qt6::Quick GTest::gtest)
+
+set_target_properties(PhFontSearchTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_test_use_offscreen_platform(PhFontSearchTest)
+ph_gtest_discover_tests(PhFontSearchTest)
