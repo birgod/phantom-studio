@@ -271,6 +271,9 @@ public:
   // are installed by now.
   Q_INVOKABLE QVariantList systemFonts() const;
   Q_INVOKABLE QVariantMap systemFontOf(const QString &assetId) const;
+  Q_INVOKABLE QString fontSample(const QString &assetId,
+                                 const QStringList &parts, int pixels,
+                                 const QColor &color) const;
   Q_INVOKABLE QString systemFontAsset(const QString &family,
                                       const QString &style);
 

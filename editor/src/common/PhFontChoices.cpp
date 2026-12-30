@@ -4,12 +4,19 @@
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <asset/PhFontAssets.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <font/PhFontSample.hpp>
 #include <font/PhFontSystem.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <resource/font/PhSystemFontResource.hpp>
 
+#include <QBuffer>
+#include <QByteArray>
 #include <QFile>
 #include <QFontDatabase>
+#include <QIODevice>
+#include <QImage>
 #include <QStringList>
 #include <algorithm>
 #include <cstdlib>
@@ -95,6 +102,40 @@ QVariantMap PhFontChoices::of(const QString &assetId) {
     return {};
   return {{"family", QString::fromStdString(font->family())},
           {"style", QString::fromStdString(font->style())}};
+}
+
+QString PhFontChoices::sampleOf(const QString &assetId,
+                                const QStringList &parts, int pixels,
+                                const QColor &color) {
+  const auto resource = std::dynamic_pointer_cast<PhFontResource>(
+      PhEditor::engine().getSubsystem<PhAssetServer>().openAssetById(
+          assetId.toStdString()));
+  if (!resource)
+    return {};
+  resource->load();
+  const PhFontChoice font = resource->choice();
+  if (!font.isReady())
+    return {};
+  QString text;
+  for (const QString &part : parts)
+    if (const auto letters = part.toStdU32String();
+        !letters.empty() &&
+        (font.face->hasGlyph(letters.front()) ||
+         (font.fallback && font.fallback->hasGlyph(letters.front()))))
+      text += part;
+  const auto sample = phFontSample(
+      font, text.toStdString(), std::clamp(pixels, 1, 256),
+      PhColor(color.redF(), color.greenF(), color.blueF(), color.alphaF()));
+  if (!sample)
+    return {};
+  QByteArray png;
+  QBuffer to(&png);
+  if (!QImage(sample->data(), sample->width(), sample->height(),
+              sample->width() * 4, QImage::Format_RGBA8888)
+           .save(&to, "PNG"))
+    return {};
+  return QStringLiteral("data:image/png;base64,") +
+         QString::fromLatin1(png.toBase64());
 }
 
 QString PhFontChoices::assetOf(const QString &family, const QString &style) {

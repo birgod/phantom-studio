@@ -1,23 +1,33 @@
 #include "PhEditor.hpp"
 #include "common/PhFontChoices.hpp"
+#include "common/PhIconProvider.hpp"
 #include "theme/PhTheme.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <asset/PhFontAssets.hpp>
+#include <asset/preview/PhPreviewServer.hpp>
 #include <font/PhFontSystem.hpp>
+#include <resource/font/PhFontSetResource.hpp>
 #include <resource/font/PhSystemFontResource.hpp>
 #include <PhProject.hpp>
 
 #include <QCoreApplication>
+#include <QDeadlineTimer>
 #include <QGuiApplication>
+#include <QImage>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QThread>
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -43,6 +53,7 @@ protected:
     if (PhFontSystem::listFonts().empty())
       GTEST_SKIP() << "no fonts on this computer";
     ASSERT_TRUE(theme.load("dark"));
+    engine.addImageProvider("phicon", new PhIconProvider);
     QObject::connect(&engine, &QQmlEngine::warnings,
                      [this](const QList<QQmlError> &errors) {
                        for (const auto &error : errors)
@@ -81,6 +92,41 @@ protected:
     return form->findChild<QObject *>("style")
         ->property("currentText")
         .toString();
+  }
+  static PhAssetServer &assets() {
+    return PhEngine::instance().getSubsystem<PhAssetServer>();
+  }
+  // The project's: one font for all, and "Pair" of it and `fallback`.
+  static std::shared_ptr<PhFontSetResource>
+  fontSet(const PhFontFaceInfo &fallback) {
+    PhFontSet set;
+    for (auto [to, info] :
+         {std::pair(&set.font, PhFontSystem::listFonts().front()),
+          std::pair(&set.fallbackFont, fallback)}) {
+      auto font = std::make_shared<PhSystemFontResource>();
+      font->setFamily(info.family);
+      font->setStyle(info.style);
+      *to = std::shared_ptr<PhFontResource>(font);
+    }
+    const std::string path = "assets://Pair.asset";
+    EXPECT_TRUE(assets().createAsset("FontSetResource", path));
+    return phKeepFontSet(assets(), path, set);
+  }
+  // The picture that is called that, in the chosen row or in all of it.
+  QUrl picture(const QString &name) const {
+    const std::function<QUrl(const QQuickItem *)> look =
+        [&](const QQuickItem *item) {
+          if (item->objectName() == name)
+            return item->property("source").toUrl();
+          for (const QQuickItem *child : item->childItems())
+            if (const QUrl found = look(child); !found.isEmpty())
+              return found;
+          return QUrl();
+        };
+    if (const auto *list = form->findChild<QObject *>("fonts"))
+      if (name == "sample")
+        return look(list->property("currentItem").value<QQuickItem *>());
+    return look(form.get());
   }
   static QVariantMap familyWithStyles() {
     for (const QVariant &each : PhFontChoices::families())
@@ -190,6 +236,39 @@ TEST_F(PhFontSearchTest, TheOneThatIsThereIsChosenAndTakesAnotherStyle) {
   // One the project has as a file is taken as it is.
   search("another");
   EXPECT_EQ(result(), (QVariantMap{{"id", "other"}}));
+}
+
+TEST_F(PhFontSearchTest, AFontSetIsShownInItsLetters) {
+  const auto set = fontSet(PhFontSystem::listFonts().back());
+  ASSERT_TRUE(set);
+  const QString id = QString::fromStdString(set->id());
+  const QVariantMap installed = PhFontChoices::families().front().toMap();
+  open({QVariantMap{{"id", "other"}, {"name", "Pair of none"}},
+        QVariantMap{{"id", id}, {"name", "Pair"}}},
+       id);
+  ASSERT_EQ(result(), (QVariantMap{{"id", id}}));
+  EXPECT_GT(form->findChild<QQuickItem *>("fonts")->height(), 380.0)
+      << "nearly all of the form is the list";
+  const QUrl shown = picture("shown");
+  EXPECT_TRUE(shown.toString().startsWith("data:image/png;base64,"));
+  EXPECT_TRUE(
+      picture("sample").toString().startsWith("data:image/png;base64,"));
+  EXPECT_NE(picture("sample"), shown) << "smaller";
+  QImage image;
+  ASSERT_TRUE(image.loadFromData(
+      QByteArray::fromBase64(shown.toString().section(',', 1).toLatin1())));
+  EXPECT_GE(image.height(), 20);
+  EXPECT_GT(image.width(), image.height());
+
+  // One of this computer is in the font itself.
+  search(installed["family"].toString());
+  EXPECT_TRUE(picture("sample").isEmpty());
+  EXPECT_TRUE(picture("shown").isEmpty());
+  // And there is nothing to show of what is no font.
+  search("pair of none");
+  EXPECT_EQ(result(), (QVariantMap{{"id", "other"}}));
+  EXPECT_TRUE(picture("sample").isEmpty());
+  EXPECT_TRUE(picture("shown").isEmpty());
 }
 
 int main(int argc, char **argv) {

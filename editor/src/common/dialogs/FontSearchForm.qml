@@ -29,6 +29,14 @@ Item {
         section: qsTr("On This Computer"), id: "", name: font.family, local: font.local,
         family: font.family, style: font.style, styles: font.styles, hasJapanese: font.hasJapanese }))
 
+    // A picture of one Qt does not know by a name, a file of the project or a
+    // font set; for any other "", and a Text shows it.
+    function pictureOf(font, size) {
+        return font !== null && font.id !== "" && font.family === ""
+            ? editor.fontSample(font.id, [japanese, latin], Math.round(size * Screen.devicePixelRatio),
+                                theme.color.text) : ""
+    }
+
     // Full-width letters are the same as others: "ＭＳ ゴシック".
     function plain(text) { return text.normalize("NFKC").toLowerCase() }
     readonly property var entries: {
@@ -112,19 +120,35 @@ Item {
                             font.pixelSize: theme.font.size.normal
                         }
                     }
-                    Text {
+                    Item {
                         id: sample
-                        anchors { right: parent.right; verticalCenter: parent.verticalCenter; rightMargin: 14 }
-                        visible: row.modelData.family !== ""
-                        width: visible ? Math.min(implicitWidth, parent.width * 0.45) : 0
-                        text: !visible ? "" : (row.modelData.hasJapanese ? form.japanese : "") + form.latin
-                        textFormat: Text.PlainText
-                        color: theme.color.text
-                        font.family: visible ? row.modelData.family : theme.font.family
-                        font.styleName: visible ? row.modelData.style : ""
-                        font.pixelSize: 16
-                        renderType: Text.NativeRendering
-                        clip: true
+                        readonly property real most: parent.width * 0.45
+                        anchors { right: parent.right; top: parent.top; bottom: parent.bottom; rightMargin: 14 }
+                        width: words.visible ? words.width : picture.width
+                        Image {
+                            id: picture
+                            objectName: "sample"
+                            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                            source: form.pictureOf(row.modelData, 16)
+                            width: Math.min(implicitWidth / Screen.devicePixelRatio, sample.most)
+                            height: Math.min(implicitHeight / Screen.devicePixelRatio, parent.height - 2)
+                            fillMode: Image.PreserveAspectFit
+                            horizontalAlignment: Image.AlignRight
+                        }
+                        Text {
+                            id: words
+                            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                            visible: row.modelData.family !== ""
+                            width: Math.min(implicitWidth, sample.most)
+                            text: !visible ? "" : (row.modelData.hasJapanese ? form.japanese : "") + form.latin
+                            textFormat: Text.PlainText
+                            color: theme.color.text
+                            font.family: visible ? row.modelData.family : theme.font.family
+                            font.styleName: visible ? row.modelData.style : ""
+                            font.pixelSize: 16
+                            renderType: Text.NativeRendering
+                            clip: true
+                        }
                     }
                     MouseArea {
                         id: rowArea
@@ -144,10 +168,25 @@ Item {
         }
         // The chosen one, as heavy as it will be.
         RowLayout {
-            Layout.fillWidth: true
+            Layout.fillWidth: true; Layout.fillHeight: false // the list has the rest
             Layout.preferredHeight: 44
             spacing: 8
+            Item {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                visible: shownPicture.source != ""
+                Image {
+                    id: shownPicture
+                    objectName: "shown"
+                    anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                    source: form.pictureOf(form.chosen, 26)
+                    width: Math.min(implicitWidth / Screen.devicePixelRatio, parent.width)
+                    height: Math.min(implicitHeight / Screen.devicePixelRatio, parent.height)
+                    fillMode: Image.PreserveAspectFit
+                    horizontalAlignment: Image.AlignLeft
+                }
+            }
             Text {
+                visible: shownPicture.source == ""
                 Layout.fillWidth: true
                 readonly property bool isShown: form.chosen !== null && form.chosen.family !== ""
                 text: !isShown ? "" : (form.chosen.hasJapanese ? form.japanese : "") + form.latin
