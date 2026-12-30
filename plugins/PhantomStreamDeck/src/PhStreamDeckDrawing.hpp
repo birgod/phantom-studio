@@ -6,7 +6,7 @@
 #include <memory>
 #include <string>
 
-class PhFontFace;
+struct PhFontChoice;
 
 // What a key or a part of the strip shows: a colour, a picture over it that
 // fills it, and a text over that. With a picture the text is at the bottom,
@@ -21,8 +21,8 @@ struct PhStreamDeckLook {
   bool operator==(const PhStreamDeckLook &other) const = default;
 };
 
-// Upright, RGB8. Without a face there is no text.
+// Upright, RGB8. Without a font that is ready there is no text.
 PhImage phDrawStreamDeckLook(const PhStreamDeckLook &look, int width,
-                             int height, const PhFontFace *face);
+                             int height, const PhFontChoice &font);
 // `picture` into `canvas`, both RGB8, its left edge at `x`.
 void phPlaceStreamDeckPicture(PhImage &canvas, const PhImage &picture, int x);

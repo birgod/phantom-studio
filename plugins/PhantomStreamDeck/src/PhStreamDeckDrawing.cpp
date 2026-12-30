@@ -1,12 +1,16 @@
 #include "PhStreamDeckDrawing.hpp"
 
 #include <core/PhImageOps.hpp>
+#include <font/PhFontChoice.hpp>
 #include <font/PhFontFace.hpp>
+#include <font/PhFontFallback.hpp>
 #include <font/PhTextLayout.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -68,18 +72,53 @@ void drawPicture(PhImage &canvas, const PhImage &source) {
 // Japanese and its neighbours are written without spaces.
 bool breaksAnywhere(char32_t c) { return c >= 0x2E80 && c < 0x1F000; }
 
-float widthOf(const PhFontFace &face, const Line &line) {
-  float width = 0.0f;
-  for (size_t i = 0; i < line.size(); ++i) {
-    width += face.glyphMetrics(line[i]).advance;
-    if (i + 1 < line.size())
-      width += face.kerning(line[i], line[i + 1]);
-  }
-  return width;
-}
+// A font, and those that have the letters it has not: what goes with it, else
+// one of the computer's.
+class Letters {
+public:
+  explicit Letters(const PhFontChoice &font)
+      : _font(font), _look(font.face->look()) {}
 
+  const PhFontMetrics &metrics() const { return _font.face->metrics(); }
+  const PhFontFace &faceOf(char32_t letter) {
+    const auto [at, isNew] = _others.try_emplace(letter);
+    if (isNew && !_font.face->hasGlyph(letter))
+      at->second = _font.fallback && _font.fallback->isReady() &&
+                           _font.fallback->hasGlyph(letter)
+                       ? _font.fallback
+                       : phFaceWith(letter, _look);
+    return at->second ? *at->second : *_font.face;
+  }
+  // Beside the letters of the font, and how far up it is moved, in ems.
+  float sizeOf(char32_t letter) {
+    return &faceOf(letter) == _font.face.get() ? 1.0f : _font.fallbackSize;
+  }
+  float upOf(char32_t letter) {
+    return &faceOf(letter) == _font.face.get() ? 0.0f : _font.fallbackOffset;
+  }
+  // From where a letter begins to where the next one does.
+  float advanceOf(const Line &line, size_t i) {
+    const PhFontFace &face = faceOf(line[i]);
+    float advance = face.glyphMetrics(line[i]).advance;
+    if (i + 1 < line.size() && &faceOf(line[i + 1]) == &face)
+      advance += face.kerning(line[i], line[i + 1]);
+    return advance * sizeOf(line[i]);
+  }
+  float widthOf(const Line &line) {
+    float width = 0.0f;
+    for (size_t i = 0; i < line.size(); ++i)
+      width += advanceOf(line, i);
+    return width;
+  }
+
+private:
+  const PhFontChoice &_font;
+  const PhFontLook _look;
+  // Null for one that is of the font.
+  std::unordered_map<char32_t, std::shared_ptr<const PhFontFace>> _others;
+};
 // `text` in lines no wider than `most` ems. False when a word is.
-bool wrap(const PhFontFace &face, const std::vector<char32_t> &text, float most,
+bool wrap(Letters &letters, const std::vector<char32_t> &text, float most,
           std::vector<Line> &lines) {
   lines.assign(1, {});
   Line word;
@@ -89,13 +128,13 @@ bool wrap(const PhFontFace &face, const std::vector<char32_t> &text, float most,
       return;
     Line longer = lines.back();
     longer.insert(longer.end(), word.begin(), word.end());
-    if (!lines.back().empty() && widthOf(face, longer) > most) {
+    if (!lines.back().empty() && letters.widthOf(longer) > most) {
       while (word.front() == U' ' && word.size() > 1)
         word.erase(word.begin());
       lines.push_back(word);
     } else
       lines.back() = std::move(longer);
-    fits = fits && widthOf(face, lines.back()) <= most;
+    fits = fits && letters.widthOf(lines.back()) <= most;
     word.clear();
   };
   for (const char32_t c : text) {
@@ -117,9 +156,10 @@ bool wrap(const PhFontFace &face, const std::vector<char32_t> &text, float most,
 }
 
 void drawText(PhImage &canvas, const PhStreamDeckLook &look,
-              const PhFontFace &face) {
+              const PhFontChoice &font) {
+  Letters letters(font);
   const std::vector<char32_t> text = phDecodeUtf8(look.text);
-  const float lineHeight = std::max(face.metrics().lineHeight, 0.1f);
+  const float lineHeight = std::max(letters.metrics().lineHeight, 0.1f);
   // Clear of a frame, so that the text stays where it is as one comes.
   const int margin = frameOf(canvas) + 2;
   const float width = static_cast<float>(canvas.width() - 2 * margin);
@@ -131,7 +171,7 @@ void drawText(PhImage &canvas, const PhStreamDeckLook &look,
   int size = std::max(least, canvas.height() * (caption ? 2 : 4) / 10);
   std::vector<Line> lines;
   for (;; --size) {
-    const bool fits = wrap(face, text, width / size, lines);
+    const bool fits = wrap(letters, text, width / size, lines);
     if (size <= least || (fits && lineHeight * size * lines.size() <= height))
       break;
   }
@@ -140,7 +180,8 @@ void drawText(PhImage &canvas, const PhStreamDeckLook &look,
   const float top =
       margin + (caption ? height - block : (height - block) / 2.0f);
   const float ascent =
-      (lineHeight + face.metrics().ascent + face.metrics().descent) / 2.0f;
+      (lineHeight + letters.metrics().ascent + letters.metrics().descent) /
+      2.0f;
   const Pixel color = pixelOf(look.textColor);
   // Read on any picture: behind it, what its colour is not.
   const bool light = look.textColor.r * 0.3f + look.textColor.g * 0.6f +
@@ -151,23 +192,25 @@ void drawText(PhImage &canvas, const PhStreamDeckLook &look,
   const auto draw = [&](int dx, int dy, const Pixel &with) {
     for (size_t i = 0; i < lines.size(); ++i) {
       const Line &line = lines[i];
-      float x = margin + (width - widthOf(face, line) * size) / 2.0f;
+      float x = margin + (width - letters.widthOf(line) * size) / 2.0f;
       const float baseline = top + (lineHeight * i + ascent) * size;
       for (size_t c = 0; c < line.size(); ++c) {
-        const PhGlyphBitmap glyph = face.glyphBitmap(line[c], size);
+        const int pixels = std::max(
+            1, static_cast<int>(std::lround(size * letters.sizeOf(line[c]))));
+        const PhGlyphBitmap glyph =
+            letters.faceOf(line[c]).glyphBitmap(line[c], pixels);
         if (glyph.image && glyph.image->isValid()) {
           const int left =
               static_cast<int>(std::lround(x)) + glyph.offsetX + dx;
-          const int above =
-              static_cast<int>(std::lround(baseline)) - glyph.offsetY + dy;
+          const int above = static_cast<int>(std::lround(
+                                baseline - letters.upOf(line[c]) * size)) -
+                            glyph.offsetY + dy;
           const uint8_t *cover = glyph.image->data();
           for (int gy = 0; gy < glyph.image->height(); ++gy)
             for (int gx = 0; gx < glyph.image->width(); ++gx)
               mix(canvas, left + gx, above + gy, with.data(), *cover++);
         }
-        x += face.glyphMetrics(line[c]).advance * size;
-        if (c + 1 < line.size())
-          x += face.kerning(line[c], line[c + 1]) * size;
+        x += letters.advanceOf(line, c) * size;
       }
     }
   };
@@ -191,7 +234,7 @@ void drawFrame(PhImage &canvas, const PhColor &color) {
 } // namespace
 
 PhImage phDrawStreamDeckLook(const PhStreamDeckLook &look, int width,
-                             int height, const PhFontFace *face) {
+                             int height, const PhFontChoice &font) {
   PhImage canvas(width, height, PhPixelFormat::RGB8);
   const Pixel ground = pixelOf(look.color);
   uint8_t *to = canvas.data();
@@ -199,8 +242,8 @@ PhImage phDrawStreamDeckLook(const PhStreamDeckLook &look, int width,
     std::copy(ground.begin(), ground.end(), to);
   if (look.image && look.image->isValid())
     drawPicture(canvas, *look.image);
-  if (!look.text.empty() && face && face->isReady())
-    drawText(canvas, look, *face);
+  if (!look.text.empty() && font.isReady())
+    drawText(canvas, look, font);
   if (look.framed)
     drawFrame(canvas, look.textColor);
   return canvas;

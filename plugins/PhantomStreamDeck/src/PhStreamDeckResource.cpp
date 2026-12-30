@@ -4,9 +4,7 @@
 #include <codec/PhCodecs.hpp>
 #include <core/PhHostClock.hpp>
 #include <core/PhLog.hpp>
-#include <font/PhFontFace.hpp>
 #include <reflection/PhReflection.hpp>
-#include <render/PhPanelPainter.hpp>
 #include <resource/font/PhFontResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include "PhStreamDeckDrawing.hpp"
@@ -245,7 +243,7 @@ private:
       const std::lock_guard lock(_impl->mutex);
       font = _impl->font;
       percent = static_cast<int>(std::lround(_impl->brightness * 100.0f));
-      if (_impl->version == _version && (!font || font->face() == _face))
+      if (_impl->version == _version && (!font || font->choice() == _choice))
         return true;
       _version = _impl->version;
       for (size_t i = 0; i < keys.size(); ++i) {
@@ -263,12 +261,13 @@ private:
             _impl->lookOf(Place::Strip, static_cast<int>(i), strip[i].source);
     }
 
-    const auto face = font && font->isFaceReady()
-                          ? font->face()
-                          : PhPanelPainter::systemFace();
-    const bool otherFace = face != _drawnWith;
-    _drawnWith = face;
-    _face = font ? font->face() : nullptr;
+    if (font)
+      font->load();
+    _choice = font ? font->choice() : PhFontChoice{};
+    PhFontChoice drawnWith =
+        phFontChoiceOf(_choice.isReady() ? font.get() : nullptr);
+    const bool otherFont = drawnWith != _drawnWith;
+    _drawnWith = std::move(drawnWith);
 
     if (percent != _percent) {
       if (_model.keyWidth > 0 &&
@@ -282,7 +281,7 @@ private:
         // One that nobody spoke of is dark: the deck comes with its logo.
         const PhStreamDeckLook look =
             whole(keys[i]).value_or(PhStreamDeckLook{});
-        if (_onKeys[i] == look && !(otherFace && !look.text.empty()))
+        if (_onKeys[i] == look && !(otherFont && !look.text.empty()))
           continue;
         if (!showKey(static_cast<int>(i) + 1, look))
           return gone();
@@ -296,7 +295,7 @@ private:
       std::vector<std::optional<PhStreamDeckLook>> looks;
       for (Wanted &one : strip)
         looks.push_back(whole(one));
-      if (!_onStrip || *_onStrip != looks || otherFace) {
+      if (!_onStrip || *_onStrip != looks || otherFont) {
         if (!showStrip(looks))
           return gone();
         _onStrip = std::move(looks);
@@ -332,24 +331,24 @@ private:
           key, PhColor::floatToByte(color.r), PhColor::floatToByte(color.g),
           PhColor::floatToByte(color.b)));
     }
-    const PhImage picture = phDrawStreamDeckLook(
-        look, _model.keyWidth, _model.keyHeight, _drawnWith.get());
+    const PhImage picture = phDrawStreamDeckLook(look, _model.keyWidth,
+                                                 _model.keyHeight, _drawnWith);
     return send(PhStreamDeckReports::keyPicture(
         _model, key, PhStreamDeckReports::encode(_model, picture)));
   }
 
   // All of it, and the parts that have something of their own over that.
   bool showStrip(const std::vector<std::optional<PhStreamDeckLook>> &looks) {
-    PhImage canvas = phDrawStreamDeckLook(looks[0].value_or(PhStreamDeckLook{}),
-                                          _model.stripWidth, _model.stripHeight,
-                                          _drawnWith.get());
+    PhImage canvas =
+        phDrawStreamDeckLook(looks[0].value_or(PhStreamDeckLook{}),
+                             _model.stripWidth, _model.stripHeight, _drawnWith);
     const int width = _model.stripWidth / _model.parts();
     for (size_t i = 1; i < looks.size(); ++i)
       if (looks[i])
         phPlaceStreamDeckPicture(canvas,
                                  phDrawStreamDeckLook(*looks[i], width,
                                                       _model.stripHeight,
-                                                      _drawnWith.get()),
+                                                      _drawnWith),
                                  static_cast<int>(i - 1) * width);
     return send(PhStreamDeckReports::stripPicture(
         _model, PhStreamDeckReports::encode(_model, canvas)));
@@ -370,8 +369,8 @@ private:
   // What is on it.
   uint64_t _version = 0;
   int _percent = -1;
-  std::shared_ptr<const PhFontFace> _face; // the font asset's
-  std::shared_ptr<const PhFontFace> _drawnWith;
+  PhFontChoice _choice; // the font asset's
+  PhFontChoice _drawnWith;
   std::vector<std::optional<PhStreamDeckLook>> _onKeys;
   std::optional<std::vector<std::optional<PhStreamDeckLook>>> _onStrip;
   std::map<std::string, std::shared_ptr<const PhImage>> _files;

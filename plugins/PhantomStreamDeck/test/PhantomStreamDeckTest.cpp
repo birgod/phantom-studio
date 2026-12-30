@@ -1,6 +1,9 @@
 #include <PhEngine.hpp>
 #include <codec/PhCodecs.hpp>
+#include <font/PhFontChoice.hpp>
 #include <font/PhFontFace.hpp>
+#include <font/PhFontFallback.hpp>
+#include <font/PhFontSystem.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <render/PhPanelPainter.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
@@ -480,15 +483,15 @@ TEST(PhStreamDeckDrawing, APictureFillsTheKeyOverItsColour) {
   PhStreamDeckLook look;
   look.color = kBlue;
   look.image = wide;
-  const PhImage key = phDrawStreamDeckLook(look, 72, 72, nullptr);
+  const PhImage key = phDrawStreamDeckLook(look, 72, 72, {});
   EXPECT_TRUE(looks(key, 36, 10, kBlue));
   EXPECT_TRUE(looks(key, 1, 60, kGreen));
   EXPECT_TRUE(looks(key, 70, 60, kGreen));
 }
 
 TEST(PhStreamDeckDrawing, ATextIsMadeToFit) {
-  const auto face = PhPanelPainter::systemFace();
-  if (!face)
+  const PhFontChoice font{PhPanelPainter::systemFace()};
+  if (!font.isReady())
     GTEST_SKIP() << "no font on this machine";
   PhStreamDeckLook look;
   const PhColor black(0.0f, 0.0f, 0.0f);
@@ -497,7 +500,7 @@ TEST(PhStreamDeckDrawing, ATextIsMadeToFit) {
         "\xE7\x85\xA7\xE6\x98\x8E\xE3\x82\x92\xE3\x81\x99"
         "\xE3\x81\xB9\xE3\x81\xA6\xE6\xB6\x88\xE3\x81\x99"}) {
     look.text = text;
-    const PhImage key = phDrawStreamDeckLook(look, 96, 96, face.get());
+    const PhImage key = phDrawStreamDeckLook(look, 96, 96, font);
     EXPECT_GT(othersThan(key, black), 60) << text;
     // Nothing is cut off at the edge.
     for (int i = 0; i < 96; ++i) {
@@ -509,9 +512,49 @@ TEST(PhStreamDeckDrawing, ATextIsMadeToFit) {
   }
   // One that never fits is cut, and not for ever tried.
   look.text = std::string(3000, 'W');
-  phDrawStreamDeckLook(look, 96, 96, face.get());
+  phDrawStreamDeckLook(look, 96, 96, font);
   look.text = std::string(3000, '\n') + "\xFF\xC0";
-  phDrawStreamDeckLook(look, 96, 96, face.get());
+  phDrawStreamDeckLook(look, 96, 96, font);
+}
+
+TEST(PhStreamDeckDrawing, LettersTheFontHasNotAreOfAnother) {
+  const auto file = PhFontSystem::faceFor("Arial");
+  const auto latin = std::make_shared<PhFontFace>();
+  const auto japanese = phUsualFace();
+  if (!file || !latin->open(file->file, file->index) || !japanese ||
+      latin->hasGlyph(U'あ') || !japanese->hasGlyph(U'あ'))
+    GTEST_SKIP() << "none of the fonts this goes by on this computer";
+  const PhColor black(0.0f, 0.0f, 0.0f);
+  const auto key = [&](const char *text, const PhFontChoice &font) {
+    PhStreamDeckLook look;
+    look.text = text;
+    return phDrawStreamDeckLook(look, 96, 96, font);
+  };
+  const auto differ = [](const PhImage &a, const PhImage &b) {
+    int count = 0;
+    for (int y = 0; y < 96; ++y)
+      for (int x = 0; x < 96; ++x)
+        count += !isLike(a.getPixel(x, y), b.getPixel(x, y));
+    return count;
+  };
+  // With none chosen it is of one of the computer's, and no box.
+  EXPECT_GT(differ(key("あ", {latin}), key("い", {latin})), 60);
+  const PhImage full = key("あ", {latin, japanese});
+  EXPECT_GT(othersThan(full, black), 60);
+  EXPECT_LT(othersThan(key("あ", {latin, japanese, 0.5f}), black),
+            othersThan(full, black) / 2);
+  // As far up as it says.
+  const auto topOf = [&](const PhImage &image) {
+    for (int y = 0; y < 96; ++y)
+      for (int x = 0; x < 96; ++x)
+        if (!isLike(image.getPixel(x, y), black))
+          return y;
+    return 96;
+  };
+  EXPECT_LT(topOf(key("あ", {latin, japanese, 0.5f, 0.3f})),
+            topOf(key("あ", {latin, japanese, 0.5f})) - 5);
+  // Those of the font stay as they are.
+  EXPECT_EQ(differ(key("Go", {latin, japanese, 0.5f}), key("Go", {latin})), 0);
 }
 
 // ── The device ─────────────────────────────────────────────────────────────
