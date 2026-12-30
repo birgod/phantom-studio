@@ -179,15 +179,17 @@ void addMark(PhLaserLines &lines, const PhDrawing::Mark &mark,
       add(lines, placed(std::move(points)), color, closed);
     };
     for (const PhPositionedGlyph &glyph : layout.glyphs) {
+      const PhFontFace &from = layout.faceOf(glyph, *face);
       if (!middles) {
-        for (const auto &contour : face->glyphContours(glyph.glyph))
+        for (const auto &contour : from.glyphContours(glyph.glyph))
           put(glyph, contour, true);
         continue;
       }
-      const auto [letter, isNew] = middles->try_emplace(glyph.glyph);
+      const auto [letter, isNew] =
+          middles->try_emplace(from.keyOf(glyph.glyph));
       if (isNew)
         letter->second = phLaserMiddle(
-            PhOutlines::enclosed(face->glyphContours(glyph.glyph)), true);
+            PhOutlines::enclosed(from.glyphContours(glyph.glyph)), true);
       for (const PhLaserWay &way : letter->second)
         put(glyph, way.points, way.closed);
     }

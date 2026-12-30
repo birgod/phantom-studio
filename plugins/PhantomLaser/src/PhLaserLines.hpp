@@ -12,7 +12,6 @@
 class PhDrawing;
 class PhFontFace;
 class PhVectorPicture;
-enum class PhGlyph : uint32_t;
 
 // A line for a beam to follow. Its places are in a square from (-1, -1) at the
 // bottom left to (1, 1) at the top right, all that a projector reaches; what is
@@ -31,9 +30,9 @@ struct PhLaserLine {
 };
 using PhLaserLines = std::vector<PhLaserLine>;
 
-// The ways that show the letters of one face, in its own units, for whoever
-// draws them again and again.
-using PhLaserLetters = std::unordered_map<PhGlyph, std::vector<PhLaserWay>>;
+// The ways that show letters (PhFontFace::keyOf), in the units of their fonts,
+// for whoever draws them again and again.
+using PhLaserLetters = std::unordered_map<uint64_t, std::vector<PhLaserWay>>;
 
 // What is drawn as lines: a beam has one width and fills nothing. So a line is
 // the way it goes, and all that is filled the line around it, letters as well.
