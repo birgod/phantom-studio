@@ -19,6 +19,7 @@
 #include "scene/3d/components/PhLightComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
+#include "scene/3d/components/PhVisibleRangeComponent3d.hpp"
 #include "scene/PhComponentCatalog.hpp"
 #include "video/PhVideoFrame.hpp"
 
@@ -471,6 +472,11 @@ bool makePickContext(float screenX, float screenY,
   return true;
 }
 
+PhVector3f positionOf(const PhCameraComponent3d &camera) {
+  const PhMatrix4f world = camera.viewMatrix().inverse();
+  return {world(0, 3), world(1, 3), world(2, 3)};
+}
+
 // Whether `is` says so of the node or of one above it.
 template <typename Is> bool isUnder(const PhNode3d *node, const Is &is) {
   for (; node; node = node->parent())
@@ -481,10 +487,10 @@ template <typename Is> bool isUnder(const PhNode3d *node, const Is &is) {
 
 } // namespace
 
-std::vector<PhComponent3d *>
-PhScene3d::alongRay(const PhVector3f &origin,
-                    const PhVector3f &direction) const {
-  return _impl->drawList.along(*this, origin, direction);
+std::vector<PhComponent3d *> PhScene3d::alongRay(const PhVector3f &origin,
+                                                 const PhVector3f &direction,
+                                                 const PhVector3f *eye) const {
+  return _impl->drawList.along(*this, origin, direction, eye);
 }
 
 PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
@@ -502,7 +508,9 @@ PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
   PhNode3d *best = nullptr;
   float bestT = std::numeric_limits<float>::max();
 
-  for (PhComponent3d *component : alongRay(ctx.rayOrigin, ctx.rayDirection)) {
+  const PhVector3f eye = positionOf(camera);
+  for (PhComponent3d *component :
+       alongRay(ctx.rayOrigin, ctx.rayDirection, &eye)) {
     PhNode3d *node = component->node();
     if ((node->flags() & excludeFlags) != 0 || component == &camera)
       continue;
@@ -535,8 +543,10 @@ PhScene3d::pickNodesInRect(const PhVector2f &corner0, const PhVector2f &corner1,
   ctx.viewportWidth = static_cast<float>(viewportWidth);
   ctx.viewportHeight = static_cast<float>(viewportHeight);
 
+  const PhVector3f eye = positionOf(camera);
   std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
-    if (!node || !node->isActiveInHierarchy())
+    if (!node || !node->isActiveInHierarchy() ||
+        !PhVisibleRangeComponent3d::shows(*node, eye))
       return;
     if ((node->flags() & excludeFlags) == 0) {
       for (auto *c : node->allComponents()) {
@@ -643,7 +653,9 @@ PhScene3d::MaterialSlotHit PhScene3d::pickMaterialSlot(
   // one behind even when it has no renderer to take a material.
   MaterialSlotHit best;
   float bestT = std::numeric_limits<float>::max();
-  for (PhComponent3d *component : alongRay(ctx.rayOrigin, ctx.rayDirection)) {
+  const PhVector3f eye = positionOf(camera);
+  for (PhComponent3d *component :
+       alongRay(ctx.rayOrigin, ctx.rayDirection, &eye)) {
     const auto *mesh = dynamic_cast<const PhMeshComponent3d *>(component);
     PhNode3d *node = component->node();
     if (!mesh || (node->flags() & excludeFlags) != 0)

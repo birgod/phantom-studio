@@ -31,7 +31,8 @@ Hit nearestOn(const PhPictureRay3d &ray, const PhScene3d &scene) {
         return true;
     return false;
   };
-  for (PhComponent3d *component : scene.alongRay(ray.origin, ray.direction)) {
+  for (PhComponent3d *component : scene.alongRay(
+           ray.origin, ray.direction, ray.eye ? &*ray.eye : nullptr)) {
     PhNode3d *node = component->node();
     if ((node->shownLayers() & ray.layers) == 0 || isEditorOnly(node))
       continue;
@@ -44,8 +45,11 @@ Hit nearestOn(const PhPictureRay3d &ray, const PhScene3d &scene) {
 
 std::optional<PhPictureRay3d> shownTo(const PhCameraComponent3d &camera,
                                       std::optional<PhPictureRay3d> ray) {
-  if (ray)
+  if (ray) {
     ray->layers = camera.cullingMask();
+    const PhMatrix4f world = camera.viewMatrix().inverse();
+    ray->eye = PhVector3f(world(0, 3), world(1, 3), world(2, 3));
+  }
   return ray;
 }
 
@@ -93,7 +97,7 @@ PhScenePointers3d::rayOf(const PhScenePointer &event) const {
     auto eye = std::make_shared<PhCameraComponent3d>();
     rig.addComponent(eye);
     projector->aimEye(rig, *eye);
-    return eye->pictureToRay(event.uv, event.aspect);
+    return shownTo(*eye, eye->pictureToRay(event.uv, event.aspect));
   }
   return std::nullopt;
 }

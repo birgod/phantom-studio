@@ -39,6 +39,7 @@
 #include "scene/3d/components/PhReflectionProbeComponent3d.hpp"
 #include "scene/3d/components/PhTransformGizmoComponent3d.hpp"
 #include "scene/3d/components/PhUvCameraComponent3d.hpp"
+#include "scene/3d/components/PhVisibleRangeComponent3d.hpp"
 #include "scene/3d/components/PhVolumeFieldComponent3d.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhSceneBoard.hpp"
@@ -391,9 +392,11 @@ const PhScene3d *sceneOf(const PhNode3d *root) {
 // `layers`.
 template <typename Visit>
 void eachToDraw(PhNode3d *root, bool editor, uint32_t layers,
-                const PhNode3d *without, const Visit &visit) {
+                const std::optional<PhVector3f> &eye, const PhNode3d *without,
+                const Visit &visit) {
   PhSceneWalks3d::eachShown(root, [&](PhNode3d &node, uint32_t in) {
-    if (&node == without || (!editor && node.hasFlag(PhNodeFlag::EditorOnly)))
+    if (&node == without || (!editor && node.hasFlag(PhNodeFlag::EditorOnly)) ||
+        (eye && !PhVisibleRangeComponent3d::shows(node, *eye)))
       return false;
     if (in & layers)
       PhSceneWalks3d::eachEnabledOn(node, [&](PhComponent3d &component) {
@@ -434,15 +437,14 @@ std::vector<PhDrawList3d::Shown> drawnComponents(
   if (const PhScene3d *scene = without ? nullptr : sceneOf(node)) {
     drawn = list.inPass(*scene, context.pass,
                         {editor, context.layers, sides, occluders,
-                         context.pass == PhRender3dPass::Opaque && sides
-                             ? &context.cameraPosition
-                             : nullptr},
+                         context.eye ? &*context.eye : nullptr,
+                         context.pass == PhRender3dPass::Opaque && sides},
                         context.onlyScattering);
     std::erase_if(drawn, [&](PhDrawList3d::Shown &each) {
       return each.isAsked && !isDrawn(each);
     });
   } else {
-    eachToDraw(node, editor, context.layers, without,
+    eachToDraw(node, editor, context.layers, context.eye, without,
                [&](PhComponent3d &component) {
                  PhDrawList3d::Shown each;
                  each.component = &component;
@@ -472,9 +474,11 @@ occludersIn(PhDrawList3d &list, const PhScene3d &scene,
   auto made = std::make_unique<PhViewOccluders>(
       context.viewProjection, context.viewportWidth, context.viewportHeight);
   uint32_t triangles = 0;
-  const auto solid = list.solid(
-      scene, {context.mode == PhRender3dMode::Editor, context.layers, &sides},
-      context.viewProjection, kLeastShare);
+  const auto solid =
+      list.solid(scene,
+                 {context.mode == PhRender3dMode::Editor, context.layers,
+                  &sides, nullptr, context.eye ? &*context.eye : nullptr},
+                 context.viewProjection, kLeastShare);
   for (const PhDrawList3d::Shown &each : solid) {
     const PhPlacedMesh3d &placed = each.mesh;
     const PhMatrix4f transform = context.viewProjection * placed.world;
@@ -629,8 +633,11 @@ private:
 
   void gather() {
     _isGathered = true;
+    std::vector<PhVector3f> eyes;
+    for (const Impl::Eye &each : _scene._impl->eyes)
+      eyes.push_back(each.at);
     auto all = _scene._impl->drawList.casters(
-        _scene, _mode == PhScene3dRenderMode::Editor);
+        _scene, _mode == PhScene3dRenderMode::Editor, eyes);
     _casters.reserve(all.size());
     for (PhDrawList3d::Caster &each : all) {
       const PhComponent3d &component = *each.component;
@@ -656,6 +663,17 @@ private:
   bool _isGathered = false;
 };
 
+void PhScene3d::Impl::noteEye(const std::string &camera, const PhVector3f &at) {
+  // One made for a single picture has another id each time.
+  const auto known = std::ranges::find_if(eyes, [&](const Eye &each) {
+    return each.camera == camera || each.at.toEigen() == at.toEigen();
+  });
+  if (known != eyes.end())
+    *known = {camera, at, lightMapRound};
+  else
+    eyes.push_back({camera, at, lightMapRound});
+}
+
 void PhScene3d::prepareLightMaps(PhGpuCommandBuffer &commandBuffer,
                                  PhScene3dRenderMode mode) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
@@ -671,6 +689,12 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
   _impl->frameCookies.clear();
   _impl->frameProjectorTiles.clear();
   _impl->framePanoramicTiles.clear();
+  // Some draw less often than others; but one that is gone sees nothing more.
+  constexpr uint64_t kRoundsUnseen = 120;
+  ++_impl->lightMapRound;
+  std::erase_if(_impl->eyes, [&](const Impl::Eye &each) {
+    return _impl->lightMapRound - each.round > kRoundsUnseen;
+  });
 
   // One traversal for every source that lights the scene. A lamp and a
   // projector want the same two things -- a depth map of the scene from where
@@ -953,6 +977,7 @@ bool PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
       shadingMode == PhShadingMode::Full && target.color)
     lookThroughLocked(view, camera, target.color->width(),
                       target.color->height());
+  _impl->noteEye(camera.id(), view.cameraPosition);
   return renderSceneViewLocked(commandBuffer, view, target);
 }
 
@@ -1080,6 +1105,9 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       msaa ? target.msaaColor->sampleCount() : PhGpuSampleCount::Count1;
   context.time = contentTime();
   context.layers = view.layers;
+  // Laid out, it is seen from nowhere.
+  if (!view.laidOut)
+    context.eye = view.between.value_or(view.cameraPosition);
   context.viewportX = viewport.x;
   context.viewportY = viewport.y;
   // Laid out, it is drawn elsewhere than it is; and the edges asked for are
@@ -1287,6 +1315,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
           depth.meshError = context.meshError;
           depth.cutsMeshes = true;
           depth.occluders = context.occluders;
+          depth.eye = context.eye;
           renderDepthNode(rootNode(), depth);
         });
     lighting.occlusion = _impl->ambientOcclusion->data();
@@ -1590,6 +1619,7 @@ void PhScene3d::renderOverlay(PhGpuCommandBuffer &commandBuffer,
                             nullptr};
   context.time = contentTime();
   context.layers = camera.cullingMask();
+  context.eye = cameraPos;
   renderNode(rootNode(), context);
 
   if (mode == PhScene3dRenderMode::Editor)
@@ -1613,7 +1643,8 @@ void PhScene3d::renderEditorItems(PhGpuCommandBuffer &commandBuffer,
   _impl->overlayRenderer.render(
       commandBuffer, viewProjection, cameraPosition,
       static_cast<float>(viewportWidth), static_cast<float>(viewportHeight),
-      _impl->drawList.others(*this), &camera, selectedNodes);
+      _impl->drawList.others(*this, &cameraPosition, selectedNodes), &camera,
+      selectedNodes);
 }
 
 std::vector<PhCameraComponent3d *> PhScene3d::targetCameras() const {
@@ -1668,6 +1699,7 @@ bool PhScene3d::renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
   view.cameraPosition = position;
   view.cameraForward = PhVector3f::Zero(); // each face its own
   view.layers = camera.cullingMask();
+  _impl->noteEye(camera.id(), position);
   renderFacesLocked(commandBuffer, view, _impl->panorama, background,
                     camera.nearPlane(), camera.farPlane());
 
@@ -2074,6 +2106,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     into.keepsDepth = !msaa && !warp;
 
     const PhMatrix4f viewInv = cam->viewMatrix().inverse();
+    const PhVector3f stands(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
     SceneView view;
     // The camera's frame, cropped to the target's shape when it has another.
     view.viewProjection = cam->getViewProjectionMatrix(aspect);
@@ -2081,9 +2114,9 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
       view.viewProjection = view.viewProjection * eye->eye.aside;
     if (warp)
       view.viewProjection = warp->overscan() * view.viewProjection;
-    view.cameraPosition =
-        eye ? eye->eye.position
-            : PhVector3f(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
+    view.cameraPosition = eye ? eye->eye.position : stands;
+    view.between = stands;
+    _impl->noteEye(cam->id(), stands);
     view.cameraForward = cameraForwardAxis(*cam);
     view.withProjectors = withProjectors;
     view.layers = cam->cullingMask();
@@ -2136,6 +2169,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
       context.overlayFormat = color->format();
       context.time = contentTime();
       context.layers = view.layers;
+      context.eye = stands;
       renderNode(rootNode(), context);
       commandBuffer.endRenderPass();
     }
@@ -2202,12 +2236,13 @@ void PhScene3d::renderDepthNode(PhNode3d *node,
   };
   if (const PhScene3d *scene = sceneOf(node)) {
     for (const PhDrawList3d::Shown &each : _impl->drawList.inDepth(
-             *scene, {editor, context.layers, &sides, context.occluders}))
+             *scene, {editor, context.layers, &sides, context.occluders,
+                      context.eye ? &*context.eye : nullptr}))
       if (each.isAsked)
         ask(*each.component);
       else
         draw(*each.component);
   } else {
-    eachToDraw(node, editor, context.layers, nullptr, ask);
+    eachToDraw(node, editor, context.layers, context.eye, nullptr, ask);
   }
 }

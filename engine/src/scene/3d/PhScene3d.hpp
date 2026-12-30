@@ -291,9 +291,11 @@ public:
   // The enabled components of active nodes that a ray in the world may hit --
   // all but the meshes it goes past -- in document order, those of one node
   // following each other. For what looks for the nearest: gone through one by
-  // one, those of a large scene take longer than the few that are hit.
+  // one, those of a large scene take longer than the few that are hit. With an
+  // `eye` only what shows at its distance from there.
   std::vector<PhComponent3d *> alongRay(const PhVector3f &origin,
-                                        const PhVector3f &direction) const;
+                                        const PhVector3f &direction,
+                                        const PhVector3f *eye = nullptr) const;
 
   // Pick a camera visualization or the nearest mesh node under a viewport
   // pixel (origin top-left, logical pixels matching the gizmo/event

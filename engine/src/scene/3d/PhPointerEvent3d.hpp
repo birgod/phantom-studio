@@ -4,6 +4,8 @@
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <optional>
+
 class PhNode3d;
 
 // Where a ray meets what a component draws.
@@ -29,6 +31,9 @@ struct PhPictureRay3d {
   // It goes through what the camera does not show
   // (PhCameraComponent3d::cullingMask).
   uint32_t layers = 0xffffffffu;
+  // Where the camera is, which some things show to at some distances only
+  // (PhVisibleRangeComponent3d).
+  std::optional<PhVector3f> eye;
 };
 
 // A pointer on a 3D scene: a mouse or a finger on the picture of a camera,

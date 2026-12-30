@@ -7,12 +7,14 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 class PhComponent3d;
 class PhMaterial3dResource;
 class PhMeshComponent3d;
 class PhNode;
+class PhNode3d;
 class PhScene3d;
 class PhViewOccluders;
 class PhViewSides;
@@ -50,9 +52,12 @@ public:
     uint32_t layers = 0xffffffffu;
     const PhViewSides *sides = nullptr;         // only what they may show
     const PhViewOccluders *occluders = nullptr; // but not what these hide
-    // In a pass, those nearest to it first, for they hide the others, after
-    // those that are not known; else all in the order of the scene.
+    // Where it is seen from: only what shows at that distance
+    // (PhVisibleRangeComponent3d). All of it where that is null.
     const PhVector3f *eye = nullptr;
+    // In a pass, those nearest to `eye` first, for they hide the others, after
+    // those that are not known; else all in the order of the scene.
+    bool nearestFirst = false;
   };
   // What draws in a pass; of the opaque one, only what scatters light when that
   // is asked for.
@@ -75,7 +80,9 @@ public:
     uint64_t signature = 0;
     uint32_t triangles = 0;
   };
-  std::vector<Caster> casters(const PhScene3d &scene, bool editor);
+  // Those that one of `eyes` may see at its distance; all where there is none.
+  std::vector<Caster> casters(const PhScene3d &scene, bool editor,
+                              std::span<const PhVector3f> eyes = {});
 
   // Round the meshes that are known. `meshes` gets the others, and `asked`
   // those whose worldBounds() is to be counted in.
@@ -84,14 +91,18 @@ public:
                     std::vector<const PhComponent3d *> &asked);
 
   // All that a ray may hit, or that is picked in another way: what is left out
-  // are the meshes it goes past, and what draws them.
+  // are the meshes it goes past, and what draws them. `eye` as of Wanted.
   std::vector<PhComponent3d *> along(const PhScene3d &scene,
                                      const PhVector3f &origin,
-                                     const PhVector3f &direction);
+                                     const PhVector3f &direction,
+                                     const PhVector3f *eye = nullptr);
 
   // All but the meshes that are known, which have no gizmo and do nothing of
-  // their own as a step goes by.
-  std::vector<PhComponent3d *> others(const PhScene3d &scene);
+  // their own as a step goes by. `eye` as of Wanted; those on one of `always`
+  // whatever the distance.
+  std::vector<PhComponent3d *> others(const PhScene3d &scene,
+                                      const PhVector3f *eye = nullptr,
+                                      std::span<PhNode3d *const> always = {});
   struct Step {
     PhNode *object = nullptr;
     PhComponent3d *component = nullptr; // null for a node

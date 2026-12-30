@@ -7317,6 +7317,11 @@ type Scene3d.ViewTransformComponent3d : PostEffect3d
   property provider: string
   property status: Diagnostic [readonly] [transient]
   property view: string
+type Scene3d.VisibleRangeComponent3d : Component3d
+  constructor()
+  property from: float [m]
+  property status: Diagnostic [readonly] [transient]
+  property to: float [m]
 type Scene3d.VolumeFieldComponent3d : Component3d
   constructor()
   method pause() -> void

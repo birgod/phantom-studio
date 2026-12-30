@@ -15,6 +15,7 @@
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
+#include "scene/3d/components/PhVisibleRangeComponent3d.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -35,6 +36,7 @@ struct Drawn {
   PhComponent3d *component = nullptr;
   uint32_t layers = 0;
   uint32_t look = kNone;
+  uint32_t range = kNone; // the innermost it is in
   bool isEditorOnly = false;
   bool hasContent = false; // it is loaded, and so is all above it
   // One of those: the rest here holds. Else it is to be asked itself.
@@ -63,8 +65,16 @@ struct Node {
   // What is on it, by place in the lists of those.
   uint32_t firstDrawn = 0, endDrawn = 0;
   uint32_t firstMesh = 0, endMesh = 0;
+  uint32_t range = kNone;
   bool isStep = false;
   PhMatrix4f world;
+};
+
+// Distances at which what is on a node and under it shows.
+struct Range {
+  const PhVisibleRangeComponent3d *component = nullptr;
+  uint32_t node = 0;
+  uint32_t above = kNone; // the one it is in, which is before it
 };
 
 // The materials something is drawn with, by slot, and what they come to.
@@ -130,8 +140,11 @@ struct PhDrawList3d::Impl {
   std::vector<Drawn> drawn;
   std::vector<Mesh> meshes;
   std::vector<Node> nodes;
+  std::vector<Range> ranges;
+  std::vector<char> isShowing; // by range, as of the last lookFrom()
+  std::vector<char> seen;
   std::shared_ptr<const std::vector<Step>> steps;
-  std::vector<PhComponent3d *> others;
+  std::vector<uint32_t> others; // by place in `drawn`
   std::vector<Look> looks;
   std::unordered_map<std::vector<const void *>, uint32_t, LookHash> lookOf;
   // Round those of `meshes` that are known, while nothing of them changed.
@@ -238,15 +251,21 @@ struct PhDrawList3d::Impl {
   }
   // ---------------------------------------------------------------------------
 
-  void add(PhNode3d &node, uint32_t layersAbove, bool isEditorOnly,
-           bool hasContent, std::vector<Step> &does) {
+  void add(PhNode3d &node, uint32_t layersAbove, uint32_t range,
+           bool isEditorOnly, bool hasContent, std::vector<Step> &does) {
     const uint32_t layers = node.layer() ? node.layer() : layersAbove;
     isEditorOnly = isEditorOnly || node.hasFlag(PhNodeFlag::EditorOnly);
     hasContent = hasContent && node.isEnabled() && node.isLoaded();
     const auto at = static_cast<uint32_t>(nodes.size());
+    if (const auto *own = node.getComponent<PhVisibleRangeComponent3d>();
+        own && own->isEnabled()) {
+      ranges.push_back({own, at, range});
+      range = static_cast<uint32_t>(ranges.size() - 1);
+    }
     {
       Node &own = nodes.emplace_back();
       own.node = &node;
+      own.range = range;
       own.world = node.worldMatrix();
       own.isStep = !isJust<PhNode3d>(node);
       own.firstDrawn = static_cast<uint32_t>(drawn.size());
@@ -267,12 +286,13 @@ struct PhDrawList3d::Impl {
       Drawn &each = drawn.emplace_back();
       each.component = component;
       each.layers = layers;
+      each.range = range;
       each.isEditorOnly =
           isEditorOnly || component->hasFlag(PhComponentFlag::EditorOnly);
       each.hasContent = hasContent && component->isLoaded();
       each.isKnown = isKnowable(each);
       if (!each.isKnown) {
-        others.push_back(component);
+        others.push_back(static_cast<uint32_t>(drawn.size() - 1));
         does.push_back({component, component, each.hasContent});
       }
     }
@@ -280,7 +300,7 @@ struct PhDrawList3d::Impl {
     nodes[at].endMesh = static_cast<uint32_t>(meshes.size());
     for (size_t i = 0; i < node.childCount(); ++i)
       if (PhNode3d *child = node.getChild(i); child->isShown())
-        add(*child, layers, isEditorOnly, hasContent, does);
+        add(*child, layers, range, isEditorOnly, hasContent, does);
     nodes[at].end = static_cast<uint32_t>(nodes.size());
   }
 
@@ -288,6 +308,7 @@ struct PhDrawList3d::Impl {
     drawn.clear();
     meshes.clear();
     nodes.clear();
+    ranges.clear();
     others.clear();
     looks.clear();
     lookOf.clear();
@@ -297,7 +318,7 @@ struct PhDrawList3d::Impl {
     auto does = std::make_shared<std::vector<Step>>();
     if (auto *root = const_cast<PhNode3d *>(scene.rootNode());
         root && root->isActiveInHierarchy())
-      add(*root, root->shownLayers(), false, true, *does);
+      add(*root, root->shownLayers(), kNone, false, true, *does);
     steps = std::move(does);
     isMade = false;
     for (uint32_t i = 0; i < nodes.size(); ++i)
@@ -498,9 +519,32 @@ struct PhDrawList3d::Impl {
                            &std::pair<float, uint32_t>::second);
   }
 
-  static bool isWanted(const Drawn &each, const Wanted &wanted) {
+  // Which ranges show what is in them to one of `eyes`, or all without any.
+  void lookFrom(std::span<const PhVector3f> eyes) {
+    isShowing.assign(ranges.size(), eyes.empty());
+    for (const PhVector3f &eye : eyes) {
+      seen.assign(ranges.size(), 0);
+      for (size_t i = 0; i < ranges.size(); ++i) {
+        const Range &each = ranges[i];
+        const PhMatrix4f &world = nodes[each.node].world;
+        const PhVector3f at(world(0, 3), world(1, 3), world(2, 3));
+        seen[i] = (each.above == kNone || seen[each.above]) &&
+                  each.component->shows((at - eye).norm());
+        isShowing[i] = isShowing[i] || seen[i];
+      }
+    }
+  }
+  void lookFrom(const PhVector3f *eye) {
+    lookFrom(eye ? std::span(eye, 1) : std::span<const PhVector3f>());
+  }
+  bool shows(uint32_t range) const {
+    return range == kNone || isShowing[range];
+  }
+
+  // After lookFrom().
+  bool isWanted(const Drawn &each, const Wanted &wanted) const {
     return (each.layers & wanted.layers) &&
-           (wanted.editor || !each.isEditorOnly);
+           (wanted.editor || !each.isEditorOnly) && shows(each.range);
   }
   // Of a known one, whether anything of it can be in the picture.
   bool mayShow(const Drawn &each, const Wanted &wanted) const {
@@ -519,9 +563,10 @@ std::vector<PhDrawList3d::Shown> PhDrawList3d::inPass(const PhScene3d &scene,
                                                       bool onlyScattering) {
   const std::lock_guard lock(_impl->mutex);
   _impl->follow(scene);
+  _impl->lookFrom(wanted.eye);
   _impl->found.clear();
   for (const Drawn &each : _impl->drawn) {
-    if (!Impl::isWanted(each, wanted))
+    if (!_impl->isWanted(each, wanted))
       continue;
     if (each.isKnown) {
       const Look &look = _impl->looks[each.look];
@@ -534,7 +579,7 @@ std::vector<PhDrawList3d::Shown> PhDrawList3d::inPass(const PhScene3d &scene,
     }
     _impl->found.push_back(static_cast<uint32_t>(&each - _impl->drawn.data()));
   }
-  if (wanted.eye)
+  if (wanted.eye && wanted.nearestFirst)
     _impl->sortFrom(*wanted.eye);
   return _impl->shown(_impl->found);
 }
@@ -543,9 +588,10 @@ std::vector<PhDrawList3d::Shown> PhDrawList3d::inDepth(const PhScene3d &scene,
                                                        const Wanted &wanted) {
   const std::lock_guard lock(_impl->mutex);
   _impl->follow(scene);
+  _impl->lookFrom(wanted.eye);
   _impl->found.clear();
   for (const Drawn &each : _impl->drawn)
-    if (Impl::isWanted(each, wanted) &&
+    if (_impl->isWanted(each, wanted) &&
         (!each.isKnown || (each.hasMesh && _impl->mayShow(each, wanted))))
       _impl->found.push_back(
           static_cast<uint32_t>(&each - _impl->drawn.data()));
@@ -557,10 +603,11 @@ PhDrawList3d::solid(const PhScene3d &scene, const Wanted &wanted,
                     const PhMatrix4f &viewProjection, float share) {
   const std::lock_guard lock(_impl->mutex);
   _impl->follow(scene);
+  _impl->lookFrom(wanted.eye);
   std::vector<std::pair<float, uint32_t>> found;
   for (const Drawn &each : _impl->drawn)
     if (each.isKnown && each.hasMesh && _impl->looks[each.look].isSolid &&
-        each.bounds.isValid() && Impl::isWanted(each, wanted) &&
+        each.bounds.isValid() && _impl->isWanted(each, wanted) &&
         _impl->mayShow(each, wanted))
       if (const float own = shareOf(each.bounds, viewProjection); own >= share)
         found.emplace_back(own,
@@ -577,10 +624,12 @@ PhDrawList3d::solid(const PhScene3d &scene, const Wanted &wanted,
   return all;
 }
 
-std::vector<PhDrawList3d::Caster> PhDrawList3d::casters(const PhScene3d &scene,
-                                                        bool editor) {
+std::vector<PhDrawList3d::Caster>
+PhDrawList3d::casters(const PhScene3d &scene, bool editor,
+                      std::span<const PhVector3f> eyes) {
   const std::lock_guard lock(_impl->mutex);
   _impl->follow(scene);
+  _impl->lookFrom(eyes);
   // What the materials do to the shape, at this moment.
   std::vector<uint64_t> shapes(_impl->looks.size(), 0);
   for (size_t i = 0; i < shapes.size(); ++i)
@@ -591,7 +640,8 @@ std::vector<PhDrawList3d::Caster> PhDrawList3d::casters(const PhScene3d &scene,
   std::vector<Caster> all;
   all.reserve(_impl->drawn.size());
   for (const Drawn &each : _impl->drawn) {
-    if ((each.isEditorOnly && !editor) || (each.isKnown && !each.casts))
+    if ((each.isEditorOnly && !editor) || (each.isKnown && !each.casts) ||
+        !_impl->shows(each.range))
       continue;
     Caster &caster = all.emplace_back();
     caster.component = each.component;
@@ -635,9 +685,11 @@ PhAABB PhDrawList3d::meshBounds(const PhScene3d &scene,
 
 std::vector<PhComponent3d *> PhDrawList3d::along(const PhScene3d &scene,
                                                  const PhVector3f &origin,
-                                                 const PhVector3f &direction) {
+                                                 const PhVector3f &direction,
+                                                 const PhVector3f *eye) {
   const std::lock_guard lock(_impl->mutex);
   _impl->follow(scene);
+  _impl->lookFrom(eye);
   const auto mayHit = [&](const Mesh &each) {
     if (!each.isKnown || each.isLines)
       return true;
@@ -656,6 +708,8 @@ std::vector<PhComponent3d *> PhDrawList3d::along(const PhScene3d &scene,
   };
   std::vector<PhComponent3d *> all;
   for (const Node &node : _impl->nodes) {
+    if (!_impl->shows(node.range))
+      continue;
     const size_t first = all.size();
     for (uint32_t i = node.firstMesh; i < node.endMesh; ++i)
       if (const Mesh &each = _impl->meshes[i]; mayHit(each))
@@ -675,10 +729,19 @@ std::vector<PhComponent3d *> PhDrawList3d::along(const PhScene3d &scene,
   return all;
 }
 
-std::vector<PhComponent3d *> PhDrawList3d::others(const PhScene3d &scene) {
+std::vector<PhComponent3d *>
+PhDrawList3d::others(const PhScene3d &scene, const PhVector3f *eye,
+                     std::span<PhNode3d *const> always) {
   const std::lock_guard lock(_impl->mutex);
   _impl->follow(scene);
-  return _impl->others;
+  _impl->lookFrom(eye);
+  std::vector<PhComponent3d *> all;
+  for (const uint32_t at : _impl->others)
+    if (const Drawn &each = _impl->drawn[at];
+        _impl->shows(each.range) ||
+        std::ranges::find(always, each.component->node()) != always.end())
+      all.push_back(each.component);
+  return all;
 }
 
 std::shared_ptr<const std::vector<PhDrawList3d::Step>>

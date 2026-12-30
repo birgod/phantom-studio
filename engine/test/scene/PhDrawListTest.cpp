@@ -437,6 +437,8 @@ TEST_F(PhDrawListTest, WhatIsNearerComesFirstToHideTheRest) {
   const Components inOrder{first, third, second};
   EXPECT_EQ(drawn(), inOrder) << "as in the scene";
   wanted.eye = &eye;
+  EXPECT_EQ(drawn(), inOrder) << "from there, but in any order";
+  wanted.nearestFirst = true;
   EXPECT_EQ(drawn(), (Components{third, first, second}));
   eye = PhVector3f(-40.0f, 0.0f, 0.0f);
   EXPECT_EQ(drawn(), (Components{second, first, third}));

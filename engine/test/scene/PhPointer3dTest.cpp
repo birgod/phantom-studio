@@ -13,6 +13,7 @@
 #include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
 #include <scene/3d/components/PhPointerDragComponent3d.hpp>
 #include <scene/3d/components/PhProjectorComponent3d.hpp>
+#include <scene/3d/components/PhVisibleRangeComponent3d.hpp>
 #include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
 #include <scene/PhCameraFeed.hpp>
 #include <scene/PhPointerRouting.hpp>
@@ -239,6 +240,24 @@ TEST(PhPointer3d, ItGoesThroughWhatTheCameraDoesNotShow) {
   stage.camera->setCullingMask(3);
   stage.moveTo({0.0f, 0.0f, -0.5f});
   EXPECT_EQ(hidden->told, (Told{"enter", "move"}));
+}
+
+// Nor what shows from further off or nearer than the camera is.
+TEST(PhPointer3d, ItGoesThroughWhatIsNotSeenFromThere) {
+  Stage stage;
+  auto *front = stage.box("Front", {0.0f, 0.0f, 0.0f});
+  auto range = std::make_shared<PhVisibleRangeComponent3d>();
+  range->setTo(4.0f);
+  front->addComponent(range);
+  auto *inFront = Stage::listen(front);
+  auto *behind = Stage::listen(stage.box("Behind", {0.0f, 0.0f, 3.0f}));
+  stage.play();
+  stage.moveTo({0.0f, 0.0f, 2.5f});
+  EXPECT_TRUE(inFront->told.empty());
+  EXPECT_EQ(behind->told, (Told{"enter", "move"}));
+  range->setTo(6.0f);
+  stage.moveTo({0.1f, 0.0f, -0.5f});
+  EXPECT_EQ(inFront->told, (Told{"enter", "move"}));
 }
 
 // Two fingers, each its own; one lifted lets go of its own.

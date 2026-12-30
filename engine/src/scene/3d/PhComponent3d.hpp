@@ -100,6 +100,8 @@ struct PhDepthRender3dContext {
   PhVector3f cameraPosition = PhVector3f::Zero();
   const PhFogUniform *fog = nullptr;
   PhGpuTexture *sceneDepth = nullptr;
+  // As of PhRender3dContext.
+  std::optional<PhVector3f> eye;
 };
 
 // Context for PhComponent3d::render3d. Bundles the command buffer and the
@@ -183,6 +185,11 @@ struct PhRender3dContext {
   bool cutsMeshes = false;
   // What hides others in it, for them to be left out; null where nothing does.
   const PhViewOccluders *occluders = nullptr;
+
+  // Where it is seen from, for what shows at some distances only
+  // (PhVisibleRangeComponent3d): the same for both eyes of a camera. Without,
+  // all of that shows.
+  std::optional<PhVector3f> eye;
 
   // PhMaterialRenderContext::viewport.
   PhVector4f viewport() const {

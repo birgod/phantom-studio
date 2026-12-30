@@ -114,6 +114,8 @@ struct PhScene3d::SceneView {
   std::optional<PhViewMotion> motion;
   // Whose picture it is, for what goes by those before it.
   std::string name;
+  // Where the camera is, when what is drawn is what one of its eyes sees.
+  std::optional<PhVector3f> between;
   // Mirrors what the picture before shows.
   std::optional<PhScreenReflectionsSettings> reflections;
   // Laid over the pictures before it, and drawn a little to one side for that.
@@ -157,6 +159,16 @@ struct PhScene3d::Impl {
   // the atlases and decides when a bake can be skipped; the scene only says
   // what the sources are and how to draw the geometry.
   PhLightMapBaker lightMaps;
+  // Where cameras stood when they last drew the scene, for what casts a shadow
+  // only while one of them sees it (PhVisibleRangeComponent3d).
+  struct Eye {
+    std::string camera; // its id
+    PhVector3f at;
+    uint64_t round = 0; // the lightMapRound of that
+  };
+  std::vector<Eye> eyes;
+  uint64_t lightMapRound = 0;
+  void noteEye(const std::string &camera, const PhVector3f &at);
   // Of the view being drawn.
   PhLightBuffer lightBuffer;
   std::vector<PhScene3dShadowAssignment> frameShadows;
