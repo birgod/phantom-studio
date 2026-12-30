@@ -4,10 +4,12 @@
 #include "asset/PhOnlineAssetFiles.hpp"
 #include "os/PhFile.hpp"
 #include "resource/font/PhFileFontResource.hpp"
+#include "resource/font/PhFontSetResource.hpp"
 #include "resource/font/PhSystemFontResource.hpp"
 
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -87,4 +89,20 @@ phFontAssetOf(PhAssetServer &assets,
   if (const auto *file = dynamic_cast<const PhFileFontResource *>(font.get()))
     return fileFont(assets, *file);
   return nullptr;
+}
+
+std::shared_ptr<PhFontSetResource>
+phKeepFontSet(PhAssetServer &assets, const std::string &path, PhFontSet set) {
+  set = PhFontSetResource::unfolded(std::move(set));
+  const auto made =
+      std::dynamic_pointer_cast<PhFontSetResource>(assets.openAsset(path));
+  if (!made)
+    return nullptr;
+  made->setFont(
+      PhRef<PhFontResource>(phFontAssetOf(assets, set.font.shared())));
+  made->setFallbackFont(
+      PhRef<PhFontResource>(phFontAssetOf(assets, set.fallbackFont.shared())));
+  made->setFallbackSize(set.fallbackSize);
+  made->setFallbackOffset(set.fallbackOffset);
+  return assets.saveInstanceAsset(path) ? made : nullptr;
 }

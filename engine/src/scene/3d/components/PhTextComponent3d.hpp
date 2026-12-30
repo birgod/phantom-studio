@@ -2,6 +2,7 @@
 
 #include "core/PhMeshExtrude.hpp"
 #include "font/PhTextLayout.hpp" // PhTextAlign
+#include "resource/font/PhFontResource.hpp"
 #include "scene/3d/components/PhMeshModifierComponents3d.hpp"
 
 #include <array>
@@ -10,9 +11,6 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-
-class PhFontFace;
-class PhFontResource;
 
 // Letters as solids: the mesh its node draws is the text, given a thickness.
 // It is read looking along +Z, as the editor's Front view does, and stands in
@@ -147,7 +145,7 @@ private:
 
   // Held, so that a font chosen meanwhile does not close it.
   std::shared_ptr<const PhFontFace> _face;
-  std::shared_ptr<const PhFontFace> _fallback; // null for none
+  PhFontChoice _choice;        // with that as its face
   uint64_t _fontsRevision = 0; // of those there are for what it has not
   bool _ownSides = true;       // the renderer has a material for them
   // Each by itself, its pen at the origin: a text that changes from step to
@@ -158,10 +156,10 @@ private:
   std::shared_ptr<const Pieces> _apart;
   struct From {
     std::string text;
-    std::shared_ptr<const PhFontFace> face, fallback;
+    PhFontChoice font;
     uint64_t fontsRevision = 0;
     float size = 0.0f, depth = 0.0f, bevel = 0.0f, lineSpacing = 0.0f,
-          wrapLength = 0.0f, fallbackSize = 0.0f, fallbackOffset = 0.0f;
+          wrapLength = 0.0f;
     int bevelSteps = 0, uprightDigits = 0;
     PhTextAlign align = PhTextAlign::Center;
     bool ownSides = false, wrapsAtPhrases = false, isJustified = false,

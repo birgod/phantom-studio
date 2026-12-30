@@ -8,6 +8,17 @@
 #include <memory>
 #include <string>
 
+// What a text is set in: the font, and what the letters are of that it has not,
+// as PhTextSettings has it.
+struct PhFontChoice {
+  std::shared_ptr<const PhFontFace> face;
+  std::shared_ptr<const PhFontFace> fallback; // null for none
+  float fallbackSize = 1.0f;
+  float fallbackOffset = 0.0f;
+
+  bool operator==(const PhFontChoice &) const = default;
+};
+
 // A font as an asset: the face (PhFontFace) a subclass names --
 // PhFileFontResource a project file, PhSystemFontResource an OS-installed face
 // resolved through PhFontSystem.
@@ -18,8 +29,13 @@ public:
   // The face, never null (not ready until loaded). Choosing another face
   // replaces it whole; one taken here stays open, glyphs and all, for as long
   // as it is held -- a layout holds the one it was laid out with.
-  std::shared_ptr<const PhFontFace> face() const { return _face.get(); }
-  bool isFaceReady() const { return _face.get()->isReady(); }
+  virtual std::shared_ptr<const PhFontFace> face() const { return _face.get(); }
+  bool isFaceReady() const {
+    const auto now = face();
+    return now && now->isReady();
+  }
+  // With what goes with it, of a PhFontSetResource. Any thread.
+  virtual PhFontChoice choice() const { return {face()}; }
 
 protected:
   void onLoad() override;
@@ -36,3 +52,10 @@ protected:
 private:
   PhSnapshot<PhFontFace> _face;
 };
+
+// Of a text that says so itself. Its own fallback font goes before that of
+// `font`, the size is a part of the one there, and it is moved on from where
+// that has it. One the machine has without a font.
+PH_API PhFontChoice phFontChoiceOf(const PhFontResource *font,
+                                   const PhFontResource *fallbackFont,
+                                   float fallbackSize, float fallbackOffset);

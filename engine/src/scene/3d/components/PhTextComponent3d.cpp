@@ -5,7 +5,6 @@
 #include "font/PhTextPhrases.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
-#include "render/PhPanelPainter.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/font/PhFontResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -104,9 +103,9 @@ void PhTextComponent3d::setUprightDigits(int digits) {
 
 PhTextLayout PhTextComponent3d::layoutOf() const {
   PhTextSettings settings;
-  settings.fallback = _fallback;
-  settings.fallbackSize = _fallbackSize;
-  settings.fallbackOffset = _fallbackOffset;
+  settings.fallback = _choice.fallback;
+  settings.fallbackSize = _choice.fallbackSize;
+  settings.fallbackOffset = _choice.fallbackOffset;
   settings.align = _align;
   settings.lineSpacing = _lineSpacing;
   settings.wrapLength = _wrapLength / _size;
@@ -127,28 +126,21 @@ PhTextLayout PhTextComponent3d::layoutOf() const {
 }
 
 bool PhTextComponent3d::lookAround() {
-  std::shared_ptr<const PhFontFace> face;
-  if (_font) {
-    _font->load();
-    face = _font->face();
-  } else {
-    face = PhPanelPainter::systemFace();
-  }
-  std::shared_ptr<const PhFontFace> fallback;
-  if (_fallbackFont) {
-    _fallbackFont->load();
-    fallback = _fallbackFont->face();
-  }
+  for (const PhRef<PhFontResource> &font : {_font, _fallbackFont})
+    if (font)
+      font->load();
+  PhFontChoice choice = phFontChoiceOf(_font.get(), _fallbackFont.get(),
+                                       _fallbackSize, _fallbackOffset);
   const bool ownSides = hasMaterial(1);
   const uint64_t fontsRevision = PhFontSystem::revision();
-  if (face == _face && fallback == _fallback && ownSides == _ownSides &&
+  if (choice == _choice && ownSides == _ownSides &&
       fontsRevision == _fontsRevision)
     return false;
   // Which slot the sides have is in the meshes.
-  if (face != _face || ownSides != _ownSides)
+  if (choice.face != _face || ownSides != _ownSides)
     _letters.clear();
-  _face = std::move(face);
-  _fallback = std::move(fallback);
+  _face = choice.face;
+  _choice = std::move(choice);
   _fontsRevision = fontsRevision;
   _ownSides = ownSides;
   return true;
@@ -212,12 +204,10 @@ std::shared_ptr<const PhMeshModifierComponent3d::Pieces>
 PhTextComponent3d::pieces() {
   if (!_face || !_face->isReady())
     return nullptr;
-  From from{_text,          _face,         _fallback,       _fontsRevision,
-            _size,          _depth,        _bevel,          _lineSpacing,
-            _wrapLength,    _fallbackSize, _fallbackOffset, _bevelSteps,
-            _uprightDigits, _align,        _ownSides,       _wrapsAtPhrases,
-            _isJustified,   _closesUp,     _hangs,          _readsRuby,
-            _isVertical};
+  From from{_text,  _choice,      _fontsRevision,  _size,        _depth,
+            _bevel, _lineSpacing, _wrapLength,     _bevelSteps,  _uprightDigits,
+            _align, _ownSides,    _wrapsAtPhrases, _isJustified, _closesUp,
+            _hangs, _readsRuby,   _isVertical};
   if (from == _apartFrom)
     return _apart;
   _apartFrom = std::move(from);
@@ -341,7 +331,7 @@ void PhTextComponent3d::onUnload() {
   _apart.reset();
   _apartFrom = {};
   _face.reset();
-  _fallback.reset();
+  _choice = {};
   PhMeshModifierComponent3d::onUnload();
 }
 

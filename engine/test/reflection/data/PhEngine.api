@@ -3960,6 +3960,12 @@ type Resource.FileFontResource : FontResource
   property sourcePath: string
 type Resource.FontResource : Resource [abstract]
   property faceReady: bool [readonly]
+type Resource.FontSetResource : FontResource
+  constructor()
+  property fallbackFont: Ref<FontResource>
+  property fallbackOffset: float
+  property fallbackSize: float
+  property font: Ref<FontResource>
 type Resource.GamepadResource : DeviceResource
   constructor()
   method controllerOptions() -> string

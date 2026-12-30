@@ -1,10 +1,18 @@
 #include "asset/PhFontAssets.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAsset.hpp"
 #include "asset/PhAssetServer.hpp"
+#include "asset/preview/PhFontPreviewProvider.hpp"
+#include "command/PhCommandServer.hpp"
 #include "command/node/PhConvertToShapesCommand.hpp"
+#include "command/property/PhFontSetEdits.hpp"
+#include "core/PhImage.hpp"
+#include "font/PhFontFallback.hpp"
 #include "font/PhFontSystem.hpp"
+#include "render/PhShape2d.hpp"
 #include "resource/font/PhFileFontResource.hpp"
+#include "resource/font/PhFontSetResource.hpp"
 #include "resource/font/PhSystemFontResource.hpp"
 #include "resource/vector/PhLottieResource.hpp"
 #include "scene/composite/PhLayer.hpp"
@@ -15,8 +23,11 @@
 
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -151,4 +162,205 @@ TEST_F(PhFontAssetsTest, TextsOfALottieAreInFontsOfTheProject) {
   convert.undo();
   EXPECT_EQ(layer->childCount(), 0u);
   EXPECT_EQ(countOf("SystemFontResource"), 1u);
+}
+
+namespace {
+
+PhRef<PhFontResource> refTo(std::shared_ptr<PhFontResource> font) {
+  return PhRef<PhFontResource>(std::move(font));
+}
+
+// A Latin font, and one for the Japanese it has not.
+class PhFontSetTest : public PhFontAssetsTest {
+protected:
+  void SetUp() override {
+    PhFontAssetsTest::SetUp();
+    if (HasFatalFailure())
+      return;
+    const auto familyOf = [](std::initializer_list<const char *> names,
+                             char32_t letter) -> std::string {
+      for (const char *name : names)
+        if (const auto found = PhFontSystem::faceFor(name, "");
+            found && found->family == name) {
+          PhFontFace face;
+          if (face.open(found->file, found->index) && face.hasGlyph(letter))
+            return name;
+        }
+      return {};
+    };
+    _latin = familyOf({"Arial", "DejaVu Sans"}, U'A');
+    _japanese = familyOf({"Meiryo", "MS Gothic", "Noto Serif CJK JP"}, U'あ');
+    if (_latin.empty() || _japanese.empty())
+      GTEST_SKIP() << "none of the fonts this goes by on this computer";
+  }
+  PhFontSet both() const {
+    return {refTo(font(_latin, "")), refTo(font(_japanese, "")), 0.8f, 0.05f};
+  }
+  std::shared_ptr<PhFontSetResource> kept(const PhFontSet &set,
+                                          const std::string &name = "Titles") {
+    const std::string path = "assets://" + name + ".asset";
+    EXPECT_TRUE(assets().createAsset("FontSetResource", path));
+    return phKeepFontSet(assets(), path, set);
+  }
+  static PhTextLayerComponent *textOn(PhSceneComposite &scene) {
+    auto text = std::make_shared<PhTextLayerComponent>();
+    text->setFontSize(100);
+    text->setText("Aあ");
+    scene.rootLayer()->createChild("Text")->addComponent(text);
+    return text.get();
+  }
+  static std::vector<float> drawnBy(PhTextLayerComponent &text) {
+    text.onUpdateContent();
+    return text.shape()->vertices;
+  }
+  static void dress(PhTextLayerComponent &text, const PhFontSet &set) {
+    text.setFont(set.font);
+    text.setFallbackFont(set.fallbackFont);
+    text.setFallbackSize(set.fallbackSize);
+    text.setFallbackOffset(set.fallbackOffset);
+  }
+
+  std::string _latin, _japanese;
+};
+
+} // namespace
+
+TEST_F(PhFontSetTest, IsKeptWithFontsOfTheProject) {
+  const auto set = kept(both());
+  ASSERT_TRUE(set);
+  EXPECT_EQ(countOf("SystemFontResource"), 2u);
+  EXPECT_FALSE(assets().pathForId(set->font()->id()).empty());
+
+  const std::string id = set->id();
+  ASSERT_TRUE(PhEngine::instance().openProject(_dir.string()));
+  const auto again =
+      std::dynamic_pointer_cast<PhFontSetResource>(assets().openAssetById(id));
+  ASSERT_TRUE(again);
+  ASSERT_TRUE(again->font() && again->fallbackFont());
+  EXPECT_EQ(dynamic_cast<PhSystemFontResource &>(*again->font()).family(),
+            _latin);
+  EXPECT_EQ(
+      dynamic_cast<PhSystemFontResource &>(*again->fallbackFont()).family(),
+      _japanese);
+  EXPECT_FLOAT_EQ(again->fallbackSize(), 0.8f);
+  EXPECT_FLOAT_EQ(again->fallbackOffset(), 0.05f);
+}
+
+TEST_F(PhFontSetTest, ATextInItIsAsOneThatHasAllOfItItself) {
+  PhSceneComposite scene;
+  PhTextLayerComponent &own = *textOn(scene), &with = *textOn(scene);
+  dress(own, both());
+  const auto set = kept(both());
+  ASSERT_TRUE(set);
+  with.setFont(refTo(set));
+  EXPECT_EQ(drawnBy(with), drawnBy(own));
+
+  // What is changed in the set is changed in the text.
+  set->setFallbackSize(0.5f);
+  own.setFallbackSize(0.5f);
+  EXPECT_EQ(drawnBy(with), drawnBy(own));
+  // It may go on from there.
+  with.setFallbackSize(2.0f);
+  own.setFallbackSize(1.0f);
+  EXPECT_EQ(drawnBy(with), drawnBy(own));
+  with.setFallbackSize(1.0f);
+  set->setFallbackFont({});
+  own.setFallbackFont({});
+  own.setFallbackSize(0.5f);
+  EXPECT_EQ(drawnBy(with), drawnBy(own));
+  // As does a font of it.
+  const auto before = drawnBy(with);
+  dynamic_cast<PhSystemFontResource &>(*set->font()).setFamily(_japanese);
+  EXPECT_NE(drawnBy(with), before);
+}
+
+TEST_F(PhFontSetTest, WithNothingInItIsTheUsualFont) {
+  PhFontSetResource set;
+  set.load();
+  EXPECT_EQ(set.choice(), phFontChoiceOf(nullptr, nullptr, 1.0f, 0.0f));
+  EXPECT_EQ(set.isFaceReady(), phUsualFace() != nullptr);
+  set.setFallbackSize(-3.0f);
+  EXPECT_GT(set.fallbackSize(), 0.0f);
+}
+
+TEST_F(PhFontSetTest, OneInAnotherIsNeverInItself) {
+  const auto inner = kept(both(), "Inner"), outer = kept({}, "Outer");
+  ASSERT_TRUE(inner && outer);
+  outer->setFont(refTo(inner));
+  outer->setFallbackSize(0.5f);
+  EXPECT_EQ(outer->choice().face, inner->font()->face());
+  EXPECT_EQ(outer->choice().fallback, inner->fallbackFont()->face());
+  EXPECT_FLOAT_EQ(outer->choice().fallbackSize, 0.4f);
+  EXPECT_FLOAT_EQ(outer->choice().fallbackOffset, 0.05f);
+
+  inner->setFont(refTo(outer));
+  EXPECT_NE(inner->font().get(), outer.get());
+  outer->setFallbackFont(refTo(outer));
+  EXPECT_FALSE(outer->fallbackFont());
+
+  // Kept anew there is no set in it.
+  const auto flat = kept({refTo(outer), {}, 1.0f, 0.1f}, "Flat");
+  ASSERT_TRUE(flat);
+  EXPECT_EQ(flat->font().get(), inner->font().get());
+  EXPECT_EQ(flat->fallbackFont().get(), inner->fallbackFont().get());
+  EXPECT_FLOAT_EQ(flat->fallbackSize(), 0.4f);
+  EXPECT_FLOAT_EQ(flat->fallbackOffset(), 0.15f);
+}
+
+TEST_F(PhFontSetTest, IsShownWithALetterOfEitherFont) {
+  // Of what is drawn, in the left and the right half.
+  const auto drawn = [this](const PhFontSet &fonts, const std::string &name) {
+    const auto set = kept(fonts, name);
+    PhAsset asset;
+    asset.id = set->id();
+    asset.typeName = "FontSetResource";
+    const auto image = PhFontPreviewProvider().generate(asset, "", 128);
+    std::pair<size_t, size_t> count{0, 0};
+    if (image)
+      for (int y = 0; y < 128; ++y)
+        for (int x = 0; x < 128; ++x)
+          if (image->data()[(y * 128 + x) * 4 + 3])
+            ++(x < 64 ? count.first : count.second);
+    return count;
+  };
+  PhFontSet fonts = both();
+  const auto full = drawn(fonts, "Full");
+  EXPECT_GT(full.first, 0u);
+  EXPECT_GT(full.second, 0u);
+  fonts.fallbackSize = 0.4f;
+  EXPECT_LT(drawn(fonts, "Small").second, full.second / 2);
+  // One without another font shows Latin letters.
+  fonts.fallbackFont = {};
+  EXPECT_GT(drawn(fonts, "Latin").second, 0u);
+}
+
+TEST_F(PhFontSetTest, IsUsedInOneStep) {
+  auto &engine = PhEngine::instance();
+  if (!engine.findSubsystem<PhCommandServer>())
+    engine.registerSubsystem(std::make_unique<PhCommandServer>());
+  auto *commands = engine.findSubsystem<PhCommandServer>();
+  commands->clear();
+  PhSceneComposite scene;
+  PhTextLayerComponent &text = *textOn(scene);
+  dress(text, both());
+  const auto fonts = phFontSetOf(text);
+  ASSERT_TRUE(fonts);
+  const auto before = drawnBy(text);
+  const auto set = kept(*fonts);
+  ASSERT_TRUE(set);
+  phUseFontSet(commands, text, set);
+  EXPECT_EQ(text.font().get(), set.get());
+  EXPECT_FALSE(text.fallbackFont());
+  EXPECT_FLOAT_EQ(text.fallbackSize(), 1.0f);
+  EXPECT_FLOAT_EQ(text.fallbackOffset(), 0.0f);
+  EXPECT_EQ(drawnBy(text), before) << "looks as it did";
+
+  commands->undo();
+  EXPECT_FALSE(commands->canUndo());
+  EXPECT_EQ(text.font().get(), fonts->font.get());
+  EXPECT_EQ(text.fallbackFont().get(), fonts->fallbackFont.get());
+  EXPECT_FLOAT_EQ(text.fallbackSize(), 0.8f);
+  EXPECT_EQ(drawnBy(text), before);
+  commands->clear();
+  EXPECT_FALSE(phFontSetOf(*scene.rootLayer()));
 }

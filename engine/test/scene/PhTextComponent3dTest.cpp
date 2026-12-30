@@ -4,6 +4,8 @@
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/font/PhFileFontResource.hpp>
+#include <resource/font/PhFontSetResource.hpp>
+#include <resource/font/PhSystemFontResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
@@ -328,4 +330,32 @@ TEST_F(PhTextComponent3dTest, ItsLettersOneByOneAreTheWholeOfIt) {
             letters->shapes[0]);
   text->setText(" \n ");
   EXPECT_FALSE(PhMeshModifierComponent3d::piecesOn(*node));
+}
+
+TEST_F(PhTextComponent3dTest, FollowsTheFontSetItIsIn) {
+  const auto fontOf = [](const char *family) {
+    auto font = std::make_shared<PhSystemFontResource>();
+    font->setFamily(family);
+    font->load();
+    return PhRef<PhFontResource>(font);
+  };
+  const auto latin = fontOf("Arial"), japanese = fontOf("Meiryo");
+  if (!latin->isFaceReady() || !japanese->isFaceReady() ||
+      latin->face()->hasGlyph(U'あ') || !japanese->face()->hasGlyph(U'あ'))
+    GTEST_SKIP() << "none of the fonts this goes by on this computer";
+  const auto set = std::make_shared<PhFontSetResource>();
+  set->setFont(latin);
+  set->setFallbackFont(japanese);
+  text->setText("あ");
+  text->setFont(PhRef<PhFontResource>(set));
+  const auto heightOf = [this] {
+    const PhAABB bounds = drawn()->localBounds();
+    return bounds.max.y() - bounds.min.y();
+  };
+  const float height = heightOf();
+  EXPECT_GT(height, 0.0f);
+  const auto before = drawn();
+  EXPECT_EQ(drawn(), before) << "nothing changed";
+  set->setFallbackSize(0.5f);
+  EXPECT_NEAR(heightOf(), height * 0.5f, height * 0.02f);
 }

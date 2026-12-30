@@ -8,7 +8,6 @@
 #include "os/PhParallel.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhDrawing.hpp"
-#include "render/PhPanelPainter.hpp"
 #include "render/PhShape2d.hpp"
 #include "render/PhTextMaterial2d.hpp"
 #include "resource/font/PhFontResource.hpp"
@@ -264,7 +263,11 @@ struct PhTextLayerComponent::Impl {
   // meanwhile cannot close it under them, and compared, so the text is laid
   // out again in the new one.
   std::shared_ptr<const PhFontFace> laidOutWith;
-  std::shared_ptr<const PhFontFace> fallback; // null for none
+  PhFontChoice laidOutAs; // with that as its face
+  PhFontChoice choice() const {
+    return phFontChoiceOf(font.get(), fallbackFont.get(), fallbackSize,
+                          fallbackOffset);
+  }
   uint64_t fontsRevision = 0; // of those there were for what it has not
   const PhFontFace &faceOf(const PhPositionedGlyph &glyph) const {
     return layout.faceOf(glyph, *laidOutWith);
@@ -755,24 +758,19 @@ float PhTextLayerComponent::fallbackOffset() const {
 bool PhTextLayerComponent::updateLayout() {
   if (!_impl->layoutDirty)
     return true;
-  std::shared_ptr<const PhFontFace> face;
-  if (_impl->font) {
-    _impl->font->load();
-    face = _impl->font->face();
-  } else if (!_impl->text.empty()) {
-    face = PhPanelPainter::systemFace();
-  }
+  if (!_impl->font && _impl->text.empty())
+    return false;
+  for (const PhRef<PhFontResource> &font : {_impl->font, _impl->fallbackFont})
+    if (font)
+      font->load();
+  PhFontChoice choice = _impl->choice();
+  auto face = choice.face;
   if (!face || !face->isReady())
     return false;
-  _impl->fallback.reset();
-  if (_impl->fallbackFont) {
-    _impl->fallbackFont->load();
-    _impl->fallback = _impl->fallbackFont->face();
-  }
   PhTextSettings settings;
-  settings.fallback = _impl->fallback;
-  settings.fallbackSize = _impl->fallbackSize;
-  settings.fallbackOffset = _impl->fallbackOffset;
+  settings.fallback = choice.fallback;
+  settings.fallbackSize = choice.fallbackSize;
+  settings.fallbackOffset = choice.fallbackOffset;
   settings.align = _impl->align;
   settings.lineSpacing = _impl->lineSpacing;
   settings.letterSpacing = _impl->letterSpacing;
@@ -827,6 +825,7 @@ bool PhTextLayerComponent::updateLayout() {
   const float capital = face->glyphMetrics(U'H').bearingY;
   _impl->capHeight = capital > 0.0f ? capital : face->metrics().ascent;
   _impl->laidOutWith = std::move(face);
+  _impl->laidOutAs = std::move(choice);
   _impl->layoutDirty = false;
   updateContentSize();
   syncLayerSize();
@@ -1266,9 +1265,7 @@ void PhTextLayerComponent::onUpdateContent() {
     _impl->dirty = true;
   }
   if (_impl->laidOutWith &&
-      ((_impl->font && _impl->font->face() != _impl->laidOutWith) ||
-       (_impl->fallbackFont &&
-        _impl->fallbackFont->face() != _impl->fallback) ||
+      (_impl->choice() != _impl->laidOutAs ||
        _impl->fontsRevision != PhFontSystem::revision())) {
     _impl->layoutDirty = true;
     _impl->dirty = true;

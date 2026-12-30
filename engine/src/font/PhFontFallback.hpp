@@ -11,3 +11,7 @@
 // fonts are installed (PhFontSystem::revision). Any thread.
 PH_API std::shared_ptr<const PhFontFace> phFaceWith(char32_t letter,
                                                     const PhFontLook &look);
+
+// The face of this computer for what nobody chose a font for: one that has
+// Japanese too, if there is any. Null when it has none. Any thread.
+PH_API std::shared_ptr<const PhFontFace> phUsualFace();

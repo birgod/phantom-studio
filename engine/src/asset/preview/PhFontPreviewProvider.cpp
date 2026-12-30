@@ -10,10 +10,15 @@
 #include "resource/font/PhFontResource.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <string_view>
+#include <vector>
 
 namespace {
 
 constexpr char32_t kSpecimen[] = U"Ag";
+// With another font for the letters the first has not.
+constexpr char32_t kWithFallback[] = U"Aあ";
 constexpr uint8_t kGlyphGray = 230;
 
 void blitCoverage(PhImage &canvas, const PhImage &coverage, int left, int top) {
@@ -39,40 +44,61 @@ void blitCoverage(PhImage &canvas, const PhImage &coverage, int left, int top) {
   }
 }
 
-std::shared_ptr<PhImage> rasterizeSpecimen(const PhFontFace &font, int size) {
-  if (!font.isReady())
+std::shared_ptr<PhImage> rasterizeSpecimen(const PhFontChoice &choice,
+                                           int size) {
+  if (!choice.face || !choice.face->isReady())
     return nullptr;
+  const PhFontFace &font = *choice.face;
+  const bool hasFallback = choice.fallback && !font.hasGlyph(U'あ') &&
+                           choice.fallback->hasGlyph(U'あ');
+  const std::u32string_view letters = hasFallback ? kWithFallback : kSpecimen;
 
   const int em = std::max(8, size * 55 / 100);
-  float advance = 0.0f;
-  for (size_t i = 0; kSpecimen[i]; ++i) {
-    if (!font.hasGlyph(kSpecimen[i]))
+  struct Letter {
+    const PhFontFace *face;
+    int em;
+    float up; // in pixels
+    float advance;
+  };
+  std::vector<Letter> placed;
+  float width = 0.0f;
+  for (size_t i = 0; i < letters.size(); ++i) {
+    const bool isOwn = font.hasGlyph(letters[i]);
+    if (!isOwn && !hasFallback)
       return nullptr;
-    advance += font.glyphMetrics(kSpecimen[i]).advance;
-    if (kSpecimen[i + 1])
-      advance += font.kerning(kSpecimen[i], kSpecimen[i + 1]);
+    Letter letter{&font, em, 0.0f, 0.0f};
+    if (!isOwn)
+      letter = {choice.fallback.get(),
+                std::max(1, static_cast<int>(std::lround(
+                                static_cast<float>(em) * choice.fallbackSize))),
+                choice.fallbackOffset * static_cast<float>(em), 0.0f};
+    letter.advance = letter.face->glyphMetrics(letters[i]).advance *
+                     static_cast<float>(letter.em);
+    if (isOwn && i + 1 < letters.size())
+      letter.advance +=
+          font.kerning(letters[i], letters[i + 1]) * static_cast<float>(em);
+    width += letter.advance;
+    placed.push_back(letter);
   }
 
   const PhFontMetrics &metrics = font.metrics();
   const float textHeight = (metrics.ascent - metrics.descent) * em;
   const float baselineY = (size - textHeight) / 2.0f + metrics.ascent * em;
-  float penX = std::max(0.0f, (size - advance * em) / 2.0f);
+  float penX = std::max(0.0f, (size - width) / 2.0f);
 
   auto canvas = std::make_shared<PhImage>(size, size, PhPixelFormat::RGBA8);
   canvas->fill(0, 0, 0, 0);
-  for (size_t i = 0; kSpecimen[i]; ++i) {
-    const PhGlyphBitmap glyph = font.glyphBitmap(kSpecimen[i], em);
+  for (size_t i = 0; i < letters.size(); ++i) {
+    const Letter &letter = placed[i];
+    const PhGlyphBitmap glyph = letter.face->glyphBitmap(letters[i], letter.em);
     if (glyph.image && glyph.image->isValid())
       blitCoverage(*canvas, *glyph.image,
                    static_cast<int>(penX) + glyph.offsetX,
-                   static_cast<int>(baselineY) - glyph.offsetY);
-    penX += font.glyphMetrics(kSpecimen[i]).advance * em;
-    if (kSpecimen[i + 1])
-      penX += font.kerning(kSpecimen[i], kSpecimen[i + 1]) * em;
+                   static_cast<int>(baselineY - letter.up) - glyph.offsetY);
+    penX += letter.advance;
   }
   return canvas;
 }
-
 } // namespace
 
 std::shared_ptr<PhImage>
@@ -92,5 +118,5 @@ PhFontPreviewProvider::generate(const PhAsset &asset,
   if (!font)
     return nullptr;
   font->load();
-  return rasterizeSpecimen(*font->face(), size);
+  return rasterizeSpecimen(font->choice(), size);
 }
