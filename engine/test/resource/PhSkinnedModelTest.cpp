@@ -718,6 +718,7 @@ TEST(PhSkinnedModel, TheClipsPreviewPlaysItOnTheModel) {
     preview.setTime(0.0);
     again = preview.render(kSize);
   }
+  container.reset();
   PhEngine::instance().finalize();
   if (!start)
     GTEST_SKIP() << "offscreen render unavailable";

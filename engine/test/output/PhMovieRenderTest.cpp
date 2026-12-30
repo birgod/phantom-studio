@@ -957,6 +957,7 @@ TEST_F(PhMovieRenderTest, ACameraHasItsScenesBackgroundOrNone) {
   EXPECT_LT(codec->written.frames.back()[0], 5);
   scenes.unregisterScene(kRoom);
 
+  room.reset();
   TearDown();
   SetUp();
   room = std::make_shared<PhScene3d>();

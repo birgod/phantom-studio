@@ -11,7 +11,10 @@ cbuffer Air : register(b0, space2)
     uint3 cells;
     uint at; // where it begins, in bytes
     float cell;
-    float3 unused;
+    // One by one: Vulkan wants three together to begin at a multiple of 16.
+    float unusedX;
+    float unusedY;
+    float unusedZ;
 };
 
 float3 sideIn(uint3 place)

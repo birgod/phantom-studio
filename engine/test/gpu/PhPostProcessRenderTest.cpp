@@ -229,8 +229,8 @@ TEST_F(PhPostProcessRender, FxaaLeavesFlatAreasUntouched) {
 TEST_F(PhPostProcessRender, FxaaSoftensASilhouetteEdge) {
   // A small quad rotated off-axis, so its edge crosses the pixel grid
   // diagonally and aliases.
-  auto build = [](PhScene3d &scene) {
-    static std::vector<std::shared_ptr<void>> keepAlive;
+  std::vector<std::shared_ptr<void>> keepAlive;
+  auto build = [&keepAlive](PhScene3d &scene) {
     auto quad = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makePlaneGeometry(4.0f, 4.0f));
     keepAlive.push_back(quad);

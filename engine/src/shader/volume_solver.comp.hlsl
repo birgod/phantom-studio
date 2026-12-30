@@ -569,7 +569,10 @@ cbuffer Letting : register(b1, space2)
     float3 inVelocity; // on top of the balls' own
     float inGrip;
     float inHeat; // per second
-    float3 unusedLetting;
+    // One by one: Vulkan wants three together to begin at a multiple of 16.
+    float unusedLettingX;
+    float unusedLettingY;
+    float unusedLettingZ;
 };
 
 SamplerState heldSampler : register(s0, space0);

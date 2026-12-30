@@ -2068,5 +2068,9 @@ TEST(PhModelMaterialImport, PartsLetGoAreReadBackFromTheModelTogether) {
   // Content handed over in code is the mesh's own: nothing reads it back.
   mesh->setMesh(std::make_shared<PhMesh3d>());
   EXPECT_FALSE(mesh->canReleaseContent());
+  mesh.reset();
+  texture.reset();
+  material.reset();
+  model.reset();
   engine.finalize();
 }
