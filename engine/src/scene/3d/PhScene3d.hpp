@@ -292,10 +292,38 @@ public:
   // all but the meshes it goes past -- in document order, those of one node
   // following each other. For what looks for the nearest: gone through one by
   // one, those of a large scene take longer than the few that are hit. With an
-  // `eye` only what shows at its distance from there.
+  // `eye` only what shows at its distance from there; with `onlyMeshes` no more
+  // than the meshes, for what looks for a surface.
   std::vector<PhComponent3d *> alongRay(const PhVector3f &origin,
                                         const PhVector3f &direction,
-                                        const PhVector3f *eye = nullptr) const;
+                                        const PhVector3f *eye = nullptr,
+                                        bool onlyMeshes = false) const;
+
+  // The things within `distance` of a place in the world, nearest first. How
+  // far a node is goes by the box round what is on it -- its mesh, copies,
+  // points or solid; 0 within it -- and by its origin when it has none, unless
+  // a mesh is under it: a group is where its things are, and is not found
+  // itself.
+  //
+  // With a `tag`, what is found is what has it: a node with all that is under
+  // it. Without, each node by itself, and the parts of a model or a prefab as
+  // the node that it is on. `except` is left out, with all under it and what it
+  // is a part of: who looks about does not find itself. Only what is active,
+  // whether seen or not, and nothing that only the editor has.
+  struct Nearby {
+    PhNode3d *node = nullptr;
+    float distance = 0.0f;
+  };
+  std::vector<Nearby> nearby(const PhVector3f &position, float distance,
+                             const std::string &tag = {},
+                             const PhNode3d *except = nullptr) const;
+  std::vector<PhNode3d *> nodesNear(const PhVector3f &position, float distance,
+                                    const std::string &tag = {},
+                                    const PhNode3d *except = nullptr) const;
+  // The first of those, or null; with a distance of 0 however far it is.
+  PhNode3d *nearestNode(const PhVector3f &position, float distance = 0.0f,
+                        const std::string &tag = {},
+                        const PhNode3d *except = nullptr) const;
 
   // Pick a camera visualization or the nearest mesh node under a viewport
   // pixel (origin top-left, logical pixels matching the gizmo/event

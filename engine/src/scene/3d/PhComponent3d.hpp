@@ -371,6 +371,11 @@ public:
   // or a light's map, that has none of it goes without. Nothing (not valid)
   // where there is no telling, and it is drawn always.
   virtual PhAABB drawnBounds() const { return {}; }
+  // Where in the world it is, whether seen or not, for what looks for things
+  // near a place (PhScene3d::nodesNear): not valid while there is nothing of
+  // it. Always nothing at all for what takes up no room -- a light, a script --
+  // or is a PhMeshComponent3d, which is known without.
+  virtual std::optional<PhAABB> extent() const { return std::nullopt; }
   // About how many triangles renderDepth3d draws.
   virtual size_t depthTriangles() const { return 0; }
 

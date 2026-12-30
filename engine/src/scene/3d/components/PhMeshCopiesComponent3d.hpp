@@ -135,6 +135,7 @@ public:
   void renderMotion3d(PhGpuCommandBuffer &commandBuffer,
                       const PhMotionView &view) override;
   PhAABB worldBounds() const override;
+  std::optional<PhAABB> extent() const override;
   void renderGizmo(const PhEditorDrawContext &context) override;
   float pick(const PhPickContext &context) const override;
   // The nearest copy the ray meets, and which it is.

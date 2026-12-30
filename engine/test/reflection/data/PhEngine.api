@@ -6799,6 +6799,18 @@ type Scene3d.NavigatorComponent3d : Component3d
   property unknownCost: float
   property yawGain: float [1/s]
   property yawRate: float [rad/s]
+type Scene3d.NearbyComponent3d : Component3d
+  constructor()
+  method nodes() -> List<Node3d> [reads]
+  property count: int [readonly] [transient]
+  property entered: int [readonly] [transient]
+  property lastEntered: string [readonly] [transient]
+  property lastLeft: string [readonly] [transient]
+  property left: int [readonly] [transient]
+  property nearest: string [readonly] [transient]
+  property nearestDistance: float [m] [readonly] [transient]
+  property radius: float [m]
+  property tag: string
 type Scene3d.Node3d : SceneNode [scriptable]
   constructor()
   constructor(arg0: string)
@@ -7088,6 +7100,8 @@ type Scene3d.Scene3d : Scene
   method createNodeWithComponent(componentTypeName: string, name: string = default) -> Node3d
   method createNodeWithComponentProperties(componentTypeName: string, properties: Map<string, Variant>, name: string = default) -> Node3d
   method describeComponentType(typeName: string) -> Map<string, Variant>
+  method nearestNode(position: Vector3f, distance: float = default, tag: string = default, except: Node3d = default) -> Node3d [reads]
+  method nodesNear(position: Vector3f, distance: float, tag: string = default, except: Node3d = default) -> List<Node3d> [reads]
   method plateOptions() -> string [reads]
   method plateSensorOptions() -> string [reads]
   method runtimeCamera() -> CameraComponent3d

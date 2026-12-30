@@ -67,6 +67,7 @@ public:
   void renderDepth3d(const PhDepthRender3dContext &context) override;
   uint64_t depthSignature() const override;
   PhAABB worldBounds() const override;
+  std::optional<PhAABB> extent() const override;
   float pick(const PhPickContext &context) const override;
   bool pickRect(const PhRectPickContext &context) const override;
 

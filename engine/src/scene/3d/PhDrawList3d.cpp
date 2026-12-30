@@ -4,6 +4,7 @@
 #include "core/PhObjectChanges.hpp"
 #include "core/PhRef.hpp"
 #include "core/PhViewOccluders.hpp"
+#include "math/PhBoxTree.hpp"
 #include "math/PhMatrix.hpp"
 #include "math/PhViewSides.hpp"
 #include "render/PhMeshDepth.hpp"
@@ -18,6 +19,7 @@
 #include "scene/3d/components/PhVisibleRangeComponent3d.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -67,6 +69,7 @@ struct Node {
   uint32_t firstMesh = 0, endMesh = 0;
   uint32_t range = kNone;
   bool isStep = false;
+  bool isEditorOnly = false;
   PhMatrix4f world;
 };
 
@@ -168,6 +171,25 @@ struct PhDrawList3d::Impl {
   std::vector<uint32_t> found; // by place in `drawn`
   std::vector<std::pair<float, uint32_t>> byDistance; // of those
 
+  // The nodes in a tree, by place in `nodes`, for what looks for some of them
+  // only: made once something does. The box of one is round its meshes that are
+  // known, or where it is when there is no mesh on it or under it; it has none
+  // when only those under it have.
+  bool isTreeMade = false;
+  PhBoxTree tree;
+  std::vector<PhAABB> boxes;
+  std::vector<char> isMoved;
+  std::vector<uint32_t> moved;
+  // Those a ray is to be tried on whatever their box, in order: with a mesh
+  // that is not known, or is hit from beside it; and with anything but meshes.
+  std::vector<uint32_t> rayMeshes, rayOthers;
+  // And those that are to be asked how large they are.
+  struct Extent {
+    uint32_t node = 0;
+    std::vector<uint32_t> of; // by place in `drawn`
+  };
+  std::vector<Extent> extents;
+
   // ---------------------------------------------------------------------------
 
   void takeLook(Drawn &each) {
@@ -267,6 +289,7 @@ struct PhDrawList3d::Impl {
       own.node = &node;
       own.range = range;
       own.world = node.worldMatrix();
+      own.isEditorOnly = isEditorOnly;
       own.isStep = !isJust<PhNode3d>(node);
       own.firstDrawn = static_cast<uint32_t>(drawn.size());
       own.firstMesh = static_cast<uint32_t>(meshes.size());
@@ -315,6 +338,7 @@ struct PhDrawList3d::Impl {
     places.clear();
     nodesOf.clear();
     isBoundsMade = false;
+    isTreeMade = false;
     auto does = std::make_shared<std::vector<Step>>();
     if (auto *root = const_cast<PhNode3d *>(scene.rootNode());
         root && root->isActiveInHierarchy())
@@ -328,6 +352,8 @@ struct PhDrawList3d::Impl {
 
   void lookOn(uint32_t at) {
     const Node &node = nodes[at];
+    if (isTreeMade && !std::exchange(isMoved[at], 1))
+      moved.push_back(at);
     for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i)
       look(drawn[i], at);
     for (uint32_t i = node.firstMesh; i < node.endMesh; ++i)
@@ -402,6 +428,101 @@ struct PhDrawList3d::Impl {
       if (isJust<PhMeshComponent3d>(*meshes[i].component))
         places.push_back({meshes[i].component->serial(), i, Place::OfMesh});
     std::ranges::sort(places, {}, &Place::serial);
+  }
+
+  // ---------------------------------------------------------------------------
+
+  static void take(PhAABB &box, const PhAABB &other) {
+    if (!other.isValid())
+      return;
+    box.expand(other.min);
+    box.expand(other.max);
+  }
+
+  static bool isFinite(const PhAABB &box) {
+    return !box.isValid() ||
+           (box.min.toEigen().allFinite() && box.max.toEigen().allFinite());
+  }
+
+  bool isTriedAlways(const Node &node) const {
+    for (uint32_t i = node.firstMesh; i < node.endMesh; ++i)
+      if (const Mesh &each = meshes[i];
+          !each.isKnown || each.isLines || !isFinite(each.bounds))
+        return true;
+    return false;
+  }
+
+  PhAABB placeOf(uint32_t at) const {
+    PhAABB box;
+    const PhMatrix4f &world = nodes[at].world;
+    if (nodes[nodes[at].end - 1].endMesh == nodes[at].endMesh)
+      box.expand(PhVector3f(world(0, 3), world(1, 3), world(2, 3)));
+    return box;
+  }
+  PhAABB meshesOn(uint32_t at) const {
+    PhAABB box;
+    for (uint32_t i = nodes[at].firstMesh; i < nodes[at].endMesh; ++i)
+      take(box, meshes[i].bounds);
+    return box;
+  }
+  PhAABB boxOf(uint32_t at) const {
+    PhAABB box = meshesOn(at);
+    if (!box.isValid())
+      box = placeOf(at);
+    return isFinite(box) ? box : PhAABB{};
+  }
+
+  void makeTree() {
+    boxes.resize(nodes.size());
+    isMoved.assign(nodes.size(), 0);
+    moved.clear();
+    rayMeshes.clear();
+    rayOthers.clear();
+    extents.clear();
+    for (uint32_t at = 0; at < nodes.size(); ++at) {
+      const Node &node = nodes[at];
+      boxes[at] = boxOf(at);
+      if (isTriedAlways(node))
+        rayMeshes.push_back(at);
+      Extent extent{at, {}};
+      bool isAnyUnknown = false, isAnyOther = false;
+      for (uint32_t i = node.firstMesh; i < node.endMesh; ++i)
+        isAnyUnknown = isAnyUnknown || !meshes[i].isKnown;
+      for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i) {
+        const Drawn &each = drawn[i];
+        if (each.isKnown ||
+            dynamic_cast<const PhMeshComponent3d *>(each.component))
+          continue;
+        isAnyOther = true;
+        if (each.component->extent())
+          extent.of.push_back(i);
+      }
+      if (isAnyOther)
+        rayOthers.push_back(at);
+      if (isAnyUnknown || !extent.of.empty())
+        extents.push_back(std::move(extent));
+    }
+    tree.build(boxes);
+    isTreeMade = true;
+  }
+
+  // After follow().
+  void followTree() {
+    if (isTreeMade) {
+      for (const uint32_t at : moved) {
+        isMoved[at] = 0;
+        boxes[at] = boxOf(at);
+        // Another list of those, which seldom is.
+        if (isTriedAlways(nodes[at]) !=
+            std::ranges::binary_search(rayMeshes, at))
+          isTreeMade = false;
+      }
+      if (isTreeMade)
+        tree.move(moved, boxes);
+      moved.clear();
+    }
+    if (!isTreeMade)
+      makeTree();
   }
 
   // Brings all of it up to now.
@@ -686,28 +807,31 @@ PhAABB PhDrawList3d::meshBounds(const PhScene3d &scene,
 std::vector<PhComponent3d *> PhDrawList3d::along(const PhScene3d &scene,
                                                  const PhVector3f &origin,
                                                  const PhVector3f &direction,
-                                                 const PhVector3f *eye) {
+                                                 const PhVector3f *eye,
+                                                 bool onlyMeshes) {
   const std::lock_guard lock(_impl->mutex);
   _impl->follow(scene);
+  _impl->followTree();
   _impl->lookFrom(eye);
   const auto mayHit = [&](const Mesh &each) {
     if (!each.isKnown || each.isLines)
       return true;
-    if (!each.bounds.isValid())
-      return false;
     // The mesh itself is asked in its own coordinates, rounded otherwise.
-    const float slack =
-        1e-5f * std::max({origin.cwiseAbs().maxCoeff(),
-                          each.bounds.min.cwiseAbs().maxCoeff(),
-                          each.bounds.max.cwiseAbs().maxCoeff()});
-    PhAABB box = each.bounds;
-    box.min = box.min - PhVector3f(slack, slack, slack);
-    box.max = box.max + PhVector3f(slack, slack, slack);
-    float at = 0.0f;
-    return box.intersectRay(origin, direction, at);
+    return each.bounds.isValid() &&
+           PhBoxTree::meets(each.bounds, origin, direction);
   };
+  std::vector<uint32_t> tried = _impl->rayMeshes;
+  if (!onlyMeshes)
+    tried.insert(tried.end(), _impl->rayOthers.begin(), _impl->rayOthers.end());
+  _impl->tree.alongRay(origin, direction,
+                       [&](uint32_t at) { tried.push_back(at); });
+  std::ranges::sort(tried); // as in the scene
+  const auto twice = std::ranges::unique(tried);
+  tried.erase(twice.begin(), twice.end());
+
   std::vector<PhComponent3d *> all;
-  for (const Node &node : _impl->nodes) {
+  for (const uint32_t at : tried) {
+    const Node &node = _impl->nodes[at];
     if (!_impl->shows(node.range))
       continue;
     const size_t first = all.size();
@@ -715,6 +839,8 @@ std::vector<PhComponent3d *> PhDrawList3d::along(const PhScene3d &scene,
       if (const Mesh &each = _impl->meshes[i]; mayHit(each))
         all.push_back(const_cast<PhMeshComponent3d *>(each.component));
     const size_t others = all.size();
+    if (onlyMeshes)
+      continue;
     for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i)
       if (const Drawn &each = _impl->drawn[i];
           !each.isKnown &&
@@ -726,6 +852,104 @@ std::vector<PhComponent3d *> PhDrawList3d::along(const PhScene3d &scene,
                           return node.node->getComponentIndex(each);
                         });
   }
+  return all;
+}
+
+std::vector<PhDrawList3d::Nearby> PhDrawList3d::nearby(const PhScene3d &scene,
+                                                       const Search &search) {
+  std::vector<Nearby> all;
+  if (!search.from.toEigen().allFinite() || !(search.distance >= 0.0f))
+    return all;
+  const std::lock_guard lock(_impl->mutex);
+  _impl->follow(scene);
+  _impl->followTree();
+
+  // What a node is found as: the thing it is a part of.
+  const auto thingOf = [&](uint32_t at) -> PhNode3d * {
+    if (at == 0 || _impl->nodes[at].isEditorOnly)
+      return nullptr;
+    PhNode3d *const node = _impl->nodes[at].node;
+    if (search.except)
+      for (const PhNode3d *each = node; each; each = each->parent())
+        if (each == search.except)
+          return nullptr;
+    PhNode3d *thing = node;
+    if (search.tag.empty())
+      thing = phPickedAs(node);
+    else
+      while (thing && thing->tag() != search.tag)
+        thing = thing->parent();
+    // Nor one that the one left out is a part of.
+    for (const PhNode3d *each = search.except; each; each = each->parent())
+      if (each == thing)
+        return nullptr;
+    return thing && thing->parent() ? thing : nullptr;
+  };
+
+  struct Found {
+    float distance;
+    uint32_t at; // the first of its parts that is so near
+    PhNode3d *thing;
+  };
+  std::vector<Found> found; // each thing once
+  std::unordered_map<const PhNode3d *, size_t> placeOf;
+  float reach = search.distance;
+  const auto consider = [&](uint32_t at, const PhAABB &box) {
+    const float distance =
+        std::sqrt(PhBoxTree::squaredDistance(box, search.from));
+    if (!(distance <= reach))
+      return;
+    PhNode3d *thing = thingOf(at);
+    if (!thing)
+      return;
+    const Found now{distance, at, thing};
+    const auto isBefore = [](const Found &a, const Found &b) {
+      return std::pair(a.distance, a.at) < std::pair(b.distance, b.at);
+    };
+    if (search.onlyNearest) {
+      if (found.empty())
+        found.push_back(now);
+      else if (isBefore(now, found.front()))
+        found.front() = now;
+      reach = found.front().distance;
+      return;
+    }
+    const auto [place, isNew] = placeOf.try_emplace(thing, found.size());
+    if (isNew)
+      found.push_back(now);
+    else if (isBefore(now, found[place->second]))
+      found[place->second] = now;
+  };
+
+  for (const Impl::Extent &each : _impl->extents) {
+    PhAABB box = _impl->meshesOn(each.node);
+    const Node &node = _impl->nodes[each.node];
+    for (uint32_t i = node.firstMesh; i < node.endMesh; ++i)
+      if (const Mesh &mesh = _impl->meshes[i]; !mesh.isKnown)
+        if (const PhMesh3dResource *drawn = mesh.component->renderMesh())
+          Impl::take(box, drawn->localBounds().transformed(node.world));
+    for (const uint32_t i : each.of)
+      if (const auto extent = _impl->drawn[i].component->extent())
+        Impl::take(box, *extent);
+    if (!box.isValid())
+      box = _impl->placeOf(each.node);
+    if (box.isValid() && Impl::isFinite(box))
+      consider(each.node, box);
+  }
+  _impl->tree.around(search.from, reach, [&](uint32_t at) {
+    // Those above have been asked, and are more than what is known of them.
+    if (!std::ranges::binary_search(_impl->extents, at, {},
+                                    &Impl::Extent::node))
+      consider(at, _impl->boxes[at]);
+    return reach;
+  });
+
+  std::ranges::sort(found, {}, [](const Found &each) {
+    return std::pair(each.distance, each.at);
+  });
+  all.reserve(found.size());
+  for (const Found &each : found)
+    all.push_back({each.thing, each.distance});
   return all;
 }
 

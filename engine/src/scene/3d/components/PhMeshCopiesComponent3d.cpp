@@ -1248,6 +1248,10 @@ void PhMeshCopiesComponent3d::renderMotion3d(PhGpuCommandBuffer &commandBuffer,
                        each.copies.placements(), each.motion);
 }
 
+std::optional<PhAABB> PhMeshCopiesComponent3d::extent() const {
+  return _impl->isAnyPlaced() ? _impl->bounds : PhAABB();
+}
+
 PhAABB PhMeshCopiesComponent3d::worldBounds() const {
   if (!_impl->castShadows || !_impl->isAnyPlaced())
     return {};

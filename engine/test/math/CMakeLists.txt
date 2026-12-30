@@ -110,3 +110,15 @@ set_target_properties(PhViewSidesTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhViewSidesTest)
+
+add_executable(PhBoxTreeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhBoxTreeTest.cpp)
+
+target_link_libraries(PhBoxTreeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhBoxTreeTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhBoxTreeTest)

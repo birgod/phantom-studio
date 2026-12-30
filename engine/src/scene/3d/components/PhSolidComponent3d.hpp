@@ -101,6 +101,7 @@ public:
                       const PhMotionView &view) override;
   uint64_t depthSignature() const override;
   PhAABB worldBounds() const override;
+  std::optional<PhAABB> extent() const override { return worldBox(); }
   void renderGizmo(const PhEditorDrawContext &context) override;
   float pick(const PhPickContext &context) const override;
   bool pickRect(const PhRectPickContext &context) const override;

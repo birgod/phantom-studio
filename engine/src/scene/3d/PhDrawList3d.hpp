@@ -6,8 +6,10 @@
 #include "scene/3d/PhPlacedMesh3d.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <span>
+#include <string_view>
 #include <vector>
 
 class PhComponent3d;
@@ -91,11 +93,27 @@ public:
                     std::vector<const PhComponent3d *> &asked);
 
   // All that a ray may hit, or that is picked in another way: what is left out
-  // are the meshes it goes past, and what draws them. `eye` as of Wanted.
+  // are the meshes it goes past, and what draws them. `eye` as of Wanted. With
+  // `onlyMeshes` none but those of the nodes that have a mesh it may hit.
   std::vector<PhComponent3d *> along(const PhScene3d &scene,
                                      const PhVector3f &origin,
                                      const PhVector3f &direction,
-                                     const PhVector3f *eye = nullptr);
+                                     const PhVector3f *eye = nullptr,
+                                     bool onlyMeshes = false);
+
+  // Things near a place, as of PhScene3d::nodesNear.
+  struct Nearby {
+    PhNode3d *node = nullptr;
+    float distance = 0.0f;
+  };
+  struct Search {
+    PhVector3f from = PhVector3f::Zero();
+    float distance = std::numeric_limits<float>::infinity();
+    std::string_view tag;
+    const PhNode3d *except = nullptr;
+    bool onlyNearest = false;
+  };
+  std::vector<Nearby> nearby(const PhScene3d &scene, const Search &search);
 
   // All but the meshes that are known, which have no gizmo and do nothing of
   // their own as a step goes by. `eye` as of Wanted; those on one of `always`

@@ -193,11 +193,14 @@ uint64_t PhPointCloudRendererComponent3d::depthSignature() const {
 }
 
 PhAABB PhPointCloudRendererComponent3d::worldBounds() const {
+  return _impl->castShadows ? *extent() : PhAABB();
+}
+
+std::optional<PhAABB> PhPointCloudRendererComponent3d::extent() const {
   const auto *resource = _impl->pointCloud.get();
-  return resource && _impl->castShadows
-             ? PhPointCloudDraw3d::worldBounds(*resource, modelOf(*this),
-                                               _impl->style())
-             : PhAABB();
+  return resource ? PhPointCloudDraw3d::worldBounds(*resource, modelOf(*this),
+                                                    _impl->style())
+                  : PhAABB();
 }
 
 float PhPointCloudRendererComponent3d::pick(

@@ -489,8 +489,47 @@ template <typename Is> bool isUnder(const PhNode3d *node, const Is &is) {
 
 std::vector<PhComponent3d *> PhScene3d::alongRay(const PhVector3f &origin,
                                                  const PhVector3f &direction,
-                                                 const PhVector3f *eye) const {
-  return _impl->drawList.along(*this, origin, direction, eye);
+                                                 const PhVector3f *eye,
+                                                 bool onlyMeshes) const {
+  return _impl->drawList.along(*this, origin, direction, eye, onlyMeshes);
+}
+
+std::vector<PhScene3d::Nearby> PhScene3d::nearby(const PhVector3f &position,
+                                                 float distance,
+                                                 const std::string &tag,
+                                                 const PhNode3d *except) const {
+  std::vector<Nearby> all;
+  for (const PhDrawList3d::Nearby &each :
+       _impl->drawList.nearby(*this, {.from = position,
+                                      .distance = distance,
+                                      .tag = tag,
+                                      .except = except}))
+    all.push_back({each.node, each.distance});
+  return all;
+}
+
+std::vector<PhNode3d *> PhScene3d::nodesNear(const PhVector3f &position,
+                                             float distance,
+                                             const std::string &tag,
+                                             const PhNode3d *except) const {
+  std::vector<PhNode3d *> nodes;
+  for (const Nearby &each : nearby(position, distance, tag, except))
+    nodes.push_back(each.node);
+  return nodes;
+}
+
+PhNode3d *PhScene3d::nearestNode(const PhVector3f &position, float distance,
+                                 const std::string &tag,
+                                 const PhNode3d *except) const {
+  const auto nearest = _impl->drawList.nearby(
+      *this,
+      {.from = position,
+       .distance =
+           distance > 0.0f ? distance : std::numeric_limits<float>::infinity(),
+       .tag = tag,
+       .except = except,
+       .onlyNearest = true});
+  return nearest.empty() ? nullptr : nearest.front().node;
 }
 
 PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
@@ -583,7 +622,8 @@ PhVector3f PhScene3d::placementPoint(float screenX, float screenY,
   // The nearest solid surface. Lines (grids, wire overlays) are picked with a
   // screen tolerance, so a hit on one is not a point on anything.
   float bestT = std::numeric_limits<float>::max();
-  for (PhComponent3d *component : alongRay(ctx.rayOrigin, ctx.rayDirection)) {
+  for (PhComponent3d *component :
+       alongRay(ctx.rayOrigin, ctx.rayDirection, nullptr, true)) {
     const auto *mesh = dynamic_cast<const PhMeshComponent3d *>(component);
     // An excluded node takes what is under it along: a thing being placed
     // (a drop preview) must not land on itself.
@@ -619,7 +659,8 @@ PhScene3d::RayHit PhScene3d::castRay(const PhVector3f &origin,
   ctx.rayOrigin = origin;
   ctx.rayDirection = direction.normalized();
   float bestT = maxDistance;
-  for (PhComponent3d *component : alongRay(ctx.rayOrigin, ctx.rayDirection)) {
+  for (PhComponent3d *component :
+       alongRay(ctx.rayOrigin, ctx.rayDirection, nullptr, true)) {
     const auto *mesh = dynamic_cast<const PhMeshComponent3d *>(component);
     if (!mesh || (skip && isUnder(component->node(), [&](const PhNode3d &node) {
                     return &node == skip;
@@ -796,6 +837,23 @@ PH_REGISTRATION {
       .defaults({std::string()})
       .method("describeComponentType", &PhScene3d::describeComponentType)
       .params({"typeName"})
+      .method("nodesNear", &PhScene3d::nodesNear)
+      .params({"position", "distance", "tag", "except"})
+      .defaults({std::string(), static_cast<PhNode3d *>(nullptr)})
+      .meta(PhMeta::ReadOnly)
+      .meta(PhMeta::Description,
+            "The nodes within a distance of a place, in metres, nearest first: "
+            "by the box round what is on each, or by its origin when it has "
+            "nothing. With a tag, those that have it, each with all that is "
+            "under it. Except leaves out a node and what it is a part of: the "
+            "one that looks about.")
+      .method("nearestNode", &PhScene3d::nearestNode)
+      .params({"position", "distance", "tag", "except"})
+      .defaults({0.0f, std::string(), static_cast<PhNode3d *>(nullptr)})
+      .meta(PhMeta::ReadOnly)
+      .meta(PhMeta::Description,
+            "The nearest of the nodes that nodesNear finds, or null; with a "
+            "distance of 0 however far it is.")
       .method("setRuntimeCamera", &PhScene3d::setRuntimeCamera)
       .params({"camera"})
       .method<PhCameraComponent3d *()>("runtimeCamera",
