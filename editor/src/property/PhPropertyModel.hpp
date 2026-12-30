@@ -464,6 +464,9 @@ public:
   // A command the component's type offers (PhMeta::ComponentCommands), built
   // from it alone, here and on the same type of every other selected node.
   void setComponentCommand(int index, const std::string &command);
+  // Asks for a name, keeps the fonts of the text at `index` under it as an
+  // asset, and has that text and its counterparts be set in this one.
+  void saveFontSet(int index);
   // A copy right after it, on the active node.
   Q_INVOKABLE void duplicateComponent(int index);
   // Reorders the active node: the component at `index` goes in front of the

@@ -24,6 +24,7 @@
 #include <asset/PhAssetMeta.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <asset/PhAssetTypeDesc.hpp>
+#include <asset/PhFontAssets.hpp>
 #include <asset/preview/PhPreviewServer.hpp>
 #include <audio/PhAudioPlayer.hpp>
 #include <audio/dsp/PhAudioFilter.hpp>
@@ -36,6 +37,7 @@
 #include <command/component/PhMoveComponentCommand.hpp>
 #include <command/component/PhRemoveComponentCommand.hpp>
 #include <command/graph/PhPropertyPinCommand.hpp>
+#include <command/property/PhFontSetEdits.hpp>
 #include <command/property/PhSetExpressionCommand.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhDateTime.hpp>
@@ -7167,6 +7169,59 @@ void PhPropertyModel::setComponentCommand(int index,
       });
 }
 
+void PhPropertyModel::saveFontSet(int index) {
+  // As they are now: the dialog is there for a while.
+  const std::string sceneId = _sceneId, nodeId = _nodeId;
+  const std::vector<std::string> others = _selectionOthers;
+  auto runtime = runtimeForSceneId(sceneId);
+  if (nodeId.empty() || !runtime)
+    return;
+  std::optional<PhFontSet> fonts;
+  runtime->runTaskSync(
+      [&fonts, &nodeId, index](PhScene &scene) {
+        if (auto *text = componentAt(
+                findSceneNodeById<PhSceneNode>(scene, nodeId), index))
+          fonts = phFontSetOf(*text);
+      },
+      PhSceneRuntime::Publish::WithNextStep);
+  if (!fonts)
+    return;
+  *fonts = PhFontSetResource::unfolded(std::move(*fonts));
+  QStringList names;
+  for (const PhRef<PhFontResource> &font : {fonts->font, fonts->fallbackFont})
+    if (font && !font->name().empty())
+      names << QString::fromStdString(font->name());
+  const QString path = phCreateAskedAsset(QStringLiteral("FontSetResource"),
+                                          names.join(QStringLiteral(" + ")));
+  if (path.isEmpty())
+    return;
+  const auto set =
+      phKeepFontSet(PhEditor::engine().getSubsystem<PhAssetServer>(),
+                    path.toStdString(), std::move(*fonts));
+  if (!set) {
+    PhEditor::instance().warn(
+        tr("Save as Font Set"),
+        tr("Could not save it:\n%1").arg(QDir::toNativeSeparators(path)));
+    return;
+  }
+  auto *commandServer = _cs;
+  postSceneMutationTask(
+      sceneId,
+      [nodeId, index, set, others, commandServer](PhScene &scene) {
+        PhObject *active =
+            componentAt(findSceneNodeById<PhSceneNode>(scene, nodeId), index);
+        if (!active)
+          return;
+        std::vector<PhObject *> texts{active};
+        for (auto *other : counterparts(scene, active, others, "font"))
+          texts.push_back(other);
+        PhCommandGroupScope group(commandServer, texts.size(), "Use font set");
+        for (PhObject *text : texts)
+          phUseFontSet(commandServer, *text, set);
+      },
+      [this] { refreshComponents(); });
+}
+
 void PhPropertyModel::pasteComponentValues(int index) {
   setComponentValues(index,
                      [copy = clipboardText().toStdString()](
@@ -7323,6 +7378,15 @@ void PhPropertyModel::showComponentMenu(int index) {
 
   add(tr("Reset"), !locked && card.value("canReset").toBool(),
       [this, index] { resetComponent(index); });
+  if (const PhTypeInfo *type = PhTypeRegistry::findType(typeName.toStdString());
+      type && phHasFontSet(*type)) {
+    menu->addSeparator();
+    add(
+        tr("Save as Font Set..."), !locked,
+        [this, index] { saveFontSet(index); },
+        tr("Keeps its fonts under a name, which other texts can then choose as "
+           "their font"));
+  }
   // What the type says can be done to one of it (PhMeta::ComponentCommands).
   if (const PhTypeInfo *type = PhTypeRegistry::findType(typeName.toStdString());
       type && !type->meta(PhMeta::ComponentCommands).empty()) {
