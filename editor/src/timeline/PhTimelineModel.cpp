@@ -1768,35 +1768,35 @@ void PhTimelineModel::putMotion(const QString &motion,
 
 namespace {
 
-// Those of a motion somebody makes: of one node, and of what is on it that such
-// a motion has. No node when they are of anything else.
+// Those of a motion somebody makes: of nodes, and of what is on them that such
+// a motion has. None when any is of something else.
 struct KeysOfNode {
-  PhObject *node = nullptr;
+  PhObject *node;
+  PhKeyEdits::Keys all;
   PhKeyEdits::Keys own; // of the node itself
 };
-KeysOfNode keysOfNode(PhScene &scene, const PhTimeline &timeline,
-                      const PhKeyEdits::Keys &keys) {
-  KeysOfNode found;
+std::vector<KeysOfNode> keysByNode(PhScene &scene, const PhTimeline &timeline,
+                                   const PhKeyEdits::Keys &keys) {
+  std::vector<KeysOfNode> found;
   for (const PhKeyEdits::Key &key : keys) {
     if (key.track < 0 ||
         key.track >= static_cast<int>(timeline.tracks().size()))
       return {};
     PhObject *object = targetOf(
         scene, timeline.tracks()[static_cast<size_t>(key.track)].target);
-    if (!object)
+    PhObject *node = object ? nodeOf(object) : nullptr;
+    if (!node || (node != object && !PhOwnParts::isOne(*object) &&
+                  !PhShapeMotions::isDrawing(*object, key.path)))
       return {};
-    PhObject *node = nodeOf(object);
-    if ((node != object && !PhOwnParts::isOne(*object) &&
-         !PhShapeMotions::isDrawing(*object, key.path)) ||
-        (found.node && node != found.node))
-      return {};
-    found.node = node;
+    auto it = std::ranges::find(found, node, &KeysOfNode::node);
+    if (it == found.end())
+      it = found.insert(it, {node, {}, {}});
+    it->all.push_back(key);
     if (node == object)
-      found.own.push_back(key);
+      it->own.push_back(key);
   }
   return found;
 }
-
 } // namespace
 
 void PhTimelineModel::putOwnMotion(const QString &motion,
@@ -1815,18 +1815,26 @@ void PhTimelineModel::putOwnMotion(const QString &motion,
 
 bool PhTimelineModel::saveMotion(const QVariantList &keys, const QString &name,
                                  bool comesTo) {
+  return saveKeys(keys, name, comesTo);
+}
+bool PhTimelineModel::saveMotion(const QVariantList &keys,
+                                 const QString &name) {
+  return saveKeys(keys, name, std::nullopt);
+}
+
+bool PhTimelineModel::saveKeys(const QVariantList &keys, const QString &name,
+                               std::optional<bool> comesTo) {
   std::optional<PhOwnMotions::Motion> motion;
   if (auto rt = runtime())
     rt->runTaskSync([&](PhScene &scene) {
       PhObject *owner = findOwner(scene, _selected);
       const PhTimeline timeline = owner ? timelineOf(owner) : PhTimeline();
-      if (keysOfNode(scene, timeline, keysOf(keys)).node)
+      if (!keysByNode(scene, timeline, keysOf(keys)).empty())
         motion = PhOwnMotions::made(
-            timeline, keysOf(keys), comesTo, [&](const std::string &target) {
-              return dynamic_cast<PhComponent *>(targetOf(scene, target));
-            });
+            timeline, keysOf(keys), comesTo,
+            [&](const std::string &target) { return targetOf(scene, target); });
     });
-  std::string error = "The keys are no motion of one object";
+  std::string error = "The keys are no motion of objects";
   if (motion && !PhOwnMotions::save(*motion, name.toStdString(), error).empty())
     return true;
   PH_LOG_ERROR("{}", error);
@@ -1834,31 +1842,32 @@ bool PhTimelineModel::saveMotion(const QVariantList &keys, const QString &name,
 }
 
 void PhTimelineModel::askToSaveMotion(const QVariantList &keys) {
-  bool hasSides = false, comesTo = false;
+  bool hasSides = false;
+  std::optional<bool> comesTo;
   if (auto rt = runtime())
     rt->runTaskSync([&](PhScene &scene) {
       PhObject *owner = findOwner(scene, _selected);
       const PhTimeline timeline = owner ? timelineOf(owner) : PhTimeline();
-      const auto [node, own] = keysOfNode(scene, timeline, keysOf(keys));
-      if (node) {
-        hasSides = PhOwnMotions::hasSides(timeline, own);
-        comesTo = PhOwnMotions::comesTo(timeline, own,
-                                        PhMotionPresets::subjectOf(*node));
+      const auto nodes = keysByNode(scene, timeline, keysOf(keys));
+      for (const auto &[node, all, own] : nodes) {
+        const bool isOpen = PhOwnMotions::hasSides(timeline, own);
         const auto drawing = PhShapeMotions::sideOf(
-            timeline, keysOf(keys), [&](const std::string &target) {
+            timeline, all, [&](const std::string &target) {
               return dynamic_cast<PhComponent *>(targetOf(scene, target));
             });
+        hasSides = hasSides || isOpen || (drawing && !drawing->isKnown);
         // What moves by itself is likely to go where the lines do.
-        if (drawing && !hasSides) {
-          hasSides = !drawing->isKnown;
-          comesTo = drawing->comes;
-        }
+        if (nodes.size() == 1)
+          comesTo = drawing && !isOpen
+                        ? drawing->comes
+                        : PhOwnMotions::comesTo(
+                              timeline, own, PhMotionPresets::subjectOf(*node));
       }
     });
   auto *parent = qobject_cast<QWidget *>(QObject::parent());
   PhSaveMotionDialog dialog(hasSides, comesTo, parent);
   if (dialog.exec() == QDialog::Accepted &&
-      !saveMotion(keys, dialog.name(), dialog.comesTo()))
+      !saveKeys(keys, dialog.name(), dialog.comesTo()))
     QMessageBox::warning(parent, tr("Save as Motion"),
                          tr("%1 could not be saved").arg(dialog.name()));
 }
@@ -1876,12 +1885,14 @@ void PhTimelineModel::addOwnMotionActions(QMenu &menu,
   std::set<std::string> fitting;
   if (auto rt = runtime())
     rt->runTaskSync([&](PhScene &scene) {
+      std::vector<PhObject *> objects;
+      for (const QString &id : objectIds)
+        if (PhObject *obj = scene.findObjectById(id.toStdString()))
+          objects.push_back(obj);
       for (const auto &motion : all)
-        if (const auto read = PhOwnMotions::read(motion.id))
-          for (const QString &id : objectIds)
-            if (PhObject *obj = scene.findObjectById(id.toStdString());
-                obj && PhOwnMotions::takes(*read, *obj))
-              fitting.insert(motion.id);
+        if (const auto read = PhOwnMotions::read(motion.id);
+            read && PhOwnMotions::takes(*read, objects))
+          fitting.insert(motion.id);
     });
   // A name is no mnemonic.
   const auto shown = [](const std::string &name) {
@@ -3020,15 +3031,15 @@ void PhTimelineModel::showKeyMenu(const QVariantList &keys) {
       ->setShortcut(QKeySequence::Cut);
   menu->addAction(tr("Copy"), this, [this, keys] { copyKeys(keys); })
       ->setShortcut(QKeySequence::Copy);
-  bool isOfOne = false;
+  bool isMotion = false;
   if (auto rt = runtime())
     rt->runTaskSync([&](PhScene &scene) {
       if (PhObject *owner = findOwner(scene, _selected))
-        isOfOne = keysOfNode(scene, timelineOf(owner), all).node;
+        isMotion = !keysByNode(scene, timelineOf(owner), all).empty();
     });
   menu->addAction(tr("Save as Motion..."), this,
                   [this, keys] { askToSaveMotion(keys); })
-      ->setEnabled(isOfOne && all.size() > 1);
+      ->setEnabled(isMotion && all.size() > 1);
   QAction *del =
       menu->addAction(shown.size() > 1 ? tr("Delete %1 Keys").arg(shown.size())
                                        : tr("Delete Key"),

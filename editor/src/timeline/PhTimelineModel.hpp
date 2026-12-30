@@ -280,11 +280,12 @@ public:
   // The same with one somebody saved (PhOwnMotions), by its file.
   Q_INVOKABLE void putOwnMotion(const QString &motion,
                                 const QStringList &objectIds, int track = -1);
-  // Saves keys of one node, and of the Text Animators, Wipes and Shines on it,
-  // as such a motion: `comesTo` how that is by itself, or starting from it,
-  // where they do not say that. False when they are none.
+  // Saves keys of nodes, and of what is on them that moves them, as such a
+  // motion: `comesTo` how that is by itself, or starting from it, where they do
+  // not say that, or else as is likely for each. False when they are none.
   Q_INVOKABLE bool saveMotion(const QVariantList &keys, const QString &name,
                               bool comesTo);
+  Q_INVOKABLE bool saveMotion(const QVariantList &keys, const QString &name);
   // Takes one that has them noticed off again, where the playhead is in it.
   Q_INVOKABLE void takeOffMotion(const QString &motion,
                                  const QStringList &objectIds, int track = -1);
@@ -430,6 +431,8 @@ private:
   void addPasteAction(QMenu &menu, int track, const QString &path);
 
   void askToSaveMotion(const QVariantList &keys);
+  bool saveKeys(const QVariantList &keys, const QString &name,
+                std::optional<bool> comesTo);
   // Those somebody saved.
   void addOwnMotionActions(QMenu &menu, const QStringList &objectIds,
                            int track);

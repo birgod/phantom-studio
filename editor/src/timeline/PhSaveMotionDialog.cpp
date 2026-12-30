@@ -9,15 +9,18 @@
 #include <QLineEdit>
 #include <QPushButton>
 
-PhSaveMotionDialog::PhSaveMotionDialog(bool hasSides, bool comesTo,
+PhSaveMotionDialog::PhSaveMotionDialog(bool hasSides,
+                                       std::optional<bool> comesTo,
                                        QWidget *parent)
     : QDialog(parent), _name(new QLineEdit), _side(new QComboBox),
       _note(new QLabel) {
   setWindowTitle(tr("Save as Motion"));
   _name->setPlaceholderText(tr("What it is called in the Motion menu"));
+  if (!comesTo)
+    _side->addItem(tr("As is likely for each object"));
   _side->addItem(tr("Ends where the object is"), true);
   _side->addItem(tr("Starts where the object is"), false);
-  _side->setCurrentIndex(comesTo ? 0 : 1);
+  _side->setCurrentIndex(comesTo.value_or(true) ? 0 : 1);
   _note->setWordWrap(true);
   auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
   _save = buttons->addButton(tr("Save"), QDialogButtonBox::AcceptRole);
@@ -46,6 +49,7 @@ void PhSaveMotionDialog::look() {
 
 QString PhSaveMotionDialog::name() const { return _name->text().trimmed(); }
 
-bool PhSaveMotionDialog::comesTo() const {
-  return _side->currentData().toBool();
+std::optional<bool> PhSaveMotionDialog::comesTo() const {
+  const QVariant side = _side->currentData();
+  return side.isValid() ? std::optional(side.toBool()) : std::nullopt;
 }

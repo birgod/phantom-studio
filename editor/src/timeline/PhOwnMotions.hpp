@@ -7,6 +7,7 @@
 #include "timeline/PhShapeMotions.hpp"
 #include <animation/PhTimeline.hpp>
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -27,18 +28,28 @@ struct Motion {
   std::vector<PhOwnParts::Part> parts;
   // How the shapes it is put on are drawn.
   std::optional<PhShapeMotions::Own> drawing;
+
+  // One of several layers has all of it in these, and nothing above. They are
+  // in the order of the scene.
+  std::vector<Motion> layers;
+  bool isRooted = false; // the first of them has the others under it
+  // Of one of those: what it is called, and how much later than the first of
+  // them it begins.
+  std::string name;
+  double after = 0.0;
 };
 
-// The motion the keys are, which are of one object and of what is on it:
-// `componentOf` answers the component a target is, or null for the object.
-// Those of a motion that was put there are that; others are one of its own, in
-// which the thing is as it is by itself with its last keys, when it `comesTo`
-// that, or else with its first ones. Nothing where nothing changes.
-using PhShapeMotions::ComponentOf;
+// The motion the keys are, of nodes and of what is on them: `objectOf` answers
+// what a target is; without it all are of one thing. Those of a motion that was
+// put there are that; others are one of its own, in which the thing is as it is
+// by itself with its last keys, when it `comesTo` that, or else with its first
+// ones. Where that is not said it is as is most likely for each. Nothing where
+// nothing changes.
+using ObjectOf = std::function<PhObject *(const std::string &target)>;
 PH_EDITOR_API std::optional<Motion> made(const PhTimeline &timeline,
                                          const PhKeyEdits::Keys &keys,
-                                         bool comesTo,
-                                         const ComponentOf &componentOf = {});
+                                         std::optional<bool> comesTo,
+                                         const ObjectOf &objectOf = {});
 // Whether it makes a difference for these, all of the object itself, which of
 // the two it is; and which it is most likely, for a thing that is like that.
 PH_EDITOR_API bool hasSides(const PhTimeline &timeline,
@@ -47,10 +58,17 @@ PH_EDITOR_API bool comesTo(const PhTimeline &timeline,
                            const PhKeyEdits::Keys &keys,
                            const PhMotionPresets::Subject &subject);
 
-// Whether there is anything of it for that.
-PH_EDITOR_API bool takes(const Motion &motion, PhObject &object);
+// What each layer of one of several goes on, null for none. First what is
+// called as that is, then what has all it moves, from the top. Where there are
+// fewer objects than that what is under them is looked through as well.
+PH_EDITOR_API std::vector<PhObject *>
+assigned(const Motion &motion, const std::vector<PhObject *> &objects);
+// Whether there is anything of it for these; of one of several for two of them.
+PH_EDITOR_API bool takes(const Motion &motion,
+                         const std::vector<PhObject *> &objects);
 // The motion for each of the objects that takes it, keyed at `time` of what
-// `owner` plays; what is of the thing itself on `track` when that is given.
+// `owner` plays; what is of the thing itself on `track` when that is given. One
+// of several goes on all of them once.
 PH_EDITOR_API PhMotionSteps::Placed
 placed(PhScene &scene, PhObject *owner,
        const std::vector<std::string> &objectIds, const Motion &motion,

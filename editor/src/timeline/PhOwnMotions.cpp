@@ -10,6 +10,7 @@
 #include <reflection/PhReflection.hpp>
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneNode.hpp>
+#include <scene/composite/PhLayer.hpp>
 #include <serialization/PhArchiveFile.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 
@@ -17,7 +18,9 @@
 #include <charconv>
 #include <cmath>
 #include <filesystem>
+#include <iterator>
 #include <map>
+#include <ranges>
 #include <set>
 #include <system_error>
 #include <utility>
@@ -33,6 +36,8 @@ constexpr const char *kMotion = "motion";
 constexpr const char *kParts = "parts";
 constexpr const char *kComponent = "component";
 constexpr const char *kOf = "of";
+constexpr const char *kLayers = "layers";
+constexpr const char *kRooted = "rooted";
 constexpr const char *kDrawing = "drawing";
 constexpr const char *kKeys = "keys";
 constexpr const char *kAfter = "after";
@@ -141,9 +146,65 @@ PhTimeline ownKeysFor(const Motion &motion, PhObject &object) {
 
 } // namespace
 
-std::optional<Motion> made(const PhTimeline &timeline,
-                           const PhKeyEdits::Keys &keys, bool comesTo,
-                           const ComponentOf &componentOf) {
+namespace {
+
+// ── Nodes ────────────────────────────────────────────────────────────────────
+
+// Where it is in its tree, for those further up to come first.
+std::vector<size_t> placeIn(const PhSceneNode &node) {
+  std::vector<size_t> place;
+  for (const PhSceneNode *each = &node;
+       const PhSceneNode *parent = each->parentNode(); each = parent) {
+    size_t i = 0;
+    while (i < parent->childCount() && parent->childNode(i) != each)
+      ++i;
+    place.push_back(i);
+  }
+  std::ranges::reverse(place);
+  return place;
+}
+bool isUnder(const PhSceneNode &node, const PhSceneNode &other) {
+  const PhSceneNode *above = node.parentNode();
+  while (above && above != &other)
+    above = above->parentNode();
+  return above;
+}
+
+// What a motion made of keys is by, for one node.
+struct OfNode {
+  PhObject *node;
+  PhKeyEdits::Keys all;
+  PhKeyEdits::Keys own; // those of the node itself
+};
+std::vector<OfNode> byNode(const PhTimeline &timeline,
+                           const PhKeyEdits::Keys &keys,
+                           const ObjectOf &objectOf) {
+  std::vector<OfNode> all;
+  for (const PhKeyEdits::Key &key : keys) {
+    if (key.track < 0 || key.track >= std::ssize(timeline.tracks()))
+      continue;
+    PhObject *object =
+        objectOf(timeline.tracks()[static_cast<size_t>(key.track)].target);
+    PhObject *node = object ? PhTimelineOwner::nodeOf(object) : nullptr;
+    if (!node)
+      continue;
+    auto it = std::ranges::find(all, node, &OfNode::node);
+    if (it == all.end())
+      it = all.insert(it, {node, {}, {}});
+    it->all.push_back(key);
+    if (object == node)
+      it->own.push_back(key);
+  }
+  std::ranges::stable_sort(all, {}, [](const OfNode &each) {
+    const auto *node = dynamic_cast<const PhSceneNode *>(each.node);
+    return node ? placeIn(*node) : std::vector<size_t>();
+  });
+  return all;
+}
+
+std::optional<Motion>
+madeOfOne(const PhTimeline &timeline, const PhKeyEdits::Keys &keys,
+          bool comesTo, const PhShapeMotions::ComponentOf &componentOf) {
   Motion motion;
   const PhTimeline copied = PhKeyEdits::copy(timeline, keys);
   std::map<PhComponent *, size_t> numbers;
@@ -189,13 +250,174 @@ std::optional<Motion> made(const PhTimeline &timeline,
   return motion;
 }
 
-bool takes(const Motion &motion, PhObject &object) {
+} // namespace
+
+std::optional<Motion> made(const PhTimeline &timeline,
+                           const PhKeyEdits::Keys &keys,
+                           std::optional<bool> comesTo,
+                           const ObjectOf &objectOf) {
+  if (!objectOf)
+    return madeOfOne(timeline, keys, comesTo.value_or(false), {});
+  const PhShapeMotions::ComponentOf componentOf =
+      [&](const std::string &target) {
+        return dynamic_cast<PhComponent *>(objectOf(target));
+      };
+  Motion several;
+  std::vector<const PhSceneNode *> nodes;
+  for (const OfNode &each : byNode(timeline, keys, objectOf)) {
+    auto one = madeOfOne(
+        timeline, each.all,
+        comesTo ? *comesTo
+                : PhOwnMotions::comesTo(timeline, each.own,
+                                        PhMotionPresets::subjectOf(*each.node)),
+        componentOf);
+    if (!one)
+      continue;
+    const auto *node = dynamic_cast<const PhSceneNode *>(each.node);
+    one->name = node ? node->name() : std::string();
+    one->after = PhKeyEdits::beginOf(timeline, each.all);
+    several.layers.push_back(std::move(*one));
+    nodes.push_back(node);
+  }
+  if (nodes.empty())
+    return std::nullopt;
+  if (nodes.size() == 1) {
+    Motion one = std::move(several.layers[0]);
+    one.name.clear();
+    one.after = 0.0;
+    return one;
+  }
+  const double first =
+      std::ranges::min_element(several.layers, {}, &Motion::after)->after;
+  for (Motion &layer : several.layers)
+    layer.after -= first;
+  several.isRooted = std::ranges::all_of(
+      nodes | std::views::drop(1), [&](const PhSceneNode *node) {
+        return node && nodes[0] && isUnder(*node, *nodes[0]);
+      });
+  return several;
+}
+
+// ── What it goes on ──────────────────────────────────────────────────────────
+
+namespace {
+
+bool takesAny(const Motion &motion, PhObject &object) {
   return std::ranges::any_of(motion.parts,
                              [&](const PhOwnParts::Part &part) {
                                return PhOwnParts::fits(part, object);
                              }) ||
          (motion.drawing && !PhShapeMotions::shapesOf(object).empty()) ||
          !ownKeysFor(motion, object).tracks().empty();
+}
+
+size_t countOf(const PhTimeline &keys) {
+  size_t count = 0;
+  for (const PhTimelineTrack &track : keys.tracks())
+    if (!partOf(track))
+      for (const PhTimelineClip &clip : track.clips)
+        count += clip.animation.tracks().size();
+  return count;
+}
+// Whether the object has all that it moves.
+bool takesAll(const Motion &motion, PhObject &object) {
+  // A shape is drawn, and not those under a layer.
+  const auto isShape = [&] {
+    const auto shapes = PhShapeMotions::shapesOf(object);
+    return shapes.size() == 1 && static_cast<PhObject *>(shapes[0]) == &object;
+  };
+  return std::ranges::all_of(motion.parts,
+                             [&](const PhOwnParts::Part &part) {
+                               return PhOwnParts::fits(part, object);
+                             }) &&
+         (!motion.drawing || isShape()) &&
+         countOf(ownKeysFor(motion, object)) == countOf(motion.keys);
+}
+
+// Those under a node that one can see and pick, each before what is under it.
+void collect(PhSceneNode &node, std::vector<PhSceneNode *> &nodes) {
+  for (PhSceneNode *child : node.childNodes()) {
+    if (!child->isActive() || child->hasFlag(PhNodeFlag::HiddenInHierarchy) ||
+        child->hasFlag(PhNodeFlag::NotSelectable) ||
+        child->hasFlag(PhNodeFlag::OfPrefab))
+      continue;
+    nodes.push_back(child);
+    collect(*child, nodes);
+  }
+}
+
+} // namespace
+
+std::vector<PhObject *> assigned(const Motion &motion,
+                                 const std::vector<PhObject *> &objects) {
+  const std::vector<Motion> &layers = motion.layers;
+  std::vector<PhObject *> on(layers.size());
+  std::vector<PhSceneNode *> nodes;
+  for (PhObject *object : objects)
+    if (auto *node = dynamic_cast<PhSceneNode *>(object);
+        node && std::ranges::find(nodes, node) == nodes.end())
+      nodes.push_back(node);
+  std::ranges::sort(nodes, {},
+                    [](const PhSceneNode *node) { return placeIn(*node); });
+  // What all others are under goes as that did.
+  if (motion.isRooted && !nodes.empty() && !nodes[0]->isLockedInHierarchy() &&
+      std::ranges::all_of(
+          nodes | std::views::drop(1),
+          [&](const PhSceneNode *node) { return isUnder(*node, *nodes[0]); }) &&
+      takesAny(layers[0], *nodes[0]))
+    on[0] = nodes[0];
+  // Anything else that has others under it stands for those.
+  std::set<const PhSceneNode *> around;
+  if (nodes.size() < layers.size()) {
+    std::vector<PhSceneNode *> all;
+    for (PhSceneNode *node : nodes) {
+      if (std::ranges::find(all, node) != all.end())
+        continue;
+      if (node->childCount() > 0)
+        around.insert(node);
+      all.push_back(node);
+      collect(*node, all);
+    }
+    nodes = std::move(all);
+  }
+  std::erase_if(nodes, [](const PhSceneNode *node) {
+    return node->isLockedInHierarchy();
+  });
+
+  const auto assign = [&](size_t i, auto &&fits) {
+    if (on[i])
+      return;
+    for (PhSceneNode *node : nodes)
+      if (std::ranges::find(on, node) == on.end() && fits(*node)) {
+        on[i] = node;
+        return;
+      }
+  };
+  for (size_t i = 0; i < layers.size(); ++i)
+    assign(i, [&](PhSceneNode &node) {
+      return node.name() == layers[i].name && takesAny(layers[i], node);
+    });
+  // Those that go on few things before those that go on any.
+  for (const bool isOfFew : {true, false})
+    for (size_t i = 0; i < layers.size(); ++i)
+      if (isOfFew == (!layers[i].parts.empty() || layers[i].drawing))
+        assign(i, [&](PhSceneNode &node) {
+          return !around.contains(&node) && takesAll(layers[i], node);
+        });
+  for (size_t i = 0; i < layers.size(); ++i)
+    assign(i, [&](PhSceneNode &node) {
+      return !around.contains(&node) && takesAny(layers[i], node);
+    });
+  return on;
+}
+
+bool takes(const Motion &motion, const std::vector<PhObject *> &objects) {
+  if (motion.layers.empty())
+    return std::ranges::any_of(objects, [&](PhObject *object) {
+      return object && takesAny(motion, *object);
+    });
+  const auto on = assigned(motion, objects);
+  return std::ranges::count(on, nullptr) + 2 <= std::ssize(on);
 }
 
 PhMotionSteps::Placed placed(PhScene &scene, PhObject *owner,
@@ -209,14 +431,27 @@ PhMotionSteps::Placed placed(PhScene &scene, PhObject *owner,
   const bool isOnlyShown = PhTimelineOwner::canPreview(owner);
   PhMotionSteps::Making making;
 
-  const auto putOwn = [&](PhTimeline &timeline, PhObject &object) {
+  // `after` is how much later than the playhead it begins.
+  const auto putOwn = [&](PhTimeline &timeline, PhObject &object,
+                          const Motion &motion, double after, int track) {
     const auto keys = PhKeyEdits::paste(
-        timeline, ownKeysFor(motion, object), time,
+        timeline, ownKeysFor(motion, object), time + after,
         [&](PhTimeline &to, const PhTimelineTrack &from) {
-          return track >= 0 ? track
-                            : PhTimelineOwner::trackFor(
-                                  to, owner, object,
-                                  from.clips[0].animation.tracks()[0].path());
+          const int on = track >= 0
+                             ? track
+                             : PhTimelineOwner::trackFor(
+                                   to, owner, object,
+                                   from.clips[0].animation.tracks()[0].path());
+          // One whose turn is yet to come waits as it begins.
+          if (on >= 0 && after > 0.0) {
+            auto tracks = to.tracks();
+            PhTimelineTrack &its = tracks[static_cast<size_t>(on)];
+            if (!its.clips.empty() && its.clipForKey(time) < 0) {
+              its.clipToKeyAt(time);
+              to.setTracks(std::move(tracks));
+            }
+          }
+          return on;
         },
         [&](const std::string &) {
           return PhMotionPresets::subjectOf(object);
@@ -232,7 +467,8 @@ PhMotionSteps::Placed placed(PhScene &scene, PhObject *owner,
     result.keys.insert(result.keys.end(), keys.begin(), keys.end());
   };
 
-  const auto putParts = [&](PhTimeline &timeline, PhSceneNode &node) {
+  const auto putParts = [&](PhTimeline &timeline, PhSceneNode &node,
+                            const Motion &motion, double after) {
     std::vector<PhComponent *> done;
     for (size_t i = 0; i < motion.parts.size(); ++i) {
       std::vector<PhAnimationTrack> keys;
@@ -245,6 +481,7 @@ PhMotionSteps::Placed placed(PhScene &scene, PhObject *owner,
           PhOwnParts::movingFor(motion.parts[i], node, std::move(keys));
       if (!moving)
         continue;
+      moving->after += after;
       if (!isOnlyShown)
         for (const PhAnimationTrack &property : moving->keys)
           moving->component->setProperty(property.path(), property.sample(0.0));
@@ -284,21 +521,44 @@ PhMotionSteps::Placed placed(PhScene &scene, PhObject *owner,
     }
   };
 
+  std::vector<PhLayer *> drawn;
+  const auto putAll = [&](PhTimeline &timeline, PhObject &object,
+                          const Motion &motion, double after, int track) {
+    putOwn(timeline, object, motion, after, track);
+    auto *node = dynamic_cast<PhSceneNode *>(&object);
+    if (node && !node->isLockedInHierarchy())
+      putParts(timeline, *node, motion, after);
+    if (!motion.drawing)
+      return;
+    PhShapeMotions::Own drawing = *motion.drawing;
+    drawing.after += after;
+    PhShapeMotions::put(timeline, owner, object, drawing, time, drawn,
+                        result.keys, making.settings);
+  };
+
   auto edits = PhTimelineOwner::edited(
       scene, owner, [&](PhScene &, PhTimeline &timeline) {
+        if (!motion.layers.empty()) {
+          std::vector<PhObject *> objects;
+          for (const std::string &id : objectIds)
+            objects.push_back(scene.findObjectById(id));
+          const auto on = assigned(motion, objects);
+          for (size_t i = 0; i < on.size(); ++i)
+            if (on[i])
+              putAll(timeline, *on[i], motion.layers[i], motion.layers[i].after,
+                     -1);
+          if (const auto left = std::ranges::count(on, nullptr))
+            PH_LOG_WARN("{} of the {} layers of the motion have nothing they "
+                        "could go on",
+                        left, on.size());
+          return !result.keys.empty();
+        }
         std::set<PhObject *> done;
-        std::vector<PhLayer *> drawn;
         for (const std::string &id : objectIds) {
           PhObject *object = scene.findObjectById(id);
           if (!object || !done.insert(object).second)
             continue;
-          putOwn(timeline, *object);
-          auto *node = dynamic_cast<PhSceneNode *>(object);
-          if (node && !node->isLockedInHierarchy())
-            putParts(timeline, *node);
-          if (motion.drawing)
-            PhShapeMotions::put(timeline, owner, *object, *motion.drawing, time,
-                                drawn, result.keys, making.settings);
+          putAll(timeline, *object, motion, 0.0, track);
         }
         return !result.keys.empty();
       });
@@ -320,6 +580,7 @@ bool hasSides(const PhTimeline &timeline, const PhKeyEdits::Keys &keys) {
 
 bool comesTo(const PhTimeline &timeline, const PhKeyEdits::Keys &keys,
              const PhMotionPresets::Subject &subject) {
+  constexpr int kCertain = 100;
   PhTimeline copied = PhKeyEdits::copy(timeline, keys);
   int sides = 0;
   eachOf(copied, [&](const PhAnimationTrack &property) {
@@ -340,6 +601,19 @@ bool comesTo(const PhTimeline &timeline, const PhKeyEdits::Keys &keys,
           (*value)->own.empty() ? (*value)->numbers : (*value)->own;
       if (own.size() != property.channels().size())
         continue;
+      // Nothing is by itself not to be seen.
+      if (value == &subject.opacity || value == &subject.scale) {
+        const auto isNothing = [&](double time) {
+          return std::ranges::all_of(
+              property.channels(), [&](const PhAnimationChannel &channel) {
+                return std::abs(channel.evaluate(time)) < 1e-3;
+              });
+        };
+        const bool first = isNothing(property.channels()[0].startTime());
+        const bool last = isNothing(property.endTime());
+        if (first != last)
+          sides += first ? kCertain : -kCertain;
+      }
       const auto isAt = [&](double time) {
         for (size_t c = 0; c < own.size(); ++c)
           if (std::abs(property.channels()[c].evaluate(time) - own[c]) >
@@ -364,7 +638,8 @@ std::vector<Saved> all() {
       continue;
     const std::string id = PhFilePath::toUtf8(it->path());
     const auto document = PhArchiveFile::read(id, PhArchive::Format::TOML);
-    if (document && document->isObject() && document->find(kMotion))
+    if (document && document->isObject() &&
+        (document->find(kMotion) || document->find(kLayers)))
       found.push_back(
           {id, document->value(kName, PhFilePath::toUtf8(it->path().stem()))});
   }
@@ -380,21 +655,33 @@ bool has(const std::string &name) {
   return !fileName(name).empty() && isHere(fileOf(name));
 }
 
-std::optional<Motion> read(const std::string &id) {
-  if (!isHere(PhFilePath::fromUtf8(id)))
-    return std::nullopt;
-  const auto document = PhArchiveFile::read(id, PhArchive::Format::TOML);
+namespace {
+
+// What a file has of one layer.
+PhArchive savedOf(const Motion &motion) {
+  PhArchive saved = PhArchive::object();
+  saved[kMotion] = savedKeys(motion.keys);
+  for (const PhOwnParts::Part &part : motion.parts)
+    saved[kParts].push(PhArchive::object(
+        {{kName, part.name}, {kComponent, part.component}, {kOf, part.of}}));
+  if (const auto &own = motion.drawing)
+    saved[kDrawing] = PhArchive::object({{kAfter, own->after},
+                                         {kComes, own->comes},
+                                         {kLineOnlyThere, own->isLineOnlyThere},
+                                         {kHasFill, own->hasFill},
+                                         {kKeys, savedKeys(own->keys)}});
+  return saved;
+}
+std::optional<Motion> motionFrom(const PhArchive &saved) {
   Motion motion;
-  if (!document || !document->isObject() ||
-      !readKeys(motion.keys, document->find(kMotion)))
+  if (!readKeys(motion.keys, saved.find(kMotion)))
     return std::nullopt;
-  if (const PhArchive *parts = document->find(kParts);
-      parts && parts->isArray())
+  if (const PhArchive *parts = saved.find(kParts); parts && parts->isArray())
     for (const PhArchive &part : parts->elements())
       motion.parts.push_back({part.value(kName, ""),
                               part.value(kComponent, PhArchive::object()),
                               part.value(kOf, PhArchive::object())});
-  if (const PhArchive *drawing = document->find(kDrawing);
+  if (const PhArchive *drawing = saved.find(kDrawing);
       drawing && drawing->isObject()) {
     PhShapeMotions::Own own;
     own.after = drawing->value(kAfter, 0.0);
@@ -416,6 +703,34 @@ std::optional<Motion> read(const std::string &id) {
   return motion;
 }
 
+} // namespace
+std::optional<Motion> read(const std::string &id) {
+  if (!isHere(PhFilePath::fromUtf8(id)))
+    return std::nullopt;
+  const auto document = PhArchiveFile::read(id, PhArchive::Format::TOML);
+  if (!document || !document->isObject())
+    return std::nullopt;
+  const PhArchive *layers = document->find(kLayers);
+  if (!layers)
+    return motionFrom(*document);
+  Motion several;
+  several.isRooted = document->value(kRooted, false);
+  if (layers->isArray())
+    for (const PhArchive &layer : layers->elements())
+      if (auto one = layer.isObject() ? motionFrom(layer) : std::nullopt) {
+        one->name = layer.value(kName, "");
+        one->after = layer.value(kAfter, 0.0);
+        if (one->after >= 0.0)
+          several.layers.push_back(std::move(*one));
+      }
+  // Without the first of them the others are under none.
+  if (layers->size() != several.layers.size())
+    several.isRooted = false;
+  if (several.layers.size() < 2)
+    return several.layers.empty() ? std::nullopt
+                                  : std::optional(several.layers[0]);
+  return several;
+}
 std::string save(const Motion &motion, const std::string &name,
                  std::string &error) {
   if (fileName(name).empty()) {
@@ -430,19 +745,17 @@ std::string save(const Motion &motion, const std::string &name,
     error = "The motion " + name + " there is could not be moved to the trash";
     return {};
   }
-  PhArchive document = PhArchive::object();
+  PhArchive document =
+      motion.layers.empty() ? savedOf(motion) : PhArchive::object();
   document[kName] = PhString::trim(name);
-  document[kMotion] = savedKeys(motion.keys);
-  for (const PhOwnParts::Part &part : motion.parts)
-    document[kParts].push(PhArchive::object(
-        {{kName, part.name}, {kComponent, part.component}, {kOf, part.of}}));
-  if (const auto &own = motion.drawing)
-    document[kDrawing] =
-        PhArchive::object({{kAfter, own->after},
-                           {kComes, own->comes},
-                           {kLineOnlyThere, own->isLineOnlyThere},
-                           {kHasFill, own->hasFill},
-                           {kKeys, savedKeys(own->keys)}});
+  if (!motion.layers.empty())
+    document[kRooted] = motion.isRooted;
+  for (const Motion &layer : motion.layers) {
+    PhArchive saved = savedOf(layer);
+    saved[kName] = layer.name;
+    saved[kAfter] = layer.after;
+    document[kLayers].push(std::move(saved));
+  }
   if (!PhArchiveFile::write(id, std::move(document), PhArchive::Format::TOML)) {
     error = id + " could not be written";
     return {};

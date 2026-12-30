@@ -574,13 +574,6 @@ std::pair<double, double> spanOf(const std::vector<Drawn> &all) {
   return span;
 }
 
-double firstOf(const PhKeyEdits::Keys &keys) {
-  double first = std::numeric_limits<double>::infinity();
-  for (const PhKeyEdits::Key &key : keys)
-    first = std::min(first, key.time);
-  return first;
-}
-
 Side sideOf(const std::vector<Drawn> &all, const Look &look) {
   const auto [from, to] = spanOf(all);
   double first = 0.0, last = 0.0;
@@ -681,7 +674,8 @@ std::optional<Side> sideOf(const PhTimeline &timeline,
   const auto all = drawnBy(PhKeyEdits::copy(timeline, keys), componentOf);
   if (all.empty())
     return std::nullopt;
-  return sideOf(all, Look{timeline, componentOf, firstOf(keys)});
+  return sideOf(
+      all, Look{timeline, componentOf, PhKeyEdits::beginOf(timeline, keys)});
 }
 
 std::optional<Own> made(const PhTimeline &timeline,
@@ -691,7 +685,7 @@ std::optional<Own> made(const PhTimeline &timeline,
   const auto [from, to] = spanOf(all);
   if (all.empty() || !(to - from > kInstant))
     return std::nullopt;
-  const Look look{timeline, componentOf, firstOf(keys)};
+  const Look look{timeline, componentOf, PhKeyEdits::beginOf(timeline, keys)};
   Own own;
   own.after = from;
   const Side side = sideOf(all, look);

@@ -387,6 +387,15 @@ bool setInterp(PhTimeline &timeline, const Keys &keys, PhKeyInterp interp,
   return any;
 }
 
+double beginOf(const PhTimeline &timeline, const Keys &keys) {
+  auto tracks = timeline.tracks();
+  double first = std::numeric_limits<double>::infinity();
+  for (const Key &key : keys)
+    if (const PhTimelineClip *clip = clipOf(tracks, key))
+      first = std::min(first, clip->start + key.time / scaleOf(*clip));
+  return std::isfinite(first) ? first : 0.0;
+}
+
 PhTimeline copy(const PhTimeline &timeline, const Keys &keys) {
   auto tracks = timeline.tracks();
   struct Copied {

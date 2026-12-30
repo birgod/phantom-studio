@@ -27,6 +27,8 @@ struct Key {
   bool operator==(const Key &) const = default;
 };
 using Keys = std::vector<Key>;
+// When the first of them is, on the timeline; 0 without any.
+PH_EDITOR_API double beginOf(const PhTimeline &timeline, const Keys &keys);
 
 // Moves them all by as many seconds of the timeline, no farther back than the
 // first of them can go, which is where its clip begins; a key where one of them

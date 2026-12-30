@@ -3045,6 +3045,28 @@ TEST_F(PhTimelineModelTest, AShapeIsDrawnOnAndOff) {
     EXPECT_EQ(model.tracks().size(), 2);
     at(3.0);
     isThere();
+    // Of both layers it is one, which goes on both again.
+    for (const char *path : {"lineEnd", "lineWidth", "fillOpacity"})
+      for (const QVariant &key : keysOf(model, 1, path))
+        all.push_back(keyRef(1, path, key.toMap()["local"].toDouble()));
+    ASSERT_TRUE(model.saveMotion(all, "Both"));
+    const auto several = PhOwnMotions::read(PhOwnMotions::all()[0].id).value();
+    EXPECT_EQ(PhOwnMotions::all()[0].name, "Both");
+    ASSERT_EQ(several.layers.size(), 2u);
+    EXPECT_NEAR(several.layers[1].after, 0.08, 1e-6);
+    at(6.0);
+    model.putOwnMotion(QString::fromStdString(PhOwnMotions::all()[0].id),
+                       {targets[1]});
+    settle();
+    EXPECT_EQ(commands->cursorPosition(), before + 1);
+    EXPECT_EQ(keysOf(model, 0, "lineEnd").size(), 4);
+    EXPECT_EQ(keysOf(model, 1, "lineEnd").size(), 4);
+    EXPECT_NEAR(keysOf(model, 1, "lineEnd")[2].toMap()["time"].toDouble(), 6.08,
+                1e-6);
+    commands->undo();
+    settle();
+    at(3.0);
+    isThere();
     // What else a shape is keyed for is no such motion.
     EXPECT_FALSE(model.saveMotion({keyRef(9, "lineEnd", 0.0)}, "None", true));
   }

@@ -25,6 +25,7 @@
 #include <functional>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -135,8 +136,11 @@ TEST_F(PhOwnMotionsTest, KeysOfAnySortAreAMotion) {
   const Subject other = layerAt(1500.0, 900.0, 0.4, 1.0);
   EXPECT_TRUE(PhOwnMotions::hasSides(timeline, keys));
   EXPECT_TRUE(PhOwnMotions::comesTo(timeline, keys, here));
-  EXPECT_FALSE(
-      PhOwnMotions::comesTo(timeline, keys, layerAt(-100.0, 300.0, 0.0, 2.0)));
+  // Where that is does not say it when it was not to be seen there.
+  const Subject there = layerAt(-100.0, 300.0, 0.0, 2.0);
+  EXPECT_TRUE(PhOwnMotions::comesTo(timeline, keys, there));
+  EXPECT_FALSE(PhOwnMotions::comesTo(
+      timeline, {{0, 0, "position", 1.0}, {0, 0, "position", 4.0}}, there));
 
   for (const bool comesTo : {true, false}) {
     SCOPED_TRACE(comesTo);
@@ -394,16 +398,29 @@ protected:
     }
     return keys;
   }
-  PhOwnMotions::ComponentOf componentOf() {
+  PhOwnMotions::ObjectOf objectOf() {
+    return [this](const std::string &target) {
+      return scene.findObjectById(target);
+    };
+  }
+  PhShapeMotions::ComponentOf componentOf() {
     return [this](const std::string &target) {
       return dynamic_cast<PhComponent *>(scene.findObjectById(target));
     };
   }
   // That by way of its file.
   PhOwnMotions::Motion saved(PhLayer *of, const char *name = "Mine",
-                             bool comesTo = true) {
+                             std::optional<bool> comesTo = true) {
+    return saved(std::vector{of}, name, comesTo);
+  }
+  PhOwnMotions::Motion saved(const std::vector<PhLayer *> &of, const char *name,
+                             std::optional<bool> comesTo = {}) {
+    PhKeyEdits::Keys keys;
+    for (PhLayer *each : of)
+      for (const PhKeyEdits::Key &key : keysOn(each))
+        keys.push_back(key);
     const auto motion =
-        PhOwnMotions::made(timeline(), keysOn(of), comesTo, componentOf());
+        PhOwnMotions::made(timeline(), keys, comesTo, objectOf());
     EXPECT_TRUE(motion);
     std::string error;
     const std::string id = PhOwnMotions::save(*motion, name, error);
@@ -412,8 +429,14 @@ protected:
     return read.value_or(PhOwnMotions::Motion{});
   }
   void put(const PhOwnMotions::Motion &motion, PhLayer *on, double time) {
-    run(PhOwnMotions::placed(scene, host.get(), {on->id()}, motion, -1, time,
-                             "Test"));
+    put(motion, std::vector{on}, time);
+  }
+  void put(const PhOwnMotions::Motion &motion, const std::vector<PhLayer *> &on,
+           double time) {
+    std::vector<std::string> ids;
+    for (PhLayer *each : on)
+      ids.push_back(each->id());
+    run(PhOwnMotions::placed(scene, host.get(), ids, motion, -1, time, "Test"));
   }
   template <typename T> std::vector<T *> all(PhLayer *on) {
     std::vector<T *> found;
@@ -509,8 +532,8 @@ TEST_F(PhOwnPartsTest, LettersMoveInAnotherTextAsInTheirOwn) {
 
   // Nothing where there is no text, and it is one step.
   PhLayer *plain = canvas->createChild("Plain");
-  EXPECT_FALSE(PhOwnMotions::takes(motion, *plain));
-  EXPECT_TRUE(PhOwnMotions::takes(motion, *longer));
+  EXPECT_FALSE(PhOwnMotions::takes(motion, {plain}));
+  EXPECT_TRUE(PhOwnMotions::takes(motion, {longer}));
   EXPECT_FALSE(PhOwnMotions::placed(scene, host.get(), {plain->id()}, motion,
                                     -1, 0.0, "Test")
                    .step);
@@ -759,8 +782,8 @@ TEST_F(PhOwnPartsTest, ANumberCountsUpInAnotherTextAsInItsOwn) {
   EXPECT_FALSE(made->isEnabled());
   EXPECT_EQ(keysOf(made, "progress")->channels()[0].keyCount(), 2u);
 
-  EXPECT_FALSE(PhOwnMotions::takes(motion, *textLayer("Only 1", 100)));
-  EXPECT_FALSE(PhOwnMotions::takes(motion, *canvas->createChild("Plain")));
+  EXPECT_FALSE(PhOwnMotions::takes(motion, {textLayer("Only 1", 100)}));
+  EXPECT_FALSE(PhOwnMotions::takes(motion, {canvas->createChild("Plain")}));
 }
 
 namespace {
@@ -867,7 +890,7 @@ TEST_F(PhOwnDrawingTest, AShapeIsDrawnAsTheMotionThereIsDrawsIt) {
                      std::to_string(static_cast<int>(to)));
         PhLayer *one = like(shape(to)), *other = like(shape(to));
         draw(motion.id, one, 3.0);
-        ASSERT_TRUE(PhOwnMotions::takes(own, *other));
+        ASSERT_TRUE(PhOwnMotions::takes(own, {other}));
         put(own, other, 3.0);
         ASSERT_NO_FATAL_FAILURE(expectSame(curvesOf(other), curvesOf(one)));
         EXPECT_FLOAT_EQ(of(other)->lineWidth(), of(one)->lineWidth());
@@ -1000,7 +1023,7 @@ TEST_F(PhOwnPartsTest, AFileOfAnythingElseIsNoMotion) {
   PhLayer *other = textLayer("Other", 100);
   auto strange = motion;
   strange.parts[0].component["__type"] = "ScriptLayerComponent";
-  EXPECT_FALSE(PhOwnMotions::takes(strange, *other));
+  EXPECT_FALSE(PhOwnMotions::takes(strange, {other}));
   EXPECT_FALSE(PhOwnMotions::placed(scene, host.get(), {other->id()}, strange,
                                     -1, 0.0, "Test")
                    .step);
@@ -1015,4 +1038,228 @@ TEST_F(PhOwnPartsTest, AFileOfAnythingElseIsNoMotion) {
   std::string error;
   EXPECT_FALSE(
       PhOwnMotions::read(PhOwnMotions::save(odd, "Odd", error)).has_value());
+}
+
+// By the time of the timeline, wherever its clips begin.
+TEST_F(PhOwnDrawingTest, AShapeIsAsItWasWhereItsClipBeginsLater) {
+  PhLayer *source = shape(Has::Line);
+  of(source)->setLineEnd(0.6f);
+  draw("drawOn", source, 1.0);
+  draw("drawOff", source, 4.0);
+  edit([&](PhTimeline &to) {
+    auto tracks = to.tracks();
+    tracks[static_cast<size_t>(trackOf(of(source)))].clips[0].start = 4.0;
+    to.setTracks(tracks);
+  });
+  PhKeyEdits::Keys off;
+  for (const PhKeyEdits::Key &key : keysOn(source))
+    if (key.path == "lineStart" && key.time > 3.5)
+      off.push_back(key);
+  ASSERT_EQ(off.size(), 2u);
+  EXPECT_NEAR(PhKeyEdits::beginOf(timeline(), off), 8.0, 1e-6);
+  // As the playhead shows it.
+  of(source)->setLineEnd(0.0f);
+  const auto motion =
+      PhOwnMotions::made(timeline(), off, std::nullopt, objectOf());
+  ASSERT_TRUE(motion);
+  PhLayer *one = shape(Has::Line), *other = shape(Has::Line);
+  draw("drawOff", one, 1.0);
+  put(*motion, other, 1.0);
+  expectSame(curvesOf(other), curvesOf(one));
+}
+
+namespace {
+
+// A title in a bar, with a line of its own to come, and what goes as they do.
+class PhOwnLayersTest : public PhOwnDrawingTest {
+protected:
+  struct Titles {
+    PhLayer *group, *bar, *title, *old;
+  };
+  Titles titles(const char *group, const char *bar, const char *title,
+                const char *old, bool barIsLast = false) {
+    Titles made{};
+    made.group = canvas->createChild(group);
+    const auto addBar = [&] {
+      made.bar = shape(Has::Fill, made.group);
+      made.bar->setName(bar);
+    };
+    if (!barIsLast)
+      addBar();
+    made.title = textLayer("Hello", 100);
+    made.old = textLayer("Bye", 100);
+    if (barIsLast)
+      addBar();
+    for (PhLayer *each : {made.title, made.old})
+      each->moveTo(*made.group);
+    made.title->setName(title);
+    made.old->setName(old);
+    if (barIsLast)
+      made.bar->moveTo(*made.group);
+    return made;
+  }
+  void move(PhLayer *layer, const char *preset, double time) {
+    edit([&](PhTimeline &to) {
+      int track = trackOf(layer);
+      if (track < 0)
+        track = trackIn(to, *layer);
+      PhMotionPresets::put(to, track, time, *PhMotionPresets::find(preset),
+                           PhMotionPresets::subjectOf(*layer));
+    });
+  }
+  // The group fades in, its bar is drawn, the title comes in by its letters and
+  // the old one goes as somebody has keyed it.
+  Titles keyed() {
+    const Titles made = titles("Lower Third", "Bar", "Title", "Old");
+    move(made.group, "fadeIn", 1.0);
+    draw("drawOn", made.bar, 1.4);
+    letters("riseIn", made.title, 2.0);
+    setKeys(made.old, "opacity", {{1.2, 1.0}, {1.8, 0.0}});
+    return made;
+  }
+  static std::vector<PhLayer *> allOf(const Titles &titles) {
+    return {titles.old, titles.title, titles.group, titles.bar};
+  }
+  void expectAt(const Titles &from, const Titles &on, double by) {
+    for (double time = 0.0; time < 5.0; time += 0.05) {
+      ASSERT_NEAR(at(on.group, "opacity", by + time),
+                  at(from.group, "opacity", 1.0 + time), 1e-5)
+          << time;
+      ASSERT_NEAR(at(of(on.bar), "lineEnd", by + time),
+                  at(of(from.bar), "lineEnd", 1.0 + time), 1e-5)
+          << time;
+      ASSERT_NEAR(at(all<Animator>(on.title)[0], "progress", by + time),
+                  at(all<Animator>(from.title)[0], "progress", 1.0 + time),
+                  1e-5)
+          << time;
+      ASSERT_NEAR(at(on.old, "opacity", by + time),
+                  at(from.old, "opacity", 1.0 + time), 1e-5)
+          << time;
+    }
+  }
+};
+
+} // namespace
+
+// All of them together, each when it did, on as many others.
+TEST_F(PhOwnLayersTest, SeveralLayersAreOneMotion) {
+  const Titles from = keyed();
+  const auto motion = saved(allOf(from), "Lower Third");
+  ASSERT_EQ(motion.layers.size(), 4u);
+  EXPECT_TRUE(motion.isRooted);
+  EXPECT_TRUE(motion.keys.tracks().empty());
+  const std::pair<const char *, double> are[] = {
+      {"Lower Third", 0.0}, {"Bar", 0.4}, {"Title", 1.0}, {"Old", 0.2}};
+  for (size_t i = 0; i < 4; ++i) {
+    EXPECT_EQ(motion.layers[i].name, are[i].first) << "from the top";
+    EXPECT_NEAR(motion.layers[i].after, are[i].second, 1e-6);
+  }
+
+  // By the group alone, by what is in it, and by their names.
+  const Titles group = titles("One", "Two", "Three", "Four");
+  put(motion, group.group, 3.0);
+  ASSERT_NO_FATAL_FAILURE(expectAt(from, group, 3.0));
+  EXPECT_FLOAT_EQ(group.old->opacity(), 1.0f) << "as it is by itself";
+  const size_t tracks = timeline().tracks().size();
+  steps.back()->undo();
+  EXPECT_EQ(timeline().tracks().size(), tracks - 4);
+  EXPECT_TRUE(all<Animator>(group.title).empty());
+
+  const Titles mixed = titles("One", "Two", "Three", "Four", true);
+  put(motion, allOf(mixed), 0.0);
+  ASSERT_NO_FATAL_FAILURE(expectAt(from, mixed, 0.0));
+  // The old one is above the title here, and called what the title was.
+  const Titles named = titles("Lower Third", "Bar", "Old", "Title");
+  put(motion, named.group, 0.0);
+  EXPECT_TRUE(all<Animator>(named.title).empty());
+  EXPECT_EQ(all<Animator>(named.old).size(), 1u);
+  EXPECT_NEAR(at(named.title, "opacity", 5.0), 0.0, 1e-5);
+}
+
+// A set of layers with nothing around them goes on what is in a group, and not
+// on that; and there is something for two of them at least.
+TEST_F(PhOwnLayersTest, LayersOfNoGroupGoOnWhatIsInOne) {
+  const Titles from = keyed();
+  const auto motion = saved({from.title, from.bar}, "Two");
+  ASSERT_EQ(motion.layers.size(), 2u);
+  EXPECT_FALSE(motion.isRooted);
+  EXPECT_NEAR(motion.layers[0].after, 0.0, 1e-6);
+  EXPECT_NEAR(motion.layers[1].after, 0.6, 1e-6);
+
+  const Titles on = titles("One", "Two", "Three", "Four");
+  on.title->setLocked(true);
+  const auto are = PhOwnMotions::assigned(motion, {on.group});
+  ASSERT_EQ(are.size(), 2u);
+  EXPECT_EQ(are[0], on.bar);
+  EXPECT_EQ(are[1], on.old) << "the other is locked";
+  EXPECT_TRUE(PhOwnMotions::takes(motion, {on.group}));
+  EXPECT_TRUE(PhOwnMotions::takes(motion, {on.bar, on.old}));
+  EXPECT_FALSE(PhOwnMotions::takes(motion, {on.old}));
+  EXPECT_FALSE(PhOwnMotions::takes(motion, {on.bar, nullptr, on.bar}));
+  EXPECT_FALSE(PhOwnMotions::takes(motion, {}));
+  // Letters are for a text, though a shape above it has an opacity as well.
+  const auto both = PhOwnMotions::assigned(
+      saved({from.group, from.title}, "Fade and Rise"), {on.bar, on.old});
+  EXPECT_EQ(both[0], on.bar);
+  EXPECT_EQ(both[1], on.old);
+  const auto turned = PhOwnMotions::assigned(
+      saved({from.old, from.title}, "Rise and Fade"), {on.old, on.bar});
+  EXPECT_EQ(turned[0], on.old) << "the title comes first in its group";
+  EXPECT_EQ(turned[1], on.bar);
+
+  // One that has a turn to come waits for it as it begins, and one of a single
+  // layer is that.
+  PhLayer *first = shape(Has::Fill), *late = shape(Has::Fill);
+  edit([&](PhTimeline &to) {
+    const int track = trackIn(to, *late);
+    auto tracks = to.tracks();
+    auto &clip = tracks[static_cast<size_t>(track)].clips.emplace_back();
+    clip.start = 9.0;
+    clip.animation.track("rotation", "float").channel(0).insertKey({0.5, 3.0});
+    to.setTracks(tracks);
+  });
+  move(from.bar, "popIn", 1.0);
+  move(from.title, "fadeIn", 3.0);
+  const auto waits = saved({from.bar, from.title}, "Later");
+  const auto plain = PhOwnMotions::made(timeline(), keysOn(from.group),
+                                        std::nullopt, objectOf());
+  ASSERT_TRUE(plain);
+  EXPECT_TRUE(plain->layers.empty());
+  EXPECT_EQ(plain->keys.tracks().size(), 1u);
+  auto two = waits;
+  two.layers[1] = *plain;
+  two.layers[1].after = 2.0;
+  put(two, {first, late}, 5.0);
+  const auto &clips =
+      timeline().tracks()[static_cast<size_t>(trackOf(late))].clips;
+  EXPECT_NEAR(clips[0].start, 5.0, 1e-6);
+  EXPECT_NEAR(at(late, "opacity", 0.0), 0.0, 1e-6);
+  EXPECT_NEAR(beginOf(late, "opacity"), 2.0, 1e-6);
+  EXPECT_NEAR(beginOf(late, "rotation"), 4.5, 1e-6) << "where it was";
+}
+
+// Files of several that say something else are none, or of fewer.
+TEST_F(PhOwnLayersTest, AFileOfLayersMayBeBroken) {
+  const Titles from = keyed();
+  auto motion = saved(allOf(from), "Lower Third");
+  std::string error;
+  motion.layers[0].after = -1.0;
+  motion.layers[1].drawing.reset();
+  auto read = PhOwnMotions::read(PhOwnMotions::save(motion, "Odd", error));
+  ASSERT_TRUE(read) << error;
+  ASSERT_EQ(read->layers.size(), 2u);
+  EXPECT_FALSE(read->isRooted);
+  EXPECT_EQ(read->layers[1].name, "Old");
+  // The last one there is goes on any by itself.
+  motion.layers[2].after = std::nan("");
+  read = PhOwnMotions::read(PhOwnMotions::save(motion, "Odd", error));
+  ASSERT_TRUE(read) << error;
+  EXPECT_TRUE(read->layers.empty());
+  EXPECT_TRUE(PhOwnMotions::takes(*read, {from.old}));
+  const fs::path file = top / "user/motions/None.motion";
+  std::ofstream(file) << "name = \"x\"\nlayers = 3\n";
+  EXPECT_FALSE(PhOwnMotions::read(PhFilePath::toUtf8(file)));
+  EXPECT_FALSE(
+      PhOwnMotions::placed(scene, host.get(), {}, motion, -1, 0.0, "Test")
+          .step);
 }
