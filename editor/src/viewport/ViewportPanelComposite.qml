@@ -4,7 +4,24 @@ import PhantomEditor
 import Phantom 1.0
 
 Rectangle {
+    id: panel
     color: theme.color.viewport.background
+
+    // What draws something new, with the keys of those that have one.
+    readonly property var drawingTools: [
+        { mode: PhSceneCompositeView.Rectangle, icon: "rectangle", key: Qt.Key_R,
+          label: qsTr("Rectangle (R) — drag, Shift for a square, Alt from the middle") },
+        { mode: PhSceneCompositeView.Ellipse, icon: "circle", key: Qt.Key_O,
+          label: qsTr("Ellipse (O) — drag, Shift for a circle, Alt from the middle") },
+        { mode: PhSceneCompositeView.Polygon, icon: "hexagon", key: 0,
+          label: qsTr("Polygon — drag, Shift for as wide as high, Alt from the middle") },
+        { mode: PhSceneCompositeView.Star, icon: "star", key: 0,
+          label: qsTr("Star — drag, Shift for as wide as high, Alt from the middle") },
+        { mode: PhSceneCompositeView.Pen, icon: "vector-spline", key: Qt.Key_P,
+          label: qsTr("Pen (P) — click for corners, drag for curves, the first point closes, Enter is done") },
+        { mode: PhSceneCompositeView.Text, icon: "typography", key: Qt.Key_T,
+          label: qsTr("Text (T) — click and type, or drag for how wide it is") }
+    ]
 
     PhSceneCompositeView {
         id: sceneCompositeView
@@ -53,6 +70,15 @@ Rectangle {
                 if (event.accepted)
                     return
             }
+            // Dragging out a shape or a text: Esc lets go of it, and without
+            // one it puts the tool away.
+            if (sceneCompositeView.toolMode >= PhSceneCompositeView.Rectangle
+                    && event.key === Qt.Key_Escape) {
+                if (!sceneCompositeView.cancelDrawing())
+                    sceneCompositeView.toolMode = PhSceneCompositeView.Select
+                event.accepted = true
+                return
+            }
             // In Edit mode Delete and Ctrl+A are the shape's points'; the rest
             // of the edit keys act on the nodes in either mode.
             if (sceneCompositeView.toolMode === PhSceneCompositeView.Edit) {
@@ -78,8 +104,9 @@ Rectangle {
             if (editKeys.handle(event))
                 return
 
-            if (event.key === Qt.Key_P && event.modifiers === Qt.NoModifier) {
-                sceneCompositeView.toolMode = PhSceneCompositeView.Pen
+            const drawn = panel.drawingTools.find(tool => tool.key !== 0 && tool.key === event.key)
+            if (drawn && event.modifiers === Qt.NoModifier) {
+                sceneCompositeView.toolMode = drawn.mode
                 event.accepted = true
                 return
             }
@@ -159,6 +186,7 @@ Rectangle {
         }
     }
     PhMarqueeRect { area: sceneCompositeView.marqueeRect }
+    ViewportTextBox { view: sceneCompositeView; z: 10 }
 
     // Zoom indicator
     Text {
@@ -208,58 +236,74 @@ Rectangle {
     // shape it carries -- the viewport does not name warp or vector shape, the
     // node's own component decides which editor appears. Crop trims the
     // picture of an image or movie layer. Gradient has the handles of a
-    // shape's gradients. Pen draws new shapes.
-    ViewportButtonGroup {
+    // shape's gradients. Beside them, or below where there is no room, is what
+    // draws something new.
+    Flow {
         anchors.top: parent.top
         anchors.left: parent.left
+        anchors.right: viewControls.left
         anchors.margins: 6
+        spacing: 6
 
-        ViewportToolButton {
-            icon: "pointer"
-            label: qsTr("Select (Tab)")
-            checked: sceneCompositeView.toolMode === PhSceneCompositeView.Select
-            onTapped: sceneCompositeView.toolMode = PhSceneCompositeView.Select
+        ViewportButtonGroup {
+            ViewportToolButton {
+                icon: "pointer"
+                label: qsTr("Select (Tab)")
+                checked: sceneCompositeView.toolMode === PhSceneCompositeView.Select
+                onTapped: sceneCompositeView.toolMode = PhSceneCompositeView.Select
+            }
+            ViewportToolButton {
+                icon: "edit"
+                label: sceneCompositeView.selectionEditable
+                       ? qsTr("Edit (Tab)")
+                       : qsTr("This node has no editable shape")
+                active: sceneCompositeView.selectionEditable
+                checked: sceneCompositeView.toolMode === PhSceneCompositeView.Edit
+                onTapped: sceneCompositeView.toolMode = PhSceneCompositeView.Edit
+            }
+            ViewportToolButton {
+                icon: "crop"
+                label: sceneCompositeView.selectionCroppable
+                       ? qsTr("Crop (double-click the picture)")
+                       : qsTr("Only an image or movie layer can be cropped")
+                active: sceneCompositeView.selectionCroppable
+                checked: sceneCompositeView.toolMode === PhSceneCompositeView.Crop
+                // Pressed again, it is done -- the way the picture's own
+                // double-click toggles it.
+                onTapped: sceneCompositeView.toolMode =
+                          sceneCompositeView.toolMode === PhSceneCompositeView.Crop
+                          ? PhSceneCompositeView.Select : PhSceneCompositeView.Crop
+            }
+            ViewportToolButton {
+                icon: "gradient"
+                label: sceneCompositeView.selectionHasGradient
+                       ? qsTr("Gradient (G) — drag its ends and colours, double-click its line for a new colour or a colour to change it, Delete takes one away")
+                       : qsTr("Only a shape with a gradient has one to move")
+                active: sceneCompositeView.selectionHasGradient
+                checked: sceneCompositeView.toolMode === PhSceneCompositeView.Gradient
+                onTapped: sceneCompositeView.toolMode =
+                          sceneCompositeView.toolMode === PhSceneCompositeView.Gradient
+                          ? PhSceneCompositeView.Select : PhSceneCompositeView.Gradient
+            }
         }
-        ViewportToolButton {
-            icon: "edit"
-            label: sceneCompositeView.selectionEditable
-                   ? qsTr("Edit (Tab)")
-                   : qsTr("This node has no editable shape")
-            active: sceneCompositeView.selectionEditable
-            checked: sceneCompositeView.toolMode === PhSceneCompositeView.Edit
-            onTapped: sceneCompositeView.toolMode = PhSceneCompositeView.Edit
-        }
-        ViewportToolButton {
-            icon: "crop"
-            label: sceneCompositeView.selectionCroppable
-                   ? qsTr("Crop (double-click the picture)")
-                   : qsTr("Only an image or movie layer can be cropped")
-            active: sceneCompositeView.selectionCroppable
-            checked: sceneCompositeView.toolMode === PhSceneCompositeView.Crop
-            // Pressed again, it is done -- the way the picture's own
-            // double-click toggles it.
-            onTapped: sceneCompositeView.toolMode =
-                      sceneCompositeView.toolMode === PhSceneCompositeView.Crop
-                      ? PhSceneCompositeView.Select : PhSceneCompositeView.Crop
-        }
-        ViewportToolButton {
-            icon: "gradient"
-            label: sceneCompositeView.selectionHasGradient
-                   ? qsTr("Gradient (G) — drag its ends and colours, double-click its line for a new colour or a colour to change it, Delete takes one away")
-                   : qsTr("Only a shape with a gradient has one to move")
-            active: sceneCompositeView.selectionHasGradient
-            checked: sceneCompositeView.toolMode === PhSceneCompositeView.Gradient
-            onTapped: sceneCompositeView.toolMode =
-                      sceneCompositeView.toolMode === PhSceneCompositeView.Gradient
-                      ? PhSceneCompositeView.Select : PhSceneCompositeView.Gradient
-        }
-        ViewportToolButton {
-            icon: "vector-spline"
-            label: qsTr("Pen (P) — click for corners, drag for curves, the first point closes, Enter is done")
-            checked: sceneCompositeView.toolMode === PhSceneCompositeView.Pen
-            onTapped: sceneCompositeView.toolMode =
-                      sceneCompositeView.toolMode === PhSceneCompositeView.Pen
-                      ? PhSceneCompositeView.Select : PhSceneCompositeView.Pen
+
+        ViewportButtonGroup {
+            Repeater {
+                model: panel.drawingTools
+                delegate: ViewportToolButton {
+                    required property var modelData
+                    objectName: "draw-" + modelData.icon
+                    icon: modelData.icon
+                    label: modelData.label
+                    checked: sceneCompositeView.toolMode === modelData.mode
+                    onTapped: {
+                        sceneCompositeView.toolMode = checked
+                            ? PhSceneCompositeView.Select : modelData.mode
+                        // Its keys work from the button on.
+                        sceneCompositeView.forceActiveFocus()
+                    }
+                }
+            }
         }
     }
 
@@ -267,6 +311,7 @@ Rectangle {
     // than with Select/Edit: it is not a tool, it is how the viewport behaves
     // while you use whichever tool you picked.
     Row {
+        id: viewControls
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: 6

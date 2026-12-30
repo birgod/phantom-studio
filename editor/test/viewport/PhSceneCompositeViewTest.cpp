@@ -11,11 +11,13 @@
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhBoxToolLayerComponent.hpp>
 #include <scene/composite/components/PhCropEditLayerComponent.hpp>
 #include <scene/composite/components/PhGradientEditLayerComponent.hpp>
 #include <scene/composite/components/PhPenLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
+#include <scene/composite/components/PhTextLayerComponent.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
 #include <settings/PhSettingsServer.hpp>
 
@@ -28,6 +30,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQuickItem>
 #include <chrono>
 #include <thread>
 #include <vector>
@@ -355,58 +358,90 @@ TEST_P(PhSceneCompositeViewPenTest, WhatIsDrawnIsSelected) {
 INSTANTIATE_TEST_SUITE_P(RuntimeModes, PhSceneCompositeViewPenTest,
                          ::testing::Bool());
 
-// The keys of the pen, in the panel as the window has it.
-TEST(PhSceneCompositeViewPenKeysTest, ThePanelDrawsByKeys) {
-  auto scene = std::make_shared<PhSceneComposite>();
-  auto *root = scene->rootLayer();
-  auto runtime = std::make_shared<PhSceneRuntime>(scene);
-  PhSelectionModel selection;
+// The panel as the window has it.
+class PhSceneCompositeViewPanelTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    ASSERT_TRUE(theme.load("dark"));
+    PhIconProvider::install(&engine);
+    QObject::connect(&engine, &QQmlEngine::warnings,
+                     [this](const QList<QQmlError> &errors) {
+                       for (const auto &error : errors)
+                         warnings << error.toString();
+                     });
+    engine.rootContext()->setContextProperty("editor", &PhEditor::instance());
+    engine.rootContext()->setContextProperty("theme", &theme);
+    engine.rootContext()->setContextProperty("Theme", &theme); // the style's
+    engine.rootContext()->setContextProperty("editorState", &state);
+    QQmlComponent component(
+        &engine, QUrl("qrc:/src/viewport/ViewportPanelComposite.qml"));
+    panel.reset(qobject_cast<QQuickItem *>(component.create()));
+    ASSERT_NE(panel, nullptr) << component.errorString().toStdString();
+    EXPECT_TRUE(warnings.isEmpty()) << warnings.join("\n").toStdString();
+    view = panel->findChild<PhSceneCompositeView *>("sceneView");
+    ASSERT_NE(view, nullptr);
+    view->setRuntime(runtime);
+    view->setSceneId(scene->id());
+    view->setSnapEnabled(false);
+    view->setSelectionModel(&selection);
+  }
+  void TearDown() override {
+    EXPECT_TRUE(warnings.isEmpty()) << warnings.join("\n").toStdString();
+    selection.clear();
+    runtime->flush();
+    if (view)
+      view->clearScene();
+  }
 
-  PhTheme theme;
-  ASSERT_TRUE(theme.load("dark"));
-  PhEditorState state;
-  QQmlEngine engine;
-  PhIconProvider::install(&engine);
-  QStringList warnings;
-  QObject::connect(&engine, &QQmlEngine::warnings,
-                   [&](const QList<QQmlError> &errors) {
-                     for (const auto &error : errors)
-                       warnings << error.toString();
-                   });
-  engine.rootContext()->setContextProperty("editor", &PhEditor::instance());
-  engine.rootContext()->setContextProperty("theme", &theme);
-  engine.rootContext()->setContextProperty("editorState", &state);
-
-  QQmlComponent component(&engine,
-                          QUrl("qrc:/src/viewport/ViewportPanelComposite.qml"));
-  std::unique_ptr<QObject> panel(component.create());
-  ASSERT_NE(panel, nullptr) << component.errorString().toStdString();
-  EXPECT_TRUE(warnings.isEmpty()) << warnings.join("\n").toStdString();
-  auto *view = panel->findChild<PhSceneCompositeView *>("sceneView");
-  ASSERT_NE(view, nullptr);
-  view->setRuntime(runtime);
-  view->setSceneId(scene->id());
-  view->setSnapEnabled(false);
-  view->setSelectionModel(&selection);
-
-  const auto key = [&](Qt::Key which, Qt::KeyboardModifiers modifiers = {}) {
+  bool key(Qt::Key which, Qt::KeyboardModifiers modifiers = {}) {
+    return key(*view, which, modifiers);
+  }
+  bool key(QObject &to, Qt::Key which, Qt::KeyboardModifiers modifiers = {}) {
     QKeyEvent event(QEvent::KeyPress, which, modifiers);
     event.ignore();
-    QCoreApplication::sendEvent(view, &event);
+    QCoreApplication::sendEvent(&to, &event);
     runtime->flush();
     return event.isAccepted();
-  };
-  const auto click = [&](const QPointF &at) {
-    for (const auto type :
-         {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
-      QMouseEvent event(type, at, at, Qt::LeftButton,
-                        type == QEvent::MouseButtonPress ? Qt::LeftButton
-                                                         : Qt::NoButton,
-                        Qt::NoModifier);
-      QCoreApplication::sendEvent(view, &event);
-      runtime->flush();
+  }
+  void mouse(QEvent::Type type, const QPointF &at) {
+    QMouseEvent event(type, at, at, Qt::LeftButton,
+                      type == QEvent::MouseButtonRelease ? Qt::NoButton
+                                                         : Qt::LeftButton,
+                      Qt::NoModifier);
+    QCoreApplication::sendEvent(view, &event);
+    runtime->flush();
+  }
+  void click(const QPointF &at) {
+    mouse(QEvent::MouseButtonPress, at);
+    mouse(QEvent::MouseButtonRelease, at);
+  }
+
+  // A delegate is found by its parent item: it is no child object of it.
+  static QQuickItem *itemWithIcon(const QQuickItem &in, const QString &icon) {
+    for (QQuickItem *child : in.childItems()) {
+      if (child->property("icon").toString() == icon)
+        return child;
+      if (QQuickItem *found = itemWithIcon(*child, icon))
+        return found;
     }
-  };
+    return nullptr;
+  }
+
+  std::shared_ptr<PhSceneComposite> scene =
+      std::make_shared<PhSceneComposite>();
+  PhLayer *root = scene->rootLayer();
+  std::shared_ptr<PhSceneRuntime> runtime =
+      std::make_shared<PhSceneRuntime>(scene);
+  PhSelectionModel selection;
+  PhTheme theme;
+  PhEditorState state;
+  QStringList warnings;
+  QQmlEngine engine;
+  std::unique_ptr<QQuickItem> panel;
+  PhSceneCompositeView *view = nullptr;
+};
+
+TEST_F(PhSceneCompositeViewPanelTest, ThePenDrawsByKeys) {
   EXPECT_FALSE(key(Qt::Key_Escape)) << "nobody's without the pen";
   EXPECT_TRUE(key(Qt::Key_P));
   EXPECT_EQ(view->toolMode(), PhSceneCompositeView::Pen);
@@ -433,11 +468,111 @@ TEST(PhSceneCompositeViewPenKeysTest, ThePanelDrawsByKeys) {
   EXPECT_EQ(view->toolMode(), PhSceneCompositeView::Pen);
   EXPECT_TRUE(key(Qt::Key_Escape));
   EXPECT_EQ(view->toolMode(), PhSceneCompositeView::Select);
-  EXPECT_TRUE(warnings.isEmpty()) << warnings.join("\n").toStdString();
+}
 
-  selection.clear();
+TEST_F(PhSceneCompositeViewPanelTest, AShapeIsDraggedOutAndThenSelected) {
+  EXPECT_TRUE(key(Qt::Key_O));
+  EXPECT_EQ(view->toolMode(), PhSceneCompositeView::Ellipse);
+  EXPECT_TRUE(key(Qt::Key_R));
+  EXPECT_EQ(view->toolMode(), PhSceneCompositeView::Rectangle);
+
+  // Let go of, the tool stays; without one it is put away.
+  mouse(QEvent::MouseButtonPress, {10.0, 10.0});
+  mouse(QEvent::MouseMove, {80.0, 60.0});
+  EXPECT_TRUE(key(Qt::Key_Escape));
+  mouse(QEvent::MouseButtonRelease, {80.0, 60.0});
+  EXPECT_EQ(root->childCount(), 0u);
+  EXPECT_EQ(view->toolMode(), PhSceneCompositeView::Rectangle);
+  EXPECT_TRUE(key(Qt::Key_Escape));
+  EXPECT_EQ(view->toolMode(), PhSceneCompositeView::Select);
+
+  // By its button.
+  QQuickItem *button = itemWithIcon(*panel, "star");
+  ASSERT_NE(button, nullptr);
+  const auto tap = [&] { QMetaObject::invokeMethod(button, "tapped"); };
+  tap();
+  EXPECT_EQ(view->toolMode(), PhSceneCompositeView::Star);
+  tap();
+  EXPECT_EQ(view->toolMode(), PhSceneCompositeView::Select);
+  tap();
+  mouse(QEvent::MouseButtonPress, {10.0, 10.0});
+  mouse(QEvent::MouseMove, {80.0, 60.0});
+  mouse(QEvent::MouseButtonRelease, {80.0, 60.0});
+  EXPECT_TRUE(waitUntil([&] { return !selection.activeId().empty(); }));
+  ASSERT_EQ(root->childCount(), 1u);
+  PhLayer *layer = root->getChild(0);
+  EXPECT_EQ(selection.activeId(), layer->id());
+  EXPECT_EQ(layer->getComponent<PhShapeLayerComponent>()->kind(),
+            PhShapeLayerComponent::Kind::Star);
+  EXPECT_EQ(view->toolMode(), PhSceneCompositeView::Select);
+  EXPECT_EQ(root->getComponent<PhBoxToolLayerComponent>(), nullptr);
+  EXPECT_FALSE(view->isWriting());
+}
+
+TEST_F(PhSceneCompositeViewPanelTest, ATextIsWrittenWhereItIs) {
+  panel->setSize({800.0, 600.0});
+  runtime->runTaskSync([&](PhScene &) {
+    scene->setViewportSize(800, 600);
+    scene->setViewZoom(1.0f);
+    scene->setViewOffset(0.0f, 0.0f);
+  });
+  auto *box = panel->findChild<QQuickItem *>("writtenText");
+  ASSERT_NE(box, nullptr);
+  EXPECT_FALSE(box->isVisible());
+
+  EXPECT_TRUE(key(Qt::Key_T));
+  EXPECT_EQ(view->toolMode(), PhSceneCompositeView::Text);
+  click({300.0, 200.0});
+  EXPECT_TRUE(waitUntil([&] { return view->isWriting(); }));
+  EXPECT_EQ(view->toolMode(), PhSceneCompositeView::Select);
+  ASSERT_EQ(root->childCount(), 1u);
+  PhLayer *layer = root->getChild(0);
+  auto *text = layer->getComponent<PhTextLayerComponent>();
+  ASSERT_NE(text, nullptr);
+  EXPECT_EQ(selection.activeId(), layer->id());
+  EXPECT_TRUE(box->isVisible());
+  EXPECT_EQ(box->property("text").toString(), "Text");
+  EXPECT_EQ(box->property("selectedText").toString(), "Text");
+  EXPECT_TRUE(waitUntil([&] { return view->viewZoom() == 1.0f; }));
+  EXPECT_NEAR(view->writingRect().left(), 300.0, 1.0);
+  EXPECT_NEAR(view->writingRect().center().y(), 200.0, 1.0);
+
+  // As it is typed.
+  const QRectF before = view->writingRect();
+  const std::string typed = "\xe3\x83\x86\xe3\x83\xad\xe3\x83\x83\xe3\x83\x97";
+  box->setProperty("text", QString::fromStdString(typed));
   runtime->flush();
-  view->clearScene();
+  EXPECT_EQ(text->text(), typed);
+  EXPECT_TRUE(waitUntil([&] { return view->writingRect() != before; }));
+  EXPECT_NEAR(view->writingRect().left(), 300.0, 1.0);
+  EXPECT_TRUE(key(*box, Qt::Key_Escape));
+  EXPECT_FALSE(view->isWriting());
+  EXPECT_FALSE(box->isVisible());
+  EXPECT_EQ(text->text(), typed);
+
+  // Two clicks on it write it again, and a press beside it is done with that.
+  const QPointF on(310.0, 200.0);
+  click(on);
+  mouse(QEvent::MouseButtonDblClick, on);
+  mouse(QEvent::MouseButtonRelease, on);
+  EXPECT_TRUE(waitUntil([&] { return view->isWriting(); }));
+  box->setProperty("text", "Two");
+  click({20.0, 500.0});
+  EXPECT_TRUE(waitUntil([&] { return !view->isWriting(); }));
+  runtime->flush();
+  EXPECT_EQ(text->text(), "Two");
+  EXPECT_TRUE(waitUntil([&] { return selection.activeId() != layer->id(); }));
+
+  // As something else is selected, by whatever does it.
+  selection.selectObjectId(PhSelectionModel::Kind::Node, layer->id(),
+                           scene->id());
+  const QPointF middle(static_cast<qreal>(layer->position().x()) + 400.0,
+                       200.0);
+  mouse(QEvent::MouseButtonDblClick, middle);
+  mouse(QEvent::MouseButtonRelease, middle);
+  EXPECT_TRUE(waitUntil([&] { return view->isWriting(); }));
+  selection.clear();
+  EXPECT_TRUE(waitUntil([&] { return !view->isWriting(); }));
 }
 
 class PhSceneCompositeViewCropTest : public ::testing::TestWithParam<bool> {};
@@ -669,6 +804,7 @@ INSTANTIATE_TEST_SUITE_P(RuntimeModes, PhSceneCompositeViewCropTest,
 
 int main(int argc, char **argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
+  qputenv("QT_QUICK_CONTROLS_STYLE", "PhantomStyle");
   QGuiApplication app(argc, argv);
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

@@ -3,7 +3,10 @@
 #include "common/PhSelectionModel.hpp"
 #include "viewport/PhSceneFrameNode.hpp"
 #include "viewport/PhSceneView.hpp"
+#include <math/PhRect.hpp>
 #include <math/PhVector.hpp>
+#include <scene/composite/PhTextWriting.hpp>
+#include <scene/composite/components/PhBoxToolLayerComponent.hpp>
 #include <scene/composite/components/PhCanvasControllerLayerComponent.hpp>
 #include <scene/composite/components/PhCropEditLayerComponent.hpp>
 #include <scene/composite/components/PhGradientEditLayerComponent.hpp>
@@ -13,6 +16,7 @@
 
 #include <QColor>
 #include <QPointF>
+#include <QRectF>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
 #include <functional>
@@ -34,6 +38,8 @@ class PH_EDITOR_API PhSceneCompositeView : public PhSceneView {
   // Its own mode rather than part of Edit: a warped picture has both. So is
   // Gradient, which has the handles of a shape's gradients.
   // Pen is on no node: it draws paths on the canvas, each a new Shape layer.
+  // Nor are those from Rectangle on: they drag out a new Shape or Text layer,
+  // and give way to Select once there is one.
   Q_PROPERTY(
       ToolMode toolMode READ toolMode WRITE setToolMode NOTIFY toolModeChanged)
   // False when the selected node has nothing to edit, so the UI can disable
@@ -51,9 +57,26 @@ class PH_EDITOR_API PhSceneCompositeView : public PhSceneView {
   // drag reads it there, so Select and Edit cannot disagree about it.
   Q_PROPERTY(bool snapEnabled READ snapEnabled WRITE setSnapEnabled NOTIFY
                  snapEnabledChanged)
+  // Whether what a Text layer says is being written: with writeText(), as it is
+  // typed, until finishWriting(). A click with the Text tool begins it, and a
+  // double-click on such a layer; a press on the view is done with it.
+  Q_PROPERTY(bool writing READ isWriting NOTIFY writingChanged)
+  // Where that layer is meanwhile, in the view.
+  Q_PROPERTY(QRectF writingRect READ writingRect NOTIFY writingRectChanged)
 
 public:
-  enum ToolMode { Select, Edit, Crop, Pen, Gradient };
+  enum ToolMode {
+    Select,
+    Edit,
+    Crop,
+    Pen,
+    Gradient,
+    Rectangle,
+    Ellipse,
+    Polygon,
+    Star,
+    Text
+  };
   Q_ENUM(ToolMode)
 
   explicit PhSceneCompositeView(QQuickItem *parent = nullptr);
@@ -72,6 +95,8 @@ public:
   bool selectionHasGradient() const { return _selectionHasGradient; }
   bool snapEnabled() const { return _snapEnabled; }
   void setSnapEnabled(bool enabled);
+  bool isWriting() const { return _isWriting; }
+  QRectF writingRect() const;
 
   Q_INVOKABLE void resetView();
   // The engine instancer builds each node; it is placed at the mapped canvas
@@ -99,6 +124,11 @@ public:
   Q_INVOKABLE bool isDrawingPath() const;
   Q_INVOKABLE void finishPath();
   Q_INVOKABLE void takeBackPathPoint();
+  // Lets go of the shape or text that is dragged out just now; false without.
+  Q_INVOKABLE bool cancelDrawing();
+
+  Q_INVOKABLE void writeText(const QString &text);
+  Q_INVOKABLE void finishWriting();
 
 signals:
   // Another one is to be chosen for this colour of the gradient.
@@ -109,11 +139,15 @@ signals:
   void selectionCroppableChanged();
   void selectionHasGradientChanged();
   void snapEnabledChanged();
+  void writingChanged();
+  void writingRectChanged();
+  // With what the layer says until now.
+  void writingStarted(const QString &text);
 
 protected:
   // A double-click on a croppable picture crops it, and one while cropping is
-  // done, the way a slide editor has it. In Edit and Gradient mode it is
-  // theirs, and in Pen mode the path is done.
+  // done, the way a slide editor has it; on a text it is written. In Edit and
+  // Gradient mode it is theirs, and in Pen mode the path is done.
   void mouseDoubleClickEvent(QMouseEvent *e) override;
   bool event(QEvent *e) override;
   void onViewportResized(uint32_t w, uint32_t h) override;
@@ -182,6 +216,15 @@ private:
   // Has the pen do something and selects the layer it is done with, if any.
   void
   runPen(std::function<void(PhPenLayerComponent &, PhSceneComposite &)> run);
+  // Whether the tool draws something new, and picks nothing.
+  bool isDrawingTool() const;
+  // The tool of the modes from Rectangle on, on the scene and off it.
+  void attachBoxTool();
+  void detachBoxTool();
+  // Selects what it made, if anything.
+  void takeDrawn();
+  void beginWriting(const std::string &layerId, bool isNew);
+  void showWritingAt(const PhRectf &world);
   // Reflected name of the editor for `nodeId`'s shape provider, empty when it
   // has none. Runs in a scene task, so it is only called from one.
   static std::string editComponentTypeFor(PhSceneComposite &scene,
@@ -233,5 +276,11 @@ private:
   std::shared_ptr<PhCropEditLayerComponent> _cropComponent;
   std::shared_ptr<PhGradientEditLayerComponent> _gradientComponent;
   std::shared_ptr<PhPenLayerComponent> _penComponent;
+  std::shared_ptr<PhBoxToolLayerComponent> _boxTool;
+  // Its own part is the scene's, as those are.
+  std::shared_ptr<PhTextWriting> _writing;
+  bool _isWriting = false;
+  std::string _writtenId;
+  QRectF _writingAt; // in the world, Y up: its bottom is the upper side
   std::shared_ptr<PhCanvasControllerLayerComponent> _canvasController;
 };

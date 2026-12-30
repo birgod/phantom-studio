@@ -18,6 +18,7 @@
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhCroppableLayer.hpp>
 #include <scene/composite/components/PhShapeProvider2d.hpp>
+#include <scene/composite/components/PhTextLayerComponent.hpp>
 
 #include <QCoreApplication>
 #include <QImage>
@@ -70,6 +71,26 @@ void placeUnder(PhLayer &node, const PhLayer &parent, const PhVector2f &w) {
                     inv(1, 0) * w.x() + inv(1, 1) * w.y() + inv(1, 3)});
 }
 
+// What the box tool makes in a mode that has it.
+std::optional<PhBoxToolLayerComponent::Makes>
+makesIn(PhSceneCompositeView::ToolMode mode) {
+  using Makes = PhBoxToolLayerComponent::Makes;
+  switch (mode) {
+  case PhSceneCompositeView::Rectangle:
+    return Makes::Rectangle;
+  case PhSceneCompositeView::Ellipse:
+    return Makes::Ellipse;
+  case PhSceneCompositeView::Polygon:
+    return Makes::Polygon;
+  case PhSceneCompositeView::Star:
+    return Makes::Star;
+  case PhSceneCompositeView::Text:
+    return Makes::Text;
+  default:
+    return std::nullopt;
+  }
+}
+
 void deleteNode(PhLayer *node) {
   if (auto *parent = node ? node->parent() : nullptr)
     parent->takeChild(node);
@@ -80,7 +101,10 @@ void deleteNode(PhLayer *node) {
 // PhSceneCompositeView
 // ---------------------------------------------------------------------------
 PhSceneCompositeView::PhSceneCompositeView(QQuickItem *parent)
-    : PhSceneView(parent) {}
+    : PhSceneView(parent) {
+  connect(this, &PhSceneCompositeView::viewChanged, this,
+          &PhSceneCompositeView::writingRectChanged);
+}
 
 PhSceneCompositeView::~PhSceneCompositeView() = default;
 
@@ -88,8 +112,10 @@ void PhSceneCompositeView::setSceneId(std::string sceneId) {
   // Taken out of the scene it is in, before the view leaves it.
   if (baseSceneId() != sceneId)
     endDropPreview();
+  finishWriting();
   if (_toolMode == Pen)
     detachPen();
+  detachBoxTool();
   if (_hasSceneComposite && _canvasController) {
     auto controller = _canvasController;
     runSceneTask([controller](PhScene &scene) {
@@ -125,6 +151,7 @@ void PhSceneCompositeView::setSceneId(std::string sceneId) {
     });
     if (_toolMode == Pen)
       attachPen();
+    attachBoxTool();
     _pendingViewFit = true;
     refreshViewState(false);
     pushSnapEnabled();
@@ -147,6 +174,8 @@ void PhSceneCompositeView::setSelectedNodeId(std::string objectId) {
   if (_selectedObjectId == objectId)
     return;
 
+  if (_isWriting && objectId != _writtenId)
+    finishWriting();
   detachOverlays();
   // The editor belongs to the node that was selected; the new one resolves its
   // own (or none). Dropping it here keeps nudge/delete from reaching a detached
@@ -263,6 +292,148 @@ void PhSceneCompositeView::runPen(
       });
 }
 
+bool PhSceneCompositeView::isDrawingTool() const {
+  return _toolMode == Pen || makesIn(_toolMode).has_value();
+}
+
+void PhSceneCompositeView::attachBoxTool() {
+  const auto makes = makesIn(_toolMode);
+  if (!makes || !_hasSceneComposite)
+    return;
+  if (!_boxTool)
+    _boxTool = std::make_shared<PhBoxToolLayerComponent>();
+  runSceneTask([tool = _boxTool, makes = *makes](PhScene &scene) {
+    if (scene.sceneType() != PhScene::SceneType::SceneComposite)
+      return;
+    auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
+    tool->setMakes(makes);
+    sceneComposite.rootLayer()->addComponent(tool);
+    sceneComposite.addPriorityEventHandler(tool.get());
+    sceneComposite.setHoverLayer(nullptr);
+  });
+}
+
+void PhSceneCompositeView::detachBoxTool() {
+  if (!_boxTool || !_hasSceneComposite || !makesIn(_toolMode))
+    return;
+  runSceneTask([tool = _boxTool](PhScene &scene) {
+    if (scene.sceneType() != PhScene::SceneType::SceneComposite)
+      return;
+    auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
+    tool->cancel();
+    tool->leave();
+    sceneComposite.removePriorityEventHandler(tool.get());
+    sceneComposite.rootLayer()->removeComponent(tool.get());
+  });
+}
+
+void PhSceneCompositeView::takeDrawn() {
+  if (!_boxTool)
+    return;
+  auto drawn = std::make_shared<PhBoxToolLayerComponent::Drawn>();
+  QPointer<PhSceneCompositeView> view(this);
+  runSceneTask(
+      [tool = _boxTool, drawn](PhScene &) { *drawn = tool->takeDrawn(); },
+      [view, drawn, mode = _toolMode, sceneId = baseSceneId()] {
+        if (!view || drawn->layerId.empty() || view->baseSceneId() != sceneId)
+          return;
+        if (view->_selection)
+          view->_selection->pick(PhSelectionModel::Kind::Node, sceneId,
+                                 std::span(&drawn->layerId, 1),
+                                 PhSelectOp::Replace);
+        else
+          view->setSelectedNodeId(drawn->layerId);
+        // To move it, or to say what it says.
+        if (view->_toolMode == mode)
+          view->setToolMode(Select);
+        if (mode == Text)
+          view->beginWriting(drawn->layerId, drawn->isNew);
+        view->update();
+      });
+}
+
+bool PhSceneCompositeView::cancelDrawing() {
+  if (!_boxTool || !_boxTool->isDragging())
+    return false;
+  runSceneTask([tool = _boxTool](PhScene &) { tool->cancel(); });
+  return true;
+}
+
+void PhSceneCompositeView::beginWriting(const std::string &layerId,
+                                        bool isNew) {
+  finishWriting();
+  auto writing = std::make_shared<PhTextWriting>();
+  auto at = std::make_shared<std::optional<PhRectf>>();
+  QPointer<PhSceneCompositeView> view(this);
+  runSceneTask(
+      [writing, at, layerId, isNew](PhScene &scene) {
+        if (scene.sceneType() != PhScene::SceneType::SceneComposite)
+          return;
+        auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
+        if (writing->begin(sceneComposite, layerId, isNew))
+          *at = writing->bounds(sceneComposite);
+      },
+      [view, writing, at, layerId, sceneId = baseSceneId()] {
+        if (!view || !*at || view->baseSceneId() != sceneId ||
+            view->_selectedObjectId != layerId)
+          return;
+        view->_writing = writing;
+        view->_writtenId = layerId;
+        view->_isWriting = true;
+        view->showWritingAt(**at);
+        emit view->writingChanged();
+        emit view->writingStarted(QString::fromStdString(writing->before()));
+      });
+}
+
+void PhSceneCompositeView::writeText(const QString &text) {
+  if (!_isWriting)
+    return;
+  auto at = std::make_shared<std::optional<PhRectf>>();
+  QPointer<PhSceneCompositeView> view(this);
+  runSceneTask(
+      [writing = _writing, at, now = text.toStdString()](PhScene &scene) {
+        auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
+        if (writing->write(sceneComposite, now))
+          *at = writing->bounds(sceneComposite);
+      },
+      [view, at, writing = _writing] {
+        if (!view || !view->_isWriting || view->_writing != writing)
+          return;
+        if (*at)
+          view->showWritingAt(**at);
+        else
+          view->finishWriting(); // its layer is gone
+      });
+  update();
+}
+
+void PhSceneCompositeView::finishWriting() {
+  if (!_isWriting)
+    return;
+  _isWriting = false;
+  _writtenId.clear();
+  runSceneTask([writing = std::exchange(_writing, nullptr)](PhScene &scene) {
+    writing->finish(static_cast<PhSceneComposite &>(scene));
+  });
+  emit writingChanged();
+  update();
+}
+
+void PhSceneCompositeView::showWritingAt(const PhRectf &world) {
+  _writingAt = QRectF(world.x(), world.y(), world.width(), world.height());
+  emit writingRectChanged();
+}
+
+QRectF PhSceneCompositeView::writingRect() const {
+  if (!_isWriting)
+    return {};
+  const qreal zoom = _viewZoom;
+  return {_writingAt.left() * zoom + width() * 0.5 + _viewOffset.x(),
+          height() * 0.5 + _viewOffset.y() - _writingAt.bottom() * zoom,
+          _writingAt.width() * zoom, _writingAt.height() * zoom};
+}
+
 bool PhSceneCompositeView::isDrawingPath() const {
   return _toolMode == Pen && _penComponent && _penComponent->isDrawing();
 }
@@ -309,7 +480,7 @@ void PhSceneCompositeView::attachOverlay(const std::string &nodeId) {
     setSelectionEditable(false);
     return;
   }
-  if (_toolMode == Pen)
+  if (isDrawingTool())
     return;
 
   if (_toolMode == Edit) {
@@ -446,16 +617,19 @@ void PhSceneCompositeView::pushSnapEnabled() {
 void PhSceneCompositeView::setToolMode(ToolMode mode) {
   if (mode == _toolMode)
     return;
+  finishWriting();
   detachOverlays();
-  if (_toolMode == Pen) {
+  if (_toolMode == Pen)
     detachPen();
+  detachBoxTool();
+  if (isDrawingTool())
     unsetCursor();
-  }
   _toolMode = mode;
-  if (_toolMode == Pen) {
+  if (_toolMode == Pen)
     attachPen();
-    setCursor(Qt::CrossCursor);
-  }
+  attachBoxTool();
+  if (isDrawingTool())
+    setCursor(_toolMode == Text ? Qt::IBeamCursor : Qt::CrossCursor);
   _editComponent.reset();
   attachOverlay(_selectedObjectId);
   emit toolModeChanged();
@@ -608,12 +782,14 @@ void PhSceneCompositeView::onViewportResized(uint32_t w, uint32_t h) {
 
 void PhSceneCompositeView::onHoverLeft() {
   auto controller = _canvasController;
-  postSceneTask([controller, pen = _penComponent,
+  postSceneTask([controller, pen = _penComponent, box = _boxTool,
                  gradient = _gradientComponent](PhScene &scene) {
     if (controller)
       controller->resetDrag(); // its release may have gone elsewhere
     if (pen)
       pen->leave();
+    if (box)
+      box->leave();
     if (gradient)
       gradient->leave();
     if (scene.sceneType() != PhScene::SceneType::SceneComposite)
@@ -623,8 +799,8 @@ void PhSceneCompositeView::onHoverLeft() {
 }
 
 void PhSceneCompositeView::onHoverMoved(float x, float y) {
-  // Nothing is picked with the pen, which has its own cursor.
-  if (!_hasSceneComposite || _toolMode == Pen)
+  // Nothing is picked with a tool that draws, which has its own cursor.
+  if (!_hasSceneComposite || isDrawingTool())
     return;
 
   // Exactly one overlay is attached per mode, so every branch feeds the same
@@ -680,6 +856,7 @@ void PhSceneCompositeView::onHoverMoved(float x, float y) {
 void PhSceneCompositeView::onAfterMousePress(const PhMouseButtonEvent &event,
                                              bool consumed) {
   _clickPending = false;
+  finishWriting();
   // A press the crop tool did not take is off the picture: cropping is done,
   // and the press goes on to do what it does in Select -- picking what it hit.
   if (!consumed && _toolMode == Crop &&
@@ -715,8 +892,8 @@ void PhSceneCompositeView::onAfterMousePress(const PhMouseButtonEvent &event,
         });
   }
   // Shift/Alt+Left pans the view; don't let it change the selection. Nor does
-  // the pen, whatever became of the press.
-  if (!consumed && _toolMode != Pen &&
+  // a tool that draws, whatever became of the press.
+  if (!consumed && !isDrawingTool() &&
       event.button == PhMouseButtonEvent::Button::Left &&
       !(event.modifiers & (PhModShift | PhModAlt)) && _selection) {
     const std::string sceneId = baseSceneId();
@@ -816,6 +993,8 @@ void PhSceneCompositeView::onAfterMouseRelease(
     // It may have closed the path.
     if (_toolMode == Pen)
       runPen([](PhPenLayerComponent &, PhSceneComposite &) {});
+    else if (isDrawingTool())
+      takeDrawn();
     // Two clicks on a colour ask for another. Not before the button is up: a
     // window that opens under it would take the release.
     if (_toolMode == Gradient && _gradientComponent) {
@@ -943,6 +1122,8 @@ void PhSceneCompositeView::mouseDoubleClickEvent(QMouseEvent *e) {
     finishPath(); // the first of the two clicks made its last point
     return;
   }
+  if (isDrawingTool())
+    return; // the first of them has made something
   if (_toolMode == Crop) {
     setToolMode(Select);
     return;
@@ -957,9 +1138,9 @@ void PhSceneCompositeView::mouseDoubleClickEvent(QMouseEvent *e) {
     update();
     return;
   }
-  if (_toolMode != Select || !_selectionCroppable || _selectedObjectId.empty())
+  if (_toolMode != Select || _selectedObjectId.empty())
     return;
-  // Only on the picture itself: a double-click beside it is not about it.
+  // Only on the layer itself: a double-click beside it is not about it.
   const std::string sceneId = baseSceneId();
   const std::string selectedId = _selectedObjectId;
   const QPointF at = e->position();
@@ -969,16 +1150,22 @@ void PhSceneCompositeView::mouseDoubleClickEvent(QMouseEvent *e) {
       return;
     auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
     PhLayer *node = findLayerById(&sceneComposite, selectedId);
-    if (!node || !node->containsPoint(sceneComposite.viewportToWorld(
-                     static_cast<float>(at.x()), static_cast<float>(at.y()))))
+    const PhVector2f world = sceneComposite.viewportToWorld(
+        static_cast<float>(at.x()), static_cast<float>(at.y()));
+    if (!node || (!node->containsPoint(world) && !node->isShownAt(world)))
       return;
+    const bool isText = node->getComponent<PhTextLayerComponent>() != nullptr;
     if (view)
       QMetaObject::invokeMethod(
           view,
-          [view, sceneId, selectedId] {
-            if (view && view->baseSceneId() == sceneId &&
-                view->_selectedObjectId == selectedId &&
-                view->_toolMode == Select && view->_selectionCroppable)
+          [view, sceneId, selectedId, isText] {
+            if (!view || view->baseSceneId() != sceneId ||
+                view->_selectedObjectId != selectedId ||
+                view->_toolMode != Select)
+              return;
+            if (isText)
+              view->beginWriting(selectedId, false);
+            else if (view->_selectionCroppable)
               view->setToolMode(Crop);
           },
           Qt::QueuedConnection);
