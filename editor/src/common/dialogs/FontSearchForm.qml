@@ -30,11 +30,30 @@ Item {
         family: font.family, style: font.style, styles: font.styles, hasJapanese: font.hasJapanese }))
 
     // A picture of one Qt does not know by a name, a file of the project or a
-    // font set; for any other "", and a Text shows it.
-    function pictureOf(font, size) {
-        return font !== null && font.id !== "" && font.family === ""
-            ? editor.fontSample(font.id, japanese + latin, Math.round(size * Screen.devicePixelRatio),
-                                theme.color.text) : ""
+    // font set; none for any other, and a Text shows it.
+    component Sample: Image {
+        property var font: null
+        property int size: 16
+        property real most: parent.width
+        property bool isAtRight: false
+        readonly property real ratio: Screen.devicePixelRatio
+        // `at` in the parent, or as near as a pixel of the screen begins:
+        // between two of them it would be blurred. The parents are gone through
+        // here, as mapToItem would not say when one of them moves.
+        function onPixel(at, axis) {
+            let from = 0
+            for (let item = parent; item; item = item.parent) from += item[axis]
+            return Math.round((from + at) * ratio) / ratio - from
+        }
+        source: font !== null && font.id !== "" && font.family === ""
+            ? editor.fontSample(font.id, form.japanese + form.latin, Math.round(size * ratio), theme.color.text)
+            : ""
+        width: Math.min(implicitWidth / ratio, most)
+        height: Math.min(implicitHeight / ratio, parent.height)
+        x: onPixel(isAtRight ? parent.width - width : 0, "x")
+        y: onPixel((parent.height - height) / 2, "y")
+        fillMode: Image.PreserveAspectFit
+        horizontalAlignment: isAtRight ? Image.AlignRight : Image.AlignLeft
     }
 
     // Full-width letters are the same as others: "ＭＳ ゴシック".
@@ -125,15 +144,12 @@ Item {
                         readonly property real most: parent.width * 0.45
                         anchors { right: parent.right; top: parent.top; bottom: parent.bottom; rightMargin: 14 }
                         width: words.visible ? words.width : picture.width
-                        Image {
+                        Sample {
                             id: picture
                             objectName: "sample"
-                            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                            source: form.pictureOf(row.modelData, 16)
-                            width: Math.min(implicitWidth / Screen.devicePixelRatio, sample.most)
-                            height: Math.min(implicitHeight / Screen.devicePixelRatio, parent.height - 2)
-                            fillMode: Image.PreserveAspectFit
-                            horizontalAlignment: Image.AlignRight
+                            font: row.modelData
+                            most: sample.most
+                            isAtRight: true
                         }
                         Text {
                             id: words
@@ -174,15 +190,11 @@ Item {
             Item {
                 Layout.fillWidth: true; Layout.fillHeight: true
                 visible: shownPicture.source != ""
-                Image {
+                Sample {
                     id: shownPicture
                     objectName: "shown"
-                    anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                    source: form.pictureOf(form.chosen, 26)
-                    width: Math.min(implicitWidth / Screen.devicePixelRatio, parent.width)
-                    height: Math.min(implicitHeight / Screen.devicePixelRatio, parent.height)
-                    fillMode: Image.PreserveAspectFit
-                    horizontalAlignment: Image.AlignLeft
+                    font: form.chosen
+                    size: 26
                 }
             }
             Text {

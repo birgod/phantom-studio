@@ -22,6 +22,7 @@
 #include <QQuickWindow>
 #include <QThread>
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -112,21 +113,37 @@ protected:
     EXPECT_TRUE(assets().createAsset("FontSetResource", path));
     return phKeepFontSet(assets(), path, set);
   }
-  // The picture that is called that, in the chosen row or in all of it.
-  QUrl picture(const QString &name) const {
-    const std::function<QUrl(const QQuickItem *)> look =
-        [&](const QQuickItem *item) {
-          if (item->objectName() == name)
-            return item->property("source").toUrl();
-          for (const QQuickItem *child : item->childItems())
-            if (const QUrl found = look(child); !found.isEmpty())
-              return found;
-          return QUrl();
-        };
+  // What shows the picture that is called that, in the chosen row or in all of
+  // it; null where there is none.
+  const QQuickItem *pictureItem(const QString &name) const {
+    const std::function<const QQuickItem *(const QQuickItem *)> look =
+        [&](const QQuickItem *item) -> const QQuickItem * {
+      if (item->objectName() == name)
+        return item->property("source").toUrl().isEmpty() ? nullptr : item;
+      for (const QQuickItem *child : item->childItems())
+        if (const auto *found = look(child))
+          return found;
+      return nullptr;
+    };
     if (const auto *list = form->findChild<QObject *>("fonts"))
       if (name == "sample")
         return look(list->property("currentItem").value<QQuickItem *>());
     return look(form.get());
+  }
+  QUrl picture(const QString &name) const {
+    const auto *item = pictureItem(name);
+    return item ? item->property("source").toUrl() : QUrl();
+  }
+  // Each pixel of the picture is one of the screen, not a mix of two.
+  void expectSharp(const QString &name) const {
+    const auto *item = pictureItem(name);
+    ASSERT_NE(item, nullptr);
+    const double ratio = window.devicePixelRatio();
+    const QPointF at = item->mapToScene({0, 0}) * ratio;
+    EXPECT_NEAR(at.x(), std::round(at.x()), 1e-3) << name.toStdString();
+    EXPECT_NEAR(at.y(), std::round(at.y()), 1e-3) << name.toStdString();
+    EXPECT_NEAR(item->width() * ratio, item->implicitWidth(), 1e-3);
+    EXPECT_NEAR(item->height() * ratio, item->implicitHeight(), 1e-3);
   }
   static QVariantMap familyWithStyles() {
     for (const QVariant &each : PhFontChoices::families())
@@ -271,6 +288,24 @@ TEST_F(PhFontSearchTest, AFontSetIsShownInItsLetters) {
   EXPECT_TRUE(picture("shown").isEmpty());
 }
 
+TEST_F(PhFontSearchTest, ASampleIsSharpWhereTheScreenIsEnlarged) {
+  ASSERT_DOUBLE_EQ(window.devicePixelRatio(), 1.25);
+  const auto set = fontSet(PhFontSystem::listFonts().back());
+  ASSERT_TRUE(set);
+  const QString id = QString::fromStdString(set->id());
+  open({QVariantMap{{"id", id}, {"name", "Pair"}}}, id);
+  expectSharp("sample");
+  expectSharp("shown");
+  // Wherever the list is scrolled to, and the form is.
+  auto *list = form->findChild<QObject *>("fonts");
+  for (const double y : {1.0, 2.5, 7.3}) {
+    list->setProperty("contentY", y);
+    form->setPosition({y, y / 3});
+    expectSharp("sample");
+    expectSharp("shown");
+  }
+}
+
 TEST_F(PhFontSearchTest, ASampleHasOnlyLettersOfTheFont) {
   const QString id = PhFontChoices::assetOf("Arial", "Regular");
   if (id.isEmpty() || PhFontSystem::faceFor("Arial")->family != "Arial")
@@ -328,6 +363,7 @@ TEST_F(PhFontSearchTest, AFieldShowsAThumbnailOnceThereIsOne) {
 int main(int argc, char **argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
   qputenv("QT_QUICK_BACKEND", "software");
+  qputenv("QT_SCALE_FACTOR", "1.25");
   qputenv("QT_QUICK_CONTROLS_STYLE", "PhantomStyle");
   QGuiApplication app(argc, argv);
   ::testing::InitGoogleTest(&argc, argv);
