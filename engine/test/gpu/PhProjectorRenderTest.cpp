@@ -407,6 +407,32 @@ TEST_F(PhProjectorRender, StoppedViewportShowsChangeWithoutAnotherChange) {
       << "the change's picture never arrived";
 }
 
+// A material's file that changed on disk, a font that was installed: no task
+// tells the scene.
+TEST_F(PhProjectorRender, StoppedViewportShowsAResourceThatWasRebuilt) {
+  auto scene = std::make_shared<PhScene3d>();
+  ProjectorSceneFixture::build(*scene);
+
+  PhSceneRuntime runtime(scene);
+  runtime.setRenderRequest(makeViewportRequest(*scene, 1));
+  const auto settle = [&] {
+    for (int i = 0; i < 30; ++i) {
+      runtime.update();
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return runtime.latestFrame(1);
+  };
+  const auto first = settle();
+  if (!first)
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_EQ(settle()->frameIndex, first->frameIndex) << "nothing changed";
+
+  PhPbrMaterial3dResource material;
+  material.load();
+  material.edited();
+  EXPECT_NE(settle()->frameIndex, first->frameIndex);
+}
+
 // A new selection changes what an editor view draws but not what it is a
 // picture of, so it is read back without waiting too -- and the selected
 // picture must still arrive with nothing else happening after the click.

@@ -13,6 +13,9 @@
 #include <thread>
 
 namespace {
+
+// PhResource::rebuildCount.
+std::atomic<uint64_t> rebuilds{0};
 // However long whoever paused the loads takes (pauseLoads).
 constexpr std::chrono::seconds kLongestPause{30};
 } // namespace
@@ -214,6 +217,8 @@ void PhResource::reload() { rebuild(true); }
 
 void PhResource::edited() { rebuild(false); }
 
+uint64_t PhResource::rebuildCount() { return rebuilds.load(); }
+
 void PhResource::rebuild(bool reread) {
   if (!isLoaded())
     return;
@@ -242,6 +247,7 @@ void PhResource::rebuildHere(bool reread) {
     onEdited();
   incrementVersion();
   markDirty();
+  rebuilds.fetch_add(1);
   _impl->changed.notify({PhResourceStatus::Ready, version()});
 }
 

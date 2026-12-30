@@ -28,6 +28,7 @@
 #include "physics/PhPhysicsProvider.hpp"
 #include "physics/PhPhysicsWorld.hpp"
 #include "render/PhPictureSample.hpp"
+#include "resource/PhResource.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/PhScene2d.hpp"
 #include "scene/2d/PhScene2dRenderer.hpp"
@@ -361,6 +362,7 @@ struct PhSceneRuntime::Impl {
   // Set when tasks ran between steps, so the next step still redraws and
   // republishes what they changed.
   std::atomic<bool> ranSinceStep{false};
+  uint64_t rebuildsSeen = 0; // PhResource::rebuildCount, at the last step
   std::atomic<bool> stepsOnRequest{false};
   std::atomic<uint64_t> stepRequests{0};
   std::unordered_map<uint64_t, PhPropertyEditSession> propertyEditSessions;
@@ -1431,11 +1433,16 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
 
   // A static, idle scene need not re-render: only redraw when it is animating
   // (running), holds live streaming content (video/webcam), or something may
-  // have changed it this step (tasks/events).
+  // have changed it this step (tasks/events, or a resource that was reloaded or
+  // edited: which scenes show it is not known here).
   // Each picture of a frame is drawn, though nothing has moved since the last.
   const bool continuousRendering = running || _impl->scene->hasLiveContent() ||
                                    PhPictureSample::current().has_value();
-  const bool sceneMaybeDirty = continuousRendering || tasksRan || eventsRan;
+  const uint64_t rebuilds = PhResource::rebuildCount();
+  const bool resourcesRebuilt =
+      std::exchange(_impl->rebuildsSeen, rebuilds) != rebuilds;
+  const bool sceneMaybeDirty =
+      continuousRendering || tasksRan || eventsRan || resourcesRebuilt;
   if (!driven)
     _impl->show.look(*_impl->scene);
   if (!running) {

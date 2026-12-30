@@ -95,6 +95,9 @@ public:
   // would throw an edit to a source-backed value (a text's text) away.
   // No-op when not loaded.
   void edited();
+  // How many of either have been done so far, of any resource: a scene that
+  // stands still is drawn again when there was one.
+  static uint64_t rebuildCount();
 
   // Online layer: GPU/active residency, reference counted. enable() loads first
   // if needed; the first enable runs onEnable, the last disable runs onDisable.
