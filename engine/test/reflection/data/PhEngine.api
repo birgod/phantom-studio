@@ -7448,6 +7448,8 @@ type SceneComposite.BlendPadLayerComponent : ControlLayerComponent
 type SceneComposite.BlurLayerComponent : LayerComponent
   constructor()
   property radius: float [px]
+type SceneComposite.BoxToolLayerComponent : LayerComponent
+  constructor()
 type SceneComposite.ButtonLayerComponent : ControlLayerComponent
   constructor()
   property value: bool [readonly] [transient]

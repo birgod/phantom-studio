@@ -2,7 +2,6 @@
 
 #include "PhEngine.hpp"
 #include "command/PhCommandServer.hpp"
-#include "command/node/PhInsertNodeCommand.hpp"
 #include "command/property/PhEditPathCommand.hpp"
 #include "core/PhVectorPath.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
@@ -11,8 +10,8 @@
 #include "render/PhPrimitiveBatch.hpp"
 #include "render/PhVectorShape2d.hpp"
 #include "scene/PhObjectPreset.hpp"
-#include "scene/PhSceneEdits.hpp"
 #include "scene/PhSceneMeta.hpp"
+#include "scene/composite/PhDrawnLayer.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerSnapLines.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
@@ -432,14 +431,7 @@ void PhPenLayerComponent::commitContinued(bool closed) {
 
 void PhPenLayerComponent::commitNew(bool closed) {
   PhSceneComposite &scene = *sceneComposite();
-  PhLayer *parent = scene.canvasFor(_impl->knots.front().position);
-  auto toParent =
-      parent ? PhVectorTransforms::inverted(transformOf(parent->worldMatrix()))
-             : std::nullopt;
-  if (!toParent) {
-    parent = scene.rootLayer();
-    toParent = PhVectorTransforms::kIdentity;
-  }
+  const auto place = PhDrawnLayer::at(scene, _impl->knots.front().position);
   auto made = phMakePresetNode<PhLayer>("ShapeLayerComponent");
   if (!made)
     return;
@@ -447,7 +439,7 @@ void PhPenLayerComponent::commitNew(bool closed) {
   // The layer is as large as the path, and a straight line has one too.
   Knots knots;
   for (const PhSplineKnot2f &knot : _impl->knots)
-    knots.push_back(movedKnot(*toParent, knot));
+    knots.push_back(movedKnot(place.toParent, knot));
   const auto bounds =
       pathOf(knots, closed).bounds(PhVectorTransforms::kIdentity);
   const PhVector2f middle((bounds->least + bounds->most) * 0.5f);
@@ -462,7 +454,6 @@ void PhPenLayerComponent::commitNew(bool closed) {
   for (PhSplineKnot2f &knot : knots)
     knot = movedKnot(toLayer, knot);
 
-  made->setName(phUniqueChildName(parent, "Path"));
   made->setSize(size);
   made->setPosition(middle);
   auto *shape = made->getComponent<PhShapeLayerComponent>();
@@ -475,16 +466,8 @@ void PhPenLayerComponent::commitNew(bool closed) {
     shape->setLineColor(shape->fillColor());
   }
 
-  PhLayer *layer = made.get();
-  const std::string label = "Draw " + layer->name();
-  if (auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>())
-    commands->execute(
-        std::make_unique<PhInsertNodeCommand>(parent, std::move(made), label));
-  else
-    parent->addChild(std::move(made));
-  if (scene.sceneState() == PhScene::SceneState::Running)
-    layer->startNode();
-  _impl->drawn = _impl->continued = layer->id();
+  _impl->drawn = _impl->continued =
+      place.add(scene, std::move(made), "Path")->id();
 }
 
 void PhPenLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
