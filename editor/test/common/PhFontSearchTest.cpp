@@ -271,6 +271,48 @@ TEST_F(PhFontSearchTest, AFontSetIsShownInItsLetters) {
   EXPECT_TRUE(picture("shown").isEmpty());
 }
 
+TEST_F(PhFontSearchTest, AFieldShowsAThumbnailOnceThereIsOne) {
+  const auto set = fontSet(PhFontSystem::listFonts().back());
+  ASSERT_TRUE(set);
+  auto *context = engine.rootContext();
+  context->setContextProperty("editor", &PhEditor::instance());
+  context->setContextProperty("theme", &theme);
+  context->setContextProperty("Theme", &theme);
+  QQmlComponent component(&engine);
+  component.loadFromModule("PhantomEditor", "PhObjectField");
+  form.reset(qobject_cast<QQuickItem *>(component.createWithInitialProperties(
+      {{"valueName", "Pair"},
+       {"currentId", QString::fromStdString(set->id())}})));
+  ASSERT_NE(form, nullptr) << component.errorString().toStdString();
+  form->setParentItem(window.contentItem());
+  const auto shown = [&] { return picture("thumbnail"); };
+  const auto wait = [&](const QUrl &was) {
+    for (QDeadlineTimer time(5000); shown() == was && !time.hasExpired();) {
+      PhEngine::instance().getSubsystem<PhPreviewServer>().update();
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+    }
+  };
+  EXPECT_TRUE(shown().isEmpty()) << "none is made yet";
+  wait({});
+  const QUrl first = shown();
+  ASSERT_TRUE(first.isLocalFile());
+  EXPECT_EQ(QImage(first.toLocalFile()).width(), 32);
+
+  // Saved again, it has the new one and until then the old.
+  QThread::msleep(20); // files tell their age in no finer steps
+  set->setFallbackSize(0.5f);
+  ASSERT_TRUE(assets().saveInstanceAsset(assets().pathForId(set->id())));
+  emit PhEditor::instance().assetSaved(QString::fromStdString(set -> id()));
+  EXPECT_EQ(shown(), first);
+  wait(first);
+  EXPECT_NE(shown(), first);
+  EXPECT_TRUE(shown().isLocalFile());
+
+  form->setProperty("valueName", "None");
+  form->setProperty("currentId", "");
+  EXPECT_TRUE(shown().isEmpty());
+}
+
 int main(int argc, char **argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
   qputenv("QT_QUICK_BACKEND", "software");

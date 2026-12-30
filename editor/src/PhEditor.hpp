@@ -324,8 +324,8 @@ public:
 
   // Cache-busted thumbnail URL for a referenced resource id (an asset id, or a
   // "<owner>#<sub>" container subresource id). Returns the cached file URL
-  // when fresh and otherwise kicks off async generation (so a later refresh
-  // shows it) and returns empty. Used by reference-field chips.
+  // when fresh and otherwise kicks off async generation and returns empty:
+  // thumbnailReady has it then. Used by reference-field chips.
   Q_INVOKABLE QString thumbnailForResource(const QString &resourceId,
                                            int size = 32) const;
 
@@ -335,6 +335,10 @@ public:
 
 signals:
   void activeDragChanged();
+  // What thumbnailForResource had not yet.
+  void thumbnailReady(const QString &resourceId, const QString &url);
+  // An asset was saved: what was made of its file is of another one.
+  void assetSaved(const QString &assetId);
   // After every updateEngine(): a scene that stepped woke it, so what it drew
   // for a view is there to take.
   void engineUpdated();

@@ -452,6 +452,17 @@ void PhEditor::reopenProject() {
     _mainWindow->reopenProject();
 }
 
+namespace {
+// Another one each time the file is written: QML keeps what it loaded.
+QString thumbnailUrl(const std::string &path) {
+  if (path.empty())
+    return {};
+  const QString file = QString::fromStdString(path);
+  return QUrl::fromLocalFile(file).toString() + "?v=" +
+         QString::number(QFileInfo(file).lastModified().toMSecsSinceEpoch());
+}
+} // namespace
+
 QString PhEditor::thumbnailForResource(const QString &resourceId,
                                        int size) const {
   if (resourceId.isEmpty())
@@ -475,15 +486,18 @@ QString PhEditor::thumbnailForResource(const QString &resourceId,
   if (!ts.supports(asset))
     return {};
 
-  std::string path = ts.cachedPath(asset, size);
-  if (path.empty())
-    path = ts.requestThumbnail(asset, size); // cached or kicks off generation
-  if (path.empty())
-    return {};
-  return QUrl::fromLocalFile(QString::fromStdString(path)).toString() + "?v=" +
-         QString::number(QFileInfo(QString::fromStdString(path))
-                             .lastModified()
-                             .toMSecsSinceEpoch());
+  // Cached, or made and told of from whichever thread that is on.
+  return thumbnailUrl(
+      ts.requestThumbnail(asset, size, [resourceId](const std::string &path) {
+        if (path.empty())
+          return;
+        QMetaObject::invokeMethod(
+            &instance(),
+            [resourceId, path] {
+              emit instance().thumbnailReady(resourceId, thumbnailUrl(path));
+            },
+            Qt::QueuedConnection);
+      }));
 }
 
 QWidget *PhEditor::hostWidget() const {

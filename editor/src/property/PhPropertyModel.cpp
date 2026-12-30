@@ -1982,6 +1982,13 @@ QVariantList PhPropertyModel::previewShapes() const {
   return shapes;
 }
 
+void PhPropertyModel::renewPreview(const QString &assetPath) {
+  if (!_previewAssetPath.isEmpty() &&
+      QDir::fromNativeSeparators(_previewAssetPath) ==
+          QDir::fromNativeSeparators(assetPath))
+    updatePreview();
+}
+
 void PhPropertyModel::setPreviewShape(const QString &shape) {
   if (shape == _previewShape || !findPreviewShape(shape))
     return;

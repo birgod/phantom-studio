@@ -713,6 +713,16 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
         _assetModel->setAssetModified(QString::fromStdString(event.assetPath),
                                       event.modified);
         refreshWindowModified();
+        if (event.modified)
+          return;
+        _propertyModel->renewPreview(QString::fromStdString(event.assetPath));
+        const PhAsset *asset =
+            PhEditor::engine().getSubsystem<PhAssetServer>().findByPath(
+                event.assetPath);
+        if (!asset)
+          return;
+        const QString id = QString::fromStdString(asset->id);
+        emit PhEditor::instance().assetSaved(id);
       });
   // On whichever thread changed them (a remote tool's, say): queued, and one
   // refresh for however many changes came before it ran.

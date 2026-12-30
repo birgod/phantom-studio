@@ -48,10 +48,26 @@ RowLayout {
     signal commitAsset(string path)
 
     readonly property bool hasValue: valueName.length > 0 && valueName !== "None"
-    // Thumbnail for the referenced resource (empty when none/not cached);
-    // re-resolved whenever the value changes.
+    // Thumbnail for the referenced resource (empty when none/not made yet);
+    // re-resolved whenever the value changes, and when it is made or its asset
+    // is saved.
     readonly property string thumbUrl:
-        hasValue && currentId.length > 0 ? editor.thumbnailForResource(currentId, 32) : ""
+        !hasValue || currentId === "" ? ""
+            : madeThumbUrl !== "" ? madeThumbUrl : editor.thumbnailForResource(currentId, 32)
+    property string madeThumbUrl: ""
+    onCurrentIdChanged: madeThumbUrl = ""
+    Connections {
+        target: editor
+        ignoreUnknownSignals: true
+        function onThumbnailReady(resourceId, url) {
+            if (resourceId === root.currentId) root.madeThumbUrl = url
+        }
+        // The old one stays until there is another.
+        function onAssetSaved(assetId) {
+            const url = assetId === root.currentId ? editor.thumbnailForResource(assetId, 32) : ""
+            if (url !== "") root.madeThumbUrl = url
+        }
+    }
 
     // A font may also be one of this computer's: it becomes an asset of the
     // project that knows it by its name.
@@ -141,6 +157,7 @@ RowLayout {
             width: 18; height: 18; radius: 2
             color: theme.color.overlay; clip: true
             Image {
+                objectName: "thumbnail"
                 anchors.fill: parent; anchors.margins: 1
                 source: root.thumbUrl
                 fillMode: Image.PreserveAspectFit

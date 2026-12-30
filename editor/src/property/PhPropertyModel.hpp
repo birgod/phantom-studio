@@ -553,6 +553,9 @@ public:
   double previewPosition() const;
   double previewDuration() const { return _previewDuration; }
 
+  // The file of an asset was saved: its preview is made of what is in it now.
+  void renewPreview(const QString &assetPath);
+
   // Interactive preview (Unity-style footer). Orbit drags the 3D preview
   // camera (a model's or a material's) by pixel deltas, and reset brings it
   // back to where it started; video plays through a private decoder publishing
