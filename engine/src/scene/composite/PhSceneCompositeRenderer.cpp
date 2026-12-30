@@ -265,6 +265,7 @@ struct PhSceneCompositeRenderer::Impl {
   PhImage cpuImage;
   int width = 0;
   int height = 0;
+  float pixelRatio = 1.0f;
   PhColor clearColor{0.15f, 0.15f, 0.15f, 1.0f};
   CanvasCompositor compositor;
   PhPrimitiveBatch outlineBatch;
@@ -314,7 +315,9 @@ PhSceneCompositeRenderer::PhSceneCompositeRenderer()
     : _impl(std::make_unique<Impl>()) {}
 PhSceneCompositeRenderer::~PhSceneCompositeRenderer() = default;
 
-void PhSceneCompositeRenderer::setSize(int width, int height) {
+void PhSceneCompositeRenderer::setSize(int width, int height,
+                                       float pixelRatio) {
+  _impl->pixelRatio = pixelRatio > 0.0f ? pixelRatio : 1.0f;
   if (_impl->width == width && _impl->height == height && _impl->renderTarget)
     return;
 
@@ -481,8 +484,9 @@ bool PhSceneCompositeRenderer::render(PhSceneComposite &scene,
     for (const PhLayer *node : selected)
       if (node && node->isShown())
         addLayerOutline(batch, *node, kSelectionColor);
-    batch.flush(*commandBuffer, ortho, static_cast<float>(_impl->width),
-                static_cast<float>(_impl->height));
+    batch.flush(*commandBuffer, ortho,
+                static_cast<float>(_impl->width) / _impl->pixelRatio,
+                static_cast<float>(_impl->height) / _impl->pixelRatio);
 
     // Gizmo overlays — same viewport ortho, no canvas scissor
     scene.renderOverlays(*commandBuffer, ortho);

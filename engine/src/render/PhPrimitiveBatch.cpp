@@ -36,7 +36,8 @@ static_assert(sizeof(FillVertex) == 28);
 struct LineFrameUniform {
   float viewProjection[16];
   float viewportSize[2];
-  float pad[2];
+  float pixelRatio;
+  float pad;
 };
 static_assert(sizeof(LineFrameUniform) == 80);
 
@@ -445,6 +446,12 @@ bool PhPrimitiveBatch::flush(PhGpuCommandBuffer &cb,
     return false;
   auto *device = gs->device();
 
+  const PhGpuViewport &target = cb.viewport();
+  const bool isKnown = target.w > 0.0f && target.h > 0.0f &&
+                       viewportWidth > 0.0f && viewportHeight > 0.0f;
+  const float ratioX = isKnown ? target.w / viewportWidth : 1.0f;
+  const float ratioY = isKnown ? target.h / viewportHeight : 1.0f;
+
   const bool hasFills = !_impl->fillIndices.empty();
   const bool hasLines = !_impl->lines.empty();
 
@@ -485,8 +492,9 @@ bool PhPrimitiveBatch::flush(PhGpuCommandBuffer &cb,
       LineFrameUniform uniform{};
       std::memcpy(uniform.viewProjection, viewProjection.data(),
                   sizeof(float) * 16);
-      uniform.viewportSize[0] = viewportWidth;
-      uniform.viewportSize[1] = viewportHeight;
+      uniform.viewportSize[0] = viewportWidth * ratioX;
+      uniform.viewportSize[1] = viewportHeight * ratioY;
+      uniform.pixelRatio = ratioY;
 
       cb.bindGraphicsPipeline(*_impl->linePipeline);
       cb.pushVertexUniformData(
@@ -497,17 +505,28 @@ bool PhPrimitiveBatch::flush(PhGpuCommandBuffer &cb,
     }
   };
 
+  // By its edges, so that neighbours still meet.
+  const auto scaled = [&](const PhGpuScissor &area) {
+    const auto at = [](int32_t edge, float ratio) {
+      return static_cast<int32_t>(
+          std::lround(static_cast<float>(edge) * ratio));
+    };
+    const int32_t x = at(area.x, ratioX), y = at(area.y, ratioY);
+    return PhGpuScissor{x, y, at(area.x + area.w, ratioX) - x,
+                        at(area.y + area.h, ratioY) - y};
+  };
+
   if (!scissors || scissorCount == 0) {
     drawAll();
   } else {
     for (size_t i = 0; i < scissorCount; ++i) {
       if (scissors[i].w <= 0 || scissors[i].h <= 0)
         continue;
-      cb.setScissor(scissors[i]);
+      cb.setScissor(scaled(scissors[i]));
       drawAll();
     }
-    cb.setScissor({0, 0, static_cast<int32_t>(viewportWidth),
-                   static_cast<int32_t>(viewportHeight)});
+    cb.setScissor(scaled({0, 0, static_cast<int32_t>(viewportWidth),
+                          static_cast<int32_t>(viewportHeight)}));
   }
 
   return true;

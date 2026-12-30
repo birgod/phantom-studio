@@ -121,6 +121,7 @@ struct PhScene2dRenderer::Impl {
   PhImage cpuImage;
   int width = 0;
   int height = 0;
+  float pixelRatio = 1.0f;
   PhColor clearColor = editorBackground();
   bool pipelinedReadback = false;
   PhGpuTexture *sharedTarget = nullptr;
@@ -128,11 +129,13 @@ struct PhScene2dRenderer::Impl {
   // Its own batch: a batch's buffers hold one flush per pass.
   PhPrimitiveBatch grid;
 
-  // What the editor's overlays are drawn for: the world rectangle in view and
-  // how many of the picture's pixels make a unit there.
+  // What the editor's overlays are drawn for: the world rectangle in view, how
+  // many of the view's pixels make a unit there, and how many it has.
   struct Overlays {
     PhRectf view;
     float pixelsPerUnit = 0.0f;
+    float width = 0.0f;
+    float height = 0.0f;
   };
 
   // One pass: clear, the scene, then (with overlays) its gizmos; then the
@@ -172,8 +175,7 @@ struct PhScene2dRenderer::Impl {
       grid.setSampleCount(samples);
       grid.clear();
       addGrid(grid, overlays->view, overlays->pixelsPerUnit);
-      grid.flush(*cb, viewProjection, static_cast<float>(width),
-                 static_cast<float>(height));
+      grid.flush(*cb, viewProjection, overlays->width, overlays->height);
     }
 
     scene.draw(*cb, viewProjection, PhGpuTextureFormat::RGBA8, samples, editor);
@@ -184,8 +186,7 @@ struct PhScene2dRenderer::Impl {
       gizmos.clear();
       scene.drawGizmos(gizmos, viewProjection, 1.0f / overlays->pixelsPerUnit,
                        selected);
-      gizmos.flush(*cb, viewProjection, static_cast<float>(width),
-                   static_cast<float>(height));
+      gizmos.flush(*cb, viewProjection, overlays->width, overlays->height);
     }
     cb->endRenderPass();
 
@@ -198,7 +199,8 @@ struct PhScene2dRenderer::Impl {
 PhScene2dRenderer::PhScene2dRenderer() : _impl(std::make_unique<Impl>()) {}
 PhScene2dRenderer::~PhScene2dRenderer() = default;
 
-void PhScene2dRenderer::setSize(int width, int height) {
+void PhScene2dRenderer::setSize(int width, int height, float pixelRatio) {
+  _impl->pixelRatio = pixelRatio > 0.0f ? pixelRatio : 1.0f;
   if (_impl->width == width && _impl->height == height && _impl->renderTarget)
     return;
   _impl->renderTarget.reset();
@@ -273,12 +275,17 @@ bool PhScene2dRenderer::render(PhScene2d &scene, PhCameraComponent2d &camera) {
 
 bool PhScene2dRenderer::renderEditor(PhScene2d &scene,
                                      std::span<PhNode2d *const> selected) {
-  scene.setViewportSize(_impl->width, _impl->height);
-  const PhVector2f min =
-      scene.viewportToWorld(0.0f, static_cast<float>(_impl->height));
-  const PhVector2f max =
-      scene.viewportToWorld(static_cast<float>(_impl->width), 0.0f);
-  const Impl::Overlays overlays{PhRectf(min, max - min), scene.viewScale()};
+  const auto ofView = [&](int pixels) {
+    return static_cast<int>(
+        std::lround(static_cast<float>(pixels) / _impl->pixelRatio));
+  };
+  scene.setViewportSize(ofView(_impl->width), ofView(_impl->height));
+  const auto width = static_cast<float>(scene.viewportWidth());
+  const auto height = static_cast<float>(scene.viewportHeight());
+  const PhVector2f min = scene.viewportToWorld(0.0f, height);
+  const PhVector2f max = scene.viewportToWorld(width, 0.0f);
+  const Impl::Overlays overlays{PhRectf(min, max - min), scene.viewScale(),
+                                width, height};
   return _impl->render(scene, scene.editorViewProjection(), _impl->clearColor,
                        &overlays, selected);
 }
@@ -296,8 +303,9 @@ bool PhScene2dRenderer::renderRegion(PhScene2d &scene, const PhRectf &region,
   viewProjection(2, 2) = 0.0f;
   viewProjection(0, 3) = -2.0f * center.x() / region.width();
   viewProjection(1, 3) = -2.0f * center.y() / region.height();
-  const Impl::Overlays drawn{region,
-                             static_cast<float>(_impl->width) / region.width()};
+  const auto width = static_cast<float>(_impl->width);
+  const Impl::Overlays drawn{region, width / region.width(), width,
+                             static_cast<float>(_impl->height)};
   return _impl->render(scene, viewProjection, _impl->clearColor,
                        overlays ? &drawn : nullptr, {});
 }

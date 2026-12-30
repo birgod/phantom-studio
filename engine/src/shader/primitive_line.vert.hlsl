@@ -4,7 +4,8 @@ cbuffer FrameBlock : register(b0, space1)
 {
     float4x4 viewProjection;
     float2 viewportSize;
-    float2 pad;
+    float pixelRatio; // of these pixels to one that widths are in
+    float pad;
 };
 
 struct Input
@@ -59,9 +60,11 @@ Output main(Input input)
     dir = len > 1e-6 ? dir / len : float2(1.0, 0.0);
     float2 normal = float2(-dir.y, dir.x);
 
+    float halfWidth = input.width * pixelRatio * 0.5;
+
     // Half quad size: half width plus a 1px margin for the SDF feather.
     // Round caps extend past the endpoints; butt caps only need the margin.
-    float halfSize = input.width * 0.5 + 1.0;
+    float halfSize = halfWidth + 1.0;
     float capExt = input.cap > 0.5 ? 1.0 : halfSize;
 
     bool isEnd = input.vertexId >= 2;
@@ -76,6 +79,6 @@ Output main(Input input)
     output.color = input.color;
     output.pixelPos = s;
     output.segment = float4(s0, s1);
-    output.params = float2(input.width * 0.5, input.cap);
+    output.params = float2(halfWidth, input.cap);
     return output;
 }

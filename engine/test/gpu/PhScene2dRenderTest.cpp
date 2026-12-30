@@ -308,6 +308,37 @@ TEST_F(PhScene2dRender, TheEditorsViewHasAGridAndTheCamerasDoesNot) {
   EXPECT_LT(picture.getPixel(100, 25).g, 0.02f);
 }
 
+// On an enlarged screen: the same part of the world, in more pixels, with the
+// lines as wide as they were.
+TEST_F(PhScene2dRender, AFinerPictureShowsTheSameView) {
+  Fixture f;
+  f.addSprite("Red", {1.0f, 0.0f}, f.red);
+  f.scene.setViewCenter({0.0f, 0.0f});
+  f.scene.setViewScale(50.0f);
+  f.renderer.setSize(kWidth * 2, kHeight * 2, 2.0f);
+  ASSERT_TRUE(f.renderer.renderEditor(f.scene));
+  EXPECT_EQ(f.scene.viewportWidth(), kWidth);
+  EXPECT_EQ(f.scene.viewportHeight(), kHeight);
+  EXPECT_FLOAT_EQ(f.scene.viewScale(), 50.0f);
+  const PhImage *view = f.renderer.image();
+  ASSERT_NE(view, nullptr);
+
+  // The square is over 125..175 and 25..75 of the view.
+  EXPECT_GT(view->getPixel(252, 52).r, 0.9f);
+  EXPECT_GT(view->getPixel(347, 147).r, 0.9f);
+  EXPECT_LT(view->getPixel(247, 60).r, 0.4f);
+  EXPECT_LT(view->getPixel(352, 60).r, 0.4f);
+
+  // The y axis is 1.5 of the view's pixels wide: three of the picture's.
+  float most = 0.0f, sum = 0.0f;
+  for (int x = 194; x < 206; ++x) {
+    const PhColor c = view->getPixel(x, 50);
+    most = std::max(most, c.g - c.r);
+    sum += std::max(c.g - c.r, 0.0f);
+  }
+  EXPECT_GT(most, 0.1f);
+  EXPECT_NEAR(sum / most, 3.0f, 0.3f);
+}
 TEST_F(PhScene2dRender, AnAxisOutOfViewStaysOnTheEdgeTowardTheOrigin) {
   Fixture f;
   // The origin is far down and to the left: the x axis is below the bottom

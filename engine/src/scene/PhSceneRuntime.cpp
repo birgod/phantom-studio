@@ -177,8 +177,8 @@ struct RuntimeViewportRenderState {
 bool sameRenderOutput(const PhSceneRenderRequest &a,
                       const PhSceneRenderRequest &b) {
   return a.width == b.width && a.height == b.height &&
-         a.clearColor == b.clearColor && a.cameraId == b.cameraId &&
-         a.editorView == b.editorView &&
+         a.pixelRatio == b.pixelRatio && a.clearColor == b.clearColor &&
+         a.cameraId == b.cameraId && a.editorView == b.editorView &&
          a.selectedObjectIds == b.selectedObjectIds &&
          a.canvasId == b.canvasId && a.sharedTargets == b.sharedTargets &&
          a.eye.enabled == b.eye.enabled && a.eye.tag == b.eye.tag;
@@ -195,8 +195,9 @@ bool sameRenderShape(const PhSceneRenderRequest &a,
   // Other shared textures count as another picture: the view shows nothing
   // from them until one has been drawn there.
   return a.width == b.width && a.height == b.height &&
-         a.cameraId == b.cameraId && a.editorView == b.editorView &&
-         a.canvasId == b.canvasId && a.sharedTargets == b.sharedTargets;
+         a.pixelRatio == b.pixelRatio && a.cameraId == b.cameraId &&
+         a.editorView == b.editorView && a.canvasId == b.canvasId &&
+         a.sharedTargets == b.sharedTargets;
 }
 
 // Where a view's picture goes this step.
@@ -1927,7 +1928,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
             if (auto *node = findSceneObjectById<PhLayer>(*sceneComposite, id))
               selectedNodes.push_back(node);
 
-          state.rendererComposite.setSize(request.width, request.height);
+          state.rendererComposite.setSize(request.width, request.height,
+                                          request.pixelRatio);
           state.rendererComposite.setClearColor(sceneComposite->clearColor());
           state.rendererComposite.setPipelinedReadback(pipelineReadback);
           if (state.rendererComposite.render(*sceneComposite, selectedNodes)) {
@@ -1947,7 +1949,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
         for (const auto &id : request.selectedObjectIds)
           if (auto *node = findSceneObjectById<PhNode2d>(*scene2d, id))
             selectedNodes.push_back(node);
-        state.renderer2d.setSize(request.width, request.height);
+        state.renderer2d.setSize(request.width, request.height,
+                                 request.pixelRatio);
         state.renderer2d.setClearColor(request.clearColor);
         state.renderer2d.setPipelinedReadback(pipelineReadback);
         const bool ok =

@@ -10,8 +10,12 @@
 #include <scene/composite/PhSceneCompositeRenderer.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhGuideLayerComponent.hpp>
+#include <scene/composite/components/PhTransformGizmoLayerComponent.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -92,6 +96,75 @@ TEST_F(PhGuideOverlayRender, AGuideDrawsWithNothingSelected) {
   EXPECT_GT(renderAndCountLit(scene), 0) << "the guide drew nothing at all";
 }
 
+// On an enlarged screen the picture has more pixels than the view: what is
+// drawn over the scene is where it was, and as large, in more of them.
+TEST_F(PhGuideOverlayRender, OverlaysKeepTheirSizeInAFinerPicture) {
+  PhSceneComposite scene;
+  addGuide(scene);
+  scene.setViewportSize(kView, kView);
+  auto *canvas = scene.rootLayer()->createChild("Canvas");
+  canvas->setSize({kView * 0.5f, kView * 0.5f});
+  auto component = std::make_shared<PhCanvasLayerComponent>();
+  component->setBackgroundColor(kClear);
+  canvas->addComponent(std::move(component));
+  // Half of it beyond the canvas, where the gizmo has stripes.
+  auto *layer = canvas->createChild("Layer");
+  layer->setSize({kView * 0.4f, kView * 0.2f});
+  layer->setPosition({kView * 0.25f, 0.0f});
+  auto gizmo = std::make_shared<PhTransformGizmoLayerComponent>();
+  layer->addComponent(gizmo);
+  scene.addPriorityEventHandler(gizmo.get());
+
+  // The picture made as small as the view again.
+  const auto drawn = [&](int ratio) {
+    PhSceneCompositeRenderer renderer;
+    renderer.setSize(kView * ratio, kView * ratio, static_cast<float>(ratio));
+    renderer.setClearColor(kClear);
+    std::vector<PhColor> pixels;
+    if (!renderer.render(scene) || !renderer.image())
+      return pixels;
+    const float part = 1.0f / static_cast<float>(ratio * ratio);
+    for (int y = 0; y < kView; ++y)
+      for (int x = 0; x < kView; ++x) {
+        PhColor sum(0.0f, 0.0f, 0.0f, 1.0f);
+        for (int i = 0; i < ratio * ratio; ++i) {
+          const PhColor c = renderer.image()->getPixel(x * ratio + i % ratio,
+                                                       y * ratio + i / ratio);
+          sum.r += c.r * part;
+          sum.g += c.g * part;
+          sum.b += c.b * part;
+        }
+        pixels.push_back(sum);
+      }
+    return pixels;
+  };
+  const std::vector<PhColor> plain = drawn(1);
+  ASSERT_FALSE(plain.empty());
+  for (const int ratio : {2, 3}) {
+    const std::vector<PhColor> fine = drawn(ratio);
+    ASSERT_EQ(fine.size(), plain.size());
+    float sums[2][3] = {};
+    int others = 0;
+    for (size_t i = 0; i < plain.size(); ++i) {
+      const PhColor &a = plain[i], &b = fine[i];
+      const float channels[2][3] = {{a.r, a.g, a.b}, {b.r, b.g, b.b}};
+      float apart = 0.0f;
+      for (int c = 0; c < 3; ++c) {
+        sums[0][c] += channels[0][c];
+        sums[1][c] += channels[1][c];
+        apart = std::max(apart, std::abs(channels[0][c] - channels[1][c]));
+      }
+      others += apart > 0.6f;
+    }
+    // The gizmo and its stripes, the guide, the stripes.
+    for (int c = 0; c < 3; ++c) {
+      EXPECT_GT(sums[0][c], 10.0f) << c;
+      EXPECT_NEAR(sums[1][c] / sums[0][c], 1.0f, 0.12f) << ratio << " " << c;
+    }
+    EXPECT_LT(others, 12) << ratio;
+  }
+  scene.removePriorityEventHandler(gizmo.get());
+}
 // Switching it off stops the drawing, which is the same switch that stops the
 // snapping -- one act, as a person would expect.
 TEST_F(PhGuideOverlayRender, DisablingTheGuideStopsTheDrawing) {

@@ -23,7 +23,8 @@ enum class PhGpuLineCap : uint8_t { Round, Butt };
 // look continuous. Fill primitives are plain per-vertex colored triangles.
 //
 // Positions are world space (or any space consistent with the
-// viewProjection passed to flush); widths and sizes are viewport pixels.
+// viewProjection passed to flush); widths and sizes are viewport pixels, of the
+// size passed to flush.
 // Usage: clear(), add*() calls, then flush() inside an active render pass.
 class PH_API PhPrimitiveBatch {
 public:
@@ -90,6 +91,9 @@ public:
   // MSAA setting. Fills draw first, lines and points on top.
   // When scissors are given, the same content is drawn once per scissor
   // rect (clip regions); the scissor is restored to the full viewport after.
+  // Where the pass's viewport has more pixels than the size given here, as on
+  // an enlarged screen, widths and scissors are as much larger, and edges as
+  // fine as its pixels are.
   bool flush(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,
              float viewportWidth, float viewportHeight,
              const PhGpuScissor *scissors = nullptr, size_t scissorCount = 0);

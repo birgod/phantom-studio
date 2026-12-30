@@ -22,6 +22,7 @@ struct PhGpuCommandBuffer::Impl {
   // The open pass's attachments, as SDL measures them for its scissor check.
   uint32_t targetWidth = UINT32_MAX;
   uint32_t targetHeight = UINT32_MAX;
+  PhGpuViewport viewport;
   // SDL forbids cancelling a command buffer once it holds a swapchain texture;
   // such a buffer can only be submitted.
   bool swapchainAcquired = false;
@@ -226,6 +227,7 @@ bool PhGpuCommandBuffer::beginRenderPass(
   if (!_impl->renderPass)
     return false;
 
+  _impl->viewport = {};
   _impl->targetWidth = UINT32_MAX;
   _impl->targetHeight = UINT32_MAX;
   for (uint32_t i = 0; i < colorTargetCount; ++i) {
@@ -507,6 +509,11 @@ void PhGpuCommandBuffer::setViewport(const PhGpuViewport &viewport) {
   vp.max_depth = viewport.maxDepth;
 
   SDL_SetGPUViewport(_impl->renderPass, &vp);
+  _impl->viewport = viewport;
+}
+
+const PhGpuViewport &PhGpuCommandBuffer::viewport() const {
+  return _impl->viewport;
 }
 
 void PhGpuCommandBuffer::setScissor(const PhGpuScissor &scissor) {

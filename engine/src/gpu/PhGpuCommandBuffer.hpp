@@ -187,6 +187,8 @@ public:
 
   // Viewport and scissor
   void setViewport(const PhGpuViewport &viewport);
+  // The one last set in this render pass; of no size before.
+  const PhGpuViewport &viewport() const;
   void setScissor(const PhGpuScissor &scissor);
   // What a pipeline's stencil test compares with and replaces by. 0 when a
   // render pass begins.

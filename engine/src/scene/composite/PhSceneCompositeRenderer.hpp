@@ -22,8 +22,10 @@ public:
   PhSceneCompositeRenderer &
   operator=(const PhSceneCompositeRenderer &) = delete;
 
-  // Render target is viewport-resolution (not canvas-resolution).
-  void setSize(int width, int height);
+  // Render target is viewport-resolution (not canvas-resolution): on an
+  // enlarged screen, `pixelRatio` of its pixels to one of the viewport's,
+  // which the scene's view and the sizes of the overlays are in.
+  void setSize(int width, int height, float pixelRatio = 1.0f);
   int width() const;
   int height() const;
   bool isReady() const;

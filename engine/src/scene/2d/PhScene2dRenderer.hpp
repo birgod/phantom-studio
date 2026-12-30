@@ -28,7 +28,10 @@ public:
   PhScene2dRenderer(const PhScene2dRenderer &) = delete;
   PhScene2dRenderer &operator=(const PhScene2dRenderer &) = delete;
 
-  void setSize(int width, int height);
+  // In pixels of the picture. The editor's view has fewer of its own where the
+  // screen is enlarged: `pixelRatio` of the picture's to one of the view's,
+  // which the view's scale and the sizes of its gizmos are in.
+  void setSize(int width, int height, float pixelRatio = 1.0f);
   int width() const;
   int height() const;
   bool isReady() const;

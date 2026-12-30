@@ -54,6 +54,10 @@ struct PH_API PhSceneRenderRequest {
   uint64_t viewportId = 0;
   int width = 0;
   int height = 0;
+  // How many of those pixels make one of the editor's view of a 2D scene, by
+  // which its scale, its gizmos and its input go: more than one on an enlarged
+  // screen.
+  float pixelRatio = 1.0f;
   PhColor clearColor{0.0f, 0.0f, 0.0f, 1.0f};
   std::string cameraId;
   std::vector<std::string> selectedObjectIds;
