@@ -5,9 +5,11 @@
 #include "os/PhFilePath.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <filesystem>
 #include <initializer_list>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -158,7 +160,8 @@ struct Installed {
   PhSnapshot<Fonts> fonts; // null until they are first asked for
   std::mutex reading;      // held for as long as it takes, unlike the above
   Places places;           // as they were when the fonts were read
-  std::shared_mutex use;   // of fontconfig, which is without fonts meanwhile
+  std::atomic<uint64_t> revision{0};
+  std::shared_mutex use; // of fontconfig, which is without fonts meanwhile
 };
 Installed &installed() {
   static Installed all;
@@ -318,8 +321,12 @@ bool refresh() {
   auto read = readFonts();
   const bool isOther = *read != *before;
   all.fonts.set(std::move(read));
+  if (isOther)
+    ++all.revision;
   return isOther;
 }
+
+uint64_t revision() { return installed().revision; }
 
 std::vector<std::string> listFamilies() {
   std::vector<std::string> out;
@@ -444,14 +451,32 @@ std::optional<PhFontFaceInfo> find(const std::string &postScriptName,
                 slanted});
 }
 
-std::optional<PhFontFaceInfo> findFor(char32_t letter, int weight) {
+std::optional<PhFontFaceInfo> findFor(char32_t letter, int weight,
+                                      bool hasSerifs) {
   // Those that come with the systems: which of the many that have a letter is
   // the usual one, no font says of itself.
-  const std::string_view language = sharedLetterLanguage();
-  Request request{{}, weight, false, language.data(), letter};
-  if (language == "ja")
-    request.families = {"Yu Gothic", "Hiragino Sans", "Noto Sans CJK JP",
-                        "Noto Sans JP", "Meiryo"};
+  Request request{{}, weight, false, nullptr, letter};
+  std::vector<const char *> serifs, others;
+  // The letters of the West are as wide as Chinese ones in a font for those,
+  // and signs are not.
+  const bool isEastern = letter >= 0x2190 || letter == U'※';
+  if (!isEastern) {
+    serifs = {"Times New Roman", "Noto Serif", "DejaVu Serif"};
+    others = {"Segoe UI", "Helvetica Neue", "Arial", "Noto Sans",
+              "DejaVu Sans"};
+  } else {
+    const std::string_view language = sharedLetterLanguage();
+    request.language = language.data();
+    if (language == "ja") {
+      serifs = {"Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP",
+                "Noto Serif JP", "MS Mincho"};
+      others = {"Yu Gothic", "Hiragino Sans", "Noto Sans CJK JP",
+                "Noto Sans JP", "Meiryo"};
+    }
+  }
+  if (hasSerifs)
+    request.families = std::move(serifs);
+  std::ranges::copy(others, std::back_inserter(request.families));
   return match(request);
 }
 

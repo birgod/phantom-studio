@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -75,8 +76,11 @@ struct PhPositionedGlyph {
   // point (u, v) of it is at (a u + c v, b u + d v).
   std::array<float, 4> shape{1.0f, 0.0f, 0.0f, 1.0f};
   int line = 0;
-  bool isRightToLeft = false;
-  // It is of a PhRuby, a letter or a dot, and of the cluster of the letter it
+  // Of which font: 0 for the one the text is set in, and else of that number
+  // from 1 on among those that others are taken from (PhTextLayout::faceOf).
+  uint16_t font = 0;
+  bool isRightToLeft = false; // It is of a PhRuby, a letter or a dot, and of
+                              // the cluster of the letter it
   // is at. It comes after that, and takes no room: its advance is 0, and it is
   // along where that is.
   bool isRuby = false;
@@ -84,6 +88,14 @@ struct PhPositionedGlyph {
 
 struct PhTextLayout {
   std::vector<PhPositionedGlyph> glyphs;
+  // The fonts of this computer that have the letters which the one it is set in
+  // has not (phFaceWith).
+  std::vector<std::shared_ptr<const PhFontFace>> others;
+  // The one a glyph is of; `own` is what the text was laid out in.
+  const PhFontFace &faceOf(const PhPositionedGlyph &glyph,
+                           const PhFontFace &own) const {
+    return glyph.font == 0 ? own : *others[glyph.font - 1];
+  }
   float width = 0.0f;  // em-normalized widest line, or as wide as it may be
   float height = 0.0f; // em-normalized total block height
   float top = 0.0f;    // the y of its upper side
@@ -98,7 +110,9 @@ struct PhTextLayout {
 std::vector<char32_t> PH_API phDecodeUtf8(const std::string &utf8);
 
 // Lay out text as the font wants it: joined letters, ligatures, marks, kerning,
-// and each script in the direction it is read. '\n' starts a new line.
+// and each script in the direction it is read. '\n' starts a new line. A letter
+// it has not is of another font (PhPositionedGlyph::font), but the lines are as
+// high as those of this one.
 // All outputs are em-normalized.
 PhTextLayout PH_API phLayoutText(const PhFontFace &font,
                                  const std::string &utf8,

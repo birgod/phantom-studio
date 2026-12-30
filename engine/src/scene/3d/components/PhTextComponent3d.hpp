@@ -86,12 +86,11 @@ private:
     std::shared_ptr<PhMesh3dResource> mesh;
     PhVector3f middle;
   };
-  // One of the font's, as it lies in its line (PhPositionedGlyph::shape).
+  // One of a font's (PhFontFace::keyOf), as it lies in its line
+  // (PhPositionedGlyph::shape).
   struct Glyph {
-    PhGlyph glyph{};
+    uint64_t glyph = 0;
     std::array<float, 4> shape{};
-    explicit Glyph(const PhPositionedGlyph &of)
-        : glyph(of.glyph), shape(of.shape) {}
     bool operator==(const Glyph &) const = default;
   };
   struct HashOf {
@@ -102,6 +101,9 @@ private:
       return hash;
     }
   };
+  Glyph glyphOf(const PhTextLayout &layout, const PhPositionedGlyph &of) const {
+    return {layout.faceOf(of, *_face).keyOf(of.glyph), of.shape};
+  }
   PhTextLayout layoutOf() const;
   // Makes those of `layout` that are not there yet.
   void makeLetters(const PhTextLayout &layout);
@@ -132,7 +134,8 @@ private:
 
   // Held, so that a font chosen meanwhile does not close it.
   std::shared_ptr<const PhFontFace> _face;
-  bool _ownSides = true; // the renderer has a material for them
+  uint64_t _fontsRevision = 0; // of those there are for what it has not
+  bool _ownSides = true;       // the renderer has a material for them
   // Each by itself, its pen at the origin: a text that changes from step to
   // step is mostly of the same ones.
   std::unordered_map<Glyph, Letter, HashOf> _letters;
@@ -142,6 +145,7 @@ private:
   struct From {
     std::string text;
     std::shared_ptr<const PhFontFace> face;
+    uint64_t fontsRevision = 0;
     float size = 0.0f, depth = 0.0f, bevel = 0.0f, lineSpacing = 0.0f,
           wrapLength = 0.0f;
     int bevelSteps = 0, uprightDigits = 0;

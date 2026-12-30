@@ -2,6 +2,7 @@
 
 #include "reflection/PhApi.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -41,6 +42,8 @@ PH_API std::vector<PhFontFaceInfo> listFonts();
 // this computer by its name is to look for it anew
 // (phFollowInstalledFonts).
 PH_API bool refresh();
+// Another number each time it found other fonts.
+PH_API uint64_t revision();
 
 // Distinct family names, sorted.
 PH_API std::vector<std::string> listFamilies();
@@ -62,8 +65,10 @@ PH_API std::optional<PhFontFaceInfo> find(const std::string &postScriptName,
 
 // A face that has a letter, for where the one a text is set in has not. The
 // characters Chinese, Japanese and Korean share look as in the user's language
-// if that is one of them, and else as in Japanese.
-PH_API std::optional<PhFontFaceInfo> findFor(char32_t letter, int weight = 400);
+// if that is one of them, and else as in Japanese. One with serifs where that
+// is wanted and there is one.
+PH_API std::optional<PhFontFaceInfo> findFor(char32_t letter, int weight = 400,
+                                             bool hasSerifs = false);
 
 // 100 to 900 for what a style calls itself: "Bold", "W3", "DemiBold Italic".
 PH_API int weightOf(std::string_view style);

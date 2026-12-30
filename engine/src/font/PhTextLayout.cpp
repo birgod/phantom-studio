@@ -1,11 +1,14 @@
 #include "font/PhTextLayout.hpp"
 
+#include "core/PhCodePoints.hpp"
+#include "font/PhFontFallback.hpp"
 #include "font/PhTextPhrases.hpp"
 #include "font/PhVerticalOrientation.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -56,17 +59,20 @@ std::vector<char32_t> phDecodeUtf8(const std::string &utf8) {
 
 namespace {
 
-// Characters in a row that are of one script and read one way.
+// Characters in a row that are of one script and one font and read one way.
 struct Run {
   size_t from = 0, count = 0;
   uint32_t script = 0;
   bool isRightToLeft = false;
+  uint16_t font = 0; // PhPositionedGlyph::font
 };
 
 // What is between two line ends of the text, and which way its parts go.
 class Paragraph {
 public:
-  explicit Paragraph(std::span<const char32_t> text) : _text(text) {
+  // `fonts` has that of each character.
+  Paragraph(std::span<const char32_t> text, std::vector<uint16_t> fonts)
+      : _text(text), _fonts(std::move(fonts)) {
     constexpr char32_t kFirstRightToLeft = 0x590;
     if (text.empty())
       return;
@@ -93,7 +99,7 @@ public:
       const SBScriptAgent *agent = SBScriptLocatorGetAgent(locator);
       while (SBScriptLocatorMoveNext(locator))
         _scripts.push_back({agent->offset, agent->length,
-                            SBScriptGetUnicodeTag(agent->script), false});
+                            SBScriptGetUnicodeTag(agent->script)});
       SBScriptLocatorRelease(locator);
     }
   }
@@ -112,7 +118,7 @@ public:
     if (from >= to)
       return runs;
     if (_parts.empty())
-      ways.push_back({from, to - from, 0, false});
+      ways.push_back({from, to - from});
     for (const Part &part : _parts) {
       const size_t first = std::max(from, part.from);
       const size_t last = std::min(to, part.from + part.count);
@@ -138,9 +144,12 @@ public:
         const size_t first = std::max(way.from, script->from);
         const size_t last =
             std::min(way.from + way.count, script->from + script->count);
-        if (first < last)
+        for (size_t at = first, end; at < last; at = end) {
+          for (end = at + 1; end < last && _fonts[end] == _fonts[at];)
+            ++end;
           runs.push_back(
-              {first, last - first, script->script, way.isRightToLeft});
+              {at, end - at, script->script, way.isRightToLeft, _fonts[at]});
+        }
       }
       if (way.isRightToLeft)
         std::reverse(runs.begin() + static_cast<ptrdiff_t>(before), runs.end());
@@ -154,6 +163,7 @@ private:
     size_t from, count;
   };
   std::span<const char32_t> _text;
+  std::vector<uint16_t> _fonts;
   std::vector<Part> _parts; // none where all goes from left to right
   std::vector<Run> _scripts;
 };
@@ -165,6 +175,7 @@ struct Placed {
   std::array<float, 4> shape{1.0f, 0.0f, 0.0f, 1.0f};
   bool isRightToLeft = false;
   char32_t ruby = 0; // the character it is, of one of those
+  uint16_t font = 0; // PhPositionedGlyph::font
 };
 
 // Has digits be as wide as each other, where that is asked for.
@@ -196,13 +207,75 @@ private:
   std::array<float, 2> _widths{};
 };
 
+// The font a text is set in, and those that have the letters it has not.
+class Faces {
+public:
+  Faces(const PhFontFace &own, bool evensDigits)
+      : _own(own), _look(own.look()), _evensDigits(evensDigits) {
+    _evened.emplace_back(own, evensDigits);
+  }
+
+  const PhFontFace &operator[](uint16_t font) const {
+    return font == 0 ? _own : *_others[font - 1];
+  }
+  const EvenDigits &evened(uint16_t font) const { return _evened[font]; }
+
+  // That of each character of a text.
+  std::vector<uint16_t> of(std::span<const char32_t> text) {
+    std::vector<uint16_t> fonts(text.size(), 0);
+    for (size_t i = 0; i < text.size(); ++i) {
+      const char32_t c = text[i];
+      constexpr char32_t kJoiner = 0x200D;
+      // What goes with a letter is of its font, which joins the two.
+      if (i > 0 && (phIsMark(c) || text[i - 1] == kJoiner))
+        fonts[i] = fonts[i - 1];
+      else if (!isUnseen(c))
+        fonts[i] = fontFor(c);
+    }
+    return fonts;
+  }
+  uint16_t fontFor(char32_t letter) {
+    if (_own.hasGlyph(letter))
+      return 0;
+    auto face = phFaceWith(letter, _look);
+    if (!face)
+      return 0; // which has a box for it
+    const auto at = std::ranges::find(_others, face);
+    const auto number = static_cast<uint16_t>(at - _others.begin() + 1);
+    if (at == _others.end()) {
+      _evened.emplace_back(*face, _evensDigits);
+      _others.push_back(std::move(face));
+    }
+    return number;
+  }
+
+  std::vector<std::shared_ptr<const PhFontFace>> takeOthers() {
+    return std::move(_others);
+  }
+
+private:
+  // Shows nothing in any font, whether that has it or not.
+  static bool isUnseen(char32_t c) {
+    return c <= 0x20 || (c >= 0x7F && c <= 0xA0) || c == 0xAD ||
+           (c >= 0x2000 && c <= 0x200F) || (c >= 0x2028 && c <= 0x202F) ||
+           (c >= 0x205F && c <= 0x206F) || (c >= 0xFE00 && c <= 0xFE0F) ||
+           c == 0xFEFF || (c >= 0xE0000 && c <= 0xE0FFF);
+  }
+
+  const PhFontFace &_own;
+  PhFontLook _look;
+  bool _evensDigits;
+  std::vector<std::shared_ptr<const PhFontFace>> _others;
+  std::vector<EvenDigits> _evened; // of its own first
+};
+
 // Lines that go down.
 class Down {
 public:
-  Down(const PhFontFace &font, const PhTextSettings &settings,
-       const EvenDigits &evened)
-      : _font(font), _evened(evened), _digits(settings.uprightDigits),
+  Down(const Faces &faces, const PhTextSettings &settings)
+      : _faces(faces), _digits(settings.uprightDigits),
         _ligatures(settings.letterSpacing == 0.0f) {
+    const PhFontFace &font = faces[0];
     const float capital = font.glyphMetrics(U'H').bearingY;
     _middle = capital > 0.0f
                   ? capital * 0.5f
@@ -244,10 +317,10 @@ public:
         placeUpright(text, from, count, run, to);
         break;
       case Way::Sideways:
-        for (const PhShapedGlyph &glyph :
-             _evened(_font.shape(text, from, count, run.script,
-                                 run.isRightToLeft, _ligatures),
-                     text))
+        for (const PhShapedGlyph &glyph : _faces.evened(run.font)(
+                 _faces[run.font].shape(text, from, count, run.script,
+                                        run.isRightToLeft, _ligatures),
+                 text))
           to.push_back(lying(glyph, _middle, run.isRightToLeft));
         break;
       case Way::Digits:
@@ -295,15 +368,16 @@ private:
 
   void placeUpright(std::span<const char32_t> text, size_t from, size_t count,
                     const Run &run, std::vector<Placed> &to) const {
+    const PhFontFace &font = _faces[run.font];
     for (const PhShapedGlyph &glyph :
-         _font.shapeDown(text, from, count, run.script, _ligatures)) {
+         font.shapeDown(text, from, count, run.script, _ligatures)) {
       const char32_t c = text[glyph.cluster];
       // One that the font has only for lines across.
       if (phVerticalOrientation(c) == PhVerticalOrientation::Transformed &&
-          glyph.glyph == _font.glyphOf(c)) {
+          glyph.glyph == font.glyphOf(c)) {
         constexpr float kMiddle = PhFontFace::kSquareTop - 0.5f;
         to.push_back(lying({glyph.glyph, glyph.cluster,
-                            _font.glyphMetrics(glyph.glyph).advance},
+                            font.glyphMetrics(glyph.glyph).advance},
                            kMiddle, run.isRightToLeft));
       } else {
         to.push_back({glyph, {1.0f, 0.0f, 0.0f, 1.0f}, run.isRightToLeft});
@@ -314,8 +388,8 @@ private:
   // As one letter, no wider than the others are.
   void placeDigits(std::span<const char32_t> text, size_t from, size_t count,
                    const Run &run, std::vector<Placed> &to) const {
-    const std::vector<PhShapedGlyph> digits =
-        _font.shape(text, from, count, run.script, false, _ligatures);
+    const std::vector<PhShapedGlyph> digits = _faces[run.font].shape(
+        text, from, count, run.script, false, _ligatures);
     float width = 0.0f;
     for (const PhShapedGlyph &digit : digits)
       width += digit.advance;
@@ -333,11 +407,12 @@ private:
     }
   }
 
-  const PhFontFace &_font;
-  const EvenDigits &_evened;
+  const Faces &_faces;
   int _digits;
   bool _ligatures;
-  float _middle = 0.0f; // of its capitals, above the baseline
+  // Of the capitals of the font it is set in, above the baseline: what lies is
+  // on one line, whichever font it is of.
+  float _middle = 0.0f;
 };
 
 // Chinese and Japanese letters, and what is as wide.
@@ -614,13 +689,12 @@ Ink inkOf(const PhFontFace &font, PhGlyph glyph) {
 // Puts a dot to each of what `placed` has of the characters from `from` to
 // `to`.
 void addDots(std::vector<Placed> &placed, std::span<const char32_t> text,
-             size_t from, size_t to, const PhFontFace &font, bool isVertical) {
+             size_t from, size_t to, Faces &faces, bool isVertical) {
   // As such dots are in books: drops in lines that go down.
-  char32_t dot = 0;
-  for (const char32_t c : {isVertical ? U'﹅' : U'•', U'•', U'・'})
-    if (dot == 0 && font.hasGlyph(c))
-      dot = c;
-  if (dot == 0)
+  const char32_t dot = isVertical ? U'﹅' : U'•';
+  const uint16_t which = faces.fontFor(dot);
+  const PhFontFace &font = faces[which];
+  if (!font.hasGlyph(dot))
     return;
   const PhGlyph glyph = font.glyphOf(dot);
   const Ink ink = inkOf(font, glyph);
@@ -634,9 +708,9 @@ void addDots(std::vector<Placed> &placed, std::span<const char32_t> text,
   const std::vector<Cluster> clusters = clustersOf(placed);
   for (size_t i = clusters.size(); i-- > 0;) {
     const Cluster &cluster = clusters[i];
-    const uint32_t which = placed[cluster.first].glyph.cluster;
-    if (which < from || which >= to || cluster.length <= 0.0f ||
-        isSpace(text[which]) || isPunctuation(text[which]))
+    const uint32_t letter = placed[cluster.first].glyph.cluster;
+    if (letter < from || letter >= to || cluster.length <= 0.0f ||
+        isSpace(text[letter]) || isPunctuation(text[letter]))
       continue;
     // From the pen after the letter.
     const float along = cluster.length * -0.5f;
@@ -645,9 +719,10 @@ void addDots(std::vector<Placed> &placed, std::span<const char32_t> text,
         isVertical ? -along : PhFontFace::kSquareTop - 0.5f + across;
     Placed one;
     one.ruby = dot;
+    one.font = which;
     one.isRightToLeft = placed[cluster.last].isRightToLeft;
     one.glyph.glyph = glyph;
-    one.glyph.cluster = which;
+    one.glyph.cluster = letter;
     one.glyph.advance = 0.0f;
     one.glyph.x = x - middle.x();
     one.glyph.y = y - middle.y();
@@ -662,14 +737,14 @@ void addDots(std::vector<Placed> &placed, std::span<const char32_t> text,
 struct Halves {
   float before = 0.0f, after = 0.0f;
 };
-Halves halvesOf(const Placed &one, char32_t c, const PhFontFace &font,
+Halves halvesOf(const Placed &one, char32_t c, const Faces &faces,
                 bool isVertical) {
   constexpr float kHalf = 0.5f, kNear = 0.05f;
   const bool opens = isOpening(c), closes = isClosing(c);
   if ((!opens && !closes) || one.isRightToLeft ||
       std::abs(one.glyph.advance - 1.0f) > 0.01f)
     return {};
-  const Ink ink = inkOf(font, one.glyph.glyph);
+  const Ink ink = inkOf(faces[one.font], one.glyph.glyph);
   float least = std::numeric_limits<float>::max(), most = -least;
   for (const float u : {ink.least.x(), ink.most.x()})
     for (const float v : {ink.least.y(), ink.most.y()}) {
@@ -689,7 +764,7 @@ Halves halvesOf(const Placed &one, char32_t c, const PhFontFace &font,
 // Takes those out of `placed` that are not needed: where two such meet, and at
 // the ends of a line where it has these.
 void closeUp(std::vector<Placed> &placed, std::span<const char32_t> text,
-             const PhFontFace &font, bool isVertical, bool begins, bool ends) {
+             const Faces &faces, bool isVertical, bool begins, bool ends) {
   static constexpr std::u32string_view kMiddle = U"・：；";
   std::vector<Cluster> clusters = clustersOf(placed);
   const auto characterOf = [&](const Cluster &cluster) {
@@ -705,7 +780,7 @@ void closeUp(std::vector<Placed> &placed, std::span<const char32_t> text,
       continue;
     Placed &one = placed[clusters[i].first];
     const Halves halves =
-        halvesOf(one, characterOf(clusters[i]), font, isVertical);
+        halvesOf(one, characterOf(clusters[i]), faces, isVertical);
     const char32_t before = i > 0 ? characterOf(clusters[i - 1]) : 0;
     const char32_t after =
         i + 1 < clusters.size() ? characterOf(clusters[i + 1]) : 0;
@@ -763,36 +838,42 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
   const float lineHeight =
       (hasRuby ? std::max(m.lineHeight, 1.0f + kRubySize) : m.lineHeight) *
       settings.lineSpacing;
-  const EvenDigits evened(font, settings.evenDigits);
-  const Down down(font, settings, evened);
+  Faces faces(font, settings.evenDigits);
+  const Down down(faces, settings);
   const auto placeText = [&](const Paragraph &paragraph, size_t from,
                              size_t to) {
     std::vector<Placed> placed;
     for (const Run &run : paragraph.runs(from, to)) {
-      if (settings.isVertical) {
+      const size_t before = placed.size();
+      if (settings.isVertical)
         down.place(paragraph.text(), run, placed);
-        continue;
-      }
-      for (const PhShapedGlyph &glyph :
-           evened(font.shape(paragraph.text(), run.from, run.count, run.script,
-                             run.isRightToLeft, settings.letterSpacing == 0.0f),
-                  paragraph.text()))
-        placed.push_back({glyph, {1.0f, 0.0f, 0.0f, 1.0f}, run.isRightToLeft});
+      else
+        for (const PhShapedGlyph &glyph : faces.evened(run.font)(
+                 faces[run.font].shape(paragraph.text(), run.from, run.count,
+                                       run.script, run.isRightToLeft,
+                                       settings.letterSpacing == 0.0f),
+                 paragraph.text()))
+          placed.push_back(
+              {glyph, {1.0f, 0.0f, 0.0f, 1.0f}, run.isRightToLeft});
+      for (size_t i = before; i < placed.size(); ++i)
+        placed[i].font = run.font;
     }
     return placed;
   };
   // What each of them is by itself.
   std::vector<std::vector<Placed>> rubies;
-  for (const PhRuby &ruby : settings.rubies)
-    rubies.push_back(placeText(Paragraph({ruby.text.data(), ruby.text.size()}),
-                               0, ruby.text.size()));
+  for (const PhRuby &ruby : settings.rubies) {
+    const std::span<const char32_t> letters(ruby.text.data(), ruby.text.size());
+    rubies.push_back(
+        placeText(Paragraph(letters, faces.of(letters)), 0, letters.size()));
+  }
   // `begin` is where the paragraph is in the text. What is no line yet has
   // what is only left out at the ends of one.
   const auto place = [&](const Paragraph &paragraph, size_t begin, size_t from,
                          size_t to, bool isLine) {
     std::vector<Placed> placed = placeText(paragraph, from, to);
     if (settings.closesUp)
-      closeUp(placed, paragraph.text(), font, settings.isVertical, isLine,
+      closeUp(placed, paragraph.text(), faces, settings.isVertical, isLine,
               isLine);
     for (size_t i = 0; i < rubies.size(); ++i) {
       const PhRuby &ruby = settings.rubies[i];
@@ -800,7 +881,7 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
         if (ruby.from < begin + to && ruby.from + ruby.count > begin + from)
           addDots(placed, paragraph.text(),
                   ruby.from > begin ? ruby.from - begin : 0,
-                  ruby.from + ruby.count - begin, font, settings.isVertical);
+                  ruby.from + ruby.count - begin, faces, settings.isVertical);
         continue;
       }
       // Of one that is in two lines all is in the first.
@@ -820,8 +901,8 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
                            const Paragraph &paragraph, size_t from,
                            const std::vector<size_t> &gaps = {},
                            float longest = 0.0f, bool hangs = false) {
-    const int number = static_cast<int>(lengths.size());
-    const float baseline = -static_cast<float>(number) * lineHeight;
+    const int line = static_cast<int>(lengths.size());
+    const float baseline = -static_cast<float>(line) * lineHeight;
     float wider = 0.0f;
     if (!gaps.empty()) {
       std::vector<Cluster> clusters = clustersOf(placed);
@@ -837,7 +918,7 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
     float pen = 0.0f, begins = 0.0f, ends = 0.0f;
     std::optional<uint32_t> cluster;
     for (size_t i = 0; i < placed.size(); ++i) {
-      const auto &[glyph, shape, isRightToLeft, ruby] = placed[i];
+      const auto &[glyph, shape, isRightToLeft, ruby, number] = placed[i];
       if (cluster && *cluster != glyph.cluster) {
         ends = pen;
         pen += settings.letterSpacing;
@@ -851,6 +932,7 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
       cluster = glyph.cluster;
       PhPositionedGlyph &one = layout.glyphs.emplace_back();
       one.glyph = glyph.glyph;
+      one.font = number;
       one.codepoint = ruby != 0 ? ruby : paragraph.text()[glyph.cluster];
       one.isRuby = ruby != 0;
       one.cluster = static_cast<uint32_t>(from + glyph.cluster);
@@ -860,7 +942,7 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
       one.advance = glyph.advance;
       one.along = ruby != 0 ? begins : pen;
       one.shape = shape;
-      one.line = number;
+      one.line = line;
       one.isRightToLeft = isRightToLeft;
       pen += glyph.advance;
     }
@@ -871,7 +953,8 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
         std::find(text.begin() + static_cast<ptrdiff_t>(from), text.end(),
                   U'\n') -
         text.begin());
-    const Paragraph paragraph({text.data() + from, to - from});
+    const std::span<const char32_t> letters(text.data() + from, to - from);
+    const Paragraph paragraph(letters, faces.of(letters));
     const std::vector<Placed> all = place(paragraph, from, 0, to - from, false);
     // The characters that are of a ruby with the one before them.
     std::vector<bool> isWhole(to - from, false);
@@ -894,7 +977,7 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
             // Nothing is left of what has been taken out already.
             const char32_t c = paragraph.text()[one.glyph.cluster];
             const auto [before, after] =
-                halvesOf(one, c, font, settings.isVertical);
+                halvesOf(one, c, faces, settings.isVertical);
             spare.before[one.glyph.cluster] = before;
             spare.after[one.glyph.cluster] = after;
           }
@@ -928,6 +1011,7 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
 
   const float longest =
       std::max(settings.wrapLength, std::ranges::max(lengths));
+  layout.others = faces.takeOthers();
   layout.lineCount = static_cast<int>(lengths.size());
   layout.isVertical = settings.isVertical;
   // How far the first line reaches up, or to the right from its middle.

@@ -4,6 +4,7 @@
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <compare>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -23,6 +24,13 @@ struct PhFontMetrics {
   float descent = 0.0f; // negative (below baseline)
   float lineHeight = 0.0f;
   int unitsPerEm = 0;
+};
+
+// What another font is to be like to go with one.
+struct PhFontLook {
+  int weight = 400; // 100 to 900, as CSS has it
+  bool hasSerifs = false;
+  auto operator<=>(const PhFontLook &) const = default;
 };
 
 struct PhGlyphMetrics {
@@ -85,6 +93,10 @@ public:
   // What it was opened from; empty while it is not ready.
   const std::string &file() const;
   int index() const;
+  PhFontLook look() const;
+  // A number that a glyph has to itself among those of all faces, also of those
+  // opened before: to keep what is made of it by.
+  uint64_t keyOf(PhGlyph glyph) const;
 
   const PhFontMetrics &metrics() const;
   // The glyph a character has by itself, wherever it stands.

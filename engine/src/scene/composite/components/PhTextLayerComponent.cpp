@@ -3,6 +3,7 @@
 #include "core/PhCodePoints.hpp"
 #include "core/PhPathEdits.hpp"
 #include "core/PhVectorDocument.hpp"
+#include "font/PhFontSystem.hpp"
 #include "font/PhTextPhrases.hpp"
 #include "os/PhParallel.hpp"
 #include "reflection/PhReflection.hpp"
@@ -260,6 +261,13 @@ struct PhTextLayerComponent::Impl {
   // meanwhile cannot close it under them, and compared, so the text is laid
   // out again in the new one.
   std::shared_ptr<const PhFontFace> laidOutWith;
+  uint64_t fontsRevision = 0; // of those there were for what it has not
+  const PhFontFace &faceOf(const PhPositionedGlyph &glyph) const {
+    return layout.faceOf(glyph, *laidOutWith);
+  }
+  uint64_t keyOf(const PhPositionedGlyph &glyph) const {
+    return faceOf(glyph).keyOf(glyph.glyph);
+  }
   PhTextMaterial2d material; // holds the fill colour
   // Where letters have colours of their own, which are then in the shape.
   PhDrawingMaterial2d letterMaterial;
@@ -274,12 +282,13 @@ struct PhTextLayerComponent::Impl {
   PhTextMaterial2d outlineMaterial; // holds its colour
   PhShape2d outline;
   Overlay overlay; // as it was last asked for
-  // Of each letter there was, for a font size of 1, and what they are made for.
+  // Of each letter there was (PhFontFace::keyOf), for a font size of 1, and
+  // what they are made for.
   struct Lines {
     std::shared_ptr<const PhFontFace> face;
     float width = 0.0f;
     Join join = Join::Round;
-    std::unordered_map<PhGlyph, PhGlyphMesh> of;
+    std::unordered_map<uint64_t, PhGlyphMesh> of;
   } lines;
   // Of all letters of the layout, or of those of them that `letters` has with
   // their whole outline and not yet all of what is inside.
@@ -290,7 +299,7 @@ struct PhTextLayerComponent::Impl {
   struct Edges {
     std::shared_ptr<const PhFontFace> face;
     float off = 0.0f; // at most
-    std::unordered_map<PhGlyph, PhGlyphContours> of;
+    std::unordered_map<uint64_t, PhGlyphContours> of;
   } edges;
   // The line so far around each letter that is on its way, of that width.
   std::unordered_map<size_t, PhGlyphMesh>
@@ -329,9 +338,10 @@ void PhTextLayerComponent::Impl::makeLines(
         (letters[i].drawn < PhTextAnimatorLayerComponent::kOutlined ||
          letters[i].drawn >= 1.0f))
       continue;
-    const PhGlyph glyph = layout.glyphs[i].glyph;
-    if (const auto [at, isNew] = lines.of.try_emplace(glyph); isNew)
-      missing.emplace_back(&laidOutWith->glyphContours(glyph), &at->second);
+    const PhPositionedGlyph &glyph = layout.glyphs[i];
+    if (const auto [at, isNew] = lines.of.try_emplace(keyOf(glyph)); isNew)
+      missing.emplace_back(&faceOf(glyph).glyphContours(glyph.glyph),
+                           &at->second);
   }
   // Where the width moves that is all of them in every frame.
   eachLetter(missing.size(), [&](size_t i) {
@@ -357,9 +367,10 @@ std::unordered_map<size_t, PhGlyphMesh> PhTextLayerComponent::Impl::makeParts(
         letters[i].drawn >= PhTextAnimatorLayerComponent::kOutlined)
       continue;
     under.emplace_back(i, &parts[i]);
-    const PhGlyph glyph = layout.glyphs[i].glyph;
-    if (const auto [at, isNew] = edges.of.try_emplace(glyph); isNew)
-      missing.emplace_back(&laidOutWith->glyphContours(glyph), &at->second);
+    const PhPositionedGlyph &glyph = layout.glyphs[i];
+    if (const auto [at, isNew] = edges.of.try_emplace(keyOf(glyph)); isNew)
+      missing.emplace_back(&faceOf(glyph).glyphContours(glyph.glyph),
+                           &at->second);
   }
   eachLetter(missing.size(), [&](size_t i) {
     for (const auto &ring : PhOutlines::enclosed(*missing[i].first))
@@ -368,7 +379,7 @@ std::unordered_map<size_t, PhGlyphMesh> PhTextLayerComponent::Impl::makeParts(
   eachLetter(under.size(), [&](size_t i) {
     const auto &[which, mesh] = under[i];
     const auto &letter = letters[which];
-    *mesh = lineAlong(edges.of.at(layout.glyphs[which].glyph),
+    *mesh = lineAlong(edges.of.at(keyOf(layout.glyphs[which])),
                       letter.drawn / PhTextAnimatorLayerComponent::kOutlined,
                       letter.drawnFrom, width, outlineJoin, off);
   });
@@ -389,7 +400,7 @@ PhTextLayerComponent::Impl::arrange(
           by, [](const auto *animator) { return animator->masked(); }))
     for (const PhPositionedGlyph &glyph : layout.glyphs) {
       const std::vector<PhVector2f> &all =
-          laidOutWith->glyphMesh(glyph.glyph).vertices;
+          faceOf(glyph).glyphMesh(glyph.glyph).vertices;
       PhRectf &cover = covers.emplace_back();
       if (!all.empty())
         cover = PhRectf(all.front(), {0.0f, 0.0f});
@@ -722,6 +733,7 @@ bool PhTextLayerComponent::updateLayout() {
       on ? on->getEnabledComponent<PhTextCounterLayerComponent>() : nullptr;
   settings.evenDigits = counter && counter->evenDigits();
   _impl->counted.reset();
+  _impl->fontsRevision = PhFontSystem::revision();
   std::vector<uint32_t> phrases;
   const bool wrapsAtPhrases = _impl->wraps() && _impl->wrapsAtPhrases;
   if (wrapsAtPhrases)
@@ -914,9 +926,9 @@ void PhTextLayerComponent::rebuild() {
       const auto &[a, b, c, d] = pg.shape;
       const PhVectorTransform places{a * fs, b * fs,    c * fs,
                                      d * fs, pg.x * fs, pg.y * fs};
-      put(_impl->shape, font.glyphMesh(pg.glyph), places, color());
+      put(_impl->shape, _impl->faceOf(pg).glyphMesh(pg.glyph), places, color());
       if (hasLine)
-        put(_impl->outline, _impl->lines.of.at(pg.glyph), places,
+        put(_impl->outline, _impl->lines.of.at(_impl->keyOf(pg)), places,
             outlineColor());
     }
     return;
@@ -969,7 +981,6 @@ void PhTextLayerComponent::rebuild() {
     const PhColor &own = letters[i].color, &line = letters[i].outlineColor;
     if (!std::ranges::all_of(places, [](float m) { return std::isfinite(m); }))
       continue;
-    const PhGlyph letter = layout.glyphs[i].glyph;
     const PhPositionedGlyph &glyph = layout.glyphs[i];
     if (!layout.isVertical) {
       _impl->parts.push_back(inLayer(PhVectorTransforms::joined(
@@ -1001,12 +1012,13 @@ void PhTextLayerComponent::rebuild() {
       put(shape, rest ? *rest : mesh, places, with);
     };
     if (_impl->shape.layout == PhVertexLayout2d::Pos || own.a > 0.0f)
-      putSeen(_impl->shape, font.glyphMesh(letter), own);
+      putSeen(_impl->shape, _impl->faceOf(glyph).glyphMesh(glyph.glyph), own);
     if ((hasLine || unfinished != letters.end()) &&
         (_impl->outline.layout == PhVertexLayout2d::Pos || line.a > 0.0f)) {
       const auto part = begun.find(i);
       putSeen(_impl->outline,
-              part != begun.end() ? part->second : _impl->lines.of.at(letter),
+              part != begun.end() ? part->second
+                                  : _impl->lines.of.at(_impl->keyOf(glyph)),
               line);
     }
   }
@@ -1031,7 +1043,6 @@ PhVectorDocument PhTextLayerComponent::drawing(bool asWritten) {
   if (!layer() || _impl->layoutDirty || layout.glyphs.empty() ||
       !(made.size.x() > 0.0f) || !(made.size.y() > 0.0f))
     return made;
-  const PhFontFace &face = *_impl->laidOutWith;
   const float size = static_cast<float>(_impl->fontSize);
   // Down from the upper side.
   const PhVectorTransform toPage{1.0f,  0.0f, 0.0f,
@@ -1046,7 +1057,7 @@ PhVectorDocument PhTextLayerComponent::drawing(bool asWritten) {
     return paint;
   };
 
-  std::unordered_map<PhGlyph, PhVectorPath> paths;
+  std::unordered_map<uint64_t, PhVectorPath> paths;
   Node lines, fills;
   lines.name = "Lines";
   for (size_t i = 0; i < letters.size(); ++i) {
@@ -1057,7 +1068,8 @@ PhVectorDocument PhTextLayerComponent::drawing(bool asWritten) {
                              [](float m) { return std::isfinite(m); }))
       continue;
     const auto back = inverted(letter.places);
-    const auto [path, isNew] = paths.try_emplace(glyph.glyph);
+    const PhFontFace &face = _impl->faceOf(glyph);
+    const auto [path, isNew] = paths.try_emplace(face.keyOf(glyph.glyph));
     if (isNew)
       path->second = outlineOf(face, glyph.glyph);
     if (!back || path->second.steps.empty())
@@ -1193,8 +1205,9 @@ void PhTextLayerComponent::onUpdateContent() {
     _impl->layoutDirty = true;
     _impl->dirty = true;
   }
-  if (_impl->font && _impl->laidOutWith &&
-      _impl->font->face() != _impl->laidOutWith) {
+  if (_impl->laidOutWith &&
+      ((_impl->font && _impl->font->face() != _impl->laidOutWith) ||
+       _impl->fontsRevision != PhFontSystem::revision())) {
     _impl->layoutDirty = true;
     _impl->dirty = true;
   }

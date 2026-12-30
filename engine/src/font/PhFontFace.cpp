@@ -5,8 +5,10 @@
 #include "os/PhFile.hpp"
 
 #include FT_OUTLINE_H
+#include FT_TRUETYPE_TABLES_H
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -221,6 +223,19 @@ void buildMesh(const PhGlyphContours &contours, PhGlyphMesh &mesh) {
   tessDeleteTess(tess);
 }
 
+// As far as the font says of itself.
+bool hasSerifs(FT_Face face) {
+  const auto *about =
+      static_cast<const TT_OS2 *>(FT_Get_Sfnt_Table(face, FT_SFNT_OS2));
+  if (!about)
+    return false;
+  constexpr int kLatinText = 2, kFirstWith = 2, kLastWith = 10;
+  if (about->panose[0] == kLatinText && about->panose[1] >= kFirstWith)
+    return about->panose[1] <= kLastWith;
+  const int family = about->sFamilyClass >> 8;
+  return (family >= 1 && family <= 5) || family == 7;
+}
+
 } // namespace
 
 struct PhFontFace::Impl {
@@ -230,6 +245,8 @@ struct PhFontFace::Impl {
   PhFontMetrics metrics;
   std::string file;
   int index = 0;
+  PhFontLook look;
+  uint32_t serial = 0; // never the same twice
   bool ready = false;
 
   mutable std::mutex mutex; // guards face glyph slot + caches
@@ -303,7 +320,11 @@ PhFontFace::~PhFontFace() { close(); }
 bool PhFontFace::isReady() const { return _impl->ready; }
 const std::string &PhFontFace::file() const { return _impl->file; }
 int PhFontFace::index() const { return _impl->index; }
-
+PhFontLook PhFontFace::look() const { return _impl->look; }
+uint64_t PhFontFace::keyOf(PhGlyph glyph) const {
+  return static_cast<uint64_t>(_impl->serial) << 32 |
+         static_cast<uint32_t>(glyph);
+}
 const PhFontMetrics &PhFontFace::metrics() const { return _impl->metrics; }
 
 bool PhFontFace::open(const std::string &file, int index) {
@@ -351,6 +372,10 @@ bool PhFontFace::open(const std::string &file, int index) {
     if (const int instance = index >> 16; instance > 0)
       hb_font_set_var_named_instance(_impl->shaper,
                                      static_cast<unsigned>(instance - 1));
+    if (const float weight =
+            hb_style_get_value(_impl->shaper, HB_STYLE_TAG_WEIGHT);
+        weight >= 1.0f && weight <= 1000.0f)
+      _impl->look.weight = static_cast<int>(std::lround(weight));
     hb_font_make_immutable(_impl->shaper);
     hb_blob_t *down =
         hb_face_reference_table(shaped, HB_TAG('v', 'm', 't', 'x'));
@@ -376,6 +401,9 @@ bool PhFontFace::open(const std::string &file, int index) {
   hb_face_destroy(shaped);
   _impl->file = file;
   _impl->index = index;
+  _impl->look.hasSerifs = hasSerifs(_impl->face);
+  static std::atomic<uint32_t> serials{0};
+  _impl->serial = ++serials;
   _impl->ready = true;
   return true;
 }
@@ -398,6 +426,7 @@ void PhFontFace::close() {
   _impl->metrics = {};
   _impl->file.clear();
   _impl->index = 0;
+  _impl->look = {};
   _impl->ready = false;
 }
 

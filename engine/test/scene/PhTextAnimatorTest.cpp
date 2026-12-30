@@ -675,7 +675,7 @@ TEST(PhTextWrapTest, TheLayerIsAsWideAsItsLinesMayBe) {
   EXPECT_FLOAT_EQ(text->wrapLength(), 0.0f);
 }
 
-// Whatever its font has: a letter it does not is as wide as any other.
+// Whatever its font has: a letter it does not is of another, or a box.
 TEST(PhTextWrapTest, MayBeAtItsPhrases) {
   if (findFont().empty())
     GTEST_SKIP() << "no TrueType font available on host";
@@ -700,10 +700,17 @@ TEST(PhTextWrapTest, MayBeAtItsPhrases) {
       seen += vertices[i] > 0.5f ? 1 : 0;
     return seen;
   };
-  const size_t five = inFirstLine();
+  // As many as these letters have by themselves.
+  const auto verticesOf = [](const std::string &letters) {
+    PhLayer alone("Alone");
+    const auto part = addText(alone, letters);
+    part->onUpdateContent();
+    return part->shape()->vertexCount();
+  };
+  EXPECT_EQ(inFirstLine(), verticesOf("\u60F3\u3044\u3092\u304B\u305F"));
   text->setWrapsAtPhrases(true);
   EXPECT_EQ(text->lineCount(), 2);
-  EXPECT_EQ(inFirstLine() * 5, five * 3);
+  EXPECT_EQ(inFirstLine(), verticesOf("\u60F3\u3044\u3092"));
 
   text->setText("a\n\nb");
   EXPECT_EQ(text->lineCount(), 2) << "an empty one is none";

@@ -1,6 +1,7 @@
 #include "scene/3d/components/PhTextComponent3d.hpp"
 
 #include "font/PhFontFace.hpp"
+#include "font/PhFontSystem.hpp"
 #include "font/PhTextPhrases.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
@@ -112,12 +113,14 @@ bool PhTextComponent3d::lookAround() {
     face = PhPanelPainter::systemFace();
   }
   const bool ownSides = hasMaterial(1);
-  if (face == _face && ownSides == _ownSides)
+  const uint64_t fontsRevision = PhFontSystem::revision();
+  if (face == _face && ownSides == _ownSides && fontsRevision == _fontsRevision)
     return false;
   // Which slot the sides have is in the meshes.
   if (face != _face || ownSides != _ownSides)
     _letters.clear();
   _face = std::move(face);
+  _fontsRevision = fontsRevision;
   _ownSides = ownSides;
   return true;
 }
@@ -129,11 +132,11 @@ void PhTextComponent3d::makeLetters(const PhTextLayout &layout) {
   };
   std::vector<Work> work;
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    const auto [made, isNew] = _letters.try_emplace(Glyph(glyph));
+    const auto [made, isNew] = _letters.try_emplace(glyphOf(layout, glyph));
     if (!isNew)
       continue;
-    Work &one =
-        work.emplace_back(_face->glyphContours(glyph.glyph), &made->second);
+    Work &one = work.emplace_back(
+        layout.faceOf(glyph, *_face).glyphContours(glyph.glyph), &made->second);
     const auto &[a, b, c, d] = glyph.shape;
     for (PhMeshExtrude::Outline &outline : one.outlines)
       for (PhVector2f &point : outline)
@@ -180,10 +183,10 @@ std::shared_ptr<const PhMeshModifierComponent3d::Pieces>
 PhTextComponent3d::pieces() {
   if (!_face || !_face->isReady())
     return nullptr;
-  From from{_text,        _face,           _size,        _depth,         _bevel,
-            _lineSpacing, _wrapLength,     _bevelSteps,  _uprightDigits, _align,
-            _ownSides,    _wrapsAtPhrases, _isJustified, _closesUp,      _hangs,
-            _readsRuby,   _isVertical};
+  From from{_text,  _face,        _fontsRevision,  _size,        _depth,
+            _bevel, _lineSpacing, _wrapLength,     _bevelSteps,  _uprightDigits,
+            _align, _ownSides,    _wrapsAtPhrases, _isJustified, _closesUp,
+            _hangs, _readsRuby,   _isVertical};
   if (from == _apartFrom)
     return _apart;
   _apartFrom = std::move(from);
@@ -193,7 +196,7 @@ PhTextComponent3d::pieces() {
   auto letters = std::make_shared<Pieces>();
   std::unordered_map<Glyph, uint32_t, HashOf> shapes;
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    Letter &letter = _letters.at(Glyph(glyph));
+    Letter &letter = _letters.at(glyphOf(layout, glyph));
     if (letter.solid.faces.empty())
       continue;
     if (!letter.mesh) {
@@ -212,7 +215,7 @@ PhTextComponent3d::pieces() {
           PhMeshExtrude::meshOf(solid, _ownSides ? 1 : 0));
     }
     const auto [shape, isNew] = shapes.try_emplace(
-        Glyph(glyph), static_cast<uint32_t>(letters->shapes.size()));
+        glyphOf(layout, glyph), static_cast<uint32_t>(letters->shapes.size()));
     if (isNew)
       letters->shapes.push_back(letter.mesh);
     letters->shapeOf.push_back(shape->second);
@@ -239,11 +242,12 @@ PhMeshModifierComponent3d::Mesh PhTextComponent3d::modify(const Mesh &) {
   size_t vertexCount = 0, faceCount = 0, sideCount = 0;
   std::unordered_set<char32_t> absent;
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    const PhMeshExtrude::Solid &solid = _letters.at(Glyph(glyph)).solid;
+    const PhMeshExtrude::Solid &solid =
+        _letters.at(glyphOf(layout, glyph)).solid;
     vertexCount += solid.vertices.size();
     faceCount += solid.faces.size();
     sideCount += solid.sides.size();
-    used.insert(Glyph(glyph));
+    used.insert(glyphOf(layout, glyph));
     if (glyph.glyph == PhGlyph{})
       absent.insert(glyph.codepoint);
   }
@@ -270,7 +274,8 @@ PhMeshModifierComponent3d::Mesh PhTextComponent3d::modify(const Mesh &) {
   whole.faces.reserve(faceCount);
   whole.sides.reserve(sideCount);
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
-    const PhMeshExtrude::Solid &solid = _letters.at(Glyph(glyph)).solid;
+    const PhMeshExtrude::Solid &solid =
+        _letters.at(glyphOf(layout, glyph)).solid;
     const auto first = static_cast<uint32_t>(whole.vertices.size());
     const float x = left + glyph.x * _size, y = baseline + glyph.y * _size;
     for (PhMesh3d::Vertex vertex : solid.vertices) {
@@ -292,8 +297,8 @@ PhMeshModifierComponent3d::Mesh PhTextComponent3d::modify(const Mesh &) {
 
   if (missing > 0)
     report(PhDiagnostic::warning(
-        std::format("{} of its {} letters {} not in the font: choose another.",
-                    missing, used.size(), missing == 1 ? "is" : "are")));
+        std::format("No font of this computer has {} of its {} letters.",
+                    missing, used.size())));
   else
     report(PhDiagnostic::ok(
         std::format("{} triangles.", (faceCount + sideCount) / 3)));
