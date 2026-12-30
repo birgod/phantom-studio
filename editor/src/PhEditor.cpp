@@ -558,9 +558,9 @@ QVariantMap PhEditor::systemFontOf(const QString &assetId) const {
   return PhFontChoices::of(assetId);
 }
 
-QString PhEditor::fontSample(const QString &assetId, const QStringList &parts,
+QString PhEditor::fontSample(const QString &assetId, const QString &letters,
                              int pixels, const QColor &color) const {
-  return PhFontChoices::sampleOf(assetId, parts, pixels, color);
+  return PhFontChoices::sampleOf(assetId, letters, pixels, color);
 }
 
 QString PhEditor::systemFontAsset(const QString &family, const QString &style) {

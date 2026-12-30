@@ -104,9 +104,8 @@ QVariantMap PhFontChoices::of(const QString &assetId) {
           {"style", QString::fromStdString(font->style())}};
 }
 
-QString PhFontChoices::sampleOf(const QString &assetId,
-                                const QStringList &parts, int pixels,
-                                const QColor &color) {
+QString PhFontChoices::sampleOf(const QString &assetId, const QString &letters,
+                                int pixels, const QColor &color) {
   const auto resource = std::dynamic_pointer_cast<PhFontResource>(
       PhEditor::engine().getSubsystem<PhAssetServer>().openAssetById(
           assetId.toStdString()));
@@ -117,12 +116,12 @@ QString PhFontChoices::sampleOf(const QString &assetId,
   if (!font.isReady())
     return {};
   QString text;
-  for (const QString &part : parts)
-    if (const auto letters = part.toStdU32String();
-        !letters.empty() &&
-        (font.face->hasGlyph(letters.front()) ||
-         (font.fallback && font.fallback->hasGlyph(letters.front()))))
-      text += part;
+  // Another font would have the rest, and it would say nothing of this one.
+  for (const char32_t letter : letters.toStdU32String())
+    if (font.face->hasGlyph(letter) ||
+        (font.fallback && font.fallback->hasGlyph(letter)))
+      text += QString::fromUcs4(&letter, 1);
+  text = text.trimmed();
   const auto sample = phFontSample(
       font, text.toStdString(), std::clamp(pixels, 1, 256),
       PhColor(color.redF(), color.greenF(), color.blueF(), color.alphaF()));

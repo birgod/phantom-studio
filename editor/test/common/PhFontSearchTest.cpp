@@ -271,6 +271,18 @@ TEST_F(PhFontSearchTest, AFontSetIsShownInItsLetters) {
   EXPECT_TRUE(picture("shown").isEmpty());
 }
 
+TEST_F(PhFontSearchTest, ASampleHasOnlyLettersOfTheFont) {
+  const QString id = PhFontChoices::assetOf("Arial", "Regular");
+  if (id.isEmpty() || PhFontSystem::faceFor("Arial")->family != "Arial")
+    GTEST_SKIP() << "no such font on this computer";
+  const auto sample = [&](const QString &letters) {
+    return PhFontChoices::sampleOf(id, letters, 20, Qt::white);
+  };
+  EXPECT_FALSE(sample("AaBb 123").isEmpty());
+  EXPECT_EQ(sample("あア亜 AaBb 123"), sample("AaBb 123"));
+  EXPECT_TRUE(sample("あア亜 ").isEmpty());
+}
+
 TEST_F(PhFontSearchTest, AFieldShowsAThumbnailOnceThereIsOne) {
   const auto set = fontSet(PhFontSystem::listFonts().back());
   ASSERT_TRUE(set);

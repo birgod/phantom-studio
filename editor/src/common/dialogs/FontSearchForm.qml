@@ -33,7 +33,7 @@ Item {
     // font set; for any other "", and a Text shows it.
     function pictureOf(font, size) {
         return font !== null && font.id !== "" && font.family === ""
-            ? editor.fontSample(font.id, [japanese, latin], Math.round(size * Screen.devicePixelRatio),
+            ? editor.fontSample(font.id, japanese + latin, Math.round(size * Screen.devicePixelRatio),
                                 theme.color.text) : ""
     }
 
