@@ -535,7 +535,10 @@ QString PhEditor::newAssetLabel(const QString &typeName) const {
   return phNewAssetLabel(typeName);
 }
 
-QVariantList PhEditor::systemFonts() const { return PhFontChoices::families(); }
+QVariantList PhEditor::systemFonts() const {
+  PhFontChoices::refresh();
+  return PhFontChoices::families();
+}
 
 QVariantMap PhEditor::systemFontOf(const QString &assetId) const {
   return PhFontChoices::of(assetId);

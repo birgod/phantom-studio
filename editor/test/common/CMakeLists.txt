@@ -67,3 +67,17 @@ set_target_properties(PhFontSearchTest PROPERTIES
 )
 ph_test_use_offscreen_platform(PhFontSearchTest)
 ph_gtest_discover_tests(PhFontSearchTest)
+
+add_executable(PhInstalledFontChoicesTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhInstalledFontChoicesTest.cpp)
+
+target_link_libraries(PhInstalledFontChoicesTest PRIVATE
+    PhEditor PhEngine Qt6::Quick GTest::gtest)
+
+set_target_properties(PhInstalledFontChoicesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_test_use_offscreen_platform(PhInstalledFontChoicesTest)
+ph_gtest_discover_tests(PhInstalledFontChoicesTest)

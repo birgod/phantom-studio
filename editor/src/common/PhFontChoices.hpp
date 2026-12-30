@@ -10,6 +10,11 @@
 // those of the project (FontSearchForm.qml).
 namespace PhFontChoices {
 
+// Looks for fonts that were installed or removed since the last time
+// (PhFontSystem::refresh). Those of the project that had to be stood in for and
+// are there now are shown as they are.
+PH_EDITOR_API void refresh();
+
 // Each family once: { "family", "local" (what the user's language calls it, or
 // ""), "styles" (lightest first, one that leans after the upright one), "style"
 // (the plain one), "hasJapanese" }.

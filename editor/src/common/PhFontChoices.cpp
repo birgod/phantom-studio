@@ -5,17 +5,55 @@
 #include <asset/PhAssetServer.hpp>
 #include <asset/PhFontAssets.hpp>
 #include <font/PhFontSystem.hpp>
+#include <resource/PhResourceServer.hpp>
 #include <resource/font/PhSystemFontResource.hpp>
 
+#include <QFile>
+#include <QFontDatabase>
 #include <QStringList>
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
+#include <set>
+#include <string>
 #include <tuple>
 #include <vector>
 
+namespace {
+
+// Qt lists what is installed for itself, and need not have heard of a font that
+// just was. What it is not told of here, a sample would show in another one.
+void showToQt(const std::vector<PhFontFaceInfo> &before,
+              const std::vector<PhFontFaceInfo> &now) {
+  std::set<std::string> known;
+  for (const PhFontFaceInfo &font : before)
+    known.insert(font.file);
+  const QStringList shown = QFontDatabase::families();
+  std::set<std::string> unshown;
+  for (const PhFontFaceInfo &font : now)
+    if (!known.contains(font.file) &&
+        !shown.contains(QString::fromStdString(font.family)) &&
+        !shown.contains(QString::fromStdString(font.localFamily)))
+      unshown.insert(font.file);
+  // Its content, as Qt keeps a file in use: it could not be uninstalled.
+  for (const std::string &file : unshown)
+    if (QFile content(QString::fromStdString(file));
+        content.open(QIODevice::ReadOnly))
+      QFontDatabase::addApplicationFontFromData(content.readAll());
+}
+
+} // namespace
+
+void PhFontChoices::refresh() {
+  const auto before = PhFontSystem::listFonts();
+  if (!PhFontSystem::refresh())
+    return;
+  showToQt(before, PhFontSystem::listFonts());
+  phFollowInstalledFonts(PhEditor::engine().getSubsystem<PhResourceServer>());
+}
+
 QVariantList PhFontChoices::families() {
-  const std::vector<PhFontFaceInfo> &fonts = PhFontSystem::listFonts();
+  const std::vector<PhFontFaceInfo> fonts = PhFontSystem::listFonts();
   QVariantList made;
   for (auto from = fonts.begin(); from != fonts.end();) {
     std::vector<const PhFontFaceInfo *> faces;
