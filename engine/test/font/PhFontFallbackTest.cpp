@@ -1,6 +1,9 @@
 #include "font/PhFontFallback.hpp"
 
+#include "core/PhColor.hpp"
+#include "core/PhImage.hpp"
 #include "core/PhVectorDocument.hpp"
+#include "font/PhFontSample.hpp"
 #include "font/PhFontSystem.hpp"
 #include "font/PhRuby.hpp"
 #include "font/PhTextLayout.hpp"
@@ -334,6 +337,57 @@ TEST_F(PhFontFallbackTest, TheOthersMayBeSmallerAndHigher) {
   EXPECT_FLOAT_EQ(now.height, was.height) << "the lines are as high";
   EXPECT_FLOAT_EQ(now.sizeOf(kanji), 0.8f);
   EXPECT_FLOAT_EQ(now.sizeOf(now.glyphs[0]), 1.0f);
+}
+
+TEST_F(PhFontFallbackTest, ASampleHasTheLettersOfBothFonts) {
+  // Kept by the tests.
+  PhFontChoice font;
+  font.face = std::shared_ptr<const PhFontFace>(&_plain, [](const auto *) {});
+  font.fallback = phFaceWith(U'漢', _plain.look());
+  // How many columns from `from` on have something in them, and in which rows.
+  struct Ink {
+    int columns = 0, top = 1000, bottom = -1;
+  };
+  const auto inkOf = [](const PhImage &image, int from) {
+    Ink ink;
+    for (int x = from; x < image.width(); ++x) {
+      bool any = false;
+      for (int y = 0; y < image.height(); ++y)
+        if (image.data()[(y * image.width() + x) * 4 + 3] > 64) {
+          any = true;
+          ink.top = std::min(ink.top, y);
+          ink.bottom = std::max(ink.bottom, y);
+        }
+      ink.columns += any;
+    }
+    return ink;
+  };
+  const PhColor red(1.0f, 0.0f, 0.0f);
+  const auto latin = phFontSample(font, "H", 40, red);
+  const auto both = phFontSample(font, "H漢", 40, red);
+  ASSERT_TRUE(latin && both);
+  EXPECT_EQ(both->format(), PhPixelFormat::RGBA8);
+  EXPECT_EQ(both->data()[0], 255);
+  EXPECT_EQ(both->data()[1], 0);
+  EXPECT_NEAR(both->width() - latin->width(), 40, 2) << "a kanji is an em";
+  const Ink whole = inkOf(*both, latin->width());
+  EXPECT_GT(whole.columns, 25);
+
+  font.fallbackSize = 0.5f;
+  const auto small = phFontSample(font, "H漢", 40, red);
+  ASSERT_TRUE(small);
+  EXPECT_NEAR(small->width() - latin->width(), 20, 2);
+  const Ink half = inkOf(*small, latin->width());
+  EXPECT_NEAR(half.bottom - half.top, (whole.bottom - whole.top) / 2, 3);
+  font.fallbackOffset = 0.25f;
+  const auto higher = phFontSample(font, "H漢", 40, red);
+  ASSERT_TRUE(higher);
+  EXPECT_NEAR(half.top - inkOf(*higher, latin->width()).top, 10, 1);
+
+  EXPECT_FALSE(phFontSample(font, " ", 40, red)) << "nothing to see";
+  EXPECT_FALSE(phFontSample(font, "", 40, red));
+  EXPECT_FALSE(phFontSample(font, "H", 0, red));
+  EXPECT_FALSE(phFontSample({}, "H", 40, red));
 }
 
 TEST_F(PhFontFallbackTest, SmallerOnesStayInTheMiddleOfALineThatGoesDown) {
