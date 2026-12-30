@@ -303,9 +303,11 @@ public:
   // The last answer, from any thread. False for a scene never marked saved.
   bool isModified() const;
   // Told, on the runtime thread, whenever the answer changes. The runtime asks
-  // again by itself after steps that may have changed the scene: an edit, an
-  // event, a playing step.
-  void setModifiedCallback(std::function<void(bool modified)> callback);
+  // again by itself once what may have changed the scene (an edit, an event)
+  // has rested for a moment, and a play that stopping puts back has stopped --
+  // not while `isWanted` says that nobody would hear it.
+  void setModifiedCallback(std::function<void(bool modified)> callback,
+                           std::function<bool()> isWanted = {});
   // Told when the scene starts, stops, pauses or resumes, whoever asked it to
   // (the editor's buttons, a script, a remote tool). On the thread that
   // changed it.
@@ -359,8 +361,7 @@ private:
   void publishObjectDirectory();
   // Values for what is linked in other scenes, to their threads.
   void sendLinkEdits();
-  // After a step that may have changed the scene, compare it with its file
-  // again -- not more often than every so often, as the whole scene is
-  // serialized to answer.
-  void checkModified(bool changed, bool running);
+  // Compares the scene with its file again when a step may have changed it, at
+  // a moment that is right: the whole scene is serialized to answer.
+  void checkModified(bool changed);
 };

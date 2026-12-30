@@ -30,6 +30,8 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -432,6 +434,135 @@ TEST_F(PhSceneAssetTest, WhoeverListensIsToldWhenASceneComesToNeedSaving) {
   EXPECT_EQ(told, (std::vector<std::pair<std::string, bool>>{{path, true},
                                                              {path, false}}));
   scenes->unregisterScene(path);
+}
+
+// Says how often it was written to be compared with its file.
+class WrittenScene : public PhScene3d {
+public:
+  PhArchive saveArchive() const override {
+    ++written;
+    return PhScene3d::saveArchive();
+  }
+  std::shared_ptr<PhResource> editedResource() const override { return edited; }
+
+  std::shared_ptr<PhResource> edited;
+  mutable std::atomic<int> written{0};
+};
+
+class PhSceneWrittenTest : public PhSceneAssetTest {
+protected:
+  void SetUp() override {
+    PhSceneAssetTest::SetUp();
+    scene = std::make_shared<WrittenScene>();
+    ASSERT_TRUE(scenes->registerScene("Stage", scene));
+    runtime = scenes->findRuntimeForSceneId(scenes->getSceneId("Stage"));
+    ASSERT_NE(runtime, nullptr);
+    runtime->runTaskSync([&](PhScene &) {
+      node = scene->createNode("Prop");
+      runtime->markSaved();
+    });
+    listen();
+    step(std::chrono::milliseconds(400));
+    scene->written = 0;
+  }
+
+  void TearDown() override {
+    scenes->modifiedChanged().disconnect(listener);
+    scenes->unregisterScene("Stage");
+    runtime.reset();
+    scene.reset();
+    PhSceneAssetTest::TearDown();
+  }
+
+  void listen() {
+    listener = scenes->modifiedChanged().connect(
+        [this](const PhSceneModifiedEvent &event) {
+          told.push_back(event.modified);
+        });
+  }
+
+  void turnTo(float angle) {
+    runtime->runTaskSync([&](PhScene &) {
+      node->setEulerAngles(PhVector3f(angle, 0.0f, 0.0f));
+    });
+  }
+
+  void step(std::chrono::milliseconds length,
+            const std::function<void()> &before = {}) {
+    const auto until = std::chrono::steady_clock::now() + length;
+    while (std::chrono::steady_clock::now() < until) {
+      if (before)
+        before();
+      runtime->update();
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  }
+
+  std::shared_ptr<WrittenScene> scene;
+  std::shared_ptr<PhSceneRuntime> runtime;
+  PhNode3d *node = nullptr;
+  uint64_t listener = 0;
+  std::vector<bool> told; // on this thread, which steps the scene
+};
+
+// Writing a whole big scene takes longer than a picture may: it waits for the
+// hand that drags something, or looks around, to rest, and is done once then.
+TEST_F(PhSceneWrittenTest, ASceneIsWrittenOnceTheHandRests) {
+  float angle = 0.0f;
+  step(std::chrono::milliseconds(500), [&] { turnTo(angle += 1.0f); });
+  EXPECT_EQ(scene->written, 0);
+  EXPECT_TRUE(told.empty());
+  step(std::chrono::milliseconds(800));
+  EXPECT_EQ(scene->written, 1);
+  EXPECT_EQ(told, std::vector<bool>{true});
+}
+
+// What never rests is looked at now and then: a tool that sends a value in
+// every frame does not keep the mark away.
+TEST_F(PhSceneWrittenTest, ASceneThatNeverRestsIsWrittenNowAndThen) {
+  float angle = 0.0f;
+  step(std::chrono::milliseconds(2500), [&] { turnTo(angle += 1.0f); });
+  EXPECT_GE(scene->written, 1);
+  EXPECT_LE(scene->written, 3);
+  EXPECT_EQ(told, std::vector<bool>{true});
+}
+
+// Stopping puts back what a play changed, so the play is no time to ask.
+TEST_F(PhSceneWrittenTest, APlayIsLookedAtOnceItHasStopped) {
+  runtime->start();
+  float angle = 0.0f;
+  step(std::chrono::milliseconds(700), [&] { turnTo(angle += 1.0f); });
+  step(std::chrono::milliseconds(700));
+  EXPECT_EQ(scene->written, 0);
+  runtime->stop();
+  step(std::chrono::milliseconds(800));
+  EXPECT_EQ(scene->written, 1);
+  EXPECT_TRUE(told.empty()) << "put back";
+}
+
+// Nobody shows it where a show runs. Whoever asks is answered.
+TEST_F(PhSceneWrittenTest, ASceneIsNotWrittenForNobody) {
+  scenes->modifiedChanged().disconnect(listener);
+  turnTo(1.0f);
+  step(std::chrono::milliseconds(700));
+  EXPECT_EQ(scene->written, 0);
+  EXPECT_TRUE(scenes->isSceneModified("Stage"));
+
+  // One who comes to listen is told of what was done before.
+  turnTo(0.0f);
+  listen();
+  step(std::chrono::milliseconds(700));
+  EXPECT_EQ(told, std::vector<bool>{false});
+}
+
+// One open on an asset hands it what it holds as it is edited: what uses the
+// asset follows, whoever listens, and not only once the hand rests.
+TEST_F(PhSceneWrittenTest, WhatIsEditedAsASceneFollowsAsItIsEdited) {
+  scenes->modifiedChanged().disconnect(listener);
+  scene->edited = std::make_shared<PhPhysicsMaterialResource>();
+  float angle = 0.0f;
+  step(std::chrono::milliseconds(900), [&] { turnTo(angle += 1.0f); });
+  EXPECT_GE(scene->written, 2);
 }
 
 // What the project opens at launch is run as a show runs: on a thread of its

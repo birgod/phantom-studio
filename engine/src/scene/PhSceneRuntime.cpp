@@ -494,13 +494,16 @@ struct PhSceneRuntime::Impl {
   // thread.
   std::optional<PhArchive> savedForm;
   std::atomic<bool> modified{false};
-  // A step since the last comparison may have changed the scene, and when that
-  // comparison was made. Runtime thread.
+  // Steps since the last comparison may have changed the scene: the first and
+  // the last that did, and when that comparison was made. Runtime thread.
   bool modifiedCheckOwed = false;
+  uint64_t firstChangeTick = 0;
+  uint64_t lastChangeTick = 0;
   uint64_t lastModifiedCheckTick = 0;
   uint64_t modifiedCheckTicks = 0; // how long it took
   std::mutex modifiedCallbackMutex;
   std::function<void(bool)> modifiedCallback;
+  std::function<bool()> modifiedIsWanted;
   std::function<void(PhScene::SceneState)> stateCallback;
 
   void setModified(bool now) {
@@ -2174,7 +2177,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     }
   }
 
-  checkModified(running || tasksRan || eventsRan, running);
+  checkModified(running || tasksRan || eventsRan);
 
   // A queued UI refresh must only run after the directory reflects the task
   // it follows. Invoking it from inside the task races this publish on a
@@ -2685,27 +2688,50 @@ void PhSceneRuntime::changeWithoutEdit(const std::function<void()> &change) {
 bool PhSceneRuntime::isModified() const { return _impl->modified.load(); }
 
 void PhSceneRuntime::setModifiedCallback(
-    std::function<void(bool modified)> callback) {
+    std::function<void(bool modified)> callback,
+    std::function<bool()> isWanted) {
   std::lock_guard lock(_impl->modifiedCallbackMutex);
   _impl->modifiedCallback = std::move(callback);
+  _impl->modifiedIsWanted = std::move(isWanted);
 }
 
-void PhSceneRuntime::checkModified(bool changed, bool running) {
+void PhSceneRuntime::checkModified(bool changed) {
   if (!_impl->savedForm)
     return;
-  if (changed)
-    _impl->modifiedCheckOwed = true;
+  const uint64_t now = SDL_GetPerformanceCounter();
+  if (changed) {
+    _impl->lastChangeTick = now;
+    if (!std::exchange(_impl->modifiedCheckOwed, true))
+      _impl->firstChangeTick = now;
+  }
   if (!_impl->modifiedCheckOwed)
     return;
-  // Soon after an edit, so the editor says so while the hand is still on it;
-  // less often while playing, when every step changes something and a big
-  // scene would pay for its whole archive each time. Never much of the time
-  // there is, however big it is.
-  const uint64_t frequency = SDL_GetPerformanceFrequency();
-  const uint64_t interval = std::max(running ? frequency : frequency / 4,
-                                     _impl->modifiedCheckTicks * 30);
-  if (SDL_GetPerformanceCounter() - _impl->lastModifiedCheckTick < interval)
+  // Stopping puts back what the play changes: asked again then.
+  if (_impl->playBaseline)
     return;
+
+  const uint64_t frequency = SDL_GetPerformanceFrequency();
+  // Never much of the time there is, however big the scene is.
+  if (now - _impl->lastModifiedCheckTick <
+      std::max(frequency / 4, _impl->modifiedCheckTicks * 30))
+    return;
+  // What uses the asset this is open on follows the edits as they are made.
+  if (!_impl->scene->editedResource()) {
+    std::function<bool()> isWanted;
+    {
+      std::lock_guard lock(_impl->modifiedCallbackMutex);
+      isWanted = _impl->modifiedIsWanted;
+    }
+    if (isWanted && !isWanted())
+      return;
+    // Once the hand rests: a whole big scene written in the midst of a drag, or
+    // of a look around, is a picture that comes late. What never rests (a show
+    // that plays on) is looked at now and then all the same.
+    if (now - _impl->lastChangeTick < frequency / 4 &&
+        now - _impl->firstChangeTick <
+            std::max(frequency, _impl->modifiedCheckTicks * 300))
+      return;
+  }
   refreshModified();
 }
 

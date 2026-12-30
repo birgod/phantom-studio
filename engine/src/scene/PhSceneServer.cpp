@@ -796,10 +796,10 @@ bool PhSceneServer::addScene(const std::string &name,
   auto runtime = std::make_shared<PhSceneRuntime>(
       scene, loadsNext ? Directory::WhenLoaded : Directory::Now);
   const auto snapshot = runtime->lifecycleSnapshot();
-  runtime->setModifiedCallback([impl = _impl.get(), runtime = runtime.get(),
-                                sceneId = snapshot.sceneId](bool modified) {
-    impl->notifyModified(runtime, sceneId, modified);
-  });
+  runtime->setModifiedCallback(
+      [impl = _impl.get(), runtime = runtime.get(), sceneId = snapshot.sceneId](
+          bool modified) { impl->notifyModified(runtime, sceneId, modified); },
+      [impl = _impl.get()] { return !impl->modifiedChanged.empty(); });
   runtime->setStateCallback(
       [impl = _impl.get(), runtime = runtime.get(),
        sceneId = snapshot.sceneId](PhScene::SceneState state) {
