@@ -136,6 +136,8 @@ public:
   QStringList cutPaths() const { return _cutPaths; }
   QStringList modifiedPaths() const { return _modifiedPaths; }
   void setAssetModified(const QString &canonicalPath, bool modified);
+  // Has the picture of an asset made again if its file is newer.
+  void renewThumbnail(const QString &canonicalPath);
   Q_INVOKABLE bool isPathModified(const QString &path) const;
 
   // Read-only access to the full asset tree for the companion tree model. The
@@ -395,7 +397,6 @@ private:
   // returns empty — applyThumbnail patches the node in when it lands.
   QString ensureThumbnail(const PhAsset &asset, const QString &assetPath);
   void applyThumbnail(const QString &assetPath, const QString &filePath);
-  void renewThumbnail(const QString &canonicalPath);
   AssetNode *findNode(const QString &absolutePath) const;
   // Take `selection` as the selection and show its active item, when it is an
   // asset, in the Property panel.

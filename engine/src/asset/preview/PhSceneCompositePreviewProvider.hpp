@@ -16,6 +16,7 @@ public:
   PhSceneCompositePreviewProvider();
   ~PhSceneCompositePreviewProvider() override;
   bool needsMainThread() const override { return true; }
+  uint32_t version() const override { return 2; }
   std::shared_ptr<PhImage> generate(const PhAsset &asset,
                                     const std::string &sourcePath,
                                     int size) override;

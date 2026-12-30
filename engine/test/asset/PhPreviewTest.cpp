@@ -30,6 +30,8 @@
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/PhSceneCompositeArchive.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhShapeLayerComponent.hpp>
 
 #include <chrono>
 #include <filesystem>
@@ -510,6 +512,12 @@ TEST(PhPreviewSceneComposite, RendersSavedScene) {
     auto *canvasNode = canvasNodeOwned.get();
     canvasNode->setSize({1920.0f, 1080.0f});
     canvasNode->addComponent(std::make_shared<PhCanvasLayerComponent>());
+    auto shape = std::make_shared<PhShapeLayerComponent>();
+    shape->setFillColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+    auto *bar = canvasNode->addChild(std::make_unique<PhLayer>("Bar"));
+    bar->setSize({960.0f, 540.0f});
+    bar->addComponent(shape);
+    bar->addComponent(std::make_shared<PhRendererLayerComponent>());
     scene.rootLayer()->addChild(std::move(canvasNodeOwned));
     ASSERT_TRUE(PhSceneCompositeArchive::saveToFile(
         scene, PhFilePath::toUtf8(scenePath)));
@@ -538,6 +546,8 @@ TEST(PhPreviewSceneComposite, RendersSavedScene) {
   PhReadImage(written, thumbnail);
   EXPECT_TRUE(thumbnail.isValid());
   EXPECT_EQ(thumbnail.width(), 128);
+  EXPECT_NEAR(thumbnail.getPixel(64, 64).r, 1.0f, 0.05f) << "the shape in it";
+  EXPECT_NEAR(thumbnail.getPixel(16, 64).r, 0.0f, 0.05f);
 
   fs::remove_all(dir);
   PhEngine::instance().finalize();

@@ -5,15 +5,59 @@
 #include "core/PhImage.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
+#include "resource/texture/PhImageTextureResource.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/PhSceneCompositeArchive.hpp"
 #include "scene/composite/PhSceneCompositeRenderer.hpp"
+#include "scene/composite/components/PhDrawingLayerComponent.hpp"
+#include "scene/composite/components/PhLayerModifierComponent.hpp"
+#include "scene/composite/components/PhLottieLayerComponent.hpp"
+#include "scene/composite/components/PhRendererLayerComponent.hpp"
+#include "scene/composite/components/PhShapeLayerComponent.hpp"
+#include "scene/composite/components/PhShapePartLayerComponents.hpp"
+#include "scene/composite/components/PhSpriteLayerComponent.hpp"
+#include "scene/composite/components/PhSvgLayerComponent.hpp"
+#include "scene/composite/components/PhTextLayerComponent.hpp"
 
 #include <algorithm>
 #include <cstring>
 #include <mutex>
+#include <vector>
+
+namespace {
+
+template <typename... T> bool isOneOf(PhLayerComponent &component) {
+  return (dynamic_cast<T *>(&component) || ...);
+}
+
+// Whether a component shows something of itself and of files alone. No other
+// is run for a picture of the scene: that would open its cameras and microphone
+// and play its movies.
+bool showsItself(PhLayerComponent &component) {
+  if (component.script())
+    return false;
+  if (const auto *sprite = dynamic_cast<PhSpriteLayerComponent *>(&component))
+    return dynamic_cast<PhImageTextureResource *>(sprite->texture().get());
+  return isOneOf<PhShapeLayerComponent, PhShapePartLayerComponent,
+                 PhTextLayerComponent, PhLayerModifierComponent,
+                 PhSvgLayerComponent, PhLottieLayerComponent,
+                 PhDrawingLayerComponent, PhRendererLayerComponent>(component);
+}
+
+void collectShowing(PhLayer &layer, std::vector<PhLayerComponent *> &out) {
+  if (!layer.isShown())
+    return;
+  for (PhLayerComponent *component : layer.allComponents())
+    if (component && component->isEnabled() && showsItself(*component))
+      out.push_back(component);
+  for (size_t i = 0; i < layer.childCount(); ++i)
+    if (PhLayer *child = layer.getChild(i))
+      collectShowing(*child, out);
+}
+
+} // namespace
 
 // The renderer is reused across jobs; the provider only ever runs on the
 // single main-thread drain.
@@ -59,8 +103,14 @@ std::shared_ptr<PhImage> PhSceneCompositePreviewProvider::generate(
   scene.setViewZoom(zoom);
   scene.setViewOffset(-zoom * center.x(), zoom * center.y());
 
+  std::vector<PhLayerComponent *> showing;
+  collectShowing(*scene.rootLayer(), showing);
+  for (PhLayerComponent *component : showing)
+    component->loadNode();
+
   std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
-  scene.updateContent();
+  for (PhLayerComponent *component : showing)
+    component->updateNodeContent();
   if (_impl->renderer.width() != size || _impl->renderer.height() != size)
     _impl->renderer.setSize(size, size);
   _impl->renderer.setClearColor(PhColor::Transparent);

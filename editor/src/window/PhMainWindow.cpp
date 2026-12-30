@@ -2972,6 +2972,9 @@ void PhMainWindow::noteSceneOpened(const QString &assetPath) {
 void PhMainWindow::setSceneModified(const QString &assetPath, bool modified) {
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
     it->second.panel->setDirty(modified);
+  // Saved, it may look otherwise.
+  if (!modified)
+    _assetModel->renewThumbnail(assetPath);
   refreshWindowModified();
 }
 
