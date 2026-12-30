@@ -89,6 +89,7 @@ struct PhTypeInfo::Impl {
   // Names only. The signature lives with the method they were declared
   // alongside, and is read from there.
   std::vector<std::pair<std::string, bool>> scriptHooks;
+  std::vector<std::string> leftAsIs;
 
   template <typename T>
   static T *lookup(std::vector<T> &items, const PhStringMap<size_t> &index,
@@ -604,6 +605,16 @@ bool PhTypeInfo::isScriptable() const { return _impl->scriptable; }
 
 void PhTypeInfo::addScriptHook(std::string name, bool required) {
   _impl->scriptHooks.emplace_back(std::move(name), required);
+}
+
+void PhTypeInfo::noteLeftAsIs(std::string_view virtualName) {
+  if (!isLeftAsIs(virtualName))
+    _impl->leftAsIs.emplace_back(virtualName);
+}
+
+bool PhTypeInfo::isLeftAsIs(std::string_view virtualName) const {
+  return std::ranges::find(_impl->leftAsIs, virtualName) !=
+         _impl->leftAsIs.end();
 }
 
 std::vector<PhScriptHookInfo> PhTypeInfo::scriptHooks() const {

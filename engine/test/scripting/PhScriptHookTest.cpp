@@ -228,6 +228,43 @@ TEST_F(PhScriptHookTest, ScriptsAreRunningBeforeTheFirstOneStarts) {
   EXPECT_EQ(host.scriptInstance(), nullptr) << "left running";
 }
 
+// A scene steps only what does something, and a script makes that of a node
+// that did nothing until then.
+TEST_F(PhScriptHookTest, AScriptGivenWhileTheScenePlaysIsStepped) {
+  PhScene3d scene;
+  PhNode3d *node = scene.createNode("N");
+  PhComponent *component = node->createComponent("Component3d");
+  ASSERT_NE(component, nullptr);
+  scene.start();
+  scene.update(0.5);
+
+  const auto give = [](PhObject &object, const std::string &source,
+                       const std::string &name) -> PhScriptHost & {
+    PhScriptHost &host = PhScriptHost::ensure(object);
+    host.setScriptAsset(phTestScriptRef(source, "fake"));
+    host.setScriptClass(name);
+    EXPECT_TRUE(host.attachScript()) << host.scriptDiagnostic();
+    return host;
+  };
+  const auto updates = [](PhScriptHost &host) {
+    auto *instance = static_cast<FakeInstance *>(host.scriptInstance());
+    return instance ? instance->callCounts["onUpdate"] : -1;
+  };
+  PhScriptHost &one =
+      give(*node, "class StepNode : Node3d\nmethod onUpdate\n", "StepNode");
+  scene.update(0.5);
+  PhScriptHost &other = give(
+      *component, "class StepOn : Component3d\nmethod onUpdate\n", "StepOn");
+  scene.update(0.5);
+  // It starts with the object, which is started already.
+  node->stopNode();
+  node->startNode();
+  scene.update(0.5);
+  EXPECT_EQ(updates(one), 1);
+  EXPECT_EQ(updates(other), 1);
+  scene.stop();
+}
+
 TEST_F(PhScriptHookTest, AnUnscriptedObjectIsUntouched) {
   // The branch every engine virtual now carries has to cost nothing and change
   // nothing for the objects that are not scripted, which is nearly all of them.

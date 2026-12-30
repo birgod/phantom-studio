@@ -96,6 +96,7 @@ protected:
   virtual void onOwnerChanged() {}
   void onEnabledChanged(bool enabled) override;
   void onStateChanged() override;
+  void onScriptGiven() override;
 };
 
 // Whether a person sees the component among those of its node.

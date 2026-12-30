@@ -560,6 +560,9 @@ void PhSceneNode::onStateChanged() {
     _impl->scene->stateChanges().add(*this);
 }
 
+// Another than it was, for whoever keeps a list of some of them.
+void PhSceneNode::onScriptGiven() { _impl->noteTreeChange(*this); }
+
 // --- Lifecycle --------------------------------------------------------------
 
 size_t PhSceneNode::drivenCount() const {

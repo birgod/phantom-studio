@@ -52,6 +52,11 @@ void PhComponent::onStateChanged() {
     scene->stateChanges().add(*_impl->node);
 }
 
+void PhComponent::onScriptGiven() {
+  if (PhScene *scene = _impl->node ? _impl->node->scene() : nullptr)
+    scene->treeChanges().add(*_impl->node);
+}
+
 bool PhComponent::hasFlag(PhComponentFlag flag) const {
   return _impl->flags & static_cast<uint32_t>(flag);
 }

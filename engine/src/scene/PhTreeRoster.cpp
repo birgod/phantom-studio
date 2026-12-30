@@ -40,19 +40,30 @@ std::shared_ptr<const void> PhTreeRoster::found(const PhScene &scene,
   follow(scene);
   const auto [place, isNew] = _kinds.try_emplace(kind, std::move(asked));
   Kind &own = place->second;
-  if (isNew) {
-    if (PhSceneNode *root = scene.rootSceneNode(); root && _objects.empty()) {
-      const auto add = [&](PhObject &each) { _objects.push_back(&each); };
-      eachOn(*root, add);
-      eachUnder(*root, add);
-    }
-    for (PhObject *object : _objects)
-      if (void *as = own.as(*object))
-        own.items.push_back({PhRef<PhObject>(object), object->serial(), as});
-  }
+  if (isNew)
+    fill(scene, own);
   if (!own.list)
     own.list = own.listOf(own.items);
   return own.list;
+}
+
+void PhTreeRoster::fill(const PhScene &scene, Kind &kind) const {
+  if (PhSceneNode *root = scene.rootSceneNode(); root && _objects.empty()) {
+    const auto add = [&](PhObject &each) { _objects.push_back(&each); };
+    eachOn(*root, add);
+    eachUnder(*root, add);
+  }
+  std::unordered_map<uint64_t, uint64_t> came;
+  for (const Item &item : kind.items)
+    came.emplace(item.serial, item.came);
+  kind.items.clear();
+  kind.list = nullptr;
+  for (PhObject *object : _objects)
+    if (void *as = kind.as(*object)) {
+      const auto known = came.find(object->serial());
+      kind.items.push_back({PhRef<PhObject>(object), object->serial(), as,
+                            known != came.end() ? known->second : ++_came});
+    }
 }
 
 void PhTreeRoster::follow(const PhScene &scene) const {
@@ -61,8 +72,14 @@ void PhTreeRoster::follow(const PhScene &scene) const {
   _objects.clear();
   _changes.clear();
   const bool isOther = std::exchange(_scene, scene.serial()) != scene.serial();
-  if (!scene.treeChanges().since(_until, _changes) || isOther) {
+  const bool isTold = scene.treeChanges().since(_until, _changes);
+  if (isOther) {
     _kinds.clear();
+    return;
+  }
+  if (!isTold) {
+    for (auto &[type, kind] : _kinds)
+      fill(scene, kind);
     return;
   }
   for (auto &[type, kind] : _kinds)
@@ -84,23 +101,33 @@ void PhTreeRoster::follow(const PhScene &scene) const {
       add(*node);
       eachUnder(*node, add);
     }
-  std::ranges::sort(came);
+  if (came.empty())
+    return;
+  std::ranges::sort(came, {}, &PhObject::serial);
   const auto twice = std::ranges::unique(came);
   came.erase(twice.begin(), twice.end());
 
   for (auto &[type, kind] : _kinds) {
+    // ⚠️ First out with all that is there in another place by now, or is
+    // another by now: the rest is in order.
+    std::unordered_map<uint64_t, uint64_t> were;
+    if (std::erase_if(kind.items, [&](const Item &item) {
+          const bool isHere = std::ranges::binary_search(came, item.serial, {},
+                                                         &PhObject::serial);
+          if (isHere)
+            were.emplace(item.serial, item.came);
+          return isHere;
+        }))
+      kind.list = nullptr;
     std::vector<Item> items;
     for (PhObject *object : came)
-      if (void *as = kind.as(*object))
-        items.push_back({PhRef<PhObject>(object), object->serial(), as});
+      if (void *as = kind.as(*object)) {
+        const auto known = were.find(object->serial());
+        items.push_back({PhRef<PhObject>(object), object->serial(), as,
+                         known != were.end() ? known->second : ++_came});
+      }
     if (items.empty())
       continue;
-    // ⚠️ First out with all that is there in another place by now: the rest is
-    // in order.
-    std::erase_if(kind.items, [&](const Item &item) {
-      return std::ranges::find(items, item.serial, &Item::serial) !=
-             items.end();
-    });
     for (Item &item : items) {
       const auto place =
           std::ranges::partition_point(kind.items, [&](const Item &each) {

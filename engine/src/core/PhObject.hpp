@@ -69,6 +69,9 @@ public:
   // Not a script hook: this is the engine telling itself, and no script sees
   // it. Called by the script, which is the one place a binding changes.
   virtual void onScriptClassChanged();
+  // It has a script now, with a class or not yet: what is asked only of those
+  // that do something may have to ask it, too. Not a script hook either.
+  virtual void onScriptGiven() {}
 
   // The reflected type of this instance. Every reflection-driven path --
   // serialization, the property panel, the AI tools, the bindings -- resolves a

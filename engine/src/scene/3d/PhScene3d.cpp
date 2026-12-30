@@ -21,6 +21,7 @@
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhVisibleRangeComponent3d.hpp"
 #include "scene/PhComponentCatalog.hpp"
+#include "scene/PhTreePasses.hpp"
 #include "video/PhVideoFrame.hpp"
 
 #include <algorithm>
@@ -174,8 +175,7 @@ void PhScene3d::setPointerView(PhCameraComponent3d *camera, float width,
 
 void PhScene3d::onSceneUpdate(double deltaTime) {
   _impl->pointers->update();
-  if (_impl->rootNode)
-    _impl->rootNode->updateNode(deltaTime);
+  treePasses().update(*this, deltaTime);
 }
 
 bool PhScene3d::dispatchEvent(const PhEvent &event) {

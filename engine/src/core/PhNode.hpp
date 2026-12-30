@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <string_view>
+#include <type_traits>
 
 // What a host plays: loaded, started, stepped, stopped and unloaded by whoever
 // holds it, which may be switched off and locked against edits. A node of a
@@ -82,6 +83,29 @@ public:
   // same walk, so what says it is live is what gets updated.
   bool nodeHasLiveContent() const;
 
+  // What a pass over all there are asks of each. False only when the answer to
+  // it is known to be nothing: the class has no override of it and no script
+  // may have one. In a scene of thousands that is nearly all of them, and
+  // PhTreePasses goes by the others alone.
+  enum class Pass : uint8_t { Update, Content, LiveContent };
+  bool answersTo(Pass pass) const;
+  // Said of each class as it is registered (PhType), so that none has to say
+  // it of itself.
+  template <typename T> static void noteKind(PhTypeInfo &type) {
+    if constexpr (requires { &T::onUpdate; })
+      if constexpr (std::is_same_v<decltype(&T::onUpdate),
+                                   decltype(&PhNode::onUpdate)>)
+        noteLeftAsIs(type, Pass::Update);
+    if constexpr (requires { &T::onUpdateContent; })
+      if constexpr (std::is_same_v<decltype(&T::onUpdateContent),
+                                   decltype(&PhNode::onUpdateContent)>)
+        noteLeftAsIs(type, Pass::Content);
+    if constexpr (requires { &T::hasLiveContent; })
+      if constexpr (std::is_same_v<decltype(&T::hasLiveContent),
+                                   decltype(&PhNode::hasLiveContent)>)
+        noteLeftAsIs(type, Pass::LiveContent);
+  }
+
   // --- Extension points -----------------------------------------------------
   //
   // Public because a script overrides them, and reflection cannot register a
@@ -137,6 +161,7 @@ protected:
   void drivenRuns();
 
 private:
+  static void noteLeftAsIs(PhTypeInfo &type, Pass pass);
   bool isRunningHere() const { return isEnabled() && isTakingPartHere(); }
   // The passes over what runs, once this is known to.
   void updateRunning(double deltaTime);

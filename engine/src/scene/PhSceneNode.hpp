@@ -108,6 +108,7 @@ protected:
   bool isTakingPart() const override { return isActiveInHierarchy(); }
   bool isTakingPartHere() const override;
   void onStateChanged() override;
+  void onScriptGiven() override;
 
   void adoptChildNode(std::unique_ptr<PhSceneNode> child, size_t index);
   // What a model made on a node comes before what a person puts there: a path

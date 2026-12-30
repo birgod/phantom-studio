@@ -134,6 +134,7 @@ PhObjectScript *PhObject::script() const { return _impl->script.get(); }
 
 void PhObject::setScript(std::unique_ptr<PhObjectScript> script) {
   _impl->script = std::move(script);
+  onScriptGiven();
   noteChange();
 }
 

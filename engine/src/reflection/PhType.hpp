@@ -209,6 +209,9 @@ public:
     if constexpr (std::is_abstract_v<T>) {
       _typeInfo->setAbstract(true);
     }
+    // What a base wants to know of every class derived from it.
+    if constexpr (requires { T::template noteKind<T>(*_typeInfo); })
+      T::template noteKind<T>(*_typeInfo);
   }
 
   // A script may be written against this type: `class Spinner : PhComponent3d`.

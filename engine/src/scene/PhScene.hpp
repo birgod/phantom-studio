@@ -20,6 +20,7 @@ class PhGpuCommandBuffer;
 class PhResource;
 class PhSceneNode;
 class PhTreeChanges;
+class PhTreePasses;
 struct PhCameraFeedSource;
 struct PhLinkEdit;
 struct PhScenePointer;
@@ -255,6 +256,8 @@ protected:
   // The objects whose expressions the scene works out; not those of something
   // on it that does so itself.
   virtual std::vector<PhObject *> expressionObjects() const;
+  // What a step does with the tree under rootSceneNode().
+  const PhTreePasses &treePasses() const;
 
   void setSceneState(SceneState state);
 };

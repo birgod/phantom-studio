@@ -209,6 +209,32 @@ bool PhNode::isRunningContentLive() const {
   return false;
 }
 
+namespace {
+constexpr std::string_view nameOf(PhNode::Pass pass) {
+  switch (pass) {
+  case PhNode::Pass::Update:
+    return "onUpdate";
+  case PhNode::Pass::Content:
+    return "onUpdateContent";
+  case PhNode::Pass::LiveContent:
+    return "hasLiveContent";
+  }
+  return {};
+}
+} // namespace
+
+void PhNode::noteLeftAsIs(PhTypeInfo &type, Pass pass) {
+  type.noteLeftAsIs(nameOf(pass));
+}
+
+bool PhNode::answersTo(Pass pass) const {
+  if (script())
+    return true;
+  // ⚠️ By its very class: one that is not registered may have an override.
+  const PhTypeInfo *type = PhTypeRegistry::findType(&typeid(*this));
+  return !type || !type->isLeftAsIs(nameOf(pass));
+}
+
 bool PhNode::isRunning() const { return isEnabled() && isTakingPart(); }
 
 void PhNode::syncDriven(PhNode &driven) const {

@@ -270,6 +270,12 @@ public:
   // now, so what a caller reads is what was registered, params and all.
   std::vector<PhScriptHookInfo> scriptHooks() const;
 
+  // A virtual of a base that this C++ class has no override of, its bases
+  // neither: calling it does what the base does. Said as the type is
+  // registered, for the virtuals the base asks about (PhType).
+  void noteLeftAsIs(std::string_view virtualName);
+  bool isLeftAsIs(std::string_view virtualName) const;
+
   void addSignal(PhSignalInfo &&signal);
   PhSignalInfo *findSignal(std::string_view name);
   const PhSignalInfo *findSignal(std::string_view name) const;

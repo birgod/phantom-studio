@@ -22,6 +22,7 @@
 #include "scene/PhPointerBoard.hpp"
 #include "scene/PhPointerRouting.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
+#include "scene/PhTreePasses.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -592,13 +593,10 @@ PhScene2d::feedCameras(const PhSceneObjectDirectory &directory) const {
 
 // --- Scene ------------------------------------------------------------------
 
-void PhScene2d::updateContent() {
-  if (_impl->root)
-    _impl->root->updateNodeContent();
-}
+void PhScene2d::updateContent() { treePasses().updateContent(*this); }
 
 bool PhScene2d::hasLiveContent() const {
-  return _impl->root && _impl->root->nodeHasLiveContent();
+  return treePasses().hasLiveContent(*this);
 }
 
 bool PhScene2d::saveToFile(const std::string &path) const {
@@ -773,7 +771,7 @@ void PhScene2d::onSceneStop() {
 // Scripts first (they push the bodies), then the physics, which moves the
 // nodes for what is drawn next.
 void PhScene2d::onSceneUpdate(double deltaTime) {
-  _impl->root->updateNode(deltaTime);
+  treePasses().update(*this, deltaTime);
   PhStepProfile::Part part(PhStepPart::Physics);
   _impl->physics->update(deltaTime);
 }

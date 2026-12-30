@@ -12,6 +12,7 @@
 #include "scene/PhPanelFeed.hpp"
 #include "scene/PhPointerBoard.hpp"
 #include "scene/PhPointerRouting.hpp"
+#include "scene/PhTreePasses.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 #include "scene/composite/PhLayerRenderTarget.hpp"
@@ -304,7 +305,9 @@ void PhSceneComposite::onSceneStop() {
   _impl->pointers.clear();
   _impl->root->stopNode();
 }
-void PhSceneComposite::onSceneUpdate(double dt) { _impl->root->updateNode(dt); }
+void PhSceneComposite::onSceneUpdate(double dt) {
+  treePasses().update(*this, dt);
+}
 void PhSceneComposite::onSceneEvent(const PhEvent &event) {
   dispatchEvent(event);
 }
@@ -325,10 +328,7 @@ void PhSceneComposite::collectRenderLayers(PhLayer *parent,
   }
 }
 
-void PhSceneComposite::updateContent() {
-  if (_impl->root)
-    _impl->root->updateNodeContent();
-}
+void PhSceneComposite::updateContent() { treePasses().updateContent(*this); }
 
 bool PhSceneComposite::saveToFile(const std::string &path) const {
   return PhSceneCompositeArchive::saveToFile(*this, path);
@@ -775,7 +775,7 @@ void PhSceneComposite::beginRenderEpoch() { ++_impl->renderEpoch; }
 uint64_t PhSceneComposite::renderEpoch() const { return _impl->renderEpoch; }
 
 bool PhSceneComposite::hasLiveContent() const {
-  return rootLayer() && rootLayer()->nodeHasLiveContent();
+  return treePasses().hasLiveContent(*this);
 }
 
 // ---------------------------------------------------------------------------

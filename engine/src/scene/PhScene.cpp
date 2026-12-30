@@ -15,6 +15,7 @@
 #include "scene/PhSceneNode.hpp"
 #include "scene/PhSceneSettings.hpp"
 #include "scene/PhTreeChanges.hpp"
+#include "scene/PhTreePasses.hpp"
 #include "settings/PhSettingsServer.hpp"
 
 struct PhScene::Impl {
@@ -32,6 +33,7 @@ struct PhScene::Impl {
   double contentTime = 0.0;
   PhTreeChanges treeChanges;
   PhTreeChanges stateChanges;
+  PhTreePasses treePasses;
   PhExpressionRunner expressions;
   PhAnimationPreview animationPreview;
 };
@@ -81,6 +83,8 @@ PhTreeChanges &PhScene::treeChanges() const { return _impl->treeChanges; }
 uint64_t PhScene::stateRevision() const { return _impl->stateChanges.now(); }
 
 PhTreeChanges &PhScene::stateChanges() const { return _impl->stateChanges; }
+
+const PhTreePasses &PhScene::treePasses() const { return _impl->treePasses; }
 
 bool PhScene::isLoaded() const { return _impl->loaded; }
 
