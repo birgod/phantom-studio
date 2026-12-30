@@ -50,6 +50,9 @@ public:
     uint32_t layers = 0xffffffffu;
     const PhViewSides *sides = nullptr;         // only what they may show
     const PhViewOccluders *occluders = nullptr; // but not what these hide
+    // In a pass, those nearest to it first, for they hide the others, after
+    // those that are not known; else all in the order of the scene.
+    const PhVector3f *eye = nullptr;
   };
   // What draws in a pass; of the opaque one, only what scatters light when that
   // is asked for.

@@ -381,6 +381,15 @@ TEST_F(PhMeshDetail, EachPlaceOfALargeMeshIsAsCoarseAsItMayBe) {
           piece.cut.each(i, subMeshes[i].firstIndex, subMeshes[i].indexCount,
                          add);
       });
+      std::vector<const void *> order, back;
+      seen.each([&](const PhMesh3dResource::Piece &piece) {
+        order.push_back(piece.view.shape());
+      });
+      seen.eachFinestFirst([&](const PhMesh3dResource::Piece &piece) {
+        back.push_back(piece.view.shape());
+      });
+      std::ranges::reverse(back);
+      EXPECT_EQ(order, back);
       return indices;
     };
     size_t pieces = 0;

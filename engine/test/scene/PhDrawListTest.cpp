@@ -425,6 +425,34 @@ TEST_F(PhDrawListTest, WhatIsHiddenIsLeftOut) {
   EXPECT_EQ(drawn().size(), 3u);
 }
 
+TEST_F(PhDrawListTest, WhatIsNearerComesFirstToHideTheRest) {
+  PhVector3f eye(10.0f, 0.0f, 0.0f);
+  PhDrawList3d::Wanted wanted;
+  const auto drawn = [&] {
+    return taken(list.inPass(scene, PhRender3dPass::Opaque, wanted),
+                 [](const PhComponent3d &) { return true; });
+  };
+  auto *const first = &rendererOf(one), *const second = &rendererOf(two),
+              *const third = &rendererOf(under);
+  const Components inOrder{first, third, second};
+  EXPECT_EQ(drawn(), inOrder) << "as in the scene";
+  wanted.eye = &eye;
+  EXPECT_EQ(drawn(), (Components{third, first, second}));
+  eye = PhVector3f(-40.0f, 0.0f, 0.0f);
+  EXPECT_EQ(drawn(), (Components{second, first, third}));
+  // By the nearest place of each, not by its middle.
+  two->transform().setScale(PhVector3f(1.0f, 200.0f, 1.0f));
+  two->transform().setPosition(PhVector3f(5.0f, 100.0f, 0.0f));
+  eye = PhVector3f(5.0f, 0.0f, 0.0f);
+  EXPECT_EQ(drawn(), (Components{second, third, first}));
+  // Those as near as each other as in the scene.
+  two->transform().setScale(PhVector3f(1.0f, 1.0f, 1.0f));
+  two->transform().setPosition(one->transform().position());
+  EXPECT_EQ(drawn(), (Components{third, first, second}));
+  // There is no telling where what is asked itself is.
+  two->addComponent(std::make_shared<PhMeshSmoothComponent3d>());
+  EXPECT_EQ(drawn().front(), second);
+}
 TEST_F(PhDrawListTest, AShadowIsAnotherOnlyWhereSomethingIs) {
   const auto before = signatures();
   ASSERT_EQ(before.size(), 3u);

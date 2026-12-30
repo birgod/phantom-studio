@@ -12,6 +12,7 @@
 
 #include <limits>
 #include <memory>
+#include <ranges>
 #include <vector>
 
 class PhGpuBuffer;
@@ -123,6 +124,12 @@ public:
       draw(first);
       for (Piece &other : others)
         draw(other);
+    }
+    // For what hides what is behind it, and is not to be painted over.
+    template <typename Draw> void eachFinestFirst(const Draw &draw) {
+      for (Piece &other : others | std::views::reverse)
+        draw(other);
+      draw(first);
     }
   };
   // What to draw of it, for it to look as viewSeen()'s: only what may be in the

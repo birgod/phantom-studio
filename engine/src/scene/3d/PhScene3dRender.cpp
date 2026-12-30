@@ -433,7 +433,10 @@ std::vector<PhDrawList3d::Shown> drawnComponents(
   std::vector<PhDrawList3d::Shown> drawn;
   if (const PhScene3d *scene = without ? nullptr : sceneOf(node)) {
     drawn = list.inPass(*scene, context.pass,
-                        {editor, context.layers, sides, occluders},
+                        {editor, context.layers, sides, occluders,
+                         context.pass == PhRender3dPass::Opaque && sides
+                             ? &context.cameraPosition
+                             : nullptr},
                         context.onlyScattering);
     std::erase_if(drawn, [&](PhDrawList3d::Shown &each) {
       return each.isAsked && !isDrawn(each);

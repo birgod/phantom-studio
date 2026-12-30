@@ -153,6 +153,7 @@ struct PhDrawList3d::Impl {
   std::vector<std::shared_ptr<PhMaterial3dResource>> slots;
   std::vector<const void *> key;
   std::vector<uint32_t> found; // by place in `drawn`
+  std::vector<std::pair<float, uint32_t>> byDistance; // of those
 
   // ---------------------------------------------------------------------------
 
@@ -476,6 +477,27 @@ struct PhDrawList3d::Impl {
     return all;
   }
 
+  // `found`, by how near its box comes.
+  void sortFrom(const PhVector3f &eye) {
+    byDistance.clear();
+    for (const uint32_t at : found) {
+      const Drawn &each = drawn[at];
+      float distance = -1.0f;
+      if (each.isKnown) {
+        const auto off = [&](int axis) {
+          // In this order what is no number is 0, and all can be sorted.
+          return std::max({0.0f, each.bounds.min[axis] - eye[axis],
+                           eye[axis] - each.bounds.max[axis]});
+        };
+        distance = off(0) * off(0) + off(1) * off(1) + off(2) * off(2);
+      }
+      byDistance.emplace_back(distance, at);
+    }
+    std::ranges::sort(byDistance); // as in the scene where equally near
+    std::ranges::transform(byDistance, found.begin(),
+                           &std::pair<float, uint32_t>::second);
+  }
+
   static bool isWanted(const Drawn &each, const Wanted &wanted) {
     return (each.layers & wanted.layers) &&
            (wanted.editor || !each.isEditorOnly);
@@ -512,6 +534,8 @@ std::vector<PhDrawList3d::Shown> PhDrawList3d::inPass(const PhScene3d &scene,
     }
     _impl->found.push_back(static_cast<uint32_t>(&each - _impl->drawn.data()));
   }
+  if (wanted.eye)
+    _impl->sortFrom(*wanted.eye);
   return _impl->shown(_impl->found);
 }
 

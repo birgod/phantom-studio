@@ -563,7 +563,7 @@ bool PhMeshRenderBatch3d::add(const PhPlacedMesh3d &placed,
     return true;
 
   const bool mirrored = world.determinant() < 0.0f;
-  pieces.each([&](PhMesh3dResource::Piece &piece) {
+  pieces.eachFinestFirst([&](PhMesh3dResource::Piece &piece) {
     const auto part = Impl::wholeOf(piece.view.mesh());
     if (!part)
       return;
