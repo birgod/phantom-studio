@@ -19,6 +19,7 @@
 #include <QTest>
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 
 #include <gtest/gtest.h>
@@ -112,6 +113,53 @@ TEST_F(PhPropertyControlsTest, ReleasedSliderKeepsPositionUntilModelRefresh) {
   EXPECT_DOUBLE_EQ(slider->property("value").toDouble(), -0.25);
 }
 
+// In a panel with little room each channel still shows all of its number.
+TEST_F(PhPropertyControlsTest, AColorShowsItsNumbersInANarrowPanel) {
+  QQmlComponent component(&engine);
+  component.setData(R"(
+import QtQuick
+import PhantomEditor
+Item {
+    PhColorField { objectName: "color"; label: "Color"; labelWidth: 90; anchors.fill: parent }
+}
+)",
+                    QUrl("qrc:/color-field-test.qml"));
+  std::unique_ptr<QQuickItem> panel(
+      qobject_cast<QQuickItem *>(component.create()));
+  ASSERT_NE(panel, nullptr) << component.errorString().toStdString();
+  panel->setParentItem(window.contentItem());
+  QList<QQuickItem *> fields;
+  const std::function<void(QQuickItem *)> collect = [&](QQuickItem *item) {
+    if (item->property("accentLeftPadding").isValid())
+      fields << item;
+    for (auto *child : item->childItems())
+      collect(child);
+  };
+  collect(panel.get());
+  ASSERT_EQ(fields.size(), 4);
+  auto *channels = panel->findChild<QQuickItem *>("channels");
+  const auto lay = [&](int width) {
+    panel->setSize({static_cast<double>(width), 60.0});
+    window.resize(400, 60);
+    QCoreApplication::processEvents();
+    window.grabWindow();
+    for (const auto *field : fields) {
+      const double room = field->width() -
+                          field->property("leftPadding").toDouble() -
+                          field->property("rightPadding").toDouble();
+      EXPECT_GE(room, field->property("contentWidth").toDouble())
+          << width << ' ' << field->width();
+    }
+    return channels->property("columns").toInt();
+  };
+  EXPECT_EQ(lay(400), 4);
+  EXPECT_EQ(lay(240), 2);
+  EXPECT_DOUBLE_EQ(fields[0]->mapToScene({0, 0}).y(),
+                   fields[1]->mapToScene({0, 0}).y());
+  EXPECT_LT(fields[1]->mapToScene({0, 0}).y(),
+            fields[2]->mapToScene({0, 0}).y());
+  EXPECT_EQ(lay(400), 4);
+}
 TEST_F(PhPropertyControlsTest, FinalSliderCommitPrecedesGestureEnd) {
   dragAndRelease();
   QCoreApplication::processEvents();
