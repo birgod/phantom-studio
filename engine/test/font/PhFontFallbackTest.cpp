@@ -5,7 +5,12 @@
 #include "font/PhRuby.hpp"
 #include "font/PhTextLayout.hpp"
 #include "render/PhShape2d.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/font/PhFileFontResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhTextComponent3d.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhTextLayerComponent.hpp"
@@ -210,6 +215,104 @@ TEST_F(PhFontFallbackTest, ALayerDrawsEachLetterInItsFont) {
   EXPECT_FALSE(text->overlays().empty());
   const PhVectorDocument drawing = text->drawing(true);
   EXPECT_EQ(drawing.root.children.size(), 3u) << "the lines, A and あ";
+}
+
+// One that is chosen for them, rather than one of the computer's.
+class PhChosenFallbackTest : public PhFontFallbackTest {
+protected:
+  void SetUp() override {
+    PhFontFallbackTest::SetUp();
+    if (IsSkipped())
+      return;
+    const auto found = phFaceWith(U'漢', _plain.look());
+    _chosen = std::make_shared<PhFileFontResource>();
+    _chosen->setSourcePath(
+        firstOf({"C:/Windows/Fonts/meiryo.ttc", "C:/Windows/Fonts/msgothic.ttc",
+                 "/System/Library/Fonts/ヒラギノ明朝 ProN.ttc",
+                 "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc"}));
+    _chosen->load();
+    if (!_chosen->isFaceReady() || _chosen->face()->file() == found->file())
+      GTEST_SKIP() << "no second Japanese font on this computer";
+  }
+  static PhRef<PhFontResource> refTo(std::shared_ptr<PhFontResource> font) {
+    return PhRef<PhFontResource>(std::move(font));
+  }
+  std::shared_ptr<PhFontResource> plain() const {
+    auto font = std::make_shared<PhFileFontResource>();
+    font->setSourcePath(_plain.file());
+    return font;
+  }
+  std::shared_ptr<PhFileFontResource> _chosen;
+};
+
+TEST_F(PhChosenFallbackTest, IsAskedFirst) {
+  ASSERT_FALSE(_chosen->face()->hasGlyph(U'\u0E01'));
+  PhTextSettings settings;
+  settings.fallback = _chosen->face();
+  // A Thai letter neither has.
+  const PhTextLayout layout = phLayoutText(_plain, "A漢\u0E01あ", settings);
+  ASSERT_GE(layout.others.size(), 1u);
+  EXPECT_EQ(layout.others[0], _chosen->face());
+  if (phFaceWith(U'\u0E01', _plain.look())) {
+    EXPECT_EQ(fontsOf(layout), (std::vector<int>{0, 1, 2, 1}));
+  }
+
+  // What cannot be opened is as none.
+  settings.fallback = std::make_shared<PhFontFace>();
+  EXPECT_EQ(phLayoutText(_plain, "漢", settings).others[0],
+            phFaceWith(U'漢', _plain.look()));
+}
+
+TEST_F(PhChosenFallbackTest, ALayerGoesByIt) {
+  PhSceneComposite scene;
+  PhLayer *layer = scene.rootLayer()->createChild("Text");
+  auto text = std::make_shared<PhTextLayerComponent>();
+  text->setFont(refTo(plain()));
+  text->setText("Aあ漢");
+  layer->addComponent(text);
+  const auto vertices = [&] {
+    text->onUpdateContent();
+    return text->shape()->vertices;
+  };
+  const auto before = vertices();
+  text->setFallbackFont(refTo(_chosen));
+  const auto with = vertices();
+  EXPECT_NE(with, before);
+  EXPECT_EQ(with.size() / text->shape()->floatsPerVertex(),
+            _plain.glyphMesh(U'A').vertices.size() +
+                _chosen->face()->glyphMesh(U'あ').vertices.size() +
+                _chosen->face()->glyphMesh(U'漢').vertices.size());
+  // Another file in the same asset.
+  const std::string file = _chosen->sourcePath();
+  _chosen->setSourcePath(_plain.file());
+  EXPECT_EQ(vertices(), before) << "has them as little as the font";
+  _chosen->setSourcePath(file);
+  EXPECT_EQ(vertices(), with);
+  text->setFallbackFont({});
+  EXPECT_EQ(vertices(), before);
+}
+
+TEST_F(PhChosenFallbackTest, ASolidTextGoesByIt) {
+  PhScene3d scene;
+  PhNode3d *node = scene.rootNode()->createChild("Text");
+  node->createNodeComponent("TextComponent3d");
+  auto *text = node->getComponent<PhTextComponent3d>();
+  ASSERT_TRUE(text);
+  text->setFont(refTo(plain()));
+  text->setText("A漢");
+  double now = 0.0;
+  const auto drawn = [&] {
+    scene.advanceContent(now += 0.1);
+    return node->getComponent<PhMeshComponent3d>()->drawnMesh()->mesh();
+  };
+  const auto before = drawn();
+  text->setFallbackFont(refTo(_chosen));
+  const auto with = drawn();
+  EXPECT_NE(with, before);
+  EXPECT_NE(with->vertices().size(), before->vertices().size());
+  EXPECT_EQ(drawn(), with) << "nothing changed";
+  text->setFallbackFont({});
+  EXPECT_EQ(drawn()->vertices().size(), before->vertices().size());
 }
 
 // Hundreds of other characters at once, as in a text that is pasted.

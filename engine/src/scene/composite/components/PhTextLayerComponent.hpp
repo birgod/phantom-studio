@@ -124,6 +124,10 @@ public:
   // One of the machine's own when there is none.
   void setFont(PhRef<PhFontResource> font);
   PhRef<PhFontResource> font() const;
+  // What the letters are of that the font has not, as Japanese ones beside a
+  // Latin font. Those neither has are of a font of the machine's own.
+  void setFallbackFont(PhRef<PhFontResource> font);
+  PhRef<PhFontResource> fallbackFont() const;
 
   // What is seen of it just now, as curves on a page as large as the layer:
   // something for each letter, named after it, and the lines around them. One

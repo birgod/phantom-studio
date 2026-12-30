@@ -30,6 +30,10 @@ public:
   void setText(const std::string &text);
   PhRef<PhFontResource> font() const;
   void setFont(PhRef<PhFontResource> font);
+  // What the letters are of that the font has not. Those neither has are of a
+  // font of the machine's own.
+  PhRef<PhFontResource> fallbackFont() const;
+  void setFallbackFont(PhRef<PhFontResource> font);
   // Of a line, in metres: what a font calls its em.
   float size() const { return _size; }
   void setSize(float metres);
@@ -117,6 +121,7 @@ private:
 
   std::string _text = "Text";
   PhRef<PhFontResource> _font;
+  PhRef<PhFontResource> _fallbackFont;
   float _size = 0.5f;
   float _depth = 0.1f;
   float _bevel = 0.01f;
@@ -134,6 +139,7 @@ private:
 
   // Held, so that a font chosen meanwhile does not close it.
   std::shared_ptr<const PhFontFace> _face;
+  std::shared_ptr<const PhFontFace> _fallback; // null for none
   uint64_t _fontsRevision = 0; // of those there are for what it has not
   bool _ownSides = true;       // the renderer has a material for them
   // Each by itself, its pen at the origin: a text that changes from step to
@@ -144,7 +150,7 @@ private:
   std::shared_ptr<const Pieces> _apart;
   struct From {
     std::string text;
-    std::shared_ptr<const PhFontFace> face;
+    std::shared_ptr<const PhFontFace> face, fallback;
     uint64_t fontsRevision = 0;
     float size = 0.0f, depth = 0.0f, bevel = 0.0f, lineSpacing = 0.0f,
           wrapLength = 0.0f;

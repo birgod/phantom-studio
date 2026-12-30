@@ -32,6 +32,15 @@ void PhTextComponent3d::setFont(PhRef<PhFontResource> font) {
   // Opened in the next step, which finds another face.
   notifyPropertyChanged("font");
 }
+PhRef<PhFontResource> PhTextComponent3d::fallbackFont() const {
+  return _fallbackFont;
+}
+void PhTextComponent3d::setFallbackFont(PhRef<PhFontResource> font) {
+  if (_fallbackFont.get() == font.get())
+    return;
+  _fallbackFont = std::move(font);
+  notifyPropertyChanged("fallbackFont");
+}
 void PhTextComponent3d::setSize(float metres) {
   if (_size != metres)
     _letters.clear();
@@ -85,6 +94,7 @@ void PhTextComponent3d::setUprightDigits(int digits) {
 
 PhTextLayout PhTextComponent3d::layoutOf() const {
   PhTextSettings settings;
+  settings.fallback = _fallback;
   settings.align = _align;
   settings.lineSpacing = _lineSpacing;
   settings.wrapLength = _wrapLength / _size;
@@ -112,14 +122,21 @@ bool PhTextComponent3d::lookAround() {
   } else {
     face = PhPanelPainter::systemFace();
   }
+  std::shared_ptr<const PhFontFace> fallback;
+  if (_fallbackFont) {
+    _fallbackFont->load();
+    fallback = _fallbackFont->face();
+  }
   const bool ownSides = hasMaterial(1);
   const uint64_t fontsRevision = PhFontSystem::revision();
-  if (face == _face && ownSides == _ownSides && fontsRevision == _fontsRevision)
+  if (face == _face && fallback == _fallback && ownSides == _ownSides &&
+      fontsRevision == _fontsRevision)
     return false;
   // Which slot the sides have is in the meshes.
   if (face != _face || ownSides != _ownSides)
     _letters.clear();
   _face = std::move(face);
+  _fallback = std::move(fallback);
   _fontsRevision = fontsRevision;
   _ownSides = ownSides;
   return true;
@@ -183,10 +200,10 @@ std::shared_ptr<const PhMeshModifierComponent3d::Pieces>
 PhTextComponent3d::pieces() {
   if (!_face || !_face->isReady())
     return nullptr;
-  From from{_text,  _face,        _fontsRevision,  _size,        _depth,
-            _bevel, _lineSpacing, _wrapLength,     _bevelSteps,  _uprightDigits,
-            _align, _ownSides,    _wrapsAtPhrases, _isJustified, _closesUp,
-            _hangs, _readsRuby,   _isVertical};
+  From from{_text,          _face,  _fallback,    _fontsRevision,  _size,
+            _depth,         _bevel, _lineSpacing, _wrapLength,     _bevelSteps,
+            _uprightDigits, _align, _ownSides,    _wrapsAtPhrases, _isJustified,
+            _closesUp,      _hangs, _readsRuby,   _isVertical};
   if (from == _apartFrom)
     return _apart;
   _apartFrom = std::move(from);
@@ -310,6 +327,7 @@ void PhTextComponent3d::onUnload() {
   _apart.reset();
   _apartFrom = {};
   _face.reset();
+  _fallback.reset();
   PhMeshModifierComponent3d::onUnload();
 }
 
@@ -331,6 +349,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "With none, one that the machine has, which on another machine may "
             "be another.")
+      .property("fallbackFont", &Text::fallbackFont, &Text::setFallbackFont)
+      .meta(PhMeta::Description,
+            "For the letters the font lacks, as Japanese ones beside a Latin "
+            "font. None is one of the machine's own that goes with it.")
       .property("size", &Text::size, &Text::setSize)
       .meta(PhMeta::Min, 0.001)
       .meta(PhMeta::Step, 0.05)

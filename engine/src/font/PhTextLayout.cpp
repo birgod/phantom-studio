@@ -210,9 +210,10 @@ private:
 // The font a text is set in, and those that have the letters it has not.
 class Faces {
 public:
-  Faces(const PhFontFace &own, bool evensDigits)
-      : _own(own), _look(own.look()), _evensDigits(evensDigits) {
-    _evened.emplace_back(own, evensDigits);
+  Faces(const PhFontFace &own, const PhTextSettings &settings)
+      : _own(own), _look(own.look()), _fallback(settings.fallback),
+        _evensDigits(settings.evenDigits) {
+    _evened.emplace_back(own, _evensDigits);
   }
 
   const PhFontFace &operator[](uint16_t font) const {
@@ -237,7 +238,9 @@ public:
   uint16_t fontFor(char32_t letter) {
     if (_own.hasGlyph(letter))
       return 0;
-    auto face = phFaceWith(letter, _look);
+    auto face = _fallback && _fallback->isReady() && _fallback->hasGlyph(letter)
+                    ? _fallback
+                    : phFaceWith(letter, _look);
     if (!face)
       return 0; // which has a box for it
     const auto at = std::ranges::find(_others, face);
@@ -264,6 +267,7 @@ private:
 
   const PhFontFace &_own;
   PhFontLook _look;
+  std::shared_ptr<const PhFontFace> _fallback;
   bool _evensDigits;
   std::vector<std::shared_ptr<const PhFontFace>> _others;
   std::vector<EvenDigits> _evened; // of its own first
@@ -838,7 +842,7 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
   const float lineHeight =
       (hasRuby ? std::max(m.lineHeight, 1.0f + kRubySize) : m.lineHeight) *
       settings.lineSpacing;
-  Faces faces(font, settings.evenDigits);
+  Faces faces(font, settings);
   const Down down(faces, settings);
   const auto placeText = [&](const Paragraph &paragraph, size_t from,
                              size_t to) {

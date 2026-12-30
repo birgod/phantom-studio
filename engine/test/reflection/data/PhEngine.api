@@ -7272,6 +7272,7 @@ type Scene3d.TextComponent3d : MeshModifierComponent3d
   property bevelled: bool [readonly] [transient]
   property closeUpPunctuation: bool
   property depth: float [m]
+  property fallbackFont: Ref<FontResource>
   property font: Ref<FontResource>
   property hangingPunctuation: bool
   property justified: bool
@@ -8149,6 +8150,7 @@ type SceneComposite.TextLayerComponent : LayerComponent
   property closeUpPunctuation: bool
   property color: Color
   property contentSize: Vector2f [readonly] [transient]
+  property fallbackFont: Ref<FontResource>
   property font: Ref<FontResource>
   property fontSize: int
   property hangingPunctuation: bool

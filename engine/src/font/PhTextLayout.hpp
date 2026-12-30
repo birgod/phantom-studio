@@ -51,6 +51,9 @@ struct PhTextSettings {
   // so far apart that there is room for them. Letters that are shorter than
   // theirs are set apart, and none of those are in the next line.
   std::span<const PhRuby> rubies{};
+  // The first to be asked for a letter the font has not. What neither has is of
+  // one of this computer's that goes with the font (phFaceWith).
+  std::shared_ptr<const PhFontFace> fallback;
 };
 
 // A glyph placed by layout, those of a line from left to right as they are
@@ -79,8 +82,8 @@ struct PhPositionedGlyph {
   // Of which font: 0 for the one the text is set in, and else of that number
   // from 1 on among those that others are taken from (PhTextLayout::faceOf).
   uint16_t font = 0;
-  bool isRightToLeft = false; // It is of a PhRuby, a letter or a dot, and of
-                              // the cluster of the letter it
+  bool isRightToLeft = false;
+  // It is of a PhRuby, a letter or a dot, and of the cluster of the letter it
   // is at. It comes after that, and takes no room: its advance is 0, and it is
   // along where that is.
   bool isRuby = false;
@@ -88,8 +91,8 @@ struct PhPositionedGlyph {
 
 struct PhTextLayout {
   std::vector<PhPositionedGlyph> glyphs;
-  // The fonts of this computer that have the letters which the one it is set in
-  // has not (phFaceWith).
+  // Those that have the letters which the one it is set in has not:
+  // PhTextSettings::fallback, and fonts of this computer.
   std::vector<std::shared_ptr<const PhFontFace>> others;
   // The one a glyph is of; `own` is what the text was laid out in.
   const PhFontFace &faceOf(const PhPositionedGlyph &glyph,

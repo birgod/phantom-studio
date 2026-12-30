@@ -257,10 +257,12 @@ struct PhTextLayerComponent::Impl {
   }
 
   PhRef<PhFontResource> font;
+  PhRef<PhFontResource> fallbackFont;
   // The face the layout and the glyphs are from: held, so a face chosen
   // meanwhile cannot close it under them, and compared, so the text is laid
   // out again in the new one.
   std::shared_ptr<const PhFontFace> laidOutWith;
+  std::shared_ptr<const PhFontFace> fallback; // null for none
   uint64_t fontsRevision = 0; // of those there were for what it has not
   const PhFontFace &faceOf(const PhPositionedGlyph &glyph) const {
     return layout.faceOf(glyph, *laidOutWith);
@@ -701,6 +703,18 @@ void PhTextLayerComponent::setFont(PhRef<PhFontResource> font) {
 PhRef<PhFontResource> PhTextLayerComponent::font() const {
   return _impl->font.shared();
 }
+void PhTextLayerComponent::setFallbackFont(PhRef<PhFontResource> font) {
+  if (_impl->fallbackFont.shared() == font.shared())
+    return;
+  _impl->fallbackFont = font.shared();
+  _impl->layoutDirty = true;
+  _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("fallbackFont");
+}
+PhRef<PhFontResource> PhTextLayerComponent::fallbackFont() const {
+  return _impl->fallbackFont.shared();
+}
 
 bool PhTextLayerComponent::updateLayout() {
   if (!_impl->layoutDirty)
@@ -714,7 +728,13 @@ bool PhTextLayerComponent::updateLayout() {
   }
   if (!face || !face->isReady())
     return false;
+  _impl->fallback.reset();
+  if (_impl->fallbackFont) {
+    _impl->fallbackFont->load();
+    _impl->fallback = _impl->fallbackFont->face();
+  }
   PhTextSettings settings;
+  settings.fallback = _impl->fallback;
   settings.align = _impl->align;
   settings.lineSpacing = _impl->lineSpacing;
   settings.letterSpacing = _impl->letterSpacing;
@@ -1207,6 +1227,8 @@ void PhTextLayerComponent::onUpdateContent() {
   }
   if (_impl->laidOutWith &&
       ((_impl->font && _impl->font->face() != _impl->laidOutWith) ||
+       (_impl->fallbackFont &&
+        _impl->fallbackFont->face() != _impl->fallback) ||
        _impl->fontsRevision != PhFontSystem::revision())) {
     _impl->layoutDirty = true;
     _impl->dirty = true;
@@ -1260,6 +1282,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "None is one of the machine's own, which may be another on another "
             "machine.")
+      .property("fallbackFont", &PhTextLayerComponent::fallbackFont,
+                &PhTextLayerComponent::setFallbackFont)
+      .meta(PhMeta::Description,
+            "For the letters the font lacks, as Japanese ones beside a Latin "
+            "font. None is one of the machine's own that goes with it.")
       .property("fontSize", &PhTextLayerComponent::fontSize,
                 &PhTextLayerComponent::setFontSize)
       .property("color", &PhTextLayerComponent::color,
