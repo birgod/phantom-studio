@@ -21,7 +21,7 @@ struct PhFontFaceInfo {
   bool slanted = false;
   // What the user's language calls the family, where that is something else.
   std::string localFamily;
-  bool hasJapanese = false; // all that the language is usually written with
+  bool hasJapanese = false; // kana and kanji, if not each there is
 
   bool operator==(const PhFontFaceInfo &) const = default;
 };

@@ -54,8 +54,13 @@ TEST(PhFontSystemTest, AFontSaysWhetherItHasJapanese) {
     EXPECT_NE(font.localFamily, font.family);
     if (font.family == "Arial")
       EXPECT_FALSE(font.hasJapanese);
-    if (font.family == "Yu Gothic" || font.family == "Noto Sans CJK JP")
-      EXPECT_TRUE(font.hasJapanese);
+    // A Korean one has kana.
+    if (font.family == "Malgun Gothic")
+      EXPECT_FALSE(font.hasJapanese);
+    // That of Windows lacks a single kanji of those in everyday use.
+    if (font.family == "Yu Gothic" || font.family == "Noto Sans CJK JP" ||
+        font.family == "Noto Serif JP")
+      EXPECT_TRUE(font.hasJapanese) << font.family;
   }
   EXPECT_TRUE(any);
 }

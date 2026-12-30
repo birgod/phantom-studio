@@ -25,6 +25,8 @@
 #include <windows.h>
 #endif
 
+using namespace std::string_view_literals;
+
 namespace {
 
 const char *fcString(FcPattern *pat, const char *object, int idx) {
@@ -77,11 +79,16 @@ std::string localFamilyOf(FcPattern *f, std::string_view family) {
   return {};
 }
 
+// By a few letters: fontconfig says so (FC_LANG) only of a font without a gap
+// among the two thousand in everyday use, and many a Japanese one has some.
+// Korean fonts have kana as well, but not the mark for a long vowel, nor this
+// form of the kanji.
 bool isJapanese(FcPattern *f) {
-  FcLangSet *languages = nullptr;
-  return FcPatternGetLangSet(f, FC_LANG, 0, &languages) == FcResultMatch &&
-         FcLangSetHasLang(languages, reinterpret_cast<const FcChar8 *>("ja")) !=
-             FcLangDifferentLang;
+  FcCharSet *has = nullptr;
+  return FcPatternGetCharSet(f, FC_CHARSET, 0, &has) == FcResultMatch &&
+         std::ranges::all_of(U"あアー亜"sv, [has](char32_t letter) {
+           return FcCharSetHasChar(has, letter) == FcTrue;
+         });
 }
 
 // None for what is no single face: a variable font as a whole, beside its
@@ -138,7 +145,7 @@ std::shared_ptr<const Fonts> readFonts() {
   FcPattern *pat = FcPatternCreate();
   FcObjectSet *os = FcObjectSetBuild(FC_FAMILY, FC_STYLE, FC_FILE, FC_INDEX,
                                      FC_SLANT, FC_WEIGHT, FC_POSTSCRIPT_NAME,
-                                     FC_FAMILYLANG, FC_LANG, nullptr);
+                                     FC_FAMILYLANG, FC_CHARSET, nullptr);
   if (FcFontSet *set = FcFontList(nullptr, pat, os)) {
     read->reserve(set->nfont);
     for (int i = 0; i < set->nfont; ++i)
