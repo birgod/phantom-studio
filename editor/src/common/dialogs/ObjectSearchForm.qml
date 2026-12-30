@@ -39,7 +39,8 @@ Item {
             Layout.fillWidth: true; Layout.fillHeight: true
             clip: true; model: form.entries
             onModelChanged: {
-                var idx = 0
+                // What is searched for is something, and not None.
+                var idx = searchField.text.length > 0 && form.entries.length > 1 ? 1 : 0
                 for (var i = 0; i < form.entries.length; ++i)
                     if (form.entries[i].id === currentId && currentId.length > 0) { idx = i; break }
                 currentIndex = idx
