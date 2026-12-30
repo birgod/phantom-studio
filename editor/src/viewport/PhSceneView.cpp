@@ -127,12 +127,15 @@ void PhSceneView::clearScene() { setSceneId({}); }
 void PhSceneView::setSceneId(std::string sceneId) {
   if (sceneId.empty() && _runtime)
     _runtime->removeRenderRequest(_viewportId);
+  const bool isAnother = _sceneId != sceneId;
   _sceneId = std::move(sceneId);
   _objectDirectory.reset();
   if (_sceneId.empty())
     _runtime.reset();
   resetPointerMoveCoalescing();
   update();
+  if (isAnother)
+    emit sceneIdChanged();
 }
 
 void PhSceneView::setRuntime(std::shared_ptr<PhSceneRuntime> runtime) {

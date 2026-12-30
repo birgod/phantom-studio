@@ -60,7 +60,7 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 6
         z: 5
-        sceneId: documentSceneId
+        sceneId: scene2dView.sceneId
     }
 
     // The scene's update rate, polled rather than read per frame (see the

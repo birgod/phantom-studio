@@ -6,6 +6,8 @@
 #include "common/PhIconProvider.hpp"
 #include "common/PhSelectionModel.hpp"
 #include "theme/PhTheme.hpp"
+#include "viewport/PhScene2dView.hpp"
+#include "viewport/PhScene3dView.hpp"
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
@@ -15,6 +17,7 @@
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
+#include <settings/PhSettingsServer.hpp>
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -27,6 +30,7 @@
 #include <QQmlEngine>
 #include <chrono>
 #include <thread>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -48,6 +52,75 @@ template <typename Predicate> bool waitUntil(Predicate predicate) {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
   return predicate();
+}
+
+// The panels of several scenes are in one QML engine.
+TEST(PhScenePlaybackBarTest, EachPanelPlaysTheSceneItShows) {
+  // The 3D view's navigation has settings.
+  if (!PhEngine::instance().findSubsystem<PhSettingsServer>())
+    PhEngine::instance().registerSubsystem(
+        std::make_unique<PhSettingsServer>());
+  PhTheme theme;
+  ASSERT_TRUE(theme.load("dark"));
+  PhEditorState state;
+  QQmlEngine engine;
+  PhIconProvider::install(&engine);
+  engine.rootContext()->setContextProperty("editor", &PhEditor::instance());
+  engine.rootContext()->setContextProperty("theme", &theme);
+  engine.rootContext()->setContextProperty("editorState", &state);
+  QStringList asked;
+  QObject::connect(&state, &PhEditorState::scenePlaybackRequested,
+                   [&](const QString &sceneId, const QString &action) {
+                     asked << sceneId + " " + action;
+                   });
+
+  struct Panel {
+    std::unique_ptr<QObject> root;
+    PhSceneView *view = nullptr;
+    QObject *bar = nullptr;
+  };
+  const auto show = [&](const char *name, const char *sceneId) {
+    Panel panel;
+    QQmlComponent component(
+        &engine, QUrl(QString("qrc:/src/viewport/%1.qml").arg(name)));
+    panel.root.reset(component.create());
+    EXPECT_NE(panel.root, nullptr) << component.errorString().toStdString();
+    if (!panel.root)
+      return panel;
+    panel.view = panel.root->findChild<PhSceneView *>("sceneView");
+    for (QObject *each : panel.root->findChildren<QObject *>())
+      if (each->property("playState").isValid())
+        panel.bar = each;
+    if (auto *view = qobject_cast<PhScene3dView *>(panel.view))
+      view->setSceneId(sceneId);
+    else if (auto *view = qobject_cast<PhScene2dView *>(panel.view))
+      view->setSceneId(sceneId);
+    else if (auto *view = qobject_cast<PhSceneCompositeView *>(panel.view))
+      view->setSceneId(sceneId);
+    return panel;
+  };
+  std::vector<Panel> panels;
+  panels.push_back(show("ViewportPanel3d", "one"));
+  panels.push_back(show("ViewportPanel3d", "two"));
+  panels.push_back(show("ViewportPanel2d", "three"));
+  panels.push_back(show("ViewportPanelComposite", "four"));
+  for (const Panel &panel : panels) {
+    ASSERT_NE(panel.view, nullptr);
+    ASSERT_NE(panel.bar, nullptr);
+  }
+
+  state.setSceneStates({{"one", "Running"}, {"three", "Paused"}});
+  EXPECT_EQ(panels[0].bar->property("playState"), "Running");
+  EXPECT_EQ(panels[1].bar->property("playState"), "Stopped");
+  EXPECT_EQ(panels[2].bar->property("playState"), "Paused");
+  EXPECT_EQ(panels[3].bar->property("playState"), "Stopped");
+  for (const Panel &panel : panels)
+    QMetaObject::invokeMethod(panel.bar, "request",
+                              Q_ARG(QVariant, QString("play")));
+  EXPECT_EQ(asked,
+            QStringList({"one play", "two play", "three play", "four play"}));
+  panels[0].view->clearScene();
+  EXPECT_EQ(panels[0].bar->property("sceneId"), "");
 }
 
 class PhSceneCompositeViewTest
@@ -303,8 +376,7 @@ TEST(PhSceneCompositeViewPenKeysTest, ThePanelDrawsByKeys) {
   engine.rootContext()->setContextProperty("editor", &PhEditor::instance());
   engine.rootContext()->setContextProperty("theme", &theme);
   engine.rootContext()->setContextProperty("editorState", &state);
-  engine.rootContext()->setContextProperty("documentSceneId",
-                                           QString::fromStdString(scene->id()));
+
   QQmlComponent component(&engine,
                           QUrl("qrc:/src/viewport/ViewportPanelComposite.qml"));
   std::unique_ptr<QObject> panel(component.create());

@@ -176,7 +176,7 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 6
         z: 5
-        sceneId: documentSceneId
+        sceneId: sceneCompositeView.sceneId
     }
 
     // FPS readout: the scene's update rate, which is what drives every output.

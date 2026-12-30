@@ -27,6 +27,8 @@ class QTimer;
 
 class PH_EDITOR_API PhSceneView : public QQuickItem {
   Q_OBJECT
+  // Of the scene it shows; empty for none.
+  Q_PROPERTY(QString sceneId READ sceneId NOTIFY sceneIdChanged)
   Q_PROPERTY(float sceneFps READ sceneFps NOTIFY sceneFpsChanged)
   // The selection rectangle being dragged out, in item coordinates; empty
   // while there is none.
@@ -49,6 +51,7 @@ public:
   virtual void clearScene();
   void setRuntime(std::shared_ptr<PhSceneRuntime> runtime);
   const std::string &baseSceneId() const { return _sceneId; }
+  QString sceneId() const { return QString::fromStdString(_sceneId); }
   bool hasScene() const { return !_sceneId.empty(); }
   uint64_t viewportId() const { return _viewportId; }
 
@@ -110,6 +113,7 @@ public:
   Q_INVOKABLE void selectAll();
 
 signals:
+  void sceneIdChanged();
   void sceneFpsChanged();
   void marqueeRectChanged();
   void inputCapturedChanged();

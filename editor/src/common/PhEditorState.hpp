@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/PhEditorApi.hpp"
+
 #include <QObject>
 #include <QString>
 #include <QVariantList>
@@ -9,7 +11,7 @@
 // project, the workbenches and Home. QML asks through the request methods and
 // the main window acts, off the stack of the click -- a project switch tears
 // down the QQuickWidget the click is still being delivered to.
-class PhEditorState : public QObject {
+class PH_EDITOR_API PhEditorState : public QObject {
   Q_OBJECT
   Q_PROPERTY(bool projectOpen READ projectOpen NOTIFY projectOpenChanged)
   Q_PROPERTY(QString projectName READ projectName NOTIFY projectOpenChanged)

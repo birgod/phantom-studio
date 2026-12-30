@@ -1634,8 +1634,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     auto *qw = createQuickWidget();
     qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
-    qw->rootContext()->setContextProperty("documentSceneId",
-                                          QString::fromStdString(sceneId));
     qw->setSource(QUrl("qrc:/src/viewport/ViewportPanelComposite.qml"));
     DockPanel *panel = createScenePanel(panelId, sceneName, "square", qw);
 
@@ -1693,8 +1691,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     auto *qw = createQuickWidget();
     qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
-    qw->rootContext()->setContextProperty("documentSceneId",
-                                          QString::fromStdString(sceneId));
     qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel2d.qml"));
     DockPanel *panel =
         createScenePanel(panelId, sceneName, "square-rotated", qw);
@@ -1836,8 +1832,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     sceneRuntime->start();
 
   auto *qw = createQuickWidget();
-  qw->rootContext()->setContextProperty("documentSceneId",
-                                        QString::fromStdString(sceneId));
   qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel3d.qml"));
   // Route touchpad pinch (native gesture) from the widget into the 3D view.
   qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
