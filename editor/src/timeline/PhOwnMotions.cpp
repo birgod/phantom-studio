@@ -422,6 +422,63 @@ std::vector<PhObject *> assigned(const Motion &motion,
   return on;
 }
 
+std::vector<PhObject *> choices(const Motion &layer,
+                                const std::vector<PhObject *> &objects) {
+  std::vector<PhSceneNode *> nodes;
+  for (PhObject *object : objects)
+    if (auto *node = dynamic_cast<PhSceneNode *>(object)) {
+      nodes.push_back(node);
+      collect(*node, nodes);
+    }
+  std::ranges::sort(nodes, {},
+                    [](const PhSceneNode *node) { return placeIn(*node); });
+  const auto same = std::ranges::unique(nodes);
+  nodes.erase(same.begin(), same.end());
+  std::vector<PhObject *> found;
+  for (PhSceneNode *node : nodes)
+    if (!node->isLockedInHierarchy() && takesAny(layer, *node))
+      found.push_back(node);
+  return found;
+}
+
+std::vector<std::string> movedBy(const Motion &layer) {
+  std::vector<std::string> all;
+  const auto add = [&](const std::string &what) {
+    if (!what.empty() && std::ranges::find(all, what) == all.end())
+      all.push_back(what);
+  };
+  const auto addPaths = [&](const PhTimelineTrack &track) {
+    for (const PhTimelineClip &clip : track.clips)
+      for (const PhAnimationTrack &property : clip.animation.tracks())
+        add(property.path());
+  };
+  for (const PhTimelineTrack &track : layer.keys.tracks())
+    if (!partOf(track))
+      addPaths(track);
+  for (const PhOwnParts::Part &part : layer.parts) {
+    std::string type = part.component.value("__type", "");
+    if (const size_t end = type.find("LayerComponent");
+        end != std::string::npos)
+      type.resize(end);
+    add(part.name.empty() ? type : part.name);
+  }
+  if (layer.drawing)
+    for (const PhTimelineTrack &track : layer.drawing->keys.tracks())
+      addPaths(track);
+  if (layer.looks)
+    for (const PhTimelineTrack &track : layer.looks->keys.tracks()) {
+      const bool isModifier = std::ranges::any_of(
+          layer.looks->modifiers, [&](const auto &modifier) {
+            return modifier.target == track.target;
+          });
+      if (isModifier)
+        add(track.target.substr(0, track.target.find(' ')));
+      else
+        addPaths(track);
+    }
+  return all;
+}
+
 bool takes(const Motion &motion, const std::vector<PhObject *> &objects) {
   if (motion.layers.empty())
     return std::ranges::any_of(objects, [&](PhObject *object) {
@@ -431,10 +488,18 @@ bool takes(const Motion &motion, const std::vector<PhObject *> &objects) {
   return std::ranges::count(on, nullptr) + 2 <= std::ssize(on);
 }
 
-PhMotionSteps::Placed placed(PhScene &scene, PhObject *owner,
-                             const std::vector<std::string> &objectIds,
-                             const Motion &motion, int track, double time,
-                             const std::string &name) {
+namespace {
+
+// What goes on what, and how much later than the playhead it begins.
+struct Target {
+  PhObject *object;
+  const Motion *motion;
+  double after;
+};
+
+PhMotionSteps::Placed putOn(PhScene &scene, PhObject *owner,
+                            const std::vector<Target> &targets, int track,
+                            double time, const std::string &name) {
   PhMotionSteps::Placed result;
   if (!owner)
     return result;
@@ -555,34 +620,53 @@ PhMotionSteps::Placed placed(PhScene &scene, PhObject *owner,
 
   auto edits = PhTimelineOwner::edited(
       scene, owner, [&](PhScene &, PhTimeline &timeline) {
-        if (!motion.layers.empty()) {
-          std::vector<PhObject *> objects;
-          for (const std::string &id : objectIds)
-            objects.push_back(scene.findObjectById(id));
-          const auto on = assigned(motion, objects);
-          for (size_t i = 0; i < on.size(); ++i)
-            if (on[i])
-              putAll(timeline, *on[i], motion.layers[i], motion.layers[i].after,
-                     -1);
-          if (const auto left = std::ranges::count(on, nullptr))
-            PH_LOG_WARN("{} of the {} layers of the motion have nothing they "
-                        "could go on",
-                        left, on.size());
-          return !result.keys.empty();
-        }
-        std::set<PhObject *> done;
-        for (const std::string &id : objectIds) {
-          PhObject *object = scene.findObjectById(id);
-          if (!object || !done.insert(object).second)
-            continue;
-          putAll(timeline, *object, motion, 0.0, track);
-        }
+        for (const Target &target : targets)
+          putAll(timeline, *target.object, *target.motion, target.after, track);
         return !result.keys.empty();
       });
   result.step = making.step(name, std::move(edits));
   if (!result.step)
     result.keys.clear();
   return result;
+}
+
+} // namespace
+
+PhMotionSteps::Placed placed(PhScene &scene, PhObject *owner,
+                             const std::vector<std::string> &objectIds,
+                             const Motion &motion, int track, double time,
+                             const std::string &name) {
+  std::vector<PhObject *> objects;
+  for (const std::string &id : objectIds)
+    if (PhObject *object = scene.findObjectById(id);
+        object && std::ranges::find(objects, object) == objects.end())
+      objects.push_back(object);
+  std::vector<Target> targets;
+  if (motion.layers.empty()) {
+    for (PhObject *object : objects)
+      targets.push_back({object, &motion, 0.0});
+    return putOn(scene, owner, targets, track, time, name);
+  }
+  const auto on = assigned(motion, objects);
+  for (size_t i = 0; i < on.size(); ++i)
+    if (on[i])
+      targets.push_back({on[i], &motion.layers[i], motion.layers[i].after});
+  if (targets.size() < on.size())
+    PH_LOG_WARN("{} of the {} layers of the motion have nothing they could go "
+                "on",
+                on.size() - targets.size(), on.size());
+  return putOn(scene, owner, targets, -1, time, name);
+}
+
+PhMotionSteps::Placed placedOn(PhScene &scene, PhObject *owner,
+                               const std::vector<std::string> &objectIds,
+                               const Motion &motion, double time,
+                               const std::string &name) {
+  std::vector<Target> targets;
+  for (size_t i = 0; i < std::min(objectIds.size(), motion.layers.size()); ++i)
+    if (PhObject *object = scene.findObjectById(objectIds[i]))
+      targets.push_back({object, &motion.layers[i], motion.layers[i].after});
+  return putOn(scene, owner, targets, -1, time, name);
 }
 
 bool hasSides(const PhTimeline &timeline, const PhKeyEdits::Keys &keys) {

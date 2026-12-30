@@ -1715,6 +1715,39 @@ TEST_F(PhOwnLayersTest, LayersOfNoGroupGoOnWhatIsInOne) {
   EXPECT_NEAR(beginOf(late, "rotation"), 4.5, 1e-6) << "where it was";
 }
 
+// Where somebody says so each goes on what that one chose, and one of them on
+// nothing.
+TEST_F(PhOwnLayersTest, LayersGoWhereTheyAreTold) {
+  const Titles from = keyed();
+  const auto motion = saved(allOf(from), "Lower Third");
+  const Titles on = titles("One", "Two", "Three", "Four");
+  on.bar->setLocked(true);
+  using Objects = std::vector<PhObject *>;
+  EXPECT_EQ(PhOwnMotions::choices(motion.layers[0], {on.old, on.group}),
+            (Objects{on.group, on.title, on.old}))
+      << "from the top, each once, and none that is locked";
+  EXPECT_EQ(PhOwnMotions::choices(motion.layers[2], {on.group}),
+            (Objects{on.title, on.old}))
+      << "letters";
+  EXPECT_EQ(PhOwnMotions::movedBy(motion.layers[0]),
+            std::vector<std::string>{"opacity"});
+  EXPECT_EQ(PhOwnMotions::movedBy(motion.layers[1]).size(), 3u);
+  EXPECT_EQ(PhOwnMotions::movedBy(motion.layers[2]),
+            std::vector<std::string>{PhTextMotions::find("riseIn")->name});
+
+  run(PhOwnMotions::placedOn(scene, host.get(),
+                             {"", "", on.old->id(), on.title->id()}, motion,
+                             2.0, "Test"));
+  EXPECT_EQ(trackOf(on.group), -1);
+  EXPECT_TRUE(all<Animator>(on.title).empty());
+  ASSERT_EQ(all<Animator>(on.old).size(), 1u);
+  EXPECT_NEAR(beginOf(all<Animator>(on.old)[0], "progress"), 3.0, 1e-6);
+  EXPECT_NEAR(beginOf(on.title, "opacity"), 2.2, 1e-6);
+  EXPECT_FALSE(PhOwnMotions::placedOn(scene, host.get(), {"", "", "x", ""},
+                                      motion, 0.0, "Test")
+                   .step);
+}
+
 // Files of several that say something else are none, or of fewer.
 TEST_F(PhOwnLayersTest, AFileOfLayersMayBeBroken) {
   const Titles from = keyed();

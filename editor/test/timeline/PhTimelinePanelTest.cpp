@@ -2,6 +2,7 @@
 #include "common/PhIconProvider.hpp"
 #include "common/PhSelectionModel.hpp"
 #include "theme/PhTheme.hpp"
+#include "timeline/PhMotionLayersDialog.hpp"
 #include "timeline/PhTimelineModel.hpp"
 #include <PhEngine.hpp>
 #include <animation/PhKeyframe.hpp>
@@ -21,9 +22,12 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
+#include <QDialogButtonBox>
 #include <QImage>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QPushButton>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -722,6 +726,36 @@ TEST_F(PhTimelinePanelTest, AnAnimationHasItsClipsInTheBar) {
   EXPECT_EQ(clips->property("displayText").toString(), "Run");
   pick(clips, 0);
   EXPECT_EQ(clips->property("displayText").toString(), "Idle");
+}
+
+// Two layers of a motion never go on the same thing: they change places.
+TEST(PhMotionLayersDialogTest, WhatIsChosenForAnotherIsExchanged) {
+  using Choices = std::vector<std::pair<QString, QString>>;
+  const Choices all{{"a", "A"}, {"b", "B"}, {"c", "C"}};
+  PhMotionLayersDialog dialog("Lower Third",
+                              {{"Bar", "Position", "a", all},
+                               {"Title", "Rise In", "b", all},
+                               {"Sub", "Opacity", "", {all[2]}}});
+  const auto rows = dialog.findChildren<QComboBox *>();
+  ASSERT_EQ(rows.size(), 3);
+  EXPECT_EQ(dialog.objectIds(), (QStringList{"a", "b", ""}));
+  rows[0]->setCurrentIndex(rows[0]->findData("b"));
+  EXPECT_EQ(dialog.objectIds(), (QStringList{"b", "a", ""}));
+  rows[0]->setCurrentIndex(rows[0]->findData("c"));
+  EXPECT_EQ(dialog.objectIds(), (QStringList{"c", "a", ""}));
+  // What the other had is nothing for this one.
+  rows[2]->setCurrentIndex(1);
+  EXPECT_EQ(dialog.objectIds(), (QStringList{"", "a", "c"}));
+
+  const auto *buttons = dialog.findChild<QDialogButtonBox *>();
+  const auto *put = qobject_cast<QPushButton *>(buttons->buttons()[0]);
+  for (QAbstractButton *each : buttons->buttons())
+    if (buttons->buttonRole(each) == QDialogButtonBox::AcceptRole)
+      put = qobject_cast<QPushButton *>(each);
+  EXPECT_TRUE(put->isEnabled());
+  for (QComboBox *row : rows)
+    row->setCurrentIndex(0);
+  EXPECT_FALSE(put->isEnabled());
 }
 
 int main(int argc, char **argv) {

@@ -280,6 +280,14 @@ public:
   // The same with one somebody saved (PhOwnMotions), by its file.
   Q_INVOKABLE void putOwnMotion(const QString &motion,
                                 const QStringList &objectIds, int track = -1);
+  // Of one of several layers what each is: its "name", "what" it moves, the
+  // object it would be "on" of these, and all it could be on, as "choices" of
+  // an "id" and a "name". Nothing of any other.
+  Q_INVOKABLE QVariantList ownMotionLayers(const QString &motion,
+                                           const QStringList &objectIds) const;
+  // Each of them on the object of that place, "" for none.
+  Q_INVOKABLE void putOwnMotionLayers(const QString &motion,
+                                      const QStringList &on);
   // Saves keys of nodes, and of what is on them that moves them, as such a
   // motion: `comesTo` how that is by itself, or starting from it, where they do
   // not say that, or else as is likely for each. False when they are none.
@@ -431,6 +439,10 @@ private:
   void addPasteAction(QMenu &menu, int track, const QString &path);
 
   void askToSaveMotion(const QVariantList &keys);
+  // Puts one of several layers where it is told to: always when `isAsked`, or
+  // else where there is nothing for some of them.
+  void askForLayers(const QString &motion, const QString &name,
+                    const QStringList &objectIds, bool isAsked);
   bool saveKeys(const QVariantList &keys, const QString &name,
                 std::optional<bool> comesTo);
   // Those somebody saved.

@@ -8,6 +8,7 @@
 #include "timeline/PhClipTimeline.hpp"
 #include "timeline/PhKeyables.hpp"
 #include "timeline/PhMorphMotions.hpp"
+#include "timeline/PhMotionLayersDialog.hpp"
 #include "timeline/PhMotionPresets.hpp"
 #include "timeline/PhOwnMotions.hpp"
 #include "timeline/PhSaveMotionDialog.hpp"
@@ -1815,6 +1816,90 @@ void PhTimelineModel::putOwnMotion(const QString &motion,
   });
 }
 
+QVariantList
+PhTimelineModel::ownMotionLayers(const QString &motion,
+                                 const QStringList &objectIds) const {
+  QVariantList layers;
+  const auto read = PhOwnMotions::read(motion.toStdString());
+  auto rt = runtime();
+  if (!read || !rt)
+    return layers;
+  rt->runTaskSync([&](PhScene &scene) {
+    std::vector<PhObject *> objects;
+    for (const QString &id : objectIds)
+      if (PhObject *obj = scene.findObjectById(id.toStdString()))
+        objects.push_back(obj);
+    const auto on = PhOwnMotions::assigned(*read, objects);
+    for (size_t i = 0; i < on.size(); ++i) {
+      const PhOwnMotions::Motion &layer = read->layers[i];
+      QVariantList choices;
+      for (PhObject *each : PhOwnMotions::choices(layer, objects)) {
+        // Several may be called the same.
+        const auto *node = dynamic_cast<PhSceneNode *>(each);
+        const PhSceneNode *parent = node ? node->parentNode() : nullptr;
+        QString name = PhTimelineOwner::displayName(each);
+        if (parent && parent->parentNode())
+          name =
+              tr("%1 in %2").arg(name, QString::fromStdString(parent->name()));
+        choices.push_back(QVariantMap{
+            {"id", QString::fromStdString(each->id())}, {"name", name}});
+      }
+      QStringList what;
+      for (const std::string &each : PhOwnMotions::movedBy(layer))
+        what.push_back(phHumanizeName(QString::fromStdString(each)));
+      if (constexpr qsizetype kMost = 3; what.size() > kMost) {
+        what.resize(kMost);
+        what.push_back(QStringLiteral("…"));
+      }
+      layers.push_back(QVariantMap{
+          {"name", QString::fromStdString(layer.name)},
+          {"what", what.join(", ")},
+          {"on", on[i] ? QString::fromStdString(on[i]->id()) : QString()},
+          {"choices", choices}});
+    }
+  });
+  return layers;
+}
+
+void PhTimelineModel::putOwnMotionLayers(const QString &motion,
+                                         const QStringList &on) {
+  auto read = PhOwnMotions::read(motion.toStdString());
+  if (!read) {
+    PH_LOG_ERROR("{} is no motion", motion.toStdString());
+    return;
+  }
+  putPlaced(on, [motion = std::move(*read)](PhScene &scene, PhObject *owner,
+                                            const auto &ids, double time,
+                                            const std::string &name) {
+    return PhOwnMotions::placedOn(scene, owner, ids, motion, time, name);
+  });
+}
+
+void PhTimelineModel::askForLayers(const QString &motion, const QString &name,
+                                   const QStringList &objectIds, bool isAsked) {
+  std::vector<PhMotionLayersDialog::Layer> layers;
+  for (const QVariant &each : ownMotionLayers(motion, objectIds)) {
+    const QVariantMap map = each.toMap();
+    auto &layer = layers.emplace_back();
+    layer.name = map["name"].toString();
+    layer.what = map["what"].toString();
+    layer.on = map["on"].toString();
+    for (const QVariant &choice : map["choices"].toList())
+      layer.choices.emplace_back(choice.toMap()["id"].toString(),
+                                 choice.toMap()["name"].toString());
+  }
+  if (!isAsked && std::ranges::none_of(layers, [](const auto &layer) {
+        return layer.on.isEmpty();
+      })) {
+    putOwnMotion(motion, objectIds);
+    return;
+  }
+  PhMotionLayersDialog dialog(name, layers,
+                              qobject_cast<QWidget *>(QObject::parent()));
+  if (dialog.exec() == QDialog::Accepted)
+    putOwnMotionLayers(motion, dialog.objectIds());
+}
+
 bool PhTimelineModel::saveMotion(const QVariantList &keys, const QString &name,
                                  bool comesTo) {
   return saveKeys(keys, name, comesTo);
@@ -1887,7 +1972,7 @@ void PhTimelineModel::addOwnMotionActions(QMenu &menu,
         ->setEnabled(false);
     return;
   }
-  std::set<std::string> fitting;
+  std::set<std::string> fitting, layered;
   if (auto rt = runtime())
     rt->runTaskSync([&](PhScene &scene) {
       std::vector<PhObject *> objects;
@@ -1896,21 +1981,40 @@ void PhTimelineModel::addOwnMotionActions(QMenu &menu,
           objects.push_back(obj);
       for (const auto &motion : all)
         if (const auto read = PhOwnMotions::read(motion.id);
-            read && PhOwnMotions::takes(*read, objects))
+            read && PhOwnMotions::takes(*read, objects)) {
           fitting.insert(motion.id);
+          if (!read->layers.empty())
+            layered.insert(motion.id);
+        }
     });
   // A name is no mnemonic.
   const auto shown = [](const std::string &name) {
     return QString::fromStdString(name).replace('&', "&&");
   };
   for (const auto &motion : all)
-    own->addAction(
-           shown(motion.name), this,
-           [this, objectIds, track, id = QString::fromStdString(motion.id)] {
-             putOwnMotion(id, objectIds, track);
-           })
+    own->addAction(shown(motion.name), this,
+                   [this, objectIds, track,
+                    id = QString::fromStdString(motion.id),
+                    name = QString::fromStdString(motion.name),
+                    isLayered = layered.contains(motion.id)] {
+                     if (isLayered)
+                       askForLayers(id, name, objectIds, false);
+                     else
+                       putOwnMotion(id, objectIds, track);
+                   })
         ->setEnabled(fitting.contains(motion.id));
   own->addSeparator();
+  if (!layered.empty()) {
+    QMenu *choose = own->addMenu(tr("Choose Layers"));
+    for (const auto &motion : all)
+      if (layered.contains(motion.id))
+        choose->addAction(shown(motion.name) + "...", this,
+                          [this, objectIds,
+                           id = QString::fromStdString(motion.id),
+                           name = QString::fromStdString(motion.name)] {
+                            askForLayers(id, name, objectIds, true);
+                          });
+  }
   QMenu *del = own->addMenu(tr("Delete"));
   for (const auto &motion : all)
     del->addAction(shown(motion.name), this, [this, motion] {

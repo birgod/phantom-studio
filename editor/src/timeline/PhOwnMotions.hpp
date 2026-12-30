@@ -66,6 +66,12 @@ PH_EDITOR_API bool comesTo(const PhTimeline &timeline,
 // fewer objects than that what is under them is looked through as well.
 PH_EDITOR_API std::vector<PhObject *>
 assigned(const Motion &motion, const std::vector<PhObject *> &objects);
+// What a layer of one of several could go on, from the top: those of the
+// objects, and all under them, that have something it moves.
+PH_EDITOR_API std::vector<PhObject *>
+choices(const Motion &layer, const std::vector<PhObject *> &objects);
+// What a layer moves: the paths of its keys, and what is on it that moves it.
+PH_EDITOR_API std::vector<std::string> movedBy(const Motion &layer);
 // Whether there is anything of it for these; of one of several for two of them.
 PH_EDITOR_API bool takes(const Motion &motion,
                          const std::vector<PhObject *> &objects);
@@ -76,6 +82,12 @@ PH_EDITOR_API PhMotionSteps::Placed
 placed(PhScene &scene, PhObject *owner,
        const std::vector<std::string> &objectIds, const Motion &motion,
        int track, double time, const std::string &name);
+
+// One of several with each layer on the object of that place, "" for none.
+PH_EDITOR_API PhMotionSteps::Placed
+placedOn(PhScene &scene, PhObject *owner,
+         const std::vector<std::string> &objectIds, const Motion &motion,
+         double time, const std::string &name);
 
 struct Saved {
   std::string id; // its file

@@ -3066,6 +3066,28 @@ TEST_F(PhTimelineModelTest, AShapeIsDrawnOnAndOff) {
                 1e-6);
     commands->undo();
     settle();
+    // The other way round.
+    const QString both = QString::fromStdString(PhOwnMotions::all()[0].id);
+    const QVariantList layers = model.ownMotionLayers(both, {targets[1]});
+    ASSERT_EQ(layers.size(), 2);
+    const QVariantMap one = layers[0].toMap(), two = layers[1].toMap();
+    EXPECT_EQ(one["name"], "First");
+    EXPECT_EQ(one["what"].toString().toStdString(),
+              "Line End, Line Width, Fill Opacity");
+    const QVariantList choices = one["choices"].toList();
+    ASSERT_EQ(choices.size(), 3) << "what is around them has them drawn too";
+    EXPECT_EQ(choices[1].toMap()["id"], one["on"]);
+    EXPECT_EQ(choices[1].toMap()["name"], "First in Logo");
+    model.putOwnMotionLayers(both,
+                             {two["on"].toString(), one["on"].toString()});
+    settle();
+    EXPECT_NEAR(keysOf(model, 0, "lineEnd")[2].toMap()["time"].toDouble(), 6.08,
+                1e-6);
+    EXPECT_NEAR(keysOf(model, 1, "lineEnd")[2].toMap()["time"].toDouble(), 6.0,
+                1e-6);
+    EXPECT_TRUE(model.ownMotionLayers(id, targets).isEmpty());
+    commands->undo();
+    settle();
     at(3.0);
     isThere();
     // What else a shape is keyed for is no such motion.
