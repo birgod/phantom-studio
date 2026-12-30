@@ -7,6 +7,7 @@
 #include "os/PhParallel.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhDrawing.hpp"
+#include "render/PhPanelPainter.hpp"
 #include "render/PhShape2d.hpp"
 #include "render/PhTextMaterial2d.hpp"
 #include "resource/font/PhFontResource.hpp"
@@ -675,11 +676,14 @@ PhRef<PhFontResource> PhTextLayerComponent::font() const {
 bool PhTextLayerComponent::updateLayout() {
   if (!_impl->layoutDirty)
     return true;
-  if (!_impl->font)
-    return false;
-  _impl->font->load();
-  std::shared_ptr<const PhFontFace> face = _impl->font->face();
-  if (!face->isReady())
+  std::shared_ptr<const PhFontFace> face;
+  if (_impl->font) {
+    _impl->font->load();
+    face = _impl->font->face();
+  } else if (!_impl->text.empty()) {
+    face = PhPanelPainter::systemFace();
+  }
+  if (!face || !face->isReady())
     return false;
   PhTextSettings settings;
   settings.align = _impl->align;
@@ -834,8 +838,7 @@ void PhTextLayerComponent::rebuild() {
   _impl->frame.reset();
   _impl->dirty = false;
 
-  if (!updateLayout() || _impl->text.empty() || !_impl->font ||
-      _impl->layout.glyphs.empty())
+  if (!updateLayout() || _impl->text.empty() || _impl->layout.glyphs.empty())
     return;
 
   const float cw = _impl->contentSize.x();
@@ -1186,6 +1189,12 @@ void PhTextLayerComponent::onUpdateContent() {
     _impl->frame->carrierId = _impl->path->carrierId();
 }
 
+void PhTextLayerComponent::onMadeNew() {
+  // Something to see, of a size for a title.
+  setFontSize(96);
+  setText("Text");
+}
+
 void PhTextLayerComponent::onLoad() {
   _impl->layoutDirty = true;
   _impl->dirty = true;
@@ -1218,6 +1227,9 @@ PH_REGISTRATION {
       // Stored as a resource reference (id), resolved on load.
       .property("font", &PhTextLayerComponent::font,
                 &PhTextLayerComponent::setFont)
+      .meta(PhMeta::Description,
+            "None is one of the machine's own, which may be another on another "
+            "machine.")
       .property("fontSize", &PhTextLayerComponent::fontSize,
                 &PhTextLayerComponent::setFontSize)
       .property("color", &PhTextLayerComponent::color,

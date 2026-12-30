@@ -6,9 +6,11 @@
 #include <os/PhCursor.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <render/PhPanelPainter.hpp>
 #include <resource/device/PhDeviceResource.hpp>
 #include <resource/font/PhFileFontResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
+#include <scene/PhObjectPreset.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhLayerComponent.hpp>
 #include <scene/composite/PhLayerRenderTarget.hpp>
@@ -929,8 +931,27 @@ TEST(PhSceneCompositeArchiveTest, ASpriteStoresItsCropAsOneValue) {
   EXPECT_EQ(loaded->crop(), sprite->crop());
 }
 
-// Choosing another face replaces it: one a layout holds stays open, glyphs and
-// all, and the text is laid out again in the new one.
+// A new one is to be seen where it was put, before a font is chosen for it.
+TEST(PhTextLayerComponentTest, ANewTextIsSeenWithoutAFont) {
+  if (!PhPanelPainter::systemFace())
+    GTEST_SKIP() << "no fonts on this computer";
+  const auto layer = phMakePresetNode<PhLayer>("TextLayerComponent");
+  ASSERT_NE(layer, nullptr);
+  auto *text = layer->getComponent<PhTextLayerComponent>();
+  ASSERT_NE(text, nullptr);
+  EXPECT_FALSE(text->font());
+  EXPECT_FALSE(text->text().empty());
+  text->onUpdateContent();
+  EXPECT_FALSE(text->shape()->empty());
+  EXPECT_FLOAT_EQ(layer->size().x(), text->contentSize().x());
+  EXPECT_LT(layer->size().x(), 1000.0f) << "as large as what is written";
+
+  // What code or a file makes says itself what it starts with.
+  EXPECT_TRUE(PhTextLayerComponent().text().empty());
+}
+
+// Choosing another face replaces it: one a layout holds stays open, glyphs
+// and// all, and the text is laid out again in the new one.
 TEST(PhTextLayerComponentTest, AnotherFaceLeavesTheOldOneOpenAndLaysOutAgain) {
   std::vector<std::string> fonts;
   for (const char *candidate : {

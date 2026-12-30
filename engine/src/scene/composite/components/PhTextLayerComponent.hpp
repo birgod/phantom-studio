@@ -118,6 +118,7 @@ public:
 
   // PhRef (not a bare shared_ptr) so reflection tags the property as a
   // resource reference (refType) for serialization and the inspector.
+  // One of the machine's own when there is none.
   void setFont(PhRef<PhFontResource> font);
   PhRef<PhFontResource> font() const;
 
@@ -142,6 +143,7 @@ public:
   // It is as large as what is written.
   bool keepsLayerSize() const override { return true; }
   void onLoad() override;
+  void onMadeNew() override;
 
 protected:
   void onOwnerChanged() override;

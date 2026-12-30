@@ -1047,10 +1047,6 @@ PhShapeLayers::Of PhShapeLayers::of(const PhLayer &layer) {
       how.oneColor = svg->color();
     static_cast<Made &>(all) = make(*drawing->document, how);
   } else if (auto *text = layer.getComponent<PhTextLayerComponent>()) {
-    if (!text->font()) {
-      all.whyNot = "Its text has no font.";
-      return all;
-    }
     PhVectorDocument document = text->drawing();
     if (document.root.children.empty())
       document = text->drawing(true);

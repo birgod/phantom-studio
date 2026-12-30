@@ -214,9 +214,10 @@ TEST(PhConvertToShapesCommand, ATextIsAShapeForEachLetter) {
   auto text = std::make_shared<PhTextLayerComponent>();
   layer->addComponent(text);
   layer->addComponent(std::make_shared<PhRendererLayerComponent>());
-  text->setText("lo B");
   EXPECT_TRUE(PhConvertToShapesCommand::isFor(*layer));
-  EXPECT_FALSE(PhConvertToShapesCommand(layer).whyNot().empty()) << "no font";
+  EXPECT_FALSE(PhConvertToShapesCommand(layer).whyNot().empty())
+      << "nothing written";
+  text->setText("lo B");
   auto font = std::make_shared<PhFileFontResource>();
   font->setSourcePath(path);
   text->setFont(PhRef<PhFontResource>(font));
