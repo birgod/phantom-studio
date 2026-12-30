@@ -9,6 +9,8 @@
 #include "command/component/PhResetModelPartsCommand.hpp"
 #include "command/node/PhDeleteNodeCommand.hpp"
 #include "command/node/PhMoveNodeCommand.hpp"
+#include "command/property/PhPropertyEditSession.hpp"
+#include "command/property/PhSetExpressionCommand.hpp"
 #include "command/property/PhSetPropertyCommand.hpp"
 #include "core/PhBase64.hpp"
 #include "os/PhFilePath.hpp"
@@ -746,6 +748,71 @@ TEST_F(PhModelComponentTest, WhatPlayingDidToAPartIsNoEditOfIt) {
   ASSERT_TRUE(waitFor([&] { return lean() >= 0.0f && lean() < 1e-5f; }));
   EXPECT_FLOAT_EQ(position(one, "Base").x(), 2.0f);
   EXPECT_EQ(PhScene3dArchive::saveNode(*one), before);
+}
+
+// Put away they are still there to a script and a remote tool.
+TEST_F(PhModelComponentTest, WhatIsSetOnAPartThatIsPutAwayIsAnEditToo) {
+  PhNode3d *one = drop();
+  ASSERT_FALSE(partOf(one)->showParts());
+  const PhArchive untouched = PhScene3dArchive::saveNode(*one);
+  auto &commands = PhEngine::instance().getSubsystem<PhCommandServer>();
+  const auto set = [&](PhObject *part, const char *property, PhVariant value,
+                       PhCommandServer *server) {
+    PhPropertyEditSession session;
+    session.apply(server, part, property, std::move(value));
+  };
+  const auto at = [](float x) {
+    return PhVariant(std::make_shared<PhVector3f>(x, 0.0f, 0.0f));
+  };
+  const auto playAndStop = [&] {
+    ASSERT_TRUE(scenes->startScene(scene->id()));
+    ASSERT_TRUE(waitFor([&] {
+      return std::abs(
+                 one->findByPath("Bone0/Bone1")->transform().rotation().z()) >
+             0.05f;
+    }));
+    // This one is the play's.
+    set(one->findByPath("Bone0"), "position", at(3.0f), &commands);
+    ASSERT_TRUE(scenes->stopScene(scene->id()));
+  };
+
+  set(one->findByPath("Base/Knob"), "position", at(7.0f), &commands);
+  EXPECT_TRUE(partOf(one)->isChanged(one->findByPath("Base/Knob")));
+  const PhArchive saved = PhScene3dArchive::saveNode(*one);
+  ASSERT_TRUE(saved.find("parts"));
+  EXPECT_EQ(saved.find("parts")->find("values")->size(), 1u);
+  playAndStop();
+  EXPECT_FLOAT_EQ(position(one, "Base/Knob").x(), 7.0f);
+  EXPECT_FLOAT_EQ(position(one, "Bone0").x(), 0.0f);
+  EXPECT_FALSE(phIsListed(*one->findByPath("Base")));
+  EXPECT_EQ(PhScene3dArchive::saveNode(*one), saved);
+
+  // Taken back it is as the file has it, and made again it is an edit again.
+  commands.undo(); // that of the play, which is gone
+  commands.undo();
+  EXPECT_FLOAT_EQ(position(one, "Base/Knob").x(), 3.0f);
+  EXPECT_EQ(PhScene3dArchive::saveNode(*one), untouched);
+  change(figure("Knob", "Metal"));
+  commands.redo();
+  EXPECT_EQ(PhScene3dArchive::saveNode(*one), saved);
+  commands.undo();
+
+  // In a gesture, and with nothing that remembers it.
+  PhPropertyEditSession gesture;
+  gesture.begin();
+  gesture.apply(&commands, one->findByPath("Base"), "position", at(4.0f));
+  gesture.apply(&commands, one->findByPath("Base"), "position", at(5.0f));
+  gesture.end(&commands);
+  PhNode3d *two = drop();
+  set(rendererAt(two, "Arm"), "castShadows", PhVariant(false), nullptr);
+  playAndStop();
+  EXPECT_FLOAT_EQ(position(one, "Base").x(), 5.0f);
+  EXPECT_FALSE(rendererAt(two, "Arm")->castShadows());
+
+  PhNode3d *three = drop();
+  commands.execute(std::make_unique<PhSetExpressionCommand>(
+      three->findByPath("Base"), "position.x", "1 + 1"));
+  EXPECT_TRUE(partOf(three)->isChanged(three->findByPath("Base")));
 }
 
 TEST_F(PhModelComponentTest, APartIsNeitherNamedNorMovedNorTakenAway) {

@@ -8,6 +8,7 @@
 #include "graph/PhGraphNode.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/PhComponent.hpp"
+#include "scene/PhPartHolder.hpp"
 #include "scene/PhSceneNode.hpp"
 
 #include <format>
@@ -33,8 +34,10 @@ PhSetExpressionCommand::PhSetExpressionCommand(PhObject *target,
 }
 
 void PhSetExpressionCommand::execute() {
-  if (auto *target = _target.get())
+  if (auto *target = _target.get()) {
+    PhPartHolder::expectEdit(*target);
     PhObjectExpressions::set(*target, _key, _text);
+  }
 }
 
 void PhSetExpressionCommand::undo() {

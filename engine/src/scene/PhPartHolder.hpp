@@ -28,6 +28,23 @@ public:
     return nullptr;
   }
 
+  // Before a value of `object` is set as an edit: where a holder made it, that
+  // one has to know it from what it made.
+  static void expectEdit(const PhObject &object) {
+    const auto *node = dynamic_cast<const PhSceneNode *>(&object);
+    if (const auto *component = dynamic_cast<const PhComponent *>(&object);
+        component && component->hasFlag(PhComponentFlag::OfModel))
+      node = component->ownerNode();
+    else if (!node || !node->hasFlag(PhNodeFlag::OfModel))
+      return;
+    while (node && node->hasFlag(PhNodeFlag::OfModel))
+      node = node->parentNode();
+    if (PhPartHolder *holder = node ? of(*node) : nullptr)
+      holder->expectEdits();
+  }
+
+  // From here on what is another of a part is a person's.
+  virtual void expectEdits() = 0;
   // Whether it made `child`, a child of its node.
   virtual bool madeNode(const PhSceneNode &child) const = 0;
   // Makes them where they are not there, or not as they should be now.

@@ -350,7 +350,7 @@ struct PhModelComponent3d::Impl {
   std::vector<Worn> worn;
   std::vector<std::string> slots; // the names of those that are worn
 
-  // The parts as the file has them; none while nobody could make one another.
+  // The parts as the file has them; none while no one made one another.
   Values base;
   // What was for a part that is not there: values, the things put on it --
   // nodes, which are on the host meanwhile -- and components, on nothing.
@@ -598,8 +598,7 @@ struct PhModelComponent3d::Impl {
 
     base.clear();
     if (showsParts || !values.empty())
-      for (const auto &[place, part] : parts())
-        base.emplace(place, valuesOf(*part, tellingApart()));
+      noteBase();
     if (givenRefs) {
       apply(values, *givenRefs);
     } else {
@@ -610,6 +609,11 @@ struct PhModelComponent3d::Impl {
     }
     sayWhatIsGone();
     return root;
+  }
+
+  void noteBase() {
+    for (const auto &[place, part] : parts())
+      base.emplace(place, valuesOf(*part, tellingApart()));
   }
 
   // Puts what is in `root` on the host in place of what is there of the
@@ -945,6 +949,12 @@ void PhModelComponent3d::resetParts(const PhSceneNode *part) {
   preparePart();
   _impl->givenRefs = nullptr;
   refs.runDeferred();
+}
+
+void PhModelComponent3d::expectEdits() {
+  // What is set while the scene plays goes with the play.
+  if (_impl->base.empty() && !_impl->beforePlay && !_impl->isLetGo)
+    _impl->noteBase();
 }
 
 bool PhModelComponent3d::madeNode(const PhSceneNode &child) const {

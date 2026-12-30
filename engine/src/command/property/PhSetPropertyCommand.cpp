@@ -10,6 +10,7 @@
 #include "reflection/PhTypeRegistry.hpp"
 #include "resource/PhResource.hpp"
 #include "resource/PhResourceServer.hpp"
+#include "scene/PhPartHolder.hpp"
 
 #include <utility>
 
@@ -52,6 +53,7 @@ void PhSetPropertyCommand::applyValue(const PhVariant &value) {
   auto *type = target->typeInfo();
   if (!type)
     return;
+  PhPartHolder::expectEdit(*target);
   if (PhPreviewValues::holds(*target, _propertyName)) {
     PhPreviewValues::setOwn(*target, _propertyName, value);
     if (_afterApply)

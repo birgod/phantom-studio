@@ -79,6 +79,7 @@ public:
                           const PhComponent3d &drawer,
                           std::optional<uint32_t> slot) const;
 
+  void expectEdits() override;
   bool madeNode(const PhSceneNode &child) const override;
   void preparePart() override;
   void letPartGo() override;

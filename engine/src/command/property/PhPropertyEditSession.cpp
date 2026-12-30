@@ -9,6 +9,7 @@
 #include "core/PhObjectMeta.hpp"
 #include "core/PhString.hpp"
 #include "reflection/PhReflection.hpp"
+#include "scene/PhPartHolder.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
 #include <algorithm>
@@ -178,6 +179,7 @@ void PhPropertyEditSession::apply(PhCommandServer *cs, PhObject *target,
   value = coercePropertyValue(target, name, value);
   if (!value.isValid())
     return;
+  PhPartHolder::expectEdit(*target);
 
   if (_active) {
     auto it = std::ranges::find_if(_captured, [&](const Captured &c) {
