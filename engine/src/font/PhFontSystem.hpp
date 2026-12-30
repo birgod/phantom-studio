@@ -18,6 +18,9 @@ struct PhFontFaceInfo {
   std::string postScriptName; // e.g. "NotoSansCJKjp-Bold"
   int weight = 400;           // 100 to 900, as CSS has it
   bool slanted = false;
+  // What the user's language calls the family, where that is something else.
+  std::string localFamily;
+  bool hasJapanese = false; // all that the language is usually written with
 };
 
 // Enumeration of OS-installed fonts. Backed by fontconfig (the approach Godot

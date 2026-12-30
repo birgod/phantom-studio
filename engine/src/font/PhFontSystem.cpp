@@ -34,6 +34,47 @@ bool isFontFile(const std::string &path) {
   return ext == "ttf" || ext == "otf" || ext == "ttc" || ext == "otc";
 }
 
+// The user's, in small letters: "ja-jp", or "ja_jp.utf-8".
+const std::string &userLanguage() {
+  static const std::string language = [] {
+    std::string name;
+#ifdef _WIN32
+    wchar_t wide[LOCALE_NAME_MAX_LENGTH] = {};
+    GetUserDefaultLocaleName(wide, LOCALE_NAME_MAX_LENGTH);
+    for (const wchar_t *c = wide; *c; ++c)
+      name += static_cast<char>(*c);
+#else
+    for (const char *variable : {"LC_ALL", "LC_CTYPE", "LANG"})
+      if (const char *value = std::getenv(variable); name.empty() && value)
+        name = value;
+#endif
+    return PhString::toLower(name);
+  }();
+  return language;
+}
+
+// What the user's language calls the family, or nothing.
+std::string localFamilyOf(FcPattern *f, std::string_view family) {
+  const std::string_view language =
+      std::string_view(userLanguage()).substr(0, 2);
+  for (int i = 0; !language.empty(); ++i) {
+    const char *name = fcString(f, FC_FAMILY, i);
+    const char *of = fcString(f, FC_FAMILYLANG, i);
+    if (!name || !of)
+      break;
+    if (std::string_view(of).starts_with(language))
+      return family == name ? std::string() : std::string(name);
+  }
+  return {};
+}
+
+bool isJapanese(FcPattern *f) {
+  FcLangSet *languages = nullptr;
+  return FcPatternGetLangSet(f, FC_LANG, 0, &languages) == FcResultMatch &&
+         FcLangSetHasLang(languages, reinterpret_cast<const FcChar8 *>("ja")) !=
+             FcLangDifferentLang;
+}
+
 // None for what is no single face: a variable font as a whole, beside its
 // named styles.
 std::optional<PhFontFaceInfo> faceOf(FcPattern *f) {
@@ -55,7 +96,9 @@ std::optional<PhFontFaceInfo> faceOf(FcPattern *f) {
                         index,
                         name ? name : "",
                         static_cast<int>(FcWeightToOpenTypeDouble(weight)),
-                        slant != FC_SLANT_ROMAN};
+                        slant != FC_SLANT_ROMAN,
+                        localFamilyOf(f, family),
+                        isJapanese(f)};
 }
 
 const std::vector<PhFontFaceInfo> &fonts() {
@@ -65,9 +108,9 @@ const std::vector<PhFontFaceInfo> &fonts() {
     if (!FcInit())
       return;
     FcPattern *pat = FcPatternCreate();
-    FcObjectSet *os =
-        FcObjectSetBuild(FC_FAMILY, FC_STYLE, FC_FILE, FC_INDEX, FC_SLANT,
-                         FC_WEIGHT, FC_POSTSCRIPT_NAME, nullptr);
+    FcObjectSet *os = FcObjectSetBuild(FC_FAMILY, FC_STYLE, FC_FILE, FC_INDEX,
+                                       FC_SLANT, FC_WEIGHT, FC_POSTSCRIPT_NAME,
+                                       FC_FAMILYLANG, FC_LANG, nullptr);
     FcFontSet *set = FcFontList(nullptr, pat, os);
     if (set) {
       cache.reserve(set->nfont);
@@ -170,18 +213,7 @@ std::optional<PhFontFaceInfo> match(const Request &request) {
 // it.
 const char *sharedLetterLanguage() {
   static const std::string language = [] {
-    std::string name;
-#ifdef _WIN32
-    wchar_t wide[LOCALE_NAME_MAX_LENGTH] = {};
-    GetUserDefaultLocaleName(wide, LOCALE_NAME_MAX_LENGTH);
-    for (const wchar_t *c = wide; *c; ++c)
-      name += static_cast<char>(*c);
-#else
-    for (const char *variable : {"LC_ALL", "LC_CTYPE", "LANG"})
-      if (const char *value = std::getenv(variable); name.empty() && value)
-        name = value;
-#endif
-    name = PhString::toLower(name);
+    const std::string &name = userLanguage();
     if (name.starts_with("ko"))
       return std::string("ko");
     if (!name.starts_with("zh"))

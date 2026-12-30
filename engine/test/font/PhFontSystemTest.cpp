@@ -44,6 +44,22 @@ TEST(PhFontSystemTest, AFamilyIsFoundHoweverItIsWritten) {
   EXPECT_FALSE(PhFontSystem::find("", "Arial", "Regular")->slanted);
 }
 
+TEST(PhFontSystemTest, AFontSaysWhetherItHasJapanese) {
+  const auto letter = PhFontSystem::findFor(U'\u3042');
+  if (!letter)
+    GTEST_SKIP() << "no font with Japanese on this computer";
+  bool any = false;
+  for (const PhFontFaceInfo &font : PhFontSystem::listFonts()) {
+    any = any || font.hasJapanese;
+    EXPECT_NE(font.localFamily, font.family);
+    if (font.family == "Arial")
+      EXPECT_FALSE(font.hasJapanese);
+    if (font.family == "Yu Gothic" || font.family == "Noto Sans CJK JP")
+      EXPECT_TRUE(font.hasJapanese);
+  }
+  EXPECT_TRUE(any);
+}
+
 TEST(PhFontSystemTest, AFontThatIsNotThereComesToAnother) {
   if (PhFontSystem::listFonts().empty())
     GTEST_SKIP() << "no fonts on this computer";
