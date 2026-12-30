@@ -45,6 +45,12 @@ public:
   // can be exposed differently, the way two cameras would be.
   PhPostProcessChain &postProcess();
 
+  // Each render is one picture by itself, not the next of a view that goes on:
+  // bounced light, reflections and temporal anti-aliasing, which build up over
+  // several, are there at once, for the time of as many. It has no motion blur
+  // then. Not for a panorama, which has none of them.
+  void setStandsAlone(bool on);
+
   // Pipeline the GPU->CPU readback: image() returns the previous render (one
   // frame of latency) but the render thread never stalls on the GPU. For a
   // steady per-frame viewport; leave off for one-shot renders (previews).

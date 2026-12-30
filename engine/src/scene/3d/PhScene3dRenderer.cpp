@@ -70,6 +70,7 @@ struct PhScene3dRenderer::Impl {
   std::unique_ptr<PhUvPicture> uv;
   PhShadingMode shadingMode = PhShadingMode::Full;
   bool pipelinedReadback = false;
+  bool standsAlone = false;
   // Where the picture goes instead of being read back (setSharedTarget).
   PhGpuTexture *sharedTarget = nullptr;
   // Depth read back as metres (setDepthReadback): drawn into metresTarget
@@ -265,6 +266,8 @@ PhShadingMode PhScene3dRenderer::shadingMode() const {
   return _impl->shadingMode;
 }
 
+void PhScene3dRenderer::setStandsAlone(bool on) { _impl->standsAlone = on; }
+
 bool PhScene3dRenderer::render(PhScene3d &scene) {
   return renderImpl(scene, scene.runtimeCamera(), nullptr);
 }
@@ -405,7 +408,7 @@ bool PhScene3dRenderer::renderImpl(
       _impl->stereo = std::make_unique<PhStereoPicture>();
     return scene.renderStereo(*commandBuffer, *camera, *_impl->stereo,
                               _impl->postProcess, _impl->clearColor,
-                              *_impl->displayTarget) &&
+                              *_impl->displayTarget, _impl->standsAlone) &&
            _impl->finish(*commandBuffer);
   }
   _impl->stereo.reset();
@@ -445,8 +448,8 @@ bool PhScene3dRenderer::renderImpl(
   // The overlay pass reads it back.
   target.keepsDepth = !warp;
   if (!scene.renderScene(*commandBuffer, *camera, mode, target,
-                         _impl->shadingMode,
-                         warp ? &warp->overscan() : nullptr))
+                         _impl->shadingMode, warp ? &warp->overscan() : nullptr,
+                         _impl->standsAlone))
     return false;
   if (warp && !warp->render(*commandBuffer, *_impl->sceneTarget))
     return false;

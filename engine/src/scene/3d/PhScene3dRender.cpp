@@ -334,14 +334,22 @@ Eigen::Vector3f aheadOf(const PhMatrix4f &matrix) {
                    matrix.toEigen().row(2).head<3>().transpose().normalized());
 }
 
+// Whether `effects` make a picture up from the ones before it too.
+bool goByPictures(const PhPostEffects &effects) {
+  return effects.reflections || effects.bounces ||
+         (effects.temporal && !PhPictureSample::current());
+}
+
+// What a picture that stands alone, and those drawn for it, are known by.
+constexpr const char *kAlone = "alone";
+
 // Whether `camera` has no pictures to go on from at `time`, and `effects` go by
 // them.
 bool beginsAnew(
     const PhPostEffects &effects,
     const std::unordered_map<std::string, PhScene3dCameraTrack> &tracks,
     const PhCameraComponent3d &camera, double time) {
-  if (!effects.reflections && !effects.bounces &&
-      (!effects.temporal || PhPictureSample::current()))
+  if (!goByPictures(effects))
     return false;
   // With two eyes it has a track for each.
   for (const auto &[name, track] : tracks)
@@ -1005,7 +1013,7 @@ bool PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
                             PhScene3dRenderMode mode,
                             const PhScene3dTarget &target,
                             PhShadingMode shadingMode,
-                            const PhMatrix4f *overscan) {
+                            const PhMatrix4f *overscan, bool standsAlone) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
   const PhMatrix4f viewInv = camera.viewMatrix().inverse();
@@ -1019,12 +1027,40 @@ bool PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
   view.shadingMode = shadingMode;
   view.layers = camera.cullingMask();
   view.requests = &_impl->frameRequests;
-  if (mode == PhScene3dRenderMode::Runtime &&
-      shadingMode == PhShadingMode::Full && target.color)
-    lookThroughLocked(view, camera, target.color->width(),
-                      target.color->height());
   _impl->noteEye(camera.id(), view.cameraPosition);
-  return renderSceneViewLocked(commandBuffer, view, target);
+  if (mode != PhScene3dRenderMode::Runtime ||
+      shadingMode != PhShadingMode::Full || !target.color)
+    return renderSceneViewLocked(commandBuffer, view, target);
+  const auto draw = [&] {
+    SceneView through = view;
+    lookThroughLocked(through, camera, target.color->width(),
+                      target.color->height());
+    return renderSceneViewLocked(commandBuffer, through, target);
+  };
+  return standsAlone ? drawAloneLocked(draw) : draw();
+}
+
+bool PhScene3d::drawSettledLocked(const std::function<bool()> &draw) {
+  for (int i = kSettling; i > 0; --i) {
+    _impl->pictureLag = i * kSettlingStep;
+    draw();
+  }
+  _impl->pictureLag = 0.0;
+  return draw();
+}
+
+bool PhScene3d::drawAloneLocked(const std::function<bool()> &draw) {
+  if (!goByPictures(_impl->frameEffects))
+    return draw();
+  // Those of whoever looks through the same camera stay as they are, and of the
+  // picture that stood alone before nothing is left.
+  std::erase_if(_impl->cameraTracks, [](const auto &entry) {
+    return entry.first.starts_with(kAlone);
+  });
+  _impl->standsAlone = true;
+  const bool isDrawn = drawSettledLocked(draw);
+  _impl->standsAlone = false;
+  return isDrawn;
 }
 
 // What `view` has of being taken by a real camera, for a picture so large.
@@ -1032,7 +1068,8 @@ void PhScene3d::lookThroughLocked(SceneView &view,
                                   const PhCameraComponent3d &camera,
                                   uint32_t width, uint32_t height,
                                   const SceneEye *eye) {
-  const std::string name = eye ? camera.id() + eye->name : camera.id();
+  const std::string name = (_impl->standsAlone ? kAlone : camera.id()) +
+                           std::string(eye ? eye->name : "");
   PhMatrix4f own = camera.viewProjectionMatrix();
   if (eye)
     own = own * eye->eye.aside;
@@ -1043,7 +1080,9 @@ void PhScene3d::lookThroughLocked(SceneView &view,
                          view.cameraPosition, view.cameraForward, pixels);
   // One of several that a frame is the mean of is drawn as it is.
   const std::optional<PhPictureSample> sample = PhPictureSample::current();
-  const bool blurs = effects.motionBlur && !(sample && sample->moves);
+  // Nothing is known of how what stands alone moved.
+  const bool blurs =
+      effects.motionBlur && !(sample && sample->moves) && !_impl->standsAlone;
   const bool steadies = effects.temporal && !sample;
   if (blurs || steadies || effects.reflections || effects.bounces ||
       view.passes)
@@ -1328,7 +1367,9 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
         return each.readsSceneColor;
       });
   std::vector<PhComponent3d *> moved;
-  if (view.motion) {
+  // Where each thing was is for the views that go on, not for one that stands
+  // alone.
+  if (view.motion && !_impl->standsAlone) {
     // What is seen through has no distance to tell it by.
     PhRender3dContext solid = context;
     solid.pass = PhRender3dPass::Opaque;
@@ -2045,16 +2086,10 @@ void PhScene3d::renderCameraFeeds(PhGpuCommandBuffer &commandBuffer) {
     // Live, the first pictures are gone before anyone looks at them. A movie
     // is looked at one by one, so it has none that are still settling: they are
     // drawn before, and nothing in the scene moves for that.
-    if (PhShowClock::isDriven() &&
-        beginsAnew(_impl->frameEffects, _impl->cameraTracks, *camera,
-                   contentTime())) {
-      for (int i = kSettling; i > 0; --i) {
-        _impl->pictureLag = i * kSettlingStep;
-        draw();
-      }
-      _impl->pictureLag = 0.0;
-    }
-    if (draw())
+    const bool settles = PhShowClock::isDriven() &&
+                         beginsAnew(_impl->frameEffects, _impl->cameraTracks,
+                                    *camera, contentTime());
+    if (settles ? drawSettledLocked(draw) : draw())
       feed->markFrame();
   }
 }
@@ -2321,11 +2356,15 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
 bool PhScene3d::renderStereo(PhGpuCommandBuffer &commandBuffer,
                              PhCameraComponent3d &camera, PhStereoPicture &eyes,
                              const PhPostProcessChain &chain,
-                             const PhColor &background, PhGpuTexture &target) {
+                             const PhColor &background, PhGpuTexture &target,
+                             bool standsAlone) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
-  return renderStereoLocked(commandBuffer, camera, eyes, chain, background,
-                            target, /*withProjectors=*/true,
-                            /*passes=*/nullptr);
+  const auto draw = [&] {
+    return renderStereoLocked(commandBuffer, camera, eyes, chain, background,
+                              target, /*withProjectors=*/true,
+                              /*passes=*/nullptr);
+  };
+  return standsAlone ? drawAloneLocked(draw) : draw();
 }
 
 bool PhScene3d::renderStereoLocked(PhGpuCommandBuffer &commandBuffer,

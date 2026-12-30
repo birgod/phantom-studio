@@ -61,7 +61,8 @@ struct PhSceneCaptureResult {
 
 // One picture of a live scene, drawn on request rather than as a viewport:
 // nothing is registered with the runtime, and a free view or a projector's
-// view renders through a camera that never joins the scene.
+// view renders through a camera that never joins the scene. A 3D picture has
+// all that builds up over several (PhScene3dRenderer::setStandsAlone).
 //
 // Call on the scene's runtime thread (PhSceneRuntime::runTaskSync).
 class PH_API PhSceneCapture {

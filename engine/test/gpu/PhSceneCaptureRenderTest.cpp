@@ -2,7 +2,9 @@
 #include <ai/PhToolCatalog.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
+#include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/2d/PhNode2d.hpp>
@@ -11,10 +13,15 @@
 #include <scene/2d/components/PhSpriteComponent2d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhBouncedLightComponent3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhProjectorComponent3d.hpp>
+#include <scene/3d/components/PhScreenReflectionsComponent3d.hpp>
+#include <scene/3d/components/PhTemporalAntialiasComponent3d.hpp>
 #include <scene/PhSceneCapture.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
@@ -23,6 +30,7 @@
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 
+#include <algorithm>
 #include <memory>
 
 #include <gtest/gtest.h>
@@ -165,6 +173,108 @@ TEST_F(PhSceneCaptureRender, ThreeDLooksThroughWhatItIsTold) {
   result = PhSceneCapture::capture(f.scene, request, {});
   EXPECT_FALSE(result.image);
   EXPECT_FALSE(result.error.empty());
+}
+
+// What builds up over many pictures is there in the only one, whatever was
+// looked at before, and who looks through the same camera sees no change.
+TEST_F(PhSceneCaptureRender, OnePictureHasTheLightThatBuildsUp) {
+  Scene3dFixture f;
+  // Its light would be all there is to see on the floor.
+  f.projector->setEnabled(false);
+  f.scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  // Without any lamp a scene is given one.
+  auto lamp = std::make_shared<PhLightComponent3d>();
+  lamp->setIntensity(0.0f);
+  f.scene.rootNode()
+      ->addChild(std::make_unique<PhNode3d>("Lamp"))
+      ->addComponent(lamp);
+  // A floor for the box to stand on, and to throw its red on.
+  auto *floor =
+      f.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Floor"));
+  floor->transform().setPosition({0.0f, -1.0f, 0.0f});
+  auto shape = std::make_shared<PhMeshComponent3d>();
+  shape->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(20.0f, 1.0f, 20.0f))));
+  floor->addComponent(shape);
+  auto gray = std::make_shared<PhPbrMaterial3dResource>();
+  gray->setBaseColor(PhColor(0.8f, 0.8f, 0.8f, 1.0f));
+  gray->setSpecularWeight(0.0f);
+  auto drawn = std::make_shared<PhMeshRendererComponent3d>();
+  drawn->setMaterials({gray});
+  floor->addComponent(drawn);
+  auto *effects =
+      f.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Effects"));
+  effects->addComponent(std::make_shared<PhBouncedLightComponent3d>());
+  effects->addComponent(std::make_shared<PhScreenReflectionsComponent3d>());
+  effects->addComponent(std::make_shared<PhTemporalAntialiasComponent3d>());
+
+  // The floor's red, where the box itself is not.
+  const auto floorOf = [](const PhImage &image) {
+    double sum = 0.0;
+    int count = 0;
+    for (int y = image.height() * 2 / 3; y < image.height(); ++y)
+      for (int x = 0; x < image.width(); ++x)
+        if (!isDrawn(image, x, y)) {
+          sum += image.data()[(y * image.width() + x) * 4];
+          ++count;
+        }
+    return count > 0 ? sum / count : 0.0;
+  };
+  // Nobody has looked yet: not through the camera, and not from elsewhere.
+  PhSceneCaptureRequest request;
+  request.size = 320;
+  request.viewId = f.camera->id();
+  const auto first = PhSceneCapture::capture(f.scene, request, {});
+  ASSERT_TRUE(first.image) << first.error;
+  PhSceneCaptureRequest free;
+  free.size = 320;
+  free.position = PhVector3f(0.0f, 3.0f, -5.0f);
+  free.target = PhVector3f::Zero();
+  const auto elsewhere = PhSceneCapture::capture(f.scene, free, {});
+  ASSERT_TRUE(elsewhere.image) << elsewhere.error;
+
+  // What it comes to for those who look on.
+  auto *there =
+      f.scene.rootNode()->addChild(std::make_unique<PhNode3d>("There"));
+  there->transform().setPosition(free.position);
+  there->transform().lookAt(free.target);
+  auto eye = std::make_shared<PhCameraComponent3d>();
+  eye->setPerspective(free.fieldOfView, 0.01f, 1000.0f);
+  there->addComponent(eye);
+  PhScene3dRenderer live, liveThere;
+  // As a capture has it.
+  const PhColor kBehind(0.12f, 0.12f, 0.13f, 1.0f);
+  live.setSize(first.image->width(), first.image->height());
+  live.postProcess().setFxaaEnabled(f.camera->usesFxaa());
+  live.setClearColor(kBehind);
+  liveThere.setClearColor(kBehind);
+  liveThere.setSize(elsewhere.image->width(), elsewhere.image->height());
+  liveThere.postProcess().setFxaaEnabled(eye->usesFxaa());
+  constexpr double kFrame = 1.0 / 60.0;
+  double time = 0.0;
+  for (int i = 0; i < 40; ++i) {
+    f.scene.advanceContent(time += kFrame);
+    ASSERT_TRUE(live.render(f.scene, *f.camera));
+    ASSERT_TRUE(liveThere.render(f.scene, *eye));
+  }
+  const double settled = floorOf(*live.image());
+  const double settledThere = floorOf(*liveThere.image());
+  ASSERT_GT(settled, 2.0);
+  ASSERT_GT(settledThere, 2.0);
+  // To one step of the 255, and more where it is brighter.
+  EXPECT_NEAR(floorOf(*first.image), settled, std::max(1.0, 0.1 * settled));
+  EXPECT_NEAR(floorOf(*elsewhere.image), settledThere,
+              std::max(1.0, 0.1 * settledThere));
+
+  // Once more, with the scene standing still.
+  const auto again = PhSceneCapture::capture(f.scene, request, {});
+  ASSERT_TRUE(again.image) << again.error;
+  EXPECT_NEAR(floorOf(*again.image), settled, std::max(1.0, 0.1 * settled));
+
+  // The view that goes on does so.
+  f.scene.advanceContent(time += kFrame);
+  ASSERT_TRUE(live.render(f.scene, *f.camera));
+  EXPECT_NEAR(floorOf(*live.image()), settled, 0.05 * settled);
 }
 
 // An agent looks through the scene server like any other call: the picture

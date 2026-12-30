@@ -14,6 +14,7 @@
 #include "scene/3d/PhEditorOverlayRenderer.hpp"
 #include "scene/PhScene.hpp"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -153,12 +154,15 @@ public:
   const PhRender3dRequests &frameRequests() const;
 
   // Lit geometry, opaque then transparent, into `target`. Opens its own
-  // passes; false when the GPU would not.
+  // passes; false when the GPU would not. One that `standsAlone` is not one of
+  // many through `camera`: what is made up over several pictures is there at
+  // once, and how things move is not.
   bool renderScene(PhGpuCommandBuffer &commandBuffer,
                    PhCameraComponent3d &camera, PhScene3dRenderMode mode,
                    const PhScene3dTarget &target,
                    PhShadingMode shadingMode = PhShadingMode::Full,
-                   const PhMatrix4f *overscan = nullptr);
+                   const PhMatrix4f *overscan = nullptr,
+                   bool standsAlone = false);
 
   // Everything drawn on top of the finished image: the grid and any other
   // Overlay-pass component, then the transform gizmo and the editor overlays.
@@ -199,11 +203,11 @@ public:
 
   // What both eyes of `camera` see, laid into `target` through `eyes`, which
   // the caller keeps: graded as `chain` grades, without its effects. Opens its
-  // own passes, so it must run outside any.
+  // own passes, so it must run outside any. `standsAlone` as in renderScene.
   bool renderStereo(PhGpuCommandBuffer &commandBuffer,
                     PhCameraComponent3d &camera, PhStereoPicture &eyes,
                     const PhPostProcessChain &chain, const PhColor &background,
-                    PhGpuTexture &target);
+                    PhGpuTexture &target, bool standsAlone = false);
 
   // What a UV camera makes of its subject, through `picture`, as above.
   bool renderUvPicture(PhGpuCommandBuffer &commandBuffer,
@@ -439,6 +443,11 @@ private:
   void lookThroughLocked(SceneView &view, const PhCameraComponent3d &camera,
                          uint32_t width, uint32_t height,
                          const SceneEye *eye = nullptr);
+  // What `draw` draws, after as many before it as it takes until what goes by
+  // the pictures before has settled. Nothing in the scene moves for that.
+  bool drawSettledLocked(const std::function<bool()> &draw);
+  // The same for a picture that nobody drew the ones before of.
+  bool drawAloneLocked(const std::function<bool()> &draw);
   bool renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
                              const SceneView &view,
                              const PhScene3dTarget &target);

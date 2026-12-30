@@ -221,8 +221,10 @@ struct PhScene3d::Impl {
   // By the camera's id, while an effect goes by how it moves.
   std::unordered_map<std::string, PhScene3dCameraTrack> cameraTracks;
   // How long before contentTime() what is drawn is taken to be, in seconds:
-  // pictures drawn for the ones after them (renderCameraFeeds).
+  // pictures drawn for the ones after them (drawSettledLocked).
   double pictureLag = 0.0;
+  // What is drawn is for one picture that no other follows (drawAloneLocked).
+  bool standsAlone = false;
 
   std::vector<PhComponent3d *> priorityHandlers;
   // Set up with the scene.

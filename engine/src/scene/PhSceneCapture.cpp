@@ -162,6 +162,7 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
   renderer.setSize(width, height);
   renderer.setClearColor(clear);
   renderer.setPipelinedReadback(false);
+  renderer.setStandsAlone(true);
   // FXAA as the camera's own feed has it. This renderer is single-sampled, so
   // an MSAA camera's edges show here without their anti-aliasing.
   if (camera)
