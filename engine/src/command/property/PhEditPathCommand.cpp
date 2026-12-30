@@ -1,14 +1,12 @@
 #include "command/property/PhEditPathCommand.hpp"
 
 #include "PhEngine.hpp"
-#include "animation/PhAnimationBinding.hpp"
-#include "animation/PhTimeline.hpp"
 #include "command/PhCommandFollower.hpp"
 #include "command/PhCommandServer.hpp"
 #include "core/PhVectorPath.hpp"
-#include "expression/PhObjectExpressions.hpp"
 #include "render/PhVectorShape2d.hpp"
 #include "scene/PhScene.hpp"
+#include "scene/composite/PhDrivenProperties.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/components/PhAnimationLayerComponent.hpp"
 #include "scene/composite/components/PhBlurLayerComponent.hpp"
@@ -53,37 +51,6 @@ PhVariant valueOf(const PhVector2f &v) {
 }
 PhVariant valueOf(const PhVectorShape2d &path) {
   return PhVariant(std::make_shared<PhVectorShape2d>(path));
-}
-
-// Whether something in its scene gives `object` that property, now or as it
-// plays.
-bool isDriven(const PhObject &object, std::string_view property,
-              const std::vector<PhObject *> &all) {
-  // "size.x" is the size.
-  const auto isIt = [&](std::string_view name) {
-    return name.substr(0, name.find('.')) == property;
-  };
-  for (const auto &[key, entry] : PhObjectExpressions::of(object))
-    if (isIt(PhObjectExpressions::Target(key).property))
-      return true;
-  for (const PhObject *each : all) {
-    if (const auto *timeline =
-            dynamic_cast<const PhTimelineLayerComponent *>(each)) {
-      for (const PhTimelineTrack &track :
-           timeline->player().activeTimeline().tracks())
-        if (track.kind == PhTimelineTrackKind::Animation &&
-            track.target == object.id())
-          for (const PhTimelineClip &clip : track.clips)
-            for (const PhAnimationTrack &keys : clip.animation.tracks())
-              if (isIt(PhAnimationBinding(keys.path(), {}).property()))
-                return true;
-    } else if (const auto *animation =
-                   dynamic_cast<const PhAnimationLayerComponent *>(each)) {
-      if (animation->animates(object, property))
-        return true;
-    }
-  }
-  return false;
 }
 
 // What goes by the size of its layer in no other way than is seen to here.
@@ -172,10 +139,10 @@ bool mayChange(const PhLayer &layer, const PhShapeLayerComponent &shape,
   for (const auto *component : layer.allComponents())
     if (component && !isOfAShape(*component))
       return false;
-  return !isDriven(shape, "vectorShape", all) &&
-         !isDriven(layer, "size", all) && !isDriven(layer, "pivot", all) &&
+  return !phIsDriven(shape, "vectorShape", all) &&
+         !phIsDriven(layer, "size", all) && !phIsDriven(layer, "pivot", all) &&
          std::ranges::none_of(places, [&](const Place &place) {
-           return isDriven(*place.object, place.property, all);
+           return phIsDriven(*place.object, place.property, all);
          });
 }
 
@@ -188,7 +155,7 @@ bool mayTurnElsewhere(const PhLayer &layer,
     return false;
   return std::ranges::none_of(
       std::array{"position", "rotation", "scale"},
-      [&](const char *property) { return isDriven(layer, property, all); });
+      [&](const char *property) { return phIsDriven(layer, property, all); });
 }
 
 } // namespace
