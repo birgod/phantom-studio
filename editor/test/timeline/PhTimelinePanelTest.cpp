@@ -264,6 +264,37 @@ TEST_F(PhTimelinePanelTest, AMarkerIsToldWhatToDoInTheBar) {
 }
 
 // An icon alone is a riddle, and one that is not bundled is nothing.
+TEST_F(PhTimelinePanelTest, TheTimeIsSeenHoweverNarrowThePanelIs) {
+  const auto widen = [&](int width) {
+    window.resize(width, 260);
+    panel->setWidth(width);
+    for (int i = 0; i < 2; ++i) {
+      settle();
+      window.grabWindow();
+    }
+  };
+  QQuickItem *bar = box("toolbar");
+  QQuickItem *time = box("statusTime");
+  const double one = number("toolbarH");
+  EXPECT_DOUBLE_EQ(one, 30.0);
+  bool wasBelow = false;
+  for (int width = 1200; width >= 300; width -= 20) {
+    widen(width);
+    for (const QQuickItem *item : bar->childItems())
+      if (item->isVisible())
+        EXPECT_LE(item->x() + item->width(), width) << width;
+    const QRectF at = time->mapRectToItem(bar, time->boundingRect());
+    EXPECT_GE(at.width(), time->implicitWidth()) << "whole at " << width;
+    EXPECT_LE(at.right(), width) << width;
+    EXPECT_LE(at.bottom(), bar->height()) << width;
+    // The rest begins below it.
+    EXPECT_DOUBLE_EQ(number("toolbarH"), bar->height());
+    wasBelow = wasBelow || bar->height() > one;
+  }
+  EXPECT_TRUE(wasBelow);
+  widen(1200);
+  EXPECT_DOUBLE_EQ(number("toolbarH"), one);
+}
 TEST_F(PhTimelinePanelTest, WhatAnIconDoesIsSaidWhenPointedAt) {
   int icons = 0;
   const std::function<void(const QQuickItem *)> look =

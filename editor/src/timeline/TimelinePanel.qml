@@ -35,7 +35,7 @@ Rectangle {
     readonly property int laneH: 30
     // A property row under an opened Animation track.
     readonly property int propH: 22
-    readonly property int toolbarH: 30
+    readonly property int toolbarH: toolbar.height
     // Of a field in the bar of the selected clip.
     readonly property int fieldH: 24
     // How close, in pixels, a dragged edge has to come to catch on another.
@@ -208,13 +208,15 @@ Rectangle {
 
     // Those of a toolbar that belong together.
     component ButtonGroup: Row {
-        anchors.verticalCenter: parent.verticalCenter
         spacing: 2
     }
-    component Divider: Rectangle {
-        anchors.verticalCenter: parent.verticalCenter
-        width: 1; height: 18
-        color: theme.color.timeline.grid
+    component Divider: Item {
+        width: 1; height: root.fieldH
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: 1; height: 18
+            color: theme.color.timeline.grid
+        }
     }
 
     // Where what is changed is keyed, the playhead says so.
@@ -1006,12 +1008,15 @@ Rectangle {
     }
 
     // ── Toolbar ──────────────────────────────────────────────────────────────
-    Row {
+    // What does not fit beside the rest goes below it.
+    Flow {
         id: toolbar
+        objectName: "toolbar"
         z: 3
-        height: root.toolbarH
         spacing: 6
+        padding: 3
         leftPadding: 8
+        rightPadding: 8
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -1047,7 +1052,6 @@ Rectangle {
         PhComboBox {
             id: clipBox
             objectName: "clipBox"
-            anchors.verticalCenter: parent.verticalCenter
             visible: timelineModel.clips.length > 0
             width: 130
             height: root.fieldH
@@ -1065,7 +1069,7 @@ Rectangle {
         }
         PhButton {
             objectName: "editCopy"
-            anchors.verticalCenter: parent.verticalCenter
+            height: root.fieldH
             visible: timelineModel.readOnly
             text: "Edit a Copy..."
             toolTip: "This clip comes with a model, and is made again from its file. "
@@ -1131,23 +1135,25 @@ Rectangle {
 
         Divider {}
 
-        PhLabel {
-            anchors.verticalCenter: parent.verticalCenter
-            color: theme.color.timeline.label
-            text: "Length"
-        }
-        TimeField {
-            anchors.verticalCenter: parent.verticalCenter
-            enabled: root.editable
-            value: timelineModel.timelineDuration
-            zeroIsEmpty: true
-            placeholderText: "auto"
-            onCommit: function (v) { timelineModel.setTimelineDuration(v); }
-            onFinished: root.forceActiveFocus()
-            PhToolTip {
-                text: timelineModel.showsClip ? "Seconds or m:ss. 0 ends at the last key."
-                                              : "Seconds or m:ss. 0 follows the clips."
-                hovered: parent.hovered
+        Row {
+            spacing: 6
+            PhLabel {
+                anchors.verticalCenter: parent.verticalCenter
+                color: theme.color.timeline.label
+                text: "Length"
+            }
+            TimeField {
+                enabled: root.editable
+                value: timelineModel.timelineDuration
+                zeroIsEmpty: true
+                placeholderText: "auto"
+                onCommit: function (v) { timelineModel.setTimelineDuration(v); }
+                onFinished: root.forceActiveFocus()
+                PhToolTip {
+                    text: timelineModel.showsClip ? "Seconds or m:ss. 0 ends at the last key."
+                                                  : "Seconds or m:ss. 0 follows the clips."
+                    hovered: parent.hovered
+                }
             }
         }
         ButtonGroup {
@@ -1310,17 +1316,41 @@ Rectangle {
 
         Divider {}
 
-        PhLabel {
-            anchors.verticalCenter: parent.verticalCenter
-            color: theme.color.timeline.label
-            text: timelineModel.hasTarget
-                  ? ((timelineModel.showsClip ? "" : timelineModel.targetName + "   ")
-                     + (root.inBeats ? root.beatText(timelineModel.playhead, true) + "   " : "")
-                     + root.timeText(timelineModel.playhead)
-                     + " / " + root.timeText(timelineModel.duration)
-                     + (timelineModel.readOnly ? "   (comes with a model: read-only)" : "")
-                     + (timelineModel.chasing ? "   " + timelineModel.chaseStatus : ""))
-                  : ""
+        // Whose it is and where it is at. The name is cut short before the time
+        // goes below.
+        Row {
+            id: status
+            objectName: "status"
+            height: root.fieldH
+            spacing: 10
+            readonly property real room: {
+                let used = toolbar.leftPadding + toolbar.rightPadding;
+                for (const each of toolbar.children)
+                    if (each !== status && each.visible) used += each.width + toolbar.spacing;
+                return toolbar.width - used - statusTime.implicitWidth;
+            }
+            PhLabel {
+                anchors.verticalCenter: parent.verticalCenter
+                readonly property real most: status.room - status.spacing
+                visible: text !== "" && (status.room < 0 || most >= 24)
+                width: status.room < 0 ? Math.min(implicitWidth, 200) : Math.min(implicitWidth, most)
+                elide: Text.ElideRight
+                color: theme.color.timeline.label
+                text: timelineModel.hasTarget && !timelineModel.showsClip ? timelineModel.targetName : ""
+            }
+            PhLabel {
+                id: statusTime
+                objectName: "statusTime"
+                anchors.verticalCenter: parent.verticalCenter
+                color: theme.color.timeline.label
+                text: timelineModel.hasTarget
+                      ? ((root.inBeats ? root.beatText(timelineModel.playhead, true) + "   " : "")
+                         + root.timeText(timelineModel.playhead)
+                         + " / " + root.timeText(timelineModel.duration)
+                         + (timelineModel.readOnly ? "   (comes with a model: read-only)" : "")
+                         + (timelineModel.chasing ? "   " + timelineModel.chaseStatus : ""))
+                      : ""
+            }
         }
     }
 
