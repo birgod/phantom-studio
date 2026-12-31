@@ -66,6 +66,7 @@
 #include "scene/composite/components/PhMotionBlurLayerComponent.hpp"
 #include "scene/composite/components/PhParticleLayerComponent.hpp"
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
+#include "scene/composite/components/PhShapeLayerComponent.hpp"
 #include "scene/composite/components/PhShineLayerComponent.hpp"
 #include "scene/composite/components/PhSolidColorLayerComponent.hpp"
 #include "scene/composite/components/PhTimelineLayerComponent.hpp"
@@ -1051,6 +1052,64 @@ TEST_F(PhMovieRenderTest, WhatMovesIsBlurredByTheShutter) {
         EXPECT_NEAR(double(pixel[1]) / pixel[3], 0.5, 0.03) << i;
       }
     }
+  }
+}
+
+// A slow falloff in an HDR scene has no bands in a movie of 8 bits, neither in
+// one picture a frame nor in the mean of several, and what stands still is the
+// same in both.
+TEST_F(PhMovieRenderTest, ASlowFalloffHasNoBands) {
+  scene->setColorMode(PhSceneColorMode::Hdr);
+  auto *layer = canvasLayer->addChild(std::make_unique<PhLayer>("Falloff"));
+  layer->setSize({float(kSize) * 2, float(kSize) * 2});
+  auto shape = std::make_shared<PhShapeLayerComponent>();
+  shape->setFill(PhShapeLayerComponent::Fill::Linear);
+  shape->setFillGradient(
+      PhGradient({{0.0f, PhColor(0.10f, 0.10f, 0.10f, 1.0f)},
+                  {1.0f, PhColor(0.13f, 0.13f, 0.13f, 1.0f)}}));
+  layer->addComponent(shape);
+  layer->addComponent(std::make_shared<PhRendererLayerComponent>());
+  int drawn = 0;
+  float fade = 0.0f; // from one picture to the next
+  watcher->also = [&] { layer->setOpacity(1.0f - float(drawn++) * fade); };
+  settings.shutterAngle = 180.0;
+  settings.duration = 1.0 / 30.0;
+  std::vector<uint8_t> still;
+  for (const auto &[samples, step] :
+       {std::pair{1, 0.0f}, {8, 0.0f}, {8, 0.05f}}) {
+    SCOPED_TRACE(std::format("{} samples, fade {}", samples, step));
+    settings.samples = samples;
+    fade = step;
+    std::vector<uint8_t> eight, fine;
+    for (const bool halfFloats : {false, true}) {
+      drawn = 0;
+      codec->halfFloats = halfFloats;
+      ASSERT_EQ(phRenderMovie(settings).severity, PhSeverity::Ok);
+      ASSERT_EQ(codec->written.frames.size(), 1u);
+      (halfFloats ? fine : eight) = codec->written.frames[0];
+    }
+    constexpr int kBlock = 16;
+    double most = 0.0, least = 255.0, highest = 0.0;
+    for (int left = 0; left < kSize; left += kBlock) {
+      double sum = 0.0, wanted = 0.0;
+      for (int y = 0; y < kBlock; ++y)
+        for (int x = left; x < left + kBlock; ++x) {
+          const size_t at = (size_t(kSize) * (y + 24) + x) * 4 + 1;
+          uint16_t bits = 0;
+          std::memcpy(&bits, fine.data() + at * 2, 2);
+          sum += eight[at];
+          wanted += 255.0 * float(Eigen::numext::bit_cast<Eigen::half>(bits));
+        }
+      most = std::max(most, std::abs(sum - wanted) / (kBlock * kBlock));
+      least = std::min(least, wanted / (kBlock * kBlock));
+      highest = std::max(highest, wanted / (kBlock * kBlock));
+    }
+    EXPECT_GT(highest - least, 1.0) << "there is no falloff";
+    EXPECT_LE(most, 0.06);
+    if (samples == 1)
+      still = eight;
+    else if (step == 0.0f)
+      EXPECT_EQ(eight, still);
   }
 }
 

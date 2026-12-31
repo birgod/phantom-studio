@@ -4,6 +4,7 @@
 // The sum is linear light times coverage. A movie has its signal times
 // coverage, so that is taken out before and put in again after.
 #include "colorspace.hlsli"
+#include "dither.hlsli"
 
 Texture2D sumMap : register(t0, space2);
 SamplerState sumSmp : register(s0, space2);
@@ -16,7 +17,7 @@ cbuffer Block : register(b0, space3)
 {
     int4 color;    // x=transfer, y=primaries, z=1 the coverage counts, w=1 this
                    // is the first
-    float4 shares; // x=share
+    float4 shares; // x=share, y=1 the movie has steps of 8 bits
 };
 
 float4 main(float2 uv : TEXCOORD0, float4 position : SV_Position) : SV_Target
@@ -33,6 +34,10 @@ float4 main(float2 uv : TEXCOORD0, float4 position : SV_Position) : SV_Target
 #else
     if (sum.a <= 0.0)
         return (float4)0.0;
-    return float4(linearToSignal(sum.rgb / sum.a, color.x, color.y) * sum.a, sum.a);
+    const float4 mean =
+        float4(linearToSignal(sum.rgb / sum.a, color.x, color.y) * sum.a, sum.a);
+    // The mean is finer than its pictures were. Where they were alike it is what
+    // they were.
+    return shares.y > 0.5 ? phLightTo8(mean, position.xy) : mean;
 #endif
 }

@@ -244,7 +244,7 @@ private:
     } values{{static_cast<int32_t>(_color.transfer),
               static_cast<int32_t>(_color.primaries), _alpha ? 1 : 0,
               isFirst ? 1 : 0},
-             {share, 0.0f, 0.0f, 0.0f}};
+             {share, _pass == Eight ? 1.0f : 0.0f, 0.0f, 0.0f}};
     return PhByteArray(reinterpret_cast<const uint8_t *>(&values),
                        sizeof(values));
   }
