@@ -23,6 +23,7 @@
 #define PH_FOG_REG b2
 #define PH_FOG_SPACE space3
 #include "fog.hlsli"
+#include "blended.hlsli"
 
 struct Input
 {
@@ -131,8 +132,9 @@ float4 unusedMaps(float2 uv)
            occlusionMap.SampleLevel(occlusionSmp, uv, 0);
 }
 
-float4 main(Input input) : SV_Target
+float4 main(Input input, out uint covered : SV_Coverage) : SV_Target
 {
+    covered = 0xffffffffu;
     if (maps.x < 0) // it never is
         return unusedMaps(input.texCoord);
 
@@ -140,8 +142,9 @@ float4 main(Input input) : SV_Target
     float4 base = baseColorMap.Sample(baseColorSmp, uv);
     float3 lit = decoded(base.rgb) * baseColor.rgb * input.vertexColor.rgb;
     float opacity = base.a * baseColor.a * input.vertexColor.a;
-    if (alpha.x > 0.0 && opacity < alpha.x)
-        discard;
+    covered = phCutOut(opacity, alpha.x);
+    if (phLaid() == PH_LAID_DEPTH)
+        return 0.0;
     if (alpha.y < 0.5)
         opacity = 1.0;
 
@@ -191,8 +194,8 @@ float4 main(Input input) : SV_Target
     float3 color = direct + gi;
 
 #ifdef PH_MTOON_OUTLINE
-    return float4(phFogged(outlineColor.rgb * lerp((float3)1.0, color, outlineColor.a),
-                           input.worldPos), opacity);
+    return phBlended(phFogged(outlineColor.rgb * lerp((float3)1.0, color, outlineColor.a),
+                              input.worldPos), (float3)0.0, input.worldPos, opacity);
 #else
     // The matcap from the normal as the camera sees it; the rim at the edge
     // of the silhouette.
@@ -207,6 +210,7 @@ float4 main(Input input) : SV_Target
     rimLight *= lerp((float3)1.0, lightColor + even, rimColor.a);
 
     float3 emission = emissive.rgb * decoded(emissiveMap.Sample(emissiveSmp, uv).rgb);
-    return float4(phFogged(color + rimLight + emission, input.worldPos), opacity);
+    return phBlended(phFogged(color + rimLight + emission, input.worldPos), (float3)0.0,
+                     input.worldPos, opacity);
 #endif
 }

@@ -25,13 +25,13 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <compare>
 #include <cstddef>
 #include <cstring>
 #include <map>
 #include <mutex>
 #include <string>
 #include <string_view>
-#include <tuple>
 
 // What surface_lit declares, for a material that stands in for its own shader
 // with it (PhLitMaterial3dResource::fragmentSamplerCount).
@@ -69,16 +69,34 @@ struct SurfacePipelineEntry {
   std::shared_ptr<PhGpuPipeline> pipeline;
 };
 
-// Key: (fragment shader, doubleSided, transparent, sampleCount, instanced,
-// wireframe, topology, mirrored, vertex shader, front faces culled, depth
-// written though transparent, additive, second texture coordinates, nothing
-// blended though transparent, how the vertices lie). The shading mode is folded
-// in as the shader name plus the fill mode, which is all of it that reaches the
-// pipeline.
-using SurfacePipelineKey =
-    std::tuple<std::string, bool, bool, PhGpuSampleCount, int, bool,
-               PhMesh3d::Topology, bool, std::string, bool, bool, bool, bool,
-               bool, PhMeshVertexLayout>;
+// What of a pipeline a draw says, beside the shaders. The shading mode is
+// folded in as the shader's name plus the fill mode, which is all of it that
+// reaches the pipeline.
+struct SurfacePipelineState {
+  PhGpuCullMode culls = PhGpuCullMode::None;
+  bool isTransparent = false;
+  // How it is laid over what is behind (PhSurfaceMaterial3dResource::Laying).
+  int laying = 0;
+  bool replaces = false; // transparent, but it blends nothing
+  bool writesDepth = true;
+  bool isNearest = false; // only what wrote the depth that is there is drawn
+  bool wireframe = false;
+  bool secondTexCoords = false;
+  PhMesh3d::Topology topology = PhMesh3d::Topology::Triangles;
+  PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1;
+  PhMeshVertexLayout vertexLayout = PhMeshVertexLayout::Full;
+
+  auto operator<=>(const SurfacePipelineState &) const = default;
+};
+
+struct SurfacePipelineKey {
+  std::string fragment;
+  std::string vertex;
+  int placing = 0;
+  SurfacePipelineState state;
+
+  auto operator<=>(const SurfacePipelineKey &) const = default;
+};
 
 // A shader by name: the engine's, or one at a path of its own.
 std::string shaderPath(std::string_view name, std::string_view stage) {
@@ -103,6 +121,20 @@ SurfacePipelineCache &surfacePipelineCache() {
   return cache;
 }
 
+int samplesOf(PhGpuSampleCount count) {
+  switch (count) {
+  case PhGpuSampleCount::Count1:
+    return 1;
+  case PhGpuSampleCount::Count2:
+    return 2;
+  case PhGpuSampleCount::Count4:
+    return 4;
+  case PhGpuSampleCount::Count8:
+    return 8;
+  }
+  return 1;
+}
+
 // The cache outlives the GPU server, so its GPU objects must be dropped before
 // the device they belong to is destroyed.
 void ensureTeardownRegistered(PhGpuServer &server) {
@@ -122,10 +154,6 @@ void ensureTeardownRegistered(PhGpuServer &server) {
 } // namespace
 
 struct PhSurfaceMaterial3dResource::Impl {
-  // Non-owning views into the process-wide cache, which owns them and drops
-  // them at device teardown. A material must not extend their lifetime past
-  // the GPU device, so these are raw and refreshed by ensurePipeline().
-  std::array<PhGpuPipeline *, 3> pipelines{}; // [Placing]
   const PhTextureResource *fallbackTex = nullptr;
 
   // Set on the engine's thread, read by a draw on a scene's.
@@ -133,22 +161,27 @@ struct PhSurfaceMaterial3dResource::Impl {
   std::atomic<bool> transparent{false};
   std::atomic<bool> additive{false};
   std::atomic<float> alphaCutoff{0.0f};
+  std::atomic<bool> smoothCutout{false};
   std::atomic<bool> translucentShadow{false};
-  // What the cached pipeline pointers were built for. A draw's alone: draws
-  // are made one at a time, under the GPU lock.
-  bool pipelineDoubleSided = true;
-  bool pipelineTransparent = false;
-  bool pipelineTransparentDepth = false;
-  bool pipelineAdditive = false;
-  std::string pipelineShader;
-  uint64_t pipelineGeneration = 0;
-  PhShadingMode pipelineMode = PhShadingMode::Full;
-  PhMesh3d::Topology pipelineTopology = PhMesh3d::Topology::Triangles;
-  PhGpuSampleCount pipelineSampleCount = PhGpuSampleCount::Count1;
-  bool pipelineMirrored = false;
-  bool pipelineSecondTexCoords = false;
-  PhMeshVertexLayout pipelineVertexLayout = PhMeshVertexLayout::Full;
-  bool pipelineReplaces = false;
+  std::atomic<BlendMode> blendMode{BlendMode::Normal};
+  std::atomic<bool> opacityAffectsSpecular{true};
+  std::atomic<TransparentFaces> transparentFaces{TransparentFaces::All};
+  // Non-owning views into the process-wide cache, which owns them and drops
+  // them at device teardown. A material must not extend their lifetime past
+  // the GPU device, so these are raw and refreshed by ensurePipeline(). With
+  // what they were built for. A draw's alone: draws are made one at a time,
+  // under the GPU lock.
+  struct Made {
+    std::array<PhGpuPipeline *, 3> pipelines{}; // [Placing]
+    std::string shader;
+    SurfacePipelineState state;
+    uint64_t generation = 0;
+  };
+  // By the turn: for a whole draw, for the first and for the second.
+  std::array<Made, 3> made;
+  Made &madeFor(const PhMaterialRenderContext &ctx) {
+    return made[static_cast<size_t>(std::clamp(ctx.turn + 1, 0, 2))];
+  }
 };
 
 // Fragment uniform block for the unlit shader, which is what wireframe draws
@@ -202,6 +235,61 @@ void PhSurfaceMaterial3dResource::setAlphaCutoff(float cutoff) {
     return;
   _impl->alphaCutoff = cutoff;
   notifyPropertyChanged("alphaCutoff");
+}
+
+bool PhSurfaceMaterial3dResource::smoothCutout() const {
+  return _impl->smoothCutout;
+}
+void PhSurfaceMaterial3dResource::setSmoothCutout(bool v) {
+  if (_impl->smoothCutout == v)
+    return;
+  _impl->smoothCutout = v;
+  notifyPropertyChanged("smoothCutout");
+}
+
+PhSurfaceMaterial3dResource::BlendMode
+PhSurfaceMaterial3dResource::blendMode() const {
+  return _impl->blendMode;
+}
+void PhSurfaceMaterial3dResource::setBlendMode(BlendMode mode) {
+  if (_impl->blendMode == mode)
+    return;
+  _impl->blendMode = mode;
+  notifyPropertyChanged("blendMode");
+}
+
+bool PhSurfaceMaterial3dResource::opacityAffectsSpecular() const {
+  return _impl->opacityAffectsSpecular;
+}
+void PhSurfaceMaterial3dResource::setOpacityAffectsSpecular(bool v) {
+  if (_impl->opacityAffectsSpecular == v)
+    return;
+  _impl->opacityAffectsSpecular = v;
+  notifyPropertyChanged("opacityAffectsSpecular");
+}
+
+PhSurfaceMaterial3dResource::TransparentFaces
+PhSurfaceMaterial3dResource::transparentFaces() const {
+  return _impl->transparentFaces;
+}
+void PhSurfaceMaterial3dResource::setTransparentFaces(TransparentFaces faces) {
+  if (_impl->transparentFaces == faces)
+    return;
+  _impl->transparentFaces = faces;
+  notifyPropertyChanged("transparentFaces");
+}
+
+void PhSurfaceMaterial3dResource::takeSurface(
+    const PhSurfaceMaterial3dResource &other) {
+  setDoubleSided(other.doubleSided());
+  setTransparent(other.transparent());
+  setAdditive(other.additive());
+  setBlendMode(other.blendMode());
+  setOpacityAffectsSpecular(other.opacityAffectsSpecular());
+  setTransparentFaces(other.transparentFaces());
+  setAlphaCutoff(other.alphaCutoff());
+  setSmoothCutout(other.smoothCutout());
+  setTranslucentShadow(other.translucentShadow());
 }
 
 bool PhSurfaceMaterial3dResource::translucentShadow() const {
@@ -324,9 +412,58 @@ PhSurfaceMaterial3dResource::share() const {
   Share out{std::move(*source)};
   out.cutoff = alphaCutoff();
   // Its opacity counts for nothing until it is told to blend.
-  out.isWhole = !transparent() && !additive();
+  out.isWhole = !transparent() && coversWhatIsBehind();
   out.isOneSided = !doubleSided();
   return out;
+}
+
+int PhSurfaceMaterial3dResource::turns(
+    const PhMaterialRenderContext &ctx) const {
+  // Edges are drawn to be seen, all of them, and what blends nothing covers its
+  // own far side already.
+  if (!isTransparent() || replacesWhatIsBehind() ||
+      ctx.shadingMode == PhShadingMode::Wireframe ||
+      ctx.topology != PhMesh3d::Topology::Triangles)
+    return 1;
+  switch (transparentFaces()) {
+  case TransparentFaces::All:
+    break;
+  case TransparentFaces::Nearest:
+    return 2;
+  case TransparentFaces::BackThenFront:
+    // Laid out flat, no part lies over another.
+    return doubleSided() && !(ctx.lighting && ctx.lighting->isLaidOut) ? 2 : 1;
+  }
+  return 1;
+}
+
+PhSurfaceMaterial3dResource::Step
+PhSurfaceMaterial3dResource::stepOf(const PhMaterialRenderContext &ctx) const {
+  if (ctx.turn < 0 || turns(ctx) < 2)
+    return Step::Whole;
+  if (transparentFaces() == TransparentFaces::Nearest)
+    return ctx.turn == 0 ? Step::Depth : Step::Nearest;
+  return ctx.turn == 0 ? Step::Back : Step::Front;
+}
+
+PhSurfaceMaterial3dResource::Laying PhSurfaceMaterial3dResource::layingOf(
+    const PhMaterialRenderContext &ctx) const {
+  // What is left of a cutout hides what is behind, however opaque it is.
+  if (!isTransparent())
+    return alphaCutoff() > 0.0f ? Laying::Whole : Laying::Over;
+  if (stepOf(ctx) == Step::Depth)
+    return Laying::Depth;
+  // Those that stand in for its own shader do.
+  const bool blended =
+      endsBlended() ||
+      shaderNameFor(ctx) != std::string_view(fragmentShaderName());
+  if (blended && blendMode() == BlendMode::Multiply)
+    return Laying::Multiply;
+  if (blended && blendMode() == BlendMode::Screen)
+    return Laying::Screen;
+  if (additive())
+    return Laying::Added;
+  return blended && !opacityAffectsSpecular() ? Laying::Mirrors : Laying::Over;
 }
 
 bool PhSurfaceMaterial3dResource::ensurePipeline(
@@ -336,58 +473,55 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   // material seen by an MSAA camera and a single-sampled view in turn -- and
   // the process-wide cache means the previous one is still there to switch
   // back to.
-  const PhShadingMode mode = ctx.shadingMode;
+  const char *shader = shaderNameFor(ctx);
+  const bool takesSecond = takesSecondTexCoords();
+  const Step step = stepOf(ctx);
+
+  SurfacePipelineState state;
   // Laid out flat, a part may lie either way round.
   const bool doubleSided =
       _impl->doubleSided || (ctx.lighting && ctx.lighting->isLaidOut);
+  const bool ofOneSide = step == Step::Back || step == Step::Front;
+  // A mirroring model turns its faces over, and so which side is culled.
+  if (!doubleSided || ofOneSide)
+    state.culls = ctx.mirrored != (cullsFrontFaces() != (step == Step::Back))
+                      ? PhGpuCullMode::Front
+                      : PhGpuCullMode::Back;
   // A material drawn as another's pass (an outline) is as transparent as it.
-  const bool transparent = isTransparent();
-  const bool additive = _impl->additive;
-  // A glow has nothing of its own to hide.
-  const bool transparentDepth =
-      transparent && !additive && writesDepthWhenTransparent();
-  const char *shader = shaderNameFor(ctx);
-  const bool takesSecond = takesSecondTexCoords();
-  const bool secondTexCoords =
+  state.isTransparent = isTransparent();
+  if (state.isTransparent)
+    state.laying = static_cast<int>(layingOf(ctx));
+  // Only its own shader has what is behind.
+  state.replaces = state.isTransparent && coversWhatIsBehind() &&
+                   shader == std::string_view(fragmentShaderName()) &&
+                   replacesWhatIsBehind();
+  // Transparent surfaces test depth (so they hide behind opaque geometry) but
+  // do not write it, so overlapping alpha layers all composite instead of one
+  // occluding the rest. A glow has nothing of its own to hide.
+  state.writesDepth = !state.isTransparent || state.replaces ||
+                      step == Step::Depth ||
+                      (coversWhatIsBehind() && writesDepthWhenTransparent());
+  state.isNearest = step == Step::Nearest;
+  state.wireframe = ctx.shadingMode == PhShadingMode::Wireframe;
+  state.secondTexCoords =
       ctx.secondTexCoords &&
       (takesSecond ||
        (readsSecondTexCoords() && shader != std::string_view("surface_unlit")));
-  // Only its own shader has what is behind.
-  const bool replaces = transparent && !additive &&
-                        shader == std::string_view(fragmentShaderName()) &&
-                        replacesWhatIsBehind();
-  const bool sameState =
-      _impl->pipelineGeneration == surfacePipelineCache().generation &&
-      _impl->pipelineShader == shader &&
-      _impl->pipelineDoubleSided == doubleSided &&
-      _impl->pipelineTransparent == transparent &&
-      _impl->pipelineTransparentDepth == transparentDepth &&
-      _impl->pipelineAdditive == additive && _impl->pipelineMode == mode &&
-      _impl->pipelineTopology == ctx.topology &&
-      _impl->pipelineSampleCount == ctx.sampleCount &&
-      _impl->pipelineMirrored == ctx.mirrored &&
-      _impl->pipelineSecondTexCoords == secondTexCoords &&
-      _impl->pipelineVertexLayout == ctx.vertexLayout &&
-      _impl->pipelineReplaces == replaces;
-  PhGpuPipeline *&activePipeline =
-      _impl->pipelines[static_cast<size_t>(placing)];
+  state.topology = ctx.topology;
+  state.sampleCount = ctx.sampleCount;
+  state.vertexLayout = ctx.vertexLayout;
+
+  Impl::Made &made = _impl->madeFor(ctx);
+  const bool sameState = made.generation == surfacePipelineCache().generation &&
+                         made.shader == shader && made.state == state;
+  PhGpuPipeline *&activePipeline = made.pipelines[static_cast<size_t>(placing)];
   if (sameState && activePipeline && activePipeline->isValid())
     return true;
   if (!sameState)
-    _impl->pipelines.fill(nullptr);
-  _impl->pipelineShader = shader;
-  _impl->pipelineGeneration = surfacePipelineCache().generation;
-  _impl->pipelineDoubleSided = doubleSided;
-  _impl->pipelineTransparent = transparent;
-  _impl->pipelineTransparentDepth = transparentDepth;
-  _impl->pipelineAdditive = additive;
-  _impl->pipelineMode = mode;
-  _impl->pipelineTopology = ctx.topology;
-  _impl->pipelineSampleCount = ctx.sampleCount;
-  _impl->pipelineMirrored = ctx.mirrored;
-  _impl->pipelineSecondTexCoords = secondTexCoords;
-  _impl->pipelineVertexLayout = ctx.vertexLayout;
-  _impl->pipelineReplaces = replaces;
+    made.pipelines.fill(nullptr);
+  made.shader = shader;
+  made.generation = surfacePipelineCache().generation;
+  made.state = state;
 
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->device())
@@ -398,40 +532,25 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   ensureTeardownRegistered(*gs);
   _impl->fallbackTex = whiteTexture().get();
 
-  const bool wireframe = mode == PhShadingMode::Wireframe;
-  const SurfacePipelineKey key{shader,
-                               doubleSided,
-                               transparent,
-                               ctx.sampleCount,
-                               static_cast<int>(placing),
-                               wireframe,
-                               ctx.topology,
-                               ctx.mirrored,
-                               vertexShaderName(),
-                               cullsFrontFaces(),
-                               transparentDepth,
-                               additive,
-                               secondTexCoords,
-                               replaces,
-                               ctx.vertexLayout};
+  const SurfacePipelineKey key{shader, vertexShaderName(),
+                               static_cast<int>(placing), state};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
     constexpr const char *kPlacings[] = {"", "_instanced", "_placed"};
+    const bool secondTexCoords = state.secondTexCoords;
     const std::string form = secondTexCoords && !takesSecond ? "_uv2" : "";
     const std::string vertPath = shaderPath(
-        std::get<8>(key) + form + kPlacings[static_cast<size_t>(placing)],
-        "vert");
-    const std::string fragPath = shaderPath(std::get<0>(key) + form, "frag");
+        key.vertex + form + kPlacings[static_cast<size_t>(placing)], "vert");
+    const std::string fragPath = shaderPath(key.fragment + form, "frag");
 
     auto gpuShader = device->newShader();
     if (!gpuShader->loadVertexBytecodeFromFile(vertPath) ||
         !gpuShader->loadFragmentBytecodeFromFile(fragPath))
       return false;
     // The substitute shader declares its own slots, not this material's.
-    const bool substituted = std::get<0>(key) != fragmentShaderName();
-    const bool lit = substituted
-                         ? std::get<0>(key) == std::string("surface_lit")
-                         : usesLighting();
+    const bool substituted = key.fragment != fragmentShaderName();
+    const bool lit =
+        substituted ? key.fragment == "surface_lit" : usesLighting();
     const uint32_t samplers =
         substituted ? (lit ? kLitSamplers : 1u) : fragmentSamplerCount();
     gpuShader->setVertexUniformBufferCount(vertexUniformBufferCount());
@@ -450,45 +569,58 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
     auto pipeline = device->newPipeline();
     PhGpuGraphicsPipelineDesc desc;
     desc.shader = gpuShader.get();
-    desc.topology = std::get<6>(key) == PhMesh3d::Topology::Lines
+    desc.topology = state.topology == PhMesh3d::Topology::Lines
                         ? PhGpuPrimitiveTopology::LineList
                         : PhGpuPrimitiveTopology::TriangleList;
 
-    phTakeMeshVertices(desc, std::get<14>(key));
+    phTakeMeshVertices(desc, state.vertexLayout);
     if (secondTexCoords || takesSecond)
       phTakeSecondTexCoords(desc, secondTexCoords);
 
     // Lit surfaces render into the scene's HDR target; tone mapping happens
     // later, in the post-process chain.
     desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
-    desc.sampleCount = std::get<3>(key);
-    desc.fillMode =
-        std::get<5>(key) ? PhGpuFillMode::Line : PhGpuFillMode::Fill;
-    // A mirroring model turns its faces over, and so which side is culled.
-    desc.cullMode = std::get<1>(key) ? PhGpuCullMode::None
-                    : std::get<7>(key) != std::get<9>(key)
-                        ? PhGpuCullMode::Front
-                        : PhGpuCullMode::Back;
+    desc.sampleCount = state.sampleCount;
+    desc.fillMode = state.wireframe ? PhGpuFillMode::Line : PhGpuFillMode::Fill;
+    desc.cullMode = state.culls;
     desc.depthTestEnable = true;
-    // Transparent surfaces test depth (so they hide behind opaque geometry) but
-    // do not write it, so overlapping alpha layers all composite instead of one
-    // occluding the rest.
-    const bool transparent = std::get<2>(key);
-    const bool replaces = std::get<13>(key);
-    desc.depthWriteEnable = !transparent || std::get<10>(key) || replaces;
-    if (transparent && !replaces) {
-      const bool add = std::get<11>(key);
+    desc.depthWriteEnable = state.writesDepth;
+    if (state.isNearest)
+      desc.depthCompareOp = PhGpuCompareOp::LessOrEqual;
+    if (state.isTransparent && !state.replaces) {
       desc.blendEnable = true;
-      desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
-      desc.dstColorBlendFactor =
-          add ? PhGpuBlendFactor::One : PhGpuBlendFactor::OneMinusSrcAlpha;
-      desc.colorBlendOp = PhGpuBlendOp::Add;
-      // Added light covers nothing: what is behind keeps its coverage.
-      desc.srcAlphaBlendFactor =
-          add ? PhGpuBlendFactor::Zero : PhGpuBlendFactor::One;
-      desc.dstAlphaBlendFactor =
-          add ? PhGpuBlendFactor::One : PhGpuBlendFactor::OneMinusSrcAlpha;
-      desc.alphaBlendOp = PhGpuBlendOp::Add;
+      // What only changes the light behind covers nothing: that keeps its
+      // coverage.
+      desc.srcAlphaBlendFactor = PhGpuBlendFactor::Zero;
+      desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
+      switch (static_cast<Laying>(state.laying)) {
+      case Laying::Depth:
+        desc.colorWriteMask = PhGpuColorComponent::None;
+        break;
+      case Laying::Multiply:
+        desc.srcColorBlendFactor = PhGpuBlendFactor::DstColor;
+        desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+        break;
+      case Laying::Screen:
+        desc.srcColorBlendFactor = PhGpuBlendFactor::One;
+        desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcColor;
+        break;
+      case Laying::Added:
+        desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
+        desc.dstColorBlendFactor = PhGpuBlendFactor::One;
+        break;
+      case Laying::Over:
+      case Laying::Whole:
+      case Laying::Mirrors:
+        desc.srcColorBlendFactor =
+            static_cast<Laying>(state.laying) == Laying::Mirrors
+                ? PhGpuBlendFactor::One
+                : PhGpuBlendFactor::SrcAlpha;
+        desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+        desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
+        desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+        break;
+      }
     }
     desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
 
@@ -508,8 +640,9 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
 void PhSurfaceMaterial3dResource::bindPipeline(
     PhGpuCommandBuffer &cb, Placing placing,
     const PhMaterialRenderContext &ctx) {
-  cb.bindGraphicsPipeline(*_impl->pipelines[static_cast<size_t>(placing)]);
-  if (_impl->pipelineSecondTexCoords)
+  const Impl::Made &made = _impl->madeFor(ctx);
+  cb.bindGraphicsPipeline(*made.pipelines[static_cast<size_t>(placing)]);
+  if (made.state.secondTexCoords)
     cb.bindVertexBuffer(1, *ctx.secondTexCoords, 0);
 }
 
@@ -573,7 +706,7 @@ bool PhSurfaceMaterial3dResource::bind(PhGpuCommandBuffer &cb,
 
 void PhSurfaceMaterial3dResource::bindNext(PhGpuCommandBuffer &cb,
                                            const PhMaterialRenderContext &ctx) {
-  if (_impl->pipelineSecondTexCoords)
+  if (_impl->madeFor(ctx).state.secondTexCoords)
     cb.bindVertexBuffer(1, *ctx.secondTexCoords, 0);
   pushTransform(cb, ctx);
 }
@@ -619,7 +752,7 @@ bool PhSurfaceMaterial3dResource::bindInstanced(
 void PhSurfaceMaterial3dResource::bindNextInstanced(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
     std::span<const PhMatrix4f> modelMatrices) {
-  if (_impl->pipelineSecondTexCoords)
+  if (_impl->madeFor(ctx).state.secondTexCoords)
     cb.bindVertexBuffer(1, *ctx.secondTexCoords, 0);
   pushInstances(cb, ctx, modelMatrices);
 }
@@ -662,8 +795,7 @@ void PhSurfaceMaterial3dResource::dropShader(const std::string &name) {
   const std::lock_guard render(PhGpuServer::renderMutex());
   auto &cache = surfacePipelineCache();
   if (std::erase_if(cache.pipelines, [&](const auto &entry) {
-        return std::get<0>(entry.first) == name ||
-               std::get<8>(entry.first) == name;
+        return entry.first.fragment == name || entry.first.vertex == name;
       }) > 0)
     ++cache.generation;
 }
@@ -680,9 +812,18 @@ void PhSurfaceMaterial3dResource::bindSceneLighting(
   const bool bindsEnvironment = substituted ? false : usesEnvironment();
 
   PhFogUniform fog = ctx.fog ? *ctx.fog : PhFogUniform();
-  // Fog dims what is added; its own light is there already, behind.
-  if (additive())
+  const Laying laying = layingOf(ctx);
+  // Fog dims what is added; its own light is there already, behind. What
+  // multiplies that leaves it as it is, the more there is before it.
+  if (laying == Laying::Added || laying == Laying::Screen)
     std::fill_n(fog.light, 3, 0.0f);
+  else if (laying == Laying::Multiply)
+    std::fill_n(fog.light, 3, 1.0f);
+  fog.ahead[3] = laying == Laying::Added
+                     ? 0.0f
+                     : static_cast<float>(static_cast<int>(laying));
+  fog.shape[3] =
+      smoothCutout() ? static_cast<float>(samplesOf(ctx.sampleCount)) : 0.0f;
   cb.pushFragmentUniformData(
       lit ? 2 : 1,
       PhByteArray(reinterpret_cast<const uint8_t *>(&fog), sizeof(fog)));
@@ -778,6 +919,49 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Below this opacity nothing is drawn: a cutout, drawn opaque and "
             "writing depth. 0 cuts nothing.")
+      .property("smoothCutout", &PhSurfaceMaterial3dResource::smoothCutout,
+                &PhSurfaceMaterial3dResource::setSmoothCutout)
+      .meta(PhMeta::Description,
+            "The edges the alpha cutoff leaves are as smooth as those of a "
+            "mesh, in a view with multisampling. Without that it changes "
+            "nothing.")
+      .beginEnum<PhSurfaceMaterial3dResource::BlendMode>("SurfaceBlendMode")
+      .value("Normal", PhSurfaceMaterial3dResource::BlendMode::Normal)
+      .value("Multiply", PhSurfaceMaterial3dResource::BlendMode::Multiply)
+      .value("Screen", PhSurfaceMaterial3dResource::BlendMode::Screen)
+      .endEnum()
+      .property("blendMode", &PhSurfaceMaterial3dResource::blendMode,
+                &PhSurfaceMaterial3dResource::setBlendMode)
+      .meta(PhMeta::Description,
+            "How it comes together with what is behind. Normal: as transparent "
+            "and additive say. Multiply: white leaves it as it is and black "
+            "makes it black, as tinted film does. Screen: black leaves it and "
+            "white makes it white, which dims what is brighter than white. "
+            "Drawn after everything opaque.")
+      .property("opacityAffectsSpecular",
+                &PhSurfaceMaterial3dResource::opacityAffectsSpecular,
+                &PhSurfaceMaterial3dResource::setOpacityAffectsSpecular)
+      .meta(PhMeta::Description,
+            "Of one that is transparent, what it mirrors fades with its "
+            "opacity, as OpenPBR has it. Off, highlights and reflections stay "
+            "whole, as on glass.")
+      .beginEnum<PhSurfaceMaterial3dResource::TransparentFaces>(
+          "SurfaceTransparentFaces")
+      .value("All", PhSurfaceMaterial3dResource::TransparentFaces::All)
+      .value("Nearest", PhSurfaceMaterial3dResource::TransparentFaces::Nearest)
+      .value("BackThenFront",
+             PhSurfaceMaterial3dResource::TransparentFaces::BackThenFront)
+      .endEnum()
+      .property("transparentFaces",
+                &PhSurfaceMaterial3dResource::transparentFaces,
+                &PhSurfaceMaterial3dResource::setTransparentFaces)
+      .meta(PhMeta::Description,
+            "What shows where one that is transparent lies over itself. All: "
+            "every layer, in the order of the mesh, which may be wrong. "
+            "Nearest: only the one in front, as for a thing that fades out. "
+            "BackThenFront: its far side and then its near one, right for what "
+            "is round. Both of these draw it twice; of copies and particles "
+            "they take all together for one thing.")
       .property("translucentShadow",
                 &PhSurfaceMaterial3dResource::translucentShadow,
                 &PhSurfaceMaterial3dResource::setTranslucentShadow)

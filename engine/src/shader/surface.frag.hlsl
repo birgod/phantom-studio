@@ -59,6 +59,7 @@
 #endif
 #define PH_FOG_SPACE space3
 #include "fog.hlsli"
+#include "blended.hlsli"
 
 struct Input
 {
@@ -296,7 +297,7 @@ float3 surfaceEmissive(Input input, float3 color, float strength, int useMap)
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
-float4 main(Input input) : SV_Target
+float4 main(Input input, out uint covered : SV_Coverage) : SV_Target
 {
 #ifdef PH_SURFACE_UNLIT
     float4 texColor = (flags.x != 0)
@@ -305,8 +306,9 @@ float4 main(Input input) : SV_Target
     float4 tinted = baseColor * input.vertexColor;
     float alpha = texColor.a * tinted.a;
     // A cutout: what is not there is not drawn, depth included.
-    if (unlitParams.x > 0.0 && alpha < unlitParams.x)
-        discard;
+    covered = phCutOut(alpha, unlitParams.x);
+    if (phLaid() == PH_LAID_DEPTH)
+        return 0.0;
     // Unlit colours are authored in display space, but this target is linear
     // HDR. Decode with the same 2.2 the post chain re-encodes with, so an
     // unlit surface arrives on screen exactly as authored -- provided tone
@@ -315,8 +317,8 @@ float4 main(Input input) : SV_Target
     // taken as it is; the colours still decode (a power law carries the
     // product through, so a signal map gives what it always did).
     float3 texLight = (flags.x != 0) ? baseColorToLinear(texColor.rgb) : (float3)1.0;
-    return float4(phFogged(texLight * pow(max(tinted.rgb, 0.0), (float3)2.2),
-                           input.worldPos), alpha);
+    return phBlended(phFogged(texLight * pow(max(tinted.rgb, 0.0), (float3)2.2),
+                              input.worldPos), (float3)0.0, input.worldPos, alpha);
 #else
 
     // The fallback white texture is bound wherever a map is absent, so the
@@ -331,8 +333,9 @@ float4 main(Input input) : SV_Target
     float alphaCutoff = litParams.w;
 #endif
     // A cutout: what is not there is not drawn, depth included.
-    if (alphaCutoff > 0.0 && alpha < alphaCutoff)
-        discard;
+    covered = phCutOut(alpha, alphaCutoff);
+    if (phLaid() == PH_LAID_DEPTH)
+        return 0.0;
 
     float3 N = surfaceNormal(input);
     float3 V = normalize(cameraPos.xyz - input.worldPos);
@@ -357,6 +360,7 @@ float4 main(Input input) : SV_Target
     const float lamp = phLampOcclusion(open);
     const float3 facet = phFacet(input.worldPos);
     float3 Lo = (float3)0.0;
+    float3 shine = (float3)0.0;
     PhLightWalk walk = phLightsAt(input.worldPos);
     int i;
     while (phNextLight(walk, i))
@@ -377,10 +381,12 @@ float4 main(Input input) : SV_Target
         float spec = pow(max(dot(N, H), 0.0), shininess) * specularStrength;
 
         Lo += (albedo + (float3)spec) * light.radiance * (NdotL * shadow * lamp);
+        shine += spec * light.radiance * (NdotL * shadow * lamp);
     }
 
-    float3 ambient = ambientColor.rgb * albedo * open;
-    return float4(phFogged(ambient + Lo + made.emission, input.worldPos), alpha);
+    float3 ambient = ambientColor.rgb * albedo * phOpenTo(open, albedo);
+    return phBlended(phFogged(ambient + Lo + made.emission, input.worldPos), shine,
+                     input.worldPos, alpha);
 #endif
 
 #ifdef PH_SURFACE_PBR
@@ -489,8 +495,8 @@ float4 main(Input input) : SV_Target
     return phShadeScattering(surface, view, subsurfaceParams.w > 0.5, subsurfaceColor.rgb,
                              subsurfaceRadius.rgb, input.worldPos, V, alpha);
 #else
-    return float4(phFogged(phShadePbr(surface, input.worldPos, V), input.worldPos),
-                  alpha);
+    const float3 seen = phFogged(phShadePbr(surface, input.worldPos, V), input.worldPos);
+    return phBlended(seen, phShine, input.worldPos, alpha);
 #endif
 #endif
 

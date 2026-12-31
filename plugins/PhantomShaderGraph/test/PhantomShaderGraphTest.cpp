@@ -14,6 +14,7 @@
 #include <resource/3d/PhGraphMaterial3dResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/3d/PhSurfaceMaterial3dResource.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/graph/PhParticleGraphResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
@@ -659,6 +660,64 @@ TEST_F(PhShaderGraphRender, AnAdditiveSurfaceAddsItsLight) {
   EXPECT_NEAR(fogged.b, without.b, 0.02f);
   EXPECT_GT(fogged.g, without.g + 0.1f);
   EXPECT_LT(fogged.g, std::pow(0.25f, 1.0f / 2.2f) - 0.05f);
+}
+
+// Multiplied, screened and with whole highlights a graph's surface is the PBR
+// material's, and its cutout is where that one's is.
+TEST_F(PhShaderGraphRender, ComesTogetherWithWhatIsBehindAsThePbrMaterial) {
+  using Surface = PhSurfaceMaterial3dResource;
+  Drawing drawing;
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  surface->setBaseColor(PhColor(0.7f, 0.3f, 0.1f, 1.0f));
+  surface->setRoughness(0.4f);
+  surface->setOpacity(0.6f);
+  show(drawing);
+  ASSERT_TRUE(graph->program()) << graph->status().message;
+  auto pbr = std::make_shared<PhPbrMaterial3dResource>();
+  pbr->setBaseColor(PhColor(0.7f, 0.3f, 0.1f, 0.6f));
+  pbr->setSpecularRoughness(0.4f);
+
+  auto *below = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Below"));
+  below->transform().setPosition({0.0f, -0.5f, 0.0f});
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makePlaneGeometry(10.0f, 10.0f))));
+  below->addComponent(std::move(mesh));
+  auto behind = std::make_shared<PhMeshRendererComponent3d>();
+  auto plain = std::make_shared<PhPbrMaterial3dResource>();
+  plain->setBaseColor(PhColor(0.2f, 0.5f, 0.6f, 1.0f));
+  plain->setEmissionColor(PhColor(0.2f, 0.4f, 0.5f, 1.0f));
+  plain->setEmissionLuminance(1.0f);
+  behind->setMaterialAt(0, plain);
+  below->addComponent(behind);
+
+  const auto expectSame = [&](const char *what) {
+    const PhColor expected = center(pbr);
+    EXPECT_GT(expected.g, 0.05f) << what;
+    SCOPED_TRACE(what);
+    EXPECT_COLOR(center(), expected.r, expected.g, expected.b);
+    return expected;
+  };
+  const auto both = [&](const auto &change) {
+    change(static_cast<Surface &>(*material));
+    change(static_cast<Surface &>(*pbr));
+  };
+  both([](Surface &each) { each.setTransparent(true); });
+  const PhColor over = expectSame("over");
+  both([](Surface &each) { each.setOpacityAffectsSpecular(false); });
+  const PhColor whole = expectSame("whole highlights");
+  EXPECT_GT(whole.b, over.b);
+  both([](Surface &each) { each.setBlendMode(Surface::BlendMode::Multiply); });
+  EXPECT_LT(expectSame("multiplied").r, over.r - 0.05f);
+  both([](Surface &each) { each.setBlendMode(Surface::BlendMode::Screen); });
+  EXPECT_GT(expectSame("screened").g, over.g + 0.05f);
+  both([](Surface &each) {
+    each.setBlendMode(Surface::BlendMode::Normal);
+    each.setTransparentFaces(Surface::TransparentFaces::Nearest);
+    each.setSmoothCutout(true);
+    each.setAlphaCutoff(0.5f);
+  });
+  expectSame("nearest");
 }
 
 TEST_F(PhShaderGraphRender, ChoosesByACondition) {

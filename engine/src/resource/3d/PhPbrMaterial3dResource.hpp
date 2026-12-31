@@ -241,6 +241,7 @@ protected:
   bool readsSecondTexCoords() const override;
   void beginDraw() override;
   const char *fragmentShaderName() const override;
+  bool endsBlended() const override { return true; }
   // 11 material maps, the environment's 2, the two atlases and the view's
   // occlusion: as many as a stage may have. Of one that is seen through, what
   // is behind it is where the fuzz's two maps are; of one that scatters light,

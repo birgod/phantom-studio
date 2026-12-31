@@ -54,13 +54,44 @@ public:
   // nothing. Drawn in the transparent pass whatever `transparent` says.
   bool additive() const;
   void setAdditive(bool v);
-  bool isTransparent() const override { return transparent() || additive(); }
+  // How its light and what is behind come together, whatever the two above say.
+  // Normal: as they do. Multiply: white leaves what is behind as it is, black
+  // makes it black. Screen: black leaves it, white makes it white. Its opacity
+  // says how much of that there is. Drawn in the transparent pass.
+  enum class BlendMode { Normal, Multiply, Screen };
+  BlendMode blendMode() const;
+  void setBlendMode(BlendMode mode);
+  // Whether what it mirrors fades with its opacity, as OpenPBR's
+  // geometry_opacity has it. Off, only what is below does: a pane of glass, the
+  // clear part of a sticker. Not of what is multiplied or screened.
+  bool opacityAffectsSpecular() const;
+  void setOpacityAffectsSpecular(bool v);
+  // Which of its layers show where one that blends lies over itself. All: every
+  // one, in the order of its triangles. Nearest: only the one in front.
+  // BackThenFront: those that face away, and over them the others, which is
+  // right for what is round; one that is not double sided has only these.
+  enum class TransparentFaces { All, Nearest, BackThenFront };
+  TransparentFaces transparentFaces() const;
+  void setTransparentFaces(TransparentFaces faces);
+
+  bool isTransparent() const override {
+    return transparent() || additive() || blendMode() != BlendMode::Normal;
+  }
+  // By its opacity it takes the place of what is behind, in place of adding to
+  // it, multiplying it or screening it.
+  bool coversWhatIsBehind() const {
+    return !additive() && blendMode() == BlendMode::Normal;
+  }
 
   // Below this opacity a fragment is not drawn at all: a cutout (glTF's
   // MASK), drawn in the opaque pass and writing depth, so the hair behind a
   // face stays behind it. 0 cuts nothing.
   float alphaCutoff() const;
   void setAlphaCutoff(float cutoff);
+  // Where the view takes several samples of a pixel (multisampling), the cutoff
+  // is held against each: a cutout's edges are as smooth as those of a mesh.
+  bool smoothCutout() const;
+  void setSmoothCutout(bool v);
   // Of one that is seen through: its shadow is as dark as it is opaque, and not
   // as if it were solid.
   bool translucentShadow() const override;
@@ -74,6 +105,10 @@ public:
   // Likewise. Light it adds counts as far as its opacity lets it.
   std::optional<Share> share() const override;
 
+  // All that is said above, as `other` has it.
+  void takeSurface(const PhSurfaceMaterial3dResource &other);
+
+  int turns(const PhMaterialRenderContext &ctx) const override;
   bool bind(PhGpuCommandBuffer &cb,
             const PhMaterialRenderContext &ctx) override;
   bool bindInstanced(PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
@@ -157,6 +192,9 @@ protected:
   // through its near (hair drawn see-through); others behind it in the same
   // pass are then hidden too.
   virtual bool writesDepthWhenTransparent() const { return false; }
+  // Its shader ends in blended.hlsli's phBlended, and so can be laid over what
+  // is behind in all the ways there are.
+  virtual bool endsBlended() const { return false; }
   // Whether a map of it lies by the second texture coordinates
   // (PhUvPlacement::uvSet). Where the mesh has them, it is then drawn with the
   // forms of the surface shaders that have PH_SURFACE_UV2.
@@ -213,7 +251,22 @@ private:
   // Where the vertex shader has its matrices from: the uniform block, for one
   // or for a few, or a buffer.
   enum class Placing { One, Instanced, Placed };
+  // What a draw is for: all it shows, or one of its turns.
+  enum class Step { Whole, Depth, Nearest, Back, Front };
+  // How it comes together with what is behind. The numbers are blended.hlsli's,
+  // but for the last, which is 0 there too.
+  enum class Laying {
+    Over = 0,
+    Depth = 1,
+    Multiply,
+    Screen,
+    Mirrors,
+    Whole,
+    Added
+  };
 
+  Step stepOf(const PhMaterialRenderContext &ctx) const;
+  Laying layingOf(const PhMaterialRenderContext &ctx) const;
   const char *shaderNameFor(const PhMaterialRenderContext &ctx) const;
   bool ensurePipeline(Placing placing, const PhMaterialRenderContext &ctx);
   void bindPipeline(PhGpuCommandBuffer &cb, Placing placing,

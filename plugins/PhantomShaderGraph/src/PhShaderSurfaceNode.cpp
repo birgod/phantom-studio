@@ -58,13 +58,14 @@ const char *PhShaderSurfaceNode::cutoutInput(const PhShaderWriter &out) const {
 void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
   // A cutout: what is not there is not drawn, depth included.
   out.line(std::format("float alpha = {};", out.input("opacity", 1)));
-  out.line("if (phParams.x > 0.0 && alpha < phParams.x) discard;");
+  out.line("phCovered = phCutOut(alpha, phParams.x);");
+  out.line("if (phLaid() == PH_LAID_DEPTH) return 0.0;");
   const std::string emission =
       std::format("({}) * ({})", out.input("emission", 3),
                   out.input("emissionLuminance", 1));
   if (_shading == Shading::Unlit) {
-    out.line(std::format("return float4(phFogged(({}) + {}, at.drawn), "
-                         "alpha);",
+    out.line(std::format("return phBlended(phFogged(({}) + {}, at.drawn), "
+                         "(float3)0.0, at.drawn, alpha);",
                          out.input("baseColor", 3), emission));
     return;
   }
@@ -92,7 +93,8 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
         std::format("{} * phLight.color * (phLight.shadow * "
                     "max(phGraphFacing(phLight, at, phShaded), 0.0))",
                     color));
-    out.line(std::format("return float4(phFogged({} + {}, at.drawn), alpha);",
+    out.line(std::format("return phBlended(phFogged({} + {}, at.drawn), "
+                         "(float3)0.0, at.drawn, alpha);",
                          around, lights));
     return;
   }
@@ -159,8 +161,12 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
         positive("subsurfaceRadiusScale", 3)));
     return;
   }
-  out.line("return float4(phFogged(phShadePbr(surface, at.drawn, at.view), "
-           "at.drawn), alpha);");
+  const std::string seen = out.local("seen");
+  out.line(std::format("const float3 {} = phFogged(phShadePbr(surface, "
+                       "at.drawn, at.view), at.drawn);",
+                       seen));
+  out.line(
+      std::format("return phBlended({}, phShine, at.drawn, alpha);", seen));
 }
 
 PH_REGISTRATION {

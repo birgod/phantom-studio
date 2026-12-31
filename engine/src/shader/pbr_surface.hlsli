@@ -164,6 +164,9 @@ static float3 phSentThrough = (float3)0.0;
 // both. Brushed metal has none, it would have to be many.
 bool phCoatMirrors(PhPbrSurface surface) { return surface.coatWeight >= 0.5; }
 
+// What of the light phShadePbr last came to the surface mirrors.
+static float3 phShine = (float3)0.0;
+
 // How rough what is below the coat looks: light goes in and out through it.
 float phRoughnessBelow(PhPbrSurface surface)
 {
@@ -171,6 +174,24 @@ float phRoughnessBelow(PhPbrSurface surface)
                            float2(surface.roughness, surface.coatRoughness);
     const float both = min(squares.x * squares.x + 2.0 * squares.y * squares.y, 1.0);
     return lerp(surface.roughness, sqrt(sqrt(both)), surface.coatWeight);
+}
+
+// That much rougher where it bends a lot from one pixel to the next: a highlight
+// smaller than a pixel would come and go as things move. What there is of it is
+// spread instead (Tokuyoshi and Kaplanyan, "Improved Geometric Specular
+// Antialiasing", 2019). Not within a branch.
+float phSteady(float roughness, float3 N)
+{
+#ifdef PH_SURFACE_NO_TRIANGLES
+    // Its neighbours on screen may be somewhere else altogether.
+    return roughness;
+#else
+    const float3 across = ddx(N), down = ddy(N);
+    const float bends = environmentTint.w * (dot(across, across) + dot(down, down));
+    const float alpha = roughness * roughness;
+    return bends > 0.0 ? sqrt(sqrt(saturate(alpha * alpha + min(2.0 * bends, 0.18))))
+                       : roughness;
+#endif
 }
 
 float3 phSeenSurface(PhPbrSurface surface)
@@ -325,7 +346,7 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
     float3 N = surface.normal;
     float NdotV = max(dot(N, V), 1e-4);
 
-    float specularRoughness = clamp(phRoughnessBelow(surface), 0.03, 1.0);
+    float specularRoughness = phSteady(clamp(phRoughnessBelow(surface), 0.03, 1.0), N);
     float alphaR = specularRoughness * specularRoughness;
 
     // What it mirrors, and what that leaves for the rest: all that is below takes
@@ -337,7 +358,8 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
     const float3 mirrors = phMirrorOfAll(mirror, size, NdotV, specularRoughness);
 
     float coatWeight = surface.coatWeight;
-    float coatRoughness = clamp(surface.coatRoughness, 0.03, 1.0);
+    float coatRoughness =
+        phSteady(clamp(surface.coatRoughness, 0.03, 1.0), surface.coatNormal);
     float coatAlpha = coatRoughness * coatRoughness;
     float coatF0 = phF0FromIor(max(surface.coatIor, 1.0));
     const float3 coatN = surface.coatNormal;
@@ -389,6 +411,7 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
     const float3 facet = phFacet(worldPos);
 #endif
     float3 Lo = (float3)0.0;
+    float3 mirroredLo = (float3)0.0; // what of that it mirrors
     float3 fuzzLight = (float3)0.0;
     PhLightWalk walk = phLightsAt(worldPos);
     int i;
@@ -435,7 +458,9 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
                     coatNdotV, coatNdotL, coatWide);
                 shone = light.radiance * (coatD * coatVis * coatF * coatNdotL);
             }
-            Lo += shone * (coatWeight * coatEnergy * shadow * lamp);
+            shone *= coatWeight * coatEnergy * shadow * lamp;
+            Lo += shone;
+            mirroredLo += shone;
         }
         if (NdotL <= 0.0)
             continue;
@@ -468,6 +493,7 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
             Lo += (diffuse * light.radiance * (NdotL * coatAttenuation) +
                    mirrored * light.shine) *
                   (shadow * lamp);
+            mirroredLo += mirrored * light.shine * (shadow * lamp);
             if (fuzzy)
                 fuzzLight += light.shine *
                              (phAreaShone(i, shape, light.side, N, V, fuzz) *
@@ -493,6 +519,7 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
         float3 contribution = (diffuse + specular) * coatAttenuation;
 
         Lo += contribution * light.radiance * (NdotL * shadow * lamp);
+        mirroredLo += specular * coatAttenuation * light.radiance * (NdotL * shadow * lamp);
         if (fuzzy)
             fuzzLight += light.radiance *
                          (phFuzzFrom(fuzz, N, V, light.L) * shadow * lamp);
@@ -519,7 +546,12 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
     const float4 bounced = phBouncedHere(worldPos);
     const float around = min(occlusion, 1.0 - bounced.a);
     const float3 thrown = bounced.rgb * surface.occlusion;
+    const float3 openBelow =
+        phOpenTo(phOpenToMirror(occlusion, NdotV, alphaR), mirrors);
+    const float openAbove = phOpenToMirror(occlusion, coatNdotV, coatAlpha);
+    const float3 openAround = phOpenTo(around, albedo);
     float3 ambient;
+    float3 mirroredAround; // what of that it mirrors
     if (phHasEnvironment())
     {
         float3 irradiance = phLightAround(N);
@@ -534,30 +566,40 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
 
         const float3 diffuseIBL = scatters * irradiance;
 #ifdef PH_SURFACE_SUBSURFACE
-        phGiven += passes * coatScattered * (irradiance * around + thrown) *
+        phGiven += passes * coatScattered *
+                   (irradiance * phOpenTo(around, surface.subsurfaceColor) + thrown) *
                    coatAttenuation * underFuzz;
 #endif
 
-        ambient = (diffuseIBL * around + specularIBL * occlusion) * coatAttenuation;
+        ambient = (diffuseIBL * openAround + specularIBL * openBelow) * coatAttenuation;
+        mirroredAround = specularIBL * openBelow * coatAttenuation;
         if (coatWeight > 0.0)
-            ambient += phMirroredAround(worldPos, reflect(-V, coatN),
-                                        coatRoughness) *
-                       (coatMirrors * occlusion * (1.0 - above.a));
+        {
+            const float3 onCoat = phMirroredAround(worldPos, reflect(-V, coatN),
+                                                   coatRoughness) *
+                                  (coatMirrors * openAbove * (1.0 - above.a));
+            ambient += onCoat;
+            mirroredAround += onCoat;
+        }
     }
     else
     {
         ambient = ambientColor.rgb * albedo * coatScattered * coatAttenuation *
-                  (lerp(around, occlusion, metalness) *
+                  (lerp(openAround, openBelow, metalness) *
                    lerp(1.0, surface.specularWeight, metalness));
 #ifdef PH_SURFACE_TRANSMISSION
         ambient *= lerp(1.0 - surface.transmission, 1.0, metalness);
 #elif defined(PH_SURFACE_SUBSURFACE)
         ambient *= lerp(1.0 - surface.subsurface, 1.0, metalness);
-        phGiven += (ambientColor.rgb * around + thrown) * coatScattered *
-                   coatAttenuation * underFuzz;
+        phGiven += (ambientColor.rgb * phOpenTo(around, surface.subsurfaceColor) + thrown) *
+                   coatScattered * coatAttenuation * underFuzz;
 #endif
+        mirroredAround = ambient * metalness;
     }
-    ambient += below.rgb * mirrors * coatMirrored * coatAttenuation + above.rgb * coatMirrors;
+    const float3 mirroredHere =
+        below.rgb * mirrors * coatMirrored * coatAttenuation + above.rgb * coatMirrors;
+    ambient += mirroredHere;
+    phShine = (mirroredLo + mirroredAround + mirroredHere) * underFuzz;
     ambient += thrown * scatters * coatAttenuation;
 #ifdef PH_SURFACE_TRANSMISSION
     // Through the coat of this side alone.

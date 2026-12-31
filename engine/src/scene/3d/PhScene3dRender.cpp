@@ -1166,6 +1166,10 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   }
   PhFrameLighting lighting;
   lighting.ambient = _impl->ambientLight;
+  if (const auto &occlusion = _impl->frameEffects.ambientOcclusion)
+    lighting.occludesByMaterial = occlusion->byMaterial;
+  if (const auto &highlights = _impl->frameEffects.highlights)
+    lighting.steadiesHighlights = highlights->strength;
   // Bound whenever the atlas holds anything, not only when a light casts: the
   // projectors read their occlusion out of the same texture.
   _impl->lightMaps.applyTo(lighting);

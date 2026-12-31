@@ -1308,7 +1308,8 @@ std::string PhShaderWriter::assemble(const Shader &shader,
     code += lightRegisters(textures + shader.reads.behind());
   if (!layer)
     code += std::format("#define PH_FOG_REG b{}\n#define PH_FOG_SPACE space3\n"
-                        "#include \"fog.hlsli\"\n",
+                        "#include \"fog.hlsli\"\n"
+                        "#include \"blended.hlsli\"\n",
                         lit ? 2 : 1);
   code += materialBlock("b0, space3");
   const size_t histories = shader.reads.histories.size();
@@ -1363,8 +1364,13 @@ std::string PhShaderWriter::assemble(const Shader &shader,
   // What goes on from frame to frame is checked: a number that is none would
   // stay, and spread.
   const bool kept = pass && pass->kept;
-  code += kept ? "float4 phDrawn(PhGraphInput input)\n{\n"
-               : "float4 main(PhGraphInput input) : SV_Target\n{\n";
+  if (kept)
+    code += "float4 phDrawn(PhGraphInput input)\n{\n";
+  else if (layer)
+    code += "float4 main(PhGraphInput input) : SV_Target\n{\n";
+  else
+    code += "float4 main(PhGraphInput input, out uint phCovered : SV_Coverage)"
+            " : SV_Target\n{\n    phCovered = 0xffffffffu;\n";
   if (lit)
     code += "    if (phTextures.w != 0)\n        return phGraphDeclared();\n";
   code += "    PhGraphPoint at = phGraphPoint(input);\n";

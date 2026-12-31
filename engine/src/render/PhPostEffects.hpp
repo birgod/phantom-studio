@@ -114,6 +114,15 @@ struct PhAmbientOcclusionSettings {
   // How much of it the lamps' light is kept out by too, 0..1. Strictly none:
   // they have shadows. Some makes up for those that do not, or are coarse.
   float directLight = 0.25f;
+  // It goes by what a surface is like, and so does the material's own
+  // occlusion: light walls throw light on into a crease, and what is smooth
+  // mirrors past what closes it.
+  bool byMaterial = false;
+};
+
+// Highlights that do not come and go where a surface bends within a pixel.
+struct PhSpecularAntialiasSettings {
+  float strength = 1.0f; // 0..1
 };
 
 // What is done to a scene's picture beside drawing it. One left out costs
@@ -125,6 +134,7 @@ struct PhPostEffects {
   std::optional<PhScreenReflectionsSettings> reflections;
   std::optional<PhBouncedLightSettings> bounces;
   std::optional<PhTemporalAntialiasSettings> temporal;
+  std::optional<PhSpecularAntialiasSettings> highlights;
   std::optional<PhDepthOfFieldSettings> depthOfField;
   std::optional<PhMotionBlurSettings> motionBlur;
   std::optional<PhBloomSettings> bloom;

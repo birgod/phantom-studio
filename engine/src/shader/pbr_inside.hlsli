@@ -4,7 +4,7 @@
 // What a PBR surface that light goes into comes to: with
 // PH_SURFACE_TRANSMISSION the light comes through from behind, with
 // PH_SURFACE_SUBSURFACE it comes out again beside. Include pbr_surface.hlsli,
-// fog.hlsli and transmission.hlsli or subsurface.hlsli before.
+// fog.hlsli, blended.hlsli and transmission.hlsli or subsurface.hlsli before.
 
 #ifdef PH_SURFACE_TRANSMISSION
 // Lets surface.transmission of the light through; surface.behind is filled in
@@ -41,8 +41,11 @@ float4 phShadeThrough(PhPbrSurface surface, PhSpotView view, bool isThere,
     const float4 drawn = float4(shaded, 1.0 - through * (1.0 - behind.a));
     if (opacity >= 1.0 || !isThere)
         return drawn;
-    return lerp(phWideBehind(saturate(phSpotOf(view, worldPos).xy), 0.0), drawn,
-                saturate(opacity));
+    float4 fades = lerp(phWideBehind(saturate(phSpotOf(view, worldPos).xy), 0.0), drawn,
+                        saturate(opacity));
+    if (phLaid() == PH_LAID_MIRRORS)
+        fades.rgb += phShine * ((1.0 - cover) * (1.0 - saturate(opacity)));
+    return fades;
 }
 #endif
 
@@ -68,7 +71,7 @@ float4 phShadeScattering(PhPbrSurface surface, PhSpotView view, bool isThere,
             phGiven = phScattered(view, worldPos, phGiven, phScatterLength(color, radius));
         light += phGiven * color * inside;
     }
-    return float4(phFogged(light, worldPos), alpha);
+    return phBlended(phFogged(light, worldPos), phShine, worldPos, alpha);
 }
 #endif
 

@@ -66,6 +66,9 @@ struct PhMaterialRenderContext {
   // The light that what scatters it gets, in this view, from the corner of the
   // texture on (PhRender3dContext::given). Null where nobody drew it.
   PhGpuTexture *given = nullptr;
+  // Which of its turns a material is drawn for (PhMaterial3dResource::turns);
+  // -1 for all that it shows at once.
+  int turn = -1;
 
   // Which side of a triangle is outside, as facing.hlsli takes it.
   PH_API float facing() const;
@@ -98,6 +101,20 @@ public:
   // caller must skip the draw to avoid issuing it with no pipeline bound.
   virtual bool bind(PhGpuCommandBuffer &cb,
                     const PhMaterialRenderContext &ctx) = 0;
+
+  // How many times what is drawn with it is drawn for one picture, each time
+  // with PhMaterialRenderContext::turn one more: its far side and then its near
+  // one, say. Which is what eachTurn does.
+  virtual int turns(const PhMaterialRenderContext & /*ctx*/) const { return 1; }
+  template <typename Draw>
+  void eachTurn(PhMaterialRenderContext &ctx, const Draw &draw) const {
+    const int count = turns(ctx);
+    for (int turn = 0; turn < count; ++turn) {
+      ctx.turn = count > 1 ? turn : -1;
+      draw();
+    }
+    ctx.turn = -1;
+  }
 
   // Called per-primitive: rebind only per-primitive resources (e.g. base color
   // texture)

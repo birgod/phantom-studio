@@ -247,6 +247,11 @@ struct PhFrameLighting {
   // How much of their light what is in the way of them keeps from it.
   float shadowStrength = 1.0f;
   PhColor ambient = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+  // Of the light from all round, how much gets into a crease goes by what the
+  // surface is like (PhAmbientOcclusionSettings::byMaterial).
+  bool occludesByMaterial = false;
+  // PhSpecularAntialiasSettings::strength.
+  float steadiesHighlights = 0.0f;
   // The scene environment, when one is present and resident. Owned by the
   // component; borrowed for the length of the frame. Null means the flat
   // `ambient` is all the indirect light there is.
@@ -282,13 +287,14 @@ static_assert(PhFrameLighting::MaxLights == sizeof(PhLightMask) * 8);
 // material, so the layout and the shader stay in one correspondence. The lights
 // themselves are in PhFrameLighting::lightBuffer.
 struct PhLightUniformBlock {
-  float ambient[4];
+  float ambient[4]; // w = 1 PhFrameLighting::occludesByMaterial
   // x = lights in the buffer, y = words of a mask that say something of them,
   // z = where in the buffer the grid's masks are, in bytes, w = 1 with a grid
   int32_t count[4];
   // x=lightingIntensity, y=rotation (radians), z=reflection mip count,
   // w=1 when an environment is bound
   float environment[4];
+  // w = PhFrameLighting::steadiesHighlights, as a variance
   float environmentTint[4];
   // x = one atlas texel in uv, y = PhFrameLighting::shadowStrength,
   // z = 1 + PhOcclusionRenderData::contactLight

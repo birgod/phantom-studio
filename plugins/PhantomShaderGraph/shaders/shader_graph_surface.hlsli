@@ -544,8 +544,8 @@ float4 phGraphThrough(PhGraphPoint at, PhPbrSurface surface, float3 color,
     {
         surface.transmission = 0.0;
         surface.behind = 0.0;
-        return float4(phFogged(phShadePbr(surface, at.drawn, at.view), at.drawn),
-                      alpha);
+        const float3 seen = phFogged(phShadePbr(surface, at.drawn, at.view), at.drawn);
+        return phBlended(seen, phShine, at.drawn, alpha);
     }
     const bool isThere =
         phSpots[3].w > 0.5 && phView[3].w > 0.5 && phView[4].w > 0.5;

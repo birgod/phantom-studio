@@ -10,11 +10,13 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhAmbientOcclusionComponent3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhEnvironmentComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhSpecularAntialiasComponent3d.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -1053,4 +1055,120 @@ TEST_F(PhPbrLobesRender, ACoatTintsWhatIsBelowIt) {
   const float ways = 0.5f * (1.1459f + 1.0f);
   EXPECT_NEAR((below.b - shine.b) / (over.b - shine.b), std::pow(tint.b, ways),
               0.03f);
+}
+
+// Something small and smooth, in a lamp's light that moves: its highlight falls
+// between the pixels and is there again, unless it is steadied. What is flat is
+// as it was.
+TEST_F(PhPbrLobesRender, ASmallHighlightDoesNotComeAndGo) {
+  const auto spread = [](bool steady) {
+    float most = 0.0f, least = 1e9f;
+    for (int step = 0; step < 12; ++step) {
+      Stage stage(PhPrimitiveMesh3d::makeSphereGeometry(0.25f, 96, 64),
+                  metal(0.12f, 0.0f));
+      const float turn = 0.5f + 0.02f * static_cast<float>(step);
+      stage
+          .lamp(Type::Directional,
+                {10.0f * std::sin(turn), 10.0f * std::cos(turn), 0.0f})
+          ->setIntensity(0.05f);
+      if (steady)
+        stage.add("Steady")->addComponent(
+            std::make_shared<PhSpecularAntialiasComponent3d>());
+      const Seen seen = stage.render();
+      if (!seen)
+        return -1.0f;
+      float bright = 0.0f;
+      for (const PhColor &pixel : seen.pixels)
+        bright = std::max(bright, pixel.g);
+      most = std::max(most, bright);
+      least = std::min(least, bright);
+    }
+    EXPECT_GT(least, 0.0f);
+    return most / std::max(least, 1e-4f);
+  };
+  const float loose = spread(false);
+  if (loose < 0.0f)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const float steady = spread(true);
+  EXPECT_GT(loose, 1.5f);
+  EXPECT_LT(steady, 1.0f + (loose - 1.0f) * 0.5f);
+
+  const auto flat = [](bool isSteadied) {
+    Stage stage(sheet(), metal(0.2f, 0.0f));
+    stage.lamp(Type::Directional, {0.0f, 10.0f, 0.0f})->setIntensity(0.05f);
+    if (isSteadied)
+      stage.add("Steady")->addComponent(
+          std::make_shared<PhSpecularAntialiasComponent3d>());
+    return stage.render();
+  };
+  expectSame(flat(true), flat(false), 0, kSize);
+}
+
+// Where half of the light from all round gets in: what is mirrored goes by how
+// smooth the surface is and what is scattered by its colour, once that is asked
+// for.
+TEST_F(PhPbrLobesRender, OcclusionGoesByTheMaterial) {
+  constexpr float kOpen = 0.5f;
+  const auto share = [](std::shared_ptr<PhPbrMaterial3dResource> material,
+                        bool byMaterial) {
+    const auto look = [&](float open) {
+      material->setGeometryOcclusion(open);
+      Stage stage(sheet(), material);
+      stage.surround(0.6f, 64, 0.6f);
+      auto occlusion = std::make_shared<PhAmbientOcclusionComponent3d>();
+      occlusion->setByMaterial(byMaterial);
+      stage.add("Occlusion")->addComponent(occlusion);
+      const Seen seen = stage.render();
+      return seen ? seen(kMiddle, kMiddle).g : -1.0f;
+    };
+    const float whole = look(1.0f);
+    return whole < 0.0f ? -1.0f : look(kOpen) / std::max(whole, 1e-4f);
+  };
+  // Jimenez's, and Lagarde's seen head on.
+  const auto lighter = [](float open, float color) {
+    const float a = 2.0404f * color - 0.3324f;
+    const float b = -4.7951f * color + 0.6417f;
+    const float c = 2.7552f * color + 0.6903f;
+    return std::max(open, ((open * a + b) * open + c) * open);
+  };
+  const auto mirrored = [](float open, float roughness) {
+    return std::pow(1.0f + open,
+                    std::exp2(-16.0f * roughness * roughness - 1.0f)) -
+           1.0f + open;
+  };
+  const auto matt = [](float color) {
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(PhColor(color, color, color, 1.0f));
+    material->setSpecularWeight(0.0f);
+    return material;
+  };
+  if (share(matt(0.8f), false) < 0.0f)
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_NEAR(share(matt(0.8f), false), kOpen, 0.01f);
+  EXPECT_NEAR(share(matt(0.8f), true), lighter(kOpen, 0.8f), 0.02f);
+  EXPECT_NEAR(share(matt(0.1f), true), lighter(kOpen, 0.1f), 0.02f);
+  // Rough metal sends a little less back than it does head on.
+  for (const float roughness : {0.1f, 0.4f, 0.9f}) {
+    EXPECT_NEAR(share(metal(roughness, 0.0f), false), kOpen, 0.01f);
+    EXPECT_NEAR(share(metal(roughness, 0.0f), true),
+                lighter(mirrored(kOpen, roughness), 0.8f), 0.04f)
+        << roughness;
+  }
+
+  // At a slant into a deep crease it is dark, and not black.
+  const auto edge = [](float open) {
+    auto material = metal(0.1f, 0.0f);
+    material->setGeometryOcclusion(open);
+    Stage stage(ball(), material);
+    stage.surround(0.6f, 64, 0.6f);
+    auto occlusion = std::make_shared<PhAmbientOcclusionComponent3d>();
+    occlusion->setByMaterial(true);
+    stage.add("Occlusion")->addComponent(occlusion);
+    const Seen seen = stage.render();
+    // It ends 39 pixels from the middle.
+    return seen.side(38);
+  };
+  const float whole = edge(1.0f);
+  EXPECT_GT(edge(0.3f), 0.05f * whole);
+  EXPECT_LT(edge(0.3f), 0.5f * whole);
 }

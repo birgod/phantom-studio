@@ -61,6 +61,7 @@ public:
 protected:
   std::optional<ShadowCutout> alphaSource() const override;
   const char *fragmentShaderName() const override { return "surface_lit"; }
+  bool endsBlended() const override { return true; }
   // 3 material maps, the two atlases and the view's occlusion.
   uint32_t fragmentSamplerCount() const override { return 6; }
   bool usesLighting() const override { return true; }

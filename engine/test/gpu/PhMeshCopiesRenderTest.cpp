@@ -2484,3 +2484,36 @@ TEST_F(PhMeshCopiesRender, AnEffectorGrowsAlongAnAxisAndByItsCurve) {
       PhVector3f(0.0f, std::numbers::pi_v<float> / 2.0f, 0.0f)));
   expect("turned ", 2.0f, softly);
 }
+
+// Side by side, where no copy is before another: each as a node that is drawn
+// twice.
+TEST_F(PhMeshCopiesRender, SeenThroughTheyLieOverThemselvesAsNodesDo) {
+  using Faces = PhSurfaceMaterial3dResource::TransparentFaces;
+  PhImage all;
+  for (const Faces faces : {Faces::All, Faces::Nearest, Faces::BackThenFront}) {
+    auto material = pbr({0.9f, 0.3f, 0.2f, 0.5f});
+    material->setTransparent(true);
+    material->setTransparentFaces(faces);
+    const auto mesh = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeTorusGeometry(0.4f, 0.15f, 32, 16));
+    Stage nodes, copied;
+    for (auto *each : {&nodes, &copied})
+      each->node->transform().setPosition({0.0f, 1.0f, 0.0f});
+    for (int x = 0; x < 3; ++x)
+      nodes.show(mesh, material, nodes.node)
+          ->transform()
+          .setPosition({1.4f * static_cast<float>(x - 1), 0.0f, 0.0f});
+    copied.copy(mesh, {material});
+    copied.set(&S::gridCount, PhVector3i(3, 1, 1));
+    copied.set(&S::spacing, PhVector3f(1.4f, 1.0f, 1.0f));
+    PhImage expected = nodes.render();
+    if (!expected.isValid())
+      GTEST_SKIP() << "offscreen render unavailable";
+    expectSame(expected, copied.render(),
+               std::to_string(static_cast<int>(faces)));
+    if (faces == Faces::All)
+      all = std::move(expected);
+    else
+      EXPECT_GT(differing(all, expected), kEdges);
+  }
+}

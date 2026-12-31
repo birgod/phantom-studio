@@ -87,6 +87,7 @@ protected:
   void beginDraw() override;
   bool takesSecondTexCoords() const override;
   const char *fragmentShaderName() const override;
+  bool endsBlended() const override { return true; }
   const char *vertexShaderName() const override;
   bool movesVertices() const override;
   uint32_t vertexUniformBufferCount() const override;

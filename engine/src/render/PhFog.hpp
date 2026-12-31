@@ -35,7 +35,9 @@ struct PhFogSettings {
   float shaftDistance = 50.0f; // how far off they are seen
 };
 
-// Must match FogBlock in shader/fog.hlsli. All zero is no fog.
+// Must match FogBlock in shader/fog.hlsli. All zero is no fog. The last of
+// `shape` and of `ahead` are for a surface to say how it is laid
+// (shader/blended.hlsli).
 struct PhFogUniform {
   float light[4] = {};
   float shape[4] = {};

@@ -76,7 +76,9 @@ void phDrawPlacedMesh(
   commands.bindVertexBuffer(0, *vertices, 0);
   commands.bindIndexBuffer(*indices, 0, false);
   for (const Draw &draw : draws)
-    if (draw.material->bindPlaced(commands, drawn, placed))
-      commands.drawIndexed(draw.indexCount, placed.count, draw.firstIndex,
-                           draw.vertexOffset, 0);
+    draw.material->eachTurn(drawn, [&] {
+      if (draw.material->bindPlaced(commands, drawn, placed))
+        commands.drawIndexed(draw.indexCount, placed.count, draw.firstIndex,
+                             draw.vertexOffset, 0);
+    });
 }

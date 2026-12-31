@@ -5205,9 +5205,13 @@ type Resource.StructuredLightResource : ProcedureResource
 type Resource.SurfaceMaterial3dResource : Material3dResource [abstract]
   property additive: bool
   property alphaCutoff: float
+  property blendMode: SurfaceBlendMode
   property doubleSided: bool
+  property opacityAffectsSpecular: bool
+  property smoothCutout: bool
   property translucentShadow: bool
   property transparent: bool
+  property transparentFaces: SurfaceTransparentFaces
 type Resource.SvgResource : Resource
   constructor()
   property shapeCount: int [readonly]
@@ -5994,6 +5998,7 @@ type Scene3d.ActuatorComponent3d : Component3d
   property twistEdge: int
 type Scene3d.AmbientOcclusionComponent3d : PostEffect3d
   constructor()
+  property byMaterial: bool
   property directLight: float
   property intensity: float
   property radius: float [m]
@@ -7224,6 +7229,9 @@ type Scene3d.SolidComponent3d : Component3d
   property textures: List<Ref<TextureResource>>
   property tolerance: float [m]
   property values: Variant
+type Scene3d.SpecularAntialiasComponent3d : PostEffect3d
+  constructor()
+  property strength: float
 type Scene3d.SplineComponent3d : Component3d
   constructor()
   property closed: bool
@@ -8812,6 +8820,8 @@ enum SplineInterpolation: Linear=0 Bezier=1 CatmullRom=2 Monotone=3
 enum SpritePlayMode: Loop=0 Once=1 BackAndForth=2
 enum SqlAccess: Read=0 Write=1
 enum StereoLayout: None=0 SideBySide=1 OverUnder=2 LeftEye=3 RightEye=4 Anaglyph=5 Checkerboard=6
+enum SurfaceBlendMode: Normal=0 Multiply=1 Screen=2
+enum SurfaceTransparentFaces: All=0 Nearest=1 BackThenFront=2
 enum TableBetween: Step=0 Linear=1 Smooth=2
 enum TableEdit: SetValue=0 SetRow=1 AddRow=2 RemoveRow=3 Clear=4 Reset=5 SetColumn=6
 enum TableKeep: Last=0 Mean=1 Loudest=2

@@ -136,10 +136,7 @@ std::shared_ptr<PhVrmMToonMaterial3dResource>
 PhVrmMToonMaterial3dResource::copy() const {
   auto out = std::make_shared<PhVrmMToonMaterial3dResource>();
   out->setName(name());
-  out->setDoubleSided(doubleSided());
-  out->setTransparent(transparent());
-  out->setAdditive(additive());
-  out->setAlphaCutoff(alphaCutoff());
+  out->takeSurface(*this);
   out->setRenderOrder(renderOrder());
   out->setTransparentWithZWrite(_transparentWithZWrite);
   out->edit([&](Parameters &p) { p = _parameters; }, nullptr);

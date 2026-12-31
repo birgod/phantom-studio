@@ -14,6 +14,8 @@ public:
   float intensity() const { return _settings.intensity; }
   void setDirectLight(float share);
   float directLight() const { return _settings.directLight; }
+  void setByMaterial(bool v);
+  bool byMaterial() const { return _settings.byMaterial; }
 
   void addTo(PhPostEffects &effects) const override;
 

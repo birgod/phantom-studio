@@ -171,10 +171,7 @@ PhVariant PhGraphMaterial3dResource::parameters() const {
 bool PhGraphMaterial3dResource::drawAs(const PhGraphMaterial3dResource &other,
                                        const PhVariant &values) {
   setRenderOrder(other.renderOrder());
-  setDoubleSided(other.doubleSided());
-  setTransparent(other.transparent());
-  setAdditive(other.additive());
-  setAlphaCutoff(other.alphaCutoff());
+  takeSurface(other);
   using Members = std::map<std::string, PhVariant>;
   auto like = other._impl->inputs.given();
   const bool isAnother = _impl->like != like;
@@ -300,7 +297,7 @@ void PhGraphMaterial3dResource::bindParameters(
     const bool isKnown = ctx.spotRows(rows);
     rows[3][0] = givenSampler ? 1.0f : 0.0f;
     rows[3][1] = transparent() ? 1.0f : 0.0f;
-    rows[3][2] = additive() ? 0.0f : 1.0f;
+    rows[3][2] = coversWhatIsBehind() ? 1.0f : 0.0f;
     rows[3][3] = isKnown ? 1.0f : 0.0f;
     append(rows);
   }
@@ -376,7 +373,7 @@ PhGraphMaterial3dResource::cutoutShader(double time) const {
 
 std::unique_ptr<const PhCutoutShader>
 PhGraphMaterial3dResource::shareShader(double time, const ShareOf &of) const {
-  const bool isWhole = !transparent() && !additive();
+  const bool isWhole = !transparent() && coversWhatIsBehind();
   if (!isTransparent() || (isWhole && alphaCutoff() <= 0.0f))
     return nullptr;
   auto shader = opacityShader(time);
@@ -431,9 +428,9 @@ bool PhGraphMaterial3dResource::staysOnMesh() const {
   return program && !program->offset;
 }
 
-// What only adds its light has nothing to replace.
+// What only changes the light behind has nothing to replace.
 bool PhGraphMaterial3dResource::replacesWhatIsBehind() const {
-  if (additive())
+  if (!coversWhatIsBehind())
     return false;
   const auto program = _impl->inputs.given()->program();
   return program && program->transmits;

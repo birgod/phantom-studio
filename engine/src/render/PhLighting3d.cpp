@@ -19,7 +19,10 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
   out.ambient[0] = lighting->ambient.r;
   out.ambient[1] = lighting->ambient.g;
   out.ambient[2] = lighting->ambient.b;
-  out.ambient[3] = 1.0f;
+  out.ambient[3] = lighting->occludesByMaterial ? 1.0f : 0.0f;
+  // A pixel's filter half a pixel wide, squared (phSteady).
+  out.environmentTint[3] =
+      0.25f * std::clamp(lighting->steadiesHighlights, 0.0f, 1.0f);
 
   if (const auto *env = lighting->environment) {
     out.environment[0] = env->lightingIntensity;
@@ -29,7 +32,6 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
     out.environmentTint[0] = env->tint.r * env->intensity;
     out.environmentTint[1] = env->tint.g * env->intensity;
     out.environmentTint[2] = env->tint.b * env->intensity;
-    out.environmentTint[3] = 1.0f;
     if (env->isRoom) {
       for (int row = 0; row < 3; ++row)
         for (int column = 0; column < 4; ++column)

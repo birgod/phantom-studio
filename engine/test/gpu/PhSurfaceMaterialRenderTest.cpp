@@ -12,6 +12,7 @@
 #include <resource/3d/PhSurfaceMaterial3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
+#include <resource/texture/PhRenderTextureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
@@ -22,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -61,6 +63,7 @@ struct SurfaceSceneFixture {
   PhScene3d scene;
   std::shared_ptr<PhMesh3dResource> plane;
   PhMeshRendererComponent3d *renderer = nullptr;
+  PhCameraComponent3d *camera = nullptr;
 
   SurfaceSceneFixture() {
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
@@ -86,13 +89,14 @@ struct SurfaceSceneFixture {
 
     auto *cameraNode =
         scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
-    auto camera = std::make_shared<PhCameraComponent3d>();
-    cameraNode->addComponent(camera);
+    auto eye = std::make_shared<PhCameraComponent3d>();
+    camera = eye.get();
+    cameraNode->addComponent(std::move(eye));
     cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});
     cameraNode->transform().lookAt(PhVector3f::Zero());
     camera->setResolution({512, 512});
     camera->setPerspective(60.0f, 0.1f, 100.0f);
-    scene.setRuntimeCamera(camera.get());
+    scene.setRuntimeCamera(camera);
   }
 
   void use(std::shared_ptr<PhMaterial3dResource> material) {
@@ -907,4 +911,303 @@ TEST_F(PhSurfaceMaterialRender, BlendedMeshesThatShareAMaterialAreLaidInOrder) {
   }
   EXPECT_EQ(differ, 0);
   EXPECT_GT(seen, 500) << "none lies over another";
+}
+
+namespace {
+
+float linear(float shown) { return std::pow(shown, 2.2f); }
+
+// Another of the fixture's planes, a little above it.
+std::shared_ptr<PhMeshRendererComponent3d>
+planeOver(SurfaceSceneFixture &fixture,
+          std::shared_ptr<PhMaterial3dResource> material, float height = 0.1f) {
+  auto *over =
+      fixture.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Over"));
+  over->transform().setPosition({0.0f, height, 0.0f});
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhRef<PhMesh3dResource>(fixture.plane));
+  over->addComponent(std::move(mesh));
+  auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+  renderer->setMaterialAt(0, std::move(material));
+  over->addComponent(renderer);
+  return renderer;
+}
+
+// Two sheets of one mesh, one above the other: the upper one faces up and is of
+// `upper`, and is drawn first; the lower one faces down.
+std::shared_ptr<PhMesh3dResource> twoSheets(const PhColor &upper,
+                                            const PhColor &lower) {
+  std::vector<PhMesh3d::Vertex> vertices;
+  std::vector<uint32_t> indices;
+  const auto sheet = [&](float y, const PhColor &color, bool up) {
+    const auto first = static_cast<uint32_t>(vertices.size());
+    for (const auto &[x, z] : {std::pair(-2.0f, -2.0f), std::pair(2.0f, -2.0f),
+                               std::pair(2.0f, 2.0f), std::pair(-2.0f, 2.0f)})
+      vertices.push_back(
+          {{x, y, z}, {0.0f, up ? 1.0f : -1.0f, 0.0f}, color, {0.0f, 0.0f}});
+    for (const uint32_t i : {0u, 2u, 1u, 0u, 3u, 2u})
+      indices.push_back(first + i);
+    if (!up)
+      for (size_t i = indices.size() - 6; i < indices.size(); i += 3)
+        std::swap(indices[i], indices[i + 1]);
+  };
+  sheet(1.0f, upper, true);
+  sheet(0.5f, lower, false);
+  auto mesh = std::make_shared<PhMesh3d>();
+  const auto bytes = [](const auto &all) {
+    return PhByteArray(reinterpret_cast<const uint8_t *>(all.data()),
+                       all.size() * sizeof(all[0]));
+  };
+  mesh->setVertexData(bytes(vertices), static_cast<uint32_t>(vertices.size()));
+  mesh->setIndexData(bytes(indices), static_cast<uint32_t>(indices.size()));
+  return std::make_shared<PhMesh3dResource>(std::move(mesh));
+}
+
+} // namespace
+
+// Tinted film and what lights up: by the light, not by what is shown of it.
+TEST_F(PhSurfaceMaterialRender, MultipliesOrScreensWhatIsBehind) {
+  using Blend = PhSurfaceMaterial3dResource::BlendMode;
+  const PhColor behind(0.8f, 0.6f, 0.0f, 1.0f), over(0.5f, 1.0f, 0.4f, 1.0f);
+  for (const Blend blend : {Blend::Multiply, Blend::Screen})
+    for (const float opacity : {1.0f, 0.5f, 0.0f}) {
+      SurfaceSceneFixture fixture;
+      auto below = std::make_shared<PhUnlitMaterial3dResource>();
+      below->setBaseColor(behind);
+      fixture.use(below);
+      auto film = std::make_shared<PhUnlitMaterial3dResource>();
+      film->setBaseColor(PhColor(over.r, over.g, over.b, opacity));
+      EXPECT_FALSE(film->isTransparent());
+      film->setBlendMode(blend);
+      EXPECT_TRUE(film->isTransparent());
+      planeOver(fixture, film);
+      PhColor center;
+      if (!renderCenter(fixture.scene, center, PhToneMapping::None))
+        GTEST_SKIP() << "offscreen render unavailable";
+      const auto expected = [&](float a, float b) {
+        a = linear(a);
+        b = linear(b);
+        return blend == Blend::Multiply
+                   ? b * (1.0f + (a - 1.0f) * opacity)
+                   : 1.0f - (1.0f - a * opacity) * (1.0f - b);
+      };
+      EXPECT_NEAR(linear(center.r), expected(over.r, behind.r), 0.015f);
+      EXPECT_NEAR(linear(center.g), expected(over.g, behind.g), 0.015f);
+      EXPECT_NEAR(linear(center.b), expected(over.b, behind.b), 0.015f);
+    }
+}
+
+// A clear pane shows its highlight as a black one does, once that does not
+// fade.
+TEST_F(PhSurfaceMaterialRender, WhatIsMirroredNeedNotFade) {
+  const auto shine = [](std::shared_ptr<PhMaterial3dResource> material) {
+    SurfaceSceneFixture fixture;
+    auto black = std::make_shared<PhUnlitMaterial3dResource>();
+    black->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    fixture.use(black);
+    planeOver(fixture, std::move(material));
+    PhColor center;
+    return renderCenter(fixture.scene, center, PhToneMapping::None)
+               ? linear(center.g)
+               : -1.0f;
+  };
+  const auto pbr = [](float opacity, bool fades, float coat = 0.0f) {
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(PhColor(0.9f, 0.9f, 0.9f, opacity));
+    material->setSpecularRoughness(0.6f);
+    material->setCoatWeight(coat);
+    material->setCoatRoughness(0.5f);
+    material->setTransparent(true);
+    material->setOpacityAffectsSpecular(fades);
+    return material;
+  };
+  const auto dark = [](float coat = 0.0f) {
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    material->setSpecularRoughness(0.6f);
+    material->setCoatWeight(coat);
+    material->setCoatRoughness(0.5f);
+    return material;
+  };
+  const float all = shine(dark());
+  if (all < 0.0f)
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_GT(all, 0.02f);
+  EXPECT_LT(all, 0.9f);
+  EXPECT_NEAR(shine(pbr(0.0f, true)), 0.0f, 0.002f);
+  EXPECT_NEAR(shine(pbr(0.0f, false)), all, 0.01f);
+  EXPECT_NEAR(shine(pbr(0.0f, false, 1.0f)), shine(dark(1.0f)), 0.01f);
+  // Of one that is opaque it makes no difference.
+  EXPECT_NEAR(shine(pbr(1.0f, false)), shine(pbr(1.0f, true)), 0.005f);
+  // Half way, what is below fades by half.
+  const float whole = shine(pbr(1.0f, true));
+  ASSERT_LT(whole, 0.98f);
+  EXPECT_NEAR(shine(pbr(0.5f, false)), all + (whole - all) * 0.5f, 0.02f);
+
+  auto lit = std::make_shared<PhLitMaterial3dResource>();
+  lit->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
+  lit->setSpecular(0.2f);
+  lit->setTransparent(true);
+  EXPECT_NEAR(shine(lit), 0.0f, 0.002f);
+  lit->setOpacityAffectsSpecular(false);
+  EXPECT_GT(shine(lit), 0.05f);
+}
+
+// A mesh that lies over itself: in the order of its triangles, only the
+// nearest, or as it is right.
+TEST_F(PhSurfaceMaterialRender, ATransparentMeshLiesOverItselfAsSaid) {
+  using Faces = PhSurfaceMaterial3dResource::TransparentFaces;
+  const auto look = [](Faces faces, bool doubleSided, bool mirrored = false,
+                       PhShadingMode mode = PhShadingMode::Full) {
+    SurfaceSceneFixture fixture;
+    auto black = std::make_shared<PhUnlitMaterial3dResource>();
+    black->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    fixture.use(black);
+    auto material = std::make_shared<PhUnlitMaterial3dResource>();
+    material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 0.5f));
+    material->setTransparent(true);
+    material->setDoubleSided(doubleSided);
+    material->setTransparentFaces(faces);
+    auto *node =
+        fixture.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Two"));
+    if (mirrored)
+      node->transform().setScale(PhVector3f(-1.0f, 1.0f, 1.0f));
+    auto mesh = std::make_shared<PhMeshComponent3d>();
+    mesh->setMesh(PhRef<PhMesh3dResource>(twoSheets(
+        PhColor(1.0f, 0.0f, 0.0f, 1.0f), PhColor(0.0f, 1.0f, 0.0f, 1.0f))));
+    node->addComponent(std::move(mesh));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, material);
+    node->addComponent(std::move(renderer));
+    PhColor center;
+    if (!renderCenter(fixture.scene, center, PhToneMapping::None, mode))
+      return PhColor(-1.0f, 0.0f, 0.0f, 1.0f);
+    return PhColor(linear(center.r), linear(center.g), 0.0f, 1.0f);
+  };
+  const PhColor asDrawn = look(Faces::All, true);
+  if (asDrawn.r < 0.0f)
+    GTEST_SKIP() << "offscreen render unavailable";
+  // The near sheet first, and the far one over it.
+  EXPECT_NEAR(asDrawn.r, 0.25f, 0.01f);
+  EXPECT_NEAR(asDrawn.g, 0.5f, 0.01f);
+  for (const bool mirrored : {false, true}) {
+    const PhColor right = look(Faces::BackThenFront, true, mirrored);
+    EXPECT_NEAR(right.r, 0.5f, 0.01f) << mirrored;
+    EXPECT_NEAR(right.g, 0.25f, 0.01f) << mirrored;
+    const PhColor nearest = look(Faces::Nearest, true, mirrored);
+    EXPECT_NEAR(nearest.r, 0.5f, 0.01f) << mirrored;
+    EXPECT_NEAR(nearest.g, 0.0f, 0.01f) << mirrored;
+    // One sided, it has no far side.
+    const PhColor side = look(Faces::BackThenFront, false, mirrored);
+    EXPECT_NEAR(side.r, 0.5f, 0.01f) << mirrored;
+    EXPECT_NEAR(side.g, 0.0f, 0.01f) << mirrored;
+  }
+}
+
+// Meshes that share it are each drawn so, and those drawn after are none the
+// wiser.
+TEST_F(PhSurfaceMaterialRender, MeshesDrawnTwiceLeaveTheNextAsItIs) {
+  using Faces = PhSurfaceMaterial3dResource::TransparentFaces;
+  const auto look = [](Faces faces) {
+    SurfaceSceneFixture fixture;
+    auto black = std::make_shared<PhUnlitMaterial3dResource>();
+    black->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    fixture.use(black);
+    auto shared = std::make_shared<PhUnlitMaterial3dResource>();
+    shared->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 0.5f));
+    shared->setTransparent(true);
+    shared->setTransparentFaces(faces);
+    auto last = std::make_shared<PhUnlitMaterial3dResource>();
+    last->setBaseColor(PhColor(0.0f, 1.0f, 0.0f, 0.5f));
+    last->setTransparent(true);
+    last->setRenderOrder(1);
+    planeOver(fixture, shared, 0.1f);
+    planeOver(fixture, shared, 0.2f);
+    planeOver(fixture, last, 0.3f);
+    PhColor center;
+    renderCenter(fixture.scene, center, PhToneMapping::None);
+    return PhColor(linear(center.r), linear(center.g), 0.0f, 1.0f);
+  };
+  const PhColor plain = look(Faces::All);
+  if (plain.g < 0.1f)
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_NEAR(plain.r, 0.375f, 0.01f);
+  EXPECT_NEAR(plain.g, 0.5f, 0.01f);
+  for (const Faces faces : {Faces::Nearest, Faces::BackThenFront}) {
+    const PhColor twice = look(faces);
+    EXPECT_NEAR(twice.r, plain.r, 0.01f);
+    EXPECT_NEAR(twice.g, plain.g, 0.01f);
+  }
+}
+
+// The edge of a cutout that goes across the pixels at a slant: with
+// multisampling it has steps in between, as many as that of a mesh, and is
+// where it was.
+TEST_F(PhSurfaceMaterialRender, ACutoutHasEdgesAsSmoothAsAMesh) {
+  constexpr int kSide = 128;
+  const auto draw = [](bool smooth, PhCameraComponent3d::AntiAliasing samples) {
+    SurfaceSceneFixture fixture;
+    auto image = std::make_shared<PhImage>(64, 64, PhPixelFormat::RGBA8);
+    for (int y = 0; y < 64; ++y)
+      for (int x = 0; x < 64; ++x)
+        image->setPixel(
+            x, y,
+            PhColor(1.0f, 1.0f, 1.0f,
+                    (static_cast<float>(x) + 0.25f * static_cast<float>(y)) /
+                        80.0f));
+    auto texture = std::make_shared<PhImageTextureResource>();
+    texture->setImage(image);
+    texture->prepareGpuResources();
+    auto leaf = std::make_shared<PhUnlitMaterial3dResource>();
+    leaf->setBaseColorMap(PhRef<PhTextureResource>(texture));
+    leaf->setAlphaCutoff(0.5f);
+    leaf->setSmoothCutout(smooth);
+    fixture.use(leaf);
+    auto target = std::make_shared<PhRenderTextureResource>();
+    target->setSize(kSide, kSide);
+    target->setClearColor(kClearColor);
+    auto *camera = fixture.camera;
+    camera->setTargetTexture(PhRef<PhRenderTextureResource>(target));
+    camera->setAntiAliasing(samples);
+    fixture.scene.load();
+    PhColor unused;
+    std::vector<float> seen;
+    if (!renderCenter(fixture.scene, unused))
+      return seen;
+    const auto drawn = target->acquireImage();
+    if (drawn && drawn->isValid())
+      for (int y = 0; y < kSide; ++y)
+        for (int x = 0; x < kSide; ++x)
+          seen.push_back(drawn->getPixel(x, y).g);
+    return seen;
+  };
+  using Samples = PhCameraComponent3d::AntiAliasing;
+  const auto between = [](const std::vector<float> &seen) {
+    const float white = std::ranges::max(seen);
+    return std::ranges::count_if(
+        seen, [&](float g) { return g > 0.05f * white && g < 0.95f * white; });
+  };
+  const auto covered = [](const std::vector<float> &seen) {
+    return std::ranges::count_if(seen, [](float g) { return g > 0.4f; });
+  };
+  const auto hard = draw(false, Samples::MSAA4x);
+  if (hard.empty())
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_GT(covered(hard), kSide * kSide / 4);
+  EXPECT_LT(covered(hard), kSide * kSide * 3 / 4);
+  EXPECT_LE(between(hard), 2);
+  const auto smooth = draw(true, Samples::MSAA4x);
+  EXPECT_GT(between(smooth), kSide / 2);
+  EXPECT_NEAR(covered(smooth), covered(hard), kSide);
+  // It is as bright up to its edge, and nothing shows through it there. Either
+  // end of a row is well inside it.
+  for (const auto &seen : {hard, smooth}) {
+    const size_t row = size_t(kSide) * kSide / 2;
+    EXPECT_LE(std::ranges::max(seen),
+              std::max(seen[row + 4], seen[row + kSide - 5]) + 0.01f);
+  }
+  // Nothing to hold the cutoff against but the pixel.
+  const auto whole = draw(true, Samples::None);
+  EXPECT_LE(between(whole), 2);
+  EXPECT_NEAR(covered(whole), covered(hard), kSide / 4);
 }

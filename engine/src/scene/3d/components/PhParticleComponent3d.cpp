@@ -468,8 +468,10 @@ void PhParticleComponent3d::drawSurface(const PhRender3dContext &context) {
   PhGpuCommandBuffer &commands = context.commandBuffer;
   commands.bindVertexBuffer(0, *surface.vertexBuffer(), 0);
   commands.bindIndexBuffer(*surface.indexBuffer(), 0, false);
-  if (look->bind(commands, drawn))
-    surface.draw(commands, 0, 1);
+  look->eachTurn(drawn, [&] {
+    if (look->bind(commands, drawn))
+      surface.draw(commands, 0, 1);
+  });
 }
 
 void PhParticleComponent3d::drawMeshes(const PhRender3dContext &context) {

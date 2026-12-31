@@ -756,7 +756,7 @@ PhRef<PhTextureResource> PhPbrMaterial3dResource::coatNormalMap() const {
 
 // Light added to what is behind has nothing to show of it.
 bool PhPbrMaterial3dResource::replacesWhatIsBehind() const {
-  return !additive() && _impl->drawn.get()->transmissionWeight > 0.0f;
+  return coversWhatIsBehind() && _impl->drawn.get()->transmissionWeight > 0.0f;
 }
 float PhPbrMaterial3dResource::lightThrough() const {
   const auto drawn = _impl->drawn.get();

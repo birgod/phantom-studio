@@ -34,14 +34,16 @@
 
 cbuffer LightBlock : register(PH_LIGHT_REG, PH_LIGHT_SPACE)
 {
-    float4 ambientColor;                       // rgb=ambient
+    float4 ambientColor;                       // rgb=ambient, w=1 when occlusion goes
+                                               // by what the surface is like
     // x=lights there are, y=words of a mask that say something of them, z=where
     // in sceneLights the grid's masks begin, w=1 with a grid
     int4 lightCount;
     // x=lighting intensity, y=rotation (radians), z=reflection mip count,
     // w=1 when an environment is bound
     float4 environmentParams;
-    float4 environmentTint;                    // rgb=tint * intensity
+    float4 environmentTint;                    // rgb=tint * intensity, w=how much
+                                               // rougher what bends within a pixel is
     float4 shadowParams;                       // x=one atlas texel in uv, y=how dark
                                                // shadows are, z=1 + the light
                                                // that occlusionMap has the
@@ -304,6 +306,38 @@ float4 phBouncedHere(float3 worldPos)
 
 float phLampOcclusion(float open) { return lerp(1.0, open, occlusionParams.w); }
 #endif
+
+// How much of the light from all round there is where `open` of it gets in, with
+// what the walls of a crease of that colour throw on into it: light ones are
+// less dark, and deeper in colour (Jimenez et al., "Practical Realtime
+// Strategies for Accurate Indirect Occlusion", 2016). `open` itself unless the
+// view asks for it.
+float3 phOpenTo(float open, float3 color)
+{
+    if (ambientColor.w < 0.5)
+        return (float3)open;
+    const float3 c = saturate(color);
+    const float3 a = 2.0404 * c - 0.3324;
+    const float3 b = -4.7951 * c + 0.6417;
+    const float3 d = 2.7552 * c + 0.6903;
+    return saturate(max((float3)open, ((open * a + b) * open + d) * open));
+}
+
+// How much of what is all round a surface mirrors where `open` of the light from
+// there gets in. A smooth one looks one way only: head on out past what closes
+// the crease, at a slant into it (Lagarde and de Rousiers, "Moving Frostbite to Physically
+// Based Rendering", 2014). `alpha` is the square of its roughness.
+//
+// That comes to none at all at a slant. But what is mirrored there is what
+// closes the crease, and as much light falls on that: so not less than of a
+// crease in a crease.
+float phOpenToMirror(float open, float NdotV, float alpha)
+{
+    if (ambientColor.w < 0.5)
+        return open;
+    const float seen = pow(max(NdotV + open, 1e-4), exp2(-16.0 * alpha - 1.0)) - 1.0 + open;
+    return clamp(seen, open * open, 1.0);
+}
 
 // Whether the scene has an environment lighting it, as opposed to the flat
 // ambient colour that stands in for one.

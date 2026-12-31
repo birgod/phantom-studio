@@ -18,11 +18,11 @@ cbuffer FogBlock : register(PH_FOG_REG, PH_FOG_SPACE)
     // rgb: its light, linear; w: how thick it is, a metre. 0 is none.
     float4 fogLight;
     // x: the height it is even up to; y: how fast it thins above, a metre;
-    // z: how far from the eye it begins.
+    // z: how far from the eye it begins; w: blended.hlsli's.
     float4 fogShape;
     // xyz: where the eye is; w: 1 where the view has no perspective.
     float4 fogEye;
-    float4 fogAhead; // xyz: the way the view looks
+    float4 fogAhead; // xyz: the way the view looks; w: blended.hlsli's
 };
 
 // Of the thickness below: at a height above where it begins to thin.

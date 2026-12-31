@@ -29,6 +29,13 @@ void PhAmbientOcclusionComponent3d::setDirectLight(float share) {
   notifyPropertyChanged("directLight");
 }
 
+void PhAmbientOcclusionComponent3d::setByMaterial(bool v) {
+  if (_settings.byMaterial == v)
+    return;
+  _settings.byMaterial = v;
+  notifyPropertyChanged("byMaterial");
+}
+
 void PhAmbientOcclusionComponent3d::addTo(PhPostEffects &effects) const {
   if (!effects.ambientOcclusion && _settings.intensity > 0.0f)
     effects.ambientOcclusion = _settings;
@@ -68,5 +75,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Widget, "slider")
       .meta(PhMeta::Description,
             "How much of it darkens the light of the scene's lamps too: 0 "
-            "leaves that to their shadows.");
+            "leaves that to their shadows.")
+      .property("byMaterial", &PhAmbientOcclusionComponent3d::byMaterial,
+                &PhAmbientOcclusionComponent3d::setByMaterial)
+      .meta(PhMeta::Description,
+            "Goes by what a surface is like: in light corners light is thrown "
+            "on, and they are less dark and deeper in colour; smooth things "
+            "mirror past what closes a corner. Holds for the occlusion maps of "
+            "the materials, too. Off, all are as dark.");
 }

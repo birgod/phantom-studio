@@ -129,6 +129,7 @@ public:
   static constexpr uint32_t kEnvironmentSlot = 8;
 
 protected:
+  bool endsBlended() const override { return true; }
   const char *fragmentShaderName() const override {
     return "plugin://VRM/shaders/mtoon";
   }
@@ -169,6 +170,7 @@ public:
             const PhMaterialRenderContext &ctx) override;
 
 protected:
+  bool endsBlended() const override { return true; }
   const char *fragmentShaderName() const override {
     return "plugin://VRM/shaders/mtoon_outline";
   }

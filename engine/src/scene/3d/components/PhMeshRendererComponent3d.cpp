@@ -683,18 +683,24 @@ bool PhMeshRenderBatch3d::drawNow(const PhPlacedMesh3d &placed,
                             false};
     context.commandBuffer.bindVertexBuffer(0, *vertices, 0);
     context.commandBuffer.bindIndexBuffer(*indices, 0, false);
-    if (_impl->bound == asked)
-      material->bindNext(context.commandBuffer, materialContext);
-    else if (material->bind(context.commandBuffer, materialContext))
-      _impl->bound = asked;
-    else
-      _impl->bound.reset();
-    if (_impl->bound)
-      piece.cut.each(0, part->firstIndex, part->indexCount,
-                     [&](uint32_t first, uint32_t count) {
-                       context.commandBuffer.drawIndexed(count, 1, first,
-                                                         part->vertexOffset, 0);
-                     });
+    material->eachTurn(materialContext, [&] {
+      const bool isWhole = materialContext.turn < 0;
+      if (isWhole && _impl->bound == asked)
+        material->bindNext(context.commandBuffer, materialContext);
+      else if (material->bind(context.commandBuffer, materialContext))
+        _impl->bound = asked;
+      else
+        _impl->bound.reset();
+      if (_impl->bound)
+        piece.cut.each(0, part->firstIndex, part->indexCount,
+                       [&](uint32_t first, uint32_t count) {
+                         context.commandBuffer.drawIndexed(
+                             count, 1, first, part->vertexOffset, 0);
+                       });
+      // The next is not drawn as this turn is.
+      if (!isWhole)
+        _impl->bound.reset();
+    });
   });
   return true;
 }
@@ -941,8 +947,11 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
     pieces.each([&](const PhMesh3dResource::Piece &piece) {
       // Skip the draw when the pipeline is not ready, else SDL_GPU asserts on
       // an indexed draw with no pipeline bound.
-      if (bindPiece(piece) && draw.material->bind(commandBuffer, ctx))
-        drawPiece(piece, draw.subMesh);
+      if (bindPiece(piece))
+        draw.material->eachTurn(ctx, [&] {
+          if (draw.material->bind(commandBuffer, ctx))
+            drawPiece(piece, draw.subMesh);
+        });
     });
 
   // Projector overlays composite onto the opaque surfaces only; a translucent
