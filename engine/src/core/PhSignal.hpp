@@ -42,15 +42,21 @@ public:
   }
 
   void notify(const Event &event) {
+    // Nearly always there is one, or none.
+    Callback first;
     std::vector<Callback> callbacks;
     {
       std::lock_guard lock(_mutex);
-      callbacks.reserve(_callbacks.size());
-      for (const auto &[_, callback] : _callbacks) {
-        callbacks.push_back(callback);
-      }
+      if (_callbacks.empty())
+        return;
+      auto next = _callbacks.begin();
+      first = next->second;
+      callbacks.reserve(_callbacks.size() - 1);
+      while (++next != _callbacks.end())
+        callbacks.push_back(next->second);
     }
 
+    first(event);
     for (const auto &callback : callbacks) {
       callback(event);
     }

@@ -143,7 +143,9 @@ public:
   const void *affinity() const;
 
 protected:
-  void notifyPropertyChanged(std::string_view property = {});
+  // `above` is what comes before it in the path.
+  void notifyPropertyChanged(std::string_view property = {},
+                             std::string_view above = {});
   // For who asks which objects changed (PhObjectChanges), where it is no
   // property that did.
   void noteChange() const;

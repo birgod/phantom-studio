@@ -102,6 +102,7 @@ void PhObject::setId(std::string id) {
     cell->setId(id);
   _impl->self->setId(std::move(id));
   PhObjectRegistry::add(_impl->self);
+  PhObjectRegistry::noteRename();
   notifyPropertyChanged("id");
 }
 
@@ -243,12 +244,19 @@ PhSignal<PhPropertyChangeEvent> &PhObject::propertyChanged() {
   return _impl->propertyChanged;
 }
 
-void PhObject::notifyPropertyChanged(std::string_view property) {
+void PhObject::notifyPropertyChanged(std::string_view property,
+                                     std::string_view above) {
+  const uint64_t revision =
+      _impl->revision.fetch_add(1, std::memory_order_acq_rel) + 1;
+  noteChange();
+  // Thousands of nodes move each step, and hardly anyone listens.
+  if (_impl->propertyChanged.empty())
+    return;
   PhPropertyChangeEvent event;
   event.object = this;
-  event.propertyPath = std::string(property);
-  event.revision = _impl->revision.fetch_add(1, std::memory_order_acq_rel) + 1;
-  noteChange();
+  event.propertyPath.reserve(above.size() + property.size());
+  event.propertyPath.append(above).append(property);
+  event.revision = revision;
   _impl->propertyChanged.notify(event);
 }
 

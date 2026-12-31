@@ -33,6 +33,8 @@
 #include "scene/2d/PhScene2dRenderer.hpp"
 #include "scene/2d/components/PhCameraComponent2d.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhPhysicsReader3d.hpp"
+#include "scene/3d/PhPhysicsWriter3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhScene3dArchive.hpp"
 #include "scene/3d/PhScene3dRenderer.hpp"
@@ -40,9 +42,7 @@
 #include "scene/3d/components/PhPanoramicCameraComponent3d.hpp"
 #include "scene/3d/components/PhProjectorComponent3d.hpp"
 #include "scene/3d/components/PhUvCameraComponent3d.hpp"
-#include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
 #include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
-#include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
 #include "scene/PhAnimationPreview.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhPointerRouting.hpp"
@@ -472,6 +472,9 @@ struct PhSceneRuntime::Impl {
   PhTreeRoster transports;
   // One live solver per PhPhysicsWorldComponent3d, keyed by its object id.
   struct PhysicsWorldState {
+    // What the world is told, and who puts back what it says.
+    PhPhysicsReader3d reader;
+    PhPhysicsWriter3d writer;
     std::unique_ptr<PhPhysicsWorld> world;
     std::string backendName;
     // In-flight physics step (sync+step+writeBack, which touch only the world).
@@ -554,73 +557,6 @@ struct PhSceneRuntime::Impl {
   // Where each of the last steps' GPU work ends, oldest first: what a step
   // waits on before it submits more (see stepRuntime).
   std::deque<std::unique_ptr<PhGpuFence>> stepFences;
-
-  // Fixed-timestep interpolation: the last two world poses per dynamic body, so
-  // a rendered frame shows a smooth blend between physics steps instead of the
-  // raw stepped (and, under load, sub-rate) state. Keyed by node id; only
-  // bodies the physics writes back (dynamic ones) appear here, so writing the
-  // interpolated pose back to the node never feeds into the solver.
-  struct StepInterp {
-    double prevSimTime = 0.0;
-    double currSimTime = 0.0;
-    double presentationSimTime = 0.0;
-    double playbackRate = 0.0;
-    uint64_t lastSampleTick = 0;
-    uint64_t lastRenderTick = 0;
-    bool hasPrev = false;
-
-    // Another result, unless it is no newer; true for the first.
-    enum class Taken { First, Next, Old };
-    Taken take(double resultSimTime, uint64_t now, double frequency) {
-      if (hasPrev && resultSimTime <= currSimTime)
-        return Taken::Old;
-      const bool isFirst = !std::exchange(hasPrev, true);
-      if (isFirst) {
-        prevSimTime = resultSimTime;
-        presentationSimTime = resultSimTime;
-      } else {
-        const double wallDt =
-            static_cast<double>(now - lastSampleTick) / frequency;
-        const double simDt = resultSimTime - currSimTime;
-        if (wallDt > 0.0 && simDt > 0.0) {
-          const double measuredRate = std::clamp(simDt / wallDt, 0.05, 1.0);
-          playbackRate = playbackRate > 0.0
-                             ? 0.75 * playbackRate + 0.25 * measuredRate
-                             : measuredRate;
-        }
-        prevSimTime = currSimTime;
-        presentationSimTime = std::max(presentationSimTime, prevSimTime);
-      }
-      currSimTime = resultSimTime;
-      lastSampleTick = now;
-      lastRenderTick = now;
-      return isFirst ? Taken::First : Taken::Next;
-    }
-
-    // How far to show it between the two, as time goes on.
-    double advance(uint64_t now, double frequency) {
-      if (lastRenderTick != 0 && playbackRate > 0.0) {
-        const double wallDt =
-            static_cast<double>(now - lastRenderTick) / frequency;
-        presentationSimTime =
-            std::min(currSimTime, presentationSimTime +
-                                      std::max(0.0, wallDt) * playbackRate);
-      }
-      lastRenderTick = now;
-      const double interval = currSimTime - prevSimTime;
-      return interval > 0.0
-                 ? std::clamp((presentationSimTime - prevSimTime) / interval,
-                              0.0, 1.0)
-                 : 1.0;
-    }
-  };
-  struct BodyPoseInterp : StepInterp {
-    PhTransformf prev;
-    PhTransformf curr;
-  };
-  std::unordered_map<std::string, BodyPoseInterp> bodyInterp;
-  // Those of a Copy Bodies go together, by its id.
-  std::unordered_map<std::string, StepInterp> copyInterp;
 };
 
 PhSceneRuntime::PhSceneRuntime(std::shared_ptr<PhScene> scene,
@@ -729,15 +665,17 @@ void PhSceneRuntime::restorePlayBaseline() {
 // Strip what this backend cannot simulate, saying so once per world and
 // feature. Handing a provider constraints it does not implement is worse than
 // dropping them: the scene loads and then quietly behaves as if the model had
-// no joints at all.
-void PhSceneRuntime::dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
+// no joints at all. True when anything was.
+bool PhSceneRuntime::dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
                                      const PhPhysicsCapabilities &capabilities,
                                      const std::string &worldId,
                                      const std::string &worldName,
                                      const std::string &backendName) {
+  bool isAny = false;
   auto drop = [&](PhPhysicsFeature feature, auto &items) {
     if (items.empty() || capabilities.supports(feature))
       return;
+    isAny = true;
     const std::string key = worldId + "/" + phPhysicsFeatureName(feature);
     if (_impl->warnedPhysics.insert(key).second)
       PH_LOG_WARN(
@@ -765,6 +703,7 @@ void PhSceneRuntime::dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
       }
     if (count == 0)
       return;
+    isAny = true;
     const std::string key = worldId + "/" + phPhysicsFeatureName(feature);
     if (_impl->warnedPhysics.insert(key).second)
       PH_LOG_WARN(
@@ -796,6 +735,7 @@ void PhSceneRuntime::dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
       collider.surfaceAngularVelocity.setZero();
       ++count;
     }
+    isAny |= count > 0;
     const std::string key =
         worldId + "/" + phPhysicsFeatureName(PhPhysicsFeature::SurfaceVelocity);
     if (count > 0 && _impl->warnedPhysics.insert(key).second)
@@ -816,6 +756,7 @@ void PhSceneRuntime::dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
     std::erase_if(snapshot.colliders,
                   [](const auto &collider) { return collider.trigger; });
   }
+  return isAny;
 }
 
 // One simulation tick: scene update followed by the physics world it drives.
@@ -855,9 +796,10 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
 
   // Apply a solved step to the scene (runtime thread) and to the interpolation
   // targets: the pose just applied is "current", the prior "current" is "prev".
-  auto applyResult = [&](const PhPhysicsWriteBack &writeBack,
-                         double resultSimTime) {
-    scene3d->applyPhysicsWriteBack(writeBack);
+  auto applyResult = [&](Impl::PhysicsWorldState &state,
+                         const PhPhysicsWriteBack &writeBack) {
+    const double resultSimTime = state.simTime;
+    state.writer.apply(*scene3d, writeBack);
     // Debug aid: PH_DEBUG_BODYPOS=<name substring> (* = every body) logs
     // that body's physics-world position/velocity each sim-second (plus every
     // step for the first 1.5s, to catch a startup transient). Reach for this
@@ -888,38 +830,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     }
     const uint64_t now = SDL_GetPerformanceCounter();
     const double frequency = static_cast<double>(SDL_GetPerformanceFrequency());
-    std::string_view copiesOf;
-    for (const auto &body : writeBack.bodies) {
-      if (!body.hasTransform || !body.transformIsWorld)
-        continue;
-      if (const auto owner = PhCopyBodiesComponent3d::ownerOf(body.bodyId);
-          !owner.empty()) {
-        if (owner != copiesOf) {
-          copiesOf = owner;
-          _impl->copyInterp[std::string(owner)].take(resultSimTime, now,
-                                                     frequency);
-        }
-        continue;
-      }
-      // A body posed by its node is drawn where that is, not put back to where
-      // the solver last saw it.
-      if (const auto *node =
-              dynamic_cast<PhNode3d *>(scene3d->findObjectById(body.nodeId)))
-        if (const auto *rigid = node->getComponent<PhRigidBodyComponent3d>();
-            rigid &&
-            rigid->effectiveMotionType() == PhPhysicsBodyMotion::Kinematic) {
-          _impl->bodyInterp.erase(body.nodeId);
-          continue;
-        }
-      auto &interp = _impl->bodyInterp[body.nodeId];
-      const auto taken = interp.take(resultSimTime, now, frequency);
-      if (taken == Impl::StepInterp::Taken::Old)
-        continue;
-      interp.prev = taken == Impl::StepInterp::Taken::First
-                        ? body.worldTransform
-                        : interp.curr;
-      interp.curr = body.worldTransform;
-    }
+    state.writer.take(writeBack, state.simTime, now, frequency);
   };
 
   // Scene and all physics worlds share one simulation clock. Finish the
@@ -938,7 +849,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     }
     StepResult result = state.future.get();
     state.simTime += result.simDt;
-    applyResult(result.writeBack, state.simTime);
+    applyResult(state, result.writeBack);
   }
   if (pending)
     return;
@@ -963,9 +874,15 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     const std::string backendName = provider->name();
     const bool profile = PhEnvironment::get("PH_DEBUG_PHYSPERF").has_value();
     const uint64_t snapshotStart = profile ? SDL_GetPerformanceCounter() : 0;
-    PhPhysicsSceneSnapshot snapshot = scene3d->buildPhysicsSnapshot(world);
-    dropUnsupported(snapshot, provider->capabilities(), world->id(),
-                    world->name(), backendName);
+    auto &state = _impl->physicsWorlds[world->id()];
+    // No solve is under way that reads the last one.
+    const std::shared_ptr<PhPhysicsSceneSnapshot> snapshot =
+        state.reader.read(*scene3d, *world);
+    if (dropUnsupported(*snapshot, provider->capabilities(), world->id(),
+                        world->name(), backendName)) {
+      snapshot->structure = 0;
+      state.reader.forget();
+    }
     const double snapshotMs =
         profile ? 1000.0 *
                       static_cast<double>(SDL_GetPerformanceCounter() -
@@ -973,12 +890,10 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
                       static_cast<double>(SDL_GetPerformanceFrequency())
                 : 0.0;
 
-    auto &state = _impl->physicsWorlds[world->id()];
-
     // Every pending solve was collected above, so replacing a backend cannot
     // race its old world.
     if (!state.world || state.backendName != backendName) {
-      state.world = provider->createWorld(snapshot.world);
+      state.world = provider->createWorld(snapshot->world);
       state.backendName = backendName;
     }
     if (!state.world)
@@ -989,12 +904,15 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     // rebuilds the model when the topology changed, so it subsumes rebuild().
     // The task touches only the world -- never the scene -- so no data races
     // the runtime thread's snapshot build / writeback apply.
-    const int substeps = std::max(1, snapshot.world.substeps);
+    const int substeps = std::max(1, snapshot->world.substeps);
     const double subDt = fixedDt / static_cast<double>(substeps);
     auto *w = state.world.get();
     const std::string worldName = world->name();
-    auto payload = [w, snap = std::move(snapshot), substeps, subDt, fixedDt,
-                    profile, snapshotMs, worldName]() {
+    auto payload = [w,
+                    snap =
+                        std::shared_ptr<const PhPhysicsSceneSnapshot>(snapshot),
+                    substeps, subDt, fixedDt, profile, snapshotMs,
+                    worldName]() {
       PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
       // Debug aid: PH_DEBUG_PHYSPERF=1 logs, once per sim-second, how the
       // frame budget splits across buildPhysicsSnapshot (scene tree walk, main
@@ -1008,7 +926,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
       uint64_t t0 = 0, t1 = 0, t2 = 0;
       if (profile)
         t0 = SDL_GetPerformanceCounter();
-      w->syncFromScene(snap);
+      w->syncFromScene(*snap);
       if (profile)
         t1 = SDL_GetPerformanceCounter();
       for (int i = 0; i < substeps; ++i)
@@ -1042,7 +960,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     } else {
       StepResult result = payload();
       state.simTime += result.simDt;
-      applyResult(result.writeBack, state.simTime);
+      applyResult(state, result.writeBack);
     }
   }
 }
@@ -1088,8 +1006,6 @@ void PhSceneRuntime::applyControl(Control control, double late) {
     // from the restored one.
     _impl->physicsWorlds.clear();
     _impl->warnedPhysics.clear();
-    _impl->copyInterp.clear();
-    _impl->bodyInterp.clear();
     break;
   case Control::Pause:
     _impl->scene->pause();
@@ -1496,8 +1412,9 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     _impl->show.look(*_impl->scene);
   if (!running) {
     _impl->tickAccumulator = 0.0;
-    _impl->copyInterp.clear();
-    _impl->bodyInterp.clear(); // no stale blend targets while stopped/paused
+    // No stale blend targets while stopped/paused.
+    for (auto &[_, state] : _impl->physicsWorlds)
+      state.writer.rest();
   } else if (advanceSimulation) {
     if (!driven) {
       frameTime = _impl->show.step(frameTime);
@@ -1522,32 +1439,17 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // solve interval (not the fixed timestep), so an async solve that spans
     // several frames animates smoothly instead of holding then jumping.
     if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get());
-        scene3d && !driven &&
-        !(_impl->bodyInterp.empty() && _impl->copyInterp.empty())) {
+        scene3d && !driven && !_impl->physicsWorlds.empty()) {
       const uint64_t now = SDL_GetPerformanceCounter();
       const double frequency =
           static_cast<double>(SDL_GetPerformanceFrequency());
-      std::vector<std::pair<std::string, PhTransformf>> presentationPoses;
-      presentationPoses.reserve(_impl->bodyInterp.size());
-      for (auto &[nodeId, interp] : _impl->bodyInterp) {
-        if (!interp.hasPrev)
-          continue;
-        const double alpha = interp.advance(now, frequency);
-        presentationPoses.emplace_back(
-            nodeId, interp.prev.lerp(interp.curr, static_cast<float>(alpha)));
-      }
-      scene3d->setBodyWorldPoses(std::move(presentationPoses));
-      std::erase_if(_impl->copyInterp, [&](auto &entry) {
-        auto *copies = dynamic_cast<PhCopyBodiesComponent3d *>(
-            scene3d->findObjectById(entry.first));
-        if (copies)
-          copies->present(
-              static_cast<float>(entry.second.advance(now, frequency)));
-        return !copies;
-      });
+      // In document order: a body may be under one of another world.
+      for (const auto *world : scene3d->physicsWorlds())
+        if (const auto state = _impl->physicsWorlds.find(world->id());
+            state != _impl->physicsWorlds.end())
+          state->second.writer.present(*scene3d, now, frequency);
     }
   }
-
   if (!driven)
     _impl->show.lead(*_impl->scene);
 

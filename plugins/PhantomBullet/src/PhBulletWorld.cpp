@@ -3002,6 +3002,7 @@ struct PhBulletWorld::Impl {
     clear();
     buildMaps(snapshot);
     topology = topologyOf(snapshot);
+    structure = snapshot.structure;
     world->setGravity(toBullet(desc.gravity));
     world->getWorldInfo().m_gravity = toBullet(desc.gravity);
 
@@ -4406,6 +4407,7 @@ struct PhBulletWorld::Impl {
   std::vector<PhPhysicsContactEvent> tactileContacts;
   std::vector<PhPhysicsTactileSensorDesc> tactileSensors;
   uint64_t topology = 0;
+  uint64_t structure = 0; // of the snapshot it has
   bool denseVolumetricDeformable = false;
 };
 
@@ -4424,12 +4426,17 @@ void PhBulletWorld::rebuild(const PhPhysicsSceneSnapshot &snapshot) {
 }
 
 void PhBulletWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
-  if (_impl->topology != topologyOf(snapshot)) {
+  // Nothing but how the bodies move, and what moves them, is another.
+  const bool isSame =
+      snapshot.structure && snapshot.structure == _impl->structure;
+  if (!isSame && _impl->topology != topologyOf(snapshot)) {
     _impl->rebuildFromSnapshot(snapshot);
     return;
   }
+  _impl->structure = snapshot.structure;
   _impl->desc = snapshot.world;
-  _impl->changeGrounds(snapshot);
+  if (!isSame)
+    _impl->changeGrounds(snapshot);
   _impl->collisionFilter.setMode(snapshot.world.collisionFilterMode);
   _impl->world->setGravity(toBullet(snapshot.world.gravity));
   _impl->world->getWorldInfo().m_gravity = toBullet(snapshot.world.gravity);
@@ -4443,6 +4450,10 @@ void PhBulletWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
     if (recordIt == _impl->bodiesById.end())
       continue;
     auto &body = *recordIt->second.body;
+    if (isSame && bodyDesc.motion == PhPhysicsBodyMotion::Dynamic) {
+      recordIt->second.fluidDesc.pull = bodyDesc.pull;
+      continue;
+    }
     recordIt->second.fluidDesc = bodyDesc;
     if (bodyDesc.motion != PhPhysicsBodyMotion::Dynamic) {
       const btTransform transform =
@@ -4513,10 +4524,11 @@ void PhBulletWorld::step(double fixedDt) {
 }
 
 void PhBulletWorld::writeBack(PhPhysicsWriteBack &out) {
+  out.bodies.reserve(out.bodies.size() + _impl->bodiesById.size());
   for (const auto &[_, record] : _impl->bodiesById) {
     if (record.motion == PhPhysicsBodyMotion::Static)
       continue;
-    PhPhysicsBodyWriteBack body;
+    PhPhysicsBodyWriteBack &body = out.bodies.emplace_back();
     body.bodyId = record.bodyId;
     body.nodeId = record.nodeId;
     body.worldTransform =
@@ -4526,7 +4538,6 @@ void PhBulletWorld::writeBack(PhPhysicsWriteBack &out) {
     body.linearVelocity = toPh(record.body->getLinearVelocity());
     body.angularVelocity = toPh(record.body->getAngularVelocity());
     body.hasVelocity = true;
-    out.bodies.push_back(std::move(body));
   }
   for (const auto &[_, record] : _impl->deformablesById) {
     PhPhysicsDeformableWriteBack deformable;

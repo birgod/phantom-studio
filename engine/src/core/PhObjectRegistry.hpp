@@ -3,6 +3,7 @@
 #include "core/PhRef.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -20,9 +21,14 @@ namespace PhObjectRegistry {
 // held: the newer answers, and the older again once the newer is gone.
 PH_API PhRef<PhObject> find(const std::string &id);
 
+// How many times an object was given another id than it had: as long as that
+// stays the same, those that are known by now are right.
+PH_API uint64_t renames();
+
 // Maintained by PhObject; not intended for general use.
 // Under the id the cell has now.
 void add(std::shared_ptr<const PhObjectCell> cell);
 void remove(const PhObjectCell &cell);
+void noteRename();
 
 } // namespace PhObjectRegistry

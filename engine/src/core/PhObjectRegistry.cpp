@@ -1,5 +1,6 @@
 #include "core/PhObjectRegistry.hpp"
 
+#include <atomic>
 #include <mutex>
 #include <ranges>
 #include <unordered_map>
@@ -29,9 +30,14 @@ std::unordered_map<std::string, Cells> &registryMap() {
   static auto *m = new std::unordered_map<std::string, Cells>();
   return *m;
 }
+std::atomic<uint64_t> renameCount{0};
 } // namespace
 
 namespace PhObjectRegistry {
+
+uint64_t renames() { return renameCount.load(); }
+
+void noteRename() { ++renameCount; }
 
 PhRef<PhObject> find(const std::string &id) {
   PhRef<PhObject> found;

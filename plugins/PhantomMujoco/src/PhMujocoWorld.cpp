@@ -2718,12 +2718,12 @@ struct PhMujocoWorld::Impl {
               model->dof_damping);
     for (const auto &body : snapshot.bodies) {
       auto recordIt = bodiesById.find(body.bodyId);
-      if (recordIt == bodiesById.end())
+      if (recordIt == bodiesById.end() || recordIt->second.bodyIndex < 0)
         continue;
       const int bodyIndex = recordIt->second.bodyIndex;
-      for (int joint = 0; joint < model->njnt; ++joint) {
-        if (model->jnt_bodyid[joint] != bodyIndex)
-          continue;
+      const int first = model->body_jntadr[bodyIndex]; // -1 when it has none
+      for (int joint = first; joint < first + model->body_jntnum[bodyIndex];
+           ++joint) {
         const int dof = model->jnt_dofadr[joint];
         int count = 1;
         float rate = body.angularDamping;
@@ -2768,6 +2768,7 @@ struct PhMujocoWorld::Impl {
                    ++rebuilds);
     }
     topology = topologyOf(authored);
+    structure = authored.structure;
     PhPhysicsSceneSnapshot snapshot = authored;
     for (auto &deformable : snapshot.deformables) {
       fitDeformable(deformable);
@@ -3194,6 +3195,7 @@ struct PhMujocoWorld::Impl {
   std::vector<Pulled> pulls;
   bool denseEqualityVolume = false;
   std::string topology;
+  uint64_t structure = 0; // of the snapshot it has
 
   const char *actuatorTypeName(PhPhysicsActuatorType t) const {
     switch (t) {
@@ -3267,14 +3269,19 @@ void PhMujocoWorld::rebuild(const PhPhysicsSceneSnapshot &snapshot) {
 }
 
 void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
-  if (!_impl->topologyMatches(snapshot)) {
+  // Nothing but how the bodies move, and what moves them, is another.
+  const bool isSame =
+      snapshot.structure && snapshot.structure == _impl->structure;
+  if (!isSame && !_impl->topologyMatches(snapshot)) {
     _impl->rebuildFromSnapshot(snapshot);
     return;
   }
 
+  _impl->structure = snapshot.structure;
   _impl->desc = snapshot.world;
-  const bool otherGround = _impl->hasOtherGround(snapshot);
-  _impl->buildMaps(snapshot);
+  const bool otherGround = !isSame && _impl->hasOtherGround(snapshot);
+  if (!isSame)
+    _impl->buildMaps(snapshot);
   if (!_impl->model || !_impl->data)
     return;
   if (otherGround) {
@@ -3286,19 +3293,19 @@ void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   _impl->model->opt.gravity[1] = gravity.y();
   _impl->model->opt.gravity[2] = gravity.z();
   applySettings(*_impl->model, snapshot);
-  _impl->applyBodyDamping(snapshot);
+  if (!isSame)
+    _impl->applyBodyDamping(snapshot);
 
   bool movedKinematicBody = false;
   for (const auto &body : snapshot.bodies) {
-    auto recordIt = _impl->bodiesById.find(body.bodyId);
-    if (recordIt == _impl->bodiesById.end())
+    if (body.motion != PhPhysicsBodyMotion::Kinematic)
       continue;
-    const auto &record = recordIt->second;
-    if (body.motion == PhPhysicsBodyMotion::Kinematic) {
-      setMocapState(_impl->model, _impl->data, record.mocapId,
-                    body.worldTransform);
-      movedKinematicBody = true;
-    }
+    const auto record = _impl->bodiesById.find(body.bodyId);
+    if (record == _impl->bodiesById.end())
+      continue;
+    setMocapState(_impl->model, _impl->data, record->second.mocapId,
+                  body.worldTransform);
+    movedKinematicBody = true;
   }
   _impl->applyControls(snapshot);
   _impl->takePulls(snapshot);
@@ -3334,11 +3341,12 @@ void PhMujocoWorld::writeBack(PhPhysicsWriteBack &out) {
   if (!_impl->model || !_impl->data)
     return;
 
+  out.bodies.reserve(out.bodies.size() + _impl->bodiesById.size());
   for (const auto &[_, record] : _impl->bodiesById) {
     if (record.motion == PhPhysicsBodyMotion::Static || record.bodyIndex < 0)
       continue;
 
-    PhPhysicsBodyWriteBack body;
+    PhPhysicsBodyWriteBack &body = out.bodies.emplace_back();
     body.bodyId = record.bodyId;
     body.nodeId = record.nodeId;
     const PhVector3f nativePosition =
@@ -3362,7 +3370,6 @@ void PhMujocoWorld::writeBack(PhPhysicsWriteBack &out) {
     body.linearVelocity = toPhantom(nativeOriginVelocity +
                                     nativeAngularVelocity.cross(centerOffset));
     body.hasVelocity = true;
-    out.bodies.push_back(std::move(body));
   }
   for (const auto &[_, record] : _impl->deformablesById) {
     if (record.flexIndex < 0 || record.flexIndex >= _impl->model->nflex)

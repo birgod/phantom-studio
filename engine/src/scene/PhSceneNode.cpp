@@ -348,8 +348,7 @@ void PhSceneNode::insertNodeComponent(std::shared_ptr<PhComponent> component,
   _impl->componentPropertyChangeConnections[component.get()] =
       component->propertyChanged().connect(
           [this](const PhPropertyChangeEvent &event) {
-            notifyPropertyChanged(std::string("component.") +
-                                  event.propertyPath);
+            notifyPropertyChanged(event.propertyPath, "component.");
           });
   onComponentAdded(*component);
   syncDriven(*component);

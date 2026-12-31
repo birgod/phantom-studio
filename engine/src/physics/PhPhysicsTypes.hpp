@@ -132,6 +132,8 @@ struct PH_API PhPhysicsWorldDesc {
   // Backend-specific tuning, opaque to the engine. A provider downcasts this to
   // its own settings type and ignores it when it is not one of its own.
   std::shared_ptr<PhPhysicsSettingsResource> settings;
+
+  bool operator==(const PhPhysicsWorldDesc &) const = default;
 };
 
 // Resolve an authored minimum substep count together with a backend's maximum
@@ -158,6 +160,8 @@ struct PH_API PhPhysicsMaterialDesc {
   std::shared_ptr<PhPhysicsSettingsResource> settings;
   float restitution = 0.0f;
   float density = 1.0f;
+
+  bool operator==(const PhPhysicsMaterialDesc &) const = default;
 };
 
 // Phantom's portable contact rule. Sliding friction and restitution are both
@@ -181,6 +185,8 @@ struct PH_API PhCollisionShapeDesc {
   // the new heights in place of the old ones and the world goes on: a video
   // may be the ground.
   std::shared_ptr<const PhHeightField> heights;
+
+  bool operator==(const PhCollisionShapeDesc &) const = default;
 };
 
 // What of a shape's ground a backend builds its world on, apart from how high
@@ -212,6 +218,8 @@ struct PH_API PhPhysicsColliderDesc {
   // Backend-specific description, opaque to the engine exactly as
   // PhPhysicsWorldDesc::settings is.
   std::shared_ptr<PhPhysicsSettingsResource> settings;
+
+  bool operator==(const PhPhysicsColliderDesc &) const = default;
 };
 
 // What moves a dynamic body besides gravity, in the world and however heavy it
@@ -228,6 +236,8 @@ struct PH_API PhPhysicsPull {
     return grip > 0.0f || push.squaredNorm() > 0.0f ||
            blow.squaredNorm() > 0.0f;
   }
+
+  bool operator==(const PhPhysicsPull &) const = default;
 };
 
 // The acceleration that makes of `velocity` in `seconds` what the pull does:
@@ -293,6 +303,8 @@ struct PH_API PhPhysicsBodyDesc {
   PhQuaternionf fluidRotation{1.0f, 0.0f, 0.0f, 0.0f};
   // Backend-specific behaviour, opaque to the engine.
   std::shared_ptr<PhPhysicsSettingsResource> settings;
+
+  bool operator==(const PhPhysicsBodyDesc &) const = default;
 };
 
 struct PH_API PhPhysicsFluidForces {
@@ -338,6 +350,8 @@ struct PH_API PhPhysicsJointDesc {
   // Backend-specific tuning of how the limits are enforced, opaque to the
   // engine exactly as PhPhysicsMaterialDesc::settings is.
   std::shared_ptr<PhPhysicsSettingsResource> settings;
+
+  bool operator==(const PhPhysicsJointDesc &) const = default;
 };
 
 enum class PhPhysicsActuatorType {
@@ -365,6 +379,8 @@ struct PH_API PhPhysicsMuscleDesc {
   float activationTimeConstant = 0.01f;
   float deactivationTimeConstant = 0.04f;
   float smoothingWidth = 0.0f;
+
+  bool operator==(const PhPhysicsMuscleDesc &) const = default;
 };
 
 // What an actuator pulls on. A joint is the usual case; a tendon is how a
@@ -393,6 +409,8 @@ struct PH_API PhPhysicsSliderCrankDesc {
   PhVector3f sliderLocalAnchor{0.0f, 0.0f, 0.0f};
   PhVector3f sliderLocalAxis{0.0f, 1.0f, 0.0f};
   float crankLength = 0.0f;
+
+  bool operator==(const PhPhysicsSliderCrankDesc &) const = default;
 };
 
 struct PH_API PhPhysicsSliderCrankState {
@@ -444,6 +462,8 @@ struct PH_API PhPhysicsActuatorDesc {
   PhVector3f torqueGear{0.0f, 0.0f, 0.0f};
   // Backend-specific control law, opaque to the engine.
   std::shared_ptr<PhPhysicsSettingsResource> settings;
+
+  bool operator==(const PhPhysicsActuatorDesc &) const = default;
 };
 
 // The control an actuator acts on: clamped to its range, then moved by its
@@ -485,6 +505,8 @@ struct PH_API PhPhysicsTendonAttachment {
   // the bend by up to exp(coefficient * angle), as over a capstan. Zero lets
   // the tendon slide freely.
   float capstanFriction = 0.0f;
+
+  bool operator==(const PhPhysicsTendonAttachment &) const = default;
 };
 
 // Which tension a tendon with capstan friction takes its own force to be.
@@ -499,6 +521,8 @@ enum class PhPhysicsTendonTensionReference {
 struct PH_API PhPhysicsTendonJointTerm {
   std::string jointId;
   float coefficient = 1.0f;
+
+  bool operator==(const PhPhysicsTendonJointTerm &) const = default;
 };
 
 // A tendon constraining a length to [minLength, maxLength]. Spatial tendons
@@ -527,6 +551,8 @@ struct PH_API PhPhysicsTendonDesc {
   std::shared_ptr<PhPhysicsSettingsResource> settings;
   // The same for the capstan friction of its attachments.
   std::shared_ptr<PhPhysicsSettingsResource> frictionSettings;
+
+  bool operator==(const PhPhysicsTendonDesc &) const = default;
 };
 
 // A bilateral equality tying one joint's coordinate to a polynomial of
@@ -542,6 +568,8 @@ struct PH_API PhPhysicsJointCouplingDesc {
   std::array<float, 5> polycoef{{0.0f, 1.0f, 0.0f, 0.0f, 0.0f}};
   // Backend-specific tuning of how stiffly the coupling is enforced.
   std::shared_ptr<PhPhysicsSettingsResource> settings;
+
+  bool operator==(const PhPhysicsJointCouplingDesc &) const = default;
 };
 
 enum class PhPhysicsDeformableSelfCollision {
@@ -710,6 +738,11 @@ PH_API std::vector<uint32_t>
 phPhysicsDeformableSurfaceTriangles(const PhPhysicsDeformableDesc &deformable);
 
 struct PH_API PhPhysicsSceneSnapshot {
+  // Two with the same one, unless it is 0, differ in nothing but where the
+  // bodies that are not static are, how fast those move and what pulls them,
+  // and in what the actuators are asked to do. A backend that has it already
+  // need not look at the rest again. Another one says nothing.
+  uint64_t structure = 0;
   PhPhysicsWorldDesc world;
   std::vector<PhPhysicsMaterialDesc> materials;
   std::vector<PhCollisionShapeDesc> shapes;

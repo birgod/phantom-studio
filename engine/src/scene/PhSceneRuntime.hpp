@@ -351,7 +351,7 @@ private:
   // heavy solve doesn't block rendering). false runs it inline and applies the
   // result immediately -- for a single manual step of a non-running scene.
   void tickSimulation(double fixedDt, bool async = true);
-  void dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
+  bool dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
                        const PhPhysicsCapabilities &capabilities,
                        const std::string &worldId, const std::string &worldName,
                        const std::string &backendName);

@@ -1090,6 +1090,15 @@ set_target_properties(PhTreeChangesTest PROPERTIES
 )
 ph_gtest_discover_tests(PhTreeChangesTest)
 
+add_executable(PhPhysicsReaderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPhysicsReaderTest.cpp)
+target_link_libraries(PhPhysicsReaderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhPhysicsReaderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhPhysicsReaderTest)
+
 add_executable(PhTreePassesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTreePassesTest.cpp)
 target_link_libraries(PhTreePassesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhTreePassesTest PROPERTIES

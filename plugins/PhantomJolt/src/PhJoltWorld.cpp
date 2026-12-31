@@ -3100,11 +3100,21 @@ struct PhJoltWorld::Impl {
     }
   }
 
+  // Which record is each body's in the snapshot.
+  void matchBodies(const PhPhysicsSceneSnapshot &snapshot) {
+    bodies.clear();
+    for (const auto &body : snapshot.bodies) {
+      const auto record = bodiesById.find(body.bodyId);
+      bodies.push_back(record != bodiesById.end() ? &record->second : nullptr);
+    }
+  }
+
   void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &snapshot) {
     clearConstraints();
     clearBodies();
     buildMaps(snapshot);
     topology = topologyOf(snapshot);
+    structure = snapshot.structure;
     physics.SetGravity(toJolt(desc.gravity));
     objectPairFilter.setMode(desc.collisionFilterMode);
     objectPairFilter.reset();
@@ -3323,6 +3333,7 @@ struct PhJoltWorld::Impl {
     configureSpatialTendonActuators(snapshot);
     configureSliderCrankActuators(snapshot);
     physics.OptimizeBroadPhase();
+    matchBodies(snapshot);
   }
 
   void applyPulls(float timestep) {
@@ -4377,6 +4388,9 @@ struct PhJoltWorld::Impl {
   std::vector<PlaneSurface> planeSurfaces;
   std::vector<StaticBoxSurface> staticBoxSurfaces;
   uint64_t topology = 0;
+  uint64_t structure = 0; // of the snapshot it has
+  // The record of each of its bodies.
+  std::vector<BodyRecord *> bodies;
   bool denseVolumetricDeformable = false;
 
   // Adhesion actuators: target body -> maximum force (gain * clamped control).
@@ -4403,14 +4417,21 @@ void PhJoltWorld::rebuild(const PhPhysicsSceneSnapshot &snapshot) {
 }
 
 void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
-  if (!_impl->topologyMatches(snapshot)) {
+  // Nothing but how the bodies move, and what moves them, is another.
+  const bool isSame =
+      snapshot.structure && snapshot.structure == _impl->structure;
+  if (!isSame && !_impl->topologyMatches(snapshot)) {
     _impl->rebuildFromSnapshot(snapshot);
     return;
   }
 
-  const auto changed = _impl->changedGrounds(snapshot);
-  _impl->buildMaps(snapshot);
-  _impl->changeGrounds(changed);
+  if (!isSame) {
+    const auto changed = _impl->changedGrounds(snapshot);
+    _impl->buildMaps(snapshot);
+    _impl->changeGrounds(changed);
+    _impl->matchBodies(snapshot);
+    _impl->structure = snapshot.structure;
+  }
   _impl->objectPairFilter.setMode(snapshot.world.collisionFilterMode);
   _impl->captureAdhesion(snapshot);
   _impl->applyJointActuators(snapshot);
@@ -4419,12 +4440,15 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   _impl->physics.SetGravity(toJolt(snapshot.world.gravity));
 
   auto &bodyInterface = _impl->physics.GetBodyInterfaceNoLock();
-  for (const auto &body : snapshot.bodies) {
-    auto recordIt = _impl->bodiesById.find(body.bodyId);
-    if (recordIt == _impl->bodiesById.end())
+  for (size_t i = 0; i < snapshot.bodies.size(); ++i) {
+    if (!_impl->bodies[i])
       continue;
-
-    auto &record = recordIt->second;
+    const PhPhysicsBodyDesc &body = snapshot.bodies[i];
+    auto &record = *_impl->bodies[i];
+    if (isSame && body.motion != PhPhysicsBodyMotion::Kinematic) {
+      record.fluidDesc.pull = body.pull;
+      continue;
+    }
     record.fluidDesc = body;
     if (body.motion == PhPhysicsBodyMotion::Static) {
       bodyInterface.SetPositionAndRotationWhenChanged(
@@ -4490,6 +4514,7 @@ void PhJoltWorld::step(double fixedDt) {
 
 void PhJoltWorld::writeBack(PhPhysicsWriteBack &out) {
   auto &bodyInterface = _impl->physics.GetBodyInterfaceNoLock();
+  out.bodies.reserve(out.bodies.size() + _impl->bodiesById.size());
   for (const auto &[_, record] : _impl->bodiesById) {
     if (record.motion == PhPhysicsBodyMotion::Static)
       continue;
@@ -4502,7 +4527,7 @@ void PhJoltWorld::writeBack(PhPhysicsWriteBack &out) {
     bodyInterface.GetLinearAndAngularVelocity(record.joltId, linearVelocity,
                                               angularVelocity);
 
-    PhPhysicsBodyWriteBack body;
+    PhPhysicsBodyWriteBack &body = out.bodies.emplace_back();
     body.bodyId = record.bodyId;
     body.nodeId = record.nodeId;
     body.worldTransform = toPhTransform(position, rotation);
@@ -4511,7 +4536,6 @@ void PhJoltWorld::writeBack(PhPhysicsWriteBack &out) {
     body.linearVelocity = toPh(linearVelocity);
     body.angularVelocity = toPh(angularVelocity);
     body.hasVelocity = true;
-    out.bodies.push_back(std::move(body));
   }
   for (const auto &[_, record] : _impl->deformablesById) {
     JPH::BodyLockRead lock(_impl->physics.GetBodyLockInterfaceNoLock(),

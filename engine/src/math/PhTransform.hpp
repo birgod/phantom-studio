@@ -115,6 +115,14 @@ public:
     markDirty();
   }
 
+  // Told of once.
+  void setPositionAndRotation(const Vector3 &position,
+                              const Quaternion &rotation) {
+    _position = position;
+    _rotation = rotation.normalized();
+    markDirty();
+  }
+
   void setScale(const Vector3 &scale) {
     _scale = scale;
     markDirty();
@@ -323,6 +331,12 @@ public:
     result._rotation = _rotation.slerp(other._rotation, t);
     result._scale = _scale.lerp(other._scale, t);
     return result;
+  }
+
+  // Where they are, not what hangs from them.
+  [[nodiscard]] bool operator==(const PhTransform &other) const {
+    return _position == other._position && _rotation == other._rotation &&
+           _scale == other._scale;
   }
 
   [[nodiscard]] bool isApprox(
