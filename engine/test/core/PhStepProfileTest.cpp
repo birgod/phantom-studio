@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -223,13 +224,20 @@ TEST(PhStepProfileTest, AStepMayLeaveOutAKindOfWork) {
   for (const bool updates : {true, false, false, true, false, true, true}) {
     const auto heaviest = step(updates);
     ASSERT_EQ(heaviest.size(), updates ? 6u : 4u);
-    EXPECT_EQ(heaviest[0].name, "4");
-    EXPECT_GE(heaviest[0].ms(PhStepWork::Content), 4.0f);
-    EXPECT_EQ(heaviest[0].ms(PhStepWork::Update), 0.0f);
+    EXPECT_TRUE(std::ranges::is_sorted(heaviest, std::ranges::greater{},
+                                       &PhStepCost::longestMs));
+    // By name: a busy machine may take longer over 2 ms than over 4.
+    const auto content =
+        std::ranges::find(heaviest, std::string("4"), &PhStepCost::name);
+    ASSERT_NE(content, heaviest.end());
+    EXPECT_GE(content->ms(PhStepWork::Content), 4.0f);
+    EXPECT_EQ(content->ms(PhStepWork::Update), 0.0f);
+    const auto update =
+        std::ranges::find(heaviest, std::string("1"), &PhStepCost::name);
+    ASSERT_EQ(update != heaviest.end(), updates);
     if (updates) {
-      EXPECT_EQ(heaviest[1].name, "1");
-      EXPECT_GE(heaviest[1].ms(PhStepWork::Update), 2.0f);
-      EXPECT_EQ(heaviest[1].ms(PhStepWork::Content), 0.0f);
+      EXPECT_GE(update->ms(PhStepWork::Update), 2.0f);
+      EXPECT_EQ(update->ms(PhStepWork::Content), 0.0f);
     }
   }
 }
