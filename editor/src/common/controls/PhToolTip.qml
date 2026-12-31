@@ -14,6 +14,8 @@ Item {
     id: root
 
     property string text: ""
+    // Text.PlainText for a value, which is shown as it is whatever is in it.
+    property int textFormat: Text.AutoText
     property bool hovered: hover.hovered
     // Further condition for showing, e.g. not while a drag is in progress.
     property bool when: true
@@ -27,5 +29,6 @@ Item {
         parent: root.parent
         text: root.text
         visible: root.when && root.hovered && root.text !== ""
+        Component.onCompleted: contentItem.textFormat = Qt.binding(() => root.textFormat)
     }
 }

@@ -221,6 +221,7 @@ Column {
                           : row.modelData.time + "  "
                             + root.stateText(row.modelData.state)
                             + (row.modelData.isCalled ? "  " + qsTr("(called)") : "")
+                    textFormat: Text.PlainText
                     color: theme.color.text
                     font.pixelSize: theme.font.size.normal
                 }
@@ -255,12 +256,14 @@ Column {
                           ? (row.modelData.nodeName ? row.modelData.nodeName + ": " : "")
                             + row.modelData.error.replace(/\s*\n\s*/g, " ")
                           : ""
+                    textFormat: Text.PlainText
                     color: theme.color.textFaint
                     font.pixelSize: theme.font.size.small
                 }
                 PhToolTip {
                     hovered: rowArea.containsMouse
                     text: row.modelData.error
+                    textFormat: Text.PlainText
                 }
             }
         }

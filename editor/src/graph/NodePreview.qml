@@ -82,6 +82,7 @@ Rectangle {
         anchors.topMargin: 20
         visible: root.kind === "text"
         text: root.kind === "text" ? root.preview.text : ""
+        textFormat: Text.PlainText
         wrapMode: Text.Wrap
         maximumLineCount: 4
         elide: Text.ElideRight

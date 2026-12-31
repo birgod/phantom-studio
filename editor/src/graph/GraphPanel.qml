@@ -1832,6 +1832,7 @@ Rectangle {
                             size: 13
                             PhToolTip {
                                 text: nodeRect.step ? root.stepText(nodeRect.step) : ""
+                                textFormat: Text.PlainText
                             }
                         }
                         HeaderToggle {
@@ -1973,6 +1974,7 @@ Rectangle {
                         }
                         Text {
                             text: modelData.name
+                            textFormat: Text.PlainText
                             color: theme.color.textStrong; font.pixelSize: theme.font.size.medium; font.bold: true
                             elide: Text.ElideRight
                             anchors.verticalCenter: parent.verticalCenter
@@ -2231,6 +2233,7 @@ Rectangle {
                             anchors.left: parent.left; anchors.leftMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.humanizeName(parent.modelData.name)
+                            textFormat: Text.PlainText
                             color: theme.color.graph.portLabel; font.pixelSize: theme.font.size.normal
                         }
                     }
@@ -2278,6 +2281,7 @@ Rectangle {
                         }
                         Text {
                             id: outLabel
+                            objectName: "outLabel"
                             readonly property var value: {
                                 var v = root.portVals[parent.modelData.id]
                                 return v === undefined ? parent.modelData.value : v
@@ -2291,12 +2295,14 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.min(implicitWidth, Math.max(0, room))
                             text: value ? label + " = " + root.oneLine(value) : label
+                            textFormat: Text.PlainText
                             maximumLineCount: 1; elide: Text.ElideRight
                             horizontalAlignment: Text.AlignRight
                             color: theme.color.graph.portLabel; font.pixelSize: theme.font.size.normal
                             PhToolTip {
                                 when: outLabel.truncated && !root.linking
                                 text: outLabel.label + " = " + outLabel.value
+                                textFormat: Text.PlainText
                             }
                         }
                     }
@@ -2513,6 +2519,7 @@ Rectangle {
                     }
                     Text {
                         text: modelData.name
+                        textFormat: Text.PlainText
                         color: index === root.breadcrumbData.length - 1
                                ? theme.color.graph.crumbCurrent
                                : theme.color.graph.crumbLink

@@ -3,6 +3,7 @@
 #include "animation/PhAnimationChannel.hpp"
 #include "audio/dsp/PhAudioFilter.hpp"
 #include "common/PhFilterResponse.hpp"
+#include "common/PhIconProvider.hpp"
 #include "common/PhPhraseEdits.hpp"
 #include "core/PhGradient.hpp"
 #include "property/PhReflectedProperties.hpp"
@@ -14,6 +15,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlPropertyMap>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QTest>
@@ -257,6 +259,49 @@ TEST_F(PhPropertyRowTest, TheLabelTellsTheEngineNameAndType) {
 TEST_F(PhPropertyRowTest, WithoutADescriptionTheTypeIsStillSaid) {
   create(R"(prop: ({name: "radius", typeName: "float", value: 1, meta: {}}))");
   EXPECT_TRUE(toolTip().contains("radius : float")) << toolTip().toStdString();
+}
+
+// What comes in and goes out of a graph's node may be a page of the web: all of
+// it is seen as it is, on the row and in the row's tooltip.
+TEST_F(PhPropertyRowTest, AValueOfANodeIsShownAsItIsWhateverIsInIt) {
+  const QString page = "<b>Late</b> news";
+  const auto port = [&](const char *id) {
+    return QVariantList{QVariantMap{
+        {"id", id}, {"name", id}, {"dataType", "string"}, {"value", page}}};
+  };
+  QQmlPropertyMap model;
+  model.insert("hasHeader", true);
+  model.insert("hasObject", true);
+  model.insert("objectInputs", port("in"));
+  model.insert("objectOutputs", port("out"));
+  model.insert("objectProperties", QVariantList{});
+  model.insert("objectPortValues", QVariantMap{});
+  QQmlPropertyMap state;
+  state.insert("projectOpen", true);
+  engine.addImageProvider("phicon", new PhIconProvider);
+  engine.rootContext()->setContextProperty("propertyModel", &model);
+  engine.rootContext()->setContextProperty("editorState", &state);
+  QQmlComponent component(&engine,
+                          QUrl("qrc:/src/property/PropertiesPanel.qml"));
+  ASSERT_TRUE(component.isReady()) << component.errorString().toStdString();
+  std::unique_ptr<QQuickItem> panel(
+      qobject_cast<QQuickItem *>(component.create()));
+  ASSERT_NE(panel, nullptr) << component.errorString().toStdString();
+  panel->setParentItem(window.contentItem());
+  panel->setSize({400, 600});
+  QCoreApplication::processEvents();
+  int rows = 0, tips = 0;
+  QList<QQuickItem *> items{panel.get()};
+  while (!items.isEmpty()) {
+    const QQuickItem *each = items.takeFirst();
+    items << each->childItems();
+    if (each->property("text").toString() != page)
+      continue;
+    EXPECT_EQ(each->property("textFormat").toInt(), int(Qt::PlainText));
+    ++(each->property("hovered").isValid() ? tips : rows);
+  }
+  EXPECT_EQ(rows, 2);
+  EXPECT_EQ(tips, 2);
 }
 
 // A graph node's row is one line, so a table becomes a summary there; the

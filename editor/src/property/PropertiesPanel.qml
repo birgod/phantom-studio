@@ -570,11 +570,13 @@ Rectangle {
                        readonly property string value:
                            String(propertyModel.objectPortValues[modelData.id] ?? modelData.value ?? "")
                        text: root.oneLine(value)
+                       textFormat: Text.PlainText
                        color: theme.color.syntax.value; font.pixelSize: theme.font.size.normal
                        horizontalAlignment: Text.AlignRight
                        maximumLineCount: 1; elide: Text.ElideRight
                        Layout.fillWidth: true
-                       PhToolTip { when: inputValue.truncated; text: inputValue.value } }
+                       PhToolTip { when: inputValue.truncated; text: inputValue.value
+                                   textFormat: Text.PlainText } }
             }
         }
 
@@ -605,11 +607,13 @@ Rectangle {
                        readonly property string value:
                            String(propertyModel.objectPortValues[modelData.id] ?? modelData.value ?? "")
                        text: root.oneLine(value)
+                       textFormat: Text.PlainText
                        color: theme.color.syntax.value; font.pixelSize: theme.font.size.normal
                        horizontalAlignment: Text.AlignRight
                        maximumLineCount: 1; elide: Text.ElideRight
                        Layout.fillWidth: true
-                       PhToolTip { when: outputValue.truncated; text: outputValue.value } }
+                       PhToolTip { when: outputValue.truncated; text: outputValue.value
+                                   textFormat: Text.PlainText } }
             }
         }
 

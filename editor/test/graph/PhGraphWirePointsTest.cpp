@@ -257,6 +257,35 @@ TEST_F(PhGraphWirePointsTest, ADoubleClickOnTheWireGivesItAPoint) {
   EXPECT_TRUE(goes({at}));
 }
 
+// A headline from a feed, a page that was read: a name and a value are shown as
+// they are, and not as the page would.
+TEST_F(PhGraphWirePointsTest, WhatIsShownOfANodeIsShownAsItIs) {
+  model.setNodeProperty(value.value("id").toString(), "name",
+                        "<b>Late</b> news");
+  const auto plain = [&](const std::function<bool(const QQuickItem &)> &is) {
+    QList<QQuickItem *> items{panel.get()};
+    int shown = 0;
+    while (!items.isEmpty()) {
+      const QQuickItem *each = items.takeFirst();
+      items << each->childItems();
+      if (!is(*each))
+        continue;
+      ++shown;
+      EXPECT_EQ(each->property("textFormat").toInt(), int(Qt::PlainText));
+    }
+    return shown;
+  };
+  EXPECT_TRUE(eventually([&] {
+    return plain([](const QQuickItem &item) {
+             return item.property("text").toString() == "<b>Late</b> news";
+           }) == 1;
+  }));
+  EXPECT_GE(plain([](const QQuickItem &item) {
+              return item.objectName() == "outLabel";
+            }),
+            1);
+}
+
 TEST_F(PhGraphWirePointsTest, ADoubleClickBesideItDoesNot) {
   doubleClick(middle() + QPointF(0, 40));
   EXPECT_TRUE(way().isEmpty());
