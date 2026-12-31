@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhBreakPattern.hpp"
 #include "math/PhExpression.hpp"
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
@@ -9,6 +10,7 @@
 #include <array>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Modifiers that give a mesh other triangles (PhMeshRebuild).
@@ -48,12 +50,15 @@ class PH_API PhMeshFractureComponent3d : public PhMeshModifierComponent3d {
 public:
   static constexpr int MostPieces = 2000;
 
-  int count() const { return _count; }
-  void setCount(int count);
-  int seed() const { return _seed; }
-  void setSeed(int seed) { change(_seed, seed, "seed"); }
+  const PhBreakPattern &pattern() const { return _pattern; }
+  template <typename V>
+  void changePattern(V PhBreakPattern::*member, V value, const char *property) {
+    change(_pattern.*member, std::move(value), property);
+  }
   float gap() const { return _gap; }
   void setGap(float metres);
+  float rough() const { return _rough; }
+  void setRough(float metres);
   int faceSlot() const { return _faceSlot; }
   void setFaceSlot(int slot);
 
@@ -64,9 +69,9 @@ protected:
   void onUnload() override;
 
 private:
-  int _count = 30;
-  int _seed = 0;
+  PhBreakPattern _pattern;
   float _gap = 0.0f;
+  float _rough = 0.0f;
   int _faceSlot = 0;
   std::vector<Mesh> _pieces;
   std::shared_ptr<const Pieces> _apart; // of those, once asked for

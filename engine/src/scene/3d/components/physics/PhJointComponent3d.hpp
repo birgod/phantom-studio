@@ -75,4 +75,26 @@ public:
   // Coordinate the joint starts at (the model's home pose).
   float initialPosition() const;
   void setInitialPosition(float position);
+
+  // How much it can take before it breaks, in N and N m; 0 for any.
+  float breakForce() const;
+  void setBreakForce(float force);
+  float breakTorque() const;
+  void setBreakTorque(float torque);
+
+  // Until it is mended, or the scene stops. Another joint between the same two
+  // goes with it: between them they are one.
+  bool isBroken() const;
+  void breakNow();
+  // Holds the two as they stand by then.
+  void mend();
+
+  // For the scene: what it had to take in a step of physics.
+  void bear(float force, float torque);
+
+protected:
+  void onStop() override;
+
+private:
+  void setBroken(bool isBroken);
 };

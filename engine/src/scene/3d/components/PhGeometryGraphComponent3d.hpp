@@ -14,7 +14,8 @@ class PhGeometryGraphResource;
 
 // Shows the geometry of a geometry graph as the mesh of its node, or makes
 // something else of the mesh there is, where the graph has a Mesh Input. Among
-// others that change the mesh it takes its turn as they do.
+// others that change the mesh it takes its turn as they do. What the graph
+// breaks into pieces can be moved piece by piece (Mesh Copies).
 //
 // It is worked out on a thread of its own: until it is there what there was
 // before is drawn, and no frame waits for it but those of a movie.
@@ -53,6 +54,9 @@ protected:
   bool lookAround() override;
   bool needsMesh() const override { return false; }
   bool takesMesh() const override;
+  // By the number of their `piece`, as a Fracture or a Text gives them.
+  bool takesApart() const override;
+  std::shared_ptr<const Pieces> pieces() override;
 
 private:
   struct Impl;

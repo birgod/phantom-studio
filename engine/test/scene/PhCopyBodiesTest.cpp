@@ -396,7 +396,7 @@ TEST(PhCopyBodies, WhatIsBrokenFallsApart) {
       PhPrimitiveMesh3d::makeBoxGeometry(2.0f, 4.0f, 1.0f))));
   stage.node->addComponent(mesh);
   auto fracture = std::make_shared<PhMeshFractureComponent3d>();
-  fracture->setCount(12);
+  fracture->changePattern(&PhBreakPattern::count, 12, "count");
   stage.node->addComponent(fracture);
   stage.copies->change(&S::layout, PhMeshCopyLayout::Pieces, "layout");
   stage.bodies->setShape(PhCopyBodyShape::Hull);
@@ -515,6 +515,84 @@ TEST(PhCopyBodies, OneThatComesToBeShownStartsWhereItStands) {
   stage.answer(before, {0.0f, -9.0f, 0.0f});
   expectNear(stage.told().bodies[2].worldTransform.position(),
              {4.0f, 5.0f, 0.0f});
+}
+
+// Three boxes side by side, each against the next: one body until one of them
+// is struck harder than the glue can take.
+TEST(PhCopyBodies, GluedOnesAreOneBodyUntilTheyBreak) {
+  Stage stage;
+  stage.copies->change(&S::lineEnd, PhVector3f(2.0f, 0.0f, 0.0f), "lineEnd");
+  stage.addRigid(Motion::Dynamic);
+  stage.bodies->setStrength(10.0f);
+  stage.bodies->setSpread(0.0f);
+  stage.scene->start();
+  const auto whole = stage.step();
+  ASSERT_EQ(whole.bodies.size(), 1u);
+  EXPECT_EQ(whole.colliders.size(), 3u);
+  EXPECT_FLOAT_EQ(whole.bodies[0].mass, 3.0f);
+  EXPECT_TRUE(whole.bodies[0].tellHits);
+  expectNear(whole.bodies[0].worldTransform.position(), {1.0f, 5.0f, 0.0f});
+  EXPECT_EQ(stage.bodies->bodyCount(), 3);
+  EXPECT_EQ(stage.bodies->lumpCount(), 1);
+
+  // On top of the first, and what that made of its speed.
+  const auto strike = [&](float impulse) {
+    PhPhysicsWriteBack out;
+    PhPhysicsBodyWriteBack &back = out.bodies.emplace_back();
+    back.bodyId = whole.bodies[0].bodyId;
+    back.nodeId = whole.bodies[0].nodeId;
+    back.hasTransform = back.transformIsWorld = back.hasVelocity = true;
+    back.worldTransform = whole.bodies[0].worldTransform;
+    back.linearVelocity = {0.0f, -impulse / 3.0f, 0.0f};
+    out.hits.push_back({whole.bodies[0].bodyId,
+                        "elsewhere",
+                        {0.0f, 6.0f, 0.0f},
+                        {0.0f, -impulse, 0.0f}});
+    stage.scene->applyPhysicsWriteBack(out);
+    return stage.step();
+  };
+  EXPECT_EQ(strike(9.0f).bodies.size(), 1u);
+  const auto told = strike(30.0f);
+  ASSERT_EQ(told.bodies.size(), 2u);
+  EXPECT_EQ(stage.bodies->lumpCount(), 2);
+  EXPECT_EQ(told.colliders.size(), 3u);
+  EXPECT_FLOAT_EQ(told.bodies[0].mass + told.bodies[1].mass, 3.0f);
+  const PhPhysicsBodyDesc &one = told.bodies[0].mass < told.bodies[1].mass
+                                     ? told.bodies[0]
+                                     : told.bodies[1];
+  EXPECT_FLOAT_EQ(one.mass, 1.0f);
+  EXPECT_FALSE(one.tellHits); // there is nothing more to break
+  expectNear(one.worldTransform.position(), {0.0f, 5.0f, 0.0f});
+  EXPECT_NE(one.bodyId, whole.bodies[0].bodyId);
+  // The glue handed on what it could take, of what was 3 m/s before.
+  EXPECT_NEAR(one.linearVelocity.y(), -3.0f - 7.0f / 3.0f, 1e-3f);
+
+  stage.scene->stop();
+  stage.scene->start();
+  EXPECT_EQ(stage.step().bodies.size(), 1u);
+}
+
+// Held at the bottom, what is in one piece with that stands still.
+TEST(PhCopyBodies, GluedOnesAreHeldUntilTheyShatter) {
+  Stage stage;
+  stage.copies->change(&S::lineEnd, PhVector3f(0.0f, 4.0f, 0.0f), "lineEnd");
+  stage.addRigid(Motion::Dynamic);
+  stage.bodies->setStrength(10.0f);
+  stage.bodies->setHold(PhCopyBodyHold::Bottom);
+  stage.scene->start();
+  const auto whole = stage.step();
+  ASSERT_EQ(whole.bodies.size(), 1u);
+  EXPECT_EQ(whole.bodies[0].motion, Motion::Static);
+  stage.bodies->shatter();
+  const auto told = stage.step();
+  ASSERT_EQ(told.bodies.size(), 3u);
+  std::set<float> heights;
+  for (const PhPhysicsBodyDesc &body : told.bodies) {
+    EXPECT_EQ(body.motion, Motion::Dynamic);
+    EXPECT_FLOAT_EQ(body.worldTransform.rotation().toEigen().norm(), 1.0f);
+    heights.insert(std::round(body.worldTransform.position().y()));
+  }
+  EXPECT_EQ(heights, (std::set<float>{5.0f, 7.0f, 9.0f}));
 }
 
 TEST(PhCopyBodies, ResetPutsThemBack) {

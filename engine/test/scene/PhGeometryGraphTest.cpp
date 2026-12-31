@@ -804,6 +804,31 @@ struct Placed {
 
 } // namespace
 
+TEST(PhGeometryGraphComponent, WhatItBreaksCanBeMovedPieceByPiece) {
+  Shape shape;
+  auto &box = shape.add<PhGeometryShapeNode>();
+  auto &fracture = shape.add<PhGeometryFractureNode>();
+  auto &output = shape.add<PhGeometryOutputNode>();
+  fracture.changePattern(&PhBreakPattern::kind, PhBreakKind::Bricks, "pattern");
+  fracture.changePattern(&PhBreakPattern::brick, PhVector3f(0.5f, 0.5f, 1.0f),
+                         "brick");
+  shape.wire(box, fracture);
+  shape.wire(fracture, output);
+  Placed placed;
+  EXPECT_FALSE(PhMeshModifierComponent3d::hasPieces(*placed.node));
+  placed.show(shape);
+  placed.settled();
+  EXPECT_TRUE(PhMeshModifierComponent3d::hasPieces(*placed.node));
+  const auto pieces = PhMeshModifierComponent3d::piecesOn(*placed.node);
+  ASSERT_TRUE(pieces);
+  // Two, and one between two halves.
+  ASSERT_EQ(pieces->shapes.size(), 5u);
+  for (const PhVector3f &place : pieces->places)
+    EXPECT_NEAR(std::abs(place.y()), 0.25f, 1e-4f);
+  // The same as long as it is.
+  EXPECT_EQ(PhMeshModifierComponent3d::piecesOn(*placed.node), pieces);
+}
+
 TEST(PhGeometryGraphComponent, IsTheMeshOfItsNode) {
   Shape shape;
   shape.declare({"height (number) = 1"});

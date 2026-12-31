@@ -834,9 +834,18 @@ type Geometry.GeometryFillNode : GeometryNode
 type Geometry.GeometryFractureNode : GeometryNode
   constructor()
   property apart: float
+  property brick: Vector3f [m]
+  property center: Vector3f [m]
   property count: int
+  property focus: float
   property gap: float [m]
+  property grain: Vector3f
+  property isCounted: bool [readonly] [transient]
+  property isHit: bool [readonly] [transient]
+  property longer: float
   property material: int
+  property pattern: BreakKind
+  property rough: float [m]
   property seed: int
 type Geometry.GeometryGrowNode : GeometryNode
   constructor()
@@ -6480,9 +6489,16 @@ type Scene3d.Component3d : Component [scriptable]
 type Scene3d.CopyBodiesComponent3d : Component3d
   constructor()
   method reset() -> void
+  method shatter() -> void
   property bodyCount: int [readonly] [transient]
+  property hasGlue: bool [readonly] [transient]
+  property hold: CopyBodyHold
+  property lumpCount: int [readonly] [transient]
   property shape: CopyBodyShape
+  property spread: float
   property status: Diagnostic [readonly]
+  property strength: float
+  property within: float
 type Scene3d.CopyEffectorComponent3d : Component3d
   constructor()
   method busOptions() -> string
@@ -6809,9 +6825,14 @@ type Scene3d.InverseKinematicsComponent3d : Component3d
   property tolerance: double
 type Scene3d.JointComponent3d : Component3d
   constructor()
+  method breakNow() -> void
+  method mend() -> void
   property anchor: Vector3f
   property armature: float
   property axis: Vector3f
+  property breakForce: float
+  property breakTorque: float
+  property broken: bool [readonly] [transient]
   property connectedBody: Ref<RigidBodyComponent3d>
   property damping: float
   property frictionLoss: float
@@ -7026,9 +7047,18 @@ type Scene3d.MeshExtrudeComponent3d : MeshModifierComponent3d
   property within: float [deg]
 type Scene3d.MeshFractureComponent3d : MeshModifierComponent3d
   constructor()
+  property brick: Vector3f [m]
+  property center: Vector3f [m]
   property count: int
   property faceSlot: int
+  property focus: float
   property gap: float [m]
+  property grain: Vector3f
+  property isCounted: bool [readonly] [transient]
+  property isHit: bool [readonly] [transient]
+  property longer: float
+  property pattern: BreakKind
+  property rough: float [m]
   property seed: int
 type Scene3d.MeshJoinComponent3d : MeshModifierComponent3d
   constructor()
@@ -8988,6 +9018,7 @@ enum Base64Format: PNG=0 JPEG=1
 enum BoardPattern: ChArUco=0 Chessboard=1 Circles=2 AsymmetricCircles=3
 enum Body2dMotion: Static=0 Kinematic=1 Dynamic=2
 enum BoolOperation: And=0 Or=1 Xor=2 Not=3
+enum BreakKind: Even=0 Impact=1 Glass=2 Wood=3 Bricks=4
 enum CalibrationBoardSizing: Paper=0 Screen=1 Custom=2
 enum CameraAntiAliasing: None=0 FXAA=1 MSAA2x=2 MSAA4x=3 MSAA8x=4
 enum CameraSourceFitMode: Fill=0 Fit=1 Stretch=2
@@ -9000,6 +9031,7 @@ enum CompareOperation: Greater=0 Less=1 GreaterEqual=2 LessEqual=3 Equal=4 NotEq
 enum ComponentFlag [flags]: EditorOnly=1 OfModel=2 Hidden=4
 enum ContainerType: Sequential=0 Associative=1 Set=2
 enum ConversationStoreKind: Memory=0 File=1 Database=2
+enum CopyBodyHold: Nothing=0 Bottom=1 Top=2 Rim=3
 enum CopyBodyShape: Box=0 Sphere=1 Hull=2
 enum CopyEffectorAlong: Number=0 Distance=1 Direction=2
 enum CopyEffectorKind: Move=0 Random=1 Noise=2 Wave=3 Aim=4 Hide=5 Sound=6 Picture=7 Quantise=8 Spring=9 Smooth=10

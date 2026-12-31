@@ -5,14 +5,17 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
+#include "scene/3d/components/physics/PhJointComponent3d.hpp"
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
 #include "scene/3d/components/physics/PhSimulatedShape3d.hpp"
 #include "scene/3d/components/physics/PhTactileSensorComponent3d.hpp"
 #include "scene/PhTreeChanges.hpp"
 
 #include <algorithm>
+#include <map>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 PhPhysicsWriter3d::Way::Taken PhPhysicsWriter3d::Way::take(double resultSimTime,
                                                            uint64_t now,
@@ -291,8 +294,50 @@ void PhPhysicsWriter3d::eachBody(Due due, const Put &put) {
   }
 }
 
+namespace {
+
+// What gives way to what it had to take. ⚠️ While the bodies are still told of
+// as they were before the step.
+void breakThings(PhScene3d &scene, const PhPhysicsWriteBack &result) {
+  for (const PhPhysicsJointWriteBack &load : result.joints)
+    if (auto *joint = dynamic_cast<PhJointComponent3d *>(
+            scene.findObjectById(load.jointId)))
+      joint->bear(load.force, load.torque);
+  if (result.hits.empty())
+    return;
+  using Copies = PhCopyBodiesComponent3d;
+  const auto copiesOf = [&](std::string_view bodyId) {
+    const std::string_view owner = Copies::ownerOf(bodyId);
+    return owner.empty() ? nullptr
+                         : dynamic_cast<Copies *>(scene.findObjectById(owner));
+  };
+  Copies::Results results;
+  for (const PhPhysicsBodyWriteBack &body : result.bodies)
+    results.emplace(body.bodyId, &body);
+  std::map<Copies *, std::vector<Copies::Strike>> strikes;
+  for (const PhPhysicsHit &hit : result.hits) {
+    Copies *copies = copiesOf(hit.bodyId);
+    if (!copies)
+      continue;
+    Copies::Strike strike{.hit = &hit, .other = {}};
+    if (const Copies *others = copiesOf(hit.otherId))
+      strike.other = others->motionOf(hit.otherId);
+    else if (const auto *rigid = dynamic_cast<PhRigidBodyComponent3d *>(
+                 scene.findObjectById(hit.otherId)))
+      strike.other = {rigid->effectiveMotionType() ==
+                          PhPhysicsBodyMotion::Dynamic,
+                      rigid->linearVelocity(), rigid->angularVelocity()};
+    strikes[copies].push_back(strike);
+  }
+  for (const auto &[copies, all] : strikes)
+    copies->strike(all, results);
+}
+
+} // namespace
+
 void PhPhysicsWriter3d::apply(PhScene3d &scene,
                               const PhPhysicsWriteBack &result) {
+  breakThings(scene, result);
   find(scene, result);
   takeChanges();
   std::unordered_map<std::string_view,

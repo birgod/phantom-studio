@@ -6,6 +6,7 @@ file(GLOB PH_BULLET_PLUGIN_SOURCES CONFIGURE_DEPENDS
 add_executable(PhantomBulletTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomBulletTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomBulletSoftBodyTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomBulletBreakTest.cpp
     ${PH_BULLET_PLUGIN_SOURCES}
 )
 

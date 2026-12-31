@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhBreakPattern.hpp"
 #include "core/PhGeometry.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
@@ -129,14 +130,15 @@ struct PH_API Broken {
   int left = 0; // cuts that stay open, since it is open there itself
 };
 struct PH_API Break {
-  std::vector<PhVector3f> seeds;
+  PhBreakCells cells;
   float gap = 0.0f;
+  float rough = 0.0f; // of the faces inside (PhMeshRebuild::Break)
   int slot = 0;       // material of the faces inside
   float apart = 0.0f; // how much further each is from the middle of it all
   int threads = 1;    // to spread the work over; what comes of it is the same
 };
-// In pieces: around each seed what is nearer to it than to any other. Its faces
-// have the number of their `piece`, and those within an `inside` of 1.
+// In pieces, each what one of the cells has of it. Its faces have the number of
+// their `piece`, and those within an `inside` of 1.
 PH_API Geometry fracture(const Geometry &geometry, const Break &how,
                          Broken *broken = nullptr);
 

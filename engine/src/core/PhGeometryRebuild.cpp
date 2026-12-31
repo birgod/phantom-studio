@@ -867,12 +867,14 @@ Geometry fracture(const Geometry &given, const Break &how, Broken *broken) {
   if (broken)
     *broken = {};
   const Geometry geometry = PhGeometryModify::written(given);
-  if (!hasPolygons(*geometry) || how.seeds.empty())
+  if (!hasPolygons(*geometry) || how.cells.isNothing())
     return given;
-  PhMeshRebuild::Break breaking{
-      .gap = how.gap, .slot = kInside, .threads = how.threads};
+  PhMeshRebuild::Break breaking{.gap = how.gap,
+                                .slot = kInside,
+                                .threads = how.threads,
+                                .rough = how.rough};
   const std::vector<Mesh> pieces = PhMeshRebuild::fracture(
-      PhGeometryModify::toMesh(geometry), how.seeds, breaking);
+      PhGeometryModify::toMesh(geometry), how.cells, breaking);
   if (broken)
     *broken = {.pieces = static_cast<int>(pieces.size()),
                .left = breaking.left};

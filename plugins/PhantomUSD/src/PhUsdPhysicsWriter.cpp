@@ -384,6 +384,10 @@ void PhUsdPhysicsWriter::addJoints(const PhNode3d &node, const SdfPath &path) {
     // never moves. A pair that is not to meet says so itself.
     if (to->motionType() == PhPhysicsBodyMotion::Static)
       made.CreateCollisionEnabledAttr().Set(true);
+    if (joint->breakForce() > 0.0f)
+      made.CreateBreakForceAttr().Set(joint->breakForce());
+    if (joint->breakTorque() > 0.0f)
+      made.CreateBreakTorqueAttr().Set(joint->breakTorque());
     made.CreateBody0Rel().SetTargets({other->second});
     made.CreateBody1Rel().SetTargets({path});
     made.CreateLocalPos0Attr().Set(placeIn(holds, at));

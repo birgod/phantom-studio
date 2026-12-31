@@ -2,6 +2,7 @@
 
 #include "core/PhMeshParts.hpp"
 #include "core/PhPrimitiveMesh3d.hpp"
+#include "math/PhNoise.hpp"
 
 #include <algorithm>
 #include <array>
@@ -325,9 +326,135 @@ Welded clipped(const Welded &mesh, const Vector3f &normal, float offset,
   return out;
 }
 
+// A face that bulges in and out by about `rough`. What that is at a place goes
+// by the place alone, and by how far from the rim it is: the piece on the other
+// side has the same face with the same rim. The rim is not cut, or what it
+// meets there would have to be.
+void addRoughFace(Welded &mesh, std::vector<uint32_t> triangles,
+                  const std::vector<Segment> &rim, const Vector3f &normal,
+                  uint32_t slot, float rough) {
+  constexpr int kMostHalvings = 5;
+  constexpr size_t kMostTriangles = 4000; // of one face
+  if (triangles.empty())
+    return;
+  std::vector<Vector3f> &at = mesh.points.at;
+  mesh.colors.resize(at.size(), PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  const float wanted = rough * 2.5f;
+  const auto toRim = [&](const Vector3f &place) {
+    float away = PhMeshRebuild::kNowhere;
+    for (const auto &[a, b] : rim) {
+      const Vector3f side = at[b] - at[a];
+      const float t = std::clamp((place - at[a]).dot(side) /
+                                     std::max(side.squaredNorm(), 1e-20f),
+                                 0.0f, 1.0f);
+      away = std::min(away, (at[a] + side * t - place).norm());
+    }
+    return away;
+  };
+  // A triangle's side can run along the rim past a point that all but falls
+  // together with another: where it is tells, not whether it is the rim's.
+  const auto isAlongRim = [&](uint32_t a, uint32_t b) {
+    return toRim((at[a] + at[b]) * 0.5f) < rough * 1e-2f;
+  };
+  for (int i = 0; i < kMostHalvings; ++i) {
+    Pairs halves(triangles.size());
+    std::vector<uint32_t> finer;
+    bool isAny = false;
+    const auto half = [&](uint32_t a, uint32_t b) {
+      if ((at[a] - at[b]).norm() <= wanted || isAlongRim(a, b))
+        return kNone;
+      bool added = false;
+      uint32_t &point = halves.at(a, b, added);
+      if (added) {
+        point = static_cast<uint32_t>(at.size());
+        at.push_back(Vector3f((at[a] + at[b]) * 0.5f));
+        mesh.colors.push_back(mixed(mesh.colors[a], mesh.colors[b], 0.5f));
+      }
+      return point;
+    };
+    const auto put = [&](uint32_t a, uint32_t b, uint32_t c) {
+      finer.insert(finer.end(), {a, b, c});
+    };
+    for (size_t t = 0; t + 2 < triangles.size(); t += 3) {
+      const std::array<uint32_t, 3> p{triangles[t], triangles[t + 1],
+                                      triangles[t + 2]};
+      const std::array<uint32_t, 3> m{half(p[0], p[1]), half(p[1], p[2]),
+                                      half(p[2], p[0])};
+      const auto many = 3 - std::ranges::count(m, kNone);
+      isAny |= many > 0;
+      // The one side that is another than the two others goes from a to b.
+      const size_t k =
+          many == 1
+              ? static_cast<size_t>(
+                    std::ranges::find_if(m, [](auto x) { return x != kNone; }) -
+                    m.begin())
+              : static_cast<size_t>(std::ranges::find(m, kNone) - m.begin()) %
+                    3;
+      const uint32_t a = p[k], b = p[(k + 1) % 3], c = p[(k + 2) % 3];
+      const uint32_t ab = m[k], bc = m[(k + 1) % 3], ca = m[(k + 2) % 3];
+      if (many == 0) {
+        put(a, b, c);
+      } else if (many == 1) {
+        put(a, ab, c);
+        put(ab, b, c);
+      } else if (many == 2) {
+        put(a, b, bc);
+        put(a, bc, ca);
+        put(ca, bc, c);
+      } else {
+        put(a, ab, ca);
+        put(ab, b, bc);
+        put(ca, bc, c);
+        put(ab, bc, ca);
+      }
+    }
+    triangles = std::move(finer);
+    if (!isAny || triangles.size() > kMostTriangles * 3)
+      break;
+  }
+
+  const size_t firstVertex = mesh.soup.vertices.size();
+  const size_t firstIndex = mesh.soup.indices.size();
+  addFace(mesh, triangles, normal, slot);
+  // The same way for both that share the face.
+  int largest = 0;
+  normal.cwiseAbs().maxCoeff(&largest);
+  const Vector3f way = normal[largest] < 0.0f ? Vector3f(-normal) : normal;
+  std::vector<Vertex> &vertices = mesh.soup.vertices;
+  for (size_t v = firstVertex; v < vertices.size(); ++v) {
+    Vector3f &place = at[mesh.points.of[v]];
+    const float share = std::min(toRim(place) / (rough * 2.0f), 1.0f);
+    const Eigen::Vector3d in = place.cast<double>() / (rough * 6.0);
+    const double noise =
+        PhNoise::smooth(in.x(), in.y(), in.z(), 0.5) +
+        0.5 * PhNoise::smooth(in.x() * 2.1, in.y() * 2.1, in.z() * 2.1, 3.5);
+    // Those of the rim stay to the last bit.
+    if (share > 1e-4f)
+      place +=
+          way * (rough * share * (2.0f - share) * static_cast<float>(noise));
+    vertices[v].position = PhVector3f(place);
+  }
+  std::vector<Vector3f> normals(vertices.size() - firstVertex,
+                                Vector3f::Zero());
+  const std::vector<uint32_t> &indices = mesh.soup.indices;
+  for (size_t i = firstIndex; i + 2 < indices.size(); i += 3) {
+    const Vector3f a = vertices[indices[i]].position.toEigen();
+    Vector3f turn = (vertices[indices[i + 1]].position.toEigen() - a)
+                        .cross(vertices[indices[i + 2]].position.toEigen() - a);
+    if (turn.dot(normal) < 0.0f)
+      turn = -turn;
+    for (size_t k = 0; k < 3; ++k)
+      normals[indices[i + k] - firstVertex] += turn;
+  }
+  for (size_t v = 0; v < normals.size(); ++v)
+    if (normals[v].squaredNorm() > 1e-30f)
+      vertices[firstVertex + v].normal =
+          PhVector3f(Vector3f(normals[v].normalized()));
+}
+
 // Fills what the cuts opened. `left` counts the rims that do not close, since
 // the mesh is open there itself.
-void closeCaps(Welded &mesh, float winding, int &left) {
+void closeCaps(Welded &mesh, float winding, int &left, float rough = 0.0f) {
   for (const Cap &cap : mesh.caps) {
     const auto rings = ringsOf(cap.edges, left);
     if (rings.empty())
@@ -338,7 +465,11 @@ void closeCaps(Welded &mesh, float winding, int &left) {
       triangles = fan(rings[0], mesh.points.at, normal);
     if (triangles.empty())
       triangles = filled(rings, mesh.points.at, normal);
-    addFace(mesh, triangles, cap.normal, cap.slot);
+    if (rough > 0.0f)
+      addRoughFace(mesh, std::move(triangles), cap.edges, cap.normal, cap.slot,
+                   rough);
+    else
+      addFace(mesh, triangles, cap.normal, cap.slot);
   }
   mesh.caps.clear();
 }
@@ -494,8 +625,28 @@ Cell cellOf(const Welded &about, std::span<const PhVector3f> seeds, size_t i,
   return cell;
 }
 
+// Of one that is given by its planes.
+Cell cellOf(const Welded &about, const PhBreakCells &cells, size_t i,
+            float gap) {
+  Cell cell{.seed = i, .planes = {}, .box = {}};
+  Welded rest = about;
+  for (const auto &[normal, offset] : cells.cells[i]) {
+    const Plane plane{normal.toEigen(), offset + gap * 0.5f};
+    if (!takes(plane, rest.points))
+      continue;
+    rest = clipped(rest, plane.normal, plane.offset, true, 0);
+    cell.planes.push_back(plane);
+    if (rest.isEmpty())
+      return cell;
+  }
+  for (const Vector3f &at : rest.points.at)
+    cell.box.extend(at);
+  return cell;
+}
+
 struct Breaking {
   uint32_t slot = 0;
+  float rough = 0.0f;
   float winding = 1.0f;
   float margin = 0.0f;
   std::vector<std::vector<Mesh>> pieces; // by seed
@@ -519,7 +670,7 @@ void breakUp(const Welded &mesh, std::span<Cell> cells, int threads,
     if (piece != &rest)
       rest = mesh;
     int left = 0;
-    closeCaps(rest, to.winding, left);
+    closeCaps(rest, to.winding, left, to.rough);
     to.left += left;
     if (!rest.soup.indices.empty())
       takeApart(rest, to.pieces[cells[0].seed]);
@@ -565,10 +716,16 @@ void breakUp(const Welded &mesh, std::span<Cell> cells, int threads,
 
 std::vector<Mesh> fracture(const Mesh &mesh, std::span<const PhVector3f> seeds,
                            Break &how) {
+  return fracture(mesh, PhBreakCells{.seeds = {seeds.begin(), seeds.end()}},
+                  how);
+}
+
+std::vector<Mesh> fracture(const Mesh &mesh, const PhBreakCells &given,
+                           Break &how) {
   how.left = 0;
   if (!isSurface(mesh))
     return {};
-  if (seeds.empty())
+  if (given.isNothing())
     return {mesh};
   const Welded whole = welded(soupOf(*mesh));
   Eigen::AlignedBox3f box;
@@ -584,12 +741,45 @@ std::vector<Mesh> fracture(const Mesh &mesh, std::span<const PhVector3f> seeds,
     about.soup.vertices[v].position =
         PhVector3f(about.points.at[about.points.of[v]]);
   const int threads = std::max(how.threads, 1);
-  std::vector<Cell> cells(seeds.size());
+  // The cells are found where along the grain is as near as across it.
+  std::vector<PhVector3f> seeds = given.seeds;
+  const bool isLonger = given.longer > 1.0f && !seeds.empty();
+  Eigen::Matrix3f shorten = Eigen::Matrix3f::Identity();
+  Welded shorter;
+  if (isLonger) {
+    const Vector3f grain = given.grain.toEigen().normalized();
+    shorten += grain * grain.transpose() * (1.0f / given.longer - 1.0f);
+    for (PhVector3f &seed : seeds)
+      seed = PhVector3f(Vector3f(shorten * seed.toEigen()));
+    shorter = about;
+    for (Vector3f &at : shorter.points.at)
+      at = shorten * at;
+    for (size_t v = 0; v < shorter.soup.vertices.size(); ++v)
+      shorter.soup.vertices[v].position =
+          PhVector3f(shorter.points.at[shorter.points.of[v]]);
+  }
+  const auto found = [&](size_t i) {
+    if (seeds.empty())
+      return cellOf(about, given, i, how.gap);
+    if (!isLonger)
+      return cellOf(about, seeds, i, how.gap);
+    Cell cell = cellOf(shorter, seeds, i, 0.0f);
+    for (Plane &plane : cell.planes) {
+      const Vector3f normal = shorten * plane.normal;
+      const float length = normal.norm();
+      plane = {normal / length, plane.offset / length + how.gap * 0.5f};
+    }
+    if (!cell.box.isEmpty())
+      cell.box.transform(Eigen::Affine3f(shorten.inverse()));
+    return cell;
+  };
+  const size_t many = seeds.empty() ? given.cells.size() : seeds.size();
+  std::vector<Cell> cells(many);
   {
     std::atomic<size_t> next{0};
     const auto work = [&] {
       for (size_t i = next++; i < cells.size(); i = next++)
-        cells[i] = cellOf(about, seeds, i, how.gap);
+        cells[i] = found(i);
     };
     std::vector<std::jthread> others;
     for (int i = 1; i < std::min(threads, static_cast<int>(cells.size())); ++i)
@@ -600,9 +790,10 @@ std::vector<Mesh> fracture(const Mesh &mesh, std::span<const PhVector3f> seeds,
 
   Breaking to;
   to.slot = how.slot;
+  to.rough = how.rough;
   to.winding = windingOf(whole.soup);
   to.margin = size * 1e-4f;
-  to.pieces.resize(seeds.size());
+  to.pieces.resize(many);
   breakUp(whole, cells, threads, to);
   how.left = to.left;
   std::vector<Mesh> pieces;

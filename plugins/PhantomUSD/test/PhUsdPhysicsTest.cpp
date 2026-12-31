@@ -388,6 +388,32 @@ def PhysicsFixedJoint "Weld"
   EXPECT_EQ(weld->to, pivot->to);
 }
 
+// In the units of the file: here centimetres and kilograms.
+TEST(PhUsdPhysics, AJointGivesWayToWhatItCannotTake) {
+  PhUsdTestFiles files;
+  const auto result = read(files.usda("a.usda", kCentimetresZUp + kArm + R"(
+def PhysicsFixedJoint "Weld"
+{
+    rel physics:body0 = </Base>
+    rel physics:body1 = </Arm>
+    float physics:breakForce = 5000
+    float physics:breakTorque = 20000
+}
+def PhysicsFixedJoint "Strong"
+{
+    rel physics:body0 = </Base>
+    rel physics:body1 = </Arm>
+}
+)"));
+  const Physics::Joint *weld = jointOf(result, "Weld");
+  const Physics::Joint *strong = jointOf(result, "Strong");
+  ASSERT_TRUE(weld && strong);
+  EXPECT_NEAR(weld->breakForce, 50.0f, 1e-3f);
+  EXPECT_NEAR(weld->breakTorque, 2.0f, 1e-4f);
+  EXPECT_EQ(strong->breakForce, 0.0f);
+  EXPECT_EQ(strong->breakTorque, 0.0f);
+}
+
 // A door passes the frame it hangs on, unless the file has them meet.
 TEST(PhUsdPhysics, AJointKeepsItsPartsApart) {
   PhUsdTestFiles files;

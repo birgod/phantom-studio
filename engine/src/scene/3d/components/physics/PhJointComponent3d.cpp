@@ -2,6 +2,7 @@
 
 #include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
+#include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
@@ -24,6 +25,9 @@ struct PhJointComponent3d::Impl {
   float armature = 0.0f;
   float frictionLoss = 0.0f;
   float initialPosition = 0.0f;
+  float breakForce = 0.0f;
+  float breakTorque = 0.0f;
+  bool isBroken = false;
   PhRef<PhPhysicsSettingsResource> settings;
 };
 
@@ -199,6 +203,56 @@ void PhJointComponent3d::setInitialPosition(float position) {
   notifyPropertyChanged("initialPosition");
 }
 
+float PhJointComponent3d::breakForce() const { return _impl->breakForce; }
+
+void PhJointComponent3d::setBreakForce(float force) {
+  force = std::max(0.0f, force);
+  if (_impl->breakForce == force)
+    return;
+  _impl->breakForce = force;
+  notifyPropertyChanged("breakForce");
+}
+
+float PhJointComponent3d::breakTorque() const { return _impl->breakTorque; }
+
+void PhJointComponent3d::setBreakTorque(float torque) {
+  torque = std::max(0.0f, torque);
+  if (_impl->breakTorque == torque)
+    return;
+  _impl->breakTorque = torque;
+  notifyPropertyChanged("breakTorque");
+}
+
+bool PhJointComponent3d::isBroken() const { return _impl->isBroken; }
+
+void PhJointComponent3d::setBroken(bool isBroken) {
+  if (!node()) {
+    _impl->isBroken = isBroken;
+    return;
+  }
+  const auto *other = _impl->connectedBody.get();
+  for (PhJointComponent3d *joint : node()->getComponents<PhJointComponent3d>())
+    if (joint == this || joint->_impl->connectedBody.get() == other)
+      joint->_impl->isBroken = isBroken;
+}
+
+void PhJointComponent3d::breakNow() { setBroken(true); }
+
+void PhJointComponent3d::mend() { setBroken(false); }
+
+void PhJointComponent3d::bear(float force, float torque) {
+  const auto isOver = [](float load, float most) {
+    return most > 0.0f && load > most;
+  };
+  if (isOver(force, _impl->breakForce) || isOver(torque, _impl->breakTorque))
+    breakNow();
+}
+
+void PhJointComponent3d::onStop() {
+  _impl->isBroken = false;
+  PhComponent3d::onStop();
+}
+
 PH_REGISTRATION {
   PhEnum<PhPhysicsJointType>("PhysicsJointType")
       .module("Scene3d")
@@ -250,5 +304,26 @@ PH_REGISTRATION {
       .property("motorTarget", &PhJointComponent3d::motorTarget,
                 &PhJointComponent3d::setMotorTarget)
       .property("motorStrength", &PhJointComponent3d::motorStrength,
-                &PhJointComponent3d::setMotorStrength);
+                &PhJointComponent3d::setMotorStrength)
+      .property("breakForce", &PhJointComponent3d::breakForce,
+                &PhJointComponent3d::setBreakForce)
+      .meta(PhMeta::Description,
+            "How hard it can be pulled before it breaks, in newtons; what "
+            "holds 1 kg up takes about 10. 0 for any. One step of a blow is "
+            "many times what the same thing weighs.")
+      .property("breakTorque", &PhJointComponent3d::breakTorque,
+                &PhJointComponent3d::setBreakTorque)
+      .meta(PhMeta::Description,
+            "How hard it can be bent or wrung before it breaks, in newton "
+            "metres. 0 for any.")
+      .readOnlyProperty("broken", &PhJointComponent3d::isBroken)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "Whether it is broken, until it is mended or the scene stops.")
+      .method("breakNow", &PhJointComponent3d::breakNow)
+      .meta(PhMeta::Description,
+            "Breaks it, whatever it could take. Another joint between the same "
+            "two bodies breaks with it.")
+      .method("mend", &PhJointComponent3d::mend)
+      .meta(PhMeta::Description, "Holds the two again, as they stand now.");
 }

@@ -71,13 +71,13 @@ which goes for the model alone.
 - Dynamic friction and restitution, collision groups (up to 14) and filtered pairs. The engine
   multiplies the friction of two that touch.
 - Revolute, prismatic, spherical and fixed joints, and those that limits make one of them or several
-  at once, with their limits and force drives, which become actuators. What a joint holds together
-  does not collide, unless the file says so of one that holds on to what stands still. Limits and
-  targets are counted from where the bodies stand in the file.
+  at once, with their limits, the forces that break them and force drives, which become actuators.
+  What a joint holds together does not collide, unless the file says so of one that holds on to what
+  stands still. Limits and targets are counted from where the bodies stand in the file.
 
-Not read: distance joints, the cone of a spherical one, forces that break a joint, drives that say an
-acceleration, merged groups, what a `PointInstancer` puts about, and what other programs add of their
-own (PhysX's schemas).
+Not read: distance joints, the cone of a spherical one, drives that say an acceleration, merged
+groups, what a `PointInstancer` puts about, and what other programs add of their own (PhysX's
+schemas).
 
 ## Exporting
 

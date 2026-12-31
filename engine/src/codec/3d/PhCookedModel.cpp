@@ -211,7 +211,7 @@ void parts(Archive &archive, Ph3dDecodePhysics::Drive &it) {
 template <typename Archive>
 void parts(Archive &archive, Ph3dDecodePhysics::Joint &it) {
   all(archive, it.name, it.body, it.to, it.type, it.anchor, it.axis,
-      it.lowerLimit, it.upperLimit, it.drive);
+      it.lowerLimit, it.upperLimit, it.breakForce, it.breakTorque, it.drive);
 }
 template <typename Archive>
 void parts(Archive &archive, Ph3dDecodePhysics &it) {

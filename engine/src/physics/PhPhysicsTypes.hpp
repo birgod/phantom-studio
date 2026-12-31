@@ -285,6 +285,8 @@ struct PH_API PhPhysicsBodyDesc {
   // Bodies this one never collides with, whatever their layers say. Stated on
   // either body of a pair.
   std::vector<std::string> collisionExclusions;
+  // What it is struck with comes back (PhPhysicsWriteBack::hits).
+  bool tellHits = false;
   // Drag uses the portable isotropic approximation. Aerodynamic additionally
   // uses the five ellipsoid coefficients below for orientation-dependent drag,
   // lift and torque. Their meanings match MJCF fluidcoef, but the contract is
@@ -353,6 +355,13 @@ struct PH_API PhPhysicsJointDesc {
   // as a keyframe; without carrying it, an articulated model is built in
   // whatever configuration zero happens to be, often a self-intersecting one.
   float initialPosition = 0.0f;
+  // How much it can take, in N and in N m; 0 for any. A backend only measures
+  // (PhPhysicsWriteBack::joints): the scene decides, and says `broken` from
+  // then on. The two bodies then have nothing to do with each other any more,
+  // and meet like any others.
+  float breakForce = 0.0f;
+  float breakTorque = 0.0f;
+  bool broken = false;
   // Backend-specific tuning of how the limits are enforced, opaque to the
   // engine exactly as PhPhysicsMaterialDesc::settings is.
   std::shared_ptr<PhPhysicsSettingsResource> settings;
@@ -751,6 +760,13 @@ struct PH_API PhPhysicsTactileSensorDesc {
 PH_API std::vector<uint32_t>
 phPhysicsDeformableSurfaceTriangles(const PhPhysicsDeformableDesc &deformable);
 
+// A velocity a body is to go on with, once, whatever it had.
+struct PH_API PhPhysicsKick {
+  std::string bodyId;
+  PhVector3f linearVelocity{0.0f, 0.0f, 0.0f}; // of the center of mass
+  PhVector3f angularVelocity{0.0f, 0.0f, 0.0f};
+};
+
 struct PH_API PhPhysicsSceneSnapshot {
   // Two with the same one, unless it is 0, differ in nothing but where the
   // bodies that are not static are, how fast those move, what pulls them and
@@ -768,6 +784,8 @@ struct PH_API PhPhysicsSceneSnapshot {
   std::vector<PhPhysicsJointCouplingDesc> jointCouplings;
   std::vector<PhPhysicsDeformableDesc> deformables;
   std::vector<PhPhysicsTactileSensorDesc> tactileSensors;
+  // For this once, also where `structure` is as before.
+  std::vector<PhPhysicsKick> kicks;
 };
 
 struct PH_API PhPhysicsBodyWriteBack {
@@ -794,10 +812,38 @@ struct PH_API PhPhysicsTactileSensorWriteBack {
   std::vector<float> values;
 };
 
+// The most a joint that can break had to take since the last time, in N and
+// N m: all that went through it, its motor and its limits too.
+struct PH_API PhPhysicsJointWriteBack {
+  std::string jointId;
+  float force = 0.0f;
+  float torque = 0.0f;
+};
+
+// What a body that has `tellHits` was struck with since the last time by
+// another, at about one place of it.
+struct PH_API PhPhysicsHit {
+  std::string bodyId;
+  std::string otherId;
+  PhVector3f point{0.0f, 0.0f, 0.0f};
+  PhVector3f impulse{0.0f, 0.0f, 0.0f}; // on the body, in N s
+};
+
 struct PH_API PhPhysicsWriteBack {
   std::vector<PhPhysicsBodyWriteBack> bodies;
   std::vector<PhPhysicsDeformableWriteBack> deformables;
   std::vector<PhPhysicsTactileSensorWriteBack> tactileSensors;
+  std::vector<PhPhysicsJointWriteBack> joints;
+  std::vector<PhPhysicsHit> hits;
+
+  // Empty again, with its room kept.
+  void clear() {
+    bodies.clear();
+    deformables.clear();
+    tactileSensors.clear();
+    joints.clear();
+    hits.clear();
+  }
 };
 
 struct PH_API PhPhysicsRaycastQuery {

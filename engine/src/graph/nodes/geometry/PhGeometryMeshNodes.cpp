@@ -1,5 +1,6 @@
 #include "graph/nodes/geometry/PhGeometryMeshNodes.hpp"
 
+#include "core/PhBreakPatternHost.hpp"
 #include "core/PhGeometryModify.hpp"
 #include "core/PhGeometryRebuild.hpp"
 #include "core/PhMesh3d.hpp"
@@ -291,20 +292,21 @@ PhGeometryFractureNode::make(PhGeometryMaking &making) const {
   const Geometry from = PhGeometryModify::written(making.input("geometry"));
   const Geometry points = PhGeometryModify::written(making.input("points"));
   PhGeometryRebuild::Break how{
+      .cells = {},
       .gap = _gap,
+      .rough = _rough,
       .slot = _material,
       .apart = _apart,
       .threads = static_cast<int>(PhThread::backgroundComputeThreads())};
   bool isMore = false;
   if (points->pointCount() > 0) {
     isMore = points->pointCount() > size_t(MostPieces);
-    how.seeds.assign(points->positions().begin(),
-                     points->positions().begin() +
-                         static_cast<std::ptrdiff_t>(std::min(
-                             points->pointCount(), size_t(MostPieces))));
+    how.cells.seeds.assign(points->positions().begin(),
+                           points->positions().begin() +
+                               static_cast<std::ptrdiff_t>(std::min(
+                                   points->pointCount(), size_t(MostPieces))));
   } else if (from->faceCount() > 0) {
-    how.seeds = PhMeshRebuild::scatter(PhGeometryModify::toMesh(from), _count,
-                                       static_cast<uint32_t>(_seed));
+    how.cells = _pattern.cellsOn(PhGeometryModify::toMesh(from), MostPieces);
   }
   PhGeometryRebuild::Broken broken;
   const Geometry made = PhGeometryRebuild::fracture(from, how, &broken);
@@ -759,31 +761,20 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "The number of that face's.");
 
   using Fracture = PhGeometryFractureNode;
-  PhType<Fracture>("GeometryFractureNode")
-      .module("Geometry")
+  PhType<Fracture> fracture("GeometryFractureNode");
+  fracture.module("Geometry")
       .constructor<>()
       .base<PhGeometryNode>()
       .typeMeta(PhMeta::Label, "Fracture")
       .typeMeta(PhMeta::Category, "Geometry")
       .typeMeta(PhMeta::Description,
-                "Breaks it into pieces: around each of the points wired into "
-                "\"points\", or without them, around ones all over it. More "
-                "points in one place make smaller pieces there. Each face has "
-                "the number of its \"piece\", and those within an \"inside\" "
-                "that is 1.")
-      .property("count", &Fracture::count, &Fracture::setCount)
-      .meta(PhMeta::Min, 1)
-      .meta(PhMeta::Max, Fracture::MostPieces)
-      .meta(PhMeta::Description,
-            "How many pieces, about, where no points are wired in.")
-      .property("seed", &Fracture::seed, &Fracture::setSeed)
-      .meta(PhMeta::Description, "Another number breaks it another way.")
-      .property("gap", &Fracture::gap, &Fracture::setGap)
-      .meta(PhMeta::Min, 0)
-      .meta(PhMeta::Step, 0.001)
-      .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Description, "How wide the cracks between them are.")
-      .property("apart", &Fracture::apart, &Fracture::setApart)
+                "Breaks it into pieces, as its pattern says, or around each of "
+                "the points wired into \"points\": more of them in one place "
+                "make smaller pieces there. Each face has the number of its "
+                "\"piece\", and those within an \"inside\" that is 1. Mesh "
+                "Copies with the layout Pieces can move each.");
+  phRegisterBreakPattern(fracture);
+  fracture.property("apart", &Fracture::apart, &Fracture::setApart)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "Moves each away from the middle of it all, by that much of how "

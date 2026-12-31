@@ -377,8 +377,9 @@ TEST(PhGeometryRebuild, ValuesAreThereAfterABevel) {
 
 TEST(PhGeometryRebuild, ThePiecesAreTheWhole) {
   const auto from = box();
-  Rebuild::Break how{.seeds = PhMeshRebuild::scatter(toMesh(from), 12, 3),
-                     .slot = 2};
+  Rebuild::Break how{
+      .cells = {.seeds = PhMeshRebuild::scatter(toMesh(from), 12, 3)},
+      .slot = 2};
   Rebuild::Broken broken;
   const auto made = Rebuild::fracture(from, how, &broken);
   EXPECT_GE(broken.pieces, 12);

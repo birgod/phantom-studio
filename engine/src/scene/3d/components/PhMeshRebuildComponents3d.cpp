@@ -1,5 +1,6 @@
 #include "scene/3d/components/PhMeshRebuildComponents3d.hpp"
 
+#include "core/PhBreakPatternHost.hpp"
 #include "core/PhMesh3d.hpp"
 #include "core/PhMeshBoolean.hpp"
 #include "core/PhMeshRebuild.hpp"
@@ -91,11 +92,11 @@ PhMeshModifierComponent3d::Mesh PhMeshCutComponent3d::modify(const Mesh &mesh) {
 
 // ── Fracture ─────────────────────────────────────────────────────────────────
 
-void PhMeshFractureComponent3d::setCount(int count) {
-  change(_count, std::clamp(count, 1, MostPieces), "count");
-}
 void PhMeshFractureComponent3d::setGap(float metres) {
   change(_gap, std::max(metres, 0.0f), "gap");
+}
+void PhMeshFractureComponent3d::setRough(float metres) {
+  change(_rough, std::max(metres, 0.0f), "rough");
 }
 void PhMeshFractureComponent3d::setFaceSlot(int slot) {
   change(_faceSlot, std::max(slot, 0), "faceSlot");
@@ -112,10 +113,10 @@ PhMeshFractureComponent3d::modify(const Mesh &mesh) {
   PhMeshRebuild::Break how{
       .gap = _gap,
       .slot = static_cast<uint32_t>(_faceSlot),
-      .threads = static_cast<int>(PhThread::backgroundComputeThreads())};
-  const auto seeds =
-      PhMeshRebuild::scatter(mesh, _count, static_cast<uint32_t>(_seed));
-  _pieces = PhMeshRebuild::fracture(mesh, seeds, how);
+      .threads = static_cast<int>(PhThread::backgroundComputeThreads()),
+      .rough = _rough};
+  _pieces =
+      PhMeshRebuild::fracture(mesh, _pattern.cellsOn(mesh, MostPieces), how);
   if (_pieces.empty()) {
     report(
         PhDiagnostic::warning("Nothing of it is left: the gap is too wide."));
@@ -139,26 +140,8 @@ PhMeshFractureComponent3d::modify(const Mesh &mesh) {
 
 std::shared_ptr<const PhMeshModifierComponent3d::Pieces>
 PhMeshFractureComponent3d::pieces() {
-  if (_apart || _pieces.empty())
-    return _apart;
-  auto apart = std::make_shared<Pieces>();
-  for (const Mesh &piece : _pieces) {
-    const PhAABB &box = piece->localBounds();
-    const PhVector3f middle = (box.min + box.max) * 0.5f;
-    std::vector<PhMesh3d::Vertex> vertices(piece->vertices().begin(),
-                                           piece->vertices().end());
-    for (PhMesh3d::Vertex &vertex : vertices)
-      vertex.position = vertex.position - middle;
-    auto own = std::make_shared<PhMesh3d>(*piece);
-    own->setVertexData(
-        PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
-                    vertices.size() * sizeof(vertices[0])),
-        static_cast<uint32_t>(vertices.size()));
-    apart->shapeOf.push_back(static_cast<uint32_t>(apart->shapes.size()));
-    apart->shapes.push_back(std::make_shared<PhMesh3dResource>(std::move(own)));
-    apart->places.push_back(middle);
-  }
-  _apart = std::move(apart);
+  if (!_apart && !_pieces.empty())
+    _apart = apart(_pieces);
   return _apart;
 }
 
@@ -617,8 +600,8 @@ PH_REGISTRATION {
             "Which of the renderer's materials that face has, from 0.");
 
   using Fracture = PhMeshFractureComponent3d;
-  PhType<Fracture>("MeshFractureComponent3d")
-      .module("Scene3d")
+  PhType<Fracture> fracture("MeshFractureComponent3d");
+  fracture.module("Scene3d")
       .constructor<>()
       .base<PhMeshModifierComponent3d>()
       .typeMeta(PhMeta::PresetCategory, "Geometry")
@@ -627,20 +610,10 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Description,
                 "Breaks the mesh into pieces. To move them, add Mesh Copies "
                 "with the layout Pieces and switch the renderer off; with Copy "
-                "Bodies and a Rigid Body they fall apart.")
-      .property("count", &Fracture::count, &Fracture::setCount)
-      .meta(PhMeta::Min, 1)
-      .meta(PhMeta::Max, Fracture::MostPieces)
-      .meta(PhMeta::Description,
-            "How many pieces, about: one that would be in two parts is two.")
-      .property("seed", &Fracture::seed, &Fracture::setSeed)
-      .meta(PhMeta::Description, "Another number breaks it another way.")
-      .property("gap", &Fracture::gap, &Fracture::setGap)
-      .meta(PhMeta::Min, 0)
-      .meta(PhMeta::Step, 0.001)
-      .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Description, "How wide the cracks between them are.")
-      .property("faceSlot", &Fracture::faceSlot, &Fracture::setFaceSlot)
+                "Bodies and a Rigid Body they fall apart, or hold together "
+                "until they are hit.");
+  phRegisterBreakPattern(fracture);
+  fracture.property("faceSlot", &Fracture::faceSlot, &Fracture::setFaceSlot)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "Which of the renderer's materials the faces inside have, from 0.");

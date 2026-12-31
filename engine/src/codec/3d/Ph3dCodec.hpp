@@ -420,6 +420,9 @@ struct Ph3dDecodePhysics {
     // Radians or metres from where the file has it; the same for none.
     float lowerLimit = 0.0f;
     float upperLimit = 0.0f;
+    // More than it can take, in N and N m; 0: it never gives way.
+    float breakForce = 0.0f;
+    float breakTorque = 0.0f;
     std::optional<Drive> drive;
   };
 

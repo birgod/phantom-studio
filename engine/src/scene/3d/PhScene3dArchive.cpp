@@ -299,6 +299,8 @@ void addContainerPhysics(const PhSceneContainer3dResource &container,
     joint->setAxis(source.axis);
     joint->setLowerLimit(source.lowerLimit);
     joint->setUpperLimit(source.upperLimit);
+    joint->setBreakForce(source.breakForce);
+    joint->setBreakTorque(source.breakTorque);
     PhNode3d &node = *nodeOf(physics.bodies[source.body].node);
     node.addComponent(joint);
     if (source.drive)

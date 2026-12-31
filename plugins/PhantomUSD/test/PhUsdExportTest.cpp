@@ -970,6 +970,8 @@ TEST_F(PhUsdExport, BodiesAndJointsAreAsTheyWere) {
   hinge->setAxis({0, 0.6f, 0.8f});
   hinge->setLowerLimit(-0.5f);
   hinge->setUpperLimit(1.5f);
+  hinge->setBreakForce(120.0f);
+  hinge->setBreakTorque(30.0f);
   arm->node()->addComponent(hinge);
   auto servo = std::make_shared<PhActuatorComponent3d>();
   servo->setTargetJoint(PhRef<PhJointComponent3d>(hinge));
@@ -1004,6 +1006,8 @@ TEST_F(PhUsdExport, BodiesAndJointsAreAsTheyWere) {
   expectNear(joint.axis, {0, 0.6f, 0.8f}, 1e-4f);
   EXPECT_NEAR(joint.lowerLimit, -0.5f, 1e-4f);
   EXPECT_NEAR(joint.upperLimit, 1.5f, 1e-4f);
+  EXPECT_FLOAT_EQ(joint.breakForce, 120.0f);
+  EXPECT_FLOAT_EQ(joint.breakTorque, 30.0f);
   ASSERT_TRUE(joint.drive);
   EXPECT_NEAR(joint.drive->stiffness, 50.0f, 1e-3f);
   EXPECT_NEAR(joint.drive->damping, 5.0f, 1e-3f);

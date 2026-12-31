@@ -270,6 +270,18 @@ set_target_properties(PhMeshRebuildTest PROPERTIES
 
 ph_gtest_discover_tests(PhMeshRebuildTest)
 
+add_executable(PhPieceBondsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPieceBondsTest.cpp)
+
+target_link_libraries(PhPieceBondsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPieceBondsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhPieceBondsTest)
+
 add_executable(PhSoftMeshTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSoftMeshTest.cpp)
 
 target_link_libraries(PhSoftMeshTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

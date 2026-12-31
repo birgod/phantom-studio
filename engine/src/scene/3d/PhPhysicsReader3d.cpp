@@ -291,6 +291,9 @@ PhPhysicsJointDesc describe(const PhJointComponent3d &joint,
   desc.armature = joint.armature();
   desc.frictionLoss = joint.frictionLoss();
   desc.initialPosition = joint.initialPosition();
+  desc.breakForce = joint.breakForce();
+  desc.breakTorque = joint.breakTorque();
+  desc.broken = joint.isBroken();
   desc.settings = joint.settings().shared();
   return desc;
 }
@@ -1070,6 +1073,7 @@ void PhPhysicsReader3d::describeSoft(const std::vector<char> &isDue) {
 }
 
 void PhPhysicsReader3d::tellCopies() {
+  _snapshot->kicks.clear();
   if (_copies.empty())
     return;
   std::unordered_set<std::string> shapes;
@@ -1108,6 +1112,7 @@ void PhPhysicsReader3d::tellCopies() {
       _moved.push_back({_snapshot->bodies.size(), told.bodies.size(),
                         at.body->forceMask(), at.node, at.copies});
     std::ranges::move(told.bodies, std::back_inserter(_snapshot->bodies));
+    std::ranges::move(told.kicks, std::back_inserter(_snapshot->kicks));
     std::ranges::move(told.colliders, std::back_inserter(_snapshot->colliders));
     for (PhCollisionShapeDesc &shape : told.shapes)
       if (shapes.insert(shape.shapeId).second)

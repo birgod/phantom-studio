@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhBreakPattern.hpp"
 #include "graph/nodes/geometry/PhGeometryNodes.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <utility>
 
 // The nodes that give a geometry other faces, or the ones it has another look:
 // what the mesh modifiers do to a mesh, here to a part of it, or more than once
@@ -257,14 +259,17 @@ public:
   static constexpr int MostPieces = 5000;
 
   PhGeometryFractureNode();
-  int count() const { return _count; }
-  void setCount(int count) {
-    change(_count, std::clamp(count, 1, MostPieces), "count");
+  const PhBreakPattern &pattern() const { return _pattern; }
+  template <typename V>
+  void changePattern(V PhBreakPattern::*member, V value, const char *property) {
+    change(_pattern.*member, std::move(value), property);
   }
-  int seed() const { return _seed; }
-  void setSeed(int seed) { change(_seed, seed, "seed"); }
   float gap() const { return _gap; }
   void setGap(float metres) { change(_gap, std::max(metres, 0.0f), "gap"); }
+  float rough() const { return _rough; }
+  void setRough(float metres) {
+    change(_rough, std::max(metres, 0.0f), "rough");
+  }
   float apart() const { return _apart; }
   void setApart(float times) { change(_apart, times, "apart"); }
   int material() const { return _material; }
@@ -275,9 +280,9 @@ public:
   Geometry make(PhGeometryMaking &making) const override;
 
 private:
-  int _count = 20;
-  int _seed = 0;
+  PhBreakPattern _pattern;
   float _gap = 0.0f;
+  float _rough = 0.0f;
   float _apart = 0.0f;
   int _material = 0;
 };

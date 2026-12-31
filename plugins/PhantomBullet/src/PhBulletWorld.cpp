@@ -2,6 +2,7 @@
 
 #include <core/PhHash.hpp>
 #include <core/PhMesh3d.hpp>
+#include <physics/PhPhysicsBodyChanges.hpp>
 #include <physics/PhPhysicsMuscle.hpp>
 #include <render/PhHeightField.hpp>
 
@@ -496,6 +497,27 @@ struct PhBulletWorld::Impl {
     btVector3 previousDeformableGripPosition{0, 0, 0};
   };
 
+  // A constraint of the scene's joints, and the most it had to take since that
+  // was last told.
+  struct JointLoad {
+    btTypedConstraint *constraint = nullptr;
+    btVector3 anchor{0, 0, 0}; // in the frame of its body B, the child
+    btJointFeedback feedback;
+    std::vector<std::string> jointIds;
+    bool canBreak = false;
+    float force = 0.0f;
+    float torque = 0.0f;
+
+    // Bullet writes there as long as it is asked to.
+    void ask(bool isAsked) {
+      canBreak = isAsked;
+      constraint->setJointFeedback(isAsked ? &feedback : nullptr);
+    }
+  };
+  static bool canBreak(const PhPhysicsJointDesc &joint) {
+    return joint.breakForce > 0.0f || joint.breakTorque > 0.0f;
+  }
+
   struct TendonLeg {
     BodyRecord *a = nullptr;
     BodyRecord *b = nullptr;
@@ -693,6 +715,9 @@ struct PhBulletWorld::Impl {
     for (auto &constraint : constraints)
       world->removeConstraint(constraint.get());
     constraints.clear();
+    loads.clear();
+    brokenJoints.clear();
+    hits.clear();
     for (auto &[_, record] : deformablesById)
       world->removeSoftBody(record.body.get());
     deformablesById.clear();
@@ -716,6 +741,8 @@ struct PhBulletWorld::Impl {
     tactileSensors.clear();
   }
 
+  using HullPoints = btAlignedObjectArray<btVector3>;
+
   // All that is made goes into `making`, for the body it is for to hold.
   template <class Shape, class... Args> Shape *makeShape(Args &&...args) {
     auto shape = std::make_unique<Shape>(std::forward<Args>(args)...);
@@ -727,6 +754,19 @@ struct PhBulletWorld::Impl {
   btCollisionShape *createConvexHull(const PhCollisionShapeDesc &desc) {
     if (!desc.mesh || !desc.mesh->isValid())
       return nullptr;
+    // Takes long to find: what breaks tells of the same ones again, in other
+    // bodies.
+    HullPoints &points = hulls[desc.mesh];
+    if (points.size() == 0)
+      findHull(desc, points);
+    auto *hull = makeShape<btConvexHullShape>();
+    for (int i = 0; i < points.size(); ++i)
+      hull->addPoint(points[i], false);
+    hull->recalcLocalAabb();
+    return hull;
+  }
+
+  static void findHull(const PhCollisionShapeDesc &desc, HullPoints &points) {
     btConvexHullShape exact;
     const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(
         desc.mesh->vertexData().data());
@@ -735,7 +775,6 @@ struct PhBulletWorld::Impl {
     exact.recalcLocalAabb();
     exact.optimizeConvexHull();
 
-    auto *hull = makeShape<btConvexHullShape>();
     // Every support query walks all of a hull's points, and a dense rounded
     // mesh leaves tens of thousands on its hull. Past what Jolt keeps too, the
     // hull is taken from its extremes along evenly spread directions.
@@ -745,13 +784,11 @@ struct PhBulletWorld::Impl {
       btShapeHull spread(&exact);
       spread.buildHull(0, 1);
       for (int i = 0; i < spread.numVertices(); ++i)
-        hull->addPoint(spread.getVertexPointer()[i], false);
+        points.push_back(spread.getVertexPointer()[i]);
     } else {
       for (int i = 0; i < exact.getNumPoints(); ++i)
-        hull->addPoint(exact.getUnscaledPoints()[i], false);
+        points.push_back(exact.getUnscaledPoints()[i]);
     }
-    hull->recalcLocalAabb();
-    return hull;
   }
 
   btCollisionShape *createEllipsoid(const PhVector3f &halfExtents) {
@@ -992,8 +1029,14 @@ struct PhBulletWorld::Impl {
     shapesById.clear();
     materialsById.clear();
     collidersByBodyId.clear();
-    for (const auto &shape : snapshot.shapes)
+    std::unordered_set<const PhMesh3d *> meshes;
+    for (const auto &shape : snapshot.shapes) {
       shapesById[shape.shapeId] = shape;
+      meshes.insert(shape.mesh.get());
+    }
+    std::erase_if(hulls, [&](const auto &hull) {
+      return !meshes.contains(hull.first.get());
+    });
     for (const auto &material : snapshot.materials)
       materialsById[material.materialId] = material;
     for (const auto &collider : snapshot.colliders)
@@ -3337,6 +3380,289 @@ struct PhBulletWorld::Impl {
     return true;
   }
 
+  void addBody(const PhPhysicsBodyDesc &bodyDesc) {
+    auto collidersIt = collidersByBodyId.find(bodyDesc.bodyId);
+
+    std::string colliderId;
+    bool trigger = false;
+    short group = 0;
+    short mask = 0;
+    auto *shape = collidersIt != collidersByBodyId.end()
+                      ? createBodyShape(collidersIt->second, bodyDesc.motion,
+                                        colliderId, trigger, group, mask)
+                      : nullptr;
+    // MuJoCo's implicit world body and pure joint/tendon mounts have no
+    // collider. They still need a Bullet body or every constraint connected
+    // to them is silently dropped and the mechanism free-falls.
+    const bool hasColliderShape = shape != nullptr;
+    if (!shape) {
+      shape = makeShape<btEmptyShape>();
+      group = 1;
+      mask = 0;
+    }
+
+    const bool dynamic = bodyDesc.motion == PhPhysicsBodyMotion::Dynamic;
+    const btScalar mass = dynamic ? positive(bodyDesc.mass) : btScalar(0);
+    btTransform bodyToPhysics = btTransform::getIdentity();
+    btVector3 inertia(0, 0, 0);
+    if (hasOwnInertia(bodyDesc)) {
+      bodyToPhysics = btTransform(toBullet(bodyDesc.inertiaRotation),
+                                  toBullet(bodyDesc.centerOfMass));
+      shape = centred(shape, bodyToPhysics);
+      inertia = toBullet(bodyDesc.inertiaDiagonal);
+    } else if (dynamic) {
+      shape->calculateLocalInertia(mass, inertia);
+    }
+
+    BodyRecord record;
+    record.bodyId = bodyDesc.bodyId;
+    record.nodeId = bodyDesc.nodeId;
+    record.colliderId = colliderId;
+    record.motion = bodyDesc.motion;
+    record.fluidDesc = bodyDesc;
+    record.collisionGroup = group;
+    record.collisionMask = mask;
+    record.bodyToPhysics = bodyToPhysics;
+    record.motionState = std::make_unique<btDefaultMotionState>(
+        toBullet(bodyDesc.worldTransform) * bodyToPhysics);
+    btRigidBody::btRigidBodyConstructionInfo info(
+        mass, record.motionState.get(), shape, inertia);
+    info.m_linearDamping = toBulletDamping(bodyDesc.linearDamping);
+    info.m_angularDamping = toBulletDamping(bodyDesc.angularDamping);
+    if (collidersIt != collidersByBodyId.end() &&
+        !collidersIt->second.empty()) {
+      auto materialIt =
+          materialsById.find(collidersIt->second.front().materialId);
+      if (materialIt != materialsById.end()) {
+        info.m_friction = materialIt->second.contactDimensions >= 3
+                              ? materialIt->second.friction
+                              : 0.0f;
+        info.m_restitution = materialIt->second.restitution;
+        info.m_rollingFriction = materialIt->second.rollingFriction;
+        info.m_spinningFriction = materialIt->second.torsionalFriction;
+      }
+    }
+    record.body = std::make_unique<btRigidBody>(info);
+    btVector3 linearVelocity = toBullet(bodyDesc.linearVelocity);
+    btVector3 angularVelocity = toBullet(bodyDesc.angularVelocity);
+    if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionX))
+      linearVelocity.setX(0);
+    if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionY))
+      linearVelocity.setY(0);
+    if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionZ))
+      linearVelocity.setZ(0);
+    if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationX))
+      angularVelocity.setX(0);
+    if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationY))
+      angularVelocity.setY(0);
+    if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationZ))
+      angularVelocity.setZ(0);
+    record.body->setLinearVelocity(linearVelocity);
+    record.body->setAngularVelocity(angularVelocity);
+    record.body->setLinearFactor(
+        {phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionX)
+             ? btScalar(0)
+             : btScalar(1),
+         phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionY)
+             ? btScalar(0)
+             : btScalar(1),
+         phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionZ)
+             ? btScalar(0)
+             : btScalar(1)});
+    record.body->setAngularFactor(
+        {phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationX)
+             ? btScalar(0)
+             : btScalar(1),
+         phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationY)
+             ? btScalar(0)
+             : btScalar(1),
+         phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationZ)
+             ? btScalar(0)
+             : btScalar(1)});
+    if (bodyDesc.motion == PhPhysicsBodyMotion::Kinematic) {
+      record.body->setCollisionFlags(record.body->getCollisionFlags() |
+                                     btCollisionObject::CF_KINEMATIC_OBJECT);
+      record.body->setActivationState(DISABLE_DEACTIVATION);
+    }
+    if (trigger)
+      record.body->setCollisionFlags(record.body->getCollisionFlags() |
+                                     btCollisionObject::CF_NO_CONTACT_RESPONSE);
+    if (collidersIt != collidersByBodyId.end() &&
+        std::ranges::any_of(collidersIt->second, [](const auto &collider) {
+          return collider.surfaceLinearVelocity.squaredNorm() > 0.0f ||
+                 collider.surfaceAngularVelocity.squaredNorm() > 0.0f;
+        }))
+      record.body->setCollisionFlags(
+          record.body->getCollisionFlags() |
+          btCollisionObject::CF_CUSTOM_MATERIAL_CALLBACK);
+    if (dynamic) {
+      record.body->setSleepingThresholds(btScalar(0.03), btScalar(0.15));
+      if (!bodyDesc.sleepEnabled)
+        record.body->setActivationState(DISABLE_DEACTIVATION);
+    }
+    record.held = std::exchange(making, {});
+    if (collidersIt != collidersByBodyId.end())
+      record.shapeKey = shapeKeyOf(collidersIt->second);
+    if (hasColliderShape)
+      noteShape(record, *shape, bodyDesc, collidersIt->second);
+
+    auto *object = record.body.get();
+    world->addRigidBody(object, group, mask);
+    if (dynamic)
+      object->setGravity(toBullet(desc.gravity * bodyDesc.gravityScale));
+    bodiesByObject[object] = bodyDesc.bodyId;
+    bodiesById[bodyDesc.bodyId] = std::move(record);
+  }
+
+  // Out of the world, and what it touched wakes up.
+  void removeBody(const std::string &bodyId) {
+    const auto found = bodiesById.find(bodyId);
+    if (found == bodiesById.end())
+      return;
+    btRigidBody *body = found->second.body.get();
+    btVector3 low, high;
+    body->getAabb(low, high);
+    world->removeRigidBody(body);
+    bodiesByObject.erase(body);
+    bodiesById.erase(found);
+    const btVector3 room(btScalar(0.05), btScalar(0.05), btScalar(0.05));
+    low -= room;
+    high += room;
+    for (auto &[_, record] : bodiesById) {
+      if (record.motion != PhPhysicsBodyMotion::Dynamic)
+        continue;
+      btVector3 itsLow, itsHigh;
+      record.body->getAabb(itsLow, itsHigh);
+      if (TestAabbAgainstAabb2(low, high, itsLow, itsHigh))
+        record.body->activate(true);
+    }
+  }
+
+  // Where only bodies came or went that nothing goes by, the rest goes on as it
+  // is.
+  bool changeBodies(const PhPhysicsSceneSnapshot &snapshot) {
+    const auto change = bodyChanges.since(snapshot);
+    if (!change)
+      return false;
+    for (const std::string &id : change->gone)
+      removeBody(id);
+    buildMaps(snapshot);
+    for (const size_t i : change->come)
+      addBody(snapshot.bodies[i]);
+    topology = topologyOf(snapshot);
+    shapesKey = shapesOf(snapshot);
+    bodyChanges.take(snapshot);
+    return true;
+  }
+
+  // Of what broke, nothing is left but the two bodies, which meet from now on.
+  // False when the world is to be built anew: something else goes by that
+  // joint, or it holds again.
+  bool breakJoints(const PhPhysicsSceneSnapshot &snapshot) {
+    for (const auto &joint : snapshot.joints) {
+      if (joint.broken == brokenJoints.contains(joint.jointId))
+        continue;
+      if (!joint.broken || !snapshot.jointCouplings.empty() ||
+          !snapshot.tendons.empty())
+        return false;
+      brokenJoints.insert(joint.jointId);
+      jointConstraintsById.erase(joint.jointId);
+      const auto found = std::ranges::find_if(loads, [&](const auto &load) {
+        return std::ranges::count(load->jointIds, joint.jointId) > 0;
+      });
+      if (found == loads.end())
+        continue;
+      btTypedConstraint *constraint = (*found)->constraint;
+      btRigidBody &one = constraint->getRigidBodyA();
+      btRigidBody &two = constraint->getRigidBodyB();
+      std::erase_if(jointDamping, [&](const auto &damping) {
+        return damping.parent->body.get() == &one &&
+               damping.child->body.get() == &two;
+      });
+      // Which also lets the two meet.
+      world->removeConstraint(constraint);
+      loads.erase(found);
+      std::erase_if(constraints,
+                    [&](const auto &held) { return held.get() == constraint; });
+      ignoreExcluded(snapshot);
+      for (btRigidBody *body : {&one, &two})
+        if (!body->isStaticOrKinematicObject())
+          body->activate(true);
+    }
+    return true;
+  }
+
+  void ignoreExcluded(const PhPhysicsSceneSnapshot &snapshot) {
+    for (const auto &body : snapshot.bodies)
+      for (const std::string &other : body.collisionExclusions) {
+        const auto one = bodiesById.find(body.bodyId);
+        const auto two = bodiesById.find(other);
+        if (one != bodiesById.end() && two != bodiesById.end() &&
+            one->second.body->checkCollideWithOverride(two->second.body.get()))
+          one->second.body->setIgnoreCollisionCheck(two->second.body.get(),
+                                                    true);
+      }
+  }
+
+  void measureLoads() {
+    for (auto &load : loads) {
+      if (!load->canBreak)
+        continue;
+      const btRigidBody &body = load->constraint->getRigidBodyB();
+      const btVector3 force = load->feedback.m_appliedForceBodyB;
+      const btVector3 arm = body.getWorldTransform() * load->anchor -
+                            body.getCenterOfMassPosition();
+      const btVector3 torque =
+          load->feedback.m_appliedTorqueBodyB - arm.cross(force);
+      load->force = std::max(load->force, static_cast<float>(force.length()));
+      load->torque =
+          std::max(load->torque, static_cast<float>(torque.length()));
+    }
+  }
+
+  void takeHits() {
+    if (!tellsHits)
+      return;
+    const int many = dispatcher->getNumManifolds();
+    for (int i = 0; i < many; ++i) {
+      const auto *manifold = dispatcher->getManifoldByIndexInternal(i);
+      const auto a = bodiesByObject.find(manifold->getBody0());
+      const auto b = bodiesByObject.find(manifold->getBody1());
+      if (a == bodiesByObject.end() || b == bodiesByObject.end())
+        continue;
+      const bool isOne = bodiesById[a->second].fluidDesc.tellHits;
+      const bool isTwo = bodiesById[b->second].fluidDesc.tellHits;
+      if (!isOne && !isTwo)
+        continue;
+      for (int p = 0; p < manifold->getNumContacts(); ++p) {
+        const auto &point = manifold->getContactPoint(p);
+        const btScalar impulse = point.getAppliedImpulse();
+        if (!(impulse > btScalar(0)))
+          continue;
+        const PhVector3f at = toPh(point.getPositionWorldOnB());
+        const PhVector3f on =
+            toPh(point.m_normalWorldOnB) * static_cast<float>(impulse);
+        if (isOne)
+          hits.add(a->second, b->second, at, on);
+        if (isTwo)
+          hits.add(b->second, a->second, at, on * -1.0f);
+      }
+    }
+  }
+
+  void kick(const PhPhysicsSceneSnapshot &snapshot) {
+    tellsHits =
+        std::ranges::any_of(snapshot.bodies, &PhPhysicsBodyDesc::tellHits);
+    for (const PhPhysicsKick &kick : snapshot.kicks)
+      if (const auto found = bodiesById.find(kick.bodyId);
+          found != bodiesById.end() &&
+          found->second.motion == PhPhysicsBodyMotion::Dynamic) {
+        found->second.body->setLinearVelocity(toBullet(kick.linearVelocity));
+        found->second.body->setAngularVelocity(toBullet(kick.angularVelocity));
+        found->second.body->activate(true);
+      }
+  }
+
   void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &snapshot) {
     const auto soft = softStates();
     clear();
@@ -3344,151 +3670,13 @@ struct PhBulletWorld::Impl {
     topology = topologyOf(snapshot);
     shapesKey = shapesOf(snapshot);
     structure = snapshot.structure;
+    bodyChanges.take(snapshot);
     world->setGravity(toBullet(desc.gravity));
     world->getWorldInfo().m_gravity = toBullet(desc.gravity);
 
-    for (const auto &bodyDesc : snapshot.bodies) {
-      auto collidersIt = collidersByBodyId.find(bodyDesc.bodyId);
-
-      std::string colliderId;
-      bool trigger = false;
-      short group = 0;
-      short mask = 0;
-      auto *shape = collidersIt != collidersByBodyId.end()
-                        ? createBodyShape(collidersIt->second, bodyDesc.motion,
-                                          colliderId, trigger, group, mask)
-                        : nullptr;
-      // MuJoCo's implicit world body and pure joint/tendon mounts have no
-      // collider. They still need a Bullet body or every constraint connected
-      // to them is silently dropped and the mechanism free-falls.
-      const bool hasColliderShape = shape != nullptr;
-      if (!shape) {
-        shape = makeShape<btEmptyShape>();
-        group = 1;
-        mask = 0;
-      }
-
-      const bool dynamic = bodyDesc.motion == PhPhysicsBodyMotion::Dynamic;
-      const btScalar mass = dynamic ? positive(bodyDesc.mass) : btScalar(0);
-      btTransform bodyToPhysics = btTransform::getIdentity();
-      btVector3 inertia(0, 0, 0);
-      if (hasOwnInertia(bodyDesc)) {
-        bodyToPhysics = btTransform(toBullet(bodyDesc.inertiaRotation),
-                                    toBullet(bodyDesc.centerOfMass));
-        shape = centred(shape, bodyToPhysics);
-        inertia = toBullet(bodyDesc.inertiaDiagonal);
-      } else if (dynamic) {
-        shape->calculateLocalInertia(mass, inertia);
-      }
-
-      BodyRecord record;
-      record.bodyId = bodyDesc.bodyId;
-      record.nodeId = bodyDesc.nodeId;
-      record.colliderId = colliderId;
-      record.motion = bodyDesc.motion;
-      record.fluidDesc = bodyDesc;
-      record.collisionGroup = group;
-      record.collisionMask = mask;
-      record.bodyToPhysics = bodyToPhysics;
-      record.motionState = std::make_unique<btDefaultMotionState>(
-          toBullet(bodyDesc.worldTransform) * bodyToPhysics);
-      btRigidBody::btRigidBodyConstructionInfo info(
-          mass, record.motionState.get(), shape, inertia);
-      info.m_linearDamping = toBulletDamping(bodyDesc.linearDamping);
-      info.m_angularDamping = toBulletDamping(bodyDesc.angularDamping);
-      if (collidersIt != collidersByBodyId.end() &&
-          !collidersIt->second.empty()) {
-        auto materialIt =
-            materialsById.find(collidersIt->second.front().materialId);
-        if (materialIt != materialsById.end()) {
-          info.m_friction = materialIt->second.contactDimensions >= 3
-                                ? materialIt->second.friction
-                                : 0.0f;
-          info.m_restitution = materialIt->second.restitution;
-          info.m_rollingFriction = materialIt->second.rollingFriction;
-          info.m_spinningFriction = materialIt->second.torsionalFriction;
-        }
-      }
-      record.body = std::make_unique<btRigidBody>(info);
-      btVector3 linearVelocity = toBullet(bodyDesc.linearVelocity);
-      btVector3 angularVelocity = toBullet(bodyDesc.angularVelocity);
-      if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionX))
-        linearVelocity.setX(0);
-      if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionY))
-        linearVelocity.setY(0);
-      if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionZ))
-        linearVelocity.setZ(0);
-      if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationX))
-        angularVelocity.setX(0);
-      if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationY))
-        angularVelocity.setY(0);
-      if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationZ))
-        angularVelocity.setZ(0);
-      record.body->setLinearVelocity(linearVelocity);
-      record.body->setAngularVelocity(angularVelocity);
-      record.body->setLinearFactor(
-          {phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionX)
-               ? btScalar(0)
-               : btScalar(1),
-           phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionY)
-               ? btScalar(0)
-               : btScalar(1),
-           phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionZ)
-               ? btScalar(0)
-               : btScalar(1)});
-      record.body->setAngularFactor(
-          {phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationX)
-               ? btScalar(0)
-               : btScalar(1),
-           phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationY)
-               ? btScalar(0)
-               : btScalar(1),
-           phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationZ)
-               ? btScalar(0)
-               : btScalar(1)});
-      if (bodyDesc.motion == PhPhysicsBodyMotion::Kinematic) {
-        record.body->setCollisionFlags(record.body->getCollisionFlags() |
-                                       btCollisionObject::CF_KINEMATIC_OBJECT);
-        record.body->setActivationState(DISABLE_DEACTIVATION);
-      }
-      if (trigger)
-        record.body->setCollisionFlags(
-            record.body->getCollisionFlags() |
-            btCollisionObject::CF_NO_CONTACT_RESPONSE);
-      if (collidersIt != collidersByBodyId.end() &&
-          std::ranges::any_of(collidersIt->second, [](const auto &collider) {
-            return collider.surfaceLinearVelocity.squaredNorm() > 0.0f ||
-                   collider.surfaceAngularVelocity.squaredNorm() > 0.0f;
-          }))
-        record.body->setCollisionFlags(
-            record.body->getCollisionFlags() |
-            btCollisionObject::CF_CUSTOM_MATERIAL_CALLBACK);
-      if (dynamic) {
-        record.body->setSleepingThresholds(btScalar(0.03), btScalar(0.15));
-        if (!bodyDesc.sleepEnabled)
-          record.body->setActivationState(DISABLE_DEACTIVATION);
-      }
-      record.held = std::exchange(making, {});
-      if (collidersIt != collidersByBodyId.end())
-        record.shapeKey = shapeKeyOf(collidersIt->second);
-      if (hasColliderShape)
-        noteShape(record, *shape, bodyDesc, collidersIt->second);
-
-      auto *object = record.body.get();
-      world->addRigidBody(object, group, mask);
-      if (dynamic)
-        object->setGravity(toBullet(desc.gravity * bodyDesc.gravityScale));
-      bodiesByObject[object] = bodyDesc.bodyId;
-      bodiesById[bodyDesc.bodyId] = std::move(record);
-    }
     for (const auto &body : snapshot.bodies)
-      for (const std::string &other : body.collisionExclusions) {
-        const auto one = bodiesById.find(body.bodyId);
-        const auto two = bodiesById.find(other);
-        if (one != bodiesById.end() && two != bodiesById.end())
-          one->second.body->setIgnoreCollisionCheck(two->second.body.get(),
-                                                    true);
-      }
+      addBody(body);
+    ignoreExcluded(snapshot);
     createDeformables(snapshot);
     layDistanceGrid();
     restoreSoft(soft);
@@ -4290,6 +4478,10 @@ struct PhBulletWorld::Impl {
 
   void createConstraints(const PhPhysicsSceneSnapshot &snapshot) {
     for (const auto &joint : snapshot.joints) {
+      if (joint.broken) {
+        brokenJoints.insert(joint.jointId);
+        continue;
+      }
       auto childIt = bodiesById.find(joint.bodyId);
       auto parentIt = bodiesById.find(joint.connectedBodyId);
       if (childIt == bodiesById.end() || parentIt == bodiesById.end())
@@ -4398,7 +4590,13 @@ struct PhBulletWorld::Impl {
         auto *sixPointer = six.get();
         world->addConstraint(sixPointer, !parent.isStaticObject());
         constraints.push_back(std::move(six));
+        JointLoad &load = *loads.emplace_back(std::make_unique<JointLoad>());
+        load.constraint = sixPointer;
+        load.anchor = childAnchor;
         for (const auto &binding : bindings) {
+          load.jointIds.push_back(binding.joint->jointId);
+          if (canBreak(*binding.joint))
+            load.ask(true);
           const btVector3 candidateAxis = axisFor(*binding.joint);
           jointConstraintsById[binding.joint->jointId] = {
               sixPointer,
@@ -4479,6 +4677,11 @@ struct PhBulletWorld::Impl {
         auto *constraintPointer = constraint.get();
         world->addConstraint(constraint.get(), !parent.isStaticObject());
         constraints.push_back(std::move(constraint));
+        JointLoad &load = *loads.emplace_back(std::make_unique<JointLoad>());
+        load.constraint = constraintPointer;
+        load.anchor = childAnchor;
+        load.jointIds.push_back(joint.jointId);
+        load.ask(canBreak(joint));
         if ((joint.type == PhPhysicsJointType::Hinge ||
              joint.type == PhPhysicsJointType::Slider ||
              joint.type == PhPhysicsJointType::Ball) &&
@@ -4670,6 +4873,11 @@ struct PhBulletWorld::Impl {
   std::vector<SliderCrankActuator> sliderCrankActuators;
   std::unordered_map<std::string, SpatialTendonState> spatialTendonStates;
   std::unordered_map<std::string, JointConstraintRecord> jointConstraintsById;
+  std::vector<std::unique_ptr<JointLoad>> loads;
+  std::unordered_set<std::string> brokenJoints;
+  PhPhysicsBodyChanges bodyChanges;
+  PhPhysicsHits hits;
+  bool tellsHits = false;
   std::vector<JointDampingRecord> jointDamping;
   std::vector<JointActuatorRecord> jointActuators;
   // A Wrench actuator's push, in its body's frame (rebuilt each sync, applied
@@ -4691,6 +4899,8 @@ struct PhBulletWorld::Impl {
   };
   std::vector<std::unique_ptr<Ground>> grounds;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
+  // Of the meshes that are told of.
+  std::unordered_map<std::shared_ptr<const PhMesh3d>, HullPoints> hulls;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;
   std::unordered_map<std::string, std::vector<PhPhysicsColliderDesc>>
       collidersByBodyId;
@@ -4726,17 +4936,27 @@ void PhBulletWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
       snapshot.structure && snapshot.structure == _impl->structure;
   if (!isSame) {
     const uint64_t shapes = shapesOf(snapshot);
-    if (_impl->topology != topologyOf(snapshot) ||
-        (_impl->shapesKey != shapes && !_impl->changeShapes(snapshot))) {
+    if ((_impl->topology != topologyOf(snapshot) &&
+         !_impl->changeBodies(snapshot)) ||
+        (_impl->shapesKey != shapes && !_impl->changeShapes(snapshot)) ||
+        !_impl->breakJoints(snapshot)) {
       _impl->rebuildFromSnapshot(snapshot);
+      _impl->kick(snapshot);
       return;
     }
-    _impl->shapesKey = shapes;
+    if (std::exchange(_impl->shapesKey, shapes) != shapes)
+      _impl->bodyChanges.take(snapshot);
   }
   _impl->structure = snapshot.structure;
   _impl->desc = snapshot.world;
-  if (!isSame)
+  if (!isSame) {
     _impl->changeGrounds(snapshot);
+    for (auto &load : _impl->loads)
+      load->ask(std::ranges::any_of(snapshot.joints, [&](const auto &joint) {
+        return Impl::canBreak(joint) &&
+               std::ranges::count(load->jointIds, joint.jointId) > 0;
+      }));
+  }
   _impl->collisionFilter.setMode(snapshot.world.collisionFilterMode);
   _impl->world->setGravity(toBullet(snapshot.world.gravity));
   _impl->world->getWorldInfo().m_gravity = toBullet(snapshot.world.gravity);
@@ -4774,6 +4994,7 @@ void PhBulletWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
                       toBulletDamping(bodyDesc.angularDamping));
     }
   }
+  _impl->kick(snapshot);
 }
 
 void PhBulletWorld::step(double fixedDt) {
@@ -4799,6 +5020,8 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->solveTendons(timestep);
     _impl->captureDeformableContactState();
     _impl->world->stepSimulation(timestep, 0, timestep);
+    _impl->measureLoads();
+    _impl->takeHits();
     _impl->stabilizeCompoundJointVelocities();
     _impl->resolveSphereDeformableContacts();
     _impl->resolveCapsuleFaceDeformableContacts();
@@ -4833,6 +5056,13 @@ void PhBulletWorld::step(double fixedDt) {
 }
 
 void PhBulletWorld::writeBack(PhPhysicsWriteBack &out) {
+  _impl->hits.take(out.hits);
+  for (auto &load : _impl->loads) {
+    if (load->canBreak)
+      for (const std::string &id : load->jointIds)
+        out.joints.push_back({id, load->force, load->torque});
+    load->force = load->torque = 0.0f;
+  }
   out.bodies.reserve(out.bodies.size() + _impl->bodiesById.size());
   for (const auto &[_, record] : _impl->bodiesById) {
     if (record.motion == PhPhysicsBodyMotion::Static)

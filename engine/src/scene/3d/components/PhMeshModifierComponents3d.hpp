@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 class PhImage;
@@ -93,6 +94,8 @@ protected:
   // One that takes the mesh apart: as it is after its last change.
   virtual bool takesApart() const { return false; }
   virtual std::shared_ptr<const Pieces> pieces() { return nullptr; }
+  // Those meshes, each where it stands, as that.
+  static std::shared_ptr<const Pieces> apart(std::span<const Mesh> meshes);
 
   // Whether the renderer beside it has a material in that slot.
   bool hasMaterial(uint32_t slot) const;

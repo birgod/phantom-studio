@@ -7,6 +7,7 @@ file(GLOB PH_JOLT_PLUGIN_SOURCES CONFIGURE_DEPENDS
 add_executable(PhantomJoltTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomJoltTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomJoltSoftBodyTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomJoltBreakTest.cpp
     ${PH_JOLT_PLUGIN_SOURCES}
 )
 

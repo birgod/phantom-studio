@@ -1,6 +1,8 @@
 #include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
 
 #include "core/PhMesh3d.hpp"
+#include "core/PhPieceBonds.hpp"
+#include "math/PhBoxTree.hpp"
 #include "math/PhMatrix.hpp"
 #include "physics/PhCollisionShapeSize.hpp"
 #include "reflection/PhReflection.hpp"
@@ -15,8 +17,11 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <map>
+#include <optional>
 #include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -33,6 +38,40 @@ constexpr const char *kOwnPart = "own";
 struct Pose {
   Eigen::Vector3f position = Eigen::Vector3f::Zero();
   Eigen::Quaternionf rotation = Eigen::Quaternionf::Identity();
+
+  Pose operator*(const Pose &in) const {
+    return {position + rotation * in.position,
+            (rotation * in.rotation).normalized()};
+  }
+  Pose inverse() const {
+    const Eigen::Quaternionf back = rotation.conjugate();
+    return {back * -position, back};
+  }
+};
+
+std::optional<Pose> poseIn(const PhPhysicsBodyWriteBack &result) {
+  if (!result.hasTransform)
+    return std::nullopt;
+  const PhTransformf &pose =
+      result.transformIsWorld ? result.worldTransform : result.localTransform;
+  if (!pose.position().toEigen().allFinite() ||
+      !pose.rotation().toEigen().coeffs().allFinite())
+    return std::nullopt;
+  return Pose{pose.position().toEigen(), pose.rotation().toEigen()};
+}
+
+// Copies that hang together: one body, about the middle of what they weigh.
+struct Lump {
+  std::string id;
+  std::vector<uint32_t> members;
+  Pose before;
+  Pose now;
+  // Made in the step whose result is on its way to be applied.
+  std::optional<Pose> next;
+  PhVector3f linear{0.0f, 0.0f, 0.0f};
+  PhVector3f angular{0.0f, 0.0f, 0.0f};
+  float share = 0.0f; // of all the copies' weight
+  bool isHeld = false;
 };
 
 struct Body {
@@ -50,6 +89,10 @@ struct Body {
   // From the body to the mesh as it is drawn: how large, and which way askew.
   Eigen::Matrix3f stretch = Eigen::Matrix3f::Identity();
   bool isMirrored = false; // along x
+  // Glued, it has its place in a lump, whose id is its own.
+  Pose place;
+  float share = 0.0f; // of all the copies' weight
+  bool isHeld = false;
 
   bool isThere() const { return !id.empty(); }
 };
@@ -128,7 +171,20 @@ struct PhCopyBodiesComponent3d::Impl {
   PhCopyBodyShape shape = PhCopyBodyShape::Box;
   PhStatus status;
 
+  float strength = 0.0f;
+  float spread = 0.5f;
+  float within = 0.01f;
+  PhCopyBodyHold hold = PhCopyBodyHold::Nothing;
+
   std::vector<Body> bodies; // one for each copy, those there are none of too
+  bool isGlued = false;     // their lumps are the bodies
+  std::vector<Lump> lumps;
+  PhPieceBonds bonds;
+  std::vector<PhPieceBonds::Piece> pieces; // of each copy, in its own frame
+  std::vector<PhAABB> boxes;               // round them
+  float volume = 0.0f;                     // of all as they were glued
+  size_t glued = 0;                        // how many those were
+  std::vector<PhPhysicsKick> kicks;
   PhPhysicsBodyMotion motion = PhPhysicsBodyMotion::Dynamic;
   uint64_t standing = 0; // the version of the places they were last held to
   uint64_t born = 0;
@@ -150,6 +206,12 @@ struct PhCopyBodiesComponent3d::Impl {
 
   void clear() {
     bodies.clear();
+    isGlued = false;
+    lumps.clear();
+    bonds.clear();
+    pieces.clear();
+    boxes.clear();
+    kicks.clear();
     colliders.clear();
     shapes.clear();
     meshes.clear();
@@ -174,7 +236,20 @@ struct PhCopyBodiesComponent3d::Impl {
   sized(const std::shared_ptr<const PhMesh3d> &mesh, PhVector3f &size,
         bool isMirrored,
         std::map<MeshSize, std::shared_ptr<const PhMesh3d>> &kept) const;
-  void tellShapes();
+  void tellShapes(const std::string &owner);
+
+  // ── Glue ─────────────────────────────────────────────────────────────────
+  using Shapes = std::vector<std::vector<PhMeshCopiesComponent3d::Part>>;
+  void takePiece(uint32_t copy, const Shapes &shapes);
+  void glue(const PhCopyBodiesComponent3d &self);
+  void join(const PhCopyBodiesComponent3d &self, uint32_t copy);
+  uint32_t nearestPiece(const Lump &lump, const PhVector3f &at) const;
+  Lump lumpOf(const std::string &owner, std::vector<uint32_t> members,
+              const Pose &frame);
+  // What hangs together in it by now; nothing where that is all of it.
+  bool fallApart(const std::string &owner, size_t lump, Pose at);
+  void leave(const std::string &owner, uint32_t copy);
+  int lumpCalled(std::string_view id) const;
 };
 
 const std::shared_ptr<const PhMesh3d> &PhCopyBodiesComponent3d::Impl::whole(
@@ -290,12 +365,244 @@ std::shared_ptr<const PhMesh3d> PhCopyBodiesComponent3d::Impl::sized(
   return kept[key] = phPhysicsResized(*mesh, size);
 }
 
-void PhCopyBodiesComponent3d::Impl::tellShapes() {
+// The surface of a copy, in the frame it is a body in.
+void PhCopyBodiesComponent3d::Impl::takePiece(uint32_t copy,
+                                              const Shapes &shapes) {
+  const Body &body = bodies[copy];
+  pieces[copy].corners.clear();
+  if (body.copied >= shapes.size())
+    return;
+  std::vector<PhVector3f> &corners = pieces[copy].corners;
+  for (const auto &part : shapes[body.copied]) {
+    const auto mesh = part.mesh ? part.mesh->mesh() : nullptr;
+    if (!mesh || mesh->topology() != PhMesh3d::Topology::Triangles)
+      continue;
+    const Eigen::Affine3f placed(part.own.toEigen());
+    const auto *index =
+        reinterpret_cast<const uint32_t *>(mesh->indexData().data());
+    const auto vertices = mesh->vertices();
+    for (uint32_t k = 0; k + 2 < mesh->indexCount(); k += 3)
+      for (uint32_t corner = 0; corner < 3; ++corner) {
+        // One that is mirrored is wound the other way.
+        const uint32_t at = index[k + (body.isMirrored ? 2 - corner : corner)];
+        corners.push_back(PhVector3f(Eigen::Vector3f(
+            body.stretch * (placed * vertices[at].position.toEigen()))));
+      }
+  }
+  boxes[copy] = pieces[copy].bounds();
+}
+
+// Each copy as it stands, what it lies against, and which are held.
+void PhCopyBodiesComponent3d::Impl::glue(const PhCopyBodiesComponent3d &self) {
+  isGlued = true;
+  const auto *copies =
+      self.node()->getEnabledComponent<PhMeshCopiesComponent3d>();
+  const auto shapes = copies->copiedShapes();
+  std::vector<PhPieceBonds::Piece> standing(bodies.size());
+  pieces.assign(bodies.size(), {});
+  boxes.assign(bodies.size(), {});
+  Eigen::Affine3f toNode(self.node()->worldMatrix().toEigen().inverse());
+  if (!toNode.matrix().allFinite())
+    toNode.setIdentity();
+  PhAABB world, own;
+  std::vector<PhAABB> worlds(bodies.size()), owns(bodies.size());
+  float whole = 0.0f;
+  std::vector<uint32_t> all;
+  for (uint32_t i = 0; i < bodies.size(); ++i) {
+    Body &body = bodies[i];
+    if (!body.isThere())
+      continue;
+    all.push_back(i);
+    takePiece(i, shapes);
+    const std::vector<PhVector3f> &corners = pieces[i].corners;
+    for (const PhVector3f &corner : corners) {
+      const Eigen::Vector3f at =
+          body.now.position + body.now.rotation * corner.toEigen();
+      standing[i].corners.push_back(PhVector3f(at));
+      worlds[i].expand(PhVector3f(at));
+      owns[i].expand(PhVector3f(Eigen::Vector3f(toNode * at)));
+    }
+    if (worlds[i].isValid()) {
+      world.expand(worlds[i].min);
+      world.expand(worlds[i].max);
+      own.expand(owns[i].min);
+      own.expand(owns[i].max);
+    }
+    PhVector3f middle;
+    whole += body.share = std::max(standing[i].volume(middle), 1e-12f);
+  }
+  volume = whole;
+  glued = all.size();
+  bonds = PhPieceBonds(standing, within);
+
+  const Eigen::Vector3f sizes =
+      own.isValid() ? (own.max - own.min).toEigen() : Eigen::Vector3f::Zero();
+  int thin = 0;
+  sizes.minCoeff(&thin);
+  const float room = std::max(within, 1e-3f);
+  for (const uint32_t i : all) {
+    Body &body = bodies[i];
+    body.share /= whole;
+    if (!worlds[i].isValid())
+      continue;
+    switch (hold) {
+    case PhCopyBodyHold::Nothing:
+      break;
+    case PhCopyBodyHold::Bottom:
+      body.isHeld = worlds[i].min.y() <= world.min.y() + room;
+      break;
+    case PhCopyBodyHold::Top:
+      body.isHeld = worlds[i].max.y() >= world.max.y() - room;
+      break;
+    case PhCopyBodyHold::Rim:
+      for (int axis = 0; axis < 3; ++axis)
+        body.isHeld |=
+            axis != thin && (owns[i].min[axis] <= own.min[axis] + room ||
+                             owns[i].max[axis] >= own.max[axis] - room);
+      break;
+    }
+  }
+  lumps.clear();
+  for (auto &members : bonds.lumps(all)) {
+    const Body &first = bodies[members.front()];
+    Lump lump = lumpOf(self.id(), std::move(members), Pose{});
+    lump.linear = first.linear;
+    lump.angular = first.angular;
+    lumps.push_back(std::move(lump));
+  }
+  areAsTold = false;
+}
+
+// A copy that is shown only once the others are glued.
+void PhCopyBodiesComponent3d::Impl::join(const PhCopyBodiesComponent3d &self,
+                                         uint32_t copy) {
+  pieces.resize(bodies.size());
+  boxes.resize(bodies.size());
+  takePiece(copy, self.node()
+                      ->getEnabledComponent<PhMeshCopiesComponent3d>()
+                      ->copiedShapes());
+  Body &body = bodies[copy];
+  PhVector3f middle;
+  body.share = std::max(pieces[copy].volume(middle), 1e-12f) / volume;
+  Lump lump = lumpOf(self.id(), {copy}, body.now);
+  lump.linear = body.linear;
+  lump.angular = body.angular;
+  lumps.push_back(std::move(lump));
+}
+
+// Of copies that stand where they are by `now`, turned as `frame` is.
+Lump PhCopyBodiesComponent3d::Impl::lumpOf(const std::string &owner,
+                                           std::vector<uint32_t> members,
+                                           const Pose &frame) {
+  Lump lump;
+  lump.id = std::format("{}#L{}.{}", owner, members.front(), ++born);
+  Eigen::Vector3f sum = Eigen::Vector3f::Zero();
+  for (const uint32_t i : members) {
+    const Body &body = bodies[i];
+    PhVector3f middle;
+    pieces[i].volume(middle);
+    sum +=
+        (body.now.position + body.now.rotation * middle.toEigen()) * body.share;
+    lump.share += body.share;
+    lump.isHeld |= body.isHeld;
+  }
+  lump.now = {sum / std::max(lump.share, 1e-20f), frame.rotation};
+  lump.before = lump.now;
+  const Pose back = lump.now.inverse();
+  for (const uint32_t i : members) {
+    Body &body = bodies[i];
+    body.id = lump.id;
+    body.place = back * body.now;
+  }
+  lump.members = std::move(members);
+  return lump;
+}
+
+// `at` in the lump's frame.
+uint32_t
+PhCopyBodiesComponent3d::Impl::nearestPiece(const Lump &lump,
+                                            const PhVector3f &at) const {
+  std::vector<std::pair<float, uint32_t>> order;
+  for (const uint32_t i : lump.members) {
+    const Pose in = bodies[i].place.inverse() * Pose{at.toEigen()};
+    order.emplace_back(boxes[i].isValid()
+                           ? std::sqrt(PhBoxTree::squaredDistance(
+                                 boxes[i], PhVector3f(in.position)))
+                           : std::numeric_limits<float>::max(),
+                       i);
+  }
+  std::ranges::sort(order);
+  uint32_t nearest = order.front().second;
+  float best = std::numeric_limits<float>::max();
+  for (const auto &[least, i] : order) {
+    if (least >= best)
+      break;
+    const Pose in = bodies[i].place.inverse() * Pose{at.toEigen()};
+    if (const float away = pieces[i].distance(PhVector3f(in.position));
+        away < best) {
+      best = away;
+      nearest = i;
+    }
+  }
+  return nearest;
+}
+
+int PhCopyBodiesComponent3d::Impl::lumpCalled(std::string_view id) const {
+  const auto found = std::ranges::find(lumps, id, &Lump::id);
+  return found == lumps.end() ? -1 : static_cast<int>(found - lumps.begin());
+}
+
+bool PhCopyBodiesComponent3d::Impl::fallApart(const std::string &owner,
+                                              size_t index, Pose at) {
+  auto parts = bonds.lumps(lumps[index].members);
+  if (parts.size() < 2)
+    return false;
+  const Lump whole = std::move(lumps[index]);
+  lumps.erase(lumps.begin() + static_cast<std::ptrdiff_t>(index));
+  for (auto &members : parts) {
+    // Where it stands as the step ends; it is shown to go there from where it
+    // is.
+    std::vector<Pose> shown;
+    for (const uint32_t i : members) {
+      shown.push_back(bodies[i].now);
+      bodies[i].now = at * bodies[i].place;
+    }
+    Lump lump = lumpOf(owner, std::move(members), at);
+    for (size_t k = 0; k < lump.members.size(); ++k)
+      bodies[lump.members[k]].now = shown[k];
+    lump.next = lump.now;
+    if (!lump.isHeld) {
+      const Eigen::Vector3f arm = lump.now.position - at.position;
+      lump.linear = PhVector3f(Eigen::Vector3f(
+          whole.linear.toEigen() + whole.angular.toEigen().cross(arm)));
+      lump.angular = whole.angular;
+    }
+    lumps.push_back(std::move(lump));
+  }
+  areAsTold = false;
+  return true;
+}
+
+// It is not shown any more.
+void PhCopyBodiesComponent3d::Impl::leave(const std::string &owner,
+                                          uint32_t copy) {
+  const int at = lumpCalled(bodies[copy].id);
+  bonds.cutOff(copy);
+  if (at < 0)
+    return;
+  fallApart(owner, static_cast<size_t>(at), lumps[at].now);
+  std::erase_if(lumps, [&](const Lump &lump) {
+    return lump.members == std::vector<uint32_t>{copy};
+  });
+}
+
+void PhCopyBodiesComponent3d::Impl::tellShapes(const std::string &owner) {
   colliders.clear();
   shapes.clear();
   std::unordered_set<std::string> told;
   std::map<MeshSize, std::shared_ptr<const PhMesh3d>> kept;
-  for (const Body &body : bodies) {
+  for (size_t i = 0; i < bodies.size(); ++i) {
+    const Body &body = bodies[i];
     if (!body.isThere())
       continue;
     for (const Part &part : parts) {
@@ -306,7 +613,11 @@ void PhCopyBodiesComponent3d::Impl::tellShapes() {
       const PhVector3f &scale = body.size;
       const bool isMirrored = body.isMirrored;
       PhPhysicsColliderDesc collider = part.collider;
-      collider.colliderId = body.id + "/" + part.collider.colliderId;
+      // Of a piece it is the same whatever that hangs together with: a solver
+      // need not make its shape anew.
+      collider.colliderId =
+          (isGlued ? std::format("{}#P{}", owner, i) : body.id) + "/" +
+          part.collider.colliderId;
       collider.bodyId = body.id;
       PhVector3f place =
           part.collider.localTransform.position().cwiseProduct(scale);
@@ -335,6 +646,13 @@ void PhCopyBodiesComponent3d::Impl::tellShapes() {
       if (size != PhVector3f(1.0f, 1.0f, 1.0f))
         shape.shapeId = std::format("{}@{},{},{}", part.shape.shapeId, size.x(),
                                     size.y(), size.z());
+      if (isGlued) {
+        const Pose in =
+            body.place * Pose{collider.localTransform.position().toEigen(),
+                              collider.localTransform.rotation().toEigen()};
+        collider.localTransform.setPosition(PhVector3f(in.position));
+        collider.localTransform.setRotation(PhQuaternionf(in.rotation));
+      }
       collider.shapeId = shape.shapeId;
       if (told.insert(shape.shapeId).second)
         shapes.push_back(std::move(shape));
@@ -360,9 +678,60 @@ void PhCopyBodiesComponent3d::setShape(PhCopyBodyShape shape) {
   notifyPropertyChanged("shape");
 }
 
+float PhCopyBodiesComponent3d::strength() const { return _impl->strength; }
+void PhCopyBodiesComponent3d::setStrength(float strength) {
+  strength = std::max(0.0f, strength);
+  if (_impl->strength == strength)
+    return;
+  // Glue there was none of is not put between what lies about by now.
+  _impl->strength = strength;
+  notifyPropertyChanged("strength");
+}
+float PhCopyBodiesComponent3d::spread() const { return _impl->spread; }
+void PhCopyBodiesComponent3d::setSpread(float spread) {
+  spread = std::clamp(spread, 0.0f, 1.0f);
+  if (_impl->spread == spread)
+    return;
+  _impl->spread = spread;
+  notifyPropertyChanged("spread");
+}
+float PhCopyBodiesComponent3d::within() const { return _impl->within; }
+void PhCopyBodiesComponent3d::setWithin(float within) {
+  within = std::max(0.0f, within);
+  if (_impl->within == within)
+    return;
+  _impl->within = within;
+  notifyPropertyChanged("within");
+}
+PhCopyBodyHold PhCopyBodiesComponent3d::hold() const { return _impl->hold; }
+void PhCopyBodiesComponent3d::setHold(PhCopyBodyHold hold) {
+  if (_impl->hold == hold)
+    return;
+  _impl->hold = hold;
+  notifyPropertyChanged("hold");
+}
+
+void PhCopyBodiesComponent3d::shatter() {
+  Impl &d = *_impl;
+  if (!d.isGlued)
+    return;
+  d.bonds.clear();
+  for (Body &body : d.bodies)
+    body.isHeld = false;
+  for (size_t left = d.lumps.size(); left-- > 0;) {
+    d.lumps[left].isHeld = false;
+    // Those it falls into come after the others.
+    d.fallApart(id(), left, d.lumps[left].now);
+  }
+  d.areAsTold = false;
+}
+
 void PhCopyBodiesComponent3d::reset() { _impl->clear(); }
 
 int PhCopyBodiesComponent3d::bodyCount() const { return _impl->count; }
+int PhCopyBodiesComponent3d::lumpCount() const {
+  return _impl->isGlued ? static_cast<int>(_impl->lumps.size()) : _impl->count;
+}
 PhDiagnostic PhCopyBodiesComponent3d::status() const {
   return _impl->status.get();
 }
@@ -401,10 +770,17 @@ void PhCopyBodiesComponent3d::onUpdate(double deltaTime) {
       rigid ? rigid->motionType() : PhPhysicsBodyMotion::Dynamic;
   const bool isDynamic = motion == PhPhysicsBodyMotion::Dynamic;
   const bool isOther = std::exchange(d.motion, motion) != motion;
+  if (isOther && d.isGlued)
+    d.clear();
+  const bool isNew = isOther || d.bodies.empty();
   if (isOther || d.standing != places.version) {
     d.standing = places.version;
     const size_t most = std::min<size_t>(places.copies.size(), MostBodies);
     if (d.bodies.size() != most) {
+      if (d.isGlued)
+        for (size_t i = most; i < d.bodies.size(); ++i)
+          if (d.bodies[i].isThere())
+            d.leave(id(), static_cast<uint32_t>(i));
       d.bodies.resize(most);
       d.areAsTold = false;
     }
@@ -431,6 +807,8 @@ void PhCopyBodiesComponent3d::onUpdate(double deltaTime) {
               ? !(std::abs(linearOf(places.copies[i]).determinant()) > 1e-12f)
               : !stand(held, places.copies[i], toNode)) {
         if (body.isThere()) {
+          if (d.isGlued)
+            d.leave(id(), static_cast<uint32_t>(i));
           body = {};
           body.copied = copied;
           d.areAsTold = false;
@@ -439,6 +817,8 @@ void PhCopyBodiesComponent3d::onUpdate(double deltaTime) {
       }
       ++d.count;
       if (!body.isThere()) {
+        // What comes later comes on its own.
+        const bool isLate = d.isGlued;
         held.id = std::format("{}#{}.{}", id(), i, ++d.born);
         held.before = held.now;
         if (rigid) {
@@ -447,6 +827,8 @@ void PhCopyBodiesComponent3d::onUpdate(double deltaTime) {
         }
         body = std::move(held);
         d.areAsTold = false;
+        if (isLate)
+          d.join(*this, static_cast<uint32_t>(i));
       } else if (!isDynamic) {
         // Held where it stands.
         body.before = body.now;
@@ -464,6 +846,8 @@ void PhCopyBodiesComponent3d::onUpdate(double deltaTime) {
     }
     if (!isDynamic)
       d.isSimulated = false;
+    if (isDynamic && d.strength > 0.0f && !d.isGlued && isNew && d.count > 0)
+      d.glue(*this);
     d.drawn.reset();
   }
 
@@ -474,6 +858,9 @@ void PhCopyBodiesComponent3d::onUpdate(double deltaTime) {
   else if (isDynamic && d.count > 0 && d.alone > kNoPhysicsSeconds)
     d.status.warning("Nothing moves them: the scene needs a Physics World, "
                      "and a physics plugin to work it out.");
+  else if (d.isGlued)
+    d.status.ok(std::format("{} pieces, which hang together as {}.", d.count,
+                            d.lumps.size()));
   else
     d.status.ok(
         std::format("{} {}.", d.count, d.count == 1 ? "body" : "bodies"));
@@ -493,9 +880,35 @@ PhCopyBodiesComponent3d::describe(const PhPhysicsBodyDesc &body,
     d.areAsTold = false;
   }
   if (!d.areAsTold)
-    d.tellShapes();
+    d.tellShapes(id());
   told.colliders = d.colliders;
   told.shapes = d.shapes;
+  told.kicks = std::exchange(d.kicks, {});
+
+  if (d.isGlued) {
+    told.bodies.reserve(d.lumps.size());
+    for (const Lump &lump : d.lumps) {
+      PhPhysicsBodyDesc &desc = told.bodies.emplace_back(body);
+      desc.bodyId = lump.id;
+      desc.motion = lump.isHeld ? PhPhysicsBodyMotion::Static
+                                : PhPhysicsBodyMotion::Dynamic;
+      const Pose &at = lump.next ? *lump.next : lump.now;
+      desc.worldTransform =
+          PhTransformf(PhVector3f(at.position),
+                       PhQuaternionf(Eigen::Quaternionf(at.rotation)));
+      desc.localTransform = desc.worldTransform;
+      desc.linearVelocity = lump.linear;
+      desc.angularVelocity = lump.angular;
+      // As heavy as they would be apart, all in all, and each by its size. The
+      // rest follows from what they collide with.
+      desc.mass =
+          std::max(body.mass * static_cast<float>(d.glued) * lump.share, 1e-4f);
+      desc.centerOfMass = desc.inertiaDiagonal = {0.0f, 0.0f, 0.0f};
+      desc.fluidSemiAxes = desc.fluidCenter = {0.0f, 0.0f, 0.0f};
+      desc.tellHits = lump.members.size() > 1;
+    }
+    return told;
+  }
 
   told.bodies.reserve(d.count);
   for (const Body &each : d.bodies) {
@@ -524,11 +937,125 @@ PhCopyBodiesComponent3d::describe(const PhPhysicsBodyDesc &body,
   return told;
 }
 
+PhCopyBodiesComponent3d::Motion
+PhCopyBodiesComponent3d::motionOf(std::string_view bodyId) const {
+  const Impl &d = *_impl;
+  if (d.motion != PhPhysicsBodyMotion::Dynamic)
+    return {};
+  if (d.isGlued) {
+    const int at = d.lumpCalled(bodyId);
+    if (at < 0 || d.lumps[at].isHeld)
+      return {};
+    return {true, d.lumps[at].linear, d.lumps[at].angular};
+  }
+  const auto found = std::ranges::find(d.bodies, bodyId, &Body::id);
+  return found == d.bodies.end() ? Motion{}
+                                 : Motion{true, found->linear, found->angular};
+}
+
+void PhCopyBodiesComponent3d::strike(std::span<const Strike> strikes,
+                                     const Results &results) {
+  Impl &d = *_impl;
+  if (!d.isGlued || !(d.strength > 0.0f))
+    return;
+  std::map<std::string_view, std::vector<const Strike *>> on;
+  for (const Strike &strike : strikes)
+    on[strike.hit->bodyId].push_back(&strike);
+  // What the glue took is what it could take, and no more: the rest is as if
+  // the two had not met.
+  const auto partOf = [&](float impulse) {
+    return std::min(d.strength / std::max(impulse, 1e-20f), 1.0f);
+  };
+  const auto between = [](const PhVector3f &before, const PhVector3f &after,
+                          float part) {
+    return before + (after - before) * part;
+  };
+  std::map<std::string_view, std::pair<Motion, float>> others;
+  for (const auto &[id, all] : on) {
+    const int at = d.lumpCalled(id);
+    if (at < 0 || d.lumps[at].members.size() < 2)
+      continue;
+    Lump &lump = d.lumps[at];
+    const auto result = results.find(id);
+    const auto pose =
+        result == results.end() ? std::nullopt : poseIn(*result->second);
+    const Pose stands = pose ? *pose : lump.now;
+    const Pose back = stands.inverse();
+    std::vector<PhPieceBonds::Blow> blows;
+    float whole = 0.0f;
+    for (const Strike *strike : all) {
+      const float impulse = strike->hit->impulse.norm();
+      const Pose in = back * Pose{strike->hit->point.toEigen()};
+      blows.push_back({d.nearestPiece(lump, PhVector3f(in.position)), impulse});
+      whole += impulse;
+    }
+    if (!d.bonds.strike(blows, d.strength, d.spread))
+      continue;
+    if (!lump.isHeld && result != results.end() &&
+        result->second->hasVelocity) {
+      const float part = partOf(whole);
+      lump.linear = between(lump.linear, result->second->linearVelocity, part);
+      lump.angular =
+          between(lump.angular, result->second->angularVelocity, part);
+    }
+    if (!d.fallApart(this->id(), static_cast<size_t>(at), stands))
+      continue;
+    for (const Strike *strike : all)
+      if (strike->other.isFree) {
+        auto &[motion, impulse] = others[strike->hit->otherId];
+        motion = strike->other;
+        impulse += strike->hit->impulse.norm();
+      }
+  }
+  for (const auto &[id, other] : others) {
+    const auto &[before, impulse] = other;
+    const auto after = results.find(id);
+    if (after == results.end() || !after->second->hasVelocity ||
+        !(impulse > d.strength))
+      continue;
+    const float part = partOf(impulse);
+    d.kicks.push_back(
+        {std::string(id),
+         between(before.linear, after->second->linearVelocity, part),
+         between(before.angular, after->second->angularVelocity, part)});
+  }
+}
+
 void PhCopyBodiesComponent3d::apply(
     std::span<const PhPhysicsBodyWriteBack *const> bodies) {
   Impl &d = *_impl;
   if (d.motion != PhPhysicsBodyMotion::Dynamic || d.bodies.empty())
     return;
+  if (d.isGlued) {
+    std::unordered_map<std::string_view, Lump *> called;
+    for (Lump &lump : d.lumps) {
+      called.emplace(lump.id, &lump);
+      lump.before = lump.now;
+      if (lump.next)
+        lump.now = *std::exchange(lump.next, std::nullopt);
+    }
+    for (const PhPhysicsBodyWriteBack *each : bodies) {
+      const auto found = called.find(each->bodyId);
+      if (found == called.end())
+        continue;
+      Lump &lump = *found->second;
+      if (const auto pose = poseIn(*each))
+        lump.now = *pose;
+      if (each->hasVelocity) {
+        lump.linear = each->linearVelocity;
+        lump.angular = each->angularVelocity;
+      }
+    }
+    for (const Lump &lump : d.lumps)
+      for (const uint32_t i : lump.members) {
+        d.bodies[i].before = d.bodies[i].now;
+        d.bodies[i].now = lump.now * d.bodies[i].place;
+      }
+    d.isSimulated = true;
+    d.share = 1.0f;
+    d.drawn.reset();
+    return;
+  }
   for (Body &body : d.bodies)
     body.before = body.now;
   for (const PhPhysicsBodyWriteBack *each : bodies) {
@@ -543,15 +1070,8 @@ void PhCopyBodiesComponent3d::apply(
     Body &body = d.bodies[copy];
     if (body.id != name)
       continue;
-    if (each->hasTransform) {
-      const PhTransformf &pose =
-          each->transformIsWorld ? each->worldTransform : each->localTransform;
-      if (pose.position().toEigen().allFinite() &&
-          pose.rotation().toEigen().coeffs().allFinite()) {
-        body.now.position = pose.position().toEigen();
-        body.now.rotation = pose.rotation().toEigen();
-      }
-    }
+    if (const auto pose = poseIn(*each))
+      body.now = *pose;
     if (each->hasVelocity) {
       body.linear = each->linearVelocity;
       body.angular = each->angularVelocity;
@@ -638,6 +1158,12 @@ PH_REGISTRATION {
       .value("Box", PhCopyBodyShape::Box)
       .value("Sphere", PhCopyBodyShape::Sphere)
       .value("Hull", PhCopyBodyShape::Hull);
+  PhEnum<PhCopyBodyHold>("CopyBodyHold")
+      .module("Scene3d")
+      .value("Nothing", PhCopyBodyHold::Nothing)
+      .value("Bottom", PhCopyBodyHold::Bottom)
+      .value("Top", PhCopyBodyHold::Top)
+      .value("Rim", PhCopyBodyHold::Rim);
 
   using C = PhCopyBodiesComponent3d;
   PhType<C>("CopyBodiesComponent3d")
@@ -657,11 +1183,48 @@ PH_REGISTRATION {
             "What each collides with when there is no Collider beside it: a "
             "box or a sphere round the mesh, or the mesh with its hollows "
             "filled, which takes longer.")
+      .readOnlyProperty("hasGlue", &C::hasGlue)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .property("strength", &C::strength, &C::setStrength)
+      .meta(PhMeta::Label, "Glue Strength")
+      .meta(PhMeta::Description,
+            "Glues copies that touch, as pieces that are whole until something "
+            "strikes them harder than this, in newton seconds: a ball of 1 kg "
+            "that comes with 10 m/s and stops brings 10. What they weigh "
+            "together, in kilograms, rests on them with about a sixth of that "
+            "in each step. 0 for no glue. Choose Hull for their shape.")
+      .property("spread", &C::spread, &C::setSpread)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::EditorVisibleWhen, "hasGlue")
+      .meta(PhMeta::Description,
+            "How much of a blow comes through from each piece to the next: at "
+            "0 only the glue round what is struck may go, at 1 all of it does.")
+      .property("within", &C::within, &C::setWithin)
+      .meta(PhMeta::Label, "Touch Within")
+      .meta(PhMeta::EditorVisibleWhen, "hasGlue")
+      .meta(PhMeta::Description,
+            "How far from each other two may be, in metres, and still touch: "
+            "at least as much as the gap between the pieces.")
+      .property("hold", &C::hold, &C::setHold)
+      .meta(PhMeta::EditorVisibleWhen, "hasGlue")
+      .meta(PhMeta::Description,
+            "Which of them stay where they stand, and so hold up what is glued "
+            "to them: the lowest, the highest, or those round the edge, like a "
+            "window in its frame.")
+      .method("shatter", &C::shatter)
+      .meta(PhMeta::Description,
+            "All the glue goes at once, and nothing is held any more.")
       .method("reset", &C::reset)
       .meta(PhMeta::Description,
             "Puts them back where they stand, to start anew.")
       .readOnlyProperty("bodyCount", &C::bodyCount)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "How many there are while the scene plays.")
+      .readOnlyProperty("lumpCount", &C::lumpCount)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "How many lumps they hang together in, with glue.")
       .readOnlyProperty("status", &C::status);
 }

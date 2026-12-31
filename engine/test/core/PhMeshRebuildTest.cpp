@@ -431,6 +431,129 @@ TEST(PhMeshRebuild, WhatIsBrokenIsAllThereInClosedPieces) {
   }
 }
 
+// However it breaks, all of it is there, once.
+TEST(PhMeshRebuild, EachPatternBreaksAllOfIt) {
+  const Mesh pane = PhPrimitiveMesh3d::makeBoxGeometry(2, 1, 0.05f);
+  const Mesh ball = PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 32, 16);
+  for (const Mesh &mesh : {pane, ball})
+    for (const PhBreakKind kind :
+         {PhBreakKind::Even, PhBreakKind::Impact, PhBreakKind::Glass,
+          PhBreakKind::Wood, PhBreakKind::Bricks}) {
+      SCOPED_TRACE(static_cast<int>(kind));
+      PhBreakPattern pattern;
+      pattern.kind = kind;
+      pattern.count = 60;
+      pattern.center = {0.3f, 0.1f, 0.0f};
+      if (mesh == ball)
+        pattern.brick = {0.3f, 0.2f, 0.25f};
+      PhMeshRebuild::Break how{.slot = 1};
+      const auto pieces =
+          PhMeshRebuild::fracture(mesh, pattern.cellsOn(mesh, 2000), how);
+      EXPECT_EQ(how.left, 0);
+      EXPECT_GT(pieces.size(), 25u);
+      EXPECT_LT(pieces.size(), 130u);
+      double volume = 0.0;
+      for (const Mesh &piece : pieces) {
+        EXPECT_EQ(openEdges(piece), 0);
+        volume += volumeOf(piece);
+      }
+      EXPECT_NEAR(volume, volumeOf(mesh), volumeOf(mesh) * 1e-3);
+
+      // Rough within, they still fill it, and still are closed.
+      PhMeshRebuild::Break rough{.slot = 1, .rough = 0.01f};
+      const auto others =
+          PhMeshRebuild::fracture(mesh, pattern.cellsOn(mesh, 2000), rough);
+      ASSERT_EQ(others.size(), pieces.size());
+      volume = 0.0;
+      uint32_t triangles = 0, before = 0;
+      for (size_t i = 0; i < others.size(); ++i) {
+        EXPECT_EQ(openEdges(others[i]), 0);
+        volume += volumeOf(others[i]);
+        triangles += others[i]->indexCount() / 3;
+        before += pieces[i]->indexCount() / 3;
+      }
+      EXPECT_NEAR(volume, volumeOf(mesh), volumeOf(mesh) * 5e-3);
+      EXPECT_GT(triangles, before);
+    }
+}
+
+namespace {
+// How large each is, and how far from where it was hit.
+struct Lump {
+  double volume;
+  float away;
+  PhVector3f sizes;
+};
+std::vector<Lump> lumpsOf(const Mesh &mesh, const PhBreakPattern &pattern) {
+  PhMeshRebuild::Break how;
+  std::vector<Lump> lumps;
+  for (const Mesh &piece :
+       PhMeshRebuild::fracture(mesh, pattern.cellsOn(mesh, 2000), how)) {
+    const PhAABB &box = piece->localBounds();
+    lumps.push_back({volumeOf(piece),
+                     ((box.min + box.max) * 0.5f - pattern.center).norm(),
+                     box.max - box.min});
+  }
+  return lumps;
+}
+} // namespace
+
+TEST(PhMeshRebuild, PiecesAreSmallWhereItWasHit) {
+  const Mesh slab = PhPrimitiveMesh3d::makeBoxGeometry(2, 2, 0.1f);
+  for (const PhBreakKind kind : {PhBreakKind::Impact, PhBreakKind::Glass}) {
+    PhBreakPattern pattern;
+    pattern.kind = kind;
+    pattern.count = 100;
+    pattern.center = {0.5f, 0.0f, 0.0f};
+    auto lumps = lumpsOf(slab, pattern);
+    std::ranges::sort(lumps, {}, &Lump::away);
+    const size_t third = lumps.size() / 3;
+    double near = 0.0, far = 0.0;
+    for (size_t i = 0; i < third; ++i) {
+      near += lumps[i].volume;
+      far += lumps[lumps.size() - 1 - i].volume;
+    }
+    EXPECT_LT(near * 4.0, far) << static_cast<int>(kind);
+  }
+}
+
+TEST(PhMeshRebuild, WoodSplintersAlongTheGrain) {
+  PhBreakPattern pattern;
+  pattern.kind = PhBreakKind::Wood;
+  pattern.count = 80;
+  pattern.grain = {1.0f, 0.0f, 0.0f};
+  pattern.longer = 5.0f;
+  double along = 0.0, across = 0.0;
+  for (const Lump &lump :
+       lumpsOf(PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1), pattern)) {
+    along += lump.sizes.x();
+    across += (lump.sizes.y() + lump.sizes.z()) * 0.5;
+  }
+  EXPECT_GT(along, across * 2.0);
+}
+
+TEST(PhMeshRebuild, BricksAreLaidHalfABrickOnEachRow) {
+  const Mesh wall = PhPrimitiveMesh3d::makeBoxGeometry(2, 1, 0.2f);
+  PhBreakPattern pattern;
+  pattern.kind = PhBreakKind::Bricks;
+  pattern.brick = {0.5f, 0.25f, 0.2f};
+  // 4 in a row and 5 in the next, two of them halves, in 4 rows.
+  const auto lumps = lumpsOf(wall, pattern);
+  EXPECT_EQ(lumps.size(), 18u);
+  size_t halves = 0;
+  for (const Lump &lump : lumps) {
+    EXPECT_NEAR(lump.sizes.y(), 0.25f, 1e-4f);
+    halves += lump.sizes.x() < 0.3f;
+  }
+  EXPECT_EQ(halves, 4u);
+  // Too many of them are larger rather than more.
+  PhMeshRebuild::Break how;
+  pattern.brick = {0.01f, 0.01f, 0.01f};
+  EXPECT_LE(
+      PhMeshRebuild::fracture(wall, pattern.cellsOn(wall, 300), how).size(),
+      300u);
+}
+
 TEST(PhMeshRebuild, PartsThatDoNotHangTogetherAreSeveral) {
   const Mesh box = PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1);
   const std::vector<PhMeshRebuild::Part> parts{{box, movedBy(-2, 0, 0)},

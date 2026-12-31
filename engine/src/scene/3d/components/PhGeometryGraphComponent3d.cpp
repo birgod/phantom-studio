@@ -1,6 +1,8 @@
 #include "scene/3d/components/PhGeometryGraphComponent3d.hpp"
 
 #include "asset/PhAssetMeta.hpp"
+#include "core/PhGeometryModify.hpp"
+#include "core/PhGeometryRebuild.hpp"
 #include "core/PhMesh3d.hpp"
 #include "core/PhShowClock.hpp"
 #include "graph/PhGeometryMaker.hpp"
@@ -28,6 +30,8 @@ using Values = std::map<std::string, PhVariant>;
 // The first shape is waited for this long, so that a small one is there from
 // the first frame on, and for whatever asks for it as the scene starts.
 constexpr std::chrono::milliseconds kFirstWait{50};
+// The value of a face that says which of them it is of.
+const std::string kPiece = "piece";
 
 } // namespace
 
@@ -44,11 +48,20 @@ struct PhGeometryGraphComponent3d::Impl {
   double askedTime = 0.0;
   // What came of it.
   Mesh made;
+  PhGeometry::Ref geometry;            // that is of
+  std::shared_ptr<const Pieces> apart; // once asked for
   bool wasMade = false;
   bool usesTime = false;
   bool readsMesh = false;
   bool readsSpline = false;
   std::vector<std::pair<PhRef<PhResource>, uint64_t>> resources; // it read
+
+  void forget() {
+    made.reset();
+    geometry.reset();
+    apart.reset();
+    wasMade = false;
+  }
 
   // The graph's solid, where something is made of it.
   struct Solid {
@@ -130,8 +143,7 @@ void PhGeometryGraphComponent3d::setGraph(
   if (_impl->graph.get() == graph.get())
     return;
   _impl->graph = std::move(graph);
-  _impl->made.reset();
-  _impl->wasMade = false;
+  _impl->forget();
   _impl->want(nullptr);
   _impl->isOther = true;
   startAgain();
@@ -198,6 +210,23 @@ bool PhGeometryGraphComponent3d::hasLiveContent() const {
 bool PhGeometryGraphComponent3d::takesMesh() const {
   // Until it is known, as if it did.
   return _impl->readsMesh || !_impl->wasMade;
+}
+
+bool PhGeometryGraphComponent3d::takesApart() const {
+  return _impl->geometry &&
+         _impl->geometry->column(PhGeometryPart::Faces, kPiece);
+}
+
+std::shared_ptr<const PhMeshModifierComponent3d::Pieces>
+PhGeometryGraphComponent3d::pieces() {
+  if (_impl->apart || !takesApart())
+    return _impl->apart;
+  std::vector<Mesh> meshes;
+  for (const auto &piece : PhGeometryRebuild::split(_impl->geometry, kPiece))
+    if (auto mesh = PhGeometryModify::toMesh(piece); mesh && mesh->isValid())
+      meshes.push_back(std::move(mesh));
+  _impl->apart = apart(meshes);
+  return _impl->apart;
 }
 
 bool PhGeometryGraphComponent3d::lookAround() {
@@ -277,8 +306,12 @@ PhGeometryGraphComponent3d::modify(const Mesh &mesh) {
     impl.shown = std::move(result->shown);
     // One that could not be made leaves the one there was; nor is there
     // anything yet of a solid that is still to be measured.
-    if (result->mesh && !(result->solid && !impl.field && impl.made))
+    if (result->mesh && !(result->solid && !impl.field && impl.made)) {
       impl.made = result->mesh;
+      if (impl.geometry != result->geometry)
+        impl.apart.reset();
+      impl.geometry = result->geometry;
+    }
     report(std::move(result->status));
     if (impl.want(result->solid)) {
       if (isDriven)
@@ -305,11 +338,10 @@ PhGeometryGraphComponent3d::modify(const Mesh &mesh) {
 }
 
 void PhGeometryGraphComponent3d::onUnload() {
-  _impl->made.reset();
+  _impl->forget();
   _impl->askedMesh.reset();
   _impl->asked.reset();
   _impl->want(nullptr);
-  _impl->wasMade = false;
   _impl->isOther = true;
   PhMeshModifierComponent3d::onUnload();
 }

@@ -956,6 +956,13 @@ private:
         (frame * Eigen::Vector3d(
                      _frame.place(GfVec3f(own.place)).toEigen().cast<double>()))
             .cast<float>()));
+    const auto most = [&](float value, double unit) {
+      return value > 0.0f && value < FLT_MAX
+                 ? static_cast<float>(value * unit * _kilograms)
+                 : 0.0f;
+    };
+    out.breakForce = most(desc.breakForce, _frame.scale());
+    out.breakTorque = most(desc.breakTorque, _frame.scale() * _frame.scale());
     if (joint.ball || joint.ways.empty()) {
       out.type =
           joint.ball ? PhPhysicsJointType::Ball : PhPhysicsJointType::Fixed;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhBreakPattern.hpp"
 #include "core/PhMesh3d.hpp"
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
@@ -40,6 +41,9 @@ struct PH_API Break {
   float gap = 0.0f;
   uint32_t slot = 0; // of the faces inside
   int threads = 1;   // to spread the work over; the pieces are the same
+  // How far the faces inside bulge in and out, in units. Two that lie on one
+  // another do so alike, and their edges stay where they are.
+  float rough = 0.0f;
   // How many cuts were left open, since the mesh is open there itself.
   int left = 0;
 };
@@ -47,6 +51,9 @@ struct PH_API Break {
 // closed where it is cut. What does not hang together there is several.
 PH_API std::vector<Mesh>
 fracture(const Mesh &mesh, std::span<const PhVector3f> seeds, Break &how);
+// The same, by what each piece is to have.
+PH_API std::vector<Mesh> fracture(const Mesh &mesh, const PhBreakCells &cells,
+                                  Break &how);
 // Places in it, or between parts of it, for seeds: the same for the same
 // `seed`, wherever it runs.
 PH_API std::vector<PhVector3f> scatter(const Mesh &mesh, int count,

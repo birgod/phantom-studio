@@ -1026,9 +1026,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
       StepResult result;
       result.simDt = fixedDt;
       result.writeBack = std::move(spent);
-      result.writeBack.bodies.clear();
-      result.writeBack.deformables.clear();
-      result.writeBack.tactileSensors.clear();
+      result.writeBack.clear();
       w->writeBack(result.writeBack);
       result.solveMs = static_cast<double>(PhHostClock::now() - beganNs) * 1e-6;
       if (profile) {

@@ -3,6 +3,7 @@
 #include <core/PhLog.hpp>
 #include <core/PhMesh3d.hpp>
 #include <os/PhEnvironment.hpp>
+#include <physics/PhPhysicsBodyChanges.hpp>
 #include <render/PhHeightField.hpp>
 #include "PhMujocoContactSettingsResource.hpp"
 #include "PhMujocoImporter.hpp"
@@ -611,6 +612,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, joint.frictionLoss);
     appendTopologyValue(out, joint.springReference);
     appendTopologyValue(out, joint.springYield);
+    appendTopologyValue(out, joint.broken);
   }
   appendTopologyValue(out, snapshot.materials.size());
   for (const auto &material : snapshot.materials) {
@@ -1154,6 +1156,28 @@ PhQuaternionf toMujocoQuaternion(const mjtNum *q) {
           static_cast<float>(q[2]), static_cast<float>(q[3])};
 }
 
+void setFreeJointVelocity(const mjModel *model, mjData *data, int qposAdr,
+                          int qvelAdr, int bodyIndex,
+                          const PhVector3f &linearVelocity,
+                          const PhVector3f &angularVelocity) {
+  if (!model || !data || qposAdr < 0 || qvelAdr < 0 || bodyIndex < 0)
+    return;
+  const PhQuaternionf rotation = toMujocoQuaternion(data->qpos + qposAdr + 3);
+  const PhVector3f nativeLinearVelocity = toMujoco(linearVelocity);
+  const PhVector3f nativeAngularVelocity = toMujocoAxial(angularVelocity);
+  const PhVector3f localCenter =
+      toMujocoVector3(&model->body_ipos[3 * bodyIndex]);
+  const PhVector3f centerOffset = rotation * localCenter;
+  const PhVector3f originVelocity =
+      nativeLinearVelocity - nativeAngularVelocity.cross(centerOffset);
+  const PhVector3f localAngularVelocity =
+      rotation.inverse() * nativeAngularVelocity;
+  for (int axis = 0; axis < 3; ++axis) {
+    data->qvel[qvelAdr + axis] = originVelocity[axis];
+    data->qvel[qvelAdr + 3 + axis] = localAngularVelocity[axis];
+  }
+}
+
 void setFreeJointState(const mjModel *model, mjData *data, int qposAdr,
                        int qvelAdr, int bodyIndex,
                        const PhTransformf &transform,
@@ -1164,8 +1188,6 @@ void setFreeJointState(const mjModel *model, mjData *data, int qposAdr,
 
   const PhVector3f position = toMujoco(transform.position());
   const PhQuaternionf rotation = toMujoco(transform.rotation());
-  const PhVector3f nativeLinearVelocity = toMujoco(linearVelocity);
-  const PhVector3f nativeAngularVelocity = toMujocoAxial(angularVelocity);
   data->qpos[qposAdr + 0] = position.x();
   data->qpos[qposAdr + 1] = position.y();
   data->qpos[qposAdr + 2] = position.z();
@@ -1173,19 +1195,8 @@ void setFreeJointState(const mjModel *model, mjData *data, int qposAdr,
   data->qpos[qposAdr + 4] = rotation.x();
   data->qpos[qposAdr + 5] = rotation.y();
   data->qpos[qposAdr + 6] = rotation.z();
-  const PhVector3f localCenter =
-      toMujocoVector3(&model->body_ipos[3 * bodyIndex]);
-  const PhVector3f centerOffset = rotation * localCenter;
-  const PhVector3f originVelocity =
-      nativeLinearVelocity - nativeAngularVelocity.cross(centerOffset);
-  const PhVector3f localAngularVelocity =
-      rotation.inverse() * nativeAngularVelocity;
-  data->qvel[qvelAdr + 0] = originVelocity.x();
-  data->qvel[qvelAdr + 1] = originVelocity.y();
-  data->qvel[qvelAdr + 2] = originVelocity.z();
-  data->qvel[qvelAdr + 3] = localAngularVelocity.x();
-  data->qvel[qvelAdr + 4] = localAngularVelocity.y();
-  data->qvel[qvelAdr + 5] = localAngularVelocity.z();
+  setFreeJointVelocity(model, data, qposAdr, qvelAdr, bodyIndex, linearVelocity,
+                       angularVelocity);
   mj_normalizeQuat(model, data->qpos);
 }
 
@@ -2945,6 +2956,120 @@ struct PhMujocoWorld::Impl {
     }
   }
 
+  static bool canBreak(const PhPhysicsJointDesc &joint) {
+    return !joint.broken &&
+           (joint.breakForce > 0.0f || joint.breakTorque > 0.0f);
+  }
+
+  // What is to be measured in each step.
+  void watch(const PhPhysicsSceneSnapshot &snapshot) {
+    loads.clear();
+    tellsHits.clear();
+    if (!model)
+      return;
+    for (const PhPhysicsJointDesc &joint : snapshot.joints) {
+      if (!canBreak(joint))
+        continue;
+      JointLoad load{.jointId = joint.jointId,
+                     .anchor = toMujoco(joint.anchor)};
+      if (const auto loop = equalityNamesById.find("joint:" + joint.jointId);
+          loop != equalityNamesById.end())
+        load.equality = mj_name2id(model, mjOBJ_EQUALITY, loop->second.c_str());
+      else if (const auto body = bodiesById.find(joint.bodyId);
+               body != bodiesById.end())
+        load.body = body->second.bodyIndex;
+      if (load.equality >= 0 || load.body > 0)
+        loads.push_back(std::move(load));
+    }
+    std::unordered_set<std::string_view> telling;
+    for (const PhPhysicsBodyDesc &body : snapshot.bodies)
+      if (body.tellHits)
+        telling.insert(body.bodyId);
+    if (telling.empty())
+      return;
+    tellsHits.resize(static_cast<size_t>(model->ngeom));
+    for (const auto &[geom, record] : geomRecordsById)
+      tellsHits[static_cast<size_t>(geom)] = telling.contains(record.bodyId);
+  }
+
+  void measure() {
+    if (!loads.empty())
+      measureLoads();
+    if (!tellsHits.empty())
+      takeHits();
+  }
+
+  void measureLoads() {
+    if (std::ranges::any_of(loads,
+                            [](const auto &load) { return load.body > 0; }))
+      mj_rnePostConstraint(model, data);
+    for (JointLoad &load : loads) {
+      mjtNum torque[3] = {}, force[3] = {};
+      if (load.equality >= 0) {
+        // Three rows of a force, and as many of a torque where it is a weld.
+        int row = 0;
+        for (int i = 0; i < data->nefc && row < 6; ++i)
+          if (data->efc_type[i] == mjCNSTR_EQUALITY &&
+              data->efc_id[i] == load.equality) {
+            (row < 3 ? force[row] : torque[row - 3]) = data->efc_force[i];
+            ++row;
+          }
+      } else {
+        // As it is told, about the middle of the whole tree.
+        const mjtNum *load6 = data->cfrc_int + 6 * load.body;
+        const mjtNum anchor[3] = {load.anchor.x(), load.anchor.y(),
+                                  load.anchor.z()};
+        mjtNum at[3], arm[3], moved[3];
+        mju_mulMatVec3(at, data->xmat + 9 * load.body, anchor);
+        mju_addTo3(at, data->xpos + 3 * load.body);
+        mju_copy3(force, load6 + 3);
+        mju_sub3(arm, data->subtree_com + 3 * model->body_rootid[load.body],
+                 at);
+        mju_cross(moved, arm, force);
+        mju_add3(torque, load6, moved);
+      }
+      load.force = std::max(load.force, static_cast<float>(mju_norm3(force)));
+      load.torque =
+          std::max(load.torque, static_cast<float>(mju_norm3(torque)));
+    }
+  }
+
+  void takeHits() {
+    for (int i = 0; i < data->ncon; ++i) {
+      const mjContact &contact = data->contact[i];
+      if (contact.geom1 < 0 || contact.geom2 < 0)
+        continue;
+      const bool isOne = tellsHits[static_cast<size_t>(contact.geom1)];
+      const bool isTwo = tellsHits[static_cast<size_t>(contact.geom2)];
+      if (!isOne && !isTwo)
+        continue;
+      const auto one = geomRecordsById.find(contact.geom1);
+      const auto two = geomRecordsById.find(contact.geom2);
+      if (one == geomRecordsById.end() || two == geomRecordsById.end())
+        continue;
+      mjtNum wrench[6] = {};
+      mj_contactForce(model, data, i, wrench);
+      const PhVector3f at = toPhantom(toMujocoVector3(contact.pos));
+      const PhVector3f on = toPhantom(toMujocoVector3(contact.frame)) *
+                            static_cast<float>(wrench[0] * model->opt.timestep);
+      if (isOne)
+        hits.add(one->second.bodyId, two->second.bodyId, at, on * -1.0f);
+      if (isTwo)
+        hits.add(two->second.bodyId, one->second.bodyId, at, on);
+    }
+  }
+
+  void kick(const PhPhysicsSceneSnapshot &snapshot) {
+    if (!model || !data)
+      return;
+    for (const PhPhysicsKick &kick : snapshot.kicks)
+      if (const auto body = bodiesById.find(kick.bodyId);
+          body != bodiesById.end())
+        setFreeJointVelocity(model, data, body->second.qposAdr,
+                             body->second.qvelAdr, body->second.bodyIndex,
+                             kick.linearVelocity, kick.angularVelocity);
+  }
+
   // `goesOn`: the simulation does, from where it is, in the new model.
   void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &authored,
                            bool goesOn) {
@@ -2974,6 +3099,8 @@ struct PhMujocoWorld::Impl {
       placesById[deformable.deformableId] = placesOf(deformable);
     structure = authored.structure;
     PhPhysicsSceneSnapshot snapshot = authored;
+    std::erase_if(snapshot.joints,
+                  [](const auto &joint) { return joint.broken; });
     for (auto &deformable : snapshot.deformables) {
       fitDeformable(deformable);
       // MuJoCo rests a flex as it is compiled; startDeformables moves it from
@@ -3114,6 +3241,7 @@ struct PhMujocoWorld::Impl {
         posed = true;
       }
     }
+    watch(authored);
     // Where the vertices are, startDeformables goes by.
     if (posed || std::ranges::any_of(authored.deformables, startsDeformed))
       mj_forward(model, data);
@@ -3679,6 +3807,19 @@ struct PhMujocoWorld::Impl {
     return topology == topologyOf(snapshot);
   }
 
+  // Of one that can break: the most it had to take since that was last told.
+  struct JointLoad {
+    std::string jointId;
+    PhVector3f anchor;
+    int body = -1;     // in the tree, or
+    int equality = -1; // closing a loop
+    float force = 0.0f;
+    float torque = 0.0f;
+  };
+  std::vector<JointLoad> loads;
+  std::vector<char> tellsHits; // by geom; empty when none does
+  PhPhysicsHits hits;
+
   void collectContacts() {
     contactEvents.clear();
     if (!model || !data)
@@ -4082,6 +4223,7 @@ void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
       snapshot.structure && snapshot.structure == _impl->structure;
   if (!isSame && !_impl->topologyMatches(snapshot)) {
     _impl->rebuildFromSnapshot(snapshot, true);
+    _impl->kick(snapshot);
     return;
   }
 
@@ -4091,6 +4233,7 @@ void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
       _impl->buildMaps(snapshot);
     } else if (!_impl->changeShapes(snapshot)) {
       _impl->rebuildFromSnapshot(snapshot, true);
+      _impl->kick(snapshot);
       return;
     }
   }
@@ -4107,8 +4250,10 @@ void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   _impl->model->opt.gravity[1] = gravity.y();
   _impl->model->opt.gravity[2] = gravity.z();
   applySettings(*_impl->model, snapshot);
-  if (!isSame)
+  if (!isSame) {
     _impl->applyBodyDamping(snapshot);
+    _impl->watch(snapshot);
+  }
 
   bool movedKinematicBody = false;
   for (const auto &body : snapshot.bodies) {
@@ -4125,6 +4270,7 @@ void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   _impl->takePulls(snapshot);
   if (movedKinematicBody)
     mj_forward(_impl->model, _impl->data);
+  _impl->kick(snapshot);
 }
 
 void PhMujocoWorld::step(double fixedDt) {
@@ -4147,6 +4293,7 @@ void PhMujocoWorld::step(double fixedDt) {
     _impl->applySpeedLimits();
     _impl->applyPulls();
     mj_step(_impl->model, _impl->data);
+    _impl->measure();
   }
   _impl->collectContacts();
 }
@@ -4155,6 +4302,11 @@ void PhMujocoWorld::writeBack(PhPhysicsWriteBack &out) {
   if (!_impl->model || !_impl->data)
     return;
 
+  _impl->hits.take(out.hits);
+  for (auto &load : _impl->loads) {
+    out.joints.push_back({load.jointId, load.force, load.torque});
+    load.force = load.torque = 0.0f;
+  }
   out.bodies.reserve(out.bodies.size() + _impl->bodiesById.size());
   for (auto &[_, record] : _impl->bodiesById) {
     if (record.motion == PhPhysicsBodyMotion::Static || record.bodyIndex < 0)

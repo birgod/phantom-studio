@@ -88,6 +88,28 @@ PhMeshModifierComponent3d::piecesOn(const PhNode3d &node) {
   return (*last)->pieces();
 }
 
+std::shared_ptr<const PhMeshModifierComponent3d::Pieces>
+PhMeshModifierComponent3d::apart(std::span<const Mesh> meshes) {
+  auto apart = std::make_shared<Pieces>();
+  for (const Mesh &mesh : meshes) {
+    const PhAABB &box = mesh->localBounds();
+    const PhVector3f middle = (box.min + box.max) * 0.5f;
+    std::vector<PhMesh3d::Vertex> vertices(mesh->vertices().begin(),
+                                           mesh->vertices().end());
+    for (PhMesh3d::Vertex &vertex : vertices)
+      vertex.position = vertex.position - middle;
+    auto own = std::make_shared<PhMesh3d>(*mesh);
+    own->setVertexData(
+        PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                    vertices.size() * sizeof(vertices[0])),
+        static_cast<uint32_t>(vertices.size()));
+    apart->shapeOf.push_back(static_cast<uint32_t>(apart->shapes.size()));
+    apart->shapes.push_back(std::make_shared<PhMesh3dResource>(std::move(own)));
+    apart->places.push_back(middle);
+  }
+  return apart;
+}
+
 void PhMeshModifierComponent3d::lateUpdateContent() {
   PhNode3d *owner = node();
   auto *component = owner ? owner->getComponent<PhMeshComponent3d>() : nullptr;
