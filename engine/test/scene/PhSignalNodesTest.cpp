@@ -50,6 +50,7 @@
 #include <graph/nodes/signal/PhSignalTableNode.hpp>
 #include <graph/nodes/signal/PhSignalTableWriteNode.hpp>
 #include <graph/nodes/signal/PhSignalWavetableNode.hpp>
+#include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>

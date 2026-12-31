@@ -3,6 +3,7 @@
 #include "timeline/PhReplaced.hpp"
 #include "timeline/PhTimelineEdits.hpp"
 #include <animation/PhTimeline.hpp>
+#include <reflection/PhTypeRegistry.hpp>
 #include <serialization/PhArchive.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 

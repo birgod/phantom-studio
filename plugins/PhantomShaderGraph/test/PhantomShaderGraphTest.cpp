@@ -9,6 +9,7 @@
 #include <graph/PhGraphMeta.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <os/PhFilePath.hpp>
+#include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhGraphMaterial3dResource.hpp>

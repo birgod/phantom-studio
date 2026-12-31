@@ -1,5 +1,6 @@
 #include <PhEngine.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
+#include <reflection/PhReflection.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <scene/3d/PhDrawList3d.hpp>

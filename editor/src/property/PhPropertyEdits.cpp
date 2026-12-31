@@ -5,6 +5,7 @@
 #include <core/PhObjectMeta.hpp>
 #include <math/PhVector.hpp>
 #include <reflection/PhContainerInfo.hpp>
+#include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
