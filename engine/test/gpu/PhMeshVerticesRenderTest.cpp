@@ -230,6 +230,9 @@ TEST_F(PhMeshVerticesRender, ThePictureIsTheSame) {
 
   PhScene3dRenderer renderer;
   renderer.setSize(kSize, kSize);
+  // The way FXAA blurs a pixel can turn on a single step of its colour, and
+  // makes many steps of it among colours such as these.
+  renderer.postProcess().setFxaaEnabled(false);
   const auto drawn = [&](std::array<Layout, 2> layouts) {
     // One after the other, so that each kind follows the other as well.
     for (size_t i = 0; i < shapes.size(); ++i)
