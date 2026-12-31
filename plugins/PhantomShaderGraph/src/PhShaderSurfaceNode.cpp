@@ -32,17 +32,22 @@ PhShaderSurfaceNode::PhShaderSurfaceNode() {
   addInput("thinFilmIor", "float");
   addInput("anisotropy", "float");
   addInput("tangent", "float3");
+  addInput("retroreflection", "float");
   addInput("fuzzWeight", "float");
   addInput("fuzzColor", "float3");
   addInput("fuzzRoughness", "float");
   addInput("transmissionWeight", "float");
   addInput("transmissionColor", "float3");
   addInput("transmissionDepth", "float");
+  addInput("transmissionDispersionScale", "float");
+  addInput("transmissionDispersionAbbeNumber", "float");
   addInput("thickness", "float");
   addInput("subsurfaceWeight", "float");
   addInput("subsurfaceColor", "float3");
   addInput("subsurfaceRadius", "float");
   addInput("subsurfaceRadiusScale", "float3");
+  addInput("subsurfaceScatterAnisotropy", "float");
+  addInput("subsurfaceTranslucency", "float");
   addInput("offset", "float3");
   addInput("lighting", "float3");
 }
@@ -133,6 +138,17 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
   field("tangent", !stretched             ? "float3(1.0, 0.0, 0.0)"
                    : out.wired("tangent") ? out.input("tangent", 3)
                                           : "phGraphAlongTexture(at)[0]");
+  field("retroreflection", number("retroreflection"));
+  // Which way light goes on inside, as how much of it comes out on the far
+  // side.
+  const std::string through =
+      std::format("saturate(0.5 + 0.5 * ({}))",
+                  out.input("subsurfaceScatterAnisotropy", 1));
+  field("thin", _thinWalled ? number("subsurfaceWeight") : "0.0");
+  field("thinColor", _thinWalled ? std::format("saturate({})",
+                                               out.input("subsurfaceColor", 3))
+                                 : "(float3)0.0");
+  field("thinThrough", _thinWalled ? through : "0.0");
   field("occlusion", number("occlusion"));
   field("normal", normal);
   field("coatNormal",
@@ -146,15 +162,22 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
   if (out.wired("transmissionWeight") || _transmissionWeight > 0.0f) {
     out.usesThrough();
     field("transmission", number("transmissionWeight"));
+    field("pane", _thinWalled ? "1.0" : "0.0");
     out.line(std::format(
-        "return phGraphThrough(at, surface, saturate({}), {}, {}, alpha);",
+        "return phGraphThrough(at, surface, saturate({}), {}, {}, "
+        "{} / max({}, 1.0), alpha);",
         out.input("transmissionColor", 3), positive("transmissionDepth", 1),
-        positive("thickness", 1)));
+        positive("thickness", 1), number("transmissionDispersionScale"),
+        out.input("transmissionDispersionAbbeNumber", 1)));
     return;
   }
-  if (out.wired("subsurfaceWeight") || _subsurfaceWeight > 0.0f) {
+  if (!_thinWalled &&
+      (out.wired("subsurfaceWeight") || _subsurfaceWeight > 0.0f)) {
     out.usesScattering();
     field("subsurface", number("subsurfaceWeight"));
+    field("subsurfaceThrough",
+          std::format("{} * {}", number("subsurfaceTranslucency"), through));
+    field("thickness", positive("thickness", 1));
     out.line(std::format(
         "return phGraphScattering(at, surface, saturate({}), {} * {}, alpha);",
         out.input("subsurfaceColor", 3), positive("subsurfaceRadius", 1),
@@ -288,6 +311,12 @@ PH_REGISTRATION {
             "brushed metal, hair and satin. With no tangent wired in that is "
             "the way the texture's picture goes to the right (the Tangent "
             "node); a Rotate About Axis turns it about the normal.");
+  part(type.property("retroreflection", &PhShaderSurfaceNode::retroreflection,
+                     &PhShaderSurfaceNode::setRetroreflection))
+      .meta(PhMeta::Description,
+            "How much of what it mirrors goes back to where the light came "
+            "from, as from road signs and marking tape: bright to an eye "
+            "beside the lamp and dark to all others.");
   part(type.property("fuzzWeight", &PhShaderSurfaceNode::fuzzWeight,
                      &PhShaderSurfaceNode::setFuzzWeight))
       .meta(PhMeta::Description,
@@ -319,13 +348,35 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "In metres: thicker glass than that is darker, thinner is "
-            "lighter. 0 colours it alike however thick it is.")
+            "lighter. 0 colours it alike however thick it is.");
+  part(type.property("transmissionDispersionScale",
+                     &PhShaderSurfaceNode::transmissionDispersionScale,
+                     &PhShaderSurfaceNode::setTransmissionDispersionScale))
+      .meta(PhMeta::Description,
+            "How far red, green and blue go apart as the light is bent, which "
+            "gives what is behind coloured rims: prisms, crystal, gems.");
+  type.property("transmissionDispersionAbbeNumber",
+                &PhShaderSurfaceNode::transmissionDispersionAbbeNumber,
+                &PhShaderSurfaceNode::setTransmissionDispersionAbbeNumber)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Description,
+            "The lower, the further apart they go. Window glass has about 60, "
+            "diamond 55, flint glass 30.")
       .property("thickness", &PhShaderSurfaceNode::thickness,
                 &PhShaderSurfaceNode::setThickness)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "How far light goes inside before it comes out again, in metres. "
-            "0 is a pane so thin that nothing behind it moves.");
+            "0 is a pane so thin that nothing behind it moves. Also how thick "
+            "what light goes into is, where no shadow of the light says it.")
+      .property("thinWalled", &PhShaderSurfaceNode::thinWalled,
+                &PhShaderSurfaceNode::setThinWalled)
+      .meta(PhMeta::Description,
+            "The mesh is a sheet with air behind it: a leaf, paper, a curtain, "
+            "a window, a bubble. With a subsurface weight light from behind "
+            "shines through it; with a transmission weight it bends nothing "
+            "and mirrors on both its sides. The material is usually "
+            "double-sided as well.");
   part(type.property("subsurfaceWeight", &PhShaderSurfaceNode::subsurfaceWeight,
                      &PhShaderSurfaceNode::setSubsurfaceWeight))
       .meta(PhMeta::Description,
@@ -345,7 +396,25 @@ PH_REGISTRATION {
                 &PhShaderSurfaceNode::subsurfaceRadiusScale,
                 &PhShaderSurfaceNode::setSubsurfaceRadiusScale)
       .meta(PhMeta::Description,
-            "How much of that each colour goes: red the furthest in skin.");
+            "How much of that each colour goes: red the furthest in skin.")
+      .property("subsurfaceScatterAnisotropy",
+                &PhShaderSurfaceNode::subsurfaceScatterAnisotropy,
+                &PhShaderSurfaceNode::setSubsurfaceScatterAnisotropy)
+      .meta(PhMeta::Min, -1.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "Which way light goes on inside: at 1 all of it on to the far "
+            "side, at -1 all of it back, at 0 half and half. Seen where it is "
+            "thin walled or has a subsurface translucency.");
+  part(type.property("subsurfaceTranslucency",
+                     &PhShaderSurfaceNode::subsurfaceTranslucency,
+                     &PhShaderSurfaceNode::setSubsurfaceTranslucency))
+      .meta(PhMeta::Description,
+            "How much a light behind it glows through, as through ears, wax "
+            "and grapes. The thinner it is against the subsurface radius, the "
+            "more: a light that casts shadows knows how thick it is, for all "
+            "others the thickness says it.");
   type.property("offset", &PhShaderSurfaceNode::offset,
                 &PhShaderSurfaceNode::setOffset)
       .meta(PhMeta::Description,

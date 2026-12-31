@@ -1172,3 +1172,88 @@ TEST_F(PhPbrLobesRender, OcclusionGoesByTheMaterial) {
   EXPECT_GT(edge(0.3f), 0.05f * whole);
   EXPECT_LT(edge(0.3f), 0.5f * whole);
 }
+
+// The far side of a pane mirrors as this one does, back and forth, and what
+// goes through it twice has its colour twice.
+TEST_F(PhPbrLobesRender, APaneMirrorsOnBothSides) {
+  const auto look = [](bool thin, float leaves, float weight) {
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    material->setSpecularRoughness(0.4f);
+    material->setSpecularIor(2.5f);
+    material->setTransmissionWeight(weight);
+    material->setTransmissionColor(PhColor(leaves, leaves, leaves, 1.0f));
+    material->setGeometryThickness(0.0f);
+    material->setGeometryThinWalled(thin);
+    Stage stage(sheet(), std::move(material));
+    // What it mirrors of a lamp, with nothing behind it.
+    stage.lamp(Type::Directional, {0.0f, 10.0f, 0.0f})->setIntensity(0.5f);
+    return stage.render();
+  };
+  const Seen one = look(false, 1.0f, 1.0f);
+  if (!one)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const double mirrors = std::pow(1.5 / 3.5, 2.0);
+  const float is = one(kMiddle, kMiddle).g;
+  ASSERT_GT(is, 0.05f);
+  ASSERT_LT(is, 0.5f);
+
+  for (const double leaves : {1.0, 0.6, 0.0}) {
+    SCOPED_TRACE(leaves);
+    // Every way back and forth, one after the other.
+    double both = mirrors;
+    double goes = (1.0 - mirrors) * (1.0 - mirrors) * leaves * leaves * mirrors;
+    for (int k = 0; k < 20; ++k, goes *= mirrors * mirrors * leaves * leaves)
+      both += goes;
+    EXPECT_NEAR(
+        look(true, static_cast<float>(leaves), 1.0f)(kMiddle, kMiddle).g / is,
+        both / mirrors, 0.03);
+  }
+  // Nothing comes back from the far side of what lets nothing through.
+  EXPECT_NEAR(look(true, 1.0f, 0.0f)(kMiddle, kMiddle).g, is, 0.005f);
+}
+
+// To an eye at the lamp it shines wherever it is, as bright as a mirror that is
+// turned to both; to one elsewhere it is dark.
+TEST_F(PhPbrLobesRender, LightGoesBackToWhereItCameFrom) {
+  const auto look = [](float back, Type type, const PhVector3f &from,
+                       float anisotropy) {
+    auto material = metal(0.35f, anisotropy);
+    material->setSpecularRetroreflection(back);
+    Stage stage(sheet(), std::move(material));
+    const auto light = stage.lamp(type, from);
+    light->setAreaWidth(0.3f);
+    light->setAreaHeight(0.3f);
+    light->setIntensity(4.0f);
+    return stage.render();
+  };
+  const PhVector3f eye(0.0f, 6.0f, 0.0f);
+  for (const Type type : {Type::Point, Type::Rectangle})
+    for (const float anisotropy : {0.0f, 0.6f}) {
+      SCOPED_TRACE(testing::Message() << int(type) << ", " << anisotropy);
+      const Seen plain = look(0.0f, type, eye, anisotropy);
+      if (!plain)
+        GTEST_SKIP() << "offscreen render unavailable";
+      const Seen all = look(1.0f, type, eye, anisotropy);
+      const Seen half = look(0.5f, type, eye, anisotropy);
+      const float middle = plain.side(0);
+      ASSERT_GT(middle, 0.05f);
+      ASSERT_LT(middle, 0.95f);
+      EXPECT_NEAR(all.side(0), middle, middle * 0.05f) << "head on it is alike";
+      EXPECT_GT(all.side(50), 0.25f * middle);
+      EXPECT_LT(plain.side(50), 0.1f * all.side(50));
+      EXPECT_NEAR(half.side(50), 0.5f * (all.side(50) + plain.side(50)), 0.01f);
+      // From aside, where a mirror would not show it either.
+      const Seen aside = look(1.0f, type, {12.0f, 6.0f, 0.0f}, anisotropy);
+      EXPECT_LT(aside.side(0), 0.05f * middle);
+    }
+  // And neither makes light nor loses it.
+  auto white = metal(0.4f, 0.0f);
+  white->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  white->setSpecularRetroreflection(0.7f);
+  Stage stage(ball(), std::move(white));
+  stage.surround(0.8f, 64, 0.8f);
+  const Seen seen = stage.render();
+  for (const int off : {0, 15, 30, 36})
+    EXPECT_NEAR(seen.side(off) / seen(2, 2).g, 1.0f, 0.03f) << "at " << off;
+}

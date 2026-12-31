@@ -331,3 +331,61 @@ TEST_F(PhShaderInsideRender, IsAsItWasWithoutTheCompiler) {
     EXPECT_EQ(between(made, drawn().graph, 0).far, 0);
   }
 }
+
+TEST_F(PhShaderInsideRender, LightComesOutOnTheFarSideAsWithThePbrMaterial) {
+  Wax wax;
+  wax.surface->setSubsurfaceTranslucency(0.9f);
+  wax.pbr->setSubsurfaceTranslucency(0.9f);
+  wax.surface->setSubsurfaceScatterAnisotropy(0.4f);
+  wax.pbr->setSubsurfaceScatterAnisotropy(0.4f);
+  wax.surface->setThickness(0.05f);
+  wax.pbr->setGeometryThickness(0.05f);
+  const Pictures thick = block(wax);
+  expectSame(thick, "thick");
+  // As a leaf it is another shader, and not one of what light goes into.
+  wax.surface->setThinWalled(true);
+  wax.pbr->setGeometryThinWalled(true);
+  const Pictures thin = block(wax);
+  expectSame(thin, "thin");
+  EXPECT_FALSE(material->scattersLight());
+  EXPECT_GT(between(thin.graph, thick.graph, 4).far, 300);
+}
+
+TEST_F(PhShaderInsideRender, GlassIsAsThePbrMaterialToo) {
+  Glass glass;
+  glass.surface->setTransmissionDispersionScale(1.0f);
+  glass.pbr->setTransmissionDispersionScale(1.0f);
+  glass.surface->setTransmissionDispersionAbbeNumber(5.0f);
+  glass.pbr->setTransmissionDispersionAbbeNumber(5.0f);
+  const Pictures apart = pane(glass);
+  expectSame(apart, "dispersing");
+  glass.surface->setSpecularIor(2.2f);
+  glass.pbr->setSpecularIor(2.2f);
+  glass.surface->setThinWalled(true);
+  glass.pbr->setGeometryThinWalled(true);
+  const Pictures thin = pane(glass);
+  expectSame(thin, "thin");
+  EXPECT_GT(between(thin.graph, apart.graph, 4).far, 300);
+}
+
+TEST_F(PhShaderInsideRender, LightGoesBackAsWithThePbrMaterial) {
+  Drawing drawing;
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  auto pbr = std::make_shared<PhPbrMaterial3dResource>();
+  surface->setBaseColor(kFlesh);
+  pbr->setBaseColor(kFlesh);
+  surface->setMetalness(1.0f);
+  pbr->setBaseMetalness(1.0f);
+  surface->setRoughness(0.5f);
+  pbr->setSpecularRoughness(0.5f);
+  const auto see = [&] {
+    compile(drawing);
+    return both(pbr, {1.6f, 1.0f, 1.0f}, {0.0f, 0.5f, 0.0f});
+  };
+  const Pictures on = see();
+  surface->setRetroreflection(0.8f);
+  pbr->setSpecularRetroreflection(0.8f);
+  const Pictures back = see();
+  expectSame(back, "some of it");
+  EXPECT_GT(between(on.graph, back.graph, 4).far, 300);
+}

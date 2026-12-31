@@ -954,7 +954,17 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     material->setTransmissionWeight(src.transmissionWeight);
     material->setTransmissionColor(src.transmissionColor);
     material->setTransmissionDepth(src.transmissionDepth);
+    material->setTransmissionDispersionScale(src.transmissionDispersionScale);
+    material->setTransmissionDispersionAbbeNumber(
+        src.transmissionDispersionAbbeNumber);
     material->setGeometryThickness(src.geometryThickness);
+    material->setGeometryThinWalled(src.geometryThinWalled);
+    material->setSubsurfaceWeight(src.subsurfaceWeight);
+    material->setSubsurfaceColor(src.subsurfaceColor);
+    material->setSubsurfaceRadius(src.subsurfaceRadius);
+    material->setSubsurfaceRadiusScale(src.subsurfaceRadiusScale);
+    material->setSubsurfaceScatterAnisotropy(src.subsurfaceScatterAnisotropy);
+    material->setSubsurfaceTranslucency(src.subsurfaceTranslucency);
     material->setEmissionColor(src.emissionColor);
     material->setEmissionLuminance(src.emissionLuminance);
     material->setGeometryOcclusion(src.geometryOcclusion);

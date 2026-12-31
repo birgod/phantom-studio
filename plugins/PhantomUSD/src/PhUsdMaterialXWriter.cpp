@@ -39,6 +39,7 @@ struct Given {
 Given number(float value) {
   return {SdfValueTypeNames->Float, VtValue(value), {}};
 }
+Given yes() { return {SdfValueTypeNames->Bool, VtValue(true), {}}; }
 Given pair(float x, float y) {
   return {SdfValueTypeNames->Float2, VtValue(GfVec2f(x, y)), {}};
 }
@@ -233,6 +234,8 @@ bool phUsdNeedsMaterialX(const PhPbrMaterial3dResource &from) {
          !isWhite(from.specularColor()) ||
          from.specularRoughnessAnisotropy() > 0.0f ||
          from.fuzzWeight() > 0.0f || from.thinFilmWeight() > 0.0f ||
+         from.transmissionWeight() > 0.0f || from.subsurfaceWeight() > 0.0f ||
+         from.geometryThinWalled() ||
          (from.coatWeight() > 0.0f &&
           (from.coatIor() != 1.5f || from.coatDarkening() != 0.0f ||
            !isWhite(from.coatColor()) || hasOwnCoatNormal(from)));
@@ -387,6 +390,33 @@ void phUsdWriteMaterialX(const UsdShadeMaterial &to,
     set("fuzz_roughness", network.numberOf(from.fuzzRoughnessMap().shared(),
                                            lies(PhPbrMap::FuzzRoughness), 3,
                                            from.fuzzRoughness()));
+  }
+
+  if (from.geometryThinWalled())
+    set("geometry_thin_walled", yes());
+  if (from.transmissionWeight() > 0.0f) {
+    set("transmission_weight", number(from.transmissionWeight()));
+    set("transmission_color", color(from.transmissionColor()));
+    set("transmission_depth", number(from.transmissionDepth()));
+    if (from.transmissionDispersionScale() > 0.0f) {
+      set("transmission_dispersion_scale",
+          number(from.transmissionDispersionScale()));
+      set("transmission_dispersion_abbe_number",
+          number(from.transmissionDispersionAbbeNumber()));
+    }
+  }
+  if (from.subsurfaceWeight() > 0.0f) {
+    set("subsurface_weight", number(from.subsurfaceWeight()));
+    // The base colour's map colours what is thin from within, too.
+    set("subsurface_color",
+        from.geometryThinWalled()
+            ? network.colorOf(from.baseColorMap().shared(),
+                              lies(PhPbrMap::BaseColor), from.subsurfaceColor())
+            : color(from.subsurfaceColor()));
+    set("subsurface_radius", number(from.subsurfaceRadius()));
+    set("subsurface_radius_scale", color(from.subsurfaceRadiusScale()));
+    set("subsurface_scatter_anisotropy",
+        number(from.subsurfaceScatterAnisotropy()));
   }
 
   if (from.emissionLuminance() > 0.0f) {

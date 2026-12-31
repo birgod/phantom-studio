@@ -59,13 +59,11 @@ public:
         _time(_stage->HasAuthoredTimeCodeRange()
                   ? UsdTimeCode(_stage->GetStartTimeCode())
                   : UsdTimeCode::EarliestTime()),
-        _materials(_filepath, _time, out),
+        _materials(_filepath, _time, metresOf(_stage, options), out),
         _frame(_stage->HasAuthoredMetadata(UsdGeomTokens->upAxis)
                    ? UsdGeomGetStageUpAxis(_stage) == UsdGeomTokens->z
                    : options.zUp,
-               UsdGeomStageHasAuthoredMetersPerUnit(_stage)
-                   ? UsdGeomGetStageMetersPerUnit(_stage)
-                   : options.metersPerUnit),
+               metresOf(_stage, options)),
         _skeletons(_filepath, _time, _frame, out) {}
 
   void read() {
@@ -99,6 +97,12 @@ public:
   }
 
 private:
+  static double metresOf(const UsdStageRefPtr &stage,
+                         const PhUsdReadOptions &options) {
+    return UsdGeomStageHasAuthoredMetersPerUnit(stage)
+               ? UsdGeomGetStageMetersPerUnit(stage)
+               : options.metersPerUnit;
+  }
   static bool isPart(const UsdPrim &prim) {
     return !prim.IsA<UsdShadeNodeGraph>() && !prim.IsA<UsdShadeShader>() &&
            !prim.IsA<UsdGeomSubset>();

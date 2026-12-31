@@ -34,7 +34,8 @@ std::string phUsdKey(const pxr::SdfPath &path);
 // result's tables, once each.
 class PhUsdMaterials {
 public:
-  PhUsdMaterials(std::string filepath, pxr::UsdTimeCode time,
+  // `metres` is one of the stage's units.
+  PhUsdMaterials(std::string filepath, pxr::UsdTimeCode time, double metres,
                  Ph3dDecodeResult &out);
   ~PhUsdMaterials();
 
@@ -86,6 +87,7 @@ private:
 
   std::string _filepath;
   pxr::UsdTimeCode _time;
+  float _metres;
   Ph3dDecodeResult &_out;
   PhUsdMaterialX _materialX;
   std::map<pxr::SdfPath, PhUsdSurface> _surfaces;

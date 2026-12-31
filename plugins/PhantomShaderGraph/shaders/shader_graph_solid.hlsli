@@ -435,6 +435,10 @@ float4 main(PhGraphInput input, out float depth : SV_Depth) : SV_Target
     surface.fuzzRoughness = 0.5;
     surface.anisotropy = 0.0;
     surface.tangent = float3(1.0, 0.0, 0.0);
+    surface.retroreflection = 0.0;
+    surface.thin = 0.0;
+    surface.thinColor = (float3)0.0;
+    surface.thinThrough = 0.0;
     surface.occlusion = 1.0;
     // A normal goes by the inverse of what places go by, transposed.
     surface.normal =

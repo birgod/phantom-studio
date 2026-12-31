@@ -418,3 +418,92 @@ TEST_F(PhTransmissionRender, WeightMetalAndOpacitySayHowMuch) {
   EXPECT_NEAR(middleOf(black(0.25f, true)), 0.75, 0.02);
   EXPECT_NEAR(middleOf(black(0.25f, false)), 0.0, 0.02);
 }
+
+// Each colour by an index of its own, which is what the Abbe number says of the
+// three lines it is measured by.
+TEST_F(PhTransmissionRender, ColoursGoApartByTheAbbeNumber) {
+  constexpr float kWall = 2.0f, kThick = 1.2f, kIor = 1.6f;
+  constexpr double kTurned = 50.0 * std::numbers::pi / 180.0;
+  const auto look = [&](float scale, float abbe) {
+    Stage stage;
+    stage.glowing({40.0f, 40.0f, 1.0f}, {20.0f, 0.0f, kWall + 0.5f},
+                  PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    stage.glowing({40.0f, 40.0f, 1.0f}, {-20.0f, 0.0f, kWall + 0.5f},
+                  PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    auto material = glass(kIor, kThick);
+    material->setTransmissionDispersionScale(scale);
+    material->setTransmissionDispersionAbbeNumber(abbe);
+    stage.box({3.0f, 3.0f, 0.02f}, {0.0f, 0.0f, 0.0f}, material)
+        ->transform()
+        .setRotation(PhQuaternionf(PhVector3f(0.0f, 1.0f, 0.0f),
+                                   static_cast<float>(kTurned)));
+    return stage.draw();
+  };
+  // Where the edge is in the middle row, by the colour.
+  const auto edge = [](const PhImage &image, int channel) {
+    int x = 40;
+    while (x < kSize - 40 && at(image, x, kSize / 2)[channel] < 128)
+      ++x;
+    return x;
+  };
+  const PhImage together = look(0.0f, 4.0f);
+  if (!together.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_EQ(edge(together, 0), edge(together, 1));
+  EXPECT_EQ(edge(together, 2), edge(together, 1));
+  const PhImage apart = look(1.0f, 4.0f);
+  EXPECT_EQ(difference(apart, look(0.5f, 2.0f)), 0);
+
+  const auto inverseSquare = [](double metres) {
+    return 1.0 / (metres * metres);
+  };
+  const double red = inverseSquare(0.6563), yellow = inverseSquare(0.5876),
+               blue = inverseSquare(0.4861);
+  const double lines[] = {red, yellow, blue};
+  int edges[3];
+  for (int channel = 0; channel < 3; ++channel) {
+    const double ior =
+        kIor + (kIor - 1.0) / 4.0 * (lines[channel] - yellow) / (blue - red);
+    // As LightIsBentAsSnellSays has it.
+    const Eigen::Vector2d facing(-std::sin(kTurned), -std::cos(kTurned));
+    const Eigen::Vector2d eye(0.0, kEye);
+    int expected = 40;
+    for (; expected < kSize - 40; ++expected) {
+      const Eigen::Vector2d way =
+          Eigen::Vector2d(slopeAt(expected), 1.0).normalized();
+      const Eigen::Vector2d hit =
+          eye + way * ((facing * 0.01 - eye).dot(facing) / way.dot(facing));
+      const Eigen::Vector2d along = way - facing * way.dot(facing);
+      const double sine = along.norm() / ior;
+      const Eigen::Vector2d inside =
+          along.normalized() * sine - facing * std::sqrt(1.0 - sine * sine);
+      if ((hit + inside * kThick).x() > 0.0)
+        break;
+    }
+    edges[channel] = edge(apart, channel);
+    EXPECT_NEAR(edges[channel], expected, 1) << channel;
+  }
+  EXPECT_GE(std::abs(edges[2] - edges[0]), 2) << "they went apart";
+}
+
+// A pane moves nothing and has its colour whatever its depth is said to be.
+TEST_F(PhTransmissionRender, AThinPaneBendsNothing) {
+  const auto look = [](bool thin, float thickness, float depth) {
+    Stage stage;
+    stage.wall(3.0f);
+    auto material = glass(1.0f, thickness);
+    material->setSpecularIor(thin ? 1.5f : 1.0f);
+    material->setSpecularWeight(0.0f);
+    material->setTransmissionColor(PhColor(0.5f, 0.7f, 0.9f, 1.0f));
+    material->setTransmissionDepth(depth);
+    material->setGeometryThinWalled(thin);
+    stage.box({2.0f, 2.0f, 0.02f}, {0.6f, 0.0f, 0.0f}, material)
+        ->transform()
+        .setRotation(PhQuaternionf(PhVector3f(0.0f, 1.0f, 0.0f), 0.6f));
+    return stage.draw();
+  };
+  const PhImage plain = look(false, 0.0f, 0.0f);
+  if (!plain.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_LE(difference(plain, look(true, 0.8f, 0.3f)), 1);
+}

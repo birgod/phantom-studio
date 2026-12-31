@@ -73,6 +73,10 @@ public:
   void setThinFilmIor(float v) { change(_thinFilmIor, v, "thinFilmIor"); }
   float anisotropy() const { return _anisotropy; }
   void setAnisotropy(float v) { change(_anisotropy, v, "anisotropy"); }
+  float retroreflection() const { return _retroreflection; }
+  void setRetroreflection(float v) {
+    change(_retroreflection, v, "retroreflection");
+  }
   float fuzzWeight() const { return _fuzzWeight; }
   void setFuzzWeight(float v) { change(_fuzzWeight, v, "fuzzWeight"); }
   const PhColor &fuzzColor() const { return _fuzzColor; }
@@ -91,8 +95,23 @@ public:
   void setTransmissionDepth(float v) {
     change(_transmissionDepth, v, "transmissionDepth");
   }
+  float transmissionDispersionScale() const {
+    return _transmissionDispersionScale;
+  }
+  void setTransmissionDispersionScale(float v) {
+    change(_transmissionDispersionScale, v, "transmissionDispersionScale");
+  }
+  float transmissionDispersionAbbeNumber() const {
+    return _transmissionDispersionAbbeNumber;
+  }
+  void setTransmissionDispersionAbbeNumber(float v) {
+    change(_transmissionDispersionAbbeNumber, v,
+           "transmissionDispersionAbbeNumber");
+  }
   float thickness() const { return _thickness; }
   void setThickness(float v) { change(_thickness, v, "thickness"); }
+  bool thinWalled() const { return _thinWalled; }
+  void setThinWalled(bool v) { change(_thinWalled, v, "thinWalled"); }
   float subsurfaceWeight() const { return _subsurfaceWeight; }
   void setSubsurfaceWeight(float v) {
     change(_subsurfaceWeight, v, "subsurfaceWeight");
@@ -110,6 +129,16 @@ public:
   }
   void setSubsurfaceRadiusScale(const PhColor &v) {
     change(_subsurfaceRadiusScale, v, "subsurfaceRadiusScale");
+  }
+  float subsurfaceScatterAnisotropy() const {
+    return _subsurfaceScatterAnisotropy;
+  }
+  void setSubsurfaceScatterAnisotropy(float v) {
+    change(_subsurfaceScatterAnisotropy, v, "subsurfaceScatterAnisotropy");
+  }
+  float subsurfaceTranslucency() const { return _subsurfaceTranslucency; }
+  void setSubsurfaceTranslucency(float v) {
+    change(_subsurfaceTranslucency, v, "subsurfaceTranslucency");
   }
   const PhVector3f &offset() const { return _offset; }
   void setOffset(const PhVector3f &v) { change(_offset, v, "offset"); }
@@ -138,6 +167,7 @@ private:
   float _thinFilmThickness = 0.5f;
   float _thinFilmIor = 1.4f;
   float _anisotropy = 0.0f;
+  float _retroreflection = 0.0f;
   float _fuzzWeight = 0.0f;
   PhColor _fuzzColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float _fuzzRoughness = 0.5f;
@@ -145,11 +175,16 @@ private:
   float _transmissionWeight = 0.0f;
   PhColor _transmissionColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float _transmissionDepth = 0.0f;
+  float _transmissionDispersionScale = 0.0f;
+  float _transmissionDispersionAbbeNumber = 20.0f;
   float _thickness = 0.1f;
+  bool _thinWalled = false;
   float _subsurfaceWeight = 0.0f;
   PhColor _subsurfaceColor = PhColor(0.8f, 0.8f, 0.8f, 1.0f);
   float _subsurfaceRadius = 0.01f;
   PhColor _subsurfaceRadiusScale = PhColor(1.0f, 0.5f, 0.25f, 1.0f);
+  float _subsurfaceScatterAnisotropy = 0.0f;
+  float _subsurfaceTranslucency = 0.0f;
   PhVector3f _offset = PhVector3f::Zero();
   float _maxOffset = 1.0f;
 };

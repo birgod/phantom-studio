@@ -979,19 +979,32 @@ float phPastThings(int i, float3 worldPos, float NdotL, float3 facet)
     return lit / 9.0;
 }
 
-// How much of light `i` reaches `worldPos`: 1 fully lit, 0 fully shadowed.
-// A light with no shadow map returns 1, so the caller multiplies
-// unconditionally. `facet` is phFacet's.
-float phShadowFactor(int i, float3 worldPos, float NdotL, float3 facet)
+// phShadowFactor's, `contact` what the view itself says is in the way.
+float phShadowBut(int i, float3 worldPos, float NdotL, float3 facet, float contact)
 {
     if (shadowParams.y <= 0.0)
         return 1.0;
     float past = phPastThings(i, worldPos, NdotL, facet);
     if (past > 0.0)
         past *= phThroughAir(i, worldPos);
-    if (i == (int)shadowParams.z - 1)
-        past = min(past, phContact);
+    past = min(past, contact);
     return shadowParams.y < 1.0 ? lerp(1.0, past, shadowParams.y) : past;
+}
+
+// How much of light `i` reaches `worldPos`: 1 fully lit, 0 fully shadowed.
+// A light with no shadow map returns 1, so the caller multiplies
+// unconditionally. `facet` is phFacet's.
+float phShadowFactor(int i, float3 worldPos, float NdotL, float3 facet)
+{
+    return phShadowBut(i, worldPos, NdotL, facet,
+                       i == (int)shadowParams.z - 1 ? phContact : 1.0);
+}
+
+// Likewise on the side of a sheet that is not seen, where all that the view knows
+// of is the sheet.
+float phShadowBehind(int i, float3 worldPos, float NdotL, float3 facet)
+{
+    return phShadowBut(i, worldPos, NdotL, facet, 1.0);
 }
 
 struct PhLightSample

@@ -23,11 +23,13 @@ class PhTextureResource;
 // it describes the surface's geometry rather than its substance.
 //
 // So is `geometryThickness`, how far light goes inside a surface that lets it
-// pass: the specification finds that out by following it.
+// pass: the specification finds that out by following it. And
+// `subsurfaceTranslucency`, whether light that goes into something thick comes
+// through it, which there it always does. `specularRetroreflection` is
+// MaterialX's, which has it for a lobe and not for this surface.
 //
-// Not implemented: base weight, coat darkening and anisotropy, what
-// transmission scatters and disperses and which way subsurface scatters. Adding
-// one is adding a parameter and a lobe, not a rename.
+// Not implemented: base weight, the coat's anisotropy and what transmission
+// scatters. Adding one is adding a parameter and a lobe, not a rename.
 class PH_API PhPbrMaterial3dResource : public PhSurfaceMaterial3dResource {
 private:
   struct Impl;
@@ -79,6 +81,10 @@ public:
   void setSpecularRoughnessAnisotropy(float v);
   float geometryTangentRotation() const;
   void setGeometryTangentRotation(float degrees);
+  // How much of what it mirrors goes back to where the light came from, and not
+  // on: road signs, safety vests, marks on a stage. The coat's does not.
+  float specularRetroreflection() const;
+  void setSpecularRetroreflection(float v);
 
   // Coat layer (OpenPBR coat_*): a second smooth lobe over everything else,
   // attenuating what is below it. Car paint, lacquer, a wet surface. It does
@@ -134,19 +140,35 @@ public:
   void setTransmissionColor(const PhColor &color);
   float transmissionDepth() const;
   void setTransmissionDepth(float metres);
+  // How far red, green and blue go apart as they are bent: so much of what the
+  // Abbe number says, which is the lower the more they do. Diamond has 55,
+  // flint glass 30, window glass 60. Not where nothing is bent.
+  float transmissionDispersionScale() const;
+  void setTransmissionDispersionScale(float v);
+  float transmissionDispersionAbbeNumber() const;
+  void setTransmissionDispersionAbbeNumber(float v);
   // How far light goes inside before it comes out again, in metres. The
   // further, the more what is behind is moved. 0 is a pane, which moves
   // nothing.
   float geometryThickness() const;
   void setGeometryThickness(float metres);
+  // Whether the mesh is all there is of it, a sheet with the air behind: a
+  // leaf, paper, cloth, a window, a bubble. What goes into it (subsurface) then
+  // comes out on either side, right where it went in, and the radius counts for
+  // nothing; what goes through (transmission) is not bent, has its colour
+  // whatever the depth is, and is mirrored by the far side as well. Both sides
+  // of the mesh are drawn only where it is double-sided.
+  bool geometryThinWalled() const;
+  void setGeometryThinWalled(bool on);
 
   // Subsurface (OpenPBR subsurface_*): how much of what is not metal light goes
   // into, to come out again beside, which softens shadows and creases: skin,
-  // wax, marble, milk. Light does not come through from the other side. Not of
-  // one that is transparent, and without the fuzz's colour map.
+  // wax, marble, milk. Not of one that is transparent, and without the fuzz's
+  // colour map; one that is thin may be transparent and has the map.
   float subsurfaceWeight() const;
   void setSubsurfaceWeight(float v);
-  // How much of the light comes out again.
+  // How much of the light comes out again. On one that is thin the base
+  // colour's map colours this too.
   PhColor subsurfaceColor() const;
   void setSubsurfaceColor(const PhColor &color);
   // How far it goes inside before it is turned, in metres, and how much of
@@ -155,6 +177,16 @@ public:
   void setSubsurfaceRadius(float metres);
   PhColor subsurfaceRadiusScale() const;
   void setSubsurfaceRadiusScale(const PhColor &scale);
+  // Which side it comes out on, where it can on both: from -1, that it went in
+  // on, to 1, the far one. As much on each at 0. What goes on beside is not
+  // changed by it.
+  float subsurfaceScatterAnisotropy() const;
+  void setSubsurfaceScatterAnisotropy(float v);
+  // How much of what comes through something thick is seen: ears, wax, grapes
+  // before a light. How thick it is a light's shadow map says, or without one,
+  // and for light from all round, geometryThickness.
+  float subsurfaceTranslucency() const;
+  void setSubsurfaceTranslucency(float v);
 
   // Emission (OpenPBR emission_*). Luminance is relative here, on the same
   // footing as a light's intensity, until the renderer carries absolute units.

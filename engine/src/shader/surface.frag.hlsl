@@ -183,7 +183,11 @@ cbuffer MaterialBlock : register(b0, space3)
     int4 flags3;           // x=useAnisotropyMap, y=useFuzzColorMap,
                            // z=fuzz colour map is linear, w=useFuzzRoughnessMap
     float4 coatColor;      // rgb=coat tint, w=thinFilmWeight
-    float4 filmParams;     // x=thinFilmThickness in nanometres, y=thinFilmIor
+    float4 filmParams;     // x=thinFilmThickness in nanometres, y=thinFilmIor,
+                           // z=specularRetroreflection, w=how much of what goes
+                           // into something thin comes out on its far side
+    float4 thinColor;      // rgb=subsurfaceColor, w=subsurfaceWeight; 0 unless
+                           // geometryThinWalled
     float4 uvAxes[11];     // see mapUv
     float4 uvOffsets[6];
 #ifdef PH_SURFACE_TRANSMISSION
@@ -193,9 +197,12 @@ cbuffer MaterialBlock : register(b0, space3)
     float4 transmissionColor;  // rgb, w=1 when the opacity counts
     float4 behindRows[4];      // PhSpotView
     float4 behindArea;
+    float4 paneParams; // x=1 by the Abbe number, y: 1 geometryThinWalled
 #endif
 #ifdef PH_SURFACE_SUBSURFACE
-    float4 subsurfaceParams; // x=subsurfaceWeight, w: 1 the light is there
+    float4 subsurfaceParams; // x=subsurfaceWeight, y=how much of it comes out
+                             // on the far side, z=geometryThickness, w: 1 the
+                             // light is there
     float4 subsurfaceColor;
     float4 subsurfaceRadius; // rgb, metres
     float4 givenRows[4];     // PhSpotView
@@ -324,8 +331,8 @@ float4 main(Input input, out uint covered : SV_Coverage) : SV_Target
     // The fallback white texture is bound wherever a map is absent, so the
     // base colour slot is always sampled.
     float4 baseSample = baseColorMap.Sample(baseColorSmp, mapUv(input, 0));
-    float3 albedo = baseColorToLinear(baseSample.rgb) * baseColor.rgb *
-                    input.vertexColor.rgb;
+    const float3 drawnColor = baseColorToLinear(baseSample.rgb);
+    float3 albedo = drawnColor * baseColor.rgb * input.vertexColor.rgb;
     float alpha = baseColor.a * baseSample.a * input.vertexColor.a;
 #ifdef PH_SURFACE_PBR
     float alphaCutoff = specularParams.w;
@@ -475,6 +482,11 @@ float4 main(Input input, out uint covered : SV_Coverage) : SV_Target
             phAlongTexture(N, input.worldPos, input.texCoord);
         surface.tangent = along[0] * way.x + along[1] * way.y;
     }
+    surface.retroreflection = filmParams.z;
+    surface.thin = thinColor.w;
+    // The veins of a leaf show from either side.
+    surface.thinColor = thinColor.rgb * drawnColor * input.vertexColor.rgb;
+    surface.thinThrough = filmParams.w;
     surface.occlusion = occlusion;
     surface.normal = N;
     surface.emission = surfaceEmissive(input, emissionColor.rgb,
@@ -484,14 +496,18 @@ float4 main(Input input, out uint covered : SV_Coverage) : SV_Target
     view.rows = behindRows;
     view.area = behindArea;
     surface.transmission = transmissionParams.x;
+    surface.pane = paneParams.y;
     return phShadeThrough(surface, view, transmissionParams.w > 0.5, transmissionColor.rgb,
-                          transmissionParams.y, transmissionParams.z, input.worldPos, V,
+                          transmissionParams.y, transmissionParams.z, paneParams.x,
+                          input.worldPos, V,
                           transmissionColor.w < 0.5 ? 1.0 : alpha);
 #elif defined(PH_SURFACE_SUBSURFACE)
     PhSpotView view;
     view.rows = givenRows;
     view.area = givenArea;
     surface.subsurface = subsurfaceParams.x;
+    surface.subsurfaceThrough = subsurfaceParams.y;
+    surface.thickness = subsurfaceParams.z;
     return phShadeScattering(surface, view, subsurfaceParams.w > 0.5, subsurfaceColor.rgb,
                              subsurfaceRadius.rgb, input.worldPos, V, alpha);
 #else

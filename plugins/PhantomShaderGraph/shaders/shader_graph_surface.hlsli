@@ -537,20 +537,22 @@ PhSpotView phGraphSpotView(float2 corner)
 
 // What a surface comes to that light goes through (phShadeThrough).
 float4 phGraphThrough(PhGraphPoint at, PhPbrSurface surface, float3 color,
-                      float depth, float thickness, float alpha)
+                      float depth, float thickness, float disperses, float alpha)
 {
     // One that only adds its light lets none pass.
     if (phSpots[3].z < 0.5)
     {
         surface.transmission = 0.0;
         surface.behind = 0.0;
+        surface.pane = 0.0;
+        surface.paneLeaves = 0.0;
         const float3 seen = phFogged(phShadePbr(surface, at.drawn, at.view), at.drawn);
         return phBlended(seen, phShine, at.drawn, alpha);
     }
     const bool isThere =
         phSpots[3].w > 0.5 && phView[3].w > 0.5 && phView[4].w > 0.5;
     return phShadeThrough(surface, phGraphSpotView(phView[1].xy), isThere, color,
-                          depth, thickness, at.drawn, at.view,
+                          depth, thickness, disperses, at.drawn, at.view,
                           phSpots[3].y > 0.5 ? alpha : 1.0);
 }
 #endif

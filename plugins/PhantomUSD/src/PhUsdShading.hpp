@@ -96,6 +96,18 @@ struct PhUsdShaded {
   float filmWeight = 0.0f;
   float filmThickness = 0.5f; // micrometres
   float filmIor = 1.4f;
+  // Lengths are the stage's.
+  float transmission = 0.0f;
+  PhColor transmissionColor{1.0f, 1.0f, 1.0f, 1.0f};
+  float transmissionDepth = 0.0f;
+  float dispersionScale = 0.0f;
+  float dispersionAbbe = 20.0f;
+  std::optional<float> thickness;
+  float subsurface = 0.0f;
+  PhColor subsurfaceColor{0.8f, 0.8f, 0.8f, 1.0f};
+  float subsurfaceRadius = 1.0f;
+  PhColor subsurfaceRadiusScale{1.0f, 0.5f, 0.25f, 1.0f};
+  float scatterAnisotropy = 0.0f;
   // Whether the coat goes by `normal` as what is below it does.
   bool isCoatAsBelow = false;
   PhUsdInput fuzzWeight;

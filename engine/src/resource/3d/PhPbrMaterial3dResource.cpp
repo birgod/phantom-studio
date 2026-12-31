@@ -46,14 +46,18 @@ struct PbrMaterialBlock {
                            // fuzz colour map holds linear light,
                            // useFuzzRoughness
   float coatColor[4];      // rgb=coat tint, a=thinFilmWeight
-  float filmParams[4];     // thinFilmThickness in nanometres, thinFilmIor
+  float filmParams[4];     // thinFilmThickness in nanometres, thinFilmIor,
+                       // specularRetroreflection, how much of what goes into
+                       // something thin comes out on its far side
+  float thinColor[4]; // rgb=subsurfaceColor, a=subsurfaceWeight; 0 unless
+                      // geometryThinWalled
   float uvAxes[kPhPbrMaps][4];              // PhUvPlacement::axes of each map
   float uvOffsets[(kPhPbrMaps + 1) / 2][4]; // two to a vector
 };
-static_assert(sizeof(PbrMaterialBlock) == 496,
-              "PbrMaterialBlock must be 496 bytes");
+static_assert(sizeof(PbrMaterialBlock) == 512,
+              "PbrMaterialBlock must be 512 bytes");
 
-// The same with PH_SURFACE_TRANSMISSION (std140, 608 bytes).
+// The same with PH_SURFACE_TRANSMISSION (std140, 640 bytes).
 struct PbrTransmissionBlock {
   PbrMaterialBlock surface;
   float transmissionParams[4]; // transmissionWeight, transmissionDepth,
@@ -63,21 +67,24 @@ struct PbrTransmissionBlock {
   float behindRows[4][4];      // the world to x, y and w of the view, and to
                                // metres along it
   float behindArea[4];         // where in the target it is, and how large
+  float paneParams[4]; // 1 by the Abbe number, 1 when geometryThinWalled
 };
-static_assert(sizeof(PbrTransmissionBlock) == 608,
-              "PbrTransmissionBlock must be 608 bytes");
+static_assert(sizeof(PbrTransmissionBlock) == 640,
+              "PbrTransmissionBlock must be 640 bytes");
 
-// The same with PH_SURFACE_SUBSURFACE (std140, 624 bytes).
+// The same with PH_SURFACE_SUBSURFACE (std140, 640 bytes).
 struct PbrSubsurfaceBlock {
   PbrMaterialBlock surface;
-  float subsurfaceParams[4]; // subsurfaceWeight, w = 1 when the light is there
+  float subsurfaceParams[4]; // subsurfaceWeight, how much of it comes out on
+                             // the far side, geometryThickness, 1 when the
+                             // light is there
   float subsurfaceColor[4];
   float subsurfaceRadius[4]; // rgb, metres
   float givenRows[4][4];     // as behindRows
   float givenArea[4];
 };
-static_assert(sizeof(PbrSubsurfaceBlock) == 624,
-              "PbrSubsurfaceBlock must be 624 bytes");
+static_assert(sizeof(PbrSubsurfaceBlock) == 640,
+              "PbrSubsurfaceBlock must be 640 bytes");
 
 // What a draw reads, written by the setters on the engine's thread. ⚠️ A
 // setter that writes here calls publish(), or the change is never drawn.
@@ -94,6 +101,7 @@ struct PbrMaterialParams {
   PhColor specularColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float specularRoughnessAnisotropy = 0.0f;
   float geometryTangentRotation = 0.0f;
+  float specularRetroreflection = 0.0f;
 
   float coatWeight = 0.0f;
   float coatRoughness = 0.1f;
@@ -112,12 +120,17 @@ struct PbrMaterialParams {
   float transmissionWeight = 0.0f;
   PhColor transmissionColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float transmissionDepth = 0.0f;
+  float transmissionDispersionScale = 0.0f;
+  float transmissionDispersionAbbeNumber = 20.0f;
   float geometryThickness = 0.1f;
+  bool geometryThinWalled = false;
 
   float subsurfaceWeight = 0.0f;
   PhColor subsurfaceColor = PhColor(0.8f, 0.8f, 0.8f, 1.0f);
   float subsurfaceRadius = 0.01f;
   PhColor subsurfaceRadiusScale = PhColor(1.0f, 0.5f, 0.25f, 1.0f);
+  float subsurfaceScatterAnisotropy = 0.0f;
+  float subsurfaceTranslucency = 0.0f;
 
   PhColor emissionColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   float emissionLuminance = 0.0f;
@@ -137,6 +150,12 @@ struct PbrMaterialParams {
   PhRef<PhTextureResource> coatWeightMap;
   PhRef<PhTextureResource> coatRoughnessMap;
   PhRef<PhTextureResource> coatNormalMap;
+
+  // How much of what goes into something without thickness comes out on its far
+  // side.
+  float throughThin() const {
+    return 0.5f + 0.5f * subsurfaceScatterAnisotropy;
+  }
 
   // In PhPbrMap's order.
   std::array<const PhRef<PhTextureResource> *, kPhPbrMaps> maps() const {
@@ -610,6 +629,78 @@ void PhPbrMaterial3dResource::setSubsurfaceRadiusScale(const PhColor &c) {
   notifyPropertyChanged("subsurfaceRadiusScale");
 }
 
+float PhPbrMaterial3dResource::specularRetroreflection() const {
+  return _impl->specularRetroreflection;
+}
+void PhPbrMaterial3dResource::setSpecularRetroreflection(float v) {
+  v = std::clamp(v, 0.0f, 1.0f);
+  if (_impl->specularRetroreflection == v)
+    return;
+  _impl->specularRetroreflection = v;
+  _impl->publish();
+  notifyPropertyChanged("specularRetroreflection");
+}
+
+float PhPbrMaterial3dResource::transmissionDispersionScale() const {
+  return _impl->transmissionDispersionScale;
+}
+void PhPbrMaterial3dResource::setTransmissionDispersionScale(float v) {
+  v = std::clamp(v, 0.0f, 1.0f);
+  if (_impl->transmissionDispersionScale == v)
+    return;
+  _impl->transmissionDispersionScale = v;
+  _impl->publish();
+  notifyPropertyChanged("transmissionDispersionScale");
+}
+
+float PhPbrMaterial3dResource::transmissionDispersionAbbeNumber() const {
+  return _impl->transmissionDispersionAbbeNumber;
+}
+void PhPbrMaterial3dResource::setTransmissionDispersionAbbeNumber(float v) {
+  // Nothing real is below 9.
+  v = std::max(v, 1.0f);
+  if (_impl->transmissionDispersionAbbeNumber == v)
+    return;
+  _impl->transmissionDispersionAbbeNumber = v;
+  _impl->publish();
+  notifyPropertyChanged("transmissionDispersionAbbeNumber");
+}
+
+bool PhPbrMaterial3dResource::geometryThinWalled() const {
+  return _impl->geometryThinWalled;
+}
+void PhPbrMaterial3dResource::setGeometryThinWalled(bool v) {
+  if (_impl->geometryThinWalled == v)
+    return;
+  _impl->geometryThinWalled = v;
+  _impl->publish();
+  notifyPropertyChanged("geometryThinWalled");
+}
+
+float PhPbrMaterial3dResource::subsurfaceScatterAnisotropy() const {
+  return _impl->subsurfaceScatterAnisotropy;
+}
+void PhPbrMaterial3dResource::setSubsurfaceScatterAnisotropy(float v) {
+  v = std::clamp(v, -1.0f, 1.0f);
+  if (_impl->subsurfaceScatterAnisotropy == v)
+    return;
+  _impl->subsurfaceScatterAnisotropy = v;
+  _impl->publish();
+  notifyPropertyChanged("subsurfaceScatterAnisotropy");
+}
+
+float PhPbrMaterial3dResource::subsurfaceTranslucency() const {
+  return _impl->subsurfaceTranslucency;
+}
+void PhPbrMaterial3dResource::setSubsurfaceTranslucency(float v) {
+  v = std::clamp(v, 0.0f, 1.0f);
+  if (_impl->subsurfaceTranslucency == v)
+    return;
+  _impl->subsurfaceTranslucency = v;
+  _impl->publish();
+  notifyPropertyChanged("subsurfaceTranslucency");
+}
+
 PhColor PhPbrMaterial3dResource::emissionColor() const {
   return _impl->emissionColor;
 }
@@ -772,7 +863,10 @@ bool PhPbrMaterial3dResource::readsSceneColor() const {
   return replacesWhatIsBehind();
 }
 bool PhPbrMaterial3dResource::scattersLight() const {
-  return _impl->drawn.get()->subsurfaceWeight > 0.0f && !isTransparent();
+  // Of one that is thin nothing comes out beside.
+  const auto drawn = _impl->drawn.get();
+  return drawn->subsurfaceWeight > 0.0f && !drawn->geometryThinWalled &&
+         !isTransparent();
 }
 void PhPbrMaterial3dResource::beginDraw() {
   _impl->letsLightPass = replacesWhatIsBehind();
@@ -850,6 +944,14 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.coatColor[3] = p->thinFilmWeight;
   mb.filmParams[0] = p->thinFilmThickness * 1000.0f;
   mb.filmParams[1] = p->thinFilmIor;
+  mb.filmParams[2] = p->specularRetroreflection;
+  mb.filmParams[3] = p->throughThin();
+  if (p->geometryThinWalled) {
+    mb.thinColor[0] = p->subsurfaceColor.r;
+    mb.thinColor[1] = p->subsurfaceColor.g;
+    mb.thinColor[2] = p->subsurfaceColor.b;
+    mb.thinColor[3] = p->subsurfaceWeight;
+  }
 
   mb.fuzzColor[0] = p->fuzzColor.r;
   mb.fuzzColor[1] = p->fuzzColor.g;
@@ -885,6 +987,8 @@ void PhPbrMaterial3dResource::bindParameters(
     sb.givenArea[2] = ctx.viewport.z();
     sb.givenArea[3] = ctx.viewport.w();
     sb.subsurfaceParams[0] = p->subsurfaceWeight;
+    sb.subsurfaceParams[1] = p->subsurfaceTranslucency * p->throughThin();
+    sb.subsurfaceParams[2] = p->geometryThickness;
     sb.subsurfaceParams[3] = isThere ? 1.0f : 0.0f;
     sb.subsurfaceColor[0] = p->subsurfaceColor.r;
     sb.subsurfaceColor[1] = p->subsurfaceColor.g;
@@ -927,6 +1031,9 @@ void PhPbrMaterial3dResource::bindParameters(
   tb.transmissionColor[1] = p->transmissionColor.g;
   tb.transmissionColor[2] = p->transmissionColor.b;
   tb.transmissionColor[3] = transparent() ? 1.0f : 0.0f;
+  tb.paneParams[0] =
+      p->transmissionDispersionScale / p->transmissionDispersionAbbeNumber;
+  tb.paneParams[1] = p->geometryThinWalled ? 1.0f : 0.0f;
   PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
   cb.pushFragmentUniformData(0, tbData);
 }
@@ -1072,6 +1179,17 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which way they are drawn out: at 0 the way the mesh's texture "
             "coordinates go to the right, at 90 the way they go up.")
+      .property("specularRetroreflection",
+                &PhPbrMaterial3dResource::specularRetroreflection,
+                &PhPbrMaterial3dResource::setSpecularRetroreflection)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How much of what it mirrors goes back to where the light came "
+            "from: road signs, safety vests, marking tape. Bright to an eye "
+            "beside the lamp and dark to all others. With a high specularIor "
+            "or a metal there is more of it.")
       .property("coatWeight", &PhPbrMaterial3dResource::coatWeight,
                 &PhPbrMaterial3dResource::setCoatWeight)
       .property("coatRoughness", &PhPbrMaterial3dResource::coatRoughness,
@@ -1161,6 +1279,24 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "After how far inside the light has that colour: what is thicker "
             "is darker. 0 gives it the colour however thick it is.")
+      .property("transmissionDispersionScale",
+                &PhPbrMaterial3dResource::transmissionDispersionScale,
+                &PhPbrMaterial3dResource::setTransmissionDispersionScale)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How far red, green and blue go apart as the light is bent, which "
+            "gives what is behind coloured rims: prisms, crystal, gems. 0 "
+            "keeps them together.")
+      .property("transmissionDispersionAbbeNumber",
+                &PhPbrMaterial3dResource::transmissionDispersionAbbeNumber,
+                &PhPbrMaterial3dResource::setTransmissionDispersionAbbeNumber)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Step, 1.0)
+      .meta(PhMeta::Description,
+            "What the material is made of: the lower, the further apart they "
+            "go. Window glass has about 60, diamond 55, flint glass 30.")
       .property("geometryThickness",
                 &PhPbrMaterial3dResource::geometryThickness,
                 &PhPbrMaterial3dResource::setGeometryThickness)
@@ -1170,7 +1306,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How far light goes inside a surface that lets it through. The "
             "further, the more what is behind is moved; 0 is a pane, which "
-            "moves nothing.")
+            "moves nothing. Also how thick what light goes into is, where no "
+            "shadow of the light says it.")
+      .property("geometryThinWalled",
+                &PhPbrMaterial3dResource::geometryThinWalled,
+                &PhPbrMaterial3dResource::setGeometryThinWalled)
+      .meta(PhMeta::Description,
+            "The mesh is a sheet with air behind it: a leaf, paper, a curtain, "
+            "a window, a bubble. With a subsurfaceWeight light from behind "
+            "shines through it; with a transmissionWeight it bends nothing and "
+            "mirrors on both its sides. Usually doubleSided as well.")
       .property("subsurfaceWeight", &PhPbrMaterial3dResource::subsurfaceWeight,
                 &PhPbrMaterial3dResource::setSubsurfaceWeight)
       .meta(PhMeta::Min, 0.0)
@@ -1179,10 +1324,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How much of the surface light goes into, to come out beside, as "
             "of skin, wax and marble: shadows on it get soft, each colour by "
-            "its own. The base colour is what the rest has.")
+            "its own. The base colour is what the rest has. Where "
+            "geometryThinWalled is on, how much of the light shines through "
+            "the sheet or is thrown back by it.")
       .property("subsurfaceColor", &PhPbrMaterial3dResource::subsurfaceColor,
                 &PhPbrMaterial3dResource::setSubsurfaceColor)
-      .meta(PhMeta::Description, "The colour of the light that comes out.")
+      .meta(PhMeta::Description,
+            "The colour of the light that comes out. Where geometryThinWalled "
+            "is on, the base colour's map colours it too.")
       .property("subsurfaceRadius", &PhPbrMaterial3dResource::subsurfaceRadius,
                 &PhPbrMaterial3dResource::setSubsurfaceRadius)
       .meta(PhMeta::Min, 0.0)
@@ -1197,6 +1346,27 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How much of that each colour goes. With the most red, the edges "
             "of shadows glow red, as on skin.")
+      .property("subsurfaceScatterAnisotropy",
+                &PhPbrMaterial3dResource::subsurfaceScatterAnisotropy,
+                &PhPbrMaterial3dResource::setSubsurfaceScatterAnisotropy)
+      .meta(PhMeta::Min, -1.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "Which way light goes on inside: at 1 all of it on to the far "
+            "side, at -1 all of it back, at 0 half and half. Seen where "
+            "geometryThinWalled is on or there is a subsurfaceTranslucency.")
+      .property("subsurfaceTranslucency",
+                &PhPbrMaterial3dResource::subsurfaceTranslucency,
+                &PhPbrMaterial3dResource::setSubsurfaceTranslucency)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How much a light behind it glows through, as through ears, wax "
+            "and grapes. The thinner it is against the subsurfaceRadius, the "
+            "more: a light that casts shadows knows how thick it is, for all "
+            "others geometryThickness says it.")
       .property("uvScale", &PhPbrMaterial3dResource::uvScale,
                 &PhPbrMaterial3dResource::setUvScale)
       .meta(PhMeta::Description,

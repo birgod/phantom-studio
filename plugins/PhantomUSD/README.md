@@ -36,8 +36,9 @@ is already in the project's folder: it finds the others from there.
 - Rigid bodies, colliders and joints (UsdPhysics); see below.
 
 What is there and not read is named in the log. Not yet: curves and points, and `.mtlx` files, which
-USD needs MaterialX itself for. A material here has no transmission or subsurface scattering. A
-`PointInstancer` stands as in the first frame, and nothing in it bends or moves. Points that
+USD needs MaterialX itself for. How much light goes through or into a material is one number here, not
+a texture, and how thick a solid one is no OpenPBR or Standard Surface says: it is as thick as a new
+material is. A `PointInstancer` stands as in the first frame, and nothing in it bends or moves. Points that
 move by themselves (a simulation written out), visibility, lenses and lights that change stay as
 they are in the first frame, and `DomeLight` and cameras without perspective are left out. A
 subdivision surface is drawn as its cage, shaded smooth. Of a UDIM texture only the first tile is
@@ -88,7 +89,7 @@ It is written as it stands, in metres and Y up:
 - meshes as they are drawn, a mesh of several nodes once
 - materials, as `UsdPreviewSurface`, with their pictures. One that is more than that has places for
   (the weight and colour of the highlight, a rough diffuse, fuzz, anisotropy, a coat with an index of
-  refraction or normals of its own) is said in full beside it, as MaterialX's `open_pbr_surface`
+  refraction or normals of its own, light that goes through or into it) is said in full beside it, as MaterialX's `open_pbr_surface`
 - Mesh Copies, as a `PointInstancer`
 - cameras and lights
 - bodies, colliders, joints and the servos on them; a body under another, as a robot's links are,

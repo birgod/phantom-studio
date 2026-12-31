@@ -92,6 +92,14 @@ TEST(PhUsdMaterialX, ReadsAnOpenPbrSurface) {
         float inputs:emission_luminance = 3
         float inputs:geometry_opacity = 0.75
         bool inputs:geometry_thin_walled = 1
+        float inputs:transmission_weight = 0.35
+        color3f inputs:transmission_color = (0.9, 0.8, 0.7)
+        float inputs:transmission_depth = 2
+        float inputs:transmission_dispersion_scale = 0.6
+        float inputs:transmission_dispersion_abbe_number = 30
+        float inputs:subsurface_weight = 0.45
+        color3f inputs:subsurface_color = (0.3, 0.6, 0.1)
+        float inputs:subsurface_scatter_anisotropy = 0.5
 )"));
   const auto &material = result.materials[0];
   EXPECT_FLOAT_EQ(material.baseColor.r, 0.1f);
@@ -115,6 +123,18 @@ TEST(PhUsdMaterialX, ReadsAnOpenPbrSurface) {
   EXPECT_FLOAT_EQ(material.specularRoughnessAnisotropy, 0.3f);
   EXPECT_FLOAT_EQ(material.emissionColor.g, 0.5f);
   EXPECT_FLOAT_EQ(material.emissionLuminance, 3.0f);
+  EXPECT_TRUE(material.geometryThinWalled);
+  EXPECT_FLOAT_EQ(material.transmissionWeight, 0.35f);
+  EXPECT_FLOAT_EQ(material.transmissionColor.g, 0.8f);
+  EXPECT_FLOAT_EQ(material.transmissionDispersionScale, 0.6f);
+  EXPECT_FLOAT_EQ(material.transmissionDispersionAbbeNumber, 30.0f);
+  EXPECT_FLOAT_EQ(material.subsurfaceWeight, 0.45f);
+  EXPECT_FLOAT_EQ(material.subsurfaceColor.g, 0.6f);
+  EXPECT_FLOAT_EQ(material.subsurfaceRadiusScale.b, 0.25f)
+      << "the definition's own";
+  EXPECT_FLOAT_EQ(material.subsurfaceScatterAnisotropy, 0.5f);
+  // In the stage's units, of which both are.
+  EXPECT_FLOAT_EQ(material.transmissionDepth, material.subsurfaceRadius * 2.0f);
 }
 
 TEST(PhUsdMaterialX, TakesOcclusionFromThePreviewSurfaceBesideIt) {

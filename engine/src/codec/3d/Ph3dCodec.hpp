@@ -141,7 +141,17 @@ struct Ph3dDecodeMaterial {
   float transmissionWeight = 0.0f;
   PhColor transmissionColor = {1.0f, 1.0f, 1.0f, 1.0f};
   float transmissionDepth = 0.0f;
+  float transmissionDispersionScale = 0.0f;
+  float transmissionDispersionAbbeNumber = 20.0f;
   float geometryThickness = 0.1f;
+  bool geometryThinWalled = false;
+
+  float subsurfaceWeight = 0.0f;
+  PhColor subsurfaceColor = {0.8f, 0.8f, 0.8f, 1.0f};
+  float subsurfaceRadius = 0.01f; // metres
+  PhColor subsurfaceRadiusScale = {1.0f, 0.5f, 0.25f, 1.0f};
+  float subsurfaceScatterAnisotropy = 0.0f;
+  float subsurfaceTranslucency = 0.0f;
 
   PhColor emissionColor = {0.0f, 0.0f, 0.0f, 1.0f};
   float emissionLuminance = 0.0f;

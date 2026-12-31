@@ -44,6 +44,8 @@ private:
   void setOpacity(const pxr::UsdShadeShader &shader, PhUsdShaded &made);
   bool setBrightestFuzz(const pxr::UsdShadeShader &shader, PhUsdShaded &made);
   void setTangent(const pxr::UsdShadeShader &shader, PhUsdShaded &made);
+  // Of a surface whose colour and thickness are known already.
+  void setSubsurfaceColor(const pxr::UsdShadeShader &shader, PhUsdShaded &made);
 
   PhUsdInput times(PhUsdInput a, PhUsdInput b);
   PhUsdInput plus(PhUsdInput a, PhUsdInput b);

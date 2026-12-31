@@ -212,6 +212,10 @@ PhUsdMaterialWriter::write(const std::shared_ptr<PhMaterial3dResource> &from,
                                 : std::string("material of its own kind")];
   if (look.addsLight)
     ++_leftOut["light a material adds to what is behind it"];
+  if (const auto *pbr =
+          dynamic_cast<const PhPbrMaterial3dResource *>(from.get());
+      pbr && pbr->specularRetroreflection() > 0.0f)
+    ++_leftOut["light a material sends back to where it came from"];
 
   UsdGeomScope::Define(_stage, _scope);
   const SdfPath path = phUsdFreePath(_stage, _scope, from->name());

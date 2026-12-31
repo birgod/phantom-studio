@@ -69,8 +69,9 @@ std::string phUsdKey(const SdfPath &path) {
 }
 
 PhUsdMaterials::PhUsdMaterials(std::string filepath, UsdTimeCode time,
-                               Ph3dDecodeResult &out)
-    : _filepath(std::move(filepath)), _time(time), _out(out),
+                               double metres, Ph3dDecodeResult &out)
+    : _filepath(std::move(filepath)), _time(time),
+      _metres(static_cast<float>(metres)), _out(out),
       _materialX(time, [this](const UsdShadeShader &shader) {
         return fileOf(shader);
       }) {}
@@ -269,6 +270,23 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
       made.fuzzRoughness = 1.0f;
   }
   made.doubleSided = shaded.thin;
+  made.geometryThinWalled = shaded.thin;
+  if (shaded.transmission > 0.0f) {
+    made.transmissionWeight = shaded.transmission;
+    made.transmissionColor = shaded.transmissionColor;
+    made.transmissionDepth = shaded.transmissionDepth * _metres;
+    made.transmissionDispersionScale = shaded.dispersionScale;
+    made.transmissionDispersionAbbeNumber = shaded.dispersionAbbe;
+    if (shaded.thickness)
+      made.geometryThickness = *shaded.thickness * _metres;
+  }
+  if (shaded.subsurface > 0.0f) {
+    made.subsurfaceWeight = shaded.subsurface;
+    made.subsurfaceColor = shaded.subsurfaceColor;
+    made.subsurfaceRadius = shaded.subsurfaceRadius * _metres;
+    made.subsurfaceRadiusScale = shaded.subsurfaceRadiusScale;
+    made.subsurfaceScatterAnisotropy = shaded.scatterAnisotropy;
+  }
 
   if (shaded.luminance > 0.0f) {
     made.emissionColor = emission.color({0.0f, 0.0f, 0.0f, 1.0f});

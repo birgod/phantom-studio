@@ -4573,11 +4573,13 @@ type Resource.PbrMaterial3dResource : SurfaceMaterial3dResource
   property geometryOcclusionMap: Ref<TextureResource>
   property geometryTangentRotation: float [deg]
   property geometryThickness: float [m]
+  property geometryThinWalled: bool
   property mapPlacements: List<MapPlacement>
   property metalnessRoughnessMap: Ref<TextureResource>
   property normalMap: Ref<TextureResource>
   property specularColor: Color
   property specularIor: float
+  property specularRetroreflection: float
   property specularRoughness: float
   property specularRoughnessAnisotropy: float
   property specularRoughnessAnisotropyMap: Ref<TextureResource>
@@ -4585,12 +4587,16 @@ type Resource.PbrMaterial3dResource : SurfaceMaterial3dResource
   property subsurfaceColor: Color
   property subsurfaceRadius: float [m]
   property subsurfaceRadiusScale: Color
+  property subsurfaceScatterAnisotropy: float
+  property subsurfaceTranslucency: float
   property subsurfaceWeight: float
   property thinFilmIor: float
   property thinFilmThickness: float [um]
   property thinFilmWeight: float
   property transmissionColor: Color
   property transmissionDepth: float [m]
+  property transmissionDispersionAbbeNumber: float
+  property transmissionDispersionScale: float
   property transmissionWeight: float
   property uvOffset: Vector2f
   property uvRotation: float [deg]

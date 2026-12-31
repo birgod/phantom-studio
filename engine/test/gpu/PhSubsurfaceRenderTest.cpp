@@ -303,3 +303,144 @@ TEST_F(PhSubsurfaceRender, MetalAndTheRestStayAsTheyAre) {
     GTEST_SKIP() << "offscreen render unavailable";
   EXPECT_LE(difference(drawn[0], drawn[1]), 1);
 }
+
+// A leaf with a light behind it: as bright as paper of its colour with the
+// light before it, by how much of it goes on. The shadow it casts is not on
+// itself.
+TEST_F(PhSubsurfaceRender, AThinSheetShinesFromBehind) {
+  using Type = PhLightComponent3d::LightType;
+  const auto look = [](Type type, float side, bool shadows, bool thin,
+                       float onward, bool hidden) {
+    Stage stage;
+    const bool isSun = type == Type::Directional;
+    stage.lamp->setLightType(type);
+    stage.lamp->setCastShadows(shadows);
+    stage.lamp->setRange(100.0f);
+    stage.lamp->setAreaWidth(2.0f);
+    stage.lamp->setAreaHeight(2.0f);
+    stage.lamp->setIntensity(isSun                     ? 2.0f
+                             : type == Type::Rectangle ? 60.0f
+                                                       : 60.0f);
+    stage.lamp->node()->transform().setPosition({1.5f, 0.0f, side * 6.0f});
+    stage.lamp->node()->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
+    auto material = flesh(thin ? 1.0f : 0.0f);
+    material->setGeometryThinWalled(thin);
+    material->setSubsurfaceScatterAnisotropy(onward);
+    material->setDoubleSided(true);
+    auto *node = stage.add("Sheet");
+    auto shape = std::make_shared<PhMeshComponent3d>();
+    shape->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeQuadGeometry(9.0f, 9.0f))));
+    node->addComponent(shape);
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, std::move(material));
+    node->addComponent(renderer);
+    if (hidden)
+      stage.box({4.0f, 4.0f, 0.2f}, side * 1.0f, flesh(0.0f));
+    return stage.draw();
+  };
+  const auto row = [](const PhImage &image, int x, int channel) {
+    return linear(at(image, x, kSize / 2)[channel]);
+  };
+  for (const Type type : {Type::Directional, Type::Point, Type::Rectangle})
+    for (const bool shadows : {false, true}) {
+      SCOPED_TRACE(testing::Message()
+                   << int(type) << (shadows ? " casts" : ""));
+      const PhImage paper = look(type, -1.0f, shadows, false, 0.0f, false);
+      if (!paper.isValid())
+        GTEST_SKIP() << "offscreen render unavailable";
+      const PhImage whole = look(type, 1.0f, shadows, true, 1.0f, false);
+      const PhImage half = look(type, 1.0f, shadows, true, 0.0f, false);
+      const PhImage none = look(type, 1.0f, shadows, true, -1.0f, false);
+      const PhImage thick = look(type, 1.0f, shadows, false, 1.0f, false);
+      const PhImage before = look(type, -1.0f, shadows, true, 0.0f, false);
+      ASSERT_GT(row(paper, kSize / 2, 0), 0.1);
+      ASSERT_LT(row(paper, kSize / 2, 0), 0.95);
+      for (const int x : {30, 70, kSize / 2, 130, 160})
+        for (int channel = 0; channel < 3; ++channel) {
+          const double is = row(paper, x, channel);
+          EXPECT_NEAR(row(whole, x, channel), is, is * 0.03);
+          EXPECT_NEAR(row(half, x, channel), is * 0.5, is * 0.03);
+          EXPECT_NEAR(row(before, x, channel), is * 0.5, is * 0.03);
+          EXPECT_LT(row(none, x, channel), 0.001);
+          EXPECT_LT(row(thick, x, channel), 0.001);
+        }
+      if (shadows) {
+        const PhImage hidden = look(type, 1.0f, true, true, 1.0f, true);
+        EXPECT_LT(row(hidden, kSize / 2, 0), 0.01) << "something is between";
+      }
+    }
+}
+
+// Whichever way it goes on, none of the light that is all round is lost.
+TEST_F(PhSubsurfaceRender, AThinSheetKeepsNoneOfTheLightAllRound) {
+  for (const float onward : {-1.0f, 0.0f, 0.6f, 1.0f}) {
+    SCOPED_TRACE(onward);
+    PhImage drawn[2];
+    for (int thin = 0; thin < 2; ++thin) {
+      Stage stage;
+      stage.lamp->setIntensity(0.0f);
+      stage.scene.setAmbientLight(PhColor(0.5f, 0.5f, 0.5f, 1.0f));
+      auto material = flesh(static_cast<float>(thin));
+      material->setGeometryThinWalled(true);
+      material->setSubsurfaceScatterAnisotropy(onward);
+      stage.box({9.0f, 9.0f, 0.5f}, 0.0f, material);
+      drawn[thin] = stage.draw();
+    }
+    if (!drawn[0].isValid())
+      GTEST_SKIP() << "offscreen render unavailable";
+    EXPECT_GT(at(drawn[0], kSize / 2, kSize / 2)[0], 60);
+    EXPECT_LE(difference(drawn[0], drawn[1]), 1);
+  }
+}
+
+// Wax before a light: each colour comes through as far as it goes, by what the
+// fit has go further than the wax is thick.
+TEST_F(PhSubsurfaceRender, LightComesThroughSomethingThick) {
+  using Type = PhLightComponent3d::LightType;
+  const float colors[] = {kFlesh.r, kFlesh.g, kFlesh.b};
+  const float scales[] = {kScale.r, kScale.g, kScale.b};
+  const auto look = [](Type type, float thick, float said, bool shadows,
+                       float translucency) {
+    Stage stage;
+    stage.lamp->setLightType(type);
+    stage.lamp->setIntensity(type == Type::Directional ? 4.0f : 250.0f);
+    stage.lamp->setRange(100.0f);
+    stage.lamp->setCastShadows(shadows);
+    stage.lamp->node()->transform().setPosition({0.0f, 0.0f, 8.0f});
+    stage.lamp->node()->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
+    auto wax = flesh(1.0f);
+    wax->setSubsurfaceTranslucency(translucency);
+    wax->setSubsurfaceScatterAnisotropy(1.0f);
+    wax->setGeometryThickness(said);
+    stage.box({6.0f, 6.0f, thick}, 0.0f, wax);
+    return stage.draw();
+  };
+  for (const Type type : {Type::Directional, Type::Point})
+    for (const float thick : {0.15f, 0.4f}) {
+      SCOPED_TRACE(testing::Message() << int(type) << ", " << thick);
+      const PhImage without = look(type, thick, thick, false, 0.0f);
+      if (!without.isValid())
+        GTEST_SKIP() << "offscreen render unavailable";
+      EXPECT_EQ(at(without, kSize / 2, kSize / 2)[0], 0);
+      const PhImage said = look(type, thick, thick, false, 1.0f);
+      // The shadow map knows better than what is said.
+      const PhImage found = look(type, thick, 3.0f, true, 1.0f);
+      const double falls =
+          type == Type::Directional ? 4.0 : 250.0 / (8.0 * 8.0 + 1.0);
+      for (int channel = 0; channel < 3; ++channel) {
+        const double color = colors[channel];
+        const double off = color - 0.8;
+        const double length =
+            kRadius * scales[channel] / (1.9 - color + 3.5 * off * off);
+        const double by = thick / length;
+        const double expected = falls * color / std::numbers::pi *
+                                (std::exp(-by) + 3.0 * std::exp(-by / 3.0)) /
+                                4.0;
+        EXPECT_NEAR(linear(at(said, kSize / 2, kSize / 2)[channel]), expected,
+                    0.005 + expected * 0.04);
+        EXPECT_NEAR(linear(at(found, kSize / 2, kSize / 2)[channel]), expected,
+                    0.005 + expected * 0.05);
+      }
+    }
+}

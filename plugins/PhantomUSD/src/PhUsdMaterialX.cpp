@@ -75,11 +75,6 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
   const auto in = [&](const char *name, const GfVec4f &fallback) {
     return input(shader, name, fallback);
   };
-  const auto misses = [&](const char *name, const char *what) {
-    const PhUsdInput weight = in(name, none);
-    if (!weight.isValue() || weight.number(0.0f) > 0.0f)
-      _missing.emplace_back(what);
-  };
 
   PhUsdShaded made;
   const auto part = [&](const char *name, const GfVec4f &fallback) {
@@ -116,8 +111,24 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     setOpacity(shader, made);
     made.normal = in("geometry_normal", none);
     made.thin = number(shader, "geometry_thin_walled", 0.0f) != 0.0f;
-    misses("transmission_weight", "transmission");
-    misses("subsurface_weight", "subsurface scattering");
+    made.transmission = number(shader, "transmission_weight", 0.0f);
+    if (made.transmission > 0.0f) {
+      made.transmissionColor = color(shader, "transmission_color", white);
+      made.transmissionDepth = number(shader, "transmission_depth", 0.0f);
+      made.dispersionScale =
+          number(shader, "transmission_dispersion_scale", 0.0f);
+      made.dispersionAbbe =
+          number(shader, "transmission_dispersion_abbe_number", 20.0f);
+    }
+    made.subsurface = number(shader, "subsurface_weight", 0.0f);
+    if (made.subsurface > 0.0f) {
+      setSubsurfaceColor(shader, made);
+      made.subsurfaceRadius = number(shader, "subsurface_radius", 1.0f);
+      made.subsurfaceRadiusScale =
+          color(shader, "subsurface_radius_scale", {1.0f, 0.5f, 0.25f, 1.0f});
+      made.scatterAnisotropy =
+          number(shader, "subsurface_scatter_anisotropy", 0.0f);
+    }
     if (!setBrightestFuzz(shader, made)) {
       made.fuzzWeight = part("fuzz_weight", none);
       made.fuzzColor = part("fuzz_color", one);
@@ -149,8 +160,24 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     made.luminance = number(shader, "emission", 0.0f);
     made.opacity = in("opacity", one);
     made.thin = number(shader, "thin_walled", 0.0f) != 0.0f;
-    misses("transmission", "transmission");
-    misses("subsurface", "subsurface scattering");
+    made.transmission = number(shader, "transmission", 0.0f);
+    if (made.transmission > 0.0f) {
+      made.transmissionColor = color(shader, "transmission_color", white);
+      made.transmissionDepth = number(shader, "transmission_depth", 0.0f);
+      // The Abbe number, or 0 for none.
+      if (const float abbe = number(shader, "transmission_dispersion", 0.0f);
+          abbe > 0.0f) {
+        made.dispersionScale = 1.0f;
+        made.dispersionAbbe = abbe;
+      }
+    }
+    made.subsurface = number(shader, "subsurface", 0.0f);
+    if (made.subsurface > 0.0f) {
+      setSubsurfaceColor(shader, made);
+      made.subsurfaceRadius = number(shader, "subsurface_scale", 1.0f);
+      made.subsurfaceRadiusScale = color(shader, "subsurface_radius", white);
+      made.scatterAnisotropy = number(shader, "subsurface_anisotropy", 0.0f);
+    }
     made.fuzzWeight = part("sheen", none);
     made.fuzzColor = part("sheen_color", one);
     made.fuzzRoughness = part("sheen_roughness", GfVec4f(0.3f));
@@ -180,7 +207,18 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     made.opacity = mode == 0 ? valued(one) : in("alpha", one);
     if (mode == 1)
       made.cutoff = number(shader, "alpha_cutoff", 0.5f);
-    misses("transmission", "transmission");
+    made.transmission = number(shader, "transmission", 0.0f);
+    if (made.transmission > 0.0f) {
+      // As the glTF codec has it: one colour here says what light has that goes
+      // in and what is inside takes of it.
+      made.thickness = number(shader, "thickness", 0.0f);
+      made.transmissionColor = made.color.color(white);
+      if (const float depth = number(shader, "attenuation_distance", 0.0f);
+          depth > 0.0f && *made.thickness > 0.0f) {
+        made.transmissionDepth = depth;
+        made.transmissionColor = color(shader, "attenuation_color", white);
+      }
+    }
     setFuzz(made, part("sheen_color", none));
     made.fuzzRoughness = part("sheen_roughness", none);
     made.stretch = PhUsdShaded::Stretch::Gltf;
@@ -290,6 +328,27 @@ bool PhUsdMaterialX::setBrightestFuzz(const UsdShadeShader &shader,
   made.fuzzWeight = std::move(by);
   made.fuzzColor = std::move(color);
   return true;
+}
+
+// On something thin the engine's is coloured by the map of the base colour, and
+// otherwise by none.
+void PhUsdMaterialX::setSubsurfaceColor(const UsdShadeShader &shader,
+                                        PhUsdShaded &made) {
+  const PhUsdInput given = input(shader, "subsurface_color", GfVec4f(0.8f));
+  const PhUsdInput &base = made.color;
+  const bool mapped = made.thin && base.texture;
+  if (given.texture) {
+    const GfVec4f &by = given.texture->scale;
+    made.subsurfaceColor = PhColor(by[0], by[1], by[2], 1.0f);
+    if (mapped && given.texture->path == base.texture->path &&
+        given.texture->uv.isAs(base.texture->uv))
+      return;
+  } else {
+    made.subsurfaceColor = given.color(made.subsurfaceColor);
+    if (given.isValue() && !mapped)
+      return;
+  }
+  _missing.emplace_back("a texture for subsurface_color but the base colour's");
 }
 
 // The mesh's own, turned about its normal, or a texture that says which way.

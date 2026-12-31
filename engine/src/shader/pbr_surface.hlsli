@@ -18,6 +18,9 @@
 #include "mirrored.hlsli"
 #include "normal_map.hlsli"
 #include "decal.hlsli"
+#ifdef PH_SURFACE_SUBSURFACE
+#include "translucent.hlsli"
+#endif
 
 #if !defined(PH_IRRADIANCE_TEX_REG) || !defined(PH_IRRADIANCE_SMP_REG) || \
     !defined(PH_REFLECTION_TEX_REG) || !defined(PH_REFLECTION_SMP_REG)
@@ -133,6 +136,15 @@ struct PhPbrSurface
     // metal, whose scratches go across it, hair, satin.
     float anisotropy;
     float3 tangent; // world space; what of it goes along the surface counts
+    // How much of what it mirrors goes back to where it came from instead: road
+    // signs, safety vests.
+    float retroreflection;
+    // Of a leaf, paper, cloth, whose other side is as good as here: how much of
+    // what is not metal light goes into, the colour it comes out with, and how
+    // much of it comes out on the far side.
+    float thin;
+    float3 thinColor;
+    float thinThrough;
     float occlusion;
     float3 normal;   // world space, normalized
     float3 emission; // linear
@@ -141,18 +153,30 @@ struct PhPbrSurface
     // it back, and the light that comes from behind that way.
     float transmission;
     float3 behind;
+    // Of a pane, whose far side mirrors too, 1, and what is left of light that
+    // goes through it once.
+    float pane;
+    float3 paneLeaves;
 #endif
 #ifdef PH_SURFACE_SUBSURFACE
     // How much of what is not metal light goes into and comes out of beside, and
     // the colour it comes out with.
     float subsurface;
     float3 subsurfaceColor;
+    // How much of it comes out on the far side of something without thickness:
+    // 0 has none come through, however thin it is.
+    float subsurfaceThrough;
+    // In metres, where nothing else tells how thick it is, and phScatterLength's.
+    float thickness;
+    float3 scatterLengths;
 #endif
 };
 
 #ifdef PH_SURFACE_SUBSURFACE
 // The light that goes into it there, of white; phShadePbr leaves it out.
 static float3 phGiven = (float3)0.0;
+// And what is left here of what goes into its far side, likewise.
+static float3 phGivenBehind = (float3)0.0;
 #endif
 
 #ifdef PH_SURFACE_TRANSMISSION
@@ -230,6 +254,8 @@ PhPbrSurface phDecoratedPbr(PhPbrSurface surface, float3 worldPos)
     surface.filmWeight *= made.outer;
     surface.fuzzWeight *= made.outer;
     surface.anisotropy *= made.outer;
+    surface.retroreflection *= made.outer;
+    surface.thin *= made.inner;
 #ifdef PH_SURFACE_TRANSMISSION
     surface.transmission *= made.inner;
 #endif
@@ -264,13 +290,24 @@ float3 phDarkenedBelow(PhPbrSurface surface, float F0)
         return (float3)1.0;
     const float ior = max(surface.coatIor, 1.0);
     const float back = 1.0 - (1.0 - F0) / (ior * ior);
-    float3 color = surface.baseColor;
+    float3 color = lerp(surface.baseColor, surface.thinColor, surface.thin);
 #ifdef PH_SURFACE_SUBSURFACE
     color = lerp(color, surface.subsurfaceColor, surface.subsurface);
 #endif
     color = lerp(color, surface.baseColor * surface.specularWeight, surface.metalness);
     return lerp((float3)1.0, (1.0 - back) / (1.0 - saturate(color) * back), amount);
 }
+
+#ifdef PH_SURFACE_TRANSMISSION
+// What both sides of a pane mirror of light, back and forth between them, that
+// each mirrors `one` of; `leaves` is left of what goes through once.
+float3 phOfBothSides(float3 one, float3 leaves)
+{
+    const float3 twice = leaves * leaves;
+    const float3 goes = 1.0 - one;
+    return one + goes * goes * twice * one / max(1.0 - one * one * twice, 1e-4);
+}
+#endif
 
 // What is below the coat mirrors, compensated and by how much of it is metal.
 // `passes` is what it leaves of light for what is not metal to scatter.
@@ -307,6 +344,14 @@ PhMirror phMirrorBelow(PhPbrSurface surface, float NdotV, float roughness, float
         other.rim = lerp(other.rim, (float3)1.0, film);
         metal.dip *= 1.0 - film;
     }
+#ifdef PH_SURFACE_TRANSMISSION
+    if (surface.pane > 0.0)
+    {
+        const float share = surface.pane * surface.transmission;
+        other.head = lerp(other.head, phOfBothSides(other.head, surface.paneLeaves), share);
+        other.rim = lerp(other.rim, phOfBothSides(other.rim, surface.paneLeaves), share);
+    }
+#endif
     const float3 more = phEnergyCompensation(other.head, other.rim, size);
     passes = saturate(1.0 - (other.head * size.x + other.rim * size.y) * more);
 
@@ -322,14 +367,44 @@ PhMirror phMirrorBelow(PhPbrSurface surface, float NdotV, float roughness, float
     return both;
 }
 
+// How a surface looks to a light without a surface of its own: `V` is the way to
+// the eye, or for what goes back to where it came from that on the light's side.
+float3 phHighlight(PhMirror mirror, PhLightSample light, float3 N, float3 V,
+                   float NdotV, float NdotL, float alpha, bool stretched,
+                   float2 alphas, float3x3 ways)
+{
+    const float3 H = normalize(V + light.L);
+    const float VdotH = max(dot(V, H), 0.0);
+    float D, Vis;
+    if (stretched)
+    {
+        const float3 eyeWay = float3(mul(ways, V).xy, NdotV);
+        const float3 lightWay = float3(mul(ways, light.L).xy, NdotL);
+        const float2 wide = phAlphaOf(light, alphas);
+        D = phDistributionGGXStretched(mul(ways, H), wide);
+        Vis = phVisibilitySmithGGXStretched(eyeWay, lightWay, wide);
+    }
+    else
+    {
+        const float wide = phAlphaOf(light, alpha).x;
+        D = phDistributionGGX(max(dot(N, H), 0.0), wide);
+        Vis = phVisibilitySmithGGXCorrelated(NdotV, NdotL, wide);
+    }
+    return D * Vis * phMirrorAt(mirror, VdotH);
+}
+
 // Of a surface that is decorated already. `V` points from the surface to the
 // eye, normalized.
 float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
 {
     if (mirrorParams.x == 1.0)
         return phSeenSurface(surface);
-    float3 albedo = surface.baseColor;
     float metalness = surface.metalness;
+    // Of a thin one some is what comes out again on this side of light that went
+    // in.
+    const float3 albedo =
+        lerp(surface.baseColor, surface.thinColor * (1.0 - surface.thinThrough),
+             surface.thin * (1.0 - metalness));
     // How much of it scatters light.
 #ifdef PH_SURFACE_TRANSMISSION
     const float body = (1.0 - metalness) * (1.0 - surface.transmission);
@@ -402,7 +477,19 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
     const float2 alphas =
         phStretchedAlpha(specularRoughness, surface.anisotropy);
     const float3x3 ways = phAreaFrame(N, surface.tangent);
-    const float3 eyeWay = float3(mul(ways, V).xy, NdotV);
+    // MaterialX's way of having light go back: as if the eye were across.
+    const float retro = surface.retroreflection;
+    const float3 across = retro > 0.0 ? reflect(-V, N) : V;
+
+    // What falls on its other side and comes out on this.
+    float3 behindLo = (float3)0.0;
+#ifdef PH_SURFACE_SUBSURFACE
+    // The pass that draws what each point is given has no use for it.
+    const bool fromBehind = surface.subsurfaceThrough > 0.0 && surface.subsurface > 0.0 &&
+                            mirrorParams.w <= 0.5;
+#else
+    const bool fromBehind = surface.thin * surface.thinThrough > 0.0;
+#endif
 
 #ifdef PH_SURFACE_NO_TRIANGLES
     // Its neighbours on screen may be somewhere else altogether.
@@ -424,6 +511,19 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
         float NdotL = phFalling(i, worldPos, N, light);
         const float coatNdotL =
             coatWeight > 0.0 ? phFalling(i, worldPos, coatN, light) : 0.0;
+        if (fromBehind)
+        {
+            const float back = phFalling(i, worldPos, -N, light);
+            if (back > 0.0)
+#ifdef PH_SURFACE_SUBSURFACE
+                behindLo += light.radiance * back *
+                            phThroughInside(i, worldPos, surface.scatterLengths,
+                                            surface.thickness);
+#else
+                behindLo += light.radiance *
+                            (back * phShadowBehind(i, worldPos, back, facet));
+#endif
+        }
         const float falling = max(NdotL, coatNdotL);
         if (falling <= 0.0)
             continue;
@@ -433,7 +533,6 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
             continue;
 
         float3 H = normalize(V + light.L);
-        float NdotH = max(dot(N, H), 0.0);
         float VdotH = max(dot(V, H), 0.0);
 
         if (coatNdotL > 0.0)
@@ -487,9 +586,17 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
                 lobe = phAreaStretchedLobe(NdotV, alphas, N, V, ways[0]);
                 lobe.size = size;
             }
-            float3 mirrored = mirrors *
-                              phAreaShone(i, shape, light.side, N, V, lobe) *
-                              coatMirrored * coatAttenuation;
+            float3 shone = phAreaShone(i, shape, light.side, N, V, lobe);
+            if (retro > 0.0)
+            {
+                if (stretched)
+                {
+                    lobe = phAreaStretchedLobe(NdotV, alphas, N, across, ways[0]);
+                    lobe.size = size;
+                }
+                shone = lerp(shone, phAreaShone(i, shape, light.side, N, across, lobe), retro);
+            }
+            float3 mirrored = mirrors * shone * coatMirrored * coatAttenuation;
             Lo += (diffuse * light.radiance * (NdotL * coatAttenuation) +
                    mirrored * light.shine) *
                   (shadow * lamp);
@@ -501,21 +608,14 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
             continue;
         }
 
-        float D, Vis;
-        if (stretched)
-        {
-            const float3 lightWay = float3(mul(ways, light.L).xy, NdotL);
-            const float2 wide = phAlphaOf(light, alphas);
-            D = phDistributionGGXStretched(mul(ways, H), wide);
-            Vis = phVisibilitySmithGGXStretched(eyeWay, lightWay, wide);
-        }
-        else
-        {
-            const float wide = phAlphaOf(light, alphaR).x;
-            D = phDistributionGGX(NdotH, wide);
-            Vis = phVisibilitySmithGGXCorrelated(NdotV, NdotL, wide);
-        }
-        float3 specular = D * Vis * phMirrorAt(mirror, VdotH) * coatLeaves;
+        float3 specular = phHighlight(mirror, light, N, V, NdotV, NdotL, alphaR,
+                                      stretched, alphas, ways);
+        if (retro > 0.0)
+            specular = lerp(specular,
+                            phHighlight(mirror, light, N, across, NdotV, NdotL, alphaR,
+                                        stretched, alphas, ways),
+                            retro);
+        specular *= coatLeaves;
         float3 contribution = (diffuse + specular) * coatAttenuation;
 
         Lo += contribution * light.radiance * (NdotL * shadow * lamp);
@@ -534,7 +634,7 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
     // What the view shows of it is taken from there, and is as bright as it is
     // there: the creases round the surface do not darken it again.
     const float4 found = phMirroredHere(worldPos);
-    const float4 below = phCoatMirrors(surface) ? (float4)0.0 : found;
+    float4 below = phCoatMirrors(surface) ? (float4)0.0 : found;
     const float4 above = phCoatMirrors(surface) ? found : (float4)0.0;
 
     // Split sum: the prefiltered radiance times `mirrors`, the BRDF's response
@@ -561,8 +661,11 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
         else
             prefiltered =
                 phMirroredAround(worldPos, reflect(-V, N), specularRoughness);
-        float3 specularIBL =
-            prefiltered * mirrors * coatMirrored * (1.0 - below.a);
+        prefiltered *= 1.0 - below.a;
+        if (retro > 0.0)
+            prefiltered = lerp(prefiltered,
+                               phMirroredAround(worldPos, V, specularRoughness), retro);
+        float3 specularIBL = prefiltered * mirrors * coatMirrored;
 
         const float3 diffuseIBL = scatters * irradiance;
 #ifdef PH_SURFACE_SUBSURFACE
@@ -596,11 +699,31 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
 #endif
         mirroredAround = ambient * metalness;
     }
+    // What the view shows is what it would mirror, and none of what goes back.
+    below.rgb *= 1.0 - retro;
     const float3 mirroredHere =
         below.rgb * mirrors * coatMirrored * coatAttenuation + above.rgb * coatMirrors;
     ambient += mirroredHere;
     phShine = (mirroredLo + mirroredAround + mirroredHere) * underFuzz;
     ambient += thrown * scatters * coatAttenuation;
+    if (fromBehind)
+    {
+        // It goes out through what is on top of this side alone. The creases are
+        // those of this side, too, for of the other nobody knows any.
+        const float3 leaves = coatAttenuation *
+                              (tinted ? phCoatLeaves(surface, wayOut) : (float3)1.0);
+        const float3 round = phLightAround(-N) *
+                             (phHasEnvironment() ? passes : (float3)1.0) * occlusion;
+        behindLo *= passes / PH_PI;
+#ifdef PH_SURFACE_SUBSURFACE
+        phGivenBehind = (behindLo + round * phLeftInside(surface.thickness,
+                                                         surface.scatterLengths)) *
+                        leaves * underFuzz;
+#else
+        ambient += (behindLo + round) * leaves * surface.thinColor *
+                   (surface.thin * surface.thinThrough * body);
+#endif
+    }
 #ifdef PH_SURFACE_TRANSMISSION
     // Through the coat of this side alone.
     phSentThrough = passes * coatAttenuation *
