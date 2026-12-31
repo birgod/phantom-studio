@@ -226,3 +226,36 @@ TEST_F(PhBoxTreeTest, StaysLowHoweverItGrows) {
   tree.build(boxes);
   EXPECT_LE(tree.height(), 11);
 }
+
+TEST(PhAABBTest, ABoxIsTurnedAsItsCornersAre) {
+  std::mt19937 numbers(7);
+  std::uniform_real_distribution<float> any(-3.0f, 3.0f);
+  const auto anywhere = [&] {
+    return PhVector3f(any(numbers), any(numbers), any(numbers));
+  };
+  EXPECT_FALSE(PhAABB().transformed(PhMatrix4f::Identity()).isValid());
+  for (int i = 0; i < 200; ++i) {
+    PhAABB box;
+    box.expand(anywhere());
+    box.expand(anywhere());
+    // Turned, squeezed, mirrored and skewed, and some of it flat.
+    PhMatrix4f matrix = PhMatrix4f::Identity();
+    for (int row = 0; row < 3; ++row)
+      for (int column = 0; column < 4; ++column)
+        matrix(row, column) = numbers() % 5 ? any(numbers) : 0.0f;
+    PhAABB corners;
+    for (int corner = 0; corner < 8; ++corner) {
+      const auto at =
+          matrix * PhVector4f((corner & 1) ? box.max.x() : box.min.x(),
+                              (corner & 2) ? box.max.y() : box.min.y(),
+                              (corner & 4) ? box.max.z() : box.min.z(), 1.0f);
+      corners.expand(PhVector3f(at(0), at(1), at(2)));
+    }
+    const PhAABB turned = box.transformed(matrix);
+    ASSERT_TRUE(turned.isValid());
+    for (int axis = 0; axis < 3; ++axis) {
+      EXPECT_NEAR(turned.min[axis], corners.min[axis], 1e-5f);
+      EXPECT_NEAR(turned.max[axis], corners.max[axis], 1e-5f);
+    }
+  }
+}

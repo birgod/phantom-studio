@@ -22,6 +22,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -356,6 +357,115 @@ TEST_F(PhDrawListTest, ItIsWhatTheTreeSays) {
   expectSame("one more");
   one->takeChild(under);
   expectSame("one less");
+}
+
+TEST_F(PhDrawListTest, ItIsStillAfterAnythingInAnyOrder) {
+  std::mt19937 numbers(5);
+  const auto random = [&](size_t below) { return numbers() % below; };
+  const auto somewhere = [&] {
+    const auto off = [&] { return static_cast<float>(random(60)) - 30.0f; };
+    return PhVector3f(off(), 0.1f * off(), 0.1f * off());
+  };
+  const auto all = [&] {
+    std::vector<PhNode3d *> nodes;
+    for (PhObject *object : scene.collectObjects())
+      if (auto *node = dynamic_cast<PhNode3d *>(object);
+          node && node != scene.rootNode())
+        nodes.push_back(node);
+    return nodes;
+  };
+  const auto clear = std::make_shared<PlainMaterial>();
+  clear->transparent = true;
+  std::shared_ptr<PhMesh3dResource> meshes[] = {shared, own, cube(3.0f), {}};
+  for (int i = 0; i < 12; ++i)
+    put(all()[random(all().size())], meshes[random(3)]);
+
+  const auto change = [&] {
+    const auto nodes = all();
+    PhNode3d *const node = nodes[random(nodes.size())];
+    auto *const shape = node->getComponent<PhMeshComponent3d>();
+    auto *const renderer = node->getComponent<PhMeshRendererComponent3d>();
+    switch (random(16)) {
+    case 0: // as physics does it, in no order
+      for (PhNode3d *each : nodes)
+        if (random(4))
+          each->transform().setPositionAndRotation(
+              somewhere(), PhQuaternionf(PhVector3f::UnitY(), somewhere().x()));
+      break;
+    case 1:
+      node->transform().setPosition(somewhere());
+      break;
+    case 2:
+      if (shape)
+        shape->setMesh(meshes[random(4)]);
+      break;
+    case 3:
+      meshes[random(3)]->setMesh(PhPrimitiveMesh3d::makeBoxGeometry(
+          static_cast<float>(1 + random(5)), 1.0f, 1.0f));
+      break;
+    case 4:
+      if (renderer)
+        renderer->setMaterialAt(static_cast<uint32_t>(random(2)),
+                                random(2) ? clear : plain);
+      break;
+    case 5:
+      if (renderer)
+        renderer->setLiveMaterialAt(0, random(2) ? clear : nullptr);
+      break;
+    case 6:
+      if (renderer)
+        renderer->setCastShadows(!renderer->castShadows());
+      break;
+    case 7:
+      if (auto *smooth = node->getComponent<PhMeshSmoothComponent3d>())
+        node->removeComponent(smooth);
+      else if (!random(3))
+        node->addComponent(std::make_shared<PhMeshSmoothComponent3d>());
+      break;
+    case 8:
+      if (PhComponent3d *each = node->getComponentAt(0))
+        each->setScript(each->script() ? nullptr : std::make_unique<Idle>());
+      break;
+    case 9:
+      node->setScript(node->script() ? nullptr : std::make_unique<Idle>());
+      break;
+    case 10:
+      if (renderer)
+        renderer->setEnabled(!renderer->isEnabled());
+      else if (shape)
+        shape->setEnabled(!shape->isEnabled());
+      break;
+    case 11:
+      node->setLayer(static_cast<uint32_t>(random(3)));
+      break;
+    case 12:
+      if (random(3) == 0)
+        node->setActive(!node->isActive());
+      break;
+    case 13:
+      if (nodes.size() < 24)
+        put(node, meshes[random(3)])->transform().setPosition(somewhere());
+      break;
+    case 14:
+      if (nodes.size() > 12 && node->childCount() == 0)
+        node->parent()->takeChild(node);
+      break;
+    case 15:
+      if (PhNode3d *under = nodes[random(nodes.size())]; true) {
+        const PhNode3d *each = under;
+        while (each && each != node)
+          each = each->parent();
+        if (!each)
+          node->moveTo(*under);
+      }
+      break;
+    }
+  };
+  for (int step = 0; step < 400 && !HasFailure(); ++step) {
+    for (size_t i = 1 + random(3); i > 0; --i)
+      change();
+    expectSame(("step " + std::to_string(step)).c_str());
+  }
 }
 
 TEST_F(PhDrawListTest, MaterialsAreAskedAsTheyAre) {

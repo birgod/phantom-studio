@@ -32,14 +32,25 @@ struct PhAABB {
   // Round this one placed by `matrix`, by all eight corners: a rotated box's
   // extent is not its transformed min and max.
   PhAABB transformed(const PhMatrix4f &matrix) const {
-    PhAABB box;
-    for (int corner = 0; valid && corner < 8; ++corner) {
-      const auto at =
-          matrix * PhVector4f((corner & 1) ? max.x() : min.x(),
-                              (corner & 2) ? max.y() : min.y(),
-                              (corner & 4) ? max.z() : min.z(), 1.0f);
-      box.expand(PhVector3f(at(0), at(1), at(2)));
+    if (!valid)
+      return {};
+    // Along each axis the lowest corner is made of whatever is lower of each
+    // side, so that not all eight have to be tried.
+    PhVector3f low, high;
+    for (int row = 0; row < 3; ++row) {
+      float lowest = 0.0f, highest = 0.0f;
+      for (int side = 0; side < 3; ++side) {
+        const float one = matrix(row, side) * min[side];
+        const float other = matrix(row, side) * max[side];
+        lowest += std::min(one, other);
+        highest += std::max(one, other);
+      }
+      low[row] = lowest + matrix(row, 3);
+      high[row] = highest + matrix(row, 3);
     }
+    PhAABB box;
+    box.expand(low);
+    box.expand(high);
     return box;
   }
 

@@ -17,6 +17,7 @@
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhVisibleRangeComponent3d.hpp"
+#include "scene/PhSerialPlaces.hpp"
 #include "scene/PhTreeChanges.hpp"
 
 #include <algorithm>
@@ -38,7 +39,7 @@ constexpr uint32_t kNone = ~0u;
 // What draws a mesh as it is on its node, and in no other way.
 struct Drawn {
   PhComponent3d *component = nullptr;
-  uint64_t serial = 0; // PhObject::serial, of one that tells by itself
+  uint64_t serial = 0; // PhObject::serial, of a mesh renderer
   uint32_t layers = 0;
   uint32_t look = kNone;
   uint32_t range = kNone; // the innermost it is in
@@ -52,18 +53,37 @@ struct Drawn {
   uint64_t mesh = 0; // PhObject::serial
   std::weak_ptr<PhMesh3dResource> resource;
   uint32_t node = 0;
-  PhAABB bounds;
   uint32_t triangles = 0;
-  uint64_t placed = 0; // which mesh it is, as of when, and where
+  // Of the mesh itself, and with where its node is.
+  PhAABB local;
+  uint64_t shape = 0; // which mesh it is, as of when
+  PhAABB bounds;
+  uint64_t placed = 0;
+
+  void place(const PhMatrix4f &world) {
+    if (!hasMesh)
+      return;
+    bounds = local.transformed(world);
+    placed = shape;
+    PhHash::combineFloats(placed, world.data(), 16);
+  }
 };
 
 struct Mesh {
   const PhMeshComponent3d *component = nullptr;
-  uint64_t serial = 0; // as of Drawn
+  uint64_t serial = 0;
+  bool isJust = false; // of no class derived from it, and draws nothing
   bool isKnown = false;
+  bool hasMesh = false;
   bool isLines = false; // hit from beside it, too
   uint64_t mesh = 0;
+  PhAABB local; // as of Drawn
   PhAABB bounds;
+
+  void place(const PhMatrix4f &world) {
+    if (hasMesh)
+      bounds = local.transformed(world);
+  }
 };
 
 struct Node {
@@ -77,8 +97,7 @@ struct Node {
   uint32_t range = kNone;
   bool isEditorOnly = false;
   bool hasContent = false;
-  bool isPlain = false;    // a node and no more
-  PhDrawList3d::Step step; // where it is not
+  PhDrawList3d::Step step; // where it is more than a node
   bool hasOthers = false;  // among what is drawn: one that is not known
   PhMatrix4f world;
 };
@@ -175,10 +194,14 @@ struct PhDrawList3d::Impl {
     Kind kind = OfNode;
   };
   std::vector<Place> places;
+  // The same places, for many at once: worth it for those alone.
+  bool hasPlacesBySerial = false;
+  PhSerialPlaces placesBySerial;
   // And of a mesh, the nodes it is on, or was.
   std::unordered_map<uint64_t, std::vector<uint32_t>> nodesOf;
 
   std::vector<uint64_t> changed;
+  std::vector<uint64_t> changedOthers; // of those, what is no node
   std::vector<PhTreeChange> redone; // nodes to be put in the list anew
   std::vector<std::shared_ptr<PhMaterial3dResource>> slots;
   std::vector<const void *> key;
@@ -251,28 +274,29 @@ struct PhDrawList3d::Impl {
                  mesh->topology() == PhMesh3d::Topology::Triangles;
     each.bounds = {};
     each.triangles = 0;
-    each.placed = 0;
+    each.shape = each.placed = 0;
     if (!mesh)
       return;
     noteUse(each.mesh, *mesh, node);
-    const PhMatrix4f &world = nodes[node].world;
-    each.bounds = mesh->localBounds().transformed(world);
     each.triangles = mesh->indexCount() / 3;
-    PhHash::combine(each.placed, reinterpret_cast<uintptr_t>(mesh));
-    PhHash::combine(each.placed, mesh->version());
-    PhHash::combineFloats(each.placed, world.data(), 16);
+    each.local = mesh->localBounds();
+    PhHash::combine(each.shape, reinterpret_cast<uintptr_t>(mesh));
+    PhHash::combine(each.shape, mesh->version());
+    each.place(nodes[node].world);
   }
 
   void look(Mesh &each, uint32_t node) {
     isBoundsMade = false;
-    each.isLines = false;
+    each.hasMesh = each.isLines = false;
     each.bounds = {};
     if (!each.isKnown)
       return;
     if (const PhMesh3dResource *mesh = each.component->renderMesh()) {
       noteUse(each.mesh, *mesh, node);
+      each.hasMesh = true;
       each.isLines = mesh->topology() == PhMesh3d::Topology::Lines;
-      each.bounds = mesh->localBounds().transformed(nodes[node].world);
+      each.local = mesh->localBounds();
+      each.place(nodes[node].world);
     }
   }
 
@@ -308,8 +332,7 @@ struct PhDrawList3d::Impl {
       own.world = node.worldMatrix();
       own.isEditorOnly = isEditorOnly;
       own.hasContent = hasContent;
-      own.isPlain = isJust<PhNode3d>(node);
-      if (!own.isPlain)
+      if (!isJust<PhNode3d>(node))
         own.step = Step::of(node, hasContent);
       own.firstDrawn = static_cast<uint32_t>(drawn.size());
       own.firstMesh = static_cast<uint32_t>(meshes.size());
@@ -323,7 +346,8 @@ struct PhDrawList3d::Impl {
               dynamic_cast<const PhMeshComponent3d *>(component)) {
         const bool isJustMesh = isJust<PhMeshComponent3d>(*component);
         meshes.push_back({.component = mesh,
-                          .serial = isJustMesh ? component->serial() : 0,
+                          .serial = component->serial(),
+                          .isJust = isJustMesh,
                           .isKnown = mesh->isDrawnAsItIs()});
         if (isJustMesh)
           continue;
@@ -376,6 +400,7 @@ struct PhDrawList3d::Impl {
     looks.clear();
     lookOf.clear();
     places.clear();
+    hasPlacesBySerial = false;
     nodesOf.clear();
     isBoundsMade = false;
     isTreeMade = false;
@@ -392,12 +417,27 @@ struct PhDrawList3d::Impl {
 
   void lookOn(uint32_t at) {
     const Node &node = nodes[at];
-    if (isTreeMade && !std::exchange(isMoved[at], 1))
-      moved.push_back(at);
+    noteMoved(at);
     for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i)
       look(drawn[i], at);
     for (uint32_t i = node.firstMesh; i < node.endMesh; ++i)
       look(meshes[i], at);
+  }
+  void noteMoved(uint32_t at) {
+    if (isTreeMade && !std::exchange(isMoved[at], 1))
+      moved.push_back(at);
+  }
+
+  // It is elsewhere, and else as it was: thousands may be, in every step.
+  void place(uint32_t at, const PhMatrix4f &world) {
+    Node &node = nodes[at];
+    node.world = world;
+    noteMoved(at);
+    for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i)
+      drawn[i].place(world);
+    for (uint32_t i = node.firstMesh; i < node.endMesh; ++i)
+      meshes[i].place(world);
+    isBoundsMade = isBoundsMade && node.firstMesh == node.endMesh;
   }
 
   // ---------------------------------------------------------------------------
@@ -406,19 +446,60 @@ struct PhDrawList3d::Impl {
   bool isStillSo(const Drawn &each) const {
     return isKnowable(each) == each.isKnown;
   }
-  bool isStillSo(const Node &node) const {
-    if (isJust<PhNode3d>(*node.node) != node.isPlain)
-      return false;
-    for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i)
-      if (!isStillSo(drawn[i]))
-        return false;
-    return true;
-  }
 
   // It is to be put in the list anew.
   void redo(uint32_t node) { redone.emplace_back(*nodes[node].node); }
 
-  void take(uint64_t serial) {
+  // What told of a change, once or more.
+  void takeChanged() {
+    if (places.empty())
+      findPlaces();
+    // The serials of a scene are nearly a row of numbers, so that making the
+    // table costs far less for each than a search for one does.
+    if (!hasPlacesBySerial && changed.size() > places.size() / 16) {
+      hasPlacesBySerial = true;
+      placesBySerial.keep(0, places.size());
+      for (const Place &place : places)
+        placesBySerial.add(place.serial);
+    }
+    changedOthers.clear();
+    for (const uint64_t serial : changed) {
+      const Place *place = find(serial);
+      if (place && place->kind == Place::OfNode)
+        take(place->at);
+      else if (place || nodesOf.contains(serial))
+        changedOthers.push_back(serial);
+    }
+    std::ranges::sort(changedOthers);
+    const auto same = std::ranges::unique(changedOthers);
+    changedOthers.erase(same.begin(), same.end());
+    for (const uint64_t serial : changedOthers)
+      takeOther(serial);
+  }
+
+  const Place *find(uint64_t serial) const {
+    if (hasPlacesBySerial) {
+      const uint32_t at = placesBySerial.find(serial);
+      return at != PhSerialPlaces::kNone ? &places[at] : nullptr;
+    }
+    const auto found =
+        std::ranges::lower_bound(places, serial, {}, &Place::serial);
+    return found != places.end() && found->serial == serial ? &*found : nullptr;
+  }
+
+  // Of a node only where it is: what is on it tells by itself, and what comes
+  // to it, leaves it or is switched on or off is among what is `redone`.
+  void take(uint32_t at) {
+    const PhMatrix4f world = nodes[at].node->worldMatrix();
+    if (world.toEigen() == nodes[at].world.toEigen())
+      return;
+    place(at, world);
+    // It takes all under it along, and those do not tell.
+    for (uint32_t i = at + 1; i < spans.end[at]; ++i)
+      place(i, nodes[i].node->worldMatrix());
+  }
+
+  void takeOther(uint64_t serial) {
     if (const auto uses = nodesOf.find(serial); uses != nodesOf.end()) {
       // None adds itself: they have it.
       const std::vector<uint32_t> &on = uses->second;
@@ -426,40 +507,17 @@ struct PhDrawList3d::Impl {
         lookOn(on[i]);
       return;
     }
-    if (places.empty())
-      findPlaces();
-    const auto found =
-        std::ranges::lower_bound(places, serial, {}, &Place::serial);
-    if (found == places.end() || found->serial != serial)
-      return;
-    if (found->kind == Place::OfDrawn) {
-      // Its node tells of its properties; this is what else it is told by.
-      const auto node = static_cast<uint32_t>(
-          std::ranges::upper_bound(nodes, found->at, {}, &Node::endDrawn) -
-          nodes.begin());
-      return isStillSo(drawn[found->at]) ? lookOn(node) : redo(node);
-    }
-    if (found->kind == Place::OfMesh) {
-      if (!isJust<PhMeshComponent3d>(*meshes[found->at].component))
-        redo(static_cast<uint32_t>(
-            std::ranges::upper_bound(nodes, found->at, {}, &Node::endMesh) -
-            nodes.begin()));
-      return;
-    }
-
-    const uint32_t at = found->at;
-    if (!isStillSo(nodes[at]))
-      return redo(at);
-    const PhMatrix4f world = nodes[at].node->worldMatrix();
-    if (world.toEigen() == nodes[at].world.toEigen()) {
-      lookOn(at);
-      return;
-    }
-    // It takes all under it along, and those do not tell.
-    for (uint32_t i = at; i < spans.end[at]; ++i) {
-      nodes[i].world = nodes[i].node->worldMatrix();
-      lookOn(i);
-    }
+    const Place place = *find(serial);
+    const bool isMesh = place.kind == Place::OfMesh;
+    const auto node = static_cast<uint32_t>(
+        std::ranges::upper_bound(nodes, place.at, {},
+                                 isMesh ? &Node::endMesh : &Node::endDrawn) -
+        nodes.begin());
+    const bool isSame =
+        isMesh ? isJust<PhMeshComponent3d>(*meshes[place.at].component) ==
+                     meshes[place.at].isJust
+               : isStillSo(drawn[place.at]);
+    return isSame ? lookOn(node) : redo(node);
   }
 
   void findPlaces() {
@@ -476,8 +534,7 @@ struct PhDrawList3d::Impl {
       if (drawn[i].serial)
         places.push_back({drawn[i].serial, i, Place::OfDrawn});
     for (uint32_t i = node.firstMesh; i < node.endMesh; ++i)
-      if (meshes[i].serial)
-        places.push_back({meshes[i].serial, i, Place::OfMesh});
+      places.push_back({meshes[i].serial, i, Place::OfMesh});
   }
 
   // ---------------------------------------------------------------------------
@@ -486,12 +543,8 @@ struct PhDrawList3d::Impl {
   struct Listed {
     const Impl &list;
     uint32_t find(uint64_t serial) const {
-      const auto found =
-          std::ranges::lower_bound(list.places, serial, {}, &Place::serial);
-      return found != list.places.end() && found->serial == serial &&
-                     found->kind == Place::OfNode
-                 ? found->at
-                 : kNone;
+      const Place *place = list.find(serial);
+      return place && place->kind == Place::OfNode ? place->at : kNone;
     }
     uint32_t endOf(uint32_t at) const { return list.spans.end[at]; }
     bool isIn(const PhSceneNode &node) const { return node.isShown(); }
@@ -609,6 +662,7 @@ struct PhDrawList3d::Impl {
       renumber(uses.second, nodeNow);
       return uses.second.empty();
     });
+    hasPlacesBySerial = false;
     std::erase_if(places, [&](Place &place) {
       place.at = (place.kind == Place::OfNode    ? nodeNow
                   : place.kind == Place::OfDrawn ? drawnNow
@@ -814,11 +868,7 @@ struct PhDrawList3d::Impl {
     if (!isMade || std::ranges::count(isTold, false) || !putAnew(scene)) {
       make(scene);
     } else if (!changed.empty()) {
-      std::ranges::sort(changed);
-      const auto same = std::ranges::unique(changed);
-      changed.erase(same.begin(), same.end());
-      for (const uint64_t serial : changed)
-        take(serial);
+      takeChanged();
       if (!putAnew(scene))
         make(scene);
     }
