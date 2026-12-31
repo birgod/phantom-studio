@@ -16,9 +16,10 @@ class PhObject;
 
 // What of a motion somebody made (PhOwnMotions) changes how a shape looks: its
 // colours, its corners, its path and whatever else can be keyed of it but how
-// it is drawn (PhShapeMotions), and what the modifiers beside it do. It is put
-// on another by what that is by itself: one that turns white and back turns
-// white and back, whatever colour it has. A modifier it does not have it gets.
+// it is drawn (PhShapeMotions), and what the modifiers beside it do; and of a
+// text its colours. It is put on another by what that is by itself: one that
+// turns white and back turns white and back, whatever colour it has. A modifier
+// it does not have it gets, and so it does a gradient for one that moves.
 namespace PhShapeLooks {
 
 using PhShapeMotions::ComponentOf;
@@ -26,11 +27,11 @@ using PhShapeMotions::Side;
 
 struct Own {
   // As they were keyed, in seconds from its beginning, with tracks for the
-  // Shape, for each line, fill and modifier beside it. A target is "shape",
-  // "line", "fill" or what a modifier is, as "trim", and a number from 0 on; a
-  // name says how those are to be taken: "comes" where the shape is by itself
-  // as with the last keys. Where a trim begins and ends are parts of what there
-  // is without the motion.
+  // Shape or the text, for each line, fill and modifier beside it. A target is
+  // "shape", "text", "line", "fill" or what a modifier is, as "trim", and a
+  // number from 0 on; a name says how those are to be taken: "comes" where the
+  // shape is by itself as with the last keys. Where a trim begins and ends are
+  // parts of what there is without the motion.
   PhTimeline keys;
   // Each modifier as it is without the motion.
   struct Modifier {
@@ -38,6 +39,12 @@ struct Own {
     PhArchive component;
   };
   std::vector<Modifier> modifiers;
+  // How each with keys of its gradient is filled, for what is of one colour.
+  struct Paint {
+    std::string target;
+    PhArchive component;
+  };
+  std::vector<Paint> paints;
   double after = 0.0; // how much later than the motion it is a part of
   double side = 0.0;  // the shorter one of the layer, which corners go by
 };
@@ -57,9 +64,12 @@ std::optional<Own> made(const PhTimeline &timeline,
                         const PhKeyEdits::Keys &keys, std::optional<bool> comes,
                         const ComponentOf &componentOf);
 
-// Whether a shape of the object has anything of that.
+// The layers it would go on: the one that is, or that has, `object`, or else
+// those under it.
+std::vector<PhLayer *> layersFor(const Own &own, PhObject &object);
+// Whether any of those has anything of that.
 bool takes(const Own &own, PhObject &object);
-// Keys it on the shapes of an object that are none of `done`, as
+// Keys it on those of an object that are none of `done`, as
 // PhShapeMotions::put does.
 void put(PhTimeline &timeline, PhObject *owner, PhObject &object,
          const Own &own, double time, std::vector<PhLayer *> &done,

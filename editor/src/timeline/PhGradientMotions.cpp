@@ -25,8 +25,6 @@ namespace PhGradientMotions {
 namespace {
 
 using Shape = PhShapeLayerComponent;
-using Fill = Shape::Fill;
-using Spread = Shape::Spread;
 
 constexpr const char *kOffset = "gradientOffset";
 constexpr const char *kSpread = "gradientSpread";
@@ -137,21 +135,9 @@ PhVariant variantOf(PhGradient gradient) {
 
 // ── What has them ────────────────────────────────────────────────────────────
 
-// Something that is filled or drawn, and what its properties are called.
-struct Part {
-  PhLayerComponent *component;
-  Fill fill;
-  Spread spread;
-  const char *fillPath;
-  const char *colorPath;
-  const char *gradientPath;
-
-  bool hasGradient() const { return fill != Fill::Solid; }
-};
-
 // Those with a gradient, or else the one of a single colour that is most of it.
-std::vector<Part> partsOf(const PhLayer &layer) {
-  std::vector<Part> parts;
+std::vector<Painted> partsOf(const PhLayer &layer) {
+  std::vector<Painted> parts;
   if (!layer.getEnabledComponent<PhRendererLayerComponent>() ||
       PhShapeMergeLayerComponent::takes(layer))
     return parts;
@@ -160,31 +146,21 @@ std::vector<Part> partsOf(const PhLayer &layer) {
   const bool hasInside =
       shape && (shape->kind() != Shape::Kind::Path || shape->closed());
   for (PhLayerComponent *component : layer.allComponents()) {
-    if (!component || !component->isEnabled())
+    const auto part = component && component->isEnabled()
+                          ? paintedBy(*component)
+                          : std::nullopt;
+    if (!part || part->fill == Fill::None)
       continue;
-    if (const auto *text = dynamic_cast<PhTextLayerComponent *>(component))
-      parts.push_back({component, text->fill(), text->gradientSpread(), "fill",
-                       "color", "fillGradient"});
-    else if (component == shape && hasInside)
-      parts.push_back({component, shape->fill(), shape->gradientSpread(),
-                       "fill", "fillColor", "fillGradient"});
-    else if (const auto *fill =
-                 dynamic_cast<PhShapeFillLayerComponent *>(component);
-             fill && hasInside)
-      parts.push_back({component, fill->fill(), fill->gradientSpread(), "fill",
-                       "fillColor", "fillGradient"});
-    else if (const auto *line =
-                 dynamic_cast<PhShapeLineLayerComponent *>(component);
-             line && shape && line->lineWidth() > 0.0f)
-      parts.push_back({component, line->paint(), line->gradientSpread(),
-                       "paint", "lineColor", "lineGradient"});
+    const auto *line = dynamic_cast<PhShapeLineLayerComponent *>(component);
+    if (dynamic_cast<PhTextLayerComponent *>(component) ||
+        (line ? shape && line->lineWidth() > 0.0f : hasInside))
+      parts.push_back(*part);
   }
-  std::erase_if(parts,
-                [](const Part &part) { return part.fill == Fill::None; });
-  if (std::ranges::any_of(parts, &Part::hasGradient)) {
-    std::erase_if(parts, [](const Part &part) { return !part.hasGradient(); });
+  if (std::ranges::any_of(parts, &Painted::hasGradient)) {
+    std::erase_if(parts,
+                  [](const Painted &part) { return !part.hasGradient(); });
   } else if (parts.size() > 1) {
-    const auto itself = std::ranges::find_if(parts, [&](const Part &part) {
+    const auto itself = std::ranges::find_if(parts, [&](const Painted &part) {
       return part.component == shape ||
              dynamic_cast<const PhTextLayerComponent *>(part.component);
     });
@@ -192,7 +168,6 @@ std::vector<Part> partsOf(const PhLayer &layer) {
   }
   return parts;
 }
-
 void collect(const PhLayer &layer, std::vector<PhLayer *> &found) {
   for (PhLayer *child : layer.children()) {
     if (!child || !child->isActive())
@@ -226,17 +201,17 @@ struct Making {
   std::vector<PhScenePropertyEdit> &settings;
   bool isOnlyShown;
 
-  PhVariant at(const Part &part, const char *path, double when) const {
+  PhVariant at(const Painted &part, const char *path, double when) const {
     return PhMotionSteps::valueOf(timeline, owner, *part.component, path, when);
   }
-  bool isKeyed(const Part &part, const char *path) const {
+  bool isKeyed(const Painted &part, const char *path) const {
     return PhMotionSteps::isKeyed(timeline, owner, *part.component, path);
   }
-  void set(const Part &part, const char *path, PhVariant value) {
+  void set(const Painted &part, const char *path, PhVariant value) {
     settings.push_back(
         {PhRef<PhObject>(part.component), path, std::move(value)});
   }
-  void key(const Part &part, const char *path, const char *typeName,
+  void key(const Painted &part, const char *path, const char *typeName,
            const PhVariant &from, const PhVariant &to, double seconds,
            PhTweenEasing easing) {
     if (PhMotionSteps::put(timeline, owner, *part.component,
@@ -251,12 +226,12 @@ struct Making {
     }
   }
 
-  PhColor colorOf(const Part &part) const {
+  PhColor colorOf(const Painted &part) const {
     const auto color = at(part, part.colorPath, time).getAs<PhColor>();
     return color ? *color : PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   }
 
-  void flow(const Part &part, bool back) {
+  void flow(const Painted &part, bool back) {
     bool repeats = part.fill == Fill::Angular;
     if (!part.hasGradient()) {
       if (isKeyed(part, part.colorPath)) {
@@ -272,11 +247,8 @@ struct Making {
       if (spread == Spread::Pad) {
         const auto gradient =
             PhGradient::fromPlain(at(part, part.gradientPath, time));
-        // To and fro it has no edges, whatever it is keyed to be.
-        spread =
-            gradient && isClosed(*gradient) && !isKeyed(part, part.gradientPath)
-                ? Spread::Repeat
-                : Spread::Reflect;
+        spread = spreadToFlow(gradient.value_or(PhGradient()),
+                              isKeyed(part, part.gradientPath));
         set(part, kSpread, variantOf(spread));
       }
       repeats = spread == Spread::Repeat;
@@ -300,13 +272,7 @@ struct Making {
         PhVariant(static_cast<float>(to)), length, PhTweenEasing::Linear);
   }
 
-  void change(const Part &part, const Scheme &scheme) {
-    const auto among = [](const PhGradient &gradient, float opacity) {
-      std::vector<PhGradientStop> stops = gradient.stops();
-      for (PhGradientStop &stop : stops)
-        stop.color.a *= opacity;
-      return PhGradient(std::move(stops));
-    };
+  void change(const Painted &part, const Scheme &scheme) {
     using enum PhTweenEasing;
     if (part.hasGradient()) {
       const auto from = PhGradient::fromPlain(at(part, part.gradientPath, time))
@@ -316,11 +282,11 @@ struct Making {
       const PhGradient to =
           goesOn && isClosed(from) ? closed(scheme.gradient) : scheme.gradient;
       key(part, part.gradientPath, "Gradient", variantOf(from),
-          variantOf(among(to, mostOpacityOf(from))), kChange, EaseInOutSine);
+          variantOf(faded(to, mostOpacityOf(from))), kChange, EaseInOutSine);
       return;
     }
     const PhColor from = colorOf(part);
-    const PhGradient to = among(scheme.gradient, from.a);
+    const PhGradient to = faded(scheme.gradient, from.a);
     if (isKeyed(part, part.colorPath)) {
       // It needs its colour before this.
       key(part, part.colorPath, "Color",
@@ -339,7 +305,7 @@ struct Making {
 Placed placed(PhScene &scene, PhObject *owner,
               const std::vector<std::string> &objectIds, double time,
               const std::string &name,
-              const std::function<void(Making &, const Part &)> &put) {
+              const std::function<void(Making &, const Painted &)> &put) {
   Placed result;
   if (!owner)
     return result;
@@ -367,7 +333,7 @@ Placed placed(PhScene &scene, PhObject *owner,
                       settings,
                       PhTimelineOwner::canPreview(owner)};
         for (PhLayer *layer : layers)
-          for (const Part &part : partsOf(*layer))
+          for (const Painted &part : partsOf(*layer))
             put(making, part);
         return !result.keys.empty();
       });
@@ -381,6 +347,42 @@ Placed placed(PhScene &scene, PhObject *owner,
 }
 
 } // namespace
+
+double Painted::round() const {
+  if (!hasGradient())
+    return 0.0;
+  return fill == Fill::Angular || spread == Spread::Repeat ? 1.0
+         : spread == Spread::Reflect                       ? 2.0
+                                                           : 0.0;
+}
+
+std::optional<Painted> paintedBy(PhLayerComponent &component) {
+  if (const auto *text = dynamic_cast<PhTextLayerComponent *>(&component))
+    return Painted{&component, text->fill(), text->gradientSpread(),
+                   "fill",     "color",      "fillGradient"};
+  if (const auto *shape = dynamic_cast<Shape *>(&component))
+    return Painted{&component, shape->fill(), shape->gradientSpread(),
+                   "fill",     "fillColor",   "fillGradient"};
+  if (const auto *fill = dynamic_cast<PhShapeFillLayerComponent *>(&component))
+    return Painted{&component, fill->fill(), fill->gradientSpread(),
+                   "fill",     "fillColor",  "fillGradient"};
+  if (const auto *line = dynamic_cast<PhShapeLineLayerComponent *>(&component))
+    return Painted{&component, line->paint(), line->gradientSpread(),
+                   "paint",    "lineColor",   "lineGradient"};
+  return std::nullopt;
+}
+
+Spread spreadToFlow(const PhGradient &gradient, bool isKeyed) {
+  // To and fro it has no edges, whatever it is keyed to be.
+  return !isKeyed && isClosed(gradient) ? Spread::Repeat : Spread::Reflect;
+}
+
+PhGradient faded(const PhGradient &gradient, float opacity) {
+  std::vector<PhGradientStop> stops = gradient.stops();
+  for (PhGradientStop &stop : stops)
+    stop.color.a *= opacity;
+  return PhGradient(std::move(stops));
+}
 
 std::span<const Scheme> schemes() { return allSchemes(); }
 
@@ -397,14 +399,14 @@ Placed flowing(PhScene &scene, PhObject *owner,
                double time, const std::string &name) {
   return placed(
       scene, owner, objectIds, time, name,
-      [back](Making &making, const Part &part) { making.flow(part, back); });
+      [back](Making &making, const Painted &part) { making.flow(part, back); });
 }
 
 Placed changed(PhScene &scene, PhObject *owner,
                const std::vector<std::string> &objectIds, const Scheme &scheme,
                double time, const std::string &name) {
   return placed(scene, owner, objectIds, time, name,
-                [&scheme](Making &making, const Part &part) {
+                [&scheme](Making &making, const Painted &part) {
                   making.change(part, scheme);
                 });
 }

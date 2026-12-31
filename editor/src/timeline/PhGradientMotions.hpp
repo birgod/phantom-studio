@@ -3,12 +3,15 @@
 #include "common/PhEditorApi.hpp"
 #include "timeline/PhMotionSteps.hpp"
 #include <core/PhGradient.hpp>
+#include <scene/composite/components/PhShapeLayerComponent.hpp>
 
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+class PhLayerComponent;
 class PhObject;
 class PhScene;
 
@@ -18,6 +21,30 @@ class PhScene;
 namespace PhGradientMotions {
 
 using PhMotionSteps::Placed;
+using Fill = PhShapeLayerComponent::Fill;
+using Spread = PhShapeLayerComponent::Spread;
+
+// What is filled or drawn in colours: a text, a shape, or a fill or a line
+// beside it. And what its properties are called.
+struct Painted {
+  PhLayerComponent *component;
+  Fill fill;
+  Spread spread;
+  const char *fillPath;
+  const char *colorPath;
+  const char *gradientPath;
+
+  bool hasGradient() const { return fill != Fill::Solid && fill != Fill::None; }
+  // How far its colours are moved on for all to be as it was; 0 where that is
+  // never so.
+  double round() const;
+};
+std::optional<Painted> paintedBy(PhLayerComponent &component);
+// What a gradient that ends at its ends does past them for its colours to flow
+// without an edge.
+Spread spreadToFlow(const PhGradient &gradient, bool isKeyed);
+// With as much less opacity.
+PhGradient faded(const PhGradient &gradient, float opacity);
 
 // Colours that go together.
 struct Scheme {

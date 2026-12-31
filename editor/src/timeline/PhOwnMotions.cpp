@@ -42,6 +42,7 @@ constexpr const char *kDrawing = "drawing";
 constexpr const char *kLooks = "looks";
 constexpr const char *kSide = "side";
 constexpr const char *kModifiers = "modifiers";
+constexpr const char *kPaints = "paints";
 constexpr const char *kTarget = "target";
 constexpr const char *kKeys = "keys";
 constexpr const char *kAfter = "after";
@@ -330,17 +331,17 @@ size_t countOf(const PhTimeline &keys) {
 // Whether the object has all that it moves.
 bool takesAll(const Motion &motion, PhObject &object) {
   // A shape is drawn, and not those under a layer.
-  const auto isShape = [&] {
-    const auto shapes = PhShapeMotions::shapesOf(object);
-    return shapes.size() == 1 && static_cast<PhObject *>(shapes[0]) == &object;
+  const auto isOnly = [&](const std::vector<PhLayer *> &layers) {
+    return layers.size() == 1 && static_cast<PhObject *>(layers[0]) == &object;
   };
   return std::ranges::all_of(motion.parts,
                              [&](const PhOwnParts::Part &part) {
                                return PhOwnParts::fits(part, object);
                              }) &&
-         (!motion.drawing || isShape()) &&
+         (!motion.drawing || isOnly(PhShapeMotions::shapesOf(object))) &&
          (!motion.looks ||
-          (isShape() && PhShapeLooks::takes(*motion.looks, object))) &&
+          (isOnly(PhShapeLooks::layersFor(*motion.looks, object)) &&
+           PhShapeLooks::takes(*motion.looks, object))) &&
          countOf(ownKeysFor(motion, object)) == countOf(motion.keys);
 }
 
@@ -778,6 +779,9 @@ PhArchive savedOf(const Motion &motion) {
     for (const PhShapeLooks::Own::Modifier &modifier : own->modifiers)
       saved[kLooks][kModifiers].push(PhArchive::object(
           {{kTarget, modifier.target}, {kComponent, modifier.component}}));
+    for (const PhShapeLooks::Own::Paint &paint : own->paints)
+      saved[kLooks][kPaints].push(PhArchive::object(
+          {{kTarget, paint.target}, {kComponent, paint.component}}));
   }
   return saved;
 }
@@ -810,6 +814,10 @@ std::optional<Motion> motionFrom(const PhArchive &saved) {
         own.modifiers.push_back(
             {modifier.value(kTarget, ""),
              modifier.value(kComponent, PhArchive::object())});
+    if (const PhArchive *all = looks->find(kPaints); all && all->isArray())
+      for (const PhArchive &paint : all->elements())
+        own.paints.push_back({paint.value(kTarget, ""),
+                              paint.value(kComponent, PhArchive::object())});
     if (readKeys(own.keys, looks->find(kKeys)) && own.after >= 0.0 &&
         std::ranges::any_of(own.keys.tracks(), hasKeys))
       motion.looks = std::move(own);

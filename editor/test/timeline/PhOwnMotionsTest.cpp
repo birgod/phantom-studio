@@ -1,5 +1,6 @@
 #include "timeline/PhOwnMotions.hpp"
 
+#include "timeline/PhGradientMotions.hpp"
 #include "timeline/PhMotionPresets.hpp"
 #include "timeline/PhShapeLooks.hpp"
 #include "timeline/PhShapeMotions.hpp"
@@ -1291,6 +1292,160 @@ TEST_F(PhOwnLooksTest, GradientsAndPlacesOfThemGoAlong) {
   EXPECT_EQ(stops(1.0)[0].color, blue);
   EXPECT_EQ(stops(1.0)[1].color, red);
   EXPECT_NEAR(stops(0.5)[0].color.r, 0.5f, 0.05f);
+}
+
+// A text of one colour gets a gradient for them, from that colour on.
+TEST_F(PhOwnLooksTest, ColorsOfTextsGoToOtherTexts) {
+  using Text = PhTextLayerComponent;
+  const auto textOf = [](PhLayer *layer) {
+    return layer->getComponent<Text>();
+  };
+  const auto stops = [&](PhLayer *layer, double time) {
+    const auto gradient =
+        PhGradient::fromPlain(seen(textOf(layer), "fillGradient", time));
+    return gradient ? gradient->stops() : std::vector<PhGradientStop>();
+  };
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), blue(0.0f, 0.0f, 1.0f, 0.5f);
+  const auto *ocean = PhGradientMotions::find("ocean");
+  PhLayer *source = textLayer("Source", 100);
+  textOf(source)->setColor(red);
+  run(PhGradientMotions::changed(scene, host.get(), {source->id()}, *ocean, 1.0,
+                                 "Test"));
+  const auto change = saved(source, "Change", {});
+  ASSERT_TRUE(change.looks);
+  EXPECT_TRUE(change.keys.tracks().empty());
+
+  PhLayer *plain = textLayer("Plain", 100), *has = textLayer("Has", 100);
+  textOf(plain)->setColor(blue);
+  textOf(has)->setFill(Shape::Fill::Radial);
+  textOf(has)->setFillGradient(PhGradient({{0.0f, blue}, {1.0f, red}}));
+  ASSERT_TRUE(PhOwnMotions::takes(change, {plain}));
+  put(change, std::vector{plain, has}, 3.0);
+  EXPECT_EQ(textOf(plain)->fill(), Shape::Fill::Linear);
+  EXPECT_EQ(textOf(has)->fill(), Shape::Fill::Radial);
+  for (const PhGradientStop &stop : stops(plain, 3.0))
+    EXPECT_EQ(stop.color, blue);
+  EXPECT_EQ(stops(has, 3.0)[1].color, red);
+  for (PhLayer *each : {plain, has}) {
+    const auto last = stops(each, 9.0);
+    ASSERT_EQ(last.size(), ocean->gradient.stops().size());
+    EXPECT_EQ(last[0].color, ocean->gradient.stops()[0].color);
+  }
+  steps.back()->undo();
+  EXPECT_EQ(textOf(plain)->fill(), Shape::Fill::Solid);
+  EXPECT_EQ(textOf(plain)->color(), blue);
+  EXPECT_TRUE(stops(plain, 3.0).empty());
+
+  // What its own colour does by keys stays, and no shape has any of a text.
+  look(textOf(plain), "color", "Color",
+       {{0.0, color(1, 1, 1)}, {5.0, color(0, 0, 0)}});
+  EXPECT_FALSE(PhOwnMotions::placed(scene, host.get(), {plain->id()}, change,
+                                    -1, 1.0, "Test")
+                   .step);
+  EXPECT_FALSE(PhOwnMotions::takes(change, {shape(Has::Fill)}));
+
+  // Single colours, and each of the texts under a layer.
+  PhLayer *lined = textLayer("Lined", 100);
+  textOf(lined)->setOutlineWidth(4.0f);
+  textOf(lined)->setColor(red);
+  look(textOf(lined), "color", "Color",
+       {{0.0, color(1, 0, 0)}, {1.0, color(0, 1, 0)}});
+  look(textOf(lined), "outlineColor", "Color",
+       {{0.0, color(1, 1, 1)}, {1.0, color(0, 1, 0)}});
+  const auto single = saved(lined, "Single", {});
+  PhLayer *group = canvas->createChild("Group");
+  PhLayer *one = textLayer("One", 100), *two = textLayer("Two", 100);
+  for (PhLayer *each : {one, two})
+    each->moveTo(*group);
+  textOf(one)->setColor(blue);
+  put(single, group, 0.0);
+  expectColor(textOf(one), "color", 0.0, blue);
+  expectColor(textOf(one), "color", 9.0, PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  EXPECT_NE(keysOf(textOf(two), "color"), nullptr);
+  EXPECT_EQ(keysOf(textOf(one), "outlineColor"), nullptr) << "it has none";
+  EXPECT_FALSE(PhShapeLooks::isLook(*textOf(one), "fontSize"));
+}
+
+// Colours that flow do so without an edge wherever they are put.
+TEST_F(PhOwnLooksTest, ColorsOfTextsFlowOnOtherTexts) {
+  using Text = PhTextLayerComponent;
+  using Spread = Shape::Spread;
+  const auto textOf = [](PhLayer *layer) {
+    return layer->getComponent<Text>();
+  };
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), blue(0.0f, 0.0f, 1.0f, 1.0f);
+  const PhGradient mixed({{0.0f, red}, {1.0f, blue}});
+  PhLayer *source = textLayer("Source", 100);
+  textOf(source)->setFill(Shape::Fill::Linear);
+  textOf(source)->setFillGradient(mixed);
+  textOf(source)->setGradientEnd({0.25f, 0.75f});
+  run(PhGradientMotions::flowing(scene, host.get(), {source->id()}, false, 0.0,
+                                 "Test"));
+  ASSERT_EQ(textOf(source)->gradientSpread(), Spread::Reflect);
+  const double way = at(textOf(source), "gradientOffset", 1e3);
+  ASSERT_GE(way, 2.0);
+  // It is the same at both ends, and there is nothing to ask.
+  const auto side =
+      PhShapeLooks::sideOf(timeline(), keysOn(source), componentOf());
+  ASSERT_TRUE(side);
+  EXPECT_TRUE(side->isKnown);
+  const auto motion = saved(source, "Flow", {});
+
+  PhLayer *plain = textLayer("Plain", 100), *open = textLayer("Open", 100),
+          *around = textLayer("Around", 100), *cone = textLayer("Cone", 100);
+  textOf(plain)->setColor({0.0f, 1.0f, 0.0f, 0.5f});
+  for (PhLayer *each : {open, around, cone})
+    textOf(each)->setFill(Shape::Fill::Linear);
+  textOf(cone)->setFill(Shape::Fill::Angular);
+  textOf(cone)->setGradientOffset(0.25f);
+  textOf(open)->setFillGradient(PhGradient({{0.0f, blue}, {1.0f, red}}));
+  textOf(around)->setFillGradient(
+      PhGradient({{0.0f, blue}, {0.5f, red}, {1.0f, blue}}));
+  put(motion, std::vector{plain, open, around, cone}, 0.0);
+  EXPECT_EQ(textOf(plain)->fill(), Shape::Fill::Linear);
+  EXPECT_EQ(textOf(plain)->gradientSpread(), Spread::Reflect);
+  EXPECT_NEAR(textOf(plain)->gradientEnd().x(), 0.25f, 1e-5);
+  const auto given = textOf(plain)->fillGradient().stops();
+  ASSERT_EQ(given.size(), 2u);
+  EXPECT_EQ(given[0].color, PhColor(1.0f, 0.0f, 0.0f, 0.5f));
+  EXPECT_EQ(textOf(open)->gradientSpread(), Spread::Reflect);
+  EXPECT_EQ(textOf(open)->fillGradient().stops()[0].color, blue);
+  EXPECT_EQ(textOf(around)->gradientSpread(), Spread::Repeat);
+  EXPECT_NEAR(at(textOf(plain), "gradientOffset", 1e3), way, 1e-4);
+  EXPECT_NEAR(at(textOf(open), "gradientOffset", 1e3), way, 1e-4);
+  EXPECT_NEAR(at(textOf(around), "gradientOffset", 1e3), way / 2.0, 1e-4);
+  EXPECT_NEAR(at(textOf(cone), "gradientOffset", 0.0), 0.25, 1e-4);
+  EXPECT_NEAR(at(textOf(cone), "gradientOffset", 1e3), 0.25 + way / 2.0, 1e-4);
+  steps.back()->undo();
+  EXPECT_EQ(textOf(plain)->fill(), Shape::Fill::Solid);
+  EXPECT_EQ(textOf(open)->gradientSpread(), Spread::Pad);
+
+  // Where the colours change while they flow they are the same until then.
+  run(PhGradientMotions::changed(scene, host.get(), {source->id()},
+                                 *PhGradientMotions::find("ocean"), 1.0,
+                                 "Test"));
+  put(saved(source, "Both", {}), std::vector{plain, open}, 0.0);
+  const auto first = [&](PhLayer *layer, double time) {
+    return PhGradient::fromPlain(seen(textOf(layer), "fillGradient", time))
+        ->stops()[0]
+        .color;
+  };
+  EXPECT_EQ(first(plain, 0.5), PhColor(1.0f, 0.0f, 0.0f, 0.5f));
+  EXPECT_EQ(first(open, 0.5), blue);
+  EXPECT_EQ(first(plain, 9.0), first(open, 9.0));
+  EXPECT_NEAR(at(textOf(plain), "gradientOffset", 1e3), way, 1e-4);
+  steps.back()->undo();
+
+  // A shape gets one from a shape as well.
+  PhLayer *bar = shape(Has::Fill), *other = shape(Has::Fill);
+  run(PhGradientMotions::flowing(scene, host.get(), {bar->id()}, true, 0.0,
+                                 "Test"));
+  const auto back = saved(bar, "Back", {});
+  EXPECT_FALSE(PhOwnMotions::takes(back, {plain}));
+  put(back, other, 0.0);
+  EXPECT_EQ(of(other)->fill(), Shape::Fill::Linear);
+  EXPECT_EQ(of(other)->gradientSpread(), Spread::Reflect);
+  EXPECT_LE(at(of(other), "gradientOffset", 1e3), -2.0);
 }
 
 // A shape has what a modifier did there done to it too: by one it has, or by

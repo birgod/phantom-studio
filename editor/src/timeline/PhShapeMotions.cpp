@@ -598,7 +598,12 @@ std::vector<PhLayer *> shapesOf(PhObject &object) {
 
 void eachShape(PhObject &object, std::vector<PhLayer *> &done,
                const std::function<void(PhLayer &, double)> &draw) {
-  std::vector<PhLayer *> shapes = shapesOf(object);
+  eachOf(object, shapesOf(object), done, draw);
+}
+
+void eachOf(PhObject &object, std::vector<PhLayer *> shapes,
+            std::vector<PhLayer *> &done,
+            const std::function<void(PhLayer &, double)> &draw) {
   std::erase_if(shapes, [&](const PhLayer *layer) {
     return layer->isLockedInHierarchy() ||
            std::ranges::find(done, layer) != done.end();

@@ -63,6 +63,10 @@ PH_EDITOR_API Placed placed(PhScene &scene, PhObject *owner,
 // then, each with how much later than the first it begins.
 void eachShape(PhObject &object, std::vector<PhLayer *> &done,
                const std::function<void(PhLayer &layer, double after)> &draw);
+// The same of any `layers` that are of an object.
+void eachOf(PhObject &object, std::vector<PhLayer *> layers,
+            std::vector<PhLayer *> &done,
+            const std::function<void(PhLayer &layer, double after)> &draw);
 
 // ── One that somebody made ───────────────────────────────────────────────────
 
