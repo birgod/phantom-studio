@@ -392,8 +392,9 @@ TEST_F(PhGroupPictureRender, AGlowTakesNoPictureOfTheCanvas) {
   add<PhGlowLayerComponent>(*group);
   fill(*group);
   ASSERT_FALSE(stage.picture().empty());
-  // The steps of the light are a third of one of 16 bits.
-  EXPECT_LT(PhTexturePool::bytes() - before, uint64_t{2000} * 1000 * 4);
+  // The steps of the light are a third of one of 16 bits. ⚠️ Those that other
+  // tests left may be let go of meanwhile: there can be less than before.
+  EXPECT_LT(PhTexturePool::bytes(), before + uint64_t{2000} * 1000 * 4);
 }
 
 TEST_F(PhGroupPictureRender, WipesAndShinesGoOverItTheSame) {
