@@ -18,7 +18,8 @@ cbuffer MixBlock : register(b0, space3)
     int4 how;     // PhPictureMix::Matte, PhVectorCanvas2d::Blend, z: 1 when all
                   // of them hold linear light, w: how many wipes there are
     float4 share; // x: opacity, y: how many shines there are,
-                  // z: PhPictureMix::Paint
+                  // z: PhPictureMix::Paint, w: 1 for what is under it to be
+                  // multiplied by, and not its colour
     // Of each wipe (PhPictureMix::Wipe) four: x and y from its middle by a
     // pixel's, with its progress and its softness behind them; its direction,
     // as long as makes one of its way, the same of a circle's radius, how many
@@ -186,6 +187,9 @@ float4 main(Input input) : SV_Target
                               how.z != 0) * (over * had);
     color = float4(color.rgb * (1.0 - had) + below.rgb * (1.0 - over) + both,
                    over + had * (1.0 - over));
+#else
+    if (share.w > 0.5)
+        color.rgb += 1.0 - saturate(color.a);
 #endif
     return color;
 }

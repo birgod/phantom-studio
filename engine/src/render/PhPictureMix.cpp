@@ -25,13 +25,31 @@ namespace {
 
 using PhPictureMix::Blend;
 
-enum Kind : uint8_t { Over, Add, Replace, Blurred, Smeared, KindCount };
+enum Kind : uint8_t {
+  Over,
+  Add,
+  // A Multiply is two of them. With all premultiplied it is s * d
+  // + s * (1 - its alpha) + d * (1 - the alpha of s): first d times what of
+  // that goes with it, and then what is left. The alpha comes with the second.
+  Dimmed,
+  Behind,
+  Screened, // s + d - s * d
+  Excluded, // s + d - 2 * s * d
+  Replace,
+  Blurred,
+  Smeared,
+  KindCount
+};
 
 struct KindSource {
   const char *fragment;
   uint32_t samplers;
 };
 constexpr std::array<KindSource, KindCount> kSources = {{
+    {"picture_mix", 2},
+    {"picture_mix", 2},
+    {"picture_mix", 2},
+    {"picture_mix", 2},
     {"picture_mix", 2},
     {"picture_mix", 2},
     {"picture_blend", 3},
@@ -151,17 +169,39 @@ Tools toolsFor(const PipelineKey &key) {
     desc.sampleCount = key.samples;
     desc.depthTestEnable = false;
     desc.depthWriteEnable = false;
-    desc.blendEnable = key.kind == Over || key.kind == Add;
-    desc.srcColorBlendFactor = PhGpuBlendFactor::One;
-    desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
-    desc.dstColorBlendFactor = key.kind == Add
-                                   ? PhGpuBlendFactor::One
-                                   : PhGpuBlendFactor::OneMinusSrcAlpha;
-    // An 8-bit alpha ends at 1. A float one would go past it, and take away
-    // what the picture is then drawn over.
-    desc.dstAlphaBlendFactor = phHoldsLinearLight(key.format)
-                                   ? PhGpuBlendFactor::OneMinusSrcAlpha
-                                   : desc.dstColorBlendFactor;
+    desc.blendEnable = key.kind < Replace;
+    using Factor = PhGpuBlendFactor;
+    desc.srcColorBlendFactor = desc.srcAlphaBlendFactor = Factor::One;
+    desc.dstColorBlendFactor = desc.dstAlphaBlendFactor =
+        Factor::OneMinusSrcAlpha;
+    switch (key.kind) {
+    case Add:
+      desc.dstColorBlendFactor = Factor::One;
+      // An 8-bit alpha ends at 1. A float one would go past it, and take away
+      // what the picture is then drawn over.
+      if (!phHoldsLinearLight(key.format))
+        desc.dstAlphaBlendFactor = Factor::One;
+      break;
+    case Dimmed:
+      desc.srcColorBlendFactor = desc.srcAlphaBlendFactor = Factor::Zero;
+      desc.dstColorBlendFactor = Factor::SrcColor;
+      desc.dstAlphaBlendFactor = Factor::One;
+      break;
+    case Behind:
+      desc.srcColorBlendFactor = desc.srcAlphaBlendFactor =
+          Factor::OneMinusDstAlpha;
+      desc.dstColorBlendFactor = desc.dstAlphaBlendFactor = Factor::One;
+      break;
+    case Screened:
+      desc.dstColorBlendFactor = Factor::OneMinusSrcColor;
+      break;
+    case Excluded:
+      desc.srcColorBlendFactor = Factor::OneMinusDstColor;
+      desc.dstColorBlendFactor = Factor::OneMinusSrcColor;
+      break;
+    default:
+      break;
+    }
     auto pipeline = device.newPipeline();
     pipeline->setDescriptor(desc);
     if (!pipeline->create()) {
@@ -299,20 +339,48 @@ size_t writeAll(std::span<const Each> from, size_t most, float (*into)[4]) {
 
 } // namespace
 
-bool PhPictureMix::readsUnder(Blend blend) {
-  return blend != Blend::Normal && blend != Blend::Add;
+// ⚠️ Blends look at a signal. A product is the same in linear light, but for a
+// sum that has to be worked out.
+bool PhPictureMix::readsUnder(Blend blend, PhGpuTextureFormat format) {
+  switch (blend) {
+  case Blend::Normal:
+  case Blend::Add:
+  case Blend::Multiply:
+    return false;
+  case Blend::Screen:
+  case Blend::Exclusion:
+    return phHoldsLinearLight(format);
+  default:
+    return true;
+  }
 }
 
 bool PhPictureMix::draw(PhGpuCommandBuffer &commands, const Mix &mix,
                         PhGpuTextureFormat format, PhGpuSampleCount samples) {
-  const bool reads = readsUnder(mix.blend);
+  const bool reads = readsUnder(mix.blend, format);
   const bool cuts = mix.matteMode != Matte::None;
   if (!mix.picture || (reads && !mix.under) || (cuts && !mix.matte))
     return false;
-  const Tools tools =
-      toolsFor({reads ? Replace : (mix.blend == Blend::Add ? Kind::Add : Over),
-                format, samples});
-  if (!tools.pipeline)
+  const Kind kind = [&] {
+    if (reads)
+      return Replace;
+    switch (mix.blend) {
+    case Blend::Add:
+      return Kind::Add;
+    case Blend::Multiply:
+      return Dimmed;
+    case Blend::Screen:
+      return Screened;
+    case Blend::Exclusion:
+      return Excluded;
+    default:
+      return Over;
+    }
+  }();
+  const Tools tools = toolsFor({kind, format, samples});
+  const Tools second =
+      kind == Dimmed ? toolsFor({Behind, format, samples}) : tools;
+  if (!tools.pipeline || !second.pipeline)
     return false;
   commands.bindGraphicsPipeline(*tools.pipeline);
   commands.bindFragmentSampler(0, *mix.picture, *tools.sampler);
@@ -337,8 +405,15 @@ bool PhPictureMix::draw(PhGpuCommandBuffer &commands, const Mix &mix,
   block.places[3] = mix.at.y - mix.matteAt.y;
   block.at[0] = static_cast<float>(mix.at.x);
   block.at[1] = static_cast<float>(mix.at.y);
+  block.share[3] = kind == Dimmed ? 1.0f : 0.0f;
   commands.pushFragmentUniformData(0, bytesOf(block));
   commands.draw(3);
+  if (kind == Dimmed) {
+    commands.bindGraphicsPipeline(*second.pipeline);
+    block.share[3] = 0.0f;
+    commands.pushFragmentUniformData(0, bytesOf(block));
+    commands.draw(3);
+  }
   return true;
 }
 

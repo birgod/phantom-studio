@@ -28,8 +28,8 @@ enum class Matte : uint8_t { None, Alpha, InvertedAlpha, Luma, InvertedLuma };
 enum class Paint : uint8_t { None, Black, Red, Green, Blue };
 
 // Whether what is under it has to be there as a picture, and not only as what
-// the pass draws on.
-PH_API bool readsUnder(Blend blend);
+// the pass draws on: the GPU's own blending cannot do it.
+PH_API bool readsUnder(Blend blend, PhGpuTextureFormat format);
 
 // Where in a picture a pixel of another is taken from: x and y of the pixel,
 // and 1, by the first three for x and by the others for y, in pixels of both.

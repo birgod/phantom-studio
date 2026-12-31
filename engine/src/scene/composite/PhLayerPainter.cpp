@@ -300,34 +300,61 @@ public:
     if (_covers)
       return drawCovers(on, items);
     std::optional<Ready> ready;
+    // What was under the last one whose blend had to read that, and where
+    // something has been drawn since: another one reads the same picture as
+    // long as it is nowhere there.
+    Taken under;
+    std::vector<Area> since;
     size_t next = 0;
     for (;;) {
       const size_t from = next;
       while (next < items.size() && !isSeenGroup(items[next]))
         ++next;
+      const auto run = std::span(items).subspan(from, next - from);
       const Group *then =
           next < items.size() ? items[next].group.get() : nullptr;
       const bool reads =
-          then && then->how && PhPictureMix::readsUnder(then->how->blendMode());
-      Taken under;
-      if (reads && !(under = take(on.part)))
-        return false;
-      // Nothing to draw yet, and nobody to look at it.
-      const bool isIdle = then && !reads && !ready && from == next;
-      if (!isIdle) {
-        if (!drawRun(on, std::span(items).subspan(from, next - from),
-                     ready ? &*ready : nullptr, !then, under.get()))
-          return false;
-        if (reads && !on.samples)
-          _commands.blitTexture(*on.picture, *under, 0, 0, on.part.width(),
-                                on.part.height(), under->clearColor());
+          then && then->how &&
+          PhPictureMix::readsUnder(then->how->blendMode(), _format);
+      const size_t canvases = _canvases, measures = _order.size();
+      // Drawn first, to know where it is.
+      std::optional<Ready> after;
+      if (reads)
+        after = drawGroup(*then);
+      if (under && then) {
+        if (ready)
+          since.push_back(ready->picture.area);
+        for (const Stretch &stretch : kept(run))
+          since.push_back(stretch.area);
       }
+      Taken fresh;
+      if (after && (!under || std::ranges::any_of(since, [&](const Area &area) {
+            return !area.cut(after->picture.area).empty();
+          }))) {
+        fresh = take(on.part);
+        if (!fresh)
+          return false;
+      }
+      // Nothing to draw yet, and nobody to look at it.
+      const bool isIdle = then && !fresh && !ready && run.empty();
+      if (!isIdle) {
+        if (!drawRun(on, run, ready ? &*ready : nullptr, !then, fresh.get()))
+          return false;
+        if (fresh && !on.samples)
+          _commands.blitTexture(*on.picture, *fresh, 0, 0, on.part.width(),
+                                on.part.height(), fresh->clearColor());
+      }
+      forget(measures, canvases);
       ready.reset();
       if (!then)
         return true;
-      ready = drawGroup(*then);
-      if (ready)
-        ready->under = std::move(under);
+      if (fresh) {
+        under = std::move(fresh);
+        since.clear();
+      }
+      ready = reads ? std::move(after) : drawGroup(*then);
+      if (ready && reads)
+        ready->under = under;
       ++next;
     }
   }
@@ -482,16 +509,28 @@ private:
       const size_t from = next;
       while (next < items.size() && !isSeenGroup(items[next]))
         ++next;
-      auto [at, isNew] = _measured.try_emplace(&items[from]);
-      if (isNew) {
-        _order.push_back(&items[from]);
-        at->second =
-            stretchesOf(std::span(items).subspan(from, next - from), true);
-      }
-      for (const Stretch &stretch : at->second)
+      for (const Stretch &stretch :
+           kept(std::span(items).subspan(from, next - from)))
         area = area.with(stretch.area);
     }
     return area;
+  }
+  // The stretches of neighbours, for when they are drawn.
+  std::span<const Stretch> kept(std::span<const Item> items) {
+    if (items.empty())
+      return {};
+    auto [at, isNew] = _measured.try_emplace(items.data());
+    if (isNew) {
+      _order.push_back(items.data());
+      at->second = stretchesOf(items, true);
+    }
+    return at->second;
+  }
+  // Those that came after the first `measures`, with their canvases.
+  void forget(size_t measures, size_t canvases) {
+    for (; _order.size() > measures; _order.pop_back())
+      _measured.erase(_order.back());
+    _canvases = canvases;
   }
   // As drawGroup() leaves it.
   Area measured(const Group &group) {
@@ -661,9 +700,7 @@ private:
     const Area part = _covers ? all() : partFor(measured(items), room);
     Picture made =
         pictureBy(part, [&](Surface &on) { return draw(on, items); });
-    for (; _order.size() > measures; _order.pop_back())
-      _measured.erase(_order.back());
-    _canvases = canvases;
+    forget(measures, canvases);
     return made;
   }
   template <typename Draw>

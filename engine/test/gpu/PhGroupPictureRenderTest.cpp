@@ -399,3 +399,42 @@ TEST_F(PhGroupPictureRender, WhatComesAfterOneDrawnOutIsNotLost) {
     others += std::abs(is[i] - expected[i]) > 4.0f * kStep;
   EXPECT_LE(others, 80u) << "of " << is.size();
 }
+
+// Blends that read what is under them share a picture of that, unless something
+// was drawn where they are since it was taken. One that may be anywhere never
+// does.
+TEST_F(PhGroupPictureRender, EachReadsWhatIsUnderIt) {
+  for (const bool isIn : {false, true}) {
+    SCOPED_TRACE(isIn ? "in a group" : "on the canvas");
+    Stage stage(kSizes[0].width, kSizes[0].height);
+    PhLayer *in = stage.canvas;
+    if (isIn) {
+      in = layer(*stage.canvas, {0.0f, 0.0f}, {50.0f, 50.0f});
+      add<PhGroupLayerComponent>(*in);
+      rect(*in, {0.0f, 0.0f}, {600.0f, 300.0f},
+           PhColor(0.4f, 0.5f, 0.2f, 0.9f));
+    }
+    std::vector<PhLayer *> groups;
+    const auto blended = [&](const PhVector2f &at, Blend blend) {
+      PhLayer *group = layer(*in, at, {50.0f, 50.0f});
+      add<PhGroupLayerComponent>(*group)->setBlendMode(blend);
+      fill(*group);
+      groups.push_back(group);
+    };
+    // Three apart from one another, and then over each kind of thing that can
+    // have been drawn since: a blended one, a plain one, a path, a group.
+    blended({-200.0f, 80.0f}, Blend::Overlay);
+    blended({0.0f, 80.0f}, Blend::Difference);
+    blended({200.0f, 80.0f}, Blend::SoftLight);
+    blended({-190.0f, 90.0f}, Blend::Overlay);
+    rect(*in, {10.0f, 70.0f}, {30.0f, 30.0f}, PhColor(0.9f, 0.9f, 0.1f, 1.0f));
+    blended({0.0f, 80.0f}, Blend::Darken);
+    star(*in, {210.0f, 70.0f}, {40.0f, 40.0f}, PhColor(0.1f, 0.5f, 0.9f, 1.0f));
+    blended({200.0f, 80.0f}, Blend::Overlay);
+    blended({-200.0f, -80.0f}, Blend::Normal);
+    blended({-195.0f, -75.0f}, Blend::Overlay);
+    blended({0.0f, -80.0f}, Blend::Multiply);
+    blended({5.0f, -75.0f}, Blend::Lighten);
+    expectSame(stage, groups, 0.0f);
+  }
+}

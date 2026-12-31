@@ -254,6 +254,55 @@ TEST_F(PhGroupLayerRender, BlendsWithWhatIsUnderIt) {
   EXPECT_NEAR(pixels[56].a, 1.0f, kNear);
 }
 
+// Both seen through, on a canvas that is nothing itself: as much of each as the
+// other leaves, and where both are what the blend makes of them. In linear
+// light the blend still looks at the signal.
+TEST_F(PhGroupLayerRender, BlendsWithWhatIsSeenThrough) {
+  const PhColor below(0.7f, 0.3f, 0.5f, 0.6f), above(0.4f, 0.8f, 0.25f, 0.7f);
+  shown->setBackgroundColor(PhColor::Transparent);
+  rect(*canvas, 0, 40, below);
+  PhLayer *group = rect(*canvas, 20, 64, above);
+  auto *how = add<PhGroupLayerComponent>(*group);
+  struct Case {
+    Blend blend;
+    std::function<float(float, float)> of;
+  };
+  const Case cases[] = {
+      {Blend::Multiply, [](float s, float d) { return s * d; }},
+      {Blend::Screen, [](float s, float d) { return s + d - s * d; }},
+      {Blend::Exclusion, [](float s, float d) { return s + d - 2 * s * d; }},
+      {Blend::Overlay,
+       [](float s, float d) {
+         return d <= 0.5f ? 2 * s * d : 1 - 2 * (1 - s) * (1 - d);
+       }},
+  };
+  for (const bool isHdr : {false, true}) {
+    scene.setColorMode(isHdr ? PhSceneColorMode::Hdr : PhSceneColorMode::Sdr);
+    const auto held = [&](float signal) {
+      return isHdr ? std::pow(signal, 2.2f) : signal;
+    };
+    for (const Case &each : cases) {
+      SCOPED_TRACE(static_cast<int>(each.blend) * 10 + isHdr);
+      how->setBlendMode(each.blend);
+      const auto pixels = row();
+      ASSERT_EQ(pixels.size(), kSize);
+      const auto expected = [&](float s, float d) {
+        return held(s) * above.a * (1 - below.a) +
+               held(d) * below.a * (1 - above.a) +
+               held(each.of(s, d)) * above.a * below.a;
+      };
+      EXPECT_NEAR(pixels[30].r, expected(above.r, below.r), 0.012f);
+      EXPECT_NEAR(pixels[30].g, expected(above.g, below.g), 0.012f);
+      EXPECT_NEAR(pixels[30].b, expected(above.b, below.b), 0.012f);
+      EXPECT_NEAR(pixels[30].a, 0.88f, kNear);
+      EXPECT_NEAR(pixels[8].r, held(below.r) * below.a, 0.012f);
+      EXPECT_NEAR(pixels[8].a, below.a, kNear);
+      EXPECT_NEAR(pixels[56].g, held(above.g) * above.a, 0.012f);
+      EXPECT_NEAR(pixels[56].a, above.a, kNear);
+    }
+  }
+}
+
 // What comes after a blended one lies over it, and it over what came before.
 TEST_F(PhGroupLayerRender, KeepsTheOrderOfLayers) {
   rect(*canvas, 0, 64, PhColor(0.5f, 0.5f, 0.5f, 1.0f));
