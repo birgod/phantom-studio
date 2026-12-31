@@ -79,7 +79,7 @@ struct Node {
   bool hasContent = false;
   bool isPlain = false;    // a node and no more
   PhDrawList3d::Step step; // where it is not
-  bool hasOthers = false; // among what is drawn: one that is not known
+  bool hasOthers = false;  // among what is drawn: one that is not known
   PhMatrix4f world;
 };
 

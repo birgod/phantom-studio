@@ -14,9 +14,9 @@
 #include <string_view>
 #include <utility>
 
-PhPhysicsWriter3d::Way::Taken
-PhPhysicsWriter3d::Way::take(double resultSimTime, uint64_t now,
-                             double frequency) {
+PhPhysicsWriter3d::Way::Taken PhPhysicsWriter3d::Way::take(double resultSimTime,
+                                                           uint64_t now,
+                                                           double frequency) {
   if (hasPrev && resultSimTime <= currSimTime)
     return Taken::Old;
   const bool isFirst = !std::exchange(hasPrev, true);
@@ -115,11 +115,10 @@ void PhPhysicsWriter3d::find(PhScene3d &scene,
                              const PhPhysicsWriteBack &result) {
   const bool isSame =
       std::exchange(_scene, scene.serial()) == scene.serial() &&
-      std::ranges::equal(_bodies, result.bodies,
-                         [](const Body &held, const auto &body) {
-                           return held.nodeId == body.nodeId &&
-                                  held.bodyId == body.bodyId;
-                         });
+      std::ranges::equal(
+          _bodies, result.bodies, [](const Body &held, const auto &body) {
+            return held.nodeId == body.nodeId && held.bodyId == body.bodyId;
+          });
   if (isSame && _tree == scene.treeChanges().now() &&
       _renames == PhObjectRegistry::renames())
     return;

@@ -569,10 +569,9 @@ bool PhPhysicsReader3d::tellColliders(Told &told) {
     if (told.isNew || place != at.place) {
       at.place = place;
       told(desc.localTransform,
-           at.bodyNode
-               ? PhTransformf(inBody(*at.node, at.bodyNode) *
-                              at.collider->localTransform().toMatrix())
-               : at.collider->localTransform());
+           at.bodyNode ? PhTransformf(inBody(*at.node, at.bodyNode) *
+                                      at.collider->localTransform().toMatrix())
+                       : at.collider->localTransform());
     }
 
     if (shape.get()) {
@@ -597,9 +596,9 @@ bool PhPhysicsReader3d::tellColliders(Told &told) {
       if (told.withNames)
         told(desc.materialId, material->id());
       if (at.tellsMaterial >= 0)
-        tellMaterial(*material,
-                     _snapshot->materials[static_cast<size_t>(at.tellsMaterial)],
-                     told);
+        tellMaterial(
+            *material,
+            _snapshot->materials[static_cast<size_t>(at.tellsMaterial)], told);
     }
   }
   return true;
@@ -725,13 +724,13 @@ void PhPhysicsReader3d::tellForces(const PhScene3d &scene) {
   for (const Moved &some : _moved) {
     auto found = forces.find(some.mask);
     if (found == forces.end())
-      found = forces
-                  .emplace(some.mask,
-                           PhForceSampler(phForcesOn(*scene.rootNode(),
-                                                     some.mask,
-                                                     PhMatrix4f::Identity()),
-                                          scene.contentTime()))
-                  .first;
+      found =
+          forces
+              .emplace(some.mask,
+                       PhForceSampler(phForcesOn(*scene.rootNode(), some.mask,
+                                                 PhMatrix4f::Identity()),
+                                      scene.contentTime()))
+              .first;
     for (size_t i = some.first; i < some.first + some.count; ++i) {
       PhPhysicsBodyDesc &body = _snapshot->bodies[i];
       if (body.motion != PhPhysicsBodyMotion::Dynamic)
