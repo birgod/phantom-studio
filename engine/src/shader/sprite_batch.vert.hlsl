@@ -29,6 +29,10 @@ Output main(Input input)
                              at.y > 0.5 ? input.corners.w : input.corners.y);
     output.part = input.part;
     output.tint = input.tint;
-    output.position = input.xAxis * at.x + input.yAxis * at.y + input.origin;
+    // As sprite.vert.hlsl multiplies, not a sum of its own: rounded otherwise,
+    // an edge is a hair off what the sprite drawn by itself has.
+    const float4x4 mvp = transpose(
+        float4x4(input.xAxis, input.yAxis, (float4)0.0, input.origin));
+    output.position = mul(mvp, float4(at, 0.0, 1.0));
     return output;
 }
