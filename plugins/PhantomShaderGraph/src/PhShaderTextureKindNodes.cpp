@@ -71,8 +71,8 @@ void PhShaderPanoramaNode::write(PhShaderWriter &out) const {
                                            out.input("direction", 3))
                              : "reflect(-at.view, at.normal)"));
   const int layout = static_cast<int>(_layout);
-  const std::string uv =
-      std::format("phGraphAroundUv({}, {})", direction, layout);
+  const std::string uv = std::format("phGraphAroundUv({}, {}, phTexture{})",
+                                     direction, layout, from);
   if (out.wired("level"))
     return give(out, from,
                 out.texel(from, uv, {.level = out.input("level", 1)}));

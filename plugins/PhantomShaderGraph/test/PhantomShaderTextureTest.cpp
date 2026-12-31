@@ -244,6 +244,12 @@ TEST_F(PhShaderTextureRender, APanoramaIsReadByADirection) {
   expectNear(towards(-1.0f, 0.2f, 0.0f), numbered(6), "right of that");
   expectNear(towards(1.0f, 0.2f, 0.0f), numbered(2), "left of that");
   expectNear(towards(0.0f, -0.5f, -1.0f), numbered(8), "below");
+  // Nothing of one pole is in the other, though the picture is repeated.
+  material->setTexture("texture", painted(64, 32, [](int, int y) {
+                         return numbered(y < 16 ? 0 : 11);
+                       }));
+  expectNear(towards(0.0f, 1.0f, 0.0f), numbered(0), "straight up");
+  expectNear(towards(0.0f, -1.0f, 0.0f), numbered(11), "straight down");
 
   // The six sides, in four columns and three rows.
   material->setTexture("texture", painted(64, 48, [](int x, int y) {

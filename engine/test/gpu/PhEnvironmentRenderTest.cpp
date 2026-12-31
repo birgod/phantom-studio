@@ -240,6 +240,26 @@ TEST_F(PhEnvironmentRender, EquirectangularPutsTheHorizonAtTheCameraAxis) {
   EXPECT_LT(bottom.r, 0.3f);
 }
 
+// A picture is repeated past its edges, but there is nothing past a pole: the
+// ground is not in the sky straight above.
+TEST_F(PhEnvironmentRender, OnePoleIsNotInTheOther) {
+  EnvSceneFixture fixture(false);
+  fixture.use(skyGroundTexture(PhColor(1.0f, 0.0f, 0.0f, 1.0f),
+                               PhColor(0.0f, 0.0f, 1.0f, 1.0f)));
+  auto *eye = fixture.scene.rootNode()->findChild("Camera");
+  ASSERT_TRUE(eye);
+  for (const float up : {1.0f, -1.0f}) {
+    SCOPED_TRACE(up);
+    eye->transform().lookAt(eye->transform().position() +
+                            PhVector3f(0.0f, up, 0.001f));
+    PhColor middle;
+    if (!renderPixel(fixture.scene, 32, 32, middle))
+      GTEST_SKIP() << "offscreen render unavailable";
+    EXPECT_NEAR(middle.r, up > 0.0f ? 1.0f : 0.0f, 0.03f);
+    EXPECT_NEAR(middle.b, up > 0.0f ? 0.0f : 1.0f, 0.03f);
+  }
+}
+
 // Rotation turns the sky about the world up axis. A half turn swaps what is
 // ahead for what was behind.
 TEST_F(PhEnvironmentRender, RotationTurnsTheSky) {

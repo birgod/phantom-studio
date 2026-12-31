@@ -92,7 +92,7 @@ float4 projectorContribution(Projector projector, float4 clip,
             return 0.0;
         // The image is the projector's, read by direction rather than by where
         // the point fell in a rectangle.
-        lookup.local = phEnvDirectionToUv(normalize(local), layout);
+        lookup.local = phEnvDirectionToUv(normalize(local), layout, tex);
     }
     else
     {

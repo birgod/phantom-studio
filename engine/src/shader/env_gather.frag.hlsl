@@ -41,7 +41,7 @@ float4 main(Input input) : SV_Target
         {
             float u = input.uv.x + ((x + 0.5) / count - 0.5) * params.z;
             float2 uv = phEnvDirectionToUv(
-                phEnvEquirectangularDirection(float2(u, v)), layout);
+                phEnvEquirectangularDirection(float2(u, v)), layout, sourceMap);
             // Linear light, a picture for display decoded into it: averaging
             // display-encoded values would weight the bright parts wrongly and
             // come out too dark.

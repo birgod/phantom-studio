@@ -201,4 +201,17 @@ float2 phEnvDirectionToUv(float3 dir, int layout)
     return phEnvEquirectangularUv(dir);
 }
 
+// The same in a picture whose sampler may repeat it: past a pole would come the
+// other one, and half of that be in the row next to it.
+float2 phEnvDirectionToUv(float3 dir, int layout, Texture2D picture)
+{
+    float2 uv = phEnvDirectionToUv(dir, layout);
+    if (layout == PH_ENV_CUBEMAP_CROSS || layout == PH_ENV_DOMEMASTER)
+        return uv;
+    float2 size;
+    picture.GetDimensions(size.x, size.y);
+    uv.y = clamp(uv.y, 0.5 / size.y, 1.0 - 0.5 / size.y);
+    return uv;
+}
+
 #endif // PH_ENVIRONMENT_HLSLI

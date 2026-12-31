@@ -54,13 +54,13 @@ float4 phGraphColor(float4 sampled, int slot)
 float4 phGraphData(float4 sampled, int slot) { return sampled; }
 
 // Where in a picture of all that is around, laid out as an environment's is.
-float2 phGraphAroundUv(float3 direction, int layout)
+float2 phGraphAroundUv(float3 direction, int layout, Texture2D picture)
 {
     if (layout == PH_ENV_CUBEMAP_CROSS)
         return phEnvCubemapCrossUv(direction);
     if (layout == PH_ENV_DOMEMASTER)
         return phEnvDomemasterUv(direction);
-    return phEnvEquirectangularUv(direction);
+    return phEnvDirectionToUv(direction, layout, picture);
 }
 
 #ifdef PH_GRAPH_OBJECT

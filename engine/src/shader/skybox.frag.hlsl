@@ -33,7 +33,7 @@ float4 main(Input input) : SV_Target
     float4 farPoint = mul(inverseViewProjection, float4(ndc, 1.0, 1.0));
     float3 dir = normalize(farPoint.xyz / farPoint.w - cameraPos.xyz);
 
-    float2 uv = phEnvDirectionToUv(phEnvRotateAboutY(dir, params.z), (int)params.y);
+    float2 uv = phEnvDirectionToUv(phEnvRotateAboutY(dir, params.z), (int)params.y, sourceMap);
     float3 color = sourceMap.SampleLevel(sourceSmp, uv, 0).rgb;
 
     // The source is authored in display space; the target is linear HDR. A
