@@ -11,7 +11,14 @@ namespace {
 
 using Canvas = PhVectorCanvas2d;
 using PhVectorTransforms::joined;
-using PhVectorTransforms::moved;
+
+// As PhVectorTransforms has it. ⚠️ Here for the compiler to put it in place: it
+// is most of what a curve takes, and a call of its own each time took longer
+// than the rest.
+inline PhVector2f moved(const PhVectorTransform &m, const PhVector2f &p) {
+  return {m[0] * p.x() + m[2] * p.y() + m[4],
+          m[1] * p.x() + m[3] * p.y() + m[5]};
+}
 constexpr float kPi = std::numbers::pi_v<float>;
 constexpr float kTolerance = 0.05f; // of a pixel
 // Pictures' worth of layers a pass may show before it is broken off: until it
@@ -29,6 +36,10 @@ struct Bounds {
   void add(const PhVector2f &p) {
     x0 = std::min(x0, p.x()), y0 = std::min(y0, p.y());
     x1 = std::max(x1, p.x()), y1 = std::max(y1, p.y());
+  }
+  void add(float left, float top, float right, float bottom) {
+    x0 = std::min(x0, left), y0 = std::min(y0, top);
+    x1 = std::max(x1, right), y1 = std::max(y1, bottom);
   }
   // Cut to the picture first: a number may be too large for a whole one.
   Canvas::Box pixels(const Canvas::Box &whole) const {
@@ -56,6 +67,15 @@ struct Line {
   void clear() {
     points.clear();
     corners.clear();
+  }
+  // For so many more, and more again after them.
+  void makeRoom(size_t count) {
+    const size_t needed = points.size() + count;
+    if (needed <= points.capacity())
+      return;
+    const size_t room = std::max({needed, points.capacity() * 2, size_t{64}});
+    points.reserve(room);
+    corners.reserve(room);
   }
 };
 
@@ -102,6 +122,7 @@ void flatten(const Canvas::Path &path, const Canvas::Transform &m,
                             ? static_cast<int>(std::clamp(needed, 1.0f, 256.0f))
                             : 1;
       made += static_cast<size_t>(steps);
+      line.makeRoom(static_cast<size_t>(steps));
       for (int i = 1; i <= steps; ++i) {
         const float t = static_cast<float>(i) / static_cast<float>(steps);
         const float u = 1.0f - t;
@@ -129,6 +150,9 @@ Canvas::Triangles fan(const Canvas::Path &path, const Canvas::Transform &m,
     const auto &p = line.points;
     for (const PhVector2f &each : p)
       bounds.add(each);
+    if (corners.capacity() - corners.size() < p.size() * 3)
+      corners.reserve(std::max(corners.size() + p.size() * 3,
+                               corners.capacity() + corners.capacity() / 2));
     for (size_t i = 1; i + 1 < p.size() && corners.size() < kMostCorners; ++i) {
       // ⚠️ Not those without an area, as the last one of a line that ends where
       // it began: Mesa's llvmpipe draws nothing at all of a rectangle that has
@@ -147,7 +171,11 @@ class Stroker {
 public:
   Stroker(const Canvas::Transform &m, const Canvas::Pen &pen, float half,
           std::vector<PhVector2f> &corners, Bounds &bounds)
-      : _m(m), _pen(pen), _half(half), _corners(corners), _bounds(bounds) {}
+      : _m(m), _pen(pen), _half(half), _corners(corners), _bounds(bounds),
+        _used(corners.size()) {}
+  ~Stroker() { _corners.resize(_used); }
+  Stroker(const Stroker &) = delete;
+  Stroker &operator=(const Stroker &) = delete;
 
   void setRoundStep(float tolerance) {
     _step =
@@ -223,11 +251,65 @@ private:
   static constexpr float kMostDashes = 8000.0f; // along a line
 
   void put(const PhVector2f &a, const PhVector2f &b, const PhVector2f &c) {
-    for (const PhVector2f &each : {a, b, c}) {
-      const PhVector2f p = moved(_m, each);
+    for (const PhVector2f *each : {&a, &b, &c}) {
+      const PhVector2f p = moved(_m, *each);
       _bounds.add(p);
-      _corners.push_back(p);
+      _corners[_used++] = p;
     }
+  }
+  // ⚠️ A curve is many of these, and they are worked out number by number: what
+  // is written as two and read as one right after holds the processor up, and
+  // that was most of the time a line took.
+  static PhVector2f wayFrom(const PhVector2f &a, const PhVector2f &b) {
+    const float x = b.x() - a.x(), y = b.y() - a.y();
+    const float length = std::sqrt(x * x + y * y);
+    return length > 0.0f ? PhVector2f(x / length, y / length)
+                         : PhVector2f(x, y);
+  }
+  // As wide as the pen, from `a` to `b`.
+  void putSide(const PhVector2f &a, const PhVector2f &b,
+               const PhVector2f &along) {
+    const float ax = _m[0] * a.x() + _m[2] * a.y() + _m[4],
+                ay = _m[1] * a.x() + _m[3] * a.y() + _m[5],
+                bx = _m[0] * b.x() + _m[2] * b.y() + _m[4],
+                by = _m[1] * b.x() + _m[3] * b.y() + _m[5];
+    const float outX = -along.y() * _half, outY = along.x() * _half;
+    const float x = _m[0] * outX + _m[2] * outY,
+                y = _m[1] * outX + _m[3] * outY;
+    PhVector2f *to = _corners.data() + _used;
+    const auto put = [&](size_t at, float cornerX, float cornerY) {
+      to[at].x() = cornerX;
+      to[at].y() = cornerY;
+    };
+    put(0, ax + x, ay + y);
+    put(1, bx + x, by + y);
+    put(2, bx - x, by - y);
+    put(3, ax + x, ay + y);
+    put(4, bx - x, by - y);
+    put(5, ax - x, ay - y);
+    _used += 6;
+    const float wide = std::abs(x), high = std::abs(y);
+    _bounds.add(std::min(ax, bx) - wide, std::min(ay, by) - high,
+                std::max(ax, bx) + wide, std::max(ay, by) + high);
+  }
+  // What is open between two sides on the outside of a turn. Within the bounds
+  // of both.
+  void putTurn(const PhVector2f &at, const PhVector2f &a, const PhVector2f &b) {
+    const float x = _m[0] * at.x() + _m[2] * at.y() + _m[4],
+                y = _m[1] * at.x() + _m[3] * at.y() + _m[5];
+    PhVector2f *to = _corners.data() + _used;
+    to[0].x() = x;
+    to[0].y() = y;
+    to[1].x() = x + _m[0] * a.x() + _m[2] * a.y();
+    to[1].y() = y + _m[1] * a.x() + _m[3] * a.y();
+    to[2].x() = x + _m[0] * b.x() + _m[2] * b.y();
+    to[2].y() = y + _m[1] * b.x() + _m[3] * b.y();
+    _used += 3;
+  }
+  // Before so many are put: asked once for a whole line, and not each time.
+  void makeRoom(size_t triangles) {
+    if (const size_t needed = _used + triangles * 3; needed > _corners.size())
+      _corners.resize(needed);
   }
 
   void round(const PhVector2f &at, float from, float to) {
@@ -239,15 +321,18 @@ private:
       return PhVector2f(at.x() + std::cos(a) * _half,
                         at.y() + std::sin(a) * _half);
     };
+    makeRoom(static_cast<size_t>(n));
     for (int i = 0; i < n; ++i)
       put(at, on(i), on(i + 1));
   }
 
   void draw(const Line &raw) {
-    if (_corners.size() > kMostCorners)
+    if (_used > kMostCorners)
       return;
     // Without points that lie on the one before: they have no direction.
-    Line line;
+    Line &line = _line;
+    line.clear();
+    line.makeRoom(raw.points.size());
     for (size_t i = 0; i < raw.points.size(); ++i)
       if (line.points.empty() ||
           (raw.points[i] - line.points.back()).norm() > _half * 1e-5f)
@@ -266,20 +351,20 @@ private:
       return;
     }
     const size_t n = p.size(), sides = raw.closed ? n : n - 1;
-    std::vector<PhVector2f> along(sides);
+    auto &along = _along;
+    along.resize(sides);
     for (size_t i = 0; i < sides; ++i)
-      along[i] = (p[(i + 1) % n] - p[i]).normalized();
+      along[i] = wayFrom(p[i], p[i + 1 < n ? i + 1 : 0]);
+    makeRoom(sides * 2);
     for (size_t i = 0; i < sides; ++i) {
-      PhVector2f a = p[i], b = p[(i + 1) % n];
+      PhVector2f a = p[i], b = p[i + 1 < n ? i + 1 : 0];
       if (!raw.closed && _pen.cap == Cap::Square) {
         if (i == 0)
           a -= along[i] * _half;
         if (i + 1 == sides)
           b += along[i] * _half;
       }
-      const PhVector2f side(-along[i].y() * _half, along[i].x() * _half);
-      put(a + side, b + side, b - side);
-      put(a + side, b - side, a - side);
+      putSide(a, b, along[i]);
     }
     if (!raw.closed && _pen.cap == Cap::Round) {
       const float a = std::atan2(along.front().y(), along.front().x());
@@ -288,7 +373,7 @@ private:
       round(p.back(), b - kPi * 0.5f, b + kPi * 0.5f);
     }
     for (size_t i = raw.closed ? 0 : 1; i < (raw.closed ? n : n - 1); ++i)
-      join(p[i], along[(i + sides - 1) % sides], along[i], line.corners[i]);
+      join(p[i], along[i > 0 ? i - 1 : sides - 1], along[i], line.corners[i]);
   }
 
   // A line of no length has only its ends.
@@ -297,6 +382,7 @@ private:
       round(at, 0.0f, 2.0f * kPi);
     } else if (_pen.cap == Cap::Square) {
       const PhVector2f x(_half, 0.0f), y(0.0f, _half);
+      makeRoom(2);
       put(at - x - y, at + x - y, at + x + y);
       put(at - x - y, at + x + y, at - x + y);
     }
@@ -318,10 +404,12 @@ private:
       round(at, from, from + (turn > 0.0f ? by : -by));
       return;
     }
-    put(at, at + a, at + b);
+    makeRoom(2);
+    putTurn(at, a, b);
+    if (!corner || _pen.join != Join::Miter)
+      return;
     const float half = std::sqrt(std::max((1.0f + straight) * 0.5f, 0.0f));
-    if (corner && _pen.join == Join::Miter && half > 1e-3f &&
-        half * _pen.miterLimit >= 1.0f)
+    if (half > 1e-3f && half * _pen.miterLimit >= 1.0f)
       put(at + a, at + (a + b).normalized() * (_half / half), at + b);
   }
 
@@ -329,8 +417,12 @@ private:
   const Canvas::Pen &_pen;
   float _half;
   float _step = 0.1f;
+  // With the room that was made; what is put goes on from `_used`.
   std::vector<PhVector2f> &_corners;
   Bounds &_bounds;
+  size_t _used;
+  Line _line; // of draw(), to keep their memory
+  std::vector<PhVector2f> _along;
 };
 
 // Whether a path is a rectangle of whole pixels, which needs no stencil. One
@@ -509,10 +601,12 @@ void PhVectorCanvas2d::stroke(const Path &path, const Transform &transform,
   const float tolerance = kTolerance / scale;
   const auto first = static_cast<uint32_t>(_corners.size());
   Bounds bounds;
-  Stroker stroker(transform, pen, width * 0.5f, _corners, bounds);
-  stroker.setRoundStep(tolerance);
-  flatten(path, kIdentity, tolerance,
-          [&](const Line &line) { stroker.dashed(line); });
+  {
+    Stroker stroker(transform, pen, width * 0.5f, _corners, bounds);
+    stroker.setRoundStep(tolerance);
+    flatten(path, kIdentity, tolerance,
+            [&](const Line &line) { stroker.dashed(line); });
+  }
   op.path = {first, static_cast<uint32_t>(_corners.size()) - first};
   if (op.path.count)
     add(std::move(op), bounds.pixels(whole()));

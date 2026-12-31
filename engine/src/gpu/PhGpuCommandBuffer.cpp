@@ -488,6 +488,15 @@ void PhGpuCommandBuffer::bindVertexSampler(uint32_t slot, PhGpuTexture &texture,
 
 void PhGpuCommandBuffer::pushVertexUniformData(uint32_t slot,
                                                const PhByteArray &data) {
+  pushVertexUniformData(slot, std::span(data.data(), data.size()));
+}
+void PhGpuCommandBuffer::pushFragmentUniformData(uint32_t slot,
+                                                 const PhByteArray &data) {
+  pushFragmentUniformData(slot, std::span(data.data(), data.size()));
+}
+
+void PhGpuCommandBuffer::pushVertexUniformData(uint32_t slot,
+                                               std::span<const uint8_t> data) {
   if (!_impl->commandBuffer)
     return;
 
@@ -495,8 +504,8 @@ void PhGpuCommandBuffer::pushVertexUniformData(uint32_t slot,
                                static_cast<uint32_t>(data.size()));
 }
 
-void PhGpuCommandBuffer::pushFragmentUniformData(uint32_t slot,
-                                                 const PhByteArray &data) {
+void PhGpuCommandBuffer::pushFragmentUniformData(
+    uint32_t slot, std::span<const uint8_t> data) {
   if (!_impl->commandBuffer)
     return;
 

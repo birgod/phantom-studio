@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -336,6 +337,13 @@ public:
     for (size_t i = 0; i < count; ++i)
       components.push_back(getComponentAt<C>(i));
     return components;
+  }
+  // The same in their order, and no list made: for what every frame asks, and
+  // only as long as none is added or taken away meanwhile.
+  template <class C = Component> auto eachComponent() const {
+    return std::views::iota(size_t{0}, componentCount()) |
+           std::views::transform(
+               [this](size_t i) { return getComponentAt<C>(i); });
   }
   template <class C = Component>
   C *findComponent(const std::string &typeName) const {

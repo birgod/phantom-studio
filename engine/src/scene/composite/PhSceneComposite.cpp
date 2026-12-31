@@ -447,7 +447,7 @@ PhPointerPicture pictureOf(const PhTextureProvider2d &source) {
 
 // What takes a pointer on this layer, if anything.
 PhLayerComponent *pointerTaker(const PhLayer &layer) {
-  for (auto *component : layer.allComponents())
+  for (auto *component : layer.eachComponent())
     if (component && component->isEnabled() && component->takesPointer())
       return component;
   return nullptr;
@@ -836,7 +836,7 @@ void PhSceneComposite::renderOverlays(PhGpuCommandBuffer &cb,
   std::vector<PhLayer *> nodes;
   collectRenderLayers(_impl->root.get(), nodes);
   for (auto *node : nodes)
-    for (auto *component : node->allComponents())
+    for (auto *component : node->eachComponent())
       if (component && component->isEnabled() && component->drawsSceneOverlay())
         component->renderOverlay(cb, ortho);
 

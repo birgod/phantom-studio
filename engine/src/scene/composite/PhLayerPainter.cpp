@@ -363,7 +363,7 @@ private:
   static bool isSeenGroup(const Item &item) {
     return item.group != nullptr && item.layer->opacity() > 0.0f &&
            std::ranges::none_of(
-               item.layer->allComponents(), [](const auto *component) {
+               item.layer->eachComponent(), [](const auto *component) {
                  const auto *wipe =
                      dynamic_cast<const PhWipeLayerComponent *>(component);
                  return wipe && wipe->isEnabled() && wipe->leavesNothing();
@@ -451,7 +451,7 @@ private:
     for (const Item &item : items) {
       if (item.group) // one that is faded to nothing
         continue;
-      for (auto *component : item.layer->allComponents()) {
+      for (auto *component : item.layer->eachComponent()) {
         if (!component->isEnabled() || !component->draws2d())
           continue;
         PhStepProfile::Work work(*component, PhStepWork::Drawing);
@@ -1260,7 +1260,7 @@ bool PhLayerPainter::draw(PhGpuCommandBuffer &commands, const Target &target,
       tools.uploads = gpu->device()->newUploads();
   if (tools.uploads) {
     for (PhLayer *node : plan.all())
-      for (auto *component : node->allComponents())
+      for (auto *component : node->eachComponent())
         if (component->isEnabled() && component->draws2d()) {
           PhStepProfile::Work work(*component, PhStepWork::Drawing);
           component->upload2d(*tools.uploads);

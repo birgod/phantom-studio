@@ -221,7 +221,7 @@ void PhLayer::setOpacity(float v) {
   notifyPropertyChanged("opacity");
 }
 bool PhLayer::isDrawnAsOne() const {
-  return std::ranges::any_of(allComponents(), [](const auto *component) {
+  return std::ranges::any_of(eachComponent(), [](const auto *component) {
     return component && component->isEnabled() && component->drawsAsOne();
   });
 }

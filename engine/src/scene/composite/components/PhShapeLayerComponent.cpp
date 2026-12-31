@@ -76,7 +76,7 @@ void eachPart(const PhShapeLayerComponent &shape, const Each &each) {
     each(nullptr);
     return;
   }
-  for (auto *component : layer->allComponents())
+  for (auto *component : layer->eachComponent())
     if (component == &shape)
       each(nullptr);
     else if (auto *part = dynamic_cast<PhShapePartLayerComponent *>(component);
@@ -158,7 +158,7 @@ bool PhShapeLayerComponent::Impl::updateOutline(const PhLayer *layer) {
   modifiers.clear();
   repeaters.clear();
   if (layer && hasArea(size))
-    for (auto *component : layer->allComponents())
+    for (auto *component : layer->eachComponent())
       if (auto *modifier =
               dynamic_cast<PhShapeModifierLayerComponent *>(component);
           modifier && modifier->isEnabled()) {

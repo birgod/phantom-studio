@@ -78,8 +78,8 @@ struct SmearBlock {
   float size[4];
 };
 
-template <typename Block> PhByteArray bytesOf(const Block &block) {
-  return PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block));
+template <typename Block> std::span<const uint8_t> bytesOf(const Block &block) {
+  return {reinterpret_cast<const uint8_t *>(&block), sizeof(block)};
 }
 
 struct PipelineKey {
@@ -382,9 +382,9 @@ bool PhPictureMix::draw(PhGpuCommandBuffer &commands, const Mix &mix,
   }();
   const PhGpuTextureFormat depthStencil = commands.depthStencilFormat();
   const Tools tools = toolsFor({kind, format, samples, depthStencil});
-  const Tools second =
-      kind == Dimmed ? toolsFor({Behind, format, samples, depthStencil})
-                     : tools;
+  const Tools second = kind == Dimmed
+                           ? toolsFor({Behind, format, samples, depthStencil})
+                           : tools;
   if (!tools.pipeline || !second.pipeline)
     return false;
   commands.bindGraphicsPipeline(*tools.pipeline);

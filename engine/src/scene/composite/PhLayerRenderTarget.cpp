@@ -33,7 +33,7 @@ PhColor phColorForTarget(const PhColor &color, PhGpuTextureFormat format) {
 namespace {
 
 bool drawsOwnChildren(const PhLayer &node) {
-  for (auto *c : node.allComponents())
+  for (auto *c : node.eachComponent())
     if (c && c->isEnabled() && c->drawsChildren())
       return true;
   return false;
@@ -54,7 +54,7 @@ void collectSubtree(PhLayer *node, std::vector<PhLayer *> &out) {
 } // namespace
 
 bool phIsLayerOpen(const PhLayer &layer) {
-  return std::ranges::any_of(layer.allComponents(), [](const auto *component) {
+  return std::ranges::any_of(layer.eachComponent(), [](const auto *component) {
     return component && component->isEnabled() && component->isOpen();
   });
 }

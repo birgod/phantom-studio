@@ -150,6 +150,8 @@ public:
   // Uniform data (push constants)
   void pushVertexUniformData(uint32_t slot, const PhByteArray &data);
   void pushFragmentUniformData(uint32_t slot, const PhByteArray &data);
+  void pushVertexUniformData(uint32_t slot, std::span<const uint8_t> data);
+  void pushFragmentUniformData(uint32_t slot, std::span<const uint8_t> data);
 
   // Compute pass: outside a render pass. `written` are the buffers its
   // dispatches write (bound read-write in order, u0.. in space1), each cycled

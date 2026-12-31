@@ -18,6 +18,7 @@
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <compare>
 #include <cstring>
 #include <map>
@@ -58,6 +59,8 @@ struct PipelineCache {
   // The server the cache empties itself for when its device goes: a later
   // device (the engine initialized again) registers again.
   PhGpuServer *teardownServer = nullptr;
+  // Another one whenever something was let go of.
+  std::atomic<uint64_t> generation{1};
 };
 
 PipelineCache &pipelineCache() {
@@ -161,17 +164,11 @@ std::shared_ptr<PhGpuPipeline> buildPipeline(PhGpuDevice &device,
 // (dropShader). Built outside the cache's lock, so that preparing one does not
 // stop the draws that have theirs; two threads after the same one may both
 // build it, and the first is kept.
-std::shared_ptr<PhGpuPipeline>
-pipelineFor(const PhMaterial2d &material, PhVertexLayout2d layout,
-            PhBlendMode2d blend, PhGpuTextureFormat colorFormat,
-            std::optional<PhGpuSampleCount> requestedSamples,
-            PhGpuTextureFormat depthStencil) {
+std::shared_ptr<PhGpuPipeline> pipelineFor(const PhMaterial2d &material,
+                                           const PipelineKey &key) {
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->device())
     return nullptr;
-  const PipelineKey key{layout, blend, colorFormat,
-                        requestedSamples.value_or(gs->msaaSampleCount()),
-                        depthStencil};
   auto &cache = pipelineCache();
   std::shared_ptr<ShaderPipelines> made;
   std::shared_ptr<PhGpuShader> shader;
@@ -191,6 +188,7 @@ pipelineFor(const PhMaterial2d &material, PhVertexLayout2d layout,
         auto &cache = pipelineCache();
         std::lock_guard lock(cache.mutex);
         cache.shaders.clear();
+        ++cache.generation;
         cache.teardownServer = nullptr;
       });
     }
@@ -208,6 +206,13 @@ pipelineFor(const PhMaterial2d &material, PhVertexLayout2d layout,
   if (!made->shader)
     made->shader = std::move(shader);
   return made->pipelines.try_emplace(key, std::move(pipeline)).first->second;
+}
+
+PhGpuSampleCount samplesOf(std::optional<PhGpuSampleCount> asked) {
+  if (asked)
+    return *asked;
+  const auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  return gs ? gs->msaaSampleCount() : PhGpuSampleCount::Count1;
 }
 } // namespace
 
@@ -237,6 +242,15 @@ struct PhShapeRenderer2d::Impl {
   bool uploadedFlipH = false;
   bool uploadedFlipV = false;
   PhRectf uploadedSource{0.0f, 0.0f, 1.0f, 1.0f};
+
+  // Of the last draw: looked up by name, it would be a lock and a search for
+  // every one.
+  std::weak_ptr<PhGpuPipeline> pipeline;
+  std::string pipelineShader;
+  PipelineKey pipelineKey{};
+  uint64_t pipelineGeneration = 0; // PipelineCache::generation
+  std::shared_ptr<PhGpuPipeline> pipelineOf(const PhMaterial2d &material,
+                                            const PipelineKey &key);
 
   std::unique_ptr<PhGpuTexture> whiteTexture;
   std::unique_ptr<PhGpuSampler> whiteSampler;
@@ -300,6 +314,23 @@ bool PhShapeRenderer2d::Impl::uploadShape(const PhShapeDraw2d &draw,
   uploadedSource = source;
   return true;
 }
+
+std::shared_ptr<PhGpuPipeline>
+PhShapeRenderer2d::Impl::pipelineOf(const PhMaterial2d &material,
+                                    const PipelineKey &key) {
+  const uint64_t generation = pipelineCache().generation;
+  if (pipelineGeneration == generation && pipelineKey == key &&
+      pipelineShader == material.shaderKey())
+    if (auto known = pipeline.lock())
+      return known;
+  auto found = pipelineFor(material, key);
+  pipeline = found;
+  pipelineShader = material.shaderKey();
+  pipelineKey = key;
+  pipelineGeneration = generation;
+  return found;
+}
+
 bool PhShapeRenderer2d::Impl::ensureWhite() {
   if (whiteTexture && whiteTexture->isValid())
     return true;
@@ -349,9 +380,9 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
   const bool hasTexture =
       d.texture && d.texture->isValid() && d.sampler && d.sampler->isValid();
   const PhBlendMode2d blend = material.requiredBlendMode().value_or(d.blend);
-  const auto pipeline = pipelineFor(material, d.shape->layout, blend,
-                                    d.colorFormat, d.sampleCount,
-                                    cb.depthStencilFormat());
+  const auto pipeline = _impl->pipelineOf(
+      material, {d.shape->layout, blend, d.colorFormat,
+                 samplesOf(d.sampleCount), cb.depthStencilFormat()});
   if (!pipeline)
     return false;
   // All asked for before anything is bound: a pipeline that declares a sampler
@@ -398,8 +429,10 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
 
   VertUniform vert{};
   std::memcpy(vert.mvp, d.mvp.data(), sizeof(float) * 16);
-  cb.pushVertexUniformData(
-      0, PhByteArray(reinterpret_cast<const uint8_t *>(&vert), sizeof(vert)));
+  const auto bytesOf = [](const auto &block) {
+    return std::span(reinterpret_cast<const uint8_t *>(&block), sizeof(block));
+  };
+  cb.pushVertexUniformData(0, bytesOf(vert));
 
   for (uint32_t slot = 0; slot < bound.size(); ++slot)
     cb.bindFragmentSampler(slot, *bound[slot].texture, *bound[slot].sampler);
@@ -411,9 +444,7 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
       blend == PhBlendMode2d::Multiply, hasTexture && d.premultiplied);
   if (hasTexture)
     colorBlock.showPart(d.source, *d.texture);
-  cb.pushFragmentUniformData(
-      1, PhByteArray(reinterpret_cast<const uint8_t *>(&colorBlock),
-                     sizeof(colorBlock)));
+  cb.pushFragmentUniformData(1, bytesOf(colorBlock));
 
   cb.drawIndexed(d.shape->indexCount(), 1,
                  _impl->indices.offset() / sizeof(uint32_t), 0, 0);
@@ -448,9 +479,10 @@ bool PhShapeRenderer2d::prepare(const PhMaterial2d &material,
                                 PhGpuTextureFormat colorFormat,
                                 std::optional<PhGpuSampleCount> sampleCount) {
   const auto make = [&](PhGpuTextureFormat depthStencil) {
-    return pipelineFor(material, layout,
-                       material.requiredBlendMode().value_or(blend),
-                       colorFormat, sampleCount, depthStencil) != nullptr;
+    return pipelineFor(material,
+                       {layout, material.requiredBlendMode().value_or(blend),
+                        colorFormat, samplesOf(sampleCount), depthStencil}) !=
+           nullptr;
   };
   return make(PhGpuTextureFormat::Unknown) &&
          (sampleCount || make(PhVectorRenderer2d::stencilFormat()));
@@ -464,5 +496,6 @@ void PhShapeRenderer2d::dropShader(const std::string &shaderKey) {
   if (auto it = cache.shaders.find(shaderKey); it != cache.shaders.end()) {
     dropped = std::move(it->second);
     cache.shaders.erase(it);
+    ++cache.generation;
   }
 }

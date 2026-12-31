@@ -1,7 +1,6 @@
 #include "render/PhVectorRenderer2d.hpp"
 
 #include "PhEngine.hpp"
-#include "core/PhByteArray.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhLog.hpp"
@@ -124,8 +123,8 @@ struct LayerBlock {
   float dark[4], middle[4], bright[4];
 };
 
-template <typename Block> PhByteArray bytesOf(const Block &block) {
-  return PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block));
+template <typename Block> std::span<const uint8_t> bytesOf(const Block &block) {
+  return {reinterpret_cast<const uint8_t *>(&block), sizeof(block)};
 }
 
 struct Pooled {
@@ -993,9 +992,9 @@ bool PhVectorRenderer2d::Impl::upload(PhGpuDevice &device,
   }
   if (!uploads)
     uploads = device.newUploads();
-  return uploads->add(*corners,
-                      {reinterpret_cast<const uint8_t *>(points.data()),
-                       bytes}) &&
+  return uploads->add(
+             *corners,
+             {reinterpret_cast<const uint8_t *>(points.data()), bytes}) &&
          uploads->send(commands);
 }
 
@@ -1109,9 +1108,8 @@ PhGpuTexture *PhVectorRenderer2d::begin(PhGpuCommandBuffer &commands,
   {
     Shared &all = shared();
     std::lock_guard lock(all.mutex);
-    if (PhGpuDevice *device = PhEngine::instance()
-                                  .getSubsystem<PhGpuServer>()
-                                  .device())
+    if (PhGpuDevice *device =
+            PhEngine::instance().getSubsystem<PhGpuServer>().device())
       stencil = all.stencilOf(*device, onto, samples);
   }
   if (!stencil)

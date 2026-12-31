@@ -19,22 +19,70 @@
 #include <cmath>
 #include <memory>
 #include <span>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
 namespace {
 
-// The shape of a layer that is to be drawn as paths, or none. One in the
-// material of another component is a mesh.
-const PhShapeProvider2d *pathsOf(const PhLayer &node) {
-  auto *shape = node.getEnabledComponent<PhShapeProvider2d>();
-  auto *material = node.getEnabledComponent<PhMaterialProvider2d>();
-  return shape && shape->isPaths() &&
-                 dynamic_cast<const void *>(material) ==
-                     dynamic_cast<const void *>(shape)
-             ? shape
-             : nullptr;
-}
+// The first enabled ones on a layer, and whose they are.
+struct Beside {
+  PhShapeProvider2d *shape = nullptr;
+  PhMaterialProvider2d *material = nullptr;
+  PhTextureProvider2d *texture = nullptr;
+  const PhLayerComponent *shapeOn = nullptr, *materialOn = nullptr;
+
+  // What is to be drawn as paths. One in the material of another component is
+  // a mesh.
+  const PhShapeProvider2d *paths() const {
+    return shape && shapeOn == materialOn && shape->isPaths() ? shape : nullptr;
+  }
+};
+
+// What each component of a layer provides. ⚠️ Remembered: every frame asks
+// several times, and a dynamic_cast to what is not there takes the longest.
+class Providers {
+public:
+  Beside of(const PhLayer &layer) {
+    Beside found;
+    size_t next = 0;
+    for (PhLayerComponent *component : layer.eachComponent()) {
+      if (next == _known.size())
+        _known.emplace_back();
+      Known &known = _known[next++];
+      // Another one may be where one was that is gone.
+      if (const std::type_info &type = typeid(*component);
+          known.component != component || known.type != &type)
+        known = {component, &type, dynamic_cast<PhShapeProvider2d *>(component),
+                 dynamic_cast<PhMaterialProvider2d *>(component),
+                 dynamic_cast<PhTextureProvider2d *>(component)};
+      if (!component->isEnabled())
+        continue;
+      if (known.shape && !found.shape) {
+        found.shape = known.shape;
+        found.shapeOn = component;
+      }
+      if (known.material && !found.material) {
+        found.material = known.material;
+        found.materialOn = component;
+      }
+      if (known.texture && !found.texture)
+        found.texture = known.texture;
+    }
+    _known.resize(next);
+    return found;
+  }
+
+private:
+  struct Known {
+    const PhLayerComponent *component = nullptr;
+    const std::type_info *type = nullptr;
+    PhShapeProvider2d *shape = nullptr;
+    PhMaterialProvider2d *material = nullptr;
+    PhTextureProvider2d *texture = nullptr;
+  };
+  std::vector<Known> _known;
+};
 
 } // namespace
 
@@ -46,10 +94,11 @@ struct PhRendererLayerComponent::Impl {
   PhShapeRenderer2d renderer;
   // One each, so that no shape is sent anew each frame.
   std::vector<std::unique_ptr<PhShapeRenderer2d>> overlayRenderers;
+  Providers providers;
 
   // What there is to draw of a layer, but for where and into what. Without a
   // shape it is nothing.
-  PhShapeDraw2d content(const PhLayer &node);
+  PhShapeDraw2d content(const PhLayer &node, const Beside &beside);
   PhShapeDraw2d overlay(const PhLayer &node,
                         const PhShapeProvider2d::Overlay &over) const;
   PhShapeRenderer2d &overlayRenderer(size_t index);
@@ -101,7 +150,7 @@ void PhRendererLayerComponent::onUpdateContent() {
   auto *node = layer();
   if (!node)
     return;
-  auto *tp = node->getEnabledComponent<PhTextureProvider2d>();
+  auto *tp = _impl->providers.of(*node).texture;
   auto *tex = tp ? tp->providedTexture() : nullptr;
   if (!tex)
     return;
@@ -129,12 +178,13 @@ void PhRendererLayerComponent::onUpdateContent() {
 void PhRendererLayerComponent::upload2d(PhGpuUploads &uploads) {
   auto *node = layer();
   // The plain rect is sent once, whenever that is.
-  auto *sp = node ? node->getEnabledComponent<PhShapeProvider2d>() : nullptr;
-  if (!sp || (sp->isPaths() && pathsOf(*node)))
+  const Beside beside = node ? _impl->providers.of(*node) : Beside{};
+  auto *sp = beside.shape;
+  if (!sp || beside.paths())
     return;
   // Asked first: most stay as they are.
   if (const auto *shape = sp->shape(); shape && !_impl->renderer.has(*shape))
-    _impl->renderer.upload(uploads, _impl->content(*node));
+    _impl->renderer.upload(uploads, _impl->content(*node, beside));
   const auto overlays = sp->overlays();
   for (size_t i = 0; i < overlays.size(); ++i)
     if (auto &renderer = _impl->overlayRenderer(i);
@@ -144,7 +194,7 @@ void PhRendererLayerComponent::upload2d(PhGpuUploads &uploads) {
 bool PhRendererLayerComponent::drawPaths2d(PhVectorCanvas2d &canvas,
                                            const PhMatrix4f &toPixels) {
   auto *node = layer();
-  auto *shape = node ? pathsOf(*node) : nullptr;
+  auto *shape = node ? _impl->providers.of(*node).paths() : nullptr;
   if (!shape)
     return false;
   const PhMatrix4f m = toPixels * node->renderMatrix();
@@ -198,7 +248,8 @@ PhRendererLayerComponent::drawnWithin2d(const PhMatrix4f &toPixels) {
 
 std::vector<std::pair<PhShapeRenderer2d *, PhShapeDraw2d>>
 PhRendererLayerComponent::Impl::all(const PhLayer &node) {
-  auto *sp = node.getEnabledComponent<PhShapeProvider2d>();
+  const Beside beside = providers.of(node);
+  auto *sp = beside.shape;
   const auto overlays =
       sp ? sp->overlays() : std::span<const PhShapeProvider2d::Overlay>{};
   // What lies over what in one of them, and then the next over all of it.
@@ -211,7 +262,7 @@ PhRendererLayerComponent::Impl::all(const PhLayer &node) {
   size_t next = 0;
   for (; next < overlays.size() && overlays[next].under; ++next)
     add(overlayRenderer(next), overlay(node, overlays[next]));
-  add(renderer, content(node));
+  add(renderer, content(node, beside));
   for (; next < overlays.size(); ++next)
     add(overlayRenderer(next), overlay(node, overlays[next]));
   const auto copies =
@@ -271,19 +322,20 @@ PhShapeDraw2d PhRendererLayerComponent::Impl::overlay(
   return draw;
 }
 
-PhShapeDraw2d PhRendererLayerComponent::Impl::content(const PhLayer &node) {
-  auto *tp = node.getEnabledComponent<PhTextureProvider2d>();
+PhShapeDraw2d PhRendererLayerComponent::Impl::content(const PhLayer &node,
+                                                      const Beside &beside) {
+  auto *tp = beside.texture;
 
   // A shape provider with nothing to draw draws nothing -- a text with no font
   // yet, a vector shape with no points. Only a renderer with no provider at all
   // is the plain quad; filling it in for an empty shape put a solid block where
   // the text was going to be.
-  auto *sp = node.getEnabledComponent<PhShapeProvider2d>();
+  auto *sp = beside.shape;
   const PhShape2d *shape = sp ? sp->shape() : &defaultShape;
   if (!shape || shape->empty())
     return {};
 
-  auto *mp = node.getEnabledComponent<PhMaterialProvider2d>();
+  auto *mp = beside.material;
   PhMaterial2d *material =
       (mp && mp->material()) ? mp->material() : &defaultMaterial;
   PhTextureResource *tex = material->textureResource();
