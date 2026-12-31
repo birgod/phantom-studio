@@ -2,9 +2,10 @@
 # the tests, and the plugins tools/ci/plan.py chose, as PH_CI_PLUGINS in the
 # environment ("A;B", empty for none).
 set(CMAKE_BUILD_TYPE Release CACHE STRING "")
-# Windows' runner renders in software (WARP), where compiling the particles'
-# pipelines alone takes over ten seconds: once for each program, not each case.
-if(CMAKE_HOST_WIN32)
+# The larger pipelines take a second or two to compile on macOS' runner, and over
+# ten on Windows', which renders in software (WARP): once for each program, not
+# each case. Linux still has each case in a process of its own.
+if(CMAKE_HOST_WIN32 OR CMAKE_HOST_APPLE)
     set(PH_GPU_TESTS_BY_PROGRAM ON CACHE BOOL "" FORCE)
 endif()
 if(NOT DEFINED ENV{PH_CI_PLUGINS})
