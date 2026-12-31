@@ -267,21 +267,25 @@ void benchComposites(PhGpuDevice &device) {
                          std::format("Counting up {}", frame));
                  });
   for (const int count : {10, 50}) {
-    benchComposite(device, std::format("{} groups move", count), one,
-                   Change::Places, [count](Composite &of) {
-                     for (int i = 0; i < count; ++i) {
-                       auto *group = of.add({400.0f, 300.0f});
-                       auto blend = std::make_shared<PhGroupLayerComponent>();
-                       blend->setBlendMode(
-                           PhGroupLayerComponent::BlendMode::Multiply);
-                       group->addComponent(std::move(blend));
-                       for (int k = 0; k < 3; ++k) {
-                         auto *child = of.add(group, {160.0f, 160.0f});
-                         child->setPosition({float(k - 1) * 100.0f, 0.0f});
-                         child->addComponent(shapeOf(i + k));
+    using Blend = PhGroupLayerComponent::BlendMode;
+    // A blend that reads what is under it takes a picture of that.
+    for (const auto &[kind, blend] :
+         {std::pair("groups", Blend::Normal),
+          std::pair("multiplied groups", Blend::Multiply)})
+      benchComposite(device, std::format("{} {} move", count, kind), one,
+                     Change::Places, [count, blend](Composite &of) {
+                       for (int i = 0; i < count; ++i) {
+                         auto *group = of.add({400.0f, 300.0f});
+                         auto how = std::make_shared<PhGroupLayerComponent>();
+                         how->setBlendMode(blend);
+                         group->addComponent(std::move(how));
+                         for (int k = 0; k < 3; ++k) {
+                           auto *child = of.add(group, {160.0f, 160.0f});
+                           child->setPosition({float(k - 1) * 100.0f, 0.0f});
+                           child->addComponent(shapeOf(i + k));
+                         }
                        }
-                     }
-                   });
+                     });
     benchComposite(device, std::format("{} blurs move", count), one,
                    Change::Places, finished(count, [] {
                      auto blur = std::make_shared<PhBlurLayerComponent>();
