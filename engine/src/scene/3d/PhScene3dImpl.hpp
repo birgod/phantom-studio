@@ -25,6 +25,7 @@
 #include "render/PhViewPasses.hpp"
 #include "scene/3d/PhDrawList3d.hpp"
 #include "scene/3d/PhEditorOverlayRenderer.hpp"
+#include "scene/3d/PhMeshBends3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhScenePointers3d.hpp"
 #include "scene/3d/PhSceneWalks3d.hpp"
@@ -148,6 +149,7 @@ struct PhScene3d::Impl {
   std::unique_ptr<PhNode3d> rootNode;
   PhSceneWalks3d::Roster roster;
   PhDrawList3d drawList;
+  PhMeshBends3d meshBends;
   // Watched: deleting the camera's node by any path leaves this null rather
   // than pointing at freed memory.
   PhRef<PhCameraComponent3d> runtimeCamera;

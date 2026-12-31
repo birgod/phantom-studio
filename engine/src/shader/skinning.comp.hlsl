@@ -19,14 +19,14 @@ cbuffer Params : register(b0, space2)
     uint vertexCount;
     uint method; // 0 linear, 1 dual quaternion
     uint jointCount;
-    uint unused;
+    uint firstJoint; // of all that the buffer has
 };
 
 static const uint kJointStride = 144;
 
 float4 column(uint joint, uint offset)
 {
-    return asfloat(joints.Load4(joint * kJointStride + offset));
+    return asfloat(joints.Load4((firstJoint + joint) * kJointStride + offset));
 }
 
 float4x4 jointMatrix(uint joint)

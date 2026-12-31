@@ -2,8 +2,11 @@
 
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
+#include "scene/3d/PhMeshBends3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhSkinComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
@@ -21,7 +24,30 @@ struct PhMorphTargetsComponent3d::Impl {
   bool current = false;
   PhStatus status;
   void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
+  void show(std::shared_ptr<PhMesh3d> mesh, const PhNode3d &on);
 };
+
+// To be drawn. The first time all of it is made; then only its vertices are
+// sent, with what the skins do.
+void PhMorphTargetsComponent3d::Impl::show(std::shared_ptr<PhMesh3d> mesh,
+                                           const PhNode3d &on) {
+  if (!morphed) {
+    morphed = std::make_shared<PhMesh3dResource>();
+    morphed->setGpuWritable(true);
+  }
+  // Drawn as the skin bends it, it needs nothing on the GPU itself.
+  if (const auto *skin = on.getEnabledComponent<PhSkinComponent3d>();
+      skin && skin->gpuSkinnedMesh())
+    return morphed->setMesh(std::move(mesh));
+  const auto *scene = dynamic_cast<const PhScene3d *>(on.scene());
+  if (scene && morphed->moveVertices(mesh) &&
+      scene->meshBends().upload(morphed->view(), {mesh->vertexData().data(),
+                                                  mesh->vertexData().size()}))
+    return;
+  morphed->setMesh(std::move(mesh));
+  // Uploaded here, outside any render pass, rather than at the first draw.
+  morphed->prepareGpuResources();
+}
 
 PhMorphTargetsComponent3d::PhMorphTargetsComponent3d()
     : _impl(std::make_unique<Impl>()) {
@@ -154,11 +180,7 @@ void PhMorphTargetsComponent3d::morph() {
   // A skin bends this copy: it keeps the influences.
   mesh->setInfluences(source->influences());
   mesh->setSecondTexCoords(source->secondTexCoords());
-  if (!impl.morphed)
-    impl.morphed = std::make_shared<PhMesh3dResource>();
-  impl.morphed->setMesh(std::move(mesh));
-  // Uploaded here, outside any render pass, rather than at the first draw.
-  impl.morphed->prepareGpuResources();
+  impl.show(std::move(mesh), *node());
   impl.moved = true;
   impl.report(PhDiagnostic::ok(
       std::format("{} of {} targets moving it.", active, targets.size())));

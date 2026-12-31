@@ -392,6 +392,8 @@ PhAudioListenerComponent3d *PhScene3d::audioListener() const {
   return nullptr;
 }
 
+PhMeshBends3d &PhScene3d::meshBends() const { return _impl->meshBends; }
+
 void PhScene3d::updateContent() {
   // First: everything below reads the tracker at this frame's time.
   if (hasPlate()) {
@@ -427,6 +429,7 @@ void PhScene3d::updateContent() {
     if (step.isLate)
       step.component->lateUpdateContent();
   });
+  _impl->meshBends.send();
 }
 
 bool PhScene3d::saveToFile(const std::string &path) const {

@@ -73,8 +73,8 @@ public:
     // PhMesh3d::secondTexCoords; null where the mesh has none.
     PhGpuBuffer *secondTexCoordBuffer() const;
     bool isGpuReady() const;
-    // A compute shader may write its vertices, over those that are there
-    // (setGpuWritable). mesh() does not have them.
+    // Its vertices may be written over in place, by a compute shader of which
+    // mesh() does not know, too (setGpuWritable).
     bool isGpuWritten() const;
 
     // Triangles the GPU made, which alone knows how many: `arguments` say it
@@ -147,6 +147,11 @@ public:
   // Replace the geometry: a new one, with buffers of its own; one already in a
   // View stays as it was until its last holder lets it go.
   void setMesh(std::shared_ptr<PhMesh3d> mesh);
+  // The same triangles with their vertices elsewhere, as often as every step:
+  // the buffers stay, and the caller sends `mesh`'s vertices into
+  // vertexBuffer(). Of one that is setGpuWritable. False, and nothing changed,
+  // while it has no buffers or they are not of that size: setMesh then.
+  bool moveVertices(std::shared_ptr<PhMesh3d> mesh);
   // The geometry now (never null).
   std::shared_ptr<PhMesh3d> mesh() const;
   // Geometry as the container this mesh belongs to read it from its file
@@ -195,9 +200,10 @@ public:
   const PhAABB &localBounds() const;
   void setLocalBounds(const PhAABB &bounds);
 
-  // Its vertex buffer is written by a compute shader too (GPU skinning). Set
-  // before the GPU buffers are made. ⚠️ Whoever writes it says so each time
-  // (incrementVersion), or what is kept of the mesh stays as it was: shadows.
+  // Its vertex buffer is written to again: by a compute shader (GPU skinning)
+  // or by moveVertices. Set before the GPU buffers are made. ⚠️ Whoever writes
+  // it says so each time (incrementVersion), or what is kept of the mesh stays
+  // as it was: shadows.
   void setGpuWritable(bool writable);
 
   // GPU resources

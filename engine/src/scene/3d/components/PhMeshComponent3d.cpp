@@ -3,7 +3,9 @@
 #include "math/PhAABB.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
+#include "scene/3d/PhMeshBends3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhMeshCopiesComponent3d.hpp"
 #include "scene/3d/components/PhMeshModifierComponents3d.hpp"
 #include "scene/3d/components/PhMeshRebuildComponents3d.hpp"
@@ -184,6 +186,9 @@ PhMesh3dResource *PhMeshComponent3d::renderMesh() const {
   if (auto *owner = node(); owner && mayChange(*owner)) {
     if (PhMeshPartsComponent3d::takes(*owner))
       return nullptr;
+    // Whoever asks has the GPU read it.
+    if (const auto *scene = dynamic_cast<const PhScene3d *>(owner->scene()))
+      scene->meshBends().send();
     if (PhMesh3dResource *made = PhMeshModifierComponent3d::resultOn(*owner))
       return made;
     if (auto *body = owner->getComponent<PhDeformableComponent3d>();

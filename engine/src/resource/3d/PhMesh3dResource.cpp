@@ -34,7 +34,7 @@ struct PhMesh3dResource::Geometry {
   std::mutex gpuMutex;
   std::shared_ptr<PhGpuBuffer> vertexBuffer;
   PhMeshVertexLayout vertexLayout = PhMeshVertexLayout::Full;
-  std::unique_ptr<PhGpuBuffer> indexBuffer;
+  std::shared_ptr<PhGpuBuffer> indexBuffer;
   std::shared_ptr<PhGpuBuffer> secondTexCoordBuffer;
   std::atomic<bool> gpuReady{false};
 
@@ -578,6 +578,29 @@ PhMesh3dResource::subMeshes() const {
 
 const PhAABB &PhMesh3dResource::localBounds() const {
   return _impl->bounds ? *_impl->bounds : _impl->current->mesh->localBounds();
+}
+
+bool PhMesh3dResource::moveVertices(std::shared_ptr<PhMesh3d> mesh) {
+  const std::shared_ptr<Geometry> before = _impl->geometry();
+  if (!mesh || !before->gpuWritable || !before->gpuReady ||
+      !before->vertexBuffer ||
+      before->vertexBuffer->size() != mesh->vertexData().size() ||
+      before->mesh->indexCount() != mesh->indexCount())
+    return false;
+  auto next = std::make_shared<Geometry>();
+  next->mesh = std::move(mesh);
+  next->gpuWritable = true;
+  next->vertexBuffer = before->vertexBuffer;
+  next->vertexLayout = before->vertexLayout;
+  next->indexBuffer = before->indexBuffer;
+  next->secondTexCoordBuffer = before->secondTexCoordBuffer;
+  next->gpuReady = true;
+  {
+    const std::lock_guard lock(_impl->mutex);
+    _impl->current = std::move(next);
+  }
+  incrementVersion();
+  return true;
 }
 
 void PhMesh3dResource::setLocalBounds(const PhAABB &bounds) {

@@ -1,6 +1,7 @@
 #include <PhEngine.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
+#include <gpu/PhGpuBuffer.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
@@ -14,11 +15,14 @@
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshModifierComponents3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhMorphTargetsComponent3d.hpp>
 #include <scene/3d/components/PhParticleComponent3d.hpp>
 #include <scene/3d/components/PhSkinComponent3d.hpp>
 
+#include <cstring>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -170,6 +174,122 @@ TEST_F(PhSkinnedMeshRender, WhatTheBonesBendIsWhatIsDrawn) {
   EXPECT_GT(std::abs(after.column - before.column), 5.0f)
       << "before " << before.column << ", after " << after.column;
   EXPECT_NEAR(after.count, before.count, before.count / 4);
+}
+
+// What the GPU has of a mesh, against what the CPU makes of it.
+void expectOnGpu(const PhMesh3dResource &drawn, const PhMesh3d &wanted) {
+  std::vector<uint8_t> bytes;
+  ASSERT_TRUE(drawn.vertexBuffer()->read(bytes));
+  ASSERT_EQ(bytes.size(), wanted.vertexData().size());
+  std::vector<PhMesh3d::Vertex> there(wanted.vertexCount());
+  std::memcpy(there.data(), bytes.data(), bytes.size());
+  for (uint32_t i = 0; i < wanted.vertexCount(); ++i)
+    for (int k = 0; k < 3; ++k)
+      ASSERT_NEAR(there[i].position[k], wanted.vertices()[i].position[k], 1e-4f)
+          << "vertex " << i;
+}
+
+// They are all sent together, and each goes by its own joints; with a blend
+// shape under it, by where that has it now.
+TEST_F(PhSkinnedMeshRender, EachIsBentByItsOwnBones) {
+  SceneFixture fixture;
+  struct Figure {
+    PhNode3d *bone = nullptr;
+    std::shared_ptr<PhSkinComponent3d> skin;
+    std::shared_ptr<PhMorphTargetsComponent3d> shapes;
+  };
+  std::vector<Figure> figures;
+  for (int i = 0; i < 3; ++i) {
+    auto *model =
+        fixture.scene.rootNode()->createChild("Model" + std::to_string(i));
+    Figure figure;
+    figure.bone = model->createChild("Bone");
+    auto mesh = square(true);
+    PhMesh3d::MorphTarget up;
+    up.name = "Up";
+    up.positions.assign(4, PhVector3f(0.0f, 1.0f, 0.0f));
+    mesh->mesh()->setMorphTargets({up});
+    auto *on = fixture.drawn(model, "Mesh", mesh, true);
+    figure.shapes = std::make_shared<PhMorphTargetsComponent3d>();
+    on->addComponent(figure.shapes);
+    auto skin = std::make_shared<PhSkin3dResource>();
+    skin->setJoints({{"Bone", PhMatrix4f::Identity()}});
+    figure.skin = std::make_shared<PhSkinComponent3d>();
+    figure.skin->setSkin(PhRef<PhSkin3dResource>(skin));
+    figure.skin->setSkeleton(PhRef<PhNode3d>(model));
+    on->addComponent(figure.skin);
+    figures.push_back(figure);
+  }
+  const auto step = [&](float t) {
+    for (size_t i = 0; i < figures.size(); ++i) {
+      figures[i].bone->transform().setPosition({t * float(i + 1), t, 0.0f});
+      figures[i].shapes->setWeight("Up", 0.1 * t * double(i));
+    }
+    std::lock_guard lock(PhGpuServer::renderMutex());
+    fixture.scene.updateContent();
+  };
+  step(1.0f);
+  if (!figures[0].skin->gpuSkinnedMesh())
+    GTEST_SKIP() << "nothing bends on the GPU here";
+  std::vector<PhGpuBuffer *> buffers;
+  for (const Figure &figure : figures)
+    buffers.push_back(figure.skin->gpuSkinnedMesh()->vertexBuffer());
+  for (const float t : {1.0f, 2.0f, 3.0f}) {
+    step(t);
+    for (size_t i = 0; i < figures.size(); ++i) {
+      const PhMesh3dResource *drawn = figures[i].skin->gpuSkinnedMesh();
+      ASSERT_NE(drawn, nullptr);
+      // The one it had, however the shape moves.
+      EXPECT_EQ(drawn->vertexBuffer(), buffers[i]);
+      const auto wanted = figures[i].skin->skinnedMesh()->mesh();
+      ASSERT_NEAR(wanted->vertices()[0].position.x(), t * float(i + 1) - 0.5f,
+                  1e-4f);
+      ASSERT_NEAR(wanted->vertices()[0].position.y(), t + 0.1f * t * float(i),
+                  1e-4f);
+      expectOnGpu(*drawn, *wanted);
+    }
+  }
+}
+
+// Without a skin the blend shapes are what is drawn: only the vertices are
+// sent again.
+TEST_F(PhSkinnedMeshRender, ABlendShapeKeepsItsBuffers) {
+  SceneFixture fixture;
+  auto mesh = square(false);
+  PhMesh3d::MorphTarget up;
+  up.name = "Up";
+  up.positions.assign(4, PhVector3f(0.0f, 1.0f, 0.0f));
+  mesh->mesh()->setMorphTargets({up});
+  auto *on = fixture.drawn(fixture.scene.rootNode(), "Mesh", mesh, true);
+  auto shapes = std::make_shared<PhMorphTargetsComponent3d>();
+  on->addComponent(shapes);
+  const auto step = [&](double weight) {
+    shapes->setWeight("Up", weight);
+    std::lock_guard lock(PhGpuServer::renderMutex());
+    fixture.scene.updateContent();
+  };
+  step(0.5);
+  const PhMesh3dResource *drawn = shapes->morphedMesh();
+  ASSERT_NE(drawn, nullptr);
+  if (!drawn->vertexBuffer())
+    GTEST_SKIP() << "no GPU";
+  PhGpuBuffer *const vertices = drawn->vertexBuffer();
+  PhGpuBuffer *const indices = drawn->indexBuffer();
+  for (const double weight : {0.25, 1.0, 0.75}) {
+    const uint64_t version = drawn->version();
+    step(weight);
+    EXPECT_EQ(drawn->vertexBuffer(), vertices);
+    EXPECT_EQ(drawn->indexBuffer(), indices);
+    EXPECT_NE(drawn->version(), version);
+    EXPECT_NEAR(drawn->mesh()->vertices()[0].position.y(), weight, 1e-5);
+    expectOnGpu(*drawn, *drawn->mesh());
+  }
+  // As it rests, and moved again.
+  step(0.0);
+  EXPECT_EQ(shapes->morphedMesh(), nullptr);
+  step(0.5);
+  ASSERT_EQ(shapes->morphedMesh(), drawn);
+  expectOnGpu(*drawn, *drawn->mesh());
 }
 
 // The vertices the bones bend are on the GPU alone: so are the particles they

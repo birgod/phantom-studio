@@ -40,6 +40,7 @@ class PhPanoramicCameraComponent3d;
 class PhRenderTextureResource;
 class PhPostProcessChain;
 class PhGpuTexture;
+class PhMeshBends3d;
 class PhMeshRenderBatch3d;
 
 enum class PhScene3dRenderMode {
@@ -100,6 +101,9 @@ public:
   // the environment follows and for the same reason. Every sound that plays
   // asks for it in every step.
   PhAudioListenerComponent3d *audioListener() const;
+
+  // What the skins and blend shapes of a step still are to have the GPU do.
+  PhMeshBends3d &meshBends() const;
 
   PhNode3d *rootNode();
   const PhNode3d *rootNode() const;

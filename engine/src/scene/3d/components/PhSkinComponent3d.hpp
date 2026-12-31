@@ -71,7 +71,8 @@ public:
   // when bent on the CPU.
   PhMesh3dResource *gpuSkinnedMesh() const;
   // Brings the deformed mesh up to where the joints are. Done by the scene,
-  // in the late content pass.
+  // in the late content pass; what the GPU does of it is sent with the others'
+  // (PhMeshBends3d).
   void deform();
   void lateUpdateContent() override { deform(); }
 

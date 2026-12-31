@@ -2,27 +2,24 @@
 
 #include "PhEngine.hpp"
 #include "gpu/PhGpuBuffer.hpp"
-#include "gpu/PhGpuCommandBuffer.hpp"
-#include "gpu/PhGpuComputePipeline.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhSkin3dResource.hpp"
+#include "scene/3d/PhMeshBends3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
-#include <array>
-#include <cstring>
-#include <mutex>
+#include <algorithm>
+#include <bit>
+#include <span>
 #include <vector>
 
 namespace {
-
-static_assert(sizeof(PhMesh3d::Vertex) == 48,
-              "skinning.comp.hlsl reads vertices 48 bytes apart");
 
 // A joint's matrix taken apart into a turn and a move (a unit dual
 // quaternion) and what is left, its scale.
@@ -134,63 +131,34 @@ std::shared_ptr<PhMesh3d> bendOnCpu(const PhMesh3d &source,
   return mesh;
 }
 
-// The skinning shader, made once per device; null where it cannot be (no
-// compute on the device, the shader missing). Dropped when the device is torn
-// down, while it can still destroy it.
-PhGpuComputePipeline *skinningPipeline(PhGpuServer &server,
-                                       PhGpuDevice &device) {
-  struct Cache {
-    std::mutex mutex;
-    void *madeOn = nullptr;
-    PhGpuServer *teardownServer = nullptr;
-    std::unique_ptr<PhGpuComputePipeline> pipeline;
-    bool failed = false;
-  };
-  static Cache cache;
-  std::lock_guard lock(cache.mutex);
-  if (cache.teardownServer != &server) {
-    cache.teardownServer = &server;
-    server.addDeviceTeardownHandler([] {
-      std::lock_guard lock(cache.mutex);
-      cache.pipeline.reset();
-      cache.madeOn = nullptr;
-      cache.teardownServer = nullptr;
-      cache.failed = false;
-    });
-  }
-  if (cache.madeOn != device.nativeDevice()) {
-    cache.madeOn = device.nativeDevice();
-    cache.pipeline.reset();
-    cache.failed = false;
-  }
-  if (!cache.pipeline && !cache.failed) {
-    cache.pipeline = device.newComputePipeline();
-    PhGpuComputePipeline::Desc desc;
-    desc.path = "exe://shader/skinning.comp.spv";
-    desc.readOnlyStorageBuffers = 3;
-    desc.readWriteStorageBuffers = 1;
-    desc.uniformBuffers = 1;
-    desc.threadsX = 64;
-    if (!cache.pipeline || !cache.pipeline->create(desc)) {
-      cache.pipeline.reset();
-      cache.failed = true;
-    }
-  }
-  return cache.pipeline.get();
-}
-
-std::unique_ptr<PhGpuBuffer> storageBuffer(PhGpuDevice &device,
-                                           const PhByteArray &data,
-                                           PhGpuBufferUsage usage) {
-  auto buffer = device.newBuffer();
+// Room on the GPU for what a shader reads.
+std::shared_ptr<PhGpuBuffer> storageBuffer(PhGpuDevice &device, size_t size) {
+  std::shared_ptr<PhGpuBuffer> buffer = device.newBuffer();
   if (!buffer)
     return nullptr;
   buffer->setType(PhGpuBufferType::Storage);
-  buffer->setUsage(usage);
-  buffer->setSize(static_cast<uint32_t>(data.size()));
-  if (!buffer->create() || !buffer->update(data))
-    return nullptr;
-  return buffer;
+  buffer->setUsage(PhGpuBufferUsage::Static);
+  buffer->setSize(static_cast<uint32_t>(size));
+  return buffer->create() ? buffer : nullptr;
+}
+
+template <typename T>
+std::span<const uint8_t> bytesOf(const T *data, size_t n) {
+  return {reinterpret_cast<const uint8_t *>(data), n * sizeof(T)};
+}
+std::span<const uint8_t> verticesOf(const PhMesh3d &mesh) {
+  return bytesOf(mesh.vertexData().data(), mesh.vertexData().size());
+}
+
+PhMeshBends3d::Joint jointOf(const Eigen::Matrix4f &m) {
+  const Dual d = dualOf(m);
+  PhMeshBends3d::Joint joint{};
+  std::copy_n(m.data(), 16, joint.matrix);
+  std::copy_n(d.real.coeffs().data(), 4, joint.real);
+  std::copy_n(d.dual.coeffs().data(), 4, joint.dual);
+  for (int c = 0; c < 3; ++c)
+    std::copy_n(d.scale.col(c).data(), 3, joint.scale + c * 4);
+  return joint;
 }
 
 } // namespace
@@ -213,14 +181,14 @@ struct PhSkinComponent3d::Impl {
   std::shared_ptr<PhMesh3dResource> skinned;
   bool cpuCurrent = false;
 
-  // The GPU path: the drawn mesh, whose vertices the dispatch writes, and
-  // what it reads -- the source's vertices and influences (uploaded when the
-  // source changes) and the joints (each bend).
+  // The GPU path: the drawn mesh, whose vertices the shader writes, and what
+  // that reads -- the influences of the mesh it was bound with, and its
+  // vertices as the blend shapes have them (sent again when those move them).
   struct Gpu {
     std::shared_ptr<PhMesh3dResource> mesh;
-    std::unique_ptr<PhGpuBuffer> vertices, influences, joints;
+    std::shared_ptr<PhGpuBuffer> vertices, influences;
+    std::shared_ptr<const PhMesh3d> madeOf; // before the blend shapes
     std::shared_ptr<const PhMesh3d> uploaded;
-    size_t jointCount = 0;
     bool current = false;
   } gpuState;
   PhStatus status;
@@ -231,22 +199,20 @@ struct PhSkinComponent3d::Impl {
     source.reset();
     report(std::move(why));
   }
-  bool bendOnGpu();
+  bool bendOnGpu(PhMeshBends3d &bends,
+                 const std::shared_ptr<const PhMesh3d> &bound);
 };
 
-bool PhSkinComponent3d::Impl::bendOnGpu() {
+bool PhSkinComponent3d::Impl::bendOnGpu(
+    PhMeshBends3d &bends, const std::shared_ptr<const PhMesh3d> &bound) {
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
   PhGpuDevice *device = server ? server->device() : nullptr;
-  PhGpuComputePipeline *pipeline =
-      device ? skinningPipeline(*server, *device) : nullptr;
-  if (!pipeline)
-    return false;
   const uint32_t count = source->vertexCount();
-  if (count == 0)
+  if (!device || count == 0)
     return false;
 
   Gpu &g = gpuState;
-  if (g.uploaded != source || !g.mesh) {
+  if (g.madeOf != bound || !g.mesh || g.mesh->mesh()->vertexCount() != count) {
     g = {};
     auto mesh = std::make_shared<PhMesh3dResource>();
     mesh->setGpuWritable(true);
@@ -259,82 +225,35 @@ bool PhSkinComponent3d::Impl::bendOnGpu() {
                        (uint32_t(influence.joints[1]) << 16));
       packed.push_back(influence.joints[2] |
                        (uint32_t(influence.joints[3]) << 16));
-      for (int k = 0; k < 4; ++k) {
-        uint32_t bits;
-        const float weight = influence.weights[k];
-        std::memcpy(&bits, &weight, sizeof bits);
-        packed.push_back(bits);
-      }
+      for (int k = 0; k < 4; ++k)
+        packed.push_back(std::bit_cast<uint32_t>(influence.weights[k]));
     }
-    g.vertices =
-        storageBuffer(*device, source->vertexData(), PhGpuBufferUsage::Static);
-    g.influences = storageBuffer(
-        *device,
-        PhByteArray(reinterpret_cast<const uint8_t *>(packed.data()),
-                    packed.size() * sizeof(uint32_t)),
-        PhGpuBufferUsage::Static);
-    if (!mesh->vertexBuffer() || !g.vertices || !g.influences) {
+    const auto influences = bytesOf(packed.data(), packed.size());
+    g.vertices = storageBuffer(*device, source->vertexData().size());
+    g.influences = storageBuffer(*device, influences.size());
+    if (!mesh->vertexBuffer() || !g.vertices || !g.influences ||
+        !bends.upload(g.influences, influences)) {
       g = {};
       return false;
     }
     g.mesh = std::move(mesh);
+    g.madeOf = bound;
+  }
+  if (g.uploaded != source) {
+    if (!bends.upload(g.vertices, verticesOf(*source)))
+      return false;
     g.uploaded = source;
   }
 
-  // The joints: matrix, dual quaternion and scale, 144 bytes each.
-  std::vector<float> records;
-  records.reserve(palette.size() * 36);
-  for (const Eigen::Matrix4f &m : palette) {
-    records.insert(records.end(), m.data(), m.data() + 16);
-    const Dual d = dualOf(m);
-    records.insert(records.end(), d.real.coeffs().data(),
-                   d.real.coeffs().data() + 4);
-    records.insert(records.end(), d.dual.coeffs().data(),
-                   d.dual.coeffs().data() + 4);
-    for (int c = 0; c < 3; ++c) {
-      records.insert(records.end(), d.scale.col(c).data(),
-                     d.scale.col(c).data() + 3);
-      records.push_back(0.0f);
-    }
-  }
-  const PhByteArray jointBytes(
-      reinterpret_cast<const uint8_t *>(records.data()),
-      records.size() * sizeof(float));
-  if (!g.joints || g.jointCount != palette.size()) {
-    g.joints = storageBuffer(*device, jointBytes, PhGpuBufferUsage::Stream);
-    g.jointCount = palette.size();
-  } else if (!g.joints->update(jointBytes)) {
-    g.joints.reset();
-  }
-  if (!g.joints)
+  std::vector<PhMeshBends3d::Joint> joints(palette.size());
+  std::ranges::transform(palette, joints.begin(), jointOf);
+  if (!bends.bend({.vertices = g.vertices,
+                   .influences = g.influences,
+                   .into = g.mesh->view(),
+                   .vertexCount = count,
+                   .byDualQuaternions = method == PhSkinMethod::DualQuaternion},
+                  joints))
     return false;
-
-  // One dispatch. ⚠️ Not locked here: the content phase already runs under the
-  // render lock (PhSceneRuntime takes it around updateContent), and the lock is
-  // not recursive -- taking it again froze every scene with a skin on open.
-  {
-    auto commands = device->acquireCommandBuffer();
-    PhGpuBuffer *written = g.mesh->vertexBuffer();
-    if (!commands || !written)
-      return false;
-    PhGpuBuffer *const out[] = {written};
-    if (!commands->beginComputePass(out))
-      return false;
-    commands->bindComputePipeline(*pipeline);
-    PhGpuBuffer *const read[] = {g.vertices.get(), g.influences.get(),
-                                 g.joints.get()};
-    commands->bindComputeStorageBuffers(0, read);
-    const uint32_t params[4] = {
-        count, method == PhSkinMethod::DualQuaternion ? 1u : 0u,
-        static_cast<uint32_t>(palette.size()), 0u};
-    commands->pushComputeUniformData(
-        0,
-        PhByteArray(reinterpret_cast<const uint8_t *>(params), sizeof params));
-    commands->dispatch((count + 63) / 64);
-    commands->endComputePass();
-    if (!commands->submit(false))
-      return false;
-  }
 
   // Where the bent mesh can be, for what culls and fits shadows without
   // reading it back: the source's bounds as each joint carries them -- every
@@ -415,7 +334,8 @@ void PhSkinComponent3d::deform() {
     return impl.fail(
         PhDiagnostic::error("No mesh to bend: add a Mesh beside it."));
   // Blend shapes first: they are offsets of the mesh as it was bound.
-  std::shared_ptr<const PhMesh3d> source = resource->mesh();
+  const std::shared_ptr<const PhMesh3d> bound = resource->mesh();
+  std::shared_ptr<const PhMesh3d> source = bound;
   if (auto *morphs = owner->getComponent<PhMorphTargetsComponent3d>();
       morphs && morphs->isEnabled()) {
     morphs->morph();
@@ -458,7 +378,16 @@ void PhSkinComponent3d::deform() {
 
   // On the GPU where there is one; else here, uploaded now -- outside any
   // render pass, rather than at the first draw.
-  const bool onGpu = impl.gpu && impl.bendOnGpu();
+  bool onGpu = false;
+  if (impl.gpu) {
+    if (const auto *scene = dynamic_cast<const PhScene3d *>(owner->scene())) {
+      onGpu = impl.bendOnGpu(scene->meshBends(), bound);
+    } else {
+      PhMeshBends3d own;
+      onGpu = impl.bendOnGpu(own, bound);
+      own.send();
+    }
+  }
   if (!onGpu) {
     if (!impl.skinned)
       impl.skinned = std::make_shared<PhMesh3dResource>();
