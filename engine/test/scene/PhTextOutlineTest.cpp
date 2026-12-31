@@ -79,6 +79,34 @@ protected:
       left = std::min(left, shape.vertices[i]);
     return left * text->contentSize().x();
   }
+  // How large the area is that its triangles cover, in pixels, and where that
+  // begins and ends.
+  struct Covers {
+    float area = 0.0f, left = 1e9f, right = -1e9f, bottom = 1e9f, top = -1e9f;
+  };
+  Covers coveredBy(const PhShape2d &shape) const {
+    const size_t stride = shape.floatsPerVertex();
+    const auto at = [&](uint32_t index) {
+      return PhVector2f(
+          shape.vertices[index * stride] * text->contentSize().x(),
+          shape.vertices[index * stride + 1] * text->contentSize().y());
+    };
+    Covers covers;
+    for (size_t i = 0; i + 2 < shape.indices.size(); i += 3) {
+      const PhVector2f a = at(shape.indices[i]), b = at(shape.indices[i + 1]),
+                       c = at(shape.indices[i + 2]);
+      covers.area += std::abs((b.x() - a.x()) * (c.y() - a.y()) -
+                              (b.y() - a.y()) * (c.x() - a.x())) *
+                     0.5f;
+      for (const PhVector2f &p : {a, b, c}) {
+        covers.left = std::min(covers.left, p.x());
+        covers.right = std::max(covers.right, p.x());
+        covers.bottom = std::min(covers.bottom, p.y());
+        covers.top = std::max(covers.top, p.y());
+      }
+    }
+    return covers;
+  }
   static PhColor colorOf(const Text::Overlay &overlay) {
     const auto *solid =
         dynamic_cast<const PhTextMaterial2d *>(overlay.material);
@@ -220,6 +248,173 @@ TEST_F(PhTextOutlineTest, IsDrawnOnWithTheLetters) {
   }
 }
 
+TEST_F(PhTextOutlineTest, IsMovedAside) {
+  using Style = Outline::Style;
+  text->setText("I"); // which is a rectangle
+  auto one = around(0.0f, kRed);
+  one->setOffset({20.0f, -10.0f});
+  EXPECT_TRUE(drawn().empty());
+  one->setStyle(Style::Shadow);
+  auto all = drawn();
+  ASSERT_EQ(all.size(), 1u);
+  EXPECT_TRUE(all[0].under);
+  const Covers letter = coveredBy(*text->shape());
+  const float width = letter.right - letter.left,
+              height = letter.top - letter.bottom;
+  ASSERT_NEAR(letter.area, width * height, 0.1f);
+  Covers is = coveredBy(*all[0].shape);
+  EXPECT_NEAR(is.left, letter.left + 20.0f, 0.01f);
+  EXPECT_NEAR(is.top, letter.top - 10.0f, 0.01f);
+  EXPECT_NEAR(is.area, letter.area, 0.1f);
+  EXPECT_NEAR(text->shownBeyond(), std::hypot(20.0f, 10.0f), 1e-3f);
+
+  // All the way from the letter to there, and nothing of it twice.
+  one->setStyle(Style::Extrusion);
+  for (const PhVector2f &by :
+       {PhVector2f(20.0f, -10.0f), PhVector2f(-30.0f, -5.0f),
+        PhVector2f(0.0f, 12.0f), PhVector2f(0.0f, 0.0f)}) {
+    SCOPED_TRACE(by.x());
+    one->setOffset(by);
+    is = coveredBy(*drawn()[0].shape);
+    EXPECT_NEAR(is.left, letter.left + std::min(by.x(), 0.0f), 0.01f);
+    EXPECT_NEAR(is.right, letter.right + std::max(by.x(), 0.0f), 0.01f);
+    EXPECT_NEAR(is.bottom, letter.bottom + std::min(by.y(), 0.0f), 0.01f);
+    EXPECT_NEAR(is.top, letter.top + std::max(by.y(), 0.0f), 0.01f);
+    EXPECT_NEAR(is.area,
+                letter.area + std::abs(by.x()) * height +
+                    std::abs(by.y()) * width,
+                0.2f);
+  }
+
+  // As a line it is as hollow as it is where it is not moved.
+  one->setStyle(Style::Line);
+  one->setLineWidth(4.0f);
+  one->setLineJoin(Outline::Join::Miter);
+  const float line = coveredBy(*drawn()[0].shape).area;
+  EXPECT_NEAR(line, 8.0f * (width + height), 0.3f);
+  one->setOffset({20.0f, 0.0f});
+  is = coveredBy(*drawn()[0].shape);
+  EXPECT_NEAR(is.area, line, 0.1f);
+  EXPECT_NEAR(is.left, letter.left + 18.0f, 0.02f);
+  one->setStyle(Style::Shadow);
+  EXPECT_NEAR(coveredBy(*drawn()[0].shape).area,
+              (width + 4.0f) * (height + 4.0f), 0.3f);
+}
+
+// A hole that is narrower than it goes is not there any more, and what is
+// between two parts of a letter is filled only where one goes over it.
+TEST_F(PhTextOutlineTest, AnExtrusionGoesOverAllOfALetter) {
+  text->setText("O");
+  auto one = around(0.0f, kRed);
+  one->setStyle(Outline::Style::Extrusion);
+  const Covers letter = [&] {
+    drawn();
+    return coveredBy(*text->shape());
+  }();
+  const float width = letter.right - letter.left;
+  one->setOffset({width, 0.0f});
+  const Covers is = coveredBy(*drawn()[0].shape);
+  EXPECT_NEAR(is.right, letter.right + width, 0.01f);
+  // The letter with no hole, moved over a way as long as it is wide.
+  EXPECT_GT(is.area, width * (letter.top - letter.bottom) * 1.7f);
+  EXPECT_LT(is.area, width * (letter.top - letter.bottom) * 1.85f);
+}
+
+// The light does not turn with a letter.
+TEST_F(PhTextOutlineTest, StaysOnItsSideOfALetterThatTurns) {
+  text->setText("I");
+  auto one = around(0.0f, kRed);
+  one->setOffset({40.0f, 0.0f});
+  auto animator = animate();
+  for (const auto style : {Outline::Style::Shadow, Outline::Style::Extrusion}) {
+    one->setStyle(style);
+    const bool isShadow = style == Outline::Style::Shadow;
+    for (const float turn : {0.0f, 30.0f, 90.0f, 180.0f}) {
+      SCOPED_TRACE(turn);
+      animator->setRotation(turn);
+      animator->setScale({1.0f, 1.0f});
+      const auto all = drawn();
+      ASSERT_EQ(all.size(), 1u);
+      const Covers letter = coveredBy(*text->shape());
+      Covers is = coveredBy(*all[0].shape);
+      EXPECT_NEAR(is.right, letter.right + 40.0f, 0.05f);
+      EXPECT_NEAR(is.left, letter.left + (isShadow ? 40.0f : 0.0f), 0.05f);
+      EXPECT_NEAR(is.top, letter.top, 0.05f);
+      // As far as goes with how large it is.
+      animator->setScale({0.5f, 0.5f});
+      is = coveredBy(*drawn()[0].shape);
+      EXPECT_NEAR(is.right, coveredBy(*text->shape()).right + 20.0f, 0.05f);
+      animator->setScale({0.0f, 0.0f});
+      if (const auto none = drawn(); !none.empty())
+        EXPECT_NEAR(coveredBy(*none[0].shape).area, 0.0f, 1e-3f);
+    }
+  }
+}
+
+// Only what is to be seen of a letter has a shadow, and an extrusion.
+TEST_F(PhTextOutlineTest, IsOfWhatIsSeenOfALetter) {
+  text->setText("I");
+  auto one = around(0.0f, kRed);
+  one->setOffset({10.0f, -10.0f});
+  auto animator = animate();
+  animator->setMasked(true);
+  for (const auto style : {Outline::Style::Shadow, Outline::Style::Extrusion}) {
+    one->setStyle(style);
+    animator->setPosition({0.0f, 0.0f});
+    const float whole = coveredBy(*drawn()[0].shape).area;
+    animator->setPosition({0.0f, -60.0f});
+    const auto all = drawn();
+    const Covers letter = coveredBy(*text->shape());
+    const Covers is = coveredBy(*all[0].shape);
+    EXPECT_LT(is.area, whole * 0.9f);
+    EXPECT_NEAR(is.bottom, letter.bottom - 10.0f, 0.05f);
+    EXPECT_NEAR(is.right, letter.right + 10.0f, 0.05f);
+    EXPECT_NEAR(is.top,
+                letter.top - (style == Outline::Style::Shadow ? 10.0f : 0.0f),
+                0.05f);
+    animator->setPosition({0.0f, -500.0f});
+    for (const auto &each : drawn())
+      EXPECT_EQ(coveredBy(*each.shape).area, 0.0f);
+    animator->setPosition({0.0f, 0.0f});
+    EXPECT_NEAR(coveredBy(*drawn()[0].shape).area, whole, 0.05f);
+  }
+}
+
+TEST_F(PhTextOutlineTest, ABodyComesWithWhatIsInside) {
+  auto one = around(6.0f, kRed);
+  one->setStyle(Outline::Style::Extrusion);
+  one->setOffset({8.0f, -8.0f});
+  auto animator = animate();
+  animator->setDrawn(0.3f);
+  EXPECT_EQ(drawn().size(), 1u); // the line of the letters
+  animator->setDrawn(0.9f);
+  const auto all = drawn();
+  ASSERT_EQ(all.size(), 2u);
+  ASSERT_EQ(all[0].shape->layout, PhVertexLayout2d::PosPaint);
+  EXPECT_GT(all[0].shape->vertices[5], 0.0f);
+  EXPECT_LT(all[0].shape->vertices[5], 1.0f);
+  animator->setDrawn(1.0f);
+  EXPECT_EQ(colorOf(drawn()[0]), kRed);
+}
+
+// What a gradient is over is where the text is, wherever a line is moved to.
+TEST_F(PhTextOutlineTest, IsMovedOverItsGradient) {
+  auto one = around(6.0f, kRed);
+  one->setPaint(Fill::Linear);
+  one->setOffset({12.0f, -7.0f});
+  for (const auto style : {Outline::Style::Line, Outline::Style::Shadow,
+                           Outline::Style::Extrusion}) {
+    one->setStyle(style);
+    const auto all = drawn();
+    ASSERT_EQ(all[0].shape->layout, PhVertexLayout2d::PosUVMix);
+    const auto &vertices = all[0].shape->vertices;
+    for (size_t i = 0; i < vertices.size(); i += 10) {
+      ASSERT_NEAR(vertices[i], vertices[i + 2], 1e-5f);
+      ASSERT_NEAR(vertices[i + 1], vertices[i + 3], 1e-5f);
+    }
+  }
+}
+
 TEST_F(PhTextOutlineTest, IsInTheDrawing) {
   text->setOutlineWidth(4.0f);
   around(6.0f, kBlue);
@@ -253,6 +448,14 @@ TEST_F(PhTextOutlineTest, ANewOneCanBeSeen) {
   const auto second = add();
   EXPECT_EQ(second->lineColor(), white);
   EXPECT_EQ(second->lineWidth(), 8.0f);
+  EXPECT_EQ(second->style(), Outline::Style::Line);
+  // Around all of an extrusion.
+  second->setStyle(Outline::Style::Extrusion);
+  second->setOffset({9.0f, -9.0f});
+  const auto third = add();
+  EXPECT_EQ(third->lineColor(), black);
+  EXPECT_EQ(third->style(), Outline::Style::Extrusion);
+  EXPECT_EQ(third->offset(), PhVector2f(9.0f, -9.0f));
 }
 
 TEST_F(PhTextOutlineTest, IsKeptInAFile) {
@@ -264,11 +467,16 @@ TEST_F(PhTextOutlineTest, IsKeptInAFile) {
   one->setGradientFocus({0.1f, 0.2f});
   one->setGradientOffset(NAN);
   one->setLineWidth(NAN);
+  one->setStyle(Outline::Style::Extrusion);
+  one->setOffset({3.0f, -4.0f});
+  one->setOffset({NAN, 1.0f});
   auto *type = PhTypeRegistry::getType<Outline>();
   Outline read;
   PhReflectionArchive::load(&read, type,
                             PhReflectionArchive::save(one.get(), type));
   EXPECT_EQ(read.lineWidth(), 7.0f);
+  EXPECT_EQ(read.style(), Outline::Style::Extrusion);
+  EXPECT_EQ(read.offset(), PhVector2f(3.0f, -4.0f));
   EXPECT_EQ(read.lineColor(), kBlue);
   EXPECT_EQ(read.paint(), Fill::Radial);
   EXPECT_EQ(read.lineJoin(), Outline::Join::Miter);

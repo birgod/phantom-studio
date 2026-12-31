@@ -10,10 +10,13 @@
 #include <string_view>
 
 using Outline = PhTextOutlineLayerComponent;
+using Style = Outline::Style;
 
 struct PhTextOutlineLayerComponent::Impl {
   float width = 8.0f;
   Join join = Join::Round;
+  Style style = Style::Line;
+  PhVector2f offset{0.0f, 0.0f};
   std::shared_ptr<PhShapePaint> look =
       std::make_shared<PhShapePaint>(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
@@ -44,8 +47,24 @@ void Outline::setLineJoin(Join join) {
   _impl->join = join;
   notifyPropertyChanged("lineJoin");
 }
+Outline::Style Outline::style() const { return _impl->style; }
+void Outline::setStyle(Style style) {
+  if (_impl->style == style)
+    return;
+  _impl->style = style;
+  notifyPropertyChanged("style");
+}
+PhVector2f Outline::offset() const { return _impl->offset; }
+void Outline::setOffset(const PhVector2f &offset) {
+  if (!std::isfinite(offset.x()) || !std::isfinite(offset.y()) ||
+      _impl->offset == offset)
+    return;
+  _impl->offset = offset;
+  notifyPropertyChanged("offset");
+}
 bool Outline::isSeen() const {
-  return _impl->width > 0.0f && paint() != Fill::None;
+  return paint() != Fill::None &&
+         (_impl->width > 0.0f || _impl->style != Style::Line);
 }
 
 Outline::Fill Outline::paint() const { return _impl->look->fill(); }
@@ -110,12 +129,20 @@ void Outline::onMadeNew() {
           ? colorOf(text->hasOutlineGradient(), text->outlineGradient(),
                     text->outlineColor())
           : colorOf(text->hasGradient(), text->fillGradient(), text->color());
+  const Outline *before = nullptr;
   for (const auto *other : layer()->getComponents<Outline>()) {
     if (other == this)
       break;
     if (other->isEnabled() && other->isSeen())
-      within = colorOf(other->hasGradient(), other->lineGradient(),
-                       other->lineColor());
+      before = other;
+  }
+  if (before) {
+    within = colorOf(before->hasGradient(), before->lineGradient(),
+                     before->lineColor());
+    if (before->style() == Style::Extrusion) {
+      setStyle(Style::Extrusion);
+      setOffset(before->offset());
+    }
   }
   const float light =
       0.2126f * within.r + 0.7152f * within.g + 0.0722f * within.b;
@@ -135,14 +162,28 @@ PH_REGISTRATION {
                 "One more outline of the Text, around the one before it: that "
                 "of the Text itself, or of the Text Outline listed above this "
                 "one.")
+      .beginEnum<Style>("TextOutlineStyle")
+      .value("Line", Style::Line)
+      .value("Shadow", Style::Shadow)
+      .value("Extrusion", Style::Extrusion)
+      .endEnum()
       .readOnlyProperty("hasGradient", &Outline::hasGradient)
       .meta(PhMeta::EditorVisible, false)
       .property("lineWidth", &Outline::lineWidth, &Outline::setLineWidth)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "What it adds to the width of the one before it, in pixels of the "
-            "layer: half of it is to be seen, as of the outline of the Text. 0 "
-            "is none.")
+            "layer: half of it is to be seen, as of the outline of the Text. "
+            "With 0 a Line is none, and a Shadow or an Extrusion as large as "
+            "the one before it.")
+      .property("style", &Outline::style, &Outline::setStyle)
+      .meta(PhMeta::Description,
+            "A line around the letters, a shadow of them, or an extrusion: "
+            "that all the way from the letters to where Offset moves it.")
+      .property("offset", &Outline::offset, &Outline::setOffset)
+      .meta(PhMeta::Description,
+            "How far it is moved away from the letters to the right and up, in "
+            "pixels of the layer.")
       .property("paint", &Outline::paint, &Outline::setPaint)
       .property("lineColor", &Outline::lineColor, &Outline::setLineColor)
       .meta(PhMeta::EditorVisibleWhen, "paint")

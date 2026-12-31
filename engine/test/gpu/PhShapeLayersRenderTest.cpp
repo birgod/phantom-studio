@@ -303,6 +303,36 @@ TEST_F(PhShapeLayersRender, Texts) {
     animator->setRotation(40.0f);
     layer.addComponent(animator);
   });
+  // And moved aside, with what is done to each letter and without.
+  using Outline = PhTextOutlineLayerComponent;
+  for (const auto style : {Outline::Style::Line, Outline::Style::Shadow,
+                           Outline::Style::Extrusion})
+    for (const bool isAnimated : {false, true}) {
+      SCOPED_TRACE(static_cast<int>(style));
+      SCOPED_TRACE(isAnimated);
+      expectSameText("Rim", latin, [&](PhLayer &layer, Text &text) {
+        text.setOutlineWidth(4.0f);
+        text.setOutlineColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+        for (const auto fill : {Text::Fill::Solid, Text::Fill::Linear}) {
+          auto around = std::make_shared<Outline>();
+          around->setLineWidth(fill == Text::Fill::Solid ? 0.0f : 6.0f);
+          around->setLineColor(PhColor(0.0f, 0.4f, 0.8f, 1.0f));
+          around->setPaint(fill);
+          around->setStyle(style);
+          around->setOffset({9.0f, -6.0f});
+          layer.addComponent(around);
+        }
+        if (!isAnimated)
+          return;
+        auto animator = std::make_shared<Animator>();
+        animator->setSelection(Animator::Selection::Range);
+        animator->setFalloff(Animator::Falloff::RampUp);
+        animator->setPosition({0.0f, 24.0f});
+        animator->setRotation(40.0f);
+        animator->setMasked(true);
+        layer.addComponent(animator);
+      });
+    }
   expectSameText("縦「書」\nだ。12", japanese, [](PhLayer &layer, Text &text) {
     text.setVertical(true);
     text.setFontSize(36);
