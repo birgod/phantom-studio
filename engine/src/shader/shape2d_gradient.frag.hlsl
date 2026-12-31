@@ -12,6 +12,7 @@ SamplerState distanceSampler : register(s0, space2);
 struct Input
 {
     float2 texCoord : TEXCOORD0;
+    float4 position : SV_Position;
 };
 
 float4 main(Input input) : SV_Target
@@ -24,5 +25,6 @@ float4 main(Input input) : SV_Target
 #endif
     if (color.a < 0.001)
         discard;
-    return phBlendOutput(phColorToTarget(color));
+    return phLightOutput(phBlendOutput(phColorToTarget(color)),
+                         input.position.xy);
 }

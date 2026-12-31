@@ -12,19 +12,21 @@
 namespace {
 
 // Of the picture of colours. A gradient is as fine as this, whatever size it
-// is drawn at.
+// is drawn at. Of 16 bits a number, since what is between the steps of 8 is
+// dithered: the upper 8 of all the columns, and to their right the lower
+// (picture2d.frag.hlsl).
 constexpr int kColumns = 1024;
 // What every GPU here takes; further gradients have the last one's colours.
 constexpr int kMostRows = 8192;
 
-using Texel = std::array<uint8_t, 4>;
+using Texel = std::array<uint16_t, 4>;
 
 Texel texelOf(const PhColor &color) {
-  const auto byte = [](float value) {
-    return static_cast<uint8_t>(
-        std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
+  const auto word = [](float value) {
+    return static_cast<uint16_t>(
+        std::lround(std::clamp(value, 0.0f, 1.0f) * 65535.0f));
   };
-  return {byte(color.r), byte(color.g), byte(color.b), byte(color.a)};
+  return {word(color.r), word(color.g), word(color.b), word(color.a)};
 }
 
 } // namespace
@@ -86,10 +88,13 @@ PhPictureShape2d::make(const PhVectorPicture &picture,
   }
 
   made.colors = std::make_shared<PhImage>(
-      kColumns, static_cast<int>(rows.size()), PhPixelFormat::RGBA8);
-  for (size_t y = 0; y < rows.size(); ++y)
-    std::copy_n(rows[y].front().data(), kColumns * sizeof(Texel),
-                made.colors->data() + y * kColumns * sizeof(Texel));
+      kColumns * 2, static_cast<int>(rows.size()), PhPixelFormat::RGBA8);
+  uint8_t *byte = made.colors->data();
+  for (const std::vector<Texel> &row : rows)
+    for (const int shift : {8, 0})
+      for (const Texel &texel : row)
+        for (const uint16_t word : texel)
+          *byte++ = static_cast<uint8_t>(word >> shift);
 
   // A point between two shapes is one of each.
   std::unordered_map<uint64_t, uint32_t> corners;

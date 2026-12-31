@@ -108,23 +108,16 @@ float4 phBlendOutput(float4 color)
     return color;
 }
 
-// What phBlendOutput gave of a picture of light, for the 8 bits of an SDR canvas:
-// dithered, as light is wherever it gets there.
+// What phBlendOutput gave of what has values between the steps of 8 bits -- a
+// picture of light, a gradient -- for an SDR canvas, which has none: dithered.
 float4 phLightOutput(float4 color, float2 pixel)
 {
     if (phTargetLinear())
         return color;
-    const float cover = colorSpaces.z != 0 ? 1.0 : saturate(color.a);
-    if (cover >= 1.0)
-        color.rgb = phLightTo8(float4(color.rgb, 1.0), pixel).rgb;
-    else
-    {
-        // Before the blend, which leaves as much of it as of the colour.
-        const float3 rgb = saturate(color.rgb);
-        color.rgb = rgb + phDither8(pixel) * (1.0 - 0.25 * rgb) /
-                              max(cover, 1.0 / 255.0);
-    }
-    return color;
+    // Multiplied, how opaque it is is in the colour.
+    if (colorSpaces.z != 0)
+        return float4(phLightTo8(float4(color.rgb, 1.0), pixel).rgb, color.a);
+    return phDitheredTo8(color, pixel);
 }
 
 // The same of a draw that may show a picture of either kind.

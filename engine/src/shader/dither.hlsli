@@ -13,11 +13,12 @@ float3 phDither8(float2 pixel)
     return (float3)((noise - 0.5) * 0.98 / 255.0);
 }
 
-// What was light in 16-bit floats and is a signal of 8 bits from here on, as it
-// is held there. Less of it the brighter it is: such a float holds a white of 8
-// bits only to within 0.11 of a step, and a dark colour as much closer as it is
-// darker, and each has to come back as it was. In steps already: a texture may
-// be off by a tenth of one in which it takes, and a blend would not know them.
+// What was light in 16-bit floats, or worked out here, and is a signal of 8 bits
+// from here on, as it is held there. Less of it the brighter it is: such a float
+// holds a white of 8 bits only to within 0.11 of a step, and a dark colour as
+// much closer as it is darker, and each has to come back as it was. In steps
+// already: a texture may be off by a tenth of one in which it takes, and a blend
+// would not know them.
 // `way`: -1 for every other one of those that are added up in one place, so that
 // what one is too bright the next is too dark.
 float4 phLightTo8(float4 color, float2 pixel, float way = 1.0)
@@ -25,6 +26,26 @@ float4 phLightTo8(float4 color, float2 pixel, float way = 1.0)
     color = saturate(color);
     color += phDither8(pixel).x * way * (1.0 - 0.25 * color);
     return round(saturate(color) * 255.0) / 255.0;
+}
+
+// The same where something dithered may have been before, faded or masked since:
+// the pattern on its side, since what one has more of the other would too.
+float4 phFadedTo8(float4 color, float2 pixel)
+{
+    return phLightTo8(color, floor(pixel.yx) + float2(37.0, 11.0));
+}
+
+// Of a straight colour that a blend multiplies by how opaque it is: before that,
+// which leaves as much of it as of the colour, and how opaque it is by itself.
+float4 phDitheredTo8(float4 color, float2 pixel)
+{
+    // All there but for what a power or a filter lost of it: in steps, exactly.
+    if (color.a > 0.9995)
+        return phLightTo8(float4(color.rgb, 1.0), pixel);
+    const float3 rgb = saturate(color.rgb);
+    return float4(rgb + phDither8(pixel) * (1.0 - 0.25 * rgb) /
+                            max(color.a, 1.0 / 255.0),
+                  phFadedTo8(color, pixel).a);
 }
 
 #endif

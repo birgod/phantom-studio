@@ -21,7 +21,7 @@ struct PH_API PhPictureShape2d {
 
   PhShape2d shape; // in (0, 0)-(1, 1), Y up
   // A gradient has a row, and plain colours lie side by side in one. Null for
-  // an empty drawing.
+  // an empty drawing. 16 bits a number, in two halves side by side.
   std::shared_ptr<PhImage> colors;
 
   // `surface` is the picture's.
@@ -29,8 +29,8 @@ struct PH_API PhPictureShape2d {
                                const PhVectorPicture::Surface &surface);
 };
 
-// Draws what PhPictureShape2d makes. Its texture is `colors`, unsmoothed
-// between rows by lying in the middle of them, clamped at its edges.
+// Draws what PhPictureShape2d makes. Its texture is `colors`, read texel by
+// texel.
 class PH_API PhPictureMaterial2d : public PhMaterial2d {
 public:
   // Instead of the drawing's own colours, whose opacity stays.

@@ -204,6 +204,12 @@ Shared &shared() {
   return one;
 }
 
+// Whether a gradient is not multiplied by how opaque it is before the blend,
+// which rounds to 8 bits what it is given (vector_gradient.frag.hlsl).
+bool takesStraight(PhGpuTextureFormat format, PhBlendMode2d blend) {
+  return !phHoldsLinearLight(format) && blend != PhBlendMode2d::Multiply;
+}
+
 PhGpuGraphicsPipelineDesc describe(Pipe pipe, PhGpuTextureFormat depth,
                                    const PipelinesKey &key,
                                    PhBlendMode2d blend) {
@@ -295,6 +301,9 @@ PhGpuGraphicsPipelineDesc describe(Pipe pipe, PhGpuTextureFormat depth,
   if ((pipe == ShowAdd || blend == PhBlendMode2d::Additive) &&
       !phHoldsLinearLight(key.format))
     desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
+  if (takesStraight(key.format, blend) &&
+      (pipe == CoverGradient || pipe == CoverGradientOdd))
+    desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
   // As PhShapeRenderer2d does them, of a premultiplied colour.
   if (blend == PhBlendMode2d::Additive) {
     desc.dstColorBlendFactor = PhGpuBlendFactor::One;
@@ -788,7 +797,8 @@ private:
       _commands.bindFragmentSampler(0, *image, *_all.sampler);
       _commands.pushFragmentUniformData(0, bytesOf(block));
     } else if (gradient) {
-      _commands.pushFragmentUniformData(0, bytesOf(gradientBlock(*gradient)));
+      _commands.pushFragmentUniformData(
+          0, bytesOf(gradientBlock(*gradient, op.blend)));
     } else {
       const float color[4] = {op.color.r, op.color.g, op.color.b, op.color.a};
       _commands.pushFragmentUniformData(0, bytesOf(color));
@@ -807,13 +817,16 @@ private:
     std::ranges::copy(rowY, toY);
   }
 
-  PhGradientBlock2d gradientBlock(const Canvas::Gradient &gradient) const {
+  PhGradientBlock2d gradientBlock(const Canvas::Gradient &gradient,
+                                  PhBlendMode2d blend) const {
     const Canvas::Paint &paint = gradient.paint;
     PhGradientBlock2d block;
     block.setPaint(paint);
     setRows(gradient, block.rowX, block.rowY);
     block.focal[3] = paint.opacity;
-    block.how[3] = isLight();
+    block.how[3] = isLight()                                ? 1
+                   : takesStraight(_target.format(), blend) ? 2
+                                                            : 0;
     return block;
   }
 

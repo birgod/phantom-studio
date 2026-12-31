@@ -15,6 +15,7 @@ struct Input
 {
     float2 place : TEXCOORD0;
     nointerpolation float2 paint : TEXCOORD1;
+    float4 position : SV_Position;
 };
 
 float4 colorAt(float along, int spread, float row)
@@ -24,12 +25,17 @@ float4 colorAt(float along, int spread, float row)
     else if (spread == 2) // over and over
         along = frac(along);
 
-    float2 size;
+    // 16 bits of each: the finer half is as far again to the right.
+    int2 size;
     colorMap.GetDimensions(size.x, size.y);
-    // From the middle of the first texel to that of the last.
-    float2 uv = float2((saturate(along) * (size.x - 1.0) + 0.5) / size.x,
-                       (row + 0.5) / size.y);
-    return colorMap.SampleLevel(colorSmp, uv, 0.0);
+    size.x /= 2;
+    const float place = saturate(along) * (size.x - 1);
+    const int first = min((int)place, size.x - 2), y = (int)(row + 0.5);
+    float4 colors[2];
+    for (int i = 0; i < 2; ++i)
+        colors[i] = (colorMap.Load(int3(first + i, y, 0)) * 256.0 +
+                     colorMap.Load(int3(first + i + size.x, y, 0))) / 257.0;
+    return lerp(colors[0], colors[1], place - first);
 }
 
 float4 main(Input input) : SV_Target
@@ -61,5 +67,9 @@ float4 main(Input input) : SV_Target
     color *= phColorToTarget(tint);
     if (color.a < 0.001)
         discard;
-    return phBlendOutput(color);
+    color = phBlendOutput(color);
+    // One plain colour is as it is.
+    return wide > 1e-6 && (oneColor.w < 1.0 || color.a < 1.0)
+               ? phLightOutput(color, input.position.xy)
+               : color;
 }

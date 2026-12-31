@@ -211,10 +211,6 @@ float4 main(Input input) : SV_Target
             signal = saturate(signal);
         color.rgb = signalToHeld(signal, how.z != 0) * min(color.a, 1.0);
     }
-    // In steps of 8 bits here, and what it covers with it: a little less than
-    // none would come out as none, and what is under it too bright for that.
-    if (at.z > 0.0 && how.z == 0)
-        color = round(saturate(color + phDither8(input.position.xy).x) * 255.0) / 255.0;
 #ifdef PH_PICTURE_BLEND
     // What nothing lies on keeps its smooth edges.
     if (color.a <= 0.0 && max(color.r, max(color.g, color.b)) <= 0.0)
@@ -225,7 +221,14 @@ float4 main(Input input) : SV_Target
                               how.z != 0) * (over * had);
     color = float4(color.rgb * (1.0 - had) + below.rgb * (1.0 - over) + both,
                    over + had * (1.0 - over));
+    if (how.z == 0)
+        color = phFadedTo8(color, input.position.xy);
 #else
+    // Light, and what is faded, masked, lit or out of focus, has values between
+    // the steps of 8 bits. In those here, and what it covers with it: a little less
+    // than none would come out as none, and what is under it too bright for that.
+    if (how.z == 0)
+        color = phFadedTo8(color, input.position.xy);
     if (share.w > 0.5)
         color.rgb += 1.0 - saturate(color.a);
 #endif

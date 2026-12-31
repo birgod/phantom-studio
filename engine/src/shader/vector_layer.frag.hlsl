@@ -1,6 +1,7 @@
 // Shows a layer of a picture (PhVectorRenderer2d), through a mask.
 // PH_VECTOR_BLEND: worked out with what is under it, and written in its place.
 #include "blend2d.hlsli"
+#include "dither.hlsli"
 #include "vector.hlsli"
 
 Texture2D layer : register(t0, space2);
@@ -100,5 +101,6 @@ float4 main(float4 position : SV_Position) : SV_Target
     color = float4(color.rgb * (1.0 - below.a) + below.rgb * (1.0 - color.a) + both,
                    color.a + below.a * (1.0 - color.a));
 #endif
-    return color;
+    // Faded, masked or out of focus it has values between the steps of 8 bits.
+    return how.z != 0 ? color : phFadedTo8(color, position.xy);
 }
