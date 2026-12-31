@@ -23,6 +23,7 @@
 #include <scene/composite/components/PhShapePartLayerComponents.hpp>
 #include <scene/composite/components/PhTextCounterLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
+#include <scene/composite/components/PhTextOutlineLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
 
 #include <cmath>
@@ -1538,6 +1539,46 @@ TEST_F(PhOwnLooksTest, ColorsOfOutlinesGoToOtherOutlines) {
   };
   EXPECT_EQ(firstOf("fillGradient"), green);
   EXPECT_EQ(firstOf("outlineGradient"), PhColor(1.0f, 0.0f, 0.0f, 0.5f));
+}
+
+// Each Text Outline has what the one of its number did, or the last there is.
+TEST_F(PhOwnLooksTest, TextOutlinesDoWhatOthersDid) {
+  using Outline = PhTextOutlineLayerComponent;
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), blue(0.0f, 0.0f, 1.0f, 0.5f);
+  const auto lined = [&](const char *name, int count, float width) {
+    PhLayer *layer = textLayer(name, 100);
+    for (int i = 0; i < count; ++i) {
+      auto made = std::make_shared<Outline>();
+      made->setLineWidth(width);
+      made->setLineColor(blue);
+      layer->addComponent(made);
+    }
+    return std::pair(layer, layer->getComponents<Outline>());
+  };
+  const auto [source, from] = lined("Source", 2, 8.0f);
+  look(from[0], "lineWidth", "float",
+       {{0.0, PhVariant(0.0f)}, {1.0, PhVariant(8.0f)}});
+  from[1]->setPaint(Shape::Fill::Linear);
+  run(PhGradientMotions::flowing(scene, host.get(), {source->id()}, false, 0.0,
+                                 "Test"));
+  const auto motion = saved(source, "Rims", {});
+  EXPECT_FALSE(PhOwnMotions::takes(motion, {textLayer("None", 100)}));
+  EXPECT_FALSE(PhOwnMotions::takes(motion, {shape(Has::Both)}));
+
+  const auto [other, to] = lined("Other", 3, 4.0f);
+  put(motion, other, 0.0);
+  EXPECT_NEAR(at(to[0], "lineWidth", 0.0), 0.0, 1e-5);
+  EXPECT_NEAR(at(to[0], "lineWidth", 1.0), 4.0, 1e-5);
+  EXPECT_EQ(to[0]->paint(), Shape::Fill::Solid);
+  for (const Outline *each : {to[1], to[2]}) {
+    EXPECT_EQ(keysOf(each, "lineWidth"), nullptr);
+    EXPECT_EQ(each->paint(), Shape::Fill::Linear);
+    EXPECT_NEAR(at(each, "gradientOffset", 1e3),
+                at(from[1], "gradientOffset", 1e3), 1e-4);
+  }
+  steps.back()->undo();
+  EXPECT_EQ(to[1]->paint(), Shape::Fill::Solid);
+  EXPECT_EQ(to[1]->lineColor(), blue);
 }
 
 // A shape has what a modifier did there done to it too: by one it has, or by

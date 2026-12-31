@@ -15,6 +15,7 @@
 #include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
 #include <scene/composite/components/PhShapePartLayerComponents.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
+#include <scene/composite/components/PhTextOutlineLayerComponent.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 
 #include <algorithm>
@@ -33,6 +34,7 @@ using Shape = PhShapeLayerComponent;
 using Line = PhShapeLineLayerComponent;
 using Fill = PhShapeFillLayerComponent;
 using Text = PhTextLayerComponent;
+using TextOutline = PhTextOutlineLayerComponent;
 using Modifier = PhShapeModifierLayerComponent;
 using Trim = PhShapeTrimLayerComponent;
 using Numbers = std::vector<double>;
@@ -100,7 +102,7 @@ Way wayOf(const std::string &sort, const std::string &path,
   if (sort == "trim" && path != "offset")
     return Way::Part;
   if (path == kCorners || path == "radius" || path == "amount" ||
-      path == "spacing" || path == "move")
+      path == "spacing" || path == "move" || path == "lineWidth")
     return Way::Length;
   return path == "scale" || path == "speed" || path.ends_with("Opacity")
              ? Way::Times
@@ -177,11 +179,12 @@ const char *sortOf(const PhObject &object) {
   for (const SortOfModifier &each : kModifiers)
     if (each.is(object))
       return each.name;
-  return dynamic_cast<const Shape *>(&object)  ? "shape"
-         : dynamic_cast<const Line *>(&object) ? "line"
-         : dynamic_cast<const Fill *>(&object) ? "fill"
-         : dynamic_cast<const Text *>(&object) ? "text"
-                                               : nullptr;
+  return dynamic_cast<const Shape *>(&object)         ? "shape"
+         : dynamic_cast<const Line *>(&object)        ? "line"
+         : dynamic_cast<const Fill *>(&object)        ? "fill"
+         : dynamic_cast<const Text *>(&object)        ? "text"
+         : dynamic_cast<const TextOutline *>(&object) ? "outline"
+                                                      : nullptr;
 }
 std::string targetOf(const char *sort, size_t number) {
   return sort + (" " + std::to_string(number));
@@ -263,6 +266,8 @@ std::shared_ptr<PhLayerComponent> filledAs(const Own &own,
     made = std::make_shared<Line>();
   else if (target.starts_with("fill "))
     made = std::make_shared<Fill>();
+  else if (target.starts_with("outline "))
+    made = std::make_shared<TextOutline>();
   else if (target.starts_with("text ")) {
     auto text = std::make_shared<Text>();
     text->setOutlineWidth(1.0f); // or it would have none to be of any colour
@@ -344,8 +349,10 @@ bool shows(PhComponent &component, const PhAnimationTrack &property,
 
 // Whether it is of a line, which has to be there for that.
 bool isOfLine(const PhObject &component, const std::string &path) {
-  return dynamic_cast<const Line *>(&component) || path.starts_with("line") ||
-         path.starts_with("dash") || path == "gap" || path == "miterLimit";
+  return dynamic_cast<const Line *>(&component) ||
+         dynamic_cast<const TextOutline *>(&component) ||
+         path.starts_with("line") || path.starts_with("dash") ||
+         path == "gap" || path == "miterLimit";
 }
 
 // ── From keys ────────────────────────────────────────────────────────────────
@@ -825,17 +832,13 @@ struct Putting {
 // `hasLine`.
 template <typename HasLine, typename F>
 void eachFor(const Own &own, const PhLayer &layer, HasLine &&hasLine, F &&f) {
-  size_t lines = 0, fills = 0;
+  std::map<std::string_view, size_t> numbers;
   for (PhLayerComponent *component : layer.allComponents()) {
     const char *sort =
         component && component->isEnabled() ? sortOf(*component) : nullptr;
     if (!sort || dynamic_cast<const Modifier *>(component))
       continue;
-    size_t number = 0;
-    if (dynamic_cast<Line *>(component))
-      number = lines++;
-    else if (dynamic_cast<Fill *>(component))
-      number = fills++;
+    size_t number = numbers[sort]++;
     if (component->isLockedInHierarchy())
       continue;
     // That of its number, or the last one there is.
@@ -1157,7 +1160,8 @@ std::optional<Own> made(const PhTimeline &timeline,
 
 std::vector<PhLayer *> layersFor(const Own &own, PhObject &object) {
   const auto isText = [](const PhTimelineTrack &track) {
-    return track.target.starts_with("text ");
+    return track.target.starts_with("text ") ||
+           track.target.starts_with("outline ");
   };
   std::vector<PhLayer *> layers;
   if (!std::ranges::all_of(own.keys.tracks(), isText))

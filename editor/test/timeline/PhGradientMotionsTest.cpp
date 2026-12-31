@@ -12,6 +12,7 @@
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhShapePartLayerComponents.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
+#include <scene/composite/components/PhTextOutlineLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
 
 #include <cmath>
@@ -304,6 +305,19 @@ TEST_F(PhGradientMotionsTest, TheOutlineOfATextHasItsOwn) {
   ASSERT_TRUE(change(text, "ocean", 0.0));
   for (const char *path : {"fillGradient", "outlineGradient"})
     EXPECT_GT(colorsAt(text, 9.0, path).stops().size(), 2u) << path;
+
+  // Each line around that has them as well.
+  auto *around = on<PhTextOutlineLayerComponent>(text->layer());
+  ASSERT_TRUE(flow(text, 0.0));
+  EXPECT_EQ(around->paint(), Fill::Solid);
+  steps.back()->undo();
+  around->setPaint(Fill::Linear);
+  ASSERT_TRUE(flow(text, 0.0));
+  EXPECT_EQ(timesOf(around, "gradientOffset"), (std::vector{0.0, 10.0}));
+  around->setLineWidth(0.0f);
+  steps.back()->undo();
+  ASSERT_TRUE(flow(text, 0.0));
+  EXPECT_TRUE(timesOf(around, "gradientOffset").empty());
 
   // Letters that are nothing but a line get one for it.
   auto *hollow = layerWith<Text>();

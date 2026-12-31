@@ -17,9 +17,10 @@ class PhObject;
 // What of a motion somebody made (PhOwnMotions) changes how a shape looks: its
 // colours, its corners, its path and whatever else can be keyed of it but how
 // it is drawn (PhShapeMotions), and what the modifiers beside it do; and of a
-// text its colours. It is put on another by what that is by itself: one that
-// turns white and back turns white and back, whatever colour it has. A modifier
-// it does not have it gets, and so it does a gradient for one that moves.
+// text its colours, and all of each Text Outline beside it. It is put on
+// another by what that is by itself: one that turns white and back turns white
+// and back, whatever colour it has. A modifier it does not have it gets, and so
+// it does a gradient for one that moves.
 namespace PhShapeLooks {
 
 using PhShapeMotions::ComponentOf;
@@ -28,10 +29,10 @@ using PhShapeMotions::Side;
 struct Own {
   // As they were keyed, in seconds from its beginning, with tracks for the
   // Shape or the text, for each line, fill and modifier beside it. A target is
-  // "shape", "text", "line", "fill" or what a modifier is, as "trim", and a
-  // number from 0 on; a name says how those are to be taken: "comes" where the
-  // shape is by itself as with the last keys. Where a trim begins and ends are
-  // parts of what there is without the motion.
+  // "shape", "text", "line", "fill", "outline" or what a modifier is, as
+  // "trim", and a number from 0 on; a name says how those are to be taken:
+  // "comes" where the shape is by itself as with the last keys. Where a trim
+  // begins and ends are parts of what there is without the motion.
   PhTimeline keys;
   // Each modifier as it is without the motion.
   struct Modifier {

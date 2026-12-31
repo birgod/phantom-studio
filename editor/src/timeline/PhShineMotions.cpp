@@ -9,6 +9,7 @@
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhSolidColorLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
+#include <scene/composite/components/PhTextOutlineLayerComponent.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -51,6 +52,14 @@ std::optional<float> lightestOf(const PhLayer &layer) {
         if (text->hasOutlineGradient())
           return std::nullopt;
         include(text->outlineColor());
+      }
+      for (const auto *line :
+           layer.getComponents<PhTextOutlineLayerComponent>()) {
+        if (!line->isEnabled() || !line->isSeen())
+          continue;
+        if (line->hasGradient())
+          return std::nullopt;
+        include(line->lineColor());
       }
     }
     if (const auto *solid =

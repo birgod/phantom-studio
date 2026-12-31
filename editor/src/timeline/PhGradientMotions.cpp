@@ -12,6 +12,7 @@
 #include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
 #include <scene/composite/components/PhShapePartLayerComponents.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
+#include <scene/composite/components/PhTextOutlineLayerComponent.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -135,6 +136,7 @@ std::vector<Painted> partsOf(const PhLayer &layer) {
       PhShapeMergeLayerComponent::takes(layer))
     return parts;
   const auto *shape = layer.getEnabledComponent<Shape>();
+  const auto *text = layer.getEnabledComponent<PhTextLayerComponent>();
   // An open path has no inside.
   const bool hasInside =
       shape && (shape->kind() != Shape::Kind::Path || shape->closed());
@@ -142,8 +144,10 @@ std::vector<Painted> partsOf(const PhLayer &layer) {
     if (!component || !component->isEnabled())
       continue;
     const auto *line = dynamic_cast<PhShapeLineLayerComponent *>(component);
-    if (dynamic_cast<PhTextLayerComponent *>(component) ||
-        (line ? shape && line->lineWidth() > 0.0f : hasInside))
+    const auto *around = dynamic_cast<PhTextOutlineLayerComponent *>(component);
+    if (component == text || (line     ? shape && line->lineWidth() > 0.0f
+                              : around ? text && around->isSeen()
+                                       : hasInside))
       for (Painted &part : paintedBy(*component))
         if (part.fill != Fill::None)
           parts.push_back(std::move(part));
@@ -153,8 +157,7 @@ std::vector<Painted> partsOf(const PhLayer &layer) {
                   [](const Painted &part) { return !part.hasGradient(); });
   } else if (parts.size() > 1) {
     const auto itself = std::ranges::find_if(parts, [&](const Painted &part) {
-      return part.component == shape ||
-             dynamic_cast<const PhTextLayerComponent *>(part.component);
+      return part.component == shape || part.component == text;
     });
     parts = {Painted(itself == parts.end() ? parts.back() : *itself)};
   }
@@ -366,6 +369,10 @@ std::vector<Painted> paintedBy(PhLayerComponent &component) {
     return {{&component, fill->fill(), fill->gradientSpread(), "fill",
              "fillColor", "fillGradient"}};
   if (const auto *line = dynamic_cast<PhShapeLineLayerComponent *>(&component))
+    return {{&component, line->paint(), line->gradientSpread(), "paint",
+             "lineColor", "lineGradient"}};
+  if (const auto *line =
+          dynamic_cast<PhTextOutlineLayerComponent *>(&component))
     return {{&component, line->paint(), line->gradientSpread(), "paint",
              "lineColor", "lineGradient"}};
   return {};
