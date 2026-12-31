@@ -238,6 +238,7 @@ bool phUsdNeedsMaterialX(const PhPbrMaterial3dResource &from) {
          from.geometryThinWalled() ||
          (from.coatWeight() > 0.0f &&
           (from.coatIor() != 1.5f || from.coatDarkening() != 0.0f ||
+           from.coatRoughnessAnisotropy() > 0.0f ||
            !isWhite(from.coatColor()) || hasOwnCoatNormal(from)));
 }
 
@@ -312,6 +313,20 @@ void phUsdWriteMaterialX(const UsdShadeMaterial &to,
           network.normalOf(from.normalMap().shared(), lies(PhPbrMap::Normal)))
     set("geometry_normal", normal);
 
+  // The tangent, or the mesh's own, turned; for the names of the nodes `name`.
+  const auto turned = [&](Given tangent, float turn, const std::string &name) {
+    if (turn == 0.0f)
+      return tangent;
+    if (!tangent)
+      tangent = network.node((name + "Tangent").c_str(), "ND_tangent_vector3",
+                             {{"space", text("world")}}, kFloat3);
+    const Given up = network.node((name + "Up").c_str(), "ND_normal_vector3",
+                                  {{"space", text("world")}}, kFloat3);
+    // Clockwise, as above.
+    return network.node(
+        (name + "Turned").c_str(), "ND_rotate3d_vector3",
+        {{"in", tangent}, {"amount", number(-turn)}, {"axis", up}}, kFloat3);
+  };
   if (from.specularRoughnessAnisotropy() > 0.0f) {
     const auto map = from.specularRoughnessAnisotropyMap().shared();
     const PhUvPlacement place = lies(PhPbrMap::SpecularRoughnessAnisotropy);
@@ -329,17 +344,7 @@ void phUsdWriteMaterialX(const UsdShadeMaterial &to,
       tangent = network.node("OpenPbr_Tangent", "ND_normalmap_float",
                              {{"in", flat}}, kFloat3);
     }
-    if (const float turn = from.geometryTangentRotation(); turn != 0.0f) {
-      if (!tangent)
-        tangent = network.node("OpenPbr_Tangent", "ND_tangent_vector3",
-                               {{"space", text("world")}}, kFloat3);
-      const Given up = network.node("OpenPbr_Up", "ND_normal_vector3",
-                                    {{"space", text("world")}}, kFloat3);
-      // Clockwise, as above.
-      tangent = network.node(
-          "OpenPbr_Turned", "ND_rotate3d_vector3",
-          {{"in", tangent}, {"amount", number(-turn)}, {"axis", up}}, kFloat3);
-    }
+    tangent = turned(tangent, from.geometryTangentRotation(), "OpenPbr_");
     if (tangent)
       set("geometry_tangent", tangent);
   }
@@ -355,6 +360,12 @@ void phUsdWriteMaterialX(const UsdShadeMaterial &to,
     set("coat_color", color(from.coatColor()));
     // Written at 0 as well: left out it would be 1.
     set("coat_darkening", number(from.coatDarkening()));
+    if (from.coatRoughnessAnisotropy() > 0.0f) {
+      set("coat_roughness_anisotropy", number(from.coatRoughnessAnisotropy()));
+      if (const Given tangent =
+              turned({}, from.geometryCoatTangentRotation(), "OpenPbr_Coat"))
+        set("geometry_coat_tangent", tangent);
+    }
     // Without one of its own it is as smooth as the mesh, there as here.
     if (const Given normal = network.normalOf(from.coatNormalMap().shared(),
                                               lies(PhPbrMap::CoatNormal)))

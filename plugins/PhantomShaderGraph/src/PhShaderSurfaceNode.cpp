@@ -27,6 +27,8 @@ PhShaderSurfaceNode::PhShaderSurfaceNode() {
   addInput("coatDarkening", "float");
   addInput("coatNormal", "float3");
   addInput("coatColor", "float3");
+  addInput("coatAnisotropy", "float");
+  addInput("coatTangent", "float3");
   addInput("thinFilmWeight", "float");
   addInput("thinFilmThickness", "float");
   addInput("thinFilmIor", "float");
@@ -132,12 +134,18 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
   field("fuzzWeight", number("fuzzWeight"));
   field("fuzzColor", std::format("max({}, 0.0)", out.input("fuzzColor", 3)));
   field("fuzzRoughness", number("fuzzRoughness"));
-  field("anisotropy", number("anisotropy"));
   // The way of the texture is only asked for where it is seen.
-  const bool stretched = out.wired("anisotropy") || _anisotropy > 0.0f;
-  field("tangent", !stretched             ? "float3(1.0, 0.0, 0.0)"
-                   : out.wired("tangent") ? out.input("tangent", 3)
-                                          : "phGraphAlongTexture(at)[0]");
+  const auto along = [&](const char *anisotropy, float much,
+                         const char *tangent) -> std::string {
+    if (!out.wired(anisotropy) && much <= 0.0f)
+      return "float3(1.0, 0.0, 0.0)";
+    return out.wired(tangent) ? out.input(tangent, 3)
+                              : "phGraphAlongTexture(at)[0]";
+  };
+  field("anisotropy", number("anisotropy"));
+  field("tangent", along("anisotropy", _anisotropy, "tangent"));
+  field("coatAnisotropy", number("coatAnisotropy"));
+  field("coatTangent", along("coatAnisotropy", _coatAnisotropy, "coatTangent"));
   field("retroreflection", number("retroreflection"));
   // Which way light goes on inside, as how much of it comes out on the far
   // side.
@@ -286,6 +294,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Tints what is seen through the coat, as candy paint and varnish "
             "do. What the coat mirrors stays white.");
+  part(type.property("coatAnisotropy", &PhShaderSurfaceNode::coatAnisotropy,
+                     &PhShaderSurfaceNode::setCoatAnisotropy))
+      .meta(PhMeta::Description,
+            "Draws out what the coat mirrors, along the coat tangent; as the "
+            "anisotropy does for what is below it.");
   part(type.property("thinFilmWeight", &PhShaderSurfaceNode::thinFilmWeight,
                      &PhShaderSurfaceNode::setThinFilmWeight))
       .meta(PhMeta::Description,

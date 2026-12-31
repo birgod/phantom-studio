@@ -31,12 +31,14 @@ struct PbrMaterialBlock {
   float cameraPos[4];      // xyz=camera world position, w=facing()
   int32_t flags[4];        // useBaseColor, useNormal,
                            // useMetalnessRoughness, useGeometryOcclusion
-  float emissionColor[4];  // rgb=emission
+  float emissionColor[4];  // rgb=emission, a=coatRoughnessAnisotropy times
+                           // sine of geometryCoatTangentRotation
   int32_t flags2[4];       // x=emissionMapFlag, y=base colour map holds
                            // linear light, z=bySecondSet, w=which of the
                            // coat's maps there are, a bit for each
   float specularParams[4]; // specularWeight, specularIor, baseDiffuseRoughness
-  float specularColor[4];  // rgb=specular tint
+  float specularColor[4];  // rgb=specular tint, a=coatRoughnessAnisotropy
+                           // times cosine of geometryCoatTangentRotation
   float coatParams[4];     // coatWeight, coatRoughness, coatIor,
                            // coatDarkening
   float fuzzColor[4];      // rgb=fuzz tint, a=fuzzWeight
@@ -108,6 +110,8 @@ struct PbrMaterialParams {
   float coatIor = 1.5f;
   float coatDarkening = 0.0f;
   PhColor coatColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float coatRoughnessAnisotropy = 0.0f;
+  float geometryCoatTangentRotation = 0.0f;
 
   float thinFilmWeight = 0.0f;
   float thinFilmThickness = 0.5f;
@@ -386,6 +390,29 @@ void PhPbrMaterial3dResource::setCoatColor(const PhColor &color) {
   _impl->coatColor = color;
   _impl->publish();
   notifyPropertyChanged("coatColor");
+}
+
+float PhPbrMaterial3dResource::coatRoughnessAnisotropy() const {
+  return _impl->coatRoughnessAnisotropy;
+}
+void PhPbrMaterial3dResource::setCoatRoughnessAnisotropy(float v) {
+  v = std::clamp(v, 0.0f, 1.0f);
+  if (_impl->coatRoughnessAnisotropy == v)
+    return;
+  _impl->coatRoughnessAnisotropy = v;
+  _impl->publish();
+  notifyPropertyChanged("coatRoughnessAnisotropy");
+}
+
+float PhPbrMaterial3dResource::geometryCoatTangentRotation() const {
+  return _impl->geometryCoatTangentRotation;
+}
+void PhPbrMaterial3dResource::setGeometryCoatTangentRotation(float v) {
+  if (_impl->geometryCoatTangentRotation == v)
+    return;
+  _impl->geometryCoatTangentRotation = v;
+  _impl->publish();
+  notifyPropertyChanged("geometryCoatTangentRotation");
 }
 
 float PhPbrMaterial3dResource::thinFilmWeight() const {
@@ -914,7 +941,9 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.emissionColor[0] = p->emissionColor.r;
   mb.emissionColor[1] = p->emissionColor.g;
   mb.emissionColor[2] = p->emissionColor.b;
-  mb.emissionColor[3] = 1.0f;
+  const float coatTurn =
+      p->geometryCoatTangentRotation * std::numbers::pi_v<float> / 180.0f;
+  mb.emissionColor[3] = p->coatRoughnessAnisotropy * std::sin(coatTurn);
 
   mb.flags2[0] = emissionMapFlag(of(PhPbrMap::EmissionColor));
   mb.flags2[1] = bindsLinearLight(of(PhPbrMap::BaseColor)) ? 1 : 0;
@@ -931,7 +960,7 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.specularColor[0] = p->specularColor.r;
   mb.specularColor[1] = p->specularColor.g;
   mb.specularColor[2] = p->specularColor.b;
-  mb.specularColor[3] = 1.0f;
+  mb.specularColor[3] = p->coatRoughnessAnisotropy * std::cos(coatTurn);
 
   mb.coatParams[0] = p->coatWeight;
   mb.coatParams[1] = p->coatRoughness;
@@ -1171,7 +1200,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Draws highlights and reflections out along the surface's tangent, "
             "as on brushed metal, hair and satin: the higher, the longer and "
-            "the thinner. The coat stays as it is.")
+            "the thinner. The coat has its own.")
       .property("geometryTangentRotation",
                 &PhPbrMaterial3dResource::geometryTangentRotation,
                 &PhPbrMaterial3dResource::setGeometryTangentRotation)
@@ -1215,6 +1244,22 @@ PH_REGISTRATION {
             "Tints what is seen through the coat, as candy paint and varnish "
             "do; more so towards the edges. What the coat mirrors stays "
             "white.")
+      .property("coatRoughnessAnisotropy",
+                &PhPbrMaterial3dResource::coatRoughnessAnisotropy,
+                &PhPbrMaterial3dResource::setCoatRoughnessAnisotropy)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "Draws out what the coat mirrors, as on brushed lacquer and "
+            "polished floors: the higher, the longer and the thinner.")
+      .property("geometryCoatTangentRotation",
+                &PhPbrMaterial3dResource::geometryCoatTangentRotation,
+                &PhPbrMaterial3dResource::setGeometryCoatTangentRotation)
+      .meta(PhMeta::Unit, "deg")
+      .meta(PhMeta::Description,
+            "Which way that is drawn out: at 0 the way the mesh's texture "
+            "coordinates go to the right, at 90 the way they go up.")
       .property("thinFilmWeight", &PhPbrMaterial3dResource::thinFilmWeight,
                 &PhPbrMaterial3dResource::setThinFilmWeight)
       .meta(PhMeta::Min, 0.0)

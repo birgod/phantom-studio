@@ -28,8 +28,8 @@ class PhTextureResource;
 // through it, which there it always does. `specularRetroreflection` is
 // MaterialX's, which has it for a lobe and not for this surface.
 //
-// Not implemented: base weight, the coat's anisotropy and what transmission
-// scatters. Adding one is adding a parameter and a lobe, not a rename.
+// Not implemented: base weight and what transmission scatters. Adding one is
+// adding a parameter and a lobe, not a rename.
 class PH_API PhPbrMaterial3dResource : public PhSurfaceMaterial3dResource {
 private:
   struct Impl;
@@ -106,6 +106,12 @@ public:
   // coat itself mirrors stays white.
   PhColor coatColor() const;
   void setCoatColor(const PhColor &color);
+  // As the two of the specular lobe, for what the coat mirrors: a brushed
+  // lacquer. OpenPBR has a `geometry_coat_tangent` there.
+  float coatRoughnessAnisotropy() const;
+  void setCoatRoughnessAnisotropy(float v);
+  float geometryCoatTangentRotation() const;
+  void setGeometryCoatTangentRotation(float degrees);
 
   // Thin film (OpenPBR thin_film_*): a layer on what is below the coat about as
   // thin as light's waves are long, whose colours change with the angle. Soap,

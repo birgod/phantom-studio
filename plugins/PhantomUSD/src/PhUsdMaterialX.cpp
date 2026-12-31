@@ -103,6 +103,7 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     made.coatIor = number(shader, "coat_ior", 1.6f);
     made.coatDarkening = number(shader, "coat_darkening", 1.0f);
     made.coatColor = color(shader, "coat_color", white);
+    made.coatAnisotropy = number(shader, "coat_roughness_anisotropy", 0.0f);
     made.filmWeight = number(shader, "thin_film_weight", 0.0f);
     made.filmThickness = number(shader, "thin_film_thickness", 0.5f);
     made.filmIor = number(shader, "thin_film_ior", 1.4f);
@@ -136,6 +137,8 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     made.fuzzRoughness = part("fuzz_roughness", GfVec4f(0.5f));
     made.anisotropy = part("specular_roughness_anisotropy", none);
     setTangent(shader, made);
+    if (made.coatAnisotropy > 0.0f)
+      setCoatTangent(shader, made);
   } else if (id.starts_with("ND_standard_surface")) {
     const bool old = id.ends_with("_100");
     made.color = times(in("base_color", GfVec4f(old ? 1.0f : 0.8f)),
@@ -149,6 +152,8 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     coat("coat", "coat_roughness", 0.1f, "coat_normal");
     made.coatIor = number(shader, "coat_IOR", 1.5f);
     made.coatColor = color(shader, "coat_color", white);
+    made.coatAnisotropy = number(shader, "coat_anisotropy", 0.0f);
+    made.coatTurn = number(shader, "coat_rotation", 0.0f);
     // In nanometres; without a thickness there is none.
     if (const float film = number(shader, "thin_film_thickness", 0.0f);
         film > 0.0f) {
@@ -352,10 +357,9 @@ void PhUsdMaterialX::setSubsurfaceColor(const UsdShadeShader &shader,
 }
 
 // The mesh's own, turned about its normal, or a texture that says which way.
-void PhUsdMaterialX::setTangent(const UsdShadeShader &shader,
-                                PhUsdShaded &made) {
+void PhUsdMaterialX::setTangent(const UsdShadeShader &shader, PhUsdShaded &made,
+                                const char *name) {
   UsdShadeShader at = shader;
-  const char *name = "geometry_tangent";
   float turn = 0.0f;
   for (int depth = 0; depth < kDeepest; ++depth) {
     TfToken id;
@@ -385,6 +389,16 @@ void PhUsdMaterialX::setTangent(const UsdShadeShader &shader,
     return;
   }
   _missing.emplace_back("a tangent of its own");
+}
+
+void PhUsdMaterialX::setCoatTangent(const UsdShadeShader &shader,
+                                    PhUsdShaded &made) {
+  PhUsdShaded coat;
+  setTangent(shader, coat, "geometry_coat_tangent");
+  if (coat.tangent.texture)
+    _missing.emplace_back("a texture for geometry_coat_tangent");
+  else if (coat.turn.isValue())
+    made.coatTurn = coat.turn.number(0.0f) / made.turned;
 }
 
 float PhUsdMaterialX::number(const UsdShadeShader &shader, const char *name,

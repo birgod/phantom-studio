@@ -43,7 +43,9 @@ private:
   // by several nodes that are one thing here.
   void setOpacity(const pxr::UsdShadeShader &shader, PhUsdShaded &made);
   bool setBrightestFuzz(const pxr::UsdShadeShader &shader, PhUsdShaded &made);
-  void setTangent(const pxr::UsdShadeShader &shader, PhUsdShaded &made);
+  void setTangent(const pxr::UsdShadeShader &shader, PhUsdShaded &made,
+                  const char *name = "geometry_tangent");
+  void setCoatTangent(const pxr::UsdShadeShader &shader, PhUsdShaded &made);
   // Of a surface whose colour and thickness are known already.
   void setSubsurfaceColor(const pxr::UsdShadeShader &shader, PhUsdShaded &made);
 

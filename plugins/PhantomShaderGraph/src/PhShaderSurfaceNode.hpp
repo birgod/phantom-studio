@@ -61,6 +61,10 @@ public:
   void setCoatDarkening(float v) { change(_coatDarkening, v, "coatDarkening"); }
   const PhColor &coatColor() const { return _coatColor; }
   void setCoatColor(const PhColor &v) { change(_coatColor, v, "coatColor"); }
+  float coatAnisotropy() const { return _coatAnisotropy; }
+  void setCoatAnisotropy(float v) {
+    change(_coatAnisotropy, v, "coatAnisotropy");
+  }
   float thinFilmWeight() const { return _thinFilmWeight; }
   void setThinFilmWeight(float v) {
     change(_thinFilmWeight, v, "thinFilmWeight");
@@ -163,6 +167,7 @@ private:
   float _coatIor = 1.6f;
   float _coatDarkening = 0.0f;
   PhColor _coatColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float _coatAnisotropy = 0.0f;
   float _thinFilmWeight = 0.0f;
   float _thinFilmThickness = 0.5f;
   float _thinFilmIor = 1.4f;

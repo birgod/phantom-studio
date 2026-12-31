@@ -93,6 +93,10 @@ struct PhUsdShaded {
   float coatIor = 1.5f;
   float coatDarkening = 0.0f;
   PhColor coatColor{1.0f, 1.0f, 1.0f, 1.0f};
+  // How far what it mirrors is drawn out, as `stretch` has it, and which way:
+  // in turns, `turned` degrees each.
+  float coatAnisotropy = 0.0f;
+  float coatTurn = 0.0f;
   float filmWeight = 0.0f;
   float filmThickness = 0.5f; // micrometres
   float filmIor = 1.4f;

@@ -190,12 +190,15 @@ std::shared_ptr<PhPbrMaterial3dResource> cloth(float roughness) {
 }
 
 // Black but for its coat.
-std::shared_ptr<PhPbrMaterial3dResource> lacquer(float roughness) {
+std::shared_ptr<PhPbrMaterial3dResource>
+lacquer(float roughness, float anisotropy = 0.0f, float rotation = 0.0f) {
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
   material->setSpecularWeight(0.0f);
   material->setCoatWeight(1.0f);
   material->setCoatRoughness(roughness);
+  material->setCoatRoughnessAnisotropy(anisotropy);
+  material->setGeometryCoatTangentRotation(rotation);
   return material;
 }
 
@@ -214,15 +217,16 @@ PhRef<PhTextureResource> picture(const PhColor &left, const PhColor &right) {
 
 // Off the seam between the halves, and off the edges the picture is repeated
 // at.
-void expectSame(const Seen &is, const Seen &as, int from, int to) {
+void expectSame(const Seen &is, const Seen &as, int from, int to,
+                float off = 0.01f) {
   float most = 0.0f;
   for (int y = 4; y < kSize; y += 8)
     for (int x = from + 4; x < to; x += 8) {
       const PhColor a = is(x, y);
       const PhColor b = as(x, y);
-      EXPECT_NEAR(a.r, b.r, 0.01f) << "at " << x << ", " << y;
-      EXPECT_NEAR(a.g, b.g, 0.01f) << "at " << x << ", " << y;
-      EXPECT_NEAR(a.b, b.b, 0.01f) << "at " << x << ", " << y;
+      EXPECT_NEAR(a.r, b.r, off) << "at " << x << ", " << y;
+      EXPECT_NEAR(a.g, b.g, off) << "at " << x << ", " << y;
+      EXPECT_NEAR(a.b, b.b, off) << "at " << x << ", " << y;
       most = std::max({most, b.r, b.g, b.b});
     }
   EXPECT_GT(most, 0.05f);
@@ -269,6 +273,7 @@ TEST_F(PhPbrLobesRender, ASmallAreaLightIsAsALampWithoutASize) {
                 {"stretched", metal(0.5f, 0.7f)},
                 {"turned", metal(0.5f, 0.7f, 35.0f)},
                 {"coated", lacquer(0.5f)},
+                {"stretched coat", lacquer(0.5f, 0.7f, 35.0f)},
                 {"thin fibres", cloth(0.5f)},
                 {"thick fibres", cloth(0.9f)}};
   for (const auto &[name, material] : materials) {
@@ -341,6 +346,8 @@ TEST_F(PhPbrLobesRender, NeitherMakesLightNorLosesIt) {
   painted->setCoatRoughness(0.2f);
   painted->setCoatIor(2.0f);
   const Seen coated = look(painted);
+  painted->setCoatRoughnessAnisotropy(0.9f);
+  const Seen brushed = look(painted);
   const Seen felt = look(cloth(0.8f));
   const auto velvet = cloth(0.3f);
   const Seen thin = look(velvet);
@@ -351,6 +358,7 @@ TEST_F(PhPbrLobesRender, NeitherMakesLightNorLosesIt) {
     SCOPED_TRACE(off);
     EXPECT_NEAR(stretched.side(off), round.side(off), 0.02f);
     EXPECT_NEAR(coated.side(off), round.side(off), around * 0.05f);
+    EXPECT_NEAR(brushed.side(off), round.side(off), around * 0.05f);
     EXPECT_NEAR(felt.side(off), around, around * 0.12f);
     EXPECT_NEAR(thin.side(off), around, around * 0.12f);
   }
@@ -709,6 +717,36 @@ TEST_F(PhPbrLobesRender, ACoatFacesItsOwnWay) {
   float most = 0.0f;
   for (size_t i = 0; i < seen.pixels.size(); ++i)
     most = std::max(most, std::abs(seen.pixels[i].g - even.pixels[i].g));
+  EXPECT_GT(most, 0.05f);
+}
+
+// As a surface without a coat that is so rough each way, whatever the lamp; and
+// not along the tangent of what is below it.
+TEST_F(PhPbrLobesRender, ACoatIsDrawnOutAlongItsOwnTangent) {
+  const auto look = [](std::shared_ptr<PhPbrMaterial3dResource> material) {
+    Stage stage(sheet(), std::move(material));
+    stage.surround(0.8f, 12, 0.0f);
+    stage.lamp(Type::Directional, {0.0f, 10.0f, 0.0f})->setIntensity(4.0f);
+    return stage.render();
+  };
+  const auto coat = lacquer(0.4f, 0.8f, 35.0f);
+  coat->setSpecularRoughnessAnisotropy(0.5f);
+  coat->setGeometryTangentRotation(90.0f);
+  const Seen seen = look(coat);
+  if (!seen)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const auto below = lacquer(0.0f);
+  below->setCoatWeight(0.0f);
+  below->setSpecularWeight(1.0f);
+  below->setSpecularRoughness(0.4f);
+  below->setSpecularRoughnessAnisotropy(0.8f);
+  below->setGeometryTangentRotation(35.0f);
+  // The two are not worked out alike: up to two steps of the picture apart.
+  expectSame(seen, look(below), 0, kSize, 0.02f);
+  const Seen round = look(lacquer(0.4f));
+  float most = 0.0f;
+  for (size_t i = 0; i < seen.pixels.size(); ++i)
+    most = std::max(most, std::abs(seen.pixels[i].g - round.pixels[i].g));
   EXPECT_GT(most, 0.05f);
 }
 

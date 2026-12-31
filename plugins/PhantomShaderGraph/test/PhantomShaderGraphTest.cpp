@@ -536,6 +536,17 @@ TEST_F(PhShaderGraphRender, APbrSurfaceHasAllThePbrMaterialHas) {
   pbr->setCoatColor(surface->coatColor());
   same("coatColor");
   EXPECT_GT(std::abs(center(pbr).b - clear.b), 0.02f) << "it is seen";
+  const PhColor tinted = center(pbr);
+  surface->setCoatAnisotropy(0.8f);
+  pbr->setCoatRoughnessAnisotropy(0.8f);
+  same("coatAnisotropy");
+  const PhColor drawn = center(pbr);
+  EXPECT_GT(std::abs(drawn.g - tinted.g), 0.02f) << "it is seen";
+  auto *across = drawing.add<PhShaderTangentNode>();
+  drawing.wire(across, "bitangent", surface, "coatTangent");
+  pbr->setGeometryCoatTangentRotation(90.0f);
+  same("coatTangent");
+  EXPECT_GT(std::abs(center(pbr).g - drawn.g), 0.02f) << "it is seen";
   surface->setCoatWeight(0.0f);
   pbr->setCoatWeight(0.0f);
   const PhColor bare = center(pbr);

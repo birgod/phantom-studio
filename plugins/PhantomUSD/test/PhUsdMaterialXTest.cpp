@@ -236,14 +236,21 @@ TEST(PhUsdMaterialX, FilmsAndTintedCoatsOfEverySurface) {
                         .materials[0];
   check(open, 0.75f, 0.3f, 1.4f);
   EXPECT_FLOAT_EQ(open.coatColor.g, 0.5f);
+  EXPECT_FLOAT_EQ(open.coatDarkening, 1.0f) << "the definition's own";
   const auto standard = read(files, shader("Mtlx", kStandard, R"(
         float inputs:coat = 1
         color3f inputs:coat_color = (0.9, 0.5, 0.1)
         float inputs:thin_film_thickness = 550
+        float inputs:coat_roughness = 0.4
+        float inputs:coat_anisotropy = 0.75
+        float inputs:coat_rotation = 0.25
 )"))
                             .materials[0];
   check(standard, 1.0f, 0.55f, 1.5f);
   EXPECT_FLOAT_EQ(standard.coatColor.b, 0.1f);
+  EXPECT_FLOAT_EQ(standard.coatDarkening, 0.0f);
+  EXPECT_NEAR(standard.coatRoughnessAnisotropy, 0.75f, 1e-4f);
+  EXPECT_FLOAT_EQ(standard.geometryCoatTangentRotation, -90.0f);
   EXPECT_FLOAT_EQ(
       read(files, shader("Mtlx", kStandard, "")).materials[0].thinFilmWeight,
       0.0f);

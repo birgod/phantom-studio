@@ -124,6 +124,8 @@ struct PhPbrSurface
     // and out again, seen head on.
     float3 coatColor;
     float3 coatNormal; // as `normal`; the coat need not follow what it covers
+    float coatAnisotropy; // as `anisotropy` and `tangent`
+    float3 coatTangent;
     // A film between the coat and what is below: how much of it there is, how
     // thick, in nanometres, and its index of refraction.
     float filmWeight;
@@ -185,7 +187,7 @@ static float3 phSentThrough = (float3)0.0;
 #endif
 
 // Whether it is the coat that mirrors what is in the view: there is one ray for
-// both. Brushed metal has none, it would have to be many.
+// both. What is drawn out has none, it would have to be many.
 bool phCoatMirrors(PhPbrSurface surface) { return surface.coatWeight >= 0.5; }
 
 // What of the light phShadePbr last came to the surface mirrors.
@@ -221,7 +223,8 @@ float phSteady(float roughness, float3 N)
 float3 phSeenSurface(PhPbrSurface surface)
 {
     if (phCoatMirrors(surface))
-        return phSeenOf(surface.coatNormal, surface.coatRoughness);
+        return phSeenOf(surface.coatNormal,
+                        surface.coatAnisotropy > 0.0 ? 1.0 : surface.coatRoughness);
     return phSeenOf(surface.normal,
                     surface.anisotropy > 0.0 ? 1.0 : phRoughnessBelow(surface));
 }
@@ -464,6 +467,11 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
         const float wayIn = 2.0 * dense * (1.0 - sqrt(max(1.0 - 1.0 / dense, 0.0)));
         coatScattered = phCoatLeaves(surface, wayIn + wayOut);
     }
+    const bool coatStretched = coatWeight > 0.0 && surface.coatAnisotropy > 0.0;
+    const float2 coatAlphas =
+        phStretchedAlpha(coatRoughness, surface.coatAnisotropy);
+    const float3x3 coatWays = phAreaFrame(coatN, surface.coatTangent);
+    const float3 coatEyeWay = float3(mul(coatWays, V).xy, coatNdotV);
 
     // On top of all, coat included: what it sends to the eye does not come from
     // below.
@@ -540,7 +548,13 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
             float3 shone;
             if (phIsAreaLight(i))
             {
-                const PhAreaLobe coat = phAreaLobe(coatNdotV, coatRoughness);
+                PhAreaLobe coat = phAreaLobe(coatNdotV, coatRoughness);
+                if (coatStretched)
+                {
+                    coat = phAreaStretchedLobe(coatNdotV, coatAlphas, coatN, V,
+                                               coatWays[0]);
+                    coat.size = coatSize;
+                }
                 shone = light.shine *
                         ((coatF0 * coat.size.x + coatF90 * coat.size.y) *
                          phAreaShone(i, phAreaOf(i, worldPos), light.side,
@@ -550,11 +564,23 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
             {
                 const float coatF = coatF0 + (coatF90 - coatF0) *
                                     pow(clamp(1.0 - VdotH, 0.0, 1.0), 5.0);
-                const float coatWide = phAlphaOf(light, coatAlpha).x;
-                const float coatD = phDistributionGGX(
-                    max(dot(coatN, H), 0.0), coatWide);
-                const float coatVis = phVisibilitySmithGGXCorrelated(
-                    coatNdotV, coatNdotL, coatWide);
+                float coatD, coatVis;
+                if (coatStretched)
+                {
+                    const float3 lightWay =
+                        float3(mul(coatWays, light.L).xy, coatNdotL);
+                    const float2 coatWide = phAlphaOf(light, coatAlphas);
+                    coatD = phDistributionGGXStretched(mul(coatWays, H), coatWide);
+                    coatVis = phVisibilitySmithGGXStretched(coatEyeWay, lightWay,
+                                                            coatWide);
+                }
+                else
+                {
+                    const float coatWide = phAlphaOf(light, coatAlpha).x;
+                    coatD = phDistributionGGX(max(dot(coatN, H), 0.0), coatWide);
+                    coatVis = phVisibilitySmithGGXCorrelated(coatNdotV, coatNdotL,
+                                                             coatWide);
+                }
                 shone = light.radiance * (coatD * coatVis * coatF * coatNdotL);
             }
             shone *= coatWeight * coatEnergy * shadow * lamp;
@@ -678,9 +704,12 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
         mirroredAround = specularIBL * openBelow * coatAttenuation;
         if (coatWeight > 0.0)
         {
-            const float3 onCoat = phMirroredAround(worldPos, reflect(-V, coatN),
-                                                   coatRoughness) *
-                                  (coatMirrors * openAbove * (1.0 - above.a));
+            float3 onCoat;
+            if (coatStretched)
+                onCoat = phMirroredStretched(worldPos, coatN, V, coatWays[0], coatAlphas);
+            else
+                onCoat = phMirroredAround(worldPos, reflect(-V, coatN), coatRoughness);
+            onCoat *= coatMirrors * openAbove * (1.0 - above.a);
             ambient += onCoat;
             mirroredAround += onCoat;
         }

@@ -254,6 +254,7 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
   made.coatIor = shaded.coatIor;
   made.coatDarkening = shaded.coatDarkening;
   made.coatColor = shaded.coatColor;
+  setCoatStretch(shaded, made);
   made.thinFilmWeight = shaded.filmWeight;
   made.thinFilmThickness = shaded.filmThickness;
   made.thinFilmIor = shaded.filmIor;
@@ -811,6 +812,18 @@ void PhUsdMaterials::setStretch(const PhUsdShaded &shaded,
     made.specularRoughness = 1.0f;
     made.metalnessRoughnessMap = make(false);
   }
+}
+
+void PhUsdMaterials::setCoatStretch(const PhUsdShaded &shaded,
+                                    Ph3dDecodeMaterial &made) {
+  if (shaded.coatAnisotropy <= 0.0f)
+    return;
+  // How rough a picture says it is goes by what it is at most.
+  const auto [roughness, anisotropy] =
+      stretched(shaded.stretch, made.coatRoughness, shaded.coatAnisotropy);
+  made.coatRoughness = roughness;
+  made.coatRoughnessAnisotropy = anisotropy;
+  made.geometryCoatTangentRotation = shaded.coatTurn * shaded.turned;
 }
 
 int PhUsdMaterials::addFile(const Texture &texture, const Image &image) {

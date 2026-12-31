@@ -167,14 +167,15 @@ cbuffer MaterialBlock : register(b0, space3)
     int4 flags;            // x=useBaseColorMap, y=useNormalMap,
                            // z=useMetalnessRoughnessMap,
                            // w=useGeometryOcclusionMap
-    float4 emissionColor;  // rgb=emission
+    float4 emissionColor;  // rgb=emission, w=as specularColor's, the sine
     int4 flags2;           // x=useEmissionColorMap (2: it is linear), y=base
                            // colour map is linear, z=which maps lie by the
                            // second set, w=which of the coat's there are:
                            // 1 weight, 2 roughness, 4 normal
     float4 specularParams; // x=specularWeight, y=specularIor,
                            // z=baseDiffuseRoughness, w=alphaCutoff (0: none)
-    float4 specularColor;  // rgb=specular tint
+    float4 specularColor;  // rgb=specular tint, w=coatRoughnessAnisotropy
+                           // times the cosine of its tangent's rotation
     float4 coatParams;     // x=coatWeight, y=coatRoughness, z=coatIor,
                            // w=coatDarkening
     float4 fuzzColor;      // rgb=fuzz tint, w=fuzzWeight
@@ -430,6 +431,8 @@ float4 main(Input input, out uint covered : SV_Coverage) : SV_Target
     surface.filmThickness = filmParams.x;
     surface.filmIor = filmParams.y;
     surface.coatNormal = N;
+    surface.coatAnisotropy = length(float2(specularColor.w, emissionColor.w));
+    surface.coatTangent = float3(1.0, 0.0, 0.0);
     if (coatParams.x > 0.0)
     {
         if ((flags2.w & 1) != 0)
@@ -439,6 +442,13 @@ float4 main(Input input, out uint covered : SV_Coverage) : SV_Target
             surface.coatRoughness *=
                 coatRoughnessMap.Sample(coatRoughnessSmp, mapUv(input, 9)).g;
         surface.coatNormal = coatNormal(input);
+        if (surface.coatAnisotropy > 0.0)
+        {
+            const float3x3 along =
+                phAlongTexture(surface.coatNormal, input.worldPos, input.texCoord);
+            surface.coatTangent =
+                along[0] * specularColor.w + along[1] * emissionColor.w;
+        }
     }
     surface.fuzzWeight = fuzzColor.w;
     surface.fuzzColor = fuzzColor.rgb;

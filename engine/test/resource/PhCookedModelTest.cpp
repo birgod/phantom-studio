@@ -46,6 +46,9 @@ Ph3dDecodeResult model() {
   made.materials[1].specularRoughnessAnisotropy = 0.7f;
   made.materials[1].geometryTangentRotation = 30.0f;
   made.materials[1].coatColor = PhColor(0.6f, 0.5f, 0.4f, 1.0f);
+  made.materials[1].coatRoughnessAnisotropy = 0.65f;
+  made.materials[1].geometryCoatTangentRotation = 70.0f;
+  made.materials[1].coatDarkening = 0.85f;
   made.materials[1].thinFilmWeight = 0.35f;
   made.materials[1].thinFilmThickness = 0.45f;
   made.materials[1].thinFilmIor = 1.55f;
@@ -182,6 +185,9 @@ TEST(PhCookedModel, ComesBackWhole) {
   EXPECT_FLOAT_EQ(is.materials[1].specularRoughnessAnisotropy, 0.7f);
   EXPECT_FLOAT_EQ(is.materials[1].geometryTangentRotation, 30.0f);
   EXPECT_FLOAT_EQ(is.materials[1].coatColor.b, 0.4f);
+  EXPECT_FLOAT_EQ(is.materials[1].coatRoughnessAnisotropy, 0.65f);
+  EXPECT_FLOAT_EQ(is.materials[1].geometryCoatTangentRotation, 70.0f);
+  EXPECT_FLOAT_EQ(is.materials[1].coatDarkening, 0.85f);
   EXPECT_FLOAT_EQ(is.materials[1].thinFilmWeight, 0.35f);
   EXPECT_FLOAT_EQ(is.materials[1].thinFilmThickness, 0.45f);
   EXPECT_FLOAT_EQ(is.materials[1].thinFilmIor, 1.55f);

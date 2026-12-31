@@ -72,6 +72,7 @@ private:
   // The roughness and anisotropy of a surface that is smoother one way than the
   // other, in OpenPBR's numbers: textures where they are not the same all over.
   void setStretch(const PhUsdShaded &shaded, Ph3dDecodeMaterial &made);
+  void setCoatStretch(const PhUsdShaded &shaded, Ph3dDecodeMaterial &made);
 
   int addFile(const Texture &texture, const Image &image);
   // The channels side by side, as large as the largest.

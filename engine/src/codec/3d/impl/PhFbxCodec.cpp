@@ -434,6 +434,9 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
       roughnessOf(pbr.coat_roughness, pbr.coat_glossiness, 0.1f);
   result.coatIor = mapReal(pbr.coat_ior, 1.5f);
   result.coatColor = mapColor(pbr.coat_color, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  result.coatRoughnessAnisotropy = mapReal(pbr.coat_anisotropy, 0.0f);
+  result.geometryCoatTangentRotation =
+      mapReal(pbr.coat_rotation, 0.0f) * -360.0f;
   // Of OpenPBR alone, and ufbx has no place for it.
   if (material.shader_type == UFBX_SHADER_OPENPBR_MATERIAL) {
     const std::string name = std::string(material.shader_prop_prefix.data,
