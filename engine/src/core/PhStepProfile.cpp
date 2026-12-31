@@ -96,9 +96,10 @@ struct PhStepProfile::State {
   std::vector<Counted> counted;
   std::vector<Named> names; // of each of `counted`
   std::unordered_map<uint64_t, uint32_t> bySerial;
-  // Who worked in the step before, in turn: nearly always the ones that do in
-  // this one, which finds them without looking them up.
-  std::vector<uint32_t> turns;
+  // Who did each kind of work the last time, in turn: nearly always the ones
+  // that do in this step, which finds them without looking them up. By kind,
+  // since a step may leave one out (an update that waits for the physics).
+  std::array<std::vector<uint32_t>, kPhStepWorks> turns;
   std::vector<uint32_t> worked; // in the step under way, each once
   // Of what was done before the next step (Before), with `worked`.
   std::array<int64_t, kPhStepParts> partTicksBefore{};
@@ -119,7 +120,7 @@ struct PhStepProfile::State {
     counted.clear();
     names.clear();
     bySerial.clear();
-    turns.clear();
+    turns = {};
     worked.clear();
     partTicksBefore = {};
   }
@@ -184,7 +185,7 @@ struct PhStepProfile::State {
       }
       counted.pop_back();
       names.pop_back();
-      turns.clear();
+      turns = {};
     }
     windowBeganNs = now;
     windowSteps = 0;
@@ -202,7 +203,7 @@ struct PhStepProfile::Step::Running {
   int64_t partBegan = 0;
   std::array<int64_t, kPhStepParts> partTicks{};
   bool isAlone = false;
-  size_t turn = 0;      // the next of State::turns
+  std::array<size_t, kPhStepWorks> turn{}; // the next of State::turns
   Work *work = nullptr; // the innermost under way
 
   void go(PhStepPart to, int64_t now) {
@@ -257,7 +258,7 @@ PhStepProfile::Step::Step(PhStepProfile &profile, double frameMs)
   // Looked up again, each is asked who it is.
   if (const uint64_t renames = PhObjectRegistry::renames();
       std::exchange(state.renames, renames) != renames)
-    state.turns.clear();
+    state.turns = {};
   _running->partTicks = std::exchange(state.partTicksBefore, {});
   _running->beganNs = now;
   _running->beganTicks = ticks();
@@ -365,7 +366,6 @@ PhStepProfile::Step::~Step() {
       object.windowNs[i] += toNs(std::exchange(object.stepTicks[i], 0));
   }
   state.worked.clear();
-  state.turns.resize(step.turn);
   ++state.windowSteps;
   state.lastEndNs = now;
 
@@ -417,16 +417,17 @@ PhStepProfile::Work::Work(const PhObject &object, PhStepWork work)
     return;
   auto &step = *static_cast<Step::Running *>(_step);
   State &state = *step.state;
-  const size_t turn = step.turn++;
-  if (turn < state.turns.size() &&
-      state.counted[state.turns[turn]].serial == object.serial()) {
-    _counted = state.turns[turn];
+  std::vector<uint32_t> &turns = state.turns[static_cast<size_t>(work)];
+  const size_t turn = step.turn[static_cast<size_t>(work)]++;
+  if (turn < turns.size() &&
+      state.counted[turns[turn]].serial == object.serial()) {
+    _counted = turns[turn];
   } else {
     _counted = state.lookUp(object);
-    if (turn < state.turns.size())
-      state.turns[turn] = _counted;
+    if (turn < turns.size())
+      turns[turn] = _counted;
     else
-      state.turns.push_back(_counted);
+      turns.push_back(_counted);
   }
   _work = work;
   _outer = step.work;

@@ -194,6 +194,46 @@ TEST(PhStepProfileTest, WhoWorksMayChangeFromStepToStep) {
   EXPECT_EQ(heaviestOf(all, 18), "18");
 }
 
+// A step whose update waits for the physics has none.
+TEST(PhStepProfileTest, AStepMayLeaveOutAKindOfWork) {
+  const PhStepProfile::Watch watch;
+  PhStepProfile profile;
+  std::vector<std::unique_ptr<PhNode>> nodes;
+  for (int i = 0; i < 6; ++i) {
+    nodes.push_back(std::make_unique<PhNode>());
+    nodes.back()->setName(std::to_string(i));
+  }
+  const auto step = [&](bool updates) {
+    {
+      PhStepProfile::Step step(profile, 0.001);
+      if (updates)
+        for (int i = 0; i < 4; ++i) {
+          PhStepProfile::Work one(*nodes[i], PhStepWork::Update);
+          if (i == 1)
+            work(2);
+        }
+      for (int i = 5; i >= 2; --i) {
+        PhStepProfile::Work one(*nodes[i], PhStepWork::Content);
+        if (i == 4)
+          work(4);
+      }
+    }
+    return profile.slowSteps().at(0).heaviest;
+  };
+  for (const bool updates : {true, false, false, true, false, true, true}) {
+    const auto heaviest = step(updates);
+    ASSERT_EQ(heaviest.size(), updates ? 6u : 4u);
+    EXPECT_EQ(heaviest[0].name, "4");
+    EXPECT_GE(heaviest[0].ms(PhStepWork::Content), 4.0f);
+    EXPECT_EQ(heaviest[0].ms(PhStepWork::Update), 0.0f);
+    if (updates) {
+      EXPECT_EQ(heaviest[1].name, "1");
+      EXPECT_GE(heaviest[1].ms(PhStepWork::Update), 2.0f);
+      EXPECT_EQ(heaviest[1].ms(PhStepWork::Content), 0.0f);
+    }
+  }
+}
+
 TEST(PhStepProfileTest, AStepMayBeLetGoOfOrStandAlone) {
   const PhStepProfile::Watch watch;
   PhStepProfile profile;
