@@ -119,6 +119,8 @@ jobs:
   no-pch:
     name: Without precompiled headers
     needs: no-pch-plan
+    # Without always(), a dist that failed skips this too.
+    if: always() && needs.no-pch-plan.result == 'success'
     uses: ./.github/workflows/build.yml
     with:
       matrix: ${{ needs.no-pch-plan.outputs.matrix }}
