@@ -260,44 +260,41 @@ PhGraphCells phGraphVoronoi(float3 p, float irregularity, float turn,
     float3 f = p - whole;
     float astray = saturate(irregularity);
     float3 stays = float3(1.0, 1.0, (float)depth);
-    float3 ways[27];
     float least = 1e9;
-    int nearest = 0;
-    int count = 0;
-    int z;
-    int y;
-    int x;
-    for (z = -depth; z <= depth; ++z)
-        for (y = -1; y <= 1; ++y)
-            for (x = -1; x <= 1; ++x)
-            {
-                int3 beside = int3(x, y, z);
-                float3 middle =
-                    0.5 +
-                    (phGraphCellPoint(home + beside, turn) - 0.5) * astray;
-                float3 way = ((float3)beside + middle - f) * stays;
-                ways[count] = way;
-                float far = dot(way, way);
-                if (far < least)
-                {
-                    least = far;
-                    nearest = count;
-                }
-                ++count;
-            }
-    // The border with another is half way between the two points, across the
-    // line from one to the other.
     float edge = 1e9;
-    for (int i = 0; i < count; ++i)
-    {
-        float3 between = ways[i] - ways[nearest];
-        float far = length(between);
-        if (far > 1e-5)
-            edge = min(edge, dot(0.5 * (ways[i] + ways[nearest]),
-                                 between / far));
-    }
-    int3 owner = home + int3(nearest % 3 - 1, (nearest / 3) % 3 - 1,
-                             nearest / 9 - depth);
+    float3 nearest = (float3)0.0;
+    int3 owner = home;
+    // Once for the nearest point and once more for the borders with the others.
+    // ⚠️ Not kept in an array in between: AMD's compiler for Direct3D crashes on
+    // one that is read by a number where the shader also has a ddx.
+    for (int look = 0; look < 2; ++look)
+        for (int z = -depth; z <= depth; ++z)
+            for (int y = -1; y <= 1; ++y)
+                for (int x = -1; x <= 1; ++x)
+                {
+                    int3 beside = int3(x, y, z);
+                    float3 middle =
+                        0.5 +
+                        (phGraphCellPoint(home + beside, turn) - 0.5) * astray;
+                    float3 way = ((float3)beside + middle - f) * stays;
+                    if (look == 0)
+                    {
+                        float far = dot(way, way);
+                        if (far < least)
+                        {
+                            least = far;
+                            nearest = way;
+                            owner = home + beside;
+                        }
+                        continue;
+                    }
+                    // Half way between the two points, across the line from one
+                    // to the other.
+                    float3 between = way - nearest;
+                    float far = length(between);
+                    if (far > 1e-5)
+                        edge = min(edge, dot(0.5 * (way + nearest), between / far));
+                }
     PhGraphCells cells;
     cells.distance = sqrt(least);
     cells.edge = max(edge, 0.0);
