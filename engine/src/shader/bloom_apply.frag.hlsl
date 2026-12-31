@@ -33,7 +33,7 @@ float4 main(Input input) : SV_Target
     float4 source = isIn ? sourceMap.Load(int3(texel, 0)) : 0.0;
     float3 light = lightMap.SampleLevel(lightSmp, input.uv * part.xy + part.zw, 0.0).rgb * lightScale.rgb;
     // What no light reaches stays as it was, to the bit.
-    if (max(light.r, max(light.g, light.b)) <= 1e-5)
+    if (max(light.r, max(light.g, light.b)) <= 0.0)
         return source;
 
     float cover = saturate(source.a);
@@ -47,7 +47,10 @@ float4 main(Input input) : SV_Target
         light = pow(saturate(light), 1.0 / 2.2);
     }
     float4 result = phLightOver(lit, light, cover);
+    result.rgb *= result.a;
+    // As it is held, or there would be next to nothing of it where there is
+    // light alone; and what it covers goes with it.
     if (encoded)
-        result.rgb = saturate(result.rgb + phDither8(input.position.xy));
-    return float4(result.rgb * result.a, result.a);
+        result = saturate(result + phDither8(input.position.xy).x);
+    return result;
 }

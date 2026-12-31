@@ -321,6 +321,65 @@ TEST_F(PhGroupPictureRender, GlowsTheSameHoweverItIsPutOver) {
       }
 }
 
+// Going outwards it gets less and less until there is none, in steps nobody
+// sees: over the dark, where its end would show, and over what is bright.
+TEST_F(PhGroupPictureRender, AGlowFadesOutWithoutAnEdge) {
+  constexpr int kWidth = 1600, kHeight = 800, kBlock = 16;
+  enum Way { InTwoParts, AsAWhole, InAGroup, Count };
+  for (const bool isHdr : {false, true})
+    for (const float under : {0.0f, 0.8f})
+      for (int way = 0; way < Count; ++way) {
+        SCOPED_TRACE((isHdr ? "HDR, over " : "over ") + std::to_string(under) +
+                     " way " + std::to_string(way));
+        Stage stage(kWidth, kHeight, isHdr);
+        for (const auto &child : stage.canvas->children())
+          child->setOpacity(0.0f);
+        stage.shown->setBackgroundColor(PhColor(under, under, under, 1.0f));
+        const std::vector<float> without = stage.picture();
+        PhLayer *in = stage.canvas;
+        if (way == InAGroup) {
+          in = layer(*stage.canvas, {0.0f, 0.0f}, {50.0f, 50.0f});
+          add<PhGroupLayerComponent>(*in);
+        }
+        PhLayer *thing = rect(*in, {-600.0f, 0.0f}, {100.0f, 100.0f},
+                              PhColor(0.4f, 0.8f, 1.0f, 1.0f));
+        add<PhGlowLayerComponent>(*thing);
+        if (way == AsAWhole)
+          add<Anywhere>(*thing);
+        const std::vector<float> is = stage.picture();
+        ASSERT_EQ(is.size(), size_t{4} * kWidth * kHeight);
+        ASSERT_EQ(without.size(), is.size());
+        // By how many 255ths of what a screen shows a block is another, for
+        // each of the three colours.
+        const auto shown = [&](float held) {
+          return 255.0 * (isHdr ? std::pow(std::max(held, 0.0f), 1.0 / 2.2)
+                                : static_cast<double>(held));
+        };
+        for (int channel = 0; channel < 3; ++channel) {
+          std::vector<double> steps;
+          for (int x = 300; x + kBlock <= kWidth; x += kBlock) {
+            double sum = 0.0;
+            for (int i = 0; i < kBlock * kBlock; ++i) {
+              const size_t at = (size_t{kWidth} * (kHeight / 2 + i / kBlock) +
+                                 x + i % kBlock) *
+                                    4 +
+                                channel;
+              sum += shown(is[at]) - shown(without[at]);
+            }
+            steps.push_back(sum / (kBlock * kBlock));
+          }
+          double most = 0.0;
+          for (size_t i = 1; i < steps.size(); ++i)
+            if (std::abs(steps[i]) < 2.5)
+              most = std::max(most, std::abs(steps[i] - steps[i - 1]));
+          if (under == 0.0f)
+            EXPECT_GT(steps.front(), 2.5) << "nothing to look at";
+          EXPECT_LE(std::abs(steps.back()), 0.05);
+          EXPECT_LE(most, 0.7) << "channel " << channel;
+        }
+      }
+}
+
 // Nor is there a picture as large as the canvas for its light.
 TEST_F(PhGroupPictureRender, AGlowTakesNoPictureOfTheCanvas) {
   // ⚠️ Of a size of its own: one that another test left would be taken again.

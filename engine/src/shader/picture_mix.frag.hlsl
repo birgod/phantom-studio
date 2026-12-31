@@ -64,14 +64,12 @@ float4 lightAt(float2 uv)
     const float2 after = f * f * f / 6.0;
     const float2 a = (first - before / low) / size;
     const float2 b = (first + 1.0 + after / (1.0 - low)) / size;
-    const float4 light = lerp(
+    return lerp(
         lerp(picture.SampleLevel(pictureSampler, b, 0.0),
              picture.SampleLevel(pictureSampler, float2(a.x, b.y), 0.0), low.x),
         lerp(picture.SampleLevel(pictureSampler, float2(b.x, a.y), 0.0),
              picture.SampleLevel(pictureSampler, a, 0.0), low.x),
         low.y);
-    // It ends where bloom_apply.frag.hlsl has it end.
-    return light.a > (how.z != 0 ? 1e-5 : 0.005337) ? light : 0.0;
 }
 
 float3 straight(float4 color)
@@ -188,8 +186,6 @@ float4 main(Input input) : SV_Target
         color = lightAt(pixel * at.zw);
         if (color.a <= 0.0)
             discard;
-        if (how.z == 0)
-            color.rgb = saturate(color.rgb + phDither8(input.position.xy));
     }
     else
         color = texelOf(picture, texel + places.xy);
@@ -215,6 +211,10 @@ float4 main(Input input) : SV_Target
             signal = saturate(signal);
         color.rgb = signalToHeld(signal, how.z != 0) * min(color.a, 1.0);
     }
+    // In steps of 8 bits here, and what it covers with it: a little less than
+    // none would come out as none, and what is under it too bright for that.
+    if (at.z > 0.0 && how.z == 0)
+        color = round(saturate(color + phDither8(input.position.xy).x) * 255.0) / 255.0;
 #ifdef PH_PICTURE_BLEND
     // What nothing lies on keeps its smooth edges.
     if (color.a <= 0.0 && max(color.r, max(color.g, color.b)) <= 0.0)
