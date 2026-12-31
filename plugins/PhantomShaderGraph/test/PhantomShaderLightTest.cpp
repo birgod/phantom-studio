@@ -1,4 +1,6 @@
+#include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/3d/components/PhDecalComponent3d.hpp>
+#include <scene/3d/components/PhEnvironmentComponent3d.hpp>
 #include <scene/3d/components/PhUvCameraComponent3d.hpp>
 #include "PhShaderInputNodes.hpp"
 #include "PhShaderLightNodes.hpp"
@@ -420,6 +422,44 @@ TEST_F(PhShaderLightRender, TheLightAllRoundIsWhatTheBaseColourHas) {
   drawing.wire(around, "light", surface, "emission");
   compile(drawing);
   EXPECT_NEAR((middle() - own).norm(), 0.0f, 0.01f);
+}
+
+// Bright above and dark below: a floor mirrors what is above it, and is told
+// what is wherever else it asks.
+TEST_F(PhShaderLightRender, WhatIsAllRoundIsSeenAlongAnyWay) {
+  auto image = std::make_shared<PhImage>(64, 32, PhPixelFormat::RGBA8);
+  for (int y = 0; y < 32; ++y)
+    for (int x = 0; x < 64; ++x)
+      image->setPixel(x, y,
+                      y < 16 ? PhColor(0.9f, 0.6f, 0.3f, 1.0f)
+                             : PhColor(0.0f, 0.0f, 0.3f, 1.0f));
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setImage(image);
+  texture->prepareGpuResources();
+  auto around = std::make_shared<PhEnvironmentComponent3d>();
+  around->setToneMapping(PhToneMapping::None);
+  around->setTexture(PhRef<PhTextureResource>(texture));
+  add("Environment")->addComponent(around);
+
+  Drawing drawing;
+  auto *surface = custom(drawing);
+  surface->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  auto *ambient = drawing.add<PhShaderAmbientLightNode>();
+  drawing.wire(ambient, "mirrored", surface, "emission");
+  compile(drawing);
+  const PhVector3f mirrored = middle();
+  EXPECT_GT(mirrored.x(), 0.3f);
+  auto *way = drawing.add<PhShaderVector3Node>();
+  drawing.wire(way, "out", ambient, "direction");
+  // How long it is does not matter.
+  way->setValue(PhVector3f(0.0f, 5.0f, 0.0f));
+  compile(drawing);
+  EXPECT_NEAR((middle() - mirrored).norm(), 0.0f, 0.02f);
+  way->setValue(PhVector3f(0.0f, -5.0f, 0.0f));
+  compile(drawing);
+  const PhVector3f below = middle();
+  EXPECT_LT(below.x(), 0.02f);
+  EXPECT_GT(below.z(), 0.02f);
 }
 
 // Kept under its own name: what is read back is lit as it was.

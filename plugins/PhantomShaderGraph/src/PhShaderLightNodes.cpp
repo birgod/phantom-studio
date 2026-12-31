@@ -37,6 +37,7 @@ PhShaderAmbientLightNode::PhShaderAmbientLightNode() {
   setName("Ambient Light");
   addInput("normal", "float3");
   addInput("roughness", "float");
+  addInput("direction", "float3");
   addOutput("light", "float3");
   addOutput("mirrored", "float3");
   addOutput("open", "float");
@@ -53,10 +54,13 @@ void PhShaderAmbientLightNode::write(PhShaderWriter &out) const {
                                     out.input("normal", 3))
                       : "at.normal")));
   out.set("light", 3, std::format("phLightAround({})", normal));
+  std::string way = std::format("reflect(-at.view, {})", normal);
+  if (out.wired("direction"))
+    way =
+        std::format("phGraphNormalize({}, {})", out.input("direction", 3), way);
   out.set("mirrored", 3,
-          std::format("phMirroredAround(at.drawn, reflect(-at.view, {}), "
-                      "saturate({}))",
-                      normal, out.input("roughness", 1)));
+          std::format("phMirroredAround(at.drawn, {}, saturate({}))", way,
+                      out.input("roughness", 1)));
   out.set("open", 1, "phAmbientOcclusion(at.drawn)");
 }
 
@@ -89,7 +93,9 @@ PH_REGISTRATION {
                 "The light that comes from no lamp: from all round onto the "
                 "surface (light), and what of it the surface mirrors "
                 "(mirrored), of the scene's environment or its ambient "
-                "colour. open is how much of it gets there, with an Ambient "
+                "colour. A direction wired in is looked along in place of the "
+                "mirror's, as from one that is bent. open is how much of it "
+                "gets there, with an Ambient "
                 "Occlusion in the scene. A Surface that is Pbr or Custom has "
                 "the first in its colour already; this is for the emission.")
       .property("roughness", &PhShaderAmbientLightNode::roughness,
