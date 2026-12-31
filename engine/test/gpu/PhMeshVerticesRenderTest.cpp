@@ -262,8 +262,11 @@ TEST_F(PhMeshVerticesRender, ThePictureIsTheSame) {
         most = std::max(most, off);
         differ += off > 0;
       }
-      // A normal is off by a 65535th, which the edge of a highlight tells.
-      EXPECT_LE(most, 3) << "shading mode " << int(mode);
+      // A normal is off by a 65535th, which the edge of a highlight tells, and
+      // that of a shadow: how much room a surface needs before it shadows
+      // itself goes by its normal, so one of the nine places looked at may
+      // turn (phPastThings). It is few that do.
+      EXPECT_LE(most, 255 / 9) << "shading mode " << int(mode);
       EXPECT_LT(differ, 50) << "shading mode " << int(mode);
     }
   }
