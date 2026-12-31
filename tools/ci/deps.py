@@ -27,8 +27,11 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import tomllib
 import zlib
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -36,10 +39,24 @@ RELEASE = "ci-deps"
 # What a .none marker says: a release refuses an empty asset.
 NONE = "Not installed on this platform.\n"
 OS = {"linux": "linux", "windows": "windows", "macos": "macos"}
+# What every build installs, whatever its plugins.
+SHARED = ("root", "engine", "editor")
+# A nightly, or a rerun of one, looks for its own commit's packages for as long
+# as it runs, whatever main has stored meanwhile.
+KEEP_SUPERSEDED = timedelta(days=3)
+# A release holds 1000 assets at most.
+MAX_ASSETS = 700
 
 
-def gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
-    result = subprocess.run(["gh", *args], capture_output=True, text=True)
+def gh(*args: str, check: bool = True, attempts: int = 1) -> subprocess.CompletedProcess:
+    """GitHub answers a request in some hundreds with a 5xx: what may be asked
+    twice gets more attempts."""
+    for attempt in range(1, attempts + 1):
+        result = subprocess.run(["gh", *args], capture_output=True, text=True)
+        if result.returncode == 0 or "not found" in result.stderr:
+            break
+        if attempt < attempts:
+            time.sleep(5 * attempt)
     if check and result.returncode != 0:
         sys.stderr.write(result.stderr)
         result.check_returncode()
@@ -71,10 +88,14 @@ def intact(path: Path) -> bool:
 
 
 def assets() -> dict[str, str]:
-    """Name -> creation time of what the release holds; none without it."""
-    result = gh("release", "view", RELEASE, "--json", "assets", check=False)
+    """Name -> creation time of what the release holds; none without it. Not
+    to be known is an error: taken for none, every plugin would be left out."""
+    result = gh("release", "view", RELEASE, "--json", "assets", check=False, attempts=4)
     if result.returncode != 0:
-        return {}
+        if "not found" in result.stderr:
+            return {}
+        sys.stderr.write(result.stderr)
+        result.check_returncode()
     return {a["name"]: a["createdAt"] for a in json.loads(result.stdout)["assets"]}
 
 
@@ -161,7 +182,8 @@ def restore(platform: str, plugins: str) -> int:
                 print(f"{bundle}: none stored, Conan builds it")
                 continue
             print(f"{bundle}: {name}{'' if name == exact else ' (an older one)'}")
-            gh("release", "download", RELEASE, "--pattern", name, "--dir", temporary)
+            gh("release", "download", RELEASE, "--pattern", name, "--dir", temporary,
+               "--clobber", attempts=4)
             if not intact(Path(temporary) / name):
                 print(f"::warning::{name} is corrupt, Conan builds {bundle}")
                 (Path(temporary) / name).unlink()
@@ -179,13 +201,21 @@ def pack(platform: str, graphs: str, out: str) -> int:
     # been reached: the installs that went through are packed, nothing is
     # marked as never installed.
     configured = os.environ.get("PH_CI_CONFIGURED", "success") == "success"
+    # ⚠️ A job that only makes one plugin's packages leaves the shared ones to
+    # the builds after it: 700 MB from each of 160 jobs filled the disk of the
+    # job that publishes them.
+    left = SHARED if os.environ.get("PH_CI_DEPS_ONLY") == "true" else ()
     for bundle in bundles_for(os.environ.get("PH_CI_PLUGINS", "").split(";")):
+        if bundle in left:
+            continue
         stem = asset_stem(platform, bundle)
         if configured and bundle not in installed and not stored(held, stem):
             print(f"{bundle}: not installed on {platform}")
             (Path(out) / f"{stem}.none").write_text(NONE)
     for graph in sorted(Path(graphs).glob("*.json")):
         bundle = graph.stem
+        if bundle in left:
+            continue
         nodes = json.loads(graph.read_text())["graph"]["nodes"].values()
         built = [n["ref"] for n in nodes if n.get("binary") == "Build"]
         name = f"{asset_stem(platform, bundle)}.tgz"
@@ -206,35 +236,60 @@ def pack(platform: str, graphs: str, out: str) -> int:
     return 0
 
 
-def publish(directory: str) -> int:
-    # The same bundle from every job that packed it: one intact copy of each.
-    files: dict[str, Path] = {}
-    for path in sorted(p for p in Path(directory).rglob("*") if p.suffix in (".tgz", ".none")):
-        if path.name in files:
-            continue
-        if path.suffix == ".tgz" and not intact(path):
-            print(f"::warning::{path.parent.name}/{path.name} is corrupt")
-            continue
-        files[path.name] = path
-    if not files:
-        return 0
-    if gh("release", "view", RELEASE, check=False).returncode != 0:
-        gh("release", "create", RELEASE, "--prerelease", "--title", "CI dependencies",
-           "--notes", "Conan packages CI builds with (tools/ci/deps.py). Not a release.")
-    for path in files.values():
-        print(f"Uploading {path.name}")
-        if path.suffix == ".none" and path.stat().st_size == 0:
-            path.write_text(NONE)
-        gh("release", "upload", RELEASE, str(path), "--clobber")
-    # Only the newest of each platform and bundle is ever restored.
-    newest: dict[str, tuple[str, str]] = {}
-    for name, created in sorted(assets().items(), key=lambda a: a[1]):
+def superseded(held: dict[str, str], now: datetime) -> list[str]:
+    """What of the release may go: assets a newer one of their platform and
+    bundle replaced some days ago, and the longest replaced beyond MAX_ASSETS."""
+    replaced: list[tuple[str, str]] = []
+    newest: dict[str, str] = {}
+    for name, created in sorted(held.items(), key=lambda a: a[1]):
         prefix = name.rsplit("-", 1)[0]
         if prefix in newest:
-            print(f"Deleting {newest[prefix][1]}")
-            gh("release", "delete-asset", RELEASE, newest[prefix][1], "--yes")
-        newest[prefix] = (created, name)
-    return 0
+            replaced.append((created, newest[prefix]))
+        newest[prefix] = name
+    replaced.sort()
+    surplus = len(held) - MAX_ASSETS
+    return [name for i, (since, name) in enumerate(replaced)
+            if i < surplus or now - datetime.fromisoformat(since) > KEEP_SUPERSEDED]
+
+
+def upload(copies: list[Path]) -> None:
+    """The first intact one of a bundle's copies."""
+    for path in copies:
+        if path.suffix == ".tgz" and not intact(path):
+            print(f"::warning::{path.parent.name}/{path.name} is corrupt", flush=True)
+            continue
+        if path.suffix == ".none" and path.stat().st_size == 0:
+            path.write_text(NONE)
+        gh("release", "upload", RELEASE, str(path), "--clobber", attempts=4)
+        print(f"Uploaded {path.name}", flush=True)
+        return
+
+
+def publish(directory: str) -> int:
+    # The same bundle from every job that packed it: one intact copy of each.
+    files: dict[str, list[Path]] = {}
+    for path in sorted(p for p in Path(directory).rglob("*") if p.suffix in (".tgz", ".none")):
+        files.setdefault(path.name, []).append(path)
+    if not files:
+        return 0
+    if gh("release", "view", RELEASE, check=False, attempts=4).returncode != 0:
+        gh("release", "create", RELEASE, "--prerelease", "--title", "CI dependencies",
+           "--notes", "Conan packages CI builds with (tools/ci/deps.py). Not a release.")
+    # One after the other, a night's 160 took half an hour.
+    failed = []
+    with ThreadPoolExecutor(4) as pool:
+        uploads = {name: pool.submit(upload, copies) for name, copies in files.items()}
+    for name, done in uploads.items():
+        if done.exception():
+            print(f"::error::{name}: {done.exception()}")
+            failed.append(name)
+    # Tidying up: what stays is deleted by the next publish.
+    for name in superseded(assets(), datetime.now(timezone.utc)):
+        print(f"Deleting {name}", flush=True)
+        if gh("release", "delete-asset", RELEASE, name, "--yes",
+              check=False, attempts=3).returncode != 0:
+            print(f"::warning::{name} was not deleted")
+    return 1 if failed else 0
 
 
 def missing(matrix: str) -> int:
@@ -266,7 +321,7 @@ def ready(matrix: str) -> int:
     for entry in json.loads(matrix)["include"]:
         kept = []
         for plugin in filter(None, entry["plugins"].split(";")):
-            absent = [b for b in bundles_for([plugin]) if b not in ("root", "engine", "editor")
+            absent = [b for b in bundles_for([plugin]) if b not in SHARED
                       and not stored(held, asset_stem(entry["platform"], b))]
             if absent:
                 print(f"::warning::{entry['platform']}: {plugin} left out, no packages "

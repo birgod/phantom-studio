@@ -49,6 +49,12 @@ jobs:
           # This run's own artifacts need no token, another run's do.
           run-id: ${{ inputs.run-id || github.run_id }}
           github-token: ${{ inputs.run-id && github.token || '' }}
+      # What the first one left takes the room of the second.
+      - name: Clear what was downloaded
+        if: steps.download.outcome == 'failure'
+        run: |
+          df -h .
+          rm -rf deps
       - name: Download packages again
         if: steps.download.outcome == 'failure'
         timeout-minutes: 10

@@ -152,6 +152,7 @@ jobs:
         if: ${{ !cancelled() && inputs.pack && steps.configure.outcome != 'skipped' }}
         env:
           PH_CI_CONFIGURED: ${{ steps.configure.outcome }}
+          PH_CI_DEPS_ONLY: ${{ inputs.deps-only }}
         run: $PYTHON tools/ci/deps.py pack ${{ matrix.platform }} build/conan-graphs "$RUNNER_TEMP/deps"
       - name: Upload Conan packages
         if: ${{ !cancelled() && inputs.pack && steps.configure.outcome != 'skipped' }}
