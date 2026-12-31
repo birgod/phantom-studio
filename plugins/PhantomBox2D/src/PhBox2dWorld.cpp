@@ -23,6 +23,8 @@ PhVector2f vec(b2Pos v) {
 }
 #endif
 
+b2Vec2 vec2(const PhVector3f &v) { return {v.x(), v.y()}; }
+
 b2Transform frame(const PhPhysics2dFrame &f) {
   return {vec(f.position), b2MakeRot(f.angle)};
 }
@@ -118,6 +120,25 @@ public:
     }
   }
 
+  void pull(const std::string &body, const PhPhysicsPull &by,
+            double dt) override {
+    const auto it = _bodies.find(body);
+    if (it == _bodies.end() || b2Body_GetType(it->second) != b2_dynamicBody)
+      return;
+    const b2BodyId id = it->second;
+    const b2Vec2 velocity = b2Body_GetLinearVelocity(id);
+    const PhVector3f pulled =
+        phPhysicsPulled(by, {velocity.x, velocity.y, 0.0f}, dt);
+    const PhVector3f turned = phPhysicsPulled(
+        by.turning(), {0.0f, 0.0f, b2Body_GetAngularVelocity(id)}, dt);
+    // One that nothing pulls may sleep.
+    if (pulled.x() != 0.0f || pulled.y() != 0.0f)
+      b2Body_ApplyForceToCenter(id, b2Body_GetMass(id) * vec2(pulled), true);
+    if (turned.z() != 0.0f)
+      b2Body_ApplyTorque(id, b2Body_GetRotationalInertia(id) * turned.z(),
+                         true);
+  }
+
   void step(double dt) override {
     if (!b2World_IsValid(_world) || dt <= 0.0)
       return;
@@ -134,6 +155,7 @@ public:
       state.id = _bodyNames[i];
       state.position = vec(b2Body_GetPosition(id));
       state.angle = b2Rot_GetAngle(b2Body_GetRotation(id));
+      state.centerOfMass = vec(b2Body_GetWorldCenter(id));
       state.linearVelocity = vec(b2Body_GetLinearVelocity(id));
       state.angularVelocity = b2Body_GetAngularVelocity(id);
       state.awake = b2Body_IsAwake(id);

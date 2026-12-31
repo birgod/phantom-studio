@@ -4,11 +4,15 @@
 #include "core/PhHash.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhRef.hpp"
+#include "math/PhAABB.hpp"
+#include "math/PhQuaternion.hpp"
 #include "physics/PhPhysicsProvider.hpp"
+#include "render/PhForceSampler.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/PhScene2d.hpp"
 #include "scene/2d/components/PhColliderComponent2d.hpp"
 #include "scene/2d/components/PhJointComponent2d.hpp"
+#include "scene/2d/components/PhParticleForceComponent2d.hpp"
 #include "scene/2d/components/PhPhysicsComponent2d.hpp"
 #include "scene/2d/components/PhRigidBodyComponent2d.hpp"
 
@@ -16,8 +20,10 @@
 #include <cmath>
 #include <format>
 #include <functional>
+#include <map>
 #include <numbers>
 #include <unordered_map>
+#include <utility>
 
 namespace {
 
@@ -88,10 +94,12 @@ struct PhPhysics2dBridge::Impl {
     PhBody2dMotion motion = PhBody2dMotion::Static;
     PhVector2f written{0.0f, 0.0f};
     float writtenAngle = 0.0f;
+    PhVector3f reach{0.0f, 0.0f, 0.0f};
   };
   std::unordered_map<std::string, Body> bodies;
   PhPhysics2dSnapshot snapshot;
   PhRef<PhPhysicsWorldComponent2d> settings;
+  std::vector<PhRef<PhNode2d>> reached; // by a Kill, over these steps
 
   explicit Impl(PhScene2d &s) : scene(s) {}
 
@@ -284,6 +292,8 @@ struct PhPhysics2dBridge::Impl {
         body.component->setLive(false);
     bodies = std::move(g.bodies);
     snapshot = std::move(g.snapshot);
+    for (const PhPhysics2dBody &body : snapshot.bodies)
+      bodies.at(body.id).reach = reachOf(body);
     if (snapshot.bodies.empty()) {
       world.reset();
       say(PhDiagnostic::info("No bodies or colliders."));
@@ -326,6 +336,80 @@ struct PhPhysics2dBridge::Impl {
                                      snapshot.joints.size())));
   }
 
+  // --- Force ----------------------------------------------------------------
+
+  // How far a body reaches along its own axes.
+  static PhVector3f reachOf(const PhPhysics2dBody &body) {
+    PhAABB box;
+    const auto round = [&](const PhVector2f &at, float radius) {
+      box.expand({at.x() - radius, at.y() - radius, 0.0f});
+      box.expand({at.x() + radius, at.y() + radius, 0.0f});
+    };
+    for (const PhPhysics2dShape &shape : body.shapes) {
+      if (shape.sensor)
+        continue;
+      if (shape.type == PhShape2dType::Circle)
+        round(shape.center, shape.radius);
+      else if (shape.type == PhShape2dType::Capsule)
+        for (const PhVector2f &end : {shape.point0, shape.point1})
+          round(end, shape.radius);
+      else
+        for (const PhVector2f &point : shape.points)
+          round(point, shape.radius);
+    }
+    return box.isValid() ? PhVector3f((box.max - box.min) * 0.5f)
+                         : PhVector3f(0.0f, 0.0f, 0.0f);
+  }
+
+  std::vector<PhParticleSystem::Force> forcesOf(uint32_t mask) const {
+    std::vector<PhParticleSystem::Force> forces;
+    for (auto *each : PhParticleForceRoll::of(&scene))
+      if (const auto *force = dynamic_cast<PhParticleForceComponent2d *>(each);
+          force && force->reaches(mask))
+        forces.push_back(force->placed());
+    return forces;
+  }
+
+  // The scene's forces on the bodies, for the next step.
+  void pullBodies(float h) {
+    if (std::ranges::none_of(bodies, [](const auto &entry) {
+          return entry.second.component && entry.second.component->forceMask();
+        }))
+      return;
+    std::map<uint32_t, PhForceSampler> samplers;
+    std::vector<PhPhysics2dBodyState> states;
+    world->writeBack(states);
+    for (const PhPhysics2dBodyState &state : states) {
+      const auto it = bodies.find(state.id);
+      if (it == bodies.end() || !it->second.component ||
+          it->second.motion != PhBody2dMotion::Dynamic)
+        continue;
+      const uint32_t mask = it->second.component->forceMask();
+      if (!mask)
+        continue;
+      auto sampler = samplers.find(mask);
+      if (sampler == samplers.end())
+        sampler = samplers
+                      .emplace(mask, PhForceSampler(forcesOf(mask),
+                                                    scene.contentTime()))
+                      .first;
+      const PhVector2f &at = state.centerOfMass, &v = state.linearVelocity;
+      const PhForceSampler::Pull pull = sampler->second.on(
+          {.middle = {at.x(), at.y(), 0.0f},
+           .rotation = PhQuaternionf(PhVector3f::UnitZ(), state.angle),
+           .half = it->second.reach,
+           .velocity = {v.x(), v.y(), 0.0f}});
+      if (pull.ends)
+        reached.push_back(it->second.node);
+      world->pull(state.id,
+                  {.push = pull.push,
+                   .grip = pull.grip,
+                   .blow = pull.blow,
+                   .turn = pull.turn},
+                  h);
+    }
+  }
+
   // --- Apply ----------------------------------------------------------------
 
   void stepOnce(float h, bool first, float frameTime) {
@@ -359,6 +443,7 @@ struct PhPhysics2dBridge::Impl {
           world->push(push);
         }
     }
+    pullBodies(h);
     world->step(h);
   }
 
@@ -449,6 +534,7 @@ void PhPhysics2dBridge::stop() {
   _impl->say(PhDiagnostic::info("Not playing."));
   _impl->world.reset();
   _impl->bodies.clear();
+  _impl->reached.clear();
   _impl->snapshot = {};
   _impl->accumulator = 0.0;
   _impl->signature = 0;
@@ -482,6 +568,10 @@ void PhPhysics2dBridge::update(double deltaTime) {
     _impl->accumulator = 0.0;
   if (steps > 0)
     _impl->writeBack();
+  // They are out of the world with the next update, which finds them off.
+  for (const auto &node : std::exchange(_impl->reached, {}))
+    if (PhNode2d *one = node.get())
+      one->setActive(false);
 }
 
 bool PhPhysics2dBridge::isRunning() const {

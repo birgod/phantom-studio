@@ -36,6 +36,12 @@ public:
     if (_held->made)
       _held->made->push(push);
   }
+  void pull(const std::string &body, const PhPhysicsPull &pull,
+            double dt) override {
+    std::lock_guard lock(_held->mutex);
+    if (_held->made)
+      _held->made->pull(body, pull, dt);
+  }
   void step(double dt) override {
     std::lock_guard lock(_held->mutex);
     if (_held->made)

@@ -2,6 +2,7 @@
 
 #include "core/PhProvider.hpp"
 #include "math/PhVector.hpp"
+#include "physics/PhPhysicsTypes.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
@@ -125,6 +126,8 @@ struct PH_API PhPhysics2dBodyState {
   std::string id;
   PhVector2f position{0.0f, 0.0f};
   float angle = 0.0f;
+  // Where its mass is, in the world. The linear velocity is of there.
+  PhVector2f centerOfMass{0.0f, 0.0f};
   PhVector2f linearVelocity{0.0f, 0.0f};
   float angularVelocity = 0.0f;
   bool awake = true;
@@ -193,6 +196,10 @@ public:
   virtual void moveKinematic(const std::string &body, const PhVector2f &target,
                              float targetAngle, double dt) = 0;
   virtual void push(const PhPhysics2dPush &push) = 0;
+  // What pulls a dynamic body over the next step, of `dt`: as a 3D one, but
+  // across x and y and round z alone.
+  virtual void pull(const std::string &body, const PhPhysicsPull &pull,
+                    double dt) = 0;
   virtual void step(double dt) = 0;
   // Every moving body's state after the step.
   virtual void writeBack(std::vector<PhPhysics2dBodyState> &out) = 0;

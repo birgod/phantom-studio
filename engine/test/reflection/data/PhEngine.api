@@ -5872,6 +5872,29 @@ type Scene2d.ObjectDetectorComponent2d : Component2d
   property softSigma: float
   property status: Diagnostic [readonly] [transient]
   property summary: string [readonly] [transient]
+type Scene2d.ParticleForceComponent2d : Component2d
+  constructor()
+  property area: FalloffArea
+  property boxSize: Vector2f
+  property direction: FalloffAxis
+  property falloff: float
+  property falloffCurve: AnimationChannel
+  property grip: float
+  property group: unsigned int
+  property hasArea: bool [readonly] [transient]
+  property hasBox: bool [readonly] [transient]
+  property hasGrip: bool [readonly] [transient]
+  property hasRadius: bool [readonly] [transient]
+  property hasStrength: bool [readonly] [transient]
+  property isLinear: bool [readonly] [transient]
+  property isPushing: bool [readonly] [transient]
+  property kind: ParticleForceKind
+  property length: float
+  property outside: bool
+  property radius: float
+  property strength: float
+  property turbulenceSize: float [m]
+  property turbulenceSpeed: float
 type Scene2d.PhysicsComponent2d : Component2d
 type Scene2d.PhysicsWorldComponent2d : PhysicsComponent2d
   constructor()
@@ -5901,6 +5924,7 @@ type Scene2d.RigidBodyComponent2d : PhysicsComponent2d
   property bullet: bool
   property contactCount: int [readonly] [transient]
   property fixedRotation: bool
+  property forceMask: unsigned int
   property gravityScale: float
   property linearDamping: float
   property linearVelocity: Vector2f

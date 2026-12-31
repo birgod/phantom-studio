@@ -4,13 +4,18 @@
 #include <scene/2d/PhScene2d.hpp>
 #include <scene/2d/components/PhColliderComponent2d.hpp>
 #include <scene/2d/components/PhJointComponent2d.hpp>
+#include <scene/2d/components/PhParticleForceComponent2d.hpp>
 #include <scene/2d/components/PhPhysicsComponent2d.hpp>
 #include <scene/2d/components/PhRigidBodyComponent2d.hpp>
 #include "PhBox2dWorld.hpp"
 #include "PhTestProviders.hpp"
 
 #include <cmath>
+#include <memory>
 #include <numbers>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -259,6 +264,46 @@ TEST(PhBox2dWorld, AKinematicBodyGoesWhereItIsSentAndPushes) {
 
 // Above zero, the mass is the mass whatever the density: an impulse moves it
 // by impulse / mass.
+TEST(PhBox2dWorld, WhatPullsABodyMovesAHeavyOneAsFast) {
+  auto light = body("light", PhBody2dMotion::Dynamic, {0, 0}, box(1, 1));
+  // Its mass beside its middle.
+  auto heavy =
+      body("heavy", PhBody2dMotion::Dynamic, {9, 0}, box(1, 1, {1, 0}));
+  heavy.mass = 40.0f;
+  auto still = body("still", PhBody2dMotion::Static, {18, 0}, box(1, 1));
+  auto fixed = body("fixed", PhBody2dMotion::Dynamic, {27, 0}, box(1, 1));
+  fixed.fixedRotation = true;
+  World w({{light, heavy, still, fixed}, {}}, {.gravity = {0.0f, 0.0f}});
+  const auto pull = [&](const PhPhysicsPull &by, float seconds) {
+    for (int i = 0; i < static_cast<int>(std::lround(seconds / kStep)); ++i) {
+      for (const char *name : {"light", "heavy", "still", "fixed", "none"})
+        w.world->pull(name, by, kStep);
+      w.world->step(kStep);
+    }
+  };
+  pull({.push = {1.0f, -2.0f, 5.0f}, .turn = {4.0f, 4.0f, 3.0f}}, 1.0f);
+  for (const char *name : {"light", "heavy", "fixed"}) {
+    SCOPED_TRACE(name);
+    const auto s = w.state(name);
+    EXPECT_NEAR(s.linearVelocity.x(), 1.0f, 0.01f);
+    EXPECT_NEAR(s.linearVelocity.y(), -2.0f, 0.01f);
+    EXPECT_NEAR(s.angularVelocity, name == std::string("fixed") ? 0.0f : 3.0f,
+                0.01f);
+  }
+  // A wind, however firm, has them as fast as it is.
+  pull({.grip = 1e4f, .blow = {2e4f, 1e4f, 0.0f}}, 0.2f);
+  for (const char *name : {"light", "heavy", "fixed"}) {
+    SCOPED_TRACE(name);
+    const auto s = w.state(name);
+    EXPECT_NEAR(s.linearVelocity.x(), 2.0f, 0.01f);
+    EXPECT_NEAR(s.linearVelocity.y(), 1.0f, 0.01f);
+    EXPECT_NEAR(s.angularVelocity, 0.0f, 0.01f);
+  }
+  const auto s = w.state("heavy");
+  EXPECT_NEAR(s.centerOfMass.x(), s.position.x() + std::cos(s.angle), 1e-3f);
+  EXPECT_NEAR(s.centerOfMass.y(), s.position.y() + std::sin(s.angle), 1e-3f);
+}
+
 TEST(PhBox2dWorld, AMassIsTheMassAskedFor) {
   PhPhysics2dSnapshot snapshot;
   auto puck = body("puck", PhBody2dMotion::Dynamic, {0, 0}, circle(0.5f));
@@ -541,6 +586,79 @@ TEST_F(Box2DScene, ACartPoleFallsAwayFromThePush) {
   const PhVector2f base(m(0, 1) * -1.0f + m(0, 3), m(1, 1) * -1.0f + m(1, 3));
   EXPECT_NEAR(base.x(), cart->position().x(), 0.02f);
   EXPECT_NEAR(base.y(), 0.0f, 0.02f);
+  scene.stop();
+}
+
+// The scene's forces move the bodies that ask for them, and turn them.
+TEST_F(Box2DScene, ForcesMoveTheBodiesOfTheirGroup) {
+  using F = PhParticleForce;
+  auto settings = std::make_shared<PhPhysicsWorldComponent2d>();
+  settings->setGravity({0.0f, 0.0f});
+  scene.rootNode()->addComponent(std::move(settings));
+  auto force = std::make_shared<PhParticleForceComponent2d>();
+  force->change(&F::kind, PhParticleForceKind::Wind, "kind");
+  force->change(&F::area, PhFalloffArea::Everywhere, "area");
+  force->change(&F::strength, 2.0f, "strength");
+  force->change(&F::grip, 1.0f, "grip");
+  auto *fan = scene.createNode("Fan");
+  fan->setRotation(-90.0f); // its up is the world's right
+  fan->addComponent(force);
+  auto *blown = crateNode("Blown", {0.0f, 0.0f});
+  blown->getComponent<PhRigidBodyComponent2d>()->setForceMask(1);
+  auto *other = crateNode("Other", {0.0f, 5.0f});
+  other->getComponent<PhRigidBodyComponent2d>()->setForceMask(2);
+  auto *none = crateNode("None", {0.0f, -5.0f});
+  scene.load();
+  scene.start();
+  run(1.0f);
+  const float went = 2.0f * std::exp(-1.0f); // 2 (t - 1 + e^-t)
+  EXPECT_NEAR(blown->position().x(), went, 0.03f);
+  EXPECT_NEAR(blown->position().y(), 0.0f, 1e-3f);
+  EXPECT_NEAR(blown->rotation(), 0.0f, 0.01f);
+  EXPECT_EQ(other->position().x(), 0.0f);
+  EXPECT_EQ(none->position().x(), 0.0f);
+  scene.stop();
+
+  // In the middle of a vortex it turns where it is, against the clock.
+  force->change(&F::kind, PhParticleForceKind::Vortex, "kind");
+  blown->setPosition({0.0f, 0.0f});
+  // It keeps how fast it was.
+  blown->getComponent<PhRigidBodyComponent2d>()->setLinearVelocity(
+      {0.0f, 0.0f});
+  scene.start();
+  run(0.25f);
+  EXPECT_NEAR(blown->position().x(), 0.0f, 1e-3f);
+  // 2 m/s2 at 0.5 / sqrt(3) from its middle, over a quarter of a second.
+  EXPECT_NEAR(blown->rotation(),
+              0.5f * 2.0f / (0.5f / std::sqrt(3.0f)) * 0.0625f * 180.0f / kPi,
+              1.0f);
+  scene.stop();
+}
+
+TEST_F(Box2DScene, AKillEndsWhatFallsIntoIt) {
+  using F = PhParticleForce;
+  auto kill = std::make_shared<PhParticleForceComponent2d>();
+  kill->change(&F::kind, PhParticleForceKind::Kill, "kind");
+  kill->change(&F::area, PhFalloffArea::Box, "area");
+  kill->setBoxSize({4.0f, 1.0f});
+  scene.createNode("Kill")->addComponent(kill);
+  floorNode()->setPosition({0.0f, -4.0f});
+  auto *in = crateNode("In", {0.0f, 2.0f});
+  auto *beside = crateNode("Beside", {3.0f, 2.0f});
+  auto *other = crateNode("Other", {1.5f, 2.0f});
+  for (auto *node : {in, beside})
+    node->getComponent<PhRigidBodyComponent2d>()->setForceMask(1);
+  scene.load();
+  scene.start();
+  run(0.4f);
+  EXPECT_TRUE(in->isActive());
+  run(1.6f);
+  EXPECT_FALSE(in->isActive());
+  EXPECT_LT(in->position().y(), 0.51f);
+  EXPECT_GT(in->position().y(), 0.2f);
+  EXPECT_TRUE(beside->isActive());
+  EXPECT_TRUE(other->isActive());
+  EXPECT_NEAR(other->position().y(), -3.0f, 0.05f);
   scene.stop();
 }
 

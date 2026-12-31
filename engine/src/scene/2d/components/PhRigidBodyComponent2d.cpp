@@ -16,6 +16,7 @@ struct PhRigidBodyComponent2d::Impl {
   PhBody2dMotion motion = PhBody2dMotion::Dynamic;
   float mass = 0.0f;
   float gravityScale = 1.0f;
+  uint32_t forceMask = 0;
   float linearDamping = 0.0f;
   float angularDamping = 0.0f;
   bool fixedRotation = false;
@@ -75,6 +76,15 @@ void PhRigidBodyComponent2d::setMass(float mass) {
     return;
   _impl->mass = mass;
   authored("mass");
+}
+
+uint32_t PhRigidBodyComponent2d::forceMask() const { return _impl->forceMask; }
+// Not an edit of the world: it is asked for each step.
+void PhRigidBodyComponent2d::setForceMask(uint32_t mask) {
+  if (_impl->forceMask == mask)
+    return;
+  _impl->forceMask = mask;
+  notifyPropertyChanged("forceMask");
 }
 
 float PhRigidBodyComponent2d::linearDamping() const {
@@ -214,6 +224,14 @@ PH_REGISTRATION {
             "Above zero, the mass whatever the colliders' densities make it")
       .property("gravityScale", &PhRigidBodyComponent2d::gravityScale,
                 &PhRigidBodyComponent2d::setGravityScale)
+      .property("forceMask", &PhRigidBodyComponent2d::forceMask,
+                &PhRigidBodyComponent2d::setForceMask)
+      .meta(PhMeta::Description,
+            "Which of the scene's Particle Forces move it while it is Dynamic, "
+            "a bit for each group; 0 for none. They move a heavy one as fast "
+            "as a light one, and turn it where they pull one side of it more "
+            "than the other. A Kill switches its node off until the scene "
+            "stops.")
       .property("linearDamping", &PhRigidBodyComponent2d::linearDamping,
                 &PhRigidBodyComponent2d::setLinearDamping)
       .meta(PhMeta::Min, 0.0)
