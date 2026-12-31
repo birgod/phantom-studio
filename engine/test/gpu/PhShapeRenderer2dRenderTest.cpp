@@ -14,9 +14,13 @@
 #include <resource/texture/PhImageTextureResource.hpp>
 
 #include <atomic>
+#include <chrono>
+#include <cmath>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -89,7 +93,8 @@ protected:
   // Draws `draw` over `behind` and reads it back (row 0 = top).
   std::vector<uint8_t> render(PhShapeDraw2d draw, bool *drew = nullptr,
                               const PhColor &behind = PhColor(0.0f, 0.0f, 0.0f,
-                                                              1.0f)) {
+                                                              1.0f),
+                              PhShapeRenderer2d *with = nullptr) {
     auto target = _device->newTexture();
     target->setFormat(PhGpuTextureFormat::RGBA8);
     target->setSize(kSize, kSize);
@@ -98,7 +103,8 @@ protected:
     EXPECT_TRUE(target->create());
 
     draw.sampleCount = PhGpuSampleCount::Count1;
-    PhShapeRenderer2d renderer;
+    PhShapeRenderer2d own;
+    PhShapeRenderer2d &renderer = with ? *with : own;
     auto cb = _device->acquireCommandBuffer();
     EXPECT_TRUE(cb && cb->isValid());
     PhGpuColorTargetInfo color;
@@ -112,7 +118,7 @@ protected:
 
     std::vector<uint8_t> pixels(static_cast<size_t>(kSize) * kSize * 4, 0);
     EXPECT_TRUE(target->download(*cb, pixels.data()));
-    renderer.release();
+    own.release();
     return pixels;
   }
 
@@ -359,6 +365,159 @@ TEST_F(PhShapeRenderer2dRender, AShaderIsPreparedAheadAndDroppedForAnother) {
   material.path = "exe://shader/sprite.frag.spv";
   render(draw, &drew);
   EXPECT_TRUE(drew);
+}
+
+// The same renderer goes on with the pipeline of its last draw for as long as
+// that is the one to draw with.
+TEST_F(PhShapeRenderer2dRender, OneRendererFollowsWhatItDrawsWith) {
+  const PhShape2d shape = PhShape2d::rect();
+  MadeMaterial2d first("testFirst"), second("testSecond");
+  PhShapeRenderer2d renderer;
+  PhShapeDraw2d draw;
+  draw.shape = &shape;
+  draw.mvp = fullTarget();
+  const auto red = [&](const PhMaterial2d &material, PhBlendMode2d blend,
+                       bool *drew) {
+    draw.material = &material;
+    draw.blend = blend;
+    draw.tint = PhColor(0.4f, 0.0f, 0.0f, 1.0f);
+    return at(render(draw, drew, PhColor(0.4f, 0.0f, 0.0f, 1.0f), &renderer),
+              16, 16)[0];
+  };
+  bool drew = false;
+  for (int i = 0; i < 2; ++i) {
+    EXPECT_NEAR(red(first, PhBlendMode2d::Normal, &drew), 102, 1);
+    EXPECT_NEAR(red(first, PhBlendMode2d::Additive, &drew), 204, 1);
+    EXPECT_NEAR(red(first, PhBlendMode2d::Multiply, &drew), 41, 1);
+  }
+  PhShapeRenderer2d::dropShader("testFirst");
+  first.path = "exe://shader/not_there.frag.spv";
+  red(first, PhBlendMode2d::Multiply, &drew);
+  EXPECT_FALSE(drew) << "of a shader that was dropped";
+  red(second, PhBlendMode2d::Multiply, &drew);
+  EXPECT_TRUE(drew) << "of another shader";
+  renderer.release();
+}
+
+// Many of them have their corners in the same few buffers.
+TEST_F(PhShapeRenderer2dRender, ManyShapesKeepTheirOwnCorners) {
+  constexpr int kSide = 8, kCount = kSide * kSide;
+  // One cell of the picture, as so many strips.
+  const auto cell = [](PhShape2d &shape, int i, size_t strips) {
+    shape.vertices.clear();
+    shape.indices.clear();
+    const float x = float(i % kSide) / kSide, y = float(i / kSide) / kSide;
+    for (size_t k = 0; k < strips; ++k) {
+      const float left = x + float(k) / float(strips) / kSide,
+                  right = x + float(k + 1) / float(strips) / kSide;
+      const auto from = static_cast<uint32_t>(k * 4);
+      for (const auto &[px, py] : {std::pair(left, y), std::pair(right, y),
+                                   std::pair(right, y + 1.0f / kSide),
+                                   std::pair(left, y + 1.0f / kSide)})
+        shape.vertices.insert(shape.vertices.end(), {px, py, 0.0f, 0.0f});
+      for (const uint32_t corner : {0u, 1u, 2u, 0u, 2u, 3u})
+        shape.indices.push_back(from + corner);
+    }
+    ++shape.revision;
+  };
+  const auto colorOf = [](int i, int round) {
+    return PhColor(float((i * 37 + round * 50) % 256) / 255.0f,
+                   float((i * 91 + round * 20) % 256) / 255.0f,
+                   float((i * 13 + 40) % 256) / 255.0f, 1.0f);
+  };
+  auto target = _device->newTexture();
+  target->setFormat(PhGpuTextureFormat::RGBA8);
+  target->setSize(kSize, kSize);
+  target->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
+  ASSERT_TRUE(target->create());
+
+  const PhSpriteMaterial2d material;
+  std::vector<PhShape2d> shapes(kCount);
+  std::vector<std::unique_ptr<PhShapeRenderer2d>> renderers(kCount);
+  // Few and many corners, up to more than are kept together, and never the
+  // same in the next round.
+  const auto stripsOf = [](int i, int round) -> size_t {
+    constexpr size_t kStrips[] = {1, 3, 9, 40, 200, 900, 3000};
+    return kStrips[static_cast<size_t>(i + round * 3) % std::size(kStrips)];
+  };
+  for (int round = 0; round < 4; ++round) {
+    SCOPED_TRACE(round);
+    for (int i = 0; i < kCount; ++i) {
+      // Some begin anew, in the place of others.
+      if (!renderers[i] || (i + round) % 3 == 0)
+        renderers[i] = std::make_unique<PhShapeRenderer2d>();
+      if (round == 0 || (i + round) % 2)
+        cell(shapes[i], i, stripsOf(i, round));
+    }
+    auto commands = _device->acquireCommandBuffer();
+    ASSERT_TRUE(commands && commands->isValid());
+    PhGpuColorTargetInfo color;
+    color.texture = target.get();
+    ASSERT_TRUE(commands->beginRenderPass(&color, 1));
+    for (int i = 0; i < kCount; ++i) {
+      PhShapeDraw2d draw;
+      draw.shape = &shapes[i];
+      draw.material = &material;
+      draw.mvp = fullTarget();
+      draw.sampleCount = PhGpuSampleCount::Count1;
+      draw.tint = colorOf(i, round);
+      EXPECT_TRUE(renderers[i]->draw(*commands, draw)) << i;
+    }
+    commands->endRenderPass();
+    std::vector<uint8_t> pixels(static_cast<size_t>(kSize) * kSize * 4, 0);
+    ASSERT_TRUE(target->download(*commands, pixels.data()));
+    int wrong = 0;
+    for (int y = 0; y < kSize; ++y)
+      for (int x = 0; x < kSize; ++x) {
+        // Row 0 is the top one, and the cells count from the bottom.
+        const PhColor expected =
+            colorOf((kSize - 1 - y) / 4 * kSide + x / 4, round);
+        const uint8_t *is = at(pixels, x, y);
+        wrong += std::abs(float(is[0]) - expected.r * 255.0f) > 1.5f ||
+                 std::abs(float(is[1]) - expected.g * 255.0f) > 1.5f ||
+                 std::abs(float(is[2]) - expected.b * 255.0f) > 1.5f;
+      }
+    EXPECT_EQ(wrong, 0);
+    // What was given back may be given out again from here on.
+    if (round % 2)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+  }
+}
+
+// What was recorded with one that is gone since is drawn as it was then: its
+// place is not another one's yet.
+TEST_F(PhShapeRenderer2dRender, AFrameKeepsTheCornersOfWhatIsGone) {
+  auto target = _device->newTexture();
+  target->setFormat(PhGpuTextureFormat::RGBA8);
+  target->setSize(kSize, kSize);
+  target->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
+  ASSERT_TRUE(target->create());
+  const PhSpriteMaterial2d material;
+  const PhShape2d whole = PhShape2d::rect();
+  PhShape2d nothing = whole; // as many corners, all in one
+  for (float &each : nothing.vertices)
+    each = 0.0f;
+  PhShapeDraw2d draw;
+  draw.shape = &whole;
+  draw.material = &material;
+  draw.mvp = fullTarget();
+  draw.sampleCount = PhGpuSampleCount::Count1;
+
+  auto commands = _device->acquireCommandBuffer();
+  ASSERT_TRUE(commands && commands->isValid());
+  PhGpuColorTargetInfo color;
+  color.texture = target.get();
+  ASSERT_TRUE(commands->beginRenderPass(&color, 1));
+  auto gone = std::make_unique<PhShapeRenderer2d>();
+  ASSERT_TRUE(gone->draw(*commands, draw));
+  gone.reset();
+  PhShapeRenderer2d next;
+  draw.shape = &nothing;
+  ASSERT_TRUE(next.draw(*commands, draw)); // sent before the frame is
+  commands->endRenderPass();
+  std::vector<uint8_t> pixels(static_cast<size_t>(kSize) * kSize * 4, 0);
+  ASSERT_TRUE(target->download(*commands, pixels.data()));
+  EXPECT_EQ(at(pixels, 16, 16)[0], 255);
 }
 
 // Shaders come and go on another thread while frames are drawn with them.

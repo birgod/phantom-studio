@@ -12,6 +12,7 @@
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "gpu/PhGpuUploads.hpp"
+#include "render/PhGeometryPool.hpp"
 #include "render/PhShape2d.hpp"
 #include "render/PhVectorRenderer2d.hpp"
 #include "resource/texture/PhTextureResource.hpp"
@@ -229,8 +230,7 @@ void PhColorBlock2d::showPart(const PhRectf &source,
 struct PhShapeRenderer2d::Impl {
   // Geometry of the last shape drawn, re-uploaded when it or its UV rewrite
   // changes.
-  std::unique_ptr<PhGpuBuffer> vertexBuffer;
-  std::unique_ptr<PhGpuBuffer> indexBuffer;
+  PhGeometryPool::Place vertices, indices;
   const PhShape2d *uploadedShape = nullptr;
   uint64_t uploadedRevision = 0;
   PhRectf uploadedBounds;
@@ -243,27 +243,8 @@ struct PhShapeRenderer2d::Impl {
 
   // With what else is sent, or by itself.
   bool uploadShape(const PhShapeDraw2d &draw, PhGpuUploads *with = nullptr);
-  static bool makeRoom(PhGpuDevice &device, std::unique_ptr<PhGpuBuffer> &in,
-                       PhGpuBufferType type, uint32_t bytes);
   bool ensureWhite();
 };
-
-bool PhShapeRenderer2d::Impl::makeRoom(PhGpuDevice &device,
-                                       std::unique_ptr<PhGpuBuffer> &in,
-                                       PhGpuBufferType type, uint32_t bytes) {
-  if (in && in->size() >= bytes)
-    return true;
-  // One that was too small once is likely to be again.
-  const uint32_t size = in ? bytes + bytes / 2 : bytes;
-  in = device.newBuffer();
-  in->setType(type);
-  in->setUsage(PhGpuBufferUsage::Static);
-  in->setSize(size);
-  if (in->create())
-    return true;
-  in.reset();
-  return false;
-}
 
 bool PhShapeRenderer2d::Impl::uploadShape(const PhShapeDraw2d &draw,
                                           PhGpuUploads *with) {
@@ -272,7 +253,7 @@ bool PhShapeRenderer2d::Impl::uploadShape(const PhShapeDraw2d &draw,
   const PhRectf &source = draw.source;
   if (uploadedShape == &shape && uploadedRevision == shape.revision &&
       uploadedFlipH == flipH && uploadedFlipV == flipV &&
-      uploadedSource == source && vertexBuffer && indexBuffer)
+      uploadedSource == source && vertices.isValid() && indices.isValid())
     return true;
 
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
@@ -298,20 +279,18 @@ bool PhShapeRenderer2d::Impl::uploadShape(const PhShapeDraw2d &draw,
     return std::span(reinterpret_cast<const uint8_t *>(list.data()),
                      list.size() * sizeof(list[0]));
   };
-  const auto vertices = bytesOf(rewritten.empty() ? shape.vertices : rewritten);
-  const auto indices = bytesOf(shape.indices);
-  if (!makeRoom(*gs->device(), vertexBuffer, PhGpuBufferType::Vertex,
-                static_cast<uint32_t>(vertices.size())) ||
-      !makeRoom(*gs->device(), indexBuffer, PhGpuBufferType::Index,
-                static_cast<uint32_t>(indices.size())))
-    return false;
-
-  const auto send = [&](PhGpuBuffer &buffer, std::span<const uint8_t> data) {
-    return with ? with->add(buffer, data)
-                : buffer.update(PhByteArray(data.data(), data.size()));
+  PhGpuDevice &device = *gs->device();
+  const auto send = [&](PhGeometryPool::Place &to, PhGpuBufferType type,
+                        std::span<const uint8_t> data) {
+    if (!to.isValid() || to.size() < data.size())
+      to = PhGeometryPool::take(device, type,
+                                static_cast<uint32_t>(data.size()));
+    return PhGeometryPool::send(device, to, data, with);
   };
   uploadedShape = nullptr;
-  if (!send(*vertexBuffer, vertices) || !send(*indexBuffer, indices))
+  if (!send(vertices, PhGpuBufferType::Vertex,
+            bytesOf(rewritten.empty() ? shape.vertices : rewritten)) ||
+      !send(indices, PhGpuBufferType::Index, bytesOf(shape.indices)))
     return false;
   uploadedShape = &shape;
   uploadedRevision = shape.revision;
@@ -414,8 +393,8 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
     return false;
 
   cb.bindGraphicsPipeline(*pipeline);
-  cb.bindVertexBuffer(0, *_impl->vertexBuffer, 0);
-  cb.bindIndexBuffer(*_impl->indexBuffer, 0, false); // 32-bit indices
+  cb.bindVertexBuffer(0, _impl->vertices.buffer(), _impl->vertices.offset());
+  cb.bindIndexBuffer(_impl->indices.buffer(), 0, false); // 32-bit indices
 
   VertUniform vert{};
   std::memcpy(vert.mvp, d.mvp.data(), sizeof(float) * 16);
@@ -436,7 +415,8 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
       1, PhByteArray(reinterpret_cast<const uint8_t *>(&colorBlock),
                      sizeof(colorBlock)));
 
-  cb.drawIndexed(d.shape->indexCount(), 1, 0, 0, 0);
+  cb.drawIndexed(d.shape->indexCount(), 1,
+                 _impl->indices.offset() / sizeof(uint32_t), 0, 0);
   return true;
 }
 
@@ -456,8 +436,8 @@ PhRectf PhShapeRenderer2d::boundsOf(const PhShape2d &shape) const {
 }
 
 void PhShapeRenderer2d::release() {
-  _impl->vertexBuffer.reset();
-  _impl->indexBuffer.reset();
+  _impl->vertices = {};
+  _impl->indices = {};
   _impl->uploadedShape = nullptr;
   _impl->whiteTexture.reset();
   _impl->whiteSampler.reset();
