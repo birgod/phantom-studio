@@ -14,6 +14,7 @@
 #include <scene/composite/components/PhSvgLayerComponent.hpp>
 #include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -99,7 +100,7 @@ protected:
                           ->device()
                           ->acquireCommandBuffer();
       EXPECT_TRUE(texture && commands && width == kSize && height == kSize &&
-                  texture->download(*commands, pixels.data()));
+                  phDownload8Bits(*commands, *texture, pixels.data()));
       return pixels;
     };
     const Picture before = draw();

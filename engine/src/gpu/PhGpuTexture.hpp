@@ -70,6 +70,9 @@ PH_API bool phIsBlockCompressed(PhGpuTextureFormat format);
 // one is a picture as SDR shows it, 2.2-encoded. A shader reading one picks
 // its conversion by this.
 PH_API bool phHoldsLinearLight(PhGpuTextureFormat format);
+// Whether it has steps between those of 8 bits: what is shown of it there has
+// to be dithered (dither.hlsli).
+PH_API bool phIsFinerThan8Bits(PhGpuTextureFormat format);
 // Bytes one texel of an uncompressed colour format takes; what a download
 // lays out per pixel.
 PH_API uint32_t phTexelBytes(PhGpuTextureFormat format);

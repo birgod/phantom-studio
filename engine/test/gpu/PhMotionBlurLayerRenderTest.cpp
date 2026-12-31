@@ -14,6 +14,7 @@
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
+#include "PhCanvasPixels.hpp"
 #include "PhTexturePoolTesting.hpp"
 
 #include <algorithm>
@@ -96,7 +97,7 @@ protected:
       return out;
     }
     std::vector<uint8_t> bytes(4 * kSize * kSize);
-    if (!commands || !texture->download(*commands, bytes.data()))
+    if (!commands || !phDownload8Bits(*commands, *texture, bytes.data()))
       return Picture(kSize * kSize, -1.0f);
     for (size_t i = 0; i < bytes.size(); i += 4)
       out.push_back(static_cast<float>(bytes[i]) / 255.0f);

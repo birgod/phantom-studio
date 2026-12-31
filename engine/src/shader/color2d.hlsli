@@ -25,6 +25,7 @@
 cbuffer ColorBlock2d : register(PH_COLOR2D_SLOT, space3)
 {
     // x: 1 when the texture holds linear light, y: 1 when the target takes it,
+    // and 2 when that is a signal finer than 8 bits (phTargetTerms),
     // z: 1 when the draw multiplies what is under it,
     // w: 1 when the texture's colour is premultiplied (a canvas's).
     int4 colorSpaces;
@@ -41,7 +42,7 @@ float2 phInPart(float2 uv)
 }
 
 bool phSourceLinear() { return colorSpaces.x != 0; }
-bool phTargetLinear() { return colorSpaces.y != 0; }
+bool phTargetLinear() { return colorSpaces.y == 1; }
 
 float3 phDecode22(float3 signal) { return pow(max(signal, 0.0), 2.2); }
 float3 phEncode22(float3 light) { return pow(max(light, 0.0), 1.0 / 2.2); }
@@ -112,7 +113,7 @@ float4 phBlendOutput(float4 color)
 // picture of light, a gradient -- for an SDR canvas, which has none: dithered.
 float4 phLightOutput(float4 color, float2 pixel)
 {
-    if (phTargetLinear())
+    if (colorSpaces.y != 0)
         return color;
     // Multiplied, how opaque it is is in the colour.
     if (colorSpaces.z != 0)

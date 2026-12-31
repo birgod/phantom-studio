@@ -11,6 +11,7 @@
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhGuideLayerComponent.hpp>
 #include <scene/composite/components/PhTransformGizmoLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -214,7 +215,7 @@ TEST_F(PhGuideOverlayRender, AGuideNeverReachesACanvas) {
   ASSERT_NE(gs, nullptr);
   auto cb = gs->device()->acquireCommandBuffer();
   ASSERT_TRUE(cb && cb->isValid());
-  ASSERT_TRUE(master->download(*cb, surface.data()));
+  ASSERT_TRUE(phDownload8Bits(*cb, *master, surface.data()));
   cb->submit(/*waitForIdle=*/true);
 
   EXPECT_EQ(litPixels(surface), 0)

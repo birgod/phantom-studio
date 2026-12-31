@@ -31,6 +31,7 @@
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhPlateSourceLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -277,7 +278,7 @@ protected:
     {
       std::lock_guard lock(PhGpuServer::renderMutex());
       auto cb = gs->device()->acquireCommandBuffer();
-      if (!cb || !texture->download(*cb, image.data()))
+      if (!cb || !phDownload8Bits(*cb, *texture, image.data()))
         return reading;
     }
     const uint8_t *row =
@@ -601,7 +602,7 @@ TEST_F(PhPlateMatchRender, AShadowOnACatcherDarkensTheFrameByTheLightLost) {
   {
     std::lock_guard lock(PhGpuServer::renderMutex());
     auto cb = gs->device()->acquireCommandBuffer();
-    ASSERT_TRUE(texture->download(*cb, image.data()));
+    ASSERT_TRUE(phDownload8Bits(*cb, *texture, image.data()));
   }
   // The red a row shows: the frame's, and darkened in the shadow two metres
   // behind the bar. Shadow columns are found from the light, not looked for.

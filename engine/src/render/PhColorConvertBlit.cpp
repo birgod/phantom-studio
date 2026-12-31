@@ -124,9 +124,11 @@ bool PhColorConvertBlit::draw(PhGpuCommandBuffer &commandBuffer,
                              static_cast<float>(destination.height())});
   commandBuffer.bindGraphicsPipeline(*pipeline);
   commandBuffer.bindFragmentSampler(0, source, sourceSampler);
+  const bool dithers = phIsFinerThan8Bits(source.format()) &&
+                       !phIsFinerThan8Bits(destination.format());
   const ConvertBlock block{{phHoldsLinearLight(source.format()) ? 1 : 0,
                             phHoldsLinearLight(destination.format()) ? 1 : 0,
-                            straight ? 1 : 0, 0}};
+                            straight ? 1 : 0, dithers ? 1 : 0}};
   commandBuffer.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));
   commandBuffer.draw(3);

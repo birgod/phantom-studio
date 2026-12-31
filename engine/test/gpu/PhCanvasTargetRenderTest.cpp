@@ -14,6 +14,7 @@
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <memory>
 
@@ -116,7 +117,7 @@ protected:
     auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
     std::lock_guard lock(PhGpuServer::renderMutex());
     auto cb = gs->device()->acquireCommandBuffer();
-    EXPECT_TRUE(master->download(*cb, image.data()));
+    EXPECT_TRUE(phDownload8Bits(*cb, *master, image.data()));
     return image;
   }
 };

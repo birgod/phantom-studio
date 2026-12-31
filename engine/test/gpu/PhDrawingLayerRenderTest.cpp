@@ -11,6 +11,7 @@
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhDrawingLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <cmath>
 #include <memory>
@@ -68,7 +69,7 @@ protected:
     auto cb = gs->device()->acquireCommandBuffer();
     ASSERT_TRUE(cb && cb->isValid());
     image.resize(w, h, PhImage::Format::RGBA8);
-    ASSERT_TRUE(texture->download(*cb, image.data()));
+    ASSERT_TRUE(phDownload8Bits(*cb, *texture, image.data()));
     cb->submit(/*waitForIdle=*/true);
   }
   // At a place in the drawing's units.

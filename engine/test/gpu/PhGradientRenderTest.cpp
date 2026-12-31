@@ -5,7 +5,9 @@
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <render/PhTargetTerms.hpp>
 #include <resource/vector/PhSvgResource.hpp>
+#include <scene/PhSceneColorMode.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
@@ -13,6 +15,7 @@
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhSvgLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -20,12 +23,14 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
-// The canvas of an SDR scene has 8 bits, and a slow gradient has values between
+// What shows an SDR scene has 8 bits, and a slow gradient has values between
 // their steps: whatever draws it, and however, it comes out without bands.
 namespace {
 
@@ -142,6 +147,7 @@ protected:
   std::vector<uint8_t> picture(Kind kind, const Stop &from, const Stop &to,
                                bool isInGroup, const Look &look) {
     PhSceneComposite scene;
+    scene.setColorMode(before.value_or(mode));
     PhLayer *canvas = scene.rootLayer()->createChild("Canvas");
     canvas->setSize({kWide, kWide});
     auto *shown = add<PhCanvasLayerComponent>(*canvas);
@@ -159,14 +165,19 @@ protected:
     scene.advanceContent(0.1);
     scene.beginRenderEpoch();
     int width = 0, height = 0;
+    if (before) {
+      shown->renderToTexture(width, height);
+      scene.setColorMode(mode);
+      scene.advanceContent(0.2);
+      scene.beginRenderEpoch();
+    }
     const auto texture = shown->renderToTexture(width, height);
     auto *gpu = PhEngine::instance().findSubsystem<PhGpuServer>();
-    if (!texture || !gpu || width != kWide || height != kWide ||
-        texture->format() != PhGpuTextureFormat::RGBA8)
+    if (!texture || !gpu || width != kWide || height != kWide)
       return {};
     auto commands = gpu->device()->acquireCommandBuffer();
     std::vector<uint8_t> bytes(size_t{4} * kWide * kWide);
-    if (!commands || !texture->download(*commands, bytes.data()))
+    if (!commands || !phDownload8Bits(*commands, *texture, bytes.data()))
       return {};
     std::vector<uint8_t> out(size_t{kWide} * kWide);
     for (size_t i = 0; i < out.size(); ++i)
@@ -175,6 +186,9 @@ protected:
   }
 
   fs::path file;
+  PhSceneColorMode mode = PhSceneColorMode::Sdr;
+  // What the scene is in before, if it changes while it is shown.
+  std::optional<PhSceneColorMode> before;
 };
 
 bool PhGradientRender::_engineReady = false;
@@ -187,7 +201,9 @@ struct Way {
   std::function<float(float, float)> shown;
 
   // By how much of a step a place may be off more than another.
-  double most(Kind kind) const {
+  double most(Kind kind, bool isFine) const {
+    if (isFine)
+      return 0.2;
     // ⚠️ What is under a picture is rounded when that is put over it, after all
     // that is known here. A step of it is left, as it was, but not two.
     const bool isPicture = isInGroup || kind == Kind::SvgPicture;
@@ -208,10 +224,17 @@ std::vector<Way> ways() {
   const auto normalHalf = [normal](float grey, float opacity) {
     return normal(grey, opacity * 0.5f);
   };
+  // Hidden by a tenth.
+  const auto nearly = [](PhLayer &layer, auto &) { layer.setOpacity(0.9f); };
+  const auto nearlyThere = [normal](float grey, float opacity) {
+    return normal(grey, opacity * 0.9f);
+  };
   return {
       {"as it is", false, false, asItIs, normal},
       {"half there", false, false, half, normalHalf},
       {"fading", false, true, asItIs, normal},
+      {"fading, nearly there", false, true, nearly, nearlyThere},
+      {"a fading group, nearly there", true, true, nearly, nearlyThere},
       {"added", false, false,
        [](PhLayer &, PhRendererLayerComponent &renderer) {
          renderer.setBlendMode(PhBlendMode2d::Additive);
@@ -233,59 +256,95 @@ std::vector<Way> ways() {
 } // namespace
 
 TEST_F(PhGradientRender, HasNoBands) {
-  for (int i = 0; i < static_cast<int>(Kind::Count); ++i)
-    for (const Way &way : ways()) {
-      const Kind kind = static_cast<Kind>(i);
-      // Without its own colours only how opaque it is changes.
-      if (kind == Kind::SvgOfOneColor && !way.isFading)
-        continue;
-      SCOPED_TRACE(std::string(nameOf(kind)) + ", " + way.name);
-      const Stop from = way.isFading ? Stop{204, 0.1f} : Stop{26, 1.0f};
-      const Stop to = way.isFading ? Stop{204, 0.14f} : Stop{33, 1.0f};
-      const auto is = picture(kind, from, to, way.isInGroup, way.look);
-      ASSERT_EQ(is.size(), size_t{kWide} * kWide);
-      double least = 255.0, most = -255.0;
-      for (int left = kBlock; left + 2 * kBlock <= kWide; left += kBlock) {
-        double off = 0.0;
-        for (int j = 0; j < kBlock * kBlock; ++j) {
-          const int x = left + j % kBlock, y = 240 + j / kBlock;
-          const float at = (static_cast<float>(x) + 0.5f) / kWide;
-          const float grey = (static_cast<float>(from.grey) * (1.0f - at) +
-                              static_cast<float>(to.grey) * at) /
-                             255.0f;
-          off += is[size_t{kWide} * y + x] -
-                 255.0 * way.shown(grey, from.opacity * (1.0f - at) +
-                                             to.opacity * at);
+  for (const auto each : {PhSceneColorMode::Sdr, PhSceneColorMode::Sdr8})
+    for (int i = 0; i < static_cast<int>(Kind::Count); ++i)
+      for (const Way &way : ways()) {
+        const Kind kind = static_cast<Kind>(i);
+        // Without its own colours only how opaque it is changes.
+        if (kind == Kind::SvgOfOneColor && !way.isFading)
+          continue;
+        mode = each;
+        const bool isFine = mode == PhSceneColorMode::Sdr &&
+                            phIsFinerThan8Bits(phSignalTargetFormat());
+        // Those that are nearly opaque have bands in 8 bits.
+        const bool isNearly = std::string(way.name).ends_with("nearly there");
+        if (isNearly && !isFine)
+          continue;
+        SCOPED_TRACE(std::string(nameOf(kind)) + ", " + way.name + ", mode " +
+                     std::to_string(static_cast<int>(mode)));
+        const float opacity = isNearly ? 0.95f : 0.1f;
+        const Stop from = way.isFading ? Stop{204, opacity} : Stop{26, 1.0f};
+        const Stop to =
+            way.isFading ? Stop{204, opacity + 0.04f} : Stop{33, 1.0f};
+        const auto is = picture(kind, from, to, way.isInGroup, way.look);
+        ASSERT_EQ(is.size(), size_t{kWide} * kWide);
+        double least = 255.0, most = -255.0;
+        for (int left = kBlock; left + 2 * kBlock <= kWide; left += kBlock) {
+          double off = 0.0;
+          for (int j = 0; j < kBlock * kBlock; ++j) {
+            const int x = left + j % kBlock, y = 240 + j / kBlock;
+            const float at = (static_cast<float>(x) + 0.5f) / kWide;
+            const float grey = (static_cast<float>(from.grey) * (1.0f - at) +
+                                static_cast<float>(to.grey) * at) /
+                               255.0f;
+            off += is[size_t{kWide} * y + x] -
+                   255.0 * way.shown(grey, from.opacity * (1.0f - at) +
+                                               to.opacity * at);
+          }
+          least = std::min(least, off / (kBlock * kBlock));
+          most = std::max(most, off / (kBlock * kBlock));
         }
-        least = std::min(least, off / (kBlock * kBlock));
-        most = std::max(most, off / (kBlock * kBlock));
+        EXPECT_LE(most - least, way.most(kind, isFine))
+            << least << " to " << most;
+        // A GPU may round what it blends the same way everywhere, which is no
+        // band.
+        EXPECT_LE(std::max(most, -least), 0.5);
       }
-      EXPECT_LE(most - least, way.most(kind)) << least << " to " << most;
-      // A GPU may round what it blends the same way everywhere, which is no
-      // band.
-      EXPECT_LE(std::max(most, -least), 0.5);
-    }
 }
 
 // Where both ends are one colour of 8 bits, every pixel has it.
 TEST_F(PhGradientRender, AColourOf8BitsIsAsItIs) {
-  for (int i = 0; i < static_cast<int>(Kind::Count); ++i)
-    for (const Way &way : ways()) {
-      if (way.shown(0.5f, 1.0f) != 0.5f)
-        continue;
-      for (const int grey : {0, 1, 26, 127, 200, 254, 255}) {
-        const Kind kind = static_cast<Kind>(i);
-        SCOPED_TRACE(std::string(nameOf(kind)) + ", " + way.name + ", " +
-                     std::to_string(grey));
-        const Stop stop{grey, 1.0f};
-        const auto is = picture(kind, stop, stop, way.isInGroup, way.look);
-        ASSERT_EQ(is.size(), size_t{kWide} * kWide);
-        int others = 0;
-        const int edge = kind == Kind::Soft ? 64 : kBlock;
-        for (int y = edge; y < kWide - edge; ++y)
-          for (int x = edge; x < kWide - edge; ++x)
-            others += is[size_t{kWide} * y + x] != grey;
-        EXPECT_EQ(others, 0);
+  for (const auto each : {PhSceneColorMode::Sdr, PhSceneColorMode::Sdr8})
+    for (int i = 0; i < static_cast<int>(Kind::Count); ++i)
+      for (const Way &way : ways()) {
+        if (way.shown(0.5f, 1.0f) != 0.5f || way.isFading)
+          continue;
+        mode = each;
+        for (const int grey : {0, 1, 26, 127, 200, 254, 255}) {
+          const Kind kind = static_cast<Kind>(i);
+          SCOPED_TRACE(std::string(nameOf(kind)) + ", " + way.name + ", " +
+                       std::to_string(grey) + ", mode " +
+                       std::to_string(static_cast<int>(mode)));
+          const Stop stop{grey, 1.0f};
+          const auto is = picture(kind, stop, stop, way.isInGroup, way.look);
+          ASSERT_EQ(is.size(), size_t{kWide} * kWide);
+          int others = 0;
+          const int edge = kind == Kind::Soft ? 64 : kBlock;
+          for (int y = edge; y < kWide - edge; ++y)
+            for (int x = edge; x < kWide - edge; ++x)
+              others += is[size_t{kWide} * y + x] != grey;
+          EXPECT_EQ(others, 0);
+        }
       }
+}
+
+// All that was drawn before is drawn again.
+TEST_F(PhGradientRender, IsAsFineAsTheSceneIsNow) {
+  using enum PhSceneColorMode;
+  const Way way = ways()[2];
+  for (int i = 0; i < static_cast<int>(Kind::Count); ++i)
+    for (const auto &[from, to] :
+         {std::pair(Sdr8, Sdr), std::pair(Sdr, Sdr8), std::pair(Hdr, Sdr)}) {
+      const Kind kind = static_cast<Kind>(i);
+      SCOPED_TRACE(std::string(nameOf(kind)) + ", " +
+                   std::to_string(static_cast<int>(from)) + " to " +
+                   std::to_string(static_cast<int>(to)));
+      const Stop left{204, 0.1f}, right{204, 0.14f};
+      mode = to;
+      before.reset();
+      const auto expected = picture(kind, left, right, false, way.look);
+      before = from;
+      ASSERT_FALSE(expected.empty());
+      EXPECT_EQ(picture(kind, left, right, false, way.look), expected);
     }
 }

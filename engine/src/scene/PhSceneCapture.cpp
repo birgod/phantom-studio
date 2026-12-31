@@ -236,7 +236,7 @@ PhSceneCaptureResult captureCanvas(PhSceneComposite &scene, PhLayer &node) {
   // SDR output shows of it, converted on the GPU before it is read. One that
   // can be seen through is premultiplied, and an image is not.
   std::shared_ptr<PhGpuTexture> readable = texture;
-  if (phHoldsLinearLight(texture->format()) ||
+  if (phIsFinerThan8Bits(texture->format()) ||
       canvas->backgroundColor().a < 1.0f) {
     auto sdr = device->newTexture();
     sdr->setType(PhGpuTextureType::Texture2D);

@@ -13,6 +13,7 @@
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShineLayerComponent.hpp>
 #include <scene/composite/components/PhWipeLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <cmath>
 #include <memory>
@@ -82,7 +83,7 @@ protected:
       return out;
     auto commands = gpu->device()->acquireCommandBuffer();
     PhImage image(width, height, PhImage::Format::RGBA8);
-    if (!commands || !texture->download(*commands, image.data()))
+    if (!commands || !phDownload8Bits(*commands, *texture, image.data()))
       return out;
     for (int y = 0; y < kSize; ++y)
       for (int x = 0; x < kSize; ++x)

@@ -14,6 +14,7 @@
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhSvgLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -114,7 +115,7 @@ protected:
     } else {
       halves.clear();
       image.resize(w, h, PhImage::Format::RGBA8);
-      ASSERT_TRUE(texture->download(*cb, image.data()));
+      ASSERT_TRUE(phDownload8Bits(*cb, *texture, image.data()));
     }
     cb->submit(/*waitForIdle=*/true);
   }

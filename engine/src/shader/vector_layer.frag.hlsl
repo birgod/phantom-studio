@@ -21,7 +21,7 @@ cbuffer LayerBlock : register(b0, space3)
     float4 maskAt;
     float4 underAt;
     int4 how;       // PhVectorCanvas2d::Mask and Blend, z: 1 where all of them
-                    // hold linear light
+                    // hold linear light, 2 where a signal finer than 8 bits
     float4 dark;    // PhVectorCanvas2d::Tones, straight
     float4 middle;
     float4 bright;
@@ -35,14 +35,14 @@ float luminance(float3 color)
 // Of a premultiplied colour.
 float4 asSignal(float4 held)
 {
-    if (how.z == 0)
+    if (how.z != 1)
         return held;
     return float4(heldToSignal(held.rgb / max(held.a, 1e-6), true) * held.a, held.a);
 }
 
 float4 asHeld(float4 color)
 {
-    if (how.z == 0)
+    if (how.z != 1)
         return color;
     return float4(signalToHeld(color.rgb / max(color.a, 1e-6), true) * color.a, color.a);
 }
@@ -51,7 +51,7 @@ float4 asHeld(float4 color)
 float lightOf(float4 held)
 {
     float light = luminance(asSignal(held).rgb);
-    return how.z == 0 ? light : min(light, held.a);
+    return how.z != 1 ? light : min(light, held.a);
 }
 
 float4 toned(float4 color)
@@ -95,7 +95,7 @@ float4 main(float4 position : SV_Position) : SV_Target
 #ifdef PH_VECTOR_BLEND
     float4 below = phVectorTexel(under, underSampler, underAt, at);
     float3 s = color.rgb / max(color.a, 1e-6), d = below.rgb / max(below.a, 1e-6);
-    float3 both = how.z != 0 ? blendedHeld(how.y, s, d, true)
+    float3 both = how.z == 1 ? blendedHeld(how.y, s, d, true)
                              : blended(how.y, saturate(s), saturate(d));
     both *= color.a * below.a;
     color = float4(color.rgb * (1.0 - below.a) + below.rgb * (1.0 - color.a) + both,

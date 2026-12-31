@@ -67,6 +67,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../../engine/test/gpu/PhCanvasPixels.hpp"
 #include <Eigen/Core>
 #include <gtest/gtest.h>
 
@@ -545,7 +546,8 @@ protected:
     ASSERT_TRUE(graph->issues().empty()) << text(graph->issues());
   }
 
-  // What is on the canvas, texel for texel as it is stored.
+  // What is on the canvas, texel for texel: light as it is stored, a signal in
+  // 8 bits.
   PhByteArray stored() {
     scene.beginRenderEpoch();
     int width = 0, height = 0;
@@ -556,9 +558,11 @@ protected:
       return {};
     }
     auto cb = gpu.device()->acquireCommandBuffer();
+    const bool isLight = phHoldsLinearLight(texture->format());
     std::vector<uint8_t> bytes(static_cast<size_t>(width) * height *
-                               phTexelBytes(texture->format()));
-    EXPECT_TRUE(texture->download(*cb, bytes.data()));
+                               (isLight ? 8 : 4));
+    EXPECT_TRUE(isLight ? texture->download(*cb, bytes.data())
+                        : phDownload8Bits(*cb, *texture, bytes.data()));
     cb->submit(/*waitForIdle=*/true);
     return PhByteArray(bytes.data(), bytes.size());
   }

@@ -13,6 +13,7 @@
 #include <scene/composite/components/PhLottieLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <cstdint>
 #include <cstdlib>
@@ -117,7 +118,7 @@ protected:
                           ->device()
                           ->acquireCommandBuffer();
       EXPECT_TRUE(texture && commands && width == kSize && height == kSize &&
-                  texture->download(*commands, pixels.data()));
+                  phDownload8Bits(*commands, *texture, pixels.data()));
       return pixels;
     };
     const std::vector<double> moments{0.0, 0.21, 0.5, 0.77, 1.0, 1.4, 1.9};

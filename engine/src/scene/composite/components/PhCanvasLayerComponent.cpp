@@ -139,7 +139,9 @@ void PhCanvasLayerComponent::writeTargetTexture(PhGpuCommandBuffer &cb) {
   // it is premultiplied, and a texture is read as a straight picture.
   if (_impl->backgroundColor.a < 1.0f ||
       phHoldsLinearLight(frame->format()) !=
-          phHoldsLinearLight(color->format())) {
+          phHoldsLinearLight(color->format()) ||
+      (phIsFinerThan8Bits(frame->format()) &&
+       !phIsFinerThan8Bits(color->format()))) {
     if (!_impl->sampler)
       _impl->sampler = PhColorConvertBlit::newSampler();
     if (!_impl->sampler ||

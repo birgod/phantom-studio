@@ -17,6 +17,7 @@
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhShineLayerComponent.hpp>
 #include <scene/composite/components/PhWipeLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 #include "PhTexturePoolTesting.hpp"
 
 #include <algorithm>
@@ -103,7 +104,7 @@ protected:
         return {light.begin(), light.end()};
       }
       std::vector<uint8_t> bytes(count);
-      if (!commands || !texture->download(*commands, bytes.data()))
+      if (!commands || !phDownload8Bits(*commands, *texture, bytes.data()))
         return {};
       std::vector<float> out(count);
       std::ranges::transform(bytes, out.begin(), [](uint8_t byte) {

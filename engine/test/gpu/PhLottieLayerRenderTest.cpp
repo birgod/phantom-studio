@@ -24,6 +24,7 @@
 #include <scene/composite/components/PhLottieLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <serialization/PhReflectionArchive.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -143,7 +144,7 @@ protected:
     auto cb = gs->device()->acquireCommandBuffer();
     ASSERT_TRUE(cb && cb->isValid());
     image.resize(w, h, PhImage::Format::RGBA8);
-    ASSERT_TRUE(texture->download(*cb, image.data()));
+    ASSERT_TRUE(phDownload8Bits(*cb, *texture, image.data()));
   }
   float redAt(int x, int y) const { return image.getPixel(x, y).r; }
   void expectColour(int x, int y, float r, float g, float b) const {

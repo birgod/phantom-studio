@@ -31,6 +31,7 @@
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhParticleLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <algorithm>
 #include <array>
@@ -581,7 +582,7 @@ struct CanvasStage {
                             float(halves[i * 4 + 2]), float(halves[i * 4 + 3]));
     } else {
       std::vector<uint8_t> bytes(pixels.size() * 4);
-      if (!texture->download(*commands, bytes.data()))
+      if (!phDownload8Bits(*commands, *texture, bytes.data()))
         return {};
       commands->submit(true);
       for (size_t i = 0; i < pixels.size(); ++i)

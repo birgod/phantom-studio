@@ -17,6 +17,7 @@
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
+#include "PhCanvasPixels.hpp"
 #include "PhTexturePoolTesting.hpp"
 
 #include <algorithm>
@@ -112,7 +113,7 @@ protected:
       return out;
     }
     PhImage image(width, height, PhImage::Format::RGBA8);
-    if (!commands || !texture->download(*commands, image.data()))
+    if (!commands || !phDownload8Bits(*commands, *texture, image.data()))
       return {};
     for (int x = 0; x < kSize; ++x)
       out.push_back(image.getPixel(x, kSize / 2));

@@ -8,6 +8,7 @@
 #include <gpu/PhGpuTexture.hpp>
 #include <render/PhColorConvertBlit.hpp>
 #include <render/PhPremultipliedBlit.hpp>
+#include <render/PhTargetTerms.hpp>
 #include <render/PhTexturePool.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <resource/texture/PhRenderTextureResource.hpp>
@@ -23,6 +24,7 @@
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -154,7 +156,7 @@ protected:
         pixels[i] = halfToFloat(halves[i]);
     } else {
       std::vector<uint8_t> bytes(pixels.size());
-      if (!master->download(*cb, bytes.data()))
+      if (!phDownload8Bits(*cb, *master, bytes.data()))
         return {};
       for (size_t i = 0; i < bytes.size(); ++i)
         pixels[i] = bytes[i] / 255.0f;
@@ -283,16 +285,24 @@ struct Shown {
 
 } // namespace
 
-// An SDR scene is as it always was: an 8-bit canvas holding the signal.
-TEST_F(PhHdrCanvasRender, AnSdrSceneKeepsAn8BitCanvas) {
-  load(PhSceneColorMode::Sdr, kGrey);
-  edit([] {});
-  PhGpuTextureFormat format{};
-  auto pixels = canvasPixels(format);
-  if (pixels.empty())
-    GTEST_SKIP() << "offscreen render unavailable";
-  EXPECT_EQ(format, PhGpuTextureFormat::RGBA8);
-  EXPECT_NEAR(pixels[centre(0)], 0.5f, 2.0f / 255.0f);
+// The canvas of an SDR scene holds the signal, in steps finer than 8 bits where
+// the GPU can and the scene does not ask for 8.
+TEST_F(PhHdrCanvasRender, AnSdrSceneDrawsASignal) {
+  for (const auto mode : {PhSceneColorMode::Sdr, PhSceneColorMode::Sdr8}) {
+    SCOPED_TRACE(static_cast<int>(mode));
+    load(mode, kGrey);
+    edit([] {});
+    PhGpuTextureFormat format{};
+    auto pixels = canvasPixels(format);
+    if (pixels.empty())
+      GTEST_SKIP() << "offscreen render unavailable";
+    EXPECT_EQ(format, mode == PhSceneColorMode::Sdr8 ? PhGpuTextureFormat::RGBA8
+                                                     : phSignalTargetFormat());
+    EXPECT_NEAR(pixels[centre(0)], 0.5f, 2.0f / 255.0f);
+    _scenes->unregisterScene(kScenePath);
+    _registered = false;
+  }
+  EXPECT_FALSE(phHoldsLinearLight(phSignalTargetFormat()));
 }
 
 // An HDR scene's canvas is float, and the grey a user picked as a signal
@@ -330,7 +340,7 @@ TEST_F(PhHdrCanvasRender, SwitchingTheModeRebuildsTheCanvas) {
   PhGpuTextureFormat format{};
   if (canvasPixels(format).empty())
     GTEST_SKIP() << "offscreen render unavailable";
-  ASSERT_EQ(format, PhGpuTextureFormat::RGBA8);
+  ASSERT_EQ(format, phSignalTargetFormat());
 
   edit([&] { _scene->setColorMode(PhSceneColorMode::Hdr); });
   // A change of its own, so the step has to draw whether or not the mode
@@ -464,12 +474,12 @@ onAnSdrCanvas(const Way &way, const std::function<float(int, int)> &signalAt,
   shown.scene.beginRenderEpoch();
   int width = 0, height = 0;
   const auto canvas = shown.component->renderToTexture(width, height);
-  if (!canvas || canvas->format() != PhGpuTextureFormat::RGBA8 ||
-      width != kWide || height != kWide)
+  if (!canvas || phHoldsLinearLight(canvas->format()) || width != kWide ||
+      height != kWide)
     return {};
   std::vector<uint8_t> out(size_t{4} * kWide * kWide);
   auto commands = Shown::device()->acquireCommandBuffer();
-  if (!commands || !canvas->download(*commands, out.data()))
+  if (!commands || !phDownload8Bits(*commands, *canvas, out.data()))
     return {};
   if (inAView) {
     commands->submit();

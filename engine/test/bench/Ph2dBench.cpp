@@ -34,6 +34,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <format>
 #include <functional>
 #include <memory>
@@ -129,7 +130,11 @@ struct Composite {
 
   Composite() {
     canvas = scene.rootLayer()->createChild("Canvas");
-    canvas->setSize({1920.0f, 1080.0f});
+    // Of a 4K one with CANVAS=4k.
+    const char *size = std::getenv("CANVAS");
+    canvas->setSize(size && std::string(size) == "4k"
+                        ? PhVector2f(3840.0f, 2160.0f)
+                        : PhVector2f(1920.0f, 1080.0f));
     auto shown = std::make_shared<PhCanvasLayerComponent>();
     // Not black, on which most blends leave nothing to be seen.
     shown->setBackgroundColor(PhColor(0.3f, 0.5f, 0.4f, 1.0f));
@@ -181,11 +186,16 @@ bool showsSomething(PhGpuDevice &device, PhLayer &canvas) {
       canvas.getComponent<PhCanvasLayerComponent>()->renderToTexture(width,
                                                                      height);
   auto commands = device.acquireCommandBuffer();
-  std::vector<uint32_t> pixels(size_t(width) * size_t(height));
-  return picture && commands && !pixels.empty() &&
-         picture->download(*commands, pixels.data()) &&
-         std::ranges::any_of(
-             pixels, [&](uint32_t pixel) { return pixel != pixels.front(); });
+  if (!picture || !commands || width <= 0 || height <= 0)
+    return false;
+  const size_t texel = phTexelBytes(picture->format());
+  std::vector<uint8_t> bytes(texel * size_t(width) * size_t(height));
+  if (!picture->download(*commands, bytes.data()))
+    return false;
+  for (size_t at = texel; at < bytes.size(); at += texel)
+    if (!std::equal(bytes.begin(), bytes.begin() + texel, bytes.begin() + at))
+      return true;
+  return false;
 }
 void benchComposite(PhGpuDevice &device, const std::string &name,
                     std::span<const View> views, Change change,

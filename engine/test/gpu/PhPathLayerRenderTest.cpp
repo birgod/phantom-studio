@@ -17,6 +17,7 @@
 #include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
 #include <scene/composite/components/PhShapePartLayerComponents.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -158,7 +159,7 @@ protected:
       return out;
     }
     std::vector<uint8_t> bytes(4 * kSize * kSize);
-    if (!commands || !texture->download(*commands, bytes.data()))
+    if (!commands || !phDownload8Bits(*commands, *texture, bytes.data()))
       return {};
     for (size_t i = 0; i < bytes.size(); i += 4)
       out.emplace_back(bytes[i] / 255.0f, bytes[i + 1] / 255.0f,
@@ -640,7 +641,7 @@ TEST_F(PhPathLayerRender, DrawsWhatIsBesideItByNow) {
                         ->acquireCommandBuffer();
     std::vector<uint8_t> bytes(4 * kSize * kSize);
     EXPECT_TRUE(texture && commands &&
-                texture->download(*commands, bytes.data()));
+                phDownload8Bits(*commands, *texture, bytes.data()));
     std::string colors;
     for (const int place : {64, 17}) {
       const uint8_t *p = &bytes[static_cast<size_t>(place * kSize + place) * 4];

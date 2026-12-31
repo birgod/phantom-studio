@@ -16,6 +16,7 @@
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <cmath>
 #include <cstring>
@@ -91,7 +92,7 @@ struct Canvas {
     if (!commands || !commands->isValid())
       return nullptr;
     auto out = std::make_shared<PhImage>(w, h, PhPixelFormat::RGBA8);
-    if (!target->download(*commands, out->data()))
+    if (!phDownload8Bits(*commands, *target, out->data()))
       return nullptr;
     commands->submit(/*waitForIdle=*/true);
     return out;

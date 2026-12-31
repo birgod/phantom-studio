@@ -14,6 +14,7 @@
 #include "gpu/PhGpuUploads.hpp"
 #include "render/PhGeometryPool.hpp"
 #include "render/PhShape2d.hpp"
+#include "render/PhTargetTerms.hpp"
 #include "render/PhVectorRenderer2d.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
@@ -442,6 +443,7 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
   PhColorBlock2d colorBlock = phColorBlock2d(
       sourceLinear, phHoldsLinearLight(d.colorFormat),
       blend == PhBlendMode2d::Multiply, hasTexture && d.premultiplied);
+  colorBlock.colorSpaces[1] = phTargetTerms(d.colorFormat);
   if (hasTexture)
     colorBlock.showPart(d.source, *d.texture);
   cb.pushFragmentUniformData(1, bytesOf(colorBlock));

@@ -189,6 +189,18 @@ bool phHoldsLinearLight(PhGpuTextureFormat format) {
   }
 }
 
+bool phIsFinerThan8Bits(PhGpuTextureFormat format) {
+  switch (format) {
+  case PhGpuTextureFormat::R16:
+  case PhGpuTextureFormat::RG16:
+  case PhGpuTextureFormat::RGBA16:
+  case PhGpuTextureFormat::RGB10A2:
+    return true;
+  default:
+    return phHoldsLinearLight(format);
+  }
+}
+
 uint32_t phTexelBytes(PhGpuTextureFormat format) {
   switch (format) {
   case PhGpuTextureFormat::R8:

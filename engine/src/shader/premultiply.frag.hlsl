@@ -14,7 +14,8 @@ SamplerState sourceSmp : register(s0, space2);
 cbuffer PremultiplyBlock : register(b0, space3)
 {
     // x: 1 when the source holds linear light (a float texture): the panel is
-    // an SDR picture, so it is toned down and encoded first.
+    // an SDR picture, so it is toned down and encoded first. y: 1 when it has
+    // steps between those of 8 bits, which the panel has.
     int4 source;
 };
 
@@ -33,5 +34,5 @@ float4 main(Input input) : SV_Target
     // and multiplying that by the alpha would let it through in part.
     color = saturate(color);
     color.rgb *= color.a;
-    return source.x != 0 ? phLightTo8(color, input.position.xy) : color;
+    return source.y != 0 ? phLightTo8(color, input.position.xy) : color;
 }

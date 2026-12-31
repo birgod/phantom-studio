@@ -24,6 +24,7 @@
 #include <scene/composite/components/PhMeterLayerComponents.hpp>
 #include <scene/composite/components/PhPatternLayerComponents.hpp>
 #include <scene/composite/components/PhWaveformLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <cmath>
 #include <fstream>
@@ -98,7 +99,7 @@ struct Panel {
     if (!cb || !cb->isValid())
       return false;
     out.resize(w, h, PhImage::Format::RGBA8);
-    if (!texture->download(*cb, out.data()))
+    if (!phDownload8Bits(*cb, *texture, out.data()))
       return false;
     cb->submit(/*waitForIdle=*/true);
     return true;

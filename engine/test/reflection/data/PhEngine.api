@@ -8861,7 +8861,7 @@ enum RfidTechnology: Unknown=0 Iso14443A=1 Iso14443B=2 Iso15693=3 Felica=4 LowFr
 enum RobotMode: Drive=0 Follow=1
 enum RobotSupervisorMode: Damp=0 Active=1 Hold=2
 enum SamplePlay: WhileHeld=0 ToTheEnd=1 Loop=2 LoopWhileHeld=3
-enum SceneColorMode: SDR=0 HDR=1
+enum SceneColorMode: SDR=0 HDR=1 SDR8=2
 enum SceneDependencyKind: CameraFeed=0 RenderTexture=1 Timeline=2
 enum SceneState: Stopped=0 Running=1 Paused=2
 enum SceneSyncPolicy: Wait=0 Latest=1

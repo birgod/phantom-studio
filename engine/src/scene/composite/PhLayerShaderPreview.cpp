@@ -6,8 +6,11 @@
 #include "core/PhImageOps.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuSampler.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "render/PhColorConvertBlit.hpp"
+#include "render/PhTexturePool.hpp"
 #include "resource/graph/PhLayerShaderResource.hpp"
 #include "resource/texture/PhImageTextureResource.hpp"
 #include "scene/PhSceneRuntime.hpp"
@@ -120,14 +123,22 @@ std::shared_ptr<PhImage> PhLayerShaderPreview::render(
   _impl->scene->beginRenderEpoch();
   int drawnWidth = 0;
   int drawnHeight = 0;
-  const auto texture = _impl->canvas->renderToTexture(drawnWidth, drawnHeight);
+  auto texture = _impl->canvas->renderToTexture(drawnWidth, drawnHeight);
   // Not kept alive by a preview.
   _impl->drawn->setGraph({});
-  if (!texture || texture->format() != PhGpuTextureFormat::RGBA8)
-    return nullptr;
   auto cb = gpu->device()->acquireCommandBuffer();
-  if (!cb || !cb->isValid())
+  if (!texture || !cb || !cb->isValid())
     return nullptr;
+  if (texture->format() != PhGpuTextureFormat::RGBA8) {
+    auto in8Bits = PhTexturePool::take(static_cast<uint32_t>(drawnWidth),
+                                       static_cast<uint32_t>(drawnHeight),
+                                       PhGpuTextureFormat::RGBA8);
+    const auto sampler = PhColorConvertBlit::newSampler();
+    if (!in8Bits || !sampler ||
+        !PhColorConvertBlit::draw(*cb, *texture, *sampler, *in8Bits))
+      return nullptr;
+    texture = std::move(in8Bits);
+  }
   auto image = std::make_shared<PhImage>(drawnWidth, drawnHeight,
                                          PhImage::Format::RGBA8);
   if (!texture->download(*cb, image->data()))

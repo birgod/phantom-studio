@@ -15,6 +15,7 @@
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -109,7 +110,7 @@ struct OverlapFixture {
     if (!cb || !cb->isValid())
       return false;
     out.resize(w, h, PhImage::Format::RGBA8);
-    if (!texture->download(*cb, out.data()))
+    if (!phDownload8Bits(*cb, *texture, out.data()))
       return false;
     cb->submit(/*waitForIdle=*/true);
     return true;
@@ -347,7 +348,7 @@ TEST_F(PhLayerBlendRender, LinearVectorShapeFadeRendersFromDistanceField) {
   auto cb = gpu->device()->acquireCommandBuffer();
   ASSERT_NE(cb, nullptr);
   PhImage image(width, height, PhImage::Format::RGBA8);
-  ASSERT_TRUE(texture->download(*cb, image.data()));
+  ASSERT_TRUE(phDownload8Bits(*cb, *texture, image.data()));
   cb->submit(/*waitForIdle=*/true);
 
   const int middleY = kCanvasSize / 2;

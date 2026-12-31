@@ -13,6 +13,7 @@
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhCanvasSourceLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <memory>
 
@@ -146,7 +147,7 @@ protected:
     auto cb = gs->device()->acquireCommandBuffer();
     EXPECT_TRUE(cb && cb->isValid());
     PhImage image(kSize, kSize, PhImage::Format::RGBA8);
-    EXPECT_TRUE(texture.download(*cb, image.data()));
+    EXPECT_TRUE(phDownload8Bits(*cb, texture, image.data()));
     cb->submit(/*waitForIdle=*/true);
     return image.getPixel(kSize / 2, kSize / 2);
   }

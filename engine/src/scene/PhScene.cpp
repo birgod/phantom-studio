@@ -319,7 +319,8 @@ PH_REGISTRATION {
   PhEnum<PhSceneColorMode>("SceneColorMode")
       .module("Scene")
       .value("SDR", PhSceneColorMode::Sdr)
-      .value("HDR", PhSceneColorMode::Hdr);
+      .value("HDR", PhSceneColorMode::Hdr)
+      .value("SDR8", PhSceneColorMode::Sdr8);
 
   // "running" is transient live state, intentionally not reflected: it must not
   // be serialized nor applied mid-load. Persistence of the running state is
@@ -363,10 +364,13 @@ PH_REGISTRATION {
                 &PhScene::setCustomFrameRate)
       .property("colorMode", &PhScene::colorMode, &PhScene::setColorMode)
       .meta(PhMeta::Description,
-            "What the scene draws its pictures in. SDR is what it always "
-            "was. HDR draws in linear light, so an HDR source keeps its "
+            "What the scene draws its pictures in. SDR draws them as a "
+            "usual screen shows them. HDR draws in linear light, so an HDR "
+            "source keeps its "
             "highlights and layers blend as light does; each output turns "
-            "it into what its signal carries.")
+            "it into what its signal carries. SDR8 draws SDR in 8 bits: "
+            "less memory and a little faster, but gradients that fade out "
+            "can show steps.")
       .property("waitForSources", &PhScene::waitForSources,
                 &PhScene::setWaitForSources)
       .property("followDisplay", &PhScene::followDisplay,

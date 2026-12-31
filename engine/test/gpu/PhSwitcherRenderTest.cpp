@@ -12,6 +12,7 @@
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhSwitcherLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <memory>
 
@@ -95,7 +96,7 @@ struct SwitcherFixture {
     auto cb = gs->device()->acquireCommandBuffer();
     PhImage image;
     image.resize(w, h, PhImage::Format::RGBA8);
-    EXPECT_TRUE(texture->download(*cb, image.data()));
+    EXPECT_TRUE(phDownload8Bits(*cb, *texture, image.data()));
     cb->submit(/*waitForIdle=*/true);
     return image;
   }

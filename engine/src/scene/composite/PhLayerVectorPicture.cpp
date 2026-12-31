@@ -1,8 +1,10 @@
 #include "scene/composite/PhLayerVectorPicture.hpp"
 
 #include "gpu/PhGpuTexture.hpp"
+#include "render/PhTargetTerms.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhLayerRenderTarget.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 
 #include <algorithm>
@@ -34,12 +36,11 @@ public:
   bool isPremultiplied() const override { return true; }
   PhGpuTexture *ensure(const Pixels &pixels) {
     PhGpuTexture *texture = gpuTexture();
-    if (texture && texture->isValid() &&
+    if (texture && texture->isValid() && texture->format() == pixels.format &&
         static_cast<int>(texture->width()) == pixels.width &&
         static_cast<int>(texture->height()) == pixels.height)
       return texture;
-    return createColorTarget(pixels.width, pixels.height,
-                             PhGpuTextureFormat::RGBA8)
+    return createColorTarget(pixels.width, pixels.height, pixels.format)
                ? gpuTexture()
                : nullptr;
   }
@@ -67,8 +68,10 @@ PhLayerVectorPicture::Pixels PhLayerVectorPicture::pixelsOf(PhLayer &layer) {
                height = pixelsFor(size.y(), down);
   const double fit = std::min({1.0, kLongestSide / width, kLongestSide / height,
                                std::sqrt(kMostPixels / width / height)});
+  const PhGpuTextureFormat drawnInto = phLayerTargetFormat(layer.scene());
   return {std::max(1, static_cast<int>(std::ceil(width * fit - 1e-3))),
-          std::max(1, static_cast<int>(std::ceil(height * fit - 1e-3)))};
+          std::max(1, static_cast<int>(std::ceil(height * fit - 1e-3))),
+          phHoldsLinearLight(drawnInto) ? phSignalTargetFormat() : drawnInto};
 }
 
 PhTextureResource *PhLayerVectorPicture::resource() const {

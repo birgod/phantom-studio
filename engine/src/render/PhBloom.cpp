@@ -9,6 +9,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "render/PhTargetTerms.hpp"
 #include "render/PhTexturePool.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
@@ -638,7 +639,8 @@ bool PhBloom::Impl::apply(PhGpuCommandBuffer &cb, const Part &picture,
   block.light[0] = much.r;
   block.light[1] = much.g;
   block.light[2] = much.b;
-  block.light[3] = phHoldsLinearLight(target.format()) ? 0.0f : 1.0f;
+  constexpr float kTerms[] = {1.0f, 0.0f, 2.0f};
+  block.light[3] = kTerms[phTargetTerms(target.format())];
   block.at[0] = on.at.x - picture.at.x;
   block.at[1] = on.at.y - picture.at.y;
   const auto width = static_cast<float>(all.width),

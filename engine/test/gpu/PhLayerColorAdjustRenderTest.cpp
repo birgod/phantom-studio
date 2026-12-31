@@ -16,6 +16,7 @@
 #include <scene/composite/components/PhColorAdjustLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -131,7 +132,7 @@ struct LayerFixture {
     if (!cb || !cb->isValid())
       return false;
     out.resize(w, h, PhImage::Format::RGBA8);
-    if (!target->download(*cb, out.data()))
+    if (!phDownload8Bits(*cb, *target, out.data()))
       return false;
     cb->submit(/*waitForIdle=*/true);
     return true;

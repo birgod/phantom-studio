@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gpu/PhGpuTexture.hpp"
 #include "render/PhVectorCanvas2d.hpp"
 #include "render/PhVectorRenderer2d.hpp"
 
@@ -23,6 +24,9 @@ public:
 
   struct Pixels {
     int width = 0, height = 0;
+    // As fine as what the layer is drawn into, but a signal in an HDR scene
+    // too.
+    PhGpuTextureFormat format = PhGpuTextureFormat::RGBA8;
     bool empty() const { return width <= 0 || height <= 0; }
     bool operator==(const Pixels &) const = default;
   };

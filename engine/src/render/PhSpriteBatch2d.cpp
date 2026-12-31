@@ -11,6 +11,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
 #include "render/PhShapeRenderer2d.hpp"
+#include "render/PhTargetTerms.hpp"
 
 #include <algorithm>
 #include <map>
@@ -210,9 +211,10 @@ bool PhSpriteBatch2d::draw(PhGpuCommandBuffer &commands, size_t first,
     commands.bindVertexBuffer(0, *_impl->buffer,
                               static_cast<uint32_t>(first * sizeof(Instance)));
     commands.bindFragmentSampler(0, *picture.texture, *picture.sampler);
-    const PhColorBlock2d block =
+    PhColorBlock2d block =
         phColorBlock2d(phHoldsLinearLight(picture.texture->format()),
                        phHoldsLinearLight(format));
+    block.colorSpaces[1] = phTargetTerms(format);
     commands.pushFragmentUniformData(
         0,
         PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));

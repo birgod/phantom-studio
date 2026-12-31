@@ -13,6 +13,7 @@
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuUploads.hpp"
 #include "render/PhGradientBlock2d.hpp"
+#include "render/PhTargetTerms.hpp"
 #include "render/PhVectorCanvas2d.hpp"
 
 #include <algorithm>
@@ -40,9 +41,11 @@ PhGpuTextureFormat stencilFormatOf(const PhGpuDevice &device) {
              : PhGpuTextureFormat::D32FS8;
 }
 
-PhGpuTextureFormat formatOf(Canvas::Terms terms) {
-  return terms == Canvas::Terms::LinearLight ? PhGpuTextureFormat::RGBA16F
-                                             : PhGpuTextureFormat::RGBA8;
+bool canHold(PhGpuTextureFormat format, Canvas::Terms terms) {
+  return terms == Canvas::Terms::LinearLight
+             ? format == PhGpuTextureFormat::RGBA16F
+             : format == PhGpuTextureFormat::RGBA8 ||
+                   format == PhGpuTextureFormat::RGBA16;
 }
 
 // What a layer is put out of focus on, step by step. In 8 bits each step would
@@ -504,9 +507,10 @@ void Shared::dropUnused() {
 
 uint64_t Shared::bytes() const {
   const auto of = [](const PhGpuTexture &texture, uint64_t samples) {
-    const bool isSmall = texture.format() == PhGpuTextureFormat::RGBA8 ||
-                         texture.format() == PhGpuTextureFormat::D24S8;
-    return samples * texture.width() * texture.height() * (isSmall ? 4 : 8);
+    const uint32_t texel = texture.format() == PhGpuTextureFormat::D32FS8
+                               ? 8
+                               : phTexelBytes(texture.format());
+    return samples * texture.width() * texture.height() * texel;
   };
   uint64_t sum = 0;
   for (const auto &each : pool)
@@ -824,9 +828,10 @@ private:
     block.setPaint(paint);
     setRows(gradient, block.rowX, block.rowY);
     block.focal[3] = paint.opacity;
-    block.how[3] = isLight()                                ? 1
-                   : takesStraight(_target.format(), blend) ? 2
-                                                            : 0;
+    const PhGpuTextureFormat format = _target.format();
+    block.how[3] = (isLight() ? 1 : 0) |
+                   (takesStraight(format, blend) ? 2 : 0) |
+                   (phIsFinerThan8Bits(format) ? 0 : 4);
     return block;
   }
 
@@ -861,7 +866,7 @@ private:
     put(tones.bright, block.bright);
     block.how[0] = static_cast<int32_t>(op.show.how);
     block.how[1] = static_cast<int32_t>(blend);
-    block.how[2] = isLight();
+    block.how[2] = phTargetTerms(_target.format());
     _commands.bindFragmentSampler(0, *layer.on->texture, *_all.sampler);
     _commands.bindFragmentSampler(1, *mask.on->texture, *_all.sampler);
     if (reads) {
@@ -1021,9 +1026,10 @@ bool PhVectorRenderer2d::Impl::begin(PhGpuCommandBuffer &commands,
     return false;
   const Canvas &first = *pictures.front();
   const Box shown = part ? *part : Box{0, 0, first.width(), first.height()};
-  const PhGpuTextureFormat format = formatOf(first.terms());
-  if (target.format() != format || first.width() <= 0 || first.height() <= 0 ||
-      shown.empty() || target.width() != static_cast<uint32_t>(shown.width()) ||
+  const PhGpuTextureFormat format = target.format();
+  if (!canHold(format, first.terms()) || first.width() <= 0 ||
+      first.height() <= 0 || shown.empty() ||
+      target.width() != static_cast<uint32_t>(shown.width()) ||
       target.height() != static_cast<uint32_t>(shown.height()) ||
       std::ranges::any_of(pictures, [&](const Canvas *picture) {
         return picture->width() != first.width() ||

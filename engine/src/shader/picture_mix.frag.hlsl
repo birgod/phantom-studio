@@ -17,7 +17,8 @@ SamplerState underSampler : register(s2, space2);
 cbuffer MixBlock : register(b0, space3)
 {
     int4 how;     // PhPictureMix::Matte, PhVectorCanvas2d::Blend, z: 1 when all
-                  // of them hold linear light, w: how many wipes there are
+                  // of them hold linear light, 2 when they hold a signal finer
+                  // than 8 bits (phTargetTerms), w: how many wipes there are
     float4 share; // x: opacity, y: how many shines there are,
                   // z: PhPictureMix::Paint, w: 1 for what is under it to be
                   // multiplied by, and not its colour
@@ -79,7 +80,7 @@ float3 straight(float4 color)
 
 float shareLeft(float4 by)
 {
-    float light = saturate(dot(heldToSignal(straight(by), how.z != 0), float3(0.2126, 0.7152, 0.0722)))
+    float light = saturate(dot(heldToSignal(straight(by), how.z == 1), float3(0.2126, 0.7152, 0.0722)))
                   * saturate(by.a);
     switch (how.x)
     {
@@ -203,13 +204,13 @@ float4 main(Input input) : SV_Target
     const int lights = (int)share.y;
     if (lights > 0 && color.a > 0.0)
     {
-        float3 signal = heldToSignal(straight(color), how.z != 0);
+        float3 signal = heldToSignal(straight(color), how.z == 1);
         for (int j = 0; j < lights; ++j)
             signal = lit(j, pixel, signal);
         // Past white there is only something where it holds light.
-        if (how.z == 0)
+        if (how.z != 1)
             signal = saturate(signal);
-        color.rgb = signalToHeld(signal, how.z != 0) * min(color.a, 1.0);
+        color.rgb = signalToHeld(signal, how.z == 1) * min(color.a, 1.0);
     }
 #ifdef PH_PICTURE_BLEND
     // What nothing lies on keeps its smooth edges.
@@ -218,7 +219,7 @@ float4 main(Input input) : SV_Target
     float4 below = under.Load(int3(texel, 0));
     float over = saturate(color.a), had = saturate(below.a);
     float3 both = blendedHeld(how.y, straight(color), straight(below),
-                              how.z != 0) * (over * had);
+                              how.z == 1) * (over * had);
     color = float4(color.rgb * (1.0 - had) + below.rgb * (1.0 - over) + both,
                    over + had * (1.0 - over));
     if (how.z == 0)

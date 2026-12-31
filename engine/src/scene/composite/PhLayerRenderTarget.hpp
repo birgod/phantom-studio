@@ -15,8 +15,9 @@ namespace PhLayerPainter {
 struct Covers;
 }
 
-// What a scene's 2D layers are drawn into: RGBA16F linear light for an HDR
-// scene (PhSceneColorMode::Hdr), RGBA8 for an SDR one -- and for no scene.
+// What a scene's 2D layers are drawn into (PhSceneColorMode): RGBA16F linear
+// light for an HDR scene, RGBA8 for an SDR one of 8 bits, and what
+// phSignalTargetFormat() says for any other SDR one and for no scene.
 PH_API PhGpuTextureFormat phLayerTargetFormat(const PhScene *scene);
 
 // An authored colour (a signal, as picked on screen) as a target of `format`

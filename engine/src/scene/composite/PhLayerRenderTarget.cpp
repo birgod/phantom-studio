@@ -6,6 +6,7 @@
 #include "gpu/PhGpuSampler.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "render/PhTargetTerms.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
@@ -17,9 +18,14 @@
 #include <cmath>
 
 PhGpuTextureFormat phLayerTargetFormat(const PhScene *scene) {
-  return scene && scene->colorMode() == PhSceneColorMode::Hdr
-             ? PhGpuTextureFormat::RGBA16F
-             : PhGpuTextureFormat::RGBA8;
+  switch (scene ? scene->colorMode() : PhSceneColorMode::Sdr) {
+  case PhSceneColorMode::Hdr:
+    return PhGpuTextureFormat::RGBA16F;
+  case PhSceneColorMode::Sdr8:
+    return PhGpuTextureFormat::RGBA8;
+  default:
+    return phSignalTargetFormat();
+  }
 }
 
 PhColor phColorForTarget(const PhColor &color, PhGpuTextureFormat format) {

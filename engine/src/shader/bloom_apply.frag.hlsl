@@ -11,7 +11,8 @@ SamplerState lightSmp : register(s1, space2);
 
 cbuffer ApplyBlock : register(b0, space3)
 {
-    float4 lightScale; // rgb: tint x intensity, w: 1 = signal in and out
+    float4 lightScale; // rgb: tint x intensity, w: 1 = signal in and
+                       // out, 2 = and it is finer than 8 bits
     int4 at;           // xy: from a pixel of the target to the picture's texel;
                        // there is nothing outside of the picture
     float4 part;       // from the uv of the target to that of the light: xy
@@ -50,7 +51,7 @@ float4 main(Input input) : SV_Target
     result.rgb *= result.a;
     // As it is held, or there would be next to nothing of it where there is
     // light alone; and what it covers goes with it.
-    if (encoded)
+    if (encoded && lightScale.w < 1.5)
         result = saturate(result + phDither8(input.position.xy).x);
     return result;
 }

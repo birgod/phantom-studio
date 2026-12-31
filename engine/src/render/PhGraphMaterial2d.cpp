@@ -5,6 +5,7 @@
 #include "render/PhGraphPasses.hpp"
 #include "render/PhShape2d.hpp"
 #include "render/PhShapeRenderer2d.hpp"
+#include "render/PhTargetTerms.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <cstring>
@@ -36,7 +37,7 @@ void PhGraphMaterial2d::prepare(const PhShaderGraphProgram &program) {
       std::make_shared<const PhShaderGraphProgram>(program));
   // Which canvases will show it, and blended how, is not known here.
   for (const PhGpuTextureFormat format :
-       {PhGpuTextureFormat::RGBA8, PhGpuTextureFormat::RGBA16F}) {
+       {phSignalTargetFormat(), PhGpuTextureFormat::RGBA16F}) {
     for (const PhBlendMode2d blend :
          {PhBlendMode2d::Normal, PhBlendMode2d::Additive,
           PhBlendMode2d::Multiply})

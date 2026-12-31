@@ -26,6 +26,7 @@
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhParticleLayerComponent.hpp>
+#include "PhCanvasPixels.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -790,7 +791,7 @@ TEST_F(PhNearPoints, ParticlesInASceneAndOnALayerHaveThem) {
                       .device()
                       ->acquireCommandBuffer();
   std::vector<uint8_t> bytes(size_t(width) * height * 4);
-  ASSERT_TRUE(texture->download(*commands, bytes.data()));
+  ASSERT_TRUE(phDownload8Bits(*commands, *texture, bytes.data()));
   commands->submit(true);
   int bright = 0;
   for (size_t i = 0; i < bytes.size(); i += 4)

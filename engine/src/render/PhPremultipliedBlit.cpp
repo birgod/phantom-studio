@@ -105,8 +105,8 @@ bool PhPremultipliedBlit::draw(PhGpuCommandBuffer &commandBuffer,
   commandBuffer.bindGraphicsPipeline(*pipeline);
   commandBuffer.bindFragmentSampler(0, source, sourceSampler);
   // Must match premultiply.frag.hlsl's PremultiplyBlock.
-  const int32_t block[4] = {phHoldsLinearLight(source.format()) ? 1 : 0, 0, 0,
-                            0};
+  const int32_t block[4] = {phHoldsLinearLight(source.format()) ? 1 : 0,
+                            phIsFinerThan8Bits(source.format()) ? 1 : 0, 0, 0};
   commandBuffer.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(block), sizeof(block)));
   commandBuffer.draw(3);

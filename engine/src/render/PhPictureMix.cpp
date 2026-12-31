@@ -9,6 +9,7 @@
 #include "gpu/PhGpuSampler.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
+#include "render/PhTargetTerms.hpp"
 #include "render/PhTexturePool.hpp"
 
 #include <algorithm>
@@ -395,8 +396,7 @@ bool PhPictureMix::draw(PhGpuCommandBuffer &commands, const Mix &mix,
   if (reads)
     commands.bindFragmentSampler(2, *mix.under, *tools.sampler);
   MixBlock block{{static_cast<int32_t>(mix.matteMode),
-                  static_cast<int32_t>(mix.blend),
-                  phHoldsLinearLight(format) ? 1 : 0, 0},
+                  static_cast<int32_t>(mix.blend), phTargetTerms(format), 0},
                  {std::clamp(mix.opacity, 0.0f, 1.0f), 0.0f,
                   static_cast<float>(mix.paint), 0.0f},
                  {},

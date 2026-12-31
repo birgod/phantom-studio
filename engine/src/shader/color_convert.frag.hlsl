@@ -13,7 +13,8 @@ SamplerState sourceSmp : register(s0, space2);
 cbuffer ConvertBlock : register(b0, space3)
 {
     // x: 1 = source is linear light, y: 1 = target takes it,
-    // z: 1 = straight alpha out
+    // z: 1 = straight alpha out,
+    // w: 1 = the target has 8 bits, and the source more
     int4 colorSpaces;
 };
 
@@ -30,7 +31,7 @@ float4 main(Input input) : SV_Target
     const bool targetLinear = colorSpaces.y != 0;
     const bool straight = colorSpaces.z != 0;
     if (sourceLinear == targetLinear && !straight)
-        return color;
+        return colorSpaces.w != 0 ? phLightTo8(color, input.position.xy) : color;
 
     float alpha = saturate(color.a);
     float3 rgb = alpha > 0.0 ? color.rgb / alpha : color.rgb;
@@ -38,7 +39,7 @@ float4 main(Input input) : SV_Target
         rgb = targetLinear ? pow(max(rgb, 0.0), 2.2)
                            : pow(toneMapToSdr(rgb), 1.0 / 2.2);
     const float4 converted = float4(straight ? rgb : rgb * alpha, alpha);
-    return sourceLinear && !targetLinear
+    return colorSpaces.w != 0
                ? phLightTo8(converted, input.position.xy)
                : converted;
 }
