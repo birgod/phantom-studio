@@ -55,8 +55,13 @@ TEST(PhShineMotions, WhatIsWhiteIsDarkerBesideIt) {
   renderer->setTint(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
   text->setColor(PhColor(0.9f, 0.2f, 0.2f, 1.0f));
   EXPECT_FLOAT_EQ(shineFor(*title)->dim(), 0.0f);
-  // Of a picture that is not known.
   text->setColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  text->setFill(PhTextLayerComponent::Fill::None);
+  EXPECT_FLOAT_EQ(shineFor(*title)->dim(), 0.0f);
+  text->setFill(PhTextLayerComponent::Fill::Linear);
+  EXPECT_FLOAT_EQ(shineFor(*title)->dim(), 0.0f) << "which may be any";
+  text->setFill(PhTextLayerComponent::Fill::Solid);
+  // Of a picture that is not known.
   group->createChild("Photo")->addComponent(
       std::make_shared<PhRendererLayerComponent>());
   EXPECT_FLOAT_EQ(shineFor(*group)->dim(), 0.0f);
