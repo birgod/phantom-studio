@@ -3,6 +3,7 @@
 // premultiplied and in the terms of the target.
 // PH_PICTURE_BLEND: worked out with what is under it, and written in its place.
 #include "blend2d.hlsli"
+#include "dither.hlsli"
 
 Texture2D picture : register(t0, space2);
 SamplerState pictureSampler : register(s0, space2);
@@ -33,7 +34,9 @@ cbuffer MixBlock : register(b0, space3)
     int4 places; // from a pixel of the target to the texel of the picture (xy)
                  // and of the matte (zw)
     float4 at;   // xy: of the target's first pixel, in what wipes and shines
-                 // are measured in
+                 // are measured in; zw: where the picture is a small one of the
+                 // light all over (PhBloom::Glow), one of these pixels in its uv
+    int4 without; // left, top, right, bottom: where that is not to be seen
 };
 
 static const int kMiddle = 1;
@@ -46,6 +49,29 @@ float4 texelOf(Texture2D from, int2 at)
     uint2 size;
     from.GetDimensions(size.x, size.y);
     return all(at >= 0) && all(at < (int2)size) ? from.Load(int3(at, 0)) : 0.0;
+}
+
+// Between the texels of a small picture, without a trace of where they are: a
+// cubic B-spline, by four looks between two of them each way.
+float4 lightAt(float2 uv)
+{
+    float2 size;
+    picture.GetDimensions(size.x, size.y);
+    const float2 place = uv * size - 0.5;
+    const float2 f = frac(place), first = place - f + 0.5, g = 1.0 - f;
+    const float2 before = g * g * g / 6.0;
+    const float2 low = before + (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    const float2 after = f * f * f / 6.0;
+    const float2 a = (first - before / low) / size;
+    const float2 b = (first + 1.0 + after / (1.0 - low)) / size;
+    const float4 light = lerp(
+        lerp(picture.SampleLevel(pictureSampler, b, 0.0),
+             picture.SampleLevel(pictureSampler, float2(a.x, b.y), 0.0), low.x),
+        lerp(picture.SampleLevel(pictureSampler, float2(b.x, a.y), 0.0),
+             picture.SampleLevel(pictureSampler, a, 0.0), low.x),
+        low.y);
+    // It ends where bloom_apply.frag.hlsl has it end.
+    return light.a > (how.z != 0 ? 1e-5 : 0.005337) ? light : 0.0;
 }
 
 float3 straight(float4 color)
@@ -154,7 +180,19 @@ float4 main(Input input) : SV_Target
 {
     const int2 texel = (int2)input.position.xy;
     const float2 pixel = input.position.xy + at.xy;
-    float4 color = texelOf(picture, texel + places.xy);
+    float4 color;
+    if (at.z > 0.0)
+    {
+        if (all(pixel >= without.xy) && all(pixel < without.zw))
+            discard;
+        color = lightAt(pixel * at.zw);
+        if (color.a <= 0.0)
+            discard;
+        if (how.z == 0)
+            color.rgb = saturate(color.rgb + phDither8(input.position.xy));
+    }
+    else
+        color = texelOf(picture, texel + places.xy);
     const int paint = (int)share.z;
     if (paint != 0)
     {

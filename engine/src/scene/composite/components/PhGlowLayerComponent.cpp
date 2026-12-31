@@ -78,6 +78,17 @@ bool PhGlowLayerComponent::render(PhGpuCommandBuffer &cb, PhGpuTexture &canvas,
   return _impl->bloom->apply(cb, canvas, target, _impl->settings, area, at);
 }
 
+bool PhGlowLayerComponent::renderNear(PhGpuCommandBuffer &cb,
+                                      const PhBloom::Part &canvas,
+                                      const PhBloom::Part &target,
+                                      PhPictureMix::Size all,
+                                      PhBloom::Glow &glow) {
+  if (!_impl->bloom)
+    _impl->bloom = std::make_unique<PhBloom>();
+  return _impl->bloom->applyNear(cb, canvas, target, all, _impl->settings,
+                                 glow);
+}
+
 void PhGlowLayerComponent::onStop() {
   PhLayerComponent::onStop();
   _impl->bloom.reset();

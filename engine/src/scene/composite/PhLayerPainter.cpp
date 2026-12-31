@@ -53,6 +53,10 @@ struct Picture {
   Taken texture;
   Area part; // what of all there is to draw it holds
   Area area; // where in that there is anything
+  // Around `fine` there is only smooth light, and all of that is here
+  // (PhBloom::Glow): `area` goes beyond the part then.
+  Taken wide = nullptr;
+  Area fine = {};
   explicit operator bool() const { return texture != nullptr; }
 };
 
@@ -697,8 +701,6 @@ private:
     const Area area = ready.picture.area.cut(on.part);
     if (area.empty())
       return;
-    _commands.setScissor({area.x0 - on.part.x0, area.y0 - on.part.y0,
-                          area.width(), area.height()});
     PhPictureMix::Mix mix;
     mix.at = cornerOf(on.part);
     mix.picture = ready.picture.texture.get();
@@ -725,7 +727,20 @@ private:
     mix.under = ready.under.get();
     mix.wipes = ready.passing.wipes;
     mix.shines = ready.passing.shines;
-    PhPictureMix::draw(_commands, mix, _format, _samples);
+    const auto drawIn = [&](const Area &seen) {
+      if (seen.empty())
+        return;
+      _commands.setScissor({seen.x0 - on.part.x0, seen.y0 - on.part.y0,
+                            seen.width(), seen.height()});
+      PhPictureMix::draw(_commands, mix, _format, _samples);
+    };
+    if (const Picture &picture = ready.picture; picture.wide) {
+      drawIn(area.cut(picture.fine));
+      mix.picture = picture.wide.get();
+      mix.lit = {_width, _height};
+      mix.without = picture.fine;
+    }
+    drawIn(area);
     _commands.setScissor({0, 0, on.part.width(), on.part.height()});
   }
 
@@ -955,8 +970,9 @@ private:
   }
 
   // The group's own work on its picture, but for what is done as it is put over
-  // what is under it. Answers whether what goes over it is among that.
-  bool finish(const Group &group, Picture &picture) {
+  // what is under it. Answers whether what goes over it is among that. A glow
+  // may come in two parts where the picture is only shown after that.
+  bool finish(const Group &group, Picture &picture, bool isShownNext) {
     if (const float sigma = sigmaOf(group); sigma > 0.0f) {
       const Corner at = cornerOf(picture.part);
       Area spread = shifted(picture.area, -at.x, -at.y);
@@ -969,6 +985,8 @@ private:
         glow && glow->glows() && !_covers) {
       // Only what is there glows, and what is lit does more.
       const bool isPassed = cut(group, false, true, picture);
+      if (isShownNext && lightNear(*glow, picture))
+        return isPassed;
       // How far it goes is by how large it all is.
       Area spread = picture.area;
       if (Taken into = take(all());
@@ -978,6 +996,25 @@ private:
       return isPassed;
     }
     return false;
+  }
+
+  bool lightNear(PhGlowLayerComponent &glow, Picture &picture) {
+    PhBloom::Glow light{.area = picture.area,
+                        .fine =
+                            PhBloom::nearOf(picture.area, {_width, _height})};
+    const Area part = partFor(light.fine);
+    // Most of it is near.
+    if (light.fine.empty() || (part.width() == static_cast<int>(_width) &&
+                               part.height() == static_cast<int>(_height)))
+      return false;
+    Taken into = take(part);
+    if (!into || !glow.renderNear(
+                     _commands, {picture.texture.get(), cornerOf(picture.part)},
+                     {into.get(), cornerOf(part)}, {_width, _height}, light))
+      return false;
+    picture = {std::move(into), part, light.area, std::move(light.wide),
+               light.fine};
+    return true;
   }
 
   // Cut out by a matte that moves with it, and with what goes over it.
@@ -1041,7 +1078,7 @@ private:
       ready.picture = pictureOf(group.items, roomOf(group));
       if (!ready.picture)
         return std::nullopt;
-      if (!finish(group, ready.picture))
+      if (!finish(group, ready.picture, true))
         ready.passing = passingOver(group);
     }
     if (ready.picture.area.empty())
@@ -1104,7 +1141,7 @@ private:
         by->pictureIn(group.layer, group.items, by->roomOf(group));
     if (!picture)
       return {};
-    const bool isPassed = by->finish(group, picture);
+    const bool isPassed = by->finish(group, picture, false);
     if (!by->cut(group, isCutWithin, !isPassed, picture))
       return {};
     if (way < kLeastWay)

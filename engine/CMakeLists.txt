@@ -149,6 +149,7 @@ ph_compile_shaders(PhEngineShaders
         "bloom_bright.frag|bloom.frag.hlsl|PH_BLOOM_BRIGHT"
         "bloom_down.frag|bloom.frag.hlsl|PH_BLOOM_DOWN"
         "bloom_up.frag|bloom.frag.hlsl|PH_BLOOM_UP"
+        "bloom_wide.frag|bloom.frag.hlsl|PH_BLOOM_WIDE"
         "dof_split.frag|depth_of_field.frag.hlsl|PH_DOF_SPLIT"
         "dof_tiles.frag|depth_of_field.frag.hlsl|PH_DOF_TILES"
         "dof_reach.frag|depth_of_field.frag.hlsl|PH_DOF_REACH"

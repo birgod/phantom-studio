@@ -65,6 +65,7 @@ struct MixBlock {
   float shines[PhPictureMix::kMostShines * 4][4];
   int32_t places[4];
   float at[4];
+  int32_t without[4];
 };
 // Must match picture_blur.frag.hlsl's BlurBlock.
 struct BlurBlock {
@@ -410,6 +411,13 @@ bool PhPictureMix::draw(PhGpuCommandBuffer &commands, const Mix &mix,
   block.places[3] = mix.at.y - mix.matteAt.y;
   block.at[0] = static_cast<float>(mix.at.x);
   block.at[1] = static_cast<float>(mix.at.y);
+  if (mix.lit.width && mix.lit.height) {
+    block.at[2] = 1.0f / static_cast<float>(mix.lit.width);
+    block.at[3] = 1.0f / static_cast<float>(mix.lit.height);
+    const int32_t without[] = {mix.without.x0, mix.without.y0, mix.without.x1,
+                               mix.without.y1};
+    std::ranges::copy(without, block.without);
+  }
   block.share[3] = kind == Dimmed ? 1.0f : 0.0f;
   commands.pushFragmentUniformData(0, bytesOf(block));
   commands.draw(3);

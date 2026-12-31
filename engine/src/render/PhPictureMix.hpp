@@ -35,6 +35,11 @@ PH_API bool readsUnder(Blend blend, PhGpuTextureFormat format);
 // and 1, by the first three for x and by the others for y, in pixels of both.
 using Place = std::array<float, 6>;
 
+using Box = PhVectorCanvas2d::Box;
+struct Size {
+  uint32_t width = 0, height = 0;
+};
+
 // What something goes over on its way.
 struct Extent {
   // From a pixel to how far that is from the middle of it, in any unit, Y up;
@@ -99,6 +104,10 @@ struct Mix {
   // Where the first texels are: of what is drawn into, and so of `under`, of
   // the picture and of the matte. A Wipe's and a Shine's pixels are of it all.
   Corner at, pictureAt, matteAt;
+  // With a size, that of all there is to draw: the picture is the light all
+  // over that, only smaller (PhBloom::Glow), and is not seen in `without`.
+  Size lit;
+  Box without;
 };
 
 // Into the open pass, whose viewport goes over all of its target. False when it
@@ -106,10 +115,6 @@ struct Mix {
 PH_API bool draw(PhGpuCommandBuffer &commands, const Mix &mix,
                  PhGpuTextureFormat format, PhGpuSampleCount samples);
 
-using Box = PhVectorCanvas2d::Box;
-struct Size {
-  uint32_t width = 0, height = 0;
-};
 // Where a picture may have something when each of its pixels is made of what is
 // up to `x` and `y` pixels around its place in another, between two of which
 // it is taken linearly, and that has nothing outside of `area`.

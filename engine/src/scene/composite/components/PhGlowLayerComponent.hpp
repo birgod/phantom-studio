@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "render/PhBloom.hpp"
 #include "render/PhPictureMix.hpp"
 #include "render/PhPostEffects.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
@@ -47,6 +48,10 @@ public:
   bool render(PhGpuCommandBuffer &cb, PhGpuTexture &canvas,
               PhGpuTexture &target, PhPictureMix::Box *area = nullptr,
               PhPictureMix::Corner at = {});
+  // Or in two parts, as PhBloom::applyNear.
+  bool renderNear(PhGpuCommandBuffer &cb, const PhBloom::Part &canvas,
+                  const PhBloom::Part &target, PhPictureMix::Size all,
+                  PhBloom::Glow &glow);
 
 protected:
   void onStop() override;

@@ -8,6 +8,8 @@
 #include <render/PhPictureMix.hpp>
 #include <render/PhTexturePool.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -167,6 +169,129 @@ TEST_F(PhPictureAreaRender, AGlowIsTheSameWhereverItIsWorkedOut) {
             },
             area);
       }
+}
+
+// A glow in full where it comes from, and smooth light from a small picture
+// around that, look as one that is worked out in full all over.
+TEST_F(PhPictureAreaRender, AGlowInTwoPartsLooksTheSame) {
+  constexpr int kWidth = 960, kHeight = 540;
+  const PhPictureMix::Size all{kWidth, kHeight};
+  struct Case {
+    const char *name;
+    Box thing;
+    float radius, intensity, light;
+  };
+  const Case cases[] = {
+      {"small", {200, 260, 230, 285}, 0.7f, 1.0f, 1.0f},
+      {"tiny", {501, 101, 509, 109}, 1.0f, 8.0f, 1.0f},
+      {"corner", {0, 0, 80, 50}, 1.0f, 1.0f, 1.0f},
+      {"wide", {300, 200, 520, 330}, 0.7f, 0.5f, 1.0f},
+      {"far edge", {900, 480, 960, 540}, 0.0f, 2.0f, 1.0f},
+      {"brighter than white", {400, 200, 440, 240}, 1.0f, 1.0f, 12.0f},
+  };
+  for (const Case &each : cases)
+    for (const PhGpuTextureFormat format : kFormats) {
+      const bool isLight = format == PhGpuTextureFormat::RGBA16F;
+      SCOPED_TRACE(std::string(each.name) + (isLight ? ", light" : ", signal"));
+      PhImage image(kWidth, kHeight, PhPixelFormat::RGBA8);
+      image.fill(0, 0, 0, 0);
+      for (int y = each.thing.y0; y < each.thing.y1; ++y)
+        for (int x = each.thing.x0; x < each.thing.x1; ++x)
+          image.setPixel(x, y, PhColor(1.0f, 0.8f, 0.6f, 1.0f));
+      const auto from =
+          PhTexturePool::take(kWidth, kHeight, PhGpuTextureFormat::RGBA8);
+      const auto source = PhTexturePool::take(kWidth, kHeight, format);
+      const auto whole = PhTexturePool::take(kWidth, kHeight, format);
+      PhBloomSettings settings;
+      settings.threshold = 0.5f;
+      settings.radius = each.radius;
+      settings.intensity = each.intensity * each.light;
+      settings.tint = PhColor(0.9f, 1.0f, 0.7f, 1.0f);
+      auto commands = device->acquireCommandBuffer();
+      ASSERT_TRUE(from && source && whole && commands);
+      ASSERT_TRUE(from->uploadFromImage(*commands, image));
+      commands->blitTexture(*from, *source, 0, 0, kWidth, kHeight,
+                            source->clearColor());
+      PhBloom bloom;
+      Box area = each.thing;
+      ASSERT_TRUE(bloom.apply(*commands, *source, *whole, settings, &area));
+
+      PhBloom::Glow glow{.area = each.thing,
+                         .fine = PhBloom::nearOf(each.thing, all)};
+      ASSERT_FALSE(glow.fine.empty());
+      // With room around, that starts where it likes.
+      const PhPictureMix::Corner at{std::max(glow.fine.x0 - 3, 0),
+                                    std::max(glow.fine.y0 - 5, 0)};
+      const auto part = PhTexturePool::take(glow.fine.x1 - at.x + 2,
+                                            glow.fine.y1 - at.y + 1, format);
+      ASSERT_TRUE(part);
+      ASSERT_TRUE(bloom.applyNear(*commands, {source.get(), {}},
+                                  {part.get(), at}, all, settings, glow));
+      ASSERT_TRUE(glow.wide);
+      EXPECT_LT(glow.wide->width(), 200u);
+
+      // Both over the same.
+      const auto over = [&](bool inParts) {
+        const auto target = PhTexturePool::take(kWidth, kHeight, format);
+        PhGpuColorTargetInfo color;
+        color.texture = target.get();
+        color.clearColor = PhColor(0.02f, 0.05f, 0.1f, 1.0f);
+        EXPECT_TRUE(commands->beginRenderPass(&color, 1));
+        PhPictureMix::Mix mix;
+        mix.opacity = 0.9f;
+        const auto draw = [&](const Box &seen) {
+          commands->setScissor({seen.x0, seen.y0, seen.width(), seen.height()});
+          EXPECT_TRUE(PhPictureMix::draw(*commands, mix, format,
+                                         PhGpuSampleCount::Count1));
+        };
+        if (inParts) {
+          mix.picture = part.get();
+          mix.pictureAt = at;
+          draw(glow.fine);
+          mix.picture = glow.wide.get();
+          mix.lit = all;
+          mix.without = glow.fine;
+          draw(glow.area);
+        } else {
+          mix.picture = whole.get();
+          draw({0, 0, kWidth, kHeight});
+        }
+        commands->endRenderPass();
+        return target;
+      };
+      const auto expected = over(false), is = over(true);
+      ASSERT_TRUE(commands->submit());
+      const auto expectedBytes = bytesOf(*expected), isBytes = bytesOf(*is);
+      ASSERT_FALSE(expectedBytes.empty());
+      double most = 0.0, sum = 0.0;
+      int mostAt = 0, lit = 0;
+      const size_t count = expectedBytes.size() / (isLight ? 2 : 1);
+      for (size_t i = 0; i < count; ++i) {
+        const auto valueOf = [&](const std::vector<uint8_t> &bytes) {
+          if (!isLight)
+            return static_cast<double>(bytes[i]);
+          const uint16_t half =
+              static_cast<uint16_t>(bytes[i * 2] | bytes[i * 2 + 1] << 8);
+          const int exponent = half >> 10 & 31;
+          const double light =
+              exponent ? std::ldexp(1024 + (half & 1023), exponent - 25)
+                       : std::ldexp(half & 1023, -24);
+          return 255.0 * std::pow(light, 1.0 / 2.2);
+        };
+        const double off = std::abs(valueOf(isBytes) - valueOf(expectedBytes));
+        sum += off;
+        lit += i % 4 == 1 && valueOf(expectedBytes) > (isLight ? 72.0 : 14.0);
+        if (off > most) {
+          most = off;
+          mostAt = static_cast<int>(i / 4);
+        }
+      }
+      EXPECT_GT(lit, 200) << "nothing to compare";
+      // A signal is spread over the steps of 8 bits, each in its own way.
+      EXPECT_LE(most, isLight ? 0.25 : 2.0)
+          << "at " << mostAt % kWidth << ", " << mostAt / kWidth;
+      EXPECT_LE(sum / static_cast<double>(count), isLight ? 0.01 : 0.3);
+    }
 }
 
 // Many things that glow in one picture draw on the same textures.

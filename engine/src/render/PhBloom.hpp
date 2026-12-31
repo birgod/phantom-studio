@@ -61,6 +61,33 @@ public:
              PhGpuTexture &target, const PhBloomSettings &settings,
              PhPictureMix::Box *area = nullptr, PhPictureMix::Corner at = {});
 
+  // A part of a picture, from `at` in all of it.
+  struct Part {
+    PhGpuTexture *texture = nullptr;
+    PhPictureMix::Corner at;
+  };
+  // A picture with its light. That goes on over nearly all of it, but away from
+  // where it comes from it is as smooth as a picture an eighth of the size
+  // shows it, and to draw on every pixel for that takes most of the time.
+  struct Glow {
+    PhPictureMix::Box area; // where there is anything; before: in the picture
+    PhPictureMix::Box fine; // where there is more to see than smooth light
+    // The light around that, premultiplied, for all there is to draw
+    // (PhPictureMix::Mix::lit).
+    std::shared_ptr<PhGpuTexture> wide;
+    bool isSignal = true; // what that holds, as the target does
+  };
+  // What of a picture as large as `all`, with nothing outside of `area`, its
+  // light has to be worked out for in full. Empty where a picture is too small
+  // to be told apart like that.
+  static PhPictureMix::Box nearOf(const PhPictureMix::Box &area,
+                                  PhPictureMix::Size all);
+  // As apply(), but with what is near alone in `target`, which has room for
+  // that. `glow` comes with its first two boxes.
+  bool applyNear(PhGpuCommandBuffer &cb, const Part &picture,
+                 const Part &target, PhPictureMix::Size all,
+                 const PhBloomSettings &settings, Glow &glow);
+
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

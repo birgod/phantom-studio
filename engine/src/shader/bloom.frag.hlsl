@@ -2,6 +2,8 @@
 //   PH_BLOOM_BRIGHT  the picture's bright parts, at half its size
 //   PH_BLOOM_DOWN    a step into the next smaller one
 //   PH_BLOOM_UP      a step into the next larger one, mixed over it by alpha
+//   PH_BLOOM_WIDE    a step as a picture of its light alone, premultiplied and
+//                    in the terms of what it goes over
 // The filters are Jimenez's (Advances in Real-Time Rendering, 2014): thirteen
 // taps down and nine up. Fewer let a small bright thing flicker as it moves.
 
@@ -14,6 +16,7 @@ cbuffer BloomBlock : register(b0, space3)
     float4 params; // x: threshold, y: knee, z: how much of the step below
     float4 part;   // PH_BLOOM_BRIGHT: from the uv of the whole picture to that of
                    // the part of it the source holds: xy times it, and zw more
+                   // PH_BLOOM_WIDE: rgb: how much of the light, w: 1 = signal out
 };
 
 struct Input
@@ -90,6 +93,14 @@ float4 main(Input input) : SV_Target
     float3 sum = tap(uv, 0, 0) * 4.0;
     sum += (tap(uv, -1, 0) + tap(uv, 1, 0) + tap(uv, 0, -1) + tap(uv, 0, 1)) * 2.0;
     sum += tap(uv, -1, -1) + tap(uv, 1, -1) + tap(uv, -1, 1) + tap(uv, 1, 1);
+#ifdef PH_BLOOM_WIDE
+    // As phLightOver has it over nothing.
+    float3 light = sum / 16.0 * part.rgb;
+    if (part.w > 0.5)
+        light = pow(saturate(light), 1.0 / 2.2);
+    return float4(light, saturate(brightest(light)));
+#else
     return float4(sum / 16.0, params.z);
+#endif
 }
 #endif

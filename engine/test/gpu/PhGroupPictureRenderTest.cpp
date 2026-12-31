@@ -188,6 +188,9 @@ protected:
 bool PhGroupPictureRender::_engineReady = false;
 
 constexpr float kStep = 1.0f / 255.0f;
+// Light is spread over the steps of 8 bits (dither.hlsli), and once more where
+// all of it goes through a picture.
+constexpr float kGlowOff = 2.0f * kStep;
 struct Size {
   float width, height;
 };
@@ -267,8 +270,69 @@ TEST_F(PhGroupPictureRender, GlowsTheSame) {
         glow->setThreshold(0.1f);
         glow->setIntensity(1.5f);
         fill(*group);
-        expectSame(stage, {group}, kStep);
+        expectSame(stage, {group}, kGlowOff);
       }
+}
+
+// The light around what is near is put over what is under it on its own.
+TEST_F(PhGroupPictureRender, GlowsTheSameHoweverItIsPutOver) {
+  enum With { Nothing, AMatte, AnInvertedMatte, AWipe, AGroupAround, Count };
+  for (const bool isHdr : {false, true})
+    for (const Blend blend :
+         {Blend::Normal, Blend::Add, Blend::Multiply, Blend::Screen,
+          Blend::Exclusion, Blend::Overlay, Blend::Difference})
+      for (int with = 0; with < Count; ++with) {
+        SCOPED_TRACE((isHdr ? "HDR, blend " : "blend ") +
+                     std::to_string(static_cast<int>(blend)) + " with " +
+                     std::to_string(with));
+        Stage stage(kSizes[1].width, kSizes[1].height, isHdr);
+        PhLayer *in = stage.canvas;
+        if (with == AGroupAround) {
+          in = layer(*stage.canvas, {10.0f, 5.0f}, {50.0f, 50.0f});
+          in->setOpacity(0.7f);
+          add<PhGroupLayerComponent>(*in);
+          rect(*in, {90.0f, 0.0f}, {150.0f, 90.0f},
+               PhColor(0.4f, 0.5f, 0.2f, 0.9f));
+        }
+        PhLayer *group = layer(*in, {-60.0f, 20.0f}, {50.0f, 50.0f});
+        group->setOpacity(0.8f);
+        auto *how = add<PhGroupLayerComponent>(*group);
+        how->setBlendMode(blend);
+        auto *glow = add<PhGlowLayerComponent>(*group);
+        glow->setThreshold(0.1f);
+        glow->setRadius(1.0f);
+        glow->setIntensity(2.0f);
+        fill(*group);
+        if (with == AMatte || with == AnInvertedMatte) {
+          PhLayer *matte = rect(*stage.canvas, {20.0f, 10.0f}, {200.0f, 150.0f},
+                                PhColor(0.8f, 0.7f, 0.2f, 0.9f));
+          matte->setActive(false);
+          how->setMatte(PhRef<PhLayer>(matte));
+          how->setMatteMode(with == AMatte ? Matte::Alpha
+                                           : Matte::InvertedLuma);
+        }
+        if (with == AWipe) {
+          auto *wipe = add<PhWipeLayerComponent>(*group);
+          wipe->setProgress(0.6f);
+          wipe->setSoftness(0.5f);
+          add<PhShineLayerComponent>(*group)->setProgress(0.4f);
+        }
+        expectSame(stage, {group}, kGlowOff);
+      }
+}
+
+// Nor is there a picture as large as the canvas for its light.
+TEST_F(PhGroupPictureRender, AGlowTakesNoPictureOfTheCanvas) {
+  // ⚠️ Of a size of its own: one that another test left would be taken again.
+  Stage stage(2000.0f, 1000.0f);
+  ASSERT_FALSE(stage.picture().empty());
+  const uint64_t before = PhTexturePool::bytes();
+  PhLayer *group = layer(*stage.canvas, {300.0f, 100.0f}, {50.0f, 50.0f});
+  add<PhGlowLayerComponent>(*group);
+  fill(*group);
+  ASSERT_FALSE(stage.picture().empty());
+  // The steps of the light are a third of one of 16 bits.
+  EXPECT_LT(PhTexturePool::bytes() - before, uint64_t{2000} * 1000 * 4);
 }
 
 TEST_F(PhGroupPictureRender, WipesAndShinesGoOverItTheSame) {
