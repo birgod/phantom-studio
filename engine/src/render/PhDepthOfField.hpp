@@ -14,6 +14,7 @@ struct PhFocus {
   // spread by (1 - metres / d) of it.
   float farRadius = 0.0f;
   float maxRadius = 0.0f;
+  float aspect = 1.0f; // of the disc, its width for its height
 };
 
 // Blurs a view by how far what it shows is from what is sharp. Before a lens

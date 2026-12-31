@@ -285,6 +285,79 @@ TEST(PhModelMaterialImport, GltfTransmissionReachesTheDescription) {
   EXPECT_FLOAT_EQ(result.materials[2].transmissionWeight, 0.0f);
 }
 
+// What is no metal mirrors as strongly as told, and in its colour; a metal as
+// it did.
+TEST(PhModelMaterialImport, GltfSpecularIsOfWhatIsNoMetal) {
+  ModelFixture fixture;
+  const std::string path =
+      fixture.write("specular.gltf", gltfWithMaterials(R"([{
+    "pbrMetallicRoughness": {"metallicFactor": 0},
+    "extensions": {"KHR_materials_specular": {
+      "specularFactor": 0.25, "specularColorFactor": [1, 0.5, 0.2]}}
+  }, {
+    "pbrMetallicRoughness": {"metallicFactor": 1},
+    "extensions": {"KHR_materials_specular": {
+      "specularFactor": 0.25, "specularColorFactor": [1, 0.5, 0.2]}}
+  }, {"pbrMetallicRoughness": {"metallicFactor": 0}}])"));
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.materials.size(), 3u);
+  EXPECT_FLOAT_EQ(result.materials[0].specularWeight, 0.25f);
+  EXPECT_FLOAT_EQ(result.materials[0].specularColor.g, 0.5f);
+  EXPECT_FLOAT_EQ(result.materials[1].specularWeight, 1.0f);
+  EXPECT_FLOAT_EQ(result.materials[1].specularColor.g, 1.0f);
+  EXPECT_FLOAT_EQ(result.materials[2].specularWeight, 1.0f);
+}
+
+// Twenty over the Abbe number, and past 1 a number below any glass's.
+TEST(PhModelMaterialImport, GltfDispersionIsTheAbbeNumbers) {
+  ModelFixture fixture;
+  const std::string path = fixture.write("prism.gltf", gltfWithMaterials(R"([
+    {"extensions": {"KHR_materials_dispersion": {"dispersion": 0.4}}},
+    {"extensions": {"KHR_materials_dispersion": {"dispersion": 4}}},
+    {}])"));
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.materials.size(), 3u);
+  const auto parted = [&](size_t i) {
+    return 20.0f * result.materials[i].transmissionDispersionScale /
+           result.materials[i].transmissionDispersionAbbeNumber;
+  };
+  EXPECT_FLOAT_EQ(parted(0), 0.4f);
+  EXPECT_FLOAT_EQ(parted(1), 4.0f);
+  EXPECT_LE(result.materials[1].transmissionDispersionScale, 1.0f);
+  EXPECT_EQ(result.materials[2].transmissionDispersionScale, 0.0f);
+}
+
+// A leaf lets light through without an inside, wax with one.
+TEST(PhModelMaterialImport, GltfDiffuseTransmissionReachesTheDescription) {
+  ModelFixture fixture;
+  const std::string path = fixture.write("leaf.gltf", gltfWithMaterials(R"([{
+    "extensions": {"KHR_materials_diffuse_transmission": {
+      "diffuseTransmissionFactor": 0.6,
+      "diffuseTransmissionColorFactor": [0.2, 0.9, 0.1]}}
+  }, {
+    "extensions": {
+      "KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": 1},
+      "KHR_materials_volume": {
+        "thicknessFactor": 0.3, "attenuationDistance": 0.02}}
+  }, {}])"));
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.materials.size(), 3u);
+  const auto &leaf = result.materials[0];
+  EXPECT_TRUE(leaf.geometryThinWalled);
+  EXPECT_FLOAT_EQ(leaf.subsurfaceWeight, 0.6f);
+  EXPECT_FLOAT_EQ(leaf.subsurfaceColor.g, 0.9f);
+  EXPECT_FLOAT_EQ(leaf.subsurfaceScatterAnisotropy, 1.0f);
+  const auto &wax = result.materials[1];
+  EXPECT_FALSE(wax.geometryThinWalled);
+  EXPECT_FLOAT_EQ(wax.subsurfaceTranslucency, 1.0f);
+  EXPECT_FLOAT_EQ(wax.subsurfaceRadius, 0.02f);
+  EXPECT_FLOAT_EQ(wax.geometryThickness, 0.3f);
+  EXPECT_FLOAT_EQ(result.materials[2].subsurfaceWeight, 0.0f);
+}
+
 // Their textures too. The colour and the roughness of the sheen are as the file
 // has them; how much smoother a surface is one way goes by its roughness, so
 // for the anisotropy both are worked out for each pixel.
@@ -734,6 +807,69 @@ TEST(PhModelMaterialImport, GltfLinesAreShownInTheirColours) {
       model.findMaterial(model.primitives()[1].materialId));
   ASSERT_NE(mesh, nullptr);
   EXPECT_EQ(mesh->baseColor(), PhColor(0.5f, 0.25f, 1.0f, 0.5f));
+}
+
+// What was photographed with its light on it is shown as it is: its colours as
+// seen, and its map where the file lays it.
+TEST(PhModelMaterialImport, GltfUnlitIsShownAsItIs) {
+  ModelFixture fixture;
+  const std::string path = fixture.write("scan.gltf", R"({
+  "asset": {"version": "2.0"},
+  "scene": 0,
+  "scenes": [{"nodes": [0]}],
+  "nodes": [{"mesh": 0}],
+  "meshes": [{"primitives": [
+    {"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "material": 0},
+    {"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "material": 1}]}],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+     "min": [0, 0, 0], "max": [1, 1, 0]},
+    {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"}],
+  "bufferViews": [
+    {"buffer": 0, "byteOffset": 0, "byteLength": 36},
+    {"buffer": 0, "byteOffset": 12, "byteLength": 24}],
+  "buffers": [{
+    "byteLength": 36,
+    "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAACAPgAAgD8AAAAA"
+  }],
+  "images": [{"uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}],
+  "textures": [{"source": 0}],
+  "materials": [{
+    "pbrMetallicRoughness": {
+      "baseColorFactor": [0.5, 0.25, 1, 1],
+      "baseColorTexture": {"index": 0, "extensions": {
+        "KHR_texture_transform": {"scale": [2, 2], "offset": [0.5, 0]}}}},
+    "doubleSided": true, "alphaMode": "MASK", "alphaCutoff": 0.3,
+    "extensions": {"KHR_materials_unlit": {}}
+  }, {}],
+  "extensionsRequired": ["KHR_materials_unlit"],
+  "extensionsUsed": ["KHR_materials_unlit"]
+})");
+  PhSceneContainer3dResource model;
+  ASSERT_TRUE(model.loadSource(path));
+  ASSERT_EQ(model.primitives().size(), 2u);
+
+  const auto scan = std::dynamic_pointer_cast<PhUnlitMaterial3dResource>(
+      model.findMaterial(model.primitives()[0].materialId));
+  ASSERT_NE(scan, nullptr);
+  EXPECT_NEAR(scan->baseColor().r, std::pow(0.5f, 1.0f / 2.2f), 1e-4f);
+  EXPECT_NEAR(scan->baseColor().b, 1.0f, 1e-4f);
+  EXPECT_TRUE(scan->baseColorMap());
+  EXPECT_TRUE(scan->doubleSided());
+  EXPECT_FLOAT_EQ(scan->alphaCutoff(), 0.3f);
+  EXPECT_NE(std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+                model.findMaterial(model.primitives()[1].materialId)),
+            nullptr);
+
+  // By the same coordinates, one's twice as close and moved.
+  const auto second = [&](size_t primitive) {
+    const auto mesh = model.findMesh(model.primitives()[primitive].meshId);
+    return reinterpret_cast<const PhMesh3d::Vertex *>(
+               mesh->mesh()->vertexData().data())[0]
+        .texCoord;
+  };
+  EXPECT_NEAR(second(0).x(), second(1).x() * 2.0f + 0.5f, 1e-5f);
+  EXPECT_NEAR(second(0).y(), second(1).y() * 2.0f, 1e-5f);
 }
 
 // A mesh's second texture coordinates, and the maps that go by them.

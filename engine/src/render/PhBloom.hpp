@@ -45,10 +45,14 @@ public:
 
   // Work out the light of `source` -- premultiplied, linear in a float texture
   // and a signal in any other. Opens render passes, so call it outside one.
-  // Linear light in half the picture's size, without the intensity or the tint;
+  // Linear light in half the picture's size, to be multiplied with strength();
   // valid until the next call. Null when it cannot be made.
   PhGpuTexture *render(PhGpuCommandBuffer &cb, const Source &source,
                        const PhBloomSettings &settings);
+  // The tint and the intensity, which with a lens's light are in it already.
+  static PhColor strength(const PhBloomSettings &settings);
+  // Whether there is anything to add.
+  static bool isSeen(const PhBloomSettings &settings);
   // What render()'s texture is read with.
   PhGpuSampler *sampler() const;
 

@@ -6,6 +6,7 @@
 #include "reflection/PhApi.hpp"
 #include "render/PhToneMapping.hpp"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 
@@ -13,6 +14,13 @@ class PhGpuCommandBuffer;
 class PhGpuTexture;
 class PhGpuSampler;
 class PhTextureResource;
+
+// The light from all round, no finer than which side it comes from: for each of
+// red, green and blue how much more there is towards xyz, and w from all round.
+struct PhLightAround {
+  std::array<PhVector4f, 3> channels{
+      PhVector4f(0, 0, 0, 0), PhVector4f(0, 0, 0, 0), PhVector4f(0, 0, 0, 0)};
+};
 
 // How a world direction maps into an environment image. Every layout is a 2D
 // texture, so any PhTextureResource can be an environment -- including a
@@ -135,6 +143,12 @@ public:
   PhGpuSampler *sampler() const;
   uint32_t reflectionMipCount() const;
   bool isReady() const;
+
+  // The light from all round, no finer than which side it comes from, for what
+  // has no texture to bind. Read back when first asked after a change, which
+  // waits for the GPU; with `live` it is of the change before, without waiting.
+  // Turned and tinted by nobody yet.
+  const PhLightAround &lightAround(bool live);
 
   void invalidate();
 

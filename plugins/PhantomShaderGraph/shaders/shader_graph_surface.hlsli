@@ -485,7 +485,7 @@ float3 phGraphSceneColor(PhGraphPoint at, float2 screen, float blur)
         light /= total;
     }
     const float cover = phFogCoverOf(at.drawn);
-    return cover > 0.0 ? max(light - fogLight.rgb * cover, 0.0) /
+    return cover > 0.0 ? max(light - phFogLightOf(at.drawn) * cover, 0.0) /
                              max(1.0 - cover, 1e-3)
                        : light;
 }

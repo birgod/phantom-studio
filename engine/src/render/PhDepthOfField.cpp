@@ -93,6 +93,10 @@ bool PhDepthOfField::render(PhGpuCommandBuffer &commands, PhGpuTexture &picture,
   block.tiles[2] = down;
   block.texel[0] = 1.0f / static_cast<float>(own.colors[0]->width());
   block.texel[1] = 1.0f / static_cast<float>(own.colors[0]->height());
+  // The longer way is the radius.
+  const float aspect = std::clamp(focus.aspect, 0.25f, 4.0f);
+  block.texel[2] = std::min(aspect, 1.0f);
+  block.texel[3] = std::min(1.0f / aspect, 1.0f);
   const PhByteArray bytes(reinterpret_cast<const uint8_t *>(&block),
                           sizeof(block));
 

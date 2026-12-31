@@ -281,6 +281,106 @@ TEST_F(PhPostEffectsRender, BloomGoesOverAPanoramasSeam) {
   EXPECT_NEAR(left, right, 0.08f) << "the glow stops at the seam";
 }
 
+// What a lens mirrors within itself is across the middle from the light, and
+// the light itself is as it was.
+TEST_F(PhPostEffectsRender, AFlaresGhostIsAcrossTheMiddle) {
+  Stage stage;
+  // 28 pixels to the right of the middle, and 14 up.
+  stage.ball({2.5f, 1.25f, 10.0f}, 0.4f, PhColor(4.0f, 4.0f, 4.0f, 1.0f));
+  auto bloom = stage.add<PhBloomComponent3d>();
+  bloom->setIntensity(0.0f);
+  const PhImage plain = stage.render();
+  if (!plain.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  // Which side of the picture is which is the camera's to say.
+  const int side = plain.getPixel(kMiddle + 28, kMiddle - 14).r > 0.5f ? 1 : -1;
+  ASSERT_GT(plain.getPixel(kMiddle + side * 28, kMiddle - 14).r, 0.5f);
+
+  bloom->setFlare(1.0f);
+  bloom->setFlareGhosts(1);
+  bloom->setFlareHalo(0.0f);
+  const PhImage ghost = stage.render();
+  EXPECT_GT(ghost.getPixel(kMiddle - side * 28, kMiddle + 14).r, 0.3f);
+  EXPECT_LT(light(ghost.getPixel(kMiddle + side * 28, kMiddle + 14).r), 0.01f);
+  EXPECT_LT(light(ghost.getPixel(kMiddle - side * 28, kMiddle - 14).r), 0.01f);
+
+  // The ring, on the side the light is on.
+  bloom->setFlareGhosts(0);
+  bloom->setFlareHalo(0.25f);
+  const PhImage ring = stage.render();
+  double all = 0.0, onIt = 0.0;
+  for (int y = 0; y < kSize; ++y)
+    for (int x = 0; x < kSize; ++x) {
+      if (plain.getPixel(x, y).r > 0.0f)
+        continue;
+      const float seen = light(ring.getPixel(x, y).r);
+      const float away = std::hypot(x + 0.5f - kMiddle, y + 0.5f - kMiddle);
+      all += seen;
+      if (std::abs(away - 0.25f * kSize) < 0.1f * kSize)
+        onIt += seen;
+    }
+  EXPECT_GT(all, 1.0);
+  EXPECT_GT(onIt, 0.95 * all);
+}
+
+TEST_F(PhPostEffectsRender, StreaksGoTheWayTheyAreTold) {
+  Stage stage;
+  stage.ball({0.0f, 0.0f, 10.0f}, 0.5f, PhColor(4.0f, 4.0f, 4.0f, 1.0f));
+  auto bloom = stage.add<PhBloomComponent3d>();
+  bloom->setIntensity(0.0f);
+  bloom->setStreaks(0.2f);
+  bloom->setStreakLength(0.5f);
+  const PhImage level = stage.render();
+  if (!level.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  float last = 1.0f;
+  for (int away : {12, 20, 30, 45}) {
+    const float right = level.getPixel(kMiddle + away, kMiddle).r;
+    EXPECT_GT(right, 0.02f) << away;
+    EXPECT_LT(right, last) << away;
+    last = right;
+    EXPECT_NEAR(level.getPixel(kMiddle - 1 - away, kMiddle).r, right, 0.03f);
+    if (away > 12)
+      EXPECT_LT(level.getPixel(kMiddle, kMiddle - 1 - away).r, 0.01f) << away;
+  }
+  bloom->setStreakAngle(90.0f);
+  const PhImage upright = stage.render();
+  EXPECT_LT(upright.getPixel(kMiddle + 25, kMiddle).r, 0.01f);
+  EXPECT_NEAR(upright.getPixel(kMiddle, kMiddle + 25).r,
+              level.getPixel(kMiddle + 25, kMiddle).r, 0.03f);
+  bloom->setStreakCount(2);
+  const PhImage cross = stage.render();
+  EXPECT_GT(cross.getPixel(kMiddle + 25, kMiddle).r, 0.05f);
+  EXPECT_GT(cross.getPixel(kMiddle, kMiddle + 25).r, 0.05f);
+}
+
+// Dust adds as much as it is bright, where there is a glow.
+TEST_F(PhPostEffectsRender, DirtLightsUpInTheGlow) {
+  Stage stage;
+  stage.ball({0.0f, 0.0f, 10.0f}, 0.6f, PhColor(4.0f, 4.0f, 4.0f, 1.0f));
+  auto bloom = stage.add<PhBloomComponent3d>();
+  auto picture = std::make_shared<PhImage>(PhImage(2, 1, PhPixelFormat::RGBA8));
+  picture->setPixel(0, 0, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  picture->setPixel(1, 0, PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  auto dirt = std::make_shared<PhImageTextureResource>();
+  dirt->setImage(picture);
+  dirt->prepareGpuResources();
+  const PhImage clean = stage.render();
+  if (!clean.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_TRUE(dirt->isGpuReady());
+  bloom->setDirt(PhRef<PhTextureResource>(dirt));
+  const PhImage dirty = stage.render();
+  const auto more = [&](int x) {
+    return light(dirty.getPixel(x, kMiddle).r) /
+           light(clean.getPixel(x, kMiddle).r);
+  };
+  EXPECT_NEAR(more(kMiddle - 40), 2.0f, 0.15f);
+  EXPECT_NEAR(more(kMiddle + 40), 1.0f, 0.05f);
+  bloom->setDirtStrength(0.0f);
+  EXPECT_LE(difference(clean, stage.render()), 1);
+}
+
 // ── Grading
 // ───────────────────────────────────────────────────────────────────
 
@@ -306,6 +406,44 @@ TEST_F(PhPostEffectsRender, GradingIsTheSameArithmeticAsALayers) {
   EXPECT_NEAR(got.r, want.r, 3 * kStep);
   EXPECT_NEAR(got.g, want.g, 3 * kStep);
   EXPECT_NEAR(got.b, want.b, 3 * kStep);
+}
+
+// What is baked into a table is drawn as PhColorLook has it, after the controls
+// and before the table that was set.
+TEST_F(PhPostEffectsRender, GradingHasTheColouristsControls) {
+  Stage stage;
+  stage.wall(PhColor(0.7f, 0.4f, 0.2f, 1.0f));
+  auto grading = stage.add<PhColorGradingComponent3d>();
+  const PhImage plain = stage.render();
+  if (!plain.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  const auto expect = [&](const PhColor &want, const char *what) {
+    const PhColor got = stage.render().getPixel(kMiddle, kMiddle);
+    EXPECT_NEAR(got.r, want.r, 0.015f) << what;
+    EXPECT_NEAR(got.g, want.g, 0.015f) << what;
+    EXPECT_NEAR(got.b, want.b, 0.015f) << what;
+  };
+  grading->setTemperature(-0.8f);
+  grading->setVibrance(1.5f);
+  grading->setMidtones(PhColor(1.0f, 1.2f, 1.1f));
+  const PhColor looked =
+      grading->look().apply(plain.getPixel(kMiddle, kMiddle));
+  expect(looked, "the look");
+
+  PhColorLut swapped = PhColorLut::identity(9);
+  for (int b = 0; b < 9; ++b)
+    for (int g = 0; g < 9; ++g)
+      for (int r = 0; r < 9; ++r)
+        swapped.setEntry(r, g, b, PhColor(b / 8.0f, g / 8.0f, r / 8.0f));
+  auto table = std::make_shared<PhColorLutResource>();
+  table->setLut(std::move(swapped));
+  grading->setLut(PhRef<PhColorLutResource>(table));
+  expect(PhColor(looked.b, looked.g, looked.r), "and a table after it");
+  grading->setTemperature(0.0f);
+  grading->setVibrance(1.0f);
+  grading->setMidtones(PhColor(1.0f, 1.0f, 1.0f));
+  grading->setLut({});
+  EXPECT_EQ(difference(plain, stage.render()), 0) << "nothing again";
 }
 
 // Lifting black is for what is in the picture, not for what is not.
@@ -817,6 +955,39 @@ TEST_F(PhPostEffectsRender, DepthOfFieldSpreadsALightIntoADisc) {
   for (int x = 0; x < static_cast<int>(radius) - 3; ++x)
     EXPECT_NEAR(row[x], level, 0.5f * level) << x;
   EXPECT_LT(row[static_cast<int>(radius) + 5], 0.1f * level);
+}
+
+// Through an anamorphic lens the disc is as high, half as wide, and the same
+// light.
+TEST_F(PhPostEffectsRender, DepthOfFieldOfAnAnamorphicLensIsTall) {
+  Stage stage;
+  const float signal = std::pow(20.0f, 1.0f / 2.2f);
+  stage.ball({0.0f, 0.0f, 40.0f}, 0.4f, PhColor(signal, signal, signal, 1.0f));
+  auto blur = stage.add<PhDepthOfFieldComponent3d>();
+  blur->setFocusDistance(1.0f);
+  blur->setAperture(0.1f);
+  blur->setMaxBlur(0.1f);
+  const PhImage round = stage.render();
+  if (!round.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  blur->setBokehAspect(0.5f);
+  const PhImage tall = stage.render();
+  // How far from the middle half of the light is, across and down.
+  const auto wide = [](const PhImage &image, bool across) {
+    double sum = 0.0, moment = 0.0;
+    for (int y = 0; y < kSize; ++y)
+      for (int x = 0; x < kSize; ++x) {
+        const double lit = light(image.getPixel(x, y).r);
+        const double away = (across ? x : y) + 0.5 - kMiddle;
+        sum += lit;
+        moment += lit * away * away;
+      }
+    return std::sqrt(moment / sum);
+  };
+  EXPECT_NEAR(wide(round, true) / wide(round, false), 1.0, 0.05);
+  EXPECT_NEAR(wide(tall, true) / wide(tall, false), 0.5, 0.08);
+  EXPECT_NEAR(wide(tall, false) / wide(round, false), 1.0, 0.08);
+  EXPECT_NEAR(lightOf(tall) / lightOf(round), 1.0, 0.12);
 }
 
 TEST_F(PhPostEffectsRender, DepthOfFieldKeepsAsMuchLight) {

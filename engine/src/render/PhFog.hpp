@@ -5,6 +5,7 @@
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhEnvironmentMap.hpp"
 
 #include <memory>
 
@@ -21,9 +22,15 @@ struct PhFogSettings {
   float height = 0.0f;
   float falloff = 0.0f;
   float start = 0.0f; // how far from the eye it begins
+  float end = 0.0f;   // and ends, past which it grows no thicker; 0: nowhere
+  float most = 1.0f;  // how much it hides at the most
   // As the display shows it, times `brightness` as light.
   PhColor color{0.7f, 0.75f, 0.8f, 1.0f};
   float brightness = 1.0f;
+  // How much of that light is what the surroundings have behind it instead of
+  // the colour: a sky's horizon. By `around`, 0..1.
+  float environment = 0.0f;
+  PhLightAround around;
   // How much of it there is before nothing at all: a sky, a background.
   float sky = 1.0f;
   // How much of the light of the lamps that cast shadows it sends to the eye;
@@ -43,6 +50,8 @@ struct PhFogUniform {
   float shape[4] = {};
   float eye[4] = {};
   float ahead[4] = {};
+  float limits[4] = {};
+  float around[3][4] = {};
 };
 
 PH_API PhFogUniform phPackFog(const PhFogSettings &fog,

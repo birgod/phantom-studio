@@ -60,7 +60,7 @@ float4 main(Input input) : SV_Target
     const float2 pixel = floor(input.position.xy) * 2.0;
     const float metres = metresAt(pixel);
     const Ray ray = rayAt(rayView.xy + pixel + 1.0);
-    const float end = min(metres * ray.metresAhead, rayFog.w);
+    const float end = min(metres * ray.metresAhead, min(rayFog.w, fogLimits.y));
 
     // Each of the sixteen once: a 4x4 ordered matrix.
     const uint2 cell = (uint2)input.position.xy & 3;

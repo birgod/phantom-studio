@@ -17,10 +17,16 @@ public:
   void setFalloff(float falloff);
   float startDistance() const { return _settings.start; }
   void setStartDistance(float metres);
+  float endDistance() const { return _settings.end; }
+  void setEndDistance(float metres);
+  float maxOpacity() const { return _settings.most; }
+  void setMaxOpacity(float opacity);
   PhColor color() const { return _settings.color; }
   void setColor(const PhColor &color);
   float brightness() const { return _settings.brightness; }
   void setBrightness(float brightness);
+  float environment() const { return _settings.environment; }
+  void setEnvironment(float amount);
   float sky() const { return _settings.sky; }
   void setSky(float amount);
   float shafts() const { return _settings.shafts; }

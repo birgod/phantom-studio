@@ -489,6 +489,52 @@ TEST(PhGltfCodec, StripsAreUnrolledAndLinesStayLines) {
       << "four strip vertices are three segments";
 }
 
+// KHR_lights_punctual: in lux and candela, along -Z there and +Z here. A file
+// may be nothing but its lights.
+TEST(PhGltfCodec, LightsComeWithTheirNodes) {
+  Fixture fixture;
+  const auto path = fixture.write("lights.gltf", R"({
+  "asset": {"version": "2.0"},
+  "extensionsUsed": ["KHR_lights_punctual"],
+  "extensions": {"KHR_lights_punctual": {"lights": [
+    {"type": "directional", "name": "Sun", "intensity": 3},
+    {"type": "point", "color": [1, 0.5, 0], "intensity": 4},
+    {"type": "spot", "intensity": 9, "range": 6,
+     "spot": {"innerConeAngle": 0.2, "outerConeAngle": 0.5}}]}},
+  "scenes": [{"nodes": [0, 1, 2, 3]}],
+  "nodes": [
+    {"extensions": {"KHR_lights_punctual": {"light": 2}},
+     "translation": [1, 2, 3]},
+    {"extensions": {"KHR_lights_punctual": {"light": 0}}},
+    {"extensions": {"KHR_lights_punctual": {"light": 1}}},
+    {"name": "Bare"}]
+})");
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, result));
+  using Kind = Ph3dDecodeLight::Kind;
+  ASSERT_EQ(result.lights.size(), 3u);
+  ASSERT_EQ(result.nodes.size(), 4u);
+  EXPECT_EQ(result.nodes[3].light, -1);
+
+  const auto &spot = result.lights[result.nodes[0].light];
+  EXPECT_EQ(spot.kind, Kind::Spot);
+  EXPECT_FLOAT_EQ(spot.intensity, 9.0f);
+  EXPECT_FLOAT_EQ(spot.range, 6.0f);
+  EXPECT_NEAR(spot.spotAngle, 28.6479f, 1e-3f);
+  EXPECT_NEAR(spot.innerSpotAngle, 11.4592f, 1e-3f);
+  EXPECT_FLOAT_EQ(result.nodes[0].position.z(), -3.0f);
+
+  const auto &sun = result.lights[result.nodes[1].light];
+  EXPECT_EQ(sun.kind, Kind::Directional);
+  EXPECT_EQ(sun.name, "Sun");
+  EXPECT_FLOAT_EQ(sun.intensity, 3.0f);
+
+  const auto &bulb = result.lights[result.nodes[2].light];
+  EXPECT_EQ(bulb.kind, Kind::Point);
+  EXPECT_FLOAT_EQ(bulb.color.g, 0.5f);
+  EXPECT_FLOAT_EQ(bulb.range, 20.0f); // a hundredth of it is left there
+}
+
 // A mesh the engine made goes out as a GLB and comes back as it was: its
 // points, normals and colours, each triangle still facing out.
 TEST(PhGltfWriter, AMeshComesBackAsItWent) {

@@ -23,5 +23,5 @@ float4 main(Input input) : SV_Target
     const float cover = metres > 0.0
         ? phFogCover(ray.from, ray.way, metres * ray.metresAhead)
         : phFogCover(ray.from, ray.way, 1e6) * rayFog.x;
-    return float4(fogLight.rgb * cover, cover);
+    return float4(phFogLight(ray.way) * cover, cover);
 }

@@ -10,11 +10,14 @@
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "render/PhTexturePool.hpp"
+#include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <mutex>
+#include <numbers>
 #include <span>
 #include <utility>
 #include <vector>
@@ -46,7 +49,13 @@ struct ApplyBlock {
                   // zw more
 };
 
-enum Step { Bright, Down, Up, Wide, StepCount };
+// Must match bloom_lens.frag.hlsl's LensLightBlock.
+struct LensLightBlock {
+  float shape[4]; // see each step there
+  float more[4];
+};
+
+enum Step { Bright, Down, Up, Wide, Flare, Ray, RayEnd, Whole, StepCount };
 
 // For the whole process. Dropped at device teardown, which it outlives.
 struct BloomCache {
@@ -101,17 +110,21 @@ std::unique_ptr<PhGpuShader> makeShader(PhGpuDevice &device, const char *path,
   return shader;
 }
 
+enum class Laid { Instead, Mixed, Added };
+
 std::unique_ptr<PhGpuPipeline> makePipeline(PhGpuDevice &device,
                                             PhGpuShader &shader,
                                             PhGpuTextureFormat format,
-                                            bool mixes) {
+                                            Laid laid) {
   PhGpuGraphicsPipelineDesc desc;
   desc.shader = &shader;
   desc.colorAttachmentFormats = {format};
-  if (mixes) {
+  if (laid != Laid::Instead) {
     desc.blendEnable = true;
     desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
-    desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+    desc.dstColorBlendFactor = laid == Laid::Added
+                                   ? PhGpuBlendFactor::One
+                                   : PhGpuBlendFactor::OneMinusSrcAlpha;
   }
   auto pipeline = device.newPipeline();
   pipeline->setDescriptor(desc);
@@ -123,9 +136,21 @@ std::unique_ptr<PhGpuPipeline> makePipeline(PhGpuDevice &device,
 }
 
 PhGpuPipeline *stepPipeline(Step step) {
-  static constexpr const char *kPaths[StepCount] = {
-      "exe://shader/bloom_bright.frag.spv", "exe://shader/bloom_down.frag.spv",
-      "exe://shader/bloom_up.frag.spv", "exe://shader/bloom_wide.frag.spv"};
+  struct Made {
+    const char *path;
+    uint32_t samplers;
+    Laid laid;
+  };
+  static constexpr Made kSteps[StepCount] = {
+      {"exe://shader/bloom_bright.frag.spv", 1, Laid::Instead},
+      {"exe://shader/bloom_down.frag.spv", 1, Laid::Instead},
+      {"exe://shader/bloom_up.frag.spv", 1, Laid::Mixed},
+      {"exe://shader/bloom_wide.frag.spv", 1, Laid::Instead},
+      {"exe://shader/bloom_flare.frag.spv", 1, Laid::Instead},
+      {"exe://shader/bloom_ray.frag.spv", 1, Laid::Instead},
+      {"exe://shader/bloom_ray.frag.spv", 1, Laid::Added},
+      {"exe://shader/bloom_whole.frag.spv", 3, Laid::Instead}};
+  const Made &made = kSteps[step];
   auto &cache = bloomCache();
   std::lock_guard lock(cache.mutex);
   if (cache.pipelines[step])
@@ -134,10 +159,10 @@ PhGpuPipeline *stepPipeline(Step step) {
   if (!device)
     return nullptr;
   if (!cache.shaders[step])
-    cache.shaders[step] = makeShader(*device, kPaths[step], 1);
+    cache.shaders[step] = makeShader(*device, made.path, made.samplers);
   if (cache.shaders[step])
     cache.pipelines[step] =
-        makePipeline(*device, *cache.shaders[step], kLightFormat, step == Up);
+        makePipeline(*device, *cache.shaders[step], kLightFormat, made.laid);
   return cache.pipelines[step].get();
 }
 
@@ -155,7 +180,8 @@ PhGpuPipeline *applyPipeline(PhGpuTextureFormat format) {
         makeShader(*device, "exe://shader/bloom_apply.frag.spv", 2);
   if (!cache.applyShader)
     return nullptr;
-  auto pipeline = makePipeline(*device, *cache.applyShader, format, false);
+  auto pipeline =
+      makePipeline(*device, *cache.applyShader, format, Laid::Instead);
   if (!pipeline)
     return nullptr;
   cache.applyPipelines.emplace_back(format, std::move(pipeline));
@@ -209,10 +235,25 @@ struct PhBloom::Impl {
   // Half the picture, a quarter, ...: each first the bright parts shrunk that
   // far, then with the ones below widened into it.
   std::vector<PhTexturePool::Taken> steps;
+  // A lens's: what its light goes through on the way, a quarter of the picture,
+  // and all of the light, as large as the first step. None without one.
+  PhTexturePool::Taken flares;
+  PhTexturePool::Taken rays[2];
+  PhTexturePool::Taken whole;
   std::unique_ptr<PhGpuSampler> sampler;
   bool samplerWraps = false;
 
   bool ensure(uint32_t w, uint32_t h, bool wraps);
+  bool ensureLens();
+  void dropLens();
+  // From the bright parts, before they are widened.
+  bool lensLight(PhGpuCommandBuffer &cb, const PhBloomSettings &settings);
+  // All the light there is, with a lens's, once they are.
+  bool addUp(PhGpuCommandBuffer &cb, const PhBloomSettings &settings);
+  bool lensPass(PhGpuCommandBuffer &cb, Step step,
+                std::initializer_list<PhGpuTexture *> sources,
+                PhGpuTexture &target, const LensLightBlock &block,
+                bool keeps = false);
   bool pass(PhGpuCommandBuffer &cb, PhGpuPipeline &pipeline,
             PhGpuTexture &source, PhGpuTexture &target, const BloomBlock &block,
             bool keeps, const Box &area);
@@ -285,10 +326,138 @@ bool PhBloom::Impl::pass(PhGpuCommandBuffer &cb, PhGpuPipeline &pipeline,
   return true;
 }
 
+void PhBloom::Impl::dropLens() {
+  flares.reset();
+  rays[0].reset();
+  rays[1].reset();
+  whole.reset();
+}
+
+bool PhBloom::Impl::ensureLens() {
+  if (whole && whole->isValid() && whole->width() == steps[0]->width() &&
+      whole->height() == steps[0]->height())
+    return true;
+  dropLens();
+  const auto like = [](const PhGpuTexture &step) {
+    return PhTexturePool::take(step.width(), step.height(), kLightFormat);
+  };
+  const PhGpuTexture &quarter = *steps[std::min<size_t>(1, steps.size() - 1)];
+  flares = like(quarter);
+  rays[0] = like(quarter);
+  rays[1] = like(quarter);
+  if (flares && rays[0] && rays[1])
+    whole = like(*steps[0]);
+  return whole != nullptr;
+}
+
+bool PhBloom::Impl::lensPass(PhGpuCommandBuffer &cb, Step step,
+                             std::initializer_list<PhGpuTexture *> sources,
+                             PhGpuTexture &target, const LensLightBlock &block,
+                             bool keeps) {
+  PhGpuPipeline *pipeline = stepPipeline(step);
+  if (!pipeline)
+    return false;
+  PhGpuColorTargetInfo color;
+  color.texture = &target;
+  color.clear = !keeps;
+  color.clearColor = target.clearColor();
+  color.store = true;
+  if (!cb.beginRenderPass(&color, 1, nullptr))
+    return false;
+  cb.bindGraphicsPipeline(*pipeline);
+  uint32_t slot = 0;
+  for (PhGpuTexture *source : sources)
+    cb.bindFragmentSampler(slot++, *source, *sampler);
+  cb.pushFragmentUniformData(0, bytesOf(block));
+  cb.draw(3);
+  cb.endRenderPass();
+  return true;
+}
+
+bool PhBloom::Impl::lensLight(PhGpuCommandBuffer &cb,
+                              const PhBloomSettings &settings) {
+  PhGpuTexture &bright = *steps[std::min<size_t>(1, steps.size() - 1)];
+  const auto across = static_cast<float>(flares->width());
+  const auto down = static_cast<float>(flares->height());
+
+  // First, for it clears what the rays are added to. Of a smaller step: what a
+  // lens mirrors within itself is out of focus.
+  const bool flare = settings.flare > 0.0f;
+  LensLightBlock block{};
+  block.shape[0] = std::max(settings.flare, 0.0f);
+  block.shape[1] =
+      static_cast<float>(flare ? std::clamp(settings.flareGhosts, 0, 8) : 0);
+  block.shape[2] = std::clamp(settings.flareSpacing, 0.0f, 1.0f);
+  block.shape[3] = flare ? std::max(settings.flareHalo, 0.0f) : 0.0f;
+  block.more[0] = across / down;
+  if (!lensPass(cb, Flare, {steps[std::min<size_t>(2, steps.size() - 1)].get()},
+                *flares, block))
+    return false;
+  if (settings.streaks <= 0.0f)
+    return true;
+
+  // A ray's light falls off by as much each pixel, and so in three steps of
+  // eight as well as in one of 512. To a hundredth where it ends.
+  const float length = std::max(settings.streakLength, 0.01f) * down;
+  const float left = std::exp(std::log(0.01f) / length);
+  const int lines = std::clamp(settings.streakCount, 1, 4);
+  for (int ray = 0; ray < lines * 2; ++ray) {
+    const double angle = settings.streakAngle * std::numbers::pi / 180.0 +
+                         std::numbers::pi * ray / lines;
+    PhGpuTexture *from = &bright;
+    float stride = 1.0f;
+    for (int step = 0; step < 3; ++step, stride *= 8.0f) {
+      const bool last = step == 2;
+      LensLightBlock along{};
+      // Towards the light, which is the other way; up is less of v.
+      along.shape[0] = static_cast<float>(-std::cos(angle)) * stride / across;
+      along.shape[1] = static_cast<float>(std::sin(angle)) * stride / down;
+      along.shape[2] = std::pow(left, stride);
+      // As much light in all, whatever the length.
+      along.shape[3] = last ? (1.0f - left) * settings.streaks : 1.0f;
+      PhGpuTexture &to = last ? *flares : *rays[step];
+      if (!lensPass(cb, last ? RayEnd : Ray, {from}, to, along, last))
+        return false;
+      from = &to;
+    }
+  }
+  return true;
+}
+
+bool PhBloom::Impl::addUp(PhGpuCommandBuffer &cb,
+                          const PhBloomSettings &settings) {
+  PhGpuTexture *dirt = settings.dirt && settings.dirtStrength > 0.0f &&
+                               settings.dirt->isGpuReady()
+                           ? settings.dirt->gpuTexture()
+                           : nullptr;
+  LensLightBlock block{};
+  block.shape[0] = settings.tint.r * settings.intensity;
+  block.shape[1] = settings.tint.g * settings.intensity;
+  block.shape[2] = settings.tint.b * settings.intensity;
+  block.more[0] = dirt ? settings.dirtStrength : 0.0f;
+  block.more[1] = dirt && phHoldsLinearLight(dirt->format()) ? 1.0f : 0.0f;
+  return lensPass(cb, Whole,
+                  {steps[0].get(), flares.get(), dirt ? dirt : flares.get()},
+                  *whole, block);
+}
+
 PhBloom::PhBloom() : _impl(std::make_unique<Impl>()) {}
 PhBloom::~PhBloom() = default;
 
 PhGpuSampler *PhBloom::sampler() const { return _impl->sampler.get(); }
+
+PhColor PhBloom::strength(const PhBloomSettings &settings) {
+  if (settings.usesLens())
+    return {1.0f, 1.0f, 1.0f, 1.0f};
+  return {settings.tint.r * settings.intensity,
+          settings.tint.g * settings.intensity,
+          settings.tint.b * settings.intensity, 1.0f};
+}
+
+bool PhBloom::isSeen(const PhBloomSettings &settings) {
+  return settings.intensity > 0.0f || settings.flare > 0.0f ||
+         settings.streaks > 0.0f;
+}
 
 PhGpuTexture *PhBloom::render(PhGpuCommandBuffer &cb, const Source &source,
                               const PhBloomSettings &settings) {
@@ -359,6 +528,11 @@ PhGpuTexture *PhBloom::Impl::render(PhGpuCommandBuffer &cb,
               i == 0 ? first : blockFor(from), false, areas[i]))
       return nullptr;
   }
+  const bool lens = !glow && settings.usesLens();
+  if (!lens)
+    dropLens();
+  else if (!ensureLens() || !lensLight(cb, settings))
+    return nullptr;
   for (size_t i = steps.size() - 1; i > 0; --i) {
     Box to = spread(areas[i], sizeOf(*steps[i]), *steps[i - 1], kUpReach);
     if (glow && i <= kWide) {
@@ -377,9 +551,12 @@ PhGpuTexture *PhBloom::Impl::render(PhGpuCommandBuffer &cb,
                   *glow))
       return nullptr;
   }
+  if (lens && !addUp(cb, settings))
+    return nullptr;
+  // A lens's goes all over.
   if (source.area)
-    *source.area = areas[0];
-  return steps[0].get();
+    *source.area = lens ? allOf(*steps[0]) : areas[0];
+  return lens ? whole.get() : steps[0].get();
 }
 
 // The step an eighth of the size, once those below are in it, as what the ones
@@ -457,9 +634,10 @@ bool PhBloom::Impl::apply(PhGpuCommandBuffer &cb, const Part &picture,
     cb.setScissor(
         {seen.x0 - on.at.x, seen.y0 - on.at.y, seen.width(), seen.height()});
   ApplyBlock block{};
-  block.light[0] = settings.tint.r * settings.intensity;
-  block.light[1] = settings.tint.g * settings.intensity;
-  block.light[2] = settings.tint.b * settings.intensity;
+  const PhColor much = strength(settings);
+  block.light[0] = much.r;
+  block.light[1] = much.g;
+  block.light[2] = much.b;
   block.light[3] = phHoldsLinearLight(target.format()) ? 0.0f : 1.0f;
   block.at[0] = on.at.x - picture.at.x;
   block.at[1] = on.at.y - picture.at.y;
@@ -477,5 +655,6 @@ bool PhBloom::Impl::apply(PhGpuCommandBuffer &cb, const Part &picture,
   cb.endRenderPass();
   // For the next picture that glows.
   steps.clear();
+  dropLens();
   return true;
 }

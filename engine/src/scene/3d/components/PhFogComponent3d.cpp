@@ -31,6 +31,15 @@ void PhFogComponent3d::setFalloff(float falloff) {
 void PhFogComponent3d::setStartDistance(float metres) {
   set(_settings.start, metres, 0.0f, kFar, "startDistance");
 }
+void PhFogComponent3d::setEndDistance(float metres) {
+  set(_settings.end, metres, 0.0f, kFar, "endDistance");
+}
+void PhFogComponent3d::setMaxOpacity(float opacity) {
+  set(_settings.most, opacity, 0.0f, 1.0f, "maxOpacity");
+}
+void PhFogComponent3d::setEnvironment(float amount) {
+  set(_settings.environment, amount, 0.0f, 1.0f, "environment");
+}
 void PhFogComponent3d::setBrightness(float brightness) {
   set(_settings.brightness, brightness, 0.0f, kFar, "brightness");
 }
@@ -102,6 +111,22 @@ PH_REGISTRATION {
       .meta(PhMeta::Step, 0.5)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "How far from the camera it begins.")
+      .property("endDistance", &PhFogComponent3d::endDistance,
+                &PhFogComponent3d::setEndDistance)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 1)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How far from the camera it ends: what is further away is hidden "
+            "no more than what is there. 0 is nowhere.")
+      .property("maxOpacity", &PhFogComponent3d::maxOpacity,
+                &PhFogComponent3d::setMaxOpacity)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::Description,
+            "How much it hides at the most, however far away: less than 1 "
+            "leaves the furthest things seen through it.")
       .property("color", &PhFogComponent3d::color, &PhFogComponent3d::setColor)
       .meta(PhMeta::Description, "What is seen where it hides everything.")
       .property("brightness", &PhFogComponent3d::brightness,
@@ -109,6 +134,15 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description, "A factor on its colour's light.")
+      .property("environment", &PhFogComponent3d::environment,
+                &PhFogComponent3d::setEnvironment)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::Description,
+            "How much of its light is the environment's instead of its "
+            "colour's, from the side one looks to: a far hill goes over into "
+            "the sky behind it. 0 is its colour alone.")
       .property("sky", &PhFogComponent3d::sky, &PhFogComponent3d::setSky)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)

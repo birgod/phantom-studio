@@ -6046,9 +6046,19 @@ type Scene3d.AudioSourceComponent3d : Component3d
   property volume: float
 type Scene3d.BloomComponent3d : PostEffect3d
   constructor()
+  property dirt: Ref<TextureResource>
+  property dirtStrength: float
+  property flare: float
+  property flareGhosts: int
+  property flareHalo: float
+  property flareSpacing: float
   property intensity: float
   property radius: float
   property softKnee: float
+  property streakAngle: float [deg]
+  property streakCount: int
+  property streakLength: float
+  property streaks: float
   property threshold: float
   property tint: Color
 type Scene3d.BonesComponent3d : Component3d
@@ -6148,10 +6158,27 @@ type Scene3d.ColorGradingComponent3d : PostEffect3d
   property contrast: float [transient]
   property gain: Color [transient]
   property gamma: float [transient]
+  property highlightScale: Vector3f
+  property highlights: Color
   property hue: float [transient]
   property lut: Ref<ColorLutResource>
   property lutAmount: float
+  property midPoint: Vector3f
+  property midtones: Color
+  property mixerBlue: Vector3f
+  property mixerGreen: Vector3f
+  property mixerRed: Vector3f
+  property nightAdaptation: float
+  property offset: Vector3f
+  property power: Vector3f
   property saturation: float [transient]
+  property shadowGamma: Vector3f
+  property shadows: Color
+  property slope: Color
+  property temperature: float
+  property tint: float
+  property tonalRanges: Vector4f
+  property vibrance: float
 type Scene3d.Component3d : Component [scriptable]
   constructor()
   method onPointerDown(event: PointerEvent3d) -> void
@@ -6289,6 +6316,7 @@ type Scene3d.DeformableComponent3d : Component3d
 type Scene3d.DepthOfFieldComponent3d : PostEffect3d
   constructor()
   property aperture: float
+  property bokehAspect: float
   property focusDistance: float [m]
   property focusTarget: Ref<Node3d>
   property maxBlur: float
@@ -6343,8 +6371,11 @@ type Scene3d.FogComponent3d : Component3d
   property brightness: float
   property color: Color
   property density: float [/m]
+  property endDistance: float [m]
+  property environment: float
   property falloff: float [/m]
   property height: float [m]
+  property maxOpacity: float
   property shaftDistance: float [m]
   property shaftFocus: float
   property shafts: float
@@ -8851,7 +8882,7 @@ enum TimecodeGeneratorSource: Internal=0 TimeOfDay=1 Transport=2 Timecode=3
 enum TimecodeRate: Fps_2398=0 Fps_24=1 Fps_25=2 Fps_2997_Drop=3 Fps_2997=4 Fps_30=5
 enum TimelineMarkerAction: None=0 Pause=1 Jump=2
 enum TimelineTrackKind: Animation=0 Audio=1 Media=2 Activation=3 Marker=4 Music=5 Timeline=6 Scene=7 AnimationClips=8
-enum ToneMapping: None=0 Reinhard=1 ACES=2
+enum ToneMapping: None=0 Reinhard=1 ACES=2 Neutral=3 AgX=4 AgXGolden=5 AgXPunchy=6 GT7=7
 enum TrackingMapView: Top=0 Around=1
 enum Transition: Cut=0 Crossfade=1 Dissolve=2 Wipe=3 Slide=4 Push=5 Iris=6 Dip=7 Pattern=8 Tiles=9 Zoom=10 Spin=11 Shrink=12 Hue=13
 enum TuioProfile: Cursors=0 Objects=1 Blobs=2

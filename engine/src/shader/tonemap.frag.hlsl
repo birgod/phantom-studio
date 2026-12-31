@@ -36,9 +36,10 @@ cbuffer ToneMapBlock : register(b0, space3)
 #endif
 };
 
+#include "tonemap_curves.hlsli"
+
 #ifdef PH_TONEMAP_EFFECTS
 #include "coloradjust.hlsli"
-#include "colorspace.hlsli"
 #include "dither.hlsli"
 #include "glow.hlsli"
 
@@ -86,6 +87,10 @@ float eyeDomeShade(float2 uv)
 #define PH_TONEMAP_NONE 0
 #define PH_TONEMAP_REINHARD 1
 #define PH_TONEMAP_ACES 2
+#define PH_TONEMAP_NEUTRAL 3
+#define PH_TONEMAP_AGX 4 // and its two looks after it
+#define PH_TONEMAP_AGX_PUNCHY 6
+#define PH_TONEMAP_GT7 7
 
 struct Input
 {
@@ -141,6 +146,12 @@ float3 display(float3 color)
         color = color / (color + (float3)1.0);
     else if (mode == PH_TONEMAP_ACES)
         color = toneMapACES(color);
+    else if (mode == PH_TONEMAP_NEUTRAL)
+        color = toneMapNeutral(color);
+    else if (mode >= PH_TONEMAP_AGX && mode <= PH_TONEMAP_AGX_PUNCHY)
+        color = toneMapAgx(color, mode - PH_TONEMAP_AGX);
+    else if (mode == PH_TONEMAP_GT7)
+        color = toneMapGt7(color);
     else
         color = linearOut ? max(color, 0.0) : saturate(color);
 

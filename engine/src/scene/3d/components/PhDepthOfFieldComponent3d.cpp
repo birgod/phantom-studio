@@ -44,6 +44,14 @@ void PhDepthOfFieldComponent3d::setMaxBlur(float share) {
   notifyPropertyChanged("maxBlur");
 }
 
+void PhDepthOfFieldComponent3d::setBokehAspect(float aspect) {
+  aspect = std::clamp(aspect, 0.25f, 4.0f);
+  if (_settings.bokehAspect == aspect)
+    return;
+  _settings.bokehAspect = aspect;
+  notifyPropertyChanged("bokehAspect");
+}
+
 void PhDepthOfFieldComponent3d::setUseLens(bool use) {
   if (_settings.useLens == use)
     return;
@@ -109,6 +117,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The furthest a point is spread, as a share of the picture's "
             "height. More takes longer to draw.")
+      .property("bokehAspect", &PhDepthOfFieldComponent3d::bokehAspect,
+                &PhDepthOfFieldComponent3d::setBokehAspect)
+      .meta(PhMeta::Min, 0.25)
+      .meta(PhMeta::Max, 4)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "How wide a blurred point is for its height. 1 is round; an "
+            "anamorphic lens makes it tall, at about 0.5.")
       .property("useLens", &PhDepthOfFieldComponent3d::useLens,
                 &PhDepthOfFieldComponent3d::setUseLens)
       .meta(PhMeta::Description,

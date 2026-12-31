@@ -52,7 +52,7 @@ float4 phShadeThrough(PhPbrSurface surface, PhSpotView view, bool isThere,
     const float cover = phFogCoverOf(worldPos);
     const float3 left = phLeftOfLight(color, depth, thickness);
     surface.behind =
-        max(behind.rgb - fogLight.rgb * cover, 0.0) / max(1.0 - cover, 1e-3) * left;
+        max(behind.rgb - phFogLightOf(worldPos) * cover, 0.0) / max(1.0 - cover, 1e-3) * left;
     const float3 shaded = phFogged(phShadeDecorated(surface, worldPos, V), worldPos);
     // Nothing blends this: where nothing is behind, as much as comes through is
     // left open, and what is of less than full opacity has what is behind it

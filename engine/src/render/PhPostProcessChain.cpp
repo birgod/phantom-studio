@@ -363,7 +363,7 @@ bool PhPostProcessChain::render(PhGpuCommandBuffer &cb, PhGpuTexture &hdrSource,
 
   const PhPostEffects &effects = _impl->effects;
   PhGpuTexture *light = nullptr;
-  if (effects.bloom && effects.bloom->intensity > 0.0f) {
+  if (effects.bloom && PhBloom::isSeen(*effects.bloom)) {
     if (!_impl->bloom)
       _impl->bloom = std::make_unique<PhBloom>();
     light = _impl->bloom->render(cb,
@@ -373,10 +373,10 @@ bool PhPostProcessChain::render(PhGpuCommandBuffer &cb, PhGpuTexture &hdrSource,
                                  *effects.bloom);
   }
   if (light) {
-    const PhColor &tint = effects.bloom->tint;
-    tone.bloom[0] = tint.r * effects.bloom->intensity;
-    tone.bloom[1] = tint.g * effects.bloom->intensity;
-    tone.bloom[2] = tint.b * effects.bloom->intensity;
+    const PhColor much = PhBloom::strength(*effects.bloom);
+    tone.bloom[0] = much.r;
+    tone.bloom[1] = much.g;
+    tone.bloom[2] = much.b;
   }
   PhGpuTexture *table =
       effects.grading ? lookupTexture(*effects.grading) : nullptr;

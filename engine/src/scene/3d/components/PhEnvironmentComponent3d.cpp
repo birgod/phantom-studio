@@ -202,9 +202,19 @@ PH_REGISTRATION {
       .value("None", PhToneMapping::None)
       .value("Reinhard", PhToneMapping::Reinhard)
       .value("ACES", PhToneMapping::ACES)
+      .value("Neutral", PhToneMapping::Neutral)
+      .value("AgX", PhToneMapping::AgX)
+      .value("AgXGolden", PhToneMapping::AgXGolden)
+      .value("AgXPunchy", PhToneMapping::AgXPunchy)
+      .value("GT7", PhToneMapping::GT7)
       .endEnum()
       .property("toneMapping", &PhEnvironmentComponent3d::toneMapping,
                 &PhEnvironmentComponent3d::setToneMapping)
+      .meta(PhMeta::Description,
+            "How the light is fitted into what a display shows. ACES has the "
+            "most contrast. Neutral keeps a surface's own colour, for "
+            "products. AgX lets bright colours go to white as film does, and "
+            "GT7 holds their hue longer. A View Transform takes its place.")
       .property("exposure", &PhEnvironmentComponent3d::exposure,
                 &PhEnvironmentComponent3d::setExposure)
       .property("showBackground", &PhEnvironmentComponent3d::showBackground,

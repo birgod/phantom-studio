@@ -198,7 +198,8 @@ float4 main(Input input) : SV_Target
         discard;
     const float cover = 1.0 - through;
     // The air before it, as far as it is on the whole.
-    const float hidden = phFogCoverOf(from + way * (distances / weights));
-    return float4(light * (1.0 - hidden) + fogLight.rgb * (hidden * cover), cover);
+    const float3 middle = from + way * (distances / weights);
+    const float hidden = phFogCoverOf(middle);
+    return float4(light * (1.0 - hidden) + phFogLightOf(middle) * (hidden * cover), cover);
 #endif
 }

@@ -176,7 +176,7 @@ Output placed(float3 world, float2 uv, float4 color, uint number, float3 from, f
 #endif
     output.at = float3(uv, dot(away, float4(world, 1.0)));
     const float hidden = phFogCoverOf(world);
-    output.fog = float4(fogLight.rgb * hidden, hidden);
+    output.fog = float4(phFogLightOf(world) * hidden, hidden);
     // Authored for the display, drawn as light: the 2.2 the post chain puts
     // back.
     output.color = float4(pow(max(color.rgb, 0.0), 2.2) * looks.z, saturate(color.a));

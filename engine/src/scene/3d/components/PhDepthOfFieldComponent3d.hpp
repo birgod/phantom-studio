@@ -23,6 +23,8 @@ public:
   float sensorHeight() const { return _settings.sensorHeight; }
   void setMaxBlur(float share);
   float maxBlur() const { return _settings.maxBlur; }
+  void setBokehAspect(float aspect);
+  float bokehAspect() const { return _settings.bokehAspect; }
   // For a camera that looks through a measured lens.
   void setUseLens(bool use);
   bool useLens() const { return _settings.useLens; }

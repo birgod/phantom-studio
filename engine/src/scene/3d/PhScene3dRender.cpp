@@ -312,6 +312,7 @@ std::optional<PhFocus> focusOf(const PhDepthOfFieldSettings &settings,
   focus.farRadius =
       focal / (2.0f * std::max(aperture, 0.01f) * (metres - focal)) * pixels;
   focus.maxRadius = settings.maxBlur * 2.0f * halfPicture * pixels;
+  focus.aspect = settings.bokehAspect;
   return focus;
 }
 
@@ -877,6 +878,11 @@ void PhScene3d::gradeView(PhPostProcessChain &chain,
     effects.lens->vignette = 0.0f;
     effects.lens->chromaticAberration = 0.0f;
   }
+  if (panorama && effects.bloom) {
+    effects.bloom->flare = 0.0f;
+    effects.bloom->streaks = 0.0f;
+    effects.bloom->dirt.reset();
+  }
   chain.setEffects(std::move(effects));
   chain.setWraps(panorama &&
                  panorama->layout() == PhEnvironmentLayout::Equirectangular);
@@ -941,6 +947,22 @@ void PhScene3d::prepareEnvironmentLocked(PhScene3dRenderMode mode) {
   _impl->frameEnvironment = data;
   _impl->frameSkyLayers = environment->node()->shownLayers();
   _impl->hasFrameEnvironment = true;
+
+  if (_impl->frameFog && _impl->frameFog->environment > 0.0f) {
+    const PhLightAround &around =
+        environment->map().lightAround(environment->hasLiveContent());
+    const float tints[3] = {data.tint.r, data.tint.g, data.tint.b};
+    // The other way round: what is looked at there is as the picture has it.
+    const float turned = std::cos(data.rotation),
+                aside = std::sin(data.rotation);
+    for (int channel = 0; channel < 3; ++channel) {
+      const PhVector4f &from = around.channels[channel];
+      const float bright = tints[channel] * data.intensity;
+      _impl->frameFog->around.channels[channel] = PhVector4f(
+          (turned * from.x() - aside * from.z()) * bright, from.y() * bright,
+          (aside * from.x() + turned * from.z()) * bright, from.w() * bright);
+    }
+  }
 }
 
 void PhScene3d::lookAboutLocked(PhScene3dRenderMode mode) {

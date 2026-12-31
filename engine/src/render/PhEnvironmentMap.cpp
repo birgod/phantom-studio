@@ -10,6 +10,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "math/PhHalf.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
@@ -83,6 +84,12 @@ struct PhEnvironmentMap::Impl {
   std::shared_ptr<PhGpuPipeline> irradiancePipeline;
   std::unique_ptr<PhGpuShader> reflectionShader;
   std::shared_ptr<PhGpuPipeline> reflectionPipeline;
+
+  PhLightAround around;
+  // Which convolution `around` is of, and which was the last.
+  uint64_t aroundOf = 0;
+  uint64_t convolutions = 0;
+  std::vector<uint16_t> aroundPixels; // half floats, rgba
 
   bool dirty = true;
   int reflectionWidth = ReflectionWidth;
@@ -361,7 +368,51 @@ bool PhEnvironmentMap::Impl::convolve(PhGpuTexture &sourceTexture,
     return false;
 
   dirty = false;
+  ++convolutions;
   return true;
+}
+
+const PhLightAround &PhEnvironmentMap::lightAround(bool live) {
+  Impl &own = *_impl;
+  if (!isReady() || own.aroundOf == own.convolutions)
+    return own.around;
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  auto cb = gs && gs->device() ? gs->device()->acquireCommandBuffer() : nullptr;
+  if (!cb || !cb->isValid())
+    return own.around;
+  own.aroundPixels.resize(size_t(IrradianceWidth) * IrradianceHeight * 4);
+  // The first has to be there; after it one is much like the one before.
+  if (!own.irradiance->download(*cb, own.aroundPixels.data(),
+                                live && own.aroundOf > 0))
+    return own.around;
+  own.aroundOf = own.convolutions;
+
+  Eigen::Vector4d sums[3] = {Eigen::Vector4d::Zero(), Eigen::Vector4d::Zero(),
+                             Eigen::Vector4d::Zero()};
+  double sky = 0.0;
+  for (int y = 0; y < IrradianceHeight; ++y) {
+    const float v = (y + 0.5f) / IrradianceHeight;
+    // As much sky as a texel of this row stands for.
+    const double weight = std::sin(v * std::numbers::pi);
+    for (int x = 0; x < IrradianceWidth; ++x) {
+      PhVector3f way;
+      phEnvUvToDirection({(x + 0.5f) / IrradianceWidth, v},
+                         PhEnvironmentLayout::Equirectangular, way);
+      const uint16_t *pixel =
+          &own.aroundPixels[(size_t(y) * IrradianceWidth + x) * 4];
+      // Of so little of the detail as four numbers hold.
+      const Eigen::Vector4d part(3.0 * way.x(), 3.0 * way.y(), 3.0 * way.z(),
+                                 1.0);
+      for (int channel = 0; channel < 3; ++channel)
+        sums[channel] += part * (weight * phHalfToFloat(pixel[channel]));
+      sky += weight;
+    }
+  }
+  for (int channel = 0; channel < 3; ++channel)
+    for (int i = 0; i < 4; ++i)
+      own.around.channels[channel][i] =
+          static_cast<float>(sums[channel][i] / sky);
+  return own.around;
 }
 
 void PhEnvironmentMap::invalidate() {

@@ -203,6 +203,73 @@ TEST_F(PhPostProcessRender, EveryToneCurveContainsAnOverbrightValue) {
   EXPECT_GT(aces.r, acesAtOne.r);
 }
 
+// The later curves against their formulas worked out here: a grey as bright as
+// the middle, and a colour ten times as bright as white, where they differ.
+TEST_F(PhPostProcessRender, TheLaterCurvesKeepWhatEachIsFor) {
+  const auto shown = [](const PhColor &color, PhToneMapping mode,
+                        float exposure) {
+    FlatSceneFixture fixture(color);
+    PhColor out;
+    return renderCenter(fixture.scene, {mode, exposure, false}, out)
+               ? out
+               : PhColor(-1.0f, -1.0f, -1.0f, -1.0f);
+  };
+  // As light, of what is shown.
+  const auto light = [](float seen) { return std::pow(seen, 2.2f); };
+  const float middle = std::pow(0.18f, 1.0f / 2.2f);
+  const PhColor grey(middle, middle, middle, 1.0f);
+  if (shown(grey, PhToneMapping::None, 1.0f).a < 0.0f)
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  // A grey stays grey, and about as bright.
+  for (const PhToneMapping mode :
+       {PhToneMapping::Neutral, PhToneMapping::AgX, PhToneMapping::GT7}) {
+    const PhColor out = shown(grey, mode, 1.0f);
+    SCOPED_TRACE(static_cast<int>(mode));
+    EXPECT_NEAR(out.r, out.b, 0.006f);
+    EXPECT_NEAR(light(out.r), 0.18f, 0.045f);
+  }
+  EXPECT_NEAR(light(shown(grey, PhToneMapping::Neutral, 1.0f).r), 0.14f,
+              0.004f);
+
+  // An ordinary colour is what it was, but for what mirrors in it.
+  const PhColor brick(0.7f, 0.35f, 0.3f, 1.0f);
+  const PhColor kept = shown(brick, PhToneMapping::Neutral, 1.0f);
+  const float dark = light(0.3f);
+  const float off = dark < 0.08f ? dark - 6.25f * dark * dark : 0.04f;
+  EXPECT_NEAR(light(kept.r), light(0.7f) - off, 0.006f);
+  EXPECT_NEAR(light(kept.g), light(0.35f) - off, 0.006f);
+
+  // A strong blue lamp: clipped it stays all blue, and AgX makes it pale.
+  const PhColor blue(0.1f, 0.2f, 1.0f, 1.0f);
+  const PhColor clipped = shown(blue, PhToneMapping::None, 8.0f);
+  const PhColor agx = shown(blue, PhToneMapping::AgX, 8.0f);
+  EXPECT_LT(clipped.r, 0.35f);
+  EXPECT_GT(agx.r, clipped.r + 0.15f);
+  EXPECT_GT(agx.b, agx.r);
+  // Its looks: the one takes the blue out of a grey, the other darkens it.
+  const PhColor plain = shown(grey, PhToneMapping::AgX, 1.0f);
+  const PhColor golden = shown(grey, PhToneMapping::AgXGolden, 1.0f);
+  const PhColor punchy = shown(grey, PhToneMapping::AgXPunchy, 1.0f);
+  EXPECT_GT(golden.r, golden.b + 0.1f);
+  EXPECT_LT(punchy.r, plain.r - 0.05f);
+
+  // White is under the display's, and what is brighter goes on getting nearer.
+  const PhColor white(1.0f, 1.0f, 1.0f, 1.0f);
+  for (const PhToneMapping mode :
+       {PhToneMapping::Neutral, PhToneMapping::AgX, PhToneMapping::GT7}) {
+    SCOPED_TRACE(static_cast<int>(mode));
+    const float one = shown(white, mode, 1.0f).r;
+    const float eight = shown(white, mode, 8.0f).r;
+    EXPECT_LT(one, 0.97f);
+    EXPECT_GT(one, 0.75f);
+    EXPECT_GT(eight, one + 0.02f);
+    EXPECT_LE(eight, 1.0f);
+  }
+  // By its formula: 0.835 of the display's white.
+  EXPECT_NEAR(light(shown(white, PhToneMapping::GT7, 1.0f).r), 0.835f, 0.012f);
+}
+
 // ── FXAA ─────────────────────────────────────────────────────────────────────
 
 // FXAA blurs along edges only. A flat surface has none, so switching it on must

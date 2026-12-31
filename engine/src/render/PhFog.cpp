@@ -218,9 +218,10 @@ PhFogUniform phPackFog(const PhFogSettings &fog,
                        const PhMatrix4f &viewProjection,
                        const PhVector3f &eye) {
   PhFogUniform u;
+  const float share = std::clamp(fog.environment, 0.0f, 1.0f);
+  const float bright = std::max(fog.brightness, 0.0f);
   const auto light = [&](float signal) {
-    return std::pow(std::max(signal, 0.0f), 2.2f) *
-           std::max(fog.brightness, 0.0f);
+    return std::pow(std::max(signal, 0.0f), 2.2f) * bright * (1.0f - share);
   };
   u.light[0] = light(fog.color.r);
   u.light[1] = light(fog.color.g);
@@ -229,6 +230,13 @@ PhFogUniform phPackFog(const PhFogSettings &fog,
   u.shape[0] = fog.height;
   u.shape[1] = std::max(fog.falloff, 0.0f);
   u.shape[2] = std::max(fog.start, 0.0f);
+  // Further than anything there is.
+  constexpr float kNoEnd = 1e9f;
+  u.limits[0] = std::clamp(fog.most, 0.0f, 1.0f);
+  u.limits[1] = fog.end > 0.0f ? fog.end : kNoEnd;
+  for (int channel = 0; channel < 3; ++channel)
+    for (int i = 0; i < 4; ++i)
+      u.around[channel][i] = fog.around.channels[channel][i] * share * bright;
   const Sight sight = sightOf(viewProjection.toEigen().cast<double>());
   for (int i = 0; i < 3; ++i) {
     u.eye[i] = eye[i];

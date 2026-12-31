@@ -21,7 +21,9 @@ cbuffer DepthOfFieldBlock : register(b0, space3)
     float4 lens;  // x: metres to the focus, y: spread at infinity, z: the most
     int4 sizes;   // xy: the picture, zw: half of it
     int4 tiles;   // x: pixels across a tile, yz: how many tiles
-    float4 texel; // xy: one texel of the half-size textures in uv
+    // xy: one texel of the half-size textures in uv, zw: how much of its radius
+    // a disc has across and down
+    float4 texel;
 };
 
 struct Input
@@ -168,7 +170,7 @@ Layers main(Input input)
         float2 offset = away * float2(cos(turn * 0.5 * (ring & 1)), sin(turn * 0.5 * (ring & 1)));
         const float2 turned = float2(cos(turn), sin(turn));
         for (int n = 0; n < around; ++n) {
-            const int2 at = clamp(int2(floor(input.position.xy + offset)), 0, sizes.zw - 1);
+            const int2 at = clamp(int2(floor(input.position.xy + offset * texel.zw)), 0, sizes.zw - 1);
             offset = float2(offset.x * turned.x - offset.y * turned.y,
                             offset.x * turned.y + offset.y * turned.x);
             const float spread = secondMap.Load(int3(at, 0)).r * 0.5;
@@ -220,7 +222,7 @@ Layers main(Input input)
     for (int y = -across; y <= across; ++y)
         for (int x = -across; x <= across; ++x) {
             // Round, or a small disc would come out square.
-            const float weight = saturate(1.0 - length(float2(x, y)) / (wide + 0.5));
+            const float weight = saturate(1.0 - length(float2(x, y) / texel.zw) / (wide + 0.5));
             const int3 at = int3(clamp(here + int2(x, y), 0, sizes.zw - 1), 0);
             const float2 layer = secondMap.Load(at).rg;
             // Not of what is sharp: that would be a halo round it.

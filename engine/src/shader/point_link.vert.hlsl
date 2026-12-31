@@ -85,7 +85,7 @@ Output main(uint vertexId : SV_VertexID)
     output.position = mul(viewProjection, float4(world, 1.0));
     output.at = float3(corner.y * 0.5 + 0.5, 0.5, dot(away, float4(world, 1.0)));
     const float hidden = phFogCoverOf(world);
-    output.fog = float4(fogLight.rgb * hidden, hidden);
+    output.fog = float4(phFogLightOf(world) * hidden, hidden);
     output.color = float4(pow(max(color.rgb, 0.0), 2.2) * how.z, saturate(color.a));
     return output;
 }

@@ -160,6 +160,8 @@ struct Ph3dDecodeMaterial {
 
   bool doubleSided = false;
   bool transparent = false;
+  // Shown in its base colour whatever light there is, and in nothing else.
+  bool unlit = false;
   // Below this opacity nothing is drawn (a cutout); 0 cuts nothing.
   float alphaCutoff = 0.0f;
 

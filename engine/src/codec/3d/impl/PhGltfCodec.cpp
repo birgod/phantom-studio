@@ -737,6 +737,84 @@ void stretch(Ph3dDecodeMaterial &material, float strength, Map &rough,
   material.specularRoughnessAnisotropy = 1.0f;
 }
 
+// How strongly what is no metal mirrors, and in what colour.
+void readSpecular(const tg3_material &material, Ph3dDecodeMaterial &result,
+                  Decoding &decoding) {
+  constexpr std::string_view kSpecular = "KHR_materials_specular";
+  if (!extensionOf(material.ext, kSpecular))
+    return;
+  result.specularWeight =
+      std::clamp(static_cast<float>(extensionNumber(material, kSpecular,
+                                                    "specularFactor", 1.0)),
+                 0.0f, 1.0f);
+  result.specularColor = extensionColor(
+      material, kSpecular, "specularColorFactor", PhColor(1.0f, 1.0f, 1.0f));
+  for (const char *map : {"specularTexture", "specularColorTexture"})
+    if (extensionMap(material, kSpecular, map, decoding).texture >= 0)
+      PH_LOG_WARN("glTF material '{}' says with a texture how it mirrors, "
+                  "which is not supported: it does alike all over",
+                  result.name);
+  // There a metal is as it was; OpenPBR's has a part in both. Where a texture
+  // says what is metal it is meant for what is not.
+  if (material.pbr_metallic_roughness.metallic_roughness_texture.index >= 0)
+    return;
+  const float metal = std::clamp(result.baseMetalness, 0.0f, 1.0f);
+  const auto kept = [&](float value) { return std::lerp(value, 1.0f, metal); };
+  result.specularWeight = kept(result.specularWeight);
+  result.specularColor =
+      PhColor(kept(result.specularColor.r), kept(result.specularColor.g),
+              kept(result.specularColor.b), 1.0f);
+}
+
+// How far a prism parts the colours: there 20 over the Abbe number, and more
+// than 1 where it is less than any glass's.
+void readDispersion(const tg3_material &material, Ph3dDecodeMaterial &result) {
+  const auto dispersion = static_cast<float>(
+      extensionNumber(material, "KHR_materials_dispersion", "dispersion", 0.0));
+  if (!(dispersion > 0.0f))
+    return;
+  result.transmissionDispersionScale = std::min(dispersion, 1.0f);
+  result.transmissionDispersionAbbeNumber = 20.0f / std::max(dispersion, 1.0f);
+}
+
+// Light that comes out on the other side going every way: a leaf's or a
+// sheet's of paper, and what has an inside (KHR_materials_volume) wax's.
+void readDiffuseTransmission(const tg3_material &material,
+                             Ph3dDecodeMaterial &result, Decoding &decoding) {
+  constexpr std::string_view kDiffuse = "KHR_materials_diffuse_transmission";
+  constexpr std::string_view kInside = "KHR_materials_volume";
+  const float weight =
+      std::clamp(static_cast<float>(extensionNumber(
+                     material, kDiffuse, "diffuseTransmissionFactor", 0.0)),
+                 0.0f, 1.0f);
+  if (weight <= 0.0f)
+    return;
+  if (extensionMap(material, kDiffuse, "diffuseTransmissionTexture", decoding)
+          .texture >= 0) {
+    PH_LOG_WARN("glTF material '{}' says with a texture where light comes "
+                "through, which is not supported: none does",
+                result.name);
+    return;
+  }
+  result.subsurfaceWeight = weight;
+  result.subsurfaceColor =
+      extensionColor(material, kDiffuse, "diffuseTransmissionColorFactor",
+                     PhColor(1.0f, 1.0f, 1.0f));
+  const auto thickness = static_cast<float>(
+      extensionNumber(material, kInside, "thicknessFactor", 0.0));
+  if (thickness <= 0.0f) {
+    result.geometryThinWalled = true;
+    result.subsurfaceScatterAnisotropy = 1.0f; // all of it goes on
+    return;
+  }
+  result.geometryThickness = thickness;
+  result.subsurfaceTranslucency = 1.0f;
+  if (const auto depth = static_cast<float>(
+          extensionNumber(material, kInside, "attenuationDistance", 0.0));
+      depth > 0.0f)
+    result.subsurfaceRadius = depth;
+}
+
 Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
                                      Decoding &decoding) {
   Ph3dDecodeMaterial result;
@@ -771,6 +849,7 @@ Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
 
   result.specularIor = static_cast<float>(
       extensionNumber(material, "KHR_materials_ior", "ior", 1.5));
+  readSpecular(material, result, decoding);
   result.coatWeight = static_cast<float>(extensionNumber(
       material, "KHR_materials_clearcoat", "clearcoatFactor", 0.0));
   if (result.coatWeight > 0.0f)
@@ -849,6 +928,9 @@ Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
           material, kInside, "attenuationColor", PhColor(1.0f, 1.0f, 1.0f));
     }
   }
+  readDispersion(material, result);
+  readDiffuseTransmission(material, result, decoding);
+  result.unlit = extensionOf(material.ext, "KHR_materials_unlit") != nullptr;
 
   std::array<Map, kPhPbrMaps> maps;
   const auto at = [&](PhPbrMap map) -> Map & {
@@ -1174,6 +1256,38 @@ void decomposeInto(const tg3_node &node, Ph3dDecodeNode &out) {
   out.scale = pose.scale();
 }
 
+// One of the file's lights (KHR_lights_punctual). A directional one is given in
+// lux and the others in candela: what falls on a surface facing them, from
+// those a metre away.
+Ph3dDecodeLight translateLight(const tg3_light &source) {
+  using Kind = Ph3dDecodeLight::Kind;
+  Ph3dDecodeLight light;
+  light.name = std::string(view(source.name));
+  const std::string_view type = view(source.type);
+  light.kind = type == "directional" ? Kind::Directional
+               : type == "spot"      ? Kind::Spot
+                                     : Kind::Point;
+  light.color = PhColor(static_cast<float>(source.color[0]),
+                        static_cast<float>(source.color[1]),
+                        static_cast<float>(source.color[2]), 1.0f);
+  light.intensity = static_cast<float>(std::max(source.intensity, 0.0));
+  // Without one it has no end: then to where next to nothing of it is left.
+  constexpr double kNothing = 0.01;
+  light.range = static_cast<float>(
+      source.range > 0.0
+          ? source.range
+          : std::clamp(std::sqrt(light.intensity / kNothing), 1.0, 1000.0));
+  if (light.kind == Kind::Spot) {
+    constexpr double kDegrees = 180.0 / std::numbers::pi;
+    light.spotAngle = static_cast<float>(
+        std::clamp(source.spot.outer_cone_angle * kDegrees, 0.1, 89.9));
+    light.innerSpotAngle =
+        std::clamp(static_cast<float>(source.spot.inner_cone_angle * kDegrees),
+                   0.0f, light.spotAngle);
+  }
+  return light;
+}
+
 // The keys of one animated property, as the decode result carries them.
 std::optional<Ph3dDecodeChannel>
 readChannel(const tg3_model &model, const tg3_animation &animation,
@@ -1279,6 +1393,11 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
       "KHR_materials_transmission",
       "KHR_materials_volume",
       "KHR_materials_iridescence",
+      "KHR_materials_unlit",
+      "KHR_materials_specular",
+      "KHR_materials_dispersion",
+      "KHR_materials_diffuse_transmission",
+      "KHR_lights_punctual",
       "KHR_texture_transform",
       "EXT_texture_webp"};
   for (uint32_t i = 0; i < model.extensions_required_count; ++i)
@@ -1347,6 +1466,10 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
       }
   }
 
+  out.lights.reserve(model.lights_count);
+  for (uint32_t i = 0; i < model.lights_count; ++i)
+    out.lights.push_back(translateLight(model.lights[i]));
+
   // The scene's hierarchy, as it is: transforms stay on the nodes, so a part
   // moves as one, a skeleton can bend and an animation has something to turn.
   std::vector<int32_t> roots;
@@ -1378,6 +1501,9 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
     if (source.mesh >= 0 &&
         source.mesh < static_cast<int32_t>(model.meshes_count))
       node.primitives = meshPrimitives[source.mesh];
+    if (source.light >= 0 &&
+        source.light < static_cast<int32_t>(out.lights.size()))
+      node.light = source.light;
     node.skin = source.skin;
     node.source = index;
     const int self = static_cast<int>(out.nodes.size());
@@ -1446,8 +1572,10 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   }
 
   // A file whose meshes no node places still has something to show: no
-  // hierarchy, and every primitive in model space.
-  if (std::ranges::none_of(out.nodes, [](const Ph3dDecodeNode &node) {
+  // hierarchy, and every primitive in model space. One without any may be all
+  // lights.
+  if ((!out.primitives.empty() || out.lights.empty()) &&
+      std::ranges::none_of(out.nodes, [](const Ph3dDecodeNode &node) {
         return !node.primitives.empty();
       })) {
     out.nodes.clear();

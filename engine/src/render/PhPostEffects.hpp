@@ -10,6 +10,7 @@
 #include <optional>
 
 struct PhColorLutTable;
+class PhTextureResource;
 
 // Light spilling out of what is brighter than the eye (or a lens) takes in.
 struct PhBloomSettings {
@@ -23,6 +24,28 @@ struct PhBloomSettings {
   // same picture at twice the size glows the same.
   float radius = 0.7f;
   PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
+
+  // What else a lens makes of the same bright parts. None of it unless said,
+  // and none in a panorama, which was seen through none.
+  // Reflections between its glasses: ghosts, in a line through the picture's
+  // middle, and a ring round it.
+  float flare = 0.0f; // how bright, 0..1 and more
+  int flareGhosts = 4;
+  float flareSpacing = 0.6f; // from ghost to ghost, a share of the picture
+  float flareHalo = 0.4f;    // the ring's radius, in heights; 0 is no ring
+  // Rays from each bright point: a filter's, or an anamorphic lens's.
+  float streaks = 0.0f;
+  int streakCount = 1;       // lines through the point: each is two rays
+  float streakAngle = 0.0f;  // of the first, degrees up from level
+  float streakLength = 0.3f; // to where nothing is left, in heights
+  // What is on its front lights up where that light goes: added as much more of
+  // it as the picture is bright there.
+  std::shared_ptr<PhTextureResource> dirt;
+  float dirtStrength = 1.0f;
+
+  bool usesLens() const {
+    return flare > 0.0f || streaks > 0.0f || (dirt && dirtStrength > 0.0f);
+  }
 };
 
 // A colour correction of the finished picture, on what is seen (the signal),
@@ -70,6 +93,9 @@ struct PhDepthOfFieldSettings {
   float sensorHeight = 24.0f;      // millimetres
   // The furthest a point is spread, as a share of the picture's height.
   float maxBlur = 0.03f;
+  // How wide a blurred point is for its height: 1 is round, and an anamorphic
+  // lens's about 0.5.
+  float bokehAspect = 1.0f;
   // A camera's measured lens says the distance and the aperture instead.
   bool useLens = true;
 };

@@ -8,11 +8,13 @@
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
 #include <resource/texture/PhRenderTextureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhEnvironmentComponent3d.hpp>
 #include <scene/3d/components/PhFogComponent3d.hpp>
 #include <scene/3d/components/PhGaussianSplatRendererComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
@@ -224,6 +226,75 @@ TEST_F(PhFogRender, HidesByHowFarItIs) {
       }
     }
   }
+}
+
+// Past its end it hides no more, and never more than it may.
+TEST_F(PhFogRender, EndsWhereAndHidesAsMuchAsItSays) {
+  for (const auto &[end, most] : {std::pair{12.0f, 1.0f}, {0.0f, 0.6f}}) {
+    for (const float metres : {6.0f, 60.0f}) {
+      Stage stage;
+      auto &fog = stage.addFog(0.08f);
+      fog.setStartDistance(2.0f);
+      fog.setEndDistance(end);
+      fog.setMaxOpacity(most);
+      stage.wall(metres, unlit(0.9f));
+      const PhImage image = stage.render();
+      ASSERT_TRUE(image.isValid());
+      const float far = end > 0.0f ? std::min(metres, end) : metres;
+      const float hidden =
+          std::min(1.0f - std::exp(-0.08f * (far - 2.0f)), most);
+      expectPixel(image, 64, 64, through(fog, toLight(0.9f), hidden), 0.01f,
+                  std::to_string(metres) + " m, to " + std::to_string(end));
+    }
+  }
+}
+
+// Its light is the surroundings': what is far goes over into the sky behind it,
+// whichever way the sky is turned.
+TEST_F(PhFogRender, HasTheColourOfTheSkyBehindIt) {
+  Stage stage;
+  auto &fog = stage.addFog(1.0f);
+  PhNode3d *const wall = stage.wall(50.0f, unlit(0.1f));
+  // Warm on one side and blue on the other, going over between.
+  auto sky = std::make_shared<PhImage>(PhImage(64, 32, PhPixelFormat::RGBA8));
+  for (int y = 0; y < 32; ++y)
+    for (int x = 0; x < 64; ++x) {
+      const float warm = 0.5f + 0.5f * std::cos((x + 0.5f) / 32.0f *
+                                                std::numbers::pi_v<float>);
+      sky->setPixel(x, y,
+                    PhColor(toSignal(0.1f + 0.5f * warm), toSignal(0.3f),
+                            toSignal(0.6f - 0.5f * warm), 1.0f));
+    }
+  auto picture = std::make_shared<PhImageTextureResource>();
+  picture->setImage(sky);
+  picture->prepareGpuResources();
+  auto environment = std::make_shared<PhEnvironmentComponent3d>();
+  environment->setTexture(PhRef<PhTextureResource>(picture));
+  environment->setToneMapping(PhToneMapping::None);
+  stage.add("Sky")->addComponent(environment);
+
+  const PhImage own = stage.render();
+  ASSERT_TRUE(own.isValid());
+  EXPECT_NEAR(own.getPixel(64, 64).b, 0.8f, 0.01f) << "its colour, unasked";
+
+  fog.setEnvironment(1.0f);
+  const auto at = [&](float degrees) {
+    environment->setRotation(degrees);
+    const PhColor seen = stage.render().getPixel(64, 64);
+    return PhColor(toLight(seen.r), toLight(seen.g), toLight(seen.b));
+  };
+  const PhColor one = at(0.0f), other = at(180.0f), aside = at(90.0f);
+  EXPECT_NEAR(one.g, 0.3f, 0.02f);
+  EXPECT_NEAR(other.g, 0.3f, 0.02f);
+  // As blurred as light on a matt surface: two thirds of what the sky has.
+  EXPECT_NEAR(std::abs(one.r - other.r), 0.5f * 2.0f / 3.0f, 0.09f);
+  EXPECT_GT((one.r - other.r) * (other.b - one.b), 0.04f);
+  EXPECT_NEAR(aside.r, 0.35f, 0.04f);
+  // The same side of the sky is behind it, without the wall and the fog.
+  wall->setActive(false);
+  fog.setDensity(0.0f);
+  const PhColor behind = at(0.0f);
+  EXPECT_GT((behind.r - 0.35f) * (one.r - 0.35f), 0.0f);
 }
 
 TEST_F(PhFogRender, ThinsOutAboveItsHeight) {

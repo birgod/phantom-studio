@@ -91,7 +91,7 @@ struct PhSceneContainer3dResource::Impl {
 namespace {
 
 // A colour a file gives as light, as an unlit material and the vertex colours
-// of a line are given: as it is seen. Lines are drawn unlit whatever they wear.
+// of what wears one are given: as it is seen.
 PhColor asSeen(const PhColor &light) {
   const auto seen = [](float value) {
     return std::pow(std::max(value, 0.0f), 1.0f / 2.2f);
@@ -99,8 +99,16 @@ PhColor asSeen(const PhColor &light) {
   return PhColor(seen(light.r), seen(light.g), seen(light.b), light.a);
 }
 
-// A primitive's geometry as the engine holds it.
-std::shared_ptr<PhMesh3d> meshFromDecoded(const Ph3dDecodeMesh &decoded) {
+// A primitive's geometry as the engine holds it. What is `unlit` has its
+// colours as seen, and its one map lies as its coordinates say.
+std::shared_ptr<PhMesh3d> meshFromDecoded(const Ph3dDecodeMesh &decoded,
+                                          const Ph3dDecodeMaterial &worn,
+                                          bool unlit) {
+  PhUvPlacement placement = worn.placement;
+  if (const auto own = std::ranges::find(
+          worn.mapPlacements, PhPbrMap::BaseColor, &PhMapPlacement::map);
+      own != worn.mapPlacements.end())
+    placement = own->placement;
   const bool lines = decoded.topology == Ph3dDecodeTopology::Lines;
   auto meshData = std::make_shared<PhMesh3d>();
   meshData->setTopology(lines ? PhMesh3d::Topology::Lines
@@ -117,12 +125,18 @@ std::shared_ptr<PhMesh3d> meshFromDecoded(const Ph3dDecodeMesh &decoded) {
   PhByteArray vertexData(
       reinterpret_cast<const uint8_t *>(decoded.vertices.data()),
       vertexCount * sizeof(To));
-  if (lines)
+  if (unlit) {
+    const bool second =
+        placement.uvSet == 1 && decoded.secondTexCoords.size() == vertexCount;
     for (uint32_t i = 0; i < vertexCount; ++i) {
+      uint8_t *const vertex = vertexData.data() + i * sizeof(To);
       const PhColor color = asSeen(decoded.vertices[i].color);
-      std::memcpy(vertexData.data() + i * sizeof(To) + offsetof(To, color),
-                  &color, sizeof(color));
+      std::memcpy(vertex + offsetof(To, color), &color, sizeof(color));
+      const PhVector2f uv = placement.at(second ? decoded.secondTexCoords[i]
+                                                : decoded.vertices[i].texCoord);
+      std::memcpy(vertex + offsetof(To, texCoord), &uv, sizeof(uv));
     }
+  }
   meshData->setVertexData(std::move(vertexData), vertexCount);
   if (decoded.secondTexCoords.size() == vertexCount)
     meshData->setSecondTexCoords(decoded.secondTexCoords);
@@ -621,10 +635,25 @@ void PhSceneContainer3dResource::refillContent() {
       it->second->setImageFromOwner(toImage(result.textures[i]));
   const auto primitiveNames = ph3dPartNames(result.primitives);
   SharedShapes shapes;
-  for (size_t i = 0; i < result.primitives.size(); ++i)
-    if (const auto it = meshes.find("meshes/" + primitiveNames[i]);
-        it != meshes.end())
-      shapes.give(*it->second, meshFromDecoded(result.primitives[i].mesh));
+  for (size_t i = 0; i < result.primitives.size(); ++i) {
+    const std::string meshId = "meshes/" + primitiveNames[i];
+    const auto it = meshes.find(meshId);
+    if (it == meshes.end())
+      continue;
+    const int material = result.primitives[i].material;
+    const auto drawn =
+        std::ranges::find(_impl->primitives, meshId, &Primitive::meshId);
+    const bool unlit = drawn != _impl->primitives.end() &&
+                       std::dynamic_pointer_cast<PhUnlitMaterial3dResource>(
+                           findMaterial(drawn->materialId));
+    static const Ph3dDecodeMaterial kNone;
+    shapes.give(*it->second,
+                meshFromDecoded(result.primitives[i].mesh,
+                                result.materials.empty() || material < 0
+                                    ? kNone
+                                    : result.materials.at(material),
+                                unlit));
+  }
 }
 
 void PhSceneContainer3dResource::prepareGpuResources() {
@@ -920,6 +949,14 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     return PhRef<PhTextureResource>(textures[index]);
   };
 
+  const auto wearUnlit = [&](PhUnlitMaterial3dResource &material,
+                             const Ph3dDecodeMaterial &src) {
+    material.setBaseColor(asSeen(src.baseColor));
+    material.setBaseColorMap(mapAt(src.baseColorMap));
+    material.setTransparent(src.transparent);
+    material.setAlphaCutoff(src.alphaCutoff);
+  };
+
   std::vector<std::string> materialIds(result.materials.size());
   for (size_t i = 0; i < result.materials.size(); ++i) {
     const auto &src = result.materials[i];
@@ -928,6 +965,13 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     const std::string name = src.name.empty() ? "Material " + index : src.name;
     if (auto own = createMaterial(i, materialIds[i], src, textureOf)) {
       addMaterial(materialIds[i], name, std::move(own));
+      continue;
+    }
+    if (src.unlit) {
+      auto material = part<PhUnlitMaterial3dResource>("mat:" + materialIds[i]);
+      wearUnlit(*material, src);
+      material->setDoubleSided(src.doubleSided);
+      addMaterial(materialIds[i], name, std::move(material));
       continue;
     }
     auto material = part<PhPbrMaterial3dResource>("mat:" + materialIds[i]);
@@ -999,7 +1043,19 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     const std::string primitiveId = "primitives/" + primitiveNames[i];
 
     const bool lines = primitiveData.mesh.topology == Ph3dDecodeTopology::Lines;
-    auto meshData = meshFromDecoded(primitiveData.mesh);
+    static const Ph3dDecodeMaterial kNone;
+    const bool hasMaterial =
+        primitiveData.material >= 0 &&
+        primitiveData.material < static_cast<int>(materialIds.size());
+    const Ph3dDecodeMaterial &worn =
+        hasMaterial ? result.materials[primitiveData.material] : kNone;
+    // Lines are, whatever they wear; and a container may have made another
+    // material of one that says it is (createMaterial).
+    const bool unlit =
+        lines ||
+        (hasMaterial && std::dynamic_pointer_cast<PhUnlitMaterial3dResource>(
+                            findMaterial(materialIds[primitiveData.material])));
+    auto meshData = meshFromDecoded(primitiveData.mesh, worn, unlit);
     auto mesh = part<PhMesh3dResource>("mesh:" + meshId);
     shapes.give(*mesh, std::move(meshData));
     const std::string meshName = primitiveData.mesh.name.empty()
@@ -1010,22 +1066,13 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     // A primitive the file gave no material still has to draw. Publishing one
     // default here rather than leaving the reference empty keeps every
     // primitive answerable in the asset browser and the property panel.
-    const bool hasMaterial =
-        primitiveData.material >= 0 &&
-        primitiveData.material < static_cast<int>(materialIds.size());
     std::string materialId;
     if (lines) {
       // Lines have no normals to shade, so they get an unlit material that
       // keeps what the file said about colour; the vertex colours multiply in.
       materialId = "materials/lines/" + primitiveNames[i];
       auto material = part<PhUnlitMaterial3dResource>("mat:" + materialId);
-      static const Ph3dDecodeMaterial kNone;
-      const auto &src =
-          hasMaterial ? result.materials[primitiveData.material] : kNone;
-      material->setBaseColor(asSeen(src.baseColor));
-      material->setBaseColorMap(mapAt(src.baseColorMap));
-      material->setTransparent(src.transparent);
-      material->setAlphaCutoff(src.alphaCutoff);
+      wearUnlit(*material, worn);
       addMaterial(materialId, "Lines " + index, std::move(material));
     } else if (hasMaterial) {
       materialId = materialIds[primitiveData.material];

@@ -36,6 +36,18 @@ set_target_properties(PhColorAdjustTest PROPERTIES
 
 ph_gtest_discover_tests(PhColorAdjustTest)
 
+add_executable(PhColorLookTest ${CMAKE_CURRENT_SOURCE_DIR}/PhColorLookTest.cpp)
+
+target_link_libraries(PhColorLookTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhColorLookTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhColorLookTest)
+
 
 add_executable(PhStrokeTextTest ${CMAKE_CURRENT_SOURCE_DIR}/PhStrokeTextTest.cpp)
 

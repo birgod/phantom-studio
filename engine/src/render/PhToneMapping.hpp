@@ -14,4 +14,13 @@ enum class PhToneMapping : int32_t {
   Reinhard = 1,
   // Filmic: rolls highlights towards white instead of desaturating them.
   ACES = 2,
+  // Khronos' PBR Neutral: colours come out as they are, up to a white wall.
+  Neutral = 3,
+  // The brighter a colour, the paler: a saturated lamp ends in white. Warmer,
+  // and stronger, the two after it.
+  AgX = 4,
+  AgXGolden = 5,
+  AgXPunchy = 6,
+  // Gran Turismo 7's: straight in the middle, its hues held in the highlights.
+  GT7 = 7,
 };
