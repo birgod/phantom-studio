@@ -48,10 +48,12 @@ struct Drawn {
   PhDrawList3d::Step step; // while it is not known
   // One of those: the rest here holds. Else it is to be asked itself.
   bool isKnown = false;
+  bool draws = true; // of one that is not: it may, by its class
   bool hasMesh = false;
   bool casts = false;
   uint64_t mesh = 0; // PhObject::serial
-  std::weak_ptr<PhMesh3dResource> resource;
+  PhMesh3dResource *resource = nullptr; // while it lives
+  std::weak_ptr<PhMesh3dResource> lives;
   uint32_t node = 0;
   uint32_t triangles = 0;
   // Of the mesh itself, and with where its node is.
@@ -140,6 +142,37 @@ template <typename T> bool isJust(const PhObject &object) {
   return typeid(object) == typeid(T) && !object.script();
 }
 
+// No less than shareOf() of the same box, for less: by how far the nearest and
+// the farthest of it is.
+class RoughShare {
+public:
+  explicit RoughShare(const PhMatrix4f &viewProjection)
+      : _matrix(viewProjection.toEigen()), _size(_matrix.cwiseAbs()) {}
+
+  float of(const PhAABB &box) const {
+    const Eigen::Vector3f middle =
+        (box.min.toEigen() + box.max.toEigen()) * 0.5f;
+    const Eigen::Vector3f half = (box.max.toEigen() - box.min.toEigen()) * 0.5f;
+    const Eigen::Vector4f at = _matrix.leftCols<3>() * middle + _matrix.col(3);
+    const Eigen::Vector4f reach = _size.leftCols<3>() * half;
+    const float nearest = at(3) - reach(3), farthest = at(3) + reach(3);
+    if (!(nearest > 1e-6f) || at(2) - reach(2) < 0.0f)
+      return 1.0f;
+    const auto across = [&](int axis) {
+      const float low = at(axis) - reach(axis), high = at(axis) + reach(axis);
+      return std::max(
+          std::min(high / (high > 0.0f ? nearest : farthest), 1.0f) -
+              std::max(low / (low < 0.0f ? nearest : farthest), -1.0f),
+          0.0f);
+    };
+    // The corners are rounded otherwise.
+    return across(0) * across(1) * 0.25f * 1.001f + 1e-5f;
+  }
+
+private:
+  Eigen::Matrix4f _matrix, _size;
+};
+
 // How much of the picture `box` takes up at most, by its corners.
 float shareOf(const PhAABB &box, const PhMatrix4f &viewProjection) {
   float left = std::numeric_limits<float>::infinity(), low = left;
@@ -180,6 +213,9 @@ struct PhDrawList3d::Impl {
   std::vector<char> seen;
   std::shared_ptr<const std::vector<Step>> steps;
   std::vector<uint32_t> others; // by place in `drawn`
+  // Likewise all that may draw, and of those the ones that are not known.
+  bool isDrawingFound = false;
+  std::vector<uint32_t> drawing, asked;
   std::vector<Look> looks;
   std::unordered_map<std::vector<const void *>, uint32_t, LookHash> lookOf;
   // Round those of `meshes` that are known, while nothing of them changed.
@@ -268,7 +304,9 @@ struct PhDrawList3d::Impl {
     const auto *on = nodes[node].node->getComponent<PhMeshComponent3d>();
     const PhMesh3dResource *mesh = on ? on->renderMesh() : nullptr;
     each.hasMesh = mesh != nullptr;
-    each.resource = mesh ? on->mesh().shared() : nullptr;
+    const auto resource = mesh ? on->mesh().shared() : nullptr;
+    each.resource = resource.get();
+    each.lives = resource;
     each.node = node;
     each.casts = mesh && renderer.castShadows() &&
                  mesh->topology() == PhMesh3d::Topology::Triangles;
@@ -362,8 +400,10 @@ struct PhDrawList3d::Impl {
           isEditorOnly || component->hasFlag(PhComponentFlag::EditorOnly);
       each.hasContent = hasContent && component->isLoaded();
       each.isKnown = isKnowable(each);
-      if (!each.isKnown)
+      if (!each.isKnown) {
         each.step = Step::of(*component, each.hasContent);
+        each.draws = component->answersTo(PhNode::Pass::Draw);
+      }
       nodes[at].hasOthers = nodes[at].hasOthers || !each.isKnown;
     }
     nodes[at].endDrawn = static_cast<uint32_t>(drawn.size());
@@ -376,6 +416,7 @@ struct PhDrawList3d::Impl {
   // What does something as a step goes by, and `others`.
   void noteSteps() {
     auto does = std::make_shared<std::vector<Step>>();
+    isDrawingFound = false;
     others.clear();
     for (const Node &node : nodes) {
       if (node.step.isAny())
@@ -922,20 +963,28 @@ struct PhDrawList3d::Impl {
     return looks[each.look].staysOnMesh ? each.bounds : PhAABB{};
   }
 
+  // Of a known one; without a mesh where that is gone.
+  PhPlacedMesh3d placedMesh(const Drawn &each) const {
+    if (!each.resource || each.lives.expired())
+      return {};
+    const Look &look = looks[each.look];
+    return {each.resource, look.only, each.layers, look.staysOnMesh,
+            nodes[each.node].world};
+  }
+
   Shown shown(const Drawn &each) const {
     Shown shown;
     shown.component = each.component;
-    const auto mesh = each.isKnown ? each.resource.lock() : nullptr;
-    shown.isAsked = !mesh;
-    if (!mesh)
+    if (each.isKnown)
+      shown.mesh = placedMesh(each);
+    shown.isAsked = !shown.mesh.mesh;
+    if (shown.isAsked)
       return shown;
     const Look &look = looks[each.look];
     shown.replacesWhatIsBehind = look.replacesWhatIsBehind;
     shown.readsSceneDepth = look.readsSceneDepth;
     shown.readsSceneColor = look.readsSceneColor;
     shown.transparentOrder = look.transparentOrder;
-    shown.mesh = {mesh.get(), look.only, each.layers, look.staysOnMesh,
-                  nodes[each.node].world};
     return shown;
   }
 
@@ -966,6 +1015,31 @@ struct PhDrawList3d::Impl {
     std::ranges::sort(byDistance); // as in the scene where equally near
     std::ranges::transform(byDistance, found.begin(),
                            &std::pair<float, uint32_t>::second);
+  }
+
+  // `visit(place, each)` in the order of the scene, of what may draw: all that
+  // is not known, and of the others at least those whose look `is` one that is
+  // wanted.
+  template <typename Is, typename Visit>
+  void eachWith(const Is &is, const Visit &visit) {
+    if (!std::exchange(isDrawingFound, true)) {
+      drawing.clear();
+      asked.clear();
+      for (uint32_t at = 0; at < drawn.size(); ++at) {
+        if (!drawn[at].isKnown && !drawn[at].draws)
+          continue;
+        drawing.push_back(at);
+        if (!drawn[at].isKnown)
+          asked.push_back(at);
+      }
+    }
+    const bool isAny = std::ranges::any_of(
+        looks, [&](const Look &look) { return look.users > 0 && is(look); });
+    for (const uint32_t at : isAny ? drawing : asked)
+      visit(at, drawn[at]);
+  }
+  template <typename Visit> void eachDrawing(const Visit &visit) {
+    eachWith([](const Look &) { return true; }, visit);
   }
 
   // Which ranges show what is in them to one of `eyes`, or all without any.
@@ -1031,20 +1105,18 @@ std::vector<PhDrawList3d::Shown> PhDrawList3d::inPass(const PhScene3d &scene,
   _impl->follow(scene);
   _impl->lookFrom(wanted.eye);
   _impl->found.clear();
-  for (const Drawn &each : _impl->drawn) {
-    if (!_impl->isWanted(each, wanted))
-      continue;
-    if (each.isKnown) {
-      const Look &look = _impl->looks[each.look];
-      const bool isIn = pass == PhRender3dPass::Transparent ? look.isTransparent
-                        : pass == PhRender3dPass::Overlay   ? false
-                        : onlyScattering                    ? look.scatters
-                                                            : look.isOpaque;
-      if (!each.hasMesh || !isIn || !_impl->mayShow(each, wanted))
-        continue;
-    }
-    _impl->found.push_back(static_cast<uint32_t>(&each - _impl->drawn.data()));
-  }
+  const auto isIn = [&](const Look &look) {
+    return pass == PhRender3dPass::Transparent ? look.isTransparent
+           : pass == PhRender3dPass::Overlay   ? false
+           : onlyScattering                    ? look.scatters
+                                               : look.isOpaque;
+  };
+  _impl->eachWith(isIn, [&](uint32_t at, const Drawn &each) {
+    if (_impl->isWanted(each, wanted) &&
+        (!each.isKnown || (each.hasMesh && isIn(_impl->looks[each.look]) &&
+                           _impl->mayShow(each, wanted))))
+      _impl->found.push_back(at);
+  });
   if (wanted.eye && wanted.nearestFirst)
     _impl->sortFrom(*wanted.eye);
   return _impl->shown(_impl->found);
@@ -1056,11 +1128,11 @@ std::vector<PhDrawList3d::Shown> PhDrawList3d::inDepth(const PhScene3d &scene,
   _impl->follow(scene);
   _impl->lookFrom(wanted.eye);
   _impl->found.clear();
-  for (const Drawn &each : _impl->drawn)
+  _impl->eachDrawing([&](uint32_t at, const Drawn &each) {
     if (_impl->isWanted(each, wanted) &&
         (!each.isKnown || (each.hasMesh && _impl->mayShow(each, wanted))))
-      _impl->found.push_back(
-          static_cast<uint32_t>(&each - _impl->drawn.data()));
+      _impl->found.push_back(at);
+  });
   return _impl->shown(_impl->found);
 }
 
@@ -1071,13 +1143,15 @@ PhDrawList3d::solid(const PhScene3d &scene, const Wanted &wanted,
   _impl->follow(scene);
   _impl->lookFrom(wanted.eye);
   std::vector<std::pair<float, uint32_t>> found;
-  for (const Drawn &each : _impl->drawn)
-    if (each.isKnown && each.hasMesh && _impl->looks[each.look].isSolid &&
+  const auto isSolid = [](const Look &look) { return look.isSolid; };
+  const RoughShare rough(viewProjection);
+  _impl->eachWith(isSolid, [&](uint32_t at, const Drawn &each) {
+    if (each.isKnown && each.hasMesh && isSolid(_impl->looks[each.look]) &&
         each.bounds.isValid() && _impl->isWanted(each, wanted) &&
-        _impl->mayShow(each, wanted))
+        rough.of(each.bounds) >= share && _impl->mayShow(each, wanted))
       if (const float own = shareOf(each.bounds, viewProjection); own >= share)
-        found.emplace_back(own,
-                           static_cast<uint32_t>(&each - _impl->drawn.data()));
+        found.emplace_back(own, at);
+  });
   std::ranges::stable_sort(found, std::greater{},
                            &std::pair<float, uint32_t>::first);
   _impl->found.clear();
@@ -1104,22 +1178,24 @@ PhDrawList3d::casters(const PhScene3d &scene, bool editor,
         if (const auto material = slot.lock())
           phCombineMeshDepth(shapes[i], *material, scene.contentTime());
   std::vector<Caster> all;
-  all.reserve(_impl->drawn.size());
-  for (const Drawn &each : _impl->drawn) {
+  all.reserve(_impl->drawing.size());
+  _impl->eachDrawing([&](uint32_t, const Drawn &each) {
     if ((each.isEditorOnly && !editor) || (each.isKnown && !each.casts) ||
         !_impl->shows(each.range))
-      continue;
+      return;
     Caster &caster = all.emplace_back();
     caster.component = each.component;
     caster.layers = each.layers;
     caster.isAsked = !each.isKnown;
     if (!each.isKnown)
-      continue;
+      return;
     caster.bounds = _impl->drawnBounds(each);
+    caster.serial = each.serial;
     caster.signature = each.placed;
     PhHash::combine(caster.signature, shapes[each.look]);
     caster.triangles = each.triangles;
-  }
+    caster.mesh = _impl->placedMesh(each);
+  });
   return all;
 }
 
@@ -1134,18 +1210,20 @@ PhAABB PhDrawList3d::meshBounds(const PhScene3d &scene,
     bounds.expand(box.min);
     bounds.expand(box.max);
   };
-  if (!_impl->isBoundsMade) {
+  const bool isToMake = !std::exchange(_impl->isBoundsMade, true);
+  if (isToMake)
     _impl->bounds = {};
-    for (const Mesh &each : _impl->meshes)
+  for (const Mesh &each : _impl->meshes) {
+    if (isToMake)
       take(_impl->bounds, each.bounds);
-    _impl->isBoundsMade = true;
-  }
-  for (const Mesh &each : _impl->meshes)
     if (!each.isKnown)
       meshes.push_back(each.component);
-  for (const Drawn &each : _impl->drawn)
-    if (!each.isKnown || (each.casts && _impl->looks[each.look].reach > 0.0f))
+  }
+  const auto reaches = [](const Look &look) { return look.reach > 0.0f; };
+  _impl->eachWith(reaches, [&](uint32_t, const Drawn &each) {
+    if (!each.isKnown || (each.casts && reaches(_impl->looks[each.look])))
       asked.push_back(each.component);
+  });
   return _impl->bounds;
 }
 

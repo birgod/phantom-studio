@@ -652,9 +652,10 @@ public:
     if (!_isGathered)
       gather();
     const PhViewSides sides(viewProjection);
-    for (const Caster &each : _casters)
-      if ((each.layers & layers) && sides.mayShow(each.bounds))
-        out.push_back(each.told);
+    for (size_t i = 0; i < _casters.size(); ++i)
+      if ((_casters[i].layers & layers) && sides.mayShow(_casters[i].bounds))
+        out.push_back({_casters[i].serial, _casters[i].signature,
+                       _casters[i].triangles, static_cast<uint32_t>(i)});
   }
 
   void drawDepth(PhGpuCommandBuffer &commandBuffer,
@@ -669,50 +670,42 @@ public:
     // What is off by more than that may put itself in the shade.
     ctx.meshError = std::min(meshErrorSet(), 0.5f);
     ctx.cutsMeshes = true;
+    PhMeshDepthBatch3d batch;
     for (const PhDepthCaster &each : casters) {
-      PhComponent3d &component = *_casters[each.index].component;
-      PhStepProfile::Work work(component, PhStepWork::Drawing);
-      component.renderDepth3d(ctx);
+      const PhDrawList3d::Caster &caster = _casters[each.index];
+      PhStepProfile::Work work(*caster.component, PhStepWork::Drawing);
+      if (!batch.add(caster.mesh, ctx))
+        caster.component->renderDepth3d(ctx);
     }
+    batch.flush(ctx);
   }
 
 private:
-  struct Caster {
-    PhComponent3d *component = nullptr;
-    uint32_t layers = 0;
-    PhAABB bounds;
-    PhDepthCaster told;
-  };
-
   void gather() {
     _isGathered = true;
     std::vector<PhVector3f> eyes;
     for (const Impl::Eye &each : _scene._impl->eyes)
       eyes.push_back(each.at);
-    auto all = _scene._impl->drawList.casters(
+    _casters = _scene._impl->drawList.casters(
         _scene, _mode == PhScene3dRenderMode::Editor, eyes);
-    _casters.reserve(all.size());
-    for (PhDrawList3d::Caster &each : all) {
-      const PhComponent3d &component = *each.component;
+    for (PhDrawList3d::Caster &each : _casters)
       if (each.isAsked) {
+        const PhComponent3d &component = *each.component;
         each.signature = component.depthSignature();
         if (!each.signature)
           continue;
+        each.serial = component.serial();
         each.triangles = static_cast<uint32_t>(component.depthTriangles());
         each.bounds = component.drawnBounds();
       }
-      PhDepthCaster told;
-      told.signature = each.signature;
-      told.id = component.serial();
-      told.triangles = each.triangles;
-      told.index = static_cast<uint32_t>(_casters.size());
-      _casters.push_back({each.component, each.layers, each.bounds, told});
-    }
+    std::erase_if(_casters, [](const PhDrawList3d::Caster &each) {
+      return each.isAsked && !each.signature;
+    });
   }
 
   PhScene3d &_scene;
   PhScene3dRenderMode _mode;
-  std::vector<Caster> _casters;
+  std::vector<PhDrawList3d::Caster> _casters;
   bool _isGathered = false;
 };
 
@@ -2414,13 +2407,15 @@ void PhScene3d::renderDepthNode(PhNode3d *node,
       draw(component);
   };
   if (const PhScene3d *scene = sceneOf(node)) {
+    PhMeshDepthBatch3d batch;
     for (const PhDrawList3d::Shown &each : _impl->drawList.inDepth(
              *scene, {editor, context.layers, &sides, context.occluders,
                       context.eye ? &*context.eye : nullptr}))
       if (each.isAsked)
         ask(*each.component);
-      else
+      else if (!batch.add(each.mesh, context))
         draw(*each.component);
+    batch.flush(context);
   } else {
     eachToDraw(node, editor, context.layers, context.eye, nullptr, ask);
   }

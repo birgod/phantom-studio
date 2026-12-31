@@ -1,5 +1,6 @@
 // A mesh into a depth map: with PH_CUTOUT its texture coordinates too, with
-// PH_PLACED all the copies of it a compute shader placed.
+// PH_INSTANCED several copies of it at once, with PH_PLACED all those a compute
+// shader placed.
 
 #ifdef PH_PLACED
 #include "placements.hlsli"
@@ -7,8 +8,11 @@
 
 cbuffer TransformBlock : register(b0, space1)
 {
-    // From the mesh, or with PH_PLACED from the world.
+    // From the mesh, or from the world where there are several.
     float4x4 mvp;
+#ifdef PH_INSTANCED
+    float4x4 models[32]; // kMostAtOnce of PhMeshDepth.cpp
+#endif
 };
 
 struct Input
@@ -17,7 +21,7 @@ struct Input
 #ifdef PH_CUTOUT
     float2 uv : TEXCOORD1;
 #endif
-#ifdef PH_PLACED
+#if defined(PH_PLACED) || defined(PH_INSTANCED)
     uint instanceId : SV_InstanceID;
 #endif
 };
@@ -44,6 +48,8 @@ Output main(Input input)
         return output;
     }
     position = mul(placement.model, position);
+#elif defined(PH_INSTANCED)
+    position = mul(models[input.instanceId], position);
 #endif
     output.position = mul(mvp, position);
     return output;

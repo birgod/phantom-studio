@@ -353,6 +353,23 @@ PhMesh3dResource::Pieces piecesOf(const PhMesh3dResource &mesh,
                   context.viewportHeight, context);
 }
 
+// What of a mesh is drawn.
+struct Part {
+  uint32_t indexCount = 0;
+  uint32_t firstIndex = 0;
+  int32_t vertexOffset = 0;
+};
+// All of it with the first material; none where it takes more than that.
+std::optional<Part> wholeOf(const PhMesh3d &mesh) {
+  const auto &subMeshes = mesh.subMeshes();
+  if (subMeshes.empty())
+    return Part{mesh.indexCount(), 0, 0};
+  const auto &first = subMeshes.front();
+  if (subMeshes.size() > 1 || first.materialSlotIndex != 0)
+    return std::nullopt;
+  return Part{first.indexCount, first.firstIndex, first.vertexOffset};
+}
+
 // A sub-mesh, or all of a mesh that has none.
 PhMesh3d::PhSubMesh3d partOf(const PhMesh3d &mesh, size_t subMesh) {
   const auto &subMeshes = mesh.subMeshes();
@@ -426,23 +443,6 @@ struct PhMeshRenderBatch3d::Impl {
     }
   };
 
-  // What of a mesh is drawn.
-  struct Part {
-    uint32_t indexCount = 0;
-    uint32_t firstIndex = 0;
-    int32_t vertexOffset = 0;
-  };
-  // All of it with the first material; none where it takes more than that.
-  static std::optional<Part> wholeOf(const PhMesh3d &mesh) {
-    const auto &subMeshes = mesh.subMeshes();
-    if (subMeshes.empty())
-      return Part{mesh.indexCount(), 0, 0};
-    const auto &first = subMeshes.front();
-    if (subMeshes.size() > 1 || first.materialSlotIndex != 0)
-      return std::nullopt;
-    return Part{first.indexCount, first.firstIndex, first.vertexOffset};
-  }
-
   struct Group {
     Key key;
     // Held until it is drawn: a geometry replaced meanwhile (a skin bends one
@@ -498,6 +498,7 @@ struct PhMeshRenderBatch3d::Impl {
 
   std::vector<Group> groups;
   std::unordered_map<Key, size_t, KeyHash> groupByKey;
+  size_t last = 0; // the group of the one before
   // What drawNow() left bound.
   std::optional<Bound> bound;
 };
@@ -533,23 +534,27 @@ bool PhMeshRenderBatch3d::add(const PhPlacedMesh3d &placed,
       piecesOf(*placed.mesh, placed.staysOnMesh, context.viewProjection * world,
                context);
   // Of all of them, as each is of the same sub-meshes.
-  if (!Impl::wholeOf(pieces.first.view.mesh()))
+  if (!wholeOf(pieces.first.view.mesh()))
     return false;
   if (pieces.isNothing())
     return true;
 
   const bool mirrored = world.determinant() < 0.0f;
   pieces.eachFinestFirst([&](PhMesh3dResource::Piece &piece) {
-    const auto part = Impl::wholeOf(piece.view.mesh());
+    const auto part = wholeOf(piece.view.mesh());
     if (!part)
       return;
     const Impl::Key key{piece.view.shape(), material, mirrored,
                         context.lighting};
-    const auto [group, inserted] =
-        _impl->groupByKey.emplace(key, _impl->groups.size());
-    if (inserted)
-      _impl->groups.push_back({key, std::move(piece.view), *part, 0, {}, {}});
-    Impl::Group &into = _impl->groups[group->second];
+    if (_impl->last >= _impl->groups.size() ||
+        !(_impl->groups[_impl->last].key == key)) {
+      const auto [group, inserted] =
+          _impl->groupByKey.emplace(key, _impl->groups.size());
+      if (inserted)
+        _impl->groups.push_back({key, std::move(piece.view), *part, 0, {}, {}});
+      _impl->last = group->second;
+    }
+    Impl::Group &into = _impl->groups[_impl->last];
     if (piece.cut.isWhole())
       into.modelMatrices.push_back(world);
     else
@@ -654,14 +659,14 @@ bool PhMeshRenderBatch3d::drawNow(const PhPlacedMesh3d &placed,
   // Held for the whole draw (see PhMesh3dResource::View).
   PhMesh3dResource::Pieces pieces =
       piecesOf(*placed.mesh, placed.staysOnMesh, materialContext.mvp, context);
-  if (!Impl::wholeOf(pieces.first.view.mesh()))
+  if (!wholeOf(pieces.first.view.mesh()))
     return false;
   if (pieces.isNothing())
     return true;
 
   materialContext.mirrored = placed.world.determinant() < 0.0f;
   pieces.each([&](const PhMesh3dResource::Piece &piece) {
-    const auto part = Impl::wholeOf(piece.view.mesh());
+    const auto part = wholeOf(piece.view.mesh());
     auto *vertices = piece.view.vertexBuffer();
     auto *indices = piece.view.indexBuffer();
     if (!part || !vertices || !indices)
@@ -695,6 +700,78 @@ bool PhMeshRenderBatch3d::drawNow(const PhPlacedMesh3d &placed,
 }
 
 void PhMeshRenderBatch3d::forget() { _impl->bound.reset(); }
+
+struct PhMeshDepthBatch3d::Impl {
+  // PhMesh3dResource::View::shape, and the material where it shows.
+  using Key = std::pair<const void *, const PhMaterial3dResource *>;
+  struct KeyHash {
+    size_t operator()(const Key &key) const {
+      uint64_t seed = reinterpret_cast<uintptr_t>(key.first);
+      PhHash::combine(seed, reinterpret_cast<uintptr_t>(key.second));
+      return static_cast<size_t>(seed);
+    }
+  };
+  struct Group {
+    Key key;
+    PhMesh3dResource::View view; // held until it is drawn
+    std::vector<PhMatrix4f> modelMatrices;
+  };
+  std::vector<Group> groups;
+  std::unordered_map<Key, size_t, KeyHash> groupByKey;
+  size_t last = 0; // the group of the one before
+  std::unordered_map<const PhMaterial3dResource *, bool> isPlain;
+
+  Group &groupOf(const Key &key, const PhMesh3dResource::View &view) {
+    if (last < groups.size() && groups[last].key == key)
+      return groups[last];
+    const auto [found, isNew] = groupByKey.try_emplace(key, groups.size());
+    if (isNew)
+      groups.push_back({key, view, {}});
+    last = found->second;
+    return groups[last];
+  }
+};
+
+PhMeshDepthBatch3d::PhMeshDepthBatch3d() : _impl(std::make_unique<Impl>()) {}
+PhMeshDepthBatch3d::~PhMeshDepthBatch3d() = default;
+
+bool PhMeshDepthBatch3d::add(const PhPlacedMesh3d &placed,
+                             const PhDepthRender3dContext &context) {
+  const PhMaterial3dResource *const material = placed.material;
+  if (!placed.mesh || !material || context.mark)
+    return false;
+  if (context.forView && material->isTransparent())
+    return true;
+  const auto [plain, isNew] = _impl->isPlain.try_emplace(material);
+  if (isNew)
+    plain->second = phIsPlainInDepth(*material, context.time);
+  const Impl::Key::second_type shows = plain->second ? nullptr : material;
+  PhMesh3dResource::Pieces pieces = piecesOf(
+      *placed.mesh, placed.staysOnMesh, context.viewProjection * placed.world,
+      context.width, context.height, context);
+  if (pieces.isNothing())
+    return true;
+  pieces.each([&](const PhMesh3dResource::Piece &piece) {
+    if (piece.cut.isWhole() && wholeOf(piece.view.mesh()))
+      _impl->groupOf({piece.view.shape(), shows}, piece.view)
+          .modelMatrices.push_back(placed.world);
+    else
+      phDrawMeshDepth(
+          context.commandBuffer, piece.view, context.viewProjection,
+          placed.world,
+          [&](size_t slot) { return slot == 0 ? material : nullptr; },
+          context.time, context.forView, {}, piece.cut);
+  });
+  return true;
+}
+
+void PhMeshDepthBatch3d::flush(const PhDepthRender3dContext &context) {
+  for (const Impl::Group &each : _impl->groups)
+    phDrawMeshDepth(context.commandBuffer, each.view, context.viewProjection,
+                    each.modelMatrices, each.key.second, context.time);
+  _impl->groups.clear();
+  _impl->groupByKey.clear();
+}
 
 PhMeshRendererComponent3d::PhMeshRendererComponent3d()
     : _impl(std::make_unique<Impl>()) {}

@@ -26,9 +26,19 @@
 
 namespace {
 
+// How many of a mesh one draw has.
+enum class Copies { One, Several, Placed };
+
+// At once, by projector_depth.vert.hlsl.
+constexpr size_t kMostAtOnce = 32;
+struct SeveralBlock {
+  float viewProjection[16];
+  float models[kMostAtOnce][16];
+};
+
 struct PipelineCache {
-  // [PhMeshVertexLayout][Cut][placed]
-  std::array<std::array<std::array<PhVertexOffset::Made, 2>, 3>, 2> entries;
+  // [PhMeshVertexLayout][Cut][Copies]
+  std::array<std::array<std::array<PhVertexOffset::Made, 3>, 3>, 2> entries;
   // The server whose teardown this cache is hooked into; null once torn down.
   PhGpuServer *teardownServer = nullptr;
 };
@@ -160,11 +170,13 @@ PhGpuPipeline *shareDepthPipeline(const PhVertexOffset &vertices, bool placed,
   });
 }
 
-PhGpuPipeline *depthPipeline(Cut cut, bool placed, PhMeshVertexLayout layout) {
+PhGpuPipeline *depthPipeline(Cut cut, Copies copies,
+                             PhMeshVertexLayout layout) {
   const bool cutout = cut != Cut::None;
   PipelineCache &cache = pipelineCache();
-  auto &entry = cache.entries[static_cast<size_t>(layout)]
-                             [static_cast<size_t>(cut)][placed];
+  auto &entry =
+      cache.entries[static_cast<size_t>(layout)][static_cast<size_t>(cut)]
+                   [static_cast<size_t>(copies)];
   if (entry.pipeline && entry.pipeline->isValid())
     return entry.pipeline.get();
 
@@ -183,12 +195,16 @@ PhGpuPipeline *depthPipeline(Cut cut, bool placed, PhMeshVertexLayout layout) {
   auto shader = server->device()->newShader();
   const std::string name =
       std::string("exe://shader/projector_depth") + (cutout ? "_cutout" : "");
-  if (!shader->loadVertexBytecodeFromFile(name + (placed ? "_placed" : "") +
+  if (!shader->loadVertexBytecodeFromFile(name +
+                                          (copies == Copies::Placed ? "_placed"
+                                           : copies == Copies::Several
+                                               ? "_instanced"
+                                               : "") +
                                           ".vert.spv") ||
       !shader->loadFragmentBytecodeFromFile(name + ".frag.spv"))
     return nullptr;
   shader->setVertexUniformBufferCount(1);
-  shader->setVertexStorageBufferCount(placed ? 1 : 0);
+  shader->setVertexStorageBufferCount(copies == Copies::Placed ? 1 : 0);
   shader->setFragmentSamplerCount(cutout ? 1 : 0);
   shader->setFragmentUniformBufferCount(cutout ? 1 : 0);
   entry = depthPipelineOf(std::move(shader),
@@ -199,9 +215,11 @@ PhGpuPipeline *depthPipeline(Cut cut, bool placed, PhMeshVertexLayout layout) {
   return entry.pipeline.get();
 }
 
+// Several `models` only of what phDrawMeshDepth draws at once; none with
+// `placements`.
 void drawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
-    const PhMatrix4f &viewProjection, const PhMatrix4f *model,
+    const PhMatrix4f &viewProjection, std::span<const PhMatrix4f> models,
     const PhMeshPlacements *placements,
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
     double time, bool opaqueOnly, std::optional<PhMark> mark, bool mirrored,
@@ -216,7 +234,11 @@ void drawMeshDepth(
   commands.bindVertexBuffer(0, *vertices, 0);
   commands.bindIndexBuffer(*indices, 0, false);
 
-  const PhMatrix4f transform = model ? viewProjection * *model : viewProjection;
+  const Copies copies = placements          ? Copies::Placed
+                        : models.size() > 1 ? Copies::Several
+                                            : Copies::One;
+  const uint32_t count =
+      placements ? placements->count : static_cast<uint32_t>(models.size());
   std::optional<Cut> bound; // none after a shader of its own
   const auto draw = [&](size_t subMesh, size_t slot, uint32_t indexCount,
                         uint32_t firstIndex, int32_t vertexOffset) {
@@ -228,9 +250,8 @@ void drawMeshDepth(
       return;
     const auto drawIndexed = [&] {
       cut.each(subMesh, firstIndex, indexCount,
-               [&](uint32_t first, uint32_t count) {
-                 mesh.draw(commands, count, placements ? placements->count : 1,
-                           first, vertexOffset);
+               [&](uint32_t first, uint32_t some) {
+                 mesh.draw(commands, some, count, first, vertexOffset);
                });
     };
     auto *const ownSecond = mesh.secondTexCoordBuffer();
@@ -240,7 +261,7 @@ void drawMeshDepth(
       if (placements)
         vertices.bind(commands, viewProjection, *placements);
       else
-        vertices.bind(commands, viewProjection, *model);
+        vertices.bind(commands, viewProjection, models.front());
     };
     // A number of its own, for what lies over other parts of the same mesh.
     const PhMaterial3dResource::ShareOf shareOf{
@@ -320,14 +341,26 @@ void drawMeshDepth(
                     : second ? Cut::BySecondSet
                              : Cut::ByFirstSet;
     if (bound != cut) {
-      PhGpuPipeline *pipeline =
-          depthPipeline(cut, placements != nullptr, layout);
+      PhGpuPipeline *pipeline = depthPipeline(cut, copies, layout);
       if (!pipeline)
         return;
       commands.bindGraphicsPipeline(*pipeline);
-      commands.pushVertexUniformData(
-          0, PhByteArray(reinterpret_cast<const uint8_t *>(transform.data()),
-                         16 * sizeof(float)));
+      if (copies == Copies::Several) {
+        SeveralBlock block{};
+        std::copy_n(viewProjection.data(), 16, block.viewProjection);
+        for (size_t i = 0; i < models.size(); ++i)
+          std::copy_n(models[i].data(), 16, block.models[i]);
+        commands.pushVertexUniformData(
+            0, PhByteArray(reinterpret_cast<const uint8_t *>(&block),
+                           sizeof(block)));
+      } else {
+        const PhMatrix4f transform = copies == Copies::Placed
+                                         ? viewProjection
+                                         : viewProjection * models.front();
+        commands.pushVertexUniformData(
+            0, PhByteArray(reinterpret_cast<const uint8_t *>(transform.data()),
+                           16 * sizeof(float)));
+      }
       if (placements)
         commands.bindVertexStorageBuffers(0, {{placements->buffer}});
       if (secondTexCoords)
@@ -376,8 +409,24 @@ void phDrawMeshDepth(
     double time, bool opaqueOnly, std::optional<PhMark> mark,
     const PhMeshCut &cut) {
   if (!cut.isNothing())
-    drawMeshDepth(commands, mesh, viewProjection, &model, nullptr, materialAt,
-                  time, opaqueOnly, mark, model.determinant() < 0.0f, cut);
+    drawMeshDepth(commands, mesh, viewProjection, {&model, 1}, nullptr,
+                  materialAt, time, opaqueOnly, mark,
+                  model.determinant() < 0.0f, cut);
+}
+
+void phDrawMeshDepth(PhGpuCommandBuffer &commands,
+                     const PhMesh3dResource::View &mesh,
+                     const PhMatrix4f &viewProjection,
+                     std::span<const PhMatrix4f> models,
+                     const PhMaterial3dResource *material, double time) {
+  const bool isAlone = material && (material->cutoutShader(time) ||
+                                    material->vertexOffset(time));
+  const size_t most = isAlone ? 1 : kMostAtOnce;
+  for (; !models.empty();
+       models = models.subspan(std::min(most, models.size())))
+    drawMeshDepth(commands, mesh, viewProjection,
+                  models.first(std::min(most, models.size())), nullptr,
+                  [&](size_t) { return material; }, time, false, {}, false, {});
 }
 
 void phDrawMeshDepth(
@@ -386,8 +435,13 @@ void phDrawMeshDepth(
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
     double time, bool opaqueOnly, std::optional<PhMark> mark, bool mirrored) {
   if (placements)
-    drawMeshDepth(commands, mesh, viewProjection, nullptr, &placements,
-                  materialAt, time, opaqueOnly, mark, mirrored, {});
+    drawMeshDepth(commands, mesh, viewProjection, {}, &placements, materialAt,
+                  time, opaqueOnly, mark, mirrored, {});
+}
+
+bool phIsPlainInDepth(const PhMaterial3dResource &material, double time) {
+  return !material.cutoutShader(time) && !material.vertexOffset(time) &&
+         !material.shadowCutout();
 }
 
 void phCombineMeshDepth(uint64_t &signature,

@@ -315,6 +315,72 @@ TEST_F(PhShadowRender, ACutoutsHolesAreWhereItsMapLies) {
   EXPECT_LT(shadowed.r, lit.r * 0.5f);
 }
 
+// Those of one mesh are drawn into the maps together, more than one draw has
+// room for: the picture is as if each had a mesh of its own.
+TEST_F(PhShadowRender, ManyOfOneMeshCastTheirOwnShadows) {
+  constexpr int kAcross = 7;
+  const auto pictures = [&](bool isShared, bool isCut, bool casts) {
+    ShadowSceneFixture fixture(PhLightComponent3d::LightType::Directional);
+    fixture.light->setIntensity(3.0f);
+    fixture.blockerNode->getComponent<PhMeshRendererComponent3d>()
+        ->setCastShadows(false);
+    auto image = std::make_shared<PhImage>(2, 1, PhImage::Format::RGBA8);
+    image->setPixel(0, 0, PhColor(1.0f, 1.0f, 1.0f, 0.0f));
+    image->setPixel(1, 0, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    auto texture = std::make_shared<PhImageTextureResource>();
+    texture->setImage(image);
+    texture->prepareGpuResources();
+    auto cut = std::make_shared<PhPbrMaterial3dResource>();
+    cut->setBaseColorMap(PhRef<PhTextureResource>(texture));
+    cut->setAlphaCutoff(0.5f);
+    std::shared_ptr<PhMesh3dResource> mesh;
+    for (int i = 0; i < kAcross * kAcross; ++i) {
+      if (!mesh || !isShared)
+        mesh = std::make_shared<PhMesh3dResource>(
+            PhPrimitiveMesh3d::makePlaneGeometry(1.0f, 1.0f));
+      const auto x = static_cast<float>(i % kAcross - kAcross / 2);
+      const auto z = static_cast<float>(i / kAcross - kAcross / 2);
+      PhNode3d *node = fixture.addSurface("One", mesh, {x, 1.0f, z});
+      // Each of a size of its own, and some of them mirrored.
+      const float size = 0.3f + 0.01f * static_cast<float>(i);
+      node->transform().setScale({i % 3 == 0 ? -size : size, 1.0f, size});
+      auto *renderer = node->getComponent<PhMeshRendererComponent3d>();
+      renderer->setCastShadows(casts);
+      if (isCut)
+        renderer->setMaterialAt(0, cut);
+    }
+    PhScene3dRenderer renderer;
+    renderer.setSize(256, 256);
+    renderer.setClearColor(kClearColor);
+    renderer.postProcess().setToneMapping(PhToneMapping::None);
+    renderer.postProcess().setFxaaEnabled(false);
+    std::vector<float> all;
+    if (renderer.render(fixture.scene))
+      if (const PhImage *image = renderer.image())
+        for (int at = 0; at < 256 * 256; ++at)
+          all.push_back(image->getPixel(at % 256, at / 256).r);
+    return all;
+  };
+  const auto differing = [](const std::vector<float> &a,
+                            const std::vector<float> &b) {
+    size_t count = 0;
+    for (size_t i = 0; i < a.size(); ++i)
+      count += std::abs(a[i] - b[i]) > 0.02f;
+    return count;
+  };
+  for (const bool isCut : {false, true}) {
+    SCOPED_TRACE(isCut);
+    const auto together = pictures(true, isCut, true);
+    if (together.empty())
+      GTEST_SKIP() << "offscreen render unavailable";
+    const auto alone = pictures(false, isCut, true);
+    ASSERT_EQ(together.size(), alone.size());
+    // Where one ends may be rounded otherwise.
+    EXPECT_LT(differing(together, alone), 20u);
+    EXPECT_GT(differing(together, pictures(true, isCut, false)), 1000u);
+  }
+}
+
 // castShadows is what asks for any of this. With it off the light reaches
 // everything, which is how the engine behaved before shadows existed.
 TEST_F(PhShadowRender, CastShadowsOffLeavesTheFloorLit) {

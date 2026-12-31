@@ -129,6 +129,8 @@ ph_compile_shaders(PhEngineShaders
         "surface_mark.frag|surface_mark.frag.hlsl|"
         "surface_mark_uv2.frag|surface_mark.frag.hlsl|PH_SURFACE_UV2"
         "projector_depth_cutout.vert|projector_depth.vert.hlsl|PH_CUTOUT"
+        "projector_depth_instanced.vert|projector_depth.vert.hlsl|PH_INSTANCED"
+        "projector_depth_cutout_instanced.vert|projector_depth.vert.hlsl|PH_CUTOUT PH_INSTANCED"
         "projector_depth_placed.vert|projector_depth.vert.hlsl|PH_PLACED"
         "projector_depth_cutout_placed.vert|projector_depth.vert.hlsl|PH_CUTOUT PH_PLACED"
         "projector_depth_cutout.frag|projector_depth.frag.hlsl|PH_CUTOUT"

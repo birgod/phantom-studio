@@ -352,6 +352,31 @@ public:
       if constexpr (std::is_same_v<decltype(&T::lateUpdateContent),
                                    decltype(&PhComponent3d::lateUpdateContent)>)
         noteLeftAsIs(type, Pass::LateContent);
+    // Any one of them is enough for it to be asked for all.
+    if constexpr (requires {
+                    &T::render3d;
+                    &T::prepareView3d;
+                    &T::renderDepth3d;
+                    &T::depthSignature;
+                    &T::worldBounds;
+                    &T::takeMotion3d;
+                    &T::renderMotion3d;
+                  })
+      if constexpr (std::is_same_v<decltype(&T::render3d),
+                                   decltype(&PhComponent3d::render3d)> &&
+                    std::is_same_v<decltype(&T::prepareView3d),
+                                   decltype(&PhComponent3d::prepareView3d)> &&
+                    std::is_same_v<decltype(&T::renderDepth3d),
+                                   decltype(&PhComponent3d::renderDepth3d)> &&
+                    std::is_same_v<decltype(&T::depthSignature),
+                                   decltype(&PhComponent3d::depthSignature)> &&
+                    std::is_same_v<decltype(&T::worldBounds),
+                                   decltype(&PhComponent3d::worldBounds)> &&
+                    std::is_same_v<decltype(&T::takeMotion3d),
+                                   decltype(&PhComponent3d::takeMotion3d)> &&
+                    std::is_same_v<decltype(&T::renderMotion3d),
+                                   decltype(&PhComponent3d::renderMotion3d)>)
+        noteLeftAsIs(type, Pass::Draw);
   }
 
   virtual void renderDepth3d(const PhDepthRender3dContext &context) {}

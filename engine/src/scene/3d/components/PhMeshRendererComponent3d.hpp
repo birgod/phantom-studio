@@ -37,6 +37,23 @@ public:
   void forget();
 };
 
+// The same for a depth map, a light's or a view's: draws what renderDepth3d()
+// does of each, those of one shape together.
+class PH_API PhMeshDepthBatch3d {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhMeshDepthBatch3d();
+  ~PhMeshDepthBatch3d();
+
+  // False, with nothing drawn, for one that has to draw itself. ⚠️ Whether it
+  // casts a shadow is not asked.
+  bool add(const PhPlacedMesh3d &placed, const PhDepthRender3dContext &context);
+  void flush(const PhDepthRender3dContext &context);
+};
+
 class PH_API PhMeshRendererComponent3d : public PhComponent3d {
 private:
   friend class PhMeshRenderBatch3d;

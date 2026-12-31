@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <functional>
 #include <optional>
+#include <span>
 
 class PhGpuCommandBuffer;
 class PhMaterial3dResource;
@@ -34,6 +35,14 @@ PH_API void phDrawMeshDepth(
     double time, bool opaqueOnly = false, std::optional<PhMark> mark = {},
     const PhMeshCut &cut = {});
 
+// One copy by each of `models`, of a mesh of one part and with one material:
+// many at once, where that has no shader of its own there.
+PH_API void phDrawMeshDepth(PhGpuCommandBuffer &commands,
+                            const PhMesh3dResource::View &mesh,
+                            const PhMatrix4f &viewProjection,
+                            std::span<const PhMatrix4f> models,
+                            const PhMaterial3dResource *material, double time);
+
 // All the copies `placements` says at once; `mirrored` as phDrawPlacedMesh has
 // it.
 PH_API void phDrawMeshDepth(
@@ -42,6 +51,10 @@ PH_API void phDrawMeshDepth(
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
     double time, bool opaqueOnly = false, std::optional<PhMark> mark = {},
     bool mirrored = false);
+
+// Whether a mesh is there as if it had no material at all: neither holes nor
+// vertices that are moved.
+PH_API bool phIsPlainInDepth(const PhMaterial3dResource &material, double time);
 
 // Of what `material` does to a mesh there: a texture that comes up, a cutoff
 // that moves, an offset that reads the clock.

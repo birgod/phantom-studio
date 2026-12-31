@@ -26,8 +26,9 @@ enum class PhRender3dPass;
 // in document order -- with what every step and every picture asks of each. Of
 // the thousands of meshes a scene can have that is kept, and looked at again
 // where something told of a change (PhObjectChanges): asked anew they take
-// longer than the GPU does to draw them. The others are few, and the caller
-// asks them itself.
+// longer than the GPU does to draw them. The others that draw are few, and the
+// caller asks them itself; what draws nothing by its class (PhNode::answersTo)
+// is left out of all that is for drawing.
 //
 // ⚠️ What a PhMeshRendererComponent3d or a PhMeshComponent3d does by its
 // virtual functions is done here in its stead: an override in one of the two is
@@ -79,8 +80,10 @@ public:
     // As of PhComponent3d; none of them when it is to be asked itself.
     bool isAsked = false;
     PhAABB bounds;
+    uint64_t serial = 0; // PhObject::serial
     uint64_t signature = 0;
     uint32_t triangles = 0;
+    PhPlacedMesh3d mesh;
   };
   // Those that one of `eyes` may see at its distance; all where there is none.
   std::vector<Caster> casters(const PhScene3d &scene, bool editor,

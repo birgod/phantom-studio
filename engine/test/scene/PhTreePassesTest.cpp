@@ -5,8 +5,11 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhAudioSourceComponent3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhModelComponent3d.hpp>
+#include <scene/3d/components/PhPointCloudRendererComponent3d.hpp>
 #include <scene/PhTreeChanges.hpp>
 
 #include <functional>
@@ -149,7 +152,12 @@ TEST_F(PhTreePassesTest, OnlyWhatDoesSomethingIsAsked) {
   EXPECT_TRUE(PhModelComponent3d().answersTo(Pass::Content));
   EXPECT_TRUE(PhAudioSourceComponent3d().answersTo(Pass::Update));
   EXPECT_TRUE(PhSpriteComponent2d().answersTo(Pass::LiveContent));
+  EXPECT_TRUE(PhMeshRendererComponent3d().answersTo(Pass::Draw));
+  EXPECT_TRUE(PhPointCloudRendererComponent3d().answersTo(Pass::Draw));
+  EXPECT_FALSE(PhAudioSourceComponent3d().answersTo(Pass::Draw));
+  EXPECT_FALSE(PhLightComponent3d().answersTo(Pass::Draw));
   // Of a class nobody registered, nothing is known.
+  EXPECT_TRUE(Acting3d().answersTo(Pass::Draw));
   EXPECT_TRUE(Acting3d().answersTo(Pass::Update));
   EXPECT_TRUE(Acting3d().answersTo(Pass::Content));
 }

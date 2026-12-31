@@ -166,8 +166,12 @@ protected:
         continue;
       }
       casters.push_back(&component);
-      if (each.isAsked)
+      if (each.isAsked) {
+        EXPECT_EQ(each.mesh.mesh, nullptr);
         continue;
+      }
+      EXPECT_EQ(each.serial, component.serial());
+      expectPlaced(each.mesh, component);
       EXPECT_EQ(each.triangles, component.depthTriangles());
       const PhAABB bounds = component.drawnBounds();
       EXPECT_EQ(each.bounds.isValid(), bounds.isValid());
@@ -232,25 +236,29 @@ protected:
       EXPECT_EQ(each.mesh.mesh, nullptr);
       return;
     }
-    const PhNode3d &node = *each.component->node();
     const auto &renderer =
         dynamic_cast<const PhMeshRendererComponent3d &>(*each.component);
-    EXPECT_EQ(each.mesh.mesh,
-              node.getComponent<PhMeshComponent3d>()->renderMesh());
-    EXPECT_EQ(each.mesh.layers, node.shownLayers());
-    EXPECT_EQ(each.mesh.world.toEigen(), node.worldMatrix().toEigen());
+    expectPlaced(each.mesh, renderer);
     EXPECT_EQ(each.transparentOrder, renderer.transparentOrder());
     EXPECT_EQ(each.replacesWhatIsBehind, renderer.replacesWhatIsBehind());
     EXPECT_EQ(each.readsSceneDepth, renderer.readsSceneDepth());
     EXPECT_EQ(each.readsSceneColor, renderer.readsSceneColor());
+  }
+  static void expectPlaced(const PhPlacedMesh3d &mesh,
+                           const PhComponent3d &component) {
+    const PhNode3d &node = *component.node();
+    const auto &renderer =
+        dynamic_cast<const PhMeshRendererComponent3d &>(component);
+    EXPECT_EQ(mesh.mesh, node.getComponent<PhMeshComponent3d>()->renderMesh());
+    EXPECT_EQ(mesh.layers, node.shownLayers());
+    EXPECT_EQ(mesh.world.toEigen(), node.worldMatrix().toEigen());
     std::vector<std::shared_ptr<PhMaterial3dResource>> materials;
     renderer.drawnMaterials(materials);
-    EXPECT_EQ(each.mesh.material,
-              materials.size() == 1
-                  ? dynamic_cast<PhSurfaceMaterial3dResource *>(
-                        materials.front().get())
-                  : nullptr);
-    EXPECT_EQ(each.mesh.staysOnMesh,
+    EXPECT_EQ(mesh.material, materials.size() == 1
+                                 ? dynamic_cast<PhSurfaceMaterial3dResource *>(
+                                       materials.front().get())
+                                 : nullptr);
+    EXPECT_EQ(mesh.staysOnMesh,
               std::ranges::all_of(materials, [](const auto &material) {
                 return !material || material->staysOnMesh();
               }));
@@ -260,7 +268,8 @@ protected:
   // nothing.
   static bool hasSomething(const PhComponent3d &each) {
     const auto *shape = each.node()->getComponent<PhMeshComponent3d>();
-    return !dynamic_cast<const PhMeshComponent3d *>(&each) &&
+    return each.answersTo(PhNode::Pass::Draw) &&
+           !dynamic_cast<const PhMeshComponent3d *>(&each) &&
            (!shape || shape->renderMesh());
   }
   template <typename Is>
@@ -555,6 +564,39 @@ TEST_F(PhDrawListTest, WhatIsHiddenIsLeftOut) {
   one->transform().setPosition(PhVector3f(0.0f, 0.0f, 20.0f));
   plain->bends = true;
   EXPECT_EQ(drawn().size(), 3u);
+}
+
+// Small ones are left out by a rough guess, which none is lost by.
+TEST_F(PhDrawListTest, WhatIsLargeEnoughIsAllThere) {
+  PhMatrix4f view = PhMatrix4f::Zero(); // through an eye that looks along z
+  view(0, 0) = 1.0f;
+  view(1, 1) = 1.8f;
+  view(2, 2) = 1.0f;
+  view(2, 3) = -0.1f;
+  view(3, 2) = 1.0f;
+  for (int i = 0; i < 300; ++i) {
+    const auto at = [&](int by, int of) {
+      return static_cast<float>(i * by % of) - static_cast<float>(of / 2);
+    };
+    PhNode3d *node = put(group, shared);
+    node->transform().setPosition({at(7, 23), at(11, 17), at(5, 31) + 12.0f});
+    node->transform().setScale({1.0f + 0.1f * static_cast<float>(i % 13),
+                                0.2f + 0.3f * static_cast<float>(i % 7), 1.0f});
+  }
+  const auto all = list.solid(scene, {}, view, 0.0f);
+  EXPECT_GT(all.size(), 300u);
+  for (const float share : {0.001f, 0.01f, 0.02f, 0.1f, 0.5f}) {
+    SCOPED_TRACE(share);
+    Components wanted, found;
+    for (const auto &each : all)
+      if (each.share >= share)
+        wanted.push_back(each.component);
+    for (const auto &each : list.solid(scene, {}, view, share))
+      found.push_back(each.component);
+    EXPECT_EQ(found, wanted);
+    EXPECT_LT(found.size(), all.size());
+    EXPECT_GT(found.size(), 0u);
+  }
 }
 
 TEST_F(PhDrawListTest, WhatIsNearerComesFirstToHideTheRest) {
