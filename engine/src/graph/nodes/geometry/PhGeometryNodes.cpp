@@ -44,13 +44,6 @@ std::pair<int, int> widthsOf(const std::string &column) {
   return found == known.end() ? std::pair{0, 0} : found->second;
 }
 
-bool isName(const std::string &text) {
-  return !text.empty() && !PhString::isAsciiDigit(text.front()) &&
-         std::ranges::all_of(text, [](char c) {
-           return PhString::isAsciiAlnum(c) || c == '_';
-         });
-}
-
 // As many of these numbers for each as `width` says.
 PhGeometry::Values valuesOf(const std::vector<std::array<float, 4>> &numbers,
                             int width) {
@@ -442,7 +435,8 @@ PhGeometryScatterNode::make(PhGeometryMaking &making) const {
   return PhGeometryModify::scatter(from, {.count = _count,
                                           .perSquareMetre = _perSquareMetre,
                                           .seed = static_cast<uint32_t>(_seed),
-                                          .much = *much});
+                                          .much = *much,
+                                          .spacing = _spacing});
 }
 
 // ── Copy to Points ───────────────────────────────────────────────────────────
@@ -731,6 +725,13 @@ PH_REGISTRATION {
                 &Scatter::setPerSquareMetre)
       .meta(PhMeta::Description,
             "That many on each square metre, rather than in all.")
+      .property("spacing", &Scatter::spacing, &Scatter::setSpacing)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "No two points are nearer to each other: where there is no room "
+            "for them there are fewer.")
       .property("seed", &Scatter::seed, &Scatter::setSeed)
       .meta(PhMeta::Description, "Another number puts them elsewhere.");
 

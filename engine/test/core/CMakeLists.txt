@@ -571,3 +571,27 @@ set_target_properties(PhGeometryTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhGeometryTest)
+
+add_executable(PhGeometryRebuildTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGeometryRebuildTest.cpp)
+
+target_link_libraries(PhGeometryRebuildTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhGeometryRebuildTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhGeometryRebuildTest)
+
+add_executable(PhGeometryLinesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGeometryLinesTest.cpp)
+
+target_link_libraries(PhGeometryLinesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhGeometryLinesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhGeometryLinesTest)

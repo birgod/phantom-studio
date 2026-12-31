@@ -23,17 +23,19 @@ constexpr float kLongest = 120.0f;
 constexpr int kMargin = 2;
 
 PhSolidSurface3d::Grid gridOf(const PhSolidSurface3d &surface,
-                              const PhVector3f &scale) {
+                              const PhVector3f &scale, int cells) {
   const Eigen::Vector3f size =
       surface.place.size.toEigen().cwiseProduct(scale.toEigen());
   PhSolidSurface3d::Grid grid;
   grid.scale = scale;
-  grid.cell =
-      std::max(size.maxCoeff() / kLongest, std::cbrt(size.prod() / kCells));
+  grid.cell = cells > 0 ? size.maxCoeff() / static_cast<float>(cells)
+                        : std::max(size.maxCoeff() / kLongest,
+                                   std::cbrt(size.prod() / kCells));
   for (int axis = 0; axis < 3; ++axis) {
-    const float cells = std::ceil(size[axis] / grid.cell) + 2.0f * kMargin;
-    grid.corners[size_t(axis)] = static_cast<uint32_t>(cells) + 1;
-    grid.origin[axis] = -0.5f * cells * grid.cell;
+    const float along =
+        std::ceil(size[axis] / grid.cell - 1e-3f) + 2.0f * kMargin;
+    grid.corners[size_t(axis)] = static_cast<uint32_t>(along) + 1;
+    grid.origin[axis] = -0.5f * along * grid.cell;
   }
   return grid;
 }
@@ -44,13 +46,12 @@ PhSolidFieldBaker::PhSolidFieldBaker() = default;
 PhSolidFieldBaker::~PhSolidFieldBaker() = default;
 
 bool PhSolidFieldBaker::start(const PhSolidSurface3d &surface,
-                              const PhVector3f &scale, double time,
+                              const PhSolidSurface3d::Grid &grid, double time,
                               uint64_t signature) {
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
   PhGpuDevice *const device = server ? server->device() : nullptr;
   if (!device)
     return false;
-  const PhSolidSurface3d::Grid grid = gridOf(surface, scale);
   if (!(grid.cell > 0.0f) || !std::isfinite(grid.cell))
     return false;
   const size_t count =
@@ -102,10 +103,10 @@ void PhSolidFieldBaker::finish() {
 
 std::shared_ptr<const PhDistanceField>
 PhSolidFieldBaker::of(const PhSolidSurface3d &surface, const PhVector3f &scale,
-                      double time) {
+                      double time, int cells) {
   update();
-  const uint64_t signature =
-      surface.gridSignature(gridOf(surface, scale), time);
+  const PhSolidSurface3d::Grid grid = gridOf(surface, scale, cells);
+  const uint64_t signature = surface.gridSignature(grid, time);
   if (signature == 0) {
     _field.reset();
     _made = 0;
@@ -119,7 +120,7 @@ PhSolidFieldBaker::of(const PhSolidSurface3d &surface, const PhVector3f &scale,
   // One at a time: a shape that changes with every frame would otherwise have
   // ever more of them under way.
   if (!_making && signature != _made &&
-      !start(surface, scale, time, signature)) {
+      !start(surface, grid, time, signature)) {
     // Nor again while nothing about it is another.
     _field.reset();
     _made = signature;

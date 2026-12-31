@@ -127,6 +127,14 @@ struct Edges {
 Edges edgesOf(const std::vector<uint32_t> &indices,
               const std::vector<uint32_t> &pointOf);
 
+// The place of a triangle that is nearest to one in space.
+struct Nearest {
+  float squared = 0.0f;
+  std::array<float, 3> share{}; // of its corners
+};
+Nearest nearestOn(const Eigen::Vector3f &a, const Eigen::Vector3f &b,
+                  const Eigen::Vector3f &c, const Eigen::Vector3f &p);
+
 using Segment = std::pair<uint32_t, uint32_t>;
 
 // Segments one after the other until they come round. What touches itself at a

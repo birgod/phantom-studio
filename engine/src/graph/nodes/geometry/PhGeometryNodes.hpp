@@ -242,12 +242,17 @@ public:
   void setPerSquareMetre(bool per) {
     change(_perSquareMetre, per, "perSquareMetre");
   }
+  float spacing() const { return _spacing; }
+  void setSpacing(float metres) {
+    change(_spacing, std::max(metres, 0.0f), "spacing");
+  }
   int seed() const { return _seed; }
   void setSeed(int seed) { change(_seed, seed, "seed"); }
 
   Geometry make(PhGeometryMaking &making) const override;
 
 private:
+  float _spacing = 0.0f;
   float _count = 100.0f;
   bool _perSquareMetre = false;
   int _seed = 0;

@@ -410,4 +410,38 @@ std::vector<uint32_t> filled(const std::vector<std::vector<uint32_t>> &rings,
   return out;
 }
 
+// Ericson, Real-Time Collision Detection, 5.1.5.
+Nearest nearestOn(const Vector3f &a, const Vector3f &b, const Vector3f &c,
+                  const Vector3f &p) {
+  const auto made = [&](float v, float w) {
+    return Nearest{(a + (b - a) * v + (c - a) * w - p).squaredNorm(),
+                   {1.0f - v - w, v, w}};
+  };
+  const Vector3f ab = b - a, ac = c - a, ap = p - a;
+  const float d1 = ab.dot(ap), d2 = ac.dot(ap);
+  if (d1 <= 0.0f && d2 <= 0.0f)
+    return made(0.0f, 0.0f);
+  const Vector3f bp = p - b;
+  const float d3 = ab.dot(bp), d4 = ac.dot(bp);
+  if (d3 >= 0.0f && d4 <= d3)
+    return made(1.0f, 0.0f);
+  const float vc = d1 * d4 - d3 * d2;
+  if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f)
+    return made(d1 / std::max(d1 - d3, 1e-30f), 0.0f);
+  const Vector3f cp = p - c;
+  const float d5 = ab.dot(cp), d6 = ac.dot(cp);
+  if (d6 >= 0.0f && d5 <= d6)
+    return made(0.0f, 1.0f);
+  const float vb = d5 * d2 - d1 * d6;
+  if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f)
+    return made(0.0f, d2 / std::max(d2 - d6, 1e-30f));
+  const float va = d3 * d6 - d5 * d4;
+  if (va <= 0.0f && d4 - d3 >= 0.0f && d5 - d6 >= 0.0f) {
+    const float w = (d4 - d3) / std::max((d4 - d3) + (d5 - d6), 1e-30f);
+    return made(1.0f - w, w);
+  }
+  const float whole = 1.0f / std::max(va + vb + vc, 1e-30f);
+  return made(vb * whole, vc * whole);
+}
+
 } // namespace PhMeshParts

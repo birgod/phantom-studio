@@ -34,9 +34,10 @@ PH_API Geometry fromMesh(const PhMesh3d &mesh, bool joinFlat = false);
 // To be drawn: its copies written out, its faces as triangles, a sub-mesh for
 // each material. Where there are no normals it is flat. Lines are left out
 // unless they are all there is. Beyond kMostPoints it ends, and `cutShort` says
-// so.
-PH_API std::shared_ptr<PhMesh3d> toMesh(const Geometry &geometry,
-                                        bool *cutShort = nullptr);
+// so. `points` has the point each vertex is at, of written(geometry).
+PH_API std::shared_ptr<PhMesh3d>
+toMesh(const Geometry &geometry, bool *cutShort = nullptr,
+       std::vector<uint32_t> *points = nullptr);
 
 // Triangles of a face, by places among its corners; empty for a line. Those of
 // a hollow face stay within it.
@@ -86,10 +87,15 @@ struct PH_API Scatter {
   bool perSquareMetre = false;
   uint32_t seed = 0;
   std::span<const float> much; // of each face, or none for all the same
+  // No two are nearer to each other: fewer come of it where it is full.
+  float spacing = 0.0f;
 };
 // Points all over its faces, each with the values of the place it is at, and
 // the way that faces.
 PH_API Geometry scatter(const Geometry &geometry, const Scatter &how);
+
+// As many of its points as fit with no two nearer to each other than that.
+PH_API Geometry apart(const Geometry &geometry, float spacing, uint32_t seed);
 
 struct PH_API Placing {
   // Upright along the normal of the point, rather than along Y.

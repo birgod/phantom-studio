@@ -579,6 +579,65 @@ Mesh move(const Mesh &mesh,
   return turned(*mesh, soup, pointsOf(soup.vertices), moved);
 }
 
+std::function<PhVector3f(const PhVector3f &)> deforming(const Deform &how,
+                                                        const PhAABB &bounds) {
+  constexpr float radians = std::numbers::pi_v<float> / 180.0f;
+  const int along = std::clamp(how.axis, 0, 2);
+  // The other two, so that a turn about the axis is the same way for each.
+  const int side = (along + 1) % 3, other = (along + 2) % 3;
+  const float low = bounds.min[along];
+  const float height = bounds.max[along] - low;
+  if (!(height > 0.0f))
+    return {};
+  const float start = low + height * std::min(how.from, how.to);
+  const float length = std::max(height * std::abs(how.to - how.from), 1e-6f);
+  const float angle = how.angle * radians;
+  switch (how.kind) {
+  case DeformKind::Twist:
+    return [=](const PhVector3f &at) {
+      const float turn =
+          angle * std::clamp((at[along] - start) / length, 0.0f, 1.0f);
+      const float c = std::cos(turn), s = std::sin(turn);
+      PhVector3f out = at;
+      out[side] = at[side] * c - at[other] * s;
+      out[other] = at[side] * s + at[other] * c;
+      return out;
+    };
+  case DeformKind::Taper:
+    return [=, width = how.width](const PhVector3f &at) {
+      const float much = std::lerp(
+          1.0f, width, std::clamp((at[along] - start) / length, 0.0f, 1.0f));
+      PhVector3f out = at;
+      out[side] *= much;
+      out[other] *= much;
+      return out;
+    };
+  case DeformKind::Bend:
+    break;
+  }
+  if (std::abs(angle) < 1e-5f)
+    return [](const PhVector3f &at) { return at; };
+  // The axis goes round a circle this large, straight before and after.
+  const float circle = length / angle;
+  const float c = std::cos(how.direction * radians),
+              s = std::sin(how.direction * radians);
+  return [=](const PhVector3f &at) {
+    const float towards = at[side] * c + at[other] * s;
+    const float across = at[other] * c - at[side] * s;
+    const float up = at[along] - start;
+    const float within = std::clamp(up, 0.0f, length);
+    const float turn = within / circle;
+    const float rest = up - within;
+    const float from = circle - towards;
+    const float bent = circle - from * std::cos(turn) + rest * std::sin(turn);
+    PhVector3f out;
+    out[along] = start + from * std::sin(turn) + rest * std::cos(turn);
+    out[side] = bent * c - across * s;
+    out[other] = bent * s + across * c;
+    return out;
+  };
+}
+
 Mesh displace(const Mesh &mesh,
               const std::function<float(const Vertex &)> &height) {
   if (!isSurface(mesh))
@@ -668,12 +727,8 @@ Mesh partWay(const Mesh &from, const Mesh &to, std::span<const float> shares) {
   return moves ? turned(*to, soup, points, at) : to;
 }
 
-float brightness(const PhImage &picture, const PhVector2f &uv) {
+PhColor colorAt(const PhImage &picture, const PhVector2f &uv) {
   const int width = picture.width(), height = picture.height();
-  const auto light = [&](int x, int y) {
-    const PhColor color = picture.getPixel(x, y);
-    return color.r * 0.2126f + color.g * 0.7152f + color.b * 0.0722f;
-  };
   // 1 is the last of it and not the first again: an edge keeps its side.
   const auto place = [](float at, int size) {
     const float within = at >= 0.0f && at <= 1.0f ? at : at - std::floor(at);
@@ -684,9 +739,21 @@ float brightness(const PhImage &picture, const PhVector2f &uv) {
   const int left = static_cast<int>(x), top = static_cast<int>(y);
   const int right = std::min(left + 1, width - 1),
             below = std::min(top + 1, height - 1);
-  return std::lerp(std::lerp(light(left, top), light(right, top), x - left),
-                   std::lerp(light(left, below), light(right, below), x - left),
-                   y - top);
+  const PhColor a = picture.getPixel(left, top),
+                b = picture.getPixel(right, top),
+                c = picture.getPixel(left, below),
+                d = picture.getPixel(right, below);
+  const auto between = [&](float PhColor::*part) {
+    return std::lerp(std::lerp(a.*part, b.*part, x - left),
+                     std::lerp(c.*part, d.*part, x - left), y - top);
+  };
+  return {between(&PhColor::r), between(&PhColor::g), between(&PhColor::b),
+          between(&PhColor::a)};
+}
+
+float brightness(const PhImage &picture, const PhVector2f &uv) {
+  const PhColor color = colorAt(picture, uv);
+  return color.r * 0.2126f + color.g * 0.7152f + color.b * 0.0722f;
 }
 
 Mesh metaballs(std::span<const Ball> balls, float reach, float cell,

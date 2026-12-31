@@ -757,9 +757,22 @@ type Core.Version
   method name() -> string [static]
   method version() -> string [static]
 type Event.EventServer : Subsystem
+type Geometry.GeometryBevelNode : GeometryWhereNode
+  constructor()
+  property material: int
+  property over: float [deg]
+  property size: float [m]
+  property steps: int
 type Geometry.GeometryBooleanNode : GeometryNode
   constructor()
   property operation: GeometryCombine
+type Geometry.GeometryCarveNode : GeometryNode
+  constructor()
+  property from: float
+  property to: float
+type Geometry.GeometryCloseHolesNode : GeometryNode
+  constructor()
+  property mostEdges: int
 type Geometry.GeometryCopyNode : GeometryNode
   constructor()
   property facesOut: bool
@@ -767,19 +780,93 @@ type Geometry.GeometryCopyNode : GeometryNode
   property size: float
   property sizeSpread: float
   property turnSpread: float [deg]
+type Geometry.GeometryCopyValuesNode : GeometryNode
+  constructor()
+  property names: string
+  property part: GeometryPart
+  property within: float [m]
+type Geometry.GeometryCurveNode : GeometryNode
+  constructor()
+  property closed: bool
+  property points: string
+  property round: bool
+  property step: float [m]
+type Geometry.GeometryCutNode : GeometryNode
+  constructor()
+  property close: bool
+  property direction: Vector3f
+  property from: float
+  property material: int
+  property to: float
+type Geometry.GeometryDecimateNode : GeometryNode
+  constructor()
+  property crease: float [deg]
+  property error: float [m]
+  property keep: float
+type Geometry.GeometryDeformNode : GeometryWhereNode
+  constructor()
+  property angle: float [deg]
+  property axis: GeometryAxis
+  property direction: float [deg]
+  property endWidth: float
+  property from: float
+  property kind: GeometryDeform
+  property to: float
+  property turns: bool [readonly] [transient]
 type Geometry.GeometryDeleteNode : GeometryWhereNode
   constructor()
   property part: GeometryPart
+type Geometry.GeometryDistanceNode : GeometryNode
+  constructor()
+  property column: string
+  property most: float [m]
+type Geometry.GeometryEdgesNode : GeometryNode
+  constructor()
+  property kind: GeometryEdgeKind
+  property over: float [deg]
 type Geometry.GeometryExtrudeNode : GeometryWhereNode
   constructor()
   property distance: float [m]
   property inset: float
   property together: bool
+type Geometry.GeometryFillNode : GeometryNode
+  constructor()
+type Geometry.GeometryFractureNode : GeometryNode
+  constructor()
+  property apart: float
+  property count: int
+  property gap: float [m]
+  property material: int
+  property seed: int
+type Geometry.GeometryGrowNode : GeometryNode
+  constructor()
+  property angle: float [deg]
+  property length: float [m]
+  property rules: string
+  property seed: int
+  property shorter: float
+  property spread: float
+  property start: string
+  property thinner: float
+  property times: int
+type Geometry.GeometryLayoutNode : GeometryNode
+  constructor()
+  property axis: GeometryAxis
+  property fit: bool
+  property hasAxis: bool [readonly] [transient]
+  property kind: GeometryLayout
+  property repeat: Vector2f
 type Geometry.GeometryMergeNode : GeometryNode
   constructor()
 type Geometry.GeometryMeshNode : GeometryNode
   constructor()
   property joinFlat: bool
+type Geometry.GeometryMirrorNode : GeometryNode
+  constructor()
+  property at: float [m]
+  property axis: GeometryAxis
+  property below: bool
+  property cut: bool
 type Geometry.GeometryNode : GraphNode [abstract]
 type Geometry.GeometryNoiseNode : GeometryWhereNode
   constructor()
@@ -789,16 +876,50 @@ type Geometry.GeometryNoiseNode : GeometryWhereNode
   property seed: int
   property size: float [m]
   property way: GeometryNoiseWay
+type Geometry.GeometryNormalsNode : GeometryNode
+  constructor()
+  property crease: float [deg]
+  property facing: GeometryFacing
 type Geometry.GeometryNumberNode : GraphNode
   constructor()
   property formula: string
 type Geometry.GeometryOutputNode : GeometryNode
   constructor()
+type Geometry.GeometryPathNode : GeometryNode
+  constructor()
+  property from: string
+  property to: string
+type Geometry.GeometryPictureNode : GeometryNode
+  constructor()
+  property brightness: bool
+  property column: string
+  property picture: Ref<TextureResource>
+type Geometry.GeometryPiecesNode : GeometryNode
+  constructor()
+  property column: string
+type Geometry.GeometryRemeshNode : GeometryNode
+  constructor()
+  property cell: float [m]
+  property grow: float [m]
+type Geometry.GeometryRepeatEndNode : GeometryNode
+  constructor()
+type Geometry.GeometryRepeatNode : GeometryNode
+  constructor()
+  property column: string
+  property each: GeometryEach
+  property times: int
+type Geometry.GeometryResampleNode : GeometryNode
+  constructor()
+  property count: int
+  property isBySpacing: bool [readonly] [transient]
+  property round: bool
+  property spacing: float [m]
 type Geometry.GeometryScatterNode : GeometryWhereNode
   constructor()
   property count: float
   property perSquareMetre: bool
   property seed: int
+  property spacing: float [m]
 type Geometry.GeometrySetValueNode : GeometryWhereNode
   constructor()
   property column: string
@@ -819,6 +940,62 @@ type Geometry.GeometryShapeNode : GeometryNode
   property shape: GeometryShape
   property size: Vector3f [m]
   property tube: float [m]
+type Geometry.GeometrySmoothNode : GeometryWhereNode
+  constructor()
+  property keepVolume: bool
+  property strength: float
+  property times: int
+type Geometry.GeometrySolidNode : GeometryNode
+  constructor()
+  property cells: int
+  property size: Vector3f [m]
+type Geometry.GeometrySpinNode : GeometryNode
+  constructor()
+  property angle: float [deg]
+  property axis: GeometryAxis
+  property crease: float [deg]
+  property rise: float [m]
+  property steps: int
+type Geometry.GeometrySplineNode : GeometryNode
+  constructor()
+  property step: float [m]
+type Geometry.GeometryStickNode : GeometryWhereNode
+  constructor()
+  property above: float [m]
+  property turn: bool
+  property within: float [m]
+type Geometry.GeometrySubdivideNode : GeometryNode
+  constructor()
+  property crease: float [deg]
+  property levels: int
+  property round: bool
+type Geometry.GeometrySvgNode : GeometryNode
+  constructor()
+  property bevel: float [m]
+  property depth: float [m]
+  property picture: Ref<SvgResource>
+  property sideMaterial: int
+  property size: float [m]
+type Geometry.GeometrySweepNode : GeometryNode
+  constructor()
+  property caps: bool
+  property crease: float [deg]
+  property radius: float [m]
+  property sides: int
+  property turns: float [deg]
+type Geometry.GeometrySwitchNode : GeometryNode
+  constructor()
+  property which: string
+type Geometry.GeometryTextNode : GeometryNode
+  constructor()
+  property align: TextAlign
+  property bevel: float [m]
+  property depth: float [m]
+  property font: Ref<FontResource>
+  property lineSpacing: float
+  property sideMaterial: int
+  property size: float [m]
+  property text: string
 type Geometry.GeometryTransformNode : GeometryNode
   constructor()
   property rotation: Vector3f [deg]
@@ -8858,7 +9035,13 @@ enum FrameRate: Fps_2398=0 Fps_24=1 Fps_25=2 Fps_2997=3 Fps_30=4 Fps_4795=5 Fps_
 enum FullBodyEffector: Hips=0 Head=1 LeftHand=2 RightHand=3 LeftFoot=4 RightFoot=5
 enum GamepadAxis: LeftX=0 LeftY=1 RightX=2 RightY=3 LeftTrigger=4 RightTrigger=5
 enum GamepadButton: South=0 East=1 West=2 North=3 Back=4 Guide=5 Start=6 LeftStick=7 RightStick=8 LeftShoulder=9 RightShoulder=10 DpadUp=11 DpadDown=12 DpadLeft=13 DpadRight=14 Misc1=15 RightPaddle1=16 LeftPaddle1=17 RightPaddle2=18 LeftPaddle2=19 Touchpad=20 LeftTrigger=32 RightTrigger=33
+enum GeometryAxis: X=0 Y=1 Z=2
 enum GeometryCombine: Union=0 Subtract=1 Intersect=2
+enum GeometryDeform: Twist=0 Bend=1 Taper=2
+enum GeometryEach: Pieces=0 Faces=1 Points=2 Times=3
+enum GeometryEdgeKind: All=0 Sharp=1 Border=2
+enum GeometryFacing: Keep=0 Outward=1 Inward=2
+enum GeometryLayout: Flat=0 Box=1 Cylinder=2 Sphere=3
 enum GeometryNoiseWay: Normal=0 Any=1
 enum GeometryPart: Points=0 Corners=1 Faces=2 Copies=3
 enum GeometryShape: Box=0 Sphere=1 Cylinder=2 Cone=3 Torus=4 Capsule=5 Grid=6 Circle=7 Line=8
@@ -9726,18 +9909,61 @@ node GateNode
   input in: exec
   input open: bool
   output out: exec
+node GeometryBevelNode
+  input geometry: geometry
+  output geometry: geometry
 node GeometryBooleanNode
   input geometry: geometry
   input other: geometry
+  output geometry: geometry
+node GeometryCarveNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryCloseHolesNode
+  input geometry: geometry
   output geometry: geometry
 node GeometryCopyNode
   input points: geometry
   input shape: geometry
   output geometry: geometry
+node GeometryCopyValuesNode
+  input from: geometry
+  input geometry: geometry
+  output geometry: geometry
+node GeometryCurveNode
+  output geometry: geometry
+node GeometryCutNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryDecimateNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryDeformNode
+  input geometry: geometry
+  output geometry: geometry
 node GeometryDeleteNode
   input geometry: geometry
   output geometry: geometry
+node GeometryDistanceNode
+  input geometry: geometry
+  input to: geometry
+  output geometry: geometry
+node GeometryEdgesNode
+  input geometry: geometry
+  output geometry: geometry
 node GeometryExtrudeNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryFillNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryFractureNode
+  input geometry: geometry
+  input points: geometry
+  output geometry: geometry
+node GeometryGrowNode
+  output geometry: geometry
+node GeometryLayoutNode
   input geometry: geometry
   output geometry: geometry
 node GeometryMergeNode
@@ -9745,13 +9971,40 @@ node GeometryMergeNode
   output geometry: geometry
 node GeometryMeshNode
   output geometry: geometry
+node GeometryMirrorNode
+  input geometry: geometry
+  output geometry: geometry
 node GeometryNoiseNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryNormalsNode
   input geometry: geometry
   output geometry: geometry
 node GeometryNumberNode
   output value: floatN
 node GeometryOutputNode
   input geometry: geometry
+node GeometryPathNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryPictureNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryPiecesNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryRemeshNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryRepeatEndNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryRepeatNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryResampleNode
+  input geometry: geometry
+  output geometry: geometry
 node GeometryScatterNode
   input geometry: geometry
   output geometry: geometry
@@ -9759,6 +10012,35 @@ node GeometrySetValueNode
   input geometry: geometry
   output geometry: geometry
 node GeometryShapeNode
+  output geometry: geometry
+node GeometrySmoothNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometrySolidNode
+  input distance: float
+  output geometry: geometry
+node GeometrySpinNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometrySplineNode
+  output geometry: geometry
+node GeometryStickNode
+  input geometry: geometry
+  input onto: geometry
+  output geometry: geometry
+node GeometrySubdivideNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometrySvgNode
+  output geometry: geometry
+node GeometrySweepNode
+  input geometry: geometry
+  input shape: geometry
+  output geometry: geometry
+node GeometrySwitchNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryTextNode
   output geometry: geometry
 node GeometryTransformNode
   input geometry: geometry

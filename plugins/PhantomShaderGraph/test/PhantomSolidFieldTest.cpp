@@ -1,7 +1,10 @@
 #include <PhEngine.hpp>
+#include <core/PhMesh3d.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhProviderServer.hpp>
 #include <core/PhShowClock.hpp>
+#include <graph/nodes/geometry/PhGeometryFlowNodes.hpp>
+#include <graph/nodes/geometry/PhGeometryNodes.hpp>
 #include <render/PhDistanceField.hpp>
 #include <render/PhMeshCopySettings.hpp>
 #include <render/PhParticleSystem.hpp>
@@ -11,6 +14,7 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhFieldEmitterComponent3d.hpp>
+#include <scene/3d/components/PhGeometryGraphComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
 #include <scene/3d/components/PhParticleComponent3d.hpp>
@@ -138,6 +142,44 @@ protected:
 };
 
 bool PhSolidField::_engineReady = false;
+
+// A ball as a mesh, by way of a geometry graph.
+class PhSolidMesh : public PhSolidField {
+protected:
+  std::shared_ptr<PhMeshComponent3d> mesh =
+      std::make_shared<PhMeshComponent3d>();
+  std::shared_ptr<PhGeometryGraphComponent3d> geometry =
+      std::make_shared<PhGeometryGraphComponent3d>();
+
+  void draw(PhShaderNode *shape, Drawing &drawing, const char *from) {
+    auto *made = drawing.add<PhGeometrySolidNode>();
+    made->setCells(48);
+    auto *up = drawing.add<PhGeometryTransformNode>();
+    up->setTranslation({0.0f, 2.0f, 0.0f});
+    auto *output = drawing.add<PhGeometryOutputNode>();
+    drawing.wire(shape, from, made, "distance");
+    drawing.wire(made, "geometry", up, "geometry");
+    drawing.wire(up, "geometry", output, "geometry");
+    graph->setModel(drawing.model());
+  }
+  void place() {
+    PhNode3d *shown = add("Shown");
+    shown->addComponent(mesh);
+    shown->addComponent(geometry);
+    geometry->setGraph(PhRef<PhGeometryGraphResource>(graph));
+  }
+  std::shared_ptr<PhMesh3d> settled() {
+    for (int i = 0; i < 6000; ++i) {
+      run(kFrame);
+      if (!geometry->isWorking())
+        break;
+      std::this_thread::sleep_for(5ms);
+    }
+    EXPECT_FALSE(geometry->isWorking());
+    PhMesh3dResource *drawn = mesh->drawnMesh();
+    return drawn ? drawn->mesh() : nullptr;
+  }
+};
 
 // The most that `field` is off from `distance` where that is less than `within`
 // either way.
@@ -484,6 +526,48 @@ TEST(PhSolidCollision, IsSavedAndReadBack) {
   EXPECT_EQ(again.collisionLayer(), 6u);
 }
 
+// ── As a mesh ────────────────────────────────────────────────────────────────
+
+TEST_F(PhSolidMesh, IsAMeshForWhatFollows) {
+  Drawing drawing(PhGeometryGraphResource::kFamily);
+  auto *ball = drawing.add<PhShaderSolidSphereNode>();
+  ball->setRadius(kRadius);
+  draw(ball, drawing, "distance");
+  place();
+  auto drawn = settled();
+  ASSERT_TRUE(drawn) << geometry->status().message;
+  ASSERT_TRUE(graph->issues().empty()) << text(graph->issues());
+  ASSERT_GT(drawn->vertexCount(), 500u) << geometry->status().message;
+  for (const auto &vertex : drawn->vertices()) {
+    const Eigen::Vector3f at =
+        vertex.position.toEigen() - Eigen::Vector3f(0.0f, 2.0f, 0.0f);
+    ASSERT_NEAR(at.norm(), kRadius, 0.01f);
+    ASSERT_GT(vertex.normal.toEigen().dot(at.normalized()), 0.95f);
+  }
+  EXPECT_FALSE(geometry->hasLiveContent()) << "and then it rests";
+
+  // An edit of the solid is one of the mesh.
+  ball->setRadius(0.4f);
+  graph->setModel(drawing.model());
+  drawn = settled();
+  EXPECT_NEAR(drawn->localBounds().max.y(), 2.4f, 0.01f);
+}
+
+TEST_F(PhSolidMesh, SaysWhatIsWrong) {
+  Drawing drawing(PhGeometryGraphResource::kFamily);
+  auto *ball = drawing.add<PhShaderSolidSphereNode>();
+  draw(ball, drawing, "distance");
+  auto *box = drawing.add<PhShaderSolidBoxNode>();
+  auto *other = drawing.add<PhShaderSolidOutputNode>();
+  drawing.wire(box, "distance", other, "distance");
+  graph->setModel(drawing.model());
+  place();
+  settled();
+  EXPECT_EQ(geometry->status().severity, PhSeverity::Error);
+  EXPECT_NE(geometry->status().message.find("one solid"), std::string::npos)
+      << geometry->status().message;
+}
+
 // ⚠️ Last: the clock cannot be let go of again (PhShowClock).
 TEST_F(PhSolidField, IsNeverBehindInAMovie) {
   Drawing drawing(PhGeometryGraphResource::kFamily);
@@ -500,5 +584,22 @@ TEST_F(PhSolidField, IsNeverBehindInAMovie) {
         off(*ball.field, 0.2f,
             [&](const Eigen::Vector3f &p) { return p.norm() - float(at); }),
         1e-3f);
+  }
+}
+
+TEST_F(PhSolidMesh, IsNeverBehindInAMovie) {
+  PhShowClock::drive(0);
+  Drawing drawing(PhGeometryGraphResource::kFamily);
+  auto *time = drawing.add<PhShaderTimeNode>();
+  auto *ball = drawing.add<PhShaderSolidSphereNode>();
+  drawing.wire(time, "time", ball, "radius");
+  draw(ball, drawing, "distance");
+  place();
+  for (const double at : {0.3, 0.5, 0.7}) {
+    scene.advanceContent(at);
+    PhMesh3dResource *drawn = mesh->drawnMesh();
+    ASSERT_TRUE(drawn && drawn->mesh()) << geometry->status().message;
+    ASSERT_GT(drawn->mesh()->vertexCount(), 0u) << geometry->status().message;
+    EXPECT_NEAR(drawn->mesh()->localBounds().max.y(), 2.0f + float(at), 0.01f);
   }
 }

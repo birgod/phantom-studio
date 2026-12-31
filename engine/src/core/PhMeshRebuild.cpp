@@ -343,44 +343,6 @@ void closeCaps(Welded &mesh, float winding, int &left) {
   mesh.caps.clear();
 }
 
-struct Nearest {
-  float squared = 0.0f;
-  std::array<float, 3> share{}; // of its corners
-};
-// Ericson, Real-Time Collision Detection, 5.1.5.
-Nearest nearestOn(const Vector3f &a, const Vector3f &b, const Vector3f &c,
-                  const Vector3f &p) {
-  const auto made = [&](float v, float w) {
-    return Nearest{(a + (b - a) * v + (c - a) * w - p).squaredNorm(),
-                   {1.0f - v - w, v, w}};
-  };
-  const Vector3f ab = b - a, ac = c - a, ap = p - a;
-  const float d1 = ab.dot(ap), d2 = ac.dot(ap);
-  if (d1 <= 0.0f && d2 <= 0.0f)
-    return made(0.0f, 0.0f);
-  const Vector3f bp = p - b;
-  const float d3 = ab.dot(bp), d4 = ac.dot(bp);
-  if (d3 >= 0.0f && d4 <= d3)
-    return made(1.0f, 0.0f);
-  const float vc = d1 * d4 - d3 * d2;
-  if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f)
-    return made(d1 / std::max(d1 - d3, 1e-30f), 0.0f);
-  const Vector3f cp = p - c;
-  const float d5 = ab.dot(cp), d6 = ac.dot(cp);
-  if (d6 >= 0.0f && d5 <= d6)
-    return made(0.0f, 1.0f);
-  const float vb = d5 * d2 - d1 * d6;
-  if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f)
-    return made(0.0f, d2 / std::max(d2 - d6, 1e-30f));
-  const float va = d3 * d6 - d5 * d4;
-  if (va <= 0.0f && d4 - d3 >= 0.0f && d5 - d6 >= 0.0f) {
-    const float w = (d4 - d3) / std::max((d4 - d3) + (d5 - d6), 1e-30f);
-    return made(1.0f - w, w);
-  }
-  const float whole = 1.0f / std::max(va + vb + vc, 1e-30f);
-  return made(vb * whole, vc * whole);
-}
-
 } // namespace
 
 namespace PhMeshRebuild {
@@ -1345,110 +1307,121 @@ Mesh surfaceOf(const std::function<double(const PhVector3f &)> &solid,
   });
 }
 
-Mesh layOut(const Mesh &mesh, Layout layout, int axis, bool fit,
-            const PhVector2f &repeat) {
-  if (!isSurface(mesh))
-    return mesh;
-  axis = std::clamp(axis, 0, 2);
-  Soup soup = soupOf(*mesh);
-  const Vector3f low = mesh->localBounds().min.toEigen(),
-                 high = mesh->localBounds().max.toEigen();
-  const Vector3f middle = (low + high) * 0.5f;
+void layFace(const Laying &how, std::span<const PhVector3f> at,
+             const PhVector3f &normal, std::span<PhVector2f> uv) {
+  const auto &[layout, given, fit, repeat, low, high] = how;
+  const int axis = std::clamp(given, 0, 2);
   const auto share = [&](float value, int of) {
     const float length = high[of] - low[of];
     return length > 0.0f ? (value - low[of]) / length : 0.5f;
   };
-  // Seen from the end of an axis, upright: to the right, and down.
-  const auto thrown = [&](const Vector3f &at, int from, bool back) {
+  const size_t count = std::min(at.size(), uv.size());
+  if (layout == Layout::Flat || layout == Layout::Box) {
+    int from = axis;
+    bool back = false;
+    if (layout == Layout::Box) {
+      normal.toEigen().cwiseAbs().maxCoeff(&from);
+      back = normal[from] < 0.0f;
+    }
+    // Seen from the end of an axis, upright: to the right, and down.
     const int right = from == 0 ? 2 : 0, down = from == 1 ? 2 : 1;
     const bool mirrored = from == 0 ? !back : from == 2 && back;
     const bool upwards = from == 1 ? back : true;
-    if (fit) {
-      const float u = share(at[right], right), v = share(at[down], down);
-      return Eigen::Vector2f(mirrored ? 1.0f - u : u, upwards ? 1.0f - v : v);
+    for (size_t k = 0; k < count; ++k) {
+      const PhVector3f &place = at[k];
+      float u = mirrored ? -place[right] : place[right],
+            v = upwards ? -place[down] : place[down];
+      if (fit) {
+        u = share(place[right], right);
+        v = share(place[down], down);
+        u = mirrored ? 1.0f - u : u;
+        v = upwards ? 1.0f - v : v;
+      }
+      uv[k] = PhVector2f(u * repeat.x(), v * repeat.y());
     }
-    return Eigen::Vector2f(mirrored ? -at[right] : at[right],
-                           upwards ? -at[down] : at[down]);
-  };
+    return;
+  }
+
+  const int side = (axis + 1) % 3, other = (axis + 2) % 3;
+  constexpr float turn = 2.0f * std::numbers::pi_v<float>;
+  const float wide =
+      std::max(high[side] - low[side], high[other] - low[other]) * 0.5f;
+  const Vector3f middle = (low.toEigen() + high.toEigen()) * 0.5f;
+  // All of a picture's edge is in a pole: each face has its part.
+  std::vector<char> isPole(count, 0);
+  std::optional<float> before;
+  float sum = 0.0f;
+  int many = 0;
+  for (size_t k = 0; k < count; ++k) {
+    const Vector3f off = at[k].toEigen() - middle;
+    const float radius = std::hypot(off[side], off[other]);
+    isPole[k] = radius <= wide * 1e-4f;
+    float u = std::atan2(off[other], off[side]) / turn + 0.5f;
+    if (!isPole[k]) {
+      // Across the seam it goes on.
+      if (before)
+        u -= std::round(u - *before);
+      else
+        before = u;
+      sum += u;
+      ++many;
+    }
+    uv[k] = PhVector2f(u, layout == Layout::Cylinder
+                              ? 1.0f - share(at[k][axis], axis)
+                              : std::atan2(radius, off[axis]) / (turn * 0.5f));
+  }
+  const float scaleU = fit ? 1.0f : turn * wide;
+  const float scaleV = fit                          ? 1.0f
+                       : layout == Layout::Cylinder ? high[axis] - low[axis]
+                                                    : turn * 0.5f * wide;
+  for (size_t k = 0; k < count; ++k) {
+    const float u = !isPole[k] ? uv[k].x()
+                    : many > 0 ? sum / float(many)
+                               : 0.5f;
+    uv[k] =
+        PhVector2f(u * scaleU * repeat.x(), uv[k].y() * scaleV * repeat.y());
+  }
+}
+
+Mesh layOut(const Mesh &mesh, Layout layout, int axis, bool fit,
+            const PhVector2f &repeat) {
+  if (!isSurface(mesh))
+    return mesh;
+  Soup soup = soupOf(*mesh);
+  const Laying how{.layout = layout,
+                   .axis = axis,
+                   .fit = fit,
+                   .repeat = repeat,
+                   .low = mesh->localBounds().min,
+                   .high = mesh->localBounds().max};
 
   std::vector<Vertex> vertices;
   std::vector<uint32_t> indices;
   indices.reserve(soup.indices.size());
   // One for each place in the picture that a vertex has.
   std::unordered_map<uint64_t, std::vector<uint32_t>> made;
-  const auto put = [&](uint32_t v, const Eigen::Vector2f &uv) {
+  const auto put = [&](uint32_t v, const PhVector2f &uv) {
     Vertex vertex = soup.vertices[v];
-    vertex.texCoord = PhVector2f(uv.x() * repeat.x(), uv.y() * repeat.y());
+    vertex.texCoord = uv;
     auto &others = made[v];
-    for (const uint32_t other : others)
-      if (std::abs(vertices[other].texCoord.x() - vertex.texCoord.x()) <
-              1e-5f &&
-          std::abs(vertices[other].texCoord.y() - vertex.texCoord.y()) < 1e-5f)
-        return other;
+    for (const uint32_t known : others)
+      if (std::abs(vertices[known].texCoord.x() - uv.x()) < 1e-5f &&
+          std::abs(vertices[known].texCoord.y() - uv.y()) < 1e-5f)
+        return known;
     others.push_back(static_cast<uint32_t>(vertices.size()));
     vertices.push_back(vertex);
     return others.back();
   };
 
   const float winding = windingOf(soup);
-  const int side = (axis + 1) % 3, other = (axis + 2) % 3;
-  const float turn = 2.0f * std::numbers::pi_v<float>;
-  const float wide =
-      std::max(high[side] - low[side], high[other] - low[other]) * 0.5f;
   for (size_t i = 0; i + 2 < soup.indices.size(); i += 3) {
-    std::array<Vector3f, 3> at;
+    std::array<PhVector3f, 3> at;
     for (size_t k = 0; k < 3; ++k)
-      at[k] = soup.vertices[soup.indices[i + k]].position.toEigen();
-    std::array<Eigen::Vector2f, 3> uv;
-    if (layout == Layout::Flat || layout == Layout::Box) {
-      int from = axis;
-      bool back = false;
-      if (layout == Layout::Box) {
-        const Vector3f normal = (at[1] - at[0]).cross(at[2] - at[0]) * winding;
-        normal.cwiseAbs().maxCoeff(&from);
-        back = normal[from] < 0.0f;
-      }
-      for (size_t k = 0; k < 3; ++k)
-        uv[k] = thrown(at[k], from, back);
-    } else {
-      std::array<bool, 3> isPole{};
-      std::optional<float> before;
-      for (size_t k = 0; k < 3; ++k) {
-        const Vector3f off = at[k] - middle;
-        const float radius = std::hypot(off[side], off[other]);
-        isPole[k] = radius <= wide * 1e-4f;
-        float u = std::atan2(off[other], off[side]) / turn + 0.5f;
-        // Across the seam it goes on.
-        if (!isPole[k]) {
-          if (before)
-            u -= std::round(u - *before);
-          else
-            before = u;
-        }
-        const float up = off[axis];
-        const float v = layout == Layout::Cylinder
-                            ? 1.0f - share(at[k][axis], axis)
-                            : std::atan2(radius, up) / (turn * 0.5f);
-        uv[k] = {u, v};
-      }
-      // All of a picture's edge is in a pole: each triangle has its part.
-      float sum = 0.0f;
-      int many = 0;
-      for (size_t k = 0; k < 3; ++k)
-        if (!isPole[k]) {
-          sum += uv[k].x();
-          ++many;
-        }
-      for (size_t k = 0; k < 3; ++k) {
-        if (isPole[k])
-          uv[k].x() = many > 0 ? sum / float(many) : 0.5f;
-        if (!fit) {
-          uv[k].x() *= turn * wide;
-          uv[k].y() *= layout == Layout::Cylinder ? high[axis] - low[axis]
-                                                  : turn * 0.5f * wide;
-        }
-      }
-    }
+      at[k] = soup.vertices[soup.indices[i + k]].position;
+    const Vector3f normal =
+        (at[1] - at[0]).toEigen().cross((at[2] - at[0]).toEigen()) * winding;
+    std::array<PhVector2f, 3> uv;
+    layFace(how, at, PhVector3f(normal), uv);
     for (size_t k = 0; k < 3; ++k)
       indices.push_back(put(soup.indices[i + k], uv[k]));
   }

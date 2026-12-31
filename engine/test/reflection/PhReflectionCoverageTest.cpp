@@ -39,6 +39,16 @@ const std::set<std::string> kEnumsWithoutValues = {};
 // Members made unreachable by an identical later registration.
 const std::set<std::string> kShadowedMembers = {};
 
+// Properties named as one of a base type is. Both are saved under that name,
+// the base's last, so what the type itself had is lost.
+const std::set<std::string> kPropertiesNamedAsABases = {
+    "DrawPlotNode::position",
+    "ScriptResource::sourcePath",
+    "SignalMixdownNode::width",
+    "SignalSpatializeNode::width",
+    "SurfaceMaterial3dResource::transparent",
+};
+
 // std::format has no range support here, so entries are joined by hand.
 std::string join(const std::vector<std::string> &items) {
   std::string text;
@@ -254,6 +264,24 @@ TEST(ReflectionCoverage, NoDuplicateMemberNames) {
 
   std::set<std::string> found(duplicates.begin(), duplicates.end());
   expectMatchesKnownGaps(found, kShadowedMembers, "shadowed members");
+}
+
+// A node called its own size "width", as the box of every node has one: it was
+// saved as that, and did nothing.
+TEST(ReflectionCoverage, NoPropertyIsNamedAsOneOfABase) {
+  std::set<std::string> found;
+  for (const PhTypeInfo *type : sortedTypes()) {
+    for (const PhTypeInfo *base : type->lineage()) {
+      if (base == type)
+        continue;
+      for (const PhPropertyInfo &own : type->properties())
+        for (const PhPropertyInfo &other : base->properties())
+          if (own.name() == other.name())
+            found.insert(std::format("{}::{}", type->name(), own.name()));
+    }
+  }
+  expectMatchesKnownGaps(found, kPropertiesNamedAsABases,
+                         "properties named as one of a base");
 }
 
 // A class or enum with no module sits at the root, where bindings cannot place

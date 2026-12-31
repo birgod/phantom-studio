@@ -13,8 +13,9 @@
 #include <vector>
 
 PhGeometryGraphResource::PhGeometryGraphResource()
-    : PhCompiledGraphResource(
-          {.drop = PhSolidSurface3d::dropShader, .isShader = hasSolid}) {}
+    : PhCompiledGraphResource({.drop = PhSolidSurface3d::dropShader,
+                               .isShader = hasSolid,
+                               .asShader = asShader}) {}
 
 PhGeometryGraphResource::~PhGeometryGraphResource() = default;
 
@@ -45,6 +46,45 @@ bool PhGeometryGraphResource::hasGeometry(const PhArchive &model) {
 }
 bool PhGeometryGraphResource::startsFromMesh(const PhArchive &model) {
   return hasNode(model, "GeometryMeshNode");
+}
+
+PhArchive PhGeometryGraphResource::asShader(const PhArchive &model) {
+  if (hasSolid(model) || !hasNode(model, "GeometrySolidNode"))
+    return model;
+  // The pin of one that something is wired into.
+  const auto pinOf = [&](const PhArchive &node) -> const PhArchive * {
+    const PhArchive *ports = node.find("ports"),
+                    *wires = model.find("connections");
+    if (node.value("__type", "") != "GeometrySolidNode" || !ports ||
+        !ports->isArray() || !wires || !wires->isArray())
+      return nullptr;
+    for (const PhArchive &port : ports->elements())
+      if (port.value("name", "") == "distance" &&
+          std::ranges::any_of(wires->elements(), [&](const PhArchive &wire) {
+            return wire.value("toPortId", "") == port.value("id", "");
+          }))
+        return &port;
+    return nullptr;
+  };
+  PhArchive nodes = PhArchive::array();
+  bool isThere = false;
+  for (const PhArchive &node : nodesOf(model).elements()) {
+    const PhArchive *pin = isThere ? nullptr : pinOf(node);
+    if (!pin) {
+      nodes.push(node);
+      continue;
+    }
+    // In its place, by its id: what is wrong is said there.
+    PhArchive ports = PhArchive::array();
+    ports.push(*pin);
+    nodes.push(PhArchive::object({{"__type", "ShaderSolidOutputNode"},
+                                  {"id", node.value("id", "")},
+                                  {"ports", ports}}));
+    isThere = true;
+  }
+  PhArchive shader = model;
+  shader["nodes"] = std::move(nodes);
+  return shader;
 }
 
 PhVariant PhGeometryGraphResource::declared() const {

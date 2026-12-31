@@ -2,19 +2,27 @@
 
 #include "core/PhDiagnostic.hpp"
 #include "core/PhGeometry.hpp"
+#include "core/PhRef.hpp"
 #include "graph/run/PhGraphParts.hpp"
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 class PhMesh3d;
+class PhResource;
+struct PhDistanceField;
+struct PhGeometrySolidBox;
+struct PhSplineShape3d;
 
 // Works out what a geometry graph comes to, on nodes of its own: the graph may
 // be open meanwhile. It begins at the end and asks back from there, so what
@@ -34,6 +42,11 @@ public:
     std::map<std::string, PhVariant> values;
     // What a Mesh Input gives; not to change while this goes on.
     Mesh mesh;
+    // What a Spline Input gives.
+    std::shared_ptr<const PhSplineShape3d> spline;
+    // What a Solid to Mesh goes by: the graph's solid, measured where the last
+    // Result::solid says.
+    std::shared_ptr<const PhDistanceField> solid;
     double time = 0.0;
     // The id of the node to show, rather than what the graph comes to.
     std::string show;
@@ -63,9 +76,15 @@ public:
     std::map<std::string, Report> nodes;
     // Which of them the geometry is of.
     std::string shown;
-    // Another moment may give another one; so may another mesh.
+    // Another moment may give another one; so may another mesh or spline.
     bool usesTime = false;
     bool readsMesh = false;
+    bool readsSpline = false;
+    // Where the graph's solid has to be measured for it; null when it has no
+    // need of that.
+    std::shared_ptr<const PhGeometrySolidBox> solid;
+    // What it read of the project, and which version of it.
+    std::vector<std::pair<PhRef<PhResource>, uint64_t>> resources;
     bool isStopped = false;
   };
 

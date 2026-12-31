@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhMesh3d.hpp"
+#include "math/PhAABB.hpp"
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
@@ -58,6 +59,22 @@ PH_API Mesh shade(const Mesh &mesh, float creaseDegrees, Facing facing,
 PH_API Mesh move(const Mesh &mesh,
                  const std::function<PhVector3f(const PhVector3f &)> &to);
 
+enum class DeformKind : uint8_t { Twist, Bend, Taper };
+struct PH_API Deform {
+  DeformKind kind = DeformKind::Twist;
+  int axis = 1;           // through the origin
+  float angle = 90.0f;    // degrees, one end against the other
+  float direction = 0.0f; // degrees about the axis: which way it bends
+  float width = 0.5f;     // of a taper's far end
+  // Where along the box it begins and ends, 0 to 1. What is before stays, what
+  // is after goes along.
+  float from = 0.0f;
+  float to = 1.0f;
+};
+// Where each place goes, for move(). Empty when the box is flat along the axis.
+PH_API std::function<PhVector3f(const PhVector3f &)>
+deforming(const Deform &how, const PhAABB &bounds);
+
 // Every point along the way the surface faces there, as far as `height` says
 // for its vertex; for several in one place, the mean.
 PH_API Mesh
@@ -73,8 +90,10 @@ PH_API std::vector<PhMesh3d::Vertex> verticesOf(const PhMesh3d &mesh);
 PH_API Mesh partWay(const Mesh &from, const Mesh &to,
                     std::span<const float> shares);
 
-// How bright a picture is at a texture coordinate, between its pixels; outside
-// of 0 to 1 it is repeated.
+// What a picture has at a texture coordinate, between its pixels, as it is
+// kept; outside of 0 to 1 it is repeated.
+PH_API PhColor colorAt(const PhImage &picture, const PhVector2f &uv);
+// How bright that is.
 PH_API float brightness(const PhImage &picture, const PhVector2f &uv);
 
 // ── Metaballs ────────────────────────────────────────────────────────────────

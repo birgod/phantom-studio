@@ -24,8 +24,6 @@
 
 namespace {
 
-constexpr float kRadians = std::numbers::pi_v<float> / 180.0f;
-
 std::vector<PhMeshModifierComponent3d *> modifiersOf(const PhNode3d &node) {
   auto all = node.getComponents<PhMeshModifierComponent3d>();
   std::erase_if(all, [](const auto *each) { return !each->isEnabled(); });
@@ -337,73 +335,25 @@ void PhMeshDeformComponent3d::setTo(float share) {
 
 PhMeshModifierComponent3d::Mesh
 PhMeshDeformComponent3d::modify(const Mesh &mesh) {
-  const int along = static_cast<int>(_axis);
-  // The other two, so that a turn about the axis is the same way for each.
-  const int side = (along + 1) % 3, other = (along + 2) % 3;
-  const PhAABB &bounds = mesh->localBounds();
-  const float low = bounds.min[along];
-  const float height = bounds.max[along] - low;
-  if (height <= 0.0f) {
+  const auto to = PhMeshModify::deforming(
+      {.kind = static_cast<PhMeshModify::DeformKind>(_kind),
+       .axis = static_cast<int>(_axis),
+       .angle = _angle,
+       .direction = _direction,
+       .width = _width,
+       .from = _from,
+       .to = _to},
+      mesh->localBounds());
+  if (!to) {
     report(PhDiagnostic::info(
         "The mesh is flat along that axis: there is nothing to do."));
     return mesh;
   }
-  const float start = low + height * std::min(_from, _to);
-  const float length = std::max(height * std::abs(_to - _from), 1e-6f);
-  const float angle = _angle * kRadians;
-
-  Mesh made;
-  switch (_kind) {
-  case PhMeshDeformKind::Twist:
-    made = PhMeshModify::move(mesh, [&](const PhVector3f &at) {
-      const float turn =
-          angle * std::clamp((at[along] - start) / length, 0.0f, 1.0f);
-      const float c = std::cos(turn), s = std::sin(turn);
-      PhVector3f out = at;
-      out[side] = at[side] * c - at[other] * s;
-      out[other] = at[side] * s + at[other] * c;
-      return out;
-    });
-    break;
-  case PhMeshDeformKind::Taper:
-    made = PhMeshModify::move(mesh, [&](const PhVector3f &at) {
-      const float width = std::lerp(
-          1.0f, _width, std::clamp((at[along] - start) / length, 0.0f, 1.0f));
-      PhVector3f out = at;
-      out[side] *= width;
-      out[other] *= width;
-      return out;
-    });
-    break;
-  case PhMeshDeformKind::Bend: {
-    if (std::abs(angle) < 1e-5f) {
-      made = mesh;
-      break;
-    }
-    // The axis goes round a circle this large, straight before and after.
-    const float circle = length / angle;
-    const float c = std::cos(_direction * kRadians),
-                s = std::sin(_direction * kRadians);
-    made = PhMeshModify::move(mesh, [&](const PhVector3f &at) {
-      const float towards = at[side] * c + at[other] * s;
-      const float across = at[other] * c - at[side] * s;
-      const float up = at[along] - start;
-      const float within = std::clamp(up, 0.0f, length);
-      const float turn = within / circle;
-      const float rest = up - within;
-      const float from = circle - towards;
-      const float bent = circle - from * std::cos(turn) + rest * std::sin(turn);
-      PhVector3f out;
-      out[along] = start + from * std::sin(turn) + rest * std::cos(turn);
-      out[side] = bent * c - across * s;
-      out[other] = bent * s + across * c;
-      return out;
-    });
-    break;
-  }
-  }
   report(PhDiagnostic::ok("Done."));
-  return made;
+  // A bend by nothing is the mesh as it was, to the bit.
+  if (_kind == PhMeshDeformKind::Bend && _angle == 0.0f)
+    return mesh;
+  return PhMeshModify::move(mesh, to);
 }
 
 // ── Displace ─────────────────────────────────────────────────────────────────

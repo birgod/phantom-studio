@@ -73,6 +73,9 @@ protected:
     // Whether there is a shader to make of a model; there always is without it.
     // Of one that has none nothing is wrong, and program() is null.
     bool (*isShader)(const PhArchive &model) = nullptr;
+    // What a model is to the compiler, where that is not the model itself.
+    // isShader() is asked of this one.
+    PhArchive (*asShader)(const PhArchive &model) = nullptr;
   };
   explicit PhCompiledGraphResource(const Drawing &drawing);
 

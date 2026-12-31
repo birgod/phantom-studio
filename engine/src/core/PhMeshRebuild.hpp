@@ -117,6 +117,16 @@ PH_API Mesh surfaceOf(const std::function<double(const PhVector3f &)> &solid,
                       float *used = nullptr);
 
 enum class Layout : uint8_t { Flat, Box, Cylinder, Sphere };
+struct PH_API Laying {
+  Layout layout = Layout::Box;
+  int axis = 1;
+  bool fit = true; // else once a unit
+  PhVector2f repeat{1.0f, 1.0f};
+  PhVector3f low, high; // the box of what it is laid on
+};
+// Where on a picture the corners of one face are, which faces `normal`'s way.
+PH_API void layFace(const Laying &how, std::span<const PhVector3f> at,
+                    const PhVector3f &normal, std::span<PhVector2f> uv);
 // Texture coordinates anew: thrown on along an axis (0 is X), from all six
 // sides, or rolled around it. The picture lies once over the whole mesh, or,
 // unless `fit`, once a unit; `repeat` is how many times that.

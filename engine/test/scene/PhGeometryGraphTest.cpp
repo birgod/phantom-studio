@@ -1,5 +1,6 @@
 #include <PhEngine.hpp>
 #include <core/PhGeometryModify.hpp>
+#include <core/PhImage.hpp>
 #include <core/PhMesh3d.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhShowClock.hpp>
@@ -9,22 +10,31 @@
 #include <graph/PhGraphConnection.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhGroupNode.hpp>
+#include <graph/nodes/geometry/PhGeometryAssetNodes.hpp>
+#include <graph/nodes/geometry/PhGeometryFlowNodes.hpp>
+#include <graph/nodes/geometry/PhGeometryLineNodes.hpp>
+#include <graph/nodes/geometry/PhGeometryMeshNodes.hpp>
 #include <graph/nodes/geometry/PhGeometryNodes.hpp>
 #include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <graph/nodes/graph/PhGraphOutputNode.hpp>
+#include <graph/run/PhGraphParts.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/graph/PhGeometryGraphResource.hpp>
+#include <resource/graph/PhShaderFunctionResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhGeometryGraphComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhSplineComponent3d.hpp>
+#include "PhGraphAssetsTest.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <iostream>
 #include <map>
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
 #include <thread>
@@ -440,6 +450,284 @@ TEST(PhGeometryGraph, GoesThroughGroups) {
   EXPECT_TRUE(higher.usesTime);
 }
 
+TEST(PhGeometryGraph, EachNodeWorksAsItComes) {
+  size_t count = 0;
+  for (PhTypeInfo *type : PhTypeRegistry::allTypes()) {
+    if (!type || type->isAbstract() || type->constructors().empty() ||
+        !PhTypeRegistry::isDerivedFrom(type->name(), "GeometryNode"))
+      continue;
+    Shape shape;
+    const auto node =
+        std::static_pointer_cast<PhGeometryNode>(type->create().objectRef());
+    ASSERT_TRUE(node) << type->name();
+    if (std::dynamic_pointer_cast<PhGeometryOutputNode>(node) ||
+        std::dynamic_pointer_cast<PhGeometryRepeatEndNode>(node) ||
+        std::dynamic_pointer_cast<PhGeometrySolidNode>(node))
+      continue; // no good by themselves
+    const PhGraphPort *made = node->findOutput("geometry");
+    if (!made)
+      continue;
+    ++count;
+    SCOPED_TRACE(type->name());
+    shape.graph.addNode(node);
+    auto &box = shape.add<PhGeometryShapeNode>();
+    auto &output = shape.add<PhGeometryOutputNode>();
+    for (const PhGraphPort *input : node->inputs())
+      if (input->dataType() == "geometry")
+        shape.wire(box, *node, input->name());
+    shape.wire(*node, output);
+    const auto result = shape.make();
+    EXPECT_TRUE(result.geometry) << result.status.message;
+    EXPECT_NE(result.status.severity, PhSeverity::Error)
+        << result.status.message;
+    if (result.geometry)
+      for (const PhVector3f &at : result.geometry->positions())
+        ASSERT_TRUE(at.toEigen().allFinite());
+    // As it was saved, it is the same.
+    const auto again = shape.make();
+    EXPECT_EQ(Shape::madeIn(again), 0u);
+  }
+  EXPECT_GT(count, 25u);
+}
+
+TEST(PhGeometryGraph, WhatANodeIsSetToIsWhatItMakes) {
+  // A size that was lost on the way to the maker made these do nothing.
+  Shape shape;
+  auto &box = shape.add<PhGeometryShapeNode>();
+  auto &bevel = shape.add<PhGeometryBevelNode>();
+  auto &output = shape.add<PhGeometryOutputNode>();
+  shape.wire(box, bevel);
+  shape.wire(bevel, output);
+  auto result = shape.make();
+  ASSERT_TRUE(result.geometry);
+  EXPECT_EQ(result.geometry->faceCount(), 26u); // 6, 12 edges and 8 corners
+  bevel.setSize(0.2f);
+  result = shape.make();
+  float least = 1.0f;
+  for (const PhVector3f &at : result.geometry->positions())
+    least = std::min(least, std::abs(at.x()));
+  EXPECT_NEAR(least, 0.3f, 1e-4f);
+
+  Shape other;
+  auto &rod = other.add<PhGeometryShapeNode>();
+  auto &taper = other.add<PhGeometryDeformNode>();
+  auto &end = other.add<PhGeometryOutputNode>();
+  taper.setKind(PhGeometryDeform::Taper);
+  taper.setEndWidth(0.25f);
+  other.wire(rod, taper);
+  other.wire(taper, end);
+  result = other.make();
+  ASSERT_TRUE(result.geometry);
+  for (const PhVector3f &at : result.geometry->positions())
+    EXPECT_NEAR(std::abs(at.x()), at.y() > 0.0f ? 0.125f : 0.5f, 1e-4f);
+}
+
+TEST(PhGeometryGraph, TheSidesOfLettersAreDrawnWithTheOneMaterial) {
+  Shape shape;
+  auto &text = shape.add<PhGeometryTextNode>();
+  auto &output = shape.add<PhGeometryOutputNode>();
+  shape.wire(text, output);
+  const auto slots = [&] {
+    std::set<uint32_t> found;
+    const auto result = shape.make();
+    if (result.mesh)
+      for (const auto &range : result.mesh->subMeshes())
+        found.insert(range.materialSlotIndex);
+    return found;
+  };
+  EXPECT_EQ(slots(), std::set<uint32_t>{0});
+  text.setSideMaterial(1);
+  EXPECT_EQ(slots(), (std::set<uint32_t>{0, 1}));
+}
+
+TEST(PhGeometryGraph, ALineBecomesATube) {
+  Shape shape;
+  auto &curve = shape.add<PhGeometryCurveNode>();
+  auto &sweep = shape.add<PhGeometrySweepNode>();
+  auto &output = shape.add<PhGeometryOutputNode>();
+  curve.setPoints("0 0 0\n\n0, 2, 0, 3\n");
+  curve.setRound(false);
+  sweep.setRadius(0.5f);
+  sweep.setSides(16);
+  shape.wire(curve, sweep);
+  shape.wire(sweep, output);
+  const auto result = shape.make();
+  ASSERT_TRUE(result.mesh) << result.status.message;
+  EXPECT_NEAR(result.mesh->localBounds().max.y(), 2.0f, 1e-5f);
+  EXPECT_NEAR(result.mesh->localBounds().max.x(), 1.5f, 1e-4f);
+  EXPECT_EQ(result.geometry->faceCount(), 18u);
+
+  curve.setPoints("0 0 0\n1 2\n");
+  const auto wrong = shape.make();
+  EXPECT_EQ(reportOf(wrong, curve).said.severity, PhSeverity::Error);
+  EXPECT_NE(reportOf(wrong, curve).said.message.find("Line 2"),
+            std::string::npos)
+      << reportOf(wrong, curve).said.message;
+}
+
+// ── Again and again ──────────────────────────────────────────────────────────
+
+TEST(PhGeometryGraph, RepeatsForEachPoint) {
+  Shape shape;
+  auto &points = shape.add<PhGeometryShapeNode>();
+  points.setShape(PhGeometryShape::Line);
+  auto &begin = shape.add<PhGeometryRepeatNode>();
+  begin.setEach(PhGeometryEach::Points);
+  auto &box = shape.add<PhGeometryShapeNode>();
+  auto &copy = shape.add<PhGeometryCopyNode>();
+  auto &extrude = shape.add<PhGeometryExtrudeNode>();
+  auto &distance = shape.add<PhGeometryNumberNode>();
+  auto &end = shape.add<PhGeometryRepeatEndNode>();
+  auto &output = shape.add<PhGeometryOutputNode>();
+  // The first is as high as a box, and each after it one more.
+  distance.setFormula("turn + 1");
+  extrude.setWhere("normal.y > 0.5");
+  ASSERT_TRUE(extrude.exposeProperty("distance"));
+  shape.wire(distance, extrude, "distance", "value");
+  shape.wire(points, begin);
+  shape.wire(begin, copy, "points");
+  shape.wire(box, extrude);
+  shape.wire(extrude, copy, "shape");
+  shape.wire(copy, end);
+  shape.wire(end, output);
+
+  const auto result = shape.make();
+  ASSERT_TRUE(result.geometry) << result.status.message;
+  EXPECT_EQ(result.status.severity, PhSeverity::Ok) << result.status.message;
+  const size_t count = reportOf(result, points).points;
+  ASSERT_GT(count, 1u);
+  EXPECT_EQ(result.geometry->copyCount(), count);
+  EXPECT_NEAR(result.mesh->localBounds().max.y(), 1.5f + float(count), 1e-4f)
+      << "the last is a metre up";
+
+  // None of it is made again when nothing changed.
+  EXPECT_EQ(Shape::madeIn(shape.make()), 0u);
+}
+
+TEST(PhGeometryGraph, RepeatsWhatTheLastTurnMade) {
+  Shape shape;
+  auto &box = shape.add<PhGeometryShapeNode>();
+  auto &begin = shape.add<PhGeometryRepeatNode>();
+  begin.setEach(PhGeometryEach::Times);
+  begin.setTimes(5);
+  auto &transform = shape.add<PhGeometryTransformNode>();
+  transform.setTranslation({0.0f, 1.0f, 0.0f});
+  auto &end = shape.add<PhGeometryRepeatEndNode>();
+  auto &output = shape.add<PhGeometryOutputNode>();
+  shape.wire(box, begin);
+  shape.wire(begin, transform);
+  shape.wire(transform, end);
+  shape.wire(end, output);
+  auto result = shape.make();
+  ASSERT_TRUE(result.mesh) << result.status.message;
+  EXPECT_NEAR(result.mesh->localBounds().max.y(), 5.5f, 1e-4f);
+  EXPECT_EQ(result.geometry->faceCount(), 6u);
+
+  // Within it, as after the first.
+  shape.request.show = transform.id();
+  EXPECT_NEAR(shape.make().mesh->localBounds().max.y(), 1.5f, 1e-4f);
+  shape.request.show.clear();
+
+  // None at all is what comes in.
+  begin.setTimes(0);
+  EXPECT_NEAR(shape.make().mesh->localBounds().max.y(), 0.5f, 1e-4f);
+}
+
+TEST(PhGeometryGraph, ARepeatMayBeInAnother) {
+  Shape shape;
+  auto &box = shape.add<PhGeometryShapeNode>();
+  auto &outer = shape.add<PhGeometryRepeatNode>();
+  auto &inner = shape.add<PhGeometryRepeatNode>();
+  outer.setEach(PhGeometryEach::Times);
+  outer.setTimes(3);
+  inner.setEach(PhGeometryEach::Times);
+  inner.setTimes(2);
+  auto &up = shape.add<PhGeometryTransformNode>();
+  up.setTranslation({0.0f, 1.0f, 0.0f});
+  auto &aside = shape.add<PhGeometryTransformNode>();
+  aside.setTranslation({1.0f, 0.0f, 0.0f});
+  auto &innerEnd = shape.add<PhGeometryRepeatEndNode>();
+  auto &outerEnd = shape.add<PhGeometryRepeatEndNode>();
+  auto &output = shape.add<PhGeometryOutputNode>();
+  shape.wire(box, outer);
+  shape.wire(outer, aside);
+  shape.wire(aside, inner);
+  shape.wire(inner, up);
+  shape.wire(up, innerEnd);
+  shape.wire(innerEnd, outerEnd);
+  shape.wire(outerEnd, output);
+  const auto result = shape.make();
+  ASSERT_TRUE(result.mesh) << result.status.message;
+  EXPECT_NEAR(result.mesh->localBounds().max.y(), 6.5f, 1e-4f);
+  EXPECT_NEAR(result.mesh->localBounds().max.x(), 3.5f, 1e-4f);
+}
+
+TEST(PhGeometryGraph, ARepeatSaysWhatItLacks) {
+  Shape shape;
+  auto &box = shape.add<PhGeometryShapeNode>();
+  auto &begin = shape.add<PhGeometryRepeatNode>();
+  auto &output = shape.add<PhGeometryOutputNode>();
+  shape.wire(box, begin);
+  shape.wire(begin, output);
+  auto result = shape.make();
+  EXPECT_TRUE(result.geometry);
+  EXPECT_EQ(result.status.severity, PhSeverity::Warning)
+      << result.status.message;
+
+  Shape other;
+  auto &alone = other.add<PhGeometryShapeNode>();
+  auto &end = other.add<PhGeometryRepeatEndNode>();
+  auto &out = other.add<PhGeometryOutputNode>();
+  other.wire(alone, end);
+  other.wire(end, out);
+  result = other.make();
+  EXPECT_EQ(reportOf(result, end).said.severity, PhSeverity::Error);
+}
+
+TEST(PhGeometryGraph, ASwitchMakesOnlyWhatItTakes) {
+  Shape shape;
+  shape.declare({"kind (number) = 1"});
+  auto &box = shape.add<PhGeometryShapeNode>();
+  auto &ball = shape.add<PhGeometryShapeNode>();
+  ball.setShape(PhGeometryShape::Sphere);
+  auto &which = shape.add<PhGeometrySwitchNode>();
+  which.setWhich("kind");
+  auto &output = shape.add<PhGeometryOutputNode>();
+  shape.wire(box, which);
+  shape.wire(ball, which);
+  shape.wire(which, output);
+  auto result = shape.make();
+  ASSERT_TRUE(result.geometry) << result.status.message;
+  EXPECT_GT(result.geometry->faceCount(), 6u);
+  EXPECT_FALSE(result.nodes.contains(box.id()));
+  shape.request.values["kind"] = PhVariant(0.0);
+  result = shape.make();
+  EXPECT_EQ(result.geometry->faceCount(), 6u);
+  EXPECT_FALSE(result.nodes.contains(ball.id()));
+  which.setWhich("nothing");
+  EXPECT_EQ(shape.make().status.severity, PhSeverity::Error);
+}
+
+// ── What it reads ────────────────────────────────────────────────────────────
+
+TEST(PhGeometryGraph, LettersArePieces) {
+  Shape shape;
+  auto &text = shape.add<PhGeometryTextNode>();
+  text.setText("HO H");
+  auto &output = shape.add<PhGeometryOutputNode>();
+  shape.wire(text, output);
+  const auto result = shape.make();
+  if (!result.geometry)
+    GTEST_SKIP() << result.status.message; // a machine without a font
+  const auto *pieces =
+      result.geometry->find<int32_t>(PhGeometryPart::Faces, "piece");
+  ASSERT_TRUE(pieces);
+  EXPECT_EQ(*std::ranges::max_element(*pieces), 2);
+  const PhAABB bounds = result.mesh->localBounds();
+  EXPECT_NEAR(bounds.max.z() - bounds.min.z(), 0.1f, 1e-4f);
+  EXPECT_NEAR(bounds.max.x(), -bounds.min.x(), 0.05f) << "in the middle";
+}
+
 TEST(PhGeometryGraph, AnAssetHasTheNodesAndWhatItDeclares) {
   for (const char *type :
        {"GeometryMeshNode", "GeometryShapeNode", "GeometryTransformNode",
@@ -585,6 +873,38 @@ TEST(PhGeometryGraphComponent, ChangesTheMeshThereIs) {
   EXPECT_NEAR(placed.settled()->localBounds().max.x(), 3.0f, 1e-5f);
 }
 
+TEST(PhGeometryGraphComponent, FollowsTheSplineOfItsNode) {
+  Shape shape;
+  auto &spline = shape.add<PhGeometrySplineNode>();
+  auto &sweep = shape.add<PhGeometrySweepNode>();
+  sweep.setRadius(0.1f);
+  auto &output = shape.add<PhGeometryOutputNode>();
+  shape.wire(spline, sweep);
+  shape.wire(sweep, output);
+
+  Placed placed;
+  placed.show(shape);
+  placed.settled();
+  EXPECT_FALSE(placed.component->status().message.empty())
+      << "it says that there is none";
+
+  placed.node->addComponent(std::make_shared<PhSplineComponent3d>());
+  PhNode3d *last = nullptr;
+  for (int i = 0; i < 3; ++i) {
+    last = placed.node->createChild("Point");
+    last->transform().setPosition({0.0f, 0.0f, static_cast<float>(i)});
+    last->addComponent(std::make_shared<PhSplinePointComponent3d>());
+  }
+  auto drawn = placed.settled();
+  ASSERT_TRUE(drawn);
+  EXPECT_NEAR(drawn->localBounds().max.z(), 2.0f, 1e-3f);
+  last->transform().setPosition({0.0f, 0.0f, 5.0f});
+  EXPECT_NEAR(placed.settled()->localBounds().max.z(), 5.0f, 1e-3f);
+  // Where the node itself is makes no difference.
+  placed.node->transform().setPosition({9.0f, 0.0f, 0.0f});
+  EXPECT_NEAR(placed.settled()->localBounds().max.x(), 0.1f, 1e-3f);
+}
+
 TEST(PhGeometryGraphComponent, NoFrameWaitsForIt) {
   // With the threads it is worked out on.
   PhEngine &engine = PhEngine::instance();
@@ -635,4 +955,59 @@ TEST(PhGeometryGraphComponent, NoFrameWaitsForIt) {
         << "it is of the last value";
   }
   engine.finalize();
+}
+
+// ── Parts of the project ─────────────────────────────────────────────────────
+
+class PhGeometryParts : public PhGraphAssetsTest {};
+
+TEST_F(PhGeometryParts, APartIsWhatIsInIt) {
+  // A column of what is given: a repeat in an asset of its own.
+  PhGraphScene part;
+  part.graph().setFamily(PhShaderFunctionResource::kFamily);
+  auto *in = add<PhGraphInputNode>(part);
+  in->setParameters({"from (geometry)", "rise (number) = 1"});
+  auto *begin = add<PhGeometryRepeatNode>(part);
+  begin->setEach(PhGeometryEach::Times);
+  begin->setTimes(3);
+  auto *up = add<PhGeometryTransformNode>(part);
+  ASSERT_TRUE(up->exposeProperty("translation"));
+  auto *by = add<PhGeometryNumberNode>(part);
+  by->setFormula("vec3(0, rise, 0)");
+  auto *end = add<PhGeometryRepeatEndNode>(part);
+  auto *out = add<PhGraphOutputNode>(part);
+  out->setResults({"to (geometry)"});
+  wire(part, in, "from", begin, "geometry");
+  wire(part, begin, "geometry", up, "geometry");
+  wire(part, by, "value", up, "translation");
+  wire(part, up, "geometry", end, "geometry");
+  wire(part, end, "geometry", out, "to");
+  auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
+  const std::string path = "assets://Column.asset";
+  ASSERT_TRUE(assets.createAsset("ShaderFunctionResource", path));
+  ASSERT_TRUE(
+      part.saveToFile(PhAssetServer::resolveSource(assets.assetByPath(path))));
+
+  PhGraphScene whole;
+  whole.graph().setFamily(PhGeometryGraphResource::kFamily);
+  auto *box = add<PhGeometryShapeNode>(whole);
+  auto *used = addPart(whole, path);
+  auto *output = add<PhGeometryOutputNode>(whole);
+  ASSERT_TRUE(eventually([&] { return used->findInput("from") != nullptr; }));
+  wire(whole, box, "geometry", used, "from");
+  wire(whole, used, "to", output, "geometry");
+
+  PhGeometryMaker maker;
+  PhGeometryMaker::Request request;
+  request.model = std::make_shared<PhInlinedGraph>(phInlineParts(
+      PhGraphArchive::saveGraph(whole.graph()), runServer().library()));
+  auto result = maker.make(request);
+  ASSERT_TRUE(result.mesh) << result.status.message;
+  EXPECT_NEAR(result.mesh->localBounds().max.y(), 3.5f, 1e-4f);
+
+  used->findInput("rise")->setValue(PhVariant(2.0));
+  request.model = std::make_shared<PhInlinedGraph>(phInlineParts(
+      PhGraphArchive::saveGraph(whole.graph()), runServer().library()));
+  result = maker.make(request);
+  EXPECT_NEAR(result.mesh->localBounds().max.y(), 6.5f, 1e-4f);
 }

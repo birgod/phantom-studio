@@ -1,5 +1,6 @@
 #include "core/PhGeometryModify.hpp"
 
+#include "core/PhGeometryParts.hpp"
 #include "core/PhMesh3d.hpp"
 #include "core/PhMeshParts.hpp"
 #include "math/PhQuaternion.hpp"
@@ -13,230 +14,11 @@
 #include <numeric>
 #include <optional>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 
+using namespace PhGeometryParts;
 using Eigen::Vector2f;
-using Eigen::Vector3f;
-using PhMeshParts::kNone;
-using Part = PhGeometryPart;
-using FaceKind = PhGeometry::FaceKind;
-using Values = PhGeometry::Values;
-
-namespace {
-
-constexpr float kRadians = std::numbers::pi_v<float> / 180.0f;
-
-// 0 to 1, the same for the same numbers everywhere.
-float randomOf(uint32_t seed, uint64_t index, uint32_t which) {
-  const uint64_t bits = PhMeshParts::mixed((uint64_t(seed) << 32 | which) *
-                                               0x9e3779b97f4a7c15ull ^
-                                           PhMeshParts::mixed(index + 1));
-  return float(bits >> 40) / float(1u << 24);
-}
-
-// ── Columns ──────────────────────────────────────────────────────────────────
-
-// The values of the places in `from`, in that order.
-PhGeometryColumn picked(const PhGeometryColumn &column,
-                        std::span<const uint32_t> from) {
-  return {column.name, std::make_shared<const Values>(std::visit(
-                           [&](const auto &all) -> Values {
-                             std::decay_t<decltype(all)> some;
-                             some.reserve(from.size());
-                             for (const uint32_t index : from)
-                               some.push_back(all[index]);
-                             return some;
-                           },
-                           *column.values))};
-}
-
-void pickColumns(PhGeometry &to, const PhGeometry &geometry, Part part,
-                 std::span<const uint32_t> from) {
-  for (const PhGeometryColumn &column : geometry.columns(part))
-    to.setColumn(part, picked(column, from));
-}
-
-// What a value nobody gave is.
-void fallbackOf(std::string_view name, float (&numbers)[4]) {
-  const float value = name == "color" || name == "size" ? 1.0f : 0.0f;
-  std::ranges::fill(numbers, value);
-}
-
-template <typename T> T fromNumbers(const float (&numbers)[4]) {
-  if constexpr (std::is_same_v<T, float>)
-    return numbers[0];
-  else if constexpr (std::is_same_v<T, int32_t>)
-    return static_cast<int32_t>(std::lround(numbers[0]));
-  else if constexpr (std::is_same_v<T, PhVector2f>)
-    return {numbers[0], numbers[1]};
-  else if constexpr (std::is_same_v<T, PhVector3f>)
-    return {numbers[0], numbers[1], numbers[2]};
-  else if constexpr (std::is_same_v<T, PhVector4f>)
-    return {numbers[0], numbers[1], numbers[2], numbers[3]};
-  else
-    return {};
-}
-
-// `read` gives the numbers of each of `count` places, or the text.
-template <typename Read, typename ReadText>
-Values made(const Values &like, size_t count, const Read &read,
-            const ReadText &text) {
-  return std::visit(
-      [&](const auto &all) -> Values {
-        using T = std::decay_t<decltype(all[0])>;
-        std::vector<T> values;
-        values.reserve(count);
-        for (size_t i = 0; i < count; ++i) {
-          if constexpr (std::is_same_v<T, std::string>) {
-            values.push_back(text(i));
-          } else {
-            float numbers[4];
-            read(i, numbers);
-            values.push_back(fromNumbers<T>(numbers));
-          }
-        }
-        return values;
-      },
-      like);
-}
-
-const std::string &textAt(const PhGeometryColumn &column, size_t index) {
-  static const std::string none;
-  const auto *all = std::get_if<std::vector<std::string>>(column.values.get());
-  return all ? (*all)[index] : none;
-}
-
-// ── Faces ────────────────────────────────────────────────────────────────────
-
-// Twice the area long, the way the face faces: Newell's sum, which any polygon
-// has.
-Vector3f facingSum(const PhGeometry &geometry, size_t face) {
-  const auto corners = geometry.cornersOf(face);
-  const auto at = geometry.positions();
-  Vector3f sum = Vector3f::Zero();
-  if (corners.empty())
-    return sum;
-  // About its first corner, for one far from the origin.
-  const Vector3f origin = at[corners[0]].toEigen();
-  for (size_t i = 1; i + 1 < corners.size(); ++i)
-    sum += (at[corners[i]].toEigen() - origin)
-               .cross(at[corners[i + 1]].toEigen() - origin);
-  return sum;
-}
-
-// The corners at each point, one after the other.
-struct Around {
-  std::vector<uint32_t> first; // by point, and the end
-  std::vector<uint32_t> corners;
-  std::vector<uint32_t> faceOf; // by corner
-
-  explicit Around(const PhGeometry &geometry) {
-    const auto points = geometry.corners();
-    first.assign(geometry.pointCount() + 1, 0);
-    for (const uint32_t point : points)
-      ++first[point + 1];
-    std::partial_sum(first.begin(), first.end(), first.begin());
-    corners.resize(points.size());
-    std::vector<uint32_t> next(first.begin(), first.end() - 1);
-    for (uint32_t c = 0; c < points.size(); ++c)
-      corners[next[points[c]]++] = c;
-    faceOf.resize(points.size());
-    for (size_t face = 0; face < geometry.faceCount(); ++face)
-      for (uint32_t c = geometry.starts()[face];
-           c < geometry.starts()[face + 1]; ++c)
-        faceOf[c] = static_cast<uint32_t>(face);
-  }
-  std::span<const uint32_t> at(size_t point) const {
-    return std::span(corners).subspan(first[point],
-                                      first[point + 1] - first[point]);
-  }
-};
-
-Vector3f normalized(const Vector3f &way, const Vector3f &otherwise) {
-  const float length = way.norm();
-  return length > 1e-20f ? Vector3f(way / length) : otherwise;
-}
-
-// The normal of every corner, where any of it says one.
-std::optional<std::vector<PhVector3f>> cornerNormals(const PhGeometry &geometry,
-                                                     bool flatOtherwise) {
-  if (const auto *own = geometry.find<PhVector3f>(Part::Corners, "normal"))
-    return *own;
-  const auto corners = geometry.corners();
-  std::vector<PhVector3f> normals(corners.size());
-  if (const auto *points = geometry.find<PhVector3f>(Part::Points, "normal")) {
-    for (size_t c = 0; c < corners.size(); ++c)
-      normals[c] = (*points)[corners[c]];
-    return normals;
-  }
-  if (!flatOtherwise)
-    return std::nullopt;
-  for (size_t face = 0; face < geometry.faceCount(); ++face) {
-    const PhVector3f normal(
-        normalized(facingSum(geometry, face), Vector3f::UnitY()));
-    for (uint32_t c = geometry.starts()[face]; c < geometry.starts()[face + 1];
-         ++c)
-      normals[c] = normal;
-  }
-  return normals;
-}
-
-// Without the points that `used` leaves out: no face has them any more.
-void dropPoints(PhGeometry &geometry, const std::vector<char> &used) {
-  std::vector<uint32_t> from, to(used.size(), kNone);
-  for (uint32_t point = 0; point < used.size(); ++point)
-    if (used[point]) {
-      to[point] = static_cast<uint32_t>(from.size());
-      from.push_back(point);
-    }
-  if (from.size() == used.size())
-    return;
-  std::vector<PhGeometryColumn> columns;
-  for (const PhGeometryColumn &column : geometry.columns(Part::Points))
-    columns.push_back(picked(column, from));
-  std::vector<PhVector3f> positions;
-  positions.reserve(from.size());
-  for (const uint32_t point : from)
-    positions.push_back(geometry.positions()[point]);
-  std::vector<uint32_t> corners(geometry.corners().begin(),
-                                geometry.corners().end());
-  for (uint32_t &corner : corners)
-    corner = to[corner];
-  geometry.setPositions(std::move(positions));
-  geometry.setFaces(std::move(corners),
-                    {geometry.starts().begin(), geometry.starts().end()},
-                    {geometry.faceKinds().begin(), geometry.faceKinds().end()});
-  for (PhGeometryColumn &column : columns)
-    geometry.setColumn(Part::Points, std::move(column));
-}
-
-// The faces in `from`, with what they and their corners have, on the points
-// there are.
-void pickFaces(PhGeometry &to, const PhGeometry &geometry,
-               std::span<const uint32_t> from) {
-  std::vector<uint32_t> corners, starts{0}, fromCorners;
-  std::vector<FaceKind> kinds;
-  for (const uint32_t face : from) {
-    for (uint32_t c = geometry.starts()[face]; c < geometry.starts()[face + 1];
-         ++c) {
-      fromCorners.push_back(c);
-      corners.push_back(geometry.corners()[c]);
-    }
-    starts.push_back(static_cast<uint32_t>(corners.size()));
-    kinds.push_back(geometry.faceKind(face));
-  }
-  to.setFaces(std::move(corners), std::move(starts), std::move(kinds));
-  // Those that stayed as many have the columns of before.
-  for (const Part part : {Part::Corners, Part::Faces}) {
-    const auto old = to.columns(part);
-    for (const PhGeometryColumn &column : old)
-      to.removeColumn(part, column.name);
-  }
-  pickColumns(to, geometry, Part::Corners, fromCorners);
-  pickColumns(to, geometry, Part::Faces, from);
-}
-
-} // namespace
 
 namespace PhGeometryModify {
 
@@ -540,7 +322,10 @@ Geometry fromMesh(const PhMesh3d &mesh, bool joinFlat) {
 
 // ── To a mesh ────────────────────────────────────────────────────────────────
 
-std::shared_ptr<PhMesh3d> toMesh(const Geometry &geometry, bool *cutShort) {
+std::shared_ptr<PhMesh3d> toMesh(const Geometry &geometry, bool *cutShort,
+                                 std::vector<uint32_t> *points) {
+  if (points)
+    points->clear();
   auto mesh = std::make_shared<PhMesh3d>();
   const Geometry whole = written(geometry, cutShort);
   const PhGeometry &from = *whole;
@@ -592,6 +377,8 @@ std::shared_ptr<PhMesh3d> toMesh(const Geometry &geometry, bool *cutShort) {
     next.push_back(first);
     first = static_cast<uint32_t>(vertices.size());
     vertices.push_back(vertex);
+    if (points)
+      points->push_back(corners[c]);
     return first;
   };
 
@@ -815,19 +602,7 @@ Geometry transform(const Geometry &geometry, const PhMatrix4f &by) {
   if (volume >= 0.0f)
     return made;
   // A mirror image goes round the other way.
-  std::vector<uint32_t> order(geometry->cornerCount()), corners;
-  std::iota(order.begin(), order.end(), 0u);
-  for (size_t face = 0; face < geometry->faceCount(); ++face)
-    if (geometry->faceKind(face) == FaceKind::Polygon)
-      std::reverse(order.begin() + geometry->starts()[face],
-                   order.begin() + geometry->starts()[face + 1]);
-  for (const uint32_t c : order)
-    corners.push_back(geometry->corners()[c]);
-  const PhGeometry before = *made;
-  made->setFaces(std::move(corners),
-                 {geometry->starts().begin(), geometry->starts().end()},
-                 {geometry->faceKinds().begin(), geometry->faceKinds().end()});
-  pickColumns(*made, before, Part::Corners, order);
+  turnFaces(*made, std::vector<char>(geometry->faceCount(), 1), false);
   return made;
 }
 
@@ -956,7 +731,7 @@ Geometry merge(std::span<const Geometry> given) {
       };
       made->setColumn(
           part, like->name,
-          ::made(
+          PhGeometryParts::made(
               *like->values, firsts.back(),
               [&](size_t index, float (&numbers)[4]) {
                 const size_t place = locate(index);
@@ -1170,7 +945,7 @@ Geometry scatter(const Geometry &given, const Scatter &how) {
     };
     made->setColumn(
         Part::Points, column.name,
-        ::made(
+        PhGeometryParts::made(
             *column.values, count,
             [&](size_t i, float (&numbers)[4]) {
               std::ranges::fill(numbers, 0.0f);
@@ -1196,7 +971,51 @@ Geometry scatter(const Geometry &given, const Scatter &how) {
     facing[i] = PhVector3f(normalized(sum, Vector3f::UnitY()));
   }
   made->setColumn(Part::Points, "normal", std::move(facing));
-  return made;
+  return how.spacing > 0.0f ? apart(made, how.spacing, how.seed) : made;
+}
+
+Geometry apart(const Geometry &geometry, float spacing, uint32_t seed) {
+  const size_t count = geometry->pointCount();
+  if (!(spacing > 0.0f) || count < 2)
+    return geometry;
+  // In no order they lie in: what is kept first would show.
+  std::vector<uint32_t> order(count);
+  std::iota(order.begin(), order.end(), 0u);
+  std::vector<float> luck(count);
+  for (uint32_t i = 0; i < count; ++i)
+    luck[i] = randomOf(seed, i, 5);
+  std::ranges::stable_sort(order, {}, [&](uint32_t i) { return luck[i]; });
+  struct Hash {
+    size_t operator()(const std::array<int64_t, 3> &cell) const {
+      return static_cast<size_t>(cell[0] * 73856093 ^ cell[1] * 19349663 ^
+                                 cell[2] * 83492791);
+    }
+  };
+  std::unordered_map<std::array<int64_t, 3>, std::vector<uint32_t>, Hash> cells;
+  std::vector<char> stays(count, 0);
+  for (const uint32_t i : order) {
+    const Vector3f at = geometry->positions()[i].toEigen();
+    if (!at.allFinite())
+      continue;
+    std::array<int64_t, 3> cell;
+    for (int axis = 0; axis < 3; ++axis)
+      cell[axis] =
+          static_cast<int64_t>(std::floor(double(at[axis]) / double(spacing)));
+    bool isFree = true;
+    for (int n = 0; n < 27 && isFree; ++n) {
+      const auto found = cells.find(
+          {cell[0] + n % 3 - 1, cell[1] + n / 3 % 3 - 1, cell[2] + n / 9 - 1});
+      if (found != cells.end())
+        isFree = std::ranges::none_of(found->second, [&](uint32_t other) {
+          return (geometry->positions()[other].toEigen() - at).norm() < spacing;
+        });
+    }
+    if (!isFree)
+      continue;
+    stays[i] = 1;
+    cells[cell].push_back(i);
+  }
+  return keep(geometry, Part::Points, stays);
 }
 
 Geometry copyTo(const Geometry &points, const Geometry &shape,

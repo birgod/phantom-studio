@@ -708,7 +708,9 @@ void PhCompiledGraphResource::build() {
         place = impl->place;
         name = impl->name;
       }
-      const PhArchive &model = whole->model;
+      const PhArchive model = impl->drawing.asShader
+                                  ? impl->drawing.asShader(whole->model)
+                                  : whole->model;
       const auto &origins = whole->origins;
       Impl::Outcome outcome;
       try {

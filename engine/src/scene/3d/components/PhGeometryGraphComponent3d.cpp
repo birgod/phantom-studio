@@ -4,9 +4,15 @@
 #include "core/PhMesh3d.hpp"
 #include "core/PhShowClock.hpp"
 #include "graph/PhGeometryMaker.hpp"
+#include "graph/nodes/geometry/PhGeometryNode.hpp"
+#include "math/PhSplinePath3d.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhDistanceField.hpp"
+#include "render/PhSolidFieldBaker.hpp"
+#include "render/PhSolidSurface3d.hpp"
 #include "resource/graph/PhGeometryGraphResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhSplineComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <chrono>
@@ -34,12 +40,72 @@ struct PhGeometryGraphComponent3d::Impl {
   // What was asked for last.
   PhGeometryMaker::Model asked;
   Mesh askedMesh;
+  std::shared_ptr<const PhSplineShape3d> spline; // of its node, as it was
   double askedTime = 0.0;
   // What came of it.
   Mesh made;
   bool wasMade = false;
   bool usesTime = false;
   bool readsMesh = false;
+  bool readsSpline = false;
+  std::vector<std::pair<PhRef<PhResource>, uint64_t>> resources; // it read
+
+  // The graph's solid, where something is made of it.
+  struct Solid {
+    PhSolidSurface3d surface;
+    PhSolidFieldBaker baker;
+    std::shared_ptr<const PhShaderGraphProgram>
+        program; // it was last seen with
+  };
+  std::unique_ptr<Solid> solid;
+  std::shared_ptr<const PhGeometrySolidBox> box; // to measure it in
+  std::shared_ptr<const PhDistanceField> field;  // as it was measured
+
+  // There may be another one than was measured last.
+  bool isSolidLive() const {
+    if (!box || !solid)
+      return false;
+    const auto given = solid->surface.inputs.given();
+    return solid->baker.isBusy() || given->isLive() ||
+           given->program() != solid->program;
+  }
+  // Something of it is still to come.
+  bool isSolidPending() const {
+    return box && graph &&
+           (!solid || solid->baker.isBusy() ||
+            solid->surface.inputs.given()->program() != solid->program ||
+            !graph->waitBuilt(std::chrono::milliseconds(0)));
+  }
+  // Whether it is another than before.
+  bool measure(double time) {
+    if (!box || !graph)
+      return false;
+    if (!solid)
+      solid = std::make_unique<Solid>();
+    solid->surface.inputs.setGraph(graph.shared());
+    solid->surface.inputs.setValues(values);
+    solid->surface.place.size = box->size;
+    const auto given = solid->surface.inputs.given();
+    given->updateTextures();
+    solid->program = given->program();
+    auto now =
+        solid->baker.of(solid->surface, {1.0f, 1.0f, 1.0f}, time, box->cells);
+    if (now == field)
+      return false;
+    field = std::move(now);
+    return true;
+  }
+  // What a last result asked to have measured. Whether that is another.
+  bool want(const std::shared_ptr<const PhGeometrySolidBox> &other) {
+    if (box && other ? *box == *other : box == other)
+      return false;
+    box = other;
+    if (!box) {
+      solid.reset();
+      field.reset();
+    }
+    return true;
+  }
   std::map<std::string, PhGeometryMaker::Report> nodes;
   std::string shown;
 
@@ -66,6 +132,7 @@ void PhGeometryGraphComponent3d::setGraph(
   _impl->graph = std::move(graph);
   _impl->made.reset();
   _impl->wasMade = false;
+  _impl->want(nullptr);
   _impl->isOther = true;
   startAgain();
   notifyPropertyChanged("graph");
@@ -120,11 +187,12 @@ const std::string &PhGeometryGraphComponent3d::shownNode() const {
 
 bool PhGeometryGraphComponent3d::isWorking() const {
   return _impl->isOther || _impl->run.isPending() ||
-         _impl->asked != _impl->model();
+         _impl->asked != _impl->model() || _impl->isSolidPending();
 }
 
 bool PhGeometryGraphComponent3d::hasLiveContent() const {
-  return _impl->graph && (_impl->usesTime || isWorking());
+  return _impl->graph &&
+         (_impl->usesTime || isWorking() || _impl->isSolidLive());
 }
 
 bool PhGeometryGraphComponent3d::takesMesh() const {
@@ -140,6 +208,24 @@ bool PhGeometryGraphComponent3d::lookAround() {
   }
   if (impl.usesTime && contentTime() != impl.askedTime)
     impl.isOther = true;
+  for (const auto &[resource, version] : impl.resources)
+    if (resource && resource->version() != version)
+      impl.isOther = true;
+  if (impl.measure(contentTime()))
+    impl.isOther = true;
+  // Until it is known, as if it read it.
+  if (impl.readsSpline || !impl.wasMade) {
+    const auto *spline = PhSplineComponent3d::on(node());
+    std::shared_ptr<const PhSplineShape3d> shape;
+    if (spline)
+      shape = std::make_shared<PhSplineShape3d>(
+          spline->shape(PhMatrix4f::Identity()));
+    if (shape ? !impl.spline || !(*shape == *impl.spline)
+              : impl.spline != nullptr) {
+      impl.spline = std::move(shape);
+      impl.isOther = true;
+    }
+  }
   return impl.isOther || impl.run.isPending();
 }
 
@@ -154,36 +240,66 @@ PhGeometryGraphComponent3d::modify(const Mesh &mesh) {
                                          : "Choose the geometry graph."));
     return mesh;
   }
-  if (impl.isOther || (takesMesh() && mesh != impl.askedMesh)) {
-    impl.isOther = false;
-    impl.asked = model;
-    impl.askedMesh = mesh;
-    impl.askedTime = contentTime();
-    const auto values = impl.values.getAs<Values>();
-    impl.run.ask({.model = model,
-                  .values = values ? *values : Values{},
-                  .mesh = mesh,
-                  .time = impl.askedTime,
-                  .show = impl.look,
-                  .showsPoints = impl.looks,
-                  .isStopped = {}});
-    if (PhShowClock::isDriven())
-      PhShowClock::waitUntil(
-          std::format("The geometry of {}", node() ? node()->name() : name()),
-          [&] { return !impl.run.isBusy(); });
-    else if (!impl.wasMade)
-      impl.run.wait(kFirstWait);
-  }
-  if (auto result = impl.run.take(); result && !result->isStopped) {
+  const bool isDriven = PhShowClock::isDriven();
+  // Twice in a movie, where the first says that a solid has to be measured.
+  for (int i = 0; i < 2; ++i) {
+    if (impl.isOther || (takesMesh() && mesh != impl.askedMesh)) {
+      impl.isOther = false;
+      impl.asked = model;
+      impl.askedMesh = mesh;
+      impl.askedTime = contentTime();
+      const auto values = impl.values.getAs<Values>();
+      impl.run.ask({.model = model,
+                    .values = values ? *values : Values{},
+                    .mesh = mesh,
+                    .spline = impl.spline,
+                    .solid = impl.field,
+                    .time = impl.askedTime,
+                    .show = impl.look,
+                    .showsPoints = impl.looks,
+                    .isStopped = {}});
+      if (isDriven)
+        PhShowClock::waitUntil(
+            std::format("The geometry of {}", node() ? node()->name() : name()),
+            [&] { return !impl.run.isBusy(); });
+      else if (!impl.wasMade)
+        impl.run.wait(kFirstWait);
+    }
+    auto result = impl.run.take();
+    if (!result || result->isStopped)
+      break;
     impl.usesTime = result->usesTime;
     impl.readsMesh = result->readsMesh;
+    impl.readsSpline = result->readsSpline;
+    impl.resources = std::move(result->resources);
     impl.wasMade = true;
     impl.nodes = std::move(result->nodes);
     impl.shown = std::move(result->shown);
-    // One that could not be made leaves the one there was.
-    if (result->mesh)
+    // One that could not be made leaves the one there was; nor is there
+    // anything yet of a solid that is still to be measured.
+    if (result->mesh && !(result->solid && !impl.field && impl.made))
       impl.made = result->mesh;
     report(std::move(result->status));
+    if (impl.want(result->solid)) {
+      if (isDriven)
+        PhShowClock::waitUntil(
+            std::format("The solid of {}", node() ? node()->name() : name()),
+            [&] {
+              return impl.graph->waitBuilt(std::chrono::milliseconds(0));
+            });
+      // Otherwise the next step measures it (lookAround).
+      impl.isOther = !isDriven || impl.measure(contentTime());
+    }
+    if (result->solid && !impl.field && !impl.isSolidPending() &&
+        !impl.isOther) {
+      const PhDiagnostic why = impl.graph->status();
+      report(why.severity >= PhSeverity::Warning
+                 ? why
+                 : PhDiagnostic::error("The solid cannot be measured: that "
+                                       "needs a graphics card."));
+    }
+    if (!isDriven || !impl.isOther)
+      break;
   }
   return impl.made ? impl.made : mesh;
 }
@@ -192,6 +308,7 @@ void PhGeometryGraphComponent3d::onUnload() {
   _impl->made.reset();
   _impl->askedMesh.reset();
   _impl->asked.reset();
+  _impl->want(nullptr);
   _impl->wasMade = false;
   _impl->isOther = true;
   PhMeshModifierComponent3d::onUnload();

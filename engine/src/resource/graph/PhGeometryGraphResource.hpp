@@ -31,6 +31,9 @@ public:
   static bool hasSolid(const PhArchive &model);
   // Whether it is one that comes to a geometry.
   static bool hasGeometry(const PhArchive &model);
+  // What of it is made into a shader: where it has no Solid Output, what is
+  // wired into a Solid to Mesh is measured by the shader of one.
+  static PhArchive asShader(const PhArchive &model);
   // Whether that is made of the mesh of the node it is used on.
   static bool startsFromMesh(const PhArchive &model);
   // What its Graph Input declares, for whoever makes the geometry, as
