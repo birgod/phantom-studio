@@ -63,8 +63,10 @@ public:
   }
 
 private:
+  // Of the callbacks, for who only asks that. It comes first, beside what the
+  // sender goes to for each change.
+  std::atomic<size_t> _count{0};
   std::atomic<ConnectionId> _nextConnectionId{1};
   mutable std::mutex _mutex;
   std::unordered_map<ConnectionId, Callback> _callbacks;
-  std::atomic<size_t> _count{0}; // of those, for who only asks that
 };

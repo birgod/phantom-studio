@@ -26,26 +26,28 @@ public:
   using Matrix3 = PhMatrix3<Scalar>;
 
 private:
+  // What is gone to of each of thousands that move comes first, close together.
   Vector3 _position;
   Quaternion _rotation;
   Vector3 _scale;
-
-  // Cache
-  mutable Matrix4 _matrix;
-  mutable Matrix4 _inverseMatrix;
+  // Of what is kept below.
   mutable bool _matrixDirty = true;
   mutable bool _inverseMatrixDirty = true;
   // Dirty wherever its parent's is: what moves says so once to all below it,
   // and not again until one of them was asked.
-  mutable Matrix4 _worldMatrix;
   mutable bool _worldMatrixDirty = true;
 
   // Parent-child hierarchy
   PhTransform *_parent = nullptr;
   std::vector<PhTransform *> _children;
 
+  mutable Matrix4 _worldMatrix;
+
   // Callbacks
   std::function<void()> _onChanged;
+
+  mutable Matrix4 _matrix;
+  mutable Matrix4 _inverseMatrix;
 
   void markDirty() {
     _matrixDirty = true;
@@ -67,7 +69,8 @@ private:
 
   const Matrix4 &world() const {
     if (_worldMatrixDirty) {
-      _worldMatrix = _parent ? _parent->world() * toMatrix() : toMatrix();
+      const Matrix4 own = _matrixDirty ? composed() : _matrix;
+      _worldMatrix = _parent ? _parent->world() * own : own;
       _worldMatrixDirty = false;
     }
     return _worldMatrix;
@@ -200,7 +203,8 @@ public:
 
   [[nodiscard]] const Matrix4 &toMatrix() const {
     if (_matrixDirty) {
-      updateMatrix();
+      _matrix = composed();
+      _matrixDirty = false;
     }
     return _matrix;
   }
@@ -371,22 +375,15 @@ public:
   }
 
 private:
-  void updateMatrix() const {
-    // T * R * S
-    Matrix4 T = Matrix4::Identity();
-    T(0, 3) = _position.x();
-    T(1, 3) = _position.y();
-    T(2, 3) = _position.z();
-
-    Matrix4 R = _rotation.toMatrix4();
-
-    Matrix4 S = Matrix4::Identity();
-    S(0, 0) = _scale.x();
-    S(1, 1) = _scale.y();
-    S(2, 2) = _scale.z();
-
-    _matrix = T * R * S;
-    _matrixDirty = false;
+  // T * R * S
+  Matrix4 composed() const {
+    Matrix4 matrix = _rotation.toMatrix4();
+    for (int column = 0; column < 3; ++column)
+      for (int row = 0; row < 3; ++row)
+        matrix(row, column) *= _scale[column];
+    for (int row = 0; row < 3; ++row)
+      matrix(row, 3) = _position[row];
+    return matrix;
   }
 
   void updateInverseMatrix() const {

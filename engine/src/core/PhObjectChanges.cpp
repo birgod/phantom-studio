@@ -40,9 +40,12 @@ uint64_t ask(Ring &all) {
 uint64_t put(Ring &all, uint64_t serial) {
   const uint64_t which = all.next.fetch_add(1);
   Slot &slot = all.slots[which % PhObjectChanges::kKept];
-  slot.is.store(0);
-  slot.serial.store(serial);
-  slot.is.store(which + 1);
+  // Thousands of times in every step: no more of an order than whoever reads
+  // it needs, to know a serial for the one of `is`.
+  slot.is.store(0, std::memory_order_relaxed);
+  std::atomic_thread_fence(std::memory_order_release);
+  slot.serial.store(serial, std::memory_order_relaxed);
+  slot.is.store(which + 1, std::memory_order_release);
   return which + 1;
 }
 
@@ -71,13 +74,15 @@ bool PhObjectChanges::since(uint64_t &after, std::vector<uint64_t> &serials) {
   for (uint64_t which = from; which < until; ++which) {
     const Slot &slot = all.slots[which % kKept];
     // Another thread may be about to write it.
-    for (int tries = 0; slot.is.load() < which + 1; ++tries) {
+    for (int tries = 0; slot.is.load(std::memory_order_acquire) < which + 1;
+         ++tries) {
       if (tries == 1000)
         return false;
       std::this_thread::yield();
     }
-    const uint64_t serial = slot.serial.load();
-    if (slot.is.load() != which + 1)
+    const uint64_t serial = slot.serial.load(std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_acquire);
+    if (slot.is.load(std::memory_order_relaxed) != which + 1)
       return false; // written over meanwhile
     serials.push_back(serial);
   }

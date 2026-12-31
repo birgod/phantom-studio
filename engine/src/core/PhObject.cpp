@@ -23,11 +23,12 @@ void *mostDerived(const PhObject *object) {
 
 struct PhObject::Impl {
   static inline std::atomic<uint64_t> made{0};
+  // Gone to for each change of thousands of objects, so close together.
   const uint64_t serial = made.fetch_add(1, std::memory_order_relaxed) + 1;
-  std::string name;
   std::atomic<uint64_t> revision{0};
   std::atomic<uint64_t> noted{0}; // PhObjectChanges::add
   PhSignal<PhPropertyChangeEvent> propertyChanged;
+  std::string name;
   // What a PhRef watches this object by. Shared with every reference, so it
   // outlives the object and reads null after it.
   std::shared_ptr<PhObjectCell> self;
