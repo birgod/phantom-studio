@@ -516,50 +516,87 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
         if (!phSampleLight(i, worldPos, light))
             continue;
 
-        float NdotL = phFalling(i, worldPos, N, light);
-        const float coatNdotL =
-            coatWeight > 0.0 ? phFalling(i, worldPos, coatN, light) : 0.0;
-        if (fromBehind)
-        {
-            const float back = phFalling(i, worldPos, -N, light);
-            if (back > 0.0)
-#ifdef PH_SURFACE_SUBSURFACE
-                behindLo += light.radiance * back *
-                            phThroughInside(i, worldPos, surface.scatterLengths,
-                                            surface.thickness);
-#else
-                behindLo += light.radiance *
-                            (back * phShadowBehind(i, worldPos, back, facet));
-#endif
-        }
+        const float3 falls =
+            phFallingOnAll(i, worldPos, N, coatN, coatWeight > 0.0, fromBehind, light);
+        const float NdotL = falls.x;
+        const float coatNdotL = falls.y;
+        const float back = falls.z;
         const float falling = max(NdotL, coatNdotL);
+#ifdef PH_SURFACE_SUBSURFACE
+        if (back > 0.0)
+            behindLo += light.radiance * back *
+                        phThroughInside(i, worldPos, surface.scatterLengths,
+                                        surface.thickness);
         if (falling <= 0.0)
             continue;
-
-        float shadow = phShadowFactor(i, worldPos, falling, facet);
-        if (shadow <= 0.0)
+#else
+        if (max(falling, back) <= 0.0)
+            continue;
+#endif
+        // Of a sheet it is the same on both sides, but for what the view shows.
+        float shadow =
+            phShadowBehind(i, worldPos, falling > 0.0 ? falling : back, facet);
+#ifndef PH_SURFACE_SUBSURFACE
+        behindLo += light.radiance * (back * shadow);
+#endif
+        shadow = min(shadow, phShadowSeen(i));
+        if (falling <= 0.0 || shadow <= 0.0)
             continue;
 
         float3 H = normalize(V + light.L);
         float VdotH = max(dot(V, H), 0.0);
 
+        // Of a surface light, how much each of what is there mirrors of what its
+        // points send: the coat, what is below it, that again of what goes back
+        // to where it came from, and the fuzz.
+        const bool isArea = phIsAreaLight(i);
+        float3 byCoat = (float3)0.0;
+        float3 byBelow = (float3)0.0;
+        float3 byBack = (float3)0.0;
+        float3 byFuzz = (float3)0.0;
+        if (isArea)
+        {
+            const PhAreaShape shape = phAreaOf(i, worldPos);
+            [loop] for (int k = 0; k < 4; ++k)
+            {
+                const bool isThere = k == 0   ? coatNdotL > 0.0
+                                     : k == 1 ? NdotL > 0.0
+                                     : k == 2 ? NdotL > 0.0 && retro > 0.0
+                                              : NdotL > 0.0 && fuzzy;
+                if (!isThere)
+                    continue;
+                PhAreaLobe lobe = fuzz;
+                const float3 eye = k == 2 ? across : V;
+                if (k < 3)
+                {
+                    const bool draws = k == 0 ? coatStretched : stretched;
+                    const float2 wide = k == 0 ? coatAlphas : alphas;
+                    lobe = phAreaLobe(k == 0 ? coatNdotV : NdotV,
+                                      draws    ? sqrt(sqrt(wide.x * wide.y))
+                                      : k == 0 ? coatRoughness
+                                               : specularRoughness);
+                    if (draws)
+                        lobe = phAreaStretched(lobe, wide, k == 0 ? coatN : N, eye,
+                                               k == 0 ? coatWays[0] : ways[0]);
+                }
+                const float3 shone =
+                    phAreaShone(i, shape, light.side, k == 0 ? coatN : N, eye, lobe);
+                if (k == 0)
+                    byCoat = shone * (coatF0 * coatSize.x + coatF90 * coatSize.y);
+                else if (k == 1)
+                    byBelow = shone;
+                else if (k == 2)
+                    byBack = shone;
+                else
+                    byFuzz = shone;
+            }
+        }
+
         if (coatNdotL > 0.0)
         {
             float3 shone;
-            if (phIsAreaLight(i))
-            {
-                PhAreaLobe coat = phAreaLobe(coatNdotV, coatRoughness);
-                if (coatStretched)
-                {
-                    coat = phAreaStretchedLobe(coatNdotV, coatAlphas, coatN, V,
-                                               coatWays[0]);
-                    coat.size = coatSize;
-                }
-                shone = light.shine *
-                        ((coatF0 * coat.size.x + coatF90 * coat.size.y) *
-                         phAreaShone(i, phAreaOf(i, worldPos), light.side,
-                                     coatN, V, coat));
-            }
+            if (isArea)
+                shone = light.shine * byCoat;
             else
             {
                 const float coatF = coatF0 + (coatF90 - coatF0) *
@@ -603,34 +640,16 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
                    (NdotL / PH_PI * shadow * lamp * underFuzz);
 #endif
 
-        if (phIsAreaLight(i))
+        if (isArea)
         {
-            const PhAreaShape shape = phAreaOf(i, worldPos);
-            PhAreaLobe lobe = phAreaLobe(NdotV, specularRoughness);
-            if (stretched)
-            {
-                lobe = phAreaStretchedLobe(NdotV, alphas, N, V, ways[0]);
-                lobe.size = size;
-            }
-            float3 shone = phAreaShone(i, shape, light.side, N, V, lobe);
-            if (retro > 0.0)
-            {
-                if (stretched)
-                {
-                    lobe = phAreaStretchedLobe(NdotV, alphas, N, across, ways[0]);
-                    lobe.size = size;
-                }
-                shone = lerp(shone, phAreaShone(i, shape, light.side, N, across, lobe), retro);
-            }
-            float3 mirrored = mirrors * shone * coatMirrored * coatAttenuation;
+            const float3 mirrored = mirrors * lerp(byBelow, byBack, retro) *
+                                    coatMirrored * coatAttenuation;
             Lo += (diffuse * light.radiance * (NdotL * coatAttenuation) +
                    mirrored * light.shine) *
                   (shadow * lamp);
             mirroredLo += mirrored * light.shine * (shadow * lamp);
             if (fuzzy)
-                fuzzLight += light.shine *
-                             (phAreaShone(i, shape, light.side, N, V, fuzz) *
-                              shadow * lamp);
+                fuzzLight += light.shine * (byFuzz * shadow * lamp);
             continue;
         }
 

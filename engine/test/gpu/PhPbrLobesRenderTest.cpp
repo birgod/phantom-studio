@@ -686,6 +686,65 @@ TEST_F(PhPbrLobesRender, MapsOfTheCoatAreAsTheirNumbers) {
   EXPECT_GT(numbers.side(8), look(coat(0.9f * seventh, 0.9f)).side(8) + 0.05f);
 }
 
+// One with nothing on top has a shader of its own, with fewer maps: the same
+// picture as that of all there may be, where there is next to nothing of it.
+TEST_F(PhPbrLobesRender, APlainOneIsAsOneWithNextToNothingOnTop) {
+  using Set = void (*)(PhPbrMaterial3dResource &, float);
+  const auto look = [](Set set, float weight) {
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    const PhColor way(0.5f + 0.5f * 0.2588f, 0.5f, 0.5f + 0.5f * 0.9659f, 1.0f);
+    material->setBaseColorMap(picture(PhColor(0.9f, 0.5f, 0.3f, 1.0f),
+                                      PhColor(0.3f, 0.6f, 0.9f, 1.0f)));
+    material->setNormalMap(picture(way, PhColor(0.5f, 0.5f, 1.0f, 1.0f)));
+    material->setMetalnessRoughnessMap(picture(
+        PhColor(0.0f, 0.5f, 1.0f, 1.0f), PhColor(0.0f, 0.8f, 0.2f, 1.0f)));
+    material->setBaseMetalness(1.0f);
+    material->setSpecularRoughness(0.8f);
+    material->setGeometryOcclusionMap(picture(PhColor(0.4f, 0.4f, 0.4f, 1.0f),
+                                              PhColor(1.0f, 1.0f, 1.0f, 1.0f)));
+    material->setEmissionColorMap(picture(PhColor(0.3f, 0.0f, 0.1f, 1.0f),
+                                          PhColor(0.0f, 0.3f, 0.1f, 1.0f)));
+    material->setEmissionColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    material->setEmissionLuminance(1.0f);
+    material->setCoatDarkening(1.0f);
+    material->setSubsurfaceColor(PhColor(0.1f, 0.9f, 0.1f, 1.0f));
+    if (set)
+      set(*material, weight);
+    Stage stage(ball(), std::move(material));
+    stage.surround(0.6f, 40, 0.2f);
+    stage.lamp(Type::Directional, {4.0f, 6.0f, 3.0f})->setCastShadows(true);
+    const auto area = stage.lamp(Type::Rectangle, {-3.0f, 5.0f, -2.0f});
+    area->setCastShadows(true);
+    area->setIntensity(3.0f);
+    return stage.render();
+  };
+  const Seen plain = look(nullptr, 0.0f);
+  if (!plain)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const std::pair<const char *, Set> layers[] = {
+      {"coat", [](auto &m, float v) { m.setCoatWeight(v); }},
+      {"film", [](auto &m, float v) { m.setThinFilmWeight(v); }},
+      {"fuzz", [](auto &m, float v) { m.setFuzzWeight(v); }},
+      {"brushing",
+       [](auto &m, float v) { m.setSpecularRoughnessAnisotropy(v); }},
+      {"retroreflection",
+       [](auto &m, float v) { m.setSpecularRetroreflection(v); }},
+      {"sheet", [](auto &m, float v) {
+         m.setGeometryThinWalled(true);
+         m.setSubsurfaceWeight(v);
+       }}};
+  for (const auto &[name, set] : layers) {
+    SCOPED_TRACE(name);
+    expectSame(look(set, 1e-5f), plain, 0, kSize);
+    // And all of it is not left out.
+    const Seen whole = look(set, 1.0f);
+    float most = 0.0f;
+    for (size_t i = 0; i < whole.pixels.size(); ++i)
+      most = std::max(most, std::abs(whole.pixels[i].g - plain.pixels[i].g));
+    EXPECT_GT(most, 0.03f);
+  }
+}
+
 // A coat fills what is uneven below it, unless it is uneven itself.
 TEST_F(PhPbrLobesRender, ACoatFacesItsOwnWay) {
   const auto look = [](std::shared_ptr<PhPbrMaterial3dResource> material) {

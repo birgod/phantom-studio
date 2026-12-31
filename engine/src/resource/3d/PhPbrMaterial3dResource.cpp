@@ -87,6 +87,10 @@ struct PbrSubsurfaceBlock {
 static_assert(sizeof(PbrSubsurfaceBlock) == 640,
               "PbrSubsurfaceBlock must be 640 bytes");
 
+// How many of the maps PH_SURFACE_PLAIN has, the first ones.
+constexpr uint32_t kPlainPbrMaps =
+    static_cast<uint32_t>(PhPbrMap::SpecularRoughnessAnisotropy);
+
 // What a draw reads, written by the setters on the engine's thread. ⚠️ A
 // setter that writes here calls publish(), or the change is never drawn.
 struct PbrMaterialParams {
@@ -160,6 +164,14 @@ struct PbrMaterialParams {
     return 0.5f + 0.5f * subsurfaceScatterAnisotropy;
   }
 
+  // Whether PH_SURFACE_PLAIN has all there is of it.
+  bool isPlain() const {
+    return coatWeight <= 0.0f && thinFilmWeight <= 0.0f && fuzzWeight <= 0.0f &&
+           specularRoughnessAnisotropy <= 0.0f &&
+           specularRetroreflection <= 0.0f &&
+           !(geometryThinWalled && subsurfaceWeight > 0.0f);
+  }
+
   // In PhPbrMap's order.
   std::array<const PhRef<PhTextureResource> *, kPhPbrMaps> maps() const {
     return {&baseColorMap,         &normalMap,
@@ -223,6 +235,8 @@ struct PhPbrMaterial3dResource::Impl : PbrMaterialParams {
   bool letsLightPass = false;
   // Or of what light goes into.
   bool scatters = false;
+  // Or of what has none of all that is on top or beside.
+  bool isPlain = false;
 };
 
 PhPbrMaterial3dResource::PhPbrMaterial3dResource()
@@ -902,19 +916,28 @@ void PhPbrMaterial3dResource::beginDraw() {
   _impl->scatters = !_impl->letsLightPass && drawn->subsurfaceWeight > 0.0f &&
                     !drawn->geometryThinWalled &&
                     !PhSurfaceMaterial3dResource::isTransparent();
+  _impl->isPlain =
+      !_impl->letsLightPass && !_impl->scatters && drawn->isPlain();
 }
 const char *PhPbrMaterial3dResource::fragmentShaderName() const {
   return _impl->letsLightPass ? "surface_pbr_transmission"
          : _impl->scatters    ? "surface_pbr_subsurface"
+         : _impl->isPlain     ? "surface_pbr_plain"
                               : "surface_pbr";
+}
+uint32_t PhPbrMaterial3dResource::environmentSamplerSlot() const {
+  return _impl->isPlain ? kPlainPbrMaps : static_cast<uint32_t>(kPhPbrMaps);
+}
+uint32_t PhPbrMaterial3dResource::fragmentSamplerCount() const {
+  return environmentSamplerSlot() + 5u;
 }
 
 void PhPbrMaterial3dResource::bindParameters(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
   const auto p = _impl->drawn.get();
   const auto maps = p->mapsOn(ctx.secondTexCoords != nullptr);
-  for (size_t i = 0; i < maps.size(); ++i)
-    bindTexture(cb, static_cast<uint32_t>(i), maps[i]);
+  for (uint32_t i = 0; i < environmentSamplerSlot(); ++i)
+    bindTexture(cb, i, maps[i]);
   const auto of = [&](PhPbrMap map) -> const auto & {
     return maps[static_cast<size_t>(map)];
   };

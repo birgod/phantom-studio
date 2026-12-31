@@ -196,7 +196,7 @@ struct PhAreaLobe
 {
     float4 bend;  // m11, m22, m13
     float2 lean;  // cosine and sine
-    // Undoes phAreaStretchedLobe's drawing out: a symmetrical matrix's xx, xy, yy.
+    // Undoes phAreaStretched's drawing out: a symmetrical matrix's xx, xy, yy.
     float3 stretch;
     float2 size;  // of all light, F0 * x + y
 };
@@ -245,15 +245,14 @@ PhAreaLobe phAreaLobe(float NdotV, float roughness)
     return lobe;
 }
 
-// Of a surface that is rougher along `along` than across it (the squares of its
-// roughnesses). The lobe is wider by as much, one of the roughness between the
-// two. Off by some hundredths of the peak away from it, and by more where it is
-// seen at a slant of over 70 degrees.
-PhAreaLobe phAreaStretchedLobe(float NdotV, float2 alpha, float3 normal,
-                               float3 toEye, float3 along)
+// The lobe of a surface that is rougher along `along` than across it, from that of
+// the roughness between the two: wider by as much. `alpha` is the squares of its
+// roughnesses. Off by some hundredths of the peak away from it, and by more where
+// it is seen at a slant of over 70 degrees.
+PhAreaLobe phAreaStretched(PhAreaLobe lobe, float2 alpha, float3 normal, float3 toEye,
+                           float3 along)
 {
     const float middle = sqrt(alpha.x * alpha.y);
-    PhAreaLobe lobe = phAreaLobe(NdotV, sqrt(middle));
     const float2 way = mul(phAreaFrame(normal, toEye), along).xy;
     const float2 less = middle / alpha;
     lobe.stretch = float3(way.x * way.x * less.x + way.y * way.y * less.y,

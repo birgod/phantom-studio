@@ -891,26 +891,36 @@ float phPastAllAlong(int i, float3 worldPos, float NdotL, float3 facet)
         return 1.0;
     const float2 turn = lightSpot(i).w > 0.0 ? phAnyTwo(worldPos) : (float2)0.0;
     const int count = phCascadesOf(i);
-    if (count == 0)
-        return any(abs(at.xy) > 1.0)
-                   ? 1.0
-                   : phPastParallel(i, at, float3(0.0, 0.0, 1.0), tile, NdotL, facet, turn);
-
-    // Near its edge a map goes over into the next one, and the last into light.
-    const int k = phCascadeAt(i, at.xy, 0.99);
-    if (k < 0)
+    int first = 0;
+    float next = 0.0; // the share of the map after that
+    if (count > 0)
+    {
+        // Near its edge a map goes over into the next one, and the last into light.
+        first = phCascadeAt(i, at.xy, 0.99);
+        if (first < 0)
+            return 1.0;
+        const float3 part = lightCascade(i, first);
+        const float2 off = abs(at.xy * part.z + part.xy);
+        next = saturate((max(off.x, off.y) - 0.89) * 10.0);
+    }
+    else if (any(abs(at.xy) > 1.0))
         return 1.0;
-    const float3 part = lightCascade(i, k);
-    const float2 off = abs(at.xy * part.z + part.xy);
-    const float next = saturate((max(off.x, off.y) - 0.89) * 10.0);
-    float lit = phPastParallel(i, at, part, phTileBeside(tile, k, 2), NdotL, facet, turn);
-    if (next > 0.0)
-        lit = lerp(lit,
-                   k + 1 < count ? phPastParallel(i, at, lightCascade(i, k + 1),
-                                                  phTileBeside(tile, k + 1, 2), NdotL,
-                                                  facet, turn)
-                                 : 1.0,
-                   next);
+
+    const bool isLast = first + 1 >= count;
+    const int maps = next > 0.0 && !isLast ? 2 : 1;
+    float lit = isLast ? next : 0.0;
+    [loop] for (int k = 0; k < maps; ++k)
+    {
+        float3 part = float3(0.0, 0.0, 1.0);
+        float3 place = tile;
+        if (count > 0)
+        {
+            part = lightCascade(i, first + k);
+            place = phTileBeside(tile, first + k, 2);
+        }
+        lit += (k == 0 ? 1.0 - next : next) *
+               phPastParallel(i, at, part, place, NdotL, facet, turn);
+    }
     return lit;
 }
 
@@ -919,8 +929,6 @@ float phPastThings(int i, float3 worldPos, float NdotL, float3 facet)
 {
     if (lightShadowTile(i).w < 0.5)
         return 1.0;
-    if (phIsAreaLight(i))
-        return phAreaShadow(i, phAreaOf(i, worldPos), worldPos, facet);
     if ((int)lightDirectionKind(i).w == PH_LIGHT_DIRECTIONAL)
         return phPastAllAlong(i, worldPos, NdotL, facet);
 
@@ -942,16 +950,19 @@ float phPastThings(int i, float3 worldPos, float NdotL, float3 facet)
     const float3 other = normalize(cross(way, aside));
     const float bulb = lightSpot(i).w;
     const int kind = (int)lightDirectionKind(i).w;
-    if (bulb > 0.0 && (kind == PH_LIGHT_POINT || kind == PH_LIGHT_SPOT))
+    const bool isBulb = bulb > 0.0 && (kind == PH_LIGHT_POINT || kind == PH_LIGHT_SPOT);
+    if (isBulb || phIsAreaLight(i))
     {
-        // A ball looks like a disk from everywhere.
-        PhAreaShape shape;
-        shape.middle = -way;
-        shape.across = aside * bulb;
-        shape.up = other * bulb;
-        shape.facing = normalize(way);
-        shape.round = true;
-        shape.bothWays = false;
+        PhAreaShape shape = phAreaOf(i, worldPos);
+        if (isBulb)
+        {
+            // A ball looks like a disk from everywhere.
+            shape.across = aside * bulb;
+            shape.up = other * bulb;
+            shape.facing = normalize(way);
+            shape.round = true;
+            shape.bothWays = false;
+        }
         return phAreaShadow(i, shape, worldPos, facet);
     }
 
@@ -980,16 +991,29 @@ float phPastThings(int i, float3 worldPos, float NdotL, float3 facet)
     return lit / 9.0;
 }
 
-// phShadowFactor's, `contact` what the view itself says is in the way.
-float phShadowBut(int i, float3 worldPos, float NdotL, float3 facet, float contact)
+// How dark shadows are to be.
+float phAsDark(float past)
+{
+    return shadowParams.y < 1.0 ? lerp(1.0, past, saturate(shadowParams.y)) : past;
+}
+
+// phShadowFactor on the side of a sheet that is not seen, where all that the view
+// knows of is the sheet.
+float phShadowBehind(int i, float3 worldPos, float NdotL, float3 facet)
 {
     if (shadowParams.y <= 0.0)
         return 1.0;
     float past = phPastThings(i, worldPos, NdotL, facet);
     if (past > 0.0)
         past *= phThroughAir(i, worldPos);
-    past = min(past, contact);
-    return shadowParams.y < 1.0 ? lerp(1.0, past, shadowParams.y) : past;
+    return phAsDark(past);
+}
+
+// What the view itself says is in the way of light `i` on the side that is seen:
+// no more than that gets there, whatever phShadowBehind says.
+float phShadowSeen(int i)
+{
+    return i == (int)shadowParams.z - 1 ? phAsDark(phContact) : 1.0;
 }
 
 // How much of light `i` reaches `worldPos`: 1 fully lit, 0 fully shadowed.
@@ -997,15 +1021,7 @@ float phShadowBut(int i, float3 worldPos, float NdotL, float3 facet, float conta
 // unconditionally. `facet` is phFacet's.
 float phShadowFactor(int i, float3 worldPos, float NdotL, float3 facet)
 {
-    return phShadowBut(i, worldPos, NdotL, facet,
-                       i == (int)shadowParams.z - 1 ? phContact : 1.0);
-}
-
-// Likewise on the side of a sheet that is not seen, where all that the view knows
-// of is the sheet.
-float phShadowBehind(int i, float3 worldPos, float NdotL, float3 facet)
-{
-    return phShadowBut(i, worldPos, NdotL, facet, 1.0);
+    return min(phShadowBehind(i, worldPos, NdotL, facet), phShadowSeen(i));
 }
 
 struct PhLightSample
@@ -1191,6 +1207,28 @@ float phFalling(int i, float3 worldPos, float3 N, PhLightSample light)
     if (light.spread <= 0.0)
         return 0.0;
     return phAreaOnto(phAreaOf(i, worldPos), light.side, N) / light.spread;
+}
+
+// phFalling on a surface facing along `N`, on one along `other` and on the far
+// side of the first; of the last two only what is asked for.
+float3 phFallingOnAll(int i, float3 worldPos, float3 N, float3 other, bool onOther,
+                      bool onFar, PhLightSample light)
+{
+    float3 all = (float3)0.0;
+    [loop] for (int k = 0; k < 3; ++k)
+    {
+        if (k == 1 ? !onOther : k == 2 && !onFar)
+            continue;
+        const float much =
+            phFalling(i, worldPos, k == 0 ? N : k == 1 ? other : -N, light);
+        if (k == 0)
+            all.x = much;
+        else if (k == 1)
+            all.y = much;
+        else
+            all.z = much;
+    }
+    return all;
 }
 
 // Of what each point of a surface light sends, how much a lobe mirrors.

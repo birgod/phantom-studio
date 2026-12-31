@@ -2,8 +2,12 @@
 //   PH_SURFACE_UNLIT  texture * colour, no lighting
 //   PH_SURFACE_LIT    Lambert + Blinn-Phong, direct light only
 //   PH_SURFACE_PBR    OpenPBR-leaning microfacet model
-// and PBR once more with PH_SURFACE_TRANSMISSION, for what is seen through, and
-// with PH_SURFACE_SUBSURFACE, for what light goes into.
+// and PBR once more with PH_SURFACE_TRANSMISSION, for what is seen through,
+// with PH_SURFACE_SUBSURFACE, for what light goes into, and with
+// PH_SURFACE_PLAIN, for all that has no coat, film, fuzz or brushing, sends no
+// light back to where it came from and is no thin sheet. Most have none of
+// those, and what a GPU has to be ready for costs it time even where it is not
+// gone into.
 //
 // The three share the vertex inputs, the texture-sampling helpers and (for the
 // lit ones) the scene light loop, so those are written once here rather than
@@ -17,8 +21,21 @@
 #define PH_SURFACE_SHADED 1
 // The shadow atlas, the cookie atlas and the view's occlusion are the last three
 // samplers each shaded variant declares, so where they land depends on how many maps come before
-// them. Lit has three, PBR has eleven plus the environment's two.
-#ifdef PH_SURFACE_PBR
+// them. Lit has three, PBR has eleven plus the environment's two, and a plain one
+// the first five of those: on Metal none may be declared that is not read.
+#ifdef PH_SURFACE_PLAIN
+#define PH_IRRADIANCE_TEX_REG t5
+#define PH_IRRADIANCE_SMP_REG s5
+#define PH_REFLECTION_TEX_REG t6
+#define PH_REFLECTION_SMP_REG s6
+#define PH_SHADOW_TEX_REG t7
+#define PH_SHADOW_SMP_REG s7
+#define PH_COOKIE_TEX_REG t8
+#define PH_COOKIE_SMP_REG s8
+#define PH_OCCLUSION_TEX_REG t9
+#define PH_OCCLUSION_SMP_REG s9
+#define PH_LIGHTS_REG t10
+#elif defined(PH_SURFACE_PBR)
 #define PH_IRRADIANCE_TEX_REG t11
 #define PH_IRRADIANCE_SMP_REG s11
 #define PH_REFLECTION_TEX_REG t12
@@ -96,6 +113,9 @@ Texture2D metalnessRoughnessMap : register(t3, space2);
 SamplerState metalnessRoughnessSmp : register(s3, space2);
 Texture2D geometryOcclusionMap : register(t4, space2);
 SamplerState geometryOcclusionSmp : register(s4, space2);
+#endif
+
+#if defined(PH_SURFACE_PBR) && !defined(PH_SURFACE_PLAIN)
 Texture2D anisotropyMap : register(t5, space2);
 SamplerState anisotropySmp : register(s5, space2);
 #ifdef PH_SURFACE_TRANSMISSION
@@ -276,7 +296,7 @@ float3 surfaceNormal(Input input)
     return ofSeenSide(input, N);
 }
 
-#ifdef PH_SURFACE_PBR
+#if defined(PH_SURFACE_PBR) && !defined(PH_SURFACE_PLAIN)
 // The coat's: the mesh's own without a map of its own, for it fills what is
 // uneven below it.
 float3 coatNormal(Input input)
@@ -422,6 +442,28 @@ float4 main(Input input, out uint covered : SV_Coverage) : SV_Target
     surface.specularWeight = specularParams.x;
     surface.specularIor = specularParams.y;
     surface.specularColor = specularColor.rgb;
+#ifdef PH_SURFACE_PLAIN
+    surface.coatWeight = 0.0;
+    surface.coatRoughness = 0.0;
+    surface.coatIor = 1.0;
+    surface.coatDarkening = 0.0;
+    surface.coatColor = (float3)1.0;
+    surface.coatNormal = N;
+    surface.coatAnisotropy = 0.0;
+    surface.coatTangent = float3(1.0, 0.0, 0.0);
+    surface.filmWeight = 0.0;
+    surface.filmThickness = 0.0;
+    surface.filmIor = 1.0;
+    surface.fuzzWeight = 0.0;
+    surface.fuzzColor = (float3)0.0;
+    surface.fuzzRoughness = 0.5;
+    surface.anisotropy = 0.0;
+    surface.tangent = float3(1.0, 0.0, 0.0);
+    surface.retroreflection = 0.0;
+    surface.thin = 0.0;
+    surface.thinColor = (float3)0.0;
+    surface.thinThrough = 0.0;
+#else
     surface.coatWeight = coatParams.x;
     surface.coatRoughness = coatParams.y;
     surface.coatIor = coatParams.z;
@@ -497,6 +539,7 @@ float4 main(Input input, out uint covered : SV_Coverage) : SV_Target
     // The veins of a leaf show from either side.
     surface.thinColor = thinColor.rgb * drawnColor * input.vertexColor.rgb;
     surface.thinThrough = filmParams.w;
+#endif
     surface.occlusion = occlusion;
     surface.normal = N;
     surface.emission = surfaceEmissive(input, emissionColor.rgb,

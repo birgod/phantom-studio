@@ -283,11 +283,12 @@ protected:
   // 11 material maps, the environment's 2, the two atlases and the view's
   // occlusion: as many as a stage may have. Of one that is seen through, what
   // is behind it is where the fuzz's two maps are; of one that scatters light,
-  // the light it gets is where the first is.
-  uint32_t fragmentSamplerCount() const override { return 16; }
+  // the light it gets is where the first is. A plain one has the first 5 maps
+  // alone.
+  uint32_t fragmentSamplerCount() const override;
   bool usesLighting() const override { return true; }
   bool usesEnvironment() const override { return true; }
-  uint32_t environmentSamplerSlot() const override { return 11; }
+  uint32_t environmentSamplerSlot() const override;
   // The simple view drops the microfacet model and the environment; what
   // survives is the base colour, the maps that describe it, and the lights.
   const char *simpleFragmentShaderName() const override {
