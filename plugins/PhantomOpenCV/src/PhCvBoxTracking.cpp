@@ -3,6 +3,7 @@
 #include <core/PhImage.hpp>
 
 #include <cmath>
+#include <cstdlib>
 #include <exception>
 #include <functional>
 #include <type_traits>
@@ -44,6 +45,25 @@ cv::Rect rectOf(const PhRectf &box) {
   return cv::Rect(x0, y0, x1 - x0, y1 - y0);
 }
 
+// While there is one, random numbers are drawn as in a process that has drawn
+// none; what is drawn after goes on from what was drawn before.
+class PhFreshDraws {
+  unsigned _next = static_cast<unsigned>(std::rand());
+  cv::RNG _rng = cv::theRNG();
+
+public:
+  PhFreshDraws() {
+    std::srand(1);
+    cv::theRNG() = cv::RNG();
+  }
+  ~PhFreshDraws() {
+    std::srand(_next);
+    cv::theRNG() = _rng;
+  }
+  PhFreshDraws(const PhFreshDraws &) = delete;
+  PhFreshDraws &operator=(const PhFreshDraws &) = delete;
+};
+
 // One of OpenCV's trackers: the current API (cv::Tracker, whole-pixel boxes,
 // a score from the networks) or the legacy one (cv::legacy::Tracker, boxes
 // below a pixel, no score, init and update that both say whether they could).
@@ -62,6 +82,9 @@ public:
 
   bool start(const PhImage &picture, const PhRectf &box,
              std::string &error) override {
+    // MIL draws what it looks at in the thing, and with some draws slides off
+    // it: started alike, it is to follow alike.
+    const PhFreshDraws draws;
     try {
       _tracker = _make();
       if (!_tracker) {

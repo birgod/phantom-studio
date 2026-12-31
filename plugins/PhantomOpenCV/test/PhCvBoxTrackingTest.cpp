@@ -61,8 +61,9 @@ struct Way {
   // Whether it says when the thing is gone (Nano stays sure).
   bool knowsLost = false;
   // The share of frames its box's centre has to be on the thing. MIL draws
-  // its features with C's rand(), which every thread of the process shares:
-  // it follows differently each run, and now and then slides off.
+  // its features with C's rand(), the same at each start; only where all
+  // threads share that (not on Windows) may another draw in between, and with
+  // 6 of 100 other draws it slides off.
   double steady = 1.0;
   // How fast the thing moves for it, a share of the full pace (up to 6.5
   // pixels a frame): MOSSE, MedianFlow and TLD lose it at the full pace.
@@ -80,9 +81,9 @@ std::vector<Way> ways() {
   // people clip, pip's slides off the person onto the pavement, ours stays.
   std::vector<Way> out{{"OpenCV CSRT", "csrt", {}, true, 0.5},
                        {"OpenCV KCF", "kcf", {}, false},
-                       // Alone in a process with rand() seeded as Python's,
-                       // MIL is Python's to the pixel; among other tests,
-                       // other threads draw from rand() too.
+                       // Alone in a process MIL is Python's to the pixel;
+                       // among other tests, other threads may draw from
+                       // rand() too.
                        {"OpenCV MIL", "mil", {}, false, 0.0, false, 0.9}};
   if (const auto vit = modelFile("object_tracking_vittrack_2023sep.onnx");
       !vit.empty())
@@ -211,6 +212,33 @@ TEST(PhCvBoxTracking, EachWayFollowsAThingThatMovesAndGrows) {
       EXPECT_GT(worst, 0.3f) << way.name;
     }
   }
+}
+
+// Whatever was drawn from rand() before; and it is not wound back for others.
+TEST(PhCvBoxTracking, StartedAlikeMilFollowsAlike) {
+  const auto followed = [](unsigned seed, int &drawnAfter) {
+    std::srand(seed);
+    std::string error;
+    PhBoxFollower follower(
+        phCreateCvBoxProvider()->createStep("OpenCV MIL", {}, error));
+    std::vector<PhRectf> boxes;
+    EXPECT_TRUE(follower.start(scene(thingAt(0)), thingAt(0), error)) << error;
+    drawnAfter = std::rand();
+    for (int t = 1; t <= 20; ++t) {
+      EXPECT_TRUE(follower.follow(scene(thingAt(t)), error)) << error;
+      boxes.push_back(follower.box());
+    }
+    return boxes;
+  };
+  int after[2] = {};
+  // With the draws after 73 it slid off the thing.
+  const auto one = followed(73, after[0]);
+  const auto other = followed(5, after[1]);
+  for (size_t i = 0; i < one.size(); ++i) {
+    EXPECT_EQ(one[i].x(), other[i].x()) << i;
+    EXPECT_EQ(one[i].y(), other[i].y()) << i;
+  }
+  EXPECT_NE(after[0], after[1]);
 }
 
 // A smooth grey picture with a speckled thing on it: spots at places of no
