@@ -7,6 +7,7 @@
 #include <algorithm>
 
 struct PhRigidBodyComponent3d::Impl {
+  uint64_t authored = 0;
   PhPhysicsBodyMotion motionType = PhPhysicsBodyMotion::Dynamic;
   float mass = 1.0f;
   PhVector3f linearVelocity{0.0f, 0.0f, 0.0f};
@@ -60,7 +61,23 @@ bool PhRigidBodyComponent3d::isPosedFromOutside() const {
 }
 
 void PhRigidBodyComponent3d::setPosedFromOutside(bool posed) {
+  if (_impl->posedFromOutside == posed)
+    return;
   _impl->posedFromOutside = posed;
+  ++_impl->authored;
+  noteChange();
+}
+
+uint64_t PhRigidBodyComponent3d::authoredRevision() const {
+  return _impl->authored;
+}
+
+void PhRigidBodyComponent3d::onPropertyChanged(std::string_view property,
+                                               std::string_view above) {
+  if (!above.empty() ||
+      (property != "linearVelocity" && property != "angularVelocity"))
+    ++_impl->authored;
+  PhComponent3d::onPropertyChanged(property, above);
 }
 
 PhPhysicsBodyMotion PhRigidBodyComponent3d::effectiveMotionType() const {

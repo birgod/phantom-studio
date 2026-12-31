@@ -1,4 +1,5 @@
 #include <PhEngine.hpp>
+#include <core/PhObjectChanges.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhRef.hpp>
 #include <resource/3d/PhCollisionShapeResource.hpp>
@@ -121,7 +122,7 @@ protected:
     PhNode3d *node = any();
     auto *body = any<PhRigidBodyComponent3d>();
     auto *collider = any<PhColliderComponent3d>();
-    switch (random(24)) {
+    switch (random(28)) {
     case 0:
       put();
       break;
@@ -223,6 +224,30 @@ protected:
       else if (!random(4))
         node->addComponent(std::make_shared<PhPhysicsWorldComponent3d>());
       break;
+    case 24: // as physics does it, by the hundred
+      for (PhNode3d *one : all())
+        if (auto *falls = one->getComponent<PhRigidBodyComponent3d>()) {
+          one->transform().setPositionAndRotation(
+              anywhere(), PhQuaternionf(PhVector3f::UnitY(), somewhere()));
+          falls->setLinearVelocity(anywhere());
+          falls->setAngularVelocity(anywhere());
+        }
+      break;
+    case 25:
+      if (body)
+        body->setForceMask(static_cast<uint32_t>(random(2)));
+      break;
+    case 26:
+      if (body) {
+        body->setFluidModel(random(2) ? PhPhysicsFluidModel::Drag
+                                      : PhPhysicsFluidModel::Disabled);
+        body->setFluidDensity(static_cast<float>(random(3)));
+      }
+      break;
+    case 27: // more than anyone keeps
+      for (size_t i = 0; i <= PhObjectChanges::kKept; ++i)
+        PhObjectChanges::add(0);
+      break;
     }
   }
 
@@ -323,6 +348,42 @@ TEST_F(PhPhysicsReaderTest, OnlyWhatMovesIsNoOtherStructure) {
   EXPECT_NE(PhPhysicsReader3d().read(scene, *world)->structure,
             reader.read(scene, *world)->structure);
   EXPECT_EQ(scene.buildPhysicsSnapshot(world.get()).structure, 0u);
+}
+
+TEST_F(PhPhysicsReaderTest, WhatIsInSettingsIsAnotherStructure) {
+  PhPhysicsReader3d reader;
+  PhNode3d *node = scene.createNode("Falls");
+  auto body = std::make_shared<PhRigidBodyComponent3d>();
+  node->addComponent(body);
+  auto collider = std::make_shared<PhColliderComponent3d>();
+  collider->setMaterial(materials[0]);
+  node->addComponent(collider);
+  uint64_t before = reader.read(scene, *world)->structure;
+  const auto isOther = [&] {
+    const auto &kept = *reader.read(scene, *world);
+    expectSame(kept, scene.buildPhysicsSnapshot(world.get()));
+    return std::exchange(before, kept.structure) != kept.structure;
+  };
+  for (int again = 0; again < 2; ++again) {
+    std::vector<std::shared_ptr<PhPhysicsSettingsResource>> settings;
+    for (int i = 0; i < 4; ++i)
+      settings.push_back(std::make_shared<PhPhysicsSettingsResource>());
+    body->setSettings(settings[0]);
+    EXPECT_TRUE(isOther());
+    collider->setSettings(settings[1]);
+    EXPECT_TRUE(isOther());
+    materials[0]->setSettings(settings[2]);
+    EXPECT_TRUE(isOther());
+    world->setSettings(settings[3]);
+    EXPECT_TRUE(isOther());
+    for (const auto &one : settings) {
+      EXPECT_FALSE(isOther());
+      one->setName(one->name() + "another");
+      EXPECT_TRUE(isOther());
+    }
+    node->transform().setPosition(anywhere());
+    EXPECT_FALSE(isOther());
+  }
 }
 
 TEST_F(PhPhysicsReaderTest, AnotherIdIsTold) {

@@ -1,5 +1,6 @@
 #include "scene/3d/PhPhysicsReader3d.hpp"
 
+#include "core/PhObjectChanges.hpp"
 #include "core/PhObjectRegistry.hpp"
 #include "render/PhForceSampler.hpp"
 #include "resource/3d/PhCollisionShapeResource.hpp"
@@ -33,6 +34,11 @@ struct PhPhysicsReader3d::Told {
   uint64_t settings = 0;
   bool isNew = true;     // nothing was told yet
   bool withNames = true; // the ids of nodes and components may be others
+  bool isAll = true;     // it is not known what changed
+  // More of a body than where it is.
+  bool hasBodies = false;
+  bool hasSettings = false;      // other values in them, or other ones:
+  bool hasOtherSettings = false; // that
 
   template <typename T> void operator()(T &held, const T &value) {
     if (held == value)
@@ -40,12 +46,14 @@ struct PhPhysicsReader3d::Told {
     held = value;
     isOther = true;
   }
-  // A backend may go by what is in them, not only by which they are.
   void operator()(std::shared_ptr<PhPhysicsSettingsResource> &held,
                   const PhRef<PhPhysicsSettingsResource> &value) {
-    (*this)(held, value.shared());
-    add(held);
+    if (held == value.shared())
+      return;
+    held = value.shared();
+    isOther = hasSettings = hasOtherSettings = true;
   }
+  // A backend may go by what is in them, not only by which they are.
   void add(const std::shared_ptr<PhPhysicsSettingsResource> &one) {
     if (one)
       settings += one->propertyRevision();
@@ -126,6 +134,10 @@ void tellBody(const PhNode3d &node, const PhRigidBodyComponent3d &body,
   told(desc.settings, body.settings());
   told(desc.fluidDensity, body.fluidDensity());
   told(desc.fluidViscosity, body.fluidViscosity());
+}
+
+void tellVelocities(const PhRigidBodyComponent3d &body,
+                    PhPhysicsBodyDesc &desc) {
   desc.linearVelocity = body.linearVelocity();
   desc.angularVelocity = body.angularVelocity();
 }
@@ -321,6 +333,9 @@ PhPhysicsReader3d::read(const PhScene3d &scene,
       _world == &world && _default == first && _scene == scene.serial();
   _world = &world;
   _default = first;
+  // ⚠️ Taken before anything is read: what changes meanwhile is told of again.
+  _changed.clear();
+  _isToldOfAll = PhObjectChanges::since(_changesUntil, _changed);
   // Always asked, to be up to date with the changes.
   if (isOther(scene) || !isSame || !tell(scene, false)) {
     _scene = scene.serial();
@@ -347,8 +362,12 @@ bool PhPhysicsReader3d::isOther(const PhScene3d &scene) {
 void PhPhysicsReader3d::find(const PhScene3d &scene) {
   *_snapshot = {};
   _nodes.clear();
+  _hasRoles = false;
   _bodies.clear();
   _colliders.clear();
+  _shapes.clear();
+  _materials.clear();
+  _under.clear();
   _copies.clear();
   _sensors.clear();
   _joints.clear();
@@ -362,6 +381,8 @@ void PhPhysicsReader3d::find(const PhScene3d &scene) {
     for (size_t child = 0; child < root->childCount(); ++child)
       if (PhNode3d *node = root->getChild(child))
         findUnder(*node, nullptr, nullptr, _default);
+  _under.push_back({.node = root->serial(),
+                    .lastBody = static_cast<uint32_t>(_bodies.size())});
 
   // A shape or material that several colliders have is told of by the first.
   std::unordered_set<std::string> shapes;
@@ -369,21 +390,19 @@ void PhPhysicsReader3d::find(const PhScene3d &scene) {
   for (ColliderAt &at : _colliders) {
     if (const auto shape = at.collider->shape(); shape.get()) {
       at.shape = shape->serial();
-      if (shapes.insert(shape->id()).second)
-        at.tellsShape = static_cast<int>(shapes.size()) - 1;
+      if (shapes.insert(shape->id()).second) {
+        at.tellsShape = static_cast<int>(_shapes.size());
+        _shapes.push_back({shape.get()});
+      }
     }
     if (const auto material = at.collider->material(); material.get()) {
       at.material = material->serial();
-      if (materials.insert(material->id()).second)
-        at.tellsMaterial = static_cast<int>(materials.size()) - 1;
+      if (materials.insert(material->id()).second) {
+        at.tellsMaterial = static_cast<int>(_materials.size());
+        _materials.push_back(material.get());
+      }
     }
   }
-  _shapes.assign(shapes.size(), {});
-  _materials = materials.size();
-  _snapshot->bodies.resize(_bodies.size());
-  _snapshot->colliders.resize(_colliders.size());
-  _snapshot->shapes.resize(_shapes.size());
-  _snapshot->materials.resize(_materials);
 }
 
 // `body` is the nearest rigid body at or above the node, on `bodyNode`. A
@@ -397,6 +416,9 @@ void PhPhysicsReader3d::findUnder(PhNode3d &node, PhRigidBodyComponent3d *body,
   if (!node.isActive() || node.hasFlag(PhNodeFlag::EditorOnly))
     return;
 
+  Under under{.node = node.serial(),
+              .body = static_cast<uint32_t>(_bodies.size()),
+              .collider = static_cast<uint32_t>(_colliders.size())};
   PhRigidBodyComponent3d *own = nullptr;
   PhCopyBodiesComponent3d *copies = nullptr;
   const PhPhysicsWorldComponent3d *ownWorld = nullptr;
@@ -473,6 +495,106 @@ void PhPhysicsReader3d::findUnder(PhNode3d &node, PhRigidBodyComponent3d *body,
   for (size_t child = 0; child < node.childCount(); ++child)
     if (PhNode3d *next = node.getChild(child))
       findUnder(*next, body, bodyNode, world);
+
+  under.lastBody = static_cast<uint32_t>(_bodies.size());
+  // In the frame of their body, which goes with it.
+  under.lastCollider = bodyNode && bodyNode != &node
+                           ? static_cast<uint32_t>(_colliders.size())
+                           : under.collider;
+  if (under.body < under.lastBody || under.collider < under.lastCollider)
+    _under.push_back(under);
+}
+
+void PhPhysicsReader3d::Due::start(size_t count, bool isAll) {
+  for (const uint32_t at : which)
+    isIn[at] = 0;
+  which.clear();
+  isIn.resize(count);
+  if (isAll)
+    for (uint32_t at = 0; at < count; ++at)
+      add(at);
+}
+
+void PhPhysicsReader3d::noteRoles() {
+  if (std::exchange(_hasRoles, true))
+    return;
+  _roles.clear();
+  _roleOf.keep(0, _under.size() + _bodies.size() + _colliders.size() +
+                      _shapes.size() + _materials.size());
+  const auto note = [&](uint64_t serial, Role::Kind kind, size_t at) {
+    if (_roleOf.add(serial))
+      _roles.push_back({kind, static_cast<uint32_t>(at)});
+  };
+  const auto noteSettings = [&](const auto &settings) {
+    if (settings)
+      note(settings->serial(), Role::Kind::Settings, 0);
+  };
+  for (size_t i = 0; i < _under.size(); ++i)
+    note(_under[i].node, Role::Kind::Node, i);
+  for (size_t i = 0; i < _bodies.size(); ++i) {
+    note(_bodies[i].body->serial(), Role::Kind::Body, i);
+    noteSettings(_snapshot->bodies[i].settings);
+  }
+  // ⚠️ The shapes and materials themselves may be gone by now.
+  for (size_t i = 0; i < _colliders.size(); ++i) {
+    const ColliderAt &at = _colliders[i];
+    note(at.collider->serial(), Role::Kind::Collider, i);
+    if (at.tellsShape >= 0)
+      note(at.shape, Role::Kind::Shape, static_cast<size_t>(at.tellsShape));
+    if (at.tellsMaterial >= 0)
+      note(at.material, Role::Kind::Material,
+           static_cast<size_t>(at.tellsMaterial));
+    noteSettings(_snapshot->colliders[i].settings);
+  }
+  for (size_t i = 0; i < _materials.size(); ++i)
+    noteSettings(_snapshot->materials[i].settings);
+}
+
+// Which of all that was found is to be told of.
+void PhPhysicsReader3d::takeChanges(Told &told) {
+  // Where hardly any of what changed is physics', asking all is less.
+  told.isAll = told.withNames || !_isToldOfAll ||
+               _changed.size() > 4 * (_bodies.size() + _colliders.size());
+  _dueBodies.start(_bodies.size(), told.isAll);
+  _dueColliders.start(_colliders.size(), told.isAll);
+  _dueShapes.start(_shapes.size(), told.isAll);
+  _dueMaterials.start(_materials.size(), told.isAll);
+  told.hasBodies = told.isNew;
+  told.hasSettings = told.isAll;
+  if (told.isAll || _changed.empty())
+    return;
+  noteRoles();
+  for (const uint64_t serial : _changed) {
+    const uint32_t found = _roleOf.find(serial);
+    if (found == PhSerialPlaces::kNone)
+      continue;
+    const Role role = _roles[found];
+    switch (role.kind) {
+    case Role::Kind::Node: {
+      const Under &under = _under[role.at];
+      for (uint32_t at = under.body; at < under.lastBody; ++at)
+        _dueBodies.add(at);
+      for (uint32_t at = under.collider; at < under.lastCollider; ++at)
+        _dueColliders.add(at);
+      break;
+    }
+    case Role::Kind::Body:
+      _dueBodies.add(role.at);
+      break;
+    case Role::Kind::Collider:
+      _dueColliders.add(role.at);
+      break;
+    case Role::Kind::Shape:
+      _dueShapes.add(role.at);
+      break;
+    case Role::Kind::Material:
+      _dueMaterials.add(role.at);
+      break;
+    case Role::Kind::Settings:
+      told.hasSettings = true;
+      break;
+    }
+  }
 }
 
 // False when others are to be found first.
@@ -485,11 +607,13 @@ bool PhPhysicsReader3d::tell(const PhScene3d &scene, bool isNew) {
   _snapshot->bodies.resize(_bodies.size());
   _snapshot->colliders.resize(_colliders.size());
   _snapshot->shapes.resize(_shapes.size());
+  _snapshot->materials.resize(_materials.size());
+  takeChanges(told);
   if (!tellColliders(told))
     return false;
-  _moved.clear();
-  _movedSoft.clear();
+  tellShapes(told);
   tellBodies(told);
+  addSettings(told);
   tellCopies();
   tellWorld(scene, told);
   tellOthers(told);
@@ -512,28 +636,43 @@ void PhPhysicsReader3d::tellWorld(const PhScene3d &scene, Told &told) {
   told(desc.collisionFilterMode, _world->collisionFilterMode());
   told(desc.fluidVelocity, _world->fluidVelocity());
   told(desc.settings, _world->settings());
+  told.add(desc.settings);
   float density = _world->fluidDensity();
   float viscosity = _world->fluidViscosity();
   // The ambient fluid is a world property. When the world does not name a
   // medium, lift it from the bodies that opted in (they share one, e.g. air) --
   // this is how an imported model brings its own.
-  if (density <= 0.0f)
+  if (told.hasBodies || !_copies.empty()) {
+    _density = _viscosity = 0.0f;
     for (const PhPhysicsBodyDesc &body : _snapshot->bodies)
       if (body.fluidModel != PhPhysicsFluidModel::Disabled &&
           body.fluidDensity > 0.0f) {
-        density = body.fluidDensity;
-        viscosity = body.fluidViscosity;
+        _density = body.fluidDensity;
+        _viscosity = body.fluidViscosity;
         break;
       }
+  }
+  if (density <= 0.0f && _density > 0.0f) {
+    density = _density;
+    viscosity = _viscosity;
+  }
   told(desc.fluidDensity, density);
   told(desc.fluidViscosity, viscosity);
 }
 
 void PhPhysicsReader3d::tellBodies(Told &told) {
-  for (size_t i = 0; i < _bodies.size(); ++i) {
+  for (const uint32_t i : _dueBodies.which) {
     BodyAt &at = _bodies[i];
     PhPhysicsBodyDesc &desc = _snapshot->bodies[i];
-    tellBody(*at.node, *at.body, desc, told);
+    if (const uint64_t authored = at.body->authoredRevision();
+        told.withNames || authored != at.authored) {
+      at.authored = authored;
+      at.forces = at.body->forceMask();
+      tellBody(*at.node, *at.body, desc, told);
+      desc.pull = {};
+      told.hasBodies = true;
+    }
+    tellVelocities(*at.body, desc);
     desc.localTransform = at.node->transform();
     if (const PhMatrix4f world = at.node->worldMatrix();
         told.isNew || !(world == at.world)) {
@@ -542,14 +681,19 @@ void PhPhysicsReader3d::tellBodies(Told &told) {
       if (desc.motion == PhPhysicsBodyMotion::Static)
         told.isOther = true;
     }
-    desc.pull = {};
-    if (const uint32_t mask = at.body->forceMask())
-      _moved.push_back({i, 1, mask});
   }
+  if (told.hasBodies) {
+    _moved.clear();
+    for (size_t i = 0; i < _bodies.size(); ++i)
+      if (const uint32_t mask = _bodies[i].forces)
+        _moved.push_back({i, 1, mask});
+    _movedBodies = _moved.size();
+  }
+  _moved.resize(_movedBodies); // those of the copies come after them
 }
 
 bool PhPhysicsReader3d::tellColliders(Told &told) {
-  for (size_t i = 0; i < _colliders.size(); ++i) {
+  for (const uint32_t i : _dueColliders.which) {
     ColliderAt &at = _colliders[i];
     PhPhysicsColliderDesc &desc = _snapshot->colliders[i];
     const auto shape = at.collider->shape();
@@ -575,34 +719,47 @@ bool PhPhysicsReader3d::tellColliders(Told &told) {
                        : at.collider->localTransform());
     }
 
-    if (shape.get()) {
-      if (told.withNames)
-        told(desc.shapeId, shape->id());
-      if (at.tellsShape >= 0) {
-        const auto index = static_cast<size_t>(at.tellsShape);
-        ShapeAt &shapeAt = _shapes[index];
-        // A mesh or a ground may become another without a word of the shape.
-        const PhCollisionShapeType type = shape->shapeType();
-        const uint64_t revision = shape->propertyRevision();
-        if (told.isNew || revision != shapeAt.revision || shapeAt.hasMesh ||
-            type == PhCollisionShapeType::ConvexHull ||
-            type == PhCollisionShapeType::TriangleMesh ||
-            type == PhCollisionShapeType::HeightField) {
-          tellShape(*shape, _snapshot->shapes[index], told);
-          shapeAt = {revision, shape->mesh().get() != nullptr};
-        }
-      }
-    }
-    if (material.get()) {
-      if (told.withNames)
-        told(desc.materialId, material->id());
-      if (at.tellsMaterial >= 0)
-        tellMaterial(
-            *material,
-            _snapshot->materials[static_cast<size_t>(at.tellsMaterial)], told);
-    }
+    if (told.withNames && shape.get())
+      told(desc.shapeId, shape->id());
+    if (told.withNames && material.get())
+      told(desc.materialId, material->id());
   }
   return true;
+}
+
+// ⚠️ After the colliders, which hold them and know whether they still do.
+void PhPhysicsReader3d::tellShapes(Told &told) {
+  for (uint32_t i = 0; i < _shapes.size(); ++i)
+    if (_shapes[i].isSilent)
+      _dueShapes.add(i);
+  for (const uint32_t i : _dueShapes.which) {
+    const PhCollisionShapeResource &shape = *_shapes[i].shape;
+    tellShape(shape, _snapshot->shapes[i], told);
+    const PhCollisionShapeType type = shape.shapeType();
+    _shapes[i].isSilent = shape.mesh().get() ||
+                          type == PhCollisionShapeType::ConvexHull ||
+                          type == PhCollisionShapeType::TriangleMesh ||
+                          type == PhCollisionShapeType::HeightField;
+  }
+  for (const uint32_t i : _dueMaterials.which)
+    tellMaterial(*_materials[i], _snapshot->materials[i], told);
+}
+
+// Before the copies come after the bodies.
+void PhPhysicsReader3d::addSettings(Told &told) {
+  if (told.hasSettings) {
+    if (told.hasOtherSettings)
+      _hasRoles = false;
+    const uint64_t others = std::exchange(told.settings, 0);
+    for (const PhPhysicsBodyDesc &body : _snapshot->bodies)
+      told.add(body.settings);
+    for (const PhPhysicsColliderDesc &collider : _snapshot->colliders)
+      told.add(collider.settings);
+    for (const PhPhysicsMaterialDesc &material : _snapshot->materials)
+      told.add(material.settings);
+    _bodySettings = std::exchange(told.settings, others);
+  }
+  told.settings += _bodySettings;
 }
 
 void PhPhysicsReader3d::tellOthers(Told &told) {
@@ -645,6 +802,7 @@ void PhPhysicsReader3d::tellOthers(Told &told) {
   told(_snapshot->jointCouplings, couplings);
 
   _snapshot->deformables.clear();
+  _movedSoft.clear();
   for (const PhDeformableComponent3d *deformable : _deformables) {
     auto desc = deformable->buildPhysicsDesc();
     const size_t elementSize =
@@ -683,7 +841,6 @@ void PhPhysicsReader3d::tellCopies() {
   for (const PhCollisionShapeDesc &shape : _snapshot->shapes)
     shapes.insert(shape.shapeId);
   std::unordered_set<std::string> materials;
-  _snapshot->materials.resize(_materials);
   for (const PhPhysicsMaterialDesc &material : _snapshot->materials)
     materials.insert(material.materialId);
   for (const CopiesAt &at : _copies) {

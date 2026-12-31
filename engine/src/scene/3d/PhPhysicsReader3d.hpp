@@ -4,6 +4,7 @@
 #include "math/PhMatrix.hpp"
 #include "physics/PhPhysicsTypes.hpp"
 #include "reflection/PhApi.hpp"
+#include "scene/PhSerialPlaces.hpp"
 #include "scene/PhTreeChanges.hpp"
 
 #include <cstdint>
@@ -15,11 +16,13 @@
 
 class PhActuatorComponent3d;
 class PhColliderComponent3d;
+class PhCollisionShapeResource;
 class PhCopyBodiesComponent3d;
 class PhDeformableComponent3d;
 class PhJointComponent3d;
 class PhJointCouplingComponent3d;
 class PhNode3d;
+class PhPhysicsMaterialResource;
 class PhPhysicsWorldComponent3d;
 class PhRigidBodyComponent3d;
 class PhScene3d;
@@ -28,8 +31,9 @@ class PhTendonComponent3d;
 
 // What a scene tells a physics world, kept from one step to the next: the tree
 // is gone through again only once something with physics came, left, or was
-// switched on or off. In between, each body and collider that was found says
-// what it is by now, where it said so before.
+// switched on or off. In between, each body and collider that was found and has
+// changed since (PhObjectChanges) says what it is by now, where it said so
+// before: what lies still costs nothing.
 class PH_API PhPhysicsReader3d {
 public:
   PhPhysicsReader3d();
@@ -51,6 +55,8 @@ private:
     PhRigidBodyComponent3d *body = nullptr;
     PhNode3d *node = nullptr;
     PhMatrix4f world;
+    uint64_t authored = 0; // PhRigidBodyComponent3d::authoredRevision
+    uint32_t forces = 0;   // the mask of them
   };
   struct ColliderAt {
     PhColliderComponent3d *collider = nullptr;
@@ -65,8 +71,39 @@ private:
     int tellsMaterial = -1;
   };
   struct ShapeAt {
-    uint64_t revision = 0;
-    bool hasMesh = false;
+    PhCollisionShapeResource *shape = nullptr; // held by who tells of it
+    // A mesh or a ground may become another without a word of the shape.
+    bool isSilent = false;
+  };
+  // Of a node, what is where it is by it: from the first until before the last.
+  struct Under {
+    uint64_t node = 0; // PhObject::serial
+    uint32_t body = 0, lastBody = 0;
+    uint32_t collider = 0, lastCollider = 0;
+  };
+  // What an object that changed is to physics.
+  struct Role {
+    enum class Kind : uint8_t {
+      Node,
+      Body,
+      Collider,
+      Shape,
+      Material,
+      Settings
+    };
+    Kind kind = Kind::Node;
+    uint32_t at = 0; // in the list of its kind
+  };
+  // Those of a list that are to be told of.
+  struct Due {
+    std::vector<uint32_t> which;
+    std::vector<char> isIn;
+
+    void start(size_t count, bool isAll);
+    void add(uint32_t at) {
+      if (!std::exchange(isIn[at], 1))
+        which.push_back(at);
+    }
   };
   struct CopiesAt {
     PhCopyBodiesComponent3d *copies = nullptr;
@@ -91,8 +128,12 @@ private:
                  PhNode3d *bodyNode, const PhPhysicsWorldComponent3d *world);
   bool tell(const PhScene3d &scene, bool isNew);
   void tellWorld(const PhScene3d &scene, Told &told);
+  void takeChanges(Told &told);
+  void noteRoles();
   void tellBodies(Told &told);
   bool tellColliders(Told &told);
+  void tellShapes(Told &told);
+  void addSettings(Told &told);
   void tellOthers(Told &told);
   void tellCopies();
   void tellForces(const PhScene3d &scene);
@@ -110,7 +151,17 @@ private:
   std::vector<BodyAt> _bodies;
   std::vector<ColliderAt> _colliders;
   std::vector<ShapeAt> _shapes;
-  size_t _materials = 0;
+  std::vector<PhPhysicsMaterialResource *> _materials;
+  std::vector<Under> _under;
+
+  // What changed anywhere since the last time, and which of the above that is.
+  uint64_t _changesUntil = 0;
+  bool _isToldOfAll = false;
+  std::vector<uint64_t> _changed;
+  bool _hasRoles = false; // made when they are first asked for
+  PhSerialPlaces _roleOf;
+  std::vector<Role> _roles;
+  Due _dueBodies, _dueColliders, _dueShapes, _dueMaterials;
   std::vector<CopiesAt> _copies;
   std::vector<SensorAt> _sensors;
   std::vector<JointAt> _joints;
@@ -119,6 +170,7 @@ private:
   std::vector<PhJointCouplingComponent3d *> _couplings;
   std::vector<PhDeformableComponent3d *> _deformables;
   uint64_t _settings = 0; // what the settings of all of them add up to
+  uint64_t _bodySettings = 0; // of that, bodies, colliders and materials
   uint64_t _renames = 0;  // PhObjectRegistry::renames
 
   // Of those that the scene's forces move: which bodies, and by which forces.
@@ -128,5 +180,10 @@ private:
     uint32_t mask = 0;
   };
   std::vector<Moved> _moved;
+  size_t _movedBodies = 0; // of those, before the copies
+  // What the bodies bring of a medium of their own.
+  float _density = 0.0f;
+  float _viscosity = 0.0f;
+  // Those of the deformables, by place in the snapshot.
   std::vector<std::pair<size_t, const PhDeformableComponent3d *>> _movedSoft;
 };

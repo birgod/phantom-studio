@@ -25,6 +25,7 @@
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/PhSceneNode.hpp"
+#include "scene/PhSerialPlaces.hpp"
 #include "scene/PhTreeChanges.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/graph/PhGraphScene.hpp"
@@ -32,7 +33,6 @@
 #include "scripting/PhScriptSource.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <chrono>
 #include <climits>
 #include <deque>
@@ -903,11 +903,8 @@ struct PhSceneObjectDescriber::Impl {
   std::unordered_map<uint64_t, std::unordered_set<Known *>> usersOf;
   // Of each in `known`, to pass by thousands that move and wait already
   // without going to any of them.
-  std::vector<uint64_t> serials;
+  PhSerialPlaces places;
   std::vector<char> isWaitingAt; // Known::isDue
-  // Where each serial is, at the serial or the next free one after it: those of
-  // a scene are nearly a row of numbers, so it is there at once.
-  std::vector<uint32_t> places; // a power of two, half of it free
 
   void makeLookUp() {
     if (isLookUpMade)
@@ -915,29 +912,17 @@ struct PhSceneObjectDescriber::Impl {
     isLookUpMade = true;
     knownOf.clear();
     usersOf.clear();
-    serials.clear();
     for (const auto &each : known)
       note(*each);
     noteFrom(0);
   }
   void noteFrom(size_t first) {
-    serials.resize(known.size());
     isWaitingAt.resize(known.size());
-    places.assign(std::bit_ceil(known.size() * 2 + 1), PhTreeSpans::kNone);
+    places.keep(first, known.size());
     for (size_t at = first; at < known.size(); ++at) {
-      serials[at] = known[at]->serial;
+      places.add(known[at]->serial);
       isWaitingAt[at] = known[at]->isDue;
     }
-    for (uint32_t at = 0; at < known.size(); ++at)
-      places[spotOf(serials[at])] = at;
-  }
-  // Where `serial` is in `places`, or would be.
-  size_t spotOf(uint64_t serial) const {
-    size_t spot = serial & (places.size() - 1);
-    while (places[spot] != PhTreeSpans::kNone &&
-           serials[places[spot]] != serial)
-      spot = (spot + 1) & (places.size() - 1);
-    return spot;
   }
   void note(Known &each) {
     knownOf[each.serial] = &each;
@@ -1079,8 +1064,8 @@ struct PhSceneObjectDescriber::Impl {
         asked.push_back(&each);
     };
     for (const uint64_t serial : changed) {
-      if (const uint32_t at = places[spotOf(serial)];
-          at != PhTreeSpans::kNone) {
+      if (const uint32_t at = places.find(serial);
+          at != PhSerialPlaces::kNone) {
         askChanged(at);
       } else if (const auto it = usersOf.find(serial); it != usersOf.end()) {
         for (const Known *each : it->second)

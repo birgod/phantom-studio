@@ -9,6 +9,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class PH_API PhRigidBodyComponent3d : public PhComponent3d {
@@ -33,6 +34,9 @@ public:
   void setPosedFromOutside(bool posed);
   // What physics treats it as: the motion type, or kinematic while so posed.
   PhPhysicsBodyMotion effectiveMotionType() const;
+  // Another whenever something of the body is, but its velocities: those are
+  // others in every step.
+  uint64_t authoredRevision() const;
 
   float mass() const;
   void setMass(float mass);
@@ -122,4 +126,8 @@ public:
 
   float fluidViscosity() const;
   void setFluidViscosity(float viscosity);
+
+protected:
+  void onPropertyChanged(std::string_view property,
+                         std::string_view above) override;
 };
