@@ -1,4 +1,5 @@
 #include "colorspace.hlsli"
+#include "dither.hlsli"
 #include "edgeblend.hlsli"
 
 Texture2D colorMap : register(t0, space2);
@@ -11,7 +12,8 @@ cbuffer BlendBlock : register(b0, space3)
     float4 signal; // x = PhOutputSignal: 0 picture, 1 fill, 2 unshaped fill, 3 key
     // x: 1 when the texture holds linear light (an HDR scene's canvas). An SDR
     // output gets that toned down and encoded first. y: 1 when the texture's
-    // colour is not premultiplied.
+    // colour is not premultiplied. z: 1 when the target has steps of 8 bits, and
+    // light has some between them, w: which way it is dithered (phLightTo8).
     float4 source;
     // What the output carries: x = transfer (PH_TRANSFER_*), y = primaries.
     // SDR is the signal as a canvas holds it; PQ and HLG are encoded here, and
@@ -25,6 +27,7 @@ struct Input
 {
     float2 texCoord : TEXCOORD0;
     float2 blendCoord : TEXCOORD1;
+    float4 position : SV_Position;
 };
 
 // A premultiplied colour of linear light as the SDR signal, still
@@ -79,12 +82,16 @@ float4 main(Input input) : SV_Target
         texColor = linearToSdr(texColor);
     // Fill and key are opaque pictures of their own, on cables that carry no
     // alpha. A canvas holds its colour premultiplied, so a fill is that as it is.
-    if (mode == 1)
-        return float4(texColor.rgb * factor, 1.0);
-    if (mode == 2)
-        return float4((texColor.a > 0.0 ? saturate(texColor.rgb / texColor.a)
-                                        : (float3)0.0) * factor, 1.0);
-    if (mode == 3)
-        return float4((float3)(texColor.a * factor), 1.0);
-    return float4(texColor.rgb * factor, texColor.a);
+    // A pixel of either is dithered alike, so a fill stays within its key.
+    float4 shown = float4(texColor.rgb * factor, 1.0);
+    if (mode == 0)
+        shown.a = texColor.a;
+    else if (mode == 2)
+        shown.rgb = (texColor.a > 0.0 ? saturate(texColor.rgb / texColor.a)
+                                      : (float3)0.0) * factor;
+    else if (mode == 3)
+        shown.rgb = (float3)(texColor.a * factor);
+    return source.x > 0.5 && source.z > 0.5
+               ? phLightTo8(shown, input.position.xy, source.w)
+               : shown;
 }

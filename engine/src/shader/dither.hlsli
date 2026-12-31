@@ -18,10 +18,12 @@ float3 phDither8(float2 pixel)
 // bits only to within 0.11 of a step, and a dark colour as much closer as it is
 // darker, and each has to come back as it was. In steps already: a texture may
 // be off by a tenth of one in which it takes, and a blend would not know them.
-float4 phLightTo8(float4 color, float2 pixel)
+// `way`: -1 for every other one of those that are added up in one place, so that
+// what one is too bright the next is too dark.
+float4 phLightTo8(float4 color, float2 pixel, float way = 1.0)
 {
     color = saturate(color);
-    color += phDither8(pixel).x * (1.0 - 0.25 * color);
+    color += phDither8(pixel).x * way * (1.0 - 0.25 * color);
     return round(saturate(color) * 255.0) / 255.0;
 }
 

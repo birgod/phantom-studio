@@ -32,7 +32,8 @@ struct BlendUniform {
   float gammas[4]; // L, R, T, B
   float signal[4]; // x = PhOutputSignal
   // x = 1 when the texture holds linear light, y = 1 when its colour is not
-  // premultiplied
+  // premultiplied, z = 1 when the target holds 8 bits a channel, w = -1 for
+  // every other layer: which way it is dithered
   float source[4];
   // x = PhColorTransfer, y = PhColorPrimaries of the signal; z = 1 to leave
   // an HDR layer as light, unencoded (drawing into the accumulator).
@@ -76,7 +77,8 @@ struct PhOutputCompositor::Impl {
   // Draw `layers` into the render pass open on a target of tw x th.
   void drawLayers(PhGpuCommandBuffer &commandBuffer,
                   const std::vector<const PhOutputFeed *> &layers, int tw,
-                  int th, const PhColorSpace &output, HdrStage stage);
+                  int th, const PhColorSpace &output, HdrStage stage,
+                  bool isTargetOf8Bits);
 };
 
 std::shared_ptr<PhGpuTexture>
@@ -106,10 +108,12 @@ PhOutputCompositor::Impl::ensureAccumulator(PhGpuDevice *device, uint32_t width,
 void PhOutputCompositor::Impl::drawLayers(
     PhGpuCommandBuffer &commandBuffer,
     const std::vector<const PhOutputFeed *> &layers, int tw, int th,
-    const PhColorSpace &output, HdrStage stage) {
+    const PhColorSpace &output, HdrStage stage, bool isTargetOf8Bits) {
   commandBuffer.bindVertexBuffer(0, *vb, 0);
   commandBuffer.bindIndexBuffer(*ib, 0, true);
+  float way = -1.0f;
   for (const PhOutputFeed *layer : layers) {
+    way = -way;
     const PhOutputFeed &l = *layer;
     if (!l.texture || !l.texture->isValid())
       continue;
@@ -149,7 +153,7 @@ void PhOutputCompositor::Impl::drawLayers(
         {l.blend.gammaL, l.blend.gammaR, l.blend.gammaT, l.blend.gammaB},
         {static_cast<float>(l.signal), 0.0f, 0.0f, 0.0f},
         {phHoldsLinearLight(l.texture->format()) ? 1.0f : 0.0f,
-         l.premultiplied ? 0.0f : 1.0f, 0.0f, 0.0f},
+         l.premultiplied ? 0.0f : 1.0f, isTargetOf8Bits ? 1.0f : 0.0f, way},
         {static_cast<float>(output.transfer),
          static_cast<float>(output.primaries),
          stage == HdrStage::Light ? 1.0f : 0.0f, 0.0f}};
@@ -347,6 +351,8 @@ bool PhOutputCompositor::render(PhGpuCommandBuffer &commandBuffer,
   if (tw <= 0 || th <= 0)
     return false;
 
+  const bool isOf8Bits = target.format() == PhGpuTextureFormat::RGBA8 ||
+                         target.format() == PhGpuTextureFormat::BGRA8;
   std::vector<const PhOutputFeed *> drawn;
   drawn.reserve(layers.size() + 1);
 
@@ -363,7 +369,8 @@ bool PhOutputCompositor::render(PhGpuCommandBuffer &commandBuffer,
     if (!commandBuffer.beginRenderPass(&color, 1))
       return false;
     commandBuffer.bindGraphicsPipeline(*pipeline);
-    _impl->drawLayers(commandBuffer, drawn, tw, th, output, HdrStage::Encoded);
+    _impl->drawLayers(commandBuffer, drawn, tw, th, output, HdrStage::Encoded,
+                      isOf8Bits);
     commandBuffer.endRenderPass();
     return true;
   }
@@ -394,7 +401,8 @@ bool PhOutputCompositor::render(PhGpuCommandBuffer &commandBuffer,
   if (!commandBuffer.beginRenderPass(&light, 1))
     return false;
   commandBuffer.bindGraphicsPipeline(*lightPipeline);
-  _impl->drawLayers(commandBuffer, drawn, tw, th, output, HdrStage::Light);
+  _impl->drawLayers(commandBuffer, drawn, tw, th, output, HdrStage::Light,
+                    false);
   commandBuffer.endRenderPass();
 
   PhOutputFeed whole;
@@ -409,7 +417,8 @@ bool PhOutputCompositor::render(PhGpuCommandBuffer &commandBuffer,
   if (!commandBuffer.beginRenderPass(&color, 1))
     return false;
   commandBuffer.bindGraphicsPipeline(*pipeline);
-  _impl->drawLayers(commandBuffer, drawn, tw, th, output, HdrStage::Encoded);
+  _impl->drawLayers(commandBuffer, drawn, tw, th, output, HdrStage::Encoded,
+                    isOf8Bits);
   commandBuffer.endRenderPass();
   return true;
 }

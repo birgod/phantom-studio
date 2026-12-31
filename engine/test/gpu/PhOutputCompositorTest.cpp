@@ -8,10 +8,14 @@
 #include <gpu/PhGpuTexture.hpp>
 #include <render/PhOutputCompositor.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <functional>
 #include <memory>
 #include <vector>
 
+#include <Eigen/Core>
 #include <gtest/gtest.h>
 
 // The compositor is what every output shares: crop, aspect-fit placement and
@@ -199,6 +203,40 @@ PhImage splitImage(int width, int height) {
     }
   }
   return image;
+}
+
+// A signal as an HDR canvas holds it: light, premultiplied, in half floats.
+constexpr int kLit = 256;
+struct Lit {
+  std::unique_ptr<PhGpuTexture> texture;
+  std::vector<float> held; // the signal of each pixel and how much covers it
+};
+Lit makeLight(
+    PhGpuDevice &device,
+    const std::function<std::pair<float, float>(int, int)> &signalAt) {
+  PhImage image(kLit, kLit, PhPixelFormat::RGBA16F);
+  auto *halves = reinterpret_cast<Eigen::half *>(image.data());
+  Lit lit;
+  for (int y = 0; y < kLit; ++y)
+    for (int x = 0; x < kLit; ++x) {
+      const auto [signal, cover] = signalAt(x, y);
+      const size_t at = (size_t{kLit} * y + x) * 4;
+      for (int channel = 0; channel < 3; ++channel)
+        halves[at + channel] =
+            static_cast<Eigen::half>(std::pow(signal, 2.2f) * cover);
+      halves[at + 3] = static_cast<Eigen::half>(cover);
+      lit.held.insert(lit.held.end(), {signal, cover});
+    }
+  lit.texture = device.newTexture();
+  lit.texture->setFormat(PhGpuTextureFormat::RGBA16F);
+  lit.texture->setSize(kLit, kLit);
+  lit.texture->setUsage(PhGpuTextureUsage::Sampler);
+  auto cb = device.acquireCommandBuffer();
+  if (!lit.texture->create() || !cb ||
+      !lit.texture->uploadFromImage(*cb, image))
+    return {};
+  cb->submit();
+  return lit;
 }
 
 uint8_t channelAt(const std::vector<uint8_t> &pixels, int width, int x, int y,
@@ -449,4 +487,98 @@ TEST_F(PhOutputCompositorRender, PairedRampsSumWithMismatchedGamma) {
 
   for (int x : {8, 32, 56})
     EXPECT_NEAR(channelAt(pixels, 64, x, 32, 1), 255, 3) << "seam at x=" << x;
+}
+
+// Light has steps between those of 8 bits. An output of those is as bright on
+// the whole, whatever it carries of it, or a slow falloff would have bands.
+TEST_F(PhOutputCompositorRender, ASlowFalloffOfLightHasNoBands) {
+  const Lit lit = makeLight(*_device, [](int x, int) {
+    const float along = static_cast<float>(x) / kLit;
+    return std::pair(0.02f + 0.03f * along, 0.4f + 0.02f * along);
+  });
+  ASSERT_NE(lit.texture, nullptr);
+  constexpr int kBlock = 16;
+  std::vector<uint8_t> fill, key;
+  for (const auto signal : {PhOutputSignal::Picture, PhOutputSignal::Fill,
+                            PhOutputSignal::UnshapedFill, PhOutputSignal::Key})
+    for (const bool isBlended : {false, true}) {
+      SCOPED_TRACE(std::to_string(static_cast<int>(signal)) +
+                   (isBlended ? " blended" : ""));
+      PhOutputFeed layer;
+      layer.texture = lit.texture.get();
+      layer.signal = signal;
+      if (isBlended)
+        layer.blend.widthL = 1.0f;
+      const auto pixels = composite({layer}, kLit, kLit);
+      ASSERT_EQ(pixels.size(), size_t{4} * kLit * kLit);
+      // The same in all the steps there are.
+      auto fine = _device->newTexture();
+      fine->setFormat(PhGpuTextureFormat::RGBA16F);
+      fine->setSize(kLit, kLit);
+      fine->setUsage(PhGpuTextureUsage::ColorTarget |
+                     PhGpuTextureUsage::Sampler);
+      ASSERT_TRUE(fine->create());
+      PhOutputCompositor compositor;
+      auto cb = _device->acquireCommandBuffer();
+      ASSERT_TRUE(compositor.render(*cb, *fine, {layer}));
+      std::vector<Eigen::half> halves(pixels.size());
+      ASSERT_TRUE(fine->download(*cb, halves.data()));
+      compositor.invalidate();
+      double most = 0.0;
+      for (int left = 0; left < kLit; left += kBlock) {
+        double off = 0.0;
+        for (int i = 0; i < kBlock * kBlock; ++i) {
+          const size_t at =
+              (size_t{kLit} * (64 + i / kBlock) + left + i % kBlock) * 4 + 1;
+          off += pixels[at] - 255.0 * static_cast<float>(halves[at]);
+        }
+        most = std::max(most, std::abs(off) / (kBlock * kBlock));
+      }
+      EXPECT_LE(most, 0.12);
+      // What has steps between has them as they are.
+      EXPECT_EQ(halves[(size_t{kLit} * 64 + 100) * 4 + 1],
+                halves[(size_t{kLit} * 65 + 100) * 4 + 1]);
+      if (signal == PhOutputSignal::Fill)
+        fill = pixels;
+      if (signal == PhOutputSignal::Key) {
+        key = pixels;
+        for (size_t i = 1; i < key.size(); i += 4)
+          ASSERT_LE(fill[i], key[i]) << "more light than its key lets through";
+      }
+    }
+}
+
+// A colour of 8 bits comes out of an HDR canvas as it was, in every pixel, and
+// so does one that two projectors share.
+TEST_F(PhOutputCompositorRender, AColourOf8BitsComesOutAsItWas) {
+  constexpr int kTile = 16;
+  const auto valueAt = [](int x, int y) {
+    return y / kTile * (kLit / kTile) + x / kTile;
+  };
+  const Lit lit = makeLight(*_device, [&](int x, int y) {
+    return std::pair(static_cast<float>(valueAt(x, y)) / 255.0f, 1.0f);
+  });
+  ASSERT_NE(lit.texture, nullptr);
+  PhOutputFeed layer;
+  layer.texture = lit.texture.get();
+  PhOutputFeed left = layer, right = layer;
+  left.blend.widthL = right.blend.widthR = 1.0f;
+  for (const bool isShared : {false, true}) {
+    SCOPED_TRACE(isShared);
+    const auto pixels = isShared ? composite({left, right}, kLit, kLit)
+                                 : composite({layer}, kLit, kLit);
+    ASSERT_EQ(pixels.size(), size_t{4} * kLit * kLit);
+    int others = 0, most = 0;
+    for (int y = 0; y < kLit; ++y)
+      for (int x = 0; x < kLit; ++x) {
+        const int value = valueAt(x, y);
+        if (value > 220) // toned down (toneMapToSdr)
+          continue;
+        const int off = std::abs(channelAt(pixels, kLit, x, y, 1) - value);
+        others += off > 0;
+        most = std::max(most, off);
+      }
+    EXPECT_LE(most, isShared ? 1 : 0);
+    EXPECT_LE(others, isShared ? kLit * kLit / 20 : 0);
+  }
 }
