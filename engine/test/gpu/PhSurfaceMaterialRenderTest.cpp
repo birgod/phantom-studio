@@ -1148,13 +1148,17 @@ TEST_F(PhSurfaceMaterialRender, ACutoutHasEdgesAsSmoothAsAMesh) {
   const auto draw = [](bool smooth, PhCameraComponent3d::AntiAliasing samples) {
     SurfaceSceneFixture fixture;
     auto image = std::make_shared<PhImage>(64, 64, PhPixelFormat::RGBA8);
+    // Steep enough that the opacity changes by many of its 256 steps from one
+    // pixel to the next: a GPU may filter such a texture in those steps, and
+    // where in the pixel the edge is cannot be told from one of them.
     for (int y = 0; y < 64; ++y)
-      for (int x = 0; x < 64; ++x)
-        image->setPixel(
-            x, y,
-            PhColor(1.0f, 1.0f, 1.0f,
-                    (static_cast<float>(x) + 0.25f * static_cast<float>(y)) /
-                        80.0f));
+      for (int x = 0; x < 64; ++x) {
+        const float past =
+            static_cast<float>(x) + 0.25f * static_cast<float>(y) - 40.0f;
+        image->setPixel(x, y,
+                        PhColor(1.0f, 1.0f, 1.0f,
+                                std::clamp(0.5f + past / 8.0f, 0.0f, 1.0f)));
+      }
     auto texture = std::make_shared<PhImageTextureResource>();
     texture->setImage(image);
     texture->prepareGpuResources();
@@ -1197,7 +1201,9 @@ TEST_F(PhSurfaceMaterialRender, ACutoutHasEdgesAsSmoothAsAMesh) {
   EXPECT_LT(covered(hard), kSide * kSide * 3 / 4);
   EXPECT_LE(between(hard), 2);
   const auto smooth = draw(true, Samples::MSAA4x);
-  EXPECT_GT(between(smooth), kSide / 2);
+  // The edge moves by a quarter of a pixel a row, so of every four rows two or
+  // three have a step (one of three samples in four counts as white).
+  EXPECT_GT(between(smooth), kSide / 3);
   EXPECT_NEAR(covered(smooth), covered(hard), kSide);
   // It is as bright up to its edge, and nothing shows through it there. Either
   // end of a row is well inside it.
