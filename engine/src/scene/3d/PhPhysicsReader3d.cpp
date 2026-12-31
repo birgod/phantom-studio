@@ -19,6 +19,7 @@
 #include "scene/3d/components/physics/PhJointCouplingComponent3d.hpp"
 #include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
+#include "scene/3d/components/physics/PhSimulatedShape3d.hpp"
 #include "scene/3d/components/physics/PhTactileSensorComponent3d.hpp"
 #include "scene/3d/components/physics/PhTendonComponent3d.hpp"
 
@@ -73,7 +74,7 @@ template <typename... Kinds> bool isAnyOf(const PhComponent &component) {
 bool isPhysical(const PhComponent &component) {
   return isAnyOf<PhColliderComponent3d, PhRigidBodyComponent3d,
                  PhJointComponent3d, PhActuatorComponent3d, PhTendonComponent3d,
-                 PhJointCouplingComponent3d, PhDeformableComponent3d,
+                 PhJointCouplingComponent3d, PhSimulatedShape3d,
                  PhTactileSensorComponent3d, PhCopyBodiesComponent3d,
                  PhPhysicsWorldComponent3d>(component);
 }
@@ -589,9 +590,8 @@ void PhPhysicsReader3d::findUnder(PhNode3d &node, int body,
       } else if (auto *coupling =
                      dynamic_cast<PhJointCouplingComponent3d *>(one)) {
         _couplings.push_back(coupling);
-      } else if (auto *deformable =
-                     dynamic_cast<PhDeformableComponent3d *>(one)) {
-        _soft.push_back({deformable, &node, {}});
+      } else if (auto *deformable = dynamic_cast<PhSimulatedShape3d *>(one)) {
+        _soft.push_back({deformable, &node});
       } else if (auto *sensor =
                      dynamic_cast<PhTactileSensorComponent3d *>(one)) {
         if (body >= 0)
@@ -1023,20 +1023,26 @@ void PhPhysicsReader3d::tellOthers(Told &told) {
 
 // A cloth has some thousands of points, which stay as they were authored.
 void PhPhysicsReader3d::tellSoft(Told &told) {
-  std::vector<PhPhysicsDeformableDesc> &all = _snapshot->deformables;
   std::vector<char> isDue(_soft.size());
   for (size_t i = 0; i < _soft.size(); ++i) {
     SoftAt &one = _soft[i];
-    const uint64_t authored = one.soft->propertyRevision();
-    const PhMatrix4f world = one.node->worldMatrix();
-    isDue[i] =
-        told.withNames || authored != one.authored || !(world == one.world);
-    one.authored = authored;
-    one.world = world;
+    const uint64_t described = one.soft->described();
+    isDue[i] = told.withNames || described != one.described;
+    one.described = described;
   }
-  if (std::ranges::none_of(isDue, [](char each) { return each != 0; }))
-    return;
-  told.isOther = true;
+  if (std::ranges::any_of(isDue, [](char each) { return each != 0; })) {
+    told.isOther = true;
+    describeSoft(isDue);
+  }
+  // After the others, as what the copies bring is: they go where they are put.
+  for (const SoftAt &one : _soft)
+    if (one.at >= 0)
+      if (auto holder = one.soft->holder())
+        _snapshot->bodies.push_back(std::move(*holder));
+}
+
+void PhPhysicsReader3d::describeSoft(const std::vector<char> &isDue) {
+  std::vector<PhPhysicsDeformableDesc> &all = _snapshot->deformables;
   std::vector<PhPhysicsDeformableDesc> now;
   now.reserve(_soft.size());
   for (size_t i = 0; i < _soft.size(); ++i) {
@@ -1045,14 +1051,16 @@ void PhPhysicsReader3d::tellSoft(Told &told) {
       if (one.at >= 0)
         now.push_back(std::move(all[static_cast<size_t>(one.at)]));
     } else {
-      auto desc = one.soft->buildPhysicsDesc();
-      const size_t corners =
-          static_cast<size_t>(std::clamp(desc.dimension, 1, 3)) + 1;
+      auto desc = one.soft->describe();
       one.at = -1;
-      if (desc.vertices.empty() || desc.elements.size() < corners ||
-          desc.elements.size() % corners != 0)
+      if (!desc)
         continue;
-      now.push_back(std::move(desc));
+      const size_t corners =
+          static_cast<size_t>(std::clamp(desc->dimension, 1, 3)) + 1;
+      if (desc->vertices.empty() || desc->elements.size() < corners ||
+          desc->elements.size() % corners != 0)
+        continue;
+      now.push_back(std::move(*desc));
       one.at = 0;
     }
     if (one.at >= 0)
@@ -1207,7 +1215,7 @@ void PhPhysicsReader3d::tellForces(const PhScene3d &scene) {
       sum += at;
     }
     if (sampler.at(PhVector3f(sum / static_cast<float>(vertices.size()))).ends)
-      _reached.emplace_back(one.soft->node());
+      _reached.emplace_back(one.node);
   }
   _forces = std::move(places);
 }

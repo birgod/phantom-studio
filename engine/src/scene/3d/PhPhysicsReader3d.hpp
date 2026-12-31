@@ -21,7 +21,6 @@ class PhActuatorComponent3d;
 class PhColliderComponent3d;
 class PhCollisionShapeResource;
 class PhCopyBodiesComponent3d;
-class PhDeformableComponent3d;
 class PhJointComponent3d;
 class PhJointCouplingComponent3d;
 class PhNode3d;
@@ -29,6 +28,7 @@ class PhPhysicsMaterialResource;
 class PhPhysicsWorldComponent3d;
 class PhRigidBodyComponent3d;
 class PhScene3d;
+class PhSimulatedShape3d;
 class PhTactileSensorComponent3d;
 class PhTendonComponent3d;
 
@@ -139,10 +139,9 @@ private:
     int body = -1; // in _bodies
   };
   struct SoftAt {
-    PhDeformableComponent3d *soft = nullptr;
+    PhSimulatedShape3d *soft = nullptr;
     PhNode3d *node = nullptr;
-    PhMatrix4f world;
-    uint64_t authored = 0; // PhObject::propertyRevision
+    uint64_t described = 0; // what it said of that
     // Which of the snapshot's it is, or -1 when there is nothing of it.
     int at = -1;
   };
@@ -169,6 +168,7 @@ private:
   void addSettings(Told &told);
   void tellOthers(Told &told);
   void tellSoft(Told &told);
+  void describeSoft(const std::vector<char> &isDue);
   void tellCopies();
   void tellForces(const PhScene3d &scene);
   void measure();

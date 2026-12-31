@@ -5,8 +5,8 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
-#include "scene/3d/components/physics/PhDeformableComponent3d.hpp"
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
+#include "scene/3d/components/physics/PhSimulatedShape3d.hpp"
 #include "scene/3d/components/physics/PhTactileSensorComponent3d.hpp"
 #include "scene/PhTreeChanges.hpp"
 
@@ -337,11 +337,11 @@ void PhPhysicsWriter3d::apply(PhScene3d &scene,
         dynamic_cast<PhNode3d *>(scene.findObjectById(deformable.nodeId));
     if (!node)
       continue;
-    auto *component = node->getComponent<PhDeformableComponent3d>();
-    if (!component || (!deformable.deformableId.empty() &&
-                       component->id() != deformable.deformableId))
-      continue;
-    component->applyWorldVertices(deformable.worldVertices);
+    for (auto *shape : node->getComponents<PhSimulatedShape3d>())
+      if (shape->isCalled(deformable.deformableId)) {
+        shape->applyWorldVertices(deformable.worldVertices);
+        break;
+      }
   }
   for (const auto &sensor : result.tactileSensors)
     if (auto *component = dynamic_cast<PhTactileSensorComponent3d *>(

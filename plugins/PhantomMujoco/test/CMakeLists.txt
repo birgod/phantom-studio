@@ -12,6 +12,7 @@ add_executable(PhantomMujocoTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoGroundTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoImportTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoModelTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoSoftBodyTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoWorldTest.cpp
     ${PH_MUJOCO_PLUGIN_SOURCES}
 )
@@ -22,6 +23,7 @@ target_compile_definitions(PhantomMujocoTest PRIVATE
 
 target_include_directories(PhantomMujocoTest PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src
+    ${CMAKE_SOURCE_DIR}/engine/test/scene
 )
 
 target_link_libraries(PhantomMujocoTest PRIVATE

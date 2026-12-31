@@ -13,6 +13,7 @@
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
 #include "scene/3d/components/physics/PhDeformableComponent3d.hpp"
+#include "scene/3d/components/physics/PhSimulatedShape3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
@@ -161,6 +162,16 @@ bool mayChange(const PhNode3d &node) {
   return false;
 }
 
+// As physics bends it; null where nothing does.
+PhMesh3dResource *simulatedMesh(const PhNode3d &node) {
+  for (const PhComponent3d *each : node.eachComponent())
+    if (each->isEnabled())
+      if (const auto *shape = dynamic_cast<const PhSimulatedShape3d *>(each))
+        if (PhMesh3dResource *mesh = shape->deformedMesh())
+          return mesh;
+  return nullptr;
+}
+
 } // namespace
 
 struct PhMeshComponent3d::Impl {
@@ -195,7 +206,7 @@ PhMesh3dResource *PhMeshComponent3d::renderMesh() const {
       scene->meshBends().send();
     if (made)
       return made;
-    if (body && body->deformedMesh())
+    if (simulatedMesh(*owner))
       return unmodifiedMesh();
     if (auto *skin = owner->getComponent<PhSkinComponent3d>();
         skin && skin->isEnabled())
@@ -224,10 +235,8 @@ PhMesh3dResource *PhMeshComponent3d::drawnMesh() const {
 PhMesh3dResource *PhMeshComponent3d::unmodifiedMesh() const {
   if (auto *owner = node()) {
     // A soft body's own shape, then a skin's bend, then the blend shapes.
-    if (auto *body = owner->getComponent<PhDeformableComponent3d>();
-        body && body->isEnabled())
-      if (PhMesh3dResource *deformed = body->deformedMesh())
-        return deformed;
+    if (PhMesh3dResource *deformed = simulatedMesh(*owner))
+      return deformed;
     if (auto *skin = owner->getComponent<PhSkinComponent3d>();
         skin && skin->isEnabled())
       if (PhMesh3dResource *bent = skin->skinnedMesh())

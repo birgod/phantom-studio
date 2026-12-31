@@ -6,11 +6,13 @@ file(GLOB PH_JOLT_PLUGIN_SOURCES CONFIGURE_DEPENDS
 
 add_executable(PhantomJoltTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomJoltTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomJoltSoftBodyTest.cpp
     ${PH_JOLT_PLUGIN_SOURCES}
 )
 
 target_include_directories(PhantomJoltTest PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src
+    ${CMAKE_SOURCE_DIR}/engine/test/scene
 )
 
 # Jolt's -mavx2 does not match the shared precompiled header.

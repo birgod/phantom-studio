@@ -7296,6 +7296,26 @@ type Scene3d.SkinComponent3d : Component3d
   property skeleton: Ref<Node3d>
   property skin: Ref<Skin3dResource>
   property status: Diagnostic [readonly] [transient]
+type Scene3d.SoftBodyComponent3d : Component3d
+  constructor()
+  method reset() -> void
+  property damping: float [/s]
+  property forceMask: unsigned int
+  property friction: float
+  property heldBy: Ref<Node3d>
+  property hold: SoftBodyHold
+  property holdPicture: Ref<TextureResource>
+  property holdSize: Vector3f [m]
+  property holdWhere: Ref<Node3d>
+  property kind: SoftBodyKind
+  property layer: unsigned int
+  property mask: unsigned int
+  property meetsItself: bool
+  property pointCount: int
+  property status: Diagnostic [readonly]
+  property stiffness: float [x]
+  property thickness: float [m]
+  property weight: float [x]
 type Scene3d.SolidComponent3d : Component3d
   constructor()
   method setLut(name: string, lut: ColorLutResource) -> void
@@ -8945,6 +8965,8 @@ enum SignalSpreadPattern: Same=0 Steps=1 Even=2 Random=3 Harmonics=4
 enum SignalStepOrder: Forward=0 Backward=1 Random=2 Shuffle=3
 enum SignalWaveform: Sine=0 Triangle=1 Sawtooth=2 Square=3
 enum SkinMethod: Linear=0 DualQuaternion=1
+enum SoftBodyHold: Nothing=0 Top=1 Area=2 Picture=3
+enum SoftBodyKind: Cloth=0 Silk=1 Leather=2 Rubber=3 Cushion=4 Jelly=5 Rope=6
 enum SpectrumScale: Loudness=0 Amplitude=1
 enum SpectrumStyle: Curve=0 Bars=1
 enum SpeechWhenBusy: Queue=0 Interrupt=1

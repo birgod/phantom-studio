@@ -458,6 +458,21 @@ struct PhJoltWorld::Impl {
     JPH::Vec3 obstacleNormal = JPH::Vec3::sZero();
     float obstacleDampingTime = 0.0f;
     std::vector<PhPhysicsPull> pulls; // of each vertex, or none
+    std::vector<PhVector3f> authored;
+    // What each element of a volume is to have in it (keepVolumes).
+    struct Volume {
+      std::array<uint32_t, 4> of{};
+      float sixAtRest = 0.0f; // six times it
+      float compliance = 0.0f;
+      float farthest = 0.0f; // a vertex is moved by it at once
+    };
+    std::vector<Volume> volumes;
+  };
+
+  // How a soft body was when the world was built anew.
+  struct SoftState {
+    std::vector<PhVector3f> authored;
+    std::vector<std::pair<JPH::RVec3, JPH::Vec3>> points; // place and velocity
   };
 
   struct HingeRecord {
@@ -669,6 +684,56 @@ struct PhJoltWorld::Impl {
     contactEvents.clear();
     tactileContacts.clear();
     tactileSensors.clear();
+  }
+
+  std::unordered_map<std::string, SoftState> softStates() const {
+    std::unordered_map<std::string, SoftState> states;
+    for (const auto &[id, record] : deformablesById) {
+      JPH::BodyLockRead lock(physics.GetBodyLockInterfaceNoLock(),
+                             record.joltId);
+      if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
+        continue;
+      const JPH::Body &body = lock.GetBody();
+      const auto &vertices = static_cast<const JPH::SoftBodyMotionProperties *>(
+                                 body.GetMotionProperties())
+                                 ->GetVertices();
+      SoftState &state = states[id];
+      state.authored = record.authored;
+      state.points.reserve(vertices.size());
+      for (const auto &vertex : vertices)
+        state.points.emplace_back(body.GetCenterOfMassTransform() *
+                                      vertex.mPosition,
+                                  body.GetRotation() * vertex.mVelocity);
+    }
+    return states;
+  }
+
+  // The soft bodies that are the same as before go on from where they were: a
+  // body added to the scene is no reason for a curtain to hang anew.
+  void restoreSoft(const std::unordered_map<std::string, SoftState> &states) {
+    for (const auto &[id, record] : deformablesById) {
+      const auto found = states.find(id);
+      if (found == states.end() || found->second.authored != record.authored)
+        continue;
+      JPH::BodyLockWrite lock(physics.GetBodyLockInterfaceNoLock(),
+                              record.joltId);
+      if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
+        continue;
+      JPH::Body &body = lock.GetBody();
+      auto &vertices = static_cast<JPH::SoftBodyMotionProperties *>(
+                           body.GetMotionProperties())
+                           ->GetVertices();
+      const auto &points = found->second.points;
+      if (points.size() != vertices.size())
+        continue;
+      const JPH::RMat44 inverse = body.GetCenterOfMassTransform().Inversed();
+      for (size_t i = 0; i < points.size(); ++i) {
+        auto &vertex = vertices[static_cast<uint32_t>(i)];
+        vertex.mPosition = JPH::Vec3(inverse * points[i].first);
+        vertex.mPreviousPosition = vertex.mPosition;
+        vertex.mVelocity = body.GetRotation().Conjugated() * points[i].second;
+      }
+    }
   }
 
   static uint64_t bodyPairKey(JPH::BodyID bodyA, JPH::BodyID bodyB) {
@@ -1054,6 +1119,7 @@ struct PhJoltWorld::Impl {
             shared->mVertices[i].mInvMass = all / (weights[i] * totalMass);
       }
 
+      std::vector<DeformableRecord::Volume> volumes;
       const float young = std::max(0.0f, deformable.young);
       const float poisson = std::clamp(deformable.poisson, -0.99f, 0.49f);
       if (deformable.dimension == 1) {
@@ -1242,6 +1308,13 @@ struct PhJoltWorld::Impl {
           continue;
         shared->CalculateEdgeLengths();
         shared->CalculateVolumeConstraintVolumes();
+        for (const auto &volume : shared->mVolumeConstraints)
+          volumes.push_back({{volume.mVertex[0], volume.mVertex[1],
+                              volume.mVertex[2], volume.mVertex[3]},
+                             volume.mSixRestVolume,
+                             volume.mCompliance,
+                             0.2f * std::cbrt(volume.mSixRestVolume)});
+        shared->mVolumeConstraints.clear();
       }
       const float collisionRadius = std::max(
           deformable.dimension == 3 ? 0.005f : 0.0f,
@@ -1269,7 +1342,8 @@ struct PhJoltWorld::Impl {
       settings.mVertexRadius = collisionRadius;
       settings.mNumIterations = static_cast<JPH::uint32>(iterations);
       const float dampingRate =
-          std::max(0.0f, deformable.edgeDamping + deformable.elasticDamping);
+          std::max(0.0f, deformable.edgeDamping + deformable.elasticDamping +
+                             deformable.vertexDamping * inverseVertexMass);
       const float authoredDamping = 1.0f - std::exp(-dampingRate);
       settings.mLinearDamping =
           deformable.dof == PhPhysicsDeformableDof::Vertex ||
@@ -1392,6 +1466,8 @@ struct PhJoltWorld::Impl {
           std::move(restVertices),
           restRadius};
       deformablesById[deformable.deformableId].pulls = deformable.pulls;
+      deformablesById[deformable.deformableId].authored = deformable.vertices;
+      deformablesById[deformable.deformableId].volumes = std::move(volumes);
     }
   }
 
@@ -2365,6 +2441,60 @@ struct PhJoltWorld::Impl {
     }
   }
 
+  // Keeps as much in each element of a volume as there is at rest, by what its
+  // compliance allows. ⚠️ Not left to Jolt, which goes by how much that is
+  // whichever way round the element is: one that was turned inside out is
+  // pushed further that way, and the whole of it flies apart.
+  void keepVolumes(float timestep) {
+    constexpr float leastShare = 0.15f;
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
+    const float perStep = 1.0f / (timestep * timestep);
+    for (const auto &[_, record] : deformablesById) {
+      if (record.volumes.empty())
+        continue;
+      JPH::BodyLockWrite lock(bodyLock, record.joltId);
+      if (!lock.Succeeded() || !lock.GetBody().IsSoftBody() ||
+          !lock.GetBody().IsActive())
+        continue;
+      auto *motion = static_cast<JPH::SoftBodyMotionProperties *>(
+          lock.GetBody().GetMotionProperties());
+      auto &vertices = motion->GetVertices();
+      for (JPH::uint sweep = 0; sweep < motion->GetNumIterations(); ++sweep)
+        for (const DeformableRecord::Volume &volume : record.volumes) {
+          auto &a = vertices[volume.of[0]], &b = vertices[volume.of[1]],
+               &c = vertices[volume.of[2]], &d = vertices[volume.of[3]];
+          const JPH::Vec3 ab = b.mPosition - a.mPosition,
+                          ac = c.mPosition - a.mPosition,
+                          ad = d.mPosition - a.mPosition;
+          const float six = ab.Cross(ac).Dot(ad);
+          // However soft it is, it is not squeezed to nothing.
+          const bool isFlat = six < leastShare * volume.sixAtRest;
+          const float lacks =
+              (isFlat ? leastShare : 1.0f) * volume.sixAtRest - six;
+          const JPH::Vec3 toB = ac.Cross(ad), toC = ad.Cross(ab),
+                          toD = ab.Cross(ac), toA = -(toB + toC + toD);
+          const float weight =
+              a.mInvMass * toA.LengthSq() + b.mInvMass * toB.LengthSq() +
+              c.mInvMass * toC.LengthSq() + d.mInvMass * toD.LengthSq() +
+              (isFlat ? 0.0f : volume.compliance * perStep);
+          if (weight <= 1.0e-20f)
+            continue;
+          const auto move = [&](auto &vertex, const JPH::Vec3 &way) {
+            JPH::Vec3 by = way * (lacks / weight * vertex.mInvMass);
+            // Nearly flat, the way its volume grows says far too much.
+            if (const float length = by.Length(); length > volume.farthest)
+              by *= volume.farthest / length;
+            vertex.mPosition += by;
+            vertex.mVelocity += by / timestep;
+          };
+          move(a, toA);
+          move(b, toB);
+          move(c, toC);
+          move(d, toD);
+        }
+    }
+  }
+
   void stabilizeVolumetricDeformablesOnPlane(float timestep) {
     constexpr float groundedFrictionRate = 100.0f;
     if (planeSurfaces.empty() || timestep <= 0.0f)
@@ -3331,6 +3461,7 @@ struct PhJoltWorld::Impl {
   }
 
   void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &snapshot) {
+    const auto soft = softStates();
     clearConstraints();
     clearBodies();
     buildMaps(snapshot);
@@ -3481,6 +3612,7 @@ struct PhJoltWorld::Impl {
     }
 
     createDeformables(snapshot);
+    restoreSoft(soft);
     createConstraints(snapshot);
     createTendons(snapshot);
     createJointCouplings(snapshot);
@@ -4698,6 +4830,7 @@ void PhJoltWorld::step(double fixedDt) {
     _impl->captureSurfaceContactState();
     _impl->physics.Update(timestep, 1, &_impl->tempAllocator,
                           &_impl->jobSystem);
+    _impl->keepVolumes(timestep);
     _impl->resolveSurfaceRigidContacts();
     _impl->stabilizeBoxesInDeformableGrips(timestep);
     _impl->stabilizeDirectShapeMatchedVolumesOnContact(timestep);

@@ -1,6 +1,7 @@
 #include "scene/3d/components/physics/PhDeformableComponent3d.hpp"
 
 #include "core/PhByteArray.hpp"
+#include "core/PhHash.hpp"
 #include "core/PhMesh3d.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
@@ -636,6 +637,22 @@ PhPhysicsDeformableDesc PhDeformableComponent3d::buildPhysicsDesc() const {
     result.worldTransform = PhTransformf(owner->worldMatrix());
   }
   return result;
+}
+
+uint64_t PhDeformableComponent3d::described() {
+  PhHash::Stream stream;
+  stream << propertyRevision();
+  if (const PhNode3d *owner = node())
+    stream << owner->worldMatrix();
+  return stream.value();
+}
+
+std::optional<PhPhysicsDeformableDesc> PhDeformableComponent3d::describe() {
+  return buildPhysicsDesc();
+}
+
+bool PhDeformableComponent3d::isCalled(std::string_view shapeId) const {
+  return shapeId.empty() || shapeId == id();
 }
 
 uint32_t PhDeformableComponent3d::forceMask() const { return _impl->forceMask; }

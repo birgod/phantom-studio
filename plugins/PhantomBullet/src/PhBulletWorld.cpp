@@ -581,6 +581,7 @@ struct PhBulletWorld::Impl {
     std::vector<int> closedLoop;
     std::vector<Pin> pins;
     std::vector<PhPhysicsPull> pulls; // of each node, or none
+    std::vector<PhVector3f> authored;
   };
 
   struct JointConstraintRecord {
@@ -648,6 +649,45 @@ struct PhBulletWorld::Impl {
   }
 
   ~Impl() { clear(); }
+
+  // How a soft body was when the world was built anew.
+  struct SoftState {
+    std::vector<PhVector3f> authored;
+    std::vector<std::pair<btVector3, btVector3>> points; // place and velocity
+  };
+  std::unordered_map<std::string, SoftState> softStates() const {
+    std::unordered_map<std::string, SoftState> states;
+    for (const auto &[id, record] : deformablesById) {
+      SoftState &state = states[id];
+      state.authored = record.authored;
+      for (int i = 0; i < record.body->m_nodes.size(); ++i)
+        state.points.emplace_back(record.body->m_nodes[i].m_x,
+                                  record.body->m_nodes[i].m_v);
+    }
+    return states;
+  }
+  // The soft bodies that are the same as before go on from where they were: a
+  // body added to the scene is no reason for a curtain to hang anew.
+  void restoreSoft(const std::unordered_map<std::string, SoftState> &states) {
+    for (auto &[id, record] : deformablesById) {
+      const auto found = states.find(id);
+      if (found == states.end() || found->second.authored != record.authored ||
+          found->second.points.size() !=
+              static_cast<size_t>(record.body->m_nodes.size()))
+        continue;
+      for (int i = 0; i < record.body->m_nodes.size(); ++i) {
+        auto &node = record.body->m_nodes[i];
+        const auto &[place, velocity] =
+            found->second.points[static_cast<size_t>(i)];
+        node.m_x = node.m_q = place;
+        node.m_v = velocity;
+        record.previousPositions[static_cast<size_t>(i)] = place;
+      }
+      record.body->updateNormals();
+      record.body->updateBounds();
+      world->updateSingleAabb(record.body.get());
+    }
+  }
 
   void clear() {
     for (auto &constraint : constraints)
@@ -1342,8 +1382,11 @@ struct PhBulletWorld::Impl {
         }
       }
       record.internalDampingRate =
-          std::max(btScalar(0), btScalar(deformable.edgeDamping +
-                                         deformable.elasticDamping));
+          std::max(btScalar(0),
+                   btScalar(deformable.edgeDamping + deformable.elasticDamping +
+                            deformable.vertexDamping *
+                                float(deformable.vertices.size()) /
+                                positive(deformable.mass, 0.000001f)));
       if (desc.fluidViscosity > 0.0f && deformable.radius > 0.0f)
         record.fluidDampingRate =
             btScalar(3) * std::numbers::pi_v<btScalar> *
@@ -1390,6 +1433,7 @@ struct PhBulletWorld::Impl {
       for (int i = 0; i < record.body->m_nodes.size(); ++i)
         record.previousPositions.push_back(record.body->m_nodes[i].m_x);
       record.pulls = deformable.pulls;
+      record.authored = deformable.vertices;
       deformablesById[deformable.deformableId] = std::move(record);
     }
   }
@@ -3294,6 +3338,7 @@ struct PhBulletWorld::Impl {
   }
 
   void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &snapshot) {
+    const auto soft = softStates();
     clear();
     buildMaps(snapshot);
     topology = topologyOf(snapshot);
@@ -3446,6 +3491,7 @@ struct PhBulletWorld::Impl {
       }
     createDeformables(snapshot);
     layDistanceGrid();
+    restoreSoft(soft);
     createConstraints(snapshot);
     createTendons(snapshot);
     createJointCouplings(snapshot);

@@ -5,11 +5,13 @@ file(GLOB PH_BULLET_PLUGIN_SOURCES CONFIGURE_DEPENDS
 
 add_executable(PhantomBulletTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomBulletTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomBulletSoftBodyTest.cpp
     ${PH_BULLET_PLUGIN_SOURCES}
 )
 
 target_include_directories(PhantomBulletTest PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src
+    ${CMAKE_SOURCE_DIR}/engine/test/scene
 )
 
 target_link_libraries(PhantomBulletTest PRIVATE

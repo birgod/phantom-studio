@@ -3,8 +3,11 @@
 #include "physics/PhPhysicsTypes.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/3d/PhComponent3d.hpp"
+#include "scene/3d/components/physics/PhSimulatedShape3d.hpp"
 
 #include <memory>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 class PhMesh3dResource;
@@ -12,7 +15,8 @@ class PhMesh3dResource;
 // Editable deformable topology and material parameters. The component owns the
 // logical vertices and the render skin made from them, which the Mesh
 // component on the same node draws.
-class PH_API PhDeformableComponent3d : public PhComponent3d {
+class PH_API PhDeformableComponent3d : public PhComponent3d,
+                                       public PhSimulatedShape3d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -140,17 +144,20 @@ public:
 
   // Which of the scene's Particle Forces pull its vertices, each where it is: a
   // bit for each group.
-  uint32_t forceMask() const;
+  uint32_t forceMask() const override;
   void setForceMask(uint32_t mask);
 
   PhPhysicsDeformableDesc buildPhysicsDesc() const;
+  uint64_t described() override;
+  std::optional<PhPhysicsDeformableDesc> describe() override;
+  bool isCalled(std::string_view shapeId) const override;
   // Where its vertices are now.
-  std::vector<PhVector3f> worldVertices() const;
-  void applyWorldVertices(const std::vector<PhVector3f> &vertices);
+  std::vector<PhVector3f> worldVertices() const override;
+  void applyWorldVertices(const std::vector<PhVector3f> &vertices) override;
   // The body as it is now: the mesh the node's mesh component draws in place
   // of its own (PhMeshComponent3d::drawnMesh); null before there is one.
   // The mesh component keeps the mesh it was given, which is what is saved.
-  PhMesh3dResource *deformedMesh() const;
+  PhMesh3dResource *deformedMesh() const override;
   // Its vertices are on their way to the GPU (PhScene3d::meshBends), which the
   // scene has done once a frame. For who has the GPU read it before that.
   void sendMesh() const;

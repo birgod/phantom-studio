@@ -100,6 +100,9 @@ int resolveIntegrator(const PhPhysicsSceneSnapshot &snapshot) {
   int integrator = mjINT_EULER;
   if (settings)
     integrator = settings->integrator();
+  // Nobody chose one: Euler does not hold cloth together.
+  else if (flexesNeedDiscrete(snapshot))
+    integrator = mjINT_DISCRETE;
   else if (desc.fluidDensity > 0.0f || desc.fluidViscosity > 0.0f)
     integrator = mjINT_IMPLICIT;
   if ((integrator == mjINT_IMPLICIT || integrator == mjINT_IMPLICITFAST) &&
@@ -349,17 +352,16 @@ bool weldedToWorld(const PhPhysicsDeformableDesc &deformable, uint32_t vertex) {
 }
 
 // <flexcomp> generates the vertex bodies and can weld vertices only to the
-// body it sits in. A flex whose vertices are welded to several bodies, or are
-// damped on their own, is beyond it: that one is written the long way, a body
-// per free vertex and a <flex> naming a body for every vertex.
+// body it sits in. A flex whose vertices are welded to several bodies is beyond
+// it: that one is written the long way, a body per free vertex and a <flex>
+// naming a body for every vertex. ⚠️ Vertices are not damped on their own:
+// MuJoCo 4.2 refuses a model where a free one is.
 bool needsVertexBodies(const PhPhysicsDeformableDesc &deformable) {
   if (deformable.dof != PhPhysicsDeformableDof::Vertex || deformable.planar ||
       !deformable.controlPins.empty() ||
       (deformable.equality != PhPhysicsDeformableEquality::None &&
        deformable.equality != PhPhysicsDeformableEquality::Edge))
     return false;
-  if (deformable.vertexDamping > 0.0f)
-    return true;
   const std::string *host = nullptr;
   for (const auto &pin : deformable.pins) {
     if (isSoftPin(deformable, pin.vertex))
@@ -2185,12 +2187,8 @@ struct PhMujocoWorld::Impl {
             << "\" pos=\"" << vec3(worldPoint(deformable, vertex)) << "\">\n"
             << "      <inertial pos=\"0 0 0\" mass=\"" << std::setprecision(9)
             << mass << "\" diaginertia=\"1e-10 1e-10 1e-10\"/>\n";
-        for (const char *axis : {"1 0 0", "0 1 0", "0 0 1"}) {
-          xml << "      <joint type=\"slide\" axis=\"" << axis << "\"";
-          if (deformable.vertexDamping > 0.0f)
-            xml << " damping=\"" << deformable.vertexDamping << "\"";
-          xml << "/>\n";
-        }
+        for (const char *axis : {"1 0 0", "0 1 0", "0 0 1"})
+          xml << "      <joint type=\"slide\" axis=\"" << axis << "\"/>\n";
         xml << "    </body>\n";
       }
     };
