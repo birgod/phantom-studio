@@ -43,20 +43,24 @@ Requirements:
 
 - A C++20 compiler
 - CMake 3.27 or later
+- Ninja
 - Conan 2
 - Python 3.11 or later
+- ccache (optional): faster rebuilds
+- mold (optional): faster linking on Linux and macOS
 
 ```sh
 git clone --recursive https://github.com/birgod/phantom-studio.git
 cd phantom-studio
 conan profile detect
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
 ```
 
-Conan runs during configure and builds the dependencies it has no binaries for, so
-the first build takes a while. The editor is `build/bin/PhantomStudio`, and the
-player for exported projects is `build/bin/PhantomRuntime`.
+Configure uses ccache and mold when it finds them. Conan runs during configure and
+builds the dependencies it has no binaries for, so the first build takes a while.
+The editor is `build/bin/PhantomStudio`, and the player for exported projects is
+`build/bin/PhantomRuntime`.
 
 Options:
 
