@@ -233,6 +233,7 @@ TEST(PhModelParts, StandWhereTheirNodesDo) {
   file.lights[0].kind = Ph3dDecodeLight::Kind::Spot;
   file.lights[0].color = PhColor(1.0f, 0.5f, 0.0f, 1.0f);
   file.lights[0].intensity = 7.0f;
+  file.lights[0].isInUnits = true;
   file.lights[0].range = 12.0f;
   file.lights[0].spotAngle = 20.0f;
   file.lights[0].innerSpotAngle = 10.0f;
@@ -272,6 +273,7 @@ TEST(PhModelParts, StandWhereTheirNodesDo) {
   EXPECT_EQ(lamp->lightType(), PhLightComponent3d::LightType::Spot);
   EXPECT_FLOAT_EQ(lamp->color().g, 0.5f);
   EXPECT_FLOAT_EQ(lamp->intensity(), 7.0f);
+  EXPECT_EQ(lamp->unit(), PhLightComponent3d::LightUnit::Candela);
   EXPECT_FLOAT_EQ(lamp->range(), 12.0f);
   EXPECT_FLOAT_EQ(lamp->spotAngle(), 20.0f);
   EXPECT_FLOAT_EQ(lamp->innerSpotAngle(), 10.0f);
@@ -279,6 +281,7 @@ TEST(PhModelParts, StandWhereTheirNodesDo) {
   auto *dish = root->findByPath("Dish")->getComponent<PhLightComponent3d>();
   ASSERT_NE(dish, nullptr);
   EXPECT_EQ(dish->lightType(), PhLightComponent3d::LightType::Disk);
+  EXPECT_EQ(dish->unit(), PhLightComponent3d::LightUnit::Relative);
   EXPECT_FLOAT_EQ(dish->areaWidth(), 3.0f);
   EXPECT_FLOAT_EQ(dish->areaHeight(), 0.5f);
   EXPECT_EQ(root->findByPath("None")->getComponent<PhLightComponent3d>(),

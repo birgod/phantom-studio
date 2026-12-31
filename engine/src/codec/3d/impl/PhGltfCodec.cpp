@@ -1271,6 +1271,7 @@ Ph3dDecodeLight translateLight(const tg3_light &source) {
                         static_cast<float>(source.color[1]),
                         static_cast<float>(source.color[2]), 1.0f);
   light.intensity = static_cast<float>(std::max(source.intensity, 0.0));
+  light.isInUnits = true;
   // Without one it has no end: then to where next to nothing of it is left.
   constexpr double kNothing = 0.01;
   light.range = static_cast<float>(

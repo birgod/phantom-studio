@@ -12,7 +12,9 @@
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 
+#include <functional>
 #include <memory>
+#include <numbers>
 
 #include <gtest/gtest.h>
 
@@ -334,4 +336,128 @@ TEST_F(PhLightingRender, DirectionalShadowIgnoresLightPosition) {
   PhColor after;
   ASSERT_TRUE(renderCenter(fixture.scene, after));
   EXPECT_NEAR(before.r, after.r, 0.02f);
+}
+
+namespace {
+
+using Type = PhLightComponent3d::LightType;
+using LightUnit = PhLightComponent3d::LightUnit;
+
+// What the plane is like under a lamp four metres above it.
+bool renderLit(Type type, float intensity, LightUnit unit, PhColor &out,
+               const std::function<void(LitSceneFixture &)> &change = {}) {
+  LitSceneFixture fixture;
+  fixture.addLight(type, PhColor::White, intensity)->setUnit(unit);
+  if (change)
+    change(fixture);
+  return renderCenter(fixture.scene, out);
+}
+
+PhCameraComponent3d &cameraOf(LitSceneFixture &fixture) {
+  return *fixture.scene.runtimeCamera();
+}
+
+} // namespace
+
+// In candela a lamp is as bright as one over the square of the distance says; a
+// relative one is held back near by.
+TEST_F(PhLightingRender, CandelaFallOffByTheSquareOfTheDistance) {
+  PhColor strict, held, same;
+  if (!renderLit(Type::Point, 8.0f, LightUnit::Candela, strict))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_TRUE(
+      renderLit(Type::Point, 8.0f * 17.0f / 16.0f, LightUnit::Relative, same));
+  EXPECT_NEAR(strict.r, same.r, 0.006f);
+  EXPECT_GT(strict.r, 0.1f);
+  EXPECT_LT(strict.r, 0.9f);
+
+  // As many lux are a metre off, and all round 4 pi as many lumens.
+  PhColor other;
+  ASSERT_TRUE(renderLit(Type::Point, 8.0f, LightUnit::Lux, other));
+  EXPECT_NEAR(other.r, strict.r, 0.006f);
+  ASSERT_TRUE(renderLit(Type::Point, 8.0f * 4.0f * std::numbers::pi_v<float>,
+                        LightUnit::Lumen, other));
+  EXPECT_NEAR(other.r, strict.r, 0.006f);
+
+  // Near by the two are far apart.
+  const auto lower = [](LitSceneFixture &fixture) {
+    fixture.scene.rootNode()->findByPath("Light")->transform().setPosition(
+        {0.0f, 0.5f, 0.0f});
+  };
+  ASSERT_TRUE(renderLit(Type::Point, 0.25f, LightUnit::Candela, strict, lower));
+  ASSERT_TRUE(renderLit(Type::Point, 0.25f, LightUnit::Relative, held, lower));
+  EXPECT_GT(strict.r, held.r + 0.1f);
+}
+
+// A camera set for the sun shows it as a relative light of a few times one, and
+// one without an exposure shows more than white.
+TEST_F(PhLightingRender, TheCameraExposesWhatHasAUnit) {
+  constexpr float kSun = 100000.0f;
+  const auto expose = [](LitSceneFixture &fixture) {
+    cameraOf(fixture).setManualExposure(true);
+  };
+  PhCameraComponent3d camera;
+  camera.setManualExposure(true);
+  EXPECT_NEAR(camera.exposureValue(), 14.97f, 0.01f);
+
+  PhColor sun, same;
+  if (!renderLit(Type::Directional, kSun, LightUnit::Lux, sun, expose))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_TRUE(renderLit(Type::Directional, kSun * camera.exposureScale(),
+                        LightUnit::Relative, same));
+  EXPECT_NEAR(sun.r, same.r, 0.006f);
+  EXPECT_GT(sun.r, 0.3f);
+
+  PhColor blown;
+  ASSERT_TRUE(renderLit(Type::Directional, kSun, LightUnit::Lux, blown));
+  EXPECT_GT(blown.r, 0.98f);
+
+  // Two stops less light.
+  PhColor closed, quarter;
+  ASSERT_TRUE(renderLit(Type::Directional, kSun, LightUnit::Lux, closed,
+                        [&](LitSceneFixture &fixture) {
+                          expose(fixture);
+                          cameraOf(fixture).setFNumber(32.0f);
+                        }));
+  ASSERT_TRUE(renderLit(Type::Directional, kSun * camera.exposureScale() / 4,
+                        LightUnit::Relative, quarter));
+  EXPECT_NEAR(closed.r, quarter.r, 0.006f);
+}
+
+// What is Relative stays as it is, whatever the camera is set to.
+TEST_F(PhLightingRender, ExposureLeavesRelativeLightsAlone) {
+  PhColor plain, exposed;
+  if (!renderLit(Type::Spot, 20.0f, LightUnit::Relative, plain))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_TRUE(renderLit(Type::Spot, 20.0f, LightUnit::Relative, exposed,
+                        [](LitSceneFixture &fixture) {
+                          cameraOf(fixture).setManualExposure(true);
+                        }));
+  EXPECT_EQ(plain.r, exposed.r);
+}
+
+// Whoever edits a scene sees it as its camera does, not by a camera of theirs.
+TEST_F(PhLightingRender, TheEditorSeesByTheScenesExposure) {
+  LitSceneFixture fixture;
+  fixture.addLight(Type::Directional, PhColor::White, 100000.0f)
+      ->setUnit(LightUnit::Lux);
+  cameraOf(fixture).setManualExposure(true);
+  PhColor scenes;
+  if (!renderCenter(fixture.scene, scenes))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  auto *node =
+      fixture.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Editor"));
+  auto own = std::make_shared<PhCameraComponent3d>();
+  own->setFlag(PhComponentFlag::EditorOnly);
+  own->setPerspective(60.0f, 0.1f, 100.0f);
+  node->addComponent(own);
+  node->transform().setPosition({0.0f, 6.0f, 0.01f});
+  node->transform().lookAt(PhVector3f::Zero());
+
+  PhScene3dRenderer renderer;
+  renderer.setSize(64, 64);
+  renderer.setClearColor(kClearColor);
+  ASSERT_TRUE(renderer.renderEditor(fixture.scene, *own, {}));
+  EXPECT_NEAR(renderer.image()->getPixel(20, 40).r, scenes.r, 0.02f);
 }

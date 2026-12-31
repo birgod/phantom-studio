@@ -101,6 +101,7 @@ Ph3dDecodeResult model() {
   made.lights.resize(1);
   made.lights[0].kind = Ph3dDecodeLight::Kind::Disk;
   made.lights[0].castShadows = true;
+  made.lights[0].isInUnits = true;
   made.copies.resize(1);
   made.copies[0].positions.assign(2, PhVector3f(1.0f, 0.0f, 0.0f));
   Ph3dDecodePhysics &physics = made.physics;
@@ -226,6 +227,7 @@ TEST(PhCookedModel, ComesBackWhole) {
   EXPECT_EQ(is.animations.at(0).channels.at(0).values.size(), 6u);
   EXPECT_FLOAT_EQ(is.cameras.at(0).lensShift.y(), -0.5f);
   EXPECT_EQ(is.lights.at(0).kind, Ph3dDecodeLight::Kind::Disk);
+  EXPECT_TRUE(is.lights.at(0).isInUnits);
   EXPECT_EQ(is.copies.at(0).positions.size(), 2u);
   ASSERT_EQ(is.physics.bodies.size(), 2u);
   EXPECT_EQ(is.physics.bodies[0].motion, PhPhysicsBodyMotion::Static);

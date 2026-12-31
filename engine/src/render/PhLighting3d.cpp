@@ -11,6 +11,38 @@
 #include <cstring>
 #include <numbers>
 
+PhColor phColorOfTemperature(float kelvin) {
+  // The Planckian locus as Kim et al. (2002) have it, in CIE x and y.
+  const double t = std::clamp(static_cast<double>(kelvin), 1667.0, 25000.0);
+  const double t2 = t * t, t3 = t2 * t;
+  const double x =
+      t <= 4000.0
+          ? -0.2661239e9 / t3 - 0.2343589e6 / t2 + 0.8776956e3 / t + 0.179910
+          : -3.0258469e9 / t3 + 2.1070379e6 / t2 + 0.2226347e3 / t + 0.240390;
+  const double x2 = x * x, x3 = x2 * x;
+  const double y =
+      t <= 2222.0
+          ? -1.1063814 * x3 - 1.34811020 * x2 + 2.18555832 * x - 0.20219683
+      : t <= 4000.0
+          ? -0.9549476 * x3 - 1.37418593 * x2 + 2.09137015 * x - 0.16748867
+          : 3.0817580 * x3 - 5.87338670 * x2 + 3.75112997 * x - 0.37001483;
+  const double X = x / y, Z = (1.0 - x - y) / y;
+  // Redder than sRGB reaches, the blue would be below nothing.
+  const double r = std::max(3.2404542 * X - 1.5371385 - 0.4985314 * Z, 0.0);
+  const double g = std::max(-0.9692660 * X + 1.8760108 + 0.0415560 * Z, 0.0);
+  const double b = std::max(0.0556434 * X - 0.2040259 + 1.0572252 * Z, 0.0);
+  const double bright = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return {static_cast<float>(r / bright), static_cast<float>(g / bright),
+          static_cast<float>(b / bright), 1.0f};
+}
+
+float phConeSpread(float cosInner, float cosOuter) {
+  // All of it within the inner angle, and a third of the rest: the shader fades
+  // by the square of the cosine's way between the two.
+  return 2.0f * std::numbers::pi_v<float> *
+         (1.0f - cosInner + (cosInner - cosOuter) / 3.0f);
+}
+
 void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
   std::memset(&out, 0, sizeof(out));
   if (!lighting)

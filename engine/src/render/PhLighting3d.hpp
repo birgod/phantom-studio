@@ -123,6 +123,10 @@ struct PhLightRenderData {
   // point light of the same intensity where it looks small, whatever its size.
   float intensity = 1.0f;
   float range = 10.0f;
+  // The intensity is in lux of a directional light, else in candela, for the
+  // camera's exposure to scale; and it falls off as 1/d^2 to the letter, where
+  // a relative one goes by 1/(d^2 + 1). A surface light always does.
+  bool isInUnits = false;
   // Spot cone as cosines, so the shader compares a dot product directly.
   float cosOuter = 0.7071f;
   float cosInner = 0.8660f;
@@ -328,6 +332,14 @@ static_assert(sizeof(PhLightUniformBlock) == 336,
 // what keeps the two from drifting apart. `phPointShadowNear` likewise: both
 // sides compute the depth to compare, so both need the same near plane.
 constexpr uint32_t PH_POINT_SHADOW_FACES = PhCubeFace::Count;
+
+// The colour of what glows at so many kelvin, linear and as bright as white.
+// From 1667 to 25000.
+PH_API PhColor phColorOfTemperature(float kelvin);
+
+// How much of a spot's light the cone takes: what to multiply its candela by
+// for its lumens.
+PH_API float phConeSpread(float cosInner, float cosOuter);
 
 // Whether the light is a surface with a size, and how large it is and how far
 // its rim is from its middle; 0 when it is none.

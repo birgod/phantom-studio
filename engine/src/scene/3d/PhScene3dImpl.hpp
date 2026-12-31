@@ -111,6 +111,9 @@ struct PhScene3d::SceneView {
   bool withOverlay = false;
   // What is shown: the nodes in one of these layers.
   uint32_t layers = 0xffffffffu;
+  // PhCameraComponent3d::exposureScale of who looks. Without one the scene's
+  // own camera says it.
+  std::optional<float> exposure;
   // Not shown, nor what is under it.
   const PhNode3d *without = nullptr;
   // Its meshes and those under it are laid out flat by their texture

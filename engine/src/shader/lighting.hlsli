@@ -98,7 +98,8 @@ float4 lightPositionRange(int i) { return phOfLight(i, 0); }
 float4 lightDirectionKind(int i) { return phOfLight(i, 16); }
 // rgb=color, a=intensity, of a surface each point's
 float4 lightColorIntensity(int i) { return phOfLight(i, 32); }
-// x=cos(outer), y=cos(inner), z=lens layout for a panoramic projector; of a
+// x=cos(outer), y=cos(inner), z=lens layout for a panoramic projector, and of a
+// bulb 1 when it falls off by the square of the distance to the letter; of a
 // surface x=1 when it shines both ways, y=how far its middle is from its rim; of
 // a directional light x=how many maps it has for this view, 0 with one for all.
 // w=how large it is: a bulb's radius, the tangent of half the angle that light
@@ -1090,7 +1091,13 @@ bool phSampleLight(int i, float3 worldPos, out PhLightSample result)
         float range = max(lightPositionRange(i).w, 1e-4);
         float ratio = distSq / (range * range);
         float window = saturate(1.0 - ratio * ratio);
-        attenuation = (window * window) / (distSq + 1.0);
+        // One given in candela has none, and ends where the bulb begins, or a
+        // centimetre off.
+        const bool strict = (kind == PH_LIGHT_POINT || kind == PH_LIGHT_SPOT) &&
+                            lightSpot(i).z > 0.5;
+        const float bulb = max(lightSpot(i).w, 0.01);
+        attenuation = (window * window) /
+                      (strict ? max(distSq, bulb * bulb) : distSq + 1.0);
         if (attenuation <= 0.0)
             return false;
 

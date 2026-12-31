@@ -40,6 +40,13 @@ public:
   void setLayout(PhEnvironmentLayout layout);
   PhEnvironmentLayout layout() const;
 
+  // What an intensity of 1 is. Relative: as bright in every camera. Nit: so
+  // many candela per square metre where the picture has 1, through the camera's
+  // exposure (PhCameraComponent3d), as a light with a unit.
+  enum class EnvironmentUnit { Relative, Nit };
+  void setUnit(EnvironmentUnit unit);
+  EnvironmentUnit unit() const;
+
   // Multiplies the environment everywhere: background, ambient and reflections.
   void setIntensity(float intensity);
   float intensity() const;

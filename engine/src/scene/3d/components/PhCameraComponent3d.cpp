@@ -230,6 +230,10 @@ struct PhCameraComponent3d::Impl {
   bool cullingEnabled = true;
   bool takesPointer = true;
   uint32_t cullingMask = 0xffffffffu;
+  bool manualExposure = false;
+  float fNumber = 16.0f;
+  float shutterTime = 1.0f / 125.0f;
+  float sensitivity = 100.0f;
   // Read by the scene's render thread while the editor may set it.
   std::atomic<AntiAliasing> antiAliasing{AntiAliasing::FXAA};
 
@@ -675,6 +679,61 @@ void PhCameraComponent3d::setConvergenceDistance(float metres) {
   notifyPropertyChanged("convergenceDistance");
 }
 
+void PhCameraComponent3d::setManualExposure(bool manual) {
+  if (_impl->manualExposure == manual)
+    return;
+  _impl->manualExposure = manual;
+  notifyPropertyChanged("manualExposure");
+}
+
+bool PhCameraComponent3d::manualExposure() const {
+  return _impl->manualExposure;
+}
+
+void PhCameraComponent3d::setFNumber(float number) {
+  number = std::max(number, 0.1f);
+  if (_impl->fNumber == number)
+    return;
+  _impl->fNumber = number;
+  notifyPropertyChanged("fNumber");
+}
+
+float PhCameraComponent3d::fNumber() const { return _impl->fNumber; }
+
+void PhCameraComponent3d::setShutterTime(float seconds) {
+  seconds = std::max(seconds, 1e-5f);
+  if (_impl->shutterTime == seconds)
+    return;
+  _impl->shutterTime = seconds;
+  notifyPropertyChanged("shutterTime");
+}
+
+float PhCameraComponent3d::shutterTime() const { return _impl->shutterTime; }
+
+void PhCameraComponent3d::setSensitivity(float iso) {
+  iso = std::max(iso, 1.0f);
+  if (_impl->sensitivity == iso)
+    return;
+  _impl->sensitivity = iso;
+  notifyPropertyChanged("sensitivity");
+}
+
+float PhCameraComponent3d::sensitivity() const { return _impl->sensitivity; }
+
+float PhCameraComponent3d::exposureValue() const {
+  const float measured = aperture();
+  const float number = measured > 0.0f ? measured : _impl->fNumber;
+  return std::log2(number * number / _impl->shutterTime * 100.0f /
+                   _impl->sensitivity);
+}
+
+float PhCameraComponent3d::exposureScale() const {
+  // The brightest a sensor tells apart, by ISO 12232 through a lens that lets
+  // 0.65 of the light by.
+  return _impl->manualExposure ? 1.0f / (1.2f * std::exp2(exposureValue()))
+                               : 1.0f;
+}
+
 PhCameraComponent3d::Eye PhCameraComponent3d::eye(bool right) const {
   const PhMatrix4f world = eyeMatrix();
   const Eigen::Vector3f middle = world.toEigen().block<3, 1>(0, 3);
@@ -874,6 +933,38 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 179.0)
       .meta(PhMeta::Widget, "slider")
       .meta(PhMeta::EditorVisibleWhen, "withoutLens")
+      .property("manualExposure", &PhCameraComponent3d::manualExposure,
+                &PhCameraComponent3d::setManualExposure)
+      .meta(PhMeta::Description,
+            "Whether the aperture, shutter and sensitivity say how bright the "
+            "lights and surroundings with a unit are in the picture. Those "
+            "that are Relative are as bright either way")
+      .property("fNumber", &PhCameraComponent3d::fNumber,
+                &PhCameraComponent3d::setFNumber)
+      .meta(PhMeta::Min, 0.1)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::EditorVisibleWhen, "manualExposure")
+      .meta(PhMeta::Description,
+            "How far the aperture is closed, for the exposure only. A lens "
+            "that was measured has its own in place of this")
+      .property("shutterTime", &PhCameraComponent3d::shutterTime,
+                &PhCameraComponent3d::setShutterTime)
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::Min, 0.00001)
+      .meta(PhMeta::Step, 0.001)
+      .meta(PhMeta::EditorVisibleWhen, "manualExposure")
+      .meta(PhMeta::Description,
+            "How long the shutter is open, for the exposure only")
+      .property("sensitivity", &PhCameraComponent3d::sensitivity,
+                &PhCameraComponent3d::setSensitivity)
+      .meta(PhMeta::Unit, "ISO")
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Step, 100.0)
+      .meta(PhMeta::EditorVisibleWhen, "manualExposure")
+      .readOnlyProperty("exposureValue", &PhCameraComponent3d::exposureValue)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Unit, "EV")
+      .meta(PhMeta::EditorVisibleWhen, "manualExposure")
       .property("resolution", &PhCameraComponent3d::resolution,
                 &PhCameraComponent3d::setResolution)
       .meta(PhMeta::Min, 1)

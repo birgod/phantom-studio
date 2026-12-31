@@ -152,6 +152,10 @@ std::shared_ptr<PhLightComponent3d> makeLight(const Ph3dDecodeLight &from) {
                                                      : Type::Point);
   light->setColor(from.color);
   light->setIntensity(from.intensity);
+  if (from.isInUnits)
+    light->setUnit(from.kind == Kind::Directional
+                       ? PhLightComponent3d::LightUnit::Lux
+                       : PhLightComponent3d::LightUnit::Candela);
   light->setRange(from.range);
   light->setSpotAngle(from.spotAngle);
   light->setInnerSpotAngle(from.innerSpotAngle);

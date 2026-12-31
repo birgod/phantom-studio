@@ -78,6 +78,8 @@ PhPackedLight phPackLight(const PhLightRenderData &light) {
   out.spot[0] = light.cosOuter;
   out.spot[1] = light.cosInner;
   out.spot[2] = static_cast<float>(light.cookieLayout);
+  if (light.kind == PhLightKind::Point || light.kind == PhLightKind::Spot)
+    out.spot[2] = light.isInUnits ? 1.0f : 0.0f;
   out.spot[3] = std::max(light.size, 0.0f);
   std::memcpy(out.frustum, light.frustum.data(), sizeof(out.frustum));
 

@@ -15,6 +15,14 @@ public:
   // The last two are flat surfaces about the node, across its X and Y axes:
   // soft light, and a highlight of their shape on what is glossy.
   enum class LightType { Directional, Point, Spot, Rectangle, Disk };
+  // What the intensity counts. A Relative one is as bright in every camera. The
+  // others go through the camera's exposure (PhCameraComponent3d), and light
+  // one that has none as if a candela per square metre were white.
+  //
+  // Lux is what falls on a surface facing it, of a Directional light the only
+  // way it is measured whatever is set here; of the others a metre off, where
+  // it is as many as candela, along the middle of what they light.
+  enum class LightUnit { Relative, Lumen, Candela, Lux };
 
 private:
   struct Impl;
@@ -37,6 +45,16 @@ public:
 
   void setIntensity(float intensity);
   float intensity() const;
+
+  void setUnit(LightUnit unit);
+  LightUnit unit() const;
+
+  // The colour of what glows at so many kelvin, times the colour above. The sun
+  // has 5800, a candle 1900.
+  void setUseColorTemperature(bool use);
+  bool useColorTemperature() const;
+  void setColorTemperature(float kelvin);
+  float colorTemperature() const;
 
   void setRange(float range);
   float range() const;

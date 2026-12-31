@@ -518,6 +518,7 @@ TEST(PhGltfCodec, LightsComeWithTheirNodes) {
 
   const auto &spot = result.lights[result.nodes[0].light];
   EXPECT_EQ(spot.kind, Kind::Spot);
+  EXPECT_TRUE(spot.isInUnits);
   EXPECT_FLOAT_EQ(spot.intensity, 9.0f);
   EXPECT_FLOAT_EQ(spot.range, 6.0f);
   EXPECT_NEAR(spot.spotAngle, 28.6479f, 1e-3f);

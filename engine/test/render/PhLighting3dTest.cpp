@@ -11,6 +11,7 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <memory>
@@ -568,4 +569,81 @@ TEST(PhLighting3dTest, CascadesOfNoViewAreOfAll) {
   EXPECT_EQ(parts.count, 1);
   ASSERT_EQ(views.size(), 1u);
   EXPECT_EQ(views[0], at.whole);
+}
+
+// Lumens are all of a lamp's light: what the shader has of it, summed over
+// every way it goes.
+TEST(PhLighting3dTest, LumensAreAllTheLightThereIs) {
+  constexpr float kPi = std::numbers::pi_v<float>;
+  PhScene3d scene;
+  auto *light =
+      addLight(scene.createNode("Lamp"), PhLightComponent3d::LightType::Spot);
+  light->setUnit(PhLightComponent3d::LightUnit::Lumen);
+  light->setIntensity(800.0f);
+  light->setSpotAngle(40.0f);
+  light->setInnerSpotAngle(25.0f);
+  PhLightRenderData data;
+  ASSERT_TRUE(light->getLightData(data));
+  EXPECT_TRUE(data.isInUnits);
+  double lumens = 0.0;
+  constexpr int kSteps = 20000;
+  for (int i = 0; i < kSteps; ++i) {
+    const double angle = (i + 0.5) / kSteps * kPi / 2;
+    const double cone = std::clamp((std::cos(angle) - data.cosOuter) /
+                                       (data.cosInner - data.cosOuter),
+                                   0.0, 1.0);
+    lumens += data.intensity * cone * cone * 2.0 * kPi * std::sin(angle) *
+              (kPi / 2 / kSteps);
+  }
+  EXPECT_NEAR(lumens, 800.0, 1.0);
+
+  light->setLightType(PhLightComponent3d::LightType::Point);
+  ASSERT_TRUE(light->getLightData(data));
+  EXPECT_NEAR(data.intensity, 800.0f / (4.0f * kPi), 1e-3f);
+  // A matt surface, and one that shines both ways.
+  light->setLightType(PhLightComponent3d::LightType::Rectangle);
+  ASSERT_TRUE(light->getLightData(data));
+  EXPECT_NEAR(data.intensity, 800.0f / kPi, 1e-3f);
+  light->setTwoSided(true);
+  ASSERT_TRUE(light->getLightData(data));
+  EXPECT_NEAR(data.intensity, 400.0f / kPi, 1e-3f);
+  // There is no end to the sun's.
+  light->setLightType(PhLightComponent3d::LightType::Directional);
+  ASSERT_TRUE(light->getLightData(data));
+  EXPECT_FLOAT_EQ(data.intensity, 800.0f);
+}
+
+TEST(PhLighting3dTest, WhatIsHotterIsBluer) {
+  const auto bright = [](const PhColor &color) {
+    return 0.2126f * color.r + 0.7152f * color.g + 0.0722f * color.b;
+  };
+  float last = 100.0f;
+  for (const float kelvin : {1667.0f, 1900.0f, 2700.0f, 3999.0f, 4001.0f,
+                             5800.0f, 6500.0f, 10000.0f, 25000.0f}) {
+    const PhColor color = phColorOfTemperature(kelvin);
+    EXPECT_NEAR(bright(color), 1.0f, 1e-4f) << kelvin;
+    EXPECT_GE(color.b, 0.0f) << kelvin;
+    const float warmth = color.r / (color.b + 0.01f);
+    EXPECT_LT(warmth, last * 1.001f + (last >= 100.0f ? 1e6f : 0.0f)) << kelvin;
+    last = warmth;
+  }
+  // Next to white by day.
+  const PhColor day = phColorOfTemperature(6500.0f);
+  EXPECT_NEAR(day.r, 1.0f, 0.06f);
+  EXPECT_NEAR(day.g, 1.0f, 0.06f);
+  EXPECT_NEAR(day.b, 1.0f, 0.06f);
+
+  PhScene3d scene;
+  auto *light =
+      addLight(scene.createNode("Bulb"), PhLightComponent3d::LightType::Point);
+  light->setColor(PhColor(0.5f, 1.0f, 1.0f, 1.0f));
+  light->setColorTemperature(2700.0f);
+  PhLightRenderData data;
+  ASSERT_TRUE(light->getLightData(data));
+  EXPECT_EQ(data.color, light->color());
+  light->setUseColorTemperature(true);
+  ASSERT_TRUE(light->getLightData(data));
+  const PhColor glow = phColorOfTemperature(2700.0f);
+  EXPECT_FLOAT_EQ(data.color.r, 0.5f * glow.r);
+  EXPECT_FLOAT_EQ(data.color.b, glow.b);
 }

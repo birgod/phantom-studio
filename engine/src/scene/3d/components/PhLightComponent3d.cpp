@@ -217,6 +217,23 @@ void buildSurface(const PhVector3f &origin, const PhVector3f &across,
     batch.addLine(corner(i), corner(i + 1), GIZMO_WIDTH_PX, color);
 }
 
+// How many lumens all of its light comes to, for each candela along its middle.
+float lumensPerCandela(const PhLightRenderData &light) {
+  constexpr float kPi = std::numbers::pi_v<float>;
+  switch (light.kind) {
+  case PhLightKind::Point:
+    return 4.0f * kPi;
+  case PhLightKind::Spot:
+    return std::max(phConeSpread(light.cosInner, light.cosOuter), 1e-6f);
+  case PhLightKind::Rectangle:
+  case PhLightKind::Disk:
+    // Matt, so less to the sides.
+    return light.twoSided ? 2.0f * kPi : kPi;
+  default:
+    return 1.0f;
+  }
+}
+
 } // namespace
 
 struct PhLightComponent3d::Impl {
@@ -224,6 +241,9 @@ struct PhLightComponent3d::Impl {
 
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float intensity = 1.0f;
+  LightUnit unit = LightUnit::Relative;
+  bool useColorTemperature = false;
+  float colorTemperature = 6500.0f;
   float range = 10.0f;
 
   // Spot light parameters
@@ -281,6 +301,40 @@ void PhLightComponent3d::setIntensity(float intensity) {
 }
 
 float PhLightComponent3d::intensity() const { return _impl->intensity; }
+
+void PhLightComponent3d::setUnit(LightUnit unit) {
+  if (_impl->unit == unit)
+    return;
+  _impl->unit = unit;
+  notifyPropertyChanged("unit");
+}
+
+PhLightComponent3d::LightUnit PhLightComponent3d::unit() const {
+  return _impl->unit;
+}
+
+void PhLightComponent3d::setUseColorTemperature(bool use) {
+  if (_impl->useColorTemperature == use)
+    return;
+  _impl->useColorTemperature = use;
+  notifyPropertyChanged("useColorTemperature");
+}
+
+bool PhLightComponent3d::useColorTemperature() const {
+  return _impl->useColorTemperature;
+}
+
+void PhLightComponent3d::setColorTemperature(float kelvin) {
+  kelvin = std::clamp(kelvin, 1667.0f, 25000.0f);
+  if (_impl->colorTemperature == kelvin)
+    return;
+  _impl->colorTemperature = kelvin;
+  notifyPropertyChanged("colorTemperature");
+}
+
+float PhLightComponent3d::colorTemperature() const {
+  return _impl->colorTemperature;
+}
 
 void PhLightComponent3d::setRange(float range) {
   if (_impl->range == range) {
@@ -443,7 +497,14 @@ bool PhLightComponent3d::getLightData(PhLightRenderData &out) const {
   // arrows the gizmo draws.
   out.direction = worldAxis(world, 2);
   out.color = _impl->color;
+  if (_impl->useColorTemperature) {
+    const PhColor glow = phColorOfTemperature(_impl->colorTemperature);
+    out.color.r *= glow.r;
+    out.color.g *= glow.g;
+    out.color.b *= glow.b;
+  }
   out.intensity = _impl->intensity;
+  out.isInUnits = _impl->unit != LightUnit::Relative;
 
   switch (_impl->lightType) {
   case LightType::Directional:
@@ -495,6 +556,8 @@ bool PhLightComponent3d::getLightData(PhLightRenderData &out) const {
     break;
   }
   }
+  if (_impl->unit == LightUnit::Lumen)
+    out.intensity /= lumensPerCandela(out);
   return true;
 }
 
@@ -653,6 +716,34 @@ PH_REGISTRATION {
                 &PhLightComponent3d::setColor)
       .property("intensity", &PhLightComponent3d::intensity,
                 &PhLightComponent3d::setIntensity)
+      .beginEnum<PhLightComponent3d::LightUnit>("LightUnit")
+      .value("Relative", PhLightComponent3d::LightUnit::Relative)
+      .value("Lumen", PhLightComponent3d::LightUnit::Lumen)
+      .value("Candela", PhLightComponent3d::LightUnit::Candela)
+      .value("Lux", PhLightComponent3d::LightUnit::Lux)
+      .endEnum()
+      .property("unit", &PhLightComponent3d::unit, &PhLightComponent3d::setUnit)
+      .meta(PhMeta::Description,
+            "What the intensity counts. A Relative light is as bright in every "
+            "camera. The others go by the camera's exposure and fall off as "
+            "real ones do: Lumen is all the light of a lamp, Candela how "
+            "strong it is where it points, Lux what falls on a surface a metre "
+            "off. A directional light is always in lux, the sun about 100000")
+      .property("useColorTemperature", &PhLightComponent3d::useColorTemperature,
+                &PhLightComponent3d::setUseColorTemperature)
+      .meta(PhMeta::Description,
+            "Whether the light has the colour of its temperature, times its "
+            "own colour")
+      .property("colorTemperature", &PhLightComponent3d::colorTemperature,
+                &PhLightComponent3d::setColorTemperature)
+      .meta(PhMeta::Unit, "K")
+      .meta(PhMeta::Min, 1667.0)
+      .meta(PhMeta::Max, 25000.0)
+      .meta(PhMeta::Step, 100.0)
+      .meta(PhMeta::EditorVisibleWhen, "useColorTemperature")
+      .meta(PhMeta::Description,
+            "A candle has 1900, a light bulb 2700, the sun 5800, and an "
+            "overcast sky 6500 or more")
       .property("range", &PhLightComponent3d::range,
                 &PhLightComponent3d::setRange)
       .property("spotAngle", &PhLightComponent3d::spotAngle,

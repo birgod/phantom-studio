@@ -17,6 +17,7 @@ struct PhEnvironmentComponent3d::Impl {
   bool showBackground = true;
   PhToneMapping toneMapping = PhToneMapping::ACES;
   float exposure = 1.0f;
+  EnvironmentUnit unit = EnvironmentUnit::Relative;
   float lightingIntensity = 1.0f;
 
   PhEnvironmentMap map;
@@ -99,6 +100,18 @@ PhToneMapping PhEnvironmentComponent3d::toneMapping() const {
   return _impl->toneMapping;
 }
 
+void PhEnvironmentComponent3d::setUnit(EnvironmentUnit unit) {
+  if (_impl->unit == unit)
+    return;
+  _impl->unit = unit;
+  notifyPropertyChanged("unit");
+}
+
+PhEnvironmentComponent3d::EnvironmentUnit
+PhEnvironmentComponent3d::unit() const {
+  return _impl->unit;
+}
+
 void PhEnvironmentComponent3d::setExposure(float exposure) {
   const float clamped = std::max(exposure, 0.0f);
   if (_impl->exposure == clamped)
@@ -165,6 +178,7 @@ bool PhEnvironmentComponent3d::getRenderData(
   out.showBackground = _impl->showBackground;
   out.toneMapping = _impl->toneMapping;
   out.exposure = _impl->exposure;
+  out.isInUnits = _impl->unit != EnvironmentUnit::Relative;
   return true;
 }
 
@@ -193,6 +207,17 @@ PH_REGISTRATION {
                 &PhEnvironmentComponent3d::setLayout)
       .property("intensity", &PhEnvironmentComponent3d::intensity,
                 &PhEnvironmentComponent3d::setIntensity)
+      .beginEnum<PhEnvironmentComponent3d::EnvironmentUnit>("EnvironmentUnit")
+      .value("Relative", PhEnvironmentComponent3d::EnvironmentUnit::Relative)
+      .value("Nit", PhEnvironmentComponent3d::EnvironmentUnit::Nit)
+      .endEnum()
+      .property("unit", &PhEnvironmentComponent3d::unit,
+                &PhEnvironmentComponent3d::setUnit)
+      .meta(PhMeta::Description,
+            "What the intensity counts. Relative surroundings are as bright in "
+            "every camera. In nits they go by the camera's exposure, as lights "
+            "with a unit do: the intensity is how bright the picture's white "
+            "is, of a clear sky about 8000")
       .property("tint", &PhEnvironmentComponent3d::tint,
                 &PhEnvironmentComponent3d::setTint)
       .property("rotation", &PhEnvironmentComponent3d::rotation,

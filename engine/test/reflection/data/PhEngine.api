@@ -6082,7 +6082,9 @@ type Scene3d.CameraComponent3d : Component3d
   property distortion: LensDistortion
   property distortionCoefficients: List<float>
   property drawDistortion: bool
+  property exposureValue: float [EV] [readonly] [transient]
   property eyeDistance: float [m]
+  property fNumber: float
   property farPlane: float
   property fieldOfView: float [deg]
   property focus: float
@@ -6094,10 +6096,13 @@ type Scene3d.CameraComponent3d : Component3d
   property isStereo: bool [readonly] [transient]
   property lens: Ref<LensResource>
   property lensShift: Vector2f
+  property manualExposure: bool
   property nearPlane: float
   property pixelAspect: float
   property projectionType: ProjectionType
   property resolution: Vector2i
+  property sensitivity: float [ISO]
+  property shutterTime: float [s]
   property squeezed: bool
   property stereoLayout: StereoLayout
   property takesPointer: bool
@@ -6333,6 +6338,7 @@ type Scene3d.EnvironmentComponent3d : Component3d
   property texture: Ref<TextureResource>
   property tint: Color
   property toneMapping: ToneMapping
+  property unit: EnvironmentUnit
 type Scene3d.ExpressionsComponent3d : Component3d
   constructor()
   method sensorOptions() -> string
@@ -6575,6 +6581,7 @@ type Scene3d.LightComponent3d : LightSource3d
   property areaWidth: float [m]
   property castShadows: bool
   property color: Color
+  property colorTemperature: float [K]
   property contactShadowDistance: float [m]
   property innerSpotAngle: float [deg]
   property intensity: float
@@ -6587,6 +6594,8 @@ type Scene3d.LightComponent3d : LightSource3d
   property spotAngle: float [deg]
   property texture: Ref<TextureResource>
   property twoSided: bool
+  property unit: LightUnit
+  property useColorTemperature: bool
 type Scene3d.LightSource3d : Component3d [abstract]
   property affects: unsigned int
 type Scene3d.LookAtComponent3d : Component3d
@@ -8649,6 +8658,7 @@ enum EngineDisplay: Auto=0 Off=1
 enum EngineGpu: Required=0 Optional=1 Off=2
 enum EngineState: Stopped=0 Starting=1 Running=2 Quitting=3
 enum EnvironmentLayout: Equirectangular=0 CubemapCross=1 Domemaster=2
+enum EnvironmentUnit: Relative=0 Nit=1
 enum EpipolarSide: First=0 Second=1
 enum ExportEncryption: None=0 KeyInProgram=1 KeyInFile=2
 enum ExportForm: Application=0 Folder=1
@@ -8702,6 +8712,7 @@ enum LensDistortion: None=0 BrownConrady=1 InverseBrownConrady=2 KannalaBrandt4=
 enum LensModel: Radial2=0 Radial3=1 Rational=2 Fisheye=3
 enum LidarInput: Network=0 Capture=1
 enum LightType: Directional=0 Point=1 Spot=2 Rectangle=3 Disk=4
+enum LightUnit: Relative=0 Lumen=1 Candela=2 Lux=3
 enum ListCombination: Join=0 Interleave=1 Pair=2 Union=3 Intersection=4 Difference=5
 enum ListEdit: Set=0 Insert=1 Append=2 Remove=3
 enum ListFormulaResult: Map=0 Keep=1

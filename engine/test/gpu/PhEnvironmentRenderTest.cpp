@@ -754,3 +754,35 @@ TEST_F(PhEnvironmentRender, AMirrorShowsASmallSunSmall) {
   EXPECT_GT(lit, 0);
   EXPECT_LT(lit, 400); // of the ball's 3000
 }
+
+// In nits the sky and what it lights go by the camera's exposure, and else by
+// nothing but themselves.
+TEST_F(PhEnvironmentRender, SurroundingsInNitsAreExposed) {
+  const auto draw = [](float intensity, bool inNits, bool exposes, PhColor &sky,
+                       PhColor &ball) {
+    EnvSceneFixture fixture;
+    fixture.use(solidTexture(PhColor(0.5f, 0.5f, 0.5f, 1.0f)));
+    fixture.environment->setIntensity(intensity);
+    if (inNits)
+      fixture.environment->setUnit(
+          PhEnvironmentComponent3d::EnvironmentUnit::Nit);
+    fixture.scene.runtimeCamera()->setManualExposure(exposes);
+    return renderPixel(fixture.scene, 2, 2, sky) &&
+           renderPixel(fixture.scene, 32, 32, ball);
+  };
+  PhCameraComponent3d camera;
+  camera.setManualExposure(true);
+  PhColor sky, ball, sameSky, sameBall;
+  if (!draw(40000.0f, true, true, sky, ball))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_TRUE(
+      draw(40000.0f * camera.exposureScale(), false, false, sameSky, sameBall));
+  EXPECT_NEAR(sky.r, sameSky.r, 0.006f);
+  EXPECT_NEAR(ball.r, sameBall.r, 0.006f);
+  EXPECT_GT(ball.r, 0.1f);
+  PhColor still, stillBall;
+  ASSERT_TRUE(draw(1.0f, false, false, sky, ball));
+  ASSERT_TRUE(draw(1.0f, false, true, still, stillBall));
+  EXPECT_EQ(sky.r, still.r);
+  EXPECT_EQ(ball.r, stillBall.r);
+}

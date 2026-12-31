@@ -81,6 +81,9 @@ struct PhEnvironmentRenderData {
   // agree about that. (The viewport also has no scene camera to carry it.)
   PhToneMapping toneMapping = PhToneMapping::ACES;
   float exposure = 1.0f;
+  // The intensity is in candela per square metre, for the camera's exposure to
+  // scale.
+  bool isInUnits = false;
 
   // Surroundings that are near, the walls of a room: what a mirror shows of
   // them depends on where in the room it is. `toBox` takes the world to the

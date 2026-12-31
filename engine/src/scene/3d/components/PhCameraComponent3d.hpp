@@ -136,6 +136,24 @@ public:
   float focusDistance() const;
   float aperture() const;
 
+  // How much of the light it takes in, for lights and surroundings that say how
+  // strong they are in a unit (PhLightComponent3d::unit); all else is as bright
+  // as it is. Without, a candela per square metre is white.
+  void setManualExposure(bool manual);
+  bool manualExposure() const;
+  // An f-number. A lens that was measured has its own (aperture()).
+  void setFNumber(float number);
+  float fNumber() const;
+  void setShutterTime(float seconds);
+  float shutterTime() const;
+  void setSensitivity(float iso);
+  float sensitivity() const;
+  // How bright a scene the three are for, at ISO 100: the sun at noon 15, a
+  // living room 7.
+  float exposureValue() const;
+  // What to multiply candela per square metre by for 1 to be white.
+  float exposureScale() const;
+
   // The bending of a lens with no asset, as a calibration gave it.
   PhLensDistortion distortion() const;
   void setDistortion(PhLensDistortion model);

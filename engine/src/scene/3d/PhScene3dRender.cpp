@@ -273,6 +273,17 @@ T *findFirst(const PhScene3d &scene, const PhSceneWalks3d::Roster &roster,
   return nullptr;
 }
 
+// What light with a unit is multiplied by for whoever has no exposure of its
+// own: a panorama, a probe, or whoever edits the scene, who is to see it as its
+// camera does.
+float exposureOf(const PhScene3d &scene, const PhSceneWalks3d::Roster &roster) {
+  const PhCameraComponent3d *camera = scene.runtimeCamera();
+  if (!camera)
+    camera = findFirst<PhCameraComponent3d>(scene, roster,
+                                            PhScene3dRenderMode::Runtime);
+  return camera ? camera->exposureScale() : 1.0f;
+}
+
 // What the settings come to for one camera, by the thin lens: a point at `d`
 // metres is spread by f / (2 N) * f / (D - f) * (1 - D / d) on the sensor.
 std::optional<PhFocus> focusOf(const PhDepthOfFieldSettings &settings,
@@ -1048,6 +1059,8 @@ bool PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
   view.mode = mode;
   view.shadingMode = shadingMode;
   view.layers = camera.cullingMask();
+  if (!camera.hasFlag(PhComponentFlag::EditorOnly))
+    view.exposure = camera.exposureScale();
   view.requests = &_impl->frameRequests;
   _impl->noteEye(camera.id(), view.cameraPosition);
   if (mode != PhScene3dRenderMode::Runtime ||
@@ -1165,6 +1178,21 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   const bool lamp =
       collectLights(sources, view.cameraPosition, view.cameraForward, lights);
   applyLightMaps(_impl->frameShadows, _impl->frameCookies, lights);
+  // Before anything is drawn, not after: the sun in lux is more than the
+  // picture has numbers for.
+  const float exposure =
+      view.exposure ? *view.exposure : exposureOf(*this, _impl->roster);
+  for (PhLightRenderData &light : lights)
+    if (light.isInUnits)
+      light.intensity *= exposure;
+  PhEnvironmentRenderData environment = _impl->frameEnvironment;
+  std::optional<PhFogSettings> frameFog = _impl->frameFog;
+  if (environment.isInUnits) {
+    environment.intensity *= exposure;
+    if (frameFog)
+      for (PhVector4f &channel : frameFog->around.channels)
+        channel = channel * exposure;
+  }
   // The maps that are of what this view shows, in place of those of the view
   // before.
   std::optional<DepthGeometry> geometry;
@@ -1214,7 +1242,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
                           view.laidOut ? nullptr : &view.viewProjection);
   lighting.isLaidOut = view.laidOut != nullptr;
   if (_impl->hasFrameEnvironment)
-    lighting.environment = &_impl->frameEnvironment;
+    lighting.environment = &environment;
 
   const bool msaa = target.msaaColor && target.msaaDepth;
   PhGpuViewport viewport;
@@ -1368,18 +1396,16 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   };
   const auto drawBackdrop = [&](PhGpuSampleCount samples) {
     if (!view.laidOut && _impl->hasFrameEnvironment &&
-        _impl->frameEnvironment.showBackground &&
-        (_impl->frameSkyLayers & view.layers))
-      _impl->skyboxRenderer.render(commandBuffer, _impl->frameEnvironment,
+        environment.showBackground && (_impl->frameSkyLayers & view.layers))
+      _impl->skyboxRenderer.render(commandBuffer, environment,
                                    view.viewProjection, view.cameraPosition,
                                    samples);
   };
   // Over the opaque part; what blends over that fogs itself.
   const PhFogSettings *const fog =
-      _impl->frameFog && !view.laidOut &&
-              view.shadingMode == PhShadingMode::Full &&
+      frameFog && !view.laidOut && view.shadingMode == PhShadingMode::Full &&
               (_impl->frameFogLayers & view.layers)
-          ? &*_impl->frameFog
+          ? &*frameFog
           : nullptr;
   PhFogUniform air;
   PhFogRenderer::View fogView;
@@ -2356,6 +2382,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     view.cameraForward = cameraForwardAxis(*cam);
     view.withProjectors = withProjectors;
     view.layers = cam->cullingMask();
+    view.exposure = cam->exposureScale();
     // A lens bends what is on top too, and the depth it would be tested against
     // is only straight in this target. So it is drawn here, and graded with the
     // scene: a grid placed in a scene is meant to be seen as the camera sees

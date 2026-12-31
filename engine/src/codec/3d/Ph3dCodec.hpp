@@ -288,6 +288,9 @@ struct Ph3dDecodeLight {
   // pi'th each way: as it is of a directional one, else over the distance in
   // metres squared. Of a rectangle and a disk, from where they look small.
   float intensity = 1.0f;
+  // The file has it in lux and candela, for a camera to expose. Else it is as
+  // bright in every camera, and 1/(d^2 + 1) of it is left at d metres.
+  bool isInUnits = false;
   float range = 10.0f; // metres
   // From the axis to where the cone ends, and to where it begins to fade;
   // degrees.
