@@ -28,9 +28,10 @@ constexpr int kWidth = 320;
 constexpr int kHeight = 200;
 using Sprite = PhSpriteBatch2d::Sprite;
 
-std::shared_ptr<PhImageTextureResource> picture(int width, int height,
-                                                float blue) {
-  auto image = std::make_shared<PhImage>(width, height, PhPixelFormat::RGBA8);
+std::shared_ptr<PhImageTextureResource>
+picture(int width, int height, float blue,
+        PhPixelFormat format = PhPixelFormat::RGBA8) {
+  auto image = std::make_shared<PhImage>(width, height, format);
   for (int y = 0; y < height; ++y)
     for (int x = 0; x < width; ++x)
       image->setPixel(x, y,
@@ -204,6 +205,27 @@ TEST_F(PhSpriteBatch2dRender, DrawsWhatEachWouldByItself) {
         off += all[i] != expected[i];
       EXPECT_LT(off, all.size() / 1000);
     }
+}
+
+// A picture of light too, which an SDR target gets dithered.
+TEST_F(PhSpriteBatch2dRender, DrawsLightAsEachWouldByItself) {
+  pictures[1] = picture(33, 70, 0.9f, PhPixelFormat::RGBA16F);
+  ASSERT_EQ(pictures[1]->gpuTexture()->format(), PhGpuTextureFormat::RGBA16F);
+  const std::vector<Sprite> made = sprites(60);
+  constexpr auto kOne = PhGpuSampleCount::Count1;
+  PhSpriteBatch2d batch;
+  for (const Sprite &sprite : made)
+    batch.add(sprite);
+  ASSERT_TRUE(batch.upload());
+  for (const auto format :
+       {PhGpuTextureFormat::RGBA8, PhGpuTextureFormat::RGBA16F}) {
+    const auto expected = drawnApart(made, format, kOne);
+    ASSERT_FALSE(expected.empty());
+    EXPECT_TRUE(drawn(format, kOne, [&](PhGpuCommandBuffer &commands) {
+                  EXPECT_TRUE(
+                      batch.draw(commands, 0, batch.size(), format, kOne));
+                }) == expected);
+  }
 }
 
 TEST_F(PhSpriteBatch2dRender, DrawsAPartOfThem) {

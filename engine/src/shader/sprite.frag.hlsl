@@ -14,7 +14,7 @@
 #include "coloradjust.hlsli"
 #endif
 #ifdef PH_SPRITE_VIEW
-#include "dither.hlsli"
+#include "made_smaller.hlsli"
 #endif
 
 Texture2D colorMap : register(t0, space2);
@@ -40,16 +40,17 @@ cbuffer MaterialBlock : register(b0, space3)
 struct Input
 {
     float2 texCoord : TEXCOORD0;
-#ifdef PH_SPRITE_VIEW
     float4 position : SV_Position;
-#endif
 };
 
 float4 main(Input input) : SV_Target
 {
-    float4 texColor = (flags.x != 0)
-        ? phStraight(colorMap.Sample(colorSmp, phInPart(input.texCoord)))
-        : (float4)1.0;
+#ifdef PH_SPRITE_VIEW
+    const float4 texel = phMadeSmaller(colorMap, colorSmp, input.texCoord);
+#else
+    const float4 texel = colorMap.Sample(colorSmp, phInPart(input.texCoord));
+#endif
+    float4 texColor = flags.x != 0 ? phStraight(texel) : (float4)1.0;
 #ifdef PH_SPRITE_GRADE
     // The picture is corrected, then tinted: a tint applied first would move
     // with the contrast pivot, and a layer fading out would change colour on
@@ -72,10 +73,12 @@ float4 main(Input input) : SV_Target
     if (outColor.a < 0.001) discard;
 #ifdef PH_SPRITE_VIEW
     outColor.rgb *= outColor.a;
-    if (phSourceLinear() && !phTargetLinear())
+    // One of 8 bits too: made smaller or larger it has values between its steps.
+    // Those it has as it is stay.
+    if (!phTargetLinear())
         outColor = phLightTo8(outColor, input.position.xy);
     return outColor;
 #else
-    return phBlendOutput(outColor);
+    return phBlendOutput(outColor, input.position.xy);
 #endif
 }

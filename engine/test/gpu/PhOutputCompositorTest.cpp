@@ -582,3 +582,61 @@ TEST_F(PhOutputCompositorRender, AColourOf8BitsComesOutAsItWas) {
     EXPECT_LE(others, isShared ? kLit * kLit / 20 : 0);
   }
 }
+
+// A canvas of 8 bits has values between its steps once it is drawn in another
+// size, and what was dithered on it would have bands again.
+TEST_F(PhOutputCompositorRender, ADitheredCanvasHasNoBandsAtHalfItsSize) {
+  constexpr int kSize = 256, kBlock = 16;
+  const auto signalAt = [](double x) { return 20.1 + 2.0 * x / kSize; };
+  PhImage canvas(kSize * 2, kSize * 2, PhPixelFormat::RGBA8);
+  for (int y = 0; y < kSize * 2; ++y)
+    for (int x = 0; x < kSize * 2; ++x) {
+      const double noise = std::fmod(
+          52.9829189 * std::fmod(0.06711056 * x + 0.00583715 * y, 1.0), 1.0);
+      auto *pixel = canvas.data() + (size_t{kSize} * 2 * y + x) * 4;
+      std::fill_n(pixel, 3,
+                  static_cast<uint8_t>(signalAt((x + 0.5) / 2.0) + noise));
+      pixel[3] = 255;
+    }
+  auto source = makeSource(canvas);
+  ASSERT_NE(source, nullptr);
+  PhOutputFeed layer;
+  layer.texture = source.get();
+  const auto pixels = composite({layer}, kSize, kSize);
+  ASSERT_EQ(pixels.size(), size_t{4} * kSize * kSize);
+  for (int left = 0; left < kSize; left += kBlock) {
+    double off = 0.0;
+    for (int y = 64; y < 64 + kBlock; ++y)
+      for (int x = left; x < left + kBlock; ++x)
+        off += channelAt(pixels, kSize, x, y, 1) - signalAt(x + 0.5);
+    EXPECT_NEAR(off / (kBlock * kBlock), 0.0, 0.15) << left;
+  }
+}
+
+// In its own size it goes out as it is, to the bit, however rough it is.
+TEST_F(PhOutputCompositorRender, ACanvasOf8BitsGoesOutToTheBit) {
+  constexpr int kSize = 256;
+  PhImage canvas(kSize, kSize, PhPixelFormat::RGBA8);
+  uint32_t random = 1;
+  for (int i = 0; i < kSize * kSize * 4; ++i) {
+    random = random * 1664525u + 1013904223u;
+    canvas.data()[i] = static_cast<uint8_t>(random >> 24);
+  }
+  auto source = makeSource(canvas);
+  ASSERT_NE(source, nullptr);
+  PhOutputFeed layer;
+  layer.texture = source.get();
+  layer.signal = PhOutputSignal::Fill;
+  const auto fill = composite({layer}, kSize, kSize);
+  layer.signal = PhOutputSignal::Key;
+  const auto key = composite({layer}, kSize, kSize);
+  ASSERT_EQ(fill.size(), size_t{4} * kSize * kSize);
+  ASSERT_EQ(key.size(), fill.size());
+  int others = 0;
+  for (size_t i = 0; i < fill.size(); i += 4) {
+    for (size_t channel = 0; channel < 3; ++channel)
+      others += fill[i + channel] != canvas.data()[i + channel];
+    others += key[i] != canvas.data()[i + 3];
+  }
+  EXPECT_EQ(others, 0);
+}

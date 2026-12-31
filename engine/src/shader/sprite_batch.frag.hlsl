@@ -11,6 +11,7 @@ struct Input
     float2 texCoord : TEXCOORD0;
     nointerpolation float4 part : TEXCOORD1; // as ColorBlock2d's texturePart
     nointerpolation float4 tint : TEXCOORD2;
+    float4 position : SV_Position;
 };
 
 float4 main(Input input) : SV_Target
@@ -21,5 +22,5 @@ float4 main(Input input) : SV_Target
     float4 color = phTexelToTarget(phStraight(colorMap.Sample(colorSmp, uv))) *
                    phColorToTarget(input.tint);
     if (color.a < 0.001) discard;
-    return phBlendOutput(color);
+    return phBlendOutput(color, input.position.xy);
 }

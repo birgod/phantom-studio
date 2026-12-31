@@ -67,6 +67,7 @@
 #include <utility>
 #include <vector>
 
+#include <Eigen/Core>
 #include <gtest/gtest.h>
 
 using namespace std::chrono_literals;
@@ -1406,6 +1407,45 @@ TEST_F(PhLayerShaderRender, APassTakesLightAsTheLayerDoes) {
     show(passed);
     const bool half = mode == PhSceneColorMode::Hdr;
     EXPECT_LE(furthest(expected, stored(), half), half ? 8 : 1);
+  }
+}
+
+// Nor has it bands there: an SDR canvas has 8 bits, and light has steps
+// between.
+TEST_F(PhLayerShaderRender, ASlowFalloffOfLightHasNoBands) {
+  addPicture();
+  const auto signalAt = [](int x) {
+    return 0.101f + 0.004f * static_cast<float>(x) / kSize;
+  };
+  auto image = std::make_shared<PhImage>(kSize, kSize, PhPixelFormat::RGBA16F);
+  auto *halves = reinterpret_cast<Eigen::half *>(image->data());
+  for (int i = 0; i < kSize * kSize; ++i) {
+    std::fill_n(halves + size_t(i) * 4, 3,
+                static_cast<Eigen::half>(std::pow(signalAt(i % kSize), 2.2f)));
+    halves[size_t(i) * 4 + 3] = Eigen::half(1.0f);
+  }
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->pushImage(std::move(image));
+  texture->update();
+  sprite->setTexture(PhRef<PhTextureResource>(texture));
+  LayerDrawing straight, passed;
+  straight.wire(straight.add<PhShaderPictureNode>(), "color", straight.output,
+                "color");
+  drawThroughAPass(passed);
+  for (const LayerDrawing *drawing : {&straight, &passed}) {
+    SCOPED_TRACE(drawing == &straight ? "straight" : "by a pass");
+    show(*drawing);
+    const PhByteArray shown = stored();
+    ASSERT_EQ(shown.size(), size_t{4} * kSize * kSize);
+    constexpr int kBlock = 16;
+    for (int left = 0; left < kSize; left += kBlock) {
+      double off = 0.0;
+      for (int i = 0; i < kBlock * kBlock; ++i) {
+        const int x = left + i % kBlock, y = 16 + i / kBlock;
+        off += shown.data()[(size_t{kSize} * y + x) * 4] - 255.0 * signalAt(x);
+      }
+      EXPECT_NEAR(off / (kBlock * kBlock), 0.0, 0.1) << left;
+    }
   }
 }
 

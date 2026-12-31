@@ -20,7 +20,13 @@ float3 phGraphFromSignal(float3 signal) { return signal; }
 struct PhGraphInput
 {
     float2 texCoord : TEXCOORD0;
+#ifndef PH_GRAPH_PASS
+    float4 position : SV_Position;
+#endif
 };
+
+// The pixel of the canvas (phGraphPoint).
+static float2 phGraphPixel = (float2)0.0;
 
 // Where on the layer the pixel is.
 struct PhGraphPoint
@@ -38,6 +44,7 @@ PhGraphPoint phGraphPoint(PhGraphInput input)
     at.uv = input.texCoord;
     at.pictureUv = phInPart(phSource.xy + input.texCoord * phSource.zw);
 #else
+    phGraphPixel = input.position.xy;
     at.pictureUv = phInPart(input.texCoord);
     at.uv = (input.texCoord - phSource.xy) / phSource.zw;
 #endif
@@ -1024,13 +1031,16 @@ float4 phGraphLayer(float3 color, float opacity)
 {
     // A picture of light on an SDR canvas is toned down, whether this shader
     // read it or a pass did.
-    float3 shown = (phTextures.w & 2) && !phTargetLinear()
+    const bool passed = (phTextures.w & 2) != 0;
+    float3 shown = passed && !phTargetLinear()
                        ? phEncode22(toneMapToSdr(phDecode22(color)))
                        : phSignalToTarget(color);
     float4 result =
         float4(shown, saturate(opacity)) * phColorToTarget(phTint);
     if (result.a < 0.001) discard;
-    return phBlendOutput(result);
+    result = phBlendOutput(result);
+    return passed || phSourceLinear() ? phLightOutput(result, phGraphPixel)
+                                      : result;
 }
 
 #endif // PH_SHADER_GRAPH_LAYER_HLSLI
