@@ -51,8 +51,8 @@ protected:
         ("ph-font-search-" + std::to_string(reinterpret_cast<uintptr_t>(this)));
     ASSERT_TRUE(PhProject::create(dir.string(), "Fonts"));
     ASSERT_TRUE(PhEngine::instance().openProject(dir.string()));
-    if (PhFontSystem::listFonts().empty())
-      GTEST_SKIP() << "no fonts on this computer";
+    if (!PhFontSystem::findFor(U'g'))
+      GTEST_SKIP() << "no font with Latin letters on this computer";
     ASSERT_TRUE(theme.load("dark"));
     engine.addImageProvider("phicon", new PhIconProvider);
     QObject::connect(&engine, &QQmlEngine::warnings,
@@ -97,13 +97,14 @@ protected:
   static PhAssetServer &assets() {
     return PhEngine::instance().getSubsystem<PhAssetServer>();
   }
-  // The project's: one font for all, and "Pair" of it and `fallback`.
+  // The project's: "Pair", of a font with the letters a sample is written in
+  // and `fallback`. ⚠️ Not just any font: the first by name can be one of
+  // Arabic alone, of which no sample is made.
   static std::shared_ptr<PhFontSetResource>
   fontSet(const PhFontFaceInfo &fallback) {
     PhFontSet set;
-    for (auto [to, info] :
-         {std::pair(&set.font, PhFontSystem::listFonts().front()),
-          std::pair(&set.fallbackFont, fallback)}) {
+    for (auto [to, info] : {std::pair(&set.font, *PhFontSystem::findFor(U'g')),
+                            std::pair(&set.fallbackFont, fallback)}) {
       auto font = std::make_shared<PhSystemFontResource>();
       font->setFamily(info.family);
       font->setStyle(info.style);
