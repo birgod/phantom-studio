@@ -2020,6 +2020,9 @@ type Graph.RangeSensorNode : SensorNode
 type Graph.RateNode : GraphNode
   constructor()
   property window: double [s]
+type Graph.ReadFeedNode : GraphNode
+  constructor()
+  property status: Diagnostic [readonly]
 type Graph.ReadMailNode : GraphNode
   constructor()
 type Graph.ReceiveNode : WirelessNode
@@ -10160,6 +10163,11 @@ node RateNode
   input value: any
   output rate: any
   output speed: number
+node ReadFeedNode
+  input text: string
+  output count: number
+  output items: json
+  output title: string
 node ReadMailNode
   input raw: string
   output data: string

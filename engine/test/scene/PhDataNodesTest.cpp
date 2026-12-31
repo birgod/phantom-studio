@@ -6,6 +6,7 @@
 #include <core/PhCharset.hpp>
 #include <core/PhCodePoints.hpp>
 #include <core/PhColor.hpp>
+#include <core/PhDateTime.hpp>
 #include <core/PhPointCloud.hpp>
 #include <graph/PhChannels.hpp>
 #include <graph/PhGraphValue.hpp>
@@ -13,6 +14,7 @@
 #include <graph/nodes/audio/PhAudioListNodes.hpp>
 #include <graph/nodes/data/PhDictionaryNodes.hpp>
 #include <graph/nodes/data/PhListNodes.hpp>
+#include <graph/nodes/data/PhReadFeedNode.hpp>
 #include <graph/nodes/data/PhTableNodes.hpp>
 #include <graph/nodes/flow/PhChangedNode.hpp>
 #include <graph/nodes/flow/PhCounterNode.hpp>
@@ -841,4 +843,157 @@ TEST_F(PhDataNodesTest, ATableIsWrittenFromSeveralThreads) {
     });
   threads.clear();
   EXPECT_EQ(table->rowCount(), 51);
+}
+
+// --- Read Feed ---------------------------------------------------------------
+
+namespace {
+
+// What an entry says, "-" for what it does not.
+std::string says(const PhVariant &items, size_t entry, const char *name) {
+  const PhValueList list = phItemsOf(items);
+  if (entry >= list.size())
+    return "no entry";
+  const PhValueObject members = phMembersOf(list[entry]);
+  const auto found = members.find(name);
+  return found == members.end() ? "-" : phValueText(found->second);
+}
+double timeOf(const PhVariant &items, size_t entry) {
+  const PhValueList list = phItemsOf(items);
+  const PhValueObject members =
+      entry < list.size() ? phMembersOf(list[entry]) : PhValueObject();
+  const auto found = members.find("time");
+  return found == members.end() ? -1.0 : found->second.toReal();
+}
+
+} // namespace
+
+TEST_F(PhDataNodesTest, ReadFeedReadsRss) {
+  Of<PhReadFeedNode> feed;
+  feed.set("text", text(R"(<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"
+     xmlns:dc="http://purl.org/dc/elements/1.1/"
+     xmlns:content="http://purl.org/rss/1.0/modules/content/"
+     xmlns:atom="http://www.w3.org/2005/Atom">
+ <channel>
+  <title>News &amp; more</title>
+  <atom:link rel="self" href="http://a.example/feed"/>
+  <item>
+   <title><![CDATA[Fish &amp; Chips: 1 < 2]]></title>
+   <description>&lt;p&gt;One   line.&lt;/p&gt;&lt;p&gt;It&amp;#8217;s
+     &lt;b&gt;two&lt;/b&gt;&amp;hellip;&lt;br/&gt;three&lt;/p&gt;
+     &lt;script&gt;if (a &lt; b) no();&lt;/script&gt;</description>
+   <content:encoded>All of it</content:encoded>
+   <link> http://a.example/1?a=1&amp;b=2 </link>
+   <guid isPermaLink="false">one</guid>
+   <dc:creator>Aki</dc:creator>
+   <pubDate>Fri, 19 Jun 2026 12:30:05 +0900</pubDate>
+   <media:thumbnail url="http://a.example/small.jpg"/>
+   <media:content url="http://a.example/film.mp4" type="video/mp4"/>
+   <media:content url="http://a.example/large.jpg" medium="image"/>
+  </item>
+  <item>
+   <title>Second</title>
+   <description><![CDATA[Seen <img alt="x" src="http://a.example/p.png?a&amp;b">
+     here<!-- not > this -->.]]></description>
+   <guid>http://a.example/2</guid>
+   <pubDate>19 Jun 26 03:30 GMT</pubDate>
+  </item>
+  <item>
+   <enclosure url="http://a.example/3.mp3" type="audio/mpeg"/>
+   <enclosure url="http://a.example/3.png" type="image/png"/>
+   <pubDate>some day</pubDate>
+  </item>
+ </channel>
+</rss>)"));
+  EXPECT_EQ(feed["count"], "3");
+  EXPECT_EQ(feed["title"], "\"News & more\"");
+  EXPECT_EQ(feed.node.status().severity, PhSeverity::Ok);
+  const PhVariant items = feed.value("items");
+  EXPECT_EQ(says(items, 0, "title"), "Fish & Chips: 1 < 2");
+  EXPECT_EQ(says(items, 0, "text"), "One line.\nIt\u2019s two\u2026\nthree");
+  EXPECT_EQ(says(items, 0, "link"), "http://a.example/1?a=1&b=2");
+  EXPECT_EQ(says(items, 0, "id"), "one");
+  EXPECT_EQ(says(items, 0, "author"), "Aki");
+  EXPECT_EQ(says(items, 0, "picture"), "http://a.example/large.jpg");
+  EXPECT_EQ(timeOf(items, 0), 1781839805.0);
+  EXPECT_EQ(says(items, 0, "date"),
+            PhDateTime::fromUnixSeconds(1781839805).toIso8601());
+
+  EXPECT_EQ(says(items, 1, "text"), "Seen here.");
+  EXPECT_EQ(says(items, 1, "picture"), "http://a.example/p.png?a&b");
+  EXPECT_EQ(says(items, 1, "link"), "http://a.example/2");
+  EXPECT_EQ(timeOf(items, 1), 1781839800.0);
+  EXPECT_EQ(says(items, 1, "author"), "-");
+
+  EXPECT_EQ(says(items, 2, "picture"), "http://a.example/3.png");
+  EXPECT_EQ(says(items, 2, "title"), "-");
+  EXPECT_EQ(says(items, 2, "date"), "-");
+}
+
+TEST_F(PhDataNodesTest, ReadFeedReadsAtomAndTheOldRss) {
+  Of<PhReadFeedNode> feed;
+  feed.set("text", text(R"(<feed xmlns="http://www.w3.org/2005/Atom">
+ <title type="text">Atoms</title>
+ <entry>
+  <title>First</title>
+  <link rel="edit" href="http://b.example/edit"/>
+  <link rel="alternate" href="http://b.example/1"/>
+  <link rel="enclosure" type="image/png" href="http://b.example/1.png"/>
+  <id>urn:1</id>
+  <author><name>Mio</name><email>m@b.example</email></author>
+  <updated>2026-06-20T00:00:00Z</updated>
+  <published>2026-06-19T12:30:05.250+09:00</published>
+  <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">
+   <p>A <b>bold</b> <i>word</i> &amp; 1 &lt; 2</p></div></content>
+ </entry>
+ <entry><title>Second</title><updated>2026-02-30</updated></entry>
+ <entry><title>Third</title><updated>2026-06-19</updated></entry>
+</feed>)"));
+  EXPECT_EQ(feed["title"], "\"Atoms\"");
+  PhVariant items = feed.value("items");
+  EXPECT_EQ(says(items, 0, "text"), "A bold word & 1 < 2");
+  EXPECT_EQ(says(items, 0, "link"), "http://b.example/1");
+  EXPECT_EQ(says(items, 0, "picture"), "http://b.example/1.png");
+  EXPECT_EQ(says(items, 0, "author"), "Mio");
+  EXPECT_EQ(says(items, 0, "id"), "urn:1");
+  EXPECT_EQ(timeOf(items, 0), 1781839805.0);
+  EXPECT_EQ(says(items, 1, "date"), "-") << "there is no such day";
+  // The day it says, whatever the hour is here then.
+  EXPECT_EQ(says(items, 2, "date"), "2026-06-19T00:00:00");
+
+  feed.set("text", text(R"(<rdf:RDF
+  xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+  xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+ <channel><title>Old</title></channel>
+ <item><title>One</title><link>http://c.example/1</link>
+  <dc:date>2026-06-19T03:30:05Z</dc:date></item>
+</rdf:RDF>)"));
+  EXPECT_EQ(feed["title"], "\"Old\"");
+  EXPECT_EQ(feed["count"], "1");
+  items = feed.value("items");
+  EXPECT_EQ(says(items, 0, "link"), "http://c.example/1");
+  EXPECT_EQ(timeOf(items, 0), 1781839805.0);
+}
+
+// A sign keeps its news while the network is away.
+TEST_F(PhDataNodesTest, ReadFeedKeepsTheLastOneThereWas) {
+  Of<PhReadFeedNode> feed;
+  feed.set("text", text("<rss><channel><item><title>\u65e5\u672c</title>"
+                        "</item></channel></rss>"));
+  EXPECT_EQ(says(feed.value("items"), 0, "title"), "\u65e5\u672c");
+  for (const char *broken :
+       {"", "Gateway Timeout", "<rss><channel><item><title>Ne",
+        "<html><body><p>Log in</p></body></html>"}) {
+    SCOPED_TRACE(broken);
+    feed.set("text", text(broken));
+    EXPECT_EQ(says(feed.value("items"), 0, "title"), "\u65e5\u672c");
+    if (*broken)
+      EXPECT_EQ(feed.node.status().severity, PhSeverity::Error);
+  }
+  // One of another character set, as it says.
+  feed.set("text", text("<?xml version='1.0' encoding='Shift_JIS'?><rss>"
+                        "<channel><item><title>\x93\xfa\x96\x7b!</title>"
+                        "</item></channel></rss>"));
+  EXPECT_EQ(says(feed.value("items"), 0, "title"), "\u65e5\u672c!");
 }
