@@ -23,8 +23,41 @@
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_video.h>
+#include <objc/runtime.h>
 
 namespace {
+
+// SDL's listener to the Mac's screens stays after its driver for them is gone,
+// and takes the displays of the driver after it for the Mac's. They have
+// nothing behind them, and reading that ends the process: in the editor, whose
+// Qt hands out what the system tells, as soon as the Dock is there. So it
+// hears of them only while the driver is the Mac's.
+using ScreensChanged = void (*)(id, SEL, id);
+ScreensChanged g_screensChanged = nullptr;
+
+void screensChanged(id listener, SEL name, id notification) {
+  const char *driver = SDL_GetCurrentVideoDriver();
+  if (driver && std::string_view(driver) == "cocoa")
+    g_screensChanged(listener, name, notification);
+}
+
+void hearOfScreensOnlyFromTheMacsDriver() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    const Class listener = objc_getClass("SDL3AppDelegate");
+    const Method method =
+        listener ? class_getInstanceMethod(
+                       listener, sel_registerName("screenParametersChanged:"))
+                 : nullptr;
+    if (!method) {
+      PH_LOG_WARN("PhGpuDevice: SDL listens to the screens in another way");
+      return;
+    }
+    g_screensChanged =
+        reinterpret_cast<ScreensChanged>(method_getImplementation(method));
+    method_setImplementation(method, reinterpret_cast<IMP>(screensChanged));
+  });
+}
 
 // SDL opens Metal only while its video driver is the Mac's own, though it asks
 // nothing of it after: drawing into textures needs no display. So without one
@@ -53,6 +86,7 @@ public:
     // Not in the Dock, and not in front of what is being worked in.
     SDL_SetHintWithPriority(SDL_HINT_MAC_BACKGROUND_APP, "1",
                             SDL_HINT_OVERRIDE);
+    hearOfScreensOnlyFromTheMacsDriver();
     turnTo("cocoa");
   }
   ~VideoForMetal() {

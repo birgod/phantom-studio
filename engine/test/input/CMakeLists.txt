@@ -22,6 +22,9 @@ add_executable(PhPanelInputTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPanelInputTest.cpp
 
 # SDL's types and constants only: its functions are the engine's, hidden in it.
 target_link_libraries(PhPanelInputTest PRIVATE PhEngine SDL3::Headers GTest::gtest GTest::gtest_main)
+if(APPLE)
+    target_link_libraries(PhPanelInputTest PRIVATE "-framework CoreFoundation")
+endif()
 
 set_target_properties(PhPanelInputTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

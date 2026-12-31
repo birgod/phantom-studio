@@ -35,6 +35,10 @@
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
 
+#ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+#endif
+
 namespace {
 
 constexpr const char *kScene = "scenes/touched.scene";
@@ -775,3 +779,15 @@ TEST_F(PhPanelInput, AWindowThatShowsNowhereStopsNothing) {
   wall.reset();
   resources->destroy(kWall);
 }
+
+#ifdef __APPLE__
+// Metal was opened with the Mac's own driver, which is gone again: what it
+// listened to goes on being told.
+TEST_F(PhPanelInput, TheMacsScreensMayChangeWithNoDisplay) {
+  CFNotificationCenterPostNotification(
+      CFNotificationCenterGetLocalCenter(),
+      CFSTR("NSApplicationDidChangeScreenParametersNotification"), nullptr,
+      nullptr, true);
+  EXPECT_TRUE(_outputs->locateWindowPoint(_window, 400.0f, 300.0f));
+}
+#endif
