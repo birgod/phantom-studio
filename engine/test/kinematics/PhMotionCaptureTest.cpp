@@ -399,6 +399,29 @@ TEST(PhHumanoidComponent3d, GuessesAndTakesCorrections) {
   world.unloadNode();
 }
 
+// In a scene, it looks again only when the tree or a name is another.
+TEST(PhHumanoidComponent3d, InASceneItSeesWhatBecomesOfTheBones) {
+  PhScene3d scene;
+  PhNode3d *figure = scene.createNode("Figure");
+  auto nodes = build(*figure, standing(1.0f, 0.0f), kMixamoNames);
+  auto humanoid = std::make_shared<PhHumanoidComponent3d>();
+  figure->addComponent(humanoid);
+  const auto head = [&] {
+    return humanoid->figure().nodes[static_cast<size_t>(Bone::Head)];
+  };
+  EXPECT_EQ(head(), nodes[Bone::Head]);
+  EXPECT_EQ(humanoid->mapping().at("head"), "mixamorig:Head");
+  const std::string name = nodes[Bone::Head]->name();
+  nodes[Bone::Head]->setName("Something");
+  EXPECT_NE(head(), nodes[Bone::Head]);
+  EXPECT_FALSE(humanoid->mapping().contains("head"));
+  nodes[Bone::Head]->setName(name);
+  EXPECT_EQ(head(), nodes[Bone::Head]);
+  EXPECT_EQ(humanoid->mapping().at("head"), name);
+  nodes[Bone::Head]->parent()->takeChild(nodes[Bone::Head]);
+  EXPECT_EQ(head(), nullptr);
+}
+
 TEST(PhRetargetComponent3d, AFigureOfOtherNamesAndJointsFollowsAnother) {
   PhNode3d world{"World"};
   PhNode3d *sourceRoot = world.createChild("Source");

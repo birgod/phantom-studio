@@ -1,6 +1,7 @@
 #include "scene/3d/components/PhSkinComponent3d.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhObjectRegistry.hpp"
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
@@ -13,6 +14,7 @@
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
+#include "scene/PhTreeChanges.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -169,6 +171,20 @@ struct PhSkinComponent3d::Impl {
   PhSkinMethod method = PhSkinMethod::Linear;
   bool gpu = true;
 
+  // The skin's joints, as long as the tree they are in and the names in it are
+  // those they were found by.
+  struct Joints {
+    uint64_t scene = 0, skeleton = 0, skin = 0; // PhObject::serial
+    uint64_t skinVersion = 0;
+    uint64_t tree = 0;    // PhTreeChanges::now
+    uint64_t namings = 0; // PhObjectRegistry::namings
+    bool operator==(const Joints &) const = default;
+  } foundBy;
+  std::vector<const PhNode3d *> joints;
+  // Null, or the path of the one that is missing.
+  const std::string *find(const PhSkin3dResource &skin,
+                          const PhNode3d &skeleton);
+
   bool valid = false;
   // What the bend was made from: the mesh, and each joint's matrix from the
   // bind pose to where it is, in the mesh node's space.
@@ -202,6 +218,29 @@ struct PhSkinComponent3d::Impl {
   bool bendOnGpu(PhMeshBends3d &bends,
                  const std::shared_ptr<const PhMesh3d> &bound);
 };
+
+const std::string *PhSkinComponent3d::Impl::find(const PhSkin3dResource &skin,
+                                                 const PhNode3d &skeleton) {
+  Joints by;
+  if (const PhScene *scene = skeleton.scene())
+    by = {.scene = scene->serial(),
+          .skeleton = skeleton.serial(),
+          .skin = skin.serial(),
+          .skinVersion = skin.version(),
+          .tree = scene->treeChanges().now(),
+          .namings = PhObjectRegistry::namings()};
+  if (by.scene && by == foundBy)
+    return nullptr;
+  foundBy = {};
+  joints.clear();
+  for (const auto &joint : skin.joints()) {
+    joints.push_back(skeleton.findByPath(joint.path));
+    if (!joints.back())
+      return &joint.path;
+  }
+  foundBy = by;
+  return nullptr;
+}
 
 bool PhSkinComponent3d::Impl::bendOnGpu(
     PhMeshBends3d &bends, const std::shared_ptr<const PhMesh3d> &bound) {
@@ -358,15 +397,13 @@ void PhSkinComponent3d::deform() {
   // placement cancels out: the bind matrices are in its space, as is the mesh.
   const Eigen::Matrix4f toMesh = owner->worldMatrix().inverse().toEigen();
   std::vector<Eigen::Matrix4f> palette;
-  palette.reserve(skin->joints().size());
-  for (const auto &joint : skin->joints()) {
-    const PhNode3d *at = skeleton->findByPath(joint.path);
-    if (!at)
-      return impl.fail(PhDiagnostic::error("No joint \"" + joint.path +
-                                           "\" under the skeleton."));
-    palette.push_back(toMesh * at->worldMatrix().toEigen() *
-                      joint.inverseBind.toEigen());
-  }
+  if (const std::string *missing = impl.find(*skin, *skeleton))
+    return impl.fail(PhDiagnostic::error("No joint \"" + *missing +
+                                         "\" under the skeleton."));
+  palette.reserve(impl.joints.size());
+  for (size_t i = 0; i < impl.joints.size(); ++i)
+    palette.push_back(toMesh * impl.joints[i]->worldMatrix().toEigen() *
+                      skin->joints()[i].inverseBind.toEigen());
   if (impl.valid && impl.source == source && impl.palette == palette)
     return;
   const bool wasValid = impl.valid;

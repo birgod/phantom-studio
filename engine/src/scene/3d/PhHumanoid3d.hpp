@@ -41,9 +41,24 @@ public:
           const std::map<std::string, std::string> &overrides = {});
 
   // Forgets, so the next resolve guesses again and takes up the rest anew.
-  void reset() { _signature = 0; }
+  void reset() {
+    _signature = 0;
+    _by = {};
+  }
+  // How many times it was: the figure is the same one as long as that is.
+  uint64_t count() const { return _count; }
 
 private:
+  // As long as these are the same, there is nothing to look at.
+  struct By {
+    uint64_t scene = 0, root = 0; // PhObject::serial
+    uint64_t tree = 0;            // PhTreeChanges::now
+    uint64_t namings = 0;         // PhObjectRegistry::namings
+    bool operator==(const By &) const = default;
+  };
+  By _by;
+  std::map<std::string, std::string> _overrides;
+  uint64_t _count = 0;
   uint64_t _signature = 0;
   PhHumanoidFigure3d _figure;
 };

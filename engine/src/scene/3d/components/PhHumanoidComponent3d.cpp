@@ -6,6 +6,7 @@
 
 #include <format>
 #include <mutex>
+#include <utility>
 
 namespace {
 
@@ -26,6 +27,7 @@ constexpr PhHumanoidBone kRequired[] = {
 struct PhHumanoidComponent3d::Impl {
   std::map<std::string, std::string> bones;
   PhHumanoidMap3d map;
+  uint64_t told = 0; // PhHumanoidMap3d::count of what is below
 
   // What boneNodes() last found, for readers on other threads.
   mutable std::mutex mutex;
@@ -62,6 +64,8 @@ const PhHumanoidFigure3d &PhHumanoidComponent3d::figure() {
   if (!owner)
     return kNone;
   const PhHumanoidFigure3d &figure = _impl->map.resolve(*owner, _impl->bones);
+  if (std::exchange(_impl->told, _impl->map.count()) == _impl->map.count())
+    return figure;
   const PhHumanoidNodes3d &nodes = figure.nodes;
 
   std::map<std::string, std::string> mapping;

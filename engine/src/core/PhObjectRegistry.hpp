@@ -24,11 +24,14 @@ PH_API PhRef<PhObject> find(const std::string &id);
 // How many times an object was given another id than it had: as long as that
 // stays the same, those that are known by now are right.
 PH_API uint64_t renames();
+// The same of names, by which nodes are found under others.
+PH_API uint64_t namings();
 
 // Maintained by PhObject; not intended for general use.
 // Under the id the cell has now.
 void add(std::shared_ptr<const PhObjectCell> cell);
 void remove(const PhObjectCell &cell);
 void noteRename();
+void noteNaming();
 
 } // namespace PhObjectRegistry

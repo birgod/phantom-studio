@@ -31,6 +31,7 @@ std::unordered_map<std::string, Cells> &registryMap() {
   return *m;
 }
 std::atomic<uint64_t> renameCount{0};
+std::atomic<uint64_t> namingCount{0};
 } // namespace
 
 namespace PhObjectRegistry {
@@ -38,6 +39,10 @@ namespace PhObjectRegistry {
 uint64_t renames() { return renameCount.load(); }
 
 void noteRename() { ++renameCount; }
+
+uint64_t namings() { return namingCount.load(); }
+
+void noteNaming() { ++namingCount; }
 
 PhRef<PhObject> find(const std::string &id) {
   PhRef<PhObject> found;

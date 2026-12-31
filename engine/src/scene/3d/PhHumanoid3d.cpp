@@ -1,8 +1,11 @@
 #include "scene/3d/PhHumanoid3d.hpp"
 
+#include "core/PhObjectRegistry.hpp"
 #include "scene/3d/PhKinematics3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/PhHumanoidComponent3d.hpp"
+#include "scene/PhScene.hpp"
+#include "scene/PhTreeChanges.hpp"
 
 #include <functional>
 #include <optional>
@@ -49,6 +52,17 @@ PhKinematicPose poseOf(const Eigen::Matrix4f &matrix) {
 const PhHumanoidFigure3d &
 PhHumanoidMap3d::resolve(PhNode3d &root,
                          const std::map<std::string, std::string> &overrides) {
+  By by;
+  if (const PhScene *scene = root.scene())
+    by = {.scene = scene->serial(),
+          .root = root.serial(),
+          .tree = scene->treeChanges().now(),
+          .namings = PhObjectRegistry::namings()};
+  if (by.scene && by == _by && overrides == _overrides)
+    return _figure;
+  _by = by;
+  _overrides = overrides;
+
   std::vector<PhNode3d *> nodes;
   std::vector<PhHumanoidJointName> joints;
   uint64_t signature = mix(1, reinterpret_cast<uintptr_t>(&root));
@@ -72,6 +86,7 @@ PhHumanoidMap3d::resolve(PhNode3d &root,
   if (signature == _signature)
     return _figure;
   _signature = signature;
+  ++_count;
 
   PhHumanoidNodes3d &found = _figure.nodes;
   const auto guessed = phGuessHumanoidBones(joints);

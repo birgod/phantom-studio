@@ -190,6 +190,63 @@ void expectOnGpu(const PhMesh3dResource &drawn, const PhMesh3d &wanted) {
           << "vertex " << i;
 }
 
+// They are found once: whatever makes another node the one that is meant has
+// them found again.
+TEST_F(PhSkinnedMeshRender, TheJointsAreThoseTheTreeHasNow) {
+  PhScene3d scene;
+  auto *model = scene.rootNode()->createChild("Model");
+  const auto bone = [&](PhNode3d &under, const std::string &name, float x) {
+    PhNode3d *node = under.createChild(name);
+    node->transform().setPosition({x, 0.0f, 0.0f});
+    return node;
+  };
+  PhNode3d *one = bone(*model, "Bone", 1.0f);
+  PhNode3d *two = bone(*model, "Other", 2.0f);
+  auto *on = model->createChild("Mesh");
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhRef<PhMesh3dResource>(square(true)));
+  on->addComponent(mesh);
+  auto joints = std::make_shared<PhSkin3dResource>();
+  joints->setJoints({{"Bone", PhMatrix4f::Identity()}});
+  auto skin = std::make_shared<PhSkinComponent3d>();
+  skin->setSkin(PhRef<PhSkin3dResource>(joints));
+  skin->setSkeleton(PhRef<PhNode3d>(model));
+  on->addComponent(skin);
+  // Where the joint is that it goes by; below zero when there is none.
+  const auto at = [&] {
+    std::lock_guard lock(PhGpuServer::renderMutex());
+    scene.updateContent();
+    const PhMesh3dResource *bent = skin->skinnedMesh();
+    return bent ? bent->mesh()->vertices()[0].position.x() + 0.5f : -1.0f;
+  };
+  EXPECT_FLOAT_EQ(at(), 1.0f);
+  one->transform().setPosition({1.5f, 0.0f, 0.0f});
+  EXPECT_FLOAT_EQ(at(), 1.5f);
+
+  one->setName("Gone");
+  EXPECT_FLOAT_EQ(at(), -1.0f);
+  EXPECT_NE(skin->status().message.find("Bone"), std::string::npos);
+  two->setName("Bone");
+  EXPECT_FLOAT_EQ(at(), 2.0f);
+  one->setName("Bone"); // comes first
+  EXPECT_FLOAT_EQ(at(), 1.5f);
+  model->takeChild(one);
+  EXPECT_FLOAT_EQ(at(), 2.0f);
+
+  PhNode3d *three = bone(*two, "Tip", 1.0f);
+  joints->setJoints({{"Bone/Tip", PhMatrix4f::Identity()}});
+  EXPECT_FLOAT_EQ(at(), 3.0f);
+  two->takeChild(three);
+  EXPECT_FLOAT_EQ(at(), -1.0f);
+  joints->setJoints({{"Bone", PhMatrix4f::Identity()}});
+  EXPECT_FLOAT_EQ(at(), 2.0f);
+
+  PhNode3d *another = scene.rootNode()->createChild("Another");
+  bone(*another, "Bone", 4.0f);
+  skin->setSkeleton(PhRef<PhNode3d>(another));
+  EXPECT_FLOAT_EQ(at(), 4.0f);
+}
+
 // They are all sent together, and each goes by its own joints; with a blend
 // shape under it, by where that has it now.
 TEST_F(PhSkinnedMeshRender, EachIsBentByItsOwnBones) {

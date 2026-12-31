@@ -233,6 +233,7 @@ void PhObject::setName(const std::string &name) {
     return;
   }
   _impl->name = name;
+  PhObjectRegistry::noteNaming();
   notifyPropertyChanged("name");
 }
 
