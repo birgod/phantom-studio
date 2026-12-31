@@ -26,6 +26,7 @@ struct PhObject::Impl {
   const uint64_t serial = made.fetch_add(1, std::memory_order_relaxed) + 1;
   std::string name;
   std::atomic<uint64_t> revision{0};
+  std::atomic<uint64_t> noted{0}; // PhObjectChanges::add
   PhSignal<PhPropertyChangeEvent> propertyChanged;
   // What a PhRef watches this object by. Shared with every reference, so it
   // outlives the object and reads null after it.
@@ -249,6 +250,7 @@ void PhObject::notifyPropertyChanged(std::string_view property,
   const uint64_t revision =
       _impl->revision.fetch_add(1, std::memory_order_acq_rel) + 1;
   noteChange();
+  onPropertyChanged(property, above);
   // Thousands of nodes move each step, and hardly anyone listens.
   if (_impl->propertyChanged.empty())
     return;
@@ -260,7 +262,9 @@ void PhObject::notifyPropertyChanged(std::string_view property,
   _impl->propertyChanged.notify(event);
 }
 
-void PhObject::noteChange() const { PhObjectChanges::add(_impl->serial); }
+void PhObject::noteChange() const {
+  PhObjectChanges::add(_impl->serial, _impl->noted);
+}
 
 // What PhObject's declaration says about its expressions, defined by the layer
 // that knows them (PhObjectExpressions); see phDeclareScriptMembers.

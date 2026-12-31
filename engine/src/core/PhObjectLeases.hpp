@@ -30,7 +30,8 @@ class PhSharedObject;
 //
 // Changes are seen through the owner's property-changed signal: a setter that
 // does not notify is not followed until the owner is next activated. A change
-// that names no property (a script reload) re-reads every one.
+// that names no property (a script reload) re-reads every one. An owner with no
+// such property and no script is not listened to: it may move in every step.
 //
 // Owned by the owner and used on the thread that owns it.
 class PH_API PhObjectLeases {
@@ -43,6 +44,8 @@ public:
 
   void setActive(bool active);
   bool isActive() const;
+  // The owner has a script now, whose class may have such properties.
+  void onScriptGiven();
 
   // What is leased now, one entry per lease.
   std::vector<std::shared_ptr<PhSharedObject>> leased() const;

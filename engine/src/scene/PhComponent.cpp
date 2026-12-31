@@ -53,8 +53,15 @@ void PhComponent::onStateChanged() {
 }
 
 void PhComponent::onScriptGiven() {
+  PhNode::onScriptGiven();
   if (PhScene *scene = _impl->node ? _impl->node->scene() : nullptr)
     scene->treeChanges().add(*_impl->node);
+}
+
+void PhComponent::onPropertyChanged(std::string_view property,
+                                    std::string_view above) {
+  if (_impl->node)
+    _impl->node->onComponentChanged(property, above);
 }
 
 bool PhComponent::hasFlag(PhComponentFlag flag) const {

@@ -14,6 +14,8 @@ struct Slot {
 
 struct Ring {
   std::atomic<uint64_t> next{0};
+  // Nobody has been told of those from here on, nor begins before them.
+  std::atomic<uint64_t> asked{0};
   std::array<Slot, PhObjectChanges::kKept> slots;
 };
 
@@ -23,22 +25,44 @@ Ring &ring() {
   return *ring;
 }
 
-} // namespace
+// Up to where all are, for one who asks.
+uint64_t ask(Ring &all) {
+  const uint64_t until = all.next.load();
+  for (uint64_t before = all.asked.load(); before < until;)
+    if (all.asked.compare_exchange_weak(before, until))
+      break;
+  // ⚠️ Before the objects are looked at, as add() looks at `asked` after the
+  // object has changed: one of the two sees what the other did.
+  std::atomic_thread_fence(std::memory_order_seq_cst);
+  return until;
+}
 
-uint64_t PhObjectChanges::now() { return ring().next.load(); }
-
-void PhObjectChanges::add(uint64_t serial) {
-  Ring &all = ring();
+uint64_t put(Ring &all, uint64_t serial) {
   const uint64_t which = all.next.fetch_add(1);
-  Slot &slot = all.slots[which % kKept];
+  Slot &slot = all.slots[which % PhObjectChanges::kKept];
   slot.is.store(0);
   slot.serial.store(serial);
   slot.is.store(which + 1);
+  return which + 1;
+}
+
+} // namespace
+
+uint64_t PhObjectChanges::now() { return ask(ring()); }
+
+void PhObjectChanges::add(uint64_t serial) { put(ring(), serial); }
+
+void PhObjectChanges::add(uint64_t serial, std::atomic<uint64_t> &last) {
+  Ring &all = ring();
+  std::atomic_thread_fence(std::memory_order_seq_cst);
+  if (last.load(std::memory_order_relaxed) <=
+      all.asked.load(std::memory_order_relaxed))
+    last.store(put(all, serial), std::memory_order_relaxed);
 }
 
 bool PhObjectChanges::since(uint64_t &after, std::vector<uint64_t> &serials) {
   Ring &all = ring();
-  const uint64_t until = all.next.load();
+  const uint64_t until = ask(all);
   const uint64_t from = after;
   after = until;
   if (until - from > kKept)

@@ -15,9 +15,11 @@
 
 #include <algorithm>
 #include <exception>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace {
@@ -138,7 +140,7 @@ void letGo(Leases leases) {
 }
 
 // "materials[2]" and "materials.x" are still changes to "materials".
-std::string propertyOf(const std::string &path) {
+std::string_view propertyOf(std::string_view path) {
   return path.substr(0, path.find_first_of(".["));
 }
 
@@ -150,7 +152,7 @@ struct PhObjectLeases::Impl {
   PhRef<PhObject> owner;
   bool active = false;
   PhSignal<PhPropertyChangeEvent>::ConnectionId connection = 0;
-  std::map<std::string, Leases> held;
+  std::map<std::string, Leases, std::less<>> held;
 
   explicit Impl(PhObject &owner) : owner(&owner) {}
 
@@ -195,8 +197,27 @@ struct PhObjectLeases::Impl {
       refreshAll();
       return;
     }
-    if (std::string name = propertyOf(event.propertyPath); held.contains(name))
-      refresh(name);
+    if (const auto it = held.find(propertyOf(event.propertyPath));
+        it != held.end())
+      refresh(std::string(it->first));
+  }
+
+  static void listen(const std::shared_ptr<Impl> &impl) {
+    PhObject *object = impl->owner.get();
+    if (!object || impl->connection)
+      return;
+    // Weak: a callback the object outlives (its references were cut before it
+    // went) finds nothing and does nothing.
+    impl->connection = object->propertyChanged().connect(
+        [weak = std::weak_ptr<Impl>(impl)](const PhPropertyChangeEvent &event) {
+          if (auto impl = weak.lock())
+            impl->changed(event);
+        });
+  }
+  void stopListening() {
+    if (PhObject *object = owner.get(); object && connection)
+      object->propertyChanged().disconnect(connection);
+    connection = 0;
   }
 
   void release() {
@@ -210,8 +231,7 @@ PhObjectLeases::PhObjectLeases(PhObject &owner)
     : _impl(std::make_shared<Impl>(owner)) {}
 
 PhObjectLeases::~PhObjectLeases() {
-  if (PhObject *object = _impl->owner.get(); object && _impl->connection)
-    object->propertyChanged().disconnect(_impl->connection);
+  _impl->stopListening();
   _impl->release();
 }
 
@@ -219,24 +239,21 @@ void PhObjectLeases::setActive(bool active) {
   if (_impl->active == active)
     return;
   _impl->active = active;
-  PhObject *object = _impl->owner.get();
-  if (active) {
-    // Weak: a callback the object outlives (its references were cut before it
-    // went) finds nothing and does nothing.
-    if (object)
-      _impl->connection = object->propertyChanged().connect(
-          [weak =
-               std::weak_ptr<Impl>(_impl)](const PhPropertyChangeEvent &event) {
-            if (auto impl = weak.lock())
-              impl->changed(event);
-          });
-    _impl->refreshAll();
-  } else {
-    if (object)
-      object->propertyChanged().disconnect(_impl->connection);
-    _impl->connection = 0;
+  if (!active) {
+    _impl->stopListening();
     _impl->release();
+    return;
   }
+  Impl::listen(_impl);
+  _impl->refreshAll();
+  if (const PhObject *object = _impl->owner.get();
+      object && !object->script() && _impl->held.empty())
+    _impl->stopListening();
+}
+
+void PhObjectLeases::onScriptGiven() {
+  if (_impl->active)
+    Impl::listen(_impl);
 }
 
 bool PhObjectLeases::isActive() const { return _impl->active; }

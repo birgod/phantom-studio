@@ -283,6 +283,11 @@ void PhResource::enable() {
   }
 }
 
+void PhResource::onScriptGiven() {
+  if (_impl->leases)
+    _impl->leases->onScriptGiven();
+}
+
 void PhResource::disable() {
   bool callOnDisable = false;
   {

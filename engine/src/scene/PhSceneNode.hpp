@@ -109,6 +109,8 @@ protected:
   bool isTakingPartHere() const override;
   void onStateChanged() override;
   void onScriptGiven() override;
+  friend class PhComponent;
+  void onComponentChanged(std::string_view property, std::string_view above);
 
   void adoptChildNode(std::unique_ptr<PhSceneNode> child, size_t index);
   // What a model made on a node comes before what a person puts there: a path

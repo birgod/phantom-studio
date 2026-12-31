@@ -1,12 +1,16 @@
 #include <core/PhLease.hpp>
 #include <core/PhNode.hpp>
 #include <core/PhObjectMeta.hpp>
+#include <core/PhObjectScript.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/PhResource.hpp>
 
 #include <memory>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -64,6 +68,20 @@ public:
   void setInner(PhRef<UsedResource> r) {
     _inner = std::move(r);
     notifyPropertyChanged("inner");
+  }
+};
+
+class Idle : public PhObjectScript {
+public:
+  PhTypeInfo *type() const override { return nullptr; }
+  void load() override {}
+  void start() override {}
+  void stop() override {}
+  void unload() override {}
+  bool reload() override { return true; }
+  std::optional<PhVariant> callHook(std::string_view,
+                                    std::span<const PhVariant>) override {
+    return std::nullopt;
   }
 };
 
@@ -166,6 +184,28 @@ TEST(PhObjectLeases, AChangeThatNamesNothingRereadsEverything) {
   EXPECT_FALSE(a->isEnabled()) << "a change to another property";
   user.changedEverything(); // what a script reload says
   EXPECT_TRUE(a->isEnabled());
+}
+
+// Thousands of them may move in every step.
+TEST(PhObjectLeases, OneThatHoldsNothingIsNotListenedTo) {
+  User user;
+  user.loadNode();
+  EXPECT_FALSE(user.propertyChanged().empty());
+  user.unloadNode();
+  EXPECT_TRUE(user.propertyChanged().empty());
+
+  PhNode plain;
+  plain.setScript(std::make_unique<Idle>()); // before it is loaded
+  plain.loadNode();
+  EXPECT_FALSE(plain.propertyChanged().empty());
+  PhNode late;
+  late.loadNode();
+  EXPECT_TRUE(late.propertyChanged().empty());
+  // Its class may be one that holds something.
+  late.setScript(std::make_unique<Idle>());
+  EXPECT_FALSE(late.propertyChanged().empty());
+  late.unloadNode();
+  EXPECT_TRUE(late.propertyChanged().empty());
 }
 
 TEST(PhObjectLeases, DestroyingALoadedObjectLetsGo) {

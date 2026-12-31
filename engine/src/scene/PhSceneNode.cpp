@@ -10,7 +10,6 @@
 #include "scene/PhTreeChanges.hpp"
 
 #include <algorithm>
-#include <unordered_map>
 
 struct PhSceneNode::Impl {
   PhScene *scene = nullptr;
@@ -18,9 +17,6 @@ struct PhSceneNode::Impl {
   std::vector<std::unique_ptr<PhSceneNode>> children;
 
   std::vector<std::shared_ptr<PhComponent>> components;
-  std::unordered_map<PhComponent *,
-                     PhSignal<PhPropertyChangeEvent>::ConnectionId>
-      componentPropertyChangeConnections;
   // Saved components no loaded plugin can make, by where they sat.
   std::vector<PhAbsentComponent> absent;
 
@@ -103,15 +99,10 @@ PhSceneNode::~PhSceneNode() {
   // Cut the components loose before letting them go: a component destroyed
   // while it still names its node takes itself off that node.
   for (auto &c : _impl->components) {
-    if (!c)
-      continue;
-    if (auto it = _impl->componentPropertyChangeConnections.find(c.get());
-        it != _impl->componentPropertyChangeConnections.end())
-      c->propertyChanged().disconnect(it->second);
-    c->setOwnerNode(nullptr);
+    if (c)
+      c->setOwnerNode(nullptr);
   }
   _impl->components.clear();
-  _impl->componentPropertyChangeConnections.clear();
 }
 
 // --- Tree -------------------------------------------------------------------
@@ -345,11 +336,6 @@ void PhSceneNode::insertNodeComponent(std::shared_ptr<PhComponent> component,
                                static_cast<std::ptrdiff_t>(index),
                            component);
   _impl->noteTreeChange(*this);
-  _impl->componentPropertyChangeConnections[component.get()] =
-      component->propertyChanged().connect(
-          [this](const PhPropertyChangeEvent &event) {
-            notifyPropertyChanged(event.propertyPath, "component.");
-          });
   onComponentAdded(*component);
   syncDriven(*component);
   component->noteActivity(_impl->activeInHierarchy);
@@ -442,12 +428,6 @@ PhSceneNode::detachNodeComponent(PhComponent *component) {
     return nullptr;
   std::shared_ptr<PhComponent> found = *it;
 
-  if (auto connection =
-          _impl->componentPropertyChangeConnections.find(component);
-      connection != _impl->componentPropertyChangeConnections.end()) {
-    component->propertyChanged().disconnect(connection->second);
-    _impl->componentPropertyChangeConnections.erase(connection);
-  }
   if (component->isStarted())
     component->stopNode();
   if (component->isLoaded())
@@ -560,7 +540,18 @@ void PhSceneNode::onStateChanged() {
 }
 
 // Another than it was, for whoever keeps a list of some of them.
-void PhSceneNode::onScriptGiven() { _impl->noteTreeChange(*this); }
+void PhSceneNode::onScriptGiven() {
+  PhNode::onScriptGiven();
+  _impl->noteTreeChange(*this);
+}
+
+void PhSceneNode::onComponentChanged(std::string_view property,
+                                     std::string_view above) {
+  if (above.empty())
+    return notifyPropertyChanged(property, "component.");
+  std::string path(above);
+  notifyPropertyChanged(path.append(property), "component.");
+}
 
 // --- Lifecycle --------------------------------------------------------------
 

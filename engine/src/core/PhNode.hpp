@@ -167,6 +167,8 @@ protected:
   // unless it is started and running.
   void drivenRuns();
 
+  void onScriptGiven() override;
+
   static void noteLeftAsIs(PhTypeInfo &type, Pass pass);
 
 private:

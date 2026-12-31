@@ -483,6 +483,9 @@ struct PhSceneRuntime::Impl {
     // Kept off the runtime thread so a heavy solve doesn't block rendering; at
     // most one is outstanding, and it is always awaited before the world dies.
     std::future<StepResult> future;
+    // The last result, put back by now: the next one is made in its place, and
+    // off the runtime thread it is let go of.
+    PhPhysicsWriteBack spent;
     double simTime = 0.0;
   };
   std::unordered_map<std::string, PhysicsWorldState> physicsWorlds;
@@ -799,7 +802,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
   // Apply a solved step to the scene (runtime thread) and to the interpolation
   // targets: the pose just applied is "current", the prior "current" is "prev".
   auto applyResult = [&](Impl::PhysicsWorldState &state,
-                         const PhPhysicsWriteBack &writeBack) {
+                         PhPhysicsWriteBack writeBack) {
     const double resultSimTime = state.simTime;
     state.writer.apply(*scene3d, writeBack);
     // Debug aid: PH_DEBUG_BODYPOS=<name substring> (* = every body) logs
@@ -833,6 +836,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     const uint64_t now = SDL_GetPerformanceCounter();
     const double frequency = static_cast<double>(SDL_GetPerformanceFrequency());
     state.writer.take(writeBack, state.simTime, now, frequency);
+    state.spent = std::move(writeBack);
   };
 
   // Scene and all physics worlds share one simulation clock. Finish the
@@ -851,7 +855,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     }
     StepResult result = state.future.get();
     state.simTime += result.simDt;
-    applyResult(state, result.writeBack);
+    applyResult(state, std::move(result.writeBack));
   }
   if (pending)
     return;
@@ -913,8 +917,8 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     auto payload = [w,
                     snap =
                         std::shared_ptr<const PhPhysicsSceneSnapshot>(snapshot),
-                    substeps, subDt, fixedDt, profile, snapshotMs,
-                    worldName]() {
+                    substeps, subDt, fixedDt, profile, snapshotMs, worldName,
+                    spent = std::move(state.spent)]() mutable {
       PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
       // Debug aid: PH_DEBUG_PHYSPERF=1 logs, once per sim-second, how the
       // frame budget splits across buildPhysicsSnapshot (scene tree walk, main
@@ -937,6 +941,10 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
         t2 = SDL_GetPerformanceCounter();
       StepResult result;
       result.simDt = fixedDt;
+      result.writeBack = std::move(spent);
+      result.writeBack.bodies.clear();
+      result.writeBack.deformables.clear();
+      result.writeBack.tactileSensors.clear();
       w->writeBack(result.writeBack);
       if (profile) {
         const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
@@ -962,7 +970,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     } else {
       StepResult result = payload();
       state.simTime += result.simDt;
-      applyResult(state, result.writeBack);
+      applyResult(state, std::move(result.writeBack));
     }
   }
 }

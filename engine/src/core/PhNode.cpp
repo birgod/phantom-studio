@@ -239,6 +239,11 @@ bool PhNode::answersTo(Pass pass) const {
   return !type || !type->isLeftAsIs(nameOf(pass));
 }
 
+void PhNode::onScriptGiven() {
+  if (_impl->leases)
+    _impl->leases->onScriptGiven();
+}
+
 bool PhNode::isRunning() const { return isEnabled() && isTakingPart(); }
 
 void PhNode::syncDriven(PhNode &driven) const {

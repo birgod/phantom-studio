@@ -159,4 +159,6 @@ protected:
   // After an edit (edited()). Default nothing: what reads a property reads it
   // live. A type whose source path can be edited reads the new file here.
   virtual void onEdited() {}
+
+  void onScriptGiven() override;
 };

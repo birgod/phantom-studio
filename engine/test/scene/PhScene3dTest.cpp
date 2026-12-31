@@ -44,11 +44,14 @@
 #include <serialization/PhAbsentValues.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <memory>
 #include <numbers>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -1857,8 +1860,9 @@ TEST(PhScene3dTest, WhatIsDescribedAgainSurvivesManyChanges) {
   PhSceneObjectDescriber describer;
   const auto before = describer.describe(scene);
   still->setTag("early");
+  busy->transform().setPosition({1, 0, 0});
   for (size_t i = 0; i <= PhObjectChanges::kKept; ++i)
-    busy->transform().setPosition({static_cast<float>(i + 1), 0, 0});
+    PhObjectChanges::add(busy->serial());
   const auto now = describer.describe(scene);
   EXPECT_EQ(now.findObject(still->id())->tag, "early");
   EXPECT_EQ(differenceBetween(now, buildSceneObjectDirectory(scene)), "");
@@ -1872,13 +1876,72 @@ TEST(PhScene3dTest, WhichObjectsChangedIsKnown) {
   other.setTag("tagged");
   one.setActive(false);
   ASSERT_TRUE(PhObjectChanges::since(after, changed));
-  EXPECT_EQ(std::ranges::count(changed, one.serial()), 2);
+  EXPECT_EQ(std::ranges::count(changed, one.serial()), 1) << "told of once";
   EXPECT_EQ(std::ranges::count(changed, other.serial()), 1);
   changed.clear();
   ASSERT_TRUE(PhObjectChanges::since(after, changed));
   EXPECT_EQ(std::ranges::count(changed, one.serial()), 0);
 }
 
+// Each who asks hears of every object that changed since it asked before,
+// however often it did and whoever asked meanwhile.
+TEST(PhScene3dTest, WhoeverAsksHearsOfEveryChange) {
+  PhNode3d one("One");
+  const auto hears = [&](uint64_t &after) {
+    std::vector<uint64_t> changed;
+    EXPECT_TRUE(PhObjectChanges::since(after, changed));
+    return std::ranges::count(changed, one.serial()) > 0;
+  };
+  uint64_t early = PhObjectChanges::now();
+  one.setTag("a");
+  uint64_t late = PhObjectChanges::now(); // begins after that
+  one.setTag("b");
+  EXPECT_TRUE(hears(late));
+  EXPECT_FALSE(hears(late));
+  one.setTag("c");
+  EXPECT_TRUE(hears(late));
+  EXPECT_TRUE(hears(early));
+  EXPECT_FALSE(hears(early));
+  EXPECT_FALSE(hears(late));
+  one.setTag("d");
+  one.setTag("e");
+  EXPECT_TRUE(hears(early));
+  EXPECT_TRUE(hears(late));
+
+  // What moves in every step does not push the others out.
+  PhNode3d other("Other");
+  one.setTag("f");
+  for (size_t i = 0; i <= 2 * PhObjectChanges::kKept; ++i)
+    other.transform().setPosition({static_cast<float>(i + 1), 0, 0});
+  EXPECT_TRUE(hears(late));
+}
+
+// While one thread changes things another asks: the last it hears of an object
+// is no earlier than what that last became.
+TEST(PhScene3dTest, NoChangeIsMissedOnAnotherThread) {
+  PhNode3d one("One");
+  std::atomic<int> value{0};
+  uint64_t after = PhObjectChanges::now();
+  constexpr int kChanges = 200'000;
+  std::thread changes([&] {
+    for (int i = 1; i <= kChanges; ++i) {
+      value.store(i, std::memory_order_relaxed);
+      one.transform().setPosition({static_cast<float>(i), 0, 0});
+    }
+  });
+  int seen = 0;
+  std::vector<uint64_t> changed;
+  const auto until =
+      std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  while (seen < kChanges && std::chrono::steady_clock::now() < until) {
+    changed.clear();
+    if (!PhObjectChanges::since(after, changed) ||
+        std::ranges::count(changed, one.serial()) > 0)
+      seen = value.load(std::memory_order_relaxed);
+  }
+  changes.join();
+  EXPECT_EQ(seen, kChanges);
+}
 // ============================================================================
 // PhObjectPresetRegistry: reflection-driven node presets
 // ============================================================================

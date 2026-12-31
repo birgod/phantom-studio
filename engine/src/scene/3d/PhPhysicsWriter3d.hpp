@@ -53,6 +53,18 @@ private:
     // How far to show it between the two, as time goes on.
     double advance(uint64_t now, double frequency);
   };
+  // In the world. A PhTransformf is many times as large.
+  struct Pose {
+    PhVector3f position = PhVector3f::Zero();
+    PhQuaternionf rotation = PhQuaternionf::Identity();
+    explicit Pose(const PhTransformf &pose)
+        : position(pose.position()), rotation(pose.rotation()) {}
+    Pose() = default;
+    bool operator==(const Pose &other) const {
+      return position == other.position && rotation == other.rotation;
+    }
+    Pose towards(const Pose &other, float share) const;
+  };
   struct Body {
     std::string bodyId;
     std::string nodeId;
@@ -62,12 +74,15 @@ private:
     bool isRigids = false; // it is the body of `rigid`, not of another
     size_t depth = 0;
     Way way;
-    PhTransformf prev;
-    PhTransformf curr;
+    Pose prev;
+    Pose curr;
   };
 
   void find(PhScene3d &scene, const PhPhysicsWriteBack &result);
   void findNodes(PhScene3d &scene);
+  static void place(PhNode3d &node, const Pose &worldPose);
+  static void placeIn(PhNode3d &node, const PhVector3f &position,
+                      const PhQuaternionf &rotation);
   // Null for one that goes where its node says.
   static PhNode3d *movedNode(const Body &body);
 

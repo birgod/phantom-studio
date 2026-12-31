@@ -63,18 +63,39 @@ size_t PhPhysicsWriter3d::depthOf(const PhNode3d &node) {
   return depth;
 }
 
+PhPhysicsWriter3d::Pose PhPhysicsWriter3d::Pose::towards(const Pose &other,
+                                                         float share) const {
+  Pose pose;
+  pose.position = position.lerp(other.position, share);
+  pose.rotation = rotation.slerp(other.rotation, share);
+  return pose;
+}
+
 void PhPhysicsWriter3d::place(PhNode3d &node, const PhTransformf &worldPose) {
-  PhTransformf local = worldPose;
   if (const auto *parent = node.parent())
     if (const PhMatrix4f world = parent->worldMatrix();
-        !(world == PhMatrix4f::Identity()))
-      local = PhTransformf(world.inverse() * worldPose.toMatrix());
+        !(world == PhMatrix4f::Identity())) {
+      const PhTransformf local(world.inverse() * worldPose.toMatrix());
+      return placeIn(node, local.position(), local.rotation());
+    }
+  placeIn(node, worldPose.position(), worldPose.rotation());
+}
+
+void PhPhysicsWriter3d::place(PhNode3d &node, const Pose &worldPose) {
+  if (const auto *parent = node.parent();
+      parent && !(parent->worldMatrix() == PhMatrix4f::Identity()))
+    return place(node, PhTransformf(worldPose.position, worldPose.rotation));
+  placeIn(node, worldPose.position, worldPose.rotation);
+}
+
+void PhPhysicsWriter3d::placeIn(PhNode3d &node, const PhVector3f &position,
+                                const PhQuaternionf &rotation) {
   // Never assign a whole PhTransform: the scale is the node's own. One that
   // lies still tells nobody anything.
   PhTransformf &transform = node.transform();
-  if (!(local.position() == transform.position()) ||
-      !(local.rotation().normalized() == transform.rotation()))
-    transform.setPositionAndRotation(local.position(), local.rotation());
+  if (!(position == transform.position()) ||
+      !(rotation.normalized() == transform.rotation()))
+    transform.setPositionAndRotation(position, rotation);
 }
 
 PhNode3d *PhPhysicsWriter3d::movedNode(const Body &body) {
@@ -225,8 +246,9 @@ void PhPhysicsWriter3d::take(const PhPhysicsWriteBack &result, double simTime,
     const auto taken = held.way.take(simTime, now, frequency);
     if (taken == Way::Taken::Old)
       continue;
-    held.prev = taken == Way::Taken::First ? body.worldTransform : held.curr;
-    held.curr = body.worldTransform;
+    const Pose pose(body.worldTransform);
+    held.prev = taken == Way::Taken::First ? pose : held.curr;
+    held.curr = pose;
   }
 }
 
@@ -245,7 +267,7 @@ void PhPhysicsWriter3d::present(PhScene3d &scene, uint64_t now,
     const double share = body.way.advance(now, frequency);
     place(*node, body.prev == body.curr
                      ? body.curr
-                     : body.prev.lerp(body.curr, static_cast<float>(share)));
+                     : body.prev.towards(body.curr, static_cast<float>(share)));
   }
   std::erase_if(_copies, [&](auto &entry) {
     auto *copies = dynamic_cast<PhCopyBodiesComponent3d *>(

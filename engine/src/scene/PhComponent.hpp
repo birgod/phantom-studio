@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string_view>
 
 class PhSceneNode;
 
@@ -97,6 +98,9 @@ protected:
   void onEnabledChanged(bool enabled) override;
   void onStateChanged() override;
   void onScriptGiven() override;
+  // Its node tells of it as well, as "component." and what it is.
+  void onPropertyChanged(std::string_view property,
+                         std::string_view above) override;
 };
 
 // Whether a person sees the component among those of its node.

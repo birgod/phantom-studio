@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -22,6 +23,7 @@ public:
     const auto id = _nextConnectionId.fetch_add(1, std::memory_order_relaxed);
     std::lock_guard lock(_mutex);
     _callbacks.emplace(id, std::move(callback));
+    _count.store(_callbacks.size(), std::memory_order_release);
     return id;
   }
 
@@ -32,14 +34,12 @@ public:
 
     std::lock_guard lock(_mutex);
     _callbacks.erase(id);
+    _count.store(_callbacks.size(), std::memory_order_release);
   }
 
   // Whether anyone listens: for a sender that would otherwise work out what to
   // tell for no one.
-  bool empty() const {
-    std::lock_guard lock(_mutex);
-    return _callbacks.empty();
-  }
+  bool empty() const { return _count.load(std::memory_order_acquire) == 0; }
 
   void notify(const Event &event) {
     // Nearly always there is one, or none.
@@ -66,4 +66,5 @@ private:
   std::atomic<ConnectionId> _nextConnectionId{1};
   mutable std::mutex _mutex;
   std::unordered_map<ConnectionId, Callback> _callbacks;
+  std::atomic<size_t> _count{0}; // of those, for who only asks that
 };
