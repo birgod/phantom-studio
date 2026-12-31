@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import tomllib
 import zipfile
 from datetime import datetime, timezone
@@ -45,8 +46,15 @@ KINDS = {
 DEBIAN_ARCHITECTURES = {"linux-x64": "amd64", "linux-arm64": "arm64"}
 
 
-def gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
-    result = subprocess.run(["gh", *args], capture_output=True, text=True)
+def gh(*args: str, check: bool = True, attempts: int = 1) -> subprocess.CompletedProcess:
+    """GitHub answers a request in some hundreds with a 5xx: what may be asked
+    twice gets more attempts."""
+    for attempt in range(1, attempts + 1):
+        result = subprocess.run(["gh", *args], capture_output=True, text=True)
+        if result.returncode == 0 or "not found" in result.stderr:
+            break
+        if attempt < attempts:
+            time.sleep(5 * attempt)
     if check and result.returncode != 0:
         sys.stderr.write(result.stderr)
         result.check_returncode()
@@ -174,10 +182,7 @@ def upload(tag: str, folder: Path) -> None:
     # network error, and all before it are lost to the retry.
     paths = [str(path) for path in sorted(folder.iterdir()) if path.is_file()]
     for start in range(0, len(paths), 10):
-        for attempt in range(3):
-            if gh("release", "upload", tag, "--clobber", *paths[start : start + 10],
-                  check=attempt == 2).returncode == 0:
-                break
+        gh("release", "upload", tag, "--clobber", *paths[start : start + 10], attempts=4)
 
 
 def nightly(folder: Path) -> None:
@@ -197,21 +202,23 @@ def nightly(folder: Path) -> None:
         "for trying what is coming, not for keeping.\n\n"
         + install_notes(repository, "this night's application")
     ).rstrip() + "\n"
-    if gh("release", "view", NIGHTLY, check=False).returncode != 0:
+    if gh("release", "view", NIGHTLY, check=False, attempts=4).returncode != 0:
         gh("release", "create", NIGHTLY, "--prerelease", "--title", "Nightly",
            "--verify-tag", "--notes", notes)
 
     upload(NIGHTLY, folder)
 
     names = {path.name for path in folder.iterdir() if path.is_file()}
-    assets = json.loads(gh("release", "view", NIGHTLY, "--json", "assets").stdout)
+    assets = json.loads(gh("release", "view", NIGHTLY, "--json", "assets", attempts=4).stdout)
     for asset in assets["assets"]:
         if asset["name"] not in names:
             print(f"Deleting {asset['name']}")
-            gh("release", "delete-asset", NIGHTLY, asset["name"], "--yes")
+            if gh("release", "delete-asset", NIGHTLY, asset["name"], "--yes",
+                  check=False, attempts=3).returncode != 0:
+                print(f"::warning::{asset['name']} was not deleted")
 
     gh("release", "edit", NIGHTLY, "--prerelease", "--title", f"Nightly {built}",
-       "--notes", notes)
+       "--notes", notes, attempts=4)
 
 
 def version_key(tag: str) -> tuple:
