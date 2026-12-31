@@ -164,9 +164,9 @@ TEST(PhScriptStubTest, IsValidPython) {
   std::filesystem::remove_all(root);
 }
 
-// A type checker reports an error inside the stubs on every script that
-// imports them, so a script that is right has to check clean -- and one that
-// is wrong must not, or the stubs say nothing.
+// A script that is right has to check clean -- and one that is wrong must not,
+// or the stubs say nothing. Nor may the stubs be wrong themselves, which a
+// checker told to leave them alone keeps to itself.
 TEST(PhScriptStubTest, AScriptChecksCleanWithMypyAndAMistakeDoesNot) {
   if (std::system(PH_TEST_PYTHON " -m mypy --version > /dev/null 2>&1") != 0)
     GTEST_SKIP() << "mypy is not installed for " PH_TEST_PYTHON;
@@ -204,11 +204,11 @@ TEST(PhScriptStubTest, AScriptChecksCleanWithMypyAndAMistakeDoesNot) {
                                         std::istreambuf_iterator<char>())};
   };
 
-  const auto [clean, said] =
-      check("good", "        self.landed.emit(self.height * 2.0)\n"
-                    "        kind: int = PhTypeKind.Class\n"
-                    "        print(kind, self.tint.r, "
-                    "self.is_instance_of(\"Node\"))\n");
+  const std::string right = "        self.landed.emit(self.height * 2.0)\n"
+                            "        kind: int = PhTypeKind.Class\n"
+                            "        print(kind, self.tint.r, "
+                            "self.is_instance_of(\"Node\"))\n";
+  const auto [clean, said] = check("good", right);
   EXPECT_TRUE(clean) << said;
 
   const auto [wrongIsClean, wrongSaid] =
@@ -217,6 +217,29 @@ TEST(PhScriptStubTest, AScriptChecksCleanWithMypyAndAMistakeDoesNot) {
   EXPECT_FALSE(wrongIsClean) << wrongSaid;
   EXPECT_TRUE(contains(wrongSaid, "bad.py:13")) << wrongSaid;
   EXPECT_TRUE(contains(wrongSaid, "has no attribute \"Missing\"")) << wrongSaid;
+
+  const std::string leave = "# mypy: ignore-errors\n";
+  for (const auto &entry : fs::recursive_directory_iterator(stubs)) {
+    if (entry.path().extension() != ".pyi")
+      continue;
+    std::string text;
+    {
+      std::ifstream in(entry.path());
+      text.assign(std::istreambuf_iterator<char>(in), {});
+    }
+    const size_t at = text.find(leave);
+    ASSERT_NE(at, std::string::npos) << entry.path();
+    std::ofstream(entry.path()) << text.erase(at, leave.size());
+  }
+  const std::string stubsSaid = check("stubs", right).second;
+  EXPECT_TRUE(contains(stubsSaid, "checked 1 source file") ||
+              contains(stubsSaid, "Success"))
+      << stubsSaid;
+  std::istringstream lines(stubsSaid);
+  for (std::string line; std::getline(lines, line);)
+    EXPECT_TRUE(!contains(line, ": error: ") ||
+                contains(line, "[performance-limit]"))
+        << line;
 
   fs::remove_all(root);
 }
