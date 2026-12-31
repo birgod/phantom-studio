@@ -37,16 +37,14 @@ ROOT = Path(__file__).resolve().parents[2]
 # A failed realtime test says nothing about the code on a shared VM's clock
 # (tools/ci/realtime-tests.txt).
 PLATFORMS = {
-    "linux-x64": {"name": "Linux x64", "runner": "ubuntu-24.04",
-                  "generator": "Unix Makefiles", "jobs": 4},
+    "linux-x64": {"name": "Linux x64", "runner": "ubuntu-24.04", "jobs": 4},
     "linux-arm64": {"name": "Linux arm64", "runner": "ubuntu-24.04-arm",
-                    "generator": "Unix Makefiles", "jobs": 4},
+                    "jobs": 4},
     "windows-x64": {"name": "Windows x64", "runner": "windows-2025",
-                    "generator": "Ninja", "jobs": 4, "realtime": False},
+                    "jobs": 4, "realtime": False},
     # 3 cores and 7 GB: one compile of the heaviest sources takes 2 GB.
     "macos-arm64": {"name": "macOS arm64", "runner": "macos-26",
-                    "generator": "Unix Makefiles", "jobs": 3,
-                    "realtime": False},
+                    "jobs": 3, "realtime": False},
 }
 
 # Changes nothing CI builds or runs.

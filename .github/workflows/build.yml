@@ -143,7 +143,7 @@ jobs:
           if [ "${{ inputs.precompile-headers }}" = false ]; then
             options+=(-DPH_PRECOMPILE_HEADERS=OFF)
           fi
-          cmake -S . -B build -G "${{ matrix.generator }}" -C tools/ci/pr.cmake \
+          cmake -S . -B build -G Ninja -C tools/ci/pr.cmake \
             -DPH_CONAN_GRAPH_DIR=conan-graphs "${options[@]}"
       # Handed on as soon as the packages are made, so a later failure does
       # not throw hours of them away; after a failed configure, the installs

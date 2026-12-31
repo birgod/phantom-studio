@@ -31,7 +31,7 @@ step() { local name=$1; shift; local t0=$(date +%s); "$@" > /work/$name.log 2>&1
          local status=$?; echo "$name $(( $(date +%s) - t0 )) s (exit $status)" | tee -a /work/times.txt
          return $status; }
 set +e
-step configure cmake -S /src -B /work/build -G "Unix Makefiles" -C tools/ci/pr.cmake || exit 1
+step configure cmake -S /src -B /work/build -G Ninja -C tools/ci/pr.cmake || exit 1
 step build cmake --build /work/build -j 4 || exit 1
 step test ctest --test-dir /work/build -j 4 --timeout 900 --output-on-failure --repeat until-pass:2
 '

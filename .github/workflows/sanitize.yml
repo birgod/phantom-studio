@@ -74,7 +74,7 @@ jobs:
         env:
           SANITIZE: ${{ inputs.sanitize }}
         run: |
-          cmake -S . -B build -G "Unix Makefiles" -C tools/ci/pr.cmake \
+          cmake -S . -B build -G Ninja -C tools/ci/pr.cmake \
             -DPH_SANITIZE="$SANITIZE" -DPH_DEBUG_INFO=ON
       - name: Build
         run: |

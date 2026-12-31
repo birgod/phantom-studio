@@ -15,7 +15,7 @@ brew install --quiet ccache
 mkdir -p "$TOOLS_DIR/bin"
 python3 -m venv "$TOOLS_DIR/venv"
 "$TOOLS_DIR/venv/bin/pip" install -q -r "$HERE/requirements.txt"
-for TOOL in conan cmake ctest cpack clang-format; do
+for TOOL in conan cmake ctest cpack ninja clang-format; do
     ln -sf "$TOOLS_DIR/venv/bin/$TOOL" "$TOOLS_DIR/bin/$TOOL"
 done
 
