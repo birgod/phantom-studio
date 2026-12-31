@@ -334,54 +334,57 @@ TEST(PhPointerRouting, AnOutputWindowsPressReachesTheNodeUnderIt) {
   auto *input = PhEngine::instance().findSubsystem<PhInputServer>();
   ASSERT_TRUE(scenes && input);
 
-  Board board;
-  ASSERT_TRUE(scenes->registerScene("scenes/board.scene", board.scene));
-  ASSERT_TRUE(scenes->loadScene(board.scene->id()));
-  ASSERT_TRUE(scenes->startScene(board.scene->id()));
-  Show show;
-  ASSERT_TRUE(scenes->registerScene("scenes/show.scene", show.scene));
-  ASSERT_TRUE(scenes->loadScene(show.scene->id()));
-  auto boardRuntime = scenes->findRuntimeForSceneId(board.scene->id());
-  auto showRuntime = scenes->findRuntimeForSceneId(show.scene->id());
+  // Gone before the engine is: what they drew is of its device.
+  {
+    Board board;
+    ASSERT_TRUE(scenes->registerScene("scenes/board.scene", board.scene));
+    ASSERT_TRUE(scenes->loadScene(board.scene->id()));
+    ASSERT_TRUE(scenes->startScene(board.scene->id()));
+    Show show;
+    ASSERT_TRUE(scenes->registerScene("scenes/show.scene", show.scene));
+    ASSERT_TRUE(scenes->loadScene(show.scene->id()));
+    auto boardRuntime = scenes->findRuntimeForSceneId(board.scene->id());
+    auto showRuntime = scenes->findRuntimeForSceneId(show.scene->id());
 
-  // The board publishes its camera; the show its route to it.
-  boardRuntime->update();
-  show.cameraLayer("Board", {50.0f, 25.0f}, {100.0f, 50.0f},
-                   board.camera->id());
-  showRuntime->update();
-  scenes->updateRuntimes(); // the router starts from here
+    // The board publishes its camera; the show its route to it.
+    boardRuntime->update();
+    show.cameraLayer("Board", {50.0f, 25.0f}, {100.0f, 50.0f},
+                     board.camera->id());
+    showRuntime->update();
+    scenes->updateRuntimes(); // the router starts from here
 
-  const std::string surface = show.scene->id() + "/" + show.canvas->id();
-  PhPointerRecord press;
-  press.kind = PhPointerRecord::Kind::Press;
-  press.hasPosition = true;
-  // The layer's upper right quarter: the button. The layer is 2:1, so the
-  // camera's picture on it is the middle half of its frame.
-  press.x = 175.0f;
-  press.y = 5.0f;
-  input->submitPointer(PhInputScope::View, press, surface);
-  PhPointerRecord release = press;
-  release.kind = PhPointerRecord::Kind::Release;
-  input->submitPointer(PhInputScope::View, release, surface);
-  scenes->updateRuntimes();
-  boardRuntime->update();
+    const std::string surface = show.scene->id() + "/" + show.canvas->id();
+    PhPointerRecord press;
+    press.kind = PhPointerRecord::Kind::Press;
+    press.hasPosition = true;
+    // The layer's upper right quarter: the button. The layer is 2:1, so the
+    // camera's picture on it is the middle half of its frame.
+    press.x = 175.0f;
+    press.y = 5.0f;
+    input->submitPointer(PhInputScope::View, press, surface);
+    PhPointerRecord release = press;
+    release.kind = PhPointerRecord::Kind::Release;
+    input->submitPointer(PhInputScope::View, release, surface);
+    scenes->updateRuntimes();
+    boardRuntime->update();
 
-  EXPECT_EQ(board.heard->told,
-            (std::vector<std::string>{"enter", "down", "up"}));
-  EXPECT_NEAR(board.heard->last.x(), 0.5f, 1e-4f);
-  EXPECT_NEAR(board.heard->last.y(), 0.4f, 1e-4f);
+    EXPECT_EQ(board.heard->told,
+              (std::vector<std::string>{"enter", "down", "up"}));
+    EXPECT_NEAR(board.heard->last.x(), 0.5f, 1e-4f);
+    EXPECT_NEAR(board.heard->last.y(), 0.4f, 1e-4f);
 
-  // A wheel that does not say where: where the pointer last was.
-  PhPointerRecord wheel;
-  wheel.kind = PhPointerRecord::Kind::Wheel;
-  wheel.dy = 1.0f;
-  input->submitPointer(PhInputScope::View, wheel, surface);
-  scenes->updateRuntimes();
-  boardRuntime->update();
-  EXPECT_EQ(board.heard->told.back(), "scroll");
-  EXPECT_EQ(board.heard->scrolled, PhVector2f(0.0f, 1.0f));
+    // A wheel that does not say where: where the pointer last was.
+    PhPointerRecord wheel;
+    wheel.kind = PhPointerRecord::Kind::Wheel;
+    wheel.dy = 1.0f;
+    input->submitPointer(PhInputScope::View, wheel, surface);
+    scenes->updateRuntimes();
+    boardRuntime->update();
+    EXPECT_EQ(board.heard->told.back(), "scroll");
+    EXPECT_EQ(board.heard->scrolled, PhVector2f(0.0f, 1.0f));
 
-  scenes->unregisterScene("scenes/show.scene");
-  scenes->unregisterScene("scenes/board.scene");
+    scenes->unregisterScene("scenes/show.scene");
+    scenes->unregisterScene("scenes/board.scene");
+  }
   PhEngine::instance().finalize();
 }
