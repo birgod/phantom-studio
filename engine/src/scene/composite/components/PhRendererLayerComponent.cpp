@@ -15,6 +15,8 @@
 #include "scene/composite/components/PhShapeProvider2d.hpp"
 #include "scene/composite/components/PhTextureProvider2d.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <span>
 #include <utility>
@@ -52,6 +54,9 @@ struct PhRendererLayerComponent::Impl {
                         const PhShapeProvider2d::Overlay &over) const;
   PhShapeRenderer2d &overlayRenderer(size_t index);
   PhShapeDraw2d look(const PhLayer &node) const;
+  // All of it, back to front, each with what draws it.
+  std::vector<std::pair<PhShapeRenderer2d *, PhShapeDraw2d>>
+  all(const PhLayer &node);
 };
 
 PhRendererLayerComponent::PhRendererLayerComponent()
@@ -155,34 +160,66 @@ void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
   auto *node = layer();
   if (!node)
     return;
-  const auto draw = [&](PhShapeRenderer2d &renderer, PhShapeDraw2d what) {
-    if (!what.shape)
-      return;
+  for (auto &[renderer, what] : _impl->all(*node)) {
     what.mvp = ortho * what.mvp;
     what.colorFormat = colorFormat;
-    renderer.draw(cb, what);
-  };
-  auto *sp = node->getEnabledComponent<PhShapeProvider2d>();
+    renderer->draw(cb, what);
+  }
+}
+
+// No material moves the corners of a shape but by its matrix.
+std::optional<PhRectf>
+PhRendererLayerComponent::drawnWithin2d(const PhMatrix4f &toPixels) {
+  auto *node = layer();
+  if (!node)
+    return PhRectf();
+  std::optional<PhRectf> within;
+  for (const auto &[renderer, what] : _impl->all(*node)) {
+    const PhMatrix4f m = toPixels * what.mvp;
+    const PhRectf bounds = renderer->boundsOf(*what.shape);
+    for (const float x : {bounds.min().x(), bounds.max().x()})
+      for (const float y : {bounds.min().y(), bounds.max().y()}) {
+        const PhVector2f at(m(0, 0) * x + m(0, 1) * y + m(0, 3),
+                            m(1, 0) * x + m(1, 1) * y + m(1, 3));
+        if (!std::isfinite(at.x()) || !std::isfinite(at.y()))
+          return std::nullopt;
+        if (!within) {
+          within = PhRectf::fromMinMax(at, at);
+          continue;
+        }
+        const PhVector2f least = within->min(), most = within->max();
+        within = PhRectf::fromMinMax(
+            {std::min(least.x(), at.x()), std::min(least.y(), at.y())},
+            {std::max(most.x(), at.x()), std::max(most.y(), at.y())});
+      }
+  }
+  return within ? within : PhRectf();
+}
+
+std::vector<std::pair<PhShapeRenderer2d *, PhShapeDraw2d>>
+PhRendererLayerComponent::Impl::all(const PhLayer &node) {
+  auto *sp = node.getEnabledComponent<PhShapeProvider2d>();
   const auto overlays =
       sp ? sp->overlays() : std::span<const PhShapeProvider2d::Overlay>{};
   // What lies over what in one of them, and then the next over all of it.
-  std::vector<std::pair<PhShapeRenderer2d *, PhShapeDraw2d>> all;
-  all.reserve(overlays.size() + 1);
-  size_t next = 0;
-  const auto add = [&] {
-    all.emplace_back(&_impl->overlayRenderer(next),
-                     _impl->overlay(*node, overlays[next]));
+  std::vector<std::pair<PhShapeRenderer2d *, PhShapeDraw2d>> once;
+  once.reserve(overlays.size() + 1);
+  const auto add = [&](PhShapeRenderer2d &by, PhShapeDraw2d what) {
+    if (what.shape)
+      once.emplace_back(&by, std::move(what));
   };
+  size_t next = 0;
   for (; next < overlays.size() && overlays[next].under; ++next)
-    add();
-  all.emplace_back(&_impl->renderer, _impl->content(*node));
+    add(overlayRenderer(next), overlay(node, overlays[next]));
+  add(renderer, content(node));
   for (; next < overlays.size(); ++next)
-    add();
+    add(overlayRenderer(next), overlay(node, overlays[next]));
   const auto copies =
       sp ? sp->copies() : std::span<const PhShapeProvider2d::Copy>{};
   if (copies.empty())
-    for (const auto &[renderer, what] : all)
-      draw(*renderer, what);
+    return once;
+  std::vector<std::pair<PhShapeRenderer2d *, PhShapeDraw2d>> made;
+  made.reserve(once.size() * copies.size());
   for (const PhShapeProvider2d::Copy &copy : copies) {
     if (!(copy.opacity > 0.0f))
       continue;
@@ -194,15 +231,14 @@ void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
     places(1, 1) = m[3];
     places(0, 3) = m[4];
     places(1, 3) = m[5];
-    for (const auto &[renderer, once] : all) {
-      PhShapeDraw2d what = once;
-      what.mvp = once.mvp * places;
-      what.opacity *= copy.opacity;
-      draw(*renderer, what);
+    for (const auto &[by, what] : once) {
+      auto &placed = made.emplace_back(by, what).second;
+      placed.mvp = what.mvp * places;
+      placed.opacity *= copy.opacity;
     }
   }
+  return made;
 }
-
 PhShapeDraw2d PhRendererLayerComponent::Impl::look(const PhLayer &node) const {
   PhShapeDraw2d draw;
   draw.mvp = node.renderMatrix();

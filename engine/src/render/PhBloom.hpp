@@ -30,6 +30,11 @@ public:
     // to is worked out, and it is where the light is afterwards. Not with one
     // that wraps.
     PhPictureMix::Box *area = nullptr;
+    // Where the texture holds only a part of the picture: how large all of that
+    // is, and where in it the first texel is. There is nothing outside of it,
+    // nor at its edges but where they are the picture's.
+    PhPictureMix::Size all;
+    PhPictureMix::Corner at;
   };
 
   PhBloom();
@@ -47,13 +52,14 @@ public:
   // What render()'s texture is read with.
   PhGpuSampler *sampler() const;
 
-  // `picture` with its light over it, into `target`, both premultiplied and
-  // of one format. Light over nothing covers it by as much as it shows. With
+  // `picture` with its light over it, into `target`, both premultiplied and of
+  // one format. Light over nothing covers it by as much as it shows. With
   // `area`, outside of which there is nothing in the picture, it is where there
   // is something in the target afterwards, which is one cleared to nothing.
+  // `picture` may be a part of what the target is of, as in Source, from `at`.
   bool apply(PhGpuCommandBuffer &cb, PhGpuTexture &picture,
              PhGpuTexture &target, const PhBloomSettings &settings,
-             PhPictureMix::Box *area = nullptr);
+             PhPictureMix::Box *area = nullptr, PhPictureMix::Corner at = {});
 
 private:
   struct Impl;

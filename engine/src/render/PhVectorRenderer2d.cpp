@@ -513,10 +513,11 @@ public:
   Drawing(Shared &all, PhGpuDevice &device, PhGpuCommandBuffer &commands,
           const Canvas &picture, PhGpuBuffer *corners, SentImages &images,
           PhGpuTexture &target, PhGpuSampleCount samples,
-          const PhGpuColorTargetInfo *over)
+          const PhGpuColorTargetInfo *over, const Box &shown)
       : _all(all), _device(device), _commands(commands), _picture(picture),
         _corners(corners), _images(images), _target(target), _samples(samples),
-        _over(over), _pipes(all.pipelines[{target.format(), samples}]),
+        _over(over), _shown(shown),
+        _pipes(all.pipelines[{target.format(), samples}]),
         _blurPipes(all.pipelines[kBlurKey]), _parts(picture.passCount()) {}
   ~Drawing() {
     for (Part &part : _parts)
@@ -553,7 +554,6 @@ private:
     float width = 1.0f, height = 1.0f; // of the whole target, in its pixels
   };
 
-  Box whole() const { return {0, 0, _picture.width(), _picture.height()}; }
   bool isLight() const {
     return _picture.terms() == Canvas::Terms::LinearLight;
   }
@@ -577,7 +577,7 @@ private:
       }
     }
     for (size_t i = 0; i < _parts.size(); ++i)
-      _parts[i].box = i + 1 == _parts.size() ? whole() : _picture.pass(i).box;
+      _parts[i].box = i + 1 == _parts.size() ? _shown : _picture.pass(i).box;
   }
 
   static Pipe coverOf(const Canvas::Op &op, bool image) {
@@ -921,6 +921,7 @@ private:
   PhGpuSampleCount _samples;
   // What the last pass draws on, instead of all of the target.
   const PhGpuColorTargetInfo *_over;
+  Box _shown; // what of the picture the target is of
   Pipelines &_pipes;
   Pipelines &_blurPipes;
   std::vector<Part> _parts; // of each pass
@@ -939,7 +940,7 @@ struct PhVectorRenderer2d::Impl {
 
   bool draw(PhGpuCommandBuffer &commands, const Canvas &picture,
             PhGpuTexture &target, PhGpuSampleCount samples,
-            const PhGpuColorTargetInfo *over);
+            const PhGpuColorTargetInfo *over, const Box *part);
 
   bool upload(PhGpuDevice &device, const std::vector<PhVector2f> &points) {
     const size_t bytes = points.size() * sizeof(PhVector2f);
@@ -977,27 +978,30 @@ PhVectorRenderer2d::Cost PhVectorRenderer2d::lastCost() const {
 bool PhVectorRenderer2d::draw(PhGpuCommandBuffer &commands,
                               const PhVectorCanvas2d &picture,
                               PhGpuTexture &target, PhGpuSampleCount samples) {
-  return _impl->draw(commands, picture, target, samples, nullptr);
+  return _impl->draw(commands, picture, target, samples, nullptr, nullptr);
 }
 
 bool PhVectorRenderer2d::drawOver(PhGpuCommandBuffer &commands,
                                   const PhVectorCanvas2d &picture,
-                                  const PhGpuColorTargetInfo &onto) {
+                                  const PhGpuColorTargetInfo &onto,
+                                  const Box *part) {
   return onto.texture && _impl->draw(commands, picture, *onto.texture,
-                                     onto.texture->sampleCount(), &onto);
+                                     onto.texture->sampleCount(), &onto, part);
 }
 
 bool PhVectorRenderer2d::Impl::draw(PhGpuCommandBuffer &commands,
                                     const Canvas &picture, PhGpuTexture &target,
                                     PhGpuSampleCount samples,
-                                    const PhGpuColorTargetInfo *over) {
+                                    const PhGpuColorTargetInfo *over,
+                                    const Box *part) {
+  const Box shown = part ? *part : Box{0, 0, picture.width(), picture.height()};
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
   const PhGpuTextureFormat format = formatOf(picture.terms());
   if (!server || !server->device() || !target.isValid() ||
       target.format() != format || picture.width() <= 0 ||
-      picture.height() <= 0 ||
-      target.width() != static_cast<uint32_t>(picture.width()) ||
-      target.height() != static_cast<uint32_t>(picture.height()))
+      picture.height() <= 0 || shown.empty() ||
+      target.width() != static_cast<uint32_t>(shown.width()) ||
+      target.height() != static_cast<uint32_t>(shown.height()))
     return false;
   PhGpuDevice &device = *server->device();
   while (!over && samples != PhGpuSampleCount::Count1 &&
@@ -1013,7 +1017,7 @@ bool PhVectorRenderer2d::Impl::draw(PhGpuCommandBuffer &commands,
   {
     Drawing drawing(all, device, commands, picture,
                     picture.corners().empty() ? nullptr : corners.get(), images,
-                    target, samples, over);
+                    target, samples, over, shown);
     drawn = drawing.run();
     cost.passes = drawing.passes();
   }

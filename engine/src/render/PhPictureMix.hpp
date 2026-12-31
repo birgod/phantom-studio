@@ -13,8 +13,8 @@
 class PhGpuCommandBuffer;
 
 // Pictures drawn on their own, put together: what a group of layers is drawn
-// with. All premultiplied, of one size and one format, each texel over the one
-// at the same place. RGBA16F ones hold linear light, others a signal.
+// with. All premultiplied and of one format. RGBA16F ones hold linear light,
+// others a signal.
 namespace PhPictureMix {
 
 using Blend = PhVectorCanvas2d::Blend;
@@ -79,6 +79,13 @@ struct Shine : Extent {
 };
 constexpr size_t kMostShines = 4;
 
+// Whole pixels from the first one of all there is to draw.
+struct Corner {
+  int x = 0, y = 0;
+};
+
+// Each texel is put over the one at the same place. A texture may hold only a
+// part of it all, and then says which: there is nothing outside of one.
 struct Mix {
   PhGpuTexture *picture = nullptr;
   float opacity = 1.0f;
@@ -89,10 +96,13 @@ struct Mix {
   std::span<const Wipe> wipes;   // the first kMostWipes of them
   std::span<const Shine> shines; // the first kMostShines of them
   Paint paint = Paint::None;
+  // Where the first texels are: of what is drawn into, and so of `under`, of
+  // the picture and of the matte. A Wipe's and a Shine's pixels are of it all.
+  Corner at, pictureAt, matteAt;
 };
 
-// Into the open pass, whose viewport is all of its target. False when it was
-// not drawn.
+// Into the open pass, whose viewport goes over all of its target. False when it
+// was not drawn.
 PH_API bool draw(PhGpuCommandBuffer &commands, const Mix &mix,
                  PhGpuTextureFormat format, PhGpuSampleCount samples);
 
@@ -114,6 +124,9 @@ PH_API Box spread(const Box &area, Size from, Size to, float x, float y);
 // is cleared to nothing then.
 PH_API bool blur(PhGpuCommandBuffer &commands, PhGpuTexture &source,
                  PhGpuTexture &target, float sigma, Box *area = nullptr);
+
+// How far around a thing a blur of `sigma` may show something of it.
+PH_API int blurReach(float sigma);
 
 constexpr size_t kMostMoments = 32;
 

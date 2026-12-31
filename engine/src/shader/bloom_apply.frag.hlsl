@@ -12,6 +12,8 @@ SamplerState lightSmp : register(s1, space2);
 cbuffer ApplyBlock : register(b0, space3)
 {
     float4 lightScale; // rgb: tint x intensity, w: 1 = signal in and out
+    int4 at;           // xy: from a pixel of the target to the picture's texel;
+                       // there is nothing outside of the picture
 };
 
 struct Input
@@ -22,7 +24,11 @@ struct Input
 
 float4 main(Input input) : SV_Target
 {
-    float4 source = sourceMap.SampleLevel(sourceSmp, input.uv, 0.0);
+    uint2 size;
+    sourceMap.GetDimensions(size.x, size.y);
+    const int2 texel = (int2)input.position.xy + at.xy;
+    const bool isIn = all(texel >= 0) && all(texel < (int2)size);
+    float4 source = isIn ? sourceMap.Load(int3(texel, 0)) : 0.0;
     float3 light = lightMap.SampleLevel(lightSmp, input.uv, 0.0).rgb * lightScale.rgb;
     // What no light reaches stays as it was, to the bit.
     if (max(light.r, max(light.g, light.b)) <= 1e-5)

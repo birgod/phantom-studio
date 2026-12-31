@@ -49,6 +49,15 @@ public:
     return false;
   }
 
+  // Around all that render2d would draw now, in the places `toPixels` takes the
+  // scene's to; empty where that is nothing. None: it does not say, and that is
+  // anywhere. By this what is drawn as one gets a picture no larger than it has
+  // to be, and what is outside of it is cut off.
+  virtual std::optional<PhRectf>
+  drawnWithin2d(const PhMatrix4f & /*toPixels*/) {
+    return std::nullopt;
+  }
+
   // Editor overlays (gizmo, warp handles, guides, ...) draw on top of the scene
   // after all canvases, with the scene world→clip projection. Never part of the
   // picture that leaves the machine -- that is render2d.

@@ -1418,3 +1418,11 @@ set_target_properties(PhSpriteBatch2dRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhSpriteBatch2dRenderTest PROPERTIES ${PH_GPU_TEST})
+add_executable(PhGroupPictureRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGroupPictureRenderTest.cpp)
+target_link_libraries(PhGroupPictureRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhGroupPictureRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhGroupPictureRenderTest PROPERTIES ${PH_GPU_TEST})

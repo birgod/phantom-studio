@@ -12,6 +12,8 @@ cbuffer BloomBlock : register(b0, space3)
 {
     float4 texel;  // xy: one source texel in uv, z: exposure, w: 1 = signal in
     float4 params; // x: threshold, y: knee, z: how much of the step below
+    float4 part;   // PH_BLOOM_BRIGHT: from the uv of the whole picture to that of
+                   // the part of it the source holds: xy times it, and zw more
 };
 
 struct Input
@@ -39,7 +41,11 @@ float brightest(float3 color)
 #if defined(PH_BLOOM_BRIGHT) || defined(PH_BLOOM_DOWN)
 float4 main(Input input) : SV_Target
 {
+#ifdef PH_BLOOM_BRIGHT
+    const float2 uv = input.uv * part.xy + part.zw;
+#else
     const float2 uv = input.uv;
+#endif
     float3 a = tap(uv, -2, -2), b = tap(uv, 0, -2), c = tap(uv, 2, -2);
     float3 d = tap(uv, -1, -1), e = tap(uv, 1, -1);
     float3 f = tap(uv, -2, 0), g = tap(uv, 0, 0), h = tap(uv, 2, 0);

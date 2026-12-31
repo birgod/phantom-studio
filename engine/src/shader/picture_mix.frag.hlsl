@@ -1,5 +1,6 @@
 // Puts a picture of layers over what is under it (PhPictureMix::draw), each of
-// its texels where it is. All premultiplied and of the target's size and terms.
+// its texels where it is. A texture may hold only a part of it all. All are
+// premultiplied and in the terms of the target.
 // PH_PICTURE_BLEND: worked out with what is under it, and written in its place.
 #include "blend2d.hlsli"
 
@@ -28,12 +29,23 @@ cbuffer MixBlock : register(b0, space3)
     // them; its direction as a wipe's, how soft it is, and how much darker it is
     // beside it; its colour, a signal.
     float4 shines[16];
+    int4 places; // from a pixel of the target to the texel of the picture (xy)
+                 // and of the matte (zw)
+    float4 at;   // xy: of the target's first pixel, in what wipes and shines
+                 // are measured in
 };
 
 static const int kMiddle = 1;
 static const int kIris = 2;
 static const int kClock = 3;
 static const float kTurn = 6.28318531;
+
+float4 texelOf(Texture2D from, int2 at)
+{
+    uint2 size;
+    from.GetDimensions(size.x, size.y);
+    return all(at >= 0) && all(at < (int2)size) ? from.Load(int3(at, 0)) : 0.0;
+}
 
 float3 straight(float4 color)
 {
@@ -139,8 +151,9 @@ struct Input
 
 float4 main(Input input) : SV_Target
 {
-    int3 at = int3(input.position.xy, 0);
-    float4 color = picture.Load(at);
+    const int2 texel = (int2)input.position.xy;
+    const float2 pixel = input.position.xy + at.xy;
+    float4 color = texelOf(picture, texel + places.xy);
     const int paint = (int)share.z;
     if (paint != 0)
     {
@@ -149,15 +162,15 @@ float4 main(Input input) : SV_Target
     }
     color *= share.x;
     if (how.x != 0)
-        color *= shareLeft(matte.Load(at));
+        color *= shareLeft(texelOf(matte, texel + places.zw));
     for (int i = 0; i < how.w; ++i)
-        color *= wiped(i, input.position.xy);
+        color *= wiped(i, pixel);
     const int lights = (int)share.y;
     if (lights > 0 && color.a > 0.0)
     {
         float3 signal = heldToSignal(straight(color), how.z != 0);
         for (int j = 0; j < lights; ++j)
-            signal = lit(j, input.position.xy, signal);
+            signal = lit(j, pixel, signal);
         // Past white there is only something where it holds light.
         if (how.z == 0)
             signal = saturate(signal);
@@ -167,7 +180,7 @@ float4 main(Input input) : SV_Target
     // What nothing lies on keeps its smooth edges.
     if (color.a <= 0.0 && max(color.r, max(color.g, color.b)) <= 0.0)
         discard;
-    float4 below = under.Load(at);
+    float4 below = under.Load(int3(texel, 0));
     float over = saturate(color.a), had = saturate(below.a);
     float3 both = blendedHeld(how.y, straight(color), straight(below),
                               how.z != 0) * (over * had);

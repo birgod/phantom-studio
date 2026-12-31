@@ -68,6 +68,7 @@ public:
   void upload2d(PhGpuUploads &uploads) override;
   bool drawPaths2d(PhVectorCanvas2d &canvas,
                    const PhMatrix4f &toPixels) override;
+  std::optional<PhRectf> drawnWithin2d(const PhMatrix4f &toPixels) override;
   bool draws2d() const override { return true; }
   void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho,
                 PhGpuTextureFormat colorFormat) override;

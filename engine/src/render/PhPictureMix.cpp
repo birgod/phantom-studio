@@ -45,6 +45,8 @@ struct MixBlock {
   float share[4];
   float wipes[PhPictureMix::kMostWipes * 4][4];
   float shines[PhPictureMix::kMostShines * 4][4];
+  int32_t places[4];
+  float at[4];
 };
 // Must match picture_blur.frag.hlsl's BlurBlock.
 struct BlurBlock {
@@ -329,6 +331,12 @@ bool PhPictureMix::draw(PhGpuCommandBuffer &commands, const Mix &mix,
       static_cast<int32_t>(writeAll(mix.wipes, kMostWipes, block.wipes));
   block.share[1] =
       static_cast<float>(writeAll(mix.shines, kMostShines, block.shines));
+  block.places[0] = mix.at.x - mix.pictureAt.x;
+  block.places[1] = mix.at.y - mix.pictureAt.y;
+  block.places[2] = mix.at.x - mix.matteAt.x;
+  block.places[3] = mix.at.y - mix.matteAt.y;
+  block.at[0] = static_cast<float>(mix.at.x);
+  block.at[1] = static_cast<float>(mix.at.y);
   commands.pushFragmentUniformData(0, bytesOf(block));
   commands.draw(3);
   return true;
@@ -392,6 +400,18 @@ bool PhPictureMix::blur(PhGpuCommandBuffer &commands, PhGpuTexture &source,
   if (!isSmaller)
     return blurStep(commands, *from, target, 1, sigma, seen);
   return step(1, sigma) && blurStep(commands, *from, target, 0, 0.0f, seen);
+}
+
+// As blur() goes about it: the steps to a smaller picture and back each take in
+// what is next to a pixel, in ever larger ones.
+int PhPictureMix::blurReach(float sigma) {
+  if (!std::isfinite(sigma) || sigma <= 0.0f)
+    return 0;
+  sigma = std::min(sigma, 1e5f);
+  float texel = 1.0f;
+  while (sigma > 4.0f * texel)
+    texel *= 2.0f;
+  return static_cast<int>(std::ceil(3.0f * sigma + 4.0f * texel)) + 2;
 }
 
 bool PhPictureMix::smear(PhGpuCommandBuffer &commands, PhGpuTexture &source,

@@ -103,6 +103,8 @@ public:
   void upload(PhGpuUploads &uploads, const PhShapeDraw2d &draw);
   // Whether that of `shape`, as it is now, was the last to be sent.
   bool has(const PhShape2d &shape) const;
+  // PhShape2d::bounds(), known of the last one that was sent.
+  PhRectf boundsOf(const PhShape2d &shape) const;
 
   // Drops this drawer's GPU objects (its geometry, the white texel).
   void release();

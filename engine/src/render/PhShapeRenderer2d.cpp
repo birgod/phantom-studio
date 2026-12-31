@@ -229,6 +229,7 @@ struct PhShapeRenderer2d::Impl {
   std::unique_ptr<PhGpuBuffer> indexBuffer;
   const PhShape2d *uploadedShape = nullptr;
   uint64_t uploadedRevision = 0;
+  PhRectf uploadedBounds;
   bool uploadedFlipH = false;
   bool uploadedFlipV = false;
   PhRectf uploadedSource{0.0f, 0.0f, 1.0f, 1.0f};
@@ -310,6 +311,7 @@ bool PhShapeRenderer2d::Impl::uploadShape(const PhShapeDraw2d &draw,
     return false;
   uploadedShape = &shape;
   uploadedRevision = shape.revision;
+  uploadedBounds = shape.bounds();
   uploadedFlipH = flipH;
   uploadedFlipV = flipV;
   uploadedSource = source;
@@ -442,6 +444,10 @@ void PhShapeRenderer2d::upload(PhGpuUploads &uploads,
 bool PhShapeRenderer2d::has(const PhShape2d &shape) const {
   return _impl->uploadedShape == &shape &&
          _impl->uploadedRevision == shape.revision;
+}
+
+PhRectf PhShapeRenderer2d::boundsOf(const PhShape2d &shape) const {
+  return has(shape) ? _impl->uploadedBounds : shape.bounds();
 }
 
 void PhShapeRenderer2d::release() {

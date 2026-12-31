@@ -1,5 +1,6 @@
 #pragma once
 
+#include "math/PhRect.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
@@ -47,6 +48,8 @@ public:
   }
   uint32_t indexCount() const { return static_cast<uint32_t>(indices.size()); }
   bool empty() const { return indices.empty(); }
+  // Around all of its vertices.
+  PhRectf bounds() const;
 
   // Unit quad (0,0)-(1,1), PosUV. Base V inverted (SDL3 GPU V=0 at bottom);
   // flipV restores the natural orientation.

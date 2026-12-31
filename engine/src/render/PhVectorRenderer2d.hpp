@@ -2,6 +2,7 @@
 
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhVectorCanvas2d.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -9,7 +10,6 @@
 class PhGpuCommandBuffer;
 class PhImage;
 struct PhGpuColorTargetInfo;
-class PhVectorCanvas2d;
 
 /**
  * @brief Draws a picture of paths (PhVectorCanvas2d) into a texture
@@ -44,8 +44,10 @@ public:
   // of the picture's size and terms, drawn on with as many samples as it has.
   // Blends of layers see only what is in the picture. False when nothing was
   // done, and the pass was not begun.
+  // With a `part` of the picture it is a texture of that size, for that alone.
   bool drawOver(PhGpuCommandBuffer &commands, const PhVectorCanvas2d &picture,
-                const PhGpuColorTargetInfo &onto);
+                const PhGpuColorTargetInfo &onto,
+                const PhVectorCanvas2d::Box *part = nullptr);
 
   // The picture read back from the GPU (RGBA8, straight), which waits for it.
   // Null when it was not drawn, as one in Terms::LinearLight is not. Under the

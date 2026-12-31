@@ -42,10 +42,11 @@ public:
   // Whether it would change anything.
   bool glows() const;
   // Puts `canvas` with its glow into `target`, both premultiplied and of one
-  // size and format. Opens render passes, so call it outside one. `area` as in
+  // format. Opens render passes, so call it outside one. `area` and `at` as in
   // PhBloom::apply.
   bool render(PhGpuCommandBuffer &cb, PhGpuTexture &canvas,
-              PhGpuTexture &target, PhPictureMix::Box *area = nullptr);
+              PhGpuTexture &target, PhPictureMix::Box *area = nullptr,
+              PhPictureMix::Corner at = {});
 
 protected:
   void onStop() override;
