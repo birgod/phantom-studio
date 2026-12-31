@@ -22,14 +22,22 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 LOST = "not acquired by Runner"
 # Attempts in all, the first included.
 MAX_ATTEMPTS = 4
 
 
-def gh(*args: str) -> str:
-    result = subprocess.run(["gh", *args], capture_output=True, text=True)
+def gh(*args: str, attempts: int = 1) -> str:
+    """GitHub answers a request in some hundreds with a 5xx: what may be asked
+    twice gets more attempts."""
+    for attempt in range(1, attempts + 1):
+        result = subprocess.run(["gh", *args], capture_output=True, text=True)
+        if result.returncode == 0:
+            break
+        if attempt < attempts:
+            time.sleep(5 * attempt)
     if result.returncode != 0:
         sys.stderr.write(result.stderr)
         result.check_returncode()
@@ -37,11 +45,12 @@ def gh(*args: str) -> str:
 
 
 def api(path: str, *args: str):
-    return json.loads(gh("api", f"repos/{os.environ['GH_REPO']}/{path}", *args))
+    return json.loads(gh("api", f"repos/{os.environ['GH_REPO']}/{path}", *args, attempts=4))
 
 
 def failed_jobs(run: int, attempt: int) -> list[dict]:
-    pages = api(f"actions/runs/{run}/attempts/{attempt}/jobs?per_page=100",
+    # A nightly has some 180 jobs: asked for 100 at once, GitHub gives up (502).
+    pages = api(f"actions/runs/{run}/attempts/{attempt}/jobs?per_page=30",
                 "--paginate", "--slurp")
     return [
         job
