@@ -134,12 +134,14 @@ float4 main(Input input) : SV_Target
     const int count = clamp((int)ceil(pixels), 1, PH_MOST_STEPS);
     float2 at = placeOf(view, dir);
     float clear = closest; // the last that nothing hides
-    bool isBehind = false;
+    // Whether the one before was hidden. Not a bool: Mesa's compiler for Intel
+    // (26.3) then takes none to be hidden, and nothing is moved to its place.
+    int behind = 0;
     for (int i = 0; i <= count; ++i)
     {
         const float near = closest * (1.0 - (float)i / (float)count);
         const bool hidden = beyond(view, dir + off * near, near) >= 0.0;
-        if (hidden && !isBehind)
+        if (hidden && behind == 0)
         {
             float hit = near;
             float open = clear;
@@ -167,7 +169,7 @@ float4 main(Input input) : SV_Target
             at = clamp(edge + way * (min(wide, 1.0) / max(pixels, 1e-6)), 0.5,
                        view.size - 0.5);
         }
-        isBehind = hidden;
+        behind = hidden ? 1 : 0;
         clear = near;
     }
     float width, height;
