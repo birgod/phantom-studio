@@ -169,7 +169,9 @@ jobs:
         if: ${{ !inputs.deps-only }}
         run: |
           ccache --zero-stats
-          cmake --build build -j ${{ matrix.jobs }}
+          # Without precompiled headers, on past an error: one run tells of
+          # every include that is missing.
+          cmake --build build -j ${{ matrix.jobs }} ${{ !inputs.precompile-headers && '-- -k' || '' }}
           ccache --show-stats
       - name: Save ccache
         if: ${{ always() && !inputs.deps-only && inputs.save-ccache }}
