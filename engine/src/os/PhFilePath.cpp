@@ -368,7 +368,11 @@ std::filesystem::path PhFilePath::defaultCacheRoot() {
 
 std::filesystem::path PhFilePath::defaultExeRoot() {
   const char *basePath = SDL_GetBasePath();
-  if (basePath && *basePath)
-    return fromUtf8(basePath);
+  if (basePath && *basePath) {
+    // SDL ends it with a separator, after which a path has no filename and is
+    // its own folder's parent.
+    std::filesystem::path root = fromUtf8(basePath);
+    return root.has_filename() ? root : root.parent_path();
+  }
   return std::filesystem::current_path();
 }

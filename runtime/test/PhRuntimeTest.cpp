@@ -203,6 +203,12 @@ protected:
 
 } // namespace
 
+// What an application of macOS finds its other parts by is the name of this
+// folder (PhProjectExport's copyRuntime).
+TEST(PhExeRoot, IsNamedAsAFolderIs) {
+  EXPECT_TRUE(PhFilePath::exeRoot().has_filename());
+}
+
 TEST_F(PhRuntimeTest, RunsTheLaunchScenesUntilToldToStop) {
   makeProject(true);
   PhProcess process;
