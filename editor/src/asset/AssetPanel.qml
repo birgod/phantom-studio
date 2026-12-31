@@ -834,6 +834,25 @@ Rectangle {
                 }
 
                 property int renamingRow: -1
+                // The view hands the keyboard to its current item whenever the
+                // list is read anew, as it is right after an item was made: that
+                // would take it from the name's editor and end the renaming. So
+                // none is current meanwhile.
+                property int renamedRow: -1
+                onRenamingRowChanged: {
+                    if (renamingRow >= 0) {
+                        renamedRow = renamingRow
+                        currentIndex = -1
+                    } else {
+                        // Once the editor is gone, or it would be told that it
+                        // lost the keyboard, and commit what Escape dropped.
+                        Qt.callLater(standOnRenamed)
+                    }
+                }
+                function standOnRenamed() {
+                    if (renamingRow < 0 && currentIndex < 0)
+                        currentIndex = Math.min(renamedRow, count - 1)
+                }
                 // renameItem() resets the model, which steals focus from the
                 // edit field and re-fires onEditingFinished — guard against the
                 // re-entrant commit (a nested model reset crashes the view).

@@ -8,6 +8,7 @@
 #include <asset/PhAssetServer.hpp>
 
 #include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -148,6 +149,67 @@ TEST_F(PhAssetPanelTest, AnItemIsRenamedInPlace) {
   type("Act");
   QTest::keyClick(&window, Qt::Key_Return);
   EXPECT_TRUE(QTest::qWaitFor([&] { return model.hasPath(root + "/Act"); }));
+}
+
+// What is made is named right away, also after another was clicked: the grid
+// has the keyboard then.
+TEST_F(PhAssetPanelTest, WhatIsNewIsNamedAtOnce) {
+  const QString root = model.currentPath();
+  const auto editing = [&](const QString &name) {
+    // For good, and not for a moment.
+    QTest::qWait(100);
+    const QQuickItem *item = window.activeFocusItem();
+    return item && item->property("cursorPosition").isValid() &&
+           item->property("text").toString() == name;
+  };
+  const auto click = [&](const QString &name) {
+    QList<QQuickItem *> items{panel.get()};
+    while (!items.isEmpty()) {
+      QQuickItem *each = items.takeFirst();
+      items << each->childItems();
+      if (each->isVisible() && each->property("text").toString() == name) {
+        QTest::mouseClick(
+            &window, Qt::LeftButton, {},
+            each->mapToScene({each->width() / 2, each->height() / 2})
+                .toPoint());
+        return true;
+      }
+    }
+    return false;
+  };
+  QString made;
+  QObject::connect(&model, &PhAssetBrowserModel::createdItem, &window,
+                   [&](const QString &path, int) { made = path; });
+  const auto make = [&](bool isFolder) {
+    if (isFolder)
+      model.createFolderInteractive(root);
+    else
+      model.createAssetInteractive("GraphResource", root);
+    // As once the project's folder is seen to have changed.
+    model.refresh();
+  };
+  for (const double zoom : {1.0, 0.0}) {
+    SCOPED_TRACE(zoom);
+    model.setViewZoom(zoom);
+    QTest::qWait(50);
+    // The tree is closed until something in it is shown.
+    if (zoom > 0.5)
+      ASSERT_TRUE(click("Show"));
+    make(true);
+    EXPECT_TRUE(editing("New Folder"));
+    const QString named = zoom > 0.5 ? "Act" : "Bar";
+    type(named);
+    QTest::keyClick(&window, Qt::Key_Return);
+    EXPECT_TRUE(
+        QTest::qWaitFor([&] { return model.hasPath(root + "/" + named); }));
+    ASSERT_TRUE(click("Show"));
+    make(false);
+    EXPECT_TRUE(editing(QFileInfo(made).completeBaseName()));
+    type("x");
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QTest::qWait(100);
+    EXPECT_TRUE(model.hasPath(made)) << "Escape leaves the name";
+  }
 }
 
 // A narrow one, as on a screen that is enlarged, ends where the panel does.
