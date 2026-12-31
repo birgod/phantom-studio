@@ -29,3 +29,11 @@ set_target_properties(PhGpuBench PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
+
+# What the editor's views of composites and 2D scenes cost; run by hand.
+add_executable(Ph2dBench ${CMAKE_CURRENT_SOURCE_DIR}/Ph2dBench.cpp)
+target_link_libraries(Ph2dBench PRIVATE PhEngine)
+set_target_properties(Ph2dBench PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)

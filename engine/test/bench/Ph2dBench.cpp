@@ -1,0 +1,372 @@
+// How long the editor's views of a composite and of a 2D scene take to draw,
+// by what is in them and by how many pixels the screen has. Not a test: run it
+// by hand before and after a change, with nothing else on the GPU. An argument
+// keeps only the cases whose name contains it.
+//
+// Of each case the middle of its frames: what the scene's thread is held for,
+// and how long it is until the GPU has finished too. And what that thread is
+// held for by the first of them.
+#include "PhEngine.hpp"
+#include "core/PhImage.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "resource/texture/PhImageTextureResource.hpp"
+#include "scene/2d/PhNode2d.hpp"
+#include "scene/2d/PhScene2d.hpp"
+#include "scene/2d/PhScene2dRenderer.hpp"
+#include "scene/2d/components/PhSpriteComponent2d.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/PhSceneCompositeRenderer.hpp"
+#include "scene/composite/components/PhBlurLayerComponent.hpp"
+#include "scene/composite/components/PhCanvasLayerComponent.hpp"
+#include "scene/composite/components/PhGlowLayerComponent.hpp"
+#include "scene/composite/components/PhGroupLayerComponent.hpp"
+#include "scene/composite/components/PhMotionBlurLayerComponent.hpp"
+#include "scene/composite/components/PhShapeLayerComponent.hpp"
+#include "scene/composite/components/PhSpriteLayerComponent.hpp"
+#include "scene/composite/components/PhTextLayerComponent.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <format>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+
+std::string filter;
+
+bool wanted(const std::string &name) {
+  return filter.empty() || name.find(filter) != std::string::npos;
+}
+
+using Clock = std::chrono::steady_clock;
+
+double since(Clock::time_point start) {
+  return std::chrono::duration<double, std::milli>(Clock::now() - start)
+      .count();
+}
+
+double middle(std::vector<double> &times) {
+  std::ranges::sort(times);
+  return times[times.size() / 2];
+}
+
+// `frame` draws one, given its number.
+void bench(PhGpuDevice &device, const std::string &name,
+           const std::function<void(int)> &frame) {
+  constexpr int kWarm = 5, kFrames = 40;
+  std::vector<double> held, whole;
+  double first = 0.0;
+  for (int i = 0; i < kWarm + kFrames; ++i) {
+    const auto start = Clock::now();
+    frame(i);
+    const double thread = since(start);
+    if (i == 0)
+      first = thread;
+    device.acquireCommandBuffer()->submit(/*waitForIdle=*/true);
+    if (i < kWarm)
+      continue;
+    held.push_back(thread);
+    whole.push_back(since(start));
+  }
+  std::printf("%-44s thread %7.3f ms  whole %7.3f ms  first %8.3f ms\n",
+              name.c_str(), middle(held), middle(whole), first);
+  std::fflush(stdout);
+}
+
+// A view of 1104 x 666 on screens of these scales, and one that fills a 4K one.
+struct View {
+  const char *name;
+  int width, height;
+  float ratio;
+};
+constexpr View kViews[] = {{"100 %", 1104, 666, 1.0f},
+                           {"150 %", 1656, 999, 1.5f},
+                           {"200 %", 2208, 1332, 2.0f},
+                           {"4K, 200 %", 3840, 2160, 2.0f}};
+
+// As a view that shares its textures with the editor.
+std::unique_ptr<PhGpuTexture> sharedOf(PhGpuDevice &device, const View &view) {
+  auto texture = device.newTexture();
+  texture->setFormat(PhGpuTextureFormat::RGBA8);
+  texture->setSize(view.width, view.height);
+  texture->setUsage(PhGpuTextureUsage::Sampler);
+  return texture->create() ? std::move(texture) : nullptr;
+}
+
+std::shared_ptr<PhImageTextureResource> picture(int size) {
+  auto image = std::make_shared<PhImage>(size, size, PhPixelFormat::RGBA8);
+  for (int y = 0; y < size; ++y)
+    for (int x = 0; x < size; ++x)
+      image->setPixel(x, y,
+                      PhColor(float(x) / float(size), float(y) / float(size),
+                              0.5f, (x + y) % 64 < 48 ? 1.0f : 0.3f));
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->pushImage(std::move(image));
+  texture->update();
+  return texture;
+}
+
+// Layers of one kind spread over a canvas in full HD.
+struct Composite {
+  PhSceneComposite scene;
+  PhLayer *canvas = nullptr;
+  std::vector<PhLayer *> layers;
+  double now = 1.0;
+
+  Composite() {
+    canvas = scene.rootLayer()->createChild("Canvas");
+    canvas->setSize({1920.0f, 1080.0f});
+    canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
+  }
+
+  PhVector2f placeOf(size_t i, int frame) const {
+    const float t = float(i) * 2.399963f + float(frame) * 0.02f;
+    return {std::cos(t) * 700.0f, std::sin(t * 1.3f) * 380.0f};
+  }
+
+  PhLayer *add(PhLayer *parent, const PhVector2f &size) {
+    auto *layer = parent->createChild("Layer");
+    layer->setSize(size);
+    return layer;
+  }
+  PhLayer *add(const PhVector2f &size) {
+    layers.push_back(add(canvas, size));
+    layers.back()->setPosition(placeOf(layers.size(), 0));
+    return layers.back();
+  }
+};
+
+std::shared_ptr<PhShapeLayerComponent> shapeOf(int i) {
+  auto shape = std::make_shared<PhShapeLayerComponent>();
+  using Kind = PhShapeLayerComponent::Kind;
+  constexpr Kind kKinds[] = {Kind::Rectangle, Kind::Ellipse, Kind::Star};
+  shape->setKind(kKinds[i % 3]);
+  shape->setFill(i % 2 ? PhShapeLayerComponent::Fill::Linear
+                       : PhShapeLayerComponent::Fill::Solid);
+  shape->setFillColor(PhColor(0.2f + float(i % 7) * 0.1f, 0.5f, 0.8f, 0.9f));
+  shape->setLineWidth(4.0f);
+  return shape;
+}
+
+// What a frame changes before it is drawn.
+enum class Change { Nothing, Places, Contents };
+
+void benchComposite(PhGpuDevice &device, const std::string &name,
+                    std::span<const View> views, Change change,
+                    const std::function<void(Composite &)> &fill,
+                    const std::function<void(Composite &, int)> &edit = {}) {
+  std::unique_ptr<Composite> made;
+  for (const View &view : views) {
+    const std::string whole = std::format("{}, {}", name, view.name);
+    if (!wanted(whole))
+      continue;
+    if (!made) {
+      made = std::make_unique<Composite>();
+      fill(*made);
+      made->scene.start(); // or nothing moves
+    }
+    Composite &of = *made;
+    of.scene.setViewportSize(static_cast<int>(float(view.width) / view.ratio),
+                             static_cast<int>(float(view.height) / view.ratio));
+    of.scene.fitView();
+    const auto shared = sharedOf(device, view);
+    PhSceneCompositeRenderer renderer;
+    renderer.setSize(view.width, view.height, view.ratio);
+    renderer.setSharedTarget(shared.get());
+    std::vector<PhLayer *> selected;
+    if (!of.layers.empty())
+      selected.push_back(of.layers.front());
+    of.scene.beginRenderEpoch();
+    bench(device, whole, [&](int frame) {
+      if (change != Change::Nothing)
+        of.scene.beginRenderEpoch();
+      if (change == Change::Places)
+        for (size_t i = 0; i < of.layers.size(); ++i)
+          of.layers[i]->setPosition(of.placeOf(i, frame));
+      if (change == Change::Contents)
+        edit(of, frame);
+      of.scene.advanceContent(of.now += 1.0 / of.scene.resolvedFps());
+      if (!renderer.render(of.scene, selected))
+        std::printf("not drawn\n");
+    });
+  }
+}
+
+void benchComposites(PhGpuDevice &device) {
+  const std::span<const View> all(kViews);
+  const std::span<const View> one = all.first(1);
+  const auto image = picture(512);
+
+  const auto shapes = [](int count) {
+    return [count](Composite &of) {
+      for (int i = 0; i < count; ++i)
+        of.add({160.0f, 160.0f})->addComponent(shapeOf(i));
+    };
+  };
+  const auto sprites = [&image](int count) {
+    return [count, image](Composite &of) {
+      for (int i = 0; i < count; ++i) {
+        auto sprite = std::make_shared<PhSpriteLayerComponent>();
+        sprite->setTexture(PhRef<PhTextureResource>(image));
+        of.add({300.0f, 300.0f})->addComponent(std::move(sprite));
+      }
+    };
+  };
+  const auto texts = [](int count) {
+    return [count](Composite &of) {
+      for (int i = 0; i < count; ++i) {
+        auto text = std::make_shared<PhTextLayerComponent>();
+        text->setText(std::format("Moving titles {}", i));
+        text->setFontSize(48);
+        of.add({500.0f, 80.0f})->addComponent(std::move(text));
+      }
+    };
+  };
+  // A layer with something on it that is drawn on its own first.
+  const auto finished = [](int count, auto make) {
+    return [count, make](Composite &of) {
+      for (int i = 0; i < count; ++i) {
+        auto *layer = of.add({400.0f, 300.0f});
+        layer->addComponent(shapeOf(i));
+        layer->addComponent(make());
+      }
+    };
+  };
+
+  benchComposite(device, "still, 100 shapes", all, Change::Nothing,
+                 shapes(100));
+  for (const int count : {100, 500, 2000})
+    benchComposite(device, std::format("{} shapes move", count),
+                   count == 500 ? all : one, Change::Places, shapes(count));
+  benchComposite(
+      device, "100 shapes change", one, Change::Contents, shapes(100),
+      [](Composite &of, int frame) {
+        for (PhLayer *layer : of.layers)
+          layer->getComponent<PhShapeLayerComponent>()->setCornerRadius(
+              float(frame % 40));
+      });
+  for (const int count : {100, 500, 2000})
+    benchComposite(device, std::format("{} images move", count), one,
+                   Change::Places, sprites(count));
+  for (const int count : {20, 100})
+    benchComposite(device, std::format("{} texts move", count), one,
+                   Change::Places, texts(count));
+  benchComposite(device, "20 texts change", one, Change::Contents, texts(20),
+                 [](Composite &of, int frame) {
+                   for (PhLayer *layer : of.layers)
+                     layer->getComponent<PhTextLayerComponent>()->setText(
+                         std::format("Counting up {}", frame));
+                 });
+  for (const int count : {10, 50}) {
+    benchComposite(device, std::format("{} groups move", count), one,
+                   Change::Places, [count](Composite &of) {
+                     for (int i = 0; i < count; ++i) {
+                       auto *group = of.add({400.0f, 300.0f});
+                       auto blend = std::make_shared<PhGroupLayerComponent>();
+                       blend->setBlendMode(
+                           PhGroupLayerComponent::BlendMode::Multiply);
+                       group->addComponent(std::move(blend));
+                       for (int k = 0; k < 3; ++k) {
+                         auto *child = of.add(group, {160.0f, 160.0f});
+                         child->setPosition({float(k - 1) * 100.0f, 0.0f});
+                         child->addComponent(shapeOf(i + k));
+                       }
+                     }
+                   });
+    benchComposite(device, std::format("{} blurs move", count), one,
+                   Change::Places, finished(count, [] {
+                     auto blur = std::make_shared<PhBlurLayerComponent>();
+                     blur->setRadius(20.0f);
+                     return blur;
+                   }));
+    benchComposite(device, std::format("{} glows move", count), one,
+                   Change::Places, finished(count, [] {
+                     return std::make_shared<PhGlowLayerComponent>();
+                   }));
+    benchComposite(device, std::format("{} motion blurs move", count), one,
+                   Change::Places, finished(count, [] {
+                     return std::make_shared<PhMotionBlurLayerComponent>();
+                   }));
+  }
+}
+
+// With `plays`, each a sheet that shows another of its pictures every frame.
+void bench2d(PhGpuDevice &device, int count, bool plays = false) {
+  std::unique_ptr<PhScene2d> scene;
+  std::vector<PhNode2d *> nodes;
+  std::vector<PhSpriteComponent2d *> sprites;
+  const auto image = picture(256);
+  for (const View &view : kViews) {
+    const std::string name = std::format(
+        "2D, {} {} move, {}", count, plays ? "sheets" : "sprites", view.name);
+    if (!wanted(name) || ((count != 500 || plays) && &view != kViews))
+      continue;
+    const auto placeOf = [&](size_t i, int frame) {
+      const float t = float(i) * 2.399963f + float(frame) * 0.02f;
+      return PhVector2f(std::cos(t) * 6.0f, std::sin(t * 1.3f) * 3.5f);
+    };
+    if (!scene) {
+      scene = std::make_unique<PhScene2d>();
+      for (int i = 0; i < count; ++i) {
+        nodes.push_back(scene->createNode("Thing"));
+        auto sprite = std::make_shared<PhSpriteComponent2d>();
+        sprite->setTexture(PhRef<PhTextureResource>(image));
+        if (plays) {
+          sprite->setColumns(4);
+          sprite->setRows(4);
+        }
+        sprites.push_back(sprite.get());
+        nodes.back()->addComponent(std::move(sprite));
+      }
+    }
+    const auto shared = sharedOf(device, view);
+    PhScene2dRenderer renderer;
+    renderer.setSize(view.width, view.height, view.ratio);
+    renderer.setSharedTarget(shared.get());
+    scene->setViewCenter({0.0f, 0.0f});
+    scene->setViewScale(float(view.height) / view.ratio / 10.0f);
+    PhNode2d *const selected[] = {nodes.front()};
+    bench(device, name, [&](int frame) {
+      scene->beginRenderEpoch();
+      for (size_t i = 0; i < nodes.size(); ++i)
+        nodes[i]->setPosition(placeOf(i, frame));
+      if (plays)
+        for (PhSpriteComponent2d *sprite : sprites)
+          sprite->setFrame(frame % 16);
+      scene->updateContent();
+      if (!renderer.renderEditor(*scene, selected))
+        std::printf("not drawn\n");
+    });
+  }
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+  if (argc > 1)
+    filter = argv[1];
+  PhEngine &engine = PhEngine::instance();
+  if (!engine.initialize()) {
+    std::fprintf(stderr, "The engine did not start.\n");
+    return 1;
+  }
+  if (PhGpuDevice *device = engine.getSubsystem<PhGpuServer>().device()) {
+    std::printf("%s (%s)\n", device->deviceName().c_str(),
+                device->driverName().c_str());
+    benchComposites(*device);
+    for (const int count : {100, 500, 2000})
+      bench2d(*device, count);
+    bench2d(*device, 100, /*plays=*/true);
+  }
+  engine.finalize();
+  return 0;
+}
