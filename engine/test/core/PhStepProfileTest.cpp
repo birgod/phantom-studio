@@ -2,11 +2,14 @@
 #include <core/PhObject.hpp>
 #include <core/PhStepProfile.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -140,6 +143,122 @@ TEST(PhStepProfileTest, AnotherObjectInTheSamePlaceIsAnotherObject) {
   ASSERT_EQ(slow.size(), 2u);
   EXPECT_EQ(slow[0].heaviest.at(0).name, "Second");
   EXPECT_EQ(slow[1].heaviest.at(0).name, "First");
+}
+
+// What worked in the step before is expected again, in turn: it need not come.
+TEST(PhStepProfileTest, WhoWorksMayChangeFromStepToStep) {
+  const PhStepProfile::Watch watch;
+  PhStepProfile profile;
+  std::vector<std::unique_ptr<PhNode>> nodes;
+  for (int i = 0; i < 20; ++i) {
+    nodes.push_back(std::make_unique<PhNode>());
+    nodes.back()->setName(std::to_string(i));
+  }
+  const auto heaviestOf = [&](const std::vector<int> &working, int heavy) {
+    {
+      PhStepProfile::Step step(profile, 0.001);
+      for (const PhStepWork kind : {PhStepWork::Update, PhStepWork::Content})
+        for (const int i : working) {
+          PhStepProfile::Work one(*nodes[i], kind);
+          if (i == heavy)
+            work(2);
+        }
+    }
+    const auto slow = profile.slowSteps();
+    EXPECT_EQ(slow.at(0).heaviest.size(), std::min<size_t>(8, working.size()));
+    const PhStepCost &cost = slow.at(0).heaviest.at(0);
+    EXPECT_EQ(cost.id, nodes[heavy]->id());
+    EXPECT_GE(cost.ms(PhStepWork::Update), 2.0f);
+    EXPECT_GE(cost.ms(PhStepWork::Content), 2.0f);
+    return cost.name;
+  };
+  std::vector<int> all(nodes.size());
+  std::iota(all.begin(), all.end(), 0);
+  EXPECT_EQ(heaviestOf(all, 3), "3");
+  EXPECT_EQ(heaviestOf(all, 19), "19");
+  EXPECT_EQ(heaviestOf({5, 4, 3}, 4), "4");
+  EXPECT_EQ(heaviestOf({4, 7, 3, 5, 12}, 12), "12");
+  EXPECT_EQ(heaviestOf({12}, 12), "12");
+  // An id it is given later is what it is told of by.
+  nodes[7]->setId("another");
+  nodes[7]->setName("Seven");
+  EXPECT_EQ(heaviestOf(all, 7), "Seven");
+  // Some do nothing for a while, and are back.
+  const auto until =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(1200);
+  while (std::chrono::steady_clock::now() < until)
+    heaviestOf({2, 9, 18}, 9);
+  EXPECT_EQ(profile.costs().size(), 3u);
+  EXPECT_EQ(profile.costs().at(0).name, "9");
+  EXPECT_EQ(heaviestOf(all, 0), "0");
+  EXPECT_EQ(heaviestOf(all, 18), "18");
+}
+
+TEST(PhStepProfileTest, AStepMayBeLetGoOfOrStandAlone) {
+  const PhStepProfile::Watch watch;
+  PhStepProfile profile;
+  PhNode node;
+  const auto step = [&](auto &&say) {
+    PhStepProfile::Step step(profile, 1.0);
+    {
+      PhStepProfile::Work working(node, PhStepWork::Update);
+      work(2);
+    }
+    say(step);
+    PhStepProfile::Work working(node, PhStepWork::Content);
+    work(2);
+  };
+  step([](PhStepProfile::Step &) {});
+  step([](PhStepProfile::Step &one) { one.forget(); });
+  EXPECT_EQ(profile.steps().size(), 1u);
+  EXPECT_EQ(profile.slowSteps().size(), 1u);
+  EXPECT_TRUE(profile.costs().empty()) << "half a second is not over";
+  step([](PhStepProfile::Step &one) { one.isAlone(); });
+  const auto steps = profile.steps();
+  ASSERT_EQ(steps.size(), 2u);
+  EXPECT_EQ(steps[1].number, steps[0].number + 1);
+  EXPECT_FALSE(steps[0].isAlone);
+  EXPECT_TRUE(steps[1].isAlone);
+  // Told at once, and of this one alone.
+  const auto costs = profile.costs();
+  ASSERT_EQ(costs.size(), 1u);
+  EXPECT_NEAR(costs[0].totalMs(), costs[0].longestMs, 1e-3f);
+  EXPECT_NEAR(costs[0].totalMs(), steps[1].stepMs, 0.5f);
+}
+
+TEST(PhStepProfileTest, WhatIsDoneBeforeAStepIsCountedWithIt) {
+  const PhStepProfile::Watch watch;
+  PhStepProfile profile;
+  PhNode node;
+  const auto update = [&] {
+    PhStepProfile::Before before(profile);
+    PhStepProfile::Part part(PhStepPart::Update);
+    PhStepProfile::Work working(node, PhStepWork::Update);
+    work(4);
+  };
+  update();
+  EXPECT_TRUE(profile.steps().empty());
+  for (int i = 0; i < 2; ++i) {
+    PhStepProfile::Step step(profile, 1.0);
+    PhStepProfile::Work working(node, PhStepWork::Drawing);
+    work(2);
+  }
+  {
+    PhStepProfile::Step step(profile, 1.0);
+    update(); // it is within one: nothing but a part of that
+  }
+  const auto steps = profile.steps();
+  ASSERT_EQ(steps.size(), 3u);
+  EXPECT_EQ(steps[0].number, 1u);
+  EXPECT_GE(steps[0].ms(PhStepPart::Update), 4.0f);
+  EXPECT_GE(steps[0].stepMs, 6.0f);
+  EXPECT_EQ(steps[1].ms(PhStepPart::Update), 0.0f);
+  EXPECT_GE(steps[2].ms(PhStepPart::Update), 4.0f);
+  const auto slow = profile.slowSteps();
+  ASSERT_EQ(slow.size(), 3u);
+  EXPECT_GE(slow[2].heaviest.at(0).ms(PhStepWork::Update), 4.0f);
+  EXPECT_GE(slow[2].heaviest.at(0).ms(PhStepWork::Drawing), 2.0f);
+  EXPECT_EQ(slow[1].heaviest.at(0).ms(PhStepWork::Update), 0.0f);
 }
 
 TEST(PhStepProfileTest, TheGpusTimeFindsItsStepWheneverItComes) {

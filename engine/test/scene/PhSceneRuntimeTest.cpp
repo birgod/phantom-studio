@@ -599,6 +599,26 @@ TEST(PhSceneRuntimeTest, AProfileSaysWhatTheStepsWereSpentOn) {
   ASSERT_FALSE(slow[0].heaviest.empty());
   EXPECT_EQ(slow[0].heaviest[0].id, heavy->id());
   EXPECT_GE(slow[0].heaviest[0].ms(PhStepWork::Update), 20.0f);
+
+  // While it is paused what led to that stays, and only a frame it is taken on
+  // by is told of.
+  runtime.pause();
+  for (int i = 0; i < 5; ++i)
+    runtime.update();
+  EXPECT_EQ(runtime.profile().steps().back().number, steps.back().number);
+  runtime.stepOnce();
+  for (int i = 0; i < 5; ++i)
+    runtime.update();
+  const auto stepped = runtime.profile().steps(steps.back().number);
+  ASSERT_EQ(stepped.size(), 1u);
+  EXPECT_TRUE(stepped[0].isAlone);
+  runtime.resume();
+  runtime.update();
+  runtime.update();
+  const auto resumed = runtime.profile().steps(stepped[0].number);
+  ASSERT_GE(resumed.size(), 1u);
+  EXPECT_FALSE(resumed.back().isAlone);
+  EXPECT_GE(resumed.back().ms(PhStepPart::Update), 20.0f);
 }
 
 // A clock the runtime cannot be told about says when, one step for each time:

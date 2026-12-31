@@ -187,6 +187,44 @@ TEST_F(PhPerformanceTest, ASlowFrameIsKeptAndCanBeLookedAt) {
   EXPECT_GT(model.steps().back().number, kept);
 }
 
+TEST_F(PhPerformanceTest, APausedSceneLeavesWhatLedToIt) {
+  const std::string sceneId = play("Stage");
+  heavy[0]->ms = 3;
+  model.setSceneId(sceneId);
+  model.setActive(true);
+  QTest::qWait(900);
+  EXPECT_FALSE(model.summary().value("held").toBool());
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  scenes->pauseScene(sceneId);
+  QTest::qWait(400);
+  const auto kept = model.steps().back().number;
+  const QString step = model.summary().value("step").toString();
+  EXPECT_TRUE(model.summary().value("held").toBool());
+  EXPECT_FALSE(model.paused()) << "goes on by itself";
+  scenes->findRuntimeForSceneId(sceneId)->runTaskSync([](PhScene &scene) {
+    scene.setName("Edited"); // is drawn again for it
+  });
+  QTest::qWait(500);
+  EXPECT_EQ(model.steps().back().number, kept);
+  EXPECT_EQ(model.summary().value("step").toString(), step);
+
+  // Taken on by one frame: that one, and what its objects took.
+  heavy[1]->oneOffMs = 40;
+  scenes->stepScene(sceneId);
+  QTest::qWait(500);
+  EXPECT_EQ(model.steps().back().number, kept + 1);
+  EXPECT_TRUE(model.summary().value("alone").toBool());
+  EXPECT_GE(model.summary().value("step").toDouble(), 40.0);
+  EXPECT_EQ(of(model.costs(), 0, "name").toString(), "Door, left");
+  EXPECT_GE(of(model.costs(), 0, "update").toDouble(), 40.0);
+
+  scenes->resumeScene(sceneId);
+  QTest::qWait(500);
+  EXPECT_GT(model.steps().back().number, kept + 5);
+  EXPECT_FALSE(model.summary().value("held").toBool());
+  EXPECT_FALSE(model.summary().value("alone").toBool());
+}
+
 TEST_F(PhPerformanceTest, EveryFrameIsALineOfItsOwn) {
   model.setSceneId(play("Stage"));
   model.setActive(true);

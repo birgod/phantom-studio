@@ -2,6 +2,7 @@
 
 #include "core/PhHostClock.hpp"
 #include "core/PhObject.hpp"
+#include "core/PhObjectRegistry.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -47,36 +48,36 @@ float toMs(int64_t ns) {
   return static_cast<float>(static_cast<double>(ns) * kMs);
 }
 
-template <typename T, typename Heavier>
-void keepHeaviest(std::vector<T> &of, size_t count, Heavier heavier) {
-  const size_t kept = std::min(count, of.size());
-  std::partial_sort(of.begin(), of.begin() + static_cast<ptrdiff_t>(kept),
-                    of.end(), heavier);
-  of.resize(kept);
+// Those of `of` that `total` says are the heaviest, the heaviest first.
+template <typename Total>
+std::vector<uint32_t> heaviest(std::vector<uint32_t> &of, size_t count,
+                               Total total) {
+  const auto kept =
+      of.begin() + static_cast<ptrdiff_t>(std::min(count, of.size()));
+  std::partial_sort(of.begin(), kept, of.end(), [&](uint32_t a, uint32_t b) {
+    return total(a) > total(b);
+  });
+  return {of.begin(), kept};
 }
 
-// An object as the stepping thread counts it.
+using Works = std::array<int64_t, kPhStepWorks>;
+
+int64_t totalOf(const Works &works) { return works[0] + works[1] + works[2]; }
+
+// An object as the stepping thread counts it: all that is touched of it each
+// time it works. There are thousands, and they are gone through in a row.
 struct Counted {
+  uint64_t serial = 0;
+  Works stepTicks{};
+  Works windowNs{};
+  int64_t longestNs = 0;
+};
+
+// What it goes by, for the few that are told of.
+struct Named {
   std::string id;
   std::string name;
   std::string typeName;
-  std::array<int64_t, kPhStepWorks> stepTicks{};
-  std::array<int64_t, kPhStepWorks> windowNs{};
-  int64_t longestNs = 0;
-
-  int64_t stepTotal() const {
-    return stepTicks[0] + stepTicks[1] + stepTicks[2];
-  }
-
-  // Of `ns`, or of ticks, `part` being what each is worth.
-  PhStepCost told(const std::array<int64_t, kPhStepWorks> &ns, double part,
-                  double longest) const {
-    PhStepCost cost{id, name, typeName, {}, static_cast<float>(longest * kMs)};
-    for (size_t i = 0; i < kPhStepWorks; ++i)
-      cost.workMs[i] =
-          static_cast<float>(static_cast<double>(ns[i]) * kMs * part);
-    return cost;
-  }
 };
 
 } // namespace
@@ -91,9 +92,17 @@ struct PhStepProfile::State {
   uint64_t runningNumber = 0;
   int64_t runningGpuNs = 0;
 
-  // The stepping thread's alone. By address, and by id where the address was
-  // another object's before.
-  std::unordered_map<const PhObject *, Counted> counted;
+  // The stepping thread's alone.
+  std::vector<Counted> counted;
+  std::vector<Named> names; // of each of `counted`
+  std::unordered_map<uint64_t, uint32_t> bySerial;
+  // Who worked in the step before, in turn: nearly always the ones that do in
+  // this one, which finds them without looking them up.
+  std::vector<uint32_t> turns;
+  std::vector<uint32_t> worked; // in the step under way, each once
+  // Of what was done before the next step (Before), with `worked`.
+  std::array<int64_t, kPhStepParts> partTicksBefore{};
+  uint64_t renames = 0; // PhObjectRegistry::renames
   int64_t windowBeganNs = 0;
   int64_t lastEndNs = 0;
   uint32_t windowSteps = 0;
@@ -104,6 +113,82 @@ struct PhStepProfile::State {
         number > steps.back().number)
       return nullptr;
     return &steps[number - steps.front().number];
+  }
+
+  void forgetCounted() {
+    counted.clear();
+    names.clear();
+    bySerial.clear();
+    turns.clear();
+    worked.clear();
+    partTicksBefore = {};
+  }
+
+  uint32_t lookUp(const PhObject &object) {
+    const uint64_t serial = object.serial();
+    const auto [it, isNew] =
+        bySerial.try_emplace(serial, static_cast<uint32_t>(counted.size()));
+    if (isNew) {
+      counted.push_back({.serial = serial});
+      names.emplace_back();
+    }
+    Named &named = names[it->second];
+    if (isNew || named.id != object.id())
+      named = {object.id(), object.name(), object.typeName()};
+    return it->second;
+  }
+
+  // Of `works`, in ns or in ticks, `part` being what each is worth in ns.
+  PhStepCost told(uint32_t index, const Works &works, double part,
+                  double longestNs) const {
+    const Named &named = names[index];
+    PhStepCost cost{named.id,
+                    named.name,
+                    named.typeName,
+                    {},
+                    static_cast<float>(longestNs * kMs)};
+    for (size_t i = 0; i < kPhStepWorks; ++i)
+      cost.workMs[i] =
+          static_cast<float>(static_cast<double>(works[i]) * kMs * part);
+    return cost;
+  }
+
+  // The window's costs, for another to begin.
+  std::vector<PhStepCost> endWindow(int64_t now) {
+    std::vector<uint32_t> all;
+    all.reserve(counted.size());
+    for (uint32_t i = 0; i < counted.size(); ++i)
+      if (totalOf(counted[i].windowNs) != 0)
+        all.push_back(i);
+    std::vector<PhStepCost> costs;
+    for (const uint32_t index : heaviest(all, kCosts, [&](uint32_t each) {
+           return totalOf(counted[each].windowNs);
+         }))
+      costs.push_back(told(index, counted[index].windowNs, 1.0 / windowSteps,
+                           static_cast<double>(counted[index].longestNs)));
+    for (size_t i = 0; i < counted.size();) {
+      Counted &each = counted[i];
+      if (totalOf(each.windowNs) != 0) {
+        each.windowNs = {};
+        each.longestNs = 0;
+        ++i;
+        continue;
+      }
+      // One that did nothing for a whole window may be gone. The last takes its
+      // place.
+      bySerial.erase(each.serial);
+      if (i + 1 < counted.size()) {
+        each = counted.back();
+        names[i] = std::move(names.back());
+        bySerial[each.serial] = static_cast<uint32_t>(i);
+      }
+      counted.pop_back();
+      names.pop_back();
+      turns.clear();
+    }
+    windowBeganNs = now;
+    windowSteps = 0;
+    return costs;
   }
 };
 
@@ -116,7 +201,8 @@ struct PhStepProfile::Step::Running {
   int64_t beganTicks = 0;
   int64_t partBegan = 0;
   std::array<int64_t, kPhStepParts> partTicks{};
-  std::vector<Counted *> worked;
+  bool isAlone = false;
+  size_t turn = 0;      // the next of State::turns
   Work *work = nullptr; // the innermost under way
 
   void go(PhStepPart to, int64_t now) {
@@ -164,14 +250,61 @@ PhStepProfile::Step::Step(PhStepProfile &profile, double frameMs)
   const int64_t now = PhHostClock::now();
   // Nobody asked meanwhile, or it did not step: what is counted is of then.
   if (now - state.lastEndNs > 2 * kWindowNs) {
-    state.counted.clear();
+    state.forgetCounted();
     state.windowBeganNs = now;
     state.windowSteps = 0;
   }
+  // Looked up again, each is asked who it is.
+  if (const uint64_t renames = PhObjectRegistry::renames();
+      std::exchange(state.renames, renames) != renames)
+    state.turns.clear();
+  _running->partTicks = std::exchange(state.partTicksBefore, {});
   _running->beganNs = now;
   _running->beganTicks = ticks();
   _running->partBegan = _running->beganTicks;
   t_running = _running.get();
+}
+
+void PhStepProfile::Step::letGo() {
+  {
+    State &state = *_running->state;
+    std::lock_guard lock(state.mutex);
+    // There is no number without a step.
+    --state.lastNumber;
+    state.runningNumber = 0;
+  }
+  t_running = nullptr;
+  _running.reset();
+}
+
+void PhStepProfile::Step::forget() {
+  if (!_running)
+    return;
+  State &state = *_running->state;
+  for (const uint32_t index : state.worked)
+    state.counted[index].stepTicks = {};
+  state.worked.clear();
+  letGo();
+}
+
+PhStepProfile::Before::Before(PhStepProfile &profile) {
+  if (!t_running && isWatched())
+    _step = std::make_unique<Step>(profile, 0.0);
+}
+
+PhStepProfile::Before::~Before() {
+  if (!_step || !_step->_running)
+    return;
+  Step::Running &step = *_step->_running;
+  step.go(step.part, ticks());
+  step.state->partTicksBefore = step.partTicks;
+  step.state->lastEndNs = PhHostClock::now();
+  _step->letGo();
+}
+
+void PhStepProfile::Step::isAlone() {
+  if (_running)
+    _running->isAlone = true;
 }
 
 PhStepProfile::Step::~Step() {
@@ -194,6 +327,7 @@ PhStepProfile::Step::~Step() {
   record.number = step.number;
   record.beganNs = step.beganNs;
   record.frameMs = static_cast<float>(step.frameMs);
+  record.isAlone = step.isAlone;
   int64_t tookNs = 0;
   for (size_t i = 0; i < kPhStepParts; ++i) {
     const int64_t ns = toNs(step.partTicks[i]);
@@ -207,52 +341,39 @@ PhStepProfile::Step::~Step() {
   PhSlowStep slow;
   if (record.isSlow()) {
     slow.step = record;
-    for (const Counted *object : step.worked)
+    const auto ticksOf = [&](uint32_t index) {
+      return totalOf(state.counted[index].stepTicks);
+    };
+    for (const uint32_t index : heaviest(state.worked, kHeaviest, ticksOf))
       slow.heaviest.push_back(
-          object->told(object->stepTicks, tickNs,
-                       static_cast<double>(object->stepTotal()) * tickNs));
-    keepHeaviest(slow.heaviest, kHeaviest,
-                 [](const PhStepCost &a, const PhStepCost &b) {
-                   return a.totalMs() > b.totalMs();
-                 });
+          state.told(index, state.counted[index].stepTicks, tickNs,
+                     static_cast<double>(ticksOf(index)) * tickNs));
   }
 
-  for (Counted *object : step.worked) {
-    object->longestNs = std::max(object->longestNs, toNs(object->stepTotal()));
-    for (size_t i = 0; i < kPhStepWorks; ++i)
-      object->windowNs[i] += toNs(std::exchange(object->stepTicks[i], 0));
+  if (step.isAlone) {
+    for (Counted &object : state.counted) {
+      object.windowNs = {};
+      object.longestNs = 0;
+    }
+    state.windowSteps = 0;
   }
+  for (const uint32_t index : state.worked) {
+    Counted &object = state.counted[index];
+    object.longestNs =
+        std::max(object.longestNs, toNs(totalOf(object.stepTicks)));
+    for (size_t i = 0; i < kPhStepWorks; ++i)
+      object.windowNs[i] += toNs(std::exchange(object.stepTicks[i], 0));
+  }
+  state.worked.clear();
+  state.turns.resize(step.turn);
   ++state.windowSteps;
   state.lastEndNs = now;
 
   std::vector<PhStepCost> costs;
-  const bool windowEnds = now - state.windowBeganNs >= kWindowNs;
-  if (windowEnds) {
-    std::vector<const Counted *> heaviest;
-    heaviest.reserve(state.counted.size());
-    for (const auto &[_, object] : state.counted)
-      heaviest.push_back(&object);
-    const auto windowTotal = [](const Counted *object) {
-      return object->windowNs[0] + object->windowNs[1] + object->windowNs[2];
-    };
-    keepHeaviest(heaviest, kCosts, [&](const Counted *a, const Counted *b) {
-      return windowTotal(a) > windowTotal(b);
-    });
-    costs.reserve(heaviest.size());
-    for (const Counted *object : heaviest)
-      costs.push_back(object->told(object->windowNs, 1.0 / state.windowSteps,
-                                   static_cast<double>(object->longestNs)));
-    // One that did nothing for a whole window may be gone.
-    std::erase_if(state.counted, [&](const auto &entry) {
-      return windowTotal(&entry.second) == 0;
-    });
-    for (auto &[_, object] : state.counted) {
-      object.windowNs = {};
-      object.longestNs = 0;
-    }
-    state.windowBeganNs = now;
-    state.windowSteps = 0;
-  }
+  const bool windowEnds =
+      step.isAlone || now - state.windowBeganNs >= kWindowNs;
+  if (windowEnds)
+    costs = state.endWindow(now);
 
   std::lock_guard lock(state.mutex);
   record.gpuMs = toMs(state.runningGpuNs);
@@ -295,18 +416,18 @@ PhStepProfile::Work::Work(const PhObject &object, PhStepWork work)
   if (!_step)
     return;
   auto &step = *static_cast<Step::Running *>(_step);
-  auto &counted = step.state->counted;
-  auto it = counted.find(&object);
-  if (it == counted.end() || it->second.id != object.id()) {
-    // ⚠️ Replaced in place where another object was here before: what it did in
-    // this very step may be listed already.
-    if (it == counted.end())
-      it = counted.emplace(&object, Counted{}).first;
-    it->second.id = object.id();
-    it->second.name = object.name();
-    it->second.typeName = object.typeName();
+  State &state = *step.state;
+  const size_t turn = step.turn++;
+  if (turn < state.turns.size() &&
+      state.counted[state.turns[turn]].serial == object.serial()) {
+    _counted = state.turns[turn];
+  } else {
+    _counted = state.lookUp(object);
+    if (turn < state.turns.size())
+      state.turns[turn] = _counted;
+    else
+      state.turns.push_back(_counted);
   }
-  _cost = &it->second;
   _work = work;
   _outer = step.work;
   step.work = this;
@@ -318,9 +439,9 @@ PhStepProfile::Work::~Work() {
     return;
   const int64_t took = ticks() - _began;
   auto &step = *static_cast<Step::Running *>(_step);
-  auto &counted = *static_cast<Counted *>(_cost);
-  if (counted.stepTotal() == 0)
-    step.worked.push_back(&counted);
+  Counted &counted = step.state->counted[_counted];
+  if (totalOf(counted.stepTicks) == 0)
+    step.state->worked.push_back(_counted);
   // Never nothing: it is what says the object is listed.
   counted.stepTicks[static_cast<size_t>(_work)] +=
       std::max<int64_t>(1, took - _inner);

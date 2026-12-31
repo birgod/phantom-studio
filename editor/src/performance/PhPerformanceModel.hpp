@@ -22,15 +22,17 @@ class PhSelectionModel;
 // each was spent on, the objects that take the most of it, and the steps that
 // took longer than a frame.
 //
-// The engine measures only while the panel is seen (PhStepProfile::Watch).
+// The engine measures only while the panel is seen (PhStepProfile::Watch), and
+// of a scene that is paused only the frames it is taken on by.
 class PhPerformanceModel : public QObject {
   Q_OBJECT
   // [{id, name}], and the row of the one shown.
   Q_PROPERTY(QVariantList scenes READ scenes NOTIFY changed)
   Q_PROPERTY(int sceneRow READ sceneRow NOTIFY changed)
   // Of the last second, or of the step that is picked: {step, frame, gpu, load,
-  // rate, slow, longest, level}, as text but for the level and the count of
-  // slow ones. Empty without a step.
+  // rate, slow, longest, level, alone, held}, as text but for the level, the
+  // count of slow ones, and whether it is of one step that was asked for or of
+  // what there was before the scene was paused. Empty without a step.
   Q_PROPERTY(QVariantMap summary READ summary NOTIFY changed)
   // The same split up: [{name, tip, color, ms, part}]. The color is a row of
   // theme.color.performance.parts, or -1 for what no part of the step is; part
@@ -137,6 +139,7 @@ private:
 
   QVariantList _scenes;
   int _sceneRow = -1;
+  bool _scenePaused = false;
   QVariantMap _summary;
   QVariantList _parts;
   QVariantList _costRows;

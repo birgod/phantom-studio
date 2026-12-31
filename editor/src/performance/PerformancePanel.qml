@@ -80,7 +80,10 @@ Rectangle {
             Label {
                 visible: root.hasSteps && (root.wide || root.model.pickedStep > 0)
                 text: root.model.pickedStep > 0
-                      ? qsTr("Frame %1").arg(root.model.pickedStep) : qsTr("Last second")
+                      ? qsTr("Frame %1").arg(root.model.pickedStep)
+                      : root.summary.alone ? qsTr("Last frame")
+                      : root.summary.held ? qsTr("Last second before the pause")
+                                          : qsTr("Last second")
             }
             Label {
                 objectName: "step"

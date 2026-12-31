@@ -40,6 +40,8 @@ struct PH_API PhStepRecord {
   float stepMs = 0.0f;
   // What the GPU worked for it, as far as is known by now (PhGpuMeter).
   float gpuMs = 0.0f;
+  // One that somebody asked for, of a scene that stands still.
+  bool isAlone = false;
   std::array<float, kPhStepParts> partMs{};
 
   float ms(PhStepPart part) const { return partMs[static_cast<size_t>(part)]; }
@@ -96,11 +98,31 @@ public:
     Step(const Step &) = delete;
     Step &operator=(const Step &) = delete;
 
+    // It is not one to tell of: what was measured until now is let go of, and
+    // the rest of it is not measured.
+    void forget();
+    // It is the only one for now, and so is what the objects took told of it.
+    void isAlone();
+
   private:
     friend class PhStepProfile;
     struct Running;
+    void letGo();
     std::unique_ptr<Running> _running; // null: nobody asks
     Running *_outer = nullptr;
+  };
+
+  // Something that is done for a step before that begins, from here to the end
+  // of the scope: counted with the next one. Within a step it is just that.
+  class PH_API Before {
+  public:
+    explicit Before(PhStepProfile &profile);
+    ~Before();
+    Before(const Before &) = delete;
+    Before &operator=(const Before &) = delete;
+
+  private:
+    std::unique_ptr<Step> _step;
   };
 
   // The step goes on with `part` from now, and back with what it was at when
@@ -129,7 +151,7 @@ public:
 
   private:
     void *_step = nullptr;
-    void *_cost = nullptr;
+    uint32_t _counted = 0;
     Work *_outer = nullptr;
     PhStepWork _work = PhStepWork::Update;
     int64_t _began = 0;

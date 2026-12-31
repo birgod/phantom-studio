@@ -16,6 +16,8 @@
 #include <QStandardPaths>
 #include <QWidget>
 #include <algorithm>
+#include <string_view>
+#include <unordered_map>
 #include <utility>
 
 namespace {
@@ -167,12 +169,15 @@ void PhPerformanceModel::refresh() {
   }
   _scenes.clear();
   _sceneRow = -1;
+  _scenePaused = false;
   if (const auto *scenes = PhEditor::engine().findSubsystem<PhSceneServer>())
     for (const PhSceneInfo &scene : scenes->sceneInfos()) {
       if (!scene.hasRuntime)
         continue;
-      if (scene.id == _readSceneId)
+      if (scene.id == _readSceneId) {
         _sceneRow = static_cast<int>(_scenes.size());
+        _scenePaused = scene.state == PhScene::SceneState::Paused;
+      }
       _scenes.append(QVariantMap{{"id", QString::fromStdString(scene.id)},
                                  {"name", nameOf(scene)}});
     }
@@ -213,20 +218,40 @@ void PhPerformanceModel::readLabels() {
   const auto directory = runtime ? runtime->latestObjectDirectory() : nullptr;
   if (!directory)
     return;
-  QHash<QString, const PhSceneObjectDirectoryEntry *> objects;
-  objects.reserve(static_cast<qsizetype>(directory->objects.size()));
-  for (const PhSceneObjectDirectoryEntry &object : directory->objects)
-    objects.insert(QString::fromStdString(object.id), &object);
+  // ⚠️ Not by findObject(): that says somebody looks at the object, and the
+  // scene would keep its values up to date for it. Some hundred are looked for
+  // among all there are, the nodes of the components after them.
+  using Entry = PhSceneObjectDirectoryEntry;
+  std::unordered_map<std::string_view, const Entry *> objects;
+  const auto lookUp = [&] {
+    for (const Entry &object : directory->objects)
+      if (const auto wanted = objects.find(object.id); wanted != objects.end())
+        wanted->second = &object;
+  };
+  for (const PhStepCost &cost : _costs)
+    objects.try_emplace(cost.id);
+  for (const PhSlowStep &slow : _slow)
+    for (const PhStepCost &cost : slow.heaviest)
+      objects.try_emplace(cost.id);
+  if (objects.empty())
+    return;
+  lookUp();
+  std::vector<std::string_view> nodes;
+  for (const auto &[_, object] : objects)
+    if (object && object->objectKind == PhSceneObjectKind::Component)
+      nodes.push_back(object->parentId);
+  for (const std::string_view node : nodes)
+    objects.try_emplace(node);
+  lookUp();
   const auto label = [&](const PhStepCost &cost) {
     const QString id = QString::fromStdString(cost.id);
-    const PhSceneObjectDirectoryEntry *object = objects.value(id);
+    const Entry *object = objects.at(cost.id);
     if (!object)
       return; // as it was labelled before, if it was
     Label said{QString::fromStdString(object->name)};
     if (object->objectKind == PhSceneObjectKind::Component) {
       said.nodeId = object->parentId;
-      if (const auto *node =
-              objects.value(QString::fromStdString(object->parentId)))
+      if (const Entry *node = objects.at(object->parentId))
         said.name = QString::fromStdString(node->name);
     } else {
       said.nodeId = object->id;
@@ -322,6 +347,8 @@ void PhPerformanceModel::describe() {
       about.push_back(*step);
     else if (slow)
       about.push_back(slow->step);
+  } else if (!_steps.empty() && _steps.back().isAlone) {
+    about.push_back(_steps.back());
   } else if (!_steps.empty()) {
     const int64_t from = _steps.back().beganNs - kSecondNs;
     for (auto it = _steps.rbegin(); it != _steps.rend() && it->beganNs >= from;
@@ -353,6 +380,8 @@ void PhPerformanceModel::describe() {
                      : QStringLiteral("%1%").arg(load * 100.0f, 0, 'f', 0)},
         {"slow", static_cast<int>(std::ranges::count_if(
                      _steps, [](const auto &step) { return step.isSlow(); }))},
+        {"alone", _picked == 0 && about.front().isAlone},
+        {"held", _picked == 0 && _scenePaused},
         {"level", stepMs > full ? 2 : (stepMs > full * 0.8 ? 1 : 0)}};
 
     const auto add = [&](const QString &name, const QString &tip, int color,
@@ -436,11 +465,15 @@ void PhPerformanceModel::describe() {
     }
   }
 
-  const int64_t now = PhHostClock::now();
+  // Of what holds still, as it was then.
+  const int64_t now = (_paused || _scenePaused) && !_steps.empty()
+                          ? _steps.back().beganNs
+                          : PhHostClock::now();
   for (const PhSlowStep &each : _slow)
     _slowRows.append(QVariantMap{
         {"number", static_cast<qulonglong>(each.step.number)},
-        {"ago", static_cast<int>((now - each.step.beganNs) / kSecondNs)},
+        {"ago", static_cast<int>(std::max<int64_t>(0, now - each.step.beganNs) /
+                                 kSecondNs)},
         {"step", msText(each.step.stepMs)},
         {"gpu", msText(each.step.gpuMs)},
         {"cause", causeOf(each)},

@@ -391,6 +391,8 @@ struct PhSceneRuntime::Impl {
   mutable std::mutex stepTimesMutex;
   StepTimes stepTimes;
   PhStepProfile profile;
+  // Since the last step, by stepOnce(). The stepping thread's alone.
+  bool steppedByHand = false;
 
   void countStep(int64_t beganNs) {
     const int64_t tookNs =
@@ -970,7 +972,12 @@ void PhSceneRuntime::stepOnce() {
     return;
   const float fps = _impl->scene->resolvedFps();
   const double fixedDt = fps > 0.0f ? 1.0 / fps : 1.0 / 60.0;
-  runTaskSync([this, fixedDt](PhScene &) { tickSimulation(fixedDt, false); });
+  runTaskSync([this, fixedDt](PhScene &) {
+    // On a thread of its own this may be between two steps.
+    const PhStepProfile::Before before(_impl->profile);
+    tickSimulation(fixedDt, false);
+    _impl->steppedByHand = true;
+  });
 }
 
 namespace {
@@ -1394,6 +1401,16 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
 
   const bool running =
       _impl->scene->sceneState() == PhScene::SceneState::Running;
+
+  // A pause is to look at what led to it: what a scene is drawn again for
+  // meanwhile would push that out.
+  if (const bool byHand = std::exchange(_impl->steppedByHand, false);
+      _impl->scene->sceneState() == PhScene::SceneState::Paused) {
+    if (byHand)
+      profiled.isAlone();
+    else
+      profiled.forget();
+  }
 
   // What is linked is drawn as one, right in this step; and one whose value is
   // in another scene follows it while this one stands still. A scene that runs
