@@ -429,6 +429,62 @@ TEST_F(PhSurfaceMaterialRender, PbrMetalTintsItsReflection) {
 
 // ── Shared base ──────────────────────────────────────────────────────────────
 
+// The opacity of what is not laid over anything says no more than where there
+// is any of it: at the soft edge of a cutout, too, it is as bright and hides as
+// much as in its middle.
+TEST_F(PhSurfaceMaterialRender, WhatIsNotBlendedIsAllThereOrNotAtAll) {
+  const auto unlit = std::make_shared<PhUnlitMaterial3dResource>();
+  const auto lit = std::make_shared<PhLitMaterial3dResource>();
+  const auto pbr = std::make_shared<PhPbrMaterial3dResource>();
+  const auto within = std::make_shared<PhPbrMaterial3dResource>();
+  pbr->setSpecularRoughness(1.0f);
+  within->setSpecularRoughness(1.0f);
+  within->setSubsurfaceWeight(0.5f);
+  const auto check = [&](const auto &material, PhShadingMode mode) {
+    SurfaceSceneFixture fixture;
+    fixture.use(material);
+    const auto drawn = [&](float opacity) {
+      material->setBaseColor(PhColor(0.6f, 0.6f, 0.6f, opacity));
+      PhColor out;
+      EXPECT_TRUE(renderCenter(fixture.scene, out, PhToneMapping::None, mode));
+      return out;
+    };
+    material->setAlphaCutoff(0.5f);
+    const PhColor whole = drawn(1.0f), edge = drawn(0.6f);
+    EXPECT_GT(whole.r, 0.2f);
+    EXPECT_FLOAT_EQ(edge.a, 1.0f);
+    EXPECT_NEAR(edge.r, whole.r, 0.005f);
+    EXPECT_NEAR(drawn(0.4f).r, 0.0f, 0.005f);
+    material->setAlphaCutoff(0.0f);
+    const PhColor told = drawn(0.3f);
+    EXPECT_FLOAT_EQ(told.a, 1.0f);
+    EXPECT_NEAR(told.r, whole.r, 0.005f);
+    // Blended, it still lets through what its opacity says.
+    material->setTransparent(true);
+    EXPECT_LT(drawn(0.3f).r, 0.8f * whole.r);
+    material->setTransparent(false);
+  };
+  for (const auto mode : {PhShadingMode::Full, PhShadingMode::Simple}) {
+    SCOPED_TRACE(static_cast<int>(mode));
+    {
+      SCOPED_TRACE("unlit");
+      check(unlit, mode);
+    }
+    {
+      SCOPED_TRACE("lit");
+      check(lit, mode);
+    }
+    {
+      SCOPED_TRACE("pbr");
+      check(pbr, mode);
+    }
+    {
+      SCOPED_TRACE("subsurface");
+      check(within, mode);
+    }
+  }
+}
+
 // doubleSided and transparent moved up to PhSurfaceMaterial3dResource, so the
 // unlit material gained both. Changing one has to rebuild the pipeline rather
 // than keep drawing with the state it was first created with.

@@ -574,6 +574,30 @@ TEST_F(PhShaderGraphRender, APbrSurfaceHasAllThePbrMaterialHas) {
   EXPECT_GT(std::abs(center(pbr).g - turned.g), 0.01f) << "it is seen";
 }
 
+// At the soft edge of a cutout, too, it hides what is behind it: only where it
+// is laid over that does its opacity say how much.
+TEST_F(PhShaderGraphRender, ACutoutIsAllThereOrNotAtAll) {
+  for (const auto shading : {PhShaderSurfaceNode::Shading::Unlit,
+                             PhShaderSurfaceNode::Shading::Pbr}) {
+    Drawing drawing;
+    auto *surface = drawing.add<PhShaderSurfaceNode>();
+    surface->setShading(shading);
+    material->setAlphaCutoff(0.5f);
+    show(drawing);
+    ASSERT_TRUE(graph->program()) << graph->status().message;
+    const PhColor whole = center();
+    EXPECT_GT(whole.g, 0.1f);
+    surface->setOpacity(0.6f);
+    show(drawing);
+    const PhColor edge = center();
+    EXPECT_FLOAT_EQ(edge.a, 1.0f);
+    EXPECT_COLOR(edge, whole.r, whole.g, whole.b);
+    surface->setOpacity(0.4f);
+    show(drawing);
+    EXPECT_COLOR(center(), 0.0f, 0.0f, 0.0f);
+  }
+}
+
 // Leant to where it mirrors the light, a surface that is only its coat shines.
 TEST_F(PhShaderGraphRender, ACoatFacesTheWayTheGraphSays) {
   Drawing drawing;

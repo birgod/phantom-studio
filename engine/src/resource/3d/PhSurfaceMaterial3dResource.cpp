@@ -448,15 +448,18 @@ PhSurfaceMaterial3dResource::stepOf(const PhMaterialRenderContext &ctx) const {
 
 PhSurfaceMaterial3dResource::Laying PhSurfaceMaterial3dResource::layingOf(
     const PhMaterialRenderContext &ctx) const {
-  // What is left of a cutout hides what is behind, however opaque it is.
-  if (!isTransparent())
-    return alphaCutoff() > 0.0f ? Laying::Whole : Laying::Over;
+  // What is not to blend hides what is behind, however opaque it is: that says
+  // no more than what a cutout leaves out. One that has what is behind in its
+  // own colour is the same, but where another shader stands in for its own.
+  const bool isOwn =
+      shaderNameFor(ctx) == std::string_view(fragmentShaderName());
+  if (!isTransparent() || (isOwn && replacesWhatIsBehind() &&
+                           !PhSurfaceMaterial3dResource::isTransparent()))
+    return Laying::Whole;
   if (stepOf(ctx) == Step::Depth)
     return Laying::Depth;
   // Those that stand in for its own shader do.
-  const bool blended =
-      endsBlended() ||
-      shaderNameFor(ctx) != std::string_view(fragmentShaderName());
+  const bool blended = endsBlended() || !isOwn;
   if (blended && blendMode() == BlendMode::Multiply)
     return Laying::Multiply;
   if (blended && blendMode() == BlendMode::Screen)
