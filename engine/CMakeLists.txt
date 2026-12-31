@@ -135,6 +135,7 @@ ph_compile_shaders(PhEngineShaders
         "sprite.frag|sprite.frag.hlsl|"
         "sprite_grade.frag|sprite.frag.hlsl|PH_SPRITE_GRADE"
         "sprite_grade_lut.frag|sprite.frag.hlsl|PH_SPRITE_GRADE PH_SPRITE_LUT"
+        "sprite_view.frag|sprite.frag.hlsl|PH_SPRITE_VIEW"
         "tonemap.frag|tonemap.frag.hlsl|"
         "tonemap_edl.frag|tonemap.frag.hlsl|PH_TONEMAP_EDL"
         "tonemap_effects.frag|tonemap.frag.hlsl|PH_TONEMAP_EDL PH_TONEMAP_EFFECTS"

@@ -6,6 +6,7 @@
 // in a scene, rather than glowing wherever it is partly see-through.
 
 #include "colorspace.hlsli"
+#include "dither.hlsli"
 
 Texture2D sourceMap : register(t0, space2);
 SamplerState sourceSmp : register(s0, space2);
@@ -20,6 +21,7 @@ cbuffer PremultiplyBlock : register(b0, space3)
 struct Input
 {
     float2 uv : TEXCOORD0;
+    float4 position : SV_Position;
 };
 
 float4 main(Input input) : SV_Target
@@ -30,5 +32,6 @@ float4 main(Input input) : SV_Target
     // Saturated first: a float source can hold more than a display's white,
     // and multiplying that by the alpha would let it through in part.
     color = saturate(color);
-    return float4(color.rgb * color.a, color.a);
+    color.rgb *= color.a;
+    return source.x != 0 ? phLightTo8(color, input.position.xy) : color;
 }

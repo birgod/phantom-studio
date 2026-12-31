@@ -13,4 +13,16 @@ float3 phDither8(float2 pixel)
     return (float3)((noise - 0.5) * 0.98 / 255.0);
 }
 
+// What was light in 16-bit floats and is a signal of 8 bits from here on, as it
+// is held there. Less of it the brighter it is: such a float holds a white of 8
+// bits only to within 0.11 of a step, and a dark colour as much closer as it is
+// darker, and each has to come back as it was. In steps already: a texture may
+// be off by a tenth of one in which it takes, and a blend would not know them.
+float4 phLightTo8(float4 color, float2 pixel)
+{
+    color = saturate(color);
+    color += phDither8(pixel).x * (1.0 - 0.25 * color);
+    return round(saturate(color) * 255.0) / 255.0;
+}
+
 #endif

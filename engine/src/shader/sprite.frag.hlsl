@@ -2,6 +2,8 @@
 //   sprite            texture * tint
 //   sprite_grade      + colour correction     (PH_SPRITE_GRADE)
 //   sprite_grade_lut  + a lookup table too    (PH_SPRITE_GRADE PH_SPRITE_LUT)
+//   sprite_view       a canvas in a view of 8 bits, premultiplied
+//                                             (PH_SPRITE_VIEW)
 //
 // Variants rather than a branch because the sampler count is part of the
 // pipeline: a shader that declares the table needs one bound, whether or not
@@ -10,6 +12,9 @@
 #include "color2d.hlsli"
 #ifdef PH_SPRITE_GRADE
 #include "coloradjust.hlsli"
+#endif
+#ifdef PH_SPRITE_VIEW
+#include "dither.hlsli"
 #endif
 
 Texture2D colorMap : register(t0, space2);
@@ -35,6 +40,9 @@ cbuffer MaterialBlock : register(b0, space3)
 struct Input
 {
     float2 texCoord : TEXCOORD0;
+#ifdef PH_SPRITE_VIEW
+    float4 position : SV_Position;
+#endif
 };
 
 float4 main(Input input) : SV_Target
@@ -62,5 +70,12 @@ float4 main(Input input) : SV_Target
 #endif
     float4 outColor = texColor * phColorToTarget(tint);
     if (outColor.a < 0.001) discard;
+#ifdef PH_SPRITE_VIEW
+    outColor.rgb *= outColor.a;
+    if (phSourceLinear() && !phTargetLinear())
+        outColor = phLightTo8(outColor, input.position.xy);
+    return outColor;
+#else
     return phBlendOutput(outColor);
+#endif
 }

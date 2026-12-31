@@ -28,7 +28,7 @@ static const PhColor kHoverColor{0.45f, 0.7f, 1.0f, 1.0f};
 static const PhColor kSelectionColor{1.0f, 0.6f, 0.1f, 1.0f};
 static constexpr float kOutlineWidth = 1.5f; // viewport px
 
-// Uniform layouts matching sprite.vert / sprite.frag
+// Uniform layouts matching sprite.vert / sprite_view.frag
 struct CompositorVertUniform {
   float mvp[16];
 };
@@ -68,7 +68,7 @@ struct CanvasCompositor {
 
     auto sh = device->newShader();
     if (!sh->loadVertexBytecodeFromFile("exe://shader/sprite.vert.spv") ||
-        !sh->loadFragmentBytecodeFromFile("exe://shader/sprite.frag.spv"))
+        !sh->loadFragmentBytecodeFromFile("exe://shader/sprite_view.frag.spv"))
       return false;
     sh->setVertexUniformBufferCount(1);
     sh->setFragmentSamplerCount(1);
@@ -108,7 +108,7 @@ struct CanvasCompositor {
     desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;
 
     desc.blendEnable = true;
-    desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
+    desc.srcColorBlendFactor = PhGpuBlendFactor::One;
     desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
     desc.colorBlendOp = PhGpuBlendOp::Add;
     desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;

@@ -5,6 +5,7 @@
 // straight picture is asked for.
 
 #include "colorspace.hlsli"
+#include "dither.hlsli"
 
 Texture2D sourceMap : register(t0, space2);
 SamplerState sourceSmp : register(s0, space2);
@@ -19,6 +20,7 @@ cbuffer ConvertBlock : register(b0, space3)
 struct Input
 {
     float2 uv : TEXCOORD0;
+    float4 position : SV_Position;
 };
 
 float4 main(Input input) : SV_Target
@@ -35,5 +37,8 @@ float4 main(Input input) : SV_Target
     if (sourceLinear != targetLinear)
         rgb = targetLinear ? pow(max(rgb, 0.0), 2.2)
                            : pow(toneMapToSdr(rgb), 1.0 / 2.2);
-    return float4(straight ? rgb : rgb * alpha, alpha);
+    const float4 converted = float4(straight ? rgb : rgb * alpha, alpha);
+    return sourceLinear && !targetLinear
+               ? phLightTo8(converted, input.position.xy)
+               : converted;
 }

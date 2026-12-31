@@ -3,21 +3,31 @@
 #include <core/PhImage.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuSampler.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <render/PhColorConvertBlit.hpp>
+#include <render/PhPremultipliedBlit.hpp>
+#include <render/PhTexturePool.hpp>
 #include <resource/texture/PhRenderTextureResource.hpp>
+#include <scene/PhSceneCapture.hpp>
 #include <scene/PhSceneColorMode.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/PhSceneCompositeRenderer.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhShapeLayerComponent.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -169,6 +179,104 @@ constexpr int centre(int channel) {
   return ((kSize / 2) * kSize + kSize / 2) * 4 + channel;
 }
 
+// An HDR scene of its own, and all that shows its canvas in 8 bits.
+constexpr int kWide = 512;
+struct Shown {
+  PhSceneComposite scene;
+  PhLayer *canvas = nullptr;
+  PhCanvasLayerComponent *component = nullptr;
+
+  Shown() {
+    scene.setColorMode(PhSceneColorMode::Hdr);
+    canvas = scene.rootLayer()->addChild(std::make_unique<PhLayer>("Main"));
+    canvas->setSize({kWide, kWide});
+    auto made = std::make_shared<PhCanvasLayerComponent>();
+    component = made.get();
+    component->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    canvas->addComponent(std::move(made));
+    scene.load();
+  }
+
+  PhLayer *add(const PhVector2f &at, const PhVector2f &size,
+               const PhColor &color) {
+    PhLayer *layer = canvas->createChild("Layer");
+    layer->setPosition(at);
+    layer->setSize(size);
+    auto renderer = std::make_shared<PhRendererLayerComponent>();
+    renderer->setTint(color);
+    layer->addComponent(std::move(renderer));
+    return layer;
+  }
+
+  // What the canvas holds.
+  std::vector<float> light() {
+    scene.advanceContent(1.0);
+    scene.beginRenderEpoch();
+    int width = 0, height = 0;
+    const auto texture = component->renderToTexture(width, height);
+    if (!texture || texture->format() != PhGpuTextureFormat::RGBA16F)
+      return {};
+    std::vector<uint16_t> halves(size_t{4} * width * height);
+    auto commands = device()->acquireCommandBuffer();
+    if (!commands || !texture->download(*commands, halves.data()))
+      return {};
+    std::vector<float> out(halves.size());
+    std::ranges::transform(halves, out.begin(), halfToFloat);
+    return out;
+  }
+
+  static PhGpuDevice *device() {
+    return PhEngine::instance().findSubsystem<PhGpuServer>()->device();
+  }
+
+  template <typename Draw> std::vector<uint8_t> drawn(const Draw &draw) {
+    const auto to =
+        PhTexturePool::take(kWide, kWide, PhGpuTextureFormat::RGBA8);
+    const auto sampler = PhColorConvertBlit::newSampler();
+    auto commands = device()->acquireCommandBuffer();
+    std::vector<uint8_t> out(size_t{4} * kWide * kWide);
+    if (!to || !sampler || !commands ||
+        !draw(*commands, *component->gpuTexture(), *sampler, *to) ||
+        !to->download(*commands, out.data()))
+      return {};
+    return out;
+  }
+
+  // In each of the ways there are.
+  std::vector<std::pair<std::string, std::vector<uint8_t>>> pictures() {
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> out;
+    const auto bytesOf = [](const PhImage *image) -> std::vector<uint8_t> {
+      if (!image || image->width() != kWide || image->height() != kWide)
+        return {};
+      return {image->data(), image->data() + size_t{4} * kWide * kWide};
+    };
+    PhSceneCompositeRenderer view;
+    view.setSize(kWide, kWide);
+    view.setEditorOverlays(false);
+    PhMatrix4f toNdc = PhMatrix4f::Identity();
+    toNdc(0, 0) = toNdc(1, 1) = 2.0f / kWide;
+    view.setView(toNdc);
+    out.emplace_back("the view", view.render(scene) ? bytesOf(view.image())
+                                                    : std::vector<uint8_t>{});
+    PhSceneCaptureRequest request;
+    request.viewId = canvas->id();
+    out.emplace_back(
+        "a capture",
+        bytesOf(PhSceneCapture::capture(scene, request, {}).image.get()));
+    out.emplace_back(
+        "a texture",
+        drawn([](auto &commands, auto &from, auto &sampler, auto &to) {
+          return PhColorConvertBlit::draw(commands, from, sampler, to, true);
+        }));
+    out.emplace_back(
+        "a panel",
+        drawn([](auto &commands, auto &from, auto &sampler, auto &to) {
+          return PhPremultipliedBlit::draw(commands, from, sampler, to);
+        }));
+    return out;
+  }
+};
+
 } // namespace
 
 // An SDR scene is as it always was: an 8-bit canvas holding the signal.
@@ -245,4 +353,66 @@ TEST_F(PhHdrCanvasRender, AnSdrTextureSeesTheSamePictureInEitherMode) {
   ASSERT_FALSE(std::isnan(hdr));
   EXPECT_NEAR(sdr, 0.5f, 2.0f / 255.0f);
   EXPECT_NEAR(hdr, sdr, 0.05f) << "the HDR canvas reads as another picture";
+}
+
+// Light has steps between those of 8 bits. What shows it there is as bright on
+// the whole, or a slow falloff would come out as bands.
+TEST_F(PhHdrCanvasRender, ASlowFalloffIsShownWithoutBands) {
+  Shown shown;
+  auto *layer = shown.add({0.0f, 0.0f}, {kWide, kWide}, PhColor(1, 1, 1, 1.0f));
+  auto shape = std::make_shared<PhShapeLayerComponent>();
+  shape->setFill(PhShapeLayerComponent::Fill::Linear);
+  shape->setFillGradient(
+      PhGradient({{0.0f, PhColor(0.02f, 0.03f, 0.05f, 1.0f)},
+                  {1.0f, PhColor(0.05f, 0.05f, 0.06f, 1.0f)}}));
+  layer->addComponent(std::move(shape));
+  const std::vector<float> light = shown.light();
+  ASSERT_EQ(light.size(), size_t{4} * kWide * kWide);
+  EXPECT_GT(light[(size_t{kWide} * 256 + 256) * 4], 0.0f);
+
+  constexpr int kBlock = 16;
+  for (const auto &[name, picture] : shown.pictures()) {
+    SCOPED_TRACE(name);
+    ASSERT_EQ(picture.size(), light.size());
+    double most = 0.0;
+    for (int x = 0; x + kBlock <= kWide; x += kBlock)
+      for (int channel = 0; channel < 3; ++channel) {
+        double off = 0.0;
+        for (int i = 0; i < kBlock * kBlock; ++i) {
+          const size_t at =
+              (size_t{kWide} * (240 + i / kBlock) + x + i % kBlock) * 4 +
+              channel;
+          off += picture[at] - 255.0 * std::pow(light[at], 1.0 / 2.2);
+        }
+        most = std::max(most, std::abs(off) / (kBlock * kBlock));
+      }
+    EXPECT_LE(most, 0.1);
+  }
+}
+
+// A colour of 8 bits comes back as it was, and in every pixel of it.
+TEST_F(PhHdrCanvasRender, AColourOf8BitsIsShownAsItIs) {
+  Shown shown;
+  constexpr int kTiles = 16, kTile = kWide / kTiles;
+  for (int i = 0; i < kTiles * kTiles; ++i) {
+    const float value = static_cast<float>(i) / 255.0f;
+    shown.add({(i % kTiles + 0.5f) * kTile - kWide * 0.5f,
+               kWide * 0.5f - (i / kTiles + 0.5f) * kTile},
+              {kTile, kTile}, PhColor(value, value, value, 1.0f));
+  }
+  ASSERT_FALSE(shown.light().empty());
+  for (const auto &[name, picture] : shown.pictures()) {
+    SCOPED_TRACE(name);
+    ASSERT_EQ(picture.size(), size_t{4} * kWide * kWide);
+    int others = 0;
+    for (int y = 0; y < kWide; ++y)
+      for (int x = 0; x < kWide; ++x) {
+        const int value = y / kTile * kTiles + x / kTile;
+        const size_t at = (size_t{kWide} * y + x) * 4;
+        // What is brighter is toned down (toneMapToSdr).
+        others += value <= 220 && picture[at] != value;
+        EXPECT_EQ(picture[at + 3], 255);
+      }
+    EXPECT_EQ(others, 0);
+  }
 }
