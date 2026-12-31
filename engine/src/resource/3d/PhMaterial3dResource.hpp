@@ -16,6 +16,7 @@
 #include <optional>
 
 class PhGpuCommandBuffer;
+class PhSurfaceMaterial3dResource;
 class PhTextureResource;
 struct PhFogUniform;
 struct PhCutoutShader;
@@ -69,6 +70,10 @@ struct PhMaterialRenderContext {
   // Which of its turns a material is drawn for (PhMaterial3dResource::turns);
   // -1 for all that it shows at once.
   int turn = -1;
+  // What was bound last, for a mesh of the same `lighting`, topology, layout
+  // and winding in this view, is that one's: a material that draws with the
+  // same pipeline binds only what is its own. Null where there is no telling.
+  const PhSurfaceMaterial3dResource *after = nullptr;
 
   // Which side of a triangle is outside, as facing.hlsli takes it.
   PH_API float facing() const;

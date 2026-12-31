@@ -161,6 +161,12 @@ public:
                     const std::shared_ptr<PhTextureResource> &texture) const;
 
 protected:
+  // A uniform block as it is pushed.
+  template <typename Block>
+  static std::span<const uint8_t> bytesOf(const Block &block) {
+    return {reinterpret_cast<const uint8_t *>(&block), sizeof(block)};
+  }
+
   // First in every draw, under the GPU lock: for a material whose shader can
   // change, to settle on the one this draw is made with. What it is asked
   // next (fragmentShaderName() on) has to agree until the draw is made.
@@ -269,7 +275,8 @@ private:
   Laying layingOf(const PhMaterialRenderContext &ctx) const;
   const char *shaderNameFor(const PhMaterialRenderContext &ctx) const;
   bool ensurePipeline(Placing placing, const PhMaterialRenderContext &ctx);
-  void bindPipeline(PhGpuCommandBuffer &cb, Placing placing,
+  // False where the pipeline, the lights and the fog of `ctx.after` serve.
+  bool bindPipeline(PhGpuCommandBuffer &cb, Placing placing,
                     const PhMaterialRenderContext &ctx);
   void pushTransform(PhGpuCommandBuffer &cb,
                      const PhMaterialRenderContext &ctx) const;

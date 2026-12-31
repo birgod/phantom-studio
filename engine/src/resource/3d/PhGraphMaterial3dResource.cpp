@@ -1,7 +1,6 @@
 #include "resource/3d/PhGraphMaterial3dResource.hpp"
 
 #include "asset/PhAssetMeta.hpp"
-#include "core/PhByteArray.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhCutoutShader.hpp"
@@ -249,9 +248,7 @@ void PhGraphMaterial3dResource::bindParameters(
     block.baseColor[1] = 0.2f;
     block.baseColor[2] = 0.8f;
     block.baseColor[3] = 1.0f;
-    cb.pushFragmentUniformData(
-        0,
-        PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));
+    cb.pushFragmentUniformData(0, bytesOf(block));
     return;
   }
 
@@ -301,7 +298,7 @@ void PhGraphMaterial3dResource::bindParameters(
     rows[3][3] = isKnown ? 1.0f : 0.0f;
     append(rows);
   }
-  cb.pushFragmentUniformData(0, PhByteArray(block.data(), block.size()));
+  cb.pushFragmentUniformData(0, std::span<const uint8_t>(block));
 }
 
 void PhGraphMaterial3dResource::bindVertexParameters(
@@ -313,7 +310,7 @@ void PhGraphMaterial3dResource::bindVertexParameters(
   for (uint32_t slot = 0; slot < program->offset.textures; ++slot)
     bindVertexTexture(cb, slot, given->texture(program->textures[slot]));
   const auto block = blockOf(*program, *given, ctx.cameraPosition, ctx.time);
-  cb.pushVertexUniformData(1, PhByteArray(block.data(), block.size()));
+  cb.pushVertexUniformData(1, std::span<const uint8_t>(block));
 }
 
 std::vector<uint8_t>

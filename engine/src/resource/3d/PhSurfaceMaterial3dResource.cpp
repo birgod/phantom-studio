@@ -1,7 +1,6 @@
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 
 #include "PhEngine.hpp"
-#include "core/PhByteArray.hpp"
 #include "core/PhImage.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
@@ -182,6 +181,7 @@ struct PhSurfaceMaterial3dResource::Impl {
   Made &madeFor(const PhMaterialRenderContext &ctx) {
     return made[static_cast<size_t>(std::clamp(ctx.turn + 1, 0, 2))];
   }
+  const PhGpuPipeline *bound = nullptr; // by the last draw, to compare with
 };
 
 // Fragment uniform block for the unlit shader, which is what wireframe draws
@@ -640,13 +640,22 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
 }
 
 // What ensurePipeline made ready.
-void PhSurfaceMaterial3dResource::bindPipeline(
+bool PhSurfaceMaterial3dResource::bindPipeline(
     PhGpuCommandBuffer &cb, Placing placing,
     const PhMaterialRenderContext &ctx) {
   const Impl::Made &made = _impl->madeFor(ctx);
-  cb.bindGraphicsPipeline(*made.pipelines[static_cast<size_t>(placing)]);
+  PhGpuPipeline &pipeline = *made.pipelines[static_cast<size_t>(placing)];
   if (made.state.secondTexCoords)
     cb.bindVertexBuffer(1, *ctx.secondTexCoords, 0);
+  _impl->bound = &pipeline;
+  // The fog goes by these as well (bindSceneLighting).
+  if (const auto *after = ctx.after; after &&
+                                     after->_impl->bound == &pipeline &&
+                                     after->layingOf(ctx) == layingOf(ctx) &&
+                                     after->smoothCutout() == smoothCutout())
+    return false;
+  cb.bindGraphicsPipeline(pipeline);
+  return true;
 }
 
 // Wireframe draws every material the same flat colour. The point of the view is
@@ -663,8 +672,7 @@ void PhSurfaceMaterial3dResource::bindParametersForMode(
     bindTexture(cb, 0, nullptr);
     SurfaceUnlitBlock mb{};
     std::ranges::fill(mb.baseColor, 1.0f);
-    PhByteArray data(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
-    cb.pushFragmentUniformData(0, data);
+    cb.pushFragmentUniformData(0, bytesOf(mb));
     return;
   }
   switch (ctx.shadingMode) {
@@ -675,8 +683,7 @@ void PhSurfaceMaterial3dResource::bindParametersForMode(
     mb.baseColor[1] = 0.78f;
     mb.baseColor[2] = 0.85f;
     mb.baseColor[3] = 1.0f;
-    PhByteArray data(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
-    cb.pushFragmentUniformData(0, data);
+    cb.pushFragmentUniformData(0, bytesOf(mb));
     return;
   }
   case PhShadingMode::Simple:
@@ -699,11 +706,12 @@ bool PhSurfaceMaterial3dResource::bind(PhGpuCommandBuffer &cb,
   const Placing placing = moves ? Placing::Instanced : Placing::One;
   if (!ensurePipeline(placing, ctx))
     return false;
-  bindPipeline(cb, placing, ctx);
+  const bool isNew = bindPipeline(cb, placing, ctx);
   pushTransform(cb, ctx);
   bindVertexParameters(cb, ctx);
   bindParametersForMode(cb, ctx);
-  bindSceneLighting(cb, ctx);
+  if (isNew)
+    bindSceneLighting(cb, ctx);
   return true;
 }
 
@@ -720,8 +728,7 @@ void PhSurfaceMaterial3dResource::pushTransform(
   std::memcpy(tb.mvp, (movesVertices() ? ctx.viewProjection : ctx.mvp).data(),
               sizeof(tb.mvp));
   std::memcpy(tb.model, ctx.modelMatrix.data(), sizeof(tb.model));
-  PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
-  cb.pushVertexUniformData(0, tbData);
+  cb.pushVertexUniformData(0, bytesOf(tb));
 }
 
 void PhSurfaceMaterial3dResource::pushInstances(
@@ -732,8 +739,7 @@ void PhSurfaceMaterial3dResource::pushInstances(
               sizeof(tb.viewProjection));
   for (size_t i = 0; i < modelMatrices.size(); ++i)
     std::memcpy(tb.models[i], modelMatrices[i].data(), sizeof(tb.models[i]));
-  cb.pushVertexUniformData(
-      0, PhByteArray(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb)));
+  cb.pushVertexUniformData(0, bytesOf(tb));
 }
 
 bool PhSurfaceMaterial3dResource::bindInstanced(
@@ -744,11 +750,12 @@ bool PhSurfaceMaterial3dResource::bindInstanced(
   beginDraw();
   if (!ensurePipeline(Placing::Instanced, ctx))
     return false;
-  bindPipeline(cb, Placing::Instanced, ctx);
+  const bool isNew = bindPipeline(cb, Placing::Instanced, ctx);
   pushInstances(cb, ctx, modelMatrices);
   bindVertexParameters(cb, ctx);
   bindParametersForMode(cb, ctx);
-  bindSceneLighting(cb, ctx);
+  if (isNew)
+    bindSceneLighting(cb, ctx);
   return true;
 }
 
@@ -780,8 +787,7 @@ bool PhSurfaceMaterial3dResource::bindPlaced(
   tb.placing[0] = placements.order ? 1 : 0;
   // The one shader whose colours are what the display is to show.
   tb.placing[1] = shaderNameFor(ctx) == std::string_view("surface_unlit");
-  PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
-  cb.pushVertexUniformData(0, tbData);
+  cb.pushVertexUniformData(0, bytesOf(tb));
   PhGpuBuffer *const buffers[] = {placements.buffer, placements.order
                                                          ? placements.order
                                                          : placements.buffer};
@@ -827,9 +833,7 @@ void PhSurfaceMaterial3dResource::bindSceneLighting(
                      : static_cast<float>(static_cast<int>(laying));
   fog.shape[3] =
       smoothCutout() ? static_cast<float>(samplesOf(ctx.sampleCount)) : 0.0f;
-  cb.pushFragmentUniformData(
-      lit ? 2 : 1,
-      PhByteArray(reinterpret_cast<const uint8_t *>(&fog), sizeof(fog)));
+  cb.pushFragmentUniformData(lit ? 2 : 1, bytesOf(fog));
   if (!lit)
     return;
 
@@ -894,8 +898,7 @@ void PhSurfaceMaterial3dResource::bindSceneLighting(
   // An environment that has not finished convolving yet must not be read.
   if (!environment || !environment->irradiance || !environment->reflection)
     lb.environment[3] = 0.0f;
-  PhByteArray lbData(reinterpret_cast<const uint8_t *>(&lb), sizeof(lb));
-  cb.pushFragmentUniformData(1, lbData);
+  cb.pushFragmentUniformData(1, bytesOf(lb));
 }
 
 PH_REGISTRATION {

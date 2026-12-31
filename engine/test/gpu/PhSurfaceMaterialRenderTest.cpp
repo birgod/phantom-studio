@@ -17,6 +17,7 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhFogComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
@@ -605,6 +606,114 @@ TEST_F(PhSurfaceMaterialRender, AnAdditiveSurfaceHidesNothing) {
   EXPECT_NEAR(center.r, 0.6f, 0.03f);
   EXPECT_NEAR(center.g, 0.6f, 0.03f);
   EXPECT_LT(center.b, 0.05f);
+}
+
+// What draws like the one before it takes over what that bound. Each is still
+// as it is where nothing was drawn before it.
+TEST_F(PhSurfaceMaterialRender, EachIsAsItIsAlone) {
+  SurfaceSceneFixture fixture;
+  fixture.scene.rootNode()->getChild(0)->setActive(false);
+  auto fog = std::make_shared<PhFogComponent3d>();
+  fixture.scene.rootNode()->createChild("Fog")->addComponent(fog);
+
+  auto image = std::make_shared<PhImage>(2, 2, PhImage::Format::RGBA8);
+  for (int i = 0; i < 4; ++i)
+    image->setPixel(i % 2, i / 2,
+                    i % 2 ? PhColor(1.0f, 0.3f, 0.1f, 1.0f)
+                          : PhColor(0.1f, 0.4f, 1.0f, 0.2f));
+  auto map = std::make_shared<PhImageTextureResource>();
+  map->setImage(image);
+
+  // Four by four, neighbours alike in most and not in all.
+  std::vector<std::shared_ptr<PhSurfaceMaterial3dResource>> all;
+  for (int i = 0; i < 16; ++i) {
+    const PhColor color(0.2f + 0.05f * float(i), 0.9f - 0.05f * float(i), 0.4f,
+                        0.6f);
+    std::shared_ptr<PhSurfaceMaterial3dResource> made;
+    if (i % 8 < 5) {
+      auto pbr = std::make_shared<PhPbrMaterial3dResource>();
+      pbr->setBaseColor(color);
+      pbr->setSpecularRoughness(0.4f + 0.03f * float(i));
+      if (i % 3 == 1)
+        pbr->setBaseColorMap(PhRef<PhTextureResource>(map));
+      made = pbr;
+    } else if (i % 8 < 7) {
+      auto lit = std::make_shared<PhLitMaterial3dResource>();
+      lit->setBaseColor(color);
+      made = lit;
+    } else {
+      auto unlit = std::make_shared<PhUnlitMaterial3dResource>();
+      unlit->setBaseColor(color);
+      made = unlit;
+    }
+    if (i == 3 || i == 4)
+      made->setAlphaCutoff(0.3f);
+    if (i == 4)
+      made->setSmoothCutout(true);
+    // Seen through, some in ways the fog goes by.
+    made->setTransparent(i >= 8);
+    made->setAdditive(i == 9);
+    if (i == 10)
+      made->setBlendMode(PhSurfaceMaterial3dResource::BlendMode::Multiply);
+    if (i == 12)
+      made->setTransparentFaces(
+          PhSurfaceMaterial3dResource::TransparentFaces::BackThenFront);
+    all.push_back(std::move(made));
+  }
+  auto tile = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makePlaneGeometry(1.4f, 1.4f));
+  std::vector<PhNode3d *> tiles;
+  for (int i = 0; i < 16; ++i) {
+    auto *node = fixture.scene.rootNode()->createChild("Tile");
+    node->transform().setPosition(
+        {1.5f * float(i % 4) - 2.25f, 0.0f, 1.5f * float(i / 4) - 2.25f});
+    auto mesh = std::make_shared<PhMeshComponent3d>();
+    mesh->setMesh(PhRef<PhMesh3dResource>(tile));
+    node->addComponent(mesh);
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, all[i]);
+    node->addComponent(renderer);
+    tiles.push_back(node);
+  }
+
+  const auto picture = [&] {
+    PhScene3dRenderer renderer;
+    renderer.setSize(64, 64);
+    renderer.setClearColor(PhColor(0.3f, 0.3f, 0.3f, 1.0f));
+    renderer.postProcess().setToneMapping(PhToneMapping::None);
+    renderer.postProcess().setFxaaEnabled(false);
+    std::vector<PhColor> pixels;
+    if (renderer.render(fixture.scene) && renderer.image())
+      for (int i = 0; i < 64 * 64; ++i)
+        pixels.push_back(renderer.image()->getPixel(i % 64, i / 64));
+    return pixels;
+  };
+  const auto together = picture();
+  if (together.empty())
+    GTEST_SKIP() << "offscreen render unavailable";
+  for (PhNode3d *node : tiles)
+    node->setActive(false);
+  const auto none = picture();
+  ASSERT_EQ(none.size(), together.size());
+  // Each pixel is one tile's at most, but for the edges.
+  std::vector<int> theirs(16, 0);
+  for (int i = 0; i < 16; ++i) {
+    tiles[i]->setActive(true);
+    const auto alone = picture();
+    ASSERT_EQ(alone.size(), together.size());
+    for (size_t at = 0; at < alone.size(); ++at) {
+      const PhColor &a = alone[at], &n = none[at], &t = together[at];
+      if (std::abs(a.r - n.r) + std::abs(a.g - n.g) + std::abs(a.b - n.b) <
+          0.02f)
+        continue;
+      ++theirs[i];
+      ASSERT_NEAR(t.r, a.r, 0.01f) << i << " at " << at;
+      ASSERT_NEAR(t.g, a.g, 0.01f) << i << " at " << at;
+      ASSERT_NEAR(t.b, a.b, 0.01f) << i << " at " << at;
+    }
+    tiles[i]->setActive(false);
+  }
+  EXPECT_GT(std::ranges::count_if(theirs, [](int n) { return n > 40; }), 13);
 }
 
 // A live material draws in its slot's place, the saved one untouched, and

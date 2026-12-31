@@ -470,6 +470,15 @@ struct PhMeshRenderBatch3d::Impl {
     bool isInstanced = false;
 
     bool operator==(const Bound &) const = default;
+    // PhMaterialRenderContext::after, for what is asked next.
+    static const PhSurfaceMaterial3dResource *
+    before(const std::optional<Bound> &bound, const Bound &asked) {
+      if (!bound)
+        return nullptr;
+      Bound alike = asked;
+      alike.material = bound->material;
+      return alike == *bound ? bound->material : nullptr;
+    }
   };
   static PhMaterialRenderContext materialContext(const PhRender3dContext &of) {
     PhMaterialRenderContext context;
@@ -595,6 +604,7 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
     const auto drawOne = [&](const PhMatrix4f &modelMatrix,
                              const PhMeshCut &cut) {
       const Impl::Bound asked = Impl::boundBy(group, false);
+      materialContext.after = Impl::Bound::before(bound, asked);
       materialContext.modelMatrix = modelMatrix;
       materialContext.mvp = context.viewProjection * modelMatrix;
       if (bound == asked)
@@ -617,6 +627,7 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
     if (group.modelMatrices.size() <= 1)
       continue;
     const Impl::Bound asked = Impl::boundBy(group, true);
+    materialContext.after = Impl::Bound::before(bound, asked);
     for (size_t first = 0; first < group.modelMatrices.size();
          first += PhSurfaceMaterial3dResource::MaxInstancesPerDraw) {
       const size_t count =
@@ -685,6 +696,8 @@ bool PhMeshRenderBatch3d::drawNow(const PhPlacedMesh3d &placed,
     context.commandBuffer.bindIndexBuffer(*indices, 0, false);
     material->eachTurn(materialContext, [&] {
       const bool isWhole = materialContext.turn < 0;
+      materialContext.after =
+          isWhole ? Impl::Bound::before(_impl->bound, asked) : nullptr;
       if (isWhole && _impl->bound == asked)
         material->bindNext(context.commandBuffer, materialContext);
       else if (material->bind(context.commandBuffer, materialContext))

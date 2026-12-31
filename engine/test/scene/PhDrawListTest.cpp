@@ -3,7 +3,9 @@
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhViewOccluders.hpp>
 #include <math/PhViewSides.hpp>
+#include <resource/3d/PhLitMaterial3dResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhSurfaceMaterial3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <scene/3d/PhDrawList3d.hpp>
@@ -505,6 +507,48 @@ TEST_F(PhDrawListTest, MaterialsAreAskedAsTheyAre) {
   rendererOf(two).setMaterialAt(0, plain);
   expectSame("and none any more");
   EXPECT_EQ(list.materials(scene).size(), 1u);
+}
+
+// The engine's own do tell, and what they said is kept until then.
+TEST_F(PhDrawListTest, AMaterialThatTellsIsAskedAgain) {
+  const auto pbr = std::make_shared<PhPbrMaterial3dResource>();
+  const auto lit = std::make_shared<PhLitMaterial3dResource>();
+  rendererOf(one).setMaterialAt(0, pbr);
+  rendererOf(two).setMaterialAt(0, lit);
+  rendererOf(under).setMaterialAt(0, pbr);
+  expectSame("at first");
+  const auto clear = [&] {
+    Components all;
+    for (const auto &each : list.inPass(scene, PhRender3dPass::Transparent, {}))
+      all.push_back(each.component);
+    std::ranges::sort(all);
+    return all;
+  };
+  Components both{&rendererOf(one), &rendererOf(under)};
+  std::ranges::sort(both);
+  EXPECT_TRUE(clear().empty());
+  pbr->setTransparent(true);
+  expectSame("one lets see through");
+  EXPECT_EQ(clear(), both);
+  pbr->setTransparent(false);
+  pbr->setTransmissionWeight(0.5f);
+  expectSame("or lets light through");
+  EXPECT_EQ(clear(), both);
+  pbr->setTransmissionWeight(0.0f);
+  lit->setAdditive(true);
+  expectSame("the other adds");
+  EXPECT_EQ(clear(), Components{&rendererOf(two)});
+  lit->setAdditive(false);
+  EXPECT_TRUE(clear().empty());
+
+  // Changed while nothing has it.
+  rendererOf(two).setMaterialAt(0, plain);
+  expectSame("gone");
+  lit->setTransparent(true);
+  expectSame("and changed");
+  rendererOf(two).setMaterialAt(0, lit);
+  expectSame("and back");
+  EXPECT_EQ(clear(), Components{&rendererOf(two)});
 }
 
 TEST_F(PhDrawListTest, WhatIsNotAsItsMeshIsAskedItself) {

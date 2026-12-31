@@ -2,7 +2,6 @@
 
 #include "PhEngine.hpp"
 #include "asset/PhAssetMeta.hpp"
-#include "core/PhByteArray.hpp"
 #include "core/PhSnapshot.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuTexture.hpp"
@@ -896,8 +895,13 @@ bool PhPbrMaterial3dResource::scattersLight() const {
          !isTransparent();
 }
 void PhPbrMaterial3dResource::beginDraw() {
-  _impl->letsLightPass = replacesWhatIsBehind();
-  _impl->scatters = !_impl->letsLightPass && scattersLight();
+  // As replacesWhatIsBehind() and scattersLight(), of one version of it.
+  const auto drawn = _impl->drawn.get();
+  _impl->letsLightPass =
+      drawn->transmissionWeight > 0.0f && coversWhatIsBehind();
+  _impl->scatters = !_impl->letsLightPass && drawn->subsurfaceWeight > 0.0f &&
+                    !drawn->geometryThinWalled &&
+                    !PhSurfaceMaterial3dResource::isTransparent();
 }
 const char *PhPbrMaterial3dResource::fragmentShaderName() const {
   return _impl->letsLightPass ? "surface_pbr_transmission"
@@ -1025,13 +1029,11 @@ void PhPbrMaterial3dResource::bindParameters(
     sb.subsurfaceRadius[0] = p->subsurfaceRadius * p->subsurfaceRadiusScale.r;
     sb.subsurfaceRadius[1] = p->subsurfaceRadius * p->subsurfaceRadiusScale.g;
     sb.subsurfaceRadius[2] = p->subsurfaceRadius * p->subsurfaceRadiusScale.b;
-    PhByteArray sbData(reinterpret_cast<const uint8_t *>(&sb), sizeof(sb));
-    cb.pushFragmentUniformData(0, sbData);
+    cb.pushFragmentUniformData(0, bytesOf(sb));
     return;
   }
   if (!_impl->letsLightPass) {
-    PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
-    cb.pushFragmentUniformData(0, mbData);
+    cb.pushFragmentUniformData(0, bytesOf(mb));
     return;
   }
 
@@ -1063,8 +1065,7 @@ void PhPbrMaterial3dResource::bindParameters(
   tb.paneParams[0] =
       p->transmissionDispersionScale / p->transmissionDispersionAbbeNumber;
   tb.paneParams[1] = p->geometryThinWalled ? 1.0f : 0.0f;
-  PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
-  cb.pushFragmentUniformData(0, tbData);
+  cb.pushFragmentUniformData(0, bytesOf(tb));
 }
 
 // Fragment uniform block for the Lit shader, which is what the simple view
@@ -1127,8 +1128,7 @@ void PhPbrMaterial3dResource::bindSimpleParameters(
   p->writePlacements(mb.uvAxes, mb.uvOffsets);
   mb.uvOffsets[1][3] = static_cast<float>(p->bySecondSet() & 7);
 
-  PhByteArray data(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
-  cb.pushFragmentUniformData(0, data);
+  cb.pushFragmentUniformData(0, bytesOf(mb));
 }
 
 void PhPbrMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {

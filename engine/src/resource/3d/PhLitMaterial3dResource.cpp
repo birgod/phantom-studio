@@ -1,7 +1,6 @@
 #include "resource/3d/PhLitMaterial3dResource.hpp"
 
 #include "asset/PhAssetMeta.hpp"
-#include "core/PhByteArray.hpp"
 #include "core/PhSnapshot.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
@@ -188,8 +187,7 @@ void PhLitMaterial3dResource::bindParameters(
   for (auto &axes : mb.uvAxes)
     std::ranges::copy(lies.axes(), axes);
 
-  PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
-  cb.pushFragmentUniformData(0, mbData);
+  cb.pushFragmentUniformData(0, bytesOf(mb));
 }
 
 void PhLitMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {

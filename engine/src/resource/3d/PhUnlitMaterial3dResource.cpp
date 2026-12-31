@@ -1,7 +1,6 @@
 #include "resource/3d/PhUnlitMaterial3dResource.hpp"
 
 #include "asset/PhAssetMeta.hpp"
-#include "core/PhByteArray.hpp"
 #include "core/PhSnapshot.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
@@ -80,8 +79,7 @@ void PhUnlitMaterial3dResource::bindParameters(
   mb.flags[1] = bindsLinearLight(p->baseColorMap.shared()) ? 1 : 0;
   mb.unlitParams[0] = alphaCutoff();
 
-  PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
-  cb.pushFragmentUniformData(0, mbData);
+  cb.pushFragmentUniformData(0, bytesOf(mb));
 }
 
 void PhUnlitMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {

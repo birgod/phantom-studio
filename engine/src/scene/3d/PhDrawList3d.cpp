@@ -8,9 +8,12 @@
 #include "math/PhMatrix.hpp"
 #include "math/PhViewSides.hpp"
 #include "render/PhMeshDepth.hpp"
+#include "resource/3d/PhLitMaterial3dResource.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
+#include "resource/3d/PhUnlitMaterial3dResource.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
@@ -118,6 +121,9 @@ struct Range {
 struct Look {
   std::vector<std::weak_ptr<PhMaterial3dResource>> materials;
   uint32_t users = 0;
+  // What follows is as they are, until one of them tells that it changed;
+  // never so where one does not tell.
+  bool isKnown = false;
   bool isOpaque = false;
   bool isTransparent = false;
   bool scatters = false;
@@ -221,6 +227,8 @@ struct PhDrawList3d::Impl {
   std::vector<uint32_t> drawing, asked;
   std::vector<Look> looks;
   std::unordered_map<std::vector<const void *>, uint32_t, LookHash> lookOf;
+  // By PhObject::serial of a material: those that it is in, or was.
+  std::unordered_map<uint64_t, std::vector<uint32_t>> looksWith;
   // Round those of `meshes` that are known, while nothing of them changed.
   bool isBoundsMade = false;
   PhAABB bounds;
@@ -280,8 +288,15 @@ struct PhDrawList3d::Impl {
       looks.emplace_back();
     Look &look = looks[found->second];
     // ⚠️ Where nobody had them since, others may be at the same addresses.
-    if (look.users++ == 0)
+    if (look.users++ == 0) {
       look.materials.assign(slots.begin(), slots.end());
+      look.isKnown = false;
+      for (const auto &material : slots)
+        if (material)
+          if (auto &with = looksWith[material->serial()];
+              std::ranges::find(with, found->second) == with.end())
+            with.push_back(found->second);
+    }
     letGoOfLook(each);
     each.look = found->second;
   }
@@ -446,6 +461,7 @@ struct PhDrawList3d::Impl {
     ranges.clear();
     looks.clear();
     lookOf.clear();
+    looksWith.clear();
     places.clear();
     hasPlacesBySerial = false;
     nodesOf.clear();
@@ -516,6 +532,10 @@ struct PhDrawList3d::Impl {
         take(place->at);
       else if (place || nodesOf.contains(serial))
         changedOthers.push_back(serial);
+      else if (const auto with = looksWith.find(serial);
+               with != looksWith.end())
+        for (const uint32_t at : with->second)
+          looks[at].isKnown = false;
     }
     std::ranges::sort(changedOthers);
     const auto same = std::ranges::unique(changedOthers);
@@ -919,10 +939,17 @@ struct PhDrawList3d::Impl {
       if (!putAnew(scene))
         make(scene);
     }
-    // They are few, and not all of them tell.
     for (Look &look : looks)
-      if (look.users > 0)
+      if (look.users > 0 && !look.isKnown)
         see(look);
+  }
+
+  // Whether noteChange() tells of every change in what one says of itself. A
+  // graph's goes by its graph too, and who derives from these may say anything.
+  static bool tellsChanges(const PhMaterial3dResource &material) {
+    return isJust<PhPbrMaterial3dResource>(material) ||
+           isJust<PhLitMaterial3dResource>(material) ||
+           isJust<PhUnlitMaterial3dResource>(material);
   }
 
   static void see(Look &look) {
@@ -933,9 +960,11 @@ struct PhDrawList3d::Impl {
     look.readsSceneDepth = look.readsSceneColor = false;
     look.isSolid = false;
     look.only = nullptr;
+    look.isKnown = true;
     std::optional<int> order;
     for (const auto &slot : look.materials)
       if (const auto material = slot.lock()) {
+        look.isKnown = look.isKnown && tellsChanges(*material);
         const bool isTransparent = material->isTransparent();
         look.isTransparent = look.isTransparent || isTransparent;
         look.isOpaque = look.isOpaque || !isTransparent;
