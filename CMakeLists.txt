@@ -121,6 +121,16 @@ if(NOT DEFINED CMAKE_LINKER_TYPE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     elseif(PH_LLD)
         set(CMAKE_LINKER_TYPE LLD)
     endif()
+elseif(NOT DEFINED CMAKE_LINKER_TYPE AND APPLE AND
+       CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    # mold links for the Mac under this name; a mold without it cannot. By its
+    # path: clang looks for -fuse-ld=mold on PATH, which need not have
+    # Homebrew's directory. And not as CMAKE_LINKER_TYPE: configure's checks
+    # take that without the path, and each would quietly fail.
+    find_program(PH_LD64_MOLD ld64.mold)
+    if(PH_LD64_MOLD)
+        add_link_options("--ld-path=${PH_LD64_MOLD}")
+    endif()
 endif()
 # A compile already done for these exact inputs is fetched rather than redone
 # (switching branches, a clean build directory).
