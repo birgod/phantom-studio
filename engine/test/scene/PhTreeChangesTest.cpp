@@ -235,7 +235,7 @@ protected:
       ASSERT_EQ((*steps)[i].updatesContent, (*otherSteps)[i].updatesContent);
       ASSERT_EQ((*steps)[i].mayBeLive, (*otherSteps)[i].mayBeLive);
     }
-    ASSERT_EQ(list.others(scene, &eye), anew.others(scene, &eye));
+    ASSERT_EQ(list.gizmos(scene, &eye), anew.gizmos(scene, &eye));
     ASSERT_EQ(list.materials(scene), anew.materials(scene));
     for (int i = 0; i < 12; ++i) {
       const PhVector3f at(somewhere(), somewhere(), somewhere());
@@ -607,7 +607,7 @@ TEST_F(PhTreeChangesTest, AnotherSceneIsLookedAtAnew) {
   only->addComponent(std::make_shared<PhLightComponent3d>());
   EXPECT_EQ((*roster.of<PhNode3d, PhNode3d>(other)),
             std::vector<PhNode3d *>{only});
-  EXPECT_EQ(list.others(other).size(), 1u);
+  EXPECT_EQ(list.gizmos(other).size(), 1u);
   EXPECT_EQ(describer.describe(other).objects.size(), 2u);
   expectSameList();
   expectSameDirectory();

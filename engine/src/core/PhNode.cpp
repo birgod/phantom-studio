@@ -224,6 +224,8 @@ constexpr std::string_view nameOf(PhNode::Pass pass) {
     return "lateUpdateContent";
   case PhNode::Pass::Draw:
     return "render3d";
+  case PhNode::Pass::Gizmo:
+    return "renderGizmo";
   }
   return {};
 }
@@ -234,7 +236,7 @@ void PhNode::noteLeftAsIs(PhTypeInfo &type, Pass pass) {
 }
 
 bool PhNode::answersTo(Pass pass) const {
-  if (script() && pass != Pass::Draw)
+  if (script() && pass != Pass::Draw && pass != Pass::Gizmo)
     return true;
   // ⚠️ By its very class: one that is not registered may have an override.
   const PhTypeInfo *type = PhTypeRegistry::findType(&typeid(*this));

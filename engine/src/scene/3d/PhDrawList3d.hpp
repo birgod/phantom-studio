@@ -118,9 +118,9 @@ public:
   };
   std::vector<Nearby> nearby(const PhScene3d &scene, const Search &search);
 
-  // All but the meshes that are known, which have no gizmo. `eye` as of Wanted;
+  // What may have a gizmo (PhComponent3d::renderGizmo). `eye` as of Wanted;
   // those on one of `always` whatever the distance.
-  std::vector<PhComponent3d *> others(const PhScene3d &scene,
+  std::vector<PhComponent3d *> gizmos(const PhScene3d &scene,
                                       const PhVector3f *eye = nullptr,
                                       std::span<PhNode3d *const> always = {});
   // One that does something of its own as a step goes by, and what of it

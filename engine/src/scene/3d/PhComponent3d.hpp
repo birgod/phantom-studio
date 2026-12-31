@@ -352,6 +352,10 @@ public:
       if constexpr (std::is_same_v<decltype(&T::lateUpdateContent),
                                    decltype(&PhComponent3d::lateUpdateContent)>)
         noteLeftAsIs(type, Pass::LateContent);
+    if constexpr (requires { &T::renderGizmo; })
+      if constexpr (std::is_same_v<decltype(&T::renderGizmo),
+                                   decltype(&PhComponent3d::renderGizmo)>)
+        noteLeftAsIs(type, Pass::Gizmo);
     // Any one of them is enough for it to be asked for all.
     if constexpr (requires {
                     &T::render3d;

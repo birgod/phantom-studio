@@ -156,8 +156,11 @@ TEST_F(PhTreePassesTest, OnlyWhatDoesSomethingIsAsked) {
   EXPECT_TRUE(PhPointCloudRendererComponent3d().answersTo(Pass::Draw));
   EXPECT_FALSE(PhAudioSourceComponent3d().answersTo(Pass::Draw));
   EXPECT_FALSE(PhLightComponent3d().answersTo(Pass::Draw));
+  EXPECT_TRUE(PhLightComponent3d().answersTo(Pass::Gizmo));
+  EXPECT_FALSE(PhMeshRendererComponent3d().answersTo(Pass::Gizmo));
   // Of a class nobody registered, nothing is known.
   EXPECT_TRUE(Acting3d().answersTo(Pass::Draw));
+  EXPECT_TRUE(Acting3d().answersTo(Pass::Gizmo));
   EXPECT_TRUE(Acting3d().answersTo(Pass::Update));
   EXPECT_TRUE(Acting3d().answersTo(Pass::Content));
 }

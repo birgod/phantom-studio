@@ -48,7 +48,9 @@ struct Drawn {
   PhDrawList3d::Step step; // while it is not known
   // One of those: the rest here holds. Else it is to be asked itself.
   bool isKnown = false;
-  bool draws = true; // of one that is not: it may, by its class
+  // Of one that is not: it may, by its class.
+  bool draws = true;
+  bool hasGizmo = true;
   bool hasMesh = false;
   bool casts = false;
   uint64_t mesh = 0; // PhObject::serial
@@ -212,7 +214,7 @@ struct PhDrawList3d::Impl {
   std::vector<char> isShowing; // by range, as of the last lookFrom()
   std::vector<char> seen;
   std::shared_ptr<const std::vector<Step>> steps;
-  std::vector<uint32_t> others; // by place in `drawn`
+  std::vector<uint32_t> gizmos; // those that may have one, by place in `drawn`
   // Likewise all that may draw, and of those the ones that are not known.
   bool isDrawingFound = false;
   std::vector<uint32_t> drawing, asked;
@@ -403,6 +405,7 @@ struct PhDrawList3d::Impl {
       if (!each.isKnown) {
         each.step = Step::of(*component, each.hasContent);
         each.draws = component->answersTo(PhNode::Pass::Draw);
+        each.hasGizmo = component->answersTo(PhNode::Pass::Gizmo);
       }
       nodes[at].hasOthers = nodes[at].hasOthers || !each.isKnown;
     }
@@ -413,18 +416,19 @@ struct PhDrawList3d::Impl {
         add(*child, at, layers, range, isEditorOnly, hasContent);
   }
 
-  // What does something as a step goes by, and `others`.
+  // What does something as a step goes by, and `gizmos`.
   void noteSteps() {
     auto does = std::make_shared<std::vector<Step>>();
     isDrawingFound = false;
-    others.clear();
+    gizmos.clear();
     for (const Node &node : nodes) {
       if (node.step.isAny())
         does->push_back(node.step);
       if (node.hasOthers)
         for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i)
           if (const Drawn &each = drawn[i]; !each.isKnown) {
-            others.push_back(i);
+            if (each.hasGizmo)
+              gizmos.push_back(i);
             if (each.step.isAny())
               does->push_back(each.step);
           }
@@ -1377,13 +1381,13 @@ std::vector<PhDrawList3d::Nearby> PhDrawList3d::nearby(const PhScene3d &scene,
 }
 
 std::vector<PhComponent3d *>
-PhDrawList3d::others(const PhScene3d &scene, const PhVector3f *eye,
+PhDrawList3d::gizmos(const PhScene3d &scene, const PhVector3f *eye,
                      std::span<PhNode3d *const> always) {
   const std::lock_guard lock(_impl->mutex);
   _impl->follow(scene);
   _impl->lookFrom(eye);
   std::vector<PhComponent3d *> all;
-  for (const uint32_t at : _impl->others)
+  for (const uint32_t at : _impl->gizmos)
     if (const Drawn &each = _impl->drawn[at];
         _impl->shows(each.range) ||
         std::ranges::find(always, each.component->node()) != always.end())

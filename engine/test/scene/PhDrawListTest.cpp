@@ -184,6 +184,12 @@ protected:
                 return each.depthSignature() != 0;
               }));
 
+    const auto gizmos = list.gizmos(scene);
+    EXPECT_EQ(Components(gizmos.begin(), gizmos.end()),
+              walked(true, ~0u, [](const PhComponent3d &each) {
+                return each.answersTo(PhNode::Pass::Gizmo);
+              }));
+
     // Whatever a ray hits is among what it is said to go along.
     for (int i = 0; i < 48; ++i) {
       PhPickContext ray;
@@ -321,7 +327,7 @@ protected:
 
 TEST_F(PhDrawListTest, ItIsWhatTheTreeSays) {
   expectSame("at first");
-  EXPECT_TRUE(list.others(scene).empty());
+  EXPECT_TRUE(list.gizmos(scene).empty());
 
   under->transform().setPosition(PhVector3f(0.0f, 3.0f, 0.0f));
   expectSame("one moved");
@@ -506,13 +512,18 @@ TEST_F(PhDrawListTest, WhatIsNotAsItsMeshIsAskedItself) {
   auto smooth = std::make_shared<PhMeshSmoothComponent3d>();
   one->addComponent(smooth);
   expectSame("a modifier has a say in one");
-  const auto others = list.others(scene);
-  EXPECT_NE(std::ranges::find(others, &rendererOf(one)), others.end());
+  const auto isAsked = [&] {
+    for (const auto &each : list.inPass(scene, PhRender3dPass::Opaque, {}))
+      if (each.component == &rendererOf(one))
+        return each.isAsked;
+    return false;
+  };
+  EXPECT_TRUE(isAsked());
   smooth->setEnabled(false);
   expectSame("and is switched off");
   one->removeComponent(smooth.get());
   expectSame("and gone");
-  EXPECT_TRUE(list.others(scene).empty());
+  EXPECT_FALSE(isAsked());
 }
 
 TEST_F(PhDrawListTest, WhatIsHiddenIsLeftOut) {
@@ -689,7 +700,7 @@ TEST_F(PhDrawListTest, AStepAsksOnlyWhatDoesSomething) {
   auto light = std::make_shared<PhLightComponent3d>();
   group->addComponent(light);
   EXPECT_TRUE(steps().empty());
-  EXPECT_EQ(list.others(scene).size(), 1u);
+  EXPECT_EQ(list.gizmos(scene).size(), 1u);
 
   auto player = std::make_shared<PhMediaPlayerComponent3d>();
   one->addComponent(player);

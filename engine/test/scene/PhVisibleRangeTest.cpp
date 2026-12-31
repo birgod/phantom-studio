@@ -183,11 +183,11 @@ TEST_F(PhVisibleRange, WhatIsNotAMeshIsLeftOutToo) {
   scene.load();
   const PhVector3f close(5.0f, 0.0f, 0.0f), away(50.0f, 0.0f, 0.0f);
   const std::vector<PhComponent3d *> both{&light, &ends};
-  EXPECT_EQ(list.others(scene), both);
-  EXPECT_EQ(list.others(scene, &close), both);
-  EXPECT_TRUE(list.others(scene, &away).empty());
+  EXPECT_EQ(list.gizmos(scene), both);
+  EXPECT_EQ(list.gizmos(scene, &close), both);
+  EXPECT_TRUE(list.gizmos(scene, &away).empty());
   PhNode3d *const selected[] = {lamp};
-  EXPECT_EQ(list.others(scene, &away, selected), both);
+  EXPECT_EQ(list.gizmos(scene, &away, selected), both);
   EXPECT_EQ(scene.lights().size(), 1u) << "it shines on";
 }
 

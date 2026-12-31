@@ -1727,7 +1727,7 @@ void PhScene3d::renderEditorItems(PhGpuCommandBuffer &commandBuffer,
   _impl->overlayRenderer.render(
       commandBuffer, viewProjection, cameraPosition, viewportWidth,
       viewportHeight,
-      _impl->drawList.others(*this, &cameraPosition, selectedNodes), &camera,
+      _impl->drawList.gizmos(*this, &cameraPosition, selectedNodes), &camera,
       selectedNodes);
 }
 
