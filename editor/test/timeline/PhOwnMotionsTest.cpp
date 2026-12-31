@@ -1579,6 +1579,23 @@ TEST_F(PhOwnLooksTest, TextOutlinesDoWhatOthersDid) {
   steps.back()->undo();
   EXPECT_EQ(to[1]->paint(), Shape::Fill::Solid);
   EXPECT_EQ(to[1]->lineColor(), blue);
+
+  // How far one is moved goes with that of the other, whatever its width.
+  const auto [cast, shadow] = lined("Cast", 1, 0.0f);
+  const auto [longer, its] = lined("Longer", 1, 0.0f);
+  for (Outline *each : {shadow[0], its[0]})
+    each->setStyle(Outline::Style::Shadow);
+  shadow[0]->setOffset({6.0f, -4.0f});
+  its[0]->setOffset({12.0f, -8.0f});
+  look(shadow[0], "offset", "Vector2f",
+       {{0.0, PhVariant(std::make_shared<PhVector2f>(0.0f, 0.0f))},
+        {0.5, PhVariant(std::make_shared<PhVector2f>(9.0f, -6.0f))},
+        {1.0, PhVariant(std::make_shared<PhVector2f>(6.0f, -4.0f))}});
+  put(saved(cast, "Cast", {}), longer, 0.0);
+  const PhVariant most = seen(its[0], "offset", 0.5);
+  ASSERT_TRUE(most.getAs<PhVector2f>());
+  EXPECT_NEAR(most.getAs<PhVector2f>()->x(), 18.0f, 1e-4f);
+  EXPECT_NEAR(most.getAs<PhVector2f>()->y(), -12.0f, 1e-4f);
 }
 
 // A shape has what a modifier did there done to it too: by one it has, or by

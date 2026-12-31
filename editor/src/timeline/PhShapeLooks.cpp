@@ -102,7 +102,8 @@ Way wayOf(const std::string &sort, const std::string &path,
   if (sort == "trim" && path != "offset")
     return Way::Part;
   if (path == kCorners || path == "radius" || path == "amount" ||
-      path == "spacing" || path == "move" || path == "lineWidth")
+      path == "spacing" || path == "move" || path == "lineWidth" ||
+      (sort == "outline" && path == "offset"))
     return Way::Length;
   return path == "scale" || path == "speed" || path.ends_with("Opacity")
              ? Way::Times
@@ -1001,6 +1002,10 @@ bool Putting::key(PhLayer &layer, const Own &own,
 }
 
 bool hasWidth(const PhObject &component) {
+  // A shadow of a text may be no wider than what is over it.
+  if (const auto *outline = dynamic_cast<const TextOutline *>(&component);
+      outline && outline->style() != TextOutline::Style::Line)
+    return true;
   return component.getProperty("lineWidth").toDouble() > 0.0;
 }
 
