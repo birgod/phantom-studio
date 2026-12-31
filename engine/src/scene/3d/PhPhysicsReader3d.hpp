@@ -125,6 +125,14 @@ private:
     PhRigidBodyComponent3d *body = nullptr;
     PhNode3d *bodyNode = nullptr;
   };
+  struct SoftAt {
+    PhDeformableComponent3d *soft = nullptr;
+    PhNode3d *node = nullptr;
+    PhMatrix4f world;
+    uint64_t authored = 0; // PhObject::propertyRevision
+    // Which of the snapshot's it is, or -1 when there is nothing of it.
+    int at = -1;
+  };
   struct JointAt {
     PhJointComponent3d *joint = nullptr;
     PhRigidBodyComponent3d *body = nullptr;
@@ -143,6 +151,7 @@ private:
   void tellShapes(Told &told);
   void addSettings(Told &told);
   void tellOthers(Told &told);
+  void tellSoft(Told &told);
   void tellCopies();
   void tellForces(const PhScene3d &scene);
   void measure();
@@ -177,7 +186,7 @@ private:
   std::vector<std::pair<PhActuatorComponent3d *, PhNode3d *>> _actuators;
   std::vector<PhTendonComponent3d *> _tendons;
   std::vector<PhJointCouplingComponent3d *> _couplings;
-  std::vector<PhDeformableComponent3d *> _deformables;
+  std::vector<SoftAt> _soft;
   uint64_t _settings = 0; // what the settings of all of them add up to
   uint64_t _bodySettings = 0; // of that, bodies, colliders and materials
   uint64_t _renames = 0;  // PhObjectRegistry::renames
@@ -195,8 +204,6 @@ private:
   // What the bodies bring of a medium of their own.
   float _density = 0.0f;
   float _viscosity = 0.0f;
-  // Those of the deformables, by place in the snapshot.
-  std::vector<std::pair<size_t, const PhDeformableComponent3d *>> _movedSoft;
   // How far each body reaches along its own axes, and the structure it was
   // measured at.
   std::vector<PhVector3f> _reaches;

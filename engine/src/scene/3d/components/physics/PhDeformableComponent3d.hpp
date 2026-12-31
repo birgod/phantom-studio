@@ -147,11 +147,14 @@ public:
   // Where its vertices are now.
   std::vector<PhVector3f> worldVertices() const;
   void applyWorldVertices(const std::vector<PhVector3f> &vertices);
-  void refreshRenderMesh();
   // The body as it is now: the mesh the node's mesh component draws in place
   // of its own (PhMeshComponent3d::drawnMesh); null before there is one.
   // The mesh component keeps the mesh it was given, which is what is saved.
   PhMesh3dResource *deformedMesh() const;
+  // Its vertices are on their way to the GPU (PhScene3d::meshBends), which the
+  // scene has done once a frame. For who has the GPU read it before that.
+  void sendMesh() const;
+  void lateUpdateContent() override;
 
 protected:
   void onLoad() override;

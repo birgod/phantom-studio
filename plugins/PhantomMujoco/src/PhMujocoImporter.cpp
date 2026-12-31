@@ -3372,7 +3372,6 @@ importMujocoScene(const std::string &path,
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterials({std::move(material)});
     flexNode->addComponent(std::move(renderer));
-    deformableComponent->refreshRenderMesh();
 
     for (auto &twist : twistActuators) {
       if (twist.flex != f || !twist.actuator)

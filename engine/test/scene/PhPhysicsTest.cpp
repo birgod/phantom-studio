@@ -1,5 +1,6 @@
 #include <PhEngine.hpp>
 #include <core/PhImage.hpp>
+#include <core/PhMesh3d.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhProviderServer.hpp>
 #include <core/PhRef.hpp>
@@ -26,8 +27,10 @@
 #include <chrono>
 #include <cmath>
 #include <memory>
+#include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -1143,4 +1146,117 @@ TEST(PhDeformableComponent3d, DrawsItsShapeAndLeavesTheMeshItWasGiven) {
   EXPECT_EQ(mesh->drawnMesh(), cloth->deformedMesh());
   cloth->setEnabled(false);
   EXPECT_EQ(mesh->drawnMesh(), given.get());
+}
+
+namespace {
+
+// Each triangle's corners, in turn.
+std::vector<PhMesh3d::Vertex> cornersOf(const PhMesh3d &mesh) {
+  const std::span indices(
+      reinterpret_cast<const uint32_t *>(mesh.indexData().data()),
+      mesh.indexCount());
+  std::vector<PhMesh3d::Vertex> corners;
+  for (const uint32_t index : indices)
+    corners.push_back(mesh.vertices()[index]);
+  return corners;
+}
+
+void expectAt(const PhMesh3d::Vertex &vertex, const PhVector3f &position,
+              const PhVector3f &normal) {
+  EXPECT_LT((vertex.position - position).norm(), 1e-5f)
+      << vertex.position.transpose() << " is not " << position.transpose();
+  EXPECT_LT((vertex.normal - normal).norm(), 1e-5f)
+      << vertex.normal.transpose() << " is not " << normal.transpose();
+}
+
+} // namespace
+
+// Two sides with edges between them, wherever its points go; one that comes to
+// rest is not drawn anew.
+TEST(PhDeformableComponent3d, AClothIsDrawnWhereItsPointsAre) {
+  PhNode3d node("Cloth");
+  node.transform().setPosition({5.0f, 0.0f, 0.0f});
+  auto cloth = std::make_shared<PhDeformableComponent3d>();
+  node.addComponent(cloth);
+  cloth->setDimension(2);
+  cloth->setRadius(0.1f);
+  cloth->setVertices({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}});
+  cloth->setElements({0, 1, 2, 1, 3, 2});
+  const PhMesh3dResource *drawn = cloth->deformedMesh();
+  ASSERT_NE(drawn, nullptr);
+  const PhVector3f z = PhVector3f::UnitZ();
+  {
+    const auto mesh = drawn->mesh();
+    EXPECT_EQ(mesh->vertexCount(), 8u);
+    const auto corners = cornersOf(*mesh);
+    ASSERT_EQ(corners.size(), 2u * 6 + 4u * 6);
+    expectAt(corners[1], {1.0f, 0.0f, 0.1f}, z);
+    expectAt(corners[4], {1.0f, 0.0f, -0.1f}, -z);
+  }
+
+  // Turned over by the simulation, which has it in the world.
+  const std::vector<PhVector3f> turned{
+      {5, 0, 0}, {5, 0, -1}, {5, 1, 0}, {5, 1, -1}};
+  uint64_t version = drawn->version();
+  cloth->applyWorldVertices(turned);
+  ASSERT_EQ(cloth->deformedMesh(), drawn);
+  EXPECT_NE(std::exchange(version, drawn->version()), drawn->version());
+  expectAt(cornersOf(*drawn->mesh())[1], {0.1f, 0.0f, -1.0f},
+           PhVector3f::UnitX());
+  cloth->applyWorldVertices(turned);
+  EXPECT_EQ(cloth->deformedMesh()->version(), version);
+
+  // As many triangles, of other points.
+  cloth->setElements({0, 1, 3, 0, 3, 2});
+  expectAt(cornersOf(*cloth->deformedMesh()->mesh())[2], {0.1f, 1.0f, -1.0f},
+           PhVector3f::UnitX());
+  cloth->setRadius(0.3f);
+  expectAt(cornersOf(*cloth->deformedMesh()->mesh())[2], {0.3f, 1.0f, -1.0f},
+           PhVector3f::UnitX());
+}
+
+// A point on a seam has a corner for each side of it, and else one for all.
+TEST(PhDeformableComponent3d, APointHasACornerForEachTextureCoordinate) {
+  PhDeformableComponent3d cloth;
+  cloth.setDimension(2);
+  cloth.setVertices({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}});
+  cloth.setElements({0, 1, 2, 1, 3, 2});
+  cloth.setTextureCoordinates(
+      {{0.0f, 0.0f}, {0.5f, 0.0f}, {0.0f, 1.0f}, {1.0f, 1.0f}, {0.6f, 0.0f}});
+  cloth.setElementTextureCoordinates({0, 1, 2, 4, 3, 2});
+  const auto mesh = cloth.deformedMesh()->mesh();
+  EXPECT_EQ(mesh->vertexCount(), 2u * 5);
+  const auto corners = cornersOf(*mesh);
+  EXPECT_FLOAT_EQ(corners[1].texCoord.x(), 0.5f);
+  EXPECT_FLOAT_EQ(corners[6].texCoord.x(), 0.6f);
+  EXPECT_LT((corners[1].position - corners[6].position).norm(), 1e-6f);
+}
+
+// Only the outside of a body is drawn, and a rope as tubes; its triangles stay
+// as they are where two of its points meet.
+TEST(PhDeformableComponent3d, BodiesAndRopesAreDrawn) {
+  PhDeformableComponent3d body;
+  body.setDimension(3);
+  body.setVertices({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 1}});
+  body.setElements({0, 1, 2, 3, 1, 2, 3, 4});
+  EXPECT_EQ(body.deformedMesh()->mesh()->indexCount(), 6u * 6);
+
+  PhNode3d node("Rope");
+  auto rope = std::make_shared<PhDeformableComponent3d>();
+  node.addComponent(rope);
+  rope->setDimension(1);
+  rope->setRadius(0.5f);
+  rope->setVertices({{0, 0, 0}, {1, 0, 0}, {2, 0, 0}});
+  rope->setElements({0, 1, 1, 2});
+  const auto mesh = rope->deformedMesh()->mesh();
+  EXPECT_EQ(mesh->indexCount(), 2u * 8 * 6);
+  EXPECT_LT((mesh->localBounds().min - PhVector3f(0, -0.5f, -0.5f)).norm(),
+            1e-5f);
+  EXPECT_LT((mesh->localBounds().max - PhVector3f(2, 0.5f, 0.5f)).norm(),
+            1e-5f);
+  rope->applyWorldVertices({{0, 0, 0}, {0, 0, 0}, {2, 0, 0}});
+  const auto met = rope->deformedMesh()->mesh();
+  EXPECT_EQ(met->indexCount(), mesh->indexCount());
+  for (const PhMesh3d::Vertex &vertex : met->vertices())
+    EXPECT_NEAR(vertex.normal.norm(), 1.0f, 1e-5f);
 }

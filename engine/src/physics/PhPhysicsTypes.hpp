@@ -627,6 +627,8 @@ struct PH_API PhPhysicsDeformablePin {
   uint32_t vertex = 0;
   std::string bodyId;
   PhVector3f localAnchor{0.0f, 0.0f, 0.0f};
+
+  bool operator==(const PhPhysicsDeformablePin &) const = default;
 };
 
 // An interpolation control point attached to a rigid body. Interpolated
@@ -636,6 +638,8 @@ struct PH_API PhPhysicsDeformableControlPin {
   uint32_t controlPoint = 0;
   // An empty body id attaches the control point to the static world.
   std::string bodyId;
+
+  bool operator==(const PhPhysicsDeformableControlPin &) const = default;
 };
 
 // Backend-independent surface/volume deformable data. Vertices and elements
@@ -725,6 +729,8 @@ struct PH_API PhPhysicsDeformableDesc {
   // The strain past which the material yields and keeps the deformation, for
   // stretching (x) and bending (y). Zero keeps it elastic.
   PhVector2f yieldStrain = PhVector2f::Zero();
+
+  bool operator==(const PhPhysicsDeformableDesc &) const = default;
 };
 
 // A surface sampled at discrete taxels. Positions and frames are local to the
@@ -747,9 +753,9 @@ phPhysicsDeformableSurfaceTriangles(const PhPhysicsDeformableDesc &deformable);
 
 struct PH_API PhPhysicsSceneSnapshot {
   // Two with the same one, unless it is 0, differ in nothing but where the
-  // bodies that are not static are, how fast those move and what pulls them,
-  // and in what the actuators are asked to do. A backend that has it already
-  // need not look at the rest again. Another one says nothing.
+  // bodies that are not static are, how fast those move, what pulls them and
+  // the deformables, and in what the actuators are asked to do. A backend that
+  // has it already need not look at the rest again. Another one says nothing.
   uint64_t structure = 0;
   PhPhysicsWorldDesc world;
   std::vector<PhPhysicsMaterialDesc> materials;

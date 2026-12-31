@@ -410,7 +410,7 @@ void PhPhysicsReader3d::find(const PhScene3d &scene) {
   _actuators.clear();
   _tendons.clear();
   _couplings.clear();
-  _deformables.clear();
+  _soft.clear();
   const PhNode3d *root = scene.rootNode();
   _nodes.insert(root->serial());
   if (root->isActive())
@@ -519,7 +519,7 @@ void PhPhysicsReader3d::findUnder(PhNode3d &node, PhRigidBodyComponent3d *body,
         _couplings.push_back(coupling);
       } else if (auto *deformable =
                      dynamic_cast<PhDeformableComponent3d *>(one)) {
-        _deformables.push_back(deformable);
+        _soft.push_back({deformable, &node, {}});
       } else if (auto *sensor =
                      dynamic_cast<PhTactileSensorComponent3d *>(one)) {
         if (body)
@@ -653,8 +653,9 @@ bool PhPhysicsReader3d::tell(const PhScene3d &scene, bool isNew) {
   tellCopies();
   tellWorld(scene, told);
   tellOthers(told);
-  // Of the copies and of what bends, it is not known.
-  if (!_copies.empty() || !_deformables.empty() || !_sensors.empty())
+  tellSoft(told);
+  // Of the copies and the sensors, it is not known.
+  if (!_copies.empty() || !_sensors.empty())
     _snapshot->structure = 0;
   else if (told.isOther || told.settings != _settings || !_snapshot->structure)
     _snapshot->structure = nextStructure();
@@ -837,20 +838,6 @@ void PhPhysicsReader3d::tellOthers(Told &told) {
     }
   told(_snapshot->jointCouplings, couplings);
 
-  _snapshot->deformables.clear();
-  _movedSoft.clear();
-  for (const PhDeformableComponent3d *deformable : _deformables) {
-    auto desc = deformable->buildPhysicsDesc();
-    const size_t elementSize =
-        static_cast<size_t>(std::clamp(desc.dimension, 1, 3) + 1);
-    if (!desc.vertices.empty() && desc.elements.size() >= elementSize &&
-        desc.elements.size() % elementSize == 0) {
-      if (deformable->forceMask())
-        _movedSoft.emplace_back(_snapshot->deformables.size(), deformable);
-      _snapshot->deformables.push_back(std::move(desc));
-    }
-  }
-
   _snapshot->tactileSensors.clear();
   for (const SensorAt &at : _sensors) {
     if (at.sensor->taxelPositions().empty())
@@ -868,6 +855,46 @@ void PhPhysicsReader3d::tellOthers(Told &told) {
     desc.triangles = at.sensor->triangles();
     _snapshot->tactileSensors.push_back(std::move(desc));
   }
+}
+
+// A cloth has some thousands of points, which stay as they were authored.
+void PhPhysicsReader3d::tellSoft(Told &told) {
+  std::vector<PhPhysicsDeformableDesc> &all = _snapshot->deformables;
+  std::vector<char> isDue(_soft.size());
+  for (size_t i = 0; i < _soft.size(); ++i) {
+    SoftAt &one = _soft[i];
+    const uint64_t authored = one.soft->propertyRevision();
+    const PhMatrix4f world = one.node->worldMatrix();
+    isDue[i] =
+        told.withNames || authored != one.authored || !(world == one.world);
+    one.authored = authored;
+    one.world = world;
+  }
+  if (std::ranges::none_of(isDue, [](char each) { return each != 0; }))
+    return;
+  told.isOther = true;
+  std::vector<PhPhysicsDeformableDesc> now;
+  now.reserve(_soft.size());
+  for (size_t i = 0; i < _soft.size(); ++i) {
+    SoftAt &one = _soft[i];
+    if (!isDue[i]) {
+      if (one.at >= 0)
+        now.push_back(std::move(all[static_cast<size_t>(one.at)]));
+    } else {
+      auto desc = one.soft->buildPhysicsDesc();
+      const size_t corners =
+          static_cast<size_t>(std::clamp(desc.dimension, 1, 3)) + 1;
+      one.at = -1;
+      if (desc.vertices.empty() || desc.elements.size() < corners ||
+          desc.elements.size() % corners != 0)
+        continue;
+      now.push_back(std::move(desc));
+      one.at = 0;
+    }
+    if (one.at >= 0)
+      one.at = static_cast<int>(now.size()) - 1;
+  }
+  all = std::move(now);
 }
 
 void PhPhysicsReader3d::tellCopies() {
@@ -947,7 +974,13 @@ void PhPhysicsReader3d::measure() {
 void PhPhysicsReader3d::tellForces(const PhScene3d &scene) {
   _reached.clear();
   _reachedCopies.clear();
-  if (_moved.empty() && _movedSoft.empty()) {
+  bool movesSoft = false;
+  for (const SoftAt &one : _soft)
+    if (one.at >= 0) {
+      _snapshot->deformables[static_cast<size_t>(one.at)].pulls.clear();
+      movesSoft = movesSoft || one.soft->forceMask();
+    }
+  if (_moved.empty() && !movesSoft) {
     _forces.clear();
     return;
   }
@@ -997,16 +1030,20 @@ void PhPhysicsReader3d::tellForces(const PhScene3d &scene) {
         _reached.emplace_back(some.node);
     }
   }
-  for (const auto &[index, deformable] : _movedSoft) {
-    const PhForceSampler &sampler = samplerOf(deformable->forceMask());
-    const std::vector<PhVector3f> vertices = deformable->worldVertices();
+  for (const SoftAt &one : _soft) {
+    const uint32_t mask = one.at >= 0 ? one.soft->forceMask() : 0;
+    if (!mask)
+      continue;
+    const PhForceSampler &sampler = samplerOf(mask);
+    const std::vector<PhVector3f> vertices = one.soft->worldVertices();
+    auto &pulls = _snapshot->deformables[static_cast<size_t>(one.at)].pulls;
     PhVector3f sum(0.0f, 0.0f, 0.0f);
     for (const PhVector3f &at : vertices) {
-      _snapshot->deformables[index].pulls.push_back(pullOf(sampler.at(at)));
+      pulls.push_back(pullOf(sampler.at(at)));
       sum += at;
     }
     if (sampler.at(PhVector3f(sum / static_cast<float>(vertices.size()))).ends)
-      _reached.emplace_back(deformable->node());
+      _reached.emplace_back(one.soft->node());
   }
   _forces = std::move(places);
 }

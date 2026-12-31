@@ -186,13 +186,16 @@ PhMesh3dResource *PhMeshComponent3d::renderMesh() const {
   if (auto *owner = node(); owner && mayChange(*owner)) {
     if (PhMeshPartsComponent3d::takes(*owner))
       return nullptr;
+    PhMesh3dResource *const made = PhMeshModifierComponent3d::resultOn(*owner);
+    const auto *body = owner->getEnabledComponent<PhDeformableComponent3d>();
+    if (body && !made)
+      body->sendMesh();
     // Whoever asks has the GPU read it.
     if (const auto *scene = dynamic_cast<const PhScene3d *>(owner->scene()))
       scene->meshBends().send();
-    if (PhMesh3dResource *made = PhMeshModifierComponent3d::resultOn(*owner))
+    if (made)
       return made;
-    if (auto *body = owner->getComponent<PhDeformableComponent3d>();
-        body && body->isEnabled() && body->deformedMesh())
+    if (body && body->deformedMesh())
       return unmodifiedMesh();
     if (auto *skin = owner->getComponent<PhSkinComponent3d>();
         skin && skin->isEnabled())

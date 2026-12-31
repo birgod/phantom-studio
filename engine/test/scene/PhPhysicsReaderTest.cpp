@@ -15,6 +15,7 @@
 #include <scene/3d/components/physics/PhActuatorComponent3d.hpp>
 #include <scene/3d/components/physics/PhColliderComponent3d.hpp>
 #include <scene/3d/components/physics/PhCopyBodiesComponent3d.hpp>
+#include <scene/3d/components/physics/PhDeformableComponent3d.hpp>
 #include <scene/3d/components/physics/PhJointComponent3d.hpp>
 #include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
 #include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
@@ -65,6 +66,8 @@ protected:
     scene.createNode("World")->addComponent(world);
     for (int i = 0; i < 40; ++i)
       put();
+    addSoft(*any());
+    addSoft(*any());
     scene.load();
   }
 
@@ -107,6 +110,14 @@ protected:
       collider->setMaterial(materials[random(materials.size())]);
     node.addComponent(collider);
   }
+  void addSoft(PhNode3d &node) {
+    auto soft = std::make_shared<PhDeformableComponent3d>();
+    if (random(4)) // else there is nothing of it yet
+      soft->setVertices({anywhere(), anywhere(), anywhere(), anywhere()});
+    soft->setElements({0, 1, 2, 1, 3, 2});
+    soft->setForceMask(static_cast<uint32_t>(random(2)));
+    node.addComponent(soft);
+  }
   PhNode3d *put() {
     PhNode3d *above = random(3) ? any() : scene.rootNode();
     PhNode3d *node = above->createChild("Node");
@@ -123,7 +134,8 @@ protected:
     PhNode3d *node = any();
     auto *body = any<PhRigidBodyComponent3d>();
     auto *collider = any<PhColliderComponent3d>();
-    switch (random(28)) {
+    auto *soft = any<PhDeformableComponent3d>();
+    switch (random(33)) {
     case 0:
       put();
       break;
@@ -245,6 +257,32 @@ protected:
         body->setFluidDensity(static_cast<float>(random(3)));
       }
       break;
+    case 28:
+      if (!random(3))
+        addSoft(*node);
+      break;
+    case 29:
+      if (soft && random(3))
+        soft->setMass(static_cast<float>(1 + random(9)));
+      else if (soft)
+        soft->setElements(random(2) ? std::vector<uint32_t>{0, 1, 2}
+                                    : std::vector<uint32_t>{0, 1});
+      break;
+    case 30:
+      if (soft)
+        soft->setVertices({anywhere(), anywhere(), anywhere(), anywhere()});
+      break;
+    case 31:
+      if (soft && random(4))
+        soft->setForceMask(static_cast<uint32_t>(random(2)));
+      else if (soft)
+        soft->node()->removeComponent(soft);
+      break;
+    case 32: // as physics does it
+      if (soft)
+        soft->applyWorldVertices(
+            {anywhere(), anywhere(), anywhere(), anywhere()});
+      break;
     case 27: // more than anyone keeps
       for (size_t i = 0; i <= PhObjectChanges::kKept; ++i)
         PhObjectChanges::add(0);
@@ -273,6 +311,8 @@ protected:
     EXPECT_TRUE(kept.actuators == anew.actuators);
     EXPECT_TRUE(kept.tendons == anew.tendons);
     EXPECT_TRUE(kept.jointCouplings == anew.jointCouplings);
+    EXPECT_TRUE(kept.deformables == anew.deformables)
+        << kept.deformables.size() << " / " << anew.deformables.size();
   }
 
   // Of `snapshot`, what one of the same structure may not have another of.
@@ -286,6 +326,8 @@ protected:
     }
     for (PhPhysicsActuatorDesc &actuator : snapshot.actuators)
       actuator.control = 0.0f;
+    for (PhPhysicsDeformableDesc &soft : snapshot.deformables)
+      soft.pulls.clear();
     return snapshot;
   }
 
@@ -349,6 +391,40 @@ TEST_F(PhPhysicsReaderTest, OnlyWhatMovesIsNoOtherStructure) {
   EXPECT_NE(PhPhysicsReader3d().read(scene, *world)->structure,
             reader.read(scene, *world)->structure);
   EXPECT_EQ(scene.buildPhysicsSnapshot(world.get()).structure, 0u);
+}
+
+// It bends all the time, and is told of as it was authored: nothing else is to
+// be looked at again for it.
+TEST_F(PhPhysicsReaderTest, ASoftBodyThatBendsIsNoOtherStructure) {
+  auto force = std::make_shared<PhParticleForceComponent3d>();
+  force->setGroup(1);
+  scene.createNode("Force")->addComponent(force);
+  PhNode3d *node = scene.createNode("Cloth");
+  auto soft = std::make_shared<PhDeformableComponent3d>();
+  soft->setVertices({anywhere(), anywhere(), anywhere()});
+  soft->setElements({0, 1, 2});
+  soft->setForceMask(1);
+  node->addComponent(soft);
+  PhPhysicsReader3d reader;
+  uint64_t before = reader.read(scene, *world)->structure;
+  ASSERT_NE(before, 0u);
+  const auto isOther = [&] {
+    const auto &kept = *reader.read(scene, *world);
+    expectSame(kept, scene.buildPhysicsSnapshot(world.get()));
+    return std::exchange(before, kept.structure) != kept.structure;
+  };
+  for (int again = 0; again < 3; ++again) {
+    soft->applyWorldVertices({anywhere(), anywhere(), anywhere()});
+    EXPECT_FALSE(isOther());
+  }
+  soft->setYoung(5.0f);
+  EXPECT_TRUE(isOther());
+  soft->setPins({{.vertex = 1, .bodyId = "body"}});
+  EXPECT_TRUE(isOther());
+  // Where it is, is built into a world.
+  node->transform().setPosition(anywhere());
+  EXPECT_TRUE(isOther());
+  EXPECT_FALSE(isOther());
 }
 
 TEST_F(PhPhysicsReaderTest, WhatIsInSettingsIsAnotherStructure) {

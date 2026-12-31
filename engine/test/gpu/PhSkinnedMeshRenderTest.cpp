@@ -18,6 +18,7 @@
 #include <scene/3d/components/PhMorphTargetsComponent3d.hpp>
 #include <scene/3d/components/PhParticleComponent3d.hpp>
 #include <scene/3d/components/PhSkinComponent3d.hpp>
+#include <scene/3d/components/physics/PhDeformableComponent3d.hpp>
 
 #include <cstring>
 #include <memory>
@@ -305,6 +306,77 @@ TEST_F(PhSkinnedMeshRender, ABlendShapeKeepsItsBuffers) {
   ASSERT_TRUE(shapes->morphedMesh()->indexBuffer()->read(bytes));
   ASSERT_EQ(bytes.size(), sizeof(others));
   EXPECT_EQ(std::memcmp(bytes.data(), others, sizeof(others)), 0);
+}
+
+// What physics makes of soft bodies is sent once a frame, all together, into
+// the buffers they have.
+TEST_F(PhSkinnedMeshRender, SoftBodiesKeepTheirBuffers) {
+  SceneFixture fixture;
+  std::vector<std::shared_ptr<PhDeformableComponent3d>> cloths;
+  for (int i = 0; i < 3; ++i) {
+    auto *on = fixture.drawn(fixture.scene.rootNode(),
+                             "Cloth" + std::to_string(i), square(false), true);
+    auto cloth = std::make_shared<PhDeformableComponent3d>();
+    cloth->setVertices({{-0.5f, 0, -0.5f},
+                        {-0.5f, 0, 0.5f},
+                        {0.5f, 0, -0.5f},
+                        {0.5f, 0, 0.5f}});
+    cloth->setElements({0, 1, 2, 1, 3, 2});
+    on->addComponent(cloth);
+    cloths.push_back(cloth);
+  }
+  Green before;
+  if (!render(fixture.scene, before))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_GT(before.count, 20);
+  std::vector<PhGpuBuffer *> buffers;
+  for (const auto &cloth : cloths)
+    buffers.push_back(cloth->deformedMesh()->vertexBuffer());
+
+  const auto move = [&](float x) {
+    for (size_t i = 0; i < cloths.size(); ++i) {
+      const float y = 0.1f * static_cast<float>(i);
+      cloths[i]->applyWorldVertices(
+          {{x, y, -0.5f}, {x, y, 0.5f}, {x + 1, y, -0.5f}, {x + 1, y, 0.5f}});
+    }
+  };
+  for (const float x : {0.5f, 1.0f, 1.5f}) {
+    // More than one step of physics to a frame, and one is asked in between.
+    move(x - 3.0f);
+    EXPECT_NEAR(cloths[0]->deformedMesh()->localBounds().min.x(), x - 3.0f,
+                1e-5f);
+    move(x);
+    Green after;
+    ASSERT_TRUE(render(fixture.scene, after));
+    EXPECT_GT(std::abs(after.column - before.column), 5.0f * x);
+    for (size_t i = 0; i < cloths.size(); ++i) {
+      const PhMesh3dResource *drawn = cloths[i]->deformedMesh();
+      EXPECT_EQ(drawn->vertexBuffer(), buffers[i]);
+      EXPECT_NEAR(drawn->localBounds().min.x(), x, 1e-5f);
+      expectOnGpu(*drawn, *drawn->mesh());
+    }
+  }
+  // Whoever draws it before the content is updated has it where it is, too.
+  move(-1.0f);
+  {
+    std::lock_guard lock(PhGpuServer::renderMutex());
+    const PhMesh3dResource *drawn =
+        cloths[1]->node()->getComponent<PhMeshComponent3d>()->renderMesh();
+    ASSERT_EQ(drawn, cloths[1]->deformedMesh());
+    expectOnGpu(*drawn, *drawn->mesh());
+  }
+
+  // What modifiers make of it is drawn from where it is now.
+  auto subdivide = std::make_shared<PhMeshSubdivideComponent3d>();
+  subdivide->setRound(false);
+  cloths[0]->node()->addComponent(subdivide);
+  move(2.0f);
+  Green made;
+  ASSERT_TRUE(render(fixture.scene, made));
+  const PhMesh3dResource *drawn =
+      cloths[0]->node()->getComponent<PhMeshComponent3d>()->renderMesh();
+  EXPECT_NE(drawn, cloths[0]->deformedMesh());
+  EXPECT_NEAR(drawn->localBounds().min.x(), 2.0f, 1e-5f);
 }
 
 // The vertices the bones bend are on the GPU alone: so are the particles they
