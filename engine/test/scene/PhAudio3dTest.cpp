@@ -133,6 +133,38 @@ TEST_F(PhAudio3dTest, DistanceIsMeasuredFromTheListenerNotTheOrigin) {
   scene.unload();
 }
 
+TEST_F(PhAudio3dTest, TheFirstListenerThatIsOnHears) {
+  PhScene3d scene;
+  EXPECT_EQ(scene.audioListener(), nullptr);
+  const auto listenOn = [](PhNode3d &node) {
+    auto ears = std::make_shared<PhAudioListenerComponent3d>();
+    node.addComponent(ears);
+    return ears.get();
+  };
+  PhNode3d *under = scene.createNode("Above")->createChild("Under");
+  PhNode3d *last = scene.createNode("Last");
+  auto *second = listenOn(*last);
+  EXPECT_EQ(scene.audioListener(), second);
+  auto *first = listenOn(*under);
+  auto *beside = listenOn(*under->createChild("Beside"));
+  EXPECT_EQ(scene.audioListener(), first);
+  first->setEnabled(false);
+  EXPECT_EQ(scene.audioListener(), beside);
+  under->parent()->setActive(false);
+  EXPECT_EQ(scene.audioListener(), second);
+  under->parent()->setActive(true);
+  last->moveTo(*scene.rootNode(), 0);
+  EXPECT_EQ(scene.audioListener(), second);
+  under->moveTo(*scene.rootNode(), 0);
+  EXPECT_EQ(scene.audioListener(), beside);
+  beside->node()->removeComponent(beside);
+  EXPECT_EQ(scene.audioListener(), second);
+  (void)scene.rootNode()->takeChild(last);
+  EXPECT_EQ(scene.audioListener(), nullptr);
+  first->setEnabled(true);
+  EXPECT_EQ(scene.audioListener(), first);
+}
+
 TEST_F(PhAudio3dTest, OnHeadphonesBothEarsHearWhatIsToTheSide) {
   PhScene3d scene;
   PhNode3d *listenerNode = scene.createNode("Listener");

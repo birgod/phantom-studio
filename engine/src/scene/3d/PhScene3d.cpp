@@ -14,6 +14,7 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3dArchive.hpp"
 #include "scene/3d/PhScene3dImpl.hpp"
+#include "scene/3d/components/PhAudioListenerComponent3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/3d/components/PhCameraControllerComponent3d.hpp"
 #include "scene/3d/components/PhLightComponent3d.hpp"
@@ -383,6 +384,13 @@ void eachStep(PhScene3d &scene, PhDrawList3d &list, bool isBackwards,
   }
 }
 } // namespace
+
+PhAudioListenerComponent3d *PhScene3d::audioListener() const {
+  for (auto *each : *_impl->roster.all<PhAudioListenerComponent3d>(*this))
+    if (PhSceneWalks3d::isIn(*each, true))
+      return each;
+  return nullptr;
+}
 
 void PhScene3d::updateContent() {
   // First: everything below reads the tracker at this frame's time.

@@ -18,20 +18,6 @@ namespace {
 
 PhVector3f worldPos(const PhMatrix4f &m) { return {m(0, 3), m(1, 3), m(2, 3)}; }
 
-// The scene's listener, or null. First in document order wins, the same rule
-// the environment follows and for the same reason.
-PhAudioListenerComponent3d *findListener(PhNode3d *node) {
-  if (!node || !node->isActiveInHierarchy())
-    return nullptr;
-  for (auto *listener : node->getComponents<PhAudioListenerComponent3d>())
-    if (listener && listener->isEnabled())
-      return listener;
-  for (size_t i = 0; i < node->childCount(); ++i)
-    if (auto *found = findListener(node->getChild(i)))
-      return found;
-  return nullptr;
-}
-
 } // namespace
 
 struct PhAudioSourceComponent3d::Impl {
@@ -185,7 +171,7 @@ void PhAudioSourceComponent3d::onUpdate(double deltaTime) {
 
   auto *scene = dynamic_cast<PhScene3d *>(node()->scene());
   PhAudioListenerComponent3d *listener =
-      scene ? findListener(scene->rootNode()) : nullptr;
+      scene ? scene->audioListener() : nullptr;
 
   // Put on or taken off, they are another way of placing it.
   if (const bool headphones = listener && listener->headphones();

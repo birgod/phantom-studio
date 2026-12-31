@@ -26,6 +26,7 @@ class PhSensorSourceResource;
 
 class PhResource;
 struct PhVideoFrame;
+class PhAudioListenerComponent3d;
 class PhNode3d;
 class PhPhysicsWorldComponent3d;
 class PhCameraComponent3d;
@@ -94,6 +95,11 @@ public:
   // scene does not simulate. The first is the scene default: it owns every body
   // that has no world among its ancestors.
   std::vector<PhPhysicsWorldComponent3d *> physicsWorlds() const;
+
+  // Where the ears are, or null. First in document order wins, the same rule
+  // the environment follows and for the same reason. Every sound that plays
+  // asks for it in every step.
+  PhAudioListenerComponent3d *audioListener() const;
 
   PhNode3d *rootNode();
   const PhNode3d *rootNode() const;
