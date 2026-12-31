@@ -23,6 +23,8 @@ public:
   // That view is also where reset() returns.
   void frame(const PhVector3f &center, float distance,
              const PhVector3f &direction);
+  // Look at another place, from where it was looked at from.
+  void aim(const PhVector3f &center, float distance);
   // Yaw spins around world up, pitch around the camera's own right axis,
   // radians. Positive pitch raises the camera.
   void rotate(float yaw, float pitch);

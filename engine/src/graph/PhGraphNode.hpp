@@ -219,6 +219,9 @@ public:
   PhGraphPort *propertyPin(const std::string &property) const;
   // Whether `property` can be given a pin: writable, and no pin of its name.
   bool canExposeProperty(const std::string &property) const;
+  // Whether whoever works out a graph that is not played (isPlayed) writes them
+  // into this node; only then can one have a pin there.
+  virtual bool readsPropertyPins() const { return false; }
   // Writes into the driven properties what has newly arrived on their wired
   // pins. The executor calls it each time it brings the node its inputs.
   void applyPropertyPins();

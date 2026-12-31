@@ -6,7 +6,7 @@
 #include <render/PhMeshCopySettings.hpp>
 #include <render/PhParticleSystem.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
-#include <resource/graph/PhSolidGraphResource.hpp>
+#include <resource/graph/PhGeometryGraphResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -63,7 +63,7 @@ protected:
 
   TempProject project;
   PhScene3d scene;
-  std::shared_ptr<PhSolidGraphResource> graph;
+  std::shared_ptr<PhGeometryGraphResource> graph;
   PhNode3d *node = nullptr;
   std::shared_ptr<PhSolidComponent3d> solid;
   double now = 0.0;
@@ -71,10 +71,10 @@ protected:
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    graph = std::make_shared<PhSolidGraphResource>();
+    graph = std::make_shared<PhGeometryGraphResource>();
     node = add("Solid");
     solid = std::make_shared<PhSolidComponent3d>();
-    solid->setGraph(PhRef<PhSolidGraphResource>(graph));
+    solid->setGraph(PhRef<PhGeometryGraphResource>(graph));
     node->addComponent(solid);
     scene.load();
     scene.advanceContent(now);
@@ -94,7 +94,7 @@ protected:
   }
   // One that says it is `faster` times as far as it is.
   void compileBall(float faster = 1.0f) {
-    Drawing drawing(PhSolidGraphResource::kFamily);
+    Drawing drawing(PhGeometryGraphResource::kFamily);
     auto *ball = drawing.add<PhShaderSolidSphereNode>();
     ball->setRadius(kRadius);
     auto *times = drawing.add<PhShaderMathNode>();
@@ -104,14 +104,14 @@ protected:
     compile(drawing, times, "out");
   }
   void compileBox(const PhVector3f &size) {
-    Drawing drawing(PhSolidGraphResource::kFamily);
+    Drawing drawing(PhGeometryGraphResource::kFamily);
     auto *box = drawing.add<PhShaderSolidBoxNode>();
     box->setSize(size);
     compile(drawing, box);
   }
   // Its radius, which others may set.
   void compileBallOf(const char *parameter) {
-    Drawing drawing(PhSolidGraphResource::kFamily);
+    Drawing drawing(PhGeometryGraphResource::kFamily);
     auto *radius = drawing.add<PhShaderFloatNode>();
     radius->setParameter(parameter);
     radius->setValue(kRadius);
@@ -301,7 +301,7 @@ TEST_F(PhSolidField, IsAnotherWhenTheShapeIs) {
 
 TEST_F(PhSolidField, ReadsItsTextures) {
   // Without one it is white: half a metre.
-  Drawing drawing(PhSolidGraphResource::kFamily);
+  Drawing drawing(PhGeometryGraphResource::kFamily);
   auto *picture = drawing.add<PhShaderTextureNode>();
   auto *half = drawing.add<PhShaderMathNode>();
   half->setOperation(PhShaderMathNode::Operation::Multiply);
@@ -486,7 +486,7 @@ TEST(PhSolidCollision, IsSavedAndReadBack) {
 
 // ⚠️ Last: the clock cannot be let go of again (PhShowClock).
 TEST_F(PhSolidField, IsNeverBehindInAMovie) {
-  Drawing drawing(PhSolidGraphResource::kFamily);
+  Drawing drawing(PhGeometryGraphResource::kFamily);
   auto *time = drawing.add<PhShaderTimeNode>();
   auto *ball = drawing.add<PhShaderSolidSphereNode>();
   drawing.wire(time, "time", ball, "radius");

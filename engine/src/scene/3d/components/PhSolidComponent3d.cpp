@@ -10,7 +10,7 @@
 #include "render/PhSolidSurface3d.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/color/PhColorLutResource.hpp"
-#include "resource/graph/PhSolidGraphResource.hpp"
+#include "resource/graph/PhGeometryGraphResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/PhSceneMeta.hpp"
@@ -97,12 +97,12 @@ struct PhSolidComponent3d::Impl {
 PhSolidComponent3d::PhSolidComponent3d() : _impl(std::make_unique<Impl>()) {}
 PhSolidComponent3d::~PhSolidComponent3d() = default;
 
-PhRef<PhSolidGraphResource> PhSolidComponent3d::graph() const {
-  return std::dynamic_pointer_cast<PhSolidGraphResource>(
+PhRef<PhGeometryGraphResource> PhSolidComponent3d::graph() const {
+  return std::dynamic_pointer_cast<PhGeometryGraphResource>(
       _impl->surface->inputs.graph());
 }
 
-void PhSolidComponent3d::setGraph(PhRef<PhSolidGraphResource> graph) {
+void PhSolidComponent3d::setGraph(PhRef<PhGeometryGraphResource> graph) {
   if (!_impl->surface->inputs.setGraph(graph.shared()))
     return;
   notifyPropertyChanged("graph");
@@ -368,11 +368,12 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::NodePreset, "Solid")
       .typeMeta(PhMeta::PresetCategory, "Geometry")
       .typeMeta(PhMeta::Description,
-                "Shows a solid graph where its node is: a shape with no mesh, "
-                "lit and casting shadows as one.")
+                "Shows the solid of a geometry graph where its node is: a "
+                "shape with no mesh, lit and casting shadows as one.")
       .property("graph", &PhSolidComponent3d::graph,
                 &PhSolidComponent3d::setGraph)
-      .meta(PhMeta::Description, "The solid graph it shows.")
+      .meta(PhMeta::Description,
+            "The geometry graph whose Solid Output it shows.")
       .property("values", &PhSolidComponent3d::values,
                 &PhSolidComponent3d::setValues)
       .meta(PhMeta::Widget, "parameters")

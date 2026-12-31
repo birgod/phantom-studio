@@ -405,8 +405,7 @@ struct PhCompiledGraphResource::Impl {
   // What to build, replaced by every edit: a build that finds another one when
   // it is done goes on with that, so edits that come faster than they compile
   // are skipped rather than queued.
-  PhArchive model; // with its parts written in place
-  std::unordered_map<std::string, PhInlinedGraph::Origin> origins;
+  std::shared_ptr<const PhInlinedGraph> whole;
   std::string family;
   Place place;
   std::string name; // to be told by, while it compiles
@@ -445,10 +444,11 @@ struct PhCompiledGraphResource::Impl {
   }
 
   struct Outcome {
-    // Null: what there was stays.
+    // Null: what there was stays, unless there is to be none.
     std::shared_ptr<const PhShaderGraphProgram> program;
     std::vector<PhShaderGraphIssue> issues;
     PhDiagnostic status;
+    bool isNone = false;
   };
 
   static Outcome make(const PhArchive &model, const std::string &family,
@@ -629,6 +629,11 @@ PhDiagnostic PhCompiledGraphResource::status() const {
   return _impl->status;
 }
 
+std::shared_ptr<const PhInlinedGraph> PhCompiledGraphResource::whole() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->whole;
+}
+
 bool PhCompiledGraphResource::waitBuilt(
     std::chrono::milliseconds timeout) const {
   std::unique_lock lock(_impl->mutex);
@@ -663,9 +668,8 @@ void PhCompiledGraphResource::build() {
     whole.model = std::move(asked);
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->model = std::move(whole.model);
-    _impl->origins = std::move(whole.origins);
-    _impl->parts = std::move(whole.parts);
+    _impl->parts = whole.parts;
+    _impl->whole = std::make_shared<const PhInlinedGraph>(std::move(whole));
     if (!_impl->parts.empty()) {
       _impl->stamp = _impl->stampOfParts(runs->library());
       if (!_impl->partsChanged)
@@ -677,7 +681,7 @@ void PhCompiledGraphResource::build() {
             });
     }
     _impl->family = graphFamily();
-    _impl->place = _impl->model.find(PhShaderGraphCompiler::Preview)
+    _impl->place = _impl->whole->model.find(PhShaderGraphCompiler::Preview)
                        ? PhShaderPlace::ofPreviews()
                        : PhShaderPlace::of(id());
     _impl->name = name();
@@ -690,8 +694,7 @@ void PhCompiledGraphResource::build() {
   auto work = [impl = _impl, self = PhRef<PhObject>(this)] {
     std::vector<std::string> replaced;
     for (;;) {
-      PhArchive model;
-      std::unordered_map<std::string, PhInlinedGraph::Origin> origins;
+      std::shared_ptr<const PhInlinedGraph> whole;
       std::string family;
       Place place;
       std::string name;
@@ -700,15 +703,22 @@ void PhCompiledGraphResource::build() {
         if (!impl->wanted)
           break;
         impl->wanted = false;
-        model = impl->model;
-        origins = impl->origins;
+        whole = impl->whole;
         family = impl->family;
         place = impl->place;
         name = impl->name;
       }
+      const PhArchive &model = whole->model;
+      const auto &origins = whole->origins;
       Impl::Outcome outcome;
       try {
-        outcome = Impl::make(model, family, place, name);
+        if (impl->drawing.isShader && !impl->drawing.isShader(model))
+          outcome = {.program = nullptr,
+                     .issues = {},
+                     .status = PhDiagnostic::ok("Nothing to compile"),
+                     .isNone = true};
+        else
+          outcome = Impl::make(model, family, place, name);
         // Ready before anything can draw with it: the one before does until
         // then.
         if (outcome.program && impl->drawing.prepare &&
@@ -725,7 +735,7 @@ void PhCompiledGraphResource::build() {
           issue = {from->second.node,
                    from->second.where + ": " + issue.message};
       std::lock_guard lock(impl->mutex);
-      if (outcome.program) {
+      if (outcome.program || outcome.isNone) {
         // Those it goes on drawing with are told apart once it does (below).
         if (impl->program)
           for (std::string &shader : impl->program->shaders())

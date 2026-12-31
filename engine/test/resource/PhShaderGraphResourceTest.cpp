@@ -7,14 +7,15 @@
 #include <graph/PhGraphNode.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <os/PhFilePath.hpp>
+#include <reflection/PhTypeRegistry.hpp>
 #include <render/PhColorLut.hpp>
 #include <render/PhShaderGraphInputs.hpp>
 #include <resource/3d/PhGraphMaterial3dResource.hpp>
 #include <resource/color/PhColorLutResource.hpp>
 #include <resource/graph/PhCompiledGraphResource.hpp>
+#include <resource/graph/PhGeometryGraphResource.hpp>
 #include <resource/graph/PhParticleGraphResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
-#include <resource/graph/PhSolidGraphResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <serialization/PhReflectionArchive.hpp>
@@ -426,15 +427,53 @@ TEST_F(PhShaderGraphResourceTest, ParticlesAreReadWithTheirGraphAndItsValues) {
 // is -- and it is known as a solid when it is opened again.
 TEST_F(PhShaderGraphResourceTest, ASolidIsCompiledAsItIsSeenAndForItsDepth) {
   for (int time = 0; time < 2; ++time) {
-    PhSolidGraphResource graph;
+    PhGeometryGraphResource graph;
     graph.setId("solid");
-    graph.setModel(look("solid"));
+    PhArchive model = look("solid");
+    model["nodes"] = PhArchive::array(
+        {PhArchive::object({{"__type", "ShaderSolidOutputNode"}})});
+    graph.setModel(std::move(model));
     built(graph);
     const auto program = graph.program();
     ASSERT_TRUE(program);
     EXPECT_EQ(program->shading, PhShaderGraphProgram::Shading::Solid);
     EXPECT_EQ(compiler->compiled, 3);
   }
+}
+
+// Nothing is wrong with one that makes a mesh alone, and a solid taken out of
+// one is gone.
+TEST_F(PhShaderGraphResourceTest, AGeometryGraphWithoutASolidHasNoShader) {
+  PhGeometryGraphResource graph;
+  graph.setId("geometry");
+  PhArchive model = look("solid");
+  graph.setModel(model);
+  built(graph);
+  EXPECT_EQ(compiler->compiled, 0);
+  EXPECT_FALSE(graph.program());
+  EXPECT_EQ(graph.status().severity, PhSeverity::Ok);
+  PhArchive solid = model;
+  solid["nodes"] = PhArchive::array(
+      {PhArchive::object({{"__type", "ShaderSolidOutputNode"}})});
+  graph.setModel(solid);
+  built(graph);
+  EXPECT_TRUE(graph.program());
+  graph.setModel(model);
+  built(graph);
+  EXPECT_FALSE(graph.program());
+}
+
+// What was a Solid Graph is one of these.
+TEST_F(PhShaderGraphResourceTest, ASolidGraphIsReadAsAGeometryGraph) {
+  const PhTypeInfo *type = PhTypeRegistry::findType("SolidGraphResource");
+  ASSERT_NE(type, nullptr);
+  EXPECT_EQ(type->name(), "GeometryGraphResource");
+  const std::string file = ::testing::TempDir() + "PhOld.solidgraph";
+  std::ofstream(file) << PhGeometryGraphResource::newFile("Solid");
+  PhGeometryGraphResource graph;
+  ASSERT_TRUE(graph.loadSource(file));
+  EXPECT_TRUE(PhGeometryGraphResource::hasSolid(graph.model()));
+  fs::remove(file);
 }
 
 TEST_F(PhShaderGraphResourceTest, AGraphsUserGivesItsValuesByName) {

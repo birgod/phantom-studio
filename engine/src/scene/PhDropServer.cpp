@@ -23,6 +23,7 @@
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhSceneContainer3dResource.hpp"
 #include "resource/PhResourceServer.hpp"
+#include "resource/graph/PhGeometryGraphResource.hpp"
 #include "resource/graph/PhShaderFunctionResource.hpp"
 #include "resource/media/PhMovieResource.hpp"
 #include "resource/script/PhScriptResource.hpp"
@@ -511,10 +512,23 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
       return outcome;
     auto node = std::make_unique<PhNode3d>(
         payload.path.empty() ? resource->name() : stemOf(payload.path));
-    if (node->createComponentWithProperties(
-            std::string(words[0]),
-            {{std::string(words[1]), PhVariant(resource)}}))
+    std::vector<std::string> shown{std::string(words[0])};
+    // Of a geometry graph what it ends in: a geometry, a solid, or both.
+    if (const auto graph =
+            std::dynamic_pointer_cast<PhGeometryGraphResource>(resource);
+        graph && PhGeometryGraphResource::hasSolid(graph->model())) {
+      if (!PhGeometryGraphResource::hasGeometry(graph->model()))
+        shown.clear();
+      shown.push_back("SolidComponent3d");
+    }
+    if (std::ranges::all_of(shown, [&](const std::string &component) {
+          return node->createComponentWithProperties(
+              component, {{std::string(words[1]), PhVariant(resource)}});
+        })) {
+      for (PhComponent *component : node->nodeComponents())
+        component->onMadeNew();
       outcome.node3d = std::move(node);
+    }
     return outcome;
   }
 

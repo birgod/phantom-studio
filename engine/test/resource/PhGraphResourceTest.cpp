@@ -8,11 +8,11 @@
 #include <graph/PhGroupNode.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhRegistrationBlock.hpp>
+#include <resource/graph/PhGeometryGraphResource.hpp>
 #include <resource/graph/PhGraphResource.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/graph/PhParticleGraphResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
-#include <resource/graph/PhSolidGraphResource.hpp>
 #include <serialization/PhArchiveFile.hpp>
 
 #include <filesystem>
@@ -137,6 +137,21 @@ TEST(PhGraphResource, ANewFileIsReadyToStart) {
       << "Graph Input, the work standing in, Graph Output";
 }
 
+// One whose nodes are the engine's own has them whatever is on.
+TEST(PhGraphResource, ANewGeometryGraphIsReadyToWorkWith) {
+  const PhArchive file = PhArchive::parse(PhGeometryGraphResource::newFile(""),
+                                          PhArchive::Format::YAML);
+  EXPECT_TRUE(PhGeometryGraphResource::hasGeometry(file));
+  EXPECT_FALSE(PhGeometryGraphResource::hasSolid(file));
+  PhGraph graph;
+  graph.setFamily(PhGeometryGraphResource::kFamily);
+  ASSERT_TRUE(PhGraphArchive::loadGraph(graph, file));
+  EXPECT_EQ(graph.nodeCount(), 3u);
+  EXPECT_EQ(graph.connectionCount(), 2u);
+  for (const auto *node : graph.nodes())
+    EXPECT_EQ(dynamic_cast<const PhAbsentGraphNode *>(node), nullptr);
+}
+
 // Made before the plugin its nodes are of is on, it has them all the same: what
 // stands for them until then, wired as they are.
 TEST(PhGraphResource, ANewFileWaitsForThePluginOfItsNodes) {
@@ -157,7 +172,7 @@ TEST(PhGraphResource, ANewFileWaitsForThePluginOfItsNodes) {
             {"ShaderParticleNode", "ShaderCurlNoiseNode",
              "ShaderParticleStepNode"},
             2},
-        New{PhSolidGraphResource::newFile(""),
+        New{PhGeometryGraphResource::newFile("Solid"),
             {"ShaderSolidSphereNode", "ShaderSolidBoxNode",
              "ShaderSolidCombineNode", "ShaderSolidOutputNode"},
             3}}) {

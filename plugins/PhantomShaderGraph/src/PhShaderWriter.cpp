@@ -10,9 +10,9 @@
 #include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <math/PhVector.hpp>
 #include <reflection/PhVariant.hpp>
+#include <resource/graph/PhGeometryGraphResource.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/graph/PhParticleGraphResource.hpp>
-#include <resource/graph/PhSolidGraphResource.hpp>
 #include "PhShaderCode.hpp"
 #include "PhShaderNode.hpp"
 #include "PhShaderParticleNodes.hpp"
@@ -959,7 +959,7 @@ const PhShaderOutputNode *PhShaderWriter::findOutput() {
   const std::string family = _graph.family();
   failAt("", family == PhLayerShaderResource::kFamily
                  ? "Add a Layer Output node: it is what the layer shows"
-             : family == PhSolidGraphResource::kFamily
+             : family == PhGeometryGraphResource::kFamily
                  ? "Add a Solid Output node: it is the shape there is"
                  : "Add a Surface node: it is what the material shows");
   return nullptr;

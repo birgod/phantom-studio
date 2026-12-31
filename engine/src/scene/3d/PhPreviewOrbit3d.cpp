@@ -11,6 +11,11 @@ void PhPreviewOrbit3d::frame(const PhVector3f &center, float distance,
   _rotation = _home;
 }
 
+void PhPreviewOrbit3d::aim(const PhVector3f &center, float distance) {
+  _center = center;
+  _distance = distance;
+}
+
 void PhPreviewOrbit3d::rotate(float yaw, float pitch) {
   const PhVector3f right = (_rotation * PhVector3f::UnitX()).normalized();
   const PhQuaternionf turn =

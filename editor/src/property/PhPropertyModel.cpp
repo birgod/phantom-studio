@@ -101,8 +101,8 @@
 #include <resource/control/PhVariablesPresetResource.hpp>
 #include <resource/control/PhVariablesResource.hpp>
 #include <resource/device/PhControlDeviceResource.hpp>
+#include <resource/graph/PhGeometryGraphResource.hpp>
 #include <resource/graph/PhParticleGraphResource.hpp>
-#include <resource/graph/PhSolidGraphResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
 #include <resource/script/PhScriptResource.hpp>
 #include <resource/texture/PhPaintMaskResource.hpp>
@@ -158,6 +158,7 @@
 #include <QtGlobal>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <functional>
@@ -1756,6 +1757,8 @@ void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
 namespace {
 
 constexpr int kPreviewSize = 512;
+// For a shape that is worked out as it is first looked at.
+constexpr std::chrono::milliseconds kShapeTimeout{500};
 constexpr const char *kLivePreviewKey = "property/preview";
 
 // Radians of orbit per pixel dragged.
@@ -2160,12 +2163,13 @@ PhScene3dPreview *PhPropertyModel::orbitSession() {
     }
     _animationPosition = preview->stillTime();
   } else if (_previewKind == QStringLiteral("solid")) {
-    auto graph = std::dynamic_pointer_cast<PhSolidGraphResource>(_resource);
+    auto graph = std::dynamic_pointer_cast<PhGeometryGraphResource>(_resource);
     if (!graph)
       return nullptr;
     graph->load();
-    if (!preview->openSolid(std::move(graph)))
+    if (!preview->openGeometryGraph(std::move(graph)))
       return nullptr;
+    preview->settle(kShapeTimeout);
   } else {
     return nullptr;
   }

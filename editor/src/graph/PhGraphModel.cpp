@@ -45,6 +45,7 @@
 #include <graph/nodes/ai/PhChatTriggerNode.hpp>
 #include <graph/nodes/flow/PhForEachNode.hpp>
 #include <graph/nodes/flow/PhStateMachineNode.hpp>
+#include <graph/nodes/geometry/PhGeometryNode.hpp>
 #include <graph/nodes/graph/PhCommentNode.hpp>
 #include <graph/nodes/graph/PhGraphPartNode.hpp>
 #include <graph/nodes/math/PhExpressionNode.hpp>
@@ -104,8 +105,8 @@ namespace {
 QVariantList buildNodeSnapshot(PhGraphContainer &container);
 QVariantMap buildPortValuesSnapshot(PhGraphContainer &container);
 uint64_t paramSignature(PhGraphScene &scene, PhGraphContainer &container);
-void showShaderIssues(const PhCompiledGraphResource &shader, PhGraph &graph,
-                      QVariantList &nodes);
+void showShaderIssues(const std::vector<PhShaderGraphIssue> &issues,
+                      PhGraph &graph, QVariantList &nodes);
 QVariantList buildConnectionSnapshot(PhGraphContainer &container);
 QString nodeTypeLabel(const QString &typeName);
 
@@ -190,6 +191,8 @@ PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
   connect(_runView, &PhGraphRunView::changed, this,
           &PhGraphModel::portValuesChanged);
   _shaderView = new PhShaderGraphView(this);
+  connect(_shaderView, &PhShaderGraphView::issuesChanged, this,
+          &PhGraphModel::refresh);
   _shaderPreviews = std::make_unique<PhShaderNodePreviews>();
   _refreshTimer = new QTimer(this);
   _refreshTimer->setInterval(33);
@@ -446,9 +449,10 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
 
   // Resolve the visible container from the group path; fall back to root if the
   // path went stale (a group was deleted out from under us).
-  auto build = [path](PhGraphScene &scene, QVariantList &nodes,
-                      QVariantList &connections, QVariantMap &portValues,
-                      QVariantList &breadcrumb, uint64_t &params) {
+  auto build = [path, geometryIssues = _shaderView->issues()](
+                   PhGraphScene &scene, QVariantList &nodes,
+                   QVariantList &connections, QVariantMap &portValues,
+                   QVariantList &breadcrumb, uint64_t &params) {
     PhGraph &graph = scene.graph();
     PhGraphContainer *container = containerForPath(graph, path);
     std::vector<std::string> effectivePath = path;
@@ -471,7 +475,8 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
     if (const auto shader = std::dynamic_pointer_cast<PhCompiledGraphResource>(
             scene.editedResource())) {
       root["shaderGraphId"] = QString::fromStdString(shader->id());
-      showShaderIssues(*shader, graph, nodes);
+      showShaderIssues(shader->issues(), graph, nodes);
+      showShaderIssues(geometryIssues, graph, nodes);
     }
     breadcrumb.front() = root;
     params = paramSignature(scene, *container);
@@ -894,6 +899,8 @@ void PhGraphModel::focusNode(const QString &id) {
 
 void PhGraphModel::reflectSelection(
     const PhSelectionModel::Selection &selection) {
+  const QStringList mine = selectedNodeIds();
+  _shaderView->setNode(mine.isEmpty() ? std::string() : selection.activeId());
   // Highlight only when the selected graph nodes live in this canvas's scene.
   emit selectionChanged(selectedNodeIds(),
                         selectedNodeIds().isEmpty()
@@ -1442,6 +1449,10 @@ std::vector<PhGraphPort *> previewCandidates(const PhGraphNode &node) {
       (node.graph()->family() == PhParticleGraphResource::kFamily ||
        isInPart(node)))
     return out;
+  // Those are no shader's: the view beside the canvas shows them.
+  if (dynamic_cast<const PhGeometryNode *>(&node) ||
+      dynamic_cast<const PhGeometryNumberNode *>(&node))
+    return out;
   for (auto *p : node.outputs())
     if (p && !p->isExec())
       out.push_back(p);
@@ -1696,9 +1707,9 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
 // What the compiler has against a node, as the node's own problem: drawn as a
 // node that cannot do what it is for.
 // Of a node in a group, the group's too: what is seen while it is closed.
-void showShaderIssues(const PhCompiledGraphResource &shader, PhGraph &graph,
-                      QVariantList &nodes) {
-  for (const PhShaderGraphIssue &issue : shader.issues()) {
+void showShaderIssues(const std::vector<PhShaderGraphIssue> &issues,
+                      PhGraph &graph, QVariantList &nodes) {
+  for (const PhShaderGraphIssue &issue : issues) {
     std::map<QString, QString> said;
     QString message = QString::fromStdString(issue.message);
     said[QString::fromStdString(issue.node)] = message;

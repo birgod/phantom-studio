@@ -32,7 +32,7 @@ phGraphParameters(const std::vector<std::string> &lines) {
 
 std::string phPinTypeIn(const PhGraphNode &node, const std::string &type) {
   if (node.isPlayed() || type == "exec" || type.starts_with("float") ||
-      type == "texture2d")
+      type == "texture2d" || type == "geometry")
     return type;
   if (type == "number" || type == "bool")
     return "float";

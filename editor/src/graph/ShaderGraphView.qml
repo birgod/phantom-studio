@@ -67,4 +67,22 @@ Column {
             onWheel: w => { w.accepted = true }
         }
     }
+
+    // What is seen, in numbers.
+    Rectangle {
+        anchors.right: parent.right
+        visible: root.view !== null && root.view.summary !== ""
+        width: summaryText.implicitWidth + 12
+        height: summaryText.height + 6
+        radius: 4
+        color: theme.color.graph.crumbBackground
+        Text {
+            id: summaryText
+            anchors.centerIn: parent
+            text: root.view ? root.view.summary : ""
+            textFormat: Text.PlainText
+            color: theme.color.textMuted
+            font.pixelSize: theme.font.size.small
+        }
+    }
 }

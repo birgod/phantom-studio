@@ -2,7 +2,7 @@
 
 #include <graph/PhGraphMeta.hpp>
 #include <reflection/PhReflection.hpp>
-#include <resource/graph/PhSolidGraphResource.hpp>
+#include <resource/graph/PhGeometryGraphResource.hpp>
 #include "PhShaderWriter.hpp"
 
 #include <format>
@@ -110,7 +110,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Input")
       .typeMeta(PhMeta::Description,
                 "The place the graph is asked about, in metres in the solid's "
@@ -122,7 +122,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Shape")
       .typeMeta(PhMeta::Description,
                 "A ball: how far the place is from it, below 0 inside.")
@@ -136,7 +136,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Shape")
       .typeMeta(PhMeta::Description,
                 "A box: how far the place is from it, below 0 inside.")
@@ -157,7 +157,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Shape")
       .typeMeta(PhMeta::Description,
                 "Two shapes as one: both of them, the first without the "
@@ -189,7 +189,7 @@ PH_REGISTRATION {
   type.module("ShaderGraph")
       .constructor<>()
       .base<PhShaderOutputNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Description,
                 "What the graph comes to: a shape, by how far each place is "
                 "from it, and what it is made of there. An input with nothing "

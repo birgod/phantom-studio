@@ -16,10 +16,10 @@
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhSurfaceMaterial3dResource.hpp>
+#include <resource/graph/PhGeometryGraphResource.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/graph/PhParticleGraphResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
-#include <resource/graph/PhSolidGraphResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -224,8 +224,8 @@ TEST_F(PhShaderCrossTest, ANewOneIsTheSameMadeBeforeThePluginWasOn) {
                   PhLayerShaderResource::newFile("")},
         std::pair{PhParticleGraphResource::kFamily,
                   PhParticleGraphResource::newFile("")},
-        std::pair{PhSolidGraphResource::kFamily,
-                  PhSolidGraphResource::newFile("")}}) {
+        std::pair{PhGeometryGraphResource::kFamily,
+                  PhGeometryGraphResource::newFile("Solid")}}) {
     SCOPED_TRACE(family);
     const PhArchive now = PhArchive::parse(file, PhArchive::Format::YAML);
     std::set<std::string> wired;

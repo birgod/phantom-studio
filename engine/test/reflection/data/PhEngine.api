@@ -757,6 +757,75 @@ type Core.Version
   method name() -> string [static]
   method version() -> string [static]
 type Event.EventServer : Subsystem
+type Geometry.GeometryBooleanNode : GeometryNode
+  constructor()
+  property operation: GeometryCombine
+type Geometry.GeometryCopyNode : GeometryNode
+  constructor()
+  property facesOut: bool
+  property seed: int
+  property size: float
+  property sizeSpread: float
+  property turnSpread: float [deg]
+type Geometry.GeometryDeleteNode : GeometryWhereNode
+  constructor()
+  property part: GeometryPart
+type Geometry.GeometryExtrudeNode : GeometryWhereNode
+  constructor()
+  property distance: float [m]
+  property inset: float
+  property together: bool
+type Geometry.GeometryMergeNode : GeometryNode
+  constructor()
+type Geometry.GeometryMeshNode : GeometryNode
+  constructor()
+  property joinFlat: bool
+type Geometry.GeometryNode : GraphNode [abstract]
+type Geometry.GeometryNoiseNode : GeometryWhereNode
+  constructor()
+  property amount: float [m]
+  property detail: int
+  property flow: float
+  property seed: int
+  property size: float [m]
+  property way: GeometryNoiseWay
+type Geometry.GeometryNumberNode : GraphNode
+  constructor()
+  property formula: string
+type Geometry.GeometryOutputNode : GeometryNode
+  constructor()
+type Geometry.GeometryScatterNode : GeometryWhereNode
+  constructor()
+  property count: float
+  property perSquareMetre: bool
+  property seed: int
+type Geometry.GeometrySetValueNode : GeometryWhereNode
+  constructor()
+  property column: string
+  property part: GeometryPart
+  property value: string
+type Geometry.GeometryShapeNode : GeometryNode
+  constructor()
+  property closedLine: bool
+  property hasHeight: bool [readonly] [transient]
+  property hasRadius: bool [readonly] [transient]
+  property hasRows: bool [readonly] [transient]
+  property hasSegments: bool [readonly] [transient]
+  property hasSize: bool [readonly] [transient]
+  property height: float [m]
+  property radius: float [m]
+  property rows: int
+  property segments: int
+  property shape: GeometryShape
+  property size: Vector3f [m]
+  property tube: float [m]
+type Geometry.GeometryTransformNode : GeometryNode
+  constructor()
+  property rotation: Vector3f [deg]
+  property scale: Vector3f
+  property translation: Vector3f [m]
+type Geometry.GeometryWhereNode : GeometryNode [abstract]
+  property where: string
 type Gpu.GpuBuffer
   constructor()
   method destroy() -> void
@@ -3995,6 +4064,9 @@ type Resource.GaussianSplatResource : Resource
   property shDegree: int [readonly]
   property sourcePath: string
   property splatCount: unsigned int [readonly]
+type Resource.GeometryGraphResource : CompiledGraphResource
+  constructor()
+  method newFile(variant: string) -> string [static]
 type Resource.GlslShaderResource : LayerShaderResource
   constructor()
   method newFile(variant: string) -> string [static]
@@ -5152,9 +5224,6 @@ type Resource.SnapshotsResource : Resource
   property selected: string [transient]
   property snapshots: Variant
   property status: Diagnostic [readonly] [transient]
-type Resource.SolidGraphResource : CompiledGraphResource
-  constructor()
-  method newFile(variant: string) -> string [static]
 type Resource.SphereMesh3dResource : PrimitiveMesh3dResource
   constructor()
   property radius: float
@@ -6511,6 +6580,13 @@ type Scene3d.GaussianSplatRendererComponent3d : Component3d
   property shDegree: int
   property splatScale: float
   property splats: Ref<GaussianSplatResource>
+type Scene3d.GeometryGraphComponent3d : MeshModifierComponent3d
+  constructor()
+  method setValue(name: string, value: Variant) -> void
+  property graph: Ref<GeometryGraphResource>
+  property isWorking: bool [readonly] [transient]
+  property parameters: Variant [readonly] [transient]
+  property values: Variant
 type Scene3d.GraphComponent3d : Component3d
   constructor()
   method cancel() -> void
@@ -7323,7 +7399,7 @@ type Scene3d.SolidComponent3d : Component3d
   method setValue(name: string, value: Variant) -> void
   property castShadows: bool
   property collisionLayer: unsigned int
-  property graph: Ref<SolidGraphResource>
+  property graph: Ref<GeometryGraphResource>
   property hasLuts: bool [readonly] [transient]
   property luts: List<Ref<ColorLutResource>>
   property parameters: Variant [readonly] [transient]
@@ -8782,6 +8858,10 @@ enum FrameRate: Fps_2398=0 Fps_24=1 Fps_25=2 Fps_2997=3 Fps_30=4 Fps_4795=5 Fps_
 enum FullBodyEffector: Hips=0 Head=1 LeftHand=2 RightHand=3 LeftFoot=4 RightFoot=5
 enum GamepadAxis: LeftX=0 LeftY=1 RightX=2 RightY=3 LeftTrigger=4 RightTrigger=5
 enum GamepadButton: South=0 East=1 West=2 North=3 Back=4 Guide=5 Start=6 LeftStick=7 RightStick=8 LeftShoulder=9 RightShoulder=10 DpadUp=11 DpadDown=12 DpadLeft=13 DpadRight=14 Misc1=15 RightPaddle1=16 LeftPaddle1=17 RightPaddle2=18 LeftPaddle2=19 Touchpad=20 LeftTrigger=32 RightTrigger=33
+enum GeometryCombine: Union=0 Subtract=1 Intersect=2
+enum GeometryNoiseWay: Normal=0 Any=1
+enum GeometryPart: Points=0 Corners=1 Faces=2 Copies=3
+enum GeometryShape: Box=0 Sphere=1 Cylinder=2 Cone=3 Torus=4 Capsule=5 Grid=6 Circle=7 Line=8
 enum GpuSampleCount: Count1=0 Count2=1 Count4=2 Count8=3
 enum GpuTextureFormat: Unknown=0 R8=1 RG8=2 RGBA8=3 BGRA8=4 R16F=8 RG16F=9 RGBA16F=10 R32F=11 RG32F=12 RGBA32F=13 D16=14 D24S8=15 D32F=16 D32FS8=17
 enum GpuTextureType: Texture2D=0 Texture2DArray=1 Texture3D=2 Cube=3 CubeArray=4
@@ -9646,6 +9726,43 @@ node GateNode
   input in: exec
   input open: bool
   output out: exec
+node GeometryBooleanNode
+  input geometry: geometry
+  input other: geometry
+  output geometry: geometry
+node GeometryCopyNode
+  input points: geometry
+  input shape: geometry
+  output geometry: geometry
+node GeometryDeleteNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryExtrudeNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryMergeNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryMeshNode
+  output geometry: geometry
+node GeometryNoiseNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryNumberNode
+  output value: floatN
+node GeometryOutputNode
+  input geometry: geometry
+node GeometryScatterNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometrySetValueNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryShapeNode
+  output geometry: geometry
+node GeometryTransformNode
+  input geometry: geometry
+  output geometry: geometry
 node GetPropertyNode
   output value: any
 node GetVariableNode

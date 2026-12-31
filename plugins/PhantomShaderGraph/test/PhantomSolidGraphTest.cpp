@@ -7,7 +7,7 @@
 #include <gpu/PhGpuServer.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <math/PhQuaternion.hpp>
-#include <resource/graph/PhSolidGraphResource.hpp>
+#include <resource/graph/PhGeometryGraphResource.hpp>
 #include "PhShaderGraphTesting.hpp"
 #include "PhShaderInputNodes.hpp"
 #include "PhShaderMathNodes.hpp"
@@ -32,7 +32,7 @@
 // the GPU, held against the same sums done here.
 namespace {
 
-constexpr const char *kFamily = PhSolidGraphResource::kFamily;
+constexpr const char *kFamily = PhGeometryGraphResource::kFamily;
 using Operation = PhShaderSolidCombineNode::Operation;
 
 std::vector<std::string> messages(const Drawing &drawing) {
@@ -81,8 +81,8 @@ protected:
 };
 
 TEST_F(PhSolidGraphCross, ANewOneCompiles) {
-  const PhArchive file = PhArchive::parse(PhSolidGraphResource::newFile(""),
-                                          PhArchive::Format::YAML);
+  const PhArchive file = PhArchive::parse(
+      PhGeometryGraphResource::newFile("Solid"), PhArchive::Format::YAML);
   EXPECT_EQ(text(compiled(compiler, file, kFamily, project.path)), "");
 }
 
@@ -97,7 +97,8 @@ TEST_F(PhSolidGraphCross, EveryNodeCompiles) {
   auto *color = drawing.add<PhShaderColorNode>();
   PhGraphNode *sum = nullptr;
   for (const std::string &name : names) {
-    if (name == "ShaderSolidOutputNode")
+    // Those that make a geometry are worked out, not compiled.
+    if (name == "ShaderSolidOutputNode" || name.starts_with("Geometry"))
       continue;
     for (const bool wired : {false, true}) {
       auto *node = drawing.graph.createNode(name);

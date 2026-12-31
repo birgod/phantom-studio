@@ -16,9 +16,9 @@ class PhGpuBuffer;
 class PhGpuCommandBuffer;
 class PhGpuDevice;
 
-// Draws a solid graph (PhSolidGraphResource) with the back of the box it is in:
-// a unit cube, made as large as that is by its matrix. For a component's own
-// use; nobody chooses it for a mesh.
+// Draws a solid graph (PhGeometryGraphResource) with the back of the box it is
+// in: a unit cube, made as large as that is by its matrix. For a component's
+// own use; nobody chooses it for a mesh.
 class PhSolidSurface3d final : public PhSurfaceMaterial3dResource {
 public:
   // Where and how the next draws are made.

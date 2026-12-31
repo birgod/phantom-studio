@@ -11,10 +11,12 @@
 #include <string>
 #include <vector>
 
+struct PhInlinedGraph;
+
 // A graph asset that is made into a shader. What it is the shader of is the
 // subclass's to say (PhShaderGraphResource: a 3D surface,
 // PhLayerShaderResource: a 2D layer, PhParticleGraphResource: how particles
-// move, PhSolidGraphResource: a shape); how it gets one is the same for all,
+// move, PhGeometryGraphResource: a solid); how it gets one is the same for all,
 // and here.
 //
 // The shader is compiled by a plugin (PhShaderGraphCompiler) as the graph is
@@ -44,6 +46,10 @@ public:
   std::vector<PhShaderGraphIssue> issues() const;
   PhDiagnostic status() const;
 
+  // The graph with the graphs it has as parts written in place, another one
+  // after each edit; null until there is one. Any thread.
+  std::shared_ptr<const PhInlinedGraph> whole() const;
+
   // Make the shader again if it is not of the graph as it is and of the
   // compiler there is: after a plugin brought one. Returns at once.
   void build();
@@ -64,6 +70,9 @@ protected:
     // Lets go of what was made of a shader (PhShaderGraphProgram::shader) that
     // another has replaced. On the engine's thread.
     void (*drop)(const std::string &shader) = nullptr;
+    // Whether there is a shader to make of a model; there always is without it.
+    // Of one that has none nothing is wrong, and program() is null.
+    bool (*isShader)(const PhArchive &model) = nullptr;
   };
   explicit PhCompiledGraphResource(const Drawing &drawing);
 

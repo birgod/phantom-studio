@@ -11,7 +11,7 @@
 #include <render/PhViewPasses.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
-#include <resource/graph/PhSolidGraphResource.hpp>
+#include <resource/graph/PhGeometryGraphResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dPreview.hpp>
@@ -91,7 +91,7 @@ protected:
   PhScene3d scene;
   std::shared_ptr<PhCameraComponent3d> camera;
   std::shared_ptr<PhLightComponent3d> light;
-  std::shared_ptr<PhSolidGraphResource> graph;
+  std::shared_ptr<PhGeometryGraphResource> graph;
 
   // A floor under a low sun, seen from above and the front.
   void SetUp() override {
@@ -120,7 +120,7 @@ protected:
     show(PhPrimitiveMesh3d::makeBoxGeometry(0.01f, 0.01f, 0.01f))
         ->transform()
         .setPosition({5.9f, 5.0f, 5.9f});
-    graph = std::make_shared<PhSolidGraphResource>();
+    graph = std::make_shared<PhGeometryGraphResource>();
   }
 
   PhNode3d *add(const char *name) {
@@ -143,7 +143,7 @@ protected:
   PhNode3d *showSolid() {
     auto *node = add("Solid");
     auto solid = std::make_shared<PhSolidComponent3d>();
-    solid->setGraph(PhRef<PhSolidGraphResource>(graph));
+    solid->setGraph(PhRef<PhGeometryGraphResource>(graph));
     node->addComponent(std::move(solid));
     return node;
   }
@@ -165,7 +165,7 @@ protected:
     return output;
   }
   void compileBall() {
-    Drawing drawing(PhSolidGraphResource::kFamily);
+    Drawing drawing(PhGeometryGraphResource::kFamily);
     auto *ball = drawing.add<PhShaderSolidSphereNode>();
     ball->setRadius(kRadius);
     outputOf(drawing, ball);
@@ -221,7 +221,7 @@ TEST_F(PhSolidRender, IsAsTheMeshShadowsAndAll) {
 
 // A box turned and made longer one way: its faces, and their normals.
 TEST_F(PhSolidRender, GoesWhereItsNodeDoes) {
-  Drawing drawing(PhSolidGraphResource::kFamily);
+  Drawing drawing(PhGeometryGraphResource::kFamily);
   auto *shape = drawing.add<PhShaderSolidBoxNode>();
   shape->setSize({1.0f, 0.6f, 0.8f});
   outputOf(drawing, shape);
@@ -311,7 +311,7 @@ TEST_F(PhSolidRender, ShowsNothingUntilThereIsAShader) {
 
 // What is drawn once for many frames has to hear of all that changes it.
 TEST_F(PhSolidRender, ItsShadowIsDrawnAgainWhenItChanges) {
-  Drawing drawing(PhSolidGraphResource::kFamily);
+  Drawing drawing(PhGeometryGraphResource::kFamily);
   auto *radius = drawing.add<PhShaderFloatNode>();
   radius->setParameter("radius");
   radius->setValue(0.3f);
@@ -448,7 +448,7 @@ TEST_F(PhSolidRender, IsMarkedWhereTheMeshIs) {
 
 // A graph's material mirrors what is in the picture as the built-in one does.
 TEST_F(PhSolidRender, MirrorsAsTheMeshDoes) {
-  Drawing drawing(PhSolidGraphResource::kFamily);
+  Drawing drawing(PhGeometryGraphResource::kFamily);
   auto *shape = drawing.add<PhShaderSolidBoxNode>();
   shape->setSize({1.8f, 0.4f, 1.8f});
   auto *output = outputOf(drawing, shape);

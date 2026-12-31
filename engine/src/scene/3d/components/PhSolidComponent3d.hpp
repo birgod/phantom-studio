@@ -12,13 +12,13 @@
 #include <memory>
 #include <string>
 
-class PhSolidGraphResource;
+class PhGeometryGraphResource;
 struct PhDistanceField;
 
-// Shows a solid graph where its node is: a shape with no mesh, found along the
-// ray of each pixel (PhSolidGraphResource). It is lit, casts shadows and hides
-// what is behind it as a mesh does, in a box of its own that nothing of it
-// reaches out of.
+// Shows the solid of a geometry graph where its node is: a shape with no mesh,
+// found along the ray of each pixel (PhGeometryGraphResource). It is lit, casts
+// shadows and hides what is behind it as a mesh does, in a box of its own that
+// nothing of it reaches out of.
 //
 // ⚠️ Its cost is by the pixels the box covers, not by what is in it: a box no
 // larger than the shape is the cheapest. Its outline has no part in MSAA, which
@@ -46,8 +46,8 @@ public:
   PhSolidComponent3d(const PhSolidComponent3d &) = delete;
   PhSolidComponent3d &operator=(const PhSolidComponent3d &) = delete;
 
-  PhRef<PhSolidGraphResource> graph() const;
-  void setGraph(PhRef<PhSolidGraphResource> graph);
+  PhRef<PhGeometryGraphResource> graph() const;
+  void setGraph(PhRef<PhGeometryGraphResource> graph);
 
   // As a graph material's (PhGraphMaterial3dResource).
   const PhVariant &values() const;

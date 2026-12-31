@@ -3,6 +3,7 @@
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 
+#include <chrono>
 #include <map>
 #include <memory>
 #include <string>
@@ -14,7 +15,8 @@ class PhNode3d;
 class PhParticleGraphResource;
 class PhParticleResource;
 class PhSceneContainer3dResource;
-class PhSolidGraphResource;
+class PhGeometryGraphComponent3d;
+class PhGeometryGraphResource;
 
 // Offscreen preview of a 3D scene container file (glb/gltf/fbx/obj): loads the
 // file into a private container, instantiates its node hierarchy in a
@@ -62,9 +64,20 @@ public:
   // What a particle graph makes of plain particles that would stay where they
   // are born, in a ball a metre wide. The same otherwise.
   bool openParticleGraph(std::shared_ptr<PhParticleGraphResource> graph);
-  // Preview the shape of a solid graph, in a box two metres wide. It is there
-  // from the first render on that the graph has a shader for.
-  bool openSolid(std::shared_ptr<PhSolidGraphResource> graph);
+  // Preview the solid of a geometry graph, in a box two metres wide. It is
+  // there from the first render on that the graph has a shader for.
+  bool openSolid(std::shared_ptr<PhGeometryGraphResource> graph);
+  // Its geometry, made of a cube of one metre where it is one of the mesh there
+  // is. It follows the graph as setTime() is called, and is framed anew where
+  // it gets much larger or smaller.
+  bool openGeometry(std::shared_ptr<PhGeometryGraphResource> graph);
+  // The one of the two the graph has; its geometry where it has both.
+  bool openGeometryGraph(std::shared_ptr<PhGeometryGraphResource> graph);
+  // What makes that geometry; null when none is open.
+  PhGeometryGraphComponent3d *geometry() const;
+  // Until what is open is there to be seen, at most `timeout`; false when there
+  // is nothing by then.
+  bool settle(std::chrono::milliseconds timeout);
   bool isOpen() const;
   void close();
 

@@ -4,6 +4,9 @@
 #include <core/PhImage.hpp>
 #include <core/PhProvided.hpp>
 #include <gpu/PhGpuServer.hpp>
+#include <graph/PhGraph.hpp>
+#include <graph/PhGraphArchive.hpp>
+#include <graph/PhGraphNode.hpp>
 #include <graph/nodes/network/PhWebhookReceiveNode.hpp>
 #include <graph/nodes/text/PhFormatTextNode.hpp>
 #include <graph/nodes/time/PhDelayNode.hpp>
@@ -21,6 +24,7 @@
 #include <plugin/PhPluginServer.hpp>
 #include <plugin/PhPluginSettings.hpp>
 #include <plugin/PhProjectExport.hpp>
+#include <resource/graph/PhGeometryGraphResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
 #include <resource/network/PhWebhookReceiverResource.hpp>
 #include <scene/2d/PhNode2d.hpp>
@@ -28,6 +32,8 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
+#include <scene/PhComponent.hpp>
 #include <scene/PhLaunchSettings.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
@@ -1074,6 +1080,107 @@ TEST_F(PhRuntimeTest, AnExportCarriesShadersAndNotTheirCompiler) {
       graph->saveSource(PhFilePath::toUtf8(folder / "Paint.shadergraph")));
   EXPECT_EQ(exported(root / "broken", seen), 1) << seen;
   EXPECT_NE(seen.find("Paint"), std::string::npos) << seen;
+}
+
+// A shape made of nodes is worked out where it is shown, by the engine alone:
+// each frame of a movie has that of its own moment.
+TEST_F(PhRuntimeTest, AnExportMakesItsGeometryGraphs) {
+  makeProject(false);
+  auto &engine = PhEngine::instance();
+  if (!engine.getSubsystem<PhGpuServer>().device())
+    GTEST_SKIP() << "no GPU";
+  auto &assets = engine.getSubsystem<PhAssetServer>();
+  auto &scenes = engine.getSubsystem<PhSceneServer>();
+  const fs::path folder = root / "project" / "assets";
+
+  const std::string shape = PhFilePath::toUtf8(folder / "Lift.asset");
+  ASSERT_TRUE(assets.createAsset("GeometryGraphResource", shape));
+  const auto graph = std::dynamic_pointer_cast<PhGeometryGraphResource>(
+      assets.openAsset(shape));
+  ASSERT_TRUE(graph);
+  // A box that is above the middle of the picture half a second later.
+  PhGraph nodes;
+  nodes.setFamily(PhGeometryGraphResource::kFamily);
+  auto *box = nodes.createNode("GeometryShapeNode");
+  auto *lift = nodes.createNode("GeometrySetValueNode");
+  auto *end = nodes.createNode("GeometryOutputNode");
+  ASSERT_TRUE(box && lift && end);
+  ASSERT_TRUE(lift->setProperty("column", std::string("position")));
+  ASSERT_TRUE(lift->setProperty(
+      "value", std::string("position + vec3(0, time * 2, 0)")));
+  ASSERT_TRUE(nodes.connectByPortNames(box, "geometry", lift, "geometry"));
+  ASSERT_TRUE(nodes.connectByPortNames(lift, "geometry", end, "geometry"));
+  ASSERT_TRUE(graph->setModel(PhGraphArchive::saveGraph(nodes)));
+  ASSERT_TRUE(graph->saveSource());
+
+  const std::string room = PhFilePath::toUtf8(folder / "Room.asset");
+  ASSERT_TRUE(assets.createAsset("Scene3d", room));
+  auto runtime = scenes.findRuntimeForSceneId(scenes.openSceneAsset(room));
+  ASSERT_NE(runtime, nullptr);
+  ASSERT_TRUE(runtime->runTaskSync([&](PhScene &scene) {
+    auto &space = dynamic_cast<PhScene3d &>(scene);
+    space.setClearColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+    auto *eye = space.rootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
+    eye->transform().setPosition({0.0f, 0.0f, 4.0f});
+    eye->transform().lookAt({0.0f, 0.0f, 0.0f});
+    eye->addComponent(std::make_shared<PhCameraComponent3d>());
+    auto *lamp = space.rootNode()->addChild(std::make_unique<PhNode3d>("Lamp"));
+    lamp->transform().setPosition({1.0f, 2.0f, 4.0f});
+    lamp->transform().lookAt({0.0f, 0.0f, 0.0f});
+    lamp->addComponent(std::make_shared<PhLightComponent3d>());
+    auto *node = space.rootNode()->addChild(std::make_unique<PhNode3d>("Lift"));
+    EXPECT_TRUE(node->createComponentWithProperties(
+        "GeometryGraphComponent3d",
+        {{"graph", PhVariant(std::shared_ptr<PhResource>(graph))}}));
+    // As New in the editor does: with a material on it.
+    for (PhComponent *component : node->nodeComponents())
+      component->onMadeNew();
+  }));
+  ASSERT_TRUE(scenes.saveSceneAsset(room));
+  runtime.reset();
+  scenes.unregisterScene(room);
+  PhSettingsServer::section<PhLaunchSettings>()->scenes = {
+      "assets://Room.asset"};
+  engine.getSubsystem<PhSettingsServer>().saveScope(PhSettingsScope::Project);
+
+  const fs::path out = root / "export";
+  std::string seen;
+  {
+    PhProcess process;
+    ASSERT_TRUE(
+        start(process, {PhFilePath::toUtf8(root / "project"), "--export",
+                        PhFilePath::toUtf8(out), "--as", "folder"}));
+    waitForLine(process, "Exported to", 300s, seen);
+    ASSERT_EQ(exitCode(process), 0) << seen;
+  }
+  EXPECT_FALSE(fs::exists(out / "plugins" / "ShaderGraph"));
+
+  const fs::path movie = root / "out" / "lift.png";
+  {
+    PhProcess process;
+    ASSERT_TRUE(process.start(
+        PhFilePath::toUtf8(
+            out /
+            PhFilePath::fromUtf8(executable("PhantomRuntime")).filename()),
+        {"--user-dir", PhFilePath::toUtf8(root / "user"), "--render",
+         PhFilePath::toUtf8(movie), "--duration", "0.6", "--fps", "10",
+         "--size", "64x64"},
+        {{"SDL_VIDEO_DRIVER", "offscreen"}, {"SDL_AUDIO_DRIVER", "dummy"}}));
+    seen.clear();
+    waitForLine(process, "Rendered", 120s, seen);
+    ASSERT_EQ(exitCode(process), 0) << seen;
+  }
+  const auto redIn = [&](const char *name) {
+    PhImage image;
+    EXPECT_TRUE(PhReadImage(PhFilePath::toUtf8(root / "out" / name), image))
+        << name;
+    if (!image.isValid())
+      return -1;
+    const int channels = static_cast<int>(image.totalBytes()) / (64 * 64);
+    return static_cast<int>(image.data()[(32 * 64 + 32) * channels]);
+  };
+  EXPECT_GT(redIn("lift.0000.png"), 20) << "there from the first frame on";
+  EXPECT_LT(redIn("lift.0005.png"), 20) << "and gone up";
 }
 
 // An export writes only into a folder that is empty, absent, or an earlier

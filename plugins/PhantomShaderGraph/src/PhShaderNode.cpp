@@ -17,7 +17,7 @@ PH_REGISTRATION {
                 "pixel, every particle or every place in a solid.")
       // Of every kind of shader graph, unless one says otherwise.
       .typeMeta(PhMeta::GraphFamily,
-                "shader layerShader particleGraph solidGraph");
+                "shader layerShader particleGraph geometryGraph");
 
   PhType<PhShaderOutputNode>("ShaderOutputNode")
       .module("ShaderGraph")

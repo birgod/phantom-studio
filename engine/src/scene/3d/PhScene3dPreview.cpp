@@ -3,6 +3,8 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhPrimitiveMesh3d.hpp"
+#include "graph/run/PhGraphParts.hpp"
 #include "math/PhAABB.hpp"
 #include "os/PhFilePath.hpp"
 #include "render/PhParticleSystem.hpp"
@@ -12,8 +14,8 @@
 #include "resource/PhResourceServer.hpp"
 #include "resource/animation/PhAnimationClipResource.hpp"
 #include "resource/color/PhColorLutResource.hpp"
+#include "resource/graph/PhGeometryGraphResource.hpp"
 #include "resource/graph/PhParticleGraphResource.hpp"
-#include "resource/graph/PhSolidGraphResource.hpp"
 #include "resource/particle/PhParticleResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -23,6 +25,7 @@
 #include "scene/3d/PhScene3dRenderer.hpp"
 #include "scene/3d/components/PhAnimationComponent3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/3d/components/PhGeometryGraphComponent3d.hpp"
 #include "scene/3d/components/PhLightComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshModifierComponents3d.hpp"
@@ -37,6 +40,7 @@
 #include <cstring>
 #include <mutex>
 #include <numbers>
+#include <thread>
 
 namespace {
 
@@ -147,6 +151,15 @@ struct PhScene3dPreview::Impl {
   // The lookup tables of their graph, in use while they are open.
   std::map<std::string, PhLease<PhColorLutResource>> luts;
   bool isSolid = false; // it is a solid's that is open
+  std::shared_ptr<PhGeometryGraphResource> solidGraph;
+  // What makes a geometry when that is open, and the mesh it is on.
+  PhGeometryGraphComponent3d *geometry = nullptr;
+  PhMeshComponent3d *geometryMesh = nullptr;
+  std::shared_ptr<PhGeometryGraphResource> geometryGraph;
+  // The graph it was looked at for whether it starts from a mesh.
+  std::shared_ptr<const PhInlinedGraph> geometryModel;
+  const PhMesh3d *framed = nullptr;
+  PhAABB framedBounds;
   PhPreviewOrbit3d orbit;
   PhScene3dRenderer renderer;
 
@@ -161,7 +174,9 @@ struct PhScene3dPreview::Impl {
   PhCameraComponent3d &addCamera(PhScene3d &scn);
   void frame(const PhAABB &bounds, const PhVector3f &direction,
              PhCameraComponent3d &camera);
+  float setLens(const PhAABB &bounds, PhCameraComponent3d &camera);
   void frameParticles();
+  void stepGeometry(double seconds);
 };
 
 PhScene3dPreview::PhScene3dPreview() : _impl(std::make_unique<Impl>()) {}
@@ -192,15 +207,55 @@ PhCameraComponent3d &PhScene3dPreview::Impl::addCamera(PhScene3d &scn) {
 void PhScene3dPreview::Impl::frame(const PhAABB &bounds,
                                    const PhVector3f &direction,
                                    PhCameraComponent3d &camera) {
+  orbit.frame((bounds.min + bounds.max) * 0.5f, setLens(bounds, camera),
+              direction);
+  applyOrbit();
+}
+
+// How far off all of `bounds` is seen.
+float PhScene3dPreview::Impl::setLens(const PhAABB &bounds,
+                                      PhCameraComponent3d &camera) {
   const float radius = std::max((bounds.max - bounds.min).norm() * 0.5f, 1e-3f);
   constexpr float fovRadians = kFovDegrees * (kPi / 180.0f);
   // Fit the bounding sphere in the vertical fov, with a little margin.
-  const PhVector3f center = (bounds.min + bounds.max) * 0.5f;
   const float distance = radius / std::sin(fovRadians * 0.5f) * 1.05f;
   const float nearPlane = std::max(distance - radius * 2.0f, distance * 0.01f);
   const float farPlane = distance + radius * 4.0f;
   camera.setPerspective(kFovDegrees, nearPlane, farPlane);
-  orbit.frame(center, distance, direction);
+  return distance;
+}
+
+// Follows the graph, and what it makes.
+void PhScene3dPreview::Impl::stepGeometry(double seconds) {
+  if (const auto model = geometryGraph->whole(); model != geometryModel) {
+    geometryModel = model;
+    const bool startsFromMesh =
+        model && PhGeometryGraphResource::startsFromMesh(model->model);
+    if (startsFromMesh != static_cast<bool>(geometryMesh->mesh()))
+      geometryMesh->setMesh(PhRef<PhMesh3dResource>(
+          startsFromMesh ? std::make_shared<PhMesh3dResource>(
+                               PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1))
+                         : nullptr));
+  }
+  scene->advanceContent(seconds);
+  const PhMesh3dResource *drawn = geometryMesh->drawnMesh();
+  const auto mesh = drawn ? drawn->mesh() : nullptr;
+  if (!mesh || !mesh->isValid() || mesh.get() == framed)
+    return;
+  const bool isFirst = !framed;
+  framed = mesh.get();
+  const PhAABB &bounds = mesh->localBounds();
+  const float size = (bounds.max - bounds.min).norm();
+  const float before = (framedBounds.max - framedBounds.min).norm();
+  if (!isFirst && size < before * 1.3f && size > before * 0.5f &&
+      ((bounds.min + bounds.max) - (framedBounds.min + framedBounds.max))
+              .norm() < before * 0.5f)
+    return;
+  framedBounds = bounds;
+  if (isFirst)
+    return frame(bounds, kHomeDirection, *scene->runtimeCamera());
+  orbit.aim((bounds.min + bounds.max) * 0.5f,
+            setLens(bounds, *scene->runtimeCamera()));
   applyOrbit();
 }
 
@@ -384,13 +439,14 @@ bool PhScene3dPreview::openParticleGraph(
   return openParticles(std::move(particles));
 }
 
-bool PhScene3dPreview::openSolid(std::shared_ptr<PhSolidGraphResource> graph) {
+bool PhScene3dPreview::openSolid(
+    std::shared_ptr<PhGeometryGraphResource> graph) {
   close();
   if (!graph)
     return false;
   auto scene = std::make_unique<PhScene3d>();
   auto solid = std::make_shared<PhSolidComponent3d>();
-  solid->setGraph(PhRef<PhSolidGraphResource>(std::move(graph)));
+  solid->setGraph(PhRef<PhGeometryGraphResource>(graph));
   scene->rootNode()->createChild("PreviewSolid")->addComponent(solid);
   // On the middle of its box: a shape seldom fills that.
   PhAABB middle;
@@ -399,7 +455,69 @@ bool PhScene3dPreview::openSolid(std::shared_ptr<PhSolidGraphResource> graph) {
   _impl->frame(middle, kHomeDirection, _impl->addCamera(*scene));
   _impl->scene = std::move(scene);
   _impl->isSolid = true;
+  _impl->solidGraph = std::move(graph);
   return true;
+}
+
+bool PhScene3dPreview::openGeometry(
+    std::shared_ptr<PhGeometryGraphResource> graph) {
+  close();
+  if (!graph)
+    return false;
+  auto scene = std::make_unique<PhScene3d>();
+  PhNode3d *node = scene->rootNode()->createChild("PreviewGeometry");
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  node->addComponent(mesh);
+  auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+  auto clay = std::make_shared<PhPbrMaterial3dResource>();
+  clay->setBaseColor(kClayColor);
+  // A sheet has two sides, and is looked at from either.
+  clay->setDoubleSided(true);
+  renderer->setMaterials({std::move(clay)});
+  node->addComponent(std::move(renderer));
+  auto geometry = std::make_shared<PhGeometryGraphComponent3d>();
+  geometry->look({});
+  geometry->setGraph(PhRef<PhGeometryGraphResource>(graph));
+  node->addComponent(geometry);
+  PhAABB cube;
+  cube.expand(PhVector3f(-0.5f, -0.5f, -0.5f));
+  cube.expand(PhVector3f(0.5f, 0.5f, 0.5f));
+  _impl->frame(cube, kHomeDirection, _impl->addCamera(*scene));
+  _impl->scene = std::move(scene);
+  _impl->geometry = geometry.get();
+  _impl->geometryMesh = mesh.get();
+  _impl->geometryGraph = std::move(graph);
+  return true;
+}
+
+bool PhScene3dPreview::openGeometryGraph(
+    std::shared_ptr<PhGeometryGraphResource> graph) {
+  if (graph && PhGeometryGraphResource::hasGeometry(graph->model()))
+    return openGeometry(std::move(graph));
+  return openSolid(std::move(graph));
+}
+
+PhGeometryGraphComponent3d *PhScene3dPreview::geometry() const {
+  return _impl->geometry;
+}
+
+bool PhScene3dPreview::settle(std::chrono::milliseconds timeout) {
+  if (!_impl->scene)
+    return false;
+  if (_impl->isSolid) {
+    const auto graph = _impl->solidGraph;
+    return graph && graph->waitBuilt(timeout) && graph->program();
+  }
+  if (!_impl->geometry)
+    return true;
+  const auto until = std::chrono::steady_clock::now() + timeout;
+  for (setTime(0.0); _impl->geometry->isWorking(); setTime(0.0)) {
+    if (std::chrono::steady_clock::now() >= until)
+      return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  const PhMesh3dResource *drawn = _impl->geometryMesh->drawnMesh();
+  return drawn && drawn->mesh() && drawn->mesh()->isValid();
 }
 
 bool PhScene3dPreview::isOpen() const { return _impl->scene != nullptr; }
@@ -411,6 +529,12 @@ void PhScene3dPreview::close() {
   _impl->particles.reset();
   _impl->luts.clear();
   _impl->isSolid = false;
+  _impl->solidGraph.reset();
+  _impl->geometry = nullptr;
+  _impl->geometryMesh = nullptr;
+  _impl->geometryGraph.reset();
+  _impl->geometryModel.reset();
+  _impl->framed = nullptr;
   _impl->scene.reset();
   _impl->container.reset();
 }
@@ -458,6 +582,11 @@ void PhScene3dPreview::setTime(double seconds) {
   if (_impl->isSolid) {
     std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
     _impl->scene->advanceContent(seconds);
+    return;
+  }
+  if (_impl->geometry) {
+    std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
+    _impl->stepGeometry(seconds);
     return;
   }
   if (!_impl->emitter)

@@ -10,6 +10,7 @@
 #include <resource/3d/PhPointCloudResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
+#include <resource/graph/PhGeometryGraphResource.hpp>
 #include <resource/media/PhMovieResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <resource/texture/PhRenderTextureResource.hpp>
@@ -17,7 +18,10 @@
 #include <resource/vector/PhSvgResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/components/PhGaussianSplatRendererComponent3d.hpp>
+#include <scene/3d/components/PhGeometryGraphComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhPointCloudRendererComponent3d.hpp>
+#include <scene/3d/components/PhSolidComponent3d.hpp>
 #include <scene/3d/components/PhSvgComponent3d.hpp>
 #include <scene/PhDropServer.hpp>
 #include <scene/composite/PhLayer.hpp>
@@ -326,6 +330,37 @@ TEST(PhDropServerTest, SceneCompositeDropBuildsALayer) {
     ASSERT_NE(shown, nullptr);
     EXPECT_EQ(shown->picture().get(), picture.get());
     fs::remove(file);
+  }
+
+  {
+    // A geometry graph by what it ends in.
+    for (const bool isSolid : {false, true}) {
+      const std::string id = isSolid ? "drop-solid" : "drop-geometry";
+      auto graph = std::dynamic_pointer_cast<PhGeometryGraphResource>(
+          rs->createInternal(id, [&] {
+            auto made = std::make_shared<PhGeometryGraphResource>();
+            made->setModel(PhArchive::parse(
+                PhGeometryGraphResource::newFile(isSolid ? "Solid" : ""),
+                PhArchive::Format::YAML));
+            return made;
+          }));
+      ASSERT_NE(graph, nullptr);
+      const auto payload = objectPayload(id.c_str(), "GeometryGraphResource");
+      EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene3d, payload, {}));
+      auto outcome = drops.resolve(PhDropTarget::Scene3d, payload);
+      ASSERT_NE(outcome.node3d, nullptr);
+      auto *made = outcome.node3d->getComponent<PhGeometryGraphComponent3d>();
+      auto *solid = outcome.node3d->getComponent<PhSolidComponent3d>();
+      EXPECT_EQ(made != nullptr, !isSolid);
+      EXPECT_EQ(solid != nullptr, isSolid);
+      EXPECT_EQ(isSolid ? solid->graph().get() : made->graph().get(),
+                graph.get());
+      auto *renderer =
+          outcome.node3d->getComponent<PhMeshRendererComponent3d>();
+      ASSERT_EQ(renderer != nullptr, !isSolid) << "what draws the mesh";
+      if (renderer)
+        EXPECT_TRUE(renderer->getMaterialAt(0));
+    }
   }
 
   {

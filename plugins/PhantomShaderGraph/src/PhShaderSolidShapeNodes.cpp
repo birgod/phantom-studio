@@ -2,7 +2,7 @@
 
 #include <graph/PhGraphMeta.hpp>
 #include <reflection/PhReflection.hpp>
-#include <resource/graph/PhSolidGraphResource.hpp>
+#include <resource/graph/PhGeometryGraphResource.hpp>
 #include "PhShaderWriter.hpp"
 
 #include <format>
@@ -228,7 +228,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Shape")
       .typeMeta(PhMeta::Description, "An upright bar with round ends: how far "
                                      "the place is from it, below 0 inside.")
@@ -248,7 +248,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Shape")
       .typeMeta(
           PhMeta::Description,
@@ -275,7 +275,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Shape")
       .typeMeta(PhMeta::Description, "A ring that lies flat: how far the place "
                                      "is from it, below 0 inside.")
@@ -296,7 +296,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Shape")
       .typeMeta(PhMeta::Description,
                 "All that is below a level, as a floor or to cut with: how far "
@@ -314,7 +314,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Shape")
       .typeMeta(PhMeta::Description,
                 "A curved sheet that winds through all of space with no end: "
@@ -336,7 +336,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Shape")
       .typeMeta(PhMeta::Description,
                 "The Mandelbulb, with ever smaller buds on its buds. Slow: a "
@@ -368,7 +368,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Shape")
       .typeMeta(PhMeta::Description,
                 "The same shape larger by so much all round, its edges round "
@@ -382,7 +382,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Shape")
       .typeMeta(
           PhMeta::Description,
@@ -398,7 +398,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Place")
       .typeMeta(
           PhMeta::Description,
@@ -420,7 +420,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Place")
       .typeMeta(
           PhMeta::Description,
@@ -440,7 +440,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Place")
       .typeMeta(PhMeta::Description,
                 "The half of the shape on the + side on the other side as "
@@ -457,7 +457,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Place")
       .typeMeta(
           PhMeta::Description,
@@ -472,7 +472,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
-      .typeMeta(PhMeta::GraphFamily, PhSolidGraphResource::kFamily)
+      .typeMeta(PhMeta::GraphFamily, PhGeometryGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Place")
       .typeMeta(
           PhMeta::Description,

@@ -1,0 +1,92 @@
+#pragma once
+
+#include "core/PhDiagnostic.hpp"
+#include "core/PhGeometry.hpp"
+#include "core/PhGeometryFormula.hpp"
+#include "graph/PhGraphNode.hpp"
+#include "reflection/PhApi.hpp"
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+class PhMesh3d;
+
+// What a node of a geometry graph is given to make something of, and where it
+// says how that went (PhGeometryMaker).
+class PH_API PhGeometryMaking {
+public:
+  using Geometry = PhGeometry::Ref;
+
+  // What is wired into it, several as one; empty when nothing is. Never null.
+  Geometry input(const std::string &name) const;
+  // Those by themselves, in the order they were wired.
+  const std::vector<Geometry> &inputs(const std::string &name) const;
+  // The mesh the graph is used on; null where there is none.
+  const std::shared_ptr<PhMesh3d> &mesh() const { return _mesh; }
+  // What a formula can read by name, beside what the geometry has.
+  const PhGeometryFormula::Given &given() const { return _given; }
+
+  // How much of each of the part is meant, by a formula someone typed: all of
+  // each when it is empty. Nothing, and an error reported, when it is wrong.
+  std::optional<std::vector<float>> where(const PhGeometry &geometry,
+                                          PhGeometryPart part,
+                                          const std::string &formula);
+
+  // The last word is what the node says; without one it is what it made.
+  void report(PhDiagnostic diagnostic) { _said = std::move(diagnostic); }
+  bool hasFailed() const {
+    return _said && _said->severity == PhSeverity::Error;
+  }
+
+private:
+  friend class PhGeometryMaker;
+  std::map<std::string, std::vector<Geometry>> _inputs;
+  std::shared_ptr<PhMesh3d> _mesh;
+  PhGeometryFormula::Given _given;
+  std::optional<PhDiagnostic> _said;
+};
+
+// A node that makes a geometry of the ones wired into it. It is never played:
+// what a graph comes to is worked out from its end back (PhGeometryMaker), on
+// any thread, on nodes made for that alone. The same of the same: what comes
+// out depends on the node's properties, on what comes in, and on nothing else.
+class PH_API PhGeometryNode : public PhGraphNode {
+public:
+  using Geometry = PhGeometry::Ref;
+
+  // Null with an error reported when there is none to make.
+  virtual Geometry make(PhGeometryMaking &making) const = 0;
+  // Its properties that are formulas: what they read by name decides, too, what
+  // comes out.
+  virtual std::vector<std::string> formulas() const { return {}; }
+  // Whether it starts from the mesh the graph is used on.
+  virtual bool readsMesh() const { return false; }
+  bool readsPropertyPins() const override { return true; }
+
+protected:
+  // With that name, and a pin its geometry comes out of.
+  explicit PhGeometryNode(const char *name, bool givesGeometry = true);
+
+  template <typename T> void change(T &held, T value, const char *property) {
+    if (held == value)
+      return;
+    held = std::move(value);
+    notifyPropertyChanged(property);
+  }
+};
+
+// A number, or several, worked out of what the graph is given: into the pin of
+// a property (PhGraphNode::exposeProperty).
+class PH_API PhGeometryNumberNode : public PhGraphNode {
+public:
+  PhGeometryNumberNode();
+  const std::string &formula() const { return _formula; }
+  void setFormula(const std::string &formula);
+
+private:
+  std::string _formula = "1";
+};

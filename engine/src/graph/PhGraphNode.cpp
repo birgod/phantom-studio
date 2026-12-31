@@ -10,6 +10,7 @@
 #include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphValue.hpp"
 #include "graph/PhStartableNode.hpp"
+#include "graph/run/PhGraphParameterPorts.hpp"
 #include "graph/run/PhGraphRunServer.hpp"
 #include "math/PhMath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -543,18 +544,30 @@ PhPropertyInfo *writableProperty(const PhGraphNode &node,
 } // namespace
 
 bool PhGraphNode::canExposeProperty(const std::string &property) const {
-  return writableProperty(*this, property) && !findPortByName(property);
+  PhPropertyInfo *info = writableProperty(*this, property);
+  if (!info || findPortByName(property))
+    return false;
+  if (isPlayed())
+    return true;
+  // Of a graph that is made into something, for whoever reads such pins there,
+  // and only numbers are on its wires.
+  if (!readsPropertyPins() || info->refType() || info->enumInfo())
+    return false;
+  const std::string type = phPortDataTypeOf(info->type());
+  return type == "number" || type == "bool" || type == "vec2" ||
+         type == "vec3" || type == "color";
 }
 
 PhGraphPort *PhGraphNode::exposeProperty(const std::string &property) {
-  PhPropertyInfo *info = writableProperty(*this, property);
-  if (!info || findPortByName(property))
+  if (!canExposeProperty(property))
     return nullptr;
+  PhPropertyInfo *info = writableProperty(*this, property);
   // A reference arrives as an id and an enum as its name, so their pins take
   // anything; the rest are what their type says.
   const bool byText = info->refType() || info->enumInfo();
-  PhGraphPort *pin =
-      addInput(property, byText ? "any" : phPortDataTypeOf(info->type()));
+  PhGraphPort *pin = addInput(
+      property,
+      byText ? "any" : phPinTypeIn(*this, phPortDataTypeOf(info->type())));
   pin->setDrivesProperty(property);
   return pin;
 }

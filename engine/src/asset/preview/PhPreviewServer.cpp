@@ -7,6 +7,7 @@
 #include "asset/preview/PhAnimationPreviewProvider.hpp"
 #include "asset/preview/PhAudioPreviewProvider.hpp"
 #include "asset/preview/PhFontPreviewProvider.hpp"
+#include "asset/preview/PhGeometryGraphPreviewProvider.hpp"
 #include "asset/preview/PhImagePreviewProvider.hpp"
 #include "asset/preview/PhLayerShaderPreviewProvider.hpp"
 #include "asset/preview/PhLensPreviewProvider.hpp"
@@ -19,7 +20,6 @@
 #include "asset/preview/PhScene3dPreviewProvider.hpp"
 #include "asset/preview/PhSceneCompositePreviewProvider.hpp"
 #include "asset/preview/PhScenePreviewProvider.hpp"
-#include "asset/preview/PhSolidPreviewProvider.hpp"
 #include "asset/preview/PhSubResourcePreviewProvider.hpp"
 #include "asset/preview/PhSvgPreviewProvider.hpp"
 #include "codec/PhCodecs.hpp"
@@ -196,8 +196,8 @@ bool PhPreviewServer::initialize() {
                    std::make_shared<PhParticlePreviewProvider>());
   registerProvider("ParticleResource",
                    std::make_shared<PhParticlePreviewProvider>());
-  registerProvider("SolidGraphResource",
-                   std::make_shared<PhSolidPreviewProvider>());
+  registerProvider("GeometryGraphResource",
+                   std::make_shared<PhGeometryGraphPreviewProvider>());
   registerProvider("LensResource", std::make_shared<PhLensPreviewProvider>());
   registerProvider("SvgResource", std::make_shared<PhSvgPreviewProvider>());
   registerProvider("LottieResource",

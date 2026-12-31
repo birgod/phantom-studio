@@ -20,8 +20,10 @@
 #include <plugin/PhProjectExport.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/graph/PhCompiledGraphResource.hpp>
+#include <resource/graph/PhGeometryGraphResource.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <serialization/PhArchive.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include <PhProject.hpp>
 
@@ -50,6 +52,8 @@ protected:
   static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   virtual const char *assetType() const { return "ShaderGraphResource"; }
+  // The asset before it is opened to be edited.
+  virtual void prepare() {}
 
   void SetUp() override {
     auto &engine = PhEngine::instance();
@@ -71,6 +75,7 @@ protected:
     ASSERT_TRUE(opened);
     // A function is compiled only as a part of others.
     graph = std::dynamic_pointer_cast<PhCompiledGraphResource>(opened);
+    prepare();
     const std::string scene =
         engine.getSubsystem<PhSceneServer>().openSceneAsset(path);
     ASSERT_FALSE(scene.empty());
@@ -152,9 +157,18 @@ protected:
   const char *assetType() const override { return "ParticleGraphResource"; }
 };
 
-class PhSolidGraphEditTest : public PhShaderGraphEditTest {
+class PhGeometryGraphEditTest : public PhShaderGraphEditTest {
 protected:
-  const char *assetType() const override { return "SolidGraphResource"; }
+  const char *assetType() const override { return "GeometryGraphResource"; }
+};
+
+// One that has a solid instead.
+class PhSolidGraphEditTest : public PhGeometryGraphEditTest {
+protected:
+  void prepare() override {
+    graph->setModel(PhArchive::parse(PhGeometryGraphResource::newFile("Solid"),
+                                     PhArchive::Format::YAML));
+  }
 };
 
 } // namespace
@@ -517,6 +531,51 @@ TEST_F(PhSolidGraphEditTest, ShowsTheShapeAndTurnsIt) {
   model.setNodeProperty(node("ShaderSolidSphereNode").value("id").toString(),
                         "radius", 0.8);
   EXPECT_TRUE(eventually([&] { return view->source() != before; }));
+}
+
+// The same asset with a Geometry Output, as a new one is: its shape, that of
+// the node selected, and what is wrong at a node.
+TEST_F(PhGeometryGraphEditTest, ShowsTheGeometryOfTheNodeThatIsSelected) {
+  auto &engine = PhEngine::instance();
+  auto *view = qobject_cast<PhShaderGraphView *>(model.shaderView());
+  ASSERT_NE(view, nullptr);
+  ASSERT_TRUE(
+      eventually([&] { return !node("GeometryOutputNode").isEmpty(); }));
+  ASSERT_TRUE(eventually(
+      [&] { return !view->source().isEmpty() && !view->summary().isEmpty(); }));
+  EXPECT_TRUE(model.nodeCatalog().contains("GeometryScatterNode"));
+  EXPECT_TRUE(model.nodeCatalog().contains("ShaderSolidSphereNode"))
+      << "both kinds are in one graph";
+  EXPECT_FALSE(model.nodeCatalog().contains("ShaderSurfaceNode"));
+  EXPECT_TRUE(view->turns());
+  EXPECT_TRUE(view->problem().isEmpty()) << view->problem().toStdString();
+  const QString whole = view->summary();
+
+  // The box before it is pushed in has six faces.
+  view->setNode(node("GeometryShapeNode").value("id").toString().toStdString());
+  EXPECT_TRUE(eventually([&] { return view->summary() != whole; }));
+  EXPECT_TRUE(view->summary().contains("8 points, 6 faces"))
+      << view->summary().toStdString();
+  view->setNode({});
+  EXPECT_TRUE(eventually([&] {
+    return view->summary().contains("faces") &&
+           !view->summary().contains(" 6 faces");
+  }));
+
+  const QString extrude = node("GeometryExtrudeNode").value("id").toString();
+  model.setNodeProperty(extrude, "where", "nomal.y > 0");
+  EXPECT_TRUE(eventually([&] {
+    return node("GeometryExtrudeNode")
+        .value("problem")
+        .toString()
+        .contains("nomal");
+  }));
+  EXPECT_TRUE(node("GeometryShapeNode").value("problem").toString().isEmpty());
+  model.setNodeProperty(extrude, "where", "normal.y > 0");
+  EXPECT_TRUE(eventually([&] {
+    return node("GeometryExtrudeNode").value("problem").toString().isEmpty();
+  }));
+  EXPECT_TRUE(engine.findSubsystem<PhSceneServer>());
 }
 
 // The canvas follows the graph by a timer, which runs in an application.
