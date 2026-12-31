@@ -25,6 +25,7 @@
 #include "scene/composite/components/PhGlowLayerComponent.hpp"
 #include "scene/composite/components/PhGroupLayerComponent.hpp"
 #include "scene/composite/components/PhMotionBlurLayerComponent.hpp"
+#include "scene/composite/components/PhRendererLayerComponent.hpp"
 #include "scene/composite/components/PhShapeLayerComponent.hpp"
 #include "scene/composite/components/PhSpriteLayerComponent.hpp"
 #include "scene/composite/components/PhTextLayerComponent.hpp"
@@ -125,12 +126,21 @@ struct Composite {
   Composite() {
     canvas = scene.rootLayer()->createChild("Canvas");
     canvas->setSize({1920.0f, 1080.0f});
-    canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
+    auto shown = std::make_shared<PhCanvasLayerComponent>();
+    // Not black, on which most blends leave nothing to be seen.
+    shown->setBackgroundColor(PhColor(0.3f, 0.5f, 0.4f, 1.0f));
+    canvas->addComponent(std::move(shown));
   }
 
   PhVector2f placeOf(size_t i, int frame) const {
     const float t = float(i) * 2.399963f + float(frame) * 0.02f;
     return {std::cos(t) * 700.0f, std::sin(t * 1.3f) * 380.0f};
+  }
+
+  // What shows `content`, without which there is nothing to see of it.
+  static void show(PhLayer &layer, std::shared_ptr<PhLayerComponent> content) {
+    layer.addComponent(std::move(content));
+    layer.addComponent(std::make_shared<PhRendererLayerComponent>());
   }
 
   PhLayer *add(PhLayer *parent, const PhVector2f &size) {
@@ -160,6 +170,19 @@ std::shared_ptr<PhShapeLayerComponent> shapeOf(int i) {
 // What a frame changes before it is drawn.
 enum class Change { Nothing, Places, Contents };
 
+// Or what is measured is nothing.
+bool showsSomething(PhGpuDevice &device, PhLayer &canvas) {
+  int width = 0, height = 0;
+  const auto picture =
+      canvas.getComponent<PhCanvasLayerComponent>()->renderToTexture(width,
+                                                                     height);
+  auto commands = device.acquireCommandBuffer();
+  std::vector<uint32_t> pixels(size_t(width) * size_t(height));
+  return picture && commands && !pixels.empty() &&
+         picture->download(*commands, pixels.data()) &&
+         std::ranges::any_of(
+             pixels, [&](uint32_t pixel) { return pixel != pixels.front(); });
+}
 void benchComposite(PhGpuDevice &device, const std::string &name,
                     std::span<const View> views, Change change,
                     const std::function<void(Composite &)> &fill,
@@ -185,7 +208,10 @@ void benchComposite(PhGpuDevice &device, const std::string &name,
     std::vector<PhLayer *> selected;
     if (!of.layers.empty())
       selected.push_back(of.layers.front());
+    of.scene.advanceContent(of.now);
     of.scene.beginRenderEpoch();
+    if (!showsSomething(device, *of.canvas))
+      std::printf("nothing to be seen of ");
     bench(device, whole, [&](int frame) {
       if (change != Change::Nothing)
         of.scene.beginRenderEpoch();
@@ -209,7 +235,7 @@ void benchComposites(PhGpuDevice &device) {
   const auto shapes = [](int count) {
     return [count](Composite &of) {
       for (int i = 0; i < count; ++i)
-        of.add({160.0f, 160.0f})->addComponent(shapeOf(i));
+        of.show(*of.add({160.0f, 160.0f}), shapeOf(i));
     };
   };
   const auto sprites = [&image](int count) {
@@ -217,7 +243,7 @@ void benchComposites(PhGpuDevice &device) {
       for (int i = 0; i < count; ++i) {
         auto sprite = std::make_shared<PhSpriteLayerComponent>();
         sprite->setTexture(PhRef<PhTextureResource>(image));
-        of.add({300.0f, 300.0f})->addComponent(std::move(sprite));
+        of.show(*of.add({300.0f, 300.0f}), std::move(sprite));
       }
     };
   };
@@ -227,7 +253,7 @@ void benchComposites(PhGpuDevice &device) {
         auto text = std::make_shared<PhTextLayerComponent>();
         text->setText(std::format("Moving titles {}", i));
         text->setFontSize(48);
-        of.add({500.0f, 80.0f})->addComponent(std::move(text));
+        of.show(*of.add({500.0f, 80.0f}), std::move(text));
       }
     };
   };
@@ -236,7 +262,7 @@ void benchComposites(PhGpuDevice &device) {
     return [count, make](Composite &of) {
       for (int i = 0; i < count; ++i) {
         auto *layer = of.add({400.0f, 300.0f});
-        layer->addComponent(shapeOf(i));
+        of.show(*layer, shapeOf(i));
         layer->addComponent(make());
       }
     };
@@ -271,7 +297,8 @@ void benchComposites(PhGpuDevice &device) {
     // A blend that reads what is under it takes a picture of that.
     for (const auto &[kind, blend] :
          {std::pair("groups", Blend::Normal),
-          std::pair("multiplied groups", Blend::Multiply)})
+          std::pair("multiplied groups", Blend::Multiply),
+          std::pair("overlaid groups", Blend::Overlay)})
       benchComposite(device, std::format("{} {} move", count, kind), one,
                      Change::Places, [count, blend](Composite &of) {
                        for (int i = 0; i < count; ++i) {
@@ -282,10 +309,29 @@ void benchComposites(PhGpuDevice &device) {
                          for (int k = 0; k < 3; ++k) {
                            auto *child = of.add(group, {160.0f, 160.0f});
                            child->setPosition({float(k - 1) * 100.0f, 0.0f});
-                           child->addComponent(shapeOf(i + k));
+                           of.show(*child, shapeOf(i + k));
                          }
                        }
                      });
+    // Next to one another, as the letters of a title are.
+    benchComposite(
+        device, std::format("{} overlaid groups side by side move", count), one,
+        Change::Contents,
+        [count](Composite &of) {
+          for (int i = 0; i < count; ++i) {
+            auto *group = of.add({160.0f, 160.0f});
+            auto how = std::make_shared<PhGroupLayerComponent>();
+            how->setBlendMode(Blend::Overlay);
+            group->addComponent(std::move(how));
+            of.show(*group, shapeOf(i));
+          }
+        },
+        [](Composite &of, int frame) {
+          for (size_t i = 0; i < of.layers.size(); ++i)
+            of.layers[i]->setPosition(
+                {float(i % 10) * 180.0f - 810.0f + float(frame % 10),
+                 float(i / 10) * 180.0f - 360.0f});
+        });
     benchComposite(device, std::format("{} blurs move", count), one,
                    Change::Places, finished(count, [] {
                      auto blur = std::make_shared<PhBlurLayerComponent>();
