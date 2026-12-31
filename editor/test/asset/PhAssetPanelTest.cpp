@@ -16,6 +16,7 @@
 #include <QQmlPropertyMap>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <fstream>
@@ -177,9 +178,13 @@ TEST_F(PhAssetPanelTest, WhatIsNewIsNamedAtOnce) {
     }
     return false;
   };
-  QString made;
-  QObject::connect(&model, &PhAssetBrowserModel::createdItem, &window,
-                   [&](const QString &path, int) { made = path; });
+  // By name: a pointer to the signal needs the class's meta object, which the
+  // editor's library does not export on Windows.
+  const QSignalSpy created(&model, SIGNAL(createdItem(QString, int)));
+  ASSERT_TRUE(created.isValid());
+  const auto made = [&] {
+    return created.isEmpty() ? QString() : created.last()[0].toString();
+  };
   const auto make = [&](bool isFolder) {
     if (isFolder)
       model.createFolderInteractive(root);
@@ -204,11 +209,11 @@ TEST_F(PhAssetPanelTest, WhatIsNewIsNamedAtOnce) {
         QTest::qWaitFor([&] { return model.hasPath(root + "/" + named); }));
     ASSERT_TRUE(click("Show"));
     make(false);
-    EXPECT_TRUE(editing(QFileInfo(made).completeBaseName()));
+    EXPECT_TRUE(editing(QFileInfo(made()).completeBaseName()));
     type("x");
     QTest::keyClick(&window, Qt::Key_Escape);
     QTest::qWait(100);
-    EXPECT_TRUE(model.hasPath(made)) << "Escape leaves the name";
+    EXPECT_TRUE(model.hasPath(made())) << "Escape leaves the name";
   }
 }
 
