@@ -6,10 +6,12 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 
 class PhGpuCommandBuffer;
 class PhImage;
 struct PhGpuColorTargetInfo;
+struct PhGpuDepthStencilTargetInfo;
 
 /**
  * @brief Draws a picture of paths (PhVectorCanvas2d) into a texture
@@ -48,6 +50,22 @@ public:
   bool drawOver(PhGpuCommandBuffer &commands, const PhVectorCanvas2d &picture,
                 const PhGpuColorTargetInfo &onto,
                 const PhVectorCanvas2d::Box *part = nullptr);
+
+  // As drawOver, but for several pictures in a pass that somebody else opens
+  // and draws other things in between: a pass for each takes long. begin() is
+  // outside of any pass, and gives the stencil to open it with
+  // (stencilTarget), or none where nothing can be done. Then drawNext() for
+  // each in turn, which leaves the scissor anywhere, and end() after the pass.
+  // The pictures stay as they are until then.
+  using Pictures = std::span<const PhVectorCanvas2d *const>;
+  PhGpuTexture *begin(PhGpuCommandBuffer &commands, Pictures pictures,
+                      PhGpuTexture &onto,
+                      const PhVectorCanvas2d::Box *part = nullptr);
+  void drawNext(PhGpuCommandBuffer &commands);
+  void end();
+  static PhGpuDepthStencilTargetInfo stencilTarget(PhGpuTexture *stencil);
+  // What is drawn in such a pass has to be made for. Unknown without a device.
+  static PhGpuTextureFormat stencilFormat();
 
   // The picture read back from the GPU (RGBA8, straight), which waits for it.
   // Null when it was not drawn, as one in Terms::LinearLight is not. Under the

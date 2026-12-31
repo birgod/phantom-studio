@@ -22,6 +22,7 @@ struct PhGpuCommandBuffer::Impl {
   // The open pass's attachments, as SDL measures them for its scissor check.
   uint32_t targetWidth = UINT32_MAX;
   uint32_t targetHeight = UINT32_MAX;
+  PhGpuTextureFormat depthStencilFormat = PhGpuTextureFormat::Unknown;
   PhGpuViewport viewport;
   // SDL forbids cancelling a command buffer once it holds a swapchain texture;
   // such a buffer can only be submitted.
@@ -228,6 +229,9 @@ bool PhGpuCommandBuffer::beginRenderPass(
     return false;
 
   _impl->viewport = {};
+  _impl->depthStencilFormat = sdlDepthStencilPtr
+                                  ? depthStencilTarget->texture->format()
+                                  : PhGpuTextureFormat::Unknown;
   _impl->targetWidth = UINT32_MAX;
   _impl->targetHeight = UINT32_MAX;
   for (uint32_t i = 0; i < colorTargetCount; ++i) {
@@ -272,7 +276,11 @@ void PhGpuCommandBuffer::endRenderPass() {
   if (_impl->renderPass) {
     SDL_EndGPURenderPass(_impl->renderPass);
     _impl->renderPass = nullptr;
+    _impl->depthStencilFormat = PhGpuTextureFormat::Unknown;
   }
+}
+PhGpuTextureFormat PhGpuCommandBuffer::depthStencilFormat() const {
+  return _impl->depthStencilFormat;
 }
 
 bool PhGpuCommandBuffer::beginComputePass(std::span<PhGpuBuffer *const> written,

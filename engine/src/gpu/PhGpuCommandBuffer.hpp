@@ -16,6 +16,7 @@ class PhGpuPipeline;
 class PhGpuComputePipeline;
 class PhGpuBuffer;
 class PhGpuSampler;
+enum class PhGpuTextureFormat : uint8_t;
 
 struct PhGpuViewport {
   float x = 0.0f;
@@ -118,6 +119,9 @@ public:
       const PhGpuColorTargetInfo *colorTargets, uint32_t colorTargetCount,
       const PhGpuDepthStencilTargetInfo *depthStencilTarget = nullptr);
   void endRenderPass();
+  // Of what the open render pass has for depth and stencil, which each pipeline
+  // drawn with in it has to be made for. Unknown: it has none.
+  PhGpuTextureFormat depthStencilFormat() const;
 
   // Pipeline binding
   void bindGraphicsPipeline(PhGpuPipeline &pipeline);

@@ -13,6 +13,7 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "gpu/PhGpuUploads.hpp"
 #include "render/PhShape2d.hpp"
+#include "render/PhVectorRenderer2d.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
@@ -35,6 +36,7 @@ struct PipelineKey {
   PhBlendMode2d blend;
   PhGpuTextureFormat format;
   PhGpuSampleCount samples;
+  PhGpuTextureFormat depthStencil; // of the pass, which nothing here uses
   auto operator<=>(const PipelineKey &) const = default;
 };
 
@@ -117,7 +119,7 @@ std::shared_ptr<PhGpuPipeline> buildPipeline(PhGpuDevice &device,
   desc.sampleCount = key.samples;
   desc.depthTestEnable = false;
   desc.depthWriteEnable = false;
-  desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;
+  desc.depthAttachmentFormat = key.depthStencil;
   desc.blendEnable = true;
   desc.colorBlendOp = PhGpuBlendOp::Add;
   desc.alphaBlendOp = PhGpuBlendOp::Add;
@@ -161,12 +163,14 @@ std::shared_ptr<PhGpuPipeline> buildPipeline(PhGpuDevice &device,
 std::shared_ptr<PhGpuPipeline>
 pipelineFor(const PhMaterial2d &material, PhVertexLayout2d layout,
             PhBlendMode2d blend, PhGpuTextureFormat colorFormat,
-            std::optional<PhGpuSampleCount> requestedSamples) {
+            std::optional<PhGpuSampleCount> requestedSamples,
+            PhGpuTextureFormat depthStencil) {
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->device())
     return nullptr;
   const PipelineKey key{layout, blend, colorFormat,
-                        requestedSamples.value_or(gs->msaaSampleCount())};
+                        requestedSamples.value_or(gs->msaaSampleCount()),
+                        depthStencil};
   auto &cache = pipelineCache();
   std::shared_ptr<ShaderPipelines> made;
   std::shared_ptr<PhGpuShader> shader;
@@ -367,7 +371,8 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
       d.texture && d.texture->isValid() && d.sampler && d.sampler->isValid();
   const PhBlendMode2d blend = material.requiredBlendMode().value_or(d.blend);
   const auto pipeline = pipelineFor(material, d.shape->layout, blend,
-                                    d.colorFormat, d.sampleCount);
+                                    d.colorFormat, d.sampleCount,
+                                    cb.depthStencilFormat());
   if (!pipeline)
     return false;
   // All asked for before anything is bound: a pipeline that declares a sampler
@@ -462,9 +467,13 @@ bool PhShapeRenderer2d::prepare(const PhMaterial2d &material,
                                 PhVertexLayout2d layout, PhBlendMode2d blend,
                                 PhGpuTextureFormat colorFormat,
                                 std::optional<PhGpuSampleCount> sampleCount) {
-  return pipelineFor(material, layout,
-                     material.requiredBlendMode().value_or(blend), colorFormat,
-                     sampleCount) != nullptr;
+  const auto make = [&](PhGpuTextureFormat depthStencil) {
+    return pipelineFor(material, layout,
+                       material.requiredBlendMode().value_or(blend),
+                       colorFormat, sampleCount, depthStencil) != nullptr;
+  };
+  return make(PhGpuTextureFormat::Unknown) &&
+         (sampleCount || make(PhVectorRenderer2d::stencilFormat()));
 }
 
 void PhShapeRenderer2d::dropShader(const std::string &shaderKey) {

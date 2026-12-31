@@ -5,6 +5,9 @@
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <render/PhShape2d.hpp>
+#include <render/PhShapeRenderer2d.hpp>
+#include <render/PhSpriteMaterial2d.hpp>
 #include <render/PhVectorCanvas2d.hpp>
 #include <render/PhVectorRenderer2d.hpp>
 
@@ -1076,6 +1079,133 @@ TEST_F(PhVectorRenderer2dRender, OnlyATextureOfItsTermsIsDrawnInto) {
     ASSERT_TRUE(commands && commands->isValid());
     EXPECT_FALSE(_renderer.draw(*commands, canvas, *target));
   }
+}
+
+// Several of them in one pass, and other things in between: as if each had a
+// pass of its own.
+TEST_F(PhVectorRenderer2dRender, SeveralShareAPassWithWhatIsBetween) {
+  std::vector<Canvas> pictures(4, Canvas(kSize, kSize));
+  // One that is still clipped at its end, one with a layer and a curve, one of
+  // nothing, and one all over.
+  pictures[0].pushClip(star(32.0f, 30.0f), kPlain);
+  pictures[0].fill(Path::rect(0, 0, kSize, kSize), kPlain, kRed);
+  pictures[1].beginLayer();
+  pictures[1].fill(star(24.0f, 20.0f), kPlain, kGreen);
+  Canvas::Pen pen;
+  pen.width = 5.0f;
+  pictures[1].stroke(star(40.0f, 20.0f), kPlain, pen, kWhite);
+  Canvas::Show show;
+  show.opacity = 0.5f;
+  pictures[1].show(pictures[1].endLayer(), show);
+  pictures[3].fill(star(40.0f, 22.0f), kPlain, PhColor(0.2f, 0.4f, 1.0f, 0.7f));
+  const std::array<const Canvas *, 4> all = {&pictures[0], &pictures[1],
+                                             &pictures[2], &pictures[3]};
+  // A bar after each.
+  const PhShape2d rect = PhShape2d::rect();
+  const PhSpriteMaterial2d material;
+  std::array<PhShapeRenderer2d, 4> bars;
+
+  for (const auto samples :
+       {PhGpuSampleCount::Count1, PhGpuSampleCount::Count4}) {
+    SCOPED_TRACE(static_cast<int>(samples));
+    const auto draw = [&](bool together) {
+      Picture picture;
+      picture.width = kSize;
+      picture.pixels.assign(kSize * kSize * 4, 0);
+      const auto texture = [&](PhGpuSampleCount count) {
+        auto made = _device->newTexture();
+        made->setFormat(PhGpuTextureFormat::RGBA8);
+        made->setSize(kSize, kSize);
+        made->setSampleCount(count);
+        made->setUsage(count == PhGpuSampleCount::Count1
+                           ? PhGpuTextureUsage::ColorTarget |
+                                 PhGpuTextureUsage::Sampler
+                           : PhGpuTextureUsage::ColorTarget);
+        EXPECT_TRUE(made->create());
+        return made;
+      };
+      const auto result = texture(PhGpuSampleCount::Count1);
+      const auto drawn =
+          samples == PhGpuSampleCount::Count1 ? nullptr : texture(samples);
+      PhGpuColorTargetInfo onto;
+      onto.texture = drawn ? drawn.get() : result.get();
+      onto.resolveTexture = drawn ? result.get() : nullptr;
+      onto.keepSamples = drawn != nullptr;
+      onto.clear = true;
+      onto.clearColor = PhColor(0.1f, 0.1f, 0.1f, 1.0f);
+      auto commands = _device->acquireCommandBuffer();
+      EXPECT_TRUE(commands && commands->isValid());
+      const auto bar = [&](size_t i) {
+        PhShapeDraw2d what;
+        what.shape = &rect;
+        what.material = &material;
+        what.mvp(0, 0) = 2.0f;
+        what.mvp(0, 3) = -1.0f;
+        what.mvp(1, 1) = 0.3f;
+        what.mvp(1, 3) = 0.6f - 0.4f * static_cast<float>(i);
+        what.tint = PhColor(0.9f, 0.3f * static_cast<float>(i), 0.6f, 0.8f);
+        what.sampleCount = samples;
+        commands->setScissor({0, 0, kSize, kSize});
+        EXPECT_TRUE(bars[i].draw(*commands, what));
+      };
+      if (together) {
+        auto stencil = PhVectorRenderer2d::stencilTarget(
+            _renderer.begin(*commands, all, *onto.texture));
+        EXPECT_NE(stencil.texture, nullptr);
+        EXPECT_EQ(commands->depthStencilFormat(), PhGpuTextureFormat::Unknown);
+        if (!stencil.texture || !commands->beginRenderPass(&onto, 1, &stencil))
+          return picture;
+        EXPECT_EQ(commands->depthStencilFormat(),
+                  PhVectorRenderer2d::stencilFormat());
+        for (size_t i = 0; i < all.size(); ++i) {
+          _renderer.drawNext(*commands);
+          bar(i);
+        }
+        commands->endRenderPass();
+        _renderer.end();
+      } else {
+        for (size_t i = 0; i < all.size(); ++i) {
+          EXPECT_TRUE(_renderer.drawOver(*commands, *all[i], onto));
+          onto.clear = false;
+          EXPECT_TRUE(commands->beginRenderPass(&onto, 1));
+          bar(i);
+          commands->endRenderPass();
+        }
+      }
+      EXPECT_TRUE(result->download(*commands, picture.pixels.data()));
+      return picture;
+    };
+    const Picture apart = draw(false), together = draw(true);
+    // The clip of the first one is not that of the last.
+    EXPECT_GT(apart.at(57, 34)[2], 180);
+    int wrong = 0;
+    for (size_t i = 0; i < apart.pixels.size(); ++i)
+      wrong += std::abs(apart.pixels[i] - together.pixels[i]) > 1;
+    EXPECT_EQ(wrong, 0);
+  }
+}
+
+// What cannot be one pass is not begun, and the next one can be.
+TEST_F(PhVectorRenderer2dRender, OnlyPicturesOfOneSizeShareAPass) {
+  auto target = _device->newTexture();
+  target->setFormat(PhGpuTextureFormat::RGBA8);
+  target->setSize(kSize, kSize);
+  target->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
+  ASSERT_TRUE(target->create());
+  auto commands = _device->acquireCommandBuffer();
+  ASSERT_TRUE(commands && commands->isValid());
+  Canvas one(kSize, kSize), wide(kSize * 2, kSize),
+      light(kSize, kSize, Canvas::Terms::LinearLight);
+  for (Canvas *each : {&one, &wide, &light})
+    each->fill(star(32.0f, 20.0f), kPlain, kRed);
+  for (const Canvas *other : {&wide, &light}) {
+    const std::array<const Canvas *, 2> both = {&one, other};
+    EXPECT_EQ(_renderer.begin(*commands, both, *target), nullptr);
+  }
+  EXPECT_EQ(_renderer.begin(*commands, {}, *target), nullptr);
+  const std::array<const Canvas *, 2> both = {&one, &one};
+  EXPECT_NE(_renderer.begin(*commands, both, *target), nullptr);
+  _renderer.end();
 }
 
 // Over what is there already, in a pass that somebody else set up.

@@ -49,6 +49,11 @@ public:
     return false;
   }
 
+  // Whether render2d also draws in a pass with a stencil, which it leaves alone
+  // (PhGpuCommandBuffer::depthStencilFormat): then it needs no pass of its own
+  // between what is made of paths. PhShapeRenderer2d does.
+  virtual bool drawsBesidePaths2d() const { return false; }
+
   // Around all that render2d would draw now, in the places `toPixels` takes the
   // scene's to; empty where that is nothing. None: it does not say, and that is
   // anywhere. By this what is drawn as one gets a picture no larger than it has

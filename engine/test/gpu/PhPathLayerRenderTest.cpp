@@ -1,9 +1,11 @@
 #include <PhEngine.hpp>
 #include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/PhSceneColorMode.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
@@ -14,12 +16,14 @@
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
 #include <scene/composite/components/PhShapePartLayerComponents.hpp>
+#include <scene/composite/components/PhSpriteLayerComponent.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -555,6 +559,125 @@ TEST_F(PhPathLayerRender, KeepsTheOrderOfTheLayers) {
   }
 }
 
+// Whatever else is between them: faded and added pictures, soft edges, and a
+// shape that is a mesh by then.
+TEST_F(PhPathLayerRender, TakesTurnsWithAllThatIsNoPath) {
+  for (const bool hdr : {false, true}) {
+    SCOPED_TRACE(hdr);
+    expectSame(
+        [&](PhLayer &canvas) {
+          star(*layer(canvas, -20, 10, 90, 90), kRed);
+          rect(canvas, 0, 20, 110, 24, PhColor(0.2f, 0.9f, 0.4f, 0.6f))
+              ->getComponent<PhRendererLayerComponent>()
+              ->setBlendMode(PhBlendMode2d::Additive);
+          star(*layer(canvas, 20, -10, 80, 80), PhColor(0.3f, 0.4f, 1.0f, 0.8f))
+              ->setLineWidth(3.0f);
+          star(*layer(canvas, 0, 0, 70, 70), kGreen)->setFadeWidth(0.1f);
+          star(*layer(canvas, -10, -20, 60, 80),
+               PhColor(0.9f, 0.9f, 0.1f, 0.5f));
+          PhLayer *mesh = layer(canvas, 25, 25, 50, 50);
+          auto *shape = add<PhShapeLayerComponent>(*mesh);
+          shape->setKind(PhShapeLayerComponent::Kind::Star);
+          shape->setFillColor(PhColor(0.9f, 0.2f, 0.8f, 1.0f));
+          add<MeshRenderer>(*mesh);
+          rect(canvas, -30, -30, 40, 40, PhColor(0.5f, 0.6f, 0.7f, 1.0f))
+              ->getComponent<PhRendererLayerComponent>()
+              ->setBlendMode(PhBlendMode2d::Multiply);
+          star(*layer(canvas, 10, 20, 100, 40),
+               PhColor(1.0f, 0.5f, 0.0f, 0.7f));
+        },
+        8, hdr);
+    EXPECT_EQ(CountingRenderer::meshes, 1) << "the soft one";
+  }
+}
+
+// One that says nothing of a stencil is not drawn where there is one.
+TEST_F(PhPathLayerRender, OthersHaveAPassWithoutAStencil) {
+  struct Other : PhLayerComponent {
+    int drawn = 0, withStencil = 0;
+    bool draws2d() const override { return true; }
+    void render2d(PhGpuCommandBuffer &commands, const PhMatrix4f &,
+                  PhGpuTextureFormat) override {
+      ++drawn;
+      withStencil +=
+          commands.depthStencilFormat() != PhGpuTextureFormat::Unknown;
+    }
+  };
+  std::shared_ptr<Other> kept; // longer than the scene
+  const auto pixels = picture([&](PhLayer &canvas) {
+    star(*layer(canvas, 0, 0, 100, 100), kRed);
+    kept = std::make_shared<Other>();
+    layer(canvas, 0, 0, 10, 10)->addComponent(kept);
+    star(*layer(canvas, 20, 0, 60, 60), kGreen);
+  });
+  ASSERT_EQ(pixels.size(), kSize * kSize);
+  EXPECT_EQ(kept->drawn, 1);
+  EXPECT_EQ(kept->withStencil, 0);
+  EXPECT_NEAR(at(pixels, 84, 64).g, 1.0f, 0.02f);
+}
+
+// What is beside a renderer comes and goes.
+TEST_F(PhPathLayerRender, DrawsWhatIsBesideItByNow) {
+  PhSceneComposite scene;
+  PhLayer *canvas = scene.rootLayer()->createChild("Canvas");
+  canvas->setSize({kSize, kSize});
+  auto *shown = add<PhCanvasLayerComponent>(*canvas);
+  shown->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  PhLayer *on = layer(*canvas, 0, 0, 100, 100);
+  auto *renderer = add<PhRendererLayerComponent>(*on);
+  renderer->setTint(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  scene.load();
+  double now = 0.0;
+  // The colours of the middle and of a corner of the layer.
+  const auto look = [&] {
+    scene.advanceContent(now += 0.02);
+    scene.beginRenderEpoch();
+    int width = 0, height = 0;
+    const auto texture = shown->renderToTexture(width, height);
+    auto commands = PhEngine::instance()
+                        .getSubsystem<PhGpuServer>()
+                        .device()
+                        ->acquireCommandBuffer();
+    std::vector<uint8_t> bytes(4 * kSize * kSize);
+    EXPECT_TRUE(texture && commands &&
+                texture->download(*commands, bytes.data()));
+    std::string colors;
+    for (const int place : {64, 17}) {
+      const uint8_t *p = &bytes[static_cast<size_t>(place * kSize + place) * 4];
+      colors += p[0] > 200 && p[1] > 200 ? "white "
+                : p[0] > 200             ? "red "
+                : p[1] > 200             ? "green "
+                                         : "none ";
+    }
+    return colors;
+  };
+  auto image = std::make_shared<PhImage>(4, 4, PhImage::Format::RGBA8);
+  image->fill(0, 255, 0, 255);
+  const auto green = std::make_shared<PhImageTextureResource>();
+  green->setImage(image);
+  EXPECT_EQ(look(), "white white ");
+  // Each may be where the last one was.
+  for (int i = 0; i < 10; ++i) {
+    SCOPED_TRACE(i);
+    auto *shape = add<PhShapeLayerComponent>(*on);
+    shape->setKind(PhShapeLayerComponent::Kind::Ellipse);
+    shape->setFillColor(kRed);
+    EXPECT_EQ(look(), "red none ");
+    shape->setEnabled(false);
+    EXPECT_EQ(look(), "white white ");
+    shape->setEnabled(true);
+    EXPECT_EQ(look(), "red none ");
+    on->removeComponent(shape);
+    EXPECT_EQ(look(), "white white ");
+    auto *sprite = add<PhSpriteLayerComponent>(*on);
+    sprite->setTexture(PhRef<PhTextureResource>(green));
+    EXPECT_EQ(look(), "green green ");
+    on->removeComponent(sprite);
+    if (i % 2) {
+      EXPECT_EQ(look(), "white white ");
+    }
+  }
+}
 // In groups, which are drawn apart, and under blends that read what is there.
 TEST_F(PhPathLayerRender, WorksInAndUnderGroups) {
   using Blend = PhGroupLayerComponent::BlendMode;

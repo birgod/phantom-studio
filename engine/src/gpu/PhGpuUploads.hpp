@@ -7,6 +7,7 @@
 #include <span>
 
 class PhGpuBuffer;
+class PhGpuCommandBuffer;
 struct SDL_GPUDevice;
 
 // What many buffers are to hold, sent at once. Each PhGpuBuffer::update() is a
@@ -24,12 +25,17 @@ public:
   PhGpuUploads(const PhGpuUploads &) = delete;
   PhGpuUploads &operator=(const PhGpuUploads &) = delete;
 
-  // `data` is copied. The buffer holds it from its start on once it is sent,
-  // and has to be there until then. False when it has no room for it.
-  bool add(PhGpuBuffer &buffer, std::span<const uint8_t> data);
+  // `data` is copied. The buffer holds it from `offset` on once it is sent, and
+  // has to be there until then. False when it has no room for it. ⚠️ Of one in
+  // PhGpuBufferUsage::Stream nothing else is left.
+  bool add(PhGpuBuffer &buffer, std::span<const uint8_t> data,
+           uint32_t offset = 0);
   // Before what draws from them is submitted. Does not wait for the GPU. True
   // when there was nothing to send.
   bool send();
+  // With `commands` instead, before all they do from now on and outside of any
+  // pass: that takes no submission.
+  bool send(PhGpuCommandBuffer &commands);
 
 private:
   void initInternal(const std::weak_ptr<SDL_GPUDevice> &device);

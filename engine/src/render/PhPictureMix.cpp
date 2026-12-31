@@ -86,6 +86,8 @@ struct PipelineKey {
   Kind kind;
   PhGpuTextureFormat format;
   PhGpuSampleCount samples;
+  // Of the pass, which nothing here uses.
+  PhGpuTextureFormat depthStencil = PhGpuTextureFormat::Unknown;
   auto operator<=>(const PipelineKey &) const = default;
 };
 
@@ -169,6 +171,7 @@ Tools toolsFor(const PipelineKey &key) {
     desc.sampleCount = key.samples;
     desc.depthTestEnable = false;
     desc.depthWriteEnable = false;
+    desc.depthAttachmentFormat = key.depthStencil;
     desc.blendEnable = key.kind < Replace;
     using Factor = PhGpuBlendFactor;
     desc.srcColorBlendFactor = desc.srcAlphaBlendFactor = Factor::One;
@@ -377,9 +380,11 @@ bool PhPictureMix::draw(PhGpuCommandBuffer &commands, const Mix &mix,
       return Over;
     }
   }();
-  const Tools tools = toolsFor({kind, format, samples});
+  const PhGpuTextureFormat depthStencil = commands.depthStencilFormat();
+  const Tools tools = toolsFor({kind, format, samples, depthStencil});
   const Tools second =
-      kind == Dimmed ? toolsFor({Behind, format, samples}) : tools;
+      kind == Dimmed ? toolsFor({Behind, format, samples, depthStencil})
+                     : tools;
   if (!tools.pipeline || !second.pipeline)
     return false;
   commands.bindGraphicsPipeline(*tools.pipeline);

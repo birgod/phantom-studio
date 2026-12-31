@@ -435,11 +435,12 @@ private:
     return {x0, y0, x1, y1};
   }
 
-  // Neighbours that are drawn in one pass: paths, or anything else.
+  // Neighbours that are drawn alike: paths, or anything else.
   struct Stretch {
     PhVectorCanvas2d *paths = nullptr;
     std::vector<PhLayerComponent *> components;
-    Area area; // where they draw
+    Area area;                 // where they draw
+    bool isBesidePaths = true; // may be in one pass with some
   };
 
   // Which of `items` go together. What paths there are is taken down. Where
@@ -460,12 +461,13 @@ private:
         if (component->drawPaths2d(goesOn ? *found.back().paths : *next,
                                    _toPixels)) {
           if (!goesOn)
-            found.push_back({std::exchange(next, nullptr), {}});
+            found.emplace_back().paths = std::exchange(next, nullptr);
           found.back().components.push_back(component);
           continue;
         }
-        if (found.empty() || goesOn)
-          found.emplace_back();
+        const bool isBeside = component->drawsBesidePaths2d();
+        if (found.empty() || goesOn || found.back().isBesidePaths != isBeside)
+          found.emplace_back().isBesidePaths = isBeside;
         found.back().components.push_back(component);
         found.back().area = found.back().area.with(
             exactly ? pixelsOf(component->drawnWithin2d(_toPixels)) : all());
@@ -586,34 +588,67 @@ private:
     } else {
       stretches = stretchesOf(items, false);
     }
-    if (stretches.empty() || (ready && stretches.front().paths))
-      stretches.emplace(stretches.begin());
-    for (size_t i = 0; i < stretches.size(); ++i) {
-      const Stretch &stretch = stretches[i];
-      const bool ends = i + 1 == stretches.size();
-      const PhGpuColorTargetInfo color =
-          targetOf(on, last && ends, ends ? under : nullptr);
-      // Where the renderer has no way to, they are drawn as anything else is.
-      if (!stretch.paths ||
-          !_tools.paths.drawOver(_commands, *stretch.paths, color, &on.part)) {
-        if (!open(color, on.part))
-          return false;
-        if (ready && i == 0) {
-          show(on, *ready);
-          on.area = on.area.with(ready->picture.area.cut(on.part));
-        }
-        const PhMatrix4f ortho = orthoOf(on.part);
-        for (PhLayerComponent *component : stretch.components) {
-          PhStepProfile::Work work(*component, PhStepWork::Drawing);
-          component->render2d(_commands, ortho, _format);
-        }
-        _commands.endRenderPass();
+    if (stretches.empty())
+      stretches.emplace_back();
+    // ⚠️ As few passes as there can be: each takes as long as many layers do.
+    for (size_t from = 0, to = 0; from < stretches.size(); from = to) {
+      bool hasPaths = false, isBeside = true;
+      for (; to < stretches.size(); ++to) {
+        const bool paths = hasPaths || stretches[to].paths;
+        const bool beside = isBeside && stretches[to].isBesidePaths;
+        if (paths && !beside)
+          break;
+        hasPaths = paths;
+        isBeside = beside;
       }
-      on.area = on.area.with(stretch.area.cut(on.part));
-      on.isBegun = true;
+      const bool ends = to == stretches.size();
+      if (!drawPass(on, std::span(stretches).subspan(from, to - from),
+                    from == 0 ? ready : nullptr,
+                    targetOf(on, last && ends, ends ? under : nullptr)))
+        return false;
     }
     _canvases = before;
     return true;
+  }
+
+  bool drawPass(Surface &on, std::span<const Stretch> stretches,
+                const Ready *ready, const PhGpuColorTargetInfo &color) {
+    std::vector<const PhVectorCanvas2d *> pictures;
+    for (const Stretch &stretch : stretches)
+      if (stretch.paths)
+        pictures.push_back(stretch.paths);
+    // Where the renderer has no way to, they are drawn as anything else is.
+    const PhGpuDepthStencilTargetInfo stencil =
+        PhVectorRenderer2d::stencilTarget(
+            pictures.empty() ? nullptr
+                             : _tools.paths.begin(_commands, pictures,
+                                                  *color.texture, &on.part));
+    const bool isOpen =
+        open(color, on.part, stencil.texture ? &stencil : nullptr);
+    if (isOpen) {
+      if (ready) {
+        show(on, *ready);
+        on.area = on.area.with(ready->picture.area.cut(on.part));
+      }
+      const PhMatrix4f ortho = orthoOf(on.part);
+      for (const Stretch &stretch : stretches) {
+        if (stretch.paths && stencil.texture) {
+          _tools.paths.drawNext(_commands);
+          _commands.setScissor({0, 0, on.part.width(), on.part.height()});
+        } else {
+          for (PhLayerComponent *component : stretch.components) {
+            PhStepProfile::Work work(*component, PhStepWork::Drawing);
+            component->render2d(_commands, ortho, _format);
+          }
+        }
+        on.area = on.area.with(stretch.area.cut(on.part));
+      }
+      _commands.endRenderPass();
+      on.isBegun = true;
+    }
+    if (stencil.texture)
+      _tools.paths.end();
+    return isOpen;
   }
 
   // `last`: its picture is done with this pass. Else more is drawn on it, and
@@ -633,8 +668,9 @@ private:
     return color;
   }
 
-  bool open(const PhGpuColorTargetInfo &color, const Area &part) {
-    if (!_commands.beginRenderPass(&color, 1, nullptr))
+  bool open(const PhGpuColorTargetInfo &color, const Area &part,
+            const PhGpuDepthStencilTargetInfo *stencil = nullptr) {
+    if (!_commands.beginRenderPass(&color, 1, stencil))
       return false;
     _commands.setViewport({0.0f, 0.0f, static_cast<float>(part.width()),
                            static_cast<float>(part.height())});

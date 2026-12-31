@@ -12,6 +12,7 @@
 #include "gpu/PhGpuSampler.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
+#include "gpu/PhGpuUploads.hpp"
 #include "render/PhGradientBlock2d.hpp"
 #include "render/PhVectorCanvas2d.hpp"
 
@@ -31,6 +32,14 @@ namespace {
 
 using Canvas = PhVectorCanvas2d;
 using Box = Canvas::Box;
+
+PhGpuTextureFormat stencilFormatOf(const PhGpuDevice &device) {
+  return device.supportsTextureFormat(PhGpuTextureFormat::D24S8,
+                                      PhGpuTextureType::Texture2D,
+                                      PhGpuTextureUsage::DepthStencilTarget)
+             ? PhGpuTextureFormat::D24S8
+             : PhGpuTextureFormat::D32FS8;
+}
 
 PhGpuTextureFormat formatOf(Canvas::Terms terms) {
   return terms == Canvas::Terms::LinearLight ? PhGpuTextureFormat::RGBA16F
@@ -182,6 +191,11 @@ struct Shared {
   Pooled *take(PhGpuDevice &device, uint32_t width, uint32_t height,
                PhGpuTextureFormat format);
   PhGpuTexture *attachmentOf(PhGpuDevice &device, const AttachmentKey &key);
+  PhGpuTexture *stencilOf(PhGpuDevice &device, const PhGpuTexture &beside,
+                          PhGpuSampleCount samples) {
+    return attachmentOf(device,
+                        {beside.width(), beside.height(), depth, samples});
+  }
   void dropUnused();
   uint64_t bytes() const;
 };
@@ -335,11 +349,7 @@ bool Shared::prepare(PhGpuServer &server, const PipelinesKey &key) {
     });
   }
   if (depth == PhGpuTextureFormat::Unknown)
-    depth = device.supportsTextureFormat(PhGpuTextureFormat::D24S8,
-                                         PhGpuTextureType::Texture2D,
-                                         PhGpuTextureUsage::DepthStencilTarget)
-                ? PhGpuTextureFormat::D24S8
-                : PhGpuTextureFormat::D32FS8;
+    depth = stencilFormatOf(device);
   if (!sampler) {
     auto made = device.newSampler();
     made->setMinFilter(PhGpuSamplerFilter::Linear);
@@ -507,36 +517,39 @@ struct Part {
   size_t lastUser = 0; // a pass; 0: none
 };
 
-// One draw, with all that it is made of.
+// One draw, with all that it is made of. Its corners come after `before` others
+// in the buffer.
 class Drawing {
 public:
   Drawing(Shared &all, PhGpuDevice &device, PhGpuCommandBuffer &commands,
-          const Canvas &picture, PhGpuBuffer *corners, SentImages &images,
-          PhGpuTexture &target, PhGpuSampleCount samples,
-          const PhGpuColorTargetInfo *over, const Box &shown)
+          const Canvas &picture, PhGpuBuffer *corners, uint32_t before,
+          SentImages &images, PhGpuTexture &target, PhGpuSampleCount samples,
+          const Box &shown)
       : _all(all), _device(device), _commands(commands), _picture(picture),
-        _corners(corners), _images(images), _target(target), _samples(samples),
-        _over(over), _shown(shown),
+        _corners(corners), _before(before), _images(images), _target(target),
+        _samples(samples), _shown(shown),
         _pipes(all.pipelines[{target.format(), samples}]),
         _blurPipes(all.pipelines[kBlurKey]), _parts(picture.passCount()) {}
+  Drawing(const Drawing &) = delete;
+  Drawing &operator=(const Drawing &) = delete;
   ~Drawing() {
     for (Part &part : _parts)
       if (part.on)
         part.on->used = false;
   }
 
-  bool run() {
+  // All but the last pass.
+  bool begin() {
     plan();
     if (!makePipelines())
       return false;
     sendImages();
-    const size_t last = _parts.size() - 1;
-    for (size_t i = 0; i <= last; ++i) {
-      if (i != last && !_parts[i].lastUser)
+    for (size_t i = 0; i + 1 < _parts.size(); ++i) {
+      if (!_parts[i].lastUser)
         continue;
       const Canvas::Pass &pass = _picture.pass(i);
       if (!(pass.blurOf >= 0 ? blur(pass, _parts[i], partOf(pass.blurOf))
-                             : fill(pass, _parts[i], i == last)))
+                             : fill(pass, _parts[i])))
         return false;
       for (Part &part : _parts)
         if (part.on && part.lastUser == i) {
@@ -545,6 +558,13 @@ public:
         }
     }
     return true;
+  }
+  // The last one, in a pass of its own that clears the target.
+  bool end() { return fill(_picture.pass(_parts.size() - 1), _parts.back()); }
+  // Or in the pass that is open on the target with a stencil of nothing, which
+  // it leaves like that.
+  void endHere() {
+    cover(_picture.pass(_parts.size() - 1), _parts.back(), _target);
   }
   uint32_t passes() const { return _passes; }
 
@@ -658,7 +678,7 @@ private:
     setView(block);
     std::copy(std::begin(block.view), std::end(block.view), view);
     _commands.pushVertexUniformData(0, bytesOf(view));
-    _commands.draw(corners.count, 1, corners.first);
+    _commands.draw(corners.count, 1, _before + corners.first);
   }
   void scissor(const Box &box) {
     _commands.setScissor(
@@ -675,7 +695,8 @@ private:
                                       static_cast<uint32_t>(part.texel[1]));
   }
 
-  bool fill(const Canvas::Pass &pass, Part &part, bool last) {
+  bool fill(const Canvas::Pass &pass, Part &part) {
+    const bool last = &part == &_parts.back();
     PhGpuTexture *into = &_target;
     if (!last) {
       part.on = takeFor(part.box.width(), part.box.height(), _target.format());
@@ -683,14 +704,12 @@ private:
         return false;
       into = part.on->texture.get();
     }
-    const PhGpuColorTargetInfo *over = last ? _over : nullptr;
-    const bool resolves = !over && _samples != PhGpuSampleCount::Count1;
-    const auto attachment = [&](PhGpuTextureFormat format) {
-      return _all.attachmentOf(
-          _device, {into->width(), into->height(), format, _samples});
-    };
-    PhGpuTexture *on = resolves ? attachment(into->format()) : into;
-    PhGpuTexture *stencil = attachment(_all.depth);
+    const bool resolves = _samples != PhGpuSampleCount::Count1;
+    PhGpuTexture *on =
+        resolves ? _all.attachmentOf(_device, {into->width(), into->height(),
+                                               into->format(), _samples})
+                 : into;
+    PhGpuTexture *stencil = _all.stencilOf(_device, *into, _samples);
     if (!on || !stencil)
       return false;
     PhGpuColorTargetInfo color;
@@ -699,18 +718,22 @@ private:
     color.clearColor = PhColor(0.0f, 0.0f, 0.0f, 0.0f);
     // Whoever still reads the last picture keeps it.
     (resolves ? color.cycleResolveTexture : color.cycle) = last;
-    if (over)
-      color = *over;
-    PhGpuDepthStencilTargetInfo depth;
-    depth.texture = stencil;
-    depth.clearStencilEnabled = true;
-    depth.storeDepth = false;
+    const PhGpuDepthStencilTargetInfo depth =
+        PhVectorRenderer2d::stencilTarget(stencil);
     if (!_commands.beginRenderPass(&color, 1, &depth))
       return false;
     ++_passes;
+    cover(pass, part, *into);
+    _commands.endRenderPass();
+    return true;
+  }
+
+  // What the open pass is on, `into`, is of `part`.
+  void cover(const Canvas::Pass &pass, const Part &part,
+             const PhGpuTexture &into) {
     _bound = nullptr;
-    _view = {part.box.x0, part.box.y0, static_cast<float>(into->width()),
-             static_cast<float>(into->height())};
+    _view = {part.box.x0, part.box.y0, static_cast<float>(into.width()),
+             static_cast<float>(into.height())};
     int clip = 0;
     for (const Canvas::Op &op : pass.ops) {
       const Box box = op.box.cut(part.box);
@@ -726,8 +749,8 @@ private:
       else
         cover(op, box);
     }
-    _commands.endRenderPass();
-    return true;
+    if (clip != 0)
+      cutTo({}, part.box);
   }
 
   void cutTo(const std::vector<Canvas::ClipPath> &paths, const Box &all) {
@@ -916,11 +939,10 @@ private:
   PhGpuCommandBuffer &_commands;
   const Canvas &_picture;
   PhGpuBuffer *_corners;
+  uint32_t _before;
   SentImages &_images;
   PhGpuTexture &_target;
   PhGpuSampleCount _samples;
-  // What the last pass draws on, instead of all of the target.
-  const PhGpuColorTargetInfo *_over;
   Box _shown; // what of the picture the target is of
   Pipelines &_pipes;
   Pipelines &_blurPipes;
@@ -935,39 +957,116 @@ private:
 
 struct PhVectorRenderer2d::Impl {
   std::unique_ptr<PhGpuBuffer> corners;
+  std::unique_ptr<PhGpuUploads> uploads;
+  std::vector<PhVector2f> together; // of several pictures
   SentImages images;
   Cost cost;
+  std::vector<std::unique_ptr<Drawing>> begun;
+  size_t next = 0; // of them
 
-  bool draw(PhGpuCommandBuffer &commands, const Canvas &picture,
-            PhGpuTexture &target, PhGpuSampleCount samples,
-            const PhGpuColorTargetInfo *over, const Box *part);
-
-  bool upload(PhGpuDevice &device, const std::vector<PhVector2f> &points) {
-    const size_t bytes = points.size() * sizeof(PhVector2f);
-    if (bytes == 0)
-      return true;
-    if (bytes > UINT32_MAX / 2)
-      return false;
-    if (!corners || !corners->isValid() || corners->size() < bytes) {
-      corners = device.newBuffer();
-      corners->setType(PhGpuBufferType::Vertex);
-      corners->setUsage(PhGpuBufferUsage::Stream);
-      corners->setSize(static_cast<uint32_t>(bytes + bytes / 2));
-      if (!corners->create()) {
-        corners.reset();
-        return false;
-      }
-    }
-    return corners->update(
-        PhByteArray(reinterpret_cast<const uint8_t *>(points.data()), bytes));
-  }
+  // False where none of `pictures` can be drawn on `target`.
+  bool begin(PhGpuCommandBuffer &commands, Pictures pictures,
+             PhGpuTexture &target, PhGpuSampleCount samples, const Box *part);
+  void end();
+  bool upload(PhGpuDevice &device, PhGpuCommandBuffer &commands,
+              std::span<const PhVector2f> points);
 };
+
+// With the shared ones locked.
+bool PhVectorRenderer2d::Impl::upload(PhGpuDevice &device,
+                                      PhGpuCommandBuffer &commands,
+                                      std::span<const PhVector2f> points) {
+  if (points.empty())
+    return true;
+  const size_t bytes = points.size_bytes();
+  if (bytes > UINT32_MAX / 2)
+    return false;
+  if (!corners || !corners->isValid() || corners->size() < bytes) {
+    corners = device.newBuffer();
+    corners->setType(PhGpuBufferType::Vertex);
+    corners->setUsage(PhGpuBufferUsage::Stream);
+    corners->setSize(static_cast<uint32_t>(bytes + bytes / 2));
+    if (!corners->create()) {
+      corners.reset();
+      return false;
+    }
+  }
+  if (!uploads)
+    uploads = device.newUploads();
+  return uploads->add(*corners,
+                      {reinterpret_cast<const uint8_t *>(points.data()),
+                       bytes}) &&
+         uploads->send(commands);
+}
+
+bool PhVectorRenderer2d::Impl::begin(PhGpuCommandBuffer &commands,
+                                     Pictures pictures, PhGpuTexture &target,
+                                     PhGpuSampleCount samples,
+                                     const Box *part) {
+  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!server || !server->device() || !target.isValid() || pictures.empty() ||
+      !begun.empty())
+    return false;
+  const Canvas &first = *pictures.front();
+  const Box shown = part ? *part : Box{0, 0, first.width(), first.height()};
+  const PhGpuTextureFormat format = formatOf(first.terms());
+  if (target.format() != format || first.width() <= 0 || first.height() <= 0 ||
+      shown.empty() || target.width() != static_cast<uint32_t>(shown.width()) ||
+      target.height() != static_cast<uint32_t>(shown.height()) ||
+      std::ranges::any_of(pictures, [&](const Canvas *picture) {
+        return picture->width() != first.width() ||
+               picture->height() != first.height() ||
+               picture->terms() != first.terms();
+      }))
+    return false;
+  PhGpuDevice &device = *server->device();
+  std::span<const PhVector2f> points = first.corners();
+  if (pictures.size() > 1) {
+    together.clear();
+    for (const Canvas *picture : pictures)
+      together.insert(together.end(), picture->corners().begin(),
+                      picture->corners().end());
+    points = together;
+  }
+
+  Shared &all = shared();
+  std::lock_guard lock(all.mutex);
+  if (!all.prepare(*server, {format, samples}) ||
+      !upload(device, commands, points))
+    return false;
+  cost.passes = 0;
+  uint32_t before = 0;
+  bool isReady = true;
+  for (const Canvas *picture : pictures) {
+    begun.push_back(std::make_unique<Drawing>(
+        all, device, commands, *picture,
+        picture->corners().empty() ? nullptr : corners.get(), before, images,
+        target, samples, shown));
+    before += static_cast<uint32_t>(picture->corners().size());
+    isReady = isReady && begun.back()->begin();
+  }
+  next = 0;
+  if (!isReady)
+    begun.clear();
+  return isReady;
+}
+
+void PhVectorRenderer2d::Impl::end() {
+  Shared &all = shared();
+  std::lock_guard lock(all.mutex);
+  for (const auto &drawing : begun)
+    cost.passes += drawing->passes();
+  begun.clear();
+  all.dropUnused();
+  cost.sharedBytes = all.bytes();
+}
 
 PhVectorRenderer2d::PhVectorRenderer2d() : _impl(std::make_unique<Impl>()) {}
 PhVectorRenderer2d::~PhVectorRenderer2d() = default;
 
 void PhVectorRenderer2d::release() {
   _impl->corners.reset();
+  _impl->uploads.reset();
   _impl->images.clear();
 }
 
@@ -975,57 +1074,87 @@ PhVectorRenderer2d::Cost PhVectorRenderer2d::lastCost() const {
   return _impl->cost;
 }
 
+PhGpuTextureFormat PhVectorRenderer2d::stencilFormat() {
+  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+  return server && server->device() ? stencilFormatOf(*server->device())
+                                    : PhGpuTextureFormat::Unknown;
+}
+
 bool PhVectorRenderer2d::draw(PhGpuCommandBuffer &commands,
                               const PhVectorCanvas2d &picture,
                               PhGpuTexture &target, PhGpuSampleCount samples) {
-  return _impl->draw(commands, picture, target, samples, nullptr, nullptr);
+  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+  while (server && server->device() && samples != PhGpuSampleCount::Count1 &&
+         !server->device()->supportsSampleCount(target.format(), samples))
+    samples = static_cast<PhGpuSampleCount>(static_cast<uint8_t>(samples) - 1);
+  const Canvas *const one[] = {&picture};
+  if (!_impl->begin(commands, one, target, samples, nullptr))
+    return false;
+  bool isDrawn = false;
+  {
+    std::lock_guard lock(shared().mutex);
+    isDrawn = _impl->begun.front()->end();
+  }
+  _impl->end();
+  return isDrawn;
 }
+
+PhGpuTexture *PhVectorRenderer2d::begin(PhGpuCommandBuffer &commands,
+                                        Pictures pictures, PhGpuTexture &onto,
+                                        const Box *part) {
+  const PhGpuSampleCount samples = onto.sampleCount();
+  if (!_impl->begin(commands, pictures, onto, samples, part))
+    return nullptr;
+  PhGpuTexture *stencil = nullptr;
+  {
+    Shared &all = shared();
+    std::lock_guard lock(all.mutex);
+    if (PhGpuDevice *device = PhEngine::instance()
+                                  .getSubsystem<PhGpuServer>()
+                                  .device())
+      stencil = all.stencilOf(*device, onto, samples);
+  }
+  if (!stencil)
+    _impl->end();
+  return stencil;
+}
+
+void PhVectorRenderer2d::drawNext(PhGpuCommandBuffer &commands) {
+  if (_impl->next >= _impl->begun.size())
+    return;
+  std::lock_guard lock(shared().mutex);
+  _impl->begun[_impl->next++]->endHere();
+}
+
+void PhVectorRenderer2d::end() { _impl->end(); }
 
 bool PhVectorRenderer2d::drawOver(PhGpuCommandBuffer &commands,
                                   const PhVectorCanvas2d &picture,
                                   const PhGpuColorTargetInfo &onto,
                                   const Box *part) {
-  return onto.texture && _impl->draw(commands, picture, *onto.texture,
-                                     onto.texture->sampleCount(), &onto, part);
-}
-
-bool PhVectorRenderer2d::Impl::draw(PhGpuCommandBuffer &commands,
-                                    const Canvas &picture, PhGpuTexture &target,
-                                    PhGpuSampleCount samples,
-                                    const PhGpuColorTargetInfo *over,
-                                    const Box *part) {
-  const Box shown = part ? *part : Box{0, 0, picture.width(), picture.height()};
-  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
-  const PhGpuTextureFormat format = formatOf(picture.terms());
-  if (!server || !server->device() || !target.isValid() ||
-      target.format() != format || picture.width() <= 0 ||
-      picture.height() <= 0 || shown.empty() ||
-      target.width() != static_cast<uint32_t>(shown.width()) ||
-      target.height() != static_cast<uint32_t>(shown.height()))
+  const Canvas *const one[] = {&picture};
+  PhGpuDepthStencilTargetInfo stencil = stencilTarget(
+      onto.texture ? begin(commands, one, *onto.texture, part) : nullptr);
+  if (!stencil.texture)
     return false;
-  PhGpuDevice &device = *server->device();
-  while (!over && samples != PhGpuSampleCount::Count1 &&
-         !device.supportsSampleCount(format, samples))
-    samples = static_cast<PhGpuSampleCount>(static_cast<uint8_t>(samples) - 1);
-
-  Shared &all = shared();
-  std::lock_guard lock(all.mutex);
-  if (!all.prepare(*server, {format, samples}) ||
-      !upload(device, picture.corners()))
-    return false;
-  bool drawn = false;
-  {
-    Drawing drawing(all, device, commands, picture,
-                    picture.corners().empty() ? nullptr : corners.get(), images,
-                    target, samples, over, shown);
-    drawn = drawing.run();
-    cost.passes = drawing.passes();
+  const bool isOpen = commands.beginRenderPass(&onto, 1, &stencil);
+  if (isOpen) {
+    ++_impl->cost.passes;
+    drawNext(commands);
+    commands.endRenderPass();
   }
-  all.dropUnused();
-  cost.sharedBytes = all.bytes();
-  return drawn;
+  end();
+  return isOpen;
 }
 
+PhGpuDepthStencilTargetInfo
+PhVectorRenderer2d::stencilTarget(PhGpuTexture *stencil) {
+  PhGpuDepthStencilTargetInfo target;
+  target.texture = stencil;
+  target.clearStencilEnabled = true;
+  target.storeDepth = false;
+  return target;
+}
 std::shared_ptr<PhImage>
 PhVectorRenderer2d::image(const PhVectorCanvas2d &picture) {
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();

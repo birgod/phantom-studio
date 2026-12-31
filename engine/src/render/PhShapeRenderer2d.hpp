@@ -81,6 +81,8 @@ struct PhShapeDraw2d {
 /**
  * @brief Draws 2D shapes with 2D materials inside an open render pass
  *
+ * The pass may have a stencil, which it leaves alone.
+ *
  * Pipelines -- one per (shader × vertex layout × blend × target) -- are shared
  * by every drawer in the process. The geometry of the last shape drawn is this
  * drawer's own: one per drawer, since two sharing one would re-upload each
@@ -112,7 +114,8 @@ public:
   // Makes the pipeline a draw with `material` would make when it comes first,
   // which stalls the frame it is in: for a shader made while the program runs.
   // Any thread, and takes no GPU lock, so frames go on meanwhile. The rest is
-  // as PhShapeDraw2d says it. False when there is none to be made.
+  // as PhShapeDraw2d says it; with no sample count, that among paths too
+  // (PhVectorRenderer2d::begin). False when there is none to be made.
   static bool prepare(const PhMaterial2d &material, PhVertexLayout2d layout,
                       PhBlendMode2d blend, PhGpuTextureFormat colorFormat,
                       std::optional<PhGpuSampleCount> sampleCount = {});

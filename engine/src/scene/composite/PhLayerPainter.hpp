@@ -20,8 +20,8 @@ class PhLayer;
 // (PhLayer::isDrawnAsOne) becomes a picture of its own first, of the part of
 // what is drawn into that it needs and pixel on pixel with it, and that is put
 // out of focus, cut out by its matte, faded and blended with what is under it.
-// What is made of paths (PhLayerComponent::drawPaths2d) and lies next to one
-// another is drawn at once, in a pass with a stencil.
+// What is made of paths (PhLayerComponent::drawPaths2d) is drawn in one pass
+// with all that lies between, but for what needs one without a stencil.
 namespace PhLayerPainter {
 
 struct Target {
