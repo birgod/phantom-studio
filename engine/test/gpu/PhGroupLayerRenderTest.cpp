@@ -17,6 +17,7 @@
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
+#include "PhTexturePoolTesting.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -564,6 +565,7 @@ TEST_F(PhGroupLayerRender, AddedLightTakesNothingFromWhatIsUnderIt) {
 
 // Its textures are there for as long as it draws, and few of them.
 TEST_F(PhGroupLayerRender, UsesTheSameTexturesAgain) {
+  ASSERT_TRUE(phWaitForEmptyTexturePool());
   for (int i = 0; i < 40; ++i) {
     PhLayer *group = rect(*canvas, 0, 64, PhColor(0.5f, 0.5f, 0.5f, 0.1f));
     add<PhGroupLayerComponent>(*group)->setBlendMode(i % 2 ? Blend::Screen

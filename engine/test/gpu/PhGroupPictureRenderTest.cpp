@@ -17,6 +17,7 @@
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhShineLayerComponent.hpp>
 #include <scene/composite/components/PhWipeLayerComponent.hpp>
+#include "PhTexturePoolTesting.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -230,6 +231,7 @@ TEST_F(PhGroupPictureRender, IsTheSameWhereverItIs) {
 }
 
 TEST_F(PhGroupPictureRender, IsNoLargerThanItHasToBe) {
+  ASSERT_TRUE(phWaitForEmptyTexturePool());
   Stage stage(2048.0f, 1024.0f);
   ASSERT_FALSE(stage.picture().empty());
   const uint64_t before = PhTexturePool::bytes();
@@ -382,7 +384,7 @@ TEST_F(PhGroupPictureRender, AGlowFadesOutWithoutAnEdge) {
 
 // Nor is there a picture as large as the canvas for its light.
 TEST_F(PhGroupPictureRender, AGlowTakesNoPictureOfTheCanvas) {
-  // ⚠️ Of a size of its own: one that another test left would be taken again.
+  ASSERT_TRUE(phWaitForEmptyTexturePool());
   Stage stage(2000.0f, 1000.0f);
   ASSERT_FALSE(stage.picture().empty());
   const uint64_t before = PhTexturePool::bytes();

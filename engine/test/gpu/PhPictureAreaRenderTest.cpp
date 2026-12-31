@@ -7,6 +7,7 @@
 #include <render/PhBloom.hpp>
 #include <render/PhPictureMix.hpp>
 #include <render/PhTexturePool.hpp>
+#include "PhTexturePoolTesting.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -296,6 +297,7 @@ TEST_F(PhPictureAreaRender, AGlowInTwoPartsLooksTheSame) {
 
 // Many things that glow in one picture draw on the same textures.
 TEST_F(PhPictureAreaRender, GlowsShareWhatTheyDrawOn) {
+  ASSERT_TRUE(phWaitForEmptyTexturePool());
   const auto source = PhTexturePool::take(512, 512, PhGpuTextureFormat::RGBA8);
   const auto target = PhTexturePool::take(512, 512, PhGpuTextureFormat::RGBA8);
   auto commands = device->acquireCommandBuffer();

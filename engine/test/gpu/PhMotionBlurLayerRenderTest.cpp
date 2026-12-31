@@ -14,6 +14,7 @@
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
+#include "PhTexturePoolTesting.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -501,6 +502,7 @@ TEST_F(PhMotionBlurLayerRender, APictureThatIsHeldStaysAndAStoppedOneIsSharp) {
 
 // The pictures of what moves in and out of the canvas are of few sizes.
 TEST_F(PhMotionBlurLayerRender, UsesTheSameTexturesAgain) {
+  ASSERT_TRUE(phWaitForEmptyTexturePool());
   PhLayer *layer = rect(*canvas, {90.0f, 0.0f}, {64.0f, 64.0f});
   add<PhMotionBlurLayerComponent>(*layer);
   scene.start();

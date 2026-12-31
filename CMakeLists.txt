@@ -240,6 +240,9 @@ if(${PH_ENABLE_TESTING})
     include(GoogleTest)
     enable_testing()
 
+    option(PH_GPU_TESTS_BY_PROGRAM
+        "Run all cases of a render test program in one process" OFF)
+
     function(ph_gtest_discover_tests target)
         # PRE_TEST, not the default POST_BUILD: enumerating at build time runs
         # the freshly linked binary while a parallel build may still be
@@ -247,11 +250,22 @@ if(${PH_ENABLE_TESTING})
         # test list is written from whatever ran, so tests go missing and, worse,
         # another target's names get registered against this binary and pass
         # vacuously. Enumerating at `ctest` time cannot race the build at all.
-        gtest_discover_tests(${target}
-            WORKING_DIRECTORY "$<TARGET_FILE_DIR:${target}>"
-            DISCOVERY_MODE PRE_TEST
-            ${ARGN}
-        )
+        #
+        # With PH_GPU_TESTS_BY_PROGRAM a program under the GPU's lock
+        # (PH_GPU_TEST) is one test: its cases then share the pipelines, which
+        # each process otherwise compiles anew.
+        cmake_parse_arguments(PARSE_ARGV 1 TEST "" "" "PROPERTIES")
+        if(PH_GPU_TESTS_BY_PROGRAM AND "${TEST_PROPERTIES}" MATCHES "RESOURCE_LOCK;gpu")
+            add_test(NAME ${target} COMMAND ${target}
+                WORKING_DIRECTORY "$<TARGET_FILE_DIR:${target}>")
+            set_tests_properties(${target} PROPERTIES ${TEST_PROPERTIES})
+        else()
+            gtest_discover_tests(${target}
+                WORKING_DIRECTORY "$<TARGET_FILE_DIR:${target}>"
+                DISCOVERY_MODE PRE_TEST
+                ${ARGN}
+            )
+        endif()
         # Every test runs against user and cache directories of its own rather
         # than the developer's.
         target_sources(${target} PRIVATE

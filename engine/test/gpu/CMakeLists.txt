@@ -8,6 +8,10 @@
 # PhProjectorRenderTest (it tears its device down and brings it back up),
 # PhFillKeyRenderTest (it counts frames against the clock) and the render tests
 # that keep real time (tools/ci/realtime-tests.txt).
+#
+# ⚠️ CI on Windows runs all cases of such a program in one process
+# (PH_GPU_TESTS_BY_PROGRAM), so a case must not count on being the first: what
+# the whole process shares has what the ones before it left there.
 set(PH_GPU_TEST RESOURCE_LOCK gpu COST 1000)
 
 add_executable(PhWindowOutputTest ${CMAKE_CURRENT_SOURCE_DIR}/PhWindowOutputTest.cpp)
