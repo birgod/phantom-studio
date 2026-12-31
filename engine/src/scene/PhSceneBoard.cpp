@@ -110,25 +110,30 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
   for (const auto &scene : scenes) {
     if (!scene.directory)
       continue;
-    for (const auto &entry : scene.directory->objects) {
-      if (entry.typeName == "CameraComponent3d" ||
-          entry.typeName == "CameraComponent2d" ||
-          entry.typeName == "UvCameraComponent3d") {
-        const auto *node = scene.directory->findObject(entry.parentId);
+    for (const char *type :
+         {"CameraComponent3d", "CameraComponent2d", "UvCameraComponent3d"})
+      for (const auto *entry : scene.directory->objectsOf(type)) {
+        const auto *node = scene.directory->findObject(entry->parentId);
         const std::string &name =
-            node && !node->name.empty() ? node->name : entry.name;
-        cameras[entry.id] = {
+            node && !node->name.empty() ? node->name : entry->name;
+        cameras[entry->id] = {
             scene.id, scene.name.empty() ? name : scene.name + " / " + name};
         // A layer may name the camera's node instead
         // (PhCameraFeed::findCamera).
-        if (!entry.parentId.empty())
-          cameras[entry.parentId] = cameras[entry.id];
+        if (!entry->parentId.empty())
+          cameras[entry->parentId] = cameras[entry->id];
       }
-      for (const auto &ref : entry.resourceReferences)
-        if (ref.propertyName == "targetTexture" && !ref.resourceId.empty()) {
-          writers[ref.resourceId].insert(scene.id);
-          textureNames[ref.resourceId] = ref.resourceName;
-        }
+    // Of thousands of objects only the few of a type that has one: this is
+    // done again after every step.
+    for (const auto *one : scene.directory->oneOfEachType()) {
+      if (!std::ranges::count(one->editableProperties, "targetTexture"))
+        continue;
+      for (const auto *entry : scene.directory->objectsOf(one->typeName))
+        for (const auto &ref : entry->resourceReferences)
+          if (ref.propertyName == "targetTexture" && !ref.resourceId.empty()) {
+            writers[ref.resourceId].insert(scene.id);
+            textureNames[ref.resourceId] = ref.resourceName;
+          }
     }
   }
 
@@ -149,18 +154,21 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
   for (const auto &scene : scenes) {
     if (!scene.directory)
       continue;
-    for (const auto &entry : scene.directory->objects) {
-      // A layer showing a camera.
-      if (entry.typeName == "CameraSourceLayerComponent")
-        if (auto it = entry.propertyValues.find("sourceCamera");
-            it != entry.propertyValues.end() && it->second.isString())
-          if (auto camera = cameras.find(it->second.toString());
-              camera != cameras.end())
-            addEdge({camera->second.sceneId, scene.id,
-                     PhSceneDependencyKind::CameraFeed, camera->first,
-                     camera->second.label});
+    // A layer showing a camera.
+    for (const auto *entry :
+         scene.directory->objectsOf("CameraSourceLayerComponent"))
+      if (auto it = entry->propertyValues.find("sourceCamera");
+          it != entry->propertyValues.end() && it->second.isString())
+        if (auto camera = cameras.find(it->second.toString());
+            camera != cameras.end())
+          addEdge({camera->second.sceneId, scene.id,
+                   PhSceneDependencyKind::CameraFeed, camera->first,
+                   camera->second.label});
 
-      // A render texture shown, directly or through a material.
+    // A render texture shown, directly or through a material.
+    if (writers.empty())
+      continue;
+    for (const auto &entry : scene.directory->objects) {
       const auto readTexture = [&](const std::string &textureId) {
         auto written = writers.find(textureId);
         if (written == writers.end())
@@ -169,8 +177,6 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
           addEdge({writer, scene.id, PhSceneDependencyKind::RenderTexture,
                    textureId, textureNames[textureId]});
       };
-      if (writers.empty())
-        continue;
       for (const auto &ref : entry.resourceReferences) {
         if (ref.propertyName == "targetTexture" || ref.resourceId.empty())
           continue;

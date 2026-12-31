@@ -2723,7 +2723,7 @@ void PhSceneRuntime::publishObjectDirectory(bool isRest) {
   // step takes, and what it shows may not hang on that.
   PhSceneObjectDescriber::Limit limit;
   if (!PhShowClock::isDriven())
-    limit = {.time = std::chrono::milliseconds(2),
+    limit = {.time = std::chrono::milliseconds(1),
              .changesWait =
                  _impl->scene->sceneState() == PhScene::SceneState::Running,
              .isRest = isRest};

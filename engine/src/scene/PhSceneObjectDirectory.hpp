@@ -9,7 +9,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -59,6 +61,149 @@ struct PH_API PhSceneObjectExpression {
   bool driving = false; // the property has its value now
 };
 
+// What the objects of one type show, by name: said once for all of them, not
+// in each of thousands of entries.
+struct PH_API PhSceneObjectNames {
+  std::vector<std::string> values;   // sorted, each once
+  std::vector<std::string> editable; // as the type has them
+  bool operator==(const PhSceneObjectNames &) const = default;
+};
+
+// The names of what an object lets be edited, read as a list of them.
+class PH_API PhSceneObjectEditable {
+public:
+  PhSceneObjectEditable() = default;
+  PhSceneObjectEditable(std::shared_ptr<const PhSceneObjectNames> names)
+      : _names(std::move(names)) {}
+
+  operator const std::vector<std::string> &() const;
+  auto begin() const { return list().begin(); }
+  auto end() const { return list().end(); }
+  size_t size() const { return list().size(); }
+  bool empty() const { return list().empty(); }
+
+private:
+  const std::vector<std::string> &list() const { return *this; }
+
+  std::shared_ptr<const PhSceneObjectNames> _names;
+};
+
+// The values an object shows, read as a map of them by name.
+class PH_API PhSceneObjectValues {
+public:
+  using Map = std::unordered_map<std::string, PhVariant>;
+  struct Value {
+    const std::string &first;
+    const PhVariant &second;
+  };
+
+  class Iterator {
+  public:
+    using iterator_category = std::input_iterator_tag;
+    using value_type = Value;
+    using difference_type = std::ptrdiff_t;
+    struct pointer {
+      Value value;
+      const Value *operator->() const { return &value; }
+    };
+    using reference = Value;
+
+    Iterator() = default;
+    Value operator*() const {
+      return {_of->_names->values[_at], _of->_values[_at]};
+    }
+    pointer operator->() const { return {**this}; }
+    Iterator &operator++() {
+      ++_at;
+      skip();
+      return *this;
+    }
+    Iterator operator++(int) {
+      Iterator before = *this;
+      ++*this;
+      return before;
+    }
+    bool operator==(const Iterator &) const = default;
+
+  private:
+    friend class PhSceneObjectValues;
+    Iterator(const PhSceneObjectValues &of, size_t at) : _of(&of), _at(at) {}
+    // What has no value is not in it.
+    void skip() {
+      while (_at < _of->_values.size() && !_of->_values[_at].isValid())
+        ++_at;
+    }
+
+    const PhSceneObjectValues *_of = nullptr;
+    size_t _at = 0;
+  };
+
+  PhSceneObjectValues() = default;
+  explicit PhSceneObjectValues(const Map &values);
+  // One for each name of `names`, in their order; an invalid one is none.
+  PhSceneObjectValues(std::shared_ptr<const PhSceneObjectNames> names,
+                      std::vector<PhVariant> values)
+      : _names(std::move(names)), _values(std::move(values)) {}
+
+  Iterator begin() const {
+    Iterator first(*this, 0);
+    first.skip();
+    return first;
+  }
+  Iterator end() const { return Iterator(*this, _values.size()); }
+  size_t size() const {
+    return static_cast<size_t>(std::distance(begin(), end()));
+  }
+  bool empty() const { return begin() == end(); }
+  Iterator find(std::string_view name) const;
+  bool contains(std::string_view name) const { return find(name) != end(); }
+  // ⚠️ Throws std::out_of_range when it has none, as a map does.
+  const PhVariant &at(std::string_view name) const;
+  Map map() const;
+
+private:
+  std::shared_ptr<const PhSceneObjectNames> _names;
+  std::vector<PhVariant> _values;
+};
+
+// A few texts by name, read as a map of them: most objects have none, which a
+// map makes room for all the same.
+class PhSceneObjectTexts {
+public:
+  using Map = std::unordered_map<std::string, std::string>;
+  using Texts = std::vector<std::pair<std::string, std::string>>;
+
+  PhSceneObjectTexts() = default;
+  explicit PhSceneObjectTexts(const Map &texts)
+      : _texts(texts.begin(), texts.end()) {}
+
+  Texts::const_iterator begin() const { return _texts.begin(); }
+  Texts::const_iterator end() const { return _texts.end(); }
+  size_t size() const { return _texts.size(); }
+  bool empty() const { return _texts.empty(); }
+  Texts::const_iterator find(std::string_view name) const {
+    return std::find_if(begin(), end(), [name](const auto &each) {
+      return each.first == name;
+    });
+  }
+  bool contains(std::string_view name) const { return find(name) != end(); }
+  // ⚠️ Throws std::out_of_range when there is none, as a map does.
+  const std::string &at(std::string_view name) const {
+    const auto found = find(name);
+    if (found == end())
+      throw std::out_of_range("no text of that name");
+    return found->second;
+  }
+  // Of one name once.
+  void add(std::string name, std::string text) {
+    _texts.emplace_back(std::move(name), std::move(text));
+  }
+  Map map() const { return Map(begin(), end()); }
+
+private:
+  Texts _texts;
+};
+
 // Whether an entry was looked up since it was made. A copy was not.
 class PhSceneObjectRead {
 public:
@@ -83,15 +228,15 @@ struct PH_API PhSceneObjectDirectoryEntry {
   std::string objectKind;
   std::string typeName;
   std::string tag;
-  std::vector<std::string> editableProperties;
+  PhSceneObjectEditable editableProperties;
   // Of a node's transform, what something else decides now ("size.x": a layout
   // the layer is in), so that no edit takes.
   std::vector<std::string> decidedProperties;
-  std::unordered_map<std::string, PhVariant> propertyValues;
+  PhSceneObjectValues propertyValues;
   // Dropdown choices for properties that declare a PhMeta::OptionsMethod,
   // resolved here because only the runtime thread may call into the live
   // object. Values are newline-separated, as the method returns them.
-  std::unordered_map<std::string, std::string> propertyOptions;
+  PhSceneObjectTexts propertyOptions;
   // Why this object is broken, in the author's words rather than the engine's:
   // a script that does not compile, a class whose file was deleted. Empty when
   // there is nothing wrong.
@@ -111,7 +256,7 @@ struct PH_API PhSceneObjectDirectoryEntry {
   std::string unsupportedFeature;
   // Unsupported capability per property. Unlike unsupportedFeature this only
   // disables the affected row, leaving the rest of the component editable.
-  std::unordered_map<std::string, std::string> unsupportedProperties;
+  PhSceneObjectTexts unsupportedProperties;
   std::vector<PhSceneResourceReference> resourceReferences;
   // Graph nodes only. In the snapshot, so a caller wiring the graph reads the
   // ports with the rest of the tree instead of reaching into the live scene.
@@ -272,13 +417,20 @@ struct PH_API PhSceneObjectDirectory {
   childObjects(std::string_view parentId, std::string_view objectKind,
                bool includeHidden = false) const;
 
+  // Without going through all there are, in the order of the scene. Not looked
+  // at by that: their values are as those of any other.
+  std::vector<const PhSceneObjectDirectoryEntry *>
+  objectsOf(std::string_view typeName) const;
+  std::vector<const PhSceneObjectDirectoryEntry *> oneOfEachType() const;
+
 private:
   friend class PhSceneObjectDescriber;
-  // Places in `objects`, sorted: what the two above look things up by. Null
+  // Places in `objects`, sorted: what those above look things up by. Null
   // where nobody made them, and they go through all there are.
   struct Index {
     std::vector<uint32_t> byId;
     std::vector<uint32_t> byParent;
+    std::map<std::string, std::vector<uint32_t>, std::less<>> byType;
   };
   // Which were found since the describer last asked, by their ids.
   struct Reads;
@@ -318,6 +470,9 @@ public:
     // Values that something told of may wait their turn as well: of a scene
     // that runs, where thousands may move all the time.
     bool changesWait = false;
+    // Where they do, how long one that nobody reads stands before it is looked
+    // at again, time or not: for that, a few times a second is enough.
+    std::chrono::nanoseconds apart = std::chrono::milliseconds(150);
     // Nothing has happened; this is only for what the times before had no time
     // for.
     bool isRest = false;

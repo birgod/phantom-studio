@@ -32,6 +32,7 @@
 #include "scripting/PhScriptSource.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <climits>
 #include <deque>
@@ -39,6 +40,7 @@
 #include <mutex>
 #include <numeric>
 #include <optional>
+#include <stdexcept>
 #include <tuple>
 #include <unordered_set>
 #include <utility>
@@ -55,6 +57,7 @@ struct RowsOfType {
     bool repeats = false; // another before it has its name
     // Holds a reference, or a list of them, that no other before it does.
     bool refers = false;
+    size_t slot = 0; // in PhSceneObjectNames::values
   };
   struct Needed {
     const PhPropertyInfo *info = nullptr;
@@ -64,7 +67,7 @@ struct RowsOfType {
   std::string typeName;
   std::vector<const PhTypeInfo *> bases; // the type itself first
   std::vector<Property> properties;
-  std::vector<std::string> editable;
+  std::shared_ptr<const PhSceneObjectNames> names;
   // What offers choices, and the method that names them.
   std::vector<std::pair<std::string, std::string>> options;
   std::optional<PhPhysicsFeature> feature;
@@ -73,7 +76,11 @@ struct RowsOfType {
   // The properties: its type's own, then -- for a node or a component -- those
   // every node (PhSceneNode) or every component (PhComponent) has, which its
   // type inherits rather than declares.
-  explicit RowsOfType(const PhTypeInfo &type) : typeName(type.name()) {
+  //
+  // `known` are the names of its last time, kept if they are still those.
+  RowsOfType(const PhTypeInfo &type,
+             std::shared_ptr<const PhSceneObjectNames> &known)
+      : typeName(type.name()) {
     static const PhTypeInfo *const shared[] = {
         PhTypeRegistry::getType<PhSceneNode>(),
         PhTypeRegistry::getType<PhComponent>()};
@@ -86,7 +93,8 @@ struct RowsOfType {
           }))
         bases.push_back(base);
 
-    std::unordered_set<std::string_view> names;
+    PhSceneObjectNames shown;
+    std::unordered_set<std::string_view> seen;
     std::unordered_set<std::string_view> references;
     for (size_t base = 0; base < bases.size(); ++base)
       for (size_t i = 0; i < bases[base]->propertyCount(); ++i) {
@@ -96,14 +104,25 @@ struct RowsOfType {
         property.info = &info;
         property.base = base;
         property.isNamed = !name.empty() && name != "id";
-        property.repeats = !names.insert(name).second;
+        property.repeats = !seen.insert(name).second;
         property.refers = (info.refType() || info.elementRefType()) &&
                           references.insert(name).second;
         properties.push_back(property);
         if (!info.isReadOnly() && name != "id" &&
-            std::ranges::find(editable, name) == editable.end())
-          editable.push_back(name);
+            std::ranges::find(shown.editable, name) == shown.editable.end())
+          shown.editable.push_back(name);
+        if (property.isNamed && !property.repeats)
+          shown.values.push_back(name);
       }
+    std::ranges::sort(shown.values);
+    for (Property &property : properties)
+      if (property.isNamed)
+        property.slot = static_cast<size_t>(
+            std::ranges::lower_bound(shown.values, property.info->name()) -
+            shown.values.begin());
+    if (!known || *known != shown)
+      known = std::make_shared<const PhSceneObjectNames>(std::move(shown));
+    names = known;
 
     PhPhysicsFeature needed{};
     if (phPhysicsFeatureFromName(type.meta(PhMeta::RequiresFeature), needed))
@@ -172,7 +191,20 @@ void appendResourceReferences(std::vector<PhSceneResourceReference> &out,
 // they have in common.
 class Describer {
 public:
-  PhSceneObjectDirectoryEntry describe(const PhObject &object);
+  // By type, from one describer to the next, so that their entries share them.
+  // ⚠️ Nothing else of a type may be kept: a script's class is defined anew.
+  using Names = std::unordered_map<const PhTypeInfo *,
+                                   std::shared_ptr<const PhSceneObjectNames>>;
+
+  explicit Describer(Names &names) : _names(names) {}
+
+  void describe(const PhObject &object, PhSceneObjectDirectoryEntry &entry);
+  std::shared_ptr<const PhSceneObjectDirectoryEntry>
+  describe(const PhObject &object) {
+    auto entry = std::make_shared<PhSceneObjectDirectoryEntry>();
+    describe(object, *entry);
+    return entry;
+  }
 
   const RowsOfType *rowsOf(const PhObject &object);
   // `guess`: where it probably is.
@@ -184,6 +216,7 @@ private:
   void describeProperties(const PhObject &object, const RowsOfType &rows,
                           PhSceneObjectDirectoryEntry &entry);
 
+  Names &_names;
   std::unordered_map<const PhTypeInfo *, RowsOfType> _rows;
   std::unordered_map<const PhSceneNode *, int> _siblingIndices;
   int _siblingsSought = 0;
@@ -194,7 +227,11 @@ private:
 
 const RowsOfType *Describer::rowsOf(const PhObject &object) {
   const PhTypeInfo *type = object.typeInfo();
-  return type ? &_rows.try_emplace(type, *type).first->second : nullptr;
+  if (!type)
+    return nullptr;
+  if (const auto found = _rows.find(type); found != _rows.end())
+    return &found->second;
+  return &_rows.try_emplace(type, *type, _names[type]).first->second;
 }
 
 int Describer::siblingIndexOf(const PhSceneNode &node, int guess) {
@@ -259,27 +296,27 @@ void Describer::describeProperties(const PhObject &object,
                                    const RowsOfType &rows,
                                    PhSceneObjectDirectoryEntry &entry) {
   auto *self = const_cast<PhObject *>(&object);
-  entry.editableProperties = rows.editable;
+  entry.editableProperties = rows.names;
 
   std::vector<void *> at;
   at.reserve(rows.bases.size());
   for (const PhTypeInfo *base : rows.bases)
     at.push_back(rows.bases.front()->castTo(self, base));
 
-  auto &values = entry.propertyValues;
-  values.reserve(rows.properties.size());
+  std::vector<PhVariant> values(rows.names->values.size());
+
   for (const RowsOfType::Property &property : rows.properties) {
-    const std::string &name = property.info->name();
-    const bool isShown =
-        property.isNamed && !(property.repeats && values.contains(name));
+    const bool isShown = property.isNamed &&
+                         !(property.repeats && values[property.slot].isValid());
     if (!isShown && !property.refers)
       continue;
     PhVariant value = property.info->getValue(at[property.base]);
     if (property.refers)
       appendResourceReferences(entry.resourceReferences, *property.info, value);
-    if (isShown && value.isValid())
-      values.emplace(name, std::move(value));
+    if (isShown)
+      values[property.slot] = std::move(value);
   }
+  entry.propertyValues = PhSceneObjectValues(rows.names, std::move(values));
 
   // Choices for properties whose type declares a PhMeta::OptionsMethod (a
   // backend list, a device list, ...). Evaluated while the object is reachable,
@@ -287,7 +324,7 @@ void Describer::describeProperties(const PhObject &object,
   for (const auto &[name, method] : rows.options)
     if (const PhVariant options = object.typeInfo()->invoke(method, self);
         options.isString())
-      entry.propertyOptions.emplace(name, options.toString());
+      entry.propertyOptions.add(name, options.toString());
 
   // ⚠️ Asked only by what needs a feature: finding the world of a component
   // with none above it goes through the whole scene.
@@ -300,8 +337,9 @@ void Describer::describeProperties(const PhObject &object,
     entry.unsupportedFeature = phPhysicsFeatureName(*rows.feature);
   for (const RowsOfType::Needed &needed : rows.features)
     if (!capabilities->supports(needed.feature))
-      entry.unsupportedProperties[needed.info->name()] =
-          phPhysicsFeatureName(needed.feature);
+      entry.unsupportedProperties.add(
+          needed.info->name(),
+          std::string(phPhysicsFeatureName(needed.feature)));
 }
 int componentIndexOf(const PhComponent *component) {
   const PhSceneNode *owner = component ? component->ownerNode() : nullptr;
@@ -334,6 +372,47 @@ std::pair<bool, int> placeOf(const PhSceneObjectDirectoryEntry &entry) {
 
 } // namespace
 
+PhSceneObjectEditable::operator const std::vector<std::string> &() const {
+  static const std::vector<std::string> none;
+  return _names ? _names->editable : none;
+}
+
+PhSceneObjectValues::PhSceneObjectValues(const Map &values) {
+  auto names = std::make_shared<PhSceneObjectNames>();
+  for (const auto &[name, value] : values)
+    names->values.push_back(name);
+  std::ranges::sort(names->values);
+  for (const std::string &name : names->values)
+    _values.push_back(values.at(name));
+  _names = std::move(names);
+}
+
+PhSceneObjectValues::Iterator
+PhSceneObjectValues::find(std::string_view name) const {
+  if (!_names)
+    return end();
+  const std::vector<std::string> &names = _names->values;
+  const auto found = std::ranges::lower_bound(names, name);
+  const auto at = static_cast<size_t>(found - names.begin());
+  return found != names.end() && *found == name && _values[at].isValid()
+             ? Iterator(*this, at)
+             : end();
+}
+
+const PhVariant &PhSceneObjectValues::at(std::string_view name) const {
+  const Iterator found = find(name);
+  if (found == end())
+    throw std::out_of_range("no property of that name is shown");
+  return found->second;
+}
+
+PhSceneObjectValues::Map PhSceneObjectValues::map() const {
+  Map all;
+  for (const auto &[name, value] : *this)
+    all.emplace(name, value);
+  return all;
+}
+
 struct PhSceneObjectDirectory::Reads {
   std::mutex mutex;
   std::vector<std::string> ids;
@@ -363,6 +442,8 @@ void PhSceneObjectDirectory::index() {
     return std::tuple(std::string_view(entries[at]->parentId),
                       placeOf(*entries[at]), at);
   });
+  for (uint32_t at = 0; at < entries.size(); ++at)
+    index->byType[entries[at]->typeName].push_back(at);
   _index = std::move(index);
 }
 
@@ -407,6 +488,20 @@ void PhSceneObjectDirectory::indexFrom(const PhSceneObjectDirectory &before,
     return std::tuple(std::string_view(objects[at].parentId),
                       placeOf(objects[at]), at);
   });
+  for (const auto &[type, were] : before._index->byType) {
+    std::vector<uint32_t> kept;
+    kept.reserve(were.size());
+    for (const uint32_t was : were)
+      if (const uint32_t at = now[was];
+          at != PhTreeSpans::kNone && !isOther[at])
+        kept.push_back(at);
+    if (!kept.empty())
+      index->byType.emplace(type, std::move(kept));
+  }
+  for (const uint32_t at : others) {
+    std::vector<uint32_t> &all = index->byType[objects[at].typeName];
+    all.insert(std::ranges::lower_bound(all, at), at);
+  }
   _index = std::move(index);
 }
 
@@ -466,6 +561,37 @@ PhSceneObjectDirectory::childObjects(std::string_view parentId,
   return entries;
 }
 
+std::vector<const PhSceneObjectDirectoryEntry *>
+PhSceneObjectDirectory::objectsOf(std::string_view typeName) const {
+  std::vector<const PhSceneObjectDirectoryEntry *> entries;
+  if (_index) {
+    if (const auto found = _index->byType.find(typeName);
+        found != _index->byType.end())
+      for (const uint32_t at : found->second)
+        entries.push_back(&objects[at]);
+    return entries;
+  }
+  for (const PhSceneObjectDirectoryEntry &entry : objects)
+    if (entry.typeName == typeName)
+      entries.push_back(&entry);
+  return entries;
+}
+
+std::vector<const PhSceneObjectDirectoryEntry *>
+PhSceneObjectDirectory::oneOfEachType() const {
+  std::vector<const PhSceneObjectDirectoryEntry *> entries;
+  if (_index) {
+    for (const auto &[type, places] : _index->byType)
+      entries.push_back(&objects[places.front()]);
+    return entries;
+  }
+  std::unordered_set<std::string_view> seen;
+  for (const PhSceneObjectDirectoryEntry &entry : objects)
+    if (seen.insert(entry.typeName).second)
+      entries.push_back(&entry);
+  return entries;
+}
+
 std::vector<PhSceneObjectExpression>
 describeExpressions(const PhObject &object) {
   std::vector<PhSceneObjectExpression> out;
@@ -478,8 +604,8 @@ describeExpressions(const PhObject &object) {
   return out;
 }
 
-PhSceneObjectDirectoryEntry Describer::describe(const PhObject &object) {
-  PhSceneObjectDirectoryEntry entry;
+void Describer::describe(const PhObject &object,
+                         PhSceneObjectDirectoryEntry &entry) {
   entry.id = object.id();
 
   const RowsOfType *rows = rowsOf(object);
@@ -547,11 +673,13 @@ PhSceneObjectDirectoryEntry Describer::describe(const PhObject &object) {
                              .dataType = port->dataType(),
                              .drivesProperty = port->drivesProperty()});
   }
-  return entry;
 }
 
 PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
-  return Describer().describe(object);
+  Describer::Names names;
+  PhSceneObjectDirectoryEntry entry;
+  Describer(names).describe(object, entry);
+  return entry;
 }
 
 namespace {
@@ -593,6 +721,7 @@ struct Known {
   bool isDue = false;     // waits because it told
   const PhTypeInfo *type = nullptr;
   uint64_t lookedAt = 0; // PhSceneObjectDescriber::Impl::turn
+  std::chrono::steady_clock::time_point lookedAtTime;
   // The object as either, while it is the one of `serial`.
   const PhSceneNode *node = nullptr;
   const PhComponent *component = nullptr;
@@ -607,9 +736,12 @@ struct Known {
 
   // Where it waits to be looked at, last.
   void waitIn(Queue &queue) {
-    leave();
-    _spot = queue.insert(queue.end(), this);
+    if (_queue)
+      queue.splice(queue.end(), *_queue, _spot);
+    else
+      _spot = queue.insert(queue.end(), this);
     _queue = &queue;
+    isDue = false;
   }
   void leave() {
     if (_queue)
@@ -668,6 +800,7 @@ struct Known {
     component = node ? nullptr : dynamic_cast<const PhComponent *>(&from);
     isNode = node != nullptr;
     entry = std::move(made);
+    resources.clear();
     if (!node && !component)
       return;
     tells = rows && rows->bases.front()->meta(PhMeta::TellsChanges) &&
@@ -724,6 +857,8 @@ public:
            std::chrono::steady_clock::now() >= _until;
   }
 
+  bool isPastLeast() const { return _done >= _least; }
+
 private:
   std::chrono::steady_clock::time_point _until;
   size_t _least;
@@ -735,7 +870,9 @@ private:
 struct PhSceneObjectDescriber::Impl {
   // How often the scene was described, and when for more than the rest.
   uint64_t turn = 0;
+  std::chrono::steady_clock::time_point now; // as it began
   uint64_t askedAt = 0;
+  Describer::Names names;
   // Those that do not tell, the longest not looked at first; and those that
   // told, and wait. Before `known`, which leave them as they go.
   Queues silent;
@@ -764,6 +901,13 @@ struct PhSceneObjectDescriber::Impl {
   bool isLookUpMade = false;
   std::unordered_map<uint64_t, Known *> knownOf;
   std::unordered_map<uint64_t, std::unordered_set<Known *>> usersOf;
+  // Of each in `known`, to pass by thousands that move and wait already
+  // without going to any of them.
+  std::vector<uint64_t> serials;
+  std::vector<char> isWaitingAt; // Known::isDue
+  // Where each serial is, at the serial or the next free one after it: those of
+  // a scene are nearly a row of numbers, so it is there at once.
+  std::vector<uint32_t> places; // a power of two, half of it free
 
   void makeLookUp() {
     if (isLookUpMade)
@@ -771,16 +915,43 @@ struct PhSceneObjectDescriber::Impl {
     isLookUpMade = true;
     knownOf.clear();
     usersOf.clear();
+    serials.clear();
     for (const auto &each : known)
       note(*each);
+    noteFrom(0);
+  }
+  void noteFrom(size_t first) {
+    serials.resize(known.size());
+    isWaitingAt.resize(known.size());
+    places.assign(std::bit_ceil(known.size() * 2 + 1), PhTreeSpans::kNone);
+    for (size_t at = first; at < known.size(); ++at) {
+      serials[at] = known[at]->serial;
+      isWaitingAt[at] = known[at]->isDue;
+    }
+    for (uint32_t at = 0; at < known.size(); ++at)
+      places[spotOf(serials[at])] = at;
+  }
+  // Where `serial` is in `places`, or would be.
+  size_t spotOf(uint64_t serial) const {
+    size_t spot = serial & (places.size() - 1);
+    while (places[spot] != PhTreeSpans::kNone &&
+           serials[places[spot]] != serial)
+      spot = (spot + 1) & (places.size() - 1);
+    return spot;
   }
   void note(Known &each) {
     knownOf[each.serial] = &each;
+    noteUses(each);
+  }
+  void noteUses(Known &each) {
     for (const Known::Resource &used : each.resources)
       usersOf[used.resource->serial()].insert(&each);
   }
   void forget(Known &each) {
     knownOf.erase(each.serial);
+    forgetUses(each);
+  }
+  void forgetUses(Known &each) {
     for (const Known::Resource &used : each.resources)
       if (const auto users = usersOf.find(used.resource->serial());
           users != usersOf.end() && users->second.erase(&each) &&
@@ -794,12 +965,20 @@ struct PhSceneObjectDescriber::Impl {
         std::shared_ptr<const PhSceneObjectDirectoryEntry> entry, uint32_t at,
         Describer &describer) {
     auto known = std::make_unique<Known>();
-    known->take(object, describer.rowsOf(object), std::move(entry), describer);
     known->at = at;
-    known->lookedAt = turn;
-    if (!known->tells)
-      known->waitIn(silent[known->type]);
+    learn(*known, object, std::move(entry), describer);
     return known;
+  }
+  void learn(Known &known, PhObject &object,
+             std::shared_ptr<const PhSceneObjectDirectoryEntry> entry,
+             Describer &describer) {
+    known.take(object, describer.rowsOf(object), std::move(entry), describer);
+    known.lookedAt = turn;
+    known.lookedAtTime = now;
+    if (known.tells)
+      known.leave();
+    else
+      known.waitIn(silent[known.type]);
   }
 
   void putDue(Known &each) {
@@ -807,6 +986,8 @@ struct PhSceneObjectDescriber::Impl {
       return;
     each.waitIn(due[each.type]);
     each.isDue = true;
+    if (isLookUpMade)
+      isWaitingAt[each.at] = true;
   }
 
   // Describes it anew in `directory`, and says whether it is the same one at
@@ -819,8 +1000,7 @@ struct PhSceneObjectDescriber::Impl {
                 Describer &describer) {
     const uint32_t at = each.at;
     PhObject &object = *each.object;
-    auto entry = std::make_shared<const PhSceneObjectDirectoryEntry>(
-        describer.describe(object));
+    auto entry = describer.describe(object);
     const PhSceneObjectDirectoryEntry &before = directory.objects[at];
     const Renewed renewed{.isSame = before.id == entry->id,
                           .isInPlace =
@@ -828,10 +1008,12 @@ struct PhSceneObjectDescriber::Impl {
                               before.siblingIndex == entry->siblingIndex};
     directory.objects.replace(at, entry);
     if (isLookUpMade)
-      forget(each);
-    known[at] = learn(object, std::move(entry), at, describer);
-    if (isLookUpMade)
-      note(*known[at]);
+      forgetUses(each);
+    learn(each, object, std::move(entry), describer);
+    if (isLookUpMade) {
+      noteUses(each);
+      isWaitingAt[at] = false;
+    }
     return renewed;
   }
 
@@ -865,7 +1047,7 @@ struct PhSceneObjectDescriber::Impl {
                      const std::vector<uint64_t> &changed,
                      const std::vector<PhTreeChange> &moved,
                      const std::vector<PhTreeChange> &switched,
-                     bool changesWait) {
+                     bool changesWait, Describer &describer) {
     if (moved.size() + switched.size() > 64 + known.size() / 2)
       return false;
     for (const PhTreeChange &change : switched)
@@ -876,7 +1058,6 @@ struct PhSceneObjectDescriber::Impl {
     if (!plan || plan->cutCount() > known.size() / 2)
       return false;
 
-    Describer describer;
     PhSceneObjectDirectory directory = last;
     std::vector<uint32_t> now;    // where each of the last is
     std::vector<uint32_t> others; // which are to be found in another way
@@ -890,18 +1071,21 @@ struct PhSceneObjectDescriber::Impl {
         asked.push_back(it->second);
     };
     // One that waits already goes on waiting: what moves tells again and again.
-    const auto askChanged = [&](Known &each) {
-      if (each.isChanged || (changesWait && each.isDue))
+    const auto askChanged = [&](uint32_t at) {
+      if (changesWait && isWaitingAt[at])
         return;
-      each.isChanged = true;
-      asked.push_back(&each);
+      Known &each = *known[at];
+      if (!std::exchange(each.isChanged, true))
+        asked.push_back(&each);
     };
     for (const uint64_t serial : changed) {
-      if (const auto it = knownOf.find(serial); it != knownOf.end())
-        askChanged(*it->second);
-      if (const auto it = usersOf.find(serial); it != usersOf.end())
-        for (Known *each : it->second)
-          askChanged(*each);
+      if (const uint32_t at = places[spotOf(serial)];
+          at != PhTreeSpans::kNone) {
+        askChanged(at);
+      } else if (const auto it = usersOf.find(serial); it != usersOf.end()) {
+        for (const Known *each : it->second)
+          askChanged(each->at);
+      }
     }
     // Those under it go by it.
     for (const PhTreeChange &change : switched)
@@ -1011,8 +1195,8 @@ struct PhSceneObjectDescriber::Impl {
         own->at = at;
         objects.push_back(own->entry);
       } else {
-        auto entry = std::make_shared<const PhSceneObjectDirectoryEntry>(
-            describer.describe(object));
+        auto entry = describer.describe(object);
+
         objects.push_back(entry);
         own = learn(object, std::move(entry), at, describer);
       }
@@ -1037,26 +1221,31 @@ struct PhSceneObjectDescriber::Impl {
     };
     plan.follow(size, keep, come);
     spans.close(first);
+    noteFrom(first);
     directory.objects = std::move(objects);
   }
 
-  void describeAll(const PhScene &scene, bool changesWait);
-  void lookAtTheRest(const Limit &limit);
+  void describeAll(const PhScene &scene, bool changesWait,
+                   Describer &describer);
+  void lookAtTheRest(const Limit &limit, Describer &describer);
 };
 
 // The values of `last` that may be others by now, for as long as there is time:
 // those somebody reads, those that told, and the silent ones.
-void PhSceneObjectDescriber::Impl::lookAtTheRest(const Limit &limit) {
+void PhSceneObjectDescriber::Impl::lookAtTheRest(const Limit &limit,
+                                                 Describer &describer) {
   using Clock = std::chrono::steady_clock;
   // As many as a small scene has are always looked at: what it says hangs on
   // no clock.
   constexpr size_t kLeast = 64;
   constexpr int kTimesUnread = 30;
-  const Clock::time_point now = Clock::now();
+
+  const Clock::time_point start = Clock::now();
   const bool isEndless = limit.time > std::chrono::hours(1);
   const auto after = [&](std::chrono::nanoseconds time) {
-    return isEndless ? Clock::time_point::max()
-                     : now + std::chrono::duration_cast<Clock::duration>(time);
+    return isEndless
+               ? Clock::time_point::max()
+               : start + std::chrono::duration_cast<Clock::duration>(time);
   };
 
   std::vector<std::string> read;
@@ -1069,7 +1258,6 @@ void PhSceneObjectDescriber::Impl::lookAtTheRest(const Limit &limit) {
         isNew)
       wantedNext.push_back(std::move(id));
 
-  Describer describer;
   bool isInPlace = true;
   const auto look = [&](Known &each) {
     const Renewed renewed = renew(each, last, describer);
@@ -1105,6 +1293,9 @@ void PhSceneObjectDescriber::Impl::lookAtTheRest(const Limit &limit) {
       isAny = false;
       for (Known::Queue *queue : all) {
         if (queue->empty() || queue->front()->lookedAt == turn)
+          continue;
+        if (deadline.isPastLeast() && limit.changesWait &&
+            now - queue->front()->lookedAtTime < limit.apart)
           continue;
         if (deadline.isOver())
           return;
@@ -1144,6 +1335,7 @@ bool PhSceneObjectDescriber::isBehind() const {
 PhSceneObjectDirectory PhSceneObjectDescriber::describe(const PhScene &scene,
                                                         const Limit &limit) {
   ++_impl->turn;
+  _impl->now = std::chrono::steady_clock::now();
   if (!limit.isRest)
     _impl->askedAt = _impl->turn;
   // ⚠️ Taken before anything is read: what changes meanwhile is told of again.
@@ -1156,17 +1348,20 @@ PhSceneObjectDirectory PhSceneObjectDescriber::describe(const PhScene &scene,
       scene.treeChanges().since(_impl->treeUntil, moved),
       scene.stateChanges().since(_impl->stateUntil, switched)};
   const PhSceneNode *root = scene.rootSceneNode();
+  Describer describer(_impl->names);
   if (isOther || std::ranges::count(isTold, false) || !root ||
       _impl->last.rootObjectId != root->id() ||
-      !_impl->describeAgain(*root, changed, moved, switched, limit.changesWait))
-    _impl->describeAll(scene, limit.changesWait);
-  _impl->lookAtTheRest(limit);
+      !_impl->describeAgain(*root, changed, moved, switched, limit.changesWait,
+                            describer))
+    _impl->describeAll(scene, limit.changesWait, describer);
+  _impl->lookAtTheRest(limit, describer);
   return _impl->last;
 }
 
 // Goes through all there are, for what is another as well as for what came.
 void PhSceneObjectDescriber::Impl::describeAll(const PhScene &scene,
-                                               bool changesWait) {
+                                               bool changesWait,
+                                               Describer &describer) {
   isLookUpMade = false;
   const PhSceneNode *root = scene.rootSceneNode();
   PhSceneObjectDirectory directory;
@@ -1178,7 +1373,6 @@ void PhSceneObjectDescriber::Impl::describeAll(const PhScene &scene,
     directory.rootObjectKind = PhSceneObjectKind::GraphNode;
   }
 
-  Describer describer;
   std::vector<PhObject *> objects = scene.collectObjects();
   std::erase(objects, nullptr);
   directory.objects.reserve(objects.size());
@@ -1216,8 +1410,8 @@ void PhSceneObjectDescriber::Impl::describeAll(const PhScene &scene,
       now.push_back(std::move(*own));
       now.back()->at = at;
     } else {
-      auto entry = std::make_shared<const PhSceneObjectDirectoryEntry>(
-          describer.describe(*object));
+      auto entry = describer.describe(*object);
+
       directory.objects.push_back(entry);
       now.push_back(learn(*object, std::move(entry), at, describer));
     }
@@ -1309,15 +1503,39 @@ PH_REGISTRATION {
                 &PhSceneObjectDirectoryEntry::transformLocked)
       .property("error", &PhSceneObjectDirectoryEntry::error)
       .property("scriptClass", &PhSceneObjectDirectoryEntry::scriptClass)
-      .property("editableProperties",
-                &PhSceneObjectDirectoryEntry::editableProperties)
+      .property(
+          "editableProperties",
+          [](const PhSceneObjectDirectoryEntry &entry) {
+            return std::vector<std::string>(entry.editableProperties);
+          },
+          [](PhSceneObjectDirectoryEntry &entry,
+             const std::vector<std::string> &names) {
+            entry.editableProperties =
+                std::make_shared<const PhSceneObjectNames>(
+                    PhSceneObjectNames{.values = {}, .editable = names});
+          })
       .property("decidedProperties",
                 &PhSceneObjectDirectoryEntry::decidedProperties)
-      .property("properties", &PhSceneObjectDirectoryEntry::propertyValues)
+      .property(
+          "properties",
+          [](const PhSceneObjectDirectoryEntry &entry) {
+            return entry.propertyValues.map();
+          },
+          [](PhSceneObjectDirectoryEntry &entry,
+             const PhSceneObjectValues::Map &values) {
+            entry.propertyValues = PhSceneObjectValues(values);
+          })
       .property("unsupportedFeature",
                 &PhSceneObjectDirectoryEntry::unsupportedFeature)
-      .property("unsupportedProperties",
-                &PhSceneObjectDirectoryEntry::unsupportedProperties)
+      .property(
+          "unsupportedProperties",
+          [](const PhSceneObjectDirectoryEntry &entry) {
+            return entry.unsupportedProperties.map();
+          },
+          [](PhSceneObjectDirectoryEntry &entry,
+             const PhSceneObjectTexts::Map &texts) {
+            entry.unsupportedProperties = PhSceneObjectTexts(texts);
+          })
       .property("ports", &PhSceneObjectDirectoryEntry::ports)
       .property("expressions", &PhSceneObjectDirectoryEntry::expressions)
       .property("absentComponents",

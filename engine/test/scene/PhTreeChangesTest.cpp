@@ -294,6 +294,19 @@ protected:
     }
     ASSERT_EQ(childrenOf(now, scene.rootNode()->id()),
               childrenOf(anew, scene.rootNode()->id()));
+
+    size_t ofAnyType = 0;
+    for (const auto *one : now.oneOfEachType()) {
+      std::vector<const PhSceneObjectDirectoryEntry *> all;
+      for (const PhSceneObjectDirectoryEntry &entry : now.objects)
+        if (entry.typeName == one->typeName)
+          all.push_back(&entry);
+      ASSERT_EQ(now.objectsOf(one->typeName), all) << one->typeName;
+      ASSERT_EQ(all.front(), one);
+      ofAnyType += all.size();
+    }
+    ASSERT_EQ(ofAnyType, now.objects.size());
+    ASSERT_TRUE(now.objectsOf("NoSuchType").empty());
   }
 
   void expectSameRoster() {
@@ -455,6 +468,60 @@ TEST_F(PhTreeChangesTest, SilentValuesTakeTurnsButThoseThatAreRead) {
        describer.describe(scene, noTime(true)).objects)
     if (entry.typeName == "DirectoryTestSilent")
       ASSERT_EQ(widthOf(entry), 100.0f);
+}
+
+// Of more than a few, what nobody reads is looked at now and then while the
+// scene runs, however much time there is.
+TEST_F(PhTreeChangesTest, SilentValuesThatNobodyReadsAreNoHurry) {
+  std::vector<std::shared_ptr<Silent>> many;
+  PhNode3d *crowd = scene.rootNode()->createChild("Crowd");
+  for (int i = 0; i < 1000; ++i)
+    crowd->addComponent(many.emplace_back(std::make_shared<Silent>()));
+  PhSceneObjectDescriber::Limit limit{.time = std::chrono::hours(2),
+                                      .changesWait = true,
+                                      .apart = std::chrono::hours(1)};
+  const std::string read = many[700]->id();
+  (void)describer.describe(scene, limit).findObject(read);
+  const auto lookedAt = [&](float width) {
+    for (const auto &each : many)
+      each->width = width;
+    const PhSceneObjectDirectory now = describer.describe(scene, limit);
+    EXPECT_EQ(widthOf(*now.findObject(read)), width);
+    return std::ranges::count_if(
+        now.objectsOf("DirectoryTestSilent"),
+        [width](const auto *entry) { return widthOf(*entry) == width; });
+  };
+  for (int i = 1; i <= 20; ++i)
+    EXPECT_LT(lookedAt(static_cast<float>(i)), 100);
+  // Once that long ago, all of them.
+  limit.apart = std::chrono::nanoseconds(0);
+  EXPECT_EQ(lookedAt(500.0f), std::ssize(many));
+  // One that does not run shows what it is.
+  limit.apart = std::chrono::hours(1);
+  EXPECT_LT(lookedAt(600.0f), 100);
+  limit.changesWait = false;
+  EXPECT_EQ(lookedAt(700.0f), std::ssize(many));
+}
+
+TEST(PhSceneObjectValuesTest, ReadAsAMap) {
+  const PhSceneObjectValues none;
+  EXPECT_TRUE(none.empty());
+  EXPECT_EQ(none.find("a"), none.end());
+
+  const PhSceneObjectValues values(PhSceneObjectValues::Map{
+      {"b", PhVariant(2)}, {"a", PhVariant(1)}, {"without", PhVariant()}});
+  EXPECT_EQ(values.size(), 2u);
+  EXPECT_FALSE(values.contains("without"));
+  EXPECT_EQ(values.find("without"), values.end());
+  EXPECT_THROW((void)values.at("without"), std::out_of_range);
+  EXPECT_EQ(values.at("b").toInt32(), 2);
+  ASSERT_NE(values.find("a"), values.end());
+  EXPECT_EQ(values.find("a")->second.toInt32(), 1);
+  std::string names;
+  for (const auto &[name, value] : values)
+    names += name + value.toString();
+  EXPECT_EQ(names, "a1b2");
+  EXPECT_EQ(values.map().size(), 2u);
 }
 
 // A scene that stands still has the rest looked at in the steps after a change,

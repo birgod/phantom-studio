@@ -60,7 +60,13 @@ PhPropertyInfo::PhPropertyInfo(PhPropertyInfo &&) noexcept = default;
 PhPropertyInfo &PhPropertyInfo::operator=(PhPropertyInfo &&) noexcept = default;
 
 PhVariant PhPropertyInfo::getValue(void *object) const {
-  return tryGetValue(object).value;
+  if (!object || !_impl->getter)
+    return PhVariant();
+  try {
+    return _impl->getter(object);
+  } catch (...) {
+    return PhVariant();
+  }
 }
 
 bool PhPropertyInfo::setValue(void *object, const PhVariant &value) {

@@ -597,9 +597,8 @@ std::vector<PhCameraFeedSource>
 PhScene2d::feedCameras(const PhSceneObjectDirectory &directory) const {
   const std::string &sceneName = name();
   std::vector<PhCameraFeedSource> cameras;
-  for (const auto &entry : directory.objects) {
-    if (entry.typeName != "CameraComponent2d")
-      continue;
+  for (const auto *said : directory.objectsOf("CameraComponent2d")) {
+    const PhSceneObjectDirectoryEntry &entry = *said;
     auto *camera =
         dynamic_cast<PhCameraComponent2d *>(findObjectById(entry.id));
     if (!camera)
