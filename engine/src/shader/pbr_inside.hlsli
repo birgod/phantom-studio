@@ -18,14 +18,15 @@ float4 phShadeThrough(PhPbrSurface surface, PhSpotView view, bool isThere,
     surface = phDecoratedPbr(surface, worldPos);
     const float3 N = surface.normal;
     const float ior = max(surface.specularIor, 1.0);
+    const float roughness = phRoughnessBelow(surface);
     float4 behind;
     if (isThere)
-        behind = phSeenBehind(view, worldPos, N, V, surface.roughness, ior, thickness);
+        behind = phSeenBehind(view, worldPos, N, V, roughness, ior, thickness);
     else
         // Nobody took a picture: what is all round, then.
         behind = float4(phMirroredAround(
             worldPos,
-            thickness > 0.0 ? refract(-V, N, 1.0 / ior) : -V, surface.roughness), 1.0);
+            thickness > 0.0 ? refract(-V, N, 1.0 / ior) : -V, roughness), 1.0);
     // The air up to here is in that already, and comes over all of this below.
     const float cover = phFogCoverOf(worldPos);
     const float3 left = phLeftOfLight(color, depth, thickness);
@@ -53,6 +54,7 @@ float4 phShadeScattering(PhPbrSurface surface, PhSpotView view, bool isThere,
                          float alpha)
 {
     surface = phDecoratedPbr(surface, worldPos);
+    surface.subsurfaceColor = color;
     float3 light = phShadeDecorated(surface, worldPos, V);
     const float inside = surface.subsurface * (1.0 - surface.metalness);
     const bool scatters = inside > 0.0;

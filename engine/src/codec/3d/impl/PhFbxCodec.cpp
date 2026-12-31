@@ -434,6 +434,14 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
       roughnessOf(pbr.coat_roughness, pbr.coat_glossiness, 0.1f);
   result.coatIor = mapReal(pbr.coat_ior, 1.5f);
   result.coatColor = mapColor(pbr.coat_color, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  // Of OpenPBR alone, and ufbx has no place for it.
+  if (material.shader_type == UFBX_SHADER_OPENPBR_MATERIAL) {
+    const std::string name = std::string(material.shader_prop_prefix.data,
+                                         material.shader_prop_prefix.length) +
+                             "coat_darkening";
+    result.coatDarkening = static_cast<float>(
+        ufbx_find_real_len(&material.props, name.data(), name.size(), 1.0));
+  }
 
   // Where a shader has only the thickness, ufbx says whether that is any.
   result.thinFilmWeight = static_cast<float>(pbr.thin_film_factor.value_real);

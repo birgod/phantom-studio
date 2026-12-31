@@ -201,9 +201,10 @@ struct PhAreaLobe
     float2 size;  // of all light, F0 * x + y
 };
 
-PhAreaLobe phAreaLobe(float NdotV, float roughness)
+// Where in the tables an angle and a roughness are: the first of the row, and
+// how far on to the next each way.
+int phAreaCell(float angle, float roughness, out float2 part)
 {
-    const float angle = acos(clamp(NdotV, PH_AREA_LOWEST_COSINE, 1.0));
     const float2 at =
         float2(angle / acos(PH_AREA_LOWEST_COSINE) * (PH_AREA_ANGLES - 1),
                saturate((roughness - PH_AREA_LEAST_ROUGHNESS) /
@@ -211,8 +212,26 @@ PhAreaLobe phAreaLobe(float NdotV, float roughness)
                    (PH_AREA_ROUGHNESSES - 1));
     const int2 cell =
         min((int2)at, int2(PH_AREA_ANGLES - 2, PH_AREA_ROUGHNESSES - 2));
-    const float2 part = at - cell;
-    const int one = cell.y * PH_AREA_ANGLES + cell.x;
+    part = at - cell;
+    return cell.y * PH_AREA_ANGLES + cell.x;
+}
+
+// PhAreaLobe::size alone: also what is mirrored of light that is the same all
+// round, whatever it comes from.
+float2 phAreaSize(float NdotV, float roughness)
+{
+    float2 part;
+    const int one = phAreaCell(acos(clamp(NdotV, PH_AREA_LOWEST_COSINE, 1.0)), roughness, part);
+    const int two = one + PH_AREA_ANGLES;
+    return lerp(lerp(kAreaSizes[one], kAreaSizes[one + 1], part.x),
+                lerp(kAreaSizes[two], kAreaSizes[two + 1], part.x), part.y);
+}
+
+PhAreaLobe phAreaLobe(float NdotV, float roughness)
+{
+    const float angle = acos(clamp(NdotV, PH_AREA_LOWEST_COSINE, 1.0));
+    float2 part;
+    const int one = phAreaCell(angle, roughness, part);
     const int two = one + PH_AREA_ANGLES;
     const float4 bend = lerp(lerp(kAreaLobes[one], kAreaLobes[one + 1], part.x),
                              lerp(kAreaLobes[two], kAreaLobes[two + 1], part.x), part.y);

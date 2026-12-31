@@ -37,7 +37,8 @@ struct PbrMaterialBlock {
                            // coat's maps there are, a bit for each
   float specularParams[4]; // specularWeight, specularIor, baseDiffuseRoughness
   float specularColor[4];  // rgb=specular tint
-  float coatParams[4];     // coatWeight, coatRoughness, coatIor
+  float coatParams[4];     // coatWeight, coatRoughness, coatIor,
+                           // coatDarkening
   float fuzzColor[4];      // rgb=fuzz tint, a=fuzzWeight
   float detailParams[4];   // fuzzRoughness, specularRoughnessAnisotropy,
                            // cosine and sine of geometryTangentRotation
@@ -97,6 +98,7 @@ struct PbrMaterialParams {
   float coatWeight = 0.0f;
   float coatRoughness = 0.1f;
   float coatIor = 1.5f;
+  float coatDarkening = 0.0f;
   PhColor coatColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
 
   float thinFilmWeight = 0.0f;
@@ -344,6 +346,18 @@ void PhPbrMaterial3dResource::setCoatIor(float v) {
   _impl->coatIor = v;
   _impl->publish();
   notifyPropertyChanged("coatIor");
+}
+
+float PhPbrMaterial3dResource::coatDarkening() const {
+  return _impl->coatDarkening;
+}
+void PhPbrMaterial3dResource::setCoatDarkening(float v) {
+  v = std::clamp(v, 0.0f, 1.0f);
+  if (_impl->coatDarkening == v)
+    return;
+  _impl->coatDarkening = v;
+  _impl->publish();
+  notifyPropertyChanged("coatDarkening");
 }
 
 PhColor PhPbrMaterial3dResource::coatColor() const { return _impl->coatColor; }
@@ -824,6 +838,7 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.coatParams[0] = p->coatWeight;
   mb.coatParams[1] = p->coatRoughness;
   mb.coatParams[2] = p->coatIor;
+  mb.coatParams[3] = p->coatDarkening;
 
   mb.coatColor[0] = p->coatColor.r;
   mb.coatColor[1] = p->coatColor.g;
@@ -1033,6 +1048,9 @@ PH_REGISTRATION {
                 &PhPbrMaterial3dResource::setSpecularIor)
       .property("specularColor", &PhPbrMaterial3dResource::specularColor,
                 &PhPbrMaterial3dResource::setSpecularColor)
+      .meta(PhMeta::Description,
+            "Tints what a surface that is no metal mirrors. A metal's has the "
+            "base colour, and this towards its edges.")
       .property("specularRoughnessAnisotropy",
                 &PhPbrMaterial3dResource::specularRoughnessAnisotropy,
                 &PhPbrMaterial3dResource::setSpecularRoughnessAnisotropy)
@@ -1056,6 +1074,19 @@ PH_REGISTRATION {
                 &PhPbrMaterial3dResource::setCoatRoughness)
       .property("coatIor", &PhPbrMaterial3dResource::coatIor,
                 &PhPbrMaterial3dResource::setCoatIor)
+      .meta(PhMeta::Description,
+            "The coat's index of refraction: the higher, the more it mirrors. "
+            "The nearer specularIor is to it, the less shows of the highlight "
+            "below.")
+      .property("coatDarkening", &PhPbrMaterial3dResource::coatDarkening,
+                &PhPbrMaterial3dResource::setCoatDarkening)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How much darker and deeper in colour what is below the coat is, "
+            "as wood that is varnished: the coat throws light back down at it. "
+            "1 is as it is in nature.")
       .property("coatColor", &PhPbrMaterial3dResource::coatColor,
                 &PhPbrMaterial3dResource::setCoatColor)
       .meta(PhMeta::Description,

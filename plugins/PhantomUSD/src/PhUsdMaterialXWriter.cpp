@@ -234,8 +234,8 @@ bool phUsdNeedsMaterialX(const PhPbrMaterial3dResource &from) {
          from.specularRoughnessAnisotropy() > 0.0f ||
          from.fuzzWeight() > 0.0f || from.thinFilmWeight() > 0.0f ||
          (from.coatWeight() > 0.0f &&
-          (from.coatIor() != 1.5f || !isWhite(from.coatColor()) ||
-           hasOwnCoatNormal(from)));
+          (from.coatIor() != 1.5f || from.coatDarkening() != 0.0f ||
+           !isWhite(from.coatColor()) || hasOwnCoatNormal(from)));
 }
 
 void phUsdWriteMaterialX(const UsdShadeMaterial &to,
@@ -350,8 +350,8 @@ void phUsdWriteMaterialX(const UsdShadeMaterial &to,
                                            from.coatRoughness()));
     set("coat_ior", number(from.coatIor()));
     set("coat_color", color(from.coatColor()));
-    // The engine has none.
-    set("coat_darkening", number(0.0f));
+    // Written at 0 as well: left out it would be 1.
+    set("coat_darkening", number(from.coatDarkening()));
     // Without one of its own it is as smooth as the mesh, there as here.
     if (const Given normal = network.normalOf(from.coatNormalMap().shared(),
                                               lies(PhPbrMap::CoatNormal)))

@@ -59,8 +59,9 @@ public:
 
   // Specular lobe (OpenPBR specular_*). The index of refraction sets
   // normal-incidence reflectance (1.5 = common dielectric, 1.33 = water,
-  // 2.4 = diamond); weight scales it and colour tints it. Metals ignore all
-  // three and reflect the base colour instead.
+  // 2.4 = diamond); weight scales it and colour tints it. Metals reflect the
+  // base colour instead: there weight scales all of it, and colour is that of
+  // their edges.
   float specularRoughness() const;
   void setSpecularRoughness(float v);
   float specularWeight() const;
@@ -89,6 +90,11 @@ public:
   void setCoatRoughness(float v);
   float coatIor() const;
   void setCoatIor(float v);
+  // How much of what light does that the coat throws back down at what is below
+  // it is counted: that is darker and deeper in colour, as varnished wood. 1 is
+  // as it is in nature, and OpenPBR's default; glTF has none.
+  float coatDarkening() const;
+  void setCoatDarkening(float v);
   // What it leaves of white light that goes through it to what is below and out
   // again, seen head on; at a slant there is more of it in the way. What the
   // coat itself mirrors stays white.

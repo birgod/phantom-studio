@@ -24,6 +24,7 @@ PhShaderSurfaceNode::PhShaderSurfaceNode() {
   addInput("coatWeight", "float");
   addInput("coatRoughness", "float");
   addInput("coatIor", "float");
+  addInput("coatDarkening", "float");
   addInput("coatNormal", "float3");
   addInput("coatColor", "float3");
   addInput("thinFilmWeight", "float");
@@ -114,6 +115,7 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
   field("coatWeight", number("coatWeight"));
   field("coatRoughness", number("coatRoughness"));
   field("coatIor", out.input("coatIor", 1));
+  field("coatDarkening", number("coatDarkening"));
   field("coatColor", std::format("saturate({})", out.input("coatColor", 3)));
   field("filmWeight", number("thinFilmWeight"));
   // In nanometres there.
@@ -221,8 +223,8 @@ PH_REGISTRATION {
       .property("specularColor", &PhShaderSurfaceNode::specularColor,
                 &PhShaderSurfaceNode::setSpecularColor)
       .meta(PhMeta::Description,
-            "Tints what a surface that is no metal mirrors; a metal's has the "
-            "base colour.");
+            "Tints what a surface that is no metal mirrors. A metal's has the "
+            "base colour, and this towards its edges.");
   part(type.property("diffuseRoughness", &PhShaderSurfaceNode::diffuseRoughness,
                      &PhShaderSurfaceNode::setDiffuseRoughness))
       .meta(PhMeta::Description,
@@ -241,8 +243,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 3.0)
       .meta(PhMeta::Description,
-            "The coat's index of refraction: the higher, the more it mirrors.")
-      .property("coatColor", &PhShaderSurfaceNode::coatColor,
+            "The coat's index of refraction: the higher, the more it mirrors. "
+            "The nearer the specular ior is to it, the less shows of the "
+            "highlight below.");
+  part(type.property("coatDarkening", &PhShaderSurfaceNode::coatDarkening,
+                     &PhShaderSurfaceNode::setCoatDarkening))
+      .meta(PhMeta::Description,
+            "How much darker and deeper in colour what is below the coat is, "
+            "as wood that is varnished: the coat throws light back down at it. "
+            "1 is as it is in nature.");
+  type.property("coatColor", &PhShaderSurfaceNode::coatColor,
                 &PhShaderSurfaceNode::setCoatColor)
       .meta(PhMeta::Description,
             "Tints what is seen through the coat, as candy paint and varnish "

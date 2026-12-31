@@ -4,8 +4,8 @@
 // its roughness.
 //
 // This is the prefiltered half of the split-sum approximation. The other half,
-// the BRDF response, is the analytic phEnvBRDFApprox in brdf.hlsli rather than
-// a lookup table, so there is no second texture to generate or bind.
+// the BRDF response, is phAreaSize in area_light.hlsli: a table in the shader,
+// so there is no second texture to generate or bind.
 //
 // The lobe is walked in few steps, so each reads the gathered light (env_gather)
 // from the mip level whose texels are as large as the step: a small sun is then

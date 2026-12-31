@@ -521,6 +521,14 @@ TEST_F(PhShaderGraphRender, APbrSurfaceHasAllThePbrMaterialHas) {
   pbr->setCoatRoughness(0.5f);
   pbr->setCoatIor(2.8f);
   same("coatIor");
+  const PhColor light = center(pbr);
+  surface->setCoatDarkening(0.8f);
+  pbr->setCoatDarkening(0.8f);
+  same("coatDarkening");
+  EXPECT_GT(std::abs(center(pbr).r - light.r), 0.02f) << "it is seen";
+  // So dark the colour of the coat would hardly show.
+  surface->setCoatDarkening(0.0f);
+  pbr->setCoatDarkening(0.0f);
   const PhColor clear = center(pbr);
   surface->setCoatColor(PhColor(0.9f, 0.4f, 0.1f, 1.0f));
   pbr->setCoatColor(surface->coatColor());
@@ -530,11 +538,12 @@ TEST_F(PhShaderGraphRender, APbrSurfaceHasAllThePbrMaterialHas) {
   pbr->setCoatWeight(0.0f);
   const PhColor bare = center(pbr);
   surface->setThinFilmWeight(0.9f);
-  surface->setThinFilmThickness(0.35f);
-  surface->setThinFilmIor(1.9f);
+  // What takes the most of blue, which is what this one mirrors.
+  surface->setThinFilmThickness(0.26f);
+  surface->setThinFilmIor(1.3f);
   pbr->setThinFilmWeight(0.9f);
-  pbr->setThinFilmThickness(0.35f);
-  pbr->setThinFilmIor(1.9f);
+  pbr->setThinFilmThickness(0.26f);
+  pbr->setThinFilmIor(1.3f);
   same("thinFilm");
   EXPECT_GT(std::abs(center(pbr).g - bare.g) + std::abs(center(pbr).b - bare.b),
             0.02f)

@@ -1907,7 +1907,8 @@ Objects:  {
           material(33, "Film", -246079949, 939201335,
                    number("thin_film_weight", "0.5") +
                        number("thin_film_thickness", "0.3") +
-                       number("thin_film_ior", "1.6")) +
+                       number("thin_film_ior", "1.6") +
+                       number("coat_darkening", "0.25")) +
           texture(40, "a.png") + texture(41, "grey.png") +
           texture(42, "quarter.png") + "}\nConnections:  {\n" +
           put(41, 30, "fuzz_weight_map") + put(40, 30, "fuzz_color_map") +
@@ -1920,6 +1921,10 @@ Objects:  {
   EXPECT_FLOAT_EQ(result.materials[3].thinFilmWeight, 0.5f);
   EXPECT_FLOAT_EQ(result.materials[3].thinFilmThickness, 0.3f);
   EXPECT_FLOAT_EQ(result.materials[3].thinFilmIor, 1.6f);
+  // OpenPBR's, which is 1 where nobody says; the Physical Material has none.
+  EXPECT_FLOAT_EQ(result.materials[3].coatDarkening, 0.25f);
+  EXPECT_FLOAT_EQ(result.materials[0].coatDarkening, 1.0f);
+  EXPECT_FLOAT_EQ(result.materials[1].coatDarkening, 0.0f);
   EXPECT_FLOAT_EQ(result.materials[0].thinFilmWeight, 0.0f);
   const auto pixel = [&](int map, int channel) {
     return static_cast<int>(result.textures.at(map).data.data()[channel]);

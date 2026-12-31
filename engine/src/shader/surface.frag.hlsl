@@ -174,7 +174,8 @@ cbuffer MaterialBlock : register(b0, space3)
     float4 specularParams; // x=specularWeight, y=specularIor,
                            // z=baseDiffuseRoughness, w=alphaCutoff (0: none)
     float4 specularColor;  // rgb=specular tint
-    float4 coatParams;     // x=coatWeight, y=coatRoughness, z=coatIor
+    float4 coatParams;     // x=coatWeight, y=coatRoughness, z=coatIor,
+                           // w=coatDarkening
     float4 fuzzColor;      // rgb=fuzz tint, w=fuzzWeight
     float4 detailParams;   // x=fuzzRoughness, y=specularRoughnessAnisotropy,
                            // zw=cosine and sine of the tangent's rotation
@@ -410,6 +411,7 @@ float4 main(Input input) : SV_Target
     surface.coatWeight = coatParams.x;
     surface.coatRoughness = coatParams.y;
     surface.coatIor = coatParams.z;
+    surface.coatDarkening = coatParams.w;
     surface.coatColor = coatColor.rgb;
     surface.filmWeight = coatColor.w;
     surface.filmThickness = filmParams.x;

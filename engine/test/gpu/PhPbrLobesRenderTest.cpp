@@ -354,6 +354,203 @@ TEST_F(PhPbrLobesRender, NeitherMakesLightNorLosesIt) {
   }
 }
 
+// The light on it is told by what is round it and by nothing else, however
+// rough the metal is and wherever it is seen.
+TEST_F(PhPbrLobesRender, WhiteMetalIsAsBrightAsWhatIsRoundIt) {
+  for (const float roughness : {0.2f, 0.4f, 0.6f, 0.8f, 1.0f}) {
+    SCOPED_TRACE(roughness);
+    auto material = metal(roughness, 0.0f);
+    material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    Stage stage(ball(), std::move(material));
+    stage.surround(0.8f, 64, 0.8f);
+    const Seen seen = stage.render();
+    if (!seen)
+      GTEST_SKIP() << "offscreen render unavailable";
+    const float around = seen(2, 2).g;
+    ASSERT_GT(around, 0.4f);
+    for (const int off : {0, 15, 30, 36})
+      EXPECT_NEAR(seen.side(off) / around, 1.0f, 0.03f) << "at " << off;
+  }
+}
+
+// Under a light that covers nearly all of the sky, whose light is as much
+// whatever sends it back: white metal and white dust.
+TEST_F(PhPbrLobesRender, WhiteThingsSendAllOfALampsLightBack) {
+  const auto look = [](std::shared_ptr<PhPbrMaterial3dResource> material) {
+    material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    Stage stage(sheet(), std::move(material));
+    const auto light = stage.lamp(Type::Rectangle, {0.0f, 8.0f, 0.0f});
+    light->setAreaWidth(400.0f);
+    light->setAreaHeight(400.0f);
+    // Shared out over all of its surface.
+    light->setIntensity(80000.0f);
+    return stage.render();
+  };
+  const auto matt = [](float roughness) {
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setSpecularWeight(0.0f);
+    material->setBaseDiffuseRoughness(roughness);
+    return material;
+  };
+  const Seen plain = look(matt(0.0f));
+  if (!plain)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const float light = plain(kMiddle, kMiddle).g;
+  ASSERT_GT(light, 0.05f);
+  ASSERT_LT(light, 0.95f);
+  for (const float roughness : {0.2f, 0.4f, 0.6f, 0.8f, 1.0f}) {
+    SCOPED_TRACE(roughness);
+    const Seen seen = look(metal(roughness, 0.0f));
+    for (const int off : {0, 40})
+      EXPECT_NEAR(seen.side(off) / light, 1.0f, 0.08f) << "at " << off;
+  }
+  // One light has one direction for what is matt: from there, not from all.
+  Stage stage(ball(), matt(1.0f));
+  stage.surround(0.8f, 64, 0.8f);
+  const Seen dusty = stage.render();
+  for (const int off : {0, 15, 30, 36})
+    EXPECT_NEAR(dusty.side(off) / dusty(2, 2).g, 1.0f, 0.03f) << "at " << off;
+}
+
+// A weight of nothing leaves nothing, at its edges neither; and in between it
+// is less there as well, but by less than head on.
+TEST_F(PhPbrLobesRender, AWeightFadesAHighlightToNothing) {
+  const auto look = [](float weight) {
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    material->setSpecularRoughness(0.2f);
+    material->setSpecularWeight(weight);
+    Stage stage(ball(), std::move(material));
+    stage.surround(0.9f, 64, 0.9f);
+    stage.lamp(Type::Directional, {10.0f, 1.0f, 0.0f})->setIntensity(3.0f);
+    return stage.render();
+  };
+  const Seen none = look(0.0f);
+  if (!none)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const Seen some = look(0.25f);
+  const Seen all = look(1.0f);
+  for (const int off : {0, 15, 30, 37})
+    EXPECT_LT(none.side(off), 0.002f) << "at " << off;
+  EXPECT_GT(all.side(37), 0.05f);
+  EXPECT_LT(some.side(0), all.side(0) * 0.5f);
+  EXPECT_LT(some.side(37), all.side(37) * 0.95f);
+  EXPECT_GT(some.side(37), all.side(37) * 0.5f);
+}
+
+// Of metal the colour is that of its edges, and the weight that of all of it.
+TEST_F(PhPbrLobesRender, AMetalHasAColourAtItsEdges) {
+  const auto look = [](const PhColor &edge, float weight, bool isLamp) {
+    auto material = metal(0.2f, 0.0f);
+    material->setSpecularColor(edge);
+    material->setSpecularWeight(weight);
+    Stage stage(ball(), std::move(material));
+    if (isLamp)
+      stage.lamp(Type::Directional, {10.0f, 1.0f, 0.0f})->setIntensity(0.005f);
+    else
+      stage.surround(0.8f, 64, 0.8f);
+    return stage.render();
+  };
+  const PhColor white(1.0f, 1.0f, 1.0f, 1.0f);
+  const PhColor red(1.0f, 0.3f, 0.3f, 1.0f);
+  const Seen plain = look(white, 1.0f, false);
+  if (!plain)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const Seen edged = look(red, 1.0f, false);
+  EXPECT_NEAR(edged.side(0), plain.side(0), 0.01f);
+  EXPECT_LT(edged.side(38), plain.side(38) * 0.85f);
+  EXPECT_NEAR(edged(kMiddle + 38, kMiddle).r, plain(kMiddle + 38, kMiddle).r,
+              0.01f);
+  EXPECT_NEAR(look(white, 0.5f, false).side(0), plain.side(0) * 0.5f, 0.01f);
+  // Light that comes past the edge and is hardly turned aside.
+  const auto brightest = [](const Seen &of) {
+    PhColor most(0.0f, 0.0f, 0.0f, 1.0f);
+    for (int x = kMiddle + 24; x < kSize; ++x)
+      if (of(x, kMiddle).r > most.r)
+        most = of(x, kMiddle);
+    return most;
+  };
+  const PhColor under = brightest(look(white, 1.0f, true));
+  const PhColor over = brightest(look(red, 1.0f, true));
+  ASSERT_GT(under.g, 0.02f);
+  EXPECT_NEAR(over.r, under.r, 0.01f);
+  EXPECT_LT(over.g, over.r);
+}
+
+// What is below a coat borders on the coat and not on air, and is seen through
+// how rough that is.
+TEST_F(PhPbrLobesRender, ACoatChangesWhatIsBelowIt) {
+  const auto look = [](std::shared_ptr<PhPbrMaterial3dResource> material) {
+    Stage stage(sheet(), std::move(material));
+    stage.surround(0.8f, 8, 0.1f);
+    stage.lamp(Type::Directional, {0.0f, 10.0f, 0.0f})->setIntensity(0.3f);
+    return stage.render();
+  };
+  // Without an index of its own it mirrors nothing, but it is rough.
+  const auto frosted = metal(0.2f, 0.0f);
+  frosted->setCoatWeight(1.0f);
+  frosted->setCoatIor(1.0f);
+  frosted->setCoatRoughness(0.4f);
+  const Seen below = look(frosted);
+  if (!below)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const float both =
+      std::pow(2.0f * std::pow(0.4f, 4.0f) + std::pow(0.2f, 4.0f), 0.25f);
+  expectSame(below, look(metal(both, 0.0f)), 0, kSize);
+  EXPECT_GT(std::abs(below.side(0) - look(metal(0.2f, 0.0f)).side(0)), 0.05f);
+
+  // Of the same index there is no boundary left, and one of glass's is one.
+  const auto dark = [](float ior, float weight) {
+    auto material = lacquer(0.3f);
+    material->setSpecularRoughness(0.3f);
+    material->setSpecularIor(ior);
+    material->setSpecularWeight(weight);
+    return material;
+  };
+  const Seen alone = look(dark(1.5f, 0.0f));
+  expectSame(look(dark(1.5f, 1.0f)), alone, 0, kSize);
+  EXPECT_GT(look(dark(2.5f, 1.0f)).side(0), alone.side(0) + 0.02f);
+}
+
+// Light that the coat throws back down is taken up once more below: by OpenPBR,
+// (1 - K) / (1 - color K) of it is left. What shines there has to get out, too.
+TEST_F(PhPbrLobesRender, ACoatDarkensWhatIsBelowIt) {
+  const auto look = [](const PhColor &base, float darkening, bool shines) {
+    auto material = lacquer(0.3f);
+    material->setBaseColor(base);
+    material->setCoatIor(1.6f);
+    material->setCoatDarkening(darkening);
+    material->setCoatColor(shines ? PhColor(0.5f, 1.0f, 1.0f, 1.0f)
+                                  : PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    if (shines) {
+      material->setEmissionColor(PhColor(0.6f, 0.6f, 0.6f, 1.0f));
+      material->setEmissionLuminance(1.0f);
+    }
+    Stage stage(sheet(), std::move(material));
+    stage.surround(shines ? 0.0f : 0.9f, 64, shines ? 0.0f : 0.9f);
+    return stage.render()(kMiddle, kMiddle);
+  };
+  const PhColor black(0.0f, 0.0f, 0.0f, 1.0f);
+  const PhColor base(0.8f, 0.5f, 0.2f, 1.0f);
+  const PhColor clear = look(base, 0.0f, false);
+  if (clear.g < 0.05f)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const PhColor coat = look(black, 0.0f, false);
+  const PhColor dark = look(base, 1.0f, false);
+  const float head = std::pow(0.6f / 2.6f, 2.0f);
+  const float back = 1.0f - (1.0f - head) / (1.6f * 1.6f);
+  const auto left = [&](float color) {
+    return (1.0f - back) / (1.0f - color * back);
+  };
+  EXPECT_NEAR((dark.r - coat.r) / (clear.r - coat.r), left(0.8f), 0.03f);
+  EXPECT_NEAR((dark.g - coat.g) / (clear.g - coat.g), left(0.5f), 0.03f);
+  EXPECT_NEAR((dark.b - coat.b) / (clear.b - coat.b), left(0.2f), 0.04f);
+
+  const PhColor lit = look(black, 0.0f, true);
+  EXPECT_NEAR(lit.g, 0.6f * (1.0f - head), 0.015f);
+  EXPECT_NEAR(lit.r, 0.3f * (1.0f - head), 0.015f);
+}
+
 // Seen most where the surface turns away; and what the fibres send does not
 // come from below them.
 TEST_F(PhPbrLobesRender, FibresShowAtTheEdges) {
@@ -565,7 +762,7 @@ TEST_F(PhPbrLobesRender, EachMapLiesAsItIsPlaced) {
              map <= static_cast<size_t>(last);
     };
     material->setFuzzWeight(
-        isOneOf(PhPbrMap::FuzzColor, PhPbrMap::FuzzRoughness) ? 0.9f : 0.0f);
+        isOneOf(PhPbrMap::FuzzColor, PhPbrMap::FuzzRoughness) ? 1.0f : 0.0f);
     material->setFuzzRoughness(0.9f);
     material->setCoatWeight(
         isOneOf(PhPbrMap::CoatWeight, PhPbrMap::CoatNormal) ? 1.0f : 0.0f);

@@ -407,6 +407,7 @@ TEST_F(PhUsdExport, AMaterialIsAllThatItWas) {
   material->setCoatWeight(1.0f);
   material->setCoatRoughness(0.2f);
   material->setCoatIor(1.7f);
+  material->setCoatDarkening(0.25f);
   material->setCoatColor({0.9f, 0.3f, 0.2f, 1.0f});
   material->setThinFilmWeight(0.65f);
   material->setThinFilmThickness(0.35f);
@@ -455,6 +456,7 @@ TEST_F(PhUsdExport, AMaterialIsAllThatItWas) {
   EXPECT_FLOAT_EQ(back.coatWeight, 1.0f);
   EXPECT_FLOAT_EQ(back.coatRoughness, 0.2f);
   EXPECT_FLOAT_EQ(back.coatIor, 1.7f);
+  EXPECT_FLOAT_EQ(back.coatDarkening, 0.25f);
   EXPECT_FLOAT_EQ(back.coatColor.g, 0.3f);
   EXPECT_FLOAT_EQ(back.thinFilmWeight, 0.65f);
   EXPECT_FLOAT_EQ(back.thinFilmThickness, 0.35f);

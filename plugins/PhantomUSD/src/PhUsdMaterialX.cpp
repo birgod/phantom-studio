@@ -106,6 +106,7 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     made.ior = number(shader, "specular_ior", 1.5f);
     coat("coat_weight", "coat_roughness", 0.0f, "geometry_coat_normal");
     made.coatIor = number(shader, "coat_ior", 1.6f);
+    made.coatDarkening = number(shader, "coat_darkening", 1.0f);
     made.coatColor = color(shader, "coat_color", white);
     made.filmWeight = number(shader, "thin_film_weight", 0.0f);
     made.filmThickness = number(shader, "thin_film_thickness", 0.5f);

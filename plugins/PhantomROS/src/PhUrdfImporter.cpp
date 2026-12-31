@@ -94,6 +94,7 @@ toMaterial(const Ph3dDecodeMaterial &src,
   material->setCoatWeight(src.coatWeight);
   material->setCoatRoughness(src.coatRoughness);
   material->setCoatIor(src.coatIor);
+  material->setCoatDarkening(src.coatDarkening);
   material->setEmissionColor(src.emissionColor);
   material->setEmissionLuminance(src.emissionLuminance);
   material->setGeometryOcclusion(src.geometryOcclusion);

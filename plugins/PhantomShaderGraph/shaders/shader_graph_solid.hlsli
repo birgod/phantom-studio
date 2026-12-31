@@ -425,6 +425,7 @@ float4 main(PhGraphInput input, out float depth : SV_Depth) : SV_Target
     surface.coatWeight = 0.0;
     surface.coatRoughness = 0.0;
     surface.coatIor = 1.6;
+    surface.coatDarkening = 0.0;
     surface.coatColor = (float3)1.0;
     surface.filmWeight = 0.0;
     surface.filmThickness = 0.0;

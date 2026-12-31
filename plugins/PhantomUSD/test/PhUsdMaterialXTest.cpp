@@ -108,6 +108,7 @@ TEST(PhUsdMaterialX, ReadsAnOpenPbrSurface) {
   EXPECT_FLOAT_EQ(material.coatWeight, 0.7f);
   EXPECT_FLOAT_EQ(material.coatRoughness, 0.2f);
   EXPECT_FLOAT_EQ(material.coatIor, 1.6f);
+  EXPECT_FLOAT_EQ(material.coatDarkening, 1.0f) << "the definition's own";
   EXPECT_FLOAT_EQ(material.fuzzWeight, 0.6f);
   EXPECT_FLOAT_EQ(material.fuzzColor.b, 0.25f);
   EXPECT_FLOAT_EQ(material.fuzzRoughness, 0.4f);
