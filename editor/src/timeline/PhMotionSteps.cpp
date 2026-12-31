@@ -2,6 +2,7 @@
 
 #include "timeline/PhKeyCuts.hpp"
 #include "timeline/PhTimelineOwner.hpp"
+#include <animation/PhAnimationValueAdapter.hpp>
 #include <animation/PhTimeline.hpp>
 #include <command/PhCommandGroup.hpp>
 #include <command/component/PhAddComponentCommand.hpp>
@@ -78,6 +79,20 @@ std::vector<Run> runsOf(const PhTimeline &timeline, int track,
   return runs;
 }
 
+// The track with what is keyed of it, or -1.
+int lookFor(const PhTimeline &timeline, PhObject *owner, PhObject &object,
+            const std::string &path) {
+  int track = -1;
+  if (PhTimelineOwner::isTimeline(owner)) {
+    track = PhTimelineOwner::trackOf(timeline, object, path);
+  } else {
+    // Looking for it makes one where there is none.
+    PhTimeline looked = timeline;
+    track = PhTimelineOwner::trackFor(looked, owner, object, path);
+  }
+  return track < std::ssize(timeline.tracks()) ? track : -1;
+}
+
 bool isUnderWay(const PhTimeline &timeline, int track, const std::string &path,
                 double time) {
   return std::ranges::any_of(runsOf(timeline, track, path), [&](const Run &r) {
@@ -121,6 +136,77 @@ std::optional<PhVariant> valueAt(const PhTimeline &timeline, int track,
     if (ended.path == path)
       return std::move(ended.value);
   return std::nullopt;
+}
+
+PhVariant valueOf(const PhTimeline &timeline, PhObject *owner, PhObject &object,
+                  const std::string &path, double time) {
+  const int track = lookFor(timeline, owner, object, path);
+  if (track >= 0)
+    if (auto value = valueAt(timeline, track, path, time))
+      return std::move(*value);
+  return object.getProperty(path);
+}
+
+bool isKeyed(const PhTimeline &timeline, PhObject *owner, PhObject &object,
+             const std::string &path) {
+  const int track = lookFor(timeline, owner, object, path);
+  return track >= 0 && timeline.tracks()[static_cast<size_t>(track)].keys(path);
+}
+
+bool put(PhTimeline &timeline, PhObject *owner, PhObject &object,
+         const Change &change, double time, PhKeyEdits::Keys &placed) {
+  const std::string &path = change.path;
+  const int track = PhTimelineOwner::trackFor(timeline, owner, object, path);
+  if (track < 0)
+    return false;
+  PhTimelineTrack &lane = timeline.track(static_cast<size_t>(track));
+  PhTimelineClip &clip = lane.clipToKeyAt(time);
+  const double scale = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
+  const double begin = std::max(0.0, clip.localTime(time));
+  const double end = begin + change.seconds * scale;
+  clip.reachTo(end);
+  PhAnimationTrack &property = clip.animation.track(path, change.typeName);
+  if (property.typeName() != change.typeName)
+    return false;
+  const PhAnimationValueAdapter *known =
+      PhAnimationAdapterRegistry::find(change.typeName);
+  const PhAnimationValueAdapter &adapter =
+      known ? *known : *PhAnimationAdapterRegistry::scalarFallback();
+  auto first = adapter.keysOf(change.from, begin, PhKeyInterp::Eased);
+  auto last = adapter.keysOf(change.to, end, PhKeyInterp::Auto);
+  property.ensureChannels(first.size());
+  const std::vector<PhAnimationChannel> was = property.channels();
+  for (size_t c = 0; c < first.size(); ++c) {
+    PhAnimationChannel &channel = property.channel(c);
+    std::vector<PhKeyframe> keys = channel.keys();
+    const auto leadsOn = [](const PhKeyframe &key) {
+      return key.interp == PhKeyInterp::Eased ||
+             key.interp == PhKeyInterp::Handles;
+    };
+    auto cut = PhKeyCuts::before(was[c], begin, [&](double at) {
+      return adapter.keysOf(adapter.numbersOf(adapter.sample(was, at)), at,
+                            PhKeyInterp::Handles)[c];
+    });
+    double until = end;
+    for (size_t i = 1; i < keys.size(); ++i)
+      if (leadsOn(keys[i - 1]) && keys[i - 1].time < begin - kKeyEpsilon &&
+          keys[i].time > begin + kKeyEpsilon)
+        until = std::max(until, keys[i].time);
+    std::erase_if(keys, [&](const PhKeyframe &key) {
+      return key.time < until + kKeyEpsilon;
+    });
+    keys.insert(keys.begin(), std::make_move_iterator(cut.keys.begin()),
+                std::make_move_iterator(cut.keys.end()));
+    channel.setKeys(std::move(keys));
+    first[c].inTangent = cut.inTangent;
+    first[c].ease.easing = change.easing;
+    channel.insertKey(first[c]);
+    channel.insertKey(last[c]);
+  }
+  const auto index = static_cast<int>(&clip - lane.clips.data());
+  placed.push_back({track, index, path, begin});
+  placed.push_back({track, index, path, end});
+  return true;
 }
 
 void nameTrack(PhTimeline &timeline, int track, PhObject &component,

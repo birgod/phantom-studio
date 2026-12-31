@@ -1,6 +1,5 @@
 #include "timeline/PhMorphMotions.hpp"
 
-#include "timeline/PhKeyCuts.hpp"
 #include "timeline/PhMorphPieces.hpp"
 #include "timeline/PhTimelineOwner.hpp"
 #include <animation/PhAnimationValueAdapter.hpp>
@@ -255,18 +254,7 @@ struct Morph {
     return at(time, object, path);
   }
   PhVariant at(double when, PhObject &object, const char *path) const {
-    int track = -1;
-    // Looking for it makes one where there is none.
-    std::optional<PhTimeline> looked;
-    if (PhTimelineOwner::isTimeline(owner))
-      track = PhTimelineOwner::trackOf(timeline, object, path);
-    else
-      track = PhTimelineOwner::trackFor(looked.emplace(timeline), owner, object,
-                                        path);
-    if (track >= 0 && track < std::ssize(timeline.tracks()))
-      if (auto value = PhMotionSteps::valueAt(timeline, track, path, when))
-        return std::move(*value);
-    return object.getProperty(path);
+    return PhMotionSteps::valueOf(timeline, owner, object, path, when);
   }
   Numbers now(PhObject &object, const char *path, const char *typeName) const {
     return adapterOf(typeName).numbersOf(now(object, path));
@@ -278,15 +266,7 @@ struct Morph {
                                            static_cast<float>(numbers[1]));
   }
   bool isKeyed(PhObject &object, const char *path) const {
-    const auto has = [&](const PhTimeline &in, int track) {
-      return track >= 0 && track < std::ssize(in.tracks()) &&
-             in.tracks()[static_cast<size_t>(track)].keys(path);
-    };
-    if (PhTimelineOwner::isTimeline(owner))
-      return has(timeline, PhTimelineOwner::trackOf(timeline, object, path));
-    PhTimeline looked = timeline;
-    const int track = PhTimelineOwner::trackFor(looked, owner, object, path);
-    return has(looked, track);
+    return PhMotionSteps::isKeyed(timeline, owner, object, path);
   }
 
   void set(PhObject &object, const char *path, PhVariant value) {
@@ -300,56 +280,13 @@ struct Morph {
     if (from.empty() || to.empty() ||
         (isSame(from, to) && !isKeyed(object, path)))
       return true;
-    const int track = PhTimelineOwner::trackFor(timeline, owner, object, path);
-    if (track < 0)
+    if (!PhMotionSteps::put(
+            timeline, owner, object,
+            {path, typeName, from, to, kSeconds, PhTweenEasing::EaseInOutCubic},
+            time, placed))
       return false;
-    PhTimelineTrack &lane = timeline.track(static_cast<size_t>(track));
-    PhTimelineClip &clip = lane.clipToKeyAt(time);
-    const double scale = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
-    const double begin = std::max(0.0, clip.localTime(time));
-    double end = begin + kSeconds * scale;
-    clip.reachTo(end);
-    PhAnimationTrack &property = clip.animation.track(path, typeName);
-    if (property.typeName() != typeName)
-      return false;
-    const PhAnimationValueAdapter &adapter = adapterOf(typeName);
-    auto first = adapter.keysOf(from, begin, PhKeyInterp::Eased);
-    auto last = adapter.keysOf(to, end, PhKeyInterp::Auto);
-    property.ensureChannels(first.size());
-    const std::vector<PhAnimationChannel> was = property.channels();
-    for (size_t c = 0; c < first.size(); ++c) {
-      PhAnimationChannel &channel = property.channel(c);
-      std::vector<PhKeyframe> keys = channel.keys();
-      const auto leadsOn = [](const PhKeyframe &key) {
-        return key.interp == PhKeyInterp::Eased ||
-               key.interp == PhKeyInterp::Handles;
-      };
-      // One that is under way goes no further than here.
-      auto cut = PhKeyCuts::before(was[c], begin, [&](double at) {
-        return adapter.keysOf(adapter.numbersOf(adapter.sample(was, at)), at,
-                              PhKeyInterp::Handles)[c];
-      });
-      double until = end;
-      for (size_t i = 1; i < keys.size(); ++i)
-        if (leadsOn(keys[i - 1]) && keys[i - 1].time < begin - kKeyEpsilon &&
-            keys[i].time > begin + kKeyEpsilon)
-          until = std::max(until, keys[i].time);
-      std::erase_if(keys, [&](const PhKeyframe &key) {
-        return key.time < until + kKeyEpsilon;
-      });
-      keys.insert(keys.begin(), std::make_move_iterator(cut.keys.begin()),
-                  std::make_move_iterator(cut.keys.end()));
-      channel.setKeys(std::move(keys));
-      first[c].inTangent = cut.inTangent;
-      first[c].ease.easing = PhTweenEasing::EaseInOutCubic;
-      channel.insertKey(first[c]);
-      channel.insertKey(last[c]);
-    }
-    const auto index = static_cast<int>(&clip - lane.clips.data());
-    placed.push_back({track, index, path, begin});
-    placed.push_back({track, index, path, end});
     if (!isOnlyShown)
-      set(object, path, adapter.compose(from));
+      set(object, path, adapterOf(typeName).compose(from));
     return true;
   }
 
@@ -385,10 +322,15 @@ struct Morph {
             numbersOf(to));
       key(shape, "gradientAspect", "float",
           now(shape, "gradientAspect", "float"), {like.gradientAspect()});
+      // What flows goes on.
+      if (!isKeyed(shape, "gradientOffset"))
+        key(shape, "gradientOffset", "float",
+            now(shape, "gradientOffset", "float"), {like.gradientOffset()});
     };
     const auto takeEnds = [&] {
-      for (const char *path : {"gradientStart", "gradientEnd", "gradientFocus",
-                               "gradientAspect", "gradientSpread"})
+      for (const char *path :
+           {"gradientStart", "gradientEnd", "gradientFocus", "gradientAspect",
+            "gradientSpread", "gradientOffset"})
         set(shape, path, like.getProperty(path));
     };
     const Numbers color = now(shape, "fillColor", "Color");

@@ -6,6 +6,7 @@
 #include "property/PhReflectedProperties.hpp"
 #include "timeline/PhAutoKey.hpp"
 #include "timeline/PhClipTimeline.hpp"
+#include "timeline/PhGradientMotions.hpp"
 #include "timeline/PhKeyables.hpp"
 #include "timeline/PhMorphMotions.hpp"
 #include "timeline/PhMotionLayersDialog.hpp"
@@ -60,6 +61,7 @@
 #include <QCursor>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QLinearGradient>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
@@ -798,6 +800,24 @@ QIcon easingIcon(PhTweenEasing easing, const QPalette &palette) {
   painter.setRenderHint(QPainter::Antialiasing);
   painter.setPen(QPen(palette.color(QPalette::Text), 1.5));
   painter.drawPolyline(curve);
+  return QIcon(pixmap);
+}
+
+QIcon gradientIcon(const PhGradient &gradient) {
+  constexpr int kSide = 16, kSharp = 2;
+  QPixmap pixmap(kSide * kSharp, kSide * kSharp);
+  pixmap.setDevicePixelRatio(kSharp);
+  pixmap.fill(Qt::transparent);
+  QLinearGradient colors(1.0, 0.0, kSide - 1.0, 0.0);
+  for (const PhGradientStop &stop : gradient.stops())
+    colors.setColorAt(
+        stop.position,
+        QColor::fromRgbF(stop.color.r, stop.color.g, stop.color.b));
+  QPainter painter(&pixmap);
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setPen(Qt::NoPen);
+  painter.setBrush(colors);
+  painter.drawRoundedRect(QRectF(1.0, 2.0, kSide - 2.0, kSide - 4.0), 3.0, 3.0);
   return QIcon(pixmap);
 }
 
@@ -2239,6 +2259,23 @@ void PhTimelineModel::putShine(const QStringList &objectIds) {
   });
 }
 
+void PhTimelineModel::putColorFlow(bool back, const QStringList &objectIds) {
+  putPlaced(objectIds, [back](PhScene &scene, PhObject *owner, const auto &ids,
+                              double time, const std::string &name) {
+    return PhGradientMotions::flowing(scene, owner, ids, back, time, name);
+  });
+}
+
+void PhTimelineModel::putColorChange(const QString &scheme,
+                                     const QStringList &objectIds) {
+  if (const auto *found = PhGradientMotions::find(scheme.toStdString()))
+    putPlaced(objectIds, [found](PhScene &scene, PhObject *owner,
+                                 const auto &ids, double time,
+                                 const std::string &name) {
+      return PhGradientMotions::changed(scene, owner, ids, *found, time, name);
+    });
+}
+
 void PhTimelineModel::setLoop(bool loop) {
   auto rt = runtime();
   if (!rt || !_cs)
@@ -2727,6 +2764,7 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
   bool hasText = false;
   bool hasShapes = false;
   bool hasLayers = false;
+  bool hasColors = false;
   if (auto rt = runtime(); rt && !objectIds.isEmpty() && !_snapshot.readOnly)
     rt->runTaskSync([&](PhScene &scene) {
       PhObject *owner = findOwner(scene, _selected);
@@ -2759,8 +2797,13 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
         PhObject *obj = scene.findObjectById(id.toStdString());
         return obj && PhWipeMotions::layerOf(*obj);
       });
+      hasColors = std::ranges::any_of(objectIds, [&](const QString &id) {
+        PhObject *obj = scene.findObjectById(id.toStdString());
+        return obj && PhGradientMotions::takes(*obj);
+      });
     });
-  if (taken.empty() && put.empty() && !hasText && !hasShapes && !hasLayers) {
+  if (taken.empty() && put.empty() && !hasText && !hasShapes && !hasLayers &&
+      !hasColors) {
     menu.addAction(names.isEmpty()
                        ? tr("Select what is to move")
                        : tr("%1 cannot be moved").arg(names.join(", ")))
@@ -2824,7 +2867,24 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
   }
   if (hasShapes)
     addShapeMotionActions(menu, objectIds);
+  if (hasColors)
+    addColorMotionActions(menu, objectIds);
   addMorphActions(menu, objectIds);
+}
+
+void PhTimelineModel::addColorMotionActions(QMenu &menu,
+                                            const QStringList &objectIds) {
+  QMenu *sub = menu.addMenu(tr("Colors"));
+  for (const bool back : {false, true})
+    sub->addAction(back ? tr("Flow Back") : tr("Flow"), this,
+                   [this, objectIds, back] { putColorFlow(back, objectIds); });
+  sub->addSeparator();
+  for (const auto &scheme : PhGradientMotions::schemes())
+    sub->addAction(gradientIcon(scheme.gradient),
+                   tr("To %1").arg(tr(scheme.name)), this,
+                   [this, objectIds, id = QString(scheme.id)] {
+                     putColorChange(id, objectIds);
+                   });
 }
 
 void PhTimelineModel::addMorphActions(QMenu &menu,

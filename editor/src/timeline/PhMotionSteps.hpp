@@ -48,6 +48,29 @@ std::optional<PhVariant> valueAt(const PhTimeline &timeline, int track,
 void nameTrack(PhTimeline &timeline, int track, PhObject &component,
                const std::string &motion, std::span<const char *const> names);
 
+// ── From one value to another ────────────────────────────────────────────────
+
+// How a property of something that `owner` animates is at a time: by its keys,
+// or by itself where it has none.
+PhVariant valueOf(const PhTimeline &timeline, PhObject *owner, PhObject &object,
+                  const std::string &path, double time);
+bool isKeyed(const PhTimeline &timeline, PhObject *owner, PhObject &object,
+             const std::string &path);
+
+struct Change {
+  std::string path;
+  std::string typeName;
+  // As the type's adapter has them.
+  std::vector<double> from, to;
+  double seconds = 1.0;
+  PhTweenEasing easing = PhTweenEasing::EaseInOutCubic;
+};
+// Two keys, the first at `time`. What is under way goes on until there and no
+// further, and what was to be before the second is gone. False where the owner
+// cannot reach it, or where it is keyed as something else.
+bool put(PhTimeline &timeline, PhObject *owner, PhObject &object,
+         const Change &change, double time, PhKeyEdits::Keys &placed);
+
 // ── What moves by one number ─────────────────────────────────────────────────
 
 // The tracks of a timeline with the keys of the components that bring one thing

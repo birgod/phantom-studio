@@ -327,6 +327,11 @@ public:
   Q_INVOKABLE void putMorph(const QString &into, const QStringList &objectIds);
   // Has a band of light go over layers (PhShineMotions).
   Q_INVOKABLE void putShine(const QStringList &objectIds);
+  // Has the colours of texts and shapes flow along their gradients, or turn
+  // into a scheme (PhGradientMotions).
+  Q_INVOKABLE void putColorFlow(bool back, const QStringList &objectIds);
+  Q_INVOKABLE void putColorChange(const QString &scheme,
+                                  const QStringList &objectIds);
   // What that is offered for: several objects that are selected, without the
   // one the timeline is on; else what `track` animates; else the one selected.
   Q_INVOKABLE QStringList motionTargets(int track) const;
@@ -471,6 +476,7 @@ private:
   void addMorphActions(QMenu &menu, const QStringList &objectIds);
   void addCountUpActions(QMenu &menu, const QStringList &objectIds);
   void addShapeMotionActions(QMenu &menu, const QStringList &objectIds);
+  void addColorMotionActions(QMenu &menu, const QStringList &objectIds);
   // Puts what `make` makes of the objects, at the time of the playhead, as the
   // step of that name.
   void putPlaced(const QStringList &objectIds,
