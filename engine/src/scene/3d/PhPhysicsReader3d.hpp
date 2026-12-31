@@ -3,6 +3,7 @@
 #include "core/PhRef.hpp"
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
+#include "physics/PhCollisionShapeSize.hpp"
 #include "physics/PhPhysicsTypes.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/PhSerialPlaces.hpp"
@@ -65,13 +66,21 @@ private:
     PhMatrix4f world;
     uint64_t authored = 0; // PhRigidBodyComponent3d::authoredRevision
     uint32_t forces = 0;   // the mask of them
+    // How many times as large what is in its frame is, which itself has no
+    // scale; what the nodes say of that, all together; and how often that was
+    // another.
+    PhVector3f scale{1.0f, 1.0f, 1.0f};
+    PhVector3f said{1.0f, 1.0f, 1.0f};
+    uint64_t scaled = 0;
+    // Its colliders are among these, before the last.
+    uint32_t collider = 0, lastCollider = 0;
   };
   struct ColliderAt {
     PhColliderComponent3d *collider = nullptr;
     PhNode3d *node = nullptr;
-    PhRigidBodyComponent3d *body = nullptr;
-    PhNode3d *bodyNode = nullptr;
+    int body = -1;         // in _bodies
     uint64_t place = 0;    // what its transform was worked out of
+    PhTransformf local;    // that, in its body's frame; as scale, its size
     uint64_t shape = 0;    // PhObject::serial
     uint64_t material = 0; // the same
     // Which of the shapes and materials it is the one to tell of.
@@ -80,6 +89,11 @@ private:
   };
   struct ShapeAt {
     PhCollisionShapeResource *shape = nullptr; // held by who tells of it
+    PhVector3f size{1.0f, 1.0f, 1.0f};         // times its own
+    uint64_t serial = 0;                       // PhObject::serial
+    PhCollisionShapeSize sized;
+    int another = -1;   // of _shapes: the same one in another size
+    uint32_t users = 0; // of _colliders
     // A mesh or a ground may become another without a word of the shape.
     bool isSilent = false;
   };
@@ -122,8 +136,7 @@ private:
   struct SensorAt {
     PhTactileSensorComponent3d *sensor = nullptr;
     PhNode3d *node = nullptr;
-    PhRigidBodyComponent3d *body = nullptr;
-    PhNode3d *bodyNode = nullptr;
+    int body = -1; // in _bodies
   };
   struct SoftAt {
     PhDeformableComponent3d *soft = nullptr;
@@ -140,8 +153,12 @@ private:
 
   bool isOther(const PhScene3d &scene);
   void find(const PhScene3d &scene);
-  void findUnder(PhNode3d &node, PhRigidBodyComponent3d *body,
-                 PhNode3d *bodyNode, const PhPhysicsWorldComponent3d *world);
+  void findUnder(PhNode3d &node, int body,
+                 const PhPhysicsWorldComponent3d *world);
+  static bool takeScale(BodyAt &at);
+  void takeScales();
+  bool takePlace(ColliderAt &at) const;
+  bool takeSize(const ColliderAt &at);
   bool tell(const PhScene3d &scene, bool isNew);
   void tellWorld(const PhScene3d &scene, Told &told);
   void takeChanges(Told &told);

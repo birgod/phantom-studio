@@ -9,6 +9,7 @@
 #include "core/PhRef.hpp"
 #include "math/PhTransform.hpp"
 #include "os/PhFile.hpp"
+#include "physics/PhCollisionShapeSize.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
@@ -187,6 +188,41 @@ void addDrive(PhNode3d &node, const std::shared_ptr<PhJointComponent3d> &joint,
   node.addComponent(std::move(actuator));
 }
 
+// What puts a collider where the file says, as large as it says: in the frame
+// of its node, whose scale that leaves out and the scene does not.
+PhTransformf colliderAt(const PhNode3d &node,
+                        const Ph3dDecodePhysics::Collider &source) {
+  PhTransformf at;
+  at.setPosition(source.position);
+  at.setRotation(source.rotation);
+  const PhMatrix4f world = node.worldMatrix();
+  PhQuaternionf turned = PhQuaternionf::Identity();
+  for (const PhNode3d *n = &node; n; n = n->parent())
+    turned = n->transform().rotation() * turned;
+  PhTransformf frame = phPhysicsPlace(world, turned);
+  if (frame.scale() == PhVector3f(1.0f, 1.0f, 1.0f))
+    return at;
+  frame.setScale({1.0f, 1.0f, 1.0f});
+  const Eigen::Matrix4f back = world.toEigen().inverse();
+  if (!back.allFinite())
+    return at;
+  PhTransformf own = phPhysicsPlace(
+      PhMatrix4f(Eigen::Matrix4f(back * frame.toMatrix().toEigen() *
+                                 at.toMatrix().toEigen())),
+      source.rotation);
+  // Askew, it would not be quite that.
+  const Eigen::Vector3f large = (world.toEigen().topLeftCorner<3, 3>() *
+                                 own.rotation().toEigen().toRotationMatrix())
+                                    .colwise()
+                                    .norm()
+                                    .transpose();
+  PhVector3f scale = own.scale();
+  for (int axis = 0; axis < 3; ++axis)
+    scale(axis) = std::copysign(1.0f / large(axis), scale(axis));
+  own.setScale(scale);
+  return own;
+}
+
 // What the file says of how its nodes move and meet, as components on them.
 void addContainerPhysics(const PhSceneContainer3dResource &container,
                          const MadeNodes &made, PhNode3d &root) {
@@ -243,10 +279,7 @@ void addContainerPhysics(const PhSceneContainer3dResource &container,
     collider->setShape(PhRef<PhCollisionShapeResource>(std::move(shape)));
     collider->setMaterial(PhRef<PhPhysicsMaterialResource>(
         container.collisionSurface(source.surface)));
-    PhTransformf at;
-    at.setPosition(source.position);
-    at.setRotation(source.rotation);
-    collider->setLocalTransform(at);
+    collider->setLocalTransform(colliderAt(*node, source));
     collider->setLayer(source.layer);
     collider->setMask(source.mask);
     node->addComponent(std::move(collider));

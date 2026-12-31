@@ -390,7 +390,7 @@ struct Ph3dDecodePhysics {
     float density = 1.0f;
     std::string key;
   };
-  // Its shape is as large as it says: a backend has no scale for one.
+  // Its shape is as large as it says, whatever the scale of its node.
   struct Collider {
     int node = -1;
     int shape = -1;

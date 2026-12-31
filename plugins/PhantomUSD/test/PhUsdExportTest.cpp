@@ -1042,14 +1042,22 @@ TEST_F(PhUsdExport, ABodyOnAScaledNodeIsWhereItWas) {
   expectNear(falls->inertiaDiagonal, {1, 2, 3}, 1e-4f);
   ASSERT_EQ(result.physics.colliders.size(), 2u);
   for (const auto &collider : result.physics.colliders) {
+    // Along its own axes, as large as the node makes it.
+    const Eigen::Matrix3f large =
+        Eigen::Vector3f(2.0f, 0.5f, 4.0f).asDiagonal() *
+        Eigen::AngleAxisf(0.7f, Eigen::Vector3f(1, 1, 0).normalized())
+            .toRotationMatrix();
     expectNear(result.physics.shapes[collider.shape].halfExtents,
-               {0.5f, 1.0f, 1.5f}, 1e-4f);
+               PhVector3f(Eigen::Vector3f(
+                   large.colwise().norm().transpose().cwiseProduct(
+                       Eigen::Vector3f(0.5f, 1.0f, 1.5f)))),
+               1e-3f);
     // The nodes of both are at the origin; what is not in the collider is in
     // that of a node of its own.
     const Ph3dDecodeNode &node = result.nodes[collider.node];
     expectNear(
         PhVector3f(node.position.toEigen() + collider.position.toEigen()),
-        {1, 2, 3}, 1e-4f);
+        {2, 1, 12}, 1e-4f);
   }
 }
 
@@ -1109,7 +1117,7 @@ Simulated simulatedOf(std::unique_ptr<PhNode3d> model) {
     Simulated::Box &box = out.boxes[nameOf(collider.bodyId)];
     box.motion = body->motion;
     box.mass = body->mass;
-    // No backend heeds the scale.
+    // A backend is told of no scale: it is in the shape.
     box.half = (poseOf(body->worldTransform) * poseOf(collider.localTransform))
                    .matrix();
     box.half.topLeftCorner<3, 3>() *= shape->halfExtents.toEigen().asDiagonal();
@@ -1151,7 +1159,7 @@ TEST_F(PhUsdExport, AnArmOfLinksIsTheSameToABackend) {
     node->transform().setPosition({0.1f, 0.4f, -0.2f});
     node->transform().setRotation(PhQuaternionf(Eigen::Quaternionf(
         Eigen::AngleAxisf(0.3f, Eigen::Vector3f(3, 1, 2).normalized()))));
-    // Unlike along each axis on the last, which its colliders do not see.
+    // Unlike along each axis on the last.
     if (name == "Grip")
       node->transform().setScale({0.5f, 3.0f, 1.5f});
     auto body = std::make_shared<PhRigidBodyComponent3d>();

@@ -687,7 +687,8 @@ TEST_F(PhMeshMeetingTest, TheMeshShapesOfASceneAreMet) {
   shape->setShapeType(PhCollisionShapeType::TriangleMesh);
   auto collider = std::make_shared<PhColliderComponent3d>();
   collider->setShape(PhRef<PhCollisionShapeResource>(shape));
-  stage.add("Ring", {0.0f, 2.0f, 0.0f})->addComponent(collider);
+  auto *ring = stage.add("Ring", {0.0f, 2.0f, 0.0f});
+  ring->addComponent(collider);
   while (!shape->distanceField())
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   EXPECT_NEAR(stage.after(3.0).y(), 3.0f, 1e-3f);
@@ -695,6 +696,12 @@ TEST_F(PhMeshMeetingTest, TheMeshShapesOfASceneAreMet) {
   shape->setShapeType(PhCollisionShapeType::ConvexHull);
   const V at = stage.settled(3.0, [](const V &p) { return p.y() < 2.5f; });
   EXPECT_NEAR(at.y(), 2.0f - 0.15f - 0.1f, 0.01f);
+  // As large as its node makes it, any way.
+  ring->transform().setScale({1.0f, 4.0f, 1.5f});
+  const V low = stage.settled(3.0, [](const V &p) { return p.y() < 1.5f; });
+  EXPECT_NEAR(low.y(), 2.0f - 0.6f - 0.1f, 0.02f);
+  ring->transform().setScale({1.0f, 1.0f, 1.0f});
+  EXPECT_NEAR(stage.after(3.0).y(), 2.0f - 0.15f - 0.1f, 0.01f);
 }
 
 TEST_F(PhMeshMeetingTest, ASurfaceInASceneIsItsTargetsMesh) {

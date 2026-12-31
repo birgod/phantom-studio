@@ -69,4 +69,11 @@ public:
   // And a height field by, of its picture as it is now. Null for the other
   // shapes, and for a picture the processor cannot read.
   std::shared_ptr<const PhHeightField> heightField() const;
+  // The distance field of a mesh `size` times as large. `held` is the caller's,
+  // to begin with nothing, and keeps it from one time to the next: all who ask
+  // for a size have the same one.
+  struct SizedField;
+  std::shared_ptr<const PhDistanceField>
+  distanceField(const PhVector3f &size,
+                std::shared_ptr<SizedField> &held) const;
 };

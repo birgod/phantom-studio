@@ -6,8 +6,10 @@
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <string>
 #include <tuple>
 #include <unordered_map>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -490,9 +492,126 @@ TEST(PhantomJoltWorldTest, BuildsConvexHullFromMeshGeometry) {
   EXPECT_LT(wb.bodies[0].worldTransform.position().y(), 2.0f);
 }
 
+// A body that grows has another shape from then on, and nothing else is built
+// anew for it: the snapshot says where all of them started, and whatever was
+// would be back there.
+TEST(PhantomJoltWorldTest, ABodyThatGrowsLeavesTheOthersAsTheyAre) {
+  PhPhysicsSceneSnapshot snapshot = makeFallingBoxSnapshot();
+  addGround(snapshot);
+  PhPhysicsColliderDesc collider = snapshot.colliders[0];
+  collider.colliderId = "other-collider";
+  collider.nodeId = "other-node";
+  collider.bodyId = "other";
+  collider.shapeId = "other-box";
+  snapshot.colliders.push_back(collider);
+  PhCollisionShapeDesc shape = snapshot.shapes[0];
+  shape.shapeId = "other-box";
+  snapshot.shapes.push_back(shape);
+  PhPhysicsBodyDesc other = snapshot.bodies[0];
+  other.bodyId = "other";
+  other.nodeId = "other-node";
+  other.worldTransform.setPosition({20.0f, 60.0f, 0.0f});
+  other.angularVelocity = {0.5f, 0.0f, 0.2f};
+  snapshot.bodies.push_back(other);
+
+  PhJoltProvider provider;
+  const auto run = [&](bool grows) {
+    PhPhysicsSceneSnapshot told = snapshot;
+    auto world = provider.createWorld(told.world);
+    world->rebuild(told);
+    std::vector<float> heights;
+    for (int i = 0; i < 180; ++i) {
+      if (grows && i >= 60 && i < 120) {
+        const float half = 0.5f + 0.5f * static_cast<float>(i - 59) / 60.0f;
+        told.shapes[0].halfExtents = {half, half, half};
+        told.shapes[0].shapeId = "box@" + std::to_string(half);
+        told.colliders[0].shapeId = told.shapes[0].shapeId;
+        world->syncFromScene(told);
+      }
+      world->step(1.0 / 60.0);
+      PhPhysicsWriteBack back;
+      world->writeBack(back);
+      if (i == 59 || i == 179)
+        heights.push_back(
+            findBody(back, "body")->worldTransform.position().y());
+      heights.push_back(findBody(back, "other")->worldTransform.position().y());
+    }
+    return heights;
+  };
+  const std::vector<float> still = run(false);
+  const std::vector<float> grown = run(true);
+  ASSERT_EQ(still.size(), grown.size());
+  EXPECT_NEAR(grown[59], 0.5f, 0.02f);
+  EXPECT_NEAR(still[still.size() - 2], 0.5f, 0.02f);
+  EXPECT_NEAR(grown[grown.size() - 2], 1.0f, 0.02f);
+  for (size_t i = 0; i < still.size(); ++i)
+    if (i != still.size() - 2)
+      ASSERT_NEAR(still[i], grown[i], 1e-3f) << i;
+}
+
+// It falls and turns as one that was that large from the beginning.
+TEST(PhantomJoltWorldTest, AnotherShapeIsAsHeavyToTurn) {
+  PhPhysicsSceneSnapshot small = makeFallingBoxSnapshot();
+  addGround(small);
+  small.bodies[0].worldTransform.setRotation(
+      PhQuaternionf(PhVector3f(0.6f, 0.0f, 0.8f), 0.5f));
+  PhPhysicsSceneSnapshot large = small;
+  large.shapes[0].halfExtents = {0.4f, 1.0f, 0.2f};
+  PhJoltProvider provider;
+  auto changed = provider.createWorld(small.world);
+  changed->rebuild(small);
+  changed->syncFromScene(large);
+  auto made = provider.createWorld(large.world);
+  made->rebuild(large);
+  for (int i = 0; i < 60; ++i) {
+    changed->step(1.0 / 60.0);
+    made->step(1.0 / 60.0);
+  }
+  PhPhysicsWriteBack one, two;
+  changed->writeBack(one);
+  made->writeBack(two);
+  const PhTransformf &a = findBody(one, "body")->worldTransform;
+  const PhTransformf &b = findBody(two, "body")->worldTransform;
+  EXPECT_LT((a.position() - b.position()).norm(), 1e-3f);
+  EXPECT_GT(std::abs(a.rotation().toEigen().dot(b.rotation().toEigen())),
+            0.99999f);
+  // It has turned over by then: a wrong inertia would show.
+  EXPECT_LT(std::abs(a.rotation().toEigen().dot(
+                small.bodies[0].worldTransform.rotation().toEigen())),
+            0.999f);
+}
+
+// A joint holds a body by where it was built: that world is built anew.
+TEST(PhantomJoltWorldTest, ABodyOnAJointGrowsWithIt) {
+  PhPhysicsSceneSnapshot snapshot = makeFallingBoxSnapshot();
+  addGround(snapshot);
+  PhPhysicsJointDesc joint;
+  joint.jointId = "joint";
+  joint.bodyId = "body";
+  joint.connectedBodyId = "ground-body";
+  joint.type = PhPhysicsJointType::Fixed;
+  joint.anchor = {0.0f, 0.0f, 0.0f};
+  snapshot.joints.push_back(joint);
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int round = 0; round < 2; ++round) {
+    for (int i = 0; i < 30; ++i)
+      world->step(1.0 / 60.0);
+    PhPhysicsWriteBack back;
+    world->writeBack(back);
+    EXPECT_NEAR(findBody(back, "body")->worldTransform.position().y(), 2.0f,
+                0.02f)
+        << round;
+    snapshot.shapes[0].halfExtents = {0.5f, 1.0f, 0.5f};
+    world->syncFromScene(snapshot);
+  }
+}
+
 // A ground plane has to be flat. Phantom states a plane's surface normal as
 // local +Y; reading it as anything else stands the ground on its edge and
 // everything falls straight past it -- which is exactly what happened before
+
 // the importer applied its basis change to colliders as well as visuals.
 TEST(PhantomJoltWorldTest, BodyLandsOnAGroundPlane) {
   PhPhysicsSceneSnapshot snapshot = makeFallingBoxSnapshot();

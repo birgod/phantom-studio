@@ -10,6 +10,8 @@
 
 class PhCollisionShapeResource;
 class PhPhysicsMaterialResource;
+struct PhDistanceField;
+struct PhHeightField;
 
 class PH_API PhColliderComponent3d : public PhComponent3d {
 private:
@@ -32,6 +34,15 @@ public:
   PhTransformf localTransform() const;
   void setLocalTransform(const PhTransformf &transform);
 
+  // Where the shape is in the world and how it is turned, and as its scale how
+  // many times as large it is there: its node's and its own (phPhysicsPlace).
+  PhTransformf place() const;
+  // Of the shape that much larger, what particles and smoke meet it by; null
+  // for another kind of shape, and for a mesh until it is worked out.
+  std::shared_ptr<const PhDistanceField>
+  distanceField(const PhVector3f &size) const;
+  std::shared_ptr<const PhHeightField>
+  heightField(const PhVector3f &size) const;
   bool isTrigger() const;
   void setTrigger(bool trigger);
 

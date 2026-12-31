@@ -1,7 +1,9 @@
 #include <PhEngine.hpp>
+#include <core/PhMesh3d.hpp>
 #include <core/PhObjectChanges.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhRef.hpp>
+#include <render/PhHeightField.hpp>
 #include <resource/3d/PhCollisionShapeResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPhysicsMaterialResource.hpp>
@@ -20,6 +22,7 @@
 #include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
 #include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
 
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <random>
@@ -49,7 +52,15 @@ protected:
   size_t random(size_t below) { return numbers() % below; }
   float somewhere() { return static_cast<float>(random(400)) * 0.1f - 20.0f; }
   PhVector3f anywhere() { return {somewhere(), somewhere(), somewhere()}; }
-
+  PhVector3f anySize() {
+    if (!random(3))
+      return {1.0f, 1.0f, 1.0f};
+    const float sizes[] = {-1.0f, 0.5f, 1.0f, 2.0f};
+    if (random(2))
+      return {sizes[1 + random(3)], sizes[1 + random(3)], sizes[random(4)]};
+    const float size = sizes[1 + random(3)];
+    return {size, size, size};
+  }
   void SetUp() override {
     for (int i = 0; i < 4; ++i) {
       auto shape = std::make_shared<PhCollisionShapeResource>();
@@ -135,7 +146,7 @@ protected:
     auto *body = any<PhRigidBodyComponent3d>();
     auto *collider = any<PhColliderComponent3d>();
     auto *soft = any<PhDeformableComponent3d>();
-    switch (random(33)) {
+    switch (random(35)) {
     case 0:
       put();
       break;
@@ -283,6 +294,14 @@ protected:
         soft->applyWorldVertices(
             {anywhere(), anywhere(), anywhere(), anywhere()});
       break;
+    case 33:
+      node->transform().setScale(PhVector3f::Ones() * anySize().x());
+      break;
+    case 34:
+      if (collider)
+        collider->setLocalTransform(
+            PhTransformf(anywhere(), PhQuaternionf::Identity(), anySize()));
+      break;
     case 27: // more than anyone keeps
       for (size_t i = 0; i <= PhObjectChanges::kKept; ++i)
         PhObjectChanges::add(0);
@@ -304,8 +323,25 @@ protected:
         << kept.bodies.size() << " / " << anew.bodies.size();
     EXPECT_TRUE(kept.colliders == anew.colliders)
         << kept.colliders.size() << " / " << anew.colliders.size();
-    EXPECT_TRUE(kept.shapes == anew.shapes)
-        << kept.shapes.size() << " / " << anew.shapes.size();
+    ASSERT_EQ(kept.shapes.size(), anew.shapes.size());
+    for (size_t i = 0; i < kept.shapes.size(); ++i) {
+      // Of one of another size, each has made its own.
+      PhCollisionShapeDesc one = kept.shapes[i];
+      const PhCollisionShapeDesc &other = anew.shapes[i];
+      ASSERT_EQ(one.mesh != nullptr, other.mesh != nullptr);
+      if (one.mesh && one.shapeId.find('@') != std::string::npos) {
+        EXPECT_EQ(one.mesh->localBounds().min, other.mesh->localBounds().min);
+        EXPECT_EQ(one.mesh->localBounds().max, other.mesh->localBounds().max);
+        one.mesh = other.mesh;
+      }
+      ASSERT_EQ(one.heights != nullptr, other.heights != nullptr);
+      if (one.heights && one.shapeId.find('@') != std::string::npos) {
+        EXPECT_EQ(one.heights->half, other.heights->half);
+        EXPECT_EQ(one.heights->values, other.heights->values);
+        one.heights = other.heights;
+      }
+      EXPECT_TRUE(one == other) << one.shapeId << " / " << other.shapeId;
+    }
     EXPECT_TRUE(kept.materials == anew.materials);
     EXPECT_TRUE(kept.joints == anew.joints);
     EXPECT_TRUE(kept.actuators == anew.actuators);
@@ -461,6 +497,216 @@ TEST_F(PhPhysicsReaderTest, WhatIsInSettingsIsAnotherStructure) {
     node->transform().setPosition(anywhere());
     EXPECT_FALSE(isOther());
   }
+}
+
+namespace {
+
+// A node with a body and a collider, alone in a scene.
+struct Sized {
+  PhScene3d scene;
+  PhNode3d *above = scene.createNode("Above");
+  PhNode3d *node = above->createChild("Node");
+  std::shared_ptr<PhRigidBodyComponent3d> body =
+      std::make_shared<PhRigidBodyComponent3d>();
+  std::shared_ptr<PhColliderComponent3d> collider =
+      std::make_shared<PhColliderComponent3d>();
+  std::shared_ptr<PhCollisionShapeResource> shape =
+      std::make_shared<PhCollisionShapeResource>();
+  std::shared_ptr<PhPhysicsWorldComponent3d> world =
+      std::make_shared<PhPhysicsWorldComponent3d>();
+  PhPhysicsReader3d reader;
+
+  Sized() {
+    scene.createNode("World")->addComponent(world);
+    collider->setShape(PhRef<PhCollisionShapeResource>(shape));
+    node->addComponent(body);
+    node->addComponent(collider);
+  }
+  const PhPhysicsSceneSnapshot &told() { return *reader.read(scene, *world); }
+};
+
+void expectNear(const PhVector3f &got, const PhVector3f &wanted) {
+  EXPECT_LT((got - wanted).norm(), 1e-3f)
+      << got.x() << " " << got.y() << " " << got.z();
+}
+
+PhQuaternionf turn(float degrees, const PhVector3f &axis) {
+  return PhQuaternionf(axis, degrees * 3.14159265f / 180.0f);
+}
+
+} // namespace
+
+// No backend has a scale: what the nodes make of a shape is in its measures.
+TEST_F(PhPhysicsReaderTest, AShapeIsAsLargeAsItsNodeMakesIt) {
+  Sized it;
+  it.shape->setHalfExtents({0.5f, 1.0f, 1.5f});
+  it.shape->setHeight(3.0f);
+  expectNear(it.told().shapes.at(0).halfExtents, {0.5f, 1.0f, 1.5f});
+  EXPECT_EQ(it.told().shapes[0].shapeId, it.shape->id());
+
+  it.node->transform().setScale({2.0f, 3.0f, 0.5f});
+  it.collider->setLocalTransform(PhTransformf(
+      {1.0f, 1.0f, 1.0f}, turn(90.0f, PhVector3f::UnitZ()), {1, 1, 2}));
+  it.above->transform().setScale({2.0f, 2.0f, 2.0f});
+  // Its own x is the node's y, and the other way round.
+  expectNear(it.told().shapes.at(0).halfExtents, {3.0f, 4.0f, 3.0f});
+  const PhPhysicsColliderDesc &told = it.told().colliders.at(0);
+  EXPECT_EQ(told.shapeId, it.told().shapes[0].shapeId);
+  expectNear(told.localTransform.position(), {4.0f, 6.0f, 1.0f});
+  expectNear(told.localTransform.scale(), {1.0f, 1.0f, 1.0f});
+  expectNear(it.told().bodies.at(0).worldTransform.scale(), {1, 1, 1});
+
+  it.collider->setLocalTransform({});
+  const auto as = [&](PhCollisionShapeType type) {
+    it.shape->setShapeType(type);
+    return it.told().shapes.at(0);
+  };
+  EXPECT_NEAR(as(PhCollisionShapeType::Sphere).radius, 3.0f, 1e-3f);
+  EXPECT_NEAR(as(PhCollisionShapeType::Capsule).radius, 2.0f, 1e-3f);
+  EXPECT_NEAR(as(PhCollisionShapeType::Capsule).height, 18.0f, 1e-3f);
+
+  it.above->transform().setScale({1.0f, 1.0f, 1.0f});
+  it.node->transform().setScale({1.0f, 1.0f, 1.0f});
+  EXPECT_FLOAT_EQ(it.told().shapes.at(0).height, 3.0f);
+  EXPECT_EQ(it.told().shapes[0].shapeId, it.shape->id());
+}
+
+TEST_F(PhPhysicsReaderTest, WhatIsInABodyIsAsFarAsItsNodeMakesIt) {
+  Sized it;
+  it.node->transform().setScale({2.0f, 2.0f, 2.0f});
+  PhNode3d *hand = it.node->createChild("Hand");
+  hand->transform().setPosition({1.0f, 0.0f, 0.0f});
+  hand->transform().setScale({1.0f, 3.0f, 1.0f});
+  auto other = std::make_shared<PhColliderComponent3d>();
+  other->setShape(PhRef<PhCollisionShapeResource>(it.shape));
+  hand->addComponent(other);
+  ASSERT_EQ(it.told().colliders.size(), 2u);
+  ASSERT_EQ(it.told().shapes.size(), 2u); // of one, one of each size
+  expectNear(it.told().colliders[1].localTransform.position(), {2, 0, 0});
+  expectNear(it.told().shapes[1].halfExtents, {1.0f, 3.0f, 1.0f});
+  // Of every size, when it is another.
+  it.told();
+  it.shape->setHalfExtents({1.0f, 1.0f, 1.0f});
+  expectNear(it.told().shapes[0].halfExtents, {2.0f, 2.0f, 2.0f});
+  expectNear(it.told().shapes[1].halfExtents, {2.0f, 6.0f, 2.0f});
+  hand->transform().setScale({1.0f, 1.0f, 1.0f});
+  EXPECT_EQ(it.told().shapes.size(), 1u);
+  EXPECT_EQ(it.told().colliders[0].shapeId, it.told().colliders[1].shapeId);
+}
+
+// A backend makes its world anew for another shape.
+TEST_F(PhPhysicsReaderTest, TurningIsNoOtherSize) {
+  Sized it;
+  auto box = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 1.0f, 1.0f));
+  it.shape->setShapeType(PhCollisionShapeType::ConvexHull);
+  it.shape->setMesh(PhRef<PhMesh3dResource>(box));
+  it.above->transform().setScale({1.3f, 0.7f, 2.1f});
+  it.node->transform().setScale({1.1f, 1.7f, 0.3f});
+  const uint64_t structure = it.told().structure;
+  const auto mesh = it.told().shapes.at(0).mesh;
+  expectNear(mesh->localBounds().max, {0.715f, 0.595f, 0.315f});
+  for (int step = 1; step < 50; ++step) {
+    it.node->transform().setPositionAndRotation(
+        anywhere(), turn(static_cast<float>(step) * 7.0f, {0.0f, 0.6f, 0.8f}));
+    ASSERT_EQ(it.told().structure, structure) << step;
+  }
+  // Nor when all is looked for again.
+  it.node->transform().setRotation(PhQuaternionf::Identity());
+  it.scene.createNode("Other")->addComponent(
+      std::make_shared<PhRigidBodyComponent3d>());
+  EXPECT_NE(it.told().structure, structure);
+  EXPECT_EQ(it.told().shapes.at(0).mesh, mesh);
+  it.node->transform().setScale({1.1f, 1.7f, 0.6f});
+  EXPECT_NE(it.told().shapes.at(0).mesh, mesh);
+}
+
+// Whoever has the same shape has it as it was, also when one comes back to that
+// size.
+TEST_F(PhPhysicsReaderTest, OneThatGrowsIsToldAlone) {
+  Sized it;
+  auto also = std::make_shared<PhColliderComponent3d>();
+  also->setShape(PhRef<PhCollisionShapeResource>(it.shape));
+  PhNode3d *other = it.scene.createNode("Other");
+  other->addComponent(std::make_shared<PhRigidBodyComponent3d>());
+  other->addComponent(also);
+  for (const float size : {1.0f, 1.5f, 1.6f, 1.7f, 2.0f, 1.0f, 0.5f, 2.0f}) {
+    it.node->transform().setScale(PhVector3f(size, size, size));
+    if (size == 2.0f)
+      other->transform().setScale(PhVector3f(size, size, size));
+    const PhPhysicsSceneSnapshot &told = it.told();
+    expectSame(told, it.scene.buildPhysicsSnapshot(it.world.get()));
+    ASSERT_EQ(told.shapes.size(),
+              it.node->transform().scale() == other->transform().scale() ? 1u
+                                                                         : 2u)
+        << size;
+    EXPECT_NEAR(told.shapes[0].halfExtents.x(),
+                it.shape->halfExtents().x() * size, 1e-4f);
+  }
+}
+
+TEST_F(PhPhysicsReaderTest, AMirroredOneStandsAsItIsDrawn) {
+  for (const PhVector3f &scale :
+       {PhVector3f(-1, 2, 1), PhVector3f(1, -2, 1), PhVector3f(-1, -2, -1),
+        PhVector3f(1, -2, -1)}) {
+    Sized it;
+    // From 0 on along each axis: it matters which way it is.
+    const std::vector<PhMesh3d::Vertex> corners = [] {
+      std::vector<PhMesh3d::Vertex> all(4);
+      all[1].position = {1.0f, 0.0f, 0.0f};
+      all[2].position = {0.0f, 2.0f, 0.0f};
+      all[3].position = {0.0f, 0.0f, 3.0f};
+      return all;
+    }();
+    auto wedge = std::make_shared<PhMesh3d>();
+    wedge->setVertexData(
+        PhByteArray(reinterpret_cast<const uint8_t *>(corners.data()),
+                    corners.size() * sizeof(PhMesh3d::Vertex)),
+        4);
+    it.shape->setShapeType(PhCollisionShapeType::ConvexHull);
+    it.shape->setMesh(
+        PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(wedge)));
+    it.node->transform().setPosition({1.0f, 2.0f, 3.0f});
+    it.node->transform().setRotation(turn(40.0f, {0.6f, 0.8f, 0.0f}));
+    it.node->transform().setScale(scale);
+    const PhPhysicsSceneSnapshot &told = it.told();
+    const PhTransformf &body = told.bodies.at(0).worldTransform;
+    const PhTransformf &in = told.colliders.at(0).localTransform;
+    const PhMatrix4f drawn = it.node->worldMatrix();
+    for (size_t i = 0; i < corners.size(); ++i) {
+      const PhVector3f at = told.shapes.at(0).mesh->vertices()[i].position;
+      expectNear(body.position() +
+                     body.rotation() * (in.position() + in.rotation() * at),
+                 drawn * corners[i].position);
+    }
+    // And is turned as its node, to which that goes back.
+    EXPECT_GT(std::abs(body.rotation().toEigen().dot(
+                  it.node->transform().rotation().toEigen())),
+              0.9999f);
+  }
+}
+
+// What a backend leaves where it is stays there in the scene, whatever is above
+// it makes it larger or mirrors it.
+TEST_F(PhPhysicsReaderTest, WhereItIsToldIsWhereItIsPutBack) {
+  for (const PhVector3f &above :
+       {PhVector3f(2, 2, 2), PhVector3f(-1, 1, 1), PhVector3f(1, -1, 1),
+        PhVector3f(1, 1, -1), PhVector3f(-2, -2, -2), PhVector3f(-1, -1, 1)})
+    for (const PhVector3f &own :
+         {PhVector3f(1, 1, 1), PhVector3f(-1, 2, 0.5f), PhVector3f(1, -2, 1)}) {
+      Sized it;
+      it.above->transform().setRotation(turn(25.0f, {0.0f, 0.6f, 0.8f}));
+      it.above->transform().setScale(above);
+      it.node->transform().setPosition({1.0f, 2.0f, 3.0f});
+      it.node->transform().setRotation(turn(40.0f, {0.6f, 0.8f, 0.0f}));
+      it.node->transform().setScale(own);
+      const PhMatrix4f before = it.node->worldMatrix();
+      PhPhysicsWriter3d::place(*it.node, it.told().bodies.at(0).worldTransform);
+      const PhMatrix4f after = it.node->worldMatrix();
+      EXPECT_TRUE(after.toEigen().isApprox(before.toEigen(), 1e-3f))
+          << "above " << above.x() << " " << above.y() << " " << above.z()
+          << ", own " << own.x() << " " << own.y() << " " << own.z();
+    }
 }
 
 TEST_F(PhPhysicsReaderTest, AnotherIdIsTold) {

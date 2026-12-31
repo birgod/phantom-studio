@@ -7,6 +7,22 @@
 #include <cmath>
 #include <utility>
 
+void PhHeightField::measure() {
+  // Between four corners it is no steeper than along their sides.
+  float along = 0.0f, across = 0.0f;
+  for (uint32_t z = 0; z < rows; ++z)
+    for (uint32_t x = 0; x < columns; ++x) {
+      const float *const here = &values[size_t{z} * columns + x];
+      if (x + 1 < columns)
+        along = std::max(along, std::abs(here[1] - here[0]));
+      if (z + 1 < rows)
+        across = std::max(across, std::abs(here[columns] - here[0]));
+    }
+  along *= float(columns - 1) / (2.0f * half.x());
+  across *= float(rows - 1) / (2.0f * half.y());
+  least = 1.0f / std::sqrt(1.0f + along * along + across * across);
+}
+
 PhVector3f PhHeightField::reach() const {
   float high = 0.0f;
   for (const float value : values)
@@ -58,19 +74,6 @@ PhHeightField::read(const PhImage &picture, const PhVector2f &half,
   const float off = (white - black) * 1e-4f;
   made->range = {lowest < black - off ? lowest : black,
                  highest > white + off ? highest : white};
-
-  // Between four corners it is no steeper than along their sides.
-  float along = 0.0f, across = 0.0f;
-  for (uint32_t z = 0; z < made->rows; ++z)
-    for (uint32_t x = 0; x < made->columns; ++x) {
-      const float *const here = &made->values[size_t{z} * made->columns + x];
-      if (x + 1 < made->columns)
-        along = std::max(along, std::abs(here[1] - here[0]));
-      if (z + 1 < made->rows)
-        across = std::max(across, std::abs(here[made->columns] - here[0]));
-    }
-  along *= right / (2.0f * made->half.x());
-  across *= front / (2.0f * made->half.y());
-  made->least = 1.0f / std::sqrt(1.0f + along * along + across * across);
+  made->measure();
   return made;
 }

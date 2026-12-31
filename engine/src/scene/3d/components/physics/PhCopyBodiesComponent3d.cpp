@@ -2,6 +2,7 @@
 
 #include "core/PhMesh3d.hpp"
 #include "math/PhMatrix.hpp"
+#include "physics/PhCollisionShapeSize.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -43,8 +44,8 @@ struct Body {
   PhVector3f linear{0.0f, 0.0f, 0.0f};
   PhVector3f angular{0.0f, 0.0f, 0.0f};
   PhVector3f size{1.0f, 1.0f, 1.0f}; // of the mesh as it is drawn
-  // Of the copy alone, without the node's: what the node's scale is to a
-  // Collider and to a Rigid Body, which is nothing.
+  // Of the copy alone, without the node's: a Rigid Body is no heavier for its
+  // node's scale.
   PhVector3f own{1.0f, 1.0f, 1.0f};
   // From the body to the mesh as it is drawn: how large, and which way askew.
   Eigen::Matrix3f stretch = Eigen::Matrix3f::Identity();
@@ -105,7 +106,8 @@ bool isAlike(const Part &a, const Part &b) {
   const auto place = [](const PhTransformf &t) {
     return std::tuple(t.position().x(), t.position().y(), t.position().z(),
                       t.rotation().w(), t.rotation().x(), t.rotation().y(),
-                      t.rotation().z());
+                      t.rotation().z(), t.scale().x(), t.scale().y(),
+                      t.scale().z());
   };
   return a.copied == b.copied && x.colliderId == y.colliderId &&
          x.materialId == y.materialId &&
@@ -285,16 +287,7 @@ std::shared_ptr<const PhMesh3d> PhCopyBodiesComponent3d::Impl::sized(
     return there->second;
   if (const auto before = meshes.find(key); before != meshes.end())
     return kept[key] = before->second;
-  std::vector<PhMesh3d::Vertex> vertices(mesh->vertices().begin(),
-                                         mesh->vertices().end());
-  for (PhMesh3d::Vertex &vertex : vertices)
-    vertex.position = vertex.position.cwiseProduct(size);
-  auto made = std::make_shared<PhMesh3d>(*mesh);
-  made->setVertexData(
-      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
-                  vertices.size() * sizeof(PhMesh3d::Vertex)),
-      mesh->vertexCount());
-  return kept[key] = std::move(made);
+  return kept[key] = phPhysicsResized(*mesh, size);
 }
 
 void PhCopyBodiesComponent3d::Impl::tellShapes() {
@@ -310,8 +303,8 @@ void PhCopyBodiesComponent3d::Impl::tellShapes() {
       const bool isOwn = part.collider.colliderId == kOwnPart;
       if (isOwn && part.copied != body.copied)
         continue;
-      PhVector3f scale = isOwn ? body.size : body.own;
-      const bool isMirrored = isOwn && body.isMirrored;
+      const PhVector3f &scale = body.size;
+      const bool isMirrored = body.isMirrored;
       PhPhysicsColliderDesc collider = part.collider;
       collider.colliderId = body.id + "/" + part.collider.colliderId;
       collider.bodyId = body.id;
@@ -324,32 +317,21 @@ void PhCopyBodiesComponent3d::Impl::tellShapes() {
       // way in a copy that is longer than it is wide is nearly right.
       const Eigen::Matrix3f turn =
           part.collider.localTransform.rotation().toEigen().toRotationMatrix();
-      PhVector3f size(
-          Eigen::Vector3f(turn.cwiseAbs2().transpose() * scale.toEigen()));
+      PhVector3f size(Eigen::Vector3f(
+          (turn.cwiseAbs2().transpose() * scale.toEigen())
+              .cwiseProduct(
+                  part.collider.localTransform.scale().toEigen().cwiseAbs())));
+      // Not another size for each rounding.
+      for (int axis = 0; axis < 3; ++axis)
+        if (std::abs(size(axis) - 1.0f) < 1e-4f)
+          size(axis) = 1.0f;
 
       PhCollisionShapeDesc shape = part.shape;
-      switch (shape.type) {
-      case PhCollisionShapeType::Box:
-      case PhCollisionShapeType::Ellipsoid:
-        shape.halfExtents = shape.halfExtents.cwiseProduct(size);
-        break;
-      case PhCollisionShapeType::Sphere:
-        shape.radius *= size.toEigen().maxCoeff();
-        break;
-      case PhCollisionShapeType::Capsule:
-      case PhCollisionShapeType::Cylinder:
-        shape.radius *= std::max(size.x(), size.z());
-        shape.height *= size.y();
-        break;
-      case PhCollisionShapeType::ConvexHull:
-      case PhCollisionShapeType::TriangleMesh:
-        shape.mesh = sized(shape.mesh, size, isMirrored, kept);
-        break;
-      case PhCollisionShapeType::Plane:
-      case PhCollisionShapeType::HeightField:
+      if (shape.type == PhCollisionShapeType::Plane ||
+          shape.type == PhCollisionShapeType::HeightField)
         size = PhVector3f(1.0f, 1.0f, 1.0f);
-        break;
-      }
+      else if (!phPhysicsResize(shape, size))
+        shape.mesh = sized(shape.mesh, size, isMirrored, kept);
       if (size != PhVector3f(1.0f, 1.0f, 1.0f))
         shape.shapeId = std::format("{}@{},{},{}", part.shape.shapeId, size.x(),
                                     size.y(), size.z());

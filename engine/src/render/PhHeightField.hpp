@@ -24,6 +24,9 @@ struct PH_API PhHeightField {
   // How far it is from the ground at least, as a part of how far down it is.
   float least = 1.0f;
 
+  // Works out how far that is.
+  void measure();
+
   // Half of a box round it and round its own (0, 0, 0).
   PhVector3f reach() const;
 

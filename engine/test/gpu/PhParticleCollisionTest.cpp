@@ -402,10 +402,13 @@ TEST_F(PhParticleCollisionRender, TheScenesCollidersAreWhatTheyMeet) {
   const auto box = stage.add(PhCollisionShapeType::Box, {0.0f, 2.0f, 0.0f});
   EXPECT_NEAR(stage.after(3.0).y(), 1.4f, 1e-3f);
 
-  // The physics takes no notice of a node's scale either.
+  // As large as its node makes it, and it itself.
   box->node()->transform().setScale(PhVector3f(1.0f, 2.0f, 1.0f));
-  EXPECT_NEAR(stage.after(3.0).y(), 1.4f, 1e-3f);
+  EXPECT_NEAR(stage.after(3.0).y(), 0.9f, 1e-3f);
   box->node()->transform().setScale(PhVector3f(1.0f, 1.0f, 1.0f));
+  box->setLocalTransform(PhTransformf::Scale({1.0f, 0.5f, 1.0f}));
+  EXPECT_NEAR(stage.after(3.0).y(), 1.65f, 1e-3f);
+  box->setLocalTransform({});
 
   // As large as they are drawn, whichever says so.
   stage.emitter->setSizeScale(2.0f);

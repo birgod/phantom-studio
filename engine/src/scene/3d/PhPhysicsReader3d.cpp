@@ -28,6 +28,7 @@
 #include <map>
 #include <optional>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -128,11 +129,46 @@ PhAABB boxOf(const PhCollisionShapeDesc &shape) {
 // same but carries float noise from the body's world pose, which makes this
 // frame jitter every render-interpolated frame and spuriously rebuilds a
 // backend's compiled model (resetting the simulation).
-PhMatrix4f inBody(const PhNode3d &node, const PhNode3d *bodyNode) {
-  PhMatrix4f relative = PhMatrix4f::Identity();
-  for (const PhNode3d *n = &node; n && n != bodyNode; n = n->parent())
+//
+// The body's frame has no scale: what is in it is as far from it, and as large
+// (PhTransformf::scale), as `scale`, its node's, makes it.
+PhTransformf inBody(const PhNode3d &node, const PhNode3d &bodyNode,
+                    const PhVector3f &scale, const PhTransformf &own) {
+  PhMatrix4f relative = own.toMatrix();
+  PhQuaternionf turned = own.rotation();
+  for (const PhNode3d *n = &node; n && n != &bodyNode; n = n->parent()) {
     relative = n->transform().toMatrix() * relative;
-  return relative;
+    turned = n->transform().rotation() * turned;
+  }
+  for (int row = 0; row < 3; ++row)
+    for (int column = 0; column < 4; ++column)
+      relative(row, column) *= scale(row);
+  return phPhysicsPlace(relative, turned);
+}
+
+// Where a node with a body is, and how it is turned. What mirrors it is in its
+// scale, along the axes its node says, or it would be another turn here than
+// there; along x when it is one above it that does.
+PhTransformf frameOf(const PhNode3d &node, const PhMatrix4f &world) {
+  PhVector3f sign(1.0f, 1.0f, 1.0f);
+  for (int axis = 0; axis < 3; ++axis)
+    if (node.transform().scale()(axis) < 0.0f)
+      sign(axis) = -1.0f;
+  if (world.toEigen().topLeftCorner<3, 3>().determinant() *
+          sign.toEigen().prod() <
+      0.0f)
+    sign(0) *= -1.0f;
+  PhTransformf frame(world);
+  if (sign == PhVector3f(1.0f, 1.0f, 1.0f))
+    return frame;
+  const PhVector3f scale = frame.scale().cwiseProduct(sign);
+  PhMatrix4f upright = world;
+  for (int row = 0; row < 3; ++row)
+    for (int axis = 0; axis < 3; ++axis)
+      upright(row, axis) *= sign(axis);
+  frame = PhTransformf(upright);
+  frame.setScale(scale);
+  return frame;
 }
 
 template <typename Told>
@@ -208,6 +244,15 @@ void tellShape(const PhCollisionShapeResource &shape,
   told(desc.mesh,
        mesh.get() ? shape.collisionMesh() : std::shared_ptr<const PhMesh3d>());
   told(desc.heights, shape.heightField());
+}
+
+// As it is named when it is that many times as large.
+std::string sizedId(const std::string &id, const PhVector3f &size) {
+  PhCollisionShapeDesc named;
+  named.shapeId = id;
+  named.type = PhCollisionShapeType::Plane; // of which only the name counts
+  PhCollisionShapeSize().apply(named, size);
+  return named.shapeId;
 }
 
 template <typename Told>
@@ -401,6 +446,14 @@ void PhPhysicsReader3d::find(const PhScene3d &scene) {
   _hasRoles = false;
   _bodies.clear();
   _colliders.clear();
+  // What was made of a mesh for one of another size stays what a backend was
+  // given.
+  using Made = std::tuple<uint64_t, float, float, float>;
+  std::map<Made, PhCollisionShapeSize> before;
+  for (ShapeAt &one : _shapes)
+    if (!(one.size == PhVector3f(1.0f, 1.0f, 1.0f)))
+      before.emplace(Made(one.serial, one.size.x(), one.size.y(), one.size.z()),
+                     std::move(one.sized));
   _shapes.clear();
   _materials.clear();
   _under.clear();
@@ -416,20 +469,37 @@ void PhPhysicsReader3d::find(const PhScene3d &scene) {
   if (root->isActive())
     for (size_t child = 0; child < root->childCount(); ++child)
       if (PhNode3d *node = root->getChild(child))
-        findUnder(*node, nullptr, nullptr, _default);
+        findUnder(*node, -1, _default);
   _under.push_back({.node = root->serial(),
                     .lastBody = static_cast<uint32_t>(_bodies.size())});
 
-  // A shape or material that several colliders have is told of by the first.
-  std::unordered_set<std::string> shapes;
+  for (BodyAt &at : _bodies)
+    takeScale(at);
+  // A shape or material that several colliders have is told of by the first;
+  // of each size a shape has, there is one.
+  using Sized = std::tuple<std::string, float, float, float>;
+  std::map<Sized, uint32_t> shapes;
   std::unordered_set<std::string> materials;
   for (ColliderAt &at : _colliders) {
+    takePlace(at);
     if (const auto shape = at.collider->shape(); shape.get()) {
       at.shape = shape->serial();
-      if (shapes.insert(shape->id()).second) {
+      const PhVector3f &size = at.local.scale();
+      const auto [known, isFirst] =
+          shapes.try_emplace(Sized(shape->id(), size.x(), size.y(), size.z()),
+                             static_cast<uint32_t>(_shapes.size()));
+      if (isFirst) {
         at.tellsShape = static_cast<int>(_shapes.size());
-        _shapes.push_back({shape.get()});
+        ShapeAt &told = _shapes.emplace_back();
+        told.shape = shape.get();
+        told.size = size;
+        told.serial = at.shape;
+        if (const auto made =
+                before.find(Made(told.serial, size.x(), size.y(), size.z()));
+            made != before.end())
+          told.sized = std::move(made->second);
       }
+      ++_shapes[known->second].users;
     }
     if (const auto material = at.collider->material(); material.get()) {
       at.material = material->serial();
@@ -441,12 +511,11 @@ void PhPhysicsReader3d::find(const PhScene3d &scene) {
   }
 }
 
-// `body` is the nearest rigid body at or above the node, on `bodyNode`. A
+// `body` is the nearest rigid body at or above the node, or -1. A
 // collider carries this owner and states its transform in the body's frame, so
 // a collider on a child (e.g. a geom node under a body) follows edits to its
 // own node instead of being pinned to the body.
-void PhPhysicsReader3d::findUnder(PhNode3d &node, PhRigidBodyComponent3d *body,
-                                  PhNode3d *bodyNode,
+void PhPhysicsReader3d::findUnder(PhNode3d &node, int body,
                                   const PhPhysicsWorldComponent3d *world) {
   // Every one above is active, as the walk has come here.
   if (!node.isActive() || node.hasFlag(PhNodeFlag::EditorOnly))
@@ -455,6 +524,7 @@ void PhPhysicsReader3d::findUnder(PhNode3d &node, PhRigidBodyComponent3d *body,
   Under under{.node = node.serial(),
               .body = static_cast<uint32_t>(_bodies.size()),
               .collider = static_cast<uint32_t>(_colliders.size())};
+  const int above = body;
   PhRigidBodyComponent3d *own = nullptr;
   PhCopyBodiesComponent3d *copies = nullptr;
   const PhPhysicsWorldComponent3d *ownWorld = nullptr;
@@ -494,9 +564,11 @@ void PhPhysicsReader3d::findUnder(PhNode3d &node, PhRigidBodyComponent3d *body,
     if (copies) {
       _copies.push_back({copies, hasBody ? own : nullptr, &node, {}});
     } else if (hasBody) {
-      _bodies.push_back({own, &node, {}});
-      body = own;
-      bodyNode = &node;
+      body = static_cast<int>(_bodies.size());
+      BodyAt &at = _bodies.emplace_back();
+      at.body = own;
+      at.node = &node;
+      at.collider = under.collider;
     }
     for (size_t i = 0; i < node.componentCount(); ++i) {
       PhComponent *one = node.nodeComponentAt(i);
@@ -506,7 +578,7 @@ void PhPhysicsReader3d::findUnder(PhNode3d &node, PhRigidBodyComponent3d *body,
         if (copies)
           _copies.back().colliders.push_back(collider);
         else
-          _colliders.push_back({collider, &node, body, bodyNode});
+          _colliders.push_back({collider, &node, body});
       } else if (auto *joint = dynamic_cast<PhJointComponent3d *>(one)) {
         if (own)
           _joints.push_back({joint, own});
@@ -522,19 +594,21 @@ void PhPhysicsReader3d::findUnder(PhNode3d &node, PhRigidBodyComponent3d *body,
         _soft.push_back({deformable, &node, {}});
       } else if (auto *sensor =
                      dynamic_cast<PhTactileSensorComponent3d *>(one)) {
-        if (body)
-          _sensors.push_back({sensor, &node, body, bodyNode});
+        if (body >= 0)
+          _sensors.push_back({sensor, &node, body});
       }
     }
   }
 
   for (size_t child = 0; child < node.childCount(); ++child)
     if (PhNode3d *next = node.getChild(child))
-      findUnder(*next, body, bodyNode, world);
+      findUnder(*next, body, world);
 
   under.lastBody = static_cast<uint32_t>(_bodies.size());
+  if (body != above)
+    _bodies[body].lastCollider = static_cast<uint32_t>(_colliders.size());
   // In the frame of their body, which goes with it.
-  under.lastCollider = bodyNode && bodyNode != &node
+  under.lastCollider = body >= 0 && body == above
                            ? static_cast<uint32_t>(_colliders.size())
                            : under.collider;
   if (under.body < under.lastBody || under.collider < under.lastCollider)
@@ -558,9 +632,15 @@ void PhPhysicsReader3d::noteRoles() {
   _roleOf.keep(0, _under.size() + _bodies.size() + _colliders.size() +
                       _shapes.size() + _materials.size());
   const auto note = [&](uint64_t serial, Role::Kind kind, size_t at) {
-    if (_roleOf.add(serial))
+    if (_roleOf.add(serial)) {
       _roles.push_back({kind, static_cast<uint32_t>(at)});
+    } else if (kind == Role::Kind::Shape) {
+      ShapeAt &first = _shapes[_roles[_roleOf.find(serial)].at];
+      _shapes[at].another = std::exchange(first.another, static_cast<int>(at));
+    }
   };
+  for (ShapeAt &shape : _shapes)
+    shape.another = -1;
   const auto noteSettings = [&](const auto &settings) {
     if (settings)
       note(settings->serial(), Role::Kind::Settings, 0);
@@ -621,7 +701,9 @@ void PhPhysicsReader3d::takeChanges(Told &told) {
       _dueColliders.add(role.at);
       break;
     case Role::Kind::Shape:
-      _dueShapes.add(role.at);
+      for (int at = static_cast<int>(role.at); at >= 0;
+           at = _shapes[at].another)
+        _dueShapes.add(static_cast<uint32_t>(at));
       break;
     case Role::Kind::Material:
       _dueMaterials.add(role.at);
@@ -645,6 +727,7 @@ bool PhPhysicsReader3d::tell(const PhScene3d &scene, bool isNew) {
   _snapshot->shapes.resize(_shapes.size());
   _snapshot->materials.resize(_materials.size());
   takeChanges(told);
+  takeScales();
   if (!tellColliders(told))
     return false;
   tellShapes(told);
@@ -661,6 +744,79 @@ bool PhPhysicsReader3d::tell(const PhScene3d &scene, bool isNew) {
     _snapshot->structure = nextStructure();
   _settings = told.settings;
   tellForces(scene);
+  return true;
+}
+
+// Whether what is in its frame is of another size than it was. One that moves
+// is asked again only when a node was scaled: as it turns under an uneven
+// scale, a backend would have another world each step.
+bool PhPhysicsReader3d::takeScale(BodyAt &at) {
+  PhVector3f said(1.0f, 1.0f, 1.0f);
+  bool isAny = false;
+  for (const PhNode3d *n = at.node; n; n = n->parent()) {
+    const PhVector3f &own = n->transform().scale();
+    isAny = isAny || !(own == PhVector3f(1.0f, 1.0f, 1.0f));
+    said = said.cwiseProduct(own);
+  }
+  PhVector3f scale(1.0f, 1.0f, 1.0f);
+  if (isAny) {
+    if (said == at.said && at.scaled > 0 &&
+        at.body->effectiveMotionType() != PhPhysicsBodyMotion::Static)
+      return false;
+    scale = phPhysicsRounded(frameOf(*at.node, at.node->worldMatrix()).scale());
+  }
+  at.said = said;
+  // Not for each rounding of one that is put elsewhere.
+  if (at.scaled > 0 &&
+      (scale == at.scale ||
+       (isAny && scale.toEigen().isApprox(at.scale.toEigen(), 1e-5f))))
+    return false;
+  at.scale = scale;
+  ++at.scaled;
+  return true;
+}
+
+void PhPhysicsReader3d::takeScales() {
+  for (const uint32_t i : _dueBodies.which)
+    if (takeScale(_bodies[i]))
+      for (uint32_t at = _bodies[i].collider; at < _bodies[i].lastCollider;
+           ++at)
+        if (_colliders[at].body == static_cast<int>(i))
+          _dueColliders.add(at);
+}
+
+// Whether it is to be worked out anew. On the body's node this is just its own
+// transform; on a descendant it composes the intervening ones, so moving that
+// node moves the shape.
+bool PhPhysicsReader3d::takePlace(ColliderAt &at) const {
+  const BodyAt *body = at.body >= 0 ? &_bodies[at.body] : nullptr;
+  uint64_t place = at.collider->propertyRevision() + 1;
+  if (body) {
+    place += body->scaled;
+    for (const PhNode3d *n = at.node; n && n != body->node; n = n->parent())
+      place += n->propertyRevision();
+  }
+  if (place == at.place)
+    return false;
+  at.place = place;
+  const PhTransformf own = at.collider->localTransform();
+  at.local = body ? inBody(*at.node, *body->node, body->scale, own)
+                  : phPhysicsPlace(own.toMatrix(), own.rotation());
+  return true;
+}
+
+// The shape of one collider alone is of another size from now on: that is no
+// reason to look for all of them. False when others have it too, or that one
+// is there already.
+bool PhPhysicsReader3d::takeSize(const ColliderAt &at) {
+  if (at.tellsShape < 0 || _shapes[at.tellsShape].users != 1)
+    return false;
+  const PhVector3f &size = at.local.scale();
+  for (const ShapeAt &one : _shapes)
+    if (one.serial == at.shape && one.size == size)
+      return false;
+  _shapes[at.tellsShape].size = size;
+  _dueShapes.add(static_cast<uint32_t>(at.tellsShape));
   return true;
 }
 
@@ -714,7 +870,8 @@ void PhPhysicsReader3d::tellBodies(Told &told) {
     if (const PhMatrix4f world = at.node->worldMatrix();
         told.isNew || !(world == at.world)) {
       at.world = world;
-      desc.worldTransform = PhTransformf(world);
+      desc.worldTransform = frameOf(*at.node, world);
+      desc.worldTransform.setScale({1.0f, 1.0f, 1.0f});
       if (desc.motion == PhPhysicsBodyMotion::Static)
         told.isOther = true;
     }
@@ -740,24 +897,22 @@ bool PhPhysicsReader3d::tellColliders(Told &told) {
       return false;
 
     tellCollider(*at.node, *at.collider, desc, told);
-    if (at.body && told.withNames)
-      told(desc.bodyId, at.body->id());
-    // On the body's node this is just its own transform; on a descendant it
-    // composes the intervening ones, so moving that node moves the shape.
-    uint64_t place = at.collider->propertyRevision();
-    if (at.bodyNode)
-      for (const PhNode3d *n = at.node; n && n != at.bodyNode; n = n->parent())
-        place += n->propertyRevision();
-    if (told.isNew || place != at.place) {
-      at.place = place;
-      told(desc.localTransform,
-           at.bodyNode ? PhTransformf(inBody(*at.node, at.bodyNode) *
-                                      at.collider->localTransform().toMatrix())
-                       : at.collider->localTransform());
+    if (at.body >= 0 && told.withNames)
+      told(desc.bodyId, _bodies[at.body].body->id());
+    const PhVector3f before = at.local.scale();
+    if (takePlace(at) || told.isNew) {
+      if (!(at.local.scale() == before) && shape.get()) {
+        if (!takeSize(at))
+          return false;
+        told(desc.shapeId, sizedId(shape->id(), at.local.scale()));
+      }
+      PhTransformf local = at.local;
+      local.setScale({1.0f, 1.0f, 1.0f});
+      told(desc.localTransform, local);
     }
 
     if (told.withNames && shape.get())
-      told(desc.shapeId, shape->id());
+      told(desc.shapeId, sizedId(shape->id(), at.local.scale()));
     if (told.withNames && material.get())
       told(desc.materialId, material->id());
   }
@@ -771,7 +926,15 @@ void PhPhysicsReader3d::tellShapes(Told &told) {
       _dueShapes.add(i);
   for (const uint32_t i : _dueShapes.which) {
     const PhCollisionShapeResource &shape = *_shapes[i].shape;
-    tellShape(shape, _snapshot->shapes[i], told);
+    if (_shapes[i].size == PhVector3f(1.0f, 1.0f, 1.0f)) {
+      tellShape(shape, _snapshot->shapes[i], told);
+    } else {
+      PhCollisionShapeDesc desc;
+      Told any;
+      tellShape(shape, desc, any);
+      _shapes[i].sized.apply(desc, _shapes[i].size);
+      told(_snapshot->shapes[i], desc);
+    }
     const PhCollisionShapeType type = shape.shapeType();
     _shapes[i].isSilent = shape.mesh().get() ||
                           type == PhCollisionShapeType::ConvexHull ||
@@ -845,9 +1008,10 @@ void PhPhysicsReader3d::tellOthers(Told &told) {
     PhPhysicsTactileSensorDesc desc;
     desc.sensorId = at.sensor->id();
     desc.nodeId = at.node->id();
-    desc.bodyId = at.body->id();
-    if (at.bodyNode)
-      desc.localTransform = PhTransformf(inBody(*at.node, at.bodyNode));
+    const BodyAt &body = _bodies[at.body];
+    desc.bodyId = body.body->id();
+    desc.localTransform = inBody(*at.node, *body.node, body.scale, {});
+    desc.localTransform.setScale({1.0f, 1.0f, 1.0f});
     desc.positions = at.sensor->taxelPositions();
     desc.normals = at.sensor->taxelNormals();
     desc.tangent1 = at.sensor->taxelTangent1();
@@ -912,7 +1076,7 @@ void PhPhysicsReader3d::tellCopies() {
     if (at.body) {
       tellBody(*at.node, *at.body, body, any);
       body.localTransform = at.node->transform();
-      body.worldTransform = PhTransformf(at.node->worldMatrix());
+      body.worldTransform = frameOf(*at.node, at.node->worldMatrix());
     }
     body.nodeId = at.node->id();
     std::vector<PhCopyBodiesComponent3d::Part> parts;

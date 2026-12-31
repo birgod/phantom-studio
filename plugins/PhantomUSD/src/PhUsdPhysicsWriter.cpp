@@ -1,6 +1,7 @@
 #include "PhUsdPhysicsWriter.hpp"
 
 #include "core/PhMesh3d.hpp"
+#include "physics/PhCollisionShapeSize.hpp"
 #include "resource/3d/PhCollisionShapeResource.hpp"
 #include "resource/3d/PhPhysicsMaterialResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -69,19 +70,13 @@ const PhNode3d *carrierOf(const PhNode3d &node) {
   return nullptr;
 }
 
-// Where a collider is under its node's prim. A backend has no scale for one,
-// neither its node's nor its own, and a stage does.
+// Where a collider is under its node's prim, without any scale: that is in the
+// measures of its shape, which a scale that is uneven may not stretch.
 Eigen::Matrix4f placeOf(const PhNode3d &node,
                         const PhColliderComponent3d &collider) {
-  const PhNode3d *carrier = carrierOf(node);
-  Eigen::Matrix4f under =
-      phUsdOutOf(collider.localTransform().toMatrix().toEigen());
-  if (!carrier)
-    return under;
-  for (const PhNode3d *at = &node; at != carrier; at = at->parent())
-    under = phUsdOutOf(at->transform().toMatrix().toEigen()) * under;
-  const Eigen::Matrix4f placed =
-      (rigidOf(worldOf(*carrier)) * rigidOf(under)).matrix();
+  PhTransformf rigid = collider.place();
+  rigid.setScale({1.0f, 1.0f, 1.0f});
+  const Eigen::Matrix4f placed = phUsdOutOf(rigid.toMatrix().toEigen());
   Eigen::Matrix4f place = worldOf(node).inverse() * placed;
   // Not a scale of nearly one.
   Eigen::Matrix3f axes = place.topLeftCorner<3, 3>();
@@ -187,36 +182,43 @@ void PhUsdPhysicsWriter::addCollider(const PhNode3d &node,
   }
   const SdfPath path = phUsdFreePath(_stage, under, "Collider");
   Eigen::Matrix4f at = placeOf(node, collider);
+  PhCollisionShapeDesc sized;
+  sized.type = shape->shapeType();
+  sized.halfExtents = shape->halfExtents();
+  sized.radius = shape->radius();
+  sized.height = shape->height();
+  sized.mesh = shape->collisionMesh();
+  PhCollisionShapeSize().apply(sized, collider.place().scale());
   UsdGeomGprim prim;
-  switch (shape->shapeType()) {
+  switch (sized.type) {
   case PhCollisionShapeType::Box: {
     const auto cube = UsdGeomCube::Define(_stage, path);
     cube.CreateSizeAttr().Set(2.0);
-    at.topLeftCorner<3, 3>() *= shape->halfExtents().toEigen().asDiagonal();
+    at.topLeftCorner<3, 3>() *= sized.halfExtents.toEigen().asDiagonal();
     prim = cube;
     break;
   }
   case PhCollisionShapeType::Sphere: {
     const auto sphere = UsdGeomSphere::Define(_stage, path);
-    sphere.CreateRadiusAttr().Set(double(shape->radius()));
+    sphere.CreateRadiusAttr().Set(double(sized.radius));
     prim = sphere;
     break;
   }
   case PhCollisionShapeType::Capsule: {
     const auto capsule = UsdGeomCapsule::Define(_stage, path);
     capsule.CreateAxisAttr().Set(UsdGeomTokens->y);
-    capsule.CreateRadiusAttr().Set(double(shape->radius()));
+    capsule.CreateRadiusAttr().Set(double(sized.radius));
     // A stage's height is without the ends.
     capsule.CreateHeightAttr().Set(
-        std::max(0.0, double(shape->height()) - 2.0 * shape->radius()));
+        std::max(0.0, double(sized.height) - 2.0 * sized.radius));
     prim = capsule;
     break;
   }
   case PhCollisionShapeType::Cylinder: {
     const auto cylinder = UsdGeomCylinder::Define(_stage, path);
     cylinder.CreateAxisAttr().Set(UsdGeomTokens->y);
-    cylinder.CreateRadiusAttr().Set(double(shape->radius()));
-    cylinder.CreateHeightAttr().Set(double(shape->height()));
+    cylinder.CreateRadiusAttr().Set(double(sized.radius));
+    cylinder.CreateHeightAttr().Set(double(sized.height));
     prim = cylinder;
     break;
   }
@@ -228,14 +230,14 @@ void PhUsdPhysicsWriter::addCollider(const PhNode3d &node,
   }
   case PhCollisionShapeType::ConvexHull:
   case PhCollisionShapeType::TriangleMesh: {
-    const auto mesh = shape->collisionMesh();
+    const auto &mesh = sized.mesh;
     if (!mesh || !mesh->isValid())
       return;
     const auto made = UsdGeomMesh::Define(_stage, path);
     phUsdWriteFaces(*mesh, made);
     UsdPhysicsMeshCollisionAPI::Apply(made.GetPrim())
         .CreateApproximationAttr()
-        .Set(shape->shapeType() == PhCollisionShapeType::ConvexHull
+        .Set(sized.type == PhCollisionShapeType::ConvexHull
                  ? UsdPhysicsTokens->convexHull
                  : UsdPhysicsTokens->none);
     prim = made;

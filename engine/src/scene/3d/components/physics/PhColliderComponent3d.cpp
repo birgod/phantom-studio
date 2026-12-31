@@ -1,12 +1,15 @@
 #include "scene/3d/components/physics/PhColliderComponent3d.hpp"
 
 #include "core/PhObjectMeta.hpp"
+#include "physics/PhCollisionShapeSize.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhCollisionShapeResource.hpp"
 #include "resource/3d/PhPhysicsMaterialResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
+#include <utility>
 
 struct PhColliderComponent3d::Impl {
   PhRef<PhCollisionShapeResource> shape;
@@ -19,6 +22,11 @@ struct PhColliderComponent3d::Impl {
   PhRef<PhPhysicsSettingsResource> settings;
   PhVector3f surfaceLinearVelocity{0.0f, 0.0f, 0.0f};
   PhVector3f surfaceAngularVelocity{0.0f, 0.0f, 0.0f};
+
+  // Of the shape as large as it is here.
+  mutable PhCollisionShapeSize sized;
+  mutable std::shared_ptr<PhCollisionShapeResource::SizedField> sizedField;
+  mutable std::shared_ptr<const PhDistanceField> field;
 };
 
 PhColliderComponent3d::PhColliderComponent3d()
@@ -34,6 +42,9 @@ void PhColliderComponent3d::setShape(PhRef<PhCollisionShapeResource> shape) {
   if (_impl->shape.get() == shape.get())
     return;
   _impl->shape = shape.shared();
+  _impl->sized = {};
+  _impl->sizedField.reset();
+  _impl->field.reset();
   notifyPropertyChanged("shape");
 }
 
@@ -56,6 +67,35 @@ PhTransformf PhColliderComponent3d::localTransform() const {
 void PhColliderComponent3d::setLocalTransform(const PhTransformf &transform) {
   _impl->localTransform = transform;
   notifyPropertyChanged("localTransform");
+}
+
+PhTransformf PhColliderComponent3d::place() const {
+  PhMatrix4f world = _impl->localTransform.toMatrix();
+  PhQuaternionf turned = _impl->localTransform.rotation();
+  if (const PhNode3d *on = node()) {
+    world = on->worldMatrix() * world;
+    for (; on; on = on->parent())
+      turned = on->transform().rotation() * turned;
+  }
+  return phPhysicsPlace(world, turned);
+}
+
+std::shared_ptr<const PhDistanceField>
+PhColliderComponent3d::distanceField(const PhVector3f &size) const {
+  const auto *shape = _impl->shape.get();
+  if (!shape)
+    return nullptr;
+  // The last there was, until that of another size is worked out.
+  if (auto field = shape->distanceField(size, _impl->sizedField);
+      field || !_impl->sizedField || !shape->collisionMesh())
+    _impl->field = std::move(field);
+  return _impl->field;
+}
+
+std::shared_ptr<const PhHeightField>
+PhColliderComponent3d::heightField(const PhVector3f &size) const {
+  const auto *shape = _impl->shape.get();
+  return shape ? _impl->sized.ground(shape->heightField(), size) : nullptr;
 }
 
 bool PhColliderComponent3d::isTrigger() const { return _impl->trigger; }

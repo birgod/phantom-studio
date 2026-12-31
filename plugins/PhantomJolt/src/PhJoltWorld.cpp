@@ -7,6 +7,8 @@
 
 #include <cfloat>
 #include <numbers>
+#include <optional>
+#include <string_view>
 
 #include <Eigen/SVD>
 
@@ -229,28 +231,19 @@ bool isIdentityLike(const PhTransformf &transform) {
          (scale - PhVector3f::Ones()).norm() < eps;
 }
 
-// What a rebuild depends on.
+// What a rebuild depends on. Not how large what a body collides with is, nor
+// where on it: see changeShapes().
 uint64_t topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
   PhHash::Stream stream;
   stream << "filter:" << static_cast<int>(snapshot.world.collisionFilterMode)
          << ';';
-  for (const auto &shape : snapshot.shapes)
-    stream << 's' << shape.shapeId << ':' << static_cast<int>(shape.type) << ':'
-           << shape.halfExtents.transpose() << ':' << shape.radius << ':'
-           << shape.height << ':' << shape.mesh.get() << ':'
-           << phPhysicsGroundKey(shape) << ';';
   for (const auto &collider : snapshot.colliders)
     stream << 'c' << collider.colliderId << ':' << collider.bodyId << ':'
-           << collider.shapeId << ':' << collider.materialId << ':'
-           << collider.trigger << ':' << collider.layer << ':' << collider.mask
-           << ':' << collider.contactMargin << ':'
+           << collider.materialId << ':' << collider.trigger << ':'
+           << collider.layer << ':' << collider.mask << ':'
+           << collider.contactMargin << ':'
            << collider.surfaceLinearVelocity.transpose() << ':'
-           << collider.surfaceAngularVelocity.transpose() << ':'
-           << collider.localTransform.position().transpose() << ':'
-           << collider.localTransform.rotation().w() << ':'
-           << collider.localTransform.rotation().x() << ':'
-           << collider.localTransform.rotation().y() << ':'
-           << collider.localTransform.rotation().z() << ';';
+           << collider.surfaceAngularVelocity.transpose() << ';';
   for (const auto &body : snapshot.bodies)
     stream << 'b' << body.bodyId << ':' << body.nodeId << ':'
            << static_cast<int>(body.motion) << ':' << body.mass << ':'
@@ -355,6 +348,33 @@ uint64_t topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
   }
   return stream.value();
 }
+
+// The bodies something else is fastened to, by where it is on them as they
+// were built.
+std::unordered_set<std::string_view>
+heldBodies(const PhPhysicsSceneSnapshot &snapshot) {
+  std::unordered_set<std::string_view> held;
+  for (const auto &joint : snapshot.joints)
+    held.insert({joint.bodyId, joint.connectedBodyId});
+  for (const auto &tendon : snapshot.tendons)
+    for (const auto &attachment : tendon.attachments)
+      held.insert({attachment.bodyId, attachment.sideBodyId});
+  for (const auto &actuator : snapshot.actuators)
+    held.insert(
+        {actuator.sliderCrank.crankBodyId, actuator.sliderCrank.sliderBodyId});
+  for (const auto &deformable : snapshot.deformables) {
+    for (const auto &pin : deformable.pins)
+      held.insert(pin.bodyId);
+    for (const auto &pin : deformable.controlPins)
+      held.insert(pin.bodyId);
+  }
+  return held;
+}
+
+bool hasOwnInertia(const PhPhysicsBodyDesc &body) {
+  return body.inertiaDiagonal.x() > 0.0f && body.inertiaDiagonal.y() > 0.0f &&
+         body.inertiaDiagonal.z() > 0.0f;
+}
 } // namespace
 
 struct PhJoltWorld::Impl {
@@ -395,6 +415,7 @@ struct PhJoltWorld::Impl {
     std::vector<BoxColliderRecord> boxColliders;
     JPH::RMat44 previousWorldTransform = JPH::RMat44::sIdentity();
     JPH::BodyID joltId;
+    uint64_t shapeKey = 0; // shapeKeyOf its colliders
   };
 
   struct PlaneSurface {
@@ -3049,12 +3070,9 @@ struct PhJoltWorld::Impl {
               {toJoltPosition(world.position()),
                toJolt(world.rotation() * PhVector3f::UnitY())});
         } else if (shape->second.type == PhCollisionShapeType::Box) {
-          const PhVector3f absoluteScale{std::abs(world.scale().x()),
-                                         std::abs(world.scale().y()),
-                                         std::abs(world.scale().z())};
-          staticBoxSurfaces.push_back(
-              {toJoltPosition(world.position()), toJolt(world.rotation()),
-               toJolt(shape->second.halfExtents.cwiseProduct(absoluteScale))});
+          staticBoxSurfaces.push_back({toJoltPosition(world.position()),
+                                       toJolt(world.rotation()),
+                                       toJolt(shape->second.halfExtents)});
         }
       }
     }
@@ -3072,32 +3090,173 @@ struct PhJoltWorld::Impl {
     return changed;
   }
 
-  // Bodies stay as they are, and what lies on such a ground wakes up.
-  void changeGrounds(const std::unordered_set<std::string> &changed) {
-    if (changed.empty())
-      return;
+  // What a body collides with, whatever it is called.
+  uint64_t
+  shapeKeyOf(const std::vector<PhPhysicsColliderDesc> &colliders) const {
+    PhHash::Stream stream;
+    for (const auto &collider : colliders) {
+      const auto &rotation = collider.localTransform.rotation();
+      stream << collider.localTransform.position() << rotation.w()
+             << rotation.x() << rotation.y() << rotation.z();
+      if (const auto found = shapesById.find(collider.shapeId);
+          found != shapesById.end()) {
+        const PhCollisionShapeDesc &shape = found->second;
+        stream << static_cast<int>(shape.type) << shape.halfExtents
+               << shape.radius << shape.height
+               << static_cast<const void *>(shape.mesh.get())
+               << phPhysicsGroundKey(shape);
+      }
+    }
+    return stream.value();
+  }
+
+  // One of another size is another world, begun from the scene.
+  bool hasGround(const std::vector<PhPhysicsColliderDesc> &colliders) const {
+    return std::ranges::any_of(colliders, [&](const auto &collider) {
+      const auto shape = shapesById.find(collider.shapeId);
+      return shape != shapesById.end() &&
+             shape->second.type == PhCollisionShapeType::HeightField;
+    });
+  }
+
+  // With the centre of mass where the body has its own.
+  static JPH::RefConst<JPH::Shape> centred(JPH::RefConst<JPH::Shape> shape,
+                                           const PhPhysicsBodyDesc &body) {
+    if (body.motion != PhPhysicsBodyMotion::Dynamic || !hasOwnInertia(body))
+      return shape;
+    const JPH::Vec3 centerOffset =
+        toJolt(body.centerOfMass) - shape->GetCenterOfMass();
+    if (centerOffset.LengthSq() > 1.0e-12f) {
+      auto offsetResult =
+          JPH::OffsetCenterOfMassShapeSettings(centerOffset, shape.GetPtr())
+              .Create();
+      if (offsetResult.IsValid())
+        shape = offsetResult.Get();
+    }
+    return shape;
+  }
+
+  static bool isThin(const JPH::Shape &shape) {
+    const JPH::Vec3 size = shape.GetLocalBounds().GetSize();
+    return size.ReduceMin() < size.ReduceMax() * 0.02f;
+  }
+
+  // The bodies whose shapes are others than they were, or on a ground in
+  // `grounds`, have them from now on; all else stays as it is, and what is near
+  // wakes up. False when the world is to be built anew for one.
+  bool changeShapes(const PhPhysicsSceneSnapshot &snapshot,
+                    const std::unordered_set<std::string> &grounds) {
+    std::optional<std::unordered_set<std::string_view>> held;
+    for (const auto &body : snapshot.bodies) {
+      const auto record = bodiesById.find(body.bodyId);
+      const auto colliders = collidersByBodyId.find(body.bodyId);
+      if (record == bodiesById.end() || colliders == collidersByBodyId.end())
+        continue;
+      const uint64_t key = shapeKeyOf(colliders->second);
+      const bool isSame = key == record->second.shapeKey;
+      if (isSame &&
+          (grounds.empty() ||
+           std::ranges::none_of(colliders->second, [&](const auto &collider) {
+             return grounds.contains(collider.shapeId);
+           })))
+        continue;
+      if (!isSame) {
+        if (!held)
+          held = heldBodies(snapshot);
+        if (held->contains(body.bodyId) || hasGround(colliders->second))
+          return false;
+      }
+      if (!changeShape(record->second, body, colliders->second))
+        return false;
+      record->second.shapeKey = key;
+    }
+    return true;
+  }
+
+  bool changeShape(BodyRecord &record, const PhPhysicsBodyDesc &body,
+                   const std::vector<PhPhysicsColliderDesc> &colliders) {
+    std::string primary;
+    bool sensor = false;
+    JPH::RefConst<JPH::Shape> shape =
+        createBodyShape(colliders, body.motion, primary, sensor);
+    if (!shape)
+      return false;
+    shape = centred(std::move(shape), body);
+    const bool isDynamic = record.motion == PhPhysicsBodyMotion::Dynamic;
+    // How it rests and is damped goes by that.
+    if (isDynamic && isThin(*shape) != record.thin)
+      return false;
+
     auto &bodyInterface = physics.GetBodyInterfaceNoLock();
-    for (const auto &[bodyId, colliders] : collidersByBodyId) {
-      const auto record = bodiesById.find(bodyId);
-      if (record == bodiesById.end() ||
-          std::ranges::none_of(colliders, [&](const auto &collider) {
-            return changed.contains(collider.shapeId);
-          }))
+    const JPH::BodyID id = record.joltId;
+    JPH::AABox around =
+        bodyInterface.GetTransformedShape(id).GetWorldSpaceBounds();
+    bodyInterface.SetShape(id, shape, false, JPH::EActivation::DontActivate);
+    if (isDynamic && !hasOwnInertia(body)) {
+      JPH::MassProperties mass = shape->GetMassProperties();
+      mass.ScaleToMass(record.mass);
+      JPH::BodyLockWrite lock(physics.GetBodyLockInterfaceNoLock(), id);
+      if (auto *motion =
+              lock.Succeeded() ? lock.GetBody().GetMotionProperties() : nullptr)
+        motion->SetMassProperties(motion->GetAllowedDOFs(), mass);
+    }
+    noteShape(record, *shape, colliders);
+    around.Encapsulate(
+        bodyInterface.GetTransformedShape(id).GetWorldSpaceBounds());
+    around.ExpandBy(JPH::Vec3::sReplicate(0.1f));
+    bodyInterface.ActivateBodiesInAABox(around, {}, {});
+    return true;
+  }
+
+  // What is known of a body by its shape.
+  void noteShape(BodyRecord &record, const JPH::Shape &shape,
+                 const std::vector<PhPhysicsColliderDesc> &colliders) const {
+    if (record.motion == PhPhysicsBodyMotion::Dynamic) {
+      const JPH::Vec3 size = shape.GetLocalBounds().GetSize();
+      record.fluidSemiaxes = 0.5f * toPh(size);
+      record.displacedVolume =
+          4.0f / 3.0f * std::numbers::pi_v<float> * record.fluidSemiaxes.x() *
+          record.fluidSemiaxes.y() * record.fluidSemiaxes.z();
+      record.characteristicRadius = 0.5f * size.ReduceMax();
+      record.thin = isThin(shape);
+      if (size.ReduceMin() == size.GetX())
+        record.thinAxis = JPH::Vec3::sAxisX();
+      else if (size.ReduceMin() == size.GetY())
+        record.thinAxis = JPH::Vec3::sAxisY();
+      else
+        record.thinAxis = JPH::Vec3::sAxisZ();
+    }
+    record.sphereColliders.clear();
+    record.boxColliders.clear();
+    record.cylinderColliders.clear();
+    for (const auto &collider : colliders) {
+      const auto shapeIt = shapesById.find(collider.shapeId);
+      if (collider.trigger || shapeIt == shapesById.end())
         continue;
-      std::string primary;
-      bool sensor = false;
-      const auto shape = createBodyShape(
-          colliders, record->second.fluidDesc.motion, primary, sensor);
-      if (!shape)
+      if (shapeIt->second.type == PhCollisionShapeType::Sphere) {
+        record.sphereColliders.push_back(
+            {toJolt(collider.localTransform.position()),
+             positive(shapeIt->second.radius, 0.001f)});
         continue;
-      const JPH::BodyID id = record->second.joltId;
-      JPH::AABox around =
-          bodyInterface.GetTransformedShape(id).GetWorldSpaceBounds();
-      bodyInterface.SetShape(id, shape, false, JPH::EActivation::DontActivate);
-      around.Encapsulate(
-          bodyInterface.GetTransformedShape(id).GetWorldSpaceBounds());
-      around.ExpandBy(JPH::Vec3::sReplicate(0.1f));
-      bodyInterface.ActivateBodiesInAABox(around, {}, {});
+      }
+      if (shapeIt->second.type == PhCollisionShapeType::Box) {
+        record.boxColliders.push_back(
+            {toJolt(collider.localTransform.position()),
+             toJolt(collider.localTransform.rotation()),
+             toJolt(shapeIt->second.halfExtents)});
+        continue;
+      }
+      if (shapeIt->second.type != PhCollisionShapeType::Capsule &&
+          shapeIt->second.type != PhCollisionShapeType::Cylinder)
+        continue;
+      const float radius = positive(shapeIt->second.radius, 0.001f);
+      const float halfSegment =
+          shapeIt->second.type == PhCollisionShapeType::Cylinder
+              ? positive(shapeIt->second.height, 0.001f) * 0.5f
+              : std::max(0.0f, shapeIt->second.height * 0.5f - radius);
+      record.cylinderColliders.push_back(
+          {toJolt(collider.localTransform.position()),
+           toJolt(collider.localTransform.rotation()), radius, halfSegment});
     }
   }
 
@@ -3147,28 +3306,9 @@ struct PhJoltWorld::Impl {
         }
       const JPH::ObjectLayer objectLayer =
           objectPairFilter.registerPolicy(layer, mask);
-      const bool hasExplicitInertia = body.inertiaDiagonal.x() > 0.0f &&
-                                      body.inertiaDiagonal.y() > 0.0f &&
-                                      body.inertiaDiagonal.z() > 0.0f;
-      if (body.motion == PhPhysicsBodyMotion::Dynamic && hasExplicitInertia) {
-        const JPH::Vec3 centerOffset =
-            toJolt(body.centerOfMass) - shape->GetCenterOfMass();
-        if (centerOffset.LengthSq() > 1.0e-12f) {
-          auto offsetResult =
-              JPH::OffsetCenterOfMassShapeSettings(centerOffset, shape.GetPtr())
-                  .Create();
-          if (offsetResult.IsValid())
-            shape = offsetResult.Get();
-        }
-      }
-      const JPH::Vec3 shapeDimensions = shape->GetLocalBounds().GetSize();
-      const float smallestDimension =
-          std::min({shapeDimensions.GetX(), shapeDimensions.GetY(),
-                    shapeDimensions.GetZ()});
-      const float largestDimension =
-          std::max({shapeDimensions.GetX(), shapeDimensions.GetY(),
-                    shapeDimensions.GetZ()});
-      const bool thin = smallestDimension < largestDimension * 0.02f;
+      const bool hasExplicitInertia = hasOwnInertia(body);
+      shape = centred(std::move(shape), body);
+      const bool thin = isThin(*shape);
 
       uint8_t allowedBits = static_cast<uint8_t>(JPH::EAllowedDOFs::All);
       const auto lockDof = [&](PhPhysicsLockFlag flag, JPH::EAllowedDOFs dof) {
@@ -3268,57 +3408,11 @@ struct PhJoltWorld::Impl {
       record.mass = effectiveMotion == PhPhysicsBodyMotion::Dynamic
                         ? positive(body.mass, 0.001f)
                         : 0.0f;
-      if (effectiveMotion == PhPhysicsBodyMotion::Dynamic) {
-        record.fluidSemiaxes = 0.5f * toPh(shapeDimensions);
-        record.displacedVolume =
-            4.0f / 3.0f * std::numbers::pi_v<float> * record.fluidSemiaxes.x() *
-            record.fluidSemiaxes.y() * record.fluidSemiaxes.z();
-        record.characteristicRadius = 0.5f * largestDimension;
-        record.thin = thin;
-        if (smallestDimension == shapeDimensions.GetX())
-          record.thinAxis = JPH::Vec3::sAxisX();
-        else if (smallestDimension == shapeDimensions.GetY())
-          record.thinAxis = JPH::Vec3::sAxisY();
-        else
-          record.thinAxis = JPH::Vec3::sAxisZ();
-      }
-      if (colliderIt != collidersByBodyId.end()) {
-        for (const auto &collider : colliderIt->second) {
-          const auto shapeIt = shapesById.find(collider.shapeId);
-          if (collider.trigger || shapeIt == shapesById.end())
-            continue;
-          if (shapeIt->second.type == PhCollisionShapeType::Sphere) {
-            record.sphereColliders.push_back(
-                {toJolt(collider.localTransform.position()),
-                 positive(shapeIt->second.radius, 0.001f)});
-            continue;
-          }
-          if (shapeIt->second.type == PhCollisionShapeType::Box) {
-            const PhVector3f absoluteScale{
-                std::abs(collider.localTransform.scale().x()),
-                std::abs(collider.localTransform.scale().y()),
-                std::abs(collider.localTransform.scale().z())};
-            record.boxColliders.push_back(
-                {toJolt(collider.localTransform.position()),
-                 toJolt(collider.localTransform.rotation()),
-                 toJolt(
-                     shapeIt->second.halfExtents.cwiseProduct(absoluteScale))});
-            continue;
-          }
-          if (shapeIt->second.type != PhCollisionShapeType::Capsule &&
-              shapeIt->second.type != PhCollisionShapeType::Cylinder)
-            continue;
-          const float radius = positive(shapeIt->second.radius, 0.001f);
-          const float halfSegment =
-              shapeIt->second.type == PhCollisionShapeType::Cylinder
-                  ? positive(shapeIt->second.height, 0.001f) * 0.5f
-                  : std::max(0.0f, shapeIt->second.height * 0.5f - radius);
-          record.cylinderColliders.push_back(
-              {toJolt(collider.localTransform.position()),
-               toJolt(collider.localTransform.rotation()), radius,
-               halfSegment});
-        }
-      }
+      static const std::vector<PhPhysicsColliderDesc> kNone;
+      const auto &colliders =
+          colliderIt != collidersByBodyId.end() ? colliderIt->second : kNone;
+      noteShape(record, *shape, colliders);
+      record.shapeKey = shapeKeyOf(colliders);
       record.previousWorldTransform = bodyInterface.GetWorldTransform(joltId);
       record.joltId = joltId;
       bodyIdsByJolt[joltId] = body.bodyId;
@@ -4468,9 +4562,12 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   }
 
   if (!isSame) {
-    const auto changed = _impl->changedGrounds(snapshot);
+    const auto grounds = _impl->changedGrounds(snapshot);
     _impl->buildMaps(snapshot);
-    _impl->changeGrounds(changed);
+    if (!_impl->changeShapes(snapshot, grounds)) {
+      _impl->rebuildFromSnapshot(snapshot);
+      return;
+    }
     _impl->matchBodies(snapshot);
     _impl->structure = snapshot.structure;
   }

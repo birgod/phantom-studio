@@ -1,5 +1,6 @@
 #include "scene/3d/PhParticleSurroundings3d.hpp"
 
+#include "physics/PhCollisionShapeSize.hpp"
 #include "render/PhDistanceField.hpp"
 #include "render/PhHeightField.hpp"
 #include "resource/3d/PhCollisionShapeResource.hpp"
@@ -34,15 +35,23 @@ void collectColliders(
         component->hasFlag(PhComponentFlag::EditorOnly) ||
         !(component->layer() & mask))
       continue;
+    PhTransformf placed = component->place();
+    const PhVector3f size = placed.scale();
+    PhCollisionShapeDesc measured;
+    measured.type = given->shapeType();
+    measured.halfExtents = given->halfExtents();
+    measured.radius = given->radius();
+    measured.height = given->height();
+    phPhysicsResize(measured, size);
     PhParticleSystem::Collider collider;
-    const float radius = given->radius();
-    switch (given->shapeType()) {
+    const float radius = measured.radius;
+    switch (measured.type) {
     case PhCollisionShapeType::Plane:
       collider.shape = Shape::Plane;
       break;
     case PhCollisionShapeType::Box:
       collider.shape = Shape::Box;
-      collider.size = given->halfExtents();
+      collider.size = measured.halfExtents;
       break;
     case PhCollisionShapeType::Sphere:
       collider.shape = Shape::Capsule;
@@ -50,36 +59,35 @@ void collectColliders(
       break;
     case PhCollisionShapeType::Capsule:
       collider.shape = Shape::Capsule;
-      collider.size = {radius, given->height() * 0.5f - radius, 0.0f};
+      collider.size = {radius, std::max(measured.height * 0.5f - radius, 0.0f),
+                       0.0f};
       break;
     case PhCollisionShapeType::Cylinder:
       collider.shape = Shape::Cylinder;
-      collider.size = {radius, given->height() * 0.5f, 0.0f};
+      collider.size = {radius, measured.height * 0.5f, 0.0f};
       break;
     case PhCollisionShapeType::Ellipsoid:
       collider.shape = Shape::Ellipsoid;
-      collider.size = given->halfExtents();
+      collider.size = measured.halfExtents;
       break;
     case PhCollisionShapeType::ConvexHull:
     case PhCollisionShapeType::TriangleMesh:
       collider.shape = Shape::Field;
-      collider.field = given->distanceField();
+      collider.field = component->distanceField(size);
       if (!collider.field)
         continue;
       collider.size = collider.field->reach();
       break;
     case PhCollisionShapeType::HeightField:
       collider.shape = Shape::Heights;
-      collider.heights = given->heightField();
+      collider.heights = component->heightField(size);
       if (!collider.heights)
         continue;
       collider.size = collider.heights->reach();
       break;
     }
     collider.id = std::hash<std::string>{}(component->id());
-    // A node's scale does not reach its shape, as in the physics.
-    PhTransformf placed(node.worldMatrix() *
-                        component->localTransform().toMatrix());
+    // The shape is as large as that already, as in the physics.
     placed.setScale({1.0f, 1.0f, 1.0f});
     collider.matrix = placed.toMatrix();
     const float away =

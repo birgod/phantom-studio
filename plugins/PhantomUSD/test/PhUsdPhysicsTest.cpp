@@ -3,6 +3,7 @@
 #include <resource/3d/PhPhysicsMaterialResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dArchive.hpp>
 #include <scene/3d/components/physics/PhActuatorComponent3d.hpp>
 #include <scene/3d/components/physics/PhColliderComponent3d.hpp>
@@ -190,7 +191,7 @@ def Xform "Room"
   ASSERT_GE(shape.primitive, 0);
   const auto &corners = result.primitives[shape.primitive].mesh.vertices;
   ASSERT_EQ(corners.size(), 3u);
-  // As large as it stands, which no backend would make it.
+  // As large as it stands.
   float farthest = 0.0f;
   for (const Ph3dDecodeVertex &corner : corners)
     farthest = std::max(farthest, corner.position.x());
@@ -225,6 +226,22 @@ def Xform "Hammer" (
   EXPECT_EQ(collider.node, nodeOf(result, "Hammer"));
   expectNear(collider.position, {0, 2, 0}, 1e-5f);
   EXPECT_FLOAT_EQ(result.physics.shapes[collider.shape].radius, 1.0f);
+
+  // And no larger in a scene, unless it is made so there.
+  PhSceneContainer3dResource model;
+  ASSERT_TRUE(model.loadFromFile((files.root() / "a.usda").generic_string()));
+  PhScene3d scene;
+  scene.rootNode()->addComponent(std::make_shared<PhPhysicsWorldComponent3d>());
+  PhNode3d *hammer =
+      scene.rootNode()->addChild(PhScene3dArchive::instantiateContainer(model));
+  for (const float size : {1.0f, 3.0f}) {
+    hammer->transform().setScale(PhVector3f(size, size, size));
+    const PhPhysicsSceneSnapshot told = scene.buildPhysicsSnapshot();
+    ASSERT_EQ(told.shapes.size(), 1u);
+    EXPECT_NEAR(told.shapes[0].radius, size, 1e-3f);
+    expectNear(told.colliders.at(0).localTransform.position(), {0, 2 * size, 0},
+               1e-3f);
+  }
 }
 
 namespace {

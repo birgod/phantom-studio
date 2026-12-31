@@ -5,6 +5,7 @@
 #include "core/PhMesh3d.hpp"
 #include "core/PhMeshSimplify.hpp"
 #include "core/PhObjectMeta.hpp"
+#include "physics/PhCollisionShapeSize.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhDistanceField.hpp"
 #include "render/PhHeightField.hpp"
@@ -12,7 +13,16 @@
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <mutex>
+#include <utility>
+#include <vector>
+
+struct PhCollisionShapeResource::SizedField {
+  PhVector3f size{1.0f, 1.0f, 1.0f};
+  PhCollisionShapeSize made;
+  PhDistanceFieldBaker field;
+};
 
 struct PhCollisionShapeResource::Impl {
   PhCollisionShapeType shapeType = PhCollisionShapeType::Box;
@@ -31,6 +41,7 @@ struct PhCollisionShapeResource::Impl {
 
   mutable std::mutex fieldMutex;
   mutable PhDistanceFieldBaker field;
+  mutable std::vector<std::weak_ptr<SizedField>> sizedFields;
 
   PhRef<PhTextureResource> heightMap;
   float middle = 0.5f;
@@ -189,6 +200,34 @@ PhCollisionShapeResource::distanceField() const {
   auto mesh = collisionMesh();
   std::lock_guard<std::mutex> lock(_impl->fieldMutex);
   return _impl->field.of(mesh, hull);
+}
+
+std::shared_ptr<const PhDistanceField> PhCollisionShapeResource::distanceField(
+    const PhVector3f &size, std::shared_ptr<SizedField> &held) const {
+  if (size == PhVector3f(1.0f, 1.0f, 1.0f)) {
+    held.reset();
+    return distanceField();
+  }
+  const bool hull = _impl->shapeType == PhCollisionShapeType::ConvexHull;
+  if (!hull && _impl->shapeType != PhCollisionShapeType::TriangleMesh)
+    return nullptr;
+  const auto mesh = collisionMesh();
+  std::lock_guard<std::mutex> lock(_impl->fieldMutex);
+  // One at a time, as the baker does it, while it grows.
+  if (!held || (held->size != size && !held->field.isBusy())) {
+    held.reset();
+    auto &all = _impl->sizedFields;
+    std::erase_if(all, [](const auto &one) { return one.expired(); });
+    for (const auto &one : all)
+      if (auto there = one.lock(); there && there->size == size)
+        held = std::move(there);
+    if (!held) {
+      held = std::make_shared<SizedField>();
+      held->size = size;
+      all.push_back(held);
+    }
+  }
+  return held->field.of(held->made.mesh(mesh, held->size), hull);
 }
 
 std::shared_ptr<const PhHeightField>

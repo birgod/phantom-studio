@@ -56,6 +56,20 @@ double PhPhysicsWriter3d::Way::advance(uint64_t now, double frequency) {
              : 1.0;
 }
 
+namespace {
+
+// Of a pose in the world, under what `inverse` leads into. Under what mirrors
+// it a node was told of as turned along x (PhPhysicsReader3d): back it goes.
+PhTransformf localOf(const PhMatrix4f &inverse, const PhTransformf &worldPose) {
+  PhMatrix4f local = inverse * worldPose.toMatrix();
+  if (local.toEigen().topLeftCorner<3, 3>().determinant() < 0.0f)
+    for (int row = 0; row < 3; ++row)
+      local(row, 0) *= -1.0f;
+  return PhTransformf(local);
+}
+
+} // namespace
+
 size_t PhPhysicsWriter3d::depthOf(const PhNode3d &node) {
   size_t depth = 0;
   for (const auto *parent = node.parent(); parent; parent = parent->parent())
@@ -75,7 +89,7 @@ void PhPhysicsWriter3d::place(PhNode3d &node, const PhTransformf &worldPose) {
   if (const auto *parent = node.parent())
     if (const PhMatrix4f world = parent->worldMatrix();
         !(world == PhMatrix4f::Identity())) {
-      const PhTransformf local(world.inverse() * worldPose.toMatrix());
+      const PhTransformf local = localOf(world.inverse(), worldPose);
       placeIn(node, local.position(), local.rotation());
       return;
     }
@@ -114,9 +128,8 @@ bool PhPhysicsWriter3d::put(const PhScene3d &scene, Body &body,
         frame.inverse = world.inverse();
     }
     if (!frame.isWorld) {
-      const PhTransformf local(
-          frame.inverse *
-          PhTransformf(worldPose.position, worldPose.rotation).toMatrix());
+      const PhTransformf local = localOf(
+          frame.inverse, PhTransformf(worldPose.position, worldPose.rotation));
       return placeIn(*place.node, local.position(), local.rotation());
     }
   }
