@@ -96,11 +96,24 @@ struct Mix {
 PH_API bool draw(PhGpuCommandBuffer &commands, const Mix &mix,
                  PhGpuTextureFormat format, PhGpuSampleCount samples);
 
+using Box = PhVectorCanvas2d::Box;
+struct Size {
+  uint32_t width = 0, height = 0;
+};
+// Where a picture may have something when each of its pixels is made of what is
+// up to `x` and `y` pixels around its place in another, between two of which
+// it is taken linearly, and that has nothing outside of `area`.
+PH_API Box spread(const Box &area, Size from, Size to, float x, float y);
+
 // Puts `source`, out of focus by a Gaussian of `sigma` pixels, over all of
 // `target`. Beyond its edges the source goes on as it is there: what is outside
 // of a picture is not known, and is rarely nothing. Outside of any pass.
+//
+// With `area`, outside of which there is nothing in the source, only what that
+// spreads to is worked out, and it is that afterwards. The target is one that
+// is cleared to nothing then.
 PH_API bool blur(PhGpuCommandBuffer &commands, PhGpuTexture &source,
-                 PhGpuTexture &target, float sigma);
+                 PhGpuTexture &target, float sigma, Box *area = nullptr);
 
 constexpr size_t kMostMoments = 32;
 
@@ -112,6 +125,6 @@ constexpr size_t kMostMoments = 32;
 PH_API bool smear(PhGpuCommandBuffer &commands, PhGpuTexture &source,
                   PhGpuTexture &target, std::span<const Place> moments,
                   size_t all, const std::array<bool, 4> &goesOn,
-                  const PhVectorCanvas2d::Box &area);
+                  const Box &area);
 
 } // namespace PhPictureMix

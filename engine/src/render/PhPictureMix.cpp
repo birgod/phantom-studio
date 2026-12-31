@@ -171,12 +171,16 @@ Tools toolsFor(const PipelineKey &key) {
   return {made.get(), all.sampler.get()};
 }
 
+PhPictureMix::Size sizeOf(const PhGpuTexture &texture) {
+  return {texture.width(), texture.height()};
+}
+
 // Over all of `target`, from `source` alone. There is nothing outside of
-// `area`, where it is given.
+// `area`.
 template <typename Block>
 bool pass(PhGpuCommandBuffer &commands, Kind kind, PhGpuTexture &source,
           PhGpuTexture &target, const Block &block,
-          const PhVectorCanvas2d::Box *area = nullptr) {
+          const PhPictureMix::Box &area) {
   const Tools tools =
       toolsFor({kind, target.format(), PhGpuSampleCount::Count1});
   if (!tools.pipeline)
@@ -188,9 +192,8 @@ bool pass(PhGpuCommandBuffer &commands, Kind kind, PhGpuTexture &source,
     return false;
   commands.setViewport({0.0f, 0.0f, static_cast<float>(target.width()),
                         static_cast<float>(target.height())});
-  if (area)
-    commands.setScissor({area->x0, area->y0, area->width(), area->height()});
-  if (!area || !area->empty()) {
+  if (!area.empty()) {
+    commands.setScissor({area.x0, area.y0, area.width(), area.height()});
     commands.bindGraphicsPipeline(*tools.pipeline);
     commands.bindFragmentSampler(0, source, *tools.sampler);
     commands.pushFragmentUniformData(0, bytesOf(block));
@@ -200,9 +203,11 @@ bool pass(PhGpuCommandBuffer &commands, Kind kind, PhGpuTexture &source,
   return true;
 }
 
-// Along one axis, or none with no sigma.
+// Along one axis, or none with no sigma. `area` is where there is anything: of
+// the source, and then of the target.
 bool blurStep(PhGpuCommandBuffer &commands, PhGpuTexture &source,
-              PhGpuTexture &target, int axis, float sigma) {
+              PhGpuTexture &target, int axis, float sigma,
+              PhPictureMix::Box &area) {
   BlurBlock block{};
   if (sigma > 0.0f) {
     block.along[axis] =
@@ -210,7 +215,11 @@ bool blurStep(PhGpuCommandBuffer &commands, PhGpuTexture &source,
     block.along[2] = sigma;
     block.along[3] = std::ceil(sigma * 3.0f);
   }
-  return pass(commands, Blurred, source, target, block);
+  const float reach = block.along[3];
+  area =
+      PhPictureMix::spread(area, sizeOf(source), sizeOf(target),
+                           axis == 0 ? reach : 0.0f, axis == 1 ? reach : 0.0f);
+  return pass(commands, Blurred, source, target, block, area);
 }
 
 void write(const PhPictureMix::Place &place, float (&into)[4][4]) {
@@ -325,20 +334,43 @@ bool PhPictureMix::draw(PhGpuCommandBuffer &commands, const Mix &mix,
   return true;
 }
 
+PhPictureMix::Box PhPictureMix::spread(const Box &area, Size from, Size to,
+                                       float x, float y) {
+  if (area.empty())
+    return {};
+  // A pixel more than there can be at each end, for what is rounded.
+  const auto side = [](int first, int last, uint32_t before, uint32_t after,
+                       float reach) {
+    const double scale = static_cast<double>(after) / before;
+    const double most = after;
+    return std::pair(
+        static_cast<int>(std::clamp(
+            std::floor((first - 1.0 - reach) * scale) - 1.0, 0.0, most)),
+        static_cast<int>(std::clamp(
+            std::ceil((last + 1.0 + reach) * scale) + 1.0, 0.0, most)));
+  };
+  const auto [x0, x1] = side(area.x0, area.x1, from.width, to.width, x);
+  const auto [y0, y1] = side(area.y0, area.y1, from.height, to.height, y);
+  return {x0, y0, x1, y1};
+}
+
 // A wide one is worked out on a smaller picture: nobody sees it, and it costs
 // no more the wider it is. The steps between are finer than 8 bits, or a wide
 // one would come out in bands.
 bool PhPictureMix::blur(PhGpuCommandBuffer &commands, PhGpuTexture &source,
-                        PhGpuTexture &target, float sigma) {
+                        PhGpuTexture &target, float sigma, Box *area) {
+  Box all{0, 0, static_cast<int>(source.width()),
+          static_cast<int>(source.height())};
+  Box &seen = area ? *area : all;
   if (!std::isfinite(sigma) || sigma < 0.05f)
-    return blurStep(commands, source, target, 0, 0.0f);
+    return blurStep(commands, source, target, 0, 0.0f, seen);
   constexpr PhGpuTextureFormat kBetween = PhGpuTextureFormat::RGBA16F;
   uint32_t width = source.width(), height = source.height();
   PhTexturePool::Taken held;
   PhGpuTexture *from = &source;
   const auto step = [&](int axis, float reach) {
     auto to = PhTexturePool::take(width, height, kBetween);
-    if (!to || !blurStep(commands, *from, *to, axis, reach))
+    if (!to || !blurStep(commands, *from, *to, axis, reach, seen))
       return false;
     held = std::move(to);
     from = held.get();
@@ -358,14 +390,14 @@ bool PhPictureMix::blur(PhGpuCommandBuffer &commands, PhGpuTexture &source,
   if (!step(0, sigma))
     return false;
   if (!isSmaller)
-    return blurStep(commands, *from, target, 1, sigma);
-  return step(1, sigma) && blurStep(commands, *from, target, 0, 0.0f);
+    return blurStep(commands, *from, target, 1, sigma, seen);
+  return step(1, sigma) && blurStep(commands, *from, target, 0, 0.0f, seen);
 }
 
 bool PhPictureMix::smear(PhGpuCommandBuffer &commands, PhGpuTexture &source,
                          PhGpuTexture &target, std::span<const Place> moments,
                          size_t all, const std::array<bool, 4> &goesOn,
-                         const PhVectorCanvas2d::Box &area) {
+                         const Box &area) {
   if (moments.size() > kMostMoments || all < moments.size() || all == 0)
     return false;
   const auto width = static_cast<float>(source.width());
@@ -382,5 +414,5 @@ bool PhPictureMix::smear(PhGpuCommandBuffer &commands, PhGpuTexture &source,
   block.size[1] = height;
   block.size[2] = static_cast<float>(moments.size());
   block.size[3] = 1.0f / static_cast<float>(all);
-  return pass(commands, Smeared, source, target, block, &area);
+  return pass(commands, Smeared, source, target, block, area);
 }

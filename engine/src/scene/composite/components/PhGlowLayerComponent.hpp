@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "render/PhPictureMix.hpp"
 #include "render/PhPostEffects.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 
@@ -41,9 +42,10 @@ public:
   // Whether it would change anything.
   bool glows() const;
   // Puts `canvas` with its glow into `target`, both premultiplied and of one
-  // size and format. Opens render passes, so call it outside one.
+  // size and format. Opens render passes, so call it outside one. `area` as in
+  // PhBloom::apply.
   bool render(PhGpuCommandBuffer &cb, PhGpuTexture &canvas,
-              PhGpuTexture &target);
+              PhGpuTexture &target, PhPictureMix::Box *area = nullptr);
 
 protected:
   void onStop() override;

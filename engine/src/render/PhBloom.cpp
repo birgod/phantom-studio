@@ -10,6 +10,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "render/PhTexturePool.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -150,6 +151,21 @@ PhGpuPipeline *applyPipeline(PhGpuTextureFormat format) {
   return cache.applyPipelines.back().second.get();
 }
 
+using PhPictureMix::Box;
+
+Box allOf(const PhGpuTexture &texture) {
+  return {0, 0, static_cast<int>(texture.width()),
+          static_cast<int>(texture.height())};
+}
+
+// Where there is light in `to` when that is made from `from` by a filter that
+// goes `reach` of its pixels far.
+Box spread(const Box &area, const PhGpuTexture &from, const PhGpuTexture &to,
+           float reach) {
+  return PhPictureMix::spread(area, {from.width(), from.height()},
+                              {to.width(), to.height()}, reach, reach);
+}
+
 template <typename Block> PhByteArray bytesOf(const Block &block) {
   return PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block));
 }
@@ -159,16 +175,14 @@ template <typename Block> PhByteArray bytesOf(const Block &block) {
 struct PhBloom::Impl {
   // Half the picture, a quarter, ...: each first the bright parts shrunk that
   // far, then with the ones below widened into it.
-  std::vector<std::unique_ptr<PhGpuTexture>> steps;
-  uint32_t width = 0;
-  uint32_t height = 0;
+  std::vector<PhTexturePool::Taken> steps;
   std::unique_ptr<PhGpuSampler> sampler;
   bool samplerWraps = false;
 
   bool ensure(uint32_t w, uint32_t h, bool wraps);
   bool pass(PhGpuCommandBuffer &cb, PhGpuPipeline &pipeline,
             PhGpuTexture &source, PhGpuTexture &target, const BloomBlock &block,
-            bool keeps);
+            bool keeps, const Box &area);
 };
 
 bool PhBloom::Impl::ensure(uint32_t w, uint32_t h, bool wraps) {
@@ -191,34 +205,28 @@ bool PhBloom::Impl::ensure(uint32_t w, uint32_t h, bool wraps) {
     samplerWraps = wraps;
   }
 
-  if (!steps.empty() && width == w && height == h)
+  uint32_t stepWidth = w, stepHeight = h;
+  if (!steps.empty() && steps[0]->isValid() &&
+      steps[0]->width() == std::max(w / 2, 1u) &&
+      steps[0]->height() == std::max(h / 2, 1u))
     return true;
   steps.clear();
-  uint32_t stepWidth = w, stepHeight = h;
   do {
     stepWidth = std::max(stepWidth / 2, 1u);
     stepHeight = std::max(stepHeight / 2, 1u);
-    auto texture = device->newTexture();
-    texture->setType(PhGpuTextureType::Texture2D);
-    texture->setFormat(kLightFormat);
-    texture->setUsage(PhGpuTextureUsage::ColorTarget |
-                      PhGpuTextureUsage::Sampler);
-    texture->setSize(stepWidth, stepHeight);
-    texture->setMipLevels(1);
-    if (!texture->create()) {
+    auto texture = PhTexturePool::take(stepWidth, stepHeight, kLightFormat);
+    if (!texture) {
       steps.clear();
       return false;
     }
     steps.push_back(std::move(texture));
   } while (std::min(stepWidth, stepHeight) >= 2 * kSmallest);
-  width = w;
-  height = h;
   return true;
 }
 
 bool PhBloom::Impl::pass(PhGpuCommandBuffer &cb, PhGpuPipeline &pipeline,
                          PhGpuTexture &source, PhGpuTexture &target,
-                         const BloomBlock &block, bool keeps) {
+                         const BloomBlock &block, bool keeps, const Box &area) {
   PhGpuColorTargetInfo color;
   color.texture = &target;
   color.clear = !keeps;
@@ -226,10 +234,13 @@ bool PhBloom::Impl::pass(PhGpuCommandBuffer &cb, PhGpuPipeline &pipeline,
   color.store = true;
   if (!cb.beginRenderPass(&color, 1, nullptr))
     return false;
-  cb.bindGraphicsPipeline(pipeline);
-  cb.bindFragmentSampler(0, source, *sampler);
-  cb.pushFragmentUniformData(0, bytesOf(block));
-  cb.draw(3);
+  if (!area.empty()) {
+    cb.setScissor({area.x0, area.y0, area.width(), area.height()});
+    cb.bindGraphicsPipeline(pipeline);
+    cb.bindFragmentSampler(0, source, *sampler);
+    cb.pushFragmentUniformData(0, bytesOf(block));
+    cb.draw(3);
+  }
   cb.endRenderPass();
   return true;
 }
@@ -266,25 +277,42 @@ PhGpuTexture *PhBloom::render(PhGpuCommandBuffer &cb, const Source &source,
     return block;
   };
 
+  // How far bloom.frag.hlsl looks, in pixels of what it reads.
+  constexpr float kDownReach = 2.0f, kUpReach = 1.0f;
   auto &steps = _impl->steps;
-  if (!_impl->pass(cb, *bright, picture, *steps[0], blockFor(picture), false))
-    return nullptr;
-  for (size_t i = 1; i < steps.size(); ++i)
-    if (!_impl->pass(cb, *down, *steps[i - 1], *steps[i],
-                     blockFor(*steps[i - 1]), false))
+  // Where there is anything in each.
+  std::vector<Box> areas(steps.size());
+  for (size_t i = 0; i < steps.size(); ++i) {
+    PhGpuTexture &from = i == 0 ? picture : *steps[i - 1];
+    if (!source.area || source.wraps)
+      areas[i] = allOf(*steps[i]);
+    else
+      areas[i] = spread(i == 0 ? *source.area : areas[i - 1], from, *steps[i],
+                        kDownReach);
+    if (!_impl->pass(cb, i == 0 ? *bright : *down, from, *steps[i],
+                     blockFor(from), false, areas[i]))
       return nullptr;
-  for (size_t i = steps.size() - 1; i > 0; --i)
+  }
+  for (size_t i = steps.size() - 1; i > 0; --i) {
+    areas[i - 1] =
+        areas[i - 1].with(spread(areas[i], *steps[i], *steps[i - 1], kUpReach));
     if (!_impl->pass(cb, *up, *steps[i], *steps[i - 1], blockFor(*steps[i]),
-                     true))
+                     true, areas[i - 1]))
       return nullptr;
+  }
+  if (source.area)
+    *source.area = areas[0];
   return steps[0].get();
 }
 
 bool PhBloom::apply(PhGpuCommandBuffer &cb, PhGpuTexture &picture,
-                    PhGpuTexture &target, const PhBloomSettings &settings) {
+                    PhGpuTexture &target, const PhBloomSettings &settings,
+                    Box *area) {
   PhGpuPipeline *pipeline = applyPipeline(target.format());
+  Box lit = area ? *area : allOf(picture);
   PhGpuTexture *light =
-      pipeline ? render(cb, {.texture = &picture}, settings) : nullptr;
+      pipeline ? render(cb, {.texture = &picture, .area = &lit}, settings)
+               : nullptr;
   if (!light)
     return false;
 
@@ -297,6 +325,12 @@ bool PhBloom::apply(PhGpuCommandBuffer &cb, PhGpuTexture &picture,
   color.cycle = true;
   if (!cb.beginRenderPass(&color, 1, nullptr))
     return false;
+  const Box seen =
+      (area ? *area : allOf(target)).with(spread(lit, *light, target, 0.0f));
+  if (!seen.empty())
+    cb.setScissor({seen.x0, seen.y0, seen.width(), seen.height()});
+  if (area)
+    *area = seen;
   ApplyBlock block{};
   block.light[0] = settings.tint.r * settings.intensity;
   block.light[1] = settings.tint.g * settings.intensity;
@@ -308,5 +342,7 @@ bool PhBloom::apply(PhGpuCommandBuffer &cb, PhGpuTexture &picture,
   cb.pushFragmentUniformData(0, bytesOf(block));
   cb.draw(3);
   cb.endRenderPass();
+  // For the next picture that glows.
+  _impl->steps.clear();
   return true;
 }

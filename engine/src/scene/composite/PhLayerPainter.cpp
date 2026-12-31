@@ -728,23 +728,24 @@ private:
   bool finish(const Group &group, Taken &picture, Area &area) {
     const auto pass = [&](const auto &work) {
       Taken into = take();
-      if (!into || !work(*picture, *into))
+      Area spread = area;
+      if (!into || !work(*picture, *into, spread))
         return;
       picture = std::move(into);
-      area = all(); // it spreads
+      area = spread;
     };
     if (auto *blur = group.layer->getEnabledComponent<PhBlurLayerComponent>())
       if (const float sigma = blur->sigma() * scaleOf(*group.layer);
           sigma >= 0.05f)
-        pass([&](PhGpuTexture &from, PhGpuTexture &into) {
-          return PhPictureMix::blur(_commands, from, into, sigma);
+        pass([&](PhGpuTexture &from, PhGpuTexture &into, Area &spread) {
+          return PhPictureMix::blur(_commands, from, into, sigma, &spread);
         });
     if (auto *glow = group.layer->getEnabledComponent<PhGlowLayerComponent>();
         glow && glow->glows() && !_covers) {
       // Only what is there glows, and what is lit does more.
       const bool isPassed = cut(group, false, true, picture);
-      pass([&](PhGpuTexture &from, PhGpuTexture &into) {
-        return glow->render(_commands, from, into);
+      pass([&](PhGpuTexture &from, PhGpuTexture &into, Area &spread) {
+        return glow->render(_commands, from, into, &spread);
       });
       return isPassed;
     }

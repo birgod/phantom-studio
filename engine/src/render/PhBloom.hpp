@@ -1,6 +1,7 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
+#include "render/PhPictureMix.hpp"
 #include "render/PhPostEffects.hpp"
 
 #include <memory>
@@ -14,7 +15,8 @@ class PhGpuTexture;
 // through the same sizes, each mixed with the one below. That is a blur as wide
 // as the picture for a third more pixels than its first, half-sized step.
 //
-// Holds the textures of one picture's size; the pipelines are shared.
+// Holds the textures render() draws on, of one picture's size, from one call to
+// the next; apply() only while it works. The pipelines are shared.
 class PH_API PhBloom {
 public:
   struct Source {
@@ -24,6 +26,10 @@ public:
     float exposure = 1.0f;
     // The left edge goes on from the right one (a full panorama).
     bool wraps = false;
+    // Where there is anything in it; null for all of it. Only what that spreads
+    // to is worked out, and it is where the light is afterwards. Not with one
+    // that wraps.
+    PhPictureMix::Box *area = nullptr;
   };
 
   PhBloom();
@@ -42,9 +48,12 @@ public:
   PhGpuSampler *sampler() const;
 
   // `picture` with its light over it, into `target`, both premultiplied and
-  // of one format. Light over nothing covers it by as much as it shows.
+  // of one format. Light over nothing covers it by as much as it shows. With
+  // `area`, outside of which there is nothing in the picture, it is where there
+  // is something in the target afterwards, which is one cleared to nothing.
   bool apply(PhGpuCommandBuffer &cb, PhGpuTexture &picture,
-             PhGpuTexture &target, const PhBloomSettings &settings);
+             PhGpuTexture &target, const PhBloomSettings &settings,
+             PhPictureMix::Box *area = nullptr);
 
 private:
   struct Impl;

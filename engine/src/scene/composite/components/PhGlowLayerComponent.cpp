@@ -71,10 +71,11 @@ bool PhGlowLayerComponent::glows() const {
 }
 
 bool PhGlowLayerComponent::render(PhGpuCommandBuffer &cb, PhGpuTexture &canvas,
-                                  PhGpuTexture &target) {
+                                  PhGpuTexture &target,
+                                  PhPictureMix::Box *area) {
   if (!_impl->bloom)
     _impl->bloom = std::make_unique<PhBloom>();
-  return _impl->bloom->apply(cb, canvas, target, _impl->settings);
+  return _impl->bloom->apply(cb, canvas, target, _impl->settings, area);
 }
 
 void PhGlowLayerComponent::onStop() {
