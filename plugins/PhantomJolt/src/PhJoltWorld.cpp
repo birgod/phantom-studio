@@ -2467,9 +2467,9 @@ struct PhJoltWorld::Impl {
           lock.GetBody().GetMotionProperties());
       if (!motion)
         continue;
-      const JPH::Vec3 localFluid =
-          lock.GetBody().GetRotation().Conjugated() *
-          (toJolt(desc.fluidVelocity) - lock.GetBody().GetLinearVelocity());
+      // A vertex's velocity is all of it, and not beside the body's.
+      const JPH::Vec3 localFluid = lock.GetBody().GetRotation().Conjugated() *
+                                   toJolt(desc.fluidVelocity);
       const float retained = std::exp(-record.fluidDampingRate * timestep);
       for (auto &vertex : motion->GetVertices())
         if (vertex.mInvMass > 0.0f)
@@ -2533,9 +2533,8 @@ struct PhJoltWorld::Impl {
       if (!motion)
         continue;
       auto &vertices = motion->GetVertices();
-      const JPH::Vec3 localWind =
-          lock.GetBody().GetRotation().Conjugated() *
-          (toJolt(desc.fluidVelocity) - lock.GetBody().GetLinearVelocity());
+      const JPH::Vec3 localWind = lock.GetBody().GetRotation().Conjugated() *
+                                  toJolt(desc.fluidVelocity);
       for (size_t i = 0; i + 2 < record.elements.size(); i += 3) {
         const uint32_t a = record.elements[i];
         const uint32_t b = record.elements[i + 1];

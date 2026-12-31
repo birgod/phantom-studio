@@ -2915,7 +2915,8 @@ struct PhMujocoWorld::Impl {
         posed = true;
       }
     }
-    if (posed)
+    // Where the vertices are, startDeformables goes by.
+    if (posed || std::ranges::any_of(authored.deformables, startsDeformed))
       mj_forward(model, data);
     startDeformables(authored);
     for (const auto &body : snapshot.bodies) {
@@ -3462,14 +3463,9 @@ void PhMujocoWorld::writeBack(PhPhysicsWriteBack &out) {
     mjtNum velocity[6] = {};
     mj_objectVelocity(_impl->model, _impl->data, mjOBJ_BODY, record.bodyIndex,
                       velocity, 0);
-    const PhVector3f nativeAngularVelocity = toMujocoVector3(velocity);
-    const PhVector3f nativeOriginVelocity = toMujocoVector3(velocity + 3);
-    const PhVector3f centerOffset =
-        toMujocoVector3(&_impl->data->xipos[3 * record.bodyIndex]) -
-        nativePosition;
-    body.angularVelocity = toPhantomAxial(nativeAngularVelocity);
-    body.linearVelocity = toPhantom(nativeOriginVelocity +
-                                    nativeAngularVelocity.cross(centerOffset));
+    // For mjOBJ_BODY that is of its centre of mass; mjOBJ_XBODY is where it is.
+    body.angularVelocity = toPhantomAxial(toMujocoVector3(velocity));
+    body.linearVelocity = toPhantom(toMujocoVector3(velocity + 3));
     body.hasVelocity = true;
   }
   for (const auto &[_, record] : _impl->deformablesById) {

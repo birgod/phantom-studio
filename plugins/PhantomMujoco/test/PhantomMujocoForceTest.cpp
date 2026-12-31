@@ -432,3 +432,80 @@ TEST(PhantomForceTest, ASoftOneIsPulledWhereTheForceIs) {
     }
   });
 }
+
+// The air of the world, too, takes a cloth along until it is as fast as that
+// is, and no less.
+TEST(PhantomForceTest, TheWorldsAirTakesASoftOneAlongUpToItsSpeed) {
+  inEach([](PhPhysicsProvider &provider) {
+    if (provider.name() == PhMujocoProvider().name())
+      return; // its own, which is a drag on each vertex
+    Stage stage;
+    const PhVector3f wind(0.0f, 2.0f, 0.0f);
+    stage.snapshot.world.fluidDensity = 10.0f;
+    stage.snapshot.world.fluidVelocity = wind;
+    stage.cloth("cloth", {0.0f, 0.0f, 0.0f}).mass = 0.05f;
+    auto world = provider.createWorld(stage.snapshot.world);
+    world->rebuild(stage.snapshot);
+    stepFor(*world, stage, 3.0);
+    const PhVector3f before = middleOf(*world, "cloth");
+    stepFor(*world, stage, 0.5);
+    const PhVector3f after = middleOf(*world, "cloth");
+    EXPECT_NEAR((after.y() - before.y()) / 0.5f, wind.y(), 0.15f);
+  });
+}
+
+// What is told of a body that turns round beside its middle is how fast its
+// mass goes.
+TEST(PhantomForceTest, TheVelocityToldIsThatOfTheMass) {
+  inEach([](PhPhysicsProvider &provider) {
+    Stage stage;
+    PhPhysicsBodyDesc &body = stage.box("body", {0.0f, 0.0f, 0.0f});
+    body.centerOfMass = {0.2f, 0.0f, 0.0f};
+    body.inertiaDiagonal = {0.1f, 0.1f, 0.1f};
+    body.linearVelocity = {0.0f, 1.0f, 0.0f};
+    body.angularVelocity = {0.0f, 0.0f, 5.0f};
+    auto world = provider.createWorld(stage.snapshot.world);
+    world->rebuild(stage.snapshot);
+    for (int i = 0; i < 30; ++i) {
+      stepFor(*world, stage, kFrame);
+      expectNear(velocityOf(*world, "body"), {0.0f, 1.0f, 0.0f}, 0.02f);
+    }
+    const auto at = stateOf(*world, "body").worldTransform;
+    expectNear(PhVector3f(at.position() +
+                          at.rotation() * PhVector3f(0.2f, 0.0f, 0.0f)),
+               {0.2f, 0.5f, 0.0f}, 0.03f);
+  });
+}
+
+TEST(PhantomForceTest, ASoftOneMayStartOutOfShape) {
+  Stage stage;
+  PhPhysicsDeformableDesc &cloth = stage.cloth("cloth", {1.0f, 2.0f, 3.0f});
+  cloth.restVertices = cloth.vertices;
+  // Drawn out along x, and a little up at one end.
+  for (PhVector3f &vertex : cloth.vertices)
+    vertex = {vertex.x() * 1.25f, vertex.x() > 0.15f ? 0.03f : 0.0f,
+              vertex.z()};
+  const auto started = cloth.vertices;
+  const auto rest = cloth.restVertices;
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(stage.snapshot.world);
+  world->rebuild(stage.snapshot);
+  const auto told = verticesOf(*world, "cloth");
+  ASSERT_EQ(told.size(), started.size());
+  for (size_t i = 0; i < told.size(); ++i)
+    expectNear(PhVector3f(told[i] - PhVector3f(1.0f, 2.0f, 3.0f)), started[i],
+               1e-4f);
+  // It draws together to how wide it is at rest.
+  const auto width = [&] {
+    const auto now = verticesOf(*world, "cloth");
+    return (now[14] - now[10]).norm();
+  };
+  EXPECT_NEAR(width(), 0.5f, 1e-3f);
+  float least = 1.0f;
+  for (int i = 0; i < 60; ++i) {
+    stepFor(*world, stage, kFrame);
+    least = std::min(least, width());
+  }
+  EXPECT_LT(least, 0.45f);
+  EXPECT_NEAR((rest[14] - rest[10]).norm(), 0.4f, 1e-4f);
+}
