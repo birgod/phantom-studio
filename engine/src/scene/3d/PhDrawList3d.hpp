@@ -115,19 +115,28 @@ public:
   };
   std::vector<Nearby> nearby(const PhScene3d &scene, const Search &search);
 
-  // All but the meshes that are known, which have no gizmo and do nothing of
-  // their own as a step goes by. `eye` as of Wanted; those on one of `always`
-  // whatever the distance.
+  // All but the meshes that are known, which have no gizmo. `eye` as of Wanted;
+  // those on one of `always` whatever the distance.
   std::vector<PhComponent3d *> others(const PhScene3d &scene,
                                       const PhVector3f *eye = nullptr,
                                       std::span<PhNode3d *const> always = {});
-  struct Step {
+  // One that does something of its own as a step goes by, and what of it
+  // (PhNode::answersTo).
+  struct PH_API Step {
     PhNode *object = nullptr;
     PhComponent3d *component = nullptr; // null for a node
-    // Its content is kept up to date (PhNode::updateNodeContent).
-    bool hasContent = false;
+    bool peelsPose = false;
+    bool updatesContent = false; // and is loaded, so its content is kept up
+    bool mayBeLive = false;      // likewise
+    bool isLate = false;
+
+    static Step of(PhNode3d &node, bool hasContent);
+    static Step of(PhComponent3d &component, bool hasContent);
+    bool isAny() const {
+      return peelsPose || updatesContent || mayBeLive || isLate;
+    }
   };
-  // Those, and the nodes that do something as a step goes by.
+  // In the order of the scene.
   std::shared_ptr<const std::vector<Step>> steps(const PhScene3d &scene);
   // What the meshes that are known are drawn with, each once.
   std::vector<std::shared_ptr<PhMaterial3dResource>>

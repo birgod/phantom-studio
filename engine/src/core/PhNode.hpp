@@ -87,7 +87,14 @@ public:
   // it is known to be nothing: the class has no override of it and no script
   // may have one. In a scene of thousands that is nearly all of them, and
   // PhTreePasses goes by the others alone.
-  enum class Pass : uint8_t { Update, Content, LiveContent };
+  // The last two are a PhComponent3d's.
+  enum class Pass : uint8_t {
+    Update,
+    Content,
+    LiveContent,
+    PeelPose,
+    LateContent
+  };
   bool answersTo(Pass pass) const;
   // Said of each class as it is registered (PhType), so that none has to say
   // it of itself.
@@ -160,8 +167,9 @@ protected:
   // unless it is started and running.
   void drivenRuns();
 
-private:
   static void noteLeftAsIs(PhTypeInfo &type, Pass pass);
+
+private:
   bool isRunningHere() const { return isEnabled() && isTakingPartHere(); }
   // The passes over what runs, once this is known to.
   void updateRunning(double deltaTime);

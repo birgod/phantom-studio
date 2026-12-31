@@ -44,6 +44,7 @@ struct Drawn {
   uint32_t range = kNone; // the innermost it is in
   bool isEditorOnly = false;
   bool hasContent = false; // it is loaded, and so is all above it
+  PhDrawList3d::Step step; // while it is not known
   // One of those: the rest here holds. Else it is to be asked itself.
   bool isKnown = false;
   bool hasMesh = false;
@@ -76,7 +77,8 @@ struct Node {
   uint32_t range = kNone;
   bool isEditorOnly = false;
   bool hasContent = false;
-  bool isStep = false;
+  bool isPlain = false;    // a node and no more
+  PhDrawList3d::Step step; // where it is not
   bool hasOthers = false; // among what is drawn: one that is not known
   PhMatrix4f world;
 };
@@ -306,7 +308,9 @@ struct PhDrawList3d::Impl {
       own.world = node.worldMatrix();
       own.isEditorOnly = isEditorOnly;
       own.hasContent = hasContent;
-      own.isStep = !isJust<PhNode3d>(node);
+      own.isPlain = isJust<PhNode3d>(node);
+      if (!own.isPlain)
+        own.step = Step::of(node, hasContent);
       own.firstDrawn = static_cast<uint32_t>(drawn.size());
       own.firstMesh = static_cast<uint32_t>(meshes.size());
       spans.above.push_back(above);
@@ -334,6 +338,8 @@ struct PhDrawList3d::Impl {
           isEditorOnly || component->hasFlag(PhComponentFlag::EditorOnly);
       each.hasContent = hasContent && component->isLoaded();
       each.isKnown = isKnowable(each);
+      if (!each.isKnown)
+        each.step = Step::of(*component, each.hasContent);
       nodes[at].hasOthers = nodes[at].hasOthers || !each.isKnown;
     }
     nodes[at].endDrawn = static_cast<uint32_t>(drawn.size());
@@ -348,13 +354,14 @@ struct PhDrawList3d::Impl {
     auto does = std::make_shared<std::vector<Step>>();
     others.clear();
     for (const Node &node : nodes) {
-      if (node.isStep)
-        does->push_back({node.node, nullptr, node.hasContent});
+      if (node.step.isAny())
+        does->push_back(node.step);
       if (node.hasOthers)
         for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i)
           if (const Drawn &each = drawn[i]; !each.isKnown) {
             others.push_back(i);
-            does->push_back({each.component, each.component, each.hasContent});
+            if (each.step.isAny())
+              does->push_back(each.step);
           }
     }
     steps = std::move(does);
@@ -400,7 +407,7 @@ struct PhDrawList3d::Impl {
     return isKnowable(each) == each.isKnown;
   }
   bool isStillSo(const Node &node) const {
-    if (isJust<PhNode3d>(*node.node) == node.isStep)
+    if (isJust<PhNode3d>(*node.node) != node.isPlain)
       return false;
     for (uint32_t i = node.firstDrawn; i < node.endDrawn; ++i)
       if (!isStillSo(drawn[i]))
@@ -945,6 +952,23 @@ struct PhDrawList3d::Impl {
            !(wanted.occluders && wanted.occluders->hides(bounds));
   }
 };
+
+PhDrawList3d::Step PhDrawList3d::Step::of(PhNode3d &node, bool hasContent) {
+  using Pass = PhNode::Pass;
+  return {.object = &node,
+          .updatesContent = hasContent && node.answersTo(Pass::Content),
+          .mayBeLive = hasContent && node.answersTo(Pass::LiveContent)};
+}
+PhDrawList3d::Step PhDrawList3d::Step::of(PhComponent3d &component,
+                                          bool hasContent) {
+  using Pass = PhNode::Pass;
+  return {.object = &component,
+          .component = &component,
+          .peelsPose = component.answersTo(Pass::PeelPose),
+          .updatesContent = hasContent && component.answersTo(Pass::Content),
+          .mayBeLive = hasContent && component.answersTo(Pass::LiveContent),
+          .isLate = component.answersTo(Pass::LateContent)};
+}
 
 PhDrawList3d::PhDrawList3d() : _impl(std::make_unique<Impl>()) {}
 PhDrawList3d::~PhDrawList3d() = default;

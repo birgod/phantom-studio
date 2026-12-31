@@ -232,7 +232,8 @@ protected:
     for (size_t i = 0; i < steps->size(); ++i) {
       ASSERT_EQ((*steps)[i].object, (*otherSteps)[i].object);
       ASSERT_EQ((*steps)[i].component, (*otherSteps)[i].component);
-      ASSERT_EQ((*steps)[i].hasContent, (*otherSteps)[i].hasContent);
+      ASSERT_EQ((*steps)[i].updatesContent, (*otherSteps)[i].updatesContent);
+      ASSERT_EQ((*steps)[i].mayBeLive, (*otherSteps)[i].mayBeLive);
     }
     ASSERT_EQ(list.others(scene, &eye), anew.others(scene, &eye));
     ASSERT_EQ(list.materials(scene), anew.materials(scene));

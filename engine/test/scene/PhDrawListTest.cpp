@@ -1,4 +1,5 @@
 #include <PhEngine.hpp>
+#include <core/PhObjectScript.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhViewOccluders.hpp>
 #include <math/PhViewSides.hpp>
@@ -9,6 +10,9 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhSceneWalks3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
+#include <scene/3d/components/PhLookAtComponent3d.hpp>
+#include <scene/3d/components/PhMediaPlayerComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshModifierComponents3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
@@ -17,7 +21,10 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -58,6 +65,21 @@ public:
 private:
   std::vector<std::string> &told;
   std::string name;
+};
+
+// A script that has none of the hooks.
+class Idle : public PhObjectScript {
+public:
+  PhTypeInfo *type() const override { return nullptr; }
+  void load() override {}
+  void start() override {}
+  void stop() override {}
+  void unload() override {}
+  bool reload() override { return true; }
+  std::optional<PhVariant> callHook(std::string_view,
+                                    std::span<const PhVariant>) override {
+    return std::nullopt;
+  }
 };
 
 class PhDrawListTest : public ::testing::Test {
@@ -507,4 +529,47 @@ TEST_F(PhDrawListTest, AStepAsksAllInOrder) {
   d->act = [&] { two->setActive(false); };
   scene.updateContent();
   EXPECT_EQ(told, (Told{"-e", "-d", "-a", "a", "d", "+a"}));
+}
+
+TEST_F(PhDrawListTest, AStepAsksOnlyWhatDoesSomething) {
+  using Step = PhDrawList3d::Step;
+  const auto steps = [&] { return *list.steps(scene); };
+  auto light = std::make_shared<PhLightComponent3d>();
+  group->addComponent(light);
+  EXPECT_TRUE(steps().empty());
+  EXPECT_EQ(list.others(scene).size(), 1u);
+
+  auto player = std::make_shared<PhMediaPlayerComponent3d>();
+  one->addComponent(player);
+  auto look = std::make_shared<PhLookAtComponent3d>();
+  two->addComponent(look);
+  std::vector<std::string> told;
+  auto unknown = std::make_shared<Stepper>(told, "a"); // nobody registered it
+  two->addComponent(unknown);
+  ASSERT_EQ(steps().size(), 3u);
+  const Step plays = steps()[0], looks = steps()[1], any = steps()[2];
+  EXPECT_EQ(plays.component, player.get());
+  EXPECT_TRUE(plays.updatesContent && plays.mayBeLive);
+  EXPECT_FALSE(plays.peelsPose || plays.isLate);
+  EXPECT_EQ(looks.component, look.get());
+  EXPECT_TRUE(looks.peelsPose);
+  EXPECT_FALSE(looks.isLate);
+  EXPECT_EQ(any.component, unknown.get());
+  EXPECT_TRUE(any.peelsPose && any.updatesContent && any.mayBeLive &&
+              any.isLate);
+
+  // One given a script may do anything, and is as it was without.
+  light->setScript(std::make_unique<Idle>());
+  ASSERT_EQ(steps().size(), 4u);
+  EXPECT_EQ(steps()[0].component, light.get());
+  EXPECT_TRUE(steps()[0].updatesContent);
+  light->setScript(nullptr);
+  EXPECT_EQ(steps().size(), 3u);
+  group->setScript(std::make_unique<Idle>());
+  ASSERT_EQ(steps().size(), 4u);
+  EXPECT_EQ(steps()[0].object, group);
+  EXPECT_EQ(steps()[0].component, nullptr);
+  EXPECT_TRUE(steps()[0].updatesContent);
+  group->setScript(nullptr);
+  EXPECT_EQ(steps().size(), 3u);
 }

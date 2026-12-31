@@ -210,7 +210,7 @@ bool PhScene3d::hasLiveContent() const {
     return true;
   const auto steps = _impl->drawList.steps(*this);
   if (std::ranges::any_of(*steps, [](const PhDrawList3d::Step &step) {
-        return step.hasContent && step.object->hasLiveContent();
+        return step.mayBeLive && step.object->hasLiveContent();
       }))
     return true;
   const auto materials = _impl->drawList.materials(*this);
@@ -331,7 +331,7 @@ void visitLeft(PhNode3d &node, bool hasContent, bool isBackwards,
   };
   const auto visitOn = [&](size_t i) {
     if (auto *component = node.getComponentAt(i); component->isEnabled())
-      visitOnce({component, component, hasContent && component->isLoaded()});
+      visitOnce(Step::of(*component, hasContent && component->isLoaded()));
   };
   const auto visitUnder = [&](size_t i) {
     if (PhNode3d *child = node.getChild(i); child->isShown())
@@ -347,10 +347,10 @@ void visitLeft(PhNode3d &node, bool hasContent, bool isBackwards,
     for (size_t i = node.componentCount(); i-- > 0;)
       if (i < node.componentCount())
         visitOn(i);
-    visitOnce({&node, nullptr, hasContent});
+    visitOnce(Step::of(node, hasContent));
     return;
   }
-  visitOnce({&node, nullptr, hasContent});
+  visitOnce(Step::of(node, hasContent));
   for (size_t i = 0; i < node.componentCount() && isOn(); ++i)
     visitOn(i);
   for (size_t i = 0; i < node.childCount() && isOn(); ++i)
@@ -401,11 +401,11 @@ void PhScene3d::updateContent() {
   }
   // What was laid over the pose comes off, the top one first.
   eachStep(*this, _impl->drawList, true, [](const Step &step) {
-    if (step.component)
+    if (step.peelsPose)
       step.component->peelPose();
   });
   eachStep(*this, _impl->drawList, false, [](const Step &step) {
-    if (!step.hasContent)
+    if (!step.updatesContent)
       return;
     PhStepProfile::Work work(*step.object, PhStepWork::Content);
     step.object->onUpdateContent();
@@ -416,7 +416,7 @@ void PhScene3d::updateContent() {
   // have moved the joints, and before anything is drawn: skins bend their
   // meshes, recorders take the pose down.
   eachStep(*this, _impl->drawList, false, [](const Step &step) {
-    if (step.component)
+    if (step.isLate)
       step.component->lateUpdateContent();
   });
 }

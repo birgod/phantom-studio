@@ -17,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 class PhNode3d;
@@ -338,6 +339,17 @@ public:
   // off, the top one first, so that each reads the pose under it fresh --
   // the one under it may have moved, or an animation.
   virtual void peelPose() {}
+  template <typename T> static void noteKind(PhTypeInfo &type) {
+    PhComponent::noteKind<T>(type);
+    if constexpr (requires { &T::peelPose; })
+      if constexpr (std::is_same_v<decltype(&T::peelPose),
+                                   decltype(&PhComponent3d::peelPose)>)
+        noteLeftAsIs(type, Pass::PeelPose);
+    if constexpr (requires { &T::lateUpdateContent; })
+      if constexpr (std::is_same_v<decltype(&T::lateUpdateContent),
+                                   decltype(&PhComponent3d::lateUpdateContent)>)
+        noteLeftAsIs(type, Pass::LateContent);
+  }
 
   virtual void renderDepth3d(const PhDepthRender3dContext &context) {}
 

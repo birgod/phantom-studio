@@ -218,6 +218,10 @@ constexpr std::string_view nameOf(PhNode::Pass pass) {
     return "onUpdateContent";
   case PhNode::Pass::LiveContent:
     return "hasLiveContent";
+  case PhNode::Pass::PeelPose:
+    return "peelPose";
+  case PhNode::Pass::LateContent:
+    return "lateUpdateContent";
   }
   return {};
 }
