@@ -19,6 +19,7 @@
 #include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
 #include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
 
+#include <functional>
 #include <memory>
 #include <random>
 #include <string>
@@ -527,6 +528,80 @@ TEST_F(PhPhysicsReaderTest, ABodyThatLiesStillTellsNobody) {
     writer.present(scene, 150 + 100 * i, 1000.0);
   }
   EXPECT_EQ(node->propertyRevision(), still);
+}
+
+// Whoever changes one that lies still, or what it is under, it goes back to
+// where physics has it.
+TEST_F(PhPhysicsReaderTest, WhatLiesStillIsPutBackWhenItIsMoved) {
+  PhNode3d *above = scene.createNode("Above");
+  PhNode3d *under = above->createChild("Under");
+  PhNode3d *node = under->createChild("Body");
+  auto body = std::make_shared<PhRigidBodyComponent3d>();
+  node->addComponent(body);
+  PhNode3d *below = node->createChild("Between")->createChild("Below");
+  below->addComponent(std::make_shared<PhRigidBodyComponent3d>());
+  PhPhysicsWriter3d writer;
+  uint64_t step = 0;
+  float height = 2.0f;
+  const auto apply = [&] {
+    const auto result = backOf({below, node}, height);
+    ++step;
+    writer.apply(scene, result);
+    writer.take(result, 0.1 * static_cast<double>(step), 100 * step, 1000.0);
+  };
+  const auto present = [&] { writer.present(scene, 100 * step + 99, 1000.0); };
+  const auto expectThere = [&] {
+    EXPECT_NEAR(heightOf(*node), height, 1e-4f);
+    EXPECT_NEAR(node->worldMatrix()(0, 3), 2.0f, 1e-4f);
+    EXPECT_NEAR(heightOf(*below), height, 1e-4f);
+    EXPECT_NEAR(below->worldMatrix()(0, 3), 1.0f, 1e-4f);
+    EXPECT_EQ(body->linearVelocity().y(), height);
+  };
+  const auto settle = [&] {
+    for (int i = 0; i < 4; ++i) {
+      apply();
+      present();
+    }
+    expectThere();
+  };
+  const std::vector<std::function<void()>> changes{
+      [&] { node->transform().setPosition({5.0f, 5.0f, 5.0f}); },
+      [&] { below->transform().setPosition({5.0f, 5.0f, 5.0f}); },
+      [&] { below->parent()->transform().setPosition({0.0f, 1.0f, 0.0f}); },
+      [&] { under->transform().setPosition({3.0f, 0.0f, 0.0f}); },
+      [&] { above->transform().setRotation({PhVector3f::UnitZ(), 0.5f}); },
+      [&] { body->setLinearVelocity({9.0f, 9.0f, 9.0f}); },
+      [&] { node->moveTo(*scene.rootNode()); },
+      [&] { height = 3.0f; },
+  };
+  for (const auto &change : changes) {
+    settle();
+    change(); // between two steps
+    apply();
+    expectThere();
+    settle();
+    apply();
+    change(); // within one, as a script does
+    if (height == 2.0f) {
+      present();
+      EXPECT_NEAR(heightOf(*node), height, 1e-4f);
+      EXPECT_NEAR(heightOf(*below), height, 1e-4f);
+    }
+    apply();
+    expectThere();
+  }
+  // Taken in hand and let go again, it goes on from where physics has it.
+  settle();
+  body->setMotionType(Motion::Kinematic);
+  node->transform().setPosition({5.0f, 5.0f, 5.0f});
+  for (int i = 0; i < 3; ++i) {
+    apply();
+    present();
+    EXPECT_NEAR(heightOf(*node), 5.0f, 1e-4f);
+    EXPECT_NEAR(heightOf(*below), height, 1e-4f);
+  }
+  body->setMotionType(Motion::Dynamic);
+  settle();
 }
 
 TEST_F(PhPhysicsReaderTest, BodiesAreShownOnTheirWay) {
