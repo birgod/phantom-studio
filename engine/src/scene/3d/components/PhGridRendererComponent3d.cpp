@@ -24,7 +24,8 @@ struct FragGridUniform {
   float axisAligned;  // offset 156,  4 bytes
   float originDepth;  // offset 160,  4 bytes
   float tMin;         // offset 164,  4 bytes
-  float pad[2];       // offset 168,  8 bytes
+  float pixelRatio;   // offset 168,  4 bytes
+  float pad;          // offset 172,  4 bytes
   float axisLineU[4]; // offset 176, 16 bytes
   float axisLineV[4]; // offset 192, 16 bytes
 };
@@ -239,6 +240,7 @@ void PhGridRendererComponent3d::render3d(const PhRender3dContext &context) {
   std::memcpy(frag.vpRel, vpRelF.data(), sizeof(float) * 16);
   frag.originDepth = originDepth;
   frag.tMin = tMin;
+  frag.pixelRatio = context.pixelRatio;
   frag.cameraPos[0] = cameraPosition.x();
   frag.cameraPos[1] = cameraPosition.y();
   frag.cameraPos[2] = cameraPosition.z();

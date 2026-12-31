@@ -167,10 +167,12 @@ public:
   // Everything drawn on top of the finished image: the grid and any other
   // Overlay-pass component, then the transform gizmo and the editor overlays.
   // Runs against the display target after tone mapping, sharing the scene's
-  // depth buffer so overlays are still occluded by geometry.
+  // depth buffer so overlays are still occluded by geometry. The size is the
+  // view's, `pixelRatio` of the picture's pixels to one of its own.
   void renderOverlay(PhGpuCommandBuffer &commandBuffer,
                      PhCameraComponent3d &camera, PhScene3dRenderMode mode,
-                     uint32_t viewportWidth, uint32_t viewportHeight,
+                     float viewportWidth, float viewportHeight,
+                     float pixelRatio,
                      std::span<PhNode3d *const> selectedNodes = {});
 
   // Render all cameras that have a target texture into their textures.
@@ -459,8 +461,8 @@ private:
   void renderEditorItems(PhGpuCommandBuffer &commandBuffer,
                          PhCameraComponent3d &camera,
                          const PhMatrix4f &viewProjection,
-                         const PhVector3f &cameraPosition,
-                         uint32_t viewportWidth, uint32_t viewportHeight,
+                         const PhVector3f &cameraPosition, float viewportWidth,
+                         float viewportHeight,
                          std::span<PhNode3d *const> selectedNodes);
 
   // Every enabled camera of the show with a target texture.

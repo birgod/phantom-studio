@@ -318,7 +318,7 @@ bool PhOutlineRenderer::renderMask(PhGpuCommandBuffer &cb,
 }
 
 bool PhOutlineRenderer::composite(PhGpuCommandBuffer &cb,
-                                  PhGpuTexture &colorTarget) {
+                                  PhGpuTexture &colorTarget, float pixelRatio) {
   if (!_impl->maskTarget || !_impl->ensurePipelines())
     return false;
 
@@ -340,7 +340,7 @@ bool PhOutlineRenderer::composite(PhGpuCommandBuffer &cb,
   block.color[3] = _impl->color.a;
   block.texelSize[0] = _impl->width > 0 ? 1.0f / _impl->width : 0.0f;
   block.texelSize[1] = _impl->height > 0 ? 1.0f / _impl->height : 0.0f;
-  block.thickness = _impl->thickness;
+  block.thickness = _impl->thickness * pixelRatio;
   cb.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));
 

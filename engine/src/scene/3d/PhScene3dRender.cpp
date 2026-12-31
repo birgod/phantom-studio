@@ -1687,8 +1687,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
 
 void PhScene3d::renderOverlay(PhGpuCommandBuffer &commandBuffer,
                               PhCameraComponent3d &camera,
-                              PhScene3dRenderMode mode, uint32_t viewportWidth,
-                              uint32_t viewportHeight,
+                              PhScene3dRenderMode mode, float viewportWidth,
+                              float viewportHeight, float pixelRatio,
                               std::span<PhNode3d *const> selectedNodes) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
@@ -1702,13 +1702,14 @@ void PhScene3d::renderOverlay(PhGpuCommandBuffer &commandBuffer,
                             mode == PhScene3dRenderMode::Editor
                                 ? PhRender3dMode::Editor
                                 : PhRender3dMode::Runtime,
-                            static_cast<float>(viewportWidth),
-                            static_cast<float>(viewportHeight),
+                            viewportWidth,
+                            viewportHeight,
                             nullptr,
                             nullptr,
                             PhShadingMode::Full,
                             PhRender3dPass::Overlay,
                             nullptr};
+  context.pixelRatio = pixelRatio;
   context.time = contentTime();
   context.layers = camera.cullingMask();
   context.eye = cameraPos;
@@ -1723,18 +1724,16 @@ void PhScene3d::renderEditorItems(PhGpuCommandBuffer &commandBuffer,
                                   PhCameraComponent3d &camera,
                                   const PhMatrix4f &viewProjection,
                                   const PhVector3f &cameraPosition,
-                                  uint32_t viewportWidth,
-                                  uint32_t viewportHeight,
+                                  float viewportWidth, float viewportHeight,
                                   std::span<PhNode3d *const> selectedNodes) {
   if (const auto gizmos = _impl->roster.all<PhTransformGizmoComponent3d>(*this);
       !gizmos->empty())
     gizmos->front()->render(commandBuffer, viewProjection, cameraPosition,
-                            static_cast<float>(viewportWidth),
-                            static_cast<float>(viewportHeight));
+                            viewportWidth, viewportHeight);
 
   _impl->overlayRenderer.render(
-      commandBuffer, viewProjection, cameraPosition,
-      static_cast<float>(viewportWidth), static_cast<float>(viewportHeight),
+      commandBuffer, viewProjection, cameraPosition, viewportWidth,
+      viewportHeight,
       _impl->drawList.others(*this, &cameraPosition, selectedNodes), &camera,
       selectedNodes);
 }

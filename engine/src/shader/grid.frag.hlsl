@@ -9,8 +9,8 @@ cbuffer FragGridBlock : register(b0, space3)
     float axisAligned; // 1 in an axis-locked ortho view, else 0
     float originDepth; // NDC depth at which the ray origin is taken
     float tMin;        // ray parameter at the start of the depth range
+    float pixelRatio;  // of the picture's pixels to one of the view's
     float pad0;
-    float pad1;
     // The two world axes lying in the grid plane, already projected: a 3D line
     // projects to a 2D line, so dot(xyz, float3(ndc, 1)) is the distance to it
     // in pixels. w is 0 for an axis that does not project to a line at all.
@@ -102,7 +102,8 @@ Output main(Input input)
     float fade = 1.0 - clamp((dist - nearFade) / max(farFade - nearFade, 1.0), 0.0, 1.0);
     if (fade < 0.001) { discard; return output; }
 
-    float2 du = fwidth(uv);
+    // Over one pixel of the view, which the widths and spacings are in.
+    float2 du = fwidth(uv) * pixelRatio;
 
     // Adaptive grid: two crossfading decades. The finer decade fades out as its
     // lines densify past a comfortable on-screen spacing; because every coarse

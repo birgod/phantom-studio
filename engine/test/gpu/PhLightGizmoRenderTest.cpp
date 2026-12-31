@@ -1,16 +1,22 @@
 #include <PhEngine.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
 #include <render/PhPostProcessChain.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhBonesComponent3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhGridRendererComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhParticleComponent3d.hpp>
+#include <scene/3d/components/PhTransformGizmoComponent3d.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -364,6 +370,76 @@ TEST_F(PhLightGizmoRender, MarkerKeepsItsSizeOnScreen) {
   EXPECT_NEAR(static_cast<float>(far.litPixels),
               static_cast<float>(near.litPixels),
               static_cast<float>(near.litPixels) * 0.25f);
+}
+
+// On an enlarged screen the picture has more pixels than the view: all that is
+// drawn over the scene is as large in the view, its lines as wide.
+TEST_F(PhLightGizmoRender, OverlaysKeepTheirSizeInAFinerPicture) {
+  constexpr int kView = 240;
+  enum Kind { Marker, Handles, Outline, Grid };
+  for (const Kind kind : {Marker, Handles, Outline, Grid}) {
+    GizmoSceneFixture fixture;
+    std::vector<PhNode3d *> selection;
+    if (kind != Marker) {
+      fixture.scene.rootNode()->takeChild(fixture.lightNode);
+      auto *node = fixture.scene.rootNode()->addChild(
+          std::make_unique<PhNode3d>("Node"));
+      if (kind == Handles) {
+        auto gizmo = std::make_shared<PhTransformGizmoComponent3d>();
+        gizmo->setMode(PhTransformGizmoMode::Rotate);
+        gizmo->setView(fixture.camera, kView, kView);
+        node->addComponent(gizmo);
+      } else if (kind == Outline) {
+        auto mesh = std::make_shared<PhMeshComponent3d>();
+        mesh->setMesh(
+            PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+                PhPrimitiveMesh3d::makeBoxGeometry(4.0f, 4.0f, 4.0f))));
+        node->addComponent(mesh);
+        selection.push_back(node);
+      } else {
+        node->addComponent(std::make_shared<PhGridRendererComponent3d>());
+        fixture.cameraNode->transform().setPosition({3.0f, 6.0f, 9.0f});
+        fixture.cameraNode->transform().lookAt(PhVector3f::Zero());
+      }
+    }
+
+    // How much light there is and how far it reaches, by the view's pixels.
+    struct Drawn {
+      float light = 0.0f;
+      float reach = 0.0f;
+    };
+    const auto drawn = [&](float ratio) {
+      PhScene3dRenderer renderer;
+      const int size = static_cast<int>(std::lround(kView * ratio));
+      renderer.setSize(size, size, ratio);
+      renderer.setClearColor(kClearColor);
+      renderer.postProcess().setToneMapping(PhToneMapping::None);
+      renderer.postProcess().setFxaaEnabled(false);
+      Drawn out;
+      if (!renderer.renderEditor(fixture.scene, *fixture.camera, selection) ||
+          !renderer.image())
+        return out;
+      for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+          const PhColor c = renderer.image()->getPixel(x, y);
+          const float light = c.r + c.g + c.b;
+          out.light += light / (ratio * ratio);
+          if (light > 0.3f)
+            out.reach = std::max(out.reach, std::hypot(x + 0.5f - size * 0.5f,
+                                                       y + 0.5f - size * 0.5f) /
+                                                ratio);
+        }
+      return out;
+    };
+    const Drawn plain = drawn(1.0f);
+    ASSERT_GT(plain.light, 20.0f) << kind;
+    for (const float ratio : {1.5f, 2.0f, 3.0f}) {
+      const Drawn fine = drawn(ratio);
+      EXPECT_NEAR(fine.light / plain.light, 1.0f, 0.12f)
+          << kind << " " << ratio;
+      EXPECT_NEAR(fine.reach, plain.reach, 1.5f) << kind << " " << ratio;
+    }
+  }
 }
 
 // ── What the light covers, only while selected ───────────────────────────────

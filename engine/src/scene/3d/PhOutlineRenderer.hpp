@@ -27,6 +27,7 @@ public:
   void setSize(int width, int height);
 
   void setColor(const PhColor &color);
+  // In pixels of the view.
   void setThickness(float pixels);
 
   // Render selected silhouettes into the mask. Opens its own render pass.
@@ -36,8 +37,10 @@ public:
                   const PhMatrix4f &viewProjection);
 
   // Composite the outline onto `colorTarget` (loaded, not cleared). Opens its
-  // own render pass. Call only after a successful renderMask().
-  bool composite(PhGpuCommandBuffer &cb, PhGpuTexture &colorTarget);
+  // own render pass. Call only after a successful renderMask(). `pixelRatio`
+  // of the target's pixels make one of the view's.
+  bool composite(PhGpuCommandBuffer &cb, PhGpuTexture &colorTarget,
+                 float pixelRatio = 1.0f);
 
   void invalidate();
 

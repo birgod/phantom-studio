@@ -17,7 +17,7 @@ struct Input
     float2 uv : TEXCOORD0;
 };
 
-static const int MAX_R = 4;
+static const int MAX_R = 16;
 
 float4 main(Input input) : SV_Target
 {
@@ -27,15 +27,16 @@ float4 main(Input input) : SV_Target
 
     float t2 = thickness * thickness;
     float coverage = 0.0;
-    [unroll] for (int y = -MAX_R; y <= MAX_R; ++y)
+    int reach = min((int)thickness, MAX_R);
+    [loop] for (int y = -reach; y <= reach; ++y)
     {
-        [unroll] for (int x = -MAX_R; x <= MAX_R; ++x)
+        [loop] for (int x = -reach; x <= reach; ++x)
         {
             float2 d = float2(x, y);
             if (dot(d, d) > t2)
                 continue;
             float2 uv = input.uv + d * texelSize;
-            coverage = max(coverage, maskTex.Sample(maskSmp, uv).r);
+            coverage = max(coverage, maskTex.SampleLevel(maskSmp, uv, 0.0).r);
         }
     }
 

@@ -148,6 +148,9 @@ struct PhRender3dContext {
   // image is -- a render texture can pick its own. Opaque and Transparent
   // always draw into PhPostProcessChain::HdrFormat.
   PhGpuTextureFormat overlayFormat = PhGpuTextureFormat::RGBA8;
+  // In the Overlay pass the viewport is counted in the view's pixels, which
+  // widths and sizes there are in; this many of the picture's make one.
+  float pixelRatio = 1.0f;
   // Samples per pixel of the pass being drawn, which every pipeline drawing
   // in it has to be built for: above Count1 for a camera with MSAA in the
   // Opaque and Transparent passes; the Overlay pass is always single-sampled.

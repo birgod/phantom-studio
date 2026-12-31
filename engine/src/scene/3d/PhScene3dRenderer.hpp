@@ -24,8 +24,10 @@ public:
   PhScene3dRenderer(const PhScene3dRenderer &) = delete;
   PhScene3dRenderer &operator=(const PhScene3dRenderer &) = delete;
 
-  // (Re)create the render target for the given size
-  void setSize(int width, int height);
+  // In pixels of the picture. The editor's view has fewer of its own where the
+  // screen is enlarged: `pixelRatio` of the picture's to one of the view's,
+  // which the sizes and widths of the overlays are in.
+  void setSize(int width, int height, float pixelRatio = 1.0f);
 
   int width() const;
   int height() const;

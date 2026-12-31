@@ -1998,7 +1998,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
             if (auto *node = findSceneObjectById<PhNode3d>(*scene3d, id))
               selectedNodes.push_back(node);
 
-          state.renderer3d.setSize(request.width, request.height);
+          state.renderer3d.setSize(request.width, request.height,
+                                   request.pixelRatio);
           state.renderer3d.setClearColor(request.clearColor);
           state.renderer3d.setShadingMode(request.shadingMode);
           state.renderer3d.setPipelinedReadback(pipelineReadback);

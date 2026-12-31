@@ -62,6 +62,7 @@ struct PhScene3dRenderer::Impl {
   PhImage cpuImage;
   int width = 0;
   int height = 0;
+  float pixelRatio = 1.0f;
   PhColor clearColor{0.0f, 0.0f, 0.0f, 1.0f};
   PhOutlineRenderer outline;
   PhPostProcessChain postProcess;
@@ -152,7 +153,8 @@ void PhScene3dRenderer::setSharedTarget(PhGpuTexture *target) {
   _impl->sharedTarget = target;
 }
 
-void PhScene3dRenderer::setSize(int width, int height) {
+void PhScene3dRenderer::setSize(int width, int height, float pixelRatio) {
+  _impl->pixelRatio = pixelRatio > 0.0f ? pixelRatio : 1.0f;
   if (_impl->width == width && _impl->height == height && _impl->sceneTarget) {
     return;
   }
@@ -422,8 +424,6 @@ bool PhScene3dRenderer::renderImpl(
 
   const PhScene3dRenderMode mode = selectedNodes ? PhScene3dRenderMode::Editor
                                                  : PhScene3dRenderMode::Runtime;
-  const auto viewportWidth = static_cast<uint32_t>(_impl->width);
-  const auto viewportHeight = static_cast<uint32_t>(_impl->height);
 
   // A view of what the camera would really record comes through its lens. The
   // editor's own view is for working in, and its gizmos are drawn straight.
@@ -487,15 +487,21 @@ bool PhScene3dRenderer::renderImpl(
   // Its depth is the straight one in the warp, so nothing to test against here.
   if (!warp &&
       commandBuffer->beginRenderPass(&overlayTarget, 1, &overlayDepth)) {
+    const auto width = static_cast<float>(_impl->width);
+    const auto height = static_cast<float>(_impl->height);
+    // What a primitive batch scales its widths by.
+    commandBuffer->setViewport({0.0f, 0.0f, width, height});
     scene.renderOverlay(
-        *commandBuffer, *camera, mode, viewportWidth, viewportHeight,
+        *commandBuffer, *camera, mode, width / _impl->pixelRatio,
+        height / _impl->pixelRatio, _impl->pixelRatio,
         selectedNodes ? std::span<PhNode3d *const>(*selectedNodes)
                       : std::span<PhNode3d *const>());
     commandBuffer->endRenderPass();
   }
 
   if (outline)
-    _impl->outline.composite(*commandBuffer, *_impl->displayTarget);
+    _impl->outline.composite(*commandBuffer, *_impl->displayTarget,
+                             _impl->pixelRatio);
 
   return _impl->finish(*commandBuffer);
 }
