@@ -62,7 +62,7 @@ endif()
 # Who makes it. The About dialog, the package vendor and the copyright the
 # macOS / Windows file properties show all read these; NOTICE says the same.
 set(PH_APP_VENDOR "birgod.com")
-set(PH_APP_COPYRIGHT "Copyright © 2025-2026 birgod.com and Phantom Studio contributors")
+set(PH_APP_COPYRIGHT "Copyright © 2025-2027 birgod.com and Phantom Studio contributors")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
