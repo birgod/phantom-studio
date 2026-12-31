@@ -88,6 +88,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1055,11 +1056,9 @@ TEST_F(PhMovieRenderTest, WhatMovesIsBlurredByTheShutter) {
   }
 }
 
-// A slow falloff in an HDR scene has no bands in a movie of 8 bits, neither in
-// one picture a frame nor in the mean of several, and what stands still is the
-// same in both.
+// A slow falloff has no bands in a movie of 8 bits, neither in one picture a
+// frame nor in the mean of several, and what stands still is the same in both.
 TEST_F(PhMovieRenderTest, ASlowFalloffHasNoBands) {
-  scene->setColorMode(PhSceneColorMode::Hdr);
   auto *layer = canvasLayer->addChild(std::make_unique<PhLayer>("Falloff"));
   layer->setSize({float(kSize) * 2, float(kSize) * 2});
   auto shape = std::make_shared<PhShapeLayerComponent>();
@@ -1075,9 +1074,18 @@ TEST_F(PhMovieRenderTest, ASlowFalloffHasNoBands) {
   settings.shutterAngle = 180.0;
   settings.duration = 1.0 / 30.0;
   std::vector<uint8_t> still;
-  for (const auto &[samples, step] :
-       {std::pair{1, 0.0f}, {8, 0.0f}, {8, 0.05f}}) {
-    SCOPED_TRACE(std::format("{} samples, fade {}", samples, step));
+  using enum PhSceneColorMode;
+  for (const auto &[mode, samples, step] : {std::tuple{Hdr, 1, 0.0f},
+                                            {Hdr, 8, 0.0f},
+                                            {Hdr, 8, 0.05f},
+                                            {Sdr, 1, 0.0f},
+                                            {Sdr, 8, 0.0f},
+                                            {Sdr, 8, 0.05f},
+                                            {Sdr8, 1, 0.0f},
+                                            {Sdr8, 8, 0.0f}}) {
+    SCOPED_TRACE(
+        std::format("mode {}, {} samples, fade {}", int(mode), samples, step));
+    scene->setColorMode(mode);
     settings.samples = samples;
     fade = step;
     std::vector<uint8_t> eight, fine;
@@ -1091,7 +1099,7 @@ TEST_F(PhMovieRenderTest, ASlowFalloffHasNoBands) {
     constexpr int kBlock = 16;
     double most = 0.0, least = 255.0, highest = 0.0;
     for (int left = 0; left < kSize; left += kBlock) {
-      double sum = 0.0, wanted = 0.0;
+      double sum = 0.0, wanted = 0.0, drawnThere = 0.0;
       for (int y = 0; y < kBlock; ++y)
         for (int x = left; x < left + kBlock; ++x) {
           const size_t at = (size_t(kSize) * (y + 24) + x) * 4 + 1;
@@ -1099,7 +1107,13 @@ TEST_F(PhMovieRenderTest, ASlowFalloffHasNoBands) {
           std::memcpy(&bits, fine.data() + at * 2, 2);
           sum += eight[at];
           wanted += 255.0 * float(Eigen::numext::bit_cast<Eigen::half>(bits));
+          // The layer is twice as wide as the canvas, about the same middle.
+          const double along = 0.25 + (x + 0.5) / (2.0 * kSize);
+          drawnThere += 255.0 * (0.10 + 0.03 * along);
         }
+      if (step == 0.0f)
+        EXPECT_NEAR(sum / (kBlock * kBlock), drawnThere / (kBlock * kBlock),
+                    0.2);
       most = std::max(most, std::abs(sum - wanted) / (kBlock * kBlock));
       least = std::min(least, wanted / (kBlock * kBlock));
       highest = std::max(highest, wanted / (kBlock * kBlock));
