@@ -21,6 +21,7 @@
 #include <graph/nodes/flow/PhRepeatNode.hpp>
 #include <graph/nodes/math/PhChanceNodes.hpp>
 #include <graph/nodes/points/PhPointsSourceNodes.hpp>
+#include <graph/nodes/text/PhScrambleTextNode.hpp>
 #include <graph/nodes/text/PhTextNodes.hpp>
 #include <resource/control/PhTableResource.hpp>
 #include <serialization/PhReflectionArchive.hpp>
@@ -996,4 +997,65 @@ TEST_F(PhDataNodesTest, ReadFeedKeepsTheLastOneThereWas) {
                         "<channel><item><title>\x93\xfa\x96\x7b!</title>"
                         "</item></channel></rss>"));
   EXPECT_EQ(says(feed.value("items"), 0, "title"), "\u65e5\u672c!");
+}
+
+// --- Scramble Text -----------------------------------------------------------
+
+TEST_F(PhDataNodesTest, AScrambledTextComesToBeItself) {
+  Of<PhScrambleTextNode> node;
+  const std::string whole = "One two\nthree";
+  node.set("text", text(whole));
+  EXPECT_EQ(node.value("text").toString(), whole);
+  const auto at = [&](double progress) {
+    return node.set("progress", progress).value("text").toString();
+  };
+  // As typed.
+  node.node.setScrambled(0.0f);
+  EXPECT_EQ(at(0.0), "");
+  EXPECT_EQ(at(3.0 / 11.0 + 0.01), "One");
+  EXPECT_EQ(at(6.0 / 11.0 + 0.01), "One two");
+  EXPECT_EQ(at(1.0), whole);
+  node.node.setOrder(PhScrambleOrder::Backward);
+  EXPECT_EQ(at(1.0 / 11.0 + 0.01), "       \n    e");
+
+  // All there at once, in letters of those it is given.
+  node.node.setOrder(PhScrambleOrder::Forward);
+  node.node.setScrambled(1.0f);
+  node.node.setCharacters("x \u00e9");
+  const std::string begun = at(0.0);
+  const std::u32string points = phCodePoints(begun);
+  ASSERT_EQ(points.size(), whole.size());
+  std::set<char32_t> used;
+  for (size_t i = 0; i < points.size(); ++i)
+    if (whole[i] == ' ' || whole[i] == '\n')
+      EXPECT_EQ(points[i], static_cast<char32_t>(whole[i])) << i;
+    else
+      used.insert(points[i]);
+  EXPECT_EQ(used, (std::set<char32_t>{U'x', U'\u00e9'}));
+  EXPECT_TRUE(at(0.5).starts_with("One tw")) << at(0.5);
+
+  // The same again, other letters as it goes on, and others with another seed.
+  node.node.setCharacters("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+  const std::string first = at(0.001);
+  EXPECT_EQ(at(0.002), first);
+  EXPECT_NE(at(0.05), first);
+  EXPECT_EQ(at(0.001), first);
+  node.node.setSeed(1);
+  EXPECT_NE(at(0.001), first);
+
+  // Out of order, each once; of its own letters.
+  node.node.setOrder(PhScrambleOrder::Random);
+  node.node.setScrambled(0.0f);
+  node.node.setCharacters("");
+  const auto there = [&](double progress) {
+    return std::ranges::count_if(phCodePoints(at(progress)),
+                                 [](char32_t c) { return !phIsSpace(c); });
+  };
+  for (int i = 0; i <= 11; ++i)
+    EXPECT_EQ(there((i + 0.01) / 11.0), i);
+  node.set("text", text("\u65e5\u672c\u8a9e"));
+  node.node.setScrambled(1.0f);
+  for (const char32_t c : phCodePoints(at(0.0)))
+    EXPECT_NE(std::u32string(U"\u65e5\u672c\u8a9e").find(c),
+              std::u32string::npos);
 }
