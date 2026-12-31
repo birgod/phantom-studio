@@ -15,7 +15,7 @@
 namespace {
 
 constexpr PhGpuTextureFormat kMetres = PhGpuTextureFormat::R32F;
-constexpr PhGpuTextureFormat kOpen = PhGpuTextureFormat::RG16F;
+constexpr PhGpuTextureFormat kOpen = PhGpuTextureFormat::RGBA16F;
 // The furthest looked, as a share of the picture's height: beyond it the few
 // samples there are would be too far apart to be of the same thing.
 constexpr double kFurthest = 0.25;
@@ -30,6 +30,9 @@ struct Block {
   float reach[4] = {};
   float furthest[4] = {};
   int32_t sizes[4] = {};
+  float view[3][4] = {};
+  float ahead[4] = {};
+  float towards[4] = {};
 };
 
 enum Pass { Half, Trace, Smooth };
@@ -60,15 +63,16 @@ const PhOcclusionRenderData *PhAmbientOcclusion::data() const {
   return _impl->data ? &*_impl->data : nullptr;
 }
 
-bool PhAmbientOcclusion::render(PhGpuCommandBuffer &commands,
-                                const PhAmbientOcclusionSettings &settings,
-                                const PhMatrix4f &viewProjection,
-                                const PhVector3f &eye, int width, int height,
-                                const std::function<void()> &drawDepth) {
+bool PhAmbientOcclusion::render(
+    PhGpuCommandBuffer &commands,
+    const std::optional<PhAmbientOcclusionSettings> &asked,
+    const std::optional<Contact> &contact, const PhMatrix4f &viewProjection,
+    const PhVector3f &eye, int width, int height,
+    const std::function<void()> &drawDepth) {
   Impl &own = *_impl;
   own.data.reset();
   const auto lines = phViewLines(viewProjection, eye);
-  if (!lines || width <= 0 || height <= 0)
+  if (!lines || width <= 0 || height <= 0 || (!asked && !contact))
     return false;
   const int halfWidth = (width + 1) / 2;
   const int halfHeight = (height + 1) / 2;
@@ -104,6 +108,9 @@ bool PhAmbientOcclusion::render(PhGpuCommandBuffer &commands,
                          &area))
     return false;
 
+  // Nothing further than nowhere is in the way of light from all round.
+  const PhAmbientOcclusionSettings settings =
+      asked.value_or(PhAmbientOcclusionSettings{0.0f, 1.0f, 0.0f});
   Block block;
   for (int row = 0; row < 3; ++row)
     for (int column = 0; column < 3; ++column) {
@@ -123,6 +130,12 @@ bool PhAmbientOcclusion::render(PhGpuCommandBuffer &commands,
   block.sizes[1] = height;
   block.sizes[2] = halfWidth;
   block.sizes[3] = halfHeight;
+  phPointsFromEye(block.view, viewProjection, eye);
+  for (int axis = 0; axis < 3; ++axis) {
+    block.ahead[axis] = static_cast<float>(lines->ahead[axis]);
+    block.towards[axis] = contact ? contact->towards(axis) : 0.0f;
+  }
+  block.towards[3] = contact ? contact->metres : 0.0f;
   const PhByteArray bytes(reinterpret_cast<const uint8_t *>(&block),
                           sizeof(block));
   if (!passes().draw(commands, Half, {own.metres.get()}, {own.half.get()},
@@ -143,5 +156,6 @@ bool PhAmbientOcclusion::render(PhGpuCommandBuffer &commands,
   data.height = height;
   data.radius = settings.radius;
   data.direct = settings.directLight;
+  data.contactLight = contact ? contact->light : -1;
   return true;
 }

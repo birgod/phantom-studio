@@ -94,6 +94,17 @@ struct PhSmokeTile {
   PhVector2f reach = PhVector2f(0.0f, 0.0f);
 };
 
+// The maps of a Directional light that are made for one view of the scene, each
+// of a part of what one of all of it would show: finer near the eye, coarser
+// further off.
+struct PhShadowCascades {
+  static constexpr int Most = 4;
+  int count = 0; // none with 0
+  // Where in the map of all a part is: x and y there, in -1..1, times z, and xy
+  // on top, are the same in the part's own.
+  std::array<PhVector3f, Most> parts{};
+};
+
 // A light as the renderer sees it: world space, resolved from the component and
 // its node once per view. Nothing here refers back to the scene, so materials
 // can read it across the resource boundary.
@@ -121,6 +132,16 @@ struct PhLightRenderData {
   PhVector3f halfAcross = PhVector3f(0.5f, 0.0f, 0.0f);
   PhVector3f halfUp = PhVector3f(0.0f, 0.5f, 0.0f);
   bool twoSided = false;
+
+  // Of a Point or Spot, how far its surface is from its middle in metres; of a
+  // Directional, the tangent of half the angle it looks across. Its shadows get
+  // softer the further off what throws them is, and its highlight larger. It is
+  // as bright as without.
+  float size = 0.0f;
+
+  // How far towards a Directional one, in metres, what the view shows is looked
+  // through for things in its way that are too small or too near for its map.
+  float contact = 0.0f;
 
   // What the source's shape is expressed in.
   //
@@ -155,7 +176,11 @@ struct PhLightRenderData {
   // World -> this light's clip space, for looking the surface up in its map.
   PhMatrix4f shadowViewProjection = PhMatrix4f::Identity();
   // The light's tile within the shadow atlas, in uv: xy = origin, z = extent.
+  // The first of them where it has several (PhLightMapBaker::mapsAcross).
   PhVector3f shadowTile = PhVector3f(0.0f, 0.0f, 1.0f);
+  // Of a Directional one whose maps are of parts of what shadowViewProjection
+  // shows; none is of all of it then.
+  PhShadowCascades cascades;
   PhSmokeTile smoke; // in the way of one that casts
   // Likewise, two views for each depth map (PhParticleShadows); how far they
   // reach is in the second.
@@ -191,6 +216,9 @@ struct PhOcclusionRenderData {
   bool bounces = false; // what light things throw on it (PhBouncedLight), below
   bool occludes = true;
   int firstRow = 0; // of the occlusion
+  // Which light of the view it is that z holds how much of there is, for what
+  // is close by in its way; -1 for none.
+  int contactLight = -1;
 };
 
 // How a shader finds the lights of a place in the view (PhLightGrid).
@@ -216,8 +244,8 @@ struct PhFrameLighting {
   PhLightGridView grid;
   // Which of them light what is drawn: a bit each.
   PhLightMask reaching = phAllLights();
-  // Whether what is in the way of them keeps their light from it.
-  bool receivesShadows = true;
+  // How much of their light what is in the way of them keeps from it.
+  float shadowStrength = 1.0f;
   PhColor ambient = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   // The scene environment, when one is present and resident. Owned by the
   // component; borrowed for the length of the frame. Null means the flat
@@ -246,9 +274,6 @@ struct PhFrameLighting {
   const std::vector<PhSmokeCaster> *smokes = nullptr;
   // One texel of the atlas, in uv, for the filter kernel to step by.
   float shadowTexelSize = 0.0f;
-  // Tiles along one edge of the atlas: what turns "five tiles further on" into
-  // a rectangle, which is how a point light's six faces are found.
-  uint32_t shadowTilesPerSide = 1;
 };
 static_assert(PhFrameLighting::MaxLights == sizeof(PhLightMask) * 8);
 
@@ -265,8 +290,8 @@ struct PhLightUniformBlock {
   // w=1 when an environment is bound
   float environment[4];
   float environmentTint[4];
-  // x = one atlas texel in uv, y = tiles along one edge of the atlas,
-  // z = 1 without PhFrameLighting::receivesShadows.
+  // x = one atlas texel in uv, y = PhFrameLighting::shadowStrength,
+  // z = 1 + PhOcclusionRenderData::contactLight
   float shadowParams[4];
   // A point of the world to x, y and w of the view, and to metres along it.
   float occlusionView[4][4];
@@ -289,7 +314,7 @@ static_assert(sizeof(PhLightUniformBlock) == 336,
               "PhLightUniformBlock must match LightBlock in lighting.hlsli");
 
 // A point light shines everywhere, so its map is six: one 90-degree view down
-// each axis, laid out in six consecutive tiles of the atlas.
+// each axis, laid out three by two in the atlas.
 //
 // The six frames are defined here, once, as a basis rather than as a lookAt --
 // the shading has to work out which face a surface falls on and where within
@@ -324,6 +349,16 @@ inline float phPointShadowNear(float range) {
 // sensible projection exists.
 PH_API bool phLightViewProjection(const PhLightRenderData &light,
                                   const PhAABB &bounds, PhMatrix4f &out);
+
+// The parts of `whole`, a Directional light's map of all of the scene, that
+// `count` maps of `size` pixels each are of for a view through
+// `viewProjection`, no further off than `distance`: each a ball round a slice
+// of what is seen, that moves by whole pixels, so what stands still does not
+// flicker as the eye goes. `views` gets what each is drawn through.
+PH_API PhShadowCascades phShadowCascades(const PhMatrix4f &whole,
+                                         const PhMatrix4f &viewProjection,
+                                         int count, float distance, int size,
+                                         std::vector<PhMatrix4f> &views);
 
 // One face of a point light's map, or of a rectangle's or disk's, which is
 // taken from its middle. `face` is 0..5; see phPointShadowFaceBasis.

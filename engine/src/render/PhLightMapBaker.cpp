@@ -93,9 +93,8 @@ bool ensure(TilePipelines &cache) {
   return false;
 }
 
-// What a tile of the atlas holds: one viewpoint's map.
+// What a square of the atlas holds: one viewpoint's map.
 struct Tile {
-  bool valid = false;
   PhMatrix4f viewProjection;
   uint32_t layers = 0;
   std::vector<PhDepthCaster> casters;
@@ -148,19 +147,60 @@ bool noteChanges(Tile &tile, const std::vector<PhDepthCaster> &now) {
 
 } // namespace
 
+namespace {
+
+struct Square {
+  int x = 0;
+  int y = 0;
+  int size = 0;
+  auto operator<=>(const Square &) const = default;
+
+  bool overlaps(const Square &other) const {
+    return x < other.x + other.size && other.x < x + size &&
+           y < other.y + other.size && other.y < y + size;
+  }
+};
+
+} // namespace
+
 struct PhLightMapBaker::Impl {
   PhShadowAtlas depth;
   PhCookieAtlas cookies;
   PhAreaPicture surfaces;
   PhParticleShadows particles;
-  // By their place in the atlas, all of whose maps go when it is made anew.
-  std::vector<Tile> tiles;
+  // By their place in the atlas, all of whose maps go when it is made anew. No
+  // two of them lie over each other.
+  std::map<Square, Tile> tiles;
+  int tilesOf = 0; // PhShadowAtlas::size
   bool valid = false;
+
+  // Of the last bake, by source: where its maps are and of what layers.
+  struct Room {
+    PhShadowAtlas::Place place;
+    int maps = 0;
+    uint32_t layers = 0;
+  };
+  std::vector<Room> rooms;
+  Square squareOf(const Room &room, int map) const {
+    const int across = PhLightMapBaker::mapsAcross(room.maps);
+    return {room.place.x + map % across * room.place.size,
+            room.place.y + map / across * room.place.size, room.place.size};
+  }
+
+  // One viewpoint's depth map: where it looks from and where it is.
+  struct Request {
+    PhMatrix4f viewProjection;
+    Square square;
+    uint32_t layers;
+  };
+  // Draws those that are not in the atlas already.
+  bool refresh(PhGpuCommandBuffer &commands, std::span<const Request> requests,
+               PhDepthDrawSink &geometry);
 
   // What is to be done to a tile of a depth texture: made empty, or as the map
   // kept of it, and `casters` drawn over that.
   struct Job {
-    uint32_t tile = 0;
+    Square tile;
     bool fromKept = false;
     std::vector<PhDepthCaster> casters;
   };
@@ -188,10 +228,7 @@ bool PhLightMapBaker::Impl::draw(PhGpuCommandBuffer &commands,
   if (!commands.beginRenderPass(&color, 1, &map))
     return false;
   for (const Job &job : jobs) {
-    int x = 0;
-    int y = 0;
-    int size = 0;
-    depth.tileViewport(job.tile, x, y, size);
+    const auto [x, y, size] = job.tile;
     commands.setScissor({x, y, size, size});
     if (job.fromKept) {
       // Where its texels are is where they go: over all of the atlas.
@@ -212,7 +249,7 @@ bool PhLightMapBaker::Impl::draw(PhGpuCommandBuffer &commands,
       commands.draw(3);
     }
     if (!job.casters.empty())
-      geometry.drawDepth(commands, tiles[job.tile].viewProjection, size,
+      geometry.drawDepth(commands, tiles.at(job.tile).viewProjection, size,
                          job.casters);
   }
   commands.endRenderPass();
@@ -222,16 +259,13 @@ bool PhLightMapBaker::Impl::draw(PhGpuCommandBuffer &commands,
 PhLightMapBaker::PhLightMapBaker() : _impl(std::make_unique<Impl>()) {}
 PhLightMapBaker::~PhLightMapBaker() = default;
 
-uint32_t PhLightMapBaker::depthTilesPerSide() const {
-  return _impl->depth.tilesPerSide();
-}
-
 void PhLightMapBaker::invalidate() {
   _impl->depth.invalidate();
   _impl->cookies.invalidate();
   _impl->surfaces.invalidate();
   _impl->particles.invalidate();
   _impl->tiles.clear();
+  _impl->rooms.clear();
   _impl->valid = false;
 }
 
@@ -242,7 +276,6 @@ void PhLightMapBaker::applyTo(PhFrameLighting &lighting) const {
     lighting.shadowTexelSize =
         _impl->depth.size() > 0 ? 1.0f / static_cast<float>(_impl->depth.size())
                                 : 0.0f;
-    lighting.shadowTilesPerSide = _impl->depth.tilesPerSide();
   }
   if (_impl->cookies.isValid()) {
     lighting.cookieAtlas = _impl->cookies.texture();
@@ -258,11 +291,16 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
                            std::span<const PhParticleCaster> particles) {
   out.assign(sources.size(), PhLightMapPlacement());
 
-  // Sized by the number of maps, not the number of sources: a source that
-  // looks in every direction needs six of them.
-  uint32_t maps = 0;
-  for (const auto &source : sources)
-    maps += static_cast<uint32_t>(source.depthViews.size());
+  std::vector<PhShadowAtlas::Block> blocks;
+  blocks.reserve(sources.size());
+  for (const auto &source : sources) {
+    const int maps = source.cascades > 0
+                         ? source.cascades
+                         : static_cast<int>(source.depthViews.size());
+    const int across = maps > 0 ? mapsAcross(maps) : 0;
+    blocks.push_back({across, across > 0 ? (maps + across - 1) / across : 0,
+                      source.depthSize});
+  }
 
   // Sized before anything is allocated, so a source's tile is stable for the
   // whole frame. With a shadow it is created even with no images at all: the
@@ -321,7 +359,9 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
       static_cast<uint32_t>(images.size() + smoky.size() + dusty.size());
 
   // A scene without a shadow may still have images.
-  const bool depthReady = _impl->depth.beginFrame(maps);
+  std::vector<PhShadowAtlas::Place> places;
+  const bool depthReady = _impl->depth.place(blocks, places);
+  _impl->rooms.clear();
   if (!depthReady) {
     _impl->tiles.clear();
     _impl->valid = false;
@@ -330,21 +370,14 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
   }
   const bool cookiesReady = _impl->cookies.beginFrame(cookieCount, hasDecal);
 
-  // One viewpoint's depth map: where it looks from and which tile it landed in.
-  struct Request {
-    PhMatrix4f viewProjection;
-    uint32_t tile;
-    uint32_t layers;
-  };
   struct Blit {
     PhGpuTexture *source;
     uint32_t tile;
     bool isSurface;
     bool isRound;
   };
-  std::vector<Request> requests;
+  std::vector<Impl::Request> requests;
   std::vector<Blit> blits;
-  requests.reserve(maps);
   blits.reserve(cookieCount);
   std::map<std::tuple<PhGpuTexture *, bool, bool>, uint32_t> placed;
   const auto placeImage = [&](PhGpuTexture *image, bool isSurface, bool isRound,
@@ -369,22 +402,25 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
     const PhLightMapSource &source = sources[i];
     PhLightMapPlacement &placement = out[i];
 
-    // The views are allocated back to back, so shading finds face k by
-    // advancing k tiles from the first -- no need to carry six rectangles.
-    for (size_t face = 0; depthReady && face < source.depthViews.size();
-         ++face) {
-      uint32_t tile = 0;
-      if (!_impl->depth.allocateTile(tile))
-        break;
-      if (face == 0) {
-        placement.hasDepth = true;
-        placement.depthView = source.depthViews[0];
-        _impl->depth.tileUvRect(tile, placement.depthTile.x(),
-                                placement.depthTile.y(),
-                                placement.depthTile.z());
-      }
-      requests.push_back({source.depthViews[face], tile, source.layers});
+    const PhShadowAtlas::Place &place = places[i];
+    const auto views = static_cast<int>(source.depthViews.size());
+    Impl::Room room{place, source.cascades > 0 ? source.cascades : views,
+                    source.layers};
+    if (depthReady && place.size > 0 && views > 0) {
+      const auto whole = static_cast<float>(_impl->depth.size());
+      placement.hasDepth = true;
+      placement.depthView = source.depthViews[0];
+      placement.depthSize = place.size;
+      placement.depthTile = PhVector3f(static_cast<float>(place.x) / whole,
+                                       static_cast<float>(place.y) / whole,
+                                       static_cast<float>(place.size) / whole);
+      for (int face = 0; source.cascades <= 0 && face < views; ++face)
+        requests.push_back({source.depthViews[static_cast<size_t>(face)],
+                            _impl->squareOf(room, face), source.layers});
+    } else {
+      room.maps = 0;
     }
+    _impl->rooms.push_back(room);
 
     if (!cookiesReady)
       continue;
@@ -528,36 +564,64 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
       place(tile, across, out[i].particles);
   }
 
-  if (requests.empty()) {
+  if (std::ranges::none_of(
+          _impl->rooms, [](const Impl::Room &room) { return room.maps > 0; })) {
     _impl->tiles.clear();
     _impl->valid = false;
     return;
   }
+  _impl->refresh(commandBuffer, requests, geometry);
+}
 
+bool PhLightMapBaker::bakeCascades(PhGpuCommandBuffer &commandBuffer,
+                                   size_t source,
+                                   std::span<const PhMatrix4f> views,
+                                   PhDepthDrawSink &geometry) {
+  if (source >= _impl->rooms.size())
+    return false;
+  const Impl::Room &room = _impl->rooms[source];
+  if (views.size() > static_cast<size_t>(room.maps))
+    return false;
+  std::vector<Impl::Request> requests;
+  for (size_t k = 0; k < views.size(); ++k)
+    requests.push_back(
+        {views[k], _impl->squareOf(room, static_cast<int>(k)), room.layers});
+  return _impl->refresh(commandBuffer, requests, geometry);
+}
+
+bool PhLightMapBaker::Impl::refresh(PhGpuCommandBuffer &commands,
+                                    std::span<const Request> requests,
+                                    PhDepthDrawSink &geometry) {
+  if (requests.empty())
+    return true;
   // A map is a function of what is in front of the viewpoint and of the
   // viewpoint's own matrix, and of nothing else: not the viewing camera, not
   // time.
-  std::vector<Tile> &tiles = _impl->tiles;
-  if (tiles.size() != _impl->depth.tileCapacity()) {
+  if (tilesOf != depth.size()) {
     // Another texture, with nothing in it.
-    tiles.assign(_impl->depth.tileCapacity(), {});
-    _impl->valid = false;
+    tiles.clear();
+    tilesOf = depth.size();
+    valid = false;
   }
-  std::vector<Impl::Job> drawn, kept;
+  std::vector<Job> drawn, kept;
   std::vector<PhDepthCaster> now;
   for (const Request &request : requests) {
-    Tile &tile = tiles[request.tile];
     now.clear();
     geometry.collectCasters(request.viewProjection, request.layers, now);
-    if (!tile.valid || tile.layers != request.layers ||
-        !sameBits(tile.viewProjection, request.viewProjection)) {
-      tile = {};
+    const auto held = tiles.find(request.square);
+    if (held == tiles.end() || held->second.layers != request.layers ||
+        !sameBits(held->second.viewProjection, request.viewProjection)) {
+      std::erase_if(tiles, [&](const auto &each) {
+        return each.first.overlaps(request.square);
+      });
+      Tile &tile = tiles[request.square];
       tile.viewProjection = request.viewProjection;
       tile.layers = request.layers;
       tile.casters = now;
-      drawn.push_back({request.tile, false, now});
+      drawn.push_back({request.square, false, now});
       continue;
     }
+    Tile &tile = held->second;
     const bool changed = noteChanges(tile, now);
     tile.casters = now;
     if (!changed)
@@ -591,30 +655,24 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
           moving.push_back(each);
         }
       tile.kept.clear();
-      if (still <= kWorthKeeping || !_impl->depth.keptTexture() ||
+      if (still <= kWorthKeeping || !depth.keptTexture() ||
           !ensure(tilePipelines())) {
-        drawn.push_back({request.tile, false, now});
+        drawn.push_back({request.square, false, now});
         continue;
       }
       for (const PhDepthCaster &each : standing)
         tile.kept.emplace(each.id, each.signature);
-      kept.push_back({request.tile, false, std::move(standing)});
+      kept.push_back({request.square, false, std::move(standing)});
     }
-    drawn.push_back({request.tile, true, std::move(moving)});
+    drawn.push_back({request.square, true, std::move(moving)});
   }
 
-  const auto forget = [&] {
+  const bool isDrawn = (kept.empty() || draw(commands, *depth.keptTexture(),
+                                             kept, false, geometry)) &&
+                       (drawn.empty() || draw(commands, *depth.depthTexture(),
+                                              drawn, !valid, geometry));
+  if (!isDrawn)
     tiles.clear();
-    _impl->valid = false;
-  };
-  if (!kept.empty() && !_impl->draw(commandBuffer, *_impl->depth.keptTexture(),
-                                    kept, false, geometry))
-    return forget();
-  if (!drawn.empty() &&
-      !_impl->draw(commandBuffer, *_impl->depth.depthTexture(), drawn,
-                   !_impl->valid, geometry))
-    return forget();
-  for (const Request &request : requests)
-    tiles[request.tile].valid = true;
-  _impl->valid = true;
+  valid = isDrawn;
+  return isDrawn;
 }

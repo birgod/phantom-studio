@@ -9,6 +9,7 @@
 #include "render/PhShadowAtlas.hpp"
 #include "render/PhSmokeShadows.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -33,6 +34,12 @@ struct PhLightMapSource {
   // One matrix per depth map. Empty when the source casts no shadow and
   // occludes nothing; six when it looks in every direction.
   std::vector<PhMatrix4f> depthViews;
+  // How many pixels each is across (PhShadowAtlas).
+  int depthSize = PhShadowAtlas::MapSize;
+  // More than 0 for one whose maps are of parts of what `depthViews` has, and
+  // others for each view of the scene: they get their room here, and are drawn
+  // by bakeCascades().
+  int cascades = 0;
   // The layers of what is in them, for the sink.
   uint32_t layers = 0xffffffffu;
   // The image the source projects, or null when it projects none.
@@ -50,7 +57,7 @@ struct PhLightMapSource {
 };
 
 // Where a source's things ended up, as xy = tile origin in uv, z = its extent.
-// A source can be given no tile at all -- the atlas holds a bounded number --
+// A source can be given no tile at all -- the atlas has a bounded size --
 // and is then shaded as if it had asked for none, rather than left reading
 // whatever else is in that corner of the texture.
 struct PhLightMapPlacement {
@@ -58,8 +65,10 @@ struct PhLightMapPlacement {
   PhVector3f cookieTile = PhVector3f(0.0f, 0.0f, 0.0f);
   // The first depth view's matrix, which is how shading looks a surface up for
   // a source with one map. A source with six derives each from its own
-  // position and reads only the rectangle.
+  // position and reads only the rectangle, which is that of the first: the
+  // others are beside and below it (mapsAcross).
   PhMatrix4f depthView = PhMatrix4f::Identity();
+  int depthSize = 0; // pixels across a map
   bool hasDepth = false;
   bool hasCookie = false;
   // Whether the image in the tile is linear light (its source was a float
@@ -106,6 +115,13 @@ public:
 
 class PH_API PhLightMapBaker {
 public:
+  // How many of `count` maps of one source are side by side. Six lie three by
+  // two, as phCubeMapTile in depthmap.hlsli has them, and the cascades two by
+  // two.
+  static int mapsAcross(int count) {
+    return count > 4 ? 3 : std::min(count, 2);
+  }
+
   PhLightMapBaker();
   ~PhLightMapBaker();
 
@@ -130,15 +146,17 @@ public:
             std::span<const PhSmokeCaster> smokes = {},
             std::span<const PhParticleCaster> particles = {});
 
+  // The maps of the view that is drawn next into the room of source `source` of
+  // the last bake(), which had `cascades`. As bake() itself: outside any pass,
+  // and what is there already is not drawn again.
+  bool bakeCascades(PhGpuCommandBuffer &commandBuffer, size_t source,
+                    std::span<const PhMatrix4f> views,
+                    PhDepthDrawSink &geometry);
+
   // Point a frame's lighting at what was baked. The textures, their samplers
   // and the atlas's shape are all read from the same place they were written,
   // so a view cannot describe an atlas the bake did not produce.
   void applyTo(PhFrameLighting &lighting) const;
-
-  // How many tiles the depth atlas is across, which is what turns a tile index
-  // into a rectangle. A source with six maps got consecutive tiles, so its
-  // shading walks them from the first.
-  uint32_t depthTilesPerSide() const;
 
   void invalidate();
 

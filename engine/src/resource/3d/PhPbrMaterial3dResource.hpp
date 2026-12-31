@@ -233,6 +233,7 @@ public:
   bool readsSceneDepth() const override;
   bool readsSceneColor() const override;
   bool replacesWhatIsBehind() const override;
+  float lightThrough() const override;
   bool scattersLight() const override;
 
 protected:

@@ -64,10 +64,8 @@ struct PhProjectorRenderData {
   bool panoramic = false;
   // PhEnvironmentLayout, when panoramic.
   int layout = 0;
-  // How far it carries, and the atlas width -- its occlusion map is the six
-  // tiles starting at occlusionTile.
+  // How far it carries. Its occlusion map is six, the first at occlusionTile.
   float range = 20.0f;
-  float atlasTilesPerSide = 1.0f;
 
   // A frustum projector's lens, when it bends: viewProjection is then the
   // wider frame's.

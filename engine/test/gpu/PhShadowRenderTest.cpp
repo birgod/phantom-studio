@@ -20,6 +20,7 @@
 #include <scene/3d/components/PhProjectorComponent3d.hpp>
 #include <scene/3d/components/PhSkinComponent3d.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -184,6 +185,90 @@ bool renderOnce(PhScene3d &scene) {
   return renderer.render(scene);
 }
 
+// The floor along x from straight above, so near that the edge of a shadow is
+// many pixels wide.
+class FloorStrip {
+public:
+  // `across` metres of it round (`x`, 0, 0), as if there were no perspective.
+  FloorStrip(ShadowSceneFixture &fixture, float x, float across,
+             float height = 60.0f)
+      : _scene(fixture.scene) {
+    PhNode3d *node =
+        _scene.rootNode()->addChild(std::make_unique<PhNode3d>("Above"));
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    node->addComponent(camera);
+    node->transform().setPosition({x, height, 0.0f});
+    node->transform().setRotation(PhQuaternionf::lookAt(
+        PhVector3f(0.0f, -1.0f, 0.0f), PhVector3f(0.0f, 0.0f, 1.0f)));
+    camera->setResolution({kPixels, kPixels});
+    camera->setPerspective(2.0f * std::atan(0.5f * across / height) * 180.0f /
+                               std::numbers::pi_v<float>,
+                           height * 0.5f, height * 1.1f);
+    _camera = camera.get();
+  }
+
+  static constexpr int kPixels = 256;
+
+  // Red at each of kPixels places; empty without a GPU.
+  std::vector<float> take() {
+    _scene.setRuntimeCamera(_camera);
+    PhScene3dRenderer renderer;
+    renderer.setSize(kPixels, kPixels);
+    renderer.setClearColor(kClearColor);
+    renderer.postProcess().setToneMapping(PhToneMapping::None);
+    renderer.postProcess().setFxaaEnabled(false);
+    if (!renderer.render(_scene) || !renderer.image())
+      return {};
+    const PhMatrix4f view = _camera->getViewProjectionMatrix(1.0f);
+    std::vector<float> row(kPixels);
+    for (int i = 0; i < kPixels; ++i)
+      row[static_cast<size_t>(view(0, 0) > 0.0f ? i : kPixels - 1 - i)] =
+          linear(renderer.image()->getPixel(i, kPixels / 2).r);
+    return row;
+  }
+
+  // Of a picture for display.
+  static float linear(float value) { return std::pow(value, 2.2f); }
+
+private:
+  PhScene3d &_scene;
+  PhCameraComponent3d *_camera = nullptr;
+};
+
+// What share of the lamp each place gets, by what it gets without shadows.
+std::vector<float> shares(ShadowSceneFixture &fixture, FloorStrip &strip) {
+  std::vector<float> row = strip.take();
+  fixture.light->setCastShadows(false);
+  const std::vector<float> all = strip.take();
+  fixture.light->setCastShadows(true);
+  for (size_t i = 0; i < row.size() && i < all.size(); ++i)
+    row[i] /= std::max(all[i], 1e-4f);
+  return row;
+}
+
+// How many of them get some of it and not all, by a tenth.
+float between(const std::vector<float> &shares) {
+  return static_cast<float>(std::ranges::count_if(
+      shares, [](float each) { return each > 0.1f && each < 0.9f; }));
+}
+
+// A lamp to the left, 6 m above the blocker, or a sun that comes from there at
+// half a right angle. Where the shadow of the blocker's right edge falls.
+float lightFromTheLeft(ShadowSceneFixture &fixture) {
+  PhTransformf &at = fixture.light->node()->transform();
+  if (fixture.light->lightType() ==
+      PhLightComponent3d::LightType::Directional) {
+    fixture.light->setIntensity(1.0f);
+    at.setPosition({-5.0f, 5.0f, 0.0f});
+    at.lookAt(PhVector3f::Zero());
+    return 3.0f;
+  }
+  fixture.light->setIntensity(30.0f);
+  at.setPosition({-2.0f, 8.0f, 0.0f});
+  at.lookAt(PhVector3f(-2.0f, 0.0f, 0.0f));
+  return 2.0f;
+}
+
 } // namespace
 
 // A spot light with a blocker in front of it darkens the floor behind it.
@@ -200,7 +285,6 @@ TEST_F(PhShadowRender, SpotLightCastsAShadow) {
       << "the floor under the blocker is as bright as the floor beside it";
 }
 
-// A cone that is nearly flat still has a map fine enough for something thin.
 // One that takes none is lit as if nothing were in the way, and goes on
 // throwing its own; the others still take them.
 TEST_F(PhShadowRender, AFloorCanGoWithoutShadows) {
@@ -227,6 +311,7 @@ TEST_F(PhShadowRender, AFloorCanGoWithoutShadows) {
   EXPECT_NEAR(again.r, under.r, 0.01f);
 }
 
+// A cone that is nearly flat still has a map fine enough for something thin.
 TEST_F(PhShadowRender, AWideSpotLightSeesWhatIsThin) {
   ShadowSceneFixture fixture;
   fixture.light->setSpotAngle(80.0f);
@@ -345,7 +430,8 @@ TEST_F(PhShadowRender, ACutoutsHolesAreWhereItsMapLies) {
 // room for: the picture is as if each had a mesh of its own.
 TEST_F(PhShadowRender, ManyOfOneMeshCastTheirOwnShadows) {
   constexpr int kAcross = 7;
-  const auto pictures = [&](bool isShared, bool isCut, bool casts) {
+  enum class Kind { Plain, Cut, Faint };
+  const auto pictures = [&](bool isShared, Kind kind, bool casts) {
     ShadowSceneFixture fixture(PhLightComponent3d::LightType::Directional);
     fixture.light->setIntensity(3.0f);
     fixture.blockerNode->getComponent<PhMeshRendererComponent3d>()
@@ -359,6 +445,10 @@ TEST_F(PhShadowRender, ManyOfOneMeshCastTheirOwnShadows) {
     auto cut = std::make_shared<PhPbrMaterial3dResource>();
     cut->setBaseColorMap(PhRef<PhTextureResource>(texture));
     cut->setAlphaCutoff(0.5f);
+    auto faint = std::make_shared<PhPbrMaterial3dResource>();
+    faint->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 0.5f));
+    faint->setTransparent(true);
+    faint->setTranslucentShadow(true);
     std::shared_ptr<PhMesh3dResource> mesh;
     for (int i = 0; i < kAcross * kAcross; ++i) {
       if (!mesh || !isShared)
@@ -372,8 +462,8 @@ TEST_F(PhShadowRender, ManyOfOneMeshCastTheirOwnShadows) {
       node->transform().setScale({i % 3 == 0 ? -size : size, 1.0f, size});
       auto *renderer = node->getComponent<PhMeshRendererComponent3d>();
       renderer->setCastShadows(casts);
-      if (isCut)
-        renderer->setMaterialAt(0, cut);
+      if (kind != Kind::Plain)
+        renderer->setMaterialAt(0, kind == Kind::Cut ? cut : faint);
     }
     PhScene3dRenderer renderer;
     renderer.setSize(256, 256);
@@ -394,16 +484,16 @@ TEST_F(PhShadowRender, ManyOfOneMeshCastTheirOwnShadows) {
       count += std::abs(a[i] - b[i]) > 0.02f;
     return count;
   };
-  for (const bool isCut : {false, true}) {
-    SCOPED_TRACE(isCut);
-    const auto together = pictures(true, isCut, true);
+  for (const Kind kind : {Kind::Plain, Kind::Cut, Kind::Faint}) {
+    SCOPED_TRACE(static_cast<int>(kind));
+    const auto together = pictures(true, kind, true);
     if (together.empty())
       GTEST_SKIP() << "offscreen render unavailable";
-    const auto alone = pictures(false, isCut, true);
+    const auto alone = pictures(false, kind, true);
     ASSERT_EQ(together.size(), alone.size());
     // Where one ends may be rounded otherwise.
     EXPECT_LT(differing(together, alone), 20u);
-    EXPECT_GT(differing(together, pictures(true, isCut, false)), 1000u);
+    EXPECT_GT(differing(together, pictures(true, kind, false)), 1000u);
   }
 }
 
@@ -781,6 +871,309 @@ TEST_F(PhShadowRender, PointLightCastsAShadow) {
   ASSERT_GT(lit.r, 0.2f) << "the unshadowed floor is not lit at all";
   EXPECT_LT(shadowed.r, lit.r * 0.5f)
       << "the floor under the blocker is as bright as the floor beside it";
+}
+
+// The edge of a shadow is a few steps of light, whichever way the light has its
+// map: a hard one is a staircase.
+TEST_F(PhShadowRender, EdgesOfShadowsAreFiltered) {
+  using Type = PhLightComponent3d::LightType;
+  for (const Type type : {Type::Point, Type::Spot, Type::Directional}) {
+    ShadowSceneFixture fixture(type);
+    FloorStrip strip(fixture, lightFromTheLeft(fixture), 0.3f);
+    const std::vector<float> row = shares(fixture, strip);
+    if (row.empty())
+      GTEST_SKIP() << "offscreen render unavailable";
+    std::vector<float> steps = row;
+    std::ranges::sort(steps);
+    steps.erase(std::unique(steps.begin(), steps.end(),
+                            [](float a, float b) { return b - a < 0.02f; }),
+                steps.end());
+    EXPECT_GE(steps.size(), 4u) << static_cast<int>(type);
+    EXPECT_LT(std::ranges::min(row), 0.05f) << static_cast<int>(type);
+    EXPECT_GT(std::ranges::max(row), 0.95f) << static_cast<int>(type);
+  }
+}
+
+// What stands on the floor throws its shadow from where it stands, and the
+// floor none on itself, however the light falls.
+TEST_F(PhShadowRender, ShadowsBeginWhereThingsStand) {
+  ShadowSceneFixture fixture(PhLightComponent3d::LightType::Directional);
+  fixture.light->setIntensity(3.0f);
+  // Out of the light's way, and of the picture.
+  fixture.blockerNode->transform().setPosition({0.0f, -5.0f, 0.0f});
+  PhNode3d *step = fixture.addSurface(
+      "Step",
+      std::make_shared<PhMesh3dResource>(
+          PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 0.2f, 1.0f)),
+      PhVector3f(-0.5f, 0.1f, 0.0f));
+  ASSERT_NE(step, nullptr);
+  // From the left at half a right angle: its shadow is as long as it is high.
+  fixture.light->node()->transform().setPosition({-5.0f, 5.0f, 0.0f});
+  fixture.light->node()->transform().lookAt(PhVector3f::Zero());
+  FloorStrip strip(fixture, 0.3f, 0.6f);
+  const std::vector<float> row = strip.take();
+  if (row.empty())
+    GTEST_SKIP() << "offscreen render unavailable";
+  const float lit = std::ranges::max(row);
+  ASSERT_GT(lit, 0.05f);
+  // 0 to 0.6 m, a little of perspective aside.
+  const auto dark =
+      std::ranges::count_if(row, [&](float each) { return each < lit * 0.5f; });
+  EXPECT_NEAR(static_cast<float>(dark) * 0.6f / FloorStrip::kPixels, 0.2f,
+              0.03f);
+}
+
+TEST_F(PhShadowRender, SurfacesThrowNoShadowOnThemselves) {
+  using Type = PhLightComponent3d::LightType;
+  struct Case {
+    Type type;
+    float away; // degrees between the light and straight down
+    float size; // sourceRadius or angularDiameter
+  };
+  std::vector<Case> cases;
+  for (const float away : {0.0f, 30.0f, 60.0f, 80.0f})
+    for (const bool wide : {false, true}) {
+      cases.push_back({Type::Directional, away, wide ? 3.0f : 0.0f});
+      cases.push_back({Type::Point, away, wide ? 0.3f : 0.0f});
+      cases.push_back({Type::Spot, away, wide ? 0.3f : 0.0f});
+    }
+  for (const Case &each : cases) {
+    ShadowSceneFixture fixture(each.type);
+    // Out of the light's way, and of the picture.
+    fixture.blockerNode->transform().setPosition({0.0f, -5.0f, 0.0f});
+    const float angle = each.away * std::numbers::pi_v<float> / 180.0f;
+    fixture.light->node()->transform().setPosition(
+        {-8.0f * std::sin(angle), 8.0f * std::cos(angle), 0.0f});
+    fixture.light->node()->transform().lookAt(PhVector3f::Zero());
+    if (each.type == Type::Directional)
+      fixture.light->setIntensity(2.0f);
+    fixture.light->setSourceRadius(each.size);
+    fixture.light->setAngularDiameter(each.size);
+    FloorStrip strip(fixture, 0.0f, 6.0f);
+    const std::vector<float> with = strip.take();
+    if (with.empty())
+      GTEST_SKIP() << "offscreen render unavailable";
+    fixture.light->setCastShadows(false);
+    const std::vector<float> without = strip.take();
+    ASSERT_GT(std::ranges::max(without), 0.01f);
+    float worst = 0.0f;
+    for (size_t i = 0; i < with.size(); ++i)
+      worst = std::max(worst, 1.0f - with[i] / std::max(without[i], 1e-4f));
+    EXPECT_LT(worst, 0.05f) << "type " << static_cast<int>(each.type) << " at "
+                            << each.away << " degrees, size " << each.size;
+  }
+}
+
+// By as much as is right for how large what shines is, and how far above the
+// floor what is in its way.
+TEST_F(PhShadowRender, ALargerLampHasSofterShadows) {
+  using Type = PhLightComponent3d::LightType;
+  for (const Type type : {Type::Point, Type::Spot, Type::Directional}) {
+    ShadowSceneFixture fixture(type);
+    const bool isSun = type == Type::Directional;
+    FloorStrip strip(fixture, lightFromTheLeft(fixture), 2.0f);
+    const std::vector<float> hard = shares(fixture, strip);
+    if (hard.empty())
+      GTEST_SKIP() << "offscreen render unavailable";
+    fixture.light->setSourceRadius(0.6f);
+    fixture.light->setAngularDiameter(11.42f); // 0.2 m at 1 m
+    const std::vector<float> soft = shares(fixture, strip);
+    const float metres = 2.0f / FloorStrip::kPixels;
+    EXPECT_LT(between(hard) * metres, 0.08f) << static_cast<int>(type);
+    // Square to the light 1.2 m by 2 / 6, or 0.2 by the 2.83 m the light goes
+    // from the edge on; on the floor more by how low it comes. Of that a disk
+    // is uncovered from a tenth to nine in 0.69.
+    const float wide =
+        isSun ? 0.2f * 2.83f / 0.707f : 1.2f * (2.0f / 6.0f) / 0.894f;
+    EXPECT_NEAR(between(soft) * metres, 0.69f * wide, 0.2f * wide)
+        << static_cast<int>(type);
+    EXPECT_GT(std::ranges::max(soft), 0.97f) << static_cast<int>(type);
+  }
+}
+
+// In a scene that is large, one map of all of it has no room for what is small;
+// several, of what is seen, have.
+TEST_F(PhShadowRender, CascadesShowWhatIsSmallInALargeScene) {
+  ShadowSceneFixture fixture(PhLightComponent3d::LightType::Directional);
+  fixture.light->setIntensity(2.0f);
+  fixture.addSurface("Ground",
+                     std::make_shared<PhMesh3dResource>(
+                         PhPrimitiveMesh3d::makePlaneGeometry(600.0f, 600.0f)),
+                     PhVector3f(0.0f, -0.01f, 0.0f));
+  // A slat of 0.2 m across, 1 m up, lit from the side.
+  fixture.blockerNode->transform().setPosition({0.0f, 1.0f, 0.0f});
+  fixture.blockerNode->transform().setScale({0.1f, 1.0f, 1.0f});
+  fixture.light->node()->transform().setPosition({-5.0f, 5.0f, 0.0f});
+  fixture.light->node()->transform().lookAt(PhVector3f::Zero());
+  FloorStrip strip(fixture, 1.0f, 1.2f, 20.0f);
+  const auto darkness = [&](const std::vector<float> &row) {
+    const float lit = std::ranges::max(row);
+    float sum = 0.0f;
+    for (const float each : row)
+      sum += 1.0f - each / lit;
+    return sum * 1.2f / FloorStrip::kPixels;
+  };
+  fixture.light->setShadowCascades(4);
+  fixture.light->setShadowDistance(40.0f);
+  const std::vector<float> fine = strip.take();
+  if (fine.empty())
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_LT(std::ranges::min(fine), std::ranges::max(fine) * 0.1f);
+  EXPECT_NEAR(darkness(fine), 0.2f, 0.03f);
+  // Nothing further off than that has a shadow.
+  fixture.light->setShadowDistance(15.0f);
+  EXPECT_LT(darkness(strip.take()), 0.01f);
+
+  // Another view has its own, and then the first again as it was.
+  fixture.light->setShadowDistance(40.0f);
+  FloorStrip wide(fixture, 5.0f, 10.0f, 30.0f);
+  EXPECT_FALSE(wide.take().empty());
+  EXPECT_EQ(strip.take(), fine);
+}
+
+// A part of the shadow, for looks.
+TEST_F(PhShadowRender, ShadowsCanBeAsDarkAsAskedFor) {
+  ShadowSceneFixture fixture;
+  auto *floor = fixture.scene.rootNode()
+                    ->getChild(0)
+                    ->getComponent<PhMeshRendererComponent3d>();
+  PhColor under, beside;
+  floor->setShadowStrength(0.0f);
+  if (!sampleFloor(fixture.scene, under, beside))
+    GTEST_SKIP() << "offscreen render unavailable";
+  const float lit = FloorStrip::linear(under.r);
+  floor->setShadowStrength(0.5f);
+  PhColor besideHalf;
+  ASSERT_TRUE(sampleFloor(fixture.scene, under, besideHalf));
+  EXPECT_NEAR(FloorStrip::linear(under.r), lit * 0.5f, lit * 0.03f);
+  EXPECT_NEAR(besideHalf.r, beside.r, 0.01f);
+}
+
+// What the picture shows close by is in the way of the light too, without a
+// map.
+TEST_F(PhShadowRender, ContactShadowsAreFoundInThePicture) {
+  ShadowSceneFixture fixture(PhLightComponent3d::LightType::Directional);
+  fixture.addSurface("Step",
+                     std::make_shared<PhMesh3dResource>(
+                         PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 0.2f, 1.0f)),
+                     PhVector3f(-0.5f, 0.1f, 0.0f));
+  // Out of the way.
+  fixture.blockerNode->transform().setPosition({0.0f, -5.0f, 0.0f});
+  lightFromTheLeft(fixture);
+  fixture.light->setCastShadows(false);
+  FloorStrip strip(fixture, 0.0f, 1.0f, 10.0f);
+  const std::vector<float> without = strip.take();
+  if (without.empty())
+    GTEST_SKIP() << "offscreen render unavailable";
+  fixture.light->setContactShadowDistance(0.6f);
+  const std::vector<float> with = strip.take();
+  // The step is as long to the right as it is high, from the middle on.
+  int wrong = 0;
+  for (int i = 0; i < FloorStrip::kPixels; ++i) {
+    const float x = (static_cast<float>(i) + 0.5f) / FloorStrip::kPixels - 0.5f;
+    if (std::abs(x) < 0.03f || std::abs(x - 0.2f) < 0.05f)
+      continue;
+    const float share =
+        with[static_cast<size_t>(i)] / without[static_cast<size_t>(i)];
+    const bool isDark = x > 0.0f && x < 0.2f;
+    wrong += isDark ? share > 0.1f : share < 0.95f;
+  }
+  EXPECT_LE(wrong, 2);
+}
+
+// What is seen through keeps all of the light from what is behind it, unless
+// its shadow is to be as dark as it is opaque.
+TEST_F(PhShadowRender, WhatIsSeenThroughCanThrowAPartOfAShadow) {
+  using Type = PhLightComponent3d::LightType;
+  for (const float size : {0.0f, 0.2f}) {
+    ShadowSceneFixture fixture(Type::Spot);
+    lightFromTheLeft(fixture);
+    fixture.light->setSourceRadius(size);
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setTransparent(true);
+    fixture.blockerNode->getComponent<PhMeshRendererComponent3d>()
+        ->setMaterialAt(0, material);
+    FloorStrip strip(fixture, 1.4f, 0.3f);
+    const auto see = [&](float &spread) {
+      const std::vector<float> row = shares(fixture, strip);
+      float sum = 0.0f, squares = 0.0f;
+      for (const float each : row) {
+        sum += each;
+        squares += each * each;
+      }
+      const float count = static_cast<float>(std::max<size_t>(row.size(), 1));
+      spread = std::sqrt(
+          std::max(squares / count - sum * sum / (count * count), 0.0f));
+      return row.empty() ? -1.0f : sum / count;
+    };
+    float spread = 0.0f;
+    material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 0.4f));
+    const float solid = see(spread);
+    if (solid < 0.0f)
+      GTEST_SKIP() << "offscreen render unavailable";
+    EXPECT_LT(solid, 0.02f);
+    material->setTranslucentShadow(true);
+    EXPECT_NEAR(see(spread), 0.6f, 0.03f) << size;
+    EXPECT_LT(spread, 0.1f) << size;
+    // It is drawn again when that changes.
+    material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 0.8f));
+    EXPECT_NEAR(see(spread), 0.2f, 0.03f) << size;
+    // Glass, that is all there and lets most of it through.
+    material->setTransparent(false);
+    material->setTransmissionWeight(0.75f);
+    EXPECT_NEAR(see(spread), 0.75f, 0.03f) << size;
+    material->setTranslucentShadow(false);
+    EXPECT_LT(see(spread), 0.02f) << size;
+  }
+}
+
+// A finer map has a narrower edge.
+TEST_F(PhShadowRender, AFinerMapHasASharperShadow) {
+  float widths[2] = {};
+  for (const int pixels : {512, 4096}) {
+    ShadowSceneFixture fixture;
+    const float at = lightFromTheLeft(fixture);
+    fixture.light->setShadowResolution(pixels);
+    FloorStrip strip(fixture, at, 0.5f);
+    const std::vector<float> row = shares(fixture, strip);
+    if (row.empty())
+      GTEST_SKIP() << "offscreen render unavailable";
+    widths[pixels == 512 ? 0 : 1] = between(row);
+  }
+  EXPECT_LT(widths[1], widths[0] * 0.3f);
+}
+
+// Of a lamp with a size, a smooth floor shows a larger highlight, and no more
+// light.
+TEST_F(PhShadowRender, ALargerLampHasALargerHighlight) {
+  ShadowSceneFixture fixture(PhLightComponent3d::LightType::Point);
+  // Out of the light's way, and of the picture.
+  fixture.blockerNode->transform().setPosition({0.0f, -5.0f, 0.0f});
+  auto *floor = fixture.scene.rootNode()
+                    ->getChild(0)
+                    ->getComponent<PhMeshRendererComponent3d>();
+  auto metal = std::make_shared<PhPbrMaterial3dResource>();
+  metal->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  metal->setBaseMetalness(1.0f);
+  metal->setSpecularRoughness(0.25f);
+  floor->setMaterialAt(0, metal);
+  fixture.light->setIntensity(0.5f);
+  FloorStrip strip(fixture, 0.0f, 8.0f);
+  const std::vector<float> small = strip.take();
+  if (small.empty())
+    GTEST_SKIP() << "offscreen render unavailable";
+  fixture.light->setSourceRadius(1.5f);
+  const std::vector<float> large = strip.take();
+  // All of it, which is round.
+  const auto all = [](const std::vector<float> &row) {
+    float sum = 0.0f;
+    for (size_t i = 0; i < row.size(); ++i)
+      sum += row[i] * std::abs(static_cast<float>(i) - 127.5f);
+    return sum;
+  };
+  EXPECT_LT(std::ranges::max(small), 0.95f);
+  EXPECT_LT(std::ranges::max(large), std::ranges::max(small) * 0.6f);
+  EXPECT_NEAR(all(large), all(small), all(small) * 0.2f);
 }
 
 // Every face has to work, not just the one the fixture happens to use.

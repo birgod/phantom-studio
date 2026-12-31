@@ -84,6 +84,8 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
       out.mirrorParams[0] = occlusion->bounces ? 3.0f : 0.0f;
     out.mirrorParams[1] = occlusion->occludes ? 1.0f : 0.0f;
     out.mirrorParams[2] = static_cast<float>(occlusion->firstRow);
+    if (occlusion->occludes)
+      out.shadowParams[2] = static_cast<float>(occlusion->contactLight + 1);
   }
   if (lighting->drawsGiven)
     out.mirrorParams[3] = 1.0f;
@@ -91,8 +93,7 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
     out.mirrorParams[0] = 1.0f;
 
   out.shadowParams[0] = lighting->shadowTexelSize;
-  out.shadowParams[1] = static_cast<float>(lighting->shadowTilesPerSide);
-  out.shadowParams[2] = lighting->receivesShadows ? 0.0f : 1.0f;
+  out.shadowParams[1] = std::clamp(lighting->shadowStrength, 0.0f, 1.0f);
 }
 
 bool phIsAreaLight(PhLightKind kind) {
@@ -195,6 +196,108 @@ bool phLightViewProjection(const PhLightRenderData &light, const PhAABB &bounds,
   // A point light and one with a size have six maps rather than one; the caller
   // asks for them by face through phPointLightViewProjection.
   return false;
+}
+
+PhShadowCascades phShadowCascades(const PhMatrix4f &whole,
+                                  const PhMatrix4f &viewProjection, int count,
+                                  float distance, int size,
+                                  std::vector<PhMatrix4f> &views) {
+  views.clear();
+  PhShadowCascades out;
+  out.count = std::clamp(count, 1, PhShadowCascades::Most);
+  const Eigen::Matrix4f &all = whole.toEigen();
+  const auto put = [&](int k, const PhVector3f &part) {
+    out.parts[static_cast<size_t>(k)] = part;
+    Eigen::Matrix4f view = all;
+    view.row(0) = all.row(0) * part.z() + part.x() * all.row(3);
+    view.row(1) = all.row(1) * part.z() + part.y() * all.row(3);
+    views.push_back(PhMatrix4f(view));
+  };
+
+  // The corners of what is seen, near and far.
+  std::array<Eigen::Vector3f, 4> near, far;
+  const Eigen::Matrix4d back =
+      viewProjection.toEigen().cast<double>().inverse();
+  bool isKnown = back.allFinite();
+  for (size_t i = 0; i < 4 && isKnown; ++i) {
+    const double x = i == 0 || i == 3 ? -1.0 : 1.0;
+    const double y = i < 2 ? -1.0 : 1.0;
+    const Eigen::Vector4d a = back * Eigen::Vector4d(x, y, 0.0, 1.0);
+    const Eigen::Vector4d b = back * Eigen::Vector4d(x, y, 1.0, 1.0);
+    near[i] = (a.head<3>() / a.w()).cast<float>();
+    far[i] = (b.head<3>() / b.w()).cast<float>();
+    isKnown = near[i].allFinite() && far[i].allFinite();
+  }
+  Eigen::Vector3f ahead = Eigen::Vector3f::Zero();
+  float deep = 0.0f;
+  if (isKnown) {
+    ahead = (near[1] - near[0]).cross(near[3] - near[0]).normalized();
+    deep = std::abs(ahead.dot(far[0] - near[0]));
+  }
+  // Seen from nowhere: all of the scene in one.
+  if (!(deep > 0.0f)) {
+    out.count = 1;
+    put(0, PhVector3f(0.0f, 0.0f, 1.0f));
+    return out;
+  }
+
+  // How far off the near side is, by how much wider the far one is.
+  const float narrow = (near[1] - near[0]).norm();
+  const float wide = (far[1] - far[0]).norm();
+  const float start =
+      wide > narrow * 1.0001f ? deep * narrow / (wide - narrow) : 0.0f;
+  const float end = std::clamp(distance, start + deep * 1e-4f, start + deep);
+  const Eigen::Vector3f right = all.row(0).head<3>().transpose();
+  const Eigen::Vector3f up = all.row(1).head<3>().transpose();
+  const float perMetre = right.norm();
+
+  float from = start;
+  for (int k = 0; k < out.count; ++k) {
+    // Between slices as thick as each other and ones each so many times as
+    // thick as the last.
+    const float part =
+        static_cast<float>(k + 1) / static_cast<float>(out.count);
+    const float least = std::max(start, end * 0.005f);
+    const float to = k + 1 == out.count
+                         ? end
+                         : std::lerp(start + (end - start) * part,
+                                     least * std::pow(end / least, part), 0.8f);
+    Eigen::Vector3f middle = Eigen::Vector3f::Zero();
+    std::array<Eigen::Vector3f, 8> corners;
+    for (size_t i = 0; i < 4; ++i) {
+      const Eigen::Vector3f way = (far[i] - near[i]) / deep;
+      corners[i] = near[i] + way * (from - start);
+      corners[i + 4] = near[i] + way * (to - start);
+    }
+    // The ball through all of them: on the line between the middles of the two
+    // sides, as far along as makes both rims as far off, or on the far side if
+    // that is beyond it.
+    const Eigen::Vector3f first = (corners[0] + corners[2]) * 0.5f;
+    const Eigen::Vector3f last = (corners[4] + corners[6]) * 0.5f;
+    const float apart = (last - first).norm();
+    const float rim = (corners[0] - first).squaredNorm();
+    const float farRim = (corners[4] - last).squaredNorm();
+    const float along = std::clamp(
+        apart > 0.0f ? 0.5f + (farRim - rim) / (2.0f * apart * apart) : 0.5f,
+        0.0f, 1.0f);
+    middle = first + (last - first) * along;
+    float radius = 0.0f;
+    for (const Eigen::Vector3f &corner : corners)
+      radius = std::max(radius, (corner - middle).norm());
+    // The same for the same lens wherever it is, and room for the filter.
+    radius = std::exp2(std::ceil(std::log2(radius * 1.02f) * 64.0f) / 64.0f);
+
+    // By whole pixels from where the world begins, whatever is in the scene.
+    const float pixel = 2.0f * radius / static_cast<float>(std::max(size, 1));
+    const auto settled = [&](const Eigen::Vector3f &way) {
+      return std::round(way.dot(middle) / perMetre / pixel) * pixel * perMetre;
+    };
+    const float scale = 1.0f / (radius * perMetre);
+    put(k, PhVector3f(-(settled(right) + all(0, 3)) * scale,
+                      -(settled(up) + all(1, 3)) * scale, scale));
+    from = to;
+  }
+  return out;
 }
 
 PhProjectorLensBend phProjectorLensBend(const PhCameraIntrinsics &lens,

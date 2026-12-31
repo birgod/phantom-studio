@@ -3,7 +3,8 @@
 //   PH_AO_HALF    every other point of the metres along the view
 //   PH_AO_TRACE   how much of what is above each point is open
 //   PH_AO_SMOOTH  the pattern of that averaged out
-// The last two say it in x, and in y how far away it is.
+// The last two say it in x, and in y how far away it is; and in z how much of
+// one light nothing close by is in the way of.
 //
 // "Practical Realtime Strategies for Accurate Indirect Occlusion", Jimenez et
 // al. 2016: along a few lines through a point the highest thing to either side
@@ -24,6 +25,10 @@ cbuffer AmbientOcclusionBlock : register(b0, space3)
                   // w: the exponent
     float4 furthest; // x: how far to look at most, in half pixels
     int4 sizes;   // xy: the picture, zw: half of it
+    // Of that light. Everything in the world is from the eye.
+    float4 view[3]; // a point to x, y and w of the view
+    float4 ahead;   // the way metres are along
+    float4 towards; // xyz: the way to the light, w: how many metres of it
 };
 
 struct Input
@@ -88,17 +93,63 @@ float3 stepTo(int2 here, int2 by, float metres, float3 at)
     return forwards ? pointAt(here + by, after) - at : at - pointAt(here - by, before);
 }
 
-float2 main(Input input) : SV_Target
+// How much of the light nothing the view shows is in the way of, within
+// `towards.w` of `at`, which is lit from the side `N` is on.
+float contactAt(int2 here, float3 at, float3 N, float moved)
+{
+    static const int kLooks = 12;
+    // On the picture, where that line begins and ends.
+    const float3 end = at + towards.xyz * towards.w;
+    const float2 from = float2(dot(view[0], float4(at, 1.0)), dot(view[1], float4(at, 1.0))) /
+                        dot(view[2], float4(at, 1.0));
+    float hidden = 0.0;
+    float last = dot(ahead.xyz, at);
+    for (int n = 0; n < kLooks; ++n)
+    {
+        // Closer together near the point.
+        const float share = (n + moved) / kLooks;
+        const float along_ = share * share;
+        const float3 there = lerp(at, end, along_);
+        const float w = dot(view[2], float4(there, 1.0));
+        if (w <= 0.0)
+            break;
+        // The picture does not say how thick things are. As much as the way to
+        // the light goes on into it from one look to the next, or one that went
+        // through something would be missed, and hardly more: it may go by
+        // behind.
+        const float deep = dot(ahead.xyz, there);
+        const float thick = max(1.5 * abs(deep - last), 0.1 * towards.w);
+        last = deep;
+        const float2 screen =
+            float2(dot(view[0], float4(there, 1.0)), dot(view[1], float4(there, 1.0))) / w;
+        const float2 gone = (screen - from) * float2(0.5, -0.5) * sizes.zw;
+        const int2 pixel = here + int2(round(gone));
+        if (all(pixel == here))
+            continue;
+        const float far = metresBeside(pixel);
+        if (far <= 0.0)
+            continue;
+        // A floor that goes on is not in its own way: only what is above it.
+        const float before = deep - far;
+        const float3 to = pointAt(pixel, far) - at;
+        const float above = dot(to, N);
+        if (before > 0.0 && before < thick && above > 0.05 * length(to))
+            hidden = max(hidden, saturate((1.0 - along_) * 4.0));
+    }
+    return 1.0 - hidden;
+}
+
+float4 main(Input input) : SV_Target
 {
     const int2 here = int2(input.position.xy);
     const float metres = metresAt(here);
     if (metres <= 0.0)
-        return float2(1.0, 0.0);
+        return float4(1.0, 0.0, 1.0, 0.0);
     const float pixels = min(reach.y / (reach.z > 0.5 ? metres : 1.0), furthest.x);
     // So far off that it falls between two pixels.
     const float seen = saturate(pixels * 0.5 - 0.5);
-    if (seen <= 0.0)
-        return float2(1.0, metres);
+    if (seen <= 0.0 && towards.w <= 0.0)
+        return float4(1.0, metres, 1.0, 0.0);
 
     const float3 screen = screenAt(here);
     const float3 at = pointAt(here, metres);
@@ -108,7 +159,7 @@ float2 main(Input input) : SV_Target
     float3 N = cross(across, down);
     const float size = length(N);
     if (!(size > 0.0))
-        return float2(1.0, metres);
+        return float4(1.0, metres, 1.0, 0.0);
     N /= size;
     if (dot(N, V) < 0.0)
         N = -N;
@@ -116,6 +167,12 @@ float2 main(Input input) : SV_Target
     // Sixteen ways to look, one for each pixel of a tile the smoothing covers.
     const float turned = ((((here.x + here.y) & 3) << 2) + (here.x & 3)) / 16.0;
     const float moved = ((here.y - here.x) & 3) / 4.0 + 0.125;
+
+    float contact = 1.0;
+    if (towards.w > 0.0 && dot(N, towards.xyz) > 0.0)
+        contact = contactAt(here, at, N, moved);
+    if (seen <= 0.0)
+        return float4(1.0, metres, contact, 0.0);
 
     float open = 0.0;
     [unroll]
@@ -176,7 +233,7 @@ float2 main(Input input) : SV_Target
     }
     // Not held to 1 yet: one pixel's few lines come out on either side of it,
     // and only their average is right.
-    return float2(lerp(1.0, open / kLines, seen), metres);
+    return float4(lerp(1.0, open / kLines, seen), metres, contact, 0.0);
 }
 
 #else // PH_AO_SMOOTH
@@ -198,10 +255,10 @@ float slope(int2 here, int2 by, float own)
     return abs(least) < 1e6 ? least : 0.0;
 }
 
-float2 main(Input input) : SV_Target
+float4 main(Input input) : SV_Target
 {
     const int2 here = int2(input.position.xy);
-    const float2 own = colorMap.Load(int3(here, 0)).rg;
+    const float4 own = colorMap.Load(int3(here, 0));
     if (own.y <= 0.0)
         return own;
     // One tile of the pattern, whichever pixel it is centred on. Only of what
@@ -211,11 +268,12 @@ float2 main(Input input) : SV_Target
     const float2 slopes = float2(slope(here, int2(1, 0), level), slope(here, int2(0, 1), level));
     const float tolerance = max(reach.x * 0.2, own.y * 0.02);
     float sum = 0.0, total = 0.0;
+    float2 near = 0.0; // of the light, and by how much
     [unroll]
     for (int y = -2; y <= 2; ++y)
         [unroll]
         for (int x = -2; x <= 2; ++x) {
-            const float2 there = colorMap.Load(int3(clamp(here + int2(x, y), 0, sizes.zw - 1), 0)).rg;
+            const float3 there = colorMap.Load(int3(clamp(here + int2(x, y), 0, sizes.zw - 1), 0)).rgb;
             const float edge = (abs(x) == 2 ? 0.5 : 1.0) * (abs(y) == 2 ? 0.5 : 1.0);
             const float expected = level + dot(slopes, float2(x, y));
             if (there.y <= 0.0 || expected <= 0.0)
@@ -224,7 +282,13 @@ float2 main(Input input) : SV_Target
             const float weight = edge * saturate(2.0 - 2.0 * off / tolerance);
             sum += there.x * weight;
             total += weight;
+            // It has an edge to keep.
+            const float narrow = abs(x) <= 1 && abs(y) <= 1
+                                     ? (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0) * weight
+                                     : 0.0;
+            near += float2(there.z, 1.0) * narrow;
         }
-    return float2(pow(saturate(total > 0.0 ? sum / total : own.x), reach.w), own.y);
+    return float4(pow(saturate(total > 0.0 ? sum / total : own.x), reach.w), own.y,
+                  near.y > 0.0 ? near.x / near.y : own.z, 0.0);
 }
 #endif

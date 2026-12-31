@@ -386,8 +386,9 @@ PhGraphMaterial3dResource::shareShader(double time, const ShareOf &of) const {
   GraphMaterialBlock head;
   std::memcpy(&head, shader->parameters.data(), sizeof(head));
   head.params[2] = static_cast<float>(of.picture);
-  head.params[3] = static_cast<float>(
-      1 | (isWhole ? 2 : 0) | (doubleSided() ? 0 : 4) | (of.mirrored ? 8 : 0));
+  head.params[3] = static_cast<float>(1 | (isWhole ? 2 : 0) |
+                                      (doubleSided() || of.bothSides ? 0 : 4) |
+                                      (of.mirrored ? 8 : 0));
   head.textures[2] = static_cast<int32_t>(of.number);
   std::memcpy(shader->parameters.data(), &head, sizeof(head));
   return shader;

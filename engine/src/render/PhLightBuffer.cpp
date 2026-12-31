@@ -78,6 +78,7 @@ PhPackedLight phPackLight(const PhLightRenderData &light) {
   out.spot[0] = light.cosOuter;
   out.spot[1] = light.cosInner;
   out.spot[2] = static_cast<float>(light.cookieLayout);
+  out.spot[3] = std::max(light.size, 0.0f);
   std::memcpy(out.frustum, light.frustum.data(), sizeof(out.frustum));
 
   if (phIsAreaLight(light.kind)) {
@@ -114,6 +115,15 @@ PhPackedLight phPackLight(const PhLightRenderData &light) {
     std::memcpy(out.shadowViewProjection, light.shadowViewProjection.data(),
                 sizeof(out.shadowViewProjection));
     put(out.shadowTile, light.shadowTile, 1.0f);
+    if (const PhShadowCascades &all = light.cascades; all.count > 0) {
+      // Such a light has no cone, and no frustum.
+      static_assert(sizeof(out.frustum) ==
+                    PhShadowCascades::Most * 4 * sizeof(float));
+      out.spot[0] = static_cast<float>(all.count);
+      for (int k = 0; k < PhShadowCascades::Most; ++k)
+        std::copy_n(all.parts[static_cast<size_t>(k)].data(), 3,
+                    out.frustum + k * 4);
+    }
     if (const PhSmokeTile &smoke = light.smoke; smoke.across > 0) {
       put(out.smokeTile, smoke.place, static_cast<float>(smoke.across));
       out.smokeReach[0] = smoke.reach.x();

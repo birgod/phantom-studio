@@ -67,10 +67,42 @@ public:
   void setCastShadows(bool castShadows);
   bool castShadows() const;
 
+  // How many pixels its shadow map is across, or each of the six that a light
+  // to all sides has. Rounded to a multiple of 512, and less where there is no
+  // room for it (PhShadowAtlas).
+  void setShadowResolution(int pixels);
+  int shadowResolution() const;
+
+  // Of a Directional light, how many maps what a camera sees up to
+  // shadowDistance is parted into, the near ones finer. They are drawn for each
+  // view. With 1 there is one map of all of the scene, for all views.
+  void setShadowCascades(int count);
+  int shadowCascades() const;
+  void setShadowDistance(float metres);
+  float shadowDistance() const;
+
+  // How large what shines is: the radius of a Point's or Spot's bulb, and how
+  // many degrees across a Directional light looks, the sun 0.53. With 0 its
+  // shadows have hard edges, else softer ones the further off what throws them
+  // is.
+  void setSourceRadius(float metres);
+  float sourceRadius() const;
+  void setAngularDiameter(float degrees);
+  float angularDiameter() const;
+
+  // Of a Directional light, for how many metres towards it what the camera sees
+  // is looked through for what is in its way: for things too small, or too near
+  // what they stand on, for its shadow map. 0 for not at all. The first light
+  // that has it, has it.
+  void setContactShadowDistance(float metres);
+  float contactShadowDistance() const;
+
   bool getLightData(PhLightRenderData &out) const override;
   PhGpuTexture *cookieTexture() const override;
   bool wantsDepthMap() const override;
   uint32_t depthMapCount() const override;
+  int depthMapSize() const override;
+  int depthMapCascades(float &distance) const override;
   bool getDepthMapMatrix(const PhAABB &sceneBounds, uint32_t index,
                          PhMatrix4f &out) const override;
 

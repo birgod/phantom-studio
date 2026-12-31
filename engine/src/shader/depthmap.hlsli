@@ -103,8 +103,16 @@ float2 phDepthMapClamp(float2 uv, float3 tile, float texel)
 // out the depth to compare, so both need the same near plane.
 #define PH_CUBE_DEPTH_NEAR_RATIO 0.005
 
-// Looking a point up in a map that covers every direction -- six views in six
-// consecutive tiles, starting at `firstTile`.
+// Which tile view `k` of a source with several is in: side by side, as many as
+// PhLightMapBaker::mapsAcross says.
+float3 phTileBeside(float3 firstTile, int k, int across)
+{
+    return float3(firstTile.xy + float2(k % across, k / across) * firstTile.z, firstTile.z);
+}
+float3 phCubeMapTile(float3 firstTile, uint face) { return phTileBeside(firstTile, (int)face, 3); }
+
+// Looking a point up in a map that covers every direction -- six views, the
+// first of them in `firstTile`.
 //
 // `offset` is the point relative to the viewpoint. Taking everything as
 // arguments rather than reading a uniform block is what lets both the shading
@@ -113,8 +121,7 @@ float2 phDepthMapClamp(float2 uv, float3 tile, float texel)
 // The depth to compare is closed form: ndc.z = f/(f-n) * (1 - n/w), where w is
 // the distance along the face's axis. That is the perspective matrix in
 // PhProjection3d, written out, so no matrix has to be carried per face.
-PhDepthMapLookup phCubeDepthMapLookup(float3 offset, float range,
-    float3 firstTile, float side)
+PhDepthMapLookup phCubeDepthMapLookup(float3 offset, float range, float3 firstTile)
 {
     PhDepthMapLookup result;
     result.uv = float2(0.0, 0.0);
@@ -135,17 +142,7 @@ PhDepthMapLookup phCubeDepthMapLookup(float3 offset, float range,
     result.local = hit.local;
     result.depth = (farPlane / (farPlane - nearPlane)) * (1.0 - nearPlane / w);
 
-    // Face k sits k tiles on from the first, which is what the viewpoint's own
-    // rectangle names. Stepping in tile indices rather than carrying six
-    // rectangles is why the atlas's width has to be passed in.
-    float extent = firstTile.z;
-    float safeSide = max(side, 1.0);
-    float firstIndex = round(firstTile.y / extent) * safeSide +
-                       round(firstTile.x / extent);
-    float index = firstIndex + (float)hit.face;
-    float2 origin = phTileAt(index, safeSide) * extent;
-
-    result.uv = origin + result.local * extent;
+    result.uv = phCubeMapTile(firstTile, hit.face).xy + result.local * firstTile.z;
     result.inside = true;
     return result;
 }

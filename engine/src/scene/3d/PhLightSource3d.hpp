@@ -2,6 +2,7 @@
 
 #include "reflection/PhApi.hpp"
 #include "render/PhLighting3d.hpp"
+#include "render/PhShadowAtlas.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 
 #include <array>
@@ -46,6 +47,14 @@ public:
 
   virtual bool getDepthMapMatrix(const PhAABB &sceneBounds, uint32_t index,
                                  PhMatrix4f &out) const = 0;
+
+  // How many pixels each is across, where the atlas has room for it
+  // (PhShadowAtlas).
+  virtual int depthMapSize() const { return PhShadowAtlas::MapSize; }
+
+  // How many maps there are for each view of the scene instead, of parts of the
+  // one getDepthMapMatrix() says, and how far off they still are; 0 for none.
+  virtual int depthMapCascades(float &distance) const { return 0; }
 
   // The image it projects, or null when it emits plain light. Sampled once per
   // frame into the scene's cookie atlas, so a live source -- a video, a camera

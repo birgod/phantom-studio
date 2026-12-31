@@ -147,11 +147,17 @@ public:
     bool isOneSided = false; // its far side is not drawn
   };
   virtual std::optional<Share> share() const { return std::nullopt; }
+  // Of one that is transparent, whether it keeps no more light from what is
+  // behind it than its share; a solid shadow else.
+  virtual bool translucentShadow() const { return false; }
+  // How much of the light on it goes on through where it covers all, 0..1.
+  virtual float lightThrough() const { return 0.0f; }
   // Or a shader of its own, that leaves out what is not there in this picture.
   struct ShareOf {
     uint32_t picture = 0; // PhMark's
     uint32_t number = 0;  // tells it from what it lies over
     bool mirrored = false;
+    bool bothSides = false; // whichever the material says it has
   };
   virtual std::unique_ptr<const PhCutoutShader>
   shareShader(double time, const ShareOf &of) const;

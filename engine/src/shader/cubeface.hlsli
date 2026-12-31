@@ -55,6 +55,17 @@ PhCubeFaceHit phCubeFaceOf(float3 dir)
     return hit;
 }
 
+// The other way round: the way to a place on a face, 1 along the face's normal.
+float3 phCubeFaceWay(uint face, float2 local)
+{
+    const float2 at = float2(local.x * 2.0 - 1.0, 1.0 - local.y * 2.0);
+    if (face < 2)
+        return face == 0 ? float3(1.0, at.y, -at.x) : float3(-1.0, at.y, at.x);
+    if (face < 4)
+        return face == 2 ? float3(at.x, 1.0, at.y) : float3(at.x, -1.0, -at.y);
+    return face == 4 ? float3(at.x, at.y, 1.0) : float3(-at.x, at.y, -1.0);
+}
+
 // Where face `face` sits in an atlas of `side` x `side` tiles.
 float2 phCubeFaceTileOrigin(uint face, float side)
 {

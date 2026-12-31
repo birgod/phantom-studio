@@ -428,10 +428,11 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
             {
                 const float coatF = coatF0 + (coatF90 - coatF0) *
                                     pow(clamp(1.0 - VdotH, 0.0, 1.0), 5.0);
+                const float coatWide = phAlphaOf(light, coatAlpha).x;
                 const float coatD = phDistributionGGX(
-                    max(dot(coatN, H), 0.0), coatAlpha);
+                    max(dot(coatN, H), 0.0), coatWide);
                 const float coatVis = phVisibilitySmithGGXCorrelated(
-                    coatNdotV, coatNdotL, coatAlpha);
+                    coatNdotV, coatNdotL, coatWide);
                 shone = light.radiance * (coatD * coatVis * coatF * coatNdotL);
             }
             Lo += shone * (coatWeight * coatEnergy * shadow * lamp);
@@ -478,13 +479,15 @@ float3 phShadeDecorated(PhPbrSurface surface, float3 worldPos, float3 V)
         if (stretched)
         {
             const float3 lightWay = float3(mul(ways, light.L).xy, NdotL);
-            D = phDistributionGGXStretched(mul(ways, H), alphas);
-            Vis = phVisibilitySmithGGXStretched(eyeWay, lightWay, alphas);
+            const float2 wide = phAlphaOf(light, alphas);
+            D = phDistributionGGXStretched(mul(ways, H), wide);
+            Vis = phVisibilitySmithGGXStretched(eyeWay, lightWay, wide);
         }
         else
         {
-            D = phDistributionGGX(NdotH, alphaR);
-            Vis = phVisibilitySmithGGXCorrelated(NdotV, NdotL, alphaR);
+            const float wide = phAlphaOf(light, alphaR).x;
+            D = phDistributionGGX(NdotH, wide);
+            Vis = phVisibilitySmithGGXCorrelated(NdotV, NdotL, wide);
         }
         float3 specular = D * Vis * phMirrorAt(mirror, VdotH) * coatLeaves;
         float3 contribution = (diffuse + specular) * coatAttenuation;

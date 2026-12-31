@@ -449,3 +449,123 @@ TEST(PhLighting3dTest, NullLightingPacksAsUnlit) {
   EXPECT_EQ(block.count[0], 0);
   EXPECT_FLOAT_EQ(block.ambient[0], 0.0f);
 }
+
+// ============================================================================
+// Cascades
+// ============================================================================
+
+namespace {
+
+struct CascadeCase {
+  PhMatrix4f whole;
+  PhMatrix4f seen;
+};
+
+CascadeCase cascadesFrom(const PhVector3f &eye, const PhVector3f &ahead,
+                         float bounds = 200.0f) {
+  CascadeCase out;
+  PhLightRenderData sun;
+  sun.kind = PhLightKind::Directional;
+  sun.direction = PhVector3f(0.4f, -1.0f, 0.3f).normalized();
+  PhAABB all;
+  all.expand(PhVector3f(-bounds, -2.0f, -bounds));
+  all.expand(PhVector3f(bounds, 30.0f, bounds));
+  EXPECT_TRUE(phLightViewProjection(sun, all, out.whole));
+  PhTransformf from;
+  from.setPosition(eye);
+  from.setRotation(PhQuaternionf::lookAt(ahead, PhVector3f(0.0f, 1.0f, 0.0f)));
+  PhProjection3d lens;
+  lens.setPerspective(50.0f, 1.6f, 0.1f, 500.0f);
+  out.seen = lens.matrix() * PhProjection3d::getGpuViewMatrix(from.toMatrix());
+  return out;
+}
+
+} // namespace
+
+// All that is seen, up to where the shadows end, is in one of them, and what is
+// near in a finer one.
+TEST(PhLighting3dTest, CascadesCoverWhatIsSeen) {
+  const PhVector3f eye(3.0f, 1.7f, -8.0f);
+  const PhVector3f ahead = PhVector3f(0.3f, -0.1f, 1.0f).normalized();
+  const CascadeCase at = cascadesFrom(eye, ahead);
+  std::vector<PhMatrix4f> views;
+  const PhShadowCascades parts =
+      phShadowCascades(at.whole, at.seen, 4, 60.0f, 1024, views);
+  ASSERT_EQ(parts.count, 4);
+  ASSERT_EQ(views.size(), 4u);
+  for (int k = 1; k < 4; ++k)
+    EXPECT_LT(parts.parts[k].z(), parts.parts[k - 1].z());
+  // Much finer than one map of all, and by far more so near the eye.
+  EXPECT_GT(parts.parts[3].z(), 2.5f);
+  EXPECT_GT(parts.parts[0].z(), 30.0f);
+
+  const PhMatrix4f back = at.seen.inverse();
+  std::mt19937 random(5);
+  std::uniform_real_distribution<float> unit(-1.0f, 1.0f);
+  for (int i = 0; i < 2000; ++i) {
+    const PhVector4f far =
+        PhVector4f(back * PhVector4f(unit(random), unit(random), 1.0f, 1.0f));
+    const PhVector3f way =
+        (PhVector3f(far.x(), far.y(), far.z()) / far.w() - eye);
+    const float metres = 0.11f + 59.8f * std::abs(unit(random));
+    const PhVector3f place = eye + way * (metres / way.dot(ahead));
+    bool isIn = false;
+    for (int k = 0; k < 4 && !isIn; ++k) {
+      const PhVector4f there = PhVector4f(
+          views[k] * PhVector4f(place.x(), place.y(), place.z(), 1.0f));
+      isIn = std::abs(there.x()) <= 1.0f && std::abs(there.y()) <= 1.0f;
+      // As the shader has it, out of the map of all.
+      const PhVector4f all = PhVector4f(
+          at.whole * PhVector4f(place.x(), place.y(), place.z(), 1.0f));
+      EXPECT_NEAR(all.x() * parts.parts[k].z() + parts.parts[k].x(), there.x(),
+                  1e-3f);
+      EXPECT_NEAR(all.z(), there.z(), 1e-5f);
+    }
+    EXPECT_TRUE(isIn) << metres;
+  }
+}
+
+// What stands still is at the same place within a pixel of its map, wherever
+// the eye goes, however it turns and whatever else is in the scene.
+TEST(PhLighting3dTest, CascadesMoveByWholePixels) {
+  const PhVector4f place(1.234f, 0.5f, 6.789f, 1.0f);
+  std::vector<PhMatrix4f> views;
+  const auto within = [&](const CascadeCase &at, int k) {
+    phShadowCascades(at.whole, at.seen, 3, 40.0f, 1024, views);
+    const PhVector4f there = PhVector4f(views[static_cast<size_t>(k)] * place);
+    const float x = (there.x() * 0.5f + 0.5f) * 1024.0f;
+    const float y = (there.y() * 0.5f + 0.5f) * 1024.0f;
+    return PhVector2f(x - std::floor(x), y - std::floor(y));
+  };
+  const auto apart = [](float a, float b) {
+    const float off = std::abs(a - b);
+    return std::min(off, 1.0f - off);
+  };
+  const PhVector3f ahead(0.0f, 0.0f, 1.0f);
+  for (int k = 0; k < 3; ++k) {
+    const PhVector2f first =
+        within(cascadesFrom(PhVector3f(0.0f, 1.0f, 0.0f), ahead), k);
+    for (int i = 1; i < 20; ++i) {
+      const float t = static_cast<float>(i);
+      const PhVector2f moved =
+          within(cascadesFrom(PhVector3f(0.0137f * t, 1.0f, 0.21f * t),
+                              PhVector3f(0.01f * t, 0.0f, 1.0f).normalized(),
+                              200.0f + 3.0f * t),
+                 k);
+      EXPECT_LT(apart(first.x(), moved.x()), 0.05f) << k << " " << i;
+      EXPECT_LT(apart(first.y(), moved.y()), 0.05f) << k << " " << i;
+    }
+  }
+}
+
+// Seen from nowhere there is nothing to part: one map, of all.
+TEST(PhLighting3dTest, CascadesOfNoViewAreOfAll) {
+  const CascadeCase at =
+      cascadesFrom(PhVector3f(0.0f, 1.0f, 0.0f), PhVector3f(0.0f, 0.0f, 1.0f));
+  std::vector<PhMatrix4f> views;
+  const PhShadowCascades parts = phShadowCascades(
+      at.whole, PhMatrix4f(Eigen::Matrix4f::Zero()), 4, 40.0f, 1024, views);
+  EXPECT_EQ(parts.count, 1);
+  ASSERT_EQ(views.size(), 1u);
+  EXPECT_EQ(views[0], at.whole);
+}

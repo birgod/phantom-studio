@@ -238,6 +238,12 @@ struct PhLightComponent3d::Impl {
 
   // Shadows
   bool castShadows = false;
+  int shadowResolution = PhShadowAtlas::MapSize;
+  int shadowCascades = 1;
+  float shadowDistance = 50.0f;
+  float sourceRadius = 0.0f;
+  float angularDiameter = 0.0f;
+  float contactShadowDistance = 0.0f;
 };
 
 PhLightComponent3d::PhLightComponent3d() : _impl(std::make_unique<Impl>()) {}
@@ -359,6 +365,74 @@ void PhLightComponent3d::setCastShadows(bool castShadows) {
 
 bool PhLightComponent3d::castShadows() const { return _impl->castShadows; }
 
+void PhLightComponent3d::setShadowResolution(int pixels) {
+  pixels = std::clamp(pixels, PhShadowAtlas::Unit, PhShadowAtlas::LargestMap);
+  if (_impl->shadowResolution == pixels)
+    return;
+  _impl->shadowResolution = pixels;
+  notifyPropertyChanged("shadowResolution");
+}
+
+int PhLightComponent3d::shadowResolution() const {
+  return _impl->shadowResolution;
+}
+
+void PhLightComponent3d::setShadowCascades(int count) {
+  count = std::clamp(count, 1, PhShadowCascades::Most);
+  if (_impl->shadowCascades == count)
+    return;
+  _impl->shadowCascades = count;
+  notifyPropertyChanged("shadowCascades");
+}
+
+int PhLightComponent3d::shadowCascades() const { return _impl->shadowCascades; }
+
+void PhLightComponent3d::setShadowDistance(float metres) {
+  metres = std::max(metres, 0.1f);
+  if (_impl->shadowDistance == metres)
+    return;
+  _impl->shadowDistance = metres;
+  notifyPropertyChanged("shadowDistance");
+}
+
+float PhLightComponent3d::shadowDistance() const {
+  return _impl->shadowDistance;
+}
+
+void PhLightComponent3d::setSourceRadius(float metres) {
+  metres = std::max(metres, 0.0f);
+  if (_impl->sourceRadius == metres)
+    return;
+  _impl->sourceRadius = metres;
+  notifyPropertyChanged("sourceRadius");
+}
+
+float PhLightComponent3d::sourceRadius() const { return _impl->sourceRadius; }
+
+void PhLightComponent3d::setAngularDiameter(float degrees) {
+  degrees = std::clamp(degrees, 0.0f, 90.0f);
+  if (_impl->angularDiameter == degrees)
+    return;
+  _impl->angularDiameter = degrees;
+  notifyPropertyChanged("angularDiameter");
+}
+
+float PhLightComponent3d::angularDiameter() const {
+  return _impl->angularDiameter;
+}
+
+void PhLightComponent3d::setContactShadowDistance(float metres) {
+  metres = std::max(metres, 0.0f);
+  if (_impl->contactShadowDistance == metres)
+    return;
+  _impl->contactShadowDistance = metres;
+  notifyPropertyChanged("contactShadowDistance");
+}
+
+float PhLightComponent3d::contactShadowDistance() const {
+  return _impl->contactShadowDistance;
+}
+
 bool PhLightComponent3d::getLightData(PhLightRenderData &out) const {
   if (!node() || _impl->intensity <= 0.0f)
     return false;
@@ -374,15 +448,20 @@ bool PhLightComponent3d::getLightData(PhLightRenderData &out) const {
   switch (_impl->lightType) {
   case LightType::Directional:
     out.kind = PhLightKind::Directional;
+    out.size = std::tan(_impl->angularDiameter * 0.5f *
+                        (std::numbers::pi_v<float> / 180.0f));
+    out.contact = _impl->contactShadowDistance;
     break;
   case LightType::Point:
     out.kind = PhLightKind::Point;
+    out.size = _impl->sourceRadius;
     if (_impl->range <= 0.0f)
       return false;
     out.range = _impl->range;
     break;
   case LightType::Spot: {
     out.kind = PhLightKind::Spot;
+    out.size = _impl->sourceRadius;
     if (_impl->range <= 0.0f)
       return false;
     out.range = _impl->range;
@@ -522,6 +601,18 @@ uint32_t PhLightComponent3d::depthMapCount() const {
   }
 }
 
+int PhLightComponent3d::depthMapSize() const {
+  return (_impl->shadowResolution + PhShadowAtlas::Unit / 2) /
+         PhShadowAtlas::Unit * PhShadowAtlas::Unit;
+}
+
+int PhLightComponent3d::depthMapCascades(float &distance) const {
+  distance = _impl->shadowDistance;
+  return _impl->lightType == LightType::Directional && _impl->shadowCascades > 1
+             ? _impl->shadowCascades
+             : 0;
+}
+
 bool PhLightComponent3d::getDepthMapMatrix(const PhAABB &sceneBounds,
                                            uint32_t index,
                                            PhMatrix4f &out) const {
@@ -590,5 +681,52 @@ PH_REGISTRATION {
             "The picture a rectangle or disk light shines with, such as that "
             "of an LED wall")
       .property("castShadows", &PhLightComponent3d::castShadows,
-                &PhLightComponent3d::setCastShadows);
+                &PhLightComponent3d::setCastShadows)
+      .property("shadowResolution", &PhLightComponent3d::shadowResolution,
+                &PhLightComponent3d::setShadowResolution)
+      .meta(PhMeta::Unit, "px")
+      .meta(PhMeta::Min, static_cast<double>(PhShadowAtlas::Unit))
+      .meta(PhMeta::Max, static_cast<double>(PhShadowAtlas::LargestMap))
+      .meta(PhMeta::Step, static_cast<double>(PhShadowAtlas::Unit))
+      .meta(PhMeta::Description,
+            "How fine its shadows are. Finer ones take more memory, and a "
+            "light to all sides six times as much")
+      .property("shadowCascades", &PhLightComponent3d::shadowCascades,
+                &PhLightComponent3d::setShadowCascades)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, static_cast<double>(PhShadowCascades::Most))
+      .meta(PhMeta::Description,
+            "How many maps the shadows of a directional light are parted into, "
+            "finer near the camera. They are drawn anew for each camera")
+      .property("shadowDistance", &PhLightComponent3d::shadowDistance,
+                &PhLightComponent3d::setShadowDistance)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Min, 0.1)
+      .meta(PhMeta::Description,
+            "How far from the camera there are shadows with two or more "
+            "cascades")
+      .property("sourceRadius", &PhLightComponent3d::sourceRadius,
+                &PhLightComponent3d::setSourceRadius)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description,
+            "How large the bulb of a point or spot light is. A larger one has "
+            "softer shadows and a larger highlight")
+      .property("angularDiameter", &PhLightComponent3d::angularDiameter,
+                &PhLightComponent3d::setAngularDiameter)
+      .meta(PhMeta::Unit, "deg")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 90.0)
+      .meta(PhMeta::Description,
+            "How large a directional light looks, the sun 0.53. A larger one "
+            "has softer shadows and a larger highlight")
+      .property("contactShadowDistance",
+                &PhLightComponent3d::contactShadowDistance,
+                &PhLightComponent3d::setContactShadowDistance)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description,
+            "How far towards a directional light small things in its way are "
+            "looked for in the picture, for shadows where they touch what they "
+            "stand on. 0 looks for none, and one light at a time has them");
 }

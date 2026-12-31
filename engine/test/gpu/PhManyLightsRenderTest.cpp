@@ -263,9 +263,13 @@ TEST_F(PhManyLightsRender, NoneIsMissedAnywhereInTheView) {
 // theirs, and the others shine all the same.
 TEST_F(PhManyLightsRender, ShadowsGoToTheFirstThatCast) {
   show(PhPrimitiveMesh3d::makePlaneGeometry(16.0f, 16.0f), chalk());
-  for (int y = 0; y < 2; ++y)
-    for (int x = 0; x < kAcross; ++x) {
-      auto *node = add({middleOf(x), 3.0f, middleOf(y)});
+  // Between the two rows as many below the floor as fill up the room.
+  constexpr int kRoom = (PhShadowAtlas::LargestSize / PhShadowAtlas::MapSize) *
+                        (PhShadowAtlas::LargestSize / PhShadowAtlas::MapSize);
+  for (int y = 0; y < 3; ++y)
+    for (int x = 0; x < (y == 1 ? kRoom - kAcross : kAcross); ++x) {
+      auto *node = add(y == 1 ? PhVector3f(0.0f, -3.0f, 0.0f)
+                              : PhVector3f(middleOf(x), 3.0f, middleOf(y / 2)));
       node->setEulerAngles({90.0f, 0.0f, 0.0f});
       auto &lamp = give<PhLightComponent3d>(node);
       lamp.setLightType(PhLightComponent3d::LightType::Spot);

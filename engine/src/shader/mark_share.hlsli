@@ -9,6 +9,8 @@
 
 #include "particle_hash.hlsli"
 
+#define PH_MARK_BY_PATTERN 16777216u // PhMark::kByPattern
+
 uint phScrambled(uint reversed, uint seed)
 {
     reversed += seed;
@@ -23,6 +25,15 @@ uint phScrambled(uint reversed, uint seed)
 // less than 1. `number` tells it from the others that lie over each other.
 float phMarkedFrom(float2 pixel, uint number, uint picture)
 {
+    if (picture == PH_MARK_BY_PATTERN)
+    {
+        // Nine steps, all of them in any three by three pixels; within its step
+        // each is anywhere, so what gets denser does so evenly.
+        const uint3 at = uint3((uint)pixel.x, (uint)pixel.y, pcg(number) >> 8);
+        const uint step = ((at.x + at.z) % 3 + 3 * ((at.y + at.z / 3) % 3)) * 4 % 9;
+        const uint within = pcg(at.z ^ pcg(at.x ^ pcg(at.y)));
+        return (step + (within >> 8) * (1.0 / 16777216.0)) / 9.0;
+    }
     const uint seed = pcg(number ^ pcg((uint)pixel.x ^ pcg((uint)pixel.y)));
     const uint order = phScrambled(reversebits(picture), seed);
     const uint place = reversebits(phScrambled(reversebits(order), pcg(seed)));

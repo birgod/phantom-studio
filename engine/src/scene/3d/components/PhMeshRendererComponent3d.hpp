@@ -122,6 +122,12 @@ public:
   void setReceiveShadows(bool receiveShadows);
   bool receiveShadows() const;
 
+  // How dark the shadows it receives are: 0 is as if there were none.
+  void setShadowStrength(float strength);
+  float shadowStrength() const;
+  // The same, and 0 where it receives none.
+  float shadowStrengthTaken() const;
+
   void setReceiveProjectors(bool receiveProjectors);
   bool receiveProjectors() const;
 

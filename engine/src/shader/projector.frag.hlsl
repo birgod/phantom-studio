@@ -87,8 +87,7 @@ float4 projectorContribution(Projector projector, float4 clip,
         if (!phEnvDirectionCovered(normalize(local), layout))
             return 0.0;
         lookup = phCubeDepthMapLookup(local, projector.shape.z,
-                                      projector.occlusion.yzw,
-                                      projector.shape.w);
+                                      projector.occlusion.yzw);
         if (!lookup.inside)
             return 0.0;
         // The image is the projector's, read by direction rather than by where

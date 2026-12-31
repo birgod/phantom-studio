@@ -7,14 +7,50 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
 
+#include <algorithm>
+#include <functional>
+
 namespace {
 
-// Square grids only, so a tile index maps to a rectangle with a divide.
-uint32_t tilesPerSideFor(uint32_t mapCount) {
-  uint32_t side = 1;
-  while (side * side < mapCount)
-    ++side;
-  return side;
+// Where `blocks` go in an atlas `side` units across, the largest maps first and
+// otherwise in their order: each to the first corner it fits at. False where
+// one does not, which is left without a place.
+bool pack(std::span<const PhShadowAtlas::Block> blocks, int side,
+          std::vector<PhShadowAtlas::Place> &out) {
+  constexpr int kUnit = PhShadowAtlas::Unit;
+  out.assign(blocks.size(), {});
+  std::vector<size_t> order;
+  for (size_t i = 0; i < blocks.size(); ++i)
+    if (blocks[i].across > 0 && blocks[i].down > 0)
+      order.push_back(i);
+  std::ranges::stable_sort(order, std::greater<>(),
+                           [&](size_t i) { return blocks[i].size; });
+  std::vector<bool> taken(static_cast<size_t>(side) * side, false);
+  const auto isFree = [&](int x, int y, int w, int h) {
+    for (int row = y; row < y + h; ++row)
+      for (int column = x; column < x + w; ++column)
+        if (taken[static_cast<size_t>(row) * side + column])
+          return false;
+    return true;
+  };
+  bool all = true;
+  for (const size_t i : order) {
+    const int w = blocks[i].across * blocks[i].size / kUnit;
+    const int h = blocks[i].down * blocks[i].size / kUnit;
+    bool found = false;
+    for (int y = 0; y + h <= side && !found; ++y)
+      for (int x = 0; x + w <= side && !found; ++x) {
+        if (!isFree(x, y, w, h))
+          continue;
+        found = true;
+        out[i] = {x * kUnit, y * kUnit, blocks[i].size};
+        for (int row = y; row < y + h; ++row)
+          for (int column = x; column < x + w; ++column)
+            taken[static_cast<size_t>(row) * side + column] = true;
+      }
+    all = all && found;
+  }
+  return all;
 }
 
 std::unique_ptr<PhGpuTexture> makeDepth(PhGpuDevice &device, uint32_t size) {
@@ -39,30 +75,43 @@ struct PhShadowAtlas::Impl {
   std::unique_ptr<PhGpuTexture> kept;
   std::unique_ptr<PhGpuTexture> color;
   std::unique_ptr<PhGpuSampler> sampler;
-  uint32_t tilesPerSide = 0;
-  uint32_t allocated = 0;
-
-  int atlasSize() const {
-    return static_cast<int>(tilesPerSide) * PhShadowAtlas::TileSize;
-  }
+  int size = 0;
 };
 
 PhShadowAtlas::PhShadowAtlas() : _impl(std::make_unique<Impl>()) {}
 PhShadowAtlas::~PhShadowAtlas() = default;
 
-bool PhShadowAtlas::beginFrame(uint32_t mapCount) {
-  _impl->allocated = 0;
-  if (mapCount == 0)
+bool PhShadowAtlas::place(std::span<const Block> blocks,
+                          std::vector<Place> &out) {
+  std::vector<Block> asked(blocks.begin(), blocks.end());
+  int largest = 0;
+  for (Block &each : asked) {
+    each.size = std::clamp(each.size / Unit * Unit, Unit, LargestMap);
+    if (each.across > 0 && each.down > 0)
+      largest = std::max(largest, each.size);
+  }
+  if (largest == 0) {
+    out.assign(blocks.size(), {});
     return isValid();
+  }
 
-  const uint32_t maxSide = tilesPerSideFor(MaxMaps);
-  uint32_t side = tilesPerSideFor(mapCount);
-  if (side > maxSide)
-    side = maxSide;
-
-  // Never shrink: a scene that needed the tiles once usually needs them again,
-  // and rebuilding the texture throws away every map in it.
-  if (isValid() && side <= _impl->tilesPerSide)
+  // Never smaller than it is, for that throws away every map in it.
+  int size = isValid() ? _impl->size : MapSize;
+  while (!pack(asked, size / Unit, out)) {
+    if (size < LargestSize) {
+      size += MapSize;
+      continue;
+    }
+    // Too much for the largest there may be: those that ask for more than the
+    // usual get less.
+    if (largest <= MapSize)
+      break;
+    const int less = std::max(largest / 2 / Unit * Unit, MapSize);
+    for (Block &each : asked)
+      each.size = std::min(each.size, less);
+    largest = less;
+  }
+  if (isValid() && size == _impl->size)
     return true;
 
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
@@ -70,7 +119,7 @@ bool PhShadowAtlas::beginFrame(uint32_t mapCount) {
     return false;
   auto *device = gs->device();
 
-  const uint32_t atlasSize = side * static_cast<uint32_t>(TileSize);
+  const auto atlasSize = static_cast<uint32_t>(size);
 
   auto depth = makeDepth(*device, atlasSize);
   if (!depth) {
@@ -107,47 +156,8 @@ bool PhShadowAtlas::beginFrame(uint32_t mapCount) {
   _impl->kept.reset();
   _impl->color = std::move(color);
   _impl->sampler = std::move(sampler);
-  _impl->tilesPerSide = side;
+  _impl->size = size;
   return true;
-}
-
-bool PhShadowAtlas::allocateTile(uint32_t &tileIndex) {
-  if (_impl->allocated >= tileCapacity())
-    return false;
-  tileIndex = _impl->allocated++;
-  return true;
-}
-
-void PhShadowAtlas::tileViewport(uint32_t tileIndex, int &x, int &y,
-                                 int &size) const {
-  const uint32_t side = _impl->tilesPerSide > 0 ? _impl->tilesPerSide : 1;
-  x = static_cast<int>(tileIndex % side) * TileSize;
-  y = static_cast<int>(tileIndex / side) * TileSize;
-  size = TileSize;
-}
-
-void PhShadowAtlas::tileUvRect(uint32_t tileIndex, float &u, float &v,
-                               float &extent) const {
-  int x = 0;
-  int y = 0;
-  int size = 0;
-  tileViewport(tileIndex, x, y, size);
-  const auto atlas = static_cast<float>(_impl->atlasSize());
-  if (atlas <= 0.0f) {
-    u = 0.0f;
-    v = 0.0f;
-    extent = 1.0f;
-    return;
-  }
-  u = static_cast<float>(x) / atlas;
-  v = static_cast<float>(y) / atlas;
-  extent = static_cast<float>(size) / atlas;
-}
-
-uint32_t PhShadowAtlas::tilesPerSide() const { return _impl->tilesPerSide; }
-
-uint32_t PhShadowAtlas::tileCapacity() const {
-  return _impl->tilesPerSide * _impl->tilesPerSide;
 }
 
 PhGpuTexture *PhShadowAtlas::depthTexture() const { return _impl->depth.get(); }
@@ -156,11 +166,11 @@ PhGpuTexture *PhShadowAtlas::keptTexture() {
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
   if (!_impl->kept && isValid() && server && server->device())
     _impl->kept =
-        makeDepth(*server->device(), static_cast<uint32_t>(_impl->atlasSize()));
+        makeDepth(*server->device(), static_cast<uint32_t>(_impl->size));
   return _impl->kept.get();
 }
 PhGpuSampler *PhShadowAtlas::sampler() const { return _impl->sampler.get(); }
-int PhShadowAtlas::size() const { return _impl->atlasSize(); }
+int PhShadowAtlas::size() const { return _impl->size; }
 
 bool PhShadowAtlas::isValid() const {
   return _impl->depth && _impl->depth->isValid() && _impl->color &&
@@ -172,6 +182,5 @@ void PhShadowAtlas::invalidate() {
   _impl->kept.reset();
   _impl->color.reset();
   _impl->sampler.reset();
-  _impl->tilesPerSide = 0;
-  _impl->allocated = 0;
+  _impl->size = 0;
 }

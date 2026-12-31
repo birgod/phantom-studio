@@ -61,6 +61,10 @@ public:
   // face stays behind it. 0 cuts nothing.
   float alphaCutoff() const;
   void setAlphaCutoff(float cutoff);
+  // Of one that is seen through: its shadow is as dark as it is opaque, and not
+  // as if it were solid.
+  bool translucentShadow() const override;
+  void setTranslucentShadow(bool v);
   // The cutoff, over what alphaSource says.
   std::optional<ShadowCutout> shadowCutout() const override;
   // With the engine's own vertex shader it does.

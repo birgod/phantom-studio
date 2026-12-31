@@ -215,6 +215,26 @@ PhGpuPipeline *depthPipeline(Cut cut, Copies copies,
   return entry.pipeline.get();
 }
 
+bool fadesShadow(const PhMaterial3dResource *material) {
+  return material && material->isTransparent() && material->translucentShadow();
+}
+
+// How much light `material` keeps, where `share` is how much of a point it
+// covers.
+PhMaterial3dResource::Share shareOfLight(const PhMaterial3dResource &material,
+                                         PhMaterial3dResource::Share share) {
+  // Light goes through it, and its opacity counts for nothing.
+  if (share.isWhole && share.cutoff <= 0.0f) {
+    share.texture = nullptr;
+    share.alpha = 1.0f;
+  }
+  share.alpha *= 1.0f - std::clamp(material.lightThrough(), 0.0f, 1.0f);
+  share.isWhole = false;
+  // Either side of it does.
+  share.isOneSided = false;
+  return share;
+}
+
 // Several `models` only of what phDrawMeshDepth draws at once; none with
 // `placements`.
 void drawMeshDepth(
@@ -263,13 +283,18 @@ void drawMeshDepth(
       else
         vertices.bind(commands, viewProjection, models.front());
     };
+    // Into a light's map, one that is not to keep all of the light.
+    const bool fades = !mark && !opaqueOnly && fadesShadow(material);
+    const PhMark own =
+        fades ? PhMark{PhMark::kByPattern} : mark.value_or(PhMark());
     // A number of its own, for what lies over other parts of the same mesh.
     const PhMaterial3dResource::ShareOf shareOf{
-        mark.value_or(PhMark()).picture,
-        mark.value_or(PhMark()).thing * 256 + static_cast<uint32_t>(slot),
-        mirrored};
-    if (isSeenThrough && mark)
-      if (const auto share = material->share()) {
+        own.picture, own.thing * 256 + static_cast<uint32_t>(slot), mirrored,
+        fades};
+    if (isSeenThrough && (mark || fades))
+      if (auto share = material->share()) {
+        if (fades)
+          *share = shareOfLight(*material, std::move(*share));
         auto *const second = share->placement.uvSet == 1 ? ownSecond : nullptr;
         // A map that lies by coordinates the mesh does not have is not there.
         const auto map = PhVertexOffset::bound(
@@ -304,7 +329,7 @@ void drawMeshDepth(
         return;
       }
     if (const auto cutout = !material ? nullptr
-                            : isSeenThrough && mark
+                            : isSeenThrough && (mark || fades)
                                 ? material->shareShader(time, shareOf)
                                 : material->cutoutShader(time))
       if (auto *pipeline =
@@ -419,8 +444,9 @@ void phDrawMeshDepth(PhGpuCommandBuffer &commands,
                      const PhMatrix4f &viewProjection,
                      std::span<const PhMatrix4f> models,
                      const PhMaterial3dResource *material, double time) {
-  const bool isAlone = material && (material->cutoutShader(time) ||
-                                    material->vertexOffset(time));
+  const bool isAlone =
+      material && (fadesShadow(material) || material->cutoutShader(time) ||
+                   material->vertexOffset(time));
   const size_t most = isAlone ? 1 : kMostAtOnce;
   for (; !models.empty();
        models = models.subspan(std::min(most, models.size())))
@@ -440,17 +466,25 @@ void phDrawMeshDepth(
 }
 
 bool phIsPlainInDepth(const PhMaterial3dResource &material, double time) {
-  return !material.cutoutShader(time) && !material.vertexOffset(time) &&
-         !material.shadowCutout();
+  return !fadesShadow(&material) && !material.cutoutShader(time) &&
+         !material.vertexOffset(time) && !material.shadowCutout();
 }
 
 void phCombineMeshDepth(uint64_t &signature,
                         const PhMaterial3dResource &material, double time) {
+  const bool fades = fadesShadow(&material);
+  PhHash::combine(signature, fades);
+  if (const auto shader =
+          fades ? material.shareShader(time, {PhMark::kByPattern}) : nullptr)
+    return shader->combine(signature);
   if (const auto cutout = material.cutoutShader(time))
     return cutout->combine(signature);
   if (const auto offset = material.vertexOffset(time))
     offset->combine(signature);
-  const auto cutout = material.shadowCutout();
+  auto cutout = material.shadowCutout();
+  if (fades)
+    if (auto share = material.share())
+      cutout = shareOfLight(material, std::move(*share));
   if (!cutout)
     return;
   PhHash::combine(signature,

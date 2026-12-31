@@ -53,7 +53,7 @@ struct Drawn {
   bool hasGizmo = true;
   bool hasMesh = false;
   bool casts = false;
-  bool receivesShadows = true;
+  float shadowStrength = 1.0f;
   uint64_t mesh = 0; // PhObject::serial
   PhMesh3dResource *resource = nullptr; // while it lives
   std::weak_ptr<PhMesh3dResource> lives;
@@ -313,7 +313,7 @@ struct PhDrawList3d::Impl {
     each.node = node;
     each.casts = mesh && renderer.castShadows() &&
                  mesh->topology() == PhMesh3d::Topology::Triangles;
-    each.receivesShadows = renderer.receiveShadows();
+    each.shadowStrength = renderer.shadowStrengthTaken();
     each.bounds = {};
     each.triangles = 0;
     each.shape = each.placed = 0;
@@ -979,7 +979,7 @@ struct PhDrawList3d::Impl {
             each.layers,
             look.staysOnMesh,
             nodes[each.node].world,
-            each.receivesShadows};
+            each.shadowStrength};
   }
 
   Shown shown(const Drawn &each) const {

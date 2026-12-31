@@ -133,6 +133,7 @@ struct PhSurfaceMaterial3dResource::Impl {
   std::atomic<bool> transparent{false};
   std::atomic<bool> additive{false};
   std::atomic<float> alphaCutoff{0.0f};
+  std::atomic<bool> translucentShadow{false};
   // What the cached pipeline pointers were built for. A draw's alone: draws
   // are made one at a time, under the GPU lock.
   bool pipelineDoubleSided = true;
@@ -201,6 +202,16 @@ void PhSurfaceMaterial3dResource::setAlphaCutoff(float cutoff) {
     return;
   _impl->alphaCutoff = cutoff;
   notifyPropertyChanged("alphaCutoff");
+}
+
+bool PhSurfaceMaterial3dResource::translucentShadow() const {
+  return _impl->translucentShadow;
+}
+void PhSurfaceMaterial3dResource::setTranslucentShadow(bool v) {
+  if (_impl->translucentShadow == v)
+    return;
+  _impl->translucentShadow = v;
+  notifyPropertyChanged("translucentShadow");
 }
 
 void PhSurfaceMaterial3dResource::bindVertexTexture(
@@ -766,5 +777,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "Below this opacity nothing is drawn: a cutout, drawn opaque and "
-            "writing depth. 0 cuts nothing.");
+            "writing depth. 0 cuts nothing.")
+      .property("translucentShadow",
+                &PhSurfaceMaterial3dResource::translucentShadow,
+                &PhSurfaceMaterial3dResource::setTranslucentShadow)
+      .meta(PhMeta::Description,
+            "When it is transparent or lets light through, its shadow is only "
+            "as dark as it is opaque. Off, it is that of something solid.");
 }

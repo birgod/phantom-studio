@@ -97,7 +97,7 @@ void collectProjectors(
     const std::unordered_map<const PhProjectorComponent3d *, PhVector3f> &tiles,
     const std::unordered_map<const PhPanoramicProjectorComponent3d *,
                              PhVector3f> &panoramicTiles,
-    float atlasTilesPerSide, std::vector<PhProjectorRenderData> &out) {
+    std::vector<PhProjectorRenderData> &out) {
   for (PhLightSource3d *source : sources) {
     PhProjectorRenderData data;
     if (auto *projector = dynamic_cast<PhProjectorComponent3d *>(source)) {
@@ -113,7 +113,6 @@ void collectProjectors(
       if (tile == panoramicTiles.end() || !panoramic->getRenderData(data))
         continue;
       data.occlusionTile = tile->second;
-      data.atlasTilesPerSide = atlasTilesPerSide;
     } else {
       continue;
     }
@@ -761,6 +760,7 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
   std::vector<bool> lights(sources.size(), false);
   std::vector<size_t> lightIndices(sources.size(), 0);
   std::vector<PhLightMapSource> requests(sources.size());
+  std::vector<float> distances(sources.size(), 0.0f);
   {
     size_t next = 0;
     for (size_t i = 0; i < sources.size(); ++i) {
@@ -795,6 +795,8 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
           break;
         requests[i].depthViews.push_back(viewProjection);
       }
+      requests[i].depthSize = source->depthMapSize();
+      requests[i].cascades = source->depthMapCascades(distances[i]);
     }
     if (lights[i]) {
       requests[i].cookie = source->cookieTexture();
@@ -832,6 +834,10 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
         assignment.tileU = placement.depthTile.x();
         assignment.tileV = placement.depthTile.y();
         assignment.tileExtent = placement.depthTile.z();
+        assignment.cascades = requests[i].cascades;
+        assignment.distance = distances[i];
+        assignment.size = placement.depthSize;
+        assignment.source = i;
         assignment.smoke = placement.smoke;
         assignment.particles = placement.particles;
         _impl->frameShadows.push_back(assignment);
@@ -1131,13 +1137,33 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       lightSourcesIn(*this, _impl->roster, view.mode);
   std::vector<PhProjectorRenderData> projectors;
   if (view.withProjectors)
-    collectProjectors(
-        sources, _impl->frameProjectorTiles, _impl->framePanoramicTiles,
-        static_cast<float>(_impl->lightMaps.depthTilesPerSide()), projectors);
+    collectProjectors(sources, _impl->frameProjectorTiles,
+                      _impl->framePanoramicTiles, projectors);
   std::vector<PhLightRenderData> lights;
   const bool lamp =
       collectLights(sources, view.cameraPosition, view.cameraForward, lights);
   applyLightMaps(_impl->frameShadows, _impl->frameCookies, lights);
+  // The maps that are of what this view shows, in place of those of the view
+  // before.
+  std::optional<DepthGeometry> geometry;
+  for (const PhScene3dShadowAssignment &each : _impl->frameShadows) {
+    if (each.cascades <= 0 || each.lightIndex >= lights.size())
+      continue;
+    if (!geometry)
+      geometry.emplace(*this, view.mode);
+    // Not of where the picture is moved to by a part of a pixel.
+    const PhMatrix4f seen =
+        view.laidOut
+            ? PhMatrix4f(Eigen::Matrix4f::Zero())
+            : (view.steadied ? view.steadied->straight : view.viewProjection);
+    std::vector<PhMatrix4f> views;
+    PhLightRenderData &light = lights[each.lightIndex];
+    light.cascades = phShadowCascades(each.viewProjection, seen, each.cascades,
+                                      each.distance, each.size, views);
+    if (!_impl->lightMaps.bakeCascades(commandBuffer, each.source, views,
+                                       *geometry))
+      light.castsShadows = false;
+  }
   PhFrameLighting lighting;
   lighting.ambient = _impl->ambientLight;
   // Bound whenever the atlas holds anything, not only when a light casts: the
@@ -1221,10 +1247,10 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     return true;
   };
   // By what each thing is lit: the same but for what is round it, where a
-  // Reflection Probe says, for the lights that do not reach it, and for whether
-  // it takes shadows. Those lit alike have the same one, for they are drawn
-  // together.
-  std::map<std::tuple<const Impl::FrameProbe *, PhLightMask, bool>,
+  // Reflection Probe says, for the lights that do not reach it, and for how
+  // dark shadows on it are. Those lit alike have the same one, for they are
+  // drawn together.
+  std::map<std::tuple<const Impl::FrameProbe *, PhLightMask, float>,
            PhFrameLighting>
       lit;
   std::map<uint32_t, PhLightMask> reachingLayers;
@@ -1233,9 +1259,9 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
         return light.affects == 0xffffffffu;
       });
   const auto lightingIn = [&](uint32_t layers, const Impl::FrameProbe *probe,
-                              bool receivesShadows =
-                                  true) -> const PhFrameLighting * {
-    if (reachesAll && !probe && receivesShadows)
+                              float shadowStrength =
+                                  1.0f) -> const PhFrameLighting * {
+    if (reachesAll && !probe && shadowStrength == 1.0f)
       return &lighting;
     const auto [reaching, isFirst] = reachingLayers.try_emplace(layers);
     if (isFirst)
@@ -1243,12 +1269,12 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
         if (lights[i].affects & layers)
           reaching->second[i / 32] |= 1u << (i % 32);
     const auto [found, isNew] =
-        lit.try_emplace({probe, reaching->second, receivesShadows});
+        lit.try_emplace({probe, reaching->second, shadowStrength});
     if (isNew) {
       PhFrameLighting &own = found->second;
       own = lighting;
       own.reaching = reaching->second;
-      own.receivesShadows = receivesShadows;
+      own.shadowStrength = shadowStrength;
       if (probe)
         own.environment = &probe->data;
     }
@@ -1257,19 +1283,19 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   const auto lightingOf =
       [&](const PhDrawList3d::Shown &each) -> const PhFrameLighting * {
     const PhComponent3d &component = *each.component;
-    bool receivesShadows = each.mesh.receivesShadows;
+    float shadowStrength = each.mesh.shadowStrength;
     if (!each.mesh.mesh)
       if (const auto *renderer =
               dynamic_cast<const PhMeshRendererComponent3d *>(&component))
-        receivesShadows = renderer->receiveShadows();
-    if (reachesAll && _impl->frameProbes.empty() && receivesShadows)
+        shadowStrength = renderer->shadowStrengthTaken();
+    if (reachesAll && _impl->frameProbes.empty() && shadowStrength == 1.0f)
       return &lighting;
     if (!component.node())
       return &lighting;
     const uint32_t layers =
         each.mesh.mesh ? each.mesh.layers : component.node()->shownLayers();
     return lightingIn(layers, probeFor(_impl->frameProbes, component, layers),
-                      receivesShadows);
+                      shadowStrength);
   };
   const PhViewSides sides(view.viewProjection);
   context.cutsMeshes = !view.laidOut;
@@ -1393,14 +1419,20 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       view.focus || moves || view.steadied || mirrors || view.passes;
 
   // Not a face of a panorama: each would end at its own edges.
-  if (const auto &occlusion = _impl->frameEffects.ambientOcclusion;
-      occlusion && !view.laidOut && view.shadingMode == PhShadingMode::Full &&
-      !target.tile) {
+  const auto &occlusion = _impl->frameEffects.ambientOcclusion;
+  std::optional<PhAmbientOcclusion::Contact> contact;
+  for (size_t i = 0; i < lights.size() && !contact; ++i)
+    if (lights[i].kind == PhLightKind::Directional && lights[i].contact > 0.0f)
+      contact = {-lights[i].direction.normalized(), lights[i].contact,
+                 static_cast<int>(i)};
+  if ((occlusion || contact) && !view.laidOut &&
+      view.shadingMode == PhShadingMode::Full && !target.tile) {
     if (!_impl->ambientOcclusion)
       _impl->ambientOcclusion = std::make_unique<PhAmbientOcclusion>();
     _impl->ambientOcclusion->render(
-        commandBuffer, *occlusion, view.viewProjection, view.cameraPosition,
-        static_cast<int>(viewport.w), static_cast<int>(viewport.h), [&] {
+        commandBuffer, occlusion, contact, view.viewProjection,
+        view.cameraPosition, static_cast<int>(viewport.w),
+        static_cast<int>(viewport.h), [&] {
           PhDepthRender3dContext depth{commandBuffer, view.viewProjection,
                                        context.mode, context.time};
           depth.forView = true;

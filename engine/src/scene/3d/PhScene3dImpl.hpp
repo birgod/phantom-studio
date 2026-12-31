@@ -63,6 +63,12 @@ struct PhScene3dShadowAssignment {
   float tileU = 0.0f;
   float tileV = 0.0f;
   float tileExtent = 1.0f;
+  // Of one that has other maps for each view: how many, how far off, how many
+  // pixels across, and which source of the bake it is.
+  int cascades = 0;
+  float distance = 0.0f;
+  int size = 0;
+  size_t source = 0;
   PhSmokeTile smoke;
   PhSmokeTile particles;
 };

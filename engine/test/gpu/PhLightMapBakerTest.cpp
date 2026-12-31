@@ -122,10 +122,9 @@ TEST_F(PhLightMapBakerTest, SourcesDoNotShareATile) {
 }
 
 // A source that looks in every direction asks for six maps, and the shading
-// finds face k by advancing k tiles from the rectangle it was handed. That only
-// works if the six went out back to back, so the baker must not interleave
-// another source's tile among them.
-TEST_F(PhLightMapBakerTest, AllDirectionViewsGetConsecutiveTiles) {
+// finds face k beside and below the rectangle it was handed, three to a row. No
+// other source's may be among them.
+TEST_F(PhLightMapBakerTest, AllDirectionViewsLieTogether) {
   PhLightMapBaker baker;
   CountingGeometry geometry;
 
@@ -142,18 +141,94 @@ TEST_F(PhLightMapBakerTest, AllDirectionViewsGetConsecutiveTiles) {
   ASSERT_TRUE(placements[1].hasDepth);
   EXPECT_EQ(geometry.draws, 7) << "not every view was rasterized";
 
-  // Reconstruct the index the shading would compute, the same way the shader
-  // does: the tile grid is square and addressed row by row.
-  const float extent = placements[0].depthTile.z();
-  ASSERT_GT(extent, 0.0f);
-  const uint32_t side = baker.depthTilesPerSide();
-  auto indexOf = [&](const PhVector3f &tile) {
-    return static_cast<uint32_t>(std::lround(tile.y() / extent)) * side +
-           static_cast<uint32_t>(std::lround(tile.x() / extent));
+  const PhVector3f &first = placements[0].depthTile;
+  ASSERT_GT(first.z(), 0.0f);
+  const int across = PhLightMapBaker::mapsAcross(6);
+  for (int face = 0; face < 6; ++face) {
+    const PhVector3f tile(
+        first.x() + static_cast<float>(face % across) * first.z(),
+        first.y() + static_cast<float>(face / across) * first.z(), first.z());
+    EXPECT_LE(tile.x() + tile.z(), 1.0f + 1e-6f);
+    EXPECT_LE(tile.y() + tile.z(), 1.0f + 1e-6f);
+    EXPECT_FALSE(tilesOverlap(tile, placements[1].depthTile)) << face;
+  }
+}
+
+// Each is as fine as it asks to be, and what does not fit gets less of it
+// rather than nothing.
+TEST_F(PhLightMapBakerTest, MapsAreAsFineAsThereIsRoomFor) {
+  PhLightMapBaker baker;
+  CountingGeometry geometry;
+  std::vector<PhLightMapSource> sources(3);
+  for (int i = 0; i < 3; ++i)
+    sources[i].depthViews.push_back(viewAt(static_cast<float>(i)));
+  sources[1].depthSize = 4096;
+  sources[2].depthSize = 512;
+  std::vector<PhLightMapPlacement> placements;
+  if (!bakeOnce(baker, sources, geometry, placements))
+    GTEST_SKIP() << "no GPU device";
+  EXPECT_EQ(placements[0].depthSize, 1024);
+  EXPECT_EQ(placements[1].depthSize, 4096);
+  EXPECT_EQ(placements[2].depthSize, 512);
+  EXPECT_FLOAT_EQ(placements[1].depthTile.z(),
+                  4.0f * placements[0].depthTile.z());
+  EXPECT_FALSE(tilesOverlap(placements[0].depthTile, placements[1].depthTile));
+  EXPECT_FALSE(tilesOverlap(placements[1].depthTile, placements[2].depthTile));
+  EXPECT_FALSE(tilesOverlap(placements[0].depthTile, placements[2].depthTile));
+
+  // Six of 4096 each are more than there may be.
+  for (int face = 1; face < 6; ++face)
+    sources[1].depthViews.push_back(viewAt(static_cast<float>(10 + face)));
+  ASSERT_TRUE(bakeOnce(baker, sources, geometry, placements));
+  EXPECT_EQ(placements[0].depthSize, 1024);
+  EXPECT_EQ(placements[1].depthSize, 2048);
+  EXPECT_TRUE(placements[2].hasDepth);
+}
+
+// Where there is no room at all, the first ones have theirs.
+TEST_F(PhLightMapBakerTest, TheLastGoWithoutWhereThereIsNoRoom) {
+  PhLightMapBaker baker;
+  CountingGeometry geometry;
+  std::vector<PhLightMapSource> sources(38);
+  for (size_t i = 0; i < sources.size(); ++i)
+    sources[i].depthViews.push_back(viewAt(static_cast<float>(i)));
+  std::vector<PhLightMapPlacement> placements;
+  if (!bakeOnce(baker, sources, geometry, placements))
+    GTEST_SKIP() << "no GPU device";
+  for (size_t i = 0; i < sources.size(); ++i)
+    EXPECT_EQ(placements[i].hasDepth, i < 36) << i;
+}
+
+// The maps that are other ones for each view have their room, and are drawn
+// when that view is, if they are not what is there.
+TEST_F(PhLightMapBakerTest, CascadesAreDrawnForEachView) {
+  PhLightMapBaker baker;
+  CountingGeometry geometry;
+  std::vector<PhLightMapSource> sources(2);
+  sources[0].depthViews.push_back(viewAt(0.0f));
+  sources[0].cascades = 3;
+  sources[1].depthViews.push_back(viewAt(1.0f));
+  std::vector<PhLightMapPlacement> placements;
+  if (!bakeOnce(baker, sources, geometry, placements))
+    GTEST_SKIP() << "no GPU device";
+  EXPECT_TRUE(placements[0].hasDepth);
+  EXPECT_EQ(geometry.draws, 1);
+  const auto draw = [&](float x) {
+    const int before = geometry.draws;
+    auto cb = PhEngine::instance()
+                  .findSubsystem<PhGpuServer>()
+                  ->device()
+                  ->acquireCommandBuffer();
+    const PhMatrix4f views[] = {viewAt(x), viewAt(x + 1.0f), viewAt(7.0f)};
+    EXPECT_TRUE(baker.bakeCascades(*cb, 0, views, geometry));
+    cb->submit();
+    return geometry.draws - before;
   };
-  EXPECT_EQ(indexOf(placements[1].depthTile),
-            indexOf(placements[0].depthTile) + 6)
-      << "the second source landed inside the first source's six faces";
+  EXPECT_EQ(draw(2.0f), 3);
+  EXPECT_EQ(draw(2.0f), 0);
+  EXPECT_EQ(draw(3.0f), 2);
+  ASSERT_TRUE(bakeOnce(baker, sources, geometry, placements));
+  EXPECT_EQ(draw(3.0f), 0);
 }
 
 // The maps depend on the geometry and on the viewpoints, not on the camera

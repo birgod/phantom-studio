@@ -290,7 +290,6 @@ bool bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
     slot.shape[0] = projector.panoramic ? 1.0f : 0.0f;
     slot.shape[1] = static_cast<float>(projector.layout);
     slot.shape[2] = projector.range;
-    slot.shape[3] = projector.atlasTilesPerSide;
     if (projector.lensBend.bends) {
       std::memcpy(slot.bendFrame, projector.lensBend.frame,
                   sizeof(slot.bendFrame));
@@ -397,6 +396,7 @@ struct PhMeshRendererComponent3d::Impl {
 
   bool castShadows = true;
   bool receiveShadows = true;
+  float shadowStrength = 1.0f;
   bool receiveProjectors = true;
 
   // The geometry lives on the sibling PhMeshComponent3d. Resolve it per draw so
@@ -1216,6 +1216,22 @@ bool PhMeshRendererComponent3d::receiveShadows() const {
   return _impl->receiveShadows;
 }
 
+void PhMeshRendererComponent3d::setShadowStrength(float strength) {
+  strength = std::clamp(strength, 0.0f, 1.0f);
+  if (_impl->shadowStrength == strength)
+    return;
+  _impl->shadowStrength = strength;
+  notifyPropertyChanged("shadowStrength");
+}
+
+float PhMeshRendererComponent3d::shadowStrength() const {
+  return _impl->shadowStrength;
+}
+
+float PhMeshRendererComponent3d::shadowStrengthTaken() const {
+  return _impl->receiveShadows ? _impl->shadowStrength : 0.0f;
+}
+
 void PhMeshRendererComponent3d::setReceiveProjectors(bool receiveProjectors) {
   if (_impl->receiveProjectors == receiveProjectors) {
     return;
@@ -1241,6 +1257,12 @@ PH_REGISTRATION {
                 &PhMeshRendererComponent3d::setCastShadows)
       .property("receiveShadows", &PhMeshRendererComponent3d::receiveShadows,
                 &PhMeshRendererComponent3d::setReceiveShadows)
+      .property("shadowStrength", &PhMeshRendererComponent3d::shadowStrength,
+                &PhMeshRendererComponent3d::setShadowStrength)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Description,
+            "How dark the shadows on it are: 0 is as if there were none")
       .property("receiveProjectors",
                 &PhMeshRendererComponent3d::receiveProjectors,
                 &PhMeshRendererComponent3d::setReceiveProjectors)

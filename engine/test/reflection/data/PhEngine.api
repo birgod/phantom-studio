@@ -5206,6 +5206,7 @@ type Resource.SurfaceMaterial3dResource : Material3dResource [abstract]
   property additive: bool
   property alphaCutoff: float
   property doubleSided: bool
+  property translucentShadow: bool
   property transparent: bool
 type Resource.SvgResource : Resource
   constructor()
@@ -6527,14 +6528,20 @@ type Scene3d.LensEffectsComponent3d : PostEffect3d
   property vignetteSoftness: float
 type Scene3d.LightComponent3d : LightSource3d
   constructor()
+  property angularDiameter: float [deg]
   property areaHeight: float [m]
   property areaWidth: float [m]
   property castShadows: bool
   property color: Color
+  property contactShadowDistance: float [m]
   property innerSpotAngle: float [deg]
   property intensity: float
   property lightType: LightType
   property range: float
+  property shadowCascades: int
+  property shadowDistance: float [m]
+  property shadowResolution: int [px]
+  property sourceRadius: float [m]
   property spotAngle: float [deg]
   property texture: Ref<TextureResource>
   property twoSided: bool
@@ -6713,6 +6720,7 @@ type Scene3d.MeshRendererComponent3d : Component3d
   property materials: List<Ref<Material3dResource>>
   property receiveProjectors: bool
   property receiveShadows: bool
+  property shadowStrength: float
 type Scene3d.MeshSmoothComponent3d : MeshModifierComponent3d
   constructor()
   property keepVolume: bool

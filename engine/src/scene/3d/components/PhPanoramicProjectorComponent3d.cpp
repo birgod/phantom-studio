@@ -184,7 +184,7 @@ bool PhPanoramicProjectorComponent3d::getRenderData(
   out.panoramic = true;
   out.layout = static_cast<int>(_impl->layout);
   out.range = _impl->range;
-  // occlusionTile and atlasTilesPerSide are filled by the scene, which knows
+  // occlusionTile is filled by the scene, which knows
   // where in the atlas this projector's six maps went.
   return true;
 }

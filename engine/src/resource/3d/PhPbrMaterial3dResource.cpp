@@ -758,6 +758,10 @@ PhRef<PhTextureResource> PhPbrMaterial3dResource::coatNormalMap() const {
 bool PhPbrMaterial3dResource::replacesWhatIsBehind() const {
   return !additive() && _impl->drawn.get()->transmissionWeight > 0.0f;
 }
+float PhPbrMaterial3dResource::lightThrough() const {
+  const auto drawn = _impl->drawn.get();
+  return drawn->transmissionWeight * (1.0f - drawn->baseMetalness);
+}
 bool PhPbrMaterial3dResource::isTransparent() const {
   return PhSurfaceMaterial3dResource::isTransparent() || replacesWhatIsBehind();
 }
