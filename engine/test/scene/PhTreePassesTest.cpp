@@ -137,6 +137,7 @@ TEST_F(PhTreePassesTest, IsTheSameAsAWalk) {
       scene.flushPendingDeletions();
     const std::vector<std::string> walked = walk();
     ASSERT_EQ(step(), walked) << "round " << round;
+    ASSERT_EQ(step(), walked) << "again in round " << round;
     most = std::max(most, walked.size());
   }
   EXPECT_GT(most, 20u);
@@ -182,6 +183,37 @@ TEST_F(PhTreePassesTest, WhatOneSwitchesOffHasNoTurnAnyMore) {
   };
   const std::string firstId = first.id(), lastId = last.id();
   EXPECT_EQ(step(), (std::vector{firstId, lastId}));
+}
+
+// One that did not run a step before has a turn as soon as it does, when that
+// is still to come.
+TEST_F(PhTreePassesTest, WhatOneSwitchesOnHasItsTurn) {
+  PhNode3d *before = scene.createNode("Before");
+  actOn(*before);
+  before->setEnabled(false);
+  Acting3d &first = actOn(*scene.createNode("First"));
+  PhNode3d *off = scene.createNode("Off");
+  Acting3d &under = actOn(*off->createChild("Under"));
+  off->setActive(false);
+  Acting3d &last = actOn(*scene.createNode("Last"));
+  scene.start();
+  const std::vector expected{first.id(), last.id()};
+  EXPECT_EQ(step(), expected);
+  EXPECT_EQ(step(), expected);
+  first.once = [&] {
+    before->setEnabled(true);
+    off->setActive(true);
+  };
+  EXPECT_EQ(step(), (std::vector{first.id(), under.id(), last.id()}));
+  EXPECT_EQ(step().size(), 4u);
+  EXPECT_EQ(step(), walk());
+  // The last of all, for one that comes after it in the tree.
+  Acting3d &end = actOn(*scene.createNode("End"));
+  end.setEnabled(false);
+  EXPECT_EQ(step().size(), 4u);
+  EXPECT_EQ(step().size(), 4u);
+  last.once = [&] { end.setEnabled(true); };
+  EXPECT_EQ(step().back(), end.id());
 }
 
 TEST_F(PhTreePassesTest, WhatComesHasItsTurnAfterTheRest) {

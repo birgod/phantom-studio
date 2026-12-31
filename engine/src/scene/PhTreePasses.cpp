@@ -6,7 +6,9 @@
 #include "scene/PhSceneNode.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -60,30 +62,86 @@ private:
   bool _isParentUp = false;
 };
 
+// What was switched on or off, came or went is another one of these.
+struct AsOf {
+  uint64_t scene = 0; // PhObject::serial
+  uint64_t tree = 0;
+  uint64_t state = 0;
+  explicit AsOf(const PhScene &scene)
+      : scene(scene.serial()), tree(scene.treeRevision()),
+        state(scene.stateRevision()) {}
+  bool operator==(const AsOf &) const = default;
+};
+
 } // namespace
+
+struct PhTreePasses::Running {
+  // Good for as long as nothing went.
+  struct Turn {
+    PhNode *object = nullptr;
+    size_t next = 0; // in the list of all, where the root is the first
+  };
+  AsOf asOf;
+  std::shared_ptr<const std::vector<PhTreeRoster::Entry<PhNode>>> all;
+  std::vector<Turn> turns;
+};
 
 // `visit(object)` for each that answers to the pass; false ends it.
 template <PhNode::Pass kPass, typename Visit>
 void PhTreePasses::each(const PhScene &scene, const Visit &visit) const {
-  Runs runs(scene, kPass == PhNode::Pass::Update ? &PhNode::isStarted
-                                                 : &PhNode::isLoaded);
   PhSceneNode *root = scene.rootSceneNode();
   if (!root)
     return;
-  const uint64_t before = scene.treeRevision();
-  const auto all = _all.entries<PhNode, Answers<kPass>>(scene);
-  uint64_t came = 0;
-  for (const auto &entry : *all)
-    came = std::max(came, entry.came);
-  // The roster has only what is on the root.
-  if (root->answersTo(kPass) && runs(*root) && !visit(*root))
-    return;
-  for (const auto &entry : *all)
-    if (PhNode *object = entry.object.get();
-        object && runs(*object) && !visit(*object))
+  // ⚠️ Before any of them is asked.
+  const AsOf asOf(scene);
+  std::shared_ptr<const Running> known;
+  {
+    const std::lock_guard lock(_mutex);
+    known = std::get<static_cast<size_t>(kPass)>(_running);
+  }
+  size_t next = 0;
+  if (known && known->asOf == asOf) {
+    for (const auto &turn : known->turns) {
+      if (AsOf(scene) != asOf)
+        break;
+      next = turn.next;
+      if (!visit(*turn.object))
+        return;
+    }
+    if (AsOf(scene) == asOf)
       return;
-  if (scene.treeRevision() == before)
+  } else {
+    known = nullptr;
+  }
+
+  Running running{.asOf = asOf,
+                  .all = known ? known->all
+                               : _all.entries<PhNode, Answers<kPass>>(scene)};
+  const auto &all = *running.all;
+  Runs runs(scene, kPass == PhNode::Pass::Update ? &PhNode::isStarted
+                                                 : &PhNode::isLoaded);
+  for (; next <= all.size(); ++next) {
+    // The roster has only what is on the root.
+    PhNode *object = next                     ? all[next - 1].object.get()
+                     : root->answersTo(kPass) ? root
+                                              : nullptr;
+    if (!object || !runs(*object))
+      continue;
+    running.turns.push_back({object, next + 1});
+    if (!visit(*object))
+      return;
+  }
+  if (AsOf(scene) == asOf) {
+    const auto kept = std::make_shared<const Running>(std::move(running));
+    const std::lock_guard lock(_mutex);
+    std::get<static_cast<size_t>(kPass)>(_running) = kept;
     return;
+  }
+  if (scene.treeRevision() == asOf.tree)
+    return;
+  uint64_t came = 0;
+  for (const auto &entry : all)
+    came = std::max(came, entry.came);
   const auto now = _all.entries<PhNode, Answers<kPass>>(scene);
   for (const auto &entry : *now)
     if (entry.came > came)
