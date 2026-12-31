@@ -14,7 +14,10 @@
 #include <resource/3d/PhGraphMaterial3dResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/graph/PhLayerShaderResource.hpp>
+#include <resource/graph/PhParticleGraphResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
+#include <resource/graph/PhSolidGraphResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -43,6 +46,8 @@
 #include <future>
 #include <map>
 #include <memory>
+#include <set>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -205,6 +210,50 @@ TEST_F(PhShaderCrossTest, TheLayoutIsNoPartOfTheShader) {
   surface->setRoughness(0.25f);
   EXPECT_NE(before.key,
             compiler.generate(drawing.model(), drawing.graph.family()).key);
+}
+
+// A file made before the plugin was on has of each node its kind, where it is
+// and the pins that are wired, not knowing what they are of.
+TEST_F(PhShaderCrossTest, ANewOneIsTheSameMadeBeforeThePluginWasOn) {
+  for (const auto &[family, file] :
+       {std::pair{PhShaderGraphResource::kFamily,
+                  PhShaderGraphResource::newFile("")},
+        std::pair{PhLayerShaderResource::kFamily,
+                  PhLayerShaderResource::newFile("")},
+        std::pair{PhParticleGraphResource::kFamily,
+                  PhParticleGraphResource::newFile("")},
+        std::pair{PhSolidGraphResource::kFamily,
+                  PhSolidGraphResource::newFile("")}}) {
+    SCOPED_TRACE(family);
+    const PhArchive now = PhArchive::parse(file, PhArchive::Format::YAML);
+    std::set<std::string> wired;
+    for (const auto &wire : now.find("connections")->elements())
+      for (const char *end : {"fromPortId", "toPortId"})
+        wired.insert(wire.value(end, std::string()));
+    PhArchive before = now;
+    PhArchive nodes = PhArchive::array();
+    for (const auto &node : now.find("nodes")->elements()) {
+      PhArchive bare = PhArchive::object();
+      for (const char *key : {"__type", "id", "position"})
+        bare[key] = *node.find(key);
+      PhArchive ports = PhArchive::array();
+      for (PhArchive port : node.find("ports")->elements())
+        if (wired.contains(port.value("id", std::string()))) {
+          port.remove("value");
+          port["dataType"] = "any";
+          ports.push(std::move(port));
+        }
+      bare["ports"] = std::move(ports);
+      nodes.push(std::move(bare));
+    }
+    before["nodes"] = std::move(nodes);
+    const auto expected = compiler.generate(now, family);
+    const auto made = compiler.generate(before, family);
+    EXPECT_EQ(text(made.issues), "");
+    EXPECT_FALSE(made.code.empty());
+    EXPECT_EQ(made.code, expected.code);
+    EXPECT_EQ(text(compiled(compiler, before, family, project.path)), "");
+  }
 }
 
 TEST_F(PhShaderCrossTest, SaysAtWhichNodeTheCompilerStopped) {

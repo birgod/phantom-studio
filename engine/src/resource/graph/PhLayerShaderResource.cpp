@@ -2,13 +2,9 @@
 
 #include "asset/PhAssetMeta.hpp"
 #include "core/PhObjectMeta.hpp"
-#include "graph/PhGraph.hpp"
-#include "graph/PhGraphArchive.hpp"
-#include "graph/PhGraphNode.hpp"
+#include "graph/PhNewGraphFile.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhGraphMaterial2d.hpp"
-#include "serialization/PhArchive.hpp"
-#include "serialization/PhArchiveFile.hpp"
 
 PhLayerShaderResource::PhLayerShaderResource()
     : PhCompiledGraphResource({.prepare = PhGraphMaterial2d::prepare,
@@ -18,21 +14,12 @@ PhLayerShaderResource::~PhLayerShaderResource() = default;
 
 std::string PhLayerShaderResource::newFile(const std::string &variant) {
   (void)variant;
-  PhGraph graph;
-  graph.setFamily(kFamily);
-  // The nodes are the plugin's: without it, a graph to open once it is there.
-  auto *picture = graph.createNode("ShaderPictureNode");
-  auto *output = graph.createNode("ShaderLayerOutputNode");
-  if (picture && output) {
-    output->setPosition({320.0f, 0.0f});
-    graph.connect(picture->findOutput("color"), output->findInput("color"));
-    graph.connect(picture->findOutput("alpha"), output->findInput("opacity"));
-  }
-  PhArchive file = PhGraphArchive::saveGraph(graph);
-  file.remove("execution");
-  // As PhArchiveFile::write stamps every project file.
-  file[PhArchiveFile::VersionKey] = PhArchive(PhArchiveFile::FormatVersion);
-  return file.dump(PhArchive::Format::YAML);
+  PhNewGraphFile file(kFamily);
+  auto &picture = file.add("ShaderPictureNode", {0.0f, 0.0f});
+  auto &output = file.add("ShaderLayerOutputNode", {320.0f, 0.0f});
+  file.connect(picture, "color", output, "color");
+  file.connect(picture, "alpha", output, "opacity");
+  return file.text();
 }
 
 PH_REGISTRATION {

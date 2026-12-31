@@ -54,17 +54,23 @@ PhArchiveRefResolver makeResolver(PhAssetServer *as) {
 }
 
 // A node of a plugin that is not loaded, as the file had it, with what every
-// node has (where it sits, how it is shown) as it is now. Its pins follow, as
-// any node's do.
+// node has (where it sits, how it is shown) as it is now. What the file did not
+// say and nobody changed is left out: the node may begin otherwise (its name).
+// Its pins follow, as any node's do.
 PhArchive saveAbsentNode(const PhAbsentGraphNode &node,
                          const PhArchiveRefResolver &refs) {
   PhArchive n = node.archive();
   PhArchive now =
       PhReflectionArchive::save(const_cast<PhAbsentGraphNode *>(&node),
                                 PhTypeRegistry::getType<PhGraphNode>(), &refs);
-  for (auto &[key, value] : now.members())
-    if (key != "__type")
+  PhAbsentGraphNode untouched{PhArchive::object()};
+  const PhArchive begins = PhReflectionArchive::save(
+      &untouched, PhTypeRegistry::getType<PhGraphNode>(), &refs);
+  for (auto &[key, value] : now.members()) {
+    const PhArchive *begin = begins.find(key);
+    if (key != "__type" && (n.find(key) || !begin || value != *begin))
       n[key] = std::move(value);
+  }
   return n;
 }
 

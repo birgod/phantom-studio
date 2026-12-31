@@ -2,13 +2,9 @@
 
 #include "asset/PhAssetMeta.hpp"
 #include "core/PhObjectMeta.hpp"
-#include "graph/PhGraph.hpp"
-#include "graph/PhGraphArchive.hpp"
-#include "graph/PhGraphNode.hpp"
+#include "graph/PhNewGraphFile.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
-#include "serialization/PhArchive.hpp"
-#include "serialization/PhArchiveFile.hpp"
 
 PhShaderGraphResource::PhShaderGraphResource()
     : PhCompiledGraphResource(
@@ -18,20 +14,11 @@ PhShaderGraphResource::~PhShaderGraphResource() = default;
 
 std::string PhShaderGraphResource::newFile(const std::string &variant) {
   (void)variant;
-  PhGraph graph;
-  graph.setFamily(kFamily);
-  // The nodes are the plugin's: without it, a graph to open once it is there.
-  auto *color = graph.createNode("ShaderColorNode");
-  auto *surface = graph.createNode("ShaderSurfaceNode");
-  if (color && surface) {
-    surface->setPosition({320.0f, 0.0f});
-    graph.connect(color->findOutput("color"), surface->findInput("baseColor"));
-  }
-  PhArchive file = PhGraphArchive::saveGraph(graph);
-  file.remove("execution");
-  // As PhArchiveFile::write stamps every project file.
-  file[PhArchiveFile::VersionKey] = PhArchive(PhArchiveFile::FormatVersion);
-  return file.dump(PhArchive::Format::YAML);
+  PhNewGraphFile file(kFamily);
+  auto &color = file.add("ShaderColorNode", {0.0f, 0.0f});
+  auto &surface = file.add("ShaderSurfaceNode", {320.0f, 0.0f});
+  file.connect(color, "color", surface, "baseColor");
+  return file.text();
 }
 
 PH_REGISTRATION {

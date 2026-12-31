@@ -9,11 +9,17 @@
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhRegistrationBlock.hpp>
 #include <resource/graph/PhGraphResource.hpp>
+#include <resource/graph/PhLayerShaderResource.hpp>
+#include <resource/graph/PhParticleGraphResource.hpp>
+#include <resource/graph/PhShaderGraphResource.hpp>
+#include <resource/graph/PhSolidGraphResource.hpp>
 #include <serialization/PhArchiveFile.hpp>
 
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -131,6 +137,52 @@ TEST(PhGraphResource, ANewFileIsReadyToStart) {
       << "Graph Input, the work standing in, Graph Output";
 }
 
+// Made before the plugin its nodes are of is on, it has them all the same: what
+// stands for them until then, wired as they are.
+TEST(PhGraphResource, ANewFileWaitsForThePluginOfItsNodes) {
+  using Types = std::vector<std::string>;
+  struct New {
+    std::string file;
+    Types types;
+    size_t wires;
+  };
+  for (const New &made :
+       {New{PhShaderGraphResource::newFile(""),
+            {"ShaderColorNode", "ShaderSurfaceNode"},
+            1},
+        New{PhLayerShaderResource::newFile(""),
+            {"ShaderPictureNode", "ShaderLayerOutputNode"},
+            2},
+        New{PhParticleGraphResource::newFile(""),
+            {"ShaderParticleNode", "ShaderCurlNoiseNode",
+             "ShaderParticleStepNode"},
+            2},
+        New{PhSolidGraphResource::newFile(""),
+            {"ShaderSolidSphereNode", "ShaderSolidBoxNode",
+             "ShaderSolidCombineNode", "ShaderSolidOutputNode"},
+            3}}) {
+    SCOPED_TRACE(made.types.back());
+    PhGraph graph;
+    ASSERT_TRUE(PhGraphArchive::loadGraph(
+        graph, PhArchive::parse(made.file, PhArchive::Format::YAML)));
+    Types types;
+    for (const auto *node : graph.nodes()) {
+      const auto *absent = dynamic_cast<const PhAbsentGraphNode *>(node);
+      ASSERT_NE(absent, nullptr);
+      types.push_back(absent->absentType());
+    }
+    EXPECT_EQ(types, made.types);
+    EXPECT_GT(graph.nodes().back()->position().x(), 0.0f);
+    ASSERT_EQ(graph.connectionCount(), made.wires);
+    for (const auto *wire : graph.connections())
+      EXPECT_TRUE(wire->fromPort() && wire->toPort());
+    // Opened and saved, it says no more of them than it did.
+    const PhArchive saved = PhGraphArchive::saveGraph(graph);
+    for (const auto &node : saved.find("nodes")->elements())
+      EXPECT_FALSE(node.find("name"));
+  }
+}
+
 namespace {
 
 // A graph whose first node is a plugin's that is not loaded, wired to the
@@ -220,7 +272,10 @@ namespace {
 // What the plugin of graphWithAnAbsentPluginsNode() makes, once it is on.
 class AbsentPluginNode : public PhGraphNode {
 public:
-  AbsentPluginNode() { addOutput("out", "channels"); }
+  AbsentPluginNode() {
+    setName("Of a Plugin");
+    addOutput("out", "channels");
+  }
   double gain = 0.0;
 };
 
@@ -282,6 +337,24 @@ TEST(PhGraphArchive, ANodeOfAPluginTurnedOnComesBack) {
   EXPECT_EQ(saved, moved) << "nothing to save";
   EXPECT_EQ(PhGraphArchive::reviveAbsentNodes(*graph), 0u);
 
+  graph.reset();
+}
+
+// What the file did not say of it is as the plugin has it, not as it was for
+// what stood in; what was changed meanwhile is as it was changed.
+TEST(PhGraphArchive, ANodeOfAPluginTurnedOnBeginsAsThePluginHasIt) {
+  std::string id;
+  PhArchive written = graphWithAnAbsentPluginsNode(&id);
+  written["nodes"][0].remove("name");
+  written["nodes"][0].remove("position");
+  auto graph = std::make_unique<PhGraph>();
+  ASSERT_TRUE(PhGraphArchive::loadGraph(*graph, written));
+  graph->nodes()[0]->setPosition(PhVector2f(120.0f, 48.0f));
+  const AbsentPlugin plugin;
+  EXPECT_EQ(PhGraphArchive::reviveAbsentNodes(*graph), 1u);
+  EXPECT_EQ(graph->nodes()[0]->id(), id);
+  EXPECT_EQ(graph->nodes()[0]->name(), "Of a Plugin");
+  EXPECT_FLOAT_EQ(graph->nodes()[0]->position().x(), 120.0f);
   graph.reset();
 }
 

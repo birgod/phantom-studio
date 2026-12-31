@@ -2,13 +2,9 @@
 
 #include "asset/PhAssetMeta.hpp"
 #include "core/PhObjectMeta.hpp"
-#include "graph/PhGraph.hpp"
-#include "graph/PhGraphArchive.hpp"
-#include "graph/PhGraphNode.hpp"
+#include "graph/PhNewGraphFile.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhSolidSurface3d.hpp"
-#include "serialization/PhArchive.hpp"
-#include "serialization/PhArchiveFile.hpp"
 
 PhSolidGraphResource::PhSolidGraphResource()
     : PhCompiledGraphResource({.drop = PhSolidSurface3d::dropShader}) {}
@@ -17,26 +13,15 @@ PhSolidGraphResource::~PhSolidGraphResource() = default;
 
 std::string PhSolidGraphResource::newFile(const std::string &variant) {
   (void)variant;
-  PhGraph graph;
-  graph.setFamily(kFamily);
-  // The nodes are the plugin's: without it, a graph to open once it is there.
-  auto *ball = graph.createNode("ShaderSolidSphereNode");
-  auto *box = graph.createNode("ShaderSolidBoxNode");
-  auto *both = graph.createNode("ShaderSolidCombineNode");
-  auto *output = graph.createNode("ShaderSolidOutputNode");
-  if (ball && box && both && output) {
-    box->setPosition({0.0f, 180.0f});
-    both->setPosition({280.0f, 60.0f});
-    output->setPosition({560.0f, 60.0f});
-    graph.connect(ball->findOutput("distance"), both->findInput("a"));
-    graph.connect(box->findOutput("distance"), both->findInput("b"));
-    graph.connect(both->findOutput("distance"), output->findInput("distance"));
-  }
-  PhArchive file = PhGraphArchive::saveGraph(graph);
-  file.remove("execution");
-  // As PhArchiveFile::write stamps every project file.
-  file[PhArchiveFile::VersionKey] = PhArchive(PhArchiveFile::FormatVersion);
-  return file.dump(PhArchive::Format::YAML);
+  PhNewGraphFile file(kFamily);
+  auto &ball = file.add("ShaderSolidSphereNode", {0.0f, 0.0f});
+  auto &box = file.add("ShaderSolidBoxNode", {0.0f, 180.0f});
+  auto &both = file.add("ShaderSolidCombineNode", {280.0f, 60.0f});
+  auto &output = file.add("ShaderSolidOutputNode", {560.0f, 60.0f});
+  file.connect(ball, "distance", both, "a");
+  file.connect(box, "distance", both, "b");
+  file.connect(both, "distance", output, "distance");
+  return file.text();
 }
 
 PH_REGISTRATION {
