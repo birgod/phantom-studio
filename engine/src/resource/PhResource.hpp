@@ -150,6 +150,10 @@ private:
   void rebuildHere(bool reread);
 
 protected:
+  // What an edit began is done only now, by itself (a shader is built): counted
+  // as one more in rebuildCount().
+  static void countRebuild();
+
   virtual void onLoad();
   virtual void onUnload();
   virtual void onEnable();

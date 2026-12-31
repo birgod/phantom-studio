@@ -219,6 +219,8 @@ void PhResource::edited() { rebuild(false); }
 
 uint64_t PhResource::rebuildCount() { return rebuilds.load(); }
 
+void PhResource::countRebuild() { rebuilds.fetch_add(1); }
+
 void PhResource::rebuild(bool reread) {
   if (!isLoaded())
     return;
@@ -247,7 +249,7 @@ void PhResource::rebuildHere(bool reread) {
     onEdited();
   incrementVersion();
   markDirty();
-  rebuilds.fetch_add(1);
+  countRebuild();
   _impl->changed.notify({PhResourceStatus::Ready, version()});
 }
 

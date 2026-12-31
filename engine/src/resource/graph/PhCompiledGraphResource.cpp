@@ -744,6 +744,8 @@ void PhCompiledGraphResource::build() {
             impl->drawing.drop(shader);
       if (auto *graph = dynamic_cast<PhCompiledGraphResource *>(self.get())) {
         graph->incrementVersion();
+        // A scene that stands still is drawn with it, too.
+        countRebuild();
         graph->notifyPropertyChanged("parameters");
         graph->notifyPropertyChanged("status");
       }

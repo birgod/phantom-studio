@@ -190,6 +190,20 @@ TEST_F(PhShaderGraphResourceTest, AnEditIsCompiledAndDescribed) {
   EXPECT_EQ(tint->at("default").getAs<std::vector<PhVariant>>()->size(), 4u);
 }
 
+// It is there long after the edit: a scene that stands still, which is drawn
+// again when something was rebuilt, would go on showing what was before.
+TEST_F(PhShaderGraphResourceTest, WhatIsBuiltIsCountedOnceItIsThere) {
+  const auto graph = std::make_shared<PhShaderGraphResource>();
+  graph->setModel(look("red"));
+  built(*graph);
+  PhEngine::instance().update();
+  graph->setModel(look("blue"));
+  built(*graph);
+  const uint64_t before = PhResource::rebuildCount();
+  PhEngine::instance().update();
+  EXPECT_GT(PhResource::rebuildCount(), before);
+}
+
 TEST_F(PhShaderGraphResourceTest, WhatDrewBeforeGoesOnWhileAnEditDoesNot) {
   PhShaderGraphResource graph;
   graph.setModel(look("red"));
