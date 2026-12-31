@@ -8278,12 +8278,23 @@ type SceneComposite.TextLayerComponent : LayerComponent
   property hangingPunctuation: bool
   property hasGradient: bool [readonly]
   property hasGradientEnds: bool [readonly]
+  property hasOutlineGradient: bool [readonly]
+  property hasOutlineGradientEnds: bool [readonly]
   property isGradientRound: bool [readonly]
+  property isOutlineGradientRound: bool [readonly]
   property justified: bool
   property letterSpacing: float
   property lineSpacing: float
   property outlineBehind: bool
   property outlineColor: Color
+  property outlineFill: ShapeFill
+  property outlineGradient: Gradient
+  property outlineGradientAspect: float
+  property outlineGradientEnd: Vector2f
+  property outlineGradientFocus: Vector2f
+  property outlineGradientOffset: float
+  property outlineGradientSpread: GradientSpread
+  property outlineGradientStart: Vector2f
   property outlineJoin: ShapeLineJoin
   property outlineWidth: float
   property ruby: bool

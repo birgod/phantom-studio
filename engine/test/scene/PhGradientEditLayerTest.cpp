@@ -562,3 +562,43 @@ TEST_F(PhGradientEditLayerTest, ATextHasThemToo) {
   commands->undo();
   EXPECT_EQ(text->fillGradient().stops().size(), 2u);
 }
+
+// A click on both goes from one to the other, though they are of one component.
+TEST_F(PhGradientEditLayerTest, TheOutlineOfATextHasThemToo) {
+  auto text = std::make_shared<PhTextLayerComponent>();
+  node->removeComponent(shape.get());
+  node->addComponent(text);
+  node->setSize({400.0f, 200.0f});
+  text->setOutlineFill(Fill::Linear);
+  EXPECT_FALSE(has(Handle::End)) << "it has no outline";
+  text->setOutlineWidth(4.0f);
+  drag({1.0f, 0.5f}, {0.8f, 0.9f});
+  expectNear(text->outlineGradientEnd(), {0.8f, 0.9f});
+  expectNear(text->gradientEnd(), {1.0f, 0.5f}, 0.0f);
+  commands->undo();
+  expectNear(text->outlineGradientEnd(), {1.0f, 0.5f});
+
+  // What is in front of the other has them first.
+  text->setFill(Fill::Linear);
+  text->setGradientEnd({1.0f, 0.2f});
+  for (const bool isBehind : {true, false}) {
+    text->setOutlineBehind(isBehind);
+    tool = std::make_shared<PhGradientEditLayerComponent>();
+    node->addComponent(tool);
+    expectNear(handle(Handle::End), {1.0f, isBehind ? 0.2f : 0.5f});
+    click({0.0f, 0.5f});
+    expectNear(handle(Handle::End), {1.0f, isBehind ? 0.5f : 0.2f});
+    node->removeComponent(tool.get());
+  }
+  node->addComponent(tool);
+  click({1.0f, 0.5f});
+  EXPECT_TRUE(doubleClick({0.5f, 0.5f}));
+  release({0.5f, 0.5f});
+  EXPECT_EQ(text->outlineGradient().stops().size(), 3u);
+  EXPECT_EQ(text->fillGradient().stops().size(), 2u);
+  tool->removeSelection();
+  EXPECT_EQ(text->outlineGradient().stops().size(), 2u);
+  commands->undo();
+  commands->undo();
+  EXPECT_EQ(text->outlineGradient().stops().size(), 2u);
+}

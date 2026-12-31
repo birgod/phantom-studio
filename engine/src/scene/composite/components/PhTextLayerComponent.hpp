@@ -125,8 +125,31 @@ public:
   // outside of them. None at 0.
   void setOutlineWidth(float width);
   float outlineWidth() const;
+  // Whether there is one to see, of whichever colour.
+  bool hasOutline() const;
+  // That colour, or a gradient of its own, which is like that of what is
+  // inside.
+  void setOutlineFill(Fill fill);
+  Fill outlineFill() const;
   void setOutlineColor(const PhColor &color);
   PhColor outlineColor() const;
+  bool hasOutlineGradient() const;
+  bool isOutlineGradientRound() const;
+  bool hasOutlineGradientEnds() const;
+  void setOutlineGradient(const PhGradient &gradient);
+  PhGradient outlineGradient() const;
+  void setOutlineGradientStart(const PhVector2f &at);
+  PhVector2f outlineGradientStart() const;
+  void setOutlineGradientEnd(const PhVector2f &at);
+  PhVector2f outlineGradientEnd() const;
+  void setOutlineGradientFocus(const PhVector2f &at);
+  PhVector2f outlineGradientFocus() const;
+  void setOutlineGradientAspect(float aspect);
+  float outlineGradientAspect() const;
+  void setOutlineGradientSpread(Spread spread);
+  Spread outlineGradientSpread() const;
+  void setOutlineGradientOffset(float offset);
+  float outlineGradientOffset() const;
   void setOutlineJoin(Join join);
   Join outlineJoin() const;
   // Behind all letters, and else over them.
@@ -175,7 +198,9 @@ public:
 
   // Its letters, where something moves them.
   std::vector<PhVectorTransform> shownParts() const override;
-  float shownBeyond() const override { return outlineWidth() * 0.5f; }
+  float shownBeyond() const override {
+    return hasOutline() ? outlineWidth() * 0.5f : 0.0f;
+  }
   // Around the letters along a path.
   std::optional<PhLayerFrame> shownFrame() const override;
 

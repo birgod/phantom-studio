@@ -461,16 +461,20 @@ Animator::arranged(const Text &text,
           letters[i].kept *= 1.0f - by;
           letters[i].keptOpacity *= 1.0f - by;
         }
-        if (animator._recolorsOutline)
-          line =
-              mixed(line, animator._outlineColor,
-                    std::clamp(part(which, Channel::OutlineColor), 0.0f, 1.0f));
+        if (animator._recolorsOutline) {
+          const float by =
+              std::clamp(part(which, Channel::OutlineColor), 0.0f, 1.0f);
+          line = mixed(line, animator._outlineColor, by);
+          letters[i].outlineKept *= 1.0f - by;
+          letters[i].outlineKeptOpacity *= 1.0f - by;
+        }
         const float opacity =
             std::lerp(1.0f, animator._opacity,
                       std::clamp(part(which, Channel::Opacity), 0.0f, 1.0f));
         color.a *= opacity;
         letters[i].keptOpacity *= opacity;
         line.a *= opacity;
+        letters[i].outlineKeptOpacity *= opacity;
       }
     }
     for (size_t i = 0; i < count; ++i) {

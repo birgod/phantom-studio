@@ -11,8 +11,8 @@ class PhGpuCommandBuffer;
 
 // The viewport's gradient tool: the places and the colours of a gradient on the
 // canvas, where they are dragged. Works on the gradients of the node's
-// PhShapeLayerComponent and of the fills and lines beside it, or on that of its
-// PhTextLayerComponent.
+// PhShapeLayerComponent and of the fills and lines beside it, or on those of
+// its PhTextLayerComponent: of its letters, and of the line around them.
 //
 // One gradient at a time has all of its handles: where it starts, where it
 // ends, how far a round one reaches to its side, and where the colours of a

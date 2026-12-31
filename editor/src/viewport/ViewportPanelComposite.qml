@@ -278,7 +278,7 @@ Rectangle {
                 icon: "gradient"
                 label: sceneCompositeView.selectionHasGradient
                        ? qsTr("Gradient (G) — drag its ends and colours, double-click its line for a new colour or a colour to change it, Delete takes one away")
-                       : qsTr("Only a shape with a gradient has one to move")
+                       : qsTr("Only a shape or a text with a gradient has one to move")
                 active: sceneCompositeView.selectionHasGradient
                 checked: sceneCompositeView.toolMode === PhSceneCompositeView.Gradient
                 onTapped: sceneCompositeView.toolMode =

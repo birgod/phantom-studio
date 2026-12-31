@@ -699,6 +699,18 @@ TEST_P(PhSceneCompositeViewCropTest, GradientModeFollowsTheSelectedGradient) {
   }));
   EXPECT_FALSE(toolOn(second));
 
+  // Or that of the outline of a text, once it has one.
+  auto *title = scene->rootLayer()->createChild("Title");
+  auto text = std::make_shared<PhTextLayerComponent>();
+  text->setOutlineFill(Fill::Linear);
+  runtime->runTaskSync([&](PhScene &) { title->addComponent(text); });
+  select(title);
+  EXPECT_FALSE(view.selectionHasGradient());
+  runtime->runTaskSync([&](PhScene &) { text->setOutlineWidth(4.0f); });
+  EXPECT_TRUE(waitUntil([&] { return view.selectionHasGradient(); }));
+  view.setToolMode(PhSceneCompositeView::Gradient);
+  EXPECT_TRUE(waitUntil([&] { return toolOn(title) != nullptr; }));
+
   selection.clear();
   runtime->setThreaded(false);
   runtime->flush();

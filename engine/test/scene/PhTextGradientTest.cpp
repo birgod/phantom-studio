@@ -198,6 +198,120 @@ TEST_F(PhTextGradientTest, IsOfTheLineALetterBeginsWith) {
   EXPECT_NE(text->overlays()[0].shape->layout, PhVertexLayout2d::PosUVMix);
 }
 
+// The line around the letters has another one than what is inside, or alone.
+TEST_F(PhTextGradientTest, TheOutlineHasItsOwn) {
+  text->setOutlineWidth(4.0f);
+  text->setOutlineGradient(PhGradient({{0.0f, kBlue}, {1.0f, kRed}}));
+  text->onUpdateContent();
+  ASSERT_EQ(text->overlays().size(), 1u);
+  EXPECT_EQ(text->overlays()[0].shape->layout, PhVertexLayout2d::Pos);
+  EXPECT_NEAR(text->shownBeyond(), 2.0f, 1e-6f);
+
+  text->setOutlineFill(Fill::Linear);
+  text->onUpdateContent();
+  EXPECT_TRUE(text->hasOutlineGradient());
+  EXPECT_FALSE(text->hasGradient());
+  EXPECT_EQ(text->shape()->layout, PhVertexLayout2d::Pos);
+  ASSERT_EQ(text->overlays().size(), 1u);
+  const PhMaterial2d *line = text->overlays()[0].material;
+  EXPECT_STREQ(line->shaderKey(), "shape2dMixedGradient");
+  const auto corners = cornersOf(*text->overlays()[0].shape);
+  ASSERT_FALSE(corners.empty());
+  for (const Corner &corner : corners) {
+    EXPECT_NEAR(corner.written.x(), corner.at.x(), 1e-5f);
+    EXPECT_NEAR(corner.written.y(), corner.at.y(), 1e-5f);
+    EXPECT_EQ(corner.kept, 1.0f);
+    EXPECT_EQ(corner.keptOpacity, 1.0f);
+  }
+
+  // Each by its own colours and places, for which no line is made anew.
+  text->setFill(Fill::Linear);
+  text->onUpdateContent();
+  ASSERT_EQ(text->overlays().size(), 1u);
+  EXPECT_EQ(text->overlays()[0].material, line);
+  EXPECT_NE(text->material(), line);
+  const auto uniformOf = [](const PhMaterial2d *of) {
+    const PhByteArray bytes =
+        of->fragmentUniform(1.0f, false, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    return std::vector<uint8_t>(bytes.data(), bytes.data() + bytes.size());
+  };
+  const auto inside = uniformOf(text->material()), around = uniformOf(line);
+  EXPECT_NE(inside, around);
+  const uint64_t revision = text->overlays()[0].shape->revision;
+  text->setOutlineGradientOffset(0.5f);
+  text->setOutlineGradientEnd({0.5f, 1.0f});
+  text->onUpdateContent();
+  EXPECT_EQ(text->overlays()[0].shape->revision, revision);
+  EXPECT_NE(uniformOf(line), around);
+  EXPECT_EQ(uniformOf(text->material()), inside);
+
+  text->setOutlineFill(Fill::None);
+  text->onUpdateContent();
+  EXPECT_FALSE(text->hasOutline());
+  EXPECT_TRUE(text->overlays().empty());
+  EXPECT_EQ(text->shownBeyond(), 0.0f);
+  EXPECT_FALSE(text->shape()->empty());
+}
+
+TEST_F(PhTextGradientTest, TheOutlineIsRecolouredAndFadedWithItsLetter) {
+  text->setOutlineWidth(4.0f);
+  text->setOutlineGradient(PhGradient({{0.0f, kRed}, {1.0f, kBlue}}));
+  text->setOutlineFill(Fill::Linear);
+  auto one = animate(), other = animate();
+  one->setRecolorsOutline(true);
+  one->setOutlineColor(PhColor(0.0f, 1.0f, 0.0f, 0.8f));
+  one->setAmount(0.25f);
+  one->setOpacity(0.0f);
+  one->setPosition({30.0f, 50.0f});
+  other->setRecolors(true); // which is no matter of the line
+  other->setColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  text->onUpdateContent();
+  ASSERT_EQ(text->overlays().size(), 1u);
+  const auto corners = cornersOf(*text->overlays()[0].shape);
+  ASSERT_FALSE(corners.empty());
+  for (const Corner &corner : corners)
+    EXPECT_GT((corner.at - corner.written).norm(), 0.01f);
+  for (const PhColor &of : {kRed, kBlue}) {
+    text->setOutlineFill(Fill::Solid);
+    text->setOutlineColor(of);
+    text->onUpdateContent();
+    ASSERT_EQ(text->overlays().size(), 1u);
+    const PhShape2d &solid = *text->overlays()[0].shape;
+    ASSERT_EQ(solid.layout, PhVertexLayout2d::PosPaint);
+    ASSERT_EQ(solid.vertices.size() / 6, corners.size());
+    for (size_t i = 0; i < corners.size(); ++i) {
+      const float *v = solid.vertices.data() + i * 6 + 2;
+      const Corner &corner = corners[i];
+      EXPECT_NEAR(of.r * corner.kept + corner.added.r, v[0], 1e-5f);
+      EXPECT_NEAR(of.g * corner.kept + corner.added.g, v[1], 1e-5f);
+      EXPECT_NEAR(of.b * corner.kept + corner.added.b, v[2], 1e-5f);
+      EXPECT_NEAR(of.a * corner.keptOpacity + corner.added.a, v[3], 1e-5f);
+    }
+  }
+}
+
+// A letter that is drawn on begins with the line it will have.
+TEST_F(PhTextGradientTest, TheOutlineIsDrawnInIts) {
+  text->setOutlineWidth(4.0f);
+  text->setOutlineFill(Fill::Radial);
+  text->onUpdateContent();
+  ASSERT_EQ(text->overlays().size(), 1u);
+  const PhMaterial2d *line = text->overlays()[0].material;
+  animate()->setDrawn(0.3f);
+  for (const Fill fill : {Fill::Solid, Fill::Linear}) {
+    text->setFill(fill);
+    text->onUpdateContent();
+    ASSERT_EQ(text->overlays().size(), 1u);
+    EXPECT_EQ(text->overlays()[0].material, line);
+    EXPECT_FALSE(cornersOf(*text->overlays()[0].shape).empty());
+  }
+  // Without one it is that of what will be inside.
+  text->setOutlineFill(Fill::None);
+  text->onUpdateContent();
+  ASSERT_EQ(text->overlays().size(), 1u);
+  EXPECT_EQ(text->overlays()[0].material, text->material());
+}
+
 TEST_F(PhTextGradientTest, NoneLeavesTheOutlineAlone) {
   text->setFill(Fill::None);
   text->onUpdateContent();
@@ -241,7 +355,44 @@ TEST_F(PhTextGradientTest, IsInItsDrawing) {
   }
 }
 
+TEST_F(PhTextGradientTest, TheOutlineIsInItsDrawing) {
+  text->setOutlineWidth(4.0f);
+  text->setOutlineGradient(PhGradient({{0.0f, kRed}, {1.0f, kBlue}}));
+  text->setOutlineFill(Fill::Linear);
+  for (const bool isBehind : {true, false}) {
+    text->setOutlineBehind(isBehind);
+    const PhVectorDocument drawing = text->drawing();
+    ASSERT_EQ(drawing.root.children.size(), isBehind ? 4u : 3u);
+    const auto &nodes =
+        isBehind ? drawing.root.children[0].children : drawing.root.children;
+    ASSERT_EQ(nodes.size(), 3u);
+    for (const auto &node : nodes) {
+      ASSERT_TRUE(node.stroke);
+      ASSERT_EQ(node.stroke->kind, PhVectorPaint::Kind::Linear);
+      EXPECT_EQ(node.stroke->stops[0].color, kRed);
+      const auto box = node.path.bounds(PhVectorTransforms::kIdentity);
+      ASSERT_TRUE(box);
+      const PhVector2f there =
+          PhVectorTransforms::moved(node.transform, box->least);
+      EXPECT_NEAR(node.stroke->gradientAt(box->least).x(),
+                  there.x() / text->contentSize().x(), 1e-4f);
+      if (!isBehind) {
+        ASSERT_TRUE(node.fill);
+        EXPECT_EQ(node.fill->kind, PhVectorPaint::Kind::Solid);
+      }
+    }
+  }
+}
+
 TEST_F(PhTextGradientTest, IsKeptInAFile) {
+  text->setOutlineFill(Fill::Angular);
+  text->setOutlineGradient(PhGradient({{0.2f, kBlue}, {0.7f, kRed}}));
+  text->setOutlineGradientStart({0.1f, 0.2f});
+  text->setOutlineGradientEnd({0.3f, 0.4f});
+  text->setOutlineGradientFocus({0.5f, 0.6f});
+  text->setOutlineGradientAspect(0.7f);
+  text->setOutlineGradientSpread(Text::Spread::Repeat);
+  text->setOutlineGradientOffset(0.8f);
   text->setFill(Fill::Radial);
   text->setGradientStart({0.25f, 0.75f});
   text->setGradientEnd({1.5f, 0.5f});
@@ -262,4 +413,12 @@ TEST_F(PhTextGradientTest, IsKeptInAFile) {
   EXPECT_EQ(read.gradientAspect(), 0.5f);
   EXPECT_EQ(read.gradientSpread(), Text::Spread::Reflect);
   EXPECT_EQ(read.gradientOffset(), -1.25f);
+  EXPECT_EQ(read.outlineFill(), Fill::Angular);
+  EXPECT_EQ(read.outlineGradient(), text->outlineGradient());
+  EXPECT_EQ(read.outlineGradientStart(), PhVector2f(0.1f, 0.2f));
+  EXPECT_EQ(read.outlineGradientEnd(), PhVector2f(0.3f, 0.4f));
+  EXPECT_EQ(read.outlineGradientFocus(), PhVector2f(0.5f, 0.6f));
+  EXPECT_EQ(read.outlineGradientAspect(), 0.7f);
+  EXPECT_EQ(read.outlineGradientSpread(), Text::Spread::Repeat);
+  EXPECT_EQ(read.outlineGradientOffset(), 0.8f);
 }

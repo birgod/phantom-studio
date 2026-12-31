@@ -1067,9 +1067,19 @@ void PhSceneCompositeView::onRuntimeChanged() {
 void PhSceneCompositeView::onObjectDirectoryChanged(
     const PhSceneObjectDirectory &directory) {
   const auto showsGradient = [](const PhSceneObjectDirectoryEntry &component) {
-    const auto has = component.propertyValues.find("hasGradient");
-    return component.active && has != component.propertyValues.end() &&
-           has->second.toBool();
+    const auto has = [&](const char *path) {
+      const auto it = component.propertyValues.find(path);
+      return it != component.propertyValues.end() && it->second.toBool();
+    };
+    if (!component.active)
+      return false;
+    if (has("hasGradient"))
+      return true;
+    // That of the outline of a text, where there is one.
+    const auto width = component.propertyValues.find("outlineWidth");
+    return has("hasOutlineGradient") &&
+           width != component.propertyValues.end() &&
+           width->second.toDouble() > 0.0;
   };
   bool editable = false;
   bool croppable = false;

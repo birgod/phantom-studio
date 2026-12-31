@@ -325,8 +325,19 @@ struct PhTextLayerComponent::Impl {
   Join outlineJoin = Join::Round;
   bool outlineBehind = true;
   PhTextMaterial2d outlineMaterial; // holds its colour
+  PhShapePaint outlinePaint{PhColor(0.0f, 0.0f, 0.0f, 1.0f)}; // or a gradient
+  bool hasOutline() const {
+    return outlineWidth > 0.0f && outlinePaint.fill() != Fill::None;
+  }
+  Ink lineInkOf(const PhTextAnimatorLayerComponent::Letter &letter) const {
+    if (outlinePaint.hasGradient())
+      return {letter.outlineColor, letter.outlineKept,
+              letter.outlineKeptOpacity};
+    return {letter.outlineColor};
+  }
   PhShape2d outline;
-  Overlay overlay; // as it was last asked for
+  const PhShapePaint *outlineOf = nullptr; // whose gradient is on that
+  Overlay overlay;                         // as it was last asked for
   // Of each letter there was (PhFontFace::keyOf), for a font size of 1, and
   // what they are made for.
   struct Lines {
@@ -470,10 +481,12 @@ PhTextLayerComponent::Impl::arrange(
       // What is added to a gradient is all that is asked for then.
       .color = paint.hasGradient() ? PhColor(0.0f, 0.0f, 0.0f, 0.0f)
                                    : material.color,
-      .outlineColor = outlineMaterial.color,
+      .outlineColor = outlinePaint.hasGradient()
+                          ? PhColor(0.0f, 0.0f, 0.0f, 0.0f)
+                          : outlineMaterial.color,
       .phrases = phrases,
       .covers = covers,
-      .beyond = std::max(outlineWidth, 0.0f) * 0.5f};
+      .beyond = hasOutline() ? outlineWidth * 0.5f : 0.0f};
   auto letters = PhTextAnimatorLayerComponent::arranged(text, by);
   if (path)
     path->lead(letters, text,
@@ -484,6 +497,7 @@ PhTextLayerComponent::Impl::arrange(
 
 PhTextLayerComponent::PhTextLayerComponent() : _impl(std::make_unique<Impl>()) {
   _impl->paint.material.isMixed = true;
+  _impl->outlinePaint.material.isMixed = true;
   _impl->outlineMaterial.color = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
 }
 PhTextLayerComponent::~PhTextLayerComponent() = default;
@@ -765,6 +779,76 @@ void PhTextLayerComponent::setOutlineWidth(float width) {
   notifyPropertyChanged("outlineWidth");
 }
 float PhTextLayerComponent::outlineWidth() const { return _impl->outlineWidth; }
+bool PhTextLayerComponent::hasOutline() const { return _impl->hasOutline(); }
+
+void PhTextLayerComponent::setOutlineFill(Fill fill) {
+  if (!_impl->outlinePaint.setFill(fill))
+    return;
+  _impl->dirty = true;
+  notifyPropertyChanged("outlineFill");
+}
+PhTextLayerComponent::Fill PhTextLayerComponent::outlineFill() const {
+  return _impl->outlinePaint.fill();
+}
+bool PhTextLayerComponent::hasOutlineGradient() const {
+  return _impl->outlinePaint.hasGradient();
+}
+bool PhTextLayerComponent::isOutlineGradientRound() const {
+  return _impl->outlinePaint.isRound();
+}
+bool PhTextLayerComponent::hasOutlineGradientEnds() const {
+  return _impl->outlinePaint.hasEnds();
+}
+void PhTextLayerComponent::setOutlineGradient(const PhGradient &gradient) {
+  if (_impl->outlinePaint.setGradient(gradient))
+    notifyPropertyChanged("outlineGradient");
+}
+PhGradient PhTextLayerComponent::outlineGradient() const {
+  return _impl->outlinePaint.gradient();
+}
+void PhTextLayerComponent::setOutlineGradientStart(const PhVector2f &at) {
+  if (_impl->outlinePaint.setStart(at))
+    notifyPropertyChanged("outlineGradientStart");
+}
+PhVector2f PhTextLayerComponent::outlineGradientStart() const {
+  return _impl->outlinePaint.start();
+}
+void PhTextLayerComponent::setOutlineGradientEnd(const PhVector2f &at) {
+  if (_impl->outlinePaint.setEnd(at))
+    notifyPropertyChanged("outlineGradientEnd");
+}
+PhVector2f PhTextLayerComponent::outlineGradientEnd() const {
+  return _impl->outlinePaint.end();
+}
+void PhTextLayerComponent::setOutlineGradientFocus(const PhVector2f &at) {
+  if (_impl->outlinePaint.setFocus(at))
+    notifyPropertyChanged("outlineGradientFocus");
+}
+PhVector2f PhTextLayerComponent::outlineGradientFocus() const {
+  return _impl->outlinePaint.focus();
+}
+void PhTextLayerComponent::setOutlineGradientAspect(float aspect) {
+  if (_impl->outlinePaint.setAspect(aspect))
+    notifyPropertyChanged("outlineGradientAspect");
+}
+float PhTextLayerComponent::outlineGradientAspect() const {
+  return _impl->outlinePaint.aspect();
+}
+void PhTextLayerComponent::setOutlineGradientSpread(Spread spread) {
+  if (_impl->outlinePaint.setSpread(spread))
+    notifyPropertyChanged("outlineGradientSpread");
+}
+PhTextLayerComponent::Spread
+PhTextLayerComponent::outlineGradientSpread() const {
+  return _impl->outlinePaint.spread();
+}
+void PhTextLayerComponent::setOutlineGradientOffset(float offset) {
+  if (_impl->outlinePaint.setOffset(offset))
+    notifyPropertyChanged("outlineGradientOffset");
+}
+float PhTextLayerComponent::outlineGradientOffset() const {
+  return _impl->outlinePaint.offset();
+}
 
 void PhTextLayerComponent::setOutlineColor(const PhColor &color) {
   if (_impl->outlineMaterial.color == color)
@@ -1027,6 +1111,7 @@ void PhTextLayerComponent::rebuild() {
     shape->layout = PhVertexLayout2d::Pos;
     shape->revision = ++_impl->revision;
   }
+  _impl->outlineOf = nullptr;
   _impl->parts.clear();
   _impl->frame.reset();
   _impl->dirty = false;
@@ -1042,8 +1127,9 @@ void PhTextLayerComponent::rebuild() {
   const PhFontFace &font = *_impl->laidOutWith;
   const PhTextLayout &layout = _impl->layout;
   const float fs = static_cast<float>(_impl->fontSize);
-  const bool hasLine = _impl->outlineWidth > 0.0f;
+  const bool hasLine = _impl->hasOutline();
   const bool hasGradient = _impl->paint.hasGradient();
+  const bool hasLineGradient = hasLine && _impl->outlinePaint.hasGradient();
   // Normalize pixel-space glyph coords to the node [0,1] frame so the generic
   // renderer's getRenderMatrix (node.size == contentSize) reproduces the exact
   // pixel placement (pivot cancels; fontSize cancels — geometry is scale-free).
@@ -1092,19 +1178,24 @@ void PhTextLayerComponent::rebuild() {
 
   if (hasGradient)
     _impl->shape.layout = PhVertexLayout2d::PosUVMix;
+  if (hasLineGradient) {
+    _impl->outline.layout = PhVertexLayout2d::PosUVMix;
+    _impl->outlineOf = &_impl->outlinePaint;
+  }
   if (hasLine)
     _impl->makeLines(_impl->outlineWidth);
   if (_impl->animators.empty() && !_impl->path && !_impl->counted) {
+    const Ink all{PhColor(0.0f, 0.0f, 0.0f, 0.0f), 1.0f, 1.0f};
     for (const PhPositionedGlyph &pg : layout.glyphs) {
       const auto &[a, b, c, d] = pg.shape;
       const PhVectorTransform places{a * fs, b * fs,    c * fs,
                                      d * fs, pg.x * fs, pg.y * fs};
       if (fill() != Fill::None)
         put(_impl->shape, _impl->faceOf(pg).glyphMesh(pg.glyph), pg, places,
-            {PhColor(0.0f, 0.0f, 0.0f, 0.0f), 1.0f, 1.0f});
+            all);
       if (hasLine)
         put(_impl->outline, _impl->lines.of.at(_impl->keyOf(pg)), pg, places,
-            {outlineColor()});
+            all);
     }
     return;
   }
@@ -1116,7 +1207,7 @@ void PhTextLayerComponent::rebuild() {
   std::vector<Inks> inks;
   inks.reserve(letters.size());
   for (const auto &letter : letters)
-    inks.push_back({_impl->inkOf(letter), {letter.outlineColor}});
+    inks.push_back({_impl->inkOf(letter), _impl->lineInkOf(letter)});
   // Those of which only a part is drawn are without what is inside, and in a
   // text with no outline have a line of their own until that is there.
   const auto unfinished = std::ranges::find_if(
@@ -1141,9 +1232,11 @@ void PhTextLayerComponent::rebuild() {
         inks[i].line = inks[i].line.faded(0.0f);
       inks[i].inside = inks[i].inside.faded(inside);
     }
-    if (!hasLine)
+    if (!hasLine) {
       _impl->outline.layout =
           hasGradient ? PhVertexLayout2d::PosUVMix : PhVertexLayout2d::PosPaint;
+      _impl->outlineOf = hasGradient ? &_impl->paint : nullptr;
+    }
   }
   // Those with colours of their own have them in the shape.
   if (!hasGradient && std::ranges::any_of(inks, [&](const Inks &ink) {
@@ -1237,9 +1330,19 @@ PhVectorDocument PhTextLayerComponent::drawing(bool asWritten) {
   if (asWritten)
     by = {};
   const auto letters = _impl->arrange(by, layer()->pivot());
-  const auto paintOf = [](const PhColor &color) {
+  const auto paintOf = [&](const PhShapePaint &of, const Ink &ink,
+                           const PhPositionedGlyph &glyph) {
     PhVectorDocument::Paint paint;
-    paint.color = color;
+    paint.color = ink.color;
+    if (!of.hasGradient())
+      return paint;
+    paint = of.material.paint;
+    paint.toGradient = joined(_impl->home(glyph), paint.toGradient);
+    for (auto &[at, color] : paint.stops)
+      color = {color.r * ink.kept + ink.color.r,
+               color.g * ink.kept + ink.color.g,
+               color.b * ink.kept + ink.color.b,
+               color.a * ink.keptOpacity + ink.color.a};
     return paint;
   };
 
@@ -1284,12 +1387,11 @@ PhVectorDocument PhTextLayerComponent::drawing(bool asWritten) {
     }
     if (!isSeen)
       continue;
-    const Ink ink = _impl->inkOf(letter);
+    const Ink ink = _impl->inkOf(letter), line = _impl->lineInkOf(letter);
     const bool isFilled = ink.isSeen();
-    const bool hasLine =
-        _impl->outlineWidth > 0.0f && letter.outlineColor.a > 0.0f;
+    const bool hasLine = hasOutline() && line.isSeen();
     const auto drawLine = [&](Node &on) {
-      on.stroke = paintOf(letter.outlineColor);
+      on.stroke = paintOf(_impl->outlinePaint, line, glyph);
       on.pen.width = _impl->outlineWidth / (size * layout.sizeOf(glyph));
       on.pen.join = _impl->outlineJoin;
     };
@@ -1297,16 +1399,7 @@ PhVectorDocument PhTextLayerComponent::drawing(bool asWritten) {
       drawLine(lines.children.emplace_back(node));
     if (!isFilled)
       continue;
-    node.fill = paintOf(ink.color);
-    if (hasGradient()) {
-      node.fill = _impl->paint.material.paint;
-      node.fill->toGradient = joined(_impl->home(glyph), node.fill->toGradient);
-      for (auto &[at, color] : node.fill->stops)
-        color = {color.r * ink.kept + ink.color.r,
-                 color.g * ink.kept + ink.color.g,
-                 color.b * ink.kept + ink.color.b,
-                 color.a * ink.keptOpacity + ink.color.a};
-    }
+    node.fill = paintOf(_impl->paint, ink, glyph);
     if (hasLine && !_impl->outlineBehind)
       drawLine(node);
     fills.children.push_back(std::move(node));
@@ -1358,8 +1451,8 @@ PhTextLayerComponent::overlays() const {
   const PhMaterial2d *material = &_impl->outlineMaterial;
   if (_impl->outline.layout == PhVertexLayout2d::PosPaint)
     material = &_impl->letterMaterial;
-  else if (_impl->outline.layout == PhVertexLayout2d::PosUVMix)
-    material = &_impl->paint.material;
+  else if (_impl->outlineOf)
+    material = &_impl->outlineOf->material;
   _impl->overlay = {&_impl->outline, material, _impl->outlineBehind};
   return {&_impl->overlay, 1};
 }
@@ -1416,6 +1509,7 @@ void PhTextLayerComponent::onUpdateContent() {
   if (_impl->dirty)
     rebuild();
   _impl->paint.update(_impl->contentSize);
+  _impl->outlinePaint.update(_impl->contentSize);
   if (_impl->frame && _impl->path)
     _impl->frame->carrierId = _impl->path->carrierId();
 }
@@ -1499,7 +1593,7 @@ PH_REGISTRATION {
       .property("fillGradient", &PhTextLayerComponent::fillGradient,
                 &PhTextLayerComponent::setFillGradient)
       .meta(PhMeta::EditorVisibleWhen, "hasGradient");
-  phRegisterShapeGradient(type, "fill");
+  phRegisterShapeGradient(type, {"fill"});
   type.property("align", &PhTextLayerComponent::align,
                 &PhTextLayerComponent::setAlign)
       .property("lineSpacing", &PhTextLayerComponent::lineSpacing,
@@ -1568,9 +1662,41 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Of a line around the letters, in pixels of the layer. Half of it "
             "lies outside of them. 0 is none.")
+      .readOnlyProperty("hasOutlineGradient",
+                        &PhTextLayerComponent::hasOutlineGradient)
+      .meta(PhMeta::EditorVisible, false)
+      .property("outlineFill", &PhTextLayerComponent::outlineFill,
+                &PhTextLayerComponent::setOutlineFill)
+      .meta(PhMeta::Description,
+            "A gradient of its own, which goes over all of the text as that of "
+            "the letters does.")
       .property("outlineColor", &PhTextLayerComponent::outlineColor,
                 &PhTextLayerComponent::setOutlineColor)
-      .property("outlineJoin", &PhTextLayerComponent::outlineJoin,
+      .meta(PhMeta::EditorVisibleWhen, "outlineFill")
+      .meta(PhMeta::EditorVisibleEquals, Fill::Solid)
+      .property("outlineGradient", &PhTextLayerComponent::outlineGradient,
+                &PhTextLayerComponent::setOutlineGradient)
+      .meta(PhMeta::EditorVisibleWhen, "hasOutlineGradient");
+  using Text = PhTextLayerComponent;
+  phRegisterShapeGradient(
+      type,
+      {.fill = "outlineFill",
+       .has = "hasOutlineGradient",
+       .isRound = {"isOutlineGradientRound", &Text::isOutlineGradientRound},
+       .hasEnds = {"hasOutlineGradientEnds", &Text::hasOutlineGradientEnds},
+       .start = {"outlineGradientStart", &Text::outlineGradientStart,
+                 &Text::setOutlineGradientStart},
+       .end = {"outlineGradientEnd", &Text::outlineGradientEnd,
+               &Text::setOutlineGradientEnd},
+       .focus = {"outlineGradientFocus", &Text::outlineGradientFocus,
+                 &Text::setOutlineGradientFocus},
+       .aspect = {"outlineGradientAspect", &Text::outlineGradientAspect,
+                  &Text::setOutlineGradientAspect},
+       .spread = {"outlineGradientSpread", &Text::outlineGradientSpread,
+                  &Text::setOutlineGradientSpread},
+       .offset = {"outlineGradientOffset", &Text::outlineGradientOffset,
+                  &Text::setOutlineGradientOffset}});
+  type.property("outlineJoin", &PhTextLayerComponent::outlineJoin,
                 &PhTextLayerComponent::setOutlineJoin)
       .meta(PhMeta::Description, "The corners of that line.")
       .property("outlineBehind", &PhTextLayerComponent::outlineBehind,

@@ -282,6 +282,6 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleEquals, Fill::Solid)
       .property("lineGradient", &Line::lineGradient, &Line::setLineGradient)
       .meta(PhMeta::EditorVisibleWhen, "hasGradient");
-  phRegisterShapeGradient(line, "paint");
+  phRegisterShapeGradient(line, {"paint"});
   phRegisterShapeLine(line);
 }

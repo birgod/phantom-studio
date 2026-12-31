@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstdint>
 #include <type_traits>
+#include <utility>
 
 // What a PhShapeLayerComponent, and the fills and lines beside it, are made of.
 
@@ -220,46 +221,69 @@ private:
   bool _meshed = false;
 };
 
-// Where the gradient of a fill or a line is, on the type of what has one.
-// `fill`: what the property is called that says whether there is one.
+// The properties that say where the gradient of a fill or a line is, on the
+// type of what has one: what they are called, and what they are.
+template <typename T> struct PhShapeGradientOf {
+  template <typename Value, typename Given = Value> struct Property {
+    const char *name;
+    Value (T::*get)() const;
+    void (T::*set)(Given);
+  };
+  using Place = Property<PhVector2f, const PhVector2f &>;
+  using Flag = std::pair<const char *, bool (T::*)() const>;
+
+  const char *fill; // says whether there is one
+  const char *has = "hasGradient";
+  Flag isRound{"isGradientRound", &T::isGradientRound};
+  Flag hasEnds{"hasGradientEnds", &T::hasGradientEnds};
+  Place start{"gradientStart", &T::gradientStart, &T::setGradientStart};
+  Place end{"gradientEnd", &T::gradientEnd, &T::setGradientEnd};
+  Place focus{"gradientFocus", &T::gradientFocus, &T::setGradientFocus};
+  Property<float> aspect{"gradientAspect", &T::gradientAspect,
+                         &T::setGradientAspect};
+  Property<PhShapePaint::Spread> spread{"gradientSpread", &T::gradientSpread,
+                                        &T::setGradientSpread};
+  Property<float> offset{"gradientOffset", &T::gradientOffset,
+                         &T::setGradientOffset};
+};
 template <typename T>
-void phRegisterShapeGradient(PhType<T> &type, const char *fill) {
-  type.readOnlyProperty("isGradientRound", &T::isGradientRound)
+void phRegisterShapeGradient(PhType<T> &type, const PhShapeGradientOf<T> &of) {
+  type.readOnlyProperty(of.isRound.first, of.isRound.second)
       .meta(PhMeta::EditorVisible, false)
-      .readOnlyProperty("hasGradientEnds", &T::hasGradientEnds)
+      .readOnlyProperty(of.hasEnds.first, of.hasEnds.second)
       .meta(PhMeta::EditorVisible, false)
-      .property("gradientStart", &T::gradientStart, &T::setGradientStart)
-      .meta(PhMeta::EditorVisibleWhen, "hasGradient")
+      .property(of.start.name, of.start.get, of.start.set)
+      .meta(PhMeta::EditorVisibleWhen, of.has)
       .meta(PhMeta::Description,
             "Where the gradient begins, or the middle of a radial or an "
             "angular one: 0 to 1 across the layer and up.")
-      .property("gradientEnd", &T::gradientEnd, &T::setGradientEnd)
-      .meta(PhMeta::EditorVisibleWhen, "hasGradient")
+      .property(of.end.name, of.end.get, of.end.set)
+      .meta(PhMeta::EditorVisibleWhen, of.has)
       .meta(PhMeta::Description,
             "Where the gradient ends, or a place on the rim of a radial one. "
             "An angular one begins on the way there and goes round as a clock "
             "does.")
-      .property("gradientFocus", &T::gradientFocus, &T::setGradientFocus)
-      .meta(PhMeta::EditorVisibleWhen, fill)
+      .property(of.focus.name, of.focus.get, of.focus.set)
+      .meta(PhMeta::EditorVisibleWhen, of.fill)
       .meta(PhMeta::EditorVisibleEquals, PhShapePaint::Fill::Radial)
       .meta(PhMeta::Description,
             "Where the colours of a radial one start, from its middle on: 1 "
             "is its rim, to the right the way to its end. Off the middle it is "
             "lit from one side.")
-      .property("gradientAspect", &T::gradientAspect, &T::setGradientAspect)
+      .property(of.aspect.name, of.aspect.get, of.aspect.set)
       .meta(PhMeta::Min, 0.001)
-      .meta(PhMeta::EditorVisibleWhen, "isGradientRound")
+      .meta(PhMeta::EditorVisibleWhen, of.isRound.first)
       .meta(PhMeta::Description,
             "How far it reaches to its sides, where 1 is as far as to its end: "
             "anything else makes an ellipse of the circle.")
-      .property("gradientSpread", &T::gradientSpread, &T::setGradientSpread)
-      .meta(PhMeta::EditorVisibleWhen, "hasGradientEnds")
+      .property(of.spread.name, of.spread.get, of.spread.set)
+      .meta(PhMeta::EditorVisibleWhen, of.hasEnds.first)
       .meta(PhMeta::Description,
             "Past its ends: Pad holds the last colour, Reflect goes to and "
             "fro, Repeat begins anew.")
-      .property("gradientOffset", &T::gradientOffset, &T::setGradientOffset)
+      .property(of.offset.name, of.offset.get, of.offset.set)
       .meta(PhMeta::Step, 0.01)
-      .meta(PhMeta::EditorVisibleWhen, "hasGradient")
+      .meta(PhMeta::EditorVisibleWhen, of.has)
       .meta(PhMeta::Description,
             "How far the colours are moved on, 1 being as far as the gradient "
             "goes or once around. A changing one has them flow, on and on "
@@ -281,7 +305,7 @@ template <typename T> void phRegisterShapeFill(PhType<T> &type) {
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Description,
             "Of the fill alone, whichever it is: the lines stay as they are.");
-  phRegisterShapeGradient(type, "fill");
+  phRegisterShapeGradient(type, {"fill"});
 }
 // Those of a line, but for its width and colour.
 template <typename T> void phRegisterShapeLine(PhType<T> &type) {

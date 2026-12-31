@@ -333,6 +333,29 @@ TEST_F(PhShapeLayersRender, TextsWithAGradient) {
       text.setGradientOffset(0.35f);
       layer.setRotation(12.0f);
     });
+    // The line around them has its own, and each its part of that as well.
+    for (const bool isBehind : {true, false})
+      expectSameText("Rim", latin, [&](PhLayer &layer, Text &text) {
+        filled(text, Text::Fill::Linear);
+        text.setOutlineWidth(9.0f);
+        text.setOutlineBehind(isBehind);
+        text.setOutlineFill(fill);
+        text.setOutlineGradient(
+            PhGradient({{0.0f, PhColor(0.1f, 0.9f, 0.4f, 1.0f)},
+                        {1.0f, PhColor(0.3f, 0.0f, 0.6f, 1.0f)}}));
+        text.setOutlineGradientEnd({0.9f, 0.2f});
+        text.setOutlineGradientAspect(0.7f);
+        text.setOutlineGradientOffset(0.35f);
+        text.setOutlineGradientSpread(Text::Spread::Reflect);
+        auto animator = std::make_shared<Animator>();
+        animator->setSelection(Animator::Selection::Range);
+        animator->setFalloff(Animator::Falloff::RampUp);
+        animator->setPosition({0.0f, 24.0f});
+        animator->setRotation(40.0f);
+        animator->setRecolorsOutline(true);
+        animator->setOutlineColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+        layer.addComponent(animator);
+      });
     // Each takes its part of it along.
     expectSameText("Moving", latin, [&](PhLayer &layer, Text &text) {
       filled(text, fill);

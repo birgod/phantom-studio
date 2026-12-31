@@ -61,14 +61,55 @@ namespace {
 using Fill = PhShapeLayerComponent::Fill;
 using Handle = PhGradientEditLayerComponent::Handle;
 
+// The line around the letters of a text, as one of a shape would be.
+struct TextOutline {
+  PhTextLayerComponent *text;
+
+  bool operator==(const TextOutline &) const = default;
+  const TextOutline *operator->() const { return this; }
+  operator PhLayerComponent *() const { return text; }
+
+  bool isGradientRound() const { return text->isOutlineGradientRound(); }
+  bool hasGradientEnds() const { return text->hasOutlineGradientEnds(); }
+  PhGradient lineGradient() const { return text->outlineGradient(); }
+  void setLineGradient(const PhGradient &gradient) const {
+    text->setOutlineGradient(gradient);
+  }
+  PhVector2f gradientStart() const { return text->outlineGradientStart(); }
+  void setGradientStart(const PhVector2f &at) const {
+    text->setOutlineGradientStart(at);
+  }
+  PhVector2f gradientEnd() const { return text->outlineGradientEnd(); }
+  void setGradientEnd(const PhVector2f &at) const {
+    text->setOutlineGradientEnd(at);
+  }
+  PhVector2f gradientFocus() const { return text->outlineGradientFocus(); }
+  void setGradientFocus(const PhVector2f &at) const {
+    text->setOutlineGradientFocus(at);
+  }
+  float gradientAspect() const { return text->outlineGradientAspect(); }
+  void setGradientAspect(float aspect) const {
+    text->setOutlineGradientAspect(aspect);
+  }
+};
+
 // What has a gradient.
 using Source =
     std::variant<PhShapeLayerComponent *, PhShapeFillLayerComponent *,
-                 PhShapeLineLayerComponent *, PhTextLayerComponent *>;
+                 PhShapeLineLayerComponent *, PhTextLayerComponent *,
+                 TextOutline>;
 
 PhLayerComponent *componentOf(const Source &source) {
   return std::visit(
-      [](auto *of) { return static_cast<PhLayerComponent *>(of); }, source);
+      [](const auto &of) { return static_cast<PhLayerComponent *>(of); },
+      source);
+}
+bool isOutline(const Source &source) {
+  return std::holds_alternative<TextOutline>(source);
+}
+// Another one for each of the two that a text has.
+std::string idOf(const Source &source) {
+  return componentOf(source)->id() + (isOutline(source) ? " outline" : "");
 }
 
 PhVector2f product(const PhVector2f &a, const PhVector2f &b) {
@@ -83,7 +124,7 @@ struct Places {
 
   static Places of(const Source &source) {
     return std::visit(
-        [](auto *it) {
+        [](const auto &it) {
           return Places{it->gradientStart(), it->gradientEnd(),
                         it->gradientFocus(), it->gradientAspect()};
         },
@@ -91,7 +132,7 @@ struct Places {
   }
   void applyTo(const Source &source) const {
     std::visit(
-        [this](auto *it) {
+        [this](const auto &it) {
           it->setGradientStart(start);
           it->setGradientEnd(end);
           it->setGradientFocus(focus);
@@ -132,7 +173,7 @@ struct Look {
   static Look of(const Source &source) {
     return {Places::of(source),
             std::visit(
-                [](auto *it) {
+                [](const auto &it) {
                   if constexpr (requires { it->lineGradient(); })
                     return it->lineGradient();
                   else
@@ -143,7 +184,7 @@ struct Look {
   void applyTo(const Source &source) const {
     places.applyTo(source);
     std::visit(
-        [this](auto *it) {
+        [this](const auto &it) {
           if constexpr (requires { it->lineGradient(); })
             it->setLineGradient(colors);
           else
@@ -185,7 +226,9 @@ float distanceToLine(const PhVector2f &p, const PhVector2f &a,
 
 bool isAngular(const Source &source) {
   return std::visit(
-      [](auto *of) { return of->isGradientRound() && !of->hasGradientEnds(); },
+      [](const auto &of) {
+        return of->isGradientRound() && !of->hasGradientEnds();
+      },
       source);
 }
 
@@ -265,25 +308,37 @@ struct PhGradientEditLayerComponent::Impl {
         sources.push_back(of);
       return of != nullptr;
     };
-    for (PhLayerComponent *component : node->allComponents())
+    const auto takeText = [&](PhTextLayerComponent *text) {
+      if (!text)
+        return;
+      const bool hasLine =
+          text->isEnabled() && text->hasOutline() && text->hasOutlineGradient();
+      if (hasLine && text->outlineBehind())
+        sources.push_back(TextOutline{text});
+      take(text);
+      if (hasLine && !text->outlineBehind())
+        sources.push_back(TextOutline{text});
+    };
+    for (PhLayerComponent *component : node->allComponents()) {
       take(dynamic_cast<PhShapeLayerComponent *>(component)) ||
           take(dynamic_cast<PhShapeFillLayerComponent *>(component)) ||
-          take(dynamic_cast<PhShapeLineLayerComponent *>(component)) ||
-          take(dynamic_cast<PhTextLayerComponent *>(component));
+          take(dynamic_cast<PhShapeLineLayerComponent *>(component));
+      takeText(dynamic_cast<PhTextLayerComponent *>(component));
+    }
     std::ranges::reverse(sources);
     return sources;
   }
   std::optional<Source> active(const PhLayer *node) const {
     const std::vector<Source> sources = sourcesOf(node);
     for (const Source &source : sources)
-      if (componentOf(source)->id() == activeId)
+      if (idOf(source) == activeId)
         return source;
     return sources.empty() ? std::nullopt : std::optional(sources.front());
   }
 
   static std::vector<Handle> handlesOf(const Source &source) {
     return std::visit(
-        [](auto *of) {
+        [](const auto &of) {
           std::vector<Handle> handles{Handle::Start};
           if (of->isGradientRound() && of->hasGradientEnds())
             handles.push_back(Handle::Focus);
@@ -484,12 +539,12 @@ PhGradientEditLayerComponent::Impl::hitAny(
     return {};
   // The one with the handles before those that lie over it.
   if (const Hit on = hit(tool, *first, true, mouse); on.handle != Handle::None)
-    return {componentOf(*first)->id(), on};
+    return {idOf(*first), on};
   for (const Source &source : sourcesOf(tool.layer()))
     if (source != *first)
       if (const Hit on = hit(tool, source, false, mouse);
           on.handle != Handle::None)
-        return {componentOf(source)->id(), on};
+        return {idOf(source), on};
   return {};
 }
 
@@ -569,7 +624,7 @@ bool PhGradientEditLayerComponent::stopAt(int stop, PhVector2f &local) const {
 int PhGradientEditLayerComponent::selectedStop() const {
   const std::optional<Source> source = _impl->active(layer());
   // An undo may have taken it away.
-  return source && componentOf(*source)->id() == _impl->activeId &&
+  return source && idOf(*source) == _impl->activeId &&
                  _impl->chosen <
                      static_cast<int>(Look::of(*source).colors.stops().size())
              ? _impl->chosen
@@ -613,7 +668,7 @@ bool PhGradientEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
     d.pressedBeforeId = std::exchange(d.pressedId, taken.id);
     if (taken.hit.handle == Handle::None)
       return false;
-    d.takenUp = componentOf(*d.active(layer()))->id() != taken.id;
+    d.takenUp = idOf(*d.active(layer())) != taken.id;
     d.activeId = taken.id;
     const Source source = *d.active(layer());
     d.drag = taken.hit.handle;
@@ -640,9 +695,8 @@ bool PhGradientEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
     return true;
   // A click where another gradient lies under this one goes on to that.
   const std::vector<Source> sources = Impl::sourcesOf(layer());
-  const auto at = std::ranges::find(sources, d.activeId, [](const Source &of) {
-    return componentOf(of)->id();
-  });
+  const auto at = std::ranges::find(sources, d.activeId,
+                                    [](const Source &of) { return idOf(of); });
   if (at == sources.end())
     return true;
   const auto first = static_cast<size_t>(at - sources.begin());
@@ -650,7 +704,7 @@ bool PhGradientEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
     const Source &next = sources[(first + i) % sources.size()];
     if (d.hit(*this, next, false, mouse).handle == Handle::None)
       continue;
-    d.activate(componentOf(next)->id());
+    d.activate(idOf(next));
     break;
   }
   return true;
@@ -664,7 +718,7 @@ bool PhGradientEditLayerComponent::onDoubleClick(
   if (!d.pressedBeforeId.empty())
     d.activate(d.pressedBeforeId);
   const std::optional<Source> source = d.active(layer());
-  if (!source || componentOf(*source)->id() != d.activeId)
+  if (!source || idOf(*source) != d.activeId)
     return false;
   const Impl::Hit on = d.hit(*this, *source, true, viewportMouse);
   d.hot = {d.activeId, on};
@@ -731,7 +785,7 @@ void PhGradientEditLayerComponent::answerColorRequest(const PhColor &color) {
   if (!request || isDragging())
     return;
   for (const Source &source : Impl::sourcesOf(layer())) {
-    if (componentOf(source)->id() != request->id)
+    if (idOf(source) != request->id)
       continue;
     const Look before = Look::of(source);
     std::vector<PhGradientStop> stops = before.colors.stops();
@@ -757,7 +811,7 @@ void PhGradientEditLayerComponent::finish() {
   const bool dragged = isDragging();
   d.letGo();
   // Another one is there to be edited once the one that was dragged is gone.
-  if (dragged && source && componentOf(*source)->id() == d.activeId)
+  if (dragged && source && idOf(*source) == d.activeId)
     Impl::commit(*source, d.before);
 }
 
@@ -774,23 +828,25 @@ void PhGradientEditLayerComponent::Impl::commit(const Source &source,
   const Places &before = was.places, &after = now.places;
   std::vector<std::unique_ptr<PhCommand>> commands;
   PhLayerComponent *target = componentOf(source);
-  const auto set = [&](const char *name, PhVariant from, PhVariant to) {
+  const auto set = [&](const std::string &name, PhVariant from, PhVariant to) {
     commands.push_back(std::make_unique<PhSetPropertyCommand>(
         target, name, std::move(from), std::move(to)));
   };
-  const auto setPlace = [&](const char *name, const PhVector2f &from,
+  const auto setPlace = [&](const std::string &name, const PhVector2f &from,
                             const PhVector2f &to) {
     if (from != to)
       set(name, PhVariant(std::make_shared<PhVector2f>(from)),
           PhVariant(std::make_shared<PhVector2f>(to)));
   };
-  setPlace("gradientStart", before.start, after.start);
-  setPlace("gradientEnd", before.end, after.end);
-  setPlace("gradientFocus", before.focus, after.focus);
+  const std::string of = isOutline(source) ? "outlineGradient" : "gradient";
+  setPlace(of + "Start", before.start, after.start);
+  setPlace(of + "End", before.end, after.end);
+  setPlace(of + "Focus", before.focus, after.focus);
   if (before.aspect != after.aspect)
-    set("gradientAspect", PhVariant(before.aspect), PhVariant(after.aspect));
+    set(of + "Aspect", PhVariant(before.aspect), PhVariant(after.aspect));
   if (was.colors != now.colors)
-    set(std::holds_alternative<PhShapeLineLayerComponent *>(source)
+    set(isOutline(source) ? of
+        : std::holds_alternative<PhShapeLineLayerComponent *>(source)
             ? "lineGradient"
             : "fillGradient",
         PhVariant(std::make_shared<PhGradient>(was.colors)),
@@ -809,7 +865,7 @@ bool PhGradientEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
   }
   const std::optional<Source> source = d.active(layer());
   // What was dragged is gone: an undo took it, or it has no gradient now.
-  if (!source || componentOf(*source)->id() != d.activeId) {
+  if (!source || idOf(*source) != d.activeId) {
     d.letGo();
     return false;
   }
@@ -825,7 +881,7 @@ bool PhGradientEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
   const bool shift = e.modifiers & PhModShift;
   const bool alt = e.modifiers & PhModAlt;
   const bool round =
-      std::visit([](auto *of) { return of->isGradientRound(); }, *source);
+      std::visit([](const auto &of) { return of->isGradientRound(); }, *source);
   // An end of it, turned about the other one in steps with Shift.
   const auto endAt = [&](const PhVector2f &other) -> PhVector2f {
     if (!shift)
@@ -957,7 +1013,7 @@ void PhGradientEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
   for (const Source &source : Impl::sourcesOf(node)) {
     if (source == *active)
       continue;
-    const bool isHot = _impl->hot.id == componentOf(source)->id();
+    const bool isHot = _impl->hot.id == idOf(source);
     const PhColor &color = isHot ? kHotColor : kOtherColor;
     const Places places = Places::of(source);
     line(seen(places.start), seen(places.end), kRimPx, color, kOtherHaloColor);
@@ -974,7 +1030,7 @@ void PhGradientEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
   Impl::Hit hot;
   if (isDragging())
     hot = {_impl->drag, _impl->drag == Handle::Stop ? chosen : -1};
-  else if (_impl->hot.id == componentOf(*active)->id())
+  else if (_impl->hot.id == idOf(*active))
     hot = _impl->hot.hit;
   const auto colorOf = [&](Handle handle) {
     return handle == hot.handle ? kHotColor : kLineColor;
