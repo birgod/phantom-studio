@@ -290,6 +290,21 @@ TEST_F(PhSkinnedMeshRender, ABlendShapeKeepsItsBuffers) {
   step(0.5);
   ASSERT_EQ(shapes->morphedMesh(), drawn);
   expectOnGpu(*drawn, *drawn->mesh());
+
+  // Another mesh, though it has as many triangles.
+  auto other = square(false);
+  auto turned = std::make_shared<PhMesh3d>(*other->mesh());
+  const uint32_t others[] = {2, 1, 0, 2, 3, 1};
+  turned->setIndexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(others), sizeof(others)),
+      6);
+  turned->setMorphTargets({up});
+  mesh->setMesh(turned);
+  step(0.5);
+  std::vector<uint8_t> bytes;
+  ASSERT_TRUE(shapes->morphedMesh()->indexBuffer()->read(bytes));
+  ASSERT_EQ(bytes.size(), sizeof(others));
+  EXPECT_EQ(std::memcmp(bytes.data(), others, sizeof(others)), 0);
 }
 
 // The vertices the bones bend are on the GPU alone: so are the particles they

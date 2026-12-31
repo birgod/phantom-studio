@@ -24,13 +24,13 @@ struct PhMorphTargetsComponent3d::Impl {
   bool current = false;
   PhStatus status;
   void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
-  void show(std::shared_ptr<PhMesh3d> mesh, const PhNode3d &on);
+  void show(std::shared_ptr<PhMesh3d> mesh, const PhNode3d &on, bool isOther);
 };
 
-// To be drawn. The first time all of it is made; then only its vertices are
-// sent, with what the skins do.
+// To be drawn. The first time all of it is made, as for another mesh than the
+// one before; then only its vertices are sent, with what the skins do.
 void PhMorphTargetsComponent3d::Impl::show(std::shared_ptr<PhMesh3d> mesh,
-                                           const PhNode3d &on) {
+                                           const PhNode3d &on, bool isOther) {
   if (!morphed) {
     morphed = std::make_shared<PhMesh3dResource>();
     morphed->setGpuWritable(true);
@@ -40,7 +40,7 @@ void PhMorphTargetsComponent3d::Impl::show(std::shared_ptr<PhMesh3d> mesh,
       skin && skin->gpuSkinnedMesh())
     return morphed->setMesh(std::move(mesh));
   const auto *scene = dynamic_cast<const PhScene3d *>(on.scene());
-  if (scene && morphed->moveVertices(mesh) &&
+  if (scene && !isOther && morphed->moveVertices(mesh) &&
       scene->meshBends().upload(morphed->view(), {mesh->vertexData().data(),
                                                   mesh->vertexData().size()}))
     return;
@@ -131,6 +131,7 @@ void PhMorphTargetsComponent3d::morph() {
   }
   if (impl.current && impl.source == source && impl.applied == weights)
     return;
+  const bool isOther = impl.source != source;
   impl.source = source;
   impl.applied = weights;
   impl.current = true;
@@ -180,7 +181,7 @@ void PhMorphTargetsComponent3d::morph() {
   // A skin bends this copy: it keeps the influences.
   mesh->setInfluences(source->influences());
   mesh->setSecondTexCoords(source->secondTexCoords());
-  impl.show(std::move(mesh), *node());
+  impl.show(std::move(mesh), *node(), isOther);
   impl.moved = true;
   impl.report(PhDiagnostic::ok(
       std::format("{} of {} targets moving it.", active, targets.size())));
