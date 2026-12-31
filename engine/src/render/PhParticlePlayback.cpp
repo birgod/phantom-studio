@@ -105,6 +105,30 @@ void PhParticlePlayback::prepare(PhParticleResource *particles,
   led(followers, commands);
 }
 
+bool PhParticlePlayback::show(PhParticleResource *particles,
+                              const PhParticleSystem::State &state,
+                              float later) {
+  _hasAsset = particles != nullptr;
+  if (!particles) {
+    _system.clear();
+    return false;
+  }
+  takeGraph(*particles);
+  if (auto settings = particles->settings(); settings != _settings) {
+    _settings = std::move(settings);
+    _system.setSettings(_settings);
+  }
+  _failed = !_system.showState(state, later) || !_system.link();
+  return !_failed;
+}
+
+void PhParticlePlayback::endShow() {
+  _system.clear();
+  // With room for as many as those say, not as many as were shown.
+  _settings.reset();
+  _failed = false;
+}
+
 bool PhParticlePlayback::takeGraph(const PhParticleResource &particles) {
   PhParticleSystem::Graph graph;
   graph.given = particles.graphInputs().given();

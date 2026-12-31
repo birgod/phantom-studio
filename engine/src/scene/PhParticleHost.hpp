@@ -242,6 +242,15 @@ protected:
     std::ranges::sort(forces, {}, &PhParticleSystem::Force::id);
     _playback.emitter().forces = std::move(forces);
   }
+  // A recording says where they are: no time passes for them.
+  bool isReplayed() const { return _isReplayed; }
+  void setReplayedParticles(bool replayed) {
+    if (std::exchange(_isReplayed, replayed) != replayed)
+      _playback.endShow();
+  }
+  bool showParticles(const PhParticleSystem::State &state, float later) {
+    return _playback.show(_particles.get(), state, later);
+  }
   // The source texture as one, to be placed by the kind.
   PhParticleSystem::Source textureSource() const {
     PhParticleSystem::Source source;
@@ -292,7 +301,8 @@ protected:
   }
   void onUpdate(double deltaTime) override {
     Base::onUpdate(deltaTime);
-    _playback.advance(deltaTime);
+    if (!_isReplayed)
+      _playback.advance(deltaTime);
   }
 
 private:
@@ -314,6 +324,7 @@ private:
   uint32_t _forceMask = 0xffffffffu;
   bool _playOnStart = true;
   PhParticlePlayback _playback;
+  bool _isReplayed = false;
   std::optional<double> _lastMoment; // PhScene::contentTime
   PhStatus _status;
 };

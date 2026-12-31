@@ -278,6 +278,7 @@ ph_compile_shaders(PhEngineShaders
         "volume_scatter_clear.comp|volume_scatter.comp.hlsl|PH_SCATTER_CLEAR"
         "volume_scatter_points.comp|volume_scatter.comp.hlsl|"
         "volume_scatter_surface.comp|volume_scatter.comp.hlsl|PH_SCATTER_SURFACE"
+        "volume_unpack.comp|volume_unpack.comp.hlsl|"
         "ycocg_resolve.frag|ycocg_resolve.frag.hlsl|"
         "ycocg_resolve_alpha.frag|ycocg_resolve.frag.hlsl|PH_YCOCG_ALPHA"
 )

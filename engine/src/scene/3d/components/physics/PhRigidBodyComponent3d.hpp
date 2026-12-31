@@ -5,6 +5,7 @@
 #include "physics/PhPhysicsTypes.hpp"
 #include "reflection/PhApi.hpp"
 #include "resource/3d/PhPhysicsSettingsResource.hpp"
+#include "scene/3d/PhCachedSimulation3d.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 
 #include <memory>
@@ -12,7 +13,8 @@
 #include <string_view>
 #include <vector>
 
-class PH_API PhRigidBodyComponent3d : public PhComponent3d {
+class PH_API PhRigidBodyComponent3d : public PhComponent3d,
+                                      public PhCachedSimulation3d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -37,6 +39,16 @@ public:
   // Another whenever something of the body is, but its velocities: those are
   // others in every step.
   uint64_t authoredRevision() const;
+
+  // ── PhCachedSimulation3d ──────────────────────────────────────────────────
+  std::string_view recordKind() const override { return "Body"; }
+  uint32_t recordStride() const override;
+  // One that falls, and is not beside a Copy Bodies, whose copies do.
+  bool isSimulated() const override;
+  Record takeRecord(const PhMatrix4f &fromWorld) override;
+  // Replayed it still pushes others about.
+  void setReplayed(bool replayed) override;
+  bool showRecord(const Replay &replay) override;
 
   float mass() const;
   void setMass(float mass);

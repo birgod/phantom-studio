@@ -64,6 +64,14 @@ public:
   void restart() { _system.clear(); }
   void release();
 
+  // In place of prepare(): the particles as they were written down, `later`
+  // seconds after (PhParticleSystem::showState), whatever the clock says. False
+  // when the GPU would not, or that is none.
+  bool show(PhParticleResource *particles, const PhParticleSystem::State &state,
+            float later);
+  // They are worked out again from now on.
+  void endShow();
+
   // ── PhTransport ───────────────────────────────────────────────────────────
   void play() override;
   void pause() override;

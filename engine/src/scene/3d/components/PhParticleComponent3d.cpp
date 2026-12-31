@@ -8,6 +8,7 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhMeshDepth.hpp"
 #include "render/PhMeshPlacements.hpp"
+#include "render/PhParticleRecord.hpp"
 #include "render/PhPrimitiveBatch.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
@@ -134,7 +135,7 @@ std::vector<PhParticleComponent3d *> PhParticleComponent3d::followers() const {
         found.push_back(each);
   }
   std::erase_if(found, [this](PhParticleComponent3d *each) {
-    return !each->isShown() || each->leader() != this;
+    return !each->isShown() || each->isReplayed() || each->leader() != this;
   });
   return found;
 }
@@ -284,7 +285,15 @@ bool PhParticleComponent3d::drawsInPass(PhRender3dPass pass) const {
 
 void PhParticleComponent3d::lateUpdateContent() {
   using Kind = PhParticleSystem::Source::Kind;
-  if (leader()) {
+  if (isReplayed())
+    return; // showRecord() has done it all
+  if (const auto *first = leader()) {
+    if (first->isReplayed()) {
+      stopFollowing(PhDiagnostic::warning(
+          "What they are born of is played back by a Simulation Cache, and "
+          "nothing is born of that. Record these too."));
+      return;
+    }
     // The first of them prepares them all.
     if (!firstLeader())
       stopFollowing(PhDiagnostic::warning(
@@ -350,6 +359,37 @@ void PhParticleComponent3d::lateUpdateContent() {
   makeShown();
   for (auto *each : born)
     each->followed();
+}
+
+uint32_t PhParticleComponent3d::recordStride() const {
+  return PhParticleRecord::Stride;
+}
+
+PhCachedSimulation3d::Record
+PhParticleComponent3d::takeRecord(const PhMatrix4f &fromWorld) {
+  auto state =
+      std::make_shared<const PhParticleSystem::State>(system().takeState());
+  Record record;
+  record.held = state->particles.size() * sizeof(PhParticleSystem::Particle) +
+                state->trails.size() * sizeof(PhVector3f);
+  record.pack = [state, fromWorld, isLocal = space() == PhParticleSpace::Local](
+                    std::vector<uint8_t> &bytes) {
+    bytes = PhParticleRecord::pack(*state, isLocal ? nullptr : &fromWorld);
+  };
+  return record;
+}
+
+bool PhParticleComponent3d::showRecord(const Replay &replay) {
+  if (!isReplayed())
+    return false;
+  const auto state = PhParticleRecord::unpack(
+      replay.from,
+      space() == PhParticleSpace::Local ? nullptr : &replay.toWorld);
+  if (!state || !showParticles(*state, replay.later))
+    return false;
+  reportFollowed(PhDiagnostic::ok("Played back by the Simulation Cache."));
+  makeShown();
+  return true;
 }
 
 void PhParticleComponent3d::makeShown() {

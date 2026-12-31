@@ -1,0 +1,412 @@
+#include "render/PhSmokeRecord.hpp"
+
+#include "PhEngine.hpp"
+#include "core/PhByteArray.hpp"
+#include "core/PhSideBySide.hpp"
+#include "gpu/PhGpuBuffer.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuComputePipeline.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "math/PhHalf.hpp"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstring>
+#include <mutex>
+#include <utility>
+
+namespace {
+
+constexpr uint32_t kBlock = 8; // cells a side, as volume_unpack.comp.hlsl
+constexpr uint32_t kBlockCells = kBlock * kBlock * kBlock;
+constexpr uint32_t kBlockHead = 5;
+constexpr uint32_t kThreads = 4;
+// Less than that is nothing: a metre of it hides a few thousandths.
+constexpr float kLeast = 5e-4f;
+constexpr uint32_t kVersion = 1;
+// Cells along a side, PhVolumeSolver::MaxCells and the one more of a flow.
+constexpr uint32_t kMostCells = PhVolumeSolver::MaxCells + 1;
+
+// Of a record, in words.
+struct Head {
+  uint32_t version = kVersion;
+  uint32_t smoke[3] = {};
+  uint32_t flow[3] = {}; // cells, of which the texture has one more
+  uint32_t ratio = 1;
+  float flowCell = 0.0f;
+  float up[3] = {};
+  float seconds = 0.0f;
+  uint32_t smokeTable = 0;
+  uint32_t flowTable = 0;
+  uint32_t words = 0; // of all of it
+};
+static_assert(sizeof(Head) == 64);
+constexpr uint32_t kHeadWords = sizeof(Head) / 4;
+
+using Size = std::array<uint32_t, 3>;
+
+Size blocksOf(const Size &cells) {
+  return {(cells[0] + kBlock - 1) / kBlock, (cells[1] + kBlock - 1) / kBlock,
+          (cells[2] + kBlock - 1) / kBlock};
+}
+uint32_t countOf(const Size &size) { return size[0] * size[1] * size[2]; }
+Size grown(const Size &size) { return {size[0] + 1, size[1] + 1, size[2] + 1}; }
+
+// A half that is not a number, or below 0, counts for nothing.
+uint16_t positive(uint16_t half) {
+  return (half & 0x8000u) != 0 || (half & 0x7c00u) == 0x7c00u ? 0 : half;
+}
+
+// By its root: beside what is thick, what is thin still shows, and is as far
+// off as an eye takes for the same.
+uint8_t part(float value, float most) {
+  return most > 0.0f
+             ? static_cast<uint8_t>(std::lround(
+                   std::sqrt(std::clamp(value / most, 0.0f, 1.0f)) * 255.0f))
+             : 0;
+}
+
+// The words of one block; none when there is nothing in it.
+std::vector<uint32_t> packBlock(const std::vector<uint16_t> &halves,
+                                const Size &size, const Size &block,
+                                bool isWarmthAlone) {
+  const Size from = {block[0] * kBlock, block[1] * kBlock, block[2] * kBlock};
+  const Size count = {std::min(kBlock, size[0] - from[0]),
+                      std::min(kBlock, size[1] - from[1]),
+                      std::min(kBlock, size[2] - from[2])};
+  const auto each = [&](const auto &visit) {
+    for (uint32_t z = 0; z < count[2]; ++z)
+      for (uint32_t y = 0; y < count[1]; ++y) {
+        const uint16_t *cell =
+            halves.data() +
+            (((size_t(from[2]) + z) * size[1] + from[1] + y) * size[0] +
+             from[0]) *
+                4;
+        for (uint32_t x = 0; x < count[0]; ++x, cell += 4)
+          visit(x + kBlock * (y + kBlock * z), cell);
+      }
+  };
+  // Positive halves are in order as the whole numbers they are made of.
+  std::array<uint16_t, 4> mostHalf{};
+  each([&](uint32_t, const uint16_t *cell) {
+    for (int i = isWarmthAlone ? 3 : 0; i < 4; ++i)
+      mostHalf[i] = std::max(mostHalf[i], positive(cell[i]));
+  });
+  std::array<float, 4> most{};
+  for (int i = 0; i < 4; ++i)
+    most[i] = phHalfToFloat(mostHalf[i]);
+  if (!(most[3] >= kLeast))
+    return {};
+
+  std::array<std::array<float, 4>, kBlockCells> cells{};
+  std::array<float, 4> sum{};
+  each([&](uint32_t at, const uint16_t *cell) {
+    for (int i = isWarmthAlone ? 3 : 0; i < 4; ++i)
+      sum[i] += cells[at][i] = phHalfToFloat(positive(cell[i]));
+  });
+  // Nearly always it is all of one colour.
+  std::array<float, 3> color{};
+  for (int i = 0; i < 3; ++i)
+    color[i] = sum[i] / sum[3];
+  bool isColored = false;
+  for (const auto &cell : cells)
+    for (int i = 0; i < 3; ++i)
+      isColored = isColored || std::abs(cell[i] - color[i] * cell[3]) >
+                                   std::max(most[i], most[3]) / 200.0f;
+
+  std::vector<uint32_t> words(kBlockHead +
+                              (isColored ? kBlockCells : kBlockCells / 4));
+  words[0] = isColored ? 1 : 0;
+  for (int i = 0; i < 3; ++i)
+    words[1 + i] = std::bit_cast<uint32_t>(isColored ? most[i] : color[i]);
+  words[4] = std::bit_cast<uint32_t>(most[3]);
+  for (uint32_t at = 0; at < kBlockCells; ++at) {
+    if (!isColored) {
+      words[kBlockHead + at / 4] |= uint32_t(part(cells[at][3], most[3]))
+                                    << (at % 4 * 8);
+      continue;
+    }
+    for (int i = 0; i < 4; ++i)
+      words[kBlockHead + at] |= uint32_t(part(cells[at][i], most[i]))
+                                << (i * 8);
+  }
+  return words;
+}
+
+PhGpuDevice *gpuDevice() {
+  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+  return server ? server->device() : nullptr;
+}
+
+std::vector<uint16_t> download(PhGpuDevice &device, PhGpuTexture &texture) {
+  std::vector<uint16_t> halves(size_t(texture.width()) * texture.height() *
+                               texture.depthOrLayers() * 4);
+  auto commands = device.acquireCommandBuffer();
+  if (!commands || !texture.download(*commands, halves.data()))
+    halves.clear();
+  return halves;
+}
+
+// Whether a record is what it says, so that nothing is read past its end.
+std::optional<Head> headOf(std::span<const uint8_t> record) {
+  Head head;
+  if (record.size() < sizeof(Head) || record.size() % 4 != 0)
+    return std::nullopt;
+  std::memcpy(&head, record.data(), sizeof(Head));
+  const uint64_t words = record.size() / 4;
+  if (head.version != kVersion || head.words != words ||
+      !std::isfinite(head.flowCell) || !(head.flowCell > 0.0f) ||
+      head.ratio < 1)
+    return std::nullopt;
+  for (int i = 0; i < 3; ++i)
+    if (head.smoke[i] < 1 || head.smoke[i] > kMostCells || head.flow[i] < 1 ||
+        head.flow[i] >= kMostCells || !std::isfinite(head.up[i]))
+      return std::nullopt;
+  const auto isIn = [&](uint32_t table, const Size &cells) {
+    const uint64_t count = countOf(blocksOf(cells));
+    if (table < kHeadWords || table + count > words)
+      return false;
+    for (uint64_t i = 0; i < count; ++i) {
+      uint32_t at = 0, isColored = 0;
+      std::memcpy(&at, record.data() + (table + i) * 4, 4);
+      if (at == 0)
+        continue;
+      if (uint64_t(at) + kBlockHead > words)
+        return false;
+      std::memcpy(&isColored, record.data() + size_t(at) * 4, 4);
+      if (uint64_t(at) + kBlockHead +
+              (isColored ? kBlockCells : kBlockCells / 4) >
+          words)
+        return false;
+    }
+    return true;
+  };
+  const Size smoke = {head.smoke[0], head.smoke[1], head.smoke[2]};
+  const Size flow = {head.flow[0], head.flow[1], head.flow[2]};
+  if (!isIn(head.smokeTable, smoke) || !isIn(head.flowTable, grown(flow)))
+    return std::nullopt;
+  return head;
+}
+
+} // namespace
+
+std::optional<PhSmokeRecord> PhSmokeRecord::take(const PhVolumeSolver &solver,
+                                                 double seconds) {
+  PhGpuTexture *const smoke = solver.smoke();
+  PhGpuTexture *const flow = solver.flow();
+  PhGpuDevice *const device = gpuDevice();
+  if (!smoke || !flow || !device)
+    return std::nullopt;
+  PhSmokeRecord record;
+  record.grid = solver.grid();
+  record.up = solver.settings().up;
+  record.seconds = static_cast<float>(seconds);
+  record.smoke = download(*device, *smoke);
+  record.flow = download(*device, *flow);
+  if (record.smoke.empty() || record.flow.empty())
+    return std::nullopt;
+  return record;
+}
+
+std::vector<uint8_t> PhSmokeRecord::pack() const {
+  Head head;
+  std::ranges::copy(grid.smoke, head.smoke);
+  std::ranges::copy(grid.flow, head.flow);
+  head.ratio = grid.ratio;
+  head.flowCell = grid.flowCell;
+  for (int i = 0; i < 3; ++i)
+    head.up[i] = up[i];
+  head.seconds = seconds;
+
+  std::vector<uint32_t> words(kHeadWords);
+  const auto add = [&](const std::vector<uint16_t> &halves, const Size &size,
+                       bool isWarmthAlone) {
+    const auto table = static_cast<uint32_t>(words.size());
+    if (halves.size() != size_t(countOf(size)) * 4)
+      return table;
+    const Size blocks = blocksOf(size);
+    std::vector<std::vector<uint32_t>> packed(countOf(blocks));
+    phSideBySide(blocks[2], [&](size_t z) {
+      for (uint32_t y = 0; y < blocks[1]; ++y)
+        for (uint32_t x = 0; x < blocks[0]; ++x)
+          packed[(z * blocks[1] + y) * blocks[0] + x] = packBlock(
+              halves, size, {x, y, static_cast<uint32_t>(z)}, isWarmthAlone);
+    });
+    words.resize(words.size() + packed.size());
+    for (size_t i = 0; i < packed.size(); ++i) {
+      if (packed[i].empty())
+        continue;
+      words[table + i] = static_cast<uint32_t>(words.size());
+      words.insert(words.end(), packed[i].begin(), packed[i].end());
+    }
+    return table;
+  };
+  head.smokeTable = add(smoke, grid.smoke, false);
+  head.flowTable = add(flow, grown(grid.flow), true);
+  head.words = static_cast<uint32_t>(words.size());
+  std::memcpy(words.data(), &head, sizeof(Head));
+  std::vector<uint8_t> bytes(words.size() * 4);
+  std::memcpy(bytes.data(), words.data(), bytes.size());
+  return bytes;
+}
+
+// ── Shown again ──────────────────────────────────────────────────────────────
+
+namespace {
+
+struct UnpackUniform {
+  uint32_t size[3];
+  uint32_t table;
+};
+
+struct PipelineCache {
+  std::mutex mutex;
+  std::unique_ptr<PhGpuComputePipeline> unpack;
+  PhGpuServer *teardownServer = nullptr;
+};
+PipelineCache &pipelineCache() {
+  static PipelineCache cache;
+  return cache;
+}
+
+PhGpuComputePipeline *unpackPipeline(PhGpuDevice &device) {
+  PipelineCache &cache = pipelineCache();
+  const std::lock_guard lock(cache.mutex);
+  if (cache.unpack)
+    return cache.unpack.get();
+  auto &server = PhEngine::instance().getSubsystem<PhGpuServer>();
+  if (cache.teardownServer != &server) {
+    cache.teardownServer = &server;
+    server.addDeviceTeardownHandler([] {
+      PipelineCache &dropped = pipelineCache();
+      const std::lock_guard lock(dropped.mutex);
+      dropped.unpack.reset();
+      dropped.teardownServer = nullptr;
+    });
+  }
+  PhGpuComputePipeline::Desc desc;
+  desc.path = "exe://shader/volume_unpack.comp.spv";
+  desc.readOnlyStorageBuffers = 1;
+  desc.readWriteStorageTextures = 1;
+  desc.uniformBuffers = 1;
+  desc.threadsX = desc.threadsY = desc.threadsZ = kThreads;
+  auto made = device.newComputePipeline();
+  if (!made->create(desc))
+    return nullptr;
+  cache.unpack = std::move(made);
+  return cache.unpack.get();
+}
+
+} // namespace
+
+struct PhRecordedSmoke::Impl {
+  std::unique_ptr<PhGpuTexture> smoke, flow;
+  std::unique_ptr<PhGpuBuffer> buffer;
+  PhVolumeSolver::Grid grid;
+  PhVector3f up{0.0f, 1.0f, 0.0f};
+  float seconds = 0.0f;
+  bool isThere = false;
+
+  static bool ensure(PhGpuDevice &device, std::unique_ptr<PhGpuTexture> &held,
+                     const Size &size) {
+    if (held && held->width() == size[0] && held->height() == size[1] &&
+        held->depthOrLayers() == size[2])
+      return true;
+    auto texture = device.newTexture();
+    texture->setType(PhGpuTextureType::Texture3D);
+    texture->setFormat(PhGpuTextureFormat::RGBA16F);
+    texture->setSize(size[0], size[1], size[2]);
+    texture->setUsage(PhGpuTextureUsage::Sampler |
+                      PhGpuTextureUsage::ComputeStorageWrite);
+    if (!texture->create())
+      return false;
+    held = std::move(texture);
+    return true;
+  }
+
+  bool unpack(PhGpuCommandBuffer &commands, PhGpuComputePipeline &pipeline,
+              PhGpuTexture &into, const Size &size, uint32_t table) const {
+    const PhGpuStorageTextureTarget written[] = {{&into}};
+    if (!commands.beginComputePass(written, {}, true))
+      return false;
+    commands.bindComputePipeline(pipeline);
+    PhGpuBuffer *const read[] = {buffer.get()};
+    commands.bindComputeStorageBuffers(0, read);
+    const UnpackUniform u{{size[0], size[1], size[2]}, table};
+    commands.pushComputeUniformData(
+        0, PhByteArray(reinterpret_cast<const uint8_t *>(&u), sizeof(u)));
+    const auto groups = [](uint32_t count) {
+      return (count + kThreads - 1) / kThreads;
+    };
+    commands.dispatch(groups(size[0]), groups(size[1]), groups(size[2]));
+    commands.endComputePass();
+    return true;
+  }
+};
+
+PhRecordedSmoke::PhRecordedSmoke() : _impl(std::make_unique<Impl>()) {}
+PhRecordedSmoke::~PhRecordedSmoke() = default;
+
+bool PhRecordedSmoke::show(std::span<const uint8_t> record,
+                           PhGpuCommandBuffer *given) {
+  Impl &d = *_impl;
+  d.isThere = false;
+  const auto head = headOf(record);
+  PhGpuDevice *const device = gpuDevice();
+  PhGpuComputePipeline *const pipeline =
+      head && device ? unpackPipeline(*device) : nullptr;
+  if (!pipeline)
+    return false;
+  const Size smoke = {head->smoke[0], head->smoke[1], head->smoke[2]};
+  const Size cells = {head->flow[0], head->flow[1], head->flow[2]};
+  const Size flow = grown(cells);
+  if (!Impl::ensure(*device, d.smoke, smoke) ||
+      !Impl::ensure(*device, d.flow, flow))
+    return false;
+  if (!d.buffer || d.buffer->size() < record.size()) {
+    auto buffer = device->newBuffer();
+    buffer->setType(PhGpuBufferType::Storage);
+    // The last one may still be read.
+    buffer->setUsage(PhGpuBufferUsage::Stream);
+    buffer->setSize(std::bit_ceil(static_cast<uint32_t>(record.size())));
+    if (!buffer->create())
+      return false;
+    d.buffer = std::move(buffer);
+  }
+  if (!d.buffer->update(PhByteArray(record.data(), record.size())))
+    return false;
+  std::unique_ptr<PhGpuCommandBuffer> own;
+  if (!given)
+    own = device->acquireCommandBuffer();
+  PhGpuCommandBuffer *const commands = given ? given : own.get();
+  if (!commands ||
+      !d.unpack(*commands, *pipeline, *d.smoke, smoke, head->smokeTable) ||
+      !d.unpack(*commands, *pipeline, *d.flow, flow, head->flowTable) ||
+      (own && !own->submit(false)))
+    return false;
+  d.grid.smoke = smoke;
+  d.grid.flow = cells;
+  d.grid.ratio = head->ratio;
+  d.grid.flowCell = head->flowCell;
+  d.up = {head->up[0], head->up[1], head->up[2]};
+  d.seconds = head->seconds;
+  d.isThere = true;
+  return true;
+}
+
+PhGpuTexture *PhRecordedSmoke::smoke() const {
+  return _impl->isThere ? _impl->smoke.get() : nullptr;
+}
+PhGpuTexture *PhRecordedSmoke::flow() const {
+  return _impl->isThere ? _impl->flow.get() : nullptr;
+}
+const PhVolumeSolver::Grid &PhRecordedSmoke::grid() const {
+  return _impl->grid;
+}
+const PhVector3f &PhRecordedSmoke::up() const { return _impl->up; }
+float PhRecordedSmoke::seconds() const { return _impl->seconds; }
+void PhRecordedSmoke::release() { _impl = std::make_unique<Impl>(); }

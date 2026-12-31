@@ -4,6 +4,7 @@
 #include "physics/PhPhysicsTypes.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhMeshCopySettings.hpp"
+#include "scene/3d/PhCachedSimulation3d.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 
 #include <memory>
@@ -44,7 +45,8 @@ enum class PhCopyBodyHold {
 //
 // The bodies are no nodes: they are described to the scene's physics world, and
 // come back from it, under ids of this component's own.
-class PH_API PhCopyBodiesComponent3d : public PhComponent3d {
+class PH_API PhCopyBodiesComponent3d : public PhComponent3d,
+                                       public PhCachedSimulation3d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -130,6 +132,15 @@ public:
   // How the copies are to be drawn, in the world; null for where they stand.
   // Another list whenever they moved.
   std::shared_ptr<const std::vector<PhMeshCopy>> drawn() const;
+
+  // ── PhCachedSimulation3d ──────────────────────────────────────────────────
+  std::string_view recordKind() const override { return "Copies"; }
+  uint32_t recordStride() const override;
+  bool isSimulated() const override;
+  Record takeRecord(const PhMatrix4f &fromWorld) override;
+  // Replayed each is a body by itself, which pushes others about.
+  void setReplayed(bool replayed) override;
+  bool showRecord(const Replay &replay) override;
 
 protected:
   void onUpdate(double deltaTime) override;

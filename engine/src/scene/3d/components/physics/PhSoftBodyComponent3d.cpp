@@ -65,10 +65,6 @@ PhTransformf poseOf(const PhNode3d &node) {
   return {world.position(), world.rotation()};
 }
 
-PhVector3f through(const PhTransformf &pose, const PhVector3f &at) {
-  return PhVector3f(pose.position() + pose.rotation() * at);
-}
-
 } // namespace
 
 struct PhSoftBodyComponent3d::Impl {
@@ -396,7 +392,7 @@ PhDiagnostic PhSoftBodyComponent3d::status() const {
 
 uint64_t PhSoftBodyComponent3d::described() {
   Impl &d = *_impl;
-  if (!d.make(*this))
+  if (isReplayed() || !d.make(*this))
     return 0;
   d.findHeld(*node(), d.holder(*node()));
   PhHash::Stream stream;
@@ -406,7 +402,7 @@ uint64_t PhSoftBodyComponent3d::described() {
 
 std::optional<PhPhysicsDeformableDesc> PhSoftBodyComponent3d::describe() {
   Impl &d = *_impl;
-  if (!d.soft || !node())
+  if (isReplayed() || !d.soft || !node())
     return std::nullopt;
   const Stuff stuff = stuffOf(d.kind);
   PhPhysicsDeformableDesc shape;
@@ -527,6 +523,10 @@ void PhSoftBodyComponent3d::onUpdate(double deltaTime) {
   Impl &d = *_impl;
   if (!d.make(*this))
     return;
+  if (isReplayed()) {
+    d.status.ok("Played back by the Simulation Cache.");
+    return;
+  }
   d.alone += deltaTime;
   const size_t points = d.soft->points().size(), held = d.pins.size();
   if (d.alone > kNoPhysicsSeconds)
@@ -544,6 +544,8 @@ void PhSoftBodyComponent3d::onUpdate(double deltaTime) {
   else
     d.status.ok(std::format("{} points, {} of them held.", points, held));
 }
+
+bool PhSoftBodyComponent3d::makeShape() { return _impl->make(*this); }
 
 void PhSoftBodyComponent3d::onStop() {
   _impl->clear();

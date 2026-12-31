@@ -7,10 +7,12 @@
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhAirGrid.hpp"
+#include "render/PhSmokeRecord.hpp"
 #include "render/PhSmokeShadows.hpp"
 #include "render/PhVolumeDraw.hpp"
 #include "render/PhVolumeFlow.hpp"
 #include "render/PhVolumePlayback.hpp"
+#include "scene/3d/PhCachedSimulation3d.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 
 #include <cstdint>
@@ -30,7 +32,8 @@ class PhVolumeMaterialResource;
 // whole with its node, whose scale stretches it. Of others that let light
 // through it is before or behind all at once, by the tree's order.
 class PH_API PhVolumeFieldComponent3d : public PhComponent3d,
-                                        public PhTransportProvider {
+                                        public PhTransportProvider,
+                                        public PhCachedSimulation3d {
 public:
   using Settings = PhVolumeSolver::Settings;
 
@@ -90,6 +93,14 @@ public:
   // only while someone asks, so the first time there is none.
   const std::shared_ptr<const PhAirGrid> &airRead() const;
 
+  // ── PhCachedSimulation3d ──────────────────────────────────────────────────
+  std::string_view recordKind() const override { return "Smoke"; }
+  bool isRecordedFromGpu() const override { return true; }
+  Record takeRecord(const PhMatrix4f &fromWorld) override;
+  // Replayed there is no air: nothing goes along with it.
+  void setReplayed(bool replayed) override;
+  bool showRecord(const Replay &replay) override;
+
   // What gets in the way of the scene's lights: nothing while it is stopped or
   // casts no shadows.
   std::optional<PhSmokeCaster> shadowCaster() const;
@@ -146,6 +157,12 @@ private:
   PhVolumePlayback _playback;
   PhAirReader _air;
   mutable int _airAsked = 0; // for so many pictures more
+  double _preparedAt = 0.0;  // position() as of the smoke there is
+  bool _isReplayed = false;
+  PhRecordedSmoke _recorded;
+  // Whichever is shown, null for neither, and the box and the air it is in.
+  PhGpuTexture *shownSmoke() const;
+  const PhVolumeSolver::Grid &shownGrid() const;
   PhVolumeLight _light;
   std::optional<double> _lastMoment; // PhScene::contentTime
   PhStatus _status;

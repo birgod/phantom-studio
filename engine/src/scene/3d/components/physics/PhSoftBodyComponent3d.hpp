@@ -113,4 +113,5 @@ protected:
   void onStop() override;
   void onUnload() override;
   void onEnabledChanged(bool enabled) override;
+  bool makeShape() override;
 };

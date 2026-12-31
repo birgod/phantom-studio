@@ -641,13 +641,15 @@ PhPhysicsDeformableDesc PhDeformableComponent3d::buildPhysicsDesc() const {
 
 uint64_t PhDeformableComponent3d::described() {
   PhHash::Stream stream;
-  stream << propertyRevision();
+  stream << propertyRevision() << isReplayed();
   if (const PhNode3d *owner = node())
     stream << owner->worldMatrix();
   return stream.value();
 }
 
 std::optional<PhPhysicsDeformableDesc> PhDeformableComponent3d::describe() {
+  if (isReplayed())
+    return std::nullopt;
   return buildPhysicsDesc();
 }
 

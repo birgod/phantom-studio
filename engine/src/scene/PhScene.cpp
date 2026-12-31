@@ -19,6 +19,8 @@
 #include "scene/PhTreePasses.hpp"
 #include "settings/PhSettingsServer.hpp"
 
+#include <set>
+
 namespace {
 // Whether it was made for a use of a prefab, and is saved nowhere: one that is
 // being edited is as it was set by hand.
@@ -44,6 +46,7 @@ struct PhScene::Impl {
   uint32_t renderWidth = 1920;
   uint32_t renderHeight = 1080;
   double contentTime = 0.0;
+  std::set<const void *> wholeSteps; // who asks for them
   PhTreeChanges treeChanges;
   PhTreeChanges stateChanges;
   PhTreePasses treePasses;
@@ -200,6 +203,15 @@ bool PhScene::advanceContent(double seconds) {
   updateContent();
   return true;
 }
+
+void PhScene::setTakesWholeSteps(const void *who, bool whole) {
+  if (whole)
+    _impl->wholeSteps.insert(who);
+  else
+    _impl->wholeSteps.erase(who);
+}
+
+bool PhScene::takesWholeSteps() const { return !_impl->wholeSteps.empty(); }
 
 double PhScene::contentTime() const { return _impl->contentTime; }
 

@@ -130,6 +130,12 @@ public:
   virtual bool settleLinks(bool ifOthersChanged = false);
   // What those of other scenes are to be set to, on their threads.
   virtual std::vector<PhLinkEdit> takeLinkEdits();
+  // While anyone asks for it, each step of a scene that plays is as long as one
+  // of its rate, and all of it is worked out before it is shown, however long
+  // that takes: the scene is slower rather than anything left out of it. For
+  // writing down what it does.
+  void setTakesWholeSteps(const void *who, bool whole);
+  bool takesWholeSteps() const;
   // The moment this step shows, for what moves by itself. ⚠️ Not the wall
   // clock: a step is drawn several times, for its views and its outputs, and
   // each must show the same moment. 0 in a scene nothing steps (a thumbnail).

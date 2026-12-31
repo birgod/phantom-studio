@@ -49,7 +49,7 @@ constexpr uint32_t kTableFloats = 8;
 constexpr uint32_t kThreads = 64;
 // Kept of the way each particle came: enough to bend smoothly, and each costs
 // two vertices of every particle's.
-constexpr uint32_t kTrailPoints = 16;
+constexpr uint32_t kTrailPoints = PhParticleSystem::TrailPoints;
 constexpr uint32_t kTrailPointBytes = 12;
 // Of a ribbon from each particle to the next: kSteps in the shader.
 constexpr uint32_t kRibbonSteps = 8;
@@ -1931,6 +1931,87 @@ std::vector<PhParticleSystem::Particle> PhParticleSystem::read() const {
       alive.push_back(particle);
   }
   return alive;
+}
+
+PhParticleSystem::State PhParticleSystem::takeState() const {
+  const Impl &d = *_impl;
+  State state;
+  state.capacity = d.capacity;
+  state.first = d.drawnSlot;
+  state.count = d.drawnCount;
+  state.seed = d.seed;
+  state.steps = d.planned - d.pending.size();
+  state.stepSeconds = d.stepSeconds;
+  state.since = d.sinceDrawn();
+  std::vector<uint8_t> bytes;
+  if (d.drawnCount == 0 || !d.particles || !d.particles->read(bytes)) {
+    state.count = 0;
+    return state;
+  }
+  // In one piece, or round the end and on from the beginning.
+  const size_t used =
+      std::min<size_t>(d.capacity, size_t(state.first) + size_t(state.count));
+  state.particles.resize(used);
+  std::memcpy(state.particles.data(), bytes.data(), used * sizeof(Particle));
+  const auto isIn = [&](size_t slot) {
+    return (slot + d.capacity - state.first) % d.capacity < state.count;
+  };
+  for (size_t slot = 0; slot < used; ++slot)
+    if (Particle &one = state.particles[slot];
+        !isIn(slot) || !(one.age < one.life))
+      one = {};
+  if (d.trailPoints() == 0 || !d.trails || !d.trails->read(bytes))
+    return state;
+  state.trails.resize(used * kTrailPoints);
+  static_assert(sizeof(PhVector3f) == kTrailPointBytes);
+  std::memcpy(state.trails.data(), bytes.data(),
+              state.trails.size() * kTrailPointBytes);
+  // What is left of others there is nothing to anyone.
+  for (size_t slot = 0; slot < used; ++slot)
+    if (!(state.particles[slot].life > 0.0f))
+      std::fill_n(state.trails.begin() + std::ptrdiff_t(slot * kTrailPoints),
+                  kTrailPoints, PhVector3f(0.0f, 0.0f, 0.0f));
+  return state;
+}
+
+bool PhParticleSystem::showState(const State &state, float later) {
+  Impl &d = *_impl;
+  clear();
+  PhGpuDevice *const device = gpuDevice();
+  if (state.count == 0)
+    return true;
+  const size_t used = state.particles.size();
+  if (!device || state.capacity == 0 ||
+      state.capacity > uint32_t(PhParticleSettings::MaxParticles) ||
+      state.first >= state.capacity || state.count > state.capacity ||
+      used > state.capacity || used == 0 || !(state.stepSeconds > 0.0))
+    return false;
+  d.capacity = state.capacity;
+  d.seed = state.seed;
+  d.planned = state.steps;
+  d.stepSeconds = state.stepSeconds;
+  d.sinceStep = state.since + later;
+  if (!d.ensureGpu(*device) ||
+      !d.particles->update(
+          PhByteArray(reinterpret_cast<const uint8_t *>(state.particles.data()),
+                      used * sizeof(Particle))))
+    return false;
+  if (d.trailPoints() > 0) {
+    // Without any written down, each is where its particle is, and none shows.
+    std::vector<PhVector3f> still;
+    if (state.trails.size() != used * kTrailPoints)
+      for (const Particle &one : state.particles)
+        still.insert(still.end(), kTrailPoints,
+                     {one.position[0], one.position[1], one.position[2]});
+    const auto &trails = still.empty() ? state.trails : still;
+    if (!d.trails->update(
+            PhByteArray(reinterpret_cast<const uint8_t *>(trails.data()),
+                        trails.size() * kTrailPointBytes)))
+      return false;
+  }
+  d.drawnSlot = state.first;
+  d.drawnCount = state.count;
+  return true;
 }
 
 void PhParticleSystem::release() {

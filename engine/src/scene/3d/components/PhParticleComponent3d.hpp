@@ -5,6 +5,7 @@
 #include "render/PhMeshMotion.hpp"
 #include "render/PhMeshSurfaceTable.hpp"
 #include "render/PhParticleShadows.hpp"
+#include "scene/3d/PhCachedSimulation3d.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/PhParticleHost.hpp"
 
@@ -24,7 +25,8 @@ class PhSurfaceMaterial3dResource;
 // any other surface; so is the one surface round a liquid
 // (PhParticleSettings::liquidSurface).
 class PH_API PhParticleComponent3d
-    : public PhParticleHost<PhComponent3d, PhNode3d> {
+    : public PhParticleHost<PhComponent3d, PhNode3d>,
+      public PhCachedSimulation3d {
 public:
   PhParticleComponent3d();
   ~PhParticleComponent3d() override;
@@ -56,6 +58,14 @@ public:
   // For copies of meshes to stand on them (PhParticleSystem::placements), as
   // they were last brought up to the moment. Null while they are not shown.
   const PhParticleSystem *placed();
+
+  // ── PhCachedSimulation3d ──────────────────────────────────────────────────
+  std::string_view recordKind() const override { return "Particles"; }
+  uint32_t recordStride() const override;
+  bool isRecordedFromGpu() const override { return true; }
+  Record takeRecord(const PhMatrix4f &fromWorld) override;
+  void setReplayed(bool replayed) override { setReplayedParticles(replayed); }
+  bool showRecord(const Replay &replay) override;
 
   bool hasLiveContent() const override;
   bool drawsInPass(PhRender3dPass pass) const override;

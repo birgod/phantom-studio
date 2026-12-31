@@ -3,6 +3,7 @@
 #include "math/PhVector.hpp"
 #include "physics/PhPhysicsTypes.hpp"
 #include "reflection/PhApi.hpp"
+#include "scene/3d/PhCachedSimulation3d.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -13,14 +14,13 @@ class PhMesh3dResource;
 
 // A component whose mesh bends as physics has it: described to the scene's
 // physics world as points, and drawn as they come back from it.
-class PH_API PhSimulatedShape3d {
+class PH_API PhSimulatedShape3d : public PhCachedSimulation3d {
 public:
-  virtual ~PhSimulatedShape3d() = default;
-
   // Another number each time describe() has something else to say. Asked before
   // each step, and before the others: it is made ready by this.
   virtual uint64_t described() = 0;
-  // As the physics world is to have it; nothing while there is none of it.
+  // As the physics world is to have it; nothing while there is none of it, or
+  // a recording says where its points are.
   virtual std::optional<PhPhysicsDeformableDesc> describe() = 0;
   // What its points are pinned to where that is no Rigid Body of the scene: a
   // body that collides with nothing and goes where it is put.
@@ -38,4 +38,19 @@ public:
   // As it is now: what the node's mesh component draws in place of its own
   // (PhMeshComponent3d::drawnMesh); null for that one.
   virtual PhMesh3dResource *deformedMesh() const = 0;
+
+  // ── PhCachedSimulation3d ──────────────────────────────────────────────────
+  std::string_view recordKind() const override { return "Points"; }
+  uint32_t recordStride() const override { return 3; }
+  Record takeRecord(const PhMatrix4f &fromWorld) override;
+  void setReplayed(bool replayed) override { _isReplayed = replayed; }
+  bool showRecord(const Replay &replay) override;
+
+protected:
+  bool isReplayed() const { return _isReplayed; }
+  // Has the points ready, where they are made of something. False without.
+  virtual bool makeShape() { return true; }
+
+private:
+  bool _isReplayed = false;
 };

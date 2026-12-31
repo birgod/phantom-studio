@@ -193,6 +193,12 @@ struct PhCopyBodiesComponent3d::Impl {
   bool isSimulated = false;
   float share = 1.0f;
 
+  // Where a recording has them, in the world; put there again whenever they are
+  // made anew.
+  bool isReplayed = false;
+  std::vector<PhRecordedPlaces::Pose> replayed;
+  void putReplayed();
+
   // What was last told of their shapes, which stays while they do.
   bool areAsTold = false;
   std::vector<Part> parts;
@@ -766,8 +772,10 @@ void PhCopyBodiesComponent3d::onUpdate(double deltaTime) {
   }
 
   const auto *rigid = node()->getEnabledComponent<PhRigidBodyComponent3d>();
-  const PhPhysicsBodyMotion motion =
-      rigid ? rigid->motionType() : PhPhysicsBodyMotion::Dynamic;
+  const PhPhysicsBodyMotion motion = d.isReplayed
+                                         ? PhPhysicsBodyMotion::Kinematic
+                                     : rigid ? rigid->motionType()
+                                             : PhPhysicsBodyMotion::Dynamic;
   const bool isDynamic = motion == PhPhysicsBodyMotion::Dynamic;
   const bool isOther = std::exchange(d.motion, motion) != motion;
   if (isOther && d.isGlued)
@@ -849,6 +857,7 @@ void PhCopyBodiesComponent3d::onUpdate(double deltaTime) {
     if (isDynamic && d.strength > 0.0f && !d.isGlued && isNew && d.count > 0)
       d.glue(*this);
     d.drawn.reset();
+    d.putReplayed();
   }
 
   d.alone = d.isSimulated ? 0.0 : d.alone + deltaTime;
@@ -858,6 +867,9 @@ void PhCopyBodiesComponent3d::onUpdate(double deltaTime) {
   else if (isDynamic && d.count > 0 && d.alone > kNoPhysicsSeconds)
     d.status.warning("Nothing moves them: the scene needs a Physics World, "
                      "and a physics plugin to work it out.");
+  else if (d.isReplayed)
+    d.status.ok(
+        std::format("{} played back by the Simulation Cache.", d.count));
   else if (d.isGlued)
     d.status.ok(std::format("{} pieces, which hang together as {}.", d.count,
                             d.lumps.size()));
@@ -1139,6 +1151,73 @@ PhCopyBodiesComponent3d::drawn() const {
   }
   d.drawn = std::move(drawn);
   return d.drawn;
+}
+
+// ── Written down and shown again ─────────────────────────────────────────────
+
+uint32_t PhCopyBodiesComponent3d::recordStride() const {
+  return PhRecordedPlaces::PoseStride;
+}
+
+bool PhCopyBodiesComponent3d::isSimulated() const {
+  const auto *rigid =
+      node() ? node()->getEnabledComponent<PhRigidBodyComponent3d>() : nullptr;
+  return node() &&
+         (!rigid || rigid->motionType() == PhPhysicsBodyMotion::Dynamic);
+}
+
+PhCachedSimulation3d::Record
+PhCopyBodiesComponent3d::takeRecord(const PhMatrix4f &fromWorld) {
+  const Impl &d = *_impl;
+  std::vector<int32_t> numbers;
+  numbers.reserve(d.bodies.size() * PhRecordedPlaces::PoseStride);
+  for (const Body &body : d.bodies) {
+    PhRecordedPlaces::Pose pose;
+    pose.isThere = body.isThere();
+    // As it is shown.
+    pose.position = PhVector3f(
+        Eigen::Vector3f(body.before.position +
+                        (body.now.position - body.before.position) * d.share));
+    pose.rotation = PhQuaternionf(Eigen::Quaternionf(
+        body.before.rotation.slerp(d.share, body.now.rotation)));
+    PhRecordedPlaces::addPose(numbers, pose.in(fromWorld));
+  }
+  return {PhRecordedPlaces::bytesOf(numbers), {}, 0};
+}
+
+void PhCopyBodiesComponent3d::setReplayed(bool replayed) {
+  if (_impl->isReplayed == replayed)
+    return;
+  _impl->clear();
+  _impl->isReplayed = replayed;
+  _impl->replayed.clear();
+}
+
+bool PhCopyBodiesComponent3d::showRecord(const Replay &replay) {
+  Impl &d = *_impl;
+  if (!d.isReplayed || replay.from.empty())
+    return false;
+  constexpr size_t kPose = PhRecordedPlaces::PoseStride * sizeof(int32_t);
+  d.replayed.resize(replay.from.size() / kPose);
+  for (size_t i = 0; i < d.replayed.size(); ++i)
+    d.replayed[i] = PhRecordedPlaces::poseAt(replay, i);
+  d.putReplayed();
+  // Until there are bodies there is nothing to compare.
+  return d.bodies.empty() || d.bodies.size() == d.replayed.size();
+}
+
+void PhCopyBodiesComponent3d::Impl::putReplayed() {
+  if (!isReplayed || replayed.empty() || bodies.empty())
+    return;
+  for (size_t i = 0; i < std::min(bodies.size(), replayed.size()); ++i) {
+    if (!replayed[i].isThere)
+      continue;
+    bodies[i].now = {replayed[i].position.toEigen(),
+                     replayed[i].rotation.toEigen()};
+    bodies[i].before = bodies[i].now;
+  }
+  isSimulated = true;
+  drawn.reset();
 }
 
 void PhCopyBodiesComponent3d::onStop() {

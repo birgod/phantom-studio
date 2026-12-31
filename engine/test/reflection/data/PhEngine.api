@@ -7572,6 +7572,26 @@ type Scene3d.SimulatedImuComponent3d : Component3d
   property sampleCount: int [readonly] [transient]
   property sensor: string
   property status: Diagnostic [readonly] [transient]
+type Scene3d.SimulationCacheComponent3d : Component3d
+  constructor()
+  method pause() -> void
+  method play() -> void
+  method seek(arg0: double) -> void
+  method stop() -> void
+  property duration: double [s] [readonly] [transient]
+  property frameRate: float [fps]
+  property isPlayer: bool [readonly] [transient]
+  property isRecorder: bool [readonly] [transient]
+  property keepsPace: bool
+  property length: float [s]
+  property loop: bool
+  property mode: SimulationCacheMode
+  property path: string
+  property playOnStart: bool
+  property playing: bool [transient]
+  property position: double [s] [transient]
+  property rate: double
+  property status: Diagnostic [readonly] [transient]
 type Scene3d.SkinComponent3d : Component3d
   constructor()
   property gpu: bool
@@ -9259,6 +9279,7 @@ enum SignalSpatialOutput: Speakers=0 Headphones=1
 enum SignalSpreadPattern: Same=0 Steps=1 Even=2 Random=3 Harmonics=4
 enum SignalStepOrder: Forward=0 Backward=1 Random=2 Shuffle=3
 enum SignalWaveform: Sine=0 Triangle=1 Sawtooth=2 Square=3
+enum SimulationCacheMode: Live=0 Record=1 PlayBack=2
 enum SkinMethod: Linear=0 DualQuaternion=1
 enum SoftBodyHold: Nothing=0 Top=1 Area=2 Picture=3
 enum SoftBodyKind: Cloth=0 Silk=1 Leather=2 Rubber=3 Cushion=4 Jelly=5 Rope=6

@@ -146,7 +146,8 @@ void PhVolumeFieldComponent3d::onStop() {
 
 void PhVolumeFieldComponent3d::onUpdate(double deltaTime) {
   PhComponent3d::onUpdate(deltaTime);
-  _playback.advance(deltaTime);
+  if (!_isReplayed)
+    _playback.advance(deltaTime);
 }
 
 // No time passes for it while it is not shown.
@@ -191,6 +192,10 @@ std::vector<PhVolumeSolver::Source> PhVolumeFieldComponent3d::sources() const {
 
 void PhVolumeFieldComponent3d::lateUpdateContent() {
   PhComponent3d::lateUpdateContent();
+  if (_isReplayed) {
+    _status.ok("Played back by the Simulation Cache.");
+    return;
+  }
   Settings settings = _settings;
   if (node()) {
     // The world's up in the box, however that is turned.
@@ -213,6 +218,7 @@ void PhVolumeFieldComponent3d::lateUpdateContent() {
     around.colliders = phCollidersNear(*node(), _collisionMask, world);
   }
   _playback.prepare(settings, std::move(around));
+  _preparedAt = position();
   if (_airAsked > 0) {
     --_airAsked;
     _air.read(air(), PhShowClock::isDriven());
@@ -243,8 +249,47 @@ PhDiagnostic PhVolumeFieldComponent3d::diagnostic(size_t sources) const {
   return playing;
 }
 
-PhVolumeFlow PhVolumeFieldComponent3d::air() const {
+PhGpuTexture *PhVolumeFieldComponent3d::shownSmoke() const {
+  return _isReplayed ? _recorded.smoke() : _playback.smoke();
+}
+
+const PhVolumeSolver::Grid &PhVolumeFieldComponent3d::shownGrid() const {
+  return _isReplayed ? _recorded.grid() : solver().grid();
+}
+
+PhCachedSimulation3d::Record
+PhVolumeFieldComponent3d::takeRecord(const PhMatrix4f &) {
+  Record record;
   if (!_playback.smoke())
+    return record;
+  auto taken = PhSmokeRecord::take(solver(), _preparedAt);
+  if (!taken)
+    return record;
+  record.held = taken->bytes();
+  record.pack = [smoke =
+                     std::make_shared<const PhSmokeRecord>(std::move(*taken))](
+                    std::vector<uint8_t> &bytes) { bytes = smoke->pack(); };
+  return record;
+}
+
+void PhVolumeFieldComponent3d::setReplayed(bool replayed) {
+  if (_isReplayed == replayed)
+    return;
+  _isReplayed = replayed;
+  _recorded.release();
+  // What was worked out is of no use meanwhile, and large.
+  _playback.release();
+  _light.release();
+}
+
+bool PhVolumeFieldComponent3d::showRecord(const Replay &replay) {
+  if (!_isReplayed)
+    return false;
+  return (!replay.isOther && _recorded.smoke()) || _recorded.show(replay.from);
+}
+
+PhVolumeFlow PhVolumeFieldComponent3d::air() const {
+  if (_isReplayed || !_playback.smoke())
     return {};
   const auto &grid = solver().grid();
   return {solver().flow(), grid.flow, grid.flowCell};
@@ -262,7 +307,7 @@ bool PhVolumeFieldComponent3d::drawsInPass(PhRender3dPass pass) const {
 }
 
 bool PhVolumeFieldComponent3d::readsSceneDepth() const {
-  return _playback.smoke() != nullptr;
+  return shownSmoke() != nullptr;
 }
 
 PhVolumeDraw
@@ -278,7 +323,7 @@ PhVolumeFieldComponent3d::drawIn(const PhRender3dContext &context) const {
 }
 
 PhVolumeDraw PhVolumeFieldComponent3d::drawnBox() const {
-  const auto &grid = solver().grid();
+  const auto &grid = shownGrid();
   PhVolumeDraw draw;
   draw.world = node()->worldMatrix();
   draw.size = grid.size();
@@ -289,35 +334,37 @@ PhVolumeDraw PhVolumeFieldComponent3d::drawnBox() const {
   for (float PhColor::*part : {&PhColor::r, &PhColor::g, &PhColor::b})
     draw.look.tint.*part *= _tint.*part;
   draw.edgeSoftness = _edgeSoftness;
-  draw.drift = PhVector3f(solver().settings().up.toEigen() *
-                          float(position() * draw.look.detailSpeed));
-  draw.flow = solver().flow();
+  const PhVector3f &up = _isReplayed ? _recorded.up() : solver().settings().up;
+  const double seconds = _isReplayed ? _recorded.seconds() : position();
+  draw.drift =
+      PhVector3f(up.toEigen() * float(seconds * draw.look.detailSpeed));
+  draw.flow = _isReplayed ? _recorded.flow() : solver().flow();
   draw.flowCells = grid.flow;
   draw.steps = _steps;
   return draw;
 }
 
 std::optional<PhSmokeCaster> PhVolumeFieldComponent3d::shadowCaster() const {
-  PhGpuTexture *const smoke = _playback.smoke();
+  PhGpuTexture *const smoke = shownSmoke();
   if (!_castShadows || !smoke || !node())
     return std::nullopt;
   return PhSmokeCaster{drawnBox(), smoke, node()->shownLayers()};
 }
 
 void PhVolumeFieldComponent3d::prepareView3d(const PhRender3dContext &context) {
-  if (PhGpuTexture *const smoke = _playback.smoke(); smoke && node())
+  if (PhGpuTexture *const smoke = shownSmoke(); smoke && node())
     _light.prepare(context.commandBuffer, *smoke, drawIn(context));
 }
 
 void PhVolumeFieldComponent3d::render3d(const PhRender3dContext &context) {
-  if (PhGpuTexture *const smoke = _playback.smoke(); smoke && node())
+  if (PhGpuTexture *const smoke = shownSmoke(); smoke && node())
     phDrawVolume(context.commandBuffer, *smoke, _light.texture(),
                  drawIn(context));
 }
 
 void PhVolumeFieldComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
-  PhGpuTexture *const smoke = _playback.smoke();
+  PhGpuTexture *const smoke = shownSmoke();
   if (!context.mark || !smoke || !node())
     return;
   PhVolumeDraw draw = drawnBox();

@@ -2,6 +2,9 @@
 
 #include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhPhysicsWriter3d.hpp"
+#include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
@@ -83,6 +86,40 @@ void PhRigidBodyComponent3d::onPropertyChanged(std::string_view property,
 PhPhysicsBodyMotion PhRigidBodyComponent3d::effectiveMotionType() const {
   return _impl->posedFromOutside ? PhPhysicsBodyMotion::Kinematic
                                  : _impl->motionType;
+}
+
+uint32_t PhRigidBodyComponent3d::recordStride() const {
+  return PhRecordedPlaces::PoseStride;
+}
+
+bool PhRigidBodyComponent3d::isSimulated() const {
+  return effectiveMotionType() == PhPhysicsBodyMotion::Dynamic && node() &&
+         !node()->getEnabledComponent<PhCopyBodiesComponent3d>();
+}
+
+PhCachedSimulation3d::Record
+PhRigidBodyComponent3d::takeRecord(const PhMatrix4f &fromWorld) {
+  if (!node())
+    return {};
+  const PhTransformf world(node()->worldMatrix());
+  std::vector<int32_t> numbers;
+  PhRecordedPlaces::addPose(
+      numbers,
+      PhRecordedPlaces::Pose{world.position(), world.rotation(), true}.in(
+          fromWorld));
+  return {PhRecordedPlaces::bytesOf(numbers), {}, 0};
+}
+
+void PhRigidBodyComponent3d::setReplayed(bool replayed) {
+  setPosedFromOutside(replayed);
+}
+
+bool PhRigidBodyComponent3d::showRecord(const Replay &replay) {
+  const PhRecordedPlaces::Pose pose = PhRecordedPlaces::poseAt(replay, 0);
+  if (!pose.isThere || !node())
+    return false;
+  PhPhysicsWriter3d::place(*node(), PhTransformf(pose.position, pose.rotation));
+  return true;
 }
 
 float PhRigidBodyComponent3d::mass() const { return _impl->mass; }

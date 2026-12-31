@@ -1463,6 +1463,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // Every frame of a driven show is one step, solved within it: no picture of
   // it may depend on how long anything took.
   const bool driven = PhShowClock::isDriven();
+  // So is one of a scene that is written down, but by its own clock.
+  bool whole = driven;
   _impl->publishTargetRatio();
   std::vector<PhEventEnvelope> events;
   {
@@ -1537,6 +1539,9 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     if (!driven) {
       frameTime = _impl->show.step(frameTime);
       _impl->show.follow(*_impl->scene);
+      whole = _impl->scene->takesWholeSteps();
+      if (whole && rate > 0.0f)
+        frameTime = 1.0 / rate;
     }
     // Drive the physics once per rendered frame, sized to the frame's actual
     // elapsed wall time (not the target rate): a scene that renders at its
@@ -1550,14 +1555,14 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // it even as fixedDt grows to keep pace. The first tick has no measured
     // interval yet and takes a nominal step.
     const double fixedDt = frameTime > 0.0 ? frameTime : 1.0 / 60.0;
-    tickSimulation(fixedDt, /*async=*/!driven);
+    tickSimulation(fixedDt, /*async=*/!whole);
 
     // Render the dynamic bodies at the interpolated pose between their last two
     // physics results. The blend advances with wall time over the measured
     // solve interval (not the fixed timestep), so an async solve that spans
     // several frames animates smoothly instead of holding then jumping.
     if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get());
-        scene3d && !driven && !_impl->physicsWorlds.empty()) {
+        scene3d && !whole && !_impl->physicsWorlds.empty()) {
       const uint64_t now = SDL_GetPerformanceCounter();
       const double frequency =
           static_cast<double>(SDL_GetPerformanceFrequency());

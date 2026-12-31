@@ -331,6 +331,29 @@ public:
   // diagnosis.
   std::vector<Particle> read() const;
 
+  // All that is drawn of one moment, to be written down and shown again without
+  // working it out.
+  struct State {
+    uint32_t capacity = 0;
+    uint32_t first = 0; // slot: what the oldest is in
+    uint32_t count = 0; // slots(), of which some may have died
+    uint32_t seed = 0;
+    uint64_t steps = 0;       // since it began
+    double stepSeconds = 0.0; // how long each was
+    float since = 0.0f;       // seconds since the last
+    // By slot, up to the last that is in use.
+    std::vector<Particle> particles;
+    // TrailPoints for each of those, or none.
+    std::vector<PhVector3f> trails;
+  };
+  static constexpr uint32_t TrailPoints = 16;
+  // ⚠️ Waits for the GPU, as read().
+  State takeState() const;
+  // Shows that in place of what there is, `later` seconds after it was: they go
+  // on the way they went. Of the settings and the graph it takes how they look.
+  // The next moveTo() begins again. Outside any render pass.
+  bool showState(const State &state, float later = 0.0f);
+
   void release();
 
 private:
