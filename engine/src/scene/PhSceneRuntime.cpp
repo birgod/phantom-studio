@@ -891,12 +891,13 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     auto &state = _impl->physicsWorlds[world->id()];
     // No solve is under way that reads the last one.
     const std::shared_ptr<PhPhysicsSceneSnapshot> snapshot =
-        state.reader.read(*scene3d, *world);
+        state.reader.read(*scene3d, *world, fixedDt);
     if (dropUnsupported(*snapshot, provider->capabilities(), world->id(),
                         world->name(), backendName)) {
       snapshot->structure = 0;
       state.reader.forget();
     }
+    state.reader.endReached();
     const double snapshotMs =
         profile ? 1000.0 *
                       static_cast<double>(SDL_GetPerformanceCounter() -

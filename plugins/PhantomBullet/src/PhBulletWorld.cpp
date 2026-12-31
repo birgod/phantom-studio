@@ -3244,10 +3244,18 @@ struct PhBulletWorld::Impl {
       auto &body = *record.body;
       const PhVector3f pulled = phPhysicsPulled(
           record.fluidDesc.pull, toPh(body.getLinearVelocity()), timestep);
-      if (pulled == PhVector3f::Zero() || !(body.getInvMass() > btScalar(0)))
+      const PhVector3f turned =
+          phPhysicsPulled(record.fluidDesc.pull.turning(),
+                          toPh(body.getAngularVelocity()), timestep);
+      if ((pulled == PhVector3f::Zero() && turned == PhVector3f::Zero()) ||
+          !(body.getInvMass() > btScalar(0)))
         continue;
       body.activate(true);
       body.applyCentralForce(toBullet(pulled) / body.getInvMass());
+      // However heavy it is far from its middle. An axis that is locked stays.
+      body.setAngularVelocity(body.getAngularVelocity() +
+                              toBullet(turned) * body.getAngularFactor() *
+                                  timestep);
     }
   }
 

@@ -1,5 +1,6 @@
 #include "render/PhForceSampler.hpp"
 
+#include "render/PhAirGrid.hpp"
 #include "render/PhDistanceField.hpp"
 
 #include <algorithm>
@@ -111,8 +112,16 @@ PhForceSampler::PhForceSampler(std::vector<PhParticleSystem::Force> forces,
     : _time(time) {
   for (PhParticleSystem::Force &force : forces) {
     const PhParticleForceKind kind = force.force.kind;
-    if (kind == PhParticleForceKind::Kill || kind == PhParticleForceKind::Field)
-      continue;
+    if (kind == PhParticleForceKind::Field) {
+      if (!force.air)
+        continue;
+      force.force.area = PhFalloffArea::Box;
+    }
+    // There is all of it, or none.
+    if (kind == PhParticleForceKind::Kill) {
+      force.force.falloff = 0.0f;
+      force.force.falloffCurve = {};
+    }
     if (kind == PhParticleForceKind::Surface) {
       if (!force.field || std::ranges::any_of(force.field->corners,
                                               [](uint32_t n) { return n < 2; }))
@@ -127,7 +136,8 @@ PhForceSampler::PhForceSampler(std::vector<PhParticleSystem::Force> forces,
       continue;
     placed.curve = force.force.curve();
     placed.force = std::move(force);
-    _placed.push_back(std::move(placed));
+    (kind == PhParticleForceKind::Kill ? _kills : _placed)
+        .push_back(std::move(placed));
   }
 }
 
@@ -172,6 +182,14 @@ PhForceSampler::Pull PhForceSampler::at(const PhVector3f &position) const {
     const float share = f.share(PhVector3f(p), force.halfSize, placed.curve);
     if (share <= 0.0f)
       continue;
+    if (f.kind == PhParticleForceKind::Field) {
+      const Vector3f air =
+          back * force.air->at(PhVector3f(p)).toEigen() * f.follow +
+          (force.pace.toEigen() * p.homogeneous()).head<3>();
+      grip += takes * share;
+      blow += air * takes * share;
+      continue;
+    }
     const Vector3f axis = force.axis.toEigen();
     Vector3f way;
     switch (f.kind) {
@@ -199,5 +217,40 @@ PhForceSampler::Pull PhForceSampler::at(const PhVector3f &position) const {
       push += way * share;
     }
   }
-  return {PhVector3f(push), grip, PhVector3f(blow)};
+  const bool ends = std::ranges::any_of(_kills, [&](const Placed &kill) {
+    const Vector3f p =
+        (kill.toForce * position.toEigen().homogeneous()).head<3>();
+    return kill.force.force.share(PhVector3f(p), kill.force.halfSize,
+                                  kill.curve) > 0.0f;
+  });
+  return {.push = PhVector3f(push),
+          .grip = grip,
+          .blow = PhVector3f(blow),
+          .ends = ends};
+}
+
+PhForceSampler::Pull PhForceSampler::on(const Body &body) const {
+  Pull pull = at(body.middle);
+  // Six places stand for all of it: as far out as its mass is in the mean.
+  const Eigen::Matrix3f axes = body.rotation.toEigen().toRotationMatrix();
+  const Vector3f out = body.half.toEigen().cwiseAbs() / std::sqrt(3.0f);
+  Vector3f moment = Vector3f::Zero();
+  for (int axis = 0; axis < 3; ++axis) {
+    const Vector3f arm = axes.col(axis) * out[axis];
+    const auto pulled = [&](const Vector3f &side) {
+      const Pull there = at(PhVector3f(body.middle.toEigen() + side));
+      return Vector3f(there.push.toEigen() + there.blow.toEigen() -
+                      there.grip * body.velocity.toEigen());
+    };
+    if (out[axis] > 0.0f)
+      moment += 0.5f * arm.cross(pulled(arm) - pulled(-arm));
+  }
+  const Vector3f square = out.cwiseAbs2();
+  Vector3f turn = axes.transpose() * moment;
+  for (int axis = 0; axis < 3; ++axis) {
+    const float inertia = square.sum() - square[axis];
+    turn[axis] = inertia > 0.0f ? turn[axis] / inertia : 0.0f;
+  }
+  pull.turn = PhVector3f(Vector3f(axes * turn));
+  return pull;
 }

@@ -406,6 +406,88 @@ TEST(PhPhysicsScene3dTest, ForcesPullEachPartOfASoftBodyWhereItIs) {
     EXPECT_FALSE(pull.isAny());
 }
 
+// What pulls one side of a body more than the other turns it: by how far it
+// reaches, and in the world however it lies.
+TEST(PhPhysicsScene3dTest, ForcesTurnABodyByWhatPullsItsSides) {
+  using F = PhParticleForce;
+  using Kind = PhParticleForceKind;
+  PhScene3d scene;
+  scene.createNode("World")->addComponent(
+      std::make_shared<PhPhysicsWorldComponent3d>());
+  PhNode3d *at = scene.createNode("Force");
+  auto force = std::make_shared<PhParticleForceComponent3d>();
+  force->change(&F::strength, 3.0f, "strength");
+  force->change(&F::grip, 2.0f, "grip");
+  force->change(&F::area, PhFalloffArea::Everywhere, "area");
+  at->addComponent(force);
+  PhNode3d *node = scene.createNode("Body");
+  auto body = std::make_shared<PhRigidBodyComponent3d>();
+  body->setMotionType(PhPhysicsBodyMotion::Dynamic);
+  body->setForceMask(1);
+  node->addComponent(body);
+  auto shape = std::make_shared<PhCollisionShapeResource>();
+  shape->setShapeType(PhCollisionShapeType::Box);
+  shape->setHalfExtents({0.6f, 0.6f, 0.6f});
+  auto collider = std::make_shared<PhColliderComponent3d>();
+  collider->setShape(PhRef<PhCollisionShapeResource>(shape));
+  node->addComponent(collider);
+  scene.load();
+  const auto turn = [&] {
+    const auto told = scene.buildPhysicsSnapshot();
+    return told.bodies.empty() ? PhVector3f(9.0f, 9.0f, 9.0f)
+                               : told.bodies[0].pull.turn;
+  };
+  const auto expectNear = [](const PhVector3f &got, const PhVector3f &wanted,
+                             float by = 1e-3f) {
+    EXPECT_LT((got - wanted).norm(), by)
+        << got.x() << " " << got.y() << " " << got.z();
+  };
+
+  // In the middle of a vortex its sides are pulled round alike: at so far out
+  // as they are in the mean, `strength` over that.
+  force->change(&F::kind, Kind::Vortex, "kind");
+  const float out = 0.6f / std::sqrt(3.0f);
+  expectNear(turn(), {0.0f, 3.0f / out, 0.0f}, 0.01f);
+  // Beside it, there is still a little of that: half of what the way it goes
+  // round leaves over.
+  node->transform().setPosition({30.0f, 0.0f, 0.0f});
+  expectNear(turn(), {0.0f, 0.5f * 3.0f / 30.0f, 0.0f}, 1e-3f);
+  // The vortex lies on its side, and the body some odd way.
+  node->transform().setPosition({0.0f, 0.0f, 0.0f});
+  at->transform().setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), float(EIGEN_PI) * -0.5f));
+  expectNear(turn(), {3.0f / out, 0.0f, 0.0f}, 0.01f);
+
+  // A wind that blows all of it alike does not, however it goes by.
+  force->change(&F::kind, Kind::Wind, "kind");
+  body->setLinearVelocity({4.0f, 1.0f, -2.0f});
+  expectNear(turn(), PhVector3f::Zero());
+  // One that has more and more of it over 10 m does: a rod across it, and not
+  // one along it.
+  at->transform().setRotation(PhQuaternionf());
+  body->setLinearVelocity(PhVector3f::Zero());
+  force->change(&F::area, PhFalloffArea::Linear, "area");
+  force->change(&F::falloff, 1.0f, "falloff");
+  force->change(&F::direction, PhFalloffAxis::X, "direction");
+  PhAnimationChannel even;
+  even.insertKey({0.0, 0.0, PhKeyInterp::Linear});
+  even.insertKey({1.0, 1.0, PhKeyInterp::Linear});
+  force->setFalloffCurve(even);
+  force->setLength(10.0f);
+  shape->setHalfExtents({0.8f, 1e-4f, 1e-4f});
+  // 2 a second of 3 m/s, a tenth more with each metre along x; all of that
+  // turns the rod.
+  expectNear(turn(), {0.0f, 0.0f, 0.6f}, 0.01f);
+  shape->setHalfExtents({1e-4f, 0.8f, 1e-4f});
+  expectNear(turn(), PhVector3f::Zero(), 0.01f);
+  // A cube has half of it.
+  shape->setHalfExtents({0.8f, 0.8f, 0.8f});
+  expectNear(turn(), {0.0f, 0.0f, 0.3f}, 0.01f);
+  // One that collides with nothing has no sides.
+  collider->setEnabled(false);
+  expectNear(turn(), PhVector3f::Zero());
+}
+
 TEST(PhPhysicsTypes, WhatPullsABodyDoesNotGoByHowLongAStepIs) {
   PhPhysicsPull pull;
   pull.push = {1.0f, 0.0f, 0.0f};
@@ -839,6 +921,64 @@ TEST(PhPhysicsRuntimeTest, AsyncRunningLoopAdvancesAndStopsCleanly) {
 
   runtime.stop(); // clears the world; the in-flight future must be awaited, not
                   // leaked or use-after-freed -- reaching here means it did.
+  PhEngine::instance().finalize();
+}
+
+// What comes to a Kill is off while the scene plays, and there again when it
+// stops.
+TEST(PhPhysicsRuntimeTest, AKillEndsWhatComesToItUntilTheSceneStops) {
+  auto providers = std::make_unique<PhProviderServer>();
+  providers->add(std::make_shared<TestPhysicsProvider>("test"));
+  PhEngine::instance().registerSubsystem(std::move(providers));
+  auto scene = std::make_shared<PhScene3d>();
+  auto world = std::make_shared<PhPhysicsWorldComponent3d>();
+  world->setProviderName("test");
+  scene->createNode("World")->addComponent(world);
+  auto kill = std::make_shared<PhParticleForceComponent3d>();
+  kill->change(&PhParticleForce::kind, PhParticleForceKind::Kill, "kind");
+  kill->setRadius(1.0f);
+  scene->createNode("Kill")->addComponent(kill);
+  const auto add = [&](const char *name, float x, uint32_t mask) {
+    PhNode3d *node = scene->createNode(name);
+    node->transform().setPosition({x, 0.0f, 0.0f});
+    auto body = std::make_shared<PhRigidBodyComponent3d>();
+    body->setMotionType(PhPhysicsBodyMotion::Dynamic);
+    body->setForceMask(mask);
+    node->addComponent(body);
+    return node;
+  };
+  PhNode3d *in = add("In", 0.9f, 1), *out = add("Out", 1.1f, 1),
+           *other = add("Other", 0.0f, 2);
+  PhNode3d *sheet = scene->createNode("Cloth");
+  sheet->transform().setPosition({0.0f, 0.5f, 0.0f});
+  auto cloth = std::make_shared<PhDeformableComponent3d>();
+  cloth->setVertices(
+      {{-3.0f, 0.0f, 0.0f}, {3.0f, 0.0f, 0.0f}, {0.0f, 0.3f, 0.0f}});
+  cloth->setElements({0, 1, 2});
+  cloth->setForceMask(1);
+  sheet->addComponent(cloth);
+  scene->load();
+
+  PhSceneRuntime runtime(scene);
+  runtime.start();
+  runtime.stepOnce();
+  EXPECT_FALSE(in->isActive());
+  EXPECT_FALSE(sheet->isActive()) << "by its middle";
+  EXPECT_TRUE(out->isActive());
+  EXPECT_TRUE(other->isActive()) << "of another group";
+  EXPECT_EQ(scene->buildPhysicsSnapshot().bodies.size(), 2u);
+  // Round it, it keeps in what is there.
+  kill->change(&PhParticleForce::outside, true, "outside");
+  runtime.stepOnce();
+  EXPECT_FALSE(out->isActive());
+  EXPECT_TRUE(other->isActive());
+  runtime.stop();
+  EXPECT_TRUE(in->isActive());
+  EXPECT_TRUE(out->isActive());
+  EXPECT_TRUE(sheet->isActive());
+  // Asking what there is ends nothing.
+  scene->buildPhysicsSnapshot();
+  EXPECT_TRUE(in->isActive());
   PhEngine::instance().finalize();
 }
 

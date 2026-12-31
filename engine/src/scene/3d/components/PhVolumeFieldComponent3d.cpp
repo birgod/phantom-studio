@@ -1,5 +1,6 @@
 #include "scene/3d/components/PhVolumeFieldComponent3d.hpp"
 
+#include "core/PhShowClock.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhVolumeMaterialResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -212,6 +213,12 @@ void PhVolumeFieldComponent3d::lateUpdateContent() {
     around.colliders = phCollidersNear(*node(), _collisionMask, world);
   }
   _playback.prepare(settings, std::move(around));
+  if (_airAsked > 0) {
+    --_airAsked;
+    _air.read(air(), PhShowClock::isDriven());
+  } else {
+    _air.clear();
+  }
   _status.report(diagnostic(count));
 }
 
@@ -241,6 +248,13 @@ PhVolumeFlow PhVolumeFieldComponent3d::air() const {
     return {};
   const auto &grid = solver().grid();
   return {solver().flow(), grid.flow, grid.flowCell};
+}
+
+const std::shared_ptr<const PhAirGrid> &
+PhVolumeFieldComponent3d::airRead() const {
+  // Physics may be slower than the pictures.
+  _airAsked = 30;
+  return _air.grid();
 }
 
 bool PhVolumeFieldComponent3d::drawsInPass(PhRender3dPass pass) const {

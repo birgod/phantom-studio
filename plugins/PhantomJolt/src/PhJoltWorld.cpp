@@ -3347,10 +3347,16 @@ struct PhJoltWorld::Impl {
       const PhVector3f pulled = phPhysicsPulled(
           record.fluidDesc.pull,
           toPh(bodyInterface.GetLinearVelocity(record.joltId)), timestep);
-      if (pulled == PhVector3f::Zero())
+      const PhVector3f turned = phPhysicsPulled(
+          record.fluidDesc.pull.turning(),
+          toPh(bodyInterface.GetAngularVelocity(record.joltId)), timestep);
+      if (pulled == PhVector3f::Zero() && turned == PhVector3f::Zero())
         continue;
       bodyInterface.ActivateBody(record.joltId);
       bodyInterface.AddForce(record.joltId, toJolt(pulled) * record.mass);
+      // However heavy it is far from its middle. An axis that is locked stays.
+      bodyInterface.AddLinearAndAngularVelocity(
+          record.joltId, JPH::Vec3::sZero(), toJolt(turned) * timestep);
     }
   }
 

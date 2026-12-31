@@ -445,8 +445,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which of the scene's Particle Forces move it while it is Dynamic, "
             "a bit for each group; 0 for none. They move a heavy one as fast "
-            "as a light one and do not turn it. Kill and Field do nothing to "
-            "it.")
+            "as a light one, and turn it where they pull one side of it more "
+            "than the other. A Kill switches its node off until the scene "
+            "stops.")
       .property("linearDamping", &PhRigidBodyComponent3d::linearDamping,
                 &PhRigidBodyComponent3d::setLinearDamping)
       .property("angularDamping", &PhRigidBodyComponent3d::angularDamping,

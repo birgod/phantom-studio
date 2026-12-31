@@ -2,6 +2,7 @@
 
 #include "core/PhRef.hpp"
 #include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
 #include "physics/PhPhysicsTypes.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/PhSerialPlaces.hpp"
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -41,13 +43,19 @@ public:
   PhPhysicsReader3d(const PhPhysicsReader3d &) = delete;
   PhPhysicsReader3d &operator=(const PhPhysicsReader3d &) = delete;
 
-  // `world` as it is now. ⚠️ The one returned before is written over: whoever
-  // reads it on another thread has to be done.
+  // `world` as it is now, `seconds` after the last time. ⚠️ The one returned
+  // before is written over: whoever reads it on another thread has to be done.
   const std::shared_ptr<PhPhysicsSceneSnapshot> &
-  read(const PhScene3d &scene, const PhPhysicsWorldComponent3d &world);
+  read(const PhScene3d &scene, const PhPhysicsWorldComponent3d &world,
+       double seconds = 0.0);
 
   // Someone else changed what was read: the next time all is told anew.
   void forget();
+
+  // Those that a Kill among their forces had reached as they were read last
+  // are gone from now on: a node is switched off, and a copy is no more until
+  // its Copy Bodies starts anew.
+  void endReached();
 
 private:
   struct Told;
@@ -137,6 +145,7 @@ private:
   void tellOthers(Told &told);
   void tellCopies();
   void tellForces(const PhScene3d &scene);
+  void measure();
 
   std::shared_ptr<PhPhysicsSceneSnapshot> _snapshot;
   const PhPhysicsWorldComponent3d *_world = nullptr;
@@ -178,6 +187,8 @@ private:
     size_t first = 0;
     size_t count = 0;
     uint32_t mask = 0;
+    PhNode3d *node = nullptr;
+    PhCopyBodiesComponent3d *copies = nullptr; // null: they are the node's
   };
   std::vector<Moved> _moved;
   size_t _movedBodies = 0; // of those, before the copies
@@ -186,4 +197,14 @@ private:
   float _viscosity = 0.0f;
   // Those of the deformables, by place in the snapshot.
   std::vector<std::pair<size_t, const PhDeformableComponent3d *>> _movedSoft;
+  // How far each body reaches along its own axes, and the structure it was
+  // measured at.
+  std::vector<PhVector3f> _reaches;
+  uint64_t _measured = 0;
+  // Where each force was the step before.
+  std::unordered_map<uint64_t, PhMatrix4f> _forces;
+  double _seconds = 0.0;
+  std::vector<PhRef<PhNode3d>> _reached;
+  std::vector<std::pair<PhRef<PhCopyBodiesComponent3d>, std::string>>
+      _reachedCopies;
 };

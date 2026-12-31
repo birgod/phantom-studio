@@ -741,8 +741,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which of the scene's Particle Forces move it, a bit for each "
             "group; 0 for none. They move each part of it as they are there, "
-            "a heavy one as fast as a light one. Kill and Field do nothing to "
-            "it.")
+            "a heavy one as fast as a light one. A Kill in its middle switches "
+            "its node off until the scene stops.")
       .property("contactDimensions",
                 &PhDeformableComponent3d::contactDimensions,
                 &PhDeformableComponent3d::setContactDimensions)

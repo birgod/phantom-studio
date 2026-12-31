@@ -137,7 +137,7 @@ float shareAt(const Force &f, const Eigen::Vector3f &world) {
   const float t = std::clamp((1.0f - out) / f.force.falloff, 0.0f, 1.0f);
   const float share =
       f.force.falloffCurve.empty() ? t * t * (3.0f - 2.0f * t)
-      : out > 1.0f ? 0.0f
+      : out > 1.0f                 ? 0.0f
                    : static_cast<float>(f.force.falloffCurve.evaluate(t));
   return f.force.outside ? 1.0f - share : share;
 }
@@ -413,6 +413,39 @@ TEST_F(PhParticleForceRender, OnesThatComeWhereTheyEndDoSoThere) {
   zone.force.area = Area::Everywhere;
   emitter.forces = {zone};
   EXPECT_TRUE(after(0.1, cloud(100), emitter).empty());
+}
+
+TEST_F(PhParticleForceRender, TheSamplerEndsWhatTheGpuEnds) {
+  const auto cloudy = cloud(2000);
+  const auto all = after(0.1, cloudy, {});
+  ASSERT_EQ(all.size(), 2000u);
+  for (const Area area :
+       {Area::Sphere, Area::Box, Area::Linear, Area::Everywhere})
+    for (const bool outside : {false, true}) {
+      SCOPED_TRACE(std::to_string(int(area)) + (outside ? " outside" : ""));
+      Force zone = force(Kind::Kill, 0.0f, area);
+      zone.force.outside = outside;
+      zone.force.falloff = 0.7f; // it has none
+      zone.halfSize = PhVector3f(1.0f, 1.5f, 0.8f);
+      zone.matrix =
+          placedAt({0.4f, -0.2f, 0.3f}, Eigen::Quaternionf(Eigen::AngleAxisf(
+                                            0.6f, Eigen::Vector3f::UnitX())));
+      PhParticleSystem::Emitter emitter;
+      emitter.forces = {zone};
+      std::vector<uint32_t> kept;
+      for (const Particle &p : after(0.1, cloudy, emitter))
+        kept.push_back(p.number);
+      std::ranges::sort(kept);
+      const PhForceSampler sampler(emitter.forces, 0.1);
+      int other = 0;
+      for (const Particle &p : all) {
+        const auto pull = sampler.at(PhVector3f(positionOf(p)));
+        EXPECT_EQ(pull.grip, 0.0f);
+        other += pull.ends == std::ranges::binary_search(kept, p.number);
+      }
+      // One right at the edge may be either's.
+      EXPECT_LE(other, 2);
+    }
 }
 
 // The same whatever the picture's rate, and played to or sought.

@@ -83,21 +83,21 @@ PhParticleSystem::Force PhParticleForceComponent3d::placed() const {
   placed.id = std::hash<std::string>{}(id());
   placed.force = force();
   if (!force().hasArea()) {
-    const PhNode3d *const shown = _target ? _target.get() : node();
-    if (!shown || !shown->isActiveInHierarchy())
+    const PhNode3d *const of = shown();
+    if (!of || !of->isActiveInHierarchy())
       return placed;
-    placed.matrix = shown->worldMatrix();
+    placed.matrix = of->worldMatrix();
     if (force().kind == PhParticleForceKind::Surface) {
-      const auto *solid = shown->getComponent<PhSolidComponent3d>();
-      if (solid && !shown->getComponent<PhMeshComponent3d>()) {
+      const auto *solid = of->getComponent<PhSolidComponent3d>();
+      if (solid && !of->getComponent<PhMeshComponent3d>()) {
         const auto measured = solid->measured();
         placed.field = measured.field;
         placed.matrix = measured.frame;
       } else {
-        placed.field = field(*shown);
+        placed.field = field(*of);
       }
     } else if (const auto *volume =
-                   shown->getComponent<PhVolumeFieldComponent3d>();
+                   of->getComponent<PhVolumeFieldComponent3d>();
                volume && volume->isEnabled()) {
       placed.flow = volume->air();
       placed.halfSize = PhVector3f(volume->settings().size * 0.5f);
@@ -114,6 +114,13 @@ PhParticleSystem::Force PhParticleForceComponent3d::placed() const {
   frame.setScale({1.0f, 1.0f, 1.0f});
   placed.matrix = frame.toMatrix();
   return placed;
+}
+
+PhParticleSystem::Force PhParticleForceComponent3d::placedForBodies() const {
+  PhParticleSystem::Force force = placed();
+  if (force.force.kind == PhParticleForceKind::Field && force.flow.texture)
+    force.air = shown()->getComponent<PhVolumeFieldComponent3d>()->airRead();
+  return force;
 }
 
 void PhParticleForceComponent3d::renderGizmo(

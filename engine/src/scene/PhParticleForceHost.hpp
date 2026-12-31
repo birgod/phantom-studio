@@ -202,5 +202,6 @@ template <typename T> void phRegisterParticleForce(PhType<T> &type) {
       .property("group", &T::group, &T::setGroup)
       .meta(PhMeta::Description,
             "Which emitters' particles it moves, a bit each: those with one "
-            "of these in their Force Mask. In 3D Rigid Bodies have one, too.");
+            "of these in their Force Mask. Rigid Bodies have one, too, and "
+            "Deformables.");
 }

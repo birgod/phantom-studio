@@ -3179,6 +3179,18 @@ struct PhMujocoWorld::Impl {
       for (int axis = 0; axis < 3; ++axis)
         data->xfrc_applied[6 * pulled.bodyIndex + axis] =
             model->body_mass[pulled.bodyIndex] * acceleration[axis];
+      const PhVector3f turned = toMujocoAxial(phPhysicsPulled(
+          pulled.by.turning(), toPhantomAxial(toMujocoVector3(velocity)),
+          model->opt.timestep));
+      // By how heavy it is round each of its own axes.
+      const mjtNum *const axes = data->ximat + 9 * pulled.bodyIndex;
+      const mjtNum turning[3] = {turned.x(), turned.y(), turned.z()};
+      mjtNum torque[3];
+      mju_mulMatTVec3(torque, axes, turning);
+      for (int axis = 0; axis < 3; ++axis)
+        torque[axis] *= model->body_inertia[3 * pulled.bodyIndex + axis];
+      mju_mulMatVec3(data->xfrc_applied + 6 * pulled.bodyIndex + 3, axes,
+                     torque);
     }
   }
 

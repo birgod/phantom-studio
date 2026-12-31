@@ -174,6 +174,34 @@ TEST(PhCopyBodies, TheScenesForcesPullEachWhereItIs) {
   expectNear(told.bodies[2].pull.push, {-5.0f, 0.0f, 0.0f}, 1e-3f);
 }
 
+TEST(PhCopyBodies, OneThatEndsIsNoMoreAndTheOthersGoOn) {
+  Stage stage;
+  stage.scene->start();
+  const auto told = stage.step();
+  ASSERT_EQ(told.bodies.size(), 3u);
+  stage.bodies->end(told.bodies[1].bodyId);
+  stage.bodies->end("another's");
+  EXPECT_EQ(stage.bodies->bodyCount(), 2);
+  // What the solver still says of it is of nothing.
+  stage.answer(told, {0.0f, -1.0f, 0.0f});
+  const auto after = stage.step();
+  ASSERT_EQ(after.bodies.size(), 2u);
+  ASSERT_EQ(after.colliders.size(), 2u);
+  EXPECT_EQ(after.bodies[0].bodyId, told.bodies[0].bodyId);
+  EXPECT_EQ(after.bodies[1].bodyId, told.bodies[2].bodyId);
+  auto drawn = stage.bodies->drawn();
+  ASSERT_TRUE(drawn);
+  for (const float part : (*drawn)[1].rows)
+    EXPECT_EQ(part, 0.0f);
+  expectNear(placeOf((*drawn)[2]), {4.0f, 4.0f, 0.0f});
+  // Nor does another place for it bring it back.
+  stage.copies->change(&S::lineEnd, PhVector3f(6.0f, 0.0f, 0.0f), "lineEnd");
+  EXPECT_EQ(stage.step().bodies.size(), 2u);
+  EXPECT_EQ(stage.bodies->bodyCount(), 2);
+  stage.bodies->reset();
+  EXPECT_EQ(stage.step().bodies.size(), 3u);
+}
+
 TEST(PhCopyBodies, TheRigidBodyAndTheColliderAreEachCopysAndNotTheNodes) {
   Stage stage;
   const auto rigid = stage.addRigid(Motion::Dynamic);

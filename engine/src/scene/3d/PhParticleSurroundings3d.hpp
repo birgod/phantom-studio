@@ -19,3 +19,6 @@ phCollidersNear(const PhNode3d &node, uint32_t mask, const PhMatrix4f &space);
 // The Particle Forces of the groups in `mask`.
 std::vector<PhParticleSystem::Force>
 phForcesOn(const PhNode3d &node, uint32_t mask, const PhMatrix4f &space);
+// The same in the world, for a PhForceSampler.
+std::vector<PhParticleSystem::Force> phForcesOnBodies(const PhNode3d &node,
+                                                      uint32_t mask);

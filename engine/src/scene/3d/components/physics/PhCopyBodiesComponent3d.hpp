@@ -71,6 +71,9 @@ public:
   Told describe(const PhPhysicsBodyDesc &body, std::vector<Part> parts) const;
   // Where a step of physics left them.
   void apply(std::span<const PhPhysicsBodyWriteBack *const> bodies);
+  // One is no more, and is not shown, until all start anew or it is hidden and
+  // shown again.
+  void end(std::string_view bodyId);
   // Shows them so much of the way from the step before to the last one.
   void present(float share);
 

@@ -6,6 +6,7 @@
 #include "core/PhTransportProvider.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhAirGrid.hpp"
 #include "render/PhSmokeShadows.hpp"
 #include "render/PhVolumeDraw.hpp"
 #include "render/PhVolumeFlow.hpp"
@@ -13,6 +14,7 @@
 #include "scene/3d/PhComponent3d.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -83,6 +85,10 @@ public:
   // Its air as it was last worked out, in its box's frame; none while it is
   // stopped.
   PhVolumeFlow air() const;
+  // The same where the CPU can ask for it, for what physics moves: of a picture
+  // or two before, and of the last one in a movie render. It comes from the GPU
+  // only while someone asks, so the first time there is none.
+  const std::shared_ptr<const PhAirGrid> &airRead() const;
 
   // What gets in the way of the scene's lights: nothing while it is stopped or
   // casts no shadows.
@@ -138,6 +144,8 @@ private:
   uint32_t _collisionMask = 0xffffffffu;
   bool _playOnStart = true;
   PhVolumePlayback _playback;
+  PhAirReader _air;
+  mutable int _airAsked = 0; // for so many pictures more
   PhVolumeLight _light;
   std::optional<double> _lastMoment; // PhScene::contentTime
   PhStatus _status;

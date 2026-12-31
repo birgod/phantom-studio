@@ -1,7 +1,9 @@
 #include "scene/3d/PhPhysicsReader3d.hpp"
 
+#include "core/PhMesh3d.hpp"
 #include "core/PhObjectChanges.hpp"
 #include "core/PhObjectRegistry.hpp"
+#include "math/PhAABB.hpp"
 #include "render/PhForceSampler.hpp"
 #include "resource/3d/PhCollisionShapeResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
@@ -25,6 +27,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 
@@ -87,6 +90,37 @@ bool hasPhysics(const PhSceneNode &node) {
 template <typename Component> bool takesPart(const Component &component) {
   return component.isEnabled() &&
          !component.hasFlag(PhComponentFlag::EditorOnly);
+}
+
+// None round what has no end.
+PhAABB boxOf(const PhCollisionShapeDesc &shape) {
+  PhAABB box;
+  const auto reach = [&](const PhVector3f &half) {
+    box.expand(PhVector3f(half * -1.0f));
+    box.expand(half);
+  };
+  switch (shape.type) {
+  case PhCollisionShapeType::Box:
+  case PhCollisionShapeType::Ellipsoid:
+    reach(shape.halfExtents);
+    break;
+  case PhCollisionShapeType::Sphere:
+    reach({shape.radius, shape.radius, shape.radius});
+    break;
+  case PhCollisionShapeType::Capsule:
+  case PhCollisionShapeType::Cylinder:
+    reach({shape.radius, shape.height * 0.5f, shape.radius});
+    break;
+  case PhCollisionShapeType::ConvexHull:
+  case PhCollisionShapeType::TriangleMesh:
+    if (shape.mesh)
+      box = shape.mesh->localBounds();
+    break;
+  case PhCollisionShapeType::Plane:
+  case PhCollisionShapeType::HeightField:
+    break;
+  }
+  return box;
 }
 
 // Where a node is in the frame of the one its body is on. Composed from *local*
@@ -325,7 +359,9 @@ void PhPhysicsReader3d::forget() { _scene = 0; }
 
 const std::shared_ptr<PhPhysicsSceneSnapshot> &
 PhPhysicsReader3d::read(const PhScene3d &scene,
-                        const PhPhysicsWorldComponent3d &world) {
+                        const PhPhysicsWorldComponent3d &world,
+                        double seconds) {
+  _seconds = seconds;
   const auto worlds = scene.physicsWorlds();
   const PhPhysicsWorldComponent3d *first =
       worlds.empty() ? nullptr : worlds.front();
@@ -617,13 +653,13 @@ bool PhPhysicsReader3d::tell(const PhScene3d &scene, bool isNew) {
   tellCopies();
   tellWorld(scene, told);
   tellOthers(told);
-  tellForces(scene);
   // Of the copies and of what bends, it is not known.
   if (!_copies.empty() || !_deformables.empty() || !_sensors.empty())
     _snapshot->structure = 0;
   else if (told.isOther || told.settings != _settings || !_snapshot->structure)
     _snapshot->structure = nextStructure();
   _settings = told.settings;
+  tellForces(scene);
   return true;
 }
 
@@ -686,7 +722,7 @@ void PhPhysicsReader3d::tellBodies(Told &told) {
     _moved.clear();
     for (size_t i = 0; i < _bodies.size(); ++i)
       if (const uint32_t mask = _bodies[i].forces)
-        _moved.push_back({i, 1, mask});
+        _moved.push_back({i, 1, mask, _bodies[i].node, nullptr});
     _movedBodies = _moved.size();
   }
   _moved.resize(_movedBodies); // those of the copies come after them
@@ -870,8 +906,8 @@ void PhPhysicsReader3d::tellCopies() {
     }
     auto told = at.copies->describe(body, std::move(parts));
     if (at.body && at.body->forceMask())
-      _moved.push_back(
-          {_snapshot->bodies.size(), told.bodies.size(), at.body->forceMask()});
+      _moved.push_back({_snapshot->bodies.size(), told.bodies.size(),
+                        at.body->forceMask(), at.node, at.copies});
     std::ranges::move(told.bodies, std::back_inserter(_snapshot->bodies));
     std::ranges::move(told.colliders, std::back_inserter(_snapshot->colliders));
     for (PhCollisionShapeDesc &shape : told.shapes)
@@ -880,33 +916,106 @@ void PhPhysicsReader3d::tellCopies() {
   }
 }
 
+// How far each body reaches, by what it collides with.
+void PhPhysicsReader3d::measure() {
+  if (_snapshot->structure && _snapshot->structure == _measured &&
+      _reaches.size() == _snapshot->bodies.size())
+    return;
+  _measured = _snapshot->structure;
+  std::unordered_map<std::string_view, PhAABB> shapes;
+  for (const PhCollisionShapeDesc &shape : _snapshot->shapes)
+    shapes.emplace(shape.shapeId, boxOf(shape));
+  std::unordered_map<std::string_view, PhAABB> bodies;
+  for (const PhPhysicsColliderDesc &collider : _snapshot->colliders) {
+    const auto shape = shapes.find(collider.shapeId);
+    if (collider.bodyId.empty() || collider.trigger || shape == shapes.end() ||
+        !shape->second.isValid())
+      continue;
+    const PhAABB box =
+        shape->second.transformed(collider.localTransform.toMatrix());
+    PhAABB &all = bodies[collider.bodyId];
+    all.expand(box.min);
+    all.expand(box.max);
+  }
+  _reaches.assign(_snapshot->bodies.size(), PhVector3f(0.0f, 0.0f, 0.0f));
+  for (size_t i = 0; i < _reaches.size(); ++i)
+    if (const auto box = bodies.find(_snapshot->bodies[i].bodyId);
+        box != bodies.end())
+      _reaches[i] = PhVector3f((box->second.max - box->second.min) * 0.5f);
+}
+
 void PhPhysicsReader3d::tellForces(const PhScene3d &scene) {
-  std::map<uint32_t, PhForceSampler> forces;
-  const auto pullAt = [&](uint32_t mask, const PhVector3f &at) {
-    auto found = forces.find(mask);
-    if (found == forces.end())
-      found =
-          forces
-              .emplace(mask, PhForceSampler(phForcesOn(*scene.rootNode(), mask,
-                                                       PhMatrix4f::Identity()),
-                                            scene.contentTime()))
-              .first;
-    const PhForceSampler::Pull pull = found->second.at(at);
-    return PhPhysicsPull{
-        .push = pull.push, .grip = pull.grip, .blow = pull.blow};
+  _reached.clear();
+  _reachedCopies.clear();
+  if (_moved.empty() && _movedSoft.empty()) {
+    _forces.clear();
+    return;
+  }
+  measure();
+  std::unordered_map<uint64_t, PhMatrix4f> places;
+  std::map<uint32_t, PhForceSampler> samplers;
+  const auto samplerOf = [&](uint32_t mask) -> const PhForceSampler & {
+    const auto found = samplers.find(mask);
+    if (found != samplers.end())
+      return found->second;
+    auto forces = phForcesOnBodies(*scene.rootNode(), mask);
+    for (PhParticleSystem::Force &force : forces) {
+      places[force.id] = force.matrix;
+      if (const auto before = _forces.find(force.id);
+          before != _forces.end() && _seconds > 0.0)
+        force.pace = PhMatrix4f(Eigen::Matrix4f(
+            (force.matrix.toEigen() - before->second.toEigen()) /
+            static_cast<float>(_seconds)));
+    }
+    return samplers
+        .emplace(mask, PhForceSampler(std::move(forces), scene.contentTime()))
+        .first->second;
+  };
+  const auto pullOf = [](const PhForceSampler::Pull &pull) {
+    return PhPhysicsPull{.push = pull.push,
+                         .grip = pull.grip,
+                         .blow = pull.blow,
+                         .turn = pull.turn};
   };
   for (const Moved &some : _moved) {
+    const PhForceSampler &sampler = samplerOf(some.mask);
     for (size_t i = some.first; i < some.first + some.count; ++i) {
       PhPhysicsBodyDesc &body = _snapshot->bodies[i];
       if (body.motion != PhPhysicsBodyMotion::Dynamic)
         continue;
-      body.pull = pullAt(some.mask, PhVector3f(body.worldTransform.position() +
-                                               body.worldTransform.rotation() *
-                                                   body.centerOfMass));
+      const PhTransformf &place = body.worldTransform;
+      const PhForceSampler::Pull pull = sampler.on(
+          {.middle = PhVector3f(place.position() +
+                                place.rotation() * body.centerOfMass),
+           .rotation = place.rotation(),
+           .half = _reaches[i],
+           .velocity = body.linearVelocity});
+      body.pull = pullOf(pull);
+      if (pull.ends && some.copies)
+        _reachedCopies.emplace_back(some.copies, body.bodyId);
+      else if (pull.ends)
+        _reached.emplace_back(some.node);
     }
   }
-  for (const auto &[index, deformable] : _movedSoft)
-    for (const PhVector3f &at : deformable->worldVertices())
-      _snapshot->deformables[index].pulls.push_back(
-          pullAt(deformable->forceMask(), at));
+  for (const auto &[index, deformable] : _movedSoft) {
+    const PhForceSampler &sampler = samplerOf(deformable->forceMask());
+    const std::vector<PhVector3f> vertices = deformable->worldVertices();
+    PhVector3f sum(0.0f, 0.0f, 0.0f);
+    for (const PhVector3f &at : vertices) {
+      _snapshot->deformables[index].pulls.push_back(pullOf(sampler.at(at)));
+      sum += at;
+    }
+    if (sampler.at(PhVector3f(sum / static_cast<float>(vertices.size()))).ends)
+      _reached.emplace_back(deformable->node());
+  }
+  _forces = std::move(places);
+}
+
+void PhPhysicsReader3d::endReached() {
+  for (const auto &node : std::exchange(_reached, {}))
+    if (PhNode3d *one = node.get())
+      one->setActive(false);
+  for (const auto &[copies, body] : std::exchange(_reachedCopies, {}))
+    if (PhCopyBodiesComponent3d *many = copies.get())
+      many->end(body);
 }

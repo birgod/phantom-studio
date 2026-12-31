@@ -37,12 +37,16 @@ public:
 
   // As it is now, its matrix to the world.
   PhParticleSystem::Force placed() const;
+  // The same with what the CPU needs of it (PhForceSampler).
+  PhParticleSystem::Force placedForBodies() const;
 
   void renderGizmo(const PhEditorDrawContext &context) override;
   float pick(const PhPickContext &context) const override;
   bool pickRect(const PhRectPickContext &context) const override;
 
 private:
+  // The node it is about when it has no area of its own.
+  PhNode3d *shown() const { return _target ? _target.get() : node(); }
   // What a Surface draws them to: the last one ready.
   std::shared_ptr<const PhDistanceField> field(const PhNode3d &shown) const;
 

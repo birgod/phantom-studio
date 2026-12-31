@@ -35,7 +35,8 @@ struct Pose {
 };
 
 struct Body {
-  std::string id;      // empty: there is none
+  std::string id; // empty: there is none
+  bool hasEnded = false;
   uint32_t copied = 0; // which of the shapes that are copied it is
   Pose before;
   Pose now;
@@ -435,6 +436,11 @@ void PhCopyBodiesComponent3d::onUpdate(double deltaTime) {
       const uint32_t copied = places.shapes.empty() ? 0 : places.shapes[i];
       if (std::exchange(body.copied, copied) != copied)
         d.areAsTold = false;
+      if (body.hasEnded) {
+        if (std::abs(linearOf(places.copies[i]).determinant()) > 1e-12f)
+          continue;
+        body.hasEnded = false;
+      }
       Body held;
       held.copied = copied;
       // Physics has it: only whether it is shown is of interest.
@@ -574,6 +580,21 @@ void PhCopyBodiesComponent3d::apply(
   d.drawn.reset();
 }
 
+void PhCopyBodiesComponent3d::end(std::string_view bodyId) {
+  Impl &d = *_impl;
+  const auto found = std::ranges::find(d.bodies, bodyId, &Body::id);
+  if (bodyId.empty() || found == d.bodies.end())
+    return;
+  const uint32_t copied = found->copied;
+  *found = {};
+  found->copied = copied;
+  found->hasEnded = true;
+  --d.count;
+  d.isSimulated = true;
+  d.areAsTold = false;
+  d.drawn.reset();
+}
+
 void PhCopyBodiesComponent3d::present(float share) {
   if (_impl->share == share)
     return;
@@ -596,6 +617,8 @@ PhCopyBodiesComponent3d::drawn() const {
       std::make_shared<std::vector<PhMeshCopy>>(copies->places().copies);
   for (size_t i = 0; i < std::min(drawn->size(), d.bodies.size()); ++i) {
     const Body &body = d.bodies[i];
+    if (body.hasEnded)
+      std::ranges::fill((*drawn)[i].rows, 0.0f);
     if (!body.isThere())
       continue;
     const Eigen::Vector3f at =

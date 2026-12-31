@@ -1,7 +1,12 @@
 #include <PhEngine.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
+#include <core/PhShowClock.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
+#include <render/PhAirGrid.hpp>
 #include <render/PhDistanceField.hpp>
+#include <render/PhForceSampler.hpp>
 #include <render/PhParticleSystem.hpp>
 #include <render/PhVolumeSolver.hpp>
 #include <resource/particle/PhParticleResource.hpp>
@@ -11,6 +16,8 @@
 #include <scene/3d/components/PhParticleComponent3d.hpp>
 #include <scene/3d/components/PhParticleForceComponent3d.hpp>
 #include <scene/3d/components/PhVolumeFieldComponent3d.hpp>
+#include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
+#include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
 
 #include <algorithm>
 #include <array>
@@ -92,6 +99,14 @@ protected:
     force.halfSize = PhVector3f(solver.settings().size * 0.5f);
     force.flow = {solver.flow(), solver.grid().flow, solver.grid().flowCell};
     return force;
+  }
+
+  static void waitForGpu() {
+    PhEngine::instance()
+        .getSubsystem<PhGpuServer>()
+        .device()
+        ->acquireCommandBuffer()
+        ->submit(true);
   }
 
   // The same between the middles of the cells, in the box's frame.
@@ -205,6 +220,111 @@ TEST_F(PhParticleAirTest, OnlyInTheBoxAndNotWithoutItsAir) {
   force.flow = {};
   for (const Particle &p : after({force}))
     ASSERT_EQ(velocityOf(p).norm(), 0.0f);
+}
+
+// What a body feels of it is what a particle there does.
+TEST_F(PhParticleAirTest, TheCpuHasTheSameAir) {
+  PhVolumeSolver solver;
+  stir(solver);
+  const auto flow = solver.readFlow();
+  Force force = with(solver);
+  PhAirReader reader;
+  EXPECT_FALSE(reader.grid());
+  reader.read({solver.flow(), solver.grid().flow, solver.grid().flowCell},
+              true);
+  ASSERT_TRUE(reader.grid());
+  force.air = reader.grid();
+  force.force.grip = 3.0f;
+  const V middle(3.0f, -1.0f, 2.0f);
+  const Eigen::Quaternionf turn(
+      Eigen::AngleAxisf(0.8f, V(1.0f, 2.0f, -1.0f).normalized()));
+  force.matrix = placedAt(middle, turn, 2.0f);
+  const PhForceSampler sampler({force}, 0.0);
+  float fastest = 0.0f;
+  int outside = 0;
+  for (float x = -1.2f; x < 1.21f; x += 0.17f)
+    for (float y = -1.7f; y < 1.71f; y += 0.19f)
+      for (float z = -0.9f; z < 0.91f; z += 0.13f) {
+        const V within(x, y, z);
+        const auto pull =
+            sampler.at(PhVector3f(V(middle + turn * within * 2.0f)));
+        if ((within.cwiseAbs() - force.halfSize.toEigen()).maxCoeff() > 0.0f) {
+          ++outside;
+          ASSERT_EQ(pull.grip, 0.0f);
+          continue;
+        }
+        const V air = turn * airAt(flow, solver, within) * 2.0f;
+        ASSERT_FLOAT_EQ(pull.grip, 3.0f);
+        ASSERT_LT((pull.blow.toEigen() / 3.0f - air).norm(), 5e-3f)
+            << within.transpose();
+        fastest = std::max(fastest, air.norm());
+      }
+  EXPECT_GT(fastest, 1.4f);
+  EXPECT_GT(outside, 100);
+  // Without waiting it is there some pictures later.
+  PhAirReader live;
+  for (int i = 0; i < 20 && !live.grid(); ++i) {
+    live.read({solver.flow(), solver.grid().flow, solver.grid().flowCell},
+              false);
+    waitForGpu();
+  }
+  ASSERT_TRUE(live.grid());
+  EXPECT_EQ(live.grid()->sides, reader.grid()->sides);
+  live.read({}, false);
+  EXPECT_FALSE(live.grid());
+  // Nor is there any force without it.
+  force.air = nullptr;
+  EXPECT_EQ(PhForceSampler({force}, 0.0).at(PhVector3f(middle)).grip, 0.0f);
+}
+
+TEST_F(PhParticleAirTest, InASceneABodyIsBlownByItsVolumeField) {
+  PhScene3d scene;
+  scene.createNode("World")->addComponent(
+      std::make_shared<PhPhysicsWorldComponent3d>());
+  auto *box = scene.createNode("Field");
+  auto field = std::make_shared<PhVolumeFieldComponent3d>();
+  field->change(&PhVolumeSolver::Settings::turbulence, 0.0f, "test");
+  field->setForceMask(0u);
+  box->addComponent(field);
+  auto blower = std::make_shared<PhFieldEmitterComponent3d>();
+  blower->setShape(PhFieldEmitterShape::Box);
+  blower->setBoxSize({1.0f, 1.0f, 1.0f});
+  blower->setVelocity({0.0f, 1.0f, 0.0f});
+  blower->setGrip(20.0f);
+  scene.createNode("Blower")->addComponent(blower);
+  auto ride = std::make_shared<PhParticleForceComponent3d>();
+  ride->change(&PhParticleForce::kind, PhParticleForceKind::Field, "kind");
+  ride->change(&PhParticleForce::grip, 2.0f, "grip");
+  ride->setTarget(PhRef<PhNode3d>(box));
+  scene.createNode("Ride")->addComponent(ride);
+  auto body = std::make_shared<PhRigidBodyComponent3d>();
+  body->setMotionType(PhPhysicsBodyMotion::Dynamic);
+  body->setForceMask(1);
+  auto *node = scene.createNode("Body");
+  node->addComponent(body);
+  scene.load();
+  field->play();
+  double now = 0.0;
+  const auto pull = [&](double seconds) {
+    for (const double end = now + seconds; now < end - 1e-6;) {
+      scene.advanceContent(now += kFrame);
+      scene.buildPhysicsSnapshot();
+      waitForGpu();
+    }
+    const auto told = scene.buildPhysicsSnapshot();
+    return told.bodies.empty() ? PhPhysicsPull{} : told.bodies[0].pull;
+  };
+  const PhPhysicsPull risen = pull(0.8);
+  EXPECT_FLOAT_EQ(risen.grip, 2.0f);
+  EXPECT_GT(risen.blow.y(), 2.0f * 0.4f);
+  EXPECT_LT(risen.blow.y(), 2.0f * 1.2f);
+  EXPECT_NEAR(risen.blow.x(), 0.0f, 0.05f);
+  node->transform().setPosition({50.0f, 0.0f, 0.0f});
+  EXPECT_FALSE(pull(kFrame).isAny());
+  node->transform().setPosition({0.0f, 0.0f, 0.0f});
+  EXPECT_TRUE(pull(kFrame).isAny());
+  field->setEnabled(false);
+  EXPECT_FALSE(pull(2.0 * kFrame).isAny());
 }
 
 // Of several, and with a mesh's distances in the same buffer, each finds its

@@ -224,18 +224,24 @@ struct PH_API PhPhysicsColliderDesc {
 
 // What moves a dynamic body besides gravity, in the world and however heavy it
 // is, over the next step. A backend applies phPhysicsPulled() of it to the
-// centre of mass, each time it advances, and wakes a body that is pulled.
+// centre of mass, and of its turning() to how the body turns, each time it
+// advances, and wakes a body that is pulled.
 struct PH_API PhPhysicsPull {
   PhVector3f push{0.0f, 0.0f, 0.0f}; // an acceleration
   // Of winds: how fast they take it along, a second, all together, and the
   // velocity of each times its own.
   float grip = 0.0f;
   PhVector3f blow{0.0f, 0.0f, 0.0f};
+  // An angular acceleration, of the winds too: they take its turning along as
+  // fast as the rest of it.
+  PhVector3f turn{0.0f, 0.0f, 0.0f};
 
   bool isAny() const {
     return grip > 0.0f || push.squaredNorm() > 0.0f ||
-           blow.squaredNorm() > 0.0f;
+           blow.squaredNorm() > 0.0f || turn.squaredNorm() > 0.0f;
   }
+  // The same of its angular velocity, for phPhysicsPulled().
+  PhPhysicsPull turning() const { return {.push = turn, .grip = grip}; }
 
   bool operator==(const PhPhysicsPull &) const = default;
 };

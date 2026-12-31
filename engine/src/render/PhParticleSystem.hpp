@@ -22,6 +22,7 @@
 #include <vector>
 
 class PhGpuBuffer;
+struct PhAirGrid;
 struct PhDistanceField;
 struct PhHeightField;
 struct PhFogUniform;
@@ -92,6 +93,11 @@ public:
     // frame is the volume's, and `halfSize` half of its box. Whoever fills it
     // holds the texture until prepare() is over.
     PhVolumeFlow flow;
+    // The same for PhForceSampler, which has no other way to know it; nor does
+    // anything but that go by the two.
+    std::shared_ptr<const PhAirGrid> air;
+    // How its frame goes, a second: the difference of two of its matrices.
+    PhMatrix4f pace{PhMatrix4f::Zero()};
     // From its own frame, in metres, to the space the particles move in.
     PhMatrix4f matrix = PhMatrix4f::Identity();
   };

@@ -153,3 +153,15 @@ phForcesOn(const PhNode3d &node, uint32_t mask, const PhMatrix4f &space) {
     }
   return found;
 }
+
+std::vector<PhParticleSystem::Force> phForcesOnBodies(const PhNode3d &node,
+                                                      uint32_t mask) {
+  std::vector<PhParticleSystem::Force> found;
+  if (!mask)
+    return found;
+  for (auto *each : PhParticleForceRoll::of(node.scene()))
+    if (const auto *force = dynamic_cast<PhParticleForceComponent3d *>(each);
+        force && force->reaches(mask))
+      found.push_back(force->placedForBodies());
+  return found;
+}

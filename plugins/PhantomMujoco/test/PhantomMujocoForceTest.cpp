@@ -226,8 +226,61 @@ TEST(PhantomForceTest, AWindTakesItAlongUpToItsSpeed) {
   });
 }
 
-// One whose mass lies beside its middle is taken by that: while it turns, the
-// wind has nothing to do with how fast its sides go by.
+// The same of what turns it, round each of the world's axes and however heavy
+// it is round its own.
+TEST(PhantomForceTest, ItIsTurnedAsFastHoweverHeavyItIs) {
+  inEach([](PhPhysicsProvider &provider) {
+    for (const PhVector3f &turn :
+         {PhVector3f(2.0f, 0.0f, 0.0f), PhVector3f(0.0f, 2.0f, 0.0f),
+          PhVector3f(0.0f, 0.0f, 2.0f)}) {
+      Stage stage;
+      stage.box("light", {0.0f, 0.0f, 0.0f}).pull.turn = turn;
+      PhPhysicsBodyDesc &heavy =
+          stage.box("heavy", {5.0f, 0.0f, 0.0f}, {0.1f, 0.5f, 0.25f});
+      heavy.mass = 40.0f;
+      heavy.pull.turn = turn;
+      auto world = provider.createWorld(stage.snapshot.world);
+      world->rebuild(stage.snapshot);
+      stepFor(*world, stage, 0.25);
+      const PhVector3f wanted(turn * 0.25f);
+      for (const char *name : {"light", "heavy"}) {
+        SCOPED_TRACE(name);
+        expectNear(stateOf(*world, name).angularVelocity, wanted, 0.01f);
+        expectNear(velocityOf(*world, name), {0.0f, 0.0f, 0.0f}, 1e-3f);
+      }
+      // Some odd way round, where its own axes are not the world's.
+      stage.snapshot.bodies[1].worldTransform.setRotation(
+          PhQuaternionf(PhVector3f(1.0f, 2.0f, 0.5f).normalized(), 1.1f));
+      auto turned = provider.createWorld(stage.snapshot.world);
+      turned->rebuild(stage.snapshot);
+      stepFor(*turned, stage, kFrame);
+      const PhVector3f before = stateOf(*turned, "heavy").angularVelocity;
+      stepFor(*turned, stage, kFrame);
+      expectNear(PhVector3f(stateOf(*turned, "heavy").angularVelocity - before),
+                 PhVector3f(turn * static_cast<float>(kFrame)), 1e-3f);
+    }
+  });
+}
+
+TEST(PhantomForceTest, AWindTurnsItAsFastAsTheAirTurns) {
+  inEach([](PhPhysicsProvider &provider) {
+    for (const float grip : {2.0f, 1e4f}) {
+      SCOPED_TRACE(grip);
+      Stage stage;
+      PhPhysicsBodyDesc &body = stage.box("body", {0.0f, 0.0f, 0.0f});
+      body.pull.grip = grip;
+      body.pull.turn = {0.0f, 3.0f * grip, 0.0f};
+      auto world = provider.createWorld(stage.snapshot.world);
+      world->rebuild(stage.snapshot);
+      stepFor(*world, stage, 0.5);
+      expectNear(stateOf(*world, "body").angularVelocity,
+                 {0.0f, 3.0f * (1.0f - std::exp(-grip * 0.5f)), 0.0f}, 0.05f);
+    }
+  });
+}
+
+// One whose mass lies beside its middle is taken by that: it turns round there,
+// and slower and slower as the air stands still.
 TEST(PhantomForceTest, ATurningOneIsHeldByItsCentreOfMass) {
   inEach([](PhPhysicsProvider &provider) {
     Stage stage;
@@ -237,6 +290,8 @@ TEST(PhantomForceTest, ATurningOneIsHeldByItsCentreOfMass) {
     body.angularVelocity = {0.0f, 6.0f, 0.0f};
     // As a brake.
     body.pull.grip = 50.0f;
+    // For it to go on turning.
+    body.pull.turn = {0.0f, 6.0f * 50.0f, 0.0f};
     auto world = provider.createWorld(stage.snapshot.world);
     world->rebuild(stage.snapshot);
     stepFor(*world, stage, 0.5);
@@ -251,6 +306,10 @@ TEST(PhantomForceTest, ATurningOneIsHeldByItsCentreOfMass) {
       expectNear(centre(), before, 5e-3f);
     }
     EXPECT_NEAR(stateOf(*world, "body").angularVelocity.y(), 6.0f, 0.1f);
+    stage.snapshot.bodies.back().pull.turn = {0.0f, 0.0f, 0.0f};
+    stepFor(*world, stage, 0.5);
+    expectNear(centre(), before, 5e-3f);
+    EXPECT_NEAR(stateOf(*world, "body").angularVelocity.y(), 0.0f, 0.01f);
   });
 }
 
