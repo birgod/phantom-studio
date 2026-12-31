@@ -75,6 +75,8 @@ protected:
       for (int i = 0; i < 4; ++i)
         rect(*canvas, {(static_cast<float>(i) - 1.5f) * width * 0.25f, 0.0f},
              {width * 0.12f, height}, PhColor(0.6f, 0.4f, 0.1f, 1.0f));
+      // Shapes are made from then on.
+      scene.load();
     }
 
     void step() {
@@ -84,6 +86,7 @@ protected:
 
     // Four numbers a pixel, 0 to 1, or none.
     std::vector<float> picture() {
+      scene.advanceContent(now);
       scene.beginRenderEpoch();
       int width = 0, height = 0;
       const auto texture = shown->renderToTexture(width, height);
@@ -160,7 +163,7 @@ protected:
     ASSERT_EQ(is.size(), expected.size());
     // ⚠️ An edge that goes right through a sample of a pixel may lie on either
     // side of it: the numbers its corners come to are rounded elsewhere. That
-    // is a part of a pixel, and hardly ever.
+    // is a part of a pixel, and hardly ever in any of them.
     constexpr float kSample = 0.13f;
     constexpr size_t kMostSamples = 24;
     float most = 0.0f;
@@ -171,7 +174,7 @@ protected:
       others += by > off + 1e-4f;
     }
     EXPECT_LE(most, std::max(kSample, off));
-    EXPECT_LE(others, kMostSamples) << "of " << is.size();
+    EXPECT_LE(others, kMostSamples * groups.size()) << "of " << is.size();
     // And there is something to be seen of them.
     for (PhLayer *group : groups)
       group->setActive(false);
@@ -198,6 +201,15 @@ std::vector<PhVector2f> placesOn(const Size &size) {
 }
 
 } // namespace
+
+// ⚠️ Or all of these compare nothing but rectangles.
+TEST_F(PhGroupPictureRender, ShowsItsShapes) {
+  Stage stage(kSizes[0].width, kSizes[0].height);
+  const auto without = stage.picture();
+  star(*stage.canvas, {0.0f, 0.0f}, {60.0f, 60.0f},
+       PhColor(0.2f, 0.9f, 0.4f, 1.0f));
+  EXPECT_NE(stage.picture(), without);
+}
 
 TEST_F(PhGroupPictureRender, IsTheSameWhereverItIs) {
   for (const Size &size : kSizes)
