@@ -8304,6 +8304,22 @@ type SceneComposite.TextLayerComponent : LayerComponent
   property vertical: bool
   property wrapAtPhrases: bool
   property wrapLength: float
+type SceneComposite.TextOutlineLayerComponent : LayerComponent
+  constructor()
+  property gradientAspect: float
+  property gradientEnd: Vector2f
+  property gradientFocus: Vector2f
+  property gradientOffset: float
+  property gradientSpread: GradientSpread
+  property gradientStart: Vector2f
+  property hasGradient: bool [readonly]
+  property hasGradientEnds: bool [readonly]
+  property isGradientRound: bool [readonly]
+  property lineColor: Color
+  property lineGradient: Gradient
+  property lineJoin: ShapeLineJoin
+  property lineWidth: float
+  property paint: ShapeFill
 type SceneComposite.TextPathLayerComponent : LayerComponent
   constructor()
   property distance: float

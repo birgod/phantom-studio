@@ -14,6 +14,7 @@
 #include <scene/composite/components/PhSvgLayerComponent.hpp>
 #include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
+#include <scene/composite/components/PhTextOutlineLayerComponent.hpp>
 #include "PhCanvasPixels.hpp"
 
 #include <algorithm>
@@ -284,6 +285,24 @@ TEST_F(PhShapeLayersRender, Texts) {
     expectSameText("Aft&\nRtW4", latin, lined);
     expectSameText("Aft&\nRtW4", variable, lined);
   }
+  // Several lines around one another, with what is done to each letter.
+  expectSameText("Rim", latin, [](PhLayer &layer, Text &text) {
+    text.setOutlineWidth(4.0f);
+    text.setOutlineColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    for (const auto fill : {Text::Fill::Solid, Text::Fill::Linear}) {
+      auto around = std::make_shared<PhTextOutlineLayerComponent>();
+      around->setLineWidth(8.0f);
+      around->setLineColor(PhColor(0.0f, 0.4f, 0.8f, 1.0f));
+      around->setPaint(fill);
+      layer.addComponent(around);
+    }
+    auto animator = std::make_shared<Animator>();
+    animator->setSelection(Animator::Selection::Range);
+    animator->setFalloff(Animator::Falloff::RampUp);
+    animator->setPosition({0.0f, 24.0f});
+    animator->setRotation(40.0f);
+    layer.addComponent(animator);
+  });
   expectSameText("縦「書」\nだ。12", japanese, [](PhLayer &layer, Text &text) {
     text.setVertical(true);
     text.setFontSize(36);

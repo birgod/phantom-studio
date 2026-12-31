@@ -198,9 +198,8 @@ public:
 
   // Its letters, where something moves them.
   std::vector<PhVectorTransform> shownParts() const override;
-  float shownBeyond() const override {
-    return hasOutline() ? outlineWidth() * 0.5f : 0.0f;
-  }
+  // By its own outline and those of each PhTextOutlineLayerComponent beside it.
+  float shownBeyond() const override;
   // Around the letters along a path.
   std::optional<PhLayerFrame> shownFrame() const override;
 

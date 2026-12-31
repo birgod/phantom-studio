@@ -16,6 +16,7 @@
 #include "scene/composite/components/PhTextAnimatorLayerComponent.hpp"
 #include "scene/composite/components/PhTextCounterLayerComponent.hpp"
 #include "scene/composite/components/PhTextLayerComponent.hpp"
+#include "scene/composite/components/PhTextOutlineLayerComponent.hpp"
 #include "scene/composite/components/PhTextPathLayerComponent.hpp"
 #include "scene/composite/components/PhTimelineLayerComponent.hpp"
 
@@ -38,7 +39,8 @@ constexpr const char *kNothing =
 bool isOfText(const PhComponent *component) {
   return dynamic_cast<const PhTextAnimatorLayerComponent *>(component) ||
          dynamic_cast<const PhTextPathLayerComponent *>(component) ||
-         dynamic_cast<const PhTextCounterLayerComponent *>(component);
+         dynamic_cast<const PhTextCounterLayerComponent *>(component) ||
+         dynamic_cast<const PhTextOutlineLayerComponent *>(component);
 }
 
 // Plays as the animation does, from where it is.

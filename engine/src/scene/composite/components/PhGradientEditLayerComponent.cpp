@@ -14,11 +14,13 @@
 #include "scene/composite/components/PhShapeLayerComponent.hpp"
 #include "scene/composite/components/PhShapePartLayerComponents.hpp"
 #include "scene/composite/components/PhTextLayerComponent.hpp"
+#include "scene/composite/components/PhTextOutlineLayerComponent.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <variant>
@@ -97,7 +99,7 @@ struct TextOutline {
 using Source =
     std::variant<PhShapeLayerComponent *, PhShapeFillLayerComponent *,
                  PhShapeLineLayerComponent *, PhTextLayerComponent *,
-                 TextOutline>;
+                 TextOutline, PhTextOutlineLayerComponent *>;
 
 PhLayerComponent *componentOf(const Source &source) {
   return std::visit(
@@ -106,6 +108,10 @@ PhLayerComponent *componentOf(const Source &source) {
 }
 bool isOutline(const Source &source) {
   return std::holds_alternative<TextOutline>(source);
+}
+bool hasLine(const Source &source) {
+  return std::visit(
+      [](const auto &of) { return requires { of->lineGradient(); }; }, source);
 }
 // Another one for each of the two that a text has.
 std::string idOf(const Source &source) {
@@ -311,6 +317,9 @@ struct PhGradientEditLayerComponent::Impl {
     const auto takeText = [&](PhTextLayerComponent *text) {
       if (!text)
         return;
+      for (auto *around : std::views::reverse(
+               node->getComponents<PhTextOutlineLayerComponent>()))
+        take(around);
       const bool hasLine =
           text->isEnabled() && text->hasOutline() && text->hasOutlineGradient();
       if (hasLine && text->outlineBehind())
@@ -846,9 +855,8 @@ void PhGradientEditLayerComponent::Impl::commit(const Source &source,
     set(of + "Aspect", PhVariant(before.aspect), PhVariant(after.aspect));
   if (was.colors != now.colors)
     set(isOutline(source) ? of
-        : std::holds_alternative<PhShapeLineLayerComponent *>(source)
-            ? "lineGradient"
-            : "fillGradient",
+        : hasLine(source) ? "lineGradient"
+                          : "fillGradient",
         PhVariant(std::make_shared<PhGradient>(was.colors)),
         PhVariant(std::make_shared<PhGradient>(now.colors)));
   PhCommandGroupScope group(cs, commands.size(), "Move Gradient");

@@ -173,6 +173,8 @@ public:
     float kept = 1.0f, keptOpacity = 1.0f;
     // The same of the colour of its outline.
     float outlineKept = 1.0f, outlineKeptOpacity = 1.0f;
+    // What is left of the opacity of all else around it.
+    float opacity = 1.0f;
   };
   // One for each glyph of the layout, as all of them together have it.
   static std::vector<Letter>

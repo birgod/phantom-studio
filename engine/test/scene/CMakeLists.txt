@@ -321,6 +321,18 @@ set_target_properties(PhTextGradientTest PROPERTIES
 
 ph_gtest_discover_tests(PhTextGradientTest)
 
+add_executable(PhTextOutlineTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTextOutlineTest.cpp)
+
+target_link_libraries(PhTextOutlineTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhTextOutlineTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhTextOutlineTest)
+
 add_executable(PhTextPathTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTextPathTest.cpp)
 
 target_link_libraries(PhTextPathTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

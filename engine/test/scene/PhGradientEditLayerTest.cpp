@@ -7,6 +7,7 @@
 #include "scene/composite/components/PhShapeLayerComponent.hpp"
 #include "scene/composite/components/PhShapePartLayerComponents.hpp"
 #include "scene/composite/components/PhTextLayerComponent.hpp"
+#include "scene/composite/components/PhTextOutlineLayerComponent.hpp"
 
 #include <memory>
 #include <numbers>
@@ -601,4 +602,21 @@ TEST_F(PhGradientEditLayerTest, TheOutlineOfATextHasThemToo) {
   commands->undo();
   commands->undo();
   EXPECT_EQ(text->outlineGradient().stops().size(), 2u);
+
+  // And so has each line around that.
+  auto around = std::make_shared<PhTextOutlineLayerComponent>();
+  node->addComponent(around);
+  text->setOutlineFill(Fill::Solid);
+  text->setFill(Fill::Solid);
+  around->setPaint(Fill::Linear);
+  EXPECT_EQ(tool->edited(), around.get());
+  drag({1.0f, 0.5f}, {0.7f, 0.1f});
+  expectNear(around->gradientEnd(), {0.7f, 0.1f});
+  EXPECT_TRUE(doubleClick({0.35f, 0.3f}));
+  release({0.35f, 0.3f});
+  EXPECT_EQ(around->lineGradient().stops().size(), 3u);
+  commands->undo();
+  commands->undo();
+  expectNear(around->gradientEnd(), {1.0f, 0.5f});
+  EXPECT_EQ(around->lineGradient().stops().size(), 2u);
 }

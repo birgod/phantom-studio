@@ -475,6 +475,7 @@ Animator::arranged(const Text &text,
         letters[i].keptOpacity *= opacity;
         line.a *= opacity;
         letters[i].outlineKeptOpacity *= opacity;
+        letters[i].opacity *= opacity;
       }
     }
     for (size_t i = 0; i < count; ++i) {
@@ -687,7 +688,9 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleEquals, true)
       .property("recolorOutline", &Animator::recolorsOutline,
                 &Animator::setRecolorsOutline)
-      .meta(PhMeta::Description, "If the text has an outline.")
+      .meta(
+          PhMeta::Description,
+          "If the text has an outline. Each Text Outline keeps its own colour.")
       .property("outlineColor", &Animator::outlineColor,
                 &Animator::setOutlineColor)
       .meta(PhMeta::EditorVisibleWhen, "recolorOutline")
