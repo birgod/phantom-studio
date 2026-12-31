@@ -2,6 +2,7 @@
 
 #include "PhEditor.hpp"
 #include "common/PhSelectionModel.hpp"
+#include "timeline/PhFlowingKeys.hpp"
 #include "timeline/PhMorphMotions.hpp"
 #include "timeline/PhMorphPieces.hpp"
 #include "timeline/PhOwnMotions.hpp"
@@ -1144,6 +1145,56 @@ TEST_F(PhTimelineModelTest, AClipIsMadeLongerForAKeyPastItsEnd) {
   settle();
   EXPECT_EQ(clip->duration(), 0.0) << "up to the last key";
   EXPECT_EQ(clip->length(), 7.0);
+}
+
+// What flows goes on to the end of a timeline or a clip, however long that is
+// made, in the same step.
+TEST_F(PhTimelineModelTest, WhatFlowsGoesToTheEnd) {
+  const auto flowing = [](PhAnimationClip &clip) {
+    auto &track = clip.track("spin", "float");
+    track.ensureChannels(1);
+    track.channel(0).insertKey({0.0, 0.0, PhKeyInterp::Linear});
+    track.channel(0).insertKey({3.0, 1.0, PhKeyInterp::Linear});
+    PhFlowingKeys::note(track, 0.0, 3.0, 1.0);
+  };
+  PhAnimationClip slide = positionClip();
+  flowing(slide);
+  slide.setDuration(3.0);
+  const auto clip = clipAsset(slide, "Slide");
+  animationOn(cube)->setClip(clip);
+  auto *timeline = addTimeline({other->id()});
+  PhTimeline arranged = timeline->timeline();
+  flowing(arranged.track(0).clips.emplace_back().animation);
+  arranged.setDuration(3.0);
+  timeline->setTimeline(arranged);
+  open();
+
+  const auto keys = [&](bool ofClip) {
+    return ofClip ? keysIn(clip->tracks(), "spin")
+                  : keysIn(*timeline, 0, "spin");
+  };
+  for (const bool ofClip : {true, false}) {
+    SCOPED_TRACE(ofClip);
+    select(ofClip ? cube : timeline->node());
+    model.setTimelineDuration(9.0);
+    settle();
+    EXPECT_EQ(keys(ofClip), (Keys{{0.0, 0.0}, {9.0, 3.0}}));
+    EXPECT_EQ(model.duration(), 9.0);
+    model.setTimelineDuration(6.0);
+    settle();
+    EXPECT_EQ(keys(ofClip), (Keys{{0.0, 0.0}, {6.0, 2.0}}));
+    commands->undo();
+    commands->undo();
+    settle();
+    EXPECT_EQ(keys(ofClip), (Keys{{0.0, 0.0}, {3.0, 1.0}}));
+    EXPECT_EQ(model.duration(), 3.0);
+  }
+  // A key of something else past the end takes it along.
+  select(cube);
+  model.moveKeys({keyRef(0, "position", 2.0)}, 4.0);
+  settle();
+  EXPECT_EQ(clip->duration(), 6.0);
+  EXPECT_EQ(keys(true), (Keys{{0.0, 0.0}, {6.0, 2.0}}));
 }
 
 // A clip that came with a model is shown, and edited as a copy.

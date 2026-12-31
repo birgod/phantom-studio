@@ -1,5 +1,6 @@
 #include "timeline/PhShapeLooks.hpp"
 
+#include "timeline/PhFlowingKeys.hpp"
 #include "timeline/PhGradientMotions.hpp"
 #include "timeline/PhKeyCuts.hpp"
 #include "timeline/PhKeyables.hpp"
@@ -397,6 +398,9 @@ std::vector<Keyed> keyedIn(const PhTimeline &copied,
         if (same == it->keys.end()) {
           it->keys.push_back(property);
           it->keys.back().setReplaced({});
+          if (const auto flow = PhFlowingKeys::of(property))
+            PhFlowingKeys::note(it->keys.back(), flow->begin, flow->end,
+                                flow->round);
           continue;
         }
         for (size_t c = 0;
@@ -703,6 +707,19 @@ struct Putting {
       change(parts, span.second - span.first, span.first);
     else if (path == kOffset && gradient.component == &component)
       change(parts, gradient.turns, 0.0);
+    // What flows does so to the end there is here.
+    auto flow = PhFlowingKeys::of(saved);
+    if (flow) {
+      if (gradient.component == &component)
+        flow->round *= gradient.turns;
+      const auto way = PhFlowingKeys::wayFor(
+          flow->round, timeline.effectiveDuration() - at - flow->begin, 0.0);
+      std::vector<PhKeyframe> keys = parts.channels()[0].keys();
+      flow->end = flow->begin + way.seconds;
+      keys.back().time = flow->end;
+      keys.back().value = keys[keys.size() - 2].value + way.by;
+      parts.channel(0).setKeys(std::move(keys));
+    }
     const Numbers rest =
         numbersAt(parts, comes ? lastOf(parts) : firstOf(parts));
     // The places of a gradient that is given to it are as they were.
@@ -735,7 +752,10 @@ struct Putting {
     if (property.typeName() != saved.typeName())
       return false;
     insert(property, made, comes, begin, scale);
-    clip.reachTo(begin + saved.endTime() * scale);
+    if (flow)
+      PhFlowingKeys::note(property, begin + flow->begin * scale,
+                          begin + flow->end * scale, flow->round);
+    clip.reachTo(begin + parts.endTime() * scale);
 
     const auto index = static_cast<int>(&clip - lane.clips.data());
     std::vector<double> times;
@@ -1048,7 +1068,8 @@ std::optional<Own> made(const PhTimeline &timeline,
     std::vector<bool> sides;
     for (const PhAnimationTrack &property : keyed.keys) {
       const auto itself = comesByItself(keyed);
-      sides.push_back(itself  ? *itself
+      sides.push_back(itself                        ? *itself
+                      : PhFlowingKeys::of(property) ? false
                       : comes ? *comes
                               : comesTo(keyed, property).value_or(likely));
     }
@@ -1077,7 +1098,11 @@ std::optional<Own> made(const PhTimeline &timeline,
             key.time = std::max(0.0, key.time - own.after);
           moved.channel(c).setKeys(std::move(each));
         }
+        const auto flow = PhFlowingKeys::of(keyed.keys[i]);
         sayHow(moved);
+        if (flow)
+          PhFlowingKeys::note(moved, flow->begin - own.after,
+                              flow->end - own.after, flow->round);
         of.push_back(std::move(moved));
       }
       if (of.empty())
@@ -1156,6 +1181,7 @@ void put(PhTimeline &timeline, PhObject *owner, PhObject &object,
                   layer.name());
   };
   PhShapeMotions::eachOf(object, layersFor(own, object), done, putOn);
+  PhFlowingKeys::fit(timeline, &placed);
 }
 
 } // namespace PhShapeLooks

@@ -1302,12 +1302,12 @@ std::optional<std::vector<Off>> offAt(PhAnimationTrack &property,
   std::vector<Off> off;
   for (size_t i = property.replaced().size(); i-- > 0;) {
     const PhReplacedKeys what = property.replaced()[i];
-    if (!(isAny || PhReplaced::isKept(what)) || !isWhole(what) ||
+    const Preset *preset = known(what.by);
+    if (!((isAny && preset) || PhReplaced::isKept(what)) || !isWhole(what) ||
         !PhReplaced::isAsPut(property, what))
       continue;
     if (what.way.empty())
       return std::nullopt;
-    const Preset *preset = known(what.by);
     const bool comesIn = preset && preset->kind == Kind::In;
     Off &each = off.emplace_back(what);
     if (PhReplaced::isKept(what)) {

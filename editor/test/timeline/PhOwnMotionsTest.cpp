@@ -1436,6 +1436,25 @@ TEST_F(PhOwnLooksTest, ColorsOfTextsFlowOnOtherTexts) {
   EXPECT_NEAR(at(textOf(plain), "gradientOffset", 1e3), way, 1e-4);
   steps.back()->undo();
 
+  // They flow to the end there is, wherever they begin.
+  auto longer = std::make_shared<PhTimeline>(timeline());
+  longer->setDuration(10.0);
+  ASSERT_TRUE(host->setProperty("timeline", PhVariant(longer)));
+  run(PhGradientMotions::flowing(scene, host.get(), {source->id()}, false, 0.0,
+                                 "Test"));
+  const auto whole = saved(source, "Whole", true);
+  put(whole, std::vector{plain, cone}, 4.0);
+  for (PhLayer *each : {plain, cone}) {
+    const auto &keys =
+        keysOf(textOf(each), "gradientOffset")->channels()[0].keys();
+    ASSERT_EQ(keys.size(), 2u);
+    EXPECT_NEAR(keys[0].time, 4.0, 1e-6);
+    EXPECT_NEAR(keys[1].time, 10.0, 1e-6);
+  }
+  EXPECT_NEAR(at(textOf(plain), "gradientOffset", 10.0), 4.0, 1e-4);
+  EXPECT_NEAR(at(textOf(cone), "gradientOffset", 10.0), 2.25, 1e-4);
+  steps.back()->undo();
+
   // A shape gets one from a shape as well.
   PhLayer *bar = shape(Has::Fill), *other = shape(Has::Fill);
   run(PhGradientMotions::flowing(scene, host.get(), {bar->id()}, true, 0.0,

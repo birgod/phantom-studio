@@ -6,6 +6,7 @@
 #include "property/PhReflectedProperties.hpp"
 #include "timeline/PhAutoKey.hpp"
 #include "timeline/PhClipTimeline.hpp"
+#include "timeline/PhFlowingKeys.hpp"
 #include "timeline/PhGradientMotions.hpp"
 #include "timeline/PhKeyables.hpp"
 #include "timeline/PhMorphMotions.hpp"
@@ -1198,7 +1199,10 @@ void PhTimelineModel::postKeysEdit(
   auto placed = std::make_shared<PhKeyEdits::Keys>();
   postTimelineEdit(
       [edit = std::move(edit), placed](PhScene &scene, PhTimeline &tl) {
-        return edit(scene, tl, *placed);
+        if (!edit(scene, tl, *placed))
+          return false;
+        PhFlowingKeys::fit(tl, placed.get());
+        return true;
       },
       After::Show, [this, placed] { tellPlaced(*placed); });
 }

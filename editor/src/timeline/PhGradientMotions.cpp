@@ -1,5 +1,6 @@
 #include "timeline/PhGradientMotions.hpp"
 
+#include "timeline/PhFlowingKeys.hpp"
 #include "timeline/PhTimelineOwner.hpp"
 #include <animation/PhAnimationValueAdapter.hpp>
 #include <animation/PhTimeline.hpp>
@@ -29,11 +30,6 @@ using Shape = PhShapeLayerComponent;
 constexpr const char *kOffset = "gradientOffset";
 constexpr const char *kSpread = "gradientSpread";
 
-// How long the colours take to be where they were, to and fro or once.
-constexpr double kToAndFro = 4.0;
-constexpr double kOnce = 3.0;
-// What is left of a timeline has to be so long for them to flow to its end.
-constexpr double kShortest = 1.0;
 constexpr double kChange = 1.2;
 // More than these are no picture anybody draws, and each gets a track.
 constexpr size_t kMostLayers = 300;
@@ -211,7 +207,7 @@ struct Making {
     settings.push_back(
         {PhRef<PhObject>(part.component), path, std::move(value)});
   }
-  void key(const Painted &part, const char *path, const char *typeName,
+  bool key(const Painted &part, const char *path, const char *typeName,
            const PhVariant &from, const PhVariant &to, double seconds,
            PhTweenEasing easing) {
     if (PhMotionSteps::put(timeline, owner, *part.component,
@@ -220,10 +216,11 @@ struct Making {
                            time, placed)) {
       if (!isOnlyShown)
         set(part, path, from);
-    } else {
-      PH_LOG_WARN("{}: the animation clip does not reach what fills it",
-                  part.component->layer()->name());
+      return true;
     }
+    PH_LOG_WARN("{}: the animation clip does not reach what fills it",
+                part.component->layer()->name());
+    return false;
   }
 
   PhColor colorOf(const Painted &part) const {
@@ -254,22 +251,19 @@ struct Making {
       repeats = spread == Spread::Repeat;
     }
     const double round = repeats ? 1.0 : 2.0;
-    const double seconds = repeats ? kOnce : kToAndFro;
-    const double left = end - time;
-    const double length = left < kShortest ? seconds : left;
-    // Whole rounds from how it is where the timeline begins, as near as that
-    // comes to the usual speed, and at least half of one.
-    const double way = back ? -1.0 : 1.0;
     const double now = at(part, kOffset, time).toDouble();
     const double first = at(part, kOffset, 0.0).toDouble();
-    double to =
-        first +
-        round *
-            std::round((now + way * length / seconds * round - first) / round);
-    if ((to - now) * way < round * 0.5)
-      to += way * round;
-    key(part, kOffset, "float", PhVariant(static_cast<float>(now)),
-        PhVariant(static_cast<float>(to)), length, PhTweenEasing::Linear);
+    const double whole = back ? -round : round;
+    const auto way = PhFlowingKeys::wayFor(whole, end - time, now - first);
+    if (!key(part, kOffset, "float", PhVariant(static_cast<float>(now)),
+             PhVariant(static_cast<float>(now + way.by)), way.seconds,
+             PhTweenEasing::Linear))
+      return;
+    const PhKeyEdits::Key &from = placed[placed.size() - 2];
+    PhFlowingKeys::note(*timeline.track(static_cast<size_t>(from.track))
+                             .clips[static_cast<size_t>(from.clip)]
+                             .animation.findTrack(kOffset),
+                        from.time, placed.back().time, whole);
   }
 
   void change(const Painted &part, const Scheme &scheme) {
@@ -335,6 +329,7 @@ Placed placed(PhScene &scene, PhObject *owner,
         for (PhLayer *layer : layers)
           for (const Painted &part : partsOf(*layer))
             put(making, part);
+        PhFlowingKeys::fit(timeline, &result.keys);
         return !result.keys.empty();
       });
   if (!edits.empty())

@@ -1,5 +1,6 @@
 #include "timeline/PhKeyEdits.hpp"
 
+#include "timeline/PhFlowingKeys.hpp"
 #include "timeline/PhMotionPresets.hpp"
 #include "timeline/PhReplaced.hpp"
 #include "timeline/PhTimelineEdits.hpp"
@@ -9,6 +10,7 @@
 #include <serialization/PhReflectionArchive.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -212,6 +214,9 @@ bool place(PhTimeline &timeline, Keys &keys, double rate, F &&timeOf) {
           });
           return std::optional(goes ? where(time) : time);
         });
+    // What is to go faster or slower does not go by the end any more.
+    if (rate != 1.0)
+      PhFlowingKeys::forget(*property);
   }
   Keys moved;
   for (const Key &key : keys) {
@@ -440,6 +445,7 @@ PhTimeline copy(const PhTimeline &timeline, const Keys &keys) {
                            [](const Copied &each) { return each.key.track; });
 
   PhTimeline copied;
+  std::map<int, size_t> places; // where each track is among the copied
   int from = -1;
   PhTimelineTrack *to = nullptr;
   for (auto &[key, channel, frame, motion] : all) {
@@ -449,6 +455,7 @@ PhTimeline copy(const PhTimeline &timeline, const Keys &keys) {
       to = &copied.addTrack(PhTimelineTrackKind::Animation, track.name);
       to->target = track.target;
       to->clips.emplace_back();
+      places[from] = copied.tracks().size() - 1;
     }
     // Taken out, they left their property its type and its channels.
     const PhAnimationTrack &like =
@@ -476,6 +483,27 @@ PhTimeline copy(const PhTimeline &timeline, const Keys &keys) {
     }
     frame.time -= first;
     property.channel(channel).insertKey(frame);
+  }
+  // What flows does so where it is put.
+  for (const OfProperty &each : byProperty(others)) {
+    const PhTimelineClip &clip = *clipOf(timeline.tracks(), each.first);
+    const PhAnimationTrack *property =
+        clip.animation.findTrack(each.first.path);
+    const auto flow = property ? PhFlowingKeys::of(*property) : std::nullopt;
+    if (!flow || !std::ranges::all_of(
+                     std::array{flow->begin, flow->end}, [&](double time) {
+                       return std::ranges::any_of(each.times, [&](double own) {
+                         return std::abs(own - time) < kKeyEpsilon;
+                       });
+                     }))
+      continue;
+    const auto where = [&](double time) {
+      return clip.start + time / scaleOf(clip) - first;
+    };
+    PhFlowingKeys::note(*copied.track(places[each.first.track])
+                             .clips[0]
+                             .animation.findTrack(each.first.path),
+                        where(flow->begin), where(flow->end), flow->round);
   }
   return copied;
 }
@@ -544,10 +572,14 @@ Keys paste(PhTimeline &timeline, const PhTimeline &copied, double time,
         }
       for (const double at : times)
         pasted.push_back({index, clipIndex, property.path(), at});
+      if (const auto flow = PhFlowingKeys::of(property))
+        PhFlowingKeys::note(own, where(flow->begin), where(flow->end),
+                            flow->round);
     }
     if (pasted.size() > before)
       timeline.setTracks(std::move(tracks));
   }
+  PhFlowingKeys::fit(timeline, &pasted);
   return pasted;
 }
 

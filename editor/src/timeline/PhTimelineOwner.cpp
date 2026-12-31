@@ -1,6 +1,7 @@
 #include "timeline/PhTimelineOwner.hpp"
 
 #include "timeline/PhClipTimeline.hpp"
+#include "timeline/PhFlowingKeys.hpp"
 #include <animation/PhAnimationClip.hpp>
 #include <animation/PhTimelinePlayer.hpp>
 #include <core/PhObject.hpp>
@@ -293,6 +294,7 @@ std::vector<PhScenePropertyEdit> edited(PhScene &scene, PhObject *owner,
     PhTimeline timeline = *now;
     if (!edit(scene, timeline))
       return {};
+    PhFlowingKeys::fit(timeline);
     return {{PhRef<PhObject>(held), "timeline",
              PhVariant(std::make_shared<PhTimeline>(std::move(timeline)))}};
   }
@@ -305,6 +307,19 @@ std::vector<PhScenePropertyEdit> edited(PhScene &scene, PhObject *owner,
   PhTimeline timeline = PhClipTimeline::toEdit(*now, host);
   if (!edit(scene, timeline))
     return {};
+  // All of its tracks are as long as the clip, which a key past its end made
+  // longer.
+  double length = timeline.duration();
+  if (length > 0.0 && length == now->duration())
+    for (const PhTimelineTrack &track : timeline.tracks())
+      for (const PhTimelineClip &each : track.clips)
+        length = std::max(length, each.animation.effectiveDuration());
+  auto tracks = timeline.tracks();
+  for (PhTimelineTrack &track : tracks)
+    for (PhTimelineClip &each : track.clips)
+      each.animation.setDuration(length);
+  timeline.setTracks(std::move(tracks));
+  const bool flows = PhFlowingKeys::fit(timeline);
   const auto keyed = PhClipTimeline::edited(*now, host, scene, timeline);
   if (!keyed)
     return {};
@@ -313,7 +328,7 @@ std::vector<PhScenePropertyEdit> edited(PhScene &scene, PhObject *owner,
   if (keyed->duration() != now->duration())
     edits.push_back({target, "duration", PhVariant(keyed->duration())});
   // Its length alone was edited.
-  if (timeline.duration() != now->duration())
+  if (timeline.duration() != now->duration() && !flows)
     return edits;
   edits.push_back({target, "tracks",
                    PhVariant(std::make_shared<std::vector<PhAnimationTrack>>(
