@@ -155,6 +155,12 @@ bool PhShapePaint::setSpread(Spread spread) {
   _spread = spread;
   return _changed = true;
 }
+bool PhShapePaint::setOffset(float offset) {
+  if (_offset == offset || !std::isfinite(offset))
+    return false;
+  _offset = offset;
+  return _changed = true;
+}
 
 void PhShapePaint::update(const PhVector2f &size) {
   if (!_changed && (!hasGradient() || _size == size))
@@ -171,6 +177,7 @@ void PhShapePaint::update(const PhVector2f &size) {
                : _fill == Fill::Radial ? PhVectorPaint::Kind::Radial
                                        : PhVectorPaint::Kind::Angular;
   paint.spread = _spread;
+  paint.offset = _offset;
   paint.focal = _focus;
   for (const PhGradientStop &stop : _gradient.stops())
     paint.stops.push_back({stop.position, stop.color});

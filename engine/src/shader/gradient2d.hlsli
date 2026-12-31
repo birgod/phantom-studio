@@ -11,6 +11,7 @@ cbuffer PaintBlock : register(b0, space3)
     float4 focal; // its middle and radius; w: the opacity
     int4 how;     // x: 0 linear, 1 radial, 2 angular, y: 0 held, 1 to and fro,
                   // 2 again and again, z: how many colours
+    float4 moved; // x: how far on the colours are
     float4 at[8]; // where they are, four to each
     float4 colors[32]; // straight, a signal
 };
@@ -67,6 +68,7 @@ float4 phGradientColor(float2 from)
                     ? (abs(b) < 1e-12 ? 0.0 : c / (2.0 * b))
                     : (b - sqrt(max(b * b - a * c, 0.0))) / a;
     }
+    along -= moved.x;
     // How much of it is in a pixel.
     float2 across = float2(ddx(along), ddy(along));
     if (how.x == 2) // which jumps where it comes around

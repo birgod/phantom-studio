@@ -78,6 +78,8 @@ public:
   float gradientAspect() const;
   void setGradientSpread(Spread spread);
   Spread gradientSpread() const;
+  void setGradientOffset(float offset);
+  float gradientOffset() const;
 
   void setAlign(PhTextAlign align);
   PhTextAlign align() const;

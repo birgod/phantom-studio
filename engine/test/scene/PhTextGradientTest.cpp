@@ -9,6 +9,7 @@
 #include "scene/composite/components/PhTextLayerComponent.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -247,6 +248,8 @@ TEST_F(PhTextGradientTest, IsKeptInAFile) {
   text->setGradientFocus({0.1f, 0.2f});
   text->setGradientAspect(0.5f);
   text->setGradientSpread(Text::Spread::Reflect);
+  text->setGradientOffset(-1.25f);
+  text->setGradientOffset(NAN);
   auto *type = PhTypeRegistry::getType<Text>();
   Text read;
   PhReflectionArchive::load(&read, type,
@@ -258,4 +261,5 @@ TEST_F(PhTextGradientTest, IsKeptInAFile) {
   EXPECT_EQ(read.gradientFocus(), text->gradientFocus());
   EXPECT_EQ(read.gradientAspect(), 0.5f);
   EXPECT_EQ(read.gradientSpread(), Text::Spread::Reflect);
+  EXPECT_EQ(read.gradientOffset(), -1.25f);
 }

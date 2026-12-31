@@ -330,6 +330,7 @@ TEST_F(PhShapeLayersRender, TextsWithAGradient) {
       if (fill == Text::Fill::Radial)
         text.setGradientFocus({0.3f, 0.2f});
       text.setGradientAspect(0.7f);
+      text.setGradientOffset(0.35f);
       layer.setRotation(12.0f);
     });
     // Each takes its part of it along.

@@ -11,6 +11,7 @@ void PhGradientBlock2d::setPaint(const PhVectorPaint &paint) {
   focal[1] = middle.y();
   focal[2] = paint.focalRadiusWithin();
   how[1] = static_cast<int32_t>(paint.spread);
+  moved[0] = paint.offsetWithin();
   const auto put = [&](int i, float place, const PhColor &color) {
     at[i] = place;
     const float rgba[] = {color.r, color.g, color.b, color.a};

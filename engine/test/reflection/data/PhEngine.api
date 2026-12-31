@@ -8032,6 +8032,7 @@ type SceneComposite.ShapeFillLayerComponent : ShapePartLayerComponent
   property gradientAspect: float
   property gradientEnd: Vector2f
   property gradientFocus: Vector2f
+  property gradientOffset: float
   property gradientSpread: GradientSpread
   property gradientStart: Vector2f
   property hasGradient: bool [readonly]
@@ -8053,6 +8054,7 @@ type SceneComposite.ShapeLayerComponent : LayerComponent
   property gradientAspect: float
   property gradientEnd: Vector2f
   property gradientFocus: Vector2f
+  property gradientOffset: float
   property gradientSpread: GradientSpread
   property gradientStart: Vector2f
   property hasCorners: bool [readonly]
@@ -8080,6 +8082,7 @@ type SceneComposite.ShapeLineLayerComponent : ShapePartLayerComponent
   property gradientAspect: float
   property gradientEnd: Vector2f
   property gradientFocus: Vector2f
+  property gradientOffset: float
   property gradientSpread: GradientSpread
   property gradientStart: Vector2f
   property hasGradient: bool [readonly]
@@ -8269,6 +8272,7 @@ type SceneComposite.TextLayerComponent : LayerComponent
   property gradientAspect: float
   property gradientEnd: Vector2f
   property gradientFocus: Vector2f
+  property gradientOffset: float
   property gradientSpread: GradientSpread
   property gradientStart: Vector2f
   property hangingPunctuation: bool

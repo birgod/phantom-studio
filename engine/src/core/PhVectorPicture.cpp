@@ -240,11 +240,19 @@ PhColor PhVectorPaint::colorAlong(float along) const {
   return stops.back().color;
 }
 
+float PhVectorPaint::offsetWithin() const {
+  if (kind == Kind::Angular || spread == Spread::Repeat)
+    return offset - std::floor(offset);
+  if (spread == Spread::Reflect)
+    return offset - 2.0f * std::floor(offset * 0.5f);
+  return offset;
+}
+
 PhColor PhVectorPaint::colorAt(const PhVector2f &place) const {
   if (kind == Kind::Solid)
     return color;
-  float along = alongAt(gradientAt(place));
-  if (spread == Spread::Repeat)
+  float along = alongAt(gradientAt(place)) - offsetWithin();
+  if (kind == Kind::Angular || spread == Spread::Repeat)
     along -= std::floor(along);
   else if (spread == Spread::Reflect)
     along = 1.0f - std::abs(along - 2.0f * std::floor(along * 0.5f) - 1.0f);

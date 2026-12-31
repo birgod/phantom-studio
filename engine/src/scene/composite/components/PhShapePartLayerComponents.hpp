@@ -73,6 +73,8 @@ public:
   void setGradientAspect(float aspect);
   Spread gradientSpread() const;
   void setGradientSpread(Spread spread);
+  float gradientOffset() const;
+  void setGradientOffset(float offset);
 
   bool updatePart(const PhShapeOutline &outline) override;
   bool isFilled() const override;
@@ -123,6 +125,8 @@ public:
   void setGradientAspect(float aspect);
   Spread gradientSpread() const;
   void setGradientSpread(Spread spread);
+  float gradientOffset() const;
+  void setGradientOffset(float offset);
   Cap lineCap() const;
   void setLineCap(Cap cap);
   Join lineJoin() const;

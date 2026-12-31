@@ -629,6 +629,7 @@ private:
     PhVector2f start, end, focus{0.0f, 0.0f};
     float aspect = 1.0f;
     PhVectorPaint::Spread spread = PhVectorPaint::Spread::Pad;
+    float offset = 0.0f;
 
     template <typename On> void putOn(On &on) const {
       on.setGradientStart(start);
@@ -636,6 +637,7 @@ private:
       on.setGradientFocus(focus);
       on.setGradientAspect(aspect);
       on.setGradientSpread(spread);
+      on.setGradientOffset(offset);
     }
   };
   // `t`: from the places of the paint to pixels of the layer, from its middle.
@@ -704,6 +706,7 @@ private:
       for (PhGradientStop &stop : stops)
         stop.position = 1.0f - stop.position;
     }
+    look.offset = paint.offset * (goesBack ? -1.0f : 1.0f - inner);
     look.gradient.setStops(std::move(stops));
     look.start = parts(start, size) + PhVector2f(0.5f, 0.5f);
     look.end = parts(start + way, size) + PhVector2f(0.5f, 0.5f);

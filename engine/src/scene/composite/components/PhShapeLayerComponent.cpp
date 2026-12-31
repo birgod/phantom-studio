@@ -341,6 +341,12 @@ PhVectorPaint::Spread PhShapeLayerComponent::gradientSpread() const {
 void PhShapeLayerComponent::setGradientSpread(Spread spread) {
   changed(_impl->fill.paint.setSpread(spread), "gradientSpread");
 }
+float PhShapeLayerComponent::gradientOffset() const {
+  return _impl->fill.paint.offset();
+}
+void PhShapeLayerComponent::setGradientOffset(float offset) {
+  changed(_impl->fill.paint.setOffset(offset), "gradientOffset");
+}
 
 const PhVectorShape2d &PhShapeLayerComponent::vectorShape() const {
   return _impl->mask;

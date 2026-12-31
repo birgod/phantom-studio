@@ -94,6 +94,8 @@ public:
   bool setAspect(float aspect);
   Spread spread() const { return _spread; }
   bool setSpread(Spread spread);
+  float offset() const { return _offset; }
+  bool setOffset(float offset);
 
   // Brings the material up to date for a layer of that size.
   void update(const PhVector2f &size);
@@ -114,6 +116,7 @@ private:
   PhVector2f _focus{0.0f, 0.0f};
   float _aspect = 1.0f;
   Spread _spread = Spread::Pad;
+  float _offset = 0.0f;
   bool _changed = true;
   PhVector2f _size{0.0f, 0.0f}; // it was made for
 };
@@ -253,7 +256,14 @@ void phRegisterShapeGradient(PhType<T> &type, const char *fill) {
       .meta(PhMeta::EditorVisibleWhen, "hasGradientEnds")
       .meta(PhMeta::Description,
             "Past its ends: Pad holds the last colour, Reflect goes to and "
-            "fro, Repeat begins anew.");
+            "fro, Repeat begins anew.")
+      .property("gradientOffset", &T::gradientOffset, &T::setGradientOffset)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::EditorVisibleWhen, "hasGradient")
+      .meta(PhMeta::Description,
+            "How far the colours are moved on, 1 being as far as the gradient "
+            "goes or once around. A changing one has them flow, on and on "
+            "where they repeat or reflect.");
 }
 // The properties of a fill, on the type of what has one.
 template <typename T> void phRegisterShapeFill(PhType<T> &type) {

@@ -609,6 +609,13 @@ void PhTextLayerComponent::setGradientSpread(Spread spread) {
 PhTextLayerComponent::Spread PhTextLayerComponent::gradientSpread() const {
   return _impl->paint.spread();
 }
+void PhTextLayerComponent::setGradientOffset(float offset) {
+  if (_impl->paint.setOffset(offset))
+    notifyPropertyChanged("gradientOffset");
+}
+float PhTextLayerComponent::gradientOffset() const {
+  return _impl->paint.offset();
+}
 
 void PhTextLayerComponent::setAlign(PhTextAlign align) {
   if (_impl->align == align)

@@ -83,6 +83,12 @@ PhVectorPaint::Spread PhShapeFillLayerComponent::gradientSpread() const {
 void PhShapeFillLayerComponent::setGradientSpread(Spread spread) {
   changed(_impl->part.paint.setSpread(spread), "gradientSpread");
 }
+float PhShapeFillLayerComponent::gradientOffset() const {
+  return _impl->part.paint.offset();
+}
+void PhShapeFillLayerComponent::setGradientOffset(float offset) {
+  changed(_impl->part.paint.setOffset(offset), "gradientOffset");
+}
 
 bool PhShapeFillLayerComponent::updatePart(const PhShapeOutline &outline) {
   _impl->part.update(outline);
@@ -173,6 +179,12 @@ PhVectorPaint::Spread PhShapeLineLayerComponent::gradientSpread() const {
 }
 void PhShapeLineLayerComponent::setGradientSpread(Spread spread) {
   changed(_impl->part.paint.setSpread(spread), "gradientSpread");
+}
+float PhShapeLineLayerComponent::gradientOffset() const {
+  return _impl->part.paint.offset();
+}
+void PhShapeLineLayerComponent::setGradientOffset(float offset) {
+  changed(_impl->part.paint.setOffset(offset), "gradientOffset");
 }
 PhShapeLineLayerComponent::Cap PhShapeLineLayerComponent::lineCap() const {
   return _impl->part.cap();

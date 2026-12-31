@@ -14,6 +14,7 @@ struct PhGradientBlock2d {
   float focal[4]{};           // its middle and radius; the opacity
   int32_t how[4]{};           // linear, radial or angular; spread; how many
                               // colours
+  float moved[4]{};           // how far on the colours are
   float at[kMostStops]{};
   float colors[kMostStops][4]{};
 
@@ -22,4 +23,4 @@ struct PhGradientBlock2d {
   // From the shader's places to the gradient's.
   void setPlaces(const PhVectorTransform &toGradient);
 };
-static_assert(sizeof(PhGradientBlock2d) == 64 + 5 * 4 * 32);
+static_assert(sizeof(PhGradientBlock2d) == 80 + 5 * 4 * 32);

@@ -34,6 +34,10 @@ struct PH_API PhVectorPaint {
   // the gradient's places.
   PhVector2f focal{0.0f, 0.0f};
   float focalRadius = 0.0f;
+  // How far its colours are moved on from where it begins, in its length, or
+  // around an angular one. PhVectorPicture::solid() and PhPictureShape2d know
+  // nothing of it: no file has any.
+  float offset = 0.0f;
 
   bool isOffCentre() const {
     return kind == Kind::Radial &&
@@ -48,6 +52,8 @@ struct PH_API PhVectorPaint {
   float alongAt(const PhVector2f &inGradient) const;
   // Of a gradient, `along` of its way, as it is within its ends.
   PhColor colorAlong(float along) const;
+  // The offset by whole turns less, which make no difference.
+  float offsetWithin() const;
   PhColor colorAt(const PhVector2f &place) const;
   bool isOpaque() const;
   // Of its colours, the one that hides most.

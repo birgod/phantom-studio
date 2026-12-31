@@ -157,7 +157,26 @@ TEST(PhVectorPictureTest, AGradientGoesOnAsItsSpreadSays) {
   paint.kind = PhVectorPaint::Kind::Radial;
   EXPECT_NEAR(paint.colorAt({0.3f, 0.4f}).b, 0.5f, 1e-5f);
 
+  // Its colours are moved on, and come round again where they go on.
+  paint = fade(kRed, kBlue);
+  paint.offset = 0.5f;
+  EXPECT_NEAR(paint.colorAt({0.25f, 0.0f}).b, 0.0f, 1e-5f);
+  EXPECT_NEAR(paint.colorAt({0.75f, 0.0f}).b, 0.25f, 1e-5f);
+  EXPECT_NEAR(paint.colorAt({3.0f, 0.0f}).b, 1.0f, 1e-5f);
+  paint.spread = PhVectorPaint::Spread::Reflect;
+  EXPECT_NEAR(paint.colorAt({0.25f, 0.0f}).b, 0.25f, 1e-5f);
+  paint.offset = -199.5f;
+  EXPECT_NEAR(paint.colorAt({0.25f, 0.0f}).b, 0.25f, 1e-5f);
+  paint.spread = PhVectorPaint::Spread::Repeat;
+  EXPECT_NEAR(paint.colorAt({0.25f, 0.0f}).b, 0.75f, 1e-5f);
+  paint.kind = PhVectorPaint::Kind::Angular;
+  paint.spread = PhVectorPaint::Spread::Pad;
+  EXPECT_NEAR(paint.colorAt({0.0f, 1.0f}).b, 0.75f, 1e-5f);
+  EXPECT_NEAR(paint.colorAt({0.0f, -1.0f}).b, 0.25f, 1e-5f);
+
   // From a place off its middle to the rim, whichever way.
+  paint = fade(kRed, kBlue);
+  paint.kind = PhVectorPaint::Kind::Radial;
   paint.spread = PhVectorPaint::Spread::Pad;
   EXPECT_FALSE(paint.isOffCentre());
   paint.focal = {0.5f, 0.0f};

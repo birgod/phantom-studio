@@ -354,47 +354,62 @@ TEST_F(PhVectorRenderer2dRender, ALineThinnerThanAPixelIsFaintAndUnbroken) {
 
 // Against what PhVectorPaint says itself.
 TEST_F(PhVectorRenderer2dRender, GradientsAreAsThePaintSays) {
-  for (const auto kind :
-       {PhVectorPaint::Kind::Linear, PhVectorPaint::Kind::Radial,
-        PhVectorPaint::Kind::Angular})
-    for (const auto spread :
-         {PhVectorPaint::Spread::Pad, PhVectorPaint::Spread::Reflect,
-          PhVectorPaint::Spread::Repeat}) {
-      PhVectorPaint paint;
-      paint.kind = kind;
-      paint.spread = spread;
-      paint.stops = {{0.1f, kRed},
-                     {0.5f, {0.0f, 1.0f, 0.0f, 0.5f}},
-                     {0.9f, {0.0f, 0.0f, 1.0f, 1.0f}}};
-      paint.toGradient = {0.04f, 0.01f, -0.01f, 0.05f, -0.5f, -0.9f};
-      paint.focal = {0.3f, -0.4f};
-      paint.focalRadius = 0.1f;
-      Canvas canvas(kSize, kSize);
-      // The shape is twice as large as it says, and the gradient with it.
-      const Canvas::Transform twice = {2.0f, 0.0f, 0.0f, 2.0f, 4.0f, 0.0f};
-      canvas.fill(Path::rect(-4, 0, 64, 64), twice, paint);
-      const Picture picture = render(canvas);
-      int off = 0;
-      for (int y = 1; y < kSize; y += 3)
-        for (int x = 1; x < kSize; x += 3) {
-          const PhColor c =
-              paint.colorAt({(static_cast<float>(x) + 0.5f - 4.0f) / 2.0f,
-                             (static_cast<float>(y) + 0.5f) / 2.0f});
-          const auto is = picture.at(x, y);
-          const auto to = [&](float v) {
-            return static_cast<int>(std::lround(v * c.a * 255.0f));
-          };
-          off += !near(is, {to(c.r), to(c.g), to(c.b), to(1.0f)}, 3);
-        }
-      // Where it starts again there is a step, which a pixel may be on.
-      const bool again = spread == PhVectorPaint::Spread::Repeat ||
-                         kind == PhVectorPaint::Kind::Angular;
-      // One may be so where a radial one starts, too.
-      EXPECT_LE(off, again                                 ? 12
-                     : kind == PhVectorPaint::Kind::Radial ? 1
-                                                           : 0)
-          << " spread " << static_cast<int>(spread);
-    }
+  // As they are, and moved on.
+  for (const float offset : {0.0f, 0.3f, -7.45f})
+    for (const auto kind :
+         {PhVectorPaint::Kind::Linear, PhVectorPaint::Kind::Radial,
+          PhVectorPaint::Kind::Angular})
+      for (const auto spread :
+           {PhVectorPaint::Spread::Pad, PhVectorPaint::Spread::Reflect,
+            PhVectorPaint::Spread::Repeat}) {
+        PhVectorPaint paint;
+        paint.kind = kind;
+        paint.spread = spread;
+        paint.offset = offset;
+        paint.stops = {{0.1f, kRed},
+                       {0.5f, {0.0f, 1.0f, 0.0f, 0.5f}},
+                       {0.9f, {0.0f, 0.0f, 1.0f, 1.0f}}};
+        paint.toGradient = {0.04f, 0.01f, -0.01f, 0.05f, -0.5f, -0.9f};
+        paint.focal = {0.3f, -0.4f};
+        paint.focalRadius = 0.1f;
+        Canvas canvas(kSize, kSize);
+        // The shape is twice as large as it says, and the gradient with it.
+        const Canvas::Transform twice = {2.0f, 0.0f, 0.0f, 2.0f, 4.0f, 0.0f};
+        canvas.fill(Path::rect(-4, 0, 64, 64), twice, paint);
+        const Picture picture = render(canvas);
+        int off = 0, steps = 0;
+        for (int y = 1; y < kSize; y += 3)
+          for (int x = 1; x < kSize; x += 3) {
+            const auto at = [&](float right, float down) {
+              return paint.colorAt(
+                  {(static_cast<float>(x) + 0.5f + right - 4.0f) / 2.0f,
+                   (static_cast<float>(y) + 0.5f + down) / 2.0f});
+            };
+            const PhColor c = at(0.0f, 0.0f);
+            // Where it starts again there is a step, and a pixel on it has some
+            // of both.
+            const auto isStep = [](const PhColor &a, const PhColor &b) {
+              return std::abs(a.r - b.r) + std::abs(a.b - b.b) > 0.7f;
+            };
+            if (isStep(at(-1.0f, 0.0f), at(1.0f, 0.0f)) ||
+                isStep(at(0.0f, -1.0f), at(0.0f, 1.0f))) {
+              ++steps;
+              continue;
+            }
+            const auto is = picture.at(x, y);
+            const auto to = [&](float v) {
+              return static_cast<int>(std::lround(v * c.a * 255.0f));
+            };
+            off += !near(is, {to(c.r), to(c.g), to(c.b), to(1.0f)}, 3);
+          }
+        const bool again = spread == PhVectorPaint::Spread::Repeat ||
+                           kind == PhVectorPaint::Kind::Angular;
+        EXPECT_LT(steps, again ? 100 : 5);
+        // One may be off where one that goes round starts.
+        EXPECT_LE(off, kind == PhVectorPaint::Kind::Linear ? 0 : 1)
+            << " kind " << static_cast<int>(kind) << " spread "
+            << static_cast<int>(spread) << " offset " << offset;
+      }
 }
 
 // One colour ends where another begins: the pixels on the way have some of

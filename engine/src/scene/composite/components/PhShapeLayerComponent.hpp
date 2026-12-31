@@ -103,6 +103,10 @@ public:
   // What a linear or a radial one does past its ends.
   Spread gradientSpread() const;
   void setGradientSpread(Spread spread);
+  // How far its colours are moved on from its start: 1 is as far as it goes, or
+  // once around.
+  float gradientOffset() const;
+  void setGradientOffset(float offset);
 
   // The path, which also carries the fade of any kind.
   const PhVectorShape2d &vectorShape() const;

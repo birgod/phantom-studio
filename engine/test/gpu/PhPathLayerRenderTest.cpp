@@ -323,12 +323,14 @@ TEST_F(PhPathLayerRender, DrawsAllKindsAsAMeshDoes) {
          shape.setGradientFocus({-0.5f, 0.4f});
          shape.setGradientAspect(1.6f);
          shape.setGradientSpread(Shape::Spread::Reflect);
+         shape.setGradientOffset(0.6f);
        }},
       {"around",
        [&](Shape &shape) {
          shape.setKind(Shape::Kind::Ellipse);
          gradient(shape, Shape::Fill::Angular);
          shape.setGradientEnd({0.8f, 0.7f});
+         shape.setGradientOffset(-1.3f);
        }},
       {"star",
        [&](Shape &shape) {
