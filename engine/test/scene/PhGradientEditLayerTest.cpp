@@ -6,6 +6,7 @@
 #include "scene/composite/components/PhGradientEditLayerComponent.hpp"
 #include "scene/composite/components/PhShapeLayerComponent.hpp"
 #include "scene/composite/components/PhShapePartLayerComponents.hpp"
+#include "scene/composite/components/PhTextLayerComponent.hpp"
 
 #include <memory>
 #include <numbers>
@@ -542,4 +543,22 @@ TEST_F(PhGradientEditLayerTest, ATurnedLayerFollowsTheMouse) {
       .x = to.x(), .y = to.y(), .dx = 0.0f, .dy = 0.0f, .modifiers = 0});
   EXPECT_TRUE(at(Action::Release, to));
   expectNear(shape->gradientEnd(), {0.7f, 0.2f});
+}
+
+TEST_F(PhGradientEditLayerTest, ATextHasThemToo) {
+  auto text = std::make_shared<PhTextLayerComponent>();
+  node->removeComponent(shape.get());
+  node->addComponent(text);
+  node->setSize({400.0f, 200.0f});
+  EXPECT_FALSE(has(Handle::End)) << "of one colour";
+  text->setFill(Fill::Linear);
+  drag({1.0f, 0.5f}, {0.8f, 0.9f});
+  expectNear(text->gradientEnd(), {0.8f, 0.9f});
+  commands->undo();
+  expectNear(text->gradientEnd(), {1.0f, 0.5f});
+  EXPECT_TRUE(doubleClick({0.5f, 0.5f}));
+  release({0.5f, 0.5f});
+  EXPECT_EQ(text->fillGradient().stops().size(), 3u);
+  commands->undo();
+  EXPECT_EQ(text->fillGradient().stops().size(), 2u);
 }

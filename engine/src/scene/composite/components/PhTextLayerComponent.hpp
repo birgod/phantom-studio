@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "core/PhGradient.hpp"
 #include "core/PhOutlines.hpp"
 #include "core/PhRef.hpp"
 #include "font/PhTextLayout.hpp" // PhTextAlign
@@ -8,6 +9,7 @@
 #include "reflection/PhApi.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 #include "scene/composite/components/PhMaterialProvider2d.hpp"
+#include "scene/composite/components/PhShapeLayerComponent.hpp"
 #include "scene/composite/components/PhShapeProvider2d.hpp"
 
 #include <memory>
@@ -37,6 +39,8 @@ private:
 
 public:
   using Join = PhOutlines::Pen::Join;
+  using Fill = PhShapeLayerComponent::Fill;
+  using Spread = PhShapeLayerComponent::Spread;
 
   PhTextLayerComponent();
   ~PhTextLayerComponent() override;
@@ -51,8 +55,29 @@ public:
   void setFontSize(int pixelSize);
   int fontSize() const;
 
+  // What is inside of the letters: the colour, or a gradient over all of the
+  // text. Each letter has its part of that where it is written, and takes it
+  // along wherever it is moved.
+  void setFill(Fill fill);
+  Fill fill() const;
   void setColor(const PhColor &color);
   PhColor color() const;
+  // As those of a PhShapeLayerComponent, on the layer without its outline.
+  bool hasGradient() const;
+  bool isGradientRound() const;
+  bool hasGradientEnds() const;
+  void setFillGradient(const PhGradient &gradient);
+  PhGradient fillGradient() const;
+  void setGradientStart(const PhVector2f &at);
+  PhVector2f gradientStart() const;
+  void setGradientEnd(const PhVector2f &at);
+  PhVector2f gradientEnd() const;
+  void setGradientFocus(const PhVector2f &at);
+  PhVector2f gradientFocus() const;
+  void setGradientAspect(float aspect);
+  float gradientAspect() const;
+  void setGradientSpread(Spread spread);
+  Spread gradientSpread() const;
 
   void setAlign(PhTextAlign align);
   PhTextAlign align() const;

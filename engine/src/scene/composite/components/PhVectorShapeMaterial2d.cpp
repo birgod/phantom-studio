@@ -2,6 +2,8 @@
 
 #include "render/PhGradientBlock2d.hpp"
 
+#include <bit>
+#include <cstdint>
 #include <cstring>
 
 namespace {
@@ -30,10 +32,17 @@ PhVectorShapeMaterial2d::fragmentUniform(float layerOpacity, bool hasTexture,
                                          const PhColor &tint) const {
   if (hasGradient()) {
     PhGradientBlock2d block;
-    block.setPaint(tinted(tint));
+    // What is added to a mixed one is tinted with it.
+    block.setPaint(tinted(isMixed ? PhColor(1.0f, 1.0f, 1.0f, 1.0f) : tint));
     block.setPlaces(PhVectorTransforms::joined(toShape, paint.toGradient));
     block.focal[3] = layerOpacity;
     block.rowX[3] = fadeGamma;
+    if (isMixed) {
+      block.rowX[3] = tint.r;
+      block.rowY[3] = tint.g;
+      block.how[3] = std::bit_cast<int32_t>(tint.b);
+      block.focal[3] *= tint.a;
+    }
     return PhByteArray(reinterpret_cast<const uint8_t *>(&block),
                        sizeof(block));
   }

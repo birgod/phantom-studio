@@ -8262,9 +8262,19 @@ type SceneComposite.TextLayerComponent : LayerComponent
   property fallbackFont: Ref<FontResource>
   property fallbackOffset: float
   property fallbackSize: float
+  property fill: ShapeFill
+  property fillGradient: Gradient
   property font: Ref<FontResource>
   property fontSize: int
+  property gradientAspect: float
+  property gradientEnd: Vector2f
+  property gradientFocus: Vector2f
+  property gradientSpread: GradientSpread
+  property gradientStart: Vector2f
   property hangingPunctuation: bool
+  property hasGradient: bool [readonly]
+  property hasGradientEnds: bool [readonly]
+  property isGradientRound: bool [readonly]
   property justified: bool
   property letterSpacing: float
   property lineSpacing: float

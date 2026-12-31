@@ -455,9 +455,12 @@ Animator::arranged(const Text &text,
         if (which < 0)
           continue;
         PhColor &color = letters[i].color, &line = letters[i].outlineColor;
-        if (animator._recolors)
-          color = mixed(color, animator._color,
-                        std::clamp(part(which, Channel::Color), 0.0f, 1.0f));
+        if (animator._recolors) {
+          const float by = std::clamp(part(which, Channel::Color), 0.0f, 1.0f);
+          color = mixed(color, animator._color, by);
+          letters[i].kept *= 1.0f - by;
+          letters[i].keptOpacity *= 1.0f - by;
+        }
         if (animator._recolorsOutline)
           line =
               mixed(line, animator._outlineColor,
@@ -466,6 +469,7 @@ Animator::arranged(const Text &text,
             std::lerp(1.0f, animator._opacity,
                       std::clamp(part(which, Channel::Opacity), 0.0f, 1.0f));
         color.a *= opacity;
+        letters[i].keptOpacity *= opacity;
         line.a *= opacity;
       }
     }

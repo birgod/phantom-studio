@@ -656,13 +656,28 @@ private:
       look.color = colorOf(paint.stops.back().color);
       return look;
     }
-    look.fill = isLinear ? Fill::Linear : Fill::Radial;
+    const bool isAngular = paint.kind == PhVectorPaint::Kind::Angular;
+    look.fill = isLinear    ? Fill::Linear
+                : isAngular ? Fill::Angular
+                            : Fill::Radial;
     look.spread = paint.spread;
     PhVector2f start, way; // from 0 to 1, in pixels
     float inner = 0.0f;
+    bool goesBack = false; // from its last colour to its first
     if (isLinear) {
       way = along / along.squaredNorm();
       start = way * -to[4]; // across the middle of the layer
+    } else if (isAngular) {
+      const PhVectorTransform &m = *fromGradient;
+      start = {m[4], m[5]};
+      way = {m[0], m[1]};
+      // Of a shape it goes round to the right of the way.
+      const float square = way.squaredNorm();
+      const float right = (m[2] * way.y() - m[3] * way.x()) / square;
+      goesBack = right < 0.0f;
+      look.aspect = std::abs(right);
+      if (std::abs(m[2] * way.x() + m[3] * way.y()) > 0.01f * square)
+        note("An angular gradient that is slanted is upright now.");
     } else {
       const PhVectorTransform &m = *fromGradient;
       start = {m[4], m[5]};
@@ -684,6 +699,11 @@ private:
     for (const PhVectorPaint::Stop &stop : paint.stops)
       stops.push_back({inner + (1.0f - inner) * std::clamp(stop.at, 0.0f, 1.0f),
                        colorOf(stop.color)});
+    if (goesBack) {
+      std::ranges::reverse(stops);
+      for (PhGradientStop &stop : stops)
+        stop.position = 1.0f - stop.position;
+    }
     look.gradient.setStops(std::move(stops));
     look.start = parts(start, size) + PhVector2f(0.5f, 0.5f);
     look.end = parts(start + way, size) + PhVector2f(0.5f, 0.5f);

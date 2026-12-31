@@ -255,6 +255,7 @@ ph_compile_shaders(PhEngineShaders
         "sort_finish.comp|sort.comp.hlsl|PH_SORT_FINISH"
         "shape2d_gradient.frag|shape2d_gradient.frag.hlsl|"
         "shape2d_sdf_gradient.frag|shape2d_gradient.frag.hlsl|PH_SHAPE_FADE"
+        "shape2d_mixed_gradient.frag|shape2d_gradient.frag.hlsl|PH_SHAPE_MIX"
         "vector_layer.frag|vector_layer.frag.hlsl|"
         "vector_blend.frag|vector_layer.frag.hlsl|PH_VECTOR_BLEND"
         "air_field.comp|air_field.comp.hlsl|"

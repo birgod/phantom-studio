@@ -305,6 +305,51 @@ TEST_F(PhShapeLayersRender, Texts) {
   });
 }
 
+// Letters with a gradient over all of them, and with what is done to each.
+TEST_F(PhShapeLayersRender, TextsWithAGradient) {
+  using Text = PhTextLayerComponent;
+  using Animator = PhTextAnimatorLayerComponent;
+  const auto latin = {"C:/Windows/Fonts/arialbd.ttf",
+                      "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                      "/System/Library/Fonts/Supplemental/Arial Bold.ttf"};
+  const auto filled = [](Text &text, Text::Fill fill) {
+    text.setFill(fill);
+    text.setFillGradient(PhGradient({{0.0f, PhColor(1.0f, 0.9f, 0.1f, 1.0f)},
+                                     {0.5f, PhColor(0.9f, 0.1f, 0.2f, 1.0f)},
+                                     {1.0f, PhColor(0.1f, 0.2f, 1.0f, 0.7f)}}));
+  };
+  for (const auto fill :
+       {Text::Fill::Linear, Text::Fill::Radial, Text::Fill::Angular}) {
+    SCOPED_TRACE(static_cast<int>(fill));
+    expectSameText("Hue\nMix", latin, [&](PhLayer &layer, Text &text) {
+      filled(text, fill);
+      text.setGradientStart({0.4f, 0.6f});
+      text.setGradientEnd({0.9f, 0.2f});
+      if (fill == Text::Fill::Linear)
+        text.setGradientSpread(Text::Spread::Reflect);
+      if (fill == Text::Fill::Radial)
+        text.setGradientFocus({0.3f, 0.2f});
+      text.setGradientAspect(0.7f);
+      layer.setRotation(12.0f);
+    });
+    // Each takes its part of it along.
+    expectSameText("Moving", latin, [&](PhLayer &layer, Text &text) {
+      filled(text, fill);
+      auto animator = std::make_shared<Animator>();
+      animator->setSelection(Animator::Selection::Range);
+      animator->setFalloff(Animator::Falloff::RampUp);
+      animator->setPosition({0.0f, 24.0f});
+      animator->setRotation(40.0f);
+      animator->setRecolors(true);
+      animator->setColor(PhColor(0.0f, 1.0f, 0.3f, 1.0f));
+      animator->setOpacity(0.5f);
+      layer.addComponent(animator);
+      layer.getComponent<PhRendererLayerComponent>()->setTint(
+          PhColor(1.0f, 0.6f, 0.8f, 0.9f));
+    });
+  }
+}
+
 TEST_F(PhShapeLayersRender, WhatTheLayerMakesOfIt) {
   const std::string two = "<rect x='10' y='10' width='50' height='50' "
                           "fill='red'/><circle cx='50' cy='50' r='30'/>";

@@ -13,6 +13,7 @@
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhShapeLayerComponent.hpp"
 #include "scene/composite/components/PhShapePartLayerComponents.hpp"
+#include "scene/composite/components/PhTextLayerComponent.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -63,7 +64,7 @@ using Handle = PhGradientEditLayerComponent::Handle;
 // What has a gradient.
 using Source =
     std::variant<PhShapeLayerComponent *, PhShapeFillLayerComponent *,
-                 PhShapeLineLayerComponent *>;
+                 PhShapeLineLayerComponent *, PhTextLayerComponent *>;
 
 PhLayerComponent *componentOf(const Source &source) {
   return std::visit(
@@ -254,7 +255,9 @@ struct PhGradientEditLayerComponent::Impl {
   // The gradients of a node, the one in front first.
   static std::vector<Source> sourcesOf(const PhLayer *node) {
     std::vector<Source> sources;
-    if (!node || !node->getEnabledComponent<PhShapeLayerComponent>() ||
+    if (!node ||
+        !(node->getEnabledComponent<PhShapeLayerComponent>() ||
+          node->getEnabledComponent<PhTextLayerComponent>()) ||
         !(node->size().x() > 0.0f) || !(node->size().y() > 0.0f))
       return sources;
     const auto take = [&](auto *of) {
@@ -265,7 +268,8 @@ struct PhGradientEditLayerComponent::Impl {
     for (PhLayerComponent *component : node->allComponents())
       take(dynamic_cast<PhShapeLayerComponent *>(component)) ||
           take(dynamic_cast<PhShapeFillLayerComponent *>(component)) ||
-          take(dynamic_cast<PhShapeLineLayerComponent *>(component));
+          take(dynamic_cast<PhShapeLineLayerComponent *>(component)) ||
+          take(dynamic_cast<PhTextLayerComponent *>(component));
     std::ranges::reverse(sources);
     return sources;
   }

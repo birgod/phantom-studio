@@ -168,6 +168,9 @@ public:
     // It is only seen within each of these, which are what becomes of a square
     // from 0 to 1.
     std::vector<PhVectorTransform> windows{};
+    // How much of the colour is still the one that the text has, and of how
+    // opaque it is.
+    float kept = 1.0f, keptOpacity = 1.0f;
   };
   // One for each glyph of the layout, as all of them together have it.
   static std::vector<Letter>

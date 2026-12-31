@@ -93,23 +93,32 @@ std::shared_ptr<PhGpuPipeline> buildPipeline(PhGpuDevice &device,
   desc.shader = &shader;
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
 
-  PhGpuVertexAttribute pos;
-  pos.location = 0;
-  pos.binding = 0;
-  pos.format = PhGpuVertexFormat::Float2;
-  pos.offset = 0;
-  desc.vertexAttributes.push_back(pos);
-
-  if (key.layout != PhVertexLayout2d::Pos) {
-    PhGpuVertexAttribute second;
-    second.location = 1;
-    second.binding = 0;
-    second.format =
-        key.layout == PhVertexLayout2d::PosUV      ? PhGpuVertexFormat::Float2
-        : key.layout == PhVertexLayout2d::PosPaint ? PhGpuVertexFormat::Float4
-                                                   : PhGpuVertexFormat::Float;
-    second.offset = sizeof(float) * 2;
-    desc.vertexAttributes.push_back(second);
+  const auto add = [&](PhGpuVertexFormat format, uint32_t floatsBefore) {
+    PhGpuVertexAttribute attribute;
+    attribute.location = static_cast<uint32_t>(desc.vertexAttributes.size());
+    attribute.binding = 0;
+    attribute.format = format;
+    attribute.offset = static_cast<uint32_t>(sizeof(float)) * floatsBefore;
+    desc.vertexAttributes.push_back(attribute);
+  };
+  add(PhGpuVertexFormat::Float2, 0);
+  switch (key.layout) {
+  case PhVertexLayout2d::Pos:
+    break;
+  case PhVertexLayout2d::PosUV:
+    add(PhGpuVertexFormat::Float2, 2);
+    break;
+  case PhVertexLayout2d::PosAlpha:
+    add(PhGpuVertexFormat::Float, 2);
+    break;
+  case PhVertexLayout2d::PosPaint:
+    add(PhGpuVertexFormat::Float4, 2);
+    break;
+  case PhVertexLayout2d::PosUVMix:
+    add(PhGpuVertexFormat::Float2, 2);
+    add(PhGpuVertexFormat::Float2, 4);
+    add(PhGpuVertexFormat::Float4, 6);
+    break;
   }
 
   PhGpuVertexBinding vb;
