@@ -27,9 +27,6 @@ namespace {
 
 using Shape = PhShapeLayerComponent;
 
-constexpr const char *kOffset = "gradientOffset";
-constexpr const char *kSpread = "gradientSpread";
-
 constexpr double kChange = 1.2;
 // More than these are no picture anybody draws, and each gets a track.
 constexpr size_t kMostLayers = 300;
@@ -142,15 +139,14 @@ std::vector<Painted> partsOf(const PhLayer &layer) {
   const bool hasInside =
       shape && (shape->kind() != Shape::Kind::Path || shape->closed());
   for (PhLayerComponent *component : layer.allComponents()) {
-    const auto part = component && component->isEnabled()
-                          ? paintedBy(*component)
-                          : std::nullopt;
-    if (!part || part->fill == Fill::None)
+    if (!component || !component->isEnabled())
       continue;
     const auto *line = dynamic_cast<PhShapeLineLayerComponent *>(component);
     if (dynamic_cast<PhTextLayerComponent *>(component) ||
         (line ? shape && line->lineWidth() > 0.0f : hasInside))
-      parts.push_back(*part);
+      for (Painted &part : paintedBy(*component))
+        if (part.fill != Fill::None)
+          parts.push_back(std::move(part));
   }
   if (std::ranges::any_of(parts, &Painted::hasGradient)) {
     std::erase_if(parts,
@@ -160,7 +156,7 @@ std::vector<Painted> partsOf(const PhLayer &layer) {
       return part.component == shape ||
              dynamic_cast<const PhTextLayerComponent *>(part.component);
     });
-    parts = {itself == parts.end() ? parts.back() : *itself};
+    parts = {Painted(itself == parts.end() ? parts.back() : *itself)};
   }
   return parts;
 }
@@ -197,17 +193,18 @@ struct Making {
   std::vector<PhScenePropertyEdit> &settings;
   bool isOnlyShown;
 
-  PhVariant at(const Painted &part, const char *path, double when) const {
+  PhVariant at(const Painted &part, const std::string &path,
+               double when) const {
     return PhMotionSteps::valueOf(timeline, owner, *part.component, path, when);
   }
-  bool isKeyed(const Painted &part, const char *path) const {
+  bool isKeyed(const Painted &part, const std::string &path) const {
     return PhMotionSteps::isKeyed(timeline, owner, *part.component, path);
   }
-  void set(const Painted &part, const char *path, PhVariant value) {
+  void set(const Painted &part, const std::string &path, PhVariant value) {
     settings.push_back(
         {PhRef<PhObject>(part.component), path, std::move(value)});
   }
-  bool key(const Painted &part, const char *path, const char *typeName,
+  bool key(const Painted &part, const std::string &path, const char *typeName,
            const PhVariant &from, const PhVariant &to, double seconds,
            PhTweenEasing easing) {
     if (PhMotionSteps::put(timeline, owner, *part.component,
@@ -229,6 +226,7 @@ struct Making {
   }
 
   void flow(const Painted &part, bool back) {
+    const std::string offset = part.offsetPath(), spreads = part.spreadPath();
     bool repeats = part.fill == Fill::Angular;
     if (!part.hasGradient()) {
       if (isKeyed(part, part.colorPath)) {
@@ -238,7 +236,7 @@ struct Making {
       }
       set(part, part.fillPath, variantOf(Fill::Linear));
       set(part, part.gradientPath, variantOf(gradientFrom(colorOf(part))));
-      set(part, kSpread, variantOf(Spread::Reflect));
+      set(part, spreads, variantOf(Spread::Reflect));
     } else if (!repeats) {
       Spread spread = part.spread;
       if (spread == Spread::Pad) {
@@ -246,23 +244,23 @@ struct Making {
             PhGradient::fromPlain(at(part, part.gradientPath, time));
         spread = spreadToFlow(gradient.value_or(PhGradient()),
                               isKeyed(part, part.gradientPath));
-        set(part, kSpread, variantOf(spread));
+        set(part, spreads, variantOf(spread));
       }
       repeats = spread == Spread::Repeat;
     }
     const double round = repeats ? 1.0 : 2.0;
-    const double now = at(part, kOffset, time).toDouble();
-    const double first = at(part, kOffset, 0.0).toDouble();
+    const double now = at(part, offset, time).toDouble();
+    const double first = at(part, offset, 0.0).toDouble();
     const double whole = back ? -round : round;
     const auto way = PhFlowingKeys::wayFor(whole, end - time, now - first);
-    if (!key(part, kOffset, "float", PhVariant(static_cast<float>(now)),
+    if (!key(part, offset, "float", PhVariant(static_cast<float>(now)),
              PhVariant(static_cast<float>(now + way.by)), way.seconds,
              PhTweenEasing::Linear))
       return;
     const PhKeyEdits::Key &from = placed[placed.size() - 2];
     PhFlowingKeys::note(*timeline.track(static_cast<size_t>(from.track))
                              .clips[static_cast<size_t>(from.clip)]
-                             .animation.findTrack(kOffset),
+                             .animation.findTrack(offset),
                         from.time, placed.back().time, whole);
   }
 
@@ -351,20 +349,26 @@ double Painted::round() const {
                                                            : 0.0;
 }
 
-std::optional<Painted> paintedBy(PhLayerComponent &component) {
-  if (const auto *text = dynamic_cast<PhTextLayerComponent *>(&component))
-    return Painted{&component, text->fill(), text->gradientSpread(),
-                   "fill",     "color",      "fillGradient"};
+std::vector<Painted> paintedBy(PhLayerComponent &component) {
+  if (const auto *text = dynamic_cast<PhTextLayerComponent *>(&component)) {
+    std::vector<Painted> all{{&component, text->fill(), text->gradientSpread(),
+                              "fill", "color", "fillGradient"}};
+    if (text->outlineWidth() > 0.0f)
+      all.push_back({&component, text->outlineFill(),
+                     text->outlineGradientSpread(), "outlineFill",
+                     "outlineColor", "outlineGradient", "outlineGradient"});
+    return all;
+  }
   if (const auto *shape = dynamic_cast<Shape *>(&component))
-    return Painted{&component, shape->fill(), shape->gradientSpread(),
-                   "fill",     "fillColor",   "fillGradient"};
+    return {{&component, shape->fill(), shape->gradientSpread(), "fill",
+             "fillColor", "fillGradient"}};
   if (const auto *fill = dynamic_cast<PhShapeFillLayerComponent *>(&component))
-    return Painted{&component, fill->fill(), fill->gradientSpread(),
-                   "fill",     "fillColor",  "fillGradient"};
+    return {{&component, fill->fill(), fill->gradientSpread(), "fill",
+             "fillColor", "fillGradient"}};
   if (const auto *line = dynamic_cast<PhShapeLineLayerComponent *>(&component))
-    return Painted{&component, line->paint(), line->gradientSpread(),
-                   "paint",    "lineColor",   "lineGradient"};
-  return std::nullopt;
+    return {{&component, line->paint(), line->gradientSpread(), "paint",
+             "lineColor", "lineGradient"}};
+  return {};
 }
 
 Spread spreadToFlow(const PhGradient &gradient, bool isKeyed) {

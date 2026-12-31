@@ -47,8 +47,11 @@ std::optional<float> lightestOf(const PhLayer &layer) {
         return std::nullopt;
       if (text->fill() != PhTextLayerComponent::Fill::None)
         include(text->color());
-      if (text->outlineWidth() > 0.0f)
+      if (text->hasOutline()) {
+        if (text->hasOutlineGradient())
+          return std::nullopt;
         include(text->outlineColor());
+      }
     }
     if (const auto *solid =
             layer.getEnabledComponent<PhSolidColorLayerComponent>())

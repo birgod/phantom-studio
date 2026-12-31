@@ -1467,6 +1467,79 @@ TEST_F(PhOwnLooksTest, ColorsOfTextsFlowOnOtherTexts) {
   EXPECT_LE(at(of(other), "gradientOffset", 1e3), -2.0);
 }
 
+// What is inside of the letters and the line around them each have their own.
+TEST_F(PhOwnLooksTest, ColorsOfOutlinesGoToOtherOutlines) {
+  using Text = PhTextLayerComponent;
+  using Spread = Shape::Spread;
+  constexpr const char *kOffset = "outlineGradientOffset";
+  const auto textOf = [](PhLayer *layer) {
+    return layer->getComponent<Text>();
+  };
+  const auto flow = [&](PhLayer *layer) {
+    run(PhGradientMotions::flowing(scene, host.get(), {layer->id()}, false, 0.0,
+                                   "Test"));
+  };
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), blue(0.0f, 0.0f, 1.0f, 0.5f),
+      green(0.0f, 1.0f, 0.0f, 1.0f);
+  PhLayer *source = textLayer("Source", 100);
+  textOf(source)->setOutlineWidth(4.0f);
+  textOf(source)->setOutlineFill(Shape::Fill::Linear);
+  textOf(source)->setOutlineGradient(PhGradient({{0.0f, red}, {1.0f, green}}));
+  textOf(source)->setOutlineGradientEnd({0.25f, 0.75f});
+  flow(source);
+  const double way = at(textOf(source), kOffset, 1e3);
+  ASSERT_GE(way, 2.0);
+  const auto motion = saved(source, "Around", {});
+
+  PhLayer *plain = textLayer("Plain", 100), *none = textLayer("None", 100),
+          *cone = textLayer("Cone", 100);
+  textOf(plain)->setColor(green);
+  textOf(plain)->setOutlineWidth(8.0f);
+  textOf(plain)->setOutlineColor(blue);
+  textOf(cone)->setOutlineWidth(2.0f);
+  textOf(cone)->setOutlineFill(Shape::Fill::Angular);
+  EXPECT_FALSE(PhOwnMotions::takes(motion, {none})) << "it has no outline";
+  put(motion, std::vector{plain, cone}, 0.0);
+  EXPECT_EQ(textOf(plain)->fill(), Shape::Fill::Solid);
+  EXPECT_EQ(textOf(plain)->color(), green);
+  EXPECT_EQ(textOf(plain)->outlineFill(), Shape::Fill::Linear);
+  EXPECT_EQ(textOf(plain)->outlineGradientSpread(), Spread::Reflect);
+  EXPECT_NEAR(textOf(plain)->outlineGradientEnd().x(), 0.25f, 1e-5);
+  EXPECT_NEAR(textOf(plain)->gradientEnd().x(), 1.0f, 1e-5);
+  EXPECT_EQ(textOf(plain)->outlineGradient().stops()[0].color,
+            PhColor(1.0f, 0.0f, 0.0f, 0.5f));
+  EXPECT_NEAR(at(textOf(plain), kOffset, 1e3), way, 1e-4);
+  EXPECT_NEAR(at(textOf(cone), kOffset, 1e3), way / 2.0, 1e-4);
+  steps.back()->undo();
+  EXPECT_EQ(textOf(plain)->outlineFill(), Shape::Fill::Solid);
+  EXPECT_EQ(textOf(plain)->outlineColor(), blue);
+
+  // Both at once, which are not mistaken for one another.
+  textOf(source)->setFill(Shape::Fill::Angular);
+  textOf(source)->setFillGradient(PhGradient({{0.0f, green}, {1.0f, red}}));
+  flow(source);
+  run(PhGradientMotions::changed(scene, host.get(), {source->id()},
+                                 *PhGradientMotions::find("ocean"), 0.0,
+                                 "Test"));
+  put(saved(source, "Both", {}), std::vector{plain, none}, 0.0);
+  EXPECT_EQ(textOf(plain)->fill(), Shape::Fill::Angular);
+  EXPECT_EQ(textOf(plain)->outlineFill(), Shape::Fill::Linear);
+  EXPECT_EQ(textOf(none)->fill(), Shape::Fill::Angular);
+  EXPECT_EQ(textOf(none)->outlineFill(), Shape::Fill::Solid);
+  EXPECT_EQ(keysOf(textOf(none), kOffset), nullptr);
+  EXPECT_NEAR(at(textOf(plain), "gradientOffset", 1e3),
+              at(textOf(source), "gradientOffset", 1e3), 1e-4);
+  EXPECT_NEAR(at(textOf(plain), kOffset, 1e3), at(textOf(source), kOffset, 1e3),
+              1e-4);
+  const auto firstOf = [&](const char *path) {
+    return PhGradient::fromPlain(seen(textOf(plain), path, 0.0))
+        ->stops()[0]
+        .color;
+  };
+  EXPECT_EQ(firstOf("fillGradient"), green);
+  EXPECT_EQ(firstOf("outlineGradient"), PhColor(1.0f, 0.0f, 0.0f, 0.5f));
+}
+
 // A shape has what a modifier did there done to it too: by one it has, or by
 // one it gets.
 TEST_F(PhOwnLooksTest, ATrimLeavesAsMuchOfAnotherShape) {

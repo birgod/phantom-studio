@@ -273,6 +273,50 @@ TEST_F(PhGradientMotionsTest, ColorsTurnIntoAScheme) {
   EXPECT_NEAR(colorsAt(around, 9.0).color(0.3f).a, 0.25f, 1e-4f);
 }
 
+// The line around the letters flows by itself, or beside what is inside.
+TEST_F(PhGradientMotionsTest, TheOutlineOfATextHasItsOwn) {
+  lasts(10.0);
+  constexpr const char *kOffset = "outlineGradientOffset";
+  auto *text = layerWith<Text>();
+  text->setOutlineWidth(4.0f);
+  ASSERT_TRUE(flow(text, 0.0));
+  EXPECT_EQ(text->fill(), Fill::Linear) << "most of it is inside";
+  EXPECT_EQ(text->outlineFill(), Fill::Solid);
+  EXPECT_TRUE(timesOf(text, kOffset).empty());
+  steps.back()->undo();
+
+  text->setOutlineFill(Fill::Linear);
+  text->setOutlineGradient(PhGradient({{0.0f, kRed}, {1.0f, kBlue}}));
+  ASSERT_TRUE(flow(text, 0.0));
+  EXPECT_EQ(text->fill(), Fill::Solid);
+  EXPECT_EQ(text->outlineGradientSpread(), Spread::Reflect);
+  EXPECT_EQ(text->gradientSpread(), Spread::Pad);
+  EXPECT_EQ(timesOf(text, kOffset), (std::vector{0.0, 10.0}));
+  EXPECT_NEAR(at(text, kOffset, 10.0).toDouble(), 6.0, 1e-6);
+  EXPECT_TRUE(timesOf(text, "gradientOffset").empty());
+  steps.back()->undo();
+  EXPECT_EQ(text->outlineGradientSpread(), Spread::Pad);
+
+  text->setFill(Fill::Angular);
+  ASSERT_TRUE(flow(text, 0.0, true));
+  EXPECT_LT(at(text, kOffset, 10.0).toDouble(), -1.0);
+  EXPECT_LT(offsetAt(text, 10.0), -1.0);
+  ASSERT_TRUE(change(text, "ocean", 0.0));
+  for (const char *path : {"fillGradient", "outlineGradient"})
+    EXPECT_GT(colorsAt(text, 9.0, path).stops().size(), 2u) << path;
+
+  // Letters that are nothing but a line get one for it.
+  auto *hollow = layerWith<Text>();
+  hollow->setFill(Fill::None);
+  hollow->setOutlineWidth(4.0f);
+  hollow->setOutlineColor(kRed);
+  ASSERT_TRUE(change(hollow, "fire", 0.0));
+  EXPECT_EQ(hollow->fill(), Fill::None);
+  EXPECT_EQ(hollow->outlineFill(), Fill::Linear);
+  expectSame(colorsAt(hollow, 0.0, "outlineGradient"),
+             PhGradient({{0.0f, kRed}, {1.0f, kRed}}));
+}
+
 // Whatever of a layer has a gradient, or else what most of it is filled with.
 TEST_F(PhGradientMotionsTest, EachHasItWhereItsColorsAre) {
   PhLayer *group = canvas->createChild("Group");

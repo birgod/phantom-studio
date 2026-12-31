@@ -47,8 +47,6 @@ constexpr const char *kStarts = "starts";
 constexpr const char *kPath = "vectorShape";
 constexpr const char *kPathType = "VectorShape2d";
 constexpr const char *kCorners = "cornerRadius";
-constexpr const char *kOffset = "gradientOffset";
-constexpr const char *kSpread = "gradientSpread";
 
 // ── Values ───────────────────────────────────────────────────────────────────
 
@@ -208,27 +206,49 @@ std::shared_ptr<PhLayerComponent> madeOf(const Own::Modifier &saved) {
 
 bool isOfGradient(const std::string &path) {
   return path.starts_with("gradient") || path == "fillGradient" ||
-         path == "lineGradient";
+         path == "lineGradient" || path.starts_with("outlineGradient");
 }
-std::optional<Painted> paintedOf(PhObject &object) {
+std::vector<Painted> paintedOf(PhObject &object) {
   auto *component = dynamic_cast<PhLayerComponent *>(&object);
-  return component ? PhGradientMotions::paintedBy(*component) : std::nullopt;
+  return component ? PhGradientMotions::paintedBy(*component)
+                   : std::vector<Painted>();
+}
+// The one that has its colour or its gradient there.
+std::optional<Painted> paintedAt(PhObject &object, const std::string &path) {
+  for (Painted &each : paintedOf(object))
+    if (path == each.colorPath || each.isOfGradient(path))
+      return std::move(each);
+  return std::nullopt;
 }
 
-// How one is filled that has keys of its gradient; nothing where it has none.
-std::optional<Own::Paint> paintFrom(PhComponent &component,
+struct Keyed {
+  PhComponent *component;
+  std::vector<PhAnimationTrack> keys;
+};
+
+// How one is filled, and its outline drawn, where its gradients have keys;
+// nothing where none has.
+std::optional<Own::Paint> paintFrom(const Keyed &keyed,
                                     const std::string &target) {
-  const auto painted = paintedOf(component);
-  if (!painted || !painted->hasGradient())
-    return std::nullopt;
+  PhComponent &component = *keyed.component;
   const PhArchive all =
       PhReflectionArchive::save(&component, component.typeInfo());
   PhArchive saved = PhArchive::object();
-  for (const PhPropertyInfo &each : component.typeInfo()->properties())
-    if (each.name() == painted->fillPath || isOfGradient(each.name()))
-      if (const PhArchive *value = all.find(each.name()))
-        saved[each.name()] = *value;
-  return Own::Paint{target, std::move(saved)};
+  bool any = false;
+  for (const Painted &painted : paintedOf(component)) {
+    if (!painted.hasGradient() ||
+        std::ranges::none_of(keyed.keys, [&](const PhAnimationTrack &property) {
+          return painted.isOfGradient(property.path());
+        }))
+      continue;
+    any = true;
+    for (const PhPropertyInfo &each : component.typeInfo()->properties())
+      if (each.name() == painted.fillPath || painted.isOfGradient(each.name()))
+        if (const PhArchive *value = all.find(each.name()))
+          saved[each.name()] = *value;
+  }
+  return any ? std::optional(Own::Paint{target, std::move(saved)})
+             : std::nullopt;
 }
 // Something that is filled so; null where nothing is known of that.
 std::shared_ptr<PhLayerComponent> filledAs(const Own &own,
@@ -243,20 +263,32 @@ std::shared_ptr<PhLayerComponent> filledAs(const Own &own,
     made = std::make_shared<Line>();
   else if (target.starts_with("fill "))
     made = std::make_shared<Fill>();
-  else if (target.starts_with("text "))
-    made = std::make_shared<Text>();
+  else if (target.starts_with("text ")) {
+    auto text = std::make_shared<Text>();
+    text->setOutlineWidth(1.0f); // or it would have none to be of any colour
+    made = std::move(text);
+  }
   if (!made || !PhReflectionArchive::load(made.get(), made->typeInfo(),
                                           paint->component))
     return nullptr;
-  const auto painted = paintedOf(*made);
-  return painted && painted->hasGradient() ? made : nullptr;
+  return made;
+}
+// The same one of something filled so; nothing where that has no gradient.
+std::optional<Painted> gradientOf(PhObject *filled, const Painted &painted) {
+  if (filled)
+    for (Painted &each : paintedOf(*filled))
+      if (each.fillPath == std::string_view(painted.fillPath) &&
+          each.hasGradient())
+        return std::move(each);
+  return std::nullopt;
 }
 
 // Whether its colours are with the last key where they were with the first.
 bool goesAround(PhObject &component, const PhAnimationTrack &property) {
-  const auto painted =
-      property.path() == kOffset ? paintedOf(component) : std::nullopt;
-  const double round = painted ? painted->round() : 0.0;
+  const auto painted = paintedAt(component, property.path());
+  const double round = painted && property.path() == painted->offsetPath()
+                           ? painted->round()
+                           : 0.0;
   if (!(round > 0.0))
     return false;
   const double rounds =
@@ -269,9 +301,9 @@ double sideOf(const PhLayer &layer) {
 }
 
 // Whether a key of that would be seen on the component, which gets a gradient
-// where it is of one colour and there is one for it.
+// where it is of one colour and what it is to be `like` has one.
 bool shows(PhComponent &component, const PhAnimationTrack &property,
-           bool getsGradient = false) {
+           PhComponent *like = nullptr) {
   const std::string &path = property.path();
   if (!isLook(component, path) || !isWhole(property) ||
       component.isPropertyLocked(path))
@@ -287,19 +319,18 @@ bool shows(PhComponent &component, const PhAnimationTrack &property,
   if (dynamic_cast<const Modifier *>(&component))
     return true;
 
-  const auto *shape = dynamic_cast<const Shape *>(&component);
-  const auto painted = paintedOf(component);
-  if (!painted)
-    return false;
-  const bool isOfOne = painted->fill == Shape::Fill::Solid;
-  if (path == painted->colorPath)
-    return isOfOne;
-  if (isOfGradient(path))
+  if (const auto painted = paintedAt(component, path)) {
+    const bool isOfOne = painted->fill == Shape::Fill::Solid;
+    if (path == painted->colorPath)
+      return isOfOne;
     return painted->hasGradient() ||
-           (isOfOne && getsGradient &&
+           (isOfOne && gradientOf(like, *painted) &&
             !component.isPropertyLocked(painted->fillPath));
-  if (const auto *text = dynamic_cast<const Text *>(&component))
-    return text->outlineWidth() > 0.0f;
+  }
+  const auto *shape = dynamic_cast<const Shape *>(&component);
+  // Of an outline that a text has not.
+  if (dynamic_cast<const Text *>(&component))
+    return false;
   if (path == kCorners)
     return shape->hasCorners();
   if (path == "points")
@@ -372,11 +403,6 @@ void sayHow(PhAnimationTrack &property) {
   for (size_t c = 0; c < count; ++c)
     property.channel(c).setKeys(std::move(keys[c]));
 }
-
-struct Keyed {
-  PhComponent *component;
-  std::vector<PhAnimationTrack> keys;
-};
 
 // What of copied keys is one, by component, in the order those are drawn in.
 std::vector<Keyed> keyedIn(const PhTimeline &copied,
@@ -527,15 +553,24 @@ struct Putting {
   // What is given to the shape is not there to be changed as yet.
   const PhComponent *given = nullptr;
 
-  // What the gradient of the one that is keyed is to be.
+  // What the gradients of those that are keyed are to be.
   struct Gradient {
-    PhComponent *component = nullptr;
+    Painted of;
     bool isKept = false;          // its own colour has keys, and it has none
     std::optional<PhColor> color; // of one that gets it
     double turns = 1.0; // how much farther it moves on to be as it was
-  } gradient;
-  void prepare(PhComponent &component, const Own &own,
-               const std::string &target);
+  };
+  std::vector<Gradient> gradients;
+  // That of a property; null where it is of none, or none is known.
+  const Gradient *gradientAt(const PhComponent &component,
+                             const std::string &path) const {
+    const auto it = std::ranges::find_if(gradients, [&](const Gradient &each) {
+      return each.of.component == &component && each.of.isOfGradient(path);
+    });
+    return it == gradients.end() ? nullptr : &*it;
+  }
+  const Gradient *prepared(PhComponent &component, const Own &own,
+                           const std::string &target, const std::string &path);
 
   void set(PhComponent &component, const std::string &path, PhVariant value) {
     if (&component == given)
@@ -702,16 +737,17 @@ struct Putting {
         shape && shape->kind() != Shape::Kind::Path
             ? std::nullopt
             : keyedAt(component, path, comes ? at + saved.endTime() : at);
+    const Gradient *gradient = gradientAt(component, path);
     PhAnimationTrack parts = saved;
     if (way == Way::Part)
       change(parts, span.second - span.first, span.first);
-    else if (path == kOffset && gradient.component == &component)
-      change(parts, gradient.turns, 0.0);
+    else if (gradient && path == gradient->of.offsetPath())
+      change(parts, gradient->turns, 0.0);
     // What flows does so to the end there is here.
     auto flow = PhFlowingKeys::of(saved);
     if (flow) {
-      if (gradient.component == &component)
-        flow->round *= gradient.turns;
+      if (gradient)
+        flow->round *= gradient->turns;
       const auto way = PhFlowingKeys::wayFor(
           flow->round, timeline.effectiveDuration() - at - flow->begin, 0.0);
       std::vector<PhKeyframe> keys = parts.channels()[0].keys();
@@ -723,16 +759,15 @@ struct Putting {
     const Numbers rest =
         numbersAt(parts, comes ? lastOf(parts) : firstOf(parts));
     // The places of a gradient that is given to it are as they were.
-    const bool isGiven = !now && isOfGradient(path) &&
-                         gradient.component == &component && gradient.color;
+    const bool isGiven = !now && gradient && gradient->color;
     const Numbers own =
-        now       ? adapter.numbersOf(*now)
-        : isGiven ? (adapter.isWhole()
-                         ? adapter.numbersOf(
-                               givenFor(adapter.compose(rest), *gradient.color))
-                         : rest)
-        : shape   ? numbersOf(shape->asPath())
-                  : adapter.numbersOf(component.getProperty(path));
+        now ? adapter.numbersOf(*now)
+        : isGiven
+            ? (adapter.isWhole() ? adapter.numbersOf(givenFor(
+                                       adapter.compose(rest), *gradient->color))
+                                 : rest)
+        : shape ? numbersOf(shape->asPath())
+                : adapter.numbersOf(component.getProperty(path));
     const auto made =
         way == Way::Part ? parts.channels() : keysFor(parts, way, rest, own);
 
@@ -813,26 +848,31 @@ void eachFor(const Own &own, const PhLayer &layer, HasLine &&hasLine, F &&f) {
     while (number > 0 && !has(number))
       --number;
     const std::string target = targetOf(sort, number);
-    const bool getsGradient = filledAs(own, target) != nullptr;
+    const auto like = filledAs(own, target);
     for (const PhTimelineTrack &track : own.keys.tracks())
       if (track.target == target)
         for (const PhTimelineClip &clip : track.clips)
           for (const PhAnimationTrack &property : clip.animation.tracks())
-            if (shows(*component, property, getsGradient) &&
+            if (shows(*component, property, like.get()) &&
                 (!isOfLine(*component, property.path()) || hasLine(*component)))
               f(*component, target, property, track.name == kComes);
   }
 }
 
-void Putting::prepare(PhComponent &component, const Own &own,
-                      const std::string &target) {
-  if (gradient.component == &component)
-    return;
-  gradient = {&component};
-  const auto painted = paintedOf(component);
+const Putting::Gradient *Putting::prepared(PhComponent &component,
+                                           const Own &own,
+                                           const std::string &target,
+                                           const std::string &path) {
+  if (const Gradient *made = gradientAt(component, path))
+    return made;
+  const auto painted = paintedAt(component, path);
+  if (!painted || !painted->isOfGradient(path))
+    return nullptr;
+  Gradient &gradient = gradients.emplace_back(*painted);
   const auto like = filledAs(own, target);
-  if (!painted || !like)
-    return;
+  const auto its = gradientOf(like.get(), *painted);
+  if (!its)
+    return &gradient;
   const auto keys = [&](std::string_view path) {
     return std::ranges::any_of(
         own.keys.tracks(), [&](const PhTimelineTrack &track) {
@@ -848,33 +888,36 @@ void Putting::prepare(PhComponent &component, const Own &own,
       gradient.isKept = true;
       PH_LOG_WARN("{}: its colour has keys, which a gradient would not go by",
                   component.ownerNode()->name());
-      return;
+      return &gradient;
     }
     const auto color =
         component.getProperty(painted->colorPath).getAs<PhColor>();
     gradient.color = color ? *color : PhColor(1.0f, 1.0f, 1.0f, 1.0f);
     for (const PhPropertyInfo &each : component.typeInfo()->properties())
       if (each.name() == painted->fillPath ||
-          (isOfGradient(each.name()) && each.name() != painted->gradientPath))
+          (painted->isOfGradient(each.name()) &&
+           each.name() != painted->gradientPath))
         set(component, each.name(), like->getProperty(each.name()));
     set(component, painted->gradientPath,
         givenFor(like->getProperty(painted->gradientPath), *gradient.color));
-    return;
+    return &gradient;
   }
   // What flows goes around as often there, and without an edge.
-  const double round = paintedOf(*like)->round();
-  if (!keys(kOffset) || !(round > 0.0))
-    return;
+  const double round = its->round();
+  if (!keys(painted->offsetPath()) || !(round > 0.0))
+    return &gradient;
   Painted flowing = *painted;
   if (!(flowing.round() > 0.0)) {
     const auto now = keyedAt(component, painted->gradientPath, at);
-    const auto its = PhGradient::fromPlain(
+    const auto colors = PhGradient::fromPlain(
         now ? *now : component.getProperty(painted->gradientPath));
     flowing.spread = PhGradientMotions::spreadToFlow(
-        its.value_or(PhGradient()), now || keys(painted->gradientPath));
-    set(component, kSpread, PhVariant(static_cast<int64_t>(flowing.spread)));
+        colors.value_or(PhGradient()), now || keys(painted->gradientPath));
+    set(component, painted->spreadPath(),
+        PhVariant(static_cast<int64_t>(flowing.spread)));
   }
   gradient.turns = flowing.round() / round;
+  return &gradient;
 }
 
 // The one of a layer that is that of `own`; null where there is none.
@@ -1075,12 +1118,8 @@ std::optional<Own> made(const PhTimeline &timeline,
     }
     if (dynamic_cast<const Modifier *>(keyed.component))
       own.modifiers.push_back({target, savedOf(keyed, sides)});
-    else if (std::ranges::any_of(keyed.keys,
-                                 [](const PhAnimationTrack &property) {
-                                   return isOfGradient(property.path());
-                                 }))
-      if (auto paint = paintFrom(*keyed.component, target))
-        own.paints.push_back(std::move(*paint));
+    else if (auto paint = paintFrom(keyed, target))
+      own.paints.push_back(std::move(*paint));
     for (const bool side : {true, false}) {
       std::vector<PhAnimationTrack> of;
       for (size_t i = 0; i < keyed.keys.size(); ++i) {
@@ -1167,11 +1206,10 @@ void put(PhTimeline &timeline, PhObject *owner, PhObject &object,
     eachFor(own, layer, hasLine,
             [&](PhComponent &component, const std::string &target,
                 const PhAnimationTrack &property, bool comes) {
-              if (isOfGradient(property.path())) {
-                putting.prepare(component, own, target);
-                if (putting.gradient.isKept)
-                  return;
-              }
+              if (const auto *gradient =
+                      putting.prepared(component, own, target, property.path());
+                  gradient && gradient->isKept)
+                return;
               isReached = putting.key(component, property, comes) && isReached;
             });
     for (const Own::Modifier &modifier : own.modifiers)
