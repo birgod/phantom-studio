@@ -60,20 +60,24 @@ double middle(std::vector<double> &times) {
   return times[times.size() / 2];
 }
 
-// `frame` draws one, given its number.
+constexpr int kWarm = 5;
+// By when every shape whose outline stays is a mesh (PhShapeLayerComponent).
+constexpr int kSettled = 80;
+
+// `frame` draws one, given its number. The first `warm` are not counted.
 void bench(PhGpuDevice &device, const std::string &name,
-           const std::function<void(int)> &frame) {
-  constexpr int kWarm = 5, kFrames = 40;
+           const std::function<void(int)> &frame, int warm = kWarm) {
+  constexpr int kFrames = 40;
   std::vector<double> held, whole;
   double first = 0.0;
-  for (int i = 0; i < kWarm + kFrames; ++i) {
+  for (int i = 0; i < warm + kFrames; ++i) {
     const auto start = Clock::now();
     frame(i);
     const double thread = since(start);
     if (i == 0)
       first = thread;
     device.acquireCommandBuffer()->submit(/*waitForIdle=*/true);
-    if (i < kWarm)
+    if (i < warm)
       continue;
     held.push_back(thread);
     whole.push_back(since(start));
@@ -186,7 +190,8 @@ bool showsSomething(PhGpuDevice &device, PhLayer &canvas) {
 void benchComposite(PhGpuDevice &device, const std::string &name,
                     std::span<const View> views, Change change,
                     const std::function<void(Composite &)> &fill,
-                    const std::function<void(Composite &, int)> &edit = {}) {
+                    const std::function<void(Composite &, int)> &edit = {},
+                    int warm = kWarm) {
   std::unique_ptr<Composite> made;
   for (const View &view : views) {
     const std::string whole = std::format("{}, {}", name, view.name);
@@ -212,18 +217,21 @@ void benchComposite(PhGpuDevice &device, const std::string &name,
     of.scene.beginRenderEpoch();
     if (!showsSomething(device, *of.canvas))
       std::printf("nothing to be seen of ");
-    bench(device, whole, [&](int frame) {
-      if (change != Change::Nothing)
-        of.scene.beginRenderEpoch();
-      if (change == Change::Places)
-        for (size_t i = 0; i < of.layers.size(); ++i)
-          of.layers[i]->setPosition(of.placeOf(i, frame));
-      if (change == Change::Contents)
-        edit(of, frame);
-      of.scene.advanceContent(of.now += 1.0 / of.scene.resolvedFps());
-      if (!renderer.render(of.scene, selected))
-        std::printf("not drawn\n");
-    });
+    bench(
+        device, whole,
+        [&](int frame) {
+          if (change != Change::Nothing)
+            of.scene.beginRenderEpoch();
+          if (change == Change::Places)
+            for (size_t i = 0; i < of.layers.size(); ++i)
+              of.layers[i]->setPosition(of.placeOf(i, frame));
+          if (change == Change::Contents)
+            edit(of, frame);
+          of.scene.advanceContent(of.now += 1.0 / of.scene.resolvedFps());
+          if (!renderer.render(of.scene, selected))
+            std::printf("not drawn\n");
+        },
+        warm);
   }
 }
 
@@ -270,14 +278,33 @@ void benchComposites(PhGpuDevice &device) {
 
   benchComposite(device, "still, 100 shapes", all, Change::Nothing,
                  shapes(100));
-  for (const int count : {100, 500, 2000})
+  // While one after the other becomes a mesh, and once they all are.
+  for (const int count : {100, 500, 2000}) {
+    benchComposite(device, std::format("{} new shapes move", count), one,
+                   Change::Places, shapes(count));
     benchComposite(device, std::format("{} shapes move", count),
-                   count == 500 ? all : one, Change::Places, shapes(count));
+                   count == 500 ? all : one, Change::Places, shapes(count), {},
+                   kSettled);
+  }
   benchComposite(
       device, "100 shapes change", one, Change::Contents, shapes(100),
       [](Composite &of, int frame) {
         for (PhLayer *layer : of.layers)
           layer->getComponent<PhShapeLayerComponent>()->setCornerRadius(
+              float(frame % 40));
+      });
+  // Drawn as paths, between others that are not.
+  benchComposite(
+      device, "100 shapes change between images", one, Change::Contents,
+      [&](Composite &of) {
+        for (int i = 0; i < 100; ++i) {
+          shapes(1)(of);
+          sprites(1)(of);
+        }
+      },
+      [](Composite &of, int frame) {
+        for (size_t i = 0; i < of.layers.size(); i += 2)
+          of.layers[i]->getComponent<PhShapeLayerComponent>()->setCornerRadius(
               float(frame % 40));
       });
   for (const int count : {100, 500, 2000})
