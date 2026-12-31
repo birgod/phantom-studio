@@ -63,5 +63,4 @@ public:
   std::optional<PhRectf> localBounds() const override;
   bool hasLiveContent() const override;
   void onUpdateContent() override;
-  void onStop() override;
 };

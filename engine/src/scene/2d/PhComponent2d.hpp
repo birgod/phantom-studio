@@ -10,12 +10,13 @@
 #include <optional>
 
 class PhNode2d;
-class PhGpuCommandBuffer;
 class PhPrimitiveBatch;
+class PhSpriteBatch2d;
 
 // One pass of a 2D scene into a picture: what every drawable is handed.
 struct PhDraw2dContext {
-  PhGpuCommandBuffer &commandBuffer;
+  // What it draws goes in here, and is drawn once all have been asked.
+  PhSpriteBatch2d &sprites;
   // World -> clip of the camera (or the editor's view) drawing.
   PhMatrix4f viewProjection;
   // The pass being drawn into, which every pipeline has to be built for.
@@ -62,7 +63,7 @@ public:
 
   PhNode2d *node() const;
 
-  // Drawables override this; it runs inside an open render pass.
+  // Drawables override this.
   virtual void draw2d(const PhDraw2dContext & /*context*/) {}
   // Lower draws first. Equal orders keep the tree's order.
   virtual int sortingOrder() const { return 0; }

@@ -10,6 +10,7 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhPictureMix.hpp"
 #include "render/PhPrimitiveBatch.hpp"
+#include "render/PhSpriteBatch2d.hpp"
 #include "render/PhTexturePool.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
 #include "scene/2d/PhComponent2d.hpp"
@@ -113,6 +114,8 @@ struct PhScene2d::Impl {
     bool used = false;
   };
   std::vector<Multisampled> multisampled;
+  // What is being drawn; kept for its buffer.
+  PhSpriteBatch2d sprites;
 
   PhGpuTexture *multisampledFor(int width, int height,
                                 PhGpuTextureFormat format,
@@ -219,12 +222,16 @@ std::vector<PhCameraComponent2d *> PhScene2d::cameras() const {
 void PhScene2d::draw(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,
                      PhGpuTextureFormat colorFormat,
                      PhGpuSampleCount sampleCount, bool editor) const {
-  const PhDraw2dContext context{cb, viewProjection, colorFormat, sampleCount,
-                                editor};
+  PhSpriteBatch2d &sprites = _impl->sprites;
+  sprites.clear();
+  const PhDraw2dContext context{sprites, viewProjection, colorFormat,
+                                sampleCount, editor};
   for (const Drawable &drawable : drawablesUnder(_impl->root.get())) {
     PhStepProfile::Work work(*drawable.component, PhStepWork::Drawing);
     drawable.component->draw2d(context);
   }
+  if (sprites.upload())
+    sprites.draw(cb, 0, sprites.size(), colorFormat, sampleCount);
 }
 
 void PhScene2d::drawGizmos(PhPrimitiveBatch &batch,
@@ -534,18 +541,30 @@ bool PhScene2d::renderCovers(PhGpuCommandBuffer &cb,
     const auto found = paints.find(drawable.component->node()->name());
     return found == paints.end() ? Paint::Black : found->second;
   };
+  PhSpriteBatch2d &sprites = _impl->sprites;
+  sprites.clear();
+  const PhDraw2dContext context{sprites, viewProjection,
+                                PhGpuTextureFormat::RGBA8, samples, false};
+  std::vector<size_t> ends; // of what each draws
+  ends.reserve(drawables.size());
+  for (const Drawable &drawable : drawables) {
+    drawable.component->draw2d(context);
+    ends.push_back(sprites.size());
+  }
+  if (!sprites.upload())
+    return false;
+  size_t drawn = 0;
   PhGpuColorTargetInfo target;
   target.texture = &into;
   target.clear = true;
   target.clearColor = into.clearColor();
   for (size_t next = 0; next < drawables.size();) {
-    const auto picture = PhTexturePool::take(into.width(), into.height(),
-                                             PhGpuTextureFormat::RGBA8);
-    const auto edges =
-        samples == PhGpuSampleCount::Count1
-            ? nullptr
-            : PhTexturePool::take(into.width(), into.height(),
-                                  PhGpuTextureFormat::RGBA8, samples);
+    const auto picture =
+        PhTexturePool::take(into.width(), into.height(), context.colorFormat);
+    const auto edges = samples == PhGpuSampleCount::Count1
+                           ? nullptr
+                           : PhTexturePool::take(into.width(), into.height(),
+                                                 context.colorFormat, samples);
     if (!picture || (!edges && samples != PhGpuSampleCount::Count1))
       return false;
     PhGpuColorTargetInfo color;
@@ -554,14 +573,14 @@ bool PhScene2d::renderCovers(PhGpuCommandBuffer &cb,
     color.clear = true;
     color.clearColor = picture->clearColor();
     const Paint paint = paintOf(drawables[next]);
-    const PhDraw2dContext context{cb, viewProjection, picture->format(),
-                                  samples, false};
+    while (next < drawables.size() && paintOf(drawables[next]) == paint)
+      ++next;
+    const size_t end = ends[next - 1];
     if (!pass(color, [&] {
-          for (; next < drawables.size() && paintOf(drawables[next]) == paint;
-               ++next)
-            drawables[next].component->draw2d(context);
+          sprites.draw(cb, drawn, end, context.colorFormat, samples);
         }))
       return false;
+    drawn = end;
     PhPictureMix::Mix mix;
     mix.picture = picture.get();
     mix.paint = paint;

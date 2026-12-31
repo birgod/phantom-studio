@@ -16,7 +16,12 @@
 
 #include "colorspace.hlsli"
 
-cbuffer ColorBlock2d : register(b1, space3)
+// Where a shader has no block of its own before it, it says so.
+#ifndef PH_COLOR2D_SLOT
+#define PH_COLOR2D_SLOT b1
+#endif
+
+cbuffer ColorBlock2d : register(PH_COLOR2D_SLOT, space3)
 {
     // x: 1 when the texture holds linear light, y: 1 when the target takes it,
     // z: 1 when the draw multiplies what is under it,

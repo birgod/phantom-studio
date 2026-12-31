@@ -3,9 +3,7 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "math/PhMath.hpp"
 #include "reflection/PhReflection.hpp"
-#include "render/PhShape2d.hpp"
-#include "render/PhShapeRenderer2d.hpp"
-#include "render/PhSpriteMaterial2d.hpp"
+#include "render/PhSpriteBatch2d.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/PhComponentRules.hpp"
@@ -23,10 +21,6 @@ struct PhSpriteComponent2d::Impl {
   float pixelsPerUnit = 100.0f;
   PhVector2f pivot{0.5f, 0.5f};
   int sortingOrder = 0;
-
-  PhShape2d shape = PhShape2d::rect();
-  PhSpriteMaterial2d material;
-  PhShapeRenderer2d renderer;
 };
 
 PhSpriteComponent2d::PhSpriteComponent2d() : _impl(std::make_unique<Impl>()) {}
@@ -195,24 +189,20 @@ void PhSpriteComponent2d::draw2d(const PhDraw2dContext &context) {
       pixelToLocal({source.max().x() * static_cast<float>(pixels.x()),
                     source.max().y() * static_cast<float>(pixels.y())}));
 
-  PhShapeDraw2d draw;
-  draw.shape = &_impl->shape;
-  draw.material = &_impl->material;
+  PhSpriteBatch2d::Sprite sprite;
   // The unit square stretched over the picture's rectangle in the node.
   const Eigen::Affine3f place =
       Eigen::Translation3f(bounds.x(), bounds.y(), 0.0f) *
       Eigen::Scaling(bounds.width(), bounds.height(), 1.0f);
-  draw.mvp = context.viewProjection * owner->worldMatrix() *
-             PhMatrix4f(place.matrix());
-  draw.texture = texture->gpuTexture();
-  draw.sampler = texture->gpuSampler();
-  draw.flipHorizontal = _impl->flipX;
-  draw.flipVertical = _impl->flipY;
-  draw.source = source;
-  draw.tint = _impl->color;
-  draw.colorFormat = context.colorFormat;
-  draw.sampleCount = context.sampleCount;
-  _impl->renderer.draw(context.commandBuffer, draw);
+  sprite.mvp = context.viewProjection * owner->worldMatrix() *
+               PhMatrix4f(place.matrix());
+  sprite.texture = texture->gpuTexture();
+  sprite.sampler = texture->gpuSampler();
+  sprite.flipHorizontal = _impl->flipX;
+  sprite.flipVertical = _impl->flipY;
+  sprite.source = source;
+  sprite.tint = _impl->color;
+  context.sprites.add(sprite);
 }
 
 bool PhSpriteComponent2d::hasLiveContent() const {
@@ -223,11 +213,6 @@ bool PhSpriteComponent2d::hasLiveContent() const {
 void PhSpriteComponent2d::onUpdateContent() {
   if (PhTextureResource *texture = _impl->texture.get())
     texture->update();
-}
-
-void PhSpriteComponent2d::onStop() {
-  PhSpriteSheetHost::onStop();
-  _impl->renderer.release();
 }
 
 PH_REGISTRATION {
