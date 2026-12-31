@@ -42,7 +42,8 @@ cbuffer LightBlock : register(PH_LIGHT_REG, PH_LIGHT_SPACE)
     // w=1 when an environment is bound
     float4 environmentParams;
     float4 environmentTint;                    // rgb=tint * intensity
-    float4 shadowParams;                       // x=one atlas texel in uv
+    float4 shadowParams;                       // x=one atlas texel in uv, y=tiles along
+                                               // its edge, z=1 no shadows are taken
     // The world to x, y and w of the view, and to metres along it, by rows
     float4 occlusionView[4];
     // xy=the picture's size, z=metres, w=share of the lamps'
@@ -693,6 +694,9 @@ float phPastThings(int i, float3 worldPos, float NdotL, float3 facet)
 // unconditionally. `facet` is phFacet's.
 float phShadowFactor(int i, float3 worldPos, float NdotL, float3 facet)
 {
+    // What is drawn takes no shadows (PhFrameLighting::receivesShadows).
+    if (shadowParams.z > 0.5)
+        return 1.0;
     const float past = phPastThings(i, worldPos, NdotL, facet);
     return past > 0.0 ? past * phThroughAir(i, worldPos) : 0.0;
 }

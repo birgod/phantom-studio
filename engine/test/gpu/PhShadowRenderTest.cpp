@@ -201,6 +201,32 @@ TEST_F(PhShadowRender, SpotLightCastsAShadow) {
 }
 
 // A cone that is nearly flat still has a map fine enough for something thin.
+// One that takes none is lit as if nothing were in the way, and goes on
+// throwing its own; the others still take them.
+TEST_F(PhShadowRender, AFloorCanGoWithoutShadows) {
+  ShadowSceneFixture fixture;
+  auto *floor = fixture.scene.rootNode()->getChild(0);
+  auto *renderer = floor->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(renderer, nullptr);
+  PhColor under, beside;
+  if (!sampleFloor(fixture.scene, under, beside))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_LT(under.r, beside.r * 0.5f);
+
+  renderer->setReceiveShadows(false);
+  PhColor lit, besideLit;
+  ASSERT_TRUE(sampleFloor(fixture.scene, lit, besideLit));
+  EXPECT_GT(lit.r, beside.r * 0.9f);
+  EXPECT_NEAR(besideLit.r, beside.r, 0.01f);
+
+  renderer->setReceiveShadows(true);
+  fixture.blockerNode->getComponent<PhMeshRendererComponent3d>()
+      ->setReceiveShadows(false);
+  PhColor again;
+  ASSERT_TRUE(sampleFloor(fixture.scene, again, besideLit));
+  EXPECT_NEAR(again.r, under.r, 0.01f);
+}
+
 TEST_F(PhShadowRender, AWideSpotLightSeesWhatIsThin) {
   ShadowSceneFixture fixture;
   fixture.light->setSpotAngle(80.0f);

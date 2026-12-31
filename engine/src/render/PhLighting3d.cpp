@@ -92,6 +92,7 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
 
   out.shadowParams[0] = lighting->shadowTexelSize;
   out.shadowParams[1] = static_cast<float>(lighting->shadowTilesPerSide);
+  out.shadowParams[2] = lighting->receivesShadows ? 0.0f : 1.0f;
 }
 
 bool phIsAreaLight(PhLightKind kind) {

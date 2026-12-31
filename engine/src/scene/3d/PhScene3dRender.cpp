@@ -58,6 +58,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -1220,30 +1221,34 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     return true;
   };
   // By what each thing is lit: the same but for what is round it, where a
-  // Reflection Probe says, and for the lights that do not reach it. Those lit
-  // alike have the same one, for they are drawn together.
-  std::map<std::pair<const Impl::FrameProbe *, PhLightMask>, PhFrameLighting>
+  // Reflection Probe says, for the lights that do not reach it, and for whether
+  // it takes shadows. Those lit alike have the same one, for they are drawn
+  // together.
+  std::map<std::tuple<const Impl::FrameProbe *, PhLightMask, bool>,
+           PhFrameLighting>
       lit;
   std::map<uint32_t, PhLightMask> reachingLayers;
   const bool reachesAll =
       std::ranges::all_of(lighting.lights, [](const PhLightRenderData &light) {
         return light.affects == 0xffffffffu;
       });
-  const auto lightingIn =
-      [&](uint32_t layers,
-          const Impl::FrameProbe *probe) -> const PhFrameLighting * {
-    if (reachesAll && !probe)
+  const auto lightingIn = [&](uint32_t layers, const Impl::FrameProbe *probe,
+                              bool receivesShadows =
+                                  true) -> const PhFrameLighting * {
+    if (reachesAll && !probe && receivesShadows)
       return &lighting;
     const auto [reaching, isFirst] = reachingLayers.try_emplace(layers);
     if (isFirst)
       for (size_t i = 0; i < lights.size(); ++i)
         if (lights[i].affects & layers)
           reaching->second[i / 32] |= 1u << (i % 32);
-    const auto [found, isNew] = lit.try_emplace({probe, reaching->second});
+    const auto [found, isNew] =
+        lit.try_emplace({probe, reaching->second, receivesShadows});
     if (isNew) {
       PhFrameLighting &own = found->second;
       own = lighting;
       own.reaching = reaching->second;
+      own.receivesShadows = receivesShadows;
       if (probe)
         own.environment = &probe->data;
     }
@@ -1251,15 +1256,20 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   };
   const auto lightingOf =
       [&](const PhDrawList3d::Shown &each) -> const PhFrameLighting * {
-    // Most scenes: the component itself is then not looked at.
-    if (reachesAll && _impl->frameProbes.empty())
-      return &lighting;
     const PhComponent3d &component = *each.component;
+    bool receivesShadows = each.mesh.receivesShadows;
+    if (!each.mesh.mesh)
+      if (const auto *renderer =
+              dynamic_cast<const PhMeshRendererComponent3d *>(&component))
+        receivesShadows = renderer->receiveShadows();
+    if (reachesAll && _impl->frameProbes.empty() && receivesShadows)
+      return &lighting;
     if (!component.node())
       return &lighting;
     const uint32_t layers =
         each.mesh.mesh ? each.mesh.layers : component.node()->shownLayers();
-    return lightingIn(layers, probeFor(_impl->frameProbes, component, layers));
+    return lightingIn(layers, probeFor(_impl->frameProbes, component, layers),
+                      receivesShadows);
   };
   const PhViewSides sides(view.viewProjection);
   context.cutsMeshes = !view.laidOut;

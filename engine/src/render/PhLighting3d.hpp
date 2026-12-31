@@ -216,6 +216,8 @@ struct PhFrameLighting {
   PhLightGridView grid;
   // Which of them light what is drawn: a bit each.
   PhLightMask reaching = phAllLights();
+  // Whether what is in the way of them keeps their light from it.
+  bool receivesShadows = true;
   PhColor ambient = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   // The scene environment, when one is present and resident. Owned by the
   // component; borrowed for the length of the frame. Null means the flat
@@ -263,7 +265,8 @@ struct PhLightUniformBlock {
   // w=1 when an environment is bound
   float environment[4];
   float environmentTint[4];
-  // x = one atlas texel in uv, y = tiles along one edge of the atlas.
+  // x = one atlas texel in uv, y = tiles along one edge of the atlas,
+  // z = 1 without PhFrameLighting::receivesShadows.
   float shadowParams[4];
   // A point of the world to x, y and w of the view, and to metres along it.
   float occlusionView[4][4];

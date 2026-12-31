@@ -17,4 +17,5 @@ struct PhPlacedMesh3d {
   // Every point of it is drawn where the mesh has it.
   bool staysOnMesh = false;
   PhMatrix4f world = PhMatrix4f::Identity();
+  bool receivesShadows = true;
 };

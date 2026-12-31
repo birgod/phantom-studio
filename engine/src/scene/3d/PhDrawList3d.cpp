@@ -53,6 +53,7 @@ struct Drawn {
   bool hasGizmo = true;
   bool hasMesh = false;
   bool casts = false;
+  bool receivesShadows = true;
   uint64_t mesh = 0; // PhObject::serial
   PhMesh3dResource *resource = nullptr; // while it lives
   std::weak_ptr<PhMesh3dResource> lives;
@@ -312,6 +313,7 @@ struct PhDrawList3d::Impl {
     each.node = node;
     each.casts = mesh && renderer.castShadows() &&
                  mesh->topology() == PhMesh3d::Topology::Triangles;
+    each.receivesShadows = renderer.receiveShadows();
     each.bounds = {};
     each.triangles = 0;
     each.shape = each.placed = 0;
@@ -972,8 +974,12 @@ struct PhDrawList3d::Impl {
     if (!each.resource || each.lives.expired())
       return {};
     const Look &look = looks[each.look];
-    return {each.resource, look.only, each.layers, look.staysOnMesh,
-            nodes[each.node].world};
+    return {each.resource,
+            look.only,
+            each.layers,
+            look.staysOnMesh,
+            nodes[each.node].world,
+            each.receivesShadows};
   }
 
   Shown shown(const Drawn &each) const {
