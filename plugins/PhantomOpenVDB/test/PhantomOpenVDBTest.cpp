@@ -489,8 +489,8 @@ TEST_F(PhantomOpenVDB, SmokeHasASurfaceWhereItIsThickEnough) {
   // 2 in the middle, 0 at 3 m.
   auto smoke =
       filled("density", 0.1, {-32, -32, -32}, {32, 32, 32}, [](Coord at) {
-        const double far = at.asVec3d().length() * 0.1;
-        return float(std::max(0.0, 2.0 - far * 2.0 / 3.0));
+        const double away = at.asVec3d().length() * 0.1;
+        return float(std::max(0.0, 2.0 - away * 2.0 / 3.0));
       });
   auto color = grid<openvdb::Vec3SGrid>("Cd", 0.1);
   color->denseFill(openvdb::CoordBBox({-32, -32, -32}, {-1, 32, 32}),
