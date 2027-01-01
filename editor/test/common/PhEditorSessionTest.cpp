@@ -177,3 +177,20 @@ TEST_F(PhEditorSessionTest, AnUnreadableSessionIsPutAside) {
     EXPECT_EQ(fs::file_size(sessionPath() + ".unreadable"), bytes.size());
   }
 }
+
+TEST_F(PhEditorSessionTest, AViewKeepsItsQuality) {
+  PhEditorSession saved;
+  for (const char *quality : {"", "fast", "high"}) {
+    PhSceneViewState view;
+    view.scene = editorPath(_root / "assets" / ("A" + std::string(quality)));
+    view.kind = "3d";
+    view.quality = quality;
+    saved.scenes.views.push_back(view);
+  }
+  ASSERT_TRUE(PhEditorSessionBackend::save(saved, sessionPath()));
+  PhEditorSession loaded;
+  ASSERT_TRUE(PhEditorSessionBackend::load(loaded, sessionPath()));
+  ASSERT_EQ(loaded.scenes.views.size(), 3u);
+  for (size_t i = 0; i < 3; ++i)
+    EXPECT_EQ(loaded.scenes.views[i].quality, saved.scenes.views[i].quality);
+}

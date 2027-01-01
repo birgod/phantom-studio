@@ -126,6 +126,43 @@ TEST(PhScenePlaybackBarTest, EachPanelPlaysTheSceneItShows) {
   EXPECT_EQ(panels[0].bar->property("sceneId"), "");
 }
 
+// The button over a 3D view goes round its qualities, and shows which it is.
+TEST(PhViewportPanel3dTest, TheQualityButtonGoesRound) {
+  if (!PhEngine::instance().findSubsystem<PhSettingsServer>())
+    PhEngine::instance().registerSubsystem(
+        std::make_unique<PhSettingsServer>());
+  PhTheme theme;
+  ASSERT_TRUE(theme.load("dark"));
+  PhEditorState state;
+  QQmlEngine engine;
+  PhIconProvider::install(&engine);
+  engine.rootContext()->setContextProperty("editor", &PhEditor::instance());
+  engine.rootContext()->setContextProperty("theme", &theme);
+  engine.rootContext()->setContextProperty("editorState", &state);
+  QQmlComponent component(&engine,
+                          QUrl("qrc:/src/viewport/ViewportPanel3d.qml"));
+  const std::unique_ptr<QObject> root(component.create());
+  ASSERT_NE(root, nullptr) << component.errorString().toStdString();
+  auto *view = root->findChild<PhScene3dView *>("sceneView");
+  auto *button = root->findChild<QObject *>("quality");
+  ASSERT_NE(view, nullptr);
+  ASSERT_NE(button, nullptr);
+
+  EXPECT_EQ(view->quality(), PhScene3dView::Auto);
+  EXPECT_FALSE(button->property("checked").toBool());
+  QStringList icons;
+  for (const int expected :
+       {PhScene3dView::High, PhScene3dView::Fast, PhScene3dView::Auto}) {
+    icons << button->property("icon").toString();
+    QMetaObject::invokeMethod(button, "tapped");
+    EXPECT_EQ(view->quality(), expected);
+    EXPECT_EQ(button->property("checked").toBool(),
+              expected != PhScene3dView::Auto);
+  }
+  EXPECT_EQ(icons.removeDuplicates(), 0);
+  EXPECT_EQ(button->property("icon").toString(), icons.first());
+}
+
 class PhSceneCompositeViewTest
     : public ::testing::TestWithParam<std::tuple<bool, bool>> {};
 

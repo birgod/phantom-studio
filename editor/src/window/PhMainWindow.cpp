@@ -1822,6 +1822,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   PhVector3f camTarget = kDefaultEditorCameraTarget;
   bool hasSavedCam = false;
   bool camOrthographic = false;
+  PhViewQuality quality = PhViewQuality::Auto;
   if (const auto *saved = savedViewFor(assetPath);
       saved && saved->kind == "3d") {
     camPos =
@@ -1829,6 +1830,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     camTarget =
         PhVector3f(saved->target[0], saved->target[1], saved->target[2]);
     camOrthographic = saved->orthographic;
+    quality = saved->quality == "high"   ? PhViewQuality::High
+              : saved->quality == "fast" ? PhViewQuality::Fast
+                                         : PhViewQuality::Auto;
     hasSavedCam = true;
   }
 
@@ -1861,7 +1865,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   noteSceneOpened(assetPath);
 
   auto applyScene = [this, qw, sceneId, cameraNodeId, assetPath, camPos,
-                     camTarget, hasSavedCam, camOrthographic]() {
+                     camTarget, hasSavedCam, camOrthographic, quality]() {
     if (auto *root = qw->rootObject())
       if (auto *view = root->findChild<PhScene3dView *>()) {
         view->setRuntime(runtimeForPath(assetPath));
@@ -1879,10 +1883,13 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
         // pushed after setCameraNodeId (which resets the view to perspective
         // along with the freshly created camera).
         view->setOrthographic(camOrthographic);
+        view->setQuality(static_cast<int>(quality));
         // Persist (coalesced) whenever the user moves this scene's camera.
         connect(view, &PhScene3dView::cameraStateChanged, this,
                 &PhMainWindow::schedulePersist);
         connect(view, &PhScene3dView::projectionChanged, this,
+                &PhMainWindow::schedulePersist);
+        connect(view, &PhScene3dView::qualityChanged, this,
                 &PhMainWindow::schedulePersist);
 
         if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
@@ -3331,6 +3338,9 @@ void PhMainWindow::captureSceneViewState(const QString &assetPath) {
         state.position = {pos.x(), pos.y(), pos.z()};
         state.target = {tgt.x(), tgt.y(), tgt.z()};
         state.orthographic = v->isOrthographic();
+        state.quality = v->quality() == PhScene3dView::High   ? "high"
+                        : v->quality() == PhScene3dView::Fast ? "fast"
+                                                              : "";
         valid = true;
       }
     break;

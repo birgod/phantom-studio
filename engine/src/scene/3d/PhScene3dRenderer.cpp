@@ -16,6 +16,7 @@
 #include "scene/3d/components/PhPanoramicCameraComponent3d.hpp"
 #include "scene/3d/components/PhUvCameraComponent3d.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -50,6 +51,23 @@ std::unique_ptr<PhGpuTexture> newSceneTarget(PhGpuDevice &device, int width,
   return target;
 }
 
+std::unique_ptr<PhGpuTexture> newDepthTarget(PhGpuDevice &device, int width,
+                                             int height) {
+  auto target = device.newTexture();
+  if (!target)
+    return nullptr;
+  target->setType(PhGpuTextureType::Texture2D);
+  target->setFormat(PhGpuTextureFormat::D32F);
+  // Sampler as well: eye-dome lighting reads it in the tone-map pass.
+  target->setUsage(PhGpuTextureUsage::DepthStencilTarget |
+                   PhGpuTextureUsage::Sampler);
+  target->setSize(width, height);
+  target->setMipLevels(1);
+  if (!target->create())
+    return nullptr;
+  return target;
+}
+
 } // namespace
 
 struct PhScene3dRenderer::Impl {
@@ -73,6 +91,31 @@ struct PhScene3dRenderer::Impl {
   bool pipelinedReadback = false;
   bool standsAlone = false;
   float coarseness = 1.0f;
+  float resolution = 1.0f;
+  // In place of sceneTarget and depthTarget when there are fewer pixels; kept,
+  // for a view goes back and forth.
+  std::unique_ptr<PhGpuTexture> fewerScene, fewerDepth;
+
+  bool ensureFewer() {
+    const auto across = [&](int pixels) {
+      return std::max(static_cast<int>(std::lround(pixels * resolution)), 1);
+    };
+    const int wide = across(width), high = across(height);
+    const PhColor background = toLinear(clearColor);
+    if (fewerScene && fewerDepth && int(fewerScene->width()) == wide &&
+        int(fewerScene->height()) == high &&
+        fewerScene->clearColor() == background)
+      return true;
+    fewerScene.reset();
+    fewerDepth.reset();
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    if (!gs || !gs->device())
+      return false;
+    fewerScene = newSceneTarget(*gs->device(), wide, high, background);
+    fewerDepth = newDepthTarget(*gs->device(), wide, high);
+    return fewerScene && fewerDepth;
+  }
+
   // Where the picture goes instead of being read back (setSharedTarget).
   PhGpuTexture *sharedTarget = nullptr;
   // Depth read back as metres (setDepthReadback): drawn into metresTarget
@@ -163,6 +206,8 @@ void PhScene3dRenderer::setSize(int width, int height, float pixelRatio) {
   _impl->sceneTarget.reset();
   _impl->displayTarget.reset();
   _impl->depthTarget.reset();
+  _impl->fewerScene.reset();
+  _impl->fewerDepth.reset();
   _impl->metresTarget.reset();
   _impl->cpuImage.clear();
   _impl->cpuDepth.clear();
@@ -204,19 +249,8 @@ void PhScene3dRenderer::setSize(int width, int height, float pixelRatio) {
     return;
   }
 
-  auto depthTarget = gs->device()->newTexture();
+  auto depthTarget = newDepthTarget(*gs->device(), width, height);
   if (!depthTarget) {
-    return;
-  }
-  depthTarget->setType(PhGpuTextureType::Texture2D);
-  depthTarget->setFormat(PhGpuTextureFormat::D32F);
-  // Sampler as well: eye-dome lighting reads it in the tone-map pass.
-  depthTarget->setUsage(PhGpuTextureUsage::DepthStencilTarget |
-                        PhGpuTextureUsage::Sampler);
-  depthTarget->setSize(width, height);
-  depthTarget->setMipLevels(1);
-
-  if (!depthTarget->create()) {
     return;
   }
 
@@ -271,8 +305,9 @@ PhShadingMode PhScene3dRenderer::shadingMode() const {
 
 void PhScene3dRenderer::setStandsAlone(bool on) { _impl->standsAlone = on; }
 
-void PhScene3dRenderer::setCoarseness(float times) {
-  _impl->coarseness = times;
+void PhScene3dRenderer::setDetail(float coarseness, float resolution) {
+  _impl->coarseness = coarseness;
+  _impl->resolution = std::clamp(resolution, 0.0f, 1.0f);
 }
 
 bool PhScene3dRenderer::render(PhScene3d &scene) {
@@ -420,13 +455,22 @@ bool PhScene3dRenderer::renderImpl(
   }
   _impl->stereo.reset();
 
+  const bool hasFewer = _impl->resolution < 1.0f && !_impl->depthReadback &&
+                        (selectedNodes || !camera->bendsPicture()) &&
+                        _impl->ensureFewer();
+  const float resolution = hasFewer ? _impl->resolution : 1.0f;
+  PhGpuTexture &sceneTarget =
+      hasFewer ? *_impl->fewerScene : *_impl->sceneTarget;
+  PhGpuTexture &depthTarget =
+      hasFewer ? *_impl->fewerDepth : *_impl->depthTarget;
+
   // Selection outline: rasterize selected silhouettes into the mask before the
   // viewport pass; composited after it (below).
   bool outline = false;
   if (selectedNodes && !selectedNodes->empty())
     outline = _impl->outline.renderMask(*commandBuffer, *selectedNodes,
                                         camera->viewProjectionMatrix(),
-                                        _impl->coarseness);
+                                        _impl->coarseness / resolution);
 
   const PhScene3dRenderMode mode = selectedNodes ? PhScene3dRenderMode::Editor
                                                  : PhScene3dRenderMode::Runtime;
@@ -448,12 +492,13 @@ bool PhScene3dRenderer::renderImpl(
 
   // Lit geometry, in linear HDR.
   PhScene3dTarget target;
-  target.color = warp ? warp->sceneTarget() : _impl->sceneTarget.get();
-  target.depth = warp ? warp->depthTarget() : _impl->depthTarget.get();
+  target.color = warp ? warp->sceneTarget() : &sceneTarget;
+  target.depth = warp ? warp->depthTarget() : &depthTarget;
   target.clearColor = toLinear(_impl->clearColor);
   // The overlay pass reads it back.
   target.keepsDepth = !warp;
   target.coarseness = _impl->coarseness;
+  target.resolution = resolution;
   if (!scene.renderScene(*commandBuffer, *camera, mode, target,
                          _impl->shadingMode, warp ? &warp->overscan() : nullptr,
                          _impl->standsAlone))
@@ -468,9 +513,9 @@ bool PhScene3dRenderer::renderImpl(
   _impl->postProcess.setEyeDome(warp ? 0.0f : requests.eyeDome,
                                 requests.eyeDomeRadius);
   PhPostProcessChain::Depth depth;
-  depth.texture = _impl->depthTarget.get();
+  depth.texture = &depthTarget;
   depth.projection = camera->projectionMatrix();
-  if (!_impl->postProcess.render(*commandBuffer, *_impl->sceneTarget,
+  if (!_impl->postProcess.render(*commandBuffer, sceneTarget,
                                  *_impl->displayTarget,
                                  warp ? nullptr : &depth)) {
     return false;
@@ -488,7 +533,8 @@ bool PhScene3dRenderer::renderImpl(
 
   PhGpuDepthStencilTargetInfo overlayDepth;
   overlayDepth.texture = _impl->depthTarget.get();
-  overlayDepth.clearDepthEnabled = false;
+  // With fewer pixels the scene is in another one.
+  overlayDepth.clearDepthEnabled = hasFewer;
   overlayDepth.storeDepth = false;
 
   // Its depth is the straight one in the warp, so nothing to test against here.
@@ -498,6 +544,8 @@ bool PhScene3dRenderer::renderImpl(
     const auto height = static_cast<float>(_impl->height);
     // What a primitive batch scales its widths by.
     commandBuffer->setViewport({0.0f, 0.0f, width, height});
+    if (hasFewer)
+      phStretchDepth(*commandBuffer, depthTarget);
     scene.renderOverlay(
         *commandBuffer, *camera, mode, width / _impl->pixelRatio,
         height / _impl->pixelRatio, _impl->pixelRatio,

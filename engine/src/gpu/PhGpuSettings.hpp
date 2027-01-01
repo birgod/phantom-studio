@@ -20,9 +20,6 @@ public:
   PhMsaaMode msaa = PhMsaaMode::Auto;
   // PhRender3dContext::meshError; 0 draws every mesh of a model whole.
   float meshError = 1.0f;
-  // Coarser still in an editor view for as long as something moves in it, when
-  // it cannot keep up (PhMovingDetail).
-  bool coarserWhileMoving = true;
   // What is hidden behind walls and other large things is not drawn
   // (PhViewOccluders).
   bool occlusionCulling = true;

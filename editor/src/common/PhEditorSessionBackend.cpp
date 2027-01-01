@@ -114,6 +114,8 @@ bool PhEditorSessionBackend::load(PhEditorSession &cfg,
           view.fitted = t["fitted"].asBool();
         if (t["orthographic"].isBool())
           view.orthographic = t["orthographic"].asBool();
+        if (t["quality"].isString())
+          view.quality = t["quality"].asString();
         if (!view.scene.empty())
           cfg.scenes.views.push_back(std::move(view));
       }
@@ -172,6 +174,8 @@ bool PhEditorSessionBackend::save(const PhEditorSession &cfg,
       t["position"] = PhArchive::arrayOf(view.position);
       t["target"] = PhArchive::arrayOf(view.target);
       t["orthographic"] = view.orthographic;
+      if (!view.quality.empty())
+        t["quality"] = view.quality;
     } else {
       t["offset"] = PhArchive::arrayOf(view.offset);
       t["zoom"] = view.zoom;

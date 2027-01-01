@@ -12,6 +12,7 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhGridRendererComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
@@ -489,15 +490,19 @@ TEST_F(PhMeshDetail, AViewThatIsLateIsCoarserWhileSomethingMoves) {
   eye->addComponent(camera);
 
   PhSceneRuntime runtime(scene);
-  for (uint64_t id : {1, 2}) {
-    PhSceneRenderRequest request;
-    request.viewportId = id;
-    request.width = request.height = 256;
-    request.cameraId = camera->id();
-    request.editorView = id == 1;
-    request.clearColor = PhColor(0.0f, 0.0f, 0.2f, 1.0f);
-    runtime.setRenderRequest(request);
-  }
+  const auto ask = [&](PhViewQuality quality) {
+    for (uint64_t id : {1, 2}) {
+      PhSceneRenderRequest request;
+      request.viewportId = id;
+      request.width = request.height = 256;
+      request.cameraId = camera->id();
+      request.editorView = id == 1;
+      request.quality = quality;
+      request.clearColor = PhColor(0.0f, 0.0f, 0.2f, 1.0f);
+      runtime.setRenderRequest(request);
+    }
+  };
+  ask(PhViewQuality::Auto);
   // Until no more comes.
   const auto settled = [&](uint64_t id) {
     for (int i = 0; i < 70; ++i) {
@@ -538,9 +543,66 @@ TEST_F(PhMeshDetail, AViewThatIsLateIsCoarserWhileSomethingMoves) {
   EXPECT_TRUE(runtime.latestFrame(2)->rgba == out) << "what goes out is not";
   EXPECT_TRUE(settled(1) == still) << "it is not drawn in full at rest";
 
-  auto *settings = PhSettingsServer::section<PhGpuSettings>();
-  settings->coarserWhileMoving = false;
+  ask(PhViewQuality::High);
   moveAbout(40ms);
   EXPECT_TRUE(runtime.latestFrame(1)->rgba == still);
-  settings->coarserWhileMoving = true;
+
+  // At rest as well, and without anything else to have it drawn again.
+  ask(PhViewQuality::Fast);
+  EXPECT_TRUE(settled(1) != still);
+  EXPECT_TRUE(settled(2) == out);
+  ask(PhViewQuality::Auto);
+  EXPECT_TRUE(settled(1) == still);
+}
+
+// With fewer pixels the picture is the same but for how sharp it is; and the
+// grid over it is as sharp as ever, and hidden by what is in front of it.
+TEST_F(PhMeshDetail, FewerPixelsAreStretchedUnderWhatIsOnTop) {
+  Stage stage;
+  stage.add(ball(false), {1.2f, 0.8f, 0.0f}, {2.0f, 2.0f, 2.0f},
+            PhColor(1.0f, 0.4f, 0.2f, 1.0f));
+  auto *floor = stage.scene.rootNode()->createChild("Grid");
+  floor->addComponent(std::make_shared<PhGridRendererComponent3d>());
+  stage.eye->transform().setPosition({0.0f, 2.5f, -4.0f});
+  stage.eye->transform().lookAt(PhVector3f::Zero());
+
+  constexpr int kSize = Stage::kSize;
+  const auto drawn = [&](float resolution) {
+    stage.renderer.setDetail(1.0f, resolution);
+    std::vector<uint8_t> pixels;
+    if (stage.renderer.renderEditor(stage.scene, *stage.camera, {}) &&
+        stage.renderer.image())
+      pixels.assign(stage.renderer.image()->data(),
+                    stage.renderer.image()->data() + size_t(kSize) * kSize * 4);
+    return pixels;
+  };
+  const auto whole = drawn(1.0f);
+  if (whole.empty())
+    GTEST_SKIP() << "offscreen render unavailable";
+  const auto half = drawn(0.5f);
+  floor->setActive(false);
+  const auto bare = drawn(1.0f);
+  ASSERT_EQ(half.size(), whole.size());
+
+  int lines = 0, blurred = 0, differ = 0, changed = 0;
+  for (int y = 0; y < kSize; ++y)
+    for (int x = 0; x < kSize; ++x) {
+      const size_t at = (size_t(y) * kSize + x) * 4;
+      const auto off = [&](const auto &a, const auto &b) {
+        int most = 0;
+        for (size_t i = 0; i < 3; ++i)
+          most = std::max(most, std::abs(int(a[at + i]) - int(b[at + i])));
+        return most;
+      };
+      changed += off(whole, half) > 0;
+      differ += off(whole, half) > 40;
+      if (x < kSize / 4) { // beside the ball
+        lines += off(whole, bare) > 8;
+        blurred += off(whole, half) > 2;
+      }
+    }
+  EXPECT_GT(lines, 100) << "there is no grid";
+  EXPECT_EQ(blurred, 0);
+  EXPECT_GT(changed, 100) << "it has as many pixels as ever";
+  EXPECT_LT(differ, kSize * kSize / 50);
 }

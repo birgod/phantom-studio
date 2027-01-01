@@ -9,6 +9,7 @@
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 #include "render/PhShadingMode.hpp"
+#include "render/PhViewQuality.hpp"
 #include "scene/PhScene.hpp"
 
 #include <cstdint>
@@ -66,6 +67,8 @@ struct PH_API PhSceneRenderRequest {
   // How this viewport shades its geometry. Per-viewport, like the camera: two
   // views of one scene can differ.
   PhShadingMode shadingMode = PhShadingMode::Full;
+  // And how much of it the editor's own view of a 3D scene may leave out.
+  PhViewQuality quality = PhViewQuality::Auto;
   // When set, the frame is the raw master texture of this 2D canvas node
   // (no editor compositing / pan-zoom), at the canvas's native resolution,
   // published as a GPU texture (zero-copy). Used by outputs; width/height are

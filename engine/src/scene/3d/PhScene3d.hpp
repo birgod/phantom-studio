@@ -63,8 +63,9 @@ struct PhScene3dTarget {
   // One of several views side by side in the target; the first clears it.
   std::optional<PhGpuScissor> tile;
   bool clear = true;
-  // How many times as far off as ever its meshes may be (PhMovingDetail).
+  // PhMovingDetail::Detail, of which it has the pixels already.
   float coarseness = 1.0f;
+  float resolution = 1.0f;
 };
 
 class PH_API PhScene3d : public PhScene {

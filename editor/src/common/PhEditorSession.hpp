@@ -7,7 +7,8 @@
 
 // Persisted editor view for a single scene, keyed by asset path. One scene has
 // exactly one kind, and only that kind's fields are meaningful:
-//   "3d"    -> position (camera) + target (orbit pivot / lookAt) + orthographic
+//   "3d"    -> position (camera) + target (orbit pivot / lookAt) +
+//              orthographic + quality
 //   "composite" -> offset (canvas pan) + zoom
 //   "graph" -> offset (canvas pan) + zoom (node-graph world scale)
 struct PhSceneViewState {
@@ -20,6 +21,7 @@ struct PhSceneViewState {
   // All of a "composite" or "2d" is seen, in whatever room there is.
   bool fitted = false;
   bool orthographic = false;
+  std::string quality; // "high" | "fast"; empty: by itself (PhViewQuality)
 };
 
 struct PhScenesConfig {

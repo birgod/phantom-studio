@@ -111,6 +111,7 @@ ph_compile_shaders(PhEngineShaders
         "projector_depth.frag|projector_depth.frag.hlsl|"
         "depth_put.frag|depth_put.frag.hlsl|"
         "depth_wipe.frag|depth_put.frag.hlsl|PH_WIPE"
+        "depth_stretch.frag|depth_put.frag.hlsl|PH_STRETCH"
         "point_cloud.frag|point_cloud.frag.hlsl|"
         "point_cloud_depth.frag|point_cloud.frag.hlsl|PH_DEPTH"
         "gaussian_splat.vert|gaussian_splat.vert.hlsl|"

@@ -203,6 +203,24 @@ Rectangle {
             ViewportCaptureButton { view: scene3dView }
         }
 
+        // How much may be left out of this view to keep up: one button that goes
+        // round, as the row has to fit a narrow panel. Lit when it is not what
+        // it is by itself.
+        ViewportButtonGroup {
+            ViewportToolButton {
+                objectName: "quality"
+                readonly property var modes: [
+                    { icon: "gauge",    tip: qsTr("Quality: Auto — coarser while moving if it is slow. Click for High") },
+                    { icon: "sparkles", tip: qsTr("Quality: High — always in full. Click for Fast") },
+                    { icon: "bolt",     tip: qsTr("Quality: Fast — always coarser, in this view only. Click for Auto") }
+                ]
+                icon: modes[scene3dView.quality].icon
+                label: modes[scene3dView.quality].tip
+                checked: scene3dView.quality !== PhScene3dView.Auto
+                onTapped: scene3dView.quality = (scene3dView.quality + 1) % modes.length
+            }
+        }
+
         // Shading mode: one button per mode, exclusive. The current one stays
         // lit, so the view's state is readable without hovering for a tooltip.
         // Ordered least to most shaded, as Blender's viewport does it, so the

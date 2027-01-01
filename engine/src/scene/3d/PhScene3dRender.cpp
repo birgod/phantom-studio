@@ -1274,6 +1274,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     context.eye = view.between.value_or(view.cameraPosition);
   context.viewportX = viewport.x;
   context.viewportY = viewport.y;
+  context.pixelRatio = target.resolution;
   // Laid out, it is drawn elsewhere than it is; and the edges asked for are
   // those of the mesh itself.
   if (!view.laidOut && view.shadingMode != PhShadingMode::Wireframe)

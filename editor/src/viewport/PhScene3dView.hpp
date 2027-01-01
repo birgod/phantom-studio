@@ -6,6 +6,7 @@
 #include <math/PhQuaternion.hpp>
 #include <math/PhVector.hpp>
 #include <render/PhShadingMode.hpp>
+#include <render/PhViewQuality.hpp>
 #include <scene/3d/components/PhCameraControllerComponent3d.hpp>
 #include <scene/3d/components/PhTransformGizmoComponent3d.hpp>
 
@@ -28,6 +29,7 @@ class PH_EDITOR_API PhScene3dView : public PhSceneView {
                  projectionChanged)
   Q_PROPERTY(int shadingMode READ shadingMode WRITE setShadingMode NOTIFY
                  shadingModeChanged)
+  Q_PROPERTY(int quality READ quality WRITE setQuality NOTIFY qualityChanged)
 
 public:
   // Mirrors PhCameraControllerComponent3d::ViewPreset for QML.
@@ -37,6 +39,10 @@ public:
   // Mirrors PhShadingMode for QML.
   enum Shading { Full, Simple, Wireframe };
   Q_ENUM(Shading)
+
+  // Mirrors PhViewQuality for QML.
+  enum Quality { Auto, High, Fast };
+  Q_ENUM(Quality)
 
   explicit PhScene3dView(QQuickItem *parent = nullptr);
   ~PhScene3dView() override;
@@ -55,6 +61,10 @@ public:
 
   int shadingMode() const { return static_cast<int>(_shadingMode); }
   void setShadingMode(int mode);
+
+  int quality() const { return static_cast<int>(_quality); }
+  void setQuality(int quality);
+
   // Snap the editor camera to an axis-aligned vantage (a ViewPreset value).
   Q_INVOKABLE void setViewPreset(int preset);
 
@@ -100,6 +110,7 @@ signals:
   void gizmoModeChanged();
   void projectionChanged();
   void shadingModeChanged();
+  void qualityChanged();
   void cameraStateChanged();
 
 protected:
@@ -181,6 +192,7 @@ private:
   // born perspective, so this resets with it.
   bool _orthographic = false;
   PhShadingMode _shadingMode = PhShadingMode::Full;
+  PhViewQuality _quality = PhViewQuality::Auto;
 
   // Cached editor camera state (GUI thread), kept in sync with the scene-thread
   // camera node so the view can be saved/restored per scene.

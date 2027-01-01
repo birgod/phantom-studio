@@ -1177,6 +1177,15 @@ void PhScene3dView::setShadingMode(int mode) {
   updateRuntimeRenderRequest();
 }
 
+void PhScene3dView::setQuality(int quality) {
+  const auto wanted = static_cast<PhViewQuality>(quality);
+  if (_quality == wanted)
+    return;
+  _quality = wanted;
+  emit qualityChanged();
+  updateRuntimeRenderRequest();
+}
+
 void PhScene3dView::updateRuntimeRenderRequest() {
   PhSceneRenderRequest request;
   request.enabled = false;
@@ -1194,6 +1203,7 @@ void PhScene3dView::updateRuntimeRenderRequest() {
   request.selectedObjectIds = _selectedObjectIds;
   request.editorView = true;
   request.shadingMode = _shadingMode;
+  request.quality = _quality;
   setRuntimeRenderRequest(std::move(request));
   sharePointerView();
 }

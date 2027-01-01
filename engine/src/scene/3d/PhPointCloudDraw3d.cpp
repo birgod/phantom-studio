@@ -204,15 +204,19 @@ bool PhPointCloudDraw3d::Impl::draw(
 void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
                               PhPointCloudResource &cloud,
                               const PhMatrix4f &model, const Style &style) {
+  Style drawn = style;
+  if (style.sizeUnit == PhPointSizeUnit::Pixels &&
+      style.shape != PhPointShape::Cube)
+    drawn.pointSize *= context.pixelRatio;
   if (!_impl->draw(context.commandBuffer, cloud, context.viewProjection * model,
-                   context.viewportWidth, context.viewportHeight, style,
+                   context.viewportWidth, context.viewportHeight, drawn,
                    context.sampleCount))
     return;
   if (context.requests && style.eyeDome > 0.0f) {
     auto &requests = *context.requests;
     requests.eyeDome = std::max(requests.eyeDome, style.eyeDome);
-    requests.eyeDomeRadius =
-        std::max(requests.eyeDomeRadius, style.eyeDomeRadius);
+    requests.eyeDomeRadius = std::max(requests.eyeDomeRadius,
+                                      style.eyeDomeRadius * context.pixelRatio);
   }
 }
 

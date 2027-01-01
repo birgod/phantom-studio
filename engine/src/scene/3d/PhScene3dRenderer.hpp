@@ -53,8 +53,10 @@ public:
   // then. Not for a panorama, which has none of them.
   void setStandsAlone(bool on);
 
-  // PhScene3dTarget::coarseness, of a view through a camera.
-  void setCoarseness(float times);
+  // PhMovingDetail::Detail, of a view through a camera. Fewer pixels are
+  // stretched over the whole picture, and what is drawn on top of that is as
+  // sharp as ever.
+  void setDetail(float coarseness, float resolution);
 
   // Pipeline the GPU->CPU readback: image() returns the previous render (one
   // frame of latency) but the render thread never stalls on the GPU. For a

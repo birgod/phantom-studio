@@ -21,7 +21,6 @@
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuFence.hpp"
 #include "gpu/PhGpuServer.hpp"
-#include "gpu/PhGpuSettings.hpp"
 #include "gpu/PhGpuSharedSwapchain.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "os/PhEnvironment.hpp"
@@ -63,7 +62,6 @@
 #include "scene/composite/PhSceneCompositeRenderer.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
 #include "scene/prefab/PhPrefabUse.hpp"
-#include "settings/PhSettingsServer.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -174,7 +172,7 @@ struct RuntimeViewportRenderState {
   // to where the eye is for each picture (as a capture does).
   std::unique_ptr<PhNode3d> eyeRig;
 
-  // How coarse it is while it is being moved (coarsenessOf).
+  // How much of it is drawn while it is being moved (detailOf).
   PhMovingDetail detail;
   // What the last picture was made through, and PhScene3d::moves() of it.
   PhMatrix4f drawnThrough = PhMatrix4f::Zero();
@@ -183,18 +181,20 @@ struct RuntimeViewportRenderState {
   bool isBehind = false;
 };
 
-// Of the picture about to be drawn of the editor's own view: PhScene3dTarget.
-// `hasOverrun`: the step before this one took longer than it has.
-float coarsenessOf(RuntimeViewportRenderState &state, const PhScene3d &scene,
-                   const PhCameraComponent3d &camera, bool hasOverrun,
-                   int64_t periodNs) {
+// Of the picture about to be drawn of the editor's own view. `hasOverrun`: the
+// step before this one took longer than it has.
+PhMovingDetail::Detail detailOf(RuntimeViewportRenderState &state,
+                                const PhScene3d &scene,
+                                const PhCameraComponent3d &camera,
+                                PhViewQuality quality, bool hasOverrun,
+                                int64_t periodNs) {
   const PhMatrix4f through = camera.viewProjectionMatrix();
   const uint64_t moves = scene.moves();
   const bool isMoved = state.drawnMoves != moves ||
                        state.drawnThrough.toEigen() != through.toEigen();
   state.drawnThrough = through;
   state.drawnMoves = moves;
-  return state.detail.next(isMoved, state.isBehind || hasOverrun,
+  return state.detail.next(quality, isMoved, state.isBehind || hasOverrun,
                            PhHostClock::now(), periodNs);
 }
 
@@ -205,6 +205,7 @@ bool sameRenderOutput(const PhSceneRenderRequest &a,
   return a.width == b.width && a.height == b.height &&
          a.pixelRatio == b.pixelRatio && a.clearColor == b.clearColor &&
          a.cameraId == b.cameraId && a.editorView == b.editorView &&
+         a.shadingMode == b.shadingMode && a.quality == b.quality &&
          a.selectedObjectIds == b.selectedObjectIds &&
          a.canvasId == b.canvasId && a.sharedTargets == b.sharedTargets &&
          a.eye.enabled == b.eye.enabled && a.eye.tag == b.eye.tag;
@@ -1715,9 +1716,6 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   const int64_t viewsEndNs = stepStartNs + framePeriodNs - 1'000'000;
   // No scene need move smoother than this for a hand.
   const int64_t handPeriodNs = std::max<int64_t>(framePeriodNs, 16'666'667);
-  const auto *gpuSettings = PhSettingsServer::section<PhGpuSettings>();
-  const bool coarserWhileMoving =
-      !running && !driven && (!gpuSettings || gpuSettings->coarserWhileMoving);
   const auto viewFits = [&](int64_t costNs) {
     return !feedsOutput || PhHostClock::now() + costNs < viewsEndNs;
   };
@@ -2082,15 +2080,17 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
           state.renderer3d.setClearColor(request.clearColor);
           state.renderer3d.setShadingMode(request.shadingMode);
           state.renderer3d.setPipelinedReadback(pipelineReadback);
-          float coarseness = 1.0f;
-          if (request.editorView && coarserWhileMoving)
-            coarseness =
-                coarsenessOf(state, *scene3d, *camera,
-                             _impl->lastStepNs > handPeriodNs, handPeriodNs);
-          else
+          PhMovingDetail::Detail detail;
+          if (request.editorView && !running && !driven) {
+            detail = detailOf(state, *scene3d, *camera, request.quality,
+                              _impl->lastStepNs > handPeriodNs, handPeriodNs);
+          } else {
             state.detail = {};
+            if (request.editorView)
+              detail = PhMovingDetail::atRest(request.quality);
+          }
           state.isBehind = false;
-          state.renderer3d.setCoarseness(coarseness);
+          state.renderer3d.setDetail(detail.coarseness, detail.resolution);
           // Both branches render from the camera the request named. Falling
           // back to the scene's own camera here would ignore a request that
           // asked for a particular one -- and the guard above already required

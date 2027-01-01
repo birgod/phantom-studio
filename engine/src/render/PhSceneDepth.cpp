@@ -20,8 +20,8 @@ namespace {
 // For the whole process; dropped at device teardown, which it outlives.
 struct MetresCache {
   std::mutex mutex;
-  std::unique_ptr<PhGpuShader> shader;
-  std::unique_ptr<PhGpuPipeline> pipeline;
+  std::unique_ptr<PhGpuShader> shader, stretchShader;
+  std::unique_ptr<PhGpuPipeline> pipeline, stretch;
   std::unique_ptr<PhGpuSampler> sampler;
   PhGpuServer *teardownServer = nullptr;
 };
@@ -45,7 +45,9 @@ bool ensure(MetresCache &cache) {
       auto &dropped = metresCache();
       std::lock_guard dropping(dropped.mutex);
       dropped.pipeline.reset();
+      dropped.stretch.reset();
       dropped.shader.reset();
+      dropped.stretchShader.reset();
       dropped.sampler.reset();
       dropped.teardownServer = nullptr;
     });
@@ -87,6 +89,48 @@ bool ensure(MetresCache &cache) {
   cache.shader = std::move(shader);
   cache.pipeline = std::move(pipeline);
   cache.sampler = std::move(sampler);
+  return true;
+}
+
+// After ensure().
+bool ensureStretch(MetresCache &cache) {
+  std::lock_guard lock(cache.mutex);
+  if (cache.stretch)
+    return true;
+  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!server || !server->device())
+    return false;
+  auto shader = server->device()->newShader();
+  if (!shader->loadVertexBytecodeFromFile("exe://shader/fullscreen.vert.spv") ||
+      !shader->loadFragmentBytecodeFromFile(
+          "exe://shader/depth_stretch.frag.spv")) {
+    PH_LOG_ERROR("PhSceneDepth: failed to load the stretching shaders");
+    return false;
+  }
+  shader->setVertexUniformBufferCount(0);
+  shader->setFragmentSamplerCount(1);
+  shader->setFragmentUniformBufferCount(0);
+  if (!shader->create() || !shader->isValid())
+    return false;
+  PhGpuGraphicsPipelineDesc desc;
+  desc.shader = shader.get();
+  desc.topology = PhGpuPrimitiveTopology::TriangleList;
+  desc.colorAttachmentFormats = {PhGpuTextureFormat::RGBA8};
+  desc.blendEnable = true;
+  desc.srcColorBlendFactor = desc.srcAlphaBlendFactor = PhGpuBlendFactor::Zero;
+  desc.dstColorBlendFactor = desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
+  desc.depthTestEnable = true;
+  desc.depthWriteEnable = true;
+  desc.depthCompareOp = PhGpuCompareOp::Always;
+  desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
+  auto pipeline = server->device()->newPipeline();
+  pipeline->setDescriptor(desc);
+  if (!pipeline->create()) {
+    PH_LOG_ERROR("PhSceneDepth: stretching pipeline create failed");
+    return false;
+  }
+  cache.stretchShader = std::move(shader);
+  cache.stretch = std::move(pipeline);
   return true;
 }
 
@@ -136,6 +180,16 @@ bool phDrawDepthMetres(PhGpuCommandBuffer &commands, PhGpuTexture &depth,
                      sizeof(toMetres)));
   commands.draw(3);
   commands.endRenderPass();
+  return true;
+}
+
+bool phStretchDepth(PhGpuCommandBuffer &commands, PhGpuTexture &depth) {
+  MetresCache &cache = metresCache();
+  if (!ensure(cache) || !ensureStretch(cache))
+    return false;
+  commands.bindGraphicsPipeline(*cache.stretch);
+  commands.bindFragmentSampler(0, depth, *cache.sampler);
+  commands.draw(3);
   return true;
 }
 
