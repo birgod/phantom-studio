@@ -180,6 +180,18 @@ input = "$teal"
 output = "#ce9178"
 property = "$purple"
 
+# What a tag of a node can be given (PhTagColors has the list). None may come
+# near `warning`: that is a tag no node has.
+[color.tag]
+red = "#f06262"
+orange = "#f08a4b"
+green = "#7cc46a"
+teal = "#35c4a8"
+sky = "#5cc4f0"
+blue = "#6c95f0"
+purple = "#b48aea"
+pink = "#ec86b8"
+
 # Scene viewport chrome (2D and 3D). The canvas is a shade lighter than the
 # panels so it reads as its own surface; the buttons float over the scene, so
 # they are translucent rather than a solid of their own.

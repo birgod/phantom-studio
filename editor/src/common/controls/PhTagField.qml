@@ -31,6 +31,9 @@ Item {
                 && !sceneTags().some(each => each.tag === value)
     }
 
+    // What tags were given a colour, and the colours: {tag: color}.
+    readonly property var colors: editor.tagColors?.all ?? {}
+
     signal commit(string value)
     signal selectTagged(string value)
 
@@ -41,12 +44,21 @@ Item {
             commit(tag)
     }
 
+    // Its colour, or `none`. Asked by type: the name of a tag may be one that
+    // every object of the language answers to ("constructor").
+    function colorOf(tag, none) {
+        var color = colors[tag]
+        return typeof color === "string" ? color : none
+    }
+
     function open() {
         var rows = [], actions = []
         function add(row, action) { rows.push(row); actions.push(action) }
         function addSeparator() { add({ isSeparator: true }, null) }
         var tags = sceneTags()
         tags.forEach(each => add({ text: each.tag, detail: String(each.count),
+                                   icon: colorOf(each.tag, "") !== "" ? "tag" : "",
+                                   iconColor: colorOf(each.tag, ""),
                                    isCurrent: !mixed && each.tag === value },
                                  () => root.pick(each.tag)))
         if (tags.length > 0)
@@ -55,13 +67,26 @@ Item {
         if (mixed || value !== "")
             add({ text: emptyText !== "" ? emptyText : qsTr("Clear Tag") },
                 () => root.pick(""))
-        if (canSelect && !mixed && value !== "") {
+        var tag = value
+        if (!mixed && tag !== "" && editor.tagColors) {
             addSeparator()
-            var tag = value
+            var choices = editor.tagColors.choices(tag)
+            add({ text: qsTr("Color"),
+                  rows: choices.map(each => ({
+                      text: each.label, isCurrent: each.isCurrent,
+                      icon: each.color !== "" ? "circle.filled" : "",
+                      iconColor: each.color })) },
+                chosen => editor.tagColors.set(tag, choices[chosen].name))
+        }
+        if (canSelect && !mixed && tag !== "") {
+            addSeparator()
             add({ text: qsTr("Select All with This Tag") },
                 () => root.selectTagged(tag))
         }
-        editor.showRowMenu(rows, index => { if (index >= 0) actions[index]() }, chip)
+        editor.showRowMenu(rows, (index, own) => {
+            if (index >= 0)
+                actions[index](own)
+        }, chip)
     }
 
     implicitWidth: typing ? 120 : chip.implicitWidth
@@ -83,6 +108,9 @@ Item {
                  : root.isUnknown ? theme.color.warning
                  : root.value !== "" && !root.mixed ? theme.color.text
                  : theme.color.textMuted
+        // A tag nobody has says so first.
+        iconColor: !enabled || root.mixed || root.isUnknown
+                   ? textColor : root.colorOf(root.value, textColor)
         onClicked: root.open()
 
         PhIcon {

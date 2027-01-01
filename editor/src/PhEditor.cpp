@@ -5,6 +5,7 @@
 #include "common/PhDragItem.hpp"
 #include "common/PhDragPreviewProvider.hpp"
 #include "common/PhFontChoices.hpp"
+#include "common/PhIconProvider.hpp"
 #include "common/PhUserDialog.hpp"
 #include "settings/PhEditorSettings.hpp"
 #include "theme/PhTheme.hpp"
@@ -279,6 +280,7 @@ bool PhEditor::initialize(PhEngine &engine) {
   // Quick makes its own with the first window.
   PhSharedFrameSurface::useEngineAdapter();
 
+  _tagColors = std::make_unique<PhTagColors>(*_theme);
   _mainWindow = std::make_unique<PhMainWindow>();
   setHost(_mainWindow.get());
   // After the window, so a plugin's panels are realized at once and its editor
@@ -340,6 +342,7 @@ void PhEditor::finalize() {
   // Every panel is gone; the editor modules go before the engine's do.
   _extensions.reset();
   _engineBridge.reset();
+  _tagColors.reset();
   _theme.reset();
   _initialized = false;
 }
@@ -810,12 +813,16 @@ void PhEditor::showChoiceMenu(const QStringList &options, int currentIndex,
 
 void PhEditor::showRowMenu(const QVariantList &rows, const QJSValue &callback,
                            QQuickItem *anchor) {
-  auto invoke = [callback](int index) mutable {
+  // The row chosen, and the one of its own rows.
+  using Chosen = std::pair<int, int>;
+  auto invoke = [callback](Chosen chosen) mutable {
     if (callback.isCallable())
-      callback.call(QJSValueList{QJSValue(index)});
+      callback.call(
+          QJSValueList{QJSValue(chosen.first), QJSValue(chosen.second)});
   };
+  auto chosen = std::make_shared<Chosen>(-1, -1);
   if (rows.isEmpty()) {
-    invoke(-1);
+    invoke(*chosen);
     return;
   }
 
@@ -825,33 +832,44 @@ void PhEditor::showRowMenu(const QVariantList &rows, const QJSValue &callback,
   // on close otherwise.
   QQuickWidget *view = quickHostOf(anchor);
   auto *menu = new PhChoiceMenu(view, view ? view->window() : popupParent());
-  QAction *current = nullptr;
-  for (int i = 0; i < rows.size(); ++i) {
-    const QVariantMap row = rows[i].toMap();
-    if (row.value("isSeparator").toBool()) {
-      menu->addSeparator();
-      continue;
-    }
+  const auto add = [chosen](QMenu *to, const QVariantMap &row,
+                            Chosen place) -> QAction * {
+    if (row.value("isSeparator").toBool())
+      return to->addSeparator();
     QString text = row.value("text").toString();
     // A name with one in it ("R&B") has no mnemonic.
     text.replace("&", "&&");
     if (const QString detail = row.value("detail").toString();
         !detail.isEmpty())
       text += "\t" + detail;
-    QAction *act = menu->addAction(text);
-    act->setData(i);
+    QAction *act = to->addAction(text);
+    if (const QString icon = row.value("icon").toString(); !icon.isEmpty())
+      act->setIcon(PhIconProvider::icon(
+          icon, row.value("iconColor").value<QColor>(), 14));
+    QObject::connect(act, &QAction::triggered, act,
+                     [chosen, place] { *chosen = place; });
     // Mark the current item in bold (a checkbox reads as a toggle, not a pick).
     if (row.value("isCurrent").toBool()) {
       QFont font = act->font();
       font.setBold(true);
       act->setFont(font);
+    }
+    return act;
+  };
+  QAction *current = nullptr;
+  for (int i = 0; i < rows.size(); ++i) {
+    const QVariantMap row = rows[i].toMap();
+    QAction *act = add(menu, row, {i, -1});
+    if (row.value("isCurrent").toBool())
       current = act;
+    if (const QVariantList own = row.value("rows").toList(); !own.isEmpty()) {
+      auto *beside = new QMenu(menu);
+      for (int j = 0; j < own.size(); ++j)
+        add(beside, own[j].toMap(), {i, j});
+      act->setMenu(beside);
     }
   }
 
-  auto chosen = std::make_shared<int>(-1);
-  QObject::connect(menu, &QMenu::triggered, menu,
-                   [chosen](QAction *act) { *chosen = act->data().toInt(); });
   // popup() returns immediately (no nested event loop). Deliver the result on a
   // later event-loop turn so it never runs inside the field's click handler /
   // the menu's own teardown, which is what crashed when the field got rebuilt.

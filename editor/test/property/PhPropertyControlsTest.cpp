@@ -957,11 +957,15 @@ protected:
 import QtQml
 QtObject {
     property string choose: ""
+    property string chooseBeside: ""
     property var rows: []
+    property var tagColors: null
     function widgetUrl(name) { return "" }
     function showRowMenu(rows, done, item) {
         this.rows = rows
-        done(rows.findIndex(row => row.text === choose))
+        var chosen = rows.findIndex(row => row.text === choose)
+        done(chosen, (rows[chosen]?.rows ?? [])
+                         .findIndex(row => row.text === chooseBeside))
     }
 }
 )",
@@ -1087,6 +1091,57 @@ TEST_F(PhTagFieldTest, OnlyEnterTakesWhatIsTyped) {
   EXPECT_EQ(commits(), (QStringList{"enemy", "goal"}));
 }
 
+TEST_F(PhTagFieldTest, ATagIsGivenAColorFromItsMenu) {
+  QQmlComponent component(&engine);
+  component.setData(R"(
+import QtQml
+QtObject {
+    property var all: ({goal: "#ff0000"})
+    property var given: []
+    function choices(tag) {
+        return [{name: "", label: "None", color: "", isCurrent: tag !== "goal"},
+                {name: "red", label: "Red", color: "#ff0000", isCurrent: tag === "goal"}]
+    }
+    function set(tag, name) { given = given.concat([tag + "=" + name]) }
+}
+)",
+                    QUrl("qrc:/colors-stub.qml"));
+  const std::unique_ptr<QObject> colors(component.create());
+  ASSERT_NE(colors, nullptr) << component.errorString().toStdString();
+  menu->setProperty("tagColors", QVariant::fromValue(colors.get()));
+
+  show(R"(value: "goal"; canSelect: true)");
+  auto *chip = root->findChild<QQuickItem *>("tagChip");
+  ASSERT_NE(chip, nullptr);
+  const auto drawn = [&] {
+    return chip->property("iconColor").value<QColor>();
+  };
+  const auto plain = [&] {
+    return chip->property("textColor").value<QColor>();
+  };
+  EXPECT_EQ(drawn(), QColor("#ff0000"));
+  EXPECT_NE(plain(), QColor("#ff0000"));
+
+  menu->setProperty("chooseBeside", "Red");
+  choose("Color");
+  menu->setProperty("chooseBeside", "None");
+  choose("Color");
+  EXPECT_EQ(
+      colors->property("given").value<QJSValue>().toVariant().toStringList(),
+      (QStringList{"goal=red", "goal="}));
+  EXPECT_EQ(commits(), QStringList()) << "the node keeps its tag";
+
+  // One without, though every object of the language has something called that.
+  root->setProperty("value", "constructor");
+  EXPECT_EQ(drawn(), plain());
+  // Several tags at once have no one colour.
+  root->setProperty("value", "goal");
+  root->setProperty("mixed", true);
+  EXPECT_EQ(drawn(), plain());
+  choose("goal");
+  EXPECT_FALSE(offered().contains("Color"));
+}
+
 // The menu itself: a separator counts as a row, and a name is shown as it is.
 TEST(PhRowMenu, ItAnswersWithTheRowThatWasChosen) {
   QJSEngine engine;
@@ -1114,6 +1169,40 @@ TEST(PhRowMenu, ItAnswersWithTheRowThatWasChosen) {
   ASSERT_NE(QApplication::activePopupWidget(), nullptr);
   QTest::keyClick(QApplication::activePopupWidget(), Qt::Key_Escape);
   EXPECT_TRUE(QTest::qWaitFor([&] { return chosen() == -1; }));
+}
+
+TEST(PhRowMenu, ARowOpensItsOwnBesideIt) {
+  QJSEngine engine;
+  engine.globalObject().setProperty("chosen", "");
+  const QJSValue done =
+      engine.evaluate("(function(i, own) { chosen = i + \":\" + own })");
+  const QVariantList colors{QVariantMap{{"text", "None"}},
+                            QVariantMap{{"text", "Red"},
+                                        {"icon", "circle.filled"},
+                                        {"iconColor", "#ff0000"},
+                                        {"isCurrent", true}}};
+  const QVariantList rows{QVariantMap{{"text", "New Tag"}},
+                          QVariantMap{{"text", "Color"}, {"rows", colors}}};
+  PhEditor::instance().showRowMenu(rows, done);
+  auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+  ASSERT_NE(menu, nullptr);
+  ASSERT_EQ(menu->actions().size(), 2);
+  QMenu *beside = menu->actions()[1]->menu();
+  ASSERT_NE(beside, nullptr);
+  ASSERT_EQ(beside->actions().size(), 2);
+  EXPECT_TRUE(beside->actions()[0]->icon().isNull());
+  const QIcon icon = beside->actions()[1]->icon();
+  ASSERT_FALSE(icon.isNull());
+  EXPECT_EQ(icon.pixmap(14).toImage().pixelColor(7, 7), QColor("#ff0000"));
+
+  menu->setActiveAction(menu->actions()[1]);
+  QTest::keyClick(menu, Qt::Key_Right);
+  ASSERT_TRUE(QTest::qWaitFor([&] { return beside->isVisible(); }));
+  beside->setActiveAction(beside->actions()[1]);
+  QTest::keyClick(beside, Qt::Key_Return);
+  EXPECT_TRUE(QTest::qWaitFor([&] {
+    return engine.globalObject().property("chosen").toString() == "1:1";
+  }));
 }
 
 TEST_F(PhTagFieldTest, ARowSaysWhenNoNodeHasItsTag) {

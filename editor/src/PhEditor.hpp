@@ -3,6 +3,7 @@
 // Complete type, not a forward declaration: the `theme` Q_PROPERTY below is a
 // QObject pointer, which moc can only register for a fully-defined type.
 #include "common/PhEngineBridge.hpp"
+#include "settings/PhTagColors.hpp"
 #include "theme/PhTheme.hpp"
 
 #include <QColor>
@@ -117,6 +118,10 @@ public:
   // QML bindings). No restart needed.
   Q_INVOKABLE bool setTheme(const QString &id);
 
+  // The colours tags were given. Null before initialize().
+  Q_PROPERTY(PhTagColors *tagColors READ tagColors CONSTANT)
+  PhTagColors *tagColors() const { return _tagColors.get(); }
+
   // The engine, the way an MCP agent reaches it (see PhEngineBridge): what a
   // plugin's QML reads and edits it through. Never null.
   Q_PROPERTY(PhEngineBridge *engine READ engineBridge CONSTANT)
@@ -229,7 +234,9 @@ public:
                                   QQuickItem *anchor = nullptr);
 
   // The same menu of rows that say more: each {text, detail (at the right
-  // edge), isCurrent}, or {isSeparator: true}, which counts as a row too.
+  // edge), icon, iconColor, isCurrent}, or {isSeparator: true}, which counts as
+  // a row too. One with `rows` of its own opens them beside it, and the
+  // callback is given the one chosen there after the row's index.
   Q_INVOKABLE void showRowMenu(const QVariantList &rows,
                                const QJSValue &callback,
                                QQuickItem *anchor = nullptr);
@@ -370,6 +377,7 @@ private:
 
   bool _initialized = false;
   std::unique_ptr<PhTheme> _theme;
+  std::unique_ptr<PhTagColors> _tagColors;
   std::unique_ptr<PhMainWindow> _mainWindow;
   std::unique_ptr<QTimer> _engineUpdateTimer;
   std::unique_ptr<PhInputForwarder> _inputForwarder;

@@ -11,6 +11,7 @@ Rectangle {
     property bool isChosen: false
     property color textColor: !enabled ? theme.color.textDisabled
                             : isChosen ? theme.color.text : theme.color.textMuted
+    property color iconColor: textColor
     readonly property bool hovered: press.containsMouse
     readonly property bool truncated: word.truncated
     // Left of what is in it, and right of it.
@@ -36,7 +37,7 @@ Rectangle {
                   verticalCenter: parent.verticalCenter }
         visible: chip.iconName !== ""
         name: chip.iconName
-        color: chip.textColor
+        color: chip.iconColor
         size: 12
     }
     PhLabel {

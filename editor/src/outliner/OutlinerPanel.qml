@@ -559,7 +559,9 @@ Rectangle {
                         anchors.left: typeBadge.right
                         anchors.leftMargin: 6
                         anchors.right: parent.right
-                        anchors.rightMargin: isScene ? 70 : (hasActiveToggle ? 28 : 8)
+                        anchors.rightMargin: isScene ? 70
+                                           : tagLabel.visible ? 50 + tagIcon.width + 6
+                                           : hasActiveToggle ? 28 : 8
                         anchors.verticalCenter: parent.verticalCenter
                         height: parent.height
                         opacity: dropOpacity
@@ -603,34 +605,64 @@ Rectangle {
                         }
                     }
 
-                    // The tag, in what room the name leaves it: between the
-                    // name and the lock.
+                    // The tag, between the name and the lock: its icon always,
+                    // the word in what room the name leaves it. A click on it
+                    // (nodeMouse) shows only the nodes that have it.
                     Item {
                         id: tagLabel
                         readonly property string tag: model.tag ?? ""
                         readonly property real room: parent.width - 50 - nameLoader.x
                                                      - nameLoader.implicitWidth - 8
-                        visible: tag !== "" && !isRenaming && room >= 36
+                        readonly property string filter: "tag:" + tag
+                        readonly property bool hasRoom: room >= 36
+                        readonly property bool hovered: visible && nodeMouse.containsMouse
+                                                        && holds(nodeMouse.mouseX)
+                        // By type: a tag may be called as something every
+                        // object of the language has ("constructor").
+                        readonly property var given: editor.tagColors?.all[tag]
+                        readonly property color plain: hovered ? theme.color.text
+                                                               : theme.color.textFaint
+                        // As tall as the row, and a little wider than it is
+                        // drawn: the icon alone is small to hit.
+                        function holds(rowX) {
+                            return visible && rowX >= x - 4 && rowX <= x + width + 2
+                        }
+                        function toggleFilter() {
+                            searchField.text = searchField.text === filter ? "" : filter
+                        }
+                        visible: tag !== "" && !isRenaming
                         anchors { right: parent.right; rightMargin: 50
                                   verticalCenter: parent.verticalCenter }
-                        width: Math.min(room, 14 + Math.ceil(tagText.implicitWidth))
+                        width: hasRoom ? Math.min(room, 14 + Math.ceil(tagText.implicitWidth))
+                                       : tagIcon.width
                         height: tagText.implicitHeight
                         opacity: dropOpacity
                         PhIcon {
                             id: tagIcon
                             anchors.verticalCenter: parent.verticalCenter
+                            objectName: "tagIcon"
                             name: "tag"; size: 11
-                            color: theme.color.textFaint
+                            color: typeof tagLabel.given === "string" ? tagLabel.given
+                                                                      : tagLabel.plain
                         }
                         Text {
                             id: tagText
                             objectName: "tagText"
                             anchors { left: tagIcon.right; leftMargin: 3; right: parent.right }
+                            visible: tagLabel.hasRoom
                             text: tagLabel.tag
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
-                            color: theme.color.textFaint
+                            color: tagLabel.plain
                             font.pixelSize: theme.font.size.small
+                        }
+                        PhToolTip {
+                            hovered: tagLabel.hovered
+                            when: !nodeMouse.pressed
+                            textFormat: Text.PlainText
+                            text: searchField.text === tagLabel.filter
+                                  ? qsTr("Show every node again")
+                                  : qsTr("Tag: %1\nClick to show only the nodes with it").arg(tagLabel.tag)
                         }
                     }
 
@@ -754,6 +786,10 @@ Rectangle {
                                 outlinerModel.showContextMenu(nodeIndex())
                                 return
                             }
+                            if (mouse.modifiers === Qt.NoModifier && tagLabel.holds(mouse.x)) {
+                                tagLabel.toggleFilter()
+                                return
+                            }
                             const range = (mouse.modifiers & Qt.ShiftModifier) !== 0
                             selModel.setCurrentIndex(nodeIndex(), ItemSelectionModel.ClearAndSelect)
                             outlinerModel.clickItem(nodeIndex(),
@@ -762,7 +798,7 @@ Rectangle {
                                                     range ? outlinerPanel.rowKeys() : [])
                         }
                         onDoubleClicked: (mouse) => {
-                            if (mouse.button !== Qt.LeftButton)
+                            if (mouse.button !== Qt.LeftButton || tagLabel.holds(mouse.x))
                                 return
                             // Graph nodes focus/frame in the graph canvas;
                             // other items keep the expand-toggle behavior.

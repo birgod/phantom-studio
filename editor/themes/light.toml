@@ -90,6 +90,16 @@ primaryText = "#ffffff"
 [color.section]
 output = "#a8532f"
 
+[color.tag]
+red = "#cf3333"
+orange = "#d0601a"
+green = "#3d8a2b"
+teal = "#0f8a78"
+sky = "#1687bd"
+blue = "#3561cc"
+purple = "#7d45c0"
+pink = "#c43a83"
+
 [color.syntax]
 type = "#7a6a20"
 

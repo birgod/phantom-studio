@@ -2,6 +2,8 @@
 
 #include "PhEditor.hpp"
 #include "settings/PhEditorUiState.hpp"
+#include "settings/PhTagColors.hpp"
+#include "theme/PhTheme.hpp"
 #include <PhEngine.hpp>
 #include <device/rfid/PhRfidSettings.hpp>
 #include <os/PhFilePath.hpp>
@@ -315,6 +317,55 @@ TEST_F(PhSettingsModelTest, TheChosenLabelWidthIsKept) {
   EXPECT_DOUBLE_EQ(phUiState()->settingsLabelRatio, 0.3);
   EXPECT_DOUBLE_EQ(PhSettingsModel().labelRatio(), 0.3);
   model.setLabelRatio(before);
+}
+
+TEST_F(PhSettingsModelTest, TheColorOfATagIsTheProjects) {
+  PhTheme dark;
+  PhTheme light;
+  ASSERT_TRUE(dark.load("dark"));
+  ASSERT_TRUE(light.load("light"));
+  PhTagColors colors(dark);
+  QSignalSpy changed(&colors, &PhTagColors::changed);
+  EXPECT_TRUE(colors.all().isEmpty());
+
+  // Whatever can be written in a tag.
+  const QString tag = "R&B.boss = \"1\"";
+  colors.set(tag, "red");
+  colors.set("goal", "teal");
+  EXPECT_EQ(changed.size(), 2);
+  EXPECT_EQ(colors.all().value(tag).toString(), dark.color("tag.red").name());
+  EXPECT_NE(colors.all().value(tag), PhTagColors(light).all().value(tag))
+      << "a name: each theme has its own shade";
+  colors.set("goal", "");
+  EXPECT_EQ(colors.all().size(), 1);
+
+  // Every one offered is in both themes, and the one it has is marked.
+  for (const PhTheme *theme : {&dark, &light}) {
+    const QVariantList choices = PhTagColors(*theme).choices(tag);
+    ASSERT_EQ(choices.size(), 9);
+    for (const QVariant &each : choices) {
+      const QVariantMap choice = each.toMap();
+      const QString name = choice.value("name").toString();
+      EXPECT_EQ(choice.value("color").toString().isEmpty(), name.isEmpty())
+          << name.toStdString();
+      EXPECT_EQ(choice.value("isCurrent").toBool(), name == "red");
+    }
+  }
+
+  // As another who opens the project finds it.
+  auto &settings = PhEngine::instance().getSubsystem<PhSettingsServer>();
+  auto *section = PhSettingsServer::section<PhTagSettings>();
+  ASSERT_NE(section, nullptr);
+  section->colors = {{"stale", "blue"}};
+  changed.clear();
+  settings.loadScope(PhSettingsScope::Project);
+  EXPECT_GE(changed.size(), 1);
+  EXPECT_EQ(colors.all().keys(), QStringList{tag});
+
+  // Not a row of the settings window: it is given where the tag is.
+  EXPECT_TRUE(shown(model, "TagSettings").isEmpty());
+  colors.set(tag, "");
+  EXPECT_TRUE(colors.all().isEmpty());
 }
 
 } // namespace
