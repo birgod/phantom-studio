@@ -446,6 +446,9 @@ TEST(PhantomForceTest, TheWorldsAirTakesASoftOneAlongUpToItsSpeed) {
     stage.cloth("cloth", {0.0f, 0.0f, 0.0f}).mass = 0.05f;
     auto world = provider.createWorld(stage.snapshot.world);
     world->rebuild(stage.snapshot);
+    // At once, though it was at rest.
+    stepFor(*world, stage, kFrame);
+    EXPECT_GT(middleOf(*world, "cloth").y(), 0.002f);
     stepFor(*world, stage, 3.0);
     const PhVector3f before = middleOf(*world, "cloth");
     stepFor(*world, stage, 0.5);
