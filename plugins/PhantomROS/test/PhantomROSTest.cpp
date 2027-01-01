@@ -493,6 +493,29 @@ protected:
   PhRosBackend *backend = nullptr;
 };
 
+// The newest message of a topic. ⚠️ Shared with the callback, never a variable
+// of the test: one that is running goes on after the subscription is gone.
+class Heard {
+public:
+  std::function<void(PhRosValue)> sink() const {
+    return [newest = _newest](PhRosValue message) {
+      std::lock_guard lock(newest->mutex);
+      newest->message = std::move(message);
+    };
+  }
+  std::optional<PhRosValue> message() const {
+    std::lock_guard lock(_newest->mutex);
+    return _newest->message;
+  }
+
+private:
+  struct Newest {
+    std::mutex mutex;
+    std::optional<PhRosValue> message;
+  };
+  std::shared_ptr<Newest> _newest = std::make_shared<Newest>();
+};
+
 TEST_F(RosRuntimeTest, ListsTheInstalledComponents) {
   const auto types = backend->componentTypes();
   const bool talker = std::ranges::any_of(types, [](const auto &type) {
@@ -844,16 +867,11 @@ TEST_F(RosRuntimeTest, PublisherSendsAMapAndAPoseToRos) {
             std::string::npos)
       << publisher.status().message;
 
-  std::mutex mutex;
-  std::optional<PhRosValue> received;
+  const Heard heard;
   std::string error;
-  auto subscription = backend->subscribeMessage(
-      "/ph_ros_publisher_test/map", "nav_msgs/msg/OccupancyGrid",
-      [&](PhRosValue message) {
-        std::lock_guard lock(mutex);
-        received = std::move(message);
-      },
-      error);
+  auto subscription = backend->subscribeMessage("/ph_ros_publisher_test/map",
+                                                "nav_msgs/msg/OccupancyGrid",
+                                                heard.sink(), error);
   ASSERT_TRUE(subscription) << error;
 
   std::optional<PhMatrix4f> camera;
@@ -862,16 +880,13 @@ TEST_F(RosRuntimeTest, PublisherSendsAMapAndAPoseToRos) {
     where.position = PhVector3f(1.0f, 2.0f, 3.0f);
     slam->pose->publish(where);
     camera = backend->lookupTransform("map", "ph_publisher_camera");
-    {
-      std::lock_guard lock(mutex);
-      if (received && camera)
-        break;
-    }
+    if (heard.message() && camera)
+      break;
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }
   publisher.setPublishing(false);
 
-  std::lock_guard lock(mutex);
+  const auto received = heard.message();
   ASSERT_TRUE(received) << publisher.status().message;
   const PhRosValue *info = received->field("info");
   ASSERT_TRUE(info);
@@ -915,28 +930,18 @@ TEST_F(RosRuntimeTest, PublisherSendsObjectsAsDetectionsAndMarkers) {
   publisher.setSource(PhRef<PhSensorSourceResource>(changes));
   publisher.setPublishing(true);
 
-  std::mutex mutex;
-  std::optional<PhRosValue> detections, markers;
+  const Heard heardDetections, heardMarkers;
   // vision_msgs is not part of every install -- the Windows binary release has
   // none -- and the publisher sends the markers without it, so they are still
   // checked; only the detections wait for an install that has the type.
   std::string withoutDetections;
   auto onDetections = backend->subscribeMessage(
       "/ph_ros_objects_test/objects", "vision_msgs/msg/Detection3DArray",
-      [&](PhRosValue message) {
-        std::lock_guard lock(mutex);
-        detections = std::move(message);
-      },
-      withoutDetections);
+      heardDetections.sink(), withoutDetections);
   std::string error;
   auto onMarkers = backend->subscribeMessage(
       "/ph_ros_objects_test/objects_markers",
-      "visualization_msgs/msg/MarkerArray",
-      [&](PhRosValue message) {
-        std::lock_guard lock(mutex);
-        markers = std::move(message);
-      },
-      error);
+      "visualization_msgs/msg/MarkerArray", heardMarkers.sink(), error);
   ASSERT_TRUE(onMarkers) << error;
 
   PhObjectFrame frame;
@@ -953,17 +958,15 @@ TEST_F(RosRuntimeTest, PublisherSendsObjectsAsDetectionsAndMarkers) {
       std::chrono::steady_clock::now() + std::chrono::seconds(20);
   while (std::chrono::steady_clock::now() < deadline) {
     changes->objects->publish(frame);
-    {
-      std::lock_guard lock(mutex);
-      if ((detections || !onDetections) && markers)
-        break;
-    }
+    if ((heardDetections.message() || !onDetections) && heardMarkers.message())
+      break;
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }
   const std::string status = publisher.status().message;
   publisher.setPublishing(false);
 
-  std::lock_guard lock(mutex);
+  const auto detections = heardDetections.message();
+  const auto markers = heardMarkers.message();
   ASSERT_TRUE(markers) << status;
   const PhRosValue *drawn = markers->field("markers");
   ASSERT_TRUE(drawn);
