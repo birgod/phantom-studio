@@ -8273,6 +8273,7 @@ type SceneComposite.TextLayerComponent : LayerComponent
   property gradientEnd: Vector2f
   property gradientFocus: Vector2f
   property gradientOffset: float
+  property gradientOver: TextGradientOver
   property gradientSpread: GradientSpread
   property gradientStart: Vector2f
   property hangingPunctuation: bool
@@ -8293,6 +8294,7 @@ type SceneComposite.TextLayerComponent : LayerComponent
   property outlineGradientEnd: Vector2f
   property outlineGradientFocus: Vector2f
   property outlineGradientOffset: float
+  property outlineGradientOver: TextGradientOver
   property outlineGradientSpread: GradientSpread
   property outlineGradientStart: Vector2f
   property outlineJoin: ShapeLineJoin
@@ -8310,6 +8312,7 @@ type SceneComposite.TextOutlineLayerComponent : LayerComponent
   property gradientEnd: Vector2f
   property gradientFocus: Vector2f
   property gradientOffset: float
+  property gradientOver: TextGradientOver
   property gradientSpread: GradientSpread
   property gradientStart: Vector2f
   property hasGradient: bool [readonly]
@@ -8968,6 +8971,7 @@ enum TextAnimatorUnit: Letters=0 Words=1 Lines=2 Characters=3 Phrases=4
 enum TextChange: Uppercase=0 Lowercase=1 Capitalize=2 Trim=3 Reverse=4
 enum TextCode: Characters=0 Bytes=1
 enum TextEncoding: None=0 Url=1 Json=2 Html=3
+enum TextGradientOver: Text=0 Lines=1 Letters=2
 enum TextOutlineStyle: Line=0 Shadow=1 Extrusion=2
 enum TextureCompression: Auto=0 None=1 Color=2 Normal=3 Data=4
 enum TextureFilter: Nearest=0 Linear=1

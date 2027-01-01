@@ -1382,6 +1382,7 @@ TEST_F(PhOwnLooksTest, ColorsOfTextsFlowOnOtherTexts) {
   textOf(source)->setFill(Shape::Fill::Linear);
   textOf(source)->setFillGradient(mixed);
   textOf(source)->setGradientEnd({0.25f, 0.75f});
+  textOf(source)->setGradientOver(Text::GradientOver::Letters);
   run(PhGradientMotions::flowing(scene, host.get(), {source->id()}, false, 0.0,
                                  "Test"));
   ASSERT_EQ(textOf(source)->gradientSpread(), Spread::Reflect);
@@ -1408,6 +1409,8 @@ TEST_F(PhOwnLooksTest, ColorsOfTextsFlowOnOtherTexts) {
   EXPECT_EQ(textOf(plain)->fill(), Shape::Fill::Linear);
   EXPECT_EQ(textOf(plain)->gradientSpread(), Spread::Reflect);
   EXPECT_NEAR(textOf(plain)->gradientEnd().x(), 0.25f, 1e-5);
+  EXPECT_EQ(textOf(plain)->gradientOver(), Text::GradientOver::Letters);
+  EXPECT_EQ(textOf(open)->gradientOver(), Text::GradientOver::Text);
   const auto given = textOf(plain)->fillGradient().stops();
   ASSERT_EQ(given.size(), 2u);
   EXPECT_EQ(given[0].color, PhColor(1.0f, 0.0f, 0.0f, 0.5f));
@@ -1421,6 +1424,7 @@ TEST_F(PhOwnLooksTest, ColorsOfTextsFlowOnOtherTexts) {
   EXPECT_NEAR(at(textOf(cone), "gradientOffset", 1e3), 0.25 + way / 2.0, 1e-4);
   steps.back()->undo();
   EXPECT_EQ(textOf(plain)->fill(), Shape::Fill::Solid);
+  EXPECT_EQ(textOf(plain)->gradientOver(), Text::GradientOver::Text);
   EXPECT_EQ(textOf(open)->gradientSpread(), Spread::Pad);
 
   // Where the colours change while they flow they are the same until then.

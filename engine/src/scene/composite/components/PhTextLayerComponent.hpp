@@ -5,7 +5,8 @@
 #include "core/PhOutlines.hpp"
 #include "core/PhRef.hpp"
 #include "font/PhTextLayout.hpp" // PhTextAlign
-#include "math/PhVector.hpp"     // PhVector2f
+#include "math/PhRect.hpp"
+#include "math/PhVector.hpp" // PhVector2f
 #include "reflection/PhApi.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 #include "scene/composite/components/PhMaterialProvider2d.hpp"
@@ -41,6 +42,12 @@ public:
   using Join = PhOutlines::Pen::Join;
   using Fill = PhShapeLayerComponent::Fill;
   using Spread = PhShapeLayerComponent::Spread;
+  // What a gradient goes over from its start to its end.
+  enum class GradientOver : uint8_t {
+    Text,    // all of it
+    Lines,   // each of them anew, from its first letter to its last one
+    Letters, // each of them, which are all as high as their line
+  };
 
   PhTextLayerComponent();
   ~PhTextLayerComponent() override;
@@ -80,6 +87,17 @@ public:
   Spread gradientSpread() const;
   void setGradientOffset(float offset);
   float gradientOffset() const;
+  void setGradientOver(GradientOver over);
+  GradientOver gradientOver() const;
+  // The first of the lines or the letters that have one each: on the layer,
+  // from 0 to 1, and how large in pixels what it is made for is, which is
+  // fitted into each of them. None where it goes over all of the text, or
+  // nothing is there.
+  struct GradientPart {
+    PhRectf on;
+    PhVector2f size;
+  };
+  std::optional<GradientPart> gradientPart(GradientOver over) const;
 
   void setAlign(PhTextAlign align);
   PhTextAlign align() const;
@@ -150,6 +168,8 @@ public:
   Spread outlineGradientSpread() const;
   void setOutlineGradientOffset(float offset);
   float outlineGradientOffset() const;
+  void setOutlineGradientOver(GradientOver over);
+  GradientOver outlineGradientOver() const;
   void setOutlineJoin(Join join);
   Join outlineJoin() const;
   // Behind all letters, and else over them.

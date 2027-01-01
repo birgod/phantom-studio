@@ -1051,11 +1051,11 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
     const float by = settings.align == PhTextAlign::Left     ? 0.0f
                      : settings.align == PhTextAlign::Center ? over * 0.5f
                                                              : over;
+    glyph.along += by;
     if (!settings.isVertical) {
       glyph.x += by;
       continue;
     }
-    glyph.along += by;
     glyph.y -= by;
     glyph.baseline = right - static_cast<float>(glyph.line) * lineHeight;
     glyph.x += glyph.baseline;

@@ -90,7 +90,7 @@ struct PhPositionedGlyph {
   float y = 0.0f;
   float baseline = 0.0f; // of its line; the x of the middle of one going down
   float advance = 0.0f;  // along the line
-  float along = 0.0f;    // from its beginning, in a line that goes down
+  float along = 0.0f;    // from where the lines begin, without its own offset
   // What turns the glyph, or makes it narrower, before it goes to x and y: the
   // point (u, v) of it is at (a u + c v, b u + d v).
   std::array<float, 4> shape{1.0f, 0.0f, 0.0f, 1.0f};

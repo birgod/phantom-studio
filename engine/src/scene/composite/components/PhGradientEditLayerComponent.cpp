@@ -93,6 +93,9 @@ struct TextOutline {
   void setGradientAspect(float aspect) const {
     text->setOutlineGradientAspect(aspect);
   }
+  PhTextLayerComponent::GradientOver gradientOver() const {
+    return text->outlineGradientOver();
+  }
 };
 
 // What has a gradient.
@@ -123,6 +126,34 @@ PhVector2f product(const PhVector2f &a, const PhVector2f &b) {
 }
 PhVector2f leftOf(const PhVector2f &way) { return {-way.y(), way.x()}; }
 
+// What the places of a gradient are on: the layer, or a line or a letter of it,
+// and how large what it is made for is in pixels.
+struct Frame {
+  PhRectf on{0.0f, 0.0f, 1.0f, 1.0f};
+  PhVector2f size;
+
+  static Frame of(const Source &source, const PhLayer &layer) {
+    Frame frame{.size = layer.size()};
+    std::visit(
+        [&](const auto &it) {
+          if constexpr (requires { it->gradientOver(); })
+            if (const auto *text =
+                    layer.getEnabledComponent<PhTextLayerComponent>())
+              if (const auto part = text->gradientPart(it->gradientOver()))
+                frame = {part->on, part->size};
+        },
+        source);
+    return frame;
+  }
+  PhVector2f toLayer(const PhVector2f &place) const {
+    return on.position + product(place, on.size);
+  }
+  PhVector2f fromLayer(const PhVector2f &local) const {
+    return {(local.x() - on.x()) / on.width(),
+            (local.y() - on.y()) / on.height()};
+  }
+};
+
 // Where a gradient is, as its properties have it.
 struct Places {
   PhVector2f start{0.0f, 0.0f}, end{1.0f, 0.0f}, focus{0.0f, 0.0f};
@@ -147,25 +178,25 @@ struct Places {
         source);
   }
 
-  // From its start to its end, in pixels of a layer of that size.
+  // From its start to its end, in pixels of a frame of that size.
   PhVector2f way(const PhVector2f &size) const {
     return product(PhVector2f(end - start), size);
   }
   // A place in the gradient, 1 being its end and 1 to the left as far as it
-  // reaches there, as one of the layer.
-  PhVector2f inLayer(const PhVector2f &place, const PhVector2f &size) const {
+  // reaches there, as one of its frame.
+  PhVector2f inFrame(const PhVector2f &place, const PhVector2f &size) const {
     const PhVector2f along = way(size);
     const PhVector2f pixels(along * place.x() +
                             leftOf(along) * (aspect * place.y()));
     return start + PhVector2f(pixels.x() / size.x(), pixels.y() / size.y());
   }
   // The other way round. The middle for a gradient that goes nowhere.
-  PhVector2f inGradient(const PhVector2f &local, const PhVector2f &size) const {
+  PhVector2f inGradient(const PhVector2f &place, const PhVector2f &size) const {
     const PhVector2f along = way(size);
     const float square = along.squaredNorm();
     if (!(square > 0.0f))
       return {0.0f, 0.0f};
-    const PhVector2f pixels = product(PhVector2f(local - start), size);
+    const PhVector2f pixels = product(PhVector2f(place - start), size);
     return {pixels.dot(along) / square,
             pixels.dot(leftOf(along)) / (square * aspect)};
   }
@@ -386,9 +417,10 @@ struct PhGradientEditLayerComponent::Impl {
           bool isActive, const PhVector2f &mouse) const;
   Taken hitAny(const PhGradientEditLayerComponent &tool,
                const PhVector2f &mouse) const;
-  // Onto the edges and the middles of the layer itself, or what else there is.
+  // Onto the edges and the middles of what it is on, or what else there is.
   PhVector2f snapped(const PhGradientEditLayerComponent &tool,
-                     const PhVector2f &local, bool disableSnap) const;
+                     const Frame &frame, const PhVector2f &place,
+                     bool disableSnap) const;
 
   // What was done to a gradient, as one step to undo.
   static void commit(const Source &source, const Look &was);
@@ -397,8 +429,9 @@ struct PhGradientEditLayerComponent::Impl {
 float PhGradientEditLayerComponent::Impl::along(
     const PhGradientEditLayerComponent &tool, const Source &source,
     const PhVector2f &local) {
+  const Frame frame = Frame::of(source, *tool.layer());
   const PhVector2f at =
-      Places::of(source).inGradient(local, tool.layer()->size());
+      Places::of(source).inGradient(frame.fromLayer(local), frame.size);
   if (!isAngular(source))
     return at.x();
   const float turns =
@@ -409,9 +442,11 @@ float PhGradientEditLayerComponent::Impl::along(
 float PhGradientEditLayerComponent::Impl::pixelsAlong(
     const PhGradientEditLayerComponent &tool, const Source &source) {
   const Places places = Places::of(source);
-  const float radius = PhVector2f(tool.localToViewport(places.end) -
-                                  tool.localToViewport(places.start))
-                           .norm();
+  const Frame frame = Frame::of(source, *tool.layer());
+  const float radius =
+      PhVector2f(tool.localToViewport(frame.toLayer(places.end)) -
+                 tool.localToViewport(frame.toLayer(places.start)))
+          .norm();
   return isAngular(source) ? radius * 2.0f * std::numbers::pi_v<float> : radius;
 }
 
@@ -419,9 +454,10 @@ PhVector2f PhGradientEditLayerComponent::Impl::stopPlace(
     const PhGradientEditLayerComponent &tool, const Source &source,
     float position, PhVector2f *of) {
   const Places places = Places::of(source);
-  const PhVector2f size = tool.layer()->size();
+  const Frame frame = Frame::of(source, *tool.layer());
   const auto seen = [&](const PhVector2f &inGradient) {
-    return tool.localToViewport(places.inLayer(inGradient, size));
+    return tool.localToViewport(
+        frame.toLayer(places.inFrame(inGradient, frame.size)));
   };
   PhVector2f at, out;
   if (isAngular(source)) {
@@ -431,7 +467,7 @@ PhVector2f PhGradientEditLayerComponent::Impl::stopPlace(
     const float angle = -2.0f * std::numbers::pi_v<float> *
                         std::clamp(position, off, 1.0f - off);
     at = seen({std::cos(angle), std::sin(angle)});
-    out = at - tool.localToViewport(places.start);
+    out = at - seen({0.0f, 0.0f});
   } else {
     at = seen({position, 0.0f});
     out = seen({position, -1.0f}) - at; // away from the handle at the side
@@ -446,13 +482,13 @@ PhVector2f PhGradientEditLayerComponent::Impl::stopPlace(
 std::vector<PhVector2f> PhGradientEditLayerComponent::Impl::rimOf(
     const PhGradientEditLayerComponent &tool, const Source &source) {
   const Places places = Places::of(source);
-  const PhVector2f size = tool.layer()->size();
+  const Frame frame = Frame::of(source, *tool.layer());
   std::vector<PhVector2f> rim;
   for (int i = 0; i < kRimPieces; ++i) {
     const float angle = 2.0f * std::numbers::pi_v<float> *
                         static_cast<float>(i) / static_cast<float>(kRimPieces);
-    rim.push_back(tool.localToViewport(
-        places.inLayer({std::cos(angle), std::sin(angle)}, size)));
+    rim.push_back(tool.localToViewport(frame.toLayer(
+        places.inFrame({std::cos(angle), std::sin(angle)}, frame.size))));
   }
   return rim;
 }
@@ -471,24 +507,27 @@ PhVector2f PhGradientEditLayerComponent::Impl::place(
     const PhGradientEditLayerComponent &tool, const Source &source,
     Handle handle) const {
   const Places places = Places::of(source);
-  const PhVector2f size = tool.layer()->size();
+  const Frame frame = Frame::of(source, *tool.layer());
+  const PhVector2f start = frame.toLayer(places.start),
+                   end = frame.toLayer(places.end);
   switch (handle) {
   case Handle::End:
-    return places.end;
+    return end;
   case Handle::Aspect:
-    return places.inLayer({0.0f, 1.0f}, size);
+    return frame.toLayer(places.inFrame({0.0f, 1.0f}, frame.size));
   case Handle::Focus: {
-    const PhVector2f focus = places.inLayer(places.focus, size);
+    const PhVector2f focus =
+        frame.toLayer(places.inFrame(places.focus, frame.size));
     if (drag == Handle::Focus && dragMoved)
       return focus;
-    const PhVector2f middle = tool.localToViewport(places.start);
+    const PhVector2f middle = tool.localToViewport(start);
     PhVector2f out(tool.localToViewport(focus) - middle);
     const float off = out.norm();
     if (off >= kFocusApartPx)
       return focus;
     // In the middle there is no way to it: opposite of the end then.
     if (off < 0.5f)
-      out = middle - tool.localToViewport(places.end);
+      out = middle - tool.localToViewport(end);
     const float has = out.norm();
     out = has > 0.0f ? PhVector2f(out * (kFocusApartPx / has))
                      : PhVector2f(-kFocusApartPx, 0.0f);
@@ -496,7 +535,7 @@ PhVector2f PhGradientEditLayerComponent::Impl::place(
     return tool.viewportToLocal(at.x(), at.y());
   }
   default:
-    return places.start;
+    return start;
   }
 }
 
@@ -533,8 +572,10 @@ PhGradientEditLayerComponent::Impl::Hit PhGradientEditLayerComponent::Impl::hit(
   if (best.handle != Handle::None)
     return best;
   const bool onWay =
-      distanceToLine(mouse, tool.localToViewport(look.places.start),
-                     tool.localToViewport(look.places.end)) <= kWayHitPx ||
+      distanceToLine(mouse,
+                     tool.localToViewport(place(tool, source, Handle::Start)),
+                     tool.localToViewport(place(tool, source, Handle::End))) <=
+          kWayHitPx ||
       (isActive && isAngular(source) &&
        distanceToRim(tool, source, mouse) <= kWayHitPx);
   return {onWay ? Handle::Way : Handle::None};
@@ -558,20 +599,24 @@ PhGradientEditLayerComponent::Impl::hitAny(
 }
 
 PhVector2f PhGradientEditLayerComponent::Impl::snapped(
-    const PhGradientEditLayerComponent &tool, const PhVector2f &local,
-    bool disableSnap) const {
+    const PhGradientEditLayerComponent &tool, const Frame &frame,
+    const PhVector2f &place, bool disableSnap) const {
   auto *scene = dynamic_cast<PhSceneComposite *>(tool.layer()->scene());
   if (disableSnap || !scene || !scene->isSnapEnabled())
-    return local;
-  PhVector2f at = tool.snapLocalToLines(local, false);
-  const PhVector2f origin = tool.localToViewport({0.0f, 0.0f});
+    return place;
+  PhVector2f at =
+      frame.fromLayer(tool.snapLocalToLines(frame.toLayer(place), false));
+  const auto seen = [&](const PhVector2f &there) {
+    return tool.localToViewport(frame.toLayer(there));
+  };
+  const PhVector2f origin = seen({0.0f, 0.0f});
   for (int axis = 0; axis < 2; ++axis) {
     PhVector2f unit(0.0f, 0.0f);
     unit[axis] = 1.0f;
-    const float pixels = PhVector2f(tool.localToViewport(unit) - origin).norm();
+    const float pixels = PhVector2f(seen(unit) - origin).norm();
     float nearest = kSnapPx;
     for (const float line : {0.0f, 0.5f, 1.0f})
-      if (const float off = std::abs(local[axis] - line) * pixels;
+      if (const float off = std::abs(place[axis] - line) * pixels;
           off < nearest) {
         nearest = off;
         at[axis] = line;
@@ -883,9 +928,13 @@ bool PhGradientEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
     return true;
   d.dragMoved = true;
 
-  const PhVector2f size = layer()->size();
+  const Frame frame = Frame::of(*source, *layer());
+  const PhVector2f size = frame.size;
   const PhVector2f local = viewportToLocal(e.x, e.y);
-  const PhVector2f wanted(local + d.grip);
+  const PhVector2f wanted = frame.fromLayer(PhVector2f(local + d.grip));
+  const auto seen = [&](const PhVector2f &place) {
+    return localToViewport(frame.toLayer(place));
+  };
   const bool shift = e.modifiers & PhModShift;
   const bool alt = e.modifiers & PhModAlt;
   const bool round =
@@ -893,7 +942,7 @@ bool PhGradientEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
   // An end of it, turned about the other one in steps with Shift.
   const auto endAt = [&](const PhVector2f &other) -> PhVector2f {
     if (!shift)
-      return d.snapped(*this, wanted, alt);
+      return d.snapped(*this, frame, wanted, alt);
     const PhVector2f way = product(PhVector2f(wanted - other), size);
     const float angle =
         std::round(std::atan2(way.y(), way.x()) / kAngleStep) * kAngleStep;
@@ -940,8 +989,7 @@ bool PhGradientEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
     now.start = endAt(now.end);
   } else if (d.drag == Handle::Focus) {
     now.focus = now.inGradient(wanted, size);
-    const float off =
-        PhVector2f(localToViewport(wanted) - localToViewport(now.start)).norm();
+    const float off = PhVector2f(seen(wanted) - seen(now.start)).norm();
     if (shift)
       now.focus.y() = 0.0f;
     if (!alt && off <= kFocusSnapPx)
@@ -953,20 +1001,19 @@ bool PhGradientEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
     now.aspect = 1.0f;
     const float reach = std::abs(now.inGradient(wanted, size).y());
     const float pixels =
-        PhVector2f(localToViewport(now.inLayer({0.0f, 1.0f}, size)) -
-                   localToViewport(now.start))
+        PhVector2f(seen(now.inFrame({0.0f, 1.0f}, size)) - seen(now.start))
             .norm();
     const bool circle = !alt && std::abs(reach - 1.0f) * pixels <= kFocusSnapPx;
     now.aspect = circle ? 1.0f : std::max(reach, 0.01f);
   } else {
     // All of it, by its start.
-    PhVector2f by(local - d.pressLocal);
+    PhVector2f by(frame.fromLayer(local) - frame.fromLayer(d.pressLocal));
     if (shift) {
       const PhVector2f pixels = product(by, size);
       by[std::abs(pixels.x()) > std::abs(pixels.y()) ? 1 : 0] = 0.0f;
     }
-    now.start =
-        d.snapped(*this, PhVector2f(d.before.places.start + by), alt || shift);
+    now.start = d.snapped(*this, frame, PhVector2f(d.before.places.start + by),
+                          alt || shift);
     now.end =
         d.before.places.end + PhVector2f(now.start - d.before.places.start);
   }
@@ -1023,13 +1070,14 @@ void PhGradientEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
       continue;
     const bool isHot = _impl->hot.id == idOf(source);
     const PhColor &color = isHot ? kHotColor : kOtherColor;
-    const Places places = Places::of(source);
-    line(seen(places.start), seen(places.end), kRimPx, color, kOtherHaloColor);
-    point(seen(places.start), kSidePx * 0.6f, color, kOtherHaloColor);
-    point(seen(places.end), kSidePx * 0.6f, color, kOtherHaloColor);
+    const PhVector3f start = seen(_impl->place(*this, source, Handle::Start)),
+                     end = seen(_impl->place(*this, source, Handle::End));
+    line(start, end, kRimPx, color, kOtherHaloColor);
+    point(start, kSidePx * 0.6f, color, kOtherHaloColor);
+    point(end, kSidePx * 0.6f, color, kOtherHaloColor);
   }
 
-  const auto [places, colors] = Look::of(*active);
+  const PhGradient colors = Look::of(*active).colors;
   const std::vector<Handle> handles = Impl::handlesOf(*active);
   const auto has = [&](Handle handle) {
     return std::ranges::find(handles, handle) != handles.end();
@@ -1068,7 +1116,8 @@ void PhGradientEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
         *this, *active, stops[static_cast<size_t>(i)].position, &of);
     line(flat(of), flat(at), kRimPx, frameOf(i), kOtherHaloColor);
   }
-  const PhVector3f start = seen(places.start), end = seen(places.end);
+  const PhVector3f start = seen(_impl->place(*this, *active, Handle::Start)),
+                   end = seen(_impl->place(*this, *active, Handle::End));
   line(start, end, kWayPx, colorOf(Handle::Way), kHaloColor);
 
   if (has(Handle::Focus))

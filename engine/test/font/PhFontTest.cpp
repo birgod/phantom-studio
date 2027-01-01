@@ -651,11 +651,7 @@ TEST_F(PhJapaneseTextTest, AFullStopStandsBeyondTheEndOfALine) {
     EXPECT_NEAR(isDown ? layout.height : layout.width, 3.0f, 1e-4f);
     const float wanted[] = {0.0f, 1.0f, 2.0f, 3.0f, 2.0f};
     for (size_t i = 0; i < 5; ++i)
-      EXPECT_NEAR(layout.glyphs[i].along + (isDown   ? 0.0f
-                                            : i == 4 ? 2.0f
-                                                     : 0),
-                  wanted[i], 1e-4f)
-          << i;
+      EXPECT_NEAR(layout.glyphs[i].along, wanted[i], 1e-4f) << i;
     // One at the end of the text does, and one by itself in the middle.
     EXPECT_EQ(lines("春夏秋。"), (Lines{U"春夏秋。"}));
     EXPECT_EQ(lines("春夏秋。\n冬"), (Lines{U"春夏秋。", U"冬"}));

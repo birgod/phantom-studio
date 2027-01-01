@@ -6,9 +6,12 @@
 #include "resource/font/PhFileFontResource.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/components/PhTextAnimatorLayerComponent.hpp"
+#include "scene/composite/components/PhTextCounterLayerComponent.hpp"
 #include "scene/composite/components/PhTextLayerComponent.hpp"
+#include "scene/composite/components/PhTextOutlineLayerComponent.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -24,6 +27,7 @@ namespace {
 using Animator = PhTextAnimatorLayerComponent;
 using Text = PhTextLayerComponent;
 using Fill = Text::Fill;
+using Over = Text::GradientOver;
 
 const PhColor kRed{1.0f, 0.0f, 0.0f, 1.0f};
 const PhColor kBlue{0.0f, 0.0f, 1.0f, 0.5f};
@@ -124,6 +128,165 @@ TEST_F(PhTextGradientTest, GoesOverAllOfTheText) {
   text->setFill(Fill::Solid);
   text->onUpdateContent();
   EXPECT_EQ(text->shape()->layout, PhVertexLayout2d::Pos);
+}
+
+// Over each line or letter anew, all as high as a line is.
+TEST_F(PhTextGradientTest, GoesOverEachLineOrLetter) {
+  text->setFill(Fill::Linear);
+  text->onUpdateContent();
+  const auto whole = cornersOf(*text->shape());
+  EXPECT_FALSE(text->gradientPart(Over::Text));
+
+  // One line is all of the text.
+  text->setGradientOver(Over::Lines);
+  text->onUpdateContent();
+  auto corners = cornersOf(*text->shape());
+  ASSERT_EQ(corners.size(), whole.size());
+  for (size_t i = 0; i < corners.size(); ++i)
+    EXPECT_LT((corners[i].written - whole[i].written).norm(), 1e-5f);
+  const auto line = text->gradientPart(Over::Lines);
+  ASSERT_TRUE(line);
+  EXPECT_LT((line->size - text->contentSize()).norm(), 1e-2f);
+
+  // The same letter has the same of it, wherever that is.
+  text->setGradientOver(Over::Letters);
+  text->onUpdateContent();
+  corners = cornersOf(*text->shape());
+  ASSERT_EQ(corners.size(), whole.size());
+  for (size_t i = 0; i < corners.size(); ++i) {
+    EXPECT_GE(corners[i].written.x(), 0.0f);
+    EXPECT_LE(corners[i].written.x(), 1.0f);
+    EXPECT_NEAR(corners[i].written.y(), whole[i].written.y(), 1e-5f);
+    EXPECT_LT((corners[i].at - whole[i].at).norm(), 1e-6f);
+  }
+  const auto letter = text->gradientPart(Over::Letters);
+  ASSERT_TRUE(letter);
+  EXPECT_NEAR(letter->on.x(), 0.0f, 1e-5f);
+  EXPECT_LT(letter->on.width(), 0.5f);
+  EXPECT_NEAR(letter->on.height(), 1.0f, 1e-5f);
+  std::vector<PhVector2f> first, last;
+  for (const Corner &corner : corners) {
+    if (corner.at.x() < letter->on.width())
+      first.push_back(corner.written);
+    if (corner.at.x() > 1.0f - letter->on.width())
+      last.push_back(corner.written);
+  }
+  ASSERT_FALSE(first.empty());
+  ASSERT_EQ(first.size(), last.size());
+  for (size_t i = 0; i < first.size(); ++i)
+    EXPECT_LT((first[i] - last[i]).norm(), 1e-4f);
+  // On that, a place is where the part says.
+  const PhVector2f at =
+      letter->on.position +
+      PhVector2f(corners[0].written.x() * letter->on.width(),
+                 corners[0].written.y() * letter->on.height());
+  EXPECT_LT((at - corners[0].at).norm(), 1e-5f);
+
+  // Of two lines each begins where its first letter does.
+  text->setText("HIHIH\nH");
+  text->setAlign(PhTextAlign::Right);
+  for (const Over over : {Over::Lines, Over::Letters}) {
+    text->setGradientOver(over);
+    text->onUpdateContent();
+    PhVector2f least[2], most[2];
+    for (PhVector2f &each : least)
+      each = {9.0f, 9.0f};
+    for (PhVector2f &each : most)
+      each = {-9.0f, -9.0f};
+    for (const Corner &corner : cornersOf(*text->shape())) {
+      const size_t of = corner.at.y() < 0.45f ? 1 : 0;
+      const PhVector2f &at = corner.written;
+      least[of] = {std::min(least[of].x(), at.x()),
+                   std::min(least[of].y(), at.y())};
+      most[of] = {std::max(most[of].x(), at.x()),
+                  std::max(most[of].y(), at.y())};
+    }
+    for (const size_t of : {0u, 1u}) {
+      EXPECT_GE(least[of].x(), 0.0f);
+      EXPECT_LT(least[of].x(), 0.2f);
+      EXPECT_GT(most[of].x(), 0.8f);
+      EXPECT_LE(most[of].x(), 1.0f);
+    }
+    EXPECT_NEAR(least[0].y(), least[1].y(), 1e-4f);
+    EXPECT_NEAR(most[0].y(), most[1].y(), 1e-4f);
+  }
+
+  // Lines that go down are as wide, and their letters one below the other.
+  text->setVertical(true);
+  text->onUpdateContent();
+  const auto down = text->gradientPart(Over::Letters);
+  ASSERT_TRUE(down);
+  EXPECT_GT(down->on.x(), 0.4f) << "the first line is on the right";
+  EXPECT_NEAR(down->on.x() + down->on.width(), 1.0f, 1e-4f);
+  for (const Corner &corner : cornersOf(*text->shape()))
+    for (const float place : {corner.written.x(), corner.written.y()}) {
+      EXPECT_GE(place, -1e-4f);
+      EXPECT_LE(place, 1.0001f);
+    }
+}
+
+// Each line around the letters goes its own way, and the last letter is over
+// the one before it, whether they are faded or not.
+TEST_F(PhTextGradientTest, TheLinesAroundGoOverEachLetterToo) {
+  text->setLetterSpacing(-0.1f);
+  text->setOutlineWidth(20.0f);
+  text->setOutlineFill(Fill::Linear);
+  auto around = std::make_shared<PhTextOutlineLayerComponent>();
+  around->setPaint(Fill::Linear);
+  around->setStyle(PhTextOutlineLayerComponent::Style::Extrusion);
+  around->setOffset({10.0f, -10.0f});
+  layer.addComponent(around);
+  text->onUpdateContent();
+  using Overlaps = PhShapeProvider2d::Overlay::Overlaps;
+  ASSERT_EQ(text->overlays().size(), 2u);
+  for (const auto &overlay : text->overlays())
+    EXPECT_EQ(overlay.overlaps, Overlaps::FirstIfFaded);
+  const auto before = cornersOf(*text->overlays()[1].shape);
+  around->setGradientOver(Over::Letters);
+  text->setOutlineGradientOver(Over::Letters);
+  for (const bool moves : {false, true}) {
+    if (moves)
+      animate();
+    text->onUpdateContent();
+    ASSERT_EQ(text->overlays().size(), 2u);
+    for (const auto &overlay : text->overlays()) {
+      EXPECT_EQ(overlay.overlaps, Overlaps::First);
+      const auto corners = cornersOf(*overlay.shape);
+      ASSERT_FALSE(corners.empty());
+      EXPECT_GT(corners.front().at.x(), corners.back().at.x());
+      // The last letter has all of it, and not what is left of it there.
+      const auto letter = text->gradientPart(Over::Letters);
+      ASSERT_TRUE(letter);
+      const float begins = 1.0f - 0.95f * letter->on.width();
+      float least = 1.0f;
+      for (const Corner &corner : corners)
+        if (corner.at.x() > begins)
+          least = std::min(least, corner.written.x());
+      EXPECT_LT(least, 0.35f);
+    }
+    EXPECT_EQ(cornersOf(*text->overlays()[1].shape).size(), before.size());
+  }
+}
+
+// A number that counts has no other gradient for it.
+TEST_F(PhTextGradientTest, IsMadeForTheTextAsItIsWritten) {
+  text->setText("1000");
+  text->setFill(Fill::Radial);
+  text->setGradientOver(Over::Letters);
+  text->onUpdateContent();
+  const auto written = text->gradientPart(Over::Letters);
+  ASSERT_TRUE(written);
+  auto counter = std::make_shared<PhTextCounterLayerComponent>();
+  layer.addComponent(counter);
+  counter->setProgress(0.5f);
+  text->onUpdateContent();
+  const auto counted = text->gradientPart(Over::Letters);
+  ASSERT_TRUE(counted);
+  EXPECT_LT((counted->size - written->size).norm(), 1e-4f);
+  for (const Corner &corner : cornersOf(*text->shape())) {
+    EXPECT_GE(corner.written.x(), -1e-4f);
+    EXPECT_LE(corner.written.x(), 1.0001f);
+  }
 }
 
 TEST_F(PhTextGradientTest, IsTakenAlongByWhatMoves) {
@@ -355,6 +518,25 @@ TEST_F(PhTextGradientTest, IsInItsDrawing) {
   }
 }
 
+TEST_F(PhTextGradientTest, OfEachLetterIsInItsDrawing) {
+  text->setFill(Fill::Linear);
+  text->setGradientOver(Over::Letters);
+  const PhVectorDocument drawing = text->drawing();
+  ASSERT_EQ(drawing.root.children.size(), 3u);
+  std::vector<PhVector2f> ends;
+  for (const auto &node : drawing.root.children) {
+    ASSERT_TRUE(node.fill);
+    const auto box = node.path.bounds(PhVectorTransforms::kIdentity);
+    ASSERT_TRUE(box);
+    ends.push_back({node.fill->gradientAt(box->least).x(),
+                    node.fill->gradientAt(box->most).x()});
+    EXPECT_GE(ends.back().x(), 0.0f);
+    EXPECT_LE(ends.back().y(), 1.0f);
+  }
+  EXPECT_LT((ends[0] - ends[2]).norm(), 1e-4f);
+  EXPECT_GT(ends[0].y() - ends[0].x(), 0.6f);
+}
+
 TEST_F(PhTextGradientTest, TheOutlineIsInItsDrawing) {
   text->setOutlineWidth(4.0f);
   text->setOutlineGradient(PhGradient({{0.0f, kRed}, {1.0f, kBlue}}));
@@ -401,6 +583,8 @@ TEST_F(PhTextGradientTest, IsKeptInAFile) {
   text->setGradientSpread(Text::Spread::Reflect);
   text->setGradientOffset(-1.25f);
   text->setGradientOffset(NAN);
+  text->setGradientOver(Over::Letters);
+  text->setOutlineGradientOver(Over::Lines);
   auto *type = PhTypeRegistry::getType<Text>();
   Text read;
   PhReflectionArchive::load(&read, type,
@@ -413,6 +597,8 @@ TEST_F(PhTextGradientTest, IsKeptInAFile) {
   EXPECT_EQ(read.gradientAspect(), 0.5f);
   EXPECT_EQ(read.gradientSpread(), Text::Spread::Reflect);
   EXPECT_EQ(read.gradientOffset(), -1.25f);
+  EXPECT_EQ(read.gradientOver(), Over::Letters);
+  EXPECT_EQ(read.outlineGradientOver(), Over::Lines);
   EXPECT_EQ(read.outlineFill(), Fill::Angular);
   EXPECT_EQ(read.outlineGradient(), text->outlineGradient());
   EXPECT_EQ(read.outlineGradientStart(), PhVector2f(0.1f, 0.2f));

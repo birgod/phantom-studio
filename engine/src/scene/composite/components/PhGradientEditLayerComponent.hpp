@@ -18,6 +18,8 @@ class PhGpuCommandBuffer;
 // ends, how far a round one reaches to its side, and where the colours of a
 // radial one start. The others show their ways only, and a press on one takes
 // it up. Where several lie on one another, a click there goes on to the next.
+// One that goes over each line or letter of a text is shown on the first of
+// them.
 //
 // Its colours lie beside the way, or around the rim of an angular one. Two
 // clicks on the way, or on that rim, make one there, two on a colour ask for

@@ -17,6 +17,7 @@ struct PhTextOutlineLayerComponent::Impl {
   Join join = Join::Round;
   Style style = Style::Line;
   PhVector2f offset{0.0f, 0.0f};
+  GradientOver over = GradientOver::Text;
   std::shared_ptr<PhShapePaint> look =
       std::make_shared<PhShapePaint>(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
@@ -109,6 +110,14 @@ void Outline::setGradientOffset(float offset) {
   Impl::changed(*this, _impl->look->setOffset(offset), "gradientOffset");
 }
 
+Outline::GradientOver Outline::gradientOver() const { return _impl->over; }
+void Outline::setGradientOver(GradientOver over) {
+  if (_impl->over == over)
+    return;
+  _impl->over = over;
+  notifyPropertyChanged("gradientOver");
+}
+
 const std::shared_ptr<PhShapePaint> &Outline::look() const {
   return _impl->look;
 }
@@ -190,7 +199,13 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleEquals, Outline::Fill::Solid)
       .property("lineGradient", &Outline::lineGradient,
                 &Outline::setLineGradient)
-      .meta(PhMeta::EditorVisibleWhen, "hasGradient");
+      .meta(PhMeta::EditorVisibleWhen, "hasGradient")
+      .property("gradientOver", &Outline::gradientOver,
+                &Outline::setGradientOver)
+      .meta(PhMeta::EditorVisibleWhen, "hasGradient")
+      .meta(PhMeta::Description,
+            "All of the text, or each of its lines or letters, as of the "
+            "gradient of the Text.");
   phRegisterShapeGradient(type, {"paint"});
   type.property("lineJoin", &Outline::lineJoin, &Outline::setLineJoin)
       .meta(PhMeta::Description, "Its corners.");

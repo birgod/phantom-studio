@@ -564,6 +564,44 @@ TEST_F(PhGradientEditLayerTest, ATextHasThemToo) {
   EXPECT_EQ(text->fillGradient().stops().size(), 2u);
 }
 
+// One over each letter is on the first of them, and is moved by that.
+TEST_F(PhGradientEditLayerTest, OneOverEachLetterIsOnTheFirst) {
+  auto text = std::make_shared<PhTextLayerComponent>();
+  node->removeComponent(shape.get());
+  node->addComponent(text);
+  text->setText("HHHH");
+  text->setFontSize(200);
+  text->setFill(Fill::Linear);
+  text->setGradientOver(PhTextLayerComponent::GradientOver::Letters);
+  text->onUpdateContent();
+  const auto part = text->gradientPart(text->gradientOver());
+  if (!part)
+    GTEST_SKIP() << "no font available on host";
+  expectNear(handle(Handle::Start), {0.0f, 0.5f});
+  expectNear(handle(Handle::End), {part->on.width(), 0.5f});
+  // The view is as the fixture has it for a layer of another size.
+  const PhVector2f size = node->size();
+  const auto inFixture = [&](const PhVector2f &place) {
+    const PhVector2f local(part->on.x() + place.x() * part->on.width(),
+                           part->on.y() + place.y() * part->on.height());
+    return PhVector2f(0.5f + (local.x() - 0.5f) * size.x() / 400.0f,
+                      0.5f + (local.y() - 0.5f) * size.y() / 200.0f);
+  };
+  drag(inFixture({1.0f, 0.5f}), inFixture({0.5f, 1.0f}));
+  expectNear(text->gradientEnd(), {0.5f, 1.0f}, 1e-2f);
+  expectNear(text->gradientStart(), {0.0f, 0.5f}, 1e-2f);
+  commands->undo();
+  drag(inFixture({0.5f, 0.5f}), inFixture({0.6f, 0.3f}));
+  expectNear(text->gradientStart(), {0.1f, 0.3f}, 1e-2f);
+  expectNear(text->gradientEnd(), {1.1f, 0.3f}, 1e-2f);
+  commands->undo();
+  // And so are its colours.
+  text->setFillGradient(
+      PhGradient({{0.0f, kRed}, {0.5f, kGreen}, {1.0f, kBlue}}));
+  EXPECT_LT(stop(1).x(), part->on.width());
+  EXPECT_GT(stop(1).x(), 0.0f);
+}
+
 // A click on both goes from one to the other, though they are of one component.
 TEST_F(PhGradientEditLayerTest, TheOutlineOfATextHasThemToo) {
   auto text = std::make_shared<PhTextLayerComponent>();

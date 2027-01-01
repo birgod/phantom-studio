@@ -22,6 +22,7 @@ public:
   using Fill = PhTextLayerComponent::Fill;
   using Spread = PhTextLayerComponent::Spread;
   using Join = PhTextLayerComponent::Join;
+  using GradientOver = PhTextLayerComponent::GradientOver;
   enum class Style : uint8_t {
     Line,
     Shadow,    // all that is inside of the line, and the line
@@ -73,6 +74,8 @@ public:
   void setGradientSpread(Spread spread);
   float gradientOffset() const;
   void setGradientOffset(float offset);
+  GradientOver gradientOver() const;
+  void setGradientOver(GradientOver over);
 
   // What it is drawn in, which the text holds on to for as long as it draws it.
   const std::shared_ptr<PhShapePaint> &look() const;
