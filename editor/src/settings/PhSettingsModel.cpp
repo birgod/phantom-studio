@@ -27,10 +27,9 @@ const QString kPlugins = QStringLiteral("Plugins");
 // The pages in the order they are listed. A category that is not here -- one
 // that is new -- comes after these.
 const QStringList &pageOrder() {
-  static const QStringList order = {"General",   "Editing", "Project",
-                                    "Rendering", "Audio",   "Output & Show",
-                                    "Devices",   "AI",      "Export",
-                                    "Credentials"};
+  static const QStringList order = {
+      "General",       "Editing", "Project", "Rendering", "Audio",
+      "Output & Show", "Devices", "AI",      "Export",    "Credentials"};
   return order;
 }
 
@@ -207,13 +206,12 @@ QVariantList PhSettingsModel::makePages() const {
   QVariantList ofPlugins;
   for (auto it = byPlugin.begin(); it != byPlugin.end(); ++it) {
     std::ranges::stable_sort(it.value(), byTitle);
-    ofPlugins.append(
-        QVariantMap{{"id", pageOfPlugin(it.key())},
-                    {"title", pluginTitle(it.key().toStdString())},
-                    {"plugin", it.key()},
-                    {"ofPlugins", true},
-                    {"sections", it.value()},
-                    {"related", QVariantList()}});
+    ofPlugins.append(QVariantMap{{"id", pageOfPlugin(it.key())},
+                                 {"title", pluginTitle(it.key().toStdString())},
+                                 {"plugin", it.key()},
+                                 {"ofPlugins", true},
+                                 {"sections", it.value()},
+                                 {"related", QVariantList()}});
   }
   std::ranges::stable_sort(ofPlugins, byTitle);
   return out + ofPlugins;

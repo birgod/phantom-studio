@@ -248,8 +248,7 @@ TEST_F(PhSettingsModelTest, ASearchFindsSettingsOnAllPages) {
   };
   EXPECT_TRUE(
       rows("orbit sens", "ViewportSettings").contains("orbitSensitivity"));
-  EXPECT_FALSE(
-      rows("orbit sens", "ViewportSettings").contains("invertZoom"));
+  EXPECT_FALSE(rows("orbit sens", "ViewportSettings").contains("invertZoom"));
   EXPECT_TRUE(rows("ORBITSENSITIVITY", "ViewportSettings")
                   .contains("orbitSensitivity"));
   EXPECT_TRUE(rows("curved", "GraphSettings").contains("wires"));
