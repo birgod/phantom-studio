@@ -170,6 +170,8 @@ TEST_F(PhOutlinerPanelTest, ANameThatTakesTheRoomLeavesTheIconOfTheTag) {
 } // namespace
 
 int main(int argc, char **argv) {
+  // The editor's own: macOS's needs a window that is on a screen.
+  qputenv("QT_QUICK_CONTROLS_STYLE", "PhantomStyle");
   QGuiApplication app(argc, argv);
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
