@@ -142,6 +142,11 @@ protected:
   virtual void onViewportResized(uint32_t w, uint32_t h) = 0;
   virtual void onHoverLeft() {}
   virtual void onHoverMoved(float x, float y) {}
+  // What a move of the pointer may change in the picture without the scene
+  // taking it, as a number: a handle that lights up under it. Asked on the
+  // scene's thread, before and after; while it stays the same, a scene that
+  // stands still is not drawn again. None: any move may change anything.
+  virtual std::function<int()> pointerFeedback() const { return {}; }
   virtual void onAfterMousePress(const PhMouseButtonEvent &event,
                                  bool consumed) {}
   virtual void onAfterMouseMove() {}
@@ -217,6 +222,8 @@ protected:
   static Qt::CursorShape toQtCursor(PhCursorShape shape);
 
   void postSceneTask(std::function<void(PhScene &)> task);
+  // One that only reads: the scene is not drawn again for it.
+  void askScene(std::function<void(PhScene &)> question);
   bool runSceneTask(std::function<void(PhScene &)> task);
   // `afterPublish` runs on the GUI thread once the task's step has published
   // the object directory, so the panels that read it see what the task made.

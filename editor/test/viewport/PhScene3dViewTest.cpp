@@ -2,18 +2,24 @@
 
 #include "PhEditor.hpp"
 #include "PhEngine.hpp"
+#include "common/PhSelectionModel.hpp"
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/PhSceneObjectDirectory.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <settings/PhSettingsServer.hpp>
 
 #include <QCoreApplication>
+#include <QCursor>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QGuiApplication>
+#include <QHoverEvent>
 #include <QVariantMap>
+#include <algorithm>
 #include <chrono>
+#include <future>
 #include <memory>
 #include <thread>
 
@@ -140,6 +146,76 @@ TEST_P(PhScene3dViewTest, ARestoredVantageAndProjectionSurviveTheFirstReading) {
   EXPECT_TRUE(view.cameraPosition().isApprox(position, 1e-4f));
   EXPECT_TRUE(view.cameraTarget().isApprox(target, 1e-4f));
   expectAxesSeenBy(cameraRotation());
+}
+
+// Drawing a large scene again for every move of a hand over it kept the GPU at
+// work for nothing. What lights up under the pointer is drawn all the same.
+TEST_P(PhScene3dViewTest, APointerThatOnlyPassesOverDoesNotDrawTheSceneAgain) {
+  auto thing = std::make_unique<PhNode3d>("Thing");
+  PhNode3d *node = thing.get();
+  const std::string id = node->id();
+  runtime->runTaskSync([&](PhScene &) {
+    scene->rootNode()->addChild(std::move(thing));
+    // Not to wait a sixtieth of a second for each answer.
+    scene->setFrameRate(PhFrameRate::Fps_Custom);
+    scene->setCustomFrameRate(480.0f);
+  });
+  view.setSize({400.0, 300.0});
+  PhSelectionModel selection;
+  view.setSelectionModel(&selection);
+  selection.selectObjectId(PhSelectionModel::Kind::Node, id, scene->id());
+
+  // To the scene, back to the view, and the same for what the view then asks.
+  const auto settle = [&] {
+    for (int i = 0; i < 4; ++i) {
+      std::promise<void> there;
+      runtime->postLook([&there](PhScene &) {
+        there.set_value();
+        return false;
+      });
+      if (!runtime->isThreaded())
+        runtime->update();
+      there.get_future().wait();
+      QCoreApplication::processEvents();
+    }
+  };
+  // A name given behind the scene's back is published with the next step that
+  // takes the scene to have changed, which is one that draws it.
+  const auto isDrawnFor = [&](const QPointF &at) {
+    const std::string name = "At " + std::to_string(at.x());
+    runtime->postLook([&](PhScene &) {
+      node->setName(name);
+      return false;
+    });
+    settle();
+    QHoverEvent move(QEvent::HoverMove, at, at, at);
+    QCoreApplication::sendEvent(&view, &move);
+    settle();
+    const auto directory = runtime->latestObjectDirectory();
+    return std::ranges::any_of(directory->objects, [&](const auto &object) {
+      return object.name == name;
+    });
+  };
+  settle();
+
+  int drawn = 0;
+  int lit = 0;
+  Qt::CursorShape cursor = view.cursor().shape();
+  for (int x = 4; x < 400; x += 6) {
+    const bool isDrawn = isDrawnFor({static_cast<double>(x), 150.0});
+    drawn += isDrawn ? 1 : 0;
+    const Qt::CursorShape now = view.cursor().shape();
+    lit += now != Qt::ArrowCursor ? 1 : 0;
+    if (now != cursor)
+      EXPECT_TRUE(isDrawn) << "a handle lit up, or went out, at " << x;
+    cursor = now;
+  }
+  EXPECT_GT(lit, 0) << "no handle was met";
+  EXPECT_LT(lit, 40);
+  EXPECT_GT(drawn, 1);
+  EXPECT_LT(drawn, 12);
+
+  view.setSelectionModel(nullptr);
 }
 
 INSTANTIATE_TEST_SUITE_P(RuntimeModes, PhScene3dViewTest, ::testing::Bool());

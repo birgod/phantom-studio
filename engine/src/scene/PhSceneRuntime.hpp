@@ -158,6 +158,8 @@ private:
 public:
   using Task = std::function<void(PhScene &)>;
   using TaskCompletion = std::function<void()>;
+  // Whether it changed anything.
+  using Look = std::function<bool(PhScene &)>;
   using PropertyEditBuilder =
       std::function<std::optional<PhScenePropertyEdit>(PhScene &)>;
   using PropertyEditsBuilder =
@@ -204,6 +206,10 @@ public:
   // published its object directory. Use this when a reader must not observe
   // the pre-task directory snapshot.
   void postTask(Task task, TaskCompletion completion);
+  // A task that often finds nothing to change, and says so. Every other one is
+  // taken to have changed the scene: one that stands still is drawn and
+  // published again for it.
+  void postLook(Look look);
   // When a synchronous task's change reaches the object directory. Now: before
   // runTaskSync returns, for a caller that answers its next question from the
   // directory (a tool listing the scene). WithNextStep: the step that follows
@@ -341,8 +347,9 @@ private:
   void loopThread(std::stop_token stopToken);
   struct QueuedTask;
   // Runs queued tasks in order, then their completions once the directory
-  // shows them. Runtime thread, or a thread that has stopped the loop.
-  void runTasks(std::vector<QueuedTask> &tasks);
+  // shows them. Runtime thread, or a thread that has stopped the loop. Whether
+  // they may have changed the scene.
+  bool runTasks(std::vector<QueuedTask> &tasks);
   // advanceSimulation=false drains queued work and renders without
   // stepping the simulation (see flush()).
   void stepRuntime(double frameTime, bool advanceSimulation = true);

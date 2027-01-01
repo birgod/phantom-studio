@@ -837,6 +837,35 @@ TEST(PhSceneRuntimeTest, PublishesObjectDirectoryAfterTasks) {
       directoryContainsName(runtime.latestObjectDirectory(), "Updated"));
 }
 
+// A pointer that wanders over a scene that stands still: in order with what
+// else there is, and no reason to draw it again.
+TEST(PhSceneRuntimeTest, ALookThatChangesNothingLeavesTheSceneAtRest) {
+  auto scene = std::make_shared<DirectoryScene>();
+  PhSceneRuntime runtime(scene);
+  runtime.update();
+  std::vector<int> order;
+  const auto rename = [&](int step, const char *name, bool tells) {
+    return [&order, step, name, tells](PhScene &scene) {
+      order.push_back(step);
+      static_cast<DirectoryScene &>(scene).object.setName(name);
+      return tells;
+    };
+  };
+
+  runtime.postLook(rename(1, "Kept quiet", false));
+  runtime.update();
+  EXPECT_FALSE(
+      directoryContainsName(runtime.latestObjectDirectory(), "Kept quiet"));
+
+  runtime.postLook(rename(2, "Told", true));
+  runtime.postLook(rename(3, "After it", false));
+  runtime.postTask([&order](PhScene &) { order.push_back(4); });
+  runtime.update();
+  EXPECT_TRUE(
+      directoryContainsName(runtime.latestObjectDirectory(), "After it"));
+  EXPECT_EQ(order, (std::vector<int>{1, 2, 3, 4}));
+}
+
 // A stopped scene with live content still changes on its own (a retarget's
 // `tracking`), so what it publishes follows without any edit.
 TEST(PhSceneRuntimeTest, ALiveSceneRepublishesItsDirectoryWhileStopped) {

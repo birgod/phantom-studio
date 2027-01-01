@@ -378,6 +378,10 @@ PhCursorShape PhTransformGizmoComponent3d::desiredCursor() const {
   }
 }
 
+int PhTransformGizmoComponent3d::highlightedHandle() const {
+  return _impl->highlightAxis;
+}
+
 void PhTransformGizmoComponent3d::onStart() {}
 
 void PhTransformGizmoComponent3d::onStop() { invalidateGpu(); }

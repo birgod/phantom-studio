@@ -978,7 +978,7 @@ void PhScene3dView::onHoverMoved(float /*x*/, float /*y*/) {
   auto gizmo = _gizmoComponent;
   const std::string sceneId = baseSceneId();
   QPointer<PhScene3dView> view(this);
-  postSceneTask([view, gizmo, sceneId](PhScene &) {
+  askScene([view, gizmo, sceneId](PhScene &) {
     const PhCursorShape cursor =
         gizmo ? gizmo->desiredCursor() : PhCursorShape::Default;
     if (view)
@@ -990,6 +990,12 @@ void PhScene3dView::onHoverMoved(float /*x*/, float /*y*/) {
           },
           Qt::QueuedConnection);
   });
+}
+
+std::function<int()> PhScene3dView::pointerFeedback() const {
+  return [gizmo = _gizmoComponent] {
+    return gizmo ? gizmo->highlightedHandle() : -1;
+  };
 }
 
 void PhScene3dView::onAfterMousePress(const PhMouseButtonEvent &event,

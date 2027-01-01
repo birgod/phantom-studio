@@ -365,7 +365,17 @@ void waitUntilCounter(uint64_t deadline, uint64_t frequency) {
 
 struct PhSceneRuntime::QueuedTask {
   Task task;
-  TaskCompletion completion;
+  TaskCompletion completion = {};
+  Look look = {}; // in place of the task
+
+  // Whether it may have changed the scene.
+  bool run(PhScene &scene) {
+    if (look)
+      return look(scene);
+    if (task)
+      task(scene);
+    return true;
+  }
 };
 
 struct PhSceneRuntime::Impl {
@@ -1276,8 +1286,8 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
       std::vector<QueuedTask> tasks;
       tasks.swap(_impl->pendingTasks);
       lock.unlock();
-      runTasks(tasks);
-      _impl->ranSinceStep.store(true);
+      if (runTasks(tasks))
+        _impl->ranSinceStep.store(true);
     }
     waitUntilCounter(deadline, frequency);
   };
@@ -1464,13 +1474,13 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // never handled before it, even when both land while this step runs.
     events = _impl->eventQueue.take();
   }
-  bool tasksRan =
-      !_impl->processingTasks.empty() || _impl->ranSinceStep.exchange(false);
+  // Those that may have changed the scene.
+  bool tasksRan = _impl->ranSinceStep.exchange(false);
   std::vector<TaskCompletion> taskCompletions;
   taskCompletions.reserve(_impl->processingTasks.size());
   for (auto &queued : _impl->processingTasks) {
-    if (queued.task)
-      queued.task(*_impl->scene);
+    if (queued.run(*_impl->scene))
+      tasksRan = true;
     if (queued.completion)
       taskCompletions.push_back(std::move(queued.completion));
   }
@@ -2416,6 +2426,13 @@ void PhSceneRuntime::postTask(Task task, TaskCompletion completion) {
       Impl::QueuedTask{std::move(task), std::move(completion)});
 }
 
+void PhSceneRuntime::postLook(Look look) {
+  if (!look)
+    return;
+  std::lock_guard lock(_impl->taskMutex);
+  _impl->pendingTasks.push_back(Impl::QueuedTask{.look = std::move(look)});
+}
+
 bool PhSceneRuntime::runTaskSync(Task task, Publish publish) {
   if (!task || !_impl->scene)
     return false;
@@ -2485,14 +2502,15 @@ bool PhSceneRuntime::runTaskSync(Task task, Publish publish) {
   return true;
 }
 
-void PhSceneRuntime::runTasks(std::vector<QueuedTask> &tasks) {
+bool PhSceneRuntime::runTasks(std::vector<QueuedTask> &tasks) {
   if (tasks.empty())
-    return;
+    return false;
   RunningCommandHost commandHost(_impl->commandHost, _impl->commandDispatch);
   std::vector<TaskCompletion> completions;
+  bool isChanged = false;
   for (auto &queued : tasks) {
-    if (queued.task)
-      queued.task(*_impl->scene);
+    if (queued.run(*_impl->scene))
+      isChanged = true;
     if (queued.completion)
       completions.push_back(std::move(queued.completion));
   }
@@ -2504,6 +2522,7 @@ void PhSceneRuntime::runTasks(std::vector<QueuedTask> &tasks) {
     for (auto &completion : completions)
       completion();
   }
+  return isChanged;
 }
 
 void PhSceneRuntime::beginPropertyEdit(uint64_t sessionId) {

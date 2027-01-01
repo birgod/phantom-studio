@@ -43,6 +43,8 @@ public:
   PhTransformGizmoMode mode() const;
   bool isDragging() const;
   PhCursorShape desiredCursor() const;
+  // The handle under the pointer, which is drawn lit up; less than 0 for none.
+  int highlightedHandle() const;
 
   void setView(PhCameraComponent3d *camera, uint32_t viewportWidth,
                uint32_t viewportHeight);

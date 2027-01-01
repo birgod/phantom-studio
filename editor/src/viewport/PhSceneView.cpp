@@ -152,6 +152,16 @@ void PhSceneView::postSceneTask(std::function<void(PhScene &)> task) {
   _runtime->postTask(sceneIdGuardedTask(_sceneId, std::move(task)));
 }
 
+void PhSceneView::askScene(std::function<void(PhScene &)> question) {
+  if (!_runtime || _sceneId.empty() || !question)
+    return;
+  _runtime->postLook([question = sceneIdGuardedTask(
+                          _sceneId, std::move(question))](PhScene &scene) {
+    question(scene);
+    return false;
+  });
+}
+
 bool PhSceneView::runSceneTask(std::function<void(PhScene &)> task) {
   if (!_runtime || _sceneId.empty() || !task)
     return false;
@@ -246,6 +256,9 @@ void PhSceneView::postViewportEvent(PhEvent event,
     return;
   }
 
+  std::function<int()> feedback;
+  if (std::holds_alternative<PhMouseMoveEvent>(event))
+    feedback = pointerFeedback();
   PhEventEnvelope envelope{
       .source = PhEventSource::Qt,
       .target =
@@ -258,14 +271,19 @@ void PhSceneView::postViewportEvent(PhEvent event,
   };
   const std::string sceneId = _sceneId;
   QPointer<PhSceneView> view(this);
-  _runtime->postTask(
+  _runtime->postLook(
       [view, sceneId = std::move(sceneId), envelope = std::move(envelope),
+       feedback = std::move(feedback),
        completion = std::move(completion)](PhScene &scene) mutable {
         bool consumed = false;
-        if (scene.id() == sceneId)
+        bool isChanged = false;
+        if (scene.id() == sceneId) {
+          const int before = feedback ? feedback() : 0;
           consumed = scene.dispatchEvent(envelope);
+          isChanged = !feedback || consumed || feedback() != before;
+        }
         if (!completion || !view)
-          return;
+          return isChanged;
         QMetaObject::invokeMethod(
             view,
             [view, completion = std::move(completion), consumed]() mutable {
@@ -273,6 +291,7 @@ void PhSceneView::postViewportEvent(PhEvent event,
                 completion(consumed);
             },
             Qt::QueuedConnection);
+        return isChanged;
       });
 }
 
