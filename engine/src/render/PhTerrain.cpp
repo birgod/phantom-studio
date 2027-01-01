@@ -22,6 +22,8 @@ constexpr float kDegrees = 180.0f / std::numbers::pi_v<float>;
 
 // `work(first, last)` over so many things that each take their time.
 template <typename Work> void shared(int count, Work work) {
+  if (count <= 0)
+    return;
   phParallelRows(1 << 20, std::min(count, 2000), [&](int first, int last) {
     const int all = std::min(count, 2000);
     work(int(int64_t(count) * first / all), int(int64_t(count) * last / all));
