@@ -495,7 +495,7 @@ Rectangle {
                 objectName: "autoScale"
                 // Gives way in a narrow panel.
                 Layout.fillWidth: true
-                Layout.maximumWidth: implicitWidth
+                Layout.maximumWidth: Math.ceil(implicitWidth) // or it is elided
                 Component.onCompleted: contentItem.elide = Text.ElideRight
                 text: qsTr("Automatic scale")
                 checked: onlineAssetsModel.autoScalesModels

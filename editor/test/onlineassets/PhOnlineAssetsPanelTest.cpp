@@ -14,6 +14,7 @@
 
 #include <QApplication>
 #include <QBuffer>
+#include <QFont>
 #include <QImage>
 #include <QJSValue>
 #include <QQmlComponent>
@@ -765,6 +766,20 @@ TEST_F(PhOnlineAssetsPanelTest, AModelOfUnknownSizeIsScaled) {
   ASSERT_TRUE(until([this] { return model->variant() >= 0; }));
   ASSERT_TRUE(item("modelSize")->isVisible());
   EXPECT_TRUE(item("autoScale")->property("checked").toBool());
+  // Cut short only where there is no room for it, whatever a pixel of it is.
+  auto *automatic = item("autoScale");
+  const QFont usual = automatic->property("font").value<QFont>();
+  for (const double apart : {0.0, 0.01, 0.03}) {
+    QFont font = usual;
+    font.setLetterSpacing(QFont::AbsoluteSpacing, apart);
+    automatic->setProperty("font", font);
+    window.grabWindow();
+    const auto *text = automatic->property("contentItem").value<QQuickItem *>();
+    ASSERT_NE(text, nullptr);
+    EXPECT_FALSE(text->property("truncated").toBool())
+        << automatic->width() << " of " << automatic->implicitWidth();
+  }
+  automatic->setProperty("font", usual);
   EXPECT_FALSE(item("modelScale")->isVisible());
   ASSERT_TRUE(QMetaObject::invokeMethod(item("autoScale"), "click"));
   EXPECT_FALSE(model->autoScalesModels());
