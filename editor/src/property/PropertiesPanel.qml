@@ -974,6 +974,16 @@ Rectangle {
                         }
                     }
 
+                    // How a text looks, all at once.
+                    PhButton {
+                        visible: modelData.typeName === "TextLayerComponent"
+                        Layout.fillWidth: true
+                        text: qsTr("Styles...")
+                        toolTip: qsTr("How it is filled, its outlines, shadows and glow, all at once")
+                        enabled: compDelegate.editable
+                        onClicked: propertyModel.showTextStyles(compDelegate.compIndex)
+                    }
+
                     Flow {
                         readonly property var actions: modelData.actions ?? []
                         visible: actions.length > 0

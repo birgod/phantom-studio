@@ -18,6 +18,8 @@
 #include "scene/composite/PhLayer.hpp"
 #include "script/PhScriptCreate.hpp"
 #include "settings/PhEditorUiState.hpp"
+#include "text/PhTextStyles.hpp"
+#include "text/PhTextStylesDialog.hpp"
 #include <PhEngine.hpp>
 #include <animation/PhAnimationChannel.hpp>
 #include <asset/PhAsset.hpp>
@@ -7229,6 +7231,60 @@ void PhPropertyModel::saveFontSet(int index) {
       [this] { refreshComponents(); });
 }
 
+void PhPropertyModel::showTextStyles(int index) {
+  // As it is now: the dialog is there for a while.
+  auto runtime = runtimeForSceneId(_sceneId);
+  const std::string nodeId = _nodeId;
+  if (nodeId.empty() || !runtime)
+    return;
+  PhTextStyles::Sample sample;
+  std::optional<PhTextStyles::Style> now;
+  runtime->runTaskSync(
+      [&](PhScene &scene) {
+        if (auto *layer = findSceneNodeById<PhLayer>(scene, nodeId)) {
+          sample = PhTextStyles::sampleOf(*layer);
+          now = PhTextStyles::of(*layer);
+        }
+      },
+      PhSceneRuntime::Publish::WithNextStep);
+  if (!now)
+    return;
+  auto *dialog = new PhTextStylesDialog(std::move(sample), std::move(*now),
+                                        qobject_cast<QWidget *>(parent()));
+  dialog->setAttribute(Qt::WA_DeleteOnClose);
+  // Nothing else can be selected meanwhile.
+  connect(dialog, &QDialog::accepted, this, [this, dialog, index, nodeId] {
+    if (const auto style = dialog->style(); style && _nodeId == nodeId)
+      useTextStyle(index, *style);
+  });
+  dialog->open();
+}
+
+void PhPropertyModel::useTextStyle(int index,
+                                   const PhTextStyles::Style &style) {
+  if (_nodeId.empty())
+    return;
+  postSceneMutationTask(
+      _sceneId,
+      [nodeId = _nodeId, index, style, others = _selectionOthers,
+       commandServer = _cs](PhScene &scene) {
+        PhObject *active =
+            componentAt(findSceneNodeById<PhSceneNode>(scene, nodeId), index);
+        if (!active)
+          return;
+        std::vector<PhObject *> texts{active};
+        for (auto *other : counterparts(scene, active, others, "fill"))
+          texts.push_back(other);
+        PhCommandGroupScope group(commandServer, texts.size(),
+                                  "Use Text Style");
+        for (PhObject *text : texts)
+          if (auto *component = dynamic_cast<PhComponent *>(text))
+            if (auto *layer = dynamic_cast<PhLayer *>(component->ownerNode()))
+              PhTextStyles::use(commandServer, *layer, style);
+      },
+      [this] { refreshComponents(); });
+}
+
 void PhPropertyModel::pasteComponentValues(int index) {
   setComponentValues(index,
                      [copy = clipboardText().toStdString()](
@@ -7385,6 +7441,12 @@ void PhPropertyModel::showComponentMenu(int index) {
 
   add(tr("Reset"), !locked && card.value("canReset").toBool(),
       [this, index] { resetComponent(index); });
+  if (typeName == QLatin1String("TextLayerComponent")) {
+    menu->addSeparator();
+    add(
+        tr("Text Styles..."), !locked, [this, index] { showTextStyles(index); },
+        tr("How it is filled, its outlines, shadows and glow, all at once"));
+  }
   if (const PhTypeInfo *type = PhTypeRegistry::findType(typeName.toStdString());
       type && phHasFontSet(*type)) {
     menu->addSeparator();
