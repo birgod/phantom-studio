@@ -20,7 +20,7 @@ class PhPreviewServer;
 // What an import does about files of its names that are there already.
 enum class PhImportClash { KeepBoth, Replace };
 
-class PhAssetBrowserModel : public QAbstractListModel {
+class PH_EDITOR_API PhAssetBrowserModel : public QAbstractListModel {
   Q_OBJECT
   Q_PROPERTY(
       QString rootPath READ rootPath WRITE setRootPath NOTIFY rootPathChanged)
