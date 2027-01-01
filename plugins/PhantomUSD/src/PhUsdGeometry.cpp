@@ -25,13 +25,6 @@ using namespace pxr;
 
 namespace {
 
-// One corner of a face, by every way a value can lie on a mesh.
-struct Corner {
-  size_t face = 0;
-  size_t corner = 0; // among all the corners of all the faces
-  size_t point = 0;
-};
-
 // How many values a mesh of these measures wants, for each way they can lie.
 size_t countFor(const TfToken &lie, size_t faces, size_t corners,
                 size_t points) {
@@ -44,7 +37,7 @@ size_t countFor(const TfToken &lie, size_t faces, size_t corners,
   return 1;
 }
 
-size_t indexOf(const TfToken &lie, const Corner &at) {
+size_t indexOf(const TfToken &lie, const PhUsdCorner &at) {
   if (lie == UsdGeomTokens->uniform)
     return at.face;
   if (lie == UsdGeomTokens->faceVarying)
@@ -60,7 +53,7 @@ template <typename Value> struct Laid {
   VtArray<Value> values;
   TfToken lie;
 
-  const Value *at(const Corner &corner) const {
+  const Value *at(const PhUsdCorner &corner) const {
     const size_t index = indexOf(lie, corner);
     return index < values.size() ? &values[index] : nullptr;
   }
@@ -136,20 +129,20 @@ void triangulate(const std::vector<GfVec3f> &corners, const GfVec3f &normal,
 }
 
 // Vertices, each kept once: an open table of places in the list, never more
-// than half full. With `points`, once for each point it is at.
+// than half full. With `who`, once for each it is said to be of.
 class Welder {
 public:
-  Welder(Ph3dDecodeMesh &mesh, bool hasSecond, std::vector<uint32_t> *points,
+  Welder(Ph3dDecodeMesh &mesh, bool hasSecond, std::vector<uint64_t> *who,
          size_t most)
       : _vertices(mesh.vertices),
-        _second(hasSecond ? &mesh.secondTexCoords : nullptr), _points(points),
+        _second(hasSecond ? &mesh.secondTexCoords : nullptr), _who(who),
         _table(std::bit_ceil(most * 2 + 1), kFree) {}
 
   // `second` is left out where the mesh has none.
   uint32_t add(const Ph3dDecodeVertex &vertex, const PhVector2f &second,
-               uint32_t point) {
+               uint64_t who) {
     const Words words = wordsOf(vertex, second);
-    uint64_t hash = 0xcbf29ce484222325ull ^ (_points ? point : 0u);
+    uint64_t hash = 0xcbf29ce484222325ull ^ (_who ? who : 0u);
     for (const uint32_t word : words)
       hash = (std::rotl(hash, 23) ^ word) * 0x9e3779b97f4a7c15ull;
     const size_t mask = _table.size() - 1;
@@ -159,11 +152,11 @@ public:
         _vertices.push_back(vertex);
         if (_second)
           _second->push_back(second);
-        if (_points)
-          _points->push_back(point);
+        if (_who)
+          _who->push_back(who);
         return _table[at];
       }
-      if ((!_points || (*_points)[_table[at]] == point) &&
+      if ((!_who || (*_who)[_table[at]] == who) &&
           wordsOf(_vertices[_table[at]],
                   _second ? (*_second)[_table[at]] : second) == words)
         return _table[at];
@@ -185,7 +178,7 @@ private:
 
   std::vector<Ph3dDecodeVertex> &_vertices;
   std::vector<PhVector2f> *_second;
-  std::vector<uint32_t> *_points;
+  std::vector<uint64_t> *_who;
   std::vector<uint32_t> _table;
 };
 
@@ -325,7 +318,28 @@ Ph3dDecodeMesh PhUsdGeometry::part(const PhUsdLayout &layout,
       points->assign(made.vertices.size(), 0);
     return made;
   }
+  std::vector<PhUsdCorner> corners;
+  Ph3dDecodeMesh made = make(layout, faces, {}, points ? &corners : nullptr);
+  if (points) {
+    points->clear();
+    points->reserve(corners.size());
+    for (const PhUsdCorner &corner : corners)
+      points->push_back(corner.point);
+  }
+  return made;
+}
 
+Ph3dDecodeMesh
+PhUsdGeometry::movingPart(const PhUsdLayout &layout, const VtIntArray *faces,
+                          std::span<const PhUsdGeometry> looks,
+                          std::vector<PhUsdCorner> &corners) const {
+  return make(layout, faces, looks, &corners);
+}
+
+Ph3dDecodeMesh PhUsdGeometry::make(const PhUsdLayout &layout,
+                                   const VtIntArray *faces,
+                                   std::span<const PhUsdGeometry> looks,
+                                   std::vector<PhUsdCorner> *taken) const {
   const UsdGeomPrimvarsAPI primvars(_prim);
   const auto uvs = valuesOf<GfVec2f>(uvOf(_prim, layout.uv.set), _time);
   Laid<GfVec2f> secondUvs;
@@ -349,7 +363,9 @@ Ph3dDecodeMesh PhUsdGeometry::part(const PhUsdLayout &layout,
                   : 0;
   else
     most = _indices.size();
-  Welder welder(made, layout.secondUv.has_value(), points, most);
+  std::vector<uint64_t> who;
+  Welder welder(made, layout.secondUv.has_value(), taken ? &who : nullptr,
+                most);
   std::vector<GfVec3f> corners;
   std::vector<std::array<int, 3>> triangles;
   const auto addFace = [&](size_t face) {
@@ -368,10 +384,10 @@ Ph3dDecodeMesh PhUsdGeometry::part(const PhUsdLayout &layout,
     triangulate(corners, flat, triangles);
     for (const auto &triangle : triangles)
       for (const int i : triangle) {
-        Corner at;
-        at.face = face;
-        at.corner = cornerAt(i);
-        at.point = static_cast<size_t>(_indices[at.corner]);
+        PhUsdCorner at;
+        at.face = static_cast<uint32_t>(face);
+        at.corner = static_cast<uint32_t>(cornerAt(i));
+        at.point = static_cast<uint32_t>(_indices[at.corner]);
         Ph3dDecodeVertex v;
         const GfVec3f &p = _points[at.point];
         v.position = PhVector3f(p[0], p[1], p[2]);
@@ -391,8 +407,17 @@ Ph3dDecodeMesh PhUsdGeometry::part(const PhUsdLayout &layout,
         PhVector2f second(0.0f, 0.0f);
         if (const GfVec2f *uv = secondUvs.at(at))
           second = movedBy(layout.secondUv->transform, (*uv)[0], (*uv)[1]);
-        made.indices.push_back(
-            welder.add(v, second, static_cast<uint32_t>(at.point)));
+        uint64_t whose = at.point;
+        for (const PhUsdGeometry &look : looks) {
+          const GfVec3f way = look.normalAt(at);
+          for (int axis = 0; axis < 3; ++axis)
+            whose = (std::rotl(whose, 23) ^
+                     std::bit_cast<uint32_t>(way[axis] + 0.0f)) *
+                    0x9e3779b97f4a7c15ull;
+        }
+        made.indices.push_back(welder.add(v, second, whose));
+        if (taken && taken->size() < made.vertices.size())
+          taken->push_back(at);
       }
   };
   if (!faces) {
@@ -404,6 +429,74 @@ Ph3dDecodeMesh PhUsdGeometry::part(const PhUsdLayout &layout,
         addFace(static_cast<size_t>(face));
   }
   return made;
+}
+
+bool PhUsdGeometry::isCreased() const {
+  return !_shape &&
+         (_normals.empty() || _normalsLie == UsdGeomTokens->uniform ||
+          _normalsLie == UsdGeomTokens->faceVarying);
+}
+
+GfVec3f PhUsdGeometry::normalAt(const PhUsdCorner &at) const {
+  const size_t index = indexOf(_normalsLie, at);
+  if (index < _normals.size() && _normals[index].GetLength() > 1e-20f)
+    return _normals[index].GetNormalized();
+  return normalized(faceNormal(at.face), GfVec3f(0, 1, 0));
+}
+
+bool PhUsdGeometry::placesOf(const std::vector<PhUsdCorner> &corners,
+                             std::vector<PhVector3f> &positions,
+                             std::vector<PhVector3f> &normals) const {
+  positions.reserve(corners.size());
+  normals.reserve(corners.size());
+  for (const PhUsdCorner &at : corners) {
+    if (at.face >= _counts.size() || at.point >= _points.size())
+      return false;
+    const GfVec3f &p = _points[at.point];
+    positions.emplace_back(p[0], p[1], p[2]);
+    const GfVec3f n = normalAt(at);
+    normals.emplace_back(n[0], n[1], n[2]);
+  }
+  return true;
+}
+
+PhUsdGeometry::Attributes
+PhUsdGeometry::attributesOf(const UsdPrim &prim, const PhUsdLayout &layout) {
+  Attributes all;
+  const auto add = [](std::vector<UsdAttribute> &to,
+                      const UsdAttribute &attribute) {
+    if (attribute && attribute.HasAuthoredValue())
+      to.push_back(attribute);
+  };
+  const auto addPrimvar = [&](std::vector<UsdAttribute> &to,
+                              const UsdGeomPrimvar &primvar) {
+    if (!primvar)
+      return;
+    add(to, primvar.GetAttr());
+    add(to, primvar.GetIndicesAttr());
+  };
+  const UsdGeomPrimvarsAPI primvars(prim);
+  if (const UsdGeomMesh mesh(prim); mesh) {
+    add(all.places, mesh.GetPointsAttr());
+    add(all.places, mesh.GetNormalsAttr());
+    addPrimvar(all.places, primvars.GetPrimvar(UsdGeomTokens->normals));
+    add(all.others, mesh.GetFaceVertexCountsAttr());
+    add(all.others, mesh.GetFaceVertexIndicesAttr());
+    add(all.others, mesh.GetHoleIndicesAttr());
+    add(all.others, mesh.GetOrientationAttr());
+    addPrimvar(all.others, uvOf(prim, layout.uv.set));
+    if (layout.secondUv)
+      addPrimvar(all.others, uvOf(prim, layout.secondUv->set));
+  } else {
+    for (const TfToken &measure :
+         {UsdGeomTokens->size, UsdGeomTokens->radius, UsdGeomTokens->height,
+          UsdGeomTokens->width, UsdGeomTokens->length, UsdGeomTokens->axis})
+      add(all.places, prim.GetAttribute(measure));
+  }
+  for (const TfToken &set : {layout.colorSet, layout.opacitySet})
+    if (!set.IsEmpty())
+      addPrimvar(all.others, primvars.FindPrimvarWithInheritance(set));
+  return all;
 }
 
 bool PhUsdGeometry::readShape() {

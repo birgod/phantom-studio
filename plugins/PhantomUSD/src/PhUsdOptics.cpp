@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <set>
+#include <string>
+#include <vector>
 
 #include <pxr/base/gf/camera.h>
 #include <pxr/usd/usdGeom/camera.h>
@@ -174,14 +177,25 @@ std::optional<Ph3dDecodeLight> phUsdLight(const UsdPrim &prim, UsdTimeCode time,
   return light;
 }
 
+std::vector<double> phUsdLensSamples(const UsdPrim &prim) {
+  const UsdGeomCamera camera(prim);
+  std::set<double> all;
+  for (const UsdAttribute &attribute :
+       {camera.GetFocalLengthAttr(), camera.GetVerticalApertureAttr()}) {
+    std::vector<double> times;
+    attribute.GetTimeSamples(&times);
+    all.insert(times.begin(), times.end());
+  }
+  return {all.begin(), all.end()};
+}
+
 bool phUsdOpticsMove(const UsdPrim &prim) {
   return std::ranges::any_of(
       prim.GetAuthoredAttributes(), [](const UsdAttribute &attribute) {
         const std::string &name = attribute.GetName().GetString();
         return (name.starts_with("inputs:") ||
-                attribute.GetName() == UsdGeomTokens->focalLength ||
                 attribute.GetName() == UsdGeomTokens->clippingRange ||
-                name.find("Aperture") != std::string::npos) &&
+                name.ends_with("ApertureOffset")) &&
                attribute.ValueMightBeTimeVarying();
       });
 }

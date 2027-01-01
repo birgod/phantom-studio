@@ -10,6 +10,7 @@
 
 bool PhUsdPlugin::initialize() {
   phUsdPinModule();
+  phUsdKeepFilesFree();
   phUsdStartLogging();
   if (!phUsdHasSchemas()) {
     PH_LOG_ERROR("PhUsdPlugin: OpenUSD's schemas are not in the folder 'usd' "

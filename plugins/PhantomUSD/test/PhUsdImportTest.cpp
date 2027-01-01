@@ -7,8 +7,10 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3dArchive.hpp>
 #include "PhUsdAssetImporter.hpp"
+#include "PhUsdCodec.hpp"
 #include "PhUsdTestFiles.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -17,6 +19,8 @@
 
 #include <gtest/gtest.h>
 #include <pxr/usd/sdf/zipFile.h>
+#include <pxr/usd/usd/attribute.h>
+#include <pxr/usd/usd/stage.h>
 
 // A stage of several files coming into a project.
 
@@ -169,6 +173,100 @@ TEST_F(PhUsdImport, BringsInEveryTileOfATexture) {
   for (const std::string &name : package)
     tiles += name.ends_with(".png");
   EXPECT_EQ(tiles, 2);
+}
+
+// A file for each frame of what moves by itself, named one by one or by a
+// pattern.
+TEST_F(PhUsdImport, BringsInEveryClip) {
+  for (const int frame : {1, 2, 3}) {
+    const std::string number = std::to_string(frame);
+    _files.usda("work/bar.00" + number + ".usda",
+                "over \"Bar\"\n{\n    point3f[] points.timeSamples = { " +
+                    number + ": [(0, 0, 0), (1, 0, 0), (0, " + number +
+                    ", 0)] }\n}\n");
+  }
+  for (const std::string name : {"named", "pattern"}) {
+    const std::string source = _files.usda("work/" + name + ".usda",
+                                           R"((
+    endTimeCode = 3
+    startTimeCode = 1
+)
+def Mesh "Bar" (
+    clips = {
+        dictionary default = {
+            string primPath = "/Bar"
+)" +
+                                               std::string(name == "named" ? R"(
+            asset[] assetPaths = [@./bar.001.usda@, @./bar.002.usda@, @./bar.003.usda@]
+            double2[] active = [(1, 0), (2, 1), (3, 2)]
+            double2[] times = [(1, 1), (3, 3)]
+)"
+                                                                           : R"(
+            string templateAssetPath = "./bar.###.usda"
+            double templateStartTime = 1
+            double templateEndTime = 3
+            double templateStride = 1
+)") + R"(
+        }
+    }
+)
+{
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points
+}
+)");
+    ASSERT_TRUE(_server.importAsset(source, _assets.string()).succeeded);
+  }
+  fs::remove_all(_files.root() / "work");
+  for (const std::string name : {"named", "pattern"}) {
+    const PhUsdCodec codec;
+    const std::string file = (_assets / (name + ".usdz")).string();
+    Ph3dDecodeResult result;
+    ASSERT_TRUE(codec.decode(file, result));
+    ASSERT_EQ(result.primitives.size(), 1u) << name;
+    EXPECT_EQ(result.primitives[0].moves.size(), 3u) << name;
+    Ph3dDecodeMoment last;
+    std::string error;
+    ASSERT_TRUE(codec.decodeMoment(file, {}, "Bar", 2, last, error)) << error;
+    float highest = 0.0f;
+    for (const PhVector3f &point : last.positions)
+      highest = std::max(highest, point.y());
+    // In centimetres, as the file does not say.
+    EXPECT_NEAR(highest, 0.03f, 1e-6f) << name;
+  }
+}
+
+// The file that was there is another's to read for as long as they like.
+TEST_F(PhUsdImport, LeavesWhatItReplacesToWhoReadsIt) {
+  const auto text = [](int points) {
+    std::string all;
+    for (int i = 0; i < points; ++i)
+      all += (i ? ", (" : "(") + std::to_string(i) + ".5, 0, 0)";
+    return "def Mesh \"Bar\"\n{\n    point3f[] points = [" + all +
+           "]\n    int[] faceVertexCounts = [3]\n"
+           "    int[] faceVertexIndices = [0, 1, 2]\n}\n";
+  };
+  const auto write = [&](int points) {
+    const std::string usda = _files.usda("work/text.usda", text(points));
+    const fs::path crate = _files.root() / "work" / "bar.usdc";
+    EXPECT_TRUE(pxr::UsdStage::Open(usda)->Export(crate.string()));
+    return crate.string();
+  };
+  ASSERT_TRUE(_server.importAsset(write(50000), _assets.string()).succeeded);
+  const auto before =
+      pxr::UsdStage::Open((_assets / "bar.usdz").generic_string());
+  ASSERT_TRUE(before);
+  ASSERT_TRUE(_server.importAsset(write(3), _assets.string()).succeeded);
+#ifndef _WIN32
+  pxr::VtVec3fArray points;
+  before->GetAttributeAtPath(pxr::SdfPath("/Bar.points")).Get(&points);
+  ASSERT_EQ(points.size(), 50000u);
+  EXPECT_EQ(points[49999][0], 49999.5f);
+#endif
+  for (const auto &entry : fs::directory_iterator(_assets))
+    EXPECT_FALSE(entry.path().string().ends_with(".replaced"));
+  EXPECT_LT(fs::file_size(_assets / "bar.usdz"), 10000u);
 }
 
 // A package has every version, not the one the file is in, and which is taken

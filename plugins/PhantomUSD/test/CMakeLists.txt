@@ -11,6 +11,7 @@ add_library(PhantomUSDTestSources OBJECT
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdMaterialX.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdMaterialXWriter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdMaterials.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdMotion.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdNames.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdOptics.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdPackage.cpp
@@ -42,6 +43,7 @@ add_executable(PhantomUSDTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhUsdImportTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhUsdMaterialXTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhUsdMotionTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhUsdMovingTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhUsdPhysicsTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhUsdReadTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhUsdScatterTest.cpp

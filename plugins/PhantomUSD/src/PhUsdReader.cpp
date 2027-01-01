@@ -6,6 +6,7 @@
 #include "PhUsdFrame.hpp"
 #include "PhUsdGeometry.hpp"
 #include "PhUsdMaterials.hpp"
+#include "PhUsdMotion.hpp"
 #include "PhUsdOptics.hpp"
 #include "PhUsdPhysics.hpp"
 #include "PhUsdScatter.hpp"
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <optional>
@@ -64,7 +66,7 @@ public:
                    ? UsdGeomGetStageUpAxis(_stage) == UsdGeomTokens->z
                    : options.zUp,
                metresOf(_stage, options)),
-        _skeletons(_filepath, _time, _frame, out) {}
+        _skeletons(_filepath, _time, _frame, out), _animation(_stage) {}
 
   void read() {
     for (const UsdPrim &prim : _stage->GetPseudoRoot().GetFilteredChildren(
@@ -94,6 +96,19 @@ public:
     if (!unread.empty())
       PH_LOG_WARN("PhUsdReader: '{}' has what is not read: {}", _filepath,
                   unread);
+  }
+
+  // What moves by itself, once all is read; null when nothing does.
+  std::shared_ptr<const PhUsdMotion>
+  motion(PhUsdMotion::File root, std::filesystem::file_time_type opened) {
+    if (_moving.empty())
+      return nullptr;
+    std::map<std::string, PhUsdMovingPart> parts;
+    for (Moving &moving : _moving)
+      parts.emplace(_out.primitives[moving.primitive].key,
+                    std::move(moving.part));
+    return std::make_shared<const PhUsdMotion>(_stage, _frame, std::move(parts),
+                                               std::move(root), opened);
   }
 
 private:
@@ -415,6 +430,7 @@ private:
     if (const auto node = _nodes.find(prim.GetPath()); node != _nodes.end())
       if (const std::vector<int> &drawn = _out.nodes[node->second].primitives;
           drawn.size() == 1 && _out.nodes[node->second].copies < 0 &&
+          !_out.primitives[drawn[0]].mesh.vertices.empty() &&
           UsdShadeMaterialBindingAPI(prim).GetMaterialBindSubsets().empty())
         return drawn[0];
     const auto [at, fresh] = _whole.emplace(
@@ -497,11 +513,30 @@ private:
         ++_unread[prim.GetTypeName().GetString() + " that changes"];
       return true;
     };
-    if (prim.IsA<UsdGeomCamera>())
-      return add(_out.cameras, phUsdCamera(prim, _time, _frame),
-                 &Ph3dDecodeNode::camera);
+    if (prim.IsA<UsdGeomCamera>()) {
+      if (!add(_out.cameras, phUsdCamera(prim, _time, _frame),
+               &Ph3dDecodeNode::camera))
+        return false;
+      zoom(prim, index);
+      return true;
+    }
     return add(_out.lights, phUsdLight(prim, _time, _frame),
                &Ph3dDecodeNode::light);
+  }
+
+  void zoom(const UsdPrim &prim, int node) {
+    const std::vector<double> times =
+        _animation.timesFor(phUsdLensSamples(prim), true);
+    std::vector<float> views;
+    for (const double time : times) {
+      const auto camera = phUsdCamera(prim, time, _frame);
+      if (!camera)
+        return;
+      views.push_back(camera->fieldOfView);
+    }
+    if (!views.empty())
+      _animation.clip.add(node, Ph3dDecodeChannel::Property::FieldOfView, times,
+                          std::move(views));
   }
 
   // Has every mesh that is bent follow its skeleton, once all are there.
@@ -527,13 +562,12 @@ private:
   }
 
   void animate() {
-    PhUsdAnimation animation(_stage);
     for (const Placed &placed : _placed) {
       std::vector<double> samples;
       placed.query.GetTimeSamples(&samples);
       // A turn said as angles does not go straight between its keys.
       const std::vector<double> times =
-          animation.timesFor(std::move(samples), true);
+          _animation.timesFor(std::move(samples), true);
       std::vector<Ph3dPose> poses;
       Ph3dPose pose;
       for (const double time : times) {
@@ -542,7 +576,7 @@ private:
         ph3dPose(localOf(matrix, placed.looks, placed.parentLooks), pose);
         poses.push_back(pose);
       }
-      animation.clip.addPoses(placed.node, times, poses);
+      _animation.clip.addPoses(placed.node, times, poses);
     }
     for (const auto &[path, skeleton] : _skeletons.all()) {
       if (!skeleton.query || !skeleton.query.GetAnimQuery())
@@ -550,7 +584,7 @@ private:
       std::vector<double> samples;
       skeleton.query.GetAnimQuery().GetJointTransformTimeSamples(&samples);
       const std::vector<double> times =
-          animation.timesFor(std::move(samples), false);
+          _animation.timesFor(std::move(samples), false);
       std::vector<std::vector<Ph3dPose>> joints(
           static_cast<size_t>(skeleton.count));
       for (const double time : times) {
@@ -563,8 +597,8 @@ private:
         }
       }
       for (size_t i = 0; i < joints.size(); ++i)
-        animation.clip.addPoses(skeleton.first + static_cast<int>(i), times,
-                                joints[i]);
+        _animation.clip.addPoses(skeleton.first + static_cast<int>(i), times,
+                                 joints[i]);
     }
     for (const Bent &bent : _bent) {
       const UsdSkelAnimQuery moves = _skeletons.animationOf(bent.bending);
@@ -573,18 +607,24 @@ private:
       std::vector<double> samples;
       moves.GetBlendShapeWeightTimeSamples(&samples);
       const std::vector<double> times =
-          animation.timesFor(std::move(samples), false);
+          _animation.timesFor(std::move(samples), false);
       std::vector<float> weights;
       for (const double time : times) {
         std::vector<float> at = _skeletons.weights(bent.bending, time);
         at.resize(bent.bending.shapes.size(), 0.0f);
         weights.insert(weights.end(), at.begin(), at.end());
       }
-      animation.clip.add(bent.node, Ph3dDecodeChannel::Property::Weights, times,
-                         std::move(weights));
+      _animation.clip.add(bent.node, Ph3dDecodeChannel::Property::Weights,
+                          times, std::move(weights));
     }
-    animation.finish(PhFilePath::toUtf8(PhFilePath::fromUtf8(_filepath).stem()),
-                     _out);
+    for (const Moving &moving : _moving)
+      _animation.startBy(moving.part.times().front());
+    for (const Moving &moving : _moving)
+      for (const double time : moving.part.times())
+        _out.primitives[moving.primitive].moves.push_back(
+            _animation.secondsAt(time));
+    _animation.finish(
+        PhFilePath::toUtf8(PhFilePath::fromUtf8(_filepath).stem()), _out);
   }
 
   // The primitives that draw a prim, one for each of its materials. Not one
@@ -611,13 +651,18 @@ private:
             bends && _skeletons.mayBend(prim) ? read() : nullptr)
       bending = _skeletons.bendingOf(prim, whole->pointCount());
 
+    const bool moves = bends && !bending;
+    if (bending && UsdGeomMesh(prim).GetPointsAttr().ValueMightBeTimeVarying())
+      ++_unread["bent Mesh whose points move by themselves"];
+
     const std::vector<UsdGeomSubset> subsets =
         UsdShadeMaterialBindingAPI(prim).GetMaterialBindSubsets();
     std::vector<bool> taken;
     for (const UsdGeomSubset &subset : subsets) {
       VtIntArray faces;
       subset.GetIndicesAttr().Get(&faces, _time);
-      if (faces.empty())
+      if (faces.empty() &&
+          !(moves && PhUsdMovingPart::comesAndGoes(prim, subset.GetPrim())))
         continue;
       for (const int face : faces)
         if (face >= 0) {
@@ -625,31 +670,32 @@ private:
             taken.resize(static_cast<size_t>(face) + 1, false);
           taken[face] = true;
         }
-      add(prim, subset.GetPrim(), &faces, read, bending, primitives);
+      add(prim, subset.GetPrim(), &faces, read, bending, moves, primitives);
     }
     // Whatever no subset took is the mesh's own.
     if (taken.empty()) {
-      add(prim, prim, nullptr, read, bending, primitives);
-    } else if (const PhUsdGeometry *whole = read()) {
+      add(prim, prim, nullptr, read, bending, moves, primitives);
+    } else {
       VtIntArray rest;
-      for (size_t face = 0; face < whole->faceCount(); ++face)
-        if (face >= taken.size() || !taken[face])
-          rest.push_back(static_cast<int>(face));
-      if (!rest.empty())
-        add(prim, prim, &rest, read, bending, primitives);
+      if (const PhUsdGeometry *whole = read())
+        for (size_t face = 0; face < whole->faceCount(); ++face)
+          if (face >= taken.size() || !taken[face])
+            rest.push_back(static_cast<int>(face));
+      if (!rest.empty() || (moves && PhUsdMovingPart::comesAndGoes(prim, prim)))
+        add(prim, prim, &rest, read, bending, moves, primitives);
     }
-    if (UsdGeomMesh(prim).GetPointsAttr().ValueMightBeTimeVarying())
-      ++_unread["Mesh whose points move"];
     if (bending && !primitives.empty())
       _bent.push_back({index, prim, std::move(*bending)});
     _out.nodes[index].primitives = std::move(primitives);
   }
 
-  // One primitive: `part` is the prim itself or one of its subsets.
+  // One primitive: `part` is the prim itself or one of its subsets, and
+  // `faces` what it has of them in the first frame. Not one that `moves` stays
+  // as it is there.
   template <typename Read>
   void add(const UsdPrim &prim, const UsdPrim &part, const VtIntArray *faces,
            const Read &read, const std::optional<PhUsdBending> &bending,
-           std::vector<int> &primitives) {
+           bool moves, std::vector<int> &primitives) {
     const UsdShadeMaterial material =
         UsdShadeMaterialBindingAPI(part).ComputeBoundMaterial(&_bindings,
                                                               &_collections);
@@ -678,17 +724,14 @@ private:
               .GetString();
     const auto same = std::tuple(inPrototype(part), surface.material,
                                  std::move(color), std::move(follows));
-    if (const auto found = _drawn.find(same); found != _drawn.end()) {
+    if (const auto found = _drawn.find(same);
+        found != _drawn.end() && !(moves && _stopped.contains(found->second))) {
       if (found->second >= 0)
-        primitives.push_back(found->second);
+        primitives.push_back(moves ? found->second : stillOf(found->second));
       return;
     }
     int &index = _drawn[same];
     index = -1;
-    const PhUsdGeometry *geometry = read();
-    if (!geometry)
-      return;
-
     PhUsdLayout layout;
     layout.uv = surface.uv;
     layout.secondUv = surface.secondUv;
@@ -696,13 +739,38 @@ private:
     if (!material)
       layout.opacitySet = UsdGeomTokens->primvarsDisplayOpacity;
     Ph3dDecodePrimitive primitive;
-    std::vector<uint32_t> points;
-    primitive.mesh = geometry->part(layout, faces, bending ? &points : nullptr);
-    if (primitive.mesh.vertices.empty())
-      return;
-    if (bending)
-      bending->bend(primitive.mesh, points);
     primitive.key = phUsdKey(part.GetPath());
+    bool isStopped = false;
+    std::optional<PhUsdMovingPart> moving;
+    if (!bending) {
+      moving.emplace(prim, part, layout);
+      std::vector<double> times = _animation.timesFor(moving->samples(), false);
+      isStopped = !moves && times.size() > 1;
+      if (!moves || times.size() < 2) {
+        moving.reset();
+      } else if (std::string error;
+                 !moving->begin(std::move(times), primitive.mesh, error)) {
+        PH_LOG_WARN("PhUsdReader: '{}' in '{}' cannot be drawn: {}",
+                    prim.GetPath().GetString(), _filepath, error);
+        return;
+      }
+    }
+    if (!moving) {
+      const PhUsdGeometry *geometry = read();
+      if (!geometry)
+        return;
+      std::vector<uint32_t> points;
+      primitive.mesh =
+          geometry->part(layout, faces, bending ? &points : nullptr);
+      if (primitive.mesh.vertices.empty())
+        return;
+      if (bending)
+        bending->bend(primitive.mesh, points);
+    }
+    if (isStopped) {
+      ++_unread["Mesh of a PointInstancer whose points move"];
+      primitive.key += kStill;
+    }
     primitive.mesh.name = prim.GetName().GetString();
     if (part != prim)
       primitive.mesh.name += " " + part.GetName().GetString();
@@ -730,6 +798,28 @@ private:
     index = static_cast<int>(_out.primitives.size());
     _out.primitives.push_back(std::move(primitive));
     primitives.push_back(index);
+    if (moving) {
+      _moving.push_back({index, std::move(*moving)});
+      _goes.insert(index);
+    }
+    if (isStopped)
+      _stopped.insert(index);
+  }
+
+  // The primitive for where nothing moves by itself: another, as it is in the
+  // first frame, of one that does.
+  int stillOf(int primitive) {
+    if (!_goes.contains(primitive))
+      return primitive;
+    const auto [at, fresh] =
+        _still.emplace(primitive, static_cast<int>(_out.primitives.size()));
+    if (fresh) {
+      ++_unread["Mesh of a PointInstancer whose points move"];
+      Ph3dDecodePrimitive still = _out.primitives[primitive];
+      still.key += kStill;
+      _out.primitives.push_back(std::move(still));
+    }
+    return at->second;
   }
 
   UsdStageRefPtr _stage;
@@ -758,6 +848,18 @@ private:
     PhUsdBending bending;
   };
   std::vector<Bent> _bent;
+
+  static constexpr const char *kStill = ".still";
+  struct Moving {
+    int primitive = -1;
+    PhUsdMovingPart part;
+  };
+  std::vector<Moving> _moving;
+  std::set<int> _goes; // their primitives
+  // Those that would move, were they not put about.
+  std::set<int> _stopped;
+  std::map<int, int> _still; // by the one that moves
+  PhUsdAnimation _animation;
   UsdShadeMaterialBindingAPI::BindingsCache _bindings;
   UsdShadeMaterialBindingAPI::CollectionQueryCache _collections;
   std::map<std::tuple<SdfPath, int, std::string, std::string>, int> _drawn;
@@ -773,14 +875,20 @@ private:
 } // namespace
 
 bool phUsdRead(const std::string &filepath, const PhUsdReadOptions &options,
-               Ph3dDecodeResult &out) {
+               Ph3dDecodeResult &out,
+               std::shared_ptr<const PhUsdMotion> *motion) {
   const std::string path = PhFilePath::resolveString(filepath);
+  const auto opened = std::filesystem::file_time_type::clock::now();
+  PhUsdMotion::File root = PhUsdMotion::fileAt(PhFilePath::fromUtf8(path));
   const UsdStageRefPtr stage = UsdStage::Open(path);
   if (!stage) {
     PH_LOG_ERROR("PhUsdReader: cannot open '{}'", filepath);
     return false;
   }
   out.variantSets = phUsdTakeVariants(stage, options.variants);
-  Reader(stage, path, options, out).read();
+  Reader reader(stage, path, options, out);
+  reader.read();
+  if (motion)
+    *motion = reader.motion(std::move(root), opened);
   return true;
 }

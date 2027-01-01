@@ -11,6 +11,7 @@
 #include <set>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <pxr/usd/ar/packageUtils.h>
@@ -36,6 +37,36 @@ bool isPacked(const PhImportContext &context) {
   std::error_code error;
   return !fs::equivalent(source.parent_path(),
                          PhFilePath::resolve(context.targetDir), error);
+}
+
+// Brings in the file, with one that it takes the place of left whole for who is
+// reading it: a stage stays open while something in it moves, its file mapped,
+// and to cut that short ends the process.
+PhImportResult importFile(const PhImportContext &context) {
+  PhFileAssetImporter files;
+#ifdef _WIN32
+  return files.import(context); // none is mapped (phUsdKeepFilesFree)
+#else
+  std::vector<std::pair<fs::path, fs::path>> aside;
+  std::error_code error;
+  for (const std::string &path : files.wouldReplace(context)) {
+    const fs::path from = PhFilePath::resolve(path);
+    if (!from.extension().string().starts_with(".usd"))
+      continue;
+    const fs::path to =
+        from.parent_path() / ("." + from.filename().string() + ".replaced");
+    fs::rename(from, to, error);
+    if (!error)
+      aside.emplace_back(to, from);
+  }
+  PhImportResult result = files.import(context);
+  for (const auto &[to, from] : aside)
+    if (result.assets.empty())
+      fs::rename(to, from, error);
+    else
+      fs::remove(to, error);
+  return result;
+#endif
 }
 
 // The import of the package that the source becomes.
@@ -94,9 +125,8 @@ PhUsdAssetImporter::wouldReplace(const PhImportContext &context) const {
 }
 
 PhImportResult PhUsdAssetImporter::import(const PhImportContext &context) {
-  PhFileAssetImporter files;
   if (!isPacked(context))
-    return files.import(context);
+    return importFile(context);
 
   const std::string source = PhFilePath::resolveString(context.sourcePath);
   if (!PhFile::isFile(source))
@@ -110,7 +140,7 @@ PhImportResult PhUsdAssetImporter::import(const PhImportContext &context) {
   if (!error && gather(source, parts) &&
       phUsdPack(parts, PhFilePath::fromUtf8(source).filename(),
                 packed.sourcePath))
-    result = files.import(packed);
+    result = importFile(packed);
   else
     PH_LOG_ERROR("PhUsdAssetImporter: cannot pack '{}' with what it names",
                  source);

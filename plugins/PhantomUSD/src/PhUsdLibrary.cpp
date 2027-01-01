@@ -4,6 +4,7 @@
 
 #include <string>
 
+#include <pxr/base/arch/env.h>
 #include <pxr/base/plug/plugin.h>
 #include <pxr/base/plug/registry.h>
 #include <pxr/base/tf/diagnosticMgr.h>
@@ -63,6 +64,8 @@ void phUsdStartLogging() {
 void phUsdStopLogging() {
   pxr::TfDiagnosticMgr::GetInstance().RemoveDelegate(&usdLog());
 }
+
+void phUsdKeepFilesFree() { pxr::ArchSetEnv("USDC_USE_PREAD", "1", false); }
 
 void phUsdPinModule() {
   static const bool pinned = [] {

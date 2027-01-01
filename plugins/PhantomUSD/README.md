@@ -27,7 +27,8 @@ is already in the project's folder: it finds the others from there.
   joints it leans on most.
 - Blend shapes, as morph targets. The shapes in between are passed over.
 - What moves, as one clip that starts with the stage's first frame: transforms, `SkelAnimation`
-  and the weights of blend shapes.
+  and the weights of blend shapes, and how wide a camera sees.
+- Meshes that move by themselves, as a simulation or a creature is written out: see below.
 - Cameras with perspective: their field of view, shape, shift and planes.
 - `DistantLight`, `SphereLight`, `CylinderLight`, `RectLight` and `DiskLight`, as the directional,
   point, rectangle or disk light that falls as bright from afar, with their colour temperature and
@@ -36,14 +37,29 @@ is already in the project's folder: it finds the others from there.
 - Rigid bodies, colliders and joints (UsdPhysics); see below.
 
 What is there and not read is named in the log. Not yet: curves and points, and `.mtlx` files, which
-USD needs MaterialX itself for. How much light goes through or into a material is one number here, not
-a texture, and how thick a solid one is no OpenPBR or Standard Surface says: it is as thick as a new
-material is. A `PointInstancer` stands as in the first frame, and nothing in it bends or moves. Points that
-move by themselves (a simulation written out), visibility, lenses and lights that change stay as
-they are in the first frame, and `DomeLight` and cameras without perspective are left out. A
-subdivision surface is drawn as its cage, shaded smooth. Of a UDIM texture only the first tile is
-read, and a sheared transform loses its shear (in a `PointInstancer`, that of instancers nested in
-unevenly sized ones).
+USD needs MaterialX itself for. How much light goes through or into a material is one number here,
+not a texture, and how thick a solid one is no OpenPBR or Standard Surface says: it is as thick as a
+new material is. A `PointInstancer` stands as in the first frame, and nothing in it bends or moves.
+Visibility, lights and the planes of a camera that change stay as they are in the first frame, and
+`DomeLight` and cameras without perspective are left out. A subdivision surface is drawn as its
+cage, shaded smooth. Of a UDIM texture only the first tile is read, and a sheared transform loses
+its shear (in a `PointInstancer`, that of instancers nested in unevenly sized ones).
+
+## Meshes that move by themselves
+
+A mesh whose points, faces, texture coordinates or colours have time samples comes with a Moving Mesh
+beside it, and so does a shape whose measures have them. Its moments are read from the file as it
+plays, ahead of the time, and the clip of the model moves it like all else.
+
+- Where the faces stay the same, also when the file says them again in every frame, it goes smoothly
+  from one moment to the next. Where they change, each is shown until the next.
+- It may begin with nothing and be gone at times.
+- Instances share what is read. Copies (`PointInstancer`) and a mesh that a skeleton or blend shapes
+  bend as well stay as in the first frame, and the log says so.
+- What it collides with is its shape in the first frame.
+- Value clips are read. Imported, the whole of it is packed into one file.
+- What writes over the file of a mesh that plays should put a new one in its place, as OpenUSD and an
+  import do, and not cut the old one short.
 
 ## Variants
 

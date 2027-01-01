@@ -43,7 +43,14 @@ std::vector<double> PhUsdAnimation::timesFor(std::vector<double> samples,
   return samples;
 }
 
+double PhUsdAnimation::start() const {
+  return _ranged ? _start : std::min(clip.start(), _first);
+}
+
+double PhUsdAnimation::secondsAt(double time) const {
+  return (time - start()) / _perSecond;
+}
+
 void PhUsdAnimation::finish(std::string name, Ph3dDecodeResult &out) {
-  clip.finish(std::move(name), _ranged ? _start : clip.start(), _perSecond,
-              out);
+  clip.finish(std::move(name), start(), _perSecond, out);
 }

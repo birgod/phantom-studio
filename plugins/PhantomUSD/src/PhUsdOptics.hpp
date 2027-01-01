@@ -4,6 +4,7 @@
 #include "PhUsdFrame.hpp"
 
 #include <optional>
+#include <vector>
 
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/timeCode.h>
@@ -22,5 +23,9 @@ std::optional<Ph3dDecodeLight> phUsdLight(const pxr::UsdPrim &prim,
                                           pxr::UsdTimeCode time,
                                           const PhUsdFrame &frame);
 
-// Whether what is read of a camera or a light here changes over time.
+// When the file says anything of how wide a camera sees, in the stage's time
+// codes; fewer than two when that stays.
+std::vector<double> phUsdLensSamples(const pxr::UsdPrim &prim);
+
+// Whether anything else that is read of a camera or a light here changes.
 bool phUsdOpticsMove(const pxr::UsdPrim &prim);
