@@ -207,6 +207,37 @@ def license_files(root: Path) -> tuple[Path, list[Path]]:
     )
 
 
+def shown_license(base: Path, files: list[Path], spdx: str) -> Path:
+    """The one of a package's licence files the dialog opens.
+
+    A file called a licence, when there is one, and the package's own: a folder
+    further down is of something it contains (thorvg's jerryscript/). Of several
+    side by side, the one named for the licence the package is credited under --
+    Eigen is MPL-2.0 and keeps COPYING.APACHE, for a part of it, beside
+    COPYING.MPL2."""
+    # "MPL" of MPL-2.0: file names spell the version their own way.
+    families = [word[0] for word in map(re.compile(r"[A-Za-z]+").match,
+                                        re.split(r"[\s()]+", spdx))
+                if word and word[0] not in ("OR", "AND", "WITH")]
+    # Offered under the GPL or another (hidapi), it is the other we take:
+    # nothing under the GPL is linked (CONTRIBUTING.md).
+    families.sort(key=lambda family: family in ("GPL", "AGPL"))
+
+    def rank(path: Path) -> tuple[bool, int, int]:
+        # As a word of its own, or before a version (GPLv2): the LGPL is not
+        # the GPL.
+        named = [bool(re.search(rf"(?<![a-z]){family}(?=v\d|[^a-z]|$)", path.name,
+                                re.IGNORECASE))
+                 for family in families]
+        return (
+            not LICENSE_NAME.match(path.name),
+            len(path.relative_to(base).parts),
+            named.index(True) if True in named else len(named),
+        )
+
+    return min(files, key=rank)
+
+
 def same_path(a: Path, b: Path) -> bool:
     return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
@@ -236,8 +267,7 @@ class Collector:
             target = destination / path.relative_to(base)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target)
-        # The one the dialog opens: a licence by name when there is one.
-        shown = next((p for p in files if LICENSE_NAME.match(p.name)), files[0])
+        shown = shown_license(base, files, spdx)
         self.entries.append(
             (
                 component,
