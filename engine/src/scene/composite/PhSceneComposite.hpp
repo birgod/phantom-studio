@@ -170,6 +170,8 @@ public:
   // moved or zoomed.
   void fitView(float coverage = 0.9f);
   bool isViewFitted() const;
+  // What the viewport just holds while it is; (0, 0) otherwise.
+  PhVector2f fittedSize() const;
 
   // Whether drags in this scene are pulled onto the lines worth landing on
   // (phCollectLayerSnapLines). Editor state like the view transform, not

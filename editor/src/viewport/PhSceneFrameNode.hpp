@@ -41,6 +41,10 @@ public:
   void sync(const std::shared_ptr<const PhSceneRenderFrame> &frame,
             const QRectF &rect,
             const std::shared_ptr<PhSharedFrameSurface> &surface);
+  // The pixels of the picture shown; empty before there is one.
+  QSize shownSize() const;
+  // Where it lies instead, and which part of it (in its pixels).
+  void place(const QRectF &rect, const QRectF &part);
 
 private:
   // The textures of a surface as the scene graph has them, made as they are

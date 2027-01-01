@@ -91,6 +91,7 @@ struct PhScene2d::Impl {
   PhVector2f viewCenter{0.0f, 0.0f};
   float viewScale = PhScene2d::kDefaultViewScale;
   std::optional<float> fitCoverage; // none once it is moved
+  PhVector2f fittedSize{0.0f, 0.0f};
 
   // Each pointer's: the node it is over, the node it pressed, where it was.
   struct Pointer {
@@ -294,6 +295,10 @@ void PhScene2d::setViewScale(float scale) {
 }
 bool PhScene2d::isViewFitted() const { return _impl->fitCoverage.has_value(); }
 
+PhVector2f PhScene2d::fittedSize() const {
+  return isViewFitted() ? _impl->fittedSize : PhVector2f(0.0f, 0.0f);
+}
+
 PhMatrix4f PhScene2d::editorViewProjection() const {
   const float halfWidth =
       static_cast<float>(_impl->viewportWidth) * 0.5f / _impl->viewScale;
@@ -349,6 +354,7 @@ void PhScene2d::fitView(float coverage) {
     return;
   }
   _impl->fitCoverage = coverage;
+  _impl->fittedSize = {all->width() / coverage, all->height() / coverage};
   if (all->width() <= 0.0f || all->height() <= 0.0f)
     return;
   _impl->viewCenter = all->center();

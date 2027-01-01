@@ -145,6 +145,8 @@ protected:
   void pickForContextMenu(const QPointF &at) override;
   void doRender() override;
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
+  // What a lens sees goes by the height: there is more only at the sides.
+  QSizeF roomToGrow() const override { return {1.3, 1.0}; }
   void doInvalidateSceneGraph() override;
 
 private:

@@ -1159,7 +1159,7 @@ QSGNode *PhScene3dView::doUpdatePaintNode(QSGNode *oldNode) {
     node = new PhSceneFrameNode(this);
     _node = node;
   }
-  node->sync(latestRuntimeFrame(), pictureRect(), sharedSurface());
+  showPicture(*node);
   return node;
 }
 
@@ -1209,7 +1209,9 @@ void PhScene3dView::updateRuntimeRenderRequest() {
   request.selectedObjectIds = _selectedObjectIds;
   request.editorView = true;
   request.shadingMode = _shadingMode;
-  request.quality = _quality;
+  request.quality = _quality == PhViewQuality::Auto && isHurried()
+                        ? PhViewQuality::Fast
+                        : _quality;
   setRuntimeRenderRequest(std::move(request));
   sharePointerView();
 }

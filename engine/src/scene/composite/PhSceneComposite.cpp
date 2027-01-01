@@ -44,6 +44,7 @@ struct PhSceneComposite::Impl {
   float viewOffsetX = 0.0f;
   float viewOffsetY = 0.0f;
   std::optional<float> fitCoverage; // none once it is moved
+  PhVector2f fittedSize{0.0f, 0.0f};
   int viewportWidth = 800;
   int viewportHeight = 600;
 
@@ -246,6 +247,7 @@ void PhSceneComposite::fitView(float coverage) {
   const float cy = bounds->center().y();
   const float zoom = std::min(vw / bw, vh / bh) * coverage;
   _impl->viewZoom = zoom;
+  _impl->fittedSize = {bw / coverage, bh / coverage};
   // Center the bounds: world point (cx,cy) maps to the viewport center.
   _impl->viewOffsetX = -zoom * cx;
   _impl->viewOffsetY = zoom * cy;
@@ -255,6 +257,9 @@ bool PhSceneComposite::isViewFitted() const {
   return _impl->fitCoverage.has_value();
 }
 
+PhVector2f PhSceneComposite::fittedSize() const {
+  return isViewFitted() ? _impl->fittedSize : PhVector2f(0.0f, 0.0f);
+}
 void PhSceneComposite::setViewZoom(float z) {
   _impl->viewZoom = z;
   _impl->fitCoverage.reset();

@@ -23,6 +23,7 @@
 #include <optional>
 #include <string>
 
+class PhSceneFrameNode;
 class QTimer;
 
 class PH_EDITOR_API PhSceneView : public QQuickItem {
@@ -240,6 +241,30 @@ protected:
   void askForScreenPixels(PhSceneRenderRequest &request) const;
   // ...and where in the view that picture lies pixel on pixel.
   QRectF pictureRect() const;
+  // Shows the runtime's latest picture through `node`. One of the view as big
+  // as it was before is never stretched: it lies where the next will have what
+  // is in it.
+  void showPicture(PhSceneFrameNode &node);
+  // Where one of `pixels` lies, and which part of it is seen, in its pixels.
+  struct Place {
+    QRectF rect;
+    QRectF part;
+  };
+  Place placeOf(const QSize &pixels) const;
+  // How much larger what is in the picture is once the view is `to` big and
+  // no longer `from`. By its height, as a lens goes; the middle stays there.
+  virtual qreal scaleBetween(const QSizeF &from, const QSizeF &to) const {
+    return to.height() / from.height();
+  }
+  // Whether the picture asked for is only one on the way to another size, of a
+  // scene that takes long to draw.
+  bool isHurried() const { return _isHurried; }
+  // How many times as big as the view its pictures are while it is being
+  // resized, for the next sizes to be a part of them.
+  virtual QSizeF roomToGrow() const { return {1.0, 1.0}; }
+  // Of a view that always just holds `all`.
+  static qreal fittedScale(const QSizeF &all, const QSizeF &from,
+                           const QSizeF &to);
   PhColor clearColor() const;
   std::shared_ptr<const PhSceneRenderFrame> latestRuntimeFrame() const;
   // The textures this view currently offers the runtime to draw into, null
@@ -297,6 +322,11 @@ private:
   // Schedules a Qt render and remembers that one is owed, for hidden-view
   // detection.
   void requestRender();
+  // Has the scene drawn as big as the view now is. While it is being resized
+  // the last picture does, as long as it covers the view: then larger ones are
+  // asked for, each once the one before is on screen.
+  void followSize();
+  QSizeF coverage() const;
   // Gate the runtime render request on whether the view is actually displayed.
   void setRenderingActive(bool active);
   // The textures to offer the runtime for a picture of `pixelSize`, made anew
@@ -331,6 +361,18 @@ private:
   // The scene graph's renderer is not one that shares textures. Asked once
   // per scene graph.
   bool _sharingUnavailable = false;
+
+  // How big the scene was last asked to draw the view, when, and how long that
+  // took to get on screen (none: it has not yet). Larger than the view while
+  // that is being resized.
+  QSizeF _askedSize;
+  std::chrono::steady_clock::time_point _askedAt{};
+  std::optional<std::chrono::steady_clock::duration> _askedTook;
+  bool _isHurried = false;
+  // When it was last resized, and its coverage() then.
+  std::chrono::steady_clock::time_point _resizedAt{};
+  QSizeF _covered;
+  QTimer *_sizeTimer = nullptr;
 
   // Whether the view is currently displayed; when false its runtime render
   // request is disabled so the scene thread skips rendering + readback for it.

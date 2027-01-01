@@ -78,6 +78,13 @@ protected:
   void pickForContextMenu(const QPointF &at) override;
   void doRender() override {}
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
+  // As large as before, unless all of it is kept in view.
+  qreal scaleBetween(const QSizeF &from, const QSizeF &to) const override {
+    return _isViewFitted ? fittedScale(_fittedSize, from, to) : 1.0;
+  }
+  QSizeF roomToGrow() const override {
+    return _isViewFitted ? QSizeF(1.0, 1.0) : QSizeF(1.3, 1.3);
+  }
   void doInvalidateSceneGraph() override { _sceneNode = nullptr; }
   void reflectSelection(const PhSelectionModel::Selection &selection) override;
 
@@ -106,6 +113,7 @@ private:
   float _viewScale = 100.0f;
   QPointF _viewCenter{0.0, 0.0};
   bool _isViewFitted = false;
+  QSizeF _fittedSize;
   std::vector<std::string> _selectedIds;
   std::string _activeId;
   bool _clickPending = false;

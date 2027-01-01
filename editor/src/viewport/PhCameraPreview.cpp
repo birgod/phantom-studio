@@ -151,7 +151,7 @@ QSGNode *PhCameraPreview::doUpdatePaintNode(QSGNode *oldNode) {
     node = new PhSceneFrameNode(this);
     _node = node;
   }
-  node->sync(latestRuntimeFrame(), pictureRect(), sharedSurface());
+  showPicture(*node);
   return node;
 }
 

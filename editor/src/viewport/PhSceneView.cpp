@@ -5,6 +5,7 @@
 #include "common/PhDragItem.hpp"
 #include "common/PhSelectionEdits.hpp"
 #include "viewport/PhInputTranslator.hpp"
+#include "viewport/PhSceneFrameNode.hpp"
 #include <PhEngine.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <scene/PhSceneRuntime.hpp>
@@ -20,11 +21,19 @@
 #include <QWheelEvent>
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <span>
 #include <utility>
 
 namespace {
 std::atomic<uint64_t> nextViewportId{1};
+
+// How long a view keeps its size before it is taken to have been resized, and
+// the longest it waits for a picture that may never come.
+constexpr std::chrono::milliseconds kResizeRest{150};
+constexpr std::chrono::milliseconds kPictureWait{1000};
+// One that takes longer is too much for the GPU while the view is resized.
+constexpr std::chrono::milliseconds kSlowPicture{200};
 
 std::function<void(PhScene &)>
 sceneIdGuardedTask(std::string sceneId, std::function<void(PhScene &)> task) {
@@ -38,8 +47,8 @@ sceneIdGuardedTask(std::string sceneId, std::function<void(PhScene &)> task) {
 } // namespace
 
 bool PhSceneView::hasGpuDevice() {
-  auto &gs = PhEditor::engine().getSubsystem<PhGpuServer>();
-  return gs.device();
+  auto *gs = PhEditor::engine().findSubsystem<PhGpuServer>();
+  return gs && gs->device();
 }
 
 Qt::CursorShape PhSceneView::toQtCursor(PhCursorShape shape) {
@@ -75,6 +84,11 @@ PhSceneView::PhSceneView(QQuickItem *parent) : QQuickItem(parent) {
   _fpsTimer->setInterval(500);
   connect(_fpsTimer, &QTimer::timeout, this, &PhSceneView::sampleVisibility);
   _fpsTimer->start();
+
+  _sizeTimer = new QTimer(this);
+  _sizeTimer->setSingleShot(true);
+  _sizeTimer->setTimerType(Qt::PreciseTimer);
+  connect(_sizeTimer, &QTimer::timeout, this, &PhSceneView::followSize);
 
   // The view draws when the runtime has something new, not continuously. A
   // QQuickWidget redraw re-composites and presents the whole top-level window,
@@ -378,10 +392,63 @@ void PhSceneView::geometryChange(const QRectF &newGeometry,
                                  const QRectF &oldGeometry) {
   QQuickItem::geometryChange(newGeometry, oldGeometry);
   if (newGeometry.size() != oldGeometry.size()) {
-    onViewportResized(static_cast<uint32_t>(newGeometry.width()),
-                      static_cast<uint32_t>(newGeometry.height()));
+    _resizedAt = std::chrono::steady_clock::now();
+    followSize();
+    if (!_askedSize.isEmpty() && !newGeometry.isEmpty())
+      _covered = coverage();
     update();
   }
+}
+
+// How much of the view a picture as big as was last asked for covers, each way.
+QSizeF PhSceneView::coverage() const {
+  const QSizeF whole = _askedSize * scaleBetween(_askedSize, size());
+  return {whole.width() / width(), whole.height() / height()};
+}
+
+void PhSceneView::followSize() {
+  const QSizeF now = size();
+  if (now == _askedSize) {
+    _sizeTimer->stop();
+    return;
+  }
+  const auto time = std::chrono::steady_clock::now();
+  const auto lookAgainAt = [&](std::chrono::steady_clock::time_point then) {
+    _sizeTimer->start(std::chrono::ceil<std::chrono::milliseconds>(
+        std::max(then - time, std::chrono::steady_clock::duration::zero())));
+  };
+  QSizeF asked = now;
+  if (_renderingActive && _runtime && !_sceneId.empty() && hasGpuDevice() &&
+      !_askedSize.isEmpty() && !now.isEmpty()) {
+    // showPicture() looks again when it comes.
+    if (!_askedTook && time < _askedAt + kPictureWait)
+      return lookAgainAt(_askedAt + kPictureWait);
+    const auto restsAt = _resizedAt + kResizeRest;
+    if (time < restsAt) {
+      const QSizeF covered = coverage();
+      const QSizeF room = roomToGrow();
+      const auto isShort = [](qreal covers, qreal before, qreal spare) {
+        return covers < 0.998 ||
+               (spare > 1.0 && covers < 1.1 && covers < before);
+      };
+      if (!isShort(covered.width(), _covered.width(), room.width()) &&
+          !isShort(covered.height(), _covered.height(), room.height()) &&
+          scaleBetween(_askedSize, now) < 1.25)
+        return lookAgainAt(restsAt);
+      // No more than half of the GPU's time.
+      if (_askedTook && time < _askedAt + *_askedTook * 2)
+        return lookAgainAt(std::min(_askedAt + *_askedTook * 2, restsAt));
+      asked = {std::ceil(now.width() * room.width()),
+               std::ceil(now.height() * room.height())};
+    }
+  }
+  _sizeTimer->stop();
+  _isHurried = asked != now && (_isHurried || _askedTook > kSlowPicture);
+  _askedSize = asked;
+  _askedAt = time;
+  _askedTook.reset();
+  onViewportResized(static_cast<uint32_t>(asked.width()),
+                    static_cast<uint32_t>(asked.height()));
 }
 
 // The same view, on a screen of another scale or in a window on one.
@@ -399,7 +466,7 @@ qreal PhSceneView::pixelRatio() const {
 }
 
 void PhSceneView::askForScreenPixels(PhSceneRenderRequest &request) const {
-  const QSize pixels = (size() * pixelRatio()).toSize();
+  const QSize pixels = (_askedSize * pixelRatio()).toSize();
   request.width = pixels.width();
   request.height = pixels.height();
   request.pixelRatio = static_cast<float>(pixelRatio());
@@ -409,6 +476,46 @@ void PhSceneView::askForScreenPixels(PhSceneRenderRequest &request) const {
 QRectF PhSceneView::pictureRect() const {
   const qreal ratio = pixelRatio();
   return {QPointF(0, 0), QSizeF((size() * ratio).toSize()) / ratio};
+}
+
+qreal PhSceneView::fittedScale(const QSizeF &all, const QSizeF &from,
+                               const QSizeF &to) {
+  if (all.isEmpty())
+    return 1.0;
+  const auto scale = [&](const QSizeF &view) {
+    return std::min(view.width() / all.width(), view.height() / all.height());
+  };
+  return scale(to) / scale(from);
+}
+
+PhSceneView::Place PhSceneView::placeOf(const QSize &pixels) const {
+  const qreal ratio = pixelRatio();
+  if (pixels == (size() * ratio).toSize())
+    return {pictureRect(), QRectF(QPointF(0, 0), pixels)};
+  const QSizeF from = QSizeF(pixels) / ratio;
+  const qreal scale = scaleBetween(from, size());
+  QRectF whole(QPointF(0, 0), from * scale);
+  whole.moveCenter(boundingRect().center());
+  // Nothing clips the node to the view.
+  const QRectF seen = whole & boundingRect();
+  const qreal finer = ratio / scale;
+  return {seen, QRectF((seen.topLeft() - whole.topLeft()) * finer,
+                       seen.size() * finer)};
+}
+
+void PhSceneView::showPicture(PhSceneFrameNode &node) {
+  node.sync(latestRuntimeFrame(), pictureRect(), _surface);
+  const QSize shown = node.shownSize();
+  if (shown.isEmpty())
+    return;
+  const Place place = placeOf(shown);
+  node.place(place.rect, place.part);
+  if (!_askedTook && shown == (_askedSize * pixelRatio()).toSize()) {
+    _askedTook = std::chrono::steady_clock::now() - _askedAt;
+    if (size() != _askedSize)
+      QMetaObject::invokeMethod(this, &PhSceneView::followSize,
+                                Qt::QueuedConnection);
+  }
 }
 
 void PhSceneView::setSelectionModel(PhSelectionModel *selection) {

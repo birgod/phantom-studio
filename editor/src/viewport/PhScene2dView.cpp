@@ -164,9 +164,10 @@ void PhScene2dView::refreshViewState(bool notify) {
     const float scale = s->viewScale();
     const PhVector2f c = s->viewCenter();
     const bool isFitted = s->isViewFitted();
+    const PhVector2f f = s->fittedSize();
     QMetaObject::invokeMethod(
         view,
-        [view, sceneId, notify, scale, c, isFitted] {
+        [view, sceneId, notify, scale, c, isFitted, f] {
           if (!view || view->baseSceneId() != sceneId)
             return;
           const QPointF center(c.x(), c.y());
@@ -174,6 +175,7 @@ void PhScene2dView::refreshViewState(bool notify) {
                                view->_viewCenter != center ||
                                view->_isViewFitted != isFitted;
           view->_isViewFitted = isFitted;
+          view->_fittedSize = QSizeF(f.x(), f.y());
           view->_viewScale = scale;
           view->_viewCenter = center;
           if (notify || changed)
@@ -375,7 +377,7 @@ QSGNode *PhScene2dView::doUpdatePaintNode(QSGNode *oldNode) {
     root->appendChildNode(sceneNode);
     _sceneNode = sceneNode;
   }
-  _sceneNode->sync(latestRuntimeFrame(), pictureRect(), sharedSurface());
+  showPicture(*_sceneNode);
   return root;
 }
 

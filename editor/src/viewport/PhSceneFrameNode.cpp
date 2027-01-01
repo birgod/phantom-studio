@@ -61,6 +61,15 @@ void PhSceneFrameNode::sync(
   setRect(rect);
 }
 
+QSize PhSceneFrameNode::shownSize() const {
+  return _frameIndex ? QSGSimpleTextureNode::texture()->textureSize() : QSize();
+}
+
+void PhSceneFrameNode::place(const QRectF &rect, const QRectF &part) {
+  setSourceRect(part);
+  setRect(rect);
+}
+
 void PhSceneFrameNode::showShared(
     const std::shared_ptr<const PhSceneRenderFrame> &frame,
     const std::shared_ptr<PhSharedFrameSurface> &surface) {

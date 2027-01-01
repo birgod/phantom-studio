@@ -1198,7 +1198,7 @@ QSGNode *PhSceneCompositeView::doUpdatePaintNode(QSGNode *oldNode) {
     _sceneNode = sceneNode;
   }
 
-  _sceneNode->sync(latestRuntimeFrame(), pictureRect(), sharedSurface());
+  showPicture(*_sceneNode);
   return root;
 }
 
@@ -1217,17 +1217,19 @@ void PhSceneCompositeView::refreshViewState(bool notify) {
     const QPointF offset(sceneComposite.viewOffsetX(),
                          sceneComposite.viewOffsetY());
     const bool isFitted = sceneComposite.isViewFitted();
+    const PhVector2f f = sceneComposite.fittedSize();
     if (!view)
       return;
     QMetaObject::invokeMethod(
         view,
-        [view, sceneId, notify, zoom, offset, isFitted] {
+        [view, sceneId, notify, zoom, offset, isFitted, f] {
           if (!view || view->baseSceneId() != sceneId)
             return;
           const bool changed = view->_viewZoom != zoom ||
                                view->_viewOffset != offset ||
                                view->_isViewFitted != isFitted;
           view->_isViewFitted = isFitted;
+          view->_fittedSize = QSizeF(f.x(), f.y());
           view->_viewZoom = zoom;
           view->_viewOffset = offset;
           if (notify || changed)

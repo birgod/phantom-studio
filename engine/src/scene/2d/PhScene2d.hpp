@@ -111,6 +111,8 @@ public:
   // becomes another size (PhViewportResizeEvent), until it is moved or zoomed.
   void fitView(float coverage = 0.9f);
   bool isViewFitted() const;
+  // What the view just holds while it is, in world units; (0, 0) otherwise.
+  PhVector2f fittedSize() const;
   // The view a new scene opens with: the origin, this many pixels per unit.
   static constexpr float kDefaultViewScale = 100.0f;
 
