@@ -32,6 +32,9 @@
 #include <string>
 #include <string_view>
 
+// What draws every surface in PhShadingMode::Solid.
+constexpr const char *kSolidShader = "surface_solid";
+
 // What surface_lit declares, for a material that stands in for its own shader
 // with it (PhLitMaterial3dResource::fragmentSamplerCount).
 constexpr uint32_t kLitSamplers = 6;
@@ -193,6 +196,15 @@ struct SurfaceUnlitBlock {
 };
 static_assert(sizeof(SurfaceUnlitBlock) == 48,
               "SurfaceUnlitBlock must be 48 bytes");
+
+// Must match surface_solid.frag.hlsl.
+struct SurfaceSolidBlock {
+  float color[4];
+  float ambient[4]; // w = PhMaterialRenderContext::facing
+  float lights[2][4];
+};
+static_assert(sizeof(SurfaceSolidBlock) == 64,
+              "SurfaceSolidBlock must be 64 bytes");
 
 PhSurfaceMaterial3dResource::PhSurfaceMaterial3dResource()
     : _impl(std::make_unique<Impl>()) {}
@@ -370,6 +382,10 @@ const char *PhSurfaceMaterial3dResource::shaderNameFor(
   switch (ctx.shadingMode) {
   case PhShadingMode::Wireframe:
     return "surface_unlit";
+  case PhShadingMode::Solid:
+    if (!findsItsShape())
+      return kSolidShader;
+    break;
   case PhShadingMode::Simple:
     return simpleFragmentShaderName();
   case PhShadingMode::Full:
@@ -419,10 +435,11 @@ PhSurfaceMaterial3dResource::share() const {
 
 int PhSurfaceMaterial3dResource::turns(
     const PhMaterialRenderContext &ctx) const {
-  // Edges are drawn to be seen, all of them, and what blends nothing covers its
-  // own far side already.
+  // Edges are drawn to be seen, all of them, as is what is seen through in
+  // grey; and what blends nothing covers its own far side already.
   if (!isTransparent() || replacesWhatIsBehind() ||
       ctx.shadingMode == PhShadingMode::Wireframe ||
+      ctx.shadingMode == PhShadingMode::Solid ||
       ctx.topology != PhMesh3d::Topology::Triangles)
     return 1;
   switch (transparentFaces()) {
@@ -448,6 +465,8 @@ PhSurfaceMaterial3dResource::stepOf(const PhMaterialRenderContext &ctx) const {
 
 PhSurfaceMaterial3dResource::Laying PhSurfaceMaterial3dResource::layingOf(
     const PhMaterialRenderContext &ctx) const {
+  if (ctx.shadingMode == PhShadingMode::Wireframe)
+    return Laying::Over;
   // What is not to blend hides what is behind, however opaque it is: that says
   // no more than what a cutout leaves out. One that has what is behind in its
   // own colour is the same, but where another shader stands in for its own.
@@ -456,6 +475,8 @@ PhSurfaceMaterial3dResource::Laying PhSurfaceMaterial3dResource::layingOf(
   if (!isTransparent() || (isOwn && replacesWhatIsBehind() &&
                            !PhSurfaceMaterial3dResource::isTransparent()))
     return Laying::Whole;
+  if (shaderNameFor(ctx) == kSolidShader)
+    return Laying::Over;
   if (stepOf(ctx) == Step::Depth)
     return Laying::Depth;
   // Those that stand in for its own shader do.
@@ -506,10 +527,12 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
                       (coversWhatIsBehind() && writesDepthWhenTransparent());
   state.isNearest = step == Step::Nearest;
   state.wireframe = ctx.shadingMode == PhShadingMode::Wireframe;
+  if (state.wireframe)
+    state.writesDepth = false;
   state.secondTexCoords =
       ctx.secondTexCoords &&
-      (takesSecond ||
-       (readsSecondTexCoords() && shader != std::string_view("surface_unlit")));
+      (takesSecond || (readsSecondTexCoords() && shader != kSolidShader &&
+                       shader != std::string_view("surface_unlit")));
   state.topology = ctx.topology;
   state.sampleCount = ctx.sampleCount;
   state.vertexLayout = ctx.vertexLayout;
@@ -554,8 +577,11 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
     const bool substituted = key.fragment != fragmentShaderName();
     const bool lit =
         substituted ? key.fragment == "surface_lit" : usesLighting();
-    const uint32_t samplers =
-        substituted ? (lit ? kLitSamplers : 1u) : fragmentSamplerCount();
+    const bool solid = key.fragment == kSolidShader;
+    const uint32_t samplers = !substituted ? fragmentSamplerCount()
+                              : solid      ? 0u
+                              : lit        ? kLitSamplers
+                                           : 1u;
     gpuShader->setVertexUniformBufferCount(vertexUniformBufferCount());
     gpuShader->setVertexSamplerCount(vertexSamplerCount());
     gpuShader->setVertexStorageBufferCount(placing == Placing::Placed ? 2 : 0);
@@ -563,7 +589,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
     gpuShader->setFragmentStorageBufferCount(lit ? 1 : 0);
     // 0: per-draw material parameters, 1: per-frame scene lighting where it is
     // lit, then the fog.
-    const bool fogged = substituted || usesFog();
+    const bool fogged = substituted ? !solid : usesFog();
     gpuShader->setFragmentUniformBufferCount(1 + (lit ? 1 : 0) +
                                              (fogged ? 1 : 0));
     if (!gpuShader->create() || !gpuShader->isValid())
@@ -590,7 +616,13 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
     desc.depthWriteEnable = state.writesDepth;
     if (state.isNearest)
       desc.depthCompareOp = PhGpuCompareOp::LessOrEqual;
-    if (state.isTransparent && !state.replaces) {
+    if (state.wireframe) {
+      desc.blendEnable = true;
+      desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
+      desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+      desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
+      desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+    } else if (state.isTransparent && !state.replaces) {
       desc.blendEnable = true;
       // What only changes the light behind covers nothing: that keeps its
       // coverage.
@@ -682,7 +714,34 @@ void PhSurfaceMaterial3dResource::bindParametersForMode(
     mb.baseColor[0] = 0.72f;
     mb.baseColor[1] = 0.78f;
     mb.baseColor[2] = 0.85f;
-    mb.baseColor[3] = 1.0f;
+    // Where many are one before the other it is brighter than where there is
+    // one.
+    mb.baseColor[3] = 0.18f;
+    cb.pushFragmentUniformData(0, bytesOf(mb));
+    return;
+  }
+  case PhShadingMode::Solid: {
+    if (shaderNameFor(ctx) != kSolidShader)
+      break;
+    SurfaceSolidBlock mb{};
+    std::fill_n(mb.color, 3, 0.5f);
+    // What is in a glass case is to be seen.
+    mb.color[3] = isTransparent() ? 0.3f : 1.0f;
+    mb.ambient[3] = ctx.facing();
+    if (ctx.lighting) {
+      const PhColor &ambient = ctx.lighting->ambient;
+      mb.ambient[0] = ambient.r;
+      mb.ambient[1] = ambient.g;
+      mb.ambient[2] = ambient.b;
+      const auto &lights = ctx.lighting->lights;
+      for (size_t i = 0; i < std::min(lights.size(), std::size(mb.lights));
+           ++i) {
+        mb.lights[i][0] = lights[i].direction.x();
+        mb.lights[i][1] = lights[i].direction.y();
+        mb.lights[i][2] = lights[i].direction.z();
+        mb.lights[i][3] = lights[i].intensity;
+      }
+    }
     cb.pushFragmentUniformData(0, bytesOf(mb));
     return;
   }
@@ -815,6 +874,8 @@ void PhSurfaceMaterial3dResource::bindSceneLighting(
   // not what this material declares. Binding this material's slots into the
   // unlit wireframe shader would push past the ones it has.
   const char *shader = shaderNameFor(ctx);
+  if (shader == kSolidShader)
+    return;
   const bool substituted = shader != fragmentShaderName();
   const bool lit =
       substituted ? shader == std::string("surface_lit") : usesLighting();

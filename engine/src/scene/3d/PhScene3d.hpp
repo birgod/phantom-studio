@@ -163,6 +163,8 @@ public:
   // here. Without an environment the chain keeps the curve it was given.
   // `panorama` is the camera when the picture is one: it may go all the way
   // round, and has no lens in front of it.
+  // Some of its light sources are pictures that are put on things.
+  bool hasDecals(PhScene3dRenderMode mode) const;
   void gradeView(PhPostProcessChain &chain,
                  const PhPanoramicCameraComponent3d *panorama = nullptr) const;
   // What the last scene pass's drawn things asked of the passes after it.

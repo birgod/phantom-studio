@@ -43,8 +43,12 @@ struct PhMesh3dResource::Geometry {
   struct Level {
     std::shared_ptr<Geometry> geometry;
     float error = 0.0f;
+    float edge = 0.0f;
   };
   std::vector<Level> levels;
+  // How long its edges are on the whole; there with the levels, which have
+  // theirs.
+  float edge = 0.0f;
   // Of a large one: its own triangles sorted by place, on its own vertices,
   // where each place is, and how many of the levels, from the first, have them
   // too.
@@ -217,16 +221,62 @@ struct PhMesh3dResource::Geometry {
     // One level is for all of it.
     if (placed == 0)
       sorted.reset();
+    measureEdges();
     hasLevels = true;
   }
 
+  // Of all its triangles together.
+  static float areaOf(const PhMesh3d &mesh) {
+    const std::span<const PhMesh3d::Vertex> vertices = mesh.vertices();
+    const std::span<const uint32_t> indices(
+        reinterpret_cast<const uint32_t *>(mesh.indexData().data()),
+        mesh.indexData().size() / sizeof(uint32_t));
+    double area = 0.0;
+    const auto add = [&](size_t first, size_t count, int64_t offset) {
+      const size_t end = std::min(first + count, indices.size());
+      const auto at = [&](size_t i) {
+        const auto vertex = static_cast<size_t>(indices[i] + offset);
+        return vertex < vertices.size() ? vertices[vertex].position
+                                        : PhVector3f::Zero();
+      };
+      for (size_t i = first; i + 2 < end; i += 3)
+        area += (at(i + 1) - at(i)).cross(at(i + 2) - at(i)).length() * 0.5;
+    };
+    for (const auto &part : mesh.subMeshes())
+      add(part.firstIndex, part.indexCount, part.vertexOffset);
+    if (mesh.subMeshes().empty())
+      add(0, indices.size(), 0);
+    return static_cast<float>(area);
+  }
+
+  // As if all were alike, for which the surface of the coarsest will do: it is
+  // that of all of them, near enough.
+  void measureEdges() {
+    if (levels.empty())
+      return;
+    const float area = areaOf(*levels.back().geometry->mesh);
+    const auto edgeOf = [&](const PhMesh3d &of) {
+      const float triangles = static_cast<float>(of.indexCount()) / 3.0f;
+      constexpr float kOfEqualSides = 0.4330127f;
+      return triangles > 0.0f ? std::sqrt(area / (triangles * kOfEqualSides))
+                              : 0.0f;
+    };
+    edge = edgeOf(*mesh);
+    for (Level &level : levels)
+      level.edge = edgeOf(*level.geometry->mesh);
+  }
+
   // The coarsest of the first `count` levels that is off by no more than that;
-  // 0 for none, else one more than which.
-  size_t levelFor(float error, size_t count) const {
+  // 0 for none, else one more than which. `forEdges`: the first of them, or
+  // none, whose edges are that long.
+  size_t levelFor(float error, size_t count, bool forEdges) const {
     size_t found = 0;
-    for (size_t i = 0; i < count; ++i)
+    for (size_t i = 0; i < count; ++i) {
+      if (forEdges && (found > 0 ? levels[found - 1].edge : edge) >= error)
+        break;
       if (levels[i].error <= error)
         found = i + 1;
+    }
     return found;
   }
 
@@ -444,7 +494,8 @@ PhMesh3dResource::View PhMesh3dResource::view() const {
 
 PhMesh3dResource::View PhMesh3dResource::viewSeen(const PhMatrix4f &transform,
                                                   float width, float height,
-                                                  float pixels) const {
+                                                  float pixels,
+                                                  bool forEdges) const {
   View whole = view();
   const std::shared_ptr<Geometry> geometry = whole._geometry;
   if (!(pixels > 0.0f) || !_impl->fromOwner || !geometry->mayHaveLevels())
@@ -463,17 +514,17 @@ PhMesh3dResource::View PhMesh3dResource::viewSeen(const PhMatrix4f &transform,
       Geometry::makeLevels(geometry);
     return whole;
   }
-  if (const size_t level = geometry->levelFor(error, geometry->levels.size()))
+  if (const size_t level =
+          geometry->levelFor(error, geometry->levels.size(), forEdges))
     whole._geometry = geometry->levels[level - 1].geometry;
   return whole;
 }
 
-PhMesh3dResource::Pieces
-PhMesh3dResource::piecesSeen(const PhMatrix4f &transform, float width,
-                             float height, float pixels,
-                             const PhViewOccluders *occluders) const {
+PhMesh3dResource::Pieces PhMesh3dResource::piecesSeen(
+    const PhMatrix4f &transform, float width, float height, float pixels,
+    const PhViewOccluders *occluders, bool forEdges) const {
   const std::shared_ptr<Geometry> geometry = _impl->geometry();
-  View whole = viewSeen(transform, width, height, pixels);
+  View whole = viewSeen(transform, width, height, pixels, forEdges);
   // Which level that is: past those with places, or so coarse that it hides
   // others (kMostOccluding) and is to be the same as there, it is for all.
   const auto isPlaced = [&] {
@@ -507,7 +558,7 @@ PhMesh3dResource::piecesSeen(const PhMatrix4f &transform, float width,
         (occluders && occluders->isBehind(box, transform)))
       continue;
     levels[i] = static_cast<uint8_t>(
-        geometry->levelFor(allowed.in(box), geometry->placed));
+        geometry->levelFor(allowed.in(box), geometry->placed, forEdges));
     finest = std::min(finest, levels[i]);
     coarsest = std::max(coarsest, levels[i]);
   }

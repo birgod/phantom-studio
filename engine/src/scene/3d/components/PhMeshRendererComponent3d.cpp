@@ -333,23 +333,26 @@ bool bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
 // What of a mesh to draw by `transform` into `context`'s picture, that big.
 // What is moved may need every vertex there is.
 template <typename Context>
-PhMesh3dResource::Pieces piecesOf(const PhMesh3dResource &mesh,
-                                  bool staysOnMesh, const PhMatrix4f &transform,
-                                  float width, float height,
-                                  const Context &context) {
+PhMesh3dResource::Pieces
+piecesOf(const PhMesh3dResource &mesh, bool staysOnMesh,
+         const PhMatrix4f &transform, float width, float height,
+         const Context &context, bool forEdges = false) {
   if (!staysOnMesh)
     return {{mesh.view(), {}}, {}};
   if (!context.cutsMeshes)
-    return {{mesh.viewSeen(transform, width, height, context.meshError), {}},
-            {}};
+    return {
+        {mesh.viewSeen(transform, width, height, context.meshError, forEdges),
+         {}},
+        {}};
   return mesh.piecesSeen(transform, width, height, context.meshError,
-                         context.occluders);
+                         context.occluders, forEdges);
 }
 PhMesh3dResource::Pieces piecesOf(const PhMesh3dResource &mesh,
                                   bool staysOnMesh, const PhMatrix4f &transform,
                                   const PhRender3dContext &context) {
   return piecesOf(mesh, staysOnMesh, transform, context.viewportWidth,
-                  context.viewportHeight, context);
+                  context.viewportHeight, context,
+                  context.shadingMode == PhShadingMode::Wireframe);
 }
 
 // What of a mesh is drawn.

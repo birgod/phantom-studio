@@ -267,8 +267,10 @@ int PhVrmMToonOutlineMaterial3dResource::renderOrder() const {
 bool PhVrmMToonOutlineMaterial3dResource::bind(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
   const auto *surface = _surface.get();
-  // No outline: the draw is skipped.
+  // No outline: the draw is skipped. Nor where only the shape counts.
   if (!surface || !surface->hasOutline() ||
+      ctx.shadingMode == PhShadingMode::Wireframe ||
+      ctx.shadingMode == PhShadingMode::Solid ||
       ctx.topology != PhMesh3d::Topology::Triangles)
     return false;
   return PhSurfaceMaterial3dResource::bind(cb, ctx);

@@ -246,8 +246,8 @@ TEST_F(PhMeshVerticesRender, ThePictureIsTheSame) {
     }
     return bytes;
   };
-  for (const auto mode :
-       {PhShadingMode::Full, PhShadingMode::Simple, PhShadingMode::Wireframe}) {
+  for (const auto mode : {PhShadingMode::Full, PhShadingMode::Simple,
+                          PhShadingMode::Wireframe, PhShadingMode::Solid}) {
     renderer.setShadingMode(mode);
     const auto full = drawn({Layout::Full, Layout::Full});
     if (full.empty())

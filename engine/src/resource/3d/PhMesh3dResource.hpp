@@ -109,8 +109,11 @@ public:
   // `pixels` of it (phMakeMeshLevels). Those are made in the background once
   // one is wanted, of what a file holds only: anything else may be another
   // mesh the next moment. ⚠️ Its vertices are not those of mesh().
+  //
+  // `forEdges`: to have its edges drawn, which are those of the mesh itself as
+  // long as they are some `pixels` apart; a coarser one only for them to be.
   View viewSeen(const PhMatrix4f &transform, float width, float height,
-                float pixels) const;
+                float pixels, bool forEdges = false) const;
 
   // Some of it, or all.
   struct Piece {
@@ -141,8 +144,8 @@ public:
   // may be. ⚠️ The same `transform`, size and `pixels` take the same ones, for
   // all that is drawn of a view, whatever `occluders` leave out.
   Pieces piecesSeen(const PhMatrix4f &transform, float width, float height,
-                    float pixels,
-                    const PhViewOccluders *occluders = nullptr) const;
+                    float pixels, const PhViewOccluders *occluders = nullptr,
+                    bool forEdges = false) const;
 
   // Replace the geometry: a new one, with buffers of its own; one already in a
   // View stays as it was until its last holder lets it go.

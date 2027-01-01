@@ -20,7 +20,7 @@
 
 #include <gtest/gtest.h>
 
-// A viewport can shade its geometry three ways. The mode is a separate axis
+// A viewport can shade its geometry four ways. The mode is a separate axis
 // from PhScene3dRenderMode -- that one decides whether editor-only things are
 // drawn, this one decides what the surfaces look like.
 namespace {
@@ -51,6 +51,7 @@ struct ShadingSceneFixture {
   PhScene3d scene;
   std::shared_ptr<PhMesh3dResource> plane;
   PhMeshRendererComponent3d *renderer = nullptr;
+  std::shared_ptr<PhLightComponent3d> light;
 
   ShadingSceneFixture() {
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
@@ -70,7 +71,7 @@ struct ShadingSceneFixture {
         scene.rootNode()->addChild(std::make_unique<PhNode3d>("Light"));
     lightNode->transform().setPosition({0.0f, 4.0f, 0.0f});
     lightNode->transform().lookAt(PhVector3f::Zero());
-    auto light = std::make_shared<PhLightComponent3d>();
+    light = std::make_shared<PhLightComponent3d>();
     light->setIntensity(2.0f);
     lightNode->addComponent(light);
 
@@ -235,38 +236,88 @@ TEST_F(PhShadingModeRender, SimpleDrawsPbrThroughTheLitModel) {
             0.01f);
 }
 
-// The lightweight materials are already what the simple view asks for, so it
-// leaves them exactly as they were.
-TEST_F(PhShadingModeRender, SimpleLeavesLitAndUnlitUnchanged) {
-  {
+// An unlit one has no light to be without.
+TEST_F(PhShadingModeRender, SimpleLeavesUnlitUnchanged) {
+  ShadingSceneFixture fixture;
+  auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  material->setBaseColor(PhColor(0.3f, 0.4f, 0.9f, 1.0f));
+  fixture.use(material);
+
+  PhColor full;
+  if (!renderCenter(fixture.scene, PhShadingMode::Full, full))
+    GTEST_SKIP() << "offscreen render unavailable";
+  PhColor simple;
+  ASSERT_TRUE(renderCenter(fixture.scene, PhShadingMode::Simple, simple));
+  EXPECT_NEAR(full.r, simple.r, 0.01f);
+  EXPECT_NEAR(full.g, simple.g, 0.01f);
+  EXPECT_NEAR(full.b, simple.b, 0.01f);
+}
+
+// Whatever the scene is lit by, or not at all, what is not Full looks the same.
+TEST_F(PhShadingModeRender, OnlyFullGoesByTheLightOfTheScene) {
+  const auto seen = [](PhShadingMode mode, float intensity, PhColor &out) {
     ShadingSceneFixture fixture;
     auto material = std::make_shared<PhLitMaterial3dResource>();
     material->setBaseColor(PhColor(0.2f, 0.7f, 0.3f, 1.0f));
     fixture.use(material);
-
-    PhColor full;
-    if (!renderCenter(fixture.scene, PhShadingMode::Full, full))
-      GTEST_SKIP() << "offscreen render unavailable";
-    PhColor simple;
-    ASSERT_TRUE(renderCenter(fixture.scene, PhShadingMode::Simple, simple));
-    EXPECT_NEAR(full.r, simple.r, 0.01f);
-    EXPECT_NEAR(full.g, simple.g, 0.01f);
-    EXPECT_NEAR(full.b, simple.b, 0.01f);
+    fixture.light->setIntensity(intensity);
+    return renderCenter(fixture.scene, mode, out);
+  };
+  PhColor lit, dark;
+  if (!seen(PhShadingMode::Full, 2.0f, lit))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_TRUE(seen(PhShadingMode::Full, 0.0f, dark));
+  EXPECT_GT(lit.g, dark.g + 0.3f);
+  for (const PhShadingMode mode : {PhShadingMode::Simple, PhShadingMode::Solid,
+                                   PhShadingMode::Wireframe}) {
+    ASSERT_TRUE(seen(mode, 2.0f, lit));
+    ASSERT_TRUE(seen(mode, 0.0f, dark));
+    EXPECT_NEAR(lit.g, dark.g, 0.01f) << static_cast<int>(mode);
   }
-  {
+  ASSERT_TRUE(seen(PhShadingMode::Simple, 0.0f, dark));
+  EXPECT_GT(dark.g, 0.5f) << "seen without a light";
+  EXPECT_GT(dark.g, dark.r + 0.1f);
+}
+
+// ── Solid ────────────────────────────────────────────────────────────────────
+
+TEST_F(PhShadingModeRender, SolidShowsTheShapeAndNothingOfTheMaterial) {
+  const auto seen = [](const PhColor &color, float tilt, bool transparent,
+                       PhColor &out) {
     ShadingSceneFixture fixture;
-    auto material = std::make_shared<PhUnlitMaterial3dResource>();
-    material->setBaseColor(PhColor(0.3f, 0.4f, 0.9f, 1.0f));
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(color);
+    material->setDoubleSided(true);
+    material->setTransparent(transparent);
     fixture.use(material);
+    fixture.scene.rootNode()->getChild(0)->setEulerAngles({tilt, 0.0f, 0.0f});
+    return renderCenter(fixture.scene, PhShadingMode::Solid, out);
+  };
+  PhColor red;
+  if (!seen(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 0.0f, false, red))
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_GT(red.r, 0.5f);
+  EXPECT_LT(red.r, 0.95f);
+  EXPECT_NEAR(red.r, red.g, 0.05f) << "grey";
+  EXPECT_NEAR(red.g, red.b, 0.05f);
 
-    PhColor full;
-    ASSERT_TRUE(renderCenter(fixture.scene, PhShadingMode::Full, full));
-    PhColor simple;
-    ASSERT_TRUE(renderCenter(fixture.scene, PhShadingMode::Simple, simple));
-    EXPECT_NEAR(full.r, simple.r, 0.01f);
-    EXPECT_NEAR(full.g, simple.g, 0.01f);
-    EXPECT_NEAR(full.b, simple.b, 0.01f);
-  }
+  PhColor blue;
+  ASSERT_TRUE(seen(PhColor(0.0f, 0.0f, 0.1f, 0.2f), 0.0f, false, blue));
+  EXPECT_NEAR(red.r, blue.r, 0.01f);
+  EXPECT_NEAR(red.b, blue.b, 0.01f);
+
+  // One that faces elsewhere can be told from it, and is seen from behind too.
+  PhColor leaning, behind;
+  ASSERT_TRUE(seen(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 50.0f, false, leaning));
+  EXPECT_GT(std::abs(leaning.g - red.g), 0.03f);
+  ASSERT_TRUE(seen(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 180.0f, false, behind));
+  EXPECT_NEAR(behind.g, red.g, 0.02f);
+
+  // What is in a glass case is not hidden by it.
+  PhColor glass;
+  ASSERT_TRUE(seen(PhColor(1.0f, 1.0f, 1.0f, 1.0f), 0.0f, true, glass));
+  EXPECT_GT(glass.g, 0.05f);
+  EXPECT_LT(glass.g, red.g * 0.8f);
 }
 
 // ── The two axes stay separate ───────────────────────────────────────────────
@@ -289,6 +340,8 @@ TEST_F(PhShadingModeRender, ModesCanBeSwitchedBackAndForth) {
   ASSERT_TRUE(renderCenter(fixture.scene, PhShadingMode::Wireframe, wire));
   PhColor simple;
   ASSERT_TRUE(renderCenter(fixture.scene, PhShadingMode::Simple, simple));
+  PhColor solid;
+  ASSERT_TRUE(renderCenter(fixture.scene, PhShadingMode::Solid, solid));
 
   PhColor againFull;
   ASSERT_TRUE(renderCenter(fixture.scene, PhShadingMode::Full, againFull));

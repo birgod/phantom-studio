@@ -101,6 +101,7 @@ ph_compile_shaders(PhEngineShaders
         "surface_pbr_transmission_uv2.frag|surface.frag.hlsl|PH_SURFACE_PBR PH_SURFACE_TRANSMISSION PH_SURFACE_UV2"
         "surface_lit.frag|surface.frag.hlsl|PH_SURFACE_LIT"
         "surface_unlit.frag|surface.frag.hlsl|PH_SURFACE_UNLIT"
+        "surface_solid.frag|surface_solid.frag.hlsl|"
         "projector.frag|projector.frag.hlsl|"
         "projector_moved.frag|projector.frag.hlsl|PH_ON_MOVED"
         "projector_depth.vert|projector_depth.vert.hlsl|"

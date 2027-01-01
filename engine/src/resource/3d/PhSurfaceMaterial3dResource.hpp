@@ -227,6 +227,9 @@ protected:
                                     const PhMaterialRenderContext &ctx) {
     bindParameters(cb, ctx);
   }
+  // Its own fragment shader is what finds where the surface is, so none can
+  // stand in for it in PhShadingMode::Solid.
+  virtual bool findsItsShape() const { return false; }
   // Sampler slots the fragment shader declares. Must match its registers.
   virtual uint32_t fragmentSamplerCount() const = 0;
   // Whether the fragment shader includes lighting.hlsli, so the base binds the

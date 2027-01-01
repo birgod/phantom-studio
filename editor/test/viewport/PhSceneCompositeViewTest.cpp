@@ -31,6 +31,7 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <chrono>
 #include <thread>
 #include <vector>
@@ -163,6 +164,68 @@ TEST(PhViewportPanel3dTest, TheQualityButtonGoesRound) {
   EXPECT_EQ(button->property("icon").toString(), icons.first());
 }
 
+// Each of the buttons beside it is a way to shade, clicked as a person does.
+TEST(PhViewportPanel3dTest, EachShadingButtonShadesSo) {
+  if (!PhEngine::instance().findSubsystem<PhSettingsServer>())
+    PhEngine::instance().registerSubsystem(
+        std::make_unique<PhSettingsServer>());
+  PhTheme theme;
+  ASSERT_TRUE(theme.load("dark"));
+  PhEditorState state;
+  QQmlEngine engine;
+  PhIconProvider::install(&engine);
+  engine.rootContext()->setContextProperty("editor", &PhEditor::instance());
+  engine.rootContext()->setContextProperty("theme", &theme);
+  engine.rootContext()->setContextProperty("editorState", &state);
+  QQmlComponent component(&engine,
+                          QUrl("qrc:/src/viewport/ViewportPanel3d.qml"));
+  QQuickWindow window;
+  window.resize(600, 400);
+  const std::unique_ptr<QObject> root(component.create());
+  auto *panel = qobject_cast<QQuickItem *>(root.get());
+  ASSERT_NE(panel, nullptr) << component.errorString().toStdString();
+  panel->setParentItem(window.contentItem());
+  panel->setSize(QSizeF(window.size()));
+  window.show();
+  auto *view = root->findChild<PhScene3dView *>("sceneView");
+  ASSERT_NE(view, nullptr);
+
+  const auto buttonOf = [&](int mode) {
+    const QString name = "shading" + QString::number(mode);
+    QList<QQuickItem *> items{panel};
+    for (qsizetype i = 0; i < items.size(); ++i) {
+      if (items[i]->objectName() == name)
+        return items[i];
+      items << items[i]->childItems();
+    }
+    return static_cast<QQuickItem *>(nullptr);
+  };
+  EXPECT_EQ(view->shadingMode(), PhScene3dView::Full);
+  float before = 0.0f;
+  for (const int mode : {PhScene3dView::Wireframe, PhScene3dView::Solid,
+                         PhScene3dView::Simple, PhScene3dView::Full}) {
+    QQuickItem *button = buttonOf(mode);
+    ASSERT_NE(button, nullptr) << mode;
+    ASSERT_TRUE(waitUntil([&] { return button->mapToScene({}).x() > before; }))
+        << "from the least to the most shaded";
+    const QPointF at = button->mapToScene(
+        QPointF(button->width() / 2.0, button->height() / 2.0));
+    before = static_cast<float>(at.x());
+    for (const auto type : {QEvent::MouseMove, QEvent::MouseButtonPress,
+                            QEvent::MouseButtonRelease}) {
+      const bool isHeld = type == QEvent::MouseButtonPress;
+      QMouseEvent event(type, at, window.mapToGlobal(at),
+                        type == QEvent::MouseMove ? Qt::NoButton
+                                                  : Qt::LeftButton,
+                        isHeld ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+      QCoreApplication::sendEvent(&window, &event);
+    }
+    EXPECT_EQ(view->shadingMode(), mode);
+    for (const int each : {PhScene3dView::Wireframe, PhScene3dView::Solid,
+                           PhScene3dView::Simple, PhScene3dView::Full})
+      EXPECT_EQ(buttonOf(each)->property("checked").toBool(), each == mode);
+  }
+}
 class PhSceneCompositeViewTest
     : public ::testing::TestWithParam<std::tuple<bool, bool>> {};
 

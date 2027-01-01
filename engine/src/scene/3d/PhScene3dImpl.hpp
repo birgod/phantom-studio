@@ -104,6 +104,8 @@ struct PhScene3d::SceneView {
   PhMatrix4f viewProjection = PhMatrix4f::Identity();
   PhVector3f cameraPosition{0.0f, 0.0f, 0.0f};
   PhVector3f cameraForward{0.0f, 0.0f, 1.0f};
+  PhVector3f cameraRight{1.0f, 0.0f, 0.0f};
+  PhVector3f cameraUp{0.0f, 1.0f, 0.0f};
   PhScene3dRenderMode mode = PhScene3dRenderMode::Runtime;
   PhShadingMode shadingMode = PhShadingMode::Full;
   // Lit by what the projectors throw.

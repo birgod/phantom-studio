@@ -101,6 +101,33 @@ TEST_F(PhMeshDetail, TheFurtherAwayTheCoarser) {
   EXPECT_EQ(mesh->view().mesh().indexCount(), all);
 }
 
+// Its wires are its own while they can be told apart, and of a coarser one
+// where they could not.
+TEST_F(PhMeshDetail, OfItsEdgesAsManyAsCanBeToldApart) {
+  const auto mesh = ball(true);
+  const uint32_t all = mesh->indexCount();
+  const auto seen = [&](float away) {
+    PhMatrix4f transform = PhMatrix4f::Zero();
+    transform(0, 0) = transform(1, 1) = 1.0f;
+    transform(2, 2) = transform(3, 2) = 1.0f;
+    transform(3, 3) = away;
+    return mesh->viewSeen(transform, 1000.0f, 1000.0f, 4.0f, true)
+        .mesh()
+        .indexCount();
+  };
+  seen(100.0f);
+  waitForLevels();
+  // Edges of a hundredth of a metre, here 9 pixels long and there 1, which the
+  // surface would allow to be fewer in both.
+  ASSERT_LT(indicesSeen(*mesh, 1.0f, 4.0f), all);
+  EXPECT_EQ(seen(1.0f), all);
+  const uint32_t far = seen(5.5f);
+  EXPECT_LT(far, all / 4);
+  // No fewer than that takes.
+  EXPECT_GT(far, indicesSeen(*mesh, 5.5f, 4.0f));
+  EXPECT_LT(seen(50.0f), far);
+}
+
 // As when a project is opened another time: not even its first picture has all
 // of the triangles.
 TEST_F(PhMeshDetail, WhatWasMadeOnceIsThereAtOnce) {

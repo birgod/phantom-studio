@@ -37,7 +37,7 @@ public:
   Q_ENUM(ViewPreset)
 
   // Mirrors PhShadingMode for QML.
-  enum Shading { Full, Simple, Wireframe };
+  enum Shading { Full, Simple, Wireframe, Solid };
   Q_ENUM(Shading)
 
   // Mirrors PhViewQuality for QML.

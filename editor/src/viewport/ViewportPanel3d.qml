@@ -228,15 +228,21 @@ Rectangle {
         ViewportButtonGroup {
             Repeater {
                 model: [
-                    { icon: "vector-triangle", name: "Wireframe", mode: 2 },
-                    { icon: "square",          name: "Simple",    mode: 1 },
-                    { icon: "sphere",          name: "Full",      mode: 0 }
+                    { icon: "vector-triangle", mode: PhScene3dView.Wireframe,
+                      tip: qsTr("Wireframe — edges only") },
+                    { icon: "cube",            mode: PhScene3dView.Solid,
+                      tip: qsTr("Solid — shapes only, all in one grey") },
+                    { icon: "palette",         mode: PhScene3dView.Simple,
+                      tip: qsTr("Simple — materials, without the scene's lights, shadows and sky") },
+                    { icon: "sphere",          mode: PhScene3dView.Full,
+                      tip: qsTr("Full — as it will be seen") }
                 ]
 
                 delegate: ViewportToolButton {
                     required property var modelData
                     icon: modelData.icon
-                    label: modelData.name + " shading"
+                    label: modelData.tip
+                    objectName: "shading" + modelData.mode
                     checked: scene3dView.shadingMode === modelData.mode
                     onTapped: scene3dView.shadingMode = modelData.mode
                 }

@@ -82,6 +82,7 @@ protected:
   bool usesLighting() const override { return true; }
   bool usesEnvironment() const override { return true; }
   bool cullsFrontFaces() const override { return true; }
+  bool findsItsShape() const override { return true; }
   void bindParameters(PhGpuCommandBuffer &commands,
                       const PhMaterialRenderContext &context) override;
 

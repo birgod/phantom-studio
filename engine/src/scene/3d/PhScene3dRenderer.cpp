@@ -32,6 +32,10 @@ PhColor toLinear(const PhColor &c) {
                  std::pow(c.b, 2.2f) * c.a, c.a);
 }
 
+// Behind a view for working in that does not show the scene's light: grey edges
+// and grey shapes are to stand out from it.
+const PhColor kStudioColor(0.2f, 0.21f, 0.23f, 1.0f);
+
 // Linear HDR, what the scene draws into and clears to `clearColor`.
 std::unique_ptr<PhGpuTexture> newSceneTarget(PhGpuDevice &device, int width,
                                              int height,
@@ -410,22 +414,28 @@ bool PhScene3dRenderer::renderImpl(
     return false;
   }
 
+  const PhScene3dRenderMode mode = selectedNodes ? PhScene3dRenderMode::Editor
+                                                 : PhScene3dRenderMode::Runtime;
+  // The other modes do not show the scene's light, but the pictures that its
+  // own cameras take do, and the decals of Simple are prepared with it.
+  const bool isSceneLit = _impl->shadingMode == PhShadingMode::Full;
+  const bool needsLight = isSceneLit || scene.hasOffscreenCameras();
+
   // Depth maps -- the lights' shadows and the projectors' occlusion, one atlas
   // -- and the environment both have to be complete before the scene pass
   // samples them, and both open passes of their own.
-  scene.prepareLightMaps(*commandBuffer, selectedNodes
-                                             ? PhScene3dRenderMode::Editor
-                                             : PhScene3dRenderMode::Runtime);
+  if (needsLight ||
+      (_impl->shadingMode == PhShadingMode::Simple && scene.hasDecals(mode)))
+    scene.prepareLightMaps(*commandBuffer, mode);
 
   // Convolve the environment before anything reads it, and before any pass is
   // open -- the prefilter needs passes of its own.
-  scene.prepareEnvironment(*commandBuffer, selectedNodes
-                                               ? PhScene3dRenderMode::Editor
-                                               : PhScene3dRenderMode::Runtime);
+  if (needsLight)
+    scene.prepareEnvironment(*commandBuffer, mode);
 
-  scene.gradeView(_impl->postProcess);
-  // A view of the wires or the bare colours is for looking at those.
-  if (_impl->shadingMode != PhShadingMode::Full)
+  if (isSceneLit)
+    scene.gradeView(_impl->postProcess);
+  else
     _impl->postProcess.setEffects({});
 
   // Render cameras with a target texture before the viewport pass.
@@ -472,9 +482,6 @@ bool PhScene3dRenderer::renderImpl(
                                         camera->viewProjectionMatrix(),
                                         _impl->coarseness / resolution);
 
-  const PhScene3dRenderMode mode = selectedNodes ? PhScene3dRenderMode::Editor
-                                                 : PhScene3dRenderMode::Runtime;
-
   // A view of what the camera would really record comes through its lens. The
   // editor's own view is for working in, and its gizmos are drawn straight.
   PhLensWarp *warp = nullptr;
@@ -494,7 +501,10 @@ bool PhScene3dRenderer::renderImpl(
   PhScene3dTarget target;
   target.color = warp ? warp->sceneTarget() : &sceneTarget;
   target.depth = warp ? warp->depthTarget() : &depthTarget;
-  target.clearColor = toLinear(_impl->clearColor);
+  // What the scene has behind it may be as bright as what stands before it
+  // here.
+  target.clearColor =
+      toLinear(isSceneLit || !selectedNodes ? _impl->clearColor : kStudioColor);
   // The overlay pass reads it back.
   target.keepsDepth = !warp;
   target.coarseness = _impl->coarseness;
@@ -515,11 +525,21 @@ bool PhScene3dRenderer::renderImpl(
   PhPostProcessChain::Depth depth;
   depth.texture = &depthTarget;
   depth.projection = camera->projectionMatrix();
-  if (!_impl->postProcess.render(*commandBuffer, sceneTarget,
-                                 *_impl->displayTarget,
-                                 warp ? nullptr : &depth)) {
-    return false;
+  // Without the scene's light its grade has nothing to go by, and the colours
+  // are to be those chosen.
+  const PhToneMapping toneMapping = _impl->postProcess.toneMapping();
+  const float exposure = _impl->postProcess.exposure();
+  if (!isSceneLit) {
+    _impl->postProcess.setToneMapping(PhToneMapping::None);
+    _impl->postProcess.setExposure(1.0f);
   }
+  const bool isGraded =
+      _impl->postProcess.render(*commandBuffer, sceneTarget,
+                                *_impl->displayTarget, warp ? nullptr : &depth);
+  _impl->postProcess.setToneMapping(toneMapping);
+  _impl->postProcess.setExposure(exposure);
+  if (!isGraded)
+    return false;
   // What a depth camera would measure, while the depth is still there.
   if (_impl->depthReadback && !warp && !selectedNodes)
     _impl->depthDrawn = _impl->drawMetres(*commandBuffer, depth.projection);

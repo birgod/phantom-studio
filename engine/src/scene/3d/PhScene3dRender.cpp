@@ -50,6 +50,7 @@
 #include "video/PhVideoFrame.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <iterator>
@@ -199,6 +200,28 @@ PhLightRenderData defaultHeadlight(const PhVector3f &cameraPosition,
   light.color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   light.intensity = 2.5f;
   return light;
+}
+
+// How long the edges of a mesh are to be in a picture, in pixels, for them to
+// be told apart.
+constexpr float kEdgesApart = 6.0f;
+
+// What lights a view that does not show the scene's own light: a lamp over the
+// shoulder of whoever looks, and a weak one from the other side, so that sides
+// turned away differ too. With the light from all round they come to about 1,
+// for the colours to be those chosen.
+const PhColor kStudioAmbient(0.26f, 0.27f, 0.29f, 1.0f);
+std::array<PhLightRenderData, 2> studioLights(const PhVector3f &forward,
+                                              const PhVector3f &right,
+                                              const PhVector3f &up) {
+  PhLightRenderData key;
+  key.kind = PhLightKind::Directional;
+  key.direction = (forward + right * 0.45f - up * 0.6f).normalized();
+  key.intensity = 0.75f;
+  PhLightRenderData fill = key;
+  fill.direction = (forward * 0.4f - right + up * 0.5f).normalized();
+  fill.intensity = 0.2f;
+  return {key, fill};
 }
 
 // One turned down to nothing is there still: a scene fades to black.
@@ -874,6 +897,12 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
   }
 }
 
+bool PhScene3d::hasDecals(PhScene3dRenderMode mode) const {
+  return std::ranges::any_of(
+      componentsIn<PhLightSource3d>(*this, _impl->roster, mode),
+      &PhLightSource3d::isDecal);
+}
+
 const PhEnvironmentRenderData *PhScene3d::frameEnvironment() const {
   return _impl->hasFrameEnvironment ? &_impl->frameEnvironment : nullptr;
 }
@@ -1056,6 +1085,8 @@ bool PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
     view.viewProjection = *overscan * view.viewProjection;
   view.cameraPosition = PhVector3f(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
   view.cameraForward = cameraForwardAxis(camera);
+  view.cameraRight = PhVector3f(viewInv(0, 0), viewInv(1, 0), viewInv(2, 0));
+  view.cameraUp = PhVector3f(viewInv(0, 1), viewInv(1, 1), viewInv(2, 1));
   view.mode = mode;
   view.shadingMode = shadingMode;
   view.layers = camera.cullingMask();
@@ -1168,16 +1199,31 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
                                       const PhScene3dTarget &target) {
   if (!target.color || !target.depth)
     return false;
-  const std::vector<PhLightSource3d *> sources =
-      lightSourcesIn(*this, _impl->roster, view.mode);
+  // Else nothing of its light is there, and what was prepared of it may be of
+  // another moment.
+  const bool isSceneLit = view.shadingMode == PhShadingMode::Full;
+  std::vector<PhLightSource3d *> sources;
+  if (isSceneLit || view.shadingMode == PhShadingMode::Simple)
+    sources = lightSourcesIn(*this, _impl->roster, view.mode);
   std::vector<PhProjectorRenderData> projectors;
-  if (view.withProjectors)
+  if (isSceneLit && view.withProjectors)
     collectProjectors(sources, _impl->frameProjectorTiles,
                       _impl->framePanoramicTiles, projectors);
   std::vector<PhLightRenderData> lights;
   const bool lamp =
       collectLights(sources, view.cameraPosition, view.cameraForward, lights);
   applyLightMaps(_impl->frameShadows, _impl->frameCookies, lights);
+  if (!isSceneLit) {
+    // After the maps, which go by a light's place in the list.
+    std::erase_if(lights, [](const PhLightRenderData &light) {
+      return light.kind != PhLightKind::Decal;
+    });
+    const auto studio =
+        studioLights(view.cameraForward, view.cameraRight, view.cameraUp);
+    lights.insert(lights.begin(), studio.begin(), studio.end());
+    if (lights.size() > PhFrameLighting::MaxLights)
+      lights.resize(PhFrameLighting::MaxLights);
+  }
   // Before anything is drawn, not after: the sun in lux is more than the
   // picture has numbers for.
   const float exposure =
@@ -1197,6 +1243,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   // before.
   std::optional<DepthGeometry> geometry;
   for (const PhScene3dShadowAssignment &each : _impl->frameShadows) {
+    if (!isSceneLit)
+      break;
     if (each.cascades <= 0 || each.lightIndex >= lights.size())
       continue;
     if (!geometry)
@@ -1215,7 +1263,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       light.castsShadows = false;
   }
   PhFrameLighting lighting;
-  lighting.ambient = _impl->ambientLight;
+  lighting.ambient = isSceneLit ? _impl->ambientLight : kStudioAmbient;
   if (const auto &occlusion = _impl->frameEffects.ambientOcclusion)
     lighting.occludesByMaterial = occlusion->byMaterial;
   if (const auto &highlights = _impl->frameEffects.highlights)
@@ -1224,7 +1272,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   // projectors read their occlusion out of the same texture.
   _impl->lightMaps.applyTo(lighting);
   // After the maps, which go by a light's place in the list.
-  if (!view.withProjectors) {
+  if (isSceneLit && !view.withProjectors) {
     std::erase_if(lights, [](const PhLightRenderData &light) {
       return light.kind == PhLightKind::Projector;
     });
@@ -1233,15 +1281,16 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
           defaultHeadlight(view.cameraPosition, view.cameraForward));
   }
   lighting.lights = lights;
-  const std::vector<PhSmokeCaster> smokes =
-      smokeIn(*this, _impl->roster, view.mode);
+  std::vector<PhSmokeCaster> smokes;
+  if (isSceneLit)
+    smokes = smokeIn(*this, _impl->roster, view.mode);
   lighting.smokes = &smokes;
   // Laid out, neighbours in the picture are not in the room: no part of it is
   // lit by some of the lights only.
   _impl->lightBuffer.fill(lighting,
                           view.laidOut ? nullptr : &view.viewProjection);
   lighting.isLaidOut = view.laidOut != nullptr;
-  if (_impl->hasFrameEnvironment)
+  if (isSceneLit && _impl->hasFrameEnvironment)
     lighting.environment = &environment;
 
   const bool msaa = target.msaaColor && target.msaaDepth;
@@ -1275,10 +1324,11 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   context.viewportX = viewport.x;
   context.viewportY = viewport.y;
   context.pixelRatio = target.resolution;
-  // Laid out, it is drawn elsewhere than it is; and the edges asked for are
-  // those of the mesh itself.
-  if (!view.laidOut && view.shadingMode != PhShadingMode::Wireframe)
-    context.meshError = meshErrorSet() * target.coarseness;
+  // Laid out, it is drawn elsewhere than it is.
+  if (!view.laidOut)
+    context.meshError =
+        meshErrorSet() * target.coarseness *
+        (view.shadingMode == PhShadingMode::Wireframe ? kEdgesApart : 1.0f);
   if (view.requests)
     *view.requests = {};
 
@@ -1337,6 +1387,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   };
   const auto lightingOf =
       [&](const PhDrawList3d::Shown &each) -> const PhFrameLighting * {
+    if (!isSceneLit && reachesAll)
+      return &lighting;
     const PhComponent3d &component = *each.component;
     float shadowStrength = each.mesh.shadowStrength;
     if (!each.mesh.mesh)
@@ -1349,6 +1401,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       return &lighting;
     const uint32_t layers =
         each.mesh.mesh ? each.mesh.layers : component.node()->shownLayers();
+    if (!isSceneLit)
+      return lightingIn(layers, nullptr);
     return lightingIn(layers, probeFor(_impl->frameProbes, component, layers),
                       shadowStrength);
   };
@@ -1396,7 +1450,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       context.sceneColor = _impl->sceneColor.texture();
   };
   const auto drawBackdrop = [&](PhGpuSampleCount samples) {
-    if (!view.laidOut && _impl->hasFrameEnvironment &&
+    if (isSceneLit && !view.laidOut && _impl->hasFrameEnvironment &&
         environment.showBackground && (_impl->frameSkyLayers & view.layers))
       _impl->skyboxRenderer.render(commandBuffer, environment,
                                    view.viewProjection, view.cameraPosition,
