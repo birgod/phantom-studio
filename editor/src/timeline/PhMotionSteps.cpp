@@ -351,22 +351,28 @@ void join(PhTimeline &timeline, std::span<const Mover> movers) {
 
 // ── The step ─────────────────────────────────────────────────────────────────
 
-int Making::add(PhTimeline &timeline, PhObject *owner, PhSceneNode &node,
-                const std::shared_ptr<PhComponent> &component,
-                const std::string &path, size_t index) {
+bool Making::add(PhSceneNode &node,
+                 const std::shared_ptr<PhComponent> &component, size_t index) {
   auto add = std::make_unique<PhAddComponentCommand>(&node, component, index);
   add->execute();
   if (component->ownerNode() != &node)
+    return false;
+  added.push_back(std::move(add));
+  return true;
+}
+int Making::add(PhTimeline &timeline, PhObject *owner, PhSceneNode &node,
+                const std::shared_ptr<PhComponent> &component,
+                const std::string &path, size_t index) {
+  if (!add(node, component, index))
     return -1;
   const PhTimeline without = timeline;
   const int track =
       PhTimelineOwner::trackFor(timeline, owner, *component, path);
   if (track < 0) {
     timeline = without;
-    add->undo();
-    return -1;
+    added.back()->undo();
+    added.pop_back();
   }
-  added.push_back(std::move(add));
   return track;
 }
 

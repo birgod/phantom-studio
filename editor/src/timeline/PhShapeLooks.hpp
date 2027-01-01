@@ -35,7 +35,8 @@ struct Own {
   // begins and ends are parts of what there is without the motion.
   PhTimeline keys;
   // Each modifier as it is without the motion, and so each Text Outline that is
-  // a shadow or an extrusion.
+  // a shadow or an extrusion. One of those that has no keys is only to be
+  // there.
   struct Modifier {
     std::string target;
     PhArchive component;
@@ -63,15 +64,20 @@ PH_EDITOR_API std::optional<Side> sideOf(const PhTimeline &timeline,
                                          const PhKeyEdits::Keys &keys,
                                          const ComponentOf &componentOf);
 // What those are, of one layer; each as is most likely where `comes` is not
-// said. Nothing where nothing changes.
+// said. Nothing where nothing changes; but `still`, that layer, has the shadows
+// and the extrusions of its text go with it that nothing of `timeline` moves.
 std::optional<Own> made(const PhTimeline &timeline,
                         const PhKeyEdits::Keys &keys, std::optional<bool> comes,
-                        const ComponentOf &componentOf);
+                        const ComponentOf &componentOf,
+                        const PhLayer *still = nullptr);
+// Whether that one has any.
+bool hasStill(const PhTimeline &timeline, const ComponentOf &componentOf,
+              const PhLayer &still);
 
 // The layers it would go on: the one that is, or that has, `object`, or else
 // those under it.
 std::vector<PhLayer *> layersFor(const Own &own, PhObject &object);
-// Whether any of those has anything of that.
+// Whether any of those has anything that is moved by it.
 bool takes(const Own &own, PhObject &object);
 // Whether those have all modifiers, shadows and extrusions it has without being
 // given any.

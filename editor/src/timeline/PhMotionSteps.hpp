@@ -143,6 +143,9 @@ struct Making {
   int add(PhTimeline &timeline, PhObject *owner, PhSceneNode &node,
           const std::shared_ptr<PhComponent> &component,
           const std::string &path, size_t index = SIZE_MAX);
+  // One that nothing moves. Whether it is there then.
+  bool add(PhSceneNode &node, const std::shared_ptr<PhComponent> &component,
+           size_t index = SIZE_MAX);
   // Keys the motion at `time`, which goes to `placed`. Where one of its kind
   // begins there or is under way, that is set up for this one. Answers the
   // component that has it; null when it cannot be there.

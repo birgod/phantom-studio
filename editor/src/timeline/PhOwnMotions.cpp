@@ -136,6 +136,11 @@ bool hasKeys(const PhTimelineTrack &track) {
   });
 }
 
+// And not only how something is.
+bool isMoving(const std::optional<PhShapeLooks::Own> &looks) {
+  return looks && std::ranges::any_of(looks->keys.tracks(), hasKeys);
+}
+
 // The tracks of the thing itself that it has something for.
 PhTimeline ownKeysFor(const Motion &motion, PhObject &object) {
   auto tracks = motion.keys.tracks();
@@ -182,6 +187,11 @@ struct OfNode {
   PhKeyEdits::Keys all;
   PhKeyEdits::Keys own; // those of the node itself
 };
+PhShapeMotions::ComponentOf componentsOf(const ObjectOf &objectOf) {
+  return [&objectOf](const std::string &target) {
+    return dynamic_cast<PhComponent *>(objectOf(target));
+  };
+}
 std::vector<OfNode> byNode(const PhTimeline &timeline,
                            const PhKeyEdits::Keys &keys,
                            const ObjectOf &objectOf) {
@@ -209,10 +219,11 @@ std::vector<OfNode> byNode(const PhTimeline &timeline,
 }
 
 // `said` is which of the two it is when somebody said so.
-std::optional<Motion>
-madeOfOne(const PhTimeline &timeline, const PhKeyEdits::Keys &keys,
-          bool comesTo, std::optional<bool> said,
-          const PhShapeMotions::ComponentOf &componentOf) {
+std::optional<Motion> madeOfOne(const PhTimeline &timeline,
+                                const PhKeyEdits::Keys &keys, bool comesTo,
+                                std::optional<bool> said,
+                                const PhShapeMotions::ComponentOf &componentOf,
+                                const PhLayer *still = nullptr) {
   Motion motion;
   const PhTimeline copied = PhKeyEdits::copy(timeline, keys);
   std::map<PhComponent *, size_t> numbers;
@@ -252,8 +263,8 @@ madeOfOne(const PhTimeline &timeline, const PhKeyEdits::Keys &keys,
     tracks.push_back(std::move(track));
   }
   motion.drawing = PhShapeMotions::made(timeline, keys, comesTo, componentOf);
-  motion.looks = PhShapeLooks::made(timeline, keys, said, componentOf);
-  if (tracks.empty() && !motion.drawing && !motion.looks)
+  motion.looks = PhShapeLooks::made(timeline, keys, said, componentOf, still);
+  if (tracks.empty() && !motion.drawing && !isMoving(motion.looks))
     return std::nullopt;
   motion.keys.setTracks(std::move(tracks));
   return motion;
@@ -264,13 +275,10 @@ madeOfOne(const PhTimeline &timeline, const PhKeyEdits::Keys &keys,
 std::optional<Motion> made(const PhTimeline &timeline,
                            const PhKeyEdits::Keys &keys,
                            std::optional<bool> comesTo,
-                           const ObjectOf &objectOf) {
+                           const ObjectOf &objectOf, bool withStill) {
   if (!objectOf)
     return madeOfOne(timeline, keys, comesTo.value_or(false), comesTo, {});
-  const PhShapeMotions::ComponentOf componentOf =
-      [&](const std::string &target) {
-        return dynamic_cast<PhComponent *>(objectOf(target));
-      };
+  const auto componentOf = componentsOf(objectOf);
   Motion several;
   std::vector<const PhSceneNode *> nodes;
   for (const OfNode &each : byNode(timeline, keys, objectOf)) {
@@ -279,7 +287,8 @@ std::optional<Motion> made(const PhTimeline &timeline,
         comesTo ? *comesTo
                 : PhOwnMotions::comesTo(timeline, each.own,
                                         PhMotionPresets::subjectOf(*each.node)),
-        comesTo, componentOf);
+        comesTo, componentOf,
+        withStill ? dynamic_cast<const PhLayer *>(each.node) : nullptr);
     if (!one)
       continue;
     const auto *node = dynamic_cast<const PhSceneNode *>(each.node);
@@ -305,6 +314,16 @@ std::optional<Motion> made(const PhTimeline &timeline,
         return node && nodes[0] && isUnder(*node, *nodes[0]);
       });
   return several;
+}
+
+bool hasStill(const PhTimeline &timeline, const PhKeyEdits::Keys &keys,
+              const ObjectOf &objectOf) {
+  return std::ranges::any_of(
+      byNode(timeline, keys, objectOf), [&](const OfNode &each) {
+        const auto *layer = dynamic_cast<const PhLayer *>(each.node);
+        return layer &&
+               PhShapeLooks::hasStill(timeline, componentsOf(objectOf), *layer);
+      });
 }
 
 // ── What it goes on ──────────────────────────────────────────────────────────
@@ -342,7 +361,8 @@ bool takesAll(const Motion &motion, PhObject &object, bool isGiven) {
          (!motion.drawing || isOnly(PhShapeMotions::shapesOf(object))) &&
          (!motion.looks ||
           (isOnly(PhShapeLooks::layersFor(*motion.looks, object)) &&
-           PhShapeLooks::takes(*motion.looks, object) &&
+           (!isMoving(motion.looks) ||
+            PhShapeLooks::takes(*motion.looks, object)) &&
            (isGiven || PhShapeLooks::hasAll(*motion.looks, object)))) &&
          countOf(ownKeysFor(motion, object)) == countOf(motion.keys);
 }
@@ -826,7 +846,8 @@ std::optional<Motion> motionFrom(const PhArchive &saved) {
         own.paints.push_back({paint.value(kTarget, ""),
                               paint.value(kComponent, PhArchive::object())});
     if (readKeys(own.keys, looks->find(kKeys)) && own.after >= 0.0 &&
-        std::ranges::any_of(own.keys.tracks(), hasKeys))
+        (std::ranges::any_of(own.keys.tracks(), hasKeys) ||
+         !own.modifiers.empty()))
       motion.looks = std::move(own);
   }
   auto tracks = motion.keys.tracks();
@@ -834,7 +855,7 @@ std::optional<Motion> motionFrom(const PhArchive &saved) {
     const auto part = partOf(track);
     return !hasKeys(track) || (part && *part >= motion.parts.size());
   });
-  if (tracks.empty() && !motion.drawing && !motion.looks)
+  if (tracks.empty() && !motion.drawing && !isMoving(motion.looks))
     return std::nullopt;
   motion.keys.setTracks(std::move(tracks));
   return motion;

@@ -299,9 +299,11 @@ public:
                                       const QStringList &on);
   // Saves keys of nodes, and of what is on them that moves them, as such a
   // motion: `comesTo` how that is by itself, or starting from it, where they do
-  // not say that, or else as is likely for each. False when they are none.
+  // not say that, or else as is likely for each. `withStill` has the shadows
+  // and extrusions of a text go with it that do not move. False when they are
+  // none.
   Q_INVOKABLE bool saveMotion(const QVariantList &keys, const QString &name,
-                              bool comesTo);
+                              bool comesTo, bool withStill = false);
   Q_INVOKABLE bool saveMotion(const QVariantList &keys, const QString &name);
   // Takes one that has them noticed off again, where the playhead is in it.
   Q_INVOKABLE void takeOffMotion(const QString &motion,
@@ -469,7 +471,7 @@ private:
   void askForLayers(const QString &motion, const QString &name,
                     const QStringList &objectIds, bool isAsked);
   bool saveKeys(const QVariantList &keys, const QString &name,
-                std::optional<bool> comesTo);
+                std::optional<bool> comesTo, bool withStill);
   // Those somebody saved.
   void addOwnMotionActions(QMenu &menu, const QStringList &objectIds,
                            int track);

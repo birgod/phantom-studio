@@ -2,6 +2,7 @@
 
 #include "timeline/PhOwnMotions.hpp"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -11,8 +12,9 @@
 
 PhSaveMotionDialog::PhSaveMotionDialog(bool hasSides,
                                        std::optional<bool> comesTo,
-                                       QWidget *parent)
+                                       bool hasStill, QWidget *parent)
     : QDialog(parent), _name(new QLineEdit), _side(new QComboBox),
+      _still(new QCheckBox(tr("With shadows and extrusions that do not move"))),
       _note(new QLabel) {
   setWindowTitle(tr("Save as Motion"));
   _name->setPlaceholderText(tr("What it is called in the Motion menu"));
@@ -28,6 +30,9 @@ PhSaveMotionDialog::PhSaveMotionDialog(bool hasSides,
   form->addRow(tr("Name"), _name);
   form->addRow(tr("Motion"), _side);
   form->setRowVisible(_side, hasSides);
+  form->addRow(tr("Look"), _still);
+  form->setRowVisible(_still, hasStill);
+  _still->setToolTip(tr("A text that has none of these gets them"));
   form->addRow(_note);
   form->addRow(buttons);
   setMinimumWidth(440);
@@ -53,3 +58,5 @@ std::optional<bool> PhSaveMotionDialog::comesTo() const {
   const QVariant side = _side->currentData();
   return side.isValid() ? std::optional(side.toBool()) : std::nullopt;
 }
+
+bool PhSaveMotionDialog::withStill() const { return _still->isChecked(); }

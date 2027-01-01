@@ -422,13 +422,14 @@ protected:
     return saved(std::vector{of}, name, comesTo);
   }
   PhOwnMotions::Motion saved(const std::vector<PhLayer *> &of, const char *name,
-                             std::optional<bool> comesTo = {}) {
+                             std::optional<bool> comesTo = {},
+                             bool withStill = false) {
     PhKeyEdits::Keys keys;
     for (PhLayer *each : of)
       for (const PhKeyEdits::Key &key : keysOn(each))
         keys.push_back(key);
     const auto motion =
-        PhOwnMotions::made(timeline(), keys, comesTo, objectOf());
+        PhOwnMotions::made(timeline(), keys, comesTo, objectOf(), withStill);
     EXPECT_TRUE(motion);
     std::string error;
     const std::string id = PhOwnMotions::save(*motion, name, error);
@@ -1696,6 +1697,153 @@ TEST_F(PhOwnLooksTest, ShadowsGoToTextsThatHaveNone) {
   with(second, Style::Shadow, {2.0f, -2.0f});
   EXPECT_EQ(PhOwnMotions::assigned(two, {first, second}),
             (std::vector<PhObject *>{second, first}));
+}
+
+// Those that do not move go with what does where that is asked for, and a text
+// that has them keeps its own.
+TEST_F(PhOwnLooksTest, StillShadowsGoWithWhatMoves) {
+  using Outline = PhTextOutlineLayerComponent;
+  using Style = Outline::Style;
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), blue(0.0f, 0.0f, 1.0f, 1.0f);
+  const auto with = [&](PhLayer *layer, Style style, float x, PhColor color) {
+    auto made = std::make_shared<Outline>();
+    made->setStyle(style);
+    made->setLineWidth(6.0f);
+    made->setLineColor(color);
+    made->setOffset({x, -x});
+    layer->addComponent(made);
+    return made.get();
+  };
+  const auto outlinesOf = [](PhLayer *layer) {
+    return layer->getComponents<Outline>();
+  };
+  const auto at = [](float x) {
+    return PhVariant(std::make_shared<PhVector2f>(x, -x));
+  };
+  PhLayer *source = textLayer("Source", 100);
+  with(source, Style::Line, 0.0f, blue);
+  Outline *thick = with(source, Style::Extrusion, 10.0f, red);
+  with(source, Style::Shadow, 20.0f, blue);
+  EXPECT_FALSE(PhOwnMotions::hasStill(timeline(), keysOn(source), objectOf()))
+      << "of nothing that moves";
+  letters("riseIn", source, 1.0);
+  EXPECT_TRUE(PhOwnMotions::hasStill(timeline(), keysOn(source), objectOf()));
+  EXPECT_FALSE(saved(std::vector{source}, "Without").looks);
+
+  const auto motion = saved(std::vector{source}, "With", {}, true);
+  ASSERT_TRUE(motion.looks);
+  EXPECT_EQ(motion.looks->modifiers.size(), 2u);
+  EXPECT_TRUE(motion.looks->keys.tracks().empty());
+  // By way of its letters, and the size of those.
+  PhLayer *none = textLayer("None", 50), *bar = shape(Has::Both);
+  EXPECT_TRUE(PhOwnMotions::takes(motion, {none}));
+  EXPECT_FALSE(PhOwnMotions::takes(motion, {bar}));
+  put(motion, none, 2.0);
+  auto its = outlinesOf(none);
+  ASSERT_EQ(its.size(), 2u);
+  EXPECT_EQ(its[0]->style(), Style::Extrusion);
+  EXPECT_EQ(its[1]->style(), Style::Shadow);
+  EXPECT_EQ(its[0]->lineColor(), red);
+  EXPECT_NEAR(its[0]->lineWidth(), 3.0f, 1e-4f);
+  EXPECT_NEAR(its[0]->offset().x(), 5.0f, 1e-4f);
+  EXPECT_NEAR(its[1]->offset().y(), -10.0f, 1e-4f);
+  EXPECT_EQ(trackOf(its[0]), -1);
+  EXPECT_EQ(all<Animator>(none).size(), 1u);
+  // Again they are there.
+  put(motion, none, 6.0);
+  EXPECT_EQ(outlinesOf(none).size(), 2u);
+  steps.back()->undo();
+  steps.pop_back();
+  steps.back()->undo();
+  EXPECT_TRUE(outlinesOf(none).empty());
+  steps.back()->execute();
+  EXPECT_EQ(outlinesOf(none).size(), 2u);
+
+  PhLayer *some = textLayer("Some", 100);
+  const Outline *own = with(some, Style::Extrusion, 3.0f, blue);
+  put(motion, some, 0.0);
+  its = outlinesOf(some);
+  ASSERT_EQ(its.size(), 2u);
+  EXPECT_EQ(its[0], own);
+  EXPECT_EQ(own->offset(), PhVector2f(3.0f, -3.0f));
+  EXPECT_EQ(own->lineColor(), blue);
+
+  // One that is held by keys is still too, as those have it; one that moves is
+  // none, whether its keys are of the motion or not.
+  look(thick, "offset", "Vector2f", {{0.0, at(30.0f)}, {1.0, at(30.0f)}});
+  const auto held = saved(std::vector{source}, "Held", {}, true);
+  PhLayer *other = textLayer("Other", 100);
+  put(held, other, 0.0);
+  ASSERT_EQ(outlinesOf(other).size(), 2u);
+  EXPECT_NEAR(outlinesOf(other)[0]->offset().x(), 30.0f, 1e-4f);
+  look(thick, "offset", "Vector2f", {{2.0, at(0.0f)}});
+  auto keys = keysOn(source);
+  std::erase_if(keys, [&](const PhKeyEdits::Key &key) {
+    return key.track == trackOf(thick);
+  });
+  const auto apart = PhOwnMotions::made(timeline(), keys, {}, objectOf(), true);
+  ASSERT_TRUE(apart && apart->looks);
+  ASSERT_EQ(apart->looks->modifiers.size(), 1u);
+  EXPECT_EQ(apart->looks->modifiers[0].component.value("style", ""), "Shadow");
+
+  // The first extrusion stays, and the second one is what moves: so it is there
+  // as well.
+  PhLayer *two = textLayer("Two", 100);
+  with(two, Style::Extrusion, 5.0f, red);
+  look(with(two, Style::Extrusion, 10.0f, blue), "offset", "Vector2f",
+       {{0.0, at(0.0f)}, {1.0, at(10.0f)}});
+  const auto second = saved(std::vector{two}, "Second", {}, true);
+  PhLayer *has = textLayer("Has", 100), *both = textLayer("Both", 100);
+  with(has, Style::Extrusion, 2.0f, red);
+  put(second, std::vector{has, both}, 0.0);
+  for (PhLayer *each : {has, both}) {
+    its = outlinesOf(each);
+    ASSERT_EQ(its.size(), 2u);
+    EXPECT_EQ(keysOf(its[0], "offset"), nullptr);
+    EXPECT_NE(keysOf(its[1], "offset"), nullptr);
+    EXPECT_EQ(its[1]->lineColor(), blue);
+  }
+
+  // Alone they are no motion.
+  auto broken = motion;
+  broken.parts.clear();
+  broken.keys = {};
+  std::string error;
+  EXPECT_FALSE(PhOwnMotions::read(PhOwnMotions::save(broken, "None", error)));
+  EXPECT_FALSE(PhOwnMotions::made(
+      timeline(),
+      {{trackOf(thick), 0, "offset", 0.0}, {trackOf(thick), 0, "offset", 1.0}},
+      {}, objectOf(), true));
+}
+// Of several layers each text has its own, and they go to what has them.
+TEST_F(PhOwnLooksTest, StillShadowsAreOfTheirLayer) {
+  using Outline = PhTextOutlineLayerComponent;
+  const auto shade = [](PhLayer *layer) {
+    auto made = std::make_shared<Outline>();
+    made->setStyle(Outline::Style::Shadow);
+    made->setOffset({5.0f, -5.0f});
+    layer->addComponent(made);
+  };
+  PhLayer *plain = textLayer("Plain", 100), *cast = textLayer("Cast", 100);
+  for (PhLayer *each : {plain, cast})
+    look(each, "opacity", "float",
+         {{0.0, PhVariant(0.0f)}, {1.0, PhVariant(1.0f)}});
+  shade(cast);
+  const auto motion = saved(std::vector{plain, cast}, "Two", {}, true);
+  ASSERT_EQ(motion.layers.size(), 2u);
+  EXPECT_FALSE(motion.layers[0].looks);
+  ASSERT_TRUE(motion.layers[1].looks);
+
+  PhLayer *bar = shape(Has::Both), *title = textLayer("Title", 100);
+  EXPECT_EQ(PhOwnMotions::assigned(motion, {title, bar}),
+            (std::vector<PhObject *>{bar, title}));
+  put(motion, std::vector{bar, title}, 0.0);
+  EXPECT_EQ(title->getComponents<Outline>().size(), 1u);
+  EXPECT_TRUE(bar->getComponents<Outline>().empty());
+  // What is no text has the rest of it.
+  PhLayer *other = shape(Has::Both), *third = shape(Has::Both);
+  put(motion, std::vector{other, third}, 0.0);
+  EXPECT_NE(keysOf(third, "opacity"), nullptr);
 }
 
 // One that comes and goes again is as far aside in between as it was, or as it

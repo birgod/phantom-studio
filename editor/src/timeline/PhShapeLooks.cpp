@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -252,6 +253,7 @@ std::optional<Painted> paintedAt(PhObject &object, const std::string &path) {
 struct Keyed {
   PhComponent *component;
   std::vector<PhAnimationTrack> keys;
+  bool isStill = false; // by those
 };
 
 // How one is filled, and its outline drawn, where its gradients have keys;
@@ -436,6 +438,23 @@ void sayHow(PhAnimationTrack &property) {
     property.channel(c).setKeys(std::move(keys[c]));
 }
 
+// Whether it is the same with all of its keys.
+bool staysAsItIs(const PhAnimationTrack &property) {
+  const Numbers first = numbersAt(property, firstOf(property));
+  return std::ranges::all_of(property.channels()[0].keys(),
+                             [&](const PhKeyframe &key) {
+                               return isSame(numbersAt(property, key), first);
+                             });
+}
+// All of one layer, in the order they are drawn in.
+void putInOrder(std::vector<Keyed> &all) {
+  std::ranges::stable_sort(all, {}, [](const Keyed &keyed) {
+    const auto components =
+        static_cast<PhLayer *>(keyed.component->ownerNode())->allComponents();
+    return std::ranges::find(components, keyed.component) - components.begin();
+  });
+}
+
 // What of copied keys is one, by component, in the order those are drawn in.
 std::vector<Keyed> keyedIn(const PhTimeline &copied,
                            const ComponentOf &componentOf) {
@@ -470,19 +489,44 @@ std::vector<Keyed> keyedIn(const PhTimeline &copied,
   }
   // What stays as it is does nothing.
   for (Keyed &keyed : all)
-    std::erase_if(keyed.keys, [](const PhAnimationTrack &property) {
-      const Numbers first = numbersAt(property, firstOf(property));
-      return std::ranges::all_of(
-          property.channels()[0].keys(), [&](const PhKeyframe &key) {
-            return isSame(numbersAt(property, key), first);
-          });
-    });
+    std::erase_if(keyed.keys, staysAsItIs);
   std::erase_if(all, [](const Keyed &keyed) { return keyed.keys.empty(); });
-  std::ranges::stable_sort(all, {}, [](const Keyed &keyed) {
-    const auto components =
-        static_cast<PhLayer *>(keyed.component->ownerNode())->allComponents();
-    return std::ranges::find(components, keyed.component) - components.begin();
-  });
+  putInOrder(all);
+  return all;
+}
+
+// The shadows and the extrusions of the text of a layer that nothing moves,
+// each with the keys that hold it as it is.
+std::vector<Keyed> stillOnesOf(const PhLayer &layer, const PhTimeline &timeline,
+                               const ComponentOf &componentOf) {
+  std::vector<Keyed> all;
+  if (!layer.getEnabledComponent<Text>())
+    return all;
+  for (TextOutline *outline : layer.getComponents<TextOutline>()) {
+    if (!outline->isEnabled() || !isAside(*outline))
+      continue;
+    Keyed keyed{outline, {}, true};
+    for (const PhTimelineTrack &track : timeline.tracks()) {
+      if (!componentOf || componentOf(track.target) != outline)
+        continue;
+      for (const PhTimelineClip &clip : track.clips)
+        for (const PhAnimationTrack &property : clip.animation.tracks()) {
+          if (!isWhole(property))
+            continue;
+          const auto same = std::ranges::find(keyed.keys, property.path(),
+                                              &PhAnimationTrack::path);
+          if (!staysAsItIs(property) ||
+              (same != keyed.keys.end() &&
+               !isSame(numbersAt(*same, firstOf(*same)),
+                       numbersAt(property, firstOf(property)))))
+            keyed.isStill = false;
+          else if (same == keyed.keys.end())
+            keyed.keys.push_back(property);
+        }
+    }
+    if (keyed.isStill)
+      all.push_back(std::move(keyed));
+  }
   return all;
 }
 
@@ -879,14 +923,13 @@ struct Putting {
 class OutlineTargets {
 public:
   explicit OutlineTargets(const Own &own) {
-    for (const PhTimelineTrack &track : own.keys.tracks()) {
-      if (!track.target.starts_with("outline "))
-        continue;
-      const auto aside = asideOf(own, track.target);
-      auto &all = aside ? _asides[aside->style()] : _others;
-      if (std::ranges::find(all, track.target) == all.end())
-        all.push_back(track.target);
-    }
+    for (const Own::Modifier &modifier : own.modifiers)
+      if (const auto aside = asideOf(modifier))
+        _asides[aside->style()].push_back(modifier.target);
+    for (const PhTimelineTrack &track : own.keys.tracks())
+      if (track.target.starts_with("outline ") && !asideOf(own, track.target) &&
+          std::ranges::find(_others, track.target) == _others.end())
+        _others.push_back(track.target);
   }
   // Empty for none.
   std::string next(const TextOutline &outline) {
@@ -1101,13 +1144,17 @@ bool Putting::key(PhLayer &layer, const Own &own,
   std::shared_ptr<PhLayerComponent> made;
   if (!component) {
     made = givenTo(layer, modifier);
+    const bool isStill =
+        made && isAside(*made) &&
+        std::ranges::find(own.keys.tracks(), modifier.target,
+                          &PhTimelineTrack::target) == own.keys.tracks().end();
     std::string first;
     if (made)
       eachKeyed(own, modifier, *made,
                 [&](const PhAnimationTrack &property, bool) {
                   first = property.path();
                 });
-    if (first.empty())
+    if (first.empty() && !isStill)
       return true;
     // Its lengths are for a layer of that size.
     for (const PhPropertyInfo &each : made->typeInfo()->properties())
@@ -1120,8 +1167,10 @@ bool Putting::key(PhLayer &layer, const Own &own,
           number *= largerFor(*made);
         made->setProperty(each.name(), adapter.compose(numbers));
       }
-    if (making.add(timeline, owner, layer, made, first,
-                   placeFor(layer, own, modifier)) < 0)
+    const size_t place = placeFor(layer, own, modifier);
+    if (isStill)
+      return making.add(layer, made, place);
+    if (making.add(timeline, owner, layer, made, first, place) < 0)
       return false;
     component = made.get();
   }
@@ -1271,8 +1320,13 @@ std::optional<Side> sideOf(const PhTimeline &timeline,
 
 std::optional<Own> made(const PhTimeline &timeline,
                         const PhKeyEdits::Keys &keys, std::optional<bool> comes,
-                        const ComponentOf &componentOf) {
+                        const ComponentOf &componentOf, const PhLayer *still) {
   auto all = keyedIn(PhKeyEdits::copy(timeline, keys), componentOf);
+  if (still) {
+    std::ranges::move(stillOnesOf(*still, timeline, componentOf),
+                      std::back_inserter(all));
+    putInOrder(all);
+  }
   if (all.empty())
     return std::nullopt;
   Own own;
@@ -1283,13 +1337,22 @@ std::optional<Own> made(const PhTimeline &timeline,
   own.after = std::numeric_limits<double>::infinity();
   for (const Keyed &keyed : all)
     for (const PhAnimationTrack &property : keyed.keys)
-      own.after = std::min(own.after, firstOf(property).time);
+      if (!keyed.isStill)
+        own.after = std::min(own.after, firstOf(property).time);
+  if (!std::isfinite(own.after))
+    own.after = 0.0;
 
   const bool likely = sidesOf(all) > 0;
   std::map<std::string, size_t> numbers;
   for (const Keyed &keyed : all) {
     const char *sort = sortOf(*keyed.component);
     const std::string target = targetOf(sort, numbers[sort]++);
+    if (keyed.isStill) {
+      own.modifiers.push_back(
+          {target,
+           savedOf(keyed, std::vector<bool>(keyed.keys.size(), false))});
+      continue;
+    }
     std::vector<bool> sides;
     for (const PhAnimationTrack &property : keyed.keys) {
       const auto itself = comesByItself(keyed);
@@ -1338,15 +1401,24 @@ std::optional<Own> made(const PhTimeline &timeline,
   return own;
 }
 
+bool hasStill(const PhTimeline &timeline, const ComponentOf &componentOf,
+              const PhLayer &still) {
+  return !stillOnesOf(still, timeline, componentOf).empty();
+}
+
 std::vector<PhLayer *> layersFor(const Own &own, PhObject &object) {
   const auto isText = [](const PhTimelineTrack &track) {
     return track.target.starts_with("text ") ||
            track.target.starts_with("outline ");
   };
+  const auto asideOfAny = [](const Own::Modifier &modifier) {
+    return modifier.target.starts_with("outline ");
+  };
   std::vector<PhLayer *> layers;
   if (!std::ranges::all_of(own.keys.tracks(), isText))
     layers = PhShapeMotions::shapesOf(object);
-  if (std::ranges::any_of(own.keys.tracks(), isText))
+  if (std::ranges::any_of(own.keys.tracks(), isText) ||
+      std::ranges::any_of(own.modifiers, asideOfAny))
     if (auto *layer = dynamic_cast<PhLayer *>(PhTimelineOwner::nodeOf(&object)))
       collectTexts(*layer, layers);
   return layers;
