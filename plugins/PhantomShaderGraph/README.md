@@ -131,6 +131,22 @@ A shader in [ISF](https://isf.video) (`.fs`, `.isf`) or of [Shadertoy](https://w
 
   `p` comes in as the points wired in are, and goes on as `main` leaves it: `position`, `size` (0 is not shown), `rotation` (a quaternion), `color`, `velocity`, `intensity` and `custom`, four numbers for any use. The arguments after it, up to 16, are the inputs: `float` to `float4`, `int` or `bool`. With nothing wired in, the points are as many as Count says, all at the origin.
 - A point's code has without asking: `index` and `count`; `time`, `deltaTime` and `frame`, 0 in the first step; `previous()`, the point as the step before left it, and `previous(i)` and `incoming(i)`, another point (past the last, one that is not shown); `random(n)`, another number from 0 to 1 for each point and `n`, always the same; `noise(p)`, about -1 to 1, and `swirl(p)`, a flow that never bunches up; `turnAbout(axis, radians)`, `turnBy(rotation, vector)` and `turnAfter(last, first)`.
+- `nearby()` goes through the other points round this one, as far off as the node's Nearby Reach, here for points that keep apart:
+
+  ```hlsl
+  void main(inout Point p, float push = 2.0)
+  {
+      if (frame > 0)
+          p = previous();
+      Nearby other = nearby();
+      while (other.next())
+          p.velocity += other.away / max(other.distance, 0.001)
+              * (1.0 - other.distance / nearbyReach) * push * deltaTime;
+      p.position += p.velocity * deltaTime;
+  }
+  ```
+
+  Each has its `index`, for `previous(i)` and `incoming(i)`, its `position` and `velocity`, `away`, the way from it to here, and `distance`. `nearby(place)` and `nearby(place, radius)` look round another place, never further than Nearby Reach. They are as the step before left them in code that uses `previous`, else as they come in; a point that is not shown, and the point itself, are left out. In a crowd, more than 32 in a cube with sides as long as the reach, only some are looked at, each standing for `weight` of them: multiply by it what is summed up.
 - Code that uses the clock or `previous` is run every frame, or as often a second as Step Rate says, which gives the same at any frame rate; other code only when something that comes in changes. `previous` begins anew with the scene and with `reset`.
 - ⚠️ Code runs on the GPU as it is written. A loop that does not end, or takes too long, can hang the GPU, the whole computer's: save before trying one.
 - A timeline keys the values a layer's graph names, on the layer's Shader Graph component. A material is an asset and no object of the scene, so its values are keyed on a **Material Values** component: it sets them for its node and what is under it alone, the material and whatever else is drawn with it staying as they are. It is for the mesh renderers there.

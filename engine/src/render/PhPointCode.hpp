@@ -15,6 +15,7 @@
 #include <vector>
 
 class PhGpuPoints;
+class PhPointGrid;
 
 // HLSL someone wrote for what becomes of one point, and the compute shader it
 // is made into: compiled by a plugin (PhShaderGraphCompiler) off the engine's
@@ -71,6 +72,11 @@ public:
     // What is told of the points made: the code may put them anywhere.
     PhAABB bounds;
     float largest = 1.0f;
+    // For code that looks for the points round a place: how far off it finds
+    // them, and what is made for that, kept from one step to the next. One of
+    // its own without.
+    float nearbyReach = 0.1f;
+    PhPointGrid *grid = nullptr;
   };
   // Null when the GPU would not.
   static std::shared_ptr<PhGpuPoints> run(const PhPointProgram &program,

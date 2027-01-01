@@ -33,6 +33,12 @@ public:
   float stepRate() const;
   void setStepRate(float perSecond);
 
+  // How far off code that looks for the points round one finds them, in metres.
+  float nearbyReach() const;
+  void setNearbyReach(float metres);
+  // Whether the code does that.
+  bool looksNearby() const;
+
   PhDiagnostic status() const;
 
   void setGraph(PhGraph *graph) override;

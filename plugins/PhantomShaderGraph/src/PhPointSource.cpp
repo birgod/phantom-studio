@@ -33,6 +33,7 @@ PhShaderGraphCompiler::PointSource phPointSource(const std::string &code) {
     return source;
 
   source.program.usesPrevious = read.usesPrevious;
+  source.program.usesNearby = read.usesNearby;
   source.program.goesOn = read.usesPrevious || read.usesClock;
   for (const auto &argument : read.arguments)
     source.program.values.push_back({argument.name, argument.type});
@@ -44,6 +45,8 @@ PhShaderGraphCompiler::PointSource phPointSource(const std::string &code) {
   std::string &to = source.code;
   if (read.usesPrevious)
     to += "#define PH_POINT_PREVIOUS\n";
+  if (read.usesNearby)
+    to += "#define PH_POINT_NEARBY\n";
   to += "#include \"point_code.hlsli\"\n#define main phMain\n"
         "namespace phCode\n{\n";
   to += place(1) + read.text + "\n";
@@ -63,6 +66,8 @@ PhShaderGraphCompiler::PointSource phPointSource(const std::string &code) {
         "    frame = phStep.y;\n    time = phTimes.x;\n"
         "    deltaTime = phTimes.y;\n"
         "    Point phPoint = incoming(index);\n";
+  if (read.usesNearby)
+    to += "    nearbyReach = phTimes.z;\n";
   std::string given;
   for (size_t i = 0; i < read.arguments.size(); ++i) {
     const auto &argument = read.arguments[i];

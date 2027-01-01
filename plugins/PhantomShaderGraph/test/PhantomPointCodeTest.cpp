@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include <Eigen/Dense>
 #include <gtest/gtest.h>
 
 using namespace std::chrono_literals;
@@ -77,6 +78,9 @@ TEST(PhPointCodeText, KnowsWhetherItGoesOnByItself) {
   EXPECT_TRUE(with("p = previous();").usesPrevious);
   EXPECT_FALSE(with("/* time */ p.size = sometime; // previous").usesClock);
   EXPECT_FALSE(with("/* time */ p.size = 1; // previous").usesPrevious);
+  EXPECT_TRUE(with("Nearby n = nearby();").usesNearby);
+  EXPECT_FALSE(with("Nearby n = nearby();").usesPrevious);
+  EXPECT_FALSE(with("p.size = 1; // nearby").usesNearby);
   EXPECT_TRUE(
       readPoint("#define NOW time\nvoid main(inout Point p) {}").usesClock)
       << "a macro has it";
@@ -419,6 +423,158 @@ TEST_F(PhantomPointCodeTest, AStepRateIsTheSameAtAnyFrameRate) {
   const float once = after(10.0, 1);
   EXPECT_LT(once, 0.1f);
   EXPECT_GT(once, 0.0f);
+}
+
+// Those round each, no more and no fewer than going through all of them finds.
+TEST_F(PhantomPointCodeTest, ItFindsThePointsNearby) {
+  const std::string body = R"(
+void main(inout Point p, float radius = 1.0)
+{
+    Nearby other = nearby(p.position, radius);
+    float3 sum = 0;
+    while (other.next()) {
+        p.custom.x += other.weight;
+        sum += other.away;
+        if (any(abs(other.position - incoming(other.index).position) > 0) ||
+            abs(length(other.away) - other.distance) > 1e-5 ||
+            other.index == index)
+            p.custom.w = 1;
+    }
+    p.velocity = sum;
+    p.custom.z = nearbyReach;
+})";
+  auto *node = add(body);
+  node->setNearbyReach(0.3f);
+  EXPECT_TRUE(node->looksNearby());
+  std::vector<PhVector3f> at;
+  uint32_t state = 7;
+  const auto next = [&state] {
+    state = state * 1664525u + 1013904223u;
+    return float(state >> 8) / float(1u << 24);
+  };
+  for (int i = 0; i < 1500; ++i)
+    at.emplace_back(next() * 2.0f - 1.0f, next() * 2.0f - 1.0f, next() - 0.5f);
+  give(node, "points", PhVariant(sent(at)));
+  ASSERT_TRUE(built(node)) << node->status().message;
+  graph.start();
+  const auto expect = [&](float radius) {
+    ASSERT_TRUE(made(node)) << node->status().message;
+    const auto read = made(node)->read();
+    ASSERT_EQ(read.size(), at.size());
+    size_t most = 0;
+    for (size_t i = 0; i < at.size(); ++i) {
+      size_t count = 0;
+      Eigen::Vector3f sum = Eigen::Vector3f::Zero();
+      bool onEdge = false; // either is right there
+      for (size_t k = 0; k < at.size(); ++k) {
+        const Eigen::Vector3f off = at[i].toEigen() - at[k].toEigen();
+        onEdge = onEdge || std::abs(off.norm() - radius) < 1e-5f;
+        if (k == i || off.norm() >= radius)
+          continue;
+        ++count;
+        sum += off;
+      }
+      most = std::max(most, count);
+      if (onEdge)
+        continue;
+      ASSERT_EQ(read[i].custom[0], float(count)) << i;
+      ASSERT_EQ(read[i].custom[3], 0.0f) << i;
+      for (int axis = 0; axis < 3; ++axis)
+        ASSERT_NEAR(read[i].velocity[axis], sum[axis], 1e-3f) << i;
+    }
+    EXPECT_GT(most, 3u);
+  };
+  graph.update(0.1);
+  expect(0.3f);
+  EXPECT_NEAR(made(node)->read()[0].custom[2], 0.3f, 1e-6f);
+  give(node, "radius", PhVariant(0.2));
+  graph.update(0.1);
+  expect(0.2f);
+  // Another reach is something new.
+  give(node, "radius", PhVariant(10.0));
+  node->setNearbyReach(0.25f);
+  graph.update(0.1);
+  expect(0.25f);
+  graph.stop();
+}
+
+// Of a simulation they are as the step before left them; and with none that
+// came in, there is nobody near in the first.
+TEST_F(PhantomPointCodeTest, ThoseNearbyAreOfTheStepBefore) {
+  auto *node = add(R"(
+void main(inout Point p)
+{
+    if (frame == 0) {
+        p.position.x = index * 0.1;
+        p.velocity = float3(0, index, 0);
+        Nearby none = nearby();
+        p.custom.y = none.next() ? 1 : 0;
+        return;
+    }
+    p = previous();
+    p.custom.x = 0;
+    p.custom.z = 0;
+    Nearby other = nearby();
+    while (other.next()) {
+        p.custom.x += 1;
+        p.custom.z += other.velocity.y;
+    }
+    p.position.x *= 2;
+})",
+                   100);
+  node->setNearbyReach(0.15f);
+  ASSERT_TRUE(built(node)) << node->status().message;
+  graph.start();
+  graph.update(0.1);
+  ASSERT_TRUE(made(node)) << node->status().message;
+  for (const PhGpuPoint &p : made(node)->read())
+    ASSERT_EQ(p.custom[1], 0.0f);
+  graph.update(0.1);
+  auto read = made(node)->read();
+  EXPECT_EQ(read[0].custom[0], 1.0f);
+  for (size_t i = 1; i + 1 < read.size(); ++i) {
+    ASSERT_EQ(read[i].custom[0], 2.0f) << i;
+    ASSERT_EQ(read[i].custom[2], float(2 * i)) << i;
+  }
+  // They are twice as far apart by now.
+  graph.update(0.1);
+  for (const PhGpuPoint &p : made(node)->read())
+    ASSERT_EQ(p.custom[0], 0.0f);
+  graph.stop();
+}
+
+// A point that is not shown is not found; of a crowd in one place some are
+// looked at, which stand for all.
+TEST_F(PhantomPointCodeTest, ACrowdNearbyIsSampled) {
+  auto *node = add(R"(
+void main(inout Point p)
+{
+    if (frame == 0) {
+        p.position = 0.01 * float3(random(0), random(1), random(2));
+        p.size = index < 1000 ? 1 : 0;
+        return;
+    }
+    p = previous();
+    p.custom = 0;
+    Nearby other = nearby(float3(0.005, 0.005, 0.005));
+    while (other.next())
+        p.custom += float4(other.weight, 1, other.index >= 1000 ? 1 : 0, 0);
+})",
+                   1200);
+  node->setNearbyReach(0.5f);
+  ASSERT_TRUE(built(node)) << node->status().message;
+  graph.start();
+  graph.update(0.1);
+  graph.update(0.1);
+  ASSERT_TRUE(made(node)) << node->status().message;
+  for (const PhGpuPoint &p : made(node)->read()) {
+    if (p.size == 0.0f)
+      continue;
+    ASSERT_NEAR(p.custom[0], 1000.0f, 50.0f);
+    ASSERT_LT(p.custom[1], 40.0f);
+    ASSERT_EQ(p.custom[2], 0.0f);
+  }
+  graph.stop();
 }
 
 // Each point is seen as all of them were left.

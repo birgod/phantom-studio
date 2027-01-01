@@ -15,6 +15,7 @@
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "render/PhGpuPoints.hpp"
+#include "render/PhPointGrid.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "serialization/PhArchive.hpp"
 #include "serialization/PhArchiveFile.hpp"
@@ -27,6 +28,7 @@
 #include <mutex>
 #include <span>
 #include <utility>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -66,6 +68,7 @@ std::optional<Record> readRecord(const PhShaderPlace &place) {
   record.key = file->value("key", "");
   record.program.goesOn = file->value("goesOn", false);
   record.program.usesPrevious = file->value("usesPrevious", false);
+  record.program.usesNearby = file->value("usesNearby", false);
   if (const PhArchive &values = (*file)["values"]; values.isArray())
     for (const PhArchive &value : values.elements())
       record.program.values.push_back(
@@ -90,6 +93,7 @@ bool writeRecord(const PhShaderPlace &place, const Record &record) {
                          {"key", record.key},
                          {"goesOn", record.program.goesOn},
                          {"usesPrevious", record.program.usesPrevious},
+                         {"usesNearby", record.program.usesNearby},
                          {"values", values}}),
       PhArchive::Format::JSON);
 }
@@ -138,7 +142,8 @@ pipelineOf(PhGpuDevice &device, const PhPointProgram &program) {
   std::shared_ptr<PhGpuComputePipeline> made = device.newComputePipeline();
   PhGpuComputePipeline::Desc desc;
   desc.path = program.shader + ".comp.spv";
-  desc.readOnlyStorageBuffers = program.usesPrevious ? 2 : 1;
+  desc.readOnlyStorageBuffers =
+      1 + (program.usesPrevious ? 1 : 0) + (program.usesNearby ? 2 : 0);
   desc.readWriteStorageBuffers = 1;
   desc.uniformBuffers = 1;
   desc.threadsX = kThreads;
@@ -502,17 +507,38 @@ std::shared_ptr<PhGpuPoints> PhPointCode::run(const PhPointProgram &program,
   PhGpuBuffer *const incoming = step.points     ? step.points->buffer().get()
                                 : step.previous ? step.previous->buffer().get()
                                                 : nothing.get();
-  PhGpuBuffer *const read[] = {
-      incoming, step.previous ? step.previous->buffer().get() : incoming};
+  std::vector<PhGpuBuffer *> read = {incoming};
+  if (program.usesPrevious)
+    read.push_back(step.previous ? step.previous->buffer().get() : incoming);
 
   const auto commands = device->acquireCommandBuffer();
+  PhPointGrid own;
+  if (program.usesNearby) {
+    PhPointGrid &grid = step.grid ? *step.grid : own;
+    const PhGpuPoints *from = program.usesPrevious && step.previous
+                                  ? step.previous.get()
+                                  : step.points.get();
+    const float reach = std::max(step.nearbyReach, 1e-4f);
+    if (from && from->count() > 0) {
+      if (!commands || !grid.build(*commands,
+                                   {.buffer = from->buffer().get(),
+                                    .layout = PhPointLayout::Full,
+                                    .count = from->count()},
+                                   reach))
+        return nullptr;
+      uniform.step[3] = grid.placeMask();
+      read.insert(read.end(), {grid.points(), grid.places()});
+    } else {
+      read.insert(read.end(), 2, incoming);
+    }
+    uniform.times[2] = reach;
+  }
   // Cycled: a draw on its way may still read what the buffer held for others.
   PhGpuBuffer *const written[] = {buffer.get()};
   if (!commands || !commands->beginComputePass(written))
     return nullptr;
   commands->bindComputePipeline(*pipeline);
-  commands->bindComputeStorageBuffers(
-      0, std::span(read, pipeline->desc().readOnlyStorageBuffers));
+  commands->bindComputeStorageBuffers(0, read);
   commands->pushComputeUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
                      sizeof(uniform)));

@@ -240,7 +240,7 @@ PhShaderCode::Argument argumentFrom(const std::string &code,
     throw Error{line, "A Texture only goes in: give a float4 back"};
   // The node's own properties and pins, which the pin would be taken for.
   constexpr std::string_view kOfPoints[] = {"points", "reset", "count",
-                                            "stepRate"};
+                                            "stepRate", "nearbyReach"};
   if (argument.name == "code" ||
       (point && std::ranges::find(kOfPoints, argument.name) !=
                     std::ranges::end(kOfPoints)))
@@ -427,6 +427,8 @@ PhShaderCode understood(const std::string &code, PhShaderCode::Of of) {
                 "with out"};
   result.usesLevels = usesLevels(tokens);
   result.usesPrevious = reader.mentions("previous");
+  result.usesNearby =
+      reader.mentions("nearby") || reader.mentions("nearbyReach");
   result.usesClock = reader.mentions("time") || reader.mentions("deltaTime") ||
                      reader.mentions("frame");
   return result;

@@ -8,6 +8,7 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhGpuPoints.hpp"
 #include "render/PhPointCode.hpp"
+#include "render/PhPointGrid.hpp"
 #include "render/PhPointOps.hpp"
 
 #include <algorithm>
@@ -84,6 +85,8 @@ struct PhPointCodeNode::Impl {
   std::string text = kFirst;
   int count = 0;
   float stepRate = 0.0f;
+  float nearbyReach = 0.1f;
+  PhPointGrid grid;
   PhStatus status;
 
   std::shared_ptr<PhPointCode> code;
@@ -165,6 +168,8 @@ struct PhPointCodeNode::Impl {
     step.values = std::move(values);
     // Until it is told where they went: about where they came from.
     step.bounds = found ? found->by(passed) : guessed(points);
+    step.nearbyReach = nearbyReach;
+    step.grid = &grid;
     step.largest = std::max(largest, points ? points->largest() : 1.0f);
     return PhPointCode::run(*program, step);
   }
@@ -235,6 +240,7 @@ void PhPointCodeNode::setCode(const std::string &code) {
   if (graph())
     follow();
   notifyPropertyChanged("code");
+  notifyPropertyChanged("looksNearby");
 }
 
 int PhPointCodeNode::count() const { return _impl->count; }
@@ -255,6 +261,21 @@ void PhPointCodeNode::setStepRate(float perSecond) {
     return;
   _impl->stepRate = perSecond;
   notifyPropertyChanged("stepRate");
+}
+
+float PhPointCodeNode::nearbyReach() const { return _impl->nearbyReach; }
+void PhPointCodeNode::setNearbyReach(float metres) {
+  metres = std::isfinite(metres) ? std::clamp(metres, 0.001f, 1000.0f) : 0.1f;
+  if (_impl->nearbyReach == metres)
+    return;
+  _impl->nearbyReach = metres;
+  _impl->changed = true;
+  notifyPropertyChanged("nearbyReach");
+}
+
+// In a comment as well, which does no harm: the code is read by the compiler.
+bool PhPointCodeNode::looksNearby() const {
+  return _impl->text.find("nearby") != std::string::npos;
 }
 
 PhDiagnostic PhPointCodeNode::status() const { return _impl->status.get(); }
@@ -473,7 +494,9 @@ PH_REGISTRATION {
             "float4, int or bool; = 0.5 is what it is with nothing given. "
             "There are index and count, time, deltaTime and frame, "
             "previous() for the point as it was left the step before, "
-            "previous(i) and incoming(i) for another one, random(n), "
+            "previous(i) and incoming(i) for another one, nearby() for those "
+            "round it (Nearby other = nearby(); while (other.next()) "
+            "p.position += other.away * 0.1;), random(n), "
             "noise(p), swirl(p), turnAbout(axis, angle), turnBy(rotation, "
             "vector) and turnAfter(last, first). A loop without an end can "
             "hang the whole GPU.")
@@ -492,5 +515,18 @@ PH_REGISTRATION {
             "How many steps a second code that reads the clock or previous() "
             "makes, so that it does the same at any frame rate. 0 is one a "
             "frame.")
+      .readOnlyProperty("looksNearby", &PhPointCodeNode::looksNearby)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .property("nearbyReach", &PhPointCodeNode::nearbyReach,
+                &PhPointCodeNode::setNearbyReach)
+      .meta(PhMeta::EditorVisibleWhen, "looksNearby")
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::Max, 1000.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How far off nearby() finds other points. The further, the more "
+            "there are to go through: no more than the code needs.")
       .readOnlyProperty("status", &PhPointCodeNode::status);
 }

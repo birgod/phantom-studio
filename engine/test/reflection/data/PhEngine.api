@@ -2261,6 +2261,8 @@ type Graph.PointCodeNode : GraphNode
   constructor()
   property code: string
   property count: int
+  property looksNearby: bool [readonly] [transient]
+  property nearbyReach: float [m]
   property status: Diagnostic [readonly]
   property stepRate: float [Hz]
 type Graph.PointsFromDepthNode : GraphNode

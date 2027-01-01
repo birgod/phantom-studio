@@ -361,11 +361,15 @@ struct PhShaderGraphProgram {
 //
 //   t0  the points that come in (points.hlsli)
 //   t1  those of the step before, with usesPrevious alone
+//   then with usesNearby, a PhPointGrid of what it goes on from: its points and
+//       its places
 //   u0  the points it makes
 //   b0  uint4  how many points there are (x), the number of the step (y), a bit
-//              per value: given at all (z)
+//              per value: given at all (z), the grid's placeMask() (w), 0 when
+//              there is no grid
 //       uint4  how many points came in (x), and in the step before (y)
-//       float4 time in seconds (x), seconds since the step before (y)
+//       float4 time in seconds (x), seconds since the step before (y), what the
+//              grid was built to reach (z)
 //       uint4 per value, in the order of `values`: floats by their bits, an int
 //              and a bool as they are
 struct PhPointProgram {
@@ -381,6 +385,7 @@ struct PhPointProgram {
   // that comes in does.
   bool goesOn = false;
   bool usesPrevious = false;
+  bool usesNearby = false; // looks for the points round a place
 
   static constexpr size_t MaxValues = 16;
 };

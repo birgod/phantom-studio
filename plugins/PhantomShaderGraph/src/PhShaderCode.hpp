@@ -46,9 +46,11 @@ struct PhShaderCode {
   bool usesLevels = false;
 
   // Mentions the clock (time, deltaTime, frame), or the step before
-  // (previous): a point's code has them without asking.
+  // (previous), or the points round one (nearby): a point's code has them
+  // without asking.
   bool usesClock = false;
   bool usesPrevious = false;
+  bool usesNearby = false;
 
   // Not empty: it cannot be called, and why ("Line 3: ...").
   std::string error;
