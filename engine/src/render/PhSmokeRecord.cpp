@@ -138,6 +138,43 @@ std::vector<uint32_t> packBlock(const Block &cells, bool isWarmthAlone) {
   return words;
 }
 
+// The same back again, as volume_unpack.comp.hlsl has it. False when there is
+// nothing in it. Of a record that headOf found to be one.
+bool unpackBlock(std::span<const uint8_t> record, uint32_t table,
+                 const Size &blocks, const Size &block, Block &cells) {
+  if (block[0] >= blocks[0] || block[1] >= blocks[1] || block[2] >= blocks[2])
+    return false;
+  const auto wordAt = [&](size_t word) {
+    uint32_t value = 0;
+    std::memcpy(&value, record.data() + word * 4, 4);
+    return value;
+  };
+  const size_t at = wordAt(
+      table + (size_t(block[2]) * blocks[1] + block[1]) * blocks[0] + block[0]);
+  if (at == 0)
+    return false;
+  const bool isColored = wordAt(at) != 0;
+  std::array<float, 4> most{};
+  for (size_t i = 0; i < 4; ++i)
+    most[i] = std::bit_cast<float>(wordAt(at + 1 + i));
+  const uint8_t *parts = record.data() + (at + kBlockHead) * 4;
+  const auto much = [](uint8_t part) {
+    const float root = float(part) / 255.0f;
+    return root * root;
+  };
+  for (size_t cell = 0; cell < kBlockCells; ++cell) {
+    if (isColored) {
+      for (size_t i = 0; i < 4; ++i)
+        cells[cell][i] = most[i] * much(parts[cell * 4 + i]);
+    } else {
+      const float amount = most[3] * much(parts[cell]);
+      cells[cell] = {most[0] * amount, most[1] * amount, most[2] * amount,
+                     amount};
+    }
+  }
+  return true;
+}
+
 PhGpuDevice *gpuDevice() {
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
   return server ? server->device() : nullptr;
@@ -213,7 +250,7 @@ std::optional<PhSmokeRecord> PhSmokeRecord::take(const PhVolumeSolver &solver,
   return record;
 }
 
-std::vector<uint8_t> PhSmokeRecord::pack() const {
+PhSmokeRecord::Cells PhSmokeRecord::cells() const {
   const auto from = [](const std::vector<uint16_t> &halves,
                        const Size &size) -> Filling {
     if (halves.size() != size_t(countOf(size)) * 4)
@@ -222,7 +259,33 @@ std::vector<uint8_t> PhSmokeRecord::pack() const {
       return fillBlock(halves, size, block, cells);
     };
   };
-  return packOf(from(smoke, grid.smoke), from(flow, grown(grid.flow)));
+  return {grid, from(smoke, grid.smoke), from(flow, grown(grid.flow))};
+}
+
+std::optional<PhSmokeRecord::Cells>
+PhSmokeRecord::cellsOf(std::span<const uint8_t> packed) {
+  const auto head = headOf(packed);
+  if (!head)
+    return std::nullopt;
+  Cells found;
+  std::ranges::copy(head->smoke, found.grid.smoke.begin());
+  std::ranges::copy(head->flow, found.grid.flow.begin());
+  found.grid.ratio = head->ratio;
+  found.grid.flowCell = head->flowCell;
+  const auto from = [packed](uint32_t table, const Size &size) -> Filling {
+    return [packed, table, blocks = blocksOf(size)](const Size &block,
+                                                    Block &cells) {
+      return unpackBlock(packed, table, blocks, block, cells);
+    };
+  };
+  found.smoke = from(head->smokeTable, found.grid.smoke);
+  found.warmth = from(head->flowTable, grown(found.grid.flow));
+  return found;
+}
+
+std::vector<uint8_t> PhSmokeRecord::pack() const {
+  const Cells all = cells();
+  return packOf(all.smoke, all.warmth);
 }
 
 std::vector<uint8_t> PhSmokeRecord::packOf(const Filling &smokeIn,

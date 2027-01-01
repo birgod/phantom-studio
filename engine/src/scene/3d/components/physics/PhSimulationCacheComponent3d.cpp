@@ -523,6 +523,36 @@ std::string PhSimulationCacheComponent3d::file() const {
                              : _impl->path;
 }
 
+const PhSimulationCacheComponent3d *
+PhSimulationCacheComponent3d::playerOf(const PhComponent3d &component) {
+  for (const PhNode3d *node = component.node(); node; node = node->parent())
+    for (const auto *each : node->getComponents<PhSimulationCacheComponent3d>())
+      if (each->isEnabled() && each->mode() != Mode::Live)
+        return each->isPlayer() ? each : nullptr;
+  return nullptr;
+}
+
+std::optional<size_t>
+PhSimulationCacheComponent3d::trackOf(const PhFrameCacheReader &recording,
+                                      const PhComponent3d &component) const {
+  const auto *simulation =
+      dynamic_cast<const PhCachedSimulation3d *>(&component);
+  if (!simulation)
+    return std::nullopt;
+  std::string name; // as walk() has it
+  for (const PhNode3d *each = component.node(); each && each != node();
+       each = each->parent())
+    name = "/" + each->name() + name;
+  const auto &tracks = recording.tracks();
+  for (const bool byId : {true, false})
+    for (size_t t = 0; t < tracks.size(); ++t)
+      if (tracks[t].kind == simulation->recordKind() &&
+          tracks[t].stride == simulation->recordStride() &&
+          (byId ? tracks[t].id == component.id() : tracks[t].name == name))
+        return t;
+  return std::nullopt;
+}
+
 float PhSimulationCacheComponent3d::frameRate() const {
   return _impl->frameRate;
 }

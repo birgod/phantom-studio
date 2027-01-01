@@ -61,6 +61,7 @@
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QCursor>
+#include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -68,19 +69,54 @@
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QPointer>
+#include <QProgressDialog>
 #include <QQmlEngine>
 #include <QSet>
 #include <QTimer>
 #include <QVariantMap>
 #include <QWidget>
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <optional>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
 namespace {
+// What is left of an export, on a thread, with how far it is meanwhile.
+PhSceneExport3d finishExport(const PhSceneExport3d &begun, const QString &what,
+                             bool &isGivenUp) {
+  QProgressDialog shown(what, QCoreApplication::translate("QObject", "Cancel"),
+                        0, 100);
+  shown.setWindowModality(Qt::ApplicationModal);
+  shown.setAutoClose(false);
+  shown.setAutoReset(false);
+  std::atomic<int> percent{0};
+  std::atomic<bool> stops{false};
+  QObject::connect(&shown, &QProgressDialog::canceled, [&] { stops = true; });
+  QTimer timer;
+  QObject::connect(&timer, &QTimer::timeout, [&] {
+    if (!stops)
+      shown.setValue(percent);
+  });
+  timer.start(100);
+  PhSceneExport3d result;
+  QEventLoop loop;
+  std::thread worker([&] {
+    result = begun.rest([&](float part) {
+      percent = static_cast<int>(part * 100.0f);
+      return !stops;
+    });
+    QMetaObject::invokeMethod(&loop, &QEventLoop::quit, Qt::QueuedConnection);
+  });
+  loop.exec();
+  worker.join();
+  isGivenUp = stops && !result.done;
+  return result;
+}
+
 void applyObjectPropertyFallback(PhCommandServer *cs, PhObject *target,
                                  std::string name, PhVariant value) {
   if (!target)
@@ -1135,22 +1171,31 @@ void PhOutlinerModel::exportAs(const QModelIndex &index) {
     return;
   if (QFileInfo(path).suffix().isEmpty())
     path += chosen.section(QStringLiteral("*"), 1).chopped(1);
-  const PhSceneExport3d result = exportTo(indexForStableKey(key), path);
+  PhSceneExport3d result = exportTo(indexForStableKey(key), path);
+  bool isGivenUp = false;
+  if (result.rest)
+    result = finishExport(result, tr("Exporting %1...").arg(name), isGivenUp);
+  if (isGivenUp)
+    return;
   if (!result.done) {
     QMessageBox::warning(nullptr, tr("Export %1").arg(name),
                          tr("%1 could not be written: %2")
                              .arg(path, QString::fromStdString(result.error)));
     return;
   }
-  if (result.leftOut.empty())
-    return;
   QStringList left;
   for (const std::string &each : result.leftOut)
     left << QString::fromStdString(each);
-  QMessageBox::information(
-      nullptr, tr("Export %1").arg(name),
-      tr("%1 is written, without what such a file has no place for:\n\n%2")
-          .arg(path, left.join('\n')));
+  QStringList told;
+  if (!result.note.empty())
+    told << QString::fromStdString(result.note);
+  if (!left.isEmpty())
+    told << tr("%1 is written, without what such a file has no place for:"
+               "\n\n%2")
+                .arg(path, left.join('\n'));
+  if (!told.isEmpty())
+    QMessageBox::information(nullptr, tr("Export %1").arg(name),
+                             told.join(QStringLiteral("\n\n")));
 }
 
 void PhOutlinerModel::changePrefab(const QModelIndex &index,

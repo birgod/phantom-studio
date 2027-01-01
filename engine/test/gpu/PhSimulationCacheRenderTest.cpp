@@ -285,6 +285,43 @@ TEST_F(PhSimulationCacheRender, ItGoesOnByItselfOnceItIsNotPlayedBack) {
   EXPECT_GT(emitter->placed()->read().size(), 50u);
 }
 
+// What is read of a record by the processor is what the smoke was.
+TEST_F(PhSimulationCacheRender, ARecordIsReadAsItWasTaken) {
+  const auto field = smoke(16);
+  scene.load();
+  scene.start();
+  for (int i = 0; i < 30; ++i)
+    step();
+  const auto taken = PhSmokeRecord::take(field->solver(), 0.5);
+  ASSERT_TRUE(taken);
+  const std::vector<uint8_t> packed = taken->pack();
+  const auto before = taken->cells();
+  const auto after = PhSmokeRecord::cellsOf(packed);
+  ASSERT_TRUE(after);
+  EXPECT_TRUE(after->grid == before.grid);
+  float most = 0.0f, off = 0.0f;
+  for (uint32_t z = 0; z < 2; ++z)
+    for (uint32_t y = 0; y < 2; ++y)
+      for (uint32_t x = 0; x < 2; ++x)
+        for (const auto part :
+             {&PhSmokeRecord::Cells::smoke, &PhSmokeRecord::Cells::warmth}) {
+          PhSmokeRecord::Block one{}, other{};
+          (before.*part)({x, y, z}, one);
+          (after.value().*part)({x, y, z}, other);
+          for (size_t i = 0; i < one.size(); ++i) {
+            most = std::max(most, one[i][3]);
+            off = std::max(off, std::abs(one[i][3] - other[i][3]));
+          }
+        }
+  EXPECT_GT(most, 0.05f);
+  EXPECT_LT(off, most * 0.01f);
+  PhSmokeRecord::Block none{};
+  EXPECT_FALSE(after->smoke({9, 0, 0}, none));
+  EXPECT_FALSE(PhSmokeRecord::cellsOf({}));
+  EXPECT_FALSE(
+      PhSmokeRecord::cellsOf(std::span(packed).first(packed.size() - 4)));
+}
+
 // Records that are not whole are refused, and nothing is drawn of them.
 TEST_F(PhSimulationCacheRender, ADamagedRecordIsNotShown) {
   const auto field = smoke(16);

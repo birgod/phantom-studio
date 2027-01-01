@@ -44,6 +44,16 @@ struct PH_API PhSmokeRecord {
   std::vector<uint8_t> packOf(const Filling &smoke,
                               const Filling &warmth) const;
   size_t bytes() const { return (smoke.size() + flow.size()) * 2; }
+
+  // To be read on the processor, a block at a time and several at once: what
+  // is there, and how warm it is, the same for a record that is packed or not.
+  // None when `packed` is no record. ⚠️ Both are read from where they are.
+  struct Cells {
+    PhVolumeSolver::Grid grid;
+    Filling smoke, warmth;
+  };
+  Cells cells() const;
+  static std::optional<Cells> cellsOf(std::span<const uint8_t> packed);
 };
 
 class PH_API PhRecordedSmoke {

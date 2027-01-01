@@ -1,6 +1,7 @@
 # PhantomOpenVDB
 
-Reads smoke, fire and clouds from `.vdb` files, as Houdini, Blender and EmberGen write them.
+Reads smoke, fire and clouds from `.vdb` files, as Houdini, Blender and EmberGen write them, and
+writes the smoke of a scene to such files.
 
 ## Dependencies
 
@@ -33,9 +34,28 @@ all of them, and they play as one.
 What has been read is kept in memory, up to 1 GB, so that a loop is read once. Until then frames may
 be left out while it plays; a movie render waits for each.
 
+### Writing
+
+Right-click a scene or a node in the outliner, choose Export... and a name that ends in `.vdb`.
+
+- **One moment.** What the Volume Fields under it hold as they are then: play the scene, and pause it
+  where it looks right.
+- **All of it.** Record the smoke with a Simulation Cache, choose Play Back there, and export. Every
+  frame that was recorded becomes a numbered file, `smoke.0001.vdb` and on. Record with the frame
+  rate the other program has: Houdini and Blender begin with 24.
+- **Channels.** `density`; `temperature` where it is warm; `Cd`, the colour, where it is not white.
+- **Place.** As in the scene, one unit to the metre, with Y up. Houdini has the same; in Blender turn
+  it by 90° about X.
+
+Several Volume Fields get a file each, with the name of their node. Files nobody was asked about are
+not replaced. What a recording keeps of each number is a byte, a few thousandths off; one moment is
+written as it is worked out.
+
 ## Limits
 
-- Files are read, not written.
+- The velocity of the air is not written, and neither is how the smoke is drawn: the material, the
+  opacity and the soft edge of the box are set in the other program.
+- A box that moves while it is recorded is written where it is when it is exported.
 - Nothing moves them but their frames: forces, colliders and particles do not take part, and the
   velocity in a file is not used.
 - A level set is shown as solid fog, not as a mesh. Points are left out.

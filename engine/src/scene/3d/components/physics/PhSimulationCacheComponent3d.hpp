@@ -5,8 +5,12 @@
 #include "reflection/PhApi.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 
+#include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
+
+class PhFrameCacheReader;
 
 enum class PhSimulationCacheMode {
   Live,     // it does nothing
@@ -43,6 +47,15 @@ public:
   const std::string &path() const;
   void setPath(const std::string &path);
   std::string file() const;
+
+  // The one that plays back what is of `component`, whether the scene plays or
+  // not; null when it is worked out.
+  static const PhSimulationCacheComponent3d *
+  playerOf(const PhComponent3d &component);
+  // Which track of the recording is of it: its own, or else one of its kind in
+  // the same place. `component` is a PhCachedSimulation3d.
+  std::optional<size_t> trackOf(const PhFrameCacheReader &recording,
+                                const PhComponent3d &component) const;
 
   // ── Recording ─────────────────────────────────────────────────────────────
   // At most; a step in between is not written down.
