@@ -22,8 +22,8 @@ Texture2D slopeC : register(t6, space0);
 SamplerState slopeSmpC : register(s6, space0);
 // The ripples' own, for each of their cells: as they go on, and how fast the
 // water is thrown up.
-StructuredBuffer<float4> ripple : register(t7, space0);
-StructuredBuffer<float> stirs : register(t8, space0);
+ByteAddressBuffer ripple : register(t7, space0);
+ByteAddressBuffer stirs : register(t8, space0);
 
 RWByteAddressBuffer places : register(u0, space1);
 RWByteAddressBuffer stirred : register(u1, space1);
@@ -85,7 +85,7 @@ void main(uint3 id : SV_DispatchThreadID)
         const float2 cell = part * float2(cells);
         const uint2 own = min(uint2(cell), cells - 1);
         const float2 wide = size / float2(cells);
-        if (ripple[own.y * cells.x + own.x].w > kCovered * max(wide.x, wide.y)) {
+        if (asfloat(ripple.Load((own.y * cells.x + own.x) * 16 + 12)) > kCovered * max(wide.x, wide.y)) {
             stir = 0.0;
         } else {
             for (uint k = 0; k < 5; ++k) {
@@ -93,7 +93,7 @@ void main(uint3 id : SV_DispatchThreadID)
                 const float2 off = k == 0 ? 0.0
                     : float2(cos(turn), sin(turn)) * (sqrt(next(random)) * kRound);
                 const uint2 there = uint2(clamp(cell + off, 0.0, float2(cells) - 1.0));
-                const float thrown = stirs[there.y * cells.x + there.x]
+                const float thrown = asfloat(stirs.Load((there.y * cells.x + there.x) * 4))
                     * (1.0 - 0.5 * length(off) / kRound);
                 if (thrown > stir) {
                     stir = thrown;

@@ -28,7 +28,7 @@ uint placeAt(uint tile, uint x, uint z)
 
 // A wave as it was at the start, and the one that goes the other way,
 // conjugate.
-StructuredBuffer<float4> starts : register(t0, space0);
+ByteAddressBuffer starts : register(t0, space0);
 RWByteAddressBuffer sums : register(u0, space1);
 
 cbuffer Params : register(b0, space2)
@@ -58,7 +58,7 @@ void main(uint3 id : SV_DispatchThreadID)
     float pace = phWavePace(along, depth);
     if (loop > 0.0)
         pace = max(round(pace * loop / 6.28318531), 1.0) * 6.28318531 / loop;
-    const float4 start = starts[(id.z * kLine + id.y) * kLine + id.x];
+    const float4 start = asfloat(starts.Load4(((id.z * kLine + id.y) * kLine + id.x) * 16));
     float s, c;
     // Whole turns are of no use, and cost the rest its digits.
     sincos(frac(pace * now / 6.28318531) * 6.28318531, s, c);

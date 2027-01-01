@@ -131,7 +131,7 @@ ByteAddressBuffer colliders : register(t3, space0);
 ByteAddressBuffer fields : register(t4, space0);
 ByteAddressBuffer marks : register(t5, space0);
 #include "particle_collide.hlsli"
-RWStructuredBuffer<float> pressed : register(u0, space1);
+RWByteAddressBuffer pressed : register(u0, space1);
 
 // Two for each collider: the box it is in, in the water's space.
 cbuffer Boxes : register(b1, space2)
@@ -173,15 +173,15 @@ void main(uint3 id : SV_DispatchThreadID)
         taken = max(taken, inside * thick);
     }
     taken = max(taken, marks.Load(i * 4) / 65536.0);
-    pressed[i] = min(taken, reach);
+    pressed.Store(i * 4, asuint(min(taken, reach)));
 }
 
 #endif
 
 #ifdef PH_RIPPLES_BLUR
 
-StructuredBuffer<float> pressed : register(t0, space0);
-RWStructuredBuffer<float> goal : register(u0, space1);
+ByteAddressBuffer pressed : register(t0, space0);
+RWByteAddressBuffer goal : register(u0, space1);
 
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -192,9 +192,9 @@ void main(uint3 id : SV_DispatchThreadID)
     for (int z = -1; z <= 1; ++z)
         for (int x = -1; x <= 1; ++x) {
             const int2 at = clamp(int2(id.xy) + int2(x, z), 0, int2(cells) - 1);
-            sum += pressed[at.y * cells.x + at.x] * float((2 - abs(x)) * (2 - abs(z)));
+            sum += asfloat(pressed.Load((at.y * cells.x + at.x) * 4)) * float((2 - abs(x)) * (2 - abs(z)));
         }
-    goal[id.y * cells.x + id.x] = sum / 16.0;
+    goal.Store((id.y * cells.x + id.x) * 4, asuint(sum / 16.0));
 }
 
 #endif
@@ -204,12 +204,12 @@ void main(uint3 id : SV_DispatchThreadID)
 #include "particle_hash.hlsli"
 
 // How high, how fast it rises, the foam, and how much room was taken.
-StructuredBuffer<float4> before : register(t0, space0);
-StructuredBuffer<float> goal : register(t1, space0);
-RWStructuredBuffer<float4> after : register(u0, space1);
+ByteAddressBuffer before : register(t0, space0);
+ByteAddressBuffer goal : register(t1, space0);
+RWByteAddressBuffer after : register(u0, space1);
 // How fast the water is thrown up, in metres a second, for what is born of it
 // (water_churn.comp.hlsl): that of a moment ago is not forgotten at once.
-RWStructuredBuffer<float> stirs : register(u1, space1);
+RWByteAddressBuffer stirs : register(u1, space1);
 
 cbuffer Step : register(b1, space2)
 {
@@ -242,7 +242,7 @@ float dented(float2 off, float wide)
 float goalAt(int2 at)
 {
     at = clamp(at, 0, int2(cells) - 1);
-    return goal[at.y * cells.x + at.x];
+    return asfloat(goal.Load((at.y * cells.x + at.x) * 4));
 }
 
 float openness(float taken)
@@ -256,7 +256,7 @@ void main(uint3 id : SV_DispatchThreadID)
     if (any(id.xy >= cells))
         return;
     const uint i = id.y * cells.x + id.x;
-    const float4 was = before[i];
+    const float4 was = asfloat(before.Load4(i * 16));
     const float open = openness(was.w);
     float2 pulled = 0.0;
     float2 mean = 0.0;
@@ -266,7 +266,7 @@ void main(uint3 id : SV_DispatchThreadID)
         // Past the edge it stands as here: a wall.
         float4 beside = was;
         if (all(at >= 0) && all(at < int2(cells)))
-            beside = before[at.y * cells.x + at.x];
+            beside = asfloat(before.Load4((at.y * cells.x + at.x) * 16));
         // The same seen from either side, for no water to be lost.
         const float through = min(open, openness(beside.w));
         pulled[w / 2] += through * (beside.x - was.x);
@@ -287,7 +287,7 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     height = (height + speed * seconds) * heightKept;
 
-    const float taken = lerp(was.w, goal[i], part);
+    const float taken = lerp(was.w, asfloat(goal.Load(i * 4)), part);
     height += press * (taken - was.w);
     // What is dipped in slowly makes none.
     const float stirred = abs(taken - was.w) / (seconds * 1.5);
@@ -330,22 +330,22 @@ void main(uint3 id : SV_DispatchThreadID)
     height -= sign(above) * over * 0.6;
     foam += 0.6 * over / (most + over) * saturate(seconds * 30.0);
     thrown = max(thrown, abs(speed) * saturate(over / most));
-    stirs[i] = max(stirs[i] * exp(-8.0 * seconds), thrown);
-    after[i] = float4(height, speed, saturate(foam), taken);
+    stirs.Store(i * 4, asuint(max(asfloat(stirs.Load(i * 4)) * exp(-8.0 * seconds), thrown)));
+    after.Store4(i * 16, asuint(float4(height, speed, saturate(foam), taken)));
 }
 
 #endif
 
 #ifdef PH_RIPPLES_SHOW
 
-StructuredBuffer<float4> state : register(t0, space0);
+ByteAddressBuffer state : register(t0, space0);
 // How high, how steep along x and z, and the foam.
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> shown : register(u0, space1);
 
 float heightAt(int2 at)
 {
     at = clamp(at, 0, int2(cells) - 1);
-    return state[at.y * cells.x + at.x].x;
+    return asfloat(state.Load((at.y * cells.x + at.x) * 16));
 }
 
 [numthreads(8, 8, 1)]
@@ -354,7 +354,7 @@ void main(uint3 id : SV_DispatchThreadID)
     if (any(id.xy >= cells))
         return;
     const int2 at = int2(id.xy);
-    const float4 here = state[at.y * cells.x + at.x];
+    const float4 here = asfloat(state.Load4((at.y * cells.x + at.x) * 16));
     // Sobel's, for a ring not to show the grid it is on.
     const float2 steep = float2(
         2.0 * (heightAt(at + int2(1, 0)) - heightAt(at - int2(1, 0))) +
