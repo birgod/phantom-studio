@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/PhEditorApi.hpp"
+#include "common/PhNamedFiles.hpp"
 #include "timeline/PhKeyEdits.hpp"
 #include "timeline/PhMotionSteps.hpp"
 #include "timeline/PhOwnParts.hpp"
@@ -103,10 +104,7 @@ placedOn(PhScene &scene, PhObject *owner,
          const std::vector<std::string> &objectIds, const Motion &motion,
          double time, const std::string &name);
 
-struct Saved {
-  std::string id; // its file
-  std::string name;
-};
+using Saved = PhNamedFiles::File;
 // By their names. Read from the folder each time.
 PH_EDITOR_API std::vector<Saved> all();
 PH_EDITOR_API bool has(const std::string &name);

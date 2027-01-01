@@ -1,32 +1,25 @@
 #include "timeline/PhOwnMotions.hpp"
 
+#include "common/PhNamedFiles.hpp"
 #include "timeline/PhKeyables.hpp"
 #include "timeline/PhMotionPresets.hpp"
 #include "timeline/PhTimelineOwner.hpp"
 #include <core/PhLog.hpp>
-#include <core/PhString.hpp>
-#include <os/PhFile.hpp>
-#include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneNode.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
-#include <serialization/PhArchiveFile.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 
 #include <algorithm>
 #include <charconv>
 #include <cmath>
-#include <filesystem>
 #include <iterator>
 #include <map>
 #include <ranges>
 #include <set>
-#include <system_error>
 #include <utility>
-
-namespace fs = std::filesystem;
 
 namespace PhOwnMotions {
 
@@ -53,25 +46,10 @@ constexpr const char *kAfter = "after";
 constexpr const char *kComes = "comes";
 constexpr const char *kLineOnlyThere = "lineOnlyThere";
 constexpr const char *kHasFill = "hasFill";
-constexpr const char *kExtension = ".motion";
 
-fs::path folder() { return PhFilePath::userRoot() / "motions"; }
-
-// What a file may be called on every system.
-std::string fileName(const std::string &name) {
-  std::string out;
-  for (const char c : PhString::trim(name))
-    out += std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos ||
-                   static_cast<unsigned char>(c) < 32
-               ? '_'
-               : c;
-  while (!out.empty() && (out.back() == '.' || out.back() == ' '))
-    out.pop_back();
-  return out;
-}
-
-fs::path fileOf(const std::string &name) {
-  return folder() / PhFilePath::fromUtf8(fileName(name) + kExtension);
+const PhNamedFiles &files() {
+  static const PhNamedFiles all("motions", ".motion", "motion");
+  return all;
 }
 
 PhArchive savedKeys(PhTimeline keys) {
@@ -82,14 +60,6 @@ bool readKeys(PhTimeline &keys, const PhArchive *saved) {
   return saved && saved->isObject() &&
          PhReflectionArchive::load(&keys, PhTypeRegistry::getType<PhTimeline>(),
                                    *saved);
-}
-
-// Whether it is a file here, and nothing elsewhere that somebody names.
-bool isHere(const fs::path &file) {
-  std::error_code none;
-  return file.extension() == kExtension &&
-         file.parent_path().lexically_normal() == folder().lexically_normal() &&
-         fs::is_regular_file(file, none);
 }
 
 // Each property of copied keys.
@@ -856,30 +826,12 @@ bool comesTo(const PhTimeline &timeline, const PhKeyEdits::Keys &keys,
 }
 
 std::vector<Saved> all() {
-  std::vector<Saved> found;
-  std::error_code none;
-  for (fs::directory_iterator it(folder(), none), end; !none && it != end;
-       it.increment(none)) {
-    if (!isHere(it->path()))
-      continue;
-    const std::string id = PhFilePath::toUtf8(it->path());
-    const auto document = PhArchiveFile::read(id, PhArchive::Format::TOML);
-    if (document && document->isObject() &&
-        (document->find(kMotion) || document->find(kLayers)))
-      found.push_back(
-          {id, document->value(kName, PhFilePath::toUtf8(it->path().stem()))});
-  }
-  std::ranges::sort(found, [](const Saved &a, const Saved &b) {
-    const std::string one = PhString::toLower(a.name),
-                      other = PhString::toLower(b.name);
-    return std::tie(one, a.id) < std::tie(other, b.id);
+  return files().all([](const PhArchive &document) {
+    return document.find(kMotion) || document.find(kLayers);
   });
-  return found;
 }
 
-bool has(const std::string &name) {
-  return !fileName(name).empty() && isHere(fileOf(name));
-}
+bool has(const std::string &name) { return files().has(name); }
 
 namespace {
 
@@ -987,10 +939,8 @@ std::optional<Motion> motionFrom(const PhArchive &saved) {
 
 } // namespace
 std::optional<Motion> read(const std::string &id) {
-  if (!isHere(PhFilePath::fromUtf8(id)))
-    return std::nullopt;
-  const auto document = PhArchiveFile::read(id, PhArchive::Format::TOML);
-  if (!document || !document->isObject())
+  const auto document = files().read(id);
+  if (!document)
     return std::nullopt;
   const PhArchive *layers = document->find(kLayers);
   if (!layers)
@@ -1015,21 +965,8 @@ std::optional<Motion> read(const std::string &id) {
 }
 std::string save(const Motion &motion, const std::string &name,
                  std::string &error) {
-  if (fileName(name).empty()) {
-    error = "A motion needs a name";
-    return {};
-  }
-  const fs::path file = fileOf(name);
-  const std::string id = PhFilePath::toUtf8(file);
-  std::error_code failed;
-  fs::create_directories(folder(), failed);
-  if (fs::exists(file, failed) && !PhFile::moveToTrash(id)) {
-    error = "The motion " + name + " there is could not be moved to the trash";
-    return {};
-  }
   PhArchive document =
       motion.layers.empty() ? savedOf(motion) : PhArchive::object();
-  document[kName] = PhString::trim(name);
   if (!motion.layers.empty())
     document[kRooted] = motion.isRooted;
   for (const Motion &layer : motion.layers) {
@@ -1038,15 +975,9 @@ std::string save(const Motion &motion, const std::string &name,
     saved[kAfter] = layer.after;
     document[kLayers].push(std::move(saved));
   }
-  if (!PhArchiveFile::write(id, std::move(document), PhArchive::Format::TOML)) {
-    error = id + " could not be written";
-    return {};
-  }
-  return id;
+  return files().write(std::move(document), name, error);
 }
 
-bool remove(const std::string &id) {
-  return isHere(PhFilePath::fromUtf8(id)) && PhFile::moveToTrash(id);
-}
+bool remove(const std::string &id) { return files().remove(id); }
 
 } // namespace PhOwnMotions
