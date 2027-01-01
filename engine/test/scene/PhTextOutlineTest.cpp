@@ -352,7 +352,9 @@ TEST_F(PhTextOutlineTest, AnExtrusionGoesOverAllOfALetter) {
   const float width = letter.right - letter.left;
   one->setOffset({width, 0.0f});
   const Covers is = coveredBy(*drawn()[0].shape);
-  EXPECT_NEAR(is.right, letter.right + width, 0.01f);
+  // ⚠️ It goes without points of a curve that are nearer than a sixteenth of a
+  // pixel to the line without them: of some fonts that is the outermost.
+  EXPECT_NEAR(is.right, letter.right + width, 0.07f);
   // The letter with no hole, moved over a way as long as it is wide.
   EXPECT_GT(is.area, width * (letter.top - letter.bottom) * 1.7f);
   EXPECT_LT(is.area, width * (letter.top - letter.bottom) * 1.85f);

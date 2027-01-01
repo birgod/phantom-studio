@@ -25,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -204,13 +205,16 @@ struct Way {
   double most(Kind kind, bool isFine) const {
     if (isFine)
       return 0.2;
-    // ⚠️ What is under a picture is rounded when that is put over it, after all
-    // that is known here. A step of it is left, as it was, but not two.
-    const bool isPicture = isInGroup || kind == Kind::SvgPicture;
+    // ⚠️ What is under it is rounded when it is put over that, after all that is
+    // known here, and by some GPUs (llvmpipe) apart from what is over it: a
+    // step of it is left, but not two. Undithered it is more than one.
     if (isFading)
-      return isPicture ? 1.0 : 0.25;
-    // One of 8 bits that is half there falls between two steps.
-    return kind == Kind::SvgPicture && !isInGroup ? 0.5 : 0.1;
+      return 1.0;
+    if (kind != Kind::SvgPicture || isInGroup)
+      return 0.1;
+    // One of 8 bits that is half there falls between two steps, and a GPU may
+    // take either.
+    return std::string_view(name) == "half there" ? 1.0 : 0.5;
   }
 };
 

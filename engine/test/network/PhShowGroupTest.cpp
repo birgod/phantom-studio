@@ -102,6 +102,7 @@ protected:
 TEST_F(PhShowGroupTest, AFollowerFindsItsLeaderAndGoesByItsClock) {
   const auto leads = clockOf(5'000 * kSecond, 40.0);
   const auto follows = clockOf(-300 * kSecond);
+  const int64_t begun = leads();
   auto leader = make(PhShowRole::Leader, "Stage", leads);
   auto follower = make(PhShowRole::Follower, "Left", follows);
   EXPECT_FALSE(follower->isClockKnown() && follower->state() == State::Looking);
@@ -116,7 +117,8 @@ TEST_F(PhShowGroupTest, AFollowerFindsItsLeaderAndGoesByItsClock) {
   const auto there = leader->contentSeconds(leads());
   ASSERT_TRUE(here && there);
   EXPECT_NEAR(*here, *there, 0.002);
-  EXPECT_NEAR(*there, 101.6, 1.5);
+  // However long all that took.
+  EXPECT_NEAR(*there, 100.0 + static_cast<double>(leads() - begun) * 1e-9, 0.5);
 }
 
 TEST_F(PhShowGroupTest, TheLeaderKnowsHowEachIsDoing) {
