@@ -172,7 +172,8 @@
 struct PhNodeSnapshot {
   QString name;
   QString tag;
-  QString typeName; // the node's reflected type
+  bool isTagMixed = false; // the rest of the selection has another
+  QString typeName;        // the node's reflected type
   bool active = false;
   bool locked = false;     // effective (self or ancestor)
   bool selfLocked = false; // this node's own lock flag
@@ -719,6 +720,7 @@ QVariantList PhPropertyModel::nodeShape() const {
           QString::fromStdString(_nodeId),
           _nodeNameSnapshot,
           _nodeTagSnapshot,
+          _nodeTagMixedSnapshot,
           _nodeTypeNameSnapshot,
           _nodeActiveSnapshot,
           _nodeLockedSnapshot,
@@ -808,7 +810,7 @@ void PhPropertyModel::refreshLiveRows() {
   auto now = buildNodeSnapshot(*directory, _nodeId);
   if (!now)
     return;
-  mergeSelection(directory.get(), now->transformRows, now->components);
+  mergeSelection(directory.get(), *now);
   if (!_selectionOthers.empty())
     now->absentComponents.clear();
   // Other rows, not other values: the panel is made again, as after a command.
@@ -852,6 +854,7 @@ void PhPropertyModel::refreshLiveRows() {
 
 bool PhPropertyModel::hasShapeOf(const PhNodeSnapshot &now) const {
   return now.name == _nodeNameSnapshot && now.tag == _nodeTagSnapshot &&
+         now.isTagMixed == _nodeTagMixedSnapshot &&
          now.typeName == _nodeTypeNameSnapshot &&
          now.active == _nodeActiveSnapshot &&
          // What was just asked for is not in the directory at once.
@@ -1216,8 +1219,7 @@ void PhPropertyModel::setHiddenComponentCount(int hidden) {
 }
 
 int PhPropertyModel::mergeSelection(const PhSceneObjectDirectory *directory,
-                                    QVariantList &transformRows,
-                                    QVariantList &componentCards) const {
+                                    PhNodeSnapshot &snapshot) const {
   std::vector<QVariantList> transforms;
   std::vector<QVariantList> components;
   for (const auto &id : _selectionOthers) {
@@ -1228,18 +1230,21 @@ int PhPropertyModel::mergeSelection(const PhSceneObjectDirectory *directory,
       other = buildNodeSnapshot(node);
     if (!other)
       continue;
+    snapshot.isTagMixed |= other->tag != snapshot.tag;
     transforms.push_back(std::move(other->transformRows));
     components.push_back(std::move(other->components));
   }
-  markMixedRows(transformRows, transforms);
-  return components.empty() ? 0
-                            : keepCommonComponents(componentCards, components);
+  markMixedRows(snapshot.transformRows, transforms);
+  return components.empty()
+             ? 0
+             : keepCommonComponents(snapshot.components, components);
 }
 
 void PhPropertyModel::refreshNodeSnapshot(bool emitChanged) {
   if (_nodeId.empty()) {
     _nodeNameSnapshot.clear();
     _nodeTagSnapshot.clear();
+    _nodeTagMixedSnapshot = false;
     _nodeTypeNameSnapshot.clear();
     _nodeActiveSnapshot = false;
     _nodeLockedSnapshot = false;
@@ -1258,6 +1263,7 @@ void PhPropertyModel::refreshNodeSnapshot(bool emitChanged) {
   auto apply = [this](PhNodeSnapshot snapshot) {
     _nodeNameSnapshot = std::move(snapshot.name);
     _nodeTagSnapshot = std::move(snapshot.tag);
+    _nodeTagMixedSnapshot = snapshot.isTagMixed;
     _nodeTypeNameSnapshot = std::move(snapshot.typeName);
     _nodeActiveSnapshot = snapshot.active;
     // Keep the optimistic lock value until the directory catches up, so a
@@ -1286,9 +1292,9 @@ void PhPropertyModel::refreshNodeSnapshot(bool emitChanged) {
     // object directory mirror.
     if (auto directory = runtime->latestObjectDirectory()) {
       if (auto snapshot = buildNodeSnapshot(*directory, nodeId)) {
+        const int hidden = mergeSelection(directory.get(), *snapshot);
         apply(std::move(*snapshot));
-        setHiddenComponentCount(mergeSelection(
-            directory.get(), _transformRowsSnapshot, _componentsSnapshot));
+        setHiddenComponentCount(hidden);
         if (emitChanged)
           emitNodeChanged();
         return;
@@ -1304,9 +1310,11 @@ void PhPropertyModel::refreshNodeSnapshot(bool emitChanged) {
   }
 
   // Non-threaded fallback: resolve synchronously inside a runtime task.
-  apply(buildNodeSnapshot(resolveNodeById(_sceneId, nodeId)));
-  setHiddenComponentCount(
-      mergeSelection(nullptr, _transformRowsSnapshot, _componentsSnapshot));
+  PhNodeSnapshot snapshot =
+      buildNodeSnapshot(resolveNodeById(_sceneId, nodeId));
+  const int hidden = mergeSelection(nullptr, snapshot);
+  apply(std::move(snapshot));
+  setHiddenComponentCount(hidden);
   if (emitChanged)
     emitNodeChanged();
 }
@@ -2935,6 +2943,37 @@ QString PhPropertyModel::headerTag() const {
 
 void PhPropertyModel::setHeaderTag(const QString &tag) {
   applyHeaderProperty("tag", PhVariant(tag.toStdString()));
+}
+
+bool PhPropertyModel::headerTagMixed() const {
+  return headerKind() == HeaderKind::Node && _nodeTagMixedSnapshot;
+}
+
+QVariantList PhPropertyModel::sceneTags() const {
+  std::map<std::string, int> counts;
+  const auto runtime = runtimeForSceneId(_sceneId);
+  if (const auto directory =
+          runtime ? runtime->latestObjectDirectory() : nullptr)
+    for (const PhSceneObjectDirectoryEntry &entry : directory->objects)
+      if (!entry.tag.empty())
+        ++counts[entry.tag];
+  QVariantList tags;
+  for (const auto &[tag, count] : counts)
+    tags << QVariantMap{{"tag", QString::fromStdString(tag)}, {"count", count}};
+  return tags;
+}
+
+void PhPropertyModel::selectTagged(const QString &tag) {
+  const auto runtime = runtimeForSceneId(_sceneId);
+  const auto directory = runtime ? runtime->latestObjectDirectory() : nullptr;
+  if (!directory || tag.isEmpty())
+    return;
+  std::vector<std::string> ids;
+  for (const PhSceneObjectDirectoryEntry &entry : directory->objects)
+    if (entry.tag == tag.toStdString() && !entry.hiddenInHierarchy)
+      ids.push_back(entry.id);
+  if (!ids.empty())
+    emit nodesRequested(_sceneId, ids);
 }
 
 bool PhPropertyModel::headerHasAssetPath() const {

@@ -802,11 +802,19 @@ QQuickWidget *PhEditor::quickHostOf(QQuickItem *item) {
 
 void PhEditor::showChoiceMenu(const QStringList &options, int currentIndex,
                               const QJSValue &callback, QQuickItem *anchor) {
+  QVariantList rows;
+  for (int i = 0; i < options.size(); ++i)
+    rows << QVariantMap{{"text", options[i]}, {"isCurrent", i == currentIndex}};
+  showRowMenu(rows, callback, anchor);
+}
+
+void PhEditor::showRowMenu(const QVariantList &rows, const QJSValue &callback,
+                           QQuickItem *anchor) {
   auto invoke = [callback](int index) mutable {
     if (callback.isCallable())
       callback.call(QJSValueList{QJSValue(index)});
   };
-  if (options.isEmpty()) {
+  if (rows.isEmpty()) {
     invoke(-1);
     return;
   }
@@ -817,14 +825,27 @@ void PhEditor::showChoiceMenu(const QStringList &options, int currentIndex,
   // on close otherwise.
   QQuickWidget *view = quickHostOf(anchor);
   auto *menu = new PhChoiceMenu(view, view ? view->window() : popupParent());
-  for (int i = 0; i < options.size(); ++i) {
-    QAction *act = menu->addAction(options.at(i));
+  QAction *current = nullptr;
+  for (int i = 0; i < rows.size(); ++i) {
+    const QVariantMap row = rows[i].toMap();
+    if (row.value("isSeparator").toBool()) {
+      menu->addSeparator();
+      continue;
+    }
+    QString text = row.value("text").toString();
+    // A name with one in it ("R&B") has no mnemonic.
+    text.replace("&", "&&");
+    if (const QString detail = row.value("detail").toString();
+        !detail.isEmpty())
+      text += "\t" + detail;
+    QAction *act = menu->addAction(text);
     act->setData(i);
     // Mark the current item in bold (a checkbox reads as a toggle, not a pick).
-    if (i == currentIndex) {
+    if (row.value("isCurrent").toBool()) {
       QFont font = act->font();
       font.setBold(true);
       act->setFont(font);
+      current = act;
     }
   }
 
@@ -855,9 +876,8 @@ void PhEditor::showChoiceMenu(const QStringList &options, int currentIndex,
     menu->popup(QCursor::pos());
   }
   // Where the arrow keys go on from.
-  if (const auto actions = menu->actions();
-      currentIndex >= 0 && currentIndex < actions.size())
-    menu->setActiveAction(actions[currentIndex]);
+  if (current)
+    menu->setActiveAction(current);
 }
 
 QStringList PhEditor::listSerialPorts() const {

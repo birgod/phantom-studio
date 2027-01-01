@@ -228,6 +228,12 @@ public:
                                   const QJSValue &callback,
                                   QQuickItem *anchor = nullptr);
 
+  // The same menu of rows that say more: each {text, detail (at the right
+  // edge), isCurrent}, or {isSeparator: true}, which counts as a row too.
+  Q_INVOKABLE void showRowMenu(const QVariantList &rows,
+                               const QJSValue &callback,
+                               QQuickItem *anchor = nullptr);
+
   // Available serial device paths (for the serialPort property widget). A
   // best-effort snapshot; the port may still be unplugged when set.
   Q_INVOKABLE QStringList listSerialPorts() const;

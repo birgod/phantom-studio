@@ -466,8 +466,9 @@ Rectangle {
                 }
             }
 
-            // Name
+            // Name, and the tag of a node: seldom there, so no row of its own.
             RowLayout {
+                id: nameRow
                 Layout.fillWidth: true; spacing: 6
                 Text { text: "Name"; color: theme.color.textMuted
                        font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 40 }
@@ -493,26 +494,17 @@ Rectangle {
                             propertyModel.headerName = text
                     }
                 }
-            }
-
-            // Tag (nodes only)
-            RowLayout {
-                visible: propertyModel.headerHasTag
-                Layout.fillWidth: true; spacing: 4
-                Text { text: "Tag"; color: theme.color.textMuted
-                       font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 40 }
-                PhTextField {
-                    Layout.fillWidth: true
+                PhTagField {
+                    visible: propertyModel.headerHasTag
                     enabled: !propertyModel.headerLocked
-                    readonly property string modelTag: propertyModel.headerTag
-                    onModelTagChanged: if (!activeFocus) text = modelTag
-                    Component.onCompleted: text = modelTag
-                    font.pixelSize: theme.font.size.normal; color: theme.color.text
-                    leftPadding: 4; implicitHeight: 24
-                    background: Rectangle { color: theme.color.field.backgroundFlat
-                                            radius: theme.metric.radiusSmall }
-                    onEditingFinished: if (!propertyModel.headerLocked)
-                                           propertyModel.headerTag = text
+                    Layout.preferredWidth: Math.min(implicitWidth, nameRow.width * 0.4)
+                    value: propertyModel.headerTag
+                    mixed: propertyModel.headerTagMixed
+                    sceneTags: () => propertyModel.sceneTags()
+                    syncKey: propertyModel.nodeKey
+                    canSelect: true
+                    onCommit: tag => propertyModel.headerTag = tag
+                    onSelectTagged: tag => propertyModel.selectTagged(tag)
                 }
             }
 
@@ -1036,6 +1028,7 @@ Rectangle {
                             commitListAppend: (n) => propertyModel.appendComponentListElement(compDelegate.compIndex, n)
                             commitListRemove: (n, i) => propertyModel.removeComponentListElementAt(compDelegate.compIndex, n, i)
                             commitListMove: (n, from, to) => propertyModel.moveComponentListElement(compDelegate.compIndex, n, from, to)
+                            sceneTags: () => propertyModel.sceneTags()
                             rowMenu: (n, editable) => propertyModel.showPropertyMenu("component", compDelegate.compIndex, n, editable)
                             commitExpression: (key, text) => propertyModel.setExpression("component", compDelegate.compIndex, key, text)
                             editBegin: () => propertyModel.beginEdit()

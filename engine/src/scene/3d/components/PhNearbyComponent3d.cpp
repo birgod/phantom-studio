@@ -155,6 +155,7 @@ PH_REGISTRATION {
             "How far it looks from the node's origin, in metres. Something is "
             "within it once the box round it is.")
       .property("tag", &PhNearbyComponent3d::tag, &PhNearbyComponent3d::setTag)
+      .meta(PhMeta::Widget, "tag")
       .meta(PhMeta::Description,
             "Only what has this tag, each with all that is under it. Empty: "
             "every node.")

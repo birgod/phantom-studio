@@ -53,33 +53,12 @@ Rectangle {
             Repeater {
                 model: partsModel.tags
 
-                delegate: Rectangle {
-                    id: chip
-
+                delegate: PhChip {
                     required property string modelData
-                    readonly property bool isChosen: partsModel.tag === modelData
 
-                    width: word.implicitWidth + 16
-                    height: word.implicitHeight + 6
-                    radius: height / 2
-                    color: isChosen ? theme.color.selectionSoft
-                         : press.containsMouse ? theme.color.rowHover
-                         : theme.color.control.background
-                    border.width: 1
-                    border.color: isChosen ? theme.color.accent : "transparent"
-
-                    PhLabel {
-                        id: word
-                        anchors.centerIn: parent
-                        color: chip.isChosen ? theme.color.text : theme.color.textMuted
-                        text: chip.modelData
-                    }
-                    MouseArea {
-                        id: press
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: partsModel.tag = chip.isChosen ? "" : chip.modelData
-                    }
+                    text: modelData
+                    isChosen: partsModel.tag === modelData
+                    onClicked: partsModel.tag = isChosen ? "" : modelData
                 }
             }
         }

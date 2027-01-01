@@ -39,6 +39,9 @@ GridLayout {
     // and choose it -- function(name, typeName). Without it "New ..." is not
     // offered.
     property var commitNewAsset: null
+    // Optional: function() -> [{tag, count}], those of the scene's nodes, for
+    // the widget "tag". Without it a tag is typed.
+    property var sceneTags: null
     // Optional reference-list element hooks (e.g. MeshRenderer.materials).
     property var commitRefListElement: null  // function(name, index, objectId)
     property var commitRefListAsset: null    // function(name, index, assetPath)
@@ -192,7 +195,8 @@ GridLayout {
         "audioBus": audioBusEditor,
         "code": codeEditor,
         "multiline": textAreaEditor,
-        "phrases": phrasesEditor
+        "phrases": phrasesEditor,
+        "tag": sceneTags ? tagEditor : stringEditor
     })
 
     function fullEditorFor() {
@@ -662,6 +666,20 @@ GridLayout {
             onCommit: b => field.doCommit(b)
             onEditBegin: field.doEditBegin()
             onEditEnd: field.doEditEnd()
+        } }
+
+    // The tag of the nodes that are meant, opt-in via widget meta.
+    Component { id: tagEditor
+        PhTagField {
+            Layout.fillWidth: true
+            isRow: true
+            emptyText: qsTr("Any")
+            warnsUnknown: true
+            sceneTags: field.sceneTags
+            syncKey: field.objectKey; revisionKey: field.revisionKey
+            value: prop.value ?? ""
+            mixed: field.pMixed
+            onCommit: tag => field.doCommit(tag)
         } }
 
     // A number chosen from a list (PhMeta::OptionsMethod on an int property): a pin

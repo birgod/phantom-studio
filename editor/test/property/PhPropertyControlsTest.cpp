@@ -10,8 +10,10 @@
 #include "resource/particle/PhParticleResource.hpp"
 #include "theme/PhTheme.hpp"
 
-#include <QGuiApplication>
+#include <QAction>
+#include <QApplication>
 #include <QJSValue>
+#include <QMenu>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -945,6 +947,203 @@ TEST_F(PhTypedRowTest, WhatIsNoNumberGoesBackToTheLastThatWasGiven) {
   EXPECT_EQ(text(0).toDouble(), 0.5);
 }
 
+// The tag in the header and that of a row, over a menu that answers at once.
+class PhTagFieldTest : public PhPropertyRowTest {
+protected:
+  void SetUp() override {
+    PhPropertyRowTest::SetUp();
+    QQmlComponent component(&engine);
+    component.setData(R"(
+import QtQml
+QtObject {
+    property string choose: ""
+    property var rows: []
+    function widgetUrl(name) { return "" }
+    function showRowMenu(rows, done, item) {
+        this.rows = rows
+        done(rows.findIndex(row => row.text === choose))
+    }
+}
+)",
+                      QUrl("qrc:/menu-stub.qml"));
+    menu.reset(component.create());
+    ASSERT_NE(menu, nullptr) << component.errorString().toStdString();
+    engine.rootContext()->setContextProperty("editor", menu.get());
+  }
+
+  void show(const char *body) {
+    QQmlComponent component(&engine);
+    component.setData(QByteArray(R"(
+import QtQuick
+import PhantomEditor
+Item {
+    width: 400; height: 60
+    property alias value: field.value
+    property alias mixed: field.mixed
+    property alias syncKey: field.syncKey
+    property var commits: []
+    property string selected: ""
+    PhTagField {
+        id: field
+        width: implicitWidth
+        sceneTags: () => [{tag: "goal", count: 1}, {tag: "obstacle", count: 3}]
+        onCommit: tag => parent.commits = parent.commits.concat([tag])
+        onSelectTagged: tag => parent.selected = tag
+)") + body + "\n    }\n}\n",
+                      QUrl("qrc:/tag-field-test.qml"));
+    root.reset(qobject_cast<QQuickItem *>(component.create()));
+    ASSERT_NE(root, nullptr) << component.errorString().toStdString();
+    root->setParentItem(window.contentItem());
+    window.resize(400, 60);
+    window.show();
+    window.requestActivate();
+    ASSERT_TRUE(QTest::qWaitForWindowActive(&window));
+    QCoreApplication::processEvents();
+  }
+
+  void choose(const char *text) {
+    menu->setProperty("choose", text);
+    auto *chip = root->findChild<QQuickItem *>("tagChip");
+    ASSERT_NE(chip, nullptr);
+    QTest::mouseClick(&window, Qt::LeftButton, {},
+                      chip->mapToScene({6, chip->height() / 2}).toPoint());
+    QCoreApplication::processEvents();
+  }
+  QStringList offered() const {
+    QStringList texts;
+    for (const QVariant &row :
+         menu->property("rows").value<QJSValue>().toVariant().toList())
+      if (const QString text = row.toMap()["text"].toString(); !text.isEmpty())
+        texts << text;
+    return texts;
+  }
+  void type(const char *text) {
+    for (; *text; ++text)
+      QTest::keyClick(&window, *text);
+  }
+  QQuickItem *typed() const { return root->findChild<QQuickItem *>("newTag"); }
+  QStringList commits() const {
+    return root->property("commits")
+        .value<QJSValue>()
+        .toVariant()
+        .toStringList();
+  }
+
+  std::unique_ptr<QObject> menu;
+};
+
+TEST_F(PhTagFieldTest, ATagIsChosenFromThoseOfTheScene) {
+  show("canSelect: true");
+  choose("obstacle");
+  EXPECT_EQ(offered(), (QStringList{"goal", "obstacle", "New Tag…"}));
+  EXPECT_EQ(commits(), QStringList{"obstacle"});
+
+  root->setProperty("value", "obstacle");
+  choose("obstacle");
+  EXPECT_EQ(offered(), (QStringList{"goal", "obstacle", "New Tag…", "Clear Tag",
+                                    "Select All with This Tag"}));
+  EXPECT_EQ(commits(), QStringList{"obstacle"}) << "it is that already";
+  choose("Select All with This Tag");
+  EXPECT_EQ(root->property("selected").toString(), "obstacle");
+  choose("Clear Tag");
+  EXPECT_EQ(commits(), (QStringList{"obstacle", ""}));
+}
+
+// ⚠️ Every selected node takes what is committed: a field that only was looked
+// at must not give them all the tag of the active one.
+TEST_F(PhTagFieldTest, OnlyEnterTakesWhatIsTyped) {
+  show(R"(value: "goal"; mixed: true)");
+  const auto leave = [&] {
+    root->forceActiveFocus();
+    QCoreApplication::processEvents();
+  };
+  choose("New Tag…");
+  ASSERT_NE(typed(), nullptr);
+  EXPECT_TRUE(typed()->hasActiveFocus());
+  leave();
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  EXPECT_EQ(typed(), nullptr);
+
+  choose("New Tag…");
+  type("enemy");
+  leave();
+  choose("New Tag…");
+  type("enemy");
+  QTest::keyClick(&window, Qt::Key_Escape);
+  choose("New Tag…");
+  type("enemy");
+  root->setProperty("syncKey", 2); // another node
+  choose("New Tag…");
+  type("  ");
+  QTest::keyClick(&window, Qt::Key_Return);
+  EXPECT_EQ(commits(), QStringList());
+
+  choose("New Tag…");
+  type(" enemy ");
+  QTest::keyClick(&window, Qt::Key_Return);
+  EXPECT_EQ(commits(), QStringList{"enemy"});
+  // The one the active node has is still news to the others.
+  choose("goal");
+  EXPECT_EQ(commits(), (QStringList{"enemy", "goal"}));
+}
+
+// The menu itself: a separator counts as a row, and a name is shown as it is.
+TEST(PhRowMenu, ItAnswersWithTheRowThatWasChosen) {
+  QJSEngine engine;
+  engine.globalObject().setProperty("chosen", -2);
+  const QJSValue done = engine.evaluate("(function(i) { chosen = i })");
+  const QVariantList rows{
+      QVariantMap{{"text", "R&B"}, {"detail", "3"}, {"isCurrent", true}},
+      QVariantMap{{"isSeparator", true}}, QVariantMap{{"text", "New Tag"}}};
+  const auto chosen = [&] {
+    return engine.globalObject().property("chosen").toInt();
+  };
+  PhEditor::instance().showRowMenu(rows, done);
+  auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+  ASSERT_NE(menu, nullptr);
+  const QList<QAction *> actions = menu->actions();
+  ASSERT_EQ(actions.size(), 3);
+  EXPECT_EQ(actions[0]->text(), "R&&B\t3");
+  EXPECT_EQ(menu->activeAction(), actions[0]);
+  EXPECT_TRUE(actions[1]->isSeparator());
+  menu->setActiveAction(actions[2]);
+  QTest::keyClick(menu, Qt::Key_Return);
+  EXPECT_TRUE(QTest::qWaitFor([&] { return chosen() == 2; }));
+
+  PhEditor::instance().showRowMenu(rows, done);
+  ASSERT_NE(QApplication::activePopupWidget(), nullptr);
+  QTest::keyClick(QApplication::activePopupWidget(), Qt::Key_Escape);
+  EXPECT_TRUE(QTest::qWaitFor([&] { return chosen() == -1; }));
+}
+
+TEST_F(PhTagFieldTest, ARowSaysWhenNoNodeHasItsTag) {
+  const auto shown = [&](const char *value) {
+    create(QString(R"(prop: ({name: "tag", typeName: "string", value: "%1",
+                              meta: {widget: "tag"}})
+                      sceneTags: () => [{tag: "goal", count: 1}])")
+               .arg(value));
+    return editor();
+  };
+  QQuickItem *row = shown("goal");
+  ASSERT_NE(row, nullptr);
+  EXPECT_FALSE(row->property("isUnknown").toBool());
+  row = shown("gaol");
+  ASSERT_NE(row, nullptr);
+  EXPECT_TRUE(row->property("isUnknown").toBool());
+  row = shown("");
+  ASSERT_NE(row, nullptr);
+  EXPECT_FALSE(row->property("isUnknown").toBool());
+  EXPECT_EQ(
+      row->findChild<QQuickItem *>("tagChip")->property("text").toString(),
+      "Any");
+
+  // Where nobody knows the scene, it is a text.
+  create(R"(prop: ({name: "tag", typeName: "string", value: "goal",
+                    meta: {widget: "tag"}}))");
+  ASSERT_NE(editor(), nullptr);
+  EXPECT_FALSE(editor()->property("isUnknown").isValid());
+}
+
 TEST_F(PhPropertyRowTest, ATempoIsWorkedOutFromItsBeats) {
   create(R"(prop: ({name: "tempo", typeName: "double", value: 0,
       widgetSource: 8, meta: {widget: "tempo", min: 0, step: 1}})
@@ -1318,7 +1517,7 @@ int main(int argc, char **argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
   qputenv("QT_QUICK_BACKEND", "software");
   qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
-  QGuiApplication app(argc, argv);
+  QApplication app(argc, argv);
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }

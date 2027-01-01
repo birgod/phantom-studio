@@ -634,6 +634,31 @@ TEST_F(PhOutlinerModelTest, DraggingASelectedRowMovesTheSetInTreeOrder) {
   EXPECT_EQ(childDisplays(set.model, parent), (QStringList{"A", "C"}));
 }
 
+TEST_F(PhOutlinerModelTest, ATagIsSearchedForAsTheSceneLooksItUp) {
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  constexpr auto sceneName = "outliner-tag-test";
+  auto scene = std::make_shared<PhScene3d>();
+  scene->createNode("Rock")->setTag("obstacle");
+  scene->createNode("Wall")->setTag("obstacles");
+  scene->createNode("obstacle by name");
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+
+  PhOutlinerModel model;
+  const auto found = [&](const char *search) {
+    model.setSearchText(search);
+    return childDisplays(model, findSceneIndex(model, sceneName));
+  };
+  model.refresh();
+  EXPECT_EQ(found("obstacle"),
+            (QStringList{"Rock", "Wall", "obstacle by name"}));
+  EXPECT_EQ(found("tag:obstacle"), QStringList{"Rock"});
+  EXPECT_EQ(found("tag: obstacles"), QStringList{"Wall"});
+  EXPECT_EQ(found("tag:"), (QStringList{"Rock", "Wall"}));
+  EXPECT_EQ(found("tag:Obstacle"), QStringList());
+  scenes->unregisterScene(sceneName);
+}
+
 // Keeps what it was given in place of writing it.
 class NamesExporter : public PhSceneExporter3dInterface {
 public:

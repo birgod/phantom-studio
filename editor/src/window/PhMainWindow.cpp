@@ -833,6 +833,12 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           &PhAssetBrowserModel::renameByPath);
   connect(_propertyModel, &PhPropertyModel::assetRenameRequested, _assetModel,
           &PhAssetBrowserModel::renameByPath);
+  connect(_propertyModel, &PhPropertyModel::nodesRequested, this,
+          [this](const std::string &sceneId,
+                 const std::vector<std::string> &nodeIds) {
+            _selection->pick(PhSelectionModel::Kind::Node, sceneId, nodeIds,
+                             PhSelectOp::Replace);
+          });
   connect(_outlinerModel, &PhOutlinerModel::requestMoveScene, this,
           &PhMainWindow::moveSceneInOrder);
   for (auto sig :

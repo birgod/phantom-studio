@@ -337,6 +337,7 @@ Rectangle {
                 placeholderText: "Search"
                 rightPadding: 24
                 onTextChanged: outlinerModel.searchText = text
+                PhToolTip { text: qsTr("Search by name, type or tag; \"tag:enemy\" finds only the nodes with that tag") }
 
                 PhIcon {
                     anchors.right: parent.right
@@ -599,6 +600,37 @@ Rectangle {
                                 onEditingFinished: outlinerPanel.commitRename(text)
                                 Keys.onEscapePressed: outlinerPanel.cancelRename()
                             }
+                        }
+                    }
+
+                    // The tag, in what room the name leaves it: between the
+                    // name and the lock.
+                    Item {
+                        id: tagLabel
+                        readonly property string tag: model.tag ?? ""
+                        readonly property real room: parent.width - 50 - nameLoader.x
+                                                     - nameLoader.implicitWidth - 8
+                        visible: tag !== "" && !isRenaming && room >= 36
+                        anchors { right: parent.right; rightMargin: 50
+                                  verticalCenter: parent.verticalCenter }
+                        width: Math.min(room, 14 + Math.ceil(tagText.implicitWidth))
+                        height: tagText.implicitHeight
+                        opacity: dropOpacity
+                        PhIcon {
+                            id: tagIcon
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "tag"; size: 11
+                            color: theme.color.textFaint
+                        }
+                        Text {
+                            id: tagText
+                            objectName: "tagText"
+                            anchors { left: tagIcon.right; leftMargin: 3; right: parent.right }
+                            text: tagLabel.tag
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: theme.color.textFaint
+                            font.pixelSize: theme.font.size.small
                         }
                     }
 

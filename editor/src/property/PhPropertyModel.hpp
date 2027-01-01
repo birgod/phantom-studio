@@ -178,6 +178,8 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   Q_PROPERTY(bool headerHasTag READ headerHasTag NOTIFY headerChanged)
   Q_PROPERTY(
       QString headerTag READ headerTag WRITE setHeaderTag NOTIFY headerChanged)
+  // The selected nodes have different ones; headerTag is the active one's.
+  Q_PROPERTY(bool headerTagMixed READ headerTagMixed NOTIFY headerChanged)
   Q_PROPERTY(
       bool headerHasAssetPath READ headerHasAssetPath NOTIFY headerChanged)
   Q_PROPERTY(QString headerAssetPath READ headerAssetPath NOTIFY headerChanged)
@@ -533,6 +535,11 @@ public:
   bool headerHasTag() const;
   QString headerTag() const;
   void setHeaderTag(const QString &tag);
+  bool headerTagMixed() const;
+  // The tags the nodes of the scene have, by name: [{tag, count}].
+  Q_INVOKABLE QVariantList sceneTags() const;
+  // Selects every node of the scene that has the tag.
+  Q_INVOKABLE void selectTagged(const QString &tag);
   bool headerHasAssetPath() const;
   QString headerAssetPath() const;
   // The file a scene / asset header renames; empty when the name is not the
@@ -640,6 +647,9 @@ signals:
   // A scene or an asset is named by its file, so renaming it moves the file;
   // the asset browser does that for every panel.
   void assetRenameRequested(const QString &assetPath, const QString &name);
+  // These nodes of the scene are to be what is selected.
+  void nodesRequested(const std::string &sceneId,
+                      const std::vector<std::string> &nodeIds);
 
 private:
   void setSelectionCount(int count);
@@ -653,8 +663,7 @@ private:
   // the components every one of them has.
   // Returns how many components were left out.
   int mergeSelection(const PhSceneObjectDirectory *directory,
-                     QVariantList &transformRows,
-                     QVariantList &componentCards) const;
+                     PhNodeSnapshot &snapshot) const;
   void setHiddenComponentCount(int hidden);
   std::array<std::string, 2> activeIds() const;
   void refreshSelectionSnapshots();
@@ -933,6 +942,7 @@ private:
   std::string _sceneId;
   QString _nodeNameSnapshot;
   QString _nodeTagSnapshot;
+  bool _nodeTagMixedSnapshot = false;
   QString _nodeTypeNameSnapshot; // the node's reflected type ("Node3d")
   bool _nodeActiveSnapshot = false;
   bool _nodeOfModelSnapshot = false;    // named by a model's file

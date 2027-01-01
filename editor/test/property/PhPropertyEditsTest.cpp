@@ -1428,6 +1428,53 @@ TEST_F(PhPropertyEditsTest, ThreeDimensionalNodesShareTheirEditsToo) {
   scenes->unregisterScene(sceneName);
 }
 
+TEST_F(PhPropertyEditsTest, SelectedNodesShareATag) {
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  constexpr auto sceneName = "property-tag-test";
+  auto scene = std::make_shared<PhScene3d>();
+  auto *a = scene->createNode("A");
+  auto *b = scene->createNode("B");
+  auto *c = scene->createNode("C");
+  a->setTag("goal");
+  b->setTag("obstacle");
+  c->setTag("obstacle");
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
+  ASSERT_NE(runtime, nullptr);
+
+  PhPropertyModel model;
+  PhSelectionModel selection;
+  QObject::connect(
+      &model, &PhPropertyModel::nodesRequested, &selection,
+      [&](const std::string &sceneId, const std::vector<std::string> &ids) {
+        selection.pick(PhSelectionModel::Kind::Node, sceneId, ids,
+                       PhSelectOp::Replace);
+      });
+  selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                 std::vector<std::string>{b->id(), a->id()},
+                 PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  EXPECT_EQ(model.headerTag(), "goal");
+  EXPECT_TRUE(model.headerTagMixed());
+  const QVariantList tags = model.sceneTags();
+  ASSERT_EQ(tags.size(), 2);
+  EXPECT_EQ(tags[0].toMap(), (QVariantMap{{"tag", "goal"}, {"count", 1}}));
+  EXPECT_EQ(tags[1].toMap(), (QVariantMap{{"tag", "obstacle"}, {"count", 2}}));
+
+  model.setHeaderTag("obstacle");
+  EXPECT_TRUE(pumpUntil([&] { return !model.headerTagMixed(); }));
+  EXPECT_EQ(model.headerTag(), "obstacle");
+  EXPECT_EQ(a->tag(), "obstacle");
+  EXPECT_EQ(b->tag(), "obstacle");
+
+  model.selectTagged("obstacle");
+  EXPECT_EQ(selection.current().objectIds().size(), 3);
+  EXPECT_EQ(selection.activeId(), a->id()) << "the one that was looked at";
+
+  scenes->unregisterScene(sceneName);
+}
+
 // What a model used as one part has there is its file's; the values are a
 // person's to set.
 TEST_F(PhPropertyEditsTest, APartOfAModelKeepsItsNameAndItsComponents) {

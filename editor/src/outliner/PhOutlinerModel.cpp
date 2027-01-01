@@ -2426,6 +2426,13 @@ bool PhOutlinerModel::itemMatchesSearch(const Item *item) const {
   if (_searchText.trimmed().isEmpty())
     return true;
   const QString needle = _searchText.trimmed();
+  // "tag:enemy": only what has just that tag, as the scene looks it up;
+  // "tag:" alone, whatever has one.
+  if (constexpr QLatin1String kTag("tag:");
+      needle.startsWith(kTag, Qt::CaseInsensitive)) {
+    const QString tag = needle.mid(kTag.size()).trimmed();
+    return tag.isEmpty() ? !item->tag.isEmpty() : item->tag == tag;
+  }
   QString haystack = item->sceneName + " " + item->displayName + " " +
                      item->objectType + " " + item->sceneType + " " +
                      item->sceneState + " " + item->tag;
