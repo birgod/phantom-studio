@@ -11,6 +11,9 @@
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -572,6 +575,209 @@ TEST(PhantomBulletWorldTest, ZeroMarginDoesNotInflateSmallConvexHulls) {
   EXPECT_TRUE(world->drainContactEvents().empty());
 }
 
+namespace {
+// A box that falls far off from all else, turning.
+void addOther(PhPhysicsSceneSnapshot &snapshot) {
+  PhCollisionShapeDesc shape = snapshot.shapes[0];
+  shape.shapeId = "other-box";
+  snapshot.shapes.push_back(shape);
+  PhPhysicsColliderDesc collider = snapshot.colliders[0];
+  collider.colliderId = "other-collider";
+  collider.nodeId = "other-node";
+  collider.bodyId = "other";
+  collider.shapeId = shape.shapeId;
+  snapshot.colliders.push_back(collider);
+  PhPhysicsBodyDesc body = snapshot.bodies[0];
+  body.bodyId = "other";
+  body.nodeId = "other-node";
+  body.worldTransform.setPosition({20.0f, 60.0f, 0.0f});
+  body.angularVelocity = {0.5f, 0.0f, 0.2f};
+  snapshot.bodies.push_back(body);
+}
+
+// The first body, a box, in another size, as the scene tells of it.
+void resize(PhPhysicsSceneSnapshot &snapshot, const PhVector3f &half) {
+  snapshot.shapes[0].halfExtents = half;
+  snapshot.shapes[0].shapeId =
+      "box@" + std::to_string(half.x()) + "," + std::to_string(half.y());
+  snapshot.colliders[0].shapeId = snapshot.shapes[0].shapeId;
+}
+
+float heightOf(PhPhysicsWorld &world, const std::string &bodyId) {
+  PhPhysicsWriteBack back;
+  world.writeBack(back);
+  const auto *body = findBody(back, bodyId);
+  return body ? body->worldTransform.position().y() : -1000.0f;
+}
+} // namespace
+
+// A body that grows has another shape from then on, and nothing else is built
+// anew for it: the snapshot says where all of them started, and whatever was
+// would be back there. Nor is it when a joint holds the one that grows.
+TEST(PhantomBulletWorldTest, ABodyThatGrowsLeavesTheOthersAsTheyAre) {
+  for (const bool isHeld : {false, true}) {
+    SCOPED_TRACE(isHeld);
+    PhPhysicsSceneSnapshot snapshot = makeFallingBoxSnapshot();
+    addGround(snapshot);
+    addOther(snapshot);
+    // Nor by one whose shape there is nothing to make of.
+    PhCollisionShapeDesc empty;
+    empty.shapeId = "empty";
+    empty.type = PhCollisionShapeType::ConvexHull;
+    snapshot.shapes.push_back(empty);
+    PhPhysicsColliderDesc collider = snapshot.colliders[0];
+    collider.colliderId = "empty-collider";
+    collider.bodyId = "empty-body";
+    collider.shapeId = empty.shapeId;
+    snapshot.colliders.push_back(collider);
+    PhPhysicsBodyDesc body;
+    body.bodyId = "empty-body";
+    body.motion = PhPhysicsBodyMotion::Static;
+    snapshot.bodies.push_back(body);
+    if (isHeld) {
+      PhPhysicsJointDesc joint;
+      joint.jointId = "joint";
+      joint.bodyId = "box-body";
+      joint.connectedBodyId = "ground-body";
+      joint.type = PhPhysicsJointType::Fixed;
+      snapshot.joints.push_back(joint);
+    }
+    PhBulletProvider provider;
+    const auto run = [&](bool grows) {
+      PhPhysicsSceneSnapshot told = snapshot;
+      auto world = provider.createWorld(told.world);
+      world->rebuild(told);
+      std::vector<float> own, others;
+      for (int i = 0; i < 180; ++i) {
+        if (grows && i >= 60 && i < 120) {
+          const float half = 0.5f + 0.5f * static_cast<float>(i - 59) / 60.0f;
+          resize(told, {half, half, half});
+          world->syncFromScene(told);
+        }
+        world->step(1.0 / 60.0);
+        own.push_back(heightOf(*world, "box-body"));
+        others.push_back(heightOf(*world, "other"));
+      }
+      return std::pair(own, others);
+    };
+    const auto [still, stillOthers] = run(false);
+    const auto [grown, grownOthers] = run(true);
+    EXPECT_NEAR(still.back(), isHeld ? 2.0f : 0.5f, 0.02f);
+    EXPECT_NEAR(grown[59], isHeld ? 2.0f : 0.5f, 0.02f);
+    EXPECT_NEAR(grown.back(), isHeld ? 2.0f : 1.0f, 0.02f);
+    EXPECT_LT(stillOthers.back(), 20.0f);
+    for (size_t i = 0; i < stillOthers.size(); ++i)
+      ASSERT_NEAR(stillOthers[i], grownOthers[i], 1e-3f) << i;
+  }
+}
+
+// It falls and turns as one that was that large from the beginning.
+TEST(PhantomBulletWorldTest, AnotherShapeIsAsHeavyToTurn) {
+  PhPhysicsSceneSnapshot small = makeFallingBoxSnapshot();
+  addGround(small);
+  small.bodies[0].worldTransform.setRotation(
+      PhQuaternionf(PhVector3f(0.6f, 0.0f, 0.8f), 0.5f));
+  PhPhysicsSceneSnapshot large = small;
+  large.shapes[0].halfExtents = {0.4f, 1.0f, 0.2f};
+  PhBulletProvider provider;
+  auto changed = provider.createWorld(small.world);
+  changed->rebuild(small);
+  changed->syncFromScene(large);
+  auto made = provider.createWorld(large.world);
+  made->rebuild(large);
+  for (int i = 0; i < 60; ++i) {
+    changed->step(1.0 / 60.0);
+    made->step(1.0 / 60.0);
+  }
+  PhPhysicsWriteBack one, two;
+  changed->writeBack(one);
+  made->writeBack(two);
+  const PhTransformf &a = findBody(one, "box-body")->worldTransform;
+  const PhTransformf &b = findBody(two, "box-body")->worldTransform;
+  EXPECT_LT((a.position() - b.position()).norm(), 1e-3f);
+  EXPECT_GT(std::abs(a.rotation().toEigen().dot(b.rotation().toEigen())),
+            0.99999f);
+  // It has turned over by then: a wrong inertia would show.
+  EXPECT_LT(std::abs(a.rotation().toEigen().dot(
+                small.bodies[0].worldTransform.rotation().toEigen())),
+            0.999f);
+}
+
+// What has come to rest on a thing comes down when that gets lower.
+TEST(PhantomBulletWorldTest, WhatRestsOnABodyThatShrinksComesDown) {
+  PhPhysicsSceneSnapshot snapshot = makeFallingBoxSnapshot();
+  addOther(snapshot);
+  snapshot.bodies[0].motion = PhPhysicsBodyMotion::Static;
+  snapshot.bodies[0].worldTransform.setPosition({0.0f, 0.0f, 0.0f});
+  snapshot.bodies[1].worldTransform.setPosition({0.0f, 1.05f, 0.0f});
+  snapshot.bodies[1].angularVelocity = {0.0f, 0.0f, 0.0f};
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  // Long enough to fall asleep.
+  for (int i = 0; i < 300; ++i)
+    world->step(1.0 / 60.0);
+  EXPECT_NEAR(heightOf(*world, "other"), 1.0f, 0.02f);
+  resize(snapshot, {0.5f, 0.2f, 0.5f});
+  world->syncFromScene(snapshot);
+  for (int i = 0; i < 120; ++i)
+    world->step(1.0 / 60.0);
+  EXPECT_NEAR(heightOf(*world, "other"), 0.7f, 0.02f);
+}
+
+// A cloth stays on what grows under it, whether the plugin has them meet or
+// Bullet.
+TEST(PhantomBulletWorldTest, AClothStaysOnWhatGrowsUnderIt) {
+  for (const auto type :
+       {PhCollisionShapeType::Box, PhCollisionShapeType::ConvexHull}) {
+    SCOPED_TRACE(static_cast<int>(type));
+    PhPhysicsSceneSnapshot snapshot = makeDeformableBasketSnapshot();
+    snapshot.bodies.erase(snapshot.bodies.begin() + 1);
+    snapshot.colliders.erase(snapshot.colliders.begin() + 1);
+    PhCollisionShapeDesc &shape = snapshot.shapes[1];
+    const auto setHeight = [&](float half) {
+      shape.shapeId = "table@" + std::to_string(half);
+      shape.type = type;
+      shape.halfExtents = {0.2f, half, 0.2f};
+      shape.mesh = type == PhCollisionShapeType::ConvexHull
+                       ? makeBoxHullMesh(shape.halfExtents)
+                       : nullptr;
+      snapshot.colliders.back().shapeId = shape.shapeId;
+    };
+    PhPhysicsColliderDesc collider = snapshot.colliders[0];
+    collider.colliderId = "table-collider";
+    collider.bodyId = "table";
+    snapshot.colliders.push_back(collider);
+    PhPhysicsBodyDesc table = snapshot.bodies[0];
+    table.bodyId = "table";
+    table.nodeId = "table-node";
+    snapshot.bodies.push_back(table);
+    setHeight(0.2f);
+    for (PhVector3f &vertex : snapshot.deformables[0].vertices)
+      vertex.y() = 0.25f;
+    PhBulletProvider provider;
+    auto world = provider.createWorld(snapshot.world);
+    world->rebuild(snapshot);
+    const auto middle = [&] {
+      PhPhysicsWriteBack back;
+      world->writeBack(back);
+      return back.deformables[0].worldVertices[24].y();
+    };
+    for (int i = 0; i < 120; ++i)
+      world->step(1.0 / 60.0);
+    EXPECT_NEAR(middle(), 0.2f, 0.04f);
+    for (int i = 1; i <= 60; ++i) {
+      setHeight(0.2f + 0.2f * static_cast<float>(i) / 60.0f);
+      world->syncFromScene(snapshot);
+      world->step(1.0 / 60.0);
+    }
+    for (int i = 0; i < 60; ++i)
+      world->step(1.0 / 60.0);
+    // Into a hull it sinks slowly, also where nothing grows.
+    EXPECT_NEAR(middle(), 0.4f,
+                type == PhCollisionShapeType::Box ? 0.04f : 0.07f);
+  }
+}
 TEST(PhantomBulletWorldTest, BallJointDampingSettlesRelativeRotation) {
   auto makeSnapshot = [](float damping) {
     auto snapshot = makeFallingBoxSnapshot();
