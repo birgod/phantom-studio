@@ -327,6 +327,32 @@ set_target_properties(PhMeshCopiesRenderTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhMeshCopiesRenderTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhCopyPosesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCopyPosesTest.cpp)
+
+target_link_libraries(PhCopyPosesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhCopyPosesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhCopyPosesTest PROPERTIES ${PH_GPU_TEST})
+
+add_executable(PhCrowdTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCrowdTest.cpp)
+
+target_link_libraries(PhCrowdTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhCrowdTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhCrowdTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhGpuPointsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuPointsTest.cpp)
 
 target_link_libraries(PhGpuPointsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

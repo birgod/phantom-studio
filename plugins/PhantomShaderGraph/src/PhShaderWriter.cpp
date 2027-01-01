@@ -1188,8 +1188,9 @@ std::string PhShaderWriter::assembleOffset() const {
                      "#define PH_GRAPH_OFFSET 1\n#define PH_GRAPH_VERTEX 1\n"
                      "#define PH_SURFACE_OFFSET 1\n";
   code += std::format("#define PH_PLACEMENTS_REG t{}\n"
-                      "#define PH_PLACEMENT_ORDER_REG t{}\n",
-                      textures, textures + 1);
+                      "#define PH_PLACEMENT_ORDER_REG t{}\n"
+                      "#define PH_POSES_REG t{}\n",
+                      textures, textures + 1, textures + 2);
   code += materialBlock("b1, space1") + "};\n";
   code += declareTextures(textures, "space0");
   code += "#include \"shader_graph_surface.hlsli\"\n";

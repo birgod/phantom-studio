@@ -4,6 +4,8 @@
 
 #ifdef PH_PLACED
 #include "placements.hlsli"
+#define PH_POSES_REG t1
+#include "poses.hlsli"
 #endif
 
 cbuffer TransformBlock : register(b0, space1)
@@ -12,6 +14,9 @@ cbuffer TransformBlock : register(b0, space1)
     float4x4 mvp;
 #ifdef PH_INSTANCED
     float4x4 models[32]; // kMostAtOnce of PhMeshDepth.cpp
+#endif
+#ifdef PH_PLACED
+    uint4 posing; // x, y: how they bend (phPose)
 #endif
 };
 
@@ -23,6 +28,9 @@ struct Input
 #endif
 #if defined(PH_PLACED) || defined(PH_INSTANCED)
     uint instanceId : SV_InstanceID;
+#endif
+#ifdef PH_PLACED
+    uint vertexId : SV_VertexID;
 #endif
 };
 
@@ -47,6 +55,8 @@ Output main(Input input)
         output.position = kNowhere;
         return output;
     }
+    float3 unused = 0.0;
+    phPose(poses, posing.xy, input.instanceId, input.vertexId, position.xyz, unused);
     position = mul(placement.model, position);
 #elif defined(PH_INSTANCED)
     position = mul(models[input.instanceId], position);

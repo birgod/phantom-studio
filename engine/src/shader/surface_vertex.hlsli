@@ -32,12 +32,13 @@
 #define PH_PLACEMENT_ORDER_REG t1
 #endif
 ByteAddressBuffer placementOrder : register(PH_PLACEMENT_ORDER_REG, space0);
+#include "poses.hlsli"
 
 cbuffer TransformBlock : register(b0, space1)
 {
     float4x4 viewProjection;
     // x: in that order; y: the fragment shader takes vertex colours for a
-    // display's signal rather than light.
+    // display's signal rather than light; z, w: how they bend (phPose).
     uint4 placing;
 };
 #elif defined(PH_INSTANCED)
@@ -68,6 +69,9 @@ struct Input
 #if defined(PH_INSTANCED) || defined(PH_PLACED)
     uint instanceId : SV_InstanceID;
 #endif
+#ifdef PH_PLACED
+    uint vertexId : SV_VertexID;
+#endif
 };
 
 struct Output
@@ -95,8 +99,9 @@ Output main(Input input)
     Output output;
 
 #if defined(PH_PLACED)
-    const Placement placement = placementOf(
-        placing.x != 0 ? placementOrder.Load(input.instanceId * 8 + 4) : input.instanceId);
+    const uint copy =
+        placing.x != 0 ? placementOrder.Load(input.instanceId * 8 + 4) : input.instanceId;
+    const Placement placement = placementOf(copy);
     if (!placement.shown) {
         output.worldPos = 0;
         output.worldNormal = 0;
@@ -117,6 +122,7 @@ Output main(Input input)
         return output;
     }
     const float4x4 model = placement.model;
+    phPose(poses, placing.zw, copy, input.vertexId, input.position, input.normal);
 #elif defined(PH_INSTANCED)
     float4x4 model = models[input.instanceId];
 #endif

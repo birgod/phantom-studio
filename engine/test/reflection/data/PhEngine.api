@@ -6538,6 +6538,16 @@ type Scene3d.Component3d : Component [scriptable]
   method onPointerScroll(event: PointerEvent3d) -> void
   method onPointerUp(event: PointerEvent3d) -> void
   property node: Node3d [readonly]
+type Scene3d.CopyAnimationComponent3d : Component3d
+  constructor()
+  property choice: CopyClipChoice
+  property clips: List<Ref<AnimationResource>>
+  property playing: bool
+  property seed: int
+  property speed: Vector2f
+  property spread: float
+  property status: Diagnostic [readonly] [transient]
+  property time: double [s] [transient]
 type Scene3d.CopyBodiesComponent3d : Component3d
   constructor()
   method reset() -> void
@@ -6602,6 +6612,27 @@ type Scene3d.CopyEffectorComponent3d : Component3d
   property status: Diagnostic [readonly]
   property strength: float
   property turnStep: Vector3f [°]
+type Scene3d.CrowdComponent3d : Component3d
+  constructor()
+  method startAgain() -> void
+  property arrival: CrowdArrival
+  property arrived: int [readonly] [transient]
+  property avoidDistance: float [m]
+  property avoided: Ref<Node3d>
+  property count: int [readonly] [transient]
+  property front: CrowdFront
+  property goals: Ref<Node3d>
+  property ground: Ref<Node3d>
+  property idle: Ref<AnimationResource>
+  property obstacles: Ref<Node3d>
+  property radius: float [m]
+  property run: Ref<AnimationResource>
+  property runSpeed: float [m/s]
+  property seed: int
+  property speed: Vector2f [m/s]
+  property status: Diagnostic [readonly] [transient]
+  property walk: Ref<AnimationResource>
+  property walkSpeed: float [m/s]
 type Scene3d.DecalComponent3d : LightSource3d
   constructor()
   property angleLimit: float [deg]
@@ -9200,10 +9231,13 @@ enum ContainerType: Sequential=0 Associative=1 Set=2
 enum ConversationStoreKind: Memory=0 File=1 Database=2
 enum CopyBodyHold: Nothing=0 Bottom=1 Top=2 Rim=3
 enum CopyBodyShape: Box=0 Sphere=1 Hull=2
+enum CopyClipChoice: InTurn=0 Random=1
 enum CopyEffectorAlong: Number=0 Distance=1 Direction=2
 enum CopyEffectorKind: Move=0 Random=1 Noise=2 Wave=3 Aim=4 Hide=5 Sound=6 Picture=7 Quantise=8 Spring=9 Smooth=10
 enum CopyEffectorSound: Spectrum=0 Wave=1
 enum CounterEnd: Wrap=0 Stop=1 Bounce=2
+enum CrowdArrival: GoOn=0 Stay=1 StartAgain=2
+enum CrowdFront: MinusZ=0 PlusZ=1
 enum DatabaseLocation: Project=0 UserData=1
 enum DetectionMerge: NMS=0 SoftNMS=1 WBF=2
 enum DetectionTrackerMethod: ByteTrack=0 OCSORT=1 BoTSORT=2

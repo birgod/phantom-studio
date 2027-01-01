@@ -67,7 +67,7 @@ PhGpuPipeline *pipeline(Kind kind, PhMeshVertexLayout layout) {
           "exe://shader/mesh_motion.frag.spv"))
     return nullptr;
   shader->setVertexUniformBufferCount(1);
-  shader->setVertexStorageBufferCount(kind == Placed ? 2 : 0);
+  shader->setVertexStorageBufferCount(kind == Placed ? 4 : 0);
   shader->setFragmentUniformBufferCount(0);
   if (!shader->create() || !shader->isValid())
     return nullptr;
@@ -115,6 +115,9 @@ struct PhPlacementTrack::Impl {
   // The copies at one moment.
   struct Kept {
     std::unique_ptr<PhGpuBuffer> buffer;
+    std::unique_ptr<PhGpuBuffer> poses; // where they bend
+    uint32_t joints = 0;
+    uint32_t jointsAt = 0;
     uint32_t count = 0;
     uint64_t version = 0;
     uint32_t gone = 0;
@@ -140,20 +143,31 @@ bool PhPlacementTrack::Impl::keep(PhGpuCommandBuffer &commands,
   const uint32_t bytes = from.count * PhMeshPlacements::Stride;
   if (!from || !from.buffer->isValid())
     return false;
-  if (!into.buffer || into.buffer->size() < bytes) {
-    auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
-    if (!server || !server->device())
-      return false;
-    auto made = server->device()->newBuffer();
-    made->setType(PhGpuBufferType::Storage);
-    made->setUsage(PhGpuBufferUsage::Dynamic);
-    // With the room there is for more of them.
-    made->setSize(from.buffer->size());
-    if (!made->create())
-      return false;
-    into.buffer = std::move(made);
-  }
-  if (!commands.copyBuffer(*from.buffer, *into.buffer, bytes))
+  const auto copy = [&](const PhGpuBuffer &of, std::unique_ptr<PhGpuBuffer> &to,
+                        uint32_t size) {
+    if (!to || to->size() < size) {
+      auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+      if (!server || !server->device())
+        return false;
+      auto made = server->device()->newBuffer();
+      made->setType(PhGpuBufferType::Storage);
+      made->setUsage(PhGpuBufferUsage::Dynamic);
+      // With the room there is for more of them.
+      made->setSize(of.size());
+      if (!made->create())
+        return false;
+      to = std::move(made);
+    }
+    return commands.copyBuffer(of, *to, size);
+  };
+  if (!copy(*from.buffer, into.buffer, bytes))
+    return false;
+  into.joints = from.joints;
+  into.jointsAt = from.jointsAt;
+  if (from.joints == 0)
+    into.poses.reset();
+  else if (!copy(*from.poses, into.poses,
+                 from.jointsAt + from.count * from.joints * 48))
     return false;
   into.count = from.count;
   into.version = version;
@@ -174,6 +188,9 @@ bool PhPlacementTrack::step(PhGpuCommandBuffer &commands, double time,
     if (own.previous.isThere && own.previous.version == version) {
       // As they were: the same copy says both.
       std::swap(own.previous.buffer, own.now.buffer);
+      std::swap(own.previous.poses, own.now.poses);
+      own.now.joints = own.previous.joints;
+      own.now.jointsAt = own.previous.jointsAt;
       own.now.count = own.previous.count;
       own.now.version = version;
       own.now.gone = gone;
@@ -195,6 +212,9 @@ PhMeshPlacements PhPlacementTrack::previous() const {
   if (_impl->previous.isThere) {
     placements.buffer = _impl->previous.buffer.get();
     placements.count = _impl->previous.count;
+    placements.poses = _impl->previous.poses.get();
+    placements.joints = _impl->previous.joints;
+    placements.jointsAt = _impl->previous.jointsAt;
   }
   return placements;
 }
@@ -359,8 +379,15 @@ void drawMotion(PhGpuCommandBuffer &commands,
     count = placements->count;
     block.copies[0] = track->shift();
     block.copies[1] = previous.count;
-    PhGpuBuffer *const both[] = {placements->buffer, previous.buffer};
-    commands.bindVertexStorageBuffers(0, both);
+    // Bent otherwise a moment ago, they came from nowhere: as they bend now.
+    const bool isAlike = previous.joints == placements->joints &&
+                         previous.jointsAt == placements->jointsAt;
+    block.copies[2] = placements->joints;
+    block.copies[3] = placements->jointsAt;
+    PhGpuBuffer *const all[] = {
+        placements->buffer, previous.buffer, placements->boundPoses(),
+        isAlike ? previous.boundPoses() : placements->boundPoses()};
+    commands.bindVertexStorageBuffers(0, all);
   }
   commands.pushVertexUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));

@@ -13,10 +13,22 @@
 #include <vector>
 
 class PhCopyPlaces3dResource;
+class PhCopyPoses;
 class PhMaterial3dResource;
 class PhMesh3dResource;
 class PhNode3d;
 class PhSurfaceMaterial3dResource;
+struct PhPosedClip;
+
+// Whether the copies each play animation, and why not.
+enum class PhCopyPosing : uint8_t {
+  None,         // nothing beside them has them do so (PhCopyPoser3d)
+  NoModel,      // they are of a mesh rather than of models
+  NoClips,      // the models have none
+  NothingMoves, // the clips move nothing there is in the models
+  Failed,       // the GPU would not, or they are too many
+  Posed,
+};
 
 // One mesh, or several, many times over, drawn at once: in a grid, a circle or
 // a line, along a spline (PhSplineComponent3d), all over what another node
@@ -113,6 +125,10 @@ public:
 
   // How many are drawn.
   int copyCount() const;
+  // What a component beside this has made of them that has each play
+  // animation, and the clips it was given, of the first model with any.
+  PhCopyPosing posing() const;
+  std::vector<PhPosedClip> posedClips() const;
   PhDiagnostic status() const;
   // Those drawn, in the world, by their number; of a shape of several meshes
   // where the first is. ⚠️ Waits for the GPU: for tests and diagnosis.
@@ -124,6 +140,8 @@ public:
     const PhMesh3dResource &mesh;
     PhMeshPlacements placements;
     std::function<const PhMaterial3dResource *(uint32_t slot)> materialAt;
+    // How each bends by itself; null where none does.
+    const PhCopyPoses *poses = nullptr;
   };
   void eachDrawn(const std::function<void(const DrawnPart &)> &use) const;
 

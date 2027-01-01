@@ -110,6 +110,7 @@ ph_compile_shaders(PhEngineShaders
         "mesh_motion_bent.vert|mesh_motion.vert.hlsl|PH_BENT"
         "mesh_motion.frag|mesh_motion.frag.hlsl|"
         "projector_depth.frag|projector_depth.frag.hlsl|"
+        "copy_poses.comp|copy_poses.comp.hlsl|"
         "fur_swing.comp|fur.comp.hlsl|PH_FUR_SWING"
         "fur_place.comp|fur.comp.hlsl|PH_FUR_PLACE"
         "fur_light_clear.comp|fur_light.comp.hlsl|PH_FUR_LIGHT_CLEAR"

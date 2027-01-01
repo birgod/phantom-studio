@@ -36,11 +36,16 @@ PipelineCache &pipelineCache() {
   return cache;
 }
 
-// The start of surface_vertex.hlsli's block: the first of the instances, or of
-// the placements what says that they are drawn as they lie.
+// The start of surface_vertex.hlsli's block for instances, with the first of
+// them.
 struct TransformBlock {
   float viewProjection[16];
   float model[16] = {};
+};
+// The same for placements, which are drawn as they lie.
+struct PlacedBlock {
+  float viewProjection[16];
+  uint32_t placing[4] = {};
 };
 
 void push(PhGpuCommandBuffer &commands, uint32_t slot, const void *data,
@@ -82,7 +87,7 @@ void phTakeSecondTexCoords(PhGpuGraphicsPipelineDesc &pipeline, bool hasThem) {
 bool PhVertexOffset::load(PhGpuShader &shader, bool placed) const {
   shader.setVertexUniformBufferCount(parameters.empty() ? 1 : 2);
   shader.setVertexSamplerCount(static_cast<uint32_t>(textures.size()));
-  shader.setVertexStorageBufferCount(placed ? 2 : 0);
+  shader.setVertexStorageBufferCount(placed ? 3 : 0);
   return shader.loadVertexBytecodeFromFile(
       this->shader + (placed ? "_placed" : "_instanced") + ".vert.spv");
 }
@@ -101,12 +106,15 @@ void PhVertexOffset::bind(PhGpuCommandBuffer &commands,
 void PhVertexOffset::bind(PhGpuCommandBuffer &commands,
                           const PhMatrix4f &viewProjection,
                           const PhMeshPlacements &placements) const {
-  TransformBlock block;
+  PlacedBlock block;
   std::memcpy(block.viewProjection, viewProjection.data(),
               sizeof(block.viewProjection));
+  block.placing[2] = placements.joints;
+  block.placing[3] = placements.jointsAt;
   push(commands, 0, &block, sizeof(block));
   // Declared, though not read: there is no order to draw them in.
-  PhGpuBuffer *const buffers[] = {placements.buffer, placements.buffer};
+  PhGpuBuffer *const buffers[] = {placements.buffer, placements.buffer,
+                                  placements.boundPoses()};
   commands.bindVertexStorageBuffers(0, buffers);
   bindParameters(commands, *this);
 }

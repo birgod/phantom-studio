@@ -8,6 +8,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "math/PhHalf.hpp"
+#include "render/PhCopyPoses.hpp"
 #include "render/PhDistanceField.hpp"
 #include "render/PhMeshPlacements.hpp"
 #include "render/PhPostEffects.hpp"
@@ -40,6 +41,7 @@
 #include <cmath>
 #include <cstring>
 #include <numbers>
+#include <numeric>
 #include <span>
 #include <unordered_map>
 #include <utility>
@@ -49,6 +51,8 @@ using Shot = PhSceneShot;
 using Surface = PhSceneShot::Surface;
 
 constexpr float kPi = std::numbers::pi_v<float>;
+// The most vertices of copies bent each by itself.
+constexpr size_t kMostBent = 20'000'000;
 
 float lightOf(float seen) { return std::pow(std::max(seen, 0.0f), 2.2f); }
 // A colour for a display as light.
@@ -70,8 +74,10 @@ PhMatrix4f matrixOf(const PhMeshCopy &copy) {
   return matrix;
 }
 
-// Where they are that stand in `placements`, those not shown left out.
-std::vector<Shot::Place> placesIn(const PhMeshPlacements &placements) {
+// Where they are that stand in `placements`, those not shown left out;
+// `numbers` gets which of the copies each is.
+std::vector<Shot::Place> placesIn(const PhMeshPlacements &placements,
+                                  std::vector<uint32_t> *numbers = nullptr) {
   static_assert(sizeof(PhMeshCopy) == PhMeshPlacements::Stride);
   std::vector<Shot::Place> places;
   std::vector<uint8_t> bytes;
@@ -86,8 +92,11 @@ std::vector<Shot::Place> placesIn(const PhMeshPlacements &placements) {
     Shot::Place place{
         matrixOf(copy),
         {copy.color[0], copy.color[1], copy.color[2], copy.color[3]}};
-    if (!place.toWorld.toEigen().topLeftCorner<3, 3>().isZero(0.0f))
-      places.push_back(place);
+    if (place.toWorld.toEigen().topLeftCorner<3, 3>().isZero(0.0f))
+      continue;
+    places.push_back(place);
+    if (numbers)
+      numbers->push_back(static_cast<uint32_t>(i));
   }
   return places;
 }
@@ -461,14 +470,47 @@ void PhSceneShots3d::Impl::addCopies(const PhNode3d &node, bool isSeen,
       return;
     Shot::Thing thing;
     thing.name = node.name();
-    thing.places = placesIn(part.placements);
+    std::vector<uint32_t> numbers;
+    thing.places = placesIn(part.placements, &numbers);
     if (thing.places.empty())
       return;
     thing.surfaces = surfacesFor(*mesh, part.materialAt);
-    thing.mesh = std::move(mesh);
     thing.isSeen = isSeen;
     thing.castsShadows = copies.castShadows();
-    shot.things.push_back(std::move(thing));
+    if (!part.poses || part.placements.joints == 0) {
+      thing.mesh = std::move(mesh);
+      shot.things.push_back(std::move(thing));
+      return;
+    }
+    // Each bent by itself is a mesh of its own. Of too many, those nearest in
+    // what they play share one.
+    const size_t most = std::max<size_t>(
+        kMostBent / std::max<size_t>(mesh->vertexCount(), 1), 1);
+    const size_t each = (thing.places.size() + most - 1) / most;
+    std::vector<uint32_t> order(thing.places.size());
+    std::iota(order.begin(), order.end(), 0u);
+    const auto playsOf = [&](uint32_t i) {
+      const PhPoseMix &mix = part.poses->mixOf(numbers[i]);
+      const auto &main =
+          *std::ranges::max_element(mix, {}, &PhPosePlay::weight);
+      return std::pair(main.clip, main.time);
+    };
+    if (each > 1)
+      std::ranges::sort(order, {}, playsOf);
+    for (size_t first = 0; first < order.size(); first += each) {
+      const size_t end = std::min(first + each, order.size());
+      Shot::Thing bent;
+      bent.name = thing.name;
+      bent.surfaces = thing.surfaces;
+      bent.isSeen = thing.isSeen;
+      bent.castsShadows = thing.castsShadows;
+      const auto palette =
+          part.poses->paletteOf(numbers[order[(first + end) / 2]]);
+      bent.mesh = phBendMesh(*mesh, part.poses->poses()->influences, palette);
+      for (size_t i = first; i < end; ++i)
+        bent.places.push_back(thing.places[order[i]]);
+      shot.things.push_back(std::move(bent));
+    }
   });
 }
 

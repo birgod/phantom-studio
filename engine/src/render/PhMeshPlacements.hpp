@@ -16,6 +16,14 @@ struct PhMeshPlacements {
   // PhGpuSort's pairs, the second of each one of them: in which order they are
   // drawn. As they lie in the buffer without it.
   PhGpuBuffer *order = nullptr;
+  // Where each bends by itself (PhCopyPoses, shader/poses.hlsli): how the mesh
+  // follows its joints and where those are, how many, and where in the buffer
+  // the first copy's begin.
+  PhGpuBuffer *poses = nullptr;
+  uint32_t joints = 0;
+  uint32_t jointsAt = 0;
+  // What is bound for them: something has to be, though it is not read.
+  PhGpuBuffer *boundPoses() const { return joints > 0 ? poses : buffer; }
 
   explicit operator bool() const { return buffer && count > 0; }
 };

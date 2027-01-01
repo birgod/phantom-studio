@@ -586,7 +586,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
     gpuShader->setVertexSamplerCount(vertexSamplerCount());
     const uint32_t ownVertices = vertexStorageBufferCount();
     gpuShader->setVertexStorageBufferCount(
-        placing == Placing::Placed ? 2 : ownVertices);
+        placing == Placing::Placed ? 3 : ownVertices);
     gpuShader->setFragmentSamplerCount(samplers);
     gpuShader->setFragmentStorageBufferCount(lit ? 1 : 0);
     // 0: per-draw material parameters, 1: per-frame scene lighting where it is
@@ -850,10 +850,13 @@ bool PhSurfaceMaterial3dResource::bindPlaced(
   tb.placing[0] = placements.order ? 1 : 0;
   // The one shader whose colours are what the display is to show.
   tb.placing[1] = shaderNameFor(ctx) == std::string_view("surface_unlit");
+  tb.placing[2] = placements.joints;
+  tb.placing[3] = placements.jointsAt;
   cb.pushVertexUniformData(0, bytesOf(tb));
-  PhGpuBuffer *const buffers[] = {placements.buffer, placements.order
-                                                         ? placements.order
-                                                         : placements.buffer};
+  PhGpuBuffer *const buffers[] = {placements.buffer,
+                                  placements.order ? placements.order
+                                                   : placements.buffer,
+                                  placements.boundPoses()};
   cb.bindVertexStorageBuffers(0, buffers);
 
   bindVertexParameters(cb, ctx);

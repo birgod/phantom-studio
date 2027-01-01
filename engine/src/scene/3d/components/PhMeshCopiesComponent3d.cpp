@@ -2,6 +2,7 @@
 
 #include "core/PhHash.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhCopyPoses.hpp"
 #include "render/PhDistanceField.hpp"
 #include "render/PhMeshCopies.hpp"
 #include "render/PhMeshDepth.hpp"
@@ -12,15 +13,20 @@
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhPointCloudResource.hpp"
+#include "resource/3d/PhSkin3dResource.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
+#include "scene/3d/PhCopyPoser3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhPlacedMeshDraw3d.hpp"
+#include "scene/3d/PhPoseBaker3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhShownPoints3d.hpp"
 #include "scene/3d/components/PhCopyEffectorComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshModifierComponents3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhParticleComponent3d.hpp"
+#include "scene/3d/components/PhSkinComponent3d.hpp"
 #include "scene/3d/components/PhSolidComponent3d.hpp"
 #include "scene/3d/components/PhSplineComponent3d.hpp"
 #include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
@@ -36,6 +42,7 @@
 #include <optional>
 #include <span>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace {
@@ -111,22 +118,68 @@ struct Piece {
   PhMatrix4f own = PhMatrix4f::Identity(); // from it to the copy
   // Null for what the component has: by its slots.
   const PhMeshRendererComponent3d *renderer = nullptr;
+  // What each copy of it bends by; null for one that does not.
+  std::shared_ptr<const PhBakedPoses> poses;
+  const PhNode3d *top = nullptr; // the model it is of
+
+  const PhAABB &box() const {
+    return poses ? poses->bounds : mesh->localBounds();
+  }
 };
 
-// The meshes in and under `node`, whose own space `toCopy` takes to the copy.
+using Baked =
+    std::unordered_map<const PhNode3d *, std::shared_ptr<const PhBakedPoses>>;
+
+// The meshes in and under `node`, whose own space `toCopy` takes to the copy,
+// those on one of `baked` as they are before they bend.
 void collect(const PhNode3d &node, const Eigen::Affine3f &toCopy,
-             uint32_t shape, std::vector<Piece> &pieces) {
+             uint32_t shape, const Baked &baked, std::vector<Piece> &pieces) {
+  const auto *mesh = node.getComponent<PhMeshComponent3d>();
   // It belongs to its component, as it does for the renderer that draws it.
-  if (const auto *mesh = node.getComponent<PhMeshComponent3d>())
+  if (const auto posed = baked.find(&node); mesh && posed != baked.end()) {
+    auto bound = mesh->mesh().shared();
+    if (!bound || !node.getEnabledComponent<PhSkinComponent3d>())
+      bound = {std::shared_ptr<void>(), mesh->drawnMesh()};
+    if (bound)
+      pieces.push_back({shape, std::move(bound), posed->second->own,
+                        node.getComponent<PhMeshRendererComponent3d>(),
+                        posed->second});
+  } else if (mesh) {
     if (auto *drawn = mesh->drawnMesh())
       pieces.push_back({shape,
                         {std::shared_ptr<void>(), drawn},
                         PhMatrix4f(Eigen::Matrix4f(toCopy.matrix())),
-                        node.getComponent<PhMeshRendererComponent3d>()});
+                        node.getComponent<PhMeshRendererComponent3d>(),
+                        nullptr});
+  }
   for (size_t i = 0; i < node.childCount(); ++i)
     if (const PhNode3d *child = node.getChild(i); child && child->isActive())
       collect(*child, toCopy * affine(child->transform().toMatrix()), shape,
-              pieces);
+              baked, pieces);
+}
+
+// What a model is like where nothing plays: another where it is another.
+// `isStill` is while nothing but an edit moves it.
+uint64_t restOf(const PhNode3d &node, bool isStill) {
+  uint64_t rest = 0;
+  PhHash::combine(rest, reinterpret_cast<uintptr_t>(&node));
+  if (isStill)
+    PhHash::combineFloats(rest, node.transform().toMatrix().data(), 16);
+  if (const auto *mesh = node.getComponent<PhMeshComponent3d>()) {
+    const auto bound = mesh->mesh();
+    const auto *skin = node.getEnabledComponent<PhSkinComponent3d>();
+    const auto joints = skin ? skin->skin() : nullptr;
+    PhHash::combine(rest, reinterpret_cast<uintptr_t>(bound.get()));
+    PhHash::combine(rest, bound ? bound->version() : 0);
+    PhHash::combine(rest, reinterpret_cast<uintptr_t>(joints.get()));
+    if (!skin)
+      if (const auto *drawn = mesh->drawnMesh())
+        PhHash::combine(rest, drawn->vertexCount());
+  }
+  for (size_t i = 0; i < node.childCount(); ++i)
+    if (const PhNode3d *child = node.getChild(i); child && child->isActive())
+      PhHash::combine(rest, restOf(*child, isStill));
+  return rest;
 }
 
 // Which each of a piece's copies is of all there are.
@@ -161,8 +214,17 @@ struct PhMeshCopiesComponent3d::Impl {
   struct Drawn {
     uint32_t shape = 0;
     PhMeshCopies copies;
+    PhCopyPoses poses;
     PhPlacementTrack motion;
     bool isMoving = false;
+
+    PhMeshPlacements placements() const {
+      PhMeshPlacements placements = copies.placements();
+      poses.bendIn(placements);
+      return placements;
+    }
+    // Both only ever count on.
+    uint64_t version() const { return copies.version() + poses.version(); }
   };
   std::vector<std::unique_ptr<Drawn>> drawn;
   uint64_t drawnAnew = 0; // how often those were others
@@ -170,6 +232,21 @@ struct PhMeshCopiesComponent3d::Impl {
   // Settings or data are others than the copies were made of.
   bool stale = true;
   std::shared_ptr<const PhMeshCopyData> madeOf;
+  // What has each play animation (PhCopyPoser3d), and what that made of the
+  // models that are copied.
+  struct Model {
+    const PhNode3d *top = nullptr;
+    std::vector<PhCopyPoser3d::Clip> clips;
+    uint64_t rest = 0;
+    uint64_t placed = 0; // the same with where its nodes are
+    bool operator==(const Model &) const = default;
+  };
+  std::vector<Model> models;
+  std::vector<std::vector<PhPosedClip>> posedClips; // of each model
+  Baked baked;
+  PhCopyPosing posing = PhCopyPosing::None;
+  void bake(const PhCopyPoser3d *poser);
+  bool pose(const PhCopyPoser3d *poser, const std::vector<Piece> &pieces);
   PhMeshSurfaceTable table;
   // Counts the steps a source was bent in, whose buffers do not say.
   uint64_t bends = 0;
@@ -228,7 +305,9 @@ struct PhMeshCopiesComponent3d::Impl {
     float radius = 0.0f;
   };
   Extent extent;
-  std::vector<std::tuple<std::shared_ptr<const PhMesh3d>, PhMatrix4f>> extentOf;
+  std::vector<std::tuple<std::shared_ptr<const PhMesh3d>, PhMatrix4f,
+                         std::shared_ptr<const PhBakedPoses>>>
+      extentOf;
   PhAABB bounds; // in the world
 
   PhSurfaceMaterial3dResource *materialAt(size_t slot) const {
@@ -367,11 +446,16 @@ struct PhMeshCopiesComponent3d::Impl {
       if (!child || !child->isActive())
         continue;
       const size_t before = pieces.size();
-      collect(*child, turned(*child), next, pieces);
+      collect(*child, turned(*child), next, baked, pieces);
+      for (size_t at = before; at < pieces.size(); ++at)
+        pieces[at].top = child;
       next += pieces.size() > before ? 1 : 0;
     }
-    if (pieces.empty())
-      collect(*group, turned(*group), 0, pieces);
+    if (pieces.empty()) {
+      collect(*group, turned(*group), 0, baked, pieces);
+      for (Piece &piece : pieces)
+        piece.top = group;
+    }
     return pieces;
   }
   static uint32_t shapesIn(const std::vector<Piece> &pieces) {
@@ -573,6 +657,92 @@ void PhMeshCopiesComponent3d::Impl::fill() {
   f.wider = inside.wider;
 }
 
+// Takes what each model goes through in the clips it is to play; keeps that
+// while nothing about it is another.
+void PhMeshCopiesComponent3d::Impl::bake(const PhCopyPoser3d *poser) {
+  const PhNode3d *group = poser && !isApart() ? shapes.get() : nullptr;
+  const auto hasClips = [](const Model &model) {
+    return std::ranges::any_of(model.clips,
+                               [](const auto &clip) { return bool(clip); });
+  };
+  std::vector<Model> wanted;
+  const PhScene *scene = self->node() ? self->node()->scene() : nullptr;
+  const bool isStill =
+      !scene || scene->sceneState() == PhScene::SceneState::Stopped;
+  const auto add = [&](const PhNode3d &top) {
+    const auto own = PhPoseBaker3d::clipsOn(top);
+    Model model{&top, poser->clipsFor(own), restOf(top, false)};
+    // While it plays it may be moved by what it plays itself: it stays as it
+    // was taken.
+    const auto known = std::ranges::find(models, &top, &Model::top);
+    model.placed =
+        isStill || known == models.end() ? restOf(top, true) : known->placed;
+    wanted.push_back(std::move(model));
+  };
+  if (group) {
+    for (size_t i = 0; i < group->childCount(); ++i)
+      if (const PhNode3d *child = group->getChild(i);
+          child && child->isActive())
+        add(*child);
+    if (wanted.empty() || pieces().empty())
+      add(*group);
+  }
+  if (wanted != models) {
+    models = std::move(wanted);
+    baked.clear();
+    posedClips.clear();
+    for (const Model &model : models) {
+      posedClips.emplace_back();
+      if (!hasClips(model))
+        continue;
+      const PhPoseBaker3d baker(*model.top, model.clips);
+      posedClips.back() = baker.clips();
+      const auto each = [&](const auto &next, const PhNode3d &node) -> void {
+        if (auto poses = baker.bake(node))
+          baked.emplace(&node, std::move(poses));
+        for (size_t i = 0; i < node.childCount(); ++i)
+          if (const PhNode3d *child = node.getChild(i))
+            next(next, *child);
+      };
+      each(each, *model.top);
+    }
+  }
+  posing = !poser                                   ? PhCopyPosing::None
+           : !group                                 ? PhCopyPosing::NoModel
+           : std::ranges::none_of(models, hasClips) ? PhCopyPosing::NoClips
+           : baked.empty()                          ? PhCopyPosing::NothingMoves
+                                                    : PhCopyPosing::Posed;
+}
+
+// Bends those that are placed.
+bool PhMeshCopiesComponent3d::Impl::pose(const PhCopyPoser3d *poser,
+                                         const std::vector<Piece> &pieces) {
+  bool isDone = true;
+  // The pieces of a shape have the same copies.
+  std::vector<PhPoseMix> mixes;
+  const Drawn *mixed = nullptr;
+  for (size_t i = 0; i < pieces.size(); ++i) {
+    Drawn &each = *drawn[i];
+    const uint32_t count =
+        poser && pieces[i].poses ? each.copies.placements().count : 0;
+    if (count == 0) {
+      each.poses.pose(nullptr, {});
+      continue;
+    }
+    if (!mixed || mixed->shape != each.shape) {
+      const auto model = std::ranges::find(models, pieces[i].top, &Model::top);
+      const auto &clips = posedClips[size_t(model - models.begin())];
+      mixes.clear();
+      mixes.reserve(count);
+      for (uint32_t copy = 0; copy < count; ++copy)
+        mixes.push_back(poser->mixOf(each.copies.numberOf(copy), clips));
+      mixed = &each;
+    }
+    isDone = each.poses.pose(pieces[i].poses, mixes) && isDone;
+  }
+  return isDone;
+}
+
 // Gives each piece the copies of its shape.
 void PhMeshCopiesComponent3d::Impl::share(std::vector<PhMeshCopy> all,
                                           uint32_t shapes,
@@ -599,7 +769,7 @@ void PhMeshCopiesComponent3d::Impl::measure(const std::vector<Piece> &pieces) {
   extent = {};
   std::vector<PhAABB> boxes(shapesIn(pieces));
   for (const Piece &piece : pieces)
-    if (const PhAABB &box = piece.mesh->localBounds(); box.isValid()) {
+    if (const PhAABB &box = piece.box(); box.isValid()) {
       const PhAABB in = boundsOf(box, affine(piece.own));
       boxes[piece.shape].expand(in.min);
       boxes[piece.shape].expand(in.max);
@@ -887,6 +1057,12 @@ int PhMeshCopiesComponent3d::copyCount() const {
   });
   return static_cast<int>(count);
 }
+PhCopyPosing PhMeshCopiesComponent3d::posing() const { return _impl->posing; }
+std::vector<PhPosedClip> PhMeshCopiesComponent3d::posedClips() const {
+  const auto found = std::ranges::find_if(
+      _impl->posedClips, [](const auto &clips) { return !clips.empty(); });
+  return found == _impl->posedClips.end() ? std::vector<PhPosedClip>() : *found;
+}
 PhDiagnostic PhMeshCopiesComponent3d::status() const {
   return _impl->status.get();
 }
@@ -908,10 +1084,11 @@ void PhMeshCopiesComponent3d::eachDrawn(
     const std::function<void(const DrawnPart &)> &use) const {
   const auto pieces = _impl->placedPieces();
   for (size_t i = 0; i < pieces.size(); ++i)
-    use({*pieces[i].mesh, _impl->drawn[i]->copies.placements(),
+    use({*pieces[i].mesh, _impl->drawn[i]->placements(),
          [&](uint32_t slot) -> const PhMaterial3dResource * {
            return _impl->materialAt(pieces[i], slot);
-         }});
+         },
+         pieces[i].poses ? &_impl->drawn[i]->poses : nullptr});
 }
 
 bool PhMeshCopiesComponent3d::hasLiveContent() const {
@@ -941,6 +1118,15 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
     return;
   d.takeApart();
   const bool onSource = d.settings.isOnSource();
+  // One that walks them is over one that only has them play.
+  const PhCopyPoser3d *poser = nullptr;
+  for (const PhComponent3d *component : owner->eachComponent())
+    if (const auto *one = component->isEnabled()
+                              ? dynamic_cast<const PhCopyPoser3d *>(component)
+                              : nullptr;
+        one && (!poser || one->moved()))
+      poser = one;
+  d.bake(poser);
   const std::vector<Piece> pieces = d.pieces();
   const uint32_t shapes = Impl::shapesIn(pieces);
   if (!std::ranges::equal(pieces, d.drawn, {}, &Piece::shape,
@@ -984,6 +1170,8 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
   }
   const auto *simulated = owner->getEnabledComponent<PhCopyBodiesComponent3d>();
   auto bodies = simulated && !onSource ? simulated->drawn() : nullptr;
+  if (!bodies && poser && !onSource)
+    bodies = poser->moved();
   if (d.bodies != bodies) {
     d.bodies = std::move(bodies);
     d.stale = true;
@@ -1029,13 +1217,15 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
                            ground ? ground->source : PhMeshCopies::Source(),
                            effectors, pieces[i].own);
   }
+  if (!d.pose(poser, pieces))
+    d.posing = PhCopyPosing::Failed;
 
   d.bounds = {};
   if (count > 0) {
     // By the geometry rather than its resource: a primitive's is replaced.
     decltype(d.extentOf) geometry;
     for (const Piece &piece : pieces)
-      geometry.emplace_back(piece.mesh->mesh(), piece.own);
+      geometry.emplace_back(piece.mesh->mesh(), piece.own, piece.poses);
     if (remade || d.extentOf != geometry) {
       d.extentOf = std::move(geometry);
       d.measure(pieces);
@@ -1199,7 +1389,7 @@ void PhMeshCopiesComponent3d::render3d(const PhRender3dContext &context) {
     const Piece &piece = pieces[i];
     // Its view is held for the whole draw (see PhMesh3dResource::View).
     phDrawPlacedMesh(
-        context, piece.mesh->view(), _impl->drawn[i]->copies.placements(),
+        context, piece.mesh->view(), _impl->drawn[i]->placements(),
         mirrored != (piece.own.determinant() < 0.0f), _impl->slots(piece),
         [&](size_t slot) { return _impl->materialAt(piece, slot); });
   }
@@ -1216,7 +1406,7 @@ uint64_t PhMeshCopiesComponent3d::depthSignature() const {
     const Piece &piece = pieces[i];
     PhHash::combine(signature, reinterpret_cast<uintptr_t>(piece.mesh.get()));
     PhHash::combine(signature, piece.mesh->version());
-    PhHash::combine(signature, _impl->drawn[i]->copies.version());
+    PhHash::combine(signature, _impl->drawn[i]->version());
     for (size_t slot = 0; slot < _impl->slots(piece); ++slot)
       phCombineMeshDepth(signature, *_impl->materialAt(piece, slot),
                          contentTime());
@@ -1232,7 +1422,7 @@ void PhMeshCopiesComponent3d::renderDepth3d(
   for (size_t i = 0; i < pieces.size(); ++i)
     phDrawMeshDepth(
         context.commandBuffer, pieces[i].mesh->view(), context.viewProjection,
-        _impl->drawn[i]->copies.placements(),
+        _impl->drawn[i]->placements(),
         [&](size_t slot) { return _impl->materialAt(pieces[i], slot); },
         context.time, context.forView, context.mark, _impl->mirrored);
 }
@@ -1241,9 +1431,8 @@ bool PhMeshCopiesComponent3d::takeMotion3d(PhGpuCommandBuffer &commandBuffer,
                                            double time, double previousTime) {
   bool isAny = false;
   for (const auto &each : _impl->drawn) {
-    each->isMoving =
-        each->motion.step(commandBuffer, time, previousTime,
-                          each->copies.placements(), each->copies.version());
+    each->isMoving = each->motion.step(commandBuffer, time, previousTime,
+                                       each->placements(), each->version());
     isAny = isAny || each->isMoving;
   }
   return isAny;
@@ -1255,7 +1444,7 @@ void PhMeshCopiesComponent3d::renderMotion3d(PhGpuCommandBuffer &commandBuffer,
   for (size_t i = 0; i < pieces.size(); ++i)
     if (const Impl::Drawn &each = *_impl->drawn[i]; each.isMoving)
       phDrawMeshMotion(commandBuffer, pieces[i].mesh->view(), view,
-                       each.copies.placements(), each.motion);
+                       each.placements(), each.motion);
 }
 
 std::optional<PhAABB> PhMeshCopiesComponent3d::extent() const {
@@ -1321,7 +1510,8 @@ PhTouch3d PhMeshCopiesComponent3d::touch(const PhPictureRay3d &ray) const {
   const auto pieces = d.placedPieces();
   for (size_t piece = 0; piece < pieces.size(); ++piece) {
     const PhMesh3dResource &mesh = *pieces[piece].mesh;
-    const PhAABB box = mesh.localBounds();
+    const auto &poses = pieces[piece].poses;
+    const PhAABB box = pieces[piece].box();
     if (!box.isValid())
       continue;
     const Eigen::Affine3f own = affine(pieces[piece].own);
@@ -1329,6 +1519,7 @@ PhTouch3d PhMeshCopiesComponent3d::touch(const PhPictureRay3d &ray) const {
     const PhMeshCopies &copies = d.drawn[piece]->copies;
     size_t at = 0;
     for (const PhMeshCopy &each : copies.copies()) {
+      const auto drawn = static_cast<uint32_t>(at);
       const auto index = static_cast<int>(numberOf(copies, at++));
       const Eigen::Affine3f copy = affine(each) * own;
       // A flat one has no inside to turn the ray into, nor anything to hit.
@@ -1343,9 +1534,14 @@ PhTouch3d PhMeshCopiesComponent3d::touch(const PhPictureRay3d &ray) const {
       const PhVector3f from(Eigen::Vector3f(toCopy * origin));
       const PhVector3f along(Eigen::Vector3f(toCopy.linear() * way));
       PhMeshComponent3d::SurfaceHit hit;
+      std::shared_ptr<PhMesh3dResource> bent;
+      if (solid && poses)
+        bent = std::make_shared<PhMesh3dResource>(
+            phBendMesh(*mesh.mesh(), poses->influences,
+                       d.drawn[piece]->poses.paletteOf(drawn)));
       if (solid)
         hit = PhMeshComponent3d::raycast(
-            mesh, from, along,
+            bent ? *bent : mesh, from, along,
             nearest.t >= 0.0f ? nearest.t
                               : std::numeric_limits<float>::infinity());
       else if (box.intersectRay(from, along, t))
@@ -1386,7 +1582,7 @@ bool PhMeshCopiesComponent3d::pickRect(const PhRectPickContext &context) const {
                                        {0, 2, 6, 4}, {1, 3, 7, 5}};
   const auto pieces = d.placedPieces();
   for (size_t piece = 0; piece < pieces.size(); ++piece) {
-    const PhAABB box = pieces[piece].mesh->localBounds();
+    const PhAABB box = pieces[piece].box();
     if (!box.isValid())
       continue;
     const Eigen::Affine3f own = affine(pieces[piece].own);
@@ -1412,8 +1608,10 @@ void PhMeshCopiesComponent3d::onStop() {
   setData(nullptr);
   _impl->bodies.reset();
   _impl->stale = true;
-  for (const auto &each : _impl->drawn)
+  for (const auto &each : _impl->drawn) {
     each->copies.release();
+    each->poses.release();
+  }
   PhComponent3d::onStop();
 }
 

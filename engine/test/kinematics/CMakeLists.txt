@@ -22,6 +22,18 @@ set_target_properties(PhHumanoidTest PROPERTIES
 
 ph_gtest_discover_tests(PhHumanoidTest)
 
+add_executable(PhCrowdWalkTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCrowdWalkTest.cpp)
+
+target_link_libraries(PhCrowdWalkTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhCrowdWalkTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhCrowdWalkTest)
+
 add_executable(PhMotionCaptureTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMotionCaptureTest.cpp)
 
 target_link_libraries(PhMotionCaptureTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

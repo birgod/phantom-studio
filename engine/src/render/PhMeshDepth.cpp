@@ -204,7 +204,7 @@ PhGpuPipeline *depthPipeline(Cut cut, Copies copies,
       !shader->loadFragmentBytecodeFromFile(name + ".frag.spv"))
     return nullptr;
   shader->setVertexUniformBufferCount(1);
-  shader->setVertexStorageBufferCount(copies == Copies::Placed ? 1 : 0);
+  shader->setVertexStorageBufferCount(copies == Copies::Placed ? 2 : 0);
   shader->setFragmentSamplerCount(cutout ? 1 : 0);
   shader->setFragmentUniformBufferCount(cutout ? 1 : 0);
   entry = depthPipelineOf(std::move(shader),
@@ -382,12 +382,23 @@ void drawMeshDepth(
         const PhMatrix4f transform = copies == Copies::Placed
                                          ? viewProjection
                                          : viewProjection * models.front();
+        // The second half is of those that are placed.
+        struct {
+          float viewProjection[16];
+          uint32_t posing[4] = {};
+        } block;
+        std::copy_n(transform.data(), 16, block.viewProjection);
+        if (placements) {
+          block.posing[0] = placements->joints;
+          block.posing[1] = placements->jointsAt;
+        }
         commands.pushVertexUniformData(
-            0, PhByteArray(reinterpret_cast<const uint8_t *>(transform.data()),
-                           16 * sizeof(float)));
+            0, PhByteArray(reinterpret_cast<const uint8_t *>(&block),
+                           placements ? sizeof(block) : 16 * sizeof(float)));
       }
       if (placements)
-        commands.bindVertexStorageBuffers(0, {{placements->buffer}});
+        commands.bindVertexStorageBuffers(
+            0, {{placements->buffer, placements->boundPoses()}});
       if (secondTexCoords)
         commands.bindVertexBuffer(1, *secondTexCoords, 0);
       bound = cut;
