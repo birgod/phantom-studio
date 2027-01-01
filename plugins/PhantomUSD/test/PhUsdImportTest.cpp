@@ -258,12 +258,10 @@ TEST_F(PhUsdImport, LeavesWhatItReplacesToWhoReadsIt) {
       pxr::UsdStage::Open((_assets / "bar.usdz").generic_string());
   ASSERT_TRUE(before);
   ASSERT_TRUE(_server.importAsset(write(3), _assets.string()).succeeded);
-#ifndef _WIN32
   pxr::VtVec3fArray points;
   before->GetAttributeAtPath(pxr::SdfPath("/Bar.points")).Get(&points);
   ASSERT_EQ(points.size(), 50000u);
   EXPECT_EQ(points[49999][0], 49999.5f);
-#endif
   for (const auto &entry : fs::directory_iterator(_assets))
     EXPECT_FALSE(entry.path().string().ends_with(".replaced"));
   EXPECT_LT(fs::file_size(_assets / "bar.usdz"), 10000u);

@@ -26,6 +26,12 @@ pxr::SdfLayerRefPtr layerOf(const std::string &text) {
   return layer;
 }
 
+// As the plugin does when it starts.
+struct Files : ::testing::Environment {
+  void SetUp() override { phUsdKeepFilesFree(); }
+};
+const auto *const files = ::testing::AddGlobalTestEnvironment(new Files);
+
 } // namespace
 
 TEST(PhantomUSD, FindsItsSchemas) { EXPECT_TRUE(phUsdHasSchemas()); }

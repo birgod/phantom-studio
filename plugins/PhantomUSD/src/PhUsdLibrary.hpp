@@ -9,9 +9,10 @@ void phUsdPinModule();
 
 // Has OpenUSD read its files instead of mapping them on Windows, where one that
 // is mapped cannot be written over: a stage stays open while something in it
-// moves. ⚠️ Nowhere else: a file that is read stays open, and a stage with one
-// for each frame soon has as many as a process may. Whoever started the process
-// may have said otherwise.
+// moves. What is in a package is all kept in memory meanwhile. Does nothing
+// elsewhere: a file that is read stays open, and a stage with one for each
+// frame soon has as many as a process may. Whoever started the process may have
+// said otherwise.
 void phUsdKeepFilesFree();
 
 // Whether OpenUSD found the schemas it ships (UsdGeom's stands for all). They

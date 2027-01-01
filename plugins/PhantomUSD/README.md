@@ -60,6 +60,8 @@ plays, ahead of the time, and the clip of the model moves it like all else.
 - Value clips are read. Imported, the whole of it is packed into one file.
 - What writes over the file of a mesh that plays should put a new one in its place, as OpenUSD and an
   import do, and not cut the old one short.
+- On Windows a `.usdz` whose meshes play is kept in memory as a whole, for it to be replaced
+  meanwhile. A very large one takes less as a `.usdc` that is referenced, not copied in.
 
 ## Variants
 

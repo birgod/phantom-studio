@@ -8,6 +8,7 @@
 #include <pxr/base/plug/plugin.h>
 #include <pxr/base/plug/registry.h>
 #include <pxr/base/tf/diagnosticMgr.h>
+#include <pxr/usd/sdf/layer.h>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -65,7 +66,14 @@ void phUsdStopLogging() {
   pxr::TfDiagnosticMgr::GetInstance().RemoveDelegate(&usdLog());
 }
 
-void phUsdKeepFilesFree() { pxr::ArchSetEnv("USDC_USE_PREAD", "1", false); }
+void phUsdKeepFilesFree() {
+#ifdef _WIN32
+  pxr::ArchSetEnv("USDC_USE_PREAD", "1", false);
+  // A package is mapped whatever its parts are read with.
+  auto rules = pxr::SdfLayer::GetDetachedLayerRules();
+  pxr::SdfLayer::SetDetachedLayerRules(rules.Include({".usdz"}));
+#endif
+}
 
 void phUsdPinModule() {
   static const bool pinned = [] {
