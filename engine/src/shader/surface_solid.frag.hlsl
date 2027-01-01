@@ -30,6 +30,10 @@ float4 main(Input input) : SV_Target
         N = -N;
     float3 light = ambient.rgb;
     [unroll] for (int i = 0; i < 2; ++i)
-        light += saturate(dot(N, -lamps[i].xyz)) * lamps[i].w;
+    {
+        // Squared, for a slope to differ more: there are no colours to go by.
+        float toLamp = saturate(dot(N, -lamps[i].xyz));
+        light += toLamp * toLamp * lamps[i].w;
+    }
     return float4(color.rgb * light, color.a);
 }

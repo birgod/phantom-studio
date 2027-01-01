@@ -724,7 +724,7 @@ void PhSurfaceMaterial3dResource::bindParametersForMode(
     if (shaderNameFor(ctx) != kSolidShader)
       break;
     SurfaceSolidBlock mb{};
-    std::fill_n(mb.color, 3, 0.5f);
+    std::fill_n(mb.color, 3, 0.3f);
     // What is in a glass case is to be seen.
     mb.color[3] = isTransparent() ? 0.3f : 1.0f;
     mb.ambient[3] = ctx.facing();
