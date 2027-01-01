@@ -408,6 +408,22 @@ TEST_F(PhPerformancePanelTest, ItShowsAndLeadsOn) {
     }
   }
   save("PH_PANEL_IMAGE_STACKED");
+
+  // Nor with a frame to look at, which has a label of its own: that is whole
+  // where there is room for it, and gives way where its number is a long one.
+  model.pickStep(model.steps().back().number);
+  const auto *which = find("which"), *step = find("step");
+  ASSERT_NE(which, nullptr);
+  for (const int width : {1280, 940, 520, 460, 300, 280}) {
+    resize(width, 640);
+    const auto *button = find("export");
+    EXPECT_LE(button->mapToScene({button->width(), 0}).x(), width);
+    EXPECT_GE(step->width(), step->implicitWidth()) << width;
+    if (width >= 460)
+      EXPECT_GE(which->width(), which->implicitWidth()) << width;
+  }
+  resize(300, 640);
+  save("PH_PANEL_IMAGE_PICKED");
 }
 
 TEST_F(PhPerformancePanelTest, ItTellsOfSlowMotion) {
@@ -459,8 +475,16 @@ TEST_F(PhPerformancePanelTest, ItTellsOfSlowMotion) {
 int main(int argc, char **argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
   qputenv("QT_QUICK_BACKEND", "software");
+#ifdef Q_OS_WIN
+  // That platform finds no fonts here, and every letter would be a wide box.
+  if (!qEnvironmentVariableIsSet("QT_QPA_FONTDIR"))
+    qputenv("QT_QPA_FONTDIR", qgetenv("SystemRoot") + "\\Fonts");
+#endif
   PhEditor::configureQtQuickControlsStyle();
   QApplication app(argc, argv);
+#ifdef Q_OS_WIN
+  app.setFont(QFont("Segoe UI"));
+#endif
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }

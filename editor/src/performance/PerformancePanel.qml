@@ -65,7 +65,8 @@ Rectangle {
                 objectName: "scene"
                 Layout.fillWidth: true
                 Layout.minimumWidth: root.columns === 1 ? 44 : 60
-                Layout.preferredWidth: 150
+                // What else there is comes first where there is little room.
+                Layout.preferredWidth: root.wide ? 150 : Layout.minimumWidth
                 Layout.maximumWidth: 150
                 Layout.preferredHeight: 22
                 textRole: "name"
@@ -78,7 +79,11 @@ Rectangle {
                 }
             }
             Label {
+                objectName: "which"
                 visible: root.hasSteps && (root.wide || root.model.pickedStep > 0)
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.maximumWidth: implicitWidth
                 text: root.model.pickedStep > 0
                       ? qsTr("Frame %1").arg(root.model.pickedStep)
                       : root.summary.alone ? qsTr("Last frame")
@@ -104,6 +109,9 @@ Rectangle {
             }
             Label {
                 visible: root.wide && root.hasSteps && root.model.pickedStep === 0
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.maximumWidth: implicitWidth
                 text: qsTr("longest %1 ms").arg(root.summary.longest ?? "")
             }
             Label {
