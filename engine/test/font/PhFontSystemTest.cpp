@@ -78,6 +78,29 @@ TEST(PhFontSystemTest, AFontThatIsNotThereComesToAnother) {
     EXPECT_EQ(found->postScriptName, arial->postScriptName);
 }
 
+// On Windows and a Mac nothing says what "sans-serif" is, and any font at all
+// came of it.
+TEST(PhFontSystemTest, AKindOfFontComesToOneOfThatKind) {
+  const auto isThere = [](const char *family) {
+    const auto face = PhFontSystem::faceFor(family, "Bold");
+    return face && face->family == family;
+  };
+  if (!isThere("Arial") || !isThere("Times New Roman"))
+    GTEST_SKIP() << "without the usual fonts";
+  for (const char *style : {"Regular", "Bold"}) {
+    const auto plain = PhFontSystem::faceFor("sans-serif", style);
+    const auto serif = PhFontSystem::faceFor("serif", style);
+    ASSERT_TRUE(plain && serif);
+    EXPECT_EQ(plain->style, style);
+    EXPECT_NE(plain->family, serif->family);
+#ifdef _WIN32
+    EXPECT_TRUE(plain->family == "Segoe UI" || plain->family == "Arial")
+        << plain->family;
+    EXPECT_EQ(serif->family, "Times New Roman");
+#endif
+  }
+}
+
 TEST(PhFontSystemTest, ALetterIsFoundInAFontThatHasIt) {
   if (!PhFontSystem::findFor(U'A'))
     GTEST_SKIP() << "no fonts on this computer";

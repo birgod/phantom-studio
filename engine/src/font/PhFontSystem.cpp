@@ -267,6 +267,22 @@ std::optional<PhFontFaceInfo> match(const Request &request) {
   return found;
 }
 
+// What stands in for a family that is not installed, or that is only a kind of
+// font. Where fontconfig is the system's own it knows better; elsewhere nobody
+// told it, and it would take any, an old one with serifs for "sans-serif".
+std::vector<const char *> usualFor([[maybe_unused]] std::string_view family) {
+#if defined(_WIN32) || defined(__APPLE__)
+  const std::string kind = plain(family);
+  if (kind == "serif")
+    return {"Times New Roman", "Times"};
+  if (kind == "monospace")
+    return {"Consolas", "Menlo", "Courier New"};
+  return {"Segoe UI", "Helvetica Neue", "Helvetica", "Arial"};
+#else
+  return {};
+#endif
+}
+
 // The user's, if it is written with Chinese characters, as fontconfig calls
 // it.
 const char *sharedLetterLanguage() {
@@ -369,6 +385,9 @@ std::optional<PhFontFaceInfo> faceFor(const std::string &family,
   FcPattern *pat = FcPatternCreate();
   FcPatternAddString(pat, FC_FAMILY,
                      reinterpret_cast<const FcChar8 *>(family.c_str()));
+  for (const char *usual : usualFor(family))
+    FcPatternAddString(pat, FC_FAMILY,
+                       reinterpret_cast<const FcChar8 *>(usual));
   if (!style.empty())
     FcPatternAddString(pat, FC_STYLE,
                        reinterpret_cast<const FcChar8 *>(style.c_str()));
