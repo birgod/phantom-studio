@@ -32,7 +32,9 @@ class PhPerformanceModel : public QObject {
   // Of the last second, or of the step that is picked: {step, frame, gpu, load,
   // rate, slow, longest, level, alone, held}, as text but for the level, the
   // count of slow ones, and whether it is of one step that was asked for or of
-  // what there was before the scene was paused. Empty without a step.
+  // what there was before the scene was paused; and of the physics {solve,
+  // speed, solveLevel}: what it takes, and how fast the scene goes where it
+  // waits for that ("" where it does not). Empty without a step.
   Q_PROPERTY(QVariantMap summary READ summary NOTIFY changed)
   // The same split up: [{name, tip, color, ms, part}]. The color is a row of
   // theme.color.performance.parts, or -1 for what no part of the step is; part

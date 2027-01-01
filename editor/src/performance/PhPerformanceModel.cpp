@@ -324,6 +324,10 @@ QString PhPerformanceModel::stepText(qulonglong number) const {
       text += QStringLiteral("\n%1  %2 ms").arg(kNames[i], msText(ms[i]));
   if (step->gpuMs > 0.0f)
     text += tr("\nGPU  %1 ms").arg(msText(step->gpuMs));
+  if (step->solveMs > 0.0f)
+    text += tr("\nSolving the physics  %1 ms").arg(msText(step->solveMs));
+  if (step->heldMs > 0.0f)
+    text += tr("\nThe scene waited for the physics");
   return text;
 }
 
@@ -358,18 +362,36 @@ void PhPerformanceModel::describe() {
 
   const auto count = static_cast<double>(about.size());
   double stepMs = 0.0, longestMs = 0.0, gpuMs = 0.0, frameMs = 0.0;
+  double solveMs = 0.0, heldMs = 0.0;
+  int solves = 0;
   std::array<double, kPhStepParts> partMs{};
   for (const PhStepRecord &step : about) {
     stepMs += step.stepMs / count;
     gpuMs += step.gpuMs / count;
     longestMs = std::max<double>(longestMs, step.stepMs);
     frameMs = step.frameMs;
+    heldMs += step.heldMs;
+    solveMs += step.solveMs;
+    solves += step.solveMs > 0.0f ? 1 : 0;
     for (size_t i = 0; i < kPhStepParts; ++i)
       partMs[i] += step.partMs[i] / count;
   }
   if (!about.empty()) {
     const double full = frameMs > 0.0 ? frameMs : std::max(stepMs, 1e-3);
     const float load = PhGpuMeter::load();
+    // Of one under way all this while: what the last took.
+    if (solves > 0)
+      solveMs /= solves;
+    else if (heldMs > 0.0)
+      for (const PhStepRecord &step : _steps)
+        if (step.solveMs > 0.0f && step.number < about.front().number)
+          solveMs = step.solveMs;
+    // How fast the scene went, of the time from the first of them on.
+    const double lastedMs =
+        static_cast<double>(about.front().beganNs - about.back().beganNs) *
+            1e-6 +
+        full;
+    const double speed = std::clamp(1.0 - heldMs / lastedMs, 0.0, 1.0);
     _summary = {
         {"step", msText(stepMs)},
         {"frame", frameMs > 0.0 ? msText(frameMs) : QString()},
@@ -382,7 +404,14 @@ void PhPerformanceModel::describe() {
                      _steps, [](const auto &step) { return step.isSlow(); }))},
         {"alone", _picked == 0 && about.front().isAlone},
         {"held", _picked == 0 && _scenePaused},
-        {"level", stepMs > full ? 2 : (stepMs > full * 0.8 ? 1 : 0)}};
+        {"level", stepMs > full ? 2 : (stepMs > full * 0.8 ? 1 : 0)},
+        {"solve", solveMs > 0.0 ? msText(solveMs) : QString()},
+        // Of one frame there is no speed: it went on or did not.
+        {"speed", _picked == 0 && heldMs > 0.0
+                      ? QStringLiteral("%1%").arg(speed * 100.0, 0, 'f', 0)
+                      : QString()},
+        {"solveLevel",
+         speed < 0.9 ? 2 : (heldMs > 0.0 || solveMs > full * 0.8 ? 1 : 0)}};
 
     const auto add = [&](const QString &name, const QString &tip, int color,
                          double ms) {
@@ -430,6 +459,12 @@ void PhPerformanceModel::describe() {
           tr("The outputs go before the editor's views; not part of the "
              "frame's time"),
           -1, ms(PhStepPart::Outputs));
+    if (solveMs > 0.0)
+      add(tr("Solving the physics"),
+          tr("Goes on beside the frames and is not part of their time. The "
+             "scene waits for it, in slow motion, when it takes longer than a "
+             "frame."),
+          -1, solveMs);
 
     std::vector<PhStepCost> costs;
     if (slow)
@@ -494,7 +529,7 @@ QString PhPerformanceModel::stepsCsv() const {
   QString text = QStringLiteral("step,time_s,frame_ms,step_ms,gpu_ms,slow");
   for (const PartKind &kind : kPartKinds)
     text += QStringLiteral(",") + kind.csv;
-  text += '\n';
+  text += ",physics_solve_ms,held_ms\n";
   for (const PhStepRecord &step : _steps) {
     const double at =
         static_cast<double>(step.beganNs - _steps.front().beganNs) * 1e-9;
@@ -504,7 +539,7 @@ QString PhPerformanceModel::stepsCsv() const {
                 .join(',');
     for (const PartKind &kind : kPartKinds)
       text += ',' + csvNumber(step.ms(kind.part));
-    text += '\n';
+    text += ',' + csvNumber(step.solveMs) + ',' + csvNumber(step.heldMs) + '\n';
   }
   return text;
 }

@@ -40,6 +40,12 @@ struct PH_API PhStepRecord {
   float stepMs = 0.0f;
   // What the GPU worked for it, as far as is known by now (PhGpuMeter).
   float gpuMs = 0.0f;
+  // What the physics took to solve, beside the scene's steps; told by the one
+  // that took the result, 0 by the others.
+  float solveMs = 0.0f;
+  // The scene did not go on by it, for the physics was not done yet: how much
+  // of its time that is.
+  float heldMs = 0.0f;
   // One that somebody asked for, of a scene that stands still.
   bool isAlone = false;
   std::array<float, kPhStepParts> partMs{};
@@ -140,6 +146,10 @@ public:
   };
   // The same, with no way back.
   static void enter(PhStepPart part);
+
+  // Of the step under way: see PhStepRecord.
+  static void solved(double ms);
+  static void held(double ms);
 
   // `object` works, from here to the end of the scope.
   class PH_API Work {

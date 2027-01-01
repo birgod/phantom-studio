@@ -19,6 +19,7 @@
 #include <scene/PhSceneObjectDirectory.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include "PhSlowPhysics.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -566,6 +567,88 @@ TEST(PhSceneRuntimeTest, StepTimesSayWhetherASceneKeepsUp) {
   EXPECT_FALSE(runtime.stepTimes().isLate);
   runtime.stop();
   runtime.setThreaded(false);
+}
+
+// Neither its rate nor its steps tell that its time goes slower than the
+// clock's.
+TEST(PhSceneRuntimeTest, AScenePhysicsHoldsUpSaysHowFastItGoes) {
+  PhSlowPhysics physics;
+  const auto scene = std::make_shared<PhScene3d>();
+  scene->setAutoStart(false);
+  scene->setFrameRate(PhFrameRate::Fps_60);
+  PhSlowPhysics::addWorldTo(*scene);
+  PhSceneRuntime runtime(scene);
+  const PhStepProfile::Watch watch;
+  runtime.setThreaded(true);
+  runtime.start();
+  const auto settle = [] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+  };
+  physics.setSolveMs(3);
+  settle();
+  const auto light = runtime.stepTimes();
+  EXPECT_GE(light.solveMs, 3.0f);
+  EXPECT_GT(light.speed, 0.95f);
+  EXPECT_FALSE(light.isLate);
+
+  // Three frames long: one of them goes on, two or three wait.
+  physics.setSolveMs(45);
+  settle();
+  const auto heavy = runtime.stepTimes();
+  EXPECT_GE(heavy.solveMs, 45.0f);
+  EXPECT_GT(heavy.speed, 0.15f);
+  EXPECT_LT(heavy.speed, 0.45f);
+  EXPECT_LT(heavy.stepMs, 16.0f) << "not in the steps";
+  EXPECT_TRUE(heavy.isLate);
+
+  // Each step says it of itself.
+  const auto steps = runtime.profile().steps();
+  ASSERT_GT(steps.size(), 30u);
+  int held = 0, solved = 0;
+  for (auto it = steps.end() - 30; it != steps.end(); ++it) {
+    EXPECT_FALSE(it->heldMs > 0.0f && it->solveMs > 0.0f) << it->number;
+    held += it->heldMs > 0.0f ? 1 : 0;
+    solved += it->solveMs >= 45.0f ? 1 : 0;
+  }
+  EXPECT_GE(held, 15);
+  EXPECT_GE(solved, 5);
+
+  // Longer than what is told at once: as long as the last, and standing still.
+  physics.setSolveMs(1500);
+  settle();
+  const auto stuck = runtime.stepTimes();
+  EXPECT_GE(stuck.solveMs, 45.0f);
+  EXPECT_LT(stuck.speed, 0.1f);
+
+  physics.setSolveMs(0);
+  settle();
+  settle();
+  EXPECT_GT(runtime.stepTimes().speed, 0.95f);
+  EXPECT_FALSE(runtime.stepTimes().isLate);
+  runtime.stop();
+  runtime.setThreaded(false);
+}
+
+// Taken on frame by frame it waits for each solve, and loses none of its time.
+TEST(PhSceneRuntimeTest, ASceneTakenOnByHandIsNotHeldUpByItsPhysics) {
+  PhSlowPhysics physics;
+  physics.setSolveMs(30);
+  const auto scene = std::make_shared<PhScene3d>();
+  scene->setAutoStart(false);
+  PhSlowPhysics::addWorldTo(*scene);
+  PhSceneRuntime runtime(scene);
+  const PhStepProfile::Watch watch;
+  runtime.start();
+  runtime.pause();
+  for (int i = 0; i < 3; ++i)
+    runtime.stepOnce();
+  const auto steps = runtime.profile().steps();
+  ASSERT_GE(steps.size(), 3u);
+  for (auto it = steps.end() - 3; it != steps.end(); ++it) {
+    EXPECT_GE(it->solveMs, 30.0f);
+    EXPECT_EQ(it->heldMs, 0.0f);
+  }
+  runtime.stop();
 }
 
 TEST(PhSceneRuntimeTest, AProfileSaysWhatTheStepsWereSpentOn) {

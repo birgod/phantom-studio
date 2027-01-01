@@ -262,8 +262,15 @@ public:
     // GPU that is behind holds the scene up.
     float stepMs = 0.0f;
     float longestStepMs = 0.0f;
+    // What the physics takes to solve one, beside the steps; 0: there is none.
+    float solveMs = 0.0f;
+    // How fast the scene goes, 1 being real time. One whose physics is not
+    // done when the next step is due waits for it, in slow motion: neither its
+    // rate nor what a step takes tells of that.
+    float speed = 1.0f;
     // The steps took longer than a frame, or came at less than nine tenths of
-    // the scene's rate although nothing outside it set the pace.
+    // the scene's rate although nothing outside it set the pace, or the scene
+    // goes at less than nine tenths of its speed.
     bool isLate = false;
   };
   StepTimes stepTimes() const;

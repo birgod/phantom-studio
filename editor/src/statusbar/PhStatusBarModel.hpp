@@ -33,8 +33,9 @@ class PH_EDITOR_API PhStatusBarModel : public QObject {
   // [{title, percent}], the first that began in front; -1 percent when it
   // cannot be told.
   Q_PROPERTY(QVariantList work READ work NOTIFY changed)
-  // {name, playing, rate, step, level, tip}, empty without a scene. The level:
-  // 0 has room, 1 has little left, 2 does not keep up.
+  // {name, playing, rate, step, slowness, level, tip}, empty without a scene.
+  // The level is of its rate and step: 0 has room, 1 has little left, 2 does
+  // not keep up. The slowness is there while it goes in slow motion.
   Q_PROPERTY(QVariantMap scene READ scene NOTIFY changed)
   // The others that play and do not keep up: [{name, rate}].
   Q_PROPERTY(QVariantList lateScenes READ lateScenes NOTIFY changed)

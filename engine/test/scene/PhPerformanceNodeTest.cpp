@@ -12,6 +12,7 @@
 #include <scene/PhSlowStepLog.hpp>
 #include <scene/graph/nodes/debug/PhPerformanceNode.hpp>
 #include "PhGraphAssetsTest.hpp"
+#include "PhSlowPhysics.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -173,6 +174,26 @@ TEST_F(PhPerformanceNodeTest, ItLooksAtAnotherSceneWhenTold) {
   // Closed, it takes nothing.
   scenes().unregisterScene(playing.front());
   EXPECT_TRUE(within(20s, [&] { return frameTime() == 0.0; }));
+}
+
+TEST_F(PhPerformanceNodeTest, ItTellsOfSlowMotion) {
+  PhSlowPhysics physics;
+  auto stage = std::make_shared<PhScene3d>();
+  PhSlowPhysics::addWorldTo(*stage);
+  play("Stage", stage);
+  auto scene = std::make_shared<PhGraphScene>();
+  auto *node = add<PhPerformanceNode>(*scene);
+  node->setSceneId(stage->id());
+  const auto runtime = play("Watcher", scene);
+  const auto number = [&](const char *output) {
+    return given(*runtime, node, output).toReal();
+  };
+  EXPECT_TRUE(within(20s, [&] { return number("speed") > 0.95; }));
+  physics.setSolveMs(40);
+  EXPECT_TRUE(within(20s, [&] {
+    return number("speed") < 0.6 && number("solveTime") >= 40.0 &&
+           given(*runtime, node, "late").toBool();
+  }));
 }
 
 TEST_F(PhPerformanceNodeTest, TheSlowFramesAreWrittenIntoTheLog) {

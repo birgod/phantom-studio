@@ -64,7 +64,7 @@ Rectangle {
             PhComboBox {
                 objectName: "scene"
                 Layout.fillWidth: true
-                Layout.minimumWidth: 60
+                Layout.minimumWidth: root.columns === 1 ? 44 : 60
                 Layout.preferredWidth: 150
                 Layout.maximumWidth: 150
                 Layout.preferredHeight: 22
@@ -106,7 +106,7 @@ Rectangle {
             }
             Label {
                 id: gpuLabel
-                visible: root.hasSteps
+                visible: root.hasSteps && (root.columns > 1 || !root.summary.speed)
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.preferredWidth: root.wide ? implicitWidth : 0
@@ -119,6 +119,26 @@ Rectangle {
                                + "and the part of the last second it was busy with all of the "
                                + "engine's work. It looks longer than it is while other "
                                + "programs use the GPU, or while it runs at a low clock.")
+                }
+            }
+            Label {
+                objectName: "physics"
+                // Always where it holds the scene up; else where there is room.
+                readonly property string speed: root.summary.speed ?? ""
+                readonly property string solve: root.summary.solve ?? ""
+                visible: root.hasSteps && (speed !== "" || (root.wide && solve !== ""))
+                color: root.summary.solveLevel > 0 ? root.levelColor(root.summary.solveLevel)
+                                                   : theme.color.textMuted
+                text: speed === "" ? qsTr("physics %1 ms").arg(solve)
+                    : root.wide && solve !== ""
+                      ? qsTr("physics %1 ms · scene at %2 speed").arg(solve).arg(speed)
+                      : qsTr("%1 speed").arg(speed)
+                HoverHandler { id: physicsHover }
+                PhToolTip {
+                    hovered: physicsHover.hovered
+                    text: qsTr("What the physics takes to solve a step, beside the frames. When "
+                               + "it takes longer than a frame the scene waits for it: everything "
+                               + "in it goes in slow motion, though its rate stays as it is.")
                 }
             }
             Item { Layout.fillWidth: true; visible: !root.hasSteps }

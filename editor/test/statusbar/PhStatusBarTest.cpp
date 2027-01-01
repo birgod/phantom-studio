@@ -8,9 +8,11 @@
 #include <core/PhActivity.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
+#include <scene/3d/PhScene3d.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <settings/PhSettingsServer.hpp>
+#include "PhSlowPhysics.hpp"
 
 #include <QApplication>
 #include <QImage>
@@ -80,8 +82,12 @@ protected:
   // A scene that plays, each step as long as told.
   std::string play(const std::string &name, int stepMs) {
     auto scene = std::make_shared<HeavyScene>();
-    scene->setFrameRate(PhFrameRate::Fps_60);
     scene->stepMs = stepMs;
+    return play(name, scene);
+  }
+  std::string play(const std::string &name,
+                   const std::shared_ptr<PhScene> &scene) {
+    scene->setFrameRate(PhFrameRate::Fps_60);
     const std::string path = "/show/assets/" + name + ".asset";
     EXPECT_TRUE(scenes->registerScene(path, scene));
     EXPECT_TRUE(scenes->loadScene(scene->id()));
@@ -252,6 +258,42 @@ TEST_F(PhStatusBarTest, ASceneSaysWhetherItKeepsUpAndSoDoTheOthers) {
   model.setSceneId({});
   model.refresh();
   EXPECT_TRUE(model.scene().isEmpty());
+}
+
+TEST_F(PhStatusBarQmlTest, ItTellsOfSlowMotion) {
+  PhSlowPhysics physics;
+  const auto stage = std::make_shared<PhScene3d>();
+  PhSlowPhysics::addWorldTo(*stage);
+  play("Stage", stage);
+  model.setSceneId(stage->id());
+  QTest::qWait(1200);
+  model.refresh();
+  settle();
+  EXPECT_EQ(model.scene().value("slowness").toString(), "");
+  EXPECT_FALSE(sees("slowness"));
+
+  physics.setSolveMs(40);
+  QTest::qWait(1200);
+  model.refresh();
+  settle();
+  EXPECT_TRUE(model.scene().value("slowness").toString().endsWith("% speed"));
+  EXPECT_TRUE(model.scene().value("rate").toString().endsWith("/60 fps"));
+  EXPECT_LT(model.scene().value("level").toInt(), 2) << "its rate is right";
+  EXPECT_TRUE(sees("slowness"));
+  EXPECT_TRUE(isWhole("slowness"));
+  if (const QString file = qEnvironmentVariable("PH_BAR_IMAGE_SLOW");
+      !file.isEmpty())
+    EXPECT_TRUE(window.grabWindow().save(file));
+
+  // The editor is about another one.
+  model.setSceneId({});
+  model.refresh();
+  ASSERT_EQ(model.lateScenes().size(), 1);
+  EXPECT_TRUE(model.lateScenes()[0].toMap().value("rate").toString().endsWith(
+      "% speed"));
+  for (const auto &path : playing)
+    scenes->unregisterScene(path);
+  playing.clear();
 }
 
 TEST(PhStatusBarLastMinute, CountsWhatCameInTheLastSixtySeconds) {

@@ -54,13 +54,23 @@ QString rateOf(const PhSceneInfo &scene) {
              : QStringLiteral("%1 fps").arg(now);
 }
 
+// In slow motion, its physics being slower than it: "52% speed", or nothing.
+QString slownessOf(const PhSceneInfo &scene) {
+  return scene.speed < 0.9f ? PhStatusBarModel::tr("%1% speed")
+                                  .arg(scene.speed * 100.0f, 0, 'f', 0)
+                            : QString();
+}
+
+// Of its rate and its steps. ⚠️ One in slow motion is late by that alone, with
+// nothing wrong with either.
 int levelOf(const PhSceneInfo &scene) {
-  if (scene.isLate)
+  const float room =
+      scene.targetFps > 0.0f ? scene.stepMs * scene.targetFps / 1000.0f : 0.0f;
+  const bool isSlow = scene.speed < 0.9f;
+  if (isSlow ? room > 1.0f || scene.currentFps < scene.targetFps * 0.9f
+             : scene.isLate)
     return 2;
-  return scene.targetFps > 0.0f &&
-                 scene.stepMs > kTight * 1000.0f / scene.targetFps
-             ? 1
-             : 0;
+  return room > kTight ? 1 : 0;
 }
 
 } // namespace
@@ -145,25 +155,32 @@ void PhStatusBarModel::readScenes(Said &said) const {
     return;
   for (const PhSceneInfo &scene : scenes->sceneInfos()) {
     const bool playing = scene.state == PhScene::SceneState::Running;
+    const QString slowness = playing ? slownessOf(scene) : QString();
     if (scene.id != _sceneId) {
       if (playing && scene.isLate)
-        said.lateScenes.append(
-            QVariantMap{{"name", nameOf(scene)}, {"rate", rateOf(scene)}});
+        said.lateScenes.append(QVariantMap{
+            {"name", nameOf(scene)},
+            {"rate", slowness.isEmpty() ? rateOf(scene) : slowness}});
       continue;
     }
+    QString tip =
+        scene.targetFps > 0.0f
+            ? tr("%1: its rate, and what a frame takes of the %2 ms it has")
+                  .arg(nameOf(scene))
+                  .arg(1000.0f / scene.targetFps, 0, 'f', 1)
+            : tr("%1: its rate, and what a frame takes").arg(nameOf(scene));
+    if (!slowness.isEmpty())
+      tip += tr("\nIt goes in slow motion: its physics takes longer to solve "
+                "than a frame lasts");
     said.scene = {
         {"name", nameOf(scene)},
         {"playing", playing},
         {"rate", rateOf(scene)},
         {"step", QStringLiteral("%1 ms").arg(scene.stepMs, 0, 'f', 1)},
+        {"slowness", slowness},
         {"level", levelOf(scene)},
         // Not the longest step: it is another one every time.
-        {"tip",
-         scene.targetFps > 0.0f
-             ? tr("%1: its rate, and what a frame takes of the %2 ms it has")
-                   .arg(nameOf(scene))
-                   .arg(1000.0f / scene.targetFps, 0, 'f', 1)
-             : tr("%1: its rate, and what a frame takes").arg(nameOf(scene))}};
+        {"tip", tip}};
   }
 }
 

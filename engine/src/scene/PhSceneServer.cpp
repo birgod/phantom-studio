@@ -438,6 +438,8 @@ std::vector<PhSceneInfo> PhSceneServer::sceneInfos() const {
         .currentFps = entry.runtime->currentFPS(),
         .stepMs = times.stepMs,
         .longestStepMs = times.longestStepMs,
+        .solveMs = times.solveMs,
+        .speed = times.speed,
         .isLate = times.isLate,
         .modified = entry.runtime->isModified(),
         .plays = snapshot.plays,
@@ -1098,8 +1100,17 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What a step takes on average, in ms, over the last half second.")
       .property("longestStepMs", &PhSceneInfo::longestStepMs)
+      .property("solveMs", &PhSceneInfo::solveMs)
+      .meta(PhMeta::Description,
+            "What its physics takes to solve a step on average, in ms, beside "
+            "the steps.")
+      .property("speed", &PhSceneInfo::speed)
+      .meta(PhMeta::Description,
+            "How fast it goes, 1 being real time: less, in slow motion, when "
+            "its physics takes longer than there is.")
       .property("isLate", &PhSceneInfo::isLate)
-      .meta(PhMeta::Description, "It does not keep up with its rate.")
+      .meta(PhMeta::Description,
+            "It does not keep up with its rate, or goes in slow motion.")
       .property("modified", &PhSceneInfo::modified)
       .property("plays", &PhSceneInfo::plays);
 

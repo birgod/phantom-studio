@@ -47,6 +47,8 @@ struct PhPerformanceNode::Impl {
     node.set("frameTime", times.stepMs);
     node.set("longestFrameTime", times.longestStepMs);
     node.set("load", target > 0.0f ? times.stepMs * target / 1000.0f : 0.0f);
+    node.set("solveTime", times.solveMs);
+    node.set("speed", times.speed);
     node.findOutput("late")->setValue(PhVariant(times.isLate));
 
     const std::string id = runtime.lifecycleSnapshot().sceneId;
@@ -87,6 +89,8 @@ PhPerformanceNode::PhPerformanceNode() : _impl(std::make_unique<Impl>()) {
   addOutput("frameTime", "number");
   addOutput("longestFrameTime", "number");
   addOutput("load", "number");
+  addOutput("solveTime", "number");
+  addOutput("speed", "number");
   addOutput("late", "bool");
   addOutput("droppedFrames", "number");
   addOutput("gpuTime", "number");
@@ -154,8 +158,9 @@ void PhPerformanceNode::process() {
     _impl->read(*this, *runtime);
   } else {
     // Closed, it takes nothing.
-    for (const char *output : {"fps", "targetFps", "frameTime",
-                               "longestFrameTime", "load", "gpuTime"})
+    for (const char *output :
+         {"fps", "targetFps", "frameTime", "longestFrameTime", "load",
+          "solveTime", "speed", "gpuTime"})
       set(output, 0.0);
     findOutput("late")->setValue(PhVariant(false));
   }
@@ -177,8 +182,11 @@ PH_REGISTRATION {
           "How well a scene keeps up, twice a second: its rate (fps, "
           "targetFps), what a frame takes in milliseconds (frameTime, "
           "longestFrameTime, gpuTime), how much of the time it has that is "
-          "(load, 1: all of it), whether it is late, and the frames its "
-          "outputs dropped since the start (droppedFrames). Of the whole "
+          "(load, 1: all of it), what its physics takes beside that "
+          "(solveTime), how fast the scene goes (speed, 1: real time; less: "
+          "in slow motion, waiting for the physics), whether it is late, and "
+          "the frames its outputs dropped since the start (droppedFrames). Of "
+          "the whole "
           "program: how busy it keeps the GPU (gpuLoad, 0 to 1, an estimate) "
           "and the megabytes it takes (memory, gpuMemory).")
       .property("sceneId", &PhPerformanceNode::sceneId,

@@ -5597,6 +5597,8 @@ type Scene.SceneInfo
   property modified: bool
   property name: string
   property plays: bool
+  property solveMs: float
+  property speed: float
   property state: SceneState
   property stepMs: float
   property targetFps: float
@@ -10069,6 +10071,8 @@ node PerformanceNode
   output load: number
   output longestFrameTime: number
   output memory: number
+  output solveTime: number
+  output speed: number
   output targetFps: number
 node PickNode
   input in: exec

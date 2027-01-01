@@ -296,6 +296,7 @@ PhCameraComponent3d *eyeCamera(RuntimeViewportRenderState &state,
 struct StepResult {
   PhPhysicsWriteBack writeBack;
   double simDt = 0.0;
+  double solveMs = 0.0;
 };
 
 // Wait until the performance counter reaches `deadline`, to within a few
@@ -393,6 +394,13 @@ struct PhSceneRuntime::Impl {
   int64_t windowStepNs = 0;
   int64_t windowLongestNs = 0;
   uint32_t windowSteps = 0;
+  // Of the physics: the longest solve of the tick under way, what the ticks
+  // that are over took, and what the scene went on by and did not.
+  double tickSolveMs = 0.0;
+  double windowSolveMs = 0.0;
+  uint32_t windowSolves = 0;
+  double windowGone = 0.0;
+  double windowHeld = 0.0;
   mutable std::mutex stepTimesMutex;
   StepTimes stepTimes;
   PhStepProfile profile;
@@ -407,6 +415,14 @@ struct PhSceneRuntime::Impl {
     ++windowSteps;
   }
 
+  void countSolve() {
+    if (tickSolveMs <= 0.0)
+      return;
+    PhStepProfile::solved(tickSolveMs);
+    windowSolveMs += std::exchange(tickSolveMs, 0.0);
+    ++windowSolves;
+  }
+
   void publishStepTimes(float fps, bool ownPace) {
     if (windowSteps == 0)
       return;
@@ -417,12 +433,25 @@ struct PhSceneRuntime::Impl {
     next.longestStepMs =
         static_cast<float>(static_cast<double>(windowLongestNs) * kMs);
     const float target = scene ? scene->resolvedFps() : 0.0f;
-    next.isLate = target > 0.0f && (next.stepMs > 1000.0f / target ||
-                                    (ownPace && fps < target * 0.9f));
+    if (windowHeld > 0.0)
+      next.speed = static_cast<float>(windowGone / (windowGone + windowHeld));
+    next.isLate = next.speed < 0.9f ||
+                  (target > 0.0f && (next.stepMs > 1000.0f / target ||
+                                     (ownPace && fps < target * 0.9f)));
+    if (windowSolves > 0)
+      next.solveMs = static_cast<float>(windowSolveMs / windowSolves);
+    // One under way all this while: as long as the last, for all we know.
+    const bool isSolving = windowSolves == 0 && windowHeld > 0.0;
     windowStepNs = 0;
     windowLongestNs = 0;
     windowSteps = 0;
+    windowSolveMs = 0.0;
+    windowSolves = 0;
+    windowGone = 0.0;
+    windowHeld = 0.0;
     std::lock_guard lock(stepTimesMutex);
+    if (isSolving)
+      next.solveMs = stepTimes.solveMs;
     stepTimes = next;
   }
 
@@ -863,10 +892,16 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     }
     StepResult result = state.future.get();
     state.simTime += result.simDt;
+    _impl->tickSolveMs = std::max(_impl->tickSolveMs, result.solveMs);
     applyResult(state, std::move(result.writeBack));
   }
-  if (pending)
+  if (pending) {
+    _impl->windowHeld += fixedDt;
+    PhStepProfile::held(fixedDt * 1000.0);
     return;
+  }
+  _impl->countSolve();
+  _impl->windowGone += fixedDt;
 
   _impl->scene->step(fixedDt);
 
@@ -929,6 +964,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
                     substeps, subDt, fixedDt, profile, snapshotMs, worldName,
                     spent = std::move(state.spent)]() mutable {
       PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
+      const int64_t beganNs = PhHostClock::now();
       // Debug aid: PH_DEBUG_PHYSPERF=1 logs, once per sim-second, how the
       // frame budget splits across buildPhysicsSnapshot (scene tree walk, main
       // thread, timed by the caller above), syncFromScene (rebuild-if-needed +
@@ -955,6 +991,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
       result.writeBack.deformables.clear();
       result.writeBack.tactileSensors.clear();
       w->writeBack(result.writeBack);
+      result.solveMs = static_cast<double>(PhHostClock::now() - beganNs) * 1e-6;
       if (profile) {
         const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
         static std::unordered_map<std::string, double> lastLogSimTime;
@@ -979,9 +1016,12 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     } else {
       StepResult result = payload();
       state.simTime += result.simDt;
+      _impl->tickSolveMs = std::max(_impl->tickSolveMs, result.solveMs);
       applyResult(state, std::move(result.writeBack));
     }
   }
+  if (!async)
+    _impl->countSolve();
 }
 
 void PhSceneRuntime::stepOnce() {
@@ -1030,6 +1070,7 @@ void PhSceneRuntime::applyControl(Control control, double late) {
     // from the restored one.
     _impl->physicsWorlds.clear();
     _impl->warnedPhysics.clear();
+    _impl->tickSolveMs = 0.0;
     break;
   case Control::Pause:
     _impl->scene->pause();

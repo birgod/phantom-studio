@@ -13,6 +13,7 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include "PhSlowPhysics.hpp"
 
 #include <QApplication>
 #include <QImage>
@@ -23,6 +24,7 @@
 #include <QQuickWindow>
 #include <QTest>
 #include <QWidget>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -70,8 +72,10 @@ protected:
   }
 
   // Playing, with a component on each of two nodes.
-  std::string play(const std::string &name) {
+  std::string play(const std::string &name, bool physics = false) {
     auto scene = std::make_shared<PhScene3d>();
+    if (physics)
+      PhSlowPhysics::addWorldTo(*scene);
     for (const char *node : {"Wall", "Door, left"}) {
       auto component = std::make_shared<Heavy>();
       scene->rootNode()
@@ -234,7 +238,7 @@ TEST_F(PhPerformanceTest, EveryFrameIsALineOfItsOwn) {
   ASSERT_EQ(lines.size(), static_cast<qsizetype>(model.steps().size()) + 1);
   ASSERT_GT(lines.size(), 20);
   const QStringList header = lines[0].split(',');
-  EXPECT_EQ(header.size(), 16);
+  EXPECT_EQ(header.size(), 18);
   uint64_t number = lines[1].split(',')[0].toULongLong();
   for (qsizetype i = 1; i < lines.size(); ++i) {
     const QStringList cells = lines[i].split(',');
@@ -404,6 +408,52 @@ TEST_F(PhPerformancePanelTest, ItShowsAndLeadsOn) {
     }
   }
   save("PH_PANEL_IMAGE_STACKED");
+}
+
+TEST_F(PhPerformancePanelTest, ItTellsOfSlowMotion) {
+  PhSlowPhysics physics;
+  physics.setSolveMs(3);
+  model.setSceneId(play("Stage", /*physics=*/true));
+  model.setActive(true);
+  QTest::qWait(1500);
+  settle();
+  // There is room for it, and it is nothing to worry about.
+  auto *said = find("physics");
+  EXPECT_TRUE(said->isVisible());
+  EXPECT_TRUE(said->property("text").toString().startsWith("physics "));
+  EXPECT_FALSE(said->property("text").toString().contains("speed"));
+  EXPECT_EQ(model.summary().value("solveLevel").toInt(), 0);
+
+  physics.setSolveMs(45);
+  QTest::qWait(1500);
+  settle();
+  save("PH_PANEL_IMAGE_SLOW_MOTION");
+  const QString speed = model.summary().value("speed").toString();
+  ASSERT_TRUE(speed.endsWith('%'));
+  EXPECT_GT(speed.chopped(1).toInt(), 15);
+  EXPECT_LT(speed.chopped(1).toInt(), 45);
+  EXPECT_GE(model.summary().value("solve").toDouble(), 45.0);
+  EXPECT_EQ(model.summary().value("solveLevel").toInt(), 2);
+  EXPECT_LT(model.summary().value("level").toInt(), 2) << "the steps are short";
+  EXPECT_TRUE(said->property("text").toString().endsWith("scene at " + speed +
+                                                         " speed"));
+  EXPECT_EQ(of(model.parts(), model.parts().size() - 1, "name").toString(),
+            "Solving the physics");
+  for (const int width : {1280, 940, 520, 460, 300}) {
+    resize(width, 640);
+    EXPECT_TRUE(said->isVisible());
+    EXPECT_GE(said->width(), said->implicitWidth()) << width;
+    EXPECT_LE(find("export")->mapToScene({find("export")->width(), 0}).x(),
+              width);
+  }
+  save("PH_PANEL_IMAGE_SLOW_MOTION_NARROW");
+
+  // A step that stood still says so.
+  model.setPaused(true);
+  const auto held = std::ranges::find_if(
+      model.steps(), [](const auto &step) { return step.heldMs > 0.0f; });
+  ASSERT_NE(held, model.steps().end());
+  EXPECT_TRUE(model.stepText(held->number).contains("waited for the physics"));
 }
 
 int main(int argc, char **argv) {

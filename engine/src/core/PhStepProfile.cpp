@@ -103,6 +103,7 @@ struct PhStepProfile::State {
   std::vector<uint32_t> worked; // in the step under way, each once
   // Of what was done before the next step (Before), with `worked`.
   std::array<int64_t, kPhStepParts> partTicksBefore{};
+  double solveMsBefore = 0.0;
   uint64_t renames = 0; // PhObjectRegistry::renames
   int64_t windowBeganNs = 0;
   int64_t lastEndNs = 0;
@@ -123,6 +124,7 @@ struct PhStepProfile::State {
     turns = {};
     worked.clear();
     partTicksBefore = {};
+    solveMsBefore = 0.0;
   }
 
   uint32_t lookUp(const PhObject &object) {
@@ -202,6 +204,8 @@ struct PhStepProfile::Step::Running {
   int64_t beganTicks = 0;
   int64_t partBegan = 0;
   std::array<int64_t, kPhStepParts> partTicks{};
+  double solveMs = 0.0;
+  double heldMs = 0.0;
   bool isAlone = false;
   std::array<size_t, kPhStepWorks> turn{}; // the next of State::turns
   Work *work = nullptr; // the innermost under way
@@ -260,6 +264,7 @@ PhStepProfile::Step::Step(PhStepProfile &profile, double frameMs)
       std::exchange(state.renames, renames) != renames)
     state.turns = {};
   _running->partTicks = std::exchange(state.partTicksBefore, {});
+  _running->solveMs = std::exchange(state.solveMsBefore, 0.0);
   _running->beganNs = now;
   _running->beganTicks = ticks();
   _running->partBegan = _running->beganTicks;
@@ -299,6 +304,7 @@ PhStepProfile::Before::~Before() {
   Step::Running &step = *_step->_running;
   step.go(step.part, ticks());
   step.state->partTicksBefore = step.partTicks;
+  step.state->solveMsBefore = step.solveMs;
   step.state->lastEndNs = PhHostClock::now();
   _step->letGo();
 }
@@ -328,6 +334,8 @@ PhStepProfile::Step::~Step() {
   record.number = step.number;
   record.beganNs = step.beganNs;
   record.frameMs = static_cast<float>(step.frameMs);
+  record.solveMs = static_cast<float>(step.solveMs);
+  record.heldMs = static_cast<float>(step.heldMs);
   record.isAlone = step.isAlone;
   int64_t tookNs = 0;
   for (size_t i = 0; i < kPhStepParts; ++i) {
@@ -409,6 +417,16 @@ PhStepProfile::Part::~Part() {
 void PhStepProfile::enter(PhStepPart part) {
   if (t_running)
     static_cast<Step::Running *>(t_running)->go(part, ticks());
+}
+
+void PhStepProfile::solved(double ms) {
+  if (t_running)
+    static_cast<Step::Running *>(t_running)->solveMs += ms;
+}
+
+void PhStepProfile::held(double ms) {
+  if (t_running)
+    static_cast<Step::Running *>(t_running)->heldMs += ms;
 }
 
 PhStepProfile::Work::Work(const PhObject &object, PhStepWork work)

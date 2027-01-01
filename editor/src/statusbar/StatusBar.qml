@@ -208,6 +208,12 @@ Rectangle {
                 color: root.levelColor(scene.said.level ?? 0)
                 text: scene.said.step ?? ""
             }
+            Label {
+                objectName: "slowness"
+                visible: text !== ""
+                color: theme.color.error
+                text: scene.said.slowness ?? ""
+            }
         }
 
         Entry {
