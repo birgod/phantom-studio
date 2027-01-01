@@ -19,6 +19,9 @@ public:
   std::string leader;
   int port = PhShowGroup::kDefaultPort;
 
+  // The machines heard from, for a dropdown.
+  std::string leaderOptions() const;
+
   // The name of the credential that is the group's passphrase.
   static constexpr const char *kSecret = "show-group";
 };

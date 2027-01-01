@@ -69,6 +69,10 @@ public:
 
   // PropertyField descriptors for a section.
   Q_INVOKABLE QVariantList properties(const QString &section) const;
+  // One of them as it is now: what can be chosen for it may have changed since
+  // it was drawn, a device plugged in, a server having answered.
+  Q_INVOKABLE QVariantMap property(const QString &section,
+                                   const QString &name) const;
 
   // Applies an edited value and persists the owning scope. Settings apply the
   // moment they are edited: there is no OK button to press, and no undo stack
@@ -84,8 +88,10 @@ public:
 
   // Rows of a container setting (the MCP tool list, the RFID keys). The same
   // row edits the property panel makes, stored straight into the section.
+  // With a value, a text chosen for the new row.
   Q_INVOKABLE void appendListElement(const QString &section,
-                                     const QString &property);
+                                     const QString &property,
+                                     const QVariant &value = {});
   Q_INVOKABLE void removeListElementAt(const QString &section,
                                        const QString &property, int index);
   Q_INVOKABLE void moveListElement(const QString &section,

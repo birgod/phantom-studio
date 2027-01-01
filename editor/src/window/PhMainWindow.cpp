@@ -2094,6 +2094,10 @@ void PhMainWindow::revealAsset(const QString &assetPath) {
   _assetModel->openOrActivatePath(assetPath);
 }
 
+QVariantList PhMainWindow::workbenches() const {
+  return _editorState ? _editorState->workbenches() : QVariantList();
+}
+
 void PhMainWindow::openAsset(const QString &assetPath) {
   if (hasAssetRow(assetPath))
     _assetModel->openOrActivatePath(assetPath);
@@ -2431,30 +2435,6 @@ void PhMainWindow::rebuildWindowMenu() {
       });
     }
   }
-
-  // What the project opens at launch: the scenes open now, or none. Kept in
-  // the project (PhLaunchSettings), so a show machine opens them whatever
-  // became of its session, and the runtime opens the same ones.
-  scenesMenu->addSeparator();
-  const auto *launch = PhSettingsServer::section<PhLaunchSettings>();
-  const bool hasProject = !_phantomTomlPath.isEmpty();
-  auto *atLaunch =
-      scenesMenu->addAction(tr("Open These at Launch"), this,
-                            [this] { setLaunchScenes(sceneTabOrder()); });
-  atLaunch->setEnabled(hasProject && launch && !_sceneEntries.empty());
-  QStringList launchNames;
-  if (launch)
-    for (const auto &scene : launch->scenes)
-      launchNames.push_back(
-          QFileInfo(QString::fromStdString(scene)).completeBaseName());
-  atLaunch->setToolTip(launchNames.isEmpty()
-                           ? tr("No scenes are opened at launch")
-                           : tr("Opened at launch: %1")
-                                 .arg(launchNames.join(QStringLiteral(", "))));
-  auto *noneAtLaunch = scenesMenu->addAction(tr("Open None at Launch"), this,
-                                             [this] { setLaunchScenes({}); });
-  noneAtLaunch->setEnabled(hasProject && launch && !launch->scenes.empty());
-  scenesMenu->setToolTipsVisible(true);
 
   _windowMenu->addSeparator();
   _windowMenu->addAction(_actStatusBar);
@@ -3585,19 +3565,6 @@ void PhMainWindow::restoreOpenScenes(bool withLaunchScenes) {
   _outlinerModel->setExpandedKeys(expandedKeys);
 
   _suspendScenePersist = false;
-}
-
-void PhMainWindow::setLaunchScenes(const std::vector<std::string> &assetPaths) {
-  auto &settings = PhEditor::engine().getSubsystem<PhSettingsServer>();
-  auto *launch = PhSettingsServer::section<PhLaunchSettings>();
-  if (!launch)
-    return;
-  std::vector<std::string> scenes;
-  for (const auto &path : assetPaths)
-    scenes.push_back(PhEditorSessionBackend::savedScenePath(path));
-  launch->scenes = std::move(scenes);
-  settings.notifyChanged(PhTypeRegistry::getType<PhLaunchSettings>(), "scenes");
-  settings.saveScope(PhSettingsScope::Project);
 }
 
 void PhMainWindow::setupWorkbenchRequests() {

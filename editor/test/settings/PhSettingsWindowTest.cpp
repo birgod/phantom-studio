@@ -6,18 +6,24 @@
 #include "settings/PhSettingsModel.hpp"
 #include "theme/PhTheme.hpp"
 #include <PhEngine.hpp>
+#include <ai/PhMcpSettings.hpp>
+#include <asset/PhAssetServer.hpp>
 #include <os/PhFilePath.hpp>
+#include <scene/PhLaunchSettings.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include <settings/PhViewportSettings.hpp>
 
 #include <QGuiApplication>
+#include <QJSValue>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QTest>
+#include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <random>
 #include <string>
@@ -98,11 +104,40 @@ private:
   double _progress = -1.0;
 };
 
-// As the editor, without a plugin's widgets.
+// As the editor, without a plugin's widgets, and with somebody who chooses.
 class Editor : public QObject {
   Q_OBJECT
+  Q_PROPERTY(QString dragKey MEMBER _key CONSTANT)
+  Q_PROPERTY(QString activeDrag MEMBER _none CONSTANT)
 public:
   Q_INVOKABLE QString widgetUrl(const QString &) const { return {}; }
+  Q_INVOKABLE QString thumbnailForResource(const QString &, int) const {
+    return {};
+  }
+  Q_INVOKABLE QString makeObjectDrag(const QString &, const QString &,
+                                     const QString &, const QString &) const {
+    return {};
+  }
+  Q_INVOKABLE QVariantMap openDialog(const QString &, const QString &,
+                                     const QVariantMap &props) {
+    offered.clear();
+    for (const QVariant &each : props.value("candidates").toList())
+      offered << each.toMap().value("name").toString();
+    return chosen.isEmpty() ? QVariantMap() : QVariantMap{{"id", chosen}};
+  }
+  Q_INVOKABLE void showChoiceMenu(const QStringList &labels, int current,
+                                  QJSValue done, QQuickItem *) {
+    offered = labels;
+    marked = current;
+    done.call({QJSValue(static_cast<int>(labels.indexOf(chosen)))});
+  }
+  QString chosen;
+  QStringList offered;
+  int marked = -1;
+
+private:
+  QString _key = "application/x-phantom-dragitem";
+  QString _none;
 };
 
 class PhSettingsWindowTest : public ::testing::Test {
@@ -303,6 +338,128 @@ TEST_F(PhSettingsWindowTest, ASectionAskedForIsScrolledTo) {
   EXPECT_GE(at, 0);
   EXPECT_LT(at, box("body")->height() / 2);
   EXPECT_LT(top("block:EditorSettings"), 0);
+}
+
+// A row that can only be typed into is no way to name an asset.
+TEST_F(PhSettingsWindowTest, TheScenesAtLaunchAreChosen) {
+  auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
+  for (const char *name : {"Main", "Spare"})
+    ASSERT_TRUE(assets.createAsset(
+        "GraphScene",
+        PhFilePath::toUtf8(_root / "assets" / (std::string(name) + ".asset"))));
+  auto *launch = PhSettingsServer::section<PhLaunchSettings>();
+  ASSERT_NE(launch, nullptr);
+  launch->scenes = {"assets://Gone.asset"};
+  model->setCurrentPage("Project");
+  settle();
+  const auto add = [&](const char *scene) {
+    editor.chosen = scene;
+    click(inBlock("LaunchSettings", "addRow"));
+  };
+
+  add("assets://Spare.asset");
+  EXPECT_EQ(editor.offered, QStringList({"Main", "Spare"}));
+  EXPECT_EQ(launch->scenes, (std::vector<std::string>{"assets://Gone.asset",
+                                                      "assets://Spare.asset"}));
+  // Those that are in it already are not offered again, and leaving the dialog
+  // adds nothing.
+  add("");
+  EXPECT_EQ(editor.offered, QStringList({"Main"}));
+  EXPECT_EQ(launch->scenes.size(), 2u);
+
+  // One that is gone says so, and stays until another is put in its place.
+  QStringList names;
+  QList<QQuickItem *> fields;
+  const std::function<void(QQuickItem *)> collect = [&](QQuickItem *item) {
+    if (const QVariant name = item->property("valueName"); name.isValid()) {
+      names << name.toString();
+      fields << item;
+    }
+    for (QQuickItem *child : item->childItems())
+      collect(child);
+  };
+  collect(box("block:LaunchSettings"));
+  ASSERT_EQ(names, QStringList({"assets://Gone.asset (missing)", "Spare"}));
+  editor.chosen = "assets://Main.asset";
+  ASSERT_TRUE(QMetaObject::invokeMethod(fields[0], "openSearch"));
+  settle();
+  EXPECT_EQ(launch->scenes, (std::vector<std::string>{"assets://Main.asset",
+                                                      "assets://Spare.asset"}));
+  launch->scenes.clear();
+
+  // Dropped from the asset browser, which has its file and not that path.
+  const PhEditor &real = PhEditor::instance();
+  const QString dragged =
+      real.makeAssetDrag(QString::fromStdString(PhFilePath::toUtf8(
+                             _root / "assets" / "Main.asset")),
+                         "GraphScene");
+  EXPECT_EQ(real.objectChoiceForDrop(dragged, {"assets://Main.asset"}),
+            "assets://Main.asset");
+  EXPECT_EQ(real.objectChoiceForDrop(dragged, {"assets://Spare.asset"}), "");
+}
+
+// What the dialog it is chosen in answers, where nothing is no choice.
+TEST_F(PhSettingsWindowTest, ADialogForARowDoesNotOfferNothing) {
+  const auto answer = [&](bool offersNone, const char *typed) {
+    QQmlContext context(engine.rootContext());
+    context.setContextProperty(
+        "candidates",
+        QVariantList{QVariantMap{{"id", "a"}, {"name", "Main"}},
+                     QVariantMap{{"id", "b"}, {"name", "Spare"}}});
+    context.setContextProperty("currentId", "");
+    context.setContextProperty("offersNone", offersNone);
+    QQmlComponent component(
+        &engine, QUrl("qrc:/src/common/dialogs/ObjectSearchForm.qml"));
+    const std::unique_ptr<QObject> form(component.create(&context));
+    EXPECT_NE(form, nullptr) << component.errorString().toStdString();
+    for (QObject *each : form->findChildren<QObject *>())
+      if (each->property("placeholderText").toString() == "Search...")
+        each->setProperty("text", typed);
+    return form->property("result")
+        .value<QJSValue>()
+        .toVariant()
+        .toMap()
+        .value("id", "no answer")
+        .toString();
+  };
+  EXPECT_EQ(answer(true, ""), "");
+  EXPECT_EQ(answer(true, "spa"), "b");
+  EXPECT_EQ(answer(false, ""), "a");
+  EXPECT_EQ(answer(false, "spa"), "b");
+  EXPECT_EQ(answer(false, "zzz"), "no answer");
+}
+
+TEST_F(PhSettingsWindowTest, TheToolsOfAServerAreChosen) {
+  auto *mcp = PhSettingsServer::section<PhMcpSettings>();
+  ASSERT_NE(mcp, nullptr);
+  model->showSection("McpSettings");
+  QTest::qWait(350);
+  settle();
+  editor.chosen = "object_get";
+  click(inBlock("McpSettings", "addRow"));
+  EXPECT_TRUE(editor.offered.contains("object_get"));
+  EXPECT_EQ(mcp->tools, std::vector<std::string>{"object_get"});
+  click(inBlock("McpSettings", "addRow"));
+  EXPECT_FALSE(editor.offered.contains("object_get"));
+  EXPECT_EQ(mcp->tools.size(), 1u);
+  mcp->tools.clear();
+}
+
+// What TearDown looks at: no row of any section says it is drawn wrong.
+TEST_F(PhSettingsWindowTest, EveryPageOfRowsIsDrawn) {
+  int drawn = 0;
+  for (const QVariant &each : model->pages()) {
+    const QVariantMap one = each.toMap();
+    const QVariantList sections = one.value("sections").toList();
+    if (std::ranges::any_of(sections, [](const QVariant &section) {
+          return !section.toMap().value("page").toString().isEmpty();
+        }))
+      continue;
+    model->setCurrentPage(one.value("id").toString());
+    settle();
+    ++drawn;
+  }
+  EXPECT_GE(drawn, 5);
 }
 
 // The release is asked what it offers once somebody wants a plugin.

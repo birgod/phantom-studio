@@ -48,12 +48,15 @@ GridLayout {
     // Optional list value + resize hooks (generic array properties).
     property var commitListElementValue: null  // function(name, index, value)
     property var commitListElementKey: null    // function(name, index, key)
-    property var commitListAppend: null        // function(name)
+    property var commitListAppend: null        // function(name, value): value may be undefined
     property var commitListRemove: null        // function(name, index)
     property var commitListMove: null          // function(name, from, to)
     // Optional: what offers the values a text can be written from
     // (PhPropertyModel's hole functions). Without it such a text is plain.
     property var holes: null
+    // Optional: function(name) -> this row as it is now, for the choices it has
+    // when they are shown. Without it they are those it was drawn with.
+    property var rowNow: null
     // Optional code completion hook: function(name, code, cursor) -> items.
     property var codeComplete: null
     // Optional code execution hook: function(name, code).
@@ -186,8 +189,14 @@ GridLayout {
                 ? editor.widgetUrl(pMeta.widget) : ""
     }
 
+    function choicesNow() {
+        const row = (rowNow ? rowNow(pName) : prop) ?? {}
+        return { options: row.options ?? [], labels: row.optionLabels ?? [] }
+    }
+
     // The editor's own widgets for a string, by PhMeta::Widget name.
     readonly property var stringWidgets: ({
+        "asset": assetEditor,
         "path": pathEditor,
         "serialPort": serialPortEditor,
         "audioOutputDevice": audioDeviceEditor,
@@ -233,7 +242,7 @@ GridLayout {
             return stringWidgets[pMeta.widget] ?? stringEditor
         case "stringOptions":
             return pMeta.widget === "editableOptions" ? editableOptionsEditor
-                                                     : optionsEditor
+                 : pMeta.widget === "asset" ? assetEditor : optionsEditor
         case "Color": return colorEditor
         case "AnimationChannel": return curveEditor
         case "Gradient": return gradientEditor
@@ -729,6 +738,17 @@ GridLayout {
             value: prop.value ?? ""
             options: prop.options ?? []
             labels: prop.optionLabels ?? []
+            optionsNow: () => field.choicesNow()
+            onCommit: v => field.doCommit(v)
+        } }
+
+    // An asset by its path (widget "asset" beside a PhMeta::OptionsMethod).
+    Component { id: assetEditor
+        PhAssetPathField {
+            value: prop.value ?? ""
+            options: prop.options ?? []
+            labels: prop.optionLabels ?? []
+            optionsNow: () => field.choicesNow()
             onCommit: v => field.doCommit(v)
         } }
 
@@ -1091,6 +1111,9 @@ GridLayout {
                 ? (i, k) => field.commitListElementKey(pName, i, k) : null
             resizable: prop.resizable === true
             meta: pMeta
+            options: prop.options ?? []
+            optionLabels: prop.optionLabels ?? []
+            choicesNow: () => field.choicesNow()
             revisionKey: field.revisionKey; objectKey: field.objectKey
             refCandidatesFor: field.refCandidatesFor
             commitElementRef: field.commitRefListElement !== null
@@ -1100,7 +1123,7 @@ GridLayout {
             commitElementValue: field.commitListElementValue !== null
                 ? (i, v) => field.commitListElementValue(pName, i, v) : null
             appendElement: field.commitListAppend !== null
-                ? () => field.commitListAppend(pName) : null
+                ? v => field.commitListAppend(pName, v) : null
             removeElement: field.commitListRemove !== null
                 ? (i) => field.commitListRemove(pName, i) : null
             moveElement: field.commitListMove !== null

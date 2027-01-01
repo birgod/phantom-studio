@@ -199,7 +199,7 @@ PhVariant phFreshMapKey(PhContainerInfo *ci, void *ptr) {
 
 std::optional<PhVariant> phListResized(void *object, PhTypeInfo *type,
                                        const std::string &propName, bool append,
-                                       int eraseIndex) {
+                                       int eraseIndex, const PhVariant &row) {
   PhVariant cur;
   void *ptr = nullptr;
   const PhPropertyInfo *prop = nullptr;
@@ -213,7 +213,8 @@ std::optional<PhVariant> phListResized(void *object, PhTypeInfo *type,
     // a slot nothing can edit.
     const QString kind = phElementKind(prop, ci);
     const PhVariant fresh =
-        phIsObjectRefElement(prop)
+        row.isString() && kind == "string" ? row
+        : phIsObjectRefElement(prop)
             ? PhVariant(std::string())
             : phDefaultElementVariant(kind, phContainerRowTypeId(ci));
     // A map has no end to append to, so a new row has to be given a name.
@@ -296,13 +297,18 @@ phAsPropertyEdit(PhObject *object, std::string propName,
                              std::move(*value)};
 }
 
-std::optional<PhScenePropertyEdit> phMakeListResizeEdit(PhObject *comp,
-                                                        std::string propName,
-                                                        bool append,
-                                                        int eraseIndex) {
-  auto value =
-      comp ? phListResized(comp, comp->typeInfo(), propName, append, eraseIndex)
-           : std::nullopt;
+PhVariant phListRowFromQml(const QVariant &value) {
+  return value.typeId() == QMetaType::QString
+             ? PhVariant(value.toString().toStdString())
+             : PhVariant();
+}
+
+std::optional<PhScenePropertyEdit>
+phMakeListResizeEdit(PhObject *comp, std::string propName, bool append,
+                     int eraseIndex, const PhVariant &row) {
+  auto value = comp ? phListResized(comp, comp->typeInfo(), propName, append,
+                                    eraseIndex, row)
+                    : std::nullopt;
   return phAsPropertyEdit(comp, std::move(propName), std::move(value));
 }
 

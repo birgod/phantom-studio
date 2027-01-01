@@ -59,5 +59,8 @@ public:
   // used as a control surface, a second mouse). Linux only.
   std::vector<std::string> grabDevices;
 
+  // The devices there are now, for a dropdown; none until it runs.
+  std::string deviceOptions() const;
+
   void applied() override;
 };

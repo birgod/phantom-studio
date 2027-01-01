@@ -76,10 +76,14 @@ bool phIsObjectRefElement(const PhPropertyInfo *property);
 
 // One row edit, as the container's new value -- what a settings section
 // stores directly, and what the PhObject edits below commit. nullopt when the
-// row cannot take it.
+// row cannot take it. A row added has `row` in it, or what a new one starts as
+// when that is nothing.
 std::optional<PhVariant> phListResized(void *object, PhTypeInfo *type,
                                        const std::string &propertyName,
-                                       bool append, int eraseIndex);
+                                       bool append, int eraseIndex,
+                                       const PhVariant &row = {});
+// What QML gives for a row to add: a text chosen for it, or nothing.
+PhVariant phListRowFromQml(const QVariant &value);
 // One row put where another is, those between moving up to fill its place. A
 // map has no order to change.
 std::optional<PhVariant> phListMoved(void *object, PhTypeInfo *type,
@@ -100,7 +104,7 @@ phAsPropertyEdit(PhObject *object, std::string propertyName,
 // Add a row, or erase one, and commit the whole container.
 std::optional<PhScenePropertyEdit>
 phMakeListResizeEdit(PhObject *object, std::string propertyName, bool append,
-                     int eraseIndex);
+                     int eraseIndex, const PhVariant &row = {});
 
 std::optional<PhScenePropertyEdit> phMakeListMoveEdit(PhObject *object,
                                                       std::string propertyName,

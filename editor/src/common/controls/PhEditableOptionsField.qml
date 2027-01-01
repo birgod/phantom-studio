@@ -13,6 +13,9 @@ RowLayout {
     // is what is committed.
     property var options: []
     property var labels: []
+    // Optional: function() -> {options, labels}, asked as the menu opens: what
+    // there is may have changed since (a device, a server's answer).
+    property var optionsNow: null
     property var syncKey: null
     property var forceSyncKey: null
     signal commit(string value)
@@ -22,8 +25,9 @@ RowLayout {
     onForceSyncKeyChanged: field.text = value
 
     function browse() {
-        var values = root.options ?? []
-        var shown = (root.labels ?? []).length === values.length ? root.labels : values
+        const now = optionsNow ? optionsNow() : { options: root.options, labels: root.labels }
+        var values = now.options ?? []
+        var shown = (now.labels ?? []).length === values.length ? now.labels : values
         if (values.length === 0)
             return
         editor.showChoiceMenu(shown, values.indexOf(field.text), function(idx) {
@@ -40,6 +44,11 @@ RowLayout {
         implicitHeight: 24
         background: Rectangle { color: theme.color.control.background
                                 radius: theme.metric.radiusSmall }
+        // What it means to leave it empty, when the choices say.
+        placeholderText: {
+            const empty = (root.options ?? []).indexOf("")
+            return empty >= 0 ? (root.labels?.[empty] ?? "") : ""
+        }
         Component.onCompleted: text = root.value
         onEditingFinished: if (text !== root.value) root.commit(text)
 

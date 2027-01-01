@@ -27,6 +27,8 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Description, "The Python scripts run in.")
       .property("installation", &PhPythonSettings::installation)
       .meta(PhMeta::Label, "Python Installation")
+      .meta(PhMeta::Widget, "path")
+      .meta(PhMeta::PathMode, "directory")
       .meta(PhMeta::Description,
             std::string("A Python " PH_PYTHON_VERSION
                         " installation (the folder python.exe is in) or "

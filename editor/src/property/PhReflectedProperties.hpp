@@ -35,7 +35,11 @@ struct PhSceneObjectDirectoryEntry;
 // object is a raw pointer to an instance of typeInfo's type. It is not a
 // PhObject: settings sections are reflected but deliberately have no object
 // identity.
-QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo);
+//
+// Without options the dropdowns' choices are not asked for
+// (PhMeta::OptionsMethod), which may look for devices or ask a server.
+QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo,
+                                      bool withOptions = true);
 
 // The same rows from the readonly directory published by a scene runtime.
 // Kept as a separate overload so tests and non-QML consumers can verify that

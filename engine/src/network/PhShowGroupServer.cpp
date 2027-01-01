@@ -23,6 +23,7 @@
 #include <format>
 #include <map>
 #include <mutex>
+#include <set>
 #include <utility>
 
 namespace {
@@ -313,6 +314,19 @@ std::string PhShowGroupServer::status() const {
   return "Starting";
 }
 
+std::string PhShowGroupSettings::leaderOptions() const {
+  std::string options = "\tFound by itself";
+  std::set<std::string> names;
+  if (const auto *show =
+          PhEngine::instance().findSubsystem<PhShowGroupServer>())
+    for (const PhShowMachine &one : show->machines())
+      if (!one.isHere && !one.name.empty())
+        names.insert(one.name);
+  for (const std::string &name : names)
+    options += "\n" + name;
+  return options;
+}
+
 PH_REGISTRATION {
   PhEnum<PhShowRole>("ShowRole")
       .module("Network")
@@ -393,6 +407,8 @@ PH_REGISTRATION {
             "All of them need the same passphrase: the credential "
             "'show-group'.")
       .property("leader", &PhShowGroupSettings::leader)
+      .meta(PhMeta::Widget, "editableOptions")
+      .meta(PhMeta::OptionsMethod, "leaderOptions")
       .meta(PhMeta::Description,
             "For a follower: the name or address of the leader. Only needed "
             "where it is not found by itself, as on a network that carries no "
@@ -401,5 +417,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)
       .meta(PhMeta::Description,
-            "The UDP port the leader is asked on; the same for all of them.");
+            "The UDP port the leader is asked on; the same for all of them.")
+      .method("leaderOptions", &PhShowGroupSettings::leaderOptions)
+      .meta(PhMeta::ReadOnly);
 }

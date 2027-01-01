@@ -4,14 +4,15 @@ import PhantomEditor
 import QtQuick.Layouts
 
 // Object search form (see PhObjectField). Context props: `candidates`
-// ([{id, name}]), `currentId`. Result: { id } of the chosen entry ("" = None).
+// ([{id, name}]), `currentId`, `offersNone`. Result: { id } of the chosen entry
+// ("" = None).
 Item {
     id: form
     implicitWidth: 380
     implicitHeight: 420
 
     readonly property var entries: {
-        var list = [{ id: "", name: "None" }]
+        var list = offersNone ? [{ id: "", name: "None" }] : []
         var f = searchField.text.toLowerCase()
         for (var i = 0; i < candidates.length; ++i)
             if (f.length === 0 || candidates[i].name.toLowerCase().includes(f))
@@ -40,7 +41,7 @@ Item {
             clip: true; model: form.entries
             onModelChanged: {
                 // What is searched for is something, and not None.
-                var idx = searchField.text.length > 0 && form.entries.length > 1 ? 1 : 0
+                var idx = offersNone && searchField.text.length > 0 && form.entries.length > 1 ? 1 : 0
                 for (var i = 0; i < form.entries.length; ++i)
                     if (form.entries[i].id === currentId && currentId.length > 0) { idx = i; break }
                 currentIndex = idx

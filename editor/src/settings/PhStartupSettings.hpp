@@ -28,6 +28,8 @@ public:
   // one of docked panels last worked in. A template made for a plugin's
   // workbench says it here.
   std::string workbench;
+  // The workbenches there are, for a dropdown.
+  std::string workbenchOptions() const;
   // The scenes it opens are the project's (PhLaunchSettings), the runtime's
   // as much as the editor's.
 };

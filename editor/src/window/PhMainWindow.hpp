@@ -96,6 +96,7 @@ public:
   void revealAsset(const QString &assetPath) override;
   void openAsset(const QString &assetPath) override;
   void revealSceneNode(const QString &nodeId, const QString &sceneId) override;
+  QVariantList workbenches() const override;
 
   // SIGINT / SIGTERM: what Quit keeps (open scenes, window, layout) without
   // the question about unsaved changes, which nobody may be there to answer.
@@ -222,8 +223,6 @@ private:
   // withLaunchScenes: also the scenes the project opens at launch -- as the
   // editor starts, or the first time a project is opened on this machine.
   void restoreOpenScenes(bool withLaunchScenes);
-  // The project's scenes opened at launch (PhStartupSettings::scenes).
-  void setLaunchScenes(const std::vector<std::string> &assetPaths);
   // Start a server for every language whose settings name one, and stop the
   // ones that no longer apply. Re-run on project load, since a server reads
   // the project it is pointed at, as a plugin brings a language or goes, and

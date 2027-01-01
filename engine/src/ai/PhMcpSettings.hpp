@@ -25,5 +25,9 @@ public:
   bool runtimeActions = true;
   bool runtimeEdits = false;
 
+  // For dropdowns: where it can listen, and the tools there are.
+  std::string addressOptions() const;
+  std::string toolOptions() const;
+
   void applied() override;
 };

@@ -108,6 +108,9 @@ public:
   // Plugins the export ships whatever it finds (include) or never (exclude).
   std::vector<std::string> include;
   std::vector<std::string> exclude;
+
+  // The plugins there are, for a dropdown.
+  std::string pluginOptions() const;
 };
 
 struct PH_API PhExportPlugin {

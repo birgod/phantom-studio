@@ -250,7 +250,10 @@ PhSettingsModel::wordsOf(const QString &section) {
   if (known != _words.constEnd())
     return *known;
   std::vector<Words> words;
-  for (const QVariant &row : properties(section)) {
+  // Without what can be chosen: a search would ask every service for it.
+  for (const QVariant &row :
+       phReflectedPropertiesFor(instanceOf(section), typeOf(section),
+                                /*withOptions=*/false)) {
     const QVariantMap fields = row.toMap();
     const QVariantMap meta = fields.value("meta").toMap();
     const QString name = fields.value("name").toString();
@@ -335,6 +338,15 @@ QVariantList PhSettingsModel::properties(const QString &section) const {
   return phReflectedPropertiesFor(instanceOf(section), typeOf(section));
 }
 
+QVariantMap PhSettingsModel::property(const QString &section,
+                                      const QString &name) const {
+  for (const QVariant &row : properties(section))
+    if (QVariantMap fields = row.toMap();
+        fields.value("name").toString() == name)
+      return fields;
+  return {};
+}
+
 void PhSettingsModel::commit(const QString &section, const QString &property,
                              const QVariant &value) {
   PhTypeInfo *type = typeOf(section);
@@ -352,10 +364,12 @@ void PhSettingsModel::commit(const QString &section, const QString &property,
 }
 
 void PhSettingsModel::appendListElement(const QString &section,
-                                        const QString &property) {
+                                        const QString &property,
+                                        const QVariant &value) {
   store(section, property,
         phListResized(instanceOf(section), typeOf(section),
-                      property.toStdString(), /*append=*/true, -1));
+                      property.toStdString(), /*append=*/true, -1,
+                      phListRowFromQml(value)));
 }
 
 void PhSettingsModel::removeListElementAt(const QString &section,

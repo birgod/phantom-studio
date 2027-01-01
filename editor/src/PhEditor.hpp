@@ -83,6 +83,8 @@ public:
   // does.
   virtual void revealSceneNode(const QString &nodeId,
                                const QString &sceneId) = 0;
+  // The workbenches there are, as PhEditorState::workbenches has them.
+  virtual QVariantList workbenches() const { return {}; }
 };
 
 // Editor-side counterpart of PhEngine: the GUI hub, extension registry, and
@@ -271,6 +273,7 @@ public:
   // when it is asked where its value came from: any of them, not just a
   // script's, because "which asset is this" is the same question every time.
   // A reference to a scene object instead selects it, as the outliner would.
+  // An asset may also be named by its path (assets://Show.asset).
   Q_INVOKABLE void revealResource(const QString &resourceId);
   // Open an asset file where its type is edited: the panel of whatever refers
   // to it stays, which revealing it would replace with the asset's own.
@@ -331,13 +334,14 @@ public:
   // otherwise the one of them that is its component -- a camera field takes the
   // camera component, and the outliner drags the node it is on. `dragged` may
   // be a drag descriptor or an outliner item key; both are read for the id.
+  // Choices may also be the paths of assets, for an asset dropped on them.
   Q_INVOKABLE QString objectChoiceForDrop(const QString &dragged,
                                           const QStringList &choices) const;
 
   // Cache-busted thumbnail URL for a referenced resource id (an asset id, or a
-  // "<owner>#<sub>" container subresource id). Returns the cached file URL
-  // when fresh and otherwise kicks off async generation and returns empty:
-  // thumbnailReady has it then. Used by reference-field chips.
+  // "<owner>#<sub>" container subresource id, or an asset's path). Returns the
+  // cached file URL when fresh and otherwise kicks off async generation and
+  // returns empty: thumbnailReady has it then. Used by reference-field chips.
   Q_INVOKABLE QString thumbnailForResource(const QString &resourceId,
                                            int size = 32) const;
 

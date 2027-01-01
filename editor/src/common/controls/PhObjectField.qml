@@ -24,6 +24,11 @@ RowLayout {
     // A reference the object cannot be pointed elsewhere: the value is shown
     // and can be followed, but not picked, dropped on or cleared.
     property bool readOnly: false
+    // `currentId` is an asset's path and not an id: followed the same, but not
+    // dragged into a field that takes ids.
+    property bool isPath: false
+    // Whether nothing can be chosen too.
+    property bool offersNone: true
     // Set when the choices are fixed (a scene-object reference whose object
     // says which ones fit): the ids it may take. A scene object dragged in --
     // from the outliner, or from another such field -- is then accepted when
@@ -87,7 +92,8 @@ RowLayout {
         }
         var r = editor.openDialog("qrc:/src/common/dialogs/ObjectSearchForm.qml",
                                   refTypeName.length > 0 ? "Select " + refTypeName : "Select Object",
-                                  { candidates: candidatesProvider(), currentId: currentId })
+                                  { candidates: candidatesProvider(), currentId: currentId,
+                                    offersNone: offersNone })
         if (r.id !== undefined) root.commitId(r.id)
     }
 
@@ -134,7 +140,7 @@ RowLayout {
             onPressed: (m) => { pressPos = Qt.point(m.x, m.y); dragging = false
                                 fieldRect.forceActiveFocus() }
             onPositionChanged: (m) => {
-                if (pressed && !dragging && root.hasValue && root.currentId.length > 0) {
+                if (pressed && !dragging && !root.isPath && root.hasValue && root.currentId.length > 0) {
                     var dx = m.x - pressPos.x, dy = m.y - pressPos.y
                     if (dx * dx + dy * dy > 64)
                         dragging = true

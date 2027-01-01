@@ -9,6 +9,8 @@ type AI.McpServer : Subsystem
   method stop() -> void [internal]
 type AI.McpSettings : Settings
   constructor()
+  method addressOptions() -> string [reads]
+  method toolOptions() -> string [reads]
   property address: string
   property inEditor: bool
   property inRuntime: bool
@@ -3270,6 +3272,7 @@ type Input.InputServer : Subsystem
   method submitVirtualGamepadReading(pad: unsigned int, axes: List<double>, buttons: unsigned long) -> void
 type Input.InputSettings : Settings
   constructor()
+  method deviceOptions() -> string [reads]
   property globalInput: bool
   property grabDevices: List<string>
 type Math.AABB
@@ -3467,6 +3470,7 @@ type Network.ShowGroupServer : Subsystem
   method status() -> string
 type Network.ShowGroupSettings : Settings
   constructor()
+  method leaderOptions() -> string [reads]
   property leader: string
   property machine: string
   property port: int
@@ -3719,6 +3723,7 @@ type Plugin.ExportReport
   property warnings: List<string>
 type Plugin.ExportSettings : Settings
   constructor()
+  method pluginOptions() -> string [reads]
   property carriesOutputs: bool
   property company: string
   property compressTextures: bool
@@ -5862,6 +5867,7 @@ type Scene.DropServer : Subsystem
   method hasFileImporter3d(extension: string) -> bool [reads]
 type Scene.LaunchSettings : Settings
   constructor()
+  method sceneOptions() -> string [reads]
   property scenes: List<string>
 type Scene.PartLibrary : Subsystem
 type Scene.PrefabServer : Subsystem

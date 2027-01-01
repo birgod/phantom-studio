@@ -27,6 +27,11 @@ ColumnLayout {
     property var keys: []
     property bool resizable: false
     property var meta: ({})          // property meta (decimals/step/min/max/widget)
+    // What a row of text is chosen from (PhMeta::OptionsMethod), and what each
+    // is called; `choicesNow` is function() -> {options, labels} as they are now.
+    property var options: []
+    property var optionLabels: []
+    property var choicesNow: () => ({ options: options, labels: optionLabels })
     property var revisionKey: 0
     property var objectKey: 0
 
@@ -36,7 +41,7 @@ ColumnLayout {
     property var commitElementAsset: null   // function(index, assetPath)
     property var commitElementValue: null   // function(index, value)
     property var commitElementKey: null     // function(index, key)
-    property var appendElement: null        // function()
+    property var appendElement: null        // function(value): undefined for a new, empty row
     property var removeElement: null        // function(index)
     property var moveElement: null          // function(from, to)
     property var editBegin: function() {}
@@ -59,8 +64,36 @@ ColumnLayout {
     function doAsset(i, p) { Qt.callLater(function() { if (field.commitElementAsset) field.commitElementAsset(i, p) }) }
     function doRemove(i)   { Qt.callLater(function() { if (field.removeElement) field.removeElement(i) }) }
     function doMove(i, to) { Qt.callLater(function() { if (field.moveElement) field.moveElement(i, to) }) }
-    function doAppend()    { Qt.callLater(function() { if (field.appendElement) field.appendElement() }) }
+    function doAppend(v)   { Qt.callLater(function() { if (field.appendElement) field.appendElement(v) }) }
     function doKey(i, k)   { Qt.callLater(function() { if (field.commitElementKey) field.commitElementKey(i, k) }) }
+
+    // A row that is chosen is chosen first, and added with that in it: an empty
+    // one would mean nothing to who reads the list.
+    function addRow(anchor) {
+        const isAsset = meta.widget === "asset"
+        if (elementKind !== "string" || (!isAsset && options.length === 0)) {
+            doAppend()
+            return
+        }
+        const now = choicesNow()
+        const free = now.options.map((value, i) => ({ id: value, name: now.labels[i] ?? value }))
+                                .filter(one => !elements.includes(one.id))
+        if (isAsset) {
+            const chosen = editor.openDialog("qrc:/src/common/dialogs/ObjectSearchForm.qml", qsTr("Select Asset"),
+                                             { candidates: free, currentId: "", offersNone: false })
+            if (chosen.id)
+                doAppend(chosen.id)
+            return
+        }
+        const typed = meta.widget === "editableOptions" ? [qsTr("Other…")] : []
+        const shown = free.map(one => one.name).concat(typed)
+        if (shown.length === 0)
+            return
+        editor.showChoiceMenu(shown, -1, index => {
+            if (index >= 0)
+                field.doAppend(free[index]?.id)
+        }, anchor)
+    }
 
     // Up by one: any order is reached that way, with one button to a row.
     component MoveButton: PhToolButton {
@@ -155,13 +188,27 @@ ColumnLayout {
                 switch (field.elementKind) {
                 case "bool": return boolRow
                 case "int": case "float": return numberRow
-                case "string": return stringRow
+                case "string": return textRowFor()
                 case "Color": return colorRow
                 case "Vector2f": return vec2Row
                 case "Vector3f": return vec3Row
                 case "Vector4f": return vec4Row
                 }
                 return readonlyRow
+            }
+
+            function textRowFor() {
+                // A credential stays masked, whatever else is said of it.
+                if (field.meta.secret === true)
+                    return stringRow
+                switch (field.meta.widget) {
+                case "asset": return assetRow
+                case "path": return pathRow
+                case "serialPort": return serialPortRow
+                }
+                if (field.options.length === 0)
+                    return stringRow
+                return field.meta.widget === "editableOptions" ? editableOptionsRow : optionsRow
             }
 
             Text {
@@ -246,6 +293,48 @@ ColumnLayout {
                     onEditingFinished: field.doValue(row.index, text)
                 } }
 
+            Component { id: assetRow
+                PhAssetPathField {
+                    value: row.modelData ?? ""
+                    options: field.options; labels: field.optionLabels
+                    optionsNow: field.choicesNow
+                    offersNone: false
+                    onCommit: v => field.doValue(row.index, v)
+                } }
+
+            Component { id: pathRow
+                PhPathField {
+                    mode: field.meta.pathMode ?? "open"
+                    filter: field.meta.pathFilter ?? ""
+                    value: row.modelData ?? ""
+                    onCommit: v => field.doValue(row.index, v)
+                } }
+
+            Component { id: serialPortRow
+                PhSerialPortField {
+                    value: row.modelData ?? ""
+                    onCommit: v => field.doValue(row.index, v)
+                } }
+
+            Component { id: editableOptionsRow
+                PhEditableOptionsField {
+                    value: row.modelData ?? ""
+                    options: field.options; labels: field.optionLabels
+                    optionsNow: field.choicesNow
+                    onCommit: v => field.doValue(row.index, v)
+                } }
+
+            // One that is not offered now (a plugin that is not installed) is
+            // shown as it is, and stays until another is chosen.
+            Component { id: optionsRow
+                PhComboField {
+                    readonly property int found: field.options.indexOf(row.modelData)
+                    model: found >= 0 ? field.optionLabels
+                                      : field.optionLabels.concat([row.modelData || qsTr("(none)")])
+                    currentIndex: found >= 0 ? found : field.options.length
+                    onActivated: i => { if (i < field.options.length) field.doValue(row.index, field.options[i]) }
+                } }
+
             Component { id: colorRow
                 PhColorField {
                     syncKey: field.revisionKey; forceSyncKey: field.objectKey
@@ -300,11 +389,13 @@ ColumnLayout {
         }
         Item { Layout.fillWidth: true }
         PhToolButton {
+            id: addButton
+            objectName: "addRow"
             visible: field.canAdd
             iconName: "plus"; icon.width: 12; icon.height: 12; padding: 0; horizontalPadding: 4
             text: "Add"; font.pixelSize: theme.font.size.small
             implicitHeight: 18
-            onClicked: field.doAppend()
+            onClicked: field.addRow(addButton)
         }
     }
 }

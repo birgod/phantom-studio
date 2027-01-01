@@ -590,6 +590,8 @@ TEST_F(PhSceneAssetTest, TheLaunchScenesRunAsTheyWereSaved) {
 
   auto *launch = PhSettingsServer::section<PhLaunchSettings>();
   ASSERT_NE(launch, nullptr);
+  EXPECT_EQ(launch->sceneOptions(),
+            "assets://Show.asset\tShow\nassets://Spare.asset\tSpare");
   launch->scenes = {"assets://Show.asset", "assets://Spare.asset",
                     "assets://Missing.asset"};
   EXPECT_EQ(scenes->runLaunchScenes(), 2u);

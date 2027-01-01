@@ -12,6 +12,8 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
       .typeMeta(PhMeta::Category, "Hardware")
       .property("rosRoot", &PhRosSettings::rosRoot)
+      .meta(PhMeta::Widget, "path")
+      .meta(PhMeta::PathMode, "directory")
       .meta(PhMeta::Description,
             "The ROS 2 installation to use: the folder holding local_setup.bat "
             "(C:\\dev\\ros2_lyrical, /opt/ros/lyrical). Empty looks at the "

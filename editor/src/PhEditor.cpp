@@ -417,6 +417,11 @@ QString PhEditor::objectChoiceForDrop(const QString &dragged,
         PhSubAsset::makeId(asset->id, item.fragment.toStdString()));
     if (choices.contains(id))
       return id;
+    // Or for its path, where assets are named by that.
+    const QString path =
+        QString::fromStdString(PhFilePath::shorten(item.path.toStdString()));
+    if (item.fragment.isEmpty() && choices.contains(path))
+      return path;
     // A scene's, for the scene that is open from it.
     const QString sceneId = QString::fromStdString(
         PhEditor::engine().getSubsystem<PhSceneServer>().getSceneId(
@@ -476,10 +481,15 @@ QString PhEditor::thumbnailForResource(const QString &resourceId,
 
   // A "<owner>#<sub>" id is a container subresource; the owner asset backs the
   // source file and drives cache freshness. A plain id is an asset itself.
-  const std::string id = resourceId.toStdString();
-  const PhAsset *owner = as.findById(PhSubAsset::ownerOf(id));
+  std::string id = resourceId.toStdString();
+  const PhAsset *owner = resourceId.contains("://")
+                             ? as.findByPath(id)
+                             : as.findById(PhSubAsset::ownerOf(id));
   if (!owner)
     return {};
+  // Found by its path: made under its id, as every other one.
+  if (resourceId.contains("://"))
+    id = owner->id;
 
   PhAsset asset = *owner;
   if (PhSubAsset::isSubAsset(id)) {
@@ -519,7 +529,11 @@ void PhEditor::revealResource(const QString &resourceId) {
   // Resources that came from an asset have a path; anything built at runtime
   // has nowhere to go. Said out loud rather than ignored -- a button that does
   // nothing and explains nothing is worse than no button.
-  const std::string path = assets.pathForId(resourceId.toStdString());
+  const PhAsset *named = resourceId.contains("://")
+                             ? assets.findByPath(resourceId.toStdString())
+                             : nullptr;
+  const std::string path =
+      assets.pathForId(named ? named->id : resourceId.toStdString());
   if (path.empty() && revealSceneObject(resourceId))
     return;
   if (path.empty()) {
@@ -651,14 +665,14 @@ void PhEditor::withdrawWorkbench(const PhWorkbenchDescriptor &desc) {
 
 QVariantMap PhEditor::openDialog(const QString &qmlUrl, const QString &title,
                                  const QVariantMap &props) {
-  return PhUserDialog::open(hostWidget(), qmlUrl, title, props);
+  return PhUserDialog::open(popupParent(), qmlUrl, title, props);
 }
 
 QVariantMap
 PhEditor::openDialog(const QString &qmlUrl, const QString &title,
                      const QVariantMap &props,
                      const QList<QPair<QString, QObject *>> &objectProps) {
-  return PhUserDialog::open(hostWidget(), qmlUrl, title, props, objectProps);
+  return PhUserDialog::open(popupParent(), qmlUrl, title, props, objectProps);
 }
 
 QString PhEditor::promptText(const QString &title, const QString &label,
@@ -738,10 +752,10 @@ QString PhEditor::pickPath(const QString &mode, const QString &title,
                            const QString &filter, const QString &initial) {
   const QString start = phPickPathStart(initial, mode == "save");
   if (mode == "directory")
-    return QFileDialog::getExistingDirectory(hostWidget(), title, start);
+    return QFileDialog::getExistingDirectory(popupParent(), title, start);
   if (mode == "save")
-    return QFileDialog::getSaveFileName(hostWidget(), title, start, filter);
-  return QFileDialog::getOpenFileName(hostWidget(), title, start, filter);
+    return QFileDialog::getSaveFileName(popupParent(), title, start, filter);
+  return QFileDialog::getOpenFileName(popupParent(), title, start, filter);
 }
 
 void PhEditor::showColorDialog(const QColor &initial, const QJSValue &callback,

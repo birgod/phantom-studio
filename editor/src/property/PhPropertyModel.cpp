@@ -3194,9 +3194,11 @@ void PhPropertyModel::setObjectRefListElement(const QString &name, int index,
   });
 }
 
-void PhPropertyModel::appendObjectListElement(const QString &name) {
-  applyObjectEdit([name = name.toStdString()](PhObject *object) {
-    return phMakeListResizeEdit(object, name, /*append=*/true, -1);
+void PhPropertyModel::appendObjectListElement(const QString &name,
+                                              const QVariant &value) {
+  applyObjectEdit([name = name.toStdString(),
+                   row = phListRowFromQml(value)](PhObject *object) {
+    return phMakeListResizeEdit(object, name, /*append=*/true, -1, row);
   });
 }
 
@@ -3619,9 +3621,11 @@ void PhPropertyModel::setResourceRefListElementFromAsset(
       });
 }
 
-void PhPropertyModel::appendResourceListElement(const QString &name) {
-  applyResourceListEdit([name = name.toStdString()](PhObject *object) {
-    return phMakeListResizeEdit(object, name, /*append=*/true, -1);
+void PhPropertyModel::appendResourceListElement(const QString &name,
+                                                const QVariant &value) {
+  applyResourceListEdit([name = name.toStdString(),
+                         row = phListRowFromQml(value)](PhObject *object) {
+    return phMakeListResizeEdit(object, name, /*append=*/true, -1, row);
   });
 }
 
@@ -3889,6 +3893,21 @@ void appendOption(const QString &line, QVariantList &options,
   }
   options.append(line.left(tab));
   labels.append(line.mid(tab + 1));
+}
+
+// The choices of an OptionsMethod on a row: what is stored, and what is shown.
+// False without any.
+bool applyOptions(QVariantMap &pm, const std::string &listed) {
+  QVariantList options;
+  QVariantList labels;
+  for (const QString &line :
+       QString::fromStdString(listed).split('\n', Qt::SkipEmptyParts))
+    appendOption(line, options, labels);
+  if (options.isEmpty())
+    return false;
+  pm["options"] = options;
+  pm["optionLabels"] = labels;
+  return true;
 }
 
 // The choices a resource reference offers when its object says which fit
@@ -4978,7 +4997,8 @@ void appendExpressions(QVariantList &rows,
 // (enum*/ref*/options)}. Declared in PhReflectedProperties.hpp; it takes a raw
 // pointer because not everything reflected is a PhObject -- a settings section
 // deliberately is not.
-QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
+QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo,
+                                      bool withOptions) {
   QVariantList props;
   if (!object || !typeInfo) {
     return props;
@@ -4998,7 +5018,8 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
       continue;
     auto val = prop->getValue(object);
     auto *enumInfo = prop->enumInfo();
-    const std::string optionsMethod = prop->meta(PhMeta::OptionsMethod);
+    const std::string optionsMethod =
+        withOptions ? prop->meta(PhMeta::OptionsMethod) : std::string();
 
     QVariantMap pm;
     pm["name"] = QString::fromStdString(prop->name());
@@ -5082,6 +5103,10 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
           for (size_t k = 0; k < count; ++k)
             elems.append(
                 listRowValue(kind, phContainerElementAt(ci, cptr, k, keys)));
+          if (kind == "string" && !optionsMethod.empty())
+            if (auto listed = typeInfo->invoke(optionsMethod, object);
+                listed.isString())
+              applyOptions(pm, listed.toString());
           // No scalar editor for this element type -> show read-only.
           if (kind.isEmpty())
             pm["readonly"] = true;
@@ -5115,21 +5140,9 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
     // carries the choices (its numbers as text) for the editor to offer.
     const bool isInt = pm["typeName"] == "int";
     if (!optionsMethod.empty() && (pm["typeName"] == "string" || isInt)) {
-      auto listResult = typeInfo->invoke(optionsMethod, object);
-      if (listResult.isString()) {
-        auto parts = QString::fromStdString(listResult.toString())
-                         .split('\n', Qt::SkipEmptyParts);
-        QVariantList options;
-        QVariantList labels;
-        for (const auto &s : parts)
-          appendOption(s, options, labels);
-        if (!options.isEmpty()) {
-          if (!isInt)
-            pm["typeName"] = "stringOptions";
-          pm["options"] = options;
-          pm["optionLabels"] = labels;
-        }
-      }
+      auto listed = typeInfo->invoke(optionsMethod, object);
+      if (listed.isString() && applyOptions(pm, listed.toString()) && !isInt)
+        pm["typeName"] = "stringOptions";
     }
 
     props.append(pm);
@@ -5435,6 +5448,10 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
           for (size_t k = 0; k < count; ++k)
             elems.append(
                 listRowValue(kind, phContainerElementAt(ci, cptr, k, keys)));
+          if (kind == "string")
+            if (auto listed = entry.propertyOptions.find(prop->name());
+                listed != entry.propertyOptions.end())
+              applyOptions(pm, listed->second);
           if (kind.isEmpty())
             pm["readonly"] = true;
         }
@@ -5489,17 +5506,8 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
       }
     } else if (pm["typeName"] == "int") {
       auto optionsIt = entry.propertyOptions.find(prop->name());
-      if (optionsIt != entry.propertyOptions.end()) {
-        QVariantList options;
-        QVariantList labels;
-        for (const auto &option : QString::fromStdString(optionsIt->second)
-                                      .split('\n', Qt::SkipEmptyParts))
-          appendOption(option, options, labels);
-        if (!options.isEmpty()) {
-          pm["options"] = options;
-          pm["optionLabels"] = labels;
-        }
-      }
+      if (optionsIt != entry.propertyOptions.end())
+        applyOptions(pm, optionsIt->second);
     }
     props.append(pm);
   }
@@ -6849,11 +6857,14 @@ void PhPropertyModel::applyComponentListEdit(
 }
 
 void PhPropertyModel::appendComponentListElement(int componentIndex,
-                                                 const QString &propName) {
+                                                 const QString &propName,
+                                                 const QVariant &value) {
   applyComponentListEdit(componentIndex, propName,
-                         [pn = propName.toStdString()](PhObject *comp) {
-                           return phMakeListResizeEdit(
-                               comp, pn, /*append=*/true, /*eraseIndex=*/-1);
+                         [pn = propName.toStdString(),
+                          row = phListRowFromQml(value)](PhObject *comp) {
+                           return phMakeListResizeEdit(comp, pn,
+                                                       /*append=*/true,
+                                                       /*eraseIndex=*/-1, row);
                          });
 }
 

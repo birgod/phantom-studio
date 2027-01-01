@@ -40,6 +40,32 @@ struct LampColorsSettings : PhSettings {
   bool warm = false;
 };
 
+// What is chosen among what there is now.
+struct PickedSettings : PhSettings {
+  std::vector<std::string> doors;
+  std::string door;
+  std::string doorOptions() const {
+    ++asked;
+    return "a\tFront\nb\tBack";
+  }
+  static inline int asked = 0;
+};
+
+PH_REGISTRATION {
+  PhType<PickedSettings>("PickedSettings")
+      .module("Editor")
+      .base<PhSettings>()
+      .constructor<>()
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Devices")
+      .property("doors", &PickedSettings::doors)
+      .meta(PhMeta::OptionsMethod, "doorOptions")
+      .property("door", &PickedSettings::door)
+      .meta(PhMeta::OptionsMethod, "doorOptions")
+      .method("doorOptions", &PickedSettings::doorOptions);
+}
+
 void declareLamps() {
   PhType<LampsSettings>("LampsSettings")
       .module("Lamps")
@@ -188,6 +214,35 @@ TEST_F(PhSettingsModelTest, AListSettingIsEditedRowByRowAndSaved) {
   EXPECT_TRUE(keys->keys.empty());
   EXPECT_EQ(read(PhSettingsDomain::Runtime).find("A0A1A2A3A4A5"),
             std::string::npos);
+}
+
+// A list is chosen from what there is, as a single value is, and a chosen row
+// comes with its value in it.
+TEST_F(PhSettingsModelTest, AListIsChosenFromWhatThereIs) {
+  const QVariantMap doors = row(model, "PickedSettings", "doors");
+  EXPECT_EQ(doors.value("typeName").toString(), "list");
+  EXPECT_EQ(doors.value("options").toStringList(), QStringList({"a", "b"}));
+  EXPECT_EQ(doors.value("optionLabels").toStringList(),
+            QStringList({"Front", "Back"}));
+  EXPECT_EQ(model.property("PickedSettings", "door"),
+            row(model, "PickedSettings", "door"));
+  EXPECT_TRUE(model.property("PickedSettings", "gate").isEmpty());
+
+  const auto *picked = PhSettingsServer::section<PickedSettings>();
+  ASSERT_NE(picked, nullptr);
+  model.appendListElement("PickedSettings", "doors", QStringLiteral("b"));
+  model.appendListElement("PickedSettings", "doors");
+  EXPECT_EQ(picked->doors, (std::vector<std::string>{"b", ""}));
+  model.resetSection("PickedSettings");
+}
+
+// ⚠️ What can be chosen may be asked of a server: every provider would be, at
+// the first letter typed.
+TEST_F(PhSettingsModelTest, ASearchDoesNotAskWhatCanBeChosen) {
+  PickedSettings::asked = 0;
+  model.setQuery("doors");
+  EXPECT_FALSE(shown(model, "PickedSettings").isEmpty());
+  EXPECT_EQ(PickedSettings::asked, 0);
 }
 
 // A slider drag applies every step, and writes the file and refreshes the rows

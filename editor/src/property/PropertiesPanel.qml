@@ -70,7 +70,7 @@ Rectangle {
         commitRefListAsset: (n, i, p) => propertyModel.setResourceRefListElementFromAsset(n, i, p),
         commitListElementValue: (n, i, v) => propertyModel.setResourceListElementValue(n, i, v),
         commitListElementKey: (n, i, k) => propertyModel.setResourceListElementKey(n, i, k),
-        commitListAppend: (n) => propertyModel.appendResourceListElement(n),
+        commitListAppend: (n, v) => propertyModel.appendResourceListElement(n, v),
         commitListRemove: (n, i) => propertyModel.removeResourceListElementAt(n, i),
         commitListMove: (n, from, to) => propertyModel.moveResourceListElement(n, from, to),
         codeComplete: (n, code, cursor) => propertyModel.completeScriptResource(code, cursor),
@@ -648,7 +648,7 @@ Rectangle {
                 commitRefListElement: (n, i, id) => propertyModel.setObjectRefListElement(n, i, id)
                 commitListElementValue: (n, i, v) => propertyModel.setObjectListElementValue(n, i, v)
                 commitListElementKey: (n, i, k) => propertyModel.setObjectListElementKey(n, i, k)
-                commitListAppend: (n) => propertyModel.appendObjectListElement(n)
+                commitListAppend: (n, v) => propertyModel.appendObjectListElement(n, v)
                 commitListRemove: (n, i) => propertyModel.removeObjectListElementAt(n, i)
                 commitListMove: (n, from, to) => propertyModel.moveObjectListElement(n, from, to)
                 rowMenu: (n, editable) => propertyModel.showPropertyMenu("object", -1, n, editable)
@@ -1025,7 +1025,7 @@ Rectangle {
                             commitRefListAsset: (n, i, p) => propertyModel.setComponentRefListElementFromAsset(compDelegate.compIndex, n, i, p)
                             commitListElementValue: (n, i, v) => propertyModel.setComponentListElementValue(compDelegate.compIndex, n, i, v)
                             commitListElementKey: (n, i, k) => propertyModel.setComponentListElementKey(compDelegate.compIndex, n, i, k)
-                            commitListAppend: (n) => propertyModel.appendComponentListElement(compDelegate.compIndex, n)
+                            commitListAppend: (n, v) => propertyModel.appendComponentListElement(compDelegate.compIndex, n, v)
                             commitListRemove: (n, i) => propertyModel.removeComponentListElementAt(compDelegate.compIndex, n, i)
                             commitListMove: (n, from, to) => propertyModel.moveComponentListElement(compDelegate.compIndex, n, from, to)
                             sceneTags: () => propertyModel.sceneTags()

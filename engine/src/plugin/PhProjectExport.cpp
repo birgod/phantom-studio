@@ -548,8 +548,7 @@ struct Planner {
         !launch || launch->scenes.empty())
       report.warnings.push_back(
           "No scene opens at launch, so there is nothing for it to run: name "
-          "them in Settings > Project > Scenes at Launch, or in Window > "
-          "Scenes > Open These at Launch");
+          "them in Settings > Project > Scenes at Launch");
     else
       for (const std::string &scene : launch->scenes)
         if (!opens(scene))
@@ -1324,6 +1323,20 @@ PhExportReport phExportProject(const std::string &folder) {
   return phWriteExport(plan(), folder);
 }
 
+std::string PhExportSettings::pluginOptions() const {
+  const auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>();
+  if (!plugins)
+    return {};
+  std::vector<std::pair<std::string, std::string>> byName;
+  for (const PhPluginInfo &info : plugins->plugins())
+    byName.emplace_back(info.name.empty() ? info.id : info.name, info.id);
+  std::ranges::sort(byName);
+  std::string options;
+  for (const auto &[name, id] : byName)
+    options += (options.empty() ? "" : "\n") + id + "\t" + name;
+  return options;
+}
+
 PH_REGISTRATION {
   PhEnum<PhExportForm>("ExportForm")
       .module("Plugin")
@@ -1406,13 +1419,17 @@ PH_REGISTRATION {
             "this machine has for that (SigningSettings). On Windows and "
             "macOS.")
       .property("include", &PhExportSettings::include)
+      .meta(PhMeta::OptionsMethod, "pluginOptions")
       .meta(PhMeta::Description,
             "Plugins the export ships even when the project's files do not "
             "show it needs them (a movie's video codec, a provider a script "
             "asks for by name).")
       .property("exclude", &PhExportSettings::exclude)
+      .meta(PhMeta::OptionsMethod, "pluginOptions")
       .meta(PhMeta::Description,
-            "Plugins the export never ships, even when it finds them used.");
+            "Plugins the export never ships, even when it finds them used.")
+      .method("pluginOptions", &PhExportSettings::pluginOptions)
+      .meta(PhMeta::ReadOnly);
 
   PhType<PhExportPlugin>("ExportPlugin")
       .module("Plugin")

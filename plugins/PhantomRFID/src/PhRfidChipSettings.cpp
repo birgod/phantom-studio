@@ -12,10 +12,12 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
       .typeMeta(PhMeta::Category, "Hardware")
       .property("rdm6300Ports", &PhRfidChipSettings::rdm6300Ports)
+      .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::Description,
             "Serial devices with an RDM6300 attached. They cannot be detected "
             "-- the module only speaks when a tag arrives.")
       .property("pn532Ports", &PhRfidChipSettings::pn532Ports)
+      .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::Description,
             "Serial devices with a PN532 attached. Each is checked before it "
             "is offered.")

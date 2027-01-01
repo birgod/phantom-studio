@@ -317,7 +317,9 @@ public:
   // Container rows of the inspected object (a Lookup node's table).
   Q_INVOKABLE void setObjectRefListElement(const QString &name, int index,
                                            const QString &objectId);
-  Q_INVOKABLE void appendObjectListElement(const QString &name);
+  // With a value, a text chosen for the new row.
+  Q_INVOKABLE void appendObjectListElement(const QString &name,
+                                           const QVariant &value = {});
   Q_INVOKABLE void removeObjectListElementAt(const QString &name, int index);
   Q_INVOKABLE void moveObjectListElement(const QString &name, int from, int to);
   Q_INVOKABLE void setObjectListElementValue(const QString &name, int index,
@@ -407,8 +409,10 @@ public:
   // element, remove element `index`, or replace a scalar element's value. Each
   // commits the whole container through the command system (the reflected
   // getter returns a copy, so in-place edits stay local until committed).
+  // With a value, a text chosen for the new row.
   Q_INVOKABLE void appendComponentListElement(int componentIndex,
-                                              const QString &propName);
+                                              const QString &propName,
+                                              const QVariant &value = {});
   Q_INVOKABLE void removeComponentListElementAt(int componentIndex,
                                                 const QString &propName,
                                                 int index);
@@ -433,7 +437,8 @@ public:
   Q_INVOKABLE void setResourceRefListElementFromAsset(const QString &name,
                                                       int index,
                                                       const QString &assetPath);
-  Q_INVOKABLE void appendResourceListElement(const QString &name);
+  Q_INVOKABLE void appendResourceListElement(const QString &name,
+                                             const QVariant &value = {});
   Q_INVOKABLE void removeResourceListElementAt(const QString &name, int index);
   Q_INVOKABLE void moveResourceListElement(const QString &name, int from,
                                            int to);

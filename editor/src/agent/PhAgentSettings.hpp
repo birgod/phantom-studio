@@ -21,4 +21,8 @@ public:
   PhAgentApproval approval = PhAgentApproval::AskBeforeEdits;
   bool attachSelection = true;
   std::string instructions; // appended to the built-in system prompt
+
+  // For dropdowns: the providers that chat, and the chosen one's models.
+  std::string providerOptions() const;
+  std::string modelOptions() const;
 };

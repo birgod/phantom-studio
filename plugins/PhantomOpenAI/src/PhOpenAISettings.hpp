@@ -27,4 +27,16 @@ public:
   // Empty: the model's own. "none" turns a local thinking model's long
   // thinking off, which is most of its time.
   std::string reasoningEffort;
+
+  // The models it has, for a dropdown: asked in the background, so none the
+  // first time.
+  std::string modelOptions() const;
+  std::string embeddingModelOptions() const;
+  std::string reasoningEffortOptions() const;
+
+  void applied() override;
+
+private:
+  // What its models were asked with.
+  std::string _modelsFrom;
 };

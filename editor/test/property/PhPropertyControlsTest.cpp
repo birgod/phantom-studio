@@ -1456,6 +1456,88 @@ TEST_F(PhPropertyRowTest, ARecordHasRowsAndSaysWhichOfThemChanged) {
   EXPECT_EQ(sent[2].toList()[2].toInt(), 0);
 }
 
+// A list of texts is edited with what one text is, by the same metadata.
+TEST_F(PhPropertyRowTest, ARowOfAListIsEditedAsItsValueWouldBe) {
+  QQmlComponent menu(&engine);
+  menu.setData(R"(
+import QtQml
+QtObject {
+    property var labels: []
+    property int choose: 0
+    property string dragKey: "drag"
+    property string activeDrag: ""
+    function widgetUrl(name) { return "" }
+    function thumbnailForResource(id, size) { return "" }
+    function makeObjectDrag(a, b, c, d) { return "" }
+    function showChoiceMenu(shown, current, done, item) { labels = shown; done(choose) }
+}
+)",
+               QUrl("qrc:/menu-stub.qml"));
+  const std::unique_ptr<QObject> stub(menu.create());
+  ASSERT_NE(stub, nullptr) << menu.errorString().toStdString();
+  engine.addImageProvider("phicon", new PhIconProvider);
+  engine.rootContext()->setContextProperty("editor", stub.get());
+
+  const auto show = [&](const QString &meta, const QString &options) {
+    create(QString(R"(property var calls: []
+        prop: ({name: "doors", typeName: "list", value: ["a"],
+                elementKind: "string", resizable: true, meta: {%1}, %2})
+        rowNow: name => ({options: ["a", "b", "c"], optionLabels: ["A", "B", "C"]})
+        commitListAppend: (n, v) => calls.push(v ?? "empty")
+        commitListElementValue: (n, i, v) => calls.push(v))")
+               .arg(meta, options));
+  };
+  const auto has = [&](const char *kind) {
+    QList<QQuickItem *> items;
+    collectItems(root.get(), items);
+    return std::ranges::any_of(items, [&](const QQuickItem *item) {
+      return QString(item->metaObject()->className()).startsWith(kind);
+    });
+  };
+  const auto add = [&](int choose) {
+    stub->setProperty("choose", choose);
+    QList<QQuickItem *> items;
+    collectItems(root.get(), items);
+    for (auto *item : items)
+      if (item->objectName() == "addRow")
+        QMetaObject::invokeMethod(item, "click");
+    QCoreApplication::processEvents();
+  };
+  const auto labels = [&] {
+    return stub->property("labels")
+        .value<QJSValue>()
+        .toVariant()
+        .toStringList();
+  };
+  const auto calls = [&] {
+    return root->property("calls").value<QJSValue>().toVariant().toStringList();
+  };
+  const QString options = R"(options: ["a", "b"], optionLabels: ["A", "B"])";
+
+  show(R"(widget: "path", pathMode: "directory")", "");
+  EXPECT_TRUE(has("PhPathField"));
+  add(0);
+  EXPECT_EQ(calls(), QStringList{"empty"}) << "there is nothing to choose from";
+  show(R"(widget: "serialPort")", "");
+  EXPECT_TRUE(has("PhSerialPortField"));
+  show(R"(widget: "asset")", options);
+  EXPECT_TRUE(has("PhAssetPathField"));
+
+  // Only what is offered, as it is now.
+  show("", options);
+  EXPECT_TRUE(has("PhComboField"));
+  add(1);
+  EXPECT_EQ(labels(), (QStringList{"B", "C"}));
+  EXPECT_EQ(calls(), QStringList{"c"});
+
+  // Or something else, which is typed into the row.
+  show(R"(widget: "editableOptions")", options);
+  EXPECT_TRUE(has("PhEditableOptionsField"));
+  add(2);
+  EXPECT_EQ(labels().size(), 3);
+  EXPECT_EQ(calls(), QStringList{"empty"});
+}
+
 TEST_F(PhPropertyRowTest, ASecretListNeverShowsItsValues) {
   for (const char *kind : {"string", ""}) {
     create(QString(R"(prop: ({name: "keys", typeName: "list", keyed: true,

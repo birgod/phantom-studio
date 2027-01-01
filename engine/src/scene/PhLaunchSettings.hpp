@@ -15,4 +15,7 @@
 class PH_API PhLaunchSettings : public PhSettings {
 public:
   std::vector<std::string> scenes;
+
+  // The project's scenes, for a dropdown.
+  std::string sceneOptions() const;
 };

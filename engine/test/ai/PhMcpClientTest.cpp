@@ -148,7 +148,9 @@ TEST_F(HttpServer, TheAssetAllowsOnlyTheToolsItNames) {
   EXPECT_EQ(tested["tools"][0].asString(), "add");
   EXPECT_EQ(asset.status().severity, PhSeverity::Ok);
   // The asset chooses from all the server has, a node from what it allows.
-  EXPECT_NE(asset.toolOptions().find("break"), std::string::npos);
+  const std::string all = "\n" + asset.toolOptions() + "\n";
+  EXPECT_NE(all.find("\nbreak\n"), std::string::npos) << "one a line: " << all;
+  EXPECT_NE(all.find("\nadd\n"), std::string::npos);
   EXPECT_EQ(asset.allowedToolOptions(), "add");
 
   const Json sum = Json::fromJson(asset.callTool("add", R"({"a": 1, "b": 1})"));

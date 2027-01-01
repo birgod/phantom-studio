@@ -1177,6 +1177,14 @@ std::vector<std::string> PhInputServer::globalInputDevices() const {
                        : std::vector<std::string>();
 }
 
+std::string PhInputSettings::deviceOptions() const {
+  std::string options;
+  if (const auto *input = PhEngine::instance().findSubsystem<PhInputServer>())
+    for (const std::string &name : input->globalInputDevices())
+      options += (options.empty() ? "" : "\n") + name;
+  return options;
+}
+
 void PhInputServer::applySettings() {
   const auto *settings = PhSettingsServer::section<PhInputSettings>();
   const bool wanted = settings && settings->globalInput;
@@ -1400,10 +1408,14 @@ PH_REGISTRATION {
             "permission (System Settings, Privacy & Security).")
       .property("grabDevices", &PhInputSettings::grabDevices)
       .meta(PhMeta::LocalOnly)
+      .meta(PhMeta::Widget, "editableOptions")
+      .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::Description,
             "Devices taken away from every other program while global input "
             "runs (names as InputServer.globalInputDevices lists them). A "
-            "grabbed keyboard types into nothing else. Linux only.");
+            "grabbed keyboard types into nothing else. Linux only.")
+      .method("deviceOptions", &PhInputSettings::deviceOptions)
+      .meta(PhMeta::ReadOnly);
 
   // Keys and pointers are Internal: a script reads them, a remote caller
   // cannot -- with global input on they are whatever is typed on the machine.

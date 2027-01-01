@@ -13,4 +13,14 @@ class PhClaudeSettings : public PhSettings {
 public:
   std::string apiKey;
   std::string model;
+
+  // The models it has, for a dropdown: asked in the background, so none the
+  // first time.
+  std::string modelOptions() const;
+
+  void applied() override;
+
+private:
+  // What its models were asked with.
+  std::string _modelsFrom;
 };

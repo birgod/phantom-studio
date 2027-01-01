@@ -317,7 +317,7 @@ std::string PhMcpConnectionResource::toolOptions() {
   }
   std::string text;
   for (const auto &name : names)
-    text += (text.empty() ? "" : ",") + name;
+    text += (text.empty() ? "" : "\n") + name;
   return text;
 }
 
@@ -325,9 +325,9 @@ std::string PhMcpConnectionResource::allowedToolOptions() {
   const std::string all = toolOptions();
   std::string allowed;
   for (size_t start = 0; start < all.size();) {
-    const size_t end = std::min(all.find(',', start), all.size());
+    const size_t end = std::min(all.find('\n', start), all.size());
     if (const std::string name = all.substr(start, end - start); allows(name))
-      allowed += (allowed.empty() ? "" : ",") + name;
+      allowed += (allowed.empty() ? "" : "\n") + name;
     start = end + 1;
   }
   return allowed;

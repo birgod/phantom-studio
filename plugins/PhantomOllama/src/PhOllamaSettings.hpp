@@ -17,4 +17,15 @@ public:
   bool thinking = false;
   int contextLength = 8192;
   int keepAliveMinutes = 30;
+
+  // The models it has, for a dropdown: asked in the background, so none the
+  // first time.
+  std::string modelOptions() const;
+  std::string embeddingModelOptions() const;
+
+  void applied() override;
+
+private:
+  // What its models were asked with.
+  std::string _modelsFrom;
 };

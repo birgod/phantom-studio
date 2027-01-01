@@ -147,11 +147,12 @@ Rectangle {
                     revisionKey: block.revision
                     objectKey: pName
                     commit: (n, v) => settingsModel.commit(block.name, n, v)
+                    rowNow: n => settingsModel.property(block.name, n)
                     editBegin: () => settingsModel.beginEdit()
                     editEnd: () => settingsModel.endEdit()
                     commitListElementValue: (n, i, v) => settingsModel.setListElementValue(block.name, n, i, v)
                     commitListElementKey: (n, i, k) => settingsModel.setListElementKey(block.name, n, i, k)
-                    commitListAppend: n => settingsModel.appendListElement(block.name, n)
+                    commitListAppend: (n, v) => settingsModel.appendListElement(block.name, n, v)
                     commitListRemove: (n, i) => settingsModel.removeListElementAt(block.name, n, i)
                     commitListMove: (n, from, to) => settingsModel.moveListElement(block.name, n, from, to)
                 }
