@@ -43,6 +43,47 @@ Rectangle {
             onTextEdited: partsModel.search = text
         }
 
+        // What several parts are for: one of them at a time.
+        Flow {
+            objectName: "tags"
+            Layout.fillWidth: true
+            visible: partsModel.tags.length > 0
+            spacing: 4
+
+            Repeater {
+                model: partsModel.tags
+
+                delegate: Rectangle {
+                    id: chip
+
+                    required property string modelData
+                    readonly property bool isChosen: partsModel.tag === modelData
+
+                    width: word.implicitWidth + 16
+                    height: word.implicitHeight + 6
+                    radius: height / 2
+                    color: isChosen ? theme.color.selectionSoft
+                         : press.containsMouse ? theme.color.rowHover
+                         : theme.color.control.background
+                    border.width: 1
+                    border.color: isChosen ? theme.color.accent : "transparent"
+
+                    PhLabel {
+                        id: word
+                        anchors.centerIn: parent
+                        color: chip.isChosen ? theme.color.text : theme.color.textMuted
+                        text: chip.modelData
+                    }
+                    MouseArea {
+                        id: press
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: partsModel.tag = chip.isChosen ? "" : chip.modelData
+                    }
+                }
+            }
+        }
+
         GridView {
             id: grid
             objectName: "grid"

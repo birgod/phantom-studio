@@ -6,11 +6,21 @@
 #include "partlibrary/PhPartsModel.hpp"
 #include "partlibrary/PhSavePartDialog.hpp"
 #include "theme/PhTheme.hpp"
+#include "timeline/PhPartMotions.hpp"
 #include <PhEngine.hpp>
+#include <animation/PhAnimationTrack.hpp>
+#include <animation/PhTimeline.hpp>
+#include <animation/PhTimelinePlayer.hpp>
+#include <command/PhCommand.hpp>
+#include <math/PhExpression.hpp>
 #include <os/PhFilePath.hpp>
 #include <scene/PhSceneNodeArchive.hpp>
 #include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhTimelineLayerComponent.hpp>
 #include <scene/prefab/PhPartLibrary.hpp>
+#include <scene/prefab/PhPrefabServer.hpp>
+#include <scene/prefab/PhPrefabUse.hpp>
 #include <PhProject.hpp>
 
 #include <QApplication>
@@ -90,14 +100,15 @@ protected:
     return PhFilePath::toUtf8(path);
   }
   void addPart(const std::string &name, const std::string &description,
-               const QColor &color = {}) {
+               const QColor &color = {},
+               const std::vector<std::string> &tags = {}) {
     const PhLayer layer(name);
     const std::string prefab = text(top / (name + ".prefab"));
     ASSERT_TRUE(PhSceneNodeArchive::savePrefab(layer, prefab));
     std::string error;
     const std::string folder =
         PhEngine::instance().getSubsystem<PhPartLibrary>().save(
-            prefab, name, description, {}, error);
+            prefab, name, description, tags, error);
     ASSERT_NE(folder, "") << error;
     if (color.isValid()) {
       QImage picture(256, 96, QImage::Format_ARGB32);
@@ -190,6 +201,112 @@ TEST_F(PhPartsPanelTest, ThePartsAreThereAndASearchLeavesTheOnesThatFit) {
   settle();
   EXPECT_EQ(shown(), 0);
   EXPECT_FALSE(model->isEmpty());
+}
+
+TEST_F(PhPartsPanelTest, ATagLeavesThePartsThatHaveIt) {
+  addPart("Gold", "", "#c0392b", {"title", "awards"});
+  addPart("Clock", "", "#2980b9", {"time"});
+  addPart("Bars", "", "#27ae60", {"lower third", "title", "title"});
+  addPart("Strip", "", "#8e44ad", {"title", "lower third"});
+  model->refresh();
+  open();
+  // One of a single part is no choice.
+  EXPECT_EQ(model->tags(), (QStringList{"title", "lower third"}));
+  const auto press = [&](const QString &tag) {
+    for (QQuickItem *chip :
+         panel->findChild<QQuickItem *>("tags")->childItems())
+      if (chip->property("modelData") == tag) {
+        const QPointF at = chip->mapToScene({chip->width() / 2, 5});
+        QTest::mouseClick(&window, Qt::LeftButton, {}, at.toPoint());
+        settle();
+        return;
+      }
+    FAIL() << tag.toStdString();
+  };
+  press("lower third");
+  EXPECT_EQ(model->tag().toStdString(), "lower third");
+  EXPECT_EQ(shown(), 2);
+  picture("PH_PANEL_IMAGE_TAGS");
+  model->setSearch("bars");
+  settle();
+  EXPECT_EQ(shown(), 1);
+  press("title");
+  model->setSearch("");
+  settle();
+  EXPECT_EQ(shown(), 3);
+  press("title");
+  EXPECT_EQ(model->tag(), "");
+  EXPECT_EQ(shown(), 4);
+  model->setTag("time");
+  EXPECT_EQ(model->tag(), "");
+}
+
+// A prefab that has a "shown", as the titles of the library do.
+TEST_F(PhPartsPanelTest, ATitleComesAndGoesInATimeline) {
+  PhLayer made("Title");
+  PhPrefabDefinition definition;
+  definition.path = "assets://Title.prefab";
+  definition.root =
+      PhSceneNodeArchive::saveNode(made, PhSceneNodeArchive::resolver());
+  definition.controls = {"shown = @[" + made.id() + "].opacity"};
+  auto &prefabs = PhEngine::instance().getSubsystem<PhPrefabServer>();
+  ASSERT_TRUE(prefabs.write(definition));
+  definition.path = "assets://Still.prefab";
+  definition.controls = {"size = @[" + made.id() + "].opacity"};
+  ASSERT_TRUE(prefabs.write(definition));
+
+  PhSceneComposite scene;
+  PhLayer *canvas = scene.createLayer("Canvas");
+  auto host = std::make_shared<PhTimelineLayerComponent>();
+  host->setAutoPlay(false);
+  canvas->addComponent(host);
+  PhLayer *title = canvas->createChild("Title");
+  PhLayer *still = canvas->createChild("Still");
+  ASSERT_TRUE(PhPrefabUse::place(*title, "assets://Title.prefab"));
+  ASSERT_TRUE(PhPrefabUse::place(*still, "assets://Still.prefab"));
+  PhComponent *part = PhPartMotions::partOf(*title);
+  ASSERT_NE(part, nullptr);
+  EXPECT_EQ(PhPartMotions::partOf(*part), part);
+  EXPECT_EQ(PhPartMotions::partOf(*still), nullptr);
+  EXPECT_EQ(PhPartMotions::partOf(*canvas), nullptr);
+
+  std::vector<std::unique_ptr<PhCommand>> steps;
+  const auto put = [&](const char *motion, double time) {
+    const auto *found = PhPartMotions::find(motion);
+    ASSERT_TRUE(found);
+    auto placed = PhPartMotions::placed(
+        scene, host.get(), {title->id(), still->id()}, *found, time, "Test");
+    ASSERT_TRUE(placed.step);
+    EXPECT_EQ(placed.keys.size(), 2u);
+    placed.step->execute();
+    steps.push_back(std::move(placed.step));
+  };
+  const auto at = [&](double time) {
+    const auto &tracks = host->player().activeTimeline().tracks();
+    EXPECT_EQ(tracks.size(), 1u);
+    EXPECT_EQ(tracks[0].target, part->id());
+    for (const PhTimelineClip &clip : tracks[0].clips)
+      if (const auto *keys = clip.animation.findTrack("values[shown]"))
+        return PhExpressionValue::from(keys->sample(time - clip.start))->v[0];
+    return -1.0;
+  };
+  put("templateIn", 1.0);
+  EXPECT_NEAR(at(0.0), 0.0, 1e-6);
+  EXPECT_NEAR(at(1.6), 0.5, 1e-3);
+  EXPECT_NEAR(at(5.0), 1.0, 1e-6);
+  put("templateOut", 4.0);
+  EXPECT_NEAR(at(3.0), 1.0, 1e-6);
+  EXPECT_NEAR(at(4.4), 0.5, 1e-3);
+  EXPECT_NEAR(at(9.0), 0.0, 1e-6);
+  // One that is still on its way goes from where it is.
+  put("templateOut", 1.6);
+  EXPECT_NEAR(at(1.6), 0.5, 1e-3);
+  EXPECT_NEAR(at(2.4), 0.0, 1e-6);
+  while (!steps.empty()) {
+    steps.back()->undo();
+    steps.pop_back();
+  }
+  EXPECT_TRUE(host->player().activeTimeline().tracks().empty());
 }
 
 TEST_F(PhPartsPanelTest, ADroppedPartIsTheProjectsAndAnyOtherItemStays) {

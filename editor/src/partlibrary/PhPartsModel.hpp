@@ -14,9 +14,13 @@ class QWidget;
 class PH_EDITOR_API PhPartsModel : public QObject {
   Q_OBJECT
   // [{id, name, description, tags, own, is3d, picture, prefab}], those that fit
-  // `search`.
+  // `search` and have `tag`.
   Q_PROPERTY(QVariantList parts READ parts NOTIFY changed)
   Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY changed)
+  // The tags that several parts have, the most used ones first.
+  Q_PROPERTY(QStringList tags READ tags NOTIFY changed)
+  // The one of those that is chosen; empty for none.
+  Q_PROPERTY(QString tag READ tag WRITE setTag NOTIFY changed)
   // Whether there is any at all, whatever is searched for.
   Q_PROPERTY(bool empty READ isEmpty NOTIFY changed)
 
@@ -26,6 +30,9 @@ public:
   QVariantList parts() const { return _parts; }
   QString search() const { return _search; }
   void setSearch(const QString &words);
+  QStringList tags() const { return _tags; }
+  QString tag() const { return _tag; }
+  void setTag(const QString &tag);
   bool isEmpty() const { return _isEmpty; }
 
   // Reads the library when `widget` comes up.
@@ -53,5 +60,7 @@ private:
 
   QVariantList _parts;
   QString _search;
+  QStringList _tags;
+  QString _tag;
   bool _isEmpty = true;
 };

@@ -16,7 +16,13 @@
 #include <QVariantMap>
 #include <QWidget>
 #include <algorithm>
+#include <functional>
+#include <map>
 #include <optional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -32,6 +38,22 @@ QUrl pictureUrl(const std::string &path) {
   QUrl url = QUrl::fromLocalFile(file.absoluteFilePath());
   url.setQuery(QString::number(file.lastModified().toMSecsSinceEpoch()));
   return url;
+}
+
+// Those of one part only are found by typing them.
+QStringList sharedTags(const std::vector<PhPart> &parts) {
+  std::map<std::string, int> counts;
+  for (const PhPart &part : parts)
+    for (const std::string &tag : std::set(part.tags.begin(), part.tags.end()))
+      ++counts[tag];
+  std::vector<std::pair<std::string, int>> shared(counts.begin(), counts.end());
+  std::erase_if(shared, [](const auto &each) { return each.second < 2; });
+  std::ranges::stable_sort(shared, std::greater(),
+                           &std::pair<std::string, int>::second);
+  QStringList names;
+  for (const auto &[name, count] : shared)
+    names << QString::fromStdString(name);
+  return names;
 }
 
 std::optional<PhPart> partOf(const QString &id) {
@@ -51,6 +73,14 @@ void PhPartsModel::setSearch(const QString &words) {
   refresh();
 }
 
+void PhPartsModel::setTag(const QString &tag) {
+  if (tag == _tag)
+    return;
+  _tag = tag;
+  refresh();
+  emit changed(); // also where it leaves the same ones
+}
+
 void PhPartsModel::follow(QWidget *widget) {
   widget->installEventFilter(this);
   if (widget->isVisible())
@@ -66,8 +96,13 @@ bool PhPartsModel::eventFilter(QObject *watched, QEvent *event) {
 void PhPartsModel::refresh() {
   QVariantList rows;
   const std::vector<PhPart> all = library().parts();
+  const QStringList shared = sharedTags(all);
+  if (!shared.contains(_tag))
+    _tag.clear();
   for (const PhPart &part : all) {
-    if (!PhPartLibrary::fits(part, _search.toStdString()))
+    if (!PhPartLibrary::fits(part, _search.toStdString()) ||
+        (!_tag.isEmpty() &&
+         std::ranges::find(part.tags, _tag.toStdString()) == part.tags.end()))
       continue;
     QStringList tags;
     for (const std::string &tag : part.tags)
@@ -82,9 +117,10 @@ void PhPartsModel::refresh() {
         {"picture", pictureUrl(part.picture)},
         {"prefab", QString::fromStdString(part.prefab)}};
   }
-  if (rows == _parts && all.empty() == _isEmpty)
+  if (rows == _parts && shared == _tags && all.empty() == _isEmpty)
     return;
   _parts = rows;
+  _tags = shared;
   _isEmpty = all.empty();
   emit changed();
 }
@@ -103,6 +139,7 @@ bool PhPartsModel::save(const QString &prefab, const QString &name,
                          QString::fromStdString(error));
     return false;
   }
+  setTag({});
   setSearch({});
   refresh();
   return true;
