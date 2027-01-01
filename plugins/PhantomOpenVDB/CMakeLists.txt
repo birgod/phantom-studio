@@ -18,7 +18,3 @@ endif()
 # Its half is Imath's, which the shared precompiled header has settings of its
 # own for (PhPrecompiledHeaders).
 set_target_properties(PhantomOpenVDB PROPERTIES PH_NO_SHARED_PCH ON)
-if(MSVC)
-    # Its templates make more sections than an object file has room for otherwise.
-    target_compile_options(PhantomOpenVDB PRIVATE /bigobj)
-endif()
