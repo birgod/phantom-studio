@@ -165,7 +165,8 @@ std::vector<Painted> partsOf(const PhLayer &layer) {
 }
 void collect(const PhLayer &layer, std::vector<PhLayer *> &found) {
   for (PhLayer *child : layer.children()) {
-    if (!child || !child->isActive())
+    // What a prefab shows is made anew, and is the prefab's to colour.
+    if (!child || !child->isActive() || child->hasFlag(PhNodeFlag::OfPrefab))
       continue;
     if (!partsOf(*child).empty())
       found.push_back(child);

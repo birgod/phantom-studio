@@ -132,7 +132,8 @@ std::vector<Part> partsOf(const PhLayer &layer) {
 
 void collect(PhLayer &layer, std::vector<PhLayer *> &shapes) {
   for (PhLayer *child : layer.children()) {
-    if (!child || !child->isActive())
+    // What a prefab shows is made anew, and nothing added to it stays.
+    if (!child || !child->isActive() || child->hasFlag(PhNodeFlag::OfPrefab))
       continue;
     if (hasAnyToDraw(*child))
       shapes.push_back(child);

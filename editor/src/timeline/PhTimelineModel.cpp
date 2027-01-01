@@ -13,6 +13,7 @@
 #include "timeline/PhMotionLayersDialog.hpp"
 #include "timeline/PhMotionPresets.hpp"
 #include "timeline/PhOwnMotions.hpp"
+#include "timeline/PhPartMotions.hpp"
 #include "timeline/PhSaveMotionDialog.hpp"
 #include "timeline/PhShadowMotions.hpp"
 #include "timeline/PhShapeLooks.hpp"
@@ -2278,6 +2279,16 @@ void PhTimelineModel::putShadowMotion(const QString &motion,
     });
 }
 
+void PhTimelineModel::putPartMotion(const QString &motion,
+                                    const QStringList &objectIds) {
+  if (const auto *found = PhPartMotions::find(motion.toStdString()))
+    putPlaced(objectIds, [found](PhScene &scene, PhObject *owner,
+                                 const auto &ids, double time,
+                                 const std::string &name) {
+      return PhPartMotions::placed(scene, owner, ids, *found, time, name);
+    });
+}
+
 void PhTimelineModel::putColorFlow(bool back, const QStringList &objectIds) {
   putPlaced(objectIds, [back](PhScene &scene, PhObject *owner, const auto &ids,
                               double time, const std::string &name) {
@@ -2784,6 +2795,7 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
   bool hasShapes = false;
   bool hasLayers = false;
   bool hasColors = false;
+  bool hasParts = false;
   if (auto rt = runtime(); rt && !objectIds.isEmpty() && !_snapshot.readOnly)
     rt->runTaskSync([&](PhScene &scene) {
       PhObject *owner = findOwner(scene, _selected);
@@ -2820,6 +2832,10 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
         PhObject *obj = scene.findObjectById(id.toStdString());
         return obj && PhGradientMotions::takes(*obj);
       });
+      hasParts = std::ranges::any_of(objectIds, [&](const QString &id) {
+        PhObject *obj = scene.findObjectById(id.toStdString());
+        return obj && PhPartMotions::partOf(*obj);
+      });
     });
   if (taken.empty() && put.empty() && !hasText && !hasShapes && !hasLayers &&
       !hasColors) {
@@ -2839,8 +2855,17 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
       {In, tr("In")}, {Out, tr("Out")}, {Emphasis, tr("Emphasis")}};
   for (const auto &[kind, title] : kinds) {
     QMenu *sub = menu.addMenu(title);
+    if (hasParts)
+      for (const auto &motion : PhPartMotions::all())
+        if (motion.kind == kind)
+          sub->addAction(tr("Template"), this,
+                         [this, objectIds, id = QString(motion.id)] {
+                           putPartMotion(id, objectIds);
+                         });
     // Those that differ by a side are together.
     QString family;
+    if (!sub->isEmpty())
+      sub->addSeparator();
     for (const auto *preset : taken) {
       if (preset->kind != kind)
         continue;

@@ -1100,6 +1100,14 @@ void tellOfTheRest(const PhLayer &group) {
                 group.name());
 }
 
+// What is in it is made anew, and would be as it was again. Another can turn
+// into it.
+bool showsPrefab(const PhLayer &layer) {
+  return std::ranges::any_of(layer.children(), [](const PhLayer *child) {
+    return child->hasFlag(PhNodeFlag::OfPrefab);
+  });
+}
+
 } // namespace
 
 std::span<const Plain> plain() {
@@ -1125,13 +1133,16 @@ std::vector<Other> othersFor(PhScene &scene,
   for (const std::string &id : objectIds)
     if (PhObject *object = scene.findObjectById(id))
       if (PhLayer *layer = layerOf(*object);
-          layer && !layer->getComponent<PhCanvasLayerComponent>())
+          layer && !layer->getComponent<PhCanvasLayerComponent>() &&
+          !showsPrefab(*layer))
         if (const Sorts sorts = sortsOf(*layer); sorts.closed || sorts.open)
           own.emplace_back(layer, sorts);
   if (own.empty())
     return others;
   const auto collect = [&](const auto &self, const PhLayer &under) -> void {
     for (PhLayer *layer : under.children()) {
+      if (layer->hasFlag(PhNodeFlag::OfPrefab))
+        continue;
       const bool isOwn = std::ranges::any_of(
           own, [&](const auto &each) { return each.first == layer; });
       if (!isOwn && !layer->getComponent<PhCanvasLayerComponent>() &&

@@ -1,5 +1,7 @@
 #include "timeline/PhGradientMotions.hpp"
 
+#include "timeline/PhMorphMotions.hpp"
+#include "timeline/PhShapeMotions.hpp"
 #include <animation/PhAnimationTrack.hpp>
 #include <animation/PhTimeline.hpp>
 #include <animation/PhTimelinePlayer.hpp>
@@ -14,6 +16,7 @@
 #include <scene/composite/components/PhTextLayerComponent.hpp>
 #include <scene/composite/components/PhTextOutlineLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
+#include <scene/prefab/PhPrefabUse.hpp>
 
 #include <cmath>
 #include <memory>
@@ -367,4 +370,24 @@ TEST_F(PhGradientMotionsTest, EachHasItWhereItsColorsAre) {
 
   shape->layer()->setLocked(true);
   EXPECT_FALSE(flow(shape, 0.0));
+}
+
+// What a prefab shows is made anew from its file, and whatever was done to it
+// is gone then.
+TEST_F(PhGradientMotionsTest, WhatAPrefabShowsIsLeftAlone) {
+  PhLayer *use = canvas->createChild("Use");
+  auto *shape = layerWith<Shape>(use);
+  auto *text = layerWith<Text>(use);
+  const auto takesAny = [&] {
+    return PhGradientMotions::takes(*use) ||
+           !PhShapeMotions::shapesOf(*use).empty() ||
+           !PhMorphMotions::othersFor(scene, {use->id()}).empty();
+  };
+  layerWith<Shape>();
+  EXPECT_TRUE(takesAny());
+  for (PhLayer *each : {shape->layer(), text->layer()})
+    PhPrefabUse::mark(*each, true);
+  EXPECT_FALSE(takesAny());
+  EXPECT_FALSE(flow(use, 0.0));
+  EXPECT_FALSE(change(use, PhGradientMotions::schemes()[0].id, 0.0));
 }

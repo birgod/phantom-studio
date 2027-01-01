@@ -333,6 +333,10 @@ public:
   // (PhShadowMotions).
   Q_INVOKABLE void putShadowMotion(const QString &motion,
                                    const QStringList &objectIds);
+  // Brings on prefabs that were made to come and go, or takes them off
+  // (PhPartMotions).
+  Q_INVOKABLE void putPartMotion(const QString &motion,
+                                 const QStringList &objectIds);
   // Has the colours of texts and shapes flow along their gradients, or turn
   // into a scheme (PhGradientMotions).
   Q_INVOKABLE void putColorFlow(bool back, const QStringList &objectIds);
