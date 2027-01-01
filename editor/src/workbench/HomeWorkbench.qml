@@ -9,8 +9,8 @@ Rectangle {
     id: root
     color: theme.color.background
 
-    // The template chosen for the next project: until someone chooses, the
-    // first real one, so a newcomer starts from a scene rather than nothing.
+    // The template chosen for the next project. None to begin with: what Home
+    // points at is the project opened last (focusLatestProject).
     property string templateId: ""
     property bool templateChosen: false
     property string location: editorState.newProjectLocation
@@ -19,12 +19,12 @@ Rectangle {
     // name or the place changes.
     property string failedTarget: ""
 
-    function pickDefaultTemplate() {
+    // The form is being filled in: until someone chooses, from the first real
+    // template, so a newcomer starts from a scene rather than nothing.
+    function startForm() {
         const list = editorState.templates
-        if (templateChosen && list.some(t => t.id === templateId))
-            return
-        templateChosen = false
-        templateId = list.length > 1 ? list[1].id : list.length > 0 ? list[0].id : ""
+        if (!templateChosen && list.length > 0)
+            chooseTemplate(list[Math.min(1, list.length - 1)].id)
     }
     function chooseTemplate(id) {
         templateId = id
@@ -38,18 +38,60 @@ Rectangle {
         return location + sep + name
     }
     function create() {
-        if (targetFolder().length > 0)
+        if (templateChosen && targetFolder().length > 0)
             editorState.requestCreateProject(location, nameField.text.trim(), templateId)
     }
 
-    Component.onCompleted: pickDefaultTemplate()
+    // The keyboard goes to the project opened last that is still there, a
+    // press of Enter away; to nothing when there is none.
+    function focusLatestProject() {
+        nameField.focus = false
+        focusProject(0, 1)
+    }
+    // The first project from `index` on, in steps of `step`, that can be opened.
+    function focusProject(index, step) {
+        for (let i = index; i >= 0 && i < recentRows.count; i += step) {
+            const row = recentRows.itemAt(i)
+            if (row && row.project.exists) {
+                row.focus = true
+                return row
+            }
+        }
+        return null
+    }
+    // To the next one up or down, scrolled to where it can be seen.
+    function stepProject(index, step) {
+        const row = focusProject(index + step, step)
+        if (!row)
+            return
+        const top = row.mapToItem(flick.contentItem, 0, 0).y
+        if (top < flick.contentY)
+            flick.contentY = top
+        else if (top + row.height > flick.contentY + flick.height)
+            flick.contentY = top + row.height - flick.height
+    }
+
+    // Later, once the rows are those of the new list.
+    Component.onCompleted: Qt.callLater(focusLatestProject)
     Connections {
         target: editorState
-        function onTemplatesChanged() { root.pickDefaultTemplate() }
+        function onRecentProjectsChanged() { Qt.callLater(root.focusLatestProject) }
+        function onTemplatesChanged() {
+            if (root.templateChosen
+                && !editorState.templates.some(t => t.id === root.templateId)) {
+                root.templateChosen = false
+                root.startForm()
+            }
+        }
         function onCreateErrorChanged() { root.failedTarget = root.targetFolder() }
-        // Made (or switched to): the form starts over for the next one.
-        function onProjectOpenChanged() { nameField.text = root.defaultName }
+        // Made (or switched to, or closed): the page starts over.
+        function onProjectOpenChanged() {
+            nameField.text = root.defaultName
+            root.templateChosen = false
+            Qt.callLater(root.focusLatestProject)
+        }
         function onNewProjectFormShown() {
+            root.startForm()
             nameField.forceActiveFocus(Qt.OtherFocusReason)
             nameField.selectAll()
             flick.contentY = 0
@@ -197,10 +239,12 @@ Rectangle {
                             FieldLabel { text: qsTr("Name") }
                             PhTextField {
                                 id: nameField
+                                objectName: "nameField"
                                 Layout.fillWidth: true
                                 implicitHeight: 28
                                 font.pixelSize: theme.font.size.large
                                 text: root.defaultName
+                                onActiveFocusChanged: if (activeFocus) root.startForm()
                                 onAccepted: root.create()
                             }
 
@@ -210,15 +254,17 @@ Rectangle {
                                 mode: "directory"
                                 title: qsTr("Where to Make the Project")
                                 value: root.location
-                                onCommit: path => root.location = path
+                                onCommit: path => { root.location = path; root.startForm() }
                             }
 
                             Item { implicitWidth: 1 }
                             Text {
                                 Layout.fillWidth: true
-                                text: root.targetFolder().length > 0
-                                      ? qsTr("Makes the folder %1").arg(root.targetFolder())
-                                      : qsTr("Give the project a name and a place.")
+                                text: root.targetFolder().length === 0
+                                      ? qsTr("Give the project a name and a place.")
+                                      : !root.templateChosen
+                                        ? qsTr("Choose a template to start from.")
+                                        : qsTr("Makes the folder %1").arg(root.targetFolder())
                                 color: theme.color.home.itemSubtext
                                 font.pixelSize: theme.font.size.small
                                 elide: Text.ElideMiddle
@@ -238,10 +284,11 @@ Rectangle {
                         }
 
                         HomeButton {
+                            objectName: "createButton"
                             Layout.alignment: Qt.AlignRight
                             text: qsTr("Create Project")
                             accent: true
-                            enabled: root.targetFolder().length > 0
+                            enabled: root.templateChosen && root.targetFolder().length > 0
                             onClicked: root.create()
                         }
                     }
@@ -273,6 +320,7 @@ Rectangle {
                             Layout.fillWidth: true
                             spacing: 2
                             Repeater {
+                                id: recentRows
                                 model: editorState.recentProjects
                                 delegate: RecentRow {
                                     required property var modelData
@@ -333,7 +381,9 @@ Rectangle {
     component TemplateCard: Rectangle {
         id: card
         property var templateData
-        readonly property bool chosen: templateData.id === root.templateId
+        readonly property bool chosen: root.templateChosen
+                                       && templateData.id === root.templateId
+        objectName: "template:" + templateData.id
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.preferredWidth: 1
@@ -389,7 +439,11 @@ Rectangle {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.chooseTemplate(card.templateData.id)
+            // Taking the keyboard along, so that only one thing looks chosen.
+            onClicked: {
+                card.forceActiveFocus(Qt.MouseFocusReason)
+                root.chooseTemplate(card.templateData.id)
+            }
             onDoubleClicked: { root.chooseTemplate(card.templateData.id); root.create() }
         }
     }
@@ -399,22 +453,37 @@ Rectangle {
     component RecentRow: Rectangle {
         id: row
         property var project
+        required property int index
+        objectName: "recent" + index
         Layout.fillWidth: true
         implicitHeight: 46
         radius: theme.metric.radiusLarge
-        color: rowMouse.containsMouse && project.exists ? theme.color.home.secondary
+        color: activeFocus ? theme.color.home.chosen
+             : rowMouse.containsMouse && project.exists ? theme.color.home.secondary
                                                         : "transparent"
+        border.width: activeFocus ? 2 : 0
+        border.color: theme.color.accent
+
+        function open() {
+            // The one open now is already here: back to work in it.
+            if (project.path === editorState.projectPath)
+                editorState.requestDockWorkbench()
+            else if (project.exists)
+                editorState.requestOpenRecent(project.path)
+        }
+
+        activeFocusOnTab: project.exists
+        Keys.onReturnPressed: open()
+        Keys.onEnterPressed: open()
+        Keys.onUpPressed: root.stepProject(index, -1)
+        Keys.onDownPressed: root.stepProject(index, 1)
 
         MouseArea {
             id: rowMouse
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: row.project.exists ? Qt.PointingHandCursor : Qt.ArrowCursor
-            // The one open now is already here: back to work in it.
-            onClicked: if (row.project.path === editorState.projectPath)
-                           editorState.requestDockWorkbench()
-                       else if (row.project.exists)
-                           editorState.requestOpenRecent(row.project.path)
+            onClicked: row.open()
         }
 
         RowLayout {

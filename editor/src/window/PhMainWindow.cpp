@@ -2914,6 +2914,8 @@ void PhMainWindow::drawAtShownSize() {
   for (const auto &panel : std::exchange(_panelsAwaitingSize, {}))
     if (panel)
       panel->show();
+  // Hidden, the workbench in front let go of the keyboard.
+  _workbenches->setCurrent(_workbenches->current());
   setUpdatesEnabled(true);
 }
 
