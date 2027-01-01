@@ -3,6 +3,7 @@ add_executable(PhantomAlembicTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAlembicArchive.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAlembicCodec.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAlembicShape.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAlembicStreams.cpp
 )
 
 target_include_directories(PhantomAlembicTest PRIVATE

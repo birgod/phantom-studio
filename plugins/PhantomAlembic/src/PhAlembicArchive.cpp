@@ -96,14 +96,20 @@ PhAlembicArchive::PhAlembicArchive(const std::string &filepath,
                                    const PhAlembicReadOptions &options)
     : _filepath(filepath) {
   Alembic::AbcCoreFactory::IFactory factory;
-  factory.setPolicy(ErrorHandler::kThrowPolicy);
   factory.setOgawaNumStreams(kStreams);
   // ⚠️ Not mapped: a file that is written again while it is open would take the
   // app with it.
   factory.setOgawaReadStrategy(Alembic::AbcCoreFactory::IFactory::kFileStreams);
-  _archive = factory.getArchive(filepath);
+  factory.setPolicy(ErrorHandler::kQuietNoopPolicy);
+  if (!PhAlembicStreams::areNeeded()) {
+    _archive = factory.getArchive(filepath);
+  } else if (_streams.open(filepath, kStreams)) {
+    Alembic::AbcCoreFactory::IFactory::CoreType type;
+    _archive = factory.getArchive(_streams.streams(), type);
+  }
   if (!_archive.valid())
     throw std::runtime_error("it is no Alembic file, or an old one (HDF5)");
+  _archive.getErrorHandler().setPolicy(ErrorHandler::kThrowPolicy);
   _frame.isZUp = options.isZUp;
   _frame.scale =
       options.metersPerUnit > 0.0 ? options.metersPerUnit : unitOf(_archive);

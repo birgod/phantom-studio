@@ -528,6 +528,32 @@ TEST_F(PhantomAlembic, ReadsTheFileAgainWhenItChanged) {
   EXPECT_FALSE(codec.decodeMoment(path(), {}, key, 9, out, error));
 }
 
+// An asset that was read can be renamed, deleted and written anew.
+TEST_F(PhantomAlembic, LetsGoOfTheFileThoughItMayReadMoreOfIt) {
+  const auto write = [&](float height) {
+    OArchive file = archive();
+    OPolyMesh mesh(file.getTop(), "cloth", frames());
+    for (int f = 0; f < 2; ++f) {
+      Points points = square();
+      for (V3f &point : points.points)
+        point.y = height * float(f);
+      mesh.getSchema().set(points.sample());
+    }
+  };
+  write(1.0f);
+  const std::string key = read().primitives[0].key;
+  EXPECT_FLOAT_EQ(moment(key, 1).positions[0].y(), 1.0f);
+  std::error_code error;
+  fs::rename(path(), path("b.abc"), error);
+  EXPECT_FALSE(error) << error.message();
+  write(5.0f);
+  fs::last_write_time(path(),
+                      fs::last_write_time(path()) + std::chrono::seconds(2));
+  EXPECT_FLOAT_EQ(moment(key, 1).positions[0].y(), 5.0f);
+  EXPECT_TRUE(fs::remove(path(), error)) << error.message();
+  EXPECT_FALSE(fs::exists(path()));
+}
+
 // From the file to what is drawn.
 TEST_F(PhantomAlembic, PlaysInAScene) {
   {

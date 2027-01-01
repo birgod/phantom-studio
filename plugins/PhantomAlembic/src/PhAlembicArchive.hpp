@@ -2,6 +2,7 @@
 
 #include "PhAlembicFrame.hpp"
 #include "PhAlembicShape.hpp"
+#include "PhAlembicStreams.hpp"
 
 #include <map>
 #include <memory>
@@ -53,6 +54,7 @@ private:
 
   std::string _filepath;
   PhAlembicFrame _frame;
+  PhAlembicStreams _streams; // what all below reads from
   Alembic::Abc::IArchive _archive;
   std::vector<Node> _nodes; // a parent before its children
   std::vector<Shape> _shapes;
