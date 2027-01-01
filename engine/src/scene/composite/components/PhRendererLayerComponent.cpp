@@ -152,7 +152,7 @@ bool PhRendererLayerComponent::hasLiveContent() const {
     return false;
   auto *tp = node->getEnabledComponent<PhTextureProvider2d>();
   auto *tex = tp ? tp->providedTexture() : nullptr;
-  return tex && tex->isLive();
+  return tex && tex->isDrawnAnew();
 }
 
 void PhRendererLayerComponent::onUpdateContent() {

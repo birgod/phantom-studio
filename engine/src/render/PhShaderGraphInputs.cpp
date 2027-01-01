@@ -93,6 +93,14 @@ bool PhShaderGraphInputs::Given::isLive() const {
   });
 }
 
+bool PhShaderGraphInputs::Given::isDrawnAnew() const {
+  if (const auto drawn = program(); drawn && drawn->usesTime)
+    return true;
+  return std::ranges::any_of(textures, [](const auto &entry) {
+    return entry.second && entry.second->isDrawnAnew();
+  });
+}
+
 void PhShaderGraphInputs::Given::updateTextures() const {
   for (const auto &[name, texture] : textures)
     if (texture)

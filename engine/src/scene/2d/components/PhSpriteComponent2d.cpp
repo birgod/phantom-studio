@@ -207,7 +207,7 @@ void PhSpriteComponent2d::draw2d(const PhDraw2dContext &context) {
 
 bool PhSpriteComponent2d::hasLiveContent() const {
   PhTextureResource *texture = _impl->texture.get();
-  return texture && texture->isLive();
+  return texture && texture->isDrawnAnew();
 }
 
 void PhSpriteComponent2d::onUpdateContent() {

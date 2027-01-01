@@ -112,16 +112,17 @@ public:
   bool postProcess(PhGpuCommandBuffer &cb);
   // Refill the colour target's mip chain from what was just written into it;
   // nothing without mipmaps. Call outside a render pass, once the frame is
-  // complete -- after any overlay drawn onto it.
+  // complete -- after any overlay drawn onto it: this is what tells of a new
+  // picture (isDrawnAnew).
   void generateMipmaps(PhGpuCommandBuffer &cb);
   PhPostProcessChain &postProcessChain();
 
   bool isSelfEnabled() const override;
   void prepareGpuResources() override;
   // Rewritten on the GPU by a camera or canvas, on their clock rather than
-  // that of the scene showing it -- and with no upload or version bump to tell
-  // the two apart, the honest answer is that it may change every frame.
+  // that of the scene showing it, so it may change every frame.
   bool isLive() const override { return true; }
+  bool isDrawnAnew() const override;
 
   // Live preview / CPU consumers: read the color target back to an RGBA8 CPU
   // image (synchronous GPU download, serialized with scene rendering). Null

@@ -9,11 +9,13 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhLensWarp.hpp"
+#include "render/PhPicturesShown.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhStereoPicture.hpp"
 #include "render/PhUvPicture.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -107,6 +109,8 @@ struct PhRenderTextureResource::Impl {
   std::unique_ptr<PhLensWarp> lensWarp;
   std::unique_ptr<PhStereoPicture> stereo;
   std::unique_ptr<PhUvPicture> uv;
+  // What is in the colour target (PhPicturesShown), 0 before the first.
+  std::atomic<uint64_t> picture = 0;
 
   Settings requestedSettings() const {
     std::lock_guard lock(settingsMutex);
@@ -281,6 +285,11 @@ void PhRenderTextureResource::generateMipmaps(PhGpuCommandBuffer &cb) {
   // not been applied yet.
   if (PhGpuTexture *color = colorTarget(); color && color->isValid())
     cb.generateMipmaps(*color);
+  _impl->picture = PhPicturesShown::nextPicture();
+}
+
+bool PhRenderTextureResource::isDrawnAnew() const {
+  return PhPicturesShown::isNew(this, _impl->picture);
 }
 
 bool PhRenderTextureResource::isSelfEnabled() const { return true; }

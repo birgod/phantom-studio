@@ -109,3 +109,16 @@ set_target_properties(PhSpriteSheetTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhSpriteSheetTest)
+
+
+add_executable(PhPicturesShownTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPicturesShownTest.cpp)
+
+target_link_libraries(PhPicturesShownTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPicturesShownTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhPicturesShownTest)

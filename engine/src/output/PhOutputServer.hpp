@@ -48,8 +48,9 @@ struct PH_API PhOutputStats {
   uint64_t repeatedFrames = 0;
   uint64_t skippedFrames = 0;
   // Frames of the canvas's own rate that nothing was handed over for while its
-  // scene played: what is missing from the motion, whoever was late. A scene
-  // that stands still owes none.
+  // scene played, or of the rate of the scene it shows while only that did:
+  // what is missing from the motion, whoever was late. A scene that stands
+  // still owes none.
   uint64_t droppedFrames = 0;
   // Time between consecutive output frames handed over: its spread is the
   // jitter the audience sees as uneven motion.

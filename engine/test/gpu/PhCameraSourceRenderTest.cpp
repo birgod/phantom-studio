@@ -828,3 +828,92 @@ TEST_F(PhCameraSourceRender, ALayerShowsA2dCamera) {
       << "the canvas shows the picture upside down";
   EXPECT_LT(canvas.getPixel(kLayerWidth / 2, kLayerHeight * 3 / 4).r, 0.1f);
 }
+
+// Nothing in either scene moves, so neither is drawn: the canvas goes by the
+// pictures the camera's scene draws, not by there being a camera.
+TEST_F(PhCameraSourceRender, ACanvasShowingAStillSceneStandsStill) {
+  auto shown = std::make_shared<PhRenderTextureResource>();
+  shown->setSize(kLayerWidth, kLayerHeight);
+  _keepAlive.push_back(shown);
+  _canvas->setTargetTexture(shown);
+  point(_layer);
+  auto studio = _scenes->findRuntimeForSceneId(studioId());
+  auto show = _scenes->findRuntimeForSceneId(_scenes->getSceneId(kShowPath));
+  const auto step = [&](int count) {
+    for (int i = 0; i < count; ++i) {
+      studio->update();
+      show->update();
+    }
+  };
+  const auto drawnAt = [&] {
+    std::lock_guard lock(PhGpuServer::renderMutex());
+    const PhGpuTexture *color = shown->colorTarget();
+    return color ? color->contentStamp().timeNs : 0;
+  };
+  step(8);
+  if (!pictureOf(_layer))
+    GTEST_SKIP() << "offscreen render unavailable";
+  const int64_t settled = drawnAt();
+  ASSERT_NE(settled, 0);
+  const int row = kLayerHeight / 4;
+  ASSERT_GT(shown->acquireImage()->getPixel(kLayerWidth / 2, row).r, 0.5f);
+  step(5);
+  EXPECT_EQ(drawnAt(), settled) << "drawn again though nothing moved";
+
+  // In the very step the camera's scene is drawn again.
+  editStudio([&] { _camera->node()->transform().setPosition({50, 0, 0}); });
+  step(1);
+  const int64_t moved = drawnAt();
+  EXPECT_NE(moved, settled);
+  EXPECT_LT(shown->acquireImage()->getPixel(kLayerWidth / 2, row).r, 0.1f);
+  step(8);
+  const int64_t rested = drawnAt();
+  step(5);
+  EXPECT_EQ(drawnAt(), rested);
+
+  editStudio([&] { _camera->node()->transform().setPosition({0, 0, 0}); });
+  step(8);
+  ASSERT_GT(shown->acquireImage()->getPixel(kLayerWidth / 2, row).r, 0.5f);
+  // And with the scene gone there is nothing to show.
+  _scenes->unregisterScene(kStudioPath);
+  studio.reset();
+  for (int i = 0; i < 4; ++i)
+    show->update();
+  EXPECT_LT(shown->acquireImage()->getPixel(kLayerWidth / 2, row).r, 0.1f);
+}
+
+// A screen in the scene its picture is of, as one on a stage is: drawn until
+// the picture on it is right, and no longer.
+TEST_F(PhCameraSourceRender, ASceneShowingItsOwnPicturesComesToRest) {
+  auto texture = std::make_shared<PhRenderTextureResource>();
+  texture->setSize(kCameraSide, kCameraSide);
+  auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  material->setBaseColorMap(texture);
+  auto ball = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeSphereGeometry(1.0f, 24, 16));
+  _keepAlive.insert(_keepAlive.end(), {texture, material, ball});
+  editStudio([&] {
+    auto *node =
+        _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Screen"));
+    node->transform().setPosition({0.0f, -1.5f, -6.0f});
+    auto mesh = std::make_shared<PhMeshComponent3d>();
+    mesh->setMesh(PhRef<PhMesh3dResource>(ball));
+    node->addComponent(std::move(mesh));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, material);
+    node->addComponent(std::move(renderer));
+    _camera->setTargetTexture(texture);
+  });
+  auto feed = PhCameraFeed::acquire(studioId(), _camera->id(), kCameraSide,
+                                    kCameraSide);
+  auto studio = _scenes->findRuntimeForSceneId(studioId());
+  for (int i = 0; i < 10; ++i)
+    studio->update();
+  if (!feed->hasFrame())
+    GTEST_SKIP() << "offscreen render unavailable";
+  const uint64_t settled = feed->frameCount();
+  EXPECT_GT(settled, 1u) << "the screen has a picture one step after";
+  for (int i = 0; i < 5; ++i)
+    studio->update();
+  EXPECT_EQ(feed->frameCount(), settled);
+}

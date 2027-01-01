@@ -199,7 +199,7 @@ bool PhLitMaterial3dResource::hasLiveTexture() const {
   const auto p = _impl->drawn.get();
   for (const auto *map :
        {&p->baseColorMap, &p->normalMap, &p->emissionColorMap})
-    if (*map && (*map)->isLive())
+    if (*map && (*map)->isDrawnAnew())
       return true;
   return false;
 }

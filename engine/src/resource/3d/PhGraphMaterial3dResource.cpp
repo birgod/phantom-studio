@@ -460,7 +460,7 @@ void PhGraphMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {
 }
 
 bool PhGraphMaterial3dResource::hasLiveTexture() const {
-  return _impl->inputs.given()->isLive();
+  return _impl->inputs.given()->isDrawnAnew();
 }
 
 void PhGraphMaterial3dResource::updateTextures() {

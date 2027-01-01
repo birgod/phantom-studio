@@ -89,7 +89,7 @@ void PhUnlitMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {
 
 bool PhUnlitMaterial3dResource::hasLiveTexture() const {
   const auto p = _impl->drawn.get();
-  return p->baseColorMap && p->baseColorMap->isLive();
+  return p->baseColorMap && p->baseColorMap->isDrawnAnew();
 }
 
 void PhUnlitMaterial3dResource::updateTextures() {

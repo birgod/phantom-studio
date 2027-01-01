@@ -1162,7 +1162,7 @@ void PhPbrMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {
 bool PhPbrMaterial3dResource::hasLiveTexture() const {
   const auto p = _impl->drawn.get();
   for (const auto *map : p->maps())
-    if (*map && (*map)->isLive())
+    if (*map && (*map)->isDrawnAnew())
       return true;
   return false;
 }

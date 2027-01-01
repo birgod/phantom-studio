@@ -138,7 +138,7 @@ bool PhLayerShaderComponent::hasLiveContent() const {
   _impl->found = given->program();
   _impl->foundTables = given->tables;
   return _impl->found != _impl->shown ||
-         _impl->foundTables != _impl->shownTables || given->isLive();
+         _impl->foundTables != _impl->shownTables || given->isDrawnAnew();
 }
 
 void PhLayerShaderComponent::onUpdateContent() {

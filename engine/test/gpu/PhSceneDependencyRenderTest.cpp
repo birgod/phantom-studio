@@ -571,8 +571,26 @@ TEST_F(PhSceneDependencyRender, AnOutputCountsItsFramesBackToTheCamera) {
   EXPECT_EQ(stats.front().repeatedFrames, 0u);
   EXPECT_EQ(stats.front().skippedFrames, 0u);
 
-  // The show stepping twice with nothing new from the studio shows the same
-  // camera frame twice -- the stutter the statistics are there to catch.
+  // The show stands still, so it has nothing to draw while the studio is late:
+  // what is missing then is counted all the same.
+  const uint64_t missing = stats.front().droppedFrames;
+  show()->update();
+  outputs->present();
+  EXPECT_EQ(outputs->outputStats().front().framesShown,
+            static_cast<uint64_t>(kFrames));
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  studio()->update();
+  show()->update();
+  outputs->present();
+  EXPECT_GE(outputs->outputStats().front().droppedFrames, missing + 5u);
+  outputs->resetOutputStats();
+  ASSERT_TRUE(_scenes->startScene(showId()));
+  studio()->update();
+  show()->update();
+  outputs->present();
+
+  // Playing and stepped twice with nothing new from the studio it shows the
+  // same camera frame twice -- the stutter the statistics are there to catch.
   show()->update();
   outputs->present();
   EXPECT_EQ(outputs->outputStats().front().repeatedFrames, 1u);

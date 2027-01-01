@@ -63,6 +63,10 @@ public:
   // scene owning it must keep redrawing even while stopped. Static textures
   // return false.
   virtual bool isLive() const { return false; }
+  // Whether a scene that samples it is to be drawn again for it, asked as the
+  // scene looks for what is live (PhPicturesShown). A live texture that can
+  // tell its pictures apart says so only of a new one.
+  virtual bool isDrawnAnew() const { return isLive(); }
 
   // Whether the colour is scaled by the alpha already. A picture's is not; a
   // canvas's is, being what its layers were blended into. Whoever draws it has

@@ -29,6 +29,7 @@
 #include "physics/PhPhysicsProvider.hpp"
 #include "physics/PhPhysicsWorld.hpp"
 #include "render/PhPictureSample.hpp"
+#include "render/PhPicturesShown.hpp"
 #include "resource/PhResource.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/PhScene2d.hpp"
@@ -404,6 +405,7 @@ struct PhSceneRuntime::Impl {
   std::atomic<bool> ranSinceStep{false};
   // PhResource::rebuildCount and PhFontSystem::revision, at the last step.
   uint64_t rebuildsSeen = 0;
+  PhPicturesShown picturesShown;
   std::atomic<bool> stepsOnRequest{false};
   std::atomic<uint64_t> stepRequests{0};
   std::unordered_map<uint64_t, PhPropertyEditSession> propertyEditSessions;
@@ -1453,6 +1455,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // by definition -- which is the only thread allowed to ask the scene.
   RunningCommandHost commandHost(_impl->commandHost, _impl->commandDispatch);
   const Stepping stepping(this);
+  const PhPicturesShown::Step drawing(_impl->picturesShown);
   const PhAudioStem::Joining sound(_impl->player->sound());
   // When this step began: what the room left for its views is counted from.
   const int64_t stepStartNs = PhHostClock::now();
@@ -1520,14 +1523,20 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // have changed it this step (tasks/events, or a resource that was reloaded or
   // edited, or a font installed: which scenes show it is not known here).
   // Each picture of a frame is drawn, though nothing has moved since the last.
-  const bool continuousRendering = running || _impl->scene->hasLiveContent() ||
-                                   PhPictureSample::current().has_value();
+  const auto isLive = [&] {
+    const PhPicturesShown::Look look(_impl->picturesShown);
+    return _impl->scene->hasLiveContent();
+  };
+  const bool continuousRendering =
+      running || isLive() || PhPictureSample::current().has_value();
   const uint64_t rebuilds =
       PhResource::rebuildCount() + PhFontSystem::revision();
   const bool resourcesRebuilt =
       std::exchange(_impl->rebuildsSeen, rebuilds) != rebuilds;
   bool sceneMaybeDirty =
       continuousRendering || tasksRan || eventsRan || resourcesRebuilt;
+  if (running || tasksRan || eventsRan || resourcesRebuilt)
+    _impl->picturesShown.moved();
   if (!driven)
     _impl->show.look(*_impl->scene);
   if (!running) {
@@ -1608,6 +1617,9 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     waitForSources();
     _impl->stepWaitedNs += PhHostClock::now() - waitStartNs;
   }
+  // What they have drawn only now is shown in this step, not in the next.
+  if (!sceneMaybeDirty && _impl->picturesShown.isWatching() && isLive())
+    sceneMaybeDirty = true;
 
   // ⚠️ No further ahead of the GPU than two steps. Nothing else holds a step
   // back from it: every submission below goes without waiting, and the step

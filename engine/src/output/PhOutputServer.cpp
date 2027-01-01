@@ -249,6 +249,18 @@ std::shared_ptr<PhSceneRuntime> runtimeFor(const std::string &sceneId) {
       .findRuntimeForSceneId(sceneId);
 }
 
+// A canvas that stands still goes by the scene its picture began in: it is
+// drawn again for that one's pictures alone, and for none when that is late.
+int64_t playingFrameNs(const PhSceneRuntime &runtime, const PhFrameRatio &ratio,
+                       const PhFrameStamp &stamp) {
+  if (const int64_t own = playingFrameNs(runtime, ratio))
+    return own;
+  if (stamp.originSceneId.empty() || stamp.originSceneId == stamp.sceneId)
+    return 0;
+  const auto origin = runtimeFor(stamp.originSceneId);
+  return origin ? playingFrameNs(*origin, origin->targetFrameRatio()) : 0;
+}
+
 // What this machine says about an output device: which screen or card fills
 // its role, and how it sits here. Unbound is a legitimate answer, not a missing
 // entry -- primary display, windowed.
@@ -1046,7 +1058,8 @@ bool PhOutputServer::presentTargets(bool workerThread) {
       if (frame->frameIndex != o.lastFrameIndex) {
         changed = true;
         advances.push_back({o.id, o.lastFrameIndex, frame->frameIndex,
-                            frame->stamp, playingFrameNs(*runtime, candidate)});
+                            frame->stamp,
+                            playingFrameNs(*runtime, candidate, frame->stamp)});
         o.lastFrameIndex = frame->frameIndex;
       }
       PhOutputFeed layer;

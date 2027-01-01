@@ -55,6 +55,8 @@ public:
     // What it draws changes though nothing is set: it reads the clock, or a
     // texture that does.
     bool isLive() const;
+    // The same of a scene that samples them (PhTextureResource::isDrawnAnew).
+    bool isDrawnAnew() const;
     void updateTextures() const;
   };
   std::shared_ptr<const Given> given() const;

@@ -348,7 +348,7 @@ bool PhShaderMaterial3dResource::hasLiveTexture() const {
   // Held: the temporary of a range-for initializer is not kept alive.
   const auto p = _impl->drawn.get();
   for (const auto &[name, texture] : p->textures)
-    if (texture && texture->isLive())
+    if (texture && texture->isDrawnAnew())
       return true;
   return false;
 }

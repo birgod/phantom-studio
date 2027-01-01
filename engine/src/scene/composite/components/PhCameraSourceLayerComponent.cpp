@@ -102,6 +102,8 @@ struct PhCameraSourceLayerComponent::Impl {
   // in between.
   std::shared_ptr<PhCameraFeed> feed;
   std::shared_ptr<PhCameraFeed> pending;
+  // The last step put another feed in its place, or none.
+  bool feedChanged = false;
 };
 
 PhCameraSourceLayerComponent::PhCameraSourceLayerComponent()
@@ -216,16 +218,19 @@ PhRectf PhCameraSourceLayerComponent::contentRect() const {
 }
 
 bool PhCameraSourceLayerComponent::hasLiveContent() const {
-  return !_impl->sourceCamera.empty();
+  return _impl->feedChanged ||
+         (_impl->feed && _impl->feed->texture().isDrawnAnew());
 }
 
 void PhCameraSourceLayerComponent::onUpdateContent() {
+  _impl->feedChanged = false;
   // Asked every step: the scene may close, or open only now. The id is the
   // camera's or the node it is on -- a node dragged from an outliner.
   const auto camera = PhCameraFeed::findCamera(_impl->sourceCamera);
   const std::string sceneId = camera ? camera->sceneId : std::string{};
   const std::string cameraId = camera ? camera->cameraId : std::string{};
   if (sceneId.empty() || cameraId.empty()) {
+    _impl->feedChanged = _impl->feed != nullptr;
     _impl->feed.reset();
     _impl->pending.reset();
     return;
@@ -248,6 +253,7 @@ void PhCameraSourceLayerComponent::onUpdateContent() {
   if (_impl->pending && (_impl->pending->hasFrame() || !_impl->feed)) {
     _impl->feed = std::move(_impl->pending);
     _impl->pending.reset();
+    _impl->feedChanged = true;
   }
 }
 
