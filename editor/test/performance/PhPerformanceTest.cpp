@@ -435,8 +435,8 @@ TEST_F(PhPerformancePanelTest, ItTellsOfSlowMotion) {
   EXPECT_GE(model.summary().value("solve").toDouble(), 45.0);
   EXPECT_EQ(model.summary().value("solveLevel").toInt(), 2);
   EXPECT_LT(model.summary().value("level").toInt(), 2) << "the steps are short";
-  EXPECT_TRUE(said->property("text").toString().endsWith("scene at " + speed +
-                                                         " speed"));
+  EXPECT_TRUE(said->property("text").toString().startsWith("physics "));
+  EXPECT_TRUE(said->property("text").toString().endsWith(speed + " speed"));
   EXPECT_EQ(of(model.parts(), model.parts().size() - 1, "name").toString(),
             "Solving the physics");
   for (const int width : {1280, 940, 520, 460, 300}) {

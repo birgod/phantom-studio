@@ -87,7 +87,9 @@ Rectangle {
             }
             Label {
                 objectName: "step"
-                visible: root.hasSteps
+                // Where there is little room, that it is fine gives way to what is not.
+                visible: root.hasSteps && (root.columns > 1 || !root.summary.speed
+                                           || root.summary.level === 2)
                 font.pixelSize: theme.font.size.medium
                 font.bold: true
                 color: root.levelColor(root.summary.level ?? 0)
@@ -131,7 +133,7 @@ Rectangle {
                                                    : theme.color.textMuted
                 text: speed === "" ? qsTr("physics %1 ms").arg(solve)
                     : root.wide && solve !== ""
-                      ? qsTr("physics %1 ms · scene at %2 speed").arg(solve).arg(speed)
+                      ? qsTr("physics %1 ms · %2 speed").arg(solve).arg(speed)
                       : qsTr("%1 speed").arg(speed)
                 HoverHandler { id: physicsHover }
                 PhToolTip {
