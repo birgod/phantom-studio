@@ -1089,14 +1089,27 @@ void PhCopyBodiesComponent3d::apply(
 
 void PhCopyBodiesComponent3d::end(std::string_view bodyId) {
   Impl &d = *_impl;
-  const auto found = std::ranges::find(d.bodies, bodyId, &Body::id);
-  if (bodyId.empty() || found == d.bodies.end())
+  if (bodyId.empty())
     return;
-  const uint32_t copied = found->copied;
-  *found = {};
-  found->copied = copied;
-  found->hasEnded = true;
-  --d.count;
+  // All that hang together are one body, and end together.
+  const std::string ended(bodyId);
+  bool isAny = false;
+  for (size_t i = 0; i < d.bodies.size(); ++i) {
+    Body &body = d.bodies[i];
+    if (body.id != ended)
+      continue;
+    if (d.isGlued)
+      d.bonds.cutOff(static_cast<uint32_t>(i));
+    const uint32_t copied = body.copied;
+    body = {};
+    body.copied = copied;
+    body.hasEnded = true;
+    --d.count;
+    isAny = true;
+  }
+  if (!isAny)
+    return;
+  std::erase_if(d.lumps, [&](const Lump &lump) { return lump.id == ended; });
   d.isSimulated = true;
   d.areAsTold = false;
   d.drawn.reset();

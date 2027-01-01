@@ -572,6 +572,41 @@ TEST(PhCopyBodies, GluedOnesAreOneBodyUntilTheyBreak) {
   EXPECT_EQ(stage.step().bodies.size(), 1u);
 }
 
+TEST(PhCopyBodies, GluedOnesEndTogether) {
+  Stage stage;
+  stage.copies->change(&S::lineEnd, PhVector3f(2.0f, 0.0f, 0.0f), "lineEnd");
+  stage.addRigid(Motion::Dynamic);
+  stage.bodies->setStrength(10.0f);
+  stage.scene->start();
+  const auto whole = stage.step();
+  ASSERT_EQ(whole.bodies.size(), 1u);
+  stage.bodies->end(whole.bodies[0].bodyId);
+  EXPECT_EQ(stage.bodies->bodyCount(), 0);
+  EXPECT_EQ(stage.bodies->lumpCount(), 0);
+  stage.answer(whole, {0.0f, -1.0f, 0.0f});
+  const auto after = stage.step();
+  EXPECT_TRUE(after.bodies.empty());
+  EXPECT_TRUE(after.colliders.empty());
+  const auto drawn = stage.bodies->drawn();
+  ASSERT_TRUE(drawn);
+  for (const PhMeshCopy &copy : *drawn)
+    for (const float part : copy.rows)
+      EXPECT_EQ(part, 0.0f);
+
+  // Of those that came apart, only the one.
+  stage.bodies->reset();
+  ASSERT_EQ(stage.step().bodies.size(), 1u);
+  stage.bodies->shatter();
+  const auto apart = stage.step();
+  ASSERT_EQ(apart.bodies.size(), 3u);
+  stage.bodies->end(apart.bodies[1].bodyId);
+  const auto left = stage.step();
+  ASSERT_EQ(left.bodies.size(), 2u);
+  EXPECT_EQ(left.colliders.size(), 2u);
+  EXPECT_EQ(left.bodies[0].bodyId, apart.bodies[0].bodyId);
+  EXPECT_EQ(left.bodies[1].bodyId, apart.bodies[2].bodyId);
+}
+
 // Held at the bottom, what is in one piece with that stands still.
 TEST(PhCopyBodies, GluedOnesAreHeldUntilTheyShatter) {
   Stage stage;
