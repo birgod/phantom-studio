@@ -34,6 +34,7 @@ public:
   bool isDragging() const override;
   bool hasSelection() const override;
   PhCursorShape desiredCursor() const override;
+  size_t highlighted() const override;
   void nudgeSelection(float worldDx, float worldDy) override;
   // Removes the selected outline points, keeping at least a triangle,
   // or the two ends of an open outline.

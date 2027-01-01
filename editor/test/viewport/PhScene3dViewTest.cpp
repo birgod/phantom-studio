@@ -6,20 +6,17 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
-#include <scene/PhSceneObjectDirectory.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <settings/PhSettingsServer.hpp>
+#include "PhHoverProbe.hpp"
 
 #include <QCoreApplication>
 #include <QCursor>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QGuiApplication>
-#include <QHoverEvent>
 #include <QVariantMap>
-#include <algorithm>
 #include <chrono>
-#include <future>
 #include <memory>
 #include <thread>
 
@@ -165,44 +162,12 @@ TEST_P(PhScene3dViewTest, APointerThatOnlyPassesOverDoesNotDrawTheSceneAgain) {
   view.setSelectionModel(&selection);
   selection.selectObjectId(PhSelectionModel::Kind::Node, id, scene->id());
 
-  // To the scene, back to the view, and the same for what the view then asks.
-  const auto settle = [&] {
-    for (int i = 0; i < 4; ++i) {
-      std::promise<void> there;
-      runtime->postLook([&there](PhScene &) {
-        there.set_value();
-        return false;
-      });
-      if (!runtime->isThreaded())
-        runtime->update();
-      there.get_future().wait();
-      QCoreApplication::processEvents();
-    }
-  };
-  // A name given behind the scene's back is published with the next step that
-  // takes the scene to have changed, which is one that draws it.
-  const auto isDrawnFor = [&](const QPointF &at) {
-    const std::string name = "At " + std::to_string(at.x());
-    runtime->postLook([&](PhScene &) {
-      node->setName(name);
-      return false;
-    });
-    settle();
-    QHoverEvent move(QEvent::HoverMove, at, at, at);
-    QCoreApplication::sendEvent(&view, &move);
-    settle();
-    const auto directory = runtime->latestObjectDirectory();
-    return std::ranges::any_of(directory->objects, [&](const auto &object) {
-      return object.name == name;
-    });
-  };
-  settle();
-
+  PhHoverProbe probe(*runtime, view, *node);
   int drawn = 0;
   int lit = 0;
   Qt::CursorShape cursor = view.cursor().shape();
   for (int x = 4; x < 400; x += 6) {
-    const bool isDrawn = isDrawnFor({static_cast<double>(x), 150.0});
+    const bool isDrawn = probe.isDrawnFor({static_cast<double>(x), 150.0});
     drawn += isDrawn ? 1 : 0;
     const Qt::CursorShape now = view.cursor().shape();
     lit += now != Qt::ArrowCursor ? 1 : 0;

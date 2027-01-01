@@ -117,7 +117,7 @@ protected:
   void onViewportResized(uint32_t w, uint32_t h) override;
   void onHoverLeft() override;
   void onHoverMoved(float x, float y) override;
-  std::function<int()> pointerFeedback() const override;
+  std::function<size_t()> pointerFeedback() const override;
   void onAfterMousePress(const PhMouseButtonEvent &event,
                          bool consumed) override;
   void onAfterMouseMove() override;

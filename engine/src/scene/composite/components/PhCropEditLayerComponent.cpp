@@ -342,6 +342,10 @@ std::vector<PhVector2f> PhCropEditLayerComponent::controlPoints() const {
           {1.0f, 0.0f}, {0.5f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.5f}};
 }
 
+size_t PhCropEditLayerComponent::highlighted() const {
+  return static_cast<size_t>(_impl->hotHandle + 1);
+}
+
 PhCursorShape PhCropEditLayerComponent::desiredCursor() const {
   const int handle =
       _impl->drag == Impl::Drag::Edges ? _impl->dragHandle : _impl->hotHandle;

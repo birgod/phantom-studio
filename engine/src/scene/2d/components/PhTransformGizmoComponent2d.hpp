@@ -59,6 +59,8 @@ public:
   // The handle under view pixel (x, y), the bodies left out.
   PhTransformGizmo2dHandle handleAt(float x, float y) const;
   PhCursorShape desiredCursor() const;
+  // The one drawn lit up: held, or under the pointer.
+  PhTransformGizmo2dHandle highlightedHandle() const;
 
   void drawGizmo(const PhGizmo2dContext &context) override;
   bool onEvent(const PhEvent &event) override;

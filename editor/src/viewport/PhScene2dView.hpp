@@ -59,6 +59,7 @@ protected:
                          bool consumed) override;
   void onAfterMouseMove() override;
   void onHoverMoved(float x, float y) override;
+  std::function<size_t()> pointerFeedback() const override;
   void onAfterMouseRelease(const PhMouseButtonEvent &event) override;
   void onMarqueeFinished(const QRectF &rect, uint32_t modifiers) override;
   void onAfterWheelScroll() override;

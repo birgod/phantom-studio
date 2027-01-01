@@ -992,9 +992,9 @@ void PhScene3dView::onHoverMoved(float /*x*/, float /*y*/) {
   });
 }
 
-std::function<int()> PhScene3dView::pointerFeedback() const {
+std::function<size_t()> PhScene3dView::pointerFeedback() const {
   return [gizmo = _gizmoComponent] {
-    return gizmo ? gizmo->highlightedHandle() : -1;
+    return gizmo ? static_cast<size_t>(gizmo->highlightedHandle() + 1) : 0;
   };
 }
 

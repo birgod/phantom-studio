@@ -78,6 +78,10 @@ std::vector<PhVector2f> PhWarpEditLayerComponent::controlPoints() const {
   return warp ? warp->warp().controlPoints() : std::vector<PhVector2f>{};
 }
 
+size_t PhWarpEditLayerComponent::highlighted() const {
+  return static_cast<size_t>(_impl->hotIndex + 1);
+}
+
 PhCursorShape PhWarpEditLayerComponent::desiredCursor() const {
   return (_impl->hotIndex >= 0 || _impl->dragging) ? PhCursorShape::Move
                                                    : PhCursorShape::Default;

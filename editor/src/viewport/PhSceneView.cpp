@@ -153,13 +153,20 @@ void PhSceneView::postSceneTask(std::function<void(PhScene &)> task) {
 }
 
 void PhSceneView::askScene(std::function<void(PhScene &)> question) {
-  if (!_runtime || _sceneId.empty() || !question)
+  if (question)
+    postSceneLook([question = std::move(question)](PhScene &scene) {
+      question(scene);
+      return false;
+    });
+}
+
+void PhSceneView::postSceneLook(std::function<bool(PhScene &)> look) {
+  if (!_runtime || _sceneId.empty() || !look)
     return;
-  _runtime->postLook([question = sceneIdGuardedTask(
-                          _sceneId, std::move(question))](PhScene &scene) {
-    question(scene);
-    return false;
-  });
+  _runtime->postLook(
+      [sceneId = _sceneId, look = std::move(look)](PhScene &scene) {
+        return scene.id() == sceneId && look(scene);
+      });
 }
 
 bool PhSceneView::runSceneTask(std::function<void(PhScene &)> task) {
@@ -256,7 +263,7 @@ void PhSceneView::postViewportEvent(PhEvent event,
     return;
   }
 
-  std::function<int()> feedback;
+  std::function<size_t()> feedback;
   if (std::holds_alternative<PhMouseMoveEvent>(event))
     feedback = pointerFeedback();
   PhEventEnvelope envelope{
@@ -278,7 +285,7 @@ void PhSceneView::postViewportEvent(PhEvent event,
         bool consumed = false;
         bool isChanged = false;
         if (scene.id() == sceneId) {
-          const int before = feedback ? feedback() : 0;
+          const size_t before = feedback ? feedback() : 0;
           consumed = scene.dispatchEvent(envelope);
           isChanged = !feedback || consumed || feedback() != before;
         }

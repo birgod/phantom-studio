@@ -6,6 +6,7 @@
 #include "reflection/PhApi.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 
+#include <cstddef>
 #include <vector>
 
 // Base for the editor overlays that edit a sibling component's shape by
@@ -30,6 +31,9 @@ public:
   virtual bool isDragging() const = 0;
   virtual bool hasSelection() const = 0;
   virtual PhCursorShape desiredCursor() const = 0;
+  // What is drawn lit up under the pointer, as a number of its own; 0 for
+  // nothing. A view draws the scene again when a move changes it.
+  virtual size_t highlighted() const = 0;
 
   // Moves the selected points by a world-space delta (arrow keys), committing
   // consecutive nudges as one undo step.

@@ -8,6 +8,9 @@
 #include "theme/PhTheme.hpp"
 #include "viewport/PhScene2dView.hpp"
 #include "viewport/PhScene3dView.hpp"
+#include <scene/2d/PhNode2d.hpp>
+#include <scene/2d/PhScene2d.hpp>
+#include <scene/2d/components/PhTransformGizmoComponent2d.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
@@ -20,6 +23,7 @@
 #include <scene/composite/components/PhTextLayerComponent.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
 #include <settings/PhSettingsServer.hpp>
+#include "PhHoverProbe.hpp"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -905,6 +909,153 @@ TEST(PhSceneCompositeViewGradientTest, AColourIsAskedForAndTakenAway) {
     EXPECT_EQ(shape->fillGradient().stops().size(), 2u);
     EXPECT_NE(scene->findObjectById(node->id()), nullptr);
   });
+  selection.clear();
+  runtime->flush();
+  view.clearScene();
+}
+
+// A pointer over a canvas that stands still: drawn again when what is outlined
+// changes, and not on the way.
+TEST(PhSceneCompositeViewHoverTest, OnlyAnotherLayerUnderThePointerIsDrawn) {
+  auto scene = std::make_shared<PhSceneComposite>();
+  auto *layer = scene->rootLayer()->createChild("Layer");
+  layer->setSize({200.0f, 100.0f});
+  auto runtime = std::make_shared<PhSceneRuntime>(scene);
+  PhSceneCompositeView view;
+  view.setSize({400.0, 300.0});
+  view.setSceneId(scene->id());
+  view.setRuntime(runtime);
+  runtime->runTaskSync([&](PhScene &) {
+    scene->setViewportSize(400, 300);
+    scene->setViewZoom(1.0f);
+    scene->setViewOffset(0.0f, 0.0f);
+  });
+  PhHoverProbe probe(*runtime, view, *layer);
+
+  EXPECT_FALSE(probe.isDrawnFor({20.0, 150.0}));
+  EXPECT_FALSE(probe.isDrawnFor({60.0, 150.0}));
+  EXPECT_TRUE(probe.isDrawnFor({150.0, 150.0})) << "onto it";
+  EXPECT_EQ(scene->hoverLayer(), layer);
+  EXPECT_FALSE(probe.isDrawnFor({200.0, 150.0})) << "along it";
+  EXPECT_FALSE(probe.isDrawnFor({250.0, 160.0}));
+  EXPECT_TRUE(probe.isDrawnFor({350.0, 150.0})) << "off it";
+  EXPECT_EQ(scene->hoverLayer(), nullptr);
+
+  // What the pen would draw goes along with the pointer.
+  view.setToolMode(PhSceneCompositeView::Pen);
+  probe.settle();
+  EXPECT_TRUE(probe.isDrawnFor({200.0, 150.0}));
+  EXPECT_TRUE(probe.isDrawnFor({210.0, 150.0}));
+
+  runtime->flush();
+  view.clearScene();
+}
+
+// The same for the tools with something to take hold of: drawn for the one
+// that lights up, and when it goes out.
+TEST(PhSceneCompositeViewHoverTest, OnlyWhatAToolLightsUpIsDrawn) {
+  struct Case {
+    const char *name;
+    PhSceneCompositeView::ToolMode mode;
+    std::vector<std::shared_ptr<PhLayerComponent>> components;
+  };
+  auto path = std::make_shared<PhShapeLayerComponent>();
+  path->setKind(PhShapeLayerComponent::Kind::Path);
+  path->setVectorShape(PhVectorShape2d());
+  auto filled = std::make_shared<PhShapeLayerComponent>();
+  filled->setFill(PhShapeLayerComponent::Fill::Linear);
+  const Case cases[] = {
+      {"path", PhSceneCompositeView::Edit, {path}},
+      {"warp",
+       PhSceneCompositeView::Edit,
+       {std::make_shared<PhSpriteLayerComponent>(),
+        std::make_shared<PhWarpLayerComponent>()}},
+      {"crop",
+       PhSceneCompositeView::Crop,
+       {std::make_shared<PhSpriteLayerComponent>()}},
+      {"gradient", PhSceneCompositeView::Gradient, {filled}},
+  };
+  for (const Case &each : cases) {
+    SCOPED_TRACE(each.name);
+    auto scene = std::make_shared<PhSceneComposite>();
+    auto *layer = scene->rootLayer()->createChild("Layer");
+    layer->setSize({200.0f, 100.0f});
+    for (const auto &component : each.components)
+      layer->addComponent(component);
+    auto runtime = std::make_shared<PhSceneRuntime>(scene);
+    PhSelectionModel selection;
+    PhSceneCompositeView view;
+    view.setSize({400.0, 300.0});
+    view.setSceneId(scene->id());
+    view.setRuntime(runtime);
+    view.setSelectionModel(&selection);
+    selection.selectObjectId(PhSelectionModel::Kind::Node, layer->id(),
+                             scene->id());
+    PhShapeEditLayerComponent *tool = nullptr;
+    EXPECT_TRUE(waitUntil([&] {
+      runtime->runTaskSync([](PhScene &) {});
+      if (view.toolMode() != each.mode)
+        view.setToolMode(each.mode);
+      runtime->runTaskSync([&](PhScene &) {
+        tool = layer->getComponent<PhShapeEditLayerComponent>();
+      });
+      return tool != nullptr;
+    }));
+    runtime->runTaskSync([&](PhScene &) {
+      scene->setViewportSize(400, 300);
+      scene->setViewZoom(1.0f);
+      scene->setViewOffset(0.0f, 0.0f);
+    });
+    if (tool) {
+      PhHoverProbe probe(*runtime, view, *layer);
+      int lit = 0;
+      size_t before = tool->highlighted();
+      for (const double y : {100.0, 150.0, 180.0})
+        for (double x = 84.0; x <= 316.0; x += 8.0) {
+          const bool isDrawn = probe.isDrawnFor({x, y});
+          const size_t now = tool->highlighted();
+          EXPECT_EQ(isDrawn, now != before) << x << " " << y;
+          lit += now != 0 ? 1 : 0;
+          before = now;
+        }
+      EXPECT_GT(lit, 0) << "nothing was met";
+    }
+    selection.clear();
+    runtime->flush();
+    view.clearScene();
+  }
+}
+
+TEST(PhScene2dViewHoverTest, OnlyAHandleThatLightsUpIsDrawn) {
+  auto scene = std::make_shared<PhScene2d>();
+  auto made = std::make_unique<PhNode2d>("Thing");
+  PhNode2d *node = made.get();
+  scene->rootNode()->addChild(std::move(made));
+  auto runtime = std::make_shared<PhSceneRuntime>(scene);
+  PhSelectionModel selection;
+  PhScene2dView view;
+  view.setSize({400.0, 300.0});
+  view.setSceneId(scene->id());
+  view.setRuntime(runtime);
+  view.setSelectionModel(&selection);
+  selection.selectObjectId(PhSelectionModel::Kind::Node, node->id(),
+                           scene->id());
+  PhHoverProbe probe(*runtime, view, *node);
+  // Without a GPU, drawing leaves the scene with a view of no size.
+  probe.beforeMove = [&] { scene->setViewportSize(400, 300); };
+  const auto *gizmo = node->getComponent<PhTransformGizmoComponent2d>();
+  ASSERT_NE(gizmo, nullptr);
+  int lit = 0;
+  auto before = gizmo->highlightedHandle();
+  for (double x = 4.0; x < 400.0; x += 8.0) {
+    const bool isDrawn = probe.isDrawnFor({x, 150.0});
+    const auto now = gizmo->highlightedHandle();
+    EXPECT_EQ(isDrawn, now != before) << x;
+    lit += now != PhTransformGizmo2dHandle::None ? 1 : 0;
+    before = now;
+  }
+  EXPECT_GT(lit, 0) << "no handle was met";
+  EXPECT_LT(lit, 40);
   selection.clear();
   runtime->flush();
   view.clearScene();

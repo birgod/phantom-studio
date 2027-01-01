@@ -639,6 +639,14 @@ bool PhGradientEditLayerComponent::isDragging() const {
   return _impl->drag != Handle::None;
 }
 
+size_t PhGradientEditLayerComponent::highlighted() const {
+  const auto &[id, hit] = _impl->hot;
+  if (id.empty())
+    return 0;
+  return std::hash<std::string>{}(id) + static_cast<size_t>(hit.handle) * 1000 +
+         static_cast<size_t>(hit.stop + 1);
+}
+
 PhCursorShape PhGradientEditLayerComponent::desiredCursor() const {
   return isDragging() || _impl->hot.hit.handle != Handle::None
              ? PhCursorShape::Move

@@ -40,6 +40,7 @@ public:
   bool isDragging() const override;
   bool hasSelection() const override { return false; }
   PhCursorShape desiredCursor() const override;
+  size_t highlighted() const override;
   // The window's edges are dragged, not nudged.
   void nudgeSelection(float, float) override {}
 

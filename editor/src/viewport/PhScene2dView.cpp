@@ -103,7 +103,7 @@ void PhScene2dView::onHoverMoved(float, float) {
     return;
   const std::string sceneId = baseSceneId();
   QPointer<PhScene2dView> view(this);
-  postSceneTask([view, gizmo, sceneId](PhScene &) {
+  askScene([view, gizmo, sceneId](PhScene &) {
     const PhCursorShape cursor = gizmo->desiredCursor();
     if (view)
       QMetaObject::invokeMethod(
@@ -114,6 +114,12 @@ void PhScene2dView::onHoverMoved(float, float) {
           },
           Qt::QueuedConnection);
   });
+}
+
+std::function<size_t()> PhScene2dView::pointerFeedback() const {
+  return [gizmo = _gizmo] {
+    return gizmo ? static_cast<size_t>(gizmo->highlightedHandle()) : 0;
+  };
 }
 
 void PhScene2dView::reflectSelection(
@@ -151,7 +157,7 @@ void PhScene2dView::refreshViewState(bool notify) {
     return;
   const std::string sceneId = baseSceneId();
   QPointer<PhScene2dView> view(this);
-  postSceneTask([view, sceneId, notify](PhScene &scene) {
+  askScene([view, sceneId, notify](PhScene &scene) {
     auto *s = scene2d(scene);
     if (!s || !view)
       return;

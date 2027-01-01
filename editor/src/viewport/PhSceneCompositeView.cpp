@@ -798,10 +798,10 @@ void PhSceneCompositeView::onHoverMoved(float x, float y) {
   const std::string selectedId = _selectedObjectId;
   const std::string sceneId = baseSceneId();
   QPointer<PhSceneCompositeView> view(this);
-  postSceneTask(
+  postSceneLook(
       [view, gizmo, editor, selectedId, sceneId, x, y](PhScene &scene) {
         if (scene.sceneType() != PhScene::SceneType::SceneComposite)
-          return;
+          return false;
         auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
         PhLayer *hit = nullptr;
         const bool overlayBusy =
@@ -815,7 +815,8 @@ void PhSceneCompositeView::onHoverMoved(float x, float y) {
               static_cast<uint32_t>(PhNodeFlag::NotSelectable));
         if (hit && hit->id() == selectedId)
           hit = nullptr;
-        if (hit != sceneComposite.hoverLayer())
+        const bool isChanged = hit != sceneComposite.hoverLayer();
+        if (isChanged)
           sceneComposite.setHoverLayer(hit);
 
         const PhCursorShape cursor = gizmo    ? gizmo->desiredCursor()
@@ -832,7 +833,27 @@ void PhSceneCompositeView::onHoverMoved(float x, float y) {
                 view->setCursor(toQtCursor(cursor));
               },
               Qt::QueuedConnection);
+        return isChanged;
       });
+}
+
+std::function<size_t()> PhSceneCompositeView::pointerFeedback() const {
+  // What one of these would draw follows the pointer.
+  if (isDrawingTool())
+    return {};
+  // The gizmo changes the cursor alone.
+  std::shared_ptr<PhShapeEditLayerComponent> editor;
+  if (_toolMode == Edit)
+    editor = _editComponent;
+  else if (_toolMode == Crop)
+    editor = _cropComponent;
+  else if (_toolMode == Gradient)
+    editor = _gradientComponent;
+  return [editor]() -> size_t {
+    if (!editor)
+      return 0;
+    return editor->highlighted() * 2 + (editor->isDragging() ? 1 : 0);
+  };
 }
 
 void PhSceneCompositeView::onAfterMousePress(const PhMouseButtonEvent &event,
@@ -1188,7 +1209,7 @@ void PhSceneCompositeView::refreshViewState(bool notify) {
     return;
   const std::string sceneId = baseSceneId();
   QPointer<PhSceneCompositeView> view(this);
-  postSceneTask([view, sceneId, notify](PhScene &scene) {
+  askScene([view, sceneId, notify](PhScene &scene) {
     if (scene.sceneType() != PhScene::SceneType::SceneComposite)
       return;
     auto &sceneComposite = static_cast<PhSceneComposite &>(scene);

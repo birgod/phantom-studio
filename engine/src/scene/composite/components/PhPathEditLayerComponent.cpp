@@ -140,6 +140,17 @@ std::vector<PhVector2f> PhPathEditLayerComponent::controlPoints() const {
   auto *comp = maskComponent();
   return comp ? comp->vectorShape().points() : std::vector<PhVector2f>{};
 }
+size_t PhPathEditLayerComponent::highlighted() const {
+  // A point, or one of the two handles of a knot.
+  const auto one = [](int index, size_t which) {
+    return static_cast<size_t>(index) * 3 + which;
+  };
+  if (_impl->hotIndex >= 0)
+    return one(_impl->hotIndex, 1);
+  const auto &handle = _impl->hotHandle;
+  return handle.knot >= 0 ? one(handle.knot, handle.out ? 2 : 3) : 0;
+}
+
 PhCursorShape PhPathEditLayerComponent::desiredCursor() const {
   return (_impl->hotIndex >= 0 || _impl->hotHandle.knot >= 0 ||
           _impl->dragging || _impl->hoverInside)

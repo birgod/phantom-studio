@@ -31,6 +31,7 @@ public:
   bool isDragging() const override;
   bool hasSelection() const override;
   PhCursorShape desiredCursor() const override;
+  size_t highlighted() const override;
   void nudgeSelection(float worldDx, float worldDy) override;
 
   void renderOverlay(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) override;

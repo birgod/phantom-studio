@@ -146,7 +146,7 @@ protected:
   // taking it, as a number: a handle that lights up under it. Asked on the
   // scene's thread, before and after; while it stays the same, a scene that
   // stands still is not drawn again. None: any move may change anything.
-  virtual std::function<int()> pointerFeedback() const { return {}; }
+  virtual std::function<size_t()> pointerFeedback() const { return {}; }
   virtual void onAfterMousePress(const PhMouseButtonEvent &event,
                                  bool consumed) {}
   virtual void onAfterMouseMove() {}
@@ -222,7 +222,9 @@ protected:
   static Qt::CursorShape toQtCursor(PhCursorShape shape);
 
   void postSceneTask(std::function<void(PhScene &)> task);
-  // One that only reads: the scene is not drawn again for it.
+  // One that says whether it changed anything, and the scene is drawn again
+  // for it only then (PhSceneRuntime::postLook); and one that only reads.
+  void postSceneLook(std::function<bool(PhScene &)> look);
   void askScene(std::function<void(PhScene &)> question);
   bool runSceneTask(std::function<void(PhScene &)> task);
   // `afterPublish` runs on the GUI thread once the task's step has published

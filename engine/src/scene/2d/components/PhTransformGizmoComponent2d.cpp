@@ -269,6 +269,11 @@ PhVector2f PhTransformGizmoComponent2d::pivot() const {
 
 bool PhTransformGizmoComponent2d::isDragging() const { return _impl->dragging; }
 
+PhTransformGizmo2dHandle
+PhTransformGizmoComponent2d::highlightedHandle() const {
+  return _impl->dragging ? _impl->pressed : _impl->hover;
+}
+
 PhTransformGizmo2dHandle PhTransformGizmoComponent2d::pressedHandle() const {
   return _impl->pressed;
 }
@@ -276,7 +281,7 @@ PhTransformGizmo2dHandle PhTransformGizmoComponent2d::pressedHandle() const {
 void PhTransformGizmoComponent2d::onStop() { _impl->dragging = false; }
 
 PhCursorShape PhTransformGizmoComponent2d::desiredCursor() const {
-  const auto handle = _impl->dragging ? _impl->pressed : _impl->hover;
+  const auto handle = highlightedHandle();
   switch (handle) {
   case PhTransformGizmo2dHandle::None:
     return PhCursorShape::Default;
@@ -367,7 +372,7 @@ void PhTransformGizmoComponent2d::drawGizmo(const PhGizmo2dContext &context) {
   auto &batch = context.batch;
   const float unit = kSpanPixels * context.worldPerPixel;
   const PhVector2f o = _impl->medianOf(*owner, *s);
-  const H lit = _impl->dragging ? _impl->pressed : _impl->hover;
+  const H lit = highlightedHandle();
   auto colorOf = [&](H handle, const PhColor &base) {
     return lit == handle ? highlighted(base) : base;
   };

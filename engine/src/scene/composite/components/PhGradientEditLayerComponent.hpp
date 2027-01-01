@@ -49,6 +49,7 @@ public:
   // Whether one of the colours is chosen.
   bool hasSelection() const override;
   PhCursorShape desiredCursor() const override;
+  size_t highlighted() const override;
   // The handles are dragged, not nudged.
   void nudgeSelection(float, float) override {}
 
