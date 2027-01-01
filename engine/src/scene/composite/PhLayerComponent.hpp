@@ -53,6 +53,9 @@ public:
   // (PhGpuCommandBuffer::depthStencilFormat): then it needs no pass of its own
   // between what is made of paths. PhShapeRenderer2d does.
   virtual bool drawsBesidePaths2d() const { return false; }
+  // Whether render2d would rather have that stencil right now, which is of
+  // nothing then and has to be so afterwards. For one that draws beside paths.
+  virtual bool wantsStencil2d() { return false; }
 
   // Around all that render2d would draw now, in the places `toPixels` takes the
   // scene's to; empty where that is nothing. None: it does not say, and that is

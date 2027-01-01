@@ -24,6 +24,7 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <unordered_map>
 #include <utility>
@@ -310,6 +311,27 @@ PhVectorPath outlineOf(const PhFontFace &face, PhGlyph glyph) {
                                PhPathEdits::Operation::Union, 1e-4f);
 }
 
+// Shapes of plain colours that are all as see-through: faded as one instead,
+// so that they are not more opaque where they lie over one another.
+void fadeAsOne(PhVectorDocument::Node &group) {
+  const auto paintOf = [](auto &node) {
+    return node.fill ? &*node.fill : node.stroke ? &*node.stroke : nullptr;
+  };
+  std::optional<float> opacity;
+  for (const auto &child : group.children) {
+    const auto *paint = paintOf(child);
+    if (!paint || (child.fill && child.stroke) || !paint->stops.empty() ||
+        paint->color.a != opacity.value_or(paint->color.a))
+      return;
+    opacity = paint->color.a;
+  }
+  if (!opacity || !(*opacity < 1.0f))
+    return;
+  for (auto &child : group.children)
+    paintOf(child)->color.a = 1.0f;
+  group.opacity = *opacity;
+}
+
 // How much of the room that a line does not need is before it.
 float partBefore(PhTextAlign align) {
   return align == PhTextAlign::Left     ? 0.0f
@@ -333,6 +355,10 @@ struct Ink {
   PhColor color;
   float kept = 0.0f, keptOpacity = 0.0f;
 
+  bool operator==(const Ink &) const = default;
+  float opacity() const { // never NaN
+    return std::max(0.0f, color.a) + std::max(0.0f, keptOpacity);
+  }
   bool isSeen() const { return color.a > 0.0f || keptOpacity > 0.0f; }
   Ink faded(float by) const {
     Ink made = *this;
@@ -466,6 +492,17 @@ struct PhTextLayerComponent::Impl {
     bool isMixed = false;                // as it is drawn
     PhShape2d shape;
     const PhShapePaint *gradient = nullptr; // on that
+    // Whether its letters look differently in it, and any is see-through.
+    bool isVaried = false, isFaint = false;
+    Overlay::Overlaps overlaps() const {
+      const auto isFaded = [](const auto &stop) { return stop.color.a < 1.0f; };
+      return isVaried || isFaint ||
+                     (gradient ? std::ranges::any_of(
+                                     gradient->material.paint.stops, isFaded)
+                               : solid.color.a < 1.0f)
+                 ? Overlay::Overlaps::First
+                 : Overlay::Overlaps::FirstIfFaded;
+    }
     Lines lines;
   };
   Outline outline; // its own
@@ -1408,12 +1445,14 @@ void PhTextLayerComponent::rebuild() {
     shape.revision = ++_impl->revision;
   };
   empty(_impl->shape);
-  empty(_impl->outline.shape);
-  _impl->outline.gradient = nullptr;
-  for (Impl::Outline &line : _impl->around) {
+  const auto begin = [&](Impl::Outline &line) {
     empty(line.shape);
     line.gradient = nullptr;
-  }
+    line.isVaried = line.isFaint = false;
+  };
+  begin(_impl->outline);
+  for (Impl::Outline &line : _impl->around)
+    begin(line);
   _impl->parts.clear();
   _impl->frame.reset();
   _impl->dirty = false;
@@ -1617,10 +1656,55 @@ void PhTextLayerComponent::rebuild() {
   // a number is where it will be.
   if (!_impl->path)
     _impl->parts.push_back(PhVectorTransforms::kIdentity);
+  const auto isPlaced = [&](size_t i) {
+    return std::ranges::all_of(letters[i].places,
+                               [](float m) { return std::isfinite(m); });
+  };
+  const auto putSeen = [&](size_t i, PhShape2d &shape, const PhGlyphMesh &mesh,
+                           const Ink &with,
+                           const Impl::Outline *line = nullptr) {
+    const PhPositionedGlyph &glyph = layout.glyphs[i];
+    const auto &places = letters[i].places;
+    if (line && line->style == Style::Extrusion) {
+      put(shape, mesh, glyph, places, with, line);
+      return;
+    }
+    std::optional<PhGlyphMesh> rest;
+    for (const PhVectorTransform &window : letters[i].windows) {
+      const auto back = PhVectorTransforms::inverted(window);
+      if (!back)
+        return;
+      if (auto less = within(rest ? *rest : mesh,
+                             PhVectorTransforms::joined(places, *back)))
+        rest = std::move(less);
+    }
+    put(shape, rest ? *rest : mesh, glyph, places, with, line);
+  };
+  // Where letters that look alike lie over one another it is the same which of
+  // them is there. Of others the most opaque one is, or else the last, and so
+  // it comes first (Overlay::Overlaps::First).
+  const auto inOrder = [](Impl::Outline &line, const std::vector<Ink> &inks) {
+    std::vector<size_t> order(inks.size());
+    std::iota(order.begin(), order.end(), size_t{0});
+    const Ink *first = nullptr;
+    for (const Ink &ink : inks) {
+      if (!ink.isSeen())
+        continue;
+      first = first ? first : &ink;
+      line.isVaried = line.isVaried || ink != *first;
+      line.isFaint = line.isFaint || ink.opacity() < 1.0f;
+    }
+    if (line.isVaried)
+      std::ranges::sort(order, [&](size_t a, size_t b) {
+        return std::pair(inks[a].opacity(), a) >
+               std::pair(inks[b].opacity(), b);
+      });
+    return order;
+  };
   const float descent = font.metrics().descent;
   for (size_t i = 0; i < letters.size(); ++i) {
     const auto &places = letters[i].places;
-    if (!std::ranges::all_of(places, [](float m) { return std::isfinite(m); }))
+    if (!isPlaced(i))
       continue;
     const PhPositionedGlyph &glyph = layout.glyphs[i];
     if (!layout.isVertical) {
@@ -1641,35 +1725,20 @@ void PhTextLayerComponent::rebuild() {
                                      *back),
           places)));
     }
-    const auto putSeen = [&](PhShape2d &shape, const PhGlyphMesh &mesh,
-                             const Ink &with,
-                             const Impl::Outline *line = nullptr) {
-      if (line && line->style == Style::Extrusion) {
-        put(shape, mesh, glyph, places, with, line);
-        return;
-      }
-      std::optional<PhGlyphMesh> rest;
-      for (const PhVectorTransform &window : letters[i].windows) {
-        const auto back = PhVectorTransforms::inverted(window);
-        if (!back)
-          return;
-        if (auto less = within(rest ? *rest : mesh,
-                               PhVectorTransforms::joined(places, *back)))
-          rest = std::move(less);
-      }
-      put(shape, rest ? *rest : mesh, glyph, places, with, line);
-    };
     if (_impl->shape.layout == PhVertexLayout2d::Pos || insides[i].isSeen())
-      putSeen(_impl->shape, _impl->faceOf(glyph).glyphMesh(glyph.glyph),
+      putSeen(i, _impl->shape, _impl->faceOf(glyph).glyphMesh(glyph.glyph),
               insides[i]);
-    for (const Line &line : lines) {
-      PhShape2d &shape = line.of->shape;
-      if (shape.layout != PhVertexLayout2d::Pos && !line.inks[i].isSeen())
+  }
+  for (const Line &line : lines) {
+    PhShape2d &shape = line.of->shape;
+    for (const size_t i : inOrder(*line.of, line.inks)) {
+      if (!isPlaced(i) ||
+          (shape.layout != PhVertexLayout2d::Pos && !line.inks[i].isSeen()))
         continue;
       const auto part = line.begun.find(i);
       if (const PhGlyphMesh *mesh =
               part != line.begun.end() ? &part->second : meshOf(*line.of, i))
-        putSeen(shape, *mesh, line.inks[i], line.of);
+        putSeen(i, shape, *mesh, line.inks[i], line.of);
     }
   }
   if (!_impl->path || _impl->parts.empty())
@@ -1831,9 +1900,11 @@ PhVectorDocument PhTextLayerComponent::drawing(bool asWritten) {
   }
   std::ranges::reverse(around);
   around.push_back(std::move(lines));
-  for (Node &each : around)
+  for (Node &each : around) {
+    fadeAsOne(each);
     if (!each.children.empty())
       made.root.children.push_back(std::move(each));
+  }
   std::ranges::move(fills.children, std::back_inserter(made.root.children));
   return made;
 }
@@ -1884,7 +1955,7 @@ PhTextLayerComponent::overlays() const {
       material = &_impl->letterMaterial;
     else if (line.gradient)
       material = &line.gradient->material;
-    all.push_back({&line.shape, material, under});
+    all.push_back({&line.shape, material, under, line.overlaps()});
   };
   for (size_t i = _impl->around.size(); i-- > 0;)
     add(_impl->around[i], true);

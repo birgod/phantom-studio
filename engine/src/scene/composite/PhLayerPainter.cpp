@@ -445,6 +445,7 @@ private:
     std::vector<PhLayerComponent *> components;
     Area area;                 // where they draw
     bool isBesidePaths = true; // may be in one pass with some
+    bool wantsStencil = false; // and would rather be in one like that
   };
 
   // Which of `items` go together. What paths there are is taken down. Where
@@ -473,6 +474,8 @@ private:
         if (found.empty() || goesOn || found.back().isBesidePaths != isBeside)
           found.emplace_back().isBesidePaths = isBeside;
         found.back().components.push_back(component);
+        if (isBeside && component->wantsStencil2d())
+          found.back().wantsStencil = true;
         found.back().area = found.back().area.with(
             exactly ? pixelsOf(component->drawnWithin2d(_toPixels)) : all());
       }
@@ -598,7 +601,8 @@ private:
     for (size_t from = 0, to = 0; from < stretches.size(); from = to) {
       bool hasPaths = false, isBeside = true;
       for (; to < stretches.size(); ++to) {
-        const bool paths = hasPaths || stretches[to].paths;
+        const bool paths =
+            hasPaths || stretches[to].paths || stretches[to].wantsStencil;
         const bool beside = isBeside && stretches[to].isBesidePaths;
         if (paths && !beside)
           break;
@@ -622,11 +626,15 @@ private:
       if (stretch.paths)
         pictures.push_back(stretch.paths);
     // Where the renderer has no way to, they are drawn as anything else is.
+    PhGpuTexture *noted =
+        pictures.empty()
+            ? nullptr
+            : _tools.paths.begin(_commands, pictures, *color.texture, &on.part);
+    const bool hasPictures = noted != nullptr;
+    if (!noted && std::ranges::any_of(stretches, &Stretch::wantsStencil))
+      noted = PhVectorRenderer2d::stencilFor(*color.texture);
     const PhGpuDepthStencilTargetInfo stencil =
-        PhVectorRenderer2d::stencilTarget(
-            pictures.empty() ? nullptr
-                             : _tools.paths.begin(_commands, pictures,
-                                                  *color.texture, &on.part));
+        PhVectorRenderer2d::stencilTarget(noted);
     const bool isOpen =
         open(color, on.part, stencil.texture ? &stencil : nullptr);
     if (isOpen) {
@@ -636,7 +644,7 @@ private:
       }
       const PhMatrix4f ortho = orthoOf(on.part);
       for (const Stretch &stretch : stretches) {
-        if (stretch.paths && stencil.texture) {
+        if (stretch.paths && hasPictures) {
           _tools.paths.drawNext(_commands);
           _commands.setScissor({0, 0, on.part.width(), on.part.height()});
         } else {
@@ -650,7 +658,7 @@ private:
       _commands.endRenderPass();
       on.isBegun = true;
     }
-    if (stencil.texture)
+    if (hasPictures)
       _tools.paths.end();
     return isOpen;
   }

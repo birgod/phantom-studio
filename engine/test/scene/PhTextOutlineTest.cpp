@@ -200,6 +200,44 @@ TEST_F(PhTextOutlineTest, ItsColoursMakeNoOtherLetters) {
   EXPECT_NE(drawn()[0].shape->revision, mixed);
 }
 
+// Only what can be seen through has to be drawn once everywhere, and of letters
+// that differ the most opaque ones come first.
+TEST_F(PhTextOutlineTest, TellsWhatIsToBeDrawnOnce) {
+  using Overlaps = Text::Overlay::Overlaps;
+  auto one = around(6.0f, kRed);
+  EXPECT_EQ(drawn()[0].overlaps, Overlaps::FirstIfFaded);
+  one->setLineColor(kBlue);
+  EXPECT_EQ(drawn()[0].overlaps, Overlaps::First);
+  one->setPaint(Fill::Linear);
+  EXPECT_EQ(drawn()[0].overlaps, Overlaps::FirstIfFaded);
+  one->setLineGradient(PhGradient({{0.0f, kRed}, {1.0f, kBlue}}));
+  EXPECT_EQ(drawn()[0].overlaps, Overlaps::First);
+
+  one->setPaint(Fill::Solid);
+  one->setLineColor(kRed);
+  auto animator = animate();
+  const auto startsAt = [&] { // from its left to its right
+    const auto all = drawn();
+    const PhShape2d &shape = *all[0].shape;
+    const Covers covers = coveredBy(shape);
+    return std::pair(
+        all[0].overlaps,
+        (shape.vertices.front() * text->contentSize().x() - covers.left) /
+            (covers.right - covers.left));
+  };
+  animator->setPosition({1.0f, 0.0f});
+  const auto alike = startsAt();
+  EXPECT_EQ(alike.first, Overlaps::FirstIfFaded);
+  EXPECT_LT(alike.second, 0.5f) << "the first letter";
+  animator->setEnd(0.5f);
+  animator->setOpacity(0.5f);
+  const auto varied = startsAt();
+  EXPECT_EQ(varied.first, Overlaps::First);
+  EXPECT_GT(varied.second, 0.5f) << "the last, as it is not faded";
+  animator->setOpacity(std::numeric_limits<float>::quiet_NaN());
+  startsAt();
+}
+
 // It goes along with its letter and fades with it, and has its own colour.
 TEST_F(PhTextOutlineTest, FollowsTheLetters) {
   text->setOutlineWidth(4.0f);
@@ -432,7 +470,11 @@ TEST_F(PhTextOutlineTest, IsInTheDrawing) {
       EXPECT_EQ(node.stroke->kind == PhVectorPaint::Kind::Linear, i == 0);
     }
   }
-  EXPECT_EQ(drawing.root.children[1].children[0].stroke->color, kBlue);
+  // As see-through as one, not each letter alone.
+  const auto &blue = drawing.root.children[1];
+  EXPECT_EQ(blue.opacity, kBlue.a);
+  EXPECT_EQ(blue.children[0].stroke->color, PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  EXPECT_EQ(drawing.root.children[0].opacity, 1.0f);
 }
 
 TEST_F(PhTextOutlineTest, ANewOneCanBeSeen) {

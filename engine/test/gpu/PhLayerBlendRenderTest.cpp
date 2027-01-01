@@ -15,6 +15,7 @@
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
+#include <scene/composite/components/PhTextOutlineLayerComponent.hpp>
 #include "PhCanvasPixels.hpp"
 
 #include <algorithm>
@@ -467,6 +468,157 @@ TEST_F(PhLayerBlendRender, LettersHaveTheirOwnColours) {
   ASSERT_TRUE(draw());
   EXPECT_NEAR(mostBlue(0, 28), 0.0f, 0.02f);
   EXPECT_NEAR(mostBlue(36, 64), 1.0f, 0.02f);
+}
+
+// What can be seen through is not twice there where letters that lie close
+// together have it: a line, a shadow or an extrusion of them is as one.
+TEST_F(PhLayerBlendRender, LinesOfLettersAreOnceWhereTheyOverlap) {
+  using Outline = PhTextOutlineLayerComponent;
+  using Blend = PhRendererLayerComponent::BlendMode;
+  std::string path;
+  for (const char *candidate :
+       {"/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "C:/Windows/Fonts/arial.ttf"})
+    if (path.empty() && std::filesystem::exists(candidate))
+      path = candidate;
+  if (path.empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  OverlapFixture fixture;
+  fixture.leftNode->setOpacity(0.0f);
+  fixture.rightNode->setOpacity(0.0f);
+  auto font = std::make_shared<PhFileFontResource>();
+  font->setSourcePath(path);
+  struct Title {
+    PhLayer *node;
+    std::shared_ptr<PhTextLayerComponent> text;
+    std::shared_ptr<Outline> line;
+    std::shared_ptr<PhRendererLayerComponent> renderer;
+  };
+  const auto add = [&] {
+    Title made{
+        fixture.canvas->layer()->addChild(std::make_unique<PhLayer>("Text")),
+        std::make_shared<PhTextLayerComponent>(), std::make_shared<Outline>(),
+        std::make_shared<PhRendererLayerComponent>()};
+    made.text->setFont(
+        PhRef<PhFontResource>(std::static_pointer_cast<PhFontResource>(font)));
+    made.text->setFontSize(30);
+    made.text->setText("HH");
+    made.text->setFill(PhTextLayerComponent::Fill::None);
+    made.line->setLineWidth(16.0f);
+    made.line->setOffset({6.0f, -6.0f});
+    made.line->setLineColor(PhColor(1.0f, 0.0f, 0.0f, 0.5f));
+    made.node->addComponent(made.text);
+    made.node->addComponent(made.line);
+    made.node->addComponent(made.renderer);
+    return made;
+  };
+  const Title one = add();
+  PhImage image;
+  // The most red there is, and how many pixels have that.
+  const auto most = [&] {
+    one.text->onUpdateContent();
+    fixture.scene.beginRenderEpoch();
+    EXPECT_TRUE(fixture.readBack(image));
+    float red = 0.0f;
+    int count = 0;
+    for (int y = 0; y < kCanvasSize; ++y)
+      for (int x = 0; x < kCanvasSize; ++x)
+        red = std::max(red, image.getPixel(x, y).r);
+    for (int y = 0; y < kCanvasSize; ++y)
+      for (int x = 0; x < kCanvasSize; ++x)
+        count += image.getPixel(x, y).r > red - 0.02f;
+    return std::pair(red, count);
+  };
+  for (const auto style : {Outline::Style::Line, Outline::Style::Shadow,
+                           Outline::Style::Extrusion}) {
+    SCOPED_TRACE(static_cast<int>(style));
+    one.line->setStyle(style);
+    one.line->setLineColor(PhColor(1.0f, 0.0f, 0.0f, 0.5f));
+    const auto [red, count] = most();
+    EXPECT_NEAR(red, 0.5f, 0.02f);
+    EXPECT_GT(count, 400);
+    // And of a gradient.
+    one.line->setLineGradient(
+        PhGradient({{0.0f, PhColor(1.0f, 0.0f, 0.0f, 0.5f)},
+                    {1.0f, PhColor(1.0f, 0.5f, 0.0f, 0.5f)}}));
+    one.line->setPaint(PhShapeLayerComponent::Fill::Linear);
+    EXPECT_NEAR(most().first, 0.5f, 0.02f);
+    EXPECT_EQ(most().second, count);
+    one.line->setPaint(PhShapeLayerComponent::Fill::Solid);
+    // And where the layer is what is faded, or adds its light.
+    one.line->setLineColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+    one.node->setOpacity(0.5f);
+    EXPECT_NEAR(most().first, 0.5f, 0.02f);
+    EXPECT_EQ(most().second, count);
+    one.node->setOpacity(1.0f);
+    one.renderer->setTint(PhColor(0.4f, 1.0f, 1.0f, 1.0f));
+    one.renderer->setBlendMode(Blend::Additive);
+    EXPECT_NEAR(most().first, 0.4f, 0.02f);
+    EXPECT_EQ(most().second, count);
+    one.renderer->setTint(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    one.renderer->setBlendMode(Blend::Normal);
+
+    // Of two that are not alike the one that is there more.
+    const auto whole = most();
+    auto animator = std::make_shared<PhTextAnimatorLayerComponent>();
+    animator->setSelection(PhTextAnimatorLayerComponent::Selection::Range);
+    animator->setOpacity(0.5f);
+    one.node->addComponent(animator);
+    std::pair<float, int> last, first;
+    animator->setEnd(0.5f);
+    last = most();
+    animator->setEnd(1.0f);
+    animator->setStart(0.5f);
+    first = most();
+    EXPECT_NEAR(first.first, 1.0f, 0.02f);
+    EXPECT_NEAR(last.first, 1.0f, 0.02f);
+    EXPECT_GT(first.second + last.second, whole.second)
+        << "each has what both lie on";
+    one.node->removeComponent(animator.get());
+  }
+
+  // Another layer over it is there as well: nothing is left in the stencil.
+  one.line->setLineColor(PhColor(1.0f, 0.0f, 0.0f, 0.5f));
+  const int count = most().second;
+  const Title two = add();
+  two.line->setStyle(one.line->style());
+  two.text->onUpdateContent();
+  const auto both = most();
+  EXPECT_NEAR(both.first, 0.75f, 0.02f);
+  EXPECT_EQ(both.second, count);
+  two.node->setOpacity(0.0f);
+
+  // Shapes drawn by way of the stencil too, in the same pass: one under it,
+  // and one over it that is as see-through all over.
+  const auto addShape = [&](const PhColor &color) {
+    auto *node =
+        fixture.canvas->layer()->addChild(std::make_unique<PhLayer>("Shape"));
+    node->setSize(
+        {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
+    auto shape = std::make_shared<PhShapeLayerComponent>();
+    shape->setKind(PhShapeLayerComponent::Kind::Path);
+    shape->setVectorShape(PhVectorShape2d());
+    shape->setFillColor(color);
+    node->addComponent(shape);
+    node->addComponent(std::make_shared<PhRendererLayerComponent>());
+    shape->onUpdateContent();
+  };
+  addShape(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  const Title last = add();
+  one.node->setOpacity(0.0f);
+  last.line->setStyle(one.line->style());
+  last.text->onUpdateContent();
+  const auto over = most();
+  EXPECT_NEAR(over.first, 0.5f, 0.02f);
+  EXPECT_EQ(over.second, count);
+  addShape(PhColor(0.0f, 0.0f, 1.0f, 0.5f));
+  most();
+  for (int y = 16; y < 48; ++y)
+    for (int x = 16; x < 48; ++x)
+      ASSERT_NEAR(image.getPixel(x, y).b, 0.5f, 0.02f) << x << ", " << y;
 }
 
 // A line around a shape is drawn over its fill, and without one alone: both by

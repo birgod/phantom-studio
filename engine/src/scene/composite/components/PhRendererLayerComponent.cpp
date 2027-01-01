@@ -101,6 +101,15 @@ struct PhRendererLayerComponent::Impl {
   PhShapeDraw2d content(const PhLayer &node, const Beside &beside);
   PhShapeDraw2d overlay(const PhLayer &node,
                         const PhShapeProvider2d::Overlay &over) const;
+  // Of one with that look.
+  static bool isOnce(const PhShapeDraw2d &look,
+                     const PhShapeProvider2d::Overlay &over) {
+    using Overlaps = PhShapeProvider2d::Overlay::Overlaps;
+    return over.overlaps == Overlaps::First ||
+           (over.overlaps == Overlaps::FirstIfFaded &&
+            (look.opacity < 1.0f || look.tint.a < 1.0f ||
+             look.blend != PhBlendMode2d::Normal));
+  }
   PhShapeRenderer2d &overlayRenderer(size_t index);
   PhShapeDraw2d look(const PhLayer &node) const;
   // All of it, back to front, each with what draws it.
@@ -190,6 +199,15 @@ void PhRendererLayerComponent::upload2d(PhGpuUploads &uploads) {
     if (auto &renderer = _impl->overlayRenderer(i);
         !renderer.has(*overlays[i].shape))
       renderer.upload(uploads, _impl->overlay(*node, overlays[i]));
+}
+bool PhRendererLayerComponent::wantsStencil2d() {
+  auto *node = layer();
+  const auto *shape = node ? _impl->providers.of(*node).shape : nullptr;
+  return shape &&
+         std::ranges::any_of(shape->overlays(),
+                             [look = _impl->look(*node)](const auto &over) {
+                               return Impl::isOnce(look, over);
+                             });
 }
 bool PhRendererLayerComponent::drawPaths2d(PhVectorCanvas2d &canvas,
                                            const PhMatrix4f &toPixels) {
@@ -311,6 +329,7 @@ PhShapeDraw2d PhRendererLayerComponent::Impl::overlay(
   PhShapeDraw2d draw = look(node);
   draw.shape = over.shape;
   draw.material = over.material;
+  draw.once = isOnce(draw, over);
   PhTextureResource *texture = over.material->textureResource();
   PhGpuTexture *picture = texture ? texture->gpuTexture() : nullptr;
   PhGpuSampler *sampler = texture ? texture->gpuSampler() : nullptr;

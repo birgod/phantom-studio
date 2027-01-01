@@ -5,6 +5,7 @@
 #include "reflection/PhApi.hpp"
 #include "render/PhMaterial2d.hpp"
 
+#include <cstdint>
 #include <span>
 #include <string_view>
 
@@ -38,6 +39,15 @@ public:
     const PhShape2d *shape = nullptr;
     const PhMaterial2d *material = nullptr;
     bool under = false;
+    // What is to be seen where its triangles lie over one another: each over
+    // the one before it, or the first of them alone, so that what is
+    // see-through is not twice there.
+    enum class Overlaps : uint8_t {
+      All,
+      FirstIfFaded, // where the layer is see-through or blends
+      First,
+    };
+    Overlaps overlaps = Overlaps::All;
   };
   virtual std::span<const Overlay> overlays() const { return {}; }
 

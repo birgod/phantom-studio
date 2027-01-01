@@ -333,6 +333,20 @@ TEST_F(PhShapeLayersRender, Texts) {
         layer.addComponent(animator);
       });
     }
+  // See-through they are as one, also where the letters lie close together.
+  for (const auto style : {Outline::Style::Line, Outline::Style::Shadow,
+                           Outline::Style::Extrusion}) {
+    SCOPED_TRACE(static_cast<int>(style));
+    expectSameText("MWM", latin, [&](PhLayer &layer, Text &text) {
+      text.setLetterSpacing(-0.1f);
+      auto around = std::make_shared<Outline>();
+      around->setLineWidth(8.0f);
+      around->setLineColor(PhColor(0.0f, 0.1f, 0.3f, 0.5f));
+      around->setStyle(style);
+      around->setOffset({9.0f, -6.0f});
+      layer.addComponent(around);
+    });
+  }
   expectSameText("縦「書」\nだ。12", japanese, [](PhLayer &layer, Text &text) {
     text.setVertical(true);
     text.setFontSize(36);
