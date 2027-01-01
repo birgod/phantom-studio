@@ -19,7 +19,7 @@ struct PH_API PhBakedPoses {
   // A joint at one moment, as shader/copy_poses.comp.hlsl reads it: how it is
   // turned (x y z w), where it is, and what is left of its matrix without
   // those, row by row. Two of them mix so without the limbs getting thinner.
-  struct Joint {
+  struct PH_API Joint {
     float turn[4]{0.0f, 0.0f, 0.0f, 1.0f};
     float at[3]{};
     float rest[9]{1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};

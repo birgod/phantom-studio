@@ -14,7 +14,7 @@ class PH_API PhPieceBonds {
 public:
   // The surface of a piece, three corners for each triangle, clockwise as seen
   // from where it faces. All pieces are in one frame.
-  struct Piece {
+  struct PH_API Piece {
     std::vector<PhVector3f> corners;
 
     PhAABB bounds() const;
