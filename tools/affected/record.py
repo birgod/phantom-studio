@@ -63,6 +63,21 @@ def _opened(trace: Path, root: Path, build: Path, tree: Path) -> set[str]:
 Ran = tuple[bool, dict[str, set[int]], set[str]]
 
 
+def _end(group: int) -> None:
+    """strace, which -D keeps from being the parent, writes the rest and leaves
+    once the last process has: what a test leaves behind, such as the build
+    servers of dotnet, would stay for a quarter of an hour."""
+    for ask in (0, signal.SIGTERM, signal.SIGKILL):
+        try:
+            if ask:
+                os.killpg(group, ask)
+            for _ in range(100):
+                os.killpg(group, 0)
+                time.sleep(0.02)
+        except ProcessLookupError:
+            return
+
+
 def run(program: tests.Program, command: list[str], root: Path, build: Path,
         tree: Path, scratch: Path) -> Ran:
     shutil.rmtree(scratch, ignore_errors=True)
@@ -74,7 +89,7 @@ def run(program: tests.Program, command: list[str], root: Path, build: Path,
     environment.setdefault("QT_QPA_PLATFORM", "offscreen")
     trace = scratch / "trace"
     process = subprocess.Popen(
-        ["strace", "-f", "--seccomp-bpf", "-qq", "-y", "-s", "4096",
+        ["strace", "-D", "-f", "--seccomp-bpf", "-qq", "-y", "-s", "4096",
          "-e", "trace=open,openat,execve", "-e", "status=successful",
          "-e", "signal=none", "-o", trace, *command],
         cwd=program.directory, env=environment, stdin=subprocess.DEVNULL,
@@ -83,9 +98,10 @@ def run(program: tests.Program, command: list[str], root: Path, build: Path,
         # 1 is a failed test, which ran its code all the same.
         whole = process.wait(TIMEOUT) in (0, 1)
     except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
+        process.kill()
         process.wait()
         whole = False
+    _end(process.pid)
     files = _opened(trace, root, build, tree)
     counted = scratch / "gcda" / str(tree)[1:]
     ran = {str(f.relative_to(counted)): ids
@@ -126,7 +142,7 @@ def _sources(root: Path, tree: Path) -> dict[str, dict]:
 
 
 def record(root: Path, build: Path, tree: Path, output: Path, jobs: int) -> None:
-    # Now: it takes a quarter of an hour, in which they may be edited.
+    # Now: it takes half an hour, in which they may be edited.
     sources = _sources(root, tree)
     programs = tests.read(root, build)
     names = sorted(programs)
@@ -156,17 +172,15 @@ def record(root: Path, build: Path, tree: Path, output: Path, jobs: int) -> None
         for path in files:
             opened[path] |= 1 << index
         done += 1
-        if sys.stdout.isatty() or done % 50 == 0 or done == len(names):
+        if sys.stdout.isatty() or done % 50 == 0 or done > len(together):
             print(f"{done}/{len(names)} programs, "
                   f"{time.monotonic() - start:.0f} s", flush=True)
 
     def measure(index: int):
         program = programs[names[index]]
         where = root, build, tree, scratch / str(index)
-        # Those that want the machine for themselves can want the process too.
-        if not program.serial and (found := run(program, program.command, *where))[0]:
-            return index, found
-        return index, run_cases(program, *where)
+        found = run(program, program.command, *where)
+        return index, found if found[0] else run_cases(program, *where)
 
     together = [i for i, n in enumerate(names) if not programs[n].serial]
     with ThreadPoolExecutor(jobs) as pool:
