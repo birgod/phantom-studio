@@ -10,7 +10,7 @@ PH_REGISTRATION {
       .constructor<>()
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Editor")
-      .typeMeta(PhMeta::Category, "Scripting")
+      .typeMeta(PhMeta::Category, "Editing")
       .property("useExternalEditor", &PhScriptEditorSettings::useExternalEditor)
       .meta(PhMeta::Description,
             "Open scripts in the external editor below instead of the "

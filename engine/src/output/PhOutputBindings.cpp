@@ -51,7 +51,8 @@ PH_REGISTRATION {
       .constructor<>()
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
-      .typeMeta(PhMeta::Category, "Output")
+      .typeMeta(PhMeta::Category, "Output & Show")
+      .typeMeta(PhMeta::SettingsTitle, "Outputs")
       // Its own page: what a person needs here is one row per output device
       // the project defines -- including the ones nobody has cast yet, which a
       // grid over this list cannot show because there is no row for them.

@@ -178,7 +178,7 @@ PH_REGISTRATION {
       .constructor<>()
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
-      .typeMeta(PhMeta::Category, "Hardware")
+      .typeMeta(PhMeta::Category, "Devices")
       .typeMeta(PhMeta::Description,
                 "Whether what is played may switch this computer off.")
       .property("allowPowerActions", &PhPowerSettings::allowPowerActions)

@@ -402,8 +402,8 @@ PH_REGISTRATION {
             "View: keys typed at a view that has taken the input, or at an "
             "output window. Application: keys typed at the application while "
             "it is in front, outside text fields. System: keys typed anywhere "
-            "on the machine -- needs global input (Settings > Input), and is "
-            "Application without it.")
+            "on the machine -- needs global input (Settings > Devices > Input)"
+            ", and is Application without it.")
       .property("device", &PhKeyboardNode::device, &PhKeyboardNode::setDevice)
       .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::Description,

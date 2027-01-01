@@ -96,7 +96,7 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Category, "AI")
       .typeMeta(PhMeta::Label, "Ollama Model")
       .typeMeta(PhMeta::Description,
-                "A model Ollama runs (Settings > AI > Ollama says where): "
+                "A model Ollama runs (Settings > Ollama says where): "
                 "wire `model` to an LLM, Vision or Agent node.");
   phRegisterChatModelName(model);
   phRegisterChatSampling(model);

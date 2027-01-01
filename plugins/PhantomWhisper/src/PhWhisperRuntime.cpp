@@ -94,7 +94,7 @@ struct PhWhisperRuntime::Impl {
     }
     if (path.empty()) {
       error = "No Whisper model: import a ggml model file into the project, "
-              "or set one in Settings > AI > Whisper";
+              "or set one in Settings > Whisper";
       return false;
     }
     // whisper.cpp only says "bad magic", and only to the log.
@@ -178,7 +178,7 @@ PhWhisperRuntime::createVoiceDetector(const std::string &model,
   const std::string path = modelFile(model, true);
   if (path.empty()) {
     error = "No Silero model: import ggml-silero-v5.1.2.bin into the project, "
-            "or set one in Settings > AI > Whisper";
+            "or set one in Settings > Whisper";
     return nullptr;
   }
   error = phWhisperFileProblem(path, PhWhisperFileKind::VoiceDetector);

@@ -60,7 +60,9 @@ class State : public QObject {
   Q_OBJECT
 public:
   int asked = 0;
-  Q_INVOKABLE void requestSettings() { ++asked; }
+  Q_INVOKABLE void requestSettings(const QString &section) {
+    asked += section == "ShowGroupSettings";
+  }
 };
 class Machines : public QObject {
   Q_OBJECT

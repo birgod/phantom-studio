@@ -15,7 +15,7 @@ PH_REGISTRATION {
       .constructor<>()
       .typeMeta(PhMeta::SettingsScope, "Project")
       .typeMeta(PhMeta::SettingsDomain, "Editor")
-      .typeMeta(PhMeta::Category, "Startup")
+      .typeMeta(PhMeta::Category, "Project")
       .property("mode", &PhStartupSettings::mode)
       .meta(PhMeta::Description,
             "How the editor comes up when it opens this project at launch. "

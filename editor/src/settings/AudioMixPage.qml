@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import PhantomEditor
 
-// The Audio ▸ Mix settings section.
+// The Mix block of the Audio settings.
 //
 // Named by PhAudioMixSettings through PhMeta::SettingsPage. One row per bus the
 // project has besides the master mix: what it is called -- which is what a
@@ -10,7 +10,7 @@ import PhantomEditor
 // is heard at the desk or only feeds an output.
 //
 // Which sound card the master mix comes out of is not here. That is true of one
-// machine and lives in the Audio section above this one.
+// machine and lives in the Devices block above this one.
 ColumnLayout {
     id: root
 

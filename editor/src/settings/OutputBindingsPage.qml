@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import PhantomEditor
 
-// The Output settings section.
+// The Outputs block of the Output & Show settings.
 //
 // Named by PhOutputBindings through PhMeta::SettingsPage, because casting a
 // venue is not a property grid. What a person needs while rigging is one row

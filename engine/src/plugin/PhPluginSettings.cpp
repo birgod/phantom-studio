@@ -88,6 +88,7 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Category, "Plugins")
       // A list of plugins is not a property grid: the page shows versions,
       // states, reasons and licenses. See PhMeta::SettingsPage.
+      .typeMeta(PhMeta::SettingsTitle, "Plugins")
       .typeMeta(PhMeta::SettingsPage, "PluginsPage.qml")
       .property("enabled", &PhPluginSettings::enabled)
       .meta(PhMeta::Description,

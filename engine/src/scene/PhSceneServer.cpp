@@ -703,7 +703,7 @@ size_t PhSceneServer::runLaunchScenes() {
     const std::string path = pathOf(scene);
     if (runSceneAsset(path).empty())
       PH_LOG_ERROR("The scene '{}' this project opens at launch did not open "
-                   "(Settings > Startup > Scenes)",
+                   "(Settings > Project > Scenes at Launch)",
                    scene);
     else
       ++running;

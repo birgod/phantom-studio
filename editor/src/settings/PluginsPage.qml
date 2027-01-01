@@ -2,16 +2,21 @@ import QtQuick
 import QtQuick.Layouts
 import PhantomEditor
 
-// The Plugins settings section.
+// The Manage Plugins page of the settings.
 //
 // Named by PhPluginSettings through PhMeta::SettingsPage, because a list of
 // plugins is not a property grid: what a person needs here is the version, the
 // state and -- above all -- the reason a plugin is not running. Every row comes
 // from PhPluginServer's readonly PhPluginInfo; nothing is spelled out here.
+//
+// Two tabs: the plugins that are here, and where more come from. What a plugin
+// has to set is on a page of its own, which its row leads to.
 ColumnLayout {
     id: root
 
     spacing: 8
+
+    property bool getting: false
 
     // Filter kept deliberately simple: id, name and category, matched as typed.
     property string filter: ""
@@ -43,10 +48,15 @@ ColumnLayout {
         return (bytes / (1024 * 1024)).toFixed(1) + " MB"
     }
 
-    // The list lives on the release, so it is read when the page is opened
-    // rather than at start.
-    Component.onCompleted: if (pluginModel.catalogState === "")
-                               pluginModel.fetchAvailable()
+    // The page with a plugin's settings, or "" for one that has none (now).
+    function settingsPageOf(id) {
+        var page = settingsModel.pages.find(each => each.plugin === id)
+        return page ? page.id : ""
+    }
+
+    // The list lives on the release, so it is read when it is asked for.
+    onGettingChanged: if (getting && pluginModel.catalogState === "")
+                          pluginModel.fetchAvailable()
 
     function stateColor(plugin) {
         switch (plugin.state) {
@@ -151,21 +161,47 @@ ColumnLayout {
         }
     }
 
-    PhTextField {
+    RowLayout {
         Layout.fillWidth: true
-        placeholderText: qsTr("Search plugins")
-        onTextChanged: root.filter = text
-    }
+        spacing: 4
 
-    PhLabel {
-        Layout.topMargin: 4
-        text: qsTr("Installed")
-        color: theme.color.textStrong
-        font.bold: true
+        PhToolButton {
+            objectName: "installedTab"
+            text: qsTr("Installed")
+            checkable: true
+            autoExclusive: true
+            checked: true
+            implicitHeight: 24
+        }
+        PhToolButton {
+            objectName: "getTab"
+            text: qsTr("Get Plugins")
+            checkable: true
+            autoExclusive: true
+            implicitHeight: 24
+            onCheckedChanged: root.getting = checked
+        }
+
+        PhTextField {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            placeholderText: qsTr("Filter plugins")
+            rightPadding: 24
+            onTextChanged: root.filter = text
+
+            PhIcon {
+                anchors.right: parent.right
+                anchors.rightMargin: 6
+                anchors.verticalCenter: parent.verticalCenter
+                name: "search"
+                color: theme.color.iconMuted
+                size: 14
+            }
+        }
     }
 
     Repeater {
-        model: root.rows
+        model: root.getting ? [] : root.rows
 
         delegate: Rectangle {
             id: row
@@ -243,6 +279,16 @@ ColumnLayout {
                         visible: row.modelData.quarantined
                         text: qsTr("Try again")
                         onClicked: pluginModel.clearQuarantine(row.modelData.id)
+                    }
+
+                    PhToolButton {
+                        objectName: "settingsOf:" + row.modelData.id
+                        readonly property string page: root.settingsPageOf(row.modelData.id)
+                        visible: page !== ""
+                        text: qsTr("Settings")
+                        implicitHeight: 22
+                        toolTip: qsTr("What %1 has to set").arg(row.modelData.name)
+                        onClicked: settingsModel.currentPage = page
                     }
 
                     // Whether the project uses it. One a plugin it uses needs
@@ -424,7 +470,7 @@ ColumnLayout {
 
     PhLabel {
         Layout.fillWidth: true
-        visible: root.rows.length === 0
+        visible: !root.getting && root.rows.length === 0
         color: theme.color.textFaint
         text: pluginModel.plugins.length === 0
               ? qsTr("No plugins found.")
@@ -434,18 +480,13 @@ ColumnLayout {
     // ── What the release offers ─────────────────────────────────────────────
     RowLayout {
         Layout.fillWidth: true
-        Layout.topMargin: 12
+        visible: root.getting
         spacing: 8
 
         PhLabel {
-            text: qsTr("Available")
-            color: theme.color.textStrong
-            font.bold: true
-        }
-
-        PhLabel {
-            visible: pluginModel.catalogState === "loading"
-            text: qsTr("Reading the release…")
+            text: pluginModel.catalogState === "loading"
+                  ? qsTr("Reading the release…")
+                  : qsTr("Plugins released with this version")
             color: theme.color.textFaint
             font.pixelSize: theme.font.size.small
         }
@@ -462,7 +503,7 @@ ColumnLayout {
     // Why there is no list, or -- with one -- why it is not offered.
     PhLabel {
         Layout.fillWidth: true
-        visible: pluginModel.catalogMessage !== ""
+        visible: root.getting && pluginModel.catalogMessage !== ""
                  && pluginModel.catalogState !== "loading"
         text: pluginModel.catalogMessage
         color: pluginModel.catalogState === "failed" || !pluginModel.catalogSameBuild
@@ -472,7 +513,7 @@ ColumnLayout {
     }
 
     Repeater {
-        model: root.offers
+        model: root.getting ? root.offers : []
 
         delegate: Rectangle {
             id: offer
@@ -570,7 +611,8 @@ ColumnLayout {
 
     PhLabel {
         Layout.fillWidth: true
-        visible: pluginModel.catalogState === "ready" && root.offers.length === 0
+        visible: root.getting && pluginModel.catalogState === "ready"
+                 && root.offers.length === 0
         color: theme.color.textFaint
         text: pluginModel.available.length === 0
               ? qsTr("The release offers no plugins for this platform.")
@@ -581,6 +623,7 @@ ColumnLayout {
     Item {
         Layout.fillWidth: true
         Layout.topMargin: 8
+        visible: root.getting
         implicitHeight: fileRow.implicitHeight + 24
 
         Rectangle {

@@ -19,6 +19,7 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
       .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::SettingsTitle, "MCP Server")
       .typeMeta(PhMeta::Description,
                 "The MCP endpoint AI tools and remote management drive the "
                 "live project through.")

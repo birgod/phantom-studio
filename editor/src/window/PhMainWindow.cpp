@@ -3558,7 +3558,7 @@ void PhMainWindow::restoreOpenScenes(bool withLaunchScenes) {
           openSceneAsset(path);
         if (!_sceneEntries.count(path))
           PH_LOG_ERROR("The scene '{}' this project opens at launch did not "
-                       "open (Settings > Startup > Scenes)",
+                       "open (Settings > Project > Scenes at Launch)",
                        scene);
       }
 

@@ -10,7 +10,8 @@ PH_REGISTRATION {
       .constructor<>()
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
-      .typeMeta(PhMeta::Category, "Resources")
+      .typeMeta(PhMeta::Category, "Rendering")
+      .typeMeta(PhMeta::SettingsTitle, "Memory")
       .property("memoryBudgetMb", &PhResourceSettings::memoryBudgetMb)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,

@@ -671,8 +671,8 @@ int main(int argc, char *argv[]) {
     if (running == 0 && !follows) {
       PH_LOG_ERROR(
           "PhantomRuntime: nothing to run. Name the scenes the project opens "
-          "at launch (Settings > Startup > Scenes, or Window > Scenes > Open "
-          "These at Launch in the editor), or give --scene.");
+          "at launch (Settings > Project > Scenes at Launch, or Window > "
+          "Scenes > Open These at Launch in the editor), or give --scene.");
       problem = "There is nothing in it to run.";
       code = kNothingToRun;
     } else {

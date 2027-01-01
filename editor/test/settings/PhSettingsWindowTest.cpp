@@ -1,0 +1,332 @@
+// The settings window's page: its pages and blocks, the search, and the two
+// tabs of the plugins.
+
+#include "PhEditor.hpp"
+#include "common/PhIconProvider.hpp"
+#include "settings/PhSettingsModel.hpp"
+#include "theme/PhTheme.hpp"
+#include <PhEngine.hpp>
+#include <os/PhFilePath.hpp>
+#include <settings/PhSettingsServer.hpp>
+#include <settings/PhViewportSettings.hpp>
+
+#include <QGuiApplication>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTest>
+#include <filesystem>
+#include <memory>
+#include <random>
+#include <string>
+
+#include <gtest/gtest.h>
+
+namespace {
+
+namespace fs = std::filesystem;
+
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
+
+// As PhPluginModel, with two plugins and no release to ask.
+class Plugins : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(QVariantList plugins READ plugins CONSTANT)
+  Q_PROPERTY(QVariantList available READ available CONSTANT)
+  Q_PROPERTY(bool reopenRequired MEMBER _no CONSTANT)
+  Q_PROPERTY(bool restartRequired MEMBER _no CONSTANT)
+  Q_PROPERTY(bool projectOpen MEMBER _yes CONSTANT)
+  Q_PROPERTY(QString catalogState MEMBER state NOTIFY changed)
+  Q_PROPERTY(QString catalogMessage MEMBER _none CONSTANT)
+  Q_PROPERTY(bool catalogSameBuild MEMBER _yes CONSTANT)
+  Q_PROPERTY(QString installing MEMBER _none CONSTANT)
+  Q_PROPERTY(double installProgress MEMBER _progress CONSTANT)
+  Q_PROPERTY(QString installMessage MEMBER _none CONSTANT)
+  Q_PROPERTY(bool installFailed MEMBER _no CONSTANT)
+public:
+  QVariantList plugins() const { return {plugin("Lamps"), plugin("Bells")}; }
+  QVariantList available() const {
+    return {QVariantMap{{"id", "Horns"},
+                        {"name", "Horns"},
+                        {"version", "1.0.0"},
+                        {"description", ""},
+                        {"category", "Audio"},
+                        {"size", 1048576},
+                        {"installedVersion", ""}}};
+  }
+  Q_INVOKABLE void fetchAvailable() {
+    ++fetched;
+    state = "ready";
+    emit changed();
+  }
+  QString state;
+  int fetched = 0;
+
+signals:
+  void changed();
+
+private:
+  static QVariantMap plugin(const QString &id) {
+    return {{"id", id},
+            {"name", id},
+            {"version", "1.0.0"},
+            {"author", ""},
+            {"description", ""},
+            {"category", "Hardware"},
+            {"state", "Active"},
+            {"statusMessage", ""},
+            {"enabled", true},
+            {"neededBy", QStringList()},
+            {"reopenRequired", false},
+            {"restartRequired", false},
+            {"keptOffHere", false},
+            {"quarantined", false},
+            {"icon", ""},
+            {"bundleDir", ""},
+            {"depends", QStringList()},
+            {"licenses", QVariantList()},
+            {"providedTypes", QStringList()},
+            {"projectVersion", ""},
+            {"versionFits", true}};
+  }
+  bool _no = false;
+  bool _yes = true;
+  QString _none;
+  double _progress = -1.0;
+};
+
+// As the editor, without a plugin's widgets.
+class Editor : public QObject {
+  Q_OBJECT
+public:
+  Q_INVOKABLE QString widgetUrl(const QString &) const { return {}; }
+};
+
+class PhSettingsWindowTest : public ::testing::Test {
+protected:
+  static bool _engineReady;
+  static fs::path _root;
+
+  static void SetUpTestSuite() {
+    // Never this machine's own settings.
+    _root =
+        fs::temp_directory_path() /
+        ("ph_settings_window_test_" + std::to_string(std::random_device{}()));
+    fs::create_directories(_root / "user");
+    fs::create_directories(_root / "assets");
+    PhFilePath::setUserRoot(_root / "user");
+    PhFilePath::setProjectRoot(_root);
+    PhFilePath::setAssetsRoot(PhFilePath::toUtf8(_root / "assets"));
+    _engineReady = PhEngine::instance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::instance().finalize();
+    fs::remove_all(_root);
+  }
+
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed";
+    ASSERT_TRUE(theme.load("dark"));
+    qmlRegisterSingletonType<QObject>(
+        "Phantom", 1, 0, "Theme",
+        [this](QQmlEngine *, QJSEngine *) -> QObject * {
+          QQmlEngine::setObjectOwnership(&theme, QQmlEngine::CppOwnership);
+          return &theme;
+        });
+    model = std::make_unique<PhSettingsModel>();
+    PhIconProvider::install(&engine);
+    QObject::connect(&engine, &QQmlEngine::warnings, &engine,
+                     [this](const QList<QQmlError> &all) {
+                       for (const QQmlError &one : all)
+                         warnings << one.toString();
+                     });
+    engine.rootContext()->setContextProperty("theme", &theme);
+    engine.rootContext()->setContextProperty("editor", &editor);
+    engine.rootContext()->setContextProperty("settingsModel", model.get());
+    engine.rootContext()->setContextProperty("pluginModel", &plugins);
+    QQmlComponent component(&engine,
+                            QUrl("qrc:/src/settings/SettingsWindow.qml"));
+    ASSERT_TRUE(component.isReady()) << component.errorString().toStdString();
+    page.reset(qobject_cast<QQuickItem *>(component.create()));
+    ASSERT_NE(page, nullptr) << component.errorString().toStdString();
+    page->setParentItem(window.contentItem());
+    page->setSize({960, 400});
+    window.resize(960, 400);
+    window.show();
+    window.requestActivate();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    settle();
+  }
+  void TearDown() override {
+    page.reset();
+    EXPECT_TRUE(warnings.isEmpty()) << warnings.join('\n').toStdString();
+  }
+
+  void settle() {
+    for (int i = 0; i < 4; ++i) {
+      QCoreApplication::processEvents();
+      window.grabWindow(); // lays the page out
+    }
+  }
+  static QQuickItem *under(QQuickItem *item, const QString &name) {
+    if (item->objectName() == name)
+      return item;
+    for (QQuickItem *child : item->childItems())
+      if (QQuickItem *found = under(child, name))
+        return found;
+    return nullptr;
+  }
+  QQuickItem *box(const QString &name) const { return under(page.get(), name); }
+  QQuickItem *inBlock(const QString &section, const QString &name) const {
+    QQuickItem *block = box("block:" + section);
+    return block ? under(block, name) : nullptr;
+  }
+  bool seen(const QString &name) const {
+    const QQuickItem *item = box(name);
+    return item && item->isVisible();
+  }
+  void click(QQuickItem *item) {
+    ASSERT_NE(item, nullptr);
+    const QPointF at =
+        item->mapToScene({item->width() / 2, item->height() / 2});
+    QTest::mouseClick(&window, Qt::LeftButton, {}, at.toPoint());
+    settle();
+  }
+  void searchFor(const QString &text) {
+    box("search")->setProperty("text", text);
+    QTRY_COMPARE(model->query(), text);
+    settle();
+  }
+  // How many rows of a section are drawn.
+  int rows(const QString &section) const {
+    const QQuickItem *block = box("block:" + section);
+    return block ? block->property("rows").toList().size() : -1;
+  }
+  // How far down the view a block begins.
+  double top(const QString &name) const {
+    return box(name)->mapToItem(box("body"), {0, 0}).y();
+  }
+
+  PhTheme theme;
+  Editor editor;
+  Plugins plugins;
+  QStringList warnings;
+  std::unique_ptr<PhSettingsModel> model;
+  QQmlEngine engine;
+  QQuickWindow window;
+  std::unique_ptr<QQuickItem> page;
+};
+
+bool PhSettingsWindowTest::_engineReady = false;
+fs::path PhSettingsWindowTest::_root;
+
+} // namespace
+
+TEST_F(PhSettingsWindowTest, APageStacksItsSections) {
+  EXPECT_NE(box("block:EditorSettings"), nullptr);
+  EXPECT_NE(box("block:LogSettings"), nullptr);
+  EXPECT_EQ(box("block:ViewportSettings"), nullptr);
+
+  click(box("page:Editing"));
+  EXPECT_EQ(model->currentPage(), "Editing");
+  EXPECT_EQ(box("block:EditorSettings"), nullptr);
+  EXPECT_NE(box("block:ViewportSettings"), nullptr);
+  EXPECT_NE(box("block:GraphSettings"), nullptr);
+}
+
+TEST_F(PhSettingsWindowTest, ABlockIsResetByItself) {
+  auto *viewport = PhSettingsServer::section<PhViewportSettings>();
+  ASSERT_NE(viewport, nullptr);
+  const float usual = viewport->orbitSensitivity;
+  model->setCurrentPage("Editing");
+  model->commit("ViewportSettings", "orbitSensitivity", usual * 2);
+  settle();
+  model->showSection("ViewportSettings"); // the last of the page
+  QTest::qWait(350);
+  settle();
+  click(inBlock("ViewportSettings", "reset"));
+  EXPECT_FLOAT_EQ(viewport->orbitSensitivity, usual);
+}
+
+TEST_F(PhSettingsWindowTest, ASearchDrawsWhatItFinds) {
+  EXPECT_TRUE(seen("searchIcon"));
+  searchFor("orbit sensitivity");
+  // Where the way out of the search is now.
+  EXPECT_FALSE(seen("searchIcon"));
+  EXPECT_EQ(rows("ViewportSettings"), 1);
+  EXPECT_EQ(box("block:GraphSettings"), nullptr);
+  // A part of the section, so there is no reset for all of it.
+  EXPECT_FALSE(inBlock("ViewportSettings", "reset")->isVisible());
+
+  searchFor("quetzalcoatl");
+  EXPECT_TRUE(seen("nothingFound"));
+
+  click(box("clearSearch"));
+  EXPECT_EQ(model->query(), "");
+  EXPECT_FALSE(seen("nothingFound"));
+  EXPECT_NE(box("block:EditorSettings"), nullptr);
+}
+
+TEST_F(PhSettingsWindowTest, KeysFindAndLeaveTheSearch) {
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&window));
+  QTest::keyClick(&window, Qt::Key_F, Qt::ControlModifier);
+  EXPECT_TRUE(box("search")->hasActiveFocus());
+  for (const char key : {'o', 'r', 'b', 'i', 't'})
+    QTest::keyClick(&window, key);
+  QTRY_COMPARE(model->query(), QString("orbit"));
+  QTest::keyClick(&window, Qt::Key_Escape);
+  EXPECT_EQ(model->query(), "");
+  EXPECT_EQ(box("search")->property("text").toString(), "");
+}
+
+// One with a page of its own is gone to rather than drawn among the results.
+TEST_F(PhSettingsWindowTest, AResultWithItsOwnPageLeadsThere) {
+  searchFor("plugins this project uses");
+  ASSERT_NE(inBlock("PluginSettings", "open"), nullptr);
+  EXPECT_EQ(box("installedTab"), nullptr);
+  click(inBlock("PluginSettings", "open"));
+  EXPECT_EQ(model->currentPage(), "Plugins");
+  EXPECT_EQ(box("search")->property("text").toString(), "");
+  EXPECT_NE(box("installedTab"), nullptr);
+}
+
+TEST_F(PhSettingsWindowTest, ASectionAskedForIsScrolledTo) {
+  model->showSection("StatusBarSettings");
+  QTest::qWait(350);
+  settle();
+  const double at = top("block:StatusBarSettings");
+  EXPECT_GE(at, 0);
+  EXPECT_LT(at, box("body")->height() / 2);
+  EXPECT_LT(top("block:EditorSettings"), 0);
+}
+
+// The release is asked what it offers once somebody wants a plugin.
+TEST_F(PhSettingsWindowTest, PluginsAreInTwoTabs) {
+  click(box("page:Plugins"));
+  EXPECT_FALSE(seen("settingsOf:Lamps")) << "it has nothing to set";
+  EXPECT_NE(box("settingsOf:Lamps"), nullptr);
+  EXPECT_EQ(plugins.fetched, 0);
+
+  click(box("getTab"));
+  EXPECT_EQ(plugins.fetched, 1);
+  EXPECT_EQ(box("settingsOf:Lamps"), nullptr);
+  click(box("installedTab"));
+  click(box("getTab"));
+  EXPECT_EQ(plugins.fetched, 1);
+}
+
+int main(int argc, char **argv) {
+  qputenv("QT_QPA_PLATFORM", "offscreen");
+  qputenv("QT_QUICK_BACKEND", "software");
+  qputenv("QT_QUICK_CONTROLS_STYLE", "PhantomStyle");
+  QGuiApplication app(argc, argv);
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}
+
+#include "PhSettingsWindowTest.moc"

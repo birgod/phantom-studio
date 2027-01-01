@@ -19,6 +19,7 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
       .typeMeta(PhMeta::Category, "Rendering")
+      .typeMeta(PhMeta::SettingsTitle, "GPU")
       .property("msaa", &PhGpuSettings::msaa)
       .meta(PhMeta::Description,
             "Multisampling. Takes effect the next time the GPU device is "

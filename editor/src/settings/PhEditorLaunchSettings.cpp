@@ -15,7 +15,8 @@ PH_REGISTRATION {
       .constructor<>()
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Editor")
-      .typeMeta(PhMeta::Category, "Startup")
+      .typeMeta(PhMeta::Category, "General")
+      .typeMeta(PhMeta::SettingsTitle, "Launch")
       .property("open", &PhEditorLaunchSettings::open)
       .meta(PhMeta::Description,
             "What the editor shows when it starts: Home, to make, open or "

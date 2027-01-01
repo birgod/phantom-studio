@@ -501,7 +501,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Bytes of content kept while nothing uses it before the longest "
-            "unused is let go (Settings > Resources).")
+            "unused is let go (Settings > Rendering > Memory).")
       .method("keepWithinBudget", &PhResourceServer::keepWithinBudget)
       .meta(PhMeta::Internal);
 }

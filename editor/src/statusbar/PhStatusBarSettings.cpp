@@ -10,7 +10,7 @@ PH_REGISTRATION {
       .constructor<>()
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Editor")
-      .typeMeta(PhMeta::Category, "Status Bar")
+      .typeMeta(PhMeta::Category, "General")
       .property("visible", &PhStatusBarSettings::visible)
       .meta(PhMeta::Description, "The bar along the foot of the window.")
       .property("showProblems", &PhStatusBarSettings::showProblems)

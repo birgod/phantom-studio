@@ -148,7 +148,7 @@ PhAiResponse PhOpenAIProvider::complete(const PhAiRequest &request) {
       model = models.front();
   if (model.empty()) {
     out.errorMessage = "The server at " + PhOpenAIApi::base() +
-                       " names no model: set one in Settings > AI > OpenAI";
+                       " names no model: set one in Settings > OpenAI";
     return out;
   }
 

@@ -314,7 +314,7 @@ void PhMcpServer::applySettings() {
   }
   if (!loopback && settings->token.empty()) {
     PH_LOG_ERROR("MCP server: not served on {}: off this machine it needs a "
-                 "token (Settings > AI > MCP)",
+                 "token (Settings > AI > MCP Server)",
                  settings->address);
     if (_impl->servedBySettings)
       stop();

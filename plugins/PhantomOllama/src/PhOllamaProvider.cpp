@@ -28,7 +28,7 @@ std::string failure(const PhOllamaSettings &s, int status,
                     const std::string &body) {
   if (status == 0)
     return "Ollama does not answer at " + s.url +
-           ": start it (ollama serve), or set its address in Settings > AI > "
+           ": start it (ollama serve), or set its address in Settings > "
            "Ollama";
   const std::string said = PhOllamaProtocol::errorOf(body);
   return "Ollama: " + (said.empty() ? "HTTP " + std::to_string(status) : said);
@@ -92,7 +92,7 @@ PhAiResponse PhOllamaProvider::chat(const PhAiRequest &request,
   if (model.empty()) {
     PhAiResponse out;
     out.errorMessage = "Ollama has no model: pull one (ollama pull qwen3), or "
-                       "name one in Settings > AI > Ollama";
+                       "name one in Settings > Ollama";
     return out;
   }
 

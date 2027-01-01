@@ -15,7 +15,7 @@ PH_REGISTRATION {
       .constructor<>()
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Editor")
-      .typeMeta(PhMeta::Category, "Graph")
+      .typeMeta(PhMeta::Category, "Editing")
       .property("wires", &PhGraphSettings::wires)
       .meta(PhMeta::Description,
             "How the wires between nodes are drawn: straight from pin to pin, "

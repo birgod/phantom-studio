@@ -1,82 +1,90 @@
 import QtQuick
 import QtQuick.Layouts
 import PhantomEditor
-import "../property"
 
 // Project and user settings.
 //
-// The list is grouped by storage scope first, because that is the question a
-// person actually has about a setting: is this something the team shares, or
-// something of mine? Sections and their rows come from reflection, so nothing
-// in this file names a single setting.
+// The pages are by what the settings are about, each with its sections stacked
+// as blocks (SettingsBlock), and after them the plugins: where they are turned
+// on, and a page for each that has something to set. A search goes through all
+// of them and puts what it finds in the place of the page.
+//
+// Pages, sections and their rows come from reflection (PhSettingsModel), so
+// nothing in this file names a single setting.
 Rectangle {
     id: root
 
-    // One label column per page, so the values line up.
+    // One label column for all blocks, so the values line up.
     readonly property PhLabelColumn labels: PhLabelColumn {
-        availableWidth: body.availableWidth
+        // Less the blocks' own margins.
+        availableWidth: body.availableWidth - 20
         resizable: true
         chosenRatio: settingsModel.labelRatio
         onRatioChosen: ratio => settingsModel.labelRatio = ratio
     }
+    readonly property bool searching: settingsModel.query.trim() !== ""
 
     color: theme.color.background
 
-    // [{header, title, name, ...}] -- scope headings, category headings and
-    // section rows flattened into one list so a single Repeater draws it.
-    readonly property var sectionRows: {
-        var rows = []
-        var all = settingsModel.sections
-        var scopes = [
-            { id: "Project", title: qsTr("Project"),
-              note: qsTr("shared with everyone working on this project") },
-            { id: "User", title: qsTr("Preferences"),
-              note: qsTr("yours only, never committed") }
-        ]
+    function clearSearch() {
+        find.text = ""
+        settingsModel.query = ""
+    }
 
-        for (var s = 0; s < scopes.length; ++s) {
-            var inScope = []
-            for (var i = 0; i < all.length; ++i)
-                if (all[i].scope === scopes[s].id)
-                    inScope.push(all[i])
-            if (inScope.length === 0)
+    // Brings a block, or a page among the results, to the top of the view. Its
+    // place is known only once what is above it has its height, so it is looked
+    // for again while the page settles.
+    property string sought: ""
+    function seek(name) {
+        sought = name
+        settle.restart()
+        Qt.callLater(goToSought)
+    }
+    function goToSought() {
+        if (sought === "")
+            return
+        for (var i = 0; i < pageList.count; ++i) {
+            var page = pageList.itemAt(i)
+            var target = page && page.objectName === sought ? page
+                         : page ? page.blockNamed(sought) : null
+            if (!target)
                 continue
-
-            inScope.sort(function (a, b) {
-                if (a.category !== b.category)
-                    return a.category < b.category ? -1 : 1
-                return a.title < b.title ? -1 : 1
-            })
-
-            rows.push({ kind: "scope", title: scopes[s].title,
-                        note: scopes[s].note })
-            var lastCategory = ""
-            for (var k = 0; k < inScope.length; ++k) {
-                if (inScope[k].category !== lastCategory) {
-                    lastCategory = inScope[k].category
-                    rows.push({ kind: "category", title: lastCategory })
-                }
-                rows.push({ kind: "section", title: inScope[k].title,
-                            name: inScope[k].name })
-            }
+            var view = body.contentItem
+            var y = target.mapToItem(column, 0, 0).y
+            // At the top already when it is the first.
+            if (target === page.firstBlock)
+                y = 0
+            view.contentY = Math.max(0, Math.min(y, view.contentHeight - view.height))
+            return
         }
-        return rows
+    }
+    Timer {
+        id: settle
+        interval: 300
+        onTriggered: { root.goToSought(); root.sought = "" }
     }
 
-    readonly property var currentRow: {
-        var all = settingsModel.sections
-        for (var i = 0; i < all.length; ++i)
-            if (all[i].name === settingsModel.currentSection)
-                return all[i]
-        return null
+    Connections {
+        target: settingsModel
+        function onSectionAsked(section) { root.seek("block:" + section) }
+        function onCurrentPageChanged() { body.contentItem.contentY = 0 }
+        function onQueryChanged() {
+            body.contentItem.contentY = 0
+            // Left from elsewhere: to go to a section found.
+            if (settingsModel.query === "")
+                find.text = ""
+        }
     }
 
-    function selectFirst() {
-        for (var i = 0; i < sectionRows.length; ++i)
-            if (sectionRows[i].kind === "section") {
-                settingsModel.currentSection = sectionRows[i].name
-                return
-            }
+    Shortcut {
+        sequences: [StandardKey.Find]
+        onActivated: { find.forceActiveFocus(Qt.ShortcutFocusReason); find.selectAll() }
+    }
+    // Only while there is a search to leave; otherwise Escape closes the window.
+    Shortcut {
+        sequence: "Escape"
+        enabled: find.text !== ""
+        onActivated: root.clearSearch()
     }
 
     RowLayout {
@@ -84,221 +92,254 @@ Rectangle {
         anchors.margins: 8
         spacing: 8
 
-        // ── Sections ────────────────────────────────────────────────────────
+        // ── Pages ───────────────────────────────────────────────────────────
         Rectangle {
-            Layout.preferredWidth: 210
-            Layout.fillHeight: true
-            color: theme.color.surface
-            radius: theme.metric.radiusSmall
-
-            PhScrollView {
-                anchors.fill: parent
-                anchors.margins: 4
-                clip: true
-
-                ColumnLayout {
-                    width: parent.width
-                    spacing: 1
-
-                    Repeater {
-                        model: root.sectionRows
-
-                        delegate: Item {
-                            Layout.fillWidth: true
-                            implicitHeight: modelData.kind === "scope"
-                                            ? (index === 0 ? 30 : 40)
-                                            : (modelData.kind === "category" ? 22 : 26)
-
-                            ColumnLayout {
-                                visible: modelData.kind === "scope"
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.bottom: parent.bottom
-                                anchors.leftMargin: 6
-                                spacing: 0
-
-                                PhLabel {
-                                    text: modelData.title
-                                    color: theme.color.textStrong
-                                    font.bold: true
-                                }
-                                PhLabel {
-                                    Layout.fillWidth: true
-                                    text: modelData.note ?? ""
-                                    color: theme.color.textFaint
-                                    font.pixelSize: theme.font.size.tiny
-                                    elide: Text.ElideRight
-                                }
-                            }
-
-                            PhLabel {
-                                visible: modelData.kind === "category"
-                                anchors.left: parent.left
-                                anchors.leftMargin: 10
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.title
-                                color: theme.color.textFaint
-                                font.pixelSize: theme.font.size.small
-                            }
-
-                            Rectangle {
-                                visible: modelData.kind === "section"
-                                anchors.fill: parent
-                                radius: theme.metric.radiusSmall
-                                color: settingsModel.currentSection === modelData.name
-                                       ? theme.color.selection
-                                       : (rowMouse.containsMouse ? theme.color.hover
-                                                                 : "transparent")
-
-                                PhLabel {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 20
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: modelData.title
-                                    color: theme.color.text
-                                }
-
-                                MouseArea {
-                                    id: rowMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: settingsModel.currentSection = modelData.name
-                                }
-                            }
-                        }
-                    }
-
-                    Item { Layout.fillHeight: true }
-                }
-            }
-        }
-
-        // ── The selected section ────────────────────────────────────────────
-        //
-        // Header, scrolling body, footer. Only the body scrolls, so the title
-        // stays put and the footer button sits at the bottom of the pane
-        // instead of drifting with the content.
-        Rectangle {
-            id: detail
-
-            // "" for the usual reflected sections; a QML file for the ones a
-            // property grid cannot express (PhMeta::SettingsPage).
-            readonly property string pageSource:
-                root.currentRow ? (root.currentRow.page ?? "") : ""
-
-            Layout.fillWidth: true
+            Layout.preferredWidth: 200
             Layout.fillHeight: true
             color: theme.color.surface
             radius: theme.metric.radiusSmall
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 10
-                spacing: 6
+                anchors.margins: 4
+                spacing: 4
 
-                PhLabel {
+                PhTextField {
+                    id: find
+                    objectName: "search"
                     Layout.fillWidth: true
-                    text: root.currentRow ? root.currentRow.title : ""
-                    color: theme.color.textStrong
-                    font.pixelSize: theme.font.size.medium
-                    font.bold: true
-                }
+                    placeholderText: qsTr("Search settings")
+                    rightPadding: 24
+                    onTextChanged: if (text === "") settingsModel.query = ""
+                                   else typed.restart()
 
-                PhLabel {
-                    Layout.fillWidth: true
-                    visible: text !== ""
-                    wrapMode: Text.WordWrap
-                    color: theme.color.textMuted
-                    font.pixelSize: theme.font.size.small
-                    text: root.currentRow ? (root.currentRow.description ?? "") : ""
-                }
+                    // A search draws every row it finds, which the next letter
+                    // would throw away. One letter finds nearly all there is.
+                    Timer {
+                        id: typed
+                        interval: find.text.trim().length < 2 ? 500 : 120
+                        onTriggered: settingsModel.query = find.text
+                    }
 
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: 1
-                    color: theme.color.divider
+                    // In one place: what it is for, then how to leave it.
+                    PhIcon {
+                        objectName: "searchIcon"
+                        visible: find.text === ""
+                        anchors.right: parent.right
+                        anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "search"
+                        color: theme.color.iconMuted
+                        size: 14
+                    }
+                    PhToolButton {
+                        objectName: "clearSearch"
+                        visible: find.text !== ""
+                        anchors.right: parent.right
+                        anchors.rightMargin: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitWidth: 20; implicitHeight: 20
+                        iconName: "x"
+                        toolTip: qsTr("Clear the search (Esc)")
+                        onClicked: root.clearSearch()
+                    }
                 }
 
                 PhScrollView {
-                    id: body
-
+                    id: nav
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
-                    // Without this the view sizes itself to the content and the
-                    // content sizes itself to the view, and the whole column
-                    // collapses to its implicit width against the left edge.
                     contentWidth: availableWidth
 
                     ColumnLayout {
-                        width: body.availableWidth
-                        spacing: 6
+                        width: nav.availableWidth
+                        spacing: 1
 
-                        // A section that names its own page gets it here; every
-                        // other one is generated from reflection, as always.
-                        Loader {
-                            Layout.fillWidth: true
-                            // An inactive Loader keeps whatever height it last
-                            // had, which would leave the page's worth of empty
-                            // space above a reflected section's first row.
-                            Layout.preferredHeight: active ? implicitHeight : 0
-                            visible: active
-                            active: detail.pageSource !== ""
-                            source: detail.pageSource
+                        Repeater {
+                            model: settingsModel.pages
+
+                            delegate: ColumnLayout {
+                                id: entry
+
+                                required property var modelData
+                                required property int index
+
+                                readonly property int found: settingsModel.found[modelData.id] ?? 0
+                                readonly property bool current:
+                                    !root.searching && settingsModel.currentPage === modelData.id
+
+                                Layout.fillWidth: true
+                                spacing: 1
+
+                                PhLabel {
+                                    Layout.leftMargin: 8
+                                    Layout.topMargin: 12
+                                    Layout.bottomMargin: 2
+                                    visible: entry.modelData.ofPlugins
+                                             && (entry.index === 0
+                                                 || !settingsModel.pages[entry.index - 1].ofPlugins)
+                                    text: qsTr("PLUGINS")
+                                    color: theme.color.textFaint
+                                    font.pixelSize: theme.font.size.tiny
+                                    font.bold: true
+                                }
+
+                                Rectangle {
+                                    objectName: "page:" + entry.modelData.id
+                                    Layout.fillWidth: true
+                                    implicitHeight: 26
+                                    radius: theme.metric.radiusSmall
+                                    color: entry.current
+                                           ? theme.color.selection
+                                           : (entryMouse.containsMouse ? theme.color.hover
+                                                                       : "transparent")
+                                    // Nothing found on it.
+                                    opacity: root.searching && entry.found === 0 ? 0.4 : 1
+
+                                    PhLabel {
+                                        anchors.left: parent.left
+                                        anchors.right: count.left
+                                        anchors.leftMargin: 8
+                                        anchors.rightMargin: 4
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: entry.modelData.title
+                                        color: theme.color.text
+                                        elide: Text.ElideRight
+                                    }
+
+                                    PhLabel {
+                                        id: count
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 8
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: entry.found > 0 ? entry.found : ""
+                                        color: theme.color.textMuted
+                                        font.pixelSize: theme.font.size.small
+                                    }
+
+                                    MouseArea {
+                                        id: entryMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        // Among the results to the page's own;
+                                        // otherwise to the page.
+                                        onClicked: {
+                                            if (root.searching && entry.found > 0) {
+                                                root.seek("shown:" + entry.modelData.id)
+                                                return
+                                            }
+                                            root.clearSearch()
+                                            settingsModel.currentPage = entry.modelData.id
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── The page, or what the search found ──────────────────────────────
+        PhScrollView {
+            id: body
+            objectName: "body"
+
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            // Without this the view sizes itself to the content and the
+            // content sizes itself to the view, and the whole column
+            // collapses to its implicit width against the left edge.
+            contentWidth: availableWidth
+
+            ColumnLayout {
+                id: column
+                width: body.availableWidth
+                spacing: 16
+                onImplicitHeightChanged: if (root.sought !== "") Qt.callLater(root.goToSought)
+
+                Repeater {
+                    id: pageList
+                    model: settingsModel.shown
+
+                    delegate: ColumnLayout {
+                        id: page
+
+                        required property var modelData
+
+                        readonly property Item firstBlock: blocks.count > 0 ? blocks.itemAt(0) : null
+                        function blockNamed(name) {
+                            for (var i = 0; i < blocks.count; ++i)
+                                if (blocks.itemAt(i)?.objectName === name)
+                                    return blocks.itemAt(i)
+                            return null
+                        }
+
+                        objectName: "shown:" + modelData.id
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        PhLabel {
+                            Layout.leftMargin: 2
+                            Layout.topMargin: 4
+                            text: page.modelData.title
+                            color: theme.color.textStrong
+                            font.pixelSize: theme.font.size.medium
+                            font.bold: true
                         }
 
                         Repeater {
-                            model: detail.pageSource !== ""
-                                   ? [] : settingsModel.properties
+                            id: blocks
+                            model: page.modelData.sections
 
-                            delegate: PropertyField {
-                                Layout.fillWidth: true
-                                prop: modelData
+                            delegate: SettingsBlock {
+                                required property var modelData
+                                section: modelData
                                 labelColumn: root.labels
-                                revisionKey: settingsModel.revision
-                                objectKey: settingsModel.currentSection
-                                commit: function (name, value) {
-                                    settingsModel.commit(name, value)
-                                }
-                                editBegin: () => settingsModel.beginEdit()
-                                editEnd: () => settingsModel.endEdit()
-                                commitListElementValue: (n, i, v) => settingsModel.setListElementValue(n, i, v)
-                                commitListElementKey: (n, i, k) => settingsModel.setListElementKey(n, i, k)
-                                commitListAppend: n => settingsModel.appendListElement(n)
-                                commitListRemove: (n, i) => settingsModel.removeListElementAt(n, i)
-                                commitListMove: (n, from, to) => settingsModel.moveListElement(n, from, to)
+                                Layout.fillWidth: true
                             }
                         }
 
-                        PhLabel {
+                        // Plugins with something to set about the same.
+                        Flow {
                             Layout.fillWidth: true
-                            visible: detail.pageSource === ""
-                                     && settingsModel.properties.length === 0
-                            color: theme.color.textFaint
-                            text: qsTr("This section has no editable settings.")
-                        }
+                            Layout.leftMargin: 2
+                            visible: page.modelData.related.length > 0
+                            spacing: 10
 
-                        Item { Layout.fillHeight: true }
+                            PhLabel {
+                                text: qsTr("Plugins with their own settings:")
+                                color: theme.color.textFaint
+                                font.pixelSize: theme.font.size.small
+                            }
+                            Repeater {
+                                model: page.modelData.related
+                                delegate: PhLink {
+                                    required property var modelData
+                                    objectName: "related:" + modelData.id
+                                    text: modelData.title
+                                    url: modelData.id
+                                    font.pixelSize: theme.font.size.small
+                                    onOpened: id => settingsModel.currentPage = id
+                                }
+                            }
+                        }
                     }
                 }
 
-                RowLayout {
+                PhLabel {
+                    objectName: "nothingFound"
                     Layout.fillWidth: true
-                    // A custom page owns its own actions; there is no generated
-                    // grid to reset.
-                    visible: detail.pageSource === ""
-
-                    PhButton {
-                        text: qsTr("Reset to Defaults")
-                        enabled: settingsModel.currentSection !== ""
-                        onClicked: settingsModel.resetCurrentSection()
-                    }
-
-                    Item { Layout.fillWidth: true }
+                    Layout.topMargin: 24
+                    visible: root.searching && settingsModel.shown.length === 0
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    color: theme.color.textFaint
+                    text: qsTr("No setting matches “%1”.").arg(settingsModel.query.trim())
                 }
             }
         }
     }
-
-    Component.onCompleted: root.selectFirst()
 }

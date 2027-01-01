@@ -10,7 +10,7 @@ PH_REGISTRATION {
       .constructor<>()
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Editor")
-      .typeMeta(PhMeta::Category, "Viewport")
+      .typeMeta(PhMeta::Category, "Editing")
       .property("orbitSensitivity", &PhViewportSettings::orbitSensitivity)
       .meta(PhMeta::Min, 0.0005)
       .meta(PhMeta::Max, 0.05)

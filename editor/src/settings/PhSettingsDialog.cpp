@@ -20,7 +20,7 @@ QPointer<PhSettingsModel> g_settingsModel;
 
 void showSection(const QString &section) {
   if (g_settingsModel && !section.isEmpty())
-    g_settingsModel->setCurrentSection(section);
+    g_settingsModel->showSection(section);
 }
 } // namespace
 
@@ -37,7 +37,7 @@ void phShowSettingsDialog(QWidget *parent, const QString &section) {
   dialog->setWindowTitle(QObject::tr("Settings"));
   dialog->setModal(false);
   dialog->setAttribute(Qt::WA_DeleteOnClose);
-  dialog->resize(720, 480);
+  dialog->resize(960, 640);
 
   auto *view = new QQuickWidget(dialog);
   view->setResizeMode(QQuickWidget::SizeRootObjectToView);
@@ -55,6 +55,9 @@ void phShowSettingsDialog(QWidget *parent, const QString &section) {
   // Parented alongside the settings model, for the same reason: a section page
   // (PhMeta::SettingsPage) binds to it and must not outlive its bindings.
   auto *plugins = new PhPluginModel(view);
+  // A plugin brings its settings with it, and takes them along.
+  QObject::connect(plugins, &PhPluginModel::pluginsChanged, model,
+                   &PhSettingsModel::refresh);
   auto *outputBindings = new PhOutputBindingModel(view);
   auto *audioMix = new PhAudioMixModel(view);
 
@@ -70,7 +73,7 @@ void phShowSettingsDialog(QWidget *parent, const QString &section) {
   ctx->setContextProperty("outputBindingModel", outputBindings);
   ctx->setContextProperty("audioMixModel", audioMix);
   view->setSource(QUrl("qrc:/src/settings/SettingsWindow.qml"));
-  showSection(section); // after the page chose its first one
+  showSection(section); // once the page is there to scroll to it
 
   auto *layout = new QVBoxLayout(dialog);
   layout->setContentsMargins(0, 0, 0, 0);

@@ -31,6 +31,7 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
       .typeMeta(PhMeta::Category, "Credentials")
+      .typeMeta(PhMeta::SettingsTitle, "Passwords and Keys")
       .typeMeta(PhMeta::Description,
                 "Passwords and keys of this machine, by the name an asset "
                 "gives (a Database's credential, a Webhook's).")

@@ -379,7 +379,7 @@ PH_REGISTRATION {
       .constructor<>()
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
-      .typeMeta(PhMeta::Category, "Show Group")
+      .typeMeta(PhMeta::Category, "Output & Show")
       .typeMeta(PhMeta::Description,
                 "Several machines that play one show together. One leads, and "
                 "the others go by its clock.")

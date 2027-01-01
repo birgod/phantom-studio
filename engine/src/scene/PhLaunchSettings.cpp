@@ -10,7 +10,8 @@ PH_REGISTRATION {
       .constructor<>()
       .typeMeta(PhMeta::SettingsScope, "Project")
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
-      .typeMeta(PhMeta::Category, "Startup")
+      .typeMeta(PhMeta::Category, "Project")
+      .typeMeta(PhMeta::SettingsTitle, "Scenes at Launch")
       .typeMeta(PhMeta::Description,
                 "What the project runs when it is started.")
       .property("scenes", &PhLaunchSettings::scenes)

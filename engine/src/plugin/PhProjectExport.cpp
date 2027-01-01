@@ -547,8 +547,8 @@ struct Planner {
         !launch || launch->scenes.empty())
       report.warnings.push_back(
           "No scene opens at launch, so there is nothing for it to run: name "
-          "them in Settings > Startup > Scenes, or in Window > Scenes > Open "
-          "These at Launch");
+          "them in Settings > Project > Scenes at Launch, or in Window > "
+          "Scenes > Open These at Launch");
     else
       for (const std::string &scene : launch->scenes)
         if (!opens(scene))
@@ -656,13 +656,14 @@ struct Planner {
       if (signing.certificate.empty())
         report.errors.push_back(
             "Signing needs a certificate: give the name of one in the "
-            "keychain (Developer ID Application: ...) in Settings > Signing");
+            "keychain (Developer ID Application: ...) in Settings > Export > "
+            "Signing");
       report.macSigning = {signing.certificate, signing.notary};
       if (signing.notary.empty())
         report.warnings.push_back(
             "It is signed but not notarized, so a Mac that downloads it asks "
             "its owner to allow it: name the profile of notarytool in "
-            "Settings > Signing");
+            "Settings > Export > Signing");
     }
     if (chosen.installer)
       report.installerMaker = "hdiutil";

@@ -112,7 +112,7 @@ PhProgramSigner::of(const PhSigningSettings &settings, std::string &error) {
   if (settings.arguments.empty()) {
     if (settings.certificate.empty()) {
       error = "Signing needs a certificate: give the thumbprint of one this "
-              "computer has in Settings > Signing";
+              "computer has in Settings > Export > Signing";
       return std::nullopt;
     }
     // As it is copied out of a window: "a1 b2 c3".
@@ -140,8 +140,8 @@ PhProgramSigner::of(const PhSigningSettings &settings, std::string &error) {
       }
     }
     if (!hasFile) {
-      error = "Signing: the arguments in Settings > Signing do not say where "
-              "the file goes ({file})";
+      error = "Signing: the arguments in Settings > Export > Signing do not "
+              "say where the file goes ({file})";
       return std::nullopt;
     }
   }
@@ -149,7 +149,7 @@ PhProgramSigner::of(const PhSigningSettings &settings, std::string &error) {
     signer.tool = findSignTool();
   if (signer.tool.empty()) {
     error = "Signing needs signtool, which is part of the Windows SDK "
-            "(Signing Tools), or another tool in Settings > Signing";
+            "(Signing Tools), or another tool in Settings > Export > Signing";
     return std::nullopt;
   }
   return signer;
@@ -230,7 +230,7 @@ PH_REGISTRATION {
       .constructor<>()
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
-      .typeMeta(PhMeta::Category, "Signing")
+      .typeMeta(PhMeta::Category, "Export")
       .typeMeta(PhMeta::Description,
                 "With what this machine signs the applications it exports, "
                 "for exports that ask for it.")

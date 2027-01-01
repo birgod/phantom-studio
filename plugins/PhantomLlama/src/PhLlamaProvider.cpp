@@ -268,7 +268,7 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
   if (path.empty()) {
     response.errorMessage =
         "No GGUF model: import one into the project, or set one in "
-        "Settings > AI > Llama";
+        "Settings > Llama";
     return response;
   }
 

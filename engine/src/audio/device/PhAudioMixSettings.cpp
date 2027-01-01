@@ -60,6 +60,7 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::SettingsScope, "Project")
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
       .typeMeta(PhMeta::Category, "Audio")
+      .typeMeta(PhMeta::SettingsTitle, "Mix")
       // Its own page: a bus is a row with four fields, and the property grid
       // draws lists of single values only.
       .typeMeta(PhMeta::SettingsPage, "AudioMixPage.qml")

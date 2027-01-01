@@ -11,7 +11,8 @@ PH_REGISTRATION {
       .constructor<>()
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
-      .typeMeta(PhMeta::Category, "Hardware")
+      .typeMeta(PhMeta::Category, "Devices")
+      .typeMeta(PhMeta::SettingsTitle, "RFID Keys")
       .property("keys", &PhRfidSettings::keys)
       .meta(PhMeta::Secret)
       .meta(PhMeta::Description,

@@ -83,6 +83,7 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
       .typeMeta(PhMeta::Category, "Audio")
+      .typeMeta(PhMeta::SettingsTitle, "Devices")
       .property("outputDevice", &PhAudioSettings::outputDevice)
       .meta(PhMeta::Widget, "audioOutputDevice")
       .meta(PhMeta::Description,

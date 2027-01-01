@@ -115,7 +115,7 @@ Rectangle {
                 text: qsTr("Settings")
                 implicitWidth: 70; implicitHeight: 22
                 toolTip: qsTr("What this machine is called, and whether it leads (Show Group)")
-                onClicked: editorState.requestSettings()
+                onClicked: editorState.requestSettings("ShowGroupSettings")
             }
         }
 

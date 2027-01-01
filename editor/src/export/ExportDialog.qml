@@ -143,7 +143,7 @@ Rectangle {
                 PhCheckBox {
                     visible: exporter.application && Qt.platform.os !== "linux"
                     Layout.leftMargin: root.labelWidth
-                    text: qsTr("Sign it (Settings > Signing)")
+                    text: qsTr("Sign it (Settings > Export > Signing)")
                     checked: exporter.isSigned
                     onToggled: exporter.setSigned(checked)
                 }

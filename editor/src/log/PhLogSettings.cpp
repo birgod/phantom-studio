@@ -10,7 +10,7 @@ PH_REGISTRATION {
       .constructor<>()
       .typeMeta(PhMeta::SettingsScope, "User")
       .typeMeta(PhMeta::SettingsDomain, "Editor")
-      .typeMeta(PhMeta::Category, "Log")
+      .typeMeta(PhMeta::Category, "General")
       .property("historyLimit", &PhLogSettings::historyLimit)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
