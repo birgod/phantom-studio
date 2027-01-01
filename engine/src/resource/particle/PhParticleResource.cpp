@@ -35,6 +35,18 @@ void PhParticleResource::setSettings(PhParticleSettings settings) {
   notifyPropertyChanged();
 }
 
+bool PhParticleResource::isLiquid() const {
+  return settings()->matter == PhParticleMatter::Liquid;
+}
+
+void PhParticleResource::setLiquid(bool liquid) {
+  if (liquid == isLiquid())
+    return;
+  PhParticleSettings changed = *settings();
+  changed.matter = liquid ? PhParticleMatter::Liquid : PhParticleMatter::None;
+  setSettings(std::move(changed));
+}
+
 PhRef<PhTextureResource> PhParticleResource::texture() const {
   return _texture;
 }
@@ -384,22 +396,74 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The speed each comes back to by itself, whichever way it goes: "
             "what keeps a flock flying. 0 is none.")
-      .property("liquid", read<&S::liquid>(), write<&S::liquid>())
+      .property("matter", read<&S::matter>(), write<&S::matter>())
       .meta(PhMeta::Description,
-            "They keep one another out of the way as water does: they fill "
-            "what they are poured into and find their level. Give them "
-            "Gravity, a long Lifetime and a Collision with little Bounce. It "
-            "takes the GPU many times as long as particles that pass through "
-            "one another.")
+            "They keep one another out of the way, as what they are: a Liquid "
+            "fills what it is poured into and finds its level, Sand lies in "
+            "heaps, Snow holds together, packs and breaks, Mud stays as it was "
+            "pushed, Jelly goes back to how it was. Give them Gravity, a long "
+            "Lifetime and a Collision, of which a little Friction. It takes "
+            "the GPU many times as long as particles that pass through one "
+            "another.")
+      // What files had before there was more than one.
+      .property("liquid", &PhParticleResource::isLiquid,
+                &PhParticleResource::setLiquid)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::SavedAs, "matter")
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Description, "Matter is Liquid.")
+      .readOnlyProperty("hasMatter",
+                        [](const PhParticleResource &p) {
+                          return p.settings()->matter != PhParticleMatter::None;
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("hasFirmness",
+                        [](const PhParticleResource &p) {
+                          return p.settings()->matter > PhParticleMatter::Sand;
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
       .property("liquidSpacing", read<&S::liquidSpacing>(),
                 write<&S::liquidSpacing>())
+      .meta(PhMeta::Label, "Spacing")
+      .meta(PhMeta::EditorVisibleWhen, "hasMatter")
       .meta(PhMeta::Min, 0.001)
       .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
-            "How far apart those of a liquid are at rest: a litre is 8 of them "
+            "How far apart those of a Matter are at rest: a litre is 8 of them "
             "at 0.05, 1000 at 0.01. Size is best a little larger.")
+      .property("reposeAngle", read<&S::reposeAngle>(),
+                write<&S::reposeAngle>())
+      .meta(PhMeta::EditorVisibleWhen, "matter")
+      .meta(PhMeta::EditorVisibleEquals, PhParticleMatter::Sand)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 60)
+      .meta(PhMeta::Step, 1)
+      .meta(PhMeta::Unit, "°")
+      .meta(PhMeta::Description,
+            "How steep sand can lie: about 30 for round grains, 40 for gravel.")
+      .property("clumping", read<&S::clumping>(), write<&S::clumping>())
+      .meta(PhMeta::EditorVisibleWhen, "matter")
+      .meta(PhMeta::EditorVisibleEquals, PhParticleMatter::Sand)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "How sand holds together: 0 is dry, 1 is wet enough to build with.")
+      .property("firmness", read<&S::firmness>(), write<&S::firmness>())
+      .meta(PhMeta::EditorVisibleWhen, "hasFirmness")
+      .meta(PhMeta::Min, 0.01)
+      .meta(PhMeta::Step, 0.5)
+      .meta(PhMeta::Unit, "kPa")
+      .meta(PhMeta::Description,
+            "How hard snow is to press, how stiff jelly is, or what mud bears "
+            "before it gives: 1 is what 10 cm of water weigh on what is under "
+            "them. What stands higher sags the more.")
       .property("viscosity", read<&S::viscosity>(), write<&S::viscosity>())
+      .meta(PhMeta::EditorVisibleWhen, "matter")
+      .meta(PhMeta::EditorVisibleEquals, PhParticleMatter::Liquid)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Unit, "/s")
@@ -408,6 +472,8 @@ PH_REGISTRATION {
             "it go: about 1 for water, 30 and more for syrup.")
       .property("surfaceTension", read<&S::surfaceTension>(),
                 write<&S::surfaceTension>())
+      .meta(PhMeta::EditorVisibleWhen, "matter")
+      .meta(PhMeta::EditorVisibleEquals, PhParticleMatter::Liquid)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.5)
       .meta(PhMeta::Unit, "m/s²")
@@ -416,22 +482,26 @@ PH_REGISTRATION {
             "strands instead of spraying. 0 is not at all.")
       .property("liquidSurface", read<&S::liquidSurface>(),
                 write<&S::liquidSurface>())
+      .meta(PhMeta::Label, "As One Surface")
+      .meta(PhMeta::EditorVisibleWhen, "hasMatter")
       .meta(PhMeta::Description,
-            "A liquid is shown as one surface round all of it, made of the "
+            "The Matter is shown as one surface round all of it, made of the "
             "Material, in place of each particle by itself. In a 3D scene, and "
             "without a Mesh. Transmission in the Material is what water has. "
             "Its texture coordinates are metres along x and z.")
       .property("surfaceDetail", read<&S::surfaceDetail>(),
                 write<&S::surfaceDetail>())
+      .meta(PhMeta::EditorVisibleWhen, "liquidSurface")
       .meta(PhMeta::Min, PhLiquidSurface::LeastDetail)
       .meta(PhMeta::Max, PhLiquidSurface::MostDetail)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "How large the cells the surface is made of are, as a part of the "
-            "Liquid Spacing. Smaller is finer, and takes longer: half the size "
+            "Spacing. Smaller is finer, and takes longer: half the size "
             "about eight times.")
       .property("surfaceSmoothing", read<&S::surfaceSmoothing>(),
                 write<&S::surfaceSmoothing>())
+      .meta(PhMeta::EditorVisibleWhen, "liquidSurface")
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, PhLiquidSurface::MostSmoothing)
       .meta(

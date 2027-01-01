@@ -842,9 +842,9 @@ type Geometry.GeometryFillNode : GeometryNode
 type Geometry.GeometryFitTerrainNode : GeometryGroundNode
   constructor()
   property blend: float [m]
+  property lineWidth: float [m]
   property offset: float [m]
   property way: TerrainFit
-  property width: float [m]
 type Geometry.GeometryFractureNode : GeometryNode
   constructor()
   property apart: float
@@ -4796,6 +4796,7 @@ type Resource.ParticleResource : Resource
   property bounce: float
   property brightness: float
   property burst: int
+  property clumping: float
   property cohesion: float [m/s²]
   property collision: ParticleCollision
   property collisionSize: float
@@ -4805,6 +4806,7 @@ type Resource.ParticleResource : Resource
   property cruiseSpeed: float [m/s]
   property drag: float [/s]
   property facing: ParticleFacing
+  property firmness: float [kPa]
   property friction: float
   property graph: Ref<ParticleGraphResource>
   property graphLuts: List<Ref<ColorLutResource>>
@@ -4812,8 +4814,10 @@ type Resource.ParticleResource : Resource
   property graphTextures: List<Ref<TextureResource>>
   property graphValues: Variant
   property gravity: Vector3f [m/s²]
+  property hasFirmness: bool [readonly] [transient]
   property hasGraph: bool [readonly] [transient]
   property hasGraphLuts: bool [readonly] [transient]
+  property hasMatter: bool [readonly] [transient]
   property isLinked: bool [readonly] [transient]
   property lifetime: Vector2f [s]
   property lighting: float
@@ -4821,14 +4825,16 @@ type Resource.ParticleResource : Resource
   property linkMost: int
   property linkOpacity: float
   property linkWidth: float [m]
-  property liquid: bool
+  property liquid: bool [transient]
   property liquidSpacing: float [m]
   property liquidSurface: bool
   property material: Ref<SurfaceMaterial3dResource>
+  property matter: ParticleMatter
   property maxParticles: int
   property mesh: Ref<Mesh3dResource>
   property neighborDistance: float [m]
   property rate: float [/s]
+  property reposeAngle: float [°]
   property repulsion: float [m/s²]
   property returnDamping: float
   property returnStrength: float [/s²]
@@ -9327,6 +9333,7 @@ enum ParticleCollision: None=0 Bounce=1 Die=2
 enum ParticleEvent: Alive=0 Death=1 Hit=2
 enum ParticleFacing: Billboard=0 Stretched=1 Ribbon=2
 enum ParticleForceKind: Attract=0 Vortex=1 Wind=2 Turbulence=3 Kill=4 Surface=5 Field=6
+enum ParticleMatter: None=0 Liquid=1 Sand=2 Snow=3 Mud=4 Jelly=5
 enum ParticleShape: Point=0 Sphere=1 Box=2 Cone=3 Circle=4 Line=5
 enum ParticleSourceArea: Opaque=0 Bright=1
 enum ParticleSpace: World=0 Local=1

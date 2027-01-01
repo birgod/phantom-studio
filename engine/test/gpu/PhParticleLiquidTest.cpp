@@ -61,7 +61,7 @@ PhParticleSettings poured(const PhVector3f &box) {
   s.collision = PhParticleCollision::Bounce;
   s.bounce = 0.0f;
   s.friction = 0.0f;
-  s.liquid = true;
+  s.matter = PhParticleMatter::Liquid;
   s.liquidSpacing = kSpacing;
   return s;
 }
@@ -161,7 +161,7 @@ TEST_F(PhParticleLiquid, FindsItsLevel) {
     s.viscosity = 5.0f;
     Emitter emitter;
     emitter.loop = false;
-    emitter.metres = metres;
+    emitter.metres = emitter.unit = metres;
     emitter.matrix = placedAt(-0.5f / metres, 0.5f / metres, 0.0f);
     emitter.colliders = tank(1.5f, 0.5f);
     for (Collider &each : emitter.colliders)
@@ -188,7 +188,7 @@ TEST_F(PhParticleLiquid, FindsItsLevel) {
       ASSERT_LT(std::abs(p.position[2]), 0.25f);
     }
     // Without being one they all lie on the floor.
-    s.liquid = false;
+    s.matter = PhParticleMatter::None;
     EXPECT_LT(shapeOf(after(14.0, s, emitter)).middle.y() * metres, 0.05f);
   }
 }

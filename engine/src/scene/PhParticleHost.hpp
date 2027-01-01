@@ -229,12 +229,14 @@ protected:
     _playback.restart();
     _status.report(why);
   }
-  // What they run into, before prepareParticles; `unit` is how many metres
-  // across one of size 1 is drawn, but for this emitter's own scale.
+  // What they run into, before prepareParticles; `across` is how many metres
+  // across one of size 1 is drawn, but for this emitter's own scale, and `unit`
+  // how many one of the space they move in is.
   void setColliders(std::vector<PhParticleSystem::Collider> colliders,
-                    float unit) {
+                    float across, float unit) {
     _playback.emitter().colliders = std::move(colliders);
-    _playback.emitter().metres = unit * _sizeScale;
+    _playback.emitter().metres = across * _sizeScale;
+    _playback.emitter().unit = unit;
   }
   // What moves them, before prepareParticles; in an order of their own, for
   // what they add up to not to depend on how the scene came to be.

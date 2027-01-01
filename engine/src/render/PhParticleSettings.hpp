@@ -21,6 +21,16 @@ enum class PhParticleCollision {
   Die,
 };
 
+// What they are together, when they keep out of one another's way.
+enum class PhParticleMatter {
+  None,   // nothing: they pass through one another
+  Liquid, // it finds its level
+  Sand,   // it lies in heaps
+  Snow,   // it holds together, packs and breaks
+  Mud,    // it stays as it was pushed
+  Jelly,  // it goes back to how it was
+};
+
 // When particles are born of others.
 enum class PhParticleEvent {
   Alive, // all the while one of the others lives
@@ -90,14 +100,29 @@ struct PhParticleSettings {
            (repulsion != 0.0f || cohesion != 0.0f || alignment > 0.0f);
   }
 
-  // Or they are a liquid, no more of them in a place than there is room for:
+  // Or they are a matter, no more of them in a place than there is room for:
   // so far apart where they lie still.
-  bool liquid = false;
+  PhParticleMatter matter = PhParticleMatter::None;
   float liquidSpacing = 0.05f;
+  // Of sand, how steep a heap of it lies, in degrees, and how it holds
+  // together, 0 dry to 1 wet.
+  float reposeAngle = 35.0f;
+  float clumping = 0.0f;
+  // Of snow, mud and jelly, in kilopascals: how hard it is to press, or of mud
+  // what it bears before it gives.
+  float firmness = 5.0f;
+  // Of a liquid.
   float viscosity = 1.0f; // how fast one takes after those round it, a second
   // How strongly those near one another hold together: an acceleration.
   float surfaceTension = 0.0f;
-  bool isLiquid() const { return liquid && liquidSpacing > 0.0f; }
+  bool isLiquid() const {
+    return matter == PhParticleMatter::Liquid && liquidSpacing > 0.0f;
+  }
+  // One that PhMatterSolver moves.
+  bool isSolid() const {
+    return matter > PhParticleMatter::Liquid && liquidSpacing > 0.0f;
+  }
+  bool hasMatter() const { return isLiquid() || isSolid(); }
   // Shown as one surface round them all (PhLiquidSurface), in 3D.
   bool liquidSurface = false;
   float surfaceDetail = 0.5f; // how large its cells are, of the spacing

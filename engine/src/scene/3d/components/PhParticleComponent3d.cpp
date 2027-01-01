@@ -174,9 +174,9 @@ void PhParticleComponent3d::followed() {
 void PhParticleComponent3d::gatherSurroundings() {
   const auto shown = particles();
   if (shown && shown->settings()->collision != PhParticleCollision::None)
-    setColliders(colliders(), unitSize());
+    setColliders(colliders(), sizeOfOne(), unit());
   else
-    setColliders({}, 1.0f);
+    setColliders({}, 1.0f, unit());
   setForces(forces());
 }
 
@@ -231,7 +231,7 @@ std::shared_ptr<PhMesh3dResource> PhParticleComponent3d::mesh() const {
 
 bool PhParticleComponent3d::hasSurface() const {
   const auto shown = particles();
-  return shown && !shown->mesh() && shown->settings()->isLiquid() &&
+  return shown && !shown->mesh() && shown->settings()->hasMatter() &&
          shown->settings()->liquidSurface;
 }
 
@@ -253,9 +253,13 @@ PhMatrix4f PhParticleComponent3d::modelMatrix() const {
                                                      : PhMatrix4f::Identity();
 }
 
-float PhParticleComponent3d::unitSize() const {
-  float size = std::cbrt(
+float PhParticleComponent3d::unit() const {
+  return std::cbrt(
       std::abs(modelMatrix().toEigen().topLeftCorner<3, 3>().determinant()));
+}
+
+float PhParticleComponent3d::sizeOfOne() const {
+  float size = unit();
   if (const auto shown = mesh())
     if (const PhAABB &bounds = shown->localBounds(); bounds.isValid())
       size *= (bounds.max - bounds.min).maxCoeff();
@@ -448,8 +452,8 @@ void PhParticleComponent3d::makeShown() {
   }
   if (_liquid.isOverflowing())
     reportFollowed(PhDiagnostic::warning(
-        "The liquid's surface has holes: it is in too many drops. A larger "
-        "Liquid Spacing or Surface Detail takes less."));
+        "The surface has holes: it is in too many drops. A larger "
+        "Spacing or Surface Detail takes less."));
 }
 
 void PhParticleComponent3d::prepareView3d(const PhRender3dContext &context) {

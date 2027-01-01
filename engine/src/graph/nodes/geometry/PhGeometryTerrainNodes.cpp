@@ -387,8 +387,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Level fills and cuts, Raise only fills, and Lower only cuts.")
       .property(
-          "width", [](const Fit &n) { return n.fitting().width; },
-          [](Fit &n, float v) { n.set(&F::width, std::max(v, 0.0f), "width"); })
+          // ⚠️ Not "width": that is how wide the box of any node is drawn.
+          "lineWidth", [](const Fit &n) { return n.fitting().width; },
+          [](Fit &n, float v) {
+            n.set(&F::width, std::max(v, 0.0f), "lineWidth");
+          })
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.5)
       .meta(PhMeta::Unit, "m")

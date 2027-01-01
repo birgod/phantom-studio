@@ -304,7 +304,7 @@ TEST_F(PhGroundMeetingTest, ALevelOneIsAFloor) {
   floor.shape = Shape::Plane;
   PhParticleSettings s = rain(800);
   s.shapeSize = PhVector3f(0.5f, 0.5f, 0.5f);
-  s.liquid = true;
+  s.matter = PhParticleMatter::Liquid;
   s.liquidSpacing = 0.05f;
   s.size = PhVector2f(0.05f, 0.05f);
   PhParticleSystem::Emitter emitter;

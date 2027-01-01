@@ -126,7 +126,10 @@ cbuffer Params : register(b0, space2)
     // z: more where it is bright; w: they take its colour.
     uint4 source;
     // x: the picture holds linear light; y: its colour is scaled by its alpha;
-    // z: the points are in full, or the mesh's vertices are packed.
+    // z: the points are in full, or the mesh's vertices are packed; w: 0, or
+    // they are told how fast they would go, and something else moves them
+    // (particle_matter.comp.hlsl): then how far apart they lie, a float. What
+    // fills a shape is born evenly in it, as it would lie.
     uint4 sourcePicture;
     // x: points kept of each, 0 for none; y: the one this step's end is, or
     // past them; z: what becomes of them is written down; w: they are born of
@@ -164,8 +167,29 @@ struct Birth
     float3 direction;
 };
 
+// As at random, but evenly: the next is where the fewest are (Roberts 2018).
+float3 evenly(uint number)
+{
+    // Whole numbers go round by themselves, as far as they may count.
+    const uint3 at = number * uint3(3518319155u, 2882110345u, 2360945575u) + pcg(born.w);
+    return (at >> 8) * (1.0 / 16777216.0);
+}
+
+// One of the places in a box where they lie side by side, `apart`, all of them
+// before one comes again, and next to none of the last few.
+float3 sideBySide(uint number, float3 size, float apart)
+{
+    const float3 many = max(round(size / apart), 1.0);
+    if (many.x * many.y * many.z > 4e6)
+        return evenly(number);
+    const uint3 row = (uint3)many;
+    const uint places = row.x * row.y * row.z;
+    const uint at = number % places * (places % 1009 != 0 ? 1009 : 1013) % places;
+    return (float3(at % row.x, at / row.x % row.y, at / (row.x * row.y)) + 0.5) / many;
+}
+
 // In the emitter's own space.
-Birth birthOf(inout Random random)
+Birth birthOf(uint number, inout Random random)
 {
     const int kind = (int)shape.w;
     const bool surface = launch.w > 0.5;
@@ -177,8 +201,16 @@ Birth birthOf(inout Random random)
         birth.direction = spreadFrom(float3(0, 1, 0), kPi, random);
         const float r = surface ? 1.0 : pow(next(random), 1.0 / 3.0);
         birth.position = birth.direction * shape.x * r;
+        if (sourcePicture.w != 0 && !surface) {
+            const float3 at = evenly(number);
+            const float up = 2.0 * at.x - 1.0, out2 = sqrt(max(1.0 - up * up, 0.0));
+            birth.direction = float3(out2 * cos(2.0 * kPi * at.y), up, out2 * sin(2.0 * kPi * at.y));
+            birth.position = birth.direction * shape.x * pow(at.z, 1.0 / 3.0);
+        }
     } else if (kind == 2) { // Box
-        const float3 at = float3(next(random), next(random), next(random));
+        float3 at = float3(next(random), next(random), next(random));
+        if (sourcePicture.w != 0)
+            at = sideBySide(number, shape.xyz, asfloat(sourcePicture.w));
         birth.position = (at - 0.5) * shape.xyz;
         if (surface) {
             // A face, as often as it is large.
@@ -290,7 +322,7 @@ bool homeOf(uint number, out float3 homeFrom, out float3 homeTo)
     homeFrom = mul(sourceFrom, float4(origin.position, 1.0)).xyz;
     homeTo = mul(sourceTo, float4(origin.position, 1.0)).xyz;
 #else
-    const Birth birth = birthOf(random);
+    const Birth birth = birthOf(number, random);
     homeFrom = mul(emitterFrom, float4(birth.position, 1.0)).xyz;
     homeTo = mul(emitterTo, float4(birth.position, 1.0)).xyz;
 #endif
@@ -410,7 +442,7 @@ void main(uint3 id : SV_DispatchThreadID)
         if (source.w != 0)
             own = origin.color;
 #else
-        const Birth birth = birthOf(random);
+        const Birth birth = birthOf(number, random);
         position = mul(emitter, float4(birth.position, 1.0)).xyz;
         way = mul((float3x3)emitter, birth.direction);
 #endif
@@ -568,7 +600,8 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     velocity += force * dt;
     age += dt;
-    if (met.x == 0) {
+    if (sourcePicture.w != 0) {
+    } else if (met.x == 0) {
         position += velocity * factors.y * dt;
     } else {
         Surfaces surfaces;

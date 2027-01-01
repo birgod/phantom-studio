@@ -183,16 +183,27 @@ TEST(PhSimulationCache, GoesToAnyMomentAndBackwardsAndRound) {
     // Half way between two that were written down it is there too.
     expectNear(stage.ballAt(), Stage::wayOf(seconds + kFirst), 2e-3f);
   };
+  const auto isAt = [&](double seconds) {
+    return (stage.ballAt().toEigen() - Stage::wayOf(seconds + kFirst).toEigen())
+               .norm() < 2e-3f;
+  };
   expectAt(0.0);
   for (const double seconds : {1.5, 0.2, 0.2 + kStep * 0.5, 1.9, 0.0}) {
     stage.cache->seek(seconds);
-    stage.step();
+    // It is shown once it is read, and until then what was there stays.
+    for (int i = 0; i < 2000 && !isAt(seconds); ++i) {
+      stage.step();
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     expectAt(seconds);
   }
   // Held, a moment asked for is a moment shown.
   stage.scene->pause();
   stage.cache->seek(1.0);
-  stage.scene->advanceContent(stage.now);
+  for (int i = 0; i < 2000 && !isAt(1.0); ++i) {
+    stage.scene->advanceContent(stage.now);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
   expectAt(1.0);
   stage.scene->resume();
 

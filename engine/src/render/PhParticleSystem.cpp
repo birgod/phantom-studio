@@ -15,6 +15,7 @@
 #include "render/PhFog.hpp"
 #include "render/PhGpuSort.hpp"
 #include "render/PhLighting3d.hpp"
+#include "render/PhMatterSolver.hpp"
 #include "render/PhMeshDepth.hpp"
 #include "render/PhMeshPlacements.hpp"
 #include "render/PhParticleEntries.hpp"
@@ -27,6 +28,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <compare>
 #include <cstring>
@@ -62,6 +64,8 @@ constexpr size_t kMostSteps = 240;
 constexpr uint64_t kFlockingCost = 16;
 // And one of a liquid.
 constexpr uint64_t kLiquidCost = 64;
+// And in each part of a step one of sand, snow, mud or jelly.
+constexpr uint64_t kMatterCost = 3;
 // How often in a step those of a liquid push one another. Each push reaches as
 // far as they notice one another, so a deep one gives way a little.
 constexpr int kLiquidRounds = 4;
@@ -528,6 +532,7 @@ struct PhParticleSystem::Impl {
     StepUniform step{};
     std::optional<LiquidUniform> liquid;
     int rounds = 0; // of the liquid's
+    std::optional<PhMatterSolver::Step> matter;
   };
   std::deque<Planned> pending;
   // What the last step run left on the GPU.
@@ -559,6 +564,7 @@ struct PhParticleSystem::Impl {
   // Where a liquid's are while they push one another, by turns.
   std::array<std::unique_ptr<PhGpuBuffer>, 2> pushed;
   std::unique_ptr<PhGpuBuffer> nearOnes; // which are near each
+  PhMatterSolver solver;                 // of sand, snow, mud and jelly
   std::unique_ptr<PhGpuBuffer> order;    // PhGpuSort's pairs
   std::unique_ptr<PhGpuBuffer> placed;   // PhMeshPlacements
   std::unique_ptr<PhGpuBuffer> points;   // PhGpuPoint
@@ -667,6 +673,8 @@ struct PhParticleSystem::Impl {
       planned.step.meeting[0] = planned.step.meeting[1] = 0.0f;
       if (planned.liquid)
         planned.liquid->meeting[0] = 0.0f;
+      if (planned.matter)
+        planned.matter->from = planned.matter->pace = 0.0f;
     }
     const auto shown = shownColliders(emitter);
     std::vector<PhColliderEntry> entries;
@@ -789,6 +797,21 @@ struct PhParticleSystem::Impl {
         2.0f * std::max(s.returnDamping, 0.0f) * std::sqrt(u.cruising[2]);
     Planned &planned = pending.emplace_back();
     planned.step = u;
+    if (s.isSolid()) {
+      PhMatterSolver::Step &m = planned.matter.emplace(
+          PhMatterSolver::stepOf(s, stepSeconds, emitter.unit,
+                                 to.emitter.toEigen().block<3, 1>(0, 3)));
+      m.uniform.range[0] = u.range[1];
+      m.uniform.range[1] = u.range[3];
+      m.uniform.range[2] = u.range[2];
+      m.uniform.range[3] = emitter.seed;
+      m.uniform.sizes[3] = u.met[1];
+      m.uniform.meeting[2] = u.meeting[2];
+      m.uniform.meeting[3] = u.rebound[1];
+      std::copy_n(u.trail, 4, m.uniform.trail);
+      m.from = u.meeting[0];
+      m.pace = u.meeting[1];
+    }
     if (!s.isLiquid())
       return;
     LiquidUniform &l = planned.liquid.emplace();
@@ -803,7 +826,7 @@ struct PhParticleSystem::Impl {
     l.meeting[0] = to.part;
     l.meeting[1] = u.meeting[2];
     l.meeting[2] = u.rebound[1];
-    l.meeting[3] = std::max(emitter.metres, 1e-6f);
+    l.meeting[3] = std::max(emitter.unit, 1e-6f);
     planned.rounds = burst > 0 ? kLiquidRoundsAtBurst : kLiquidRounds;
     std::copy_n(u.trail, 4, l.trail);
   }
@@ -1027,7 +1050,8 @@ void PhParticleSystem::setSettings(
   if (!settings)
     settings = std::make_shared<const PhParticleSettings>();
   // What was kept is of other moments.
-  if (settings->trail != _impl->settings->trail)
+  if (settings->trail != _impl->settings->trail ||
+      settings->matter != _impl->settings->matter)
     clear();
   _impl->settings = std::move(settings);
   _impl->tableStale = true;
@@ -1270,12 +1294,13 @@ bool PhParticleSystem::Impl::start(PhGpuDevice &device,
 }
 
 uint64_t PhParticleSystem::Impl::costOf(const Run &run, size_t which) {
-  const auto &[step, liquid, rounds] = run.impl->pending[which];
+  const auto &[step, liquid, rounds, matter] = run.impl->pending[which];
   const uint64_t count = step.range[2];
   const bool flocking =
       step.pulled[1] != 0 && std::min(step.born[0], step.range[2]) > 1;
   uint64_t cost =
-      count * (1 + (flocking ? kFlockingCost : 0) + (liquid ? kLiquidCost : 0));
+      count * (1 + (flocking ? kFlockingCost : 0) + (liquid ? kLiquidCost : 0) +
+               (matter ? kMatterCost * uint64_t(matter->parts) : 0));
   for (const Run &each : run.followers)
     cost += costOf(each, which);
   return cost;
@@ -1393,6 +1418,7 @@ bool PhParticleSystem::Impl::stepOn(PhGpuDevice &device,
                                     size_t which) {
   StepUniform &step = pending[which].step;
   const auto &liquid = pending[which].liquid;
+  auto &matter = pending[which].matter;
   const uint32_t count = step.range[2];
   // Those that were there before it.
   const uint32_t old = std::min(step.born[0], count);
@@ -1407,6 +1433,8 @@ bool PhParticleSystem::Impl::stepOn(PhGpuDevice &device,
           : run.source.layout == PhPointLayout::Full;
   step.sourcePicture[0] = run.linear ? 1 : 0;
   step.sourcePicture[1] = run.source.premultiplied ? 1 : 0;
+  step.sourcePicture[3] =
+      matter ? std::bit_cast<uint32_t>(settings->liquidSpacing) : 0;
   step.trail[2] = run.followers.empty() ? 0 : 1;
   step.met[0] = static_cast<uint32_t>(meets.size());
   step.pulled[0] = static_cast<uint32_t>(pulls.size());
@@ -1440,6 +1468,26 @@ bool PhParticleSystem::Impl::stepOn(PhGpuDevice &device,
       0, PhByteArray(run.block.data(), run.block.size()));
   commands.dispatch((count + kThreads - 1) / kThreads);
   commands.endComputePass();
+  if (matter) {
+    matter->uniform.trail[2] = step.trail[2];
+    matter->uniform.sizes[2] = static_cast<uint32_t>(meets.size());
+    PhPointGrid::Source alive;
+    alive.buffer = particles.get();
+    alive.particles = true;
+    alive.first = step.range[1];
+    alive.slots = step.range[3];
+    alive.count = count;
+    if (!grid.build(commands, alive, PhMatterSolver::nodeOf(*matter), capacity))
+      return false;
+    return solver.run(device, commands, *matter,
+                      {.particles = particles.get(),
+                       .trails = trails.get(),
+                       .notes = notes.get(),
+                       .colliders = colliders.get(),
+                       .fields = fields.buffer(),
+                       .overLife = table.get(),
+                       .order = grid.points()});
+  }
   return !liquid || count < 2 ||
          settle(device, commands, *liquid, pending[which].rounds);
 }
@@ -2057,6 +2105,15 @@ PH_REGISTRATION {
       .value("None", PhParticleCollision::None)
       .value("Bounce", PhParticleCollision::Bounce)
       .value("Die", PhParticleCollision::Die);
+
+  PhEnum<PhParticleMatter>("ParticleMatter")
+      .module("Render")
+      .value("None", PhParticleMatter::None)
+      .value("Liquid", PhParticleMatter::Liquid)
+      .value("Sand", PhParticleMatter::Sand)
+      .value("Snow", PhParticleMatter::Snow)
+      .value("Mud", PhParticleMatter::Mud)
+      .value("Jelly", PhParticleMatter::Jelly);
 
   PhEnum<PhParticleEvent>("ParticleEvent")
       .module("Render")

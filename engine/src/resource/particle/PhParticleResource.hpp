@@ -28,6 +28,9 @@ public:
     return _settings.get();
   }
   void setSettings(PhParticleSettings settings);
+  // Of its matter: what there was to set before there were others.
+  bool isLiquid() const;
+  void setLiquid(bool liquid);
 
   // What each particle shows. A soft disc without one.
   PhRef<PhTextureResource> texture() const;

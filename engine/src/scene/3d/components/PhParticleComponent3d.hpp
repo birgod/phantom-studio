@@ -116,8 +116,10 @@ private:
   void makeShown();
   // Trails, or lines between them.
   bool hasBands() const;
-  // How large one of size 1 is, in the space they move in.
-  float unitSize() const;
+  // How many metres one of the space they move in is, and how many across one
+  // of size 1.
+  float unit() const;
+  float sizeOfOne() const;
   std::vector<PhParticleSystem::Collider> colliders() const;
   std::vector<PhParticleSystem::Force> forces() const;
   // What they run into and what moves them, for the step.

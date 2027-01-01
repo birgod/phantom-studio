@@ -120,6 +120,8 @@ public:
     std::vector<Collider> colliders;
     // How many metres across one of size 1 is, to them.
     float metres = 1.0f;
+    // And how many one of the space they move in is.
+    float unit = 1.0f;
     // The first MaxForces count.
     std::vector<Force> forces;
   };

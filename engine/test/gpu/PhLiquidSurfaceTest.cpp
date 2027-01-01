@@ -297,7 +297,7 @@ struct Pool {
     s.shapeSize = PhVector3f(1.0f, 1.0f, 1.0f);
     s.speed = PhVector2f(0.0f, 0.0f);
     s.size = PhVector2f(kSpacing, kSpacing);
-    s.liquid = true;
+    s.matter = PhParticleMatter::Liquid;
     s.liquidSpacing = kSpacing;
     s.liquidSurface = true;
     kind = std::make_shared<PhParticleResource>();
