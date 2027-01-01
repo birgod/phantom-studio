@@ -6,8 +6,11 @@
 #include <core/PhFrameRate.hpp>
 #include <core/PhProviderServer.hpp>
 #include <os/PhFilePath.hpp>
+#include <output/PhNamedValue.hpp>
+#include <output/PhVariations.hpp>
 #include <render/PhOutputColor.hpp>
 #include <render/PhShotRenderer.hpp>
+#include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 
 #include <QDesktopServices>
@@ -124,11 +127,14 @@ void PhMovieRenderModel::readScene() {
   _settings.shutterAngle = before.shutterAngle;
   _settings.renderer = before.renderer;
   _settings.quality = before.quality;
+  _settings.boxes = before.boxes;
+  _settings.variations = before.variations;
   _views = server().views(shown[_scene]->asset);
   if (_fileChosen)
     _settings.file = before.file;
   else if (!_extensions.empty())
     fitFile(canWrite(wanted) ? wanted : _extensions.front());
+  readVariations();
   setView(0);
 }
 
@@ -297,8 +303,94 @@ void PhMovieRenderModel::settle() {
     _problem = tr("Give it a duration.");
   else if (!codec->accept(PhFilePath::fromUtf8(_settings.file), format, why))
     _problem = tr("Cannot render: %1").arg(QString::fromStdString(why));
+  else if (!_variationsProblem.empty())
+    _problem =
+        tr("Variations: %1").arg(QString::fromStdString(_variationsProblem));
   else
     _problem.clear();
+  emit changed();
+}
+
+void PhMovieRenderModel::readVariations() {
+  const PhVariations made =
+      phVariations(_settings.variations, _variationsProblem);
+  _movies = static_cast<int>(made.rows.size());
+  if (made.rows.empty())
+    return;
+  // ⚠️ The render reads the project's files, and these are the scenes as they
+  // are now: they are saved first, so it finds what is found here.
+  auto &scenes = PhEditor::engine().getSubsystem<PhSceneServer>();
+  for (const size_t row : {size_t{0}, made.rows.size() - 1})
+    for (const PhNamedValue &value : made.valuesOf(row)) {
+      // Among the assets, and then in each scene on its own thread.
+      std::string why = PhNamedValues::whyNot({}, value);
+      for (const std::string &asset : _settings.scenes) {
+        const auto runtime =
+            why.empty()
+                ? nullptr
+                : scenes.findRuntimeForSceneId(scenes.getSceneId(asset));
+        if (runtime)
+          runtime->runTaskSync([&](PhScene &scene) {
+            why = PhNamedValues::whyNot({&scene}, value);
+          });
+      }
+      if (!why.empty()) {
+        _variationsProblem = why;
+        return;
+      }
+    }
+}
+
+QString PhMovieRenderModel::variations() const {
+  QStringList lines;
+  for (const std::string &line : _settings.variations.values)
+    lines << QString::fromStdString(line);
+  return lines.join('\n');
+}
+
+QString PhMovieRenderModel::moviesFolder() const {
+  return QString::fromStdString(PhFilePath::shorten(
+      PhFilePath::toUtf8(PhVariationFiles(PhFilePath::fromUtf8(_settings.file))
+                             .table()
+                             .parent_path())));
+}
+
+void PhMovieRenderModel::setBoxes(bool boxes) {
+  _settings.boxes = boxes;
+  emit changed();
+}
+
+void PhMovieRenderModel::setVariations(const QString &lines) {
+  _settings.variations.values.clear();
+  if (!lines.trimmed().isEmpty())
+    for (const QString &line : lines.split('\n'))
+      _settings.variations.values.push_back(line.toStdString());
+  readVariations();
+  settle();
+}
+
+void PhMovieRenderModel::setVariationMix(int mix) {
+  _settings.variations.mix = static_cast<PhVariationMix>(std::clamp(mix, 0, 2));
+  readVariations();
+  settle();
+}
+
+void PhMovieRenderModel::setVariationCount(int count) {
+  _settings.variations.count =
+      std::clamp(count, 1, static_cast<int>(PhVariationSettings::Most));
+  readVariations();
+  settle();
+}
+
+void PhMovieRenderModel::setVariationSeed(int seed) {
+  _settings.variations.seed = std::max(0, seed);
+  readVariations();
+  settle();
+}
+
+void PhMovieRenderModel::setAtOnce(int count) {
+  _settings.variations.atOnce =
+      std::clamp(count, 1, PhVariationSettings::MostAtOnce);
   emit changed();
 }
 
@@ -315,7 +407,8 @@ void PhMovieRenderModel::setRuns(const QString &asset, bool runs) {
   std::erase(_settings.scenes, path);
   if (runs)
     _settings.scenes.push_back(path);
-  emit changed();
+  readVariations();
+  settle();
 }
 
 void PhMovieRenderModel::setView(int index) {
@@ -450,8 +543,9 @@ QString PhMovieRenderModel::fileInTheWay() const {
   const auto *codec = PhMovieCodecFor(extension());
   if (!codec)
     return {};
-  const fs::path file =
-      codec->firstFile(PhFilePath::fromUtf8(_settings.file), movieFormat());
+  const fs::path asked = PhFilePath::fromUtf8(_settings.file);
+  const fs::path file = codec->firstFile(
+      _movies > 0 ? PhVariationFiles(asked).movie(0) : asked, movieFormat());
   std::error_code error;
   return fs::exists(file, error)
              ? QString::fromStdString(PhFilePath::toUtf8(file))
@@ -474,8 +568,13 @@ void PhMovieRenderModel::dismiss() {
 }
 
 void PhMovieRenderModel::showFile() const {
-  QDesktopServices::openUrl(QUrl::fromLocalFile(
-      QFileInfo(QString::fromStdString(_job.settings.file)).absolutePath()));
+  const fs::path file = PhFilePath::fromUtf8(_job.settings.file);
+  const fs::path folder =
+      (_job.settings.variations.values.empty() ? file
+                                               : PhVariationFiles(file).table())
+          .parent_path();
+  QDesktopServices::openUrl(
+      QUrl::fromLocalFile(QString::fromStdString(PhFilePath::toUtf8(folder))));
 }
 
 void PhMovieRenderModel::readJob(uint64_t jobId) {
@@ -495,6 +594,8 @@ QVariantMap PhMovieRenderModel::job() const {
       {"waiting", _job.state == PhMovieRenderState::Waiting},
       {"frame", static_cast<qlonglong>(_job.frame)},
       {"frames", static_cast<qlonglong>(_job.frames)},
+      {"movie", _job.movie},
+      {"movies", _job.movies},
       {"part", _job.frames > 0 ? static_cast<double>(_job.frame) /
                                      static_cast<double>(_job.frames)
                                : -1.0},

@@ -27,6 +27,10 @@ struct PH_API PhMovieRenderJob {
   // Written so far, of how many; 0 of 0 until the first is.
   int64_t frame = 0;
   int64_t frames = 0;
+  // Of variations the movies that are over, of how many; 0 of 1 for a movie
+  // alone. The frames above are then of all of them.
+  int movie = 0;
+  int movies = 1;
   // How it ended. An Ok or a warning has a whole file.
   PhDiagnostic result;
 
@@ -51,6 +55,11 @@ struct PH_API PhMovieRenderChangedEvent {
 
 // Renders the open project's scenes into movies while it stays open for work:
 // each render is a PhantomRuntime of its own (--render), one after another.
+//
+// One with variations (PhVariationSettings) is as many of them, as many at the
+// same time as it says, into a folder of its own (PhVariationFiles) with a
+// table of what each was rendered with and a picture of all. Where the first
+// of them fails there is no use in the others, and they are left out.
 //
 // ⚠️ That process reads the project's files: what is not saved is not in the
 // movie.

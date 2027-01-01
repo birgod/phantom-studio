@@ -2,6 +2,7 @@
 
 #include "core/PhDiagnostic.hpp"
 #include "core/PhFrameRate.hpp"
+#include "output/PhVariations.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhOutputColor.hpp"
 #include "render/PhShotRenderer.hpp"
@@ -59,6 +60,17 @@ struct PhMovieRenderSettings {
   // besides is the engine's with any.
   std::string renderer;
   PhShotQuality quality; // of that one's
+  // What is other than in the project's files, a line each (PhNamedValue):
+  // "Lamp.intensity = 3". Set before anything plays.
+  std::vector<std::string> values;
+  // The same show over and over with other values, a movie for each
+  // (PhMovieRenderServer). phRenderMovie() renders one and leaves this alone.
+  PhVariationSettings variations;
+  // Beside the movie, where each thing is in each picture (PhThingBoxes): what
+  // a program is taught to find things with.
+  bool boxes = false;
+  // A .png to write of the frame in the middle. Empty: none.
+  std::string still;
   // The longest one frame waits for what it shows.
   std::chrono::milliseconds patience{30'000};
 };

@@ -71,6 +71,30 @@
 //                                          more, the less noise and the longer
 //                                          it takes (default: 128)
 //                    [--no-denoise]        leaves what noise there is
+//                    [--set <name>=<value>]
+//                                          other than in the project's files,
+//                                          and as often as wanted:
+//                                          Lamp.intensity=3, Lamp.position.y=2,
+//                                          Show.brightness=0.5 (a variable),
+//                                          Red.baseColor=#ff8800 (an asset)
+//                    [--vary <name>=<values>]
+//                                          a movie for each value, in a folder
+//                                          of the file's name with a table and
+//                                          a picture of all: 1,3,10 or 1..10x5
+//                                          or 1..10 step 3. Given again, each
+//                                          value with each of the others
+//                    [--mix every|side-by-side|random]
+//                                          how they go together instead: the
+//                                          first of each, then the second; or
+//                                          by chance, for which 1..10 is enough
+//                    [--count <number>]    of those by chance (default: 10)
+//                    [--seed <number>]     which those are (default: 1)
+//                    [--at-once <number>]  how many are rendered at the same
+//                                          time, 1 (the default) to 8
+//                    [--boxes]             <name>_boxes.json beside it: where
+//                                          each thing is in each picture, in
+//                                          the form of the COCO data set
+//                    [--still <file.png>]  the frame in the middle as well
 //   PhantomRuntime --install-plugin <file.phplugin>...
 //                                          into this machine's plugins (the
 //                                          user folder), and stop: where no
@@ -110,6 +134,7 @@
 #include <os/PhProcess.hpp>
 #include <output/PhMovieRender.hpp>
 #include <output/PhMovieRenderReport.hpp>
+#include <output/PhMovieRenderServer.hpp>
 #include <output/PhSiteSetup.hpp>
 #include <plugin/PhExportedApp.hpp>
 #include <plugin/PhPluginServer.hpp>
@@ -127,8 +152,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -187,7 +214,13 @@ void printUsage() {
       "[--bitrate <Mbps>]\n"
       "                       [--color sdr|pq|hlg] [--alpha]\n"
       "                       [--renderer <name>] [--rays <count>] "
-      "[--no-denoise]]\n"
+      "[--no-denoise]\n"
+      "                       [--set <name>=<value>]...\n"
+      "                       [--vary <name>=<values>]... "
+      "[--mix every|side-by-side|random]\n"
+      "                       [--count <number>] [--seed <number>] "
+      "[--at-once <number>]\n"
+      "                       [--boxes] [--still <file.png>]]\n"
       "       PhantomRuntime --install-plugin <file.phplugin>...\n"
       "                      [--user-dir <folder>] [--headless]\n");
 }
@@ -259,7 +292,9 @@ bool parse(int argc, char *argv[], Arguments &out) {
       out.render.view = argv[++i];
     else if ((argument == "--duration" || argument == "--from" ||
               argument == "--bitrate" || argument == "--samples" ||
-              argument == "--shutter" || argument == "--rays") &&
+              argument == "--shutter" || argument == "--rays" ||
+              argument == "--count" || argument == "--seed" ||
+              argument == "--at-once") &&
              i + 1 < argc) {
       if (!readNumber(argv[++i], number)) {
         std::fprintf(stderr, "PhantomRuntime: %s is a number, not '%s'\n",
@@ -276,6 +311,15 @@ bool parse(int argc, char *argv[], Arguments &out) {
       else if (argument == "--rays")
         out.render.quality.rays = static_cast<int>(
             std::clamp(number, 1.0, double(PhShotQuality::MostRays)));
+      else if (argument == "--count")
+        out.render.variations.count = static_cast<int>(
+            std::clamp(number, 1.0, double(PhVariationSettings::Most) + 1.0));
+      else if (argument == "--seed")
+        out.render.variations.seed =
+            static_cast<int>(std::min(number, 2147483647.0));
+      else if (argument == "--at-once")
+        out.render.variations.atOnce = static_cast<int>(
+            std::clamp(number, 1.0, double(PhVariationSettings::MostAtOnce)));
       else if (argument == "--shutter")
         out.render.shutterAngle = std::clamp(number, 0.0, 360.0);
       else
@@ -318,7 +362,30 @@ bool parse(int argc, char *argv[], Arguments &out) {
       out.render.alpha = true;
     else if (argument == "--passes")
       out.render.passes = true;
-    else if (argument == "--install-plugin" && i + 1 < argc)
+    else if (argument == "--boxes")
+      out.render.boxes = true;
+    else if (argument == "--still" && i + 1 < argc)
+      out.render.still = argv[++i];
+    else if (argument == "--set" && i + 1 < argc)
+      out.render.values.push_back(argv[++i]);
+    else if (argument == "--vary" && i + 1 < argc)
+      out.render.variations.values.push_back(argv[++i]);
+    else if (argument == "--mix" && i + 1 < argc) {
+      const std::string mix = argv[++i];
+      if (mix == "every")
+        out.render.variations.mix = PhVariationMix::Every;
+      else if (mix == "side-by-side")
+        out.render.variations.mix = PhVariationMix::SideBySide;
+      else if (mix == "random")
+        out.render.variations.mix = PhVariationMix::Random;
+      else {
+        std::fprintf(stderr,
+                     "PhantomRuntime: --mix is every, side-by-side or random, "
+                     "not '%s'\n",
+                     mix.c_str());
+        return false;
+      }
+    } else if (argument == "--install-plugin" && i + 1 < argc)
       out.installs.push_back(argv[++i]);
     else if (argument == "--disable-plugin" && i + 1 < argc)
       out.engine.disabledPlugins.push_back(argv[++i]);
@@ -365,6 +432,11 @@ bool parse(int argc, char *argv[], Arguments &out) {
       std::fprintf(stderr, "PhantomRuntime: what is '%s'?\n", argv[i]);
       return false;
     }
+  }
+  if (out.render.file.empty() &&
+      (!out.render.values.empty() || !out.render.variations.values.empty())) {
+    std::fprintf(stderr, "PhantomRuntime: --set and --vary go with --render\n");
+    return false;
   }
   if (!out.render.file.empty()) {
     if (out.render.duration <= 0.0) {
@@ -538,24 +610,55 @@ int installPlugins(PhPluginServer &plugins,
   return code;
 }
 
+// From here, as a path was given; not from the project.
+void fromHere(std::string &file) {
+  if (!file.empty() && !PhFilePath::hasVirtualPrefix(file))
+    file = PhFilePath::toUtf8(
+        fs::absolute(PhFilePath::fromUtf8(file)).lexically_normal());
+}
+
+// Each of them by a program of its own; this one waits.
+PhDiagnostic renderVariations(
+    PhEngine &engine, const PhMovieRenderSettings &settings,
+    const std::function<bool(const PhMovieRenderProgress &)> &progress) {
+  auto &renders = engine.getSubsystem<PhMovieRenderServer>();
+  const uint64_t id = renders.render(settings);
+  bool isStopped = false;
+  PhMovieRenderProgress told;
+  while (true) {
+    engine.update();
+    const PhMovieRenderJob job = renders.findJob(id);
+    if (job.isOver())
+      return job.result;
+    const bool isNews = job.frame != told.frame || job.frames != told.frames;
+    told = {job.frame, job.frames};
+    if (!isStopped &&
+        (isNews ? !progress(told) : engine.state() != PhEngineState::Running)) {
+      renders.stop(id);
+      isStopped = true;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+}
+
 // A line now and then, for a person at a terminal or a program that waits.
 int renderMovie(PhEngine &engine, PhMovieRenderSettings settings) {
-  // From here, as the path was given; not from the project.
-  if (!PhFilePath::hasVirtualPrefix(settings.file))
-    settings.file = PhFilePath::toUtf8(
-        fs::absolute(PhFilePath::fromUtf8(settings.file)).lexically_normal());
+  fromHere(settings.file);
+  fromHere(settings.still);
   auto told = std::chrono::steady_clock::time_point();
+  const auto progress = [&](const PhMovieRenderProgress &at) {
+    const auto now = std::chrono::steady_clock::now();
+    if (now - told >= std::chrono::milliseconds(500) || at.frame == at.frames) {
+      told = now;
+      std::printf("%s\n", PhMovieRenderReport::line(at).c_str());
+      std::fflush(stdout);
+    }
+    return engine.state() == PhEngineState::Running;
+  };
   const PhDiagnostic result =
-      phRenderMovie(settings, [&](const PhMovieRenderProgress &progress) {
-        const auto now = std::chrono::steady_clock::now();
-        if (now - told >= std::chrono::milliseconds(500) ||
-            progress.frame == progress.frames) {
-          told = now;
-          std::printf("%s\n", PhMovieRenderReport::line(progress).c_str());
-          std::fflush(stdout);
-        }
-        return engine.state() == PhEngineState::Running;
-      });
+      settings.variations.values.empty()
+          ? phRenderMovie(settings, progress)
+          : renderVariations(engine, settings, progress);
   const bool failed = result.severity == PhSeverity::Error;
   std::fprintf(failed ? stderr : stdout, "%s\n",
                PhMovieRenderReport::line(result).c_str());

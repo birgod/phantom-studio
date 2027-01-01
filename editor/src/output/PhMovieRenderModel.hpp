@@ -57,9 +57,23 @@ class PH_EDITOR_API PhMovieRenderModel : public QObject {
   Q_PROPERTY(int renderer READ renderer NOTIFY changed)
   Q_PROPERTY(int rays READ rays NOTIFY changed)
   Q_PROPERTY(bool denoise READ denoise NOTIFY changed)
+  // A file of where each thing is besides (PhMovieRenderSettings::boxes).
+  Q_PROPERTY(bool boxes READ boxes NOTIFY changed)
+  // The same over and over with other values (PhVariationSettings): a line for
+  // each that changes, how they go together, and how many movies that is; 0 for
+  // the one without any.
+  Q_PROPERTY(QString variations READ variations NOTIFY changed)
+  Q_PROPERTY(int variationMix READ variationMix NOTIFY changed)
+  Q_PROPERTY(int variationCount READ variationCount NOTIFY changed)
+  Q_PROPERTY(int variationSeed READ variationSeed NOTIFY changed)
+  Q_PROPERTY(int atOnce READ atOnce NOTIFY changed)
+  Q_PROPERTY(int movies READ movies NOTIFY changed)
+  // Where they go, by the project.
+  Q_PROPERTY(QString moviesFolder READ moviesFolder NOTIFY changed)
   // Why it cannot be rendered like this; empty when it can.
   Q_PROPERTY(QString problem READ problem NOTIFY changed)
-  // {active, over, frame, frames, part, severity, message, file}; `active`
+  // {active, over, frame, frames, movie, movies, part, severity, message,
+  // file}; `active`
   // while one is waited for or its result is looked at, a part of -1 before
   // the first frame.
   Q_PROPERTY(QVariantMap job READ job NOTIFY jobChanged)
@@ -103,6 +117,16 @@ public:
   int renderer() const;
   int rays() const { return _settings.quality.rays; }
   bool denoise() const { return _settings.quality.denoise; }
+  bool boxes() const { return _settings.boxes; }
+  QString variations() const;
+  int variationMix() const {
+    return static_cast<int>(_settings.variations.mix);
+  }
+  int variationCount() const { return _settings.variations.count; }
+  int variationSeed() const { return _settings.variations.seed; }
+  int atOnce() const { return _settings.variations.atOnce; }
+  int movies() const { return _movies; }
+  QString moviesFolder() const;
   QString problem() const { return _problem; }
   QVariantMap job() const;
 
@@ -124,6 +148,12 @@ public:
   Q_INVOKABLE void setRenderer(int index);
   Q_INVOKABLE void setRays(int rays);
   Q_INVOKABLE void setDenoise(bool denoise);
+  Q_INVOKABLE void setBoxes(bool boxes);
+  Q_INVOKABLE void setVariations(const QString &lines);
+  Q_INVOKABLE void setVariationMix(int mix);
+  Q_INVOKABLE void setVariationCount(int count);
+  Q_INVOKABLE void setVariationSeed(int seed);
+  Q_INVOKABLE void setAtOnce(int count);
 
   // The render button; whoever has the window asks what has to be asked first
   // and then calls start().
@@ -173,6 +203,8 @@ private:
   // After a change: what the format does not take is off, and whether it can
   // be rendered is found out.
   void settle();
+  // What the lines make, and whether the open scenes have what they name.
+  void readVariations();
   void readJob(uint64_t jobId);
 
   std::vector<Scene> _open;
@@ -188,6 +220,8 @@ private:
   // another's.
   std::filesystem::path _project;
   QString _problem;
+  int _movies = 0;
+  std::string _variationsProblem;
   PhMovieRenderJob _job;
   uint64_t _connection = 0;
 };

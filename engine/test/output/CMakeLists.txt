@@ -144,3 +144,35 @@ set_target_properties(PhProResTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhProResTest)
+
+add_executable(PhNamedValueTest ${CMAKE_CURRENT_SOURCE_DIR}/PhNamedValueTest.cpp)
+
+target_link_libraries(PhNamedValueTest PRIVATE
+    PhEngine
+    GTest::gtest
+    GTest::gtest_main
+)
+
+set_target_properties(PhNamedValueTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhNamedValueTest)
+
+add_executable(PhVariationsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhVariationsTest.cpp)
+
+target_link_libraries(PhVariationsTest PRIVATE
+    PhEngine
+    GTest::gtest
+    GTest::gtest_main
+)
+
+set_target_properties(PhVariationsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhVariationsTest)

@@ -425,6 +425,64 @@ TEST_F(PhRuntimeTest, RendersAShowIntoAFileAndStops) {
   EXPECT_GT(ofBoth({}), 240);
   EXPECT_LT(ofBoth({"--view", "Eye"}), 20);
 
+  // With other values than the project's files have, which stay as they are.
+  seen.clear();
+  EXPECT_EQ(render({"--scene", "Canvas.asset", "--render", wall, "--duration",
+                    "0.1", "--set", "Wall.backgroundColor=[0, 0, 1]", "--set",
+                    "Wall.size = [32, 16]", "--boxes", "--still",
+                    PhFilePath::toUtf8(root / "out" / "still.png")},
+                   seen),
+            0)
+      << seen;
+  ASSERT_TRUE(
+      PhReadImage(PhFilePath::toUtf8(root / "out" / "still.png"), image));
+  EXPECT_EQ(image.width(), 32);
+  EXPECT_LT(image.data()[0], 20);
+  EXPECT_GT(image.data()[2], 240);
+  EXPECT_TRUE(fs::exists(root / "out" / "wall_boxes.json"));
+  seen.clear();
+  EXPECT_EQ(render({"--scene", "Canvas.asset", "--render", wall, "--duration",
+                    "0.1", "--set", "Wall.colour=1"},
+                   seen),
+            1);
+  EXPECT_NE(seen.find("no property colour"), std::string::npos) << seen;
+
+  // Over and over, two at a time.
+  seen.clear();
+  EXPECT_EQ(render({"--scene", "Canvas.asset", "--render", wall, "--duration",
+                    "0.1", "--fps", "30", "--vary",
+                    "Wall.backgroundColor = #ff0000, #00ff00", "--vary",
+                    "Wall.opacity = 0.5..1 x 2", "--at-once", "2"},
+                   seen),
+            0)
+      << seen;
+  EXPECT_NE(seen.find("Rendered 4 of 4 movies"), std::string::npos) << seen;
+  EXPECT_NE(seen.find("frame 12/12"), std::string::npos) << seen;
+  ASSERT_TRUE(PhReadImage(
+      PhFilePath::toUtf8(root / "out" / "wall" / "wall_004.0002.png"), image));
+  EXPECT_LT(image.data()[0], 20);
+  EXPECT_GT(image.data()[1], 240);
+  ASSERT_TRUE(PhReadImage(
+      PhFilePath::toUtf8(root / "out" / "wall" / "wall_overview.png"), image));
+  {
+    std::ifstream table(root / "out" / "wall" / "wall_values.csv");
+    std::string line;
+    std::getline(table, line);
+    EXPECT_EQ(line, "movie,Wall.backgroundColor,Wall.opacity,result");
+    std::getline(table, line);
+    EXPECT_EQ(line, "wall_001.png,#ff0000,0.5,ok");
+  }
+  for (const auto &each : fs::directory_iterator(root / "out" / "wall"))
+    EXPECT_FALSE(each.path().filename().string().starts_with('.'))
+        << each.path();
+  // What goes wrong in the first goes wrong in all.
+  seen.clear();
+  EXPECT_EQ(render({"--scene", "Canvas.asset", "--render", wall, "--duration",
+                    "0.1", "--vary", "Wall.colour = 1..9 x 9"},
+                   seen),
+            1);
+  EXPECT_NE(seen.find("no property colour"), std::string::npos) << seen;
+
   // What cannot be drawn says why, and that it was not.
   seen.clear();
   EXPECT_EQ(

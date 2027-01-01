@@ -167,6 +167,62 @@ Rectangle {
                     onToggled: render.setPasses(checked)
                 }
 
+                PhCheckBox {
+                    Layout.leftMargin: root.labelWidth
+                    text: qsTr("A list of where each thing is, to train with (COCO)")
+                    checked: render.boxes
+                    onToggled: render.setBoxes(checked)
+                }
+
+                // The same again with other values: a movie for each.
+                Heading { text: qsTr("Variations") }
+                PhTextAreaField {
+                    Layout.fillWidth: true
+                    text: render.variations
+                    placeholderText: "Lamp.intensity = 1, 3, 10\nBall.position.y = 0..2 x 5"
+                    onCommit: text => render.setVariations(text)
+                }
+                PhLabel {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    color: theme.color.textMuted
+                    font.pixelSize: theme.font.size.small
+                    text: render.movies > 0
+                          ? qsTr("%1 movies, a table and a picture of all go to %2").arg(render.movies).arg(render.moviesFolder)
+                          : qsTr("A line for each value that changes. Copy Reference in the menu of a property has its name.")
+                }
+                PhComboField {
+                    label: qsTr("Together"); labelWidth: root.labelWidth
+                    visible: render.variations !== ""
+                    model: [qsTr("Each with all others"), qsTr("Side by side"), qsTr("By chance")]
+                    currentIndex: render.variationMix
+                    onActivated: index => render.setVariationMix(index)
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    visible: render.variations !== "" && render.variationMix === 2
+                    PhIntField {
+                        label: qsTr("Movies"); labelWidth: root.labelWidth
+                        min: 1; max: 1000
+                        value: render.variationCount
+                        onCommit: v => render.setVariationCount(v)
+                    }
+                    PhIntField {
+                        label: qsTr("Seed"); labelWidth: 40
+                        min: 0
+                        value: render.variationSeed
+                        onCommit: v => render.setVariationSeed(v)
+                    }
+                }
+                PhIntField {
+                    label: qsTr("At Once"); labelWidth: root.labelWidth
+                    visible: render.variations !== ""
+                    min: 1; max: 8
+                    value: render.atOnce
+                    onCommit: v => render.setAtOnce(v)
+                }
+
                 Heading {
                     visible: render.others.length > 0
                     text: qsTr("Scenes That Run Along")
@@ -198,7 +254,11 @@ Rectangle {
             PhButton {
                 text: qsTr("Render")
                 enabled: render.problem === ""
-                onClicked: render.requestStart()
+                onClicked: {
+                    // What is still being typed counts.
+                    forceActiveFocus()
+                    render.requestStart()
+                }
             }
         }
     }
@@ -237,6 +297,10 @@ Rectangle {
             text: root.job.over ? root.job.message
                 : root.job.waiting ? qsTr("Waiting for the one before it…")
                 : root.job.part < 0 ? qsTr("Opening the scenes…")
+                : root.job.movies > 1
+                  ? qsTr("%1 of %2 movies are done (frame %3 of %4)")
+                    .arg(root.job.movie).arg(root.job.movies)
+                    .arg(root.job.frame).arg(root.job.frames)
                 : qsTr("Frame %1 of %2").arg(root.job.frame).arg(root.job.frames)
             color: root.job.failed ? theme.color.error
                  : root.job.over && root.job.warning ? theme.color.warning

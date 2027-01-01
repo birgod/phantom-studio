@@ -3516,6 +3516,8 @@ type Output.MovieRenderJob
   property frame: long
   property frames: long
   property id: unsigned long
+  property movie: int
+  property movies: int
   property result: Diagnostic
   property settings: MovieRenderSettings
   property state: MovieRenderState
@@ -3532,14 +3534,23 @@ type Output.MovieRenderSettings
   constructor()
   property alpha: bool
   property bitrate: int
+  property boxes: bool
   property color: OutputColor
+  property denoise: bool
   property duration: double
   property file: string
   property frameRate: double
   property height: int
   property passes: bool
+  property rays: int
+  property renderer: string
+  property samples: int
   property scenes: List<string>
+  property shutterAngle: double [degrees]
   property start: double
+  property still: string
+  property values: List<string>
+  property variations: VariationSettings
   property view: string
   property width: int
 type Output.MovieRenderView
@@ -3605,6 +3616,13 @@ type Output.SiteChange
 type Output.SiteSettings : Settings
   constructor()
   property changes: List<SiteChange>
+type Output.VariationSettings
+  constructor()
+  property atOnce: int
+  property count: int
+  property mix: VariationMix
+  property seed: int
+  property values: List<string>
 type Physics.PhysicsDeformableControlPin
   constructor()
   property bodyId: string
@@ -9557,6 +9575,7 @@ enum TweenEasing: Linear=0 SmoothStep=1 SmootherStep=2 EaseInQuad=3 EaseOutQuad=
 enum TypeKind: Primitive=0 Class=1 Enum=2 Container=3
 enum UndistortFit: SameLens=0 Inside=1 Whole=2
 enum UnsavedChanges: Refuse=0 Save=1 Discard=2
+enum VariationMix: Every=0 SideBySide=1 Random=2
 enum VideoLevels: Auto=0 Video=1 Full=2
 enum VisionFormat: PNG=0 JPEG=1
 enum VoiceActivityMode: Voice=0 Hold=1

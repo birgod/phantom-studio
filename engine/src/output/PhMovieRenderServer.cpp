@@ -2,12 +2,17 @@
 
 #include "PhEngine.hpp"
 #include "animation/PhTimelinePlayer.hpp"
+#include "codec/PhCodecs.hpp"
 #include "core/PhActivity.hpp"
 #include "core/PhFrameRate.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
 #include "core/PhLog.hpp"
 #include "os/PhFilePath.hpp"
 #include "os/PhProcess.hpp"
+#include "output/PhContactSheet.hpp"
 #include "output/PhMovieRenderReport.hpp"
+#include "output/PhVariations.hpp"
 #include "plugin/PhExportedApp.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/3d/PhScene3d.hpp"
@@ -28,6 +33,8 @@
 #include <condition_variable>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <functional>
 #include <mutex>
 #include <stop_token>
 #include <thread>
@@ -61,10 +68,10 @@ void announce(uint64_t jobId) {
 
 std::string number(double value) { return std::format("{}", value); }
 
-std::vector<std::string> argumentsFor(const Entry &entry) {
-  const PhMovieRenderSettings &settings = entry.job.settings;
+std::vector<std::string> argumentsFor(const std::string &project,
+                                      const PhMovieRenderSettings &settings) {
   std::vector<std::string> args{
-      entry.project,
+      project,
       "--user-dir",
       PhFilePath::toUtf8(PhFilePath::userRoot()),
       // No window of it is to be seen; the GPU is there all the same.
@@ -107,7 +114,35 @@ std::vector<std::string> argumentsFor(const Entry &entry) {
     if (!settings.quality.denoise)
       args.emplace_back("--no-denoise");
   }
+  for (const auto &value : settings.values)
+    add("--set", value);
+  if (settings.boxes)
+    args.emplace_back("--boxes");
+  if (!settings.still.empty())
+    add("--still", settings.still);
   return args;
+}
+
+// A field of a table, in quotes where it would be taken for several.
+std::string fieldOf(const std::string &text) {
+  if (text.find_first_of(",\"\r\n") == std::string::npos)
+    return text;
+  std::string field = "\"";
+  for (const char c : text)
+    field += c == '"' ? std::string("\"\"") : std::string(1, c);
+  return field + "\"";
+}
+
+// The picture in a file that is then gone, small: there may be a thousand.
+std::shared_ptr<PhImage> takeStill(const std::filesystem::path &file) {
+  constexpr int kWide = 800;
+  auto image = std::make_shared<PhImage>();
+  const bool isRead = PhReadImage(PhFilePath::toUtf8(file), *image);
+  std::error_code error;
+  std::filesystem::remove(file, error);
+  while (isRead && image && image->width() >= kWide && image->height() > 1)
+    image = PhImageOps::resize(*image, image->width() / 2, image->height() / 2);
+  return isRead ? image : nullptr;
 }
 
 // What an error in its log says, past the time and place; empty when `line`
@@ -136,6 +171,11 @@ std::string refusal(const Entry &entry, const std::string &program) {
     return "Cannot render: there is nothing to render: give it a duration.";
   if (!std::filesystem::is_regular_file(PhFilePath::fromUtf8(program), error))
     return "Cannot render: there is no " + program + ".";
+  std::string why;
+  [[maybe_unused]] const auto variations =
+      phVariations(settings.variations, why);
+  if (!why.empty())
+    return "Cannot render: " + why + ".";
   return {};
 }
 } // namespace
@@ -176,7 +216,13 @@ struct PhMovieRenderServer::Impl {
       }
       announce(entry.job.id);
       bool stopped = false;
-      PhDiagnostic result = render(entry, renderer, quit, stopped);
+      std::string why;
+      const PhVariations variations =
+          phVariations(entry.job.settings.variations, why);
+      PhDiagnostic result =
+          variations.rows.empty()
+              ? renderAlone(entry, renderer, quit, stopped)
+              : renderAll(entry, variations, renderer, quit, stopped);
       if (result.severity == PhSeverity::Error)
         PH_LOG_ERROR("{}", result.message);
       else
@@ -194,12 +240,198 @@ struct PhMovieRenderServer::Impl {
     }
   }
 
-  PhDiagnostic render(const Entry &entry, const std::string &renderer,
-                      const std::stop_token &quit, bool &stopped) {
+  using Progress = std::function<void(const PhMovieRenderProgress &)>;
+
+  PhDiagnostic renderAlone(const Entry &entry, const std::string &renderer,
+                           const std::stop_token &quit, bool &stopped) {
+    PhActivity activity("Rendering " + nameOf(entry));
+    return render(entry, entry.job.settings, renderer, quit, stopped,
+                  [&](const PhMovieRenderProgress &progress) {
+                    if (progress.frames > 0)
+                      activity.setPart(static_cast<double>(progress.frame) /
+                                       static_cast<double>(progress.frames));
+                    {
+                      std::lock_guard lock(mutex);
+                      PhMovieRenderJob &job = find(entry.job.id)->job;
+                      job.frame = progress.frame;
+                      job.frames = progress.frames;
+                    }
+                    announce(entry.job.id);
+                  });
+  }
+
+  PhDiagnostic renderAll(const Entry &entry, const PhVariations &variations,
+                         const std::string &renderer,
+                         const std::stop_token &quit, bool &stopped) {
+    const PhMovieRenderSettings &asked = entry.job.settings;
+    const PhVariationFiles files(PhFilePath::fromUtf8(asked.file));
+    const size_t count = variations.rows.size();
     PhActivity activity(
-        "Rendering " +
-        PhFilePath::toUtf8(
-            PhFilePath::fromUtf8(entry.job.settings.file).filename()));
+        std::format("Rendering {} {} times", nameOf(entry), count));
+    std::error_code error;
+    std::filesystem::create_directories(files.table().parent_path(), error);
+
+    struct Movie {
+      int64_t frame = 0;
+      bool isOver = false;
+      bool isStopped = false;
+      PhDiagnostic result;
+      std::shared_ptr<PhImage> still;
+    };
+    std::vector<Movie> movies(count);
+    int64_t frames = 0; // of one
+    size_t next = 0;
+    bool isOneDone = false;
+    bool isHopeless = false;
+    // Under the mutex.
+    const auto tally = [&] {
+      PhMovieRenderJob &job = find(entry.job.id)->job;
+      job.frame = 0;
+      job.movie = 0;
+      for (const Movie &movie : movies) {
+        job.frame += movie.isOver ? frames : movie.frame;
+        job.movie += movie.isOver ? 1 : 0;
+      }
+      job.movies = static_cast<int>(count);
+      job.frames = frames * static_cast<int64_t>(count);
+      if (job.frames > 0)
+        activity.setPart(static_cast<double>(job.frame) /
+                         static_cast<double>(job.frames));
+    };
+    const auto work = [&] {
+      while (true) {
+        size_t at = 0;
+        {
+          std::lock_guard lock(mutex);
+          if (next >= count || isHopeless || quit.stop_requested() ||
+              find(entry.job.id)->stop)
+            return;
+          at = next++;
+        }
+        PhMovieRenderSettings settings = asked;
+        settings.variations = {};
+        settings.file = PhFilePath::toUtf8(files.movie(at));
+        settings.still = PhFilePath::toUtf8(files.still(at));
+        for (const PhNamedValue &value : variations.valuesOf(at))
+          settings.values.push_back(value.name + " = " + value.value);
+        bool isStopped = false;
+        PhDiagnostic result =
+            render(entry, settings, renderer, quit, isStopped,
+                   [&](const PhMovieRenderProgress &progress) {
+                     {
+                       std::lock_guard lock(mutex);
+                       movies[at].frame = progress.frame;
+                       frames = progress.frames;
+                       tally();
+                     }
+                     announce(entry.job.id);
+                   });
+        auto still = takeStill(files.still(at));
+        const bool isFailed = result.severity == PhSeverity::Error;
+        if (isFailed)
+          PH_LOG_ERROR("{}: {}", settings.file, result.message);
+        {
+          std::lock_guard lock(mutex);
+          Movie &movie = movies[at];
+          movie.isOver = true;
+          movie.isStopped = isStopped;
+          movie.result = std::move(result);
+          movie.still = isFailed ? nullptr : std::move(still);
+          isOneDone = isOneDone || !isFailed;
+          isHopeless = isFailed && !isOneDone;
+          tally();
+        }
+        announce(entry.job.id);
+      }
+    };
+    {
+      std::vector<std::jthread> others;
+      const int atOnce = std::clamp(asked.variations.atOnce, 1,
+                                    PhVariationSettings::MostAtOnce);
+      for (int i = 1; i < atOnce && static_cast<size_t>(i) < count; ++i)
+        others.emplace_back(work);
+      work();
+    }
+
+    // What there is now, also of one that was stopped.
+    std::string table = "movie";
+    for (const auto &name : variations.names)
+      table += "," + fieldOf(name);
+    table += ",result\n";
+    std::vector<PhContactPicture> pictures;
+    size_t whole = 0;
+    size_t off = 0;
+    std::string firstOff;
+    std::string firstError;
+    for (size_t i = 0; i < count; ++i) {
+      const Movie &movie = movies[i];
+      stopped = stopped || movie.isStopped || !movie.isOver;
+      const bool isFailed =
+          movie.isOver && movie.result.severity == PhSeverity::Error;
+      const bool isWhole = movie.isOver && !isFailed && !movie.isStopped;
+      whole += isWhole ? 1 : 0;
+      if (isFailed && firstError.empty())
+        firstError = movie.result.message;
+      if (isWhole && movie.result.severity == PhSeverity::Warning) {
+        ++off;
+        if (firstOff.empty())
+          firstOff = movie.result.message;
+      }
+      table += fieldOf(PhFilePath::toUtf8(files.movie(i).filename()));
+      PhContactPicture picture{movie.still, std::to_string(i + 1), {}};
+      for (const PhNamedValue &value : variations.valuesOf(i)) {
+        table += "," + fieldOf(value.value);
+        picture.lines.push_back(value.name + " = " + value.value);
+      }
+      table += "," +
+               fieldOf(!movie.isOver ? "not rendered"
+                       : isWhole && movie.result.severity != PhSeverity::Warning
+                           ? "ok"
+                           : movie.result.message) +
+               "\n";
+      pictures.push_back(std::move(picture));
+    }
+    stopped = stopped && !isHopeless;
+    if (!isOneDone)
+      return PhDiagnostic::error(
+          firstError.empty()
+              ? "Stopped rendering before there was a whole file."
+              : firstError);
+    std::ofstream out(files.table(), std::ios::binary | std::ios::trunc);
+    out << table;
+    out.close();
+    const auto sheet = phContactSheet(pictures, variations.across);
+    const bool isWritten =
+        !out.fail() && sheet &&
+        PhWriteImage(PhFilePath::toUtf8(files.overview()), *sheet);
+
+    std::string text = std::format(
+        "Rendered {} of {} movies to {}", whole, count,
+        PhFilePath::shorten(PhFilePath::toUtf8(files.table().parent_path())));
+    text += isWritten
+                ? std::format(", with {} and {}.",
+                              PhFilePath::toUtf8(files.overview().filename()),
+                              PhFilePath::toUtf8(files.table().filename()))
+                : ", but not the overview and the table of them.";
+    if (!firstError.empty())
+      text += " The first that failed: " + firstError;
+    if (off > 0)
+      text += std::format(" {} of them not as they should be; the first: {}",
+                          off, firstOff);
+    return whole == count && off == 0 && isWritten
+               ? PhDiagnostic::ok(std::move(text))
+               : PhDiagnostic::warning(std::move(text));
+  }
+
+  static std::string nameOf(const Entry &entry) {
+    return PhFilePath::toUtf8(
+        PhFilePath::fromUtf8(entry.job.settings.file).filename());
+  }
+
+  // One program, until it is over.
+  PhDiagnostic render(const Entry &entry, const PhMovieRenderSettings &settings,
+                      const std::string &renderer, const std::stop_token &quit,
+                      bool &stopped, const Progress &told) {
     PhProcess process;
     // What a script of the show starts goes with it.
     process.setProcessGroup(true);
@@ -209,7 +441,8 @@ struct PhMovieRenderServer::Impl {
       if (const auto variable = PhEngineConfig::secretVariable(name);
           variable != name)
         secrets.emplace_back(variable, value);
-    if (!process.start(renderer, argumentsFor(entry), secrets))
+    if (!process.start(renderer, argumentsFor(entry.project, settings),
+                       secrets))
       return PhDiagnostic::error("Cannot render: " + renderer +
                                  " did not start.");
 
@@ -218,18 +451,9 @@ struct PhMovieRenderServer::Impl {
     Clock::time_point until;
     bool ended = false;
     const auto read = [&](const std::string &line) {
-      if (const auto progress = PhMovieRenderReport::readProgress(line)) {
-        if (progress->frames > 0)
-          activity.setPart(static_cast<double>(progress->frame) /
-                           static_cast<double>(progress->frames));
-        {
-          std::lock_guard lock(mutex);
-          PhMovieRenderJob &job = find(entry.job.id)->job;
-          job.frame = progress->frame;
-          job.frames = progress->frames;
-        }
-        announce(entry.job.id);
-      } else if (auto said = PhMovieRenderReport::readResult(line))
+      if (const auto progress = PhMovieRenderReport::readProgress(line))
+        told(*progress);
+      else if (auto said = PhMovieRenderReport::readResult(line))
         result = std::move(said);
       else if (std::string error = errorIn(line); !error.empty())
         lastError = std::move(error);
@@ -390,6 +614,16 @@ uint64_t PhMovieRenderServer::render(const PhMovieRenderSettings &settings) {
       path = PhFilePath::projectRoot() / path;
     file = PhFilePath::toUtf8(path.lexically_normal());
   }
+  if (std::string &still = entry.job.settings.still; !still.empty()) {
+    std::filesystem::path path = PhFilePath::resolve(still);
+    if (path.is_relative())
+      path = PhFilePath::projectRoot() / path;
+    still = PhFilePath::toUtf8(path.lexically_normal());
+  }
+  const PhVariationSettings &variations = entry.job.settings.variations;
+  std::string why;
+  entry.job.movies =
+      std::max(1, static_cast<int>(phVariations(variations, why).rows.size()));
 
   std::lock_guard lock(_impl->mutex);
   const uint64_t id = _impl->entries.size() + 1;
@@ -497,7 +731,55 @@ PH_REGISTRATION {
       .property("passes", &PhMovieRenderSettings::passes)
       .meta(PhMeta::Description,
             "A mask of each thing or layer as well, and of a 3D scene's camera "
-            "depth, normals and motion, in the same file (.exr)");
+            "depth, normals and motion, in the same file (.exr)")
+      .property("boxes", &PhMovieRenderSettings::boxes)
+      .meta(PhMeta::Description,
+            "Beside it <name>_boxes.json: where each thing is in each picture, "
+            "by the names of nodes and layers, in the form of the COCO data "
+            "set")
+      .property("still", &PhMovieRenderSettings::still)
+      .meta(PhMeta::Description,
+            "A .png to write of the frame in the middle; empty: none")
+      .property("samples", &PhMovieRenderSettings::samples)
+      .meta(PhMeta::Description,
+            "How many pictures each frame is the mean of, up to 256: smooth "
+            "edges, and what moves blurred, for as many times as long")
+      .property("shutterAngle", &PhMovieRenderSettings::shutterAngle)
+      .meta(PhMeta::Unit, "degrees")
+      .meta(PhMeta::Description, "Over how much of a frame they are, of 360")
+      .property("renderer", &PhMovieRenderSettings::renderer)
+      .meta(PhMeta::Description,
+            "What draws the pictures of 3D cameras in place of the engine, by "
+            "the name a plugin gives it (Cycles); empty: the engine")
+      .property(
+          "rays",
+          [](const PhMovieRenderSettings &settings) {
+            return settings.quality.rays;
+          },
+          [](PhMovieRenderSettings &settings, int rays) {
+            settings.quality.rays =
+                std::clamp(rays, 1, PhShotQuality::MostRays);
+          })
+      .meta(PhMeta::Description, "Of that one, for each pixel")
+      .property(
+          "denoise",
+          [](const PhMovieRenderSettings &settings) {
+            return settings.quality.denoise;
+          },
+          [](PhMovieRenderSettings &settings, bool denoise) {
+            settings.quality.denoise = denoise;
+          })
+      .meta(PhMeta::Description, "Whether it smooths away what noise is left")
+      .property("values", &PhMovieRenderSettings::values)
+      .meta(PhMeta::Description,
+            "What is other than in the project's files, a line each: "
+            "'Lamp.intensity = 3', with names as in variations. Nothing is "
+            "saved")
+      .property("variations", &PhMovieRenderSettings::variations)
+      .meta(PhMeta::Description,
+            "The same over and over with other values: a movie for each in a "
+            "folder of the file's name, with a table (.csv) and a picture of "
+            "all. Empty: one movie");
 
   PhEnum<PhMovieRenderState>("MovieRenderState")
       .module("Output")
@@ -523,6 +805,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Frames written so far")
       .property("frames", &PhMovieRenderJob::frames)
       .meta(PhMeta::Description, "Of how many; 0 until the first is written")
+      .property("movie", &PhMovieRenderJob::movie)
+      .meta(PhMeta::Description, "Of variations the movies that are over")
+      .property("movies", &PhMovieRenderJob::movies)
+      .meta(PhMeta::Description, "Of how many; 1 without variations")
       .property("result", &PhMovieRenderJob::result)
       .meta(PhMeta::Description,
             "Once it is over: where the file is, what is off about it, or why "

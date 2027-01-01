@@ -235,6 +235,36 @@ TEST_F(PhMovieRenderModelTest, TheSamplesStayWhateverIsRendered) {
   EXPECT_EQ(model.settings().shutterAngle, 90.0);
 }
 
+TEST_F(PhMovieRenderModelTest, VariationsAreReadWithTheOpenScenes) {
+  PhMovieRenderModel model;
+  model.prepare(asset("Room.asset"));
+  model.setFormat(indexOf(model.formats(), "PNG"));
+  EXPECT_EQ(model.movies(), 0);
+  model.setVariations(
+      "Eye.fieldOfView = 30..90 x 3\n\n@Eye.position.y = 1, 2\n");
+  EXPECT_TRUE(model.problem().isEmpty()) << model.problem().toStdString();
+  EXPECT_EQ(model.movies(), 6);
+  EXPECT_TRUE(model.moviesFolder().endsWith("/renders/Room"))
+      << model.moviesFolder().toStdString();
+  model.setVariationMix(1);
+  EXPECT_TRUE(model.problem().contains("as many"))
+      << model.problem().toStdString();
+  model.setVariationMix(2);
+  model.setVariationCount(7);
+  EXPECT_EQ(model.movies(), 7);
+  EXPECT_TRUE(model.problem().isEmpty()) << model.problem().toStdString();
+  model.setVariations("Ear.fieldOfView = 30, 40");
+  EXPECT_TRUE(model.problem().contains("Ear")) << model.problem().toStdString();
+  // Another scene, which has no such thing either.
+  model.setVariations("Eye.fieldOfView = 30, 40");
+  EXPECT_TRUE(model.problem().isEmpty()) << model.problem().toStdString();
+  model.setScene(1);
+  EXPECT_FALSE(model.problem().isEmpty());
+  model.setVariations("");
+  EXPECT_EQ(model.movies(), 0);
+  EXPECT_TRUE(model.problem().isEmpty()) << model.problem().toStdString();
+}
+
 class NoRenderer : public PhShotRendererProvider {
 public:
   std::string name() const override { return "Slow"; }

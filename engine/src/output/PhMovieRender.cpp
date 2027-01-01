@@ -5,6 +5,7 @@
 #include "audio/device/PhAudioServer.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhByteArray.hpp"
+#include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhProviderServer.hpp"
 #include "core/PhShowClock.hpp"
@@ -13,6 +14,8 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "os/PhFilePath.hpp"
+#include "output/PhNamedValue.hpp"
+#include "output/PhThingBoxes.hpp"
 #include "output/PhThingShares.hpp"
 #include "render/PhOutputCompositor.hpp"
 #include "render/PhPictureSample.hpp"
@@ -111,13 +114,13 @@ public:
 
   // From here on, drawn at this size: a camera has none of its own. The scene
   // draws a feed in its step.
-  void open(const PhMovieFormat &format) {
+  void open(const PhMovieFormat &format, bool passes) {
     if (_canvas)
       return;
     PhCameraFeedPicture picture;
     picture.background = !format.alpha;
     picture.light = _is3d && format.color.transfer != PhColorTransfer::Sdr;
-    picture.passes = _is3d && format.passes;
+    picture.passes = _is3d && passes;
     _feed = PhCameraFeed::acquire(_sceneId, _cameraId, format.width,
                                   format.height, picture);
   }
@@ -376,6 +379,37 @@ public:
 
   const uint8_t *pixels() const { return _pixels.data(); }
 
+  // The same picture as any screen shows it, over black. Null when it could
+  // not be drawn.
+  std::shared_ptr<PhImage> still(PhGpuDevice &device, View &view) {
+    const int width = static_cast<int>(_surface->width());
+    const int height = static_cast<int>(_surface->height());
+    auto image = std::make_shared<PhImage>(width, height, PhPixelFormat::RGBA8);
+    if (_pixelBytes == 4 && !_color.isHdr() && !_alpha) {
+      std::ranges::copy(_pixels, image->data());
+      return image;
+    }
+    // Of several pictures a frame is the mean of, the last.
+    std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
+    const auto surface = device.newTexture();
+    surface->setFormat(PhGpuTextureFormat::RGBA8);
+    surface->setSize(_surface->width(), _surface->height());
+    surface->setUsage(PhGpuTextureUsage::ColorTarget |
+                      PhGpuTextureUsage::Sampler);
+    PhGpuTexture *picture = surface->create() ? view.picture(device) : nullptr;
+    const auto cb = picture ? device.acquireCommandBuffer() : nullptr;
+    PhOutputFeed feed;
+    feed.texture = picture;
+    feed.premultiplied = view.isPremultiplied();
+    PhOutputCompositor compositor;
+    if (!cb ||
+        !compositor.render(*cb, *surface, {feed},
+                           PhColor(0.0f, 0.0f, 0.0f, 1.0f), PhColorSpace{}) ||
+        !surface->download(*cb, image->data()))
+      return nullptr;
+    return image;
+  }
+
   // What the picture drawn last holds besides, the movement as over
   // `seconds`: how long a frame is.
   bool takePasses(PhGpuDevice &device, PhViewPasses *passes, double seconds) {
@@ -586,6 +620,21 @@ PhDiagnostic phRenderMovie(
   for (int i = 0; i < 3; ++i)
     step(engine, resources);
 
+  PhNamedValues values;
+  for (const std::string &line : settings.values) {
+    const auto value = PhNamedValue::from(line);
+    if (!value)
+      return failed(std::format(
+          "'{}' is not understood: a value is set as Lamp.intensity=3", line));
+    std::vector<PhScene *> opened;
+    for (const auto &runtime : runtimes)
+      opened.push_back(runtime->scene());
+    if (const std::string why = values.set(opened, *value); !why.empty())
+      return failed(why);
+  }
+  if (!settings.values.empty())
+    step(engine, resources);
+
   // A canvas is where a show comes together: looked for before the cameras.
   auto candidates = runtimes;
   std::ranges::stable_partition(candidates, [](const auto &runtime) {
@@ -621,6 +670,9 @@ PhDiagnostic phRenderMovie(
   format.passes = settings.passes;
   if (format.passes && !codec->takesPasses(path))
     return failed("only an .exr holds depth, normals, motion and masks");
+  // Drawn for either; what of it the file holds is up to the format.
+  const bool passes = settings.passes || settings.boxes;
+  PhThingBoxes boxes;
 
   const int samples =
       std::clamp(settings.samples, 1, PhMovieRenderSettings::MostSamples);
@@ -660,8 +712,8 @@ PhDiagnostic phRenderMovie(
         elapsed(frame + 2, format.frameRate, 1'000'000'000) - moment);
     const bool wanted = frame >= first;
     // Movement is told by the frame before, so that is looked at as well.
-    if (frame == first || (format.passes && frame + 1 == first))
-      view.open(format);
+    if (frame == first || (passes && frame + 1 == first))
+      view.open(format, passes);
     bool drawn = true;
     bool hasPasses = true;
     for (int i = 0; i < samples && drawn; ++i) {
@@ -679,13 +731,13 @@ PhDiagnostic phRenderMovie(
         drawn = reader.take(*device, view, i, samples);
       // Of one picture, not of all: the mean of a near thing and one behind it
       // is at neither.
-      if (wanted && format.passes && !view.is3d())
+      if (wanted && passes && !view.is3d())
         hasPasses =
             hasPasses && drawn && reader.takeCovers(*device, view, i, samples);
-      if (wanted && format.passes && view.is3d() && i == samples / 2)
+      if (wanted && passes && view.is3d() && i == samples / 2)
         hasPasses = reader.takePasses(*device, view.passes(),
                                       1.0 / format.frameRate.toFps());
-      if (wanted && format.passes && view.is3d() && hasPasses)
+      if (wanted && passes && view.is3d() && hasPasses)
         hasPasses = reader.takeThings(*device, view.passes(), i, samples);
     }
 
@@ -717,6 +769,18 @@ PhDiagnostic phRenderMovie(
       }
       if (format.passes)
         writer->givePasses(reader.passes());
+      if (settings.boxes) {
+        PhMovieFormat at = format;
+        at.firstFrame = first + written;
+        boxes.add(PhFilePath::toUtf8(codec->firstFile(path, at).filename()),
+                  first + written, format.width, format.height,
+                  reader.passes());
+      }
+      if (!settings.still.empty() && written == frames / 2) {
+        const auto still = reader.still(*device, view);
+        if (!still || !PhWriteImage(settings.still, *still))
+          PH_LOG_WARN("No still of it could be written to {}", settings.still);
+      }
       seeThrough = seeThrough || (format.alpha && reader.isSeeThrough());
       if (!writer->writeFrame(reader.pixels())) {
         error = writer->error();
@@ -749,6 +813,8 @@ PhDiagnostic phRenderMovie(
 
   if (writer && !writer->finish() && error.empty())
     error = writer->error();
+  if (writer && settings.boxes && error.empty())
+    error = boxes.write(PhThingBoxes::fileFor(path));
   if (!error.empty())
     return PhDiagnostic::error(
         std::format("Stopped rendering after {} of {} frames: {}.", written,
