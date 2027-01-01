@@ -90,6 +90,7 @@
 #include <settings/PhSettingsServer.hpp>
 #include <PhProject.hpp>
 
+#include <QAbstractEventDispatcher>
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
@@ -152,6 +153,31 @@ namespace {
 
 using QFlexDock::DockArea;
 using QFlexDock::DockPanel;
+
+// A QQuickWidget waits 5 ms before it draws, on a precise timer, and Windows
+// has 16 of those for the whole process. Waiting for the event loop all at
+// once, the panels made at launch took every one: Qt warned of each timer
+// after them, and those that go on (PhInputForwarder's) stayed coarse. So the
+// wait of a hidden panel ends here. It draws nothing then, as it would not
+// have when the timer fired: being shown has it draw.
+void endWaitsOfHiddenPanels() {
+#ifdef Q_OS_WIN
+  const auto *dispatcher = QAbstractEventDispatcher::instance();
+  if (!dispatcher)
+    return;
+  for (QWidget *widget : QApplication::allWidgets()) {
+    auto *panel = qobject_cast<QQuickWidget *>(widget);
+    if (!panel || panel->isVisible())
+      continue;
+    for (const auto &timer : dispatcher->timersForObject(panel)) {
+      if (timer.timerType != Qt::PreciseTimer || timer.interval.count() == 0)
+        continue;
+      QTimerEvent event(timer.timerId);
+      QCoreApplication::sendEvent(panel, &event);
+    }
+  }
+#endif
+}
 
 // What a QQuickWidget keeps at the widget boundary and its scene has to be
 // handed: the end of a field's focus on a press elsewhere, and the Tab key.
@@ -1132,7 +1158,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
     putPanelsAway();
   }
 
+  // Put away, each panel waits to draw again, and the new state has more wait.
+  endWaitsOfHiddenPanels();
   refreshEditorState();
+  endWaitsOfHiddenPanels();
 
   // Host the MCP server so external AI tools can drive the editor: as the
   // settings say (they apply again when edited), calls on the engine's thread.
@@ -2902,7 +2931,8 @@ void PhMainWindow::presentWindow() {
   if (size() == windowHandle()->size())
     drawAtShownSize();
   else // Should the size never arrive, as it is.
-    QTimer::singleShot(500, this, &PhMainWindow::drawAtShownSize);
+    QTimer::singleShot(500, Qt::CoarseTimer, this,
+                       &PhMainWindow::drawAtShownSize);
 #else
   showMaximized();
 #endif
@@ -3981,5 +4011,6 @@ PhMainWindow::createPanel(const QString &id, const QString &title,
   // Every fixed panel is listed: this is what the Window menu is built from,
   // so a panel missing from it could be closed and never reopened.
   _panelIds.append(id);
+  endWaitsOfHiddenPanels();
   return panel;
 }
