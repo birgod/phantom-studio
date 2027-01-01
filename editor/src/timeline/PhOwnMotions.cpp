@@ -11,6 +11,7 @@
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneNode.hpp>
 #include <scene/composite/PhLayer.hpp>
+#include <scene/composite/components/PhTextLayerComponent.hpp>
 #include <serialization/PhArchiveFile.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 
@@ -40,6 +41,7 @@ constexpr const char *kLayers = "layers";
 constexpr const char *kRooted = "rooted";
 constexpr const char *kDrawing = "drawing";
 constexpr const char *kLooks = "looks";
+constexpr const char *kTexts = "texts";
 constexpr const char *kSide = "side";
 constexpr const char *kFontSize = "fontSize";
 constexpr const char *kModifiers = "modifiers";
@@ -182,6 +184,25 @@ bool isUnder(const PhSceneNode &node, const PhSceneNode &other) {
   return above;
 }
 
+// The texts under a node, from the top, but for what of it is none of its own.
+std::vector<PhLayer *>
+textsUnder(const PhSceneNode &node,
+           const std::function<bool(const PhSceneNode &)> &isOfAnother) {
+  std::vector<PhLayer *> texts;
+  const auto collect = [&](const auto &self, const PhSceneNode &under) -> void {
+    for (PhSceneNode *child : under.childNodes()) {
+      if (!child->isActive() || isOfAnother(*child))
+        continue;
+      if (auto *layer = dynamic_cast<PhLayer *>(child);
+          layer && layer->getEnabledComponent<PhTextLayerComponent>())
+        texts.push_back(layer);
+      self(self, *child);
+    }
+  };
+  collect(collect, node);
+  return texts;
+}
+
 // What a motion made of keys is by, for one node.
 struct OfNode {
   PhObject *node;
@@ -301,6 +322,20 @@ std::optional<Motion> made(const PhTimeline &timeline,
   }
   if (nodes.empty())
     return std::nullopt;
+  for (size_t i = 0; withOutlines && i < nodes.size(); ++i) {
+    if (!nodes[i])
+      continue;
+    auto &texts = several.layers[i].texts;
+    for (const PhLayer *text : textsUnder(*nodes[i], [&](const auto &node) {
+           return std::ranges::find(nodes, &node) != nodes.end();
+         }))
+      texts.push_back({text->name(), PhShapeLooks::made(timeline, {}, {},
+                                                        componentOf, text)});
+    if (std::ranges::none_of(texts, [](const Motion::Text &text) {
+          return text.looks.has_value();
+        }))
+      texts.clear();
+  }
   if (nodes.size() == 1) {
     Motion one = std::move(several.layers[0]);
     one.name.clear();
@@ -320,11 +355,20 @@ std::optional<Motion> made(const PhTimeline &timeline,
 
 bool hasOutlines(const PhTimeline &timeline, const PhKeyEdits::Keys &keys,
                  const ObjectOf &objectOf) {
+  const auto componentOf = componentsOf(objectOf);
   return std::ranges::any_of(
       byNode(timeline, keys, objectOf), [&](const OfNode &each) {
         const auto *layer = dynamic_cast<const PhLayer *>(each.node);
-        return layer && PhShapeLooks::hasOutlines(
-                            timeline, each.all, componentsOf(objectOf), *layer);
+        const auto *node = dynamic_cast<const PhSceneNode *>(each.node);
+        return (layer && PhShapeLooks::hasOutlines(timeline, each.all,
+                                                   componentOf, *layer)) ||
+               (node &&
+                std::ranges::any_of(
+                    textsUnder(*node, [](const auto &) { return false; }),
+                    [&](const PhLayer *text) {
+                      return PhShapeLooks::hasOutlines(timeline, {},
+                                                       componentOf, *text);
+                    }));
       });
 }
 
@@ -520,6 +564,46 @@ bool takes(const Motion &motion, const std::vector<PhObject *> &objects) {
 
 namespace {
 
+// Which of the texts under `node` looks as which of the motion: one that is
+// called the same, or else the next one, and the last one for all that are more
+// than those.
+std::vector<std::pair<PhLayer *, const Motion::Text *>>
+textsFor(const Motion &motion, PhSceneNode &node,
+         const std::function<bool(const PhSceneNode &)> &isOfAnother) {
+  std::vector<std::pair<PhLayer *, const Motion::Text *>> found;
+  if (motion.texts.empty())
+    return found;
+  for (PhLayer *text : textsUnder(node, isOfAnother))
+    found.emplace_back(text, nullptr);
+  if (found.empty()) {
+    // A text by itself is as the first one of them that is anything.
+    const auto its =
+        std::ranges::find_if(motion.texts, [](const Motion::Text &text) {
+          return text.looks.has_value();
+        });
+    if (auto *layer = dynamic_cast<PhLayer *>(&node);
+        layer && !motion.looks && its != motion.texts.end() &&
+        layer->getEnabledComponent<PhTextLayerComponent>())
+      found.emplace_back(layer, &*its);
+    return found;
+  }
+  std::vector<const Motion::Text *> left;
+  for (const Motion::Text &text : motion.texts) {
+    const auto its = std::ranges::find_if(found, [&](const auto &each) {
+      return !each.second && each.first->name() == text.name;
+    });
+    if (its == found.end())
+      left.push_back(&text);
+    else
+      its->second = &text;
+  }
+  auto next = left.begin();
+  for (auto &[text, as] : found)
+    if (!as)
+      as = next != left.end() ? *next++ : &motion.texts.back();
+  return found;
+}
+
 // What goes on what, and how much later than the playhead it begins.
 struct Target {
   PhObject *object;
@@ -646,6 +730,17 @@ PhMotionSteps::Placed putOn(PhScene &scene, PhObject *owner,
       PhShapeLooks::put(timeline, owner, object, looks, time, looking,
                         result.keys, making);
     }
+    if (node)
+      for (const auto &[text, as] :
+           textsFor(motion, *node, [&](const PhSceneNode &each) {
+             return std::ranges::any_of(targets, [&](const Target &target) {
+               return target.object == &each;
+             });
+           }))
+        // That of a prefab is as that has it.
+        if (as->looks && !text->hasFlag(PhNodeFlag::OfPrefab))
+          PhShapeLooks::put(timeline, owner, *text, *as->looks, time, looking,
+                            result.keys, making);
   };
 
   auto edits = PhTimelineOwner::edited(
@@ -788,7 +883,49 @@ bool has(const std::string &name) {
 
 namespace {
 
-// What a file has of one layer.
+// What a file has of how something looks.
+PhArchive savedOf(const PhShapeLooks::Own &own) {
+  PhArchive saved = PhArchive::object({{kAfter, own.after},
+                                       {kSide, own.side},
+                                       {kFontSize, own.fontSize},
+                                       {kKeys, savedKeys(own.keys)}});
+  for (const PhShapeLooks::Own::Modifier &modifier : own.modifiers)
+    saved[kModifiers].push(PhArchive::object(
+        {{kTarget, modifier.target}, {kComponent, modifier.component}}));
+  for (const PhShapeLooks::Own::Paint &paint : own.paints)
+    saved[kPaints].push(PhArchive::object(
+        {{kTarget, paint.target}, {kComponent, paint.component}}));
+  if (own.outline.isObject())
+    saved[kOutline] = own.outline;
+  return saved;
+}
+std::optional<PhShapeLooks::Own> looksFrom(const PhArchive *looks) {
+  if (!looks || !looks->isObject())
+    return std::nullopt;
+  PhShapeLooks::Own own;
+  own.after = looks->value(kAfter, 0.0);
+  own.side = looks->value(kSide, 0.0);
+  own.fontSize = looks->value(kFontSize, 0.0);
+  if (const PhArchive *all = looks->find(kModifiers); all && all->isArray())
+    for (const PhArchive &modifier : all->elements())
+      own.modifiers.push_back(
+          {modifier.value(kTarget, ""),
+           modifier.value(kComponent, PhArchive::object())});
+  if (const PhArchive *all = looks->find(kPaints); all && all->isArray())
+    for (const PhArchive &paint : all->elements())
+      own.paints.push_back({paint.value(kTarget, ""),
+                            paint.value(kComponent, PhArchive::object())});
+  if (const PhArchive *outline = looks->find(kOutline);
+      outline && outline->isObject())
+    own.outline = *outline;
+  const bool isAny = readKeys(own.keys, looks->find(kKeys)) &&
+                     own.after >= 0.0 &&
+                     (std::ranges::any_of(own.keys.tracks(), hasKeys) ||
+                      !own.modifiers.empty() || own.outline.isObject());
+  return isAny ? std::optional(std::move(own)) : std::nullopt;
+}
+
+// And of one layer.
 PhArchive savedOf(const Motion &motion) {
   PhArchive saved = PhArchive::object();
   saved[kMotion] = savedKeys(motion.keys);
@@ -801,19 +938,13 @@ PhArchive savedOf(const Motion &motion) {
                                          {kLineOnlyThere, own->isLineOnlyThere},
                                          {kHasFill, own->hasFill},
                                          {kKeys, savedKeys(own->keys)}});
-  if (const auto &own = motion.looks) {
-    saved[kLooks] = PhArchive::object({{kAfter, own->after},
-                                       {kSide, own->side},
-                                       {kFontSize, own->fontSize},
-                                       {kKeys, savedKeys(own->keys)}});
-    for (const PhShapeLooks::Own::Modifier &modifier : own->modifiers)
-      saved[kLooks][kModifiers].push(PhArchive::object(
-          {{kTarget, modifier.target}, {kComponent, modifier.component}}));
-    for (const PhShapeLooks::Own::Paint &paint : own->paints)
-      saved[kLooks][kPaints].push(PhArchive::object(
-          {{kTarget, paint.target}, {kComponent, paint.component}}));
-    if (own->outline.isObject())
-      saved[kLooks][kOutline] = own->outline;
+  if (motion.looks)
+    saved[kLooks] = savedOf(*motion.looks);
+  for (const Motion::Text &text : motion.texts) {
+    PhArchive its = PhArchive::object({{kName, text.name}});
+    if (text.looks)
+      its[kLooks] = savedOf(*text.looks);
+    saved[kTexts].push(std::move(its));
   }
   return saved;
 }
@@ -837,28 +968,12 @@ std::optional<Motion> motionFrom(const PhArchive &saved) {
         std::ranges::any_of(own.keys.tracks(), hasKeys))
       motion.drawing = std::move(own);
   }
-  if (const PhArchive *looks = saved.find(kLooks); looks && looks->isObject()) {
-    PhShapeLooks::Own own;
-    own.after = looks->value(kAfter, 0.0);
-    own.side = looks->value(kSide, 0.0);
-    own.fontSize = looks->value(kFontSize, 0.0);
-    if (const PhArchive *all = looks->find(kModifiers); all && all->isArray())
-      for (const PhArchive &modifier : all->elements())
-        own.modifiers.push_back(
-            {modifier.value(kTarget, ""),
-             modifier.value(kComponent, PhArchive::object())});
-    if (const PhArchive *all = looks->find(kPaints); all && all->isArray())
-      for (const PhArchive &paint : all->elements())
-        own.paints.push_back({paint.value(kTarget, ""),
-                              paint.value(kComponent, PhArchive::object())});
-    if (const PhArchive *outline = looks->find(kOutline);
-        outline && outline->isObject())
-      own.outline = *outline;
-    if (readKeys(own.keys, looks->find(kKeys)) && own.after >= 0.0 &&
-        (std::ranges::any_of(own.keys.tracks(), hasKeys) ||
-         !own.modifiers.empty() || own.outline.isObject()))
-      motion.looks = std::move(own);
-  }
+  motion.looks = looksFrom(saved.find(kLooks));
+  if (const PhArchive *texts = saved.find(kTexts); texts && texts->isArray())
+    for (const PhArchive &text : texts->elements())
+      if (text.isObject())
+        motion.texts.push_back(
+            {text.value(kName, ""), looksFrom(text.find(kLooks))});
   auto tracks = motion.keys.tracks();
   std::erase_if(tracks, [&](const PhTimelineTrack &track) {
     const auto part = partOf(track);

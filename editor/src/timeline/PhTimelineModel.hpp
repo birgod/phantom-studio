@@ -300,8 +300,8 @@ public:
   // Saves keys of nodes, and of what is on them that moves them, as such a
   // motion: `comesTo` how that is by itself, or starting from it, where they do
   // not say that, or else as is likely for each. `withOutlines` has a text get
-  // all outlines, shadows and extrusions of the one it is made of. False when
-  // they are none.
+  // all outlines, shadows and extrusions of the one it is made of, as also
+  // those under what moves do. False when they are none.
   Q_INVOKABLE bool saveMotion(const QVariantList &keys, const QString &name,
                               bool comesTo, bool withOutlines = false);
   Q_INVOKABLE bool saveMotion(const QVariantList &keys, const QString &name);

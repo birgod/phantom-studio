@@ -15,7 +15,7 @@ PhSaveMotionDialog::PhSaveMotionDialog(bool hasSides,
                                        bool hasOutlines, QWidget *parent)
     : QDialog(parent), _name(new QLineEdit), _side(new QComboBox),
       _outlines(new QCheckBox(
-          tr("With the outlines, shadows and extrusions of the text"))),
+          tr("With the outlines, shadows and extrusions of texts"))),
       _note(new QLabel) {
   setWindowTitle(tr("Save as Motion"));
   _name->setPlaceholderText(tr("What it is called in the Motion menu"));

@@ -2373,6 +2373,107 @@ TEST_F(PhOwnLayersTest, SeveralLayersAreOneMotion) {
   EXPECT_NEAR(at(named.title, "opacity", 5.0), 0.0, 1e-5);
 }
 
+// Where only what texts are in moves, they have their outlines with that.
+TEST_F(PhOwnLayersTest, TextsOfAGroupThatMovesLookAsTheyDid) {
+  using Outline = PhTextOutlineLayerComponent;
+  using Text = PhTextLayerComponent;
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), blue(0.0f, 0.0f, 1.0f, 1.0f);
+  const auto line = [](PhLayer *layer, PhColor color) {
+    auto made = std::make_shared<Outline>();
+    made->setLineWidth(6.0f);
+    made->setLineColor(color);
+    layer->addComponent(made);
+  };
+  const auto outlinesOf = [](PhLayer *layer) {
+    return layer->getComponents<Outline>();
+  };
+  const Titles from = titles("Lower Third", "Bar", "Title", "Old");
+  line(from.title, red);
+  from.title->getComponent<Text>()->setOutlineWidth(4.0f);
+  from.title->getComponent<Text>()->setOutlineColor(blue);
+  EXPECT_FALSE(
+      PhOwnMotions::hasOutlines(timeline(), keysOn(from.group), objectOf()))
+      << "of nothing that moves";
+  move(from.group, "fadeIn", 1.0);
+  EXPECT_TRUE(
+      PhOwnMotions::hasOutlines(timeline(), keysOn(from.group), objectOf()));
+  EXPECT_TRUE(saved(std::vector{from.group}, "Without").texts.empty());
+
+  // One motion, for as many groups as there are.
+  const auto motion = saved(std::vector{from.group}, "With", {}, true);
+  EXPECT_TRUE(motion.layers.empty());
+  ASSERT_EQ(motion.texts.size(), 2u);
+  EXPECT_TRUE(motion.texts[0].looks);
+  EXPECT_FALSE(motion.texts[1].looks);
+  // By their names, or else from the top.
+  const Titles named = titles("Named", "Bar", "Old", "Title");
+  const Titles other = titles("Other", "Strip", "Name", "Role", true);
+  for (PhLayer *each : {named.old, other.title})
+    each->getComponent<Text>()->setFontSize(50);
+  put(motion, std::vector{named.group, other.group}, 2.0);
+  const auto expectIts = [&](PhLayer *layer) {
+    const auto its = outlinesOf(layer);
+    ASSERT_EQ(its.size(), 1u) << layer->name();
+    EXPECT_EQ(its[0]->lineColor(), red);
+    EXPECT_NEAR(its[0]->lineWidth(), 3.0f, 1e-4f);
+    EXPECT_NEAR(layer->getComponent<Text>()->outlineWidth(), 2.0f, 1e-4f);
+    EXPECT_EQ(layer->getComponent<Text>()->outlineColor(), blue);
+  };
+  expectIts(named.old);
+  expectIts(other.title);
+  for (PhLayer *each : {named.title, other.old}) {
+    EXPECT_TRUE(outlinesOf(each).empty());
+    EXPECT_EQ(each->getComponent<Text>()->outlineWidth(), 0.0f);
+  }
+  for (const Titles &each : {named, other})
+    EXPECT_NEAR(beginOf(each.group, "opacity"), 2.0, 1e-6);
+  steps.back()->undo();
+  EXPECT_TRUE(outlinesOf(other.title).empty());
+  EXPECT_EQ(other.title->getComponent<Text>()->outlineWidth(), 0.0f);
+  EXPECT_EQ(trackOf(other.group), -1);
+  steps.back()->execute();
+  expectIts(other.title);
+
+  // A text by itself has the look of one, and what has none the rest of it.
+  PhLayer *alone = textLayer("Alone", 50), *bar = shape(Has::Fill);
+  put(motion, std::vector{alone, bar}, 0.0);
+  expectIts(alone);
+  EXPECT_NE(keysOf(bar, "opacity"), nullptr);
+  // What a prefab has made is not to be changed here, nor what is locked.
+  const Titles made = titles("Made", "Bar", "Title", "Old");
+  made.title->setFlag(PhNodeFlag::OfPrefab, true);
+  put(motion, made.group, 0.0);
+  EXPECT_TRUE(outlinesOf(made.title).empty());
+  const Titles locked = titles("Locked", "Bar", "Title", "Old");
+  locked.title->setLocked(true);
+  put(motion, locked.group, 0.0);
+  EXPECT_TRUE(outlinesOf(locked.title).empty());
+
+  // One with a motion of its own has its look with that.
+  letters("riseIn", from.title, 1.0);
+  line(from.old, blue);
+  const auto both =
+      saved(std::vector{from.group, from.title}, "Both", {}, true);
+  ASSERT_EQ(both.layers.size(), 2u);
+  ASSERT_EQ(both.layers[0].texts.size(), 1u);
+  EXPECT_EQ(both.layers[0].texts[0].name, "Old");
+  EXPECT_TRUE(both.layers[1].looks);
+  const Titles last = titles("Last", "Strip", "Name", "Role");
+  put(both, last.group, 0.0);
+  ASSERT_EQ(outlinesOf(last.title).size(), 1u);
+  EXPECT_EQ(outlinesOf(last.title)[0]->lineColor(), red);
+  EXPECT_EQ(all<Animator>(last.title).size(), 1u);
+  ASSERT_EQ(outlinesOf(last.old).size(), 1u);
+  EXPECT_EQ(outlinesOf(last.old)[0]->lineColor(), blue);
+  EXPECT_EQ(last.old->getComponent<Text>()->outlineWidth(), 0.0f);
+
+  // Without what moves it is no motion.
+  auto broken = motion;
+  broken.keys = {};
+  std::string error;
+  EXPECT_FALSE(PhOwnMotions::read(PhOwnMotions::save(broken, "None", error)));
+}
+
 // A set of layers with nothing around them goes on what is in a group, and not
 // on that; and there is something for two of them at least.
 TEST_F(PhOwnLayersTest, LayersOfNoGroupGoOnWhatIsInOne) {

@@ -31,6 +31,13 @@ struct Motion {
   std::optional<PhShapeMotions::Own> drawing;
   // What their colours, their corners and their paths do.
   std::optional<PhShapeLooks::Own> looks;
+  // How the texts under the thing look which have no motion of their own, from
+  // the top; nothing for one that has no outlines.
+  struct Text {
+    std::string name;
+    std::optional<PhShapeLooks::Own> looks;
+  };
+  std::vector<Text> texts;
 
   // One of several layers has all of it in these, and nothing above. They are
   // in the order of the scene.
@@ -49,7 +56,7 @@ struct Motion {
 // ones. Where that is not said it is as is most likely for each. Nothing where
 // nothing changes. The shadows and the extrusions of a text that move are given
 // to one that has none; `withOutlines` has it give all its outlines so, also
-// those that nothing moves.
+// those that nothing moves, and those of the texts under what moves.
 using ObjectOf = std::function<PhObject *(const std::string &target)>;
 PH_EDITOR_API std::optional<Motion> made(const PhTimeline &timeline,
                                          const PhKeyEdits::Keys &keys,
