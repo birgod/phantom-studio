@@ -14,6 +14,7 @@
 #include "timeline/PhMotionPresets.hpp"
 #include "timeline/PhOwnMotions.hpp"
 #include "timeline/PhSaveMotionDialog.hpp"
+#include "timeline/PhShadowMotions.hpp"
 #include "timeline/PhShapeLooks.hpp"
 #include "timeline/PhShapeMotions.hpp"
 #include "timeline/PhShineMotions.hpp"
@@ -2263,6 +2264,16 @@ void PhTimelineModel::putShine(const QStringList &objectIds) {
   });
 }
 
+void PhTimelineModel::putShadowMotion(const QString &motion,
+                                      const QStringList &objectIds) {
+  if (const auto *found = PhShadowMotions::find(motion.toStdString()))
+    putPlaced(objectIds, [found](PhScene &scene, PhObject *owner,
+                                 const auto &ids, double time,
+                                 const std::string &name) {
+      return PhShadowMotions::placed(scene, owner, ids, *found, time, name);
+    });
+}
+
 void PhTimelineModel::putColorFlow(bool back, const QStringList &objectIds) {
   putPlaced(objectIds, [back](PhScene &scene, PhObject *owner, const auto &ids,
                               double time, const std::string &name) {
@@ -2868,6 +2879,7 @@ void PhTimelineModel::addMotionActions(QMenu &menu,
   if (hasText) {
     addTextMotionActions(menu, objectIds);
     addCountUpActions(menu, objectIds);
+    addShadowMotionActions(menu, objectIds);
   }
   if (hasShapes)
     addShapeMotionActions(menu, objectIds);
@@ -2889,6 +2901,22 @@ void PhTimelineModel::addColorMotionActions(QMenu &menu,
                    [this, objectIds, id = QString(scheme.id)] {
                      putColorChange(id, objectIds);
                    });
+}
+
+void PhTimelineModel::addShadowMotionActions(QMenu &menu,
+                                             const QStringList &objectIds) {
+  QMenu *sub = menu.addMenu(tr("Shadow"));
+  const auto motions = PhShadowMotions::all();
+  for (size_t i = 0; i < motions.size(); ++i) {
+    const auto &motion = motions[i];
+    if (i > 0 && (motion.style != motions[i - 1].style ||
+                  motion.kind == PhMotionPresets::Kind::Emphasis))
+      sub->addSeparator();
+    sub->addAction(tr(motion.name), this,
+                   [this, objectIds, id = QString(motion.id)] {
+                     putShadowMotion(id, objectIds);
+                   });
+  }
 }
 
 void PhTimelineModel::addMorphActions(QMenu &menu,

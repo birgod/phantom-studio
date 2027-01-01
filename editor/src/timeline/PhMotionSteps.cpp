@@ -153,6 +153,28 @@ bool isKeyed(const PhTimeline &timeline, PhObject *owner, PhObject &object,
   return track >= 0 && timeline.tracks()[static_cast<size_t>(track)].keys(path);
 }
 
+std::vector<std::vector<double>> valuesOf(const PhTimeline &timeline,
+                                          PhObject *owner, PhObject &object,
+                                          const std::string &path) {
+  std::vector<std::vector<double>> all;
+  const int track = lookFor(timeline, owner, object, path);
+  if (track < 0)
+    return all;
+  for (const PhTimelineClip &clip :
+       timeline.tracks()[static_cast<size_t>(track)].clips) {
+    const PhAnimationTrack *property = clip.animation.findTrack(path);
+    if (!property || property->channels().empty())
+      continue;
+    const PhAnimationValueAdapter *known =
+        PhAnimationAdapterRegistry::find(property->typeName());
+    for (const PhKeyframe &key : property->channels()[0].keys())
+      all.push_back(
+          (known ? *known : *PhAnimationAdapterRegistry::scalarFallback())
+              .numbersOf(property->sample(key.time)));
+  }
+  return all;
+}
+
 bool put(PhTimeline &timeline, PhObject *owner, PhObject &object,
          const Change &change, double time, PhKeyEdits::Keys &placed) {
   const std::string &path = change.path;
@@ -331,8 +353,8 @@ void join(PhTimeline &timeline, std::span<const Mover> movers) {
 
 int Making::add(PhTimeline &timeline, PhObject *owner, PhSceneNode &node,
                 const std::shared_ptr<PhComponent> &component,
-                const std::string &path) {
-  auto add = std::make_unique<PhAddComponentCommand>(&node, component);
+                const std::string &path, size_t index) {
+  auto add = std::make_unique<PhAddComponentCommand>(&node, component, index);
   add->execute();
   if (component->ownerNode() != &node)
     return -1;

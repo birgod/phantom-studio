@@ -8,6 +8,8 @@
 #include <reflection/PhVariant.hpp>
 #include <scene/PhSceneRuntime.hpp>
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -56,6 +58,10 @@ PhVariant valueOf(const PhTimeline &timeline, PhObject *owner, PhObject &object,
                   const std::string &path, double time);
 bool isKeyed(const PhTimeline &timeline, PhObject *owner, PhObject &object,
              const std::string &path);
+// As its keys have it, each as the type's adapter has that.
+std::vector<std::vector<double>> valuesOf(const PhTimeline &timeline,
+                                          PhObject *owner, PhObject &object,
+                                          const std::string &path);
 
 struct Change {
   std::string path;
@@ -133,9 +139,10 @@ struct Making {
   std::vector<PhScenePropertyEdit> settings;
 
   // The track for its keys; -1 when it cannot be there, and then it is not.
+  // `index` is among the components of the node, past the end the last one.
   int add(PhTimeline &timeline, PhObject *owner, PhSceneNode &node,
           const std::shared_ptr<PhComponent> &component,
-          const std::string &path);
+          const std::string &path, size_t index = SIZE_MAX);
   // Keys the motion at `time`, which goes to `placed`. Where one of its kind
   // begins there or is under way, that is set up for this one. Answers the
   // component that has it; null when it cannot be there.
