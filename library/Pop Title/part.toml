@@ -1,0 +1,19 @@
+description = 'Letters that jump up one after the other, over a ribbon'
+formatVersion = 2
+is3d = false
+name = 'Pop Title'
+prefab = 'files/Pop Title.prefab'
+tags = [ 'title', 'fun' ]
+
+[[files]]
+file = 'Pop Title.prefab'
+from = 'assets://Pop Title.prefab'
+
+[[files]]
+asset = '2fe6ee79-6715-4a32-acb3-b8cb8fd1d643'
+file = 'Title Font.asset'
+from = 'assets://Title Font.asset'
+
+[[files]]
+file = 'Title Font.res'
+from = 'assets://Title Font.res'

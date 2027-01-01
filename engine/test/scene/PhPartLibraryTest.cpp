@@ -8,6 +8,7 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/PhSceneNodeArchive.hpp"
 #include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhPrefabLayerComponent.hpp"
 #include "scene/composite/components/PhTextLayerComponent.hpp"
 #include "scene/prefab/PhPrefabServer.hpp"
@@ -18,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -346,7 +348,66 @@ TEST_F(PhPartLibraryTest, EveryPartThatComesAlongWorksInAProject) {
               << entry.path() << ": " << text.substr(at, 60);
       }
   }
-  EXPECT_GE(count, 14);
+  EXPECT_GE(count, 25);
+}
+
+// A title of the library is placed, and only its words are typed.
+TEST_F(PhPartLibraryTest, ATitleFitsItsWordsAndComesAndGoesAsTheScenePlays) {
+  std::string error;
+  std::string path;
+  for (const PhPart &part : library->parts())
+    if (part.name == "Name Bars")
+      path = library->bring(part.prefab, error);
+  ASSERT_NE(path, "") << error;
+  PhSceneComposite scene;
+  scene.load();
+  PhLayer *layer = scene.rootLayer()->createChild("Who");
+  ASSERT_TRUE(PhPrefabUse::place(*layer, path));
+  auto *use = layer->getComponent<PhPrefabLayerComponent>();
+  const auto wide = [&] {
+    const auto *plate = static_cast<PhLayer *>(use->prefabUse().content())
+                            ->findChild("Name Plate");
+    return plate ? plate->size().x() : -1.0f;
+  };
+  using Members = std::map<std::string, PhVariant>;
+  const auto give = [&](Members values) {
+    use->setValues(PhVariant(std::make_shared<Members>(std::move(values))));
+    scene.advanceContent(0.0);
+  };
+  // Standing still it is all there, as long as its words are.
+  give({{"name", PhVariant(std::string("Al"))}});
+  const float little = wide();
+  EXPECT_GT(little, 56.0f);
+  give({{"name", PhVariant(std::string("Alexandra Morgan-Smith"))}});
+  const float much = wide();
+  EXPECT_FALSE(scene.advanceContent(0.0)) << "it is drawn for ever";
+  EXPECT_GT(much, little * 2.0f);
+  give({{"name", PhVariant(std::string("Al"))}, {"shown", PhVariant(0.0)}});
+  EXPECT_EQ(wide(), 0.0f);
+
+  give({{"name", PhVariant(std::string("Al"))},
+        {"delay", PhVariant(1.0)},
+        {"stay", PhVariant(2.0)}});
+  EXPECT_NEAR(wide(), little, 1.0f);
+  scene.start();
+  double time = 0.0;
+  const auto playTo = [&](double until) {
+    for (; time < until - 0.01; time += 0.05) {
+      scene.update(0.05);
+      scene.advanceContent(time);
+    }
+    return wide();
+  };
+  EXPECT_EQ(playTo(0.9), 0.0f);
+  const float coming = playTo(1.3);
+  EXPECT_GT(coming, 0.0f);
+  EXPECT_LT(coming, little - 1.0f);
+  EXPECT_NEAR(playTo(4.0), little, 1.0f);
+  EXPECT_NEAR(playTo(5.2), 0.0f, 1e-3f);
+  scene.stop();
+  PhPrefabUse::refreshAll(scene);
+  scene.advanceContent(0.0);
+  EXPECT_NEAR(wide(), little, 1.0f);
 }
 
 } // namespace

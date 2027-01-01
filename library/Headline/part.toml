@@ -1,0 +1,28 @@
+description = 'News on a strip as wide as its layer; a long line gets smaller'
+formatVersion = 2
+is3d = false
+name = 'Headline'
+prefab = 'files/Headline.prefab'
+tags = [ 'title', 'lower third', 'news' ]
+
+[[files]]
+file = 'Headline.prefab'
+from = 'assets://Headline.prefab'
+
+[[files]]
+asset = '2fe6ee79-6715-4a32-acb3-b8cb8fd1d643'
+file = 'Title Font.asset'
+from = 'assets://Title Font.asset'
+
+[[files]]
+asset = 'ce06c852-551d-4f0f-81c2-5572702d7601'
+file = 'Text Font.asset'
+from = 'assets://Text Font.asset'
+
+[[files]]
+file = 'Title Font.res'
+from = 'assets://Title Font.res'
+
+[[files]]
+file = 'Text Font.res'
+from = 'assets://Text Font.res'

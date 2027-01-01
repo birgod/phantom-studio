@@ -1,0 +1,19 @@
+description = 'Tubes of light that flicker until they are on'
+formatVersion = 2
+is3d = false
+name = 'Neon Title'
+prefab = 'files/Neon Title.prefab'
+tags = [ 'title', 'glow', 'night' ]
+
+[[files]]
+file = 'Neon Title.prefab'
+from = 'assets://Neon Title.prefab'
+
+[[files]]
+asset = '2fe6ee79-6715-4a32-acb3-b8cb8fd1d643'
+file = 'Title Font.asset'
+from = 'assets://Title Font.asset'
+
+[[files]]
+file = 'Title Font.res'
+from = 'assets://Title Font.res'

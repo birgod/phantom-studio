@@ -12,14 +12,18 @@
 #include "scene/3d/components/PhTextComponent3d.hpp"
 #include "scene/PhSceneNodeArchive.hpp"
 #include "scene/composite/PhLayer.hpp"
+#include "scene/composite/components/PhPrefabLayerComponent.hpp"
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
 #include "scene/composite/components/PhSolidColorLayerComponent.hpp"
 #include "scene/composite/components/PhSpriteLayerComponent.hpp"
 #include "scene/prefab/PhPartLibrary.hpp"
+#include "scene/prefab/PhPrefabUse.hpp"
 #include "PhProject.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -149,6 +153,31 @@ TEST_F(PhPartPicture, OfNodesInSpaceIsDrawnToo) {
     for (int x = 0; x < picture->width(); ++x)
       covered += picture->getPixel(x, y).a > 0.9f;
   EXPECT_GT(covered, 300);
+}
+
+// What a timeline brings on and takes off is not there at all before and after.
+TEST_F(PhPartPicture, ATitleIsAllThereOrNotAtAll) {
+  auto &library = PhEngine::instance().getSubsystem<PhPartLibrary>();
+  int count = 0;
+  for (const PhPart &part : library.parts()) {
+    SCOPED_TRACE(part.name);
+    std::string error;
+    const std::string path = library.bring(part.prefab, error);
+    PhLayer layer("Use");
+    ASSERT_TRUE(PhPrefabUse::place(layer, path)) << error;
+    auto *use = layer.getComponent<PhPrefabLayerComponent>();
+    const auto controls = use->prefabUse().controlNames();
+    if (std::ranges::find(controls, "shown") == controls.end())
+      continue;
+    ++count;
+    using Members = std::map<std::string, PhVariant>;
+    for (const double shown : {0.0, 1.0}) {
+      use->setValues(PhVariant(
+          std::make_shared<Members>(Members{{"shown", PhVariant(shown)}})));
+      EXPECT_EQ(drawn(layer) != nullptr, shown > 0.0) << "at " << shown;
+    }
+  }
+  EXPECT_GE(count, 12);
 }
 
 TEST_F(PhPartPicture, OfNothingToSeeThereIsNone) {

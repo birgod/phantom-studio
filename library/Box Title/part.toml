@@ -1,0 +1,19 @@
+description = 'A box is drawn around a title, with a plate on its edge'
+formatVersion = 2
+is3d = false
+name = 'Box Title'
+prefab = 'files/Box Title.prefab'
+tags = [ 'title', 'lines' ]
+
+[[files]]
+file = 'Box Title.prefab'
+from = 'assets://Box Title.prefab'
+
+[[files]]
+asset = '2fe6ee79-6715-4a32-acb3-b8cb8fd1d643'
+file = 'Title Font.asset'
+from = 'assets://Title Font.asset'
+
+[[files]]
+file = 'Title Font.res'
+from = 'assets://Title Font.res'

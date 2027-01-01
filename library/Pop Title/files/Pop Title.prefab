@@ -1,0 +1,988 @@
+formatVersion: 2
+__type: Layer
+position:
+  __type: Vector2f
+  x: 0.0
+  "y": 0.0
+rotation: 0.0
+scale:
+  __type: Vector2f
+  x: 1.0
+  "y": 1.0
+size:
+  __type: Vector2f
+  x: 1000.0
+  "y": 320.0
+pivot:
+  __type: Vector2f
+  x: 0.5
+  "y": 0.5
+opacity: 1.0
+active: true
+transformLocked: false
+tag: ""
+flags: 0
+enabled: true
+locked: false
+id: 8dc217f4-5fb5-457c-b239-12a8c5128f04
+name: Pop Title
+components:
+  []
+children:
+  - __type: Layer
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 0.0
+    rotation: 0.0
+    scale:
+      __type: Vector2f
+      x: 1.0
+      "y": 1.0
+    size:
+      __type: Vector2f
+      x: 100.0
+      "y": 100.0
+    pivot:
+      __type: Vector2f
+      x: 0.5
+      "y": 0.5
+    opacity: 1.0
+    active: false
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: 0e7021c2-aabe-4ee0-b683-b88f926febd7
+    name: Timing
+    components:
+      []
+    children:
+      - __type: Layer
+        position:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.0
+        rotation: 0.0
+        scale:
+          __type: Vector2f
+          x: 1.0
+          "y": 1.0
+        size:
+          __type: Vector2f
+          x: 60.0
+          "y": 240.0
+        pivot:
+          __type: Vector2f
+          x: 0.5
+          "y": 0.5
+        opacity: 1.0
+        active: false
+        transformLocked: false
+        tag: ""
+        flags: 0
+        enabled: true
+        locked: false
+        id: 946a6de0-a918-4b74-8bd3-05a72d87d91a
+        name: Shown
+        components:
+          - __type: SliderLayerComponent
+            value: 1.0
+            minimum: 0.0
+            maximum: 1.0
+            step: 0.0
+            initial: 1.0
+            label: ""
+            color:
+              __type: Color
+              r: 0.30000001192092896
+              g: 0.6800000071525574
+              b: 1.0
+              a: 1.0
+            background:
+              __type: Color
+              r: 0.11999999731779099
+              g: 0.12999999523162842
+              b: 0.15000000596046448
+              a: 0.9200000166893005
+            textColor:
+              __type: Color
+              r: 0.949999988079071
+              g: 0.9599999785423279
+              b: 0.9800000190734863
+              a: 1.0
+            font: ""
+            textSize: 0.0
+            enabled: true
+            locked: false
+            id: 99cbf63b-ae29-4a14-9f58-cd4b402bd885
+            name: ""
+        children:
+          []
+      - __type: Layer
+        position:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.0
+        rotation: 0.0
+        scale:
+          __type: Vector2f
+          x: 1.0
+          "y": 1.0
+        size:
+          __type: Vector2f
+          x: 60.0
+          "y": 240.0
+        pivot:
+          __type: Vector2f
+          x: 0.5
+          "y": 0.5
+        opacity: 1.0
+        active: false
+        transformLocked: false
+        tag: ""
+        flags: 0
+        enabled: true
+        locked: false
+        id: f87b0627-4e10-4e12-99bf-a41c55b9ffc1
+        name: Delay
+        components:
+          - __type: SliderLayerComponent
+            value: 0.0
+            minimum: 0.0
+            maximum: 3600.0
+            step: 0.0
+            initial: 0.0
+            label: ""
+            color:
+              __type: Color
+              r: 0.30000001192092896
+              g: 0.6800000071525574
+              b: 1.0
+              a: 1.0
+            background:
+              __type: Color
+              r: 0.11999999731779099
+              g: 0.12999999523162842
+              b: 0.15000000596046448
+              a: 0.9200000166893005
+            textColor:
+              __type: Color
+              r: 0.949999988079071
+              g: 0.9599999785423279
+              b: 0.9800000190734863
+              a: 1.0
+            font: ""
+            textSize: 0.0
+            enabled: true
+            locked: false
+            id: 8e1be02b-f284-4929-8464-502d17dcf059
+            name: ""
+        children:
+          []
+      - __type: Layer
+        position:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.0
+        rotation: 0.0
+        scale:
+          __type: Vector2f
+          x: 1.0
+          "y": 1.0
+        size:
+          __type: Vector2f
+          x: 60.0
+          "y": 240.0
+        pivot:
+          __type: Vector2f
+          x: 0.5
+          "y": 0.5
+        opacity: 1.0
+        active: false
+        transformLocked: false
+        tag: ""
+        flags: 0
+        enabled: true
+        locked: false
+        id: df12ff6b-1e20-45ff-9c89-f6fc0eb40234
+        name: Stay
+        components:
+          - __type: SliderLayerComponent
+            value: 0.0
+            minimum: 0.0
+            maximum: 3600.0
+            step: 0.0
+            initial: 0.0
+            label: ""
+            color:
+              __type: Color
+              r: 0.30000001192092896
+              g: 0.6800000071525574
+              b: 1.0
+              a: 1.0
+            background:
+              __type: Color
+              r: 0.11999999731779099
+              g: 0.12999999523162842
+              b: 0.15000000596046448
+              a: 0.9200000166893005
+            textColor:
+              __type: Color
+              r: 0.949999988079071
+              g: 0.9599999785423279
+              b: 0.9800000190734863
+              a: 1.0
+            font: ""
+            textSize: 0.0
+            enabled: true
+            locked: false
+            id: e5ff7e2c-6e0d-4814-8d06-53a2e9116aa7
+            name: ""
+        children:
+          []
+      - __type: Layer
+        position:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.0
+        rotation: 0.0
+        scale:
+          __type: Vector2f
+          x: 1.0
+          "y": 1.0
+        size:
+          __type: Vector2f
+          x: 60.0
+          "y": 240.0
+        pivot:
+          __type: Vector2f
+          x: 0.5
+          "y": 0.5
+        opacity: 1.0
+        active: false
+        transformLocked: false
+        tag: ""
+        flags: 0
+        enabled: true
+        locked: false
+        id: 31ebab08-93c5-4b99-8b90-715606b93f08
+        name: Now
+        components:
+          - __type: SliderLayerComponent
+            value: 1.0
+            minimum: 0.0
+            maximum: 1.0
+            step: 0.0
+            initial: 1.0
+            label: ""
+            color:
+              __type: Color
+              r: 0.30000001192092896
+              g: 0.6800000071525574
+              b: 1.0
+              a: 1.0
+            background:
+              __type: Color
+              r: 0.11999999731779099
+              g: 0.12999999523162842
+              b: 0.15000000596046448
+              a: 0.9200000166893005
+            textColor:
+              __type: Color
+              r: 0.949999988079071
+              g: 0.9599999785423279
+              b: 0.9800000190734863
+              a: 1.0
+            font: ""
+            textSize: 0.0
+            enabled: true
+            locked: false
+            id: 014ad9ed-e847-4bf8-ae10-45a9fae93550
+            name: ""
+            expressions:
+              value: "min(@[99cbf63b-ae29-4a14-9f58-cd4b402bd885].value, time > 0 ? saturate((time - @[8e1be02b-f284-4929-8464-502d17dcf059].value) / 1.2) : 1, time > 0 && @[e5ff7e2c-6e0d-4814-8d06-53a2e9116aa7].value > 0 ? saturate((@[8e1be02b-f284-4929-8464-502d17dcf059].value + 1.2 + @[e5ff7e2c-6e0d-4814-8d06-53a2e9116aa7].value + 0.8 - time) / 0.8) : 1)"
+        children:
+          []
+  - __type: Layer
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 40.0
+    rotation: 0.0
+    scale:
+      __type: Vector2f
+      x: 1.0
+      "y": 1.0
+    size:
+      __type: Vector2f
+      x: 705.322265625
+      "y": 199.51171875
+    pivot:
+      __type: Vector2f
+      x: 0.5
+      "y": 0.5
+    opacity: 1.0
+    active: true
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: f853989e-35fb-4bc7-8e43-36619bc2b905
+    name: Title
+    components:
+      - __type: TextLayerComponent
+        text: Let's Play!
+        font: 2fe6ee79-6715-4a32-acb3-b8cb8fd1d643
+        fallbackFont: ""
+        fallbackSize: 1.0
+        fallbackOffset: 0.0
+        fontSize: 150
+        fill: Solid
+        color:
+          __type: Color
+          r: 1.0
+          g: 0.8509804010391235
+          b: 0.10196078568696976
+          a: 1.0
+        fillGradient:
+          __type: Gradient
+          stops:
+            - __type: GradientStop
+              position: 0.0
+              color:
+                __type: Color
+                r: 1.0
+                g: 1.0
+                b: 1.0
+                a: 1.0
+            - __type: GradientStop
+              position: 1.0
+              color:
+                __type: Color
+                r: 0.0
+                g: 0.0
+                b: 0.0
+                a: 1.0
+        gradientOver: Text
+        gradientStart:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.5
+        gradientEnd:
+          __type: Vector2f
+          x: 1.0
+          "y": 0.5
+        gradientFocus:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.0
+        gradientAspect: 1.0
+        gradientSpread: Pad
+        gradientOffset: 0.0
+        align: Center
+        lineSpacing: 1.0
+        letterSpacing: 0.0
+        wrapLength: 0.0
+        wrapAtPhrases: false
+        justified: false
+        closeUpPunctuation: false
+        hangingPunctuation: false
+        ruby: false
+        vertical: false
+        uprightDigits: 2
+        outlineWidth: 13.0
+        outlineFill: Solid
+        outlineColor:
+          __type: Color
+          r: 0.16862745583057404
+          g: 0.10196078568696976
+          b: 0.3686274588108063
+          a: 1.0
+        outlineGradient:
+          __type: Gradient
+          stops:
+            - __type: GradientStop
+              position: 0.0
+              color:
+                __type: Color
+                r: 1.0
+                g: 1.0
+                b: 1.0
+                a: 1.0
+            - __type: GradientStop
+              position: 1.0
+              color:
+                __type: Color
+                r: 0.0
+                g: 0.0
+                b: 0.0
+                a: 1.0
+        outlineGradientOver: Text
+        outlineGradientStart:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.5
+        outlineGradientEnd:
+          __type: Vector2f
+          x: 1.0
+          "y": 0.5
+        outlineGradientFocus:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.0
+        outlineGradientAspect: 1.0
+        outlineGradientSpread: Pad
+        outlineGradientOffset: 0.0
+        outlineJoin: Round
+        outlineBehind: true
+        enabled: true
+        locked: false
+        id: ecc24f33-314c-49f9-b172-d3ec4690d477
+        name: ""
+      - __type: RendererLayerComponent
+        tint:
+          __type: Color
+          r: 1.0
+          g: 1.0
+          b: 1.0
+          a: 1.0
+        blendMode: Normal
+        enabled: true
+        locked: false
+        id: 808b134e-41f8-40e3-a132-71a5bd17b6b6
+        name: ""
+      - __type: TextOutlineLayerComponent
+        lineWidth: 13.0
+        style: Line
+        offset:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.0
+        paint: Solid
+        lineColor:
+          __type: Color
+          r: 1.0
+          g: 1.0
+          b: 1.0
+          a: 1.0
+        lineGradient:
+          __type: Gradient
+          stops:
+            - __type: GradientStop
+              position: 0.0
+              color:
+                __type: Color
+                r: 1.0
+                g: 1.0
+                b: 1.0
+                a: 1.0
+            - __type: GradientStop
+              position: 1.0
+              color:
+                __type: Color
+                r: 0.0
+                g: 0.0
+                b: 0.0
+                a: 1.0
+        gradientOver: Text
+        gradientStart:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.5
+        gradientEnd:
+          __type: Vector2f
+          x: 1.0
+          "y": 0.5
+        gradientFocus:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.0
+        gradientAspect: 1.0
+        gradientSpread: Pad
+        gradientOffset: 0.0
+        lineJoin: Round
+        enabled: true
+        locked: false
+        id: 69775502-896a-460a-9869-877a0b51ec37
+        name: ""
+      - __type: TextOutlineLayerComponent
+        lineWidth: 0.0
+        style: Shadow
+        offset:
+          __type: Vector2f
+          x: 7.0
+          "y": -9.0
+        paint: Solid
+        lineColor:
+          __type: Color
+          r: 0.16862745583057404
+          g: 0.10196078568696976
+          b: 0.3686274588108063
+          a: 1.0
+        lineGradient:
+          __type: Gradient
+          stops:
+            - __type: GradientStop
+              position: 0.0
+              color:
+                __type: Color
+                r: 1.0
+                g: 1.0
+                b: 1.0
+                a: 1.0
+            - __type: GradientStop
+              position: 1.0
+              color:
+                __type: Color
+                r: 0.0
+                g: 0.0
+                b: 0.0
+                a: 1.0
+        gradientOver: Text
+        gradientStart:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.5
+        gradientEnd:
+          __type: Vector2f
+          x: 1.0
+          "y": 0.5
+        gradientFocus:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.0
+        gradientAspect: 1.0
+        gradientSpread: Pad
+        gradientOffset: 0.0
+        lineJoin: Round
+        enabled: true
+        locked: false
+        id: 5e6083ba-bc40-4de8-abe6-7070f4678593
+        name: ""
+      - __type: TextAnimatorLayerComponent
+        unit: Letters
+        selection: Sequence
+        order: Forward
+        progress: 1.0
+        overlap: 0.75
+        easing: EaseOutBack
+        leaving: false
+        duration: 0.0
+        start: 0.0
+        end: 1.0
+        offset: 0.0
+        falloff: Square
+        smoothness: 1.0
+        amount: 1.0
+        position:
+          __type: Vector2f
+          x: 0.0
+          "y": -70.0
+        rotation: -25.0
+        scale:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.0
+        anchor:
+          __type: Vector2f
+          x: 0.5
+          "y": 0.0
+        letterSpacing: 0.0
+        opacity: 1.0
+        recolor: false
+        color:
+          __type: Color
+          r: 1.0
+          g: 0.5
+          b: 0.0
+          a: 1.0
+        recolorOutline: false
+        outlineColor:
+          __type: Color
+          r: 1.0
+          g: 0.5
+          b: 0.0
+          a: 1.0
+        drawn: 1.0
+        drawnFrom: Start
+        drawnWidth: 0.0
+        masked: false
+        wiggle: 0.0
+        wiggleSpeed: 1.0
+        wigglePhase: 0.0
+        seed: 0
+        enabled: true
+        locked: false
+        id: 4e4a4e3d-b7b4-4252-b1c3-674f01e29ca1
+        name: ""
+        expressions:
+          progress: saturate((@[014ad9ed-e847-4bf8-ae10-45a9fae93550].value - 0) / 0.8)
+    children:
+      []
+  - __type: Layer
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": -95.0
+    rotation: 3.0
+    scale:
+      __type: Vector2f
+      x: 1.0
+      "y": 1.0
+    size:
+      __type: Vector2f
+      x: 10.0
+      "y": 10.0
+    pivot:
+      __type: Vector2f
+      x: 0.5
+      "y": 0.5
+    opacity: 1.0
+    active: true
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: eb2e6cdd-1501-4c87-b84c-eb27eda8c6c5
+    name: Ribbon
+    expressions:
+      scale.x: "saturate((@[014ad9ed-e847-4bf8-ae10-45a9fae93550].value - 0.55) / 0.44999999999999996) <= 0 ? 0 : 1 + 2.7 * pow(saturate((@[014ad9ed-e847-4bf8-ae10-45a9fae93550].value - 0.55) / 0.44999999999999996) - 1, 3) + 1.7 * pow(saturate((@[014ad9ed-e847-4bf8-ae10-45a9fae93550].value - 0.55) / 0.44999999999999996) - 1, 2)"
+      scale.y: "saturate((@[014ad9ed-e847-4bf8-ae10-45a9fae93550].value - 0.55) / 0.44999999999999996) <= 0 ? 0 : 1 + 2.7 * pow(saturate((@[014ad9ed-e847-4bf8-ae10-45a9fae93550].value - 0.55) / 0.44999999999999996) - 1, 3) + 1.7 * pow(saturate((@[014ad9ed-e847-4bf8-ae10-45a9fae93550].value - 0.55) / 0.44999999999999996) - 1, 2)"
+    components:
+      []
+    children:
+      - __type: Layer
+        position:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.0
+        rotation: 0.0
+        scale:
+          __type: Vector2f
+          x: 1.0
+          "y": 1.0
+        size:
+          __type: Vector2f
+          x: 400.0
+          "y": 74.0
+        pivot:
+          __type: Vector2f
+          x: 0.5
+          "y": 0.5
+        opacity: 1.0
+        active: true
+        transformLocked: false
+        tag: ""
+        flags: 0
+        enabled: true
+        locked: false
+        id: 80b5cefa-1101-4478-afa1-305362b09754
+        name: Plate
+        expressions:
+          size.x: "@[1426afc6-1633-46b4-8a3d-b936a23e5c47].size.x + 64"
+        components:
+          - __type: ShapeLayerComponent
+            shape: Rectangle
+            cornerRadius: 14.0
+            points: 5
+            innerRadius: 0.5
+            fill: Solid
+            fillColor:
+              __type: Color
+              r: 0.9098039269447327
+              g: 0.20392157137393951
+              b: 0.30588236451148987
+              a: 1.0
+            fillGradient:
+              __type: Gradient
+              stops:
+                - __type: GradientStop
+                  position: 0.0
+                  color:
+                    __type: Color
+                    r: 1.0
+                    g: 1.0
+                    b: 1.0
+                    a: 1.0
+                - __type: GradientStop
+                  position: 1.0
+                  color:
+                    __type: Color
+                    r: 0.0
+                    g: 0.0
+                    b: 0.0
+                    a: 1.0
+            fillOpacity: 1.0
+            gradientStart:
+              __type: Vector2f
+              x: 0.0
+              "y": 0.5
+            gradientEnd:
+              __type: Vector2f
+              x: 1.0
+              "y": 0.5
+            gradientFocus:
+              __type: Vector2f
+              x: 0.0
+              "y": 0.0
+            gradientAspect: 1.0
+            gradientSpread: Pad
+            gradientOffset: 0.0
+            lineWidth: 0.0
+            lineColor:
+              __type: Color
+              r: 0.0
+              g: 0.0
+              b: 0.0
+              a: 1.0
+            lineCap: Auto
+            lineJoin: Miter
+            miterLimit: 4.0
+            dash: 0.0
+            gap: 0.0
+            dashOffset: 0.0
+            lineStart: 0.0
+            lineEnd: 1.0
+            vectorShape:
+              __type: VectorShape2d
+              interpolation: Linear
+              closed: true
+              fadeWidth: 0.0
+              fadeGamma: 1.0
+              tessellation: 16
+              knots:
+                - __type: SplineKnot2f
+                  position:
+                    __type: Vector2f
+                    x: 0.20000000298023224
+                    "y": 0.20000000298023224
+                  inTangent:
+                    __type: Vector2f
+                    x: 0.0
+                    "y": 0.0
+                  outTangent:
+                    __type: Vector2f
+                    x: 0.0
+                    "y": 0.0
+                - __type: SplineKnot2f
+                  position:
+                    __type: Vector2f
+                    x: 0.800000011920929
+                    "y": 0.20000000298023224
+                  inTangent:
+                    __type: Vector2f
+                    x: 0.0
+                    "y": 0.0
+                  outTangent:
+                    __type: Vector2f
+                    x: 0.0
+                    "y": 0.0
+                - __type: SplineKnot2f
+                  position:
+                    __type: Vector2f
+                    x: 0.800000011920929
+                    "y": 0.800000011920929
+                  inTangent:
+                    __type: Vector2f
+                    x: 0.0
+                    "y": 0.0
+                  outTangent:
+                    __type: Vector2f
+                    x: 0.0
+                    "y": 0.0
+                - __type: SplineKnot2f
+                  position:
+                    __type: Vector2f
+                    x: 0.20000000298023224
+                    "y": 0.800000011920929
+                  inTangent:
+                    __type: Vector2f
+                    x: 0.0
+                    "y": 0.0
+                  outTangent:
+                    __type: Vector2f
+                    x: 0.0
+                    "y": 0.0
+            enabled: true
+            locked: false
+            id: 804e4690-6699-4d78-aaf4-0816554a113f
+            name: ""
+          - __type: RendererLayerComponent
+            tint:
+              __type: Color
+              r: 1.0
+              g: 1.0
+              b: 1.0
+              a: 1.0
+            blendMode: Normal
+            enabled: true
+            locked: false
+            id: 7c4dbacd-52cb-48ef-b46b-cbba05b4d2fd
+            name: ""
+        children:
+          []
+      - __type: Layer
+        position:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.0
+        rotation: 0.0
+        scale:
+          __type: Vector2f
+          x: 1.0
+          "y": 1.0
+        size:
+          __type: Vector2f
+          x: 392.1298828125
+          "y": 55.86328125
+        pivot:
+          __type: Vector2f
+          x: 0.5
+          "y": 0.5
+        opacity: 1.0
+        active: true
+        transformLocked: false
+        tag: ""
+        flags: 0
+        enabled: true
+        locked: false
+        id: 1426afc6-1633-46b4-8a3d-b936a23e5c47
+        name: Subtitle
+        components:
+          - __type: TextLayerComponent
+            text: games for everyone
+            font: 2fe6ee79-6715-4a32-acb3-b8cb8fd1d643
+            fallbackFont: ""
+            fallbackSize: 1.0
+            fallbackOffset: 0.0
+            fontSize: 42
+            fill: Solid
+            color:
+              __type: Color
+              r: 1.0
+              g: 1.0
+              b: 1.0
+              a: 1.0
+            fillGradient:
+              __type: Gradient
+              stops:
+                - __type: GradientStop
+                  position: 0.0
+                  color:
+                    __type: Color
+                    r: 1.0
+                    g: 1.0
+                    b: 1.0
+                    a: 1.0
+                - __type: GradientStop
+                  position: 1.0
+                  color:
+                    __type: Color
+                    r: 0.0
+                    g: 0.0
+                    b: 0.0
+                    a: 1.0
+            gradientOver: Text
+            gradientStart:
+              __type: Vector2f
+              x: 0.0
+              "y": 0.5
+            gradientEnd:
+              __type: Vector2f
+              x: 1.0
+              "y": 0.5
+            gradientFocus:
+              __type: Vector2f
+              x: 0.0
+              "y": 0.0
+            gradientAspect: 1.0
+            gradientSpread: Pad
+            gradientOffset: 0.0
+            align: Center
+            lineSpacing: 1.0
+            letterSpacing: 0.0
+            wrapLength: 0.0
+            wrapAtPhrases: false
+            justified: false
+            closeUpPunctuation: false
+            hangingPunctuation: false
+            ruby: false
+            vertical: false
+            uprightDigits: 2
+            outlineWidth: 0.0
+            outlineFill: Solid
+            outlineColor:
+              __type: Color
+              r: 0.0
+              g: 0.0
+              b: 0.0
+              a: 1.0
+            outlineGradient:
+              __type: Gradient
+              stops:
+                - __type: GradientStop
+                  position: 0.0
+                  color:
+                    __type: Color
+                    r: 1.0
+                    g: 1.0
+                    b: 1.0
+                    a: 1.0
+                - __type: GradientStop
+                  position: 1.0
+                  color:
+                    __type: Color
+                    r: 0.0
+                    g: 0.0
+                    b: 0.0
+                    a: 1.0
+            outlineGradientOver: Text
+            outlineGradientStart:
+              __type: Vector2f
+              x: 0.0
+              "y": 0.5
+            outlineGradientEnd:
+              __type: Vector2f
+              x: 1.0
+              "y": 0.5
+            outlineGradientFocus:
+              __type: Vector2f
+              x: 0.0
+              "y": 0.0
+            outlineGradientAspect: 1.0
+            outlineGradientSpread: Pad
+            outlineGradientOffset: 0.0
+            outlineJoin: Round
+            outlineBehind: true
+            enabled: true
+            locked: false
+            id: a6f7046c-0787-4dbd-a10a-e363cbe2cd67
+            name: ""
+          - __type: RendererLayerComponent
+            tint:
+              __type: Color
+              r: 1.0
+              g: 1.0
+              b: 1.0
+              a: 1.0
+            blendMode: Normal
+            enabled: true
+            locked: false
+            id: 444713b3-d9a5-4049-ab9c-d33ab63fe5fd
+            name: ""
+        children:
+          []
+prefabControls:
+  - title = @[ecc24f33-314c-49f9-b172-d3ec4690d477].text
+  - subtitle = @[a6f7046c-0787-4dbd-a10a-e363cbe2cd67].text
+  - "color = @[ecc24f33-314c-49f9-b172-d3ec4690d477].color: Of the letters"
+  - "line = @[ecc24f33-314c-49f9-b172-d3ec4690d477].outlineColor: Around the letters"
+  - ribbon = @[804e4690-6699-4d78-aaf4-0816554a113f].fillColor
+  - "font = @[ecc24f33-314c-49f9-b172-d3ec4690d477].font: Of the title"
+  - "delay = @[8e1be02b-f284-4929-8464-502d17dcf059].value: Seconds from when the scene starts to play until it comes"
+  - "stay = @[e5ff7e2c-6e0d-4814-8d06-53a2e9116aa7].value: Seconds it stays before it goes again; 0 has it stay"
+  - "shown = @[99cbf63b-ae29-4a14-9f58-cd4b402bd885].value: From 0, nothing of it, to 1: a timeline brings it on and off"
