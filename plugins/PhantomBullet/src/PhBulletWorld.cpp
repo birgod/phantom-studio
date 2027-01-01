@@ -595,7 +595,8 @@ struct PhBulletWorld::Impl {
     bool stiffPinnedSurface = false;
     bool radial = false;
     std::unique_ptr<btSoftBody> body;
-    btScalar internalDampingRate = 0;
+    btScalar internalDampingRate = 0; // along its links
+    btScalar vertexDampingRate = 0;
     btScalar fluidDampingRate = 0;
     btScalar collisionRadius = 0;
     btScalar restLength = 0;
@@ -1431,11 +1432,12 @@ struct PhBulletWorld::Impl {
         }
       }
       record.internalDampingRate =
-          std::max(btScalar(0),
-                   btScalar(deformable.edgeDamping + deformable.elasticDamping +
-                            deformable.vertexDamping *
-                                float(deformable.vertices.size()) /
-                                positive(deformable.mass, 0.000001f)));
+          std::max(btScalar(0), btScalar(deformable.edgeDamping +
+                                         deformable.elasticDamping));
+      record.vertexDampingRate =
+          std::max(btScalar(0), btScalar(deformable.vertexDamping *
+                                         float(deformable.vertices.size()) /
+                                         positive(deformable.mass, 0.000001f)));
       if (desc.fluidViscosity > 0.0f && deformable.radius > 0.0f)
         record.fluidDampingRate =
             btScalar(3) * std::numbers::pi_v<btScalar> *
@@ -1489,7 +1491,15 @@ struct PhBulletWorld::Impl {
 
   void applyDeformableDamping(btScalar timestep) {
     for (auto &[_, record] : deformablesById) {
-      if (record.internalDampingRate <= btScalar(0) || !record.body->isActive())
+      if (!record.body->isActive())
+        continue;
+      if (record.vertexDampingRate > btScalar(0)) {
+        const btScalar kept = btExp(-record.vertexDampingRate * timestep);
+        for (int i = 0; i < record.body->m_nodes.size(); ++i)
+          if (auto &node = record.body->m_nodes[i]; node.m_im > btScalar(0))
+            node.m_v *= kept;
+      }
+      if (record.internalDampingRate <= btScalar(0))
         continue;
       const btScalar damping =
           btScalar(1) - btExp(-record.internalDampingRate * timestep);

@@ -2965,6 +2965,41 @@ struct PhMujocoWorld::Impl {
           model->dof_damping[dof + axis] += rate * model->dof_M0[dof + axis];
       }
     }
+    for (const auto &deformable : snapshot.deformables)
+      applyVertexDamping(deformable);
+  }
+
+  // Of the bodies that MuJoCo made for its vertices, or for what they hang
+  // between. What it is pinned to has its own.
+  void applyVertexDamping(const PhPhysicsDeformableDesc &deformable) {
+    const auto found = deformablesById.find(deformable.deformableId);
+    if (!(deformable.vertexDamping > 0.0f) || found == deformablesById.end())
+      return;
+    const int flex = found->second.flexIndex;
+    const bool isBetween = model->flex_interp[flex] != 0;
+    const int first =
+        isBetween ? model->flex_nodeadr[flex] : model->flex_vertadr[flex];
+    const int count =
+        isBetween ? model->flex_nodenum[flex] : model->flex_vertnum[flex];
+    const int *bodies =
+        (isBetween ? model->flex_nodebodyid : model->flex_vertbodyid) + first;
+    std::unordered_set<int> done;
+    for (const auto &[_, body] : bodiesById)
+      done.insert(body.bodyIndex);
+    const mjtNum rate = mjtNum(deformable.vertexDamping) *
+                        mjtNum(deformable.vertices.size()) /
+                        std::max(mjtNum(deformable.mass), mjtNum(1e-6));
+    for (int i = 0; i < count; ++i) {
+      const int body = bodies[i];
+      if (body <= 0 || !done.insert(body).second)
+        continue;
+      for (int dof = model->body_dofadr[body];
+           dof >= 0 &&
+           dof < model->body_dofadr[body] + model->body_dofnum[body];
+           ++dof)
+        model->dof_damping[dof] += isBetween ? rate * model->dof_M0[dof]
+                                             : mjtNum(deformable.vertexDamping);
+    }
   }
 
   // Where a body that stands at `local` in the frame of the one it hangs off

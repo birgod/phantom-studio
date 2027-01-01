@@ -1373,10 +1373,13 @@ struct PhJoltWorld::Impl {
           toJolt(deformable.worldTransform.rotation()), objectLayer);
       settings.mVertexRadius = collisionRadius;
       settings.mNumIterations = static_cast<JPH::uint32>(iterations);
-      const float dampingRate =
-          std::max(0.0f, deformable.edgeDamping + deformable.elasticDamping +
-                             deformable.vertexDamping * inverseVertexMass);
-      const float authoredDamping = 1.0f - std::exp(-dampingRate);
+      // Jolt has none along the edges: what there is of it slows each vertex,
+      // a little. That of the vertices themselves is a rate, as Jolt's is.
+      const float edgeRate =
+          std::max(0.0f, deformable.edgeDamping + deformable.elasticDamping);
+      const float vertexRate =
+          std::max(0.0f, deformable.vertexDamping * inverseVertexMass);
+      const float authoredDamping = 1.0f - std::exp(-edgeRate) + vertexRate;
       settings.mLinearDamping =
           deformable.dof == PhPhysicsDeformableDof::Vertex ||
                   deformable.dof == PhPhysicsDeformableDof::Radial
@@ -1385,8 +1388,8 @@ struct PhJoltWorld::Impl {
       if (deformable.dimension == 3 &&
           deformable.dof == PhPhysicsDeformableDof::Vertex &&
           deformable.vertices.size() < 256)
-        settings.mLinearDamping =
-            std::max(settings.mLinearDamping, std::min(dampingRate, 2.0f));
+        settings.mLinearDamping = std::max(
+            settings.mLinearDamping, std::min(edgeRate + vertexRate, 2.0f));
       // Jolt's triangular proxy for a 1D cable has no physical face area.
       // Tangential impulses on those faces inject torque instead of modelling
       // line friction; the explicit edge-cylinder path below handles contact.
