@@ -7,6 +7,7 @@
 #include <graph/PhGraphNode.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <os/PhFilePath.hpp>
+#include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <render/PhColorLut.hpp>
 #include <render/PhShaderGraphInputs.hpp>
