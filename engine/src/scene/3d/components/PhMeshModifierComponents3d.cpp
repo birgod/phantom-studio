@@ -72,6 +72,15 @@ PhMeshModifierComponent3d::meshNow(const PhNode3d &node) {
   return made ? made->mesh() : nullptr;
 }
 
+PhMeshModifierComponent3d::Mesh
+PhMeshModifierComponent3d::finishedMesh(const PhNode3d &node) {
+  Mesh mesh = meshNow(node);
+  bool hasWaited = false;
+  for (auto *each : modifiersOf(node))
+    hasWaited = each->waitForFirst() || hasWaited;
+  return hasWaited ? meshNow(node) : mesh;
+}
+
 bool PhMeshModifierComponent3d::hasPieces(const PhNode3d &node) {
   return std::ranges::any_of(
       modifiersOf(node), [](const auto *each) { return each->takesApart(); });

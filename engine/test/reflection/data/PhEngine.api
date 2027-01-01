@@ -824,6 +824,14 @@ type Geometry.GeometryEdgesNode : GeometryNode
   constructor()
   property kind: GeometryEdgeKind
   property over: float [deg]
+type Geometry.GeometryErodeNode : GeometryGroundNode
+  constructor()
+  property amount: float
+  property angle: float [deg]
+  property carries: float
+  property seed: int
+  property settles: float
+  property strength: float
 type Geometry.GeometryExtrudeNode : GeometryWhereNode
   constructor()
   property distance: float [m]
@@ -831,6 +839,12 @@ type Geometry.GeometryExtrudeNode : GeometryWhereNode
   property together: bool
 type Geometry.GeometryFillNode : GeometryNode
   constructor()
+type Geometry.GeometryFitTerrainNode : GeometryGroundNode
+  constructor()
+  property blend: float [m]
+  property offset: float [m]
+  property way: TerrainFit
+  property width: float [m]
 type Geometry.GeometryFractureNode : GeometryNode
   constructor()
   property apart: float
@@ -847,6 +861,7 @@ type Geometry.GeometryFractureNode : GeometryNode
   property pattern: BreakKind
   property rough: float [m]
   property seed: int
+type Geometry.GeometryGroundNode : GeometryWhereNode [abstract]
 type Geometry.GeometryGrowNode : GeometryNode
   constructor()
   property angle: float [deg]
@@ -949,6 +964,10 @@ type Geometry.GeometryShapeNode : GeometryNode
   property shape: GeometryShape
   property size: Vector3f [m]
   property tube: float [m]
+type Geometry.GeometrySlumpNode : GeometryGroundNode
+  constructor()
+  property angle: float [deg]
+  property passes: int
 type Geometry.GeometrySmoothNode : GeometryWhereNode
   constructor()
   property keepVolume: bool
@@ -995,6 +1014,32 @@ type Geometry.GeometrySweepNode : GeometryNode
 type Geometry.GeometrySwitchNode : GeometryNode
   constructor()
   property which: string
+type Geometry.GeometryTerracesNode : GeometryGroundNode
+  constructor()
+  property offset: float [m]
+  property sharpness: float
+  property step: float [m]
+type Geometry.GeometryTerrainNode : GeometryNode
+  constructor()
+  property cells: int
+  property hasPicture: bool [readonly] [transient]
+  property height: float [m]
+  property middle: float
+  property picture: Ref<TextureResource>
+  property size: Vector2f [m]
+type Geometry.GeometryTerrainNoiseNode : GeometryGroundNode
+  constructor()
+  property detail: int
+  property height: float [m]
+  property kind: TerrainRough
+  property offset: Vector2f [m]
+  property roughness: float
+  property seed: int
+  property size: float [m]
+  property warp: float
+type Geometry.GeometryTerrainValuesNode : GeometryNode
+  constructor()
+  property reach: float [m]
 type Geometry.GeometryTextNode : GeometryNode
   constructor()
   property align: TextAlign
@@ -6440,6 +6485,7 @@ type Scene3d.ClearanceComponent3d : Component3d
 type Scene3d.ColliderComponent3d : Component3d
   constructor()
   property contactMargin: float
+  property drawnMesh: DrawnCollision
   property layer: unsigned int
   property localTransform: Transformf
   property mask: unsigned int
@@ -7827,6 +7873,52 @@ type Scene3d.VolumeFieldComponent3d : Component3d
   property turbulenceSize: float [m]
   property turbulenceSpeed: float
   property weight: float
+type Scene3d.WaterSurfaceComponent3d : Component3d
+  constructor()
+  method heightAt(position: Vector3f) -> float
+  method pause() -> void
+  method play() -> void
+  method seek(seconds: double) -> void
+  method splash(position: Vector3f, radius: float, depth: float) -> void
+  method stop() -> void
+  property buoyancy: float
+  property choppiness: float
+  property clarity: float [m]
+  property closed: bool
+  property collisionMask: unsigned int
+  property color: Color
+  property depth: float [m]
+  property detail: int
+  property drag: float
+  property foam: float
+  property foamAmount: float
+  property foamColor: Color
+  property loopSeconds: float [s]
+  property material: Ref<SurfaceMaterial3dResource>
+  property openWater: float [m]
+  property playOnStart: bool
+  property playbackRate: double
+  property playing: bool [transient]
+  property position: double [s] [readonly]
+  property rain: float [/m²/s]
+  property rainSize: float [m]
+  property refraction: float
+  property rippleDetail: float [m]
+  property rippleSpeed: float [m/s]
+  property rippleStrength: float
+  property roughness: float
+  property seed: int
+  property settling: float
+  property shoreFoam: float [m]
+  property size: Vector2f [m]
+  property source: Ref<Node3d>
+  property sourceRadius: float [m]
+  property status: Diagnostic [readonly]
+  property touchRadius: float [m]
+  property touchable: bool
+  property waveHeight: float
+  property wind: float [m/s]
+  property windDirection: float [deg]
 type SceneComposite.AnimationLayerComponent : LayerComponent
   constructor()
   method pause() -> void
@@ -9062,6 +9154,7 @@ enum DetectionMerge: NMS=0 SoftNMS=1 WBF=2
 enum DetectionTrackerMethod: ByteTrack=0 OCSORT=1 BoTSORT=2
 enum DetectorResize: Native=0 Letterbox=1 Stretch=2
 enum DigestEncoding: Hex=0 Base64=1
+enum DrawnCollision: Off=0 Surface=1 Hull=2
 enum DrawnShape: Circle=0 Rectangle=1 Polygon=2 Star=3
 enum EngineDisplay: Auto=0 Off=1
 enum EngineGpu: Required=0 Optional=1 Off=2
@@ -9298,6 +9391,8 @@ enum TableEdit: SetValue=0 SetRow=1 AddRow=2 RemoveRow=3 Clear=4 Reset=5 SetColu
 enum TableKeep: Last=0 Mean=1 Loudest=2
 enum TableMeshJoin: Triangles=0 Grid=1 Line=2
 enum TensorLayout: NCHW=1 NHWC=2
+enum TerrainFit: Level=0 Raise=1 Lower=2
+enum TerrainRough: Hills=0 Ridges=1 Billows=2
 enum TestPatternArea: All=0 TopLeft=1 TopRight=2 BottomLeft=3 BottomRight=4
 enum TestPatternKind: Black=0 White=1 GrayCode=2 CircleGrid=3 Color=4 Crosshair=5
 enum TextAlign: Left=0 Center=1 Right=2
@@ -10004,11 +10099,18 @@ node GeometryDistanceNode
 node GeometryEdgesNode
   input geometry: geometry
   output geometry: geometry
+node GeometryErodeNode
+  input geometry: geometry
+  output geometry: geometry
 node GeometryExtrudeNode
   input geometry: geometry
   output geometry: geometry
 node GeometryFillNode
   input geometry: geometry
+  output geometry: geometry
+node GeometryFitTerrainNode
+  input geometry: geometry
+  input to: geometry
   output geometry: geometry
 node GeometryFractureNode
   input geometry: geometry
@@ -10066,6 +10168,9 @@ node GeometrySetValueNode
   output geometry: geometry
 node GeometryShapeNode
   output geometry: geometry
+node GeometrySlumpNode
+  input geometry: geometry
+  output geometry: geometry
 node GeometrySmoothNode
   input geometry: geometry
   output geometry: geometry
@@ -10091,6 +10196,17 @@ node GeometrySweepNode
   input shape: geometry
   output geometry: geometry
 node GeometrySwitchNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryTerracesNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryTerrainNode
+  output geometry: geometry
+node GeometryTerrainNoiseNode
+  input geometry: geometry
+  output geometry: geometry
+node GeometryTerrainValuesNode
   input geometry: geometry
   output geometry: geometry
 node GeometryTextNode

@@ -59,6 +59,12 @@ public:
   float simplifyError() const;
   void setSimplifyError(float metres);
 
+  // Collides with this mesh, whatever the properties say: as a hull round it,
+  // or as it is; ground as a height field. Null for nothing. For a collider
+  // that goes by what is drawn (PhColliderComponent3d::drawnMesh); no change is
+  // told of.
+  void collideWith(std::shared_ptr<const PhMesh3d> mesh, bool asHull);
+
   // The geometry a backend collides with: the mesh, simplified as above.
   // Made once per mesh and kept. Null for a shape without a mesh.
   std::shared_ptr<const PhMesh3d> collisionMesh() const;

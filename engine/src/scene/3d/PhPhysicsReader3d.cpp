@@ -11,6 +11,7 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhParticleSurroundings3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/PhWaterFloat3d.hpp"
 #include "scene/3d/components/physics/PhActuatorComponent3d.hpp"
 #include "scene/3d/components/physics/PhColliderComponent3d.hpp"
 #include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
@@ -239,11 +240,11 @@ void tellShape(const PhCollisionShapeResource &shape,
   told(desc.radius, shape.radius());
   told(desc.height, shape.height());
   const auto mesh = shape.mesh();
-  told(desc.meshId, mesh.get() ? mesh->id() : std::string());
+  const auto met = shape.collisionMesh();
+  told(desc.meshId, mesh.get() ? mesh->id() : met ? shape.id() : std::string());
   // What it collides with, which for a detailed mesh is a simplified one
   // (PhCollisionShapeResource::simplifyError).
-  told(desc.mesh,
-       mesh.get() ? shape.collisionMesh() : std::shared_ptr<const PhMesh3d>());
+  told(desc.mesh, met);
   told(desc.heights, shape.heightField());
 }
 
@@ -486,7 +487,7 @@ void PhPhysicsReader3d::find(const PhScene3d &scene) {
   std::unordered_set<std::string> materials;
   for (ColliderAt &at : _colliders) {
     takePlace(at);
-    if (const auto shape = at.collider->shape(); shape.get()) {
+    if (const auto shape = at.collider->met(); shape.get()) {
       at.shape = shape->serial();
       const PhVector3f &size = at.local.scale();
       const auto [known, isFirst] =
@@ -893,7 +894,7 @@ bool PhPhysicsReader3d::tellColliders(Told &told) {
   for (const uint32_t i : _dueColliders.which) {
     ColliderAt &at = _colliders[i];
     PhPhysicsColliderDesc &desc = _snapshot->colliders[i];
-    const auto shape = at.collider->shape();
+    const auto shape = at.collider->met();
     const auto material = at.collider->material();
     if ((shape.get() ? shape->serial() : 0) != at.shape ||
         (material.get() ? material->serial() : 0) != at.material)
@@ -924,6 +925,10 @@ bool PhPhysicsReader3d::tellColliders(Told &told) {
 
 // ⚠️ After the colliders, which hold them and know whether they still do.
 void PhPhysicsReader3d::tellShapes(Told &told) {
+  // Those that go by what is drawn look at it.
+  for (const ColliderAt &at : _colliders)
+    if (at.collider->drawnMesh() != PhDrawnCollision::Off)
+      at.collider->met();
   for (uint32_t i = 0; i < _shapes.size(); ++i)
     if (_shapes[i].isSilent)
       _dueShapes.add(i);
@@ -1101,7 +1106,7 @@ void PhPhysicsReader3d::tellCopies() {
         if (materials.insert(material->id()).second)
           tellMaterial(*material, _snapshot->materials.emplace_back(), any);
       }
-      if (const auto shape = collider->shape(); shape.get()) {
+      if (const auto shape = collider->met(); shape.get()) {
         part.collider.shapeId = shape->id();
         tellShape(*shape, part.shape, any);
         parts.push_back(std::move(part));
@@ -1151,17 +1156,23 @@ void PhPhysicsReader3d::measure() {
 void PhPhysicsReader3d::tellForces(const PhScene3d &scene) {
   _reached.clear();
   _reachedCopies.clear();
+  const PhWaterFloat3d waters(&scene);
+  // Else none but those of _moved have any, and these are told of anew below.
+  if (std::exchange(_isAfloat, waters.isAny()) || waters.isAny())
+    for (PhPhysicsBodyDesc &body : _snapshot->bodies)
+      body.pull = {};
   bool movesSoft = false;
   for (const SoftAt &one : _soft)
     if (one.at >= 0) {
       _snapshot->deformables[static_cast<size_t>(one.at)].pulls.clear();
       movesSoft = movesSoft || one.soft->forceMask();
     }
-  if (_moved.empty() && !movesSoft) {
+  if (_moved.empty() && !movesSoft && !waters.isAny()) {
     _forces.clear();
     return;
   }
-  measure();
+  if (!_moved.empty())
+    measure();
   std::unordered_map<uint64_t, PhMatrix4f> places;
   std::map<uint32_t, PhForceSampler> samplers;
   const auto samplerOf = [&](uint32_t mask) -> const PhForceSampler & {
@@ -1207,20 +1218,26 @@ void PhPhysicsReader3d::tellForces(const PhScene3d &scene) {
         _reached.emplace_back(some.node);
     }
   }
+  waters.pull(*_snapshot);
   for (const SoftAt &one : _soft) {
     const uint32_t mask = one.at >= 0 ? one.soft->forceMask() : 0;
-    if (!mask)
+    if (one.at < 0 || (!mask && !waters.isAny()))
       continue;
-    const PhForceSampler &sampler = samplerOf(mask);
+    PhPhysicsDeformableDesc &desc =
+        _snapshot->deformables[static_cast<size_t>(one.at)];
     const std::vector<PhVector3f> vertices = one.soft->worldVertices();
-    auto &pulls = _snapshot->deformables[static_cast<size_t>(one.at)].pulls;
-    PhVector3f sum(0.0f, 0.0f, 0.0f);
-    for (const PhVector3f &at : vertices) {
-      pulls.push_back(pullOf(sampler.at(at)));
-      sum += at;
+    if (mask) {
+      const PhForceSampler &sampler = samplerOf(mask);
+      PhVector3f sum(0.0f, 0.0f, 0.0f);
+      for (const PhVector3f &at : vertices) {
+        desc.pulls.push_back(pullOf(sampler.at(at)));
+        sum += at;
+      }
+      if (sampler.at(PhVector3f(sum / static_cast<float>(vertices.size())))
+              .ends)
+        _reached.emplace_back(one.node);
     }
-    if (sampler.at(PhVector3f(sum / static_cast<float>(vertices.size()))).ends)
-      _reached.emplace_back(one.node);
+    waters.pull(desc, vertices, _snapshot->world.gravity);
   }
   _forces = std::move(places);
 }

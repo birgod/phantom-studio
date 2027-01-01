@@ -30,6 +30,8 @@ using Values = std::map<std::string, PhVariant>;
 // The first shape is waited for this long, so that a small one is there from
 // the first frame on, and for whatever asks for it as the scene starts.
 constexpr std::chrono::milliseconds kFirstWait{50};
+// And by what would fall through the ground.
+constexpr std::chrono::milliseconds kLongestWait{20000};
 // The value of a face that says which of them it is of.
 const std::string kPiece = "piece";
 
@@ -256,6 +258,13 @@ bool PhGeometryGraphComponent3d::lookAround() {
     }
   }
   return impl.isOther || impl.run.isPending();
+}
+
+bool PhGeometryGraphComponent3d::waitForFirst() {
+  if (_impl->wasMade || !_impl->run.isBusy())
+    return false;
+  _impl->run.wait(kLongestWait);
+  return true;
 }
 
 PhMeshModifierComponent3d::Mesh

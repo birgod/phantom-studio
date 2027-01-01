@@ -1,11 +1,15 @@
 #include "scene/3d/components/physics/PhColliderComponent3d.hpp"
 
+#include "core/PhMesh3d.hpp"
 #include "core/PhObjectMeta.hpp"
 #include "physics/PhCollisionShapeSize.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhCollisionShapeResource.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPhysicsMaterialResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhMeshModifierComponents3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
@@ -13,6 +17,8 @@
 
 struct PhColliderComponent3d::Impl {
   PhRef<PhCollisionShapeResource> shape;
+  PhDrawnCollision drawnMesh = PhDrawnCollision::Off;
+  std::shared_ptr<PhCollisionShapeResource> drawn;
   PhRef<PhPhysicsMaterialResource> material;
   PhTransformf localTransform;
   bool trigger = false;
@@ -46,6 +52,46 @@ void PhColliderComponent3d::setShape(PhRef<PhCollisionShapeResource> shape) {
   _impl->sizedField.reset();
   _impl->field.reset();
   notifyPropertyChanged("shape");
+}
+
+PhDrawnCollision PhColliderComponent3d::drawnMesh() const {
+  return _impl->drawnMesh;
+}
+
+void PhColliderComponent3d::setDrawnMesh(PhDrawnCollision way) {
+  if (_impl->drawnMesh == way)
+    return;
+  _impl->drawnMesh = way;
+  _impl->sized = {};
+  _impl->sizedField.reset();
+  _impl->field.reset();
+  if (way == PhDrawnCollision::Off)
+    _impl->drawn.reset();
+  notifyPropertyChanged("drawnMesh");
+}
+
+PhRef<PhCollisionShapeResource> PhColliderComponent3d::met() const {
+  if (_impl->drawnMesh == PhDrawnCollision::Off)
+    return shape();
+  const bool isFirst = !_impl->drawn;
+  if (isFirst)
+    _impl->drawn = std::make_shared<PhCollisionShapeResource>();
+  std::shared_ptr<const PhMesh3d> mesh;
+  if (const PhNode3d *owner = node()) {
+    // The first time it has to be there: what stands on it would fall.
+    if (isFirst) {
+      mesh = PhMeshModifierComponent3d::finishedMesh(*owner);
+    } else if (const auto *component =
+                   owner->getEnabledComponent<PhMeshComponent3d>()) {
+      const PhMesh3dResource *drawn = component->drawnMesh();
+      mesh = drawn ? drawn->mesh() : nullptr;
+    }
+    if (mesh && !mesh->isValid())
+      mesh.reset();
+  }
+  _impl->drawn->collideWith(std::move(mesh),
+                            _impl->drawnMesh == PhDrawnCollision::Hull);
+  return PhRef<PhCollisionShapeResource>(_impl->drawn);
 }
 
 PhRef<PhPhysicsMaterialResource> PhColliderComponent3d::material() const {
@@ -82,8 +128,8 @@ PhTransformf PhColliderComponent3d::place() const {
 
 std::shared_ptr<const PhDistanceField>
 PhColliderComponent3d::distanceField(const PhVector3f &size) const {
-  const auto *shape = _impl->shape.get();
-  if (!shape)
+  const auto shape = met();
+  if (!shape.get())
     return nullptr;
   // The last there was, until that of another size is worked out.
   if (auto field = shape->distanceField(size, _impl->sizedField);
@@ -94,8 +140,9 @@ PhColliderComponent3d::distanceField(const PhVector3f &size) const {
 
 std::shared_ptr<const PhHeightField>
 PhColliderComponent3d::heightField(const PhVector3f &size) const {
-  const auto *shape = _impl->shape.get();
-  return shape ? _impl->sized.ground(shape->heightField(), size) : nullptr;
+  const auto shape = met();
+  return shape.get() ? _impl->sized.ground(shape->heightField(), size)
+                     : nullptr;
 }
 
 bool PhColliderComponent3d::isTrigger() const { return _impl->trigger; }
@@ -174,6 +221,12 @@ void PhColliderComponent3d::setSurfaceAngularVelocity(
 }
 
 PH_REGISTRATION {
+  PhEnum<PhDrawnCollision>("DrawnCollision")
+      .module("Scene3d")
+      .value("Off", PhDrawnCollision::Off)
+      .value("Surface", PhDrawnCollision::Surface)
+      .value("Hull", PhDrawnCollision::Hull);
+
   PhType<PhColliderComponent3d>("ColliderComponent3d")
       .module("Scene3d")
       .constructor<>()
@@ -183,6 +236,13 @@ PH_REGISTRATION {
       .property("shape", &PhColliderComponent3d::shape,
                 &PhColliderComponent3d::setShape)
       .meta(PhMeta::Owned)
+      .property("drawnMesh", &PhColliderComponent3d::drawnMesh,
+                &PhColliderComponent3d::setDrawnMesh)
+      .meta(PhMeta::Description,
+            "Collides with the mesh its node shows in place of the Shape, as a "
+            "Geometry Graph or a Displace left it. Surface is for ground and "
+            "walls, which do not fall; Hull is for what does, and fills its "
+            "hollows.")
       .property("material", &PhColliderComponent3d::material,
                 &PhColliderComponent3d::setMaterial)
       .meta(PhMeta::Owned)

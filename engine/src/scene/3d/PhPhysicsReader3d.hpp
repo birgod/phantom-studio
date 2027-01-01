@@ -204,9 +204,9 @@ private:
   std::vector<PhTendonComponent3d *> _tendons;
   std::vector<PhJointCouplingComponent3d *> _couplings;
   std::vector<SoftAt> _soft;
-  uint64_t _settings = 0; // what the settings of all of them add up to
+  uint64_t _settings = 0;     // what the settings of all of them add up to
   uint64_t _bodySettings = 0; // of that, bodies, colliders and materials
-  uint64_t _renames = 0;  // PhObjectRegistry::renames
+  uint64_t _renames = 0;      // PhObjectRegistry::renames
 
   // Of those that the scene's forces move: which bodies, and by which forces.
   struct Moved {
@@ -231,4 +231,5 @@ private:
   std::vector<PhRef<PhNode3d>> _reached;
   std::vector<std::pair<PhRef<PhCopyBodiesComponent3d>, std::string>>
       _reachedCopies;
+  bool _isAfloat = false; // in water, the last time
 };

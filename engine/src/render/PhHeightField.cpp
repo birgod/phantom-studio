@@ -1,10 +1,12 @@
 #include "render/PhHeightField.hpp"
 
 #include "core/PhImage.hpp"
+#include "core/PhMesh3d.hpp"
 #include "core/PhMeshModify.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 void PhHeightField::measure() {
@@ -74,6 +76,85 @@ PhHeightField::read(const PhImage &picture, const PhVector2f &half,
   const float off = (white - black) * 1e-4f;
   made->range = {lowest < black - off ? lowest : black,
                  highest > white + off ? highest : white};
+
+  made->measure();
+  return made;
+}
+
+std::shared_ptr<const PhHeightField> PhHeightField::read(const PhMesh3d &mesh,
+                                                         uint32_t most) {
+  const auto vertices = mesh.vertices();
+  const PhAABB &bounds = mesh.localBounds();
+  if (vertices.size() < 4 || !bounds.isValid())
+    return nullptr;
+  // How many places there are along a side, evenly from end to end.
+  const auto placesAlong = [&](int axis) -> uint32_t {
+    std::vector<float> all;
+    all.reserve(vertices.size());
+    for (const PhMesh3d::Vertex &vertex : vertices)
+      all.push_back(vertex.position[axis]);
+    std::ranges::sort(all);
+    const float side = all.back() - all.front();
+    if (!(side > 0.0f) || !(std::abs(all.back() + all.front()) < side * 1e-3f))
+      return 0;
+    uint32_t count = 1;
+    float last = all.front();
+    for (const float at : all)
+      if (at - last > side * 1e-5f) {
+        ++count;
+        last = at;
+      }
+    return count;
+  };
+  const uint32_t columns = placesAlong(0);
+  const uint32_t rows = columns >= 2 ? placesAlong(2) : 0;
+  if (rows < 2 || size_t{columns} * rows > vertices.size() ||
+      mesh.indexCount() != size_t{columns - 1} * (rows - 1) * 6)
+    return nullptr;
+
+  auto made = std::make_shared<PhHeightField>();
+  const PhVector2f half(bounds.max.x(), bounds.max.z());
+  made->half = half;
+  made->columns = columns;
+  made->rows = rows;
+  constexpr float kNone = std::numeric_limits<float>::quiet_NaN();
+  made->values.assign(size_t{columns} * rows, kNone);
+  const float within = 1e-4f * std::max(half.x(), half.y());
+  for (const PhMesh3d::Vertex &vertex : vertices) {
+    const PhVector3f &at = vertex.position;
+    const float x = (at.x() / half.x() + 1.0f) * 0.5f * float(columns - 1),
+                z = (at.z() / half.y() + 1.0f) * 0.5f * float(rows - 1);
+    const float column = std::round(x), row = std::round(z);
+    if (!(std::abs(x - column) < 0.05f) || !(std::abs(z - row) < 0.05f) ||
+        !std::isfinite(at.y()))
+      return nullptr;
+    float &value = made->values[size_t(row) * columns + size_t(column)];
+    // Two there at another height are a wall, which it cannot have.
+    if (!std::isnan(value) && std::abs(value - at.y()) > within)
+      return nullptr;
+    value = at.y();
+  }
+  if (std::ranges::any_of(made->values, [](float v) { return std::isnan(v); }))
+    return nullptr;
+  if (columns > most || rows > most) {
+    PhHeightField fewer;
+    fewer.half = made->half;
+    fewer.columns = std::min(columns, most);
+    fewer.rows = std::min(rows, most);
+    for (uint32_t z = 0; z < fewer.rows; ++z)
+      for (uint32_t x = 0; x < fewer.columns; ++x)
+        fewer.values.push_back(made->at(
+            (2.0f * float(x) / float(fewer.columns - 1) - 1.0f) *
+                made->half.x(),
+            (2.0f * float(z) / float(fewer.rows - 1) - 1.0f) * made->half.y()));
+    *made = std::move(fewer);
+  }
+  // With room to spare: a ground that moves a little has the same.
+  const auto [lowest, highest] = std::ranges::minmax(made->values);
+  const float room =
+      std::exp2(std::ceil(std::log2(std::max(highest - lowest, 1e-3f))) - 2.0f);
+  made->range = {std::floor(lowest / room) * room,
+                 std::ceil(highest / room) * room};
   made->measure();
   return made;
 }

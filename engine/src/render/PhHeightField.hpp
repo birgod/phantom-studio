@@ -8,6 +8,7 @@
 #include <vector>
 
 class PhImage;
+class PhMesh3d;
 
 // How high the ground is over a rectangle, at the corners of a grid: what
 // particles, smoke and bodies meet a height field by. To the first two it is
@@ -40,5 +41,9 @@ struct PH_API PhHeightField {
   static std::shared_ptr<const PhHeightField> read(const PhImage &picture,
                                                    const PhVector2f &half,
                                                    float height, float middle,
+                                                   uint32_t most);
+  // Of a mesh that is one: an even grid seen from above, about its own middle,
+  // with every triangle there. Null for any other.
+  static std::shared_ptr<const PhHeightField> read(const PhMesh3d &mesh,
                                                    uint32_t most);
 };

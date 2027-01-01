@@ -15,6 +15,7 @@
 #include <graph/nodes/geometry/PhGeometryLineNodes.hpp>
 #include <graph/nodes/geometry/PhGeometryMeshNodes.hpp>
 #include <graph/nodes/geometry/PhGeometryNodes.hpp>
+#include <graph/nodes/geometry/PhGeometryTerrainNodes.hpp>
 #include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <graph/nodes/graph/PhGraphOutputNode.hpp>
 #include <graph/run/PhGraphParts.hpp>
@@ -471,10 +472,20 @@ TEST(PhGeometryGraph, EachNodeWorksAsItComes) {
     SCOPED_TRACE(type->name());
     shape.graph.addNode(node);
     auto &box = shape.add<PhGeometryShapeNode>();
+    auto &ground = shape.add<PhGeometryTerrainNode>();
+    ground.setCells(32);
     auto &output = shape.add<PhGeometryOutputNode>();
+    // What works on ground does so on nothing else.
+    const bool onGround =
+        std::dynamic_pointer_cast<PhGeometryGroundNode>(node) ||
+        std::dynamic_pointer_cast<PhGeometryTerrainValuesNode>(node);
     for (const PhGraphPort *input : node->inputs())
-      if (input->dataType() == "geometry")
-        shape.wire(box, *node, input->name());
+      if (input->dataType() == "geometry") {
+        if (onGround && input->name() == "geometry")
+          shape.wire(ground, *node, input->name());
+        else
+          shape.wire(box, *node, input->name());
+      }
     shape.wire(*node, output);
     const auto result = shape.make();
     EXPECT_TRUE(result.geometry) << result.status.message;

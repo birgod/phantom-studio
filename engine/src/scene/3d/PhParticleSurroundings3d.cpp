@@ -29,7 +29,7 @@ void collectColliders(
   if (!node.isActiveInHierarchy())
     return;
   for (const auto *component : node.getComponents<PhColliderComponent3d>()) {
-    const auto resource = component->shape();
+    const auto resource = component->met();
     const auto *given = resource.get();
     if (!given || !component->isEnabled() || component->isTrigger() ||
         component->hasFlag(PhComponentFlag::EditorOnly) ||

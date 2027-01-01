@@ -173,7 +173,7 @@ void PhUsdPhysicsWriter::addBody(const PhNode3d &node, const UsdPrim &prim) {
 void PhUsdPhysicsWriter::addCollider(const PhNode3d &node,
                                      const PhColliderComponent3d &collider,
                                      const SdfPath &under) {
-  const auto shape = collider.shape().shared();
+  const auto shape = collider.met().shared();
   if (!shape)
     return;
   if (collider.isTrigger()) {

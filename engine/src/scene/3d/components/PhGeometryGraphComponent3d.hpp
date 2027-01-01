@@ -52,6 +52,7 @@ protected:
   void onUnload() override;
   Mesh modify(const Mesh &mesh) override;
   bool lookAround() override;
+  bool waitForFirst() override;
   bool needsMesh() const override { return false; }
   bool takesMesh() const override;
   // By the number of their `piece`, as a Fracture or a Text gives them.

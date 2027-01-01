@@ -1080,6 +1080,18 @@ set_target_properties(PhGeometryGraphTest PROPERTIES
 
 ph_gtest_discover_tests(PhGeometryGraphTest)
 
+add_executable(PhTerrainTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTerrainTest.cpp)
+
+target_link_libraries(PhTerrainTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhTerrainTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhTerrainTest)
+
 add_executable(PhTextComponent3dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTextComponent3dTest.cpp)
 
 target_link_libraries(PhTextComponent3dTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

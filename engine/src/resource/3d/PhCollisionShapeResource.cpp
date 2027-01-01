@@ -56,6 +56,12 @@ struct PhCollisionShapeResource::Impl {
   mutable std::mutex groundMutex;
   mutable Ground groundOf;
   mutable std::shared_ptr<const PhHeightField> ground;
+
+  // What is drawn (collideWith), as it was given and as it is met.
+  bool goesByDrawn = false;
+  std::shared_ptr<const PhMesh3d> drawnAs, drawn;
+  bool drawnAsHull = false;
+  std::shared_ptr<const PhHeightField> drawnGround;
 };
 
 namespace {
@@ -63,6 +69,8 @@ namespace {
 // may be another at any moment.
 constexpr uint32_t kMostCorners = 513;
 constexpr uint32_t kMostMovingCorners = 257;
+// Of ground that is drawn, whose corners it has.
+constexpr uint32_t kMostDrawnCorners = 1025;
 } // namespace
 
 PhCollisionShapeResource::PhCollisionShapeResource()
@@ -164,8 +172,28 @@ void PhCollisionShapeResource::setSimplifyError(float metres) {
   notifyPropertyChanged("simplifyError");
 }
 
+void PhCollisionShapeResource::collideWith(std::shared_ptr<const PhMesh3d> mesh,
+                                           bool asHull) {
+  if (_impl->goesByDrawn && _impl->drawnAs == mesh &&
+      _impl->drawnAsHull == asHull)
+    return;
+  _impl->goesByDrawn = true;
+  _impl->drawnAs = mesh;
+  _impl->drawnAsHull = asHull;
+  _impl->drawnGround =
+      mesh && !asHull ? PhHeightField::read(*mesh, kMostDrawnCorners) : nullptr;
+  // Without a mesh it is a ground that is not there, which is met by nothing.
+  _impl->shapeType = asHull && mesh ? PhCollisionShapeType::ConvexHull
+                     : _impl->drawnGround || !mesh
+                         ? PhCollisionShapeType::HeightField
+                         : PhCollisionShapeType::TriangleMesh;
+  _impl->drawn = _impl->drawnGround ? nullptr : std::move(mesh);
+}
+
 std::shared_ptr<const PhMesh3d>
 PhCollisionShapeResource::collisionMesh() const {
+  if (_impl->goesByDrawn)
+    return _impl->drawn;
   auto *resource = _impl->mesh.get();
   std::shared_ptr<const PhMesh3d> source =
       resource ? resource->mesh() : nullptr;
@@ -232,6 +260,8 @@ std::shared_ptr<const PhDistanceField> PhCollisionShapeResource::distanceField(
 
 std::shared_ptr<const PhHeightField>
 PhCollisionShapeResource::heightField() const {
+  if (_impl->goesByDrawn)
+    return _impl->drawnGround;
   auto *picture = _impl->heightMap.get();
   if (_impl->shapeType != PhCollisionShapeType::HeightField || !picture)
     return nullptr;

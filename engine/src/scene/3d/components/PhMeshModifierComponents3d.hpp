@@ -24,8 +24,8 @@ class PhTextureResource;
 //
 // The mesh component keeps its mesh: what is drawn, shadowed, picked and
 // outlined is the changed copy (PhMeshComponent3d::drawnMesh), and a collider
-// still has the shape there was. Done once per step and only when the mesh or a
-// setting changed.
+// has it where it is told to (PhColliderComponent3d::drawnMesh). Done once per
+// step and only when the mesh or a setting changed.
 class PH_API PhMeshModifierComponent3d : public PhComponent3d {
 public:
   ~PhMeshModifierComponent3d() override;
@@ -38,6 +38,9 @@ public:
   // The mesh of a node as they make it, now and not as of the last step; null
   // when it has none.
   static std::shared_ptr<PhMesh3d> meshNow(const PhNode3d &node);
+  // The same for whoever cannot go on without: waits for what is worked out on
+  // the side, where that never was there yet.
+  static std::shared_ptr<PhMesh3d> finishedMesh(const PhNode3d &node);
 
   // A mesh taken apart, for each piece to be moved by itself (Mesh Copies). The
   // modifiers after the one that did it have no part in them.
@@ -69,6 +72,9 @@ protected:
   virtual Mesh modify(const Mesh &mesh) = 0;
   // Looks at what it reads besides its settings; true when that is another.
   virtual bool lookAround() { return false; }
+  // Where it is worked out on the side and never was there yet: waits until it
+  // is, or that takes too long. False where there is nothing to wait for.
+  virtual bool waitForFirst() { return false; }
   // One that makes its own does without a mesh before it, and unless it says
   // that it takes one all the same, it is not asked again for another.
   virtual bool needsMesh() const { return true; }

@@ -8,6 +8,7 @@ add_executable(PhantomJoltTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomJoltTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomJoltSoftBodyTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomJoltBreakTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomJoltFloatTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomJoltCacheTest.cpp
     ${PH_JOLT_PLUGIN_SOURCES}
 )
