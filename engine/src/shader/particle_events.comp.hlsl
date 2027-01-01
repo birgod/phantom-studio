@@ -1,5 +1,7 @@
 // Particles born of others (PhParticleEvents), after both have gone a step:
-// while those live, where they die or where they hit something.
+// while those live, where they die, where they hit something or where, being a
+// liquid, they are whipped up. Of that last the notes are how fast each is
+// (particle_liquid.comp.hlsl).
 //
 // How many are born follows from what the GPU alone knows. So with
 // PH_EVENTS_COUNT it is written down for each of the others, then, by eights,
@@ -42,10 +44,11 @@ cbuffer Params : register(b0, space2)
     // x: slots; y: the seed; z: which event (PhParticleEvent); w: they take the
     // others' colour.
     uint4 own;
-    // x: how many at each event, or a second while those live; y: a step in
-    // seconds; z: how much of their velocity they take along.
+    // x: how many at each event, or a second while those live or splash; y: a
+    // step in seconds; z: how much of their velocity they take along; w: how
+    // fast one is whipped up where the first come, three times that where all.
     float4 birth;
-    // xy: speed; z: the spread in radians.
+    // xy: speed; z: the spread in radians; w: how far from what splashes.
     float4 launch;
     // xy: lifetime; zw: size.
     float4 body;
@@ -60,6 +63,8 @@ cbuffer Params : register(b0, space2)
 
 static const uint kAlive = 0;
 static const uint kDeath = 1;
+static const uint kHit = 2;
+static const uint kSplash = 3;
 
 // More than there are slots, and eight of them are still a number.
 static const uint kMost = 1u << 24;
@@ -113,6 +118,13 @@ uint countOf(Other other)
         const float before = comeBefore(other, phase);
         return (uint)clamp(floor(min(other.age, other.life) * birth.x + phase) - before,
                            0.0, (float)kMost);
+    }
+    if (own.z == kSplash) {
+        if (other.age >= other.life)
+            return 0;
+        const float much = saturate((asfloat(other.note) / max(birth.w, 1e-6) - 1.0) * 0.5);
+        Random random = randomOf(other.number, own.y ^ asuint(other.age), 6);
+        return (uint)min(birth.x * birth.y * much + next(random), (float)kMost);
     }
     if ((other.note & (own.z == kDeath ? kNoteDied : kNoteHit)) == 0)
         return 0;
@@ -178,10 +190,19 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     const uint number = pcg(other.number
         ^ pcg(which ^ (own.z == kAlive ? 0 : pcg(asuint(other.age)))));
+    if (own.z == kSplash) {
+        // Anywhere about it, and at any time in the step.
+        Random about = randomOf(number, own.y, 8);
+        const float z = next(about) * 2.0 - 1.0;
+        const float turn = next(about) * 6.2831853;
+        at += float3(sqrt(1.0 - z * z) * float2(cos(turn), sin(turn)), z)
+            * (launch.w * pow(next(about), 1.0 / 3.0));
+        at -= other.velocity * (next(about) * birth.y);
+    }
     const float3 position = mul(fromOthers, float4(at, 1.0)).xyz;
     // Off what it hit, or up as the emitter has it.
     float3 way = mul((float3x3)emitter, float3(0, 1, 0));
-    if (own.z > kDeath) {
+    if (own.z == kHit) {
         // As a normal goes: what lies along the surface still does.
         const float3x3 turn = (float3x3)fromOthers;
         const float3 normal = normalOfNote(other.note);

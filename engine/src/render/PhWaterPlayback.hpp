@@ -3,6 +3,7 @@
 #include "core/PhDiagnostic.hpp"
 #include "core/PhTransport.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhWaterChurn.hpp"
 #include "render/PhWaterRipples.hpp"
 #include "render/PhWaterWaves.hpp"
 
@@ -36,6 +37,9 @@ public:
   const PhWaterWaves &waves() const { return _waves; }
   const PhWaterRipples &ripples() const { return _ripples; }
   void add(const PhWaterRipples::Drop &drop);
+  // Where it splashes, for what is born of that. It is worked out from the
+  // next picture on, and for as long as it is asked for in each.
+  const PhWaterChurn &churn();
   void release();
 
   // ── PhTransport ───────────────────────────────────────────────────────────
@@ -60,6 +64,8 @@ public:
 private:
   PhWaterWaves _waves;
   PhWaterRipples _ripples;
+  PhWaterChurn _churn;
+  bool _isChurnAsked = false;
   PhPlaybackState _state = PhPlaybackState::Stopped;
   double _position = 0.0;
   double _rate = 1.0;

@@ -29,6 +29,8 @@ public:
     RipplesStep,
     RipplesShow,
     Mesh,
+    Churn,
+    Float,
     Count
   };
   // Threads of a group: along each side of a square, and along a line.

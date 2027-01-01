@@ -113,7 +113,7 @@ struct PhWaterRipples::Impl {
 
   std::array<std::unique_ptr<PhGpuBuffer>, 2> states;
   size_t now = 0;
-  std::unique_ptr<PhGpuBuffer> pressed, goalRoom, marks, colliderBuffer;
+  std::unique_ptr<PhGpuBuffer> pressed, goalRoom, marks, stirs, colliderBuffer;
   PhFieldBuffer fields;
   std::unique_ptr<PhGpuTexture> shown;
 
@@ -158,9 +158,10 @@ bool PhWaterRipples::Impl::ensure(PhGpuDevice &device) {
   pressed = make(4);
   goalRoom = make(4);
   // Cleared by sixteen bytes.
-  marks = PhWaterStages::newBuffer(device, (cells + 3) / 4 * 16,
-                                   PhGpuBufferType::Storage);
-  if (!states[0] || !states[1] || !pressed || !goalRoom || !marks)
+  for (auto *each : {&marks, &stirs})
+    *each = PhWaterStages::newBuffer(device, (cells + 3) / 4 * 16,
+                                     PhGpuBufferType::Storage);
+  if (!states[0] || !states[1] || !pressed || !goalRoom || !marks || !stirs)
     return false;
   if (!colliderBuffer) {
     auto made = device.newBuffer();
@@ -290,6 +291,13 @@ PhGpuTexture *PhWaterRipples::shown() const {
   return _impl->isAwake && _impl->isBegun ? _impl->shown.get() : nullptr;
 }
 
+PhGpuBuffer *PhWaterRipples::cells() const {
+  return shown() ? _impl->states[_impl->now].get() : nullptr;
+}
+PhGpuBuffer *PhWaterRipples::stirs() const {
+  return shown() ? _impl->stirs.get() : nullptr;
+}
+
 void PhWaterRipples::release() {
   clear();
   _impl->shown.reset();
@@ -297,6 +305,7 @@ void PhWaterRipples::release() {
   _impl->pressed.reset();
   _impl->goalRoom.reset();
   _impl->marks.reset();
+  _impl->stirs.reset();
 }
 
 bool PhWaterRipples::prepare(PhGpuCommandBuffer &commands, uint32_t mostSteps,
@@ -442,7 +451,8 @@ bool PhWaterRipples::prepare(PhGpuCommandBuffer &commands, uint32_t mostSteps,
   for (int i = 0; i < 2; ++i)
     step.margin[i] = std::max(0.08f * float(grid.cells[size_t(i)]), 4.0f);
   // Whatever the memory holds: nothing of it is kept.
-  if (!impl.isBegun && !clears(impl.states[impl.now].get(), cells))
+  if (!impl.isBegun && (!clears(impl.states[impl.now].get(), cells) ||
+                        !clears(impl.stirs.get(), (cells + 3) / 4)))
     return false;
   const uint32_t parts = std::max(steps, 1u) * grid.parts;
   const bool isFirst = !impl.isBegun;
@@ -468,7 +478,7 @@ bool PhWaterRipples::prepare(PhGpuCommandBuffer &commands, uint32_t mostSteps,
     }
     PhGpuBuffer *const before = impl.states[impl.now].get(),
                        *const after = impl.states[1 - impl.now].get();
-    if (!run(PhWaterStages::RipplesStep, {}, {after},
+    if (!run(PhWaterStages::RipplesStep, {}, {after, impl.stirs.get()},
              {before, impl.goalRoom.get()}, across, down, false,
              PhWaterStages::bytesOf(now)))
       return false;

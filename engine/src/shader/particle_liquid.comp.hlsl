@@ -10,6 +10,11 @@
 // PH_LIQUID_END, how far each has come is speed it gained, and it takes after
 // those round it.
 //
+// Where others are born of it as it splashes, PH_LIQUID_STIR then writes down by
+// slot how fast each is whipped up (Ihmsen et al., "Unified Spray, Foam and Air
+// Bubbles for Particle-Based Fluids", 2012): how fast those round it come at it,
+// which shuts air in, and how fast it goes as the tip of a wave.
+//
 // Lengths between two are in parts of the reach, which is twice what is between
 // two at rest.
 
@@ -36,7 +41,12 @@ static const uint kNobody = 0xffffffff;
 // Where each is by now, and how hard it is pressed: 16 bytes.
 ByteAddressBuffer nowAt : register(t0, space0);
 ByteAddressBuffer nearOnes : register(t1, space0);
-#if defined(PH_LIQUID_END)
+#if defined(PH_LIQUID_STIR)
+// The grid's.
+ByteAddressBuffer gridPoints : register(t2, space0);
+ByteAddressBuffer particles : register(t3, space0);
+RWByteAddressBuffer result : register(u0, space1);
+#elif defined(PH_LIQUID_END)
 // The grid's.
 ByteAddressBuffer gridPoints : register(t2, space0);
 RWByteAddressBuffer particles : register(u0, space1);
@@ -126,7 +136,7 @@ bool nearIn(uint i, uint k, float3 position, out Near other)
 }
 #endif
 
-#if !defined(PH_LIQUID_END) && !defined(PH_LIQUID_FIND)
+#if !defined(PH_LIQUID_END) && !defined(PH_LIQUID_FIND) && !defined(PH_LIQUID_STIR)
 struct Walls
 {
     float filled; // of what is round a place, the part they take
@@ -161,6 +171,13 @@ Walls wallsAt(float3 position)
         walls.filled += part * (1.0 - walls.filled);
     }
     return walls;
+}
+#endif
+
+#if defined(PH_LIQUID_STIR)
+uint slotOf(uint i)
+{
+    return (range.x + gridPoints.Load(i * 32 + 12)) % range.y;
 }
 #endif
 
@@ -309,6 +326,33 @@ void main(uint3 id : SV_DispatchThreadID)
     particles.Store3(at + 16, asuint(velocity));
     if (trail.y < trail.x)
         trails.Store3((slot * trail.x + trail.y) * 12, asuint(position));
+#elif defined(PH_LIQUID_STIR)
+    const uint slot = slotOf(i);
+    const float3 velocity = asfloat(particles.Load3(slot * 48 + 16));
+    float crowd = 1.0, weights = 0.0, rush = 0.0;
+    float3 outwards = 0;
+    for (uint k = 0; k < count; ++k) {
+        Near other;
+        if (!nearIn(i, k, position, other))
+            continue;
+        const float weight = (1.0 - other.q) * each;
+        const float3 apart = velocity - asfloat(particles.Load3(slotOf(other.at) * 48 + 16));
+        // Twice as much head on, nothing going away.
+        rush += weight * max(length(apart) - dot(apart, other.way), 0.0) * 0.5;
+        weights += weight;
+        outwards += other.way * weight;
+        crowd += weightAt(other.q) * each;
+    }
+    // Those few that fly by themselves have nothing to shut air in with.
+    rush /= max(weights, 3.0);
+    const float full = crowd / kAtRest;
+    const float speed = length(velocity);
+    // A level surface is four fifths full.
+    const float tip = saturate((0.7 - full) / 0.2) * saturate(weights - 0.5)
+        * step(0.6 * speed * length(outwards), dot(velocity, outwards));
+    // Under water there is little air to be shut in.
+    const float air = lerp(0.3, 1.0, saturate((1.0 - full) * 4.0));
+    result.Store(slot * 4, asuint(rush * air + 0.5 * speed * tip));
 #elif !defined(PH_LIQUID_FIND)
     const Walls walls = wallsAt(position);
     float crowd = 1.0, slopes = 0.0;

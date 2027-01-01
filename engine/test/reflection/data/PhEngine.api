@@ -7460,6 +7460,8 @@ type Scene3d.ParticleComponent3d : Component3d
   property sourceTexture: Ref<TextureResource>
   property space: ParticleSpace
   property speedScale: float
+  property splashSpeed: float [m/s]
+  property splashes: bool [readonly] [transient]
   property status: Diagnostic [readonly]
   property tint: Color
 type Scene3d.ParticleForceComponent3d : Component3d
@@ -9469,7 +9471,7 @@ enum PanoramicProjectorShadingMode: Light=0 Decal=1
 enum PaperSize: A5=0 A4=1 A3=2 A2=3 A1=4 A0=5 Letter=6 Tabloid=7
 enum ParticleBlend: Additive=0 Alpha=1
 enum ParticleCollision: None=0 Bounce=1 Die=2
-enum ParticleEvent: Alive=0 Death=1 Hit=2
+enum ParticleEvent: Alive=0 Death=1 Hit=2 Splash=3
 enum ParticleFacing: Billboard=0 Stretched=1 Ribbon=2
 enum ParticleForceKind: Attract=0 Vortex=1 Wind=2 Turbulence=3 Kill=4 Surface=5 Field=6
 enum ParticleMatter: None=0 Liquid=1 Sand=2 Snow=3 Mud=4 Jelly=5

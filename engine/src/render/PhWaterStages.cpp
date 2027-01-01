@@ -91,9 +91,11 @@ bool PhWaterStages::make(PhGpuDevice &device) {
       {"exe://shader/water_ripples_points.comp.spv", 3, 1, 0, 1, 1, true},
       {"exe://shader/water_ripples_press.comp.spv", 3, 3, 0, 1, 2},
       {"exe://shader/water_ripples_blur.comp.spv", 0, 1, 0, 1, 1},
-      {"exe://shader/water_ripples_step.comp.spv", 0, 2, 0, 1, 2},
+      {"exe://shader/water_ripples_step.comp.spv", 0, 2, 0, 2, 2},
       {"exe://shader/water_ripples_show.comp.spv", 0, 1, 1, 0, 1},
       {"exe://shader/water_mesh.comp.spv", 7, 0, 0, 1, 1},
+      {"exe://shader/water_churn.comp.spv", 7, 2, 0, 2, 1},
+      {"exe://shader/water_float.comp.spv", 4, 0, 0, 1, 1, true},
   }};
   for (size_t i = 0; i < Count; ++i) {
     const Shader &shader = kShaders[i];

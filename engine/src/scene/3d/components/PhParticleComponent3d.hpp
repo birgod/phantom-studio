@@ -47,12 +47,17 @@ public:
   uint32_t collisionMask() const { return _collisionMask; }
   void setCollisionMask(uint32_t mask);
 
+  // Where the source's node is a water surface, they are born of its splashes.
   // Where the source's node sends out particles itself, they are born of those,
   // and this is when. Their time is then that of those.
   PhParticleEvent sourceEvent() const { return _sourceEvent; }
   void setSourceEvent(PhParticleEvent event);
   float inheritVelocity() const { return _inheritVelocity; }
   void setInheritVelocity(float part);
+  // Of a Splash, how fast the liquid is whipped up where the first come, in
+  // metres a second.
+  float splashSpeed() const { return _splashSpeed; }
+  void setSplashSpeed(float speed);
 
   // From the space they move in to the world.
   PhMatrix4f modelMatrix() const;
@@ -149,4 +154,5 @@ private:
   uint32_t _collisionMask = 0xffffffffu;
   PhParticleEvent _sourceEvent = PhParticleEvent::Alive;
   float _inheritVelocity = 0.0f;
+  float _splashSpeed = 0.5f;
 };

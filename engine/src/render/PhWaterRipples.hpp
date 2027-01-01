@@ -100,6 +100,11 @@ public:
   // while it is calm.
   PhGpuTexture *shown() const;
 
+  // For what is born of it (PhWaterChurn), by the cell, along x first: a Cell
+  // each, and how fast the water is thrown up, a float. Null while it is calm.
+  PhGpuBuffer *cells() const;
+  PhGpuBuffer *stirs() const;
+
   struct Cell {
     float height = 0.0f;
     float speed = 0.0f;

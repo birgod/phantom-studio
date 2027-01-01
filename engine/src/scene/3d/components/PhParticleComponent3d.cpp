@@ -20,6 +20,7 @@
 #include "scene/3d/PhShapeOutline3d.hpp"
 #include "scene/3d/PhShownPoints3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhWaterSurfaceComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
@@ -99,6 +100,14 @@ void PhParticleComponent3d::setInheritVelocity(float part) {
   sourceChanged("inheritVelocity");
 }
 
+void PhParticleComponent3d::setSplashSpeed(float speed) {
+  speed = std::max(speed, 0.01f);
+  if (_splashSpeed == speed)
+    return;
+  _splashSpeed = speed;
+  sourceChanged("splashSpeed");
+}
+
 PhParticleComponent3d *PhParticleComponent3d::leader() const {
   auto *owner = source().get();
   if (!owner || owner->getComponent<PhMeshComponent3d>())
@@ -150,6 +159,8 @@ PhParticleComponent3d::follow(const PhMatrix4f &leaderModel) {
                  modelMatrix().inverse() * leaderModel);
   follow.event = _sourceEvent;
   follow.inherit = _inheritVelocity;
+  if (const auto *from = leader())
+    follow.splashFrom = _splashSpeed / std::max(from->unit(), 1e-6f);
   for (auto *each : followers())
     follow.followers.push_back(each->follow(modelMatrix()));
   return follow;
@@ -157,8 +168,15 @@ PhParticleComponent3d::follow(const PhMatrix4f &leaderModel) {
 
 void PhParticleComponent3d::followed() {
   const auto shown = particles();
-  const bool each = _sourceEvent != PhParticleEvent::Alive;
-  if (shown && each && shown->settings()->burst == 0)
+  const bool each = _sourceEvent == PhParticleEvent::Death ||
+                    _sourceEvent == PhParticleEvent::Hit;
+  const auto *first = leader();
+  const auto bearing = first ? first->particles() : nullptr;
+  if (shown && _sourceEvent == PhParticleEvent::Splash && bearing &&
+      !bearing->settings()->isLiquid())
+    reportFollowed(PhDiagnostic::warning(
+        "None come: only a liquid splashes (Matter, on the source's asset)."));
+  else if (shown && each && shown->settings()->burst == 0)
     reportFollowed(PhDiagnostic::warning(
         "None come: the asset's Burst says how many do at each event."));
   else if (shown && !each && shown->settings()->rate == 0.0f)
@@ -328,6 +346,7 @@ void PhParticleComponent3d::lateUpdateContent() {
   // Held until the particles are prepared.
   PhMesh3dResource::View surface;
   PhPointCloudResource::Draw points;
+  PhWaterSurfaceComponent3d *water = nullptr;
   if (auto *owner = source().get()) {
     fromWorld = owner->worldMatrix();
     from.kind = Kind::Mesh;
@@ -347,6 +366,12 @@ void PhParticleComponent3d::lateUpdateContent() {
         from.triangles = _surface.buffer();
         from.count = _surface.triangleCount();
       }
+    } else if (water = owner->getComponent<PhWaterSurfaceComponent3d>();
+               water) {
+      from.kind = Kind::Water;
+      from.water = water->splashes();
+      from.water.splashFrom = _splashSpeed;
+      from.water.inherit = _inheritVelocity;
     } else {
       from.kind = Kind::Points;
       const auto [cloud, toWorld] = PhShownPoints3d::of(*owner);
@@ -376,6 +401,13 @@ void PhParticleComponent3d::lateUpdateContent() {
   prepareParticles(local ? PhMatrix4f::Identity() : world, from,
                    local ? world.inverse() * fromWorld : fromWorld, nullptr,
                    follows);
+  if (const auto shown = particles(); water && shown && !from.isReady())
+    reportFollowed(PhDiagnostic::info(
+        "None come: the water they are to be born of does not play."));
+  else if (water && shown && shown->settings()->rate == 0.0f)
+    reportFollowed(PhDiagnostic::warning(
+        "None come: the asset's Rate says how many do of each square metre of "
+        "the water that splashes, a second."));
   makeShown();
   for (auto *each : born)
     each->followed();
@@ -737,14 +769,19 @@ PH_REGISTRATION {
   phRegisterParticleHost(
       type, "A node to send them out from in place of the asset's shape: the "
             "surface of its mesh, its point cloud, what its sensor measures, "
-            "or the particles it sends out itself (Source Event).");
+            "the particles it sends out itself (Source Event), or where its "
+            "water surface splashes: where a wave breaks or something falls "
+            "in, the asset's Rate a second of each square metre that does.");
   type.property("sourceEvent", &PhParticleComponent3d::sourceEvent,
                 &PhParticleComponent3d::setSourceEvent)
       .meta(PhMeta::Description,
             "Where the source sends out particles: Alive leaves these behind "
             "each of them, the asset's Rate a second; Death has the asset's "
             "Burst of them come where one dies, Hit where one runs into "
-            "something. Rate Scale is a factor on either. They play when the "
+            "something. Splash has them come where a liquid is whipped up, "
+            "the asset's Rate a second of each of its particles that is: they "
+            "fly as spray, lie on the liquid as foam and rise in it as "
+            "bubbles. Rate Scale is a factor on any. They play when the "
             "source does.")
       .property("inheritVelocity", &PhParticleComponent3d::inheritVelocity,
                 &PhParticleComponent3d::setInheritVelocity)
@@ -752,6 +789,25 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How much of the velocity of the particle they are born of they "
             "take along: 0 none, 1 all of it.")
+      .readOnlyProperty(
+          "splashes",
+          [](const PhParticleComponent3d &particles) {
+            const auto *of = particles.source().get();
+            return particles.sourceEvent() == PhParticleEvent::Splash ||
+                   (of && of->getComponent<PhWaterSurfaceComponent3d>());
+          })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .property("splashSpeed", &PhParticleComponent3d::splashSpeed,
+                &PhParticleComponent3d::setSplashSpeed)
+      .meta(PhMeta::EditorVisibleWhen, "splashes")
+      .meta(PhMeta::Min, 0.01)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Unit, "m/s")
+      .meta(PhMeta::Description,
+            "With Splash, or of a water surface, how fast it has to be whipped "
+            "up for the first to come. At three times that there are as many "
+            "as can be.")
       .property("drawn", &PhParticleComponent3d::drawn,
                 &PhParticleComponent3d::setDrawn)
       .meta(PhMeta::Description,

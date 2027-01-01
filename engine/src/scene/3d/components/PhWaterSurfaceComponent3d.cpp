@@ -231,6 +231,19 @@ void PhWaterSurfaceComponent3d::lateUpdateContent() {
   _status.report(diagnostic(isSourceThere));
 }
 
+PhParticleSystem::Source::Water PhWaterSurfaceComponent3d::splashes() {
+  const PhWaterChurn &churn = _playback.churn();
+  const auto cells = PhWaterChurn::cellsOf(_ripples.size);
+  PhParticleSystem::Source::Water water;
+  water.places = churn.places();
+  water.stirred = churn.stirred();
+  water.count = cells[0] * cells[1];
+  water.waves = &_playback.waves();
+  water.ripples = &_playback.ripples();
+  water.size = _ripples.size;
+  return water;
+}
+
 PhDiagnostic PhWaterSurfaceComponent3d::diagnostic(bool isSourceThere) const {
   PhDiagnostic playing = _playback.diagnostic();
   if (playing.severity == PhSeverity::Error)

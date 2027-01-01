@@ -32,6 +32,8 @@ struct PhShaderGraphProgram;
 class PhGpuCommandBuffer;
 class PhGpuSampler;
 class PhGpuTexture;
+class PhWaterRipples;
+class PhWaterWaves;
 
 // Particles that live on the GPU: a compute shader brings them forth and moves
 // them, the vertex shader places them, and nothing comes back.
@@ -124,6 +126,8 @@ public:
     float unit = 1.0f;
     // The first MaxForces count.
     std::vector<Force> forces;
+    // Of a Source::Kind::Water, how many places it has.
+    uint32_t places = 0;
   };
 
   // What they are born on in place of the settings' shape. Whoever fills it
@@ -136,8 +140,26 @@ public:
       // A picture over the square from (0, 0) to (1, 1), its top at y = 1:
       // the more, the more opaque it is there.
       Texture,
+      Water,
+    };
+    // A water surface: as of a Splash (see Follower), `rate` a second come of
+    // each square metre that is whipped up so, and they float on it.
+    struct Water {
+      // PhWaterChurn's; without them none come.
+      PhGpuBuffer *places = nullptr;
+      PhGpuBuffer *stirred = nullptr;
+      uint32_t count = 0;
+      const PhWaterWaves *waves = nullptr;
+      const PhWaterRipples *ripples = nullptr;
+      PhVector2f size{1.0f, 1.0f}; // metres along x and z
+      float splashFrom = 1.0f;     // metres a second
+      float inherit = 0.0f;
+      // The emitter's.
+      float rateScale = 1.0f;
+      float speedScale = 1.0f;
     };
     Kind kind = Kind::None;
+    Water water;
     PhGpuBuffer *vertices = nullptr; // a mesh's, which lie so:
     PhMeshVertexLayout vertexLayout = PhMeshVertexLayout::Full;
     PhGpuBuffer *triangles = nullptr; // PhMeshSurfaceTable
@@ -160,14 +182,19 @@ public:
   // after one of this one's, so they need no moveTo() nor prepare() of their
   // own. `burst` of them come at each event, times the emitter's rateScale, or
   // `rate` a second while one lives.
+  //
+  // Of a Splash, which only a liquid makes, `rate` a second come of each that
+  // is whipped up three times as fast as `splashFrom`, and none of one that is
+  // slower than that. They float: see PhParticleFloat.
   struct Follower {
     PhParticleSystem *system = nullptr;
     // Its `sourceMatrix` is from the space this system's move in to theirs;
     // `duration` and `loop` count for nothing.
     Emitter emitter;
     PhParticleEvent event = PhParticleEvent::Alive;
-    float inherit = 0.0f; // how much of the velocity of what bore them
-    bool colored = true;  // they take its colour
+    float inherit = 0.0f;    // how much of the velocity of what bore them
+    float splashFrom = 1.0f; // in the space this system's move in, a second
+    bool colored = true;     // they take its colour
     std::vector<Follower> followers;
   };
 

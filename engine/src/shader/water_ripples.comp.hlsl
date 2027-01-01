@@ -207,6 +207,9 @@ void main(uint3 id : SV_DispatchThreadID)
 StructuredBuffer<float4> before : register(t0, space0);
 StructuredBuffer<float> goal : register(t1, space0);
 RWStructuredBuffer<float4> after : register(u0, space1);
+// How fast the water is thrown up, in metres a second, for what is born of it
+// (water_churn.comp.hlsl): that of a moment ago is not forgotten at once.
+RWStructuredBuffer<float> stirs : register(u1, space1);
 
 cbuffer Step : register(b1, space2)
 {
@@ -234,6 +237,12 @@ float dented(float2 off, float wide)
 {
     const float r = dot(off, off) / (wide * wide);
     return r < 9.0 ? (1.0 - r) * exp(-r) : 0.0;
+}
+
+float goalAt(int2 at)
+{
+    at = clamp(at, 0, int2(cells) - 1);
+    return goal[at.y * cells.x + at.x];
 }
 
 float openness(float taken)
@@ -284,9 +293,21 @@ void main(uint3 id : SV_DispatchThreadID)
     const float stirred = abs(taken - was.w) / (seconds * 1.5);
     float foam = was.z * foamKept + (press > 0.0 ? 0.35 * smoothstep(0.3, 2.0, stirred) : 0.0);
 
+    // As fast as the side it turns to the water comes at it: what wades has steep
+    // ones. The sheet it throws up is faster than it is. What is small moves
+    // little.
+    const float2 steep = float2(goalAt(int2(id.xy) + int2(1, 0)) - goalAt(int2(id.xy) - int2(1, 0)),
+                                goalAt(int2(id.xy) + int2(0, 1)) - goalAt(int2(id.xy) - int2(0, 1))) / (2.0 * cell);
+    float thrown = press > 0.0 ? 1.5 * abs(taken - was.w) / (seconds * sqrt(1.0 + dot(steep, steep)))
+                                     * saturate(max(taken, was.w) * 20.0) : 0.0;
+
     const float2 at = middleOf(id.xy);
-    for (uint drop = 0; drop < dropCount; ++drop)
-        height -= drops[drop].w * dented(at - drops[drop].xy, drops[drop].z);
+    for (uint drop = 0; drop < dropCount; ++drop) {
+        const float2 off = at - drops[drop].xy;
+        height -= drops[drop].w * dented(off, drops[drop].z);
+        thrown = max(thrown, 6.0 * sqrt(abs(drops[drop].w))
+                                 * saturate(1.5 - dot(off, off) / (drops[drop].z * drops[drop].z)));
+    }
     if (dropChance > 0.0) {
         const int2 far = min(int2(ceil(dropReach * 2.0 / cell)), 4);
         for (int z = -far.y; z <= far.y; ++z)
@@ -308,6 +329,8 @@ void main(uint3 id : SV_DispatchThreadID)
     const float over = max(abs(above) - most, 0.0);
     height -= sign(above) * over * 0.6;
     foam += 0.6 * over / (most + over) * saturate(seconds * 30.0);
+    thrown = max(thrown, abs(speed) * saturate(over / most));
+    stirs[i] = max(stirs[i] * exp(-8.0 * seconds), thrown);
     after[i] = float4(height, speed, saturate(foam), taken);
 }
 

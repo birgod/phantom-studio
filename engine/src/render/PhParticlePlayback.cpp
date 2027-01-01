@@ -61,6 +61,7 @@ PhParticlePlayback::lead(const std::vector<Follow> &followers) {
     follower.emitter = playback._emitter;
     follower.event = each.event;
     follower.inherit = each.inherit;
+    follower.splashFrom = each.splashFrom;
     follower.colored = each.colored;
     follower.followers = playback.lead(each.followers);
     const PhParticleSettings &settings = *playback._settings;
@@ -84,9 +85,15 @@ void PhParticlePlayback::led(const std::vector<Follow> &followers,
 }
 
 void PhParticlePlayback::prepare(PhParticleResource *particles,
-                                 const PhParticleSystem::Source &source,
+                                 const PhParticleSystem::Source &given,
                                  PhGpuCommandBuffer *commands,
                                  const std::vector<Follow> &followers) {
+  PhParticleSystem::Source source = given;
+  source.water.rateScale = _emitter.rateScale;
+  source.water.speedScale = _emitter.speedScale;
+  _emitter.places = source.kind == PhParticleSystem::Source::Kind::Water
+                        ? source.water.count
+                        : 0;
   // Held still, a source that has come is one the moment shown is born on.
   if (source.isReady() != _sourceReady) {
     _sourceReady = source.isReady();

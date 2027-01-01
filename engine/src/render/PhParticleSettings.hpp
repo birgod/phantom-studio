@@ -35,7 +35,8 @@ enum class PhParticleMatter {
 enum class PhParticleEvent {
   Alive, // all the while one of the others lives
   Death,
-  Hit, // whenever it runs into something
+  Hit,    // whenever it runs into something
+  Splash, // where a liquid is whipped up
 };
 
 // What a kind of particle is: how it comes, moves, ages and looks. Lengths are

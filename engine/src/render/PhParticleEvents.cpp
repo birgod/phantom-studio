@@ -194,9 +194,11 @@ bool PhParticleEvents::bear(PhGpuCommandBuffer &commands, const Others &others,
   u.birth[0] = std::max(birth.count, 0.0f);
   u.birth[1] = birth.step;
   u.birth[2] = birth.inherit;
+  u.birth[3] = birth.splashFrom;
   u.launch[0] = settings.speed.x() * birth.speedScale;
   u.launch[1] = settings.speed.y() * birth.speedScale;
   u.launch[2] = settings.spread * std::numbers::pi_v<float> / 180.0f;
+  u.launch[3] = birth.splashReach;
   u.body[0] = settings.lifetime.x();
   u.body[1] = settings.lifetime.y();
   u.body[2] = settings.size.x();

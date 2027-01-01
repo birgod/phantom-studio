@@ -35,6 +35,7 @@ public:
     PhParticleResource *particles = nullptr;
     PhParticleEvent event = PhParticleEvent::Alive;
     float inherit = 0.0f;
+    float splashFrom = 1.0f;
     bool colored = true;
     std::vector<Follow> followers;
   };

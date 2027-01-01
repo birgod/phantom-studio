@@ -107,6 +107,9 @@ public:
   PhDiagnostic status() const { return _status.get(); }
   const PhWaterPlayback &playback() const { return _playback; }
   const PhWaterMesh &mesh() const { return _mesh; }
+  // Where it splashes, for particles to be born of: to be asked for anew for
+  // each picture, and there from the second on.
+  PhParticleSystem::Source::Water splashes();
 
   PhTransport *transport() override { return &_playback; }
 

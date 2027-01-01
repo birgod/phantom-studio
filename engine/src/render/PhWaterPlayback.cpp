@@ -41,6 +41,12 @@ void PhWaterPlayback::prepare(const PhWaterRipples::Settings &ripples,
       _failed = true;
     _ripples.setPoints({});
   }
+  if (!std::exchange(_isChurnAsked, false) ||
+      _state == PhPlaybackState::Stopped)
+    _churn.release();
+  else if (!_churn.prepare(*commands, ripples.size, _waves, _ripples,
+                           _position))
+    _failed = true;
   if (!commands->submit(false))
     _failed = true;
 }
@@ -64,7 +70,13 @@ void PhWaterPlayback::add(const PhWaterRipples::Drop &drop) {
     _ripples.add(drop);
 }
 
+const PhWaterChurn &PhWaterPlayback::churn() {
+  _isChurnAsked = true;
+  return _churn;
+}
+
 void PhWaterPlayback::release() {
+  _churn.release();
   _waves.release();
   _ripples.release();
 }
