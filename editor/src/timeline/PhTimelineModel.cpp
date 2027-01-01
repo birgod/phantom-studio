@@ -1992,8 +1992,8 @@ void PhTimelineModel::askForLayers(const QString &motion, const QString &name,
 }
 
 bool PhTimelineModel::saveMotion(const QVariantList &keys, const QString &name,
-                                 bool comesTo, bool withStill) {
-  return saveKeys(keys, name, comesTo, withStill);
+                                 bool comesTo, bool withOutlines) {
+  return saveKeys(keys, name, comesTo, withOutlines);
 }
 bool PhTimelineModel::saveMotion(const QVariantList &keys,
                                  const QString &name) {
@@ -2001,7 +2001,7 @@ bool PhTimelineModel::saveMotion(const QVariantList &keys,
 }
 
 bool PhTimelineModel::saveKeys(const QVariantList &keys, const QString &name,
-                               std::optional<bool> comesTo, bool withStill) {
+                               std::optional<bool> comesTo, bool withOutlines) {
   std::optional<PhOwnMotions::Motion> motion;
   if (auto rt = runtime())
     rt->runTaskSync([&](PhScene &scene) {
@@ -2011,7 +2011,7 @@ bool PhTimelineModel::saveKeys(const QVariantList &keys, const QString &name,
         motion = PhOwnMotions::made(
             timeline, keysOf(keys), comesTo,
             [&](const std::string &target) { return targetOf(scene, target); },
-            withStill);
+            withOutlines);
     });
   std::string error = "The keys are no motion of objects";
   if (motion && !PhOwnMotions::save(*motion, name.toStdString(), error).empty())
@@ -2021,14 +2021,14 @@ bool PhTimelineModel::saveKeys(const QVariantList &keys, const QString &name,
 }
 
 void PhTimelineModel::askToSaveMotion(const QVariantList &keys) {
-  bool hasSides = false, hasStill = false;
+  bool hasSides = false, hasOutlines = false;
   std::optional<bool> comesTo;
   if (auto rt = runtime())
     rt->runTaskSync([&](PhScene &scene) {
       PhObject *owner = findOwner(scene, _selected);
       const PhTimeline timeline = owner ? timelineOf(owner) : PhTimeline();
       const auto nodes = keysByNode(scene, timeline, keysOf(keys));
-      hasStill = PhOwnMotions::hasStill(
+      hasOutlines = PhOwnMotions::hasOutlines(
           timeline, keysOf(keys),
           [&](const std::string &target) { return targetOf(scene, target); });
       for (const auto &[node, all, own] : nodes) {
@@ -2050,9 +2050,9 @@ void PhTimelineModel::askToSaveMotion(const QVariantList &keys) {
       }
     });
   auto *parent = qobject_cast<QWidget *>(QObject::parent());
-  PhSaveMotionDialog dialog(hasSides, comesTo, hasStill, parent);
+  PhSaveMotionDialog dialog(hasSides, comesTo, hasOutlines, parent);
   if (dialog.exec() == QDialog::Accepted &&
-      !saveKeys(keys, dialog.name(), dialog.comesTo(), dialog.withStill()))
+      !saveKeys(keys, dialog.name(), dialog.comesTo(), dialog.withOutlines()))
     QMessageBox::warning(parent, tr("Save as Motion"),
                          tr("%1 could not be saved").arg(dialog.name()));
 }

@@ -360,6 +360,12 @@ bool Making::add(PhSceneNode &node,
   added.push_back(std::move(add));
   return true;
 }
+void Making::set(PhObject &object, const std::string &path, PhVariant value) {
+  auto set =
+      std::make_unique<PhSetPropertyCommand>(&object, path, std::move(value));
+  set->execute();
+  added.push_back(std::move(set));
+}
 int Making::add(PhTimeline &timeline, PhObject *owner, PhSceneNode &node,
                 const std::shared_ptr<PhComponent> &component,
                 const std::string &path, size_t index) {

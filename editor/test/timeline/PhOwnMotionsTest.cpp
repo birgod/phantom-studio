@@ -423,13 +423,13 @@ protected:
   }
   PhOwnMotions::Motion saved(const std::vector<PhLayer *> &of, const char *name,
                              std::optional<bool> comesTo = {},
-                             bool withStill = false) {
+                             bool withOutlines = false) {
     PhKeyEdits::Keys keys;
     for (PhLayer *each : of)
       for (const PhKeyEdits::Key &key : keysOn(each))
         keys.push_back(key);
     const auto motion =
-        PhOwnMotions::made(timeline(), keys, comesTo, objectOf(), withStill);
+        PhOwnMotions::made(timeline(), keys, comesTo, objectOf(), withOutlines);
     EXPECT_TRUE(motion);
     std::string error;
     const std::string id = PhOwnMotions::save(*motion, name, error);
@@ -1721,13 +1721,14 @@ TEST_F(PhOwnLooksTest, StillShadowsGoWithWhatMoves) {
     return PhVariant(std::make_shared<PhVector2f>(x, -x));
   };
   PhLayer *source = textLayer("Source", 100);
-  with(source, Style::Line, 0.0f, blue);
   Outline *thick = with(source, Style::Extrusion, 10.0f, red);
   with(source, Style::Shadow, 20.0f, blue);
-  EXPECT_FALSE(PhOwnMotions::hasStill(timeline(), keysOn(source), objectOf()))
+  EXPECT_FALSE(
+      PhOwnMotions::hasOutlines(timeline(), keysOn(source), objectOf()))
       << "of nothing that moves";
   letters("riseIn", source, 1.0);
-  EXPECT_TRUE(PhOwnMotions::hasStill(timeline(), keysOn(source), objectOf()));
+  EXPECT_TRUE(
+      PhOwnMotions::hasOutlines(timeline(), keysOn(source), objectOf()));
   EXPECT_FALSE(saved(std::vector{source}, "Without").looks);
 
   const auto motion = saved(std::vector{source}, "With", {}, true);
@@ -1815,6 +1816,133 @@ TEST_F(PhOwnLooksTest, StillShadowsGoWithWhatMoves) {
       {{trackOf(thick), 0, "offset", 0.0}, {trackOf(thick), 0, "offset", 1.0}},
       {}, objectOf(), true));
 }
+// So do its lines, the ones that move too, and the outline of its own.
+TEST_F(PhOwnLooksTest, OutlinesGoWithWhatMoves) {
+  using Outline = PhTextOutlineLayerComponent;
+  using Style = Outline::Style;
+  using Text = PhTextLayerComponent;
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), blue(0.0f, 0.0f, 1.0f, 1.0f),
+      green(0.0f, 1.0f, 0.0f, 1.0f);
+  const auto with = [&](PhLayer *layer, Style style, float width,
+                        PhColor color) {
+    auto made = std::make_shared<Outline>();
+    made->setStyle(style);
+    made->setLineWidth(width);
+    made->setLineColor(color);
+    if (style != Style::Line)
+      made->setOffset({8.0f, -8.0f});
+    layer->addComponent(made);
+    return made.get();
+  };
+  const auto outlinesOf = [](PhLayer *layer) {
+    return layer->getComponents<Outline>();
+  };
+  const auto textOf = [](PhLayer *layer) {
+    return layer->getComponent<Text>();
+  };
+  PhLayer *source = textLayer("Source", 100);
+  with(source, Style::Line, 6.0f, red);
+  Outline *moved = with(source, Style::Line, 10.0f, blue);
+  with(source, Style::Shadow, 0.0f, blue);
+  with(source, Style::Line, 0.0f, green); // not to be seen
+  letters("riseIn", source, 0.0);
+  look(moved, "lineColor", "Color",
+       {{0.0, color(0, 1, 0)}, {1.0, color(0, 0, 1)}});
+  // As before where that is not asked for.
+  const auto without = saved(std::vector{source}, "Without");
+  ASSERT_TRUE(without.looks);
+  EXPECT_TRUE(without.looks->modifiers.empty());
+  EXPECT_FALSE(without.looks->outline.isObject());
+
+  textOf(source)->setOutlineWidth(4.0f);
+  textOf(source)->setOutlineColor(green);
+  textOf(source)->setOutlineBehind(false);
+  const auto motion = saved(std::vector{source}, "With", {}, true);
+  ASSERT_TRUE(motion.looks);
+  EXPECT_EQ(motion.looks->modifiers.size(), 3u);
+  EXPECT_TRUE(motion.looks->outline.isObject());
+
+  PhLayer *none = textLayer("None", 50);
+  ASSERT_TRUE(PhOwnMotions::takes(motion, {none}));
+  put(motion, none, 2.0);
+  auto its = outlinesOf(none);
+  ASSERT_EQ(its.size(), 3u);
+  EXPECT_EQ(its[0]->style(), Style::Line);
+  EXPECT_EQ(its[1]->style(), Style::Line);
+  EXPECT_EQ(its[2]->style(), Style::Shadow);
+  EXPECT_NEAR(its[0]->lineWidth(), 3.0f, 1e-4f);
+  EXPECT_NEAR(its[1]->lineWidth(), 5.0f, 1e-4f);
+  EXPECT_EQ(its[0]->lineColor(), red);
+  EXPECT_EQ(keysOf(its[0], "lineColor"), nullptr);
+  expectColor(its[1], "lineColor", 2.0, green);
+  expectColor(its[1], "lineColor", 3.0, blue);
+  EXPECT_NEAR(textOf(none)->outlineWidth(), 2.0f, 1e-4f);
+  EXPECT_EQ(textOf(none)->outlineColor(), green);
+  EXPECT_FALSE(textOf(none)->outlineBehind());
+  steps.back()->undo();
+  EXPECT_TRUE(outlinesOf(none).empty());
+  EXPECT_EQ(textOf(none)->outlineWidth(), 0.0f);
+  EXPECT_NE(textOf(none)->outlineColor(), green);
+  steps.back()->execute();
+  EXPECT_NEAR(textOf(none)->outlineWidth(), 2.0f, 1e-4f);
+
+  // One that has some keeps those, and gets what it has not.
+  PhLayer *some = textLayer("Some", 100);
+  const Outline *own = with(some, Style::Line, 3.0f, blue);
+  textOf(some)->setOutlineWidth(1.0f);
+  textOf(some)->setOutlineColor(red);
+  put(motion, some, 0.0);
+  its = outlinesOf(some);
+  ASSERT_EQ(its.size(), 3u);
+  EXPECT_EQ(its[0], own);
+  EXPECT_EQ(own->lineWidth(), 3.0f);
+  EXPECT_EQ(keysOf(own, "lineColor"), nullptr) << "the first one does not move";
+  EXPECT_NE(keysOf(its[1], "lineColor"), nullptr);
+  EXPECT_EQ(textOf(some)->outlineWidth(), 1.0f);
+  EXPECT_EQ(textOf(some)->outlineColor(), red);
+  PhLayer *fixed = textLayer("Fixed", 100);
+  textOf(fixed)->setLocked(true);
+  put(motion, fixed, 0.0);
+  EXPECT_TRUE(outlinesOf(fixed).empty());
+  EXPECT_EQ(textOf(fixed)->outlineWidth(), 0.0f);
+}
+
+// The colour of an outline moves on a text that gets one for it.
+TEST_F(PhOwnLooksTest, AnOutlineThatMovesIsGiven) {
+  using Text = PhTextLayerComponent;
+  PhLayer *source = textLayer("Source", 100), *other = textLayer("Other", 50);
+  auto *text = source->getComponent<Text>(), *its = other->getComponent<Text>();
+  text->setOutlineWidth(4.0f);
+  text->setOutlineColor({0.0f, 0.0f, 1.0f, 1.0f});
+  look(text, "outlineColor", "Color",
+       {{0.0, color(0, 1, 0)}, {1.0, color(0, 0, 1)}});
+  EXPECT_TRUE(
+      PhOwnMotions::hasOutlines(timeline(), keysOn(source), objectOf()));
+  const auto without = saved(std::vector{source}, "Without", true);
+  EXPECT_FALSE(PhOwnMotions::takes(without, {other}));
+  const auto motion = saved(std::vector{source}, "With", true, true);
+  ASSERT_TRUE(PhOwnMotions::takes(motion, {other}));
+  put(motion, other, 1.0);
+  EXPECT_NEAR(its->outlineWidth(), 2.0f, 1e-4f);
+  expectColor(its, "outlineColor", 1.0, {0.0f, 1.0f, 0.0f, 1.0f});
+  expectColor(its, "outlineColor", 2.0, {0.0f, 0.0f, 1.0f, 1.0f});
+  steps.back()->undo();
+  EXPECT_EQ(its->outlineWidth(), 0.0f);
+  EXPECT_EQ(trackOf(its), -1);
+
+  // A line that comes and goes by its width is as wide in between as it was.
+  PhLayer *blink = textLayer("Blink", 100), *none = textLayer("None", 200);
+  auto line = std::make_shared<PhTextOutlineLayerComponent>();
+  line->setLineWidth(0.0f);
+  blink->addComponent(line);
+  setKeys(line.get(), "lineWidth", {{0.0, 0.0}, {1.0, 6.0}, {2.0, 0.0}});
+  put(saved(std::vector{blink}, "Blink", {}, true), none, 0.0);
+  const auto made = none->getComponents<PhTextOutlineLayerComponent>();
+  ASSERT_EQ(made.size(), 1u);
+  EXPECT_NEAR(at(made[0], "lineWidth", 1.0), 12.0, 1e-3);
+  EXPECT_NEAR(at(made[0], "lineWidth", 2.0), 0.0, 1e-3);
+}
+
 // Of several layers each text has its own, and they go to what has them.
 TEST_F(PhOwnLooksTest, StillShadowsAreOfTheirLayer) {
   using Outline = PhTextOutlineLayerComponent;

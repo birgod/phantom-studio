@@ -12,9 +12,10 @@
 
 PhSaveMotionDialog::PhSaveMotionDialog(bool hasSides,
                                        std::optional<bool> comesTo,
-                                       bool hasStill, QWidget *parent)
+                                       bool hasOutlines, QWidget *parent)
     : QDialog(parent), _name(new QLineEdit), _side(new QComboBox),
-      _still(new QCheckBox(tr("With shadows and extrusions that do not move"))),
+      _outlines(new QCheckBox(
+          tr("With the outlines, shadows and extrusions of the text"))),
       _note(new QLabel) {
   setWindowTitle(tr("Save as Motion"));
   _name->setPlaceholderText(tr("What it is called in the Motion menu"));
@@ -30,9 +31,9 @@ PhSaveMotionDialog::PhSaveMotionDialog(bool hasSides,
   form->addRow(tr("Name"), _name);
   form->addRow(tr("Motion"), _side);
   form->setRowVisible(_side, hasSides);
-  form->addRow(tr("Look"), _still);
-  form->setRowVisible(_still, hasStill);
-  _still->setToolTip(tr("A text that has none of these gets them"));
+  form->addRow(tr("Look"), _outlines);
+  form->setRowVisible(_outlines, hasOutlines);
+  _outlines->setToolTip(tr("A text that has none of these gets them"));
   form->addRow(_note);
   form->addRow(buttons);
   setMinimumWidth(440);
@@ -59,4 +60,4 @@ std::optional<bool> PhSaveMotionDialog::comesTo() const {
   return side.isValid() ? std::optional(side.toBool()) : std::nullopt;
 }
 
-bool PhSaveMotionDialog::withStill() const { return _still->isChecked(); }
+bool PhSaveMotionDialog::withOutlines() const { return _outlines->isChecked(); }

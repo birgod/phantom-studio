@@ -44,6 +44,7 @@ constexpr const char *kSide = "side";
 constexpr const char *kFontSize = "fontSize";
 constexpr const char *kModifiers = "modifiers";
 constexpr const char *kPaints = "paints";
+constexpr const char *kOutline = "outline";
 constexpr const char *kTarget = "target";
 constexpr const char *kKeys = "keys";
 constexpr const char *kAfter = "after";
@@ -223,7 +224,7 @@ std::optional<Motion> madeOfOne(const PhTimeline &timeline,
                                 const PhKeyEdits::Keys &keys, bool comesTo,
                                 std::optional<bool> said,
                                 const PhShapeMotions::ComponentOf &componentOf,
-                                const PhLayer *still = nullptr) {
+                                const PhLayer *outlined = nullptr) {
   Motion motion;
   const PhTimeline copied = PhKeyEdits::copy(timeline, keys);
   std::map<PhComponent *, size_t> numbers;
@@ -263,7 +264,8 @@ std::optional<Motion> madeOfOne(const PhTimeline &timeline,
     tracks.push_back(std::move(track));
   }
   motion.drawing = PhShapeMotions::made(timeline, keys, comesTo, componentOf);
-  motion.looks = PhShapeLooks::made(timeline, keys, said, componentOf, still);
+  motion.looks =
+      PhShapeLooks::made(timeline, keys, said, componentOf, outlined);
   if (tracks.empty() && !motion.drawing && !isMoving(motion.looks))
     return std::nullopt;
   motion.keys.setTracks(std::move(tracks));
@@ -275,7 +277,7 @@ std::optional<Motion> madeOfOne(const PhTimeline &timeline,
 std::optional<Motion> made(const PhTimeline &timeline,
                            const PhKeyEdits::Keys &keys,
                            std::optional<bool> comesTo,
-                           const ObjectOf &objectOf, bool withStill) {
+                           const ObjectOf &objectOf, bool withOutlines) {
   if (!objectOf)
     return madeOfOne(timeline, keys, comesTo.value_or(false), comesTo, {});
   const auto componentOf = componentsOf(objectOf);
@@ -288,7 +290,7 @@ std::optional<Motion> made(const PhTimeline &timeline,
                 : PhOwnMotions::comesTo(timeline, each.own,
                                         PhMotionPresets::subjectOf(*each.node)),
         comesTo, componentOf,
-        withStill ? dynamic_cast<const PhLayer *>(each.node) : nullptr);
+        withOutlines ? dynamic_cast<const PhLayer *>(each.node) : nullptr);
     if (!one)
       continue;
     const auto *node = dynamic_cast<const PhSceneNode *>(each.node);
@@ -316,13 +318,13 @@ std::optional<Motion> made(const PhTimeline &timeline,
   return several;
 }
 
-bool hasStill(const PhTimeline &timeline, const PhKeyEdits::Keys &keys,
-              const ObjectOf &objectOf) {
+bool hasOutlines(const PhTimeline &timeline, const PhKeyEdits::Keys &keys,
+                 const ObjectOf &objectOf) {
   return std::ranges::any_of(
       byNode(timeline, keys, objectOf), [&](const OfNode &each) {
         const auto *layer = dynamic_cast<const PhLayer *>(each.node);
-        return layer &&
-               PhShapeLooks::hasStill(timeline, componentsOf(objectOf), *layer);
+        return layer && PhShapeLooks::hasOutlines(
+                            timeline, each.all, componentsOf(objectOf), *layer);
       });
 }
 
@@ -495,10 +497,12 @@ std::vector<std::string> movedBy(const Motion &layer) {
       const auto &modifiers = layer.looks->modifiers;
       const auto its = std::ranges::find(modifiers, track.target,
                                          &PhShapeLooks::Own::Modifier::target);
-      // A Text Outline is called what sort of one it is.
+      // A Text Outline is called what sort of one it is, and a line that.
       const std::string sort = track.target.substr(0, track.target.find(' '));
       if (its != modifiers.end())
-        add(sort == "outline" ? its->component.value("style", sort) : sort);
+        add(sort == "outline" && its->component.value("style", "Line") != "Line"
+                ? its->component.value("style", sort)
+                : sort);
       else
         addPaths(track);
     }
@@ -808,6 +812,8 @@ PhArchive savedOf(const Motion &motion) {
     for (const PhShapeLooks::Own::Paint &paint : own->paints)
       saved[kLooks][kPaints].push(PhArchive::object(
           {{kTarget, paint.target}, {kComponent, paint.component}}));
+    if (own->outline.isObject())
+      saved[kLooks][kOutline] = own->outline;
   }
   return saved;
 }
@@ -845,9 +851,12 @@ std::optional<Motion> motionFrom(const PhArchive &saved) {
       for (const PhArchive &paint : all->elements())
         own.paints.push_back({paint.value(kTarget, ""),
                               paint.value(kComponent, PhArchive::object())});
+    if (const PhArchive *outline = looks->find(kOutline);
+        outline && outline->isObject())
+      own.outline = *outline;
     if (readKeys(own.keys, looks->find(kKeys)) && own.after >= 0.0 &&
         (std::ranges::any_of(own.keys.tracks(), hasKeys) ||
-         !own.modifiers.empty()))
+         !own.modifiers.empty() || own.outline.isObject()))
       motion.looks = std::move(own);
   }
   auto tracks = motion.keys.tracks();

@@ -146,6 +146,8 @@ struct Making {
   // One that nothing moves. Whether it is there then.
   bool add(PhSceneNode &node, const std::shared_ptr<PhComponent> &component,
            size_t index = SIZE_MAX);
+  // What is to be so already while the keys are made, as they go by it.
+  void set(PhObject &object, const std::string &path, PhVariant value);
   // Keys the motion at `time`, which goes to `placed`. Where one of its kind
   // begins there or is under way, that is set up for this one. Answers the
   // component that has it; null when it cannot be there.

@@ -34,8 +34,8 @@ struct Own {
   // "comes" where the shape is by itself as with the last keys. Where a trim
   // begins and ends are parts of what there is without the motion.
   PhTimeline keys;
-  // Each modifier as it is without the motion, and so each Text Outline that is
-  // a shadow or an extrusion. One of those that has no keys is only to be
+  // Each modifier as it is without the motion, and so each Text Outline that a
+  // text is to get which has none. One of those without keys is only to be
   // there.
   struct Modifier {
     std::string target;
@@ -48,6 +48,9 @@ struct Own {
     PhArchive component;
   };
   std::vector<Paint> paints;
+  // And the outline of its own, of a text, by the names it has there; null for
+  // none.
+  PhArchive outline;
   double after = 0.0; // how much later than the motion it is a part of
   double side = 0.0;  // the shorter one of the layer, which corners go by
   // Of its text, which Text Outlines go by; 0 where that is not known.
@@ -64,23 +67,23 @@ PH_EDITOR_API std::optional<Side> sideOf(const PhTimeline &timeline,
                                          const PhKeyEdits::Keys &keys,
                                          const ComponentOf &componentOf);
 // What those are, of one layer; each as is most likely where `comes` is not
-// said. Nothing where nothing changes; but `still`, that layer, has the shadows
-// and the extrusions of its text go with it that nothing of `timeline` moves.
+// said. Nothing where nothing changes. The shadows and the extrusions of a text
+// that change are given to one that has none, and with `outlined`, that layer,
+// so are all of its outlines but those that other keys of `timeline` move.
 std::optional<Own> made(const PhTimeline &timeline,
                         const PhKeyEdits::Keys &keys, std::optional<bool> comes,
                         const ComponentOf &componentOf,
-                        const PhLayer *still = nullptr);
-// Whether that one has any.
-bool hasStill(const PhTimeline &timeline, const ComponentOf &componentOf,
-              const PhLayer &still);
+                        const PhLayer *outlined = nullptr);
+// Whether that one has any which are not given without that.
+bool hasOutlines(const PhTimeline &timeline, const PhKeyEdits::Keys &keys,
+                 const ComponentOf &componentOf, const PhLayer &layer);
 
 // The layers it would go on: the one that is, or that has, `object`, or else
 // those under it.
 std::vector<PhLayer *> layersFor(const Own &own, PhObject &object);
 // Whether any of those has anything that is moved by it.
 bool takes(const Own &own, PhObject &object);
-// Whether those have all modifiers, shadows and extrusions it has without being
-// given any.
+// Whether those have all modifiers and outlines it has without being given any.
 bool hasAll(const Own &own, PhObject &object);
 // Keys it on those of an object that are none of `done`, as
 // PhShapeMotions::put does.

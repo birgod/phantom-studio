@@ -47,18 +47,19 @@ struct Motion {
 // put there are that; others are one of its own, in which the thing is as it is
 // by itself with its last keys, when it `comesTo` that, or else with its first
 // ones. Where that is not said it is as is most likely for each. Nothing where
-// nothing changes. `withStill` has it give a text also the shadows and the
-// extrusions that nothing moves of the one it is made of.
+// nothing changes. The shadows and the extrusions of a text that move are given
+// to one that has none; `withOutlines` has it give all its outlines so, also
+// those that nothing moves.
 using ObjectOf = std::function<PhObject *(const std::string &target)>;
 PH_EDITOR_API std::optional<Motion> made(const PhTimeline &timeline,
                                          const PhKeyEdits::Keys &keys,
                                          std::optional<bool> comesTo,
                                          const ObjectOf &objectOf = {},
-                                         bool withStill = false);
+                                         bool withOutlines = false);
 // Whether there are any of those.
-PH_EDITOR_API bool hasStill(const PhTimeline &timeline,
-                            const PhKeyEdits::Keys &keys,
-                            const ObjectOf &objectOf);
+PH_EDITOR_API bool hasOutlines(const PhTimeline &timeline,
+                               const PhKeyEdits::Keys &keys,
+                               const ObjectOf &objectOf);
 // Whether it makes a difference for these, all of the object itself, which of
 // the two it is; and which it is most likely, for a thing that is like that.
 PH_EDITOR_API bool hasSides(const PhTimeline &timeline,
