@@ -984,6 +984,44 @@ struct PhBulletWorld::Impl {
     });
   }
 
+  // Bullet goes by a grid of distances it lays over what a soft body meets, a
+  // quarter of a metre wide: over a table not much larger that is so far off
+  // that a cloth sinks into it. As wide as the cloth's own, and with some to
+  // the thinnest of what it may lie on.
+  btScalar distanceGridWidth() const {
+    btScalar width = btScalar(0.25);
+    for (const auto &[_, record] : deformablesById) {
+      const auto &links = record.body->m_links;
+      btScalar length = 0;
+      int count = 0;
+      for (int i = 0; i < links.size(); ++i)
+        if (!links[i].m_bbending) {
+          length += links[i].m_rl;
+          ++count;
+        }
+      if (count > 0)
+        width = std::min(width, length / btScalar(count));
+    }
+    for (const auto &[_, record] : bodiesById)
+      for (const auto &shape : record.held.shapes)
+        if (shape->isConvex()) {
+          btVector3 least, most;
+          shape->getAabb(btTransform::getIdentity(), least, most);
+          const btVector3 size = most - least;
+          width = std::min(width, std::min({size.x(), size.y(), size.z()}) *
+                                      btScalar(0.25));
+        }
+    return std::max(width, btScalar(0.01));
+  }
+
+  // All that is in it is forgotten: it knows shapes by their addresses, which
+  // others have by now.
+  void layDistanceGrid() {
+    auto &distances = world->getWorldInfo().m_sparsesdf;
+    distances.setDefaultVoxelsz(distanceGridWidth());
+    distances.Reset();
+  }
+
   void createDeformables(const PhPhysicsSceneSnapshot &snapshot) {
     auto &worldInfo = world->getWorldInfo();
     customCollisionOnly = isCustomCollisionOnly(snapshot);
@@ -3184,6 +3222,10 @@ struct PhBulletWorld::Impl {
         return false;
       record->second.shapeKey = key;
     }
+    if (!deformablesById.empty() &&
+        distanceGridWidth() <
+            world->getWorldInfo().m_sparsesdf.voxelsz * btScalar(0.5))
+      layDistanceGrid();
     return true;
   }
 
@@ -3403,6 +3445,7 @@ struct PhBulletWorld::Impl {
                                                     true);
       }
     createDeformables(snapshot);
+    layDistanceGrid();
     createConstraints(snapshot);
     createTendons(snapshot);
     createJointCouplings(snapshot);
@@ -4693,6 +4736,9 @@ void PhBulletWorld::step(double fixedDt) {
   const int steps = phPhysicsSubstepCount(
       _impl->desc, fixedDt, _impl->denseVolumetricDeformable ? 0.004 : 0.002);
   const btScalar timestep = static_cast<btScalar>(fixedDt / steps);
+  // What no soft body has been near for a while.
+  if (!_impl->deformablesById.empty())
+    _impl->world->getWorldInfo().m_sparsesdf.GarbageCollect();
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
     _impl->applyPulls(timestep);

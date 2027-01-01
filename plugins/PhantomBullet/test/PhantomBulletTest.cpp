@@ -770,7 +770,8 @@ TEST(PhantomBulletWorldTest, AClothStaysOnWhatGrowsUnderIt) {
     };
     for (int i = 0; i < 120; ++i)
       world->step(1.0 / 60.0);
-    EXPECT_NEAR(middle(), 0.2f, 0.04f);
+    // It is 2 cm thick to either side.
+    EXPECT_NEAR(middle(), 0.22f, 0.01f);
     for (int i = 1; i <= 60; ++i) {
       setHeight(0.2f + 0.2f * static_cast<float>(i) / 60.0f);
       world->syncFromScene(snapshot);
@@ -778,9 +779,10 @@ TEST(PhantomBulletWorldTest, AClothStaysOnWhatGrowsUnderIt) {
     }
     for (int i = 0; i < 60; ++i)
       world->step(1.0 / 60.0);
-    // Into a hull it sinks slowly, also where nothing grows.
-    EXPECT_NEAR(middle(), 0.4f,
-                type == PhCollisionShapeType::Box ? 0.04f : 0.07f);
+    EXPECT_NEAR(middle(), 0.42f, 0.02f);
+    for (int i = 0; i < 300; ++i)
+      world->step(1.0 / 60.0);
+    EXPECT_NEAR(middle(), 0.42f, 0.02f) << "nor does it sink in";
   }
 }
 
