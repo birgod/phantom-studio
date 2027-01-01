@@ -584,7 +584,9 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
                                            : 1u;
     gpuShader->setVertexUniformBufferCount(vertexUniformBufferCount());
     gpuShader->setVertexSamplerCount(vertexSamplerCount());
-    gpuShader->setVertexStorageBufferCount(placing == Placing::Placed ? 2 : 0);
+    const uint32_t ownVertices = vertexStorageBufferCount();
+    gpuShader->setVertexStorageBufferCount(
+        placing == Placing::Placed ? 2 : ownVertices);
     gpuShader->setFragmentSamplerCount(samplers);
     gpuShader->setFragmentStorageBufferCount(lit ? 1 : 0);
     // 0: per-draw material parameters, 1: per-frame scene lighting where it is
@@ -598,11 +600,13 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
     auto pipeline = device->newPipeline();
     PhGpuGraphicsPipelineDesc desc;
     desc.shader = gpuShader.get();
-    desc.topology = state.topology == PhMesh3d::Topology::Lines
+    desc.topology = ownVertices > 0 ? PhGpuPrimitiveTopology::TriangleStrip
+                    : state.topology == PhMesh3d::Topology::Lines
                         ? PhGpuPrimitiveTopology::LineList
                         : PhGpuPrimitiveTopology::TriangleList;
 
-    phTakeMeshVertices(desc, state.vertexLayout);
+    if (ownVertices == 0)
+      phTakeMeshVertices(desc, state.vertexLayout);
     if (secondTexCoords || takesSecond)
       phTakeSecondTexCoords(desc, secondTexCoords);
 

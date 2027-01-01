@@ -1024,6 +1024,66 @@ float phShadowFactor(int i, float3 worldPos, float NdotL, float3 facet)
     return min(phShadowBehind(i, worldPos, NdotL, facet), phShadowSeen(i));
 }
 
+// phShadowBehind's for what is shaded so finely that no one place shows, the
+// strands of a fur: of the four pixels next to it, however large the light is.
+// Much shorter, which for that many is what counts.
+float phShadowCoarse(int i, float3 worldPos)
+{
+    const float4 tile = lightShadowTile(i);
+    if (shadowParams.y <= 0.0 || tile.w < 0.5)
+        return 1.0;
+    float past = 1.0;
+    if ((int)lightDirectionKind(i).w == PH_LIGHT_DIRECTIONAL)
+    {
+        const float4x4 view = lightShadowViewProjection(i);
+        const float3 at = mul(view, float4(worldPos, 1.0)).xyz;
+        float3 part = float3(0.0, 0.0, 1.0), place = tile.xyz;
+        if (phCascadesOf(i) > 0)
+        {
+            const int k = phCascadeAt(i, at.xy, 0.99);
+            if (k < 0)
+                return 1.0;
+            part = lightCascade(i, k);
+            place = phTileBeside(tile.xyz, k, 2);
+        }
+        const float2 spot = at.xy * part.z + part.xy;
+        if (at.z < 0.0 || at.z > 1.0 || any(abs(spot) > 1.0))
+            return 1.0;
+        const float pixels = round(place.z / shadowParams.x);
+        const float2 here = float2(spot.x + 1.0, 1.0 - spot.y) * 0.5 * pixels - 0.5;
+        const float2 first = floor(here), share = here - first;
+        // As much deeper as a pixel is wide.
+        const float surface = at.z - 2e-6 - 2.0 * length(view[2].xyz) /
+                                                (length(view[0].xyz) * part.z * pixels);
+        past = 0.0;
+        for (int k = 0; k < 4; ++k)
+        {
+            const float2 step = float2(k & 1, k >> 1);
+            const float2 tap = clamp(first + step, 0.0, pixels - 1.0) + 0.5;
+            const float2 weight = lerp(1.0 - share, share, step);
+            past += surface <= shadowAtlasMap.SampleLevel(
+                                   shadowAtlasSmp, place.xy + tap * shadowParams.x, 0).r
+                        ? weight.x * weight.y
+                        : 0.0;
+        }
+    }
+    else
+    {
+        const float3 way = worldPos - lightPositionRange(i).xyz;
+        const PhMapSight sight = phSightOf(i, way);
+        if (phLooksAllRound(i)
+                ? sight.ahead <= 1e-6 || sight.ahead >= max(phAllRoundReach(i), 0.01)
+                : !phDepthMapProject(lightShadowViewProjection(i), worldPos, tile.xyz).inside)
+            return 1.0;
+        const PhMapPixel pixel = phPixelAlong(i, way);
+        const float further = dot(pixel.way, way) / dot(way, way);
+        past = pixel.first * further >= 1.0 - 2e-4 - sight.pixel / sight.ahead ? 1.0 : 0.0;
+    }
+    if (past > 0.0)
+        past *= phThroughAir(i, worldPos);
+    return lerp(1.0, past, shadowParams.y);
+}
+
 struct PhLightSample
 {
     float3 L;         // surface -> light, normalized; the middle of one with a size

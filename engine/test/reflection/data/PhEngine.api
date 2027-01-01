@@ -6814,6 +6814,55 @@ type Scene3d.FullBodyIkComponent3d : Component3d
   property rightHandTarget: Ref<Node3d>
   property status: Diagnostic [readonly] [transient]
   property weight: double
+type Scene3d.FurComponent3d : Component3d
+  constructor()
+  property bend: float
+  property castShadows: bool
+  property clump: float
+  property clumpShape: float
+  property clumpSize: float [m]
+  property collisionMask: unsigned int
+  property colorMap: Ref<TextureResource>
+  property colorSpread: float
+  property comb: Vector3f
+  property combSpread: float [deg]
+  property curl: float [m]
+  property curlSpread: float
+  property curlTurns: float
+  property cuticleAngle: float [deg]
+  property damping: float
+  property forceMask: unsigned int
+  property frizz: float [m]
+  property gravityScale: float
+  property guideCount: unsigned int
+  property guideReach: float [m]
+  property guides: Ref<Node3d>
+  property hang: float
+  property ior: float
+  property lean: float
+  property leastPixels: float [px]
+  property length: float [m]
+  property lengthMap: Ref<TextureResource>
+  property lengthScale: float
+  property lengthSpread: float
+  property materialSlot: int
+  property points: unsigned int
+  property rootColor: Color
+  property roughness: float
+  property roughnessAround: float
+  property scatter: float
+  property seed: unsigned int
+  property sheen: Color
+  property status: Diagnostic [readonly]
+  property stiffness: float [Hz]
+  property strands: unsigned int
+  property swings: bool
+  property thickness: float [m]
+  property tipColor: Color
+  property tipStart: float
+  property tipStiffness: float [Hz]
+  property tipWidth: float
+  property width: float [m]
 type Scene3d.GaussianSplatRendererComponent3d : Component3d
   constructor()
   property shDegree: int

@@ -188,6 +188,10 @@ protected:
   // What the vertex shader declares beyond the transform block at slot 0.
   virtual uint32_t vertexUniformBufferCount() const { return 1; }
   virtual uint32_t vertexSamplerCount() const { return 0; }
+  // Not 0: it makes its vertices itself, a strip of triangles for each
+  // instance, from as many storage buffers as this, which whoever draws binds.
+  // It has no mesh and no twins.
+  virtual uint32_t vertexStorageBufferCount() const { return 0; }
   // Push the vertex parameters (slot 1 on) and bind the vertex textures.
   virtual void bindVertexParameters(PhGpuCommandBuffer & /*cb*/,
                                     const PhMaterialRenderContext & /*ctx*/) {}
