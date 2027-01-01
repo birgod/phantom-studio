@@ -1,0 +1,29 @@
+Factor the implicit integrator's matrix in time that grows with its entries.
+
+Every row looked at all rows above it for those that share its column, in time
+that grows with the square of the dofs: most of a step for a large cloth or
+many bodies in air. Which rows these are is in the row itself. The result is the
+same to the bit.
+
+Upstream has rewritten the function since 4.2.0 to the same end: drop this patch
+with the next release.
+
+diff --git a/src/engine/engine_util_solve.c b/src/engine/engine_util_solve.c
+index 271139a..2e95d1f 100644
+--- a/src/engine/engine_util_solve.c
++++ b/src/engine/engine_util_solve.c
+@@ -2588,9 +2588,11 @@ int mju_factorLUSparse(mjtNum* LU, int n, int* scratch,
+       }
+     }
+ 
+-    // rows j above i
+-    for (int c=r-1; c >= 0; c--) {
+-      int j = index ? index[c] : c;
++    // rows j above i: as the sparsity is symmetric, those of the columns left in row i
++    // the dofs of a tree are next to each other, in index too
++    for (int k=remaining[r]-1; k >= 0; k--) {
++      int j = colind[rowadr[i]+k];
++      int c = r - (i - j);
+ 
+       // get address of last remaining element of row j
+       int ji = rowadr[j] + remaining[c] - 1;
