@@ -3,6 +3,7 @@
 #include "PhEditor.hpp"
 #include <PhEngine.hpp>
 #include <os/PhFilePath.hpp>
+#include <scene/PhLaunchSettings.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include <PhProject.hpp>
 
@@ -27,7 +28,8 @@ PhExportSettings *PhExportModel::settings() const {
   return PhSettingsServer::section<PhExportSettings>();
 }
 
-void PhExportModel::prepare(const QString &startFolder) {
+void PhExportModel::prepare(const QString &startFolder,
+                            const QString &activeScene) {
   const PhProject *project = PhEditor::engine().project();
   const QString root =
       project ? QString::fromStdString(project->root()) : QString();
@@ -36,6 +38,46 @@ void PhExportModel::prepare(const QString &startFolder) {
     _chosen.clear();
   }
   _parent = startFolder;
+  _scenes.clear();
+  _launch.clear();
+  if (const auto *launch = PhSettingsServer::section<PhLaunchSettings>()) {
+    _launch = launch->scenes;
+    // "path<tab>name" a line.
+    const QString options = QString::fromStdString(launch->sceneOptions());
+    for (const QString &line : options.split('\n', Qt::SkipEmptyParts))
+      _scenes.emplace_back(line.section('\t', 0, 0), line.section('\t', 1));
+  }
+  if (_launch.empty() && !_scenes.isEmpty()) {
+    const QString active =
+        QString::fromStdString(PhFilePath::shorten(activeScene.toStdString()));
+    qsizetype index = 0;
+    for (qsizetype i = 0; i < _scenes.size(); ++i)
+      if (_scenes[i].first == active)
+        index = i;
+    _launch = {_scenes[index].first.toStdString()};
+  }
+  settle();
+}
+
+QStringList PhExportModel::scenes() const {
+  QStringList names;
+  for (const auto &[path, name] : _scenes)
+    names << name;
+  return names;
+}
+
+int PhExportModel::scene() const {
+  if (_launch.size() == 1)
+    for (qsizetype i = 0; i < _scenes.size(); ++i)
+      if (_scenes[i].first.toStdString() == _launch.front())
+        return static_cast<int>(i);
+  return -1;
+}
+
+void PhExportModel::setScene(int index) {
+  if (index < 0 || index >= _scenes.size())
+    return;
+  _launch = {_scenes[index].first.toStdString()};
   settle();
 }
 
@@ -218,5 +260,10 @@ void PhExportModel::setFolder(const QString &folder) {
 void PhExportModel::keep() {
   auto &server = PhEditor::engine().getSubsystem<PhSettingsServer>();
   server.notifyChanged(PhTypeRegistry::getType<PhExportSettings>(), {});
+  if (auto *launch = PhSettingsServer::section<PhLaunchSettings>();
+      launch && launch->scenes != _launch) {
+    launch->scenes = _launch;
+    server.notifyChanged(PhTypeRegistry::getType<PhLaunchSettings>(), "scenes");
+  }
   server.saveScope(PhSettingsScope::Project);
 }

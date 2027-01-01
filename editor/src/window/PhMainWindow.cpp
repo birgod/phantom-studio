@@ -2582,12 +2582,17 @@ void showExportReport(QWidget *parent, const PhExportReport &report) {
     box.setText(QObject::tr("Exported with %n plugin(s), %1 MB.", nullptr,
                             static_cast<int>(report.plugins.size()))
                     .arg(report.bytes >> 20));
-    QStringList told;
-    told << (report.warnings.empty()
-                 ? QObject::tr("Start %1 in the folder to run it.")
-                       .arg(QString::fromStdString(report.program))
-                 : QObject::tr("%n warning(s): see the details.", nullptr,
-                               static_cast<int>(report.warnings.size())));
+    QStringList told{QObject::tr("Start %1 in the folder to run it.")
+                         .arg(QString::fromStdString(report.program))};
+    // In sight, not only in the details: one may say that it shows nothing.
+    constexpr size_t kWarningsTold = 3;
+    for (size_t i = 0; i < std::min(report.warnings.size(), kWarningsTold); ++i)
+      told << QObject::tr("Warning: %1")
+                  .arg(QString::fromStdString(report.warnings[i]));
+    if (report.warnings.size() > kWarningsTold)
+      told << QObject::tr(
+          "%n more warning(s): see the details.", nullptr,
+          static_cast<int>(report.warnings.size() - kWarningsTold));
     if (!report.installer.empty())
       told << QObject::tr("%1, beside the folder, installs it.")
                   .arg(QFileInfo(QString::fromStdString(report.installer))
@@ -2661,7 +2666,7 @@ void PhMainWindow::exportProject() {
       QTimer::singleShot(0, this, [this, folder] { writeExport(folder); });
       return true;
     });
-  _exportDialog->present(lastBrowseDir());
+  _exportDialog->present(lastBrowseDir(), _outlinerModel->activeSceneName());
 }
 
 void PhMainWindow::writeExport(const QString &folder) {

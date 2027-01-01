@@ -43,6 +43,26 @@ Rectangle {
                     wrapMode: Text.Wrap
                 }
 
+                PhComboField {
+                    visible: exporter.launchCount < 2 && count > 0
+                    label: qsTr("Starts With"); labelWidth: root.labelWidth
+                    model: exporter.scenes
+                    currentIndex: exporter.scene
+                    onActivated: index => exporter.setScene(index)
+                }
+                PhLabel {
+                    visible: text !== ""
+                    Layout.fillWidth: true
+                    Layout.leftMargin: root.labelWidth
+                    text: exporter.launchCount > 1
+                        ? qsTr("It starts with %1 scenes (Settings > Project > Scenes at Launch).").arg(exporter.launchCount)
+                        : exporter.scenes.length === 0
+                        ? qsTr("The project has no scene, so there is nothing for it to run.") : ""
+                    color: theme.color.textMuted
+                    font.pixelSize: theme.font.size.small
+                    wrapMode: Text.Wrap
+                }
+
                 Heading {
                     visible: exporter.application
                     text: qsTr("Application")

@@ -111,8 +111,10 @@
 // Under another name it is an application that was exported (PhExportedApp:
 // what it is, in a file beside it). It then runs the project beside it and no
 // other, exports nothing, keeps its settings under its own name, and says in a
-// window why it could not start, as nobody sees where it writes. One whose key
-// is in a file of its own takes that from the secret project-key, from
+// window why it could not start, as nobody sees where it writes. Its scenes
+// play although none of them was saved playing, and where none has an output a
+// window shows them (PhShowWindow), which ends it when it is closed. One whose
+// key is in a file of its own takes that from the secret project-key, from
 // <name>.phkey in its user folder, or from the one beside it:
 //
 //                  [--no-dialogs]          not in a window: for a machine with
@@ -135,12 +137,14 @@
 #include <output/PhMovieRender.hpp>
 #include <output/PhMovieRenderReport.hpp>
 #include <output/PhMovieRenderServer.hpp>
+#include <output/PhShowWindow.hpp>
 #include <output/PhSiteSetup.hpp>
 #include <plugin/PhExportedApp.hpp>
 #include <plugin/PhPluginServer.hpp>
 #include <plugin/PhProgramFile.hpp>
 #include <plugin/PhProjectExport.hpp>
 #include <scene/PhLaunchSettings.hpp>
+#include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/PhSlowStepLog.hpp>
 #include <settings/PhSettingsServer.hpp>
@@ -153,6 +157,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <thread>
@@ -665,6 +670,22 @@ int renderMovie(PhEngine &engine, PhMovieRenderSettings settings) {
   return failed ? kCouldNotStart : kStopped;
 }
 
+// An application has no play button: where every scene was saved stopped, as
+// they are unless one is left playing on purpose, nothing would ever move.
+void playWhereNothingDoes(PhSceneServer &scenes) {
+  std::vector<std::shared_ptr<PhSceneRuntime>> stopped;
+  for (const PhSceneInfo &info : scenes.sceneInfos())
+    if (auto runtime =
+            info.plays ? scenes.findRuntimeForSceneId(info.id) : nullptr) {
+      // Not its state: one that was started a moment ago may not play yet.
+      if (runtime->lifecycleSnapshot().autoStart)
+        return;
+      stopped.push_back(std::move(runtime));
+    }
+  for (const auto &runtime : stopped)
+    runtime->start();
+}
+
 void finished() {
 #ifdef _WIN32
   if (g_finished)
@@ -797,6 +818,14 @@ int main(int argc, char *argv[]) {
     } else {
       PH_LOG_INFO("PhantomRuntime: running '{}' ({} scene{})", project->name(),
                   running, running == 1 ? "" : "s");
+      std::unique_ptr<PhShowWindow> window;
+      if (app) {
+        // What a follower plays is its leader's to say.
+        if (!follows)
+          playWhereNothingDoes(scenes);
+        if (arguments.engine.display != PhEngineDisplay::Off)
+          window = PhShowWindow::openWhereNoneIs();
+      }
       if (setup && arguments.setup)
         setup->open();
       std::optional<PhSlowStepLog> slowSteps;

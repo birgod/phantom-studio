@@ -44,8 +44,9 @@ PhExportDialog::PhExportDialog(QWidget *parent,
   layout->addWidget(view);
 }
 
-void PhExportDialog::present(const QString &startFolder) {
-  _model->prepare(startFolder);
+void PhExportDialog::present(const QString &startFolder,
+                             const QString &activeScene) {
+  _model->prepare(startFolder, activeScene);
   show();
   raise();
   activateWindow();

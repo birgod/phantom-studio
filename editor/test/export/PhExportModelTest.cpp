@@ -3,7 +3,9 @@
 #include "PhEditor.hpp"
 #include "export/PhExportDialog.hpp"
 #include <PhEngine.hpp>
+#include <asset/PhAssetServer.hpp>
 #include <os/PhFilePath.hpp>
+#include <scene/PhLaunchSettings.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include <PhProject.hpp>
 
@@ -140,6 +142,45 @@ TEST_F(PhExportModelTest, IsKeptWithTheProject) {
   EXPECT_FALSE(model.compressTextures());
   EXPECT_TRUE(model.installer());
   EXPECT_TRUE(model.isSigned());
+}
+
+// An export that opens no scene runs nothing, and nobody is told until then.
+TEST_F(PhExportModelTest, StartsWithASceneWithoutBeingTold) {
+  auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
+  auto *launch = PhSettingsServer::section<PhLaunchSettings>();
+  ASSERT_NE(launch, nullptr);
+  launch->scenes.clear();
+  EXPECT_EQ(model.scene(), -1); // the project has none yet
+  const auto file = [](const char *name) {
+    return path("project/assets") + "/" + name;
+  };
+  for (const char *name : {"First.asset", "Second.asset"})
+    ASSERT_TRUE(assets.createAsset("Scene3d", file(name).toStdString()));
+
+  model.prepare(path("exports"));
+  EXPECT_EQ(model.scenes(), (QStringList{"First", "Second"}));
+  EXPECT_EQ(model.scene(), 0);
+  // The one that is worked on, and nothing is written before the export is.
+  model.prepare(path("exports"), file("Second.asset"));
+  EXPECT_EQ(model.scene(), 1);
+  EXPECT_TRUE(launch->scenes.empty());
+  model.keep();
+  EXPECT_EQ(launch->scenes, std::vector<std::string>{"assets://Second.asset"});
+  // What the project says goes over what is worked on.
+  model.prepare(path("exports"), file("First.asset"));
+  EXPECT_EQ(model.scene(), 1);
+  model.setScene(0);
+  model.keep();
+  EXPECT_EQ(launch->scenes, std::vector<std::string>{"assets://First.asset"});
+
+  // Several stay as they are.
+  launch->scenes = {"assets://Second.asset", "assets://First.asset"};
+  model.prepare(path("exports"));
+  EXPECT_EQ(model.scene(), -1);
+  EXPECT_EQ(model.launchCount(), 2);
+  model.keep();
+  EXPECT_EQ(launch->scenes.size(), 2u);
+  launch->scenes.clear();
 }
 
 TEST_F(PhExportModelTest, TheDialogStartsWhatWasChosen) {

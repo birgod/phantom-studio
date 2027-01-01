@@ -18,8 +18,9 @@ public:
   PhExportDialog(QWidget *parent, std::function<bool(const QString &)> start);
 
   // In front, for the project open now; `startFolder` is where exports go
-  // while none was chosen.
-  void present(const QString &startFolder);
+  // while none was chosen, and `activeScene` the one that is worked on
+  // (PhExportModel::prepare).
+  void present(const QString &startFolder, const QString &activeScene = {});
 
 private:
   std::function<bool(const QString &)> _start;

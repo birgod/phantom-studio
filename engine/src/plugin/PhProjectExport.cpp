@@ -117,6 +117,9 @@ struct Planner {
   std::map<std::string, std::string> compiledLanguages;
   bool hasMovies = false;
   bool hasOutputs = false;
+  // A scene to look at, and a canvas or a camera to see one by.
+  bool hasPictures = false;
+  bool hasViews = false;
   std::vector<fs::path> shaderGraphs; // their .asset files
   std::string protectedLicense;       // of the first protected asset
   // What is not for commercial use, as a person knows it. All the files of a
@@ -212,7 +215,12 @@ struct Planner {
             target->isString() && !target->asString().empty())
           hasOutputs = true;
       }
-      owner = PhTypeRegistry::findType(declared->asString());
+      const std::string name = declared->asString();
+      hasPictures = hasPictures || name == "Scene3d" || name == "Scene2d" ||
+                    name == "SceneComposite";
+      hasViews = hasViews || name == "CanvasLayerComponent" ||
+                 name == "CameraComponent3d" || name == "CameraComponent2d";
+      owner = PhTypeRegistry::findType(name);
     }
 
     for (const auto &[key, value] : node.members()) {
@@ -567,10 +575,15 @@ struct Planner {
         problem = PhExportedApp::problemWithName(report.app.company);
       if (!problem.empty())
         report.errors.push_back("The application: " + problem);
-      if (!hasOutputs)
+      // Without an output it has a window of its own (PhShowWindow).
+      if (!hasOutputs && !hasPictures)
         report.warnings.push_back(
-            "No scene has a canvas output that is on and has a target, so the "
-            "application shows no window");
+            "The project has no 3D, 2D or composite scene, so the application "
+            "shows no window");
+      else if (!hasOutputs && !hasViews)
+        report.warnings.push_back(
+            "No scene has a camera or a canvas, so the application shows an "
+            "empty window: add a camera");
       icon(chosen.icon);
       report.packs = chosen.packs;
       if (chosen.packs) {
@@ -580,6 +593,11 @@ struct Planner {
       if (chosen.carriesOutputs)
         outputs();
       package(chosen);
+    } else if (!hasOutputs) {
+      report.warnings.push_back(
+          "No canvas has an output that is on and has a target, so the runtime "
+          "shows no window: give one an output, or export an application, "
+          "which has a window of its own");
     }
     protect(chosen);
     tellOfNonCommercial();

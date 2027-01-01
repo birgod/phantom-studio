@@ -922,6 +922,70 @@ TEST_F(PhRuntimeTest, AnExportedApplicationIsAProgramOfItsOwn) {
   EXPECT_EQ(exitCode(again), 0) << seen;
 }
 
+// A 3D scene with a camera, saved as scenes are, is all it takes: the
+// application plays it and has a window for it, with no output set up. That the
+// window is asked for, not what is in it: SDL's offscreen driver has none that
+// a GPU can draw to.
+TEST_F(PhRuntimeTest, AnExportedApplicationShowsWhatItsCameraSees) {
+  makeProject(false);
+  auto &engine = PhEngine::instance();
+  auto &assets = engine.getSubsystem<PhAssetServer>();
+  auto &scenes = engine.getSubsystem<PhSceneServer>();
+  const std::string room =
+      PhFilePath::toUtf8(root / "project" / "assets" / "Room.asset");
+  ASSERT_TRUE(assets.createAsset("Scene3d", room));
+  ASSERT_TRUE(scenes.findRuntimeForSceneId(scenes.openSceneAsset(room))
+                  ->runTaskSync([](PhScene &scene) {
+                    dynamic_cast<PhScene3d &>(scene)
+                        .rootNode()
+                        ->addChild(std::make_unique<PhNode3d>("Eye"))
+                        ->addComponent(std::make_shared<PhCameraComponent3d>());
+                  }));
+  ASSERT_TRUE(scenes.saveSceneAsset(room));
+  scenes.unregisterScene(room);
+  auto *launch = PhSettingsServer::section<PhLaunchSettings>();
+  launch->scenes = {"assets://Room.asset"};
+  auto *settings = PhSettingsServer::section<PhExportSettings>();
+  settings->name = "Room";
+  settings->remoteManagement = true; // to ask it how it is
+  engine.getSubsystem<PhSettingsServer>().saveScope(PhSettingsScope::Project);
+  *settings = {};
+  launch->scenes.clear();
+
+  const fs::path out = root / "export";
+  {
+    PhProcess process;
+    ASSERT_TRUE(start(process, {PhFilePath::toUtf8(root / "project"),
+                                "--export", PhFilePath::toUtf8(out)}));
+    std::string seen;
+    waitForLine(process, "Exported to", 300s, seen);
+    ASSERT_EQ(exitCode(process), 0) << seen;
+    EXPECT_EQ(seen.find("window"), std::string::npos) << seen;
+  }
+  const int port = 20000 + static_cast<int>(std::random_device{}() % 20000);
+  fs::create_directories(root / "user");
+  std::ofstream(root / "user" / "settings.toml")
+      << "[McpSettings]\ninRuntime = true\nport = " << port << "\n";
+  PhProcess process;
+  ASSERT_TRUE(process.start(
+      PhFilePath::toUtf8(programOf(out, "Room")),
+      {"--no-dialogs", "--user-dir", PhFilePath::toUtf8(root / "user")},
+      {{"SDL_VIDEO_DRIVER", "offscreen"}, {"SDL_AUDIO_DRIVER", "dummy"}}));
+  std::string seen;
+  EXPECT_TRUE(waitForLine(process, "a window shows 'Room / Eye'", 120s, seen))
+      << seen;
+  PhHttpClient client("http://127.0.0.1:" + std::to_string(port));
+  const auto reply = client.post(
+      "/mcp",
+      R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":)"
+      R"("object_call","arguments":{"subsystem":"SceneServer","method":)"
+      R"("sceneInfos"}}})",
+      "application/json");
+  EXPECT_NE(reply.body.find("Running"), std::string::npos) << reply.body;
+  EXPECT_TRUE(process.interrupt());
+  EXPECT_EQ(exitCode(process), 0) << seen;
+}
+
 TEST_F(PhRuntimeTest, AnExportedApplicationMayNeedItsKeyFromOutside) {
   makeProject(true);
   auto *settings = PhSettingsServer::section<PhExportSettings>();
