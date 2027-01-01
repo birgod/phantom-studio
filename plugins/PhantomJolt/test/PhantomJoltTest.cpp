@@ -217,6 +217,124 @@ TEST(PhantomJoltWorldTest, DeformableBasketCatchesARigidBallAndWritesBack) {
   EXPECT_GT(maximumDisplacement, 0.01f);
 }
 
+namespace {
+
+// Uneven by a millimetre, so that it can leave its plane.
+PhPhysicsSceneSnapshot makeClothSnapshot(uint32_t points) {
+  constexpr float kSide = 2.0f;
+  PhPhysicsSceneSnapshot snapshot;
+  snapshot.world.sceneId = "cloth";
+  snapshot.world.gravity = {0.0f, -9.80665f, 0.0f};
+  PhPhysicsMaterialDesc material;
+  material.materialId = "mat";
+  snapshot.materials.push_back(material);
+  auto &cloth = snapshot.deformables.emplace_back();
+  cloth.deformableId = cloth.nodeId = "cloth";
+  cloth.dimension = 2;
+  cloth.mass = 1.0f;
+  cloth.radius = 0.01f;
+  cloth.equality = PhPhysicsDeformableEquality::Edge;
+  const auto at = [&](uint32_t i) {
+    return kSide *
+           (static_cast<float>(i) / static_cast<float>(points - 1) - 0.5f);
+  };
+  for (uint32_t z = 0; z < points; ++z)
+    for (uint32_t x = 0; x < points; ++x)
+      cloth.vertices.emplace_back(
+          at(x), 0.001f * static_cast<float>((x * 7 + z * 13) % 10) / 10.0f,
+          at(z));
+  for (uint32_t z = 0; z + 1 < points; ++z)
+    for (uint32_t x = 0; x + 1 < points; ++x) {
+      const uint32_t a = z * points + x;
+      cloth.elements.insert(cloth.elements.end(), {a, a + points, a + 1, a + 1,
+                                                   a + points, a + points + 1});
+    }
+  return snapshot;
+}
+
+// How much of it is spread out: 1 is flat.
+float spreadOf(const std::vector<PhVector3f> &vertices,
+               const std::vector<uint32_t> &elements) {
+  PhVector3f sum = PhVector3f::Zero();
+  float area = 0.0f;
+  for (size_t i = 0; i + 2 < elements.size(); i += 3) {
+    const PhVector3f &a = vertices[elements[i]];
+    const PhVector3f face =
+        (vertices[elements[i + 1]] - a).cross(vertices[elements[i + 2]] - a);
+    sum += face;
+    area += face.norm();
+  }
+  return sum.norm() / area;
+}
+
+std::vector<PhVector3f> simulated(const PhPhysicsSceneSnapshot &snapshot,
+                                  float seconds) {
+  PhJoltProvider provider;
+  const auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < static_cast<int>(seconds * 60.0f); ++i) {
+    world->syncFromScene(snapshot);
+    world->step(1.0 / 60.0);
+  }
+  PhPhysicsWriteBack out;
+  world->writeBack(out);
+  EXPECT_EQ(out.deformables.size(), 1u);
+  return out.deformables.empty() ? std::vector<PhVector3f>()
+                                 : out.deformables.front().worldVertices;
+}
+
+} // namespace
+
+// Nothing pulls at one part of it more than at another.
+TEST(PhantomJoltWorldTest, AClothThatFallsFreelyStaysFlat) {
+  const auto snapshot = makeClothSnapshot(40);
+  EXPECT_GT(spreadOf(simulated(snapshot, 1.5f),
+                     snapshot.deformables.front().elements),
+            0.99f);
+}
+
+TEST(PhantomJoltWorldTest, TheWindCarriesAClothAlongWithoutFoldingIt) {
+  auto snapshot = makeClothSnapshot(24);
+  snapshot.world.gravity.setZero();
+  snapshot.world.fluidDensity = 1.2f;
+  snapshot.world.fluidVelocity = {0.0f, 5.0f, 0.0f};
+  const auto vertices = simulated(snapshot, 1.5f);
+  EXPECT_GT(spreadOf(vertices, snapshot.deformables.front().elements), 0.98f);
+  EXPECT_GT(vertices.front().y(), 3.0f) << "it was not carried";
+}
+
+// Laid over a table it hangs down at the sides, and does not come off.
+TEST(PhantomJoltWorldTest, AClothStaysOnATable) {
+  auto snapshot = makeClothSnapshot(40);
+  addGround(snapshot);
+  PhCollisionShapeDesc top;
+  top.shapeId = "table";
+  top.type = PhCollisionShapeType::Box;
+  top.halfExtents = {0.6f, 0.6f, 0.6f};
+  snapshot.shapes.push_back(top);
+  PhPhysicsColliderDesc collider;
+  collider.colliderId = "table-collider";
+  collider.nodeId = "table-node";
+  collider.bodyId = "table-body";
+  collider.shapeId = top.shapeId;
+  collider.materialId = "mat";
+  snapshot.colliders.push_back(collider);
+  PhPhysicsBodyDesc body;
+  body.bodyId = collider.bodyId;
+  body.nodeId = collider.nodeId;
+  body.motion = PhPhysicsBodyMotion::Static;
+  body.worldTransform.setPosition({0.0f, 0.6f, 0.0f});
+  snapshot.bodies.push_back(body);
+  auto &cloth = snapshot.deformables.front();
+  cloth.worldTransform.setPosition({0.0f, 1.4f, 0.0f});
+  const auto vertices = simulated(snapshot, 2.0f);
+  ASSERT_EQ(vertices.size(), 1600u);
+  EXPECT_NEAR(vertices[20 * 40 + 20].y(), 1.21f, 0.03f);
+  EXPECT_GT(spreadOf(vertices, cloth.elements), 0.35f);
+  for (const PhVector3f &vertex : vertices)
+    EXPECT_GT(vertex.y(), 0.3f) << "on the floor";
+}
+
 TEST(PhantomJoltWorldTest, SimulatesDynamicRigidBody) {
   PhJoltProvider provider;
   auto snapshot = makeFallingBoxSnapshot();

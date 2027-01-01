@@ -852,6 +852,52 @@ struct PhJoltWorld::Impl {
     return bestDistanceSq < FLT_MAX;
   }
 
+  // No step is longer.
+  double longestStep() const {
+    return denseVolumetricDeformable ? 0.004 : 0.002;
+  }
+
+  // What a surface's vertices weigh goes by the area about them, as the wind
+  // does: of one weight each, those at its edges fall behind and it folds up.
+  static std::vector<float>
+  weightsByArea(const JPH::Array<JPH::SoftBodySharedSettings::Vertex> &at,
+                const std::vector<uint32_t> &triangles) {
+    std::vector<float> weights(at.size(), 0.0f);
+    float all = 0.0f;
+    for (size_t i = 0; i + 2 < triangles.size(); i += 3) {
+      const JPH::Vec3 a(at[triangles[i]].mPosition);
+      const float area =
+          (JPH::Vec3(at[triangles[i + 1]].mPosition) - a)
+              .Cross(JPH::Vec3(at[triangles[i + 2]].mPosition) - a)
+              .Length();
+      for (size_t corner = 0; corner < 3; ++corner)
+        weights[triangles[i + corner]] += area;
+      all += 3.0f * area;
+    }
+    // None without any.
+    const float least =
+        all > 0.0f ? 0.01f * all / static_cast<float>(at.size()) : 1.0f;
+    for (float &weight : weights)
+      weight = std::max(weight, least);
+    return weights;
+  }
+
+  // ⚠️ Jolt goes over the links once a substep. Links that do not give at all
+  // make that unstable: what rounding leaves grows until a cloth crumples with
+  // nothing touching it. So each gives as much as has a substep put half of it
+  // right, and the next ones the rest.
+  void steadyLinks(JPH::SoftBodySharedSettings &shared, int iterations) const {
+    constexpr double kFrame = 1.0 / 60.0;
+    const auto substep = static_cast<float>(
+        kFrame / phPhysicsSubstepCount(desc, kFrame, longestStep()) /
+        iterations);
+    for (auto &link : shared.mEdgeConstraints)
+      link.mCompliance = std::max(link.mCompliance,
+                                  (shared.mVertices[link.mVertex[0]].mInvMass +
+                                   shared.mVertices[link.mVertex[1]].mInvMass) *
+                                      substep * substep);
+  }
+
   void createDeformables(const PhPhysicsSceneSnapshot &snapshot) {
     auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (const auto &deformable : snapshot.deformables) {
@@ -996,6 +1042,17 @@ struct PhJoltWorld::Impl {
       }
       if (!valid)
         continue;
+      if (deformable.dimension == 2) {
+        const std::vector<float> weights =
+            weightsByArea(shared->mVertices, surfaceElements);
+        float all = 0.0f;
+        for (size_t i = 0; i < weights.size(); ++i)
+          if (!fixed[i])
+            all += weights[i];
+        for (size_t i = 0; i < weights.size(); ++i)
+          if (!fixed[i])
+            shared->mVertices[i].mInvMass = all / (weights[i] * totalMass);
+      }
 
       const float young = std::max(0.0f, deformable.young);
       const float poisson = std::clamp(deformable.poisson, -0.99f, 0.49f);
@@ -1189,15 +1246,7 @@ struct PhJoltWorld::Impl {
       const float collisionRadius = std::max(
           deformable.dimension == 3 ? 0.005f : 0.0f,
           deformable.radius + deformable.contactMargin - deformable.contactGap);
-      shared->Optimize();
-
-      const JPH::ObjectLayer objectLayer = objectPairFilter.registerPolicy(
-          deformable.layer & 0x7fffu, deformable.mask & 0x7fffu);
-      JPH::SoftBodyCreationSettings settings(
-          shared, toJoltPosition(deformable.worldTransform.position()),
-          toJolt(deformable.worldTransform.rotation()), objectLayer);
-      settings.mVertexRadius = collisionRadius;
-      settings.mNumIterations =
+      const int iterations =
           deformable.dimension == 3 && deformable.vertices.size() >= 256 &&
                   deformable.equality != PhPhysicsDeformableEquality::None
               ? 12
@@ -1207,6 +1256,18 @@ struct PhJoltWorld::Impl {
                   deformable.vertices.size() >= 1024
               ? 8
               : (deformable.dof == PhPhysicsDeformableDof::Vertex ? 10 : 20);
+      // Ropes and blocks are steady as they are.
+      if (deformable.dimension == 2)
+        steadyLinks(*shared, iterations);
+      shared->Optimize();
+
+      const JPH::ObjectLayer objectLayer = objectPairFilter.registerPolicy(
+          deformable.layer & 0x7fffu, deformable.mask & 0x7fffu);
+      JPH::SoftBodyCreationSettings settings(
+          shared, toJoltPosition(deformable.worldTransform.position()),
+          toJolt(deformable.worldTransform.rotation()), objectLayer);
+      settings.mVertexRadius = collisionRadius;
+      settings.mNumIterations = static_cast<JPH::uint32>(iterations);
       const float dampingRate =
           std::max(0.0f, deformable.edgeDamping + deformable.elasticDamping);
       const float authoredDamping = 1.0f - std::exp(-dampingRate);
@@ -4617,8 +4678,8 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
 void PhJoltWorld::step(double fixedDt) {
   if (fixedDt <= 0.0)
     return;
-  const int steps = phPhysicsSubstepCount(
-      _impl->desc, fixedDt, _impl->denseVolumetricDeformable ? 0.004 : 0.002);
+  const int steps =
+      phPhysicsSubstepCount(_impl->desc, fixedDt, _impl->longestStep());
   const float timestep = static_cast<float>(fixedDt / steps);
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
