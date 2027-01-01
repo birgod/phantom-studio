@@ -1202,6 +1202,10 @@ struct PhBulletWorld::Impl {
                                           btScalar(0), btScalar(1));
         body->generateBendingConstraints(2, bendMaterial);
       }
+      // Links that share a vertex wait for each other, so that they are set
+      // apart; what comes out is the same to the bit.
+      if (body->m_links.size() > 1)
+        btSoftBodyHelpers::ReoptimizeLinkOrder(body.get());
 
       body->m_cfg.kDP = btScalar(0);
       body->m_cfg.kDF = std::clamp(btScalar(deformable.friction.x()),

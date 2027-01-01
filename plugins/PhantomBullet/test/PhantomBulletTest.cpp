@@ -9,12 +9,17 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <memory>
 #include <numbers>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include <BulletSoftBody/btSoftBodyHelpers.h>
+#include <BulletSoftBody/btSoftBodyRigidBodyCollisionConfiguration.h>
+#include <BulletSoftBody/btSoftRigidDynamicsWorld.h>
+#include <btBulletDynamicsCommon.h>
 #include <gtest/gtest.h>
 
 // The plugin as the plugin server makes it, through the module's entry points.
@@ -778,6 +783,50 @@ TEST(PhantomBulletWorldTest, AClothStaysOnWhatGrowsUnderIt) {
                 type == PhCollisionShapeType::Box ? 0.04f : 0.07f);
   }
 }
+
+// Bullet's order of the links, which the plugin asks for, makes a cloth no
+// other: only what does not touch the same vertices changes places.
+TEST(PhantomBulletWorldTest, TheOrderOfItsLinksDoesNotChangeACloth) {
+  constexpr int kSide = 12;
+  const auto fall = [](bool isOrdered) {
+    btSoftBodyRigidBodyCollisionConfiguration configuration;
+    btCollisionDispatcher dispatcher(&configuration);
+    btDbvtBroadphase broadphase;
+    btSequentialImpulseConstraintSolver solver;
+    btSoftRigidDynamicsWorld world(&dispatcher, &broadphase, &solver,
+                                   &configuration);
+    std::unique_ptr<btSoftBody> cloth(btSoftBodyHelpers::CreatePatch(
+        world.getWorldInfo(), {-1, 0, -1}, {1, 0, -1}, {-1, 0, 1}, {1, 0, 1},
+        kSide, kSide, 1 + 2, true));
+    cloth->m_cfg.piterations = 20;
+    const auto links = [&] {
+      std::vector<std::pair<ptrdiff_t, ptrdiff_t>> all;
+      for (int i = 0; i < cloth->m_links.size(); ++i)
+        all.emplace_back(cloth->m_links[i].m_n[0] - &cloth->m_nodes[0],
+                         cloth->m_links[i].m_n[1] - &cloth->m_nodes[0]);
+      return all;
+    };
+    if (isOrdered) {
+      const auto before = links();
+      btSoftBodyHelpers::ReoptimizeLinkOrder(cloth.get());
+      EXPECT_NE(links(), before);
+    }
+    world.addSoftBody(cloth.get());
+    for (int i = 0; i < 120; ++i)
+      world.stepSimulation(btScalar(1) / 240, 0);
+    std::vector<std::array<float, 3>> vertices;
+    for (int i = 0; i < cloth->m_nodes.size(); ++i) {
+      const btVector3 &at = cloth->m_nodes[i].m_x;
+      vertices.push_back({at.x(), at.y(), at.z()});
+    }
+    world.removeSoftBody(cloth.get());
+    return vertices;
+  };
+  const auto plain = fall(false);
+  EXPECT_LT(plain[kSide * kSide / 2][1], -0.1f);
+  EXPECT_EQ(fall(true), plain);
+}
+
 TEST(PhantomBulletWorldTest, BallJointDampingSettlesRelativeRotation) {
   auto makeSnapshot = [](float damping) {
     auto snapshot = makeFallingBoxSnapshot();
