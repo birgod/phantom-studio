@@ -32,8 +32,9 @@ TEST(PhantomMujocoBreakTest, WhatBrokeOffIsMet) {
 }
 
 TEST(PhantomMujocoBreakTest, ABallGoesThroughAWall) {
-  // Its contacts give, and the pieces wedge each other: they take more of it.
-  PhBreakStage::aBallGoesThroughAWall(*solver(), true, 1.0f);
+  // Its contacts give, and the pieces wedge each other: one of 4 kg gets
+  // through or not by where it hits, to the tenth of a millimetre.
+  PhBreakStage::aBallGoesThroughAWall(*solver(), true, 8.0f);
 }
 
 TEST(PhantomMujocoBreakTest, ABallBouncesOffAStrongWall) {

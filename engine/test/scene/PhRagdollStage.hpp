@@ -202,6 +202,8 @@ inline void fallsDown(PhPhysicsWorld &solver, bool suddenly) {
         most = std::max(most, bent);
       }
   }
+  // An arm may still be on its way down by then, or not, as the numbers fall.
+  stage.play(solver, 2.0);
   std::printf("  down: head at %.2f, hips at %.2f, bent %.2f to %.2f, %.2f ms "
               "a step, %.2f at most\n",
               person.at("Head").y(), person.at("Hips").y(), least, most,

@@ -1,4 +1,7 @@
 #include <PhEngine.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
 #include <render/PhParticleSystem.hpp>
 #include <render/PhWaterPlayback.hpp>
 #include <resource/particle/PhParticleResource.hpp>
@@ -311,6 +314,12 @@ struct Lake {
     source.water.stirred = water.churn().stirred();
     splashed.moveTo(frame / 60.0, emitter);
     ASSERT_TRUE(splashed.prepare(source));
+    // A frame at a time, as where they are shown: hundreds that wait for a GPU
+    // in software take all the memory there is to bind things with.
+    auto *gpu = PhEngine::instance().findSubsystem<PhGpuServer>();
+    ASSERT_TRUE(gpu && gpu->device());
+    const auto commands = gpu->device()->acquireCommandBuffer();
+    ASSERT_TRUE(commands && commands->submit(true));
   }
 };
 

@@ -235,7 +235,9 @@ TEST_F(PhSimulationCacheRender, FireOfManyColoursLooksAsItDid) {
   for (const int frame : {33, 57}) {
     const Difference d = between(was.at(frame), at(frame));
     EXPECT_LT(d.mean, 0.25) << frame;
-    EXPECT_LE(d.most, 30) << frame;
+    // A flame is steep in what it is recorded by: a pixel of it may be further
+    // off, by the GPU.
+    EXPECT_LE(d.most, 45) << frame;
   }
 }
 

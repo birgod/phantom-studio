@@ -257,15 +257,15 @@ struct Whole : Stage {
 };
 
 // A wall that a ball is shot at at 12 m/s: too weak a blow leaves it whole, and
-// one that breaks it goes on through it, at `left` or more.
+// one that breaks it goes on through it.
 inline void aBallGoesThroughAWall(PhPhysicsWorld &solver, bool breaks,
-                                  float left = 4.0f) {
+                                  float mass = 4.0f) {
   Whole stage({2, 1, 0.1f}, {0, 0.5f, 0}, PhBreakKind::Even, 60, 0.5f);
   stage.ground();
   stage.bodies->setHold(PhCopyBodyHold::Bottom);
   stage.bodies->setStrength(breaks ? 8.0f : 4000.0f);
   const Thing ball = stage.add(PhCollisionShapeType::Sphere, {0.3f, 0.3f, 0.3f},
-                               {0, 0.6f, 1.5f}, Motion::Dynamic, 4.0f);
+                               {0, 0.6f, 1.5f}, Motion::Dynamic, mass);
   ball.body->setLinearVelocity({0.0f, 0.0f, -12.0f});
   stage.play(solver, 1.0 / 60.0);
   EXPECT_EQ(stage.bodies->lumpCount(), 1);
@@ -281,8 +281,8 @@ inline void aBallGoesThroughAWall(PhPhysicsWorld &solver, bool breaks,
   }
   EXPECT_GT(stage.bodies->lumpCount(), 5);
   EXPECT_LT(stage.bodies->lumpCount(), stage.bodies->bodyCount());
-  EXPECT_LT(ball.at().z(), -0.05f - 0.2f * left);
-  EXPECT_LT(ball.body->linearVelocity().z(), -left);
+  EXPECT_LT(ball.at().z(), -0.85f);
+  EXPECT_LT(ball.body->linearVelocity().z(), -4.0f);
 }
 
 // Let fall, it is one body until it meets the ground.
