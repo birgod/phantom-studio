@@ -8,6 +8,7 @@
 #include <graph/nodes/geometry/PhGeometryLineNodes.hpp>
 #include <graph/nodes/geometry/PhGeometryNodes.hpp>
 #include <render/PhFur.hpp>
+#include <render/PhShadingMode.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhSkin3dResource.hpp>
@@ -684,6 +685,44 @@ TEST_F(PhFurTest, IsOfTheColorItIsGiven) {
     EXPECT_GT(furred, 0.35f * bare) << shade;
     EXPECT_LT(furred, 1.2f * bare) << shade;
   }
+}
+
+// Where only shapes are to be seen it is there as well, and as grey as they.
+TEST_F(PhFurTest, IsGreyWhereOnlyShapesAreSeen) {
+  Stage stage;
+  const PhColor red(0.9f, 0.1f, 0.1f, 1.0f);
+  stage.fur->change(&PhFurMaterial3d::Look::rootColor, red, "rootColor");
+  stage.fur->change(&PhFurMaterial3d::Look::tipColor, red, "tipColor");
+  stage.scene.advanceContent(1.0);
+  const auto seen = [&](PhShadingMode mode) {
+    PhScene3dRenderer renderer;
+    renderer.setSize(kSize, kSize);
+    renderer.setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    renderer.setShadingMode(mode);
+    renderer.postProcess().setToneMapping(PhToneMapping::None);
+    renderer.postProcess().setFxaaEnabled(false);
+    PhColor sum(0.0f, 0.0f, 0.0f, 0.0f);
+    if (!renderer.render(stage.scene) || !renderer.image())
+      return sum;
+    for (int y = -8; y < 8; ++y)
+      for (int x = -8; x < 8; ++x) {
+        const PhColor at =
+            renderer.image()->getPixel(kSize / 2 + x, kSize / 2 + y);
+        sum.r += at.r / 256.0f;
+        sum.g += at.g / 256.0f;
+        sum.b += at.b / 256.0f;
+        sum.a += 1.0f / 256.0f;
+      }
+    return sum;
+  };
+  const PhColor simple = seen(PhShadingMode::Simple);
+  if (simple.a == 0.0f)
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_GT(simple.r, simple.g + 0.1f);
+  const PhColor plain = seen(PhShadingMode::Solid);
+  EXPECT_GT(plain.g, 0.1f);
+  EXPECT_NEAR(plain.r, plain.g, 0.02f);
+  EXPECT_NEAR(plain.b, plain.g, 0.02f);
 }
 
 TEST_F(PhFurTest, LooksTheSameWithSeveralSamplesAPixel) {

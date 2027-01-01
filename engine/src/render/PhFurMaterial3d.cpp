@@ -2,6 +2,7 @@
 
 #include "core/PhByteArray.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
+#include "render/PhShadingMode.hpp"
 
 #include <algorithm>
 
@@ -46,13 +47,18 @@ void PhFurMaterial3d::bindParameters(PhGpuCommandBuffer &commands,
   LookBlock block{};
   for (int i = 0; i < 3; ++i)
     block.cameraPos[i] = context.cameraPosition[i];
-  put(block.rootColor, look.rootColor, 0.0f);
-  put(block.tipColor, look.tipColor, std::clamp(look.tipStart, 0.0f, 1.0f));
+  // Every surface is of the same grey there.
+  const bool isPlain = context.shadingMode == PhShadingMode::Solid;
+  const PhColor grey(0.58f, 0.58f, 0.58f, 1.0f);
+  put(block.rootColor, isPlain ? grey : look.rootColor, 0.0f);
+  put(block.tipColor, isPlain ? grey : look.tipColor,
+      std::clamp(look.tipStart, 0.0f, 1.0f));
   block.looks[0] = look.roughness;
   block.looks[1] = look.roughnessAround;
   block.looks[2] = look.ior;
   block.looks[3] = 0.5f + look.cuticleAngle / 180.0f;
-  put(block.sheen, look.sheen, 0.0f);
+  put(block.sheen, isPlain ? PhColor(1.0f, 1.0f, 1.0f, 1.0f) : look.sheen,
+      isPlain ? 1.0f : 0.0f);
   block.thick[0] = fur->thickness(view.width * 0.5f * (1.0f + view.tip));
   block.thick[1] = fur->height();
   block.thick[2] = std::clamp(look.scatter, 0.0f, 1.0f);

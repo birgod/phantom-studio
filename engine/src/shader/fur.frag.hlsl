@@ -33,7 +33,8 @@ cbuffer MaterialBlock : register(b0, space3)
     float4 rootColor; // for a display
     float4 tipColor;  // w: how far up it begins, 0 to 1
     float4 looks;     // x=roughness along, y=and around, z=ior, w=cuticle angle
-    float4 sheen;     // rgb: what its surface mirrors is tinted by
+    float4 sheen;     // rgb: what its surface mirrors is tinted by, w: 1 to leave
+                      // out the color each strand has of its own
     float4 thick;     // x: how many strands a straight way through all of the
                       // fur meets, y: how far up it stands, in metres, z: how
                       // much light goes on between the strands
@@ -94,8 +95,10 @@ float4 main(Input input) : SV_Target
     const float3 N = normalize(aside * across + facing * sqrt(1.0 - across * across));
 
     const float3 tint =
-        float3(input.own.y & 0xff, (input.own.y >> 8) & 0xff, (input.own.y >> 16) & 0xff) *
-        (2.0 / 255.0);
+        sheen.w != 0.0 ? (float3)1.0
+                       : float3(input.own.y & 0xff, (input.own.y >> 8) & 0xff,
+                                (input.own.y >> 16) & 0xff) *
+                             (2.0 / 255.0);
     const float part = saturate((input.along - tipColor.w) / max(1.0 - tipColor.w, 1e-3));
     const float3 color = clamp(pow(saturate(lerp(rootColor.rgb, tipColor.rgb, part) *
                                             tint), (float3)2.2),

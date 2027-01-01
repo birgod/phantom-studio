@@ -40,6 +40,8 @@ protected:
   uint32_t fragmentSamplerCount() const override { return 7; }
   bool usesLighting() const override { return true; }
   bool usesEnvironment() const override { return true; }
+  // No other knows what its vertices say; it is grey itself.
+  bool findsItsShape() const override { return true; }
   uint32_t environmentSamplerSlot() const override { return 2; }
   void bindParameters(PhGpuCommandBuffer &commands,
                       const PhMaterialRenderContext &context) override;
