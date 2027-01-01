@@ -15,6 +15,8 @@ struct PhJointComponent3d::Impl {
   PhVector3f axis{0.0f, 1.0f, 0.0f};
   float lowerLimit = 0.0f;
   float upperLimit = 0.0f;
+  float swingLimit = 0.0f;
+  float twistLimit = 0.0f;
   bool motorEnabled = false;
   float motorTarget = 0.0f;
   float motorStrength = 0.0f;
@@ -89,6 +91,26 @@ void PhJointComponent3d::setUpperLimit(float limit) {
     return;
   _impl->upperLimit = limit;
   notifyPropertyChanged("upperLimit");
+}
+
+float PhJointComponent3d::swingLimit() const { return _impl->swingLimit; }
+
+void PhJointComponent3d::setSwingLimit(float limit) {
+  limit = std::max(limit, 0.0f);
+  if (_impl->swingLimit == limit)
+    return;
+  _impl->swingLimit = limit;
+  notifyPropertyChanged("swingLimit");
+}
+
+float PhJointComponent3d::twistLimit() const { return _impl->twistLimit; }
+
+void PhJointComponent3d::setTwistLimit(float limit) {
+  limit = std::max(limit, 0.0f);
+  if (_impl->twistLimit == limit)
+    return;
+  _impl->twistLimit = limit;
+  notifyPropertyChanged("twistLimit");
 }
 
 bool PhJointComponent3d::isMotorEnabled() const { return _impl->motorEnabled; }
@@ -299,6 +321,21 @@ PH_REGISTRATION {
                 &PhJointComponent3d::setLowerLimit)
       .property("upperLimit", &PhJointComponent3d::upperLimit,
                 &PhJointComponent3d::setUpperLimit)
+      .property("swingLimit", &PhJointComponent3d::swingLimit,
+                &PhJointComponent3d::setSwingLimit)
+      .meta(PhMeta::EditorVisibleWhen, "jointType")
+      .meta(PhMeta::EditorVisibleEquals, PhPhysicsJointType::Ball)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "How far its axis swings to all sides, in radians. 0 for any.")
+      .property("twistLimit", &PhJointComponent3d::twistLimit,
+                &PhJointComponent3d::setTwistLimit)
+      .meta(PhMeta::EditorVisibleWhen, "jointType")
+      .meta(PhMeta::EditorVisibleEquals, PhPhysicsJointType::Ball)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "How far it turns about its axis, either way, in radians. 0 for "
+            "any. Not every physics engine has it: MuJoCo does not.")
       .property("motorEnabled", &PhJointComponent3d::isMotorEnabled,
                 &PhJointComponent3d::setMotorEnabled)
       .property("motorTarget", &PhJointComponent3d::motorTarget,

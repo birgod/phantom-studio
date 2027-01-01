@@ -1,7 +1,9 @@
 #include "scene/3d/components/PhSkinComponent3d.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhBoneWeights.hpp"
 #include "core/PhObjectRegistry.hpp"
+#include "core/PhShowClock.hpp"
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
@@ -17,8 +19,15 @@
 #include "scene/PhTreeChanges.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
+#include <chrono>
+#include <future>
+#include <optional>
 #include <span>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -163,10 +172,148 @@ PhMeshBends3d::Joint jointOf(const Eigen::Matrix4f &m) {
   return joint;
 }
 
+// The bones of `skin` as lines in the mesh's space: each to those under it, to
+// the middle of them where they are several, and the last of a row on as far as
+// half the one before it. By the numbers of its joints.
+std::vector<PhBoneLine> linesOf(const PhSkin3dResource &skin) {
+  const auto &joints = skin.joints();
+  std::unordered_map<std::string, size_t> numbers;
+  std::vector<Eigen::Vector3f> at(joints.size());
+  for (size_t i = 0; i < joints.size(); ++i) {
+    numbers.emplace(joints[i].path, i);
+    at[i] = joints[i].inverseBind.toEigen().inverse().topRightCorner<3, 1>();
+  }
+  std::vector<Eigen::Vector3f> ends(joints.size(), Eigen::Vector3f::Zero());
+  std::vector<int> under(joints.size());
+  std::vector<size_t> above(joints.size(), joints.size());
+  for (size_t i = 0; i < joints.size(); ++i) {
+    std::string path = joints[i].path;
+    for (size_t cut = path.rfind('/'); cut != std::string::npos;
+         cut = path.rfind('/')) {
+      path.resize(cut);
+      if (const auto found = numbers.find(path); found != numbers.end()) {
+        above[i] = found->second;
+        ends[above[i]] += at[i];
+        ++under[above[i]];
+        break;
+      }
+    }
+  }
+  std::vector<PhBoneLine> lines(joints.size());
+  for (size_t i = 0; i < joints.size(); ++i) {
+    Eigen::Vector3f end = at[i];
+    if (under[i])
+      end = ends[i] / static_cast<float>(under[i]);
+    else if (above[i] < joints.size())
+      end = at[i] + (at[i] - at[above[i]]) * 0.5f;
+    lines[i] = {PhVector3f(at[i]), PhVector3f(end)};
+  }
+  return lines;
+}
+
+// The nodes under `skeleton` that are bones.
+std::vector<PhNode3d *> bonesUnder(PhNode3d &skeleton) {
+  std::vector<PhNode3d *> followed;
+  std::unordered_set<const PhNode3d *> known;
+  const auto walkSkins = [&](const auto &self, PhNode3d &node) -> void {
+    if (const auto *other = node.getComponent<PhSkinComponent3d>();
+        other && !other->isBound())
+      if (const auto skin = other->skin(); skin && other->skeleton())
+        for (const auto &joint : skin->joints())
+          if (PhNode3d *at = other->skeleton()->findByPath(joint.path);
+              at && known.insert(at).second)
+            followed.push_back(at);
+    for (PhNode3d *child : node.children())
+      self(self, *child);
+  };
+  walkSkins(walkSkins, skeleton);
+  const auto isUnder = [&](const PhNode3d *node) {
+    while (node && node != &skeleton)
+      node = node->parent();
+    return node != nullptr;
+  };
+  std::erase_if(followed, [&](const PhNode3d *node) {
+    return node == &skeleton || !isUnder(node);
+  });
+  if (!followed.empty())
+    return followed;
+
+  const Eigen::Vector3f origin =
+      skeleton.worldMatrix().toEigen().topRightCorner<3, 1>();
+  std::vector<PhNode3d *> bones;
+  float size = 0.0f;
+  const auto walk = [&](const auto &self, PhNode3d &node) -> void {
+    for (PhNode3d *child : node.children()) {
+      if (child->componentCount() > 0)
+        continue;
+      bones.push_back(child);
+      size = std::max(
+          size, (child->worldMatrix().toEigen().topRightCorner<3, 1>() - origin)
+                    .norm());
+      self(self, *child);
+    }
+  };
+  walk(walk, skeleton);
+  // What only holds the others is no bone: the armature, a root on the floor.
+  std::unordered_set<const PhNode3d *> holds{&skeleton};
+  std::erase_if(bones, [&](const PhNode3d *node) {
+    const bool isHolder =
+        holds.contains(node->parent()) && node->childCount() > 0 &&
+        (node->worldMatrix().toEigen().topRightCorner<3, 1>() - origin)
+                .norm() <= size * 1e-3f;
+    if (isHolder)
+      holds.insert(node);
+    return isHolder;
+  });
+  return bones;
+}
+
+std::string pathUnder(const PhNode3d &root, const PhNode3d &node) {
+  std::string path = node.name();
+  for (const PhNode3d *at = node.parent(); at && at != &root; at = at->parent())
+    path = at->name() + "/" + path;
+  return path;
+}
+
+using Influences = std::vector<PhMesh3d::Influence>;
+
 } // namespace
 
 struct PhSkinComponent3d::Impl {
   PhRef<PhSkin3dResource> skin;
+
+  // ── What bind() made ───────────────────────────────────────────────────
+  std::vector<std::string> boundJoints;
+  std::vector<float> boundAt;
+  std::shared_ptr<PhSkin3dResource> bound; // of these two; null without
+  struct Work {
+    std::shared_ptr<const PhMesh3d> mesh;
+    std::shared_ptr<std::atomic<bool>> stop =
+        std::make_shared<std::atomic<bool>>(false);
+    std::shared_future<std::shared_ptr<const Influences>> result;
+    bool isDone() const {
+      return result.wait_for(std::chrono::seconds(0)) ==
+             std::future_status::ready;
+    }
+  };
+  std::optional<Work> work;
+  // A mesh, and the same with the influences on it.
+  std::shared_ptr<const PhMesh3d> plain, weighted;
+
+  ~Impl() { dropWork(); }
+  void dropWork() {
+    // ⚠️ The last of an async's futures waits for it: it is told to stop first.
+    if (work)
+      *work->stop = true;
+    work.reset();
+    plain.reset();
+    weighted.reset();
+  }
+  void makeBound();
+  void weigh(const std::shared_ptr<const PhMesh3d> &mesh);
+  std::shared_ptr<const PhMesh3d>
+  weightedOf(const std::shared_ptr<const PhMesh3d> &mesh);
+
   PhRef<PhNode3d> skeleton;
   PhSkinMethod method = PhSkinMethod::Linear;
   bool gpu = true;
@@ -185,6 +332,7 @@ struct PhSkinComponent3d::Impl {
   const std::string *find(const PhSkin3dResource &skin,
                           const PhNode3d &skeleton);
 
+  bool saysWeighing = false;
   bool valid = false;
   // What the bend was made from: the mesh, and each joint's matrix from the
   // bind pose to where it is, in the mesh node's space.
@@ -216,7 +364,7 @@ struct PhSkinComponent3d::Impl {
     report(std::move(why));
   }
   bool bendOnGpu(PhMeshBends3d &bends,
-                 const std::shared_ptr<const PhMesh3d> &bound);
+                 const std::shared_ptr<const PhMesh3d> &unbent);
 };
 
 const std::string *PhSkinComponent3d::Impl::find(const PhSkin3dResource &skin,
@@ -242,8 +390,56 @@ const std::string *PhSkinComponent3d::Impl::find(const PhSkin3dResource &skin,
   return nullptr;
 }
 
+void PhSkinComponent3d::Impl::makeBound() {
+  dropWork();
+  bound.reset();
+  valid = false;
+  gpuState = {}; // with the influences there were
+  if (boundJoints.empty() || boundAt.size() != boundJoints.size() * 16)
+    return;
+  std::vector<PhSkin3dResource::Joint> joints(boundJoints.size());
+  for (size_t i = 0; i < joints.size(); ++i) {
+    joints[i].path = boundJoints[i];
+    joints[i].inverseBind = PhMatrix4f(Eigen::Matrix4f(
+        Eigen::Map<const Eigen::Matrix4f>(boundAt.data() + i * 16)));
+  }
+  bound = std::make_shared<PhSkin3dResource>();
+  bound->setJoints(std::move(joints));
+}
+
+void PhSkinComponent3d::Impl::weigh(
+    const std::shared_ptr<const PhMesh3d> &mesh) {
+  if (work && work->mesh == mesh)
+    return;
+  dropWork();
+  work.emplace();
+  work->mesh = mesh;
+  work->result = std::async(std::launch::async, [mesh, lines = linesOf(*bound),
+                                                 stop = work->stop] {
+                   return std::make_shared<const Influences>(
+                       phBoneWeights(*mesh, lines, stop.get()));
+                 }).share();
+}
+
+// `mesh`, which may be the one that was weighed with its vertices moved.
+std::shared_ptr<const PhMesh3d> PhSkinComponent3d::Impl::weightedOf(
+    const std::shared_ptr<const PhMesh3d> &mesh) {
+  if (!work || !work->isDone())
+    return nullptr;
+  if (weighted && plain == mesh)
+    return weighted;
+  const auto influences = work->result.get();
+  if (influences->empty() || influences->size() != mesh->vertexCount())
+    return nullptr;
+  auto made = std::make_shared<PhMesh3d>(*mesh);
+  made->setInfluences(*influences);
+  plain = mesh;
+  weighted = std::move(made);
+  return weighted;
+}
+
 bool PhSkinComponent3d::Impl::bendOnGpu(
-    PhMeshBends3d &bends, const std::shared_ptr<const PhMesh3d> &bound) {
+    PhMeshBends3d &bends, const std::shared_ptr<const PhMesh3d> &unbent) {
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
   PhGpuDevice *device = server ? server->device() : nullptr;
   const uint32_t count = source->vertexCount();
@@ -251,7 +447,7 @@ bool PhSkinComponent3d::Impl::bendOnGpu(
     return false;
 
   Gpu &g = gpuState;
-  if (g.madeOf != bound || !g.mesh || g.mesh->mesh()->vertexCount() != count) {
+  if (g.madeOf != unbent || !g.mesh || g.mesh->mesh()->vertexCount() != count) {
     g = {};
     auto mesh = std::make_shared<PhMesh3dResource>();
     mesh->setGpuWritable(true);
@@ -276,7 +472,7 @@ bool PhSkinComponent3d::Impl::bendOnGpu(
       return false;
     }
     g.mesh = std::move(mesh);
-    g.madeOf = bound;
+    g.madeOf = unbent;
   }
   if (g.uploaded != source) {
     if (!bends.upload(g.vertices, verticesOf(*source)))
@@ -333,6 +529,99 @@ void PhSkinComponent3d::setSkin(PhRef<PhSkin3dResource> skin) {
   notifyPropertyChanged("skin");
 }
 
+std::string PhSkinComponent3d::whyNotBind() const {
+  const PhNode3d *owner = node();
+  const auto *shape =
+      owner ? owner->getComponent<PhMeshComponent3d>() : nullptr;
+  if (!shape || !shape->mesh())
+    return "No mesh to bend: add a Mesh beside it.";
+  PhNode3d *skeleton = _impl->skeleton.get();
+  if (!skeleton)
+    return "Choose the skeleton: the node that the bones are under.";
+  const std::vector<PhNode3d *> bones = bonesUnder(*skeleton);
+  if (bones.empty())
+    return "No bones under the skeleton.";
+  for (const PhNode3d *bone : bones)
+    if (std::abs(
+            bone->worldMatrix().toEigen().topLeftCorner<3, 3>().determinant()) <
+        1e-20f)
+      return "The bone \"" + bone->name() + "\" is scaled to nothing.";
+  return {};
+}
+
+bool PhSkinComponent3d::bind() {
+  Impl &impl = *_impl;
+  if (std::string why = whyNotBind(); !why.empty()) {
+    impl.fail(PhDiagnostic::error(std::move(why)));
+    return false;
+  }
+  const PhNode3d *owner = node();
+  const PhNode3d *skeleton = impl.skeleton.get();
+  const std::vector<PhNode3d *> bones = bonesUnder(*impl.skeleton.get());
+  std::vector<std::string> paths;
+  std::vector<float> matrices;
+  const Eigen::Matrix4f mesh = owner->worldMatrix().toEigen();
+  for (const PhNode3d *bone : bones) {
+    const Eigen::Matrix4f at = bone->worldMatrix().toEigen();
+    paths.push_back(pathUnder(*skeleton, *bone));
+    const Eigen::Matrix4f bind = at.inverse() * mesh;
+    matrices.insert(matrices.end(), bind.data(), bind.data() + 16);
+  }
+  impl.boundJoints = std::move(paths);
+  impl.boundAt = std::move(matrices);
+  impl.makeBound();
+  notifyPropertyChanged("boundJoints");
+  notifyPropertyChanged("boundAt");
+  return true;
+}
+
+void PhSkinComponent3d::unbind() {
+  setBoundJoints({});
+  setBoundAt({});
+}
+
+bool PhSkinComponent3d::isBound() const { return _impl->bound != nullptr; }
+
+const std::vector<std::string> &PhSkinComponent3d::boundJoints() const {
+  return _impl->boundJoints;
+}
+void PhSkinComponent3d::setBoundJoints(const std::vector<std::string> &paths) {
+  if (_impl->boundJoints == paths)
+    return;
+  _impl->boundJoints = paths;
+  _impl->makeBound();
+  notifyPropertyChanged("boundJoints");
+}
+const std::vector<float> &PhSkinComponent3d::boundAt() const {
+  return _impl->boundAt;
+}
+void PhSkinComponent3d::setBoundAt(const std::vector<float> &matrices) {
+  if (_impl->boundAt == matrices)
+    return;
+  _impl->boundAt = matrices;
+  _impl->makeBound();
+  notifyPropertyChanged("boundAt");
+}
+
+PhRef<PhSkin3dResource> PhSkinComponent3d::usedSkin() const {
+  return _impl->bound ? PhRef<PhSkin3dResource>(_impl->bound) : skin();
+}
+
+std::shared_ptr<const PhMesh3d> PhSkinComponent3d::restMesh() const {
+  const PhNode3d *owner = node();
+  const auto *shape =
+      owner ? owner->getComponent<PhMeshComponent3d>() : nullptr;
+  const PhRef<PhMesh3dResource> resource =
+      shape ? shape->mesh() : PhRef<PhMesh3dResource>();
+  if (!resource)
+    return nullptr;
+  std::shared_ptr<const PhMesh3d> mesh = resource->mesh();
+  if (!_impl->bound)
+    return mesh && mesh->isSkinned() ? mesh : nullptr;
+  return _impl->work && _impl->work->mesh == mesh ? _impl->weightedOf(mesh)
+                                                  : nullptr;
+}
+
 PhRef<PhNode3d> PhSkinComponent3d::skeleton() const { return _impl->skeleton; }
 
 void PhSkinComponent3d::setSkeleton(PhRef<PhNode3d> skeleton) {
@@ -373,20 +662,42 @@ void PhSkinComponent3d::deform() {
     return impl.fail(
         PhDiagnostic::error("No mesh to bend: add a Mesh beside it."));
   // Blend shapes first: they are offsets of the mesh as it was bound.
-  const std::shared_ptr<const PhMesh3d> bound = resource->mesh();
-  std::shared_ptr<const PhMesh3d> source = bound;
+  const std::shared_ptr<const PhMesh3d> rest = resource->mesh();
+  std::shared_ptr<const PhMesh3d> source = rest;
+  if (impl.bound && source) {
+    impl.weigh(source);
+    // A frame of a movie is not made without them.
+    PhShowClock::waitUntil("the weights of " + owner->name(),
+                           [&] { return impl.work->isDone(); });
+  }
   if (auto *morphs = owner->getComponent<PhMorphTargetsComponent3d>();
       morphs && morphs->isEnabled()) {
     morphs->morph();
     if (PhMesh3dResource *moved = morphs->morphedMesh())
       source = moved->mesh();
   }
+  if (impl.bound && source) {
+    if (!impl.work->isDone()) {
+      if (impl.valid || !impl.saysWeighing)
+        impl.fail(PhDiagnostic::info("Working out what follows which bone."));
+      impl.saysWeighing = true;
+      return;
+    }
+    impl.saysWeighing = false;
+    source = impl.weightedOf(source);
+    if (!source)
+      return impl.fail(PhDiagnostic::error(
+          "The mesh has no surface that could follow the bones."));
+  }
   if (!source->isSkinned())
     return impl.fail(PhDiagnostic::error(
-        "The mesh has no influences: it is not a skinned mesh."));
-  const PhSkin3dResource *skin = impl.skin.get();
+        "The mesh has no influences: choose the skeleton and then Bind to "
+        "Skeleton."));
+  const PhSkin3dResource *skin =
+      impl.bound ? impl.bound.get() : impl.skin.get();
   if (!skin)
-    return impl.fail(PhDiagnostic::info("Choose the skin."));
+    return impl.fail(PhDiagnostic::info(
+        "Choose the skin, or the skeleton and then Bind to Skeleton."));
   const PhNode3d *skeleton = impl.skeleton.get();
   if (!skeleton)
     return impl.fail(PhDiagnostic::info(
@@ -418,10 +729,10 @@ void PhSkinComponent3d::deform() {
   bool onGpu = false;
   if (impl.gpu) {
     if (const auto *scene = dynamic_cast<const PhScene3d *>(owner->scene())) {
-      onGpu = impl.bendOnGpu(scene->meshBends(), bound);
+      onGpu = impl.bendOnGpu(scene->meshBends(), rest);
     } else {
       PhMeshBends3d own;
-      onGpu = impl.bendOnGpu(own, bound);
+      onGpu = impl.bendOnGpu(own, rest);
       own.send();
     }
   }
@@ -476,6 +787,7 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::PresetCategory, "Geometry")
       .typeMeta(PhMeta::RequiresComponents, "MeshComponent3d")
       .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::ComponentCommands, "BindSkinCommand UnbindSkinCommand")
       .property("skin", &PhSkinComponent3d::skin, &PhSkinComponent3d::setSkin)
       .meta(PhMeta::Description,
             "The joints that bend the mesh and where each was when it was "
@@ -485,6 +797,22 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The node the skin's joints are found under, by their paths: the "
             "model's root.")
+      .method("bind", &PhSkinComponent3d::bind)
+      .meta(PhMeta::Description,
+            "Has the mesh follow the bones under Skeleton, from where both are "
+            "now: how much each part of it follows each bone is worked out. "
+            "Lay the bones into the mesh first.")
+      .method("unbind", &PhSkinComponent3d::unbind)
+      .meta(PhMeta::Description, "Back to the skin of the model, if any.")
+      .readOnlyProperty("isBound", &PhSkinComponent3d::isBound)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .property("boundJoints", &PhSkinComponent3d::boundJoints,
+                &PhSkinComponent3d::setBoundJoints)
+      .meta(PhMeta::EditorVisible, false)
+      .property("boundAt", &PhSkinComponent3d::boundAt,
+                &PhSkinComponent3d::setBoundAt)
+      .meta(PhMeta::EditorVisible, false)
       .property("method", &PhSkinComponent3d::method,
                 &PhSkinComponent3d::setMethod)
       .meta(

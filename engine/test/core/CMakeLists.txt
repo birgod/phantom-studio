@@ -246,6 +246,18 @@ set_target_properties(PhMeshModifyTest PROPERTIES
 
 ph_gtest_discover_tests(PhMeshModifyTest)
 
+add_executable(PhBoneWeightsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhBoneWeightsTest.cpp)
+
+target_link_libraries(PhBoneWeightsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhBoneWeightsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhBoneWeightsTest)
+
 add_executable(PhMeshBooleanTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMeshBooleanTest.cpp)
 
 target_link_libraries(PhMeshBooleanTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

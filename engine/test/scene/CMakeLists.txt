@@ -837,6 +837,42 @@ set_target_properties(PhCopyBodiesTest PROPERTIES
 
 ph_gtest_discover_tests(PhCopyBodiesTest)
 
+add_executable(PhSwingComponentTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSwingComponentTest.cpp)
+
+target_link_libraries(PhSwingComponentTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhSwingComponentTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhSwingComponentTest)
+
+add_executable(PhSkinBindTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSkinBindTest.cpp)
+
+target_link_libraries(PhSkinBindTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhSkinBindTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhSkinBindTest)
+
+add_executable(PhFigureBodiesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhFigureBodiesTest.cpp)
+
+target_link_libraries(PhFigureBodiesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhFigureBodiesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhFigureBodiesTest)
+
 add_executable(PhSplineComponentTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSplineComponentTest.cpp)
 
 target_link_libraries(PhSplineComponentTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

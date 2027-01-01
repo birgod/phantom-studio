@@ -21,6 +21,7 @@
 #include <BulletCollision/CollisionDispatch/btManifoldResult.h>
 #include <BulletCollision/CollisionShapes/btHeightfieldTerrainShape.h>
 #include <BulletCollision/CollisionShapes/btShapeHull.h>
+#include <BulletDynamics/ConstraintSolver/btConeTwistConstraint.h>
 #include <BulletDynamics/ConstraintSolver/btGeneric6DofSpring2Constraint.h>
 #include <BulletSoftBody/btDefaultSoftBodySolver.h>
 #include <BulletSoftBody/btSoftBodyHelpers.h>
@@ -345,7 +346,12 @@ uint64_t topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << joint.motorEnabled << ':' << joint.motorTarget << ':'
            << joint.motorStrength << ':' << joint.damping << ':'
            << joint.stiffness << ':' << joint.springReference << ':'
-           << joint.armature << ':' << joint.frictionLoss << ';';
+           << joint.armature << ':' << joint.frictionLoss << ':'
+           << joint.swingLimit << ':' << joint.twistLimit << ':'
+           << (joint.zero ? joint.zero->toEigen().coeffs()
+                          : Eigen::Vector4f(Eigen::Vector4f::Zero()))
+                  .transpose()
+           << ';';
   for (const auto &tendon : snapshot.tendons) {
     stream << 't' << tendon.tendonId << ':' << tendon.minLength << ':'
            << tendon.maxLength;
@@ -4512,6 +4518,16 @@ struct PhBulletWorld::Impl {
                                      : btVector3(0, 1, 0);
       const btVector3 worldAxis = childBodyWorld.getBasis() * bodyAxis;
       const bool limited = joint.lowerLimit != joint.upperLimit;
+      // Where the child would be if it stood at 0, its anchor where it is.
+      btTransform childAtZero = childBodyWorld;
+      if (joint.zero) {
+        childAtZero.setRotation(
+            (parentPhysicsWorld * parentIt->second.bodyToPhysics.inverse())
+                .getRotation() *
+            toBullet(*joint.zero));
+        childAtZero.setOrigin(worldAnchor -
+                              childAtZero.getBasis() * toBullet(joint.anchor));
+      }
 
       std::unique_ptr<btTypedConstraint> constraint;
       if (compound) {
@@ -4621,9 +4637,11 @@ struct PhBulletWorld::Impl {
       switch (joint.type) {
       case PhPhysicsJointType::Hinge: {
         const btTransform worldFrame = hingeFrame(worldAnchor, worldAxis);
-        const btTransform parentFrame =
-            parentPhysicsWorld.inverse() * worldFrame;
+        btTransform parentFrame = parentPhysicsWorld.inverse() * worldFrame;
         const btTransform childFrame = childPhysicsWorld.inverse() * worldFrame;
+        if (joint.zero)
+          parentFrame = parentPhysicsWorld.inverse() * childAtZero *
+                        childBodyWorld.inverse() * worldFrame;
         auto hinge = std::make_unique<btHingeConstraint>(
             parent, child, parentFrame, childFrame, true);
         if (limited)
@@ -4656,6 +4674,20 @@ struct PhBulletWorld::Impl {
         break;
       }
       case PhPhysicsJointType::Ball:
+        if (joint.swingLimit > 0.0f || joint.twistLimit > 0.0f) {
+          const btTransform frame =
+              jointFrame(toBullet(joint.anchor), bodyAxis);
+          auto socket = std::make_unique<btConeTwistConstraint>(
+              parent, child, parentPhysicsWorld.inverse() * childAtZero * frame,
+              childPhysicsWorld.inverse() * childBodyWorld * frame);
+          const auto limit = [](float angle) {
+            return angle > 0.0f ? btScalar(angle) : btScalar(BT_LARGE_FLOAT);
+          };
+          socket->setLimit(limit(joint.swingLimit), limit(joint.swingLimit),
+                           limit(joint.twistLimit));
+          constraint = std::move(socket);
+          break;
+        }
         constraint = std::make_unique<btPoint2PointConstraint>(
             parent, child, parentAnchor, childAnchor);
         break;

@@ -10,6 +10,18 @@ set_target_properties(PhKinematicsTest PROPERTIES
 
 ph_gtest_discover_tests(PhKinematicsTest)
 
+add_executable(PhSwingTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSwingTest.cpp)
+
+target_link_libraries(PhSwingTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhSwingTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhSwingTest)
+
 add_executable(PhHumanoidTest ${CMAKE_CURRENT_SOURCE_DIR}/PhHumanoidTest.cpp)
 
 target_link_libraries(PhHumanoidTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

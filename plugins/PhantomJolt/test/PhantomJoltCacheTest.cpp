@@ -1,6 +1,7 @@
 #include <scene/3d/components/physics/PhSimulationCacheComponent3d.hpp>
 #include "PhJoltProvider.hpp"
 #include <PhBreakStage.hpp>
+#include <PhRagdollStage.hpp>
 
 #include <../PhTestDirectories.hpp>
 
@@ -149,4 +150,56 @@ TEST(PhantomJoltCacheTest, WhatIsPlayedBackPushesWhatIsNot) {
   run(*world, 0.5);
   EXPECT_GT(lift.at().y(), 2.0f);
   EXPECT_GT(box.at().y(), 2.0f) << "it was carried up";
+}
+
+// Someone who fell falls the same again, without Jolt.
+TEST(PhantomJoltCacheTest, APersonFallsTheSameAgain) {
+  using namespace PhRagdollStage;
+  Stage stage;
+  stage.ground();
+  Person person(*stage.scene);
+  auto cache = std::make_shared<PhSimulationCacheComponent3d>();
+  cache->setPath(phTestFile("person.phcache").string());
+  person.root->addComponent(cache);
+  cache->setMode(Mode::Record);
+  double now = 0.0;
+  using Places = std::array<Vec3, 3>;
+  const auto run = [&](PhPhysicsWorld &world, double seconds,
+                       std::vector<Places> &places) {
+    for (int i = 0; i < static_cast<int>(seconds / kStep + 0.5); ++i) {
+      stage.play(world, kStep);
+      stage.scene->advanceContent(now += kStep);
+      places.push_back(
+          {person.at("Head"), person.at("LeftHand"), person.at("RightFoot")});
+    }
+  };
+  std::vector<Places> was, is;
+  {
+    const auto world = solver();
+    run(*world, 0.2, was);
+    person.ragdoll->fall();
+    run(*world, 1.5, was);
+    EXPECT_LT(person.at("Head").y(), 1.0f);
+    stage.scene->stop();
+  }
+  ASSERT_EQ(cache->status().severity, PhSeverity::Ok)
+      << cache->status().message;
+  person.ragdoll->standUp();
+  cache->setMode(Mode::PlayBack);
+  const auto world = solver();
+  run(*world, 1.6, is);
+  // It may be a step early or late.
+  float most = 0.0f;
+  for (size_t i = 1; i + 1 < is.size(); ++i) {
+    float near = 1e9f;
+    for (size_t k = i - 1; k <= i + 1; ++k) {
+      float far = 0.0f;
+      for (size_t part = 0; part < 3; ++part)
+        far = std::max(far, (is[i][part] - was[k][part]).norm());
+      near = std::min(near, far);
+    }
+    most = std::max(most, near);
+  }
+  EXPECT_LT(most, 0.01f);
+  EXPECT_LT(is.back()[0].y(), 1.0f) << "it is down, though no one felled it";
 }

@@ -41,6 +41,14 @@ public:
   float upperLimit() const;
   void setUpperLimit(float limit);
 
+  // Of a Ball, in radians: how far its axis swings to all sides from where the
+  // two stood when the scene started, and how far it turns about it either way.
+  // 0 for any.
+  float swingLimit() const;
+  void setSwingLimit(float limit);
+  float twistLimit() const;
+  void setTwistLimit(float limit);
+
   bool isMotorEnabled() const;
   void setMotorEnabled(bool enabled);
 

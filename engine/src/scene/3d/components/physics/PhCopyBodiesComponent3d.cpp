@@ -742,16 +742,6 @@ PhDiagnostic PhCopyBodiesComponent3d::status() const {
   return _impl->status.get();
 }
 
-// "<component>#<copy>.<how manyth body this component has made>": one that
-// starts anew is another to the solver, which else keeps its own idea of where
-// a body is.
-std::string_view PhCopyBodiesComponent3d::ownerOf(std::string_view bodyId) {
-  const size_t mark = bodyId.rfind('#');
-  if (mark == std::string_view::npos)
-    return {};
-  return bodyId.substr(0, mark);
-}
-
 void PhCopyBodiesComponent3d::onUpdate(double deltaTime) {
   PhComponent3d::onUpdate(deltaTime);
   Impl &d = *_impl;
@@ -827,6 +817,9 @@ void PhCopyBodiesComponent3d::onUpdate(double deltaTime) {
       if (!body.isThere()) {
         // What comes later comes on its own.
         const bool isLate = d.isGlued;
+        // By how manyth this component has made: one that starts anew is
+        // another to the solver, which else keeps its own idea of where a body
+        // is.
         held.id = std::format("{}#{}.{}", id(), i, ++d.born);
         held.before = held.now;
         if (rigid) {

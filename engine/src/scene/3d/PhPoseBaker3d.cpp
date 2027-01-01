@@ -219,11 +219,16 @@ PhPoseBaker3d::bake(const PhNode3d &node) const {
 
   const PhRef<PhMesh3dResource> bound = shape->mesh();
   const auto *skinned = node.getEnabledComponent<PhSkinComponent3d>();
-  const auto rest = bound ? bound->mesh() : nullptr;
+  if (skinned && skinned->isBound() && !skinned->restMesh())
+    return nullptr; // not worked out yet
+  const std::shared_ptr<const PhMesh3d> rest = skinned && skinned->isBound()
+                                                   ? skinned->restMesh()
+                                               : bound ? bound->mesh()
+                                                       : nullptr;
   std::shared_ptr<const PhMesh3d> mesh;
   std::vector<size_t> joints; // by their nodes
   if (skinned && rest && rest->isSkinned()) {
-    const PhRef<PhSkin3dResource> skin = skinned->skin();
+    const PhRef<PhSkin3dResource> skin = skinned->usedSkin();
     const PhRef<PhNode3d> skeleton = skinned->skeleton();
     if (!skin || !skeleton)
       return nullptr;

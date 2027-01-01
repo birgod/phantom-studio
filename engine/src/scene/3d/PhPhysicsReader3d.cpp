@@ -8,13 +8,13 @@
 #include "resource/3d/PhCollisionShapeResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPhysicsMaterialResource.hpp"
+#include "scene/3d/PhManyBodies3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhParticleSurroundings3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhWaterFloat3d.hpp"
 #include "scene/3d/components/physics/PhActuatorComponent3d.hpp"
 #include "scene/3d/components/physics/PhColliderComponent3d.hpp"
-#include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
 #include "scene/3d/components/physics/PhDeformableComponent3d.hpp"
 #include "scene/3d/components/physics/PhJointComponent3d.hpp"
 #include "scene/3d/components/physics/PhJointCouplingComponent3d.hpp"
@@ -76,7 +76,7 @@ bool isPhysical(const PhComponent &component) {
   return isAnyOf<PhColliderComponent3d, PhRigidBodyComponent3d,
                  PhJointComponent3d, PhActuatorComponent3d, PhTendonComponent3d,
                  PhJointCouplingComponent3d, PhSimulatedShape3d,
-                 PhTactileSensorComponent3d, PhCopyBodiesComponent3d,
+                 PhTactileSensorComponent3d, PhManyBodies3d,
                  PhPhysicsWorldComponent3d>(component);
 }
 
@@ -282,6 +282,8 @@ PhPhysicsJointDesc describe(const PhJointComponent3d &joint,
   desc.axis = joint.axis();
   desc.lowerLimit = joint.lowerLimit();
   desc.upperLimit = joint.upperLimit();
+  desc.swingLimit = joint.swingLimit();
+  desc.twistLimit = joint.twistLimit();
   desc.motorEnabled = joint.isMotorEnabled();
   desc.motorTarget = joint.motorTarget();
   desc.motorStrength = joint.motorStrength();
@@ -531,7 +533,7 @@ void PhPhysicsReader3d::findUnder(PhNode3d &node, int body,
               .collider = static_cast<uint32_t>(_colliders.size())};
   const int above = body;
   PhRigidBodyComponent3d *own = nullptr;
-  PhCopyBodiesComponent3d *copies = nullptr;
+  PhManyBodies3d *copies = nullptr; // that stand for the node
   const PhPhysicsWorldComponent3d *ownWorld = nullptr;
   bool isAny = false;
   for (size_t i = 0; i < node.componentCount(); ++i) {
@@ -542,8 +544,8 @@ void PhPhysicsReader3d::findUnder(PhNode3d &node, int body,
     if (auto *rigid = dynamic_cast<PhRigidBodyComponent3d *>(one)) {
       if (!own)
         own = rigid;
-    } else if (auto *many = dynamic_cast<PhCopyBodiesComponent3d *>(one)) {
-      if (!copies && many->isEnabled())
+    } else if (auto *many = dynamic_cast<PhManyBodies3d *>(one)) {
+      if (!copies && many->standsForNode() && takesPart(*one))
         copies = many;
     } else if (const auto *other =
                    dynamic_cast<PhPhysicsWorldComponent3d *>(one)) {
@@ -561,11 +563,10 @@ void PhPhysicsReader3d::findUnder(PhNode3d &node, int body,
   // What another world owns, its own snapshot picks up. Descendants may still
   // belong here, so the walk continues with the same inherited body.
   if (isAny && world == _world) {
-    if (copies && copies->hasFlag(PhComponentFlag::EditorOnly))
-      copies = nullptr;
     const bool hasBody = own && takesPart(*own);
     // Beside Copy Bodies, what the body and the colliders say goes for each of
     // the copies, and the node itself is no body.
+    const size_t copiesAt = _copies.size();
     if (copies) {
       _copies.push_back({copies, hasBody ? own : nullptr, &node, {}});
     } else if (hasBody) {
@@ -579,9 +580,13 @@ void PhPhysicsReader3d::findUnder(PhNode3d &node, int body,
       PhComponent *one = node.nodeComponentAt(i);
       if (!takesPart(*one))
         continue;
-      if (auto *collider = dynamic_cast<PhColliderComponent3d *>(one)) {
+      if (auto *many = dynamic_cast<PhManyBodies3d *>(one)) {
+        if (!many->standsForNode())
+          _copies.push_back(
+              {many, body >= 0 ? _bodies[body].body : nullptr, &node, {}});
+      } else if (auto *collider = dynamic_cast<PhColliderComponent3d *>(one)) {
         if (copies)
-          _copies.back().colliders.push_back(collider);
+          _copies[copiesAt].colliders.push_back(collider);
         else
           _colliders.push_back({collider, &node, body});
       } else if (auto *joint = dynamic_cast<PhJointComponent3d *>(one)) {
@@ -977,6 +982,7 @@ void PhPhysicsReader3d::tellOthers(Told &told) {
     joints.push_back(describe(*at.joint, *at.body));
     told.add(joints.back().settings);
   }
+  std::ranges::move(_copyJoints, std::back_inserter(joints));
   told(_snapshot->joints, joints);
 
   std::vector<PhPhysicsActuatorDesc> actuators;
@@ -1079,6 +1085,7 @@ void PhPhysicsReader3d::describeSoft(const std::vector<char> &isDue) {
 
 void PhPhysicsReader3d::tellCopies() {
   _snapshot->kicks.clear();
+  _copyJoints.clear();
   if (_copies.empty())
     return;
   std::unordered_set<std::string> shapes;
@@ -1096,9 +1103,9 @@ void PhPhysicsReader3d::tellCopies() {
       body.worldTransform = frameOf(*at.node, at.node->worldMatrix());
     }
     body.nodeId = at.node->id();
-    std::vector<PhCopyBodiesComponent3d::Part> parts;
+    std::vector<PhManyBodies3d::Part> parts;
     for (const PhColliderComponent3d *collider : at.colliders) {
-      PhCopyBodiesComponent3d::Part part;
+      PhManyBodies3d::Part part;
       tellCollider(*at.node, *collider, part.collider, any);
       part.collider.localTransform = collider->localTransform();
       if (const auto material = collider->material(); material.get()) {
@@ -1113,10 +1120,15 @@ void PhPhysicsReader3d::tellCopies() {
       }
     }
     auto told = at.copies->describe(body, std::move(parts));
-    if (at.body && at.body->forceMask())
-      _moved.push_back({_snapshot->bodies.size(), told.bodies.size(),
-                        at.body->forceMask(), at.node, at.copies});
+    const bool standsForNode = at.copies->standsForNode();
+    if (const uint32_t forces = !standsForNode ? at.copies->ownForces()
+                                : at.body      ? at.body->forceMask()
+                                               : 0)
+      _moved.push_back({_snapshot->bodies.size(), told.bodies.size(), forces,
+                        at.node, standsForNode ? at.copies : nullptr});
     std::ranges::move(told.bodies, std::back_inserter(_snapshot->bodies));
+    std::ranges::move(told.materials, std::back_inserter(_snapshot->materials));
+    std::ranges::move(told.joints, std::back_inserter(_copyJoints));
     std::ranges::move(told.kicks, std::back_inserter(_snapshot->kicks));
     std::ranges::move(told.colliders, std::back_inserter(_snapshot->colliders));
     for (PhCollisionShapeDesc &shape : told.shapes)
@@ -1213,7 +1225,8 @@ void PhPhysicsReader3d::tellForces(const PhScene3d &scene) {
            .velocity = body.linearVelocity});
       body.pull = pullOf(pull);
       if (pull.ends && some.copies)
-        _reachedCopies.emplace_back(some.copies, body.bodyId);
+        _reachedCopies.emplace_back(dynamic_cast<PhComponent *>(some.copies),
+                                    body.bodyId);
       else if (pull.ends)
         _reached.emplace_back(some.node);
     }
@@ -1247,6 +1260,6 @@ void PhPhysicsReader3d::endReached() {
     if (PhNode3d *one = node.get())
       one->setActive(false);
   for (const auto &[copies, body] : std::exchange(_reachedCopies, {}))
-    if (PhCopyBodiesComponent3d *many = copies.get())
+    if (auto *many = dynamic_cast<PhManyBodies3d *>(copies.get()))
       many->end(body);
 }

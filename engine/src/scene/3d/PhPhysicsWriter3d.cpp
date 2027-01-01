@@ -2,9 +2,9 @@
 
 #include "core/PhObjectChanges.hpp"
 #include "core/PhObjectRegistry.hpp"
+#include "scene/3d/PhManyBodies3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
-#include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
 #include "scene/3d/components/physics/PhJointComponent3d.hpp"
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
 #include "scene/3d/components/physics/PhSimulatedShape3d.hpp"
@@ -187,7 +187,7 @@ void PhPhysicsWriter3d::find(PhScene3d &scene,
     _bodies.reserve(result.bodies.size());
     for (const PhPhysicsBodyWriteBack &body : result.bodies) {
       Name &name = _names.emplace_back(Name{body.bodyId, body.nodeId});
-      if (!PhCopyBodiesComponent3d::ownerOf(body.bodyId).empty())
+      if (!PhManyBodies3d::ownerOf(body.bodyId).empty())
         continue;
       name.body = static_cast<uint32_t>(_bodies.size());
       const auto known = before.find(body.nodeId);
@@ -305,7 +305,7 @@ void breakThings(PhScene3d &scene, const PhPhysicsWriteBack &result) {
       joint->bear(load.force, load.torque);
   if (result.hits.empty())
     return;
-  using Copies = PhCopyBodiesComponent3d;
+  using Copies = PhManyBodies3d;
   const auto copiesOf = [&](std::string_view bodyId) {
     const std::string_view owner = Copies::ownerOf(bodyId);
     return owner.empty() ? nullptr
@@ -346,7 +346,7 @@ void PhPhysicsWriter3d::apply(PhScene3d &scene,
   for (size_t i = 0; i < _names.size(); ++i) {
     const PhPhysicsBodyWriteBack &body = result.bodies[i];
     if (_names[i].body == kNone) {
-      copies[PhCopyBodiesComponent3d::ownerOf(body.bodyId)].push_back(&body);
+      copies[PhManyBodies3d::ownerOf(body.bodyId)].push_back(&body);
       continue;
     }
     Body &held = _bodies[_names[i].body];
@@ -362,8 +362,8 @@ void PhPhysicsWriter3d::apply(PhScene3d &scene,
       _due[held.place] |= ToApply;
   }
   for (const auto &[owner, bodies] : copies)
-    if (auto *component = dynamic_cast<PhCopyBodiesComponent3d *>(
-            scene.findObjectById(owner)))
+    if (auto *component =
+            dynamic_cast<PhManyBodies3d *>(scene.findObjectById(owner)))
       component->apply(bodies);
   eachBody(ToApply, [&](Body &body, bool isDue, bool hasMoved) {
     if (isDue)
@@ -404,7 +404,7 @@ void PhPhysicsWriter3d::take(const PhPhysicsWriteBack &result, double simTime,
     if (_names[i].body != kNone || !body.hasTransform || !body.transformIsWorld)
       continue;
     _isUnderWay = true;
-    if (const auto owner = PhCopyBodiesComponent3d::ownerOf(body.bodyId);
+    if (const auto owner = PhManyBodies3d::ownerOf(body.bodyId);
         owner != copiesOf) {
       copiesOf = owner;
       _copies[std::string(owner)].take(simTime, now, frequency);
@@ -449,8 +449,8 @@ void PhPhysicsWriter3d::present(PhScene3d &scene, uint64_t now,
     return put(scene, body, body.prev.towards(body.curr, share));
   });
   std::erase_if(_copies, [&](auto &entry) {
-    auto *copies = dynamic_cast<PhCopyBodiesComponent3d *>(
-        scene.findObjectById(entry.first));
+    auto *copies =
+        dynamic_cast<PhManyBodies3d *>(scene.findObjectById(entry.first));
     if (copies)
       copies->present(static_cast<float>(entry.second.advance(now, frequency)));
     return !copies;

@@ -8,7 +8,9 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
+class PhMesh3d;
 class PhMesh3dResource;
 class PhNode3d;
 class PhSkin3dResource;
@@ -55,6 +57,32 @@ public:
   // The node the skin's joint paths are under: the model's root.
   PhRef<PhNode3d> skeleton() const;
   void setSkeleton(PhRef<PhNode3d> skeleton);
+
+  // Binds the mesh, as it lies now, to the bones under the skeleton as they are
+  // now, in place of the skin: how much each vertex follows each of them comes
+  // from where they are in it (phBoneWeights), worked out on a thread of its
+  // own. Of the bones of a model that has a skin, those that the skin follows;
+  // else every node with nothing on it, but for those at the skeleton's origin
+  // that only hold the others. False where there is none, which status() tells.
+  bool bind();
+  // Empty when it can.
+  std::string whyNotBind() const;
+  // Back to the skin.
+  void unbind();
+  bool isBound() const;
+  // What bind() found, which is what is saved: the bones by their paths under
+  // the skeleton, and the 16 numbers of each one's inverse bind matrix.
+  const std::vector<std::string> &boundJoints() const;
+  void setBoundJoints(const std::vector<std::string> &paths);
+  const std::vector<float> &boundAt() const;
+  void setBoundAt(const std::vector<float> &matrices);
+
+  // What bends the mesh: the skin, or what bind() made.
+  PhRef<PhSkin3dResource> usedSkin() const;
+  // The mesh before it is bent, with its influences: of the skin's are those of
+  // the mesh. Null while they are still worked out.
+  std::shared_ptr<const PhMesh3d> restMesh() const;
+
   PhSkinMethod method() const;
   void setMethod(PhSkinMethod method);
   // Bend on the GPU (a compute shader) where there is one.

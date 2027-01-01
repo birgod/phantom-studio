@@ -37,6 +37,7 @@
 #include <Jolt/Physics/Constraints/PointConstraint.h>
 #include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
+#include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
@@ -267,7 +268,12 @@ uint64_t topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
            << ':' << joint.anchor.transpose() << ':' << joint.axis.transpose()
            << ':' << joint.lowerLimit << ':' << joint.upperLimit << ':'
-           << joint.stiffness << ':' << joint.damping << ';';
+           << joint.stiffness << ':' << joint.damping << ':' << joint.swingLimit
+           << ':' << joint.twistLimit << ':'
+           << (joint.zero ? joint.zero->toEigen().coeffs()
+                          : Eigen::Vector4f(Eigen::Vector4f::Zero()))
+                  .transpose()
+           << ';';
   for (const auto &tendon : snapshot.tendons) {
     stream << 't' << tendon.tendonId << ':' << tendon.minLength << ':'
            << tendon.maxLength;
@@ -3964,6 +3970,14 @@ struct PhJoltWorld::Impl {
                   .GetTotalLambdaPosition()
                   .Length();
       break;
+    case JPH::EConstraintSubType::SwingTwist: {
+      const auto &ball =
+          static_cast<const JPH::SwingTwistConstraint &>(constraint);
+      force = ball.GetTotalLambdaPosition().Length();
+      torque = length(ball.GetTotalLambdaTwist(), ball.GetTotalLambdaSwingY(),
+                      ball.GetTotalLambdaSwingZ());
+      break;
+    }
     case JPH::EConstraintSubType::Hinge: {
       const auto &hinge = static_cast<const JPH::HingeConstraint &>(constraint);
       force = hinge.GetTotalLambdaPosition().Length();
@@ -4071,6 +4085,12 @@ struct PhJoltWorld::Impl {
       const JPH::Vec3 axis = (child.GetRotation() * toJolt(joint.axis))
                                  .NormalizedOr(JPH::Vec3::sAxisY());
       const bool limited = joint.lowerLimit != joint.upperLimit;
+      // From how the child stands now to how it would at 0.
+      const JPH::Quat toZero =
+          joint.zero ? (parent.GetRotation() * toJolt(*joint.zero) *
+                        child.GetRotation().Conjugated())
+                           .Normalized()
+                     : JPH::Quat::sIdentity();
 
       JPH::Ref<JPH::Constraint> constraint;
       if (compound) {
@@ -4163,16 +4183,24 @@ struct PhJoltWorld::Impl {
       case PhPhysicsJointType::Hinge: {
         JPH::HingeConstraintSettings settings;
         settings.mPoint1 = settings.mPoint2 = anchor;
-        settings.mHingeAxis1 = settings.mHingeAxis2 = axis;
-        settings.mNormalAxis1 = settings.mNormalAxis2 =
-            axis.GetNormalizedPerpendicular();
+        settings.mHingeAxis2 = axis;
+        settings.mNormalAxis2 = axis.GetNormalizedPerpendicular();
+        settings.mHingeAxis1 = toZero * settings.mHingeAxis2;
+        settings.mNormalAxis1 = toZero * settings.mNormalAxis2;
         if (limited) {
           settings.mLimitsMin = joint.lowerLimit;
           settings.mLimitsMax = joint.upperLimit;
         }
         applyDrive(settings.mMotorSettings, settings.mLimitsSpringSettings,
                    joint);
+        // Its motor is the drag, until an actuator takes it.
+        const bool drags = joint.damping > 0.0f && !joint.motorEnabled;
+        if (drags)
+          drag(settings.mMotorSettings, joint.damping);
         constraint = settings.Create(parent, child);
+        if (drags)
+          static_cast<JPH::HingeConstraint *>(constraint.GetPtr())
+              ->SetMotorState(JPH::EMotorState::PositionAndVelocity);
         break;
       }
       case PhPhysicsJointType::Slider: {
@@ -4192,7 +4220,12 @@ struct PhJoltWorld::Impl {
       }
       case PhPhysicsJointType::Ball: {
         // A point constraint leaves rotation free, which is what a ball joint
-        // is. Jolt's cone constraint would add a swing limit we are not given.
+        // is that neither stops nor drags.
+        if (joint.swingLimit > 0.0f || joint.twistLimit > 0.0f ||
+            joint.damping > 0.0f) {
+          constraint = socket(parent, child, anchor, axis, toZero, joint);
+          break;
+        }
         JPH::PointConstraintSettings settings;
         settings.mPoint1 = settings.mPoint2 = anchor;
         constraint = settings.Create(parent, child);
@@ -4934,6 +4967,42 @@ struct PhJoltWorld::Impl {
 
   // Damping and stiffness describe the degree of freedom itself; Jolt carries
   // them as spring settings on the limits plus a motor for driven joints.
+  static JPH::Ref<JPH::Constraint> socket(JPH::Body &parent, JPH::Body &child,
+                                          JPH::RVec3Arg anchor,
+                                          JPH::Vec3Arg axis,
+                                          JPH::QuatArg toZero,
+                                          const PhPhysicsJointDesc &joint) {
+    JPH::SwingTwistConstraintSettings settings;
+    settings.mPosition1 = settings.mPosition2 = anchor;
+    settings.mTwistAxis2 = axis;
+    settings.mPlaneAxis2 = axis.GetNormalizedPerpendicular();
+    settings.mTwistAxis1 = toZero * settings.mTwistAxis2;
+    settings.mPlaneAxis1 = toZero * settings.mPlaneAxis2;
+    const auto limit = [](float angle) {
+      return angle > 0.0f ? std::min(angle, JPH::JPH_PI) : JPH::JPH_PI;
+    };
+    settings.mNormalHalfConeAngle = settings.mPlaneHalfConeAngle =
+        limit(joint.swingLimit);
+    settings.mTwistMaxAngle = limit(joint.twistLimit);
+    settings.mTwistMinAngle = -settings.mTwistMaxAngle;
+    drag(settings.mSwingMotorSettings, joint.damping);
+    drag(settings.mTwistMotorSettings, joint.damping);
+    auto *made = static_cast<JPH::SwingTwistConstraint *>(
+        settings.Create(parent, child));
+    if (joint.damping > 0.0f) {
+      made->SetSwingMotorState(JPH::EMotorState::PositionAndVelocity);
+      made->SetTwistMotorState(JPH::EMotorState::PositionAndVelocity);
+    }
+    return made;
+  }
+  // A motor that goes nowhere and resists by how fast it is turned. ⚠️ Only as
+  // PositionAndVelocity: for Position, Jolt asks for a stiffness.
+  static void drag(JPH::MotorSettings &motor, float damping) {
+    motor.mSpringSettings.mMode = JPH::ESpringMode::StiffnessAndDamping;
+    motor.mSpringSettings.mStiffness = 0.0f;
+    motor.mSpringSettings.mDamping = damping;
+  }
+
   static void applyDrive(JPH::MotorSettings &motor, JPH::SpringSettings &spring,
                          const PhPhysicsJointDesc &joint) {
     if (joint.stiffness > 0.0f || joint.damping > 0.0f) {

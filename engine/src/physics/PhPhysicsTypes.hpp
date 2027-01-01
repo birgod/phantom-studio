@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -337,6 +338,13 @@ struct PH_API PhPhysicsJointDesc {
   PhVector3f axis{0.0f, 1.0f, 0.0f};
   float lowerLimit = 0.0f;
   float upperLimit = 0.0f;
+  // Of a Ball: how far its axis swings from where it is at 0, and how far it
+  // turns about it, either way, in radians; 0 for any.
+  float swingLimit = 0.0f;
+  float twistLimit = 0.0f;
+  // How the body is turned seen from the connected one where a Hinge or a Ball
+  // stands at 0; without, as the two stand when the joint is made.
+  std::optional<PhQuaternionf> zero;
   bool motorEnabled = false;
   float motorTarget = 0.0f;
   float motorStrength = 0.0f;

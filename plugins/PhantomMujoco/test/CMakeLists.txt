@@ -14,6 +14,8 @@ add_executable(PhantomMujocoTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoModelTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoSoftBodyTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoBreakTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoJointTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoRagdollTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoFloatTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoWorldTest.cpp
     ${PH_MUJOCO_PLUGIN_SOURCES}

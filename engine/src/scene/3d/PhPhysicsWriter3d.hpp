@@ -86,7 +86,7 @@ private:
   struct Name {
     std::string bodyId;
     std::string nodeId;
-    // kNone when it is of a Copy Bodies, whose node stays where it is.
+    // kNone when it is of a PhManyBodies3d, whose node stays where it is.
     uint32_t body = kNone;
   };
   struct Body {
@@ -156,6 +156,6 @@ private:
   uint64_t _renames = 0;      // PhObjectRegistry::renames
   bool _isUnderWay = false;
   Way _way;
-  // Those of a Copy Bodies go together, by its id.
+  // Those of a PhManyBodies3d go together, by its id.
   std::unordered_map<std::string, Way> _copies;
 };

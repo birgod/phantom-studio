@@ -470,6 +470,8 @@ type Command.ApplyTrackingDelayCommand : Command
   constructor(procedure: Object, target: Object)
 type Command.BakeScanToUvCommand : Command
   constructor(procedure: Object, target: Object)
+type Command.BindSkinCommand : Command
+  constructor(component: Object)
 type Command.Command [abstract]
 type Command.CommandServer : Subsystem
   method canRedo() -> bool
@@ -557,6 +559,8 @@ type Command.SetScanCameraCommand : Command
   constructor(procedure: Object, target: Object)
 type Command.TurnIntoForEachCommand : Command
   constructor(group: GraphNode)
+type Command.UnbindSkinCommand : Command
+  constructor(component: Object)
 type Command.UngroupNodesCommand : Command
   constructor(graph: Graph, containerId: string, targetId: string)
 type Command.UnpackGraphCommand : Command
@@ -6978,6 +6982,8 @@ type Scene3d.JointComponent3d : Component3d
   property springReference: float
   property springYield: float
   property stiffness: float
+  property swingLimit: float
+  property twistLimit: float
   property upperLimit: float
 type Scene3d.JointCouplingComponent3d : Component3d
   constructor()
@@ -7555,6 +7561,25 @@ type Scene3d.ProjectorComponent3d : LightSource3d
   property texture: Ref<TextureResource>
   property withoutLens: bool [readonly] [transient]
   property zoom: float
+type Scene3d.RagdollComponent3d : Component3d
+  constructor()
+  method fall() -> void
+  method standUp() -> void
+  property bodyCount: int [readonly] [transient]
+  property falls: bool
+  property fallsWhenHit: float
+  property forceMask: unsigned int
+  property friction: float
+  property hitsItself: bool
+  property isDown: bool [readonly] [transient]
+  property layer: unsigned int
+  property mask: unsigned int
+  property mass: float
+  property pushes: bool
+  property standUpSeconds: float
+  property standsUpWhereItLies: bool
+  property status: Diagnostic [readonly] [transient]
+  property stiffness: float
 type Scene3d.ReflectionProbeComponent3d : Component3d
   constructor()
   method capture() -> void
@@ -7726,7 +7751,12 @@ type Scene3d.SimulationCacheComponent3d : Component3d
   property status: Diagnostic [readonly] [transient]
 type Scene3d.SkinComponent3d : Component3d
   constructor()
+  method bind() -> bool
+  method unbind() -> void
+  property boundAt: List<float>
+  property boundJoints: List<string>
   property gpu: bool
+  property isBound: bool [readonly] [transient]
   property method: SkinMethod
   property skeleton: Ref<Node3d>
   property skin: Ref<Skin3dResource>
@@ -7789,6 +7819,22 @@ type Scene3d.SvgComponent3d : MeshModifierComponent3d
   property depth: float [m]
   property picture: Ref<SvgResource>
   property size: float [m]
+type Scene3d.SwingComponent3d : Component3d
+  constructor()
+  method reset() -> void
+  method sway(seconds: double) -> void [internal]
+  property boneCount: int [readonly] [transient]
+  property bones: string
+  property collisionMask: unsigned int
+  property damping: float
+  property forceMask: unsigned int
+  property gravity: float
+  property keepsOffBody: bool
+  property lag: float
+  property mostAngle: float [degrees]
+  property radius: float
+  property status: Diagnostic [readonly] [transient]
+  property stiffness: float
 type Scene3d.TableMeshComponent3d : MeshModifierComponent3d
   constructor()
   property across: int

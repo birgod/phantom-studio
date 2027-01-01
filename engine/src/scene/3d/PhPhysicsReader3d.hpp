@@ -20,9 +20,10 @@
 class PhActuatorComponent3d;
 class PhColliderComponent3d;
 class PhCollisionShapeResource;
-class PhCopyBodiesComponent3d;
+class PhComponent;
 class PhJointComponent3d;
 class PhJointCouplingComponent3d;
+class PhManyBodies3d;
 class PhNode3d;
 class PhPhysicsMaterialResource;
 class PhPhysicsWorldComponent3d;
@@ -128,7 +129,7 @@ private:
     }
   };
   struct CopiesAt {
-    PhCopyBodiesComponent3d *copies = nullptr;
+    PhManyBodies3d *copies = nullptr;
     PhRigidBodyComponent3d *body = nullptr; // null when it takes no part
     PhNode3d *node = nullptr;
     std::vector<PhColliderComponent3d *> colliders;
@@ -198,6 +199,7 @@ private:
   std::vector<Role> _roles;
   Due _dueBodies, _dueColliders, _dueShapes, _dueMaterials;
   std::vector<CopiesAt> _copies;
+  std::vector<PhPhysicsJointDesc> _copyJoints; // those among them
   std::vector<SensorAt> _sensors;
   std::vector<JointAt> _joints;
   std::vector<std::pair<PhActuatorComponent3d *, PhNode3d *>> _actuators;
@@ -214,7 +216,7 @@ private:
     size_t count = 0;
     uint32_t mask = 0;
     PhNode3d *node = nullptr;
-    PhCopyBodiesComponent3d *copies = nullptr; // null: they are the node's
+    PhManyBodies3d *copies = nullptr; // null: they go as the node does
   };
   std::vector<Moved> _moved;
   size_t _movedBodies = 0; // of those, before the copies
@@ -229,7 +231,6 @@ private:
   std::unordered_map<uint64_t, PhMatrix4f> _forces;
   double _seconds = 0.0;
   std::vector<PhRef<PhNode3d>> _reached;
-  std::vector<std::pair<PhRef<PhCopyBodiesComponent3d>, std::string>>
-      _reachedCopies;
+  std::vector<std::pair<PhRef<PhComponent>, std::string>> _reachedCopies;
   bool _isAfloat = false; // in water, the last time
 };

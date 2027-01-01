@@ -17,9 +17,11 @@
 #include <iomanip>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <type_traits>
 #include <unordered_map>
@@ -612,6 +614,11 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, joint.frictionLoss);
     appendTopologyValue(out, joint.springReference);
     appendTopologyValue(out, joint.springYield);
+    appendTopologyValue(out, joint.swingLimit);
+    appendTopologyValue(out, joint.twistLimit);
+    appendTopologyValue(out, joint.zero.has_value());
+    if (joint.zero)
+      appendTopologyRotation(out, *joint.zero);
     appendTopologyValue(out, joint.broken);
   }
   appendTopologyValue(out, snapshot.materials.size());
@@ -2269,7 +2276,11 @@ struct PhMujocoWorld::Impl {
                                 ? toMujoco(j->axis)
                                 : toMujocoAxial(j->axis))
                     << "\"";
-              if (j->lowerLimit != 0.0f || j->upperLimit != 0.0f)
+              // It has one limit for a ball, whichever way that turns.
+              if (j->type == PhPhysicsJointType::Ball && j->swingLimit > 0.0f)
+                xml << " range=\"0 " << std::setprecision(9) << j->swingLimit
+                    << "\" limited=\"true\"";
+              else if (j->lowerLimit != 0.0f || j->upperLimit != 0.0f)
                 xml << " range=\"" << std::setprecision(9) << j->lowerLimit
                     << ' ' << j->upperLimit << "\" limited=\"true\"";
               // Emitted only when set, so an unauthored joint keeps MuJoCo's
@@ -2956,6 +2967,47 @@ struct PhMujocoWorld::Impl {
     }
   }
 
+  // Where a body that stands at `local` in the frame of the one it hangs off
+  // would be if its joint stood at 0.
+  static PhTransformf atZero(const PhTransformf &local,
+                             const PhPhysicsJointDesc &joint) {
+    PhTransformf place(local);
+    place.setRotation(*joint.zero);
+    place.setPosition(PhVector3f(local.position() +
+                                 local.rotation() * joint.anchor -
+                                 *joint.zero * joint.anchor));
+    return place;
+  }
+  // And how far it is from there.
+  bool turnFromZero(const PhPhysicsSceneSnapshot &snapshot,
+                    const PhPhysicsJointDesc &joint, mjtNum *position) const {
+    const auto find = [&](const std::string &id) {
+      const auto found =
+          std::ranges::find(snapshot.bodies, id, &PhPhysicsBodyDesc::bodyId);
+      return found == snapshot.bodies.end() ? nullptr : &*found;
+    };
+    const PhPhysicsBodyDesc *body = find(joint.bodyId);
+    const PhPhysicsBodyDesc *parent = find(joint.connectedBodyId);
+    if (!body || !parent)
+      return false;
+    Eigen::Quaternionf turned =
+        joint.zero->toEigen().conjugate() *
+        parent->worldTransform.rotation().toEigen().conjugate() *
+        body->worldTransform.rotation().toEigen();
+    if (turned.w() < 0.0f)
+      turned.coeffs() *= -1.0f;
+    if (joint.type == PhPhysicsJointType::Ball) {
+      const PhQuaternionf native = toMujoco(PhQuaternionf(turned));
+      const float all[4] = {native.w(), native.x(), native.y(), native.z()};
+      std::ranges::copy(all, position);
+    } else {
+      position[0] =
+          2.0f * std::atan2(turned.vec().dot(joint.axis.toEigen().normalized()),
+                            turned.w());
+    }
+    return true;
+  }
+
   static bool canBreak(const PhPhysicsJointDesc &joint) {
     return !joint.broken &&
            (joint.breakForce > 0.0f || joint.breakTorque > 0.0f);
@@ -3059,6 +3111,35 @@ struct PhMujocoWorld::Impl {
     }
   }
 
+  // Bodies that hang off others, made to turn as they are to in the world, as
+  // far as their joints let them. By body; the speeds are MuJoCo's.
+  void spinJoints(const std::map<int, PhVector3f> &speeds) {
+    for (const auto &[body, speed] : speeds) {
+      if (model->body_jntnum[body] != 1)
+        continue;
+      const int joint = model->body_jntadr[body];
+      const int type = model->jnt_type[joint];
+      if (type != mjJNT_BALL && type != mjJNT_HINGE)
+        continue;
+      const int parent = model->body_parentid[body];
+      PhVector3f below(0.0f, 0.0f, 0.0f);
+      if (const auto told = speeds.find(parent); told != speeds.end()) {
+        below = told->second;
+      } else if (parent > 0) {
+        mjtNum velocity[6];
+        mj_objectVelocity(model, data, mjOBJ_BODY, parent, velocity, 0);
+        below = toMujocoVector3(velocity);
+      }
+      const PhVector3f turns = speed - below;
+      const mjtNum world[3] = {turns.x(), turns.y(), turns.z()};
+      mjtNum *own = data->qvel + model->jnt_dofadr[joint];
+      if (type == mjJNT_HINGE)
+        *own = mju_dot3(world, data->xaxis + 3 * joint);
+      else
+        mju_mulMatTVec3(own, data->xmat + 9 * body, world);
+    }
+  }
+
   void kick(const PhPhysicsSceneSnapshot &snapshot) {
     if (!model || !data)
       return;
@@ -3068,6 +3149,12 @@ struct PhMujocoWorld::Impl {
         setFreeJointVelocity(model, data, body->second.qposAdr,
                              body->second.qvelAdr, body->second.bodyIndex,
                              kick.linearVelocity, kick.angularVelocity);
+    std::map<int, PhVector3f> speeds;
+    for (const PhPhysicsKick &kick : snapshot.kicks)
+      if (const auto body = bodiesById.find(kick.bodyId);
+          body != bodiesById.end())
+        speeds[body->second.bodyIndex] = toMujocoAxial(kick.angularVelocity);
+    spinJoints(speeds);
   }
 
   // `goesOn`: the simulation does, from where it is, in the new model.
@@ -3230,13 +3317,19 @@ struct PhMujocoWorld::Impl {
     bool posed = false;
     for (const auto &joint : snapshot.joints) {
       auto jn = jointNamesById.find(joint.jointId);
-      if (jn == jointNamesById.end() || joint.initialPosition == 0.0f)
+      const bool isTurned =
+          joint.zero && (joint.type == PhPhysicsJointType::Hinge ||
+                         joint.type == PhPhysicsJointType::Ball);
+      if (jn == jointNamesById.end() ||
+          (joint.initialPosition == 0.0f && !isTurned))
         continue;
       const int id = mj_name2id(model, mjOBJ_JOINT, jn->second.c_str());
       if (id < 0)
         continue;
       const int qpos = model->jnt_qposadr[id];
-      if (qpos >= 0 && qpos < model->nq) {
+      if (isTurned) {
+        posed |= turnFromZero(authored, joint, data->qpos + qpos);
+      } else if (qpos >= 0 && qpos < model->nq) {
         data->qpos[qpos] = joint.initialPosition;
         posed = true;
       }
@@ -3266,17 +3359,38 @@ struct PhMujocoWorld::Impl {
       }
     }
     takeOverEqualities();
+    startSpinning(snapshot);
     before = {};
     applyControls(snapshot);
     takePulls(snapshot);
     mj_forward(model, data);
   }
 
+  // Those whose joints are new start as fast as the scene says.
+  void startSpinning(const PhPhysicsSceneSnapshot &snapshot) {
+    std::map<int, PhVector3f> speeds;
+    for (const PhPhysicsBodyDesc &body : snapshot.bodies)
+      if (const auto record = bodiesById.find(body.bodyId);
+          record != bodiesById.end() &&
+          body.motion == PhPhysicsBodyMotion::Dynamic &&
+          !goingOn.contains(body.bodyId))
+        speeds[record->second.bodyIndex] = toMujocoAxial(body.angularVelocity);
+    if (std::ranges::all_of(speeds, [](const auto &each) {
+          return each.second.squaredNorm() == 0.0f;
+        }))
+      return;
+    mj_kinematics(model, data);
+    mj_comPos(model, data);
+    mj_comVel(model, data);
+    spinJoints(speeds);
+  }
+
   // Where a body is in the model as it is compiled.
   struct Rest {
     std::string parent;
     std::vector<std::string> joints;
-    PhTransformf local; // as seen from `parent`, or in the world
+    std::optional<PhQuaternionf> zero; // of its joint, when it is one
+    PhTransformf local;                // as seen from `parent`, or in the world
   };
 
   // Whether a deformable goes on from where it is.
@@ -3297,6 +3411,7 @@ struct PhMujocoWorld::Impl {
       bodyById[body.bodyId] = &body;
       rests[body.bodyId].local = body.worldTransform;
     }
+    std::unordered_map<std::string, const PhPhysicsJointDesc *> first;
     // As buildXml() hangs them one off the other.
     for (const auto &joint : snapshot.joints) {
       const auto body = bodyById.find(joint.bodyId);
@@ -3308,6 +3423,8 @@ struct PhMujocoWorld::Impl {
         continue;
       rest.parent = joint.connectedBodyId;
       rest.joints.push_back(joint.jointId);
+      rest.zero = rest.joints.size() == 1 ? joint.zero : std::nullopt;
+      first[joint.bodyId] = rest.zero ? &joint : nullptr;
     }
     // So are bodies with vertices on them, which are as far from the others as
     // they were, and those a spool winds up. What is pinned only now is where
@@ -3341,10 +3458,10 @@ struct PhMujocoWorld::Impl {
       PhTransformf &place = places[body.bodyId] = body.worldTransform;
       Rest &rest = rests[body.bodyId];
       const auto was = restById.find(body.bodyId);
-      const bool isSame = before.bodies.contains(body.bodyId) &&
-                          was != restById.end() &&
-                          was->second.parent == rest.parent &&
-                          was->second.joints == rest.joints;
+      const bool isSame =
+          before.bodies.contains(body.bodyId) && was != restById.end() &&
+          was->second.parent == rest.parent &&
+          was->second.joints == rest.joints && was->second.zero == rest.zero;
       const auto parent =
           rest.joints.empty() ? bodyById.end() : bodyById.find(rest.parent);
       if (isSame && !rest.joints.empty())
@@ -3354,7 +3471,10 @@ struct PhMujocoWorld::Impl {
         const PhTransformf &told = parent->second->worldTransform;
         rest.local =
             isSame ? was->second.local : within(told, body.worldTransform);
-        if (isSame || !(above == told))
+        const PhPhysicsJointDesc *joint = first[body.bodyId];
+        if (!isSame && joint)
+          rest.local = atZero(rest.local, *joint);
+        if (isSame || joint || !(above == told))
           place = outOf(above, rest.local);
       } else if (isSame && (!rest.joints.empty() ||
                             (held.contains(body.bodyId) &&

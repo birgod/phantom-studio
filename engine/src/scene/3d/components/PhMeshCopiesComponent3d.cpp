@@ -168,10 +168,13 @@ uint64_t restOf(const PhNode3d &node, bool isStill) {
   if (const auto *mesh = node.getComponent<PhMeshComponent3d>()) {
     const auto bound = mesh->mesh();
     const auto *skin = node.getEnabledComponent<PhSkinComponent3d>();
-    const auto joints = skin ? skin->skin() : nullptr;
+    const auto joints = skin ? skin->usedSkin() : nullptr;
     PhHash::combine(rest, reinterpret_cast<uintptr_t>(bound.get()));
     PhHash::combine(rest, bound ? bound->version() : 0);
     PhHash::combine(rest, reinterpret_cast<uintptr_t>(joints.get()));
+    if (skin && skin->isBound())
+      PhHash::combine(rest,
+                      reinterpret_cast<uintptr_t>(skin->restMesh().get()));
     if (!skin)
       if (const auto *drawn = mesh->drawnMesh())
         PhHash::combine(rest, drawn->vertexCount());

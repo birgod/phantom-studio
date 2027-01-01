@@ -6,12 +6,12 @@
 #include "render/PhMeshCopySettings.hpp"
 #include "scene/3d/PhCachedSimulation3d.hpp"
 #include "scene/3d/PhComponent3d.hpp"
+#include "scene/3d/PhManyBodies3d.hpp"
 
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 // What each copy collides with when no Collider says.
@@ -46,6 +46,7 @@ enum class PhCopyBodyHold {
 // The bodies are no nodes: they are described to the scene's physics world, and
 // come back from it, under ids of this component's own.
 class PH_API PhCopyBodiesComponent3d : public PhComponent3d,
+                                       public PhManyBodies3d,
                                        public PhCachedSimulation3d {
 private:
   struct Impl;
@@ -54,33 +55,6 @@ private:
 public:
   // Those after stand where they stand. Physics takes a time for each.
   static constexpr int MostBodies = 5000;
-
-  // A Collider beside this one, as the scene tells of it.
-  struct Part {
-    PhPhysicsColliderDesc collider;
-    PhCollisionShapeDesc shape;
-    // Made here, of the copies that are this one of the shapes copied.
-    uint32_t copied = 0;
-  };
-  struct Told {
-    std::vector<PhPhysicsBodyDesc> bodies;
-    std::vector<PhPhysicsColliderDesc> colliders;
-    std::vector<PhCollisionShapeDesc> shapes; // no two of one id
-    std::vector<PhPhysicsKick> kicks;
-  };
-  // A body as a step began.
-  struct Motion {
-    bool isFree = false; // physics moves it
-    PhVector3f linear{0.0f, 0.0f, 0.0f};
-    PhVector3f angular{0.0f, 0.0f, 0.0f};
-  };
-  // What one of these bodies was struck with, and how that was before.
-  struct Strike {
-    const PhPhysicsHit *hit = nullptr;
-    Motion other;
-  };
-  using Results =
-      std::unordered_map<std::string_view, const PhPhysicsBodyWriteBack *>;
 
   PhCopyBodiesComponent3d();
   ~PhCopyBodiesComponent3d() override;
@@ -112,22 +86,14 @@ public:
   int lumpCount() const;
   PhDiagnostic status() const;
 
-  // ── For the scene ──────────────────────────────────────────────────────
-  // The id of the component a body belongs to; empty for one that is a node's.
-  static std::string_view ownerOf(std::string_view bodyId);
-  // The bodies as they are now, each like `body`, with `parts` for a shape.
-  Told describe(const PhPhysicsBodyDesc &body, std::vector<Part> parts) const;
-  // One of its bodies as it is now.
-  Motion motionOf(std::string_view bodyId) const;
-  // Before apply(), of the same step.
-  void strike(std::span<const Strike> strikes, const Results &results);
-  // Where a step of physics left them.
-  void apply(std::span<const PhPhysicsBodyWriteBack *const> bodies);
-  // One is no more, and is not shown, until all start anew or it is hidden and
-  // shown again.
-  void end(std::string_view bodyId);
-  // Shows them so much of the way from the step before to the last one.
-  void present(float share);
+  // ── PhManyBodies3d ───────────────────────────────────────────────────────
+  Told describe(const PhPhysicsBodyDesc &body,
+                std::vector<Part> parts) const override;
+  Motion motionOf(std::string_view bodyId) const override;
+  void strike(std::span<const Strike> strikes, const Results &results) override;
+  void apply(std::span<const PhPhysicsBodyWriteBack *const> bodies) override;
+  void end(std::string_view bodyId) override;
+  void present(float share) override;
 
   // How the copies are to be drawn, in the world; null for where they stand.
   // Another list whenever they moved.
