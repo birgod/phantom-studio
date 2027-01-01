@@ -1487,7 +1487,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       PhResource::rebuildCount() + PhFontSystem::revision();
   const bool resourcesRebuilt =
       std::exchange(_impl->rebuildsSeen, rebuilds) != rebuilds;
-  const bool sceneMaybeDirty =
+  bool sceneMaybeDirty =
       continuousRendering || tasksRan || eventsRan || resourcesRebuilt;
   if (!driven)
     _impl->show.look(*_impl->scene);
@@ -1591,9 +1591,10 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     PhStepProfile::enter(PhStepPart::Gpu);
     std::lock_guard gpuLock(gpuRenderMutex());
     PhStepProfile::enter(PhStepPart::Content);
-    _impl->scene->advanceContent(
-        _impl->player->contentTime(PhShowClock::contentSeconds(showNs),
-                                   frameTime, _impl->scene->sceneState()));
+    if (_impl->scene->advanceContent(
+            _impl->player->contentTime(PhShowClock::contentSeconds(showNs),
+                                       frameTime, _impl->scene->sceneState())))
+      sceneMaybeDirty = true;
   }
   // Where a pointer on what this step draws goes: as it now stands.
   _impl->scene->publishPointerRoutes();

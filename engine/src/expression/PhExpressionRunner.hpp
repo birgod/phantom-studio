@@ -46,11 +46,16 @@ public:
   // Works them out as they are at the start, and changes no property but those
   // linked to another: what the editor shows while nothing plays.
   void preview(const Objects &objects);
+  // Works them out as they are at the start, and puts them in the properties
+  // although nothing plays: for objects that are made from something else and
+  // saved nowhere. One that is none of them any longer has what was set by hand
+  // back. Whether any property is another now.
+  bool show(const Objects &objects);
   // Brings together what is linked, and nothing else: between steps, after an
   // edit. With `ifOthersChanged` only when a scene that one of the links leads
   // to has published something since. Whether any property was set.
   bool settle(const Objects &objects, bool ifOthersChanged = false);
-  // Playing stops: what was set by hand is back.
+  // Playing stops, or what is shown is not to be: what was set by hand is back.
   void stop();
 
   // What linked properties of other scenes are to be set to.

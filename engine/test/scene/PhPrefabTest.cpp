@@ -6,6 +6,7 @@
 #include "command/PhCommandServer.hpp"
 #include "command/component/PhDetachPrefabCommand.hpp"
 #include "command/component/PhRemoveComponentCommand.hpp"
+#include "expression/PhObjectExpressions.hpp"
 #include "graph/PhGraphValue.hpp"
 #include "os/PhFilePath.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -468,6 +469,63 @@ TEST_F(PhPrefabTest, WhatPlayingDidToItIsGoneOnceTheSceneStops) {
   ASSERT_TRUE(waitFor([&] { return textOf(one) == "Name"; }));
   EXPECT_EQ(contentOf(one)->position(), PhVector2f(0.0f, 0.0f));
   EXPECT_EQ(one->childCount(), 1u);
+}
+
+// Nobody can set by hand what a prefab made, so there is nothing to keep apart
+// from what the expressions come to.
+TEST_F(PhPrefabTest, WhatItsExpressionsComeToShowsInAStoppedScene) {
+  auto plate = std::make_unique<PhLayer>("Plate");
+  plate->setSize({200.0f, 50.0f});
+  PhLayer *line = plate->createChild("Title");
+  auto title = std::make_shared<PhTextLayerComponent>();
+  title->setText("Name");
+  title->setFontSize(30);
+  line->addComponent(title);
+  PhLayer *bar = plate->createChild("Bar");
+  bar->setSize({5.0f, 8.0f});
+  PhObjectExpressions::set(*bar, "size.x",
+                           "@[" + title->id() + "].fontSize * 4");
+  PhPrefabDefinition made;
+  made.path = PhFilePath::shorten(pathOf("Fit.prefab"));
+  made.root =
+      PhSceneNodeArchive::saveNode(*plate, PhSceneNodeArchive::resolver());
+  made.controls = {"big = @[" + title->id() + "].fontSize"};
+  ASSERT_TRUE(prefabs().write(made));
+
+  PhLayer *own = scene->rootLayer()->createChild("Own");
+  own->setSize({10.0f, 10.0f});
+  PhObjectExpressions::set(*own, "size.x", "70");
+  PhLayer *one = drop("Fit.prefab");
+  ASSERT_TRUE(useOf(one));
+  const auto wide = [&] {
+    PhLayer *content = contentOf(one);
+    return content && content->childCount() == 2
+               ? content->getChild(1)->size().x()
+               : -1.0f;
+  };
+  EXPECT_TRUE(waitFor([&] { return wide() == 120.0f; }));
+  useOf(one)->setValues(valuesOf({{"big", PhVariant(50)}}));
+  EXPECT_TRUE(waitFor([&] { return wide() == 200.0f; }));
+  // What is set by hand stays as it is until the scene plays.
+  EXPECT_EQ(own->size().x(), 10.0f);
+  ASSERT_TRUE(scenes->startScene(scene->id()));
+  EXPECT_TRUE(waitFor([&] { return own->size().x() == 70.0f; }));
+  ASSERT_TRUE(scenes->stopScene(scene->id()));
+  EXPECT_TRUE(
+      waitFor([&] { return own->size().x() == 10.0f && wide() == 200.0f; }));
+
+  // One that is edited is as it was made, and is written so.
+  useOf(one)->setEditing(true);
+  EXPECT_TRUE(waitFor([&] { return wide() == 5.0f; }));
+  for (int i = 0; i < 20; ++i) {
+    PhEngine::instance().update();
+    std::this_thread::sleep_for(3ms);
+  }
+  EXPECT_EQ(wide(), 5.0f);
+  ASSERT_TRUE(useOf(one)->savePrefab());
+  EXPECT_EQ(prefabs().find(made.path)->root.toJson().find("200.0, 8.0"),
+            std::string::npos);
+  EXPECT_TRUE(waitFor([&] { return wide() == 200.0f; }));
 }
 
 TEST_F(PhPrefabTest, APrefabMayHaveOthersInItButNotItself) {

@@ -4,6 +4,7 @@
 #include "core/PhObjectRegistry.hpp"
 #include "core/PhStepProfile.hpp"
 #include "expression/PhExpressionRunner.hpp"
+#include "expression/PhObjectExpressions.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/control/PhSnapshotsResource.hpp"
@@ -17,6 +18,18 @@
 #include "scene/PhTreeChanges.hpp"
 #include "scene/PhTreePasses.hpp"
 #include "settings/PhSettingsServer.hpp"
+
+namespace {
+// Whether it was made for a use of a prefab, and is saved nowhere: one that is
+// being edited is as it was set by hand.
+bool isMadeByPrefab(PhObject &object) {
+  const auto *node = dynamic_cast<const PhSceneNode *>(&object);
+  if (const auto *component = dynamic_cast<const PhComponent *>(&object))
+    node = component->ownerNode();
+  return node && node->hasFlag(PhNodeFlag::OfPrefab) &&
+         node->hasFlag(PhNodeFlag::NotSerializable);
+}
+} // namespace
 
 struct PhScene::Impl {
   SceneType sceneType;
@@ -35,6 +48,8 @@ struct PhScene::Impl {
   PhTreeChanges stateChanges;
   PhTreePasses treePasses;
   PhExpressionRunner expressions;
+  // Of what is made by prefabs, while nothing plays.
+  PhExpressionRunner shownExpressions;
   PhAnimationPreview animationPreview;
 };
 
@@ -102,6 +117,7 @@ void PhScene::start() {
   PhVariablesResource::sceneStarted();
   PhTableResource::sceneStarted();
   PhSnapshotsResource::sceneStarted();
+  _impl->shownExpressions.stop();
   _impl->expressions.start([this] { return expressionObjects(); });
   onSceneStart();
 }
@@ -139,7 +155,27 @@ void PhScene::step(double deltaTime) {
 }
 
 void PhScene::previewExpressions() {
-  _impl->expressions.preview([this] { return expressionObjects(); });
+  // Those of a prefab are there to be seen (showExpressions).
+  _impl->expressions.preview([this] {
+    std::vector<PhObject *> objects = expressionObjects();
+    std::erase_if(objects, [](PhObject *object) {
+      return object && isMadeByPrefab(*object);
+    });
+    return objects;
+  });
+}
+
+bool PhScene::showExpressions() {
+  if (_impl->sceneState != SceneState::Stopped)
+    return false;
+  return _impl->shownExpressions.show([this] {
+    std::vector<PhObject *> objects = expressionObjects();
+    std::erase_if(objects, [](PhObject *object) {
+      return !object || PhObjectExpressions::of(*object).empty() ||
+             !isMadeByPrefab(*object);
+    });
+    return objects;
+  });
 }
 
 bool PhScene::settleLinks(bool ifOthersChanged) {
@@ -155,9 +191,14 @@ std::vector<PhObject *> PhScene::expressionObjects() const {
   return collectObjects();
 }
 
-void PhScene::advanceContent(double seconds) {
+bool PhScene::advanceContent(double seconds) {
   _impl->contentTime = seconds;
   updateContent();
+  // What goes by the size of a text, and a text that is moved by a number.
+  if (!showExpressions())
+    return false;
+  updateContent();
+  return true;
 }
 
 double PhScene::contentTime() const { return _impl->contentTime; }

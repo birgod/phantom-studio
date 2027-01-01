@@ -113,12 +113,17 @@ public:
   // types walk their own objects. See PhNode::updateContent.
   virtual void updateContent() {}
   // The same, at `seconds` on the clock all scenes share. Every step of a
-  // runtime does it, whether the scene plays or not.
-  void advanceContent(double seconds);
+  // runtime does it, whether the scene plays or not. Whether that made anything
+  // look another way that nobody edited (showExpressions).
+  bool advanceContent(double seconds);
   // Works out the expressions on its objects (PhObjectExpressions) without
   // changing anything but what is linked, for the editor to show while the
   // scene is stopped.
   virtual void previewExpressions();
+  // Has what prefabs make in a stopped scene be as its expressions have it at
+  // the start: nobody sets it by hand there, and it is not saved. Whether
+  // anything is another now.
+  bool showExpressions();
   // Brings linked properties together after an edit, or, with
   // `ifOthersChanged`, after another scene said something new. Whether any was
   // set (PhExpressionRunner::settle).

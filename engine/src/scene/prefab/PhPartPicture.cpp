@@ -117,7 +117,7 @@ const PhImage *drawFrames(PhSceneComposite &scene, const PhLayer &canvas,
   // What the first frames hand to the GPU is seen in those after them.
   for (int frame = 0; frame < kFrames; ++frame) {
     scene.beginRenderEpoch();
-    scene.updateContent();
+    scene.advanceContent(0.0);
     if (!renderer.render(scene))
       return nullptr;
   }
@@ -150,6 +150,8 @@ std::shared_ptr<PhImage> phDrawPrefab(const std::string &path, int size) {
     return nullptr;
 
   const Shown shown(*made);
+  // As one that is used, with what its expressions come to.
+  PhPrefabUse::mark(*made, true);
 
   PhSceneComposite scene;
   scene.load();
@@ -167,7 +169,7 @@ std::shared_ptr<PhImage> phDrawPrefab(const std::string &path, int size) {
     // A text is as large as what it says, once that is laid out.
     {
       std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
-      scene.updateContent();
+      scene.advanceContent(0.0);
     }
     std::vector<PhLayer *> drawn;
     phCollectDrawLayers(canvas, drawn);

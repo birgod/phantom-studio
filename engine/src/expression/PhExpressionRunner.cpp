@@ -167,6 +167,10 @@ struct PhExpressionRunner::Impl {
   bool playing = false;
   std::vector<PhLease<PhControlDeviceResource>> running;
 
+  // Whether a property came to another value, of those that are shown.
+  bool isShowing = false;
+  bool hasChanged = false;
+
   // Only while a preview runs: what the properties would have.
   std::map<PropertyKey, Value> would;
   // Of the other scenes, only while a step runs.
@@ -835,7 +839,15 @@ struct PhExpressionRunner::Impl {
         continue;
       }
       if (value && applying) {
+        const auto before =
+            isShowing
+                ? PhObjectExpressions::read(*object, binding.target.property)
+                : std::nullopt;
         error = PhObjectExpressions::write(*object, binding.target, *value);
+        if (before && !hasChanged)
+          if (const auto now =
+                  PhObjectExpressions::read(*object, binding.target.property))
+            hasChanged = !same(*before, *now);
       } else if (value) {
         error = foresee(*object, binding.target, *value);
       }
@@ -957,6 +969,28 @@ void PhExpressionRunner::preview(const Objects &objects) {
   for (PhObject *object : _impl->found)
     PhObjectExpressions::letGo(*object);
   _impl->run(false);
+}
+
+bool PhExpressionRunner::show(const Objects &objects) {
+  _impl->time = 0.0;
+  _impl->deltaTime = 0.0;
+  _impl->frame = 0;
+  std::vector<PhRef<PhObject>> before;
+  before.reserve(_impl->bindings.size());
+  for (const Binding &binding : _impl->bindings)
+    before.push_back(binding.object);
+  const bool any = _impl->refresh(objects);
+  _impl->hasChanged = false;
+  for (const PhRef<PhObject> &each : before)
+    if (PhObject *object = each.get();
+        object && std::ranges::find(_impl->found, object) == _impl->found.end())
+      PhObjectExpressions::letGo(*object);
+  if (!any)
+    return false;
+  _impl->isShowing = true;
+  _impl->run(true);
+  _impl->isShowing = false;
+  return _impl->hasChanged;
 }
 
 bool PhExpressionRunner::settle(const Objects &objects, bool ifOthersChanged) {
