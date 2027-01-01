@@ -1,6 +1,7 @@
 #pragma once
 
 #include "codec/3d/Ph3dCodec.hpp"
+#include "core/PhReadAhead.hpp"
 #include "core/PhUvPlacement.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
@@ -53,6 +54,9 @@ public:
   bool isBroken(size_t index) const;
   std::string error() const;
   void release();
+
+  // What they share, for as long as anything plays.
+  static std::shared_ptr<PhReadAhead::Pool> sharedPool();
 
 private:
   struct Impl;

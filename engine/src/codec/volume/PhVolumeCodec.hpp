@@ -64,6 +64,29 @@ struct PhVolumeCells {
   Channel<PhVector3f> color;
 };
 
+// Which surface in a file is wanted, and how finely.
+struct PhVolumeSurfaceRequest {
+  std::string channel;
+  // How far outside of it, in metres, of a Shape; below 0 inside. As far as the
+  // file tells how far it is, which is a few cells. Of a Number, how much there
+  // is where the surface goes.
+  float level = 0.0f;
+  // Along the longest side, at most: a finer file is made coarser.
+  uint32_t maxCells = 512;
+  // Fewer triangles where it is nearly flat: 0 for none of that, up to 1.
+  float simplify = 0.0f;
+  std::string color; // a channel; empty for none
+
+  bool operator==(const PhVolumeSurfaceRequest &) const = default;
+};
+
+struct PhVolumeSurface {
+  std::vector<PhVector3f> positions;
+  std::vector<PhVector3f> normals;
+  std::vector<PhVector3f> colors;  // linear light; empty for none
+  std::vector<uint32_t> triangles; // counter-clockwise from outside
+};
+
 // Files of volumes: OpenVDB's, by a plugin. Any thread, several at once.
 class PH_API PhVolumeCodecInterface {
 public:
@@ -79,4 +102,12 @@ public:
   // below 0, or no number, is 0; a Shape is 1 in its depth.
   virtual bool read(const std::string &path, const PhVolumeRequest &request,
                     PhVolumeCells &out, std::string &error) const = 0;
+  // Nothing is no error: a file may have a frame without any.
+  virtual bool surface(const std::string &path,
+                       const PhVolumeSurfaceRequest &request,
+                       PhVolumeSurface &out, std::string &error) const {
+    (void)path, (void)request, (void)out;
+    error = "No surface is made of such a file.";
+    return false;
+  }
 };

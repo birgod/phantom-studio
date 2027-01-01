@@ -22,6 +22,7 @@
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhSceneContainer3dResource.hpp"
+#include "resource/3d/PhVolumeResource.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/graph/PhGeometryGraphResource.hpp"
 #include "resource/graph/PhShaderFunctionResource.hpp"
@@ -521,6 +522,11 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
         shown.clear();
       shown.push_back("SolidComponent3d");
     }
+    // And of a volume that is a shape its surface.
+    if (const auto volume =
+            std::dynamic_pointer_cast<PhVolumeResource>(resource);
+        volume && volume->isShape())
+      shown = {"VolumeMeshComponent3d"};
     if (std::ranges::all_of(shown, [&](const std::string &component) {
           return node->createComponentWithProperties(
               component, {{std::string(words[1]), PhVariant(resource)}});

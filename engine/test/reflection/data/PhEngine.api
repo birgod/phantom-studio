@@ -8051,6 +8051,29 @@ type Scene3d.VolumeFieldComponent3d : DrawnVolume3d
   property turbulenceSize: float [m]
   property turbulenceSpeed: float
   property weight: float
+type Scene3d.VolumeMeshComponent3d : MeshModifierComponent3d
+  constructor()
+  method colorOptions() -> string [reads]
+  method pause() -> void
+  method play() -> void
+  method seek(seconds: double) -> void
+  method shapeOptions() -> string [reads]
+  method stop() -> void
+  property color: string
+  property duration: double [s] [readonly] [transient]
+  property isOfShape: bool [readonly] [transient]
+  property isOfSmoke: bool [readonly] [transient]
+  property loop: bool
+  property maxCells: int
+  property offset: float [m]
+  property playOnStart: bool
+  property playbackRate: double
+  property playing: bool [transient]
+  property position: double [s] [readonly] [transient]
+  property shape: string
+  property simplify: float
+  property threshold: float
+  property volume: Ref<VolumeResource>
 type Scene3d.VolumeRendererComponent3d : DrawnVolume3d
   constructor()
   method colorOptions() -> string [reads]

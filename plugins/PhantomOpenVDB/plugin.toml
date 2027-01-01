@@ -5,7 +5,7 @@ version = "0.1.0"
 module = "OpenVDB"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"
-description = "Reads smoke, fire and clouds from .vdb files, as Houdini, Blender and EmberGen write them, and writes the smoke of a scene to them."
+description = "Reads smoke, fire, clouds and shapes from .vdb files, as Houdini, Blender and EmberGen write them, and writes the smoke of a scene to them."
 category = "Data"
 
 [build]

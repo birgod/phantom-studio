@@ -16,21 +16,6 @@ namespace {
 constexpr size_t kRoom = size_t(1) << 30;
 constexpr unsigned kMostReaders = 4;
 
-// One for all that play, for as long as anything does.
-std::shared_ptr<PhReadAhead::Pool> sharedPool() {
-  static std::mutex mutex;
-  static std::weak_ptr<PhReadAhead::Pool> shared;
-  const std::lock_guard lock(mutex);
-  auto pool = shared.lock();
-  if (!pool) {
-    pool = std::make_shared<PhReadAhead::Pool>(
-        kRoom,
-        std::clamp(std::thread::hardware_concurrency() / 3, 1u, kMostReaders));
-    shared = pool;
-  }
-  return pool;
-}
-
 PhReadAhead::Read read(const PhMeshMotion &source, size_t index) {
   PhReadAhead::Read read;
   const auto *codec = Ph3dCodecForExtension(
@@ -60,6 +45,20 @@ PhReadAhead::Read read(const PhMeshMotion &source, size_t index) {
 }
 
 } // namespace
+
+std::shared_ptr<PhReadAhead::Pool> PhMeshReel::sharedPool() {
+  static std::mutex mutex;
+  static std::weak_ptr<PhReadAhead::Pool> shared;
+  const std::lock_guard lock(mutex);
+  auto pool = shared.lock();
+  if (!pool) {
+    pool = std::make_shared<PhReadAhead::Pool>(
+        kRoom,
+        std::clamp(std::thread::hardware_concurrency() / 3, 1u, kMostReaders));
+    shared = pool;
+  }
+  return pool;
+}
 
 struct PhMeshReel::Impl {
   Source source;

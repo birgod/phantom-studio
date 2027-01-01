@@ -16,9 +16,10 @@ enum class PhVolumeUpAxis {
   Z,
 };
 
-// Smoke, a fire or a cloud worked out elsewhere (Houdini, Blender, EmberGen),
-// from a .vdb or from numbered ones, a frame each (PhFileSequence). What is in
-// them is read by whoever shows it, as it is needed; here is what there is.
+// Smoke, a fire, a cloud or a shape worked out elsewhere (Houdini, Blender,
+// EmberGen), from a .vdb or from numbered ones, a frame each (PhFileSequence).
+// What is in them is read by whoever shows it, as it is needed; here is what
+// there is.
 class PH_API PhVolumeResource : public PhResource {
 public:
   PhVolumeResource();
@@ -50,6 +51,9 @@ public:
 
   int frameCount() const { return static_cast<int>(film()->files.size()); }
   double duration() const; // seconds
+  // It has shapes alone, and no smoke: a liquid, a rock. Its surface is what
+  // there is to see (PhVolumeMeshComponent3d).
+  bool isShape() const;
   // The names of the channels, and what each is.
   std::string channels() const;
   // Why it did not read, when it did not.

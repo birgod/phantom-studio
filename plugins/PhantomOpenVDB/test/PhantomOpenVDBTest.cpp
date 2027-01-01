@@ -10,8 +10,10 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -383,6 +385,139 @@ TEST_F(PhantomOpenVDB, IsFoundByItsExtension) {
   EXPECT_NE(PhVolumeCodecFor("cloud.VDB"), nullptr);
   EXPECT_EQ(PhVolumeCodecFor("cloud.vtk"), nullptr);
   EXPECT_EQ(PhCodecPatterns("VolumeCodecInterface"), "*.vdb");
+}
+
+// ── Surfaces ─────────────────────────────────────────────────────────────────
+
+struct Ball {
+  float radius = 2.0f;
+  PhVector3f middle{0.0f, 0.0f, 0.0f};
+};
+// That each point is on it, the faces are turned outwards, and it has no holes.
+void expectBall(const PhVolumeSurface &surface, const Ball &ball, float off) {
+  ASSERT_FALSE(surface.triangles.empty());
+  ASSERT_EQ(surface.normals.size(), surface.positions.size());
+  const Eigen::Vector3f middle = ball.middle.toEigen();
+  for (size_t i = 0; i < surface.positions.size(); ++i) {
+    const Eigen::Vector3f out = surface.positions[i].toEigen() - middle;
+    EXPECT_NEAR(out.norm(), ball.radius, off);
+    EXPECT_GT(surface.normals[i].toEigen().dot(out.normalized()), 0.97f);
+  }
+  double volume = 0.0;
+  std::map<std::pair<uint32_t, uint32_t>, int> edges;
+  for (size_t i = 0; i < surface.triangles.size(); i += 3) {
+    std::array<Eigen::Vector3f, 3> at;
+    for (size_t k = 0; k < 3; ++k) {
+      const uint32_t a = surface.triangles[i + k];
+      const uint32_t b = surface.triangles[i + (k + 1) % 3];
+      at[k] = surface.positions[a].toEigen() - middle;
+      ++edges[{a, b}];
+      --edges[{b, a}];
+    }
+    volume += at[0].dot(at[1].cross(at[2])) / 6.0;
+  }
+  for (const auto &[edge, sides] : edges)
+    ASSERT_EQ(sides, 0);
+  const double r = ball.radius;
+  EXPECT_NEAR(volume, 4.0 / 3.0 * 3.14159265 * r * r * r,
+              4.0 * 3.15 * r * r * off);
+}
+
+TEST_F(PhantomOpenVDB, AShapeHasItsSurface) {
+  auto ball = openvdb::tools::createLevelSetSphere<openvdb::FloatGrid>(
+      2.0f, {1.0f, 3.0f, -2.0f}, 0.1f);
+  ball->setName("surface");
+  const std::string path = write("ball.vdb", {ball});
+  PhVolumeSurfaceRequest request;
+  request.channel = "surface";
+  PhVolumeSurface surface;
+  std::string error;
+  Ball is{2.0f, {1.0f, 3.0f, -2.0f}};
+  ASSERT_TRUE(codec.surface(path, request, surface, error)) << error;
+  expectBall(surface, is, 0.02f);
+  EXPECT_TRUE(surface.colors.empty());
+  const size_t fine = surface.triangles.size();
+
+  request.level = 0.15f;
+  ASSERT_TRUE(codec.surface(path, request, surface, error)) << error;
+  is.radius = 2.15f;
+  expectBall(surface, is, 0.02f);
+  // No further than the file knows: three cells.
+  request.level = -5.0f;
+  ASSERT_TRUE(codec.surface(path, request, surface, error)) << error;
+  is.radius = 1.72f;
+  expectBall(surface, is, 0.06f);
+
+  request.level = 0.0f;
+  request.maxCells = 12;
+  ASSERT_TRUE(codec.surface(path, request, surface, error)) << error;
+  is.radius = 2.0f;
+  expectBall(surface, is, 0.12f);
+  EXPECT_LT(surface.triangles.size() * 6, fine);
+
+  request.maxCells = 512;
+  request.simplify = 0.3f;
+  ASSERT_TRUE(codec.surface(path, request, surface, error)) << error;
+  EXPECT_LT(surface.triangles.size(), fine);
+  EXPECT_GT(surface.triangles.size(), 100u);
+
+  request.channel = "other";
+  ASSERT_TRUE(codec.surface(path, request, surface, error)) << error;
+  EXPECT_TRUE(surface.triangles.empty());
+  EXPECT_FALSE(
+      codec.surface((folder / "no.vdb").string(), request, surface, error));
+  EXPECT_FALSE(error.empty());
+}
+
+TEST_F(PhantomOpenVDB, AMirroredShapeIsNotInsideOut) {
+  auto ball = openvdb::tools::createLevelSetSphere<openvdb::FloatGrid>(
+      2.0f, {0.0f, 0.0f, 0.0f}, 0.1f);
+  ball->setName("surface");
+  auto mirrored = ball->transform().copy();
+  mirrored->postScale(openvdb::Vec3d(-1.0, 1.0, 1.0));
+  ball->setTransform(mirrored);
+  PhVolumeSurfaceRequest request;
+  request.channel = "surface";
+  PhVolumeSurface surface;
+  std::string error;
+  ASSERT_TRUE(codec.surface(write("ball.vdb", {ball}), request, surface, error))
+      << error;
+  expectBall(surface, {}, 0.02f);
+}
+
+TEST_F(PhantomOpenVDB, SmokeHasASurfaceWhereItIsThickEnough) {
+  // 2 in the middle, 0 at 3 m.
+  auto smoke =
+      filled("density", 0.1, {-32, -32, -32}, {32, 32, 32}, [](Coord at) {
+        const double far = at.asVec3d().length() * 0.1;
+        return float(std::max(0.0, 2.0 - far * 2.0 / 3.0));
+      });
+  auto color = grid<openvdb::Vec3SGrid>("Cd", 0.1);
+  color->denseFill(openvdb::CoordBBox({-32, -32, -32}, {-1, 32, 32}),
+                   {1.0f, 0.25f, 0.0f}, true);
+  const std::string path = write("smoke.vdb", {smoke, color});
+  PhVolumeSurfaceRequest request;
+  request.channel = "density";
+  request.color = "Cd";
+  request.level = 1.0f; // 1.5 m
+  PhVolumeSurface surface;
+  std::string error;
+  for (const uint32_t cells : {512u, 30u}) {
+    request.maxCells = cells;
+    ASSERT_TRUE(codec.surface(path, request, surface, error)) << error;
+    expectBall(surface, {1.5f, {}}, cells == 30u ? 0.05f : 0.02f);
+    ASSERT_EQ(surface.colors.size(), surface.positions.size());
+    for (size_t i = 0; i < surface.positions.size(); ++i) {
+      const float x = surface.positions[i].x();
+      if (std::abs(x + 0.05f) < 0.15f)
+        continue;
+      // What has no colour is white.
+      EXPECT_NEAR(surface.colors[i].y(), x < 0.0f ? 0.25f : 1.0f, 1e-4f);
+    }
+  }
+  request.level = 3.0f;
+  ASSERT_TRUE(codec.surface(path, request, surface, error)) << error;
+  EXPECT_TRUE(surface.triangles.empty());
 }
 
 } // namespace

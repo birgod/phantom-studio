@@ -1,14 +1,13 @@
 #include "scene/3d/components/PhVolumeRendererComponent3d.hpp"
 
 #include "core/PhShowClock.hpp"
-#include "core/PhString.hpp"
-#include "core/PhTransport.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhSmokeRecord.hpp"
 #include "render/PhVolumeReel.hpp"
 #include "resource/3d/PhVolumeResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhVolumeLookProperties3d.hpp"
+#include "scene/3d/PhVolumePlayer3d.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
 
@@ -24,7 +23,8 @@
 
 namespace {
 
-using Channel = PhVolumeContents::Channel;
+using Channels = PhVolumeChannels3d;
+using Channel = Channels::Channel;
 using Kind = Channel::Kind;
 constexpr uint32_t kBlock = PhVolumeCells::BlockSide;
 
@@ -33,25 +33,6 @@ constexpr std::initializer_list<std::string_view> kDensityNames = {
     "density", "smoke", "soot", "fog", "cloud"};
 constexpr std::initializer_list<std::string_view> kHeatNames = {
     "flame", "flames", "fire", "heat", "temperature", "temp", "burn"};
-constexpr std::initializer_list<std::string_view> kColorNames = {
-    "cd", "color", "colour", "albedo", "rgb"};
-
-const Channel *named(const std::vector<Channel> &channels,
-                     std::string_view name) {
-  const auto it = std::ranges::find(channels, name, &Channel::name);
-  return it != channels.end() ? &*it : nullptr;
-}
-
-const Channel *called(const std::vector<Channel> &channels,
-                      std::initializer_list<std::string_view> names,
-                      bool isColor) {
-  for (const std::string_view name : names)
-    for (const Channel &channel : channels)
-      if ((channel.kind == Kind::Color) == isColor &&
-          PhString::toLower(channel.name) == name)
-        return &channel;
-  return nullptr;
-}
 
 // Which channels are shown as what. Null for none.
 struct Chosen {
@@ -61,14 +42,13 @@ struct Chosen {
 Chosen choose(const std::vector<Channel> &channels, const std::string &density,
               const std::string &heat, const std::string &color) {
   Chosen chosen;
-  chosen.heat = heat.empty() ? called(channels, kHeatNames, false)
-                             : named(channels, heat);
-  chosen.color = color.empty() ? called(channels, kColorNames, true)
-                               : named(channels, color);
+  chosen.heat = heat.empty() ? Channels::called(channels, kHeatNames, false)
+                             : Channels::named(channels, heat);
+  chosen.color = Channels::color(channels, color);
   if (!density.empty()) {
-    chosen.density = named(channels, density);
+    chosen.density = Channels::named(channels, density);
   } else {
-    chosen.density = called(channels, kDensityNames, false);
+    chosen.density = Channels::called(channels, kDensityNames, false);
     // Else the first that is none of the others.
     for (const Channel &channel : channels)
       if (!chosen.density && channel.kind != Kind::Color &&
@@ -78,19 +58,10 @@ Chosen choose(const std::vector<Channel> &channels, const std::string &density,
   return chosen;
 }
 
-std::string optionsOf(const std::vector<Channel> &channels, bool isColor) {
-  std::string options = "\tAuto";
-  for (const Channel &channel : channels)
-    if ((channel.kind == Kind::Color) == isColor)
-      options += "\n" + channel.name;
-  return options;
-}
-
 } // namespace
 
-struct PhVolumeRendererComponent3d::Impl : PhTransport {
+struct PhVolumeRendererComponent3d::Impl : PhVolumePlayer3d {
   PhVolumeRendererComponent3d &self;
-  PhRef<PhVolumeResource> source;
   std::string density, heat, color;
   float heatScale = 1.0f;
   int maxCells = static_cast<int>(PhVolumeSolver::MaxCells);
@@ -101,6 +72,7 @@ struct PhVolumeRendererComponent3d::Impl : PhTransport {
   // What `plan` was made of.
   std::shared_ptr<const PhVolumeResource::Film> film;
   bool isPlanned = false, plannedZUp = false;
+  bool isShape = false; // what is shown as fog
   PhVolumeReel reel;
   PhMatrix4f box = PhMatrix4f::Identity(); // its frame, in the node's
   PhVector3f size = PhVector3f::Zero();
@@ -112,45 +84,10 @@ struct PhVolumeRendererComponent3d::Impl : PhTransport {
   float warmest = 0.0f;        // of that one
   bool isBehind = false;
 
-  // ── Playing ───────────────────────────────────────────────────────────────
-  PhPlaybackState state = PhPlaybackState::Stopped;
-  double at = 0.0;
-  double speed = 1.0;
-  bool loops = true;
-  std::optional<double> lastMoment; // PhScene::contentTime
-
   explicit Impl(PhVolumeRendererComponent3d &owner) : self(owner) {}
 
   size_t count() const { return reel.plan().files.size(); }
-  double frameRate() const {
-    const auto *resource = source.get();
-    return resource ? resource->frameRate() : 24.0;
-  }
-  size_t frameNow() const {
-    const size_t frames = count();
-    if (frames == 0)
-      return 0;
-    // A moment that is a frame's own but for its rounding is that frame.
-    const double frame = std::floor(at * frameRate() + 1e-4);
-    return std::min(static_cast<size_t>(std::max(frame, 0.0)), frames - 1);
-  }
-
-  void advance(double seconds) {
-    const double length = duration();
-    if (state != PhPlaybackState::Playing || !(length > 0.0))
-      return;
-    at += seconds * speed;
-    if (at >= 0.0 && at < length)
-      return;
-    if (loops) {
-      at = std::fmod(at, length);
-      if (at < 0.0)
-        at += length;
-    } else {
-      at = at < 0.0 ? 0.0 : length;
-      state = PhPlaybackState::Ended;
-    }
-  }
+  size_t frameNow() const { return frameOf(count()); }
 
   void replan() {
     isPlanned = false;
@@ -227,6 +164,7 @@ struct PhVolumeRendererComponent3d::Impl : PhTransport {
     if (isThere(chosen.color))
       request.color = chosen.color->name;
     hasHeat = !request.heat.empty();
+    isShape = chosen.density && chosen.density->kind == Kind::Shape;
     next.files = film->files;
     next.up =
         isZUp ? PhVector3f(0.0f, 0.0f, 1.0f) : PhVector3f(0.0f, 1.0f, 0.0f);
@@ -249,9 +187,8 @@ struct PhVolumeRendererComponent3d::Impl : PhTransport {
       return;
     }
     const size_t index = frameNow();
-    const bool plays = state == PhPlaybackState::Playing;
     const auto ask = [&] {
-      return reel.frame(index, speed < 0.0, loops && plays);
+      return reel.frame(index, rate() < 0.0, loop() && isPlaying());
     };
     auto frame = ask();
     if (!frame && PhShowClock::isDriven() && !reel.isBroken(index)) {
@@ -297,7 +234,7 @@ struct PhVolumeRendererComponent3d::Impl : PhTransport {
       status.info("Reading the file");
       return;
     }
-    if (isBehind && state == PhPlaybackState::Playing) {
+    if (isBehind && isPlaying()) {
       status.warning("The files are read more slowly than they play: frames "
                      "are left out until they have been read once. A movie "
                      "render waits for each.");
@@ -316,47 +253,12 @@ struct PhVolumeRendererComponent3d::Impl : PhTransport {
       said += std::format(", of {:.3g} m in the file", fileCell);
     if (hasHeat)
       said += std::format(". Its warmth goes up to {:.3g}", warmest);
+    if (isShape)
+      said += ". It is a shape: a Volume Mesh shows its surface";
     if (frames > 1)
       said = std::format("Frame {} of {}: {}", index + 1, frames, said);
     status.ok(said);
   }
-
-  // ── PhTransport ───────────────────────────────────────────────────────────
-  void play() override {
-    if (state == PhPlaybackState::Ended)
-      at = speed < 0.0 ? duration() : 0.0;
-    state = PhPlaybackState::Playing;
-  }
-  void pause() override {
-    if (state == PhPlaybackState::Playing)
-      state = PhPlaybackState::Paused;
-  }
-  void stop() override {
-    state = PhPlaybackState::Stopped;
-    at = 0.0;
-  }
-  void seek(double seconds) override {
-    at = std::max(seconds, 0.0);
-    if (const double length = duration(); length > 0.0)
-      at = std::min(at, length);
-    if (state == PhPlaybackState::Stopped || state == PhPlaybackState::Ended)
-      state = PhPlaybackState::Paused;
-  }
-  PhPlaybackState playbackState() const override { return state; }
-  double position() const override { return at; }
-  double duration() const override {
-    const auto *resource = source.get();
-    return resource ? resource->duration() : 0.0;
-  }
-  void setLoop(bool loop) override { loops = loop; }
-  bool loop() const override { return loops; }
-  void setRate(double rate) override { speed = std::isfinite(rate) ? rate : 1; }
-  double rate() const override { return speed; }
-  // It makes no sound.
-  void setMute(bool) override {}
-  bool mute() const override { return false; }
-  void setVolume(float) override {}
-  float volume() const override { return 1.0f; }
 };
 
 PhVolumeRendererComponent3d::PhVolumeRendererComponent3d()
@@ -401,19 +303,13 @@ void PhVolumeRendererComponent3d::setColor(const std::string &name) {
 }
 
 std::string PhVolumeRendererComponent3d::densityOptions() const {
-  const auto *resource = _impl->source.get();
-  return optionsOf(resource ? resource->film()->contents.channels
-                            : std::vector<Channel>(),
-                   false);
+  return Channels::options(_impl->source.get(), false);
 }
 std::string PhVolumeRendererComponent3d::heatOptions() const {
   return densityOptions();
 }
 std::string PhVolumeRendererComponent3d::colorOptions() const {
-  const auto *resource = _impl->source.get();
-  return optionsOf(resource ? resource->film()->contents.channels
-                            : std::vector<Channel>(),
-                   true);
+  return Channels::options(_impl->source.get(), true);
 }
 
 float PhVolumeRendererComponent3d::heatScale() const {
@@ -433,17 +329,20 @@ void PhVolumeRendererComponent3d::setMaxCells(int cells) {
 }
 
 double PhVolumeRendererComponent3d::playbackRate() const {
-  return _impl->speed;
+  return _impl->rate();
 }
 void PhVolumeRendererComponent3d::setPlaybackRate(double rate) {
-  if (_impl->speed == rate)
+  if (_impl->rate() == rate)
     return;
   _impl->setRate(rate);
   notifyPropertyChanged("playbackRate");
 }
-bool PhVolumeRendererComponent3d::loop() const { return _impl->loops; }
+bool PhVolumeRendererComponent3d::loop() const { return _impl->loop(); }
 void PhVolumeRendererComponent3d::setLoop(bool loop) {
-  set(_impl->loops, loop, "loop");
+  if (_impl->loop() == loop)
+    return;
+  _impl->setLoop(loop);
+  notifyPropertyChanged("loop");
 }
 bool PhVolumeRendererComponent3d::playOnStart() const {
   return _impl->playOnStart;
@@ -457,7 +356,9 @@ bool PhVolumeRendererComponent3d::isPlaying() const {
 void PhVolumeRendererComponent3d::setPlaying(bool playing) {
   playing ? play() : pause();
 }
-double PhVolumeRendererComponent3d::position() const { return _impl->at; }
+double PhVolumeRendererComponent3d::position() const {
+  return _impl->position();
+}
 double PhVolumeRendererComponent3d::duration() const {
   return _impl->duration();
 }
@@ -503,7 +404,7 @@ void PhVolumeRendererComponent3d::onUpdate(double deltaTime) {
 // No time passes for it while it is not shown, and it holds on to nothing.
 void PhVolumeRendererComponent3d::onActiveInHierarchyChanged(bool active) {
   PhDrawnVolume3d::onActiveInHierarchyChanged(active);
-  _impl->lastMoment.reset();
+  _impl->standStill();
   if (active)
     return;
   _impl->reel.release();
@@ -520,15 +421,8 @@ bool PhVolumeRendererComponent3d::hasLiveContent() const {
 
 void PhVolumeRendererComponent3d::onUpdateContent() {
   PhDrawnVolume3d::onUpdateContent();
-  const PhScene *scene = node() ? node()->scene() : nullptr;
-  if (!scene)
-    return;
-  const double now = scene->contentTime();
-  // A scene that plays says itself how much time passed (onUpdate), and none
-  // does while it is paused.
-  if (_impl->lastMoment && !isStarted())
-    _impl->advance(now - *_impl->lastMoment);
-  _impl->lastMoment = now;
+  if (const PhScene *scene = node() ? node()->scene() : nullptr)
+    _impl->follow(*scene, isStarted());
 }
 
 void PhVolumeRendererComponent3d::lateUpdateContent() {

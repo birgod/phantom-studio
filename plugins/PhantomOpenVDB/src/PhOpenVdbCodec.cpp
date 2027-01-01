@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <type_traits>
@@ -16,8 +18,12 @@
 
 #include <openvdb/openvdb.h>
 #include <openvdb/tools/Dense.h>
+#include <openvdb/tools/GridTransformer.h>
 #include <openvdb/tools/Interpolation.h>
+#include <openvdb/tools/LevelSetRebuild.h>
 #include <openvdb/tools/LevelSetUtil.h>
+#include <openvdb/tools/SignedFloodFill.h>
+#include <openvdb/tools/VolumeToMesh.h>
 
 namespace {
 
@@ -341,7 +347,8 @@ typename To::Ptr as(const openvdb::GridBase &grid) {
   return made;
 }
 
-openvdb::FloatGrid::Ptr numbersOf(const openvdb::GridBase::Ptr &grid) {
+// A level set is still one: below 0 inside.
+openvdb::FloatGrid::Ptr floatsOf(const openvdb::GridBase::Ptr &grid) {
   using namespace openvdb;
   FloatGrid::Ptr numbers;
   if (grid->isType<FloatGrid>())
@@ -356,6 +363,12 @@ openvdb::FloatGrid::Ptr numbersOf(const openvdb::GridBase::Ptr &grid) {
     numbers = as<FloatGrid, BoolGrid>(*grid);
   else if (grid->isType<MaskGrid>())
     numbers = as<FloatGrid, MaskGrid>(*grid);
+  return numbers;
+}
+
+openvdb::FloatGrid::Ptr numbersOf(const openvdb::GridBase::Ptr &grid) {
+  using namespace openvdb;
+  FloatGrid::Ptr numbers = floatsOf(grid);
   // How far it is to the surface becomes how deep inside it is.
   if (numbers && numbers->getGridClass() == GRID_LEVEL_SET)
     tools::sdfToFogVolume(*numbers);
@@ -380,6 +393,183 @@ openvdb::Vec3SGrid::Ptr colorsOf(const openvdb::GridBase::Ptr &grid) {
   }
   made->setTransform(grid->transform().copy());
   return made;
+}
+
+// ── Surfaces ─────────────────────────────────────────────────────────────────
+
+constexpr size_t kAtOnce = 16384; // points that one thread takes
+
+void inParts(size_t count, const std::function<void(size_t, size_t)> &each) {
+  phSideBySide((count + kAtOnce - 1) / kAtOnce, [&](size_t part) {
+    each(part * kAtOnce, std::min((part + 1) * kAtOnce, count));
+  });
+}
+
+// Cells `times` as large, the first of which begins where the grid's do.
+openvdb::math::Transform::Ptr widened(const openvdb::FloatGrid &grid,
+                                      double times) {
+  auto transform = grid.transform().copy();
+  transform->preTranslate(openvdb::Vec3d(0.5 * (times - 1.0)));
+  transform->preScale(times);
+  return transform;
+}
+
+// Cells up to twice as large: then each is the mean of 8.
+openvdb::FloatGrid::Ptr resampled(openvdb::FloatGrid &grid, double times) {
+  using namespace openvdb;
+  const auto kind = grid.getGridClass();
+  auto fewer = FloatGrid::create(grid.background());
+  fewer->setTransform(widened(grid, times));
+  // Of a level set that would measure it anew, which takes many times as long.
+  grid.setGridClass(GRID_UNKNOWN);
+  tools::resampleToMatch<tools::BoxSampler>(grid, *fewer);
+  grid.setGridClass(kind);
+  fewer->setGridClass(kind);
+  if (kind == GRID_LEVEL_SET)
+    tools::signedFloodFill(fewer->tree());
+  return fewer;
+}
+
+// As fine as is wanted at most.
+openvdb::FloatGrid::Ptr madeCoarser(openvdb::FloatGrid::Ptr grid,
+                                    uint32_t maxCells) {
+  using namespace openvdb;
+  const Coord size = grid->evalActiveVoxelDim();
+  double over = double(std::max({size.x(), size.y(), size.z()})) /
+                double(std::max(maxCells, 1u));
+  for (bool isFirst = true; over > 1.0; isFirst = false) {
+    // How far it is to a surface is known for three cells either way. That does
+    // for cells twice as large; for larger ones it has to be measured.
+    if (grid->getGridClass() == GRID_LEVEL_SET && !isFirst)
+      return tools::levelSetRebuild(*grid, 0.0f, float(LEVEL_SET_HALF_WIDTH),
+                                    widened(*grid, over).get());
+    const double times = std::min(over, 2.0);
+    grid = resampled(*grid, times);
+    over /= times;
+  }
+  return grid;
+}
+
+// The mean of the 8 cells round a place that have a colour.
+openvdb::Vec3f colorAt(openvdb::Vec3SGrid::ConstAccessor &colors,
+                       const openvdb::Vec3d &at) {
+  const openvdb::Coord low = openvdb::Coord::floor(at);
+  openvdb::Vec3d sum(0.0);
+  double all = 0.0;
+  for (int i = 0; i < 8; ++i) {
+    const openvdb::Coord cell = low.offsetBy(i & 1, i >> 1 & 1, i >> 2);
+    openvdb::Vec3f color;
+    if (!colors.probeValue(cell, color) || !color.isFinite())
+      continue;
+    double share = 1e-6;
+    share += std::max(0.0, 1.0 - std::abs(at.x() - cell.x())) *
+             std::max(0.0, 1.0 - std::abs(at.y() - cell.y())) *
+             std::max(0.0, 1.0 - std::abs(at.z() - cell.z()));
+    sum += openvdb::Vec3d(color) * share;
+    all += share;
+  }
+  return all > 0.0 ? openvdb::Vec3f(sum / all) : openvdb::Vec3f(1.0f);
+}
+
+PhVector3f toOwn(const openvdb::Vec3d &v) {
+  return {float(v.x()), float(v.y()), float(v.z())};
+}
+
+// The surface of `grid` where it is `level`, in the file's axes.
+PhVolumeSurface surfaceOf(const openvdb::FloatGrid &grid, double level,
+                          float simplify, const openvdb::Vec3SGrid *colors) {
+  using namespace openvdb;
+  std::vector<Vec3s> points;
+  std::vector<Vec3I> triangles;
+  std::vector<Vec4I> quads;
+  tools::volumeToMesh(grid, points, triangles, quads, level, simplify);
+  PhVolumeSurface out;
+  if (points.empty() || (triangles.empty() && quads.empty()))
+    return out;
+
+  auto &indices = out.triangles;
+  indices.resize(triangles.size() * 3 + quads.size() * 6);
+  inParts(triangles.size(), [&](size_t from, size_t to) {
+    for (size_t i = from; i < to; ++i)
+      for (int k = 0; k < 3; ++k)
+        indices[i * 3 + size_t(k)] = triangles[i][k];
+  });
+  const size_t first = triangles.size() * 3;
+  inParts(quads.size(), [&](size_t from, size_t to) {
+    for (size_t i = from; i < to; ++i) {
+      const Vec4I &quad = quads[i];
+      // Along the shorter way across, which follows a bend.
+      const bool isOther = (points[quad[1]] - points[quad[3]]).lengthSqr() <
+                           (points[quad[0]] - points[quad[2]]).lengthSqr();
+      const std::array<int, 6> corners =
+          isOther ? std::array<int, 6>{0, 1, 3, 1, 2, 3}
+                  : std::array<int, 6>{0, 1, 2, 0, 2, 3};
+      for (size_t k = 0; k < 6; ++k)
+        indices[first + i * 6 + k] = quad[corners[k]];
+    }
+  });
+
+  // Which way the faces are, for where the numbers do not say.
+  std::vector<Vec3s> faces(points.size(), Vec3s(0.0f));
+  for (size_t i = 0; i < indices.size(); i += 3) {
+    const Vec3s &a = points[indices[i]];
+    const Vec3s normal =
+        (points[indices[i + 1]] - a).cross(points[indices[i + 2]] - a);
+    for (size_t k = 0; k < 3; ++k)
+      faces[indices[i + k]] += normal;
+  }
+
+  const bool isShape = grid.getGridClass() == GRID_LEVEL_SET;
+  const auto &transform = grid.transform();
+  out.positions.resize(points.size());
+  out.normals.resize(points.size());
+  if (colors)
+    out.colors.resize(points.size());
+  std::atomic<int64_t> along{0};
+  inParts(points.size(), [&](size_t from, size_t to) {
+    auto cells = grid.getConstAccessor();
+    std::optional<Vec3SGrid::ConstAccessor> tints;
+    if (colors)
+      tints.emplace(colors->getConstAccessor());
+    int64_t agreed = 0;
+    for (size_t i = from; i < to; ++i) {
+      const Vec3d world(points[i]);
+      const Vec3d at = transform.worldToIndex(world);
+      Vec3d slope;
+      for (int axis = 0; axis < 3; ++axis) {
+        Vec3d step(0.0);
+        step[axis] = 1.0;
+        slope[axis] = double(tools::BoxSampler::sample(cells, at + step)) -
+                      double(tools::BoxSampler::sample(cells, at - step));
+      }
+      // Across the cells as they stand, which may be stretched.
+      Vec3d normal = transform.baseMap()->applyIJT(slope, at);
+      if (!isShape) // there is more of it inside
+        normal = -normal;
+      const Vec3d face(faces[i]);
+      if (!normal.isFinite() || !normal.normalize(1e-12)) {
+        normal = face;
+        if (!normal.normalize(1e-20))
+          normal = Vec3d(0.0, 1.0, 0.0);
+      } else {
+        agreed += normal.dot(face) >= 0.0 ? 1 : -1;
+      }
+      out.positions[i] = toOwn(world);
+      out.normals[i] = toOwn(normal);
+      if (tints) {
+        const Vec3f tint =
+            colorAt(*tints, colors->transform().worldToIndex(world));
+        out.colors[i] = {positive(tint.x()), positive(tint.y()),
+                         positive(tint.z())};
+      }
+    }
+    along += agreed;
+  });
+  // In a grid that is mirrored they turn the other way.
+  if (along < 0)
+    for (size_t i = 0; i < indices.size(); i += 3)
+      std::swap(indices[i + 1], indices[i + 2]);
+  return out;
 }
 
 // What goes wrong in a file is thrown.
@@ -467,10 +657,40 @@ bool PhOpenVdbCodec::read(const std::string &path,
       error);
 }
 
+bool PhOpenVdbCodec::surface(const std::string &path,
+                             const PhVolumeSurfaceRequest &request,
+                             PhVolumeSurface &out, std::string &error) const {
+  return attempt(
+      [&] {
+        out = {};
+        openvdb::io::File file(path);
+        file.open();
+        if (!file.hasGrid(request.channel))
+          return true;
+        auto grid = floatsOf(file.readGrid(request.channel));
+        if (!grid || grid->empty())
+          return true;
+        grid = madeCoarser(grid, request.maxCells);
+        double level = request.level;
+        if (grid->getGridClass() == openvdb::GRID_LEVEL_SET) {
+          // Further than that all is as far.
+          const double most = std::abs(double(grid->background())) * 0.95;
+          level = std::clamp(level, -most, most);
+        }
+        openvdb::Vec3SGrid::Ptr colors;
+        if (!request.color.empty() && file.hasGrid(request.color))
+          colors = colorsOf(file.readGrid(request.color));
+        out = surfaceOf(*grid, level, request.simplify, colors.get());
+        return true;
+      },
+      error);
+}
+
 PH_REGISTRATION {
   PhType<PhOpenVdbCodec>("OpenVdbCodec")
       .module("OpenVDB")
       .constructor<>()
       .base<PhVolumeCodecInterface>()
-      .typeMeta(PhMeta::Description, "Smoke and clouds from OpenVDB files");
+      .typeMeta(PhMeta::Description,
+                "Smoke, clouds and shapes from OpenVDB files");
 }

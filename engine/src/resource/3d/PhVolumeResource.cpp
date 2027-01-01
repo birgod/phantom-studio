@@ -88,6 +88,17 @@ double PhVolumeResource::duration() const {
   return static_cast<double>(film()->files.size()) / _frameRate;
 }
 
+bool PhVolumeResource::isShape() const {
+  using Kind = PhVolumeContents::Channel::Kind;
+  const auto &channels = film()->contents.channels;
+  const auto has = [&](Kind kind) {
+    return std::ranges::find(channels, kind,
+                             &PhVolumeContents::Channel::kind) !=
+           channels.end();
+  };
+  return has(Kind::Shape) && !has(Kind::Number);
+}
+
 std::string PhVolumeResource::channels() const {
   using Kind = PhVolumeContents::Channel::Kind;
   std::string said;
@@ -199,8 +210,8 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::AssetIcon, "box")
       .typeMeta(PhMeta::AssetColor, "#c98a6b")
       .typeMeta(PhMeta::Description,
-                "Smoke, a fire or a cloud made in another program: a .vdb, or "
-                "numbered ones, a frame each.")
+                "Smoke, a fire, a cloud or a shape made in another program: a "
+                ".vdb, or numbered ones, a frame each.")
       .staticMethod("claimsFile", &R::claimsFile)
       .meta(PhMeta::Internal)
       .meta(PhMeta::Description,
