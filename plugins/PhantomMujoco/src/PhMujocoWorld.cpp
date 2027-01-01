@@ -15,6 +15,8 @@
 #include <functional>
 #include <iomanip>
 #include <map>
+#include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -285,10 +287,8 @@ pluginOf(const std::shared_ptr<PhPhysicsSettingsResource> &settings) {
 // A joint or tendon servo's gains and force range are numbers MuJoCo reads
 // every step (gainprm, biasprm, forcerange), so they are set on the compiled
 // model rather than compiled in: a servo let go (gain 0, a robot's Damp) and
-// taken up again must not compile the model, which resets the simulation --
-// a simulated robot whose supervisor opened limp sank 8 cm and was not raised
-// again. A plugin's control law, a muscle and the other transmissions keep
-// theirs in the model.
+// taken up again need not compile the model. A plugin's control law, a
+// muscle and the other transmissions keep theirs in the model.
 bool setsGainsAtRuntime(const PhPhysicsActuatorDesc &actuator) {
   return (actuator.type == PhPhysicsActuatorType::Position ||
           actuator.type == PhPhysicsActuatorType::Velocity) &&
@@ -485,10 +485,9 @@ void appendTopologyPlugin(
   appendTopologyValue(out, plugin->activations());
 }
 
-std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
+// How large the shapes are, and where on the bodies: see changeShapes().
+std::string shapesOf(const PhPhysicsSceneSnapshot &snapshot) {
   std::string out;
-  out.reserve(snapshot.shapes.size() * 64 + snapshot.colliders.size() * 128 +
-              snapshot.bodies.size() * 128 + snapshot.joints.size() * 128);
   appendTopologyValue(out, snapshot.shapes.size());
   for (const auto &shape : snapshot.shapes) {
     appendTopologyString(out, shape.shapeId);
@@ -499,11 +498,63 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, reinterpret_cast<uintptr_t>(shape.mesh.get()));
     appendTopologyValue(out, phPhysicsGroundKey(shape));
   }
+  for (const auto &collider : snapshot.colliders) {
+    appendTopologyString(out, collider.shapeId);
+    appendTopologyVector(out, collider.localTransform.position());
+    appendTopologyRotation(out, collider.localTransform.rotation());
+  }
+  return out;
+}
+
+// What the vertices of a deformable are and what holds them. With the same, one
+// goes on in another model from where it is.
+size_t placesOf(const PhPhysicsDeformableDesc &deformable) {
+  std::string out;
+  appendTopologyValue(out, deformable.dimension);
+  appendTopologyValue(out, deformable.dof);
+  appendTopologyValue(out, deformable.planar);
+  appendTopologyValue(out, needsVertexBodies(deformable));
+  appendTopologyVector(out, deformable.worldTransform.position());
+  appendTopologyRotation(out, deformable.worldTransform.rotation());
+  appendTopologyVector(out, deformable.worldTransform.scale());
+  for (const auto *vertices :
+       {&deformable.vertices, &deformable.restVertices}) {
+    appendTopologyValue(out, vertices->size());
+    for (const auto &vertex : *vertices)
+      appendTopologyVector(out, vertex);
+  }
+  for (const auto *indices :
+       {&deformable.elements, &deformable.fixedVertices, &deformable.softPins,
+        &deformable.softControlPins}) {
+    appendTopologyValue(out, indices->size());
+    for (const uint32_t index : *indices)
+      appendTopologyValue(out, index);
+  }
+  appendTopologyValue(out, deformable.cellCount.x());
+  appendTopologyValue(out, deformable.cellCount.y());
+  appendTopologyValue(out, deformable.cellCount.z());
+  appendTopologyValue(out, deformable.pins.size());
+  for (const auto &pin : deformable.pins) {
+    appendTopologyValue(out, pin.vertex);
+    appendTopologyString(out, pin.bodyId);
+    appendTopologyVector(out, pin.localAnchor);
+  }
+  for (const auto &pin : deformable.controlPins) {
+    appendTopologyValue(out, pin.controlPoint);
+    appendTopologyString(out, pin.bodyId);
+  }
+  return std::hash<std::string>{}(out);
+}
+
+// What a rebuild depends on. Not what shapesOf() tells of.
+std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
+  std::string out;
+  out.reserve(snapshot.shapes.size() * 64 + snapshot.colliders.size() * 128 +
+              snapshot.bodies.size() * 128 + snapshot.joints.size() * 128);
   appendTopologyValue(out, snapshot.colliders.size());
   for (const auto &collider : snapshot.colliders) {
     appendTopologyString(out, collider.colliderId);
     appendTopologyString(out, collider.bodyId);
-    appendTopologyString(out, collider.shapeId);
     appendTopologyString(out, collider.materialId);
     appendTopologyValue(out, collider.trigger);
     appendTopologyValue(out, collider.layer);
@@ -512,8 +563,6 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyPlugin(out, collider.settings);
     appendTopologyVector(out, collider.surfaceLinearVelocity);
     appendTopologyVector(out, collider.surfaceAngularVelocity);
-    appendTopologyVector(out, collider.localTransform.position());
-    appendTopologyRotation(out, collider.localTransform.rotation());
   }
   appendTopologyValue(out, snapshot.bodies.size());
   for (const auto &body : snapshot.bodies) {
@@ -1138,6 +1187,50 @@ void setFreeJointState(const mjModel *model, mjData *data, int qposAdr,
   mj_normalizeQuat(model, data->qpos);
 }
 
+// What a joint has come to, on to the same one of another model.
+bool copyJoint(const mjModel *from, const mjData *was, int joint,
+               const mjModel *to, mjData *is, int other) {
+  if (joint < 0 || other < 0 || from->jnt_type[joint] != to->jnt_type[other])
+    return false;
+  const int type = to->jnt_type[other];
+  const int places = type == mjJNT_FREE ? 7 : type == mjJNT_BALL ? 4 : 1;
+  const int freedoms = type == mjJNT_FREE ? 6 : type == mjJNT_BALL ? 3 : 1;
+  mju_copy(is->qpos + to->jnt_qposadr[other],
+           was->qpos + from->jnt_qposadr[joint], places);
+  const int dof = from->jnt_dofadr[joint], next = to->jnt_dofadr[other];
+  mju_copy(is->qvel + next, was->qvel + dof, freedoms);
+  mju_copy(is->qacc_warmstart + next, was->qacc_warmstart + dof, freedoms);
+  if (from->jnt_plasticadr[joint] >= 0 && to->jnt_plasticadr[other] >= 0)
+    mju_copy(is->plastic + to->jnt_plasticadr[other],
+             was->plastic + from->jnt_plasticadr[joint], places);
+  return true;
+}
+
+// `pose` as seen from `frame`, and one seen from it in the world: of bodies,
+// which have no scale.
+PhTransformf within(const PhTransformf &frame, const PhTransformf &pose) {
+  PhTransformf local = pose;
+  const PhQuaternionf back = frame.rotation().inverse();
+  local.setPosition(back * PhVector3f(pose.position() - frame.position()));
+  local.setRotation((back * pose.rotation()).normalized());
+  return local;
+}
+
+PhTransformf outOf(const PhTransformf &frame, const PhTransformf &local) {
+  PhTransformf pose = local;
+  pose.setPosition(
+      PhVector3f(frame.position() + frame.rotation() * local.position()));
+  pose.setRotation((frame.rotation() * local.rotation()).normalized());
+  return pose;
+}
+
+// Whether two shapes are the same to collide with.
+bool isSameShape(const PhCollisionShapeDesc &a, const PhCollisionShapeDesc &b) {
+  return a.type == b.type && a.halfExtents == b.halfExtents &&
+         a.radius == b.radius && a.height == b.height && a.mesh == b.mesh &&
+         phPhysicsGroundKey(a) == phPhysicsGroundKey(b);
+}
+
 void setMocapState(const mjModel *model, mjData *data, int mocapId,
                    const PhTransformf &transform) {
   if (!model || !data || mocapId < 0)
@@ -1165,6 +1258,11 @@ struct PhMujocoWorld::Impl {
     int qposAdr = -1;
     int qvelAdr = -1;
     int mocapId = -1;
+    // What the scene was told last. Another pose there has been given to it.
+    PhTransformf saidPose;
+    PhVector3f saidVelocity = PhVector3f::Zero();
+    PhVector3f saidTurning = PhVector3f::Zero();
+    bool isSaid = false;
   };
 
   struct DeformableRecord {
@@ -1190,7 +1288,62 @@ struct PhMujocoWorld::Impl {
 
   ~Impl() { clearModel(); }
 
+  // A model that another takes over from, and what has become of it.
+  struct Before {
+    std::unique_ptr<mjModel, void (*)(mjModel *)> model{nullptr,
+                                                        mj_deleteModel};
+    std::unique_ptr<mjData, void (*)(mjData *)> data{nullptr, mj_deleteData};
+    std::unordered_map<std::string, BodyRecord> bodies;
+    std::unordered_map<std::string, std::string> joints;
+    std::unordered_map<std::string, std::string> tendons;
+    std::unordered_map<std::string, std::string> actuators;
+    std::unordered_map<std::string, std::string> equalities;
+    std::unordered_map<std::string, std::string> deformables;
+    std::unordered_map<std::string, size_t> places;
+    std::unordered_map<const PhMujocoPluginSettingsResource *, std::string>
+        plugins;
+
+    explicit operator bool() const { return data != nullptr; }
+    static int find(const mjModel *in, mjtObj type,
+                    const std::unordered_map<std::string, std::string> &names,
+                    const std::string &id) {
+      const auto name = names.find(id);
+      return name == names.end() ? -1
+                                 : mj_name2id(in, type, name->second.c_str());
+    }
+    int find(mjtObj type,
+             const std::unordered_map<std::string, std::string> &names,
+             const std::string &id) const {
+      return data ? find(model.get(), type, names, id) : -1;
+    }
+    bool isAsleep(const std::string &bodyId) const {
+      const auto body = bodies.find(bodyId);
+      if (body == bodies.end())
+        return false;
+      const int tree = model->body_treeid[body->second.bodyIndex];
+      return tree >= 0 && data->tree_asleep[tree] >= 0;
+    }
+  };
+
+  // Leaves no model. One MuJoCo refused left nothing to take over: what there
+  // was before it still holds.
+  void keepModel() {
+    if (!model || !data)
+      return;
+    before.model.reset(std::exchange(model, nullptr));
+    before.data.reset(std::exchange(data, nullptr));
+    before.bodies = std::move(bodiesById);
+    before.joints = std::move(jointNamesById);
+    before.tendons = std::move(tendonNamesById);
+    before.actuators = std::move(actuatorNamesById);
+    before.equalities = std::move(equalityNamesById);
+    before.deformables = std::move(deformableNamesById);
+    before.places = std::move(placesById);
+    before.plugins = std::move(pluginNames);
+  }
+
   void clearModel() {
+    scratch.reset();
     if (data) {
       mj_deleteData(data);
       data = nullptr;
@@ -1259,6 +1412,43 @@ struct PhMujocoWorld::Impl {
         volume += shapeVolume(shapeIt->second);
     }
     return volume;
+  }
+
+  // What of its weight a body does not feel: gravity that is not for it, and
+  // what it displaces.
+  float upliftOf(const PhPhysicsBodyDesc &body) const {
+    float uplift = 1.0f - body.gravityScale;
+    if (body.motion == PhPhysicsBodyMotion::Dynamic &&
+        body.fluidModel != PhPhysicsFluidModel::Disabled &&
+        body.buoyancyScale > 0.0f && body.mass > 0.0f) {
+      const float density =
+          desc.fluidDensity > 0.0f ? desc.fluidDensity : body.fluidDensity;
+      if (density > 0.0f)
+        uplift += density * displacedVolume(body.bodyId) / body.mass *
+                  body.buoyancyScale;
+    }
+    return uplift;
+  }
+
+  // Not one that has been woken since.
+  bool startsAsleep(const PhPhysicsBodyDesc &body) const {
+    return body.startAsleep && (!before.bodies.contains(body.bodyId) ||
+                                before.isAsleep(body.bodyId));
+  }
+
+  // Emit the mass distribution a body states itself; returns whether it does.
+  static bool emitInertia(std::ostringstream &xml,
+                          const PhPhysicsBodyDesc &body,
+                          const std::string &indent) {
+    if (!(body.inertiaDiagonal.x() > 0.0f || body.inertiaDiagonal.y() > 0.0f ||
+          body.inertiaDiagonal.z() > 0.0f))
+      return false;
+    xml << indent << "  <inertial pos=\"" << vec3(toMujoco(body.centerOfMass))
+        << "\" quat=\"" << quat(toMujoco(body.inertiaRotation)) << "\" mass=\""
+        << std::setprecision(9) << std::max(body.mass, 0.000001f)
+        << "\" diaginertia=\"" << vec3(toMujocoExtents(body.inertiaDiagonal))
+        << "\"/>\n";
+    return true;
   }
 
   // Emit one body's geoms; returns whether any geom was written.
@@ -2041,21 +2231,11 @@ struct PhMujocoWorld::Impl {
               << quat(toMujoco(local.rotation())) << "\"";
           if (body.motion == PhPhysicsBodyMotion::Kinematic)
             xml << " mocap=\"true\"";
-          float gravcomp = 1.0f - body.gravityScale;
-          if (body.motion == PhPhysicsBodyMotion::Dynamic &&
-              body.fluidModel != PhPhysicsFluidModel::Disabled &&
-              body.buoyancyScale > 0.0f && body.mass > 0.0f) {
-            const float density = snapshot.world.fluidDensity > 0.0f
-                                      ? snapshot.world.fluidDensity
-                                      : body.fluidDensity;
-            if (density > 0.0f)
-              gravcomp += density * displacedVolume(body.bodyId) / body.mass *
-                          body.buoyancyScale;
-          }
+          const float gravcomp = upliftOf(body);
           if (gravcomp != 0.0f)
             xml << " gravcomp=\"" << std::setprecision(9) << gravcomp << "\"";
           // The policy belongs to a kinematic tree, so its root states it.
-          if (body.startAsleep && !parent)
+          if (startsAsleep(body) && !parent)
             xml << " sleep=\"init\"";
           xml << ">\n";
           if (const auto *plugin = pluginOf(body.settings))
@@ -2109,16 +2289,7 @@ struct PhMujocoWorld::Impl {
           // An explicit mass distribution replaces the one MuJoCo would infer
           // from the geoms; without one, a movable body still needs some
           // inertia to compile when it has no geometry at all.
-          const bool hasInertia = body.inertiaDiagonal.x() > 0.0f ||
-                                  body.inertiaDiagonal.y() > 0.0f ||
-                                  body.inertiaDiagonal.z() > 0.0f;
-          if (hasInertia)
-            xml << indent << "  <inertial pos=\""
-                << vec3(toMujoco(body.centerOfMass)) << "\" quat=\""
-                << quat(toMujoco(body.inertiaRotation)) << "\" mass=\""
-                << std::setprecision(9) << std::max(body.mass, 0.000001f)
-                << "\" diaginertia=\""
-                << vec3(toMujocoExtents(body.inertiaDiagonal)) << "\"/>\n";
+          const bool hasInertia = emitInertia(xml, body, indent);
 
           const bool hasGeom = emitGeoms(xml, body, indent, geomIndex);
           // The ellipsoid a body flies as, when that is not what it collides
@@ -2272,6 +2443,19 @@ struct PhMujocoWorld::Impl {
     // are already named; before <tendon> per MJCF section order). A coupling
     // whose first joint was not emitted (a free joint) is dropped.
     bool wroteEqualityHeader = false;
+    const auto named = [&](const std::string &key) {
+      const std::string name =
+          safeName("equality", static_cast<int>(equalityNamesById.size()));
+      return equalityNamesById.emplace(key, name).second
+                 ? " name=\"" + name + "\""
+                 : std::string();
+    };
+    // Of a pin: another one where the vertices are others.
+    const auto namedPin = [&](const PhPhysicsDeformableDesc &deformable,
+                              const char *kind, uint32_t index) {
+      return named(deformable.deformableId + kind + std::to_string(index) +
+                   '#' + std::to_string(placesById[deformable.deformableId]));
+    };
     for (const auto &deformable : snapshot.deformables) {
       const auto name = deformableNamesById.find(deformable.deformableId);
       if (name == deformableNamesById.end())
@@ -2300,9 +2484,9 @@ struct PhMujocoWorld::Impl {
             !isSoftPin(deformable, vertex))
           continue;
         writeEqualityHeader();
-        xml << "    <connect body1=\"" << xmlEscape(name->second) << '_'
-            << vertex << "\" anchor=\"0 0 0\"" << softPinSolver(deformable)
-            << "/>\n";
+        xml << "    <connect" << namedPin(deformable, ":fixed", vertex)
+            << " body1=\"" << xmlEscape(name->second) << '_' << vertex
+            << "\" anchor=\"0 0 0\"" << softPinSolver(deformable) << "/>\n";
       }
       for (const auto &pin : deformable.controlPins) {
         const bool soft = isSoftControlPin(deformable, pin.controlPoint);
@@ -2325,7 +2509,9 @@ struct PhMujocoWorld::Impl {
           xml << "  <equality>\n";
           wroteEqualityHeader = true;
         }
-        xml << "    <connect body1=\"" << xmlEscape(control) << "\"";
+        xml << "    <connect"
+            << namedPin(deformable, ":control", pin.controlPoint) << " body1=\""
+            << xmlEscape(control) << "\"";
         if (!target.empty())
           xml << " body2=\"" << xmlEscape(target) << "\"";
         xml << " anchor=\"0 0 0\"" << (soft ? softPinSolver(deformable) : "")
@@ -2351,8 +2537,9 @@ struct PhMujocoWorld::Impl {
           if (body == bodyNamesById.end())
             continue;
           writeEqualityHeader();
-          xml << "    <connect body1=\"" << xmlEscape(name->second) << '_'
-              << pin.vertex << "\" body2=\"" << xmlEscape(body->second)
+          xml << "    <connect" << namedPin(deformable, ":pin", pin.vertex)
+              << " body1=\"" << xmlEscape(name->second) << '_' << pin.vertex
+              << "\" body2=\"" << xmlEscape(body->second)
               << "\" anchor=\"0 0 0\""
               << (isSoftPin(deformable, pin.vertex) ? softPinSolver(deformable)
                                                     : "")
@@ -2370,7 +2557,8 @@ struct PhMujocoWorld::Impl {
         xml << "  <equality>\n";
         wroteEqualityHeader = true;
       }
-      xml << "    <" << (point ? "connect" : "weld") << " body1=\""
+      xml << "    <" << (point ? "connect" : "weld")
+          << named("joint:" + joint->jointId) << " body1=\""
           << xmlEscape(body->second) << "\"";
       if (const auto other = bodyNamesById.find(joint->connectedBodyId);
           other != bodyNamesById.end())
@@ -2759,22 +2947,33 @@ struct PhMujocoWorld::Impl {
     }
   }
 
-  void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &authored) {
-    // Every rebuild recompiles the MuJoCo model and resets the simulation (warm
-    // start, contacts, everything). That is expected once at startup or on a
-    // real topology edit; happening every frame silently turns a running sim
-    // into a stutter of resets. PH_DEBUG_BODYPOS (shared with
-    // PhSceneRuntime's per-body position log) also prints a counter here, so a
-    // suspiciously fast-climbing count is the first thing to check when a body
-    // that should be settling instead thrashes.
+  // `goesOn`: the simulation does, from where it is, in the new model.
+  void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &authored,
+                           bool goesOn) {
+    // Every rebuild recompiles the MuJoCo model, which is slow. That is
+    // expected once at startup or on a real topology edit, not every frame.
+    // PH_DEBUG_BODYPOS (shared with PhSceneRuntime's per-body position log)
+    // also prints a counter here, so a suspiciously fast-climbing count is the
+    // first thing to check when a body that should be settling instead
+    // thrashes.
     if (PhEnvironment::get("PH_DEBUG_BODYPOS")) {
       static int rebuilds = 0;
       std::fprintf(stderr,
                    "[MJREBUILD] #%d (topology changed -> model "
-                   "recompiled, sim reset)\n",
-                   ++rebuilds);
+                   "recompiled, %s)\n",
+                   ++rebuilds, goesOn ? "state kept" : "sim reset");
+    }
+    if (goesOn) {
+      keepModel();
+    } else {
+      before = {};
+      restById.clear();
     }
     topology = topologyOf(authored);
+    shapes = shapesOf(authored);
+    placesById.clear();
+    for (const auto &deformable : authored.deformables)
+      placesById[deformable.deformableId] = placesOf(deformable);
     structure = authored.structure;
     PhPhysicsSceneSnapshot snapshot = authored;
     for (auto &deformable : snapshot.deformables) {
@@ -2786,6 +2985,7 @@ struct PhMujocoWorld::Impl {
     }
     for (auto &tendon : snapshot.tendons)
       fitTendon(tendon, snapshot.actuators);
+    restBodies(snapshot);
     desc = snapshot.world;
     clearModel();
     buildMaps(snapshot);
@@ -2793,6 +2993,7 @@ struct PhMujocoWorld::Impl {
     jointNamesById.clear();
     tendonNamesById.clear();
     actuatorNamesById.clear();
+    equalityNamesById.clear();
     twistActuators.clear();
     geomRecordsByName.clear();
     geomNamesByColliderId.clear();
@@ -2918,15 +3119,16 @@ struct PhMujocoWorld::Impl {
     // Where the vertices are, startDeformables goes by.
     if (posed || std::ranges::any_of(authored.deformables, startsDeformed))
       mj_forward(model, data);
-    startDeformables(authored);
-    for (const auto &body : snapshot.bodies) {
+    startDeformables(authored, snapshot);
+    takeOver(authored);
+    for (const auto &body : authored.bodies) {
       auto recordIt = bodiesById.find(body.bodyId);
       if (recordIt == bodiesById.end())
         continue;
       if (body.motion == PhPhysicsBodyMotion::Kinematic) {
         setMocapState(model, data, recordIt->second.mocapId,
                       body.worldTransform);
-      } else if (!body.startAsleep) {
+      } else if (!startsAsleep(body) && !takeOverFree(body)) {
         // A body that starts asleep is left exactly as compiled. It is already
         // where the scene put it, and MuJoCo takes any write to a sleeping
         // tree's position -- one float's rounding is enough -- for something
@@ -2937,19 +3139,305 @@ struct PhMujocoWorld::Impl {
                           body.angularVelocity);
       }
     }
+    takeOverEqualities();
+    before = {};
     applyControls(snapshot);
     takePulls(snapshot);
     mj_forward(model, data);
   }
 
+  // Where a body is in the model as it is compiled.
+  struct Rest {
+    std::string parent;
+    std::vector<std::string> joints;
+    PhTransformf local; // as seen from `parent`, or in the world
+  };
+
+  // Whether a deformable goes on from where it is.
+  bool isOld(const std::string &deformableId) const {
+    const auto was = before.places.find(deformableId);
+    const auto is = placesById.find(deformableId);
+    return was != before.places.end() && is != placesById.end() &&
+           was->second == is->second;
+  }
+
+  // A joint counts from where its bodies are as the model is compiled. The
+  // scene tells where they have got to since: those whose joints go on are put
+  // back to where these had their zero, and takeOver() turns them from there.
+  void restBodies(PhPhysicsSceneSnapshot &snapshot) {
+    std::unordered_map<std::string, const PhPhysicsBodyDesc *> bodyById;
+    std::unordered_map<std::string, Rest> rests;
+    for (const auto &body : snapshot.bodies) {
+      bodyById[body.bodyId] = &body;
+      rests[body.bodyId].local = body.worldTransform;
+    }
+    // As buildXml() hangs them one off the other.
+    for (const auto &joint : snapshot.joints) {
+      const auto body = bodyById.find(joint.bodyId);
+      if (body == bodyById.end() ||
+          body->second->motion == PhPhysicsBodyMotion::Kinematic)
+        continue;
+      Rest &rest = rests[joint.bodyId];
+      if (!rest.joints.empty() && rest.parent != joint.connectedBodyId)
+        continue;
+      rest.parent = joint.connectedBodyId;
+      rest.joints.push_back(joint.jointId);
+    }
+    // So are bodies with vertices on them, which are as far from the others as
+    // they were, and those a spool winds up. What is pinned only now is where
+    // the scene says.
+    std::unordered_set<std::string> held;
+    const auto eachPinned = [&](bool old, const auto &take) {
+      for (const auto &deformable : snapshot.deformables)
+        if (isOld(deformable.deformableId) == old) {
+          for (const auto &pin : deformable.pins)
+            take(pin.bodyId);
+          for (const auto &pin : deformable.controlPins)
+            take(pin.bodyId);
+        }
+    };
+    eachPinned(true, [&](const std::string &id) { held.insert(id); });
+    for (const auto &tendon : snapshot.tendons)
+      if (before.tendons.contains(tendon.tendonId) &&
+          std::ranges::any_of(tendon.attachments, [](const auto &attachment) {
+            return attachment.type == PhPhysicsTendonAttachmentType::Spool;
+          }))
+        for (const auto &attachment : tendon.attachments)
+          held.insert(attachment.bodyId);
+    eachPinned(false, [&](const std::string &id) { held.erase(id); });
+
+    goingOn.clear();
+    std::unordered_map<std::string, PhTransformf> places;
+    const std::function<const PhTransformf &(const PhPhysicsBodyDesc &)>
+        placeOf = [&](const PhPhysicsBodyDesc &body) -> const PhTransformf & {
+      if (const auto known = places.find(body.bodyId); known != places.end())
+        return known->second;
+      PhTransformf &place = places[body.bodyId] = body.worldTransform;
+      Rest &rest = rests[body.bodyId];
+      const auto was = restById.find(body.bodyId);
+      const bool isSame = before.bodies.contains(body.bodyId) &&
+                          was != restById.end() &&
+                          was->second.parent == rest.parent &&
+                          was->second.joints == rest.joints;
+      const auto parent =
+          rest.joints.empty() ? bodyById.end() : bodyById.find(rest.parent);
+      if (isSame && !rest.joints.empty())
+        goingOn.insert(body.bodyId);
+      if (parent != bodyById.end()) {
+        const PhTransformf above = placeOf(*parent->second);
+        const PhTransformf &told = parent->second->worldTransform;
+        rest.local =
+            isSame ? was->second.local : within(told, body.worldTransform);
+        if (isSame || !(above == told))
+          place = outOf(above, rest.local);
+      } else if (isSame && (!rest.joints.empty() ||
+                            (held.contains(body.bodyId) &&
+                             body.motion != PhPhysicsBodyMotion::Static))) {
+        place = rest.local = was->second.local;
+      }
+      return place;
+    };
+    for (const auto &body : snapshot.bodies)
+      placeOf(body);
+    // What is new inside one of them goes back with it.
+    for (auto &deformable : snapshot.deformables) {
+      if (isOld(deformable.deformableId) || needsVertexBodies(deformable) ||
+          !deformable.fixedVertices.empty())
+        continue;
+      std::set<std::string> hosts;
+      for (const auto &pin : deformable.pins)
+        hosts.insert(pin.bodyId);
+      for (const auto &pin : deformable.controlPins)
+        hosts.insert(pin.bodyId);
+      const auto host =
+          hosts.size() == 1 ? bodyById.find(*hosts.begin()) : bodyById.end();
+      if (host == bodyById.end())
+        continue;
+      const PhTransformf &told = host->second->worldTransform;
+      if (const PhTransformf &place = places[*hosts.begin()]; !(place == told))
+        deformable.worldTransform =
+            outOf(place, within(told, deformable.worldTransform));
+    }
+    for (auto &body : snapshot.bodies)
+      body.worldTransform = places[body.bodyId];
+    restById = std::move(rests);
+  }
+
+  // Everything but the bodies that are free goes on from where it was.
+  void takeOver(const PhPhysicsSceneSnapshot &authored) {
+    if (!before)
+      return;
+    const mjModel *from = before.model.get();
+    const mjData *was = before.data.get();
+    data->time = was->time;
+    for (const auto &joint : authored.joints)
+      if (goingOn.contains(joint.bodyId))
+        copyJoint(
+            from, was, before.find(mjOBJ_JOINT, before.joints, joint.jointId),
+            model, data,
+            Before::find(model, mjOBJ_JOINT, jointNamesById, joint.jointId));
+    // A deformable's own bodies are named after it: "flex_2_17".
+    std::unordered_map<std::string, std::string> oldNames;
+    for (const auto &[id, name] : deformableNamesById)
+      if (const auto old = before.deformables.find(id);
+          old != before.deformables.end() && isOld(id))
+        oldNames[name] = old->second;
+    for (int body = 1; !oldNames.empty() && body < model->nbody; ++body) {
+      const std::string name = mj_id2name(model, mjOBJ_BODY, body)
+                                   ? mj_id2name(model, mjOBJ_BODY, body)
+                                   : "";
+      const size_t end = name.find('_', name.find('_') + 1);
+      const auto old = oldNames.find(name.substr(0, end));
+      if (end == std::string::npos || old == oldNames.end())
+        continue;
+      const int same = mj_name2id(from, mjOBJ_BODY,
+                                  (old->second + name.substr(end)).c_str());
+      if (same < 0 || from->body_jntnum[same] != model->body_jntnum[body])
+        continue;
+      for (int joint = 0; joint < model->body_jntnum[body]; ++joint)
+        copyJoint(from, was, from->body_jntadr[same] + joint, model, data,
+                  model->body_jntadr[body] + joint);
+    }
+    takeOverPlastic();
+    for (const auto &[id, name] : actuatorNamesById) {
+      const int old = before.find(mjOBJ_ACTUATOR, before.actuators, id);
+      const int now = mj_name2id(model, mjOBJ_ACTUATOR, name.c_str());
+      if (old >= 0 && now >= 0 && model->actuator_actadr[now] >= 0 &&
+          from->actuator_actadr[old] >= 0 &&
+          from->actuator_actnum[old] == model->actuator_actnum[now])
+        mju_copy(data->act + model->actuator_actadr[now],
+                 was->act + from->actuator_actadr[old],
+                 model->actuator_actnum[now]);
+    }
+    for (const auto &[plugin, name] : pluginNames) {
+      const auto known = before.plugins.find(plugin);
+      if (known == before.plugins.end())
+        continue;
+      const int old = mj_name2id(from, mjOBJ_PLUGIN, known->second.c_str());
+      const int now = mj_name2id(model, mjOBJ_PLUGIN, name.c_str());
+      if (old >= 0 && now >= 0 &&
+          from->plugin_statenum[old] == model->plugin_statenum[now])
+        mju_copy(data->plugin_state + model->plugin_stateadr[now],
+                 was->plugin_state + from->plugin_stateadr[old],
+                 model->plugin_statenum[now]);
+    }
+  }
+
+  // What tendons and deformables that gave way have come to.
+  void takeOverPlastic() {
+    const mjModel *from = before.model.get();
+    if (!from->nplastic || !model->nplastic)
+      return;
+    // MuJoCo says only where each begins.
+    const auto lengthAt = [](const mjModel *in, int address) {
+      int end = static_cast<int>(in->nplastic);
+      const auto take = [&](const int *addresses, int count) {
+        for (int i = 0; i < count; ++i)
+          if (addresses[i] > address)
+            end = std::min(end, addresses[i]);
+      };
+      take(in->jnt_plasticadr, static_cast<int>(in->njnt));
+      take(in->tendon_plasticadr, static_cast<int>(in->ntendon));
+      take(in->flex_plasticadr, static_cast<int>(in->nflex));
+      return end - address;
+    };
+    const auto copy = [&](int old, int now) {
+      if (old < 0 || now < 0)
+        return;
+      if (const int length = lengthAt(model, now);
+          length == lengthAt(from, old))
+        mju_copy(data->plastic + now, before.data->plastic + old, length);
+    };
+    for (const auto &[id, name] : tendonNamesById) {
+      const int old = before.find(mjOBJ_TENDON, before.tendons, id);
+      const int now = mj_name2id(model, mjOBJ_TENDON, name.c_str());
+      if (old >= 0 && now >= 0)
+        copy(from->tendon_plasticadr[old], model->tendon_plasticadr[now]);
+    }
+    for (const auto &[id, name] : deformableNamesById) {
+      const int old = before.find(mjOBJ_FLEX, before.deformables, id);
+      const int now = mj_name2id(model, mjOBJ_FLEX, name.c_str());
+      if (old >= 0 && now >= 0 && isOld(id))
+        copy(from->flex_plasticadr[old], model->flex_plasticadr[now]);
+    }
+  }
+
+  // A body that flies goes on as it did, unless the scene has put it elsewhere
+  // or given it another speed. What the scene knows of it is rounded, and its
+  // velocity from before the last step.
+  bool takeOverFree(const PhPhysicsBodyDesc &body) {
+    const auto was = before.bodies.find(body.bodyId);
+    const auto is = bodiesById.find(body.bodyId);
+    if (was == before.bodies.end() || is == bodiesById.end() ||
+        was->second.qposAdr < 0 || is->second.qposAdr < 0 ||
+        !was->second.isSaid)
+      return false;
+    const PhTransformf &said = was->second.saidPose;
+    const PhTransformf &told = body.worldTransform;
+    const float far = said.position().norm();
+    if ((told.position() - said.position()).norm() > 1e-4f + 1e-5f * far ||
+        std::abs(told.rotation().dot(said.rotation())) < 1.0f - 1e-6f ||
+        !(body.linearVelocity == was->second.saidVelocity) ||
+        !(body.angularVelocity == was->second.saidTurning))
+      return false;
+    return copyJoint(before.model.get(), before.data.get(),
+                     before.model->body_jntadr[was->second.bodyIndex], model,
+                     data, model->body_jntadr[is->second.bodyIndex]);
+  }
+
+  // Two bodies held together are so the way they were as that began: MuJoCo
+  // takes it from where they are in the model.
+  void takeOverEqualities() {
+    if (!before)
+      return;
+    bool isPlaced = false;
+    for (const auto &[id, name] : equalityNamesById) {
+      const int now = mj_name2id(model, mjOBJ_EQUALITY, name.c_str());
+      if (now < 0)
+        continue;
+      mjtNum *held = model->eq_data + mjNEQDATA * now;
+      const int old = before.find(mjOBJ_EQUALITY, before.equalities, id);
+      const mjtNum *was =
+          old < 0 ? nullptr : before.model->eq_data + mjNEQDATA * old;
+      if (was && before.model->eq_type[old] == model->eq_type[now] &&
+          mju_dist3(was, held) < 1e-9) {
+        mju_copy(held, was, mjNEQDATA);
+        continue;
+      }
+      if (!id.starts_with("joint:"))
+        continue; // vertices, which are where they are in the model
+      if (!std::exchange(isPlaced, true))
+        mj_kinematics(model, data);
+      const bool isWeld = model->eq_type[now] == mjEQ_WELD;
+      // The anchor is in the first one for a point, in the second for a weld.
+      int in = model->eq_obj1id[now], other = model->eq_obj2id[now];
+      if (isWeld)
+        std::swap(in, other);
+      mjtNum anchor[3];
+      mju_mulMatVec3(anchor, data->xmat + 9 * in, held);
+      mju_addTo3(anchor, data->xpos + 3 * in);
+      mju_subFrom3(anchor, data->xpos + 3 * other);
+      mju_mulMatTVec3(held + 3, data->xmat + 9 * other, anchor);
+      if (isWeld) {
+        mjtNum back[4];
+        mju_negQuat(back, data->xquat + 4 * other);
+        mju_mulQuat(held + 6, back, data->xquat + 4 * in);
+      }
+    }
+  }
+
   // Moves the free vertices of the deformables that start out deformed from
   // where they were compiled, at rest, along the slides of their own bodies.
-  void startDeformables(const PhPhysicsSceneSnapshot &authored) {
-    for (const auto &deformable : authored.deformables) {
+  void startDeformables(const PhPhysicsSceneSnapshot &authored,
+                        const PhPhysicsSceneSnapshot &compiled) {
+    for (size_t at = 0; at < authored.deformables.size(); ++at) {
+      const auto &deformable = authored.deformables[at];
       const auto record = deformablesById.find(deformable.deformableId);
-      if (!startsDeformed(deformable) || record == deformablesById.end())
+      if (!startsDeformed(deformable) || record == deformablesById.end() ||
+          isOld(deformable.deformableId))
         continue;
-      const PhMatrix4f toWorld = deformable.worldTransform.toMatrix();
+      const PhMatrix4f toWorld =
+          compiled.deformables[at].worldTransform.toMatrix();
       const int address = model->flex_vertadr[record->second.flexIndex];
       for (size_t i = 0; i < deformable.vertices.size(); ++i) {
         const int vertex = address + static_cast<int>(i);
@@ -2971,6 +3459,218 @@ struct PhMujocoWorld::Impl {
         }
       }
     }
+  }
+
+  // Whether nothing else in the model goes by what this body is like.
+  bool isAlone(int body) const {
+    const int tree = model->body_treeid[body];
+    if (tree >= 0 &&
+        (model->tree_bodynum[tree] != 1 || model->body_jntnum[body] != 1 ||
+         model->jnt_type[model->body_jntadr[body]] != mjJNT_FREE))
+      return false;
+    for (int i = 0; i < model->nbody; ++i)
+      if (i != body && model->body_parentid[i] == body)
+        return false;
+    for (int i = 0; i < model->nwrap; ++i) {
+      const int id = model->wrap_objid[i];
+      const int type = model->wrap_type[i];
+      if (type == mjWRAP_SITE
+              ? model->site_bodyid[id] == body
+              : (type == mjWRAP_SPHERE || type == mjWRAP_CYLINDER ||
+                 type == mjWRAP_SPOOL) &&
+                    model->geom_bodyid[id] == body)
+        return false;
+    }
+    for (int i = 0; i < model->nsite; ++i)
+      if (model->site_bodyid[i] == body)
+        return false;
+    for (int i = 0; i < model->neq; ++i)
+      if (model->eq_objtype[i] == mjOBJ_BODY &&
+          (model->eq_obj1id[i] == body || model->eq_obj2id[i] == body))
+        return false;
+    for (int i = 0; i < model->nactuator; ++i)
+      if (model->actuator_trntype[i] == mjTRN_BODY &&
+          model->actuator_trnid[2 * i] == body)
+        return false;
+    const auto isIn = [&](const int *bodies, mjtSize count) {
+      return std::find(bodies, bodies + count, body) != bodies + count;
+    };
+    return !isIn(model->flex_vertbodyid, model->nflexvert) &&
+           !isIn(model->flex_nodebodyid, model->nflexnode);
+  }
+
+  // How far from where a body is its geoms reach.
+  mjtNum reachOf(int body) const {
+    mjtNum reach = 0.0;
+    const int first = model->body_geomadr[body];
+    for (int geom = first; geom < first + model->body_geomnum[body]; ++geom)
+      reach = std::max(reach, model->geom_type[geom] == mjGEOM_PLANE
+                                  ? mjMAXVAL
+                                  : mju_norm3(model->geom_pos + 3 * geom) +
+                                        model->geom_rbound[geom]);
+    return reach;
+  }
+
+  // What sleeps does not see that what it lies on is no longer there, nor does
+  // something that never moves wake it by growing into it.
+  void wakeNear(int body, mjtNum reach) {
+    if (!(model->opt.enableflags & mjENBL_SLEEP))
+      return;
+    for (int geom = 0; geom < model->ngeom; ++geom) {
+      const int tree = model->body_treeid[model->geom_bodyid[geom]];
+      if (tree >= 0 && data->tree_asleep[tree] >= 0 &&
+          mju_dist3(data->geom_xpos + 3 * geom, data->xpos + 3 * body) <
+              reach + model->geom_rbound[geom] + 0.01)
+        data->qvel[model->tree_dofadr[tree]] = 1e-9;
+    }
+  }
+
+  // Has a body another shape, in the model there is. MuJoCo says of the body by
+  // itself what it makes of that; `isWhole` where that is not enough.
+  bool changeShape(const PhPhysicsBodyDesc &body, bool &isWhole) {
+    const auto &colliders = collidersByBodyId[body.bodyId];
+    // A mesh has more or less of everything when its proportions are others.
+    for (const auto &collider : colliders) {
+      const auto shape = shapesById.find(collider.shapeId);
+      if (shape == shapesById.end() || pluginOf(collider.settings) ||
+          usesMeshGeometry(shape->second.type) ||
+          shape->second.type == PhCollisionShapeType::HeightField)
+        return false;
+    }
+    const auto name = bodyNamesById.find(body.bodyId);
+    const int id = name == bodyNamesById.end()
+                       ? -1
+                       : mj_name2id(model, mjOBJ_BODY, name->second.c_str());
+    if (id < 0)
+      return false;
+    std::ostringstream xml;
+    xml << "<mujoco><compiler angle=\"radian\" autolimits=\"true\"/>"
+           "<worldbody><body name=\"body\">\n";
+    if (body.motion == PhPhysicsBodyMotion::Dynamic)
+      xml << "<freejoint/>\n";
+    emitInertia(xml, body, "");
+    const auto records = std::exchange(geomRecordsByName, {});
+    const auto names = std::exchange(geomNamesByColliderId, {});
+    int geomIndex = 0;
+    const bool hasGeom = emitGeoms(xml, body, "", geomIndex);
+    const auto inSmall = std::exchange(geomNamesByColliderId, names);
+    geomRecordsByName = records;
+    xml << "</body></worldbody></mujoco>\n";
+    if (!hasGeom)
+      return false;
+    mjSpec *spec = mj_parseXMLString(xml.str().c_str(), nullptr, nullptr, 0);
+    const std::unique_ptr<mjModel, void (*)(mjModel *)> small(
+        spec ? mj_compile(spec, nullptr) : nullptr, mj_deleteModel);
+    if (spec)
+      mj_deleteSpec(spec);
+    // MuJoCo leaves out what is nought for a body it compiled as simple, and
+    // ends the process when it no longer is.
+    if (!small || (model->body_simple[id] &&
+                   small->body_sameframe[1] != mjSAMEFRAME_BODY))
+      return false;
+
+    const mjtNum reached = reachOf(id);
+    std::vector<std::pair<int, int>> geoms; // there, and here
+    for (const auto &[colliderId, geomName] : inSmall) {
+      const auto here = names.find(colliderId);
+      const int geom = here == names.end() ? -1
+                                           : mj_name2id(model, mjOBJ_GEOM,
+                                                        here->second.c_str());
+      if (geom < 0)
+        return false;
+      geoms.emplace_back(mj_name2id(small.get(), mjOBJ_GEOM, geomName.c_str()),
+                         geom);
+    }
+    for (const auto &[from, to] : geoms) {
+      mju_copy3(model->geom_size + 3 * to, small->geom_size + 3 * from);
+      mju_copy3(model->geom_pos + 3 * to, small->geom_pos + 3 * from);
+      mju_copy4(model->geom_quat + 4 * to, small->geom_quat + 4 * from);
+      mju_copy(model->geom_aabb + 6 * to, small->geom_aabb + 6 * from, 6);
+      model->geom_rbound[to] = small->geom_rbound[from];
+      mju_copy(model->geom_fluid + mjNFLUID * to,
+               small->geom_fluid + mjNFLUID * from, mjNFLUID);
+      model->geom_sameframe[to] = small->geom_sameframe[from];
+    }
+    mju_copy3(model->body_ipos + 3 * id, small->body_ipos + 3);
+    mju_copy4(model->body_iquat + 4 * id, small->body_iquat + 4);
+    mju_copy3(model->body_inertia + 3 * id, small->body_inertia + 3);
+    model->body_sameframe[id] = small->body_sameframe[1];
+    const mjtNum uplift = upliftOf(body);
+    const bool hadUplift =
+        std::exchange(model->body_gravcomp[id], uplift) > 0.0;
+    wakeNear(id, std::max(reached, reachOf(id)));
+
+    if (hadUplift != (uplift > 0.0) || !isAlone(id) ||
+        model->body_geomnum[id] != small->body_geomnum[1] ||
+        model->body_bvhnum[id] != small->body_bvhnum[1]) {
+      isWhole = true;
+      return true;
+    }
+    if (const int count = small->body_bvhnum[1])
+      mju_copy(model->bvh_aabb + 6 * model->body_bvhadr[id],
+               small->bvh_aabb + 6 * small->body_bvhadr[1], 6 * count);
+    mju_copy(model->body_invweight0 + 2 * id, small->body_invweight0 + 2, 2);
+    if (const int dof = model->body_dofadr[id]; dof >= 0) {
+      mju_copy(model->dof_M0 + dof, small->dof_M0, 6);
+      mju_copy(model->dof_invweight0 + dof, small->dof_invweight0, 6);
+    }
+    return true;
+  }
+
+  // Changes what collides of the bodies whose shapes are others now, and
+  // nothing of the rest. Not where the model would need more than other numbers
+  // for it: then it is to be built anew.
+  bool changeShapes(const PhPhysicsSceneSnapshot &snapshot) {
+    const auto oldShapes = std::exchange(shapesById, {});
+    const auto oldColliders = std::exchange(collidersByBodyId, {});
+    buildMaps(snapshot);
+    if (!model || !data)
+      return false;
+    const auto isSame = [&](const PhPhysicsColliderDesc &a,
+                            const PhPhysicsColliderDesc &b) {
+      const auto was = oldShapes.find(a.shapeId);
+      const auto is = shapesById.find(b.shapeId);
+      if (was == oldShapes.end() || is == shapesById.end())
+        return was == oldShapes.end() && is == shapesById.end();
+      return isSameShape(was->second, is->second) &&
+             a.localTransform.position() == b.localTransform.position() &&
+             a.localTransform.rotation() == b.localTransform.rotation();
+    };
+    bool isWhole = false;
+    for (const auto &body : snapshot.bodies) {
+      const auto was = oldColliders.find(body.bodyId);
+      const auto is = collidersByBodyId.find(body.bodyId);
+      if (was == oldColliders.end() || is == collidersByBodyId.end() ||
+          std::ranges::equal(was->second, is->second, isSame))
+        continue;
+      // What has another kind of shape is another geom.
+      if (!std::ranges::equal(was->second, is->second,
+                              [&](const auto &a, const auto &b) {
+                                const auto old = oldShapes.find(a.shapeId);
+                                const auto now = shapesById.find(b.shapeId);
+                                return old != oldShapes.end() &&
+                                       now != shapesById.end() &&
+                                       old->second.type == now->second.type;
+                              }) ||
+          !changeShape(body, isWhole))
+        return false;
+    }
+    if (isWhole) {
+      if (!scratch)
+        scratch.reset(mj_makeData(model));
+      if (!scratch)
+        return false;
+      // It takes from where the bodies are in the model how they are held
+      // together, which may be otherwise by now: see takeOverEqualities().
+      const std::vector<mjtNum> held(model->eq_data,
+                                     model->eq_data + mjNEQDATA * model->neq);
+      mj_setConst(model, scratch.get());
+      std::ranges::copy(held, model->eq_data);
+    }
+    shapes = shapesOf(snapshot);
+    // A ray may come before the next step.
+    mj_kinematics(model, data);
+    return true;
   }
 
   // Whether the world was last built from this topology -- even if MuJoCo
@@ -3297,7 +3997,15 @@ struct PhMujocoWorld::Impl {
   std::vector<Pulled> pulls;
   bool denseEqualityVolume = false;
   std::string topology;
+  std::string shapes;     // shapesOf() the same
   uint64_t structure = 0; // of the snapshot it has
+  Before before;
+  std::unordered_map<std::string, Rest> restById;
+  std::unordered_set<std::string> goingOn;            // bodies whose joints do
+  std::unordered_map<std::string, size_t> placesById; // placesOf() each
+  std::unordered_map<std::string, std::string> equalityNamesById;
+  // Where the model's constants are worked out, the simulation left alone.
+  std::unique_ptr<mjData, void (*)(mjData *)> scratch{nullptr, mj_deleteData};
 
   const char *actuatorTypeName(PhPhysicsActuatorType t) const {
     switch (t) {
@@ -3367,7 +4075,7 @@ PhMujocoWorld::PhMujocoWorld(const PhPhysicsWorldDesc &desc)
 PhMujocoWorld::~PhMujocoWorld() = default;
 
 void PhMujocoWorld::rebuild(const PhPhysicsSceneSnapshot &snapshot) {
-  _impl->rebuildFromSnapshot(snapshot);
+  _impl->rebuildFromSnapshot(snapshot, false);
 }
 
 void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
@@ -3375,15 +4083,21 @@ void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   const bool isSame =
       snapshot.structure && snapshot.structure == _impl->structure;
   if (!isSame && !_impl->topologyMatches(snapshot)) {
-    _impl->rebuildFromSnapshot(snapshot);
+    _impl->rebuildFromSnapshot(snapshot, true);
     return;
   }
 
+  const bool otherGround = !isSame && _impl->hasOtherGround(snapshot);
+  if (!isSame) {
+    if (_impl->shapes == shapesOf(snapshot)) {
+      _impl->buildMaps(snapshot);
+    } else if (!_impl->changeShapes(snapshot)) {
+      _impl->rebuildFromSnapshot(snapshot, true);
+      return;
+    }
+  }
   _impl->structure = snapshot.structure;
   _impl->desc = snapshot.world;
-  const bool otherGround = !isSame && _impl->hasOtherGround(snapshot);
-  if (!isSame)
-    _impl->buildMaps(snapshot);
   if (!_impl->model || !_impl->data)
     return;
   if (otherGround) {
@@ -3444,7 +4158,7 @@ void PhMujocoWorld::writeBack(PhPhysicsWriteBack &out) {
     return;
 
   out.bodies.reserve(out.bodies.size() + _impl->bodiesById.size());
-  for (const auto &[_, record] : _impl->bodiesById) {
+  for (auto &[_, record] : _impl->bodiesById) {
     if (record.motion == PhPhysicsBodyMotion::Static || record.bodyIndex < 0)
       continue;
 
@@ -3467,6 +4181,10 @@ void PhMujocoWorld::writeBack(PhPhysicsWriteBack &out) {
     body.angularVelocity = toPhantomAxial(toMujocoVector3(velocity));
     body.linearVelocity = toPhantom(toMujocoVector3(velocity + 3));
     body.hasVelocity = true;
+    record.saidPose = body.worldTransform;
+    record.saidVelocity = body.linearVelocity;
+    record.saidTurning = body.angularVelocity;
+    record.isSaid = true;
   }
   for (const auto &[_, record] : _impl->deformablesById) {
     if (record.flexIndex < 0 || record.flexIndex >= _impl->model->nflex)

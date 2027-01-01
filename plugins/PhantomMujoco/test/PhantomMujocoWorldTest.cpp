@@ -7,6 +7,7 @@
 #include <PhJoltProvider.hpp>
 #endif
 #include <core/PhLog.hpp>
+#include <core/PhMesh3d.hpp>
 #include <physics/PhPhysicsWorld.hpp>
 
 #include <algorithm>
@@ -18,6 +19,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -752,7 +754,7 @@ void run(PhPhysicsWorld &world, const PhPhysicsSceneSnapshot &snapshot,
 
 // A servo let go (a robot's Damp: gain and damping 0) and taken up again: the
 // arm drops, then comes back to where the servo holds it, without the model
-// being compiled again (a compile resets the simulation).
+// being compiled again (slow, every frame).
 TEST(PhantomMujocoWorldTest, AServoLetGoAndTakenUpAgainHoldsTheSamePose) {
   auto snapshot = makeServoArmSnapshot();
   PhMujocoProvider provider;
@@ -1064,4 +1066,485 @@ TEST(PhantomMujocoWorldTest, DeformablesMujocoNoLongerCompilesAreFitted) {
   tetrahedron.elements = {0, 1, 2, 3};
   tetrahedron.intersectionFreeContact = true;
   EXPECT_TRUE(std::isfinite(lowestVertex(volume)));
+}
+
+namespace {
+
+// As the scene does: where the bodies have got to goes back into what it tells.
+void tell(PhPhysicsSceneSnapshot &snapshot, const PhPhysicsWriteBack &back) {
+  for (auto &body : snapshot.bodies) {
+    const auto *said = findBody(back, body.bodyId);
+    if (!said || body.motion != PhPhysicsBodyMotion::Dynamic)
+      continue;
+    body.worldTransform.setPosition(said->worldTransform.position());
+    body.worldTransform.setRotation(said->worldTransform.rotation());
+    body.linearVelocity = said->linearVelocity;
+    body.angularVelocity = said->angularVelocity;
+  }
+}
+
+PhPhysicsWriteBack stepTold(PhPhysicsWorld &world,
+                            PhPhysicsSceneSnapshot &snapshot) {
+  world.syncFromScene(snapshot);
+  world.step(1.0 / 60.0);
+  PhPhysicsWriteBack back;
+  world.writeBack(back);
+  tell(snapshot, back);
+  return back;
+}
+
+void addBox(PhPhysicsSceneSnapshot &snapshot, const std::string &id,
+            const PhVector3f &position, const PhVector3f &half,
+            PhPhysicsBodyMotion motion = PhPhysicsBodyMotion::Dynamic) {
+  PhCollisionShapeDesc shape;
+  shape.shapeId = id + "-shape";
+  shape.type = PhCollisionShapeType::Box;
+  shape.halfExtents = half;
+  snapshot.shapes.push_back(shape);
+  PhPhysicsColliderDesc collider;
+  collider.colliderId = id + "-collider";
+  collider.nodeId = id + "-node";
+  collider.bodyId = id;
+  collider.shapeId = shape.shapeId;
+  collider.materialId = "mat";
+  snapshot.colliders.push_back(collider);
+  PhPhysicsBodyDesc body;
+  body.bodyId = id;
+  body.nodeId = collider.nodeId;
+  body.motion = motion;
+  body.mass = 1.0f;
+  body.worldTransform.setPosition(position);
+  snapshot.bodies.push_back(body);
+}
+
+// The first body, a box, in another size, as the scene tells of it.
+void resize(PhPhysicsSceneSnapshot &snapshot, const PhVector3f &half) {
+  auto &shape = snapshot.shapes[0];
+  shape.halfExtents = half;
+  shape.shapeId = "box@" + std::to_string(half.x()) + "," +
+                  std::to_string(half.y()) + "," + std::to_string(half.z());
+  snapshot.colliders[0].shapeId = shape.shapeId;
+}
+
+std::shared_ptr<PhMesh3d> makeBoxMesh(const PhVector3f &halfExtents) {
+  std::array<PhMesh3d::Vertex, 8> vertices{};
+  size_t index = 0;
+  for (float x : {-halfExtents.x(), halfExtents.x()})
+    for (float y : {-halfExtents.y(), halfExtents.y()})
+      for (float z : {-halfExtents.z(), halfExtents.z()})
+        vertices[index++].position = {x, y, z};
+  auto mesh = std::make_shared<PhMesh3d>();
+  mesh->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                  sizeof(vertices)),
+      static_cast<uint32_t>(vertices.size()));
+  return mesh;
+}
+
+// An arm of one metre along x from a hinge in the air.
+void addArm(PhPhysicsSceneSnapshot &snapshot) {
+  addBox(snapshot, "anchor", {0.0f, 10.0f, 0.0f}, {0.05f, 0.05f, 0.05f},
+         PhPhysicsBodyMotion::Static);
+  addBox(snapshot, "arm", {1.0f, 10.0f, 0.0f}, {0.1f, 0.1f, 0.1f});
+  PhPhysicsJointDesc hinge;
+  hinge.jointId = "hinge";
+  hinge.bodyId = "arm";
+  hinge.connectedBodyId = "anchor";
+  hinge.type = PhPhysicsJointType::Hinge;
+  hinge.anchor = {-1.0f, 0.0f, 0.0f};
+  hinge.axis = {0.0f, 0.0f, 1.0f};
+  snapshot.joints.push_back(hinge);
+}
+
+// One that hangs and swings, rather than keep its shape.
+PhPhysicsDeformableDesc makeLimpCloth() {
+  auto cloth = makeClothSnapshot().deformables[0];
+  cloth.young = 0.0f;
+  cloth.elastic2d = PhPhysicsDeformableElastic2d::None;
+  cloth.equality = PhPhysicsDeformableEquality::Edge;
+  return cloth;
+}
+
+// A cloth in the air, by two of its corners.
+void addHungCloth(PhPhysicsSceneSnapshot &snapshot) {
+  auto cloth = makeLimpCloth();
+  cloth.worldTransform.setPosition({0.0f, 10.0f, 0.0f});
+  cloth.fixedVertices = {0, 4};
+  snapshot.deformables.push_back(cloth);
+}
+
+PhPhysicsSceneSnapshot makeGroundSnapshot() {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.bodies[0].worldTransform.setPosition({-30.0f, 0.5f, 0.0f});
+  addBox(snapshot, "ground", {0.0f, -0.5f, 0.0f}, {80.0f, 0.5f, 80.0f},
+         PhPhysicsBodyMotion::Static);
+  return snapshot;
+}
+
+enum class Change { Grows, GrowsOnAJoint, GrowsAsMesh, IsAdded };
+
+} // namespace
+
+// The scene changes a thing far from the others while they move. Whether the
+// model takes that as it is or has to be compiled again, they go on.
+TEST(PhantomMujocoWorldTest, WhatChangesLeavesTheOthersAsTheyAre) {
+  const auto flying = [](PhPhysicsSceneSnapshot &snapshot) {
+    addBox(snapshot, "arm", {0.0f, 40.0f, 0.0f}, {0.2f, 0.4f, 0.3f});
+    snapshot.bodies.back().linearVelocity = {1.0f, 3.0f, 0.0f};
+    snapshot.bodies.back().angularVelocity = {1.0f, 2.0f, 0.5f};
+  };
+  const auto limited = [](PhPhysicsSceneSnapshot &snapshot) {
+    addArm(snapshot);
+    snapshot.joints.back().lowerLimit = -0.5f;
+    snapshot.joints.back().upperLimit = 0.5f;
+  };
+  const auto servo = [](PhPhysicsSceneSnapshot &snapshot) {
+    addArm(snapshot);
+    PhPhysicsActuatorDesc actuator;
+    actuator.actuatorId = "servo";
+    actuator.targetId = "hinge";
+    actuator.type = PhPhysicsActuatorType::Position;
+    actuator.gain = 200.0f;
+    actuator.damping = 20.0f;
+    actuator.forceMin = -60.0f;
+    actuator.forceMax = 60.0f;
+    actuator.control = 0.5f;
+    snapshot.actuators.push_back(actuator);
+  };
+  const std::vector<
+      std::pair<const char *, std::function<void(PhPhysicsSceneSnapshot &)>>>
+      others{{"flying", flying},
+             {"swinging", addArm},
+             {"limited", limited},
+             {"servo", servo},
+             {"cloth", addHungCloth}};
+  PhMujocoProvider provider;
+  for (const auto &[name, add] : others)
+    for (const Change change : {Change::Grows, Change::GrowsOnAJoint,
+                                Change::GrowsAsMesh, Change::IsAdded}) {
+      SCOPED_TRACE(name);
+      SCOPED_TRACE(static_cast<int>(change));
+      const auto run = [&](bool changes) {
+        auto snapshot = makeGroundSnapshot();
+        if (change == Change::GrowsAsMesh) {
+          auto &shape = snapshot.shapes[0];
+          shape.type = PhCollisionShapeType::ConvexHull;
+          shape.mesh = makeBoxMesh(shape.halfExtents);
+        }
+        if (change == Change::GrowsOnAJoint) {
+          PhPhysicsJointDesc slider;
+          slider.jointId = "slider";
+          slider.bodyId = "body";
+          slider.connectedBodyId = "ground";
+          slider.type = PhPhysicsJointType::Slider;
+          snapshot.joints.push_back(slider);
+        }
+        add(snapshot);
+        auto world = provider.createWorld(snapshot.world);
+        world->rebuild(snapshot);
+        std::vector<PhVector3f> path;
+        for (int i = 0; i < 120; ++i) {
+          if (changes && change == Change::IsAdded) {
+            if (i == 40)
+              addBox(snapshot, "new", {-40.0f, 0.5f, 0.0f}, {0.5f, 0.5f, 0.5f});
+          } else if (changes && i >= 40 && i < 60) {
+            const float half = 0.5f + 0.025f * static_cast<float>(i - 39);
+            resize(snapshot, {half, half, half});
+            if (change == Change::GrowsAsMesh)
+              snapshot.shapes[0].mesh = makeBoxMesh({half, half, half});
+          }
+          const auto back = stepTold(*world, snapshot);
+          if (!back.deformables.empty())
+            path.push_back(back.deformables[0].worldVertices.back());
+          else if (const auto *arm = findBody(back, "arm"))
+            path.push_back(arm->worldTransform.position());
+        }
+        return path;
+      };
+      const auto still = run(false), changed = run(true);
+      ASSERT_EQ(still.size(), 120u);
+      ASSERT_EQ(changed.size(), 120u);
+      EXPECT_GT((still[39] - still[0]).norm(), 0.05f) << "it moves";
+      for (size_t i = 0; i < still.size(); ++i)
+        ASSERT_LT((still[i] - changed[i]).norm(), 2e-3f) << i;
+    }
+}
+
+// It falls and turns as one that was that large from the beginning.
+TEST(PhantomMujocoWorldTest, AnotherSizeIsAsHeavyToTurn) {
+  for (const int kind : {0, 1, 2, 3}) {
+    SCOPED_TRACE(kind);
+    auto small = makeFallingBoxSnapshot();
+    addBox(small, "ground", {0.0f, -0.5f, 0.0f}, {40.0f, 0.5f, 40.0f},
+           PhPhysicsBodyMotion::Static);
+    small.bodies[0].worldTransform.setRotation(
+        PhQuaternionf(PhVector3f(0.6f, 0.0f, 0.8f), 0.5f));
+    small.bodies[0].angularVelocity = {0.5f, 1.0f, 0.0f};
+    if (kind == 1) { // off its centre, and one of two
+      PhCollisionShapeDesc ball;
+      ball.shapeId = "ball";
+      ball.type = PhCollisionShapeType::Sphere;
+      ball.radius = 0.3f;
+      small.shapes.push_back(ball);
+      auto collider = small.colliders[0];
+      collider.colliderId = "second";
+      collider.shapeId = "ball";
+      collider.localTransform.setPosition({0.7f, 0.2f, 0.0f});
+      small.colliders.push_back(collider);
+    }
+    if (kind == 2) { // in a medium
+      small.world.fluidDensity = 1.2f;
+      small.bodies[0].fluidModel = PhPhysicsFluidModel::Aerodynamic;
+    }
+    if (kind == 3) { // on a joint
+      PhPhysicsJointDesc hinge;
+      hinge.jointId = "hinge";
+      hinge.bodyId = "body";
+      hinge.connectedBodyId = "ground";
+      hinge.type = PhPhysicsJointType::Hinge;
+      hinge.anchor = {-0.5f, 0.0f, 0.0f};
+      hinge.axis = {0.0f, 0.0f, 1.0f};
+      small.joints.push_back(hinge);
+    }
+    auto large = small;
+    resize(large, {0.4f, 1.0f, 0.2f});
+    PhMujocoProvider provider;
+    auto changed = provider.createWorld(small.world);
+    changed->rebuild(small);
+    changed->syncFromScene(large);
+    // It turns about another middle now, and goes as fast as it did.
+    PhPhysicsWriteBack before;
+    changed->writeBack(before);
+    tell(large, before);
+    auto made = provider.createWorld(large.world);
+    made->rebuild(large);
+    for (int i = 0; i < 50; ++i) {
+      changed->step(1.0 / 60.0);
+      made->step(1.0 / 60.0);
+    }
+    PhPhysicsWriteBack one, two;
+    changed->writeBack(one);
+    made->writeBack(two);
+    ASSERT_NE(findBody(one, "body"), nullptr);
+    ASSERT_NE(findBody(two, "body"), nullptr);
+    const auto &a = findBody(one, "body")->worldTransform;
+    const auto &b = findBody(two, "body")->worldTransform;
+    EXPECT_LT((a.position() - b.position()).norm(), 2e-3f);
+    EXPECT_GT(std::abs(a.rotation().dot(b.rotation())), 0.99999f);
+    // It has turned by then: a wrong inertia would show.
+    EXPECT_LT(
+        std::abs(a.rotation().dot(small.bodies[0].worldTransform.rotation())),
+        0.999f);
+  }
+}
+
+// What has come to rest on a thing comes down when that gets lower, asleep or
+// not, and up when it grows.
+TEST(PhantomMujocoWorldTest, WhatRestsOnABodyFollowsItsSize) {
+  for (const auto motion :
+       {PhPhysicsBodyMotion::Static, PhPhysicsBodyMotion::Dynamic})
+    for (const bool sleeps : {false, true}) {
+      SCOPED_TRACE(static_cast<int>(motion));
+      SCOPED_TRACE(sleeps);
+      auto snapshot = makeFallingBoxSnapshot();
+      snapshot.bodies[0].motion = motion;
+      snapshot.bodies[0].worldTransform.setPosition({0.0f, 0.5f, 0.0f});
+      addBox(snapshot, "ground", {0.0f, -0.5f, 0.0f}, {40.0f, 0.5f, 40.0f},
+             PhPhysicsBodyMotion::Static);
+      addBox(snapshot, "upper", {0.0f, 1.25f, 0.0f}, {0.25f, 0.25f, 0.25f});
+      if (sleeps) {
+        auto settings = std::make_shared<PhMujocoSettingsResource>();
+        settings->setEnableFlags(mjENBL_SLEEP);
+        snapshot.world.settings = settings;
+      }
+      PhMujocoProvider provider;
+      auto world = provider.createWorld(snapshot.world);
+      world->rebuild(snapshot);
+      const auto heightAfter = [&](int steps) {
+        PhPhysicsWriteBack back;
+        for (int i = 0; i < steps; ++i)
+          back = stepTold(*world, snapshot);
+        const auto *upper = findBody(back, "upper");
+        return upper ? upper->worldTransform.position().y() : -1000.0f;
+      };
+      EXPECT_NEAR(heightAfter(180), 1.25f, 0.02f);
+      resize(snapshot, {0.5f, 0.2f, 0.5f});
+      // One that lies on the ground has its middle lower by then.
+      const float top = motion == PhPhysicsBodyMotion::Static ? 0.7f : 0.4f;
+      EXPECT_NEAR(heightAfter(180), top + 0.25f, 0.02f);
+      for (int i = 1; i <= 30; ++i) {
+        resize(snapshot, {0.5f, 0.2f + 0.01f * static_cast<float>(i), 0.5f});
+        heightAfter(1);
+      }
+      EXPECT_NEAR(heightAfter(180), 1.25f, 0.02f);
+    }
+}
+
+// What the scene has put elsewhere is there, though the model is another.
+TEST(PhantomMujocoWorldTest, AMovedBodyIsWhereTheScenePutIt) {
+  auto snapshot = makeGroundSnapshot();
+  addBox(snapshot, "moved", {0.0f, 40.0f, 0.0f}, {0.2f, 0.2f, 0.2f});
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 30; ++i)
+    stepTold(*world, snapshot);
+  for (auto &body : snapshot.bodies)
+    if (body.bodyId == "moved") {
+      body.worldTransform.setPosition({5.0f, 20.0f, 0.0f});
+      body.linearVelocity = {0.0f, 0.0f, 0.0f};
+    }
+  addBox(snapshot, "new", {-40.0f, 0.5f, 0.0f}, {0.5f, 0.5f, 0.5f});
+  const auto back = stepTold(*world, snapshot);
+  ASSERT_NE(findBody(back, "moved"), nullptr);
+  const auto position = findBody(back, "moved")->worldTransform.position();
+  EXPECT_NEAR(position.x(), 5.0f, 1e-3f);
+  EXPECT_NEAR(position.y(), 20.0f, 0.01f);
+}
+
+// rebuild() is play beginning: nothing of what was goes on.
+TEST(PhantomMujocoWorldTest, ARebuildStartsAfresh) {
+  auto snapshot = makeGroundSnapshot();
+  addArm(snapshot);
+  addHungCloth(snapshot);
+  const auto start = snapshot;
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  const auto first = stepTold(*world, snapshot);
+  for (int i = 0; i < 40; ++i)
+    stepTold(*world, snapshot);
+  auto again = start;
+  world->rebuild(again);
+  const auto second = stepTold(*world, again);
+  ASSERT_NE(findBody(second, "arm"), nullptr);
+  EXPECT_LT((findBody(first, "arm")->worldTransform.position() -
+             findBody(second, "arm")->worldTransform.position())
+                .norm(),
+            1e-5f);
+  ASSERT_EQ(second.deformables.size(), 1u);
+  EXPECT_LT((first.deformables[0].worldVertices.back() -
+             second.deformables[0].worldVertices.back())
+                .norm(),
+            1e-5f);
+}
+
+// Two arms whose ends a joint holds together: a loop, which MuJoCo closes with
+// a constraint that goes by where the bodies are as it compiles.
+TEST(PhantomMujocoWorldTest, ALoopStaysClosedAsTheModelIsCompiledAgain) {
+  for (const auto type : {PhPhysicsJointType::Fixed, PhPhysicsJointType::Ball})
+    for (const bool closesInPlay : {false, true}) {
+      SCOPED_TRACE(static_cast<int>(type));
+      SCOPED_TRACE(closesInPlay);
+      auto snapshot = makeGroundSnapshot();
+      addArm(snapshot);
+      addBox(snapshot, "anchor2", {0.0f, 10.0f, 3.0f}, {0.05f, 0.05f, 0.05f},
+             PhPhysicsBodyMotion::Static);
+      addBox(snapshot, "arm2", {1.0f, 10.0f, 3.0f}, {0.1f, 0.1f, 0.1f});
+      auto hinge = snapshot.joints[0];
+      hinge.jointId = "hinge2";
+      hinge.bodyId = "arm2";
+      hinge.connectedBodyId = "anchor2";
+      snapshot.joints.push_back(hinge);
+      PhPhysicsJointDesc loop;
+      loop.jointId = "loop";
+      loop.bodyId = "arm2";
+      loop.connectedBodyId = "arm";
+      loop.type = type;
+      loop.anchor = {0.0f, 0.0f, -1.5f};
+      if (!closesInPlay)
+        snapshot.joints.push_back(loop);
+      PhMujocoProvider provider;
+      const auto run = [&](bool changes) {
+        auto told = snapshot;
+        auto world = provider.createWorld(told.world);
+        world->rebuild(told);
+        std::vector<PhVector3f> path;
+        for (int i = 0; i < 120; ++i) {
+          if (changes && i == 30)
+            addBox(told, "new", {-40.0f, 0.5f, 0.0f}, {0.5f, 0.5f, 0.5f});
+          if (closesInPlay && changes && i == 30)
+            told.joints.push_back(loop);
+          const auto back = stepTold(*world, told);
+          for (const char *id : {"arm", "arm2"})
+            if (const auto *arm = findBody(back, id))
+              path.push_back(arm->worldTransform.position());
+        }
+        return path;
+      };
+      const auto still = run(false), changed = run(true);
+      ASSERT_EQ(still.size(), 240u);
+      ASSERT_EQ(changed.size(), 240u);
+      for (size_t i = 0; i < still.size(); ++i)
+        ASSERT_LT((still[i] - changed[i]).norm(), 0.01f) << i;
+    }
+}
+
+// A cloth on a moving thing stays on it, as it is.
+TEST(PhantomMujocoWorldTest, APinnedClothGoesOnWithItsBody) {
+  auto snapshot = makeGroundSnapshot();
+  addArm(snapshot);
+  auto cloth = makeLimpCloth();
+  cloth.worldTransform.setPosition({1.2f, 9.8f, 0.0f});
+  for (const uint32_t vertex : {0u, 4u}) {
+    PhPhysicsDeformablePin pin;
+    pin.vertex = vertex;
+    pin.bodyId = "arm";
+    pin.localAnchor = cloth.vertices[vertex] + PhVector3f(0.2f, -0.2f, 0.0f);
+    cloth.pins.push_back(pin);
+  }
+  snapshot.deformables.push_back(cloth);
+  PhMujocoProvider provider;
+  const auto run = [&](bool changes) {
+    auto told = snapshot;
+    auto world = provider.createWorld(told.world);
+    world->rebuild(told);
+    std::vector<PhVector3f> path;
+    for (int i = 0; i < 90; ++i) {
+      if (changes && i == 30)
+        addBox(told, "new", {-40.0f, 0.5f, 0.0f}, {0.5f, 0.5f, 0.5f});
+      const auto back = stepTold(*world, told);
+      if (!back.deformables.empty())
+        for (const size_t vertex : {size_t{0}, size_t{24}})
+          path.push_back(back.deformables[0].worldVertices[vertex]);
+    }
+    return path;
+  };
+  const auto still = run(false), changed = run(true);
+  ASSERT_EQ(still.size(), 180u);
+  ASSERT_EQ(changed.size(), 180u);
+  EXPECT_GT((still[60] - still[0]).norm(), 0.5f) << "it moves";
+  for (size_t i = 0; i < still.size(); ++i)
+    ASSERT_LT((still[i] - changed[i]).norm(), 0.01f) << i;
+}
+
+// One that grows costs what it is, not what all there is does.
+TEST(PhantomMujocoWorldTest, GrowingCompilesNothingOfTheRest) {
+  auto snapshot = makeGroundSnapshot();
+  for (int i = 0; i < 200; ++i)
+    addBox(snapshot, "other" + std::to_string(i),
+           {2.0f * static_cast<float>(i % 20), 0.5f,
+            2.0f * static_cast<float>(i / 20)},
+           {0.5f, 0.5f, 0.5f});
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  const auto median = [](const auto &call) {
+    std::vector<double> times;
+    for (int i = 0; i < 9; ++i) {
+      const auto start = std::chrono::steady_clock::now();
+      call(i);
+      times.push_back(std::chrono::duration<double, std::milli>(
+                          std::chrono::steady_clock::now() - start)
+                          .count());
+    }
+    std::ranges::sort(times);
+    return times[times.size() / 2];
+  };
+  const double whole = median([&](int) { world->rebuild(snapshot); });
+  const double one = median([&](int i) {
+    const float half = 0.51f + 0.01f * static_cast<float>(i);
+    resize(snapshot, {half, half, half});
+    world->syncFromScene(snapshot);
+  });
+  EXPECT_LT(one, whole / 3.0);
 }
