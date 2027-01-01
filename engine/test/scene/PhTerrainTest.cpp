@@ -20,6 +20,7 @@
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/physics/PhColliderComponent3d.hpp>
 #include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
+#include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -351,6 +352,10 @@ TEST(PhTerrainCollision, AColliderGoesByWhatAGraphMakes) {
   node->addComponent(shown);
   auto collider = std::make_shared<PhColliderComponent3d>();
   node->addComponent(collider);
+  // As large as its node for the body it is of.
+  auto body = std::make_shared<PhRigidBodyComponent3d>();
+  body->setMotionType(PhPhysicsBodyMotion::Static);
+  node->addComponent(body);
   scene.load();
 
   EXPECT_FALSE(collider->met().get());

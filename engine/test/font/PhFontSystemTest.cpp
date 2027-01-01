@@ -91,7 +91,8 @@ TEST(PhFontSystemTest, AKindOfFontComesToOneOfThatKind) {
     const auto plain = PhFontSystem::faceFor("sans-serif", style);
     const auto serif = PhFontSystem::faceFor("serif", style);
     ASSERT_TRUE(plain && serif);
-    EXPECT_EQ(plain->style, style);
+    // Not by its name: many a font of a Mac has that in Japanese first.
+    EXPECT_EQ(plain->weight, PhFontSystem::weightOf(style)) << plain->style;
     EXPECT_NE(plain->family, serif->family);
 #ifdef _WIN32
     EXPECT_TRUE(plain->family == "Segoe UI" || plain->family == "Arial")
