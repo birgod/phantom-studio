@@ -16,6 +16,8 @@ mattered. Of what did change, from what is known for sure to what is a guess:
 What there only is more of (a function, a member) does nothing before it is
 used, and what uses it changed as well.
 
+The record is Linux's, and read for the other platforms by plain().
+
 So it can miss one, as when a test of one module fails from how another starts.
 Run them all before a release.
 """
@@ -31,25 +33,41 @@ from pathlib import Path
 
 from .cpp import (declaration_places, is_same, only_declares_more,
                   without_comments)
-from .ninja import Graph
+from .ninja import OBJECTS, Graph
 from .tests import Program
 
-LIBRARIES = ("libPhEngine.so", "libPhEditor.so")
+LIBRARIES = ("PhEngine.module", "PhEditor.module")
 SOURCES = ("engine/src/", "editor/src/")
 STAMP = "PhBuildStamp.hpp"  # the commit, in the engine's version
 CODE = (".cpp", ".hpp", ".h", ".c", ".mm", ".hlsl", ".hlsli", ".md", "CMakeLists.txt",
         "conanfile.py")
 WHOLE = ("engine/test/reflection/", "engine/test/scripting/")
-PLUGIN = re.compile(r"/bin/plugins/[^/]+/bin/[^/]+/libPhantom[^/]*\.so$")
+MODULES = (".so", ".dylib", ".dll")
+PLUGIN = re.compile(r"/bin/plugins/[^/]+/bin/[^/]+/Phantom[^/]*\.module$")
+PLATFORM = re.compile(r"/bin/(linux|macos|windows)-[a-z0-9]+/")
+
+
+def plain(path: str) -> str:
+    """One name for what each platform calls its own."""
+    path = PLATFORM.sub("/bin/*/", path)
+    stem, _, suffix = path.rpartition(".")
+    if suffix in ("spv", "dxil", "msl"):
+        return f"{stem}.shader"
+    if suffix == "exe":
+        return stem
+    if path.endswith(MODULES):
+        folder, slash, name = stem.rpartition("/")
+        return f"{folder}{slash}{name.removeprefix('lib')}.module"
+    return path
 
 
 class Record:
     """What tools/affected/record.py measured. Programs are bits of a number."""
 
     def __init__(self, data: dict):
-        self.programs: list[str] = data["programs"]
-        self.unmeasured = set(data["unmeasured"])
-        self.opened = {p: int(b, 16) for p, b in data["opened"].items()}
+        self.programs = [plain(p) for p in data["programs"]]
+        self.unmeasured = {plain(p) for p in data["unmeasured"]}
+        self.opened = {plain(p): int(b, 16) for p, b in data["opened"].items()}
         self.sources = data["sources"]
         for source in self.sources.values():
             source["functions"] = [(a, b, bool(loads), int(bits, 16))
@@ -71,6 +89,16 @@ class Record:
     def names(self, bits: int) -> set[str]:
         return {n for i, n in enumerate(self.programs) if bits >> i & 1}
 
+    def users_near(self, source: str) -> set[str]:
+        """For one it does not know: what uses the others of its folder."""
+        folder = os.path.dirname(source)
+        while folder:
+            if found := set().union(*(self.users(s) for s in self.sources
+                                      if s.startswith(f"{folder}/"))):
+                return found
+            folder = os.path.dirname(folder)
+        return set(self.programs)
+
     def users(self, source: str) -> set[str]:
         bits = 0
         start = self.starting.bit_count()
@@ -84,24 +112,38 @@ class Selection:
     """`before` gives a file's text as the tests last passed with it, `now` as
     it is; None where there is none."""
 
-    def __init__(self, root: Path, build: Path, graph: Graph, record: Record,
+    def __init__(self, graph: Graph, record: Record,
                  programs: dict[str, Program], before: Callable[[str], str | None],
                  now: Callable[[str], str | None]):
         self.graph, self.record, self.programs = graph, record, programs
         self.before, self.now = before, now
-        self.build = os.path.relpath(build, root)
+        self.build = graph.build[len(graph.root) + 1:]
         self.why: dict[str, str] = {}  # program -> the first reason
-        self.homes = {name: self._home(name, program, root)
+        self.homes = {name: self._home(name, program)
                       for name, program in programs.items()}
+        self.real = {plain(name): name for name in programs}
 
-    def _home(self, name: str, program: Program, root: Path) -> str:
+    def check(self) -> None:
+        """That the build tree was understood: what was not would select nothing."""
+        for name in self.programs:
+            if name.startswith(f"{self.build}/") and name not in self.graph.made_of:
+                raise RuntimeError(f"nothing is known to make {name}")
+        made = {plain(path) for path in self.graph.made_of}
+        for library in LIBRARIES:
+            if f"{self.build}/bin/{library}" not in made:
+                raise RuntimeError(f"nothing is known to make {library}")
+        if not any(path.endswith(OBJECTS)
+                   for path in self.graph.uses.get("engine/src/core/PhObject.hpp", ())):
+            raise RuntimeError("no object is known to use PhObject.hpp")
+
+    def _home(self, name: str, program: Program) -> str:
         """The folder of its test."""
         if folder := self._folder(name):
             return folder
         for argument in program.command[1:]:
-            path = os.path.relpath(argument, root)
-            if os.path.isabs(argument) and not path.startswith(".."):
-                return os.path.dirname(path) + "/"
+            path = argument.replace("\\", "/")
+            if path.startswith(f"{self.graph.root}/"):
+                return os.path.dirname(path[len(self.graph.root) + 1:]) + "/"
         return ""
 
     def _folder(self, output: str) -> str:
@@ -109,13 +151,13 @@ class Selection:
         for made in self.graph.made_of.get(output, []):
             head, found, _ = made.partition("/CMakeFiles/")
             if found:
-                return os.path.relpath(head, self.build) + "/"
+                return head[len(self.build) + 1:] + "/"
         return ""
 
     def add(self, programs, why: str) -> None:
         for program in programs:
-            if program in self.programs:
-                self.why.setdefault(program, why)
+            if name := self.real.get(plain(program)):
+                self.why.setdefault(name, why)
 
     def add_in(self, folders, why: str) -> None:
         self.add([p for p, home in self.homes.items()
@@ -139,9 +181,9 @@ class Selection:
         # A folder copied beside the programs as it is (templates/).
         bits |= opened.get(f"{self.build}/bin/{file}", 0)
         self.add(self.record.names(bits), f"opens {file}")
-        if file.endswith("conanfile.py"):  # other libraries, in what is linked
-            home = os.path.dirname(file) + "/"
-            self.add_in([home] if home.startswith("plugins/") else [""], file)
+        # Other libraries, in what is linked.
+        if "conan/" in file or file.endswith("conanfile.py"):
+            self._libraries(file)
         if bits or file.endswith(CODE):
             return
         if file.startswith("plugins/"):
@@ -149,9 +191,21 @@ class Selection:
         elif "/test/" in file:
             self.add_in([os.path.dirname(file) + "/"], f"beside {file}")
 
+    def _libraries(self, file: str) -> None:
+        plugin = "/".join(file.split("/")[:2]) + "/"
+        if not file.startswith("plugins/Phantom"):
+            self.add_in(["plugins/" if file.startswith("plugins/") else ""], file)
+            return
+        self.add_in([plugin], file)
+        for output in self.graph.made_of:
+            if output.endswith(MODULES) and self._folder(output) == plugin:
+                self._open(output)
+
     def _output(self, output: str, changed: set[str]) -> None:
-        if not output.endswith(".o"):
+        if not output.endswith(OBJECTS):
             self._open(output)
+            return
+        if "/cmake_pch." in output:  # MSVC links it: what is in it is used elsewhere
             return
         left, seen = [output], {output}
         while left:
@@ -160,18 +214,24 @@ class Selection:
                 if made in seen:
                     continue
                 seen.add(made)
+                module = self._module(made)
                 if made in self.programs:
                     self.add([made], f"itself: {output}")
-                elif os.path.basename(made) in LIBRARIES:
-                    self._object(path, made, changed)
-                elif made.endswith(".so"):
-                    self._open(made)
+                elif os.path.basename(plain(module)) in LIBRARIES:
+                    self._object(path, module, changed)
+                elif module:
+                    self._open(module)
                 else:
                     left.append(made)
 
+    def _module(self, output: str) -> str:
+        """The shared library this is or links to, or nothing."""
+        return next((o for o in self.graph.beside.get(output, [output])
+                     if o.endswith(MODULES)), "")
+
     def _open(self, output: str) -> None:
-        bits = self.record.opened.get(output, 0)
-        if output.endswith(".so"):
+        bits = self.record.opened.get(plain(output), 0)
+        if output.endswith(MODULES):
             bits &= ~self.record.starting
             if (folder := self._folder(output)).startswith("plugins/"):
                 self.add_in([folder], f"of the plugin {output}")
@@ -191,12 +251,17 @@ class Selection:
                 return
         # A new test, or one that could not be measured.
         known = set(self.record.programs) - self.record.unmeasured
-        self.add(set(self.programs) - known, "not in the record")
+        self.add(self.real.keys() - known, "not in the record")
         if source not in self.record.sources:
-            # A new one, or without anything that runs, says nothing by itself.
+            if source.startswith(SOURCES):
+                # A new one says nothing by itself. Others are newer than the
+                # record, or of a platform it is not of.
+                if self.before(source) is not None:
+                    self.add(self.record.users_near(source), f"is near {source}")
             # What Qt makes of a header is seen in the header's own source.
-            if not source.startswith(SOURCES) and "_autogen/" not in output:
-                self.add(self.graph.uses.get(library, ()), output)
+            elif "_autogen/" not in output:
+                for linked in self.graph.beside.get(library, [library]):
+                    self.add(self.graph.uses.get(linked, ()), output)
             return
         if headers or source not in changed:
             self.add(self.record.users(source),

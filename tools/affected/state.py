@@ -23,8 +23,11 @@ class State:
     def load(root: Path, file: Path) -> "State | None":
         try:
             data = json.loads(file.read_text(encoding="utf-8"))
-            git(root, "cat-file", "-e", data["commit"])
-        except (OSError, subprocess.CalledProcessError):
+            try:
+                git(root, "cat-file", "-e", data["commit"])
+            except subprocess.CalledProcessError:  # CI's checkout has but one
+                git(root, "fetch", "--quiet", "--depth", "1", "origin", data["commit"])
+        except (OSError, ValueError, subprocess.CalledProcessError):
             return None
         return State(root, data["commit"], data["others"], data["owed"], data["outputs"])
 

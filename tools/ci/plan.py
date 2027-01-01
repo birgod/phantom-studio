@@ -50,7 +50,7 @@ PLATFORMS = {
 # Changes nothing CI builds or runs.
 DOCUMENTS = re.compile(
     r"(\.md$|^docs/|^branding/|^\.github/(ISSUE_TEMPLATE|PULL_REQUEST_TEMPLATE)"
-    r"|^LICENSE|^\.gitignore$|^\.github/workflows/sanitize\.yml$)"
+    r"|^LICENSE|^\.gitignore$|^\.github/workflows/(record|sanitize)\.yml$)"
 )
 
 

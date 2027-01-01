@@ -125,7 +125,7 @@ jobs:
     with:
       matrix: ${{ needs.no-pch-plan.outputs.matrix }}
       precompile-headers: false
-      test: false
+      tests: none
     secrets:
       DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
       NDI_SDK_LINUX_URL: ${{ secrets.NDI_SDK_LINUX_URL }}

@@ -1,7 +1,6 @@
 """The tests of a build tree as ctest has them, by the program that runs them."""
 
 import json
-import os
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,16 +18,15 @@ class Program:
 
 def read(root: Path, build: Path) -> dict[str, Program]:
     """By the path of the program from the repository, or its name outside."""
+    inside = str(root).replace("\\", "/") + "/"
     shown = subprocess.run(["ctest", "--show-only=json-v1"], cwd=build, check=True,
                            capture_output=True, text=True).stdout
     programs: dict[str, Program] = {}
     for test in json.loads(shown)["tests"]:
         if not test.get("command"):
-            raise SystemExit(f"{test['name']} is not built: build first")
+            raise RuntimeError(f"{test['name']} is not built: build first")
         command = [a for a in test["command"] if not a.startswith("--gtest_")]
-        name = command[0]
-        if name.startswith(f"{root}{os.sep}"):
-            name = os.path.relpath(name, root)
+        name = command[0].replace("\\", "/").removeprefix(inside)
         properties = {p["name"]: p["value"] for p in test["properties"]}
         if properties.get("DISABLED"):
             continue
@@ -41,7 +39,7 @@ def read(root: Path, build: Path) -> dict[str, Program]:
             key, _, value = change.partition("=")
             what, _, value = value.partition(":")
             if what != "path_list_prepend":
-                raise SystemExit(f"{test['name']}: no support for {what}")
+                raise RuntimeError(f"{test['name']}: no support for {what}")
             program.environment[key] = value
         program.serial |= bool(properties.get("RUN_SERIAL"))
         program.tests.append(test["name"])

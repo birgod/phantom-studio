@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import gcov, tests
 
-TIMEOUT = 600  # seconds
+TIMEOUT = 1800  # seconds
 LIBRARIES = {"PhEngine": "engine", "PhEditor": "editor"}
 # -O1, or the image processing of some tests takes minutes. Early inlining
 # comes before the counters: what it takes in would seem never to run.

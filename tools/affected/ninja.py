@@ -1,15 +1,21 @@
 """What a build tree makes of what, read from its build.ninja and .ninja_deps.
 
 Paths are relative to the repository, those of the build tree too
-("build/bin/libPhEngine.so"); what lies outside of it is left out.
+("build/bin/libPhEngine.so"), with slashes on Windows too; what lies outside of
+it is left out.
 """
 
 import hashlib
-import os
+import posixpath
+import re
 import subprocess
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+
+OBJECTS = (".o", ".obj")
+ABSOLUTE = re.compile(r"/|[A-Za-z]:/")
 
 
 def split_paths(text: str) -> list[str]:
@@ -37,29 +43,43 @@ def split_paths(text: str) -> list[str]:
     return words
 
 
+def undated(data: bytes) -> bytes:
+    """An object of MSVC's without the time it was made at, in its header."""
+    at = 8 if data[:4] == b"\0\0\xff\xff" else 4  # /bigobj, or as ever
+    return data[:at] + bytes(4) + data[at + 4:]
+
+
 class Graph:
     def __init__(self, root: Path, build: Path):
-        self.root = str(root)
-        self.build = str(build)
+        self.root = str(root).replace("\\", "/")
+        self.build = str(build).replace("\\", "/")
         self.uses: dict[str, set[str]] = defaultdict(set)  # file -> made of it
         self.made_of: dict[str, list[str]] = {}  # output -> explicit inputs
+        # output -> all its step makes: a .dll comes with the .lib to link.
+        self.beside: dict[str, list[str]] = {}
         self._paths: dict[str, str | None] = {}
         self._read_rules(build / "build.ninja")
         self._read_deps()
 
     def _path(self, word: str) -> str | None:
         if word not in self._paths:
-            path = os.path.normpath(os.path.join(self.build, word))
-            inside = path.startswith(self.root + os.sep)
+            path = word.replace("\\", "/")
+            if not ABSOLUTE.match(path):
+                path = f"{self.build}/{path}"
+            path = posixpath.normpath(path)
+            # A drive's letter comes in either case.
+            inside = (path[:1].lower() == self.root[:1].lower() and
+                      path[1:].startswith(self.root[1:] + "/"))
             self._paths[word] = path[len(self.root) + 1:] if inside else None
         return self._paths[word]
 
     def _read_rules(self, file: Path) -> None:
+        workdir = re.sub(r"([$ :])", r"$\1", self.build) + "/"
         with open(file, encoding="utf-8") as lines:
             for line in lines:
                 if not line.startswith("build "):
                     continue
-                line = line.replace("${cmake_ninja_workdir}", self.build + "/")
+                line = line.replace("${cmake_ninja_workdir}", workdir)
                 words = split_paths(line[len("build "):])
                 colon = words.index(":")
                 if words[colon + 1] == "phony":
@@ -79,12 +99,22 @@ class Graph:
                             explicit.append(path)
                 for output in outputs:
                     self.made_of[output] = explicit
+                    self.beside[output] = outputs
                     for path in inputs:
                         self.uses[path].add(output)
 
+    def _ninja(self) -> str:
+        """The one the tree is built with, which need not be in the PATH."""
+        with open(f"{self.build}/CMakeCache.txt", encoding="utf-8") as lines:
+            for line in lines:
+                if line.startswith("CMAKE_MAKE_PROGRAM:"):
+                    return line.partition("=")[2].strip()
+        return "ninja"
+
     def _read_deps(self) -> None:
-        text = subprocess.run(["ninja", "-C", self.build, "-t", "deps"], check=True,
-                              capture_output=True, text=True).stdout
+        text = subprocess.run([self._ninja(), "-C", self.build, "-t", "deps"],
+                              check=True, capture_output=True, text=True,
+                              encoding="utf-8").stdout
         output = None
         for line in text.splitlines():
             if not line:
@@ -97,16 +127,18 @@ class Graph:
     def hashes(self) -> dict[str, str]:
         """Of the objects, and of what lies beside the programs. Not of what is
         linked: that differs as soon as a library it uses has a function more."""
-        beside = f"{os.path.relpath(self.build, self.root)}/bin/"
-        wanted = [p for p, made_of in self.made_of.items() if p.endswith(".o") or
-                  (p.startswith(beside) and not any(m.endswith(".o") for m in made_of))]
+        beside = f"{self.build[len(self.root) + 1:]}/bin/"
+        wanted = [p for p, made_of in self.made_of.items() if p.endswith(OBJECTS) or
+                  (p.startswith(beside) and not any(m.endswith(OBJECTS) for m in made_of))]
 
         def digest(path: str) -> str:
             try:
-                with open(os.path.join(self.root, path), "rb") as file:
-                    return hashlib.file_digest(file, "blake2b").hexdigest()[:16]
-            except (FileNotFoundError, IsADirectoryError):
-                return ""
+                with open(f"{self.root}/{path}", "rb") as file:
+                    if not path.endswith(".obj"):
+                        return hashlib.file_digest(file, "blake2b").hexdigest()[:16]
+                    return hashlib.blake2b(undated(file.read())).hexdigest()[:16]
+            except (FileNotFoundError, IsADirectoryError, PermissionError):
+                return ""  # a folder (on Windows opening one is not permitted)
 
         with ThreadPoolExecutor() as pool:
             return dict(zip(wanted, pool.map(digest, wanted)))

@@ -38,9 +38,14 @@ on:
         description: Off to find the includes a precompiled header hides
         type: boolean
         default: true
-      test:
+      tests:
+        description: all, affected (by what changed since they last passed), or none
+        type: string
+        default: all
+      record:
+        description: Also measure which test runs what, as the artifact test-record (Linux)
         type: boolean
-        default: true
+        default: false
     secrets:
       # The SDKs plugins build from, each a private repository's URL with a
       # read-only token (tools/ci/sdk.py). Without one, plan.py leaves the
@@ -180,21 +185,64 @@ jobs:
           path: .ccache
           key: ccache-${{ matrix.platform }}-${{ github.sha }}
 
-      # What fails beside the others runs again alone: a test that keeps time
-      # (a runtime's rate, a tracker's speed) misses it on a runner whose few
-      # cores the rest of the suite is using, and passes by itself.
-      - name: Test
-        if: ${{ !inputs.deps-only && inputs.test }}
+      # What the tests last passed with on this platform, and which of them
+      # runs what (record.yml). Without either, all of them run.
+      - name: Restore test state
+        if: ${{ !inputs.deps-only && inputs.tests == 'affected' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/.tests/state.json
+            build/.tests/times.json
+          key: tests-${{ matrix.platform }}-${{ github.run_id }}.${{ github.run_attempt }}
+          restore-keys: tests-${{ matrix.platform }}-
+      - name: Fetch test record
+        if: ${{ !inputs.deps-only && inputs.tests == 'affected' }}
         run: |
-          skip=()
-          if [ "${{ matrix.realtime }}" = false ]; then
-            skip=(-E "$(grep -v '^#' tools/ci/realtime-tests.txt | paste -sd '|' -)")
+          mkdir -p build/.tests
+          gh release download ci-deps --pattern test-record.json.gz \
+            --output build/.tests/record.json.gz --clobber || true
+      - name: Test
+        id: test
+        if: ${{ !inputs.deps-only && inputs.tests != 'none' }}
+        env:
+          PYTHONUTF8: 1
+        run: |
+          options=()
+          if [ "${{ inputs.tests }}" != affected ]; then
+            options+=(--all)
           fi
-          # ⚠️ The rerun leaves out the same tests: --rerun-failed goes by
-          # number, and without them the numbers name other tests.
-          ctest --test-dir build -j ${{ matrix.jobs }} --timeout 900 --output-on-failure "${skip[@]}" ||
-            ctest --test-dir build --rerun-failed -j 1 --timeout 900 --output-on-failure \
-              --repeat until-pass:2 "${skip[@]}"
+          if [ "${{ matrix.realtime }}" = false ]; then
+            options+=(--except tools/ci/realtime-tests.txt)
+          fi
+          $PYTHON -B tools/test.py --no-build -j ${{ matrix.jobs }} "${options[@]}"
+      # After a failure too: it says what still has to pass. Not of a dist,
+      # whose objects (LTO) are not the ones the next push makes.
+      - name: Save test state
+        if: ${{ !cancelled() && inputs.save-ccache && !inputs.dist && contains(fromJSON('["success", "failure"]'), steps.test.outcome) }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/.tests/state.json
+            build/.tests/times.json
+          key: tests-${{ matrix.platform }}-${{ github.run_id }}.${{ github.run_attempt }}
+
+      - name: Record what the tests run
+        if: ${{ inputs.record }}
+        run: |
+          sudo apt-get install -y -q strace
+          python3 -B tools/test.py record -j ${{ matrix.jobs }}
+          mv build/.tests/record.json.gz "$RUNNER_TEMP/test-record.json.gz"
+      - name: Upload test record
+        if: ${{ inputs.record }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-record
+          path: ${{ runner.temp }}/test-record.json.gz
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
       # After the tests: nothing is handed out that failed them.
       - name: Install NSIS
         if: ${{ inputs.dist && runner.os == 'Windows' }}

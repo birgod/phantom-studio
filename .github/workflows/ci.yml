@@ -105,6 +105,8 @@ jobs:
       # their code does not get to write the release.
       pack: ${{ github.event_name != 'pull_request' }}
       save-ccache: ${{ github.event_name != 'pull_request' }}
+      # By hand all of them; every night too (nightly.yml).
+      tests: ${{ github.event_name == 'workflow_dispatch' && 'all' || 'affected' }}
     secrets:
       DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
       NDI_SDK_LINUX_URL: ${{ secrets.NDI_SDK_LINUX_URL }}
