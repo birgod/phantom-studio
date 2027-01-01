@@ -8,6 +8,7 @@
 #include "codec/pointcloud/PhPointCloudCodec.hpp"
 #include "codec/splat/PhSplatCodec.hpp"
 #include "codec/video/PhVideoCodec.hpp"
+#include "codec/volume/PhVolumeCodec.hpp"
 #include "core/PhImage.hpp"
 #include <reflection/PhReflection.hpp>
 
@@ -60,6 +61,9 @@ PH_REGISTRATION {
   PhType<PhColorLutCodecInterface>("ColorLutCodecInterface")
       .module("Codec")
       .typeMeta(PhMeta::Description, "Colour lookup table decode codec");
+  PhType<PhVolumeCodecInterface>("VolumeCodecInterface")
+      .module("Codec")
+      .typeMeta(PhMeta::Description, "Smoke and clouds in files decode codec");
   PhModule("Codec")
       .function("readImage", &readImage)
       .params({"path"})

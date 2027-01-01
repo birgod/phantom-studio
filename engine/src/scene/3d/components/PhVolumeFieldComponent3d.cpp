@@ -2,25 +2,21 @@
 
 #include "core/PhShowClock.hpp"
 #include "reflection/PhReflection.hpp"
-#include "resource/3d/PhVolumeMaterialResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhParticleSurroundings3d.hpp"
-#include "scene/3d/PhShapeOutline3d.hpp"
+#include "scene/3d/PhVolumeLookProperties3d.hpp"
 #include "scene/3d/components/PhFieldEmitterComponent3d.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <format>
-#include <span>
 #include <string>
 #include <utility>
 
 namespace {
 
-const PhColor kGizmoColor{1.0f, 0.6f, 0.1f, 1.0f};
 constexpr float kSmallest = 0.01f; // metres
 
 using Found =
@@ -42,55 +38,18 @@ void collectSources(const PhNode3d &node, uint32_t mask,
     collectSources(*node.getChild(i), mask, field, size, found);
 }
 
-// By their bits: x, y, z.
-std::array<PhVector3f, 8> cornersOf(const PhMatrix4f &world,
-                                    const PhVector3f &size) {
-  std::array<PhVector3f, 8> corners;
-  for (int i = 0; i < 8; ++i) {
-    const auto at =
-        world * PhVector4f(size.x() * ((i & 1) ? 0.5f : -0.5f),
-                           size.y() * ((i & 2) ? 0.5f : -0.5f),
-                           size.z() * ((i & 4) ? 0.5f : -0.5f), 1.0f);
-    corners[i] = PhVector3f(at(0), at(1), at(2));
-  }
-  return corners;
-}
-
 } // namespace
 
 PhVolumeFieldComponent3d::PhVolumeFieldComponent3d() {
   _status.setOwner(this);
+  _opacity = 8.0f;
+  _edgeSoftness = 0.4f;
   // Smoke curls.
   _settings.swirl = 4.0f;
   _settings.turbulence = 0.6f;
 }
 PhVolumeFieldComponent3d::~PhVolumeFieldComponent3d() = default;
 
-PhRef<PhVolumeMaterialResource> PhVolumeFieldComponent3d::material() const {
-  return _material;
-}
-void PhVolumeFieldComponent3d::setMaterial(
-    PhRef<PhVolumeMaterialResource> material) {
-  if (_material.shared() == material.shared())
-    return;
-  _material = std::move(material);
-  notifyPropertyChanged("material");
-}
-void PhVolumeFieldComponent3d::setEdgeSoftness(float metres) {
-  set(_edgeSoftness, std::max(metres, 0.0f), "edgeSoftness");
-}
-void PhVolumeFieldComponent3d::setOpacity(float opacity) {
-  set(_opacity, std::max(opacity, 0.0f), "opacity");
-}
-void PhVolumeFieldComponent3d::setTint(const PhColor &tint) {
-  set(_tint, tint, "tint");
-}
-void PhVolumeFieldComponent3d::setSteps(int steps) {
-  set(_steps, std::clamp(steps, 8, 512), "steps");
-}
-void PhVolumeFieldComponent3d::setCastShadows(bool castShadows) {
-  set(_castShadows, castShadows, "castShadows");
-}
 void PhVolumeFieldComponent3d::setEmitterMask(uint32_t mask) {
   set(_emitterMask, mask, "emitterMask");
 }
@@ -140,7 +99,7 @@ void PhVolumeFieldComponent3d::onStart() {
 void PhVolumeFieldComponent3d::onStop() {
   stop();
   _playback.release();
-  _light.release();
+  releaseLight();
   PhComponent3d::onStop();
 }
 
@@ -279,7 +238,7 @@ void PhVolumeFieldComponent3d::setReplayed(bool replayed) {
   _recorded.release();
   // What was worked out is of no use meanwhile, and large.
   _playback.release();
-  _light.release();
+  releaseLight();
 }
 
 bool PhVolumeFieldComponent3d::showRecord(const Replay &replay) {
@@ -302,37 +261,13 @@ PhVolumeFieldComponent3d::airRead() const {
   return _air.grid();
 }
 
-bool PhVolumeFieldComponent3d::drawsInPass(PhRender3dPass pass) const {
-  return pass == PhRender3dPass::Transparent;
-}
-
-bool PhVolumeFieldComponent3d::readsSceneDepth() const {
-  return shownSmoke() != nullptr;
-}
-
-PhVolumeDraw
-PhVolumeFieldComponent3d::drawIn(const PhRender3dContext &context) const {
-  PhVolumeDraw draw = drawnBox();
-  draw.viewProjection = context.viewProjection;
-  draw.cameraPosition = context.cameraPosition;
-  draw.sampleCount = context.sampleCount;
-  draw.sceneDepth = context.sceneDepth;
-  draw.fog = context.fog;
-  draw.lighting = context.lighting;
-  return draw;
-}
-
 PhVolumeDraw PhVolumeFieldComponent3d::drawnBox() const {
   const auto &grid = shownGrid();
   PhVolumeDraw draw;
   draw.world = node()->worldMatrix();
   draw.size = grid.size();
   draw.cellSize = grid.flowCell / float(grid.ratio);
-  if (_material)
-    draw.look = *_material->look();
-  draw.look.opacity *= _opacity;
-  for (float PhColor::*part : {&PhColor::r, &PhColor::g, &PhColor::b})
-    draw.look.tint.*part *= _tint.*part;
+  draw.look = look();
   draw.edgeSoftness = _edgeSoftness;
   const PhVector3f &up = _isReplayed ? _recorded.up() : solver().settings().up;
   const double seconds = _isReplayed ? _recorded.seconds() : position();
@@ -344,85 +279,17 @@ PhVolumeDraw PhVolumeFieldComponent3d::drawnBox() const {
   return draw;
 }
 
-std::optional<PhSmokeCaster> PhVolumeFieldComponent3d::shadowCaster() const {
-  PhGpuTexture *const smoke = shownSmoke();
-  if (!_castShadows || !smoke || !node())
-    return std::nullopt;
-  return PhSmokeCaster{drawnBox(), smoke, node()->shownLayers()};
-}
-
-void PhVolumeFieldComponent3d::prepareView3d(const PhRender3dContext &context) {
-  if (PhGpuTexture *const smoke = shownSmoke(); smoke && node())
-    _light.prepare(context.commandBuffer, *smoke, drawIn(context));
-}
-
-void PhVolumeFieldComponent3d::render3d(const PhRender3dContext &context) {
-  if (PhGpuTexture *const smoke = shownSmoke(); smoke && node())
-    phDrawVolume(context.commandBuffer, *smoke, _light.texture(),
-                 drawIn(context));
-}
-
-void PhVolumeFieldComponent3d::renderDepth3d(
-    const PhDepthRender3dContext &context) {
-  PhGpuTexture *const smoke = shownSmoke();
-  if (!context.mark || !smoke || !node())
-    return;
-  PhVolumeDraw draw = drawnBox();
-  draw.viewProjection = context.viewProjection;
-  draw.cameraPosition = context.cameraPosition;
-  draw.mark = context.mark;
-  phDrawVolume(context.commandBuffer, *smoke, nullptr, draw);
-}
-
-void PhVolumeFieldComponent3d::renderGizmo(const PhEditorDrawContext &context) {
-  if (context.selected && node())
-    PhShapeOutline3d{context.batch, node()->worldMatrix(), kGizmoColor}.box(
-        _settings.size);
-}
-
-// Its box: where the smoke is, the GPU alone knows.
-float PhVolumeFieldComponent3d::pick(const PhPickContext &context) const {
-  if (hasFlag(PhComponentFlag::EditorOnly) || !node())
-    return -1.0f;
-  const PhMatrix4f toBox = node()->worldMatrix().inverse();
-  if (!toBox.toEigen().allFinite())
-    return -1.0f;
-  PhAABB box;
-  box.expand(PhVector3f(_settings.size * -0.5f));
-  box.expand(PhVector3f(_settings.size * 0.5f));
-  const PhVector3f &from = context.rayOrigin;
-  const PhVector3f &along = context.rayDirection;
-  const auto o = toBox * PhVector4f(from.x(), from.y(), from.z(), 1.0f);
-  const auto d = toBox * PhVector4f(along.x(), along.y(), along.z(), 0.0f);
-  float t = 0.0f;
-  return box.intersectRay(PhVector3f(o(0), o(1), o(2)),
-                          PhVector3f(d(0), d(1), d(2)), t)
-             ? t
-             : -1.0f;
-}
-
-bool PhVolumeFieldComponent3d::pickRect(
-    const PhRectPickContext &context) const {
-  if (hasFlag(PhComponentFlag::EditorOnly) || !node())
-    return false;
-  const auto corners = cornersOf(node()->worldMatrix(), _settings.size);
-  static constexpr int kSides[6][4] = {{0, 1, 3, 2}, {4, 5, 7, 6},
-                                       {0, 1, 5, 4}, {2, 3, 7, 6},
-                                       {0, 2, 6, 4}, {1, 3, 7, 5}};
-  return std::ranges::any_of(kSides, [&](const int (&side)[4]) {
-    const PhVector3f polygon[4] = {corners[side[0]], corners[side[1]],
-                                   corners[side[2]], corners[side[3]]};
-    return context.overlaps(std::span<const PhVector3f>(polygon));
-  });
+PhMatrix4f PhVolumeFieldComponent3d::boxMatrix() const {
+  return node() ? node()->worldMatrix() : PhMatrix4f::Identity();
 }
 
 PH_REGISTRATION {
   using C = PhVolumeFieldComponent3d;
   using S = PhVolumeSolver::Settings;
-  PhType<C>("VolumeFieldComponent3d")
-      .module("Scene3d")
+  PhType<C> type("VolumeFieldComponent3d");
+  type.module("Scene3d")
       .constructor<>()
-      .base<PhComponent3d>()
+      .base<PhDrawnVolume3d>()
       .typeMeta(PhMeta::NodePreset, "Volume Field")
       .typeMeta(PhMeta::PresetCategory, "Rendering")
       .typeMeta(PhMeta::Description,
@@ -569,37 +436,9 @@ PH_REGISTRATION {
           })
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.05)
-      .meta(PhMeta::Description, "How fast smoke disappears.")
-      .property("material", &C::material, &C::setMaterial)
-      .meta(PhMeta::Description,
-            "What it looks like: a Volume Material makes a cloud or a fire of "
-            "it. Plain smoke without one.")
-      .property("opacity", &C::opacity, &C::setOpacity)
-      .meta(PhMeta::Min, 0)
-      .meta(PhMeta::Step, 0.5)
-      .meta(PhMeta::Description,
-            "How much the smoke hides. It changes the look alone, not how it "
-            "moves.")
-      .property("tint", &C::tint, &C::setTint)
-      .meta(PhMeta::Description, "What multiplies its colour.")
-      .property("edgeSoftness", &C::edgeSoftness, &C::setEdgeSoftness)
-      .meta(PhMeta::Min, 0)
-      .meta(PhMeta::Step, 0.05)
-      .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Description,
-            "How far from the sides of the box the smoke begins to thin out. "
-            "At 0 it is cut off there.")
-      .property("steps", &C::steps, &C::setSteps)
-      .meta(PhMeta::Min, 8)
-      .meta(PhMeta::Max, 512)
-      .meta(PhMeta::Description,
-            "How often a pixel looks into the box at most, once a cell being "
-            "enough. Fewer are faster and grainy.")
-      .property("castShadows", &C::castShadows, &C::setCastShadows)
-      .meta(PhMeta::Description,
-            "It takes light from what is behind it, other smoke too, for each "
-            "light that casts shadows.")
-      .property("emitterMask", &C::emitterMask, &C::setEmitterMask)
+      .meta(PhMeta::Description, "How fast smoke disappears.");
+  phAddVolumeLook(type);
+  type.property("emitterMask", &C::emitterMask, &C::setEmitterMask)
       .meta(PhMeta::Description,
             "Which of the scene's Field Emitters it takes, a bit for each "
             "group; 0 for none.")

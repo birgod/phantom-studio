@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <mutex>
+#include <tuple>
 #include <utility>
 
 namespace {
@@ -28,8 +29,9 @@ constexpr uint32_t kThreads = 4;
 // Less than that is nothing: a metre of it hides a few thousandths.
 constexpr float kLeast = 5e-4f;
 constexpr uint32_t kVersion = 1;
-// Cells along a side, PhVolumeSolver::MaxCells and the one more of a flow.
-constexpr uint32_t kMostCells = PhVolumeSolver::MaxCells + 1;
+// Cells along a side, and the one more of a flow: what is read from a file may
+// be finer than what is worked out.
+constexpr uint32_t kMostCells = PhSmokeRecord::MaxCells + 1;
 
 // Of a record, in words.
 struct Head {
@@ -70,53 +72,52 @@ uint8_t part(float value, float most) {
              : 0;
 }
 
-// The words of one block; none when there is nothing in it.
-std::vector<uint32_t> packBlock(const std::vector<uint16_t> &halves,
-                                const Size &size, const Size &block,
-                                bool isWarmthAlone) {
+using Block = PhSmokeRecord::Block;
+static_assert(std::tuple_size_v<Block> == kBlockCells);
+
+// What of `halves` is in a block, as far as it goes.
+bool fillBlock(const std::vector<uint16_t> &halves, const Size &size,
+               const Size &block, Block &cells) {
   const Size from = {block[0] * kBlock, block[1] * kBlock, block[2] * kBlock};
   const Size count = {std::min(kBlock, size[0] - from[0]),
                       std::min(kBlock, size[1] - from[1]),
                       std::min(kBlock, size[2] - from[2])};
-  const auto each = [&](const auto &visit) {
-    for (uint32_t z = 0; z < count[2]; ++z)
-      for (uint32_t y = 0; y < count[1]; ++y) {
-        const uint16_t *cell =
-            halves.data() +
-            (((size_t(from[2]) + z) * size[1] + from[1] + y) * size[0] +
-             from[0]) *
-                4;
-        for (uint32_t x = 0; x < count[0]; ++x, cell += 4)
-          visit(x + kBlock * (y + kBlock * z), cell);
-      }
-  };
-  // Positive halves are in order as the whole numbers they are made of.
-  std::array<uint16_t, 4> mostHalf{};
-  each([&](uint32_t, const uint16_t *cell) {
-    for (int i = isWarmthAlone ? 3 : 0; i < 4; ++i)
-      mostHalf[i] = std::max(mostHalf[i], positive(cell[i]));
-  });
-  std::array<float, 4> most{};
-  for (int i = 0; i < 4; ++i)
-    most[i] = phHalfToFloat(mostHalf[i]);
+  for (uint32_t z = 0; z < count[2]; ++z)
+    for (uint32_t y = 0; y < count[1]; ++y) {
+      const uint16_t *cell =
+          halves.data() +
+          (((size_t(from[2]) + z) * size[1] + from[1] + y) * size[0] +
+           from[0]) *
+              4;
+      for (uint32_t x = 0; x < count[0]; ++x, cell += 4)
+        for (int i = 0; i < 4; ++i)
+          cells[x + kBlock * (y + kBlock * z)][i] =
+              phHalfToFloat(positive(cell[i]));
+    }
+  return true;
+}
+
+// The words of one block; none when there is nothing in it.
+std::vector<uint32_t> packBlock(const Block &cells, bool isWarmthAlone) {
+  std::array<float, 4> most{}, sum{};
+  for (const auto &cell : cells)
+    for (int i = isWarmthAlone ? 3 : 0; i < 4; ++i) {
+      most[i] = std::max(most[i], cell[i]);
+      sum[i] += cell[i];
+    }
   if (!(most[3] >= kLeast))
     return {};
 
-  std::array<std::array<float, 4>, kBlockCells> cells{};
-  std::array<float, 4> sum{};
-  each([&](uint32_t at, const uint16_t *cell) {
-    for (int i = isWarmthAlone ? 3 : 0; i < 4; ++i)
-      sum[i] += cells[at][i] = phHalfToFloat(positive(cell[i]));
-  });
   // Nearly always it is all of one colour.
   std::array<float, 3> color{};
   for (int i = 0; i < 3; ++i)
     color[i] = sum[i] / sum[3];
   bool isColored = false;
-  for (const auto &cell : cells)
-    for (int i = 0; i < 3; ++i)
-      isColored = isColored || std::abs(cell[i] - color[i] * cell[3]) >
-                                   std::max(most[i], most[3]) / 200.0f;
+  if (!isWarmthAlone)
+    for (const auto &cell : cells)
+      for (int i = 0; i < 3; ++i)
+        isColored = isColored || std::abs(cell[i] - color[i] * cell[3]) >
+                                     std::max(most[i], most[3]) / 200.0f;
 
   std::vector<uint32_t> words(kBlockHead +
                               (isColored ? kBlockCells : kBlockCells / 4));
@@ -213,6 +214,19 @@ std::optional<PhSmokeRecord> PhSmokeRecord::take(const PhVolumeSolver &solver,
 }
 
 std::vector<uint8_t> PhSmokeRecord::pack() const {
+  const auto from = [](const std::vector<uint16_t> &halves,
+                       const Size &size) -> Filling {
+    if (halves.size() != size_t(countOf(size)) * 4)
+      return [](const Size &, Block &) { return false; };
+    return [&halves, size](const Size &block, Block &cells) {
+      return fillBlock(halves, size, block, cells);
+    };
+  };
+  return packOf(from(smoke, grid.smoke), from(flow, grown(grid.flow)));
+}
+
+std::vector<uint8_t> PhSmokeRecord::packOf(const Filling &smokeIn,
+                                           const Filling &warmthIn) const {
   Head head;
   std::ranges::copy(grid.smoke, head.smoke);
   std::ranges::copy(grid.flow, head.flow);
@@ -223,18 +237,19 @@ std::vector<uint8_t> PhSmokeRecord::pack() const {
   head.seconds = seconds;
 
   std::vector<uint32_t> words(kHeadWords);
-  const auto add = [&](const std::vector<uint16_t> &halves, const Size &size,
+  const auto add = [&](const Filling &fill, const Size &size,
                        bool isWarmthAlone) {
     const auto table = static_cast<uint32_t>(words.size());
-    if (halves.size() != size_t(countOf(size)) * 4)
-      return table;
     const Size blocks = blocksOf(size);
     std::vector<std::vector<uint32_t>> packed(countOf(blocks));
     phSideBySide(blocks[2], [&](size_t z) {
       for (uint32_t y = 0; y < blocks[1]; ++y)
-        for (uint32_t x = 0; x < blocks[0]; ++x)
-          packed[(z * blocks[1] + y) * blocks[0] + x] = packBlock(
-              halves, size, {x, y, static_cast<uint32_t>(z)}, isWarmthAlone);
+        for (uint32_t x = 0; x < blocks[0]; ++x) {
+          Block cells{};
+          if (fill({x, y, static_cast<uint32_t>(z)}, cells))
+            packed[(z * blocks[1] + y) * blocks[0] + x] =
+                packBlock(cells, isWarmthAlone);
+        }
     });
     words.resize(words.size() + packed.size());
     for (size_t i = 0; i < packed.size(); ++i) {
@@ -245,8 +260,8 @@ std::vector<uint8_t> PhSmokeRecord::pack() const {
     }
     return table;
   };
-  head.smokeTable = add(smoke, grid.smoke, false);
-  head.flowTable = add(flow, grown(grid.flow), true);
+  head.smokeTable = add(smokeIn, grid.smoke, false);
+  head.flowTable = add(warmthIn, grown(grid.flow), true);
   head.words = static_cast<uint32_t>(words.size());
   std::memcpy(words.data(), &head, sizeof(Head));
   std::vector<uint8_t> bytes(words.size() * 4);

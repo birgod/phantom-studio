@@ -4,7 +4,9 @@
 #include "reflection/PhApi.hpp"
 #include "render/PhVolumeSolver.hpp"
 
+#include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -18,6 +20,9 @@ class PhGpuTexture;
 // again without one (PhRecordedSmoke): what there is of it, its colour and how
 // warm it is, but not where its air goes.
 struct PH_API PhSmokeRecord {
+  // Along a side, at most.
+  static constexpr uint32_t MaxCells = 512;
+
   PhVolumeSolver::Grid grid;
   PhVector3f up{0.0f, 1.0f, 0.0f}; // PhVolumeSolver::Settings::up
   float seconds = 0.0f;            // since it began
@@ -30,6 +35,14 @@ struct PH_API PhSmokeRecord {
   // Only where there is any, a byte for each number: the root of its part of
   // the most there is within 8 cells.
   std::vector<uint8_t> pack() const;
+  // The same without `smoke` and `flow`: from whoever tells what is in each
+  // block of 8 cells a side, or that there is nothing. Several are asked for at
+  // once. Of the warmth, which goes by the flow's cells, `w` alone counts.
+  using Block = std::array<std::array<float, 4>, 512>; // x first, then y
+  using Filling =
+      std::function<bool(const std::array<uint32_t, 3> &block, Block &cells)>;
+  std::vector<uint8_t> packOf(const Filling &smoke,
+                              const Filling &warmth) const;
   size_t bytes() const { return (smoke.size() + flow.size()) * 2; }
 };
 

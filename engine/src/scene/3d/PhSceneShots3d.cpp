@@ -18,6 +18,7 @@
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhShadowCatcherMaterial3dResource.hpp"
 #include "resource/3d/PhUnlitMaterial3dResource.hpp"
+#include "scene/3d/PhDrawnVolume3d.hpp"
 #include "scene/3d/PhLightSource3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhSceneWalks3d.hpp"
@@ -34,7 +35,6 @@
 #include "scene/3d/components/PhParticleComponent3d.hpp"
 #include "scene/3d/components/PhSolidComponent3d.hpp"
 #include "scene/3d/components/PhVisibleRangeComponent3d.hpp"
-#include "scene/3d/components/PhVolumeFieldComponent3d.hpp"
 #include "scene/3d/components/PhWaterSurfaceComponent3d.hpp"
 
 #include <algorithm>
@@ -233,7 +233,7 @@ struct PhSceneShots3d::Impl {
                  const PhMeshCopiesComponent3d &copies);
   void addFur(const PhNode3d &node, bool isSeen, const PhFurComponent3d &fur);
   void addSmoke(const PhNode3d &node, bool isSeen,
-                const PhVolumeFieldComponent3d &field);
+                const PhDrawnVolume3d &field);
   void addWater(const PhNode3d &node, bool isSeen,
                 PhWaterSurfaceComponent3d &water);
   void addSlopes(const PhWaterSurfaceComponent3d &water, Surface &to);
@@ -415,8 +415,7 @@ void PhSceneShots3d::Impl::add(const PhNode3d &node, bool isSeen,
     return addCopies(node, isSeen, *copies);
   if (const auto *fur = dynamic_cast<const PhFurComponent3d *>(&component))
     return addFur(node, isSeen, *fur);
-  if (const auto *smoke =
-          dynamic_cast<const PhVolumeFieldComponent3d *>(&component))
+  if (const auto *smoke = dynamic_cast<const PhDrawnVolume3d *>(&component))
     return addSmoke(node, isSeen, *smoke);
   if (auto *water = dynamic_cast<PhWaterSurfaceComponent3d *>(&component))
     return addWater(node, isSeen, *water);
@@ -552,7 +551,7 @@ void PhSceneShots3d::Impl::addFur(const PhNode3d &node, bool isSeen,
 }
 
 void PhSceneShots3d::Impl::addSmoke(const PhNode3d &node, bool isSeen,
-                                    const PhVolumeFieldComponent3d &field) {
+                                    const PhDrawnVolume3d &field) {
   PhGpuTexture *smoke = field.shownSmoke();
   PhGpuDevice *device = gpu();
   if (!smoke || !device || (!isSeen && !field.castShadows()))

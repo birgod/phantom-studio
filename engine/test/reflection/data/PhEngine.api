@@ -452,6 +452,7 @@ type Codec.SplatPlyCodec : SplatCodecInterface
 type Codec.TextDocumentCodec : DocumentCodecInterface
   constructor()
 type Codec.VideoCodecInterface [abstract]
+type Codec.VolumeCodecInterface [abstract]
 type Codec.WavCodec : AudioCodecInterface
   constructor()
 type Codec.WebpCodec : ImageCodecInterface
@@ -5733,6 +5734,17 @@ type Resource.VolumeMaterialResource : Resource
   property opacity: float
   property scattering: float
   property tint: Color
+type Resource.VolumeResource : Resource
+  constructor()
+  method claimsFile(arg0: string) -> bool [static] [internal]
+  property channels: string [readonly] [transient]
+  property duration: double [s] [readonly] [transient]
+  property frameCount: int [readonly] [transient]
+  property frameRate: double
+  property problem: string [readonly] [transient]
+  property sequence: bool
+  property sourcePath: string
+  property upAxis: VolumeUpAxis
 type Resource.WebCameraResource : VideoInputResource
   constructor()
   method deviceOptions() -> string
@@ -6732,6 +6744,7 @@ type Scene3d.DepthOfFieldComponent3d : PostEffect3d
   property maxBlur: float
   property sensorHeight: float [mm]
   property useLens: bool
+type Scene3d.DrawnVolume3d : Component3d [abstract]
 type Scene3d.EnvironmentComponent3d : Component3d
   constructor()
   property exposure: float
@@ -7988,7 +8001,7 @@ type Scene3d.VisibleRangeComponent3d : Component3d
   property from: float [m]
   property status: Diagnostic [readonly] [transient]
   property to: float [m]
-type Scene3d.VolumeFieldComponent3d : Component3d
+type Scene3d.VolumeFieldComponent3d : DrawnVolume3d
   constructor()
   method pause() -> void
   method play() -> void
@@ -8023,6 +8036,34 @@ type Scene3d.VolumeFieldComponent3d : Component3d
   property turbulenceSize: float [m]
   property turbulenceSpeed: float
   property weight: float
+type Scene3d.VolumeRendererComponent3d : DrawnVolume3d
+  constructor()
+  method colorOptions() -> string [reads]
+  method densityOptions() -> string [reads]
+  method heatOptions() -> string [reads]
+  method pause() -> void
+  method play() -> void
+  method seek(seconds: double) -> void
+  method stop() -> void
+  property castShadows: bool
+  property color: string
+  property density: string
+  property duration: double [s] [readonly] [transient]
+  property edgeSoftness: float [m]
+  property heat: string
+  property heatScale: float
+  property loop: bool
+  property material: Ref<VolumeMaterialResource>
+  property maxCells: int
+  property opacity: float
+  property playOnStart: bool
+  property playbackRate: double
+  property playing: bool [transient]
+  property position: double [s] [readonly]
+  property status: Diagnostic [readonly]
+  property steps: int
+  property tint: Color
+  property volume: Ref<VolumeResource>
 type Scene3d.WaterSurfaceComponent3d : Component3d
   constructor()
   method heightAt(position: Vector3f) -> float
@@ -9580,6 +9621,7 @@ enum VideoLevels: Auto=0 Video=1 Full=2
 enum VisionFormat: PNG=0 JPEG=1
 enum VoiceActivityMode: Voice=0 Hold=1
 enum VoiceStealing: Oldest=0 Quietest=1 None=2
+enum VolumeUpAxis: Auto=0 Y=1 Z=2
 enum VoxelPoint: Centroid=0 Centre=1
 enum WarpMode: Keystone=0 Warp=1
 enum WarpScanFit: CameraView=0 ModelUv=1

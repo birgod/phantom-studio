@@ -118,3 +118,15 @@ set_target_properties(PhFolderWatchTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhFolderWatchTest)
+
+add_executable(PhFileSequenceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhFileSequenceTest.cpp)
+
+target_link_libraries(PhFileSequenceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhFileSequenceTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhFileSequenceTest)

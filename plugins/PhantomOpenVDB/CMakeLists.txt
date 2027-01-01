@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.27)
+
+project(PhantomOpenVDB)
+
+ph_plugin_begin(OpenVDB)
+
+if(PH_USE_CONAN)
+    ph_conan_install()
+endif()
+
+find_package(OpenVDB CONFIG REQUIRED)
+
+ph_add_plugin(OpenVDB LINK OpenVDB::openvdb)
+# Its half is Imath's, which the shared precompiled header has settings of its
+# own for (PhPrecompiledHeaders).
+set_target_properties(PhantomOpenVDB PROPERTIES PH_NO_SHARED_PCH ON)

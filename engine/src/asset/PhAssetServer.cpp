@@ -2,6 +2,7 @@
 
 #include "asset/PhAssetTypeDesc.hpp"
 #include "asset/PhFileAssetImporter.hpp"
+#include "asset/PhSequenceAssetImporter.hpp"
 #include "core/PhHostClock.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAssetMeta.hpp>
@@ -453,6 +454,7 @@ bool PhAssetServer::initialize() {
   // Catch-alls at the lowest priority; any format-specific importer wins.
   registerImporter(std::make_shared<PhFileAssetImporter>());
   registerImporter(std::make_shared<PhFolderAssetImporter>());
+  registerImporter(std::make_shared<PhSequenceAssetImporter>());
   if (auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>();
       plugins && _pluginsCallback == 0)
     _pluginsCallback =

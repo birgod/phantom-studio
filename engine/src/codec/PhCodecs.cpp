@@ -63,6 +63,12 @@ PhCodecRegistry<PhSplatCodecInterface> &PhSplatCodecs() {
   return registry;
 }
 
+PhCodecRegistry<PhVolumeCodecInterface> &PhVolumeCodecs() {
+  static PhCodecRegistry<PhVolumeCodecInterface> registry(
+      "VolumeCodecInterface");
+  return registry;
+}
+
 PhSplatCodecInterface *PhSplatCodecFor(const std::string &path) {
   std::string ext = std::filesystem::path(path).extension().string();
   if (!ext.empty() && ext.front() == '.')
@@ -312,6 +318,14 @@ bool PhWritePointCloud(const std::string &path, const PhPointCloud &cloud,
   return true;
 }
 
+PhVolumeCodecInterface *PhVolumeCodecFor(const std::string &path) {
+  const std::string key = pathExtension(path);
+  return PhVolumeCodecs().findIf([&key](const PhVolumeCodecInterface &codec) {
+    return std::ranges::find(codec.extensions(), key) !=
+           codec.extensions().end();
+  });
+}
+
 bool PhDecodeDocument(const uint8_t *data, size_t size, PhDocumentText &out,
                       std::string_view extension, std::string *error) {
   const std::string ext = extensionKey(extension);
@@ -391,6 +405,10 @@ std::vector<std::string> PhCodecExtensions(std::string_view interfaceName) {
                         codec->extensions().end());
   else if (interfaceName == "MovieCodecInterface")
     for (const auto &codec : PhMovieCodecs().all())
+      extensions.insert(extensions.end(), codec->extensions().begin(),
+                        codec->extensions().end());
+  else if (interfaceName == "VolumeCodecInterface")
+    for (const auto &codec : PhVolumeCodecs().all())
       extensions.insert(extensions.end(), codec->extensions().begin(),
                         codec->extensions().end());
   else if (interfaceName == "ColorLutCodecInterface")

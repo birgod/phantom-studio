@@ -10,6 +10,7 @@
 #include "codec/pointcloud/PhPointCloudCodec.hpp"
 #include "codec/splat/PhSplatCodec.hpp"
 #include "codec/video/PhVideoCodec.hpp"
+#include "codec/volume/PhVolumeCodec.hpp"
 #include <reflection/PhApi.hpp>
 
 #include <string>
@@ -30,6 +31,7 @@ PH_API PhCodecRegistry<PhAudioCodecInterface> &PhAudioCodecs();
 PH_API PhCodecRegistry<PhDocumentCodecInterface> &PhDocumentCodecs();
 PH_API PhCodecRegistry<PhMovieCodecInterface> &PhMovieCodecs();
 PH_API PhCodecRegistry<PhColorLutCodecInterface> &PhColorLutCodecs();
+PH_API PhCodecRegistry<PhVolumeCodecInterface> &PhVolumeCodecs();
 
 // The codec that writes movies with this extension (with or without the dot,
 // any case), or null.
@@ -38,6 +40,9 @@ PH_API PhMovieCodecInterface *PhMovieCodecFor(std::string_view extension);
 // The 3D codec that opens this extension (with or without the dot, any case),
 // or null.
 PH_API Ph3dCodecInterface *Ph3dCodecForExtension(std::string_view extension);
+
+// The same for a file of volumes, by the extension of its path.
+PH_API PhVolumeCodecInterface *PhVolumeCodecFor(const std::string &path);
 
 // The audio codec that reads these bytes, judged by up to 16 leading bytes and
 // the extension (with or without the dot, any case); either may be absent. Null

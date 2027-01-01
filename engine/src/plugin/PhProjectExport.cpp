@@ -257,6 +257,7 @@ struct Planner {
     codec(PhPointCloudCodecs().findIf([&](const PhPointCloudCodecInterface &c) {
       return c.canDecode(ext.c_str());
     }));
+    codec(PhVolumeCodecFor(PhFilePath::toUtf8(file)));
     codec(PhAudioCodecFor(header.data(), headerSize, ext));
 
     // Several codecs may claim a table's extension; the one that has to come

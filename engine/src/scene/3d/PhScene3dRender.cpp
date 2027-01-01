@@ -23,6 +23,7 @@
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
+#include "scene/3d/PhDrawnVolume3d.hpp"
 #include "scene/3d/PhLightSource3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhPostEffect3d.hpp"
@@ -42,7 +43,6 @@
 #include "scene/3d/components/PhTransformGizmoComponent3d.hpp"
 #include "scene/3d/components/PhUvCameraComponent3d.hpp"
 #include "scene/3d/components/PhVisibleRangeComponent3d.hpp"
-#include "scene/3d/components/PhVolumeFieldComponent3d.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
@@ -139,8 +139,7 @@ std::vector<PhSmokeCaster> smokeIn(const PhScene3d &scene,
                                    const PhSceneWalks3d::Roster &roster,
                                    PhScene3dRenderMode mode) {
   std::vector<PhSmokeCaster> in;
-  for (const auto *field :
-       componentsIn<PhVolumeFieldComponent3d>(scene, roster, mode))
+  for (const auto *field : componentsIn<PhDrawnVolume3d>(scene, roster, mode))
     if (auto smoke = field->shadowCaster())
       in.push_back(std::move(*smoke));
   return in;

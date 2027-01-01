@@ -830,6 +830,15 @@ std::string firstLine(const fs::path &path) {
   return line;
 }
 
+// By their names in it.
+std::set<std::string> filesIn(const fs::path &folder) {
+  std::set<std::string> found;
+  for (const auto &entry : fs::recursive_directory_iterator(folder))
+    if (entry.is_regular_file())
+      found.insert(entry.path().lexically_relative(folder).generic_string());
+  return found;
+}
+
 } // namespace
 
 // An import says what it would write over before it does, and can be told to
@@ -912,13 +921,6 @@ TEST(PhAssetImporterTest, AModelBringsWhatItIsReadWith) {
   ASSERT_TRUE(one.succeeded);
   EXPECT_EQ(fs::path(one.path), p.assets / "lamp" / "lamp.asset");
   EXPECT_NE(as.findByPath(one.path), nullptr);
-  const auto filesIn = [](const fs::path &folder) {
-    std::set<std::string> found;
-    for (const auto &entry : fs::recursive_directory_iterator(folder))
-      if (entry.is_regular_file())
-        found.insert(entry.path().lexically_relative(folder).generic_string());
-    return found;
-  };
   const std::set<std::string> files = {"lamp.asset", "lamp.gltf",
                                        "lamp one.bin", "textures/wood.png"};
   EXPECT_EQ(filesIn(p.assets), [&] {
@@ -949,6 +951,30 @@ TEST(PhAssetImporterTest, AModelBringsWhatItIsReadWith) {
                              PhAssetMode::Reference)
                   .succeeded);
   EXPECT_EQ(filesIn(p.assets / "linked"), std::set<std::string>{"lamp.asset"});
+}
+
+// Numbered files of a volume are one asset with a frame each, whichever of them
+// is given, and also while there is no plugin that reads them.
+TEST(PhAssetImporterTest, NumberedVolumesComeInAsOne) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  const fs::path from = p.root / "incoming";
+  for (const char *name :
+       {"smoke.0001.vdb", "smoke.0002.vdb", "smoke.0003.vdb", "other.0001.vdb"})
+    writeFile(from / name, name);
+  const PhImportResult made =
+      as.importAsset((from / "smoke.0002.vdb").string(), p.assets.string());
+  ASSERT_TRUE(made.succeeded);
+  EXPECT_EQ(fs::path(made.path), p.assets / "smoke" / "smoke.asset");
+  const PhAsset *asset = as.findByPath(made.path);
+  ASSERT_NE(asset, nullptr);
+  EXPECT_EQ(asset->typeName, "VolumeResource");
+  EXPECT_TRUE(asset->source.ends_with("smoke/smoke.0001.vdb"));
+  EXPECT_EQ(
+      filesIn(p.assets),
+      (std::set<std::string>{"smoke/smoke.asset", "smoke/smoke.0001.vdb",
+                             "smoke/smoke.0002.vdb", "smoke/smoke.0003.vdb"}));
 }
 
 TEST(PhAssetImporterTest, AnObjBringsItsMaterialsAndTheirPictures) {
