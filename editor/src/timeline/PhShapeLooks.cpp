@@ -5,6 +5,7 @@
 #include "timeline/PhKeyCuts.hpp"
 #include "timeline/PhKeyables.hpp"
 #include "timeline/PhMotionSteps.hpp"
+#include "timeline/PhShadowMotions.hpp"
 #include "timeline/PhTimelineOwner.hpp"
 #include <animation/PhAnimationValueAdapter.hpp>
 #include <animation/PhPreviewValues.hpp>
@@ -49,6 +50,7 @@ constexpr const char *kStarts = "starts";
 constexpr const char *kPath = "vectorShape";
 constexpr const char *kPathType = "VectorShape2d";
 constexpr const char *kCorners = "cornerRadius";
+constexpr const char *kAside = "offset"; // of a Text Outline
 
 // ── Values ───────────────────────────────────────────────────────────────────
 
@@ -103,7 +105,7 @@ Way wayOf(const std::string &sort, const std::string &path,
     return Way::Part;
   if (path == kCorners || path == "radius" || path == "amount" ||
       path == "spacing" || path == "move" || path == "lineWidth" ||
-      (sort == "outline" && path == "offset"))
+      (sort == "outline" && path == kAside))
     return Way::Length;
   return path == "scale" || path == "speed" || path.ends_with("Opacity")
              ? Way::Times
@@ -175,6 +177,13 @@ constexpr SortOfModifier kModifiers[] = {
     sortOfModifier<PhShapeWiggleLayerComponent>("wiggle"),
     sortOfModifier<PhShapeRepeaterLayerComponent>("repeater"),
 };
+// A shadow or an extrusion is something more there, as those are; one more line
+// is only one of those a text may have.
+constexpr SortOfModifier kOutline = sortOfModifier<TextOutline>("outline");
+bool isAside(const PhObject &object) {
+  const auto *outline = dynamic_cast<const TextOutline *>(&object);
+  return outline && outline->style() != TextOutline::Style::Line;
+}
 
 const char *sortOf(const PhObject &object) {
   for (const SortOfModifier &each : kModifiers)
@@ -193,17 +202,32 @@ std::string targetOf(const char *sort, size_t number) {
 
 // One that was saved; null when that is none of its sort.
 std::shared_ptr<PhLayerComponent> madeOf(const Own::Modifier &saved) {
-  for (const SortOfModifier &each : kModifiers) {
-    if (!saved.target.starts_with(std::string(each.name) + " "))
-      continue;
-    auto made = each.make();
+  const auto madeAs =
+      [&](const SortOfModifier &sort) -> std::shared_ptr<PhLayerComponent> {
+    if (!saved.target.starts_with(std::string(sort.name) + " "))
+      return nullptr;
+    auto made = sort.make();
     PhTypeInfo *type = made->typeInfo();
-    if (saved.component.isObject() &&
-        saved.component.value("__type", "") == type->name() &&
-        PhReflectionArchive::load(made.get(), type, saved.component))
+    return saved.component.isObject() &&
+                   saved.component.value("__type", "") == type->name() &&
+                   PhReflectionArchive::load(made.get(), type, saved.component)
+               ? made
+               : nullptr;
+  };
+  for (const SortOfModifier &each : kModifiers)
+    if (auto made = madeAs(each))
       return made;
-  }
-  return nullptr;
+  auto made = madeAs(kOutline);
+  return made && isAside(*made) ? made : nullptr;
+}
+std::shared_ptr<TextOutline> asideOf(const Own::Modifier &saved) {
+  return std::dynamic_pointer_cast<TextOutline>(madeOf(saved));
+}
+std::shared_ptr<TextOutline> asideOf(const Own &own,
+                                     const std::string &target) {
+  const auto it =
+      std::ranges::find(own.modifiers, target, &Own::Modifier::target);
+  return it == own.modifiers.end() ? nullptr : asideOf(*it);
 }
 
 // ── Gradients ────────────────────────────────────────────────────────────────
@@ -553,7 +577,8 @@ struct Putting {
   PhTimeline &timeline;
   PhObject *owner;
   double playhead, at;
-  double larger; // the shorter side of the layer than that it was made for
+  double larger;     // the shorter side of the layer than that it was made for
+  double largerText; // and its letters
   PhKeyEdits::Keys &placed;
   PhMotionSteps::Making &making;
   bool isOnlyShown;
@@ -588,6 +613,10 @@ struct Putting {
           {PhRef<PhObject>(&component), path, std::move(value)});
   }
 
+  double largerFor(const PhObject &component) const {
+    return dynamic_cast<const TextOutline *>(&component) ? largerText : larger;
+  }
+
   // How it is at a time; nothing where it is not keyed.
   std::optional<PhVariant> keyedAt(PhObject &component, const std::string &path,
                                    double time) const {
@@ -605,10 +634,12 @@ struct Putting {
     return PhMotionSteps::valueAt(timeline, track, path, time);
   }
 
-  // The keys for something that is `own` by itself, which this was as `rest`.
+  // The keys for something that is `own` by itself, which this was as `rest`,
+  // and so many times as `large`.
   std::vector<PhAnimationChannel> keysFor(const PhAnimationTrack &saved,
                                           Way way, const Numbers &rest,
-                                          const Numbers &own) const {
+                                          const Numbers &own,
+                                          double large) const {
     std::vector<PhAnimationChannel> channels = saved.channels();
     const bool isPath = saved.path() == kPath;
     if (isPath || adapterOf(saved.typeName()).isWhole()) {
@@ -644,7 +675,7 @@ struct Putting {
     std::optional<double> times;
     if ((way == Way::Times || way == Way::Length) && !isNothing(own))
       times = ratioOf(own, rest);
-    const double size = way == Way::Length ? larger : 1.0;
+    const double size = way == Way::Length ? large : 1.0;
     const bool isMore =
         way == Way::More ||
         (way == Way::Length && (isNothing(rest) || isNothing(own)));
@@ -733,9 +764,10 @@ struct Putting {
     }
   }
 
-  // A trim's keys are for `span`.
+  // A trim's keys are for `span`. `like` is the shadow or extrusion those were
+  // for, as it was without them.
   bool key(PhComponent &component, const PhAnimationTrack &saved, bool comes,
-           const Span &span = {0.0, 1.0}) {
+           const Span &span = {0.0, 1.0}, PhComponent *like = nullptr) {
     const std::string &path = saved.path();
     const Way way = wayOf(sortOf(component), path, saved.typeName());
     auto *shape = path == kPath ? dynamic_cast<Shape *>(&component) : nullptr;
@@ -764,20 +796,32 @@ struct Putting {
       keys.back().value = keys[keys.size() - 2].value + way.by;
       parts.channel(0).setKeys(std::move(keys));
     }
-    const Numbers rest =
-        numbersAt(parts, comes ? lastOf(parts) : firstOf(parts));
+    Numbers rest = numbersAt(parts, comes ? lastOf(parts) : firstOf(parts));
+    // One that comes and goes again is nothing at either end.
+    if (like && way == Way::Length && isNothing(rest))
+      rest = adapter.numbersOf(like->getProperty(path));
     // The places of a gradient that is given to it are as they were.
     const bool isGiven = !now && gradient && gradient->color;
-    const Numbers own =
-        now ? adapter.numbersOf(*now)
-        : isGiven
-            ? (adapter.isWhole() ? adapter.numbersOf(givenFor(
-                                       adapter.compose(rest), *gradient->color))
-                                 : rest)
-        : shape ? numbersOf(shape->asPath())
-                : adapter.numbersOf(component.getProperty(path));
+    Numbers own = now ? adapter.numbersOf(*now)
+                  : isGiven
+                      ? (adapter.isWhole()
+                             ? adapter.numbersOf(givenFor(adapter.compose(rest),
+                                                          *gradient->color))
+                             : rest)
+                  : shape ? numbersOf(shape->asPath())
+                          : adapter.numbersOf(component.getProperty(path));
+    // And so may this one be at the time.
+    if (like && path == kAside && isNothing(own) && !isNothing(rest) &&
+        isAside(component))
+      if (const auto *text = static_cast<PhLayer *>(component.ownerNode())
+                                 ->getComponent<Text>()) {
+        const PhVector2f is = PhShadowMotions::restOf(
+            timeline, owner, *text, static_cast<TextOutline &>(component));
+        own = {is.x(), is.y()};
+      }
     const auto made =
-        way == Way::Part ? parts.channels() : keysFor(parts, way, rest, own);
+        way == Way::Part ? parts.channels()
+                         : keysFor(parts, way, rest, own, largerFor(component));
 
     const int track =
         PhTimelineOwner::trackFor(timeline, owner, component, path);
@@ -829,18 +873,53 @@ struct Putting {
   bool key(PhLayer &layer, const Own &own, const Own::Modifier &modifier);
 };
 
+// Which of `own` the Text Outlines of a layer go by, each in its turn: one that
+// is aside by that of its number among those of its style, where there is any,
+// and all others by that of theirs; the last one where there are fewer.
+class OutlineTargets {
+public:
+  explicit OutlineTargets(const Own &own) {
+    for (const PhTimelineTrack &track : own.keys.tracks()) {
+      if (!track.target.starts_with("outline "))
+        continue;
+      const auto aside = asideOf(own, track.target);
+      auto &all = aside ? _asides[aside->style()] : _others;
+      if (std::ranges::find(all, track.target) == all.end())
+        all.push_back(track.target);
+    }
+  }
+  // Empty for none.
+  std::string next(const TextOutline &outline) {
+    const auto its = _asides.find(outline.style());
+    const auto &all = its != _asides.end() ? its->second : _others;
+    size_t &number =
+        its != _asides.end() ? _numbers[outline.style()] : _otherNumber;
+    return all.empty() ? std::string()
+                       : all[std::min(number++, all.size() - 1)];
+  }
+
+private:
+  std::map<TextOutline::Style, std::vector<std::string>> _asides;
+  std::map<TextOutline::Style, size_t> _numbers;
+  std::vector<std::string> _others;
+  size_t _otherNumber = 0;
+};
+
 // What there is of `own` for each component of a layer; of a line when that
 // `hasLine`.
 template <typename HasLine, typename F>
 void eachFor(const Own &own, const PhLayer &layer, HasLine &&hasLine, F &&f) {
   std::map<std::string_view, size_t> numbers;
+  OutlineTargets outlines(own);
   for (PhLayerComponent *component : layer.allComponents()) {
     const char *sort =
         component && component->isEnabled() ? sortOf(*component) : nullptr;
     if (!sort || dynamic_cast<const Modifier *>(component))
       continue;
-    size_t number = numbers[sort]++;
-    if (component->isLockedInHierarchy())
+    const auto *outline = dynamic_cast<const TextOutline *>(component);
+    size_t number = outline ? 0 : numbers[sort]++;
+    std::string target = outline ? outlines.next(*outline) : std::string();
+    if (component->isLockedInHierarchy() || (outline && target.empty()))
       continue;
     // That of its number, or the last one there is.
     const auto has = [&](size_t i) {
@@ -851,7 +930,8 @@ void eachFor(const Own &own, const PhLayer &layer, HasLine &&hasLine, F &&f) {
     };
     while (number > 0 && !has(number))
       --number;
-    const std::string target = targetOf(sort, number);
+    if (!outline)
+      target = targetOf(sort, number);
     const auto like = filledAs(own, target);
     for (const PhTimelineTrack &track : own.keys.tracks())
       if (track.target == target)
@@ -925,8 +1005,22 @@ const Putting::Gradient *Putting::prepared(PhComponent &component,
 }
 
 // The one of a layer that is that of `own`; null where there is none.
-PhLayerComponent *modifierOf(const PhLayer &layer,
+PhLayerComponent *modifierOf(const PhLayer &layer, const Own &own,
                              const Own::Modifier &modifier) {
+  if (const auto aside = asideOf(modifier)) {
+    // That of its number among those of its style.
+    size_t number = 0;
+    for (const Own::Modifier &each : own.modifiers) {
+      if (&each == &modifier)
+        break;
+      const auto other = asideOf(each);
+      number += other && other->style() == aside->style() ? 1 : 0;
+    }
+    for (TextOutline *each : layer.getComponents<TextOutline>())
+      if (each->isEnabled() && each->style() == aside->style() && number-- == 0)
+        return each;
+    return nullptr;
+  }
   std::map<std::string, size_t> numbers;
   for (PhLayerComponent *component : layer.allComponents())
     if (component && component->isEnabled() &&
@@ -939,8 +1033,52 @@ PhLayerComponent *modifierOf(const PhLayer &layer,
 // One for a layer that has none; null where its shape is to stay as it is.
 std::shared_ptr<PhLayerComponent> givenTo(const PhLayer &layer,
                                           const Own::Modifier &modifier) {
-  const auto *shape = layer.getEnabledComponent<Shape>();
-  return shape && !shape->isLocked() ? madeOf(modifier) : nullptr;
+  auto made = madeOf(modifier);
+  const PhLayerComponent *on =
+      made && isAside(*made)
+          ? static_cast<PhLayerComponent *>(layer.getEnabledComponent<Text>())
+          : layer.getEnabledComponent<Shape>();
+  return on && !on->isLocked() ? made : nullptr;
+}
+// Where it goes among the components: a shadow or an extrusion after the one it
+// was after, and a shadow under all it is cast by.
+size_t placeFor(const PhLayer &layer, const Own &own,
+                const Own::Modifier &modifier) {
+  const auto aside = asideOf(modifier);
+  if (!aside)
+    return SIZE_MAX;
+  const auto components = layer.nodeComponents();
+  const auto isShadow = [](const PhComponent *each) {
+    const auto *outline = dynamic_cast<const TextOutline *>(each);
+    return outline && outline->style() == TextOutline::Style::Shadow;
+  };
+  const auto at = [&](const Own::Modifier &other) -> std::optional<size_t> {
+    const PhLayerComponent *its =
+        asideOf(other) ? modifierOf(layer, own, other) : nullptr;
+    const auto it = std::ranges::find(components, its);
+    return its && it != components.end()
+               ? std::optional(static_cast<size_t>(it - components.begin()))
+               : std::nullopt;
+  };
+  const auto self = static_cast<size_t>(&modifier - own.modifiers.data());
+  std::optional<size_t> place;
+  for (size_t i = self; i > 0 && !place; --i)
+    if (const auto before = at(own.modifiers[i - 1]))
+      place = *before + 1;
+  for (size_t i = self + 1; i < own.modifiers.size() && !place; ++i)
+    place = at(own.modifiers[i]);
+  if (isShadow(aside.get())) {
+    for (size_t i = place.value_or(components.size()); i < components.size();
+         ++i)
+      if (dynamic_cast<const TextOutline *>(components[i]) &&
+          !isShadow(components[i]))
+        place = i + 1;
+  } else if (!place) {
+    const auto shadow = std::ranges::find_if(components, isShadow);
+    if (shadow != components.end())
+      place = static_cast<size_t>(shadow - components.begin());
+  }
+  return place.value_or(SIZE_MAX);
 }
 // The keys of `own` for one, that show on it.
 template <typename F>
@@ -956,8 +1094,9 @@ void eachKeyed(const Own &own, const Own::Modifier &modifier,
 
 bool Putting::key(PhLayer &layer, const Own &own,
                   const Own::Modifier &modifier) {
-  PhLayerComponent *component = modifierOf(layer, modifier);
-  if (component && component->isLockedInHierarchy())
+  PhLayerComponent *component = modifierOf(layer, own, modifier);
+  // A Text Outline that is there has its keys as what else there is has.
+  if (component && (component->isLockedInHierarchy() || isAside(*component)))
     return true;
   std::shared_ptr<PhLayerComponent> made;
   if (!component) {
@@ -978,14 +1117,16 @@ bool Putting::key(PhLayer &layer, const Own &own,
         const PhAnimationValueAdapter &adapter = adapterOf(keyable->first);
         Numbers numbers = adapter.numbersOf(keyable->second);
         for (double &number : numbers)
-          number *= larger;
+          number *= largerFor(*made);
         made->setProperty(each.name(), adapter.compose(numbers));
       }
-    if (making.add(timeline, owner, layer, made, first) < 0)
+    if (making.add(timeline, owner, layer, made, first,
+                   placeFor(layer, own, modifier)) < 0)
       return false;
     component = made.get();
   }
   given = made.get();
+  const auto like = asideOf(modifier);
   // As it is before any of these keys are there.
   std::optional<Span> span;
   bool isReached = true;
@@ -994,7 +1135,7 @@ bool Putting::key(PhLayer &layer, const Own &own,
               if (!span && dynamic_cast<Trim *>(component))
                 span = spanOf(*component, comes ? at + property.endTime() : at);
               isReached = key(*component, property, comes,
-                              span.value_or(Span{0.0, 1.0})) &&
+                              span.value_or(Span{0.0, 1.0}), like.get()) &&
                           isReached;
             });
   given = nullptr;
@@ -1003,10 +1144,8 @@ bool Putting::key(PhLayer &layer, const Own &own,
 
 bool hasWidth(const PhObject &component) {
   // A shadow of a text may be no wider than what is over it.
-  if (const auto *outline = dynamic_cast<const TextOutline *>(&component);
-      outline && outline->style() != TextOutline::Style::Line)
-    return true;
-  return component.getProperty("lineWidth").toDouble() > 0.0;
+  return isAside(component) ||
+         component.getProperty("lineWidth").toDouble() > 0.0;
 }
 
 // The one that has a text, or else those under it.
@@ -1031,6 +1170,30 @@ int sidesOf(const std::vector<Keyed> &all) {
   return comes;
 }
 
+// How far a shadow or an extrusion is aside, or how wide it is, where that
+// comes and goes again: by itself, or else what its keys have at most.
+PhVariant mostOf(PhComponent &component, const PhAnimationTrack &property) {
+  const PhAnimationValueAdapter &adapter = adapterOf(property.typeName());
+  Numbers most;
+  double size = 0.0;
+  const auto add = [&](const Numbers &numbers) {
+    double sum = 0.0;
+    for (const double number : numbers)
+      sum += number * number;
+    if (most.empty() || sum > size) {
+      most = numbers;
+      size = sum;
+    }
+  };
+  if (PhPreviewValues::holds(component, property.path()))
+    add(adapter.numbersOf(PhPreviewValues::own(component, property.path())));
+  if (most.empty() || isNothing(most))
+    for (const PhAnimationChannel &channel : property.channels())
+      for (const PhKeyframe &key : channel.keys())
+        add(numbersAt(property, key));
+  return adapter.compose(most);
+}
+
 // The modifier with what is keyed of it as it is without the motion.
 PhArchive savedOf(const Keyed &keyed, const std::vector<bool> &comes) {
   PhComponent &component = *keyed.component;
@@ -1046,12 +1209,20 @@ PhArchive savedOf(const Keyed &keyed, const std::vector<bool> &comes) {
   const auto rest = madeOf(as);
   if (!rest)
     return saved;
+  // Not as other keys of it show it at the moment.
+  for (const PhPropertyInfo &each : type->properties())
+    if (!each.isReadOnly() && PhPreviewValues::holds(component, each.name()))
+      rest->setProperty(each.name(),
+                        PhPreviewValues::own(component, each.name()));
   for (size_t i = 0; i < keyed.keys.size(); ++i) {
     const PhAnimationTrack &property = keyed.keys[i];
-    rest->setProperty(
-        property.path(),
-        property.sample(
-            (comes[i] ? lastOf(property) : firstOf(property)).time));
+    const PhKeyframe &key = comes[i] ? lastOf(property) : firstOf(property);
+    const bool isGone = isAside(component) &&
+                        wayOf(sortOf(component), property.path(),
+                              property.typeName()) == Way::Length &&
+                        isNothing(numbersAt(property, key));
+    rest->setProperty(property.path(), isGone ? mostOf(component, property)
+                                              : property.sample(key.time));
   }
   if (timesOf(keyed)) {
     const auto it =
@@ -1105,7 +1276,10 @@ std::optional<Own> made(const PhTimeline &timeline,
   if (all.empty())
     return std::nullopt;
   Own own;
-  own.side = sideOf(*static_cast<PhLayer *>(all[0].component->ownerNode()));
+  const auto &layer = *static_cast<PhLayer *>(all[0].component->ownerNode());
+  own.side = sideOf(layer);
+  if (const auto *text = layer.getComponent<Text>())
+    own.fontSize = text->fontSize();
   own.after = std::numeric_limits<double>::infinity();
   for (const Keyed &keyed : all)
     for (const PhAnimationTrack &property : keyed.keys)
@@ -1124,9 +1298,10 @@ std::optional<Own> made(const PhTimeline &timeline,
                       : comes ? *comes
                               : comesTo(keyed, property).value_or(likely));
     }
-    if (dynamic_cast<const Modifier *>(keyed.component))
+    const bool isModifier = dynamic_cast<const Modifier *>(keyed.component);
+    if (isModifier || isAside(*keyed.component))
       own.modifiers.push_back({target, savedOf(keyed, sides)});
-    else if (auto paint = paintFrom(keyed, target))
+    if (auto paint = isModifier ? std::nullopt : paintFrom(keyed, target))
       own.paints.push_back(std::move(*paint));
     for (const bool side : {true, false}) {
       std::vector<PhAnimationTrack> of;
@@ -1183,7 +1358,7 @@ bool takes(const Own &own, PhObject &object) {
     eachFor(own, *layer, hasWidth,
             [&](auto &, const auto &, const auto &, bool) { any = true; });
     for (const Own::Modifier &modifier : own.modifiers) {
-      PhLayerComponent *component = modifierOf(*layer, modifier);
+      PhLayerComponent *component = modifierOf(*layer, own, modifier);
       const auto made = component ? nullptr : givenTo(*layer, modifier);
       if (component ? !component->isLockedInHierarchy() : made != nullptr)
         eachKeyed(own, modifier, component ? *component : *made,
@@ -1193,16 +1368,33 @@ bool takes(const Own &own, PhObject &object) {
   return any;
 }
 
+bool hasAll(const Own &own, PhObject &object) {
+  const auto layers = layersFor(own, object);
+  return !layers.empty() &&
+         std::ranges::all_of(layers, [&](const PhLayer *layer) {
+           return std::ranges::all_of(
+               own.modifiers, [&](const Own::Modifier &modifier) {
+                 return modifierOf(*layer, own, modifier) != nullptr;
+               });
+         });
+}
+
 void put(PhTimeline &timeline, PhObject *owner, PhObject &object,
          const Own &own, double time, std::vector<PhLayer *> &done,
          PhKeyEdits::Keys &placed, PhMotionSteps::Making &making) {
   const auto putOn = [&](PhLayer &layer, double after) {
     const double side = sideOf(layer);
+    const double larger =
+        own.side > 1e-3 && side > 1e-3 ? side / own.side : 1.0;
+    const auto *text = layer.getComponent<Text>();
     Putting putting{timeline,
                     owner,
                     time,
                     time + own.after + after,
-                    own.side > 1e-3 && side > 1e-3 ? side / own.side : 1.0,
+                    larger,
+                    text && text->fontSize() > 0 && own.fontSize > 1e-3
+                        ? text->fontSize() / own.fontSize
+                        : larger,
                     placed,
                     making,
                     PhTimelineOwner::canPreview(owner)};
@@ -1219,7 +1411,10 @@ void put(PhTimeline &timeline, PhObject *owner, PhObject &object,
                       putting.prepared(component, own, target, property.path());
                   gradient && gradient->isKept)
                 return;
-              isReached = putting.key(component, property, comes) && isReached;
+              const auto like = asideOf(own, target);
+              isReached = putting.key(component, property, comes, {0.0, 1.0},
+                                      like.get()) &&
+                          isReached;
             });
     for (const Own::Modifier &modifier : own.modifiers)
       isReached = putting.key(layer, own, modifier) && isReached;

@@ -41,6 +41,7 @@ constexpr const char *kRooted = "rooted";
 constexpr const char *kDrawing = "drawing";
 constexpr const char *kLooks = "looks";
 constexpr const char *kSide = "side";
+constexpr const char *kFontSize = "fontSize";
 constexpr const char *kModifiers = "modifiers";
 constexpr const char *kPaints = "paints";
 constexpr const char *kTarget = "target";
@@ -328,8 +329,8 @@ size_t countOf(const PhTimeline &keys) {
         count += clip.animation.tracks().size();
   return count;
 }
-// Whether the object has all that it moves.
-bool takesAll(const Motion &motion, PhObject &object) {
+// Whether the object has all that it moves, or is given that.
+bool takesAll(const Motion &motion, PhObject &object, bool isGiven) {
   // A shape is drawn, and not those under a layer.
   const auto isOnly = [&](const std::vector<PhLayer *> &layers) {
     return layers.size() == 1 && static_cast<PhObject *>(layers[0]) == &object;
@@ -341,7 +342,8 @@ bool takesAll(const Motion &motion, PhObject &object) {
          (!motion.drawing || isOnly(PhShapeMotions::shapesOf(object))) &&
          (!motion.looks ||
           (isOnly(PhShapeLooks::layersFor(*motion.looks, object)) &&
-           PhShapeLooks::takes(*motion.looks, object))) &&
+           PhShapeLooks::takes(*motion.looks, object) &&
+           (isGiven || PhShapeLooks::hasAll(*motion.looks, object)))) &&
          countOf(ownKeysFor(motion, object)) == countOf(motion.keys);
 }
 
@@ -410,12 +412,14 @@ std::vector<PhObject *> assigned(const Motion &motion,
     });
   // Those that go on few things before those that go on any.
   for (const bool isOfFew : {true, false})
-    for (size_t i = 0; i < layers.size(); ++i)
-      if (isOfFew ==
-          (!layers[i].parts.empty() || layers[i].drawing || layers[i].looks))
-        assign(i, [&](PhSceneNode &node) {
-          return !around.contains(&node) && takesAll(layers[i], node);
-        });
+    for (const bool isGiven : {false, true})
+      for (size_t i = 0; i < layers.size(); ++i)
+        if (isOfFew ==
+            (!layers[i].parts.empty() || layers[i].drawing || layers[i].looks))
+          assign(i, [&](PhSceneNode &node) {
+            return !around.contains(&node) &&
+                   takesAll(layers[i], node, isGiven);
+          });
   for (size_t i = 0; i < layers.size(); ++i)
     assign(i, [&](PhSceneNode &node) {
       return !around.contains(&node) && takesAny(layers[i], node);
@@ -468,12 +472,13 @@ std::vector<std::string> movedBy(const Motion &layer) {
       addPaths(track);
   if (layer.looks)
     for (const PhTimelineTrack &track : layer.looks->keys.tracks()) {
-      const bool isModifier = std::ranges::any_of(
-          layer.looks->modifiers, [&](const auto &modifier) {
-            return modifier.target == track.target;
-          });
-      if (isModifier)
-        add(track.target.substr(0, track.target.find(' ')));
+      const auto &modifiers = layer.looks->modifiers;
+      const auto its = std::ranges::find(modifiers, track.target,
+                                         &PhShapeLooks::Own::Modifier::target);
+      // A Text Outline is called what sort of one it is.
+      const std::string sort = track.target.substr(0, track.target.find(' '));
+      if (its != modifiers.end())
+        add(sort == "outline" ? its->component.value("style", sort) : sort);
       else
         addPaths(track);
     }
@@ -775,6 +780,7 @@ PhArchive savedOf(const Motion &motion) {
   if (const auto &own = motion.looks) {
     saved[kLooks] = PhArchive::object({{kAfter, own->after},
                                        {kSide, own->side},
+                                       {kFontSize, own->fontSize},
                                        {kKeys, savedKeys(own->keys)}});
     for (const PhShapeLooks::Own::Modifier &modifier : own->modifiers)
       saved[kLooks][kModifiers].push(PhArchive::object(
@@ -809,6 +815,7 @@ std::optional<Motion> motionFrom(const PhArchive &saved) {
     PhShapeLooks::Own own;
     own.after = looks->value(kAfter, 0.0);
     own.side = looks->value(kSide, 0.0);
+    own.fontSize = looks->value(kFontSize, 0.0);
     if (const PhArchive *all = looks->find(kModifiers); all && all->isArray())
       for (const PhArchive &modifier : all->elements())
         own.modifiers.push_back(

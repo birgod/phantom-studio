@@ -2,6 +2,7 @@
 
 #include "timeline/PhGradientMotions.hpp"
 #include "timeline/PhMotionPresets.hpp"
+#include "timeline/PhShadowMotions.hpp"
 #include "timeline/PhShapeLooks.hpp"
 #include "timeline/PhShapeMotions.hpp"
 #include "timeline/PhShineMotions.hpp"
@@ -1596,6 +1597,144 @@ TEST_F(PhOwnLooksTest, TextOutlinesDoWhatOthersDid) {
   ASSERT_TRUE(most.getAs<PhVector2f>());
   EXPECT_NEAR(most.getAs<PhVector2f>()->x(), 18.0f, 1e-4f);
   EXPECT_NEAR(most.getAs<PhVector2f>()->y(), -12.0f, 1e-4f);
+}
+
+// A text that has none of them gets a shadow and an extrusion as they were, of
+// the size of its letters, and one that has them keeps its own.
+TEST_F(PhOwnLooksTest, ShadowsGoToTextsThatHaveNone) {
+  using Outline = PhTextOutlineLayerComponent;
+  using Style = Outline::Style;
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), blue(0.0f, 0.0f, 1.0f, 1.0f);
+  const auto cast = [&](const char *id, PhLayer *on, double time) {
+    run(PhShadowMotions::placed(scene, host.get(), {on->id()},
+                                *PhShadowMotions::find(id), time, "Test"));
+  };
+  const auto outlinesOf = [](PhLayer *layer) {
+    return layer->getComponents<Outline>();
+  };
+  const auto with = [&](PhLayer *layer, Style style, PhVector2f offset) {
+    auto made = std::make_shared<Outline>();
+    made->setStyle(style);
+    made->setLineWidth(style == Style::Line ? 4.0f : 0.0f);
+    made->setLineColor(blue);
+    made->setOffset(offset);
+    layer->addComponent(made);
+    return made.get();
+  };
+  const auto expectAt = [&](const Outline *outline, double time, float x) {
+    const auto is = seen(outline, "offset", time).getAs<PhVector2f>();
+    ASSERT_TRUE(is) << "at " << time;
+    EXPECT_NEAR(is->x(), x, 1e-3f) << "at " << time;
+    EXPECT_NEAR(is->y(), -x, 1e-3f) << "at " << time;
+  };
+
+  PhLayer *source = textLayer("Source", 100);
+  cast("extrudeIn", source, 0.0);
+  cast("shadowIn", source, 0.0);
+  ASSERT_EQ(outlinesOf(source).size(), 2u);
+  outlinesOf(source)[1]->setLineColor(red);
+  const auto motion = saved(source, "Thick", {});
+  EXPECT_EQ(PhOwnMotions::movedBy(motion),
+            (std::vector<std::string>{"Extrusion", "Shadow"}));
+  EXPECT_FALSE(PhOwnMotions::takes(motion, {shape(Has::Both)}));
+
+  PhLayer *none = textLayer("None and more of it", 50);
+  ASSERT_TRUE(PhOwnMotions::takes(motion, {none}));
+  put(motion, none, 1.0);
+  ASSERT_EQ(outlinesOf(none).size(), 2u);
+  for (size_t i : {0u, 1u}) {
+    const Outline *was = outlinesOf(source)[i], *is = outlinesOf(none)[i];
+    EXPECT_EQ(is->style(), i == 0 ? Style::Extrusion : Style::Shadow);
+    EXPECT_EQ(is->lineColor(), was->lineColor());
+    EXPECT_EQ(is->lineWidth(), 0.0f);
+    EXPECT_NEAR(is->offset().x(), was->offset().x() / 2.0f, 1e-3f);
+    expectAt(is, 1.0, 0.0f);
+    expectAt(is, 2.0, i == 0 ? 5.0f : 8.5f);
+  }
+  steps.back()->undo();
+  EXPECT_TRUE(outlinesOf(none).empty());
+  EXPECT_EQ(keysOn(none).size(), 0u);
+
+  // It gets what it has not, under a line and over its own shadow.
+  PhLayer *some = textLayer("Some", 100);
+  const Outline *line = with(some, Style::Line, {0.0f, 0.0f});
+  const Outline *own = with(some, Style::Shadow, {4.0f, -4.0f});
+  put(motion, some, 0.0);
+  const auto all = outlinesOf(some);
+  ASSERT_EQ(all.size(), 3u);
+  EXPECT_EQ(all[0], line);
+  EXPECT_EQ(all[1]->style(), Style::Extrusion);
+  EXPECT_EQ(all[2], own);
+  EXPECT_EQ(own->lineColor(), blue);
+  EXPECT_EQ(keysOf(line, "offset"), nullptr);
+  expectAt(all[1], 1.0, 10.0f);
+  expectAt(own, 1.0, 4.0f);
+
+  // A shadow is under all there is, and a locked one stays the only one.
+  PhLayer *thick = textLayer("Thick", 100);
+  with(thick, Style::Extrusion, {10.0f, -10.0f});
+  with(thick, Style::Extrusion, {10.0f, -10.0f});
+  put(motion, thick, 0.0);
+  ASSERT_EQ(outlinesOf(thick).size(), 3u);
+  EXPECT_EQ(outlinesOf(thick)[2]->style(), Style::Shadow);
+  PhLayer *fixed = textLayer("Fixed", 100);
+  Outline *locked = with(fixed, Style::Shadow, {4.0f, -4.0f});
+  locked->setLocked(true);
+  put(motion, fixed, 0.0);
+  EXPECT_EQ(outlinesOf(fixed).size(), 2u);
+  EXPECT_EQ(keysOf(locked, "offset"), nullptr);
+
+  // Of two that could have it, it is for the one that has one.
+  PhLayer *moved = textLayer("Moved", 100);
+  look(moved, "position", "Vector2f",
+       {{0.0, PhVariant(std::make_shared<PhVector2f>(0.0f, 0.0f))},
+        {1.0, PhVariant(std::make_shared<PhVector2f>(50.0f, 0.0f))}});
+  const auto two = saved({source, moved}, "Two");
+  ASSERT_EQ(two.layers.size(), 2u);
+  PhLayer *first = textLayer("First", 100), *second = textLayer("Second", 100);
+  with(second, Style::Extrusion, {2.0f, -2.0f});
+  with(second, Style::Shadow, {2.0f, -2.0f});
+  EXPECT_EQ(PhOwnMotions::assigned(two, {first, second}),
+            (std::vector<PhObject *>{second, first}));
+}
+
+// One that comes and goes again is as far aside in between as it was, or as it
+// is there.
+TEST_F(PhOwnLooksTest, AShadowThatComesAndGoesIsAMotion) {
+  using Outline = PhTextOutlineLayerComponent;
+  const auto cast = [&](const char *id, PhLayer *on, double time) {
+    run(PhShadowMotions::placed(scene, host.get(), {on->id()},
+                                *PhShadowMotions::find(id), time, "Test"));
+  };
+  const auto expectAt = [&](PhLayer *layer, double time, float x) {
+    const auto outlines = layer->getComponents<Outline>();
+    ASSERT_EQ(outlines.size(), 1u);
+    const auto is = seen(outlines[0], "offset", time).getAs<PhVector2f>();
+    ASSERT_TRUE(is) << "at " << time;
+    EXPECT_NEAR(is->x(), x, 1e-3f) << "at " << time;
+  };
+  PhLayer *source = textLayer("Source", 100);
+  cast("shadowIn", source, 0.0);
+  cast("shadowOut", source, 2.0);
+  const auto motion = saved(source, "Blink", {});
+
+  PhLayer *none = textLayer("None", 200), *has = textLayer("Has", 100);
+  auto shadow = std::make_shared<Outline>();
+  shadow->setStyle(Outline::Style::Shadow);
+  shadow->setOffset({3.0f, -3.0f});
+  has->addComponent(shadow);
+  put(motion, std::vector{none, has}, 0.0);
+  // And again where it is gone.
+  put(motion, std::vector{none, has}, 4.0);
+  EXPECT_NEAR(none->getComponents<Outline>()[0]->offset().x(), 14.0f, 1e-3f);
+  for (const double from : {0.0, 4.0}) {
+    expectAt(none, from, 0.0f);
+    expectAt(has, from, 0.0f);
+    expectAt(none, from + 1.0, 14.0f);
+    expectAt(has, from + 1.0, 3.0f);
+    expectAt(none, from + 2.5, 0.0f);
+    expectAt(has, from + 2.5, 0.0f);
+  }
 }
 
 // A shape has what a modifier did there done to it too: by one it has, or by

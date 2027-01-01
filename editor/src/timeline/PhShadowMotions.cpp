@@ -80,7 +80,8 @@ std::vector<Outline *> outlinesOf(const Text &text) {
 
 // ── A motion ─────────────────────────────────────────────────────────────────
 
-// How far it is moved without any of its motions.
+} // namespace
+
 PhVector2f restOf(const PhTimeline &timeline, PhObject *owner, const Text &text,
                   Outline &outline) {
   const PhVector2f own = PhPreviewValues::holds(outline, kOffset)
@@ -103,6 +104,8 @@ PhVector2f restOf(const PhTimeline &timeline, PhObject *owner, const Text &text,
   const float off = offsetFor(text, outline.style());
   return {off, -off};
 }
+
+namespace {
 
 // Once around, clockwise and back to where it begins, a key for each eighth.
 PhAnimationTrack around(const PhVector2f &from, double seconds) {

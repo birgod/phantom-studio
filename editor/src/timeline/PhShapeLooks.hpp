@@ -20,7 +20,7 @@ class PhObject;
 // text its colours, and all of each Text Outline beside it. It is put on
 // another by what that is by itself: one that turns white and back turns white
 // and back, whatever colour it has. A modifier it does not have it gets, and so
-// it does a gradient for one that moves.
+// it does a gradient for one that moves, and a text a shadow or an extrusion.
 namespace PhShapeLooks {
 
 using PhShapeMotions::ComponentOf;
@@ -34,7 +34,8 @@ struct Own {
   // "comes" where the shape is by itself as with the last keys. Where a trim
   // begins and ends are parts of what there is without the motion.
   PhTimeline keys;
-  // Each modifier as it is without the motion.
+  // Each modifier as it is without the motion, and so each Text Outline that is
+  // a shadow or an extrusion.
   struct Modifier {
     std::string target;
     PhArchive component;
@@ -48,6 +49,8 @@ struct Own {
   std::vector<Paint> paints;
   double after = 0.0; // how much later than the motion it is a part of
   double side = 0.0;  // the shorter one of the layer, which corners go by
+  // Of its text, which Text Outlines go by; 0 where that is not known.
+  double fontSize = 0.0;
 };
 
 // Whether a key of `path` is of that.
@@ -70,6 +73,9 @@ std::optional<Own> made(const PhTimeline &timeline,
 std::vector<PhLayer *> layersFor(const Own &own, PhObject &object);
 // Whether any of those has anything of that.
 bool takes(const Own &own, PhObject &object);
+// Whether those have all modifiers, shadows and extrusions it has without being
+// given any.
+bool hasAll(const Own &own, PhObject &object);
 // Keys it on those of an object that are none of `done`, as
 // PhShapeMotions::put does.
 void put(PhTimeline &timeline, PhObject *owner, PhObject &object,

@@ -14,6 +14,7 @@
 class PhObject;
 class PhScene;
 class PhTextLayerComponent;
+class PhTimeline;
 
 // Motions of the shadows and extrusions of texts: ordinary keys of how far
 // their Text Outlines are moved. A text that has none gets one.
@@ -39,6 +40,10 @@ PH_EDITOR_API const Motion *find(std::string_view id);
 // from what is around them, down and to the right.
 PH_EDITOR_API std::shared_ptr<Outline>
 outlineFor(const PhTextLayerComponent &text, Outline::Style style);
+// How far one is aside without any motion of what `owner` plays, which may have
+// it nowhere at the moment.
+PhVector2f restOf(const PhTimeline &timeline, PhObject *owner,
+                  const PhTextLayerComponent &text, Outline &outline);
 
 // The motion for the text of each of the objects (PhTextMotions::textOf), keyed
 // at `time` of what `owner` plays. All of a sort that a text has go together.
