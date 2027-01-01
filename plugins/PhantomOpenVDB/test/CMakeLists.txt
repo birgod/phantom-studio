@@ -9,6 +9,9 @@ add_executable(PhantomOpenVDBTest
 target_include_directories(PhantomOpenVDBTest PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 set_target_properties(PhantomOpenVDBTest PROPERTIES PH_NO_SHARED_PCH ON)
+if(MSVC)
+    target_compile_options(PhantomOpenVDBTest PRIVATE /bigobj)
+endif()
 
 target_link_libraries(PhantomOpenVDBTest PRIVATE
     PhEngine OpenVDB::openvdb GTest::gtest GTest::gtest_main)
