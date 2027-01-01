@@ -61,6 +61,8 @@ public:
   // warm it is alone.
   PhGpuTexture *smoke() const;
   PhGpuTexture *flow() const;
+  PhGpuTexture *gaps() const;
+  uint32_t gapBlock() const;
   const PhVolumeSolver::Grid &grid() const;
   const PhVector3f &up() const;
   float seconds() const;

@@ -66,6 +66,11 @@ struct PhVolumeDraw {
   // glows nowhere.
   PhGpuTexture *flow = nullptr;
   std::array<uint32_t, 3> flowCells{1, 1, 1};
+  // Of each block of `gapBlock` cells of smoke each way, how much smoke and
+  // warmth there may be (volume_gaps.hlsli): what is empty is passed by. Null
+  // looks everywhere.
+  PhGpuTexture *gaps = nullptr;
+  uint32_t gapBlock = 8;
   // Of each pixel, at most; no more than one a cell.
   int steps = 128;
   // Of a view's masks in place of its picture (PhViewPasses::mark). An R8 is

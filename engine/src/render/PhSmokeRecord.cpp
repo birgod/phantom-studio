@@ -277,10 +277,19 @@ struct UnpackUniform {
   uint32_t size[3];
   uint32_t table;
 };
+// volume_gaps.comp.hlsl's.
+struct GapsUniform {
+  uint32_t smokeCells[3];
+  uint32_t smokeTable;
+  uint32_t flowSize[3];
+  uint32_t flowTable;
+  uint32_t ratio;
+  uint32_t unused[3];
+};
 
 struct PipelineCache {
   std::mutex mutex;
-  std::unique_ptr<PhGpuComputePipeline> unpack;
+  std::unique_ptr<PhGpuComputePipeline> unpack, gaps;
   PhGpuServer *teardownServer = nullptr;
 };
 PipelineCache &pipelineCache() {
@@ -288,11 +297,12 @@ PipelineCache &pipelineCache() {
   return cache;
 }
 
-PhGpuComputePipeline *unpackPipeline(PhGpuDevice &device) {
+// Null unless all are there.
+PipelineCache *pipelines(PhGpuDevice &device) {
   PipelineCache &cache = pipelineCache();
   const std::lock_guard lock(cache.mutex);
-  if (cache.unpack)
-    return cache.unpack.get();
+  if (cache.gaps)
+    return &cache;
   auto &server = PhEngine::instance().getSubsystem<PhGpuServer>();
   if (cache.teardownServer != &server) {
     cache.teardownServer = &server;
@@ -300,6 +310,7 @@ PhGpuComputePipeline *unpackPipeline(PhGpuDevice &device) {
       PipelineCache &dropped = pipelineCache();
       const std::lock_guard lock(dropped.mutex);
       dropped.unpack.reset();
+      dropped.gaps.reset();
       dropped.teardownServer = nullptr;
     });
   }
@@ -309,17 +320,21 @@ PhGpuComputePipeline *unpackPipeline(PhGpuDevice &device) {
   desc.readWriteStorageTextures = 1;
   desc.uniformBuffers = 1;
   desc.threadsX = desc.threadsY = desc.threadsZ = kThreads;
-  auto made = device.newComputePipeline();
-  if (!made->create(desc))
+  cache.unpack = device.newComputePipeline();
+  if (!cache.unpack->create(desc))
     return nullptr;
-  cache.unpack = std::move(made);
-  return cache.unpack.get();
+  desc.path = "exe://shader/volume_gaps_record.comp.spv";
+  auto gaps = device.newComputePipeline();
+  if (!gaps->create(desc))
+    return nullptr;
+  cache.gaps = std::move(gaps);
+  return &cache;
 }
 
 } // namespace
 
 struct PhRecordedSmoke::Impl {
-  std::unique_ptr<PhGpuTexture> smoke, flow;
+  std::unique_ptr<PhGpuTexture> smoke, flow, gaps;
   std::unique_ptr<PhGpuBuffer> buffer;
   PhVolumeSolver::Grid grid;
   PhVector3f up{0.0f, 1.0f, 0.0f};
@@ -343,21 +358,21 @@ struct PhRecordedSmoke::Impl {
     return true;
   }
 
-  bool unpack(PhGpuCommandBuffer &commands, PhGpuComputePipeline &pipeline,
-              PhGpuTexture &into, const Size &size, uint32_t table) const {
+  // Runs over all of `into`.
+  bool run(PhGpuCommandBuffer &commands, PhGpuComputePipeline &pipeline,
+           PhGpuTexture &into, const PhByteArray &uniform) const {
     const PhGpuStorageTextureTarget written[] = {{&into}};
     if (!commands.beginComputePass(written, {}, true))
       return false;
     commands.bindComputePipeline(pipeline);
     PhGpuBuffer *const read[] = {buffer.get()};
     commands.bindComputeStorageBuffers(0, read);
-    const UnpackUniform u{{size[0], size[1], size[2]}, table};
-    commands.pushComputeUniformData(
-        0, PhByteArray(reinterpret_cast<const uint8_t *>(&u), sizeof(u)));
+    commands.pushComputeUniformData(0, uniform);
     const auto groups = [](uint32_t count) {
       return (count + kThreads - 1) / kThreads;
     };
-    commands.dispatch(groups(size[0]), groups(size[1]), groups(size[2]));
+    commands.dispatch(groups(into.width()), groups(into.height()),
+                      groups(into.depthOrLayers()));
     commands.endComputePass();
     return true;
   }
@@ -372,15 +387,16 @@ bool PhRecordedSmoke::show(std::span<const uint8_t> record,
   d.isThere = false;
   const auto head = headOf(record);
   PhGpuDevice *const device = gpuDevice();
-  PhGpuComputePipeline *const pipeline =
-      head && device ? unpackPipeline(*device) : nullptr;
-  if (!pipeline)
+  const PipelineCache *const made =
+      head && device ? pipelines(*device) : nullptr;
+  if (!made)
     return false;
   const Size smoke = {head->smoke[0], head->smoke[1], head->smoke[2]};
   const Size cells = {head->flow[0], head->flow[1], head->flow[2]};
   const Size flow = grown(cells);
   if (!Impl::ensure(*device, d.smoke, smoke) ||
-      !Impl::ensure(*device, d.flow, flow))
+      !Impl::ensure(*device, d.flow, flow) ||
+      !Impl::ensure(*device, d.gaps, blocksOf(smoke)))
     return false;
   if (!d.buffer || d.buffer->size() < record.size()) {
     auto buffer = device->newBuffer();
@@ -398,9 +414,19 @@ bool PhRecordedSmoke::show(std::span<const uint8_t> record,
   if (!given)
     own = device->acquireCommandBuffer();
   PhGpuCommandBuffer *const commands = given ? given : own.get();
+  const auto bytesOf = [](const auto &uniform) {
+    return PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
+                       sizeof(uniform));
+  };
+  const UnpackUniform ofSmoke{{smoke[0], smoke[1], smoke[2]}, head->smokeTable};
+  const UnpackUniform ofFlow{{flow[0], flow[1], flow[2]}, head->flowTable};
+  const GapsUniform ofGaps{{smoke[0], smoke[1], smoke[2]}, head->smokeTable,
+                           {flow[0], flow[1], flow[2]},    head->flowTable,
+                           std::max(head->ratio, 1u),      {}};
   if (!commands ||
-      !d.unpack(*commands, *pipeline, *d.smoke, smoke, head->smokeTable) ||
-      !d.unpack(*commands, *pipeline, *d.flow, flow, head->flowTable) ||
+      !d.run(*commands, *made->unpack, *d.smoke, bytesOf(ofSmoke)) ||
+      !d.run(*commands, *made->unpack, *d.flow, bytesOf(ofFlow)) ||
+      !d.run(*commands, *made->gaps, *d.gaps, bytesOf(ofGaps)) ||
       (own && !own->submit(false)))
     return false;
   d.grid.smoke = smoke;
@@ -419,6 +445,10 @@ PhGpuTexture *PhRecordedSmoke::smoke() const {
 PhGpuTexture *PhRecordedSmoke::flow() const {
   return _impl->isThere ? _impl->flow.get() : nullptr;
 }
+PhGpuTexture *PhRecordedSmoke::gaps() const {
+  return _impl->isThere ? _impl->gaps.get() : nullptr;
+}
+uint32_t PhRecordedSmoke::gapBlock() const { return kBlock; }
 const PhVolumeSolver::Grid &PhRecordedSmoke::grid() const {
   return _impl->grid;
 }

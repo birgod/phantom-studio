@@ -19,17 +19,18 @@
 // Of lighting.hlsli it takes what is all round alone: what comes from the
 // lamps is in lightMap (volume_light.comp.hlsl). These stay unused, after all
 // that is there.
-#define PH_SHADOW_TEX_REG t5
-#define PH_SHADOW_SMP_REG s5
-#define PH_COOKIE_TEX_REG t6
-#define PH_COOKIE_SMP_REG s6
-#define PH_LIGHTS_REG t7
+#define PH_SHADOW_TEX_REG t6
+#define PH_SHADOW_SMP_REG s6
+#define PH_COOKIE_TEX_REG t7
+#define PH_COOKIE_SMP_REG s7
+#define PH_LIGHTS_REG t8
 #include "environment.hlsli"
 #include "lighting.hlsli"
 #include "fog.hlsli"
 #include "volume_box.hlsli"
 #include "volume_lumps.hlsli"
 #endif
+#include "volume_gaps.hlsli"
 
 // rgb: its colour times how much there is; a: that.
 Texture3D smokeMap : register(t0, space2);
@@ -43,6 +44,8 @@ Texture3D lightMap : register(t2, space2);
 SamplerState lightSmp : register(s2, space2);
 Texture2D irradianceMap : register(t3, space2);
 SamplerState irradianceSmp : register(s3, space2);
+Texture3D gapMap : register(t5, space2); // volume_gaps.hlsli
+SamplerState gapSmp : register(s5, space2);
 #include "light_all_round.hlsli"
 #endif
 // w: how warm the air is (PhVolumeSolver::flow).
@@ -71,6 +74,7 @@ cbuffer VolumeBlock : register(b0, space3)
     float4 glows[16]; // rgb: a flame's light, from the faintest to the brightest
     float4 clipDepth; // how deep a point of the world is: dot with (point, 1)
     float4 clipScale; // by this, likewise
+    float4 gaps; // xyz: cells of smokeMap; w: of a block, 0 without a gapMap
 };
 
 struct Input
@@ -80,6 +84,26 @@ struct Input
 };
 
 float3 inTexture(float3 at) { return at / (2.0 * box.xyz) + 0.5; }
+
+#ifndef PH_MARK
+// Whether there is nothing to see in a block, and if so how far along the line
+// that goes on.
+bool isGap(int3 block, float3 start, float3 along, out float until)
+{
+    until = 0.0;
+    const float2 most =
+        gapMap.SampleLevel(gapSmp, gapAt(block, gapBlocks(gaps.xyz, gaps.w)), 0).xy;
+    if (most.x * look.w >= kThinnest || (flame.x > 0.0 && most.y > flame.y))
+        return false;
+    const float3 side = (float3(block) + step(0.0, along)) * gaps.w / gaps.xyz;
+    const float3 slope = float3(abs(along.x) < 1e-7 ? 1e-7 : along.x,
+                                abs(along.y) < 1e-7 ? 1e-7 : along.y,
+                                abs(along.z) < 1e-7 ? 1e-7 : along.z);
+    const float3 away = ((side - 0.5) * 2.0 * box.xyz - start) / abs(slope) * sign(slope);
+    until = min(away.x, min(away.y, away.z));
+    return true;
+}
+#endif
 
 float3 glowOf(float hot)
 {
@@ -140,9 +164,28 @@ float4 main(Input input) : SV_Target
     float through = 1.0;
     float distances = 0.0;
     float weights = 0.0;
+#ifndef PH_MARK
+    int3 block = -1;
+    bool isEmpty = false;
+#endif
     for (int k = 0; k < (int)steps && through > 0.005; ++k) {
         const float away = near + (k + offset) * stride;
         const float3 at = start + along * away;
+#ifndef PH_MARK
+        if (gaps.w > 0.5) {
+            const int3 now = int3(inTexture(at) * gaps.xyz / gaps.w);
+            if (any(now != block)) {
+                block = now;
+                float until;
+                isEmpty = isGap(block, start, along, until);
+                // To the last step in it: those after are where they would be.
+                if (isEmpty)
+                    k = max(k, (int)min((until - near) / stride - offset, steps));
+            }
+            if (isEmpty)
+                continue;
+        }
+#endif
         const float edge = byTheEdge(at, box.xyz, shape.x);
         const float4 smoke = smokeMap.SampleLevel(smokeSmp, inTexture(at), 0);
         float thick = smoke.a * look.w * edge;
@@ -151,7 +194,7 @@ float4 main(Input input) : SV_Target
             const float heat = flowMap.SampleLevel(flowSmp, inTexture(at) * flowPart.xyz, 0).w;
             hot = saturate((heat - flame.y) * flame.z);
         }
-        if (thick < 1e-4 && hot <= 0.0)
+        if (thick < kThinnest && hot <= 0.0)
             continue;
         if (shape.y > 0.0) {
             const float bites = shape.y * lumps(at * shape.z, drift.xyz);

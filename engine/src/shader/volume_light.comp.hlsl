@@ -8,10 +8,11 @@
 #define PH_SHADOW_SMP_REG s1
 #define PH_COOKIE_TEX_REG t2
 #define PH_COOKIE_SMP_REG s2
-#define PH_LIGHTS_REG t7
+#define PH_LIGHTS_REG t8
 #include "environment.hlsli"
 #include "lighting.hlsli"
 #include "volume_box.hlsli"
+#include "volume_gaps.hlsli"
 
 Texture3D smokeMap : register(t0, space0);
 SamplerState smokeSmp : register(s0, space0);
@@ -24,6 +25,8 @@ Texture3D thirdMap : register(t5, space0);
 SamplerState thirdSmp : register(s5, space0);
 Texture3D fourthMap : register(t6, space0);
 SamplerState fourthSmp : register(s6, space0);
+Texture3D gapMap : register(t7, space0); // volume_gaps.hlsli
+SamplerState gapSmp : register(s7, space0);
 [[vk::image_format("rgba16f")]]
 RWTexture3D<float4> reached : register(u0, space1);
 
@@ -42,7 +45,8 @@ cbuffer Volume : register(b0, space2)
     float4x4 toBox;
     float4 box;  // xyz: half its sides; w: metres its edges are soft for
     float4 look; // x: how much a metre of a density of 1 hides; y: scattering;
-                 // z: how many others there are
+                 // z: how many others there are; w: cells of a block of gapMap,
+                 // 0 without one
     Other others[4];
 };
 
@@ -127,6 +131,26 @@ float pastOthers(int i, float3 world, float3 toLight)
     return exp(-thick);
 }
 
+// Whether a cell, or one beside it, is where there is smoke to shine on.
+bool isNeeded(float3 cell, float3 cells)
+{
+    if (look.w < 0.5)
+        return true;
+    float3 smokeCells;
+    smokeMap.GetDimensions(smokeCells.x, smokeCells.y, smokeCells.z);
+    const float3 blocks = gapBlocks(smokeCells, look.w);
+    const float3 each = smokeCells / cells / look.w;
+    const int3 first = max(int3(floor((cell - 1.0) * each)), 0);
+    const int3 last = min(int3(floor((cell + 2.0) * each)), int3(blocks) - 1);
+    int3 at;
+    for (at.z = first.z; at.z <= last.z; ++at.z)
+        for (at.y = first.y; at.y <= last.y; ++at.y)
+            for (at.x = first.x; at.x <= last.x; ++at.x)
+                if (gapMap.SampleLevel(gapSmp, gapAt(at, blocks), 0).x * look.x >= kThinnest)
+                    return true;
+    return false;
+}
+
 [numthreads(4, 4, 4)]
 void main(uint3 cell : SV_DispatchThreadID)
 {
@@ -134,6 +158,10 @@ void main(uint3 cell : SV_DispatchThreadID)
     reached.GetDimensions(cells.x, cells.y, cells.z);
     if (any(cell >= cells))
         return;
+    if (!isNeeded(float3(cell), float3(cells))) {
+        reached[cell] = float4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
     const float3 size = 2.0 * box.xyz / cells;
     const float3 at = (cell + 0.5) * size - box.xyz;
     const float3 world = mul(toWorld, float4(at, 1.0)).xyz;

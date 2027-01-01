@@ -950,6 +950,70 @@ TEST_F(PhVolumeField, WarmAirGlowsByItsWarmth) {
   EXPECT_EQ(middle(picture()), 0);
 }
 
+// What is empty is passed by, which is not to be seen: from outside and inside,
+// and where it glows with no smoke.
+class PassesByOrNot : public PhVolumeFieldComponent3d {
+public:
+  bool passesBy = true;
+  PhVolumeDraw drawnBox() const override {
+    PhVolumeDraw draw = PhVolumeFieldComponent3d::drawnBox();
+    EXPECT_NE(draw.gaps, nullptr);
+    if (!passesBy)
+      draw.gaps = nullptr;
+    return draw;
+  }
+};
+
+TEST_F(PhVolumeField, PassingByWhatIsEmptyIsNotSeen) {
+  light->setColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  field->setEnabled(false);
+  auto smoke = std::make_shared<PassesByOrNot>();
+  field->node()->addComponent(smoke);
+  emitter->setRadius(0.15f);
+  emitter->node()->transform().setPosition({-0.5f, -0.7f, 0.2f});
+  auto *other = add("Other");
+  auto heat = std::make_shared<PhFieldEmitterComponent3d>();
+  heat->setDensity(0.0f);
+  heat->setHeat(3.0f);
+  heat->setRadius(0.1f);
+  other->addComponent(heat);
+  other->transform().setPosition({0.6f, -0.5f, -0.3f});
+  PhVolumeLook fire;
+  fire.flame = 2.0f;
+  fire.flameHeat = PhVector2f(0.02f, 1.0f);
+  auto material = std::make_shared<PhVolumeMaterialResource>();
+  smoke->change(&PhVolumeSolver::Settings::cellSize, 1.0f / 32.0f, "test");
+  smoke->change(&PhVolumeSolver::Settings::onlyNearSmoke, true, "test");
+  smoke->setMaterial(PhRef<PhVolumeMaterialResource>(material));
+  smoke->setEdgeSoftness(0.1f);
+  smoke->play();
+  run(0.6);
+  smoke->pause();
+  for (const float detail : {0.0f, 0.5f})
+    for (const PhVector3f &eye :
+         {PhVector3f(0.0f, 0.0f, 4.0f), PhVector3f(3.0f, 2.0f, -1.0f),
+          PhVector3f(0.2f, 0.9f, 0.4f)}) {
+      fire.detail = detail;
+      material->setLook(fire);
+      camera->node()->transform().setPosition(eye);
+      camera->node()->transform().lookAt({0.0f, -0.4f, 0.0f});
+      std::array<PhImage, 2> pictures;
+      for (const bool passes : {false, true}) {
+        smoke->passesBy = passes;
+        pictures[passes] = picture();
+      }
+      int off = 0, seen = 0;
+      for (int y = 0; y < kSize; ++y)
+        for (int x = 0; x < kSize; ++x) {
+          off = std::max(
+              off, std::abs(at(pictures[0], x, y) - at(pictures[1], x, y)));
+          seen += at(pictures[0], x, y) > 20;
+        }
+      EXPECT_LE(off, 1) << eye.x() << " " << detail;
+      EXPECT_GT(seen, 20) << eye.x() << " " << detail;
+    }
+}
+
 // Lumps take of what is thin, leave what is thick, and move.
 TEST_F(PhVolumeField, DetailBitesWhatIsThin) {
   camera->setOrthographic(-0.9f, 0.9f, -0.9f, 0.9f, 0.1f, 100.0f);

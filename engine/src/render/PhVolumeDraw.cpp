@@ -58,8 +58,9 @@ struct VolumeUniform {
   float glows[16][4];
   float clipDepth[4];
   float clipScale[4];
+  float gaps[4];
 };
-static_assert(sizeof(VolumeUniform) == 496);
+static_assert(sizeof(VolumeUniform) == 512);
 
 // Must match volume_light.comp.hlsl's Volume.
 struct LightUniform {
@@ -112,7 +113,7 @@ bool ensure(PhGpuDevice &device) {
   if (!made.light) {
     PhGpuComputePipeline::Desc desc;
     desc.path = "exe://shader/volume_light.comp.spv";
-    desc.samplers = 3 + PhVolumeLight::MaxOthers;
+    desc.samplers = 4 + PhVolumeLight::MaxOthers;
     desc.readOnlyStorageBuffers = 1;
     desc.readWriteStorageTextures = 1;
     desc.uniformBuffers = 2;
@@ -138,7 +139,7 @@ PhGpuShader *shaderFor(PhGpuDevice &device, bool marks) {
     return nullptr;
   }
   shader->setVertexUniformBufferCount(1);
-  shader->setFragmentSamplerCount(marks ? 2 : 5);
+  shader->setFragmentSamplerCount(marks ? 2 : 6);
   shader->setFragmentUniformBufferCount(marks ? 1 : 3);
   if (!shader->create() || !shader->isValid())
     return nullptr;
@@ -308,6 +309,7 @@ bool PhVolumeLight::prepare(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
   volume.look[1] = std::clamp(draw.look.scattering, 0.0f, 1.0f);
   const std::vector<const PhSmokeCaster *> others = othersNear(draw, smoke);
   volume.look[2] = static_cast<float>(others.size());
+  volume.look[3] = draw.gaps ? static_cast<float>(draw.gapBlock) : 0.0f;
   for (size_t k = 0; k < others.size(); ++k) {
     const PhVolumeDraw &other = others[k]->draw;
     LightUniform::Other &out = volume.others[k];
@@ -358,6 +360,7 @@ bool PhVolumeLight::prepare(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
   for (size_t k = 0; k < MaxOthers; ++k)
     bind(static_cast<uint32_t>(3 + k),
          k < others.size() ? others[k]->smoke : &smoke, cache().between.get());
+  bind(3 + MaxOthers, draw.gaps ? draw.gaps : &smoke, cache().between.get());
   commands.bindComputeStorageBuffers(0, {&near.lightBuffer, 1});
   commands.pushComputeUniformData(0, bytesOf(volume));
   commands.pushComputeUniformData(1, bytesOf(lights));
@@ -443,6 +446,11 @@ bool phDrawVolume(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
       volume.glows[i][2] = linearOf(color.b) * color.a;
     }
 
+  volume.gaps[0] = static_cast<float>(smoke.width());
+  volume.gaps[1] = static_cast<float>(smoke.height());
+  volume.gaps[2] = static_cast<float>(smoke.depthOrLayers());
+  volume.gaps[3] = draw.gaps ? static_cast<float>(draw.gapBlock) : 0.0f;
+
   const PhFrameLighting *const lit = draw.lighting;
   PhLightUniformBlock lights{};
   phPackLighting(lit, lights);
@@ -473,6 +481,7 @@ bool phDrawVolume(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
   bind(3, isAround ? around->irradiance : nullptr,
        isAround ? around->mapSampler : nullptr);
   bind(4, draw.flow ? draw.flow : &smoke, cache().between.get());
+  bind(5, draw.gaps ? draw.gaps : &smoke, cache().between.get());
   commands.pushVertexUniformData(0, bytesOf(box));
   commands.pushFragmentUniformData(0, bytesOf(volume));
   commands.pushFragmentUniformData(1, bytesOf(lights));

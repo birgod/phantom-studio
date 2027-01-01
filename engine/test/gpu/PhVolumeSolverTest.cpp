@@ -177,6 +177,35 @@ TEST(PhVolumeGrid, HasNoMoreCellsThanThereMayBe) {
   }
 }
 
+// Twice as fine along a narrow box, and no more cells than in a cube.
+TEST(PhVolumeGrid, IsFinerNearSmokeAlone) {
+  for (const uint32_t ratio : {1u, 2u, 3u}) {
+    Settings settings;
+    settings.cellSize = 0.0f;
+    settings.flowRatio = ratio;
+    settings.size = {1.0f, 4.0f, 1.0f};
+    EXPECT_LE(PhVolumeSolver::gridOf(settings).smoke[1],
+              PhVolumeSolver::MaxCells);
+    settings.onlyNearSmoke = true;
+    for (const PhVector3f &size :
+         {PhVector3f(1.0f, 4.0f, 1.0f), PhVector3f(2.0f, 2.0f, 2.0f),
+          PhVector3f(0.01f, 9.0f, 0.01f), PhVector3f(3.0f, 2.0f, 1.0f)}) {
+      settings.size = size;
+      const auto cells = PhVolumeSolver::gridOf(settings).smoke;
+      const auto longest = std::ranges::max(cells);
+      EXPECT_LE(longest, PhVolumeSolver::MaxCellsNearSmoke) << ratio;
+      EXPECT_GE(longest, PhVolumeSolver::MaxCells - 4) << ratio;
+      // A row more each way, where it does not come out even.
+      EXPECT_LE(double(cells[0]) * cells[1] * cells[2],
+                std::pow(PhVolumeSolver::MaxCells, 3.0) * 1.1)
+          << ratio;
+    }
+    settings.size = {1.0f, 4.0f, 1.0f};
+    EXPECT_GE(PhVolumeSolver::gridOf(settings).smoke[1],
+              PhVolumeSolver::MaxCells * 3 / 2);
+  }
+}
+
 TEST_F(PhVolumeSolverTest, BeginsWithStillClearAir) {
   solver.setSettings(small());
   EXPECT_EQ(solver.smoke(), nullptr);
@@ -210,6 +239,25 @@ TEST_F(PhVolumeSolverTest, TheAirGoesRound) {
     EXPECT_LT(left[1], left[0] * 0.5) << closed;
     EXPECT_LT(left[2], left[1] * 0.5) << closed;
     EXPECT_LT(left[3], left[0] * 0.005) << closed;
+  }
+}
+
+// They are run two at a time, and an odd one by itself.
+TEST_F(PhVolumeSolverTest, EachRoundOfThePressureHelps) {
+  Source source;
+  source.velocity = {1.0f, 0.5f, 0.0f};
+  source.grip = 1000.0f;
+  double last = 1e9;
+  for (uint32_t rounds = 0; rounds < 7; ++rounds) {
+    Settings settings = small();
+    settings.pressureRounds = rounds;
+    settings.lift = 0.0f;
+    solver.clear();
+    solver.setSettings(settings);
+    run(PhVolumeSolver::Step, {source});
+    const double left = unsolved();
+    EXPECT_LT(left, last * 0.98) << rounds;
+    last = left;
   }
 }
 
@@ -969,6 +1017,120 @@ TEST_F(PhVolumeSolverTest, SharpAirKeepsMoving) {
   EXPECT_LT(sharp, plain * 20.0) << "it does not run away";
 }
 
+// Worked out near the smoke alone, it is the same smoke; what is far from it
+// stands still, and nothing stays behind where it was.
+TEST_F(PhVolumeSolverTest, IsTheSameNearSmokeAlone) {
+  std::vector<PhGpuPoint> ring(60);
+  for (size_t i = 0; i < ring.size(); ++i) {
+    ring[i].position[0] = 0.3f * std::cos(float(i));
+    ring[i].position[2] = 0.3f * std::sin(float(i));
+  }
+  Source points = round(ring);
+  points.heat = 2.0f;
+  points.reach = 0.1f;
+  enum Kind { Plain, Sharp, Scattered, Fine, Moving };
+  for (const Kind kind : {Plain, Sharp, Scattered, Fine, Moving}) {
+    Settings settings = small();
+    settings.size = {2.0f, 4.0f, 2.0f};
+    settings.cellSize = 1.0f / 32.0f;
+    settings.cooling = settings.fading = kind == Moving ? 16.0f : 0.5f;
+    settings.swirl = 2.0f;
+    settings.sharp = kind == Sharp;
+    settings.flowRatio = kind == Fine ? 1 : 2;
+    std::array<std::vector<Cell>, 2> smokes, flows;
+    std::array<Whole, 2> wholes;
+    for (const bool near : {false, true}) {
+      settings.onlyNearSmoke = near;
+      solver.clear();
+      solver.setSettings(settings);
+      Source source = kind == Scattered ? points : Source();
+      source.density = 2.0f;
+      if (kind != Scattered)
+        source.halfSize = {0.2f, 0.1f, 0.2f};
+      for (int i = 1; i <= 60; ++i) {
+        // To the other end all at once.
+        source.matrix = at(0.1f, kind == Moving && i > 20 ? 1.2f : -1.5f, 0.0f);
+        run(i / 60.0, {source});
+      }
+      smokes[near] = solver.readSmoke();
+      flows[near] = solver.readFlow();
+      wholes[near] = whole();
+    }
+    ASSERT_GT(wholes[0].sum, 0.0) << kind;
+    EXPECT_NEAR(wholes[1].sum, wholes[0].sum, wholes[0].sum * 0.01) << kind;
+    EXPECT_NEAR((wholes[1].middle - wholes[0].middle).norm(), 0.0, 0.02)
+        << kind;
+    double off = 0.0, all = 0.0;
+    for (size_t i = 0; i < smokes[0].size(); ++i) {
+      off += std::abs(smokes[0][i][3] - smokes[1][i][3]);
+      all += smokes[0][i][3];
+    }
+    EXPECT_LT(off, all * 0.05) << kind;
+    const auto &n = solver.grid().flow;
+    // Where it never was, or is no more.
+    const Cell still = flowAt(
+        flows[1], n[0] / 2, kind == Moving ? n[1] / 8 : n[1] * 7 / 8, n[2] / 2);
+    EXPECT_EQ(still, Cell{}) << kind;
+    EXPECT_NE(flowAt(flows[0], n[0] / 2,
+                     kind == Moving ? n[1] / 8 : n[1] * 7 / 8, n[2] / 2),
+              Cell{})
+        << kind;
+  }
+}
+
+// However fast the air takes it: from as far off as that is.
+TEST_F(PhVolumeSolverTest, SmokeIsNotLostInFastAir) {
+  Settings settings = small();
+  settings.lift = 0.0f;
+  Source wind;
+  wind.shape = Source::Shape::Box;
+  wind.halfSize = {4.0f, 4.0f, 4.0f};
+  wind.density = wind.heat = 0.0f;
+  wind.grip = 1e6f;
+  Source puff;
+  puff.halfSize = {0.15f, 0.15f, 0.15f};
+  puff.matrix = at(-0.6f, 0.0f, 0.0f);
+  puff.density = 60.0f;
+  puff.heat = 0.0f;
+  for (const bool near : {false, true}) {
+    settings.onlyNearSmoke = near;
+    solver.clear();
+    solver.setSettings(settings);
+    run(PhVolumeSolver::Step, {puff});
+    const Whole before = whole();
+    // A metre in a step: 32 cells of smoke.
+    wind.velocity = {60.0f, 0.0f, 0.0f};
+    run(2.0 * PhVolumeSolver::Step, {wind});
+    const Whole after = whole();
+    EXPECT_NEAR(after.sum, before.sum, before.sum * 0.01) << near;
+    EXPECT_NEAR(after.middle.x() - before.middle.x(), 1.0, 0.05) << near;
+  }
+}
+
+// Turned on and off as it goes: no more than that changes.
+TEST_F(PhVolumeSolverTest, GoesOnWithOtherWaysOfWorkingItOut) {
+  Source source;
+  source.matrix = at(0.0f, -0.5f, 0.0f);
+  const auto after = [&](bool changes) {
+    Settings settings = small();
+    solver.clear();
+    solver.release();
+    solver.setSettings(settings);
+    for (int i = 1; i <= 40; ++i) {
+      if (changes) {
+        settings.onlyNearSmoke = (i / 5) % 2 == 1;
+        settings.sharp = i == 25;
+        solver.setSettings(settings);
+      }
+      run(i / 60.0, {source});
+    }
+    return whole();
+  };
+  const Whole plain = after(false), changed = after(true);
+  EXPECT_NEAR(changed.sum, plain.sum, plain.sum * 0.02);
+  EXPECT_NEAR((changed.middle - plain.middle).norm(), 0.0, 0.02);
+}
+
 // PH_VOLUME_TIMES=1: what a step takes, printed.
 TEST_F(PhVolumeSolverTest, Times) {
   if (!std::getenv("PH_VOLUME_TIMES"))
@@ -985,13 +1147,15 @@ TEST_F(PhVolumeSolverTest, Times) {
                     1.0f) -
           0.5f;
   const Source points = round(spread);
-  enum Kind { Bare, Full, Sharp, Points };
-  constexpr std::array kNames = {"", ", with all", ", sharp",
-                                 ", 100000 points"};
+  enum Kind { Bare, Full, Sharp, Points, Near };
+  constexpr std::array kNames = {"", ", with all", ", sharp", ", 100000 points",
+                                 ", only near smoke"};
   for (const auto &[cells, ratio, kind] : {std::tuple{64, 2, Bare},
                                            {128, 2, Bare},
                                            {128, 1, Bare},
                                            {256, 2, Bare},
+                                           {256, 2, Near},
+                                           {256, 1, Near},
                                            {128, 2, Full},
                                            {128, 2, Sharp},
                                            {128, 2, Points}}) {
@@ -1000,6 +1164,7 @@ TEST_F(PhVolumeSolverTest, Times) {
     settings.swirl = kind == Full ? 4.0f : 0.0f;
     settings.turbulence = kind == Full ? 0.6f : 0.0f;
     settings.sharp = kind == Sharp;
+    settings.onlyNearSmoke = kind == Near;
     solver.setColliders(kind == Full ? std::vector{ball}
                                      : std::vector<decltype(ball)>{});
     const std::vector<Source> sources{kind == Points ? points : Source()};

@@ -8024,6 +8024,7 @@ type Scene3d.VolumeFieldComponent3d : DrawnVolume3d
   property forceMask: unsigned int
   property lift: float
   property material: Ref<VolumeMaterialResource>
+  property onlyNearSmoke: bool
   property opacity: float
   property playOnStart: bool
   property playbackRate: double

@@ -189,6 +189,8 @@ void PhVolumeFieldComponent3d::lateUpdateContent() {
 
 PhDiagnostic PhVolumeFieldComponent3d::diagnostic(size_t sources) const {
   PhDiagnostic playing = _playback.diagnostic();
+  if (playing.severity == PhSeverity::Warning && !_settings.onlyNearSmoke)
+    playing.message += " Only Near Smoke leaves out what is empty.";
   if (playing.severity == PhSeverity::Error ||
       playing.severity == PhSeverity::Warning)
     return playing;
@@ -202,9 +204,15 @@ PhDiagnostic PhVolumeFieldComponent3d::diagnostic(size_t sources) const {
   const auto grid = PhVolumeSolver::gridOf(_settings);
   const float cell = grid.flowCell / float(grid.ratio);
   if (cell > _settings.cellSize * 1.001f)
-    return PhDiagnostic::warning(std::format(
-        "Cells of {:.3g} m: smaller ones would be more than {} along the box.",
-        cell, PhVolumeSolver::MaxCells));
+    return PhDiagnostic::warning(
+        _settings.onlyNearSmoke
+            ? std::format("Cells of {:.3g} m: smaller ones would be more than "
+                          "there may be in the box.",
+                          cell)
+            : std::format("Cells of {:.3g} m: smaller ones would be more than "
+                          "{} along the box. In a narrow one Only Near Smoke "
+                          "allows more.",
+                          cell, PhVolumeSolver::MaxCells));
   return playing;
 }
 
@@ -275,6 +283,8 @@ PhVolumeDraw PhVolumeFieldComponent3d::drawnBox() const {
       PhVector3f(up.toEigen() * float(seconds * draw.look.detailSpeed));
   draw.flow = _isReplayed ? _recorded.flow() : solver().flow();
   draw.flowCells = grid.flow;
+  draw.gaps = _isReplayed ? _recorded.gaps() : solver().gaps();
+  draw.gapBlock = _isReplayed ? _recorded.gapBlock() : solver().gapBlock();
   draw.steps = _steps;
   return draw;
 }
@@ -363,6 +373,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Keeps fine detail from blurring as the air takes it along. It "
             "takes longer, and more memory.")
+      .property(
+          "onlyNearSmoke",
+          [](const C &c) { return c.settings().onlyNearSmoke; },
+          [](C &c, bool only) {
+            c.change(&S::onlyNearSmoke, only, "onlyNearSmoke");
+          })
+      .meta(PhMeta::Description,
+            "Works out the air only round where there is smoke or warmth, "
+            "which is several times as fast where most of the box is empty. "
+            "Further off the air stands still, for what it carries too.")
       .property(
           "lift", [](const C &c) { return c.settings().lift; },
           [](C &c, float lift) { c.change(&S::lift, lift, "lift"); })

@@ -10,34 +10,29 @@
 //
 // Places are counted in the flow's cells, from the box's corner.
 
-cbuffer Volume : register(b0, space2)
-{
-    uint3 flowCells;
-    uint ratio;
-    float cellSize; // metres
-    float timeStep;
-    uint isClosed; // walls all round; otherwise the air is free to go
-    uint sourceCount;
-    float3 up;    // of length 1
-    float lift;   // metres per second squared, for a temperature of 1
-    float weight; // the same for a density of 1, downward
-    float flowKept; // what a step leaves
-    float heatKept;
-    float smokeKept;
-    uint forceCount;
-    uint colliderCount;
-    // Where between the colliders' and the forces' last places and those they
-    // are at the step ends, and how much of that way goes by a second.
-    float part;
-    float pace;
-    float swirl; // how much of the turning the cells lose is given back
-    float turbulence; // metres per second squared
-    float turbulenceSize; // of a swirl, in metres
-    float turbulenceSpeed;
-    float now; // seconds since the start
-    uint isSharp; // what spreads as it goes along is put back
-    float2 unusedVolume;
-};
+// The list of the blocks a step works out comes after all else it reads.
+#if defined(PH_VOLUME_SPIN)
+#define PH_LISTED t1
+#elif defined(PH_VOLUME_FLOW)
+#define PH_LISTED t7
+#elif defined(PH_VOLUME_GAIN)
+#define PH_LISTED t2
+#elif defined(PH_VOLUME_PRESSURE)
+#define PH_LISTED t3
+#elif defined(PH_VOLUME_PROJECT)
+#define PH_LISTED t3
+#elif defined(PH_VOLUME_SMOKE)
+#define PH_LISTED t6
+#elif defined(PH_VOLUME_FLOW_AHEAD)
+#define PH_LISTED t1
+#elif defined(PH_VOLUME_SMOKE_AHEAD)
+#define PH_LISTED t2
+#elif defined(PH_VOLUME_FLOW_IN)
+#define PH_LISTED t3
+#elif defined(PH_VOLUME_SMOKE_IN)
+#define PH_LISTED t3
+#endif
+#include "volume_cells.hlsli"
 
 // The nearest of the halves a texture keeps. ⚠️ A GPU may cut off what one has
 // no room for (GeForce GTX 1080 Ti): a little less at each step, which in a
@@ -57,12 +52,6 @@ float3 readAt(float3 place, float3 cells)
     const float3 at = floor((place - 0.5) * 256.0 + 0.5) / 256.0 + 0.5;
     const float3 part = at / cells;
     return asfloat(asuint(part) + uint3(part * cells < at));
-}
-
-// From the box's middle, in metres.
-float3 metresAt(float3 place)
-{
-    return (place - 0.5 * float3(flowCells)) * cellSize;
 }
 
 #if defined(PH_VOLUME_FLOW) || defined(PH_VOLUME_SMOKE) || defined(PH_VOLUME_PRESSURE) || \
@@ -107,28 +96,6 @@ bool isSolid(int3 cell)
 #endif
 #if defined(PH_VOLUME_FLOW_AHEAD) || defined(PH_VOLUME_SMOKE_AHEAD)
 #define PH_VOLUME_AHEAD
-#endif
-
-#ifdef PH_VOLUME_CARRY
-struct Source
-{
-    float4 rows[3]; // from metres round the box's middle to its own frame
-    float3 halfSize;
-    float shape; // 0 an ellipsoid, 1 a box, 2 where a field is below 0
-    float3 color;
-    float softness; // of its edge, as a part of its smallest half
-    float3 velocity;
-    float grip; // how fast the air takes that up, per second
-    float smoke; // per second
-    float heat;  // per second
-    float field; // where that begins (distance_field.hlsli)
-    float along; // how fast out of it, on top of the velocity
-};
-
-cbuffer Sources : register(b1, space2)
-{
-    Source sources[16];
-};
 #endif
 
 #if defined(PH_VOLUME_CARRY) || defined(PH_VOLUME_AHEAD)
@@ -238,39 +205,29 @@ ByteAddressBuffer forces : register(t4, space0);
 ByteAddressBuffer fields : register(t5, space0);
 #endif
 #include "distance_field.hlsli"
-
-// How much of a cell of `size` metres at `place` is in a source; `way` is out
-// of one that is a field, of length 1, and 0 for others.
-float shareOf(Source source, float3 place, float size, out float3 way)
-{
-    const float4 metres = float4(metresAt(place), 1.0);
-    const float3 p = float3(dot(source.rows[0], metres), dot(source.rows[1], metres),
-                            dot(source.rows[2], metres));
-    const float3 q = abs(p) - source.halfSize;
-    const float least = min(source.halfSize.x, min(source.halfSize.y, source.halfSize.z));
-    way = 0.0;
-    float away;
-    if (source.shape > 1.5) {
-        const FieldPlace found = fieldAt(source.field, p);
-        away = found.away;
-        way = normalize(found.way.x * source.rows[0].xyz + found.way.y * source.rows[1].xyz +
-                        found.way.z * source.rows[2].xyz);
-    } else if (source.shape > 0.5) {
-        away = max(q.x, max(q.y, q.z));
-    } else {
-        away = (length(p / source.halfSize) - 1.0) * least;
-    }
-    return saturate(0.5 - away / max(source.softness * least, size));
-}
-
-float shareOf(Source source, float3 place, float size)
-{
-    float3 way;
-    return shareOf(source, place, size, way);
-}
-
+#include "volume_sources.hlsli"
 #include "gradient_noise.hlsli"
 #include "particle_forces.hlsli"
+#endif
+
+#if defined(PH_VOLUME_SMOKE) || defined(PH_VOLUME_SMOKE_AHEAD) || defined(PH_VOLUME_SMOKE_IN)
+// Of each block of what is written, whether there is any smoke, and whether
+// there is enough to see.
+RWByteAddressBuffer filled : register(u1, space1);
+
+void put(RWTexture3D<float4> map, uint3 cell, float4 to)
+{
+    if (to.a < kLeast) {
+        map[cell] = 0.0;
+        return;
+    }
+    map[cell] = nearestHalf(to);
+    const uint at = 4 * inRow(cell / (kSmokeBlock * ratio), smokeBlocks());
+    const uint how = to.a < kLeastSeen ? 1 : 3;
+    uint before;
+    if ((filled.Load(at) & how) != how)
+        filled.InterlockedOr(at, how, before);
+}
 #endif
 
 #if defined(PH_VOLUME_CLEAR)
@@ -344,10 +301,16 @@ float3 flowIn(int3 cell)
 }
 
 [numthreads(4, 4, 4)]
-void main(uint3 cell : SV_DispatchThreadID)
+void main(uint3 group : SV_GroupID, uint3 inGroup : SV_GroupThreadID)
 {
-    if (any(cell >= flowCells))
+    uint3 cell;
+    uint what;
+    if (!airCell(group, inGroup, cell, what) || any(cell >= flowCells))
         return;
+    if ((what & kThere) == 0) {
+        spin[cell] = 0.0;
+        return;
+    }
     const int3 at = int3(cell);
     const float3 x = flowIn(at + int3(1, 0, 0)) - flowIn(at - int3(1, 0, 0));
     const float3 y = flowIn(at + int3(0, 1, 0)) - flowIn(at - int3(0, 1, 0));
@@ -409,10 +372,16 @@ float carried(int3 cell, float3 place, float3 from, int part)
 [[vk::image_format("rgba16f")]] RWTexture3D<float4> flow : register(u0, space1);
 
 [numthreads(4, 4, 4)]
-void main(uint3 cell : SV_DispatchThreadID)
+void main(uint3 group : SV_GroupID, uint3 inGroup : SV_GroupThreadID)
 {
-    if (any(cell > flowCells))
+    uint3 cell;
+    uint what;
+    if (!airCell(group, inGroup, cell, what) || any(cell > flowCells))
         return;
+    if ((what & kThere) == 0) {
+        flow[cell] = 0.0;
+        return;
+    }
     float4 to = 0.0;
     for (int axis = 0; axis < 3; ++axis) {
         float3 onFace = 0.5;
@@ -470,6 +439,8 @@ void main(uint3 cell : SV_DispatchThreadID)
         if (isSolid(int3(cell)) ||
             (forceCount > 0 && pullAt(metresAt(place), forceCount, part, 0.0, now).ends))
             to.w = 0.0;
+        if (abs(to.w) < kLeast)
+            to.w = 0.0;
     }
     flow[cell] = nearestHalf(to);
 }
@@ -507,10 +478,16 @@ float4 carried(int3 cell, float3 place)
 [[vk::image_format("rgba16f")]] RWTexture3D<float4> smoke : register(u0, space1);
 
 [numthreads(4, 4, 4)]
-void main(uint3 cell : SV_DispatchThreadID)
+void main(uint3 group : SV_GroupID, uint3 inGroup : SV_GroupThreadID)
 {
-    if (any(cell >= flowCells * ratio))
+    uint3 cell;
+    uint what;
+    if (!smokeCell(group, inGroup, cell, what))
         return;
+    if ((what & kThere) == 0) {
+        smoke[cell] = 0.0;
+        return;
+    }
     const float3 place = (float3(cell) + 0.5) / float(ratio);
     float4 to = carried(int3(cell), place) * smokeKept;
     for (uint i = 0; i < sourceCount; ++i)
@@ -521,7 +498,7 @@ void main(uint3 cell : SV_DispatchThreadID)
          solidMap.SampleLevel(solidSampler, place / float3(flowCells), 0).a < 0.0) ||
         (forceCount > 0 && pullAt(metresAt(place), forceCount, part, 0.0, now).ends))
         to = 0.0;
-    smoke[cell] = nearestHalf(to);
+    put(smoke, cell, to);
 }
 
 #elif defined(PH_VOLUME_FLOW_AHEAD)
@@ -529,10 +506,16 @@ void main(uint3 cell : SV_DispatchThreadID)
 [[vk::image_format("rgba16f")]] RWTexture3D<float4> ahead : register(u0, space1);
 
 [numthreads(4, 4, 4)]
-void main(uint3 cell : SV_DispatchThreadID)
+void main(uint3 group : SV_GroupID, uint3 inGroup : SV_GroupThreadID)
 {
-    if (any(cell > flowCells))
+    uint3 cell;
+    uint what;
+    if (!airCell(group, inGroup, cell, what) || any(cell > flowCells))
         return;
+    if ((what & kThere) == 0) {
+        ahead[cell] = 0.0;
+        return;
+    }
     float4 to = 0.0;
     for (int part = 0; part < 4; ++part) {
         float3 place = float3(cell) + 0.5;
@@ -549,12 +532,18 @@ void main(uint3 cell : SV_DispatchThreadID)
 [[vk::image_format("rgba16f")]] RWTexture3D<float4> ahead : register(u0, space1);
 
 [numthreads(4, 4, 4)]
-void main(uint3 cell : SV_DispatchThreadID)
+void main(uint3 group : SV_GroupID, uint3 inGroup : SV_GroupThreadID)
 {
-    if (any(cell >= flowCells * ratio))
+    uint3 cell;
+    uint what;
+    if (!smokeCell(group, inGroup, cell, what))
         return;
+    if ((what & kThere) == 0) {
+        ahead[cell] = 0.0;
+        return;
+    }
     const float3 from = cameFrom((float3(cell) + 0.5) / float(ratio));
-    ahead[cell] = isInside(from) ? nearestHalf(smokeAt(from)) : 0.0;
+    put(ahead, cell, isInside(from) ? smokeAt(from) : 0.0);
 }
 
 #elif defined(PH_VOLUME_FLOW_IN) || defined(PH_VOLUME_SMOKE_IN)
@@ -596,10 +585,16 @@ float4 ballsIn(int3 cell)
 }
 
 [numthreads(4, 4, 4)]
-void main(uint3 cell : SV_DispatchThreadID)
+void main(uint3 group : SV_GroupID, uint3 inGroup : SV_GroupThreadID)
 {
-    if (any(cell > flowCells))
+    uint3 cell;
+    uint what;
+    if (!airCell(group, inGroup, cell, what) || any(cell > flowCells))
         return;
+    if ((what & kThere) == 0) {
+        held[cell] = 0.0;
+        return;
+    }
     const int3 at = int3(cell);
     float4 to = heldMap.Load(int4(at, 0));
     const float4 here = ballsIn(at);
@@ -627,11 +622,17 @@ void main(uint3 cell : SV_DispatchThreadID)
 #else
 
 [numthreads(4, 4, 4)]
-void main(uint3 cell : SV_DispatchThreadID)
+void main(uint3 group : SV_GroupID, uint3 inGroup : SV_GroupThreadID)
 {
-    const uint3 cells = flowCells * ratio;
-    if (any(cell >= cells))
+    uint3 cell;
+    uint what;
+    if (!smokeCell(group, inGroup, cell, what))
         return;
+    if ((what & kThere) == 0) {
+        held[cell] = 0.0;
+        return;
+    }
+    const uint3 cells = flowCells * ratio;
     const float3 place = (float3(cell) + 0.5) / float(ratio);
     // Through its sampler, as in solidIn().
     float4 to = heldMap.SampleLevel(heldSampler, place / float3(flowCells), 0);
@@ -640,7 +641,7 @@ void main(uint3 cell : SV_DispatchThreadID)
     if (sum > 0 && !(colliderCount > 0 &&
                      solidMap.SampleLevel(solidSampler, place / float3(flowCells), 0).a < 0.0))
         to += timeStep * inSmoke * min(float(sum) / 1024.0, 1.0) * float4(inColor, 1.0);
-    held[cell] = nearestHalf(to);
+    put(held, cell, to);
 }
 
 #endif
@@ -655,10 +656,16 @@ SamplerState flowSampler : register(s0, space0);
 [[vk::image_format("r32f")]] RWTexture3D<float> gain : register(u0, space1);
 
 [numthreads(4, 4, 4)]
-void main(uint3 cell : SV_DispatchThreadID)
+void main(uint3 group : SV_GroupID, uint3 inGroup : SV_GroupThreadID)
 {
-    if (any(cell >= flowCells))
+    uint3 cell;
+    uint what;
+    if (!airCell(group, inGroup, cell, what) || any(cell >= flowCells))
         return;
+    if ((what & kThere) == 0) {
+        gain[cell] = 0.0;
+        return;
+    }
     const int3 at = int3(cell);
     const float3 near = flowMap.Load(int4(at, 0)).xyz;
     const float3 far = float3(flowMap.Load(int4(at + int3(1, 0, 0), 0)).x,
@@ -669,9 +676,12 @@ void main(uint3 cell : SV_DispatchThreadID)
 
 #elif defined(PH_VOLUME_PRESSURE)
 
-// One round of Jacobi's: each cell as its neighbours were. In a closed box
-// there is none beyond the walls to push against, nor in what is in the way;
-// round an open box it is 0.
+// Two rounds of Jacobi's, or the one that is left over: each cell as its
+// neighbours were. In a closed box there is none beyond the walls to push
+// against, nor in what is in the way; round an open box it is 0.
+//
+// A group has its cells and those two further, so that each is read once
+// rather than by all seven that look at it: this is most of a step's work.
 
 Texture3D<float> pressureMap : register(t0, space0);
 SamplerState pressureSampler : register(s0, space0);
@@ -679,34 +689,104 @@ Texture3D<float> gainMap : register(t1, space0);
 SamplerState gainSampler : register(s1, space0);
 [[vk::image_format("r32f")]] RWTexture3D<float> pressure : register(u0, space1);
 
-[numthreads(4, 4, 4)]
-void main(uint3 cell : SV_DispatchThreadID)
+cbuffer Rounds : register(b1, space2)
 {
-    if (any(cell >= flowCells))
+    uint rounds; // 1 or 2
+    // One by one, as in Letting.
+    uint unusedRoundsX;
+    uint unusedRoundsY;
+    uint unusedRoundsZ;
+};
+
+static const int kSide = 8;
+static const int kWide = kSide + 4; // with what is read round it
+static const int kMiddle = kSide + 2; // what the first round has
+// For a place that takes no part: a wall, or what is in the way.
+static const float kNothing = 1e30;
+
+// Together within the 16384 bytes that every GPU has.
+groupshared float held[kWide * kWide * kWide];
+groupshared float between[kMiddle * kMiddle * kMiddle];
+groupshared float gains[kMiddle * kMiddle * kMiddle];
+
+int inHeld(int3 at) { return at.x + kWide * (at.y + kWide * at.z); }
+int inBetween(int3 at) { return at.x + kMiddle * (at.y + kMiddle * at.z); }
+
+float pressureBefore(int3 cell)
+{
+    if (!isCell(cell))
+        return isClosed ? kNothing : 0.0;
+    return isSolid(cell) ? kNothing : pressureMap.Load(int4(cell, 0));
+}
+
+static const int3 kNext[6] = {int3(-1, 0, 0), int3(1, 0, 0),  int3(0, -1, 0),
+                              int3(0, 1, 0),  int3(0, 0, -1), int3(0, 0, 1)};
+
+[numthreads(8, 8, 8)]
+void main(uint3 group : SV_GroupID, uint3 inGroup : SV_GroupThreadID,
+          uint which : SV_GroupIndex)
+{
+    uint3 block = group;
+    uint what = kThere | kInner, part;
+    bool isIn = true;
+    if (isSparse)
+        isIn = listedBlock(group, 1, block, what, part);
+    const int3 from = int3(block) * kSide;
+    const uint threads = kSide * kSide * kSide;
+    for (uint i = which; i < uint(kWide * kWide * kWide); i += threads) {
+        const int3 at = int3(i % kWide, i / kWide % kWide, i / (kWide * kWide));
+        held[i] = pressureBefore(from + at - 2);
+    }
+    for (uint j = which; j < uint(kMiddle * kMiddle * kMiddle); j += threads) {
+        const int3 at = from - 1 + int3(j % kMiddle, j / kMiddle % kMiddle,
+                                        j / (kMiddle * kMiddle));
+        gains[j] = isCell(at) ? gainMap.Load(int4(at, 0)) : 0.0;
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    for (uint k = which; k < uint(kMiddle * kMiddle * kMiddle); k += threads) {
+        const int3 at = int3(k % kMiddle, k / kMiddle % kMiddle, k / (kMiddle * kMiddle));
+        const float here = held[inHeld(at + 1)];
+        float sum = 0.0;
+        float count = 0.0;
+        for (int side = 0; side < 6; ++side) {
+            const float next = held[inHeld(at + 1 + kNext[side])];
+            if (next != kNothing) {
+                sum += next;
+                count += 1.0;
+            }
+        }
+        // All shut in, it has nowhere to send anything. Beyond the box it stays
+        // as it is.
+        if (here != kNothing && isCell(from + at - 1))
+            between[k] = count > 0.0 ? (sum - gains[k]) / count : 0.0;
+        else
+            between[k] = here;
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    const uint3 cell = uint3(from) + inGroup;
+    if (!isIn || any(cell >= flowCells))
         return;
-    const int3 at = int3(cell);
-    if (isSolid(at)) {
+    if ((what & kInner) == 0) {
         pressure[cell] = 0.0;
         return;
     }
-    const bool isAnything = colliderCount > 0;
-    float sum = 0.0;
-    float count = 0.0;
-    for (int axis = 0; axis < 3; ++axis) {
-        for (int side = -1; side <= 1; side += 2) {
-            int3 next = at;
-            next[axis] += side;
-            // One axis: this is most of a step's work.
-            const bool isIn = next[axis] >= 0 && next[axis] < int(flowCells[axis]);
-            const bool isAir = isIn && !(isAnything && solidIn(next).a < 0.0);
-            if (isAir)
-                sum += pressureMap.Load(int4(next, 0));
-            if (isAir || (!isIn && !isClosed))
+    const int3 at = int3(inGroup) + 1;
+    float to = between[inBetween(at)];
+    if (to != kNothing && rounds > 1) {
+        float sum = 0.0;
+        float count = 0.0;
+        for (int side = 0; side < 6; ++side) {
+            const float next = between[inBetween(at + kNext[side])];
+            if (next != kNothing) {
+                sum += next;
                 count += 1.0;
+            }
         }
+        to = count > 0.0 ? (sum - gains[inBetween(at)]) / count : 0.0;
     }
-    // All shut in, it has nowhere to send anything.
-    pressure[cell] = count > 0.0 ? (sum - gainMap.Load(int4(at, 0))) / count : 0.0;
+    pressure[cell] = to != kNothing ? to : 0.0;
 }
 
 #elif defined(PH_VOLUME_PROJECT)
@@ -727,10 +807,16 @@ float pressureOf(int3 cell)
 }
 
 [numthreads(4, 4, 4)]
-void main(uint3 cell : SV_DispatchThreadID)
+void main(uint3 group : SV_GroupID, uint3 inGroup : SV_GroupThreadID)
 {
-    if (any(cell > flowCells))
+    uint3 cell;
+    uint what;
+    if (!airCell(group, inGroup, cell, what) || any(cell > flowCells))
         return;
+    if ((what & kThere) == 0) {
+        flow[cell] = 0.0;
+        return;
+    }
     const int3 at = int3(cell);
     float4 to = flowMap.Load(int4(at, 0));
     const float here = pressureOf(at);

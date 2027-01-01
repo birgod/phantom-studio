@@ -35,6 +35,9 @@ public:
   static constexpr double Step = 1.0 / 60.0;
   // Cells of smoke along the longest side. Finer than that is made coarser.
   static constexpr uint32_t MaxCells = 256;
+  // The same with Settings::onlyNearSmoke, as long as there are no more
+  // altogether than in a cube of MaxCells: of a narrow box.
+  static constexpr uint32_t MaxCellsNearSmoke = 512;
   static constexpr size_t MaxSources = 16;
 
   struct Settings {
@@ -71,6 +74,10 @@ public:
     // detail stays fine; for nearly twice the time, and another texture of
     // the smoke and of the flow.
     bool sharp = false;
+    // Works out the air only round where there is smoke or warmth, a source
+    // too, for the box to be large at no cost. Further off it stands still and
+    // is as if it was open: what it would do there by itself is missing.
+    bool onlyNearSmoke = false;
 
     bool operator==(const Settings &) const = default;
   };
@@ -185,6 +192,10 @@ public:
   // prepare(). Others after each.
   PhGpuTexture *smoke() const;
   PhGpuTexture *flow() const;
+  // Where there is none of it (PhVolumeDraw::gaps), and for that how many cells
+  // of smoke are in a block each way.
+  PhGpuTexture *gaps() const;
+  uint32_t gapBlock() const;
 
   // What is there now, x first, then y. ⚠️ Waits for the GPU: for tests and
   // diagnosis.

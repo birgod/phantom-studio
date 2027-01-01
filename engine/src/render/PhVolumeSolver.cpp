@@ -27,8 +27,10 @@ namespace {
 constexpr auto kCarried = PhGpuTextureFormat::RGBA16F;
 // Halves would leave a hundredth of the flow unsolved.
 constexpr auto kSolved = PhGpuTextureFormat::R32F;
-constexpr uint32_t kThreads = 4;
 constexpr uint32_t kLeastCells = 4;
+// volume_cells.hlsli's.
+constexpr uint32_t kSmokeBlock = 4;
+constexpr uint32_t kAirBlock = 8;
 
 PhGpuTextureUsage usage() {
   return PhGpuTextureUsage::Sampler | PhGpuTextureUsage::ComputeStorageWrite;
@@ -58,7 +60,8 @@ struct VolumeUniform {
   float turbulenceSpeed;
   float now;
   uint32_t isSharp;
-  float unused[2];
+  uint32_t isSparse;
+  float unused;
 };
 static_assert(sizeof(VolumeUniform) == 112);
 
@@ -103,8 +106,10 @@ struct ScatterUniform {
   uint32_t stride;
   uint32_t triangles;
   uint32_t layout;
+  uint32_t mark;
+  uint32_t unused[3];
 };
-static_assert(sizeof(ScatterUniform) == 112);
+static_assert(sizeof(ScatterUniform) == 128);
 struct ScatterClearUniform {
   uint32_t smokeSize;
   uint32_t flowSize;
@@ -112,6 +117,14 @@ struct ScatterClearUniform {
   uint32_t unused;
 };
 constexpr uint32_t kScatterThreads = 64;
+// volume_blocks.comp.hlsl's.
+struct WantedUniform {
+  enum Way : uint32_t { Carried, Beside, AsItIs };
+  uint32_t way;
+  uint32_t markMask;
+  uint32_t hasShapes;
+  uint32_t unused;
+};
 // Of the balls that reach a place on a surface, on average: enough for there to
 // be no gaps.
 constexpr float kBallsDeep = 8.0f;
@@ -139,11 +152,24 @@ enum Stage : size_t {
   SmokeAhead,
   FlowIn,
   SmokeIn,
+  BlocksWipe,
+  BlocksWipeMarks,
+  BlocksReach,
+  BlocksContents,
+  BlocksAir,
+  BlocksSmoke,
+  BlocksFinish,
+  Gaps,
   ScatterClear,
   ScatterPoints,
   ScatterSurface,
   StageCount
 };
+
+// Cells along each side of a group.
+constexpr uint32_t threadsOf(Stage stage) {
+  return stage == Pressure ? 8 : stage == BlocksFinish ? 1 : 4;
+}
 
 // For the whole process; dropped at device teardown, which it outlives.
 struct PipelineCache {
@@ -208,19 +234,27 @@ bool ensure(PipelineCache &cache) {
   constexpr std::array<Made, StageCount> kMade = {{
       {"exe://shader/volume_clear.comp.spv", 0, 0, 3, 1},
       {"exe://shader/volume_solid.comp.spv", 0, 2, 1, 1},
-      {"exe://shader/volume_spin.comp.spv", 1, 0, 1, 1},
-      {"exe://shader/volume_flow.comp.spv", 5, 2, 1, 2},
-      {"exe://shader/volume_gain.comp.spv", 2, 0, 1, 1},
-      {"exe://shader/volume_pressure.comp.spv", 3, 0, 1, 1},
-      {"exe://shader/volume_project.comp.spv", 3, 0, 1, 1},
-      {"exe://shader/volume_smoke.comp.spv", 4, 2, 1, 2},
-      {"exe://shader/volume_flow_ahead.comp.spv", 1, 0, 1, 1},
-      {"exe://shader/volume_smoke_ahead.comp.spv", 2, 0, 1, 1},
-      {"exe://shader/volume_flow_in.comp.spv", 2, 1, 1, 2},
-      {"exe://shader/volume_smoke_in.comp.spv", 2, 1, 1, 2},
+      {"exe://shader/volume_spin.comp.spv", 1, 1, 1, 1},
+      {"exe://shader/volume_flow.comp.spv", 5, 3, 1, 2},
+      {"exe://shader/volume_gain.comp.spv", 2, 1, 1, 1},
+      {"exe://shader/volume_pressure.comp.spv", 3, 1, 1, 2},
+      {"exe://shader/volume_project.comp.spv", 3, 1, 1, 1},
+      {"exe://shader/volume_smoke.comp.spv", 4, 3, 1, 2, 1},
+      {"exe://shader/volume_flow_ahead.comp.spv", 1, 1, 1, 1},
+      {"exe://shader/volume_smoke_ahead.comp.spv", 2, 1, 1, 1, 1},
+      {"exe://shader/volume_flow_in.comp.spv", 2, 2, 1, 2},
+      {"exe://shader/volume_smoke_in.comp.spv", 2, 2, 1, 2, 1},
+      {"exe://shader/volume_blocks_wipe.comp.spv", 0, 0, 0, 1, 6},
+      {"exe://shader/volume_blocks_wipe_marks.comp.spv", 0, 0, 0, 1, 1},
+      {"exe://shader/volume_blocks_reach.comp.spv", 1, 0, 0, 1, 1},
+      {"exe://shader/volume_blocks_contents.comp.spv", 0, 4, 0, 3, 1},
+      {"exe://shader/volume_blocks_air.comp.spv", 0, 1, 0, 1, 3},
+      {"exe://shader/volume_blocks_smoke.comp.spv", 0, 4, 0, 3, 3},
+      {"exe://shader/volume_blocks_finish.comp.spv", 0, 0, 0, 1, 3},
+      {"exe://shader/volume_gaps.comp.spv", 0, 2, 1, 1},
       {"exe://shader/volume_scatter_clear.comp.spv", 0, 0, 0, 1, 2},
-      {"exe://shader/volume_scatter_points.comp.spv", 0, 1, 0, 1, 2},
-      {"exe://shader/volume_scatter_surface.comp.spv", 0, 2, 0, 1, 2},
+      {"exe://shader/volume_scatter_points.comp.spv", 0, 1, 0, 1, 3},
+      {"exe://shader/volume_scatter_surface.comp.spv", 0, 2, 0, 1, 3},
   }};
   for (size_t i = 0; i < StageCount; ++i) {
     PhGpuComputePipeline::Desc desc;
@@ -233,7 +267,7 @@ bool ensure(PipelineCache &cache) {
     if (i >= ScatterClear)
       desc.threadsX = kScatterThreads;
     else
-      desc.threadsX = desc.threadsY = desc.threadsZ = kThreads;
+      desc.threadsX = desc.threadsY = desc.threadsZ = threadsOf(Stage(i));
     auto made = device.newComputePipeline();
     if (!made->create(desc))
       return false;
@@ -298,6 +332,7 @@ struct PhVolumeSolver::Impl {
   std::unique_ptr<PhGpuTexture> gain, solid, spin;
   // What is only taken along, for Settings::sharp alone.
   std::unique_ptr<PhGpuTexture> flowAhead, smokeAhead;
+  bool isAheadNew = false; // and holds whatever the memory did
   // How much of each cell is in the scattered source at hand, for those alone.
   std::unique_ptr<PhGpuBuffer> smokeShares, flowShares;
 
@@ -315,11 +350,37 @@ struct PhVolumeSolver::Impl {
   // `solid` says there is nothing.
   bool isSolidClear = false;
 
+  // What there is in each block, and the lists of those that are worked out:
+  // volume_blocks.comp.hlsl.
+  struct Blocks {
+    // Where there is some of what is in each of the smoke's textures.
+    std::array<std::unique_ptr<PhGpuBuffer>, 2> filled;
+    std::unique_ptr<PhGpuBuffer> ahead;
+    std::unique_ptr<PhGpuBuffer> reaches, contents, ages, marks, counter;
+    std::unique_ptr<PhGpuBuffer> air, smoke;             // lists
+    std::unique_ptr<PhGpuBuffer> airGroups, smokeGroups; // arguments
+    std::unique_ptr<PhGpuTexture> gaps;
+  };
+  Blocks blocks;
+  std::array<uint32_t, 3> smokeBlocks() const {
+    return inBlocks(kSmokeBlock - 1, kSmokeBlock);
+  }
+  std::array<uint32_t, 3> airBlocks() const {
+    return inBlocks(kAirBlock, kAirBlock);
+  }
+  std::array<uint32_t, 3> inBlocks(uint32_t more, uint32_t each) const {
+    return {(grid.flow[0] + more) / each, (grid.flow[1] + more) / each,
+            (grid.flow[2] + more) / each};
+  }
+
   bool ensureTextures(PhGpuDevice &device);
+  bool ensureBlocks(PhGpuDevice &device);
   bool ensureAhead(PhGpuDevice &device);
   bool ensureShares(PhGpuDevice &device);
   // False when the GPU would not.
-  bool scatter(PhGpuCommandBuffer &commands, const Source &source) const;
+  // `mark`: the source's bit, of those that are scattered.
+  bool scatter(PhGpuCommandBuffer &commands, const Source &source,
+               uint32_t mark) const;
   bool upload(PhGpuDevice &device, std::span<const Source> sources);
   // Of the way from the last places to these, once `step` is done.
   float partAt(uint64_t step) const {
@@ -418,16 +479,56 @@ bool PhVolumeSolver::Impl::ensureTextures(PhGpuDevice &device) {
   return gain != nullptr;
 }
 
+bool PhVolumeSolver::Impl::ensureBlocks(PhGpuDevice &device) {
+  if (blocks.counter)
+    return true;
+  bool ok = true;
+  const auto make = [&](std::unique_ptr<PhGpuBuffer> &buffer, uint32_t bytes,
+                        PhGpuBufferType type = PhGpuBufferType::Storage) {
+    buffer = device.newBuffer();
+    buffer->setType(type);
+    buffer->setSize(bytes);
+    ok = ok && buffer->create();
+  };
+  const auto countOf = [](const std::array<uint32_t, 3> &each) {
+    return each[0] * each[1] * each[2];
+  };
+  const uint32_t ofSmoke = countOf(smokeBlocks());
+  const uint32_t ofAir = countOf(airBlocks());
+  for (auto &filled : blocks.filled)
+    make(filled, ofSmoke * 4);
+  make(blocks.ahead, ofSmoke * 4);
+  make(blocks.reaches, ofSmoke * 8);
+  make(blocks.marks, ofSmoke * 4);
+  make(blocks.smoke, ofSmoke * 4 + 4);
+  make(blocks.contents, ofAir * 4);
+  make(blocks.ages, ofAir * 4);
+  make(blocks.air, ofAir * 4 + 4);
+  // Two times three numbers.
+  make(blocks.smokeGroups, 24, PhGpuBufferType::Arguments);
+  make(blocks.airGroups, 24, PhGpuBufferType::Arguments);
+  std::unique_ptr<PhGpuBuffer> counter;
+  make(counter, 4);
+  blocks.gaps = makeGrid(device, kCarried, smokeBlocks());
+  if (!ok || !blocks.gaps)
+    return false;
+  // The last: with it there are all.
+  blocks.counter = std::move(counter);
+  isBegun = false;
+  return true;
+}
+
 bool PhVolumeSolver::Impl::ensureAhead(PhGpuDevice &device) {
   if (!settings.sharp) {
     flowAhead.reset();
     smokeAhead.reset();
     return true;
   }
-  if (!flowAhead)
-    flowAhead = makeGrid(device, kCarried, grid.flow, 1);
-  if (!smokeAhead)
-    smokeAhead = makeGrid(device, kCarried, grid.smoke);
+  if (flowAhead && smokeAhead)
+    return true;
+  flowAhead = makeGrid(device, kCarried, grid.flow, 1);
+  smokeAhead = makeGrid(device, kCarried, grid.smoke);
+  isAheadNew = true;
   return flowAhead && smokeAhead;
 }
 
@@ -450,7 +551,7 @@ bool PhVolumeSolver::Impl::ensureShares(PhGpuDevice &device) {
 }
 
 bool PhVolumeSolver::Impl::scatter(PhGpuCommandBuffer &commands,
-                                   const Source &source) const {
+                                   const Source &source, uint32_t mark) const {
   PipelineCache &cache = pipelineCache();
   PhGpuBuffer *const shares[] = {smokeShares.get(), flowShares.get()};
   ScatterClearUniform clear{};
@@ -478,6 +579,7 @@ bool PhVolumeSolver::Impl::scatter(PhGpuCommandBuffer &commands,
   u.softness = std::max(source.softness, 0.0f);
   u.along = source.along;
   u.stride = 1;
+  u.mark = mark;
   if (isSurface) {
     u.triangles = source.count;
     u.layout = source.vertexLayout == PhMeshVertexLayout::Packed;
@@ -492,7 +594,8 @@ bool PhVolumeSolver::Impl::scatter(PhGpuCommandBuffer &commands,
     u.count = (source.count + u.stride - 1) / u.stride;
     u.layout = source.layout == PhPointLayout::Full;
   }
-  if (!commands.beginComputePass(shares, true))
+  PhGpuBuffer *const written[] = {shares[0], shares[1], blocks.marks.get()};
+  if (!commands.beginComputePass(written, true))
     return false;
   commands.bindComputePipeline(
       *cache.stages[isSurface ? ScatterSurface : ScatterPoints]);
@@ -537,6 +640,7 @@ VolumeUniform PhVolumeSolver::Impl::uniform(size_t sourceCount) const {
   u.turbulenceSize = std::max(settings.turbulenceSize, 1e-3f);
   u.turbulenceSpeed = settings.turbulenceSpeed;
   u.isSharp = settings.sharp;
+  u.isSparse = settings.onlyNearSmoke;
   return u;
 }
 
@@ -552,11 +656,16 @@ PhVolumeSolver::Grid PhVolumeSolver::gridOf(const Settings &settings) {
                                      std::max(settings.size.y(), 1e-3f),
                                      std::max(settings.size.z(), 1e-3f)};
   const float longest = std::max({size[0], size[1], size[2]});
-  const uint32_t most = MaxCells / grid.ratio;
+  const uint32_t most =
+      (settings.onlyNearSmoke ? MaxCellsNearSmoke : MaxCells) / grid.ratio;
   // What is a hair over a whole number of cells is that number.
   constexpr float kHair = 1e-3f;
   grid.flowCell = std::max(settings.cellSize * float(grid.ratio),
                            longest / (float(most) + 0.5f * kHair));
+  // In a cube of MaxCells it comes to the same.
+  grid.flowCell = std::max(grid.flowCell,
+                           std::cbrt(size[0] * size[1] * size[2]) /
+                               (float(MaxCells / grid.ratio) + 0.5f * kHair));
   for (size_t i = 0; i < 3; ++i) {
     grid.flow[i] =
         std::clamp(uint32_t(std::ceil(size[i] / grid.flowCell - kHair)),
@@ -643,7 +752,7 @@ bool PhVolumeSolver::prepare(std::span<const Source> sources,
   PipelineCache &cache = pipelineCache();
   if (!device || !isSupported(*device) || !ensure(cache) ||
       !_impl->ensureTextures(*device) || !_impl->ensureAhead(*device) ||
-      !_impl->upload(*device, sources))
+      !_impl->ensureBlocks(*device) || !_impl->upload(*device, sources))
     return false;
 
   SourcesUniform blowing{};
@@ -696,44 +805,50 @@ bool PhVolumeSolver::prepare(std::span<const Source> sources,
 
   // A pass each: a stage goes on from the last one's result. In place, as
   // what still reads them was sent before.
-  const auto run = [&](Stage stage,
-                       std::initializer_list<PhGpuTexture *> written,
-                       std::initializer_list<PhGpuTexture *> read,
-                       PhGpuBuffer *buffer = nullptr,
-                       const PhByteArray &more = {}) {
+  struct Work {
+    std::initializer_list<PhGpuTexture *> written;
+    std::initializer_list<PhGpuTexture *> read;
+    std::vector<PhGpuBuffer *> readBuffers = {};
+    std::vector<PhGpuBuffer *> writtenBuffers = {};
+    // After the cells' own.
+    std::vector<PhByteArray> more = {};
+    // For all of these, by as many as the stage has in a group; or, without
+    // them, as many groups as the GPU finds there.
+    std::array<uint32_t, 3> cells{};
+    PhGpuBuffer *groups = nullptr;
+    uint32_t groupsAt = 0;
+  };
+  const auto run = [&](Stage stage, const Work &work) {
     std::vector<PhGpuStorageTextureTarget> targets;
-    for (PhGpuTexture *texture : written)
+    for (PhGpuTexture *texture : work.written)
       targets.push_back({texture});
-    if (!commands->beginComputePass(targets, {}, true))
+    if (!commands->beginComputePass(targets, work.writtenBuffers, true))
       return false;
     commands->bindComputePipeline(*cache.stages[stage]);
     const bool isBetween = stage == Flow || stage == Smoke ||
                            stage == FlowAhead || stage == SmokeAhead ||
                            stage == SmokeIn;
     uint32_t slot = 0;
-    for (PhGpuTexture *texture : read)
+    for (PhGpuTexture *texture : work.read)
       commands->bindComputeSampler(slot++, *texture,
                                    isBetween ? *cache.between : *cache.exact);
-    if (buffer) {
-      PhGpuBuffer *const buffers[] = {buffer, _impl->fields.buffer()};
-      const bool meetsMeshes =
-          stage == Solid || stage == Flow || stage == Smoke;
-      commands->bindComputeStorageBuffers(
-          0, std::span(buffers).first(meetsMeshes ? 2 : 1));
+    if (!work.readBuffers.empty())
+      commands->bindComputeStorageBuffers(0, work.readBuffers);
+    uint32_t uniform = 0;
+    // That one knows of no cells.
+    if (stage != BlocksFinish)
+      commands->pushComputeUniformData(uniform++, bytesOf(volume));
+    for (const PhByteArray &more : work.more)
+      commands->pushComputeUniformData(uniform++, more);
+    if (work.groups) {
+      commands->dispatchIndirect(*work.groups, work.groupsAt);
+    } else {
+      const auto groups = [threads = threadsOf(stage)](uint32_t count) {
+        return (count + threads - 1) / threads;
+      };
+      commands->dispatch(groups(work.cells[0]), groups(work.cells[1]),
+                         groups(work.cells[2]));
     }
-    commands->pushComputeUniformData(0, bytesOf(volume));
-    if (!more.empty())
-      commands->pushComputeUniformData(1, more);
-    std::array<uint32_t, 3> cells{};
-    for (const PhGpuTexture *texture : written) {
-      cells[0] = std::max(cells[0], texture->width());
-      cells[1] = std::max(cells[1], texture->height());
-      cells[2] = std::max(cells[2], texture->depthOrLayers());
-    }
-    const auto groups = [](uint32_t count) {
-      return (count + kThreads - 1) / kThreads;
-    };
-    commands->dispatch(groups(cells[0]), groups(cells[1]), groups(cells[2]));
     commands->endComputePass();
     return true;
   };
@@ -743,80 +858,237 @@ bool PhVolumeSolver::prepare(std::span<const Source> sources,
           &pressure = _impl->pressure;
     PhGpuTexture &gain = *_impl->gain, &solid = *_impl->solid,
                  &spin = *_impl->spin;
-    PhGpuBuffer *const forces = _impl->forceBuffer.get();
+    PhGpuBuffer *const forces = _impl->forceBuffer.get(), *const fields =
+                                                              _impl->fields
+                                                                  .buffer();
     const PhByteArray shaped = bytesOf(blowing);
     // Bound whether or not they are looked at.
     PhGpuTexture *const flowAhead = _impl->flowAhead.get(),
                         *const smokeAhead = _impl->smokeAhead.get();
+    const Impl::Blocks &blocks = _impl->blocks;
+    const auto smokeBlocks = _impl->smokeBlocks();
+    const auto airBlocks = _impl->airBlocks();
+    const uint32_t ratio = _impl->grid.ratio;
+    const auto filled = [&](bool next) {
+      return blocks.filled[next ? 1 - smoke.current : smoke.current].get();
+    };
+
+    // Over the blocks on a list. The air's has two sizes of group: of 4 cells,
+    // and of a whole block for the pressure.
+    const auto overAir = [&](Stage stage, Work work) {
+      work.readBuffers.push_back(blocks.air.get());
+      if (volume.isSparse)
+        work.groups = blocks.airGroups.get();
+      else
+        work.cells = {flow.now().width(), flow.now().height(),
+                      flow.now().depthOrLayers()};
+      work.groupsAt = stage == Pressure ? 12 : 0;
+      return run(stage, work);
+    };
+    const auto overSmoke = [&](Stage stage, Work work) {
+      work.readBuffers.push_back(blocks.smoke.get());
+      work.groups = blocks.smokeGroups.get();
+      return run(stage, work);
+    };
+    const auto finish = [&](PhGpuBuffer *list, PhGpuBuffer *groups,
+                            std::array<uint32_t, 4> each) {
+      return run(BlocksFinish,
+                 {.written = {},
+                  .read = {},
+                  .writtenBuffers = {blocks.counter.get(), list, groups},
+                  .more = {bytesOf(each)},
+                  .cells = {1, 1, 1}});
+    };
+    const auto wantSmoke = [&](PhGpuBuffer *from, PhGpuBuffer *to,
+                               WantedUniform::Way way, uint32_t marks,
+                               bool hasShapes) {
+      return run(BlocksSmoke,
+                 {.written = {},
+                  .read = {},
+                  .readBuffers = {from, blocks.reaches.get(),
+                                  blocks.marks.get(), fields},
+                  .writtenBuffers = {to, blocks.smoke.get(),
+                                     blocks.counter.get()},
+                  .more = {shaped,
+                           bytesOf(WantedUniform{way, marks, hasShapes})},
+                  .cells = smokeBlocks}) &&
+             finish(blocks.smoke.get(), blocks.smokeGroups.get(),
+                    {ratio * ratio * ratio});
+    };
+    const auto wantAir = [&] {
+      return (!volume.isSparse ||
+              run(BlocksContents,
+                  {.written = {},
+                   .read = {},
+                   .readBuffers = {filled(false), blocks.reaches.get(),
+                                   blocks.marks.get(), fields},
+                   .writtenBuffers = {blocks.contents.get()},
+                   .more = {shaped, bytesOf(WantedUniform{
+                                        WantedUniform::AsItIs,
+                                        scattered.empty() ? 0u : ~0u, 1})},
+                   .cells = airBlocks})) &&
+             run(BlocksAir,
+                 {.written = {},
+                  .read = {},
+                  .readBuffers = {blocks.contents.get()},
+                  .writtenBuffers = {blocks.ages.get(), blocks.air.get(),
+                                     blocks.counter.get()},
+                  .cells = airBlocks}) &&
+             finish(blocks.air.get(), blocks.airGroups.get(), {8, 1});
+    };
+
     // Which of them the shares are of: where they are is the same for all the
     // steps, so one alone is scattered once.
     const Source *held = nullptr;
-    const auto letIn = [&](Stage stage, Turns &into, PhGpuBuffer *shares) {
-      for (const Source *source : scattered) {
-        if (source != held && !_impl->scatter(*commands, *source))
-          return false;
-        held = source;
-        LettingUniform letting{};
-        put(letting.color,
-            PhVector3f(source->color.r, source->color.g, source->color.b));
-        letting.smoke = source->density;
-        put(letting.velocity, source->velocity);
-        letting.grip = std::max(source->grip, 0.0f);
-        letting.heat = source->heat;
-        if (!run(stage, {&into.next()}, {&into.now(), &solid}, shares,
-                 bytesOf(letting)))
-          return false;
-        into.turn();
-      }
-      return true;
+    const auto hold = [&](size_t i) {
+      if (scattered[i] == held)
+        return true;
+      held = scattered[i];
+      return _impl->scatter(*commands, *held, 1u << i);
+    };
+    const auto lettingOf = [&](const Source &source) {
+      LettingUniform letting{};
+      put(letting.color,
+          PhVector3f(source.color.r, source.color.g, source.color.b));
+      letting.smoke = source.density;
+      put(letting.velocity, source.velocity);
+      letting.grip = std::max(source.grip, 0.0f);
+      letting.heat = source.heat;
+      return bytesOf(letting);
+    };
+
+    const auto clear = [&](PhGpuTexture &flow, PhGpuTexture &smoke,
+                           PhGpuTexture &pressure) {
+      return run(Clear, {.written = {&flow, &smoke, &pressure},
+                         .read = {},
+                         .cells = {std::max(smoke.width(), flow.width()),
+                                   std::max(smoke.height(), flow.height()),
+                                   std::max(smoke.depthOrLayers(),
+                                            flow.depthOrLayers())}});
     };
     if (!_impl->isBegun &&
-        !run(Clear, {&flow.now(), &smoke.now(), &pressure.now()}, {}))
+        (!clear(flow.now(), smoke.now(), pressure.now()) ||
+         !clear(flow.next(), smoke.next(), pressure.next()) ||
+         !run(
+             BlocksWipe,
+             {.written = {},
+              .read = {},
+              .writtenBuffers = {blocks.filled[0].get(), blocks.filled[1].get(),
+                                 blocks.ahead.get(), blocks.reaches.get(),
+                                 blocks.ages.get(), blocks.counter.get()},
+              .cells = {std::max(smokeBlocks[0], airBlocks[0]),
+                        std::max(smokeBlocks[1], airBlocks[1]),
+                        std::max(smokeBlocks[2], airBlocks[2])}})))
       return false;
+    // The pressure's next is written before it is read.
+    if (_impl->isAheadNew && !clear(*flowAhead, *smokeAhead, pressure.next()))
+      return false;
+    _impl->isAheadNew = false;
+    if (!scattered.empty() &&
+        !run(BlocksWipeMarks, {.written = {},
+                               .read = {},
+                               .writtenBuffers = {blocks.marks.get()},
+                               .cells = smokeBlocks}))
+      return false;
+    // The air is worked out round them, so where they are is asked for first.
+    if (volume.isSparse)
+      for (size_t i = 0; i < scattered.size(); ++i)
+        if (!hold(i))
+          return false;
+
     for (uint64_t step = 0; step < steps; ++step) {
       volume.part = _impl->partAt(_impl->done + step + 1);
       volume.now = float(double(_impl->done + step) * Step);
       if ((!_impl->colliders.empty() || !_impl->isSolidClear) &&
-          !run(Solid, {&solid}, {}, _impl->colliderBuffer.get()))
+          !run(Solid, {.written = {&solid},
+                       .read = {},
+                       .readBuffers = {_impl->colliderBuffer.get(), fields},
+                       .cells = _impl->grid.flow}))
         return false;
       _impl->isSolidClear = _impl->colliders.empty();
-      if (volume.swirl > 0.0f && !run(Spin, {&spin}, {&flow.now()}))
+      if (!wantAir())
         return false;
-      if (flowAhead && !run(FlowAhead, {flowAhead}, {&flow.now()}))
+      if (volume.swirl > 0.0f &&
+          !overAir(Spin, {.written = {&spin}, .read = {&flow.now()}}))
         return false;
-      if (!run(Flow, {&flow.next()},
-               {&flow.now(), &smoke.now(), &solid, &spin,
-                flowAhead ? flowAhead : &flow.now()},
-               forces, shaped))
+      if (flowAhead &&
+          !overAir(FlowAhead, {.written = {flowAhead}, .read = {&flow.now()}}))
+        return false;
+      if (!overAir(Flow, {.written = {&flow.next()},
+                          .read = {&flow.now(), &smoke.now(), &solid, &spin,
+                                   flowAhead ? flowAhead : &flow.now()},
+                          .readBuffers = {forces, fields},
+                          .more = {shaped}}))
         return false;
       flow.turn();
-      if (!letIn(FlowIn, flow, _impl->flowShares.get()))
-        return false;
-      if (!run(Gain, {&gain}, {&flow.now(), &solid}))
+      for (size_t i = 0; i < scattered.size(); ++i) {
+        if (!hold(i) ||
+            !overAir(FlowIn, {.written = {&flow.next()},
+                              .read = {&flow.now(), &solid},
+                              .readBuffers = {_impl->flowShares.get()},
+                              .more = {lettingOf(*scattered[i])}}))
+          return false;
+        flow.turn();
+      }
+      if (!overAir(Gain, {.written = {&gain}, .read = {&flow.now(), &solid}}))
         return false;
       // From the last step's, which is near it already.
-      for (uint32_t i = 0; i < _impl->settings.pressureRounds; ++i) {
-        if (!run(Pressure, {&pressure.next()},
-                 {&pressure.now(), &gain, &solid}))
+      for (uint32_t left = _impl->settings.pressureRounds; left > 0;) {
+        const std::array<uint32_t, 4> rounds{std::min(left, 2u)};
+        left -= rounds[0];
+        if (!overAir(Pressure, {.written = {&pressure.next()},
+                                .read = {&pressure.now(), &gain, &solid},
+                                .more = {bytesOf(rounds)}}))
           return false;
         pressure.turn();
       }
-      if (!run(Project, {&flow.next()}, {&flow.now(), &pressure.now(), &solid}))
+      if (!overAir(Project, {.written = {&flow.next()},
+                             .read = {&flow.now(), &pressure.now(), &solid}}))
         return false;
       flow.turn();
-      if (smokeAhead &&
-          !run(SmokeAhead, {smokeAhead}, {&flow.now(), &smoke.now()}))
+
+      if (!run(BlocksReach, {.written = {},
+                             .read = {&flow.now()},
+                             .writtenBuffers = {blocks.reaches.get()},
+                             .cells = smokeBlocks}))
         return false;
-      if (!run(Smoke, {&smoke.next()},
-               {&flow.now(), &smoke.now(), &solid,
-                smokeAhead ? smokeAhead : &smoke.now()},
-               forces, shaped))
+      if (smokeAhead &&
+          (!wantSmoke(filled(false), blocks.ahead.get(), WantedUniform::Carried,
+                      0, false) ||
+           !overSmoke(SmokeAhead, {.written = {smokeAhead},
+                                   .read = {&flow.now(), &smoke.now()},
+                                   .writtenBuffers = {blocks.ahead.get()}})))
+        return false;
+      if (!wantSmoke(
+              smokeAhead ? blocks.ahead.get() : filled(false), filled(true),
+              smokeAhead ? WantedUniform::Beside : WantedUniform::Carried, 0,
+              true) ||
+          !overSmoke(Smoke, {.written = {&smoke.next()},
+                             .read = {&flow.now(), &smoke.now(), &solid,
+                                      smokeAhead ? smokeAhead : &smoke.now()},
+                             .readBuffers = {forces, fields},
+                             .writtenBuffers = {filled(true)},
+                             .more = {shaped}}))
         return false;
       smoke.turn();
-      if (!letIn(SmokeIn, smoke, _impl->smokeShares.get()))
-        return false;
+      for (size_t i = 0; i < scattered.size(); ++i) {
+        if (!hold(i) ||
+            !wantSmoke(filled(false), filled(true), WantedUniform::AsItIs,
+                       1u << i, false) ||
+            !overSmoke(SmokeIn, {.written = {&smoke.next()},
+                                 .read = {&smoke.now(), &solid},
+                                 .readBuffers = {_impl->smokeShares.get()},
+                                 .writtenBuffers = {filled(true)},
+                                 .more = {lettingOf(*scattered[i])}}))
+          return false;
+        smoke.turn();
+      }
     }
-    return !own || own->submit(false);
+    return run(Gaps, {.written = {blocks.gaps.get()},
+                      .read = {},
+                      .readBuffers = {filled(false), blocks.reaches.get()},
+                      .cells = smokeBlocks}) &&
+           (!own || own->submit(false));
   };
   if (!runAll()) {
     // Some of it may have run: from the beginning, then.
@@ -840,6 +1112,14 @@ PhGpuTexture *PhVolumeSolver::flow() const {
   return _impl->isBegun ? &_impl->flow.now() : nullptr;
 }
 
+PhGpuTexture *PhVolumeSolver::gaps() const {
+  return _impl->isBegun ? _impl->blocks.gaps.get() : nullptr;
+}
+
+uint32_t PhVolumeSolver::gapBlock() const {
+  return kSmokeBlock * _impl->grid.ratio;
+}
+
 std::vector<PhVolumeSolver::Cell> PhVolumeSolver::readSmoke() const {
   return readCells(smoke());
 }
@@ -860,4 +1140,5 @@ void PhVolumeSolver::release() {
   _impl->smokeAhead.reset();
   _impl->smokeShares.reset();
   _impl->flowShares.reset();
+  _impl->blocks = {};
 }

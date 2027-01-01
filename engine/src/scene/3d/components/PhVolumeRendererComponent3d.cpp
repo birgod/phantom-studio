@@ -566,6 +566,8 @@ PhVolumeDraw PhVolumeRendererComponent3d::drawnBox() const {
                           float(position() * draw.look.detailSpeed));
   draw.flow = _impl->hasHeat ? _impl->smoke.flow() : nullptr;
   draw.flowCells = grid.flow;
+  draw.gaps = _impl->smoke.gaps();
+  draw.gapBlock = _impl->smoke.gapBlock();
   draw.steps = _steps;
   return draw;
 }

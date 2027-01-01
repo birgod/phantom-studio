@@ -49,6 +49,8 @@ ByteAddressBuffer sourcePoints : register(t0, space0);
 // how fast that goes, times it.
 RWByteAddressBuffer smokeShares : register(u0, space1);
 RWByteAddressBuffer flowShares : register(u1, space1);
+// Of each block (volume_cells.hlsli), a bit for each source that is in it.
+RWByteAddressBuffer marks : register(u2, space1);
 
 cbuffer Params : register(b0, space2)
 {
@@ -64,6 +66,10 @@ cbuffer Params : register(b0, space2)
     uint stride;    // points from one to the next
     uint triangles;
     uint layout; // the points are in full, or the vertices packed
+    uint mark;   // the source's bit
+    uint unusedParamsX;
+    uint unusedParamsY;
+    uint unusedParamsZ;
 };
 
 struct Ball
@@ -141,9 +147,15 @@ void main(uint3 id : SV_DispatchThreadID)
         for (cell.y = first.y; cell.y <= last.y; ++cell.y)
             for (cell.x = first.x; cell.x <= last.x; ++cell.x) {
                 const uint share = shareIn(ball, cell, fine);
-                if (share > 0)
-                    smokeShares.InterlockedAdd(
-                        4 * (cell.x + smokeCells.x * (cell.y + smokeCells.y * cell.z)), share);
+                if (share == 0)
+                    continue;
+                smokeShares.InterlockedAdd(
+                    4 * (cell.x + smokeCells.x * (cell.y + smokeCells.y * cell.z)), share);
+                const uint3 blocks = (flowCells + 3) / 4, block = uint3(cell) / (4 * ratio);
+                const uint at = 4 * (block.x + blocks.x * (block.y + blocks.y * block.z));
+                uint before;
+                if ((marks.Load(at) & mark) == 0)
+                    marks.InterlockedOr(at, mark, before);
             }
 
     ball.reach = max(ball.reach, cellSize);
