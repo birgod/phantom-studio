@@ -218,8 +218,8 @@ private:
       const bool turned = place.topLeftCorner<3, 3>().determinant() < 0.0;
       if (turned)
         place.col(0) = -place.col(0);
-      PhUsdPose pose;
-      if (!phUsdPose(place, pose))
+      Ph3dPose pose;
+      if (!ph3dPose(place, pose))
         ++made.sheared;
       Ph3dDecodeCopies &to = turned ? made.mirrored : made.upright;
       to.positions.push_back(pose.position);
@@ -475,8 +475,8 @@ private:
   }
 
   static bool put(const Eigen::Matrix4d &local, Ph3dDecodeNode &node) {
-    PhUsdPose pose;
-    const bool square = phUsdPose(local, pose);
+    Ph3dPose pose;
+    const bool square = ph3dPose(local, pose);
     node.position = pose.position;
     node.rotation = pose.rotation;
     node.scale = pose.scale;
@@ -534,15 +534,15 @@ private:
       // A turn said as angles does not go straight between its keys.
       const std::vector<double> times =
           animation.timesFor(std::move(samples), true);
-      std::vector<PhUsdPose> poses;
-      PhUsdPose pose;
+      std::vector<Ph3dPose> poses;
+      Ph3dPose pose;
       for (const double time : times) {
         GfMatrix4d matrix(1.0);
         placed.query.GetLocalTransformation(&matrix, time);
-        phUsdPose(localOf(matrix, placed.looks, placed.parentLooks), pose);
+        ph3dPose(localOf(matrix, placed.looks, placed.parentLooks), pose);
         poses.push_back(pose);
       }
-      animation.addPoses(placed.node, times, poses);
+      animation.clip.addPoses(placed.node, times, poses);
     }
     for (const auto &[path, skeleton] : _skeletons.all()) {
       if (!skeleton.query || !skeleton.query.GetAnimQuery())
@@ -551,20 +551,20 @@ private:
       skeleton.query.GetAnimQuery().GetJointTransformTimeSamples(&samples);
       const std::vector<double> times =
           animation.timesFor(std::move(samples), false);
-      std::vector<std::vector<PhUsdPose>> joints(
+      std::vector<std::vector<Ph3dPose>> joints(
           static_cast<size_t>(skeleton.count));
       for (const double time : times) {
         const std::vector<Eigen::Matrix4d> local =
             _skeletons.pose(skeleton, time);
         for (size_t i = 0; i < joints.size(); ++i) {
-          PhUsdPose pose = joints[i].empty() ? PhUsdPose() : joints[i].back();
-          phUsdPose(local[i], pose);
+          Ph3dPose pose = joints[i].empty() ? Ph3dPose() : joints[i].back();
+          ph3dPose(local[i], pose);
           joints[i].push_back(pose);
         }
       }
       for (size_t i = 0; i < joints.size(); ++i)
-        animation.addPoses(skeleton.first + static_cast<int>(i), times,
-                           joints[i]);
+        animation.clip.addPoses(skeleton.first + static_cast<int>(i), times,
+                                joints[i]);
     }
     for (const Bent &bent : _bent) {
       const UsdSkelAnimQuery moves = _skeletons.animationOf(bent.bending);
@@ -580,7 +580,8 @@ private:
         at.resize(bent.bending.shapes.size(), 0.0f);
         weights.insert(weights.end(), at.begin(), at.end());
       }
-      animation.addWeights(bent.node, times, std::move(weights));
+      animation.clip.add(bent.node, Ph3dDecodeChannel::Property::Weights, times,
+                         std::move(weights));
     }
     animation.finish(PhFilePath::toUtf8(PhFilePath::fromUtf8(_filepath).stem()),
                      _out);

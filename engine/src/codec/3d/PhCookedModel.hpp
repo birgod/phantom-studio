@@ -12,7 +12,9 @@
 // A model as a codec read it: what an exported project has in place of its
 // .glb or .fbx, under the same name. The engine's scene container reads it, as
 // it does the file, and no other program does. Read by the engine it was
-// exported with and no other, so it has no versions.
+// exported with and no other, so it has no versions. ⚠️ Not for one with
+// primitives that move (Ph3dDecodePrimitive::moves): those are read from its
+// file as it plays.
 
 // What the materials of a model take each of its pictures for; none for one
 // that no material names.

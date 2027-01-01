@@ -12,6 +12,7 @@
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshModifierComponents3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
+#include "scene/3d/components/PhMovingMeshComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
@@ -73,7 +74,10 @@ void bringUpToDate(const PhNode3d &node) {
   const auto modifiers = node.getComponents<PhMeshModifierComponent3d>();
   if (std::ranges::any_of(modifiers,
                           [](const auto *each) { return each->isEnabled(); }))
-    PhMeshModifierComponent3d::meshNow(node); // the two below with it
+    PhMeshModifierComponent3d::meshNow(node); // those below with it
+  else if (auto *moving = node.getComponent<PhMovingMeshComponent3d>();
+           moving && moving->isEnabled())
+    moving->move();
   else if (auto *skin = node.getComponent<PhSkinComponent3d>();
            skin && skin->isEnabled())
     skin->deform();

@@ -1,5 +1,6 @@
 #include "PhUsdPhysicsWriter.hpp"
 
+#include "codec/3d/Ph3dClip.hpp"
 #include "core/PhMesh3d.hpp"
 #include "physics/PhCollisionShapeSize.hpp"
 #include "resource/3d/PhCollisionShapeResource.hpp"
@@ -54,8 +55,8 @@ Eigen::Matrix4f worldOf(const PhNode3d &node) {
 
 // The same without its scale.
 Eigen::Isometry3f rigidOf(const Eigen::Matrix4f &world) {
-  PhUsdPose pose;
-  phUsdPose(world.cast<double>(), pose);
+  Ph3dPose pose;
+  ph3dPose(world.cast<double>(), pose);
   Eigen::Isometry3f rigid = Eigen::Isometry3f::Identity();
   rigid.translate(pose.position.toEigen());
   rigid.rotate(pose.rotation.toEigen());
@@ -250,12 +251,12 @@ void PhUsdPhysicsWriter::addCollider(const PhNode3d &node,
   const PhNode3d *carrier = carrierOf(node);
   // Turned under a node of uneven scale it is sheared there, which not every
   // reader has. What never moves need not be under it.
-  PhUsdPose square;
+  Ph3dPose square;
   const bool apart =
       carrier &&
       carrier->getComponent<PhRigidBodyComponent3d>()->motionType() ==
           PhPhysicsBodyMotion::Static &&
-      !phUsdPose(at.cast<double>(), square);
+      !ph3dPose(at.cast<double>(), square);
   phUsdPlace(prim, apart ? Eigen::Matrix4f(worldOf(node) * at) : at);
   if (apart)
     prim.SetResetXformStack(true);

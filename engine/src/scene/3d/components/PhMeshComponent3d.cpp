@@ -11,6 +11,7 @@
 #include "scene/3d/components/PhMeshRebuildComponents3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
+#include "scene/3d/components/PhMovingMeshComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
 #include "scene/3d/components/physics/PhDeformableComponent3d.hpp"
 #include "scene/3d/components/physics/PhSimulatedShape3d.hpp"
@@ -234,9 +235,14 @@ PhMesh3dResource *PhMeshComponent3d::drawnMesh() const {
 
 PhMesh3dResource *PhMeshComponent3d::unmodifiedMesh() const {
   if (auto *owner = node()) {
-    // A soft body's own shape, then a skin's bend, then the blend shapes.
+    // A soft body's own shape, then what the file has it move as, then a skin's
+    // bend, then the blend shapes.
     if (PhMesh3dResource *deformed = simulatedMesh(*owner))
       return deformed;
+    if (const auto *moving = owner->getComponent<PhMovingMeshComponent3d>();
+        moving && moving->isEnabled())
+      if (PhMesh3dResource *moved = moving->movedMesh())
+        return moved;
     if (auto *skin = owner->getComponent<PhSkinComponent3d>();
         skin && skin->isEnabled())
       if (PhMesh3dResource *bent = skin->skinnedMesh())

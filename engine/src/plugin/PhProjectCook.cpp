@@ -205,7 +205,11 @@ PhProjectCook::cookModel(const Asset &asset,
   Ph3dDecodeResult model;
   // One that comes in versions is read again when another is chosen.
   if (!codec || !codec->decode(PhFilePath::toUtf8(file), model) ||
-      !model.variantSets.empty())
+      !model.variantSets.empty() ||
+      // Its file is read as it plays.
+      std::ranges::any_of(model.primitives, [](const auto &primitive) {
+        return !primitive.moves.empty();
+      }))
     return std::nullopt;
   phSettleModelOpacity(model);
   auto uses = phModelPictureUses(model);

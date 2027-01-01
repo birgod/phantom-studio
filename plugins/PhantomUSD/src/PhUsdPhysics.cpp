@@ -1,5 +1,6 @@
 #include "PhUsdPhysics.hpp"
 
+#include "codec/3d/Ph3dClip.hpp"
 #include "core/PhLog.hpp"
 #include "PhUsdMaterials.hpp"
 
@@ -369,8 +370,8 @@ private:
                 : Eigen::Matrix4d(Eigen::Matrix4d::Identity());
   }
   Eigen::Isometry3d rigidOf(const UsdPrim &prim) {
-    PhUsdPose pose;
-    phUsdPose(worldOf(prim), pose);
+    Ph3dPose pose;
+    ph3dPose(worldOf(prim), pose);
     Eigen::Isometry3d rigid = Eigen::Isometry3d::Identity();
     rigid.translate(Eigen::Vector3d(pose.position.toEigen().cast<double>()));
     rigid.rotate(pose.rotation.toEigen().cast<double>().normalized());
@@ -447,8 +448,8 @@ private:
         PhVector3f(std::abs(turned.x()), std::abs(turned.y()),
                    std::abs(turned.z())) *
         unit;
-    PhUsdPose pose;
-    phUsdPose(_frame.transform(GfMatrix4d().SetRotate(axes)), pose);
+    Ph3dPose pose;
+    ph3dPose(_frame.transform(GfMatrix4d().SetRotate(axes)), pose);
     body.inertiaRotation = pose.rotation;
   }
 
@@ -579,18 +580,18 @@ private:
       return;
     Eigen::Matrix4d local =
         rigidOf(bodyPrim).inverse().matrix() * worldOf(prim);
-    PhUsdPose pose;
-    phUsdPose(local, pose);
+    Ph3dPose pose;
+    ph3dPose(local, pose);
     const auto isOne = [](const PhVector3f &scale) {
       return (scale.toEigen() - Eigen::Vector3f::Ones()).norm() < 1.0e-4f;
     };
-    PhUsdPose whole;
-    phUsdPose(worldOf(bodyPrim), whole);
+    Ph3dPose whole;
+    ph3dPose(worldOf(bodyPrim), whole);
     if (isOne(pose.scale) && isOne(whole.scale)) {
       // Where its own node is, so that the two are moved as one.
       collider.node = _source.nodeOf(prim);
       local = Eigen::Matrix4d::Identity();
-      pose = PhUsdPose();
+      pose = Ph3dPose();
     } else {
       collider.node = _out.physics.bodies[body].node;
     }

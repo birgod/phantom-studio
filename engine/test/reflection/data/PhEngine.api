@@ -4623,6 +4623,9 @@ type Resource.Mesh3dResource : Resource
   property primitiveCount: unsigned int [readonly] [transient]
   property topology: MeshTopology [readonly] [transient]
   property vertexCount: unsigned int [readonly]
+type Resource.MeshMotion3dResource : Resource
+  property count: int [readonly]
+  property duration: double [s] [readonly]
 type Resource.MicrophoneResource : DeviceResource
   constructor()
   property channel: int
@@ -7333,6 +7336,13 @@ type Scene3d.MotionRecorderComponent3d : Component3d
   property path: string
   property recording: bool [transient]
   property status: Diagnostic [readonly] [transient]
+type Scene3d.MovingMeshComponent3d : Component3d
+  constructor()
+  property duration: double [s] [readonly] [transient]
+  property motion: Ref<MeshMotion3dResource>
+  property smooth: bool
+  property status: Diagnostic [readonly] [transient]
+  property time: double [s]
 type Scene3d.NavigatorComponent3d : Component3d
   constructor()
   method navigateTo(arg0: Vector3f) -> void

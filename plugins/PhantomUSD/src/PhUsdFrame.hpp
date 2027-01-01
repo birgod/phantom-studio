@@ -1,17 +1,10 @@
 #pragma once
 
-#include "math/PhQuaternion.hpp"
 #include "math/PhVector.hpp"
 
 #include <Eigen/Core>
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/base/gf/vec3f.h>
-
-struct PhUsdPose {
-  PhVector3f position{0.0f, 0.0f, 0.0f};
-  PhQuaternionf rotation;
-  PhVector3f scale{1.0f, 1.0f, 1.0f};
-};
 
 // From a stage's own axes and unit to a right-handed frame with Y up, in
 // metres.
@@ -38,7 +31,3 @@ private:
   bool _zUp;
   double _scale;
 };
-
-// Takes a transform apart; false when it is sheared, which is left out. What it
-// flattens to a point keeps the rotation `out` came with.
-bool phUsdPose(const Eigen::Matrix4d &matrix, PhUsdPose &out);

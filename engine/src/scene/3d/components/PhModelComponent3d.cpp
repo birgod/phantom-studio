@@ -21,6 +21,7 @@
 #include "scene/3d/components/PhMeshCopiesComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
+#include "scene/3d/components/PhMovingMeshComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
 #include "scene/3d/components/physics/PhActuatorComponent3d.hpp"
 #include "scene/3d/components/physics/PhColliderComponent3d.hpp"
@@ -76,10 +77,10 @@ bool isOfTheFile(const PhComponent &component) {
     return (dynamic_cast<const Types *>(&component) || ...);
   };
   return isAny.template operator()<
-      PhMeshComponent3d, PhMeshRendererComponent3d, PhMorphTargetsComponent3d,
-      PhSkinComponent3d, PhMeshCopiesComponent3d, PhCameraComponent3d,
-      PhLightComponent3d, PhRigidBodyComponent3d, PhColliderComponent3d,
-      PhJointComponent3d, PhActuatorComponent3d>();
+      PhMeshComponent3d, PhMeshRendererComponent3d, PhMovingMeshComponent3d,
+      PhMorphTargetsComponent3d, PhSkinComponent3d, PhMeshCopiesComponent3d,
+      PhCameraComponent3d, PhLightComponent3d, PhRigidBodyComponent3d,
+      PhColliderComponent3d, PhJointComponent3d, PhActuatorComponent3d>();
 }
 
 void forEachNode(PhNode3d &node, const std::function<void(PhNode3d &)> &tell) {

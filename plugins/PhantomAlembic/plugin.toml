@@ -1,0 +1,12 @@
+[plugin]
+id = "Alembic"
+name = "Alembic"
+version = "0.1.0"
+module = "Alembic"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Reads models that move and change their shape from .abc files, as Houdini, Maya and Blender write them."
+category = "Data"
+
+[build]
+ci = "changed"

@@ -631,3 +631,15 @@ set_target_properties(PhGeometryLinesTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhGeometryLinesTest)
+
+add_executable(PhReadAheadTest ${CMAKE_CURRENT_SOURCE_DIR}/PhReadAheadTest.cpp)
+
+target_link_libraries(PhReadAheadTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhReadAheadTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhReadAheadTest)

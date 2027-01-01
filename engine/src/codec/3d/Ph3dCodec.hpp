@@ -231,6 +231,20 @@ struct Ph3dDecodePrimitive {
   int material = -1;
   // What the file knows it by, see Ph3dDecodeResult.
   std::string key;
+  // Of one whose points move by themselves, or that is another mesh as time
+  // goes: the seconds there is one for, rising, where the first animation
+  // begins at 0. Those are read one by one (Ph3dCodecInterface::decodeMoment),
+  // which takes a key; `mesh` is as at the first.
+  std::vector<double> moves;
+};
+
+// One that moves as it is at one of its times.
+struct Ph3dDecodeMoment {
+  // Where the vertices of its `mesh` are then, and the way they face: as many
+  // as it has, in the same order.
+  std::vector<PhVector3f> positions, normals;
+  // Or another mesh altogether, where there are none of those.
+  Ph3dDecodeMesh mesh;
 };
 
 // One node of the file's hierarchy, where it is relative to its parent.
@@ -333,7 +347,14 @@ struct Ph3dDecodeVariantSet {
 // One animated property of one node.
 struct Ph3dDecodeChannel {
   // Weights: the morph targets' weights of the mesh the node draws.
-  enum class Property : uint8_t { Position, Rotation, Scale, Weights };
+  // FieldOfView: of its camera, as Ph3dDecodeCamera has it.
+  enum class Property : uint8_t {
+    Position,
+    Rotation,
+    Scale,
+    Weights,
+    FieldOfView
+  };
   enum class Interpolation : uint8_t { Step, Linear, CubicSpline };
   int node = -1;
   Property property = Property::Position;
@@ -342,10 +363,10 @@ struct Ph3dDecodeChannel {
   int target = -1;
   Interpolation interpolation = Interpolation::Linear;
   std::vector<float> times; // seconds
-  // Per key, 3 values (position, scale), 4 (rotation, x y z w) or one per
-  // morph target it moves (weights, in the targets' order); for a cubic spline,
-  // an in-tangent, the value and an out-tangent, in that order, each already
-  // per second.
+  // Per key, 3 values (position, scale), 4 (rotation, x y z w), 1 (field of
+  // view) or one per morph target it moves (weights, in the targets' order);
+  // for a cubic spline, an in-tangent, the value and an out-tangent, in that
+  // order, each already per second.
   std::vector<float> values;
 };
 
@@ -583,8 +604,8 @@ inline void ph3dMirrorDepth(Ph3dDecodeResult &result) {
   for (auto &animation : result.animations)
     for (auto &channel : animation.channels) {
       using Property = Ph3dDecodeChannel::Property;
-      if (channel.property == Property::Scale ||
-          channel.property == Property::Weights)
+      if (channel.property != Property::Position &&
+          channel.property != Property::Rotation)
         continue;
       const size_t width = channel.property == Property::Rotation ? 4 : 3;
       for (size_t at = 0; at + width <= channel.values.size(); at += width) {
@@ -662,6 +683,7 @@ inline void ph3dFlatten(Ph3dDecodeResult &result) {
     }
     primitive.mesh.joints.clear();
     primitive.mesh.weights.clear();
+    primitive.moves.clear();
     if (linear.determinant() < 0.0f)
       ph3dRewind(primitive.mesh);
     placed.push_back(std::move(primitive));
@@ -713,6 +735,19 @@ public:
   // a file's own handedness.
   virtual bool decode(const std::string &filepath, Ph3dDecodeResult &out,
                       const Ph3dDecodeParams &params = {}) const = 0;
+
+  // A primitive that moves (Ph3dDecodePrimitive::moves), by its key, as it is
+  // at the `index`th of its times; in the frame decode() has it, which was
+  // given the same `params`. Any thread, several at once. False with the reason
+  // in `error`.
+  virtual bool decodeMoment(const std::string & /*filepath*/,
+                            const Ph3dDecodeParams & /*params*/,
+                            const std::string & /*key*/, size_t /*index*/,
+                            Ph3dDecodeMoment & /*out*/,
+                            std::string &error) const {
+    error = "nothing in such a file moves";
+    return false;
+  }
 
   // The files `filepath` cannot do without that are there, each once.
   virtual std::vector<Ph3dCompanionFile>

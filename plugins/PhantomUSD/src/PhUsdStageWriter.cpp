@@ -1,5 +1,6 @@
 #include "PhUsdStageWriter.hpp"
 
+#include "codec/3d/Ph3dClip.hpp"
 #include "core/PhMesh3d.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
@@ -14,6 +15,7 @@
 #include "scene/3d/components/PhMeshModifierComponents3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
+#include "scene/3d/components/PhMovingMeshComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
 #include "scene/3d/components/physics/PhActuatorComponent3d.hpp"
 #include "scene/3d/components/physics/PhColliderComponent3d.hpp"
@@ -55,7 +57,7 @@ namespace {
 
 GfVec3f vec(const Eigen::Vector3f &v) { return GfVec3f(v.x(), v.y(), v.z()); }
 
-void place(const UsdGeomXformable &prim, const PhUsdPose &pose) {
+void place(const UsdGeomXformable &prim, const Ph3dPose &pose) {
   if (!pose.position.isZero())
     prim.AddTranslateOp().Set(
         GfVec3d(pose.position.x(), pose.position.y(), pose.position.z()));
@@ -283,10 +285,10 @@ private:
       return;
     }
     // Its mesh is there as it stands.
-    if (is.template
-        operator()<PhSkinComponent3d, PhMorphTargetsComponent3d>()) {
-      ++_leftOut
-          ["skeleton or blend shapes, whose mesh is written as it stands"];
+    if (is.template operator()<PhSkinComponent3d, PhMorphTargetsComponent3d,
+                               PhMovingMeshComponent3d>()) {
+      ++_leftOut["skeleton, blend shapes or motion, whose mesh is written as "
+                 "it stands"];
       return;
     }
     if (is.template operator()<PhAnimationComponent3d>()) {
@@ -488,9 +490,9 @@ private:
               copy.rows);
       if (at.topLeftCorner<3, 3>().isZero(0.0f))
         continue; // one that is not shown
-      PhUsdPose pose;
-      if (!phUsdPose(phUsdOutOf(Eigen::Matrix4f(home * at)).cast<double>(),
-                     pose))
+      Ph3dPose pose;
+      if (!ph3dPose(phUsdOutOf(Eigen::Matrix4f(home * at)).cast<double>(),
+                    pose))
         ++_leftOut["shear of a copy"];
       which.push_back(
           i < places.shapes.size() ? static_cast<int>(places.shapes[i]) : 0);
@@ -699,7 +701,7 @@ private:
 } // namespace
 
 void phUsdPlace(const UsdGeomXformable &prim, const PhTransformf &at) {
-  PhUsdPose pose;
+  Ph3dPose pose;
   pose.position = PhVector3f(phUsdOutOf(at.position()));
   pose.rotation = PhQuaternionf(phUsdOutOf(at.rotation()));
   pose.scale = at.scale();
@@ -707,8 +709,8 @@ void phUsdPlace(const UsdGeomXformable &prim, const PhTransformf &at) {
 }
 
 void phUsdPlace(const UsdGeomXformable &prim, const Eigen::Matrix4f &at) {
-  PhUsdPose pose;
-  if (phUsdPose(at.cast<double>(), pose)) {
+  Ph3dPose pose;
+  if (ph3dPose(at.cast<double>(), pose)) {
     place(prim, pose);
     return;
   }

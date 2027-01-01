@@ -19,6 +19,7 @@ class PhCollisionShapeResource;
 class PhCopyPlaces3dResource;
 class PhMaterial3dResource;
 class PhMesh3dResource;
+class PhMeshMotion3dResource;
 class PhNode3d;
 class PhPhysicsMaterialResource;
 class PhSkin3dResource;
@@ -75,6 +76,12 @@ public:
     std::shared_ptr<PhCopyPlaces3dResource> places;
   };
 
+  struct MotionEntry {
+    std::string id;
+    std::string name;
+    std::shared_ptr<PhMeshMotion3dResource> motion;
+  };
+
   struct AnimationEntry {
     std::string id;
     std::string name;
@@ -85,6 +92,8 @@ public:
     std::string id;
     std::string meshId;
     std::string materialId;
+    // How its mesh moves by itself; empty for one that does not.
+    std::string motionId;
   };
 
   struct Node {
@@ -140,6 +149,8 @@ public:
                std::shared_ptr<PhSkin3dResource> skin);
   bool addPlaces(const std::string &id, const std::string &name,
                  std::shared_ptr<PhCopyPlaces3dResource> places);
+  bool addMotion(const std::string &id, const std::string &name,
+                 std::shared_ptr<PhMeshMotion3dResource> motion);
   bool addAnimation(const std::string &id, const std::string &name,
                     std::shared_ptr<PhAnimationClipResource> clip);
   bool addPrimitive(Primitive primitive);
@@ -200,6 +211,8 @@ public:
   std::shared_ptr<PhSkin3dResource> findSkin(const std::string &id) const;
   std::shared_ptr<PhCopyPlaces3dResource>
   findPlaces(const std::string &id) const;
+  std::shared_ptr<PhMeshMotion3dResource>
+  findMotion(const std::string &id) const;
   const Primitive *findPrimitive(const std::string &id) const;
   const Node *findNode(const std::string &id) const;
   const CameraEntry *findCamera(const std::string &id) const;
@@ -217,6 +230,7 @@ public:
   const std::vector<LightEntry> &lights() const;
   const std::vector<SkinEntry> &skins() const;
   const std::vector<PlacesEntry> &places() const;
+  const std::vector<MotionEntry> &motions() const;
   const std::vector<AnimationEntry> &animations() const;
   const std::vector<Primitive> &primitives() const;
   const std::vector<Node> &nodes() const;
@@ -293,6 +307,8 @@ protected:
 private:
   bool applyDecodeResult(Ph3dDecodeResult &&result);
   bool decode(const std::string &path, Ph3dDecodeResult &result) const;
+  // What decode() tells the codec of what was chosen.
+  Ph3dDecodeParams decodeParams() const;
   // As what each picture of the file is to be compressed, if at all.
   std::vector<std::optional<PhPictureUse>>
   compressedUses(const Ph3dDecodeResult &result) const;

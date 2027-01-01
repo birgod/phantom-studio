@@ -16,6 +16,8 @@
 # would otherwise re-ignore everything underneath).
 !PhantomAJANTV2/
 !PhantomAJANTV2/**
+!PhantomAlembic/
+!PhantomAlembic/**
 !PhantomASIO/
 !PhantomASIO/**
 !PhantomAssimp/

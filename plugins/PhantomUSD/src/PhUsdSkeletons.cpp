@@ -1,5 +1,6 @@
 #include "PhUsdSkeletons.hpp"
 
+#include "codec/3d/Ph3dClip.hpp"
 #include "core/PhLog.hpp"
 #include "PhUsdMaterials.hpp"
 
@@ -217,8 +218,8 @@ void PhUsdSkeletons::addSkeleton(const UsdPrim &prim, int node) {
       joint.name = names[i].GetString();
     const int parent = topology.GetParent(static_cast<size_t>(i));
     joint.parent = parent >= 0 ? skeleton.first + parent : node;
-    PhUsdPose at;
-    phUsdPose(local[i], at);
+    Ph3dPose at;
+    ph3dPose(local[i], at);
     joint.position = at.position;
     joint.rotation = at.rotation;
     joint.scale = at.scale;

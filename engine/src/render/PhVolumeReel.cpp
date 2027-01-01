@@ -1,15 +1,10 @@
 #include "render/PhVolumeReel.hpp"
 
 #include "codec/PhCodecs.hpp"
+#include "core/PhReadAhead.hpp"
 #include "render/PhSmokeRecord.hpp"
 
 #include <algorithm>
-#include <condition_variable>
-#include <exception>
-#include <map>
-#include <mutex>
-#include <set>
-#include <stop_token>
 #include <thread>
 #include <utility>
 
@@ -18,8 +13,6 @@ namespace {
 constexpr uint32_t kSide = PhVolumeCells::BlockSide;
 // Files read at once: each is unpacked by one thread for the most part.
 constexpr unsigned kMostReaders = 4;
-// Frames ahead at most: past that it is room taken for nothing.
-constexpr size_t kAhead = 240;
 // What fits in the half floats it is shown from.
 constexpr float kMost = 60000.0f;
 
@@ -106,182 +99,66 @@ PhVolumeSolver::Grid PhVolumeReel::Plan::grid() const {
 
 struct PhVolumeReel::Impl {
   Plan plan;
-  size_t room = DefaultRoom;
+  // Each reads and keeps its own.
+  std::shared_ptr<PhReadAhead::Pool> pool = std::make_shared<PhReadAhead::Pool>(
+      DefaultRoom,
+      std::clamp(std::thread::hardware_concurrency() / 3, 1u, kMostReaders));
+  PhReadAhead frames{pool};
 
-  mutable std::mutex mutex;
-  std::condition_variable_any wake;
-  std::shared_ptr<const Plan> shared; // `plan`, for the threads
-  std::map<size_t, Frame> held;
-  size_t heldBytes = 0;
-  std::set<size_t> reading, broken;
-  std::string error;
-  std::vector<size_t> wanted; // the soonest first
-  // Last, to be over before the rest goes.
-  std::vector<std::jthread> readers;
-
-  size_t next() const {
-    for (const size_t index : wanted)
-      if (!held.contains(index) && !reading.contains(index) &&
-          !broken.contains(index))
-        return index;
-    return SIZE_MAX;
-  }
-
-  void read(const std::stop_token &stop) {
-    std::unique_lock lock(mutex);
-    while (wake.wait(lock, stop, [&] { return next() != SIZE_MAX; }) &&
-           !stop.stop_requested()) {
-      const size_t index = next();
-      const auto now = shared;
-      reading.insert(index);
-      lock.unlock();
-      Frame frame;
-      std::string why;
-      try {
-        PhVolumeCells cells;
-        const std::string &file = now->files[index];
-        const auto *codec = PhVolumeCodecFor(file);
-        if (!codec)
-          why = "nothing here reads such a file";
-        else if (codec->read(file, now->request, cells, why))
-          frame = std::make_shared<const Packed>(
-              Packed{pack(cells, *now), warmestOf(cells)});
-      } catch (const std::exception &failed) {
-        why = failed.what();
-      }
-      lock.lock();
-      if (now != shared)
-        continue; // and `reading` has been emptied
-      reading.erase(index);
-      if (frame) {
-        heldBytes += frame->bytes.size();
-        held.emplace(index, std::move(frame));
-        makeRoom();
-      } else {
-        if (broken.empty())
-          error = now->files[index] + ": " + why;
-        broken.insert(index);
-      }
+  static PhReadAhead::Read read(const Plan &plan, size_t index) {
+    PhReadAhead::Read read;
+    PhVolumeCells cells;
+    const std::string &file = plan.files[index];
+    const auto *codec = PhVolumeCodecFor(file);
+    if (!codec) {
+      read.error = "nothing here reads such a file";
+    } else if (codec->read(file, plan.request, cells, read.error)) {
+      auto packed = std::make_shared<const Packed>(
+          Packed{pack(cells, plan), warmestOf(cells)});
+      read.bytes = packed->bytes.size();
+      read.item = std::move(packed);
     }
-  }
-
-  // Without what is wanted last, or not at all; never the first two.
-  void makeRoom() {
-    while (heldBytes > room && held.size() > 2) {
-      size_t last = SIZE_MAX, worst = 0;
-      for (const auto &[index, frame] : held) {
-        const size_t rank = static_cast<size_t>(
-            std::ranges::find(wanted, index) - wanted.begin());
-        if (last == SIZE_MAX || rank > worst) {
-          last = index;
-          worst = rank;
-        }
-      }
-      if (worst < 2)
-        return;
-      heldBytes -= held[last]->bytes.size();
-      held.erase(last);
-      // What comes after it has no room either.
-      if (worst < wanted.size())
-        wanted.resize(worst);
-    }
-  }
-
-  void empty() {
-    shared.reset();
-    held.clear();
-    heldBytes = 0;
-    reading.clear();
-    broken.clear();
-    wanted.clear();
-    error.clear();
+    return read;
   }
 };
 
 PhVolumeReel::PhVolumeReel() : _impl(std::make_unique<Impl>()) {}
-
-PhVolumeReel::~PhVolumeReel() {
-  for (auto &reader : _impl->readers)
-    reader.request_stop();
-  _impl->readers.clear();
-}
+PhVolumeReel::~PhVolumeReel() = default;
 
 void PhVolumeReel::setPlan(Plan plan) {
   if (_impl->plan == plan)
     return;
-  const std::lock_guard lock(_impl->mutex);
-  _impl->empty();
   _impl->plan = std::move(plan);
+  const auto shared = std::make_shared<const Plan>(_impl->plan);
+  _impl->frames.setSource(shared->files.size(), [shared](size_t index) {
+    return Impl::read(*shared, index);
+  });
 }
 const PhVolumeReel::Plan &PhVolumeReel::plan() const { return _impl->plan; }
 
-void PhVolumeReel::setRoom(size_t bytes) {
-  const std::lock_guard lock(_impl->mutex);
-  _impl->room = bytes;
-}
+void PhVolumeReel::setRoom(size_t bytes) { _impl->pool->setRoom(bytes); }
 
 PhVolumeReel::Frame PhVolumeReel::frame(size_t index, bool isBackwards,
                                         bool goesRound) {
-  Impl &d = *_impl;
-  const size_t count = d.plan.files.size();
-  if (index >= count)
-    return nullptr;
-  Frame found;
-  {
-    const std::lock_guard lock(d.mutex);
-    if (!d.shared)
-      d.shared = std::make_shared<const Plan>(d.plan);
-    if (const auto it = d.held.find(index); it != d.held.end())
-      found = it->second;
-    // As many as there will be room for, if they are like those there are; and
-    // not quite, or the last would be read and dropped again and again.
-    const size_t each =
-        d.held.empty() ? 0 : std::max<size_t>(d.heldBytes / d.held.size(), 1);
-    const size_t fit = each ? d.room / each * 4 / 5 : kMostReaders;
-    const size_t most = std::min({count, kAhead, std::max<size_t>(fit, 2)});
-    d.wanted.clear();
-    for (size_t step = 0; step < most; ++step) {
-      if (!goesRound && (isBackwards ? step > index : index + step >= count))
-        break;
-      d.wanted.push_back(isBackwards ? (index + count - step) % count
-                                     : (index + step) % count);
-    }
-    if (d.next() == SIZE_MAX)
-      return found;
-  }
-  if (d.readers.empty()) {
-    const unsigned threads =
-        std::clamp(std::thread::hardware_concurrency() / 3, 1u, kMostReaders);
-    for (unsigned i = 0; i < std::min<size_t>(threads, count); ++i)
-      d.readers.emplace_back(
-          [&d](const std::stop_token &stop) { d.read(stop); });
-  }
-  d.wake.notify_all();
-  return found;
+  return std::static_pointer_cast<const Packed>(
+      _impl->frames.get(index, isBackwards, goesRound));
 }
 
 PhVolumeReel::Frame PhVolumeReel::findFrame(size_t index) const {
-  const std::lock_guard lock(_impl->mutex);
-  const auto it = _impl->held.find(index);
-  return it != _impl->held.end() ? it->second : nullptr;
+  return std::static_pointer_cast<const Packed>(_impl->frames.find(index));
 }
 
 bool PhVolumeReel::isBroken(size_t index) const {
-  const std::lock_guard lock(_impl->mutex);
-  return _impl->broken.contains(index);
+  return _impl->frames.isBroken(index);
 }
 
 std::string PhVolumeReel::error() const {
-  const std::lock_guard lock(_impl->mutex);
-  return _impl->error;
+  const std::string why = _impl->frames.error();
+  return why.empty()
+             ? why
+             : _impl->plan.files[_impl->frames.brokenIndex()] + ": " + why;
 }
 
-size_t PhVolumeReel::heldBytes() const {
-  const std::lock_guard lock(_impl->mutex);
-  return _impl->heldBytes;
-}
+size_t PhVolumeReel::heldBytes() const { return _impl->frames.heldBytes(); }
 
-void PhVolumeReel::release() {
-  const std::lock_guard lock(_impl->mutex);
-  _impl->empty();
-}
+void PhVolumeReel::release() { _impl->frames.release(); }

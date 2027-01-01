@@ -18,6 +18,7 @@
 #include "resource/3d/PhCopyPlaces3dResource.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhMeshMotion3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhPhysicsMaterialResource.hpp"
 #include "resource/3d/PhSceneContainer3dResource.hpp"
@@ -37,6 +38,7 @@
 #include "scene/3d/components/PhMeshCopiesComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
+#include "scene/3d/components/PhMovingMeshComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
 #include "scene/3d/components/physics/PhActuatorComponent3d.hpp"
 #include "scene/3d/components/physics/PhColliderComponent3d.hpp"
@@ -114,6 +116,12 @@ void addPrimitiveComponents(PhNode3d &node,
   // Its blend shapes, at the weights the file gives them.
   if (morphs)
     node.addComponent(std::make_shared<PhMorphTargetsComponent3d>());
+
+  if (auto motion = container.findMotion(prim.motionId)) {
+    auto moving = std::make_shared<PhMovingMeshComponent3d>();
+    moving->setMotion(PhRef<PhMeshMotion3dResource>(std::move(motion)));
+    node.addComponent(std::move(moving));
+  }
 
   // Its skeleton is the model's root, set once the whole model is built.
   if (auto skin = container.findSkin(skinId)) {

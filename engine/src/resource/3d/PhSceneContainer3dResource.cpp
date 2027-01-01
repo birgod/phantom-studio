@@ -5,6 +5,7 @@
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
 #include "codec/3d/PhCookedModel.hpp"
+#include "codec/3d/PhDecodedMesh.hpp"
 #include "codec/3d/PhModelOpacity.hpp"
 #include "codec/3d/PhModelPictures.hpp"
 #include "codec/PhCodecs.hpp"
@@ -21,6 +22,7 @@
 #include "resource/3d/PhCopyPlaces3dResource.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhMeshMotion3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhPhysicsMaterialResource.hpp"
 #include "resource/3d/PhSkin3dResource.hpp"
@@ -39,7 +41,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
+#include <iterator>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -59,6 +61,7 @@ struct PhSceneContainer3dResource::Impl {
   std::vector<LightEntry> lights;
   std::vector<SkinEntry> skins;
   std::vector<PlacesEntry> places;
+  std::vector<MotionEntry> motions;
   std::vector<AnimationEntry> animations;
   std::vector<Primitive> primitives;
   std::vector<Node> nodes;
@@ -89,84 +92,6 @@ struct PhSceneContainer3dResource::Impl {
 };
 
 namespace {
-
-// A colour a file gives as light, as an unlit material and the vertex colours
-// of what wears one are given: as it is seen.
-PhColor asSeen(const PhColor &light) {
-  const auto seen = [](float value) {
-    return std::pow(std::max(value, 0.0f), 1.0f / 2.2f);
-  };
-  return PhColor(seen(light.r), seen(light.g), seen(light.b), light.a);
-}
-
-// A primitive's geometry as the engine holds it. What is `unlit` has its
-// colours as seen, and its one map lies as its coordinates say.
-std::shared_ptr<PhMesh3d> meshFromDecoded(const Ph3dDecodeMesh &decoded,
-                                          const Ph3dDecodeMaterial &worn,
-                                          bool unlit) {
-  PhUvPlacement placement = worn.placement;
-  if (const auto own = std::ranges::find(
-          worn.mapPlacements, PhPbrMap::BaseColor, &PhMapPlacement::map);
-      own != worn.mapPlacements.end())
-    placement = own->placement;
-  const bool lines = decoded.topology == Ph3dDecodeTopology::Lines;
-  auto meshData = std::make_shared<PhMesh3d>();
-  meshData->setTopology(lines ? PhMesh3d::Topology::Lines
-                              : PhMesh3d::Topology::Triangles);
-  uint32_t vertexCount = static_cast<uint32_t>(decoded.vertices.size());
-  // Both have the same in the same order.
-  using From = Ph3dDecodeVertex;
-  using To = PhMesh3d::Vertex;
-  static_assert(sizeof(From) == sizeof(To) &&
-                offsetof(From, position) == offsetof(To, position) &&
-                offsetof(From, normal) == offsetof(To, normal) &&
-                offsetof(From, color) == offsetof(To, color) &&
-                offsetof(From, texCoord) == offsetof(To, texCoord));
-  PhByteArray vertexData(
-      reinterpret_cast<const uint8_t *>(decoded.vertices.data()),
-      vertexCount * sizeof(To));
-  if (unlit) {
-    const bool second =
-        placement.uvSet == 1 && decoded.secondTexCoords.size() == vertexCount;
-    for (uint32_t i = 0; i < vertexCount; ++i) {
-      uint8_t *const vertex = vertexData.data() + i * sizeof(To);
-      const PhColor color = asSeen(decoded.vertices[i].color);
-      std::memcpy(vertex + offsetof(To, color), &color, sizeof(color));
-      const PhVector2f uv = placement.at(second ? decoded.secondTexCoords[i]
-                                                : decoded.vertices[i].texCoord);
-      std::memcpy(vertex + offsetof(To, texCoord), &uv, sizeof(uv));
-    }
-  }
-  meshData->setVertexData(std::move(vertexData), vertexCount);
-  if (decoded.secondTexCoords.size() == vertexCount)
-    meshData->setSecondTexCoords(decoded.secondTexCoords);
-  if (decoded.joints.size() == vertexCount &&
-      decoded.weights.size() == vertexCount) {
-    std::vector<PhMesh3d::Influence> influences(vertexCount);
-    for (uint32_t i = 0; i < vertexCount; ++i)
-      influences[i] = {decoded.joints[i], decoded.weights[i]};
-    meshData->setInfluences(std::move(influences));
-  }
-  std::vector<PhMesh3d::MorphTarget> targets;
-  for (const auto &target : decoded.morphTargets)
-    if (target.positions.size() == vertexCount)
-      targets.push_back({target.name, target.positions,
-                         target.normals.size() == vertexCount
-                             ? target.normals
-                             : std::vector<PhVector3f>{},
-                         target.weight});
-  meshData->setMorphTargets(std::move(targets));
-
-  uint32_t indexCount = static_cast<uint32_t>(decoded.indices.size());
-  if (indexCount > 0) {
-    PhByteArray indexData(
-        reinterpret_cast<const uint8_t *>(decoded.indices.data()),
-        indexCount * sizeof(uint32_t));
-    meshData->setIndexData(std::move(indexData), indexCount);
-  }
-
-  return meshData;
-}
 
 // Gives meshes their geometry, the same one to all that are of the same: a file
 // can hold each tree of a wood as a mesh of its own.
@@ -324,6 +249,27 @@ bool PhSceneContainer3dResource::addPlaces(
   return true;
 }
 
+bool PhSceneContainer3dResource::addMotion(
+    const std::string &id, const std::string &name,
+    std::shared_ptr<PhMeshMotion3dResource> motion) {
+  if (id.empty() || !motion)
+    return false;
+  _impl->motions.push_back({id, name, motion});
+  addResource("motion:" + id, name, "MeshMotion3dResource", std::move(motion));
+  return true;
+}
+
+std::shared_ptr<PhMeshMotion3dResource>
+PhSceneContainer3dResource::findMotion(const std::string &id) const {
+  const auto it = std::ranges::find(_impl->motions, id, &MotionEntry::id);
+  return it == _impl->motions.end() ? nullptr : it->motion;
+}
+
+const std::vector<PhSceneContainer3dResource::MotionEntry> &
+PhSceneContainer3dResource::motions() const {
+  return _impl->motions;
+}
+
 std::shared_ptr<PhCopyPlaces3dResource>
 PhSceneContainer3dResource::findPlaces(const std::string &id) const {
   const auto it = std::ranges::find(_impl->places, id, &PlacesEntry::id);
@@ -411,16 +357,21 @@ bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {
   return false;
 }
 
-bool PhSceneContainer3dResource::decode(const std::string &path,
-                                        Ph3dDecodeResult &result) const {
-  if (isCooked(path))
-    return readCooked(path, result);
-  auto *codec = codecFor(path);
+Ph3dDecodeParams PhSceneContainer3dResource::decodeParams() const {
   Ph3dDecodeParams params;
   if (!_impl->variants.empty())
     params.emplace("variants",
                    PhVariant(std::make_shared<std::map<std::string, PhVariant>>(
                        _impl->variants)));
+  return params;
+}
+
+bool PhSceneContainer3dResource::decode(const std::string &path,
+                                        Ph3dDecodeResult &result) const {
+  if (isCooked(path))
+    return readCooked(path, result);
+  auto *codec = codecFor(path);
+  Ph3dDecodeParams params = decodeParams();
   auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
   const bool compresses =
       resources && resources->pictureCompressor().isEnabled();
@@ -593,6 +544,12 @@ void PhSceneContainer3dResource::sourceMoved(const std::string &newPath) {
   _impl->givenPath = newPath;
   if (!_impl->sourcePath.empty())
     _impl->sourcePath = newPath;
+  for (const auto &entry : _impl->motions)
+    if (auto source = entry.motion->source(); source) {
+      auto moved = std::make_shared<PhMeshMotion3dResource::Source>(*source);
+      moved->file = newPath;
+      entry.motion->setSource(std::move(moved));
+    }
 }
 
 void PhSceneContainer3dResource::setOwnSource(const std::string &path) {
@@ -647,12 +604,14 @@ void PhSceneContainer3dResource::refillContent() {
                        std::dynamic_pointer_cast<PhUnlitMaterial3dResource>(
                            findMaterial(drawn->materialId));
     static const Ph3dDecodeMaterial kNone;
-    shapes.give(*it->second,
-                meshFromDecoded(result.primitives[i].mesh,
-                                result.materials.empty() || material < 0
-                                    ? kNone
-                                    : result.materials.at(material),
-                                unlit));
+    const Ph3dDecodeMaterial &worn = result.materials.empty() || material < 0
+                                         ? kNone
+                                         : result.materials.at(material);
+    shapes.give(
+        *it->second,
+        phMeshFromDecoded(result.primitives[i].mesh,
+                          unlit ? std::optional(phDecodedMeshPlacement(worn))
+                                : std::nullopt));
   }
 }
 
@@ -872,6 +831,7 @@ void PhSceneContainer3dResource::clearSceneContents() {
   _impl->lights.clear();
   _impl->skins.clear();
   _impl->places.clear();
+  _impl->motions.clear();
   _impl->animations.clear();
   _impl->primitives.clear();
   _impl->nodes.clear();
@@ -951,7 +911,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
 
   const auto wearUnlit = [&](PhUnlitMaterial3dResource &material,
                              const Ph3dDecodeMaterial &src) {
-    material.setBaseColor(asSeen(src.baseColor));
+    material.setBaseColor(phColorAsSeen(src.baseColor));
     material.setBaseColorMap(mapAt(src.baseColorMap));
     material.setTransparent(src.transparent);
     material.setAlphaCutoff(src.alphaCutoff);
@@ -1057,7 +1017,9 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
         lines ||
         (hasMaterial && std::dynamic_pointer_cast<PhUnlitMaterial3dResource>(
                             findMaterial(materialIds[primitiveData.material])));
-    auto meshData = meshFromDecoded(primitiveData.mesh, worn, unlit);
+    auto meshData = phMeshFromDecoded(
+        primitiveData.mesh,
+        unlit ? std::optional(phDecodedMeshPlacement(worn)) : std::nullopt);
     auto mesh = part<PhMesh3dResource>("mesh:" + meshId);
     shapes.give(*mesh, std::move(meshData));
     const std::string meshName = primitiveData.mesh.name.empty()
@@ -1083,7 +1045,21 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
       addMaterial(materialId, "Material " + index,
                   part<PhPbrMaterial3dResource>("mat:" + materialId));
     }
-    addPrimitive({primitiveId, meshId, materialId});
+    std::string motionId;
+    if (!primitiveData.moves.empty()) {
+      motionId = "motions/" + primitiveNames[i];
+      auto source = std::make_shared<PhMeshMotion3dResource::Source>();
+      source->file = _impl->sourcePath;
+      source->params = decodeParams();
+      source->key = primitiveData.key;
+      source->times = std::move(primitiveData.moves);
+      if (unlit)
+        source->unlit = phDecodedMeshPlacement(worn);
+      auto motion = part<PhMeshMotion3dResource>("motion:" + motionId);
+      motion->setSource(std::move(source));
+      addMotion(motionId, meshName, std::move(motion));
+    }
+    addPrimitive({primitiveId, meshId, materialId, motionId});
   }
 
   // Without a node there is nowhere for them to be.
@@ -1173,18 +1149,19 @@ PhAnimationTrack trackOf(const Ph3dDecodeChannel &channel,
   return track;
 }
 
-// One target's weight from a decoded weights channel, which carries every
-// target's per key; none when the channel holds fewer targets than the mesh.
-std::optional<PhAnimationTrack> weightTrackOf(const Ph3dDecodeChannel &channel,
+// One number of a decoded channel with as many per key as there are -- a
+// target's weight of every target's; none when the channel holds another count.
+std::optional<PhAnimationTrack> numberTrackOf(const Ph3dDecodeChannel &channel,
                                               size_t target, size_t targets,
-                                              const std::string &path) {
+                                              const std::string &path,
+                                              const std::string &type) {
   const bool cubic =
       channel.interpolation == Ph3dDecodeChannel::Interpolation::CubicSpline;
   const size_t perKey = cubic ? 3 : 1;
   if (channel.times.empty() ||
       channel.values.size() != channel.times.size() * perKey * targets)
     return std::nullopt;
-  PhAnimationTrack track(path, "double");
+  PhAnimationTrack track(path, type);
   track.ensureChannels(1);
   for (size_t k = 0; k < channel.times.size(); ++k) {
     const size_t base = k * perKey * targets;
@@ -1253,6 +1230,15 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
                    : names[i];
   }
 
+  // The node a primitive is on, of those a node draws.
+  const auto ownerOf = [&](size_t node, int primitive) {
+    return drawsOnItself(result.nodes[node].primitives.size(),
+                         children[node].size())
+               ? paths[node]
+               : paths[node] + "/" +
+                     primitiveNodeName(_impl->primitives[primitive].id);
+  };
+
   const auto skinNames = ph3dPartNames(result.skins);
   const auto placesNames = ph3dPartNames(result.copies);
   for (int i : roots)
@@ -1316,8 +1302,27 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
               std::move(places));
   }
 
-  for (size_t a = 0; a < result.animations.size(); ++a) {
-    const Ph3dDecodeAnimation &source = result.animations[a];
+  // The time of what moves by itself goes with the first of them.
+  std::vector<PhAnimationTrack> moving;
+  for (size_t i = 0; i < count; ++i)
+    for (const int p : result.nodes[i].primitives) {
+      if (p < 0 || p >= static_cast<int>(_impl->primitives.size()))
+        continue;
+      const auto motion = findMotion(_impl->primitives[p].motionId);
+      if (!motion)
+        continue;
+      PhAnimationTrack track(ownerOf(i, p) + "#MovingMeshComponent3d:time",
+                             "double");
+      track.ensureChannels(1);
+      for (const double end : {0.0, motion->duration()})
+        track.channel(0).insertKey(PhKeyframe(end, end, PhKeyInterp::Linear));
+      moving.push_back(std::move(track));
+    }
+  static const std::vector<Ph3dDecodeAnimation> kOne(1);
+  const auto &animations =
+      result.animations.empty() && !moving.empty() ? kOne : result.animations;
+  for (size_t a = 0; a < animations.size(); ++a) {
+    const Ph3dDecodeAnimation &source = animations[a];
     PhAnimationClip clip;
     std::vector<PhAnimationTrack> tracks;
     for (const auto &channel : source.channels) {
@@ -1326,32 +1331,35 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
       if (channel.property == Ph3dDecodeChannel::Property::Weights) {
         // A track per target of each primitive the node draws, on the
         // primitive's morph targets component, by the target's name.
-        const Ph3dDecodeNode &node = result.nodes[channel.node];
-        const bool onItself = drawsOnItself(node.primitives.size(),
-                                            children[channel.node].size());
-        for (int p : node.primitives) {
+        for (int p : result.nodes[channel.node].primitives) {
           if (p < 0 || p >= static_cast<int>(result.primitives.size()))
             continue;
           const auto &targets = result.primitives[p].mesh.morphTargets;
           const std::string owner =
-              paths[channel.node] +
-              (onItself ? std::string()
-                        : "/" + primitiveNodeName(_impl->primitives[p].id)) +
-              "#MorphTargetsComponent3d:weights[";
+              ownerOf(channel.node, p) + "#MorphTargetsComponent3d:weights[";
           if (channel.target >= 0) {
             // One target's own keys.
             if (channel.target < static_cast<int>(targets.size()))
-              if (auto track =
-                      weightTrackOf(channel, 0, 1,
-                                    owner + targets[channel.target].name + "]"))
+              if (auto track = numberTrackOf(
+                      channel, 0, 1, owner + targets[channel.target].name + "]",
+                      "double"))
                 tracks.push_back(std::move(*track));
             continue;
           }
           for (size_t t = 0; t < targets.size(); ++t)
-            if (auto track = weightTrackOf(channel, t, targets.size(),
-                                           owner + targets[t].name + "]"))
+            if (auto track =
+                    numberTrackOf(channel, t, targets.size(),
+                                  owner + targets[t].name + "]", "double"))
               tracks.push_back(std::move(*track));
         }
+        continue;
+      }
+      if (channel.property == Ph3dDecodeChannel::Property::FieldOfView) {
+        if (auto track = numberTrackOf(channel, 0, 1,
+                                       paths[channel.node] +
+                                           "#CameraComponent3d:fieldOfView",
+                                       "float"))
+          tracks.push_back(std::move(*track));
         continue;
       }
       static constexpr const char *kProperty[] = {"position", "rotation",
@@ -1360,6 +1368,8 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
           trackOf(channel, paths[channel.node] + ":" +
                                kProperty[static_cast<int>(channel.property)]));
     }
+    if (a == 0)
+      std::ranges::move(moving, std::back_inserter(tracks));
     clip.setTracks(std::move(tracks));
     // A take from a file is a cycle more often than not: shown looping, it
     // can be seen whole.

@@ -12,6 +12,7 @@
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
+#include "scene/3d/components/PhMovingMeshComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
@@ -133,9 +134,12 @@ void PhMeshModifierComponent3d::lateUpdateContent() {
     _drawn.reset();
     return;
   }
-  // Where the joints are now, whichever of the two is listed first.
-  if (auto *skin = owner->getComponent<PhSkinComponent3d>();
-      skin && skin->isEnabled())
+  // Where the points and the joints are now, whichever is listed first.
+  if (auto *moving = owner->getComponent<PhMovingMeshComponent3d>();
+      moving && moving->isEnabled())
+    moving->move();
+  else if (auto *skin = owner->getComponent<PhSkinComponent3d>();
+           skin && skin->isEnabled())
     skin->deform();
   else if (auto *morphs = owner->getComponent<PhMorphTargetsComponent3d>();
            morphs && morphs->isEnabled())
