@@ -187,6 +187,8 @@ struct Shared {
     attachments.clear();
     depth = PhGpuTextureFormat::Unknown;
   }
+  // Of a device that may be another one: what goes by that, and with it.
+  void meet(PhGpuServer &server);
   bool prepare(PhGpuServer &server, const PipelinesKey &key);
   bool makePipeline(PhGpuDevice &device, const PipelinesKey &key, Pipe pipe,
                     PhBlendMode2d blend);
@@ -348,8 +350,7 @@ Program programOf(Pipe pipe) {
   }
 }
 
-bool Shared::prepare(PhGpuServer &server, const PipelinesKey &key) {
-  PhGpuDevice &device = *server.device();
+void Shared::meet(PhGpuServer &server) {
   if (teardownServer != &server) {
     teardownServer = &server;
     server.addDeviceTeardownHandler([] {
@@ -360,7 +361,12 @@ bool Shared::prepare(PhGpuServer &server, const PipelinesKey &key) {
     });
   }
   if (depth == PhGpuTextureFormat::Unknown)
-    depth = stencilFormatOf(device);
+    depth = stencilFormatOf(*server.device());
+}
+
+bool Shared::prepare(PhGpuServer &server, const PipelinesKey &key) {
+  PhGpuDevice &device = *server.device();
+  meet(server);
   if (!sampler) {
     auto made = device.newSampler();
     made->setMinFilter(PhGpuSamplerFilter::Linear);
@@ -1162,6 +1168,19 @@ bool PhVectorRenderer2d::drawOver(PhGpuCommandBuffer &commands,
   }
   end();
   return isOpen;
+}
+
+PhGpuTexture *PhVectorRenderer2d::stencilFor(const PhGpuTexture &onto) {
+  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!server || !server->device() || !onto.isValid())
+    return nullptr;
+  Shared &all = shared();
+  std::lock_guard lock(all.mutex);
+  all.meet(*server);
+  PhGpuTexture *stencil =
+      all.stencilOf(*server->device(), onto, onto.sampleCount());
+  all.dropUnused();
+  return stencil;
 }
 
 PhGpuDepthStencilTargetInfo

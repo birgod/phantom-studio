@@ -64,6 +64,9 @@ public:
   void drawNext(PhGpuCommandBuffer &commands);
   void end();
   static PhGpuDepthStencilTargetInfo stencilTarget(PhGpuTexture *stencil);
+  // The same stencil for a pass on `onto` without any pictures, where something
+  // else needs one (PhShapeDraw2d::once). Null where there can be none.
+  static PhGpuTexture *stencilFor(const PhGpuTexture &onto);
   // What is drawn in such a pass has to be made for. Unknown without a device.
   static PhGpuTextureFormat stencilFormat();
 

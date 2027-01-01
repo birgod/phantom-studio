@@ -34,12 +34,20 @@ struct VertUniform {
   float mvp[16];
 };
 
+// What a draw does with the stencil there is.
+enum class Stencil : uint8_t {
+  Ignored,
+  Once,    // draws where there is nothing yet, and notes that
+  Cleared, // draws nothing, and has nothing there again
+};
+
 struct PipelineKey {
   PhVertexLayout2d layout;
   PhBlendMode2d blend;
   PhGpuTextureFormat format;
   PhGpuSampleCount samples;
-  PhGpuTextureFormat depthStencil; // of the pass, which nothing here uses
+  PhGpuTextureFormat depthStencil; // of the pass
+  Stencil stencil = Stencil::Ignored;
   auto operator<=>(const PipelineKey &) const = default;
 };
 
@@ -164,6 +172,23 @@ std::shared_ptr<PhGpuPipeline> buildPipeline(PhGpuDevice &device,
     desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
   }
 
+  if (key.stencil != Stencil::Ignored) {
+    // With a reference of 0.
+    using Op = PhGpuStencilOp;
+    const bool isOnce = key.stencil == Stencil::Once;
+    desc.stencilTestEnable = true;
+    desc.stencilFront = {
+        isOnce ? PhGpuCompareOp::Equal : PhGpuCompareOp::Always, Op::Keep,
+        Op::Keep, isOnce ? Op::IncrementAndClamp : Op::Zero};
+    desc.stencilBack = desc.stencilFront;
+    desc.stencilCompareMask = 0xff;
+    desc.stencilWriteMask = 0xff;
+    if (!isOnce) {
+      desc.colorWriteMask = PhGpuColorComponent::None;
+      desc.blendEnable = false;
+    }
+  }
+
   std::shared_ptr<PhGpuPipeline> pipeline = device.newPipeline();
   pipeline->setDescriptor(desc);
   return pipeline->create() ? pipeline : nullptr;
@@ -254,11 +279,14 @@ struct PhShapeRenderer2d::Impl {
   PhRectf uploadedSource{0.0f, 0.0f, 1.0f, 1.0f};
 
   // Of the last draw: looked up by name, it would be a lock and a search for
-  // every one.
-  std::weak_ptr<PhGpuPipeline> pipeline;
-  std::string pipelineShader;
-  PipelineKey pipelineKey{};
-  uint64_t pipelineGeneration = 0; // PipelineCache::generation
+  // every one. And what cleared the stencil after it.
+  struct Known {
+    std::weak_ptr<PhGpuPipeline> pipeline;
+    std::string shader;
+    PipelineKey key{};
+    uint64_t generation = 0; // PipelineCache::generation
+  };
+  Known drawn, cleared;
   std::shared_ptr<PhGpuPipeline> pipelineOf(const PhMaterial2d &material,
                                             const PipelineKey &key);
 
@@ -329,15 +357,13 @@ std::shared_ptr<PhGpuPipeline>
 PhShapeRenderer2d::Impl::pipelineOf(const PhMaterial2d &material,
                                     const PipelineKey &key) {
   const uint64_t generation = pipelineCache().generation;
-  if (pipelineGeneration == generation && pipelineKey == key &&
-      pipelineShader == material.shaderKey())
-    if (auto known = pipeline.lock())
+  Known &last = key.stencil == Stencil::Cleared ? cleared : drawn;
+  if (last.generation == generation && last.key == key &&
+      last.shader == material.shaderKey())
+    if (auto known = last.pipeline.lock())
       return known;
   auto found = pipelineFor(material, key);
-  pipeline = found;
-  pipelineShader = material.shaderKey();
-  pipelineKey = key;
-  pipelineGeneration = generation;
+  last = {found, material.shaderKey(), key, generation};
   return found;
 }
 
@@ -390,10 +416,15 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
   const bool hasTexture =
       d.texture && d.texture->isValid() && d.sampler && d.sampler->isValid();
   const PhBlendMode2d blend = material.requiredBlendMode().value_or(d.blend);
-  const auto pipeline = _impl->pipelineOf(
-      material, {d.shape->layout, blend, d.colorFormat,
-                 samplesOf(d.sampleCount), cb.depthStencilFormat()});
-  if (!pipeline)
+  PipelineKey key{d.shape->layout, blend, d.colorFormat,
+                  samplesOf(d.sampleCount), cb.depthStencilFormat()};
+  const bool isOnce = d.once && key.depthStencil != PhGpuTextureFormat::Unknown;
+  if (isOnce)
+    key.stencil = Stencil::Once;
+  const auto pipeline = _impl->pipelineOf(material, key);
+  key.stencil = Stencil::Cleared;
+  const auto clearing = isOnce ? _impl->pipelineOf(material, key) : nullptr;
+  if (!pipeline || (isOnce && !clearing))
     return false;
   // All asked for before anything is bound: a pipeline that declares a sampler
   // cannot be drawn with it missing, so a table that is not there is a draw
@@ -434,6 +465,8 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
     return false;
 
   cb.bindGraphicsPipeline(*pipeline);
+  if (isOnce)
+    cb.setStencilReference(0);
   cb.bindVertexBuffer(0, _impl->vertices.buffer(), _impl->vertices.offset());
   cb.bindIndexBuffer(_impl->indices.buffer(), 0, false); // 32-bit indices
 
@@ -457,8 +490,16 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
     colorBlock.showPart(d.source, *d.texture);
   cb.pushFragmentUniformData(1, bytesOf(colorBlock));
 
-  cb.drawIndexed(d.shape->indexCount(), 1,
-                 _impl->indices.offset() / sizeof(uint32_t), 0, 0);
+  const auto drawAll = [&] {
+    cb.drawIndexed(d.shape->indexCount(), 1,
+                   _impl->indices.offset() / sizeof(uint32_t), 0, 0);
+  };
+  drawAll();
+  if (isOnce) {
+    cb.bindGraphicsPipeline(*clearing);
+    cb.setStencilReference(0);
+    drawAll();
+  }
   return true;
 }
 

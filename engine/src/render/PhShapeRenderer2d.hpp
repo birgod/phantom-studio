@@ -71,6 +71,10 @@ struct PhShapeDraw2d {
   PhBlendMode2d blend = PhBlendMode2d::Normal;
   PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
   float opacity = 1.0f;
+  // Where its triangles lie over one another only the first of them is drawn,
+  // so that nothing is twice there that can be seen through. It takes a stencil
+  // of nothing in the pass; where that has none all are drawn.
+  bool once = false;
 
   // The pass being drawn into. No sample count is the GPU server's MSAA. A
   // float target takes linear light, and the draw converts to it.
@@ -81,7 +85,7 @@ struct PhShapeDraw2d {
 /**
  * @brief Draws 2D shapes with 2D materials inside an open render pass
  *
- * The pass may have a stencil, which it leaves alone.
+ * The pass may have a stencil, which is afterwards as it was.
  *
  * Pipelines -- one per (shader × vertex layout × blend × target) -- are shared
  * by every drawer in the process. The geometry of the last shape drawn is this
