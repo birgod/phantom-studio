@@ -1,0 +1,14 @@
+[plugin]
+id = "Cycles"
+name = "Cycles"
+version = "0.1.0"
+module = "Cycles"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Renders movies with Cycles, Blender's path tracer: what 3D cameras see, with the light going round as it does."
+category = "Rendering"
+
+# Its libraries take long to build, and have been tried on no other.
+[build]
+platforms = ["macos-arm64"]
+ci = "changed"

@@ -87,30 +87,7 @@ PhGeometrySolidNode::make(PhGeometryMaking &making) const {
     return std::make_shared<PhGeometry>();
   }
   const auto at = [&](const PhVector3f &place) {
-    std::array<uint32_t, 3> corner;
-    std::array<float, 3> share;
-    for (int axis = 0; axis < 3; ++axis) {
-      const float along =
-          std::clamp((place[axis] - field->origin[axis]) / field->cell, 0.0f,
-                     static_cast<float>(field->corners[axis] - 1));
-      corner[axis] =
-          std::min(static_cast<uint32_t>(along), field->corners[axis] - 2);
-      share[axis] = along - static_cast<float>(corner[axis]);
-    }
-    double sum = 0.0;
-    for (uint32_t i = 0; i < 8; ++i) {
-      double much = 1.0;
-      size_t index = 0, step = 1;
-      for (int axis = 0; axis < 3; ++axis) {
-        const uint32_t side = (i >> axis) & 1u;
-        much *= side ? share[axis] : 1.0f - share[axis];
-        index += (corner[axis] + side) * step;
-        step *= field->corners[axis];
-      }
-      if (much > 0.0)
-        sum += much * double(field->values[index]);
-    }
-    return -sum;
+    return -static_cast<double>(field->at(place));
   };
   const auto mesh = PhMeshRebuild::surfaceOf(
       at, _box.size, _box.size.toEigen().maxCoeff() / float(_box.cells),

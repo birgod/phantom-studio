@@ -4,7 +4,9 @@
 #include "output/PhMovieRenderDialog.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <core/PhProviderServer.hpp>
 #include <os/PhFilePath.hpp>
+#include <render/PhShotRenderer.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
@@ -231,6 +233,34 @@ TEST_F(PhMovieRenderModelTest, TheSamplesStayWhateverIsRendered) {
   model.setScene(0);
   EXPECT_EQ(model.settings().samples, 16);
   EXPECT_EQ(model.settings().shutterAngle, 90.0);
+}
+
+class NoRenderer : public PhShotRendererProvider {
+public:
+  std::string name() const override { return "Slow"; }
+  std::unique_ptr<PhShotRenderer> create(std::string &) override { return {}; }
+};
+
+TEST_F(PhMovieRenderModelTest, OffersTheRenderersThereAre) {
+  PhMovieRenderModel model;
+  model.prepare(asset("Room.asset"));
+  // The plugins' of this build are not loaded here.
+  ASSERT_EQ(model.renderers().size(), 1);
+  EXPECT_EQ(model.renderer(), 0);
+  auto &providers = PhEngine::instance().getSubsystem<PhProviderServer>();
+  providers.add(std::make_shared<NoRenderer>());
+  ASSERT_EQ(model.renderers().size(), 2);
+  EXPECT_EQ(model.renderers()[1], "Slow");
+  model.setRenderer(1);
+  model.setRays(0);
+  model.setDenoise(false);
+  EXPECT_EQ(model.renderer(), 1);
+  EXPECT_EQ(model.settings().renderer, "Slow");
+  EXPECT_EQ(model.settings().quality.rays, 1);
+  EXPECT_FALSE(model.settings().quality.denoise);
+  model.setRenderer(0);
+  EXPECT_TRUE(model.settings().renderer.empty());
+  providers.remove(PhShotRendererProvider::kKind, "Slow");
 }
 
 TEST_F(PhMovieRenderModelTest, SaysWhatIsInTheWay) {

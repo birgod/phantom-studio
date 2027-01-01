@@ -101,6 +101,12 @@ std::vector<std::string> argumentsFor(const Entry &entry) {
     add("--samples", std::to_string(settings.samples));
     add("--shutter", number(settings.shutterAngle));
   }
+  if (!settings.renderer.empty()) {
+    add("--renderer", settings.renderer);
+    add("--rays", std::to_string(settings.quality.rays));
+    if (!settings.quality.denoise)
+      args.emplace_back("--no-denoise");
+  }
   return args;
 }
 

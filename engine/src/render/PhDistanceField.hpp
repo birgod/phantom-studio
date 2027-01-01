@@ -30,6 +30,9 @@ struct PH_API PhDistanceField {
   // Half of a box round the mesh and round its own (0, 0, 0).
   PhVector3f reach() const;
 
+  // Between its corners, and at its sides for what is past them.
+  float at(const PhVector3f &place) const;
+
   // The places of a grid that are inside, `apart` along each axis: along x
   // first, then z, then y. It lies so that boxes as large as that fill
   // `about`, where that is a whole number of them. Were there more than

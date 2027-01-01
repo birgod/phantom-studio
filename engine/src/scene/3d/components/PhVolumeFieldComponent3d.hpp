@@ -101,6 +101,11 @@ public:
   void setReplayed(bool replayed) override;
   bool showRecord(const Replay &replay) override;
 
+  // What is there to see of it, calculated or played back, as
+  // PhVolumeSolver::smoke; null for nothing. And how, but for the view.
+  PhGpuTexture *shownSmoke() const;
+  PhVolumeDraw drawnBox() const;
+
   // What gets in the way of the scene's lights: nothing while it is stopped or
   // casts no shadows.
   std::optional<PhSmokeCaster> shadowCaster() const;
@@ -140,8 +145,6 @@ private:
   std::vector<PhVolumeSolver::Source> sources() const;
   PhDiagnostic diagnostic(size_t sources) const;
   PhVolumeDraw drawIn(const PhRender3dContext &context) const;
-  // That, but for the view.
-  PhVolumeDraw drawnBox() const;
 
   Settings _settings;
   float _opacity = 8.0f;
@@ -160,8 +163,7 @@ private:
   double _preparedAt = 0.0;  // position() as of the smoke there is
   bool _isReplayed = false;
   PhRecordedSmoke _recorded;
-  // Whichever is shown, null for neither, and the box and the air it is in.
-  PhGpuTexture *shownSmoke() const;
+  // Of whichever is shown.
   const PhVolumeSolver::Grid &shownGrid() const;
   PhVolumeLight _light;
   std::optional<double> _lastMoment; // PhScene::contentTime

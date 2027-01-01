@@ -10,6 +10,7 @@
 #include "core/PhImage.hpp"
 #include "core/PhPointCloud.hpp"
 #include "core/PhPrimitiveMesh3d.hpp"
+#include "core/PhProviderServer.hpp"
 #include "core/PhShowClock.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "math/PhHalf.hpp"
@@ -18,6 +19,8 @@
 #include "output/PhMovieRenderServer.hpp"
 #include "output/PhThingShares.hpp"
 #include "render/PhPictureSample.hpp"
+#include "render/PhSceneShot.hpp"
+#include "render/PhShotRenderer.hpp"
 #include "render/PhToneMapping.hpp"
 #include "resource/3d/PhGaussianSplatResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
@@ -979,6 +982,119 @@ TEST_F(PhMovieRenderTest, ACameraHasItsScenesBackgroundOrNone) {
   EXPECT_EQ(lightAt(codec->written.frames.back(), 10, 1), 0.0f);
   EXPECT_EQ(lightAt(codec->written.frames.back(), 10, 3), 0.0f);
   again.unregisterScene(kRoom);
+}
+
+// One that fills the left half of every picture, and counts them.
+struct Drawn {
+  std::vector<int> seeds, rays, sizes;
+  size_t things = 0;
+  bool fails = false;
+};
+class HalfRenderer : public PhShotRenderer {
+public:
+  explicit HalfRenderer(Drawn &drawn) : _drawn(drawn) {}
+  bool render(const PhSceneShot &shot, const PhShotQuality &quality,
+              PhShotPicture &picture, std::map<std::string, int> &leftOut,
+              std::string &error, const std::stop_token &) override {
+    if (_drawn.fails) {
+      error = "out of paint";
+      return false;
+    }
+    _drawn.seeds.push_back(quality.seed);
+    _drawn.rays.push_back(quality.rays);
+    _drawn.sizes.push_back(shot.width);
+    _drawn.things = shot.things.size();
+    ++leftOut["moonlight"];
+    picture.width = shot.width;
+    picture.height = shot.height;
+    for (int y = 0; y < shot.height; ++y)
+      for (int x = 0; x < shot.width; ++x) {
+        const bool isPainted = x < shot.width / 2;
+        for (const float value :
+             {isPainted && y < shot.height / 2 ? 0.5f : 0.0f, 0.0f, 0.0f,
+              isPainted ? 1.0f : 0.0f})
+          picture.pixels.push_back(value);
+      }
+    return true;
+  }
+
+private:
+  Drawn &_drawn;
+};
+class HalfProvider : public PhShotRendererProvider {
+public:
+  explicit HalfProvider(Drawn &drawn) : _drawn(drawn) {}
+  std::string name() const override { return "Half"; }
+  std::unique_ptr<PhShotRenderer> create(std::string &) override {
+    return std::make_unique<HalfRenderer>(_drawn);
+  }
+
+private:
+  Drawn &_drawn;
+};
+
+TEST_F(PhMovieRenderTest, AnotherRendererMayDrawWhatCamerasSee) {
+  constexpr const char *kRoom = "scenes/room.scene";
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  auto &providers = PhEngine::instance().getSubsystem<PhProviderServer>();
+  Drawn drawn;
+  providers.add(std::make_shared<HalfProvider>(drawn));
+  auto room = std::make_shared<PhScene3d>();
+  room->setClearColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  auto *ball = room->rootNode()->addChild(std::make_unique<PhNode3d>("Ball"));
+  auto shape = std::make_shared<PhMeshComponent3d>();
+  shape->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 8, 8))));
+  ball->addComponent(shape);
+  ball->addComponent(std::make_shared<PhMeshRendererComponent3d>());
+  auto *eye = room->rootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
+  eye->transform().setPosition({0.0f, 0.0f, -3.0f});
+  eye->addComponent(std::make_shared<PhCameraComponent3d>());
+  ASSERT_TRUE(scenes.registerScene(kRoom, room));
+  settings.scenes = {kRoom};
+  settings.width = settings.height = kSize;
+  settings.duration = 0.1;
+  settings.samples = 2;
+  settings.renderer = "Half";
+  settings.quality.rays = 7;
+  settings.alpha = true;
+  codec->light = true;
+  PhDiagnostic result = phRenderMovie(settings);
+  // It is done, and says what is not as it was.
+  EXPECT_EQ(result.severity, PhSeverity::Warning) << result.message;
+  EXPECT_NE(result.message.find("Half did not draw as they are: moonlight"),
+            std::string::npos)
+      << result.message;
+  ASSERT_EQ(codec->written.frames.size(), 3u);
+  // Each of the frame's two pictures with a grain of its own.
+  EXPECT_GE(drawn.seeds.size(), 6u);
+  EXPECT_EQ(std::set<int>(drawn.seeds.begin(), drawn.seeds.end()).size(),
+            drawn.seeds.size());
+  EXPECT_EQ(drawn.rays.front(), 7);
+  EXPECT_EQ(drawn.sizes.front(), kSize);
+  EXPECT_EQ(drawn.things, 1u);
+  const auto at = [&](int x, int y, int channel) {
+    return lightAt(codec->written.frames.back(), (y - kSize / 2) * kSize + x,
+                   channel);
+  };
+  EXPECT_GT(at(10, 10, 0), 0.2f);
+  EXPECT_LT(at(10, 50, 0), 0.01f); // its rows are from the top
+  EXPECT_NEAR(at(10, 10, 3), 1.0f, 0.01f);
+  EXPECT_NEAR(at(50, 10, 3), 0.0f, 0.01f);
+
+  drawn.fails = true;
+  result = phRenderMovie(settings);
+  EXPECT_EQ(result.severity, PhSeverity::Error);
+  EXPECT_NE(result.message.find("Half: out of paint"), std::string::npos)
+      << result.message;
+  settings.renderer = "Nobody";
+  result = phRenderMovie(settings);
+  EXPECT_EQ(result.severity, PhSeverity::Error);
+  EXPECT_NE(result.message.find("no renderer 'Nobody' (there is "),
+            std::string::npos)
+      << result.message;
+  providers.remove(PhShotRendererProvider::kKind, "Half");
+  scenes.unregisterScene(kRoom);
 }
 
 double linearOf(uint8_t value) { return std::pow(value / 255.0, 2.2); }

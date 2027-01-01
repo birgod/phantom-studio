@@ -3,6 +3,7 @@
 #include "reflection/PhApi.hpp"
 #include "render/PhLiquidSurface.hpp"
 #include "render/PhMeshMotion.hpp"
+#include "render/PhMeshPlacements.hpp"
 #include "render/PhMeshSurfaceTable.hpp"
 #include "render/PhParticleShadows.hpp"
 #include "scene/3d/PhCachedSimulation3d.hpp"
@@ -58,6 +59,18 @@ public:
   // For copies of meshes to stand on them (PhParticleSystem::placements), as
   // they were last brought up to the moment. Null while they are not shown.
   const PhParticleSystem *placed();
+
+  // What they are shown as where that is made of a material: copies of a mesh,
+  // in the world, or one surface round them all; neither for pictures and
+  // bands. Good until the next moment.
+  struct Made {
+    std::shared_ptr<PhSurfaceMaterial3dResource> material;
+    std::shared_ptr<PhMesh3dResource> mesh;
+    PhMeshPlacements placements;
+    const PhLiquidSurface *liquid = nullptr;
+    PhMatrix4f toWorld = PhMatrix4f::Identity(); // of that surface
+  };
+  Made madeOf();
 
   // ── PhCachedSimulation3d ──────────────────────────────────────────────────
   std::string_view recordKind() const override { return "Particles"; }

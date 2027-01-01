@@ -201,6 +201,22 @@ const PhParticleSystem *PhParticleComponent3d::placed() {
   return &system();
 }
 
+PhParticleComponent3d::Made PhParticleComponent3d::madeOf() {
+  Made made;
+  if (!isShown() || !_drawn || !isMade())
+    return made;
+  if (hasSurface()) {
+    made.liquid = &_liquid;
+    made.toWorld = modelMatrix();
+  } else {
+    placeParticles(modelMatrix());
+    made.mesh = mesh();
+    made.placements = system().placements();
+  }
+  made.material = material();
+  return made;
+}
+
 void PhParticleComponent3d::setCollisionMask(uint32_t mask) {
   if (_collisionMask == mask)
     return;

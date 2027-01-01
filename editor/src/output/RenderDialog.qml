@@ -86,6 +86,27 @@ Rectangle {
                 // More than one: smooth edges, and what moves blurred, for as
                 // many times as long.
                 Heading { text: qsTr("Quality") }
+                PhComboField {
+                    label: qsTr("Renderer"); labelWidth: root.labelWidth
+                    visible: render.renderers.length > 1
+                    model: render.renderers
+                    currentIndex: render.renderer
+                    onActivated: index => render.setRenderer(index)
+                }
+                PhIntField {
+                    visible: render.renderer > 0
+                    label: qsTr("Rays"); labelWidth: root.labelWidth
+                    min: 1; max: 65536
+                    value: render.rays
+                    onCommit: v => render.setRays(v)
+                }
+                PhCheckBox {
+                    Layout.leftMargin: root.labelWidth
+                    visible: render.renderer > 0
+                    text: qsTr("Smooth away what noise is left")
+                    checked: render.denoise
+                    onToggled: render.setDenoise(checked)
+                }
                 PhIntField {
                     label: qsTr("Samples"); labelWidth: root.labelWidth
                     min: 1; max: 256

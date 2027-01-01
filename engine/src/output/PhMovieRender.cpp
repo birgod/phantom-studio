@@ -6,6 +6,7 @@
 #include "codec/PhCodecs.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhProviderServer.hpp"
 #include "core/PhShowClock.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
@@ -16,6 +17,7 @@
 #include "render/PhOutputCompositor.hpp"
 #include "render/PhPictureSample.hpp"
 #include "render/PhScreenPasses.hpp"
+#include "render/PhShotRenderer.hpp"
 #include "render/PhViewPasses.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
@@ -23,6 +25,7 @@
 #include "scene/2d/PhScene2d.hpp"
 #include "scene/2d/components/PhCameraComponent2d.hpp"
 #include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/PhSceneShots3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhSceneRuntime.hpp"
@@ -35,6 +38,7 @@
 #include <cmath>
 #include <format>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <numeric>
 #include <span>
@@ -255,6 +259,64 @@ private:
   int _width = 0;
   int _height = 0;
   Pass _pass = Eight;
+};
+
+// Draws the cameras' pictures anew with a renderer of another kind.
+class OtherRenderer {
+public:
+  // Why there is none; empty when there is.
+  std::string open(const std::string &name, const PhShotQuality &quality) {
+    const auto &providers =
+        PhEngine::instance().getSubsystem<PhProviderServer>();
+    _lease = providers.lease<PhShotRendererProvider>(name);
+    if (!_lease || _lease->name() != name) {
+      std::string known;
+      for (const auto &each : providers.all<PhShotRendererProvider>())
+        known += (known.empty() ? "" : ", ") + each->name();
+      return std::format("there is no renderer '{}' (there is {}) -- the "
+                         "plugin for it may be turned off (Settings > Plugins)",
+                         name, known.empty() ? "none but the engine's" : known);
+    }
+    _quality = quality;
+    _quality.rays = std::clamp(quality.rays, 1, PhShotQuality::MostRays);
+    std::string error;
+    _renderer = _lease->create(error);
+    return _renderer ? "" : name + " does not run here: " + error;
+  }
+  explicit operator bool() const { return _renderer != nullptr; }
+
+  // What every scene shows now. Why not; empty when it is drawn.
+  std::string draw(const std::vector<std::shared_ptr<PhSceneRuntime>> &scenes) {
+    std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
+    ++_quality.seed;
+    _leftOut.clear();
+    for (const auto &runtime : scenes)
+      if (auto *scene = dynamic_cast<PhScene3d *>(runtime->scene())) {
+        std::string error;
+        if (!scene->drawFeedsWith(*_renderer, _quality, _shots, _leftOut, error,
+                                  _lease.going()))
+          return _lease->name() + ": " + error;
+      }
+    // The most there was of each at once.
+    for (const auto &[what, count] : _leftOut)
+      _mostLeftOut[what] = std::max(_mostLeftOut[what], count);
+    return {};
+  }
+  // What it did not show as it is, for a person to read.
+  std::string leftOut() const {
+    std::string text;
+    for (const auto &[what, count] : _mostLeftOut)
+      text += (text.empty() ? "" : "; ") + what +
+              (count > 1 ? std::format(" ({})", count) : "");
+    return text;
+  }
+
+private:
+  PhProviderServer::Lease<PhShotRendererProvider> _lease;
+  std::unique_ptr<PhShotRenderer> _renderer;
+  PhSceneShots3d _shots;
+  PhShotQuality _quality;
+  std::map<std::string, int> _leftOut, _mostLeftOut;
 };
 
 // While a frame is drawn as several pictures; the scenes are as ever after it.
@@ -568,6 +630,12 @@ PhDiagnostic phRenderMovie(
       !why.empty())
     return failed(why);
 
+  OtherRenderer other;
+  if (!settings.renderer.empty())
+    if (const std::string why = other.open(settings.renderer, settings.quality);
+        !why.empty())
+      return failed(why);
+
   // A scene that a timeline plays is started by that.
   std::vector<std::string> played;
   for (const auto &runtime : runtimes)
@@ -604,6 +672,9 @@ PhDiagnostic phRenderMovie(
                                       static_cast<uint32_t>(samples)),
             open > 0.0});
       step(engine, resources);
+      if (wanted && other)
+        if (error = other.draw(runtimes); !error.empty())
+          break;
       if (wanted)
         drawn = reader.take(*device, view, i, samples);
       // Of one picture, not of all: the mean of a near thing and one behind it
@@ -618,6 +689,8 @@ PhDiagnostic phRenderMovie(
         hasPasses = reader.takeThings(*device, view.passes(), i, samples);
     }
 
+    if (!error.empty())
+      break;
     if (wanted) {
       if (!writer) {
         // Opened by the first frame: the mix has its format by then.
@@ -694,10 +767,14 @@ PhDiagnostic phRenderMovie(
   if (!live.empty())
     text += " What came from live inputs is not of the frames' moments: " +
             joined(live) + ".";
+  const std::string leftOut = other ? other.leftOut() : std::string();
+  if (!leftOut.empty())
+    text += std::format(" {} did not draw as they are: {}.", settings.renderer,
+                        leftOut);
   const bool opaque = format.alpha && !seeThrough;
   if (opaque)
     text += " Nothing in it is see-through: the background covers all of it.";
-  return late.empty() && live.empty() && !stopped && !opaque
+  return late.empty() && live.empty() && leftOut.empty() && !stopped && !opaque
              ? PhDiagnostic::ok(std::move(text))
              : PhDiagnostic::warning(std::move(text));
 }

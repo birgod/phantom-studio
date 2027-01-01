@@ -719,6 +719,19 @@ set_target_properties(PhFurTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhFurTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhSceneShots3dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSceneShots3dTest.cpp)
+
+target_link_libraries(PhSceneShots3dTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhSceneShots3dTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhSceneShots3dTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhWaterSurfaceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhWaterSurfaceTest.cpp)
 
 target_link_libraries(PhWaterSurfaceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

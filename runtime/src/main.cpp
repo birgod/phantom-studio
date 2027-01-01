@@ -64,6 +64,13 @@
 //                                          blurred
 //                    [--shutter <degrees>] over how much of a frame they are,
 //                                          of 360 (default: 180)
+//                    [--renderer <name>]   draws what 3D cameras see with this
+//                                          one in place of the engine's own: a
+//                                          plugin brings it
+//                    [--rays <count>]      of that one, for each pixel: the
+//                                          more, the less noise and the longer
+//                                          it takes (default: 128)
+//                    [--no-denoise]        leaves what noise there is
 //   PhantomRuntime --install-plugin <file.phplugin>...
 //                                          into this machine's plugins (the
 //                                          user folder), and stop: where no
@@ -178,7 +185,9 @@ void printUsage() {
       "                       [--from <seconds>] [--view <canvas or camera>]\n"
       "                       [--size <w>x<h>] [--fps <rate>] "
       "[--bitrate <Mbps>]\n"
-      "                       [--color sdr|pq|hlg] [--alpha]]\n"
+      "                       [--color sdr|pq|hlg] [--alpha]\n"
+      "                       [--renderer <name>] [--rays <count>] "
+      "[--no-denoise]]\n"
       "       PhantomRuntime --install-plugin <file.phplugin>...\n"
       "                      [--user-dir <folder>] [--headless]\n");
 }
@@ -250,7 +259,7 @@ bool parse(int argc, char *argv[], Arguments &out) {
       out.render.view = argv[++i];
     else if ((argument == "--duration" || argument == "--from" ||
               argument == "--bitrate" || argument == "--samples" ||
-              argument == "--shutter") &&
+              argument == "--shutter" || argument == "--rays") &&
              i + 1 < argc) {
       if (!readNumber(argv[++i], number)) {
         std::fprintf(stderr, "PhantomRuntime: %s is a number, not '%s'\n",
@@ -264,6 +273,9 @@ bool parse(int argc, char *argv[], Arguments &out) {
       else if (argument == "--samples")
         out.render.samples = static_cast<int>(std::clamp(
             number, 1.0, double(PhMovieRenderSettings::MostSamples)));
+      else if (argument == "--rays")
+        out.render.quality.rays = static_cast<int>(
+            std::clamp(number, 1.0, double(PhShotQuality::MostRays)));
       else if (argument == "--shutter")
         out.render.shutterAngle = std::clamp(number, 0.0, 360.0);
       else
@@ -298,7 +310,11 @@ bool parse(int argc, char *argv[], Arguments &out) {
                      color.c_str());
         return false;
       }
-    } else if (argument == "--alpha")
+    } else if (argument == "--renderer" && i + 1 < argc)
+      out.render.renderer = argv[++i];
+    else if (argument == "--no-denoise")
+      out.render.quality.denoise = false;
+    else if (argument == "--alpha")
       out.render.alpha = true;
     else if (argument == "--passes")
       out.render.passes = true;

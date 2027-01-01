@@ -4,9 +4,11 @@
 #include "core/PhRef.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhMeshCopySettings.hpp"
+#include "render/PhMeshPlacements.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -115,6 +117,15 @@ public:
   // Those drawn, in the world, by their number; of a shape of several meshes
   // where the first is. ⚠️ Waits for the GPU: for tests and diagnosis.
   std::vector<PhMeshCopy> readCopies() const;
+
+  // All that is drawn, one call for each mesh: where the copies of it are, and
+  // with what by its slots. Good during the call.
+  struct DrawnPart {
+    const PhMesh3dResource &mesh;
+    PhMeshPlacements placements;
+    std::function<const PhMaterial3dResource *(uint32_t slot)> materialAt;
+  };
+  void eachDrawn(const std::function<void(const DrawnPart &)> &use) const;
 
   bool hasLiveContent() const override;
   void onUpdateContent() override;

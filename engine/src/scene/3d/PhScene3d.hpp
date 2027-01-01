@@ -18,6 +18,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <utility>
 #include <vector>
@@ -36,6 +37,9 @@ class PhUvCameraComponent3d;
 class PhUvPicture;
 class PhViewPasses;
 class PhPanoramaRenderer;
+class PhSceneShots3d;
+class PhShotRenderer;
+struct PhShotQuality;
 class PhPanoramicCameraComponent3d;
 class PhRenderTextureResource;
 class PhPostProcessChain;
@@ -220,6 +224,15 @@ public:
   // Draw every feed asked of this scene's cameras from outside it
   // (PhCameraFeed). Opens its own passes, so it must run outside any.
   void renderCameraFeeds(PhGpuCommandBuffer &commandBuffer);
+  // The same pictures once more, drawn by `renderer` from what the scene is now
+  // (PhSceneShots3d) and graded as ever; what a feed holds besides stays. Only
+  // of 3D cameras with one eye: the others keep theirs. For one picture after
+  // another that may take their time, once the scene's own are drawn and
+  // submitted; under the GPU lock. What is not in them as it should be is added
+  // to `leftOut`. False, with the reason in `error`, when one was not drawn.
+  bool drawFeedsWith(PhShotRenderer &renderer, const PhShotQuality &quality,
+                     PhSceneShots3d &shots, std::map<std::string, int> &leftOut,
+                     std::string &error, const std::stop_token &stop = {});
 
   // What both eyes of `camera` see, laid into `target` through `eyes`, which
   // the caller keeps: graded as `chain` grades, without its effects. Opens its
@@ -497,6 +510,11 @@ private:
                               bool withProjectors = true,
                               PhViewPasses *passes = nullptr,
                               const SceneEye *eye = nullptr);
+  bool drawCameraWith(PhShotRenderer &renderer, const PhShotQuality &quality,
+                      PhSceneShots3d &shots, const PhCameraComponent3d &camera,
+                      PhRenderTextureResource &target,
+                      std::map<std::string, int> &leftOut, std::string &error,
+                      const std::stop_token &stop);
   bool finishTextureLocked(PhGpuCommandBuffer &commandBuffer,
                            PhRenderTextureResource &target);
   bool renderUvCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,

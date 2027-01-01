@@ -399,6 +399,15 @@ TEST_F(PhRuntimeTest, RendersAShowIntoAFileAndStops) {
       << seen;
   EXPECT_NE(seen.find("Rendered 3 frames"), std::string::npos) << seen;
 
+  // With a renderer that no plugin brings.
+  seen.clear();
+  EXPECT_NE(
+      render({"--scene", "Room.asset", "--render", room, "--duration", "0.1",
+              "--renderer", "Nobody", "--rays", "8", "--no-denoise"},
+             seen),
+      0);
+  EXPECT_NE(seen.find("no renderer 'Nobody'"), std::string::npos) << seen;
+
   // Of several scenes the canvas, wherever it stands; a camera by its name.
   const std::string both = PhFilePath::toUtf8(root / "out" / "both.png");
   const auto ofBoth = [&](std::vector<std::string> more) {

@@ -51,6 +51,12 @@ class PH_EDITOR_API PhMovieRenderModel : public QObject {
   // How many pictures each frame is the mean of, and over how much of it.
   Q_PROPERTY(int samples READ samples NOTIFY changed)
   Q_PROPERTY(double shutterAngle READ shutterAngle NOTIFY changed)
+  // What 3D cameras' pictures are drawn with, where there is another than the
+  // engine; the first is that.
+  Q_PROPERTY(QStringList renderers READ renderers NOTIFY changed)
+  Q_PROPERTY(int renderer READ renderer NOTIFY changed)
+  Q_PROPERTY(int rays READ rays NOTIFY changed)
+  Q_PROPERTY(bool denoise READ denoise NOTIFY changed)
   // Why it cannot be rendered like this; empty when it can.
   Q_PROPERTY(QString problem READ problem NOTIFY changed)
   // {active, over, frame, frames, part, severity, message, file}; `active`
@@ -93,6 +99,10 @@ public:
   bool hasDepth() const;
   int samples() const { return _settings.samples; }
   double shutterAngle() const { return _settings.shutterAngle; }
+  QStringList renderers() const;
+  int renderer() const;
+  int rays() const { return _settings.quality.rays; }
+  bool denoise() const { return _settings.quality.denoise; }
   QString problem() const { return _problem; }
   QVariantMap job() const;
 
@@ -111,6 +121,9 @@ public:
   Q_INVOKABLE void setPasses(bool passes);
   Q_INVOKABLE void setSamples(int samples);
   Q_INVOKABLE void setShutterAngle(double degrees);
+  Q_INVOKABLE void setRenderer(int index);
+  Q_INVOKABLE void setRays(int rays);
+  Q_INVOKABLE void setDenoise(bool denoise);
 
   // The render button; whoever has the window asks what has to be asked first
   // and then calls start().

@@ -504,6 +504,31 @@ PhVector3f PhDistanceField::reach() const {
   return PhVector3f(V(low.cwiseAbs().cwiseMax(high.cwiseAbs())));
 }
 
+float PhDistanceField::at(const PhVector3f &place) const {
+  std::array<uint32_t, 3> corner{};
+  std::array<float, 3> share{};
+  for (int axis = 0; axis < 3; ++axis) {
+    const float along = std::clamp((place[axis] - origin[axis]) / cell, 0.0f,
+                                   static_cast<float>(corners[axis] - 1));
+    corner[axis] = std::min(static_cast<uint32_t>(along), corners[axis] - 2);
+    share[axis] = along - static_cast<float>(corner[axis]);
+  }
+  double sum = 0.0;
+  for (uint32_t i = 0; i < 8; ++i) {
+    double much = 1.0;
+    size_t index = 0, step = 1;
+    for (int axis = 0; axis < 3; ++axis) {
+      const uint32_t side = (i >> axis) & 1u;
+      much *= side ? share[axis] : 1.0f - share[axis];
+      index += (corner[axis] + side) * step;
+      step *= corners[axis];
+    }
+    if (much > 0.0)
+      sum += much * double(values[index]);
+  }
+  return static_cast<float>(sum);
+}
+
 PhDistanceField::Inside PhDistanceField::fill(const PhVector3f &apart,
                                               const PhAABB &about,
                                               size_t most) const {

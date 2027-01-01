@@ -4,8 +4,10 @@
 #include <PhEngine.hpp>
 #include <codec/PhCodecs.hpp>
 #include <core/PhFrameRate.hpp>
+#include <core/PhProviderServer.hpp>
 #include <os/PhFilePath.hpp>
 #include <render/PhOutputColor.hpp>
+#include <render/PhShotRenderer.hpp>
 #include <scene/PhSceneServer.hpp>
 
 #include <QDesktopServices>
@@ -33,6 +35,15 @@ QString nameOf(const std::string &asset) {
 
 QString rateText(double fps) {
   return QString::number(std::round(fps * 1000.0) / 1000.0, 'g', 6);
+}
+
+std::vector<std::string> rendererNames() {
+  std::vector<std::string> names;
+  for (const auto &each : PhEditor::engine()
+                              .getSubsystem<PhProviderServer>()
+                              .all<PhShotRendererProvider>())
+    names.push_back(each->name());
+  return names;
 }
 
 // Whether the format is a file for each frame.
@@ -111,6 +122,8 @@ void PhMovieRenderModel::readScene() {
   _settings.passes = before.passes;
   _settings.samples = before.samples;
   _settings.shutterAngle = before.shutterAngle;
+  _settings.renderer = before.renderer;
+  _settings.quality = before.quality;
   _views = server().views(shown[_scene]->asset);
   if (_fileChosen)
     _settings.file = before.file;
@@ -398,6 +411,38 @@ void PhMovieRenderModel::setSamples(int samples) {
 
 void PhMovieRenderModel::setShutterAngle(double degrees) {
   _settings.shutterAngle = std::clamp(degrees, 0.0, 360.0);
+  settle();
+}
+
+QStringList PhMovieRenderModel::renderers() const {
+  QStringList names{tr("As in the viewport")};
+  for (const auto &each : rendererNames())
+    names << QString::fromStdString(each);
+  return names;
+}
+
+// One whose plugin went away since is none.
+int PhMovieRenderModel::renderer() const {
+  const auto names = rendererNames();
+  const auto at = std::ranges::find(names, _settings.renderer);
+  return at == names.end() ? 0 : static_cast<int>(at - names.begin()) + 1;
+}
+
+void PhMovieRenderModel::setRenderer(int index) {
+  const auto names = rendererNames();
+  _settings.renderer = index > 0 && index <= static_cast<int>(names.size())
+                           ? names[index - 1]
+                           : std::string();
+  settle();
+}
+
+void PhMovieRenderModel::setRays(int rays) {
+  _settings.quality.rays = std::clamp(rays, 1, PhShotQuality::MostRays);
+  settle();
+}
+
+void PhMovieRenderModel::setDenoise(bool denoise) {
+  _settings.quality.denoise = denoise;
   settle();
 }
 

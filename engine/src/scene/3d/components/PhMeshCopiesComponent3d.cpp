@@ -904,6 +904,16 @@ std::vector<PhMeshCopy> PhMeshCopiesComponent3d::readCopies() const {
   return copies;
 }
 
+void PhMeshCopiesComponent3d::eachDrawn(
+    const std::function<void(const DrawnPart &)> &use) const {
+  const auto pieces = _impl->placedPieces();
+  for (size_t i = 0; i < pieces.size(); ++i)
+    use({*pieces[i].mesh, _impl->drawn[i]->copies.placements(),
+         [&](uint32_t slot) -> const PhMaterial3dResource * {
+           return _impl->materialAt(pieces[i], slot);
+         }});
+}
+
 bool PhMeshCopiesComponent3d::hasLiveContent() const {
   // Until what they fill is worked out, there is nothing to see of them; and
   // springs swing on by themselves.

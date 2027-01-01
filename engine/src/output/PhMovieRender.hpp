@@ -4,6 +4,7 @@
 #include "core/PhFrameRate.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhOutputColor.hpp"
+#include "render/PhShotRenderer.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -53,6 +54,11 @@ struct PhMovieRenderSettings {
   // How long that shutter is open from the frame's moment on, in degrees of a
   // frame: 360 is all of it, at 0 all of them are of that moment.
   double shutterAngle = 180.0;
+  // What draws the pictures of 3D cameras, by its name (PhShotRenderer-
+  // Provider). Empty: the engine, as they are seen live. What a picture holds
+  // besides is the engine's with any.
+  std::string renderer;
+  PhShotQuality quality; // of that one's
   // The longest one frame waits for what it shows.
   std::chrono::milliseconds patience{30'000};
 };
