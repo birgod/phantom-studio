@@ -455,9 +455,13 @@ void PhSwingComponent3d::sway(double seconds) {
       bone.wasHeld = bone.head;
     }
   } else if (d.lag != 1.0f) {
+    // Both ends of it, or it would be turned until its head has come as far.
+    const Vec3 along = went * (1.0f - d.lag);
     for (Impl::Bone &bone : d.bones)
-      if (bone.parent < 0)
-        bone.end.at += went * (1.0f - d.lag);
+      if (bone.parent < 0) {
+        bone.end.at += along;
+        bone.wasAbove.at += along;
+      }
   }
 
   // ── What acts on them ──────────────────────────────────────────────────

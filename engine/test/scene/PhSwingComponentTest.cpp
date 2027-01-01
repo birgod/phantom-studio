@@ -130,7 +130,7 @@ TEST(PhSwingComponent, WithoutLagTheWayOfTheNodeDoesNotCount) {
   for (int i = 0; i < 30; ++i) {
     animal.root->transform().setPosition({static_cast<float>(i) * 0.05f, 0, 0});
     animal.go(1.0 / 60.0);
-    EXPECT_LT(animal.turned(), 0.5f);
+    EXPECT_LT(animal.turned(), 0.1f);
   }
 }
 
