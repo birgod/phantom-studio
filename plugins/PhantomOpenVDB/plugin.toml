@@ -7,9 +7,6 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "Reads smoke, fire and clouds from .vdb files, as Houdini, Blender and EmberGen write them."
 category = "Data"
-# Blosc, which OpenVDB compresses with, has fork() call it and cannot take that
-# back: the next process started once it was unloaded would crash.
-resident = true
 
 [build]
 ci = "changed"
