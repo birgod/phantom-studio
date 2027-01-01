@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import PhantomEditor
 
@@ -16,6 +17,11 @@ Rectangle {
     // the item inside it grew -- which left the licence list clipped until the
     // window was dragged. The card simply centres in the space.
     property bool showingLicenses: false
+    // Once asked for, the list stays as it was left.
+    property bool licensesAskedFor: false
+    onShowingLicensesChanged: if (showingLicenses) licensesAskedFor = true
+    // Read once: each reading gathers them from the files again.
+    readonly property var licenses: about.licenses
 
     color: theme.color.background
 
@@ -107,7 +113,7 @@ Rectangle {
             PhButton {
                 // Hidden rather than disabled: a build that credits nothing
                 // (no Conan, no plugin) has no list worth offering.
-                visible: about.licenses.length > 0
+                visible: root.licenses.length > 0
                 text: qsTr("Licenses")
                 onClicked: root.showingLicenses = true
             }
@@ -138,108 +144,120 @@ Rectangle {
             font.bold: true
         }
 
-        PhScrollView {
-            id: licenseView
+        // A list view, which makes the rows in sight and no others, and those
+        // only once asked for: all of them, made with the card, had the
+        // window take over a second to open.
+        ListView {
+            id: licenseList
+            objectName: "licenses"
+
+            // By index, as a row scrolled out of sight is gone.
+            property var expanded: ({})
+            function toggle(index) {
+                const next = Object.assign({}, expanded)
+                next[index] = !next[index]
+                expanded = next
+            }
 
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            contentWidth: availableWidth
+            spacing: 4
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: PhScrollBar {}
 
-            ColumnLayout {
-                width: licenseView.availableWidth
-                spacing: 4
+            // A heading row before each component; the index is the one
+            // licenseText() takes.
+            model: {
+                const rows = []
+                let seen = ""
+                const shown = root.licensesAskedFor ? root.licenses : []
+                shown.forEach((license, index) => {
+                    if (license.component !== seen) {
+                        seen = license.component
+                        rows.push({ heading: seen, license: null, index: -1 })
+                    }
+                    rows.push({ heading: "", license: license, index: index })
+                })
+                return rows
+            }
 
-                Repeater {
-                    // Flattened with a heading row before each component, so
-                    // one Repeater still draws it and the index the model
-                    // needs for licenseText() survives the grouping.
-                    model: {
-                        var rows = []
-                        var all = about.licenses
-                        var seen = ""
-                        for (var i = 0; i < all.length; ++i) {
-                            if (all[i].component !== seen) {
-                                seen = all[i].component
-                                rows.push({ heading: seen })
-                            }
-                            rows.push({ entry: all[i], index: i })
-                        }
-                        return rows
+            delegate: ColumnLayout {
+                id: entry
+
+                required property var modelData
+                readonly property var license: modelData.license
+                readonly property bool expanded: licenseList.expanded[modelData.index] ?? false
+
+                width: ListView.view.width
+                spacing: 2
+
+                PhLabel {
+                    visible: entry.license === null
+                    Layout.topMargin: 8
+                    text: entry.modelData.heading
+                    color: theme.color.textStrong
+                    font.bold: true
+                }
+
+                // Every binding reads through `?.`: a heading has no licence,
+                // and an invisible item's bindings are still evaluated.
+                RowLayout {
+                    visible: entry.license !== null
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    PhLabel {
+                        text: entry.license?.name ?? ""
+                        color: theme.color.text
                     }
 
-                    delegate: ColumnLayout {
-                        id: entry
+                    PhLabel {
+                        visible: text !== ""
+                        text: entry.license?.spdx ?? ""
+                        color: theme.color.textFaint
+                        font.pixelSize: theme.font.size.small
+                    }
 
-                        required property var modelData
-                        readonly property var license: modelData.entry ?? null
-                        readonly property int index: modelData.index ?? -1
+                    Item { Layout.fillWidth: true }
 
-                        property bool expanded: false
+                    PhToolButton {
+                        objectName: "show" + entry.modelData.index
+                        visible: entry.license?.hasText ?? false
+                        text: entry.expanded ? qsTr("Hide") : qsTr("Show")
+                        onClicked: licenseList.toggle(entry.modelData.index)
+                    }
+                }
 
-                        Layout.fillWidth: true
-                        spacing: 2
+                Loader {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 200
+                    active: entry.expanded
+                    visible: active
+                    sourceComponent: Flickable {
+                        objectName: "text" + entry.modelData.index
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: PhScrollBar {}
 
-                        PhLabel {
-                            visible: modelData.heading !== undefined
-                            Layout.topMargin: 8
-                            text: modelData.heading ?? ""
-                            color: theme.color.textStrong
-                            font.bold: true
-                        }
-
-                        // Every binding reads through `?.`: half the rows in
-                        // this model are headings with no licence, and an
-                        // invisible item's bindings are still evaluated.
-                        RowLayout {
-                            visible: entry.license !== null
-                            Layout.fillWidth: true
-                            spacing: 6
-
-                            PhLabel {
-                                text: entry.license?.name ?? ""
-                                color: theme.color.text
-                            }
-
-                            PhLabel {
-                                visible: text !== ""
-                                text: entry.license?.spdx ?? ""
-                                color: theme.color.textFaint
-                                font.pixelSize: theme.font.size.small
-                            }
-
-                            Item { Layout.fillWidth: true }
-
-                            PhToolButton {
-                                visible: entry.license?.hasText ?? false
-                                text: entry.expanded ? qsTr("Hide") : qsTr("Show")
-                                onClicked: entry.expanded = !entry.expanded
-                            }
-                        }
-
-                        PhTextArea {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 200
-                            visible: entry.expanded
+                        TextArea.flickable: PhTextArea {
                             readOnly: true
                             wrapMode: Text.WordWrap
                             font.family: theme.font.mono
                             font.pixelSize: theme.font.size.small
-                            text: entry.expanded && entry.index >= 0
-                                  ? about.licenseText(entry.index) : ""
-                        }
-
-                        Rectangle {
-                            visible: entry.license !== null
-                            Layout.fillWidth: true
-                            implicitHeight: 1
-                            color: theme.color.divider
+                            text: about.licenseText(entry.modelData.index)
                         }
                     }
                 }
+
+                Rectangle {
+                    visible: entry.license !== null
+                    Layout.fillWidth: true
+                    implicitHeight: 1
+                    color: theme.color.divider
+                }
             }
         }
-
         PhButton {
             Layout.alignment: Qt.AlignRight
             text: qsTr("Back")
