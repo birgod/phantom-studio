@@ -1277,7 +1277,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   // Laid out, it is drawn elsewhere than it is; and the edges asked for are
   // those of the mesh itself.
   if (!view.laidOut && view.shadingMode != PhShadingMode::Wireframe)
-    context.meshError = meshErrorSet();
+    context.meshError = meshErrorSet() * target.coarseness;
   if (view.requests)
     *view.requests = {};
 

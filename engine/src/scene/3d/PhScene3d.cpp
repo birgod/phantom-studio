@@ -394,6 +394,8 @@ PhAudioListenerComponent3d *PhScene3d::audioListener() const {
 
 PhMeshBends3d &PhScene3d::meshBends() const { return _impl->meshBends; }
 
+uint64_t PhScene3d::moves() const { return _impl->drawList.moves(*this); }
+
 void PhScene3d::updateContent() {
   // First: everything below reads the tracker at this frame's time.
   if (hasPlate()) {

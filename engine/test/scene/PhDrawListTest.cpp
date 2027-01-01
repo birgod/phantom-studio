@@ -28,6 +28,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -779,4 +780,30 @@ TEST_F(PhDrawListTest, AStepAsksOnlyWhatDoesSomething) {
   EXPECT_TRUE(steps()[0].updatesContent);
   group->setScript(nullptr);
   EXPECT_EQ(steps().size(), 3u);
+}
+
+// Only what has moved counts, not what was merely set or changed otherwise.
+TEST_F(PhDrawListTest, ItTellsWhetherAnythingMoved) {
+  uint64_t last = scene.moves();
+  const auto hasMoved = [&] {
+    return std::exchange(last, scene.moves()) != last;
+  };
+  EXPECT_FALSE(hasMoved());
+  under->transform().setPosition({2.0f, 1.0f, 0.0f});
+  EXPECT_TRUE(hasMoved());
+  EXPECT_FALSE(hasMoved());
+  group->transform().setScale({1.0f, 2.0f, 1.0f});
+  EXPECT_TRUE(hasMoved());
+
+  under->transform().setPosition({2.0f, 1.0f, 0.0f});
+  one->setName("Another");
+  rendererOf(two).setCastShadows(false);
+  EXPECT_FALSE(hasMoved());
+  // Without a mesh as well: a light does for all that it lights.
+  auto *lamp = scene.rootNode()->createChild("Lamp");
+  lamp->addComponent(std::make_shared<PhLightComponent3d>());
+  scene.moves();
+  hasMoved();
+  lamp->transform().setPosition({0.0f, 4.0f, 0.0f});
+  EXPECT_TRUE(hasMoved());
 }

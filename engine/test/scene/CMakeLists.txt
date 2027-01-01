@@ -1164,6 +1164,15 @@ set_target_properties(PhDrawListTest PROPERTIES
 )
 ph_gtest_discover_tests(PhDrawListTest)
 
+add_executable(PhMovingDetailTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMovingDetailTest.cpp)
+target_link_libraries(PhMovingDetailTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhMovingDetailTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhMovingDetailTest)
+
 add_executable(PhNearbyTest ${CMAKE_CURRENT_SOURCE_DIR}/PhNearbyTest.cpp)
 target_link_libraries(PhNearbyTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhNearbyTest PROPERTIES

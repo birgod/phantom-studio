@@ -29,6 +29,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A model far away is drawn with fewer triangles, nowhere off by "
             "more than this many pixels. 0 draws all of its triangles.")
+      .property("coarserWhileMoving", &PhGpuSettings::coarserWhileMoving)
+      .meta(PhMeta::Description,
+            "While the view or something in it is being moved in the editor, "
+            "models are drawn with fewer triangles still if the GPU cannot "
+            "keep up. Once it rests the picture is drawn in full. Not while "
+            "the scene plays, nor in what goes out.")
       .property("occlusionCulling", &PhGpuSettings::occlusionCulling)
       .meta(PhMeta::Description,
             "What is hidden behind walls and other large solid things is not "

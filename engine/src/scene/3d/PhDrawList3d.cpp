@@ -212,6 +212,7 @@ struct PhDrawList3d::Impl {
   uint64_t changesUntil = 0;
   uint64_t treeUntil = 0;
   uint64_t stateUntil = 0;
+  uint64_t moves = 0;
 
   std::vector<Drawn> drawn;
   std::vector<Mesh> meshes;
@@ -560,6 +561,7 @@ struct PhDrawList3d::Impl {
     const PhMatrix4f world = nodes[at].node->worldMatrix();
     if (world.toEigen() == nodes[at].world.toEigen())
       return;
+    ++moves;
     place(at, world);
     // It takes all under it along, and those do not tell.
     for (uint32_t i = at + 1; i < spans.end[at]; ++i)
@@ -1435,6 +1437,12 @@ PhDrawList3d::steps(const PhScene3d &scene) {
   const std::lock_guard lock(_impl->mutex);
   _impl->follow(scene);
   return _impl->steps;
+}
+
+uint64_t PhDrawList3d::moves(const PhScene3d &scene) {
+  const std::lock_guard lock(_impl->mutex);
+  _impl->follow(scene);
+  return _impl->moves;
 }
 
 std::vector<std::shared_ptr<PhMaterial3dResource>>

@@ -785,6 +785,7 @@ type Gpu.GpuServer : Subsystem
   method msaaSampleCount() -> GpuSampleCount
 type Gpu.GpuSettings : Settings
   constructor()
+  property coarserWhileMoving: bool
   property compressTextures: bool
   property meshError: float
   property msaa: MsaaMode

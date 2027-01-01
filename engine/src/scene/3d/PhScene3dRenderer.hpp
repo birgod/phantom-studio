@@ -53,6 +53,9 @@ public:
   // then. Not for a panorama, which has none of them.
   void setStandsAlone(bool on);
 
+  // PhScene3dTarget::coarseness, of a view through a camera.
+  void setCoarseness(float times);
+
   // Pipeline the GPU->CPU readback: image() returns the previous render (one
   // frame of latency) but the render thread never stalls on the GPU. For a
   // steady per-frame viewport; leave off for one-shot renders (previews).

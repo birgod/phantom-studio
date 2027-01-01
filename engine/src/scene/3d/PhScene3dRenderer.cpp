@@ -72,6 +72,7 @@ struct PhScene3dRenderer::Impl {
   PhShadingMode shadingMode = PhShadingMode::Full;
   bool pipelinedReadback = false;
   bool standsAlone = false;
+  float coarseness = 1.0f;
   // Where the picture goes instead of being read back (setSharedTarget).
   PhGpuTexture *sharedTarget = nullptr;
   // Depth read back as metres (setDepthReadback): drawn into metresTarget
@@ -270,6 +271,10 @@ PhShadingMode PhScene3dRenderer::shadingMode() const {
 
 void PhScene3dRenderer::setStandsAlone(bool on) { _impl->standsAlone = on; }
 
+void PhScene3dRenderer::setCoarseness(float times) {
+  _impl->coarseness = times;
+}
+
 bool PhScene3dRenderer::render(PhScene3d &scene) {
   return renderImpl(scene, scene.runtimeCamera(), nullptr);
 }
@@ -420,7 +425,8 @@ bool PhScene3dRenderer::renderImpl(
   bool outline = false;
   if (selectedNodes && !selectedNodes->empty())
     outline = _impl->outline.renderMask(*commandBuffer, *selectedNodes,
-                                        camera->viewProjectionMatrix());
+                                        camera->viewProjectionMatrix(),
+                                        _impl->coarseness);
 
   const PhScene3dRenderMode mode = selectedNodes ? PhScene3dRenderMode::Editor
                                                  : PhScene3dRenderMode::Runtime;
@@ -447,6 +453,7 @@ bool PhScene3dRenderer::renderImpl(
   target.clearColor = toLinear(_impl->clearColor);
   // The overlay pass reads it back.
   target.keepsDepth = !warp;
+  target.coarseness = _impl->coarseness;
   if (!scene.renderScene(*commandBuffer, *camera, mode, target,
                          _impl->shadingMode, warp ? &warp->overscan() : nullptr,
                          _impl->standsAlone))

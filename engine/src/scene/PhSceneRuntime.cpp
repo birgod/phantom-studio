@@ -21,6 +21,7 @@
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuFence.hpp"
 #include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuSettings.hpp"
 #include "gpu/PhGpuSharedSwapchain.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "os/PhEnvironment.hpp"
@@ -47,6 +48,7 @@
 #include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
 #include "scene/PhAnimationPreview.hpp"
 #include "scene/PhCameraFeed.hpp"
+#include "scene/PhMovingDetail.hpp"
 #include "scene/PhPointerRouting.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneBoard.hpp"
@@ -61,6 +63,7 @@
 #include "scene/composite/PhSceneCompositeRenderer.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
 #include "scene/prefab/PhPrefabUse.hpp"
+#include "settings/PhSettingsServer.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -170,7 +173,30 @@ struct RuntimeViewportRenderState {
   // What a request's eye is drawn through: a camera the scene never sees, moved
   // to where the eye is for each picture (as a capture does).
   std::unique_ptr<PhNode3d> eyeRig;
+
+  // How coarse it is while it is being moved (coarsenessOf).
+  PhMovingDetail detail;
+  // What the last picture was made through, and PhScene3d::moves() of it.
+  PhMatrix4f drawnThrough = PhMatrix4f::Zero();
+  uint64_t drawnMoves = 0;
+  // The GPU was still busy with the last picture when a new one was due.
+  bool isBehind = false;
 };
+
+// Of the picture about to be drawn of the editor's own view: PhScene3dTarget.
+// `hasOverrun`: the step before this one took longer than it has.
+float coarsenessOf(RuntimeViewportRenderState &state, const PhScene3d &scene,
+                   const PhCameraComponent3d &camera, bool hasOverrun,
+                   int64_t periodNs) {
+  const PhMatrix4f through = camera.viewProjectionMatrix();
+  const uint64_t moves = scene.moves();
+  const bool isMoved = state.drawnMoves != moves ||
+                       state.drawnThrough.toEigen() != through.toEigen();
+  state.drawnThrough = through;
+  state.drawnMoves = moves;
+  return state.detail.next(isMoved, state.isBehind || hasOverrun,
+                           PhHostClock::now(), periodNs);
+}
 
 // Whether two requests would produce the same image, so an unchanged static
 // scene can reuse its last frame instead of re-rendering + reading back.
@@ -391,6 +417,7 @@ struct PhSceneRuntime::Impl {
   // What the steps of that half second took. Stepping thread only, but for
   // the reading.
   int64_t stepWaitedNs = 0; // of the step under way: see StepTimes::stepMs
+  int64_t lastStepNs = 0;
   int64_t windowStepNs = 0;
   int64_t windowLongestNs = 0;
   uint32_t windowSteps = 0;
@@ -410,6 +437,7 @@ struct PhSceneRuntime::Impl {
   void countStep(int64_t beganNs) {
     const int64_t tookNs =
         std::max<int64_t>(0, PhHostClock::now() - beganNs - stepWaitedNs);
+    lastStepNs = tookNs;
     windowStepNs += tookNs;
     windowLongestNs = std::max(windowLongestNs, tookNs);
     ++windowSteps;
@@ -1685,6 +1713,11 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       static_cast<int64_t>(stepFps > 0.0f ? 1e9 / stepFps : 1e9 / 60.0);
   // A millisecond short of the next step: the room the views have.
   const int64_t viewsEndNs = stepStartNs + framePeriodNs - 1'000'000;
+  // No scene need move smoother than this for a hand.
+  const int64_t handPeriodNs = std::max<int64_t>(framePeriodNs, 16'666'667);
+  const auto *gpuSettings = PhSettingsServer::section<PhGpuSettings>();
+  const bool coarserWhileMoving =
+      !running && !driven && (!gpuSettings || gpuSettings->coarserWhileMoving);
   const auto viewFits = [&](int64_t costNs) {
     return !feedsOutput || PhHostClock::now() + costNs < viewsEndNs;
   };
@@ -1798,9 +1831,12 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
         state.sharedWriter.swapchain() == request.sharedTargets &&
         !publishSharedPicture(state, /*wait=*/false)) {
       if (sceneMaybeDirty || !sameRenderOutput(state.renderingRequest, request))
-        state.previewOwed = true;
+        state.previewOwed = state.isBehind = true;
       continue;
     }
+
+    if (state.detail.isOwed(PhHostClock::now()))
+      state.previewOwed = true;
 
     // The picture for this very request is already being read back: nothing
     // to render until it lands. Without this, a request that just changed (a
@@ -2046,6 +2082,15 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
           state.renderer3d.setClearColor(request.clearColor);
           state.renderer3d.setShadingMode(request.shadingMode);
           state.renderer3d.setPipelinedReadback(pipelineReadback);
+          float coarseness = 1.0f;
+          if (request.editorView && coarserWhileMoving)
+            coarseness =
+                coarsenessOf(state, *scene3d, *camera,
+                             _impl->lastStepNs > handPeriodNs, handPeriodNs);
+          else
+            state.detail = {};
+          state.isBehind = false;
+          state.renderer3d.setCoarseness(coarseness);
           // Both branches render from the camera the request named. Falling
           // back to the scene's own camera here would ignore a request that
           // asked for a particular one -- and the guard above already required
@@ -2086,7 +2131,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       // render's picture will never arrive, so render again on a later step
       // even if nothing changes in between -- otherwise the last change before
       // the input stopped could be the one left unshown.
-      state.previewOwed = true;
+      state.previewOwed = state.isBehind = true;
     }
 
     if (canvasGpuTexture) {

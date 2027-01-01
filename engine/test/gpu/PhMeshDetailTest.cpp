@@ -15,6 +15,7 @@
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/PhSceneRuntime.hpp>
 #include <settings/PhSettingsServer.hpp>
 
 #include <algorithm>
@@ -22,6 +23,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -460,4 +462,85 @@ TEST_F(PhMeshDetail, WhatIsBehindWallsIsNotMissed) {
   settings->occlusionCulling = false;
   EXPECT_TRUE(open == stage.picture());
   EXPECT_FALSE(open == before);
+}
+
+// While a thing is moved in a scene that cannot keep up, an editor view is
+// coarser; and once it rests the same as ever. What goes out never is.
+TEST_F(PhMeshDetail, AViewThatIsLateIsCoarserWhileSomethingMoves) {
+  using namespace std::chrono_literals;
+  auto scene = std::make_shared<PhScene3d>();
+  scene->setAutoStart(false);
+  scene->setAmbientLight(PhColor(0.2f, 0.2f, 0.2f, 1.0f));
+  auto *thing = scene->rootNode()->createChild("Thing");
+  auto shape = std::make_shared<PhMeshComponent3d>();
+  const auto mesh = ball(true);
+  shape->setMesh(PhRef<PhMesh3dResource>(mesh));
+  thing->addComponent(shape);
+  auto material = std::make_shared<PhPbrMaterial3dResource>();
+  auto look = std::make_shared<PhMeshRendererComponent3d>();
+  look->setMaterialAt(0, material);
+  thing->addComponent(look);
+  auto *eye = scene->rootNode()->createChild("Eye");
+  eye->transform().setPosition({0.0f, 0.5f, -1.5f});
+  eye->transform().lookAt(PhVector3f::Zero());
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  camera->setPerspective(45.0f, 0.1f, 100.0f);
+  camera->setResolution({256, 256});
+  eye->addComponent(camera);
+
+  PhSceneRuntime runtime(scene);
+  for (uint64_t id : {1, 2}) {
+    PhSceneRenderRequest request;
+    request.viewportId = id;
+    request.width = request.height = 256;
+    request.cameraId = camera->id();
+    request.editorView = id == 1;
+    request.clearColor = PhColor(0.0f, 0.0f, 0.2f, 1.0f);
+    runtime.setRenderRequest(request);
+  }
+  // Until no more comes.
+  const auto settled = [&](uint64_t id) {
+    for (int i = 0; i < 70; ++i) {
+      runtime.update();
+      std::this_thread::sleep_for(10ms);
+    }
+    const auto frame = runtime.latestFrame(id);
+    return frame ? frame->rgba : std::vector<uint8_t>{};
+  };
+  if (settled(1).empty())
+    GTEST_SKIP() << "offscreen render unavailable";
+  waitForLevels();
+  // Its levels are there now, and it is to be drawn with them.
+  const auto moveTo = [&](float x, std::chrono::milliseconds takes) {
+    runtime.postTask([=](PhScene &) {
+      thing->transform().setPosition({x, 0.0f, 0.0f});
+      std::this_thread::sleep_for(takes);
+    });
+    runtime.update();
+  };
+  moveTo(0.1f, 0ms);
+  moveTo(0.0f, 0ms);
+  const auto still = settled(1);
+  const auto out = settled(2);
+
+  // The last ones all show it in the same place.
+  const auto moveAbout = [&](std::chrono::milliseconds takes) {
+    for (int i = 0; i < 24; ++i)
+      moveTo(i % 2 ? 0.0f : 0.1f, takes);
+    moveTo(0.0f, takes);
+    for (int i = 0; i < 4; ++i)
+      runtime.update();
+  };
+  moveAbout(40ms);
+  const auto moved = runtime.latestFrame(1);
+  ASSERT_NE(moved, nullptr);
+  EXPECT_TRUE(moved->rgba != still) << "as fine as ever";
+  EXPECT_TRUE(runtime.latestFrame(2)->rgba == out) << "what goes out is not";
+  EXPECT_TRUE(settled(1) == still) << "it is not drawn in full at rest";
+
+  auto *settings = PhSettingsServer::section<PhGpuSettings>();
+  settings->coarserWhileMoving = false;
+  moveAbout(40ms);
+  EXPECT_TRUE(runtime.latestFrame(1)->rgba == still);
+  settings->coarserWhileMoving = true;
 }

@@ -141,6 +141,8 @@ public:
   };
   // In the order of the scene.
   std::shared_ptr<const std::vector<Step>> steps(const PhScene3d &scene);
+  // Another number once a node that is shown has moved.
+  uint64_t moves(const PhScene3d &scene);
   // What the meshes that are known are drawn with, each once.
   std::vector<std::shared_ptr<PhMaterial3dResource>>
   materials(const PhScene3d &scene);

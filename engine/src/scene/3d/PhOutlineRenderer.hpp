@@ -32,9 +32,10 @@ public:
 
   // Render selected silhouettes into the mask. Opens its own render pass.
   // Returns true if anything was drawn (i.e. a composite is worth doing).
+  // `coarseness` as of PhScene3dTarget.
   bool renderMask(PhGpuCommandBuffer &cb,
                   const std::vector<PhNode3d *> &selectedNodes,
-                  const PhMatrix4f &viewProjection);
+                  const PhMatrix4f &viewProjection, float coarseness = 1.0f);
 
   // Composite the outline onto `colorTarget` (loaded, not cleared). Opens its
   // own render pass. Call only after a successful renderMask(). `pixelRatio`

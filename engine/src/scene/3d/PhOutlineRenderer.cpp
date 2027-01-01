@@ -256,7 +256,8 @@ bool PhOutlineRenderer::Impl::ensurePipelines() {
 
 bool PhOutlineRenderer::renderMask(PhGpuCommandBuffer &cb,
                                    const std::vector<PhNode3d *> &selectedNodes,
-                                   const PhMatrix4f &viewProjection) {
+                                   const PhMatrix4f &viewProjection,
+                                   float coarseness) {
   if (!_impl->maskTarget || !_impl->ensurePipelines())
     return false;
 
@@ -266,7 +267,7 @@ bool PhOutlineRenderer::renderMask(PhGpuCommandBuffer &cb,
   const auto *settings = PhSettingsServer::section<PhGpuSettings>();
   const Seen by{viewProjection, static_cast<float>(_impl->width),
                 static_cast<float>(_impl->height),
-                settings ? settings->meshError : 1.0f};
+                (settings ? settings->meshError : 1.0f) * coarseness};
   for (auto *node : selectedNodes)
     collectDraws(node, by, sides, draws, byShape);
   if (draws.empty())

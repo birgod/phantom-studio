@@ -63,6 +63,8 @@ struct PhScene3dTarget {
   // One of several views side by side in the target; the first clears it.
   std::optional<PhGpuScissor> tile;
   bool clear = true;
+  // How many times as far off as ever its meshes may be (PhMovingDetail).
+  float coarseness = 1.0f;
 };
 
 class PH_API PhScene3d : public PhScene {
@@ -91,6 +93,9 @@ public:
 
   void setAmbientLight(const PhColor &color);
   PhColor ambientLight() const;
+
+  // Another number once something that is shown has moved.
+  uint64_t moves() const;
 
   // Simulation worlds present in the scene, in document order. Empty means the
   // scene does not simulate. The first is the scene default: it owns every body
