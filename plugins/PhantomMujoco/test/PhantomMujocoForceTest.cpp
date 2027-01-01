@@ -451,6 +451,14 @@ TEST(PhantomForceTest, TheWorldsAirTakesASoftOneAlongUpToItsSpeed) {
     stepFor(*world, stage, 0.5);
     const PhVector3f after = middleOf(*world, "cloth");
     EXPECT_NEAR((after.y() - before.y()) / 0.5f, wind.y(), 0.15f);
+
+    // The wind turns.
+    stage.snapshot.world.fluidVelocity = PhVector3f(-wind);
+    stepFor(*world, stage, 3.0);
+    const PhVector3f turned = middleOf(*world, "cloth");
+    stepFor(*world, stage, 0.5);
+    EXPECT_NEAR((middleOf(*world, "cloth").y() - turned.y()) / 0.5f, -wind.y(),
+                0.15f);
   });
 }
 

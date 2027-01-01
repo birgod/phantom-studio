@@ -614,7 +614,6 @@ struct PhBulletWorld::Impl {
     world->setGravity(toBullet(desc.gravity));
     auto &worldInfo = world->getWorldInfo();
     worldInfo.m_gravity = toBullet(desc.gravity);
-    worldInfo.air_density = std::max(btScalar(0), btScalar(desc.fluidDensity));
     auto &solverInfo = world->getSolverInfo();
     solverInfo.m_numIterations = 20;
     solverInfo.m_splitImpulse = true;
@@ -1175,12 +1174,6 @@ struct PhBulletWorld::Impl {
                                                                          : 20;
       body->m_cfg.piterations = solverIterations;
       body->m_cfg.viterations = solverIterations;
-      if (desc.fluidDensity > 0.0f && desc.fluidVelocity.squaredNorm() > 0.0f) {
-        body->m_cfg.aeromodel = btSoftBody::eAeroModel::F_TwoSidedLiftDrag;
-        body->m_cfg.kDG = btScalar(1);
-        body->m_cfg.kLF = btScalar(0);
-        body->setWindVelocity(toBullet(desc.fluidVelocity));
-      }
       if (shapeMatchedVolume) {
         body->m_cfg.kMT = std::clamp(
             stretch * (interpolatedVolume ? btScalar(0.75) : btScalar(0.1)),
@@ -1369,6 +1362,40 @@ struct PhBulletWorld::Impl {
         if (node.m_im > btScalar(0))
           node.m_v = fluidVelocity + (node.m_v - fluidVelocity) * retained;
       }
+    }
+  }
+
+  // Not by Bullet's own, which gives no more speed than a vertex has: a cloth
+  // at rest stays there, however strong the wind.
+  void applyDeformableWind(btScalar timestep) {
+    if (desc.fluidDensity <= 0.0f || desc.fluidVelocity.squaredNorm() <= 0.0f)
+      return;
+    const btVector3 wind = toBullet(desc.fluidVelocity);
+    for (auto &[_, record] : deformablesById) {
+      auto &faces = record.body->m_faces;
+      for (int i = 0; i < faces.size(); ++i) {
+        const auto &corners = faces[i].m_n;
+        const btVector3 relative =
+            wind -
+            (corners[0]->m_v + corners[1]->m_v + corners[2]->m_v) / btScalar(3);
+        const btScalar speed = relative.length();
+        if (speed <= btScalar(1e-5))
+          continue;
+        const btVector3 area =
+            btScalar(0.5) * (corners[1]->m_x - corners[0]->m_x)
+                                .cross(corners[2]->m_x - corners[0]->m_x);
+        const btVector3 force = btScalar(0.5) * btScalar(desc.fluidDensity) *
+                                btFabs(area.dot(relative)) * relative;
+        for (auto *corner : corners) {
+          btVector3 change = force * (corner->m_im * timestep / btScalar(3));
+          const btScalar most = btScalar(0.25) * speed;
+          if (change.length2() > most * most)
+            change = change.normalized() * most;
+          corner->m_v += change;
+        }
+      }
+      if (faces.size() > 0)
+        record.body->activate(true);
     }
   }
 
@@ -4518,6 +4545,7 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->applyDeformablePulls(timestep);
     _impl->applyDeformablePins();
     _impl->applyDeformableFluidDrag(timestep);
+    _impl->applyDeformableWind(timestep);
     _impl->applyDeformableDamping(timestep);
     _impl->applyJointActuators(timestep);
     _impl->applySpatialTendonActuators(timestep);
