@@ -1,0 +1,33 @@
+diff --git a/src/gpu/d3d12/SDL_gpu_d3d12.c b/src/gpu/d3d12/SDL_gpu_d3d12.c
+index 1e13715..ec58ee9 100644
+--- a/src/gpu/d3d12/SDL_gpu_d3d12.c
++++ b/src/gpu/d3d12/SDL_gpu_d3d12.c
+@@ -123,6 +123,10 @@
+ #define D3D_FEATURE_LEVEL_CHOICE            D3D_FEATURE_LEVEL_11_0
+ #define D3D_FEATURE_LEVEL_CHOICE_STR        "11_0"
+ #define MAX_ROOT_SIGNATURE_PARAMETERS         64
++// As much as a shader may read from where a root constant buffer begins: it has
++// no size of its own. WARP reads for the lanes that are switched off too, whose
++// index is anything, and holds it to this only.
++#define MAX_ROOT_CONSTANT_BUFFER_SIZE         (D3D12_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16)
+ #define D3D12_FENCE_UNSIGNALED_VALUE          0
+ #define D3D12_FENCE_SIGNAL_VALUE              1
+ // TODO: do these need to be tuned?
+@@ -4281,7 +4285,7 @@ static D3D12Buffer *D3D12_INTERNAL_CreateBuffer(
+             &buffer->cbvDescriptor);
+ 
+         cbvDesc.BufferLocation = ID3D12Resource_GetGPUVirtualAddress(handle);
+-        cbvDesc.SizeInBytes = size;
++        cbvDesc.SizeInBytes = SDL_min(size, MAX_ROOT_CONSTANT_BUFFER_SIZE);
+ 
+         // Create CBV
+         ID3D12Device_CreateConstantBufferView(
+@@ -4970,7 +4974,7 @@ static D3D12UniformBuffer *D3D12_INTERNAL_AcquireUniformBufferFromPool(
+         uniformBuffer->buffer = D3D12_INTERNAL_CreateBuffer(
+             renderer,
+             0,
+-            UNIFORM_BUFFER_SIZE,
++            UNIFORM_BUFFER_SIZE + MAX_ROOT_CONSTANT_BUFFER_SIZE,
+             D3D12_BUFFER_TYPE_UNIFORM,
+             NULL);
+         if (!uniformBuffer->buffer) {
