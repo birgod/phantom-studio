@@ -352,7 +352,11 @@ TEST_F(PhSceneFlowTest, AStateMadeReadyWaitsToBeTaken) {
   EXPECT_FALSE(director.isPreparing());
   EXPECT_EQ(stateOf("Two"), State::Stopped) << "open, and not begun";
   EXPECT_TRUE(director.isOffAir(scenes.getSceneId(path("Two"))));
-  EXPECT_EQ(statusOf("Two").message, "Ready to be taken.");
+  // What the nodes say is looked at a few times a second, not in every step.
+  const auto saysSo = [&] {
+    return statusOf("Two").message == "Ready to be taken.";
+  };
+  EXPECT_TRUE(until(saysSo)) << statusOf("Two").message;
 
   ASSERT_TRUE(director.take(""));
   ASSERT_TRUE(until([&] { return isOn("Two"); }));

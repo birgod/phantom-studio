@@ -487,13 +487,17 @@ TEST_F(PhSceneFlowInsideTest, WhetherAPictureIsWaitedForIsTheWires) {
       return !said.isEmpty() && said.value("latest").toBool() == latest;
     });
   };
+  // The canvas hears of it apart from what the flow says, before or after.
+  const auto isSync = [&](int sync) {
+    return eventually([&] { return wire().value("sync").toInt() == sync; });
+  };
   EXPECT_TRUE(isLatest(false));
   model.setWireSync(id, static_cast<int>(PhSceneWireSync::Latest));
   EXPECT_TRUE(isLatest(true));
-  EXPECT_EQ(wire().value("sync").toInt(), 2);
+  EXPECT_TRUE(isSync(2));
   commands->undo();
   EXPECT_TRUE(isLatest(false));
-  EXPECT_EQ(wire().value("sync").toInt(), 0);
+  EXPECT_TRUE(isSync(0));
 }
 
 // On the canvas itself, without a word of complaint from it.
@@ -603,6 +607,8 @@ TEST_F(PhSceneFlowInsideTest, TheCanvasShowsWhatGoesOn) {
 
 int main(int argc, char **argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
+  // The editor's own: macOS's needs a window that is on a screen.
+  qputenv("QT_QUICK_CONTROLS_STYLE", "PhantomStyle");
   QGuiApplication app(argc, argv);
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
