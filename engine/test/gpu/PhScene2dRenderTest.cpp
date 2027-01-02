@@ -162,6 +162,52 @@ TEST_F(PhScene2dRender, ARectanglePicksWhatItTouches) {
   EXPECT_EQ(picked[0]->name(), "Left");
 }
 
+// Only what a camera may see is drawn: what comes into view is there, however
+// it got there, and what is half in it is not left out.
+TEST_F(PhScene2dRender, WhatComesIntoViewIsDrawn) {
+  Fixture f;
+  auto *sprite = f.addSprite("Red", {5.0f, 0.0f}, f.red);
+  PhNode2d *node = sprite->node();
+  const auto isRed = [&](int x, int y) {
+    return f.render().getPixel(x, y).r > 0.9f;
+  };
+  EXPECT_FALSE(isRed(198, 50));
+  node->setPosition({2.4f, 0.0f});
+  EXPECT_TRUE(isRed(198, 50)) << "a tenth of it is in view";
+  EXPECT_FALSE(isRed(190, 50));
+
+  // With what it is under.
+  PhNode2d *group = f.scene.createNode("Group");
+  group->setPosition({10.0f, 0.0f});
+  node->moveTo(*group);
+  EXPECT_FALSE(isRed(198, 50));
+  group->setPosition({-1.4f, 0.0f});
+  EXPECT_TRUE(isRed(150, 50));
+
+  // As the camera turns: at the corner of what it sees.
+  group->setPosition({0.0f, 0.0f});
+  node->setPosition({0.0f, 2.3f});
+  EXPECT_FALSE(isRed(100, 2));
+  f.camera->node()->setRotation(90.0f);
+  EXPECT_TRUE(isRed(195, 50));
+  f.camera->node()->setRotation(0.0f);
+  EXPECT_FALSE(isRed(195, 50));
+
+  // And as the picture grows, which nobody tells of.
+  auto texture = solid(50, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  sprite->setTexture(PhRef<PhTextureResource>(texture));
+  node->setPosition({2.6f, 0.0f});
+  EXPECT_FALSE(isRed(198, 50));
+  PhImage larger(100, 100, PhPixelFormat::RGBA8);
+  for (int y = 0; y < 100; ++y)
+    for (int x = 0; x < 100; ++x)
+      larger.setPixel(x, y, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  texture->pushImage(std::make_shared<PhImage>(std::move(larger)));
+  texture->update();
+  EXPECT_TRUE(isRed(198, 50));
+  EXPECT_EQ(f.scene.pickNode({1.9f, 0.9f}), node);
+}
+
 // The picture's top row is the sprite's top (y up in the world, row 0 at the
 // top of the image), and a flip mirrors it.
 TEST_F(PhScene2dRender, APictureIsTheRightWayUp) {

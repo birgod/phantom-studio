@@ -8,6 +8,7 @@
 #include "scene/PhComponent.hpp"
 
 #include <optional>
+#include <type_traits>
 
 class PhNode2d;
 class PhPrimitiveBatch;
@@ -24,6 +25,8 @@ struct PhDraw2dContext {
   PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1;
   // The editor's view rather than a camera's picture.
   bool editor = false;
+  // The node of the one that draws -> world.
+  PhMatrix4f world = PhMatrix4f::Identity();
 };
 
 // What the editor draws over a view, in world units: lines and outlines a
@@ -62,6 +65,18 @@ public:
   ~PhComponent2d() override;
 
   PhNode2d *node() const;
+
+  template <typename T> static void noteKind(PhTypeInfo &type) {
+    PhComponent::noteKind<T>(type);
+    if constexpr (requires { &T::draw2d; })
+      if constexpr (std::is_same_v<decltype(&T::draw2d),
+                                   decltype(&PhComponent2d::draw2d)>)
+        noteLeftAsIs(type, Pass::Draw);
+    if constexpr (requires { &T::drawGizmo; })
+      if constexpr (std::is_same_v<decltype(&T::drawGizmo),
+                                   decltype(&PhComponent2d::drawGizmo)>)
+        noteLeftAsIs(type, Pass::Gizmo);
+  }
 
   // Drawables override this.
   virtual void draw2d(const PhDraw2dContext & /*context*/) {}

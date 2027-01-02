@@ -502,6 +502,103 @@ TEST_F(Box2DScene, EditsWhilePlayingAreTheWorlds) {
   scene.stop();
 }
 
+// What lies still is not looked at in every step: moved with the node it is
+// under, or by its own, it is where it was put.
+TEST_F(Box2DScene, WhatLiesStillCanBeMoved) {
+  floorNode();
+  auto *group = scene.createNode("Group");
+  auto *crate = crateNode("Crate", {0.0f, 0.5f});
+  crate->moveTo(*group);
+  auto *wall = scene.createNode("Wall");
+  wall->setPosition({-10.0f, 2.0f});
+  wall->addComponent(std::make_shared<PhColliderComponent2d>());
+  scene.load();
+  scene.start();
+  run(2.0f);
+  auto *body = crate->getComponent<PhRigidBodyComponent2d>();
+  ASSERT_FALSE(body->isAwake());
+
+  group->setPosition({5.0f, 3.0f});
+  run(0.1f);
+  EXPECT_TRUE(body->isAwake());
+  EXPECT_NEAR(crate->worldPosition().x(), 5.0f, 0.01f);
+  EXPECT_GT(crate->worldPosition().y(), 3.0f);
+  run(3.0f);
+  EXPECT_NEAR(crate->worldPosition().y(), 0.5f, 0.02f);
+  ASSERT_FALSE(body->isAwake());
+  crate->setPosition({0.0f, 0.0f});
+  run(0.1f);
+  EXPECT_GT(crate->worldPosition().y(), 2.5f);
+
+  wall->setPosition({-10.0f, 6.0f});
+  run(0.1f);
+  const auto hit = scene.raycast({-10.0f, 10.0f}, {0.0f, -1.0f}, 9.0f);
+  ASSERT_TRUE(hit.hit);
+  EXPECT_NEAR(hit.point.y(), 6.5f, 1e-3f);
+
+  // Another body on the same node is pushed as the one before was.
+  crate->removeComponent(body);
+  crate->addComponent(std::make_shared<PhRigidBodyComponent2d>());
+  run(0.1f);
+  const float x = crate->worldPosition().x();
+  crate->getComponent<PhRigidBodyComponent2d>()->applyImpulse({5.0f, 0.0f});
+  run(0.2f);
+  EXPECT_GT(crate->worldPosition().x(), x + 0.5f);
+  scene.stop();
+}
+
+// A body below another is not taken along: where it is, the physics says.
+TEST_F(Box2DScene, ABodyBelowAnotherStaysWhereItLies) {
+  floorNode();
+  auto *carrier = crateNode("Carrier", {0.0f, 5.0f});
+  auto *rigid = carrier->getComponent<PhRigidBodyComponent2d>();
+  rigid->setGravityScale(0.0f);
+  auto *crate = crateNode("Crate", {0.0f, 0.5f});
+  crate->moveTo(*carrier);
+  crate->setPosition({0.0f, -4.5f});
+  scene.load();
+  scene.start();
+  run(2.0f);
+  ASSERT_FALSE(crate->getComponent<PhRigidBodyComponent2d>()->isAwake());
+  rigid->setLinearVelocity({1.0f, 0.0f});
+  run(1.0f);
+  EXPECT_NEAR(carrier->worldPosition().x(), 1.0f, 0.05f);
+  EXPECT_NEAR(crate->worldPosition().x(), 0.0f, 0.01f);
+  EXPECT_NEAR(crate->worldPosition().y(), 0.5f, 0.01f);
+  scene.stop();
+}
+
+// What only shows a body may move on it without the world being made anew,
+// where all that touches would begin to once more.
+TEST_F(Box2DScene, WhatIsNoPartOfABodyLeavesTheWorldAlone) {
+  floorNode();
+  auto *crate = crateNode("Crate", {0.0f, 0.5f});
+  auto listener = std::make_shared<Listener>();
+  auto *heard = listener.get();
+  crate->addComponent(std::move(listener));
+  auto *wheel = crate->createChild("Wheel");
+  scene.load();
+  scene.start();
+  run(0.5f);
+  ASSERT_EQ(heard->begins, 1);
+  for (int i = 0; i < 20; ++i) {
+    wheel->setRotation(static_cast<float>(i) * 7.0f);
+    run(kStep);
+  }
+  EXPECT_EQ(heard->begins, 1);
+  // Until it has a shape.
+  wheel->addComponent(std::make_shared<PhColliderComponent2d>());
+  wheel->setPosition({3.0f, 0.0f});
+  run(kStep);
+  EXPECT_EQ(scene.raycast({3.0f, 5.0f}, {0.0f, -1.0f}, 10.0f).body,
+            crate->id());
+  wheel->setPosition({-3.0f, 0.0f});
+  run(kStep);
+  EXPECT_EQ(scene.raycast({-3.0f, 5.0f}, {0.0f, -1.0f}, 10.0f).body,
+            crate->id());
+  scene.stop();
+}
+
 // A pendulum made of components: a bob whose joint holds it to the world,
 // swinging with a pendulum's period.
 TEST_F(Box2DScene, AJointOfComponentsSwingsAsAPendulum) {

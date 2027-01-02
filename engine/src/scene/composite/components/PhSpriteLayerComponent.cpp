@@ -7,6 +7,8 @@
 #include "scene/PhComponentRules.hpp"
 #include "scene/PhSceneMeta.hpp"
 
+#include <typeinfo>
+
 struct PhSpriteLayerComponent::Impl {
   PhRef<PhTextureResource> texture;
   bool flipH = false;
@@ -125,6 +127,11 @@ PhRectf PhSpriteLayerComponent::uncropped() const {
 bool PhSpriteLayerComponent::isTrimmed() const {
   const PhVector2i pixels = pictureSize();
   return shown().source(pixels) != shown().whole(pixels);
+}
+
+bool PhSpriteLayerComponent::isAtRest(Pass pass) const {
+  return pass == Pass::Update && playsNothing() &&
+         typeid(*this) == typeid(PhSpriteLayerComponent);
 }
 
 void PhSpriteLayerComponent::onUpdateContent() {

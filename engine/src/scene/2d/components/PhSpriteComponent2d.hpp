@@ -63,4 +63,7 @@ public:
   std::optional<PhRectf> localBounds() const override;
   bool hasLiveContent() const override;
   void onUpdateContent() override;
+  // The scene keeps its picture current, once for all that show it
+  // (PhDrawList2d::pictured).
+  bool isAtRest(Pass pass) const override;
 };

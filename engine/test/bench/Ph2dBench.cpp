@@ -16,6 +16,8 @@
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/PhScene2d.hpp"
 #include "scene/2d/PhScene2dRenderer.hpp"
+#include "scene/2d/components/PhColliderComponent2d.hpp"
+#include "scene/2d/components/PhRigidBodyComponent2d.hpp"
 #include "scene/2d/components/PhSpriteComponent2d.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
@@ -38,6 +40,7 @@
 #include <format>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -436,6 +439,117 @@ void bench2d(PhGpuDevice &device, int count, bool plays = false) {
   }
 }
 
+// A wide world of things in groups of a hundred, of which a view shows all or
+// a hundredth.
+void benchWorld(PhGpuDevice &device, int count) {
+  const std::string name = std::format("2D world of {}", count);
+  if (!wanted(name))
+    return;
+  constexpr int kGroup = 100;
+  PhScene2d scene;
+  const auto image = picture(256);
+  const int across = static_cast<int>(std::ceil(std::sqrt(count)));
+  const auto side = static_cast<float>(across);
+  std::vector<PhNode2d *> groups, nodes;
+  for (int i = 0; i < count; ++i) {
+    if (i % kGroup == 0)
+      groups.push_back(scene.createNode("Group"));
+    nodes.push_back(groups.back()->createChild("Thing"));
+    nodes.back()->setPosition(
+        {float(i % across) - side * 0.5f, float(i / across) - side * 0.5f});
+    auto sprite = std::make_shared<PhSpriteComponent2d>();
+    sprite->setTexture(PhRef<PhTextureResource>(image));
+    sprite->setPixelsPerUnit(320.0f);
+    nodes.back()->addComponent(std::move(sprite));
+  }
+  scene.load(); // or their content is not kept up
+  const View &view = kViews[0];
+  const auto shared = sharedOf(device, view);
+  PhScene2dRenderer renderer;
+  renderer.setSize(view.width, view.height, view.ratio);
+  renderer.setSharedTarget(shared.get());
+  const auto look = [&](float part, int frame) {
+    scene.setViewCenter({0.01f * float(frame), 0.0f});
+    scene.setViewScale(float(view.height) / (side * part));
+  };
+  const auto draw = [&](std::span<PhNode2d *const> selected) {
+    scene.beginRenderEpoch();
+    scene.updateContent();
+    if (!renderer.renderEditor(scene, selected))
+      std::printf("not drawn\n");
+  };
+  const std::span<PhNode2d *const> one(nodes.data(), 1);
+  const auto half = std::span<PhNode2d *const>(nodes).first(nodes.size() / 2);
+  bench(device, name + ", all of it", [&](int frame) {
+    look(1.0f, frame);
+    draw(one);
+  });
+  bench(device, name + ", a hundredth", [&](int frame) {
+    look(0.1f, frame);
+    draw(one);
+  });
+  bench(device, name + ", a hundredth, one moves", [&](int frame) {
+    nodes[0]->setPosition({0.01f * float(frame), 0.0f});
+    draw(one);
+  });
+  bench(device, name + ", a hundredth, all move", [&](int frame) {
+    for (PhNode2d *group : groups)
+      group->setPosition({0.01f * float(frame), 0.0f});
+    draw(one);
+  });
+  bench(device, name + ", a hundredth, half selected",
+        [&](int) { draw(half); });
+  scene.start();
+  bench(device, name + ", a hundredth, plays", [&](int) {
+    scene.update(1.0 / 60.0);
+    draw(one);
+  });
+  scene.stop();
+  bench(device, name + ", picked at a point",
+        [&](int frame) { (void)scene.pickNode({0.01f * float(frame), 0.0f}); });
+  bench(device, name + ", picked in a rectangle",
+        [&](int) { (void)scene.pickNodesInRect({0.0f, 0.0f}, {2.0f, 2.0f}); });
+}
+
+// Boxes that fall on a floor while it plays, and tiles that stay where they
+// are, each on a node of its own or all below one body.
+void benchPhysics(PhGpuDevice &device, int boxes, int tiles, bool below) {
+  const std::string name = std::format("2D physics, {} boxes, {} tiles{}",
+                                       boxes, tiles, below ? " of a body" : "");
+  if (!wanted(name))
+    return;
+  PhScene2d scene;
+  const auto add = [](PhNode2d &parent, const PhVector2f &at,
+                      const PhVector2f &size) {
+    auto *node = parent.createChild("Box");
+    node->setPosition(at);
+    auto collider = std::make_shared<PhColliderComponent2d>();
+    collider->setSize(size);
+    node->addComponent(std::move(collider));
+    return node;
+  };
+  constexpr int kAcross = 100;
+  add(*scene.rootNode(), {0.0f, -1.0f}, {400.0f, 1.0f});
+  PhNode2d *level = scene.createNode("Level");
+  if (below) {
+    auto body = std::make_shared<PhRigidBodyComponent2d>();
+    body->setMotion(PhBody2dMotion::Static);
+    level->addComponent(std::move(body));
+  }
+  for (int i = 0; i < tiles; ++i)
+    add(*level, {float(i % kAcross), -3.0f - float(i / kAcross)}, {1.0f, 1.0f});
+  for (int i = 0; i < boxes; ++i)
+    add(*scene.rootNode(),
+        {float(i % kAcross) * 2.0f - float(kAcross), float(i / kAcross) * 1.5f},
+        {1.0f, 1.0f})
+        ->addComponent(std::make_shared<PhRigidBodyComponent2d>());
+  scene.load();
+  scene.start();
+  if (!scene.isPhysicsRunning())
+    std::printf("no physics of ");
+  bench(device, name, [&](int) { scene.update(1.0 / 60.0); });
+  scene.stop();
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -453,6 +567,13 @@ int main(int argc, char **argv) {
     for (const int count : {100, 500, 2000})
       bench2d(*device, count);
     bench2d(*device, 100, /*plays=*/true);
+    for (const int count : {1000, 10000, 50000})
+      benchWorld(*device, count);
+    for (const int count : {100, 1000, 5000})
+      benchPhysics(*device, count, 0, false);
+    for (const bool below : {false, true})
+      for (const int count : {1000, 5000})
+        benchPhysics(*device, 100, count, below);
   }
   engine.finalize();
   return 0;

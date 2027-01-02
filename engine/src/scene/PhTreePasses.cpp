@@ -118,6 +118,9 @@ void PhTreePasses::each(const PhScene &scene, const Visit &visit) const {
                   .all = known ? known->all
                                : _all.entries<PhNode, Answers<kPass>>(scene)};
   const auto &all = *running.all;
+  const auto isAtRest = [](const PhNode &object) {
+    return !object.script() && object.isAtRest(kPass);
+  };
   Runs runs(scene, kPass == PhNode::Pass::Update ? &PhNode::isStarted
                                                  : &PhNode::isLoaded);
   for (; next <= all.size(); ++next) {
@@ -125,7 +128,7 @@ void PhTreePasses::each(const PhScene &scene, const Visit &visit) const {
     PhNode *object = next                     ? all[next - 1].object.get()
                      : root->answersTo(kPass) ? root
                                               : nullptr;
-    if (!object || !runs(*object))
+    if (!object || !runs(*object) || isAtRest(*object))
       continue;
     running.turns.push_back({object, next + 1});
     if (!visit(*object))
@@ -146,7 +149,7 @@ void PhTreePasses::each(const PhScene &scene, const Visit &visit) const {
   for (const auto &entry : *now)
     if (entry.came > came)
       if (PhNode *object = entry.object.get();
-          object && runs(*object) && !visit(*object))
+          object && runs(*object) && !isAtRest(*object) && !visit(*object))
         return;
 }
 

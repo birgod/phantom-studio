@@ -28,6 +28,7 @@ public:
     if (_sheet.shared() == sheet.shared())
       return;
     _sheet = sheet.shared();
+    this->onStateChanged(); // see playsNothing
     this->notifyPropertyChanged("sheet");
   }
   const std::string &animation() const { return _animation; }
@@ -52,7 +53,11 @@ public:
   }
   float frameRate() const { return _shown.frameRate(); }
   void setFrameRate(float framesPerSecond) {
-    tell(_shown.setFrameRate(framesPerSecond), "frameRate");
+    const bool played = !playsNothing();
+    const bool changed = _shown.setFrameRate(framesPerSecond);
+    if (played == playsNothing())
+      this->onStateChanged();
+    tell(changed, "frameRate");
   }
   PhSpritePlayMode playMode() const { return _shown.playMode(); }
   void setPlayMode(PhSpritePlayMode mode) {
@@ -93,6 +98,10 @@ protected:
     _shown.setFrames(_sheet ? _sheet->frames() : nullptr, _animation);
     return _shown;
   }
+
+  // Nothing says how long a part is seen, so that none follows another: time
+  // may go by without it (PhNode::isAtRest).
+  bool playsNothing() const { return !_sheet && _shown.frameRate() <= 0.0f; }
 
 private:
   void tell(bool changed, const char *name) {

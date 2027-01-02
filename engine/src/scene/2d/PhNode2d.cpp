@@ -69,6 +69,14 @@ void PhNode2d::setScale(const PhVector2f &scale) {
 }
 
 PhMatrix4f PhNode2d::localMatrix() const {
+  if (_impl->rotation == 0.0f) {
+    PhMatrix4f upright = PhMatrix4f::Identity();
+    upright(0, 0) = _impl->scale.x();
+    upright(1, 1) = _impl->scale.y();
+    upright(0, 3) = _impl->position.x();
+    upright(1, 3) = _impl->position.y();
+    return upright;
+  }
   const Eigen::Affine3f local =
       Eigen::Translation3f(_impl->position.x(), _impl->position.y(), 0.0f) *
       Eigen::AngleAxisf(deg2rad(_impl->rotation), Eigen::Vector3f::UnitZ()) *

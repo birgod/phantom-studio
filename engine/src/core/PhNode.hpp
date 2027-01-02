@@ -87,8 +87,8 @@ public:
   // it is known to be nothing: the class has no override of it and no script
   // may have one. In a scene of thousands that is nearly all of them, and
   // PhTreePasses goes by the others alone.
-  // The last four are a PhComponent3d's, and no script has a say in what is
-  // drawn.
+  // The last four are a PhComponent3d's, and the last two a PhComponent2d's as
+  // well; no script has a say in what is drawn.
   enum class Pass : uint8_t {
     Update,
     Content,
@@ -99,6 +99,12 @@ public:
     Gizmo
   };
   bool answersTo(Pass pass) const;
+  // Whether this one has nothing to do in a pass all the same, as it is now: a
+  // sprite that plays nothing. ⚠️ It says so when that is another
+  // (onStateChanged), for it is not asked at every step; and as a class made
+  // from its own may do more, it answers for its very class. One with a script
+  // is never at rest. Only of those PhTreePasses makes.
+  virtual bool isAtRest(Pass /*pass*/) const { return false; }
   // Said of each class as it is registered (PhType), so that none has to say
   // it of itself.
   template <typename T> static void noteKind(PhTypeInfo &type) {

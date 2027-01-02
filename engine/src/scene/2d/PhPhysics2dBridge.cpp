@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "core/PhHash.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectChanges.hpp"
 #include "core/PhRef.hpp"
 #include "math/PhAABB.hpp"
 #include "math/PhQuaternion.hpp"
@@ -15,6 +16,7 @@
 #include "scene/2d/components/PhParticleForceComponent2d.hpp"
 #include "scene/2d/components/PhPhysicsComponent2d.hpp"
 #include "scene/2d/components/PhRigidBodyComponent2d.hpp"
+#include "scene/PhSerialPlaces.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -22,6 +24,7 @@
 #include <functional>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 
@@ -33,6 +36,7 @@ constexpr float kRadians = std::numbers::pi_v<float> / 180.0f;
 constexpr int kMaxStepsPerFrame = 5;
 // How far a node has to be from where the physics left it to be a teleport.
 constexpr float kMovedBy = 1e-4f;
+constexpr size_t kNoBody = SIZE_MAX;
 
 // The body's frame: where it is and which way it turns, not its scale.
 PhMatrix4f frameMatrix(PhVector2f position, float angle) {
@@ -83,6 +87,7 @@ struct PhPhysics2dBridge::Impl {
   std::string provider;
   bool running = false;
   bool tried = false;
+  bool isBuilt = false;
   uint64_t signature = 0;
   uint64_t worldKey = 0;
   double accumulator = 0.0;
@@ -95,8 +100,44 @@ struct PhPhysics2dBridge::Impl {
     PhVector2f written{0.0f, 0.0f};
     float writtenAngle = 0.0f;
     PhVector3f reach{0.0f, 0.0f, 0.0f};
+    std::string id;
+    // Those below it are the next ones, before this.
+    uint32_t endBelow = 0;
+    bool isBelow = false; // another one
+    // It may be elsewhere than where it was written.
+    bool isDue = true;
+    // What the physics said last, once it was written to the node, which then
+    // had this place in its own frame.
+    std::optional<PhPhysics2dBodyState> said;
+    PhVector2f place{0.0f, 0.0f};
+    float turn = 0.0f;
   };
-  std::unordered_map<std::string, Body> bodies;
+  std::vector<Body> bodies; // in tree order
+  std::unordered_map<std::string, uint32_t> bodyAt;
+
+  // What the world was built from, each as it was then. As long as the tree
+  // stays and none of these is another, so does the world: nothing else is
+  // looked at in a step.
+  struct Watched {
+    enum class Kind : uint8_t {
+      Component, // by its physicsVersion()
+      Body,      // by its scale; where it is, is the physics' to say
+      Below,     // part of the shapes of the body it is below, by its place
+      Above      // of bodies, which it takes along
+    };
+    Kind kind = Kind::Component;
+    const PhObject *object = nullptr;
+    uint64_t version = 0;
+    PhVector2f place{0.0f, 0.0f};
+    float turn = 0.0f;
+    PhVector2f scale{1.0f, 1.0f};
+    uint32_t body = 0, endBody = 0; // itself or those below
+  };
+  std::vector<Watched> watched;
+  PhSerialPlaces watchedAt;
+  uint64_t tree = 0, state = 0;
+  uint64_t changesUntil = 0;
+  std::vector<uint64_t> changed;
   PhPhysics2dSnapshot snapshot;
   PhRef<PhPhysicsWorldComponent2d> settings;
   std::vector<PhRef<PhNode2d>> reached; // by a Kill, over these steps
@@ -107,7 +148,8 @@ struct PhPhysics2dBridge::Impl {
 
   struct Gathered {
     PhPhysics2dSnapshot snapshot;
-    std::unordered_map<std::string, Body> bodies;
+    std::vector<Body> bodies; // as the snapshot's
+    std::vector<Watched> watched;
     PhPhysicsWorldComponent2d *settings = nullptr;
     uint64_t signature = 0;
     std::vector<std::pair<PhNode2d *, PhJointComponent2d *>> joints;
@@ -123,11 +165,31 @@ struct PhPhysics2dBridge::Impl {
     return {};
   }
 
-  void gather(PhNode2d *node, PhNode2d *bodyNode, Gathered &g) {
+  static void watch(Gathered &g, const PhPhysicsComponent2d &component) {
+    g.watched.push_back(
+        {.object = &component, .version = component.physicsVersion()});
+  }
+  static void watch(Gathered &g, Watched::Kind kind, const PhNode2d &node,
+                    size_t body) {
+    g.watched.push_back({.kind = kind,
+                         .object = &node,
+                         .place = node.position(),
+                         .turn = node.rotation(),
+                         .scale = node.scale(),
+                         .body = static_cast<uint32_t>(body),
+                         .endBody = static_cast<uint32_t>(g.bodies.size())});
+  }
+
+  // `above` is the body the node is below, or kNoBody. Returns whether it or
+  // what is below it is part of that body.
+  bool gather(PhNode2d *node, size_t above, Gathered &g) {
     if (!node->isShown())
-      return;
-    if (!g.settings)
+      return false;
+    if (!g.settings) {
       g.settings = node->getEnabledComponent<PhPhysicsWorldComponent2d>();
+      if (g.settings)
+        watch(g, *g.settings);
+    }
     if (g.settings)
       PhHash::combine(g.signature, g.settings->physicsVersion());
 
@@ -137,17 +199,17 @@ struct PhPhysics2dBridge::Impl {
         std::ranges::any_of(colliders, [](auto *c) { return c->isEnabled(); });
 
     // A collider with no body above it: its node is a body of the world's.
-    PhNode2d *owner = rigid ? node : bodyNode;
-    if (!owner && hasCollider)
-      owner = node;
-    PhPhysics2dBody *body = nullptr;
-    if (owner == node) {
-      g.snapshot.bodies.emplace_back();
-      body = &g.snapshot.bodies.back();
+    const size_t firstBody = g.bodies.size();
+    const bool isBody = rigid || (above == kNoBody && hasCollider);
+    const size_t owner = isBody ? firstBody : above;
+    if (isBody) {
+      PhPhysics2dBody *body = &g.snapshot.bodies.emplace_back();
       body->id = node->id();
       body->position = PhPhysicsComponent2d::worldPositionOf(*node);
       body->angle = PhPhysicsComponent2d::worldAngleOf(*node);
-      Body entry;
+      Body &entry = g.bodies.emplace_back();
+      entry.id = body->id;
+      entry.isBelow = above != kNoBody;
       entry.node = PhRef<PhNode2d>(node);
       entry.component = rigid;
       if (rigid) {
@@ -162,63 +224,83 @@ struct PhPhysics2dBridge::Impl {
         body->bullet = rigid->bullet();
         body->sleepEnabled = rigid->sleepEnabled();
         PhHash::combine(g.signature, rigid->physicsVersion());
+        watch(g, *rigid);
       } else {
         body->motion = PhBody2dMotion::Static;
       }
       entry.motion = body->motion;
       entry.written = body->position;
       entry.writtenAngle = body->angle;
-      g.bodies[body->id] = entry;
       g.bodyOf[node] = body->id;
       hashString(g.signature, body->id);
       PhHash::combine(g.signature, static_cast<uint64_t>(body->motion));
       // The body's own scale scales its shapes; where it is does not count.
       const float scale[] = {node->scale().x(), node->scale().y()};
       PhHash::combineFloats(g.signature, scale, 2);
-    } else if (owner) {
-      // Below its body: where it sits on the body is part of the shapes.
-      hashNode(g.signature, *node);
-      body = nullptr;
-      for (auto &b : g.snapshot.bodies)
-        if (b.id == owner->id())
-          body = &b;
     }
 
-    if (body && hasCollider) {
+    bool isPart = false;
+    if (owner != kNoBody && hasCollider) {
+      isPart = true;
+      PhPhysics2dBody &body = g.snapshot.bodies[owner];
       const PhMatrix4f toBody =
-          frameMatrix(body->position, body->angle).inverse() *
+          frameMatrix(body.position, body.angle).inverse() *
           node->worldMatrix();
       for (auto *collider : colliders) {
         if (!collider->isEnabled())
           continue;
-        body->shapes.push_back(collider->describe(toBody));
+        body.shapes.push_back(collider->describe(toBody));
         hashString(g.signature, collider->id());
         PhHash::combine(g.signature, collider->physicsVersion());
+        watch(g, *collider);
       }
     }
-
     for (auto *joint : node->getComponents<PhJointComponent2d>())
       if (joint->isEnabled()) {
         g.joints.emplace_back(node, joint);
         hashString(g.signature, joint->id());
         PhHash::combine(g.signature, joint->physicsVersion());
         hashString(g.signature, joint->connected().id());
+        watch(g, *joint);
+        isPart = true;
       }
 
-    for (auto *child : node->children())
-      gather(child, owner, g);
+    for (size_t i = 0; i < node->childCount(); ++i)
+      if (gather(node->getChild(i), owner, g))
+        isPart = true;
+    if (isBody) {
+      g.bodies[firstBody].endBelow = static_cast<uint32_t>(g.bodies.size());
+      watch(g, Watched::Kind::Body, *node, firstBody);
+      return false;
+    }
+    if (above != kNoBody && isPart) {
+      // Where it sits on the body is part of the shapes.
+      hashNode(g.signature, *node);
+      watch(g, Watched::Kind::Below, *node, firstBody);
+    } else if (firstBody < g.bodies.size()) {
+      watch(g, Watched::Kind::Above, *node, firstBody);
+    }
+    return isPart;
   }
 
   void resolveJoints(Gathered &g) {
+    if (g.joints.empty())
+      return;
+    std::unordered_map<std::string, const Body *> byId;
+    for (const Body &body : g.bodies)
+      byId.emplace(body.id, &body);
+    const auto at = [&](const std::string &id) -> const Body & {
+      return *byId.at(id);
+    };
     for (auto [node, joint] : g.joints) {
       const std::string a = bodyAbove(g, node);
-      if (a.empty() || !g.bodies.contains(a))
+      if (a.empty())
         continue;
       PhNode2d *connected = joint->connected().get();
       const std::string b = connected ? bodyAbove(g, connected) : std::string();
       if (a == b)
         continue;
-      const auto &bodyA = g.bodies.at(a);
+      const auto &bodyA = at(a);
       const PhVector2f posA =
           PhPhysicsComponent2d::worldPositionOf(*bodyA.node);
       const float angA = PhPhysicsComponent2d::worldAngleOf(*bodyA.node);
@@ -240,7 +322,7 @@ struct PhPhysics2dBridge::Impl {
       if (b.empty()) {
         desc.frameB = {other, axis};
       } else {
-        const auto &bodyB = g.bodies.at(b);
+        const auto &bodyB = at(b);
         desc.frameB = frameIn(
             PhPhysicsComponent2d::worldPositionOf(*bodyB.node),
             PhPhysicsComponent2d::worldAngleOf(*bodyB.node), other, axis);
@@ -269,10 +351,88 @@ struct PhPhysics2dBridge::Impl {
   Gathered gatherAll() {
     Gathered g;
     if (auto *root = scene.rootNode())
-      gather(root, nullptr, g);
+      gather(root, kNoBody, g);
     resolveJoints(g);
     PhHash::combine(g.signature, g.snapshot.bodies.size());
     return g;
+  }
+
+  // Whether the world may have to be another; and notes which bodies may be
+  // elsewhere. ⚠️ What is watched is asked nothing before it is known that
+  // nothing went.
+  bool isOther() {
+    changed.clear();
+    if (tree != scene.treeRevision() || state != scene.stateRevision() ||
+        !PhObjectChanges::since(changesUntil, changed))
+      return true;
+    for (const uint64_t serial : changed) {
+      const uint32_t found = watchedAt.find(serial);
+      if (found == PhSerialPlaces::kNone)
+        continue;
+      const Watched &was = watched[found];
+      if (was.kind == Watched::Kind::Component) {
+        if (static_cast<const PhPhysicsComponent2d *>(was.object)
+                ->physicsVersion() != was.version)
+          return true;
+        continue;
+      }
+      const auto &node = static_cast<const PhNode2d &>(*was.object);
+      if (was.kind == Watched::Kind::Above) {
+        for (uint32_t i = was.body; i < was.endBody; ++i)
+          bodies[i].isDue = true;
+        continue;
+      }
+      if (node.scale() != was.scale)
+        return true;
+      if (was.kind == Watched::Kind::Below) {
+        if (node.position() != was.place || node.rotation() != was.turn)
+          return true;
+        continue;
+      }
+      Body &body = bodies[was.body];
+      if (node.id() != body.id)
+        return true;
+      // As the physics put it itself, most of the time.
+      if (!body.said || node.position() != body.place ||
+          node.rotation() != body.turn)
+        body.isDue = true;
+      for (uint32_t i = was.body + 1; i < body.endBelow; ++i)
+        bodies[i].isDue = true;
+    }
+    return false;
+  }
+
+  // The world as the scene is now.
+  void follow() {
+    const uint64_t treeNow = scene.treeRevision();
+    const uint64_t stateNow = scene.stateRevision();
+    const uint64_t until = PhObjectChanges::now();
+    Gathered g = gatherAll();
+    watched = std::move(g.watched);
+    watchedAt.keep(0, watched.size());
+    for (const Watched &each : watched)
+      watchedAt.add(each.object->serial());
+    tree = treeNow;
+    state = stateNow;
+    changesUntil = until;
+    // Rebuilt from where everything is now when something in it was edited.
+    if (!isBuilt || g.signature != signature) {
+      build(g);
+      return;
+    }
+    settings = PhRef<PhPhysicsWorldComponent2d>(g.settings);
+    for (size_t i = 0; i < bodies.size(); ++i) {
+      Body &body = bodies[i];
+      body.node = g.bodies[i].node;
+      if (std::exchange(body.component, g.bodies[i].component) !=
+              g.bodies[i].component &&
+          body.component)
+        body.component->setLive(world != nullptr);
+      body.endBelow = g.bodies[i].endBelow;
+      body.isBelow = g.bodies[i].isBelow;
+      body.isDue = true;
+      body.said.reset();
+    }
   }
 
   // --- Describe -------------------------------------------------------------
@@ -283,17 +443,22 @@ struct PhPhysics2dBridge::Impl {
   }
 
   void build(Gathered &g) {
+    isBuilt = true;
     signature = g.signature;
     settings = PhRef<PhPhysicsWorldComponent2d>(g.settings);
     // Bodies gone from the world are told so; the rest keep what they were
     // pushed this frame -- an impulse with an edit is still an impulse.
-    for (auto &[id, body] : bodies)
-      if (body.component && !g.bodies.contains(id))
+    std::unordered_map<std::string, uint32_t> places;
+    for (const Body &body : g.bodies)
+      places.emplace(body.id, static_cast<uint32_t>(places.size()));
+    for (Body &body : bodies)
+      if (body.component && !places.contains(body.id))
         body.component->setLive(false);
     bodies = std::move(g.bodies);
+    bodyAt = std::move(places);
     snapshot = std::move(g.snapshot);
-    for (const PhPhysics2dBody &body : snapshot.bodies)
-      bodies.at(body.id).reach = reachOf(body);
+    for (size_t i = 0; i < bodies.size(); ++i)
+      bodies[i].reach = reachOf(snapshot.bodies[i]);
     if (snapshot.bodies.empty()) {
       world.reset();
       say(PhDiagnostic::info("No bodies or colliders."));
@@ -328,7 +493,7 @@ struct PhPhysics2dBridge::Impl {
     }
     timeStep = g.settings ? g.settings->timeStep() : 1.0f / 60.0f;
     world->rebuild(snapshot);
-    for (auto &[id, body] : bodies)
+    for (Body &body : bodies)
       if (body.component)
         body.component->setLive(true);
     say(PhDiagnostic::ok(std::format("Playing on {}: {} bodies, {} joints.",
@@ -372,19 +537,18 @@ struct PhPhysics2dBridge::Impl {
 
   // The scene's forces on the bodies, for the next step.
   void pullBodies(float h) {
-    if (std::ranges::none_of(bodies, [](const auto &entry) {
-          return entry.second.component && entry.second.component->forceMask();
+    if (std::ranges::none_of(bodies, [](const Body &body) {
+          return body.component && body.component->forceMask();
         }))
       return;
     std::map<uint32_t, PhForceSampler> samplers;
     std::vector<PhPhysics2dBodyState> states;
     world->writeBack(states);
     for (const PhPhysics2dBodyState &state : states) {
-      const auto it = bodies.find(state.id);
-      if (it == bodies.end() || !it->second.component ||
-          it->second.motion != PhBody2dMotion::Dynamic)
+      const Body *body = find(state.id);
+      if (!body || !body->component || body->motion != PhBody2dMotion::Dynamic)
         continue;
-      const uint32_t mask = it->second.component->forceMask();
+      const uint32_t mask = body->component->forceMask();
       if (!mask)
         continue;
       auto sampler = samplers.find(mask);
@@ -397,10 +561,10 @@ struct PhPhysics2dBridge::Impl {
       const PhForceSampler::Pull pull = sampler->second.on(
           {.middle = {at.x(), at.y(), 0.0f},
            .rotation = PhQuaternionf(PhVector3f::UnitZ(), state.angle),
-           .half = it->second.reach,
+           .half = body->reach,
            .velocity = {v.x(), v.y(), 0.0f}});
       if (pull.ends)
-        reached.push_back(it->second.node);
+        reached.push_back(body->node);
       world->pull(state.id,
                   {.push = pull.push,
                    .grip = pull.grip,
@@ -412,73 +576,111 @@ struct PhPhysics2dBridge::Impl {
 
   // --- Apply ----------------------------------------------------------------
 
-  void stepOnce(float h, bool first, float frameTime) {
-    for (auto &[id, body] : bodies) {
+  Body *find(const std::string &id) {
+    const auto it = bodyAt.find(id);
+    return it == bodyAt.end() ? nullptr : &bodies[it->second];
+  }
+
+  // What was done to the bodies since the frame before.
+  void tellBodies(float frameTime) {
+    for (Body &body : bodies) {
+      // What only stands there takes no time.
+      const bool isLed = body.motion == PhBody2dMotion::Kinematic;
+      if (!body.component && !body.isDue)
+        continue;
       PhNode2d *node = body.node.get();
       if (!node)
         continue;
-      const PhVector2f at = PhPhysicsComponent2d::worldPositionOf(*node);
-      const float angle = PhPhysicsComponent2d::worldAngleOf(*node);
-      if (body.motion == PhBody2dMotion::Kinematic) {
-        if (first)
-          world->moveKinematic(id, at, angle, frameTime);
-        continue;
+      if (isLed || std::exchange(body.isDue, false)) {
+        const PhVector2f at = PhPhysicsComponent2d::worldPositionOf(*node);
+        const float angle = PhPhysicsComponent2d::worldAngleOf(*node);
+        if (isLed) {
+          world->moveKinematic(body.id, at, angle, frameTime);
+          continue;
+        }
+        if (std::hypot(at.x() - body.written.x(), at.y() - body.written.y()) >
+                kMovedBy ||
+            std::fabs(wrapAngle(angle - body.writtenAngle)) > kMovedBy) {
+          PhPhysics2dPush teleport;
+          teleport.body = body.id;
+          teleport.kind = PhPhysics2dPush::Kind::Teleport;
+          teleport.value = at;
+          teleport.scalar = angle;
+          world->push(teleport);
+          body.written = at;
+          body.writtenAngle = angle;
+          body.said.reset();
+        }
       }
-      if (first &&
-          (std::hypot(at.x() - body.written.x(), at.y() - body.written.y()) >
-               kMovedBy ||
-           std::fabs(wrapAngle(angle - body.writtenAngle)) > kMovedBy)) {
-        PhPhysics2dPush teleport;
-        teleport.body = id;
-        teleport.kind = PhPhysics2dPush::Kind::Teleport;
-        teleport.value = at;
-        teleport.scalar = angle;
-        world->push(teleport);
-        body.written = at;
-        body.writtenAngle = angle;
-      }
-      if (first && body.component)
+      if (body.component)
         for (auto push : body.component->takePushes()) {
-          push.body = id;
+          push.body = body.id;
           world->push(push);
         }
     }
+  }
+
+  void stepOnce(float h, bool first, float frameTime) {
+    if (first)
+      tellBodies(frameTime);
     pullBodies(h);
     world->step(h);
+  }
+
+  static bool isSame(const PhPhysics2dBodyState &one,
+                     const PhPhysics2dBodyState &other) {
+    return one.position == other.position && one.angle == other.angle &&
+           one.linearVelocity == other.linearVelocity &&
+           one.angularVelocity == other.angularVelocity &&
+           one.awake == other.awake;
   }
 
   void writeBack() {
     std::vector<PhPhysics2dBodyState> states;
     world->writeBack(states);
+    size_t next = 0; // they come in the order of the bodies
+    const PhNode2d *above = nullptr;
+    PhMatrix4f aboveWorld, toAbove;
+    float aboveAngle = 0.0f;
     for (const auto &state : states) {
-      auto it = bodies.find(state.id);
-      if (it == bodies.end() || it->second.motion != PhBody2dMotion::Dynamic)
+      while (next < bodies.size() && bodies[next].id != state.id)
+        ++next;
+      Body *found = next < bodies.size() ? &bodies[next] : find(state.id);
+      if (!found || found->motion != PhBody2dMotion::Dynamic)
         continue;
-      Body &body = it->second;
+      Body &body = *found;
       PhNode2d *node = body.node.get();
       if (!node)
         continue;
-      PhNode2d *parent = node->parent();
-      if (parent) {
-        node->setPosition(parent->worldToLocal(state.position));
-        node->setRotation(
-            (state.angle - PhPhysicsComponent2d::worldAngleOf(*parent)) /
-            kRadians);
-      } else {
-        node->setPosition(state.position);
-        node->setRotation(state.angle / kRadians);
+      // One that lies still, and not on what may have moved.
+      if (body.said && isSame(*body.said, state) &&
+          node->position() == body.place && node->rotation() == body.turn &&
+          !body.isBelow)
+        continue;
+      // Many are side by side.
+      if (const PhNode2d *parent = node->parent(); parent != above) {
+        above = parent;
+        aboveWorld = parent ? parent->worldMatrix() : PhMatrix4f::Identity();
+        toAbove = aboveWorld.inverse();
+        aboveAngle =
+            parent ? std::atan2(aboveWorld(1, 0), aboveWorld(0, 0)) : 0.0f;
       }
+      node->setPosition(apply(toAbove, state.position));
+      node->setRotation((state.angle - aboveAngle) / kRadians);
       // Where it ended up after the round trip through the node.
-      body.written = PhPhysicsComponent2d::worldPositionOf(*node);
-      body.writtenAngle = PhPhysicsComponent2d::worldAngleOf(*node);
+      const PhMatrix4f world = aboveWorld * node->localMatrix();
+      body.written = {world(0, 3), world(1, 3)};
+      body.writtenAngle = std::atan2(world(1, 0), world(0, 0));
+      body.place = node->position();
+      body.turn = node->rotation();
+      body.said = state;
       if (body.component)
         body.component->receiveState(state);
     }
   }
-
   PhNode2d *nodeOf(const std::string &id) {
-    auto it = bodies.find(id);
-    return it == bodies.end() ? nullptr : it->second.node.get();
+    const Body *body = find(id);
+    return body ? body->node.get() : nullptr;
   }
 
   // Nodes are looked up again for each call: a script answering one may
@@ -491,9 +693,8 @@ struct PhPhysics2dBridge::Impl {
         return;
       const bool begin = contact.phase == PhContact2dPhase::Begin;
       if (!contact.sensor)
-        if (auto it = bodies.find(to);
-            it != bodies.end() && it->second.component)
-          it->second.component->addContacts(begin ? 1 : -1);
+        if (const Body *body = find(to); body && body->component)
+          body->component->addContacts(begin ? 1 : -1);
       std::vector<PhRef<PhComponent2d>> components;
       for (auto *c : node->allComponents())
         components.emplace_back(c);
@@ -521,19 +722,21 @@ void PhPhysics2dBridge::start() {
   stop();
   _impl->running = true;
   _impl->tried = false;
-  auto g = _impl->gatherAll();
-  _impl->build(g);
+  _impl->follow();
 }
 
 void PhPhysics2dBridge::stop() {
   if (!_impl->running && !_impl->world)
     return;
-  for (auto &[id, body] : _impl->bodies)
+  for (const Impl::Body &body : _impl->bodies)
     if (body.component)
       body.component->setLive(false);
   _impl->say(PhDiagnostic::info("Not playing."));
   _impl->world.reset();
   _impl->bodies.clear();
+  _impl->bodyAt.clear();
+  _impl->watched.clear();
+  _impl->isBuilt = false;
   _impl->reached.clear();
   _impl->snapshot = {};
   _impl->accumulator = 0.0;
@@ -545,10 +748,8 @@ void PhPhysics2dBridge::stop() {
 void PhPhysics2dBridge::update(double deltaTime) {
   if (!_impl->running)
     return;
-  auto g = _impl->gatherAll();
-  // Rebuilt from where everything is now when something in it was edited.
-  if (g.signature != _impl->signature)
-    _impl->build(g);
+  if (_impl->isOther())
+    _impl->follow();
   if (!_impl->world)
     return;
 

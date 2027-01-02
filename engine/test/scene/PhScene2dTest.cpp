@@ -3,6 +3,7 @@
 #include <command/node/PhMoveNodeCommand.hpp>
 #include <math/PhMath.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <resource/texture/PhTextureResource.hpp>
 #include <scene/2d/PhComponent2d.hpp>
 #include <scene/2d/PhNode2d.hpp>
 #include <scene/2d/PhScene2d.hpp>
@@ -19,7 +20,13 @@
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhLayerComponent.hpp>
 
+#include <algorithm>
+#include <functional>
 #include <memory>
+#include <random>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -31,6 +38,25 @@ PhVector2f transformPoint(const PhMatrix4f &m, float x, float y) {
   return {m(0, 0) * x + m(0, 1) * y + m(0, 3),
           m(1, 0) * x + m(1, 1) * y + m(1, 3)};
 }
+
+class CountedTexture : public PhTextureResource {
+public:
+  int updates = 0;
+  bool live = false;
+  void update() override { ++updates; }
+  bool isLive() const override { return live; }
+  void prepareGpuResources() override {}
+};
+
+// As one a plugin makes from the engine's.
+class BusySprite : public PhSpriteComponent2d {
+public:
+  int steps = 0;
+  void onUpdate(double deltaTime) override {
+    PhSpriteComponent2d::onUpdate(deltaTime);
+    ++steps;
+  }
+};
 
 } // namespace
 
@@ -195,6 +221,64 @@ TEST(PhScene2dTest, ASpritesSheetPlaysWhileTheSceneDoes) {
 
 // What a play session changes is put back when it stops -- in place, so the
 // objects the editor holds are the same ones afterwards.
+// One that plays nothing is not stepped, until it does.
+TEST(PhScene2dTest, ASpriteBeginsToPlayWhenItIsGivenWhat) {
+  PhScene2d scene;
+  auto sprite = std::make_shared<PhSpriteComponent2d>();
+  auto busy = std::make_shared<BusySprite>();
+  sprite->setColumns(4);
+  scene.createNode("Sprite")->addComponent(sprite);
+  scene.createNode("Busy")->addComponent(busy);
+  scene.load();
+  scene.start();
+  for (int i = 0; i < 3; ++i)
+    scene.update(0.1);
+  EXPECT_EQ(sprite->currentFrame(), 0);
+  EXPECT_EQ(busy->steps, 3);
+  sprite->setFrameRate(10.0f);
+  scene.update(0.1);
+  scene.update(0.1);
+  EXPECT_EQ(sprite->currentFrame(), 2);
+  sprite->setFrameRate(0.0f);
+  scene.update(0.1);
+  EXPECT_EQ(sprite->currentFrame(), 2);
+  sprite->setFrameRate(10.0f);
+  scene.update(0.1);
+  EXPECT_EQ(sprite->currentFrame(), 3);
+  scene.stop();
+}
+
+// However many show it, and none that is hidden.
+TEST(PhScene2dTest, EachPictureIsKeptCurrentOnce) {
+  PhScene2d scene;
+  const auto one = std::make_shared<CountedTexture>();
+  const auto other = std::make_shared<CountedTexture>();
+  std::vector<std::shared_ptr<PhSpriteComponent2d>> sprites;
+  for (int i = 0; i < 4; ++i) {
+    sprites.push_back(std::make_shared<PhSpriteComponent2d>());
+    sprites.back()->setTexture(PhRef<PhTextureResource>(i < 3 ? one : other));
+    scene.createNode("Sprite")->addComponent(sprites.back());
+  }
+  scene.load();
+  const auto updates = [&] {
+    one->updates = other->updates = 0;
+    scene.updateContent();
+    return std::pair(one->updates, other->updates);
+  };
+  EXPECT_EQ(updates(), std::pair(1, 1));
+  sprites[0]->setEnabled(false);
+  EXPECT_EQ(updates(), std::pair(1, 1)) << "two show it still";
+  sprites[1]->node()->setActive(false);
+  sprites[2]->setTexture(PhRef<PhTextureResource>(other));
+  EXPECT_EQ(updates(), std::pair(0, 1));
+  EXPECT_FALSE(scene.hasLiveContent());
+  one->live = true;
+  EXPECT_FALSE(scene.hasLiveContent()) << "nobody shows it";
+  sprites[0]->setEnabled(true);
+  EXPECT_EQ(updates(), std::pair(1, 1));
+  EXPECT_TRUE(scene.hasLiveContent());
+}
+
 TEST(PhScene2dTest, StoppingPutsBackWhatPlayChanged) {
   PhScene2d scene;
   PhNode2d *node = scene.createNode("Ball");
@@ -611,6 +695,117 @@ TEST(PhScene2dTest, AColliderIsWhereItsOutlineIs) {
   EXPECT_NEAR(shape.radius, 1.5f, 1e-5f);
   EXPECT_NEAR(shape.center.x(), 3.0f, 1e-5f);
   EXPECT_EQ(shape.id, round.id());
+}
+
+// Where things are is kept from one pick to the next: whatever is done to some
+// of them, what is picked is what looking at all of them finds.
+TEST(PhScene2dTest, WhatIsPickedIsWhereItIsByNow) {
+  PhScene2d scene;
+  std::mt19937 random(7);
+  const auto any = [&](float from, float to) {
+    return std::uniform_real_distribution<float>(from, to)(random);
+  };
+  std::vector<PhNode2d *> nodes;
+  const auto grow = [&](PhNode2d &parent) {
+    auto *node = parent.createChild("N" + std::to_string(nodes.size()));
+    node->setPosition({any(-3.0f, 3.0f), any(-3.0f, 3.0f)});
+    auto collider = std::make_shared<PhColliderComponent2d>();
+    collider->setSize({any(0.2f, 2.0f), any(0.2f, 2.0f)});
+    node->addComponent(std::move(collider));
+    nodes.push_back(node);
+  };
+  for (int i = 0; i < 40; ++i)
+    grow(i < 10 ? *scene.rootNode() : *nodes[random() % nodes.size()]);
+
+  // As long as nothing is kept.
+  const auto shown = [&] {
+    std::vector<PhNode2d *> all;
+    const std::function<void(PhNode2d *)> walk = [&](PhNode2d *node) {
+      if (!node->isShown())
+        return;
+      all.push_back(node);
+      for (auto *child : node->children())
+        walk(child);
+    };
+    walk(scene.rootNode());
+    return all;
+  };
+  const auto frontmost = [&](const PhVector2f &at) -> PhNode2d * {
+    const auto all = shown();
+    for (auto it = all.rbegin(); it != all.rend(); ++it)
+      for (auto *component : (*it)->allComponents())
+        if (const auto bounds = component->isEnabled()
+                                    ? component->localBounds()
+                                    : std::nullopt;
+            bounds && bounds->contains((*it)->worldToLocal(at)))
+          return *it;
+    return nullptr;
+  };
+
+  int hits = 0;
+  for (int round = 0; round < 400; ++round) {
+    PhNode2d *node = nodes[random() % nodes.size()];
+    auto *collider = node->getComponent<PhColliderComponent2d>();
+    switch (random() % 9) {
+    case 0:
+    case 1:
+      node->setPosition({any(-3.0f, 3.0f), any(-3.0f, 3.0f)});
+      break;
+    case 2:
+      node->setRotation(any(-180.0f, 180.0f));
+      break;
+    case 3:
+      node->setScale({any(0.5f, 1.5f), any(0.5f, 1.5f)});
+      break;
+    case 4:
+      collider->setSize({any(0.2f, 2.0f), any(0.2f, 2.0f)});
+      break;
+    case 5:
+      node->setActive(!node->isActive());
+      break;
+    case 6:
+      collider->setEnabled(!collider->isEnabled());
+      break;
+    case 7: {
+      PhNode2d *to = nodes[random() % nodes.size()];
+      bool isBelow = false;
+      for (PhNode2d *each = to; each; each = each->parent())
+        isBelow = isBelow || each == node;
+      if (!isBelow)
+        node->moveTo(*to);
+      break;
+    }
+    case 8:
+      grow(*node);
+      break;
+    }
+    for (int i = 0; i < 5; ++i) {
+      const PhVector2f at(any(-6.0f, 6.0f), any(-6.0f, 6.0f));
+      PhNode2d *wanted = frontmost(at);
+      ASSERT_EQ(scene.pickNode(at), wanted) << "round " << round;
+      hits += wanted != nullptr;
+    }
+    const PhVector2f from(any(-6.0f, 6.0f), any(-6.0f, 6.0f));
+    PhRectf area(from, PhVector2f(0.0f, 0.0f));
+    area.expand(from + PhVector2f(2.0f, 2.0f));
+    std::vector<PhNode2d *> touched;
+    for (PhNode2d *each : shown())
+      if (const auto bounds = PhScene2d::worldBounds(*each);
+          bounds && bounds->intersects(area))
+        touched.push_back(each);
+    ASSERT_EQ(scene.pickNodesInRect(area.min(), area.max()), touched)
+        << "round " << round;
+  }
+  EXPECT_GT(hits, 100);
+
+  // One that is taken out is picked no more.
+  PhNode2d *last = scene.createNode("Last");
+  last->setPosition({50.0f, 0.0f});
+  last->addComponent(std::make_shared<PhColliderComponent2d>());
+  EXPECT_EQ(scene.pickNode({50.0f, 0.0f}), last);
+  scene.removeNodeSafe(last);
+  scene.flushPendingDeletions();
+  EXPECT_EQ(scene.pickNode({50.0f, 0.0f}), nullptr);
 }
 
 // A value given as its fields -- a script's dict, a JSON object -- is the

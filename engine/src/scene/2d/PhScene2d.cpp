@@ -14,6 +14,7 @@
 #include "render/PhTexturePool.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
 #include "scene/2d/PhComponent2d.hpp"
+#include "scene/2d/PhDrawList2d.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/PhPhysics2dBridge.hpp"
 #include "scene/2d/PhScene2dArchive.hpp"
@@ -30,22 +31,13 @@
 #include <functional>
 #include <iterator>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace {
 const PhColor kSelectionColor(1.0f, 0.6f, 0.1f, 1.0f);
 constexpr float kOutlineWidth = 1.5f;
 
-// What is drawn, with its place in the tree: the drawing order is sorting
-// order first and the tree's second.
-struct Drawable {
-  PhComponent2d *component;
-  int order;
-  size_t index;
-};
-
 // Every enabled component of every active node under `node`, in tree order.
-// A node not active in hierarchy is not drawn, picked or updated, nor is
-// anything under it.
 void collect(PhNode2d *node, std::vector<PhComponent2d *> &out) {
   if (!node || !node->isShown())
     return;
@@ -56,29 +48,6 @@ void collect(PhNode2d *node, std::vector<PhComponent2d *> &out) {
     collect(child, out);
 }
 
-std::vector<Drawable> drawablesUnder(PhNode2d *root) {
-  std::vector<PhComponent2d *> components;
-  collect(root, components);
-  std::vector<Drawable> drawables;
-  drawables.reserve(components.size());
-  for (size_t i = 0; i < components.size(); ++i)
-    drawables.push_back({components[i], components[i]->sortingOrder(), i});
-  std::ranges::stable_sort(drawables, {}, &Drawable::order);
-  return drawables;
-}
-
-PhRectf worldRect(const PhMatrix4f &world, const PhRectf &local) {
-  auto at = [&](float x, float y) -> PhVector2f {
-    return {world(0, 0) * x + world(0, 1) * y + world(0, 3),
-            world(1, 0) * x + world(1, 1) * y + world(1, 3)};
-  };
-  const PhVector2f lo = local.min(), hi = local.max();
-  PhRectf bounds(at(lo.x(), lo.y()), PhVector2f(0.0f, 0.0f));
-  bounds.expand(at(hi.x(), lo.y()));
-  bounds.expand(at(hi.x(), hi.y()));
-  bounds.expand(at(lo.x(), hi.y()));
-  return bounds;
-}
 } // namespace
 
 struct PhScene2d::Impl {
@@ -117,6 +86,7 @@ struct PhScene2d::Impl {
   std::vector<Multisampled> multisampled;
   // What is being drawn; kept for its buffer.
   PhSpriteBatch2d sprites;
+  PhDrawList2d list;
 
   PhGpuTexture *multisampledFor(int width, int height,
                                 PhGpuTextureFormat format,
@@ -225,11 +195,13 @@ void PhScene2d::draw(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,
                      PhGpuSampleCount sampleCount, bool editor) const {
   PhSpriteBatch2d &sprites = _impl->sprites;
   sprites.clear();
-  const PhDraw2dContext context{sprites, viewProjection, colorFormat,
-                                sampleCount, editor};
-  for (const Drawable &drawable : drawablesUnder(_impl->root.get())) {
-    PhStepProfile::Work work(*drawable.component, PhStepWork::Drawing);
-    drawable.component->draw2d(context);
+  PhDraw2dContext context{sprites, viewProjection, colorFormat, sampleCount,
+                          editor};
+  for (const auto &[component, world] :
+       _impl->list.drawn(*this, &viewProjection)) {
+    PhStepProfile::Work work(*component, PhStepWork::Drawing);
+    context.world = world;
+    component->draw2d(context);
   }
   if (sprites.upload())
     sprites.draw(cb, 0, sprites.size(), colorFormat, sampleCount);
@@ -239,14 +211,15 @@ void PhScene2d::drawGizmos(PhPrimitiveBatch &batch,
                            const PhMatrix4f &viewProjection,
                            float worldPerPixel,
                            std::span<PhNode2d *const> selected) const {
-  std::vector<PhComponent2d *> components;
-  collect(_impl->root.get(), components);
+  const std::vector<PhComponent2d *> components =
+      _impl->list.gizmos(*this, viewProjection);
+  const std::unordered_set<const PhNode2d *> chosen(selected.begin(),
+                                                    selected.end());
   auto draw = [&](bool editorTools) {
     for (auto *component : components) {
       if (component->hasFlag(PhComponentFlag::EditorOnly) != editorTools)
         continue;
-      const bool isSelected =
-          std::ranges::find(selected, component->node()) != selected.end();
+      const bool isSelected = chosen.contains(component->node());
       component->drawGizmo({batch, viewProjection, worldPerPixel, isSelected});
     }
   };
@@ -373,7 +346,7 @@ std::optional<PhRectf> PhScene2d::worldBounds(const PhNode2d &node) {
     if (!component || !component->isEnabled())
       continue;
     if (auto local = component->localBounds()) {
-      const PhRectf rect = worldRect(world, *local);
+      const PhRectf rect = phWorldRect(world, *local);
       if (!bounds)
         bounds = rect;
       else {
@@ -387,17 +360,7 @@ std::optional<PhRectf> PhScene2d::worldBounds(const PhNode2d &node) {
 
 PhNode2d *PhScene2d::pickNode(const PhVector2f &world,
                               uint32_t excludeFlags) const {
-  const auto drawables = drawablesUnder(_impl->root.get());
-  // Front-most first: the reverse of the drawing order.
-  for (auto it = drawables.rbegin(); it != drawables.rend(); ++it) {
-    PhNode2d *node = it->component->node();
-    if (!node || (node->flags() & excludeFlags))
-      continue;
-    const auto local = it->component->localBounds();
-    if (local && local->contains(node->worldToLocal(world)))
-      return node;
-  }
-  return nullptr;
+  return _impl->list.at(*this, world, excludeFlags);
 }
 
 std::vector<PhNode2d *>
@@ -405,19 +368,7 @@ PhScene2d::pickNodesInRect(const PhVector2f &corner0, const PhVector2f &corner1,
                            uint32_t excludeFlags) const {
   PhRectf area(corner0, PhVector2f(0.0f, 0.0f));
   area.expand(corner1);
-  std::vector<PhNode2d *> picked;
-  std::function<void(PhNode2d *)> walk = [&](PhNode2d *node) {
-    if (!node->isShown())
-      return;
-    if (!(node->flags() & excludeFlags))
-      if (auto bounds = worldBounds(*node); bounds && bounds->intersects(area))
-        picked.push_back(node);
-    for (auto *child : node->children())
-      walk(child);
-  };
-  for (auto *child : _impl->root->children())
-    walk(child);
-  return picked;
+  return _impl->list.in(*this, area, excludeFlags);
 }
 
 // --- Pictures leaving the scene --------------------------------------------
@@ -504,10 +455,10 @@ void PhScene2d::renderOffscreenCameras(PhGpuCommandBuffer &commandBuffer) {
 
 std::vector<std::string> PhScene2d::coverNames() const {
   std::vector<std::string> names;
-  for (const Drawable &drawable : drawablesUnder(_impl->root.get()))
-    if (const std::string &name = drawable.component->node()->name();
-        drawable.component->localBounds() &&
-        std::ranges::find(names, name) == names.end())
+  std::unordered_set<std::string> known;
+  for (const PhDrawList2d::Shown &shown : _impl->list.drawn(*this))
+    if (const std::string &name = shown.component->node()->name();
+        shown.component->localBounds() && known.insert(name).second)
       names.push_back(name);
   return names;
 }
@@ -542,18 +493,19 @@ bool PhScene2d::renderCovers(PhGpuCommandBuffer &cb,
   };
 
   // Neighbours in one paint are drawn at once, and painted over then.
-  const std::vector<Drawable> drawables = drawablesUnder(_impl->root.get());
-  const auto paintOf = [&](const Drawable &drawable) {
+  const std::vector<PhDrawList2d::Shown> drawables = _impl->list.drawn(*this);
+  const auto paintOf = [&](const PhDrawList2d::Shown &drawable) {
     const auto found = paints.find(drawable.component->node()->name());
     return found == paints.end() ? Paint::Black : found->second;
   };
   PhSpriteBatch2d &sprites = _impl->sprites;
   sprites.clear();
-  const PhDraw2dContext context{sprites, viewProjection,
-                                PhGpuTextureFormat::RGBA8, samples, false};
+  PhDraw2dContext context{sprites, viewProjection, PhGpuTextureFormat::RGBA8,
+                          samples, false};
   std::vector<size_t> ends; // of what each draws
   ends.reserve(drawables.size());
-  for (const Drawable &drawable : drawables) {
+  for (const PhDrawList2d::Shown &drawable : drawables) {
+    context.world = drawable.world;
     drawable.component->draw2d(context);
     ends.push_back(sprites.size());
   }
@@ -623,10 +575,27 @@ PhScene2d::feedCameras(const PhSceneObjectDirectory &directory) const {
 
 // --- Scene ------------------------------------------------------------------
 
-void PhScene2d::updateContent() { treePasses().updateContent(*this); }
+void PhScene2d::updateContent() {
+  // The pictures first: a detector on one goes by what it shows now.
+  const uint64_t tree = treeRevision();
+  for (PhComponent2d *component : _impl->list.pictured(*this)) {
+    // ⚠️ One of them may be gone.
+    if (treeRevision() != tree)
+      break;
+    if (!component->isLoaded())
+      continue;
+    PhStepProfile::Work work(*component, PhStepWork::Content);
+    component->onUpdateContent();
+  }
+  treePasses().updateContent(*this);
+}
 
 bool PhScene2d::hasLiveContent() const {
-  return treePasses().hasLiveContent(*this);
+  return treePasses().hasLiveContent(*this) ||
+         std::ranges::any_of(
+             _impl->list.pictured(*this), [](const PhComponent2d *component) {
+               return component->isLoaded() && component->hasLiveContent();
+             });
 }
 
 bool PhScene2d::saveToFile(const std::string &path) const {

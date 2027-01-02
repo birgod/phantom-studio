@@ -67,6 +67,7 @@ public:
   PhRectf wholeRect() const override;
 
   void onUpdateContent() override;
+  bool isAtRest(Pass pass) const override;
 
 private:
   PhVector2i pictureSize() const; // (0, 0) while there is none

@@ -10,6 +10,7 @@
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
+#include <typeinfo>
 
 #include <Eigen/Geometry>
 
@@ -180,22 +181,28 @@ void PhSpriteComponent2d::draw2d(const PhDraw2dContext &context) {
     return;
   const PhVector2i pixels = pictureSize();
   const PhRectf source = shown().source(pixels);
-  if (!localBounds() || source.isEmpty())
+  const auto whole = localBounds();
+  if (!whole || source.isEmpty())
     return;
   // What was trimmed off it is not drawn, and is no part of the sheet.
-  const PhRectf bounds = PhRectf::fromMinMax(
-      pixelToLocal({source.min().x() * static_cast<float>(pixels.x()),
-                    source.min().y() * static_cast<float>(pixels.y())}),
-      pixelToLocal({source.max().x() * static_cast<float>(pixels.x()),
-                    source.max().y() * static_cast<float>(pixels.y())}));
+  const PhRectf bounds =
+      source == shown().whole(pixels)
+          ? *whole
+          : PhRectf::fromMinMax(
+                pixelToLocal(
+                    {source.min().x() * static_cast<float>(pixels.x()),
+                     source.min().y() * static_cast<float>(pixels.y())}),
+                pixelToLocal(
+                    {source.max().x() * static_cast<float>(pixels.x()),
+                     source.max().y() * static_cast<float>(pixels.y())}));
 
   PhSpriteBatch2d::Sprite sprite;
   // The unit square stretched over the picture's rectangle in the node.
   const Eigen::Affine3f place =
       Eigen::Translation3f(bounds.x(), bounds.y(), 0.0f) *
       Eigen::Scaling(bounds.width(), bounds.height(), 1.0f);
-  sprite.mvp = context.viewProjection * owner->worldMatrix() *
-               PhMatrix4f(place.matrix());
+  sprite.mvp =
+      context.viewProjection * context.world * PhMatrix4f(place.matrix());
   sprite.texture = texture->gpuTexture();
   sprite.sampler = texture->gpuSampler();
   sprite.flipHorizontal = _impl->flipX;
@@ -213,6 +220,14 @@ bool PhSpriteComponent2d::hasLiveContent() const {
 void PhSpriteComponent2d::onUpdateContent() {
   if (PhTextureResource *texture = _impl->texture.get())
     texture->update();
+}
+
+bool PhSpriteComponent2d::isAtRest(Pass pass) const {
+  if (typeid(*this) != typeid(PhSpriteComponent2d))
+    return false;
+  return pass == Pass::Update
+             ? playsNothing()
+             : pass == Pass::Content || pass == Pass::LiveContent;
 }
 
 PH_REGISTRATION {
