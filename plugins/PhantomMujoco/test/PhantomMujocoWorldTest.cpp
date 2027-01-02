@@ -1551,29 +1551,30 @@ TEST(PhantomMujocoWorldTest, GrowingCompilesNothingOfTheRest) {
 
 // MuJoCo takes another integrator where there is air, which once compared
 // every degree of freedom with every other.
-TEST(PhantomMujocoWorldTest, ManyBodiesInAirCostLittleMoreThanInNone) {
+TEST(PhantomMujocoWorldTest, AStepInAirGrowsWithTheBodiesNotTheirSquare) {
   PhMujocoProvider provider;
-  const auto stepTime = [&](float density) {
+  const auto stepTime = [&](int bodies) {
     auto snapshot = makeFallingBoxSnapshot();
-    snapshot.world.fluidDensity = density;
-    for (int i = 0; i < 800; ++i)
+    snapshot.world.fluidDensity = 1.2f;
+    for (int i = 0; i < bodies; ++i)
       addBox(snapshot, "box" + std::to_string(i),
              {2.0f * static_cast<float>(i % 30), 50.0f,
               2.0f * static_cast<float>(1 + i / 30)},
              {0.5f, 0.5f, 0.5f});
     auto world = provider.createWorld(snapshot.world);
     world->rebuild(snapshot);
-    std::vector<double> times;
+    // The fastest: what else the machine does only makes a step longer.
+    double fastest = std::numeric_limits<double>::infinity();
     for (int i = 0; i < 9; ++i) {
       const auto start = std::chrono::steady_clock::now();
       world->step(1.0 / 60.0);
-      times.push_back(std::chrono::duration<double, std::milli>(
-                          std::chrono::steady_clock::now() - start)
-                          .count());
+      fastest = std::min(fastest, std::chrono::duration<double, std::milli>(
+                                      std::chrono::steady_clock::now() - start)
+                                      .count());
     }
-    std::ranges::sort(times);
-    return times[times.size() / 2];
+    return fastest;
   };
-  const double none = stepTime(0.0f), air = stepTime(1.2f);
-  EXPECT_LT(air, none * 5.0) << none << " ms without";
+  // Sixteen times the bodies: about as many times the work, and not 256.
+  const double few = stepTime(100), many = stepTime(1600);
+  EXPECT_LT(many, few * 50.0) << few << " ms for the few";
 }
