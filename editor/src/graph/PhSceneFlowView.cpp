@@ -215,6 +215,17 @@ void PhSceneFlowView::refresh() {
             {"held", info->isHeld},
             {"seconds", static_cast<int>(std::floor(info->seconds))},
             {"problem", text(info->problem)}};
+    QVariantMap tallies;
+    for (const PhSceneFlowTally &each : all->tallies(_flowId))
+      if (each.visits > 0) {
+        const auto seconds = static_cast<qint64>(each.seconds);
+        tallies[text(each.stateId)] =
+            QStringLiteral("%1× %2:%3")
+                .arg(each.visits)
+                .arg(seconds / 60)
+                .arg(seconds % 60, 2, 10, QLatin1Char('0'));
+      }
+    _now["tallies"] = tallies;
     _outputs = PhSceneFlowModel::outputRows();
   }
   if (_setId.isEmpty())

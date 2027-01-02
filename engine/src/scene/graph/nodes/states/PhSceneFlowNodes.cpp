@@ -104,6 +104,20 @@ PhSceneFlowStartNode::PhSceneFlowStartNode() : PhSceneFlowNode("Flow Start") {
   addExecOutput("failed");
 }
 
+void PhSceneFlowStartNode::setResume(PhSceneResume resume) {
+  if (_resume == resume)
+    return;
+  _resume = resume;
+  notifyPropertyChanged("resume");
+}
+
+void PhSceneFlowStartNode::setLog(bool isLogged) {
+  if (_isLogged == isLogged)
+    return;
+  _isLogged = isLogged;
+  notifyPropertyChanged("log");
+}
+
 // ── Scene State ─────────────────────────────────────────────────────────────
 
 PhSceneStateNode::PhSceneStateNode() : PhSceneSetNode("Scene State") {
@@ -340,7 +354,21 @@ PH_REGISTRATION {
           "Where the flow begins: wire `started` to the first state. `failed` "
           "fires when a state could not be entered, or a scene that is on no "
           "longer answers, unless that state's own `failed` is wired: wire it "
-          "to a state the show can always fall back on.");
+          "to a state the show can always fall back on.")
+      .property("resume", &PhSceneFlowStartNode::resume,
+                &PhSceneFlowStartNode::setResume)
+      .meta(PhMeta::Description,
+            "Whether the project, started on a machine as an application or by "
+            "the runtime, begins with the state it was in last. Never: with "
+            "`started`. AfterFailure: if it was not stopped but went with the "
+            "machine, as in a power cut. Always: after a stop as well. Two "
+            "times at most with one that does not last a minute.")
+      .property("log", &PhSceneFlowStartNode::log,
+                &PhSceneFlowStartNode::setLog)
+      .meta(PhMeta::Description,
+            "Whether every state that comes on or fails is written down with "
+            "the time, and how long the one before was on: a CSV file for "
+            "each month in this machine's data folder, under scene-flows.");
 
   PhType<PhSceneStateNode>("SceneStateNode")
       .module("SceneGraph")

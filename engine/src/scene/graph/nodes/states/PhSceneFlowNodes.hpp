@@ -89,6 +89,15 @@ class PH_API PhSceneFlowStartNode : public PhSceneFlowNode {
 public:
   PhSceneFlowStartNode();
   void process() override {}
+
+  PhSceneResume resume() const { return _resume; }
+  void setResume(PhSceneResume resume);
+  bool log() const { return _isLogged; }
+  void setLog(bool isLogged);
+
+private:
+  PhSceneResume _resume = PhSceneResume::Never;
+  bool _isLogged = false;
 };
 
 // A state: the scenes that play while it is on. A pulse into `enter` has it on

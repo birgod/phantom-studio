@@ -16,6 +16,7 @@
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "resource/PhResourceServer.hpp"
+#include "resource/control/PhControlPanelResource.hpp"
 #include "resource/control/PhSnapshotsResource.hpp"
 #include "scene/PhLaunchSettings.hpp"
 #include "scene/PhPointerRouting.hpp"
@@ -24,6 +25,7 @@
 #include "scene/PhSceneNode.hpp"
 #include "scene/PhSceneNodeArchive.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
+#include "scene/PhScenePanelFlows.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneSnapshots.hpp"
 #include "scene/graph/PhGraphScene.hpp"
@@ -224,6 +226,7 @@ bool PhSceneServer::initialize() {
   }
   _impl->initialized = true;
   PhSnapshotsResource::setScenes(&phSceneSnapshots());
+  PhControlPanelResource::setFlows(&phScenePanelFlows());
   // An open scene follows its asset however it was renamed or moved (the
   // asset browser, a script, a remote tool). Left under the old path, it would
   // keep answering there: a new asset made at that path would open as it.

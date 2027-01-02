@@ -789,6 +789,8 @@ int main(int argc, char *argv[]) {
       setup.emplace();
       setup->listenForKey();
     }
+    // Nor is a show that went down with the machine to begin anew.
+    engine.getSubsystem<PhSceneDirector>().setResumes(true);
     auto &scenes = engine.getSubsystem<PhSceneServer>();
     size_t running = 0;
     if (arguments.scenes.empty())

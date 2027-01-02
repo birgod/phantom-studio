@@ -62,6 +62,13 @@ struct PH_API PhSceneFlowWay {
   bool operator==(const PhSceneFlowWay &) const = default;
 };
 
+// Whether a flow begins where it was when the show was last on.
+enum class PhSceneResume {
+  Never,        // with its start
+  AfterFailure, // if it was not stopped, but went with the machine
+  Always,
+};
+
 // What a Scene Flow comes to, as its graph says it.
 struct PH_API PhSceneFlowPlan {
   std::vector<PhSceneFlowState> states;
@@ -70,6 +77,9 @@ struct PH_API PhSceneFlowPlan {
   std::vector<PhSceneFlowWay> ways;
   // Those that hold in every state, where the state has none to the same input.
   std::vector<PhSceneWire> wires;
+  PhSceneResume resume = PhSceneResume::Never;
+  // What happens in it is written down (PhSceneFlowJournal).
+  bool isLogged = false;
 
   bool operator==(const PhSceneFlowPlan &) const = default;
 };
@@ -114,6 +124,14 @@ struct PH_API PhSceneFlowInfo {
   double seconds = 0.0; // since the state was entered
   std::string problem;  // why the last one that was asked for did not come
   uint64_t entered = 0; // how many states it has entered
+};
+
+// How much there was of a state since its flow began.
+struct PH_API PhSceneFlowTally {
+  std::string stateId;
+  std::string state;
+  uint64_t visits = 0;
+  double seconds = 0.0; // in all, and until now if it is on
 };
 
 // Where a flow goes, for those who go with it on other machines (PhShowFlows):
@@ -191,6 +209,11 @@ struct PH_API PhScenePins {
  * **On air.** A scene a flow has in any of its states reaches an output only
  * while that state is on (isOffAir). All other scenes do as ever.
  *
+ * **After the machine went down.** Where a show is played for good the state
+ * that is on is kept on the disk, and a flow that says so begins with it. One
+ * that did not last twice in a row is not tried a third time: it may be what
+ * brings the machine down.
+ *
  * **On several machines.** The one that leads a show says where each of its
  * flows goes, and a little ahead when a state takes over (setLeading); on the
  * others nothing else is heard of who asks for a state (follow). Each makes it
@@ -233,6 +256,11 @@ public:
   void enter(const std::string &flowId, const std::string &stateId,
              const std::string &wayId = {});
 
+  // The state it has on again after the machine went down, which the director
+  // sees to; empty when it is to begin with its start. Nothing before the
+  // director knows.
+  std::optional<std::string> beginsAt(const std::string &flowId) const;
+
   std::optional<PhSceneFlowInfo> find(const std::string &flowId) const;
   // What happened after `sequence`, oldest first; the last 64 are kept.
   std::vector<PhSceneFlowEvent> eventsSince(const std::string &flowId,
@@ -240,6 +268,8 @@ public:
 
   // ── For everyone, from any thread ─────────────────────────────────────────
   std::vector<PhSceneFlowInfo> flows() const;
+  // Its states, in the order of its graph.
+  std::vector<PhSceneFlowTally> tallies(const std::string &flowId) const;
   // By the state's name or id, in the flow with this id. Without one, in the
   // only one that plays beside those within it, or else in one of these. False
   // when there is none of that name.
@@ -285,7 +315,10 @@ public:
   // Any thread.
   bool isFollowing(const std::string &flowId) const;
 
-  // Engine thread.
+  // ── Engine thread ─────────────────────────────────────────────────────────
+  // This is the show, and not somebody at work on it: a flow keeps where it is,
+  // and begins there again as it says (PhSceneResume).
+  void setResumes(bool resumes);
   void update();
   // Whether the next update has something to do.
   bool isBusy() const;

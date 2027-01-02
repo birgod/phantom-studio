@@ -12,6 +12,7 @@
 #include "resource/PhResourceServer.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneBoard.hpp"
+#include "scene/PhSceneFlowJournal.hpp"
 #include "scene/PhScenePlayer.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
@@ -67,6 +68,10 @@ constexpr size_t kReadAhead = 3;
 // For how many steps a flow that begins has to ask for no state to be one that
 // waits for something to have it on.
 constexpr uint64_t kIdleSteps = 4;
+// How often a flow begins again with a state that does not last, and how long
+// one is on that did.
+constexpr int kMostResumed = 2;
+constexpr int64_t kLastedNs = 60'000'000'000;
 constexpr size_t kKeptEvents = 64;
 // How often the file of a scene that is not open is looked at again.
 constexpr auto kLookAtFile = 2s;
@@ -189,6 +194,8 @@ struct Flow {
   uint64_t entered = 0;
   std::string problem;
   std::set<std::string> onAir; // assets
+  std::string resumedAt;       // the state it began with again
+  int resumed = 0;             // how often in a row, without it lasting
   std::map<std::string, Used> used;
   bool isOver = false;
   bool isStuck = false;
@@ -218,6 +225,14 @@ Clock::time_point endOf(Clock::duration wait) {
 struct Board {
   uint64_t session = 0;
   bool isKnown = false; // the director has been through it
+  std::string asset;
+  std::string resumedAt;
+  int resumed = 0;
+  struct Tally {
+    uint64_t visits = 0;
+    double seconds = 0.0; // but for the one that is on
+  };
+  std::map<std::string, Tally> tallies; // by state
   PhSceneFlowInfo info;
   int64_t enteredNs = 0;
   PhSceneFlowPlan plan;
@@ -232,9 +247,12 @@ struct PhSceneDirector::Impl {
   uint64_t updates = 0;
   bool isBusy = false;
   bool isLeading = false;
+  std::set<std::string> begun; // assets of flows: once in a run
 
   // Nothing is called while it is held.
   mutable std::mutex mutex;
+  bool resumes = false;
+  PhSceneFlowJournal journal;
   std::map<std::string, Board> boards;
   std::vector<std::function<void(Impl &)>> orders;
   std::unordered_set<std::string> offAir;          // scene ids
@@ -299,6 +317,9 @@ struct PhSceneDirector::Impl {
     if (it == boards.end() || it->second.session != flow.session)
       return;
     it->second.isKnown = true;
+    it->second.asset = flow.asset;
+    it->second.resumedAt = flow.resumedAt;
+    it->second.resumed = flow.resumed;
     PhSceneFlowInfo &info = it->second.info;
     const auto outer = around(flow);
     info.within = outer.empty() ? std::string() : outer.front()->id;
@@ -359,6 +380,17 @@ struct PhSceneDirector::Impl {
   void watch(Flow &flow);
   void readAhead(const Flow &flow);
   void finish(Flow &flow);
+
+  // ── What stays ────────────────────────────────────────────────────────────
+  std::string lastStateOf(Flow &flow);
+  void keep(const Flow &flow);
+  void keepEnded(const Board &board);
+  void write(const Flow &flow, PhSceneFlowJournal::Line line);
+  void writeStopped(const Flow &flow);
+  bool doesResume() const {
+    std::lock_guard lock(mutex);
+    return resumes;
+  }
 
   // ── A flow that is a scene of another ─────────────────────────────────────
   // Those that have started it.
@@ -735,7 +767,70 @@ void PhSceneDirector::Impl::show(const Flow &flow) const {
        .beginNs = flow.beginNs});
 }
 
+// The state a flow that begins is to have on again; empty for none.
+std::string PhSceneDirector::Impl::lastStateOf(Flow &flow) {
+  if (flow.asset.empty() || !begun.insert(flow.asset).second ||
+      flow.plan.resume == PhSceneResume::Never || PhShowClock::isDriven() ||
+      !doesResume())
+    return {};
+  // One within another goes on only where that one does.
+  if (const auto outer = around(flow);
+      !outer.empty() &&
+      (outer.front()->resumedAt.empty() || outer.front()->entered > 0))
+    return {};
+  const auto kept = journal.kept(flow.asset);
+  if (!kept || !flow.state(kept->stateId) ||
+      (kept->isEnded && flow.plan.resume != PhSceneResume::Always))
+    return {};
+  if (kept->resumed >= kMostResumed) {
+    PH_LOG_WARN("Scene Flow '{}': '{}' did not last {} times; it begins with "
+                "its start",
+                flow.name, flow.nameOf(kept->stateId), kept->resumed);
+    return {};
+  }
+  flow.resumed = kept->isEnded ? 0 : kept->resumed + 1;
+  journal.keep(flow.asset, {kept->stateId, flow.resumed, false});
+  PH_LOG_INFO("Scene Flow '{}': goes on with '{}'", flow.name,
+              flow.nameOf(kept->stateId));
+  return kept->stateId;
+}
+
+void PhSceneDirector::Impl::keep(const Flow &flow) {
+  if (flow.plan.resume != PhSceneResume::Never && !flow.asset.empty() &&
+      !PhShowClock::isDriven() && doesResume())
+    journal.keep(flow.asset, {flow.current, flow.resumed, false});
+}
+
+// `mutex` is held.
+void PhSceneDirector::Impl::keepEnded(const Board &board) {
+  if (resumes && board.plan.resume != PhSceneResume::Never &&
+      !board.asset.empty() && !board.info.stateId.empty() &&
+      !PhShowClock::isDriven())
+    journal.keep(board.asset, {board.info.stateId, board.resumed, true});
+}
+
+void PhSceneDirector::Impl::write(const Flow &flow,
+                                  PhSceneFlowJournal::Line line) {
+  if (!flow.plan.isLogged || PhShowClock::isDriven())
+    return;
+  const auto known = asset(flow.asset);
+  journal.write(known ? known->label : flow.name, std::move(line));
+}
+
+void PhSceneDirector::Impl::writeStopped(const Flow &flow) {
+  write(flow,
+        {.event = "stopped",
+         .before = flow.nameOf(flow.current),
+         .seconds =
+             static_cast<double>(PhShowClock::now() - flow.enteredNs) * 1e-9});
+}
+
 void PhSceneDirector::Impl::step(Flow &flow) {
+  if (flow.resumed > 0 && !flow.current.empty() &&
+      PhShowClock::now() - flow.enteredNs > kLastedNs) {
+    flow.resumed = 0;
+    keep(flow);
+  }
   if (flow.isChanging && PhShowClock::now() >= flow.overNs) {
     flow.isChanging = false;
     flow.before = {};
@@ -1029,6 +1124,26 @@ void PhSceneDirector::Impl::takeOver(Flow &flow) {
   const Change change = std::move(*flow.change);
   flow.change.reset();
   const std::string before = std::exchange(flow.current, change.stateId);
+  const double stayed =
+      before.empty()
+          ? 0.0
+          : static_cast<double>(PhShowClock::now() - flow.enteredNs) * 1e-9;
+  if (flow.current != flow.resumedAt)
+    flow.resumed = 0;
+  keep(flow);
+  write(flow, {.event = "entered",
+               .state = flow.nameOf(flow.current),
+               .before = flow.nameOf(before),
+               .seconds = stayed});
+  {
+    std::lock_guard lock(mutex);
+    if (const auto it = boards.find(flow.id);
+        it != boards.end() && it->second.session == flow.session) {
+      ++it->second.tallies[flow.current].visits;
+      if (!before.empty())
+        it->second.tallies[before].seconds += stayed;
+    }
+  }
   flow.by = change.wayId;
   flow.turn = change.turn;
   const PhSceneFlowState *left = flow.state(before);
@@ -1111,6 +1226,9 @@ void PhSceneDirector::Impl::fail(Flow &flow, std::string why) {
   flow.problem = "'" + flow.nameOf(stateId) +
                  (wasHeld ? "' did not get ready: " : "' did not come: ") + why;
   PH_LOG_WARN("Scene Flow '{}': {}", flow.name, flow.problem);
+  write(flow, {.event = wasHeld ? "not ready" : "failed",
+               .state = flow.nameOf(stateId),
+               .message = why});
   tell(flow,
        wasHeld ? PhSceneFlowEventKind::Unready : PhSceneFlowEventKind::Failed,
        stateId, std::move(why));
@@ -1194,6 +1312,9 @@ void PhSceneDirector::Impl::watch(Flow &flow) {
           "'" + (found ? found->label : id) + "' no longer answers";
       flow.problem = why;
       PH_LOG_ERROR("Scene Flow '{}': {}", flow.name, why);
+      write(flow, {.event = "failed",
+                   .state = flow.nameOf(flow.current),
+                   .message = why});
       tell(flow, PhSceneFlowEventKind::Failed, flow.current, why);
       return;
     }
@@ -1223,6 +1344,7 @@ void PhSceneDirector::Impl::readAhead(const Flow &flow) {
 void PhSceneDirector::Impl::finish(Flow &flow) {
   auto &server = scenes();
   flow.onAir.clear();
+  writeStopped(flow);
   for (const auto &[id, used] : flow.used) {
     // ⚠️ One that no longer answers would hold this thread for good.
     if (isSilent(used.sceneId, kSlowNs))
@@ -1283,7 +1405,10 @@ void PhSceneDirector::finalize() {
 }
 
 void PhSceneDirector::clear() {
+  for (const auto &[_, flow] : _impl->flows)
+    _impl->writeStopped(flow);
   _impl->flows.clear();
+  _impl->begun.clear();
   _impl->edges.clear();
   _impl->wiring.clear();
   _impl->previews.clear();
@@ -1297,6 +1422,8 @@ void PhSceneDirector::clear() {
   }
   {
     std::lock_guard lock(_impl->mutex);
+    for (const auto &[_, board] : _impl->boards)
+      _impl->keepEnded(board);
     _impl->orders.clear();
     _impl->boards.clear();
     _impl->offAir.clear();
@@ -1336,6 +1463,10 @@ uint64_t PhSceneDirector::begin(const std::string &flowId,
         if (asset.isFlow && asset.sceneId == flowId)
           flow.asset = id;
     }
+    impl.write(flow, {.event = "started"});
+    flow.wanted = flow.resumedAt = impl.lastStateOf(flow);
+    // ⚠️ Before anything comes of it: the flow is to know which state failed.
+    impl.publish(flow);
     impl.show(flow);
     impl.airStale = true;
   });
@@ -1369,8 +1500,11 @@ void PhSceneDirector::setPreview(const std::string &flowId,
 void PhSceneDirector::end(const std::string &flowId) {
   {
     std::lock_guard lock(_impl->mutex);
-    if (_impl->boards.erase(flowId) == 0)
+    const auto it = _impl->boards.find(flowId);
+    if (it == _impl->boards.end())
       return;
+    _impl->keepEnded(it->second);
+    _impl->boards.erase(it);
   }
   _impl->order([flowId](Impl &impl) {
     const auto it = impl.flows.find(flowId);
@@ -1406,6 +1540,43 @@ std::vector<PhSceneFlowInfo> PhSceneDirector::flows() const {
           static_cast<double>(PhShowClock::now() - board.enteredNs) * 1e-9;
   }
   return infos;
+}
+
+std::vector<PhSceneFlowTally>
+PhSceneDirector::tallies(const std::string &flowId) const {
+  std::lock_guard lock(_impl->mutex);
+  std::vector<PhSceneFlowTally> all;
+  const auto it = _impl->boards.find(flowId);
+  if (it == _impl->boards.end())
+    return all;
+  const Board &board = it->second;
+  for (const PhSceneFlowState &state : board.plan.states) {
+    PhSceneFlowTally &tally =
+        all.emplace_back(PhSceneFlowTally{state.id, state.name});
+    if (const auto known = board.tallies.find(state.id);
+        known != board.tallies.end()) {
+      tally.visits = known->second.visits;
+      tally.seconds = known->second.seconds;
+    }
+    if (state.id == board.info.stateId)
+      tally.seconds +=
+          static_cast<double>(PhShowClock::now() - board.enteredNs) * 1e-9;
+  }
+  return all;
+}
+
+void PhSceneDirector::setResumes(bool resumes) {
+  std::lock_guard lock(_impl->mutex);
+  _impl->resumes = resumes;
+}
+
+std::optional<std::string>
+PhSceneDirector::beginsAt(const std::string &flowId) const {
+  std::lock_guard lock(_impl->mutex);
+  const auto it = _impl->boards.find(flowId);
+  return it != _impl->boards.end() && it->second.isKnown
+             ? std::optional(it->second.resumedAt)
+             : std::nullopt;
 }
 
 std::optional<PhSceneFlowInfo>
@@ -1733,6 +1904,21 @@ PH_REGISTRATION {
       .value("Stop", PhSceneLeave::Stop)
       .value("Pause", PhSceneLeave::Pause)
       .value("Close", PhSceneLeave::Close);
+  PhEnum<PhSceneResume>("SceneResume")
+      .module("Scene")
+      .value("Never", PhSceneResume::Never)
+      .value("AfterFailure", PhSceneResume::AfterFailure)
+      .value("Always", PhSceneResume::Always);
+  PhType<PhSceneFlowTally>("SceneFlowTally")
+      .module("Scene")
+      .constructor<>()
+      .property("stateId", &PhSceneFlowTally::stateId)
+      .property("state", &PhSceneFlowTally::state)
+      .property("visits", &PhSceneFlowTally::visits)
+      .meta(PhMeta::Description, "How often it was entered.")
+      .property("seconds", &PhSceneFlowTally::seconds)
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::Description, "For how long it was on, in all.");
   PhEnum<PhSceneFlowPhase>("SceneFlowPhase")
       .module("Scene")
       .value("Settled", PhSceneFlowPhase::Settled)
@@ -1783,6 +1969,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The Scene Flows that play: which state each is in, which is being "
             "made ready and how far that is.")
+      .method("tallies", &PhSceneDirector::tallies)
+      .params({"flowId"})
+      .meta(PhMeta::ReadOnly)
+      .meta(PhMeta::Description,
+            "The states of a Scene Flow that plays: how often each was entered "
+            "since it began, and for how long it was on.")
       .method("goTo", &PhSceneDirector::goTo)
       .params({"state", "flowId"})
       .meta(PhMeta::Description,

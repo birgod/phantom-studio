@@ -6,7 +6,9 @@
 #include "resource/device/PhDeviceResource.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class PhPanelListener;
@@ -27,6 +29,35 @@ enum class PhPanelControlKind {
   Display, // only shown
   // Pressed: goes to a preset if it has one, and a Control Panel node hears it.
   Button,
+  // The states of a Scene Flow, to go to.
+  Flow,
+};
+
+// The Scene Flows that play, as panels show and work them. An asset knows of
+// none: what has them says how (scene/PhScenePanelFlows.cpp). From any thread.
+class PH_API PhPanelFlows {
+public:
+  struct Now {
+    std::vector<std::pair<std::string, std::string>> states; // id and name
+    std::string on;       // the id of the one that is
+    std::string next;     // of the one that is made ready
+    double seconds = 0.0; // since it is on
+    bool isHeld = false;  // the next waits to be taken
+    bool isReady = false; // and can be
+    bool isLed = false;   // another machine says where it goes
+    std::string problem;
+  };
+  enum class Ask { GoTo, Prepare, Take, LetGo };
+
+  virtual ~PhPanelFlows() = default;
+  // As PhMeta::OptionsMethod has choices.
+  virtual std::string options() = 0;
+  // By the id of its asset; empty for the one that plays. Nothing while it does
+  // not.
+  virtual std::optional<Now> now(const std::string &flow) = 0;
+  // False when that cannot be had.
+  virtual bool ask(const std::string &flow, Ask what,
+                   const std::string &stateId) = 0;
 };
 
 // One control of a Control Panel.
@@ -42,11 +73,15 @@ struct PH_API PhPanelControl {
   PhRef<PhVariablesPresetResource> preset;
   double duration = 0.0; // seconds, to get to the preset
   PhTweenEasing easing = PhTweenEasing::SmoothStep;
+  // The Scene Flow, by the id of its asset; empty for the one that plays.
+  std::string flow;
   // The tab it is on, by its name.
   std::string page;
 
   bool isButton() const { return kind == PhPanelControlKind::Button; }
-  bool hasVariable() const { return !isButton(); }
+  bool isFlow() const { return kind == PhPanelControlKind::Flow; }
+  bool hasVariable() const { return !isButton() && !isFlow(); }
+  std::string flowOptions() const;
   std::string variableOptions() const;
 
   bool operator==(const PhPanelControl &other) const;
@@ -56,7 +91,8 @@ struct PH_API PhPanelControl {
 // machine, a tablet, a phone. A slider or a colour sets a variable of a
 // Variables asset and shows what it is when something else sets it; a button
 // goes to a Variables Preset, or starts what a graph does with it (Control
-// Panel node). Any number of people may have it open.
+// Panel node); the states of a Scene Flow are gone to, or made ready and taken.
+// Any number of people may have it open.
 //
 // Nothing but what is on it can be set from there. With no password it listens
 // only on this machine (127.0.0.1); reachable from others, it asks for the one
@@ -111,6 +147,9 @@ public:
 
   // The buttons pressed from now on, while it is held. Any thread.
   std::unique_ptr<PhPanelListener> listen();
+
+  // Once, as the engine starts.
+  static void setFlows(PhPanelFlows *flows);
 
 protected:
   std::unique_ptr<Driver> openDriver(std::string &why) override;

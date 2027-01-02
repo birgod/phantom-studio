@@ -24,7 +24,8 @@ class PH_EDITOR_API PhSceneFlowView : public QObject {
   Q_OBJECT
   // Whether the canvas shows a Scene Flow.
   Q_PROPERTY(bool available READ available NOTIFY changed)
-  // {playing, stateId, state, nextId, next, phase, held, seconds, problem}
+  // {playing, stateId, state, nextId, next, phase, held, seconds, problem,
+  // tallies: {state id: how often it was on, and for how long}}
   Q_PROPERTY(QVariantMap now READ now NOTIFY changed)
   // [{id, name}]
   Q_PROPERTY(QVariantList states READ states NOTIFY changed)

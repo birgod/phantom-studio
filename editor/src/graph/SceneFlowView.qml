@@ -149,7 +149,7 @@ Column {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     x: 6
-                    width: parent.width - 12 - (readyLink.visible ? readyLink.width + 8 : 0)
+                    width: parent.width - 12 - (readyLink.visible ? readyLink.width + 8 : tally.width + 8)
                     elide: Text.ElideRight
                     text: modelData.name
                     textFormat: Text.PlainText
@@ -165,6 +165,14 @@ Column {
                         root.choosing = false
                         root.view.goTo(modelData.id)
                     }
+                }
+                Label {
+                    id: tally
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    visible: !readyLink.visible
+                    text: (root.now.tallies || {})[modelData.id] || ""
+                    color: theme.color.textFaint
                 }
                 // Over the row, which goes there.
                 Link {

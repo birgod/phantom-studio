@@ -43,6 +43,8 @@ constexpr int kMostViewers = 12;
 constexpr auto kPoll = std::chrono::milliseconds(40);
 // A page whose machine is gone without a word is found out by writing to it.
 constexpr auto kPing = std::chrono::seconds(10);
+// What plays the Scene Flows; none in a tool without scenes.
+std::atomic<PhPanelFlows *> flowsNow{nullptr};
 constexpr size_t kMostKept = 1000;
 constexpr size_t kMostSent = 256u << 10;
 
@@ -136,6 +138,8 @@ const char *nameOf(PhPanelControlKind kind) {
     return "pad";
   case PhPanelControlKind::Button:
     return "button";
+  case PhPanelControlKind::Flow:
+    return "flow";
   default:
     return "display";
   }
@@ -157,6 +161,8 @@ struct Shown {
   std::shared_ptr<PhVariablesPresetResource> preset;
   double duration = 0.0;
   PhTweenEasing easing = PhTweenEasing::SmoothStep;
+  std::string flow;
+  std::optional<PhPanelFlows::Now> flowNow;
 
   json described() const {
     json control = {{"kind", nameOf(kind)}, {"name", name}, {"page", page}};
@@ -170,10 +176,26 @@ struct Shown {
       control["choices"] = choices;
     if (kind == PhPanelControlKind::Field)
       control["numeric"] = type == "number";
+    if (kind == PhPanelControlKind::Flow) {
+      control["states"] = json::array();
+      if (flowNow)
+        for (const auto &[id, name] : flowNow->states)
+          control["states"].push_back({{"id", id}, {"name", name}});
+    }
     return control;
   }
 
   json value() const {
+    if (kind == PhPanelControlKind::Flow)
+      return !flowNow ? json{{"playing", false}}
+                      : json{{"playing", true},
+                             {"on", flowNow->on},
+                             {"next", flowNow->next},
+                             {"seconds", std::floor(flowNow->seconds)},
+                             {"held", flowNow->isHeld},
+                             {"ready", flowNow->isReady},
+                             {"led", flowNow->isLed},
+                             {"problem", flowNow->problem}};
     if (!variables)
       return nullptr;
     const PhVariant now = variables->value(variable);
@@ -192,6 +214,9 @@ struct Shown {
   // Sets the variable to what the page sent. Throws std::invalid_argument
   // when that is nothing the control could say.
   void take(const json &sent) const;
+  // Likewise of a Scene Flow: {"go": id}, {"prepare": id}, {"take": true} or
+  // {"letGo": true}.
+  void askFlow(const json &sent) const;
 };
 
 double limited(const json &sent, double min, double max) {
@@ -257,7 +282,36 @@ void Shown::take(const json &sent) const {
   variables->setValue(variable, value);
 }
 
+void Shown::askFlow(const json &sent) const {
+  using Ask = PhPanelFlows::Ask;
+  if (!sent.is_object() || sent.size() != 1)
+    throw std::invalid_argument("It takes one thing to do.");
+  const std::string what = sent.begin().key();
+  const json &given = sent.begin().value();
+  const bool isState = what == "go" || what == "prepare";
+  if (isState ? !given.is_string() || given.get<std::string>().empty()
+              : given != true || (what != "take" && what != "letGo"))
+    throw std::invalid_argument("It goes to a state, makes one ready, takes it "
+                                "or lets go of it.");
+  const Ask ask = what == "go"        ? Ask::GoTo
+                  : what == "prepare" ? Ask::Prepare
+                  : what == "take"    ? Ask::Take
+                                      : Ask::LetGo;
+  PhPanelFlows *flows = flowsNow;
+  if (!flowNow || !flows)
+    throw std::invalid_argument("It does not play.");
+  if (flowNow->isLed)
+    throw std::invalid_argument("Another machine leads the show.");
+  if (!flows->ask(flow, ask, isState ? given.get<std::string>() : ""))
+    throw std::invalid_argument("There is no such state.");
+}
+
 } // namespace
+
+std::string PhPanelControl::flowOptions() const {
+  PhPanelFlows *flows = flowsNow;
+  return flows ? flows->options() : std::string();
+}
 
 std::string PhPanelControl::variableOptions() const {
   return variables ? variables->variableOptions() : std::string();
@@ -268,7 +322,7 @@ bool PhPanelControl::operator==(const PhPanelControl &other) const {
          variables.get() == other.variables.get() &&
          variable == other.variable && choices == other.choices &&
          preset.get() == other.preset.get() && duration == other.duration &&
-         easing == other.easing && page == other.page;
+         easing == other.easing && flow == other.flow && page == other.page;
 }
 
 struct PhPanelListener::Inbox {
@@ -371,6 +425,16 @@ std::vector<Shown> PhControlPanelResource::Impl::shown() const {
       one.easing = control.easing;
       if (one.name.empty() && one.preset)
         one.name = one.preset->name();
+      all.push_back(std::move(one));
+      continue;
+    }
+    if (control.isFlow()) {
+      one.kind = PhPanelControlKind::Flow;
+      one.flow = control.flow;
+      if (PhPanelFlows *flows = flowsNow)
+        one.flowNow = flows->now(control.flow);
+      if (one.name.empty())
+        one.name = "Scenes";
       all.push_back(std::move(one));
       continue;
     }
@@ -491,6 +555,8 @@ void PhControlPanelResource::Impl::serve(const Settings &s,
     if (const Shown &control = controls[index];
         control.kind == PhPanelControlKind::Button)
       press(control);
+    else if (control.kind == PhPanelControlKind::Flow)
+      control.askFlow(sent.value("value", json()));
     else
       control.take(sent.value("value", json()));
   } catch (const std::invalid_argument &e) {
@@ -547,9 +613,11 @@ void PhControlPanelResource::Impl::follow(const Settings &s,
         if (!send("panel", layout))
           return;
       }
+      // Nobody says when a flow goes on: it is looked at.
       moving = std::ranges::any_of(controls, [](const Shown &control) {
-        return control.variables &&
-               control.variables->isFading(control.variable);
+        return control.kind == PhPanelControlKind::Flow ||
+               (control.variables &&
+                control.variables->isFading(control.variable));
       });
       json changed = json::object();
       for (size_t i = 0; i < controls.size(); ++i)
@@ -735,6 +803,8 @@ std::unique_ptr<PhPanelListener> PhControlPanelResource::listen() {
   return std::make_unique<PhPanelListener>(_impl);
 }
 
+void PhControlPanelResource::setFlows(PhPanelFlows *flows) { flowsNow = flows; }
+
 std::string PhControlPanelResource::title() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->title;
@@ -826,21 +896,25 @@ PH_REGISTRATION {
       .value("Color", Kind::Color)
       .value("Pad", Kind::Pad)
       .value("Display", Kind::Display)
-      .value("Button", Kind::Button);
+      .value("Button", Kind::Button)
+      .value("Flow", Kind::Flow);
 
   using C = PhPanelControl;
   PhType<C>("PanelControl")
       .module("Resource")
       .constructor<>()
       .typeMeta(PhMeta::Description,
-                "One control of a Control Panel: for a variable, or a button.")
+                "One control of a Control Panel: for a variable, a button, or "
+                "the states of a Scene Flow.")
       .property("name", &C::name)
       .meta(PhMeta::Description,
             "What it says; the variable's or the preset's name when empty.")
       .property("kind", &C::kind)
       .meta(PhMeta::Description,
             "Auto is what suits the variable: a slider for a number with a "
-            "range, a pad for two numbers. So is one that does not suit it.")
+            "range, a pad for two numbers. So is one that does not suit it. "
+            "Flow has the states of a Scene Flow, to go to or to make ready "
+            "and take.")
       .property("variables", &C::variables)
       .meta(PhMeta::EditorVisibleWhen, "hasVariable")
       .meta(PhMeta::Description,
@@ -867,6 +941,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "How long it takes to get to the preset.")
       .property("easing", &C::easing)
       .meta(PhMeta::EditorVisibleWhen, "isButton")
+      .property("flow", &C::flow)
+      .meta(PhMeta::EditorVisibleWhen, "isFlow")
+      .meta(PhMeta::OptionsMethod, "flowOptions")
+      .meta(PhMeta::Description,
+            "The Scene Flow, by the id of its asset; empty for the one that "
+            "plays.")
       .property("page", &C::page)
       .meta(PhMeta::Description,
             "The tab it is on, by its name. There are tabs once there are two "
@@ -874,10 +954,15 @@ PH_REGISTRATION {
       .readOnlyProperty("isButton", &C::isButton)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient)
+      .readOnlyProperty("isFlow", &C::isFlow)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
       .readOnlyProperty("hasVariable", &C::hasVariable)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient)
       .method("variableOptions", &C::variableOptions)
+      .meta(PhMeta::ReadOnly)
+      .method("flowOptions", &C::flowOptions)
       .meta(PhMeta::ReadOnly);
 
   using R = PhControlPanelResource;
@@ -892,7 +977,8 @@ PH_REGISTRATION {
                 "Sliders, buttons and colours to work a show with, as a page "
                 "for a browser, a tablet or a phone. They set the variables "
                 "of a Variables asset; buttons go to presets, or start what a "
-                "graph does with them. Served while a graph with a Control "
+                "graph does with them; the states of a Scene Flow are there "
+                "to go to. Served while a graph with a Control "
                 "Panel node plays.")
       .property("title", &R::title, &R::setTitle)
       .meta(PhMeta::Description, "What the page is called.")

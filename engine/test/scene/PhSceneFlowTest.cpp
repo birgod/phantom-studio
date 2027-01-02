@@ -10,6 +10,7 @@
 #include <output/PhOutputServer.hpp>
 #include <output/PhOutputTarget.hpp>
 #include <resource/PhResourceServer.hpp>
+#include <resource/control/PhControlPanelResource.hpp>
 #include <resource/output/PhOutputResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -17,6 +18,8 @@
 #include <scene/PhLaunchSettings.hpp>
 #include <scene/PhSceneBoard.hpp>
 #include <scene/PhSceneDirector.hpp>
+#include <scene/PhSceneFlowJournal.hpp>
+#include <scene/PhScenePanelFlows.hpp>
 #include <scene/PhScenePlayer.hpp>
 #include <scene/PhSceneProgram.hpp>
 #include <scene/PhSceneRuntime.hpp>
@@ -36,7 +39,9 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -608,6 +613,186 @@ TEST_F(PhSceneFlowTest, ItSaysWhatIsWrongWithIt) {
   edit([](PhSceneFlow &flow) {
     EXPECT_EQ(flow.status().severity, PhSeverity::Error) << "the worst of it";
   });
+}
+
+// What stays on the disk of a flow with One and Two.
+class PhSceneFlowKeptTest : public PhSceneFlowTest {
+protected:
+  void SetUp() override {
+    PhSceneFlowTest::SetUp();
+    PhFilePath::setLocalRoot(root / "local");
+    director.setResumes(true);
+    edit([&](PhSceneFlow &flow) {
+      const auto states = twoStates(flow);
+      one = states.one->id();
+      two = states.two->id();
+    });
+    // Its asset is known to be the open scene's.
+    pass(20ms);
+  }
+  void TearDown() override {
+    PhSceneFlowTest::TearDown();
+    director.setResumes(false);
+    PhFilePath::setLocalRoot({});
+  }
+  // As a run before this one left it.
+  void leave(const std::string &state, int resumed, bool isEnded) {
+    PhSceneFlowJournal().keep(assetId("Flow"), {state, resumed, isEnded});
+  }
+  PhSceneFlowJournal::Kept kept() {
+    pass(50ms);
+    return PhSceneFlowJournal()
+        .kept(assetId("Flow"))
+        .value_or(PhSceneFlowJournal::Kept{});
+  }
+  std::string beginsWith(PhSceneResume resume) {
+    edit([&](PhSceneFlow &flow) {
+      first<PhSceneFlowStartNode>(flow)->setResume(resume);
+    });
+    play();
+    EXPECT_TRUE(until([&] { return isOn("One") || isOn("Two"); }));
+    EXPECT_EQ(director.find(flowId)->entered, 1u);
+    return director.find(flowId)->state;
+  }
+  std::string one, two;
+};
+
+TEST_F(PhSceneFlowKeptTest, AfterAFailureItGoesOnWhereItWas) {
+  leave(two, 0, false);
+  EXPECT_EQ(beginsWith(PhSceneResume::AfterFailure), "Two");
+  EXPECT_EQ(kept().resumed, 1) << "it has not lasted yet";
+  director.goTo("One", flowId);
+  ASSERT_TRUE(until([&] { return isOn("One"); }));
+  EXPECT_EQ(kept().stateId, one);
+  EXPECT_EQ(kept().resumed, 0);
+  EXPECT_FALSE(kept().isEnded);
+  scenes.stopScene(flowId);
+  EXPECT_TRUE(until([&] { return kept().isEnded; }));
+  // Started again in the same run, somebody wants it from its beginning.
+  director.goTo("Two", flowId);
+  play();
+  EXPECT_TRUE(until([&] { return isOn("One"); }));
+}
+
+TEST_F(PhSceneFlowKeptTest, AfterAStopOnlyIfItAlwaysDoes) {
+  leave(two, 0, true);
+  EXPECT_EQ(beginsWith(PhSceneResume::AfterFailure), "One");
+}
+TEST_F(PhSceneFlowKeptTest, AlwaysIsAfterAStopToo) {
+  leave(two, 1, true);
+  EXPECT_EQ(beginsWith(PhSceneResume::Always), "Two");
+}
+TEST_F(PhSceneFlowKeptTest, NotTwiceWithOneThatDoesNotLast) {
+  leave(two, 2, false);
+  EXPECT_EQ(beginsWith(PhSceneResume::Always), "One");
+}
+TEST_F(PhSceneFlowKeptTest, NeverUnlessItSaysSo) {
+  leave(two, 0, false);
+  EXPECT_EQ(beginsWith(PhSceneResume::Never), "One");
+  EXPECT_EQ(kept().stateId, two) << "nor is it kept";
+}
+TEST_F(PhSceneFlowKeptTest, NotWhileSomebodyWorksOnIt) {
+  leave(two, 0, false);
+  director.setResumes(false);
+  EXPECT_EQ(beginsWith(PhSceneResume::Always), "One");
+  EXPECT_EQ(kept().stateId, two);
+}
+TEST_F(PhSceneFlowKeptTest, OneThatIsGoneIsNoReasonToHaveNothingOn) {
+  leave(two, 0, false);
+  edit([&](PhSceneFlow &flow) {
+    dynamic_cast<PhSceneStateNode *>(flow.graph().findNodeRecursive(two))
+        ->setScenes({"gone"});
+  });
+  EXPECT_EQ(beginsWith(PhSceneResume::AfterFailure), "One");
+}
+
+TEST_F(PhSceneFlowKeptTest, WhatHappensIsWrittenDown) {
+  edit([&](PhSceneFlow &flow) {
+    first<PhSceneFlowStartNode>(flow)->setLog(true);
+    flow.graph().findNodeRecursive(two)->setName("=Two, \"late\"");
+    addState(flow, "Gone", {"gone"});
+  });
+  play();
+  ASSERT_TRUE(until([&] { return isOn("One"); }));
+  pass(300ms);
+  director.goTo(two, flowId);
+  ASSERT_TRUE(until([&] { return director.find(flowId)->stateId == two; }));
+  director.goTo("Gone", flowId);
+  ASSERT_TRUE(until([&] { return !director.find(flowId)->problem.empty(); }));
+  const auto tallies = director.tallies(flowId);
+  ASSERT_EQ(tallies.size(), 3u);
+  EXPECT_EQ(tallies[0].state, "One");
+  EXPECT_EQ(tallies[0].visits, 1u);
+  EXPECT_GE(tallies[0].seconds, 0.3);
+  EXPECT_EQ(tallies[1].visits, 1u);
+  EXPECT_GT(tallies[1].seconds, 0.0) << "it is still on";
+  EXPECT_EQ(tallies[2].visits, 0u);
+  scenes.stopScene(flowId);
+
+  std::string text;
+  ASSERT_TRUE(until([&] {
+    text.clear();
+    std::error_code ignored;
+    for (const auto &file : fs::directory_iterator(
+             root / "local" / "scene-flows" / "Show", ignored)) {
+      EXPECT_TRUE(
+          PhFilePath::toUtf8(file.path().filename()).starts_with("Flow "));
+      std::ifstream in(file.path(), std::ios::binary);
+      text.assign(std::istreambuf_iterator<char>(in), {});
+    }
+    return text.find(",stopped,") != std::string::npos;
+  }));
+  EXPECT_TRUE(text.starts_with("\xEF\xBB\xBFtime,event,state,before,"));
+  EXPECT_NE(text.find(",started,,,,"), std::string::npos) << text;
+  EXPECT_NE(text.find(",entered,One,,,"), std::string::npos) << text;
+  EXPECT_NE(text.find(",entered,\"'=Two, \"\"late\"\"\",One,0."),
+            std::string::npos)
+      << text;
+  EXPECT_NE(text.find(",failed,Gone,,,"), std::string::npos) << text;
+}
+
+// The application is closed while it plays.
+TEST_F(PhSceneFlowKeptTest, ClosingTheProjectIsAStopToo) {
+  edit([&](PhSceneFlow &flow) {
+    first<PhSceneFlowStartNode>(flow)->setLog(true);
+  });
+  EXPECT_EQ(beginsWith(PhSceneResume::AfterFailure), "One");
+  const fs::path folder = PhSceneFlowJournal::folder();
+  engine.closeProject();
+  std::string table, kept;
+  ASSERT_TRUE(until([&] {
+    std::error_code ignored;
+    for (const auto &file : fs::directory_iterator(folder, ignored)) {
+      std::ifstream in(file.path(), std::ios::binary);
+      (file.path().extension() == ".csv" ? table : kept)
+          .assign(std::istreambuf_iterator<char>(in), {});
+    }
+    return table.find(",stopped,,One,") != std::string::npos &&
+           kept.find("\"ended\": true") != std::string::npos;
+  })) << table << kept;
+}
+
+TEST_F(PhSceneFlowTest, AControlPanelWorksIt) {
+  using Ask = PhPanelFlows::Ask;
+  PhPanelFlows &flows = phScenePanelFlows();
+  edit([&](PhSceneFlow &flow) { twoStates(flow); });
+  pass(20ms);
+  EXPECT_FALSE(flows.now("")) << "it does not play";
+  EXPECT_FALSE(flows.ask("", Ask::GoTo, "Two"));
+  play();
+  ASSERT_TRUE(until([&] { return isOn("One"); }));
+  const auto now = flows.now(assetId("Flow"));
+  ASSERT_TRUE(now);
+  ASSERT_EQ(now->states.size(), 2u);
+  EXPECT_EQ(now->states[1].second, "Two");
+  EXPECT_EQ(now->on, now->states[0].first);
+  EXPECT_FALSE(flows.now("another"));
+  ASSERT_TRUE(flows.ask("", Ask::Prepare, now->states[1].first));
+  ASSERT_TRUE(until([&] { return flows.now("")->isReady; }));
+  EXPECT_TRUE(flows.now("")->isHeld);
+  ASSERT_TRUE(flows.ask("", Ask::Take, ""));
+  EXPECT_TRUE(until([&] { return isOn("Two"); }));
+  EXPECT_FALSE(flows.ask("", Ask::GoTo, "Nowhere"));
 }
 
 // A state of a flow that is a flow: "Part", which goes from A to B by itself.

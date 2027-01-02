@@ -242,6 +242,10 @@ input[type=color]{height:48px;padding:4px}
 border:1px solid var(--line);touch-action:none;cursor:crosshair}
 .dot{position:absolute;width:22px;height:22px;margin:-11px;border-radius:50%;
 background:var(--accent);pointer-events:none}
+.wide{grid-column:1/-1}
+.wide .choices+.choices{margin-top:12px}
+.next{border-color:var(--accent)!important}
+.control button:disabled{opacity:.45}
 .shown{min-height:24px;white-space:pre-wrap;overflow-wrap:anywhere}
 )CSS";
   static constexpr const char *kScript = R"JS(
@@ -271,11 +275,14 @@ else say((await r.json().catch(()=>({}))).error||('HTTP '+r.status));
 sending=false}
 function put(control,value){
 hold(control);
-const waiting=queue.find(q=>!q.press&&q.control===control&&
+const waiting=queue.find(q=>!q.press&&!q.each&&q.control===control&&
 q.revision===panel.revision);
 if(waiting)waiting.value=value;
 else queue.push({control,revision:panel.revision,value});
 send()}
+// Every one of these is meant, as a press is.
+function ask(control,value){
+queue.push({control,revision:panel.revision,value,press:false,each:true});send()}
 function press(control){
 queue.push({control,revision:panel.revision,press:true});send()}
 
@@ -344,6 +351,32 @@ button(c,i,box){
 const button=make('button','press',c.name);
 button.addEventListener('click',()=>press(i));
 box.append(button);return ()=>{}},
+flow(c,i,box,head){
+box.classList.add('wide');
+const states=make('div','choices'),bar=make('div','choices');
+const text=make('div','muted');let first=false;
+const buttons=c.states.map(s=>{const b=make('button','plain',s.name);
+b.addEventListener('click',()=>ask(i,first?{prepare:s.id}:{go:s.id}));
+states.append(b);return [s,b]});
+const mode=make('button','plain','Make ready first');
+const take=make('button','plain','Take');
+const drop=make('button','plain','Let go');
+mode.setAttribute('aria-pressed',false);
+mode.addEventListener('click',()=>{first=!first;
+mode.classList.toggle('on',first);mode.setAttribute('aria-pressed',first)});
+take.addEventListener('click',()=>ask(i,{take:true}));
+drop.addEventListener('click',()=>ask(i,{letGo:true}));
+bar.append(mode,take,drop);box.append(states,bar,text);
+return v=>{const on=!!v.playing,free=on&&!v.led;
+const s=v.seconds||0;
+head.textContent=on&&v.on?Math.floor(s/60)+':'+String(s%60).padStart(2,'0'):'';
+for(const [state,b] of buttons){b.classList.toggle('on',state.id===v.on);
+b.classList.toggle('next',state.id===v.next);b.disabled=!free;
+b.setAttribute('aria-pressed',state.id===v.on)}
+mode.disabled=!free;take.disabled=drop.disabled=!free||!v.held;
+take.classList.toggle('on',free&&!!v.held&&!!v.ready);
+text.textContent=!on?'It does not play.':v.problem||
+(v.led?'Another machine leads the show.':'')}},
 display(c,i,box){
 const text=make('div','shown');box.append(text);
 return v=>{text.textContent=show(v)}}};

@@ -120,6 +120,25 @@ private:
   std::jthread _thread;
 };
 
+// A flow with two states, as the engine has those that play.
+class TwoStates : public PhPanelFlows {
+public:
+  std::string options() override { return "show\tShow"; }
+  std::optional<Now> now(const std::string &flow) override {
+    std::lock_guard lock(mutex);
+    return flow.empty() && plays ? std::optional(state) : std::nullopt;
+  }
+  bool ask(const std::string &, Ask what, const std::string &id) override {
+    std::lock_guard lock(mutex);
+    asked.emplace_back(what, id);
+    return id != "gone";
+  }
+  std::mutex mutex;
+  bool plays = true;
+  Now state{.states = {{"a", "Attract"}, {"b", "<Main>"}}, .on = "a"};
+  std::vector<std::pair<Ask, std::string>> asked;
+};
+
 class PhControlPanelTest : public PhGraphAssetsTest {
 protected:
   void SetUp() override {
@@ -296,6 +315,64 @@ TEST_F(PhControlPanelTest, TakesNothingAControlCouldNotSay) {
   ASSERT_TRUE(soon([&] { return viewer.panel()["controls"].size() == 1; }));
   EXPECT_EQ(send(viewer, 0, true).status, 200);
   EXPECT_TRUE(show->value("fog").toBool());
+}
+
+TEST_F(PhControlPanelTest, TheStatesOfAFlowAreGoneTo) {
+  using Ask = PhPanelFlows::Ask;
+  TwoStates flows;
+  PhControlPanelResource::setFlows(&flows);
+  panel->setControls({control(Kind::Flow, "")});
+  EXPECT_EQ(panel->controls().front().flowOptions(), "show\tShow");
+  EXPECT_FALSE(panel->controls().front().hasVariable());
+  serve();
+  {
+    const Viewer viewer(port);
+    ASSERT_TRUE(viewer.isThere());
+    const json shown = viewer.panel()["controls"][0];
+    EXPECT_EQ(shown["kind"], "flow");
+    ASSERT_EQ(shown["states"].size(), 2u);
+    EXPECT_EQ(shown["states"][1]["name"], "<Main>");
+    ASSERT_TRUE(soon([&] { return viewer.value(0).is_object(); }));
+    EXPECT_EQ(viewer.value(0)["on"], "a");
+
+    EXPECT_EQ(send(viewer, 0, json{{"go", "b"}}).status, 200);
+    EXPECT_EQ(send(viewer, 0, json{{"prepare", "a"}}).status, 200);
+    EXPECT_EQ(send(viewer, 0, json{{"take", true}}).status, 200);
+    EXPECT_EQ(send(viewer, 0, json{{"letGo", true}}).status, 200);
+    const std::vector<std::pair<Ask, std::string>> wanted{{Ask::GoTo, "b"},
+                                                          {Ask::Prepare, "a"},
+                                                          {Ask::Take, ""},
+                                                          {Ask::LetGo, ""}};
+    EXPECT_EQ(flows.asked, wanted);
+    EXPECT_EQ(send(viewer, 0, json{{"go", "gone"}}).status, 400);
+    for (const json &wrong :
+         {json("b"), json(), json{{"go", 1}}, json{{"go", ""}},
+          json{{"take", false}}, json{{"stop", true}},
+          json{{"go", "a"}, {"take", true}}})
+      EXPECT_EQ(send(viewer, 0, wrong).status, 400) << wrong.dump();
+    EXPECT_EQ(flows.asked.size(), 5u) << "nothing of that was asked for";
+
+    // It goes on of its own accord.
+    {
+      std::lock_guard lock(flows.mutex);
+      flows.state.on = "b";
+      flows.state.isLed = true;
+    }
+    EXPECT_TRUE(soon([&] { return viewer.value(0)["on"] == "b"; }));
+    EXPECT_EQ(send(viewer, 0, json{{"go", "a"}}).status, 400) << "it is led";
+    {
+      std::lock_guard lock(flows.mutex);
+      flows.plays = false;
+    }
+    EXPECT_TRUE(soon([&] {
+      const json value = viewer.value(0);
+      return value.is_object() && value["playing"] == false;
+    }));
+    EXPECT_EQ(send(viewer, 0, json{{"go", "a"}}).status, 400);
+  }
+  while (panel->isEnabled())
+    panel->disable();
+  PhControlPanelResource::setFlows(nullptr);
 }
 
 TEST_F(PhControlPanelTest, AButtonGoesToItsPresetAndIsHeardByAGraph) {

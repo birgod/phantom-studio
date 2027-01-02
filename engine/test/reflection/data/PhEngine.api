@@ -4807,12 +4807,15 @@ type Resource.PaintMaskResource : TextureResource
   property width: int
 type Resource.PanelControl
   constructor()
+  method flowOptions() -> string [reads]
   method variableOptions() -> string [reads]
   property choices: string
   property duration: double [s]
   property easing: TweenEasing
+  property flow: string
   property hasVariable: bool [readonly] [transient]
   property isButton: bool [readonly] [transient]
+  property isFlow: bool [readonly] [transient]
   property kind: PanelControlKind
   property name: string
   property page: string
@@ -5950,6 +5953,7 @@ type Scene.SceneDirector : Subsystem
   method letGo(flowId: string) -> bool
   method prepare(state: string, flowId: string) -> bool
   method take(flowId: string) -> bool
+  method tallies(flowId: string) -> List<SceneFlowTally> [reads]
 type Scene.SceneFlowInfo
   constructor()
   property entered: unsigned long
@@ -5964,6 +5968,12 @@ type Scene.SceneFlowInfo
   property state: string
   property stateId: string
   property within: string
+type Scene.SceneFlowTally
+  constructor()
+  property seconds: double [s]
+  property state: string
+  property stateId: string
+  property visits: unsigned long
 type Scene.SceneInfo
   constructor()
   property currentFps: float
@@ -9184,6 +9194,8 @@ type SceneGraph.SceneFlowNode : GraphNode
   property status: Diagnostic [readonly] [transient]
 type SceneGraph.SceneFlowStartNode : SceneFlowNode
   constructor()
+  property log: bool
+  property resume: SceneResume
 type SceneGraph.SceneSetNode : ContainerNode
   method sceneOptions() -> string [reads]
   property scenes: List<string>
@@ -9609,7 +9621,7 @@ enum OnlineAssetKind: Model=0 Material=1 Environment=2
 enum OnlineAssetSort: Relevance=0 Popular=1 Newest=2 Name=3
 enum OutputColor: SDR=0 PQ=1 HLG=2
 enum OutputSignal: Picture=0 Fill=1 UnshapedFill=2 Key=3
-enum PanelControlKind: Auto=0 Slider=1 Field=2 Toggle=3 Choice=4 Color=5 Pad=6 Display=7 Button=8
+enum PanelControlKind: Auto=0 Slider=1 Field=2 Toggle=3 Choice=4 Color=5 Pad=6 Display=7 Button=8 Flow=9
 enum PanoramicProjectorBlendMode: Normal=0 Additive=1 Multiply=2
 enum PanoramicProjectorShadingMode: Light=0 Decal=1
 enum PaperSize: A5=0 A4=1 A3=2 A2=3 A1=4 A0=5 Letter=6 Tabloid=7
@@ -9682,6 +9694,7 @@ enum SceneDependencyKind: CameraFeed=0 RenderTexture=1 Timeline=2 Program=3 Wire
 enum SceneFlowPhase: Settled=0 Reading=1 Opening=2 Loading=3 Ready=4 Starting=5 Changing=6
 enum SceneLeave: Stop=0 Pause=1 Close=2
 enum ScenePinKind: Canvas=0 Camera=1 Input=2
+enum SceneResume: Never=0 AfterFailure=1 Always=2
 enum SceneState: Stopped=0 Running=1 Paused=2
 enum SceneSyncPolicy: Wait=0 Latest=1
 enum SceneTransitionWhen: Fired=0 Finished=1 After=2

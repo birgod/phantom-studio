@@ -339,6 +339,7 @@ struct PhSceneFlow::Impl {
   // Of the play that is on.
   bool hasBegun = false;
   bool hasFired = false; // Flow Start
+  std::string resumedAt; // the state it has on again instead
   double sinceRead = 0.0;
   uint64_t heard = 0;
   std::map<std::string, std::string> failures; // by state
@@ -430,7 +431,10 @@ PhSceneFlowPlan PhSceneFlow::read() {
   bool hasStart = false;
   for (PhGraphNode *node : wires.nodes()) {
     if (auto *start = dynamic_cast<PhSceneFlowStartNode *>(node)) {
-      hasStart = true;
+      if (!std::exchange(hasStart, true)) {
+        plan.resume = start->resume();
+        plan.isLogged = start->log();
+      }
       for (const auto *state :
            statesAfter(wires, outputsNamed(*start, {"failed"})))
         impl.refuge.insert(state->id());
@@ -587,6 +591,7 @@ void PhSceneFlow::onSceneStart() {
   PhGraphScene::onSceneStart();
   Impl &impl = *_impl;
   impl.hasFired = false;
+  impl.resumedAt.clear();
   impl.sinceRead = 0.0;
   impl.failures.clear();
   impl.taken.clear();
@@ -663,6 +668,15 @@ void PhSceneFlow::onSceneUpdate(double deltaTime) {
   std::vector<std::string> start;
   each(std::type_identity<PhSceneFlowStartNode>{},
        [&](const PhSceneFlowStartNode &node) { start.push_back(node.id()); });
+  // ⚠️ Before what happened: the state it was to go on with may have failed by
+  // now.
+  if (const auto at = impl.hasFired ? std::nullopt : all.beginsAt(id())) {
+    impl.hasFired = true;
+    impl.resumedAt = *at;
+    if (at->empty())
+      for (const std::string &id : start)
+        fire(id, "started");
+  }
   bool isOver = false;
   for (const PhSceneFlowEvent &event : events)
     switch (event.kind) {
@@ -677,7 +691,12 @@ void PhSceneFlow::onSceneUpdate(double deltaTime) {
       fire(event.stateId, "done");
       break;
     case PhSceneFlowEventKind::Failed:
-      if (impl.handlesFailure.contains(event.stateId))
+      // What was on when the show went down is there no more.
+      if (event.stateId == impl.resumedAt && info.stateId.empty()) {
+        impl.resumedAt.clear();
+        for (const std::string &id : start)
+          fire(id, "started");
+      } else if (impl.handlesFailure.contains(event.stateId))
         fire(event.stateId, "failed");
       // The refuge itself: to have it on again would fail again, for ever.
       else if (!impl.refuge.contains(event.stateId))
@@ -687,11 +706,6 @@ void PhSceneFlow::onSceneUpdate(double deltaTime) {
     case PhSceneFlowEventKind::Unready: // the show goes on as it is
       break;
     }
-  if (!impl.hasFired) {
-    impl.hasFired = true;
-    for (const std::string &id : start)
-      fire(id, "started");
-  }
 
   PhGraphScene::onSceneUpdate(deltaTime);
 
