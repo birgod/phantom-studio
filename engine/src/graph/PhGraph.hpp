@@ -138,6 +138,10 @@ public:
   // says so; it is no part of its file.
   const std::string &family() const;
   void setFamily(const std::string &family);
+  // A family whose nodes it takes beside its own: a Scene Flow plays as any
+  // graph does, and has states as well. Empty for none.
+  const std::string &extraFamily() const;
+  void setExtraFamily(const std::string &family);
   // Whether a graph of `family` is made of nodes of this kind.
   static bool takesNode(const std::string &family, const PhTypeInfo &type);
 

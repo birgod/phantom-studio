@@ -1,0 +1,601 @@
+#include "scene/graph/PhSceneFlow.hpp"
+
+#include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
+#include "core/PhLog.hpp"
+#include "graph/PhContainerNode.hpp"
+#include "graph/PhGraphConnection.hpp"
+#include "graph/PhGraphContainer.hpp"
+#include "graph/PhGraphInterfaceNode.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/flow/PhWirelessNodes.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "scene/graph/nodes/states/PhSceneFlowNodes.hpp"
+
+#include <algorithm>
+#include <map>
+#include <optional>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace {
+
+// How often what the graph says is looked at again while it plays.
+constexpr double kReadEvery = 0.25;
+
+using Ports = std::vector<PhGraphPort *>;
+
+// Where the pulses of a graph go, as it steps (PhGraphExecutor): from node to
+// node, through the edges of groups and from a Send to its Receives.
+class Wires {
+public:
+  explicit Wires(const PhGraph &graph) {
+    collect(graph.rootContainer());
+    std::unordered_map<PhGraphPort *, Ports> wired;
+    for (const PhGraphConnection *wire : _wires)
+      if (wire->fromPort() && wire->toPort() && wire->fromPort()->isExec())
+        wired[wire->fromPort()].push_back(wire->toPort());
+
+    // What goes into the key comes out of these.
+    std::unordered_map<PhGraphPort *, Ports> passes;
+    for (PhGraphNode *node : _all)
+      if (const auto *group = groupOf(node))
+        for (const PhGraphInterfaceSlot &slot : group->interfaceSlots()) {
+          PhGraphPort *outside = group->findPort(slot.externalPortId);
+          PhGraphPort *inside = group->proxyPort(slot);
+          if (!outside || !inside)
+            continue;
+          if (slot.direction == PhGraphPortDirection::Input)
+            passes[outside].push_back(inside);
+          else
+            passes[inside].push_back(outside);
+        }
+    for (const auto &[receive, sends] : phWirelessLinks(_all))
+      if (receive->pin()->isExec())
+        for (const PhWirelessNode *send : sends)
+          passes[send->pin()].push_back(receive->pin());
+
+    for (PhGraphNode *node : _all) {
+      if (groupOf(node) || dynamic_cast<PhWirelessNode *>(node) ||
+          (node->parent() && dynamic_cast<PhGraphInterfaceNode *>(node)))
+        continue;
+      _nodes.push_back(node);
+      for (PhGraphPort *output : node->outputs()) {
+        if (!output->isExec())
+          continue;
+        Ports open = wired[output];
+        std::ranges::reverse(open);
+        std::unordered_set<PhGraphPort *> seen;
+        while (!open.empty()) {
+          PhGraphPort *port = open.back();
+          open.pop_back();
+          if (!seen.insert(port).second)
+            continue;
+          if (const auto it = passes.find(port); it != passes.end()) {
+            for (PhGraphPort *out : it->second)
+              open.insert(open.end(), wired[out].begin(), wired[out].end());
+            continue;
+          }
+          _targets[output].push_back(port);
+          _sources[port].push_back(output);
+        }
+      }
+    }
+  }
+
+  // Those that are run, in the order they were made.
+  const std::vector<PhGraphNode *> &nodes() const { return _nodes; }
+  const Ports &targets(PhGraphPort *output) const {
+    return at(_targets, output);
+  }
+  const Ports &sources(PhGraphPort *input) const { return at(_sources, input); }
+
+private:
+  std::vector<PhGraphNode *> _all;
+  std::vector<PhGraphConnection *> _wires;
+  std::vector<PhGraphNode *> _nodes;
+  std::unordered_map<PhGraphPort *, Ports> _targets;
+  std::unordered_map<PhGraphPort *, Ports> _sources;
+
+  // What runs apart (a For Each) has steps of its own, and is a node here.
+  static PhContainerNode *groupOf(PhGraphNode *node) {
+    auto *group = dynamic_cast<PhContainerNode *>(node);
+    return group && !group->runsApart() ? group : nullptr;
+  }
+  void collect(const PhGraphContainer &contents) {
+    for (PhGraphNode *node : contents.nodes())
+      _all.push_back(node);
+    for (PhGraphConnection *wire : contents.connections())
+      _wires.push_back(wire);
+    for (PhGraphNode *node : contents.nodes())
+      if (const auto *group = groupOf(node))
+        collect(group->container());
+  }
+  static const Ports &at(const std::unordered_map<PhGraphPort *, Ports> &map,
+                         PhGraphPort *port) {
+    static const Ports none;
+    const auto it = map.find(port);
+    return it != map.end() ? it->second : none;
+  }
+};
+
+// The states the pulses of `from` come to first, the nearest first.
+std::vector<PhSceneStateNode *> statesAfter(const Wires &wires, Ports from) {
+  std::vector<PhSceneStateNode *> states;
+  std::unordered_set<PhGraphNode *> seen;
+  for (size_t i = 0; i < from.size(); ++i)
+    for (PhGraphPort *target : wires.targets(from[i])) {
+      PhGraphNode *node = target->node();
+      if (!node || !seen.insert(node).second)
+        continue;
+      if (auto *state = dynamic_cast<PhSceneStateNode *>(node))
+        states.push_back(state);
+      else
+        for (PhGraphPort *output : node->outputs())
+          if (output->isExec())
+            from.push_back(output);
+    }
+  return states;
+}
+
+Ports outputsNamed(const PhGraphNode &node,
+                   std::initializer_list<const char *> names) {
+  Ports ports;
+  for (const char *name : names)
+    if (PhGraphPort *port = node.findOutput(name))
+      ports.push_back(port);
+  return ports;
+}
+
+// A pulse could come to these: followed from where something can begin. Loops
+// of states nothing leads into are not among them.
+std::unordered_set<const PhGraphNode *> reached(const Wires &wires) {
+  std::unordered_set<const PhGraphNode *> found;
+  const auto isFed = [&](PhGraphPort *input) {
+    return std::ranges::any_of(
+        wires.sources(input),
+        [&](const PhGraphPort *from) { return found.contains(from->node()); });
+  };
+  const auto isReached = [&](const PhGraphNode &node) {
+    if (dynamic_cast<const PhSceneFlowStartNode *>(&node))
+      return true;
+    if (const auto *way = dynamic_cast<const PhSceneTransitionNode *>(&node))
+      return (wires.sources(way->findInput("from")).empty() ||
+              isFed(way->findInput("from"))) &&
+             (way->when() != PhSceneTransitionWhen::Fired ||
+              isFed(way->findInput("go")));
+    if (const auto *state = dynamic_cast<const PhSceneStateNode *>(&node))
+      return isFed(state->findInput("enter"));
+    // Of any other kind: it may fire of its own accord, unless pulses are what
+    // it is run by.
+    bool isWired = false;
+    for (PhGraphPort *input : node.inputs())
+      if (input->isExec() && !wires.sources(input).empty()) {
+        isWired = true;
+        if (isFed(input))
+          return true;
+      }
+    return !isWired;
+  };
+  for (bool isMore = true; isMore;) {
+    isMore = false;
+    for (const PhGraphNode *node : wires.nodes())
+      if (!found.contains(node) && isReached(*node)) {
+        found.insert(node);
+        isMore = true;
+      }
+  }
+  return found;
+}
+
+bool isWrong(const PhDiagnostic &status) {
+  return status.severity == PhSeverity::Warning ||
+         status.severity == PhSeverity::Error;
+}
+
+PhSceneDirector *director() {
+  return PhEngine::instance().findSubsystem<PhSceneDirector>();
+}
+
+// What is wrong with the scenes a node names; an empty message for nothing.
+PhDiagnostic checkScenes(const std::vector<std::string> &scenes) {
+  const PhSceneDirector *all = director();
+  for (const std::string &id : scenes) {
+    const auto asset = all ? all->findSceneAsset(id) : std::nullopt;
+    if (all && !asset)
+      return PhDiagnostic::error("A scene of it is not in the project.");
+    if (asset && asset->isFlow)
+      return PhDiagnostic::error("'" + asset->label +
+                                 "' is a Scene Flow: it cannot be a scene of "
+                                 "another.");
+  }
+  return PhDiagnostic::ok("");
+}
+
+} // namespace
+
+struct PhSceneFlow::Impl {
+  PhSceneFlowPlan plan;
+  // What read() found wrong, by node id, and the worst of it.
+  std::map<std::string, PhDiagnostic> wrong;
+  PhDiagnostic worst = PhDiagnostic::ok("");
+
+  // What the nodes come to, as read() saw them; only good until the graph is
+  // edited, so update() works by ids.
+  struct Way {
+    std::vector<std::string> from;
+    bool isFromAny = false;
+  };
+  std::map<std::string, Way> ways;
+  std::unordered_set<std::string> handlesFailure; // states
+  std::unordered_set<std::string> refuge;         // states `failed` leads to
+
+  // Of the play that is on.
+  bool hasBegun = false;
+  bool hasFired = false; // Flow Start
+  double sinceRead = 0.0;
+  uint64_t heard = 0;
+  std::map<std::string, std::string> failures; // by state
+  // Which stay a way was last taken in by itself: once in each.
+  std::map<std::string, uint64_t> taken;
+};
+
+PhSceneFlow::PhSceneFlow() : _impl(std::make_unique<Impl>()) {
+  graph().setExtraFamily(kFamily);
+  // A file that is read replaces these (PhGraphArchive::loadGraph).
+  auto *start = graph().addNode(std::make_shared<PhSceneFlowStartNode>());
+  auto *state = graph().addNode(std::make_shared<PhSceneStateNode>());
+  start->setPosition({0.0f, 0.0f});
+  state->setPosition({320.0f, 0.0f});
+  graph().connectByPortNames(start, "started", state, "enter");
+}
+
+// ⚠️ Here and not in the base's destructor: onSceneStop is this class's.
+PhSceneFlow::~PhSceneFlow() {
+  if (sceneState() != SceneState::Stopped)
+    stop();
+}
+
+PhTypeInfo *PhSceneFlow::ownType() const {
+  return PhTypeRegistry::getType<PhSceneFlow>();
+}
+
+PhSceneFlowPlan PhSceneFlow::read() {
+  Impl &impl = *_impl;
+  const Wires wires(graph());
+  const auto isReached = reached(wires);
+  PhSceneFlowPlan plan;
+  impl.ways.clear();
+  impl.wrong.clear();
+  impl.handlesFailure.clear();
+  impl.refuge.clear();
+  impl.worst = PhDiagnostic::ok("");
+  const auto blame = [&](const PhGraphNode &node, PhDiagnostic what) {
+    if (!isWrong(what) || impl.wrong.contains(node.id()))
+      return;
+    if (what.severity > impl.worst.severity) {
+      impl.worst = what;
+      impl.worst.message = node.name() + ": " + what.message;
+    }
+    impl.wrong[node.id()] = std::move(what);
+  };
+
+  // States any of the ways from everywhere leads to.
+  std::vector<PhSceneStateNode *> fromAny;
+  for (PhGraphNode *node : wires.nodes())
+    if (const auto *way = dynamic_cast<PhSceneTransitionNode *>(node)) {
+      Impl::Way &known = impl.ways[way->id()];
+      const Ports &from = wires.sources(way->findInput("from"));
+      known.isFromAny = from.empty();
+      for (const PhGraphPort *source : from)
+        if (dynamic_cast<const PhSceneStateNode *>(source->node()))
+          known.from.push_back(source->node()->id());
+        else
+          blame(*way, PhDiagnostic::warning(
+                          "`from` takes the `onward` of states only."));
+      if (known.isFromAny)
+        for (auto *state : statesAfter(wires, outputsNamed(*way, {"to"})))
+          fromAny.push_back(state);
+      if (wires.targets(way->findOutput("to")).empty())
+        blame(*way, PhDiagnostic::warning("It leads to no state: wire `to`."));
+      else if (way->when() == PhSceneTransitionWhen::Fired &&
+               wires.sources(way->findInput("go")).empty())
+        blame(*way, PhDiagnostic::warning(
+                        "Nothing takes it: wire something into `go`, or "
+                        "choose another `when`."));
+    }
+
+  bool hasStart = false;
+  for (PhGraphNode *node : wires.nodes()) {
+    if (auto *start = dynamic_cast<PhSceneFlowStartNode *>(node)) {
+      hasStart = true;
+      for (const auto *state :
+           statesAfter(wires, outputsNamed(*start, {"failed"})))
+        impl.refuge.insert(state->id());
+      if (statesAfter(wires, outputsNamed(*start, {"started"})).empty())
+        blame(*start,
+              PhDiagnostic::warning(
+                  "It leads to no state: wire `started` to the first."));
+    } else if (const auto *state = dynamic_cast<PhSceneStateNode *>(node)) {
+      PhSceneFlowState &planned = plan.states.emplace_back();
+      planned.id = state->id();
+      planned.name = state->name();
+      for (const std::string &id : state->scenes())
+        if (!id.empty())
+          planned.scenes.push_back(id);
+      planned.onLeave = state->onLeave();
+      auto next = statesAfter(
+          wires, outputsNamed(*state, {"done", "onward", "entered"}));
+      next.insert(next.end(), fromAny.begin(), fromAny.end());
+      for (const auto *other : next)
+        if (other != state &&
+            std::ranges::find(planned.next, other->id()) == planned.next.end())
+          planned.next.push_back(other->id());
+      if (!wires.targets(state->findOutput("failed")).empty())
+        impl.handlesFailure.insert(state->id());
+
+      blame(*state, checkScenes(planned.scenes));
+      if (!isReached.contains(state))
+        blame(*state, PhDiagnostic::warning("Nothing leads to it."));
+    } else if (const auto *always = dynamic_cast<PhAlwaysOnNode *>(node)) {
+      std::vector<std::string> scenes = always->scenes();
+      std::erase(scenes, std::string());
+      blame(*always, checkScenes(scenes));
+      for (const std::string &id : scenes)
+        if (std::ranges::find(plan.alwaysOn, id) == plan.alwaysOn.end())
+          plan.alwaysOn.push_back(id);
+    }
+  }
+  if (!hasStart && !isWrong(impl.worst))
+    impl.worst = PhDiagnostic::warning(
+        "It has no Flow Start: nothing is on until something enters a state.");
+
+  // In what runs apart they are seen by nobody.
+  const std::unordered_set<PhGraphNode *> run(wires.nodes().begin(),
+                                              wires.nodes().end());
+  for (PhGraphNode *node : graph().allNodesRecursive())
+    if (dynamic_cast<PhSceneFlowNode *>(node) && !run.contains(node))
+      blame(*node, PhDiagnostic::warning(
+                       "It does nothing in here: what it is in runs apart."));
+
+  // How each is doing beside that.
+  const auto info = hasBegun() ? director()->find(id()) : std::nullopt;
+  for (PhGraphNode *node : graph().allNodesRecursive()) {
+    auto *ours = dynamic_cast<PhSceneFlowNode *>(node);
+    if (!ours)
+      continue;
+    if (const auto it = impl.wrong.find(node->id()); it != impl.wrong.end()) {
+      ours->setStatus(it->second);
+      continue;
+    }
+    const auto failure = impl.failures.find(node->id());
+    if (!dynamic_cast<PhSceneStateNode *>(node))
+      ours->setStatus(PhDiagnostic::ok(""));
+    else if (failure != impl.failures.end())
+      ours->setStatus(PhDiagnostic::error("It failed: " + failure->second));
+    else if (info && info->nextId == node->id())
+      ours->setStatus(PhDiagnostic::info("Being made ready."));
+    else if (info && info->stateId == node->id())
+      ours->setStatus(PhDiagnostic::ok("On."));
+    else
+      ours->setStatus(PhDiagnostic::info("Not on."));
+  }
+  return plan;
+}
+
+bool PhSceneFlow::hasBegun() const { return _impl->hasBegun && director(); }
+
+PhDiagnostic PhSceneFlow::status() const {
+  if (const auto info = hasBegun() ? director()->find(id()) : std::nullopt) {
+    if (!info->problem.empty())
+      return PhDiagnostic::error(info->problem);
+    if (isWrong(_impl->worst))
+      return _impl->worst;
+    if (!info->nextId.empty())
+      return PhDiagnostic::info("'" + info->next + "' is being made ready.");
+    return info->stateId.empty()
+               ? PhDiagnostic::info("No state is on.")
+               : PhDiagnostic::ok("'" + info->state + "' is on.");
+  }
+  return isWrong(_impl->worst) ? _impl->worst
+                               : PhDiagnostic::info("It does not play.");
+}
+
+std::string PhSceneFlow::currentState() const {
+  const auto info = hasBegun() ? director()->find(id()) : std::nullopt;
+  return info ? info->state : std::string();
+}
+
+bool PhSceneFlow::goTo(const std::string &state) {
+  return hasBegun() && director()->goTo(state, id());
+}
+
+void PhSceneFlow::previewExpressions() {
+  PhGraphScene::previewExpressions();
+  // What is wrong with it shows as it is edited.
+  read();
+}
+
+void PhSceneFlow::onSceneStart() {
+  // Run by run there would be nobody to be in a state.
+  if (execution() == PhGraphExecution::OneShot)
+    setExecution(PhGraphExecution::Continuous);
+  PhGraphScene::onSceneStart();
+  Impl &impl = *_impl;
+  impl.hasFired = false;
+  impl.sinceRead = 0.0;
+  impl.failures.clear();
+  impl.taken.clear();
+  impl.plan = read();
+  if (auto *all = director()) {
+    impl.heard = all->begin(id(), name(), impl.plan);
+    impl.hasBegun = true;
+  }
+}
+
+void PhSceneFlow::onSceneStop() {
+  if (hasBegun())
+    director()->end(id());
+  _impl->hasBegun = false;
+  PhGraphScene::onSceneStop();
+  _impl->failures.clear();
+  for (PhGraphNode *node : graph().allNodesRecursive())
+    if (auto *state = dynamic_cast<PhSceneStateNode *>(node))
+      state->show(false, 0.0, {});
+  read();
+}
+
+void PhSceneFlow::onSceneUpdate(double deltaTime) {
+  Impl &impl = *_impl;
+  if (!hasBegun()) {
+    PhGraphScene::onSceneUpdate(deltaTime);
+    return;
+  }
+  PhSceneDirector &all = *director();
+
+  // Edited while it plays, it goes on as it is now.
+  impl.sinceRead += deltaTime;
+  const auto readAgain = [&] {
+    impl.sinceRead = 0.0;
+    if (PhSceneFlowPlan plan = read(); plan != impl.plan) {
+      impl.plan = std::move(plan);
+      all.setPlan(id(), impl.plan);
+    }
+  };
+  if (impl.sinceRead >= kReadEvery)
+    readAgain();
+
+  const auto info = all.find(id()).value_or(PhSceneFlowInfo{});
+  const auto events = all.eventsSince(id(), impl.heard);
+  if (!events.empty())
+    impl.heard = events.back().sequence;
+  for (const PhSceneFlowEvent &event : events)
+    if (event.kind == PhSceneFlowEventKind::Entered)
+      impl.failures.erase(event.stateId);
+    else if (event.kind == PhSceneFlowEventKind::Failed)
+      impl.failures[event.stateId] = event.message;
+
+  // ⚠️ Found anew each time: what a pulse runs may edit the graph.
+  const auto each = [this]<typename Node>(std::type_identity<Node>,
+                                          const auto &work) {
+    for (PhGraphNode *node : graph().allNodesRecursive())
+      if (auto *ours = dynamic_cast<Node *>(node))
+        work(*ours);
+  };
+  const auto fire = [this](const std::string &nodeId, const char *output) {
+    if (PhGraphNode *node = graph().findNodeRecursive(nodeId))
+      node->trigger(output);
+  };
+
+  // What became of it, on the pins before anything is told of it.
+  each(std::type_identity<PhSceneStateNode>{}, [&](PhSceneStateNode &state) {
+    const bool isOn = state.id() == info.stateId;
+    const auto failure = impl.failures.find(state.id());
+    state.show(isOn, isOn ? info.seconds : 0.0,
+               failure != impl.failures.end() ? failure->second
+                                              : std::string());
+  });
+  std::vector<std::string> start;
+  each(std::type_identity<PhSceneFlowStartNode>{},
+       [&](const PhSceneFlowStartNode &node) { start.push_back(node.id()); });
+  bool isOver = false;
+  for (const PhSceneFlowEvent &event : events)
+    switch (event.kind) {
+    case PhSceneFlowEventKind::Entered:
+      fire(event.stateId, "entered");
+      break;
+    case PhSceneFlowEventKind::Left:
+      fire(event.stateId, "left");
+      break;
+    case PhSceneFlowEventKind::Finished:
+      isOver = isOver || event.stateId == info.stateId;
+      fire(event.stateId, "done");
+      break;
+    case PhSceneFlowEventKind::Failed:
+      if (impl.handlesFailure.contains(event.stateId))
+        fire(event.stateId, "failed");
+      // The refuge itself: to have it on again would fail again, for ever.
+      else if (!impl.refuge.contains(event.stateId))
+        for (const std::string &id : start)
+          fire(id, "failed");
+      break;
+    }
+  if (!impl.hasFired) {
+    impl.hasFired = true;
+    for (const std::string &id : start)
+      fire(id, "started");
+  }
+
+  PhGraphScene::onSceneUpdate(deltaTime);
+
+  // The ways on. One that is taken by itself is so once in a stay, and not
+  // while another state is being made ready already.
+  const bool isSettled = !info.stateId.empty() && info.nextId.empty();
+  std::vector<std::string> go;
+  each(std::type_identity<PhSceneTransitionNode>{},
+       [&](PhSceneTransitionNode &way) {
+         const bool isAsked = way.takeAsked();
+         const auto known = impl.ways.find(way.id());
+         if (known == impl.ways.end() ||
+             !(known->second.isFromAny ||
+               std::ranges::find(known->second.from, info.stateId) !=
+                   known->second.from.end()))
+           return;
+         const bool isDue =
+             isSettled &&
+             ((way.when() == PhSceneTransitionWhen::Finished && isOver) ||
+              (way.when() == PhSceneTransitionWhen::After &&
+               info.seconds >= way.seconds()));
+         uint64_t &taken = impl.taken[way.id()];
+         if (!isAsked && (!isDue || taken == info.entered))
+           return;
+         taken = info.entered;
+         go.push_back(way.id());
+       });
+  for (const std::string &id : go)
+    fire(id, "to");
+
+  // Of several that are asked for at once, the first in the graph.
+  std::string wanted;
+  each(std::type_identity<PhSceneStateNode>{}, [&](PhSceneStateNode &state) {
+    if (state.takeAsked() && wanted.empty())
+      wanted = state.id();
+  });
+  if (wanted.empty())
+    return;
+  // One that was made a moment ago is in no plan yet.
+  if (std::ranges::find(impl.plan.states, wanted, &PhSceneFlowState::id) ==
+      impl.plan.states.end())
+    readAgain();
+  impl.failures.erase(wanted);
+  all.enter(id(), wanted);
+}
+
+PH_REGISTRATION {
+  PhType<PhSceneFlow>("SceneFlow")
+      .module("SceneGraph")
+      .constructor<>()
+      .base<PhGraphScene>()
+      .typeMeta(PhMeta::Description,
+                "Which scenes of the project play when, and what leads from "
+                "one to the next: states, and ways between them. Choose it at "
+                "launch and it plays the show.")
+      .typeMeta(PhMeta::SceneKind, "Flow")
+      .typeMeta(PhMeta::AssetIcon, "sitemap")
+      .typeMeta(PhMeta::AssetColor, "#4ec9b0")
+      .readOnlyProperty("status", &PhSceneFlow::status)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "What is wrong with it, or how it is doing while it plays.")
+      .readOnlyProperty("currentState", &PhSceneFlow::currentState)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description, "The state that is on; empty for none.")
+      .method("goTo", &PhSceneFlow::goTo)
+      .params({"state"})
+      .meta(PhMeta::Description,
+            "Have the state of this name on next. False when there is none, or "
+            "the flow does not play.");
+}

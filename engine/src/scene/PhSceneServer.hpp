@@ -23,6 +23,9 @@ class PhSceneRuntime;
 struct PH_API PhSceneOpenedEvent {
   std::string assetPath;
   std::string sceneId;
+  // Opened to be worked on or looked at, rather than by what plays the show
+  // (openSceneToPlay): a front end shows this one as a document.
+  bool isDocument = true;
 };
 struct PH_API PhSceneModifiedEvent {
   std::string assetPath;
@@ -108,6 +111,16 @@ public:
   // path; asking again hands back the one already open. Returns its id, empty
   // when the asset is not a scene. The scene is named by the asset's file.
   std::string openSceneAsset(const std::string &assetPath);
+  // The same for what plays a show (PhSceneDirector): the event says that it is
+  // no document, so an editor makes no tab for every scene of it.
+  std::string openSceneToPlay(const std::string &assetPath);
+  // Who has an open scene, by a name of their own ("editor"): closed by one, it
+  // stays for the others.
+  void holdScene(const std::string &sceneId, const std::string &holder);
+  // `holder` no longer has it. It is closed once nobody has, if this one or one
+  // before asked for that with `close`. True when it is closed now.
+  bool releaseScene(const std::string &sceneId, const std::string &holder,
+                    bool close);
   // What the scenes at `assetPaths` draw on, read on loading threads ahead of
   // opening them: every picture, model and the like their files name, and the
   // ones the materials and prefabs they name name in turn. Returns at once,
@@ -188,6 +201,7 @@ public:
   bool stepsRuntimes() const;
 
 private:
+  std::string openAsset(const std::string &assetPath, bool isDocument);
   // As registerScene(); one that is loaded next says what is in it then.
   bool addScene(const std::string &name, std::shared_ptr<PhScene> scene,
                 bool loadsNext);

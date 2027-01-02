@@ -8,6 +8,8 @@
 #include "reflection/PhReflection.hpp"
 #include "resource/device/PhGamepadResource.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <set>
 
 namespace {
@@ -283,6 +285,105 @@ void PhMouseNode::process() {
     trigger("released");
 }
 
+// ── Idle ─────────────────────────────────────────────────────────────────────
+
+struct PhIdleNode::Impl {
+  double idleSeconds = 60.0;
+  PhInputScope scope = PhInputScope::Application;
+
+  bool primed = false;
+  uint64_t keys = 0;
+  uint64_t pointers = 0;
+  uint64_t seenReset = 0;
+  double quiet = 0.0;
+  bool isIdle = false;
+
+  // Whether anything arrived since this was asked last.
+  bool heard(const PhInputServer &server) {
+    const auto take = [bit = phInputScopeBit(scope)](const auto &records,
+                                                     uint64_t &cursor) {
+      if (!records.empty())
+        cursor = records.back().sequence;
+      return std::ranges::any_of(records, [bit](const auto &each) {
+        return (each.scopes & bit) != 0;
+      });
+    };
+    const bool isKey = take(server.keyRecordsSince(keys), keys);
+    return take(server.pointerRecordsSince(pointers), pointers) || isKey;
+  }
+};
+
+PhIdleNode::PhIdleNode() : _impl(std::make_unique<Impl>()) {
+  setName("Idle");
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
+  addExecInput("reset");
+  addOutput("isIdle", "bool");
+  addOutput("seconds", "number");
+  addExecOutput("idle");
+  addExecOutput("active");
+}
+
+PhIdleNode::~PhIdleNode() = default;
+
+double PhIdleNode::idleSeconds() const { return _impl->idleSeconds; }
+void PhIdleNode::setIdleSeconds(double seconds) {
+  seconds = std::isfinite(seconds) ? std::max(seconds, 0.0) : 0.0;
+  if (_impl->idleSeconds == seconds)
+    return;
+  _impl->idleSeconds = seconds;
+  notifyPropertyChanged("idleSeconds");
+}
+
+PhInputScope PhIdleNode::scope() const { return _impl->scope; }
+void PhIdleNode::setScope(PhInputScope scope) {
+  if (_impl->scope == scope)
+    return;
+  _impl->scope = scope;
+  _impl->primed = false;
+  notifyPropertyChanged("scope");
+}
+
+void PhIdleNode::onStart() {
+  PhGraphNode::onStart();
+  _impl->primed = false;
+  _impl->quiet = 0.0;
+  _impl->isIdle = false;
+}
+
+// ⚠️ A step that took far longer is the machine's doing, asleep or busy, and
+// nobody had the time to touch anything in it.
+void PhIdleNode::onUpdate(double deltaTime) {
+  PhGraphNode::onUpdate(deltaTime);
+  _impl->quiet += std::clamp(deltaTime, 0.0, 1.0);
+}
+
+void PhIdleNode::process() {
+  auto &impl = *_impl;
+  const uint64_t reset = findInput("reset")->revision();
+  bool isActive = false;
+  if (const auto *server = inputServer()) {
+    if (!impl.primed) {
+      impl.primed = true;
+      impl.keys = server->keyCursor();
+      impl.pointers = server->pointerCursor();
+      impl.seenReset = reset;
+    }
+    isActive = impl.heard(*server);
+  }
+  if (reset != std::exchange(impl.seenReset, reset))
+    isActive = true;
+
+  const bool wasIdle = impl.isIdle;
+  if (isActive)
+    impl.quiet = 0.0;
+  impl.isIdle = !isActive && impl.quiet >= impl.idleSeconds;
+
+  findOutput("isIdle")->setValue(PhVariant(impl.isIdle));
+  findOutput("seconds")->setValue(impl.quiet);
+  if (impl.isIdle != wasIdle)
+    trigger(impl.isIdle ? "idle" : "active");
+}
+
 // ── Gamepad ──────────────────────────────────────────────────────────────────
 
 struct PhGamepadNode::Impl {
@@ -427,6 +528,29 @@ PH_REGISTRATION {
       .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::Description,
             "System scope only: the pointing device, by name. Empty is any.");
+
+  PhType<PhIdleNode>("IdleNode")
+      .module("Graph")
+      .constructor<>()
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Input")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Description,
+                "Fires `idle` once nobody has touched the keys, the mouse or "
+                "the screen for a while, and `active` as somebody does again. "
+                "Anything else that shows that somebody is there -- a sensor, "
+                "a gamepad -- goes into `reset`.")
+      .property("idleSeconds", &PhIdleNode::idleSeconds,
+                &PhIdleNode::setIdleSeconds)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::Description, "How long that is.")
+      .property("scope", &PhIdleNode::scope, &PhIdleNode::setScope)
+      .meta(PhMeta::Description,
+            "What counts. View: at a view that has taken the input, or at an "
+            "output window. Application: at the application while it is in "
+            "front. System: anywhere on the machine -- needs global input "
+            "(Settings > Devices > Input), and is Application without it.");
 
   PhType<PhGamepadNode>("GamepadNode")
       .module("Graph")

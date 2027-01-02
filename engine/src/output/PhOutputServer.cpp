@@ -23,6 +23,7 @@
 #include "resource/output/PhOutputResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/PhSceneBoard.hpp"
+#include "scene/PhSceneDirector.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
@@ -332,13 +333,16 @@ std::vector<LayoutOutput> collectScreens(const PhSceneRuntime &runtime,
 // one: the scene you open is the one that goes out, which also puts the choice
 // on the right side of the settings split -- which rig this machine is driving
 // is a fact about this machine, and the session already records which scenes
-// are open.
+// are open. Only a scene of a Scene Flow that plays waits until it is its turn
+// (PhSceneDirector).
 std::vector<LayoutOutput> collectOpenScreens() {
   std::vector<LayoutOutput> out;
   const std::string here = phShowMachineName();
   auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  const auto *director = PhEngine::instance().findSubsystem<PhSceneDirector>();
   for (const auto &info : scenes.sceneInfos()) {
-    if (info.type != PhScene::SceneType::SceneComposite)
+    if (info.type != PhScene::SceneType::SceneComposite ||
+        (director && director->isOffAir(info.id)))
       continue;
     auto runtime = scenes.findRuntimeForSceneId(info.id);
     if (!runtime)
@@ -482,8 +486,10 @@ struct PhOutputServer::Impl {
   // The audio server's bus layout the taps were last sized against.
   uint64_t mixLayoutVersion = 0;
 
-  // Drop targets no output references anymore.
-  void pruneTargets();
+  // Drop targets no output references anymore, but for those `kept`.
+  void pruneTargets(const std::unordered_set<std::string> &kept = {});
+  // Without dropping its target. False when there is none of this id.
+  bool eraseOutput(uint64_t id);
 };
 
 PhOutputServer::PhOutputServer() : _impl(std::make_unique<Impl>()) {}
@@ -572,9 +578,11 @@ void detachAudio(TargetEntry &entry) {
 }
 } // namespace
 
-void PhOutputServer::Impl::pruneTargets() {
+void PhOutputServer::Impl::pruneTargets(
+    const std::unordered_set<std::string> &kept) {
   std::erase_if(targets, [&](TargetEntry &t) {
     const bool used =
+        kept.contains(t.key) ||
         std::any_of(outputs.begin(), outputs.end(),
                     [&](const Output &o) { return o.targetId == t.key; });
     if (!used) {
@@ -695,16 +703,20 @@ PhOutputLayout PhOutputServer::getOutputLayout(uint64_t outputId) const {
   return {};
 }
 
-void PhOutputServer::removeOutput(uint64_t outputId) {
-  std::lock_guard lock(_impl->mutex);
-  auto it = std::find_if(_impl->outputs.begin(), _impl->outputs.end(),
-                         [&](const Output &o) { return o.id == outputId; });
-  if (it == _impl->outputs.end())
-    return;
+bool PhOutputServer::Impl::eraseOutput(uint64_t id) {
+  const auto it = std::ranges::find(outputs, id, &Output::id);
+  if (it == outputs.end())
+    return false;
   if (auto runtime = runtimeFor(it->sceneId))
     runtime->removeRenderRequest(it->viewportId);
-  _impl->outputs.erase(it);
-  _impl->pruneTargets();
+  outputs.erase(it);
+  return true;
+}
+
+void PhOutputServer::removeOutput(uint64_t outputId) {
+  std::lock_guard lock(_impl->mutex);
+  if (_impl->eraseOutput(outputId))
+    _impl->pruneTargets();
 }
 
 void PhOutputServer::removeOutputsOfTargetType(const std::string &typeName) {
@@ -770,6 +782,14 @@ void PhOutputServer::syncOutputs() {
   // Retire outputs no longer declared, whose scene closed, or whose device
   // asset was edited -- a target built from properties that have since changed
   // describes a device that is no longer the one the project asks for.
+  //
+  // ⚠️ A device that goes on being asked for is not let go of in between: one
+  // scene taking over from another (PhSceneDirector) would close the window on
+  // the projector and open it again, and the audience would see the desktop.
+  // It holds the last picture until the new output has one.
+  std::unordered_set<std::string> kept;
+  for (const auto &screen : screens)
+    kept.insert(screen.targetId);
   std::vector<uint64_t> stale;
   for (const auto &o : _impl->outputs) {
     if (o.componentId.empty())
@@ -787,11 +807,15 @@ void PhOutputServer::syncOutputs() {
       output->layout.signal = declared->signal;
     auto resource = resourceFor(o.targetId);
     if (!resource || resource->version() != o.builtVersion ||
-        bindingFor(o.targetId) != o.builtBinding)
+        bindingFor(o.targetId) != o.builtBinding) {
       stale.push_back(o.id);
+      kept.erase(o.targetId);
+    }
   }
   for (uint64_t id : stale)
-    removeOutput(id);
+    _impl->eraseOutput(id);
+  // Before any is opened: another device may be on the same screen.
+  _impl->pruneTargets(kept);
 
   // The whole canvas goes to the whole of the target, fitted to it: placement
   // on a wall is a mapping canvas's job, not this one's.
@@ -811,6 +835,8 @@ void PhOutputServer::syncOutputs() {
     if (auto *added = _impl->findOutput(id))
       added->componentId = screen.componentId;
   }
+  // And what was kept for an output that could not be added after all.
+  _impl->pruneTargets();
 }
 
 // A tap is sized from its bus when it is attached, and a stream tells its

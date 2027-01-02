@@ -520,6 +520,9 @@ void ensureSingleEditorGrid(PhScene3d &scene) {
 
 namespace {
 
+// Who has the scenes that are open as documents (PhSceneServer::holdScene).
+constexpr const char *kDocumentHolder = "editor";
+
 // The folder of the project open; empty while none is.
 QString openProjectRoot() {
   const PhProject *project = PhEditor::engine().project();
@@ -678,7 +681,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           });
   _sceneOpenedCallback = engine.getSubsystem<PhSceneServer>().opened().connect(
       [self = QPointer<PhMainWindow>(this)](const PhSceneOpenedEvent &event) {
-        if (!self ||
+        // One a Scene Flow opens to play it is no document: with a tab for
+        // each, a show would fill the window with them.
+        if (!self || !event.isDocument ||
             (QThread::currentThread() == self->thread() && self->_openingScene))
           return;
         QMetaObject::invokeMethod(
@@ -1607,7 +1612,13 @@ void PhMainWindow::closeTextDocument(const QString &key) {
 }
 
 void PhMainWindow::requestSceneOpen(const QString &assetPath) {
-  if (_sceneEntries.count(assetPath)) {
+  // Nothing is read for one that is open already, be it without a tab: a Scene
+  // Flow plays it.
+  if (_sceneEntries.count(assetPath) ||
+      !PhEditor::engine()
+           .getSubsystem<PhSceneServer>()
+           .getSceneId(assetPath.toStdString())
+           .empty()) {
     openSceneAsset(assetPath);
     return;
   }
@@ -1642,6 +1653,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       ss.findRuntimeForSceneId(sceneId);
   if (!sceneRuntime)
     return;
+  // A Scene Flow that has it as well neither closes it under its tab, nor loses
+  // it with the tab.
+  ss.holdScene(sceneId, kDocumentHolder);
   // Runs on the calling thread until the threading policy is applied below,
   // so the editor's setup lands before the first frame.
   const PhSceneLifecycleSnapshot opened = sceneRuntime->lifecycleSnapshot();
@@ -2058,7 +2072,8 @@ void PhMainWindow::closeSceneByPath(const QString &assetPath) {
     if (_activeView == it->second.view)
       _activeView = nullptr;
 
-    ss.unregisterScene(assetPath.toStdString());
+    // Closed with its tab, unless a Scene Flow plays it.
+    ss.releaseScene(closingSceneId, kDocumentHolder, true);
 
     // A closed scene is a scene that is gone, so its panel goes too, content
     // and all: opening the asset again makes a new one.
@@ -3751,7 +3766,7 @@ void PhMainWindow::refreshProjectScenes() {
   // The engine's kinds first, in the order they are usually reached for; a
   // plugin's after them.
   static const QStringList kOrder = {"Scene3d", "Scene2d", "SceneComposite",
-                                     "GraphScene"};
+                                     "GraphScene", "SceneFlow"};
   QStringList typeNames;
   for (const std::string &name : as.availableAssetTypes())
     if (PhAssetTypes::describe(name).isScene)

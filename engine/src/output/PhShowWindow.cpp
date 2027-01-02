@@ -9,6 +9,7 @@
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/PhCameraFeed.hpp"
+#include "scene/PhSceneDirector.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
@@ -21,13 +22,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 
-// What the scene made here is registered as. No asset's path.
+// What the window is called, and the scenes made here are registered as, with a
+// number. No asset's path.
 constexpr const char *kSceneName = "Show Window";
 
 // Of the screen, what the window takes at most: its frame and the system's
@@ -130,24 +134,42 @@ PhVector2i windowSizeFor(const PhVector2f &picture) {
 } // namespace
 
 struct PhShowWindow::Impl {
+  // One picture in the window.
+  struct Shown {
+    std::string what; // the id of the canvas, or of the camera
+    uint64_t outputId = 0;
+    std::string ownScene; // the name of the one made for it, if one was
+  };
+
   std::shared_ptr<PhWindowOutputResource> device;
-  uint64_t outputId = 0;
-  bool ownsScene = false;
+  Shown shown;
+  int made = 0;
+  PhSignal<PhSceneAirEvent>::ConnectionId airChanged = 0;
 
   ~Impl() {
+    if (auto *director = PhEngine::instance().findSubsystem<PhSceneDirector>())
+      director->airChanged().disconnect(airChanged);
+    drop(shown);
+  }
+
+  static void drop(const Shown &old) {
     auto &engine = PhEngine::instance();
     // The window first: it would show the scene going.
     if (auto *outputs = engine.findSubsystem<PhOutputServer>();
-        outputs && outputId != 0)
-      outputs->removeOutput(outputId);
+        outputs && old.outputId != 0)
+      outputs->removeOutput(old.outputId);
     if (auto *scenes = engine.findSubsystem<PhSceneServer>();
-        scenes && ownsScene)
-      scenes->unregisterScene(kSceneName);
+        scenes && !old.ownScene.empty())
+      scenes->unregisterScene(old.ownScene);
   }
 
-  // A canvas of its own with what `camera` sees on it, if there is one.
+  void show();
+
+  // A canvas with what `camera` sees on it, if there is one, in a scene made
+  // for it: `own` is its name.
   Canvas makeCanvas(PhSceneServer &scenes,
-                    const std::optional<PhCameraFeedSource> &camera) {
+                    const std::optional<PhCameraFeedSource> &camera,
+                    std::string &own) {
     PhVector2f size(1280.0f, 720.0f);
     if (camera && camera->width > 0 && camera->height > 0)
       size = {static_cast<float>(camera->width),
@@ -174,19 +196,73 @@ struct PhShowWindow::Impl {
       layer->addComponent(std::move(source));
       layer->addComponent(std::make_shared<PhRendererLayerComponent>());
     }
-    const Canvas made{scene->id(), canvas->id(), size};
-    ownsScene = scenes.registerScene(kSceneName, scene);
-    scenes.loadScene(made.sceneId);
+    const Canvas its{scene->id(), canvas->id(), size};
+    if (const std::string name = std::format("{} {}", kSceneName, ++made);
+        scenes.registerScene(name, scene))
+      own = name;
+    scenes.loadScene(its.sceneId);
     // Threaded before it starts, as PhSceneServer::runSceneAsset has it; and
     // it plays, as only a scene that does takes a pointer on.
-    if (const auto runtime = scenes.findRuntimeForSceneId(made.sceneId)) {
+    if (const auto runtime = scenes.findRuntimeForSceneId(its.sceneId)) {
       if (scenes.threadsScenes())
         runtime->setThreaded(true);
       runtime->start();
     }
-    return made;
+    return its;
   }
 };
+
+// What is on air, in the window; no window where that has an output. A scene
+// that is none to look at changes nothing.
+void PhShowWindow::Impl::show() {
+  auto &engine = PhEngine::instance();
+  auto &scenes = engine.getSubsystem<PhSceneServer>();
+  const auto &director = engine.getSubsystem<PhSceneDirector>();
+  std::vector<PhSceneInfo> infos = scenes.sceneInfos();
+  std::erase_if(infos, [&](const PhSceneInfo &info) {
+    return info.name == shown.ownScene || director.isOffAir(info.id);
+  });
+  if (std::ranges::none_of(infos, isToLookAt, &PhSceneInfo::type))
+    return;
+  if (std::ranges::any_of(infos, [&](const PhSceneInfo &info) {
+        return hasOutput(scenes.getObjectDirectory(info.id));
+      })) {
+    drop(std::exchange(shown, {}));
+    return;
+  }
+
+  Shown next;
+  std::optional<Canvas> canvas = firstCanvas(scenes, infos);
+  const auto camera = canvas ? std::nullopt : cameraToShow(scenes, infos);
+  next.what = canvas ? canvas->canvasId : camera ? camera->cameraId : "";
+  if (shown.outputId != 0 && next.what == shown.what)
+    return;
+  if (canvas)
+    PH_LOG_INFO("No canvas has an output: a window shows the first");
+  else if (camera)
+    PH_LOG_INFO("No scene has an output: a window shows '{}'", camera->label);
+  else
+    PH_LOG_WARN("No scene has an output, a canvas or a camera: the window "
+                "is empty");
+  if (!canvas)
+    canvas = makeCanvas(scenes, camera, next.ownScene);
+
+  if (!device) {
+    device = std::make_shared<PhWindowOutputResource>();
+    device->setName(kSceneName);
+    if (canvas->size.x() > 0.0f && canvas->size.y() > 0.0f)
+      device->setWindowSize(windowSizeFor(canvas->size));
+  }
+  next.outputId = engine.getSubsystem<PhOutputServer>().addOutput(
+      canvas->sceneId, canvas->canvasId, device);
+  if (next.outputId == 0) {
+    PH_LOG_WARN("The window to show it in did not open");
+    drop(next);
+    return;
+  }
+  // After the new one: with none in between, the window stays.
+  drop(std::exchange(shown, next));
+}
 
 PhShowWindow::PhShowWindow(std::unique_ptr<Impl> impl)
     : _impl(std::move(impl)) {}
@@ -202,36 +278,14 @@ std::unique_ptr<PhShowWindow> PhShowWindow::openWhereNoneIs() {
   if (const auto *bindings = PhSettingsServer::section<PhOutputBindings>();
       bindings && !bindings->outputEnabled)
     return nullptr;
-  const std::vector<PhSceneInfo> infos = scenes->sceneInfos();
-  if (std::ranges::none_of(infos, isToLookAt, &PhSceneInfo::type) ||
-      std::ranges::any_of(infos, [&](const PhSceneInfo &info) {
-        return hasOutput(scenes->getObjectDirectory(info.id));
-      }))
-    return nullptr;
-
   auto impl = std::make_unique<Impl>();
-  std::optional<Canvas> canvas = firstCanvas(*scenes, infos);
-  if (!canvas) {
-    const auto camera = cameraToShow(*scenes, infos);
-    if (camera)
-      PH_LOG_INFO("No scene has an output: a window shows '{}'", camera->label);
-    else
-      PH_LOG_WARN("No scene has an output, a canvas or a camera: the window "
-                  "is empty");
-    canvas = impl->makeCanvas(*scenes, camera);
-  } else {
-    PH_LOG_INFO("No canvas has an output: a window shows the first");
-  }
-
-  impl->device = std::make_shared<PhWindowOutputResource>();
-  impl->device->setName(kSceneName);
-  if (canvas->size.x() > 0.0f && canvas->size.y() > 0.0f)
-    impl->device->setWindowSize(windowSizeFor(canvas->size));
-  impl->outputId =
-      outputs->addOutput(canvas->sceneId, canvas->canvasId, impl->device);
-  if (impl->outputId == 0) {
-    PH_LOG_WARN("The window to show it in did not open");
+  impl->show();
+  auto *director = engine.findSubsystem<PhSceneDirector>();
+  const bool follows = director && !director->flows().empty();
+  if (follows)
+    impl->airChanged = director->airChanged().connect(
+        [impl = impl.get()](const PhSceneAirEvent &) { impl->show(); });
+  if (!follows && impl->shown.outputId == 0)
     return nullptr;
-  }
   return std::unique_ptr<PhShowWindow>(new PhShowWindow(std::move(impl)));
 }

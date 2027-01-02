@@ -53,6 +53,8 @@ public:
   std::vector<PhLinkEdit> takeLinkEdits() override;
 
 protected:
+  // Whose properties its file has beside the graph: a kind of its own says so.
+  virtual PhTypeInfo *ownType() const;
   // The graph works them out, before its nodes run.
   std::vector<PhObject *> expressionObjects() const override { return {}; }
   void onSceneLoad() override;

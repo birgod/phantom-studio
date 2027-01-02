@@ -27,6 +27,7 @@
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneSnapshots.hpp"
 #include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhSceneFlow.hpp"
 #include "serialization/PhArchiveFile.hpp"
 #include "settings/PhSettingsServer.hpp"
 
@@ -152,6 +153,9 @@ struct PhSceneEntry {
   std::string sceneId;
   PhScene::SceneType sceneType = PhScene::SceneType::Custom;
   std::shared_ptr<PhSceneRuntime> runtime;
+  // Who has it (holdScene), and whether one that let go of it wanted it closed.
+  std::unordered_set<std::string> holders;
+  bool closes = false;
 };
 
 struct PhSceneServer::Impl {
@@ -492,6 +496,41 @@ size_t PhSceneServer::sceneCount() const {
 }
 
 std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
+  return openAsset(assetPath, true);
+}
+
+std::string PhSceneServer::openSceneToPlay(const std::string &assetPath) {
+  return openAsset(assetPath, false);
+}
+
+void PhSceneServer::holdScene(const std::string &sceneId,
+                              const std::string &holder) {
+  std::unique_lock lock(_impl->mutex);
+  for (auto &[_, entry] : _impl->entries)
+    if (entry.sceneId == sceneId)
+      entry.holders.insert(holder);
+}
+
+bool PhSceneServer::releaseScene(const std::string &sceneId,
+                                 const std::string &holder, bool close) {
+  std::string name;
+  {
+    std::unique_lock lock(_impl->mutex);
+    for (auto &[path, entry] : _impl->entries) {
+      if (entry.sceneId != sceneId)
+        continue;
+      entry.holders.erase(holder);
+      entry.closes |= close;
+      if (entry.closes && entry.holders.empty())
+        name = path;
+      break;
+    }
+  }
+  return !name.empty() && unregisterScene(name);
+}
+
+std::string PhSceneServer::openAsset(const std::string &assetPath,
+                                     bool isDocument) {
   if (std::string open = getSceneId(assetPath); !open.empty())
     return open;
 
@@ -540,7 +579,7 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
     runtime->runTaskSync([&runtime](PhScene &) { runtime->markSaved(); },
                          PhSceneRuntime::Publish::WithNextStep);
 
-  _impl->opened.notify({assetPath, scene->id()});
+  _impl->opened.notify({assetPath, scene->id(), isDocument});
   return scene->id();
 }
 
@@ -609,7 +648,10 @@ PhSceneServer::preloadScenes(const std::vector<std::string> &assetPaths,
           if (!seen.insert(id).second)
             continue;
           const auto found = ahead->find(id);
-          if (found == ahead->end())
+          // A scene named in another (by a Scene Flow) opens when its turn
+          // comes, not with that one: all of a show at once is what the flow is
+          // there to spare the memory.
+          if (found == ahead->end() || found->second.source.ends_with(".scene"))
             continue;
           if (found->second.readsIds) {
             toRead.push_back(found->second.source);
@@ -671,7 +713,9 @@ std::string PhSceneServer::runSceneAsset(const std::string &assetPath) {
   // Threaded before it starts: a runtime picks how it runs once.
   if (threadsScenes())
     runtime->setThreaded(true);
-  if (runtime->lifecycleSnapshot().autoStart)
+  // A Scene Flow is the show: there is no having it open and not going.
+  const bool isFlow = dynamic_cast<PhSceneFlow *>(runtime->scene()) != nullptr;
+  if (isFlow || runtime->lifecycleSnapshot().autoStart)
     runtime->start();
   return sceneId;
 }
@@ -1118,7 +1162,11 @@ PH_REGISTRATION {
       .module("Scene")
       .constructor<>()
       .property("assetPath", &PhSceneOpenedEvent::assetPath)
-      .property("sceneId", &PhSceneOpenedEvent::sceneId);
+      .property("sceneId", &PhSceneOpenedEvent::sceneId)
+      .property("isDocument", &PhSceneOpenedEvent::isDocument)
+      .meta(PhMeta::Description,
+            "Opened to be worked on or looked at, not by a Scene Flow that "
+            "plays it.");
   PhType<PhSceneModifiedEvent>("SceneModifiedEvent")
       .module("Scene")
       .constructor<>()

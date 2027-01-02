@@ -2865,19 +2865,29 @@ void PhSceneRuntime::publishObjectDirectory(bool isRest) {
           : PhTimelinePlayer::providersIn(*_impl->scene);
   std::vector<std::string> scenesPlayed;
   double longest = 0.0;
+  bool hasEnded = false;
+  bool goesOn = false;
   for (const PhTimelinePlayer *timeline :
        PhTimelinePlayer::timelinesOf(transports)) {
     std::ranges::move(timeline->scenesPlayed(),
                       std::back_inserter(scenesPlayed));
     longest = std::max(longest, timeline->duration());
+    // One that loops has no end to wait for.
+    if (!timeline->loop()) {
+      hasEnded |= timeline->playbackState() == PhPlaybackState::Ended;
+      goesOn |= timeline->playbackState() == PhPlaybackState::Playing;
+    }
   }
+  const bool isOver =
+      hasEnded && !goesOn &&
+      _impl->scene->sceneState() == PhScene::SceneState::Running;
 
   // What every scene's dependencies are worked out from (PhSceneBoard).
   PhSceneBoard::publishScene(
       {_impl->scene->id(), _impl->scene->name(), _impl->scene->sceneType(),
        _impl->scene->resolvedFps(), _impl->scene->waitForSources(),
        _impl->scene->followDisplay(), directory, _impl->player,
-       std::move(scenesPlayed), longest});
+       std::move(scenesPlayed), longest, isOver});
 
   std::lock_guard lock(_impl->objectDirectoryMutex);
   _impl->latestObjectDirectory = std::move(directory);

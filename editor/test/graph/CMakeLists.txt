@@ -55,3 +55,17 @@ set_target_properties(PhGraphWirePointsTest PROPERTIES
 
 ph_test_use_offscreen_platform(PhGraphWirePointsTest)
 ph_gtest_discover_tests(PhGraphWirePointsTest)
+
+add_executable(PhSceneFlowEditTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSceneFlowEditTest.cpp)
+
+target_link_libraries(PhSceneFlowEditTest PRIVATE
+    PhEditor PhEngine Qt6::Quick Qt6::Test GTest::gtest)
+
+set_target_properties(PhSceneFlowEditTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_test_use_offscreen_platform(PhSceneFlowEditTest)
+ph_gtest_discover_tests(PhSceneFlowEditTest)

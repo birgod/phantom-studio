@@ -1,5 +1,7 @@
 #include <PhEngine.hpp>
 #include <core/PhObjectMeta.hpp>
+#include <graph/PhGraph.hpp>
+#include <graph/PhGraphConnection.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/nodes/input/PhInputNodes.hpp>
 #include <input/PhGlobalInput.hpp>
@@ -63,6 +65,22 @@ PhGraphPort *output(PhGraphNode &node, const char *name) {
   EXPECT_NE(port, nullptr) << name;
   return port;
 }
+
+// A graph that plays, with an Idle in it that waits for 3 s.
+struct PhScopedIdleGraph {
+  PhGraph graph;
+  PhIdleNode *node =
+      dynamic_cast<PhIdleNode *>(graph.addNode(std::make_shared<PhIdleNode>()));
+
+  PhScopedIdleGraph() {
+    node->setIdleSeconds(3.0);
+    graph.startNode();
+  }
+  ~PhScopedIdleGraph() { graph.stopNode(); }
+
+  void step(double seconds) { graph.updateNode(seconds); }
+  uint64_t fired(const char *name) { return pulses(*node, name); }
+};
 
 std::array<float, kPhGamepadAxisCount> axes(float lx = 0, float ly = 0,
                                             float rx = 0, float ry = 0,
@@ -200,6 +218,49 @@ TEST(PhInputServer, KeysOnTheEnginesWindowsAreAtAView) {
   event.type = SDL_EVENT_WINDOW_FOCUS_LOST;
   input.handleSdlEvent(event);
   EXPECT_FALSE(input.isKeyDown(PhKey::Enter, Scope::View));
+}
+
+TEST(PhIdleNode, ItFiresOnceNobodyTouchesAnythingAndAsSomebodyDoes) {
+  PhScopedIdleGraph idle;
+  idle.step(1.0);
+  idle.step(1.0);
+  EXPECT_EQ(idle.fired("idle"), 0u);
+  server().submitKey(Scope::Application, PhKey::Space, Action::Press);
+  server().submitKey(Scope::Application, PhKey::Space, Action::Release);
+  idle.step(1.0); // and it begins anew
+  idle.step(1.0);
+  idle.step(1.0);
+  EXPECT_EQ(idle.fired("idle"), 0u);
+  idle.step(1.0);
+  idle.step(1.0);
+  EXPECT_EQ(idle.fired("idle"), 1u) << "once, however long it lasts";
+  EXPECT_TRUE(idle.node->findOutput("isIdle")->value().toBool());
+
+  server().submitPointer(Scope::Application, {.dx = 1.0f});
+  idle.step(1.0);
+  EXPECT_EQ(idle.fired("active"), 1u);
+  EXPECT_FALSE(idle.node->findOutput("isIdle")->value().toBool());
+}
+
+TEST(PhIdleNode, WhatElseShowsThatSomebodyIsThereGoesIntoReset) {
+  PhScopedIdleGraph idle;
+  auto *sensor = idle.graph.createNode("ManualTriggerNode");
+  ASSERT_TRUE(idle.graph.connect(sensor->outputs().front(),
+                                 idle.node->findInput("reset")));
+  for (int i = 0; i < 4; ++i)
+    idle.step(1.0);
+  ASSERT_EQ(idle.fired("idle"), 1u);
+  sensor->trigger(sensor->outputs().front()->name());
+  idle.step(1.0);
+  EXPECT_EQ(idle.fired("active"), 1u);
+}
+
+// The machine slept, or the step was held up: nobody was away for it.
+TEST(PhIdleNode, AStepThatTookLongIsNotTimeAway) {
+  PhScopedIdleGraph idle;
+  idle.step(1.0);
+  idle.step(3600.0);
+  EXPECT_EQ(idle.fired("idle"), 0u);
 }
 
 TEST(PhKeyboardNode, ATapBetweenTwoStepsFiresBothEdges) {

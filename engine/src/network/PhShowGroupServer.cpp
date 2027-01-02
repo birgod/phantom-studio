@@ -11,6 +11,7 @@
 #include "os/PhFilePath.hpp"
 #include "output/PhOutputServer.hpp"
 #include "reflection/PhReflection.hpp"
+#include "scene/PhSceneDirector.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "settings/PhCredentialSettings.hpp"
@@ -147,11 +148,19 @@ void PhShowGroupServer::finalize() { _impl->leave(); }
 
 void PhShowGroupServer::Impl::findPlaces(
     const std::vector<PhSceneInfo> &scenes) {
+  std::set<std::string> flows;
+  if (const auto *director =
+          PhEngine::instance().findSubsystem<PhSceneDirector>())
+    for (const PhSceneFlowInfo &flow : director->flows())
+      flows.insert(flow.flowId);
   std::map<std::string, Place> now;
   for (const PhSceneInfo &scene : scenes) {
     const std::string path = PhFilePath::shorten(scene.name);
-    // One from outside the project is another on each machine.
-    if (scene.plays && PhFilePath::hasVirtualPrefix(path))
+    // One from outside the project is another on each machine. A Scene Flow
+    // starts and stops scenes by itself: played along with, its scenes would be
+    // told what to do by two.
+    if (scene.plays && !flows.contains(scene.id) &&
+        PhFilePath::hasVirtualPrefix(path))
       now[scene.id] = {phShowKey(path), path};
   }
   std::lock_guard lock(mutex);

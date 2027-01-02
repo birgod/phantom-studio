@@ -144,6 +144,7 @@
 #include <plugin/PhProgramFile.hpp>
 #include <plugin/PhProjectExport.hpp>
 #include <scene/PhLaunchSettings.hpp>
+#include <scene/PhSceneDirector.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/PhSlowStepLog.hpp>
@@ -673,6 +674,9 @@ int renderMovie(PhEngine &engine, PhMovieRenderSettings settings) {
 // An application has no play button: where every scene was saved stopped, as
 // they are unless one is left playing on purpose, nothing would ever move.
 void playWhereNothingDoes(PhSceneServer &scenes) {
+  // A Scene Flow starts what is to play.
+  if (!PhEngine::instance().getSubsystem<PhSceneDirector>().flows().empty())
+    return;
   std::vector<std::shared_ptr<PhSceneRuntime>> stopped;
   for (const PhSceneInfo &info : scenes.sceneInfos())
     if (auto runtime =

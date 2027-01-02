@@ -8,9 +8,10 @@
 #include <memory>
 #include <string>
 
-// The nodes that read input: keys, the mouse, gamepads. Each reads every edge
-// since its last step (PhInputServer keeps them numbered, a gamepad asset
-// keeps them as samples), so a tap shorter than a step still fires.
+// The nodes that read input: keys, the mouse, gamepads, and that there is none.
+// Each reads every edge since its last step (PhInputServer keeps them numbered,
+// a gamepad asset keeps them as samples), so a tap shorter than a step still
+// fires.
 
 // Keyboard: one key, or any key. "down" is whether it is held; "pressed" and
 // "released" fire on the step an edge arrived; "key" is the last key pressed,
@@ -70,6 +71,31 @@ public:
 
 protected:
   void onStart() override;
+};
+
+// Idle: nobody has touched the keys, the mouse or the screen for a while. Fires
+// `idle` once that is so, and `active` as somebody does again. Whatever else
+// shows that somebody is there -- a sensor, a gamepad, a camera that sees a
+// person -- goes into `reset`.
+class PH_API PhIdleNode : public PhGraphNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhIdleNode();
+  ~PhIdleNode() override;
+
+  double idleSeconds() const;
+  void setIdleSeconds(double seconds);
+  PhInputScope scope() const;
+  void setScope(PhInputScope scope);
+
+  void process() override;
+
+protected:
+  void onStart() override;
+  void onUpdate(double deltaTime) override;
 };
 
 // Gamepad: a gamepad asset's sticks and triggers, after its dead zones.

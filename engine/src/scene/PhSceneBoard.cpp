@@ -293,6 +293,13 @@ bool PhSceneBoard::plays(const std::string &sceneId, const std::string &other) {
   return false;
 }
 
+bool PhSceneBoard::isOver(const std::string &sceneId) {
+  auto &b = board();
+  std::lock_guard lock(b.mutex);
+  const auto it = b.scenes.find(sceneId);
+  return it != b.scenes.end() && it->second.isOver;
+}
+
 void PhSceneBoard::stepped(const std::string &sceneId) {
   auto &b = board();
   {

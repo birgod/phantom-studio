@@ -34,6 +34,7 @@
 #include "resource/PhResourceServer.hpp"
 #include "scene/PhDropServer.hpp"
 #include "scene/PhSceneBoard.hpp"
+#include "scene/PhSceneDirector.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/prefab/PhPartLibrary.hpp"
 #include "scene/prefab/PhPrefabServer.hpp"
@@ -252,6 +253,7 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   registerSubsystem(std::make_unique<PhPrefabServer>());
   registerSubsystem(std::make_unique<PhPartLibrary>());
   registerSubsystem(std::make_unique<PhSceneServer>(config));
+  registerSubsystem(std::make_unique<PhSceneDirector>());
   registerSubsystem(std::make_unique<PhGraphRunServer>());
   registerSubsystem(std::make_unique<PhOutputServer>());
   registerSubsystem(std::make_unique<PhMovieRenderServer>());
@@ -352,6 +354,8 @@ void PhEngine::finalize() {
   if (auto *os = findSubsystem<PhOutputServer>())
     os->clear();
 
+  if (auto *director = findSubsystem<PhSceneDirector>())
+    director->clear();
   if (auto *ss = findSubsystem<PhSceneServer>()) {
     ss->shutdownAllRuntimes();
     ss->unloadAllScenes();
@@ -558,7 +562,8 @@ std::chrono::milliseconds PhEngine::updateInterval() const {
   if (polled)
     return kPollWait;
   return _impl && _impl->initialized &&
-                 getSubsystem<PhAudioPluginServer>().isBusy()
+                 (getSubsystem<PhAudioPluginServer>().isBusy() ||
+                  getSubsystem<PhSceneDirector>().isBusy())
              ? kWindowWait
              : kIdleWait;
 }
@@ -598,6 +603,8 @@ void PhEngine::update() {
   getSubsystem<PhAudioPluginServer>().update();
   getSubsystem<PhShowGroupServer>().update();
   getSubsystem<PhPrefabServer>().update();
+  // Before they step: what it starts makes its first step in this update.
+  getSubsystem<PhSceneDirector>().update();
   getSubsystem<PhSceneServer>().updateRuntimes();
   getSubsystem<PhGraphRunServer>().update();
   // Which scene draws with which one's pictures, worked out again whenever a
@@ -728,6 +735,7 @@ void PhEngine::closeOpenProject() {
   const PhProjectEvent event{_impl->project->name(), _impl->project->root()};
   _impl->projectClosing.notify(event);
   // Scenes before their assets: a scene still running holds what it draws.
+  getSubsystem<PhSceneDirector>().clear();
   getSubsystem<PhSceneServer>().closeAllScenes();
   getSubsystem<PhGraphRunServer>().clear();
   getSubsystem<PhPrefabServer>().clear();

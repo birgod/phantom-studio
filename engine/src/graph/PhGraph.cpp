@@ -127,6 +127,7 @@ struct PhGraph::Impl {
   // The run it is when it is a Graph's instance a run steps (beginSession).
   PhGraphSession session{container, executor};
   std::string family;
+  std::string extraFamily;
   bool ending = false;
   double time = 0.0;
   uint64_t frameIndex = 0;
@@ -303,7 +304,9 @@ std::vector<PhGraphConnection *> PhGraph::allConnectionsRecursive() const {
 std::vector<std::string> PhGraph::nodeTypeNames() const {
   std::vector<std::string> names;
   for (auto *type : PhTypeRegistry::allTypes())
-    if (isConstructibleGraphNodeType(type) && takesNode(_impl->family, *type))
+    if (isConstructibleGraphNodeType(type) &&
+        (takesNode(_impl->family, *type) ||
+         (!_impl->extraFamily.empty() && takesNode(_impl->extraFamily, *type))))
       names.push_back(type->name());
   std::ranges::sort(names);
   return names;
@@ -496,6 +499,11 @@ void PhGraph::rebindConnections() {
 
 const std::string &PhGraph::family() const { return _impl->family; }
 void PhGraph::setFamily(const std::string &family) { _impl->family = family; }
+
+const std::string &PhGraph::extraFamily() const { return _impl->extraFamily; }
+void PhGraph::setExtraFamily(const std::string &family) {
+  _impl->extraFamily = family;
+}
 
 bool PhGraph::takesNode(const std::string &family, const PhTypeInfo &type) {
   const std::string families = type.inheritedMeta(PhMeta::GraphFamily);

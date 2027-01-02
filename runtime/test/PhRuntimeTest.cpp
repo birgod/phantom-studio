@@ -41,6 +41,8 @@
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/PhSceneFlow.hpp>
+#include <scene/graph/nodes/states/PhSceneFlowNodes.hpp>
 #include <serialization/PhArchive.hpp>
 #include <serialization/PhArchiveFile.hpp>
 #include <settings/PhSettingsServer.hpp>
@@ -982,6 +984,86 @@ TEST_F(PhRuntimeTest, AnExportedApplicationShowsWhatItsCameraSees) {
       R"("sceneInfos"}}})",
       "application/json");
   EXPECT_NE(reply.body.find("Running"), std::string::npos) << reply.body;
+  EXPECT_TRUE(process.interrupt());
+  EXPECT_EQ(exitCode(process), 0) << seen;
+}
+
+// Its scenes come one after the other, and none has an output: one window shows
+// whichever is on.
+TEST_F(PhRuntimeTest, AnExportedApplicationPlaysItsSceneFlow) {
+  makeProject(false);
+  auto &engine = PhEngine::instance();
+  auto &assets = engine.getSubsystem<PhAssetServer>();
+  auto &scenes = engine.getSubsystem<PhSceneServer>();
+  const auto pathOf = [&](const char *name) {
+    return PhFilePath::toUtf8(root / "project" / "assets" /
+                              (std::string(name) + ".asset"));
+  };
+  for (const char *name : {"Attract", "Game"}) {
+    ASSERT_TRUE(assets.createAsset("Scene3d", pathOf(name)));
+    ASSERT_TRUE(
+        scenes.findRuntimeForSceneId(scenes.openSceneAsset(pathOf(name)))
+            ->runTaskSync([](PhScene &scene) {
+              dynamic_cast<PhScene3d &>(scene)
+                  .rootNode()
+                  ->addChild(std::make_unique<PhNode3d>("Eye"))
+                  ->addComponent(std::make_shared<PhCameraComponent3d>());
+            }));
+    ASSERT_TRUE(scenes.saveSceneAsset(pathOf(name)));
+    scenes.unregisterScene(pathOf(name));
+  }
+  ASSERT_TRUE(assets.createAsset("SceneFlow", pathOf("Flow")));
+  ASSERT_TRUE(
+      scenes.findRuntimeForSceneId(scenes.openSceneAsset(pathOf("Flow")))
+          ->runTaskSync([&](PhScene &scene) {
+            PhGraph &graph = dynamic_cast<PhSceneFlow &>(scene).graph();
+            PhSceneStateNode *first = nullptr;
+            for (PhGraphNode *node : graph.nodes())
+              if (auto *state = dynamic_cast<PhSceneStateNode *>(node))
+                first = state;
+            first->setScenes({assets.assetByPath(pathOf("Attract")).id});
+            auto *second = dynamic_cast<PhSceneStateNode *>(
+                graph.createNode("SceneStateNode"));
+            second->setScenes({assets.assetByPath(pathOf("Game")).id});
+            auto *way = dynamic_cast<PhSceneTransitionNode *>(
+                graph.createNode("SceneTransitionNode"));
+            way->setWhen(PhSceneTransitionWhen::After);
+            way->setSeconds(1.0);
+            EXPECT_TRUE(graph.connectByPortNames(first, "onward", way, "from"));
+            EXPECT_TRUE(graph.connectByPortNames(way, "to", second, "enter"));
+          }));
+  ASSERT_TRUE(scenes.saveSceneAsset(pathOf("Flow")));
+  scenes.unregisterScene(pathOf("Flow"));
+  auto *launch = PhSettingsServer::section<PhLaunchSettings>();
+  launch->scenes = {"assets://Flow.asset"};
+  auto *settings = PhSettingsServer::section<PhExportSettings>();
+  settings->name = "Flow";
+  engine.getSubsystem<PhSettingsServer>().saveScope(PhSettingsScope::Project);
+  *settings = {};
+  launch->scenes.clear();
+
+  const fs::path out = root / "export";
+  {
+    PhProcess process;
+    ASSERT_TRUE(start(process, {PhFilePath::toUtf8(root / "project"),
+                                "--export", PhFilePath::toUtf8(out)}));
+    std::string seen;
+    waitForLine(process, "Exported to", 300s, seen);
+    ASSERT_EQ(exitCode(process), 0) << seen;
+  }
+  PhProcess process;
+  ASSERT_TRUE(process.start(
+      PhFilePath::toUtf8(programOf(out, "Flow")),
+      {"--no-dialogs", "--user-dir", PhFilePath::toUtf8(root / "user")},
+      {{"SDL_VIDEO_DRIVER", "offscreen"}, {"SDL_AUDIO_DRIVER", "dummy"}}));
+  std::string seen;
+  EXPECT_TRUE(
+      waitForLine(process, "a window shows 'Attract / Eye'", 120s, seen))
+      << seen;
+  EXPECT_TRUE(waitForLine(process, "a window shows 'Game / Eye'", 60s, seen))
+      << seen;
+  std::this_thread::sleep_for(500ms);
+  EXPECT_TRUE(process.isRunning()) << "the window went over, and did not close";
   EXPECT_TRUE(process.interrupt());
   EXPECT_EQ(exitCode(process), 0) << seen;
 }

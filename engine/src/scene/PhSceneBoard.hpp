@@ -76,6 +76,8 @@ public:
     std::shared_ptr<PhScenePlayer> player; // null for one that is never played
     std::vector<std::string> plays;        // the scenes its timelines play
     double duration = 0.0; // of its longest timeline, in seconds; 0 for none
+    // It plays, and all of its timelines that come to an end have.
+    bool isOver = false;
   };
 
   // Posted by each scene's runtime, on its own thread.
@@ -85,6 +87,9 @@ public:
   static std::shared_ptr<PhScenePlayer> playerOf(const std::string &sceneId);
   // Whether a timeline of `sceneId` plays `other`, through others or not.
   static bool plays(const std::string &sceneId, const std::string &other);
+  // Whether what the scene plays has come to its end (SceneEntry::isOver), as
+  // of when it last published.
+  static bool isOver(const std::string &sceneId);
   // One of the scene's steps is done as far as other scenes go: everything
   // they can take from it -- its render textures, its cameras' feeds -- has
   // been submitted. The editor's views of it may still be drawing. What a

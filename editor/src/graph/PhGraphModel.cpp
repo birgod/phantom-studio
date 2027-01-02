@@ -74,6 +74,7 @@
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/states/PhSceneFlowNodes.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptType.hpp>
@@ -170,11 +171,16 @@ QString previewKeyFor(const std::string &sceneId, const std::string &nodeId) {
 }
 // What a node says of how it is, when it has a status of that kind.
 PhDiagnostic statusOf(const PhGraphNode &node) {
+  // Its own, or what every one of its kind has.
   PhTypeInfo *type = node.typeInfo();
-  const PhPropertyInfo *status = type ? type->findProperty("status") : nullptr;
+  void *at = nullptr;
+  const PhPropertyInfo *status =
+      type ? type->resolveProperty("status", &const_cast<PhGraphNode &>(node),
+                                   &at)
+           : nullptr;
   if (!status)
     return {};
-  const PhVariant now = status->getValue(&const_cast<PhGraphNode &>(node));
+  const PhVariant now = status->getValue(at);
   const auto said = now.getAs<PhDiagnostic>();
   return said ? *said : PhDiagnostic();
 }
@@ -466,6 +472,7 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
     breadcrumb = buildBreadcrumb(graph, effectivePath);
     QVariantMap root = breadcrumb.front().toMap();
     root["family"] = QString::fromStdString(graph.family());
+    root["extraFamily"] = QString::fromStdString(graph.extraFamily());
     // A Graph's model: its runs and the nodes that are it have its values. A
     // shader graph is an asset too, and has no runs.
     root["isModel"] = scene.editsGraph() && graph.family().empty();
@@ -2197,6 +2204,13 @@ QStringList PhGraphModel::nodeCatalog() const {
   // The PhGraphNode base itself is excluded: a port-less node is useless.
   QStringList out;
   const std::string family = graphFamily().toStdString();
+  const std::string extra = _breadcrumbSnapshot.isEmpty()
+                                ? std::string()
+                                : _breadcrumbSnapshot.front()
+                                      .toMap()
+                                      .value("extraFamily")
+                                      .toString()
+                                      .toStdString();
   PhTypeInfo *base = PhTypeRegistry::findType("GraphNode");
   if (!base)
     return out;
@@ -2205,7 +2219,8 @@ QStringList PhGraphModel::nodeCatalog() const {
     if (ti->name() == "GraphInterfaceNode")
       continue;
     if (!ti->isAbstract() && ti->constructorCount() > 0 &&
-        PhGraph::takesNode(family, *ti))
+        (PhGraph::takesNode(family, *ti) ||
+         (!extra.empty() && PhGraph::takesNode(extra, *ti))))
       out << QString::fromStdString(ti->name());
   }
   out.removeDuplicates();
@@ -2237,8 +2252,8 @@ QString PhGraphModel::addNode(const QString &typeName, qreal x, qreal y) {
 
   // Base nodes ship without ports; give them a connectable default pair. Groups
   // are the exception: their ports are the interface slots the user adds.
-  // And a comment has nothing to be wired.
-  if (node->allPorts().empty() &&
+  // And a comment has nothing to be wired, nor has what always plays.
+  if (node->allPorts().empty() && !dynamic_cast<PhAlwaysOnNode *>(node.get()) &&
       !dynamic_cast<PhContainerNode *>(node.get()) &&
       !dynamic_cast<PhCommentNode *>(node.get())) {
     node->addInput("in");

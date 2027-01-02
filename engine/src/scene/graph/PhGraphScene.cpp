@@ -105,14 +105,17 @@ void PhGraphScene::formChanged(const PhArchive &form) {
     _impl->edited->setModel(form);
 }
 
+PhTypeInfo *PhGraphScene::ownType() const {
+  return PhTypeRegistry::getType<PhGraphScene>();
+}
+
 PhArchive PhGraphScene::saveArchive() const {
   // The graph's nodes and wires, with the scene's own values beside them.
   PhArchive root = PhGraphArchive::saveGraph(_impl->graph);
   if (_impl->edited)
     return root;
   PhArchive own =
-      PhReflectionArchive::save(const_cast<PhGraphScene *>(this),
-                                PhTypeRegistry::getType<PhGraphScene>());
+      PhReflectionArchive::save(const_cast<PhGraphScene *>(this), ownType());
   // A scene is named by its asset's file (PhSceneServer); a copy here would
   // only go stale when the file is renamed. The id in the file is the graph's:
   // what its runs are known by, the same open or read from the file.
@@ -131,7 +134,7 @@ bool PhGraphScene::loadArchive(const PhArchive &archive) {
   // The graph's (saveArchive); two objects with one id would resolve to
   // whichever took it last.
   own.remove("id");
-  PhReflectionArchive::load(this, PhTypeRegistry::getType<PhGraphScene>(), own);
+  PhReflectionArchive::load(this, ownType(), own);
   return PhGraphArchive::loadGraph(_impl->graph, archive);
 }
 
