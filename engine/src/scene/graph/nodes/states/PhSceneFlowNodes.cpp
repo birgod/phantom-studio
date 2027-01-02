@@ -6,6 +6,7 @@
 #include "reflection/PhReflection.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/graph/PhSceneFlow.hpp"
+#include "scene/graph/nodes/states/PhFlowSceneNode.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -26,22 +27,60 @@ void put(PhGraphNode &node, const char *name, PhVariant value) {
 
 // ── What they have in common ────────────────────────────────────────────────
 
+// Said aloud: the canvas looks at a node again as a property of it changes.
+void PhSceneFlowPart::setStatus(PhDiagnostic status) {
+  if (_status == status)
+    return;
+  _status = std::move(status);
+  statusChanged();
+}
+
 // Run by a pulse, or by its button, and by nothing else.
 PhSceneFlowNode::PhSceneFlowNode(const std::string &name) : PhGraphNode(name) {
   setExecutionPolicy(PhGraphExecutionPolicy::Manual);
 }
 
-// Said aloud: the canvas looks at a node again as a property of it changes.
-void PhSceneFlowNode::setStatus(PhDiagnostic status) {
-  if (_status == status)
-    return;
-  _status = std::move(status);
-  notifyPropertyChanged("status");
-}
-
 void PhSceneFlowNode::onStart() {
   PhGraphNode::onStart();
-  _asked = false;
+  ask(false);
+}
+
+// ── Scenes that play together ───────────────────────────────────────────────
+
+PhSceneSetNode::PhSceneSetNode(const std::string &name)
+    : PhContainerNode(name, /*hasFaces=*/false) {
+  setExecutionPolicy(PhGraphExecutionPolicy::Manual);
+}
+
+void PhSceneSetNode::onStart() {
+  PhContainerNode::onStart();
+  ask(false);
+}
+
+std::string PhSceneSetNode::contentsFamily() const {
+  return PhSceneFlow::kInsideFamily;
+}
+
+void PhSceneSetNode::setScenes(const std::vector<std::string> &scenes) {
+  if (_scenes == scenes)
+    return;
+  _scenes = scenes;
+  notifyPropertyChanged("scenes");
+}
+
+std::string PhSceneSetNode::sceneOptions() const { return projectScenes(); }
+
+std::vector<std::string> PhSceneSetNode::allScenes() const {
+  std::vector<std::string> all;
+  const auto add = [&](const std::string &id) {
+    if (!id.empty() && std::ranges::find(all, id) == all.end())
+      all.push_back(id);
+  };
+  std::ranges::for_each(_scenes, add);
+  for (PhGraphNode *node : container().nodes())
+    if (const auto *scene = dynamic_cast<const PhFlowSceneNode *>(node))
+      add(scene->sceneAsset());
+  return all;
 }
 
 // ── Flow Start ──────────────────────────────────────────────────────────────
@@ -55,7 +94,7 @@ PhSceneFlowStartNode::PhSceneFlowStartNode() : PhSceneFlowNode("Flow Start") {
 
 // ── Scene State ─────────────────────────────────────────────────────────────
 
-PhSceneStateNode::PhSceneStateNode() : PhSceneFlowNode("Scene State") {
+PhSceneStateNode::PhSceneStateNode() : PhSceneSetNode("Scene State") {
   addExecInput("enter");
   addExecOutput("onward");
   addExecOutput("entered");
@@ -66,15 +105,6 @@ PhSceneStateNode::PhSceneStateNode() : PhSceneFlowNode("Scene State") {
   addOutput("seconds", "number");
   addOutput("error", "string");
 }
-
-void PhSceneStateNode::setScenes(const std::vector<std::string> &scenes) {
-  if (_scenes == scenes)
-    return;
-  _scenes = scenes;
-  notifyPropertyChanged("scenes");
-}
-
-std::string PhSceneStateNode::sceneOptions() const { return projectScenes(); }
 
 void PhSceneStateNode::setOnLeave(PhSceneLeave onLeave) {
   if (_onLeave == onLeave)
@@ -92,7 +122,7 @@ void PhSceneStateNode::setPicture(const std::string &picture) {
 
 std::string PhSceneStateNode::pictureOptions() const {
   const auto *director = PhEngine::instance().findSubsystem<PhSceneDirector>();
-  return director ? director->pictureOptions(_scenes) : std::string();
+  return director ? director->pictureOptions(allScenes()) : std::string();
 }
 
 void PhSceneStateNode::show(bool isActive, double seconds,
@@ -105,7 +135,7 @@ void PhSceneStateNode::show(bool isActive, double seconds,
 }
 
 void PhSceneStateNode::onStart() {
-  PhSceneFlowNode::onStart();
+  PhSceneSetNode::onStart();
   show(false, 0.0, {});
 }
 
@@ -217,18 +247,9 @@ void PhSceneTransitionNode::process() {
 
 // ── Always On ───────────────────────────────────────────────────────────────
 
-PhAlwaysOnNode::PhAlwaysOnNode() : PhSceneFlowNode("Always On") {
+PhAlwaysOnNode::PhAlwaysOnNode() : PhSceneSetNode("Always On") {
   setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
 }
-
-void PhAlwaysOnNode::setScenes(const std::vector<std::string> &scenes) {
-  if (_scenes == scenes)
-    return;
-  _scenes = scenes;
-  notifyPropertyChanged("scenes");
-}
-
-std::string PhAlwaysOnNode::sceneOptions() const { return projectScenes(); }
 
 PH_REGISTRATION {
   PhEnum<PhSceneTransitionWhen>("SceneTransitionWhen")
@@ -247,6 +268,26 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What is wrong with it, or how it is doing while the flow plays.");
 
+  PhType<PhSceneSetNode>("SceneSetNode")
+      .module("SceneGraph")
+      .base<PhContainerNode>()
+      .typeMeta(PhMeta::Category, "States")
+      .typeMeta(PhMeta::GraphFamily, PhSceneFlow::kFamily)
+      .readOnlyProperty("status", &PhSceneSetNode::status)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "What is wrong with it, or how it is doing while the flow plays.")
+      .property("scenes", &PhSceneSetNode::scenes, &PhSceneSetNode::setScenes)
+      .meta(PhMeta::Widget, "asset")
+      .meta(PhMeta::OptionsMethod, "sceneOptions")
+      .meta(PhMeta::Description,
+            "The scenes, by the ids of their assets. Of a Scene State, the "
+            "first is the one it is over with, and one the next state has as "
+            "well just goes on. A scene that a Scene node in it names plays "
+            "as well.")
+      .method("sceneOptions", &PhSceneSetNode::sceneOptions)
+      .meta(PhMeta::ReadOnly);
+
   PhType<PhSceneFlowStartNode>("SceneFlowStartNode")
       .module("SceneGraph")
       .constructor<>()
@@ -263,7 +304,7 @@ PH_REGISTRATION {
   PhType<PhSceneStateNode>("SceneStateNode")
       .module("SceneGraph")
       .constructor<>()
-      .base<PhSceneFlowNode>()
+      .base<PhSceneSetNode>()
       .typeMeta(PhMeta::Category, "States")
       .typeMeta(PhMeta::Label, "Scene State")
       .typeMeta(
@@ -272,14 +313,8 @@ PH_REGISTRATION {
           "has it on next: the state before stays on until this one is ready. "
           "`onward` goes to the Scene Transitions that lead on from it. "
           "`done` fires when the timelines of its first scene that do not "
-          "loop have come to their end.")
-      .property("scenes", &PhSceneStateNode::scenes,
-                &PhSceneStateNode::setScenes)
-      .meta(PhMeta::Widget, "asset")
-      .meta(PhMeta::OptionsMethod, "sceneOptions")
-      .meta(PhMeta::Description,
-            "The scenes, by the ids of their assets. The first is the one the "
-            "state is over with. One the next state has as well just goes on.")
+          "loop have come to their end. Inside it, Scene nodes wired to each "
+          "other say which picture of one scene another draws with.")
       .property("onLeave", &PhSceneStateNode::onLeave,
                 &PhSceneStateNode::setOnLeave)
       .meta(PhMeta::Description,
@@ -293,13 +328,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What a Program layer shows of the state: a canvas or a camera of "
             "its scenes, of those that are open to choose from. Empty: their "
-            "first canvas, or else the camera they are seen through.")
+            "first canvas, or else the camera they are seen through. What is "
+            "wired to a Program node inside counts before this.")
       .readOnlyProperty("isActive", &PhSceneStateNode::isActive)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description, "Whether the state is on.")
-      .method("sceneOptions", &PhSceneStateNode::sceneOptions)
-      .meta(PhMeta::ReadOnly)
       .method("pictureOptions", &PhSceneStateNode::pictureOptions)
       .meta(PhMeta::ReadOnly);
 
@@ -419,17 +453,12 @@ PH_REGISTRATION {
   PhType<PhAlwaysOnNode>("AlwaysOnNode")
       .module("SceneGraph")
       .constructor<>()
-      .base<PhSceneFlowNode>()
+      .base<PhSceneSetNode>()
       .typeMeta(PhMeta::Category, "States")
       .typeMeta(PhMeta::Label, "Always On")
       .typeMeta(PhMeta::Description,
                 "Scenes that play with every state, from the first one on: "
                 "what measures, what is heard all along, what several states "
-                "draw with.")
-      .property("scenes", &PhAlwaysOnNode::scenes, &PhAlwaysOnNode::setScenes)
-      .meta(PhMeta::Widget, "asset")
-      .meta(PhMeta::OptionsMethod, "sceneOptions")
-      .meta(PhMeta::Description, "The scenes, by the ids of their assets.")
-      .method("sceneOptions", &PhAlwaysOnNode::sceneOptions)
-      .meta(PhMeta::ReadOnly);
+                "draw with. The wires inside it hold in every state, where the "
+                "state has none to the same input.");
 }

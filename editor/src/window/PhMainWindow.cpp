@@ -1063,7 +1063,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
             _dockManager->openPanel(kAssetsPanel);
             _assetModel->selectByPath(path);
           });
-  createPanel(QStringLiteral("sceneFlow"), tr("Scene Flow"),
+  createPanel(QStringLiteral("sceneFlow"), tr("Live Scenes"),
               "qrc:/src/sceneflow/SceneFlowPanel.qml",
               {{"sceneFlowModel", _sceneFlowModel}},
               besidePanel(kLogPanel, DockArea::Center));

@@ -42,6 +42,8 @@ Rectangle {
     // What each node did in the run looked at, by its id (PhGraphRunView).
     readonly property var runSteps: graphModel ? graphModel.runView.steps : ({})
     readonly property bool showsRun: Object.keys(runSteps).length > 0
+    // What a Scene Flow is doing (PhSceneFlowView).
+    readonly property var flow: graphModel ? graphModel.flowView : null
     // The ids last handed to graphModel.setPreviewNodes, joined.
     property string previewRequestKey: ""
     property var previousPortVals: ({})
@@ -1215,7 +1217,13 @@ Rectangle {
                     graphModel.setConnectionPoints(modelData.id, next)
                 }
                 visible: a !== null && b !== null
-                preferredRendererType: Shape.CurveRenderer
+                // A wire whose picture is not waited for is dashed.
+                readonly property var atWork:
+                    root.flow ? root.flow.wires[modelData.id] : undefined
+                readonly property bool latest: atWork ? atWork.latest
+                                                      : modelData.sync === 2
+                preferredRendererType: latest ? Shape.GeometryRenderer
+                                              : Shape.CurveRenderer
                 onPulseTokenChanged: {
                     if (pulseToken <= 0)
                         return
@@ -1296,6 +1304,9 @@ Rectangle {
                                               1.3)
                                  : root.portIdColor(modelData.from)
                     strokeWidth: conn.hovered ? 3 : 2
+                    strokeStyle: conn.latest ? ShapePath.DashLine
+                                             : ShapePath.SolidLine
+                    dashPattern: [4, 3]
                     fillColor: "transparent"
                     PathSvg {
                         path: conn.legs.map(function(leg, i) {
@@ -1445,6 +1456,19 @@ Rectangle {
                         }
                     }
                     HoverHandler { id: wireHover }
+                    PhToolTip {
+                        hovered: wireHover.hovered && text !== ""
+                        text: conn.atWork ? conn.atWork.text : ""
+                        textFormat: Text.PlainText
+                    }
+                    // Of a wire from scene to scene: whether it is waited for.
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: conn.modelData.sync !== undefined && !conn.locked
+                        acceptedButtons: Qt.RightButton
+                        containmentMask: wireStrip.containmentMask
+                        onPressed: graphModel.showWireMenu(conn.modelData.id)
+                    }
                     // Double-clicked, it is given a point to be led by.
                     TapHandler {
                         enabled: !conn.locked
@@ -1554,6 +1578,52 @@ Rectangle {
             }
         }
 
+        // What a scene shows of another of its own accord, where no wire
+        // gives it that: to the node as a whole, for it has no pin.
+        Repeater {
+            model: root.flow ? root.flow.found : []
+            delegate: Shape {
+                id: foundWire
+                required property var modelData
+                objectName: "foundWire"
+                readonly property var taker: root.nodeById[modelData.toNode]
+                readonly property var a: {
+                    root.rev
+                    return modelData.fromPort ? root.portCenter(modelData.fromPort)
+                                              : null
+                }
+                readonly property var b: {
+                    root.rev
+                    return taker ? Qt.point(root.nodeX(taker.id, taker.x),
+                                            root.nodeY(taker.id, taker.y)
+                                            + root.headerH / 2) : null
+                }
+                readonly property real dx: a && b ? b.x - a.x : 0
+                readonly property real dy: a && b ? b.y - a.y : 0
+                visible: a !== null && b !== null
+                opacity: 0.6
+                ShapePath {
+                    strokeColor: theme.color.textMuted
+                    strokeWidth: 1.5
+                    strokeStyle: ShapePath.DashLine
+                    dashPattern: [2, 4]
+                    fillColor: "transparent"
+                    startX: foundWire.a ? foundWire.a.x : 0
+                    startY: foundWire.a ? foundWire.a.y : 0
+                    PathCubic {
+                        x: foundWire.b ? foundWire.b.x : 0
+                        y: foundWire.b ? foundWire.b.y : 0
+                        relativeControl1X: root.wireHandle(foundWire.dx, foundWire.dy)
+                        relativeControl1Y: root.wireHandleY(foundWire.dy)
+                        relativeControl2X: foundWire.dx
+                            - root.wireHandle(foundWire.dx, foundWire.dy)
+                        relativeControl2Y: foundWire.dy
+                            - root.wireHandleY(foundWire.dy)
+                    }
+                }
+            }
+        }
+
         // In-progress link.
         Shape {
             id: linkShape
@@ -1635,10 +1705,18 @@ Rectangle {
                 // A state at work, live or in the run looked at, is framed.
                 readonly property bool atWork: nodeRect.stepState === "running"
                                                || (nodeRect.going && !root.showsRun)
-                border.width: stepState === "failed" || nodeRect.atWork ? 2
+                                               || isStateOn
+                // Of a Scene Flow that plays.
+                readonly property bool isStateOn:
+                    !!root.flow && root.flow.now.stateId === nodeId
+                readonly property bool isStateNext:
+                    !!root.flow && root.flow.now.nextId === nodeId
+                border.width: stepState === "failed" || nodeRect.atWork
+                              || isStateNext ? 2
                               : ((locked && root.viewedPart === "") || broken) ? 1 : 0
                 border.color: stepState === "failed" ? theme.color.error
                               : nodeRect.atWork ? theme.color.accent
+                              : isStateNext ? theme.color.warning
                               : broken ? theme.color.graph.nodeMissing
                                        : theme.color.graph.nodeLocked
 
@@ -2554,6 +2632,15 @@ Rectangle {
         anchors.topMargin: 4
         z: 5
         view: graphModel ? graphModel.runView : null
+    }
+
+    SceneFlowView {
+        id: flowView
+        anchors.left: breadcrumbBar.left
+        anchors.top: breadcrumbBar.bottom
+        anchors.topMargin: 4
+        z: 5
+        view: root.flow
     }
 
     ShaderGraphView {

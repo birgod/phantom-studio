@@ -7,7 +7,7 @@
 #include "scene/PhComponentRules.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
-#include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/PhPictureFit.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -22,59 +22,13 @@ int pictureSide(float pixels) {
   return std::clamp(static_cast<int>(std::lround(pixels)), 1, kMaxPictureSide);
 }
 
-// The pixels the layer covers on the canvas it is drawn into: its size, scaled
-// by whatever lies between it and the canvas, and not by where the canvas
-// sits.
-PhVector2f layerPixels(PhLayer &node) {
-  PhMatrix4f toCanvas = node.worldMatrix();
-  if (auto *canvas = PhSceneComposite::enclosingCanvas(&node);
-      canvas && canvas != &node)
-    toCanvas = canvas->worldMatrix().inverse() * toCanvas;
-  return {node.size().x() * std::hypot(toCanvas(0, 0), toCanvas(1, 0)),
-          node.size().y() * std::hypot(toCanvas(0, 1), toCanvas(1, 1))};
+PhVector2f pictureSize(PhLayer &node, const PhVector2f &camera,
+                       PhCameraSourceLayerComponent::FitMode fit,
+                       PhCameraSourceLayerComponent::ResolutionMode mode) {
+  return phCameraPictureSize(
+      phLayerPixels(node), camera, fit,
+      mode == PhCameraSourceLayerComponent::ResolutionMode::Layer);
 }
-
-// The picture to ask for, before rounding. Fill's is of the layer's shape --
-// the camera's scene crops the frame to it -- and Fit's and Stretch's of the
-// frame's, so that they are the whole frame.
-PhVector2f
-pictureSize(PhVector2f layer, PhVector2f camera,
-            PhCameraSourceLayerComponent::FitMode fit,
-            PhCameraSourceLayerComponent::ResolutionMode resolution) {
-  using FitMode = PhCameraSourceLayerComponent::FitMode;
-  using ResolutionMode = PhCameraSourceLayerComponent::ResolutionMode;
-  if (!(layer.x() > 0.0f && layer.y() > 0.0f))
-    return {0.0f, 0.0f};
-  // A camera not published yet is taken to be the layer, until it is.
-  if (!(camera.x() > 0.0f && camera.y() > 0.0f))
-    camera = layer;
-  const float layerAspect = layer.x() / layer.y();
-  const float cameraAspect = camera.x() / camera.y();
-  const bool wider = layerAspect > cameraAspect;
-
-  if (resolution == ResolutionMode::Camera) {
-    if (fit != FitMode::Fill)
-      return camera;
-    // The part of the camera's pixels the layer's shape keeps.
-    return wider ? PhVector2f(camera.x(), camera.x() / layerAspect)
-                 : PhVector2f(camera.y() * layerAspect, camera.y());
-  }
-
-  switch (fit) {
-  case FitMode::Fill:
-    return layer;
-  case FitMode::Fit:
-    // The letterbox the frame occupies.
-    return wider ? PhVector2f(layer.y() * cameraAspect, layer.y())
-                 : PhVector2f(layer.x(), layer.x() / cameraAspect);
-  case FitMode::Stretch:
-    // As many pixels as the layer covers, in the frame's shape.
-    break;
-  }
-  const float area = layer.x() * layer.y();
-  return {std::sqrt(area * cameraAspect), std::sqrt(area / cameraAspect)};
-}
-
 PhVector2f cameraResolution(const std::string &id) {
   const auto camera = PhCameraFeed::findCamera(id);
   return camera ? PhVector2f(static_cast<float>(camera->width),
@@ -172,8 +126,7 @@ int PhCameraSourceLayerComponent::pictureWidth() const {
   auto *node = layer();
   if (!node)
     return 0;
-  return pictureSide(pictureSize(layerPixels(*node),
-                                 cameraResolution(_impl->sourceCamera),
+  return pictureSide(pictureSize(*node, cameraResolution(_impl->sourceCamera),
                                  _impl->fitMode, _impl->resolutionMode)
                          .x());
 }
@@ -182,8 +135,7 @@ int PhCameraSourceLayerComponent::pictureHeight() const {
   auto *node = layer();
   if (!node)
     return 0;
-  return pictureSide(pictureSize(layerPixels(*node),
-                                 cameraResolution(_impl->sourceCamera),
+  return pictureSide(pictureSize(*node, cameraResolution(_impl->sourceCamera),
                                  _impl->fitMode, _impl->resolutionMode)
                          .y());
 }
@@ -203,18 +155,8 @@ PhRectf PhCameraSourceLayerComponent::contentRect() const {
   const auto &feed = _impl->feed;
   if (!feed)
     return whole;
-  const PhVector2f layer = layerPixels(*node);
-  if (!(layer.x() > 0.0f && layer.y() > 0.0f))
-    return whole;
-  const float layerAspect = layer.x() / layer.y();
-  const float pictureAspect =
-      static_cast<float>(feed->width()) / static_cast<float>(feed->height());
-  if (layerAspect > pictureAspect) {
-    const float width = pictureAspect / layerAspect;
-    return {(1.0f - width) * 0.5f, 0.0f, width, 1.0f};
-  }
-  const float height = layerAspect / pictureAspect;
-  return {0.0f, (1.0f - height) * 0.5f, 1.0f, height};
+  return phFitRect(phLayerPixels(*node), {static_cast<float>(feed->width()),
+                                          static_cast<float>(feed->height())});
 }
 
 bool PhCameraSourceLayerComponent::hasLiveContent() const {

@@ -2,6 +2,7 @@
 
 #include "reflection/PhApi.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
+#include "scene/composite/PhPictureFit.hpp"
 #include "scene/composite/components/PhTextureProvider2d.hpp"
 
 #include <memory>
@@ -38,12 +39,7 @@ class PH_API PhCameraSourceLayerComponent : public PhLayerComponent,
                                             public PhTextureProvider2d {
 public:
   // How the camera's frame meets a layer of another shape.
-  //
-  // `Fill` covers the layer with the middle of the frame, cutting off what
-  // overhangs. `Fit` shows the whole frame and leaves the rest of the layer
-  // empty. `Stretch` shows the whole frame over the whole layer, out of
-  // proportion. Of one shape, all three are the same picture.
-  enum class FitMode { Fill, Fit, Stretch };
+  using FitMode = PhPictureFit;
 
   // How many pixels the picture is drawn with.
   //

@@ -71,6 +71,43 @@ void PhSceneFlowModel::resetStats() {
   refresh();
 }
 
+QVariantList PhSceneFlowModel::outputRows() {
+  const auto scenes = PhSceneBoard::scenes();
+  const auto nameOf = [&](const std::string &id) {
+    for (const auto &scene : scenes)
+      if (scene.id == id && !scene.name.empty())
+        return QString::fromStdString(scene.name);
+    return QString::fromStdString(id);
+  };
+  QVariantList rows;
+  auto &outputs = PhEditor::engine().getSubsystem<PhOutputServer>();
+  for (const auto &stats : outputs.outputStats()) {
+    // "Show / Program": the scene and the canvas that goes out.
+    QString canvas = QString::fromStdString(stats.canvasId);
+    for (const auto &scene : scenes)
+      if (scene.id == stats.sceneId && scene.directory)
+        if (const auto *entry = scene.directory->findObject(stats.canvasId))
+          canvas = QString::fromStdString(entry->name);
+    rows.append(QVariantMap{
+        {"label", nameOf(stats.sceneId) + " / " + canvas},
+        {"origin",
+         stats.originSceneId.empty() ? QString() : nameOf(stats.originSceneId)},
+        {"framesShown", static_cast<qulonglong>(stats.framesShown)},
+        {"latencyAvg", stats.latencyAvgMs},
+        {"latencyMax", stats.latencyMaxMs},
+        {"handoverAvg", stats.handoverAvgMs},
+        {"repeated", static_cast<qulonglong>(stats.repeatedFrames)},
+        {"skipped", static_cast<qulonglong>(stats.skippedFrames)},
+        {"dropped", static_cast<qulonglong>(stats.droppedFrames)},
+        {"intervalAvg", stats.intervalAvgMs},
+        {"jitter", stats.intervalJitterMs},
+        {"intervalMax", stats.intervalMaxMs},
+        {"retried", static_cast<qulonglong>(stats.retriedPresents)},
+    });
+  }
+  return rows;
+}
+
 void PhSceneFlowModel::refresh() {
   const auto scenes = PhSceneBoard::scenes();
   const auto dependencies = PhSceneBoard::dependencies();
@@ -117,6 +154,8 @@ void PhSceneFlowModel::refresh() {
                      ? QStringLiteral("Timeline")
                  : edge.kind == PhSceneDependencyKind::Program
                      ? QStringLiteral("Program")
+                 : edge.kind == PhSceneDependencyKind::Wire
+                     ? QStringLiteral("Wire")
                      : QStringLiteral("Render Texture")},
         {"via", QString::fromStdString(edge.viaName)},
         {"wait", edge.policy == PhSceneSyncPolicy::Wait},
@@ -124,38 +163,13 @@ void PhSceneFlowModel::refresh() {
         {"inLoop", edge.inLoop},
     });
 
-  QVariantList outputRows;
-  auto &outputs = PhEditor::engine().getSubsystem<PhOutputServer>();
-  for (const auto &stats : outputs.outputStats()) {
-    // "Show / Program": the scene and the canvas that goes out.
-    QString canvas = QString::fromStdString(stats.canvasId);
-    for (const auto &scene : scenes)
-      if (scene.id == stats.sceneId && scene.directory)
-        if (const auto *entry = scene.directory->findObject(stats.canvasId))
-          canvas = QString::fromStdString(entry->name);
-    outputRows.append(QVariantMap{
-        {"label", nameOf(stats.sceneId) + " / " + canvas},
-        {"origin",
-         stats.originSceneId.empty() ? QString() : nameOf(stats.originSceneId)},
-        {"framesShown", static_cast<qulonglong>(stats.framesShown)},
-        {"latencyAvg", stats.latencyAvgMs},
-        {"latencyMax", stats.latencyMaxMs},
-        {"handoverAvg", stats.handoverAvgMs},
-        {"repeated", static_cast<qulonglong>(stats.repeatedFrames)},
-        {"skipped", static_cast<qulonglong>(stats.skippedFrames)},
-        {"intervalAvg", stats.intervalAvgMs},
-        {"jitter", stats.intervalJitterMs},
-        {"intervalMax", stats.intervalMaxMs},
-        {"retried", static_cast<qulonglong>(stats.retriedPresents)},
-    });
-  }
-
-  if (sceneRows == _scenes && edgeRows == _edges && outputRows == _outputs &&
+  QVariantList outputs = outputRows();
+  if (sceneRows == _scenes && edgeRows == _edges && outputs == _outputs &&
       columnCount == _columns)
     return;
   _scenes = std::move(sceneRows);
   _edges = std::move(edgeRows);
-  _outputs = std::move(outputRows);
+  _outputs = std::move(outputs);
   _columns = columnCount;
   emit changed();
 }

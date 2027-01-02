@@ -26,6 +26,7 @@ class PhGraphRunServer;
 class PhGraphRunView;
 class PhObject;
 class PhScriptResource;
+class PhSceneFlowView;
 class PhShaderGraphView;
 class PhShaderNodePreviews;
 class PhCommandServer;
@@ -64,6 +65,8 @@ class PH_EDITOR_API PhGraphModel : public QObject {
   Q_PROPERTY(QObject *runView READ runView CONSTANT)
   // What a shader graph looks like; not available for any other.
   Q_PROPERTY(QObject *shaderView READ shaderView CONSTANT)
+  // What a Scene Flow is doing; not available for any other graph.
+  Q_PROPERTY(QObject *flowView READ flowView CONSTANT)
   // PhGraphSettings::wires.
   Q_PROPERTY(bool curvedWires READ curvedWires NOTIFY curvedWiresChanged)
 
@@ -78,6 +81,7 @@ public:
   void setSelectionModel(PhSelectionModel *selection);
   QObject *runView() const;
   QObject *shaderView() const;
+  QObject *flowView() const;
   bool curvedWires() const;
 
   // Snapshots for QML. Node: {id,name,type,x,y,
@@ -244,6 +248,10 @@ public:
   Q_INVOKABLE void showAddMenu(qreal worldX, qreal worldY);
   // Which of the node's pins its preview shows.
   Q_INVOKABLE void showPreviewPortMenu(const QString &id);
+  // Of a wire from scene to scene: whether its picture is waited for
+  // (PhSceneWireSync). Any other has no menu.
+  Q_INVOKABLE void showWireMenu(const QString &id);
+  Q_INVOKABLE void setWireSync(const QString &id, int sync);
 
 signals:
   void graphChanged();
@@ -279,6 +287,16 @@ private:
   bool hasCurrentGraphScene() const;
   // PhGraph::family of the graph shown.
   QString graphFamily() const;
+  // PhContainerNode::contentsFamily of what is shown from inside.
+  QString insideFamily() const;
+  // The path of a scene, by its asset's id; empty for none.
+  QString scenePathOf(const QString &asset) const;
+  // The scenes among what is dropped on a Scene Flow, by their assets' ids, and
+  // what they become there: a state, or a Scene node each inside of one.
+  QStringList droppedScenes(const QString &descriptor) const;
+  void dropScenes(const QStringList &scenes, qreal x, qreal y);
+  void addMadeNodes(std::vector<std::shared_ptr<PhGraphNode>> made, qreal x,
+                    qreal y);
   QString sceneAssetPath() const;
   // The project's other graphs: name and path.
   QList<std::pair<QString, QString>> projectGraphs() const;
@@ -319,6 +337,7 @@ private:
   std::string _sceneId;
   PhGraphRunView *_runView = nullptr;
   PhShaderGraphView *_shaderView = nullptr;
+  PhSceneFlowView *_flowView = nullptr;
   std::unique_ptr<PhShaderNodePreviews> _shaderPreviews;
   // Group ids from the graph root to the currently open sub-graph (empty =
   // root). All snapshots and structural edits are scoped to this container.

@@ -92,8 +92,9 @@ bool PhGraphContainer::canConnect(const PhGraphPort *from,
   // bridges every other pair because a control value can stand in for another
   // control value, but nothing can stand in for a place in the DSP chain --
   // so this one type has to match on both sides, `any` included.
-  // So it is with what is played on it.
-  for (const char *route : {"signal", "events"})
+  // So it is with what is played on it, and with a picture that one scene of a
+  // flow gives another.
+  for (const char *route : {"signal", "events", "picture"})
     if ((from->dataType() == route) != (to->dataType() == route))
       return false;
 

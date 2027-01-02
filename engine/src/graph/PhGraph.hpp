@@ -141,7 +141,10 @@ public:
   // A family whose nodes it takes beside its own: a Scene Flow plays as any
   // graph does, and has states as well. Empty for none.
   const std::string &extraFamily() const;
-  void setExtraFamily(const std::string &family);
+  // `inside` is that of the nodes that go only into some of those
+  // (PhContainerNode::contentsFamily); nodeTypeNames() has them as well.
+  void setExtraFamily(const std::string &family,
+                      const std::string &inside = {});
   // Whether a graph of `family` is made of nodes of this kind.
   static bool takesNode(const std::string &family, const PhTypeInfo &type);
 

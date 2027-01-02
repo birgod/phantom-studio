@@ -14,14 +14,13 @@
 #include "render/PhOutputCompositor.hpp"
 #include "render/PhTransitionRenderer.hpp"
 #include "resource/texture/PhCanvasTextureResource.hpp"
-#include "resource/texture/PhRenderTextureResource.hpp"
-#include "scene/PhCameraFeed.hpp"
-#include "scene/PhCanvasFeed.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhPictureFeed.hpp"
 #include "scene/PhSceneDirector.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerRenderTarget.hpp"
+#include "scene/composite/PhPictureFit.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 
 #include <algorithm>
@@ -34,47 +33,11 @@ namespace {
 constexpr int kMaxSide = 8192;
 constexpr PhColor kNothing{0.0f, 0.0f, 0.0f, 0.0f};
 
+using Source = PhPictureFeed;
+
 int sideOf(float pixels) {
   return std::clamp(static_cast<int>(std::lround(pixels)), 1, kMaxSide);
 }
-
-// A picture of another scene, and what brings it here.
-struct Source {
-  PhScenePicture picture;
-  std::shared_ptr<PhCanvasFeed> canvas;
-  std::shared_ptr<PhCameraFeed> camera;
-  // The camera's in the size the layer has now, until it has a picture.
-  std::shared_ptr<PhCameraFeed> resized;
-
-  bool hasFrame() const {
-    return canvas ? canvas->hasFrame() : camera && camera->hasFrame();
-  }
-  PhTextureResource *texture() const {
-    if (!hasFrame())
-      return nullptr;
-    return canvas ? static_cast<PhTextureResource *>(&canvas->texture())
-                  : &camera->texture();
-  }
-  void seek(int width, int height) {
-    if (!picture.canvasId.empty()) {
-      if (!canvas)
-        canvas = PhCanvasFeed::acquire(picture.sceneId, picture.canvasId);
-      return;
-    }
-    const auto fits = [&](const std::shared_ptr<PhCameraFeed> &feed) {
-      return feed && feed->width() == width && feed->height() == height;
-    };
-    if (fits(camera)) {
-      resized.reset();
-      return;
-    }
-    if (!fits(resized))
-      resized = PhCameraFeed::acquire(picture.sceneId, picture.cameraId, width,
-                                      height, {.background = true});
-    if (!camera || (resized && resized->hasFrame()))
-      camera = std::exchange(resized, nullptr);
-  }
-};
 
 std::shared_ptr<PhGpuTexture> newTarget(PhGpuDevice &device, int width,
                                         int height, PhGpuTextureFormat format) {
@@ -141,7 +104,8 @@ void PhProgramLayerComponent::Impl::seek(const PhLayer &node) {
     const Source *had = find(*picture);
     Source &source =
         wanted.emplace_back(had ? *had : Source{.picture = *picture});
-    source.seek(sideOf(node.size().x()), sideOf(node.size().y()));
+    source.seek(sideOf(node.size().x()), sideOf(node.size().y()),
+                /*background=*/true);
   }
   sources = std::move(wanted);
 }
@@ -230,19 +194,10 @@ PhTextureResource *PhProgramLayerComponent::providedTexture() const {
 }
 
 PhRectf PhProgramLayerComponent::contentRect() const {
-  const PhRectf whole(0.0f, 0.0f, 1.0f, 1.0f);
   const PhLayer *node = layer();
-  const PhVector2f picture = _impl->shownSize;
-  if (!node || _impl->isMixed || !_impl->shown.canvas ||
-      !(picture.x() > 0.0f && picture.y() > 0.0f) ||
-      !(node->size().x() > 0.0f && node->size().y() > 0.0f))
-    return whole;
-  // How wide the picture is for the layer, both of one height.
-  const float across =
-      picture.x() * node->size().y() / (picture.y() * node->size().x());
-  if (across < 1.0f)
-    return {(1.0f - across) * 0.5f, 0.0f, across, 1.0f};
-  return {0.0f, (1.0f - 1.0f / across) * 0.5f, 1.0f, 1.0f / across};
+  if (!node || _impl->isMixed || !_impl->shown.canvas)
+    return {0.0f, 0.0f, 1.0f, 1.0f};
+  return phFitRect(node->size(), _impl->shownSize);
 }
 
 PhVector2f PhProgramLayerComponent::preferredLayerSize() const {
@@ -283,10 +238,7 @@ void PhProgramLayerComponent::onUpdateContent() {
   if (isThere)
     impl.shown = on ? *on : Source{};
   const PhTextureResource *shown = impl.shown.texture();
-  const PhGpuTexture *gpu = shown ? shown->gpuTexture() : nullptr;
-  impl.shownSize = gpu ? PhVector2f(static_cast<float>(gpu->width()),
-                                    static_cast<float>(gpu->height()))
-                       : PhVector2f(0.0f, 0.0f);
+  impl.shownSize = impl.shown.size();
   impl.isChanging = isThere && impl.program.progress(PhShowClock::now()) < 1.0;
   impl.isAnother = shown != before || impl.isChanging != wasChanging;
   if (!impl.isChanging && (wasChanging || impl.isMixed))

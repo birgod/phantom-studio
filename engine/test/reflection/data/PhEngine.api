@@ -5939,6 +5939,7 @@ type Scene.SceneDependency
   property kind: SceneDependencyKind
   property latestReason: string
   property policy: SceneSyncPolicy
+  property sync: SceneWireSync
   property upstreamSceneId: string
   property viaId: string
   property viaName: string
@@ -7756,6 +7757,10 @@ type Scene3d.Scene3d : Scene
   property stepDevice: Ref<SensorSourceResource>
   property stepSensor: string
 type Scene3d.SceneExporter3dInterface [abstract]
+type Scene3d.SceneInputComponent3d : Component3d
+  constructor()
+  property resolution: Vector2i [px]
+  property wiredTo: string [readonly] [transient]
 type Scene3d.ScreenReflectionsComponent3d : PostEffect3d
   constructor()
   property distance: float [m]
@@ -8684,6 +8689,12 @@ type SceneComposite.SceneComposite : Scene
   property viewZoom: float [transient]
   property viewportHeight: int [readonly]
   property viewportWidth: int [readonly]
+type SceneComposite.SceneInputLayerComponent : LayerComponent
+  constructor()
+  property fitMode: CameraSourceFitMode
+  property resolutionMode: CameraSourceResolutionMode
+  property showBackground: bool
+  property wiredTo: string [readonly] [transient]
 type SceneComposite.ScopeLayerComponent : ControlLayerComponent
   constructor()
   method busOptions() -> string [reads]
@@ -9068,10 +9079,8 @@ type SceneComposite.XyPadLayerComponent : ControlLayerComponent
   property maximum: Vector2f
   property minimum: Vector2f
   property value: Vector2f
-type SceneGraph.AlwaysOnNode : SceneFlowNode
+type SceneGraph.AlwaysOnNode : SceneSetNode
   constructor()
-  method sceneOptions() -> string [reads]
-  property scenes: List<string>
 type SceneGraph.AssetNode : GraphNode
   constructor()
   property asset: Ref<Resource>
@@ -9102,6 +9111,20 @@ type SceneGraph.CueGridRowNode : GraphNode
   method rowOptions() -> string [reads]
   property grid: Ref<CueGridResource>
   property row: string
+type SceneGraph.FlowProgramNode : SceneFlowNode
+  constructor()
+type SceneGraph.FlowSceneNode : SceneFlowNode
+  constructor()
+  method sceneOptions() -> string [reads]
+  method setSync(input: string, sync: SceneWireSync) -> void
+  property pins: List<FlowScenePin>
+  property scene: string
+type SceneGraph.FlowScenePin
+  constructor()
+  property kind: ScenePinKind
+  property name: string
+  property objectId: string
+  property sync: SceneWireSync
 type SceneGraph.ForwardKinematicsNode : KinematicsNode
   constructor()
 type SceneGraph.GetPropertyNode : GraphNode
@@ -9155,14 +9178,16 @@ type SceneGraph.SceneFlowNode : GraphNode
   property status: Diagnostic [readonly] [transient]
 type SceneGraph.SceneFlowStartNode : SceneFlowNode
   constructor()
-type SceneGraph.SceneStateNode : SceneFlowNode
+type SceneGraph.SceneSetNode : ContainerNode
+  method sceneOptions() -> string [reads]
+  property scenes: List<string>
+  property status: Diagnostic [readonly] [transient]
+type SceneGraph.SceneStateNode : SceneSetNode
   constructor()
   method pictureOptions() -> string [reads]
-  method sceneOptions() -> string [reads]
   property isActive: bool [readonly] [transient]
   property onLeave: SceneLeave
   property picture: string
-  property scenes: List<string>
 type SceneGraph.SceneTransitionNode : SceneFlowNode
   constructor()
   property angle: float [deg]
@@ -9644,13 +9669,15 @@ enum RobotMode: Drive=0 Follow=1
 enum RobotSupervisorMode: Damp=0 Active=1 Hold=2
 enum SamplePlay: WhileHeld=0 ToTheEnd=1 Loop=2 LoopWhileHeld=3
 enum SceneColorMode: SDR=0 HDR=1 SDR8=2
-enum SceneDependencyKind: CameraFeed=0 RenderTexture=1 Timeline=2 Program=3
+enum SceneDependencyKind: CameraFeed=0 RenderTexture=1 Timeline=2 Program=3 Wire=4
 enum SceneFlowPhase: Settled=0 Reading=1 Opening=2 Loading=3 Starting=4 Changing=5
 enum SceneLeave: Stop=0 Pause=1 Close=2
+enum ScenePinKind: Canvas=0 Camera=1 Input=2
 enum SceneState: Stopped=0 Running=1 Paused=2
 enum SceneSyncPolicy: Wait=0 Latest=1
 enum SceneTransitionWhen: Fired=0 Finished=1 After=2
 enum SceneType: Scene3D=0 Scene2D=1 SceneComposite=2 SceneGraph=3 Custom=4
+enum SceneWireSync: Auto=0 Wait=1 Latest=2
 enum ScrambleOrder: Forward=0 Backward=1 Random=2
 enum ScriptPackageState: Ready=0 Resolving=1 Installing=2 Failed=3 RestartNeeded=4 WaitingForApproval=5
 enum SensorAxes: Optical=0 Scene=1
@@ -10305,6 +10332,9 @@ node FlipFlopNode
 node FlowColorizeNode
   input flow: image
   output image: image
+node FlowProgramNode
+  input picture: picture
+node FlowSceneNode
 node FlowStatsNode
   input flow: image
   output activity: number

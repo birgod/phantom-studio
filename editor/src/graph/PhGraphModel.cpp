@@ -6,6 +6,7 @@
 #include "common/PhLiveImageProvider.hpp"
 #include "common/PhSelectionEdits.hpp"
 #include "graph/PhGraphRunView.hpp"
+#include "graph/PhSceneFlowView.hpp"
 #include "graph/PhShaderGraphView.hpp"
 #include "graph/PhShaderNodePreviews.hpp"
 #include "property/PhReflectedProperties.hpp"
@@ -70,10 +71,13 @@
 #include <resource/graph/PhShaderFunctionResource.hpp>
 #include <resource/script/PhScriptResource.hpp>
 #include <scene/PhScene.hpp>
+#include <scene/PhSceneDirector.hpp>
 #include <scene/PhSceneObjectDirectory.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/PhSceneFlow.hpp>
+#include <scene/graph/nodes/states/PhFlowSceneNode.hpp>
 #include <scene/graph/nodes/states/PhSceneFlowNodes.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptNaming.hpp>
@@ -160,9 +164,46 @@ QVariantList buildBreadcrumb(PhGraph &scene,
     const auto *part = dynamic_cast<PhGraphPartNode *>(node);
     m["part"] = part ? partPathOf(*part) : QString();
     m["isEach"] = dynamic_cast<PhForEachNode *>(node) != nullptr;
+    // What alone goes into it (PhContainerNode::contentsFamily).
+    const auto *group = dynamic_cast<PhContainerNode *>(node);
+    m["insideFamily"] =
+        group ? QString::fromStdString(group->contentsFamily()) : QString();
+    if (const auto *set = dynamic_cast<PhSceneSetNode *>(node)) {
+      QStringList scenes;
+      for (const std::string &scene : set->allScenes())
+        scenes << QString::fromStdString(scene);
+      m["scenes"] = scenes;
+    }
     out.append(m);
   }
   return out;
+}
+
+// The states of a Scene Flow, in groups and out of them.
+QVariantList buildStateList(const PhGraphContainer &container) {
+  QVariantList out;
+  for (PhGraphNode *node : container.nodes())
+    if (const auto *state = dynamic_cast<PhSceneStateNode *>(node))
+      out.append(QVariantMap{{"id", QString::fromStdString(state->id())},
+                             {"name", QString::fromStdString(state->name())}});
+    else if (const auto *group = dynamic_cast<PhContainerNode *>(node))
+      out.append(buildStateList(group->container()));
+  return out;
+}
+
+// What the pins of a Scene node stand for, by their ports.
+void addScenePins(const PhFlowSceneNode &node, QVariantMap &m) {
+  m["sceneAsset"] = QString::fromStdString(node.sceneAsset());
+  QVariantList inputs;
+  QVariantList outputs;
+  for (const PhGraphPort *port : node.allPorts())
+    if (const PhFlowScenePin *pin = node.pinOf(*port))
+      (port->isInput() ? inputs : outputs)
+          .append(
+              QVariantMap{{"port", QString::fromStdString(port->id())},
+                          {"objectId", QString::fromStdString(pin->objectId)}});
+  m["inputPins"] = inputs;
+  m["outputPins"] = outputs;
 }
 
 QString previewKeyFor(const std::string &sceneId, const std::string &nodeId) {
@@ -199,6 +240,9 @@ PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
   _shaderView = new PhShaderGraphView(this);
   connect(_shaderView, &PhShaderGraphView::issuesChanged, this,
           &PhGraphModel::refresh);
+  _flowView = new PhSceneFlowView(this);
+  connect(_flowView, &PhSceneFlowView::sceneEdited, this,
+          &PhGraphModel::graphOpenRequested);
   _shaderPreviews = std::make_unique<PhShaderNodePreviews>();
   _refreshTimer = new QTimer(this);
   _refreshTimer->setInterval(33);
@@ -208,6 +252,7 @@ PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
     rebuildPortValues();
     _runView->poll();
     _shaderView->poll();
+    _flowView->poll();
     _shaderPreviews->poll();
   });
   _refreshTimer->start();
@@ -297,6 +342,7 @@ void PhGraphModel::refreshAfterQueuedTasks() {
 
 QObject *PhGraphModel::runView() const { return _runView; }
 QObject *PhGraphModel::shaderView() const { return _shaderView; }
+QObject *PhGraphModel::flowView() const { return _flowView; }
 
 bool PhGraphModel::hasCurrentGraphScene() const {
   if (_sceneId.empty())
@@ -473,6 +519,10 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
     QVariantMap root = breadcrumb.front().toMap();
     root["family"] = QString::fromStdString(graph.family());
     root["extraFamily"] = QString::fromStdString(graph.extraFamily());
+    if (dynamic_cast<PhSceneFlow *>(&scene)) {
+      root["isSceneFlow"] = true;
+      root["states"] = buildStateList(graph.rootContainer());
+    }
     // A Graph's model: its runs and the nodes that are it have its values. A
     // shader graph is an asset too, and has no runs.
     root["isModel"] = scene.editsGraph() && graph.family().empty();
@@ -579,6 +629,8 @@ void PhGraphModel::showRunsOfView() {
   _shaderView->setGraph(root.value("shaderGraphId").toString().toStdString());
   _shaderPreviews->setGraph(
       root.value("shaderModelId").toString().toStdString());
+  _flowView->setView(_sceneId, _cs, _breadcrumbSnapshot, _nodesSnapshot,
+                     _connectionsSnapshot);
 }
 
 void PhGraphModel::rebuildPortValues() {
@@ -1052,10 +1104,20 @@ void PhGraphModel::showNodeMenu(const QString &id) {
   // Group the current multi-selection (falling back to just this node). Hidden
   // for anchors, which cannot be grouped.
   const QStringList groupSel = nodesFor(id);
-  menu.addAction(tr("Group Selection (%1)").arg(groupSel.size()), this,
-                 [this, groupSel] { groupNodes(groupSel); });
+  const bool isInside = !insideFamily().isEmpty();
+  if (!isInside)
+    menu.addAction(tr("Group Selection (%1)").arg(groupSel.size()), this,
+                   [this, groupSel] { groupNodes(groupSel); });
+  if (const QString path = scenePathOf(nodeMap.value("sceneAsset").toString());
+      !path.isEmpty())
+    menu.addAction(tr("Open Scene"), this,
+                   [this, path] { emit graphOpenRequested(path); });
 
-  if (isGroup) {
+  if (isGroup && nodeMap.value("isSceneSet").toBool()) {
+    // It is no group of the nodes around: nothing of it goes among them.
+    menu.addAction(tr("Open Its Scenes"), this, [this, id] { enterGroup(id); });
+    menu.addSeparator();
+  } else if (isGroup) {
     const bool isPart = nodeMap.value("isPart").toBool();
     const bool isEach = nodeMap.value("isEach").toBool();
     const bool isMachine = nodeMap.value("isMachine").toBool();
@@ -1156,7 +1218,7 @@ void PhGraphModel::showNodeMenu(const QString &id) {
   menu.addSeparator();
 
   // Nothing in a graph that is made into a shader is run.
-  if (graphFamily().isEmpty())
+  if (graphFamily().isEmpty() && !isInside)
     menu.addAction(tr("Execute Node"), this, [this, id] { executeNode(id); });
   // A graph's node again, the others giving what they gave in the run
   // shown: to try an edit to it without the event coming again.
@@ -1210,6 +1272,69 @@ void PhGraphModel::addPreviewPortActions(QMenu &menu, const QString &id,
     action->setCheckable(true);
     action->setChecked(key == shown);
   }
+}
+
+void PhGraphModel::showWireMenu(const QString &id) {
+  for (const QVariant &each : std::as_const(_connectionsSnapshot)) {
+    const QVariantMap wire = each.toMap();
+    if (wire.value("id").toString() != id || !wire.contains("sync"))
+      continue;
+    auto *menu = new QMenu(qobject_cast<QWidget *>(parent()));
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    const int now = wire.value("sync").toInt();
+    for (const auto &[sync, label] :
+         {std::pair{PhSceneWireSync::Auto, tr("Wait Where It Helps (Auto)")},
+          std::pair{PhSceneWireSync::Wait, tr("Wait for the Picture")},
+          std::pair{PhSceneWireSync::Latest, tr("Take the Latest Picture")}}) {
+      const int value = static_cast<int>(sync);
+      QAction *action = menu->addAction(
+          label, this, [this, id, value] { setWireSync(id, value); });
+      action->setCheckable(true);
+      action->setChecked(value == now);
+    }
+    menu->addSeparator();
+    menu->addAction(tr("Remove Wire"), this,
+                    [this, id] { removeConnection(id); });
+    menu->popup(QCursor::pos());
+    return;
+  }
+}
+
+void PhGraphModel::setWireSync(const QString &id, int sync) {
+  if (sync < static_cast<int>(PhSceneWireSync::Auto) ||
+      sync > static_cast<int>(PhSceneWireSync::Latest))
+    return;
+  applyGraphPropertyEdit(
+      [id = id.toStdString(), groupId = currentGroupId().toStdString(),
+       sync = static_cast<PhSceneWireSync>(sync)](
+          PhGraph &scene) -> std::optional<PhScenePropertyEdit> {
+        auto *container = scene.containerForGroup(groupId);
+        if (!container)
+          return std::nullopt;
+        for (auto *wire : container->connections()) {
+          PhGraphPort *to = wire->id() == id ? wire->toPort() : nullptr;
+          auto *node =
+              dynamic_cast<PhFlowSceneNode *>(to ? to->node() : nullptr);
+          if (!node || node->isLockedInHierarchy())
+            continue;
+          auto pins =
+              std::make_shared<std::vector<PhFlowScenePin>>(node->pins());
+          for (PhFlowScenePin &pin : *pins)
+            if (pin.kind == PhScenePinKind::Input && pin.name == to->name())
+              pin.sync = sync;
+          return PhScenePropertyEdit{PhRef<PhObject>(node), "pins",
+                                     PhVariant(pins)};
+        }
+        return std::nullopt;
+      });
+}
+
+QString PhGraphModel::scenePathOf(const QString &asset) const {
+  const auto *director = PhEditor::engine().findSubsystem<PhSceneDirector>();
+  const auto found = director && !asset.isEmpty()
+                         ? director->findSceneAsset(asset.toStdString())
+                         : std::nullopt;
+  return found ? QString::fromStdString(found->path) : QString();
 }
 
 void PhGraphModel::showPreviewPortMenu(const QString &id) {
@@ -1324,8 +1449,9 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
   }
 
   // Group the current selection, if any, from the canvas background too.
-  const bool plays = graphFamily().isEmpty();
-  if (const QStringList sel = selectedNodeIds(); !sel.isEmpty())
+  const bool isInside = !insideFamily().isEmpty();
+  const bool plays = graphFamily().isEmpty() && !isInside;
+  if (const QStringList sel = selectedNodeIds(); !sel.isEmpty() && !isInside)
     menu.addAction(tr("Group Selection (%1)").arg(sel.size()), this,
                    [this, sel] { groupNodes(sel); });
   if (PhSelectionEdits(_selection).canPaste(_sceneId))
@@ -1389,7 +1515,7 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
         addNode(type, worldX, worldY);
       });
     // The project's own graphs, each a node of this one.
-    if (category == kGraphCategory) {
+    if (category == kGraphCategory && !isInside) {
       const auto graphs = projectGraphs();
       if (!graphs.isEmpty())
         sub->addSection(tr("This Project"));
@@ -1618,6 +1744,9 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     m["isStartable"] = started && started->runsApart();
     const auto *each = dynamic_cast<PhForEachNode *>(n);
     m["isEach"] = each != nullptr;
+    m["isSceneSet"] = dynamic_cast<PhSceneSetNode *>(n) != nullptr;
+    if (const auto *scene = dynamic_cast<PhFlowSceneNode *>(n))
+      addScenePins(*scene, m);
     const PhDiagnostic status = statusOf(*n);
     m["problem"] = status.severity == PhSeverity::Error ||
                            status.severity == PhSeverity::Warning
@@ -1828,6 +1957,10 @@ QVariantList buildConnectionSnapshot(PhGraphContainer &container) {
     for (const PhVector2f &point : c->points())
       points.append(QVariantMap{{"x", point.x()}, {"y", point.y()}});
     m["points"] = points;
+    // Of a wire from scene to scene: what was chosen of waiting for it.
+    if (const auto *scene = dynamic_cast<PhFlowSceneNode *>(
+            c->toPort() ? c->toPort()->node() : nullptr))
+      m["sync"] = static_cast<int>(scene->syncOf(c->toPort()->name()));
     out.append(m);
   }
   return out;
@@ -2065,8 +2198,56 @@ bool fitsGraph(const PhDragItem &item, const std::string &family) {
 }
 } // namespace
 
+QStringList PhGraphModel::droppedScenes(const QString &descriptor) const {
+  QStringList scenes;
+  const auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
+  const auto *director = PhEditor::engine().findSubsystem<PhSceneDirector>();
+  if (!_flowView->available() || !assets || !director)
+    return scenes;
+  for (const PhDragItem &item : PhDragItem::parseAll(descriptor)) {
+    if (item.kind != PhDragItem::Kind::Asset)
+      continue;
+    const PhAsset *asset = assets->findByPath(item.path.toStdString());
+    const auto scene =
+        asset ? director->findSceneAsset(asset->id) : std::nullopt;
+    if (scene && !scene->isFlow)
+      scenes << QString::fromStdString(scene->id);
+  }
+  return scenes;
+}
+
+void PhGraphModel::dropScenes(const QStringList &scenes, qreal x, qreal y) {
+  const auto *director = PhEditor::engine().findSubsystem<PhSceneDirector>();
+  const auto titleOf = [&](const QString &scene) {
+    const auto asset = director->findSceneAsset(scene.toStdString());
+    const std::string label = asset ? asset->label : std::string("Scene");
+    return label.substr(label.find_last_of('/') + 1);
+  };
+  std::vector<std::shared_ptr<PhGraphNode>> made;
+  if (insideFamily().isEmpty()) {
+    // One state of all of them.
+    auto state = std::make_shared<PhSceneStateNode>();
+    std::vector<std::string> ids;
+    for (const QString &scene : scenes)
+      ids.push_back(scene.toStdString());
+    state->setName(titleOf(scenes.front()));
+    state->setScenes(ids);
+    made.push_back(std::move(state));
+  } else {
+    for (const QString &scene : scenes) {
+      auto node = std::make_shared<PhFlowSceneNode>();
+      node->setName(titleOf(scene));
+      node->setSceneAsset(scene.toStdString());
+      made.push_back(std::move(node));
+    }
+  }
+  addMadeNodes(std::move(made), x, y);
+}
+
 bool PhGraphModel::canDropItem(const QString &descriptor) const {
-  return viewedPart().isEmpty() &&
+  if (!droppedScenes(descriptor).isEmpty())
+    return true;
+  return insideFamily().isEmpty() && viewedPart().isEmpty() &&
          PhDragItem::canDropAny(descriptor, PhDropTarget::SceneGraph) &&
          std::ranges::any_of(
              PhDragItem::parseAll(descriptor),
@@ -2078,6 +2259,10 @@ bool PhGraphModel::canDropItem(const QString &descriptor) const {
 void PhGraphModel::dropItem(const QString &descriptor, qreal x, qreal y) {
   if (!hasCurrentGraphScene() || !_cs || !viewedPart().isEmpty())
     return;
+  if (const QStringList scenes = droppedScenes(descriptor); !scenes.isEmpty())
+    return dropScenes(scenes, x, y);
+  if (!insideFamily().isEmpty())
+    return;
   auto &drops = PhEditor::engine().getSubsystem<PhDropServer>();
   std::vector<std::shared_ptr<PhGraphNode>> made;
   const std::string family = graphFamily().toStdString();
@@ -2086,16 +2271,23 @@ void PhGraphModel::dropItem(const QString &descriptor, qreal x, qreal y) {
       continue;
     if (auto outcome =
             drops.resolve(PhDropTarget::SceneGraph, item.toPayload());
-        outcome.graphNode) {
-      // Several land as a staircase, none on top of another.
-      const float step = 40.0f * static_cast<float>(made.size());
-      outcome.graphNode->setPosition(
-          {static_cast<float>(x) + step, static_cast<float>(y) + step});
+        outcome.graphNode)
       made.push_back(std::move(outcome.graphNode));
-    }
   }
+  addMadeNodes(std::move(made), x, y);
+}
+
+void PhGraphModel::addMadeNodes(std::vector<std::shared_ptr<PhGraphNode>> made,
+                                qreal x, qreal y) {
   if (made.empty())
     return;
+  // Several land as a staircase, none on top of another.
+  float step = 0.0f;
+  for (const auto &node : made) {
+    node->setPosition(
+        {static_cast<float>(x) + step, static_cast<float>(y) + step});
+    step += 40.0f;
+  }
   const std::string groupId = currentGroupId().toStdString();
   const bool synchronized =
       runSceneTask([cs = _cs, made = std::move(made), groupId](PhGraph &scene) {
@@ -2200,9 +2392,18 @@ QString PhGraphModel::graphFamily() const {
              : _breadcrumbSnapshot.front().toMap().value("family").toString();
 }
 
+QString PhGraphModel::insideFamily() const {
+  return _breadcrumbSnapshot.isEmpty() ? QString()
+                                       : _breadcrumbSnapshot.back()
+                                             .toMap()
+                                             .value("insideFamily")
+                                             .toString();
+}
+
 QStringList PhGraphModel::nodeCatalog() const {
   // The PhGraphNode base itself is excluded: a port-less node is useless.
   QStringList out;
+  const std::string inside = insideFamily().toStdString();
   const std::string family = graphFamily().toStdString();
   const std::string extra = _breadcrumbSnapshot.isEmpty()
                                 ? std::string()
@@ -2218,9 +2419,17 @@ QStringList PhGraphModel::nodeCatalog() const {
     // Interface anchors are managed by their group, never added directly.
     if (ti->name() == "GraphInterfaceNode")
       continue;
-    if (!ti->isAbstract() && ti->constructorCount() > 0 &&
-        (PhGraph::takesNode(family, *ti) ||
-         (!extra.empty() && PhGraph::takesNode(extra, *ti))))
+    if (ti->isAbstract() || ti->constructorCount() == 0)
+      continue;
+    // In a state there is nothing but what is made for it, and comments.
+    if (!inside.empty()) {
+      if (ti->inheritedMeta(PhMeta::GraphFamily) == inside ||
+          ti == PhTypeRegistry::getType<PhCommentNode>())
+        out << QString::fromStdString(ti->name());
+      continue;
+    }
+    if (PhGraph::takesNode(family, *ti) ||
+        (!extra.empty() && PhGraph::takesNode(extra, *ti)))
       out << QString::fromStdString(ti->name());
   }
   out.removeDuplicates();
@@ -2252,8 +2461,9 @@ QString PhGraphModel::addNode(const QString &typeName, qreal x, qreal y) {
 
   // Base nodes ship without ports; give them a connectable default pair. Groups
   // are the exception: their ports are the interface slots the user adds.
-  // And a comment has nothing to be wired, nor has what always plays.
-  if (node->allPorts().empty() && !dynamic_cast<PhAlwaysOnNode *>(node.get()) &&
+  // And a comment has nothing to be wired, nor has a scene none is chosen of.
+  if (node->allPorts().empty() &&
+      !dynamic_cast<PhSceneFlowPart *>(node.get()) &&
       !dynamic_cast<PhContainerNode *>(node.get()) &&
       !dynamic_cast<PhCommentNode *>(node.get())) {
     node->addInput("in");

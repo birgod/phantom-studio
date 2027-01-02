@@ -3,20 +3,40 @@
 // has it on.
 
 #include "PhEditor.hpp"
+#include "common/PhDragItem.hpp"
+#include "common/PhIconProvider.hpp"
 #include "graph/PhGraphModel.hpp"
+#include "graph/PhSceneFlowView.hpp"
 #include "property/PhReflectedProperties.hpp"
+#include "theme/PhTheme.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <command/PhCommandServer.hpp>
 #include <os/PhFilePath.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/PhSceneDirector.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCameraSourceLayerComponent.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhPlateSourceLayerComponent.hpp>
+#include <scene/composite/components/PhSceneInputLayerComponent.hpp>
 #include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/states/PhFlowSceneNode.hpp>
 #include <scene/graph/nodes/states/PhSceneFlowNodes.hpp>
 
 #include <QElapsedTimer>
 #include <QGuiApplication>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTest>
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -228,8 +248,7 @@ TEST_F(PhSceneFlowEditTest, ThePanelHasTheScenesToChooseFrom) {
   scenes.findRuntimeForSceneId(flowId)->runTaskSync([&](PhScene &flow) {
     for (PhGraphNode *each : dynamic_cast<PhGraphScene &>(flow).graph().nodes())
       if (auto *state = dynamic_cast<PhSceneStateNode *>(each))
-        for (const QVariant &row :
-             phReflectedPropertiesFor(state, state->typeInfo()))
+        for (const QVariant &row : phGraphNodeProperties(state))
           if (row.toMap().value("name").toString() == "scenes")
             scenesRow = row.toMap();
   });
@@ -247,6 +266,316 @@ TEST_F(PhSceneFlowEditTest, WhatAlwaysPlaysHasNoPins) {
   ASSERT_FALSE(node(always).isEmpty());
   EXPECT_TRUE(node(always).value("inputs").toList().isEmpty());
   EXPECT_TRUE(node(always).value("outputs").toList().isEmpty());
+}
+
+// What is in a state: its scenes, and what they give each other.
+class PhSceneFlowInsideTest : public PhSceneFlowEditTest {
+protected:
+  void SetUp() override {
+    PhSceneFlowEditTest::SetUp();
+    if (HasFatalFailure())
+      return;
+    state = idOf("SceneStateNode");
+    // "Attract" has a camera, which a layer of "Show" shows.
+    const std::string attract = scenes.openSceneAsset(path("Attract"));
+    scenes.findRuntimeForSceneId(attract)->runTaskSync([&](PhScene &scene) {
+      auto camera = std::make_shared<PhCameraComponent3d>();
+      camera->setName("Eye");
+      cameraId = camera->id();
+      dynamic_cast<PhScene3d &>(scene)
+          .rootNode()
+          ->addChild(std::make_unique<PhNode3d>("Eye"))
+          ->addComponent(std::move(camera));
+    });
+    ASSERT_TRUE(assets.createAsset("SceneComposite", path("Show")));
+    scenes.openSceneAsset(path("Show"));
+    inShow([&](PhSceneComposite &scene) {
+      auto *canvas =
+          scene.rootLayer()->addChild(std::make_unique<PhLayer>("Main"));
+      canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
+      back = canvas->addChild(std::make_unique<PhLayer>("Back"));
+      auto source = std::make_shared<PhCameraSourceLayerComponent>();
+      source->setSourceCamera(cameraId);
+      source->setFitMode(PhPictureFit::Stretch);
+      source->setShowBackground(true);
+      back->addComponent(std::move(source));
+    });
+    settle();
+  }
+  void TearDown() override {
+    for (const char *name : {"Show", "Attract"})
+      scenes.unregisterScene(path(name));
+    PhSceneFlowEditTest::TearDown();
+  }
+  void inShow(const std::function<void(PhSceneComposite &)> &work) {
+    scenes.findRuntimeForSceneId(scenes.getSceneId(path("Show")))
+        ->runTaskSync([&](PhScene &scene) {
+          work(dynamic_cast<PhSceneComposite &>(scene));
+        });
+  }
+  void enter() {
+    model.enterGroup(state);
+    ASSERT_TRUE(eventually([&] { return model.breadcrumb().size() == 2; }));
+  }
+  QString dragged(const std::string &name, const char *type) const {
+    const std::vector items{
+        PhDragItem::asset(QString::fromStdString(path(name)), type)};
+    return PhDragItem::describe(items);
+  }
+  PhSceneFlowView &view() {
+    return *qobject_cast<PhSceneFlowView *>(model.flowView());
+  }
+  // What the layer has, by its type's name.
+  std::string shownBy() {
+    std::string name;
+    inShow([&](PhSceneComposite &) {
+      if (back->getComponent<PhCameraSourceLayerComponent>())
+        name = "camera";
+      if (const auto *input = back->getComponent<PhSceneInputLayerComponent>())
+        name +=
+            input->fitMode() == PhPictureFit::Stretch && input->showBackground()
+                ? "input"
+                : "another input";
+    });
+    return name;
+  }
+
+  QString state;
+  std::string cameraId;
+  PhLayer *back = nullptr;
+};
+
+TEST_F(PhSceneFlowInsideTest, OnlyWhatGoesIntoAStateIsOffered) {
+  EXPECT_FALSE(model.nodeCatalog().contains("FlowSceneNode"));
+  enter();
+  QStringList offered = model.nodeCatalog();
+  offered.sort();
+  EXPECT_EQ(offered,
+            (QStringList{"CommentNode", "FlowProgramNode", "FlowSceneNode"}))
+      << offered.join(' ').toStdString();
+  const QString program = add("FlowProgramNode", 300, 0);
+  EXPECT_EQ(node(program).value("inputs").toList().size(), 1);
+}
+
+TEST_F(PhSceneFlowInsideTest, ASceneIsDroppedIn) {
+  EXPECT_FALSE(model.canDropItem(dragged("Flow", "SceneFlow")));
+  ASSERT_TRUE(model.canDropItem(dragged("Show", "SceneComposite")));
+  model.dropItem(dragged("Show", "SceneComposite"), 800, 0);
+  ASSERT_TRUE(eventually([&] { return model.nodes().size() == 3; }));
+  EXPECT_EQ(
+      node(model.nodes().back().toMap().value("id").toString()).value("type"),
+      "SceneStateNode");
+  enter();
+  ASSERT_TRUE(eventually([&] { return model.nodes().isEmpty(); }));
+  model.dropItem(dragged("Show", "SceneComposite"), 0, 0);
+  ASSERT_TRUE(eventually([&] {
+    return !idOf("FlowSceneNode").isEmpty() &&
+           !pin(idOf("FlowSceneNode"), "outputs", "Main").isEmpty();
+  })) << "it has the scene's pins";
+  EXPECT_EQ(node(idOf("FlowSceneNode")).value("name"), "Show");
+}
+
+TEST_F(PhSceneFlowInsideTest, WhatASceneShowsIsMadeAWire) {
+  put(state, {"Attract", "Show"});
+  enter();
+  ASSERT_TRUE(eventually([&] { return view().found().size() == 1; }));
+  EXPECT_TRUE(view().found().front().toMap().value("canTurn").toBool());
+  QStringList edited;
+  QObject::connect(&model, &PhGraphModel::graphOpenRequested,
+                   [&](const QString &path) { edited << path; });
+  commands->clear();
+  view().turnIntoWires();
+  const auto isWired = [&] {
+    return shownBy() == "input" && model.nodes().size() == 2 &&
+           model.connections().size() == 1 && view().found().isEmpty();
+  };
+  ASSERT_TRUE(eventually(isWired));
+  EXPECT_EQ(edited.size(), 1) << "it is for a person to save";
+  const auto wiredTo = [&] {
+    std::string to;
+    inShow([&](PhSceneComposite &) {
+      if (auto *input = back->getComponent<PhSceneInputLayerComponent>())
+        to = input->wiredTo();
+    });
+    return to;
+  };
+  EXPECT_TRUE(eventually([&] { return wiredTo() == "Attract / Eye"; }))
+      << wiredTo();
+
+  // One step, in both scenes.
+  commands->undo();
+  ASSERT_TRUE(eventually([&] {
+    return shownBy() == "camera" && model.nodes().isEmpty() &&
+           view().found().size() == 1;
+  }));
+  EXPECT_FALSE(commands->canUndo());
+  commands->redo();
+  EXPECT_TRUE(eventually(isWired));
+  EXPECT_TRUE(eventually([&] { return wiredTo() == "Attract / Eye"; }))
+      << wiredTo();
+}
+
+// Into the nodes that are there, and back again.
+TEST_F(PhSceneFlowInsideTest, NodesThatAreThereAreWired) {
+  put(state, {"Attract", "Show"});
+  enter();
+  for (const char *name : {"Attract", "Show"})
+    model.dropItem(dragged(name, "Scene"), 0, 0);
+  ASSERT_TRUE(eventually([&] {
+    return model.nodes().size() == 2 && view().found().size() == 1 &&
+           !view()
+                .found()
+                .front()
+                .toMap()
+                .value("fromPort")
+                .toString()
+                .isEmpty();
+  }));
+  commands->clear();
+  view().turnIntoWires();
+  const auto isWired = [&] {
+    return shownBy() == "input" && model.nodes().size() == 2 &&
+           model.connections().size() == 1;
+  };
+  ASSERT_TRUE(eventually(isWired));
+  settle();
+  for (int i = 0; i < 2; ++i) {
+    commands->undo();
+    ASSERT_TRUE(eventually([&] {
+      return shownBy() == "camera" && model.connections().isEmpty();
+    }));
+    settle();
+    commands->redo();
+    ASSERT_TRUE(eventually(isWired));
+    settle();
+    const QVariantMap wire = model.connections().front().toMap();
+    EXPECT_TRUE(wire.contains("sync")) << "its pin is there again";
+  }
+}
+
+// The clean plate of a camera comes with its Camera Source alone.
+TEST_F(PhSceneFlowInsideTest, ALayerAPlateIsTakenFromStays) {
+  put(state, {"Attract", "Show"});
+  inShow([&](PhSceneComposite &) {
+    back->addChild(std::make_unique<PhLayer>("Plate"))
+        ->addComponent(std::make_shared<PhPlateSourceLayerComponent>());
+  });
+  enter();
+  ASSERT_TRUE(eventually([&] { return view().found().size() == 1; }));
+  view().turnIntoWires();
+  settle();
+  EXPECT_EQ(shownBy(), "camera");
+  EXPECT_TRUE(model.nodes().isEmpty());
+  ASSERT_EQ(view().found().size(), 1);
+  EXPECT_FALSE(view().found().front().toMap().value("canTurn").toBool());
+  EXPECT_TRUE(
+      view().found().front().toMap().value("why").toString().contains("Back"));
+}
+
+TEST_F(PhSceneFlowInsideTest, WhetherAPictureIsWaitedForIsTheWires) {
+  put(state, {"Attract", "Show"});
+  enter();
+  ASSERT_TRUE(eventually([&] { return view().found().size() == 1; }));
+  view().turnIntoWires();
+  ASSERT_TRUE(eventually([&] { return model.connections().size() == 1; }));
+  const auto wire = [&] { return model.connections().front().toMap(); };
+  EXPECT_EQ(wire().value("sync").toInt(), 0);
+  const QString id = wire().value("id").toString();
+  const auto isLatest = [&](bool latest) {
+    return eventually([&] {
+      const QVariantMap said = view().wires().value(id).toMap();
+      return !said.isEmpty() && said.value("latest").toBool() == latest;
+    });
+  };
+  EXPECT_TRUE(isLatest(false));
+  model.setWireSync(id, static_cast<int>(PhSceneWireSync::Latest));
+  EXPECT_TRUE(isLatest(true));
+  EXPECT_EQ(wire().value("sync").toInt(), 2);
+  commands->undo();
+  EXPECT_TRUE(isLatest(false));
+  EXPECT_EQ(wire().value("sync").toInt(), 0);
+}
+
+// On the canvas itself, without a word of complaint from it.
+TEST_F(PhSceneFlowInsideTest, TheCanvasShowsWhatGoesOn) {
+  static QStringList complaints;
+  complaints.clear();
+  const auto before = qInstallMessageHandler([](QtMsgType type,
+                                                const QMessageLogContext &,
+                                                const QString &message) {
+    if (type != QtDebugMsg && type != QtInfoMsg &&
+        (message.contains("SceneFlowView") || message.contains("GraphPanel") ||
+         message.contains("PhOutputStats")))
+      complaints << message;
+  });
+  put(state, {"Attract", "Show"});
+  PhTheme theme;
+  ASSERT_TRUE(theme.load("dark"));
+  qmlRegisterSingletonType<QObject>(
+      "Phantom", 1, 0, "Theme", [&](QQmlEngine *, QJSEngine *) -> QObject * {
+        QQmlEngine::setObjectOwnership(&theme, QQmlEngine::CppOwnership);
+        return &theme;
+      });
+  QQuickWindow window;
+  QQmlEngine engine;
+  engine.addImageProvider("phicon", new PhIconProvider);
+  engine.rootContext()->setContextProperty("theme", &theme);
+  engine.rootContext()->setContextProperty("graphModel", &model);
+  engine.rootContext()->setContextProperty(
+      "editorState", QVariantMap{{"sceneStates", QVariantMap()}});
+  engine.rootContext()->setContextProperty("documentSceneId",
+                                           QString::fromStdString(flowId));
+  QQmlComponent component(&engine, QUrl("qrc:/src/graph/GraphPanel.qml"));
+  ASSERT_TRUE(component.isReady()) << component.errorString().toStdString();
+  const std::unique_ptr<QQuickItem> panel(
+      qobject_cast<QQuickItem *>(component.create()));
+  ASSERT_NE(panel, nullptr);
+  panel->setParentItem(window.contentItem());
+  panel->setSize({1100, 600});
+  window.resize(1100, 600);
+  window.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+  // By what is drawn in what: a Repeater's items are no children of it.
+  const std::function<bool(const QQuickItem &, const QString &)> has =
+      [&](const QQuickItem &item, const QString &name) {
+        return item.isVisible() &&
+               (item.objectName() == name ||
+                std::ranges::any_of(item.childItems(),
+                                    [&](const QQuickItem *child) {
+                                      return has(*child, name);
+                                    }));
+      };
+  const auto isSeen = [&](const char *name) { return has(*panel, name); };
+  const auto keep = [&](const char *name) {
+    if (const QString folder = qEnvironmentVariable("PH_TEST_PICTURES");
+        !folder.isEmpty())
+      window.grabWindow().save(folder + "/" + name + ".png");
+  };
+  settle();
+  EXPECT_FALSE(isSeen("flowNow"));
+  scenes.startScene(flowId);
+  EXPECT_TRUE(eventually([&] {
+    return isSeen("flowNow") && view().now().value("stateId") == state;
+  }));
+  settle();
+  keep("flow-top");
+  enter();
+  EXPECT_TRUE(eventually([&] { return isSeen("flowFound"); }));
+  for (const auto &[name, x] :
+       {std::pair{"Attract", 100.0}, std::pair{"Show", 600.0}})
+    model.dropItem(dragged(name, "Scene"), x, 200);
+  EXPECT_TRUE(eventually([&] { return isSeen("foundWire"); }));
+  settle();
+  keep("flow-found");
+  view().turnIntoWires();
+  EXPECT_TRUE(eventually(
+      [&] { return !isSeen("foundWire") && model.connections().size() == 1; }));
+  model.setWireSync(model.connections().front().toMap().value("id").toString(),
+                    2);
+  settle();
+  keep("flow-wired");
+  qInstallMessageHandler(before);
+  EXPECT_TRUE(complaints.isEmpty()) << complaints.join('\n').toStdString();
 }
 
 } // namespace

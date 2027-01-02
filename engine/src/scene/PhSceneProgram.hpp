@@ -25,6 +25,7 @@ struct PH_API PhScenePicture {
     return sceneId == other.sceneId && canvasId == other.canvasId &&
            cameraId == other.cameraId;
   }
+  bool operator==(const PhScenePicture &) const = default;
 };
 
 // How one state of a Scene Flow gives way to another, to the eye and the ear.

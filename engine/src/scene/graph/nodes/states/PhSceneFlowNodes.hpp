@@ -2,6 +2,7 @@
 
 #include "core/PhDiagnostic.hpp"
 #include "core/PhRef.hpp"
+#include "graph/PhContainerNode.hpp"
 #include "graph/PhGraphNode.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/PhSceneDirector.hpp"
@@ -16,9 +17,11 @@ class PhTextureResource;
 // The nodes a Scene Flow (PhSceneFlow) is made of beside those of any graph.
 // They say what the flow is; the flow reads them, and has them fire. In any
 // other graph they would do nothing, so no other offers them.
-class PH_API PhSceneFlowNode : public PhGraphNode {
+//
+// What they have in common, whether they have something in them or not.
+class PH_API PhSceneFlowPart {
 public:
-  explicit PhSceneFlowNode(const std::string &name);
+  virtual ~PhSceneFlowPart() = default;
 
   // What is wrong with it, or how it is doing. The flow works it out.
   PhDiagnostic status() const { return _status; }
@@ -28,14 +31,52 @@ public:
   // or its button.
   bool isAsked() const { return _asked; }
   bool takeAsked() { return std::exchange(_asked, false); }
-  void process() override { _asked = true; }
 
 protected:
-  void onStart() override;
+  virtual void statusChanged() = 0;
+  void ask(bool isAsked = true) { _asked = isAsked; }
 
 private:
   PhDiagnostic _status = PhDiagnostic::info("");
   bool _asked = false;
+};
+
+class PH_API PhSceneFlowNode : public PhGraphNode, public PhSceneFlowPart {
+public:
+  explicit PhSceneFlowNode(const std::string &name);
+  void process() override { ask(); }
+
+protected:
+  void onStart() override;
+  void statusChanged() override { notifyPropertyChanged("status"); }
+};
+
+// Scenes that play together. In it is what they draw with of each other's: a
+// Scene node (PhFlowSceneNode) for each of them that gives or takes a picture,
+// and the wires between them. None of that is run; the flow reads it.
+class PH_API PhSceneSetNode : public PhContainerNode, public PhSceneFlowPart {
+public:
+  explicit PhSceneSetNode(const std::string &name);
+  void process() override { ask(); }
+
+  const std::vector<std::string> &scenes() const { return _scenes; }
+  void setScenes(const std::vector<std::string> &scenes);
+  std::string sceneOptions() const;
+  // Those, and then the ones only a Scene node in it names.
+  std::vector<std::string> allScenes() const;
+
+  // ⚠️ What is in it has no steps: nothing of it goes into the graph around.
+  bool runsApart() const override { return true; }
+  std::string contentsFamily() const override;
+
+protected:
+  void onStart() override;
+  void statusChanged() override { notifyPropertyChanged("status"); }
+  // Nothing in it is run.
+  bool playsDriven() const override { return false; }
+
+private:
+  std::vector<std::string> _scenes;
 };
 
 // Where the flow begins. `failed` is for a state to take refuge in: it fires
@@ -49,13 +90,10 @@ public:
 
 // A state: the scenes that play while it is on. A pulse into `enter` has it on
 // next, whichever is on now.
-class PH_API PhSceneStateNode : public PhSceneFlowNode {
+class PH_API PhSceneStateNode : public PhSceneSetNode {
 public:
   PhSceneStateNode();
 
-  const std::vector<std::string> &scenes() const { return _scenes; }
-  void setScenes(const std::vector<std::string> &scenes);
-  std::string sceneOptions() const;
   PhSceneLeave onLeave() const { return _onLeave; }
   void setOnLeave(PhSceneLeave onLeave);
   const std::string &picture() const { return _picture; }
@@ -70,7 +108,6 @@ protected:
   void onStart() override;
 
 private:
-  std::vector<std::string> _scenes;
   PhSceneLeave _onLeave = PhSceneLeave::Stop;
   std::string _picture;
   bool _isActive = false;
@@ -151,15 +188,8 @@ private:
 
 // Scenes that play with every state: what measures, what is heard all along,
 // what several states draw with. They begin with the first state.
-class PH_API PhAlwaysOnNode : public PhSceneFlowNode {
+class PH_API PhAlwaysOnNode : public PhSceneSetNode {
 public:
   PhAlwaysOnNode();
   void process() override {}
-
-  const std::vector<std::string> &scenes() const { return _scenes; }
-  void setScenes(const std::vector<std::string> &scenes);
-  std::string sceneOptions() const;
-
-private:
-  std::vector<std::string> _scenes;
 };

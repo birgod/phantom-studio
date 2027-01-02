@@ -4,14 +4,14 @@
 #include <QTimer>
 #include <QVariantList>
 
-// What the Scene Flow panel shows: the open scenes, which one draws with which
-// one's pictures (inferred by the engine, PhSceneBoard), whether each waits for
-// its sources, and what reaches each output (PhOutputStats).
+// What the Live Scenes panel shows: the open scenes, which one draws with which
+// one's pictures (PhSceneBoard), whether each waits for its sources, and what
+// reaches each output (PhOutputStats).
 //
-// Read-only. The dependencies are not edited here because they are not
-// authored anywhere: they follow from the references in the scenes. Whether a
-// scene waits is the scene's own waitForSources property, edited with the rest
-// of the scene in the inspector.
+// Read-only, and of every scene that is open, whether a Scene Flow plays it or
+// not. What one scene gives another is edited where it is said: in the scenes,
+// or with the wires of a Scene Flow, which shows all this of itself
+// (PhSceneFlowView).
 //
 // Polled rather than signalled: what it shows changes on the runtimes'
 // threads, at their rates, and half a second is fresh enough for a person
@@ -23,7 +23,7 @@ class PhSceneFlowModel : public QObject {
   // [{from, to, kind, via, wait, reason}]
   Q_PROPERTY(QVariantList edges READ edges NOTIFY changed)
   // [{label, origin, framesShown, latencyAvg, latencyMax, handoverAvg,
-  //   repeated, skipped, intervalAvg, jitter, intervalMax, retried}]
+  //   repeated, skipped, dropped, intervalAvg, jitter, intervalMax, retried}]
   Q_PROPERTY(QVariantList outputs READ outputs NOTIFY changed)
   Q_PROPERTY(int columns READ columns NOTIFY changed)
 
@@ -34,6 +34,8 @@ public:
   QVariantList edges() const { return _edges; }
   QVariantList outputs() const { return _outputs; }
   int columns() const { return _columns; }
+  // `outputs` as they are now.
+  static QVariantList outputRows();
 
   // Start every output's statistics over, for a run measured on its own.
   Q_INVOKABLE void resetStats();

@@ -9,11 +9,15 @@
 #include "graph/PhGraphInterfaceNode.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/nodes/flow/PhWirelessNodes.hpp"
+#include "graph/nodes/graph/PhCommentNode.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeRegistry.hpp"
+#include "scene/graph/nodes/states/PhFlowSceneNode.hpp"
 #include "scene/graph/nodes/states/PhSceneFlowNodes.hpp"
 
 #include <algorithm>
+#include <functional>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <unordered_map>
@@ -215,10 +219,95 @@ PhDiagnostic checkScenes(const std::vector<std::string> &scenes) {
   return PhDiagnostic::ok("");
 }
 
+// What a node of a kind that only goes into a state, or an Always On, does.
+bool goesInside(const PhGraphNode &node) {
+  return dynamic_cast<const PhFlowSceneNode *>(&node) ||
+         dynamic_cast<const PhFlowProgramNode *>(&node);
+}
+
+using Blame = std::function<void(const PhGraphNode &, PhDiagnostic)>;
+
+// What the nodes in a state say: the wires from scene to scene, and the picture
+// that is wired to a Program.
+struct Inside {
+  std::vector<PhSceneWire> wires;
+  std::string picture;
+};
+Inside readInside(const PhSceneSetNode &set, const Blame &blame) {
+  Inside inside;
+  const PhSceneDirector *all = director();
+  for (PhGraphNode *node : set.container().nodes()) {
+    if (auto *scene = dynamic_cast<PhFlowSceneNode *>(node)) {
+      if (scene->sceneAsset().empty()) {
+        blame(*scene, PhDiagnostic::warning("Choose a scene."));
+        continue;
+      }
+      blame(*scene, checkScenes({scene->sceneAsset()}));
+      if (!all)
+        continue;
+      if (const PhScenePins now = all->pinsOf(scene->sceneAsset()); now.isKnown)
+        scene->follow(now.pins);
+      if (!scene->absentPins().empty()) {
+        std::string names;
+        for (const std::string &name : scene->absentPins())
+          names += (names.empty() ? "" : ", ") + name;
+        blame(*scene,
+              PhDiagnostic::warning("The scene no longer has: " + names +
+                                    ". Move or remove what is wired there."));
+      }
+    } else if (dynamic_cast<PhFlowProgramNode *>(node)) {
+      if (!dynamic_cast<const PhSceneStateNode *>(&set))
+        blame(*node, PhDiagnostic::warning(
+                         "It does nothing in here: what a Program layer shows "
+                         "is a state's."));
+    } else if (!dynamic_cast<PhCommentNode *>(node)) {
+      blame(*node, PhDiagnostic::warning(
+                       "It does nothing in here: a state has Scene nodes in "
+                       "it, and is not run."));
+    }
+  }
+
+  for (const PhGraphConnection *wire : set.container().connections()) {
+    const PhGraphPort *from = wire->fromPort();
+    const PhGraphPort *to = wire->toPort();
+    const auto *giver =
+        from ? dynamic_cast<PhFlowSceneNode *>(from->node()) : nullptr;
+    const PhFlowScenePin *given = giver ? giver->pinOf(*from) : nullptr;
+    if (!given || giver->sceneAsset().empty() || !to)
+      continue;
+    if (dynamic_cast<PhFlowProgramNode *>(to->node())) {
+      inside.picture = given->objectId;
+      continue;
+    }
+    const auto *taker = dynamic_cast<PhFlowSceneNode *>(to->node());
+    const PhFlowScenePin *taken = taker ? taker->pinOf(*to) : nullptr;
+    if (!taken || taker->sceneAsset().empty())
+      continue;
+    if (taker->sceneAsset() == giver->sceneAsset()) {
+      blame(*taker, PhDiagnostic::warning(
+                        "\"" + taken->name +
+                        "\" is wired to the scene itself, which cannot draw "
+                        "with its own picture."));
+      continue;
+    }
+    const bool isCanvas = given->kind == PhScenePinKind::Canvas;
+    inside.wires.push_back(
+        {.from = giver->sceneAsset(),
+         .picture = {.canvasId = isCanvas ? given->objectId : std::string(),
+                     .cameraId = isCanvas ? std::string() : given->objectId,
+                     .label = giver->name() + " / " + given->name},
+         .to = taker->sceneAsset(),
+         .input = taken->objectId,
+         .sync = taken->sync});
+  }
+  return inside;
+}
+
 } // namespace
 
 struct PhSceneFlow::Impl {
   PhSceneFlowPlan plan;
+  PhSceneFlowPlan previewed;
   // What read() found wrong, by node id, and the worst of it.
   std::map<std::string, PhDiagnostic> wrong;
   PhDiagnostic worst = PhDiagnostic::ok("");
@@ -244,7 +333,7 @@ struct PhSceneFlow::Impl {
 };
 
 PhSceneFlow::PhSceneFlow() : _impl(std::make_unique<Impl>()) {
-  graph().setExtraFamily(kFamily);
+  graph().setExtraFamily(kFamily, kInsideFamily);
   // A file that is read replaces these (PhGraphArchive::loadGraph).
   auto *start = graph().addNode(std::make_shared<PhSceneFlowStartNode>());
   auto *state = graph().addNode(std::make_shared<PhSceneStateNode>());
@@ -273,7 +362,7 @@ PhSceneFlowPlan PhSceneFlow::read() {
   impl.handlesFailure.clear();
   impl.refuge.clear();
   impl.worst = PhDiagnostic::ok("");
-  const auto blame = [&](const PhGraphNode &node, PhDiagnostic what) {
+  const Blame blame = [&](const PhGraphNode &node, PhDiagnostic what) {
     if (!isWrong(what) || impl.wrong.contains(node.id()))
       return;
     if (what.severity > impl.worst.severity) {
@@ -332,11 +421,12 @@ PhSceneFlowPlan PhSceneFlow::read() {
       PhSceneFlowState &planned = plan.states.emplace_back();
       planned.id = state->id();
       planned.name = state->name();
-      for (const std::string &id : state->scenes())
-        if (!id.empty())
-          planned.scenes.push_back(id);
+      planned.scenes = state->allScenes();
       planned.onLeave = state->onLeave();
-      planned.picture = state->picture();
+      Inside inside = readInside(*state, blame);
+      planned.picture =
+          inside.picture.empty() ? state->picture() : inside.picture;
+      planned.wires = std::move(inside.wires);
       auto next = statesAfter(
           wires, outputsNamed(*state, {"done", "onward", "entered"}));
       next.insert(next.end(), fromAny.begin(), fromAny.end());
@@ -347,18 +437,29 @@ PhSceneFlowPlan PhSceneFlow::read() {
       if (!wires.targets(state->findOutput("failed")).empty())
         impl.handlesFailure.insert(state->id());
 
-      blame(*state, checkScenes(planned.scenes));
+      blame(*state, checkScenes(state->scenes()));
       if (!isReached.contains(state))
         blame(*state, PhDiagnostic::warning("Nothing leads to it."));
     } else if (const auto *always = dynamic_cast<PhAlwaysOnNode *>(node)) {
-      std::vector<std::string> scenes = always->scenes();
-      std::erase(scenes, std::string());
-      blame(*always, checkScenes(scenes));
-      for (const std::string &id : scenes)
+      blame(*always, checkScenes(always->scenes()));
+      for (const std::string &id : always->allScenes())
         if (std::ranges::find(plan.alwaysOn, id) == plan.alwaysOn.end())
           plan.alwaysOn.push_back(id);
+      std::ranges::move(readInside(*always, blame).wires,
+                        std::back_inserter(plan.wires));
     }
   }
+  // One that plays with every state is in a state's wiring for what it gives or
+  // takes there: it is not the state's, to be what it shows or is over with.
+  for (PhGraphNode *node : wires.nodes())
+    if (const auto *state = dynamic_cast<PhSceneStateNode *>(node)) {
+      const auto planned =
+          std::ranges::find(plan.states, state->id(), &PhSceneFlowState::id);
+      std::erase_if(planned->scenes, [&](const std::string &id) {
+        return std::ranges::find(plan.alwaysOn, id) != plan.alwaysOn.end() &&
+               std::ranges::find(state->scenes(), id) == state->scenes().end();
+      });
+    }
   if (!hasStart && !isWrong(impl.worst))
     impl.worst = PhDiagnostic::warning(
         "It has no Flow Start: nothing is on until something enters a state.");
@@ -366,10 +467,19 @@ PhSceneFlowPlan PhSceneFlow::read() {
   // In what runs apart they are seen by nobody.
   const std::unordered_set<PhGraphNode *> run(wires.nodes().begin(),
                                               wires.nodes().end());
-  for (PhGraphNode *node : graph().allNodesRecursive())
-    if (dynamic_cast<PhSceneFlowNode *>(node) && !run.contains(node))
+  for (PhGraphNode *node : graph().allNodesRecursive()) {
+    if (!dynamic_cast<PhSceneFlowPart *>(node))
+      continue;
+    if (goesInside(*node)) {
+      if (!dynamic_cast<PhSceneSetNode *>(node->parent()))
+        blame(*node, PhDiagnostic::warning(
+                         "It does nothing out here: it goes inside a Scene "
+                         "State or an Always On."));
+    } else if (!run.contains(node)) {
       blame(*node, PhDiagnostic::warning(
                        "It does nothing in here: what it is in runs apart."));
+    }
+  }
 
   // How each is doing beside that.
   const auto info = hasBegun() ? director()->find(id()) : std::nullopt;
@@ -377,7 +487,7 @@ PhSceneFlowPlan PhSceneFlow::read() {
   const bool isUnseen = info && !info->stateId.empty() && info->seconds > 1.0 &&
                         PhSceneProgram::viewersOf(id()).empty();
   for (PhGraphNode *node : graph().allNodesRecursive()) {
-    auto *ours = dynamic_cast<PhSceneFlowNode *>(node);
+    auto *ours = dynamic_cast<PhSceneFlowPart *>(node);
     if (!ours)
       continue;
     if (const auto it = impl.wrong.find(node->id()); it != impl.wrong.end()) {
@@ -434,7 +544,14 @@ bool PhSceneFlow::goTo(const std::string &state) {
 void PhSceneFlow::previewExpressions() {
   PhGraphScene::previewExpressions();
   // What is wrong with it shows as it is edited.
-  read();
+  sayPreview(read());
+}
+
+void PhSceneFlow::sayPreview(PhSceneFlowPlan plan) {
+  if (plan == _impl->previewed || !director())
+    return;
+  _impl->previewed = plan;
+  director()->setPreview(id(), std::move(plan));
 }
 
 void PhSceneFlow::onSceneStart() {
@@ -463,7 +580,7 @@ void PhSceneFlow::onSceneStop() {
   for (PhGraphNode *node : graph().allNodesRecursive())
     if (auto *state = dynamic_cast<PhSceneStateNode *>(node))
       state->show(false, 0.0, {});
-  read();
+  sayPreview(read());
 }
 
 void PhSceneFlow::onSceneUpdate(double deltaTime) {

@@ -12,18 +12,21 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhSceneInputComponent3d.hpp>
 #include <scene/PhCameraFeed.hpp>
 #include <scene/PhPointerRouting.hpp>
 #include <scene/PhSceneDirector.hpp>
 #include <scene/PhSceneProgram.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <scene/PhSceneWiring.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCameraSourceLayerComponent.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhProgramLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhSceneInputLayerComponent.hpp>
 #include "PhCanvasPixels.hpp"
 #include <PhProject.hpp>
 
@@ -344,6 +347,144 @@ TEST_F(PhProgramRender, APointerGoesThroughIt) {
   EXPECT_NEAR(route->pictureUv(8.0f, 12.0f).y(), 0.5f, 1e-4f);
   EXPECT_FALSE(PhPointerRoutes::resolve(scene, canvas, 8.0f, 20.0f));
   EXPECT_FALSE(PhPointerRoutes::resolve(scene, canvas, 8.0f, 4.0f));
+  PhCameraFeed::forgetScene("board");
+}
+
+// A Scene Input has the picture it is wired to, as a Program has that of a
+// state.
+class PhSceneInputRender : public PhProgramRender {
+protected:
+  void TearDown() override {
+    PhSceneWiring::publish({});
+    PhProgramRender::TearDown();
+  }
+  // In the place of the Program.
+  void take(PhVector2f stage = {kSize, kSize}) {
+    make(PhSceneColorMode::Sdr8, stage);
+    auto *node = show->canvas->children().front();
+    node->removeComponent(program);
+    program = nullptr;
+    auto layer = std::make_shared<PhSceneInputLayerComponent>();
+    input = layer.get();
+    node->addComponent(std::move(layer));
+  }
+  void wire(const PhScenePicture &picture) {
+    PhSceneWiring::publish({{show->scene->id(), input->id(), picture}});
+  }
+  PhSceneInputLayerComponent *input = nullptr;
+};
+
+TEST_F(PhSceneInputRender, ItShowsWhatItIsWiredTo) {
+  take();
+  stepAll();
+  EXPECT_LT(pixel().r, 0.02f) << "nothing is";
+  wire(red->picture());
+  stepAll();
+  expectIs(pixel(), kRed);
+  step(*show); // which says what it had after the last
+  EXPECT_TRUE(PhSceneWiring::isInHand(show->scene->id()));
+
+  // The last stays until there is one of the next.
+  wire(blue->picture());
+  step(*show);
+  expectIs(pixel(), kRed);
+  EXPECT_FALSE(PhSceneWiring::isInHand(show->scene->id()));
+  step(*blue);
+  step(*show);
+  expectIs(pixel(), kBlue);
+  step(*show);
+  EXPECT_TRUE(PhSceneWiring::isInHand(show->scene->id()));
+
+  wire(show->picture());
+  stepAll();
+  EXPECT_LT(pixel().b, 0.02f) << "its own scene";
+  PhSceneWiring::publish({});
+  step(*show);
+  EXPECT_LT(pixel().b, 0.02f);
+}
+
+// Twice as wide as tall, on a square.
+TEST_F(PhSceneInputRender, ItFitsAsItIsToldTo) {
+  take({2.0f * kSize, kSize});
+  auto *right = red->canvas->addChild(std::make_unique<PhLayer>("Right"));
+  right->setSize({0.5f * kSize, kSize});
+  right->setPosition({0.75f * kSize, 0.0f}); // of its middle
+  auto renderer = std::make_shared<PhRendererLayerComponent>();
+  renderer->setTint(kBlue);
+  right->addComponent(std::move(renderer));
+  wire(red->picture());
+  using Fit = PhSceneInputLayerComponent::FitMode;
+  input->setFitMode(Fit::Stretch);
+  stepAll();
+  expectIs(pixel(16, 2), kRed);
+  expectIs(pixel(30, 2), kBlue);
+  input->setFitMode(Fit::Fit);
+  stepAll();
+  EXPECT_LT(pixel(16, 2).r, 0.02f);
+  expectIs(pixel(16, 16), kRed);
+  expectIs(pixel(30, 16), kBlue);
+  // The middle of it: its last quarter is cut off.
+  input->setFitMode(Fit::Fill);
+  stepAll();
+  expectIs(pixel(16, 2), kRed);
+  expectIs(pixel(30, 16), kRed);
+}
+
+// A wall of a stage, which a camera looks at, as large as its picture.
+TEST_F(PhSceneInputRender, AScreenInA3dSceneShowsItToo) {
+  auto studio = std::make_shared<PhScene3d>();
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  const std::string cameraId = camera->id();
+  auto *eye = studio->rootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
+  eye->transform().setPosition({0.0f, 0.0f, -2.0f});
+  eye->addComponent(std::move(camera));
+  auto *wall = studio->rootNode()->addChild(std::make_unique<PhNode3d>("Wall"));
+  wall->transform().setScale({20.0f, 20.0f, 1.0f});
+  auto screen = std::make_shared<PhSceneInputComponent3d>();
+  const std::string screenId = screen->id();
+  wall->addComponent(std::move(screen));
+  const std::string path = "scenes/Studio";
+  ASSERT_TRUE(scenes().registerScene(path, studio));
+  ASSERT_TRUE(scenes().loadScene(studio->id()));
+  publish({.on = {.sceneId = studio->id(), .cameraId = cameraId}});
+  const auto seenOf = [&](const Stage &stage) {
+    PhSceneWiring::publish({{studio->id(), screenId, stage.picture()}});
+    for (int i = 0; i < 4; ++i) {
+      scenes().findRuntimeForSceneId(studio->id())->update();
+      stepAll();
+    }
+    return pixel();
+  };
+  // As bright as the 3D scene has what is brightest.
+  expectIs(seenOf(*red), kRed, 0.1f);
+  expectIs(seenOf(*blue), kBlue, 0.1f);
+  PhSceneProgram::forgetAll();
+  step(*show);
+  scenes().unregisterScene(path);
+}
+
+// As through a Program. Cut to the layer, its left edge is a quarter into what
+// the camera sees.
+TEST_F(PhSceneInputRender, APointerGoesThroughIt) {
+  take({2.0f * kSize, kSize});
+  input->setFitMode(PhSceneInputLayerComponent::FitMode::Fill);
+  PhCameraFeed::publishCameras("board",
+                               {{"eye", "board", "Board / Eye", "", 100, 100,
+                                 /*pointable=*/true}});
+  auto *eye = red->canvas->addChild(std::make_unique<PhLayer>("Eye"));
+  eye->setSize({2.0f * kSize, kSize});
+  auto camera = std::make_shared<PhCameraSourceLayerComponent>();
+  camera->setSourceCamera("eye");
+  eye->addComponent(std::move(camera));
+  wire(red->picture());
+  stepAll();
+  step(*show);
+  const auto route = PhPointerRoutes::resolve(show->scene->id(),
+                                              show->canvas->id(), 0.0f, 16.0f);
+  ASSERT_TRUE(route);
+  EXPECT_EQ(route->cameraId, "eye");
+  EXPECT_NEAR(route->pictureUv(0.0f, 16.0f).x(), 0.25f, 1e-4f);
+  EXPECT_NEAR(route->pictureUv(0.0f, 16.0f).y(), 0.5f, 1e-4f);
   PhCameraFeed::forgetScene("board");
 }
 

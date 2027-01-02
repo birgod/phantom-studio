@@ -13,10 +13,12 @@ struct PhContainerNode::Impl {
   std::vector<PhGraphInterfaceSlot> slots;
   PhGraphInterfaceNode *inputAnchor = nullptr;
   PhGraphInterfaceNode *outputAnchor = nullptr;
+  bool hasFaces = true;
 };
 
-PhContainerNode::PhContainerNode(const std::string &name)
+PhContainerNode::PhContainerNode(const std::string &name, bool hasFaces)
     : PhGraphNode(name), _impl(std::make_unique<Impl>()) {
+  _impl->hasFaces = hasFaces;
   ensureAnchors();
 }
 
@@ -110,6 +112,8 @@ std::string PhContainerNode::addSlot(PhGraphPortDirection direction,
                                      const std::string &name,
                                      std::string dataType,
                                      PhGraphPortKind kind) {
+  if (!_impl->hasFaces)
+    return {};
   ensureAnchors();
 
   PhGraphPort *externalPort = nullptr;
@@ -283,6 +287,8 @@ void PhContainerNode::rebindInterface() {
 }
 
 void PhContainerNode::ensureAnchors() {
+  if (!_impl->hasFaces)
+    return;
   if (!_impl->inputAnchor) {
     auto anchor = std::make_shared<PhGraphInterfaceNode>(false);
     anchor->setPosition({-280.0f, 0.0f});

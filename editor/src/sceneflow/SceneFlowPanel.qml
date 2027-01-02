@@ -27,7 +27,6 @@ Rectangle {
                 return scenes[i]
         return null
     }
-    function ms(value) { return value.toFixed(1) + " ms" }
 
     Rectangle {
         anchors.fill: parent
@@ -46,7 +45,7 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             Text {
-                text: "Scene Flow"
+                text: "Live Scenes"
                 color: theme.color.text
                 font.pixelSize: theme.font.size.medium
                 font.bold: true
@@ -226,53 +225,10 @@ Rectangle {
             font.pixelSize: theme.font.size.normal
         }
 
-        ListView {
-            id: outputList
+        PhOutputStats {
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(contentHeight, 200)
-            model: sceneFlowModel.outputs
-            clip: true
-            spacing: 1
-            ScrollBar.vertical: PhScrollBar {}
-
-            delegate: Rectangle {
-                width: outputList.width
-                height: 44
-                radius: 2
-                color: index % 2 === 0 ? theme.color.surface : theme.color.rowStripe
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 8
-                    anchors.rightMargin: 8
-                    spacing: 2
-                    Text {
-                        text: modelData.label
-                              + (modelData.origin.length > 0 ? "   from " + modelData.origin : "")
-                              + "   " + modelData.framesShown + " frames"
-                        color: theme.color.text
-                        font.pixelSize: theme.font.size.normal
-                        elide: Text.ElideRight
-                        Layout.fillWidth: true
-                    }
-                    Text {
-                        // Repeats and skips are the stutter; the warning
-                        // colour only when there are any.
-                        text: "latency " + root.ms(modelData.latencyAvg) + " (max " + root.ms(modelData.latencyMax) + ")"
-                              + " · handover " + root.ms(modelData.handoverAvg)
-                              + " · repeated " + modelData.repeated + " · skipped " + modelData.skipped
-                              + " · interval " + root.ms(modelData.intervalAvg) + " ±" + modelData.jitter.toFixed(1)
-                              + " (max " + root.ms(modelData.intervalMax) + ")"
-                              + (modelData.retried > 0 ? " · retried " + modelData.retried : "")
-                        color: (modelData.repeated + modelData.skipped) > 0 ? theme.color.log.warn
-                                                                            : theme.color.textMuted
-                        font.pixelSize: theme.font.size.small
-                        font.family: theme.font.mono
-                        elide: Text.ElideRight
-                        Layout.fillWidth: true
-                    }
-                }
-            }
+            outputs: sceneFlowModel.outputs
         }
     }
 }

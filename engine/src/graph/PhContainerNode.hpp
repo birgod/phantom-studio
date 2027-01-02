@@ -31,10 +31,11 @@ struct PhGraphInterfaceSlot {
 // pair its pins with the faces inside. What is in it is either spliced into
 // the graph around it, flattened across its boundary, or runs apart. A For
 // Each's faces are two interior anchors; the others' are a Graph Input and
-// Outputs (PhStartableNode).
+// Outputs (PhStartableNode). One whose contents only say something, and are
+// never run, has none (PhSceneSetNode).
 class PH_API PhContainerNode : public PhGraphNode {
 public:
-  explicit PhContainerNode(const std::string &name);
+  explicit PhContainerNode(const std::string &name, bool hasFaces = true);
   ~PhContainerNode() override;
 
   // Propagate the owning graph to descendants (graph() is the root scene
@@ -51,13 +52,15 @@ public:
   std::shared_ptr<PhGraphNode> detachNode(PhGraphNode *node);
   void removeNode(PhGraphNode *node);
 
-  // Interior anchors (always present). Input anchor exposes group inputs as
-  // output pins; output anchor exposes group outputs as input pins.
+  // Interior anchors, always present unless it has no faces: null then. Input
+  // anchor exposes group inputs as output pins; output anchor exposes group
+  // outputs as input pins.
   PhGraphInterfaceNode *inputAnchor() const;
   PhGraphInterfaceNode *outputAnchor() const;
 
   // Interface slots. Adding a slot creates the external port on the group node
-  // and the mirrored proxy port on the matching anchor. Returns the slot id.
+  // and the mirrored proxy port on the matching anchor. Returns the slot id;
+  // none for a node without faces.
   const std::vector<PhGraphInterfaceSlot> &interfaceSlots() const;
   std::string addSlot(PhGraphPortDirection direction, const std::string &name,
                       std::string dataType = "any",
@@ -78,6 +81,9 @@ public:
   }
   // A Graph Input or Output in it changed what it declares.
   virtual void contentsDeclared() {}
+  // The kind of node that goes in it (PhMeta::GraphFamily), where that is
+  // another than the graph around it takes; empty where it is not.
+  virtual std::string contentsFamily() const { return {}; }
   // Whether the sub-graph is this node's own, saved and edited with it.
   virtual bool ownsContents() const { return true; }
   // Whether the sub-graph steps on its own when this node is run, rather than

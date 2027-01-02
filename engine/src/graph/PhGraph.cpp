@@ -128,6 +128,7 @@ struct PhGraph::Impl {
   PhGraphSession session{container, executor};
   std::string family;
   std::string extraFamily;
+  std::string insideFamily;
   bool ending = false;
   double time = 0.0;
   uint64_t frameIndex = 0;
@@ -306,7 +307,10 @@ std::vector<std::string> PhGraph::nodeTypeNames() const {
   for (auto *type : PhTypeRegistry::allTypes())
     if (isConstructibleGraphNodeType(type) &&
         (takesNode(_impl->family, *type) ||
-         (!_impl->extraFamily.empty() && takesNode(_impl->extraFamily, *type))))
+         (!_impl->extraFamily.empty() &&
+          takesNode(_impl->extraFamily, *type)) ||
+         (!_impl->insideFamily.empty() &&
+          takesNode(_impl->insideFamily, *type))))
       names.push_back(type->name());
   std::ranges::sort(names);
   return names;
@@ -501,8 +505,10 @@ const std::string &PhGraph::family() const { return _impl->family; }
 void PhGraph::setFamily(const std::string &family) { _impl->family = family; }
 
 const std::string &PhGraph::extraFamily() const { return _impl->extraFamily; }
-void PhGraph::setExtraFamily(const std::string &family) {
+void PhGraph::setExtraFamily(const std::string &family,
+                             const std::string &inside) {
   _impl->extraFamily = family;
+  _impl->insideFamily = inside;
 }
 
 bool PhGraph::takesNode(const std::string &family, const PhTypeInfo &type) {

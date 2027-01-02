@@ -28,6 +28,9 @@ enum class PhSceneDependencyKind {
   // A layer showing what a Scene Flow has on (PhProgramLayerComponent), which
   // is a picture of the other scene for now.
   Program,
+  // A wire of a Scene Flow, from a picture of the other scene to a Scene Input
+  // of this one (PhFlowSceneNode).
+  Wire,
 };
 
 // What the downstream scene does about it each step.
@@ -40,16 +43,27 @@ enum class PhSceneSyncPolicy {
   Latest,
 };
 
+// What somebody asked for instead, of a wire they drew.
+enum class PhSceneWireSync {
+  Auto,   // as the two scenes are to each other (PhSceneDependency::policy)
+  Wait,   // wherever waiting is possible at all: not in a loop
+  Latest, // never wait
+};
+
 // One scene drawing with another's picture. Inferred from what the scenes
-// refer to, never typed in: an order typed in has to be kept in step with the
-// references by hand, and quietly undoes the point the moment it is not.
+// refer to, or from the wires that give them what they draw with. Never an
+// order typed in beside that: it would have to be kept in step with the
+// references by hand, and quietly undo the point the moment it was not.
 struct PH_API PhSceneDependency {
   std::string upstreamSceneId;
   std::string downstreamSceneId;
   PhSceneDependencyKind kind = PhSceneDependencyKind::CameraFeed;
-  // What carries it: the camera component's id, or the render texture's.
+  // What carries it: the camera component's id, the render texture's, or the
+  // Scene Input's.
   std::string viaId;
   std::string viaName;
+  // What the wire asks for.
+  PhSceneWireSync sync = PhSceneWireSync::Auto;
   // In effect, and why when it is not Wait.
   PhSceneSyncPolicy policy = PhSceneSyncPolicy::Wait;
   std::string latestReason;
@@ -136,9 +150,9 @@ public:
   static void refreshDependencies();
   static std::vector<PhSceneDependency> dependencies();
   // Who shows a picture of whom for a Scene Flow, as its director has it: no
-  // reference says so. Replaces what was there; only the scenes, the kind and
-  // what carries it are looked at.
-  static void setProgramEdges(std::vector<PhSceneDependency> edges);
+  // reference says so. Replaces what was there; only the scenes, the kind, what
+  // carries it and what is asked of it are looked at.
+  static void setFlowEdges(std::vector<PhSceneDependency> edges);
   // The ones `sceneId` draws with.
   static std::vector<PhSceneDependency> upstreamsOf(const std::string &sceneId);
 

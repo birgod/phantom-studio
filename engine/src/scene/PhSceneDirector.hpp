@@ -3,6 +3,8 @@
 #include "core/PhSignal.hpp"
 #include "core/PhSubsystem.hpp"
 #include "reflection/PhApi.hpp"
+#include "scene/PhSceneBoard.hpp"
+#include "scene/PhScenePins.hpp"
 #include "scene/PhSceneProgram.hpp"
 
 #include <cstdint>
@@ -18,6 +20,18 @@ enum class PhSceneLeave {
   Close, // stopped and closed: its memory is free, and it is read anew
 };
 
+// A picture of one scene given to a Scene Input of another, both by the ids of
+// their assets: they need not be open.
+struct PH_API PhSceneWire {
+  std::string from;
+  PhScenePicture picture; // but for its sceneId
+  std::string to;
+  std::string input; // the component's id
+  PhSceneWireSync sync = PhSceneWireSync::Auto;
+
+  bool operator==(const PhSceneWire &) const = default;
+};
+
 // One state of a Scene Flow: the scenes that play while it is on.
 struct PH_API PhSceneFlowState {
   std::string id; // the node's
@@ -31,6 +45,8 @@ struct PH_API PhSceneFlowState {
   // The ids of the states that can come after it, the likeliest first: what
   // they draw on is read ahead.
   std::vector<std::string> next;
+  // What its scenes draw with of each other's, while it is on.
+  std::vector<PhSceneWire> wires;
 
   bool operator==(const PhSceneFlowState &) const = default;
 };
@@ -51,6 +67,8 @@ struct PH_API PhSceneFlowPlan {
   // Scenes that play with every state.
   std::vector<std::string> alwaysOn;
   std::vector<PhSceneFlowWay> ways;
+  // Those that hold in every state, where the state has none to the same input.
+  std::vector<PhSceneWire> wires;
 
   bool operator==(const PhSceneFlowPlan &) const = default;
 };
@@ -105,6 +123,13 @@ struct PH_API PhSceneAssetInfo {
   std::string label; // where it is in the project, without the extension
   bool isFlow = false;
   std::string sceneId; // while it is open; maybe since closed
+  std::string file;    // where it is saved
+};
+
+// What a scene asset has to be wired with.
+struct PH_API PhScenePins {
+  bool isKnown = false; // not before its file was read
+  std::vector<PhScenePin> pins;
 };
 
 /**
@@ -129,6 +154,12 @@ struct PH_API PhSceneAssetInfo {
  * last (PhSceneChange). The last one plays on until that is done; what is asked
  * for meanwhile comes after. The sound of the scenes that go and come fades
  * with it, by the scene (PhAudioStem), whether anybody shows the flow or not.
+ *
+ * **What a scene is given.** The wires of a state (PhSceneWire) say which
+ * picture each Scene Input has while the state is on, and so those of the
+ * state that is made ready, and of the one that is going, for scenes only they
+ * have (PhSceneWiring). A scene that goes on into the next state is given what
+ * that one says, from the moment it takes over.
  *
  * **On air.** A scene a flow has in any of its states reaches an output only
  * while that state is on (isOffAir). All other scenes do as ever.
@@ -155,6 +186,10 @@ public:
   void setPlan(const std::string &flowId, PhSceneFlowPlan plan);
   // It no longer plays: what it started stops, what it opened closes.
   void end(const std::string &flowId);
+  // It does not play: what its scenes are given is as it says all the same,
+  // where no flow that plays says otherwise, so that it is seen as it is put
+  // together. Until its scene closes.
+  void setPreview(const std::string &flowId, PhSceneFlowPlan plan);
   // The state to have on next, and the way that leads to it. Without one it is
   // the first there is from the state that is on, if there is any.
   void enter(const std::string &flowId, const std::string &stateId,
@@ -178,11 +213,17 @@ public:
 
   // The project's scenes as they were at the last update.
   std::optional<PhSceneAssetInfo> findSceneAsset(const std::string &id) const;
+  // Likewise, by the id of the scene that is open of it.
+  std::optional<PhSceneAssetInfo>
+  findSceneAssetOfScene(const std::string &sceneId) const;
   // Those a state can have, as PhMeta::OptionsMethod has choices.
   std::string sceneOptions() const;
   // The Scene Flows, and the pictures of those of these scenes that are open.
   std::string flowOptions() const;
   std::string pictureOptions(const std::vector<std::string> &scenes) const;
+  // Of an open scene as it is; of another as its file has it, once that is
+  // read: ask again.
+  PhScenePins pinsOf(const std::string &assetId) const;
 
   // Engine thread.
   void update();

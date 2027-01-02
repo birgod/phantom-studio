@@ -10,18 +10,19 @@
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "resource/PhResourceServer.hpp"
-#include "scene/PhCameraFeed.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhScenePlayer.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
+#include "scene/PhSceneWiring.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <deque>
 #include <exception>
+#include <filesystem>
 #include <format>
 #include <functional>
 #include <future>
@@ -61,47 +62,40 @@ constexpr double kFadeLead = 0.03;
 // all of it stays in memory.
 constexpr size_t kReadAhead = 3;
 constexpr size_t kKeptEvents = 64;
+// How often the file of a scene that is not open is looked at again.
+constexpr auto kLookAtFile = 2s;
+// And at what the scenes of a flow that does not play can be wired with.
+constexpr auto kLookAtPins = 500ms;
 
-// The pictures of an open scene, as it last said: its canvases, then its
-// cameras, the one it is seen through first.
-struct Picture {
-  PhScenePicture picture;
-  std::string nodeId;
-  bool isSeenThrough = true; // rather than thrown, or laid flat
-};
-std::vector<Picture> picturesOf(const std::string &sceneId) {
-  std::vector<Picture> found;
-  const auto scenes = PhSceneBoard::scenes();
-  const auto scene =
-      std::ranges::find(scenes, sceneId, &PhSceneBoard::SceneEntry::id);
-  if (scene == scenes.end() || !scene->directory)
-    return found;
-  for (const auto *canvas : scene->directory->objectsOf("CanvasLayerComponent"))
-    if (const auto *node = scene->directory->findObject(canvas->parentId))
-      found.push_back(
-          {{.sceneId = sceneId,
-            .canvasId = node->id,
-            .label = scene->name.empty() ? node->name
-                                         : scene->name + " / " + node->name},
-           node->id});
-  std::vector<Picture> cameras;
-  for (const PhCameraFeedSource &camera : PhCameraFeed::availableCameras()) {
-    if (camera.sceneId != sceneId)
-      continue;
-    const auto *entry = scene->directory->findObject(camera.cameraId);
-    cameras.insert(
-        camera.isMain ? cameras.begin() : cameras.end(),
-        {{.sceneId = sceneId,
-          .cameraId = camera.cameraId,
-          .label = camera.label},
-         camera.nodeId,
-         camera.isMain || (entry && entry->active &&
-                           (entry->typeName == "CameraComponent3d" ||
-                            entry->typeName == "CameraComponent2d"))});
-  }
-  std::ranges::move(cameras, std::back_inserter(found));
-  return found;
+// The pictures of an open scene.
+std::vector<PhScenePin> picturesOf(const std::string &sceneId) {
+  std::vector<PhScenePin> pins = phPinsOfScene(sceneId);
+  std::erase_if(pins, [](const PhScenePin &pin) {
+    return pin.kind == PhScenePinKind::Input;
+  });
+  return pins;
 }
+
+PhScenePicture pictureAt(const std::string &sceneId, const PhScenePin &pin) {
+  const bool isCanvas = pin.kind == PhScenePinKind::Canvas;
+  return {.sceneId = sceneId,
+          .canvasId = isCanvas ? pin.objectId : std::string(),
+          .cameraId = isCanvas ? std::string() : pin.objectId,
+          .label = pin.label};
+}
+
+// What the files of scenes have, as read on loading threads.
+struct PinFiles {
+  struct Entry {
+    std::string file;
+    std::filesystem::file_time_type written;
+    Clock::time_point looked;
+    bool isReading = false;
+    PhScenePins pins;
+  };
+  std::mutex mutex;
+  std::map<std::string, Entry> entries; // by asset
+};
 
 // How a scene is heard from now on; none: as it is.
 void fade(const std::string &sceneId,
@@ -163,6 +157,7 @@ struct Flow {
   std::string wantedBy; // the way, if it is known
   std::optional<Change> change;
   std::string current;
+  std::string former; // the state before, whose scenes may be on their way out
   // What is shown of it, and of the one before while that is going.
   PhScenePicture picture;
   PhScenePicture before;
@@ -224,8 +219,16 @@ struct PhSceneDirector::Impl {
   uint64_t assetsChanged = 0;
   uint64_t projectOpened = 0;
   uint64_t sceneOpened = 0;
-  // Who shows a picture of whom, as the board was told: the scenes, in turn.
+  // Who shows a picture of whom, as the board was told.
   std::vector<std::string> edges;
+  // Which input has which picture, as they were told.
+  std::vector<PhSceneWiring::Wire> wiring;
+  // What the flows say that are open and do not play, by their scenes.
+  std::map<std::string, PhSceneFlowPlan> previews;
+  std::shared_ptr<PinFiles> files = std::make_shared<PinFiles>();
+  // What the scenes of each of those had to be wired with.
+  std::map<std::string, std::string> previewPins;
+  Clock::time_point lookedAtPins;
 
   static PhSceneServer &scenes() {
     return PhEngine::instance().getSubsystem<PhSceneServer>();
@@ -284,6 +287,9 @@ struct PhSceneDirector::Impl {
   void findAssets();
   void findOffAir();
   void findEdges();
+  void findWires(std::vector<PhSceneDependency> &found);
+  void lookAtPins(const PhSceneDirector &director);
+  static void lookAgain(const std::string &flowId);
 
   // ── One flow ──────────────────────────────────────────────────────────────
   void step(Flow &flow);
@@ -336,9 +342,12 @@ void PhSceneDirector::Impl::findAssets() {
     if (!asset || !server.isOffered(path))
       continue;
     const PhTypeInfo *type = PhTypeRegistry::findType(asset->typeName);
-    found[asset->id] = {asset->id, path, labelOf(path),
+    found[asset->id] = {asset->id,
+                        path,
+                        labelOf(path),
                         type && flow && type->isDerivedFrom(flow),
-                        scenes().getSceneId(path)};
+                        scenes().getSceneId(path),
+                        PhAssetServer::resolveSource(*asset)};
   }
   std::vector<std::string> flowPaths;
   for (const auto &[_, asset] : found)
@@ -351,12 +360,42 @@ void PhSceneDirector::Impl::findAssets() {
   // What an open flow says is wrong with it was worked out with the last ones.
   // One that plays looks again by itself.
   for (const std::string &path : flowPaths)
-    if (const auto runtime =
-            scenes().findRuntimeForSceneId(scenes().getSceneId(path)))
-      runtime->postTask([](PhScene &scene) {
-        if (scene.sceneState() == PhScene::SceneState::Stopped)
-          scene.previewExpressions();
-      });
+    lookAgain(scenes().getSceneId(path));
+}
+
+void PhSceneDirector::Impl::lookAgain(const std::string &flowId) {
+  if (const auto runtime = scenes().findRuntimeForSceneId(flowId))
+    runtime->postTask([](PhScene &scene) {
+      if (scene.sceneState() == PhScene::SceneState::Stopped)
+        scene.previewExpressions();
+    });
+}
+
+// A flow that does not play looks at itself only as it is edited: when one of
+// its scenes has come to have something else to be wired with, it is told.
+void PhSceneDirector::Impl::lookAtPins(const PhSceneDirector &director) {
+  const auto now = Clock::now();
+  if (previews.empty() || now - lookedAtPins < kLookAtPins)
+    return;
+  lookedAtPins = now;
+  for (const auto &[flowId, plan] : previews) {
+    if (flows.contains(flowId))
+      continue;
+    std::set<std::string> theirs(plan.alwaysOn.begin(), plan.alwaysOn.end());
+    for (const PhSceneFlowState &state : plan.states)
+      theirs.insert(state.scenes.begin(), state.scenes.end());
+    std::string had;
+    for (const std::string &id : theirs) {
+      const PhScenePins pins = director.pinsOf(id);
+      had += id + (pins.isKnown ? "\n" : "?\n");
+      for (const PhScenePin &pin : pins.pins)
+        had += pin.objectId + " " + pin.name + "\n";
+    }
+    if (std::string &before = previewPins[flowId]; before != had) {
+      before = std::move(had);
+      lookAgain(flowId);
+    }
+  }
 }
 
 void PhSceneDirector::Impl::findOffAir() {
@@ -392,23 +431,96 @@ void PhSceneDirector::Impl::findOffAir() {
 // picture it has. Not for the one that is made ready: that is not there yet.
 void PhSceneDirector::Impl::findEdges() {
   std::vector<PhSceneDependency> found;
-  std::vector<std::string> now;
   for (const auto &[_, flow] : flows)
     for (const std::string &viewer : PhSceneProgram::viewersOf(flow.id))
       for (const PhScenePicture *picture : {&flow.picture, &flow.before})
-        if (!picture->isEmpty() && picture->sceneId != viewer) {
-          now.push_back(picture->sceneId);
-          now.push_back(viewer);
+        if (!picture->isEmpty() && picture->sceneId != viewer)
           found.push_back({.upstreamSceneId = picture->sceneId,
                            .downstreamSceneId = viewer,
                            .kind = PhSceneDependencyKind::Program,
                            .viaId = flow.id,
                            .viaName = flow.name});
-        }
+  findWires(found);
+  std::vector<std::string> now;
+  for (const PhSceneDependency &edge : found)
+    now.push_back(std::format("{} {} {} {} {}", edge.upstreamSceneId,
+                              edge.downstreamSceneId, edge.viaId,
+                              static_cast<int>(edge.sync), edge.viaName));
   if (now == edges)
     return;
   edges = std::move(now);
-  PhSceneBoard::setProgramEdges(std::move(found));
+  PhSceneBoard::setFlowEdges(std::move(found));
+}
+
+// Gives each Scene Input the picture it is wired to now, and adds to `found`
+// who draws with whom by that.
+void PhSceneDirector::Impl::findWires(std::vector<PhSceneDependency> &found) {
+  std::vector<PhSceneWiring::Wire> now;
+  // ⚠️ The first that says so counts: an input has one picture.
+  const auto put = [&](const PhSceneWire &wire, const std::string &from,
+                       const std::string &to) {
+    if (from.empty() || to.empty() ||
+        std::ranges::any_of(now, [&](const auto &each) {
+          return each.sceneId == to && each.inputId == wire.input;
+        }))
+      return;
+    PhScenePicture picture = wire.picture;
+    picture.sceneId = from;
+    found.push_back({.upstreamSceneId = from,
+                     .downstreamSceneId = to,
+                     .kind = PhSceneDependencyKind::Wire,
+                     .viaId = wire.input,
+                     .viaName = picture.label,
+                     .sync = wire.sync});
+    now.push_back({to, wire.input, std::move(picture)});
+  };
+  const auto openScene = [this](const std::string &id) {
+    const auto known = asset(id);
+    return known ? scenes().getSceneId(known->path) : std::string();
+  };
+
+  for (const auto &[_, flow] : flows) {
+    const auto sceneOf = [&](const std::string &id) {
+      const auto it = flow.used.find(id);
+      return it != flow.used.end() ? it->second.sceneId : openScene(id);
+    };
+    for (const auto &[id, used] : flow.used) {
+      // The state it is there for.
+      const PhSceneFlowState *state =
+          flow.onAir.contains(id) ? flow.state(flow.current)
+          : used.isLeaving        ? flow.state(flow.former)
+          : flow.change           ? flow.state(flow.change->stateId)
+                                  : nullptr;
+      if (state)
+        for (const PhSceneWire &wire : state->wires)
+          if (wire.to == id)
+            put(wire, sceneOf(wire.from), used.sceneId);
+      for (const PhSceneWire &wire : flow.plan.wires)
+        if (wire.to == id)
+          put(wire, sceneOf(wire.from), used.sceneId);
+    }
+  }
+  std::erase_if(previews, [this](const auto &each) {
+    const bool isGone = !scenes().hasSceneId(each.first);
+    if (isGone)
+      previewPins.erase(each.first);
+    return isGone;
+  });
+  for (const auto &[flowId, plan] : previews) {
+    if (flows.contains(flowId))
+      continue;
+    const auto putAll = [&](const std::vector<PhSceneWire> &wires) {
+      for (const PhSceneWire &wire : wires)
+        put(wire, openScene(wire.from), openScene(wire.to));
+    };
+    for (const PhSceneFlowState &state : plan.states)
+      putAll(state.wires);
+    putAll(plan.wires);
+  }
+  if (now == wiring)
+    return;
+  wiring = now;
+  PhSceneWiring::publish(std::move(now));
 }
 
 // How it goes over to a state: as the way that was taken says, or the one there
@@ -446,8 +558,8 @@ PhScenePicture PhSceneDirector::Impl::pictureOf(const Flow &flow) const {
     const auto used = flow.used.find(asset);
     if (used == flow.used.end())
       continue;
-    for (const Picture &each : picturesOf(used->second.sceneId)) {
-      const PhScenePicture &picture = each.picture;
+    for (const PhScenePin &each : picturesOf(used->second.sceneId)) {
+      const PhScenePicture picture = pictureAt(used->second.sceneId, each);
       if (!state->picture.empty() &&
           (each.nodeId == state->picture || picture.cameraId == state->picture))
         return picture;
@@ -457,6 +569,14 @@ PhScenePicture PhSceneDirector::Impl::pictureOf(const Flow &flow) const {
         camera = picture;
     }
   }
+  // One that plays with every state is none of its own, and may be what is
+  // wired to be seen of it.
+  if (!state->picture.empty())
+    for (const std::string &asset : flow.plan.alwaysOn)
+      if (const auto used = flow.used.find(asset); used != flow.used.end())
+        for (const PhScenePin &each : picturesOf(used->second.sceneId))
+          if (each.nodeId == state->picture || each.objectId == state->picture)
+            return pictureAt(used->second.sceneId, each);
   if (!state->picture.empty())
     PH_LOG_WARN("Scene Flow '{}': the picture of '{}' is not in its scenes; "
                 "the first there is stands in for it",
@@ -598,6 +718,17 @@ void PhSceneDirector::Impl::advance(Flow &flow) {
                   "the state takes over without it",
                   flow.name, change.picture.label);
     }
+    // Nor is it seen before what its scenes draw with of each other's is
+    // there.
+    if (now < change.deadline &&
+        !std::ranges::all_of(
+            change.scenes,
+            [&](const std::string &id) {
+              const auto used = flow.used.find(id);
+              return used == flow.used.end() ||
+                     PhSceneWiring::isInHand(used->second.sceneId);
+            }))
+      return;
     startScenes(flow);
     change.phase = PhSceneFlowPhase::Starting;
     change.deadline = now + kStartWait;
@@ -694,6 +825,7 @@ void PhSceneDirector::Impl::takeOver(Flow &flow) {
   flow.change.reset();
   const std::string before = std::exchange(flow.current, change.stateId);
   const PhSceneFlowState *left = flow.state(before);
+  flow.former = before;
   flow.onAir = {change.scenes.begin(), change.scenes.end()};
 
   // With nobody to show it there is no picture to go over.
@@ -907,8 +1039,16 @@ void PhSceneDirector::finalize() {
 void PhSceneDirector::clear() {
   _impl->flows.clear();
   _impl->edges.clear();
+  _impl->wiring.clear();
+  _impl->previews.clear();
+  _impl->previewPins.clear();
   PhSceneProgram::forgetAll();
-  PhSceneBoard::setProgramEdges({});
+  PhSceneWiring::publish({});
+  PhSceneBoard::setFlowEdges({});
+  {
+    std::lock_guard lock(_impl->files->mutex);
+    _impl->files->entries.clear();
+  }
   {
     std::lock_guard lock(_impl->mutex);
     _impl->orders.clear();
@@ -968,6 +1108,13 @@ void PhSceneDirector::setPlan(const std::string &flowId, PhSceneFlowPlan plan) {
       return;
     it->second.plan = plan;
     impl.airStale = true;
+  });
+}
+
+void PhSceneDirector::setPreview(const std::string &flowId,
+                                 PhSceneFlowPlan plan) {
+  _impl->order([flowId, plan = std::move(plan)](Impl &impl) {
+    impl.previews.insert_or_assign(flowId, plan);
   });
 }
 
@@ -1070,6 +1217,17 @@ PhSceneDirector::findSceneAsset(const std::string &id) const {
   return _impl->asset(id);
 }
 
+std::optional<PhSceneAssetInfo>
+PhSceneDirector::findSceneAssetOfScene(const std::string &sceneId) const {
+  if (sceneId.empty())
+    return std::nullopt;
+  std::lock_guard lock(_impl->mutex);
+  for (const auto &[id, asset] : _impl->assets)
+    if (asset.sceneId == sceneId)
+      return asset;
+  return std::nullopt;
+}
+
 std::string PhSceneDirector::sceneOptions() const {
   return _impl->options(false);
 }
@@ -1083,9 +1241,54 @@ PhSceneDirector::pictureOptions(const std::vector<std::string> &scenes) const {
   std::string options;
   for (const std::string &id : scenes)
     if (const auto asset = findSceneAsset(id); asset && !asset->sceneId.empty())
-      for (const Picture &each : picturesOf(asset->sceneId))
-        options += "\n" + each.nodeId + "\t" + each.picture.label;
+      for (const PhScenePin &each : picturesOf(asset->sceneId))
+        options += "\n" + each.nodeId + "\t" + each.label;
   return options;
+}
+
+PhScenePins PhSceneDirector::pinsOf(const std::string &assetId) const {
+  const auto known = _impl->asset(assetId);
+  if (!known)
+    return {};
+  if (!known->sceneId.empty())
+    for (const PhSceneBoard::SceneEntry &scene : PhSceneBoard::scenes())
+      if (scene.id == known->sceneId && scene.directory)
+        return {true, phPinsOfScene(known->sceneId)};
+
+  PinFiles &files = *_impl->files;
+  auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
+  std::lock_guard lock(files.mutex);
+  PinFiles::Entry &entry = files.entries[assetId];
+  if (entry.file != known->file) {
+    entry = {};
+    entry.file = known->file;
+  }
+  const auto now = Clock::now();
+  if (!resources || entry.isReading ||
+      (entry.looked != Clock::time_point{} && now - entry.looked < kLookAtFile))
+    return entry.pins;
+  entry.looked = now;
+  entry.isReading = true;
+  resources->runInBackground([shared = _impl->files, assetId, file = entry.file,
+                              written = entry.written,
+                              isKnown = entry.pins.isKnown] {
+    std::error_code ignored;
+    const auto time =
+        std::filesystem::last_write_time(PhFilePath::fromUtf8(file), ignored);
+    std::vector<PhScenePin> pins;
+    const bool isRead =
+        (!isKnown || time != written) && phPinsInFile(file, pins);
+    std::lock_guard lock(shared->mutex);
+    const auto it = shared->entries.find(assetId);
+    if (it == shared->entries.end() || it->second.file != file)
+      return;
+    it->second.isReading = false;
+    if (!isRead)
+      return;
+    it->second.written = time;
+    it->second.pins = {true, std::move(pins)};
+  });
+  return entry.pins;
 }
 
 std::string PhSceneDirector::Impl::options(bool isFlow) const {
@@ -1126,6 +1329,7 @@ void PhSceneDirector::update() {
   }
   impl.findOffAir();
   impl.findEdges();
+  impl.lookAtPins(*this);
   impl.isBusy = isBusy;
 }
 

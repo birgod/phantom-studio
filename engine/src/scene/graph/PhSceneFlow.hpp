@@ -19,12 +19,19 @@
  * It says which state is to be next; PhSceneDirector has the scenes open, play
  * and go accordingly, and this tells the nodes what became of it.
  *
+ * Inside a state is the other half: which picture of one of its scenes another
+ * of them draws with (PhFlowSceneNode), wired by hand where the scenes do not
+ * name each other. The two are never on one canvas: a wire is either what comes
+ * after, or what goes in.
+ *
  * Opened at launch (PhLaunchSettings) it plays, however it was saved.
  */
 class PH_API PhSceneFlow : public PhGraphScene {
 public:
   // Of the nodes that are for it alone (PhGraph::extraFamily).
   static constexpr const char *kFamily = "sceneFlow";
+  // And of those that go into a state (PhSceneSetNode).
+  static constexpr const char *kInsideFamily = "sceneFlowState";
 
   // A start, and a first state for it to lead to.
   PhSceneFlow();
@@ -55,4 +62,6 @@ private:
 
   // Whether the director plays it.
   bool hasBegun() const;
+  // What the scenes are given holds while it does not play, too.
+  void sayPreview(PhSceneFlowPlan plan);
 };

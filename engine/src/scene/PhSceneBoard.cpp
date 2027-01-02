@@ -36,7 +36,7 @@ struct Board {
   uint64_t version = 0;
   uint64_t computedVersion = ~0ull;
   std::vector<PhSceneDependency> dependencies;
-  std::vector<PhSceneDependency> programEdges;
+  std::vector<PhSceneDependency> flowEdges;
   // The scenes with an output, and the display each goes out on
   // (setOutputScenes).
   std::map<std::string, std::shared_ptr<PhDisplayClock>> outputScenes;
@@ -87,7 +87,7 @@ std::vector<std::string> referencedResources(const PhObject &object) {
 
 std::vector<PhSceneDependency>
 inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes,
-                  const std::vector<PhSceneDependency> &programEdges) {
+                  const std::vector<PhSceneDependency> &flowEdges) {
   std::vector<PhSceneDependency> edges;
   const auto addEdge = [&](PhSceneDependency edge) {
     if (edge.upstreamSceneId == edge.downstreamSceneId)
@@ -196,7 +196,7 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes,
           addEdge({other.id, scene.id, PhSceneDependencyKind::Timeline,
                    other.id, other.name});
 
-  for (const PhSceneDependency &edge : programEdges)
+  for (const PhSceneDependency &edge : flowEdges)
     addEdge(edge);
 
   // Whether anything leads from `from` back to `to`: such an edge closes a
@@ -233,6 +233,11 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes,
     if (edge.kind == PhSceneDependencyKind::Timeline) {
       edge.policy = PhSceneSyncPolicy::Latest;
       edge.latestReason = "the scene is played, not shown, by this";
+    } else if (edge.sync == PhSceneWireSync::Latest) {
+      edge.policy = PhSceneSyncPolicy::Latest;
+      edge.latestReason = "the wire is set to";
+    } else if (edge.sync == PhSceneWireSync::Wait && !edge.inLoop) {
+      edge.policy = PhSceneSyncPolicy::Wait;
     } else if (down && !down->waitForSources) {
       edge.policy = PhSceneSyncPolicy::Latest;
       edge.latestReason = "the scene is set not to wait for its sources";
@@ -408,7 +413,7 @@ std::vector<PhSceneBoard::SceneEntry> PhSceneBoard::scenes() {
 void PhSceneBoard::refreshDependencies() {
   auto &b = board();
   std::vector<SceneEntry> snapshot;
-  std::vector<PhSceneDependency> programEdges;
+  std::vector<PhSceneDependency> flowEdges;
   uint64_t version = 0;
   {
     std::lock_guard lock(b.mutex);
@@ -417,21 +422,20 @@ void PhSceneBoard::refreshDependencies() {
     version = b.version;
     for (const auto &[_, scene] : b.scenes)
       snapshot.push_back(scene);
-    programEdges = b.programEdges;
+    flowEdges = b.flowEdges;
   }
   // Worked out without the lock: it reads materials, which takes time a
   // runtime finishing its step should not spend waiting.
-  std::vector<PhSceneDependency> edges =
-      inferDependencies(snapshot, programEdges);
+  std::vector<PhSceneDependency> edges = inferDependencies(snapshot, flowEdges);
   std::lock_guard lock(b.mutex);
   b.dependencies = std::move(edges);
   b.computedVersion = version;
 }
 
-void PhSceneBoard::setProgramEdges(std::vector<PhSceneDependency> edges) {
+void PhSceneBoard::setFlowEdges(std::vector<PhSceneDependency> edges) {
   auto &b = board();
   std::lock_guard lock(b.mutex);
-  b.programEdges = std::move(edges);
+  b.flowEdges = std::move(edges);
   ++b.version;
 }
 
@@ -501,7 +505,14 @@ PH_REGISTRATION {
       .value("CameraFeed", PhSceneDependencyKind::CameraFeed)
       .value("RenderTexture", PhSceneDependencyKind::RenderTexture)
       .value("Timeline", PhSceneDependencyKind::Timeline)
-      .value("Program", PhSceneDependencyKind::Program);
+      .value("Program", PhSceneDependencyKind::Program)
+      .value("Wire", PhSceneDependencyKind::Wire);
+
+  PhEnum<PhSceneWireSync>("SceneWireSync")
+      .module("Scene")
+      .value("Auto", PhSceneWireSync::Auto)
+      .value("Wait", PhSceneWireSync::Wait)
+      .value("Latest", PhSceneWireSync::Latest);
 
   PhEnum<PhSceneSyncPolicy>("SceneSyncPolicy")
       .module("Scene")
@@ -516,6 +527,7 @@ PH_REGISTRATION {
       .property("kind", &PhSceneDependency::kind)
       .property("viaId", &PhSceneDependency::viaId)
       .property("viaName", &PhSceneDependency::viaName)
+      .property("sync", &PhSceneDependency::sync)
       .property("policy", &PhSceneDependency::policy)
       .property("latestReason", &PhSceneDependency::latestReason)
       .property("inLoop", &PhSceneDependency::inLoop);
