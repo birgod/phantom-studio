@@ -77,8 +77,10 @@ void PhMovieRenderModel::prepare(const QString &sceneAsset) {
        PhEditor::engine().getSubsystem<PhSceneServer>().sceneInfos()) {
     if (!info.plays)
       continue;
-    _open.push_back({info.name, info.id, !server().views(info.name).empty(),
-                     info.targetFps, info.type == PhScene::SceneType::Scene3D});
+    _open.push_back(
+        {info.name, info.id, !server().views(info.name).empty(),
+         info.type == PhScene::SceneType::SceneGraph ? 0.0 : info.targetFps,
+         info.type == PhScene::SceneType::Scene3D});
   }
   std::ranges::sort(_open, {}, [](const Scene &scene) {
     return nameOf(scene.asset).toLower();
@@ -196,7 +198,7 @@ int PhMovieRenderModel::format() const {
 QStringList PhMovieRenderModel::rates() const {
   const auto shown = pictures();
   QStringList names;
-  names << (_scene < 0
+  names << (_scene < 0 || shown[_scene]->fps <= 0.0
                 ? tr("The scene's")
                 : tr("The scene's (%1)").arg(rateText(shown[_scene]->fps)));
   for (const double fps : kRates)
@@ -274,8 +276,8 @@ PhMovieFormat PhMovieRenderModel::movieFormat() const {
   PhMovieFormat format;
   format.width = _settings.width;
   format.height = _settings.height;
-  format.frameRate = _settings.frameRate.value_or(
-      phFrameRatioFromFps(_scene < 0 ? 60.0 : shown[_scene]->fps));
+  format.frameRate = _settings.frameRate.value_or(phFrameRatioFromFps(
+      _scene < 0 || shown[_scene]->fps <= 0.0 ? 60.0 : shown[_scene]->fps));
   format.color = phOutputColorSpace(_settings.color);
   format.alpha = _settings.alpha;
   format.firstFrame = std::llround(_settings.start * format.frameRate.toFps());
@@ -296,7 +298,7 @@ void PhMovieRenderModel::settle() {
   const auto *codec = PhMovieCodecFor(extension());
   if (_scene < 0)
     _problem = tr("Open the scene to render: a 3D or 2D scene with a camera, "
-                  "or a composite with a canvas.");
+                  "a composite with a canvas, or a Scene Flow.");
   else if (_extensions.empty() || !codec)
     _problem = tr("Nothing here writes such a file.");
   else if (_settings.duration <= 0.0)

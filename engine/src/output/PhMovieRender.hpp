@@ -17,10 +17,15 @@
 // What to render into a file, and how.
 struct PhMovieRenderSettings {
   // The scenes to run (asset paths). The picture is of one of them; the others
-  // are there for what it shows of them.
+  // are there for what it shows of them. A Scene Flow among them has its own
+  // open, play and stop, as in the show: a state that is asked for is on in
+  // that very frame, however long it takes to be read. A scene of its states
+  // that is named as well is there from the beginning, and still plays as the
+  // flow says.
   std::vector<std::string> scenes;
   // Which canvas (a composite) or camera (3D, 2D) of theirs, by name or id.
-  // Empty: the first canvas, or with none the first scene's camera.
+  // Empty: the first canvas, or with none the first scene's camera; of a Scene
+  // Flow the canvas with a Program layer, or one made for what it has on.
   std::string view;
   // Its extension says what is written (PhMovieCodecs).
   std::string file;

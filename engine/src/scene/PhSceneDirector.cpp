@@ -196,6 +196,15 @@ struct Flow {
   std::string holder() const { return "flow " + id; }
 };
 
+// Until when something is waited for. A show that is made frame by frame has
+// the time: what does not come is missing in it for good.
+Clock::time_point endOf(Clock::duration wait) {
+  return Clock::now() +
+         (PhShowClock::isDriven()
+              ? std::max<Clock::duration>(wait, PhShowClock::patience())
+              : wait);
+}
+
 // What others read of a flow.
 struct Board {
   uint64_t session = 0;
@@ -701,7 +710,7 @@ void PhSceneDirector::Impl::consider(Flow &flow) {
     if (scenes().getSceneId(found->path).empty())
       unread.push_back(found->path);
   }
-  flow.change->deadline = Clock::now() + kReadWait;
+  flow.change->deadline = endOf(kReadWait);
   if (unread.empty())
     flow.change->phase = PhSceneFlowPhase::Opening;
   else
@@ -733,7 +742,7 @@ void PhSceneDirector::Impl::advance(Flow &flow) {
     }
     if (change.opened == change.scenes.size()) {
       change.phase = PhSceneFlowPhase::Loading;
-      change.deadline = now + kLoadWait;
+      change.deadline = endOf(kLoadWait);
     }
     return;
   case PhSceneFlowPhase::Loading:
@@ -746,7 +755,7 @@ void PhSceneDirector::Impl::advance(Flow &flow) {
     if (!change.isAskedFor) {
       change.isAskedFor = true;
       change.picture = pictureOf(flow);
-      change.deadline = now + kSeeWait;
+      change.deadline = endOf(kSeeWait);
       show(flow);
     }
     if (!change.picture.isEmpty() &&
@@ -774,7 +783,7 @@ void PhSceneDirector::Impl::advance(Flow &flow) {
       return;
     startScenes(flow);
     change.phase = PhSceneFlowPhase::Starting;
-    change.deadline = now + kStartWait;
+    change.deadline = endOf(kStartWait);
     return;
   case PhSceneFlowPhase::Starting:
     for (const auto &[sceneId, seen] : change.steps)
@@ -1217,7 +1226,7 @@ std::vector<PhSceneFlowInfo> PhSceneDirector::flows() const {
   std::vector<PhSceneFlowInfo> infos;
   for (const auto &[_, board] : _impl->boards) {
     infos.push_back(board.info);
-    if (board.enteredNs != 0)
+    if (!board.info.stateId.empty())
       infos.back().seconds =
           static_cast<double>(PhShowClock::now() - board.enteredNs) * 1e-9;
   }
@@ -1433,6 +1442,18 @@ void PhSceneDirector::update() {
 }
 
 bool PhSceneDirector::isBusy() const { return _impl->isBusy; }
+
+bool PhSceneDirector::isPreparing() const {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (!_impl->orders.empty())
+      return true;
+  }
+  return std::ranges::any_of(_impl->flows, [](const auto &each) {
+    const Flow &flow = each.second;
+    return flow.change || (!flow.wanted.empty() && !flow.isChanging);
+  });
+}
 
 PH_REGISTRATION {
   PhEnum<PhSceneLeave>("SceneLeave")

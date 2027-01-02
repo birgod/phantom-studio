@@ -183,7 +183,7 @@ private:
     std::string asset;
     std::string id;
     bool hasPicture = false;
-    double fps = 0.0;
+    double fps = 0.0; // 0 for a Scene Flow: its states' say it
     bool is3d = false;
   };
   // What a format takes beyond an opaque SDR picture.

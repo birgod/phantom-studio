@@ -264,6 +264,10 @@ public:
   void update();
   // Whether the next update has something to do.
   bool isBusy() const;
+  // Whether a state is asked for and not on yet, so that another update at the
+  // same moment brings it nearer: a show driven frame by frame (PhShowClock)
+  // has it on in the very frame it is asked for.
+  bool isPreparing() const;
   // Forgets every flow without touching a scene: the project is closing, and
   // they go with it.
   void clear();

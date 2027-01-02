@@ -79,7 +79,8 @@ public:
   // the scenes whose pictures it shows, for as long as its longest timeline,
   // into the project's renders folder.
   PhMovieRenderSettings settingsFor(const std::string &sceneAsset) const;
-  // The canvases or cameras of an open scene.
+  // The canvases or cameras of an open scene; of a Scene Flow one without an
+  // id, what it has on.
   std::vector<PhMovieRenderView> views(const std::string &sceneAsset) const;
 
   // Always a job, even one that failed at once. Without scenes, those the

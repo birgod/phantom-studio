@@ -1,6 +1,6 @@
 #include "scene/PhSceneProgram.hpp"
 
-#include "core/PhHostClock.hpp"
+#include "core/PhShowClock.hpp"
 
 #include <algorithm>
 #include <mutex>
@@ -27,7 +27,7 @@ struct Looking {
   std::vector<PhScenePicture> inHand;
 
   bool isOf(const std::string &flow) const {
-    return flowId == flow && PhHostClock::now() - lastNs < kLooksNs;
+    return flowId == flow && PhShowClock::now() - lastNs < kLooksNs;
   }
 };
 
@@ -83,7 +83,7 @@ std::optional<PhProgram> PhProgramViewer::look(const std::string &flowAsset) {
   const bool isPlaying = it != t.flows.end();
   if (Looking *looking = t.find(this)) {
     looking->flowId = isPlaying ? it->flowId : std::string();
-    looking->lastNs = PhHostClock::now();
+    looking->lastNs = PhShowClock::now();
   }
   return isPlaying ? std::optional(it->program) : std::nullopt;
 }

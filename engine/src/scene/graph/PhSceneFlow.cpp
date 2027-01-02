@@ -27,6 +27,8 @@
 
 namespace {
 
+// What is less than this apart, in seconds, is at once.
+constexpr double kSameMoment = 1e-6;
 // How often what the graph says is looked at again while it plays.
 constexpr double kReadEvery = 0.25;
 
@@ -687,7 +689,7 @@ void PhSceneFlow::onSceneUpdate(double deltaTime) {
              isSettled &&
              ((way.when() == PhSceneTransitionWhen::Finished && isOver) ||
               (way.when() == PhSceneTransitionWhen::After &&
-               info.seconds >= way.seconds()));
+               info.seconds + kSameMoment >= way.seconds()));
          uint64_t &taken = impl.taken[way.id()];
          if (!isAsked && (!isDue || taken == info.entered))
            return;

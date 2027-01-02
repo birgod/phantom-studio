@@ -15,6 +15,7 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "os/PhFilePath.hpp"
 #include "output/PhNamedValue.hpp"
+#include "output/PhPictureCanvas.hpp"
 #include "output/PhThingBoxes.hpp"
 #include "output/PhThingShares.hpp"
 #include "render/PhOutputCompositor.hpp"
@@ -31,11 +32,14 @@
 #include "scene/3d/PhSceneShots3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/PhCameraFeed.hpp"
+#include "scene/PhSceneDirector.hpp"
+#include "scene/PhSceneProgram.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
+#include "scene/graph/PhSceneFlow.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -556,7 +560,7 @@ std::string joined(std::vector<std::string> names) {
 
 // One step of everything at the moment the clock says, and again if it asked
 // for something that had to be read first.
-void step(PhEngine &engine, PhResourceServer &resources) {
+void stepOnce(PhEngine &engine, PhResourceServer &resources) {
   engine.update();
   while (!resources.waitForLoads(std::chrono::milliseconds(0))) {
     if (!PhShowClock::waitUntil("what the scenes load", [&] {
@@ -565,6 +569,44 @@ void step(PhEngine &engine, PhResourceServer &resources) {
       return;
     engine.update();
   }
+}
+
+// How many states the flows have gone through.
+uint64_t statesEntered(const PhSceneDirector &director) {
+  uint64_t count = 0;
+  for (const PhSceneFlowInfo &flow : director.flows())
+    count += flow.entered;
+  return count;
+}
+
+// That, and while a Scene Flow makes a state ready, again and again at this
+// moment until it is on. One in a frame: two that lead to each other at once
+// would never come to an end.
+void step(PhEngine &engine, PhResourceServer &resources) {
+  const auto &director = engine.getSubsystem<PhSceneDirector>();
+  const uint64_t before = statesEntered(director);
+  stepOnce(engine, resources);
+  const auto isSettled = [&] {
+    return !director.isPreparing() || statesEntered(director) != before;
+  };
+  if (!isSettled())
+    PhShowClock::waitUntil("the next state of a Scene Flow", [&] {
+      stepOnce(engine, resources);
+      return isSettled();
+    });
+}
+
+bool isFlow(const std::shared_ptr<PhSceneRuntime> &runtime) {
+  return dynamic_cast<const PhSceneFlow *>(runtime->scene()) != nullptr;
+}
+
+// The canvas of a scene that a flow is shown on; empty for none.
+std::string programCanvas(PhScene &scene) {
+  if (const auto *composite = dynamic_cast<PhSceneComposite *>(&scene))
+    for (const PhLayer *canvas : composite->canvases())
+      if (canvas->findNodeComponentInChildren("ProgramLayerComponent"))
+        return canvas->id();
+  return {};
 }
 } // namespace
 
@@ -635,19 +677,66 @@ PhDiagnostic phRenderMovie(
   if (!settings.values.empty())
     step(engine, resources);
 
-  // A canvas is where a show comes together: looked for before the cameras.
+  // What there is to see of a Scene Flow comes only as it plays. Of the first,
+  // if there are several.
+  auto &director = engine.getSubsystem<PhSceneDirector>();
+  std::string wantedView = settings.view;
   auto candidates = runtimes;
+  std::erase_if(candidates, isFlow);
+  const auto flow = std::ranges::find_if(runtimes, isFlow);
+  const bool hasFlow = flow != runtimes.end();
+  if (hasFlow) {
+    for (const auto &runtime : runtimes)
+      if (isFlow(runtime))
+        runtime->start();
+    // Its first state is on before the first frame, which is as long for what
+    // is in it as for any other scene. ⚠️ A graph does nothing in no time.
+    PhShowClock::drive(1);
+    step(engine, resources);
+    const PhScene &its = *(*flow)->scene();
+    const auto info = director.find(its.id()).value_or(PhSceneFlowInfo{});
+    if (info.stateId.empty())
+      return failed("the Scene Flow '" + its.name() + "' has no state on" +
+                    (info.problem.empty() ? "" : ": " + info.problem));
+    for (const PhSceneInfo &open : scenes.sceneInfos())
+      if (auto runtime = director.isPlayedByFlow(open.id)
+                             ? scenes.findRuntimeForSceneId(open.id)
+                             : nullptr;
+          runtime && std::ranges::find(candidates, runtime) == candidates.end())
+        candidates.push_back(std::move(runtime));
+    for (const auto &runtime : candidates)
+      if (wantedView.empty())
+        wantedView = programCanvas(*runtime->scene());
+    if (wantedView.empty()) {
+      const PhScenePicture on =
+          PhSceneProgram::find(its.id()).value_or(PhProgram{}).on;
+      if (on.isEmpty())
+        return failed("the state '" + info.state +
+                      "' has no canvas and no camera to begin with");
+      const auto made =
+          PhPictureCanvas::make(scenes, "Movie of a flow", on, true);
+      wantedView = made.canvasId;
+      candidates.push_back(scenes.findRuntimeForSceneId(made.sceneId));
+      // It asks for the picture, is given it, and shows it.
+      for (int i = 0; i < 3; ++i)
+        step(engine, resources);
+    }
+  }
+
+  // A canvas is where a show comes together: looked for before the cameras.
   std::ranges::stable_partition(candidates, [](const auto &runtime) {
     return dynamic_cast<const PhSceneComposite *>(runtime->scene()) != nullptr;
   });
   View view;
   const auto found = std::ranges::find_if(candidates, [&](const auto &runtime) {
-    return view.find(*runtime->scene(), settings.view);
+    return view.find(*runtime->scene(), wantedView);
   });
   if (found == candidates.end())
     return failed("there is no canvas or camera" +
                   (settings.view.empty() ? "" : " '" + settings.view + "'"));
   PhSceneRuntime &shown = **found;
+  // It is looked at to the end, whatever becomes of the state it is of.
+  scenes.holdScene(shown.scene()->id(), "movie");
 
   PhMovieFormat format;
   format.width = settings.width > 0 ? settings.width : view.width();
@@ -693,9 +782,23 @@ PhDiagnostic phRenderMovie(
   for (const auto &runtime : runtimes)
     std::ranges::move(PhTimelinePlayer::scenesPlayedIn(*runtime->scene()),
                       std::back_inserter(played));
-  for (const auto &runtime : runtimes)
-    if (std::ranges::find(played, runtime->scene()->id()) == played.end())
+  for (const auto &runtime : runtimes) {
+    const std::string &id = runtime->scene()->id();
+    // Or by a flow; and one that waits for its turn there waits.
+    if (!isFlow(runtime) && !director.isPlayedByFlow(id) &&
+        !director.isOffAir(id) && std::ranges::find(played, id) == played.end())
       runtime->start();
+  }
+  // Those of a flow come and go.
+  const auto openScenes = [&] {
+    if (!hasFlow)
+      return runtimes;
+    std::vector<std::shared_ptr<PhSceneRuntime>> open;
+    for (const PhSceneInfo &each : scenes.sceneInfos())
+      if (auto runtime = scenes.findRuntimeForSceneId(each.id))
+        open.push_back(std::move(runtime));
+    return open;
+  };
 
   std::unique_ptr<PhMovieWriter> writer;
   std::vector<float> sound;
@@ -725,7 +828,7 @@ PhDiagnostic phRenderMovie(
             open > 0.0});
       step(engine, resources);
       if (wanted && other)
-        if (error = other.draw(runtimes); !error.empty())
+        if (error = other.draw(openScenes()); !error.empty())
           break;
       if (wanted)
         drawn = reader.take(*device, view, i, samples);

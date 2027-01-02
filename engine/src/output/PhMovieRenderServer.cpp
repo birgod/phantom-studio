@@ -20,10 +20,12 @@
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhLaunchSettings.hpp"
 #include "scene/PhSceneBoard.hpp"
+#include "scene/PhSceneDirector.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
+#include "scene/graph/PhSceneFlow.hpp"
 #include "settings/PhSettingsServer.hpp"
 #include "PhProject.hpp"
 
@@ -36,6 +38,7 @@
 #include <fstream>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <stop_token>
 #include <thread>
 #include <utility>
@@ -569,6 +572,31 @@ PhMovieRenderServer::views(const std::string &sceneAsset) const {
   const auto runtime = server.findRuntimeForSceneId(sceneId);
   if (!runtime)
     return found;
+  // Of a Scene Flow what it has on: as large as the first canvas of its scenes
+  // that is open, those that are always on before the others.
+  std::optional<PhSceneFlowPlan> plan;
+  runtime->runTaskSync([&](PhScene &scene) {
+    if (auto *flow = dynamic_cast<PhSceneFlow *>(&scene))
+      plan = flow->read();
+  });
+  if (plan) {
+    const auto &director = PhEngine::instance().getSubsystem<PhSceneDirector>();
+    std::vector<std::string> theirs = plan->alwaysOn;
+    for (const PhSceneFlowState &state : plan->states)
+      theirs.insert(theirs.end(), state.scenes.begin(), state.scenes.end());
+    PhMovieRenderView program{{}, "Program", 1920, 1080};
+    for (const std::string &id : theirs)
+      if (const auto asset = director.findSceneAsset(id);
+          asset && !asset->isFlow &&
+          server.findSceneTypeForId(asset->sceneId) ==
+              PhScene::SceneType::SceneComposite)
+        if (const auto canvases = views(asset->path); !canvases.empty()) {
+          program.width = canvases.front().width;
+          program.height = canvases.front().height;
+          break;
+        }
+    return {program};
+  }
   std::string main;
   runtime->runTaskSync([&](PhScene &scene) {
     if (auto *composite = dynamic_cast<PhSceneComposite *>(&scene)) {

@@ -1,6 +1,6 @@
 #include "scene/PhSceneWiring.hpp"
 
-#include "core/PhHostClock.hpp"
+#include "core/PhShowClock.hpp"
 
 #include <algorithm>
 #include <map>
@@ -49,7 +49,7 @@ PhSceneWiring::look(const std::string &sceneId, const std::string &inputId,
                     const PhScenePicture &inHand) {
   Table &t = table();
   std::lock_guard lock(t.mutex);
-  t.inputs[{sceneId, inputId}] = {inHand, PhHostClock::now()};
+  t.inputs[{sceneId, inputId}] = {inHand, PhShowClock::now()};
   const auto it = t.wires.find({sceneId, inputId});
   return it != t.wires.end() ? std::optional(it->second) : std::nullopt;
 }
@@ -64,7 +64,7 @@ void PhSceneWiring::leave(const std::string &sceneId,
 bool PhSceneWiring::isInHand(const std::string &sceneId) {
   Table &t = table();
   std::lock_guard lock(t.mutex);
-  const int64_t now = PhHostClock::now();
+  const int64_t now = PhShowClock::now();
   return std::ranges::all_of(t.inputs, [&](const auto &each) {
     const auto &[input, looking] = each;
     if (input.first != sceneId || now - looking.lastNs >= kLooksNs)
