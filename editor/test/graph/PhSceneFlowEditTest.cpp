@@ -559,6 +559,27 @@ TEST_F(PhSceneFlowInsideTest, TheCanvasShowsWhatGoesOn) {
   }));
   settle();
   keep("flow-top");
+
+  // One that waits to be taken is offered to be.
+  std::string later;
+  scenes.findRuntimeForSceneId(flowId)->runTaskSync([&](PhScene &scene) {
+    PhGraph &graph = dynamic_cast<PhGraphScene &>(scene).graph();
+    auto *node =
+        dynamic_cast<PhSceneStateNode *>(graph.createNode("SceneStateNode"));
+    node->setName("Later");
+    node->setScenes({assets.assetByPath(path("Attract")).id});
+    node->setPosition({320.0f, 260.0f});
+    later = node->id();
+  });
+  EXPECT_FALSE(isSeen("flowHeld"));
+  EXPECT_TRUE(eventually([&] {
+    view().prepare(QString::fromStdString(later));
+    return isSeen("flowHeld") && isSeen("takeHeld");
+  }));
+  settle();
+  keep("flow-held");
+  view().letGo();
+  EXPECT_TRUE(eventually([&] { return !isSeen("flowHeld"); }));
   enter();
   EXPECT_TRUE(eventually([&] { return isSeen("flowFound"); }));
   for (const auto &[name, x] :

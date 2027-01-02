@@ -89,10 +89,15 @@ public:
 };
 
 // A state: the scenes that play while it is on. A pulse into `enter` has it on
-// next, whichever is on now.
+// next, whichever is on now; one into `prepare` has it ready, and waiting for
+// that.
 class PH_API PhSceneStateNode : public PhSceneSetNode {
 public:
   PhSceneStateNode();
+  void process() override;
+
+  // As takeAsked, of `prepare`.
+  bool takePrepareAsked() { return std::exchange(_isPrepareAsked, false); }
 
   PhSceneLeave onLeave() const { return _onLeave; }
   void setOnLeave(PhSceneLeave onLeave);
@@ -110,7 +115,29 @@ protected:
 private:
   PhSceneLeave _onLeave = PhSceneLeave::Stop;
   std::string _picture;
+  uint64_t _seenEnter = 0;
+  uint64_t _seenPrepare = 0;
+  bool _isPrepareAsked = false;
   bool _isActive = false;
+};
+
+// Has the state on that was made ready, or lets go of it, whichever that is:
+// for whoever runs the show by hand.
+class PH_API PhSceneTakeNode : public PhSceneFlowNode {
+public:
+  PhSceneTakeNode();
+  // ⚠️ `letGo` counts only where `take` was not fired with it.
+  void process() override;
+
+  bool takeLetGoAsked() { return std::exchange(_isLetGoAsked, false); }
+
+protected:
+  void onStart() override;
+
+private:
+  uint64_t _seenTake = 0;
+  uint64_t _seenLetGo = 0;
+  bool _isLetGoAsked = false;
 };
 
 // What leads from one state to another (PhSceneTransitionNode).

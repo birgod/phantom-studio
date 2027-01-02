@@ -320,6 +320,109 @@ TEST_F(PhSceneFlowTest, AWayIsOpenOnlyFromItsState) {
   EXPECT_TRUE(until([&] { return isOn("One"); }));
 }
 
+TEST_F(PhSceneFlowTest, AStateMadeReadyWaitsToBeTaken) {
+  edit([&](PhSceneFlow &flow) {
+    const auto [one, two] = twoStates(flow);
+    addState(flow, "Three", {assetId("Three")});
+    auto *way = addWay(flow, one, two);
+    way->setWhen(PhSceneTransitionWhen::After);
+    way->setSeconds(1000.0);
+    way->setTransition(PhTransition::Crossfade);
+    way->setDuration(0.2);
+  });
+  play();
+  ASSERT_TRUE(until([&] { return isOn("One"); }));
+  EXPECT_FALSE(director.take("")) << "there is none";
+
+  const auto isReady = [&] {
+    return director.find(flowId)->phase == PhSceneFlowPhase::Ready;
+  };
+  EXPECT_FALSE(director.prepare("Nowhere", ""));
+  ASSERT_TRUE(director.prepare("Two", ""));
+  ASSERT_TRUE(until(isReady));
+  pass(200ms);
+  EXPECT_TRUE(isOn("One"));
+  EXPECT_TRUE(director.find(flowId)->isHeld);
+  EXPECT_FALSE(director.isBusy());
+  EXPECT_FALSE(director.isPreparing());
+  EXPECT_EQ(stateOf("Two"), State::Stopped) << "open, and not begun";
+  EXPECT_TRUE(director.isOffAir(scenes.getSceneId(path("Two"))));
+  EXPECT_EQ(statusOf("Two").message, "Ready to be taken.");
+
+  ASSERT_TRUE(director.take(""));
+  ASSERT_TRUE(until([&] { return isOn("Two"); }));
+  EXPECT_EQ(director.find(flowId)->nextId, "");
+
+  // Let go of, it is closed again; asked for like any other, it just comes.
+  ASSERT_TRUE(director.prepare("Three", flowId));
+  ASSERT_TRUE(until(isReady));
+  ASSERT_TRUE(director.letGo(flowId));
+  EXPECT_TRUE(until([&] { return !stateOf("Three"); }));
+  EXPECT_TRUE(isOn("Two"));
+  EXPECT_FALSE(director.find(flowId)->isHeld);
+  ASSERT_TRUE(director.prepare("Three", flowId));
+  ASSERT_TRUE(director.take(flowId)) << "at once";
+  EXPECT_TRUE(until([&] { return isOn("Three"); }));
+  ASSERT_TRUE(director.prepare("Two", flowId));
+  ASSERT_TRUE(until(isReady));
+  ASSERT_TRUE(director.goTo("One", flowId));
+  EXPECT_TRUE(until([&] { return isOn("One"); }));
+  EXPECT_FALSE(director.find(flowId)->isHeld) << "another came";
+}
+
+TEST_F(PhSceneFlowTest, ItIsMadeReadyAndTakenFromTheGraph) {
+  std::string press, take;
+  const auto pulse = [&](const std::string &id) {
+    edit([&](PhSceneFlow &flow) {
+      flow.graph().findNodeRecursive(id)->trigger("to");
+    });
+  };
+  edit([&](PhSceneFlow &flow) {
+    const auto [one, two] = twoStates(flow);
+    auto *three = addState(flow, "Three", {assetId("Three")});
+    // ⚠️ Time goes on while one is ready: a way that is due is taken.
+    auto *way = addWay(flow, two, three);
+    way->setWhen(PhSceneTransitionWhen::After);
+    way->setSeconds(1.0);
+    // Two that stand for whatever a graph hears.
+    auto *ready = flow.graph().createNode("SceneTransitionNode");
+    auto *taken = flow.graph().createNode("SceneTransitionNode");
+    auto *taker = flow.graph().createNode("SceneTakeNode");
+    flow.graph().connectByPortNames(ready, "to", two, "prepare");
+    flow.graph().connectByPortNames(taken, "to", taker, "take");
+    press = ready->id();
+    take = taken->id();
+  });
+  play();
+  ASSERT_TRUE(until([&] { return isOn("One"); }));
+  pulse(press);
+  ASSERT_TRUE(until(
+      [&] { return director.find(flowId)->phase == PhSceneFlowPhase::Ready; }));
+  EXPECT_TRUE(isOn("One"));
+  pulse(take);
+  ASSERT_TRUE(until([&] { return isOn("Two"); }));
+  director.prepare("One", flowId);
+  EXPECT_TRUE(until([&] { return isOn("Three"); }));
+}
+
+TEST_F(PhSceneFlowTest, OneThatDoesNotGetReadyIsNoReasonToGoAnywhere) {
+  edit([&](PhSceneFlow &flow) {
+    const auto [one, two] = twoStates(flow);
+    two->setScenes({"gone"});
+    auto *refuge = addState(flow, "Refuge", {assetId("Three")});
+    flow.graph().connectByPortNames(first<PhSceneFlowStartNode>(flow), "failed",
+                                    refuge, "enter");
+  });
+  play();
+  ASSERT_TRUE(until([&] { return isOn("One"); }));
+  ASSERT_TRUE(director.prepare("Two", flowId));
+  ASSERT_TRUE(until([&] { return !director.find(flowId)->problem.empty(); }));
+  pass(300ms);
+  EXPECT_TRUE(isOn("One"));
+  director.goTo("Two", flowId);
+  EXPECT_TRUE(until([&] { return isOn("Refuge"); }));
+}
+
 TEST_F(PhSceneFlowTest, AStateIsOverWithTheTimelineOfItsFirstScene) {
   const std::string one = scenes.openSceneAsset(path("One"));
   scenes.findRuntimeForSceneId(one)->runTaskSync([](PhScene &scene) {

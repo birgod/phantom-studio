@@ -135,9 +135,12 @@ std::vector<PhSceneStateNode *> statesAfter(const Wires &wires, Ports from) {
   for (size_t i = 0; i < from.size(); ++i)
     for (PhGraphPort *target : wires.targets(from[i])) {
       PhGraphNode *node = target->node();
-      if (!node || !seen.insert(node).second)
+      auto *state = dynamic_cast<PhSceneStateNode *>(node);
+      // To make it ready is not to come to it.
+      if (!node || (state && target != state->findInput("enter")) ||
+          !seen.insert(node).second)
         continue;
-      if (auto *state = dynamic_cast<PhSceneStateNode *>(node))
+      if (state)
         states.push_back(state);
       else
         for (PhGraphPort *output : node->outputs())
@@ -174,7 +177,8 @@ std::unordered_set<const PhGraphNode *> reached(const Wires &wires) {
              (way->when() != PhSceneTransitionWhen::Fired ||
               isFed(way->findInput("go")));
     if (const auto *state = dynamic_cast<const PhSceneStateNode *>(&node))
-      return isFed(state->findInput("enter"));
+      return isFed(state->findInput("enter")) ||
+             isFed(state->findInput("prepare"));
     // Of any other kind: it may fire of its own accord, unless pulses are what
     // it is run by.
     bool isWired = false;
@@ -507,7 +511,9 @@ PhSceneFlowPlan PhSceneFlow::read() {
     else if (failure != impl.failures.end())
       ours->setStatus(PhDiagnostic::error("It failed: " + failure->second));
     else if (info && info->nextId == node->id())
-      ours->setStatus(PhDiagnostic::info("Being made ready."));
+      ours->setStatus(PhDiagnostic::info(info->phase == PhSceneFlowPhase::Ready
+                                             ? "Ready to be taken."
+                                             : "Being made ready."));
     else if (info && info->stateId == node->id())
       ours->setStatus(PhDiagnostic::ok("On."));
     else
@@ -525,7 +531,10 @@ PhDiagnostic PhSceneFlow::status() const {
     if (isWrong(_impl->worst))
       return _impl->worst;
     if (!info->nextId.empty())
-      return PhDiagnostic::info("'" + info->next + "' is being made ready.");
+      return PhDiagnostic::info("'" + info->next +
+                                (info->phase == PhSceneFlowPhase::Ready
+                                     ? "' is ready to be taken."
+                                     : "' is being made ready."));
     return info->stateId.empty()
                ? PhDiagnostic::info("No state is on.")
                : PhDiagnostic::ok("'" + info->state + "' is on.");
@@ -612,7 +621,8 @@ void PhSceneFlow::onSceneUpdate(double deltaTime) {
   for (const PhSceneFlowEvent &event : events)
     if (event.kind == PhSceneFlowEventKind::Entered)
       impl.failures.erase(event.stateId);
-    else if (event.kind == PhSceneFlowEventKind::Failed)
+    else if (event.kind != PhSceneFlowEventKind::Left &&
+             event.kind != PhSceneFlowEventKind::Finished)
       impl.failures[event.stateId] = event.message;
 
   // ⚠️ Found anew each time: what a pulse runs may edit the graph.
@@ -659,6 +669,8 @@ void PhSceneFlow::onSceneUpdate(double deltaTime) {
         for (const std::string &id : start)
           fire(id, "failed");
       break;
+    case PhSceneFlowEventKind::Unready: // the show goes on as it is
+      break;
     }
   if (!impl.hasFired) {
     impl.hasFired = true;
@@ -672,8 +684,10 @@ void PhSceneFlow::onSceneUpdate(double deltaTime) {
   // while another state is being made ready already.
   // Nor while it goes by another machine's, which takes them: they are still to
   // be taken here once that one is gone.
-  const bool isSettled =
-      !info.stateId.empty() && info.nextId.empty() && !all.isFollowing(id());
+  // One that only waits to be taken stops none of them.
+  const bool isSettled = !info.stateId.empty() &&
+                         (info.nextId.empty() || info.isHeld) &&
+                         !all.isFollowing(id());
   std::vector<std::string> go;
   std::map<std::string, std::string> by; // state, and the way to it
   each(std::type_identity<PhSceneTransitionNode>{},
@@ -715,12 +729,30 @@ void PhSceneFlow::onSceneUpdate(double deltaTime) {
     if (state.takeAsked() && wanted.empty())
       wanted = state.id();
   });
+  std::string ready;
+  each(std::type_identity<PhSceneStateNode>{}, [&](PhSceneStateNode &state) {
+    if (state.takePrepareAsked() && ready.empty())
+      ready = state.id();
+  });
+  // One that was made a moment ago is in no plan yet.
+  for (const std::string &asked : {wanted, ready})
+    if (!asked.empty() &&
+        std::ranges::find(impl.plan.states, asked, &PhSceneFlowState::id) ==
+            impl.plan.states.end())
+      readAgain();
+  if (!ready.empty() && wanted.empty()) {
+    impl.failures.erase(ready);
+    all.prepare(ready, id());
+  }
+  each(std::type_identity<PhSceneTakeNode>{}, [&](PhSceneTakeNode &node) {
+    const bool isTaken = node.takeAsked();
+    if (node.takeLetGoAsked())
+      all.letGo(id());
+    else if (isTaken && wanted.empty())
+      all.take(id());
+  });
   if (wanted.empty())
     return;
-  // One that was made a moment ago is in no plan yet.
-  if (std::ranges::find(impl.plan.states, wanted, &PhSceneFlowState::id) ==
-      impl.plan.states.end())
-    readAgain();
   impl.failures.erase(wanted);
   const auto way = by.find(wanted);
   all.enter(id(), wanted, way != by.end() ? way->second : std::string());

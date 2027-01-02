@@ -44,6 +44,7 @@ Column {
     }
     component Link: Label {
         id: link
+        readonly property bool isHovered: linkArea.containsMouse
         signal tapped()
         color: theme.color.graph.crumbLink
         font.underline: linkArea.containsMouse
@@ -103,6 +104,30 @@ Column {
             PhToolTip { hovered: nowArea.containsMouse; text: qsTr("Go to a state") }
         }
     }
+    // One that was made ready waits for somebody to say so.
+    Plate {
+        objectName: "flowHeld"
+        visible: root.playing && root.now.held === true
+        height: 24
+        width: heldRow.width + 16
+        Row {
+            id: heldRow
+            x: 8
+            height: parent.height
+            spacing: 12
+            Link {
+                objectName: "takeHeld"
+                text: qsTr("Take %1").arg(root.now.next || "")
+                font.bold: true
+                onTapped: root.view.take()
+            }
+            Link {
+                objectName: "letGoHeld"
+                text: qsTr("Let Go")
+                onTapped: root.view.letGo()
+            }
+        }
+    }
     Plate {
         visible: root.playing && root.choosing && root.view.states.length > 0
         width: 200
@@ -124,7 +149,7 @@ Column {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     x: 6
-                    width: parent.width - 12
+                    width: parent.width - 12 - (readyLink.visible ? readyLink.width + 8 : 0)
                     elide: Text.ElideRight
                     text: modelData.name
                     textFormat: Text.PlainText
@@ -139,6 +164,20 @@ Column {
                     onClicked: {
                         root.choosing = false
                         root.view.goTo(modelData.id)
+                    }
+                }
+                // Over the row, which goes there.
+                Link {
+                    id: readyLink
+                    objectName: "makeReady"
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    visible: (stateArea.containsMouse || isHovered) && !parent.isOn
+                             && modelData.id !== root.now.nextId
+                    text: qsTr("Make Ready")
+                    onTapped: {
+                        root.choosing = false
+                        root.view.prepare(modelData.id)
                     }
                 }
             }

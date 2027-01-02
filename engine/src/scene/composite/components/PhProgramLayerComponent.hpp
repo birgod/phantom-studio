@@ -8,6 +8,12 @@
 #include <memory>
 #include <string>
 
+// What of a Scene Flow a Program layer shows.
+enum class PhProgramShows {
+  Program, // what is on
+  Preview, // what was made ready and waits to be taken
+};
+
 /**
  * @brief A layer that shows what a Scene Flow has on
  *
@@ -24,6 +30,10 @@
  * is of the layer's shape in the first place. Between changes the picture is
  * the state's own, and nothing is drawn twice; during one, both are drawn at
  * the layer's size and mixed.
+ *
+ * As a **preview** it shows the state that is made ready instead, as its scenes
+ * are before they begin, and nothing while there is none: for a canvas that
+ * only whoever runs the show sees.
  *
  * A state whose picture is of the scene this is in shows nothing: a canvas
  * cannot be drawn with itself.
@@ -46,6 +56,8 @@ public:
   void setSourceFlow(const std::string &flowAsset);
   const std::string &sourceFlow() const;
   std::string sourceFlowOptions() const;
+  PhProgramShows shows() const;
+  void setShows(PhProgramShows shows);
 
   // Whether one state is taking over from another just now.
   bool isChanging() const;

@@ -35,7 +35,8 @@ std::string PhShowFlows::toBytes(const PhSceneFlowLead &lead,
       .text(lead.wayId)
       .number(lead.turn)
       .number(static_cast<uint8_t>(lead.isStarted))
-      .number(lead.takenNs != 0 ? lead.takenNs + offsetNs : int64_t{0});
+      .number(lead.takenNs != 0 ? lead.takenNs + offsetNs : int64_t{0})
+      .text(lead.heldId);
   return bytes.take();
 }
 
@@ -52,6 +53,7 @@ std::optional<PhSceneFlowLead> PhShowFlows::fromBytes(std::string_view bytes,
   lead.takenNs = reader.number<int64_t>();
   if (lead.takenNs != 0)
     lead.takenNs += offsetNs;
+  lead.heldId = reader.text();
   return reader.isWhole() ? std::optional(std::move(lead)) : std::nullopt;
 }
 

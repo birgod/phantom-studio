@@ -142,6 +142,7 @@ struct Change {
   int64_t takenNs = 0; // when it is to take over, once that is known
   PhSceneChange how;
   PhScenePicture picture;
+  bool isHeld = false;     // made ready, and no more until it is taken
   bool isAskedFor = false; // whoever shows the flow was told of the picture
   PhSceneFlowPhase phase = PhSceneFlowPhase::Reading;
   std::shared_future<void> read;
@@ -160,7 +161,8 @@ struct Flow {
   PhSceneFlowPlan plan;
   std::string asset; // its id, if it is one
   std::string wanted;
-  std::string wantedBy; // the way, if it is known
+  std::string wantedBy;     // the way, if it is known
+  bool isOnlyReady = false; // it is wanted made ready, not on
   std::optional<Change> change;
   std::string current;
   std::string by;    // the way to it
@@ -168,6 +170,7 @@ struct Flow {
   // The last turn of the one it goes by that was taken up here. Once: a state
   // that does not come here is not tried for ever.
   uint64_t followed = 0;
+  std::string heldThere; // and the state that one was last seen to have ready
   std::string former; // the state before, whose scenes may be on their way out
   // What is shown of it, and of the one before while that is going.
   PhScenePicture picture;
@@ -299,6 +302,8 @@ struct PhSceneDirector::Impl {
     info.phase = flow.change       ? flow.change->phase
                  : flow.isChanging ? PhSceneFlowPhase::Changing
                                    : PhSceneFlowPhase::Settled;
+    info.isHeld = flow.change ? flow.change->isHeld
+                              : flow.isOnlyReady && !flow.wanted.empty();
     info.problem = flow.problem;
     info.entered = flow.entered;
     it->second.enteredNs = flow.enteredNs;
@@ -333,6 +338,11 @@ struct PhSceneDirector::Impl {
   void takeOver(Flow &flow);
   void abandon(Flow &flow);
   void fail(Flow &flow, std::string why);
+  static void letGo(Flow &flow, Impl &impl);
+  bool reach(const std::string &flowId,
+             std::function<void(Impl &, Flow &)> work);
+  std::pair<std::string, std::string> named(const std::string &state,
+                                            const std::string &flowId) const;
   void leaveNext(Flow &flow);
   void leave(Flow &flow, const std::string &asset);
   void watch(Flow &flow);
@@ -640,10 +650,23 @@ void PhSceneDirector::Impl::step(Flow &flow) {
     flow.followed = lead->turn;
     flow.wanted = lead->stateId;
     flow.wantedBy = lead->wayId;
+    flow.isOnlyReady = false;
+  } else if (lead && lead->heldId != flow.heldThere &&
+             (flow.wanted.empty() || flow.isOnlyReady)) {
+    flow.heldThere = lead->heldId;
+    if (lead->heldId.empty()) {
+      letGo(flow, *this);
+    } else {
+      flow.wanted = lead->heldId;
+      flow.wantedBy.clear();
+      flow.isOnlyReady = true;
+    }
   }
   // ⚠️ One change after the other: the scenes that are going may be the ones
   // that are wanted back, and they are still seen.
-  if (!flow.wanted.empty() && !flow.isChanging)
+  // What is only to be made ready does not get in the way of what is to be on.
+  if (!flow.wanted.empty() && !flow.isChanging &&
+      !(flow.isOnlyReady && flow.change && !flow.change->isHeld))
     consider(flow);
   if (flow.change)
     advance(flow);
@@ -656,9 +679,15 @@ void PhSceneDirector::Impl::step(Flow &flow) {
 void PhSceneDirector::Impl::consider(Flow &flow) {
   const std::string stateId = std::exchange(flow.wanted, {});
   const std::string wayId = std::exchange(flow.wantedBy, {});
+  const bool isHeld = std::exchange(flow.isOnlyReady, false);
   const PhSceneFlowState *state = flow.state(stateId);
-  if (flow.change && flow.change->stateId == stateId)
+  if (flow.change && flow.change->stateId == stateId) {
+    if (std::exchange(flow.change->isHeld, isHeld) && !isHeld) {
+      flow.change->wayId = wayId;
+      flow.change->how = howTo(flow, stateId, wayId);
+    }
     return;
+  }
   if (!state) {
     if (leadOf(flow.id))
       flow.problem = "the machine it goes by is in a state it does not have";
@@ -676,6 +705,7 @@ void PhSceneDirector::Impl::consider(Flow &flow) {
   // Unlike any other, also once the one that leads has been started anew.
   change.turn = static_cast<uint64_t>(PhHostClock::now());
   change.how = howTo(flow, stateId, wayId);
+  change.isHeld = isHeld;
   for (const std::string &id : state->scenes)
     if (std::ranges::find(change.scenes, id) == change.scenes.end())
       change.scenes.push_back(id);
@@ -723,6 +753,7 @@ void PhSceneDirector::Impl::advance(Flow &flow) {
   const auto now = Clock::now();
   switch (change.phase) {
   case PhSceneFlowPhase::Settled:
+  case PhSceneFlowPhase::Changing:
     return;
   case PhSceneFlowPhase::Reading:
     if (change.read.wait_for(0s) != std::future_status::ready) {
@@ -776,6 +807,11 @@ void PhSceneDirector::Impl::advance(Flow &flow) {
               return used == flow.used.end() ||
                      PhSceneWiring::isInHand(used->second.sceneId);
             }))
+      return;
+    change.phase = PhSceneFlowPhase::Ready;
+    [[fallthrough]];
+  case PhSceneFlowPhase::Ready:
+    if (change.isHeld)
       return;
     // Nor do they begin here before they do where it is led from.
     if (const auto lead = leadOf(flow.id);
@@ -960,10 +996,35 @@ void PhSceneDirector::Impl::abandon(Flow &flow) {
 
 void PhSceneDirector::Impl::fail(Flow &flow, std::string why) {
   const std::string stateId = flow.change->stateId;
+  const bool wasHeld = flow.change->isHeld;
   abandon(flow);
-  flow.problem = "'" + flow.nameOf(stateId) + "' did not come: " + why;
+  flow.problem = "'" + flow.nameOf(stateId) +
+                 (wasHeld ? "' did not get ready: " : "' did not come: ") + why;
   PH_LOG_WARN("Scene Flow '{}': {}", flow.name, flow.problem);
-  tell(flow, PhSceneFlowEventKind::Failed, stateId, std::move(why));
+  tell(flow,
+       wasHeld ? PhSceneFlowEventKind::Unready : PhSceneFlowEventKind::Failed,
+       stateId, std::move(why));
+}
+
+void PhSceneDirector::Impl::letGo(Flow &flow, Impl &impl) {
+  if (std::exchange(flow.isOnlyReady, false))
+    flow.wanted.clear();
+  if (flow.change && flow.change->isHeld)
+    impl.abandon(flow);
+}
+
+// Has something done to a flow that goes by itself. False when nothing of that
+// name does.
+bool PhSceneDirector::Impl::reach(const std::string &flowId,
+                                  std::function<void(Impl &, Flow &)> work) {
+  if (leadOf(flowId))
+    return false;
+  order([flowId, work = std::move(work)](Impl &impl) {
+    if (const auto it = impl.flows.find(flowId);
+        it != impl.flows.end() && !impl.leadOf(flowId))
+      work(impl, it->second);
+  });
+  return true;
 }
 
 // One in an update, as with opening them.
@@ -1212,12 +1273,10 @@ void PhSceneDirector::enter(const std::string &flowId,
                             const std::string &wayId) {
   if (stateId.empty())
     return;
-  _impl->order([flowId, stateId, wayId](Impl &impl) {
-    if (const auto it = impl.flows.find(flowId);
-        it != impl.flows.end() && !impl.leadOf(flowId)) {
-      it->second.wanted = stateId;
-      it->second.wantedBy = wayId;
-    }
+  _impl->reach(flowId, [stateId, wayId](Impl &, Flow &flow) {
+    flow.wanted = stateId;
+    flow.wantedBy = wayId;
+    flow.isOnlyReady = false;
   });
 }
 
@@ -1253,27 +1312,74 @@ PhSceneDirector::eventsSince(const std::string &flowId,
   return events;
 }
 
+// The flow with this id, or the only one that plays, and the state of it with
+// this name or id; empty ones when there is none.
+std::pair<std::string, std::string>
+PhSceneDirector::Impl::named(const std::string &state,
+                             const std::string &flowId) const {
+  std::lock_guard lock(mutex);
+  for (const auto &[id, board] : boards) {
+    if (flowId.empty() ? boards.size() != 1 : id != flowId)
+      continue;
+    for (const PhSceneFlowState &each : board.plan.states)
+      if (each.id == state || each.name == state)
+        return {id, each.id};
+    return {id, {}};
+  }
+  return {};
+}
+
 bool PhSceneDirector::goTo(const std::string &state,
                            const std::string &flowId) {
-  std::string inFlow;
-  std::string stateId;
-  {
-    std::lock_guard lock(_impl->mutex);
-    for (const auto &[id, board] : _impl->boards) {
-      if (flowId.empty() ? _impl->boards.size() != 1 : id != flowId)
-        continue;
-      for (const PhSceneFlowState &each : board.plan.states)
-        if (stateId.empty() && (each.id == state || each.name == state)) {
-          inFlow = id;
-          stateId = each.id;
-        }
-    }
-  }
+  const auto [inFlow, stateId] = _impl->named(state, flowId);
   // One that goes by another machine is led there.
   if (stateId.empty() || isFollowing(inFlow))
     return false;
   enter(inFlow, stateId);
   return true;
+}
+
+bool PhSceneDirector::prepare(const std::string &state,
+                              const std::string &flowId) {
+  const auto [inFlow, stateId] = _impl->named(state, flowId);
+  if (stateId.empty() || !_impl->reach(inFlow, [stateId](Impl &, Flow &flow) {
+        // What is asked for to be on counts before this.
+        if (!flow.wanted.empty() && !flow.isOnlyReady)
+          return;
+        flow.wanted = stateId;
+        flow.wantedBy.clear();
+        flow.isOnlyReady = true;
+      }))
+    return false;
+  // Said at once: it may be taken with the next call.
+  std::lock_guard lock(_impl->mutex);
+  if (const auto it = _impl->boards.find(inFlow); it != _impl->boards.end())
+    if (PhSceneFlowInfo &info = it->second.info;
+        (info.nextId.empty() || info.isHeld) && info.stateId != stateId) {
+      info.nextId = stateId;
+      info.isHeld = true;
+    }
+  return true;
+}
+
+bool PhSceneDirector::take(const std::string &flowId) {
+  const std::string inFlow = _impl->named({}, flowId).first;
+  const auto info = find(inFlow);
+  return info && info->isHeld && _impl->reach(inFlow, [](Impl &, Flow &flow) {
+    if (flow.isOnlyReady) {
+      flow.isOnlyReady = false;
+    } else if (flow.change && flow.change->isHeld && flow.wanted.empty()) {
+      flow.wanted = flow.change->stateId;
+      flow.wantedBy.clear();
+    }
+  });
+}
+
+bool PhSceneDirector::letGo(const std::string &flowId) {
+  const std::string inFlow = _impl->named({}, flowId).first;
+  return !inFlow.empty() && _impl->reach(inFlow, [](Impl &impl, Flow &flow) {
+    Impl::letGo(flow, impl);
+  });
 }
 
 bool PhSceneDirector::isOffAir(const std::string &sceneId) const {
@@ -1290,8 +1396,9 @@ void PhSceneDirector::setLeading(bool leads) { _impl->isLeading = leads; }
 
 std::map<std::string, PhSceneFlowLead> PhSceneDirector::leads() const {
   std::map<std::string, PhSceneFlowLead> leads;
-  for (const auto &[id, flow] : _impl->flows)
-    if (flow.change)
+  for (const auto &[id, flow] : _impl->flows) {
+    const bool isHeld = flow.change && flow.change->isHeld;
+    if (flow.change && !isHeld)
       leads[id] = {.stateId = flow.change->stateId,
                    .wayId = flow.change->wayId,
                    .turn = flow.change->turn,
@@ -1304,6 +1411,9 @@ std::map<std::string, PhSceneFlowLead> PhSceneDirector::leads() const {
                    .turn = flow.turn,
                    .isStarted = true,
                    .takenNs = flow.beginNs};
+    if (isHeld)
+      leads[id].heldId = flow.change->stateId;
+  }
   return leads;
 }
 
@@ -1429,11 +1539,12 @@ void PhSceneDirector::update() {
   for (auto &[_, flow] : impl.flows) {
     impl.step(flow);
     // Reading is over when it says so, the rest goes on with every update.
-    isBusy |=
-        flow.isChanging ||
-        (flow.change && flow.change->phase != PhSceneFlowPhase::Reading) ||
-        std::ranges::any_of(
-            flow.used, [](const auto &each) { return each.second.isLeaving; });
+    isBusy |= flow.isChanging ||
+              (flow.change && flow.change->phase != PhSceneFlowPhase::Reading &&
+               flow.change->phase != PhSceneFlowPhase::Ready) ||
+              std::ranges::any_of(flow.used, [](const auto &each) {
+                return each.second.isLeaving;
+              });
   }
   impl.findOffAir();
   impl.findEdges();
@@ -1451,7 +1562,9 @@ bool PhSceneDirector::isPreparing() const {
   }
   return std::ranges::any_of(_impl->flows, [](const auto &each) {
     const Flow &flow = each.second;
-    return flow.change || (!flow.wanted.empty() && !flow.isChanging);
+    return (flow.change && !(flow.change->isHeld &&
+                             flow.change->phase == PhSceneFlowPhase::Ready)) ||
+           (!flow.wanted.empty() && !flow.isChanging);
   });
 }
 
@@ -1467,6 +1580,7 @@ PH_REGISTRATION {
       .value("Reading", PhSceneFlowPhase::Reading)
       .value("Opening", PhSceneFlowPhase::Opening)
       .value("Loading", PhSceneFlowPhase::Loading)
+      .value("Ready", PhSceneFlowPhase::Ready)
       .value("Starting", PhSceneFlowPhase::Starting)
       .value("Changing", PhSceneFlowPhase::Changing);
 
@@ -1486,6 +1600,9 @@ PH_REGISTRATION {
             "The name of the state being made ready; empty for none.")
       .property("phase", &PhSceneFlowInfo::phase)
       .meta(PhMeta::Description, "How far that is.")
+      .property("isHeld", &PhSceneFlowInfo::isHeld)
+      .meta(PhMeta::Description,
+            "Whether that one waits for take() once it is ready.")
       .property("seconds", &PhSceneFlowInfo::seconds)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description, "How long the state has been on.")
@@ -1510,6 +1627,20 @@ PH_REGISTRATION {
             "may be empty when one flow plays. The state that is on stays on "
             "until that one is ready; flows() tells when. False when there is "
             "no such state.")
+      .method("prepare", &PhSceneDirector::prepare)
+      .params({"state", "flowId"})
+      .meta(PhMeta::Description,
+            "Make a state ready and have it wait: its scenes are open and have "
+            "not begun, and a Program layer that shows the Preview has their "
+            "picture. take() has it on. False when there is no such state.")
+      .method("take", &PhSceneDirector::take)
+      .params({"flowId"})
+      .meta(PhMeta::Description,
+            "Have the state that was made ready on. False when there is none.")
+      .method("letGo", &PhSceneDirector::letGo)
+      .params({"flowId"})
+      .meta(PhMeta::Description,
+            "Let go of the state that was made ready; what is on stays.")
       .method("isOffAir", &PhSceneDirector::isOffAir)
       .params({"sceneId"})
       .meta(PhMeta::ReadOnly)

@@ -24,7 +24,7 @@ class PH_EDITOR_API PhSceneFlowView : public QObject {
   Q_OBJECT
   // Whether the canvas shows a Scene Flow.
   Q_PROPERTY(bool available READ available NOTIFY changed)
-  // {playing, stateId, state, nextId, next, phase, seconds, problem}
+  // {playing, stateId, state, nextId, next, phase, held, seconds, problem}
   Q_PROPERTY(QVariantMap now READ now NOTIFY changed)
   // [{id, name}]
   Q_PROPERTY(QVariantList states READ states NOTIFY changed)
@@ -56,6 +56,10 @@ public:
 
   // Has the state on next, by its id; the flow plays.
   Q_INVOKABLE void goTo(const QString &stateId);
+  // Makes it ready, and has it wait: until take, or letGo.
+  Q_INVOKABLE void prepare(const QString &stateId);
+  Q_INVOKABLE void take();
+  Q_INVOKABLE void letGo();
   // Makes what was found into wires, as one step: the layers that show the
   // camera become Scene Inputs, which are wired to it here. By their keys; all
   // of them for none.

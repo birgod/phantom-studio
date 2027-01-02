@@ -245,6 +245,59 @@ TEST_F(PhProgramRender, OneGoesOverIntoTheOther) {
   }
 }
 
+TEST_F(PhProgramRender, APreviewShowsWhatWaitsToBeTaken) {
+  program->setShows(PhProgramShows::Preview);
+  publish({.on = red->picture()});
+  stepAll();
+  EXPECT_LT(pixel().r, 0.02f) << "nothing waits";
+  EXPECT_TRUE(PhSceneProgram::viewersOf(kFlow).empty())
+      << "the show goes out elsewhere";
+  publish({.on = red->picture(), .next = blue->picture()});
+  stepAll();
+  expectIs(pixel(), kBlue);
+  EXPECT_TRUE(PhSceneProgram::isInHand(kFlow, blue->picture()));
+  publish({.on = blue->picture()});
+  stepAll();
+  EXPECT_LT(pixel().b, 0.02f) << "it was taken";
+}
+
+// A state of a flow that is a flow itself: what that one has on is shown, and
+// how it goes over there.
+TEST_F(PhProgramRender, AFlowWithinAFlowIsSeenThroughBoth) {
+  const auto inner = [](const PhProgram &what) {
+    PhSceneProgram::publish("inner", "", what);
+  };
+  const PhScenePicture within{.sceneId = "inner", .flowId = "inner"};
+  publish({.next = within});
+  step(*show);
+  EXPECT_TRUE(PhSceneProgram::isInHand(kFlow, within))
+      << "it has to begin to have one";
+  inner({.next = red->picture()});
+  stepAll();
+  EXPECT_TRUE(PhSceneProgram::isInHand("inner", red->picture()));
+  EXPECT_EQ(PhSceneProgram::viewersOf("inner"), std::vector{show->scene->id()});
+  inner({.on = red->picture()});
+  publish({.on = within});
+  stepAll();
+  expectIs(pixel(), kRed);
+  inner(change(*red, *blue, PhTransition::Crossfade, 0.5));
+  stepAll();
+  expectIs(pixel(), {0.5f, 0.0f, 0.5f, 1.0f}, 0.03f);
+
+  // Out of it, whatever it does.
+  PhProgram out = change(*red, *blue, PhTransition::Crossfade, 0.5);
+  out.before = within;
+  inner({.on = red->picture()});
+  publish(out);
+  stepAll();
+  expectIs(pixel(), {0.5f, 0.0f, 0.5f, 1.0f}, 0.03f);
+  // One that has itself in it shows nothing, and ends.
+  inner({.on = within});
+  publish({.on = within});
+  step(*show);
+  EXPECT_TRUE(PhSceneProgram::find(kFlow)->on.isEmpty());
+}
+
 // To the right, as the angle has it: the new one is on the left first.
 TEST_F(PhProgramRender, TheLookIsTheWays) {
   publish(change(*red, *blue, PhTransition::Wipe, 0.5));

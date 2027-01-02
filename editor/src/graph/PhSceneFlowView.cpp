@@ -62,6 +62,8 @@ QString phaseText(PhSceneFlowPhase phase) {
     return QObject::tr("Opening");
   case PhSceneFlowPhase::Loading:
     return QObject::tr("Loading");
+  case PhSceneFlowPhase::Ready:
+    return QObject::tr("Ready");
   case PhSceneFlowPhase::Starting:
     return QObject::tr("Starting");
   case PhSceneFlowPhase::Changing:
@@ -210,6 +212,7 @@ void PhSceneFlowView::refresh() {
             {"nextId", text(info->nextId)},
             {"next", text(info->next)},
             {"phase", phaseText(info->phase)},
+            {"held", info->isHeld},
             {"seconds", static_cast<int>(std::floor(info->seconds))},
             {"problem", text(info->problem)}};
     _outputs = PhSceneFlowModel::outputRows();
@@ -302,6 +305,21 @@ void PhSceneFlowView::refresh() {
 void PhSceneFlowView::goTo(const QString &stateId) {
   if (PhSceneDirector *all = director(); all && !stateId.isEmpty())
     all->goTo(stateId.toStdString(), _flowId);
+}
+
+void PhSceneFlowView::prepare(const QString &stateId) {
+  if (PhSceneDirector *all = director(); all && !stateId.isEmpty())
+    all->prepare(stateId.toStdString(), _flowId);
+}
+
+void PhSceneFlowView::take() {
+  if (PhSceneDirector *all = director())
+    all->take(_flowId);
+}
+
+void PhSceneFlowView::letGo() {
+  if (PhSceneDirector *all = director())
+    all->letGo(_flowId);
 }
 
 void PhSceneFlowView::resetStats() {

@@ -12,18 +12,22 @@
 
 class PhTextureResource;
 
-// A picture of an open scene: a canvas of it, or what a camera of it sees.
+// A picture of an open scene: a canvas of it, or what a camera of it sees. Or
+// what a Scene Flow has on that is itself a scene of a state.
 struct PH_API PhScenePicture {
   std::string sceneId;
   std::string canvasId; // the node's
   std::string cameraId; // the component's
   std::string label;    // "Scene / Canvas"
+  std::string flowId;   // of the flow, and then it has neither of them
 
-  bool isEmpty() const { return canvasId.empty() && cameraId.empty(); }
+  bool isEmpty() const {
+    return canvasId.empty() && cameraId.empty() && flowId.empty();
+  }
   // Whatever it is called.
   bool isSame(const PhScenePicture &other) const {
     return sceneId == other.sceneId && canvasId == other.canvasId &&
-           cameraId == other.cameraId;
+           cameraId == other.cameraId && flowId == other.flowId;
   }
   bool operator==(const PhScenePicture &) const = default;
 };
@@ -47,7 +51,8 @@ struct PH_API PhSceneChange {
   bool operator==(const PhSceneChange &) const = default;
 };
 
-// What a Scene Flow shows.
+// What a Scene Flow shows. Whoever asks for it is told of no flow within it,
+// but of what that one shows.
 struct PH_API PhProgram {
   PhScenePicture on;     // of the state that is on
   PhScenePicture before; // of the one it takes over from, while it does
@@ -77,8 +82,10 @@ public:
   PhProgramViewer &operator=(const PhProgramViewer &) = delete;
 
   // Of the flow with this asset, or of the one that began first. Nothing while
-  // it does not play.
-  std::optional<PhProgram> look(const std::string &flowAsset);
+  // it does not play. One that only looks ahead (`isPreview`) is waited for as
+  // the others are, and is nobody the flow is shown by.
+  std::optional<PhProgram> look(const std::string &flowAsset,
+                                bool isPreview = false);
   void setInHand(std::vector<PhScenePicture> pictures);
 };
 
@@ -102,7 +109,8 @@ public:
 
   // The scenes of those who look at the flow now: who did within a second.
   static std::vector<std::string> viewersOf(const std::string &flowId);
-  // Whether all of them have this picture in hand.
+  // Whether all who look have this picture in hand; what a flow within it has,
+  // whether they look at that one.
   static bool isInHand(const std::string &flowId,
                        const PhScenePicture &picture);
 };

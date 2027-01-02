@@ -22,12 +22,14 @@ struct Shown {
 struct Looking {
   const PhProgramViewer *viewer = nullptr;
   std::string sceneId;
-  std::string flowId;
+  std::vector<std::string> flowIds; // the one, and those within it
+  bool isPreview = false;
   int64_t lastNs = 0;
   std::vector<PhScenePicture> inHand;
 
   bool isOf(const std::string &flow) const {
-    return flowId == flow && PhShowClock::now() - lastNs < kLooksNs;
+    return std::ranges::find(flowIds, flow) != flowIds.end() &&
+           PhShowClock::now() - lastNs < kLooksNs;
   }
 };
 
@@ -40,6 +42,39 @@ struct Table {
   Looking *find(const PhProgramViewer *viewer) {
     const auto it = std::ranges::find(viewers, viewer, &Looking::viewer);
     return it != viewers.end() ? &*it : nullptr;
+  }
+
+  // What the flow shows, with what those within it show in their place. Adds
+  // whom it came by to `met`; one that is met again shows nothing.
+  PhProgram shown(const std::string &flowId,
+                  std::vector<std::string> &met) const {
+    if (std::ranges::find(met, flowId) != met.end())
+      return {};
+    met.push_back(flowId);
+    const auto it = std::ranges::find(flows, flowId, &Shown::flowId);
+    if (it == flows.end())
+      return {};
+    PhProgram program = it->program;
+    const auto within = [&](const PhScenePicture &picture) {
+      return shown(std::string(picture.flowId), met);
+    };
+    if (!program.next.flowId.empty()) {
+      const PhProgram its = within(program.next);
+      program.next = its.on.isEmpty() ? its.next : its.on;
+    }
+    if (!program.before.flowId.empty())
+      program.before = within(program.before).on;
+    if (program.on.flowId.empty())
+      return program;
+    PhProgram its = within(program.on);
+    // Two changes at once are not shown: the inner one is over when this is.
+    if (!program.before.isEmpty()) {
+      program.on = its.on;
+      return program;
+    }
+    if (!program.next.isEmpty())
+      its.next = program.next;
+    return its;
   }
 };
 
@@ -74,18 +109,23 @@ PhProgramViewer::~PhProgramViewer() {
                 [this](const Looking &each) { return each.viewer == this; });
 }
 
-std::optional<PhProgram> PhProgramViewer::look(const std::string &flowAsset) {
+std::optional<PhProgram> PhProgramViewer::look(const std::string &flowAsset,
+                                               bool isPreview) {
   Table &t = table();
   std::lock_guard lock(t.mutex);
   const auto it = std::ranges::find_if(t.flows, [&](const Shown &each) {
     return flowAsset.empty() || each.flowAsset == flowAsset;
   });
-  const bool isPlaying = it != t.flows.end();
+  std::optional<PhProgram> program;
+  std::vector<std::string> met;
+  if (it != t.flows.end())
+    program = t.shown(it->flowId, met);
   if (Looking *looking = t.find(this)) {
-    looking->flowId = isPlaying ? it->flowId : std::string();
+    looking->flowIds = std::move(met);
+    looking->isPreview = isPreview;
     looking->lastNs = PhShowClock::now();
   }
-  return isPlaying ? std::optional(it->program) : std::nullopt;
+  return program;
 }
 
 void PhProgramViewer::setInHand(std::vector<PhScenePicture> pictures) {
@@ -127,7 +167,10 @@ std::optional<PhProgram> PhSceneProgram::find(const std::string &flowId) {
   const auto it = flowId.empty()
                       ? t.flows.begin()
                       : std::ranges::find(t.flows, flowId, &Shown::flowId);
-  return it != t.flows.end() ? std::optional(it->program) : std::nullopt;
+  if (it == t.flows.end())
+    return std::nullopt;
+  std::vector<std::string> met;
+  return t.shown(it->flowId, met);
 }
 
 std::vector<std::string> PhSceneProgram::viewersOf(const std::string &flowId) {
@@ -135,7 +178,7 @@ std::vector<std::string> PhSceneProgram::viewersOf(const std::string &flowId) {
   std::lock_guard lock(t.mutex);
   std::vector<std::string> scenes;
   for (const Looking &each : t.viewers)
-    if (each.isOf(flowId) &&
+    if (each.isOf(flowId) && !each.isPreview &&
         std::ranges::find(scenes, each.sceneId) == scenes.end())
       scenes.push_back(each.sceneId);
   return scenes;
@@ -147,6 +190,7 @@ bool PhSceneProgram::isInHand(const std::string &flowId,
   std::lock_guard lock(t.mutex);
   return std::ranges::all_of(t.viewers, [&](const Looking &each) {
     return !each.isOf(flowId) ||
+           (!picture.flowId.empty() && each.isOf(picture.flowId)) ||
            std::ranges::any_of(each.inHand, [&](const PhScenePicture &held) {
              return held.isSame(picture);
            });

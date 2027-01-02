@@ -57,6 +57,7 @@ std::shared_ptr<PhGpuTexture> newTarget(PhGpuDevice &device, int width,
 
 struct PhProgramLayerComponent::Impl {
   std::string sourceFlow;
+  PhProgramShows shows = PhProgramShows::Program;
   std::unique_ptr<PhProgramViewer> viewer;
 
   PhProgram program;
@@ -181,6 +182,14 @@ std::string PhProgramLayerComponent::sourceFlowOptions() const {
   return flows.empty() ? flows : "\n" + flows;
 }
 
+PhProgramShows PhProgramLayerComponent::shows() const { return _impl->shows; }
+void PhProgramLayerComponent::setShows(PhProgramShows shows) {
+  if (_impl->shows == shows)
+    return;
+  _impl->shows = shows;
+  notifyPropertyChanged("shows");
+}
+
 bool PhProgramLayerComponent::isChanging() const { return _impl->isChanging; }
 PhScenePicture PhProgramLayerComponent::shownPicture() const {
   return _impl->shown.picture;
@@ -217,14 +226,17 @@ void PhProgramLayerComponent::onUpdateContent() {
     return;
   if (!impl.viewer)
     impl.viewer = std::make_unique<PhProgramViewer>(node->scene()->id());
-  impl.program = impl.viewer->look(impl.sourceFlow).value_or(PhProgram{});
+  const bool isPreview = impl.shows == PhProgramShows::Preview;
+  const PhProgram all =
+      impl.viewer->look(impl.sourceFlow, isPreview).value_or(PhProgram{});
+  impl.program = isPreview ? PhProgram{.on = all.next} : all;
   impl.seek(*node);
   std::vector<PhScenePicture> inHand;
   for (const Source &each : impl.sources)
     if (each.hasFrame())
       inHand.push_back(each.picture);
   // One that cannot be shown here is not waited for either.
-  for (const PhScenePicture *picture : {&impl.program.on, &impl.program.next})
+  for (const PhScenePicture *picture : {&all.on, &all.next})
     if (!impl.find(*picture))
       inHand.push_back(*picture);
   impl.viewer->setInHand(std::move(inHand));
@@ -318,6 +330,10 @@ void PhProgramLayerComponent::onUnload() {
 }
 
 PH_REGISTRATION {
+  PhEnum<PhProgramShows>("ProgramShows")
+      .module("SceneComposite")
+      .value("Program", PhProgramShows::Program)
+      .value("Preview", PhProgramShows::Preview);
   PhType<PhProgramLayerComponent>("ProgramLayerComponent")
       .module("SceneComposite")
       .constructor<>()
@@ -340,6 +356,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The Scene Flow, by the id of its asset; empty for the one that "
             "plays.")
+      .property("shows", &PhProgramLayerComponent::shows,
+                &PhProgramLayerComponent::setShows)
+      .meta(PhMeta::Description,
+            "Program is what is on. Preview is the state that was made ready "
+            "and waits to be taken, before its scenes begin.")
       .readOnlyProperty("isChanging", &PhProgramLayerComponent::isChanging)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)

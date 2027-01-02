@@ -23,6 +23,12 @@ void put(PhGraphNode &node, const char *name, PhVariant value) {
     port->setValue(std::move(value));
 }
 
+// Whether a pulse came into it since it was `seen` last.
+bool isFired(const PhGraphNode &node, const char *input, uint64_t &seen) {
+  const uint64_t now = node.findInput(input)->revision();
+  return std::exchange(seen, now) != now;
+}
+
 } // namespace
 
 // ── What they have in common ────────────────────────────────────────────────
@@ -96,6 +102,7 @@ PhSceneFlowStartNode::PhSceneFlowStartNode() : PhSceneFlowNode("Flow Start") {
 
 PhSceneStateNode::PhSceneStateNode() : PhSceneSetNode("Scene State") {
   addExecInput("enter");
+  addExecInput("prepare");
   addExecOutput("onward");
   addExecOutput("entered");
   addExecOutput("done");
@@ -104,6 +111,14 @@ PhSceneStateNode::PhSceneStateNode() : PhSceneSetNode("Scene State") {
   addOutput("active", "bool");
   addOutput("seconds", "number");
   addOutput("error", "string");
+}
+
+// Its button, which is no pulse, has it on.
+void PhSceneStateNode::process() {
+  const bool isEntered = isFired(*this, "enter", _seenEnter);
+  _isPrepareAsked |= isFired(*this, "prepare", _seenPrepare);
+  if (isEntered || !_isPrepareAsked)
+    PhSceneSetNode::process();
 }
 
 void PhSceneStateNode::setOnLeave(PhSceneLeave onLeave) {
@@ -136,7 +151,27 @@ void PhSceneStateNode::show(bool isActive, double seconds,
 
 void PhSceneStateNode::onStart() {
   PhSceneSetNode::onStart();
+  _isPrepareAsked = false;
   show(false, 0.0, {});
+}
+
+// ── Scene Take ──────────────────────────────────────────────────────────────
+
+PhSceneTakeNode::PhSceneTakeNode() : PhSceneFlowNode("Scene Take") {
+  addExecInput("take");
+  addExecInput("letGo");
+}
+
+void PhSceneTakeNode::process() {
+  const bool isTaken = isFired(*this, "take", _seenTake);
+  _isLetGoAsked = isFired(*this, "letGo", _seenLetGo) && !isTaken;
+  if (!_isLetGoAsked)
+    PhSceneFlowNode::process();
+}
+
+void PhSceneTakeNode::onStart() {
+  PhSceneFlowNode::onStart();
+  _isLetGoAsked = false;
 }
 
 // ── Scene Transition ────────────────────────────────────────────────────────
@@ -240,8 +275,7 @@ PhSceneChange PhSceneTransitionNode::change() const {
 }
 
 void PhSceneTransitionNode::process() {
-  const uint64_t from = findInput("from")->revision();
-  if (std::exchange(_seenFrom, from) == from)
+  if (!isFired(*this, "from", _seenFrom))
     PhSceneFlowNode::process();
 }
 
@@ -311,6 +345,9 @@ PH_REGISTRATION {
           PhMeta::Description,
           "The scenes that play while this state is on. A pulse into `enter` "
           "has it on next: the state before stays on until this one is ready. "
+          "One into `prepare` has it ready and waiting: a Program layer that "
+          "shows the Preview has its picture, and `enter` or a Scene Take has "
+          "it on. "
           "`onward` goes to the Scene Transitions that lead on from it. "
           "`done` fires when the timelines of its first scene that do not "
           "loop have come to their end. Inside it, Scene nodes wired to each "
@@ -336,6 +373,17 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Whether the state is on.")
       .method("pictureOptions", &PhSceneStateNode::pictureOptions)
       .meta(PhMeta::ReadOnly);
+
+  PhType<PhSceneTakeNode>("SceneTakeNode")
+      .module("SceneGraph")
+      .constructor<>()
+      .base<PhSceneFlowNode>()
+      .typeMeta(PhMeta::Category, "States")
+      .typeMeta(PhMeta::Label, "Scene Take")
+      .typeMeta(PhMeta::Description,
+                "`take` has the state on that a pulse into its `prepare` made "
+                "ready, whichever that is; `letGo` lets go of it. Nothing "
+                "happens when none was.");
 
   PhType<PhSceneTransitionNode>("SceneTransitionNode")
       .module("SceneGraph")

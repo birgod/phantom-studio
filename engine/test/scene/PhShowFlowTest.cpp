@@ -186,6 +186,49 @@ protected:
   std::unique_ptr<PhShowGroup> other;
 };
 
+// What waits to be taken there waits here as well, and comes with it.
+TEST_F(PhShowFlowTest, WhatIsMadeReadyIsSoOnAllOfThem) {
+  joinAs(PhShowRole::Follower);
+  PhSceneFlowLead lead{.stateId = one,
+                       .turn = 1,
+                       .isStarted = true,
+                       .takenNs = there() - kSecond,
+                       .heldId = two};
+  tell(lead);
+  const auto isReady = [&] {
+    const auto info = director.find(flowId);
+    return info && info->state == "One" && info->next == "Two" &&
+           info->phase == PhSceneFlowPhase::Ready;
+  };
+  ASSERT_TRUE(until(isReady));
+  EXPECT_FALSE(director.take(flowId)) << "it is led";
+  lead.heldId.clear();
+  tell(lead);
+  ASSERT_TRUE(until([&] { return director.find(flowId)->nextId.empty(); }));
+  lead.heldId = two;
+  tell(lead);
+  ASSERT_TRUE(until(isReady));
+  tell({.stateId = two, .turn = 2, .isStarted = true, .takenNs = there()});
+  EXPECT_TRUE(until([&] { return isOn("Two"); }));
+}
+
+TEST_F(PhShowFlowTest, ALeaderSaysWhatItHasReady) {
+  scenes.startScene(flowId);
+  joinAs(PhShowRole::Leader);
+  ASSERT_TRUE(until([&] { return isOn("One"); }));
+  ASSERT_TRUE(director.prepare("Two", flowId));
+  ASSERT_TRUE(until([&] {
+    const auto lead = heard();
+    return lead && lead->heldId == two;
+  }));
+  EXPECT_EQ(heard()->stateId, one) << "that is still on";
+  ASSERT_TRUE(director.take(flowId));
+  EXPECT_TRUE(until([&] {
+    const auto lead = heard();
+    return lead && lead->stateId == two && lead->heldId.empty();
+  }));
+}
+
 TEST_F(PhShowFlowTest, AFollowerTakesEachStepWithItsLeader) {
   joinAs(PhShowRole::Follower);
   // Under way already when this one comes.

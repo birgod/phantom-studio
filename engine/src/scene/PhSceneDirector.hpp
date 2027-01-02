@@ -80,6 +80,7 @@ enum class PhSceneFlowPhase {
   Reading,  // what its scenes draw on is being read
   Opening,  // its scenes are being opened
   Loading,  // the rest of what they use, and its picture, are on their way
+  Ready,    // all of it is there, and it waits to be taken
   Starting, // they play, and have not made their first step
   Changing, // it is on, and the last one is going: picture, sound or both
 };
@@ -89,13 +90,14 @@ enum class PhSceneFlowEventKind {
   Left,
   Finished, // what its first scene plays came to its end
   Failed,   // it could not be entered, or a scene of it no longer answers
+  Unready,  // it could not be made ready: nobody was to see it yet
 };
 
 struct PH_API PhSceneFlowEvent {
   uint64_t sequence = 0;
   PhSceneFlowEventKind kind = PhSceneFlowEventKind::Entered;
   std::string stateId;
-  std::string message; // why, of one that failed
+  std::string message; // why, of one that failed or is not ready
 };
 
 // How a Scene Flow is doing.
@@ -107,6 +109,7 @@ struct PH_API PhSceneFlowInfo {
   std::string nextId;  // of the one being made ready; empty for none
   std::string next;
   PhSceneFlowPhase phase = PhSceneFlowPhase::Settled;
+  bool isHeld = false;  // that one is to wait, once it is ready, for take()
   double seconds = 0.0; // since the state was entered
   std::string problem;  // why the last one that was asked for did not come
   uint64_t entered = 0; // how many states it has entered
@@ -123,6 +126,8 @@ struct PH_API PhSceneFlowLead {
   bool isStarted = false;
   // When it takes over, or did (PhShowClock::now); 0 while that is not known.
   int64_t takenNs = 0;
+  // The state that is made ready there and waits to be taken; empty for none.
+  std::string heldId;
 
   bool operator==(const PhSceneFlowLead &) const = default;
 };
@@ -164,6 +169,11 @@ struct PH_API PhScenePins {
  *
  * **Asked for another meanwhile, that one counts.** What was being made ready
  * is let go of. Asking for the state that is on does nothing but that.
+ *
+ * **Made ready first.** A state can be had ready without being on (prepare):
+ * its scenes are open, their first picture is there to be looked at, and they
+ * have not begun. It waits for take(), or for being asked for like any other;
+ * the show goes on meanwhile, and lets go of it once another state comes.
  *
  * **Two states, one picture.** What is shown of a state goes to whoever shows
  * the flow (PhSceneProgram), and the way to it says how it takes over from the
@@ -227,6 +237,12 @@ public:
   // By the state's name or id, in the flow with this id, or in the only one
   // that plays. False when there is none of that name.
   bool goTo(const std::string &state, const std::string &flowId);
+  // Makes it ready, and has it wait. Named as with goTo.
+  bool prepare(const std::string &state, const std::string &flowId);
+  // Has the one that was made ready on, as soon as it is. False for none.
+  bool take(const std::string &flowId);
+  // It is not to come after all.
+  bool letGo(const std::string &flowId);
   // Whether the scene waits for its turn in a flow.
   bool isOffAir(const std::string &sceneId) const;
   // Whether a flow has it open now: it plays and stops as that one says.
