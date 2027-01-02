@@ -769,7 +769,8 @@ TEST_F(PhSceneFlowKeptTest, ClosingTheProjectIsAStopToo) {
     }
     return table.find(",stopped,,One,") != std::string::npos &&
            kept.find("\"ended\": true") != std::string::npos;
-  })) << table << kept;
+  })) << table
+      << kept;
 }
 
 TEST_F(PhSceneFlowTest, AControlPanelWorksIt) {
