@@ -1,13 +1,21 @@
 #include "resource/texture/PhCanvasTextureResource.hpp"
 
 #include "reflection/PhReflection.hpp"
+#include "render/PhPicturesShown.hpp"
 
 PhCanvasTextureResource::PhCanvasTextureResource()
     : PhTextureResource(PhTextureWrap::ClampToEdge) {}
 PhCanvasTextureResource::~PhCanvasTextureResource() = default;
 
-void PhCanvasTextureResource::publish(std::shared_ptr<PhGpuTexture> texture) {
+void PhCanvasTextureResource::publish(std::shared_ptr<PhGpuTexture> texture,
+                                      uint64_t picture) {
   adoptGpuTexture(std::move(texture));
+  _picture = picture;
+}
+
+bool PhCanvasTextureResource::isDrawnAnew() const {
+  const uint64_t picture = _picture;
+  return picture == 0 || PhPicturesShown::isNew(this, picture);
 }
 
 void PhCanvasTextureResource::prepareGpuResources() {

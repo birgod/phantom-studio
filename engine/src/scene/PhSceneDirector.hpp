@@ -3,6 +3,7 @@
 #include "core/PhSignal.hpp"
 #include "core/PhSubsystem.hpp"
 #include "reflection/PhApi.hpp"
+#include "scene/PhSceneProgram.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -24,6 +25,9 @@ struct PH_API PhSceneFlowState {
   // The ids of their assets. The first is the one the state is over with.
   std::vector<std::string> scenes;
   PhSceneLeave onLeave = PhSceneLeave::Stop;
+  // What a Program shows of it (PhProgramLayerComponent): a canvas or a camera
+  // of its scenes, by its id or its node's. Empty for the first there is.
+  std::string picture;
   // The ids of the states that can come after it, the likeliest first: what
   // they draw on is read ahead.
   std::vector<std::string> next;
@@ -31,11 +35,22 @@ struct PH_API PhSceneFlowState {
   bool operator==(const PhSceneFlowState &) const = default;
 };
 
+// A way from one state to another, and how it looks and sounds to take it.
+struct PH_API PhSceneFlowWay {
+  std::string id;                // the node's
+  std::vector<std::string> from; // states; none: from any
+  std::vector<std::string> to;   // the nearest first
+  PhSceneChange change;
+
+  bool operator==(const PhSceneFlowWay &) const = default;
+};
+
 // What a Scene Flow comes to, as its graph says it.
 struct PH_API PhSceneFlowPlan {
   std::vector<PhSceneFlowState> states;
   // Scenes that play with every state.
   std::vector<std::string> alwaysOn;
+  std::vector<PhSceneFlowWay> ways;
 
   bool operator==(const PhSceneFlowPlan &) const = default;
 };
@@ -45,8 +60,9 @@ enum class PhSceneFlowPhase {
   Settled,  // nothing: the state that is on is the one that was asked for
   Reading,  // what its scenes draw on is being read
   Opening,  // its scenes are being opened
-  Loading,  // the rest of what they use is on its way
+  Loading,  // the rest of what they use, and its picture, are on their way
   Starting, // they play, and have not made their first step
+  Changing, // it is on, and the last one is going: picture, sound or both
 };
 
 enum class PhSceneFlowEventKind {
@@ -88,6 +104,7 @@ struct PH_API PhSceneAssetInfo {
   std::string path;
   std::string label; // where it is in the project, without the extension
   bool isFlow = false;
+  std::string sceneId; // while it is open; maybe since closed
 };
 
 /**
@@ -106,6 +123,12 @@ struct PH_API PhSceneAssetInfo {
  *
  * **Asked for another meanwhile, that one counts.** What was being made ready
  * is let go of. Asking for the state that is on does nothing but that.
+ *
+ * **Two states, one picture.** What is shown of a state goes to whoever shows
+ * the flow (PhSceneProgram), and the way to it says how it takes over from the
+ * last (PhSceneChange). The last one plays on until that is done; what is asked
+ * for meanwhile comes after. The sound of the scenes that go and come fades
+ * with it, by the scene (PhAudioStem), whether anybody shows the flow or not.
  *
  * **On air.** A scene a flow has in any of its states reaches an output only
  * while that state is on (isOffAir). All other scenes do as ever.
@@ -132,8 +155,10 @@ public:
   void setPlan(const std::string &flowId, PhSceneFlowPlan plan);
   // It no longer plays: what it started stops, what it opened closes.
   void end(const std::string &flowId);
-  // The state to have on next.
-  void enter(const std::string &flowId, const std::string &stateId);
+  // The state to have on next, and the way that leads to it. Without one it is
+  // the first there is from the state that is on, if there is any.
+  void enter(const std::string &flowId, const std::string &stateId,
+             const std::string &wayId = {});
 
   std::optional<PhSceneFlowInfo> find(const std::string &flowId) const;
   // What happened after `sequence`, oldest first; the last 64 are kept.
@@ -155,6 +180,9 @@ public:
   std::optional<PhSceneAssetInfo> findSceneAsset(const std::string &id) const;
   // Those a state can have, as PhMeta::OptionsMethod has choices.
   std::string sceneOptions() const;
+  // The Scene Flows, and the pictures of those of these scenes that are open.
+  std::string flowOptions() const;
+  std::string pictureOptions(const std::vector<std::string> &scenes) const;
 
   // Engine thread.
   void update();

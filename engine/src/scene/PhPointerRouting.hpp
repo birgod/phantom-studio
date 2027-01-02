@@ -122,6 +122,10 @@ public:
   static void publish(const std::string &sceneId, const std::string &canvasId,
                       std::vector<PhPointerRoute> routes);
   static void forgetScene(const std::string &sceneId);
+  // As they were last published, for a layer of another scene showing that
+  // canvas to lead on to them.
+  static std::vector<PhPointerRoute> of(const std::string &sceneId,
+                                        const std::string &canvasId);
   // The topmost route whose picture is under the canvas pixel.
   static std::optional<PhPointerRoute> resolve(const std::string &sceneId,
                                                const std::string &canvasId,

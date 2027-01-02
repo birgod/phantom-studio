@@ -37,6 +37,7 @@ struct FragUniform {
 } // namespace
 
 struct PhTransitionRenderer::Impl {
+  std::optional<PhGpuSampleCount> samples;
   std::unique_ptr<PhGpuShader> shader;
   std::unique_ptr<PhGpuPipeline> pipeline;
   PhGpuTextureFormat pipelineFormat = PhGpuTextureFormat::Unknown;
@@ -91,7 +92,7 @@ bool PhTransitionRenderer::Impl::ensure(PhGpuTextureFormat format) {
 
   // Drawn wherever 2D layers are drawn, so built the way they are.
   desc.colorAttachmentFormats.push_back(format);
-  desc.sampleCount = gs->msaaSampleCount();
+  desc.sampleCount = samples.value_or(gs->msaaSampleCount());
   desc.depthTestEnable = false;
   desc.depthWriteEnable = false;
   desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;
@@ -145,8 +146,11 @@ bool PhTransitionRenderer::Impl::ensure(PhGpuTextureFormat format) {
   return true;
 }
 
-PhTransitionRenderer::PhTransitionRenderer()
-    : _impl(std::make_unique<Impl>()) {}
+PhTransitionRenderer::PhTransitionRenderer(
+    std::optional<PhGpuSampleCount> samples)
+    : _impl(std::make_unique<Impl>()) {
+  _impl->samples = samples;
+}
 PhTransitionRenderer::~PhTransitionRenderer() = default;
 
 void PhTransitionRenderer::draw(PhGpuCommandBuffer &cb, const PhMatrix4f &mvp,

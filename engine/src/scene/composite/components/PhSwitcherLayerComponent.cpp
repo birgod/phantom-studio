@@ -202,23 +202,13 @@ PhRef<PhTextureResource> PhSwitcherLayerComponent::pattern() const {
 }
 
 bool PhSwitcherLayerComponent::hasAngle() const {
-  return _impl->transition == PhTransition::Wipe ||
-         _impl->transition == PhTransition::Slide ||
-         _impl->transition == PhTransition::Push ||
-         _impl->transition == PhTransition::Tiles;
+  return phTransitionHasAngle(_impl->transition);
 }
 bool PhSwitcherLayerComponent::hasEdge() const {
-  return _impl->transition == PhTransition::Wipe ||
-         _impl->transition == PhTransition::Iris ||
-         _impl->transition == PhTransition::Dissolve ||
-         _impl->transition == PhTransition::Pattern ||
-         _impl->transition == PhTransition::Tiles ||
-         _impl->transition == PhTransition::Hue;
+  return phTransitionHasEdge(_impl->transition);
 }
 bool PhSwitcherLayerComponent::hasReverse() const {
-  return hasEdge() || _impl->transition == PhTransition::Zoom ||
-         _impl->transition == PhTransition::Spin ||
-         _impl->transition == PhTransition::Shrink;
+  return phTransitionHasReverse(_impl->transition);
 }
 
 void PhSwitcherLayerComponent::setRestartOnSelect(bool restart) {

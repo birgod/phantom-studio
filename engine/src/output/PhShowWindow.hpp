@@ -13,8 +13,9 @@
 // that the application can still be seen and closed. The picture is fitted
 // into the window and can be pointed at as on any output.
 //
-// Where a Scene Flow plays, it shows what is on air by the same rule, state by
-// state: it is there while the scenes that are on have no output.
+// Where a Scene Flow plays, it shows what the flow has on
+// (PhProgramLayerComponent), with the transitions between its states. It is
+// there while the scenes that are on have no output.
 //
 // For the engine's thread, and gone before the engine is.
 class PH_API PhShowWindow {

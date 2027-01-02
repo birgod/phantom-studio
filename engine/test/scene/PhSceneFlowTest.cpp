@@ -1,6 +1,7 @@
 #include <PhEngine.hpp>
 #include <animation/PhTimeline.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <core/PhShowClock.hpp>
 #include <graph/PhGraph.hpp>
 #include <graph/PhGraphConnection.hpp>
 #include <graph/PhGraphPort.hpp>
@@ -16,6 +17,8 @@
 #include <scene/PhLaunchSettings.hpp>
 #include <scene/PhSceneBoard.hpp>
 #include <scene/PhSceneDirector.hpp>
+#include <scene/PhScenePlayer.hpp>
+#include <scene/PhSceneProgram.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/composite/PhLayer.hpp>
@@ -501,6 +504,194 @@ TEST_F(PhSceneFlowTest, ItSaysWhatIsWrongWithIt) {
   });
 }
 
+// Three states, each with a canvas of its own, and somebody who shows the flow
+// without drawing anything.
+class PhSceneFlowChangeTest : public PhSceneFlowTest {
+protected:
+  void SetUp() override {
+    PhSceneFlowTest::SetUp();
+    if (HasFatalFailure())
+      return;
+    for (const char *name : {"Left", "Right", "Middle"}) {
+      ASSERT_TRUE(assets.createAsset("SceneComposite", path(name)));
+      const std::string id = scenes.openSceneAsset(path(name));
+      scenes.holdScene(id, "editor");
+      ids.push_back(id);
+      scenes.findRuntimeForSceneId(id)->runTaskSync([&](PhScene &scene) {
+        for (const char *canvas : {"Main", "Other"}) {
+          auto *node =
+              dynamic_cast<PhSceneComposite &>(scene).rootLayer()->addChild(
+                  std::make_unique<PhLayer>(canvas));
+          node->setSize({16.0f, 16.0f});
+          node->addComponent(std::make_shared<PhCanvasLayerComponent>());
+          canvases.push_back(node->id());
+        }
+      });
+    }
+    edit([&](PhSceneFlow &flow) {
+      const auto [one, two] = twoStates(flow);
+      one->setScenes({assetId("Left")});
+      two->setScenes({assetId("Right")});
+      two->setPicture(canvases[3]);
+      addState(flow, "Three", {assetId("Middle")});
+      auto *way = addWay(flow, one, two);
+      way->setTransition(PhTransition::Wipe);
+      way->setDuration(0.5);
+      wayId = way->id();
+    });
+  }
+  void TearDown() override {
+    viewer.reset();
+    for (const std::string &id : ids)
+      scenes.releaseScene(id, "editor", true);
+    PhSceneFlowTest::TearDown();
+  }
+
+  PhProgram look(bool hasAll = true) {
+    const PhProgram program = viewer->look("").value_or(PhProgram{});
+    viewer->setInHand(hasAll ? std::vector{program.on, program.next}
+                             : std::vector{program.on});
+    return program;
+  }
+  bool untilSeen(const std::function<bool(const PhProgram &)> &isSo,
+                 bool hasAll = true) {
+    return until([&] { return isSo(look(hasAll)); });
+  }
+  void playOne() {
+    play();
+    ASSERT_TRUE(untilSeen([&](const PhProgram &seen) {
+      return isOn("One") && seen.on.canvasId == canvases[0];
+    }));
+  }
+  PhSceneFlowPhase phase() const { return director.find(flowId)->phase; }
+  PhAudioStem::Fade heard(const std::string &scene) const {
+    return PhSceneBoard::playerOf(scene)->sound()->fade();
+  }
+
+  std::vector<std::string> ids, canvases;
+  std::string wayId;
+  std::unique_ptr<PhProgramViewer> viewer =
+      std::make_unique<PhProgramViewer>("wall");
+};
+
+TEST_F(PhSceneFlowChangeTest, AStateOffersThePicturesOfItsScenes) {
+  // Who opened them is heard of in the next update.
+  pass(50ms);
+  edit([&](PhSceneFlow &flow) {
+    auto *one = first<PhSceneStateNode>(flow);
+    const std::string offered = one->pictureOptions();
+    EXPECT_NE(offered.find(canvases[0] + "\t"), std::string::npos) << offered;
+    EXPECT_NE(offered.find(canvases[1] + "\t"), std::string::npos) << offered;
+    EXPECT_EQ(offered.find(canvases[2]), std::string::npos) << offered;
+  });
+  EXPECT_NE(director.flowOptions().find(assetId("Flow")), std::string::npos);
+}
+
+TEST_F(PhSceneFlowChangeTest, TheLastPlaysUntilItIsOver) {
+  playOne();
+  const auto edges = PhSceneBoard::dependencies();
+  EXPECT_TRUE(std::ranges::any_of(edges, [&](const PhSceneDependency &edge) {
+    return edge.upstreamSceneId == ids[0] && edge.downstreamSceneId == "wall" &&
+           edge.kind == PhSceneDependencyKind::Program;
+  }));
+  edit([&](PhSceneFlow &flow) {
+    flow.graph().findNodeRecursive(wayId)->process();
+  });
+  ASSERT_TRUE(untilSeen([&](const PhProgram &seen) {
+    return seen.on.canvasId == canvases[3];
+  })) << "the picture the state names";
+  EXPECT_TRUE(isOn("Two"));
+  const PhProgram seen = look();
+  EXPECT_EQ(seen.before.canvasId, canvases[0]);
+  EXPECT_EQ(seen.change.look.kind, PhTransition::Wipe);
+  EXPECT_DOUBLE_EQ(seen.change.duration, 0.5);
+  EXPECT_EQ(phase(), PhSceneFlowPhase::Changing);
+  EXPECT_EQ(stateOf("Left"), State::Running);
+  // The sound with it.
+  ASSERT_TRUE(until([&] { return heard(ids[0]).fadeOut == 0.5; }));
+  EXPECT_DOUBLE_EQ(heard(ids[1]).fadeIn, 0.5);
+  EXPECT_NEAR(heard(ids[0]).end - heard(ids[1]).begin, 0.5, 1e-6);
+
+  ASSERT_TRUE(untilSeen([&](const PhProgram &now) {
+    if (now.change.pictureSeconds() > 0.0 &&
+        now.progress(PhShowClock::now()) < 1.0)
+      EXPECT_EQ(stateOf("Left"), State::Running);
+    return now.before.isEmpty();
+  }));
+  EXPECT_TRUE(untilSeen(
+      [&](const PhProgram &) { return stateOf("Left") == State::Stopped; }));
+  EXPECT_EQ(phase(), PhSceneFlowPhase::Settled);
+}
+
+// The way there is between the two; where there is none, at once.
+TEST_F(PhSceneFlowChangeTest, WhoeverAsksForItGetsTheLookOfTheWay) {
+  playOne();
+  director.goTo("Two", flowId);
+  ASSERT_TRUE(untilSeen([&](const PhProgram &) { return isOn("Two"); }));
+  EXPECT_EQ(look().change.look.kind, PhTransition::Wipe);
+  director.goTo("One", flowId);
+  ASSERT_TRUE(untilSeen([&](const PhProgram &) { return isOn("One"); }));
+  EXPECT_EQ(look().change.look.kind, PhTransition::Cut);
+  EXPECT_EQ(phase(), PhSceneFlowPhase::Settled);
+}
+
+TEST_F(PhSceneFlowChangeTest, ItWaitsForThePictureOfWhoShowsIt) {
+  playOne();
+  director.goTo("Two", flowId);
+  ASSERT_TRUE(untilSeen(
+      [&](const PhProgram &seen) { return !seen.next.isEmpty(); }, false));
+  const auto end = std::chrono::steady_clock::now() + 300ms;
+  while (std::chrono::steady_clock::now() < end) {
+    look(false);
+    pass(5ms);
+  }
+  EXPECT_TRUE(isOn("One"));
+  EXPECT_NE(stateOf("Right"), State::Running) << "it would be heard already";
+  EXPECT_TRUE(untilSeen([&](const PhProgram &) { return isOn("Two"); }));
+}
+
+TEST_F(PhSceneFlowChangeTest, WhatIsAskedForMeanwhileComesAfter) {
+  playOne();
+  director.goTo("Two", flowId);
+  ASSERT_TRUE(untilSeen([&](const PhProgram &) { return isOn("Two"); }));
+  director.goTo("Three", flowId);
+  bool wasAnnounced = false;
+  ASSERT_TRUE(untilSeen([&](const PhProgram &seen) {
+    if (phase() == PhSceneFlowPhase::Changing) {
+      EXPECT_TRUE(isOn("Two"));
+      wasAnnounced = wasAnnounced || director.find(flowId)->next == "Three";
+    }
+    return isOn("Three") && seen.on.canvasId == canvases[4];
+  }));
+  EXPECT_TRUE(wasAnnounced);
+}
+
+// With nobody to see it, only what is heard takes its time.
+TEST_F(PhSceneFlowChangeTest, TheSoundMayTakeAnotherTime) {
+  viewer.reset();
+  edit([&](PhSceneFlow &flow) {
+    auto *way = first<PhSceneTransitionNode>(flow);
+    way->setTransition(PhTransition::Cut);
+    way->setSoundFollows(false);
+    way->setSoundDuration(0.3);
+  });
+  play();
+  ASSERT_TRUE(until([&] { return isOn("One"); }));
+  director.goTo("Two", flowId);
+  ASSERT_TRUE(until([&] { return isOn("Two"); }));
+  EXPECT_EQ(phase(), PhSceneFlowPhase::Changing);
+  EXPECT_TRUE(until([&] { return heard(ids[1]).fadeIn == 0.3; }));
+  EXPECT_EQ(stateOf("Left"), State::Running);
+  EXPECT_TRUE(until([&] { return stateOf("Left") == State::Stopped; }));
+  // Played by hand after that, it is heard.
+  scenes.stopScene(flowId);
+  ASSERT_TRUE(until([&] { return !director.find(flowId); }));
+  scenes.startScene(ids[0]);
+  ASSERT_TRUE(until([&] { return stateOf("Left") == State::Running; }));
+  EXPECT_TRUE(until([&] { return heard(ids[0]) == PhAudioStem::Fade{}; }));
+  scenes.stopScene(ids[0]);
+}
+
 // States in a group lead on as those beside it do.
 TEST_F(PhSceneFlowTest, WhatComesNextIsReadFromTheWires) {
   edit([&](PhSceneFlow &flow) {
@@ -519,19 +710,31 @@ TEST_F(PhSceneFlowTest, WhatComesNextIsReadFromTheWires) {
 
 TEST_F(PhSceneFlowTest, ItIsSavedAndReadAsItIs) {
   edit([&](PhSceneFlow &flow) {
-    twoStates(flow).two->setOnLeave(PhSceneLeave::Close);
+    const auto [one, two] = twoStates(flow);
+    two->setOnLeave(PhSceneLeave::Close);
+    two->setPicture("a-canvas");
+    auto *way = addWay(flow, one, two);
+    way->setTransition(PhTransition::Push);
+    way->setDuration(2.5);
+    way->setSoundFollows(false);
+    way->setSoundDuration(4.0);
   });
   ASSERT_TRUE(scenes.saveSceneAsset(path("Flow")));
   ASSERT_TRUE(scenes.unregisterScene(path("Flow")));
   flowId = scenes.openSceneAsset(path("Flow"));
   ASSERT_FALSE(flowId.empty());
   edit([&](PhSceneFlow &flow) {
-    EXPECT_EQ(flow.graph().nodeCount(), 3u) << "nothing of a new one beside it";
-    EXPECT_EQ(flow.graph().connectionCount(), 1u);
+    EXPECT_EQ(flow.graph().nodeCount(), 4u) << "nothing of a new one beside it";
+    EXPECT_EQ(flow.graph().connectionCount(), 3u);
     const PhSceneFlowPlan plan = flow.read();
     ASSERT_EQ(plan.states.size(), 2u);
     EXPECT_EQ(plan.states[0].scenes, std::vector{assetId("One")});
     EXPECT_EQ(plan.states[1].onLeave, PhSceneLeave::Close);
+    EXPECT_EQ(plan.states[1].picture, "a-canvas");
+    ASSERT_EQ(plan.ways.size(), 1u);
+    EXPECT_EQ(plan.ways[0].change.look.kind, PhTransition::Push);
+    EXPECT_DOUBLE_EQ(plan.ways[0].change.pictureSeconds(), 2.5);
+    EXPECT_DOUBLE_EQ(plan.ways[0].change.soundSeconds(), 4.0);
   });
 }
 

@@ -36,6 +36,7 @@ struct Board {
   uint64_t version = 0;
   uint64_t computedVersion = ~0ull;
   std::vector<PhSceneDependency> dependencies;
+  std::vector<PhSceneDependency> programEdges;
   // The scenes with an output, and the display each goes out on
   // (setOutputScenes).
   std::map<std::string, std::shared_ptr<PhDisplayClock>> outputScenes;
@@ -85,7 +86,8 @@ std::vector<std::string> referencedResources(const PhObject &object) {
 }
 
 std::vector<PhSceneDependency>
-inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
+inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes,
+                  const std::vector<PhSceneDependency> &programEdges) {
   std::vector<PhSceneDependency> edges;
   const auto addEdge = [&](PhSceneDependency edge) {
     if (edge.upstreamSceneId == edge.downstreamSceneId)
@@ -193,6 +195,9 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
         if (other.id == played && other.id != scene.id)
           addEdge({other.id, scene.id, PhSceneDependencyKind::Timeline,
                    other.id, other.name});
+
+  for (const PhSceneDependency &edge : programEdges)
+    addEdge(edge);
 
   // Whether anything leads from `from` back to `to`: such an edge closes a
   // loop, and two scenes each waiting for the other would only time out.
@@ -403,6 +408,7 @@ std::vector<PhSceneBoard::SceneEntry> PhSceneBoard::scenes() {
 void PhSceneBoard::refreshDependencies() {
   auto &b = board();
   std::vector<SceneEntry> snapshot;
+  std::vector<PhSceneDependency> programEdges;
   uint64_t version = 0;
   {
     std::lock_guard lock(b.mutex);
@@ -411,13 +417,22 @@ void PhSceneBoard::refreshDependencies() {
     version = b.version;
     for (const auto &[_, scene] : b.scenes)
       snapshot.push_back(scene);
+    programEdges = b.programEdges;
   }
   // Worked out without the lock: it reads materials, which takes time a
   // runtime finishing its step should not spend waiting.
-  std::vector<PhSceneDependency> edges = inferDependencies(snapshot);
+  std::vector<PhSceneDependency> edges =
+      inferDependencies(snapshot, programEdges);
   std::lock_guard lock(b.mutex);
   b.dependencies = std::move(edges);
   b.computedVersion = version;
+}
+
+void PhSceneBoard::setProgramEdges(std::vector<PhSceneDependency> edges) {
+  auto &b = board();
+  std::lock_guard lock(b.mutex);
+  b.programEdges = std::move(edges);
+  ++b.version;
 }
 
 std::vector<PhSceneDependency> PhSceneBoard::dependencies() {
@@ -485,7 +500,8 @@ PH_REGISTRATION {
       .module("Scene")
       .value("CameraFeed", PhSceneDependencyKind::CameraFeed)
       .value("RenderTexture", PhSceneDependencyKind::RenderTexture)
-      .value("Timeline", PhSceneDependencyKind::Timeline);
+      .value("Timeline", PhSceneDependencyKind::Timeline)
+      .value("Program", PhSceneDependencyKind::Program);
 
   PhEnum<PhSceneSyncPolicy>("SceneSyncPolicy")
       .module("Scene")

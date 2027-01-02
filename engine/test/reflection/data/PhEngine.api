@@ -8622,6 +8622,11 @@ type SceneComposite.PrefabLayerComponent : LayerComponent
   property prefab: string
   property status: Diagnostic [readonly]
   property values: Variant
+type SceneComposite.ProgramLayerComponent : LayerComponent
+  constructor()
+  method sourceFlowOptions() -> string [reads]
+  property isChanging: bool [readonly] [transient]
+  property sourceFlow: string
 type SceneComposite.PropertyPanelLayerComponent : ControlLayerComponent
   constructor()
   method rows() -> List<string> [reads]
@@ -9152,14 +9157,33 @@ type SceneGraph.SceneFlowStartNode : SceneFlowNode
   constructor()
 type SceneGraph.SceneStateNode : SceneFlowNode
   constructor()
+  method pictureOptions() -> string [reads]
   method sceneOptions() -> string [reads]
   property isActive: bool [readonly] [transient]
   property onLeave: SceneLeave
+  property picture: string
   property scenes: List<string>
 type SceneGraph.SceneTransitionNode : SceneFlowNode
   constructor()
+  property angle: float [deg]
+  property color: Color
+  property duration: double [s]
+  property easing: TweenEasing
+  property grain: float [px]
+  property hasAngle: bool [readonly] [transient]
+  property hasEdge: bool [readonly] [transient]
+  property hasOwnSound: bool [readonly] [transient]
+  property hasReverse: bool [readonly] [transient]
+  property isMixed: bool [readonly] [transient]
   property isTimed: bool [readonly] [transient]
+  property pattern: Ref<TextureResource>
+  property reverse: bool
   property seconds: double [s]
+  property softness: float
+  property soundDuration: double [s]
+  property soundFollows: bool
+  property tiles: int
+  property transition: Transition
   property when: SceneTransitionWhen
 type SceneGraph.SetPropertyNode : GraphNode
   constructor()
@@ -9620,8 +9644,8 @@ enum RobotMode: Drive=0 Follow=1
 enum RobotSupervisorMode: Damp=0 Active=1 Hold=2
 enum SamplePlay: WhileHeld=0 ToTheEnd=1 Loop=2 LoopWhileHeld=3
 enum SceneColorMode: SDR=0 HDR=1 SDR8=2
-enum SceneDependencyKind: CameraFeed=0 RenderTexture=1 Timeline=2
-enum SceneFlowPhase: Settled=0 Reading=1 Opening=2 Loading=3 Starting=4
+enum SceneDependencyKind: CameraFeed=0 RenderTexture=1 Timeline=2 Program=3
+enum SceneFlowPhase: Settled=0 Reading=1 Opening=2 Loading=3 Starting=4 Changing=5
 enum SceneLeave: Stop=0 Pause=1 Close=2
 enum SceneState: Stopped=0 Running=1 Paused=2
 enum SceneSyncPolicy: Wait=0 Latest=1

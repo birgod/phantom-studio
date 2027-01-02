@@ -1029,6 +1029,8 @@ TEST_F(PhRuntimeTest, AnExportedApplicationPlaysItsSceneFlow) {
                 graph.createNode("SceneTransitionNode"));
             way->setWhen(PhSceneTransitionWhen::After);
             way->setSeconds(1.0);
+            way->setTransition(PhTransition::Crossfade);
+            way->setDuration(0.5);
             EXPECT_TRUE(graph.connectByPortNames(first, "onward", way, "from"));
             EXPECT_TRUE(graph.connectByPortNames(way, "to", second, "enter"));
           }));
@@ -1064,6 +1066,7 @@ TEST_F(PhRuntimeTest, AnExportedApplicationPlaysItsSceneFlow) {
       << seen;
   std::this_thread::sleep_for(500ms);
   EXPECT_TRUE(process.isRunning()) << "the window went over, and did not close";
+  EXPECT_EQ(seen.find("did not come in time"), std::string::npos) << seen;
   EXPECT_TRUE(process.interrupt());
   EXPECT_EQ(exitCode(process), 0) << seen;
 }

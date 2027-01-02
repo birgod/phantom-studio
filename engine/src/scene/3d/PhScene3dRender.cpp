@@ -2070,9 +2070,10 @@ PhScene3d::feedCameras(const PhSceneObjectDirectory &directory) const {
     const auto *node = directory.findObject(entry.parentId);
     const std::string &name =
         node && !node->name.empty() ? node->name : entry.name;
-    cameras.push_back(
-        {entry.id, id(), sceneName.empty() ? name : sceneName + " / " + name,
-         entry.parentId, resolution.x(), resolution.y(), pointable});
+    cameras.push_back({entry.id, id(),
+                       sceneName.empty() ? name : sceneName + " / " + name,
+                       entry.parentId, resolution.x(), resolution.y(),
+                       pointable, object == _impl->runtimeCamera.get()});
   }
   return cameras;
 }

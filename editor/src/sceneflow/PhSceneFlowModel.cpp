@@ -115,6 +115,8 @@ void PhSceneFlowModel::refresh() {
                      ? QStringLiteral("Camera")
                  : edge.kind == PhSceneDependencyKind::Timeline
                      ? QStringLiteral("Timeline")
+                 : edge.kind == PhSceneDependencyKind::Program
+                     ? QStringLiteral("Program")
                      : QStringLiteral("Render Texture")},
         {"via", QString::fromStdString(edge.viaName)},
         {"wait", edge.policy == PhSceneSyncPolicy::Wait},

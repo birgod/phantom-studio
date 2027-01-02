@@ -50,6 +50,11 @@ public:
   // All that is heard of the scene.
   const std::shared_ptr<PhAudioStem> &sound() const { return _sound; }
 
+  // How all of it is heard while no clip plays it, for whoever has the scenes
+  // of a show come and go (PhSceneDirector). From its next step on, and through
+  // being started; none lets it be heard as it is. Any thread.
+  void setFade(const std::optional<PhAudioStem::Fade> &fade);
+
   // ── Of the scene's runtime ────────────────────────────────────────────────
   // What to do as a step begins, at `mixTime`.
   Step take(PhScene::SceneState state, double mixTime);
@@ -100,11 +105,13 @@ private:
     std::optional<Span> span;
   };
   void order(Order order);
-  void applySpan();
+  void applySpan(double mixTime);
 
   mutable std::mutex _mutex;
   std::optional<Order> _order;
   std::optional<Span> _span;
+  std::optional<PhAudioStem::Fade> _fade;
+  bool _isFadeOver = false; // it was taken away, and the sound is to open again
 
   std::shared_ptr<PhAudioStem> _sound = std::make_shared<PhAudioStem>();
   std::atomic<PhPlaybackState> _state{PhPlaybackState::Stopped};

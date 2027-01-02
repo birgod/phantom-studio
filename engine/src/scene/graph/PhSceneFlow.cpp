@@ -296,9 +296,18 @@ PhSceneFlowPlan PhSceneFlow::read() {
         else
           blame(*way, PhDiagnostic::warning(
                           "`from` takes the `onward` of states only."));
+      const auto leadsTo = statesAfter(wires, outputsNamed(*way, {"to"}));
       if (known.isFromAny)
-        for (auto *state : statesAfter(wires, outputsNamed(*way, {"to"})))
-          fromAny.push_back(state);
+        fromAny.insert(fromAny.end(), leadsTo.begin(), leadsTo.end());
+      // ⚠️ One wired to no state is from nowhere, which is not from any.
+      if (known.isFromAny || !known.from.empty()) {
+        PhSceneFlowWay &planned = plan.ways.emplace_back();
+        planned.id = way->id();
+        planned.from = known.from;
+        for (const auto *state : leadsTo)
+          planned.to.push_back(state->id());
+        planned.change = way->change();
+      }
       if (wires.targets(way->findOutput("to")).empty())
         blame(*way, PhDiagnostic::warning("It leads to no state: wire `to`."));
       else if (way->when() == PhSceneTransitionWhen::Fired &&
@@ -327,6 +336,7 @@ PhSceneFlowPlan PhSceneFlow::read() {
         if (!id.empty())
           planned.scenes.push_back(id);
       planned.onLeave = state->onLeave();
+      planned.picture = state->picture();
       auto next = statesAfter(
           wires, outputsNamed(*state, {"done", "onward", "entered"}));
       next.insert(next.end(), fromAny.begin(), fromAny.end());
@@ -363,6 +373,9 @@ PhSceneFlowPlan PhSceneFlow::read() {
 
   // How each is doing beside that.
   const auto info = hasBegun() ? director()->find(id()) : std::nullopt;
+  // Whoever shows it had the time to say so.
+  const bool isUnseen = info && !info->stateId.empty() && info->seconds > 1.0 &&
+                        PhSceneProgram::viewersOf(id()).empty();
   for (PhGraphNode *node : graph().allNodesRecursive()) {
     auto *ours = dynamic_cast<PhSceneFlowNode *>(node);
     if (!ours)
@@ -372,7 +385,12 @@ PhSceneFlowPlan PhSceneFlow::read() {
       continue;
     }
     const auto failure = impl.failures.find(node->id());
-    if (!dynamic_cast<PhSceneStateNode *>(node))
+    if (const auto *way = dynamic_cast<PhSceneTransitionNode *>(node);
+        way && way->isMixed() && isUnseen)
+      ours->setStatus(PhDiagnostic::warning(
+          "It is cut: no Program layer shows the flow. Put one on the canvas "
+          "that goes out, in a scene that is always on."));
+    else if (!dynamic_cast<PhSceneStateNode *>(node))
       ours->setStatus(PhDiagnostic::ok(""));
     else if (failure != impl.failures.end())
       ours->setStatus(PhDiagnostic::error("It failed: " + failure->second));
@@ -535,6 +553,7 @@ void PhSceneFlow::onSceneUpdate(double deltaTime) {
   // while another state is being made ready already.
   const bool isSettled = !info.stateId.empty() && info.nextId.empty();
   std::vector<std::string> go;
+  std::map<std::string, std::string> by; // state, and the way to it
   each(std::type_identity<PhSceneTransitionNode>{},
        [&](PhSceneTransitionNode &way) {
          const bool isAsked = way.takeAsked();
@@ -555,8 +574,18 @@ void PhSceneFlow::onSceneUpdate(double deltaTime) {
          taken = info.entered;
          go.push_back(way.id());
        });
-  for (const std::string &id : go)
+  for (const std::string &id : go) {
+    std::unordered_set<std::string> before;
+    each(std::type_identity<PhSceneStateNode>{}, [&](PhSceneStateNode &state) {
+      if (state.isAsked())
+        before.insert(state.id());
+    });
     fire(id, "to");
+    each(std::type_identity<PhSceneStateNode>{}, [&](PhSceneStateNode &state) {
+      if (state.isAsked() && !before.contains(state.id()))
+        by[state.id()] = id;
+    });
+  }
 
   // Of several that are asked for at once, the first in the graph.
   std::string wanted;
@@ -571,7 +600,8 @@ void PhSceneFlow::onSceneUpdate(double deltaTime) {
       impl.plan.states.end())
     readAgain();
   impl.failures.erase(wanted);
-  all.enter(id(), wanted);
+  const auto way = by.find(wanted);
+  all.enter(id(), wanted, way != by.end() ? way->second : std::string());
 }
 
 PH_REGISTRATION {

@@ -125,6 +125,14 @@ void PhPointerRoutes::forgetScene(const std::string &sceneId) {
   });
 }
 
+std::vector<PhPointerRoute> PhPointerRoutes::of(const std::string &sceneId,
+                                                const std::string &canvasId) {
+  auto &t = table();
+  std::lock_guard lock(t.mutex);
+  const auto it = t.canvases.find({sceneId, canvasId});
+  return it != t.canvases.end() ? it->second : std::vector<PhPointerRoute>{};
+}
+
 std::optional<PhPointerRoute>
 PhPointerRoutes::resolve(const std::string &sceneId,
                          const std::string &canvasId, float x, float y) {

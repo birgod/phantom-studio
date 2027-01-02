@@ -37,3 +37,19 @@ enum class PhTransition : int32_t {
   // Colour by colour of the old one, red first, and what is grey last.
   Hue = 13,
 };
+
+// What there is to choose of each: a way it goes, a width of the edge between
+// the two, and whether it can be had the other way round.
+constexpr bool phTransitionHasAngle(PhTransition kind) {
+  return kind == PhTransition::Wipe || kind == PhTransition::Slide ||
+         kind == PhTransition::Push || kind == PhTransition::Tiles;
+}
+constexpr bool phTransitionHasEdge(PhTransition kind) {
+  return kind == PhTransition::Wipe || kind == PhTransition::Iris ||
+         kind == PhTransition::Dissolve || kind == PhTransition::Pattern ||
+         kind == PhTransition::Tiles || kind == PhTransition::Hue;
+}
+constexpr bool phTransitionHasReverse(PhTransition kind) {
+  return phTransitionHasEdge(kind) || kind == PhTransition::Zoom ||
+         kind == PhTransition::Spin || kind == PhTransition::Shrink;
+}

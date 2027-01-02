@@ -3,6 +3,8 @@
 #include "reflection/PhApi.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
+#include <atomic>
+#include <cstdint>
 #include <memory>
 
 class PhGpuTexture;
@@ -32,10 +34,18 @@ public:
 
   // Show this frame from now on. Null means the publisher went away, which
   // leaves nothing to show rather than the last frame frozen forever.
-  void publish(std::shared_ptr<PhGpuTexture> texture);
+  //
+  // `picture` tells it from the one before in the same texture
+  // (PhPicturesShown::nextPicture), and a scene showing it is drawn again only
+  // for another; 0 does not say, and then it is for every step.
+  void publish(std::shared_ptr<PhGpuTexture> texture, uint64_t picture = 0);
 
   void prepareGpuResources() override;
   // A canvas draws whatever its scene draws, so it never stops changing.
   bool isLive() const override { return true; }
+  bool isDrawnAnew() const override;
   bool isPremultiplied() const override { return true; }
+
+private:
+  std::atomic<uint64_t> _picture{0};
 };

@@ -74,6 +74,25 @@ TEST(PhScenePlayerTest, IsHeardAsItsClipSays) {
   EXPECT_EQ(player.sound()->fade(), PhAudioStem::Fade{});
 }
 
+// Silent before it plays, then let in, by whoever has the scenes of a show come
+// and go; and nobody's fade is left on it after.
+TEST(PhScenePlayerTest, IsHeardAsTheShowSays) {
+  PhScenePlayer player;
+  player.setFade(PhAudioStem::Fade{.end = -PhAudioStem::kNever});
+  player.started(false);
+  EXPECT_LT(player.sound()->fade().end, 0.0) << "through being started";
+  player.setFade(PhAudioStem::Fade{.begin = 3.0, .fadeIn = 2.0});
+  player.take(State::Running, 2.9);
+  EXPECT_DOUBLE_EQ(player.sound()->fade().begin, 3.0);
+  EXPECT_DOUBLE_EQ(player.sound()->fade().fadeIn, 2.0);
+  player.setFade(std::nullopt);
+  player.take(State::Running, 8.0);
+  EXPECT_GT(player.sound()->fade().open, 8.0);
+  EXPECT_LT(player.sound()->fade().open, 9.0);
+  player.started(false);
+  EXPECT_EQ(player.sound()->fade(), PhAudioStem::Fade{});
+}
+
 TEST(PhScenePlayerTest, GoesOnWhereItWasHeld) {
   PhScenePlayer player;
   player.playAt(1.0, 0.0);

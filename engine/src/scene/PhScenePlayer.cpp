@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 // How long what is stopped may still be heard, in seconds.
@@ -42,14 +43,33 @@ void PhScenePlayer::setSpan(const Span &span) {
   _span = span;
 }
 
-void PhScenePlayer::applySpan() {
+void PhScenePlayer::setFade(const std::optional<PhAudioStem::Fade> &fade) {
+  std::lock_guard lock(_mutex);
+  _isFadeOver = !fade && (_fade || _isFadeOver);
+  _fade = fade;
+}
+
+void PhScenePlayer::applySpan(double mixTime) {
   std::optional<Span> span;
+  std::optional<PhAudioStem::Fade> own;
+  bool isFadeOver = false;
   {
     std::lock_guard lock(_mutex);
     span = _span;
+    own = _fade;
+    isFadeOver = std::exchange(_isFadeOver, false);
   }
-  if (!_isPlayers)
+  if (!_isPlayers) {
+    if (own) {
+      _sound->setFade(*own);
+    } else if (isFadeOver) {
+      // Not at once either: see stopped().
+      PhAudioStem::Fade open = _sound->fade();
+      open.open = std::min(open.open, mixTime + kLetOut);
+      _sound->setFade(open);
+    }
     return;
+  }
   PhAudioStem::Fade fade;
   if (span)
     fade = {.begin = span->begin,
@@ -76,7 +96,7 @@ PhScenePlayer::Step PhScenePlayer::take(PhScene::SceneState state,
   _state = state == State::Running  ? PhPlaybackState::Playing
            : state == State::Paused ? PhPlaybackState::Paused
                                     : PhPlaybackState::Stopped;
-  applySpan();
+  applySpan(mixTime);
   if (state == State::Running) {
     std::lock_guard lock(_mutex);
     // Held at the end, it is there, however late that is seen.
@@ -128,7 +148,7 @@ PhScenePlayer::Step PhScenePlayer::take(PhScene::SceneState state,
   }
   const double position = asked + std::max(mixTime - order.mixTime, 0.0);
   if (isAt(position)) {
-    applySpan();
+    applySpan(mixTime);
     if (state == State::Paused)
       _zero = mixTime - position;
     return {state == State::Paused ? Action::Resume : Action::None};
@@ -144,10 +164,13 @@ PhScenePlayer::Step PhScenePlayer::take(PhScene::SceneState state,
 
 void PhScenePlayer::started(bool byPlayer, double mixTime) {
   _isPlayers = byPlayer;
-  if (byPlayer)
-    applySpan();
-  else
-    _sound->setFade({});
+  if (byPlayer) {
+    applySpan(mixTime);
+  } else {
+    std::lock_guard lock(_mutex);
+    _isFadeOver = false;
+    _sound->setFade(_fade.value_or(PhAudioStem::Fade{}));
+  }
   _began = mixTime;
   _zero = mixTime;
   _origin.reset();

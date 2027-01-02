@@ -11,12 +11,14 @@
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhSceneDirector.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
+#include "scene/PhSceneProgram.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhCameraSourceLayerComponent.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
+#include "scene/composite/components/PhProgramLayerComponent.hpp"
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
 #include "settings/PhSettingsServer.hpp"
 
@@ -136,7 +138,9 @@ PhVector2i windowSizeFor(const PhVector2f &picture) {
 struct PhShowWindow::Impl {
   // One picture in the window.
   struct Shown {
-    std::string what; // the id of the canvas, or of the camera
+    // The id of the canvas, or of the camera; of a flow, what it has on.
+    std::string what;
+    bool isProgram = false;
     uint64_t outputId = 0;
     std::string ownScene; // the name of the one made for it, if one was
   };
@@ -164,30 +168,45 @@ struct PhShowWindow::Impl {
   }
 
   void show();
+  void showProgram(PhSceneServer &scenes);
+  void openOn(const Canvas &canvas, Shown next);
 
-  // A canvas with what `camera` sees on it, if there is one, in a scene made
-  // for it: `own` is its name.
-  Canvas makeCanvas(PhSceneServer &scenes,
-                    const std::optional<PhCameraFeedSource> &camera,
-                    std::string &own) {
+  // A canvas in a scene made for it, `own` being its name: with what a flow has
+  // on, or what `camera` sees, if there is one. `picture` is what it is to be
+  // like, in its size and in how often it is another.
+  Canvas makeCanvas(PhSceneServer &scenes, const PhScenePicture &picture,
+                    bool isProgram, std::string &own) {
     PhVector2f size(1280.0f, 720.0f);
+    const auto camera = PhCameraFeed::findCamera(picture.cameraId);
     if (camera && camera->width > 0 && camera->height > 0)
       size = {static_cast<float>(camera->width),
               static_cast<float>(camera->height)};
 
     auto scene = std::make_shared<PhSceneComposite>();
     scene->setName(kSceneName);
+    if (const auto runtime =
+            picture.isEmpty() ? nullptr
+                              : scenes.findRuntimeForSceneId(picture.sceneId))
+      runtime->runTaskSync([&](PhScene &shown) {
+        scene->setFrameRate(shown.frameRate());
+        scene->setCustomFrameRate(shown.customFrameRate());
+        if (const auto *composite = dynamic_cast<PhSceneComposite *>(&shown)) {
+          scene->setColorMode(shown.colorMode());
+          for (const PhLayer *canvas : composite->canvases())
+            if (canvas->id() == picture.canvasId)
+              size = canvas->size();
+        }
+      });
     auto *canvas =
         scene->rootLayer()->addChild(std::make_unique<PhLayer>("Window"));
     canvas->setSize(size);
     canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
-    if (camera) {
-      // As many pictures as the scene makes.
-      if (const auto runtime = scenes.findRuntimeForSceneId(camera->sceneId))
-        runtime->runTaskSync([&](PhScene &shown) {
-          scene->setFrameRate(shown.frameRate());
-          scene->setCustomFrameRate(shown.customFrameRate());
-        });
+    if (isProgram) {
+      auto *layer = canvas->addChild(std::make_unique<PhLayer>("Program"));
+      layer->setSize(size);
+      layer->addComponent(std::make_shared<PhProgramLayerComponent>());
+      layer->addComponent(std::make_shared<PhRendererLayerComponent>());
+    } else if (camera) {
       auto *layer = canvas->addChild(std::make_unique<PhLayer>("Camera"));
       layer->setSize(size);
       auto source = std::make_shared<PhCameraSourceLayerComponent>();
@@ -231,6 +250,11 @@ void PhShowWindow::Impl::show() {
     return;
   }
 
+  if (!director.flows().empty()) {
+    showProgram(scenes);
+    return;
+  }
+
   Shown next;
   std::optional<Canvas> canvas = firstCanvas(scenes, infos);
   const auto camera = canvas ? std::nullopt : cameraToShow(scenes, infos);
@@ -245,23 +269,52 @@ void PhShowWindow::Impl::show() {
     PH_LOG_WARN("No scene has an output, a canvas or a camera: the window "
                 "is empty");
   if (!canvas)
-    canvas = makeCanvas(scenes, camera, next.ownScene);
+    canvas = makeCanvas(scenes,
+                        camera ? PhScenePicture{.sceneId = camera->sceneId,
+                                                .cameraId = camera->cameraId}
+                               : PhScenePicture{},
+                        false, next.ownScene);
+  openOn(*canvas, std::move(next));
+}
 
+// One canvas for all the states: the window does not change as they do, and
+// there is something for one to go over into the other on.
+void PhShowWindow::Impl::showProgram(PhSceneServer &scenes) {
+  const PhScenePicture on = PhSceneProgram::find({}).value_or(PhProgram{}).on;
+  const std::string &what = on.canvasId.empty() ? on.cameraId : on.canvasId;
+  const bool isThere = shown.outputId != 0 && shown.isProgram;
+  if (isThere && what == shown.what)
+    return;
+  if (on.isEmpty())
+    PH_LOG_WARN("The state that is on has no canvas and no camera: the window "
+                "is empty");
+  else
+    PH_LOG_INFO("No scene has an output: a window shows '{}'", on.label);
+  if (isThere) {
+    shown.what = what;
+    return;
+  }
+  Shown next{.what = what, .isProgram = true};
+  const Canvas canvas = makeCanvas(scenes, on, true, next.ownScene);
+  openOn(canvas, std::move(next));
+}
+
+void PhShowWindow::Impl::openOn(const Canvas &canvas, Shown next) {
   if (!device) {
     device = std::make_shared<PhWindowOutputResource>();
     device->setName(kSceneName);
-    if (canvas->size.x() > 0.0f && canvas->size.y() > 0.0f)
-      device->setWindowSize(windowSizeFor(canvas->size));
+    if (canvas.size.x() > 0.0f && canvas.size.y() > 0.0f)
+      device->setWindowSize(windowSizeFor(canvas.size));
   }
-  next.outputId = engine.getSubsystem<PhOutputServer>().addOutput(
-      canvas->sceneId, canvas->canvasId, device);
+  next.outputId = PhEngine::instance().getSubsystem<PhOutputServer>().addOutput(
+      canvas.sceneId, canvas.canvasId, device);
   if (next.outputId == 0) {
     PH_LOG_WARN("The window to show it in did not open");
     drop(next);
     return;
   }
   // After the new one: with none in between, the window stays.
-  drop(std::exchange(shown, next));
+  drop(std::exchange(shown, std::move(next)));
 }
 
 PhShowWindow::PhShowWindow(std::unique_ptr<Impl> impl)

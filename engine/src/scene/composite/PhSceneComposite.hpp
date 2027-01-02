@@ -118,9 +118,10 @@ public:
   void renderCanvases(PhGpuCommandBuffer &cb);
 
   // Whether any canvas copies its frame into a render texture
-  // (PhCanvasLayerComponent::targetTexture).
+  // (PhCanvasLayerComponent::targetTexture), or has somebody in another scene
+  // showing it (PhCanvasFeed).
   bool hasCanvasTargets() const;
-  // Keep those textures current with nothing else asking for the canvases: a
+  // Keep those pictures current with nothing else asking for the canvases: a
   // 3D material sampling one does not need this scene open in a viewport. With
   // `redraw`, the canvases with a target -- and the ones they show -- render
   // as renderCanvases() would; without it nothing is drawn, and a target that

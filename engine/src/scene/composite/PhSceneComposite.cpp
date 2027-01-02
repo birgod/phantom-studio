@@ -8,6 +8,7 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhPanelPainter.hpp"
 #include "scene/PhCameraFeed.hpp"
+#include "scene/PhCanvasFeed.hpp"
 #include "scene/PhComponentCatalog.hpp"
 #include "scene/PhPanelFeed.hpp"
 #include "scene/PhPointerBoard.hpp"
@@ -21,6 +22,7 @@
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
 #include "scene/composite/components/PhCanvasSourceLayerComponent.hpp"
 #include "scene/composite/components/PhControlLayerComponent.hpp"
+#include "scene/composite/components/PhProgramLayerComponent.hpp"
 
 #include <algorithm>
 #include <array>
@@ -385,11 +387,19 @@ std::vector<PhLayer *> orderCanvases(const PhSceneComposite &scene,
   return order;
 }
 
-std::vector<PhLayer *> targetCanvases(const PhSceneComposite &scene) {
+using CanvasFeeds = std::vector<std::shared_ptr<PhCanvasFeed>>;
+
+// Those that somebody has the picture of without asking for it here: of a
+// render texture, or of a feed.
+std::vector<PhLayer *> targetCanvases(const PhSceneComposite &scene,
+                                      const CanvasFeeds &feeds) {
   std::vector<PhLayer *> out;
   for (auto *node : scene.canvases())
     if (auto *canvas = node->getComponent<PhCanvasLayerComponent>();
-        canvas && canvas->targetTexture())
+        canvas && (canvas->targetTexture() ||
+                   std::ranges::any_of(feeds, [&](const auto &feed) {
+                     return feed->canvasId() == node->id();
+                   })))
       out.push_back(node);
   return out;
 }
@@ -458,10 +468,32 @@ PhLayerComponent *pointerTaker(const PhLayer &layer) {
   return nullptr;
 }
 
+// Adds the routes of a canvas of `size` as they are on the one it is shown on,
+// by a layer with its picture there.
+void leadOn(std::vector<PhPointerRoute> &routes, const PhPointerAffine &toLayer,
+            const PhPointerPicture &picture, const PhVector2f &size,
+            std::vector<PhPointerRoute> inner) {
+  if (size.x() <= 0.0f || size.y() <= 0.0f)
+    return;
+  // A pixel of the outer canvas to one of the shown.
+  PhPointerAffine scale;
+  scale.m[0] = size.x();
+  scale.m[4] = size.y();
+  const PhPointerAffine into =
+      scale.after(picture.layerToTexture()).after(toLayer);
+  for (PhPointerRoute &route : inner) {
+    route.toLayer = route.toLayer.after(into);
+    for (auto &clip : route.clips)
+      clip.toLayer = clip.toLayer.after(into);
+    route.clips.insert(route.clips.begin(), {toLayer, picture});
+    routes.push_back(std::move(route));
+  }
+}
+
 // The routes through a canvas, in its pixels, topmost first: its controls and
-// its camera layers, and through each Canvas Source layer the routes of the
-// canvas it shows. A canvas met again on the way (a loop, which shows nothing)
-// adds none.
+// its camera layers, and through each Canvas Source or Program layer the routes
+// of the canvas it shows. A canvas met again on the way (a loop, which shows
+// nothing) adds none.
 std::vector<PhPointerRoute>
 routesThrough(PhLayer &canvas,
               std::map<PhLayer *, std::vector<PhPointerRoute>> &done,
@@ -512,21 +544,26 @@ routesThrough(PhLayer &canvas,
     } else if (auto *shown =
                    layer->getEnabledComponent<PhCanvasSourceLayerComponent>()) {
       PhLayer *inner = shown->sourceCanvasLayer();
-      if (!inner || !inner->getComponent<PhCanvasLayerComponent>() ||
-          inner->size().x() <= 0.0f || inner->size().y() <= 0.0f)
+      if (!inner || !inner->getComponent<PhCanvasLayerComponent>())
         continue;
-      // This canvas's pixel to the shown canvas's pixel.
-      const PhPointerPicture picture = pictureOf(*shown);
-      PhPointerAffine scale;
-      scale.m[0] = inner->size().x();
-      scale.m[4] = inner->size().y();
-      const PhPointerAffine into =
-          scale.after(picture.layerToTexture()).after(toLayer);
-      for (PhPointerRoute route : routesThrough(*inner, done, open)) {
-        route.toLayer = route.toLayer.after(into);
-        for (auto &clip : route.clips)
-          clip.toLayer = clip.toLayer.after(into);
-        route.clips.insert(route.clips.begin(), {toLayer, picture});
+      leadOn(routes, toLayer, pictureOf(*shown), inner->size(),
+             routesThrough(*inner, done, open));
+    } else if (auto *program =
+                   layer->getEnabledComponent<PhProgramLayerComponent>()) {
+      // What is on takes the pointer from the moment it comes in.
+      const PhScenePicture on = program->shownPicture();
+      if (!on.canvasId.empty()) {
+        leadOn(routes, toLayer, pictureOf(*program), program->shownSize(),
+               PhPointerRoutes::of(on.sceneId, on.canvasId));
+      } else if (const auto camera = PhCameraFeed::findCamera(on.cameraId);
+                 camera && camera->pointable) {
+        PhPointerRoute route;
+        route.sceneId = camera->sceneId;
+        route.cameraId = camera->cameraId;
+        route.toLayer = toLayer;
+        route.picture = pictureOf(*program);
+        const PhVector2f size = program->shownSize();
+        route.aspect = size.y() > 0.0f ? size.x() / size.y() : 1.0f;
         routes.push_back(std::move(route));
       }
     }
@@ -770,12 +807,17 @@ void PhSceneComposite::renderCanvases(PhGpuCommandBuffer &cb) {
 }
 
 bool PhSceneComposite::hasCanvasTargets() const {
-  return !targetCanvases(*this).empty();
+  return !targetCanvases(*this, PhCanvasFeed::forScene(id())).empty();
 }
 
 void PhSceneComposite::renderCanvasTargets(PhGpuCommandBuffer &cb,
                                            bool redraw) {
-  const std::vector<PhLayer *> targets = targetCanvases(*this);
+  const CanvasFeeds feeds = PhCanvasFeed::forScene(id());
+  const std::vector<PhLayer *> targets = targetCanvases(*this, feeds);
+  // A new feed has no picture even of a scene that stands still.
+  redraw = redraw || std::ranges::any_of(feeds, [](const auto &feed) {
+             return !feed->hasFrame();
+           });
   if (!redraw) {
     for (auto *node : targets)
       node->getComponent<PhCanvasLayerComponent>()->writeTargetTexture(cb);
@@ -784,8 +826,11 @@ void PhSceneComposite::renderCanvasTargets(PhGpuCommandBuffer &cb,
   // Only these and what they show: a canvas nothing consumes this step is not
   // drawn for nothing.
   for (auto *node : orderCanvases(*this, targets))
-    if (auto *canvas = node->getComponent<PhCanvasLayerComponent>())
-      canvas->render(cb);
+    if (auto *canvas = node->getComponent<PhCanvasLayerComponent>();
+        canvas && canvas->render(cb))
+      for (const auto &feed : feeds)
+        if (feed->canvasId() == node->id())
+          feed->publish(canvas->sharedGpuTexture());
 }
 
 void PhSceneComposite::beginRenderEpoch() { ++_impl->renderEpoch; }

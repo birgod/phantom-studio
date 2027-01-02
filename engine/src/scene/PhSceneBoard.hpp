@@ -25,6 +25,9 @@ enum class PhSceneDependencyKind {
   // A timeline here plays the other scene (PhTimelineTrackKind::Scene). It
   // draws nothing with it by that.
   Timeline,
+  // A layer showing what a Scene Flow has on (PhProgramLayerComponent), which
+  // is a picture of the other scene for now.
+  Program,
 };
 
 // What the downstream scene does about it each step.
@@ -132,6 +135,10 @@ public:
   // nothing was published since the last call.
   static void refreshDependencies();
   static std::vector<PhSceneDependency> dependencies();
+  // Who shows a picture of whom for a Scene Flow, as its director has it: no
+  // reference says so. Replaces what was there; only the scenes, the kind and
+  // what carries it are looked at.
+  static void setProgramEdges(std::vector<PhSceneDependency> edges);
   // The ones `sceneId` draws with.
   static std::vector<PhSceneDependency> upstreamsOf(const std::string &sceneId);
 

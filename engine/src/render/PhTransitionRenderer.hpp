@@ -7,6 +7,7 @@
 #include "render/PhTransition.hpp"
 
 #include <memory>
+#include <optional>
 
 class PhGpuCommandBuffer;
 class PhGpuSampler;
@@ -28,13 +29,17 @@ struct PhTransitionLook {
   PhColor color{0.0f, 0.0f, 0.0f, 1.0f};
   // The picture of a Pattern; without one it is a Crossfade.
   PhGpuTexture *pattern = nullptr;
+
+  bool operator==(const PhTransitionLook &) const = default;
 };
 
 // Draws a transition between two premultiplied pictures as a quad, into the
 // render pass that is open. Knows nothing of where the pictures came from.
 class PH_API PhTransitionRenderer {
 public:
-  PhTransitionRenderer();
+  // `samples` of the passes it draws into: as many as those 2D layers are
+  // drawn into have, unless told.
+  explicit PhTransitionRenderer(std::optional<PhGpuSampleCount> samples = {});
   ~PhTransitionRenderer();
 
   PhTransitionRenderer(const PhTransitionRenderer &) = delete;

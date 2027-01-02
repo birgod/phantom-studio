@@ -1037,6 +1037,19 @@ set_target_properties(PhCanvasSourceRenderTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhCanvasSourceRenderTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhProgramRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProgramRenderTest.cpp)
+
+target_link_libraries(PhProgramRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhProgramRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhProgramRenderTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhCanvasTargetRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCanvasTargetRenderTest.cpp)
 
 target_link_libraries(PhCanvasTargetRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

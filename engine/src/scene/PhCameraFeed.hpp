@@ -28,6 +28,9 @@ struct PH_API PhCameraFeedSource {
   // a 2D camera's and a projector's is, a 3D camera's unless it is set to let
   // pointers through (PhCameraComponent3d::takesPointer).
   bool pointable = false;
+  // Whether its scene says that it is seen through this one
+  // (PhScene3d::runtimeCamera).
+  bool isMain = false;
 };
 
 // What of a camera's picture a feed holds.
