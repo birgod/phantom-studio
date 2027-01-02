@@ -43,6 +43,9 @@ struct PhShowScene {
   // How long it has run at that moment: what its steps came to.
   int64_t atNs = 0;
   double age = 0.0;
+  // A Scene Flow has it play, and has it do so on each machine by itself
+  // (PhShowFlows): nobody else starts or stops it.
+  bool isInFlow = false;
   std::vector<PhShowPlayhead> heads;
 
   double ageAt(int64_t leaderNs) const {

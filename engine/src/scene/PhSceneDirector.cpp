@@ -58,6 +58,9 @@ constexpr uint64_t kLeaveAfter = 2;
 constexpr int64_t kLookAwayNs = 100'000'000;
 // How far ahead a fade is told, in seconds: it is taken up with the next step.
 constexpr double kFadeLead = 0.03;
+// How long before a state takes over the other machines of a show hear of it: a
+// packet that is lost has gone out again by then.
+constexpr int64_t kTellAheadNs = 100'000'000;
 // Of how many of the states that may come next what they draw on is read ahead:
 // all of it stays in memory.
 constexpr size_t kReadAhead = 3;
@@ -134,6 +137,9 @@ struct Used {
 // The way to the next state.
 struct Change {
   std::string stateId;
+  std::string wayId;
+  uint64_t turn = 0;
+  int64_t takenNs = 0; // when it is to take over, once that is known
   PhSceneChange how;
   PhScenePicture picture;
   bool isAskedFor = false; // whoever shows the flow was told of the picture
@@ -157,6 +163,11 @@ struct Flow {
   std::string wantedBy; // the way, if it is known
   std::optional<Change> change;
   std::string current;
+  std::string by;    // the way to it
+  uint64_t turn = 0; // it was asked for with
+  // The last turn of the one it goes by that was taken up here. Once: a state
+  // that does not come here is not tried for ever.
+  uint64_t followed = 0;
   std::string former; // the state before, whose scenes may be on their way out
   // What is shown of it, and of the one before while that is going.
   PhScenePicture picture;
@@ -201,12 +212,15 @@ struct PhSceneDirector::Impl {
   std::map<std::string, Flow> flows;
   uint64_t updates = 0;
   bool isBusy = false;
+  bool isLeading = false;
 
   // Nothing is called while it is held.
   mutable std::mutex mutex;
   std::map<std::string, Board> boards;
   std::vector<std::function<void(Impl &)>> orders;
-  std::unordered_set<std::string> offAir; // scene ids
+  std::unordered_set<std::string> offAir;          // scene ids
+  std::unordered_set<std::string> played;          // likewise
+  std::map<std::string, PhSceneFlowLead> followed; // by flow
   std::map<std::string, PhSceneAssetInfo> assets;
   uint64_t lastSession = 0;
   uint64_t lastEvent = 0;
@@ -279,6 +293,12 @@ struct PhSceneDirector::Impl {
     info.problem = flow.problem;
     info.entered = flow.entered;
     it->second.enteredNs = flow.enteredNs;
+  }
+
+  std::optional<PhSceneFlowLead> leadOf(const std::string &flowId) const {
+    std::lock_guard lock(mutex);
+    const auto it = followed.find(flowId);
+    return it != followed.end() ? std::optional(it->second) : std::nullopt;
   }
 
   // As PhMeta::OptionsMethod has choices.
@@ -403,12 +423,15 @@ void PhSceneDirector::Impl::findOffAir() {
     return;
   std::set<std::string> theirs;
   std::set<std::string> on;
+  std::unordered_set<std::string> theirScenes;
   for (const auto &[_, flow] : flows) {
     theirs.insert(flow.plan.alwaysOn.begin(), flow.plan.alwaysOn.end());
     for (const PhSceneFlowState &state : flow.plan.states)
       theirs.insert(state.scenes.begin(), state.scenes.end());
-    for (const auto &[asset, used] : flow.used)
+    for (const auto &[asset, used] : flow.used) {
       theirs.insert(asset);
+      theirScenes.insert(used.sceneId);
+    }
     on.insert(flow.onAir.begin(), flow.onAir.end());
   }
   std::unordered_set<std::string> off;
@@ -420,6 +443,7 @@ void PhSceneDirector::Impl::findOffAir() {
           off.insert(std::move(sceneId));
   {
     std::lock_guard lock(mutex);
+    played = std::move(theirScenes);
     if (offAir == off)
       return;
     offAir = std::move(off);
@@ -601,6 +625,13 @@ void PhSceneDirector::Impl::step(Flow &flow) {
     flow.before = {};
     show(flow);
   }
+  // One that goes by another asks for what that one has next.
+  if (const auto lead = leadOf(flow.id);
+      lead && lead->turn != flow.followed && !lead->stateId.empty()) {
+    flow.followed = lead->turn;
+    flow.wanted = lead->stateId;
+    flow.wantedBy = lead->wayId;
+  }
   // ⚠️ One change after the other: the scenes that are going may be the ones
   // that are wanted back, and they are still seen.
   if (!flow.wanted.empty() && !flow.isChanging)
@@ -617,8 +648,13 @@ void PhSceneDirector::Impl::consider(Flow &flow) {
   const std::string stateId = std::exchange(flow.wanted, {});
   const std::string wayId = std::exchange(flow.wantedBy, {});
   const PhSceneFlowState *state = flow.state(stateId);
-  if (!state || (flow.change && flow.change->stateId == stateId))
+  if (flow.change && flow.change->stateId == stateId)
     return;
+  if (!state) {
+    if (leadOf(flow.id))
+      flow.problem = "the machine it goes by is in a state it does not have";
+    return;
+  }
   if (flow.change)
     abandon(flow);
   flow.problem.clear();
@@ -627,6 +663,9 @@ void PhSceneDirector::Impl::consider(Flow &flow) {
 
   Change change;
   change.stateId = stateId;
+  change.wayId = wayId;
+  // Unlike any other, also once the one that leads has been started anew.
+  change.turn = static_cast<uint64_t>(PhHostClock::now());
   change.how = howTo(flow, stateId, wayId);
   for (const std::string &id : state->scenes)
     if (std::ranges::find(change.scenes, id) == change.scenes.end())
@@ -729,6 +768,10 @@ void PhSceneDirector::Impl::advance(Flow &flow) {
                      PhSceneWiring::isInHand(used->second.sceneId);
             }))
       return;
+    // Nor do they begin here before they do where it is led from.
+    if (const auto lead = leadOf(flow.id);
+        lead && lead->stateId == change.stateId && !lead->isStarted)
+      return;
     startScenes(flow);
     change.phase = PhSceneFlowPhase::Starting;
     change.deadline = now + kStartWait;
@@ -742,6 +785,16 @@ void PhSceneDirector::Impl::advance(Flow &flow) {
           fail(flow, "a scene of it does not play");
         return;
       }
+    if (const auto lead = leadOf(flow.id);
+        lead && lead->stateId == change.stateId) {
+      change.takenNs = lead->takenNs;
+      if (change.takenNs == 0)
+        return;
+    } else if (isLeading && change.takenNs == 0) {
+      change.takenNs = PhShowClock::now() + kTellAheadNs;
+    }
+    if (PhShowClock::now() < change.takenNs)
+      return;
     takeOver(flow);
     return;
   }
@@ -824,6 +877,8 @@ void PhSceneDirector::Impl::takeOver(Flow &flow) {
   const Change change = std::move(*flow.change);
   flow.change.reset();
   const std::string before = std::exchange(flow.current, change.stateId);
+  flow.by = change.wayId;
+  flow.turn = change.turn;
   const PhSceneFlowState *left = flow.state(before);
   flow.former = before;
   flow.onAir = {change.scenes.begin(), change.scenes.end()};
@@ -833,7 +888,10 @@ void PhSceneDirector::Impl::takeOver(Flow &flow) {
   flow.how = change.how;
   if (change.picture.isSame(flow.picture))
     flow.how.look.kind = PhTransition::Cut;
-  flow.beginNs = PhShowClock::now();
+  const int64_t now = PhShowClock::now();
+  flow.beginNs = change.takenNs != 0 ? std::min(change.takenNs, now) : now;
+  // How long it should have been on already.
+  const double late = static_cast<double>(now - flow.beginNs) * 1e-9;
   const double sound = change.how.soundSeconds();
   const double seconds =
       std::max(isShown ? flow.how.pictureSeconds() : 0.0, sound);
@@ -844,7 +902,8 @@ void PhSceneDirector::Impl::takeOver(Flow &flow) {
       isShown && flow.how.pictureSeconds() > 0.0 ? seen : PhScenePicture{};
   show(flow);
 
-  const double mix = mixNow() + PhShowClock::lead(kFadeLead);
+  const double soonest = mixNow() + PhShowClock::lead(kFadeLead);
+  const double mix = soonest - late;
   for (const std::string &sceneId : change.started)
     if (sound > 0.0)
       fade(sceneId, PhAudioStem::Fade{.begin = mix, .fadeIn = sound});
@@ -855,10 +914,11 @@ void PhSceneDirector::Impl::takeOver(Flow &flow) {
       used.leaveAt = updates + kLeaveAfter;
       used.leaveNs = flow.overNs + (isShown ? kLookAwayNs : 0);
       const double out = std::max(sound, PhAudioStem::kCut);
+      const double end = std::max(mix + out, soonest + PhAudioStem::kCut);
       if (!isOnElsewhere(flow, id))
-        fade(used.sceneId, PhAudioStem::Fade{.end = mix + out, .fadeOut = out});
+        fade(used.sceneId, PhAudioStem::Fade{.end = end, .fadeOut = out});
     }
-  flow.enteredNs = PhHostClock::now();
+  flow.enteredNs = flow.beginNs;
   ++flow.entered;
   flow.isOver = false;
   flow.isStuck = false;
@@ -1054,6 +1114,8 @@ void PhSceneDirector::clear() {
     _impl->orders.clear();
     _impl->boards.clear();
     _impl->offAir.clear();
+    _impl->played.clear();
+    _impl->followed.clear();
     _impl->assets.clear();
   }
   _impl->assetsStale = true;
@@ -1142,7 +1204,8 @@ void PhSceneDirector::enter(const std::string &flowId,
   if (stateId.empty())
     return;
   _impl->order([flowId, stateId, wayId](Impl &impl) {
-    if (const auto it = impl.flows.find(flowId); it != impl.flows.end()) {
+    if (const auto it = impl.flows.find(flowId);
+        it != impl.flows.end() && !impl.leadOf(flowId)) {
       it->second.wanted = stateId;
       it->second.wantedBy = wayId;
     }
@@ -1156,7 +1219,7 @@ std::vector<PhSceneFlowInfo> PhSceneDirector::flows() const {
     infos.push_back(board.info);
     if (board.enteredNs != 0)
       infos.back().seconds =
-          static_cast<double>(PhHostClock::now() - board.enteredNs) * 1e-9;
+          static_cast<double>(PhShowClock::now() - board.enteredNs) * 1e-9;
   }
   return infos;
 }
@@ -1197,7 +1260,8 @@ bool PhSceneDirector::goTo(const std::string &state,
         }
     }
   }
-  if (stateId.empty())
+  // One that goes by another machine is led there.
+  if (stateId.empty() || isFollowing(inFlow))
     return false;
   enter(inFlow, stateId);
   return true;
@@ -1206,6 +1270,41 @@ bool PhSceneDirector::goTo(const std::string &state,
 bool PhSceneDirector::isOffAir(const std::string &sceneId) const {
   std::lock_guard lock(_impl->mutex);
   return _impl->offAir.contains(sceneId);
+}
+
+bool PhSceneDirector::isPlayedByFlow(const std::string &sceneId) const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->played.contains(sceneId);
+}
+
+void PhSceneDirector::setLeading(bool leads) { _impl->isLeading = leads; }
+
+std::map<std::string, PhSceneFlowLead> PhSceneDirector::leads() const {
+  std::map<std::string, PhSceneFlowLead> leads;
+  for (const auto &[id, flow] : _impl->flows)
+    if (flow.change)
+      leads[id] = {.stateId = flow.change->stateId,
+                   .wayId = flow.change->wayId,
+                   .turn = flow.change->turn,
+                   .isStarted =
+                       flow.change->phase == PhSceneFlowPhase::Starting,
+                   .takenNs = flow.change->takenNs};
+    else if (!flow.current.empty())
+      leads[id] = {.stateId = flow.current,
+                   .wayId = flow.by,
+                   .turn = flow.turn,
+                   .isStarted = true,
+                   .takenNs = flow.beginNs};
+  return leads;
+}
+
+void PhSceneDirector::follow(std::map<std::string, PhSceneFlowLead> leads) {
+  std::lock_guard lock(_impl->mutex);
+  _impl->followed = std::move(leads);
+}
+
+bool PhSceneDirector::isFollowing(const std::string &flowId) const {
+  return _impl->leadOf(flowId).has_value();
 }
 
 PhSignal<PhSceneAirEvent> &PhSceneDirector::airChanged() {

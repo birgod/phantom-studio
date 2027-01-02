@@ -1189,6 +1189,15 @@ set_target_properties(PhSvgComponent3dTest PROPERTIES
 )
 ph_gtest_discover_tests(PhSvgComponent3dTest)
 
+add_executable(PhShowFlowTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShowFlowTest.cpp)
+target_link_libraries(PhShowFlowTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhShowFlowTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhShowFlowTest)
+
 add_executable(PhShowPlayingTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShowPlayingTest.cpp)
 target_link_libraries(PhShowPlayingTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhShowPlayingTest PROPERTIES

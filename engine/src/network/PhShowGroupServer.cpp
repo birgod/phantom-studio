@@ -5,6 +5,7 @@
 #include "core/PhLog.hpp"
 #include "core/PhShowClock.hpp"
 #include "core/PhVersion.hpp"
+#include "network/PhShowFlows.hpp"
 #include "network/PhShowGroupSettings.hpp"
 #include "network/PhShowMusic.hpp"
 #include "network/PhShowVariables.hpp"
@@ -116,6 +117,8 @@ struct PhShowGroupServer::Impl {
   std::map<uint64_t, Clock::time_point> asked; // to be opened
   PhShowVariables variables;
   PhShowMusic music;
+  PhShowFlows flows;
+  PhShowFlows::Paths flowPaths;
 
   void findPlaces(const std::vector<PhSceneInfo> &scenes);
   void playAlong(const PhShowGroup &joined,
@@ -133,6 +136,8 @@ struct PhShowGroupServer::Impl {
     asked.clear();
     variables.leave();
     music.leave();
+    if (before)
+      flows.leave();
   }
 };
 
@@ -148,21 +153,19 @@ void PhShowGroupServer::finalize() { _impl->leave(); }
 
 void PhShowGroupServer::Impl::findPlaces(
     const std::vector<PhSceneInfo> &scenes) {
-  std::set<std::string> flows;
-  if (const auto *director =
-          PhEngine::instance().findSubsystem<PhSceneDirector>())
-    for (const PhSceneFlowInfo &flow : director->flows())
-      flows.insert(flow.flowId);
+  const auto &director = PhEngine::instance().getSubsystem<PhSceneDirector>();
   std::map<std::string, Place> now;
   for (const PhSceneInfo &scene : scenes) {
     const std::string path = PhFilePath::shorten(scene.name);
-    // One from outside the project is another on each machine. A Scene Flow
-    // starts and stops scenes by itself: played along with, its scenes would be
-    // told what to do by two.
-    if (scene.plays && !flows.contains(scene.id) &&
-        PhFilePath::hasVirtualPrefix(path))
-      now[scene.id] = {phShowKey(path), path};
+    // One from outside the project is another on each machine.
+    if (scene.plays && PhFilePath::hasVirtualPrefix(path))
+      now[scene.id] = {phShowKey(path), path,
+                       director.isPlayedByFlow(scene.id)};
   }
+  flowPaths.clear();
+  for (const PhSceneFlowInfo &flow : director.flows())
+    if (const auto place = now.find(flow.flowId); place != now.end())
+      flowPaths[flow.flowId] = place->second.path;
   std::lock_guard lock(mutex);
   places.swap(now);
 }
@@ -175,6 +178,9 @@ void PhShowGroupServer::Impl::playAlong(
   using Here = PhScene::SceneState;
   const auto theirs = joined.scenes();
   for (const PhShowScene &scene : theirs) {
+    // Started and stopped by its flow, which goes as the leader's does.
+    if (scene.isInFlow)
+      continue;
     const auto here = std::ranges::find_if(scenes, [&](const PhSceneInfo &one) {
       const auto place = places.find(one.id);
       return place != places.end() && place->second.key == scene.key;
@@ -195,6 +201,9 @@ void PhShowGroupServer::Impl::playAlong(
                     scene.path);
       continue;
     }
+    if (const auto place = places.find(here->id);
+        place != places.end() && place->second.isInFlow)
+      continue;
     if (!plays) {
       if (here->state != Here::Stopped)
         server.stopScene(here->id);
@@ -238,8 +247,12 @@ void PhShowGroupServer::update() {
             PhEngine::instance().findSubsystem<PhSceneServer>()) {
       const auto scenes = server->sceneInfos();
       _impl->findPlaces(scenes);
-      if (!joined->leads())
+      if (joined->leads()) {
+        _impl->flows.lead(*joined, _impl->flowPaths);
+      } else {
         _impl->playAlong(*joined, scenes);
+        _impl->flows.follow(*joined, _impl->flowPaths);
+      }
     }
   }
 

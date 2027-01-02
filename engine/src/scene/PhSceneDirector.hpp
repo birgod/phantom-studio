@@ -8,6 +8,7 @@
 #include "scene/PhSceneProgram.hpp"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -111,6 +112,21 @@ struct PH_API PhSceneFlowInfo {
   uint64_t entered = 0; // how many states it has entered
 };
 
+// Where a flow goes, for those who go with it on other machines (PhShowFlows):
+// the state it has on, or the one it makes ready.
+struct PH_API PhSceneFlowLead {
+  std::string stateId;
+  std::string wayId; // that led to it; empty when none was named
+  // Another each time a state is asked for.
+  uint64_t turn = 0;
+  // Its scenes play, or are to.
+  bool isStarted = false;
+  // When it takes over, or did (PhShowClock::now); 0 while that is not known.
+  int64_t takenNs = 0;
+
+  bool operator==(const PhSceneFlowLead &) const = default;
+};
+
 // Another scene waits for its turn now, or one no longer does.
 struct PH_API PhSceneAirEvent {
   uint64_t revision = 0;
@@ -164,6 +180,12 @@ struct PH_API PhScenePins {
  * **On air.** A scene a flow has in any of its states reaches an output only
  * while that state is on (isOffAir). All other scenes do as ever.
  *
+ * **On several machines.** The one that leads a show says where each of its
+ * flows goes, and a little ahead when a state takes over (setLeading); on the
+ * others nothing else is heard of who asks for a state (follow). Each makes it
+ * ready by itself, and they go over at one moment. One that is not ready by
+ * then comes as soon as it is, as far into the change as the others are.
+ *
  * Several flows may play side by side, each with scenes of its own; one that
  * two of them have is on air while it is for either.
  *
@@ -207,6 +229,8 @@ public:
   bool goTo(const std::string &state, const std::string &flowId);
   // Whether the scene waits for its turn in a flow.
   bool isOffAir(const std::string &sceneId) const;
+  // Whether a flow has it open now: it plays and stops as that one says.
+  bool isPlayedByFlow(const std::string &sceneId) const;
   // Told as what is on air changes, on the engine's thread, once the scenes
   // that are on play.
   PhSignal<PhSceneAirEvent> &airChanged();
@@ -224,6 +248,17 @@ public:
   // Of an open scene as it is; of another as its file has it, once that is
   // read: ask again.
   PhScenePins pinsOf(const std::string &assetId) const;
+
+  // ── For a show of several machines, engine thread ─────────────────────────
+  // Whether others go by this one.
+  void setLeading(bool leads);
+  // Where the flows that play go, by their scenes.
+  std::map<std::string, PhSceneFlowLead> leads() const;
+  // Where they go elsewhere: a flow in here goes there and nowhere else, all
+  // others go by themselves.
+  void follow(std::map<std::string, PhSceneFlowLead> leads);
+  // Any thread.
+  bool isFollowing(const std::string &flowId) const;
 
   // Engine thread.
   void update();

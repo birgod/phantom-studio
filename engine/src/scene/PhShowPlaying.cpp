@@ -261,6 +261,7 @@ void PhShowPlaying::lead(PhScene &scene) {
   now.run = plays ? _impl->run : 0;
   now.atNs = PhHostClock::now();
   now.age = _impl->age;
+  now.isInFlow = _impl->place.isInFlow;
   now.heads.reserve(players.size());
   for (const Player &player : players) {
     PhShowPlayhead head;

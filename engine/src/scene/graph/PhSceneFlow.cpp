@@ -668,7 +668,10 @@ void PhSceneFlow::onSceneUpdate(double deltaTime) {
 
   // The ways on. One that is taken by itself is so once in a stay, and not
   // while another state is being made ready already.
-  const bool isSettled = !info.stateId.empty() && info.nextId.empty();
+  // Nor while it goes by another machine's, which takes them: they are still to
+  // be taken here once that one is gone.
+  const bool isSettled =
+      !info.stateId.empty() && info.nextId.empty() && !all.isFollowing(id());
   std::vector<std::string> go;
   std::map<std::string, std::string> by; // state, and the way to it
   each(std::type_identity<PhSceneTransitionNode>{},

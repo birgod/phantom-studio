@@ -1,5 +1,6 @@
 #include "network/PhShowGroup.hpp"
 
+#include "PhEngine.hpp"
 #include "core/PhClockFollower.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
@@ -118,6 +119,7 @@ PhShowCondition conditionFrom(Reader &reader) {
   return condition;
 }
 
+constexpr uint8_t kInFlow = 0x80; // beside the state of a scene
 constexpr uint8_t kLoops = 0x10;
 constexpr uint8_t kConducted = 0x20;
 constexpr size_t kHeadSize = 8 + 1 + 4 + 8 + 8;
@@ -166,6 +168,7 @@ bool goesOn(const PhShowPlayhead &before, const PhShowPlayhead &now) {
 }
 bool goesOn(const PhShowScene &before, const PhShowScene &now) {
   return before.state == now.state && before.run == now.run &&
+         before.isInFlow == now.isInFlow &&
          std::ranges::equal(
              before.heads, now.heads,
              [](const PhShowPlayhead &a, const PhShowPlayhead &b) {
@@ -553,7 +556,10 @@ void PhShowGroup::Impl::tellWhatPlays() {
       do {
         PhShowWriter packet = begun(Kind::Play);
         packet.number(id).number(number).text(scene.path);
-        packet.number(static_cast<uint8_t>(scene.state)).number(scene.run);
+        packet
+            .number(static_cast<uint8_t>(static_cast<uint8_t>(scene.state) |
+                                         (scene.isInFlow ? kInFlow : 0)))
+            .number(scene.run);
         packet.number(scene.atNs).number(scene.age);
         packet.number(static_cast<uint8_t>(part++));
         const size_t room =
@@ -646,6 +652,8 @@ void PhShowGroup::Impl::hearValues(Reader &reader, int64_t gotNs) {
   one.bytes = std::make_shared<const std::string>(std::move(whole));
   one.revision = revision;
   ++sharedChanges;
+  // It may say when something is to be, and that is soon.
+  PhEngine::instance().wake();
 }
 
 void PhShowGroup::Impl::hearWhatPlays(Reader &reader, int64_t gotNs) {
@@ -654,7 +662,9 @@ void PhShowGroup::Impl::hearWhatPlays(Reader &reader, int64_t gotNs) {
   PhShowScene scene;
   scene.path = reader.text();
   scene.key = phShowKey(scene.path);
-  const auto state = reader.number<uint8_t>();
+  const auto how = reader.number<uint8_t>();
+  scene.isInFlow = (how & kInFlow) != 0;
+  const auto state = static_cast<uint8_t>(how & ~kInFlow);
   scene.run = reader.number<uint64_t>();
   scene.atNs = reader.number<int64_t>();
   scene.age = reader.number<double>();

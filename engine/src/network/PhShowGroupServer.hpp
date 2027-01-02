@@ -13,7 +13,8 @@
 // the scenes' contents count from the leader's moment (PhShowClock), and its
 // scenes play as the leader's do: they are opened, started and stopped here,
 // and what plays in them goes with it by itself (PhShowPlaying). Its Variables
-// have the values of the leader's (PhShowVariables).
+// have the values of the leader's (PhShowVariables), and its Scene Flows are in
+// the same state (PhShowFlows).
 class PH_API PhShowGroupServer : public PhSubsystem {
 public:
   PhShowGroupServer();
@@ -39,6 +40,7 @@ public:
   struct Place {
     uint64_t key = 0;
     std::string path;
+    bool isInFlow = false; // as PhShowScene has it
   };
   Place placeOf(const std::string &sceneId) const;
 
