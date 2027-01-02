@@ -689,8 +689,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
         QMetaObject::invokeMethod(
             self,
             [self, path = QString::fromStdString(event.assetPath)] {
-              if (self)
-                self->openSceneAsset(path);
+          if (self)
+            self->openSceneAsset(path);
             },
             Qt::QueuedConnection);
       });
