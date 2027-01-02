@@ -686,13 +686,12 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
         if (!self || !event.isDocument ||
             (QThread::currentThread() == self->thread() && self->_openingScene))
           return;
-        QMetaObject::invokeMethod(
-            self,
-            [self, path = QString::fromStdString(event.assetPath)] {
+        const QString path = QString::fromStdString(event.assetPath);
+        const auto open = [self, path] {
           if (self)
             self->openSceneAsset(path);
-            },
-            Qt::QueuedConnection);
+        };
+        QMetaObject::invokeMethod(self, open, Qt::QueuedConnection);
       });
   // Heard on the main thread already (PhNetworkServer posts it).
   _openUrlCallback =
