@@ -211,16 +211,16 @@ PhSceneDirector *director() {
 }
 
 // What is wrong with the scenes a node names; an empty message for nothing.
-PhDiagnostic checkScenes(const std::vector<std::string> &scenes) {
+// `own`: the asset the flow is.
+PhDiagnostic checkScenes(const std::vector<std::string> &scenes,
+                         const std::string &own) {
   const PhSceneDirector *all = director();
   for (const std::string &id : scenes) {
     const auto asset = all ? all->findSceneAsset(id) : std::nullopt;
     if (all && !asset)
       return PhDiagnostic::error("A scene of it is not in the project.");
-    if (asset && asset->isFlow)
-      return PhDiagnostic::error("'" + asset->label +
-                                 "' is a Scene Flow: it cannot be a scene of "
-                                 "another.");
+    if (asset && id == own)
+      return PhDiagnostic::error("It cannot have the flow it is in.");
   }
   return PhDiagnostic::ok("");
 }
@@ -239,7 +239,8 @@ struct Inside {
   std::vector<PhSceneWire> wires;
   std::string picture;
 };
-Inside readInside(const PhSceneSetNode &set, const Blame &blame) {
+Inside readInside(const PhSceneSetNode &set, const std::string &own,
+                  const Blame &blame) {
   Inside inside;
   const PhSceneDirector *all = director();
   for (PhGraphNode *node : set.container().nodes()) {
@@ -248,9 +249,16 @@ Inside readInside(const PhSceneSetNode &set, const Blame &blame) {
         blame(*scene, PhDiagnostic::warning("Choose a scene."));
         continue;
       }
-      blame(*scene, checkScenes({scene->sceneAsset()}));
+      blame(*scene, checkScenes({scene->sceneAsset()}, own));
       if (!all)
         continue;
+      if (const auto asset = all->findSceneAsset(scene->sceneAsset());
+          asset && asset->isFlow) {
+        blame(*scene, PhDiagnostic::warning(
+                          "A Scene Flow has no pictures to wire. Name it in "
+                          "`scenes`: what it shows is the state's picture."));
+        continue;
+      }
       if (const PhScenePins now = all->pinsOf(scene->sceneAsset()); now.isKnown)
         scene->follow(now.pins);
       if (!scene->absentPins().empty()) {
@@ -378,6 +386,13 @@ PhSceneFlowPlan PhSceneFlow::read() {
     impl.wrong[node.id()] = std::move(what);
   };
 
+  const auto asset =
+      director() ? director()->findSceneAssetOfScene(id()) : std::nullopt;
+  const std::string own = asset ? asset->id : std::string();
+  for (PhGraphNode *node : wires.nodes())
+    if (auto *set = dynamic_cast<PhSceneSetNode *>(node))
+      set->setOwnFlow(own);
+
   // States any of the ways from everywhere leads to.
   std::vector<PhSceneStateNode *> fromAny;
   for (PhGraphNode *node : wires.nodes())
@@ -429,7 +444,7 @@ PhSceneFlowPlan PhSceneFlow::read() {
       planned.name = state->name();
       planned.scenes = state->allScenes();
       planned.onLeave = state->onLeave();
-      Inside inside = readInside(*state, blame);
+      Inside inside = readInside(*state, own, blame);
       planned.picture =
           inside.picture.empty() ? state->picture() : inside.picture;
       planned.wires = std::move(inside.wires);
@@ -443,15 +458,15 @@ PhSceneFlowPlan PhSceneFlow::read() {
       if (!wires.targets(state->findOutput("failed")).empty())
         impl.handlesFailure.insert(state->id());
 
-      blame(*state, checkScenes(state->scenes()));
+      blame(*state, checkScenes(state->scenes(), own));
       if (!isReached.contains(state))
         blame(*state, PhDiagnostic::warning("Nothing leads to it."));
     } else if (const auto *always = dynamic_cast<PhAlwaysOnNode *>(node)) {
-      blame(*always, checkScenes(always->scenes()));
+      blame(*always, checkScenes(always->scenes(), own));
       for (const std::string &id : always->allScenes())
         if (std::ranges::find(plan.alwaysOn, id) == plan.alwaysOn.end())
           plan.alwaysOn.push_back(id);
-      std::ranges::move(readInside(*always, blame).wires,
+      std::ranges::move(readInside(*always, own, blame).wires,
                         std::back_inserter(plan.wires));
     }
   }

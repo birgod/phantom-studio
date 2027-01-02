@@ -104,6 +104,7 @@ struct PH_API PhSceneFlowEvent {
 struct PH_API PhSceneFlowInfo {
   std::string flowId; // the id of its scene
   std::string name;
+  std::string within;  // the flow it is a scene of; empty for none
   std::string stateId; // of the state that is on; empty before the first
   std::string state;   // its name
   std::string nextId;  // of the one being made ready; empty for none
@@ -196,6 +197,11 @@ struct PH_API PhScenePins {
  * ready by itself, and they go over at one moment. One that is not ready by
  * then comes as soon as it is, as far into the change as the others are.
  *
+ * **A flow in a flow.** A Scene Flow can be a scene of a state: it begins with
+ * the state, which has come once the flow has a state of its own on, and ends
+ * with it. What it shows is the picture of the state, and its scenes are on air
+ * while both are on. Not one it is itself a scene of.
+ *
  * Several flows may play side by side, each with scenes of its own; one that
  * two of them have is on air while it is for either.
  *
@@ -234,8 +240,9 @@ public:
 
   // ── For everyone, from any thread ─────────────────────────────────────────
   std::vector<PhSceneFlowInfo> flows() const;
-  // By the state's name or id, in the flow with this id, or in the only one
-  // that plays. False when there is none of that name.
+  // By the state's name or id, in the flow with this id. Without one, in the
+  // only one that plays beside those within it, or else in one of these. False
+  // when there is none of that name.
   bool goTo(const std::string &state, const std::string &flowId);
   // Makes it ready, and has it wait. Named as with goTo.
   bool prepare(const std::string &state, const std::string &flowId);
@@ -256,10 +263,12 @@ public:
   // Likewise, by the id of the scene that is open of it.
   std::optional<PhSceneAssetInfo>
   findSceneAssetOfScene(const std::string &sceneId) const;
-  // Those a state can have, as PhMeta::OptionsMethod has choices.
+  // Those a state can have beside the flows, as PhMeta::OptionsMethod has
+  // choices.
   std::string sceneOptions() const;
   // The Scene Flows, and the pictures of those of these scenes that are open.
-  std::string flowOptions() const;
+  // `but`: one that is left out.
+  std::string flowOptions(const std::string &but = {}) const;
   std::string pictureOptions(const std::vector<std::string> &scenes) const;
   // Of an open scene as it is; of another as its file has it, once that is
   // read: ask again.
@@ -284,6 +293,13 @@ public:
   // same moment brings it nearer: a show driven frame by frame (PhShowClock)
   // has it on in the very frame it is asked for.
   bool isPreparing() const;
+  // Whether the next step of its scenes is all a state waits for.
+  bool isStarting() const;
+  // As many as each has entered (PhSceneFlowInfo::entered), by the flow.
+  using Entered = std::map<std::string, uint64_t>;
+  Entered entered() const;
+  // Of flows that have entered none since.
+  bool isPreparing(const Entered &since) const;
   // Forgets every flow without touching a scene: the project is closing, and
   // they go with it.
   void clear();

@@ -62,6 +62,8 @@ public:
   const std::vector<std::string> &scenes() const { return _scenes; }
   void setScenes(const std::vector<std::string> &scenes);
   std::string sceneOptions() const;
+  // The asset of the flow it is in, which cannot be one of them.
+  void setOwnFlow(const std::string &asset) { _ownFlow = asset; }
   // Those, and then the ones only a Scene node in it names.
   std::vector<std::string> allScenes() const;
 
@@ -76,6 +78,7 @@ protected:
   bool playsDriven() const override { return false; }
 
 private:
+  std::string _ownFlow;
   std::vector<std::string> _scenes;
 };
 

@@ -246,6 +246,32 @@ TEST_F(PhMovieFlowTest, TheCanvasThatShowsItIsTheMovies) {
   EXPECT_LT(at(4).red, 0.02);
 }
 
+// Each of whose states is a flow, which has one of its own on at once.
+TEST_F(PhMovieFlowTest, AFlowWithinAFlowLosesNoFrame) {
+  for (const auto &[name, scene] :
+       {std::pair{"First", "Red"}, std::pair{"Second", "Blue"}})
+    make(name, "SceneFlow", [&](PhScene &made) {
+      for (PhGraphNode *node :
+           dynamic_cast<PhSceneFlow &>(made).graph().nodes())
+        if (auto *state = dynamic_cast<PhSceneStateNode *>(node))
+          state->setScenes({assetId(scene)});
+    });
+  makeFlow(0.0, [&](PhSceneFlow &flow) {
+    for (PhGraphNode *node : flow.graph().nodes())
+      if (auto *state = dynamic_cast<PhSceneStateNode *>(node))
+        state->setScenes(
+            {assetId(state->name() == "One" ? "First" : "Second")});
+  });
+  const PhDiagnostic result = phRenderMovie(settings);
+  EXPECT_EQ(result.severity, PhSeverity::Ok) << result.message;
+  ASSERT_EQ(codec->frames.size(), 15u);
+  EXPECT_EQ(codec->format.width, kSize);
+  EXPECT_GT(at(0).red, 0.98);
+  EXPECT_GT(at(3).red, 0.98);
+  EXPECT_GT(at(4).blue, 0.98) << "cut in that frame";
+  EXPECT_LT(at(4).red, 0.02);
+}
+
 TEST_F(PhMovieFlowTest, StatesThatLeadToEachOtherAtOnceTakeAFrameEach) {
   makeFlow(0.0, [&](PhSceneFlow &flow) {
     std::vector<PhSceneStateNode *> states;

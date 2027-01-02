@@ -13,9 +13,13 @@
 
 namespace {
 
-std::string projectScenes() {
+std::string projectScenes(const std::string &butFlow) {
   const auto *director = PhEngine::instance().findSubsystem<PhSceneDirector>();
-  return director ? director->sceneOptions() : std::string();
+  if (!director)
+    return {};
+  const std::string scenes = director->sceneOptions();
+  const std::string flows = director->flowOptions(butFlow);
+  return scenes + (scenes.empty() || flows.empty() ? "" : "\n") + flows;
 }
 
 void put(PhGraphNode &node, const char *name, PhVariant value) {
@@ -74,7 +78,9 @@ void PhSceneSetNode::setScenes(const std::vector<std::string> &scenes) {
   notifyPropertyChanged("scenes");
 }
 
-std::string PhSceneSetNode::sceneOptions() const { return projectScenes(); }
+std::string PhSceneSetNode::sceneOptions() const {
+  return projectScenes(_ownFlow);
+}
 
 std::vector<std::string> PhSceneSetNode::allScenes() const {
   std::vector<std::string> all;
@@ -318,7 +324,8 @@ PH_REGISTRATION {
             "The scenes, by the ids of their assets. Of a Scene State, the "
             "first is the one it is over with, and one the next state has as "
             "well just goes on. A scene that a Scene node in it names plays "
-            "as well.")
+            "as well. Another Scene Flow can be one of them: it begins and "
+            "ends with the state.")
       .method("sceneOptions", &PhSceneSetNode::sceneOptions)
       .meta(PhMeta::ReadOnly);
 

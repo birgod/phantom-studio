@@ -571,26 +571,20 @@ void stepOnce(PhEngine &engine, PhResourceServer &resources) {
   }
 }
 
-// How many states the flows have gone through.
-uint64_t statesEntered(const PhSceneDirector &director) {
-  uint64_t count = 0;
-  for (const PhSceneFlowInfo &flow : director.flows())
-    count += flow.entered;
-  return count;
-}
-
 // That, and while a Scene Flow makes a state ready, again and again at this
-// moment until it is on. One in a frame: two that lead to each other at once
-// would never come to an end.
+// moment until it is on. One of each flow in a frame: two that lead to each
+// other at once would never come to an end.
 void step(PhEngine &engine, PhResourceServer &resources) {
   const auto &director = engine.getSubsystem<PhSceneDirector>();
-  const uint64_t before = statesEntered(director);
+  const PhSceneDirector::Entered before = director.entered();
   stepOnce(engine, resources);
-  const auto isSettled = [&] {
-    return !director.isPreparing() || statesEntered(director) != before;
-  };
+  const auto isSettled = [&] { return !director.isPreparing(before); };
   if (!isSettled())
     PhShowClock::waitUntil("the next state of a Scene Flow", [&] {
+      // ⚠️ A graph does nothing in a step of no time, and a state may be a flow
+      // that has to begin.
+      if (director.isStarting())
+        PhShowClock::drive(PhShowClock::now() + 1);
       stepOnce(engine, resources);
       return isSettled();
     });

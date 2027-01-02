@@ -2210,7 +2210,10 @@ QStringList PhGraphModel::droppedScenes(const QString &descriptor) const {
     const PhAsset *asset = assets->findByPath(item.path.toStdString());
     const auto scene =
         asset ? director->findSceneAsset(asset->id) : std::nullopt;
-    if (scene && !scene->isFlow)
+    // A flow is a scene of a state, and not of itself; it has no pictures to
+    // wire inside one.
+    if (scene && (!scene->isFlow ||
+                  (insideFamily().isEmpty() && scene->sceneId != _sceneId)))
       scenes << QString::fromStdString(scene->id);
   }
   return scenes;

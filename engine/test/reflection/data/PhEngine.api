@@ -5963,6 +5963,7 @@ type Scene.SceneFlowInfo
   property seconds: double [s]
   property state: string
   property stateId: string
+  property within: string
 type Scene.SceneInfo
   constructor()
   property currentFps: float

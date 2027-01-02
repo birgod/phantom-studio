@@ -610,6 +610,139 @@ TEST_F(PhSceneFlowTest, ItSaysWhatIsWrongWithIt) {
   });
 }
 
+// A state of a flow that is a flow: "Part", which goes from A to B by itself.
+class PhSceneFlowWithinTest : public PhSceneFlowTest {
+protected:
+  void SetUp() override {
+    PhSceneFlowTest::SetUp();
+    if (HasFatalFailure())
+      return;
+    ASSERT_TRUE(assets.createAsset("SceneFlow", path("Part")));
+    partId = scenes.openSceneAsset(path("Part"));
+    part([&](PhSceneFlow &flow) {
+      auto *a = first<PhSceneStateNode>(flow);
+      a->setName("A");
+      a->setScenes({assetId("Two")});
+      auto *b = addState(flow, "B", {assetId("Three")});
+      auto *way = addWay(flow, a, b);
+      way->setWhen(PhSceneTransitionWhen::After);
+      way->setSeconds(0.5);
+    });
+    edit([&](PhSceneFlow &flow) {
+      auto *one = first<PhSceneStateNode>(flow);
+      one->setName("One");
+      one->setScenes({assetId("One")});
+      addState(flow, "Inner", {assetId("Part")});
+    });
+  }
+  void part(const std::function<void(PhSceneFlow &)> &work) {
+    scenes.findRuntimeForSceneId(partId)->runTaskSync(
+        [&](PhScene &scene) { work(dynamic_cast<PhSceneFlow &>(scene)); });
+  }
+  std::string inPart() const {
+    const auto info = director.find(partId);
+    return info ? info->state : std::string("does not play");
+  }
+  std::string partId;
+};
+
+TEST_F(PhSceneFlowWithinTest, ItBeginsAndEndsWithItsState) {
+  play();
+  ASSERT_TRUE(until([&] { return isOn("One"); }));
+  EXPECT_FALSE(director.find(partId));
+  ASSERT_TRUE(director.goTo("Inner", ""));
+  ASSERT_TRUE(until([&] {
+    const std::string two = scenes.getSceneId(path("Two"));
+    if (!isOn("Inner") && !two.empty() && director.find(partId))
+      EXPECT_TRUE(inPart().empty() || director.isOffAir(two))
+          << "the state it is for is not on";
+    return isOn("Inner");
+  }));
+  EXPECT_EQ(inPart(), "A") << "it came with a state on";
+  EXPECT_EQ(director.find(partId)->within, flowId);
+  EXPECT_EQ(director.find(flowId)->within, "");
+  EXPECT_EQ(stateOf("Two"), State::Running);
+  EXPECT_FALSE(director.isOffAir(scenes.getSceneId(path("Two"))));
+  EXPECT_TRUE(until([&] { return inPart() == "B"; })) << "by itself";
+  EXPECT_TRUE(isOn("Inner"));
+  // Either is found by its name, the one around first.
+  EXPECT_TRUE(director.goTo("A", ""));
+  EXPECT_TRUE(until([&] { return inPart() == "A"; }));
+  EXPECT_TRUE(director.goTo("One", ""));
+  EXPECT_TRUE(until([&] {
+    return isOn("One") && !director.find(partId) &&
+           stateOf("Two") != State::Running &&
+           stateOf("Three") != State::Running;
+  }));
+  // And from its beginning again.
+  EXPECT_TRUE(director.goTo("Inner", ""));
+  EXPECT_TRUE(until([&] { return isOn("Inner"); }));
+  EXPECT_EQ(inPart(), "A");
+  // The one around goes, and all with it.
+  scenes.stopScene(flowId);
+  EXPECT_TRUE(until([&] {
+    return director.flows().empty() && stateOf("Two") != State::Running;
+  }));
+}
+
+TEST_F(PhSceneFlowWithinTest, AStateOffersTheOtherFlows) {
+  pass(20ms);
+  edit([&](PhSceneFlow &flow) {
+    flow.previewExpressions();
+    const auto *state = first<PhSceneStateNode>(flow);
+    const std::string offered = state->sceneOptions();
+    EXPECT_NE(offered.find(assetId("Part")), std::string::npos) << offered;
+    EXPECT_EQ(offered.find(assetId("Flow")), std::string::npos) << offered;
+  });
+  EXPECT_NE(director.pictureOptions({assetId("Part")}).find("\tPart"),
+            std::string::npos);
+}
+
+TEST_F(PhSceneFlowWithinTest, ItsStateIsOverWithIt) {
+  part([](PhSceneFlow &flow) {
+    first<PhSceneTransitionNode>(flow)->setSeconds(0.1);
+  });
+  const std::string three = scenes.openSceneAsset(path("Three"));
+  scenes.findRuntimeForSceneId(three)->runTaskSync([](PhScene &scene) {
+    auto *timeline = static_cast<PhTimelineComponent3d *>(
+        dynamic_cast<PhScene3d &>(scene).createNode("Show")->createComponent(
+            "TimelineComponent3d"));
+    PhTimeline content;
+    content.setDuration(0.3);
+    timeline->setTimeline(content);
+    timeline->setLoop(false);
+    timeline->setAutoPlay(true);
+  });
+  edit([&](PhSceneFlow &flow) {
+    PhSceneStateNode *one = nullptr, *inner = nullptr;
+    for (PhGraphNode *node : flow.graph().nodes())
+      if (auto *state = dynamic_cast<PhSceneStateNode *>(node))
+        (state->name() == "One" ? one : inner) = state;
+    addWay(flow, inner, one)->setWhen(PhSceneTransitionWhen::Finished);
+  });
+  play();
+  ASSERT_TRUE(until([&] { return isOn("One"); }));
+  director.goTo("Inner", flowId);
+  ASSERT_TRUE(until([&] { return isOn("Inner"); }));
+  ASSERT_TRUE(until([&] { return isOn("One"); }));
+  EXPECT_EQ(director.find(flowId)->entered, 3u);
+}
+
+// Neither directly nor through another.
+TEST_F(PhSceneFlowWithinTest, ItCannotHaveTheOneItIsIn) {
+  part([&](PhSceneFlow &flow) {
+    first<PhSceneStateNode>(flow)->setScenes({assetId("Flow")});
+  });
+  play();
+  ASSERT_TRUE(until([&] { return isOn("One"); }));
+  director.goTo("Inner", flowId);
+  ASSERT_TRUE(until([&] { return !director.find(flowId)->problem.empty(); }));
+  const std::string why = director.find(flowId)->problem;
+  EXPECT_NE(why.find("in itself"), std::string::npos) << why;
+  EXPECT_TRUE(isOn("One"));
+  EXPECT_TRUE(until([&] { return !director.find(partId); }));
+}
+
 // Three states, each with a canvas of its own, and somebody who shows the flow
 // without drawing anything.
 class PhSceneFlowChangeTest : public PhSceneFlowTest {

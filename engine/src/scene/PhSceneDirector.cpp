@@ -64,6 +64,9 @@ constexpr int64_t kTellAheadNs = 100'000'000;
 // Of how many of the states that may come next what they draw on is read ahead:
 // all of it stays in memory.
 constexpr size_t kReadAhead = 3;
+// For how many steps a flow that begins has to ask for no state to be one that
+// waits for something to have it on.
+constexpr uint64_t kIdleSteps = 4;
 constexpr size_t kKeptEvents = 64;
 // How often the file of a scene that is not open is looked at again.
 constexpr auto kLookAtFile = 2s;
@@ -152,6 +155,9 @@ struct Change {
   // The steps the scenes had made as they were started.
   std::map<std::string, uint64_t> steps;
   std::set<std::string> started; // of them, those that did not play; scene ids
+  // The steps of the flows among them as each was first seen to ask for
+  // nothing.
+  std::map<std::string, uint64_t> idle;
 };
 
 struct Flow {
@@ -211,6 +217,7 @@ Clock::time_point endOf(Clock::duration wait) {
 // What others read of a flow.
 struct Board {
   uint64_t session = 0;
+  bool isKnown = false; // the director has been through it
   PhSceneFlowInfo info;
   int64_t enteredNs = 0;
   PhSceneFlowPlan plan;
@@ -291,7 +298,10 @@ struct PhSceneDirector::Impl {
     const auto it = boards.find(flow.id);
     if (it == boards.end() || it->second.session != flow.session)
       return;
+    it->second.isKnown = true;
     PhSceneFlowInfo &info = it->second.info;
+    const auto outer = around(flow);
+    info.within = outer.empty() ? std::string() : outer.front()->id;
     info.stateId = flow.current;
     if (const PhSceneFlowState *state = flow.state(flow.current))
       info.state = state->name;
@@ -316,7 +326,7 @@ struct PhSceneDirector::Impl {
   }
 
   // As PhMeta::OptionsMethod has choices.
-  std::string options(bool isFlow) const;
+  std::string options(bool isFlow, const std::string &but = {}) const;
 
   void findAssets();
   void findOffAir();
@@ -338,6 +348,7 @@ struct PhSceneDirector::Impl {
   void takeOver(Flow &flow);
   void abandon(Flow &flow);
   void fail(Flow &flow, std::string why);
+  bool isPreparing(const Entered *since) const;
   static void letGo(Flow &flow, Impl &impl);
   bool reach(const std::string &flowId,
              std::function<void(Impl &, Flow &)> work);
@@ -348,6 +359,81 @@ struct PhSceneDirector::Impl {
   void watch(Flow &flow);
   void readAhead(const Flow &flow);
   void finish(Flow &flow);
+
+  // ── A flow that is a scene of another ─────────────────────────────────────
+  // Those that have started it.
+  std::vector<const Flow *> around(const Flow &flow) const {
+    std::vector<const Flow *> found;
+    for (const auto &[id, other] : flows)
+      if (std::ranges::any_of(other.used, [&](const auto &each) {
+            return each.second.sceneId == flow.id && each.second.isStarted;
+          }))
+        found.push_back(&other);
+    return found;
+  }
+  // Whether that is the flow itself, or one around it.
+  bool isIn(const Flow &flow, const std::string &asset) const {
+    return flow.asset == asset ||
+           std::ranges::any_of(around(flow), [&](const Flow *outer) {
+             return isIn(*outer, asset);
+           });
+  }
+  // Its scenes are on air only while it is itself.
+  bool isOnAir(const Flow &flow) const {
+    const auto outer = around(flow);
+    return outer.empty() || std::ranges::any_of(outer, [&](const Flow *each) {
+             return each->onAir.contains(flow.asset) && isOnAir(*each);
+           });
+  }
+  // The state it begins for is to be faded in.
+  bool isHushed(const Flow &flow) const {
+    return std::ranges::any_of(around(flow), [&](const Flow *outer) {
+      return outer->change && !outer->onAir.contains(flow.asset) &&
+             (outer->change->how.soundSeconds() > 0.0 || isHushed(*outer));
+    });
+  }
+  // A scene, or all that plays of a flow.
+  void fadeAll(const std::string &sceneId, const PhAudioStem::Fade &how) const {
+    const auto it = flows.find(sceneId);
+    if (it == flows.end()) {
+      fade(sceneId, how);
+      return;
+    }
+    for (const auto &[_, used] : it->second.used)
+      if (!used.isLeaving)
+        fadeAll(used.sceneId, how);
+  }
+  // Nothing is to come of it any more.
+  bool isOver(const std::string &sceneId) const {
+    const auto it = flows.find(sceneId);
+    if (it == flows.end())
+      return PhSceneBoard::isOver(sceneId);
+    const PhSceneFlowState *state = it->second.state(it->second.current);
+    return state && it->second.isOver && state->next.empty();
+  }
+  // It has a state on, or nothing in it asks for one. Of a scene that has made
+  // its first step; true for any that is no flow.
+  bool hasBegun(Change &change, const std::string &sceneId) const {
+    {
+      std::lock_guard lock(mutex);
+      const auto board = boards.find(sceneId);
+      if (board == boards.end())
+        return true;
+      const auto it = flows.find(sceneId);
+      if (it == flows.end() || it->second.session != board->second.session)
+        return false;
+    }
+    const Flow &its = flows.at(sceneId);
+    if (!its.current.empty())
+      return true;
+    if ((its.change && !its.change->isHeld) || !its.wanted.empty()) {
+      change.idle.erase(sceneId);
+      return false;
+    }
+    const uint64_t steps = PhSceneBoard::stepCount(sceneId);
+    return steps >=
+           change.idle.try_emplace(sceneId, steps).first->second + kIdleSteps;
+  }
 
   bool isOnElsewhere(const Flow &flow, const std::string &asset) const {
     return std::ranges::any_of(flows, [&](const auto &other) {
@@ -451,7 +537,8 @@ void PhSceneDirector::Impl::findOffAir() {
       theirs.insert(asset);
       theirScenes.insert(used.sceneId);
     }
-    on.insert(flow.onAir.begin(), flow.onAir.end());
+    if (isOnAir(flow))
+      on.insert(flow.onAir.begin(), flow.onAir.end());
   }
   std::unordered_set<std::string> off;
   for (const std::string &id : theirs)
@@ -601,6 +688,16 @@ PhScenePicture PhSceneDirector::Impl::pictureOf(const Flow &flow) const {
     const auto used = flow.used.find(asset);
     if (used == flow.used.end())
       continue;
+    // What a flow shows is as good as a canvas.
+    if (const auto known = this->asset(asset); known && known->isFlow) {
+      const PhScenePicture program{.sceneId = used->second.sceneId,
+                                   .label = known->label,
+                                   .flowId = used->second.sceneId};
+      if (state->picture == asset)
+        return program;
+      if (!canvas)
+        canvas = program;
+    }
     for (const PhScenePin &each : picturesOf(used->second.sceneId)) {
       const PhScenePicture picture = pictureAt(used->second.sceneId, each);
       if (!state->picture.empty() &&
@@ -719,11 +816,10 @@ void PhSceneDirector::Impl::consider(Flow &flow) {
   for (size_t i = flow.change->scenes.size(); i-- > 0;) {
     const std::string id = flow.change->scenes[i];
     const auto found = asset(id);
-    if (!found || found->isFlow) {
-      const std::string why = found ? "'" + found->label +
-                                          "' is a Scene Flow, which is no "
-                                          "scene of a state"
-                                    : "a scene of it is not in the project";
+    if (!found || isIn(flow, id)) {
+      const std::string why =
+          found ? "'" + found->label + "' is the flow it is in itself"
+                : "a scene of it is not in the project";
       if (i < own) {
         fail(flow, why);
         return;
@@ -823,13 +919,24 @@ void PhSceneDirector::Impl::advance(Flow &flow) {
     return;
   case PhSceneFlowPhase::Starting:
     for (const auto &[sceneId, seen] : change.steps)
-      if (PhSceneBoard::stepCount(sceneId) <= seen) {
+      if (PhSceneBoard::stepCount(sceneId) <= seen ||
+          !hasBegun(change, sceneId)) {
         if (!scenes().hasSceneId(sceneId))
           fail(flow, "a scene of it was closed");
         else if (now > change.deadline)
           fail(flow, "a scene of it does not play");
         return;
       }
+    // A flow that could have no state on is as a scene that did not open.
+    if (const PhSceneFlowState *state = flow.state(change.stateId))
+      for (const std::string &id : state->scenes)
+        if (const auto used = flow.used.find(id); used != flow.used.end())
+          if (const auto its = flows.find(used->second.sceneId);
+              its != flows.end() && its->second.current.empty() &&
+              !its->second.problem.empty()) {
+            fail(flow, "in '" + its->second.name + "', " + its->second.problem);
+            return;
+          }
     if (const auto lead = leadOf(flow.id);
         lead && lead->stateId == change.stateId) {
       change.takenNs = lead->takenNs;
@@ -904,7 +1011,7 @@ void PhSceneDirector::Impl::startScenes(Flow &flow) {
       // very beginning.
       flow.change->started.insert(used.sceneId);
       fade(used.sceneId,
-           flow.change->how.soundSeconds() > 0.0
+           flow.change->how.soundSeconds() > 0.0 || isHushed(flow)
                ? std::optional(PhAudioStem::Fade{.end = -PhAudioStem::kNever})
                : std::nullopt);
       if (*state == PhScene::SceneState::Paused)
@@ -950,18 +1057,21 @@ void PhSceneDirector::Impl::takeOver(Flow &flow) {
   const double soonest = mixNow() + PhShowClock::lead(kFadeLead);
   const double mix = soonest - late;
   for (const std::string &sceneId : change.started)
-    if (sound > 0.0)
-      fade(sceneId, PhAudioStem::Fade{.begin = mix, .fadeIn = sound});
+    if (sound > 0.0 && !isHushed(flow))
+      fadeAll(sceneId, PhAudioStem::Fade{.begin = mix, .fadeIn = sound});
   for (auto &[id, used] : flow.used)
     if (!flow.onAir.contains(id) && !used.isLeaving) {
       used.isLeaving = true;
       used.leave = left ? left->onLeave : PhSceneLeave::Stop;
+      // Who would be in a state of a flow that stands still?
+      if (used.leave == PhSceneLeave::Pause && flows.contains(used.sceneId))
+        used.leave = PhSceneLeave::Stop;
       used.leaveAt = updates + kLeaveAfter;
       used.leaveNs = flow.overNs + (isShown ? kLookAwayNs : 0);
       const double out = std::max(sound, PhAudioStem::kCut);
       const double end = std::max(mix + out, soonest + PhAudioStem::kCut);
       if (!isOnElsewhere(flow, id))
-        fade(used.sceneId, PhAudioStem::Fade{.end = end, .fadeOut = out});
+        fadeAll(used.sceneId, PhAudioStem::Fade{.end = end, .fadeOut = out});
     }
   flow.enteredNs = flow.beginNs;
   ++flow.entered;
@@ -1069,7 +1179,7 @@ void PhSceneDirector::Impl::watch(Flow &flow) {
     return;
   if (!flow.isOver && !state->scenes.empty())
     if (const auto it = flow.used.find(state->scenes.front());
-        it != flow.used.end() && PhSceneBoard::isOver(it->second.sceneId)) {
+        it != flow.used.end() && isOver(it->second.sceneId)) {
       flow.isOver = true;
       tell(flow, PhSceneFlowEventKind::Finished, flow.current);
     }
@@ -1119,6 +1229,12 @@ void PhSceneDirector::Impl::finish(Flow &flow) {
       continue;
     if (used.isStarted && !isOnElsewhere(flow, id))
       server.stopScene(used.sceneId);
+    // ⚠️ With it, not once it has said so: there may be no other update.
+    if (used.isStarted && !isOnElsewhere(flow, id))
+      if (auto within = flows.extract(used.sceneId)) {
+        PhSceneProgram::forget(used.sceneId);
+        finish(within.mapped());
+      }
     fade(used.sceneId, std::nullopt);
     server.releaseScene(used.sceneId, flow.holder(), used.isOpened);
   }
@@ -1312,21 +1428,35 @@ PhSceneDirector::eventsSince(const std::string &flowId,
   return events;
 }
 
-// The flow with this id, or the only one that plays, and the state of it with
-// this name or id; empty ones when there is none.
+// The flow with this id and the state of it with this name or id; empty ones
+// when there is none. Without an id, as goTo says.
 std::pair<std::string, std::string>
 PhSceneDirector::Impl::named(const std::string &state,
                              const std::string &flowId) const {
   std::lock_guard lock(mutex);
-  for (const auto &[id, board] : boards) {
-    if (flowId.empty() ? boards.size() != 1 : id != flowId)
-      continue;
+  const auto stateOf = [&](const Board &board) {
     for (const PhSceneFlowState &each : board.plan.states)
       if (each.id == state || each.name == state)
-        return {id, each.id};
-    return {id, {}};
-  }
-  return {};
+        return each.id;
+    return std::string();
+  };
+  std::string inFlow = flowId;
+  if (flowId.empty())
+    for (const auto &[id, board] : boards)
+      if (boards.size() == 1 || (board.isKnown && board.info.within.empty())) {
+        if (!inFlow.empty())
+          return {};
+        inFlow = id;
+      }
+  const auto it = boards.find(inFlow);
+  if (it == boards.end())
+    return {};
+  std::string stateId = stateOf(it->second);
+  if (stateId.empty() && flowId.empty() && !state.empty())
+    for (const auto &[id, board] : boards)
+      if (std::string found = stateOf(board); !found.empty())
+        return {id, std::move(found)};
+  return {std::move(inFlow), std::move(stateId)};
 }
 
 bool PhSceneDirector::goTo(const std::string &state,
@@ -1450,15 +1580,17 @@ std::string PhSceneDirector::sceneOptions() const {
   return _impl->options(false);
 }
 
-std::string PhSceneDirector::flowOptions() const {
-  return _impl->options(true);
+std::string PhSceneDirector::flowOptions(const std::string &but) const {
+  return _impl->options(true, but);
 }
 
 std::string
 PhSceneDirector::pictureOptions(const std::vector<std::string> &scenes) const {
   std::string options;
   for (const std::string &id : scenes)
-    if (const auto asset = findSceneAsset(id); asset && !asset->sceneId.empty())
+    if (const auto asset = findSceneAsset(id); asset && asset->isFlow)
+      options += "\n" + id + "\t" + asset->label;
+    else if (asset && !asset->sceneId.empty())
       for (const PhScenePin &each : picturesOf(asset->sceneId))
         options += "\n" + each.nodeId + "\t" + each.label;
   return options;
@@ -1509,12 +1641,13 @@ PhScenePins PhSceneDirector::pinsOf(const std::string &assetId) const {
   return entry.pins;
 }
 
-std::string PhSceneDirector::Impl::options(bool isFlow) const {
+std::string PhSceneDirector::Impl::options(bool isFlow,
+                                           const std::string &but) const {
   std::vector<std::pair<std::string, std::string>> byLabel;
   {
     std::lock_guard lock(mutex);
     for (const auto &[id, asset] : assets)
-      if (asset.isFlow == isFlow)
+      if (asset.isFlow == isFlow && id != but)
         byLabel.emplace_back(asset.label, id);
   }
   std::ranges::sort(byLabel);
@@ -1555,13 +1688,39 @@ void PhSceneDirector::update() {
 bool PhSceneDirector::isBusy() const { return _impl->isBusy; }
 
 bool PhSceneDirector::isPreparing() const {
+  return _impl->isPreparing(nullptr);
+}
+bool PhSceneDirector::isPreparing(const Entered &since) const {
+  return _impl->isPreparing(&since);
+}
+
+bool PhSceneDirector::isStarting() const {
+  return std::ranges::any_of(_impl->flows, [](const auto &each) {
+    const auto &change = each.second.change;
+    return change && change->phase == PhSceneFlowPhase::Starting;
+  });
+}
+
+PhSceneDirector::Entered PhSceneDirector::entered() const {
+  Entered entered;
+  for (const auto &[id, flow] : _impl->flows)
+    entered[id] = flow.entered;
+  return entered;
+}
+
+bool PhSceneDirector::Impl::isPreparing(const Entered *since) const {
   {
-    std::lock_guard lock(_impl->mutex);
-    if (!_impl->orders.empty())
+    std::lock_guard lock(mutex);
+    if (!orders.empty())
       return true;
   }
-  return std::ranges::any_of(_impl->flows, [](const auto &each) {
+  return std::ranges::any_of(flows, [&](const auto &each) {
     const Flow &flow = each.second;
+    if (since) {
+      const auto before = since->find(each.first);
+      if (flow.entered != (before != since->end() ? before->second : 0))
+        return false;
+    }
     return (flow.change && !(flow.change->isHeld &&
                              flow.change->phase == PhSceneFlowPhase::Ready)) ||
            (!flow.wanted.empty() && !flow.isChanging);
@@ -1590,6 +1749,10 @@ PH_REGISTRATION {
       .property("flowId", &PhSceneFlowInfo::flowId)
       .meta(PhMeta::Description, "The id of the Scene Flow's scene.")
       .property("name", &PhSceneFlowInfo::name)
+      .property("within", &PhSceneFlowInfo::within)
+      .meta(PhMeta::Description,
+            "The flow it is a scene of, by the id of that one's; empty for "
+            "none.")
       .property("stateId", &PhSceneFlowInfo::stateId)
       .property("state", &PhSceneFlowInfo::state)
       .meta(PhMeta::Description,
@@ -1624,7 +1787,8 @@ PH_REGISTRATION {
       .params({"state", "flowId"})
       .meta(PhMeta::Description,
             "Have a state of a Scene Flow on next, by its name or id. flowId "
-            "may be empty when one flow plays. The state that is on stays on "
+            "may be empty when one flow plays, whatever is within it. The "
+            "state that is on stays on "
             "until that one is ready; flows() tells when. False when there is "
             "no such state.")
       .method("prepare", &PhSceneDirector::prepare)
