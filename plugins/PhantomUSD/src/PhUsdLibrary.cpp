@@ -68,7 +68,11 @@ void phUsdStopLogging() {
 
 void phUsdKeepFilesFree() {
 #ifdef _WIN32
-  pxr::ArchSetEnv("USDC_USE_PREAD", "1", false);
+  // ⚠️ Not by ArchSetEnv's `overwrite`: without it, what is not set yet passes
+  // for set on Windows, and stays as it is.
+  constexpr const char *kReads = "USDC_USE_PREAD";
+  if (!pxr::ArchHasEnv(kReads))
+    pxr::ArchSetEnv(kReads, "1", true);
   // A package is mapped whatever its parts are read with.
   auto rules = pxr::SdfLayer::GetDetachedLayerRules();
   pxr::SdfLayer::SetDetachedLayerRules(rules.Include({".usdz"}));
