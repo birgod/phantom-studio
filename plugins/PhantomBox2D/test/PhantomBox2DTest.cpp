@@ -11,7 +11,9 @@
 #include "PhTestProviders.hpp"
 
 #include <cmath>
+#include <cstddef>
 #include <memory>
+#include <new>
 #include <numbers>
 #include <string>
 #include <utility>
@@ -545,6 +547,36 @@ TEST_F(Box2DScene, WhatLiesStillCanBeMoved) {
   run(0.2f);
   EXPECT_GT(crate->worldPosition().x(), x + 0.5f);
   scene.stop();
+}
+
+// A new component may lie in memory where the one before lay, and is another
+// all the same. Here it does for certain, whatever the allocator.
+TEST_F(Box2DScene, ABodyWhereAnotherLayInMemoryIsPushed) {
+  alignas(PhRigidBodyComponent2d) static std::byte
+      place[sizeof(PhRigidBodyComponent2d)];
+  const auto make = [] {
+    return std::shared_ptr<PhRigidBodyComponent2d>(
+        ::new (place) PhRigidBodyComponent2d,
+        [](PhRigidBodyComponent2d *body) { std::destroy_at(body); });
+  };
+  auto *crate = scene.createNode("Crate");
+  crate->addComponent(std::make_shared<PhColliderComponent2d>());
+  crate->addComponent(make());
+  scene.load();
+  scene.start();
+  run(0.1f);
+  auto *before = crate->getComponent<PhRigidBodyComponent2d>();
+  crate->removeComponent(before);
+  crate->addComponent(make());
+  auto *body = crate->getComponent<PhRigidBodyComponent2d>();
+  ASSERT_EQ(body, before);
+  run(0.1f);
+  const float x = crate->worldPosition().x();
+  body->applyImpulse({5.0f, 0.0f});
+  run(0.2f);
+  EXPECT_GT(crate->worldPosition().x(), x + 0.5f);
+  scene.stop();
+  crate->removeComponent(body);
 }
 
 // A body below another is not taken along: where it is, the physics says.

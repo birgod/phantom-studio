@@ -95,7 +95,9 @@ struct PhPhysics2dBridge::Impl {
 
   struct Body {
     PhRef<PhNode2d> node;
-    PhRigidBodyComponent2d *component = nullptr; // null: a collider's world
+    // Null: a collider's world. ⚠️ Not by its address alone: one may go while
+    // it plays, and the next may lie where it lay.
+    PhRef<PhRigidBodyComponent2d> component;
     PhBody2dMotion motion = PhBody2dMotion::Static;
     PhVector2f written{0.0f, 0.0f};
     float writtenAngle = 0.0f;
@@ -424,10 +426,11 @@ struct PhPhysics2dBridge::Impl {
     for (size_t i = 0; i < bodies.size(); ++i) {
       Body &body = bodies[i];
       body.node = g.bodies[i].node;
-      if (std::exchange(body.component, g.bodies[i].component) !=
-              g.bodies[i].component &&
-          body.component)
-        body.component->setLive(world != nullptr);
+      if (body.component.get() != g.bodies[i].component.get()) {
+        body.component = g.bodies[i].component;
+        if (body.component)
+          body.component->setLive(world != nullptr);
+      }
       body.endBelow = g.bodies[i].endBelow;
       body.isBelow = g.bodies[i].isBelow;
       body.isDue = true;
